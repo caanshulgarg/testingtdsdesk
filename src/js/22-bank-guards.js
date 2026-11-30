@@ -57,7 +57,9 @@ function checkBalances(rows, meta){
     // a line read from a sheet's own cell (parseSheetStatement: r.cell) whose direction its columns state cannot have been
     // misread: lines of the bank's statement were left out of this file before it (a copy the user filtered). It is not
     // held: its balance is simply not checked (30-Nov-2026: a filtered HDFC sheet was refused whole)
-    if (r.cell && r.dirSure){ r.balOk = null; r.gap = true; gaps++; continue; }
+    // (review: never a gap when the line fits turned round, a cell shifted into the other column, or when its balance is
+    // the one before it, the same line twice: those are held as before)
+    if (r.cell && r.dirSure && !fits(prev, {debit: r.credit, credit: r.debit}, r.balance) && Math.abs(r.balance - prev) > 0.011){ r.balOk = null; r.gap = true; gaps++; continue; }
     r.balOk = false; bad++;
   }
   if (meta.opening === undefined && rows.length && rows[0].balance !== null) meta.opening = r2(rows[0].balance + rows[0].debit - rows[0].credit);

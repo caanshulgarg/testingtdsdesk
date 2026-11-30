@@ -92,6 +92,22 @@ const sheet = async rows => { const {x} = load(NAMES, {gridsFromSheet: async () 
     const {p: q} = await sheet(FULL.concat([["21/04/26", "TOTAL", "", "", 700, 1400, 1700]]));
     ok(q.rows.length === 7 && q.rows.unread === 1, "a dated row with money on both sides is left out and said (" + q.rows.length + ", " + q.rows.unread + ")");
   }
+  console.log("7. review: what is still held in a sheet");
+  {
+    const grid = (head, rows) => load(NAMES, {gridsFromSheet: async () => [[["NORTH TEST BANK"], head].concat(rows)]});
+    const run = async (head, rows) => { const {x} = grid(head, rows); const p = await x.parseSheetStatement({name: "t.xls"}); return {x, p, chk: x.checkBalances(p.rows, p.meta), score: x.scoreParse({rows: p.rows.map(r => Object.assign({}, r)), meta: Object.assign({}, p.meta)})}; };
+    let o = await run(["Date", "Description", "Type", "Amount", "Balance"], [["01/04/26", "CASH DEPOSIT", "CASH", 1000, 10000], ["02/04/26", "CHQ 123 TO VENDOR", "CHQ", 5000, 5000], ["03/04/26", "CASH DEPOSIT", "CASH", 200, 5200], ["04/04/26", "CHQ 124 TO VENDOR", "CHQ", 100, 5100]]);
+    ok(o.chk.bad >= 1 && !o.chk.gaps && o.score <= 0, "a Type column naming the instrument: lines that do not fit are held, the file not taken (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps, score: o.score}) + ")");
+    o = await run(["Date", "Narration", "Amount", "Balance", "Dr/Cr"], [["01/04/26", "RECEIVED", 1000, 11000, "Cr"], ["02/04/26", "PAYMENT TO VENDOR", 400, 10600, "Cr"], ["03/04/26", "RECEIVED B", 500, 11100, "Cr"], ["04/04/26", "PAYMENT TO VENDOR B", 600, 10500, "Cr"]]);
+    ok(o.chk.bad === 2 && !o.chk.gaps, "a Dr/Cr column that is the balance's: held (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps}) + ")");
+    const H = HEAD[4];
+    o = await run(H, [["01/04/26", "RECEIVED", "R1", "", "", 1000, 11000], ["02/04/26", "PAY VENDOR", "R2", "", 400, "", 10600], ["02/04/26", "PAY VENDOR", "R2", "", 400, "", 10600], ["03/04/26", "PAY OTHER", "R3", "", 100, "", 10500]]);
+    ok(o.chk.bad === 1 && !o.chk.gaps && o.p.rows[2].balOk === false, "the same line twice: the second is held, not posted twice (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps}) + ")");
+    o = await run(H, [["01/04/26", "RECEIVED", "R1", "", "", 1000, 11000], ["02/04/26", "PAY VENDOR", "R2", "", "", 400, 10600], ["03/04/26", "PAY OTHER", "R3", "", 100, "", 10500]]);
+    ok(o.chk.bad === 1 && !o.chk.gaps && o.p.rows[1].balOk === false, "a withdrawal shifted into the Deposit column: held (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps}) + ")");
+    const {x, p} = await sheet(FULL.concat([["Opening Balance", "", "", "", "Debits", "Credits", "Closing Bal"], ["21/04/26", "-", "R8", "", 100, "", 1600]]));
+    ok(p.rows.length === 8, "a dated line right under a summary heading is kept (" + p.rows.length + ")");
+  }
   console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
   process.exitCode = fails ? 1 : 0;
 })();

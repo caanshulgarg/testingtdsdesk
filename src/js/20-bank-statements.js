@@ -316,7 +316,7 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     const g = k => cols[k] === undefined ? "" : getCell(raw, cols[k]);
     // the statement's summary (HDFC: "Opening Balance | Debits | Credits | Closing Bal", its figures on the next row) is
     // not a transaction: an opening balance of 38,737.70 read as a date, the year's debits and credits as its amounts
-    if (totals){ totals = false; if (!/[a-z]{3}/i.test(rowText ? rowText(raw) : "")){ lastWasTxn = false; continue; } }
+    if (totals){ totals = false; const dc = g("date"); if (!/[a-z]{3}/i.test(rowText ? rowText(raw) : "") && !(typeof dc === "string" && bankDate(dc))){ lastWasTxn = false; continue; } }
     if (/opening\s*bal.*\b(debits?|withdrawals?|dr)\b.*\b(credits?|deposits?|cr)\b.*closing\s*bal/i.test(rowText ? rowText(raw) : "")){ totals = true; lastWasTxn = false; continue; }
     const date = bankDate(g("date"));
     let debit = bankAmount(g("debit")), credit = bankAmount(g("credit")), dirSure = !(opts && opts.guess) && cols.debit !== undefined && cols.credit !== undefined;
@@ -381,7 +381,9 @@ async function parseSheetStatement(file){
     const tail = grid.slice(h.at + 1).filter(r => !bankDate(r[h.cols.date])).map(r => r.map(cellText).filter(Boolean).join(" "));
     const meta = statementMeta(top.concat(tail));
     const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.map(cellText).filter(Boolean).join(" "));
-    rows.forEach(r => { r.cell = true; });          // each amount is a cell's own value, under a heading known by name (checkBalances: gaps)
+    // each amount is a cell's own value under its own Withdrawal or Deposit heading (checkBalances: gaps). One Amount
+    // column with a Dr/Cr or Type column beside it does not count: that column may be the balance's, or name the instrument
+    if (h.cols.debit !== undefined && h.cols.credit !== undefined && h.cols.amount === undefined) rows.forEach(r => { r.cell = true; });
     return {meta, rows, source: "sheet"};
   }
   throw {code: "bank_no_header"};
