@@ -671,7 +671,16 @@ export function notInTallyWords(past, now, label) {
   const changed = emps.filter((e) => inT.has(fold(e.name)) && P(e.amount) !== P(inT.get(fold(e.name)).amount)).map((e) => e.name + "’s net is " + inr(Math.abs(inT.get(fold(e.name)).amount)) + " in Tally, " + inr(Math.abs(e.amount)) + " on the sheet now");
   if (!missing.length && !changed.length) return "";
   const cut = (xs) => xs.slice(0, 5).join(", ") + (xs.length > 5 ? " and " + (xs.length - 5) + " more" : "");
-  return "Not in Tally for " + label + ": " + [missing.length ? cut(missing) + " (on the sheet now, not in the payroll voucher posted)" : "", changed.length ? cut(changed) : ""].filter(Boolean).join("; ") + ".";
+  return [missing.length ? "Not in Tally for " + label + ": " + cut(missing) + " (on the sheet now, not in the payroll voucher posted)" : "",
+    changed.length ? "Different in Tally for " + label + ": " + cut(changed) : ""].filter(Boolean).join(". ") + ".";
+}
+// (review) the other way: who is in the parts in Tally but no longer on the sheet ("" when nobody). FinCom changes nothing
+// in Tally for it
+export function goneWords(past, now, label) {
+  const onSheet = new Set((now || []).flatMap((v) => (v.employees || []).map((e) => fold(e.name)))), seen = new Set(), gone = [];
+  (past || []).filter((r) => r && r.ok).forEach((r) => (r.employeesIn || []).forEach((e) => { const k = fold(e.name); if (!onSheet.has(k) && !seen.has(k)) { seen.add(k); gone.push(e.name); } }));
+  if (!gone.length || !onSheet.size) return "";
+  return "In Tally for " + label + " but no longer on the sheet: " + gone.slice(0, 5).join(", ") + (gone.length > 5 ? " and " + (gone.length - 5) + " more" : "") + ". Nothing was changed in Tally.";
 }
 // a payroll journal in Tally (FinCom's id in its narration), then the salary kept changed: the difference said ("" when
 // the same gross). v: the voucher as the books hold it ({ent: [{l, a}]}, debits below nought); gross: the salary kept now

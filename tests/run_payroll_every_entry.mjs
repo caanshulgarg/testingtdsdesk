@@ -34,6 +34,20 @@ console.log("1. the sheet: no row with pay dropped without a word");
   const t = read([HEAD, "E1,Made Up One,0,500,0,0", "E2,Made Up Two,0,0,0,0", "E3,Made Up Three,20000,0,200,19800"].join("\n"), MAP);
   ok(t.rows.some((x) => x.name === "Made Up One"), "a row with only TDS (gross and net nil) is kept and checked, never skipped as no pay");
   ok(t.skipped.some((s) => s.line === 3 && /no pay/.test(s.why)) && !t.rows.some((x) => x.name === "Made Up Two"), "a row with every amount nil is left out (nothing to post)");
+  // (review) a nameless row with a code or PAN is an employee, never a total; a total needs two rows above it
+  const cd = read([HEAD, "E1,Made Up One,50000,0,200,49800", "2,,50000,0,200,49800"].join("\n"), MAP);
+  ok(cd.rows.length === 2 && !cd.skipped.length && !PS.check(cd.rows).ok, "a nameless row with an employee code equal to the row above: an employee (checked), never a total");
+  const one = read([HEAD, "E1,Made Up One,50000,0,200,49800", ",,50000,0,200,49800"].join("\n"), MAP);
+  ok(one.rows.length === 2 && !one.skipped.length, "one row above is not enough to call a nameless row its total");
+  // (review) unlabelled department subtotals and an unlabelled grand total: all taken as totals, the month not blocked
+  const dep = read([HEAD, "E1,Made Up One,100,0,0,100", "E2,Made Up Two,200,0,0,200", ",,300,0,0,300", "E3,Made Up Three,400,0,0,400", ",,400,0,0,400", ",,700,0,0,700"].join("\n"), MAP);
+  ok(dep.rows.length === 3 && dep.skipped.filter((x) => /total/.test(x.why)).length === 3 && PS.check(dep.rows).ok, "subtotals 300 and 400 and the grand total 700 are totals; 3 employees, the month adds up (" + JSON.stringify(dep.skipped) + ")");
+  const dw = PS.skippedWords(dep.skipped);
+  ok(/3 total rows/.test(dw) && /rows 4, 6 and 7/.test(dw), "skipped total rows are said too: " + dw);
+  // (review) misreads: a phone-like number and a European decimal comma are not amounts
+  const mis = read([HEAD, "E1,Made Up One,98765 43210,0,0,98765 43210", "E2,Made Up Two,\"1.200,00\",0,0,\"1.200,00\""].join("\n"), MAP);
+  ok(mis.rows.length === 2 && PS.check(mis.rows).bad.length === 2 && PS.check(mis.rows).bad.every((b) => /not an amount/.test(b.why.join())), "98765 43210 and 1.200,00 are said as not an amount: " + PS.check(mis.rows).bad.map((b) => b.why.join()).join(" | "));
+  ok(PS.amount("1,23,456.50") === 123456.5 && PS.amount("(1,234)") === -1234 && PS.amount("Rs. 36,500.00") === 36500, "Indian amounts still read");
   const w = PS.skippedWords(t.skipped);
   ok(/Made Up Two/.test(w) && /nothing to pay/i.test(w), "what is left out is said in one plain line: " + w);
   const d = read([HEAD, "E1,Made Up One,\"30,000/-\",\"1,000/-\",200/-,\"28,800/-\""].join("\n"), MAP);
@@ -126,6 +140,10 @@ console.log("6. a month posted, then the sheet changed");
   const w = TPost.notInTallyWords(past, now, "Oct 2026");
   ok(/Made Up Person 3/.test(w) && /not in Tally/i.test(w) && /Made Up Person 2/.test(w), "who is not in Tally, and whose figures changed, said: " + w);
   ok(TPost.notInTallyWords(past, before, "Oct 2026") === "", "nothing changed: nothing said");
+  const fewer = vouchers([odd(1)].map((r) => Object.assign(r, { earn: {} }))).vouchers;
+  const g = TPost.goneWords(past, fewer, "Oct 2026");
+  ok(/Made Up Person 2/.test(g) && /no longer on the sheet/.test(g) && !/Made Up Person 1/.test(g), "in Tally but no longer on the sheet: said: " + g);
+  ok(TPost.goneWords(past, before, "Oct 2026") === "", "the same people: nothing said");
   const jw = TPost.journalAfterWords({ ent: [{ l: "Salary", a: -50000 }, { l: "Salary Payable", a: 50000 }] }, 52500, 3, "Oct 2026");
   ok(/₹2,500/.test(jw) && /not in Tally/.test(jw), "a journal posted for less than the salary kept now: the difference said: " + jw);
   ok(TPost.journalAfterWords({ ent: [{ l: "Salary", a: -50000 }, { l: "Salary Payable", a: 50000 }] }, 50000, 3, "Oct 2026") === "", "the same gross: nothing said");

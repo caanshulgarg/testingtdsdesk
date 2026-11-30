@@ -83,7 +83,10 @@ export function amount(v) {
   if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
   if (/\/-$/.test(s)) s = s.slice(0, -2).trim();          // 1,200/- (rupees, as written on Indian sheets)
   else if (/-$/.test(s)) { neg = true; s = s.slice(0, -1); }
-  s = s.replace(/^(rs\.?|inr|₹)\s*/i, "").replace(/[,\s₹]/g, "");
+  s = s.replace(/^(rs\.?|inr|₹)\s*/i, "");
+  // (review) not amounts: digits split by a space ("98765 43210", a phone number) and a decimal comma ("1.200,00")
+  if (/\d\s+\d/.test(s) || (s.includes(".") && s.lastIndexOf(",") > s.lastIndexOf("."))) return 0;
+  s = s.replace(/[,\s₹]/g, "");
   if (/^-/.test(s)) { neg = !neg; s = s.slice(1); }
   if (!/^\d*\.?\d+$/.test(s)) return 0;
   const n = Number(s);
@@ -254,13 +257,15 @@ export function apply(rule, grid, hi, o = {}) {
   const earnIx = (rule.earn || []).map((n) => [lab(n), at(n)]).filter((x) => x[1] >= 0), dedIx = (rule.ded || []).map((n) => [lab(n), at(n)]).filter((x) => x[1] >= 0);
   const get = (r, f) => (ix[f] >= 0 ? r[ix[f]] : ""), a = (r, f) => r2(amount(get(r, f)));
   const rows = [], skipped = [], months = new Set();
-  let since = 0;                                                       // paise of gross read since the last total row
+  // the totals a sheet carries with no word "Total" on them: paise of gross of the employees since the last total, of all
+  // the employees, and of the subtotals taken; and how many rows were read above
+  let since = 0, sinceN = 0, all = 0, subs = 0, subsN = 0, above = 0;
   const AMT = ["gross", "tds", "pt", "pfEmp", "esiEmp", "net", "pfEr", "esiEr"];
   grid.slice(hi + 1).forEach((r, k) => {
     const line = hi + 2 + k;
     if (!r || !r.some((c) => String(c == null ? "" : c).trim())) return;
     const name = String(get(r, "name") == null ? "" : get(r, "name")).replace(/\s+/g, " ").trim(), first = String(r.find((c) => String(c == null ? "" : c).trim()) || "").trim();
-    if (TOTAL.test(name) || TOTAL.test(first)) { skipped.push({ line, why: "a total row" }); since = 0; return; }
+    if (TOTAL.test(name) || TOTAL.test(first)) { skipped.push({ line, why: "a total row" }); since = 0; sinceN = 0; above++; return; }
     const ym = monthOf(get(r, "month")) || monthOf(get(r, "date")) || o.month || rule.month || "";
     const earn = {}, ded = {};
     earnIx.forEach(([l, i]) => { const v = r2(amount(r[i])); if (v) earn[l] = v; });
@@ -276,8 +281,15 @@ export function apply(rule, grid, hi, o = {}) {
       .concat(earnIx.concat(dedIx).filter(([, i]) => !amountOk(r[i])).map(([l, i]) => [l, String(r[i]).trim()]));
     const any = [gross, net, tds, pt, pf, esi, a(r, "pfEr"), a(r, "esiEr")].some((x) => P(x)) || Object.keys(earn).length || Object.keys(ded).length || unread.length;
     if (!any) { skipped.push({ line, why: name ? "no pay on this row" : "no employee name", name }); return; }
-    if (!name && P(gross) > 0 && P(gross) === since) { skipped.push({ line, why: "a total row" }); since = 0; return; }
-    since += P(gross);
+    // (review) a nameless row is the sheet's own total only with no employee code or PAN, at least two rows above it, and
+    // its gross the employees' since the last total (a subtotal), all the employees' (the grand total), or the subtotals'
+    const code = String(get(r, "code") == null ? "" : get(r, "code")).trim(), pan0 = String(get(r, "pan") || "").trim(), g0 = P(gross);
+    if (!name && !code && !pan0 && g0 > 0 && above >= 2 && ((sinceN && g0 === since) || g0 === all || (subsN >= 2 && g0 === subs))) {
+      skipped.push({ line, why: "a total row" }); above++;
+      if (sinceN && g0 === since) { subs += g0; subsN++; }
+      since = 0; sinceN = 0; return;
+    }
+    since += g0; sinceN++; all += g0; above++;
     if (ym) months.add(ym);
     rows.push(Object.assign({ name, code: String(get(r, "code") == null ? "" : get(r, "code")).trim(), pan: String(get(r, "pan") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
       days: ix.days >= 0 ? amount(get(r, "days")) : null, month: ym, date: ym ? lastDay(ym) : "", gross, tds, profTax: pt, pf, esi, net, pfEr: a(r, "pfEr"), esiEr: a(r, "esiEr"),
@@ -313,10 +325,13 @@ export function check(rows) {
 }
 // what the sheet's reading left out, in one plain line ("" when nothing): never an employee with pay
 export function skippedWords(skipped) {
-  const xs = (skipped || []).filter((s) => s && s.why !== "a total row");
-  if (!xs.length) return "";
+  const xs = (skipped || []).filter((s) => s && s.why !== "a total row"), ts = (skipped || []).filter((s) => s && s.why === "a total row");
+  if (!xs.length && !ts.length) return "";
   const one = (s) => (s.name ? s.name + " (row " + s.line + ")" : "row " + s.line);
-  return "Left out, with nothing to pay on " + (xs.length === 1 ? "it" : "them") + ": " + xs.slice(0, 6).map(one).join(", ") + (xs.length > 6 ? " and " + (xs.length - 6) + " more" : "") + ".";
+  const list = (ls) => (ls.length > 1 ? ls.slice(0, -1).join(", ") + " and " + ls[ls.length - 1] : ls.join(""));
+  const a = xs.length ? "with nothing to pay on " + (xs.length === 1 ? "it" : "them") + ": " + xs.slice(0, 6).map(one).join(", ") + (xs.length > 6 ? " and " + (xs.length - 6) + " more" : "") : "";
+  const b = ts.length ? (ts.length === 1 ? "1 total row (row " : ts.length + " total rows (rows ") + list(ts.slice(0, 8).map((t) => String(t.line))) + (ts.length > 8 ? " and " + (ts.length - 8) + " more" : "") + ", the sheet’s own totals)" : "";
+  return "Left out, " + [a, b].filter(Boolean).join("; ") + ".";
 }
 export function inr(v) {
   const n = Math.round((Number(v) || 0) * 100) / 100, neg = n < 0, [a, b] = Math.abs(n).toFixed(2).split(".");

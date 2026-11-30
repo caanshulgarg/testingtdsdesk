@@ -19,6 +19,7 @@ import { ChevronRight, Check, AlertTriangle, Sparkles, ScrollText, Upload, Penci
 import * as PS from "../../lib/payrollSheet.js";
 import * as TP from "../../lib/tallyPayroll.js";
 import * as TPost from "../../lib/payrollPost.js";
+import PostedSay from "./PostedSay.jsx";
 import { payrollOne } from "../../../../server/_shared/dailyjournals.js";
 import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
@@ -266,7 +267,7 @@ function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated }) {
     {res && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, res)}</p>}
     {res && res.stuck && res.canAccept && canWrite() && <div className="pr-acts"><button type="button" className="btn small" disabled={!!busy} onClick={() => approve(true)} data-accept-part="">Accept what is in Tally and post the rest</button></div>}
     {!res && past.length > 0 && <Proof res={{ ok: true, proof: past }} />}
-    {!res && past.length > 0 && (() => { const notIn = TPost.notInTallyWords(past, p.vouchers, PS.monLabel(ym)); return <p className={"pr-line" + (notIn ? " bad" : "")} data-account="">{TPost.accountWords(rows.length, { ok: !notIn, why: notIn, proof: past })}</p>; })()}
+    {!res && past.length > 0 && <PostedSay total={rows.length} past={past} now={p.vouchers} label={PS.monLabel(ym)} />}
     {!done && p.vouchers.length > 0 && (!brOk ? <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {TPost.OLD_BRIDGE}{br.version ? " (" + (br.where || "the posting computer") + " has " + br.version + ")" : ""}.{" "}
         {setup ? <a className="btn small primary" href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>
       : !cloud ? <p className="pr-line note" data-no-cloud="">Sign in to the firm account to approve.</p>
