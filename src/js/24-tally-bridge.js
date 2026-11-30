@@ -1141,7 +1141,7 @@ async function postBankToTally(ids){
   }
   // guard 3: a line that does not agree with the statement's running balance was probably misread, so it is not posted
   const misread = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && r.balOk === false);
-  misread.forEach(r => { r.state = "attention"; r.why = ["This line does not agree with the statement\u2019s running balance, so it may have been misread. Check the amount against the bank statement before posting."]; });
+  misread.forEach(r => { r.state = "attention"; r.why = ["This line does not agree with the statement\u2019s running balance, so it may have been misread. Check the amount against the bank\u2019s copy; if it is right, open the line and press Amount checked."]; });
   // (the lines of this press already in Tally: FinCom's record, its copy, or a finished posting of its cloud: postReconcile)
   const skipped = pressed.filter(r => ["intally", "sent"].includes(r.state) && !healed.has(r.id)).length, healN = pressed.filter(r => healed.has(r.id)).length;
   // (next-bank-none-left) every line of the press is counted with its own reason: the misread ones apart from the others
@@ -1152,6 +1152,7 @@ async function postBankToTally(ids){
   // checked again: a line marked Possible repeat that became ready during the awaits above is not sent
   let rows = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && !bankRepOpen(r) && !(r.notTally && !r.userSet));
   const failed = [], xmlOf = new Map();
+  let answered = null;          // Tally's answers, once the request came back (an error after that is not "Not sent")
   rows = rows.filter(r => {
     // 26-Oct-2026: a line whose ledger is this bank account's own is never posted (a Contra to and from itself)
     if (isOwnBank(r, r.ledger)){ dropOwnBank(r); failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: OWN_BANK}); return false; }
@@ -1207,7 +1208,7 @@ async function postBankToTally(ids){
       postStopped(why, co.id); b.busy = ""; b.postReport = Object.assign({at: Date.now(), posted: 0, skipped, movedBack, failed, notAllowed: plainMsg(why), dismiss: "bankReportOk", notSent: rows.length}, leftN);
       toast("Not sent to Tally: choose the Tally company " + co.name + " may post to."); render(); return;
     }
-    const byId = new Map([].concat(j.results || []).map(x => [x.id, x]));
+    const byId = answered = new Map([].concat(j.results || []).map(x => [x.id, x]));
     const now = new Date().toISOString();
     masters.forEach(l => { const x = byId.get("led:" + l.name); if (x && x.ok){ l.sent = true; l.sentAt = now; if (!x.existed) logPosting({what: "ledger", id: "led:" + l.name, action: postAltered(x) ? "altered" : "created", co: b.cid, ref: l.name, party: l.group || "", amount: 0, tally: {company: tname}, by: (Cloud.st && Cloud.st.email) || ""}); } else if (x) failed.push({what: "New ledger " + l.name, msg: x.message}); });
     let ok = 0, optionalN = 0;
@@ -1294,9 +1295,16 @@ async function postBankToTally(ids){
     if (e && e.code === "cancelled") toast(e.message);
     else {
       // (next-bank-none-left) the bridge or the cloud did not answer: each line of the request is listed with why, ready
-      const why = "Not sent: " + plainMsg(e.message || "");
-      rows.forEach(r => failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: why}));
-      b.postReport = Object.assign({at: Date.now(), posted: 0, skipped, movedBack, failed, dismiss: "bankReportOk"}, leftN);
+      // (after Tally answered: from the answers in hand, a line Tally took counted posted, never "Not sent")
+      const why = "Not sent: " + plainMsg(e.message || ""), listed = new Set(failed.map(f => f.id)), live = B() && B().cid === b.cid ? B() : b;
+      let took = 0;
+      rows.forEach(r => {
+        const q = live.rows.find(z => z.id === r.id) || r, x = answered && answered.get(r.id);
+        if (answered && ["sent", "intally"].includes(q.state)){ took++; return; }
+        if (listed.has(r.id)) return;
+        failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: !answered ? why : plainMsg(q.postError || (x && !x.ok && x.message) || "") || "Tally answered, but FinCom could not finish marking this line (" + plainMsg(e.message || "") + "): check it in Tally before posting again."});
+      });
+      b.postReport = Object.assign({at: Date.now(), posted: took, skipped, movedBack, failed, dismiss: "bankReportOk"}, leftN);
       toast("Posting failed: " + String(e.message || "").replace(/\.?$/, ".") + (say(b.postReport) ? " " + say(b.postReport) : ""));
     }
   }

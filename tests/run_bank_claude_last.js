@@ -1,17 +1,18 @@
 // node tests/run_bank_claude_last.js — Claude as the last reader of a bank statement, by itself (readStatement, src/js/21;
 // bankClaudeLast, src/js/96-bank-overlap.js). Stubs only: no real reading service is called. Made-up lines only. The app's
 // own functions are read by name from the built one-file site (site-test/index.html), as run_bank_filtered_sheet.js does.
-//   1. a PDF no other reader could read: Claude reads it by itself, last; page 1 paid first, the rest at once; said plainly
+//   1. a PDF no other reader could read: Claude reads it by itself, last, each page paid once it is read; said plainly
 //   2. a PDF another reader read: Claude is never asked
 //   3. Claude not set up: today's message (bank_unreadable), nothing charged
-//   4. (C3) credit: none for page 1, or none for the rest: Claude stops before reading on, the no-credit words with the pages
-//   5. (C4) Claude's lines without balances, or whose chain or printed opening/closing do not agree: not taken (also "With
-//      Claude"); a line without its balance among good ones is held (balOk false), never unchecked
-//   6. (C1) a page Claude fails on: never a quiet part; the pages not read are said (cut)
-//   7. (C2) one automatic try per file: "Try again" does not ask Claude again, and says so; page 1 that is not a
-//      statement stops after 1 page; only an upload by hand on the Bank page asks Claude (never the inbox or the assistant)
+//   4. (C3, M1, M2) credit: checked before reading without charging; credit running out keeps the pages read (cut,
+//      "credit ran out after page N"), is not a failed reading (Try again tries again), never a page paid and not read
+//   5. (C4, M3) Claude's lines must add up; the opening of the first page and the closing of the last page are used
+//   6. (C1, M1) a page Claude fails on: the pages not read are said (cut); that page is not paid; "With Claude" too
+//   7. (C2, M2, M4) one automatic try per file, marked only after a reading that did not read; a cover page first is
+//      passed over (page 2 as the gate); an account number alone is not a statement; only an upload by hand asks Claude
 //   8. an Excel/CSV file, or another caller (no claudeLast): Claude is not asked
-//   9. a PDF over 60 pages: 60 read and paid (1 + 59), the cut said
+//   9. a PDF over 60 pages: 60 read and paid, the cut said
+// In every case the pages charged are exactly the pages Claude read and FinCom kept.
 const fs = require("fs"), vm = require("vm"), path = require("path");
 const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test", "index.html");
 const s = fs.readFileSync(HTML, "utf8");
@@ -21,7 +22,7 @@ const SHARED = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const NAMES = ["MONTHS", "toIsoDate", "cellText", "bankDate", "bankAmount", "BANK_NAMES", "statementMeta", "checkBalances", "scoreParse", "claudeStatement", "readStatement",
-  "bankClaudeOk", "bankClaudeLooks", "BankClaudeTried", "bankClaudeLast", "bankErr"];
+  "bankClaudeOk", "bankClaudeLooks", "BankClaudeTried", "bankClaudeLast", "bankClaudeCovers", "bankErr"];
 // opening 1,000.00; each line agrees with its balance; 2 lines a page
 const GOOD = [{date: "2026-04-02", narration: "NEFT PARTY ONE", withdrawal: 100, deposit: 0, balance: 900},
   {date: "2026-04-05", narration: "UPI PARTY TWO", withdrawal: 0, deposit: 600, balance: 1500},
@@ -31,8 +32,8 @@ const GOOD = [{date: "2026-04-02", narration: "NEFT PARTY ONE", withdrawal: 100,
   {date: "2026-04-18", narration: "UPI PARTY SIX", withdrawal: 0, deposit: 200, balance: 1200}];
 const page = (rows, k) => rows.slice(k * 2, k * 2 + 2);
 function run(o){
-  const calls = {claude: 0, charge: [], cut: null};
-  const rowsOf = o.rows || GOOD;
+  const calls = {claude: 0, charge: [], paid: 0};
+  const rowsOf = o.rows || GOOD, n = o.pages || 3;
   const stubs = {
     isPdf: f => /\.pdf$/i.test(f.name), isImage: f => /\.(png|jpe?g)$/i.test(f.name),
     parsePdfStatement: async () => { if (o.pdfReads) return {rows: GOOD.map(r => ({date: r.date, narr: r.narration, debit: r.withdrawal, credit: r.deposit, balance: r.balance})), meta: {opening: 1000}}; throw {code: "bank_no_header"}; },
@@ -41,12 +42,15 @@ function run(o){
     gridsFromSheet: async () => [[["x"]]], parseSheetStatement: async () => { throw {code: "bank_no_header"}; }, sheetAsPages: g => [{items: []}],
     registersLoad: async () => {}, AiCols: {bank: async () => { throw {code: "bank_no_header"}; }},
     claudeReady: () => o.ready !== false, bankOv: async () => ({}),
-    charge: async (code, qty) => { calls.charge.push(qty); return o.credit === false ? false : o.credit === "first" ? calls.charge.length === 1 : true; },
-    statementImages: async f => { const n = o.pages || 3; if (n > 60) (f.cut = f.cut || {}).img = [60, n]; return Array.from({length: Math.min(n, 60)}, () => ({})); },
+    // the firm's account as the app holds it (Plan and credit): a page of Claude at 2.00, the credit left
+    Cloud: {on: () => o.balance != null}, S: {account: o.balance != null ? {firm: {balance: o.balance, plan: {includes: {}}}, modules: [{code: "bills", price: 2, billing: "usage", enabled: true}]} : null},
+    charge: async (code, qty) => { calls.charge.push(qty); const okc = o.creditPages == null || calls.paid + qty <= o.creditPages; if (okc) calls.paid += qty; return okc; },
+    statementImages: async f => { if (n > 60) (f.cut = f.cut || {}).img = [60, n]; return Array.from({length: Math.min(n, 60)}, () => ({})); },
     imgBlob: async () => ({}),
     claudeRead: async () => { const k = calls.claude++; if (o.failAt === k) throw {code: "overloaded"};
-      if (o.notStatement) return {rows: []};
-      return Object.assign({rows: page(rowsOf, k)}, k === 0 ? {opening: 1000} : {}, k === (o.pages || 3) - 1 && o.closing != null ? {closing: o.closing} : {}); }
+      if (o.pageAns) return o.pageAns(k);
+      const rs = page(rowsOf, k), last = rs[rs.length - 1];
+      return Object.assign({rows: rs}, k === 0 ? {opening: 1000} : {}, o.closingEach && last ? {opening: k ? null : 1000, closing: last.balance} : {}, k === n - 1 && o.closing != null ? {closing: o.closing} : {}); }
   };
   const all = SHARED.concat(NAMES).filter((n, i, a) => a.indexOf(n) === i), missing = [];
   const parts = all.map(n => { const k = decl.findIndex(d => d.name === n); if (k < 0){ missing.push(n); return ""; } return JS.slice(decl[k].at, k + 1 < decl.length ? decl[k + 1].at : JS.length).replace(/\nif \(typeof globalThis[^\n]*/g, "").replace(/\n\/\* @react-lazy[^\n]*/g, ""); });
@@ -61,12 +65,13 @@ function run(o){
   return ctx.__x.readStatement(file, () => {}, o.force || null, o.noOpts ? undefined : {claudeLast: true, hash: o.hash || "h1"})
     .then(p => ({p, calls, x: ctx.__x, ctx}), e => ({e, calls, x: ctx.__x, ctx}));
 }
+const paidIs = (calls, k, w) => ok(calls.paid === k, w + ": " + k + " page" + (k === 1 ? "" : "s") + " paid (" + calls.paid + ", asked " + JSON.stringify(calls.charge) + ")");
 (async () => {
   console.log("1. a PDF no other reader could read");
   { const {p, e, calls} = await run({});
     ok(p && p.rows.length === 6, "Claude read its 6 lines (" + (p ? p.rows.length : e && e.code) + ")");
     ok(p && p.claudeLast === true && /Claude/.test(p.method), "it is said that Claude read it (" + (p && p.method) + ")");
-    ok(JSON.stringify(calls.charge) === "[1,2]" && calls.claude === 3, "page 1 paid first, the other 2 at once before reading them (" + JSON.stringify(calls.charge) + ")");
+    paidIs(calls, 3, "3 pages read"); ok(calls.charge.every(q => q === 1), "each page paid on its own, once read");
     ok(p && !p.cut, "nothing left unread"); }
   console.log("2. a PDF another reader read");
   { const {p, calls} = await run({pdfReads: true});
@@ -74,39 +79,54 @@ function run(o){
   console.log("3. Claude not set up");
   { const {e, calls} = await run({ready: false});
     ok(e && e.code === "bank_unreadable" && calls.claude === 0 && !calls.charge.length, "today's message, nothing charged (" + (e && e.code) + ")"); }
-  console.log("4. (C3) credit");
-  { const {e, x, calls} = await run({credit: false});
-    ok(e && e.code === "no_credit" && calls.claude === 0, "no credit for page 1: Claude not asked, the no-credit words (" + (e && e.code) + ")");
-    ok(e && /credit/.test(x.bankErr(e)) && /1 page/.test(x.bankErr(e)), "said with the pages needed: " + (e && x.bankErr(e))); }
-  { const {e, x, calls} = await run({credit: "first", pages: 5});
-    ok(e && e.code === "no_credit" && calls.claude === 1 && JSON.stringify(calls.charge) === "[1,4]", "page 1 read, no credit for the other 4: stopped before reading them (" + JSON.stringify(calls.charge) + ", " + calls.claude + ")");
-    ok(e && /4 pages/.test(x.bankErr(e)), "said: " + (e && x.bankErr(e))); }
-  console.log("5. (C4) Claude's lines must add up");
-  { const {e} = await run({rows: GOOD.map(r => Object.assign({}, r, {balance: null}))});
-    ok(e && e.code === "bank_unreadable", "lines without balances: not taken (" + (e && e.code) + ")"); }
-  { const {e} = await run({force: "claude", rows: GOOD.map(r => Object.assign({}, r, {balance: null}))});
-    ok(e && e.code === "bank_unreadable", "the same with “With Claude”: not taken (" + (e && e.code) + ")"); }
+  console.log("4. credit");
+  { const {e, x, calls} = await run({balance: 5});
+    ok(e && e.code === "no_credit" && calls.claude === 0 && !calls.charge.length, "the credit left (5.00) does not cover 3 pages at 2.00: Claude not asked, nothing charged (" + (e && e.code) + ")");
+    ok(e && /3 pages/.test(x.bankErr(e)), "said with the pages needed: " + (e && x.bankErr(e))); }
+  { const {p, calls} = await run({balance: 6}); ok(p && p.rows.length === 6, "credit for exactly 3 pages: read"); paidIs(calls, 3, "covered"); }
+  { const {p, e, x, calls} = await run({creditPages: 2});
+    ok(p && p.rows.length === 4 && p.cut && p.cut[0] === 2 && p.cut[1] === 3 && p.cut[2] === "credit", "credit ran out at page 3: pages 1-2 kept, page 3 marked not read (" + JSON.stringify(p && p.cut) + (e ? e.code : "") + ")");
+    paidIs(calls, 2, "pages kept");
+    ok(!x.BankClaudeTried.has("h1"), "a credit stop is not a failed reading: Try again may ask Claude again"); }
+  { const {e, x, calls} = await run({creditPages: 0});
+    ok(e && e.code === "no_credit" && /credit/.test(x.bankErr(e)), "no credit for page 1: the no-credit words (" + (e && x.bankErr(e)) + ")");
+    paidIs(calls, 0, "nothing kept"); ok(!x.BankClaudeTried.has("h1"), "and not marked as tried"); }
+  console.log("5. (C4, M3) Claude's lines must add up");
+  { const {e, calls} = await run({rows: GOOD.map(r => Object.assign({}, r, {balance: null}))});
+    ok(e && e.code === "bank_unreadable", "lines without balances: not taken (" + (e && e.code) + ")"); paidIs(calls, 1, "page 1, not a statement's: no more read"); }
+  { const {e, calls} = await run({force: "claude", rows: GOOD.map(r => Object.assign({}, r, {balance: null}))});
+    ok(e && e.code === "bank_unreadable", "the same with “With Claude”: not taken (" + (e && e.code) + ")"); paidIs(calls, 3, "With Claude reads what is asked"); }
   { const {e} = await run({rows: GOOD.map((r, i) => Object.assign({}, r, {balance: 5000 + i * 7}))});
     ok(e && e.code === "bank_unreadable", "balances that do not chain: not taken (" + (e && e.code) + ")"); }
   { const {e} = await run({closing: 9999});
     ok(e && e.code === "bank_unreadable", "a printed closing that does not agree: not taken (" + (e && e.code) + ")"); }
-  { const {p, x} = await run({closing: 1200}); ok(p && p.rows.length === 6, "a printed closing that agrees: taken"); }
+  { const {p} = await run({closing: 1200}); ok(p && p.rows.length === 6, "a printed closing that agrees: taken"); }
+  { const {p, e} = await run({closingEach: true}); ok(p && p.rows.length === 6 && p.meta.closing === 1200 && p.meta.opening === 1000, "a closing on every page (carried forward): the first page's opening, the last page's closing (" + JSON.stringify(p ? p.meta : e) + ")"); }
   { const {p, x} = await run({rows: GOOD.map((r, i) => i === 3 ? Object.assign({}, r, {balance: null}) : r)});
     const chk = p && x.checkBalances(p.rows, p.meta);
-    ok(p && p.rows[3].balOk === false && chk.bad === 1, "one line without its balance among good ones: taken, that line held (balOk " + (p && p.rows[3].balOk) + ")"); }
-  console.log("6. (C1) a page Claude fails on");
-  { const {p, e, x} = await run({failAt: 1});
-    ok(p && p.rows.length === 2 && p.cut && p.cut[0] === 1 && p.cut[1] === 3, "page 1's lines kept, pages 2 to 3 marked not read (" + JSON.stringify(p && p.cut) + (e ? e.code : "") + ")");
-    const w = p && x.BankOverlap ? "" : "";
-    ok(p && p.cut[2] === "claude", "the cut says it was Claude that could not read them"); }
-  console.log("7. (C2) once per file; a statement first");
+    ok(p && p.rows[3].balOk === false && chk.bad === 1, "one line without its balance among good ones: taken, that line held (balOk " + (p && p.rows[3].balOk) + ")");
+    p.rows[3].amtOk = {by: "a person", at: "2026-11-30"}; const chk2 = x.checkBalances(p.rows, p.meta);
+    ok(p.rows[3].balOk === null && chk2.bad === 0, "(M5) a person confirms its amount: no longer held, by a person only"); }
+  console.log("6. (C1, M1) a page Claude fails on");
+  { const {p, e, calls} = await run({failAt: 1});
+    ok(p && p.rows.length === 2 && p.cut && p.cut[0] === 1 && p.cut[1] === 3 && p.cut[2] === "claude", "page 1's lines kept, pages 2 to 3 marked not read by Claude (" + JSON.stringify(p && p.cut) + (e ? e.code : "") + ")");
+    paidIs(calls, 1, "the page that failed is not paid"); }
+  { const {e, calls} = await run({force: "claude", pages: 60, failAt: 0, rows: []});
+    ok(e && calls.claude === 1, "With Claude, page 1 of 60 fails: stopped (" + (e && e.code) + ")"); paidIs(calls, 0, "nothing paid"); }
+  { const {p, calls} = await run({force: "claude", pages: 60, failAt: 1, rows: Array.from({length: 120}, (_, i) => ({date: "2026-05-01", narration: "L" + i, withdrawal: 0, deposit: 10, balance: 1010 + 10 * i}))});
+    ok(p && p.cut && p.cut[0] === 1, "With Claude, page 2 of 60 fails: page 1 kept, the rest said not read"); paidIs(calls, 1, "one page read"); }
+  console.log("7. (C2, M2, M4) once per file; a statement first");
   { const {e, x, calls} = await run({tried: ["h1"]});
-    ok(e && e.code === "bank_unreadable" && calls.claude === 0 && !calls.charge.length, "Claude tried this file before: not asked again, nothing charged");
+    ok(e && e.code === "bank_unreadable" && calls.claude === 0 && !calls.charge.length, "Claude read this file before and could not: not asked again, nothing charged");
     ok(e && /Claude already tried this file/.test(x.bankErr(e)), "and said: " + (e && x.bankErr(e))); }
-  { const r1 = await run({hash: "h2", notStatement: true});
-    ok(r1.e && r1.e.code === "bank_unreadable" && r1.calls.claude === 1 && JSON.stringify(r1.calls.charge) === "[1]", "page 1 is not a statement: stopped after 1 page paid (" + JSON.stringify(r1.calls.charge) + ")");
+  { const r1 = await run({hash: "h2", pageAns: k => ({rows: []})});
+    ok(r1.e && r1.e.code === "bank_unreadable" && r1.calls.claude === 2, "pages 1 and 2 have no lines: stopped after 2 pages (" + r1.calls.claude + ")"); paidIs(r1.calls, 2, "the 2 pages read");
     ok(/does not look like a bank statement/.test(r1.x.bankErr(r1.e)), "said: " + r1.x.bankErr(r1.e));
-    ok(r1.x.BankClaudeTried.has("h2"), "remembered for this file"); }
+    ok(r1.x.BankClaudeTried.has("h2"), "a reading that did not read: remembered for this file"); }
+  { const r = await run({pageAns: k => k === 0 ? {rows: [], account: "000111222333"} : {opening: k === 1 ? 1000 : null, rows: page(GOOD, k - 1)}, pages: 4});
+    ok(r.p && r.p.rows.length === 6, "a cover page first: page 2 is the gate, the statement read (" + (r.p ? r.p.rows.length : r.e && r.e.code) + ")"); paidIs(r.calls, 4, "all 4 pages read"); }
+  { const r = await run({pageAns: k => ({account: "000111222333", rows: [{date: "2026-04-02", narration: "Invoice 12", withdrawal: 0, deposit: 500, balance: null}]}), pages: 5});
+    ok(r.e && r.e.code === "bank_unreadable" && r.calls.claude === 1, "an invoice printing an account number and an amount, no running balance: not a statement, stopped after its first page (" + r.calls.claude + ")"); paidIs(r.calls, 1, "only that page"); }
   { const src = JS;
     const inbox = (src.match(/await uploadStatements\(\[x\.f\]\)/) || [])[0], byHand = (src.match(/uploadStatements\(files, null, \{byHand: true\}\)/g) || []).length;
     ok(!!inbox && byHand >= 1 && /function uploadStatements\(files, force, opts\)/.test(src) && /claudeLast: !!\(opts && opts\.byHand\)/.test(src), "only an upload by hand on the Bank page asks Claude (the inbox's call does not: " + !!inbox + ", by hand: " + byHand + ")"); }
@@ -115,7 +135,7 @@ function run(o){
   { const {e, calls} = await run({noOpts: true}); ok(e && e.code === "bank_unreadable" && calls.claude === 0, "no claudeLast asked: Claude not asked"); }
   console.log("9. a PDF of 75 pages");
   { const {p, calls} = await run({pages: 75, rows: Array.from({length: 120}, (_, i) => ({date: "2026-05-" + String(1 + (i % 28)).padStart(2, "0"), narration: "L" + i, withdrawal: 0, deposit: 10, balance: 1010 + 10 * i}))});
-    ok(p && JSON.stringify(calls.charge) === "[1,59]" && calls.claude === 60, "60 pages read, paid 1 + 59 (" + JSON.stringify(calls.charge) + ")");
+    paidIs(calls, 60, "60 pages read");
     ok(p && p.cut && p.cut[0] === 60 && p.cut[1] === 75, "the pages left unread are said (" + JSON.stringify(p && p.cut) + ")"); }
   console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
   process.exit(fails ? 1 : 0);

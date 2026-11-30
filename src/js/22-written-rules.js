@@ -487,7 +487,7 @@ async function bankTake(...a){ return (await bankOv()).take(...a); }
 function bankErr(err){
   const code = (err && err.code) || "", d = (err && err.diag) || {};
   // Claude as the last reader (src/js/96-bank-overlap.js bankClaudeLast): what it did, plainly
-  if (code === "no_credit") return "no other reader could read it, and the firm's credit does not cover Claude reading " + (err.pages === 1 ? "1 page" : (err.pages || "its") + " pages") + ". Ask the administrator to add credit.";
+  if (code === "no_credit") return "no other reader could read it, and the firm's credit " + (err.after ? "ran out after page " + err.after : "does not cover Claude reading " + (err.pages === 1 ? "1 page" : (err.pages || "its") + " pages")) + ": nothing more was read or charged. Ask the administrator to add credit.";
   if (code === "bank_unreadable" && (d.claudeTried || d.claudeNo)) return "no reader could read it" + (d.claudeTried ? "; Claude already tried this file and could not read it. Press With Claude to try once more." : d.claudeNo === "not_statement" ? "; Claude read its first page: it does not look like a bank statement." : "; Claude read it too, but its lines do not add up to the running balance.");
   return ({
     xlsx_missing: "the Excel reader did not load. Reload the app.",

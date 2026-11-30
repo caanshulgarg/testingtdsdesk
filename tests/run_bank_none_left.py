@@ -86,6 +86,7 @@ with sync_playwright() as p:
       (o.misread || []).forEach(i => { b.rows[i].balOk = false; }); (o.repeat || []).forEach(i => { b.rows[i].rep = {kind: "weak", of: "2026-08-01", ofId: "x", why: "same"}; });
       window.bankSentHeal = async (cid, rows, t, ids) => { const hit = rows.filter(r => (o.heal || []).includes(r.id) && r.state === "ready"); hit.forEach(r => { r.state = "sent"; r.sentAt = new Date().toISOString(); }); return {n: hit.length, rows: hit}; };
       window.postReconcile = () => { (o.reconcile || []).forEach(i => { b.rows[i].state = "sent"; }); return 0; };
+      if (!window.__learn0) window.__learn0 = window.learnRows; window.learnRows = o.throwAfter ? () => { throw new Error("the browser's storage is full"); } : window.__learn0;
       Bridge.post = async (p) => { if (o.offline) throw new Error("FinCom Bridge did not answer"); const ids = p.vouchers.map(v => v.id);
         if (o.notAllowed) return {notAllowed: true, results: [{notAllowed: true, message: "Choose the Tally company first."}]};
         return {ok: true, results: ids.map(id => o.signIn ? {id, ok: false, message: "Nothing was sent to Tally: sign in to FinCom's cloud, then try again."} : {id, ok: true, verified: true, guid: "g-" + id})}; };
@@ -95,7 +96,8 @@ with sync_playwright() as p:
                        ("one marked by a finished posting of FinCom's cloud", {"n": 3, "reconcile": [0]}, 3),
                        ("no company the client may post to", {"n": 3, "misread": [0], "notAllowed": True}, 3),
                        ("not signed in to FinCom's cloud", {"n": 4, "signIn": True, "misread": [3]}, 4),
-                       ("only lines already in Tally and one moved back", {"n": 2, "heal": ["s1-0"], "misread": [1]}, 2)):
+                       ("only lines already in Tally and one moved back", {"n": 2, "heal": ["s1-0"], "misread": [1]}, 2),
+                       ("an error after Tally answered (2 posted)", {"n": 2, "throwAfter": True}, 2)):
         E(RESET, o)
         E("postBankToTally()"); pg.wait_for_function("() => !B().busy", timeout=20000); pg.wait_for_timeout(400)
         rep = E("B().postReport") or {}
@@ -105,8 +107,18 @@ with sync_playwright() as p:
             ok(rep.get("misread") == 1 and rep.get("repeat") == 1 and len([f for f in rep.get("failed") or [] if f.get("id")]) == 1, "offline: the misread and the repeat counted, the good line listed as not sent (%s)" % json.dumps({k: rep.get(k) for k in ("misread", "repeat", "movedBack")}))
         if o.get("heal") and n == 3:
             ok("2 posted" in last and "1 already in Tally" in last, "the healed line is said with the posted ones: %s" % last)
+        if o.get("throwAfter"):
+            ok(rep.get("posted") == 2 and not [f for f in rep.get("failed") or [] if f.get("id")] and "Not sent" not in last, "(M6) an error after Tally answered: the 2 Tally took are posted, never \"Not sent\" (%s / %s)" % (rep.get("posted"), last))
         if o.get("heal") and n == 2:
             ok("1 already in Tally" in last and "running balance" in last, "already-only toast says the misread one too: %s" % last)
+    E(RESET, {"n": 0})
+    # (M5) a line held as not agreeing with the running balance: a person who checked its amount releases it, no other way
+    E("() => { const r = B().rows[0]; r.state = 'attention'; r.balOk = false; r.ledger = 'Sundry Receipts'; B().filter = 'all'; B().drawer = r.id; render(); }"); pg.wait_for_timeout(500)
+    dr = E("(document.querySelector('[data-drawer-misread]') || {}).innerText || ''")
+    ok("Amount checked" in dr and "bank\u2019s copy" in dr, "the line's details say why it is held and the way out: %s" % dr[:160])
+    E("document.querySelector('[data-drawer-act=amountok]').click()"); pg.wait_for_timeout(400)
+    r0 = E("(() => { const r = B().rows[0]; checkBalances(B().rows.filter(x => x.state !== 'ignored'), {}); return {balOk: r.balOk, amtOk: !!r.amtOk, state: r.state}; })()")
+    ok(r0["balOk"] is None and r0["amtOk"] and r0["state"] == "attention", "pressed: no longer held, marked as checked by a person, its state left to the person (%s)" % r0)
     ok(not errors, "no page errors %s" % errors[:2])
     br.close()
 srv.shutdown()

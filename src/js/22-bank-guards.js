@@ -50,6 +50,8 @@ function checkBalances(rows, meta){
     const r = rows[i];
     if (seen && i) seen.add(same(rows[i - 1]));
     r.balOk = null; if (r.gap) delete r.gap;
+    // a person checked its amount against the bank's copy (bankAmountOk, src/js/96-bank-overlap.js): not held again
+    if (r.amtOk) continue;
     // a line Claude read without its balance is held, never left unchecked (next-bank-none-left)
     if (!has(r.balance)){ if (r.needBal){ r.balOk = false; bad++; } continue; }
     const prev = i ? rows[i - 1].balance : meta.opening;

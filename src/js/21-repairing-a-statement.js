@@ -99,19 +99,22 @@ async function fixBreaks(force){
 }
 
 // Claude reads the pages as images and lists the transactions. Used when asked, or when nothing else could read the file.
-// Paid before it reads (o.gate: page 1 alone first, kept only if it looks like a statement; then the rest at once), so no
-// page is paid and thrown away for want of credit; a page Claude fails on ends the reading with the pages left unread
-// said (file.cut.img, as for the 60-page limit). Each line must carry its balance (needBal: held when it does not).
+// The owner's credit: checked before reading without charging (bankClaudeCovers); each page paid only once Claude has read
+// it and its lines are kept; a page Claude fails on, or credit running out, ends the reading with the pages not read said
+// (file.cut.img, as for the 60-page limit), keeping what was read. o.gate: the first page with lines (page 1, else page 2,
+// a cover page first) must be a statement's, or nothing more is read. Each line must carry its balance (needBal).
 async function claudeStatement(file, progress, onlyPages, o){
   o = o || {};
   if (!claudeReady()) throw {code: "no_engine"};
+  await bankOv();
   const all = await statementImages(file);
   const canvases = onlyPages && onlyPages.length ? onlyPages.map(n => all[n - 1]).filter(Boolean) : all, n = canvases.length;
-  const rows = [], metaLines = [], pay = async k => { if (k > 0 && !(await charge("bills", k, file.name, k === 1 ? "Statement page read by Claude" : k + " statement pages read by Claude"))) throw {code: "no_credit", pages: k}; };
-  await pay(o.gate ? 1 : n);
+  if (bankClaudeCovers(n) === false) throw {code: "no_credit", pages: n};
+  const rows = [], meta = {}, total = file.cut && file.cut.img ? file.cut.img[1] : n;
+  const stop = (i, why) => { if (!onlyPages){ (file.cut = file.cut || {}).img = [i, total, why]; } };
+  let gateOk = !o.gate;
   for (let i = 0; i < n; i++){
     const pageNo = onlyPages && onlyPages.length ? onlyPages[i] : i + 1;
-    if (o.gate && i === 1) await pay(n - 1);
     if (progress) progress("Claude is reading page " + (i + 1) + " of " + n + " (page " + pageNo + " of the statement)\u2026");
     const img = await imgBlob(canvases[i], "page");
     const prompt = "This is page " + (i + 1) + " of a bank statement. List every transaction row in the table, in the order printed.\n" +
@@ -119,22 +122,26 @@ async function claudeStatement(file, progress, onlyPages, o){
       "Rules: one entry per printed transaction; keep the narration on one line, joining text that wraps; withdrawal and deposit are numbers without commas, 0 when empty; balance is the running balance printed on that row; dates as YYYY-MM-DD; do not invent rows; opening and closing only if printed on this page.";
     let j = {};
     try { j = await claudeRead(prompt, [img], false) || {}; }
-    catch (e){ if (i === 0) throw e; if (!onlyPages){ const c = file.cut = file.cut || {}; c.img = [i, c.img ? c.img[1] : n, "claude"]; } break; }
-    if (j.account) metaLines.push("Account number " + j.account);
-    // (with two decimals: statementMeta reads only an amount written so; Claude's 1000 was never read)
-    if (j.opening != null && j.opening !== "") metaLines.push("Opening balance " + num(j.opening).toFixed(2));
-    if (j.closing != null && j.closing !== "") metaLines.push("Closing balance " + num(j.closing).toFixed(2));
-    const before = rows.length;
+    catch (e){ if (!rows.length) throw e; stop(i, "claude"); break; }
+    // paid now that it is read; no credit: this page is not kept (nor paid), the reading ends with what was read
+    if (!(await charge("bills", 1, file.name, "Statement page read by Claude"))){ if (!rows.length) throw {code: "no_credit", pages: n - i, after: i}; stop(i, "credit"); break; }
+    const got = [];
     [].concat(j.rows || []).forEach(r => {
       const d = bankDate(String(r.date || ""));
       if (!d) return;
       const deb = num(r.withdrawal), cre = num(r.deposit);
       if (!deb && !cre) return;
-      rows.push({date: d, page: pageNo, narr: String(r.narration || "").replace(/\s+/g, " ").trim(), debit: deb, credit: cre, balance: r.balance == null || r.balance === "" ? null : num(r.balance), needBal: true});
+      got.push({date: d, page: pageNo, narr: String(r.narration || "").replace(/\s+/g, " ").trim(), debit: deb, credit: cre, balance: r.balance == null || r.balance === "" ? null : num(r.balance), needBal: true});
     });
-    if (o.gate && i === 0 && !o.gate(rows.slice(before), j)) throw {code: "not_statement"};
+    // the first page's opening, the last page's closing (a closing printed on every page is carried forward)
+    if (j.account && !meta.acct) meta.acct = String(j.account);
+    if (j.opening != null && j.opening !== "" && meta.opening == null) meta.opening = num(j.opening);
+    if (j.closing != null && j.closing !== "") meta.closing = num(j.closing);
+    if (!gateOk){ if (o.gate(got)) gateOk = true; else if (i >= 1 || got.length) throw {code: "not_statement"}; }
+    rows.push(...got);
   }
-  return {rows, meta: statementMeta(metaLines), cut: (file.cut || {}).img || null};
+  const m = statementMeta([meta.acct ? "Account number " + meta.acct : ""].concat(meta.opening != null ? ["Opening balance " + meta.opening.toFixed(2)] : [], meta.closing != null ? ["Closing balance " + meta.closing.toFixed(2)] : []));
+  return {rows, meta: m, cut: (file.cut || {}).img || null};
 }
 async function readStatement(file, progress, force, opts){
   const diag = {file: file.name, size: file.size, tried: []};

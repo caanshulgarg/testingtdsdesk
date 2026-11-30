@@ -241,7 +241,8 @@ const BankOverlap = (() => {
     return out.diff || out.gap || out.maybeGap ? out : null;
   }
   // the pages of a long PDF left unread
-  function cutWords(c){ return c[2] === "claude" ? "Claude could not read pages " + (c[0] + 1) + " to " + c[1] + " of " + c[1] + ": the entries on them are not here. Press With Claude to read the file again."
+  function cutWords(c){ return c[2] === "credit" ? "The firm's credit ran out after page " + c[0] + ": pages " + (c[0] + 1) + " to " + c[1] + " were not read (nor charged). Add credit, then press With Claude to read the file again."
+    : c[2] === "claude" ? "Claude could not read pages " + (c[0] + 1) + " to " + c[1] + " of " + c[1] + ": the entries on them are not here. Press With Claude to read the file again."
     : "Only pages 1 to " + c[0] + " of " + c[1] + " were read: the entries on pages " + (c[0] + 1) + " to " + c[1] + " are not here. Split the PDF and upload the rest."; }
   // an overdraft or cash-credit statement (balances printed without Dr) with a line or two misread: checkBalances odMaybe
   function odWords(n){ return "The balances fit an overdraft or cash-credit account (debit balances printed without “Dr”) but for " + (n === 1 ? "1 line" : n + " lines") + ": if this is such an account, check " + (n === 1 ? "that line" : "those lines") + " against the statement; the lines were left as printed."; }
@@ -295,22 +296,43 @@ function bankClaudeOk(p){
   const meta = Object.assign({}, p.meta), printed = meta.opening != null && meta.closing != null, chk = checkBalances(p.rows.map(r => Object.assign({}, r)), meta);
   return p.rows.length - chk.bad * 3 > 0 && !(printed && !p.cut && chk.summaryOk === false);
 }
-// page 1 looks like a statement: dated lines, with a balance on them or the account number printed
-function bankClaudeLooks(rows, j){ return rows.length > 0 && (rows.some(r => r.balance != null) || !!(j && j.account)); }
-// files Claude has read by itself (by their hash): never a second automatic try ("Try again" says so)
+// a page of a statement: dated lines, (nearly) every one with its running balance; an account number is not enough
+function bankClaudeLooks(rows){ return rows.length > 0 && rows.filter(r => r.balance != null).length >= Math.ceil(rows.length * 0.8); }
+// can the firm's credit pay for k pages read by Claude, asked without charging (the account as Plan and credit shows it):
+// true, false, or null when FinCom cannot tell (not signed in, the account not read yet: then page by page, as charge())
+function bankClaudeCovers(k){
+  const a = typeof S === "object" && S.account, m = a && Array.isArray(a.modules) && a.modules.find(x => x.code === "bills");
+  if (!Cloud.on() || !a || !a.firm || !m) return null;
+  if (m.billing === "free" || (a.firm.plan && a.firm.plan.includes && a.firm.plan.includes.bills)) return true;
+  return num(a.firm.balance) >= r2(num(m.price) * k);
+}
+// files Claude read by itself and could not read (by their hash): never a second automatic try ("Try again" says so). A
+// credit stop or a reading that broke off is not one: nothing is marked then
 const BankClaudeTried = new Map();
-// the last try: page 1 first (one page paid), the rest only if it is a statement and the credit covers them
+// the last try: the first pages decide whether it is a statement (bankClaudeLooks), each page paid once read
 async function bankClaudeLast(file, progress, hash, consider, note, diag){
   if (hash && BankClaudeTried.has(hash)){ diag.claudeTried = true; return; }
-  if (hash) BankClaudeTried.set(hash, Date.now());
   try {
     const p = await claudeStatement(file, progress, null, {gate: bankClaudeLooks});
-    if (bankClaudeOk(p)) consider("Claude read the pages (no other reader could)", p); else { note("Claude read the pages: they do not add up", p); diag.claudeNo = "sum"; }
+    if (bankClaudeOk(p)) return consider("Claude read the pages (no other reader could)", p);
+    note("Claude read the pages: they do not add up", p); diag.claudeNo = "sum";
   } catch (e){
     note("Claude", null, e);
     if (e && e.code === "no_credit") throw Object.assign({diag}, e);
-    diag.claudeNo = (e && e.code) || "error";
+    if (!(e && e.code === "not_statement")) return;
+    diag.claudeNo = "not_statement";
   }
+  if (hash) BankClaudeTried.set(hash, Date.now());
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, BankClaudeTried, bankClaudeLast});
+// a line held as not agreeing with the running balance (or read without its balance): a person who checked its amount
+// against the bank's copy releases it (amtOk, checkBalances); never by itself
+function bankAmountOk(id){
+  const b = B(), r = b && b.rows.find(x => x.id === id), st = curStmt();
+  if (!r || r.balOk !== false) return;
+  r.amtOk = {by: (typeof whoAmI === "function" && whoAmI()) || "", at: new Date().toISOString()}; r.balOk = null;
+  if (r.why && /running balance|its balance/.test([].concat(r.why).join(" "))) r.why = [];
+  if (st){ st.badRows = b.rows.filter(x => x.balOk === false).length; st.counts = countStates(b.rows); }
+  saveBank({rows: true, stmts: true}); toast("Amount checked: the line can be posted."); render();
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, bankClaudeCovers, BankClaudeTried, bankClaudeLast, bankAmountOk});
 /* @react-lazy: end */
