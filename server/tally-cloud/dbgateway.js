@@ -148,7 +148,7 @@ const FRESH_LONG_KINDS = new Set([
 ]);
 const PLAN_POST_OK = Object.freeze({ budgetMs: 900, tryMs: 800, awaitWarm: false });
 const PLAN_WARM = Object.freeze({ budgetMs: 3000, tryMs: 2200, awaitWarm: false });
-// a fresh copy: wait for the warm-up up to the budget less 250 ms, then one try with all that is left (one more only
+// a fresh copy: wait for the warm-up up to the budget less 1 s (so the lookup always has a real try of its own), then one try with all that is left (one more only
 // after a quick error: minTryMs)
 const PLAN_FRESH = Object.freeze({ budgetMs: 3000, tryMs: 3000, awaitWarm: true, minTryMs: 1000 });
 const PLAN_FRESH_LONG = Object.freeze({ budgetMs: 4500, tryMs: 4500, awaitWarm: true, minTryMs: 1000 });
@@ -167,13 +167,13 @@ export function warmUp(start) {
   return state;
 }
 
-// the lookup by its plan: on a fresh copy, the warm-up awaited first (at most the budget less 250 ms), then one try
+// the lookup by its plan: on a fresh copy, the warm-up awaited first (at most the budget less 1 s), then one try
 // with what is left; on a warm copy readRetry as round 1. The whole within plan.budgetMs; the answer as readRetry's
 export async function lookupKey(read, plan, warm, o = {}) {
   const t0 = Date.now();
   if (plan.awaitWarm && warm && warm.promise && !warm.done) {
     let timer;
-    await Promise.race([warm.promise, new Promise((r) => { timer = setTimeout(r, Math.max(0, plan.budgetMs - 250)); })]);
+    await Promise.race([warm.promise, new Promise((r) => { timer = setTimeout(r, Math.max(0, plan.budgetMs - 1000)); })]);
     clearTimeout(timer);
   }
   const left = Math.max(1, plan.budgetMs - (Date.now() - t0));

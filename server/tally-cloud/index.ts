@@ -5098,7 +5098,7 @@ Deno.serve(sentry.wrap(async (req) => {
     const lt = lookupTags({ tries: devTries, served: freshCopy ? 0 : 1, ageMs: Date.now() - ISOLATE_T0, warmDone: warm.done });
     fail("device_lookup", devErr, isPostOk ? "post_ok" : undefined, undefined, lt);
     console.error("tally-ingest: the computer key could not be looked up:", String(devErr.code || ""), String(devErr.message || "").slice(0, 200), "(tries " + devTries + ", " + lt.isolate + " copy, warm-up " + lt.warm_up + ", " + (Date.now() - reqT0) + " ms)");
-    return isPostOk ? postOkUnsure() : busyReply(lookupRetryAfter(freshCopy));
+    return isPostOk ? postOkUnsure() : busyReply(lookupRetryAfter(freshCopy && Date.now() - ISOLATE_T0 < 30000));
   }
   lookupsServed++;
   if (!dev || dev.revoked) return reply(401, { ok: false, error: "This computer's key is not valid any more. Connect it again from FinCom." });
