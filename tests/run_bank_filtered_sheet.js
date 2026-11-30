@@ -121,6 +121,21 @@ const sheet = async rows => { const {x} = load(NAMES, {gridsFromSheet: async () 
     o = await run(card);
     ok(o.chk.gaps === 3 && o.chk.bad === 0, "and the filtered sheet of case 1 is still read (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps}) + ")");
   }
+  console.log("9. third review: cells shifted inside the headings' width; a dated row not taken");
+  {
+    const loadG = g => load(NAMES, {gridsFromSheet: async () => [g]});
+    const run = async g => { const {x} = loadG(g); const p = await x.parseSheetStatement({name: "t.csv"}); return {p, chk: x.checkBalances(p.rows, p.meta), score: x.scoreParse({rows: p.rows.map(r => Object.assign({}, r)), meta: Object.assign({}, p.meta)})}; };
+    let o = await run([["Date", "Narration", "Chq./Ref.No.", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance", "Remarks"],
+      ["02/04/26", "PAID ONE", 111, 100, "", 900, ""], ["03/04/26", "NEFT PARTY", "PVT LTD", 123456, "", 500, 1400], ["04/04/26", "PAID TWO", 113, 50, "", 1350, ""], ["05/04/26", "PAID THREE", 114, 50, "", 1300, ""]]);
+    ok(!o.chk.gaps && o.chk.bad >= 1 && o.score <= 0, "a reference read as a withdrawal (row one cell longer than the rest): held, the reading not taken (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps, score: o.score}) + ")");
+    o = await run([["Date", "Narration", "Withdrawal", "Deposit", "Balance"],
+      ["02/04/26", "PAID ONE", 100, "", 900], ["03/04/26", "NEFT PARTY", "PVT LTD", "", 500, 1400], ["04/04/26", "PAID TWO", 50, "", 1350], ["05/04/26", "PAID THREE", 50, "", 1300]]);
+    ok(!o.chk.gaps && o.chk.bad === 1, "the line after a dated row that was not taken is held, not a gap (" + JSON.stringify({rows: o.p.rows.length, bad: o.chk.bad, gaps: o.chk.gaps}) + ")");
+    const {x} = load(NAMES), big = [];
+    let bal = 0; for (let i = 0; i < 20000; i++){ bal += 7 + (i % 3 ? 0 : 1000); big.push({date: "2026-04-" + String(1 + (i * 28 / 20000 | 0)).padStart(2, "0"), narr: "L" + i, debit: 0, credit: 7, balance: bal, dirSure: true, cell: true}); }
+    const t0 = Date.now(), chk = x.checkBalances(big, {});
+    ok(chk.gaps > 6000 && chk.bad === 0 && Date.now() - t0 < 1500, "20,000 lines with gaps are checked quickly (" + (Date.now() - t0) + " ms, gaps " + chk.gaps + ")");
+  }
   console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
   process.exitCode = fails ? 1 : 0;
 })();

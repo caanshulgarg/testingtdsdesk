@@ -45,8 +45,10 @@ function checkBalances(rows, meta){
     // not every line fits as an overdraft, but far more do than as printed: said (BankOverlap.odWords), never guessed
     if (sure && rows.filter(r => has(r.balance)).length >= 3){ const a = misfit(1), z = misfit(-1); if (z && z * 2 < a) odMaybe = z; }
   }
+  let seen = null; const same = q => [q.date, q.debit, q.credit, q.balance, q.narr].join("|");
   for (let i = 0; i < rows.length; i++){
     const r = rows[i];
+    if (seen && i) seen.add(same(rows[i - 1]));
     r.balOk = null; if (r.gap) delete r.gap;
     if (!has(r.balance)) continue;
     const prev = i ? rows[i - 1].balance : meta.opening;
@@ -62,7 +64,7 @@ function checkBalances(rows, meta){
     // nor when the same line is in the file already (two exports pasted one under the other), its date is before the
     // line above it, or the line above it is itself held or not a sheet's own cells (its balance is not to be trusted)
     if (r.cell && r.dirSure && !fits(prev, {debit: r.credit, credit: r.debit}, r.balance) && Math.abs(r.balance - prev) > 0.011 && !(i && (r.date < rows[i - 1].date || rows[i - 1].balOk === false || !rows[i - 1].cell))
-      && !rows.slice(0, i).some(q => q.date === r.date && q.debit === r.debit && q.credit === r.credit && q.balance === r.balance && q.narr === r.narr)){ r.balOk = null; r.gap = true; gaps++; continue; }
+      && !(seen = seen || new Set(rows.slice(0, i).map(same))).has(same(r))){ r.balOk = null; r.gap = true; gaps++; seen.add(same(r)); continue; }
     r.balOk = false; bad++;
   }
   if (meta.opening === undefined && rows.length && rows[0].balance !== null) meta.opening = r2(rows[0].balance + rows[0].debit - rows[0].credit);

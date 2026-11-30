@@ -311,7 +311,7 @@ function statementMeta(lines){
 // printed Dr/Cr or a minus still states it
 function rowsFromCells(list, cols, getCell, rowText, opts){
   const out = [];
-  let lastWasTxn = false, totals = false;
+  let lastWasTxn = false, totals = false, cut = false;          // cut: a dated row above was not taken as a line
   for (const raw of list){
     const g = k => cols[k] === undefined ? "" : getCell(raw, cols[k]);
     // the statement's summary (HDFC: "Opening Balance | Debits | Credits | Closing Bal", its figures on the next row) is
@@ -339,13 +339,14 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
       else lastWasTxn = false;
       continue;
     }
-    if (!debit && !credit){ if (["debit", "credit", "amount"].some(k => /\d/.test(cellText(g(k))) && bankAmount(g(k)) === null)) out.unread = (out.unread || 0) + 1; lastWasTxn = false; continue; }
+    if (!debit && !credit){ if (["debit", "credit", "amount"].some(k => /\d/.test(cellText(g(k))) && bankAmount(g(k)) === null)) out.unread = (out.unread || 0) + 1; lastWasTxn = false; cut = true; continue; }
     // a line with money in both its Withdrawal and its Deposit column is no transaction (a totals row): said, never made
-    if (debit && credit && cols.debit !== undefined && cols.credit !== undefined){ out.unread = (out.unread || 0) + 1; lastWasTxn = false; continue; }
+    if (debit && credit && cols.debit !== undefined && cols.credit !== undefined){ out.unread = (out.unread || 0) + 1; lastWasTxn = false; cut = true; continue; }
     lastWasTxn = true;
     // dirSure: the file states the direction (checkBalances never turns such a line round)
     out.push({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure});
-    if (opts && opts.mark) opts.mark(out[out.length - 1], raw);
+    if (opts && opts.mark) opts.mark(out[out.length - 1], raw, cut);
+    cut = false;
   }
   return out;
 }
@@ -387,7 +388,12 @@ async function parseSheetStatement(file){
     // headings or whose Value Date is no date (its cells shifted: a comma in a CSV's narration)
     const c = h.cols, own = c.debit !== undefined && c.credit !== undefined && c.amount === undefined && !grid.slice(h.at + 1).some(r => classifyHeader((r || [])[c.date]) === "date");
     const wide = Math.max(...[grid[h.at] || [], grid[h.at + 1] || []].map((r, k) => k && r.some(x => bankDate(x)) ? 0 : r.reduce((a, x, i) => cellText(x) ? i + 1 : a, 0)));
-    const mark = (r, raw) => { if (own && !raw.slice(wide).some(x => cellText(x)) && (c.valueDate === undefined || c.valueDate === c.date || !cellText(raw[c.valueDate]) || bankDate(raw[c.valueDate]))) r.cell = true; };
+    // nor a row with more or fewer cells than the file's dated rows mostly have (shifted inside the headings' width), nor
+    // the line after a dated row that was not taken as a line (review 3)
+    const last = r => (r || []).reduce((a, x, i) => cellText(x) ? i : a, -1), n = {};
+    grid.slice(h.at + 1).forEach(r => { if (bankDate((r || [])[c.date])) n[last(r)] = (n[last(r)] || 0) + 1; });
+    const usual = +Object.keys(n).sort((x, y) => n[y] - n[x])[0];
+    const mark = (r, raw, cut) => { if (own && !cut && last(raw) === usual && !raw.slice(wide).some(x => cellText(x)) && (c.valueDate === undefined || c.valueDate === c.date || !cellText(raw[c.valueDate]) || bankDate(raw[c.valueDate]))) r.cell = true; };
     const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c2) => r[c2], r => r.map(cellText).filter(Boolean).join(" "), {mark});
     return {meta, rows, source: "sheet"};
   }
