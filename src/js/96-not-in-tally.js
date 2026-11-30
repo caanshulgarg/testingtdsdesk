@@ -220,13 +220,14 @@ async function bankCopyGone(cid, force){
       [].concat(vs || []).forEach(v => { const k = String(v.fincom_id || ""), g = got.get(k) || {live: false, del: 0}; if (!v.deleted_at) g.live = true; else g.del = Math.max(g.del, Date.parse(v.deleted_at) || 0); got.set(k, g); });
     }
   } catch (e){ return 0; }
-  if (B() !== b) return 0;
+  if (B() !== b || b.busy) return 0;          // a posting begun while the copy was read is left alone
   let n = 0, said = 0;
   rows.forEach(r => {
     const g = got.get(fidOf(r));
     if (!g || g.live || !g.del) return;
     if (posted(r)){ if (g.del <= when(r)) return; bankClearPosting(r); n++; }
-    delete r.goneSent; r.postError = BankCopyGone.NOTE; said++;
+    // (copyGone: FinCom's copy has answered for this line, so the deleted statement's mark is not put back: markGone)
+    delete r.goneSent; r.copyGone = true; r.postError = BankCopyGone.NOTE; said++;
   });
   if (!said) return 0;
   saveBank({rows: true, posted: true});

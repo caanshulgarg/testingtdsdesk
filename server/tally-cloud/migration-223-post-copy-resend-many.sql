@@ -149,7 +149,7 @@ begin
   for i in 1 .. array_length(go_f, 1) loop
     why := 'FinCom''s copy of Tally shows it ' || case go_s[i] when 'deleted' then 'deleted in Tally' when 'optional' then 'only as an Optional voucher' else 'only as a cancelled voucher' end
            || ' (' || to_char(now() at time zone 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST): posted again';
-    perform tally_post_release_core(f, auth.uid(), p_job, go_f[i], why);
+    perform tally_post_release_core(f, auth.uid(), p_job, go_p[i], why);
   end loop;
   select * into j from tally_post_jobs where id = p_job;
   review := tally_post_job_accepted(p_job, j.results, j.items) is not null;

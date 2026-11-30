@@ -14,7 +14,7 @@ export function markGone(b) {
   let n = 0, at = "";
   if (!b || !b.rows || !Object.keys(g).length) return { n, at };
   b.rows.forEach((r) => {
-    if (!r || !r.fp || r.goneSent || !(r.fp in g) || r.state === "sent" || r.state === "intally") return;
+    if (!r || !r.fp || r.goneSent || r.copyGone || !(r.fp in g) || r.state === "sent" || r.state === "intally") return;
     r.goneSent = { at: g[r.fp] }; n++;
     if (g[r.fp] !== "?" && (!at || g[r.fp] < at)) at = g[r.fp];
   });
