@@ -132,7 +132,7 @@ const BankOverlap = (() => {
       from: f.from || meta.from, to: f.to || meta.to, fileFrom: meta.from || lo, fileTo: meta.to || hi, n: rows.length, dupRows: x.dupRows,
       // the period the statement prints (both ends), not only its lines' dates: only then is a gap to the next one sure (join)
       printed: !!(meta.from && meta.to),
-      badRows: chk.bad, fixedRows: chk.fixed, source: parsed.source, method: parsed.method || "", uploadedAt: new Date().toISOString()};
+      badRows: chk.bad, gapRows: chk.gaps || 0, fixedRows: chk.fixed, source: parsed.source, method: parsed.method || "", uploadedAt: new Date().toISOString()};
     Object.assign(st, cut ? {opening: rows.length ? f.opening : undefined, closing: rows.length ? f.closing : undefined, totDr: rows.length ? f.totDr : 0, totCr: rows.length ? f.totCr : 0, summaryOk: rows.length ? f.summaryOk : null}
       : {opening: meta.opening, closing: meta.closing, totDr: chk.totDr, totCr: chk.totCr, summaryOk: chk.summaryOk});
     if (dupIds.length) st.dupIds = dupIds;

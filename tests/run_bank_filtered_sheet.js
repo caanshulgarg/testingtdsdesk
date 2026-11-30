@@ -1,0 +1,97 @@
+// node tests/run_bank_filtered_sheet.js — an Excel or CSV statement with some of the bank's lines left out (a copy the
+// user filtered, e.g. only one card's lines) is read, and its lines can be posted. Made-up lines only (no client data):
+// the app's own functions, read by name from the built one-file site (site-test/index.html), as
+// tests/run_bank_audit_fixes.js does.
+//   1. a sheet with headings, whose own Withdrawal and Deposit columns state each line's direction, with lines left out:
+//      the file is taken (scoreParse above 0); no line is "misread" (balOk false); the places are counted (gaps)
+//   2. the same sheet complete: every line agrees, no gap
+//   3. a line not read from a sheet's cell (a PDF's words) that does not fit its balance is still held as misread
+//   4. a sheet whose one Amount column states no direction: a line that does not fit is still held
+//   5. a statement of an overdraft printed without Dr, complete, is still read as an overdraft
+const fs = require("fs"), vm = require("vm"), path = require("path");
+const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test", "index.html");
+const s = fs.readFileSync(HTML, "utf8");
+const i0 = s.indexOf('<script id="app-main">') + '<script id="app-main">'.length, JS = s.slice(i0, s.indexOf("</script>", i0));
+const decl = []; { const re = /\n(?:async function|function|const|let|var|class) ([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(JS))) decl.push({name: m[1], at: m.index}); }
+const SHARED = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "toDateObj", "fmtDate", "INR"];
+let fails = 0;
+const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
+function load(names, stubs){
+  const all = SHARED.concat(names).filter((n, i, a) => a.indexOf(n) === i), missing = [];
+  const parts = all.map(n => { const k = decl.findIndex(d => d.name === n); if (k < 0){ missing.push(n); return ""; } return JS.slice(decl[k].at, k + 1 < decl.length ? decl[k + 1].at : JS.length); });
+  const ctx = Object.assign({console, Intl, Math, JSON, Date, Set, Map, WeakMap, Array, Object, String, Number, RegExp, Promise, Error, isFinite, parseFloat, setTimeout, clearTimeout,
+    window: {addEventListener(){}}, globalThis: null, toast(){}, render(){}}, stubs || {});
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(parts.join("\n") + "\n;globalThis.__x = {" + all.filter(n => !missing.includes(n)).join(",") + "};", ctx);
+  if (missing.length) console.log("  (not in this build: " + missing.join(", ") + ")");
+  Object.assign(ctx, stubs || {});
+  return {ctx, x: ctx.__x};
+}
+const NAMES = ["MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_HDR", "classifyHeader", "findHeader", "BANK_NAMES", "statementMeta", "rowsFromCells", "parseSheetStatement", "checkBalances", "scoreParse"];
+const HEAD = [["NORTH TEST BANK Ltd."], ["Account No :000111222333"], ["Statement From : 01/04/26 To : 30/06/26"], [],
+  ["Date", "Narration", "Chq./Ref.No.", "Value Dt", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance"]];
+// a full statement: opening 1,000.00
+const FULL = [
+  ["02/04/26", "CARD 1111 SHOP ONE", "R1", "02/04/26", 100, "", 900],
+  ["03/04/26", "NEFT PARTY A", "R2", "03/04/26", "", 500, 1400],
+  ["05/04/26", "CARD 1111 SHOP TWO", "R3", "05/04/26", 250.5, "", 1149.5],
+  ["09/04/26", "UPI PARTY B", "R4", "09/04/26", 49.5, "", 1100],
+  ["11/04/26", "CARD 1111 REFUND", "R5", "11/04/26", "", 20, 1120],
+  ["15/04/26", "NEFT PARTY C", "R6", "15/04/26", "", 880, 2000],
+  ["20/04/26", "CARD 1111 SHOP THREE", "R7", "20/04/26", 300, "", 1700]];
+const sheet = async rows => { const {x} = load(NAMES, {gridsFromSheet: async () => [HEAD.concat(rows)]}); return {x, p: await x.parseSheetStatement({name: "t.xls"})}; };
+
+(async () => {
+  console.log("1. a sheet with some of the bank's lines left out (only the card's lines kept)");
+  {
+    const {x, p} = await sheet(FULL.filter(r => /CARD/.test(r[1])));
+    ok(p.rows.length === 4, "the 4 lines kept are read (" + p.rows.length + ")");
+    ok(x.scoreParse(p) > 0, "the file is taken: its score is above 0 (" + x.scoreParse(p) + ")");
+    const chk = x.checkBalances(p.rows, p.meta);
+    ok(chk.bad === 0 && !p.rows.some(r => r.balOk === false), "no line is held as misread (bad " + chk.bad + ")");
+    ok(chk.gaps === 3 && p.rows.filter(r => r.gap).length === 3, "the 3 places where lines are left out are counted (" + chk.gaps + ")");
+    ok(p.rows[0].debit === 100 && p.rows[2].credit === 20 && p.rows[3].debit === 300, "each line keeps the side its column states");
+  }
+  console.log("2. the same sheet, complete");
+  {
+    const {x, p} = await sheet(FULL);
+    const chk = x.checkBalances(p.rows, p.meta);
+    ok(p.rows.length === 7 && chk.bad === 0 && !chk.gaps && p.rows.every(r => r.balOk === true && !r.gap), "every line agrees with its balance; no gap (" + JSON.stringify({bad: chk.bad, gaps: chk.gaps}) + ")");
+    ok(x.scoreParse(p) === 7, "scored by its lines (" + x.scoreParse(p) + ")");
+  }
+  console.log("3. a line not read from a sheet's cell");
+  {
+    const {x} = load(NAMES);
+    const rows = [{date: "2026-04-02", narr: "A", debit: 100, credit: 0, balance: 900, dirSure: true}, {date: "2026-04-03", narr: "B", debit: 0, credit: 500, balance: 1450, dirSure: true}, {date: "2026-04-04", narr: "C", debit: 50, credit: 0, balance: 1400, dirSure: true}];
+    const chk = x.checkBalances(rows, {opening: 1000});
+    ok(chk.bad === 1 && rows[1].balOk === false && !chk.gaps, "a PDF's line that does not fit its balance is still held as misread (" + JSON.stringify({bad: chk.bad, gaps: chk.gaps}) + ")");
+    ok(x.scoreParse({rows: rows.map(r => Object.assign({}, r)).slice(0, 2), meta: {opening: 1000}}) <= 0, "and a reading that is mostly such lines is still not taken");
+  }
+  console.log("4. a sheet whose one Amount column states no direction");
+  {
+    const {x} = load(NAMES);
+    const rows = [{date: "2026-04-02", narr: "A", debit: 0, credit: 100, balance: 1100, dirSure: false, cell: true}, {date: "2026-04-03", narr: "B", debit: 0, credit: 500, balance: 1700, dirSure: false, cell: true}];
+    const chk = x.checkBalances(rows, {opening: 1000});
+    ok(chk.bad === 1 && rows[1].balOk === false && !rows[1].gap, "a line whose direction the file does not state is still held (" + JSON.stringify({bad: chk.bad, gaps: chk.gaps}) + ")");
+  }
+  console.log("5. an overdraft printed without Dr, complete");
+  {
+    const od = [["02/04/26", "PAID X", "R1", "02/04/26", 100, "", 1100], ["03/04/26", "RECD Y", "R2", "03/04/26", "", 400, 700], ["05/04/26", "PAID Z", "R3", "05/04/26", 50, "", 750]];
+    const {x, p} = await sheet(od);
+    const chk = x.checkBalances(p.rows, p.meta);
+    ok(chk.od === true && chk.bad === 0 && !chk.gaps && p.rows[0].balance === -1100, "read as an overdraft, every line agreeing, no gap (" + JSON.stringify({od: chk.od, bad: chk.bad, gaps: chk.gaps}) + ")");
+  }
+  console.log("6. the statement's summary under the lines is not a transaction");
+  {
+    const SUM = [[], ["STATEMENT SUMMARY :-"], ["Opening Balance", "", "", "", "Debits", "Credits", "Closing Bal"], [38737.7, "", "", "", 700, 1400, 1700], [], ["", "", "", "", "Dr Count", "Cr Count"], ["", "", "", "", 4, 3]];
+    const {x, p} = await sheet(FULL.concat(SUM));
+    const chk = x.checkBalances(p.rows, p.meta);
+    ok(p.rows.length === 7 && !p.rows.unread && chk.bad === 0 && !chk.gaps, "7 lines, none from the summary (" + p.rows.length + ", " + JSON.stringify({bad: chk.bad, gaps: chk.gaps}) + ")");
+    ok(p.rows.every(r => r.date >= "2026-04-02" && r.date <= "2026-04-20"), "no line dated from the opening balance");
+    const {p: q} = await sheet(FULL.concat([["21/04/26", "TOTAL", "", "", 700, 1400, 1700]]));
+    ok(q.rows.length === 7 && q.rows.unread === 1, "a dated row with money on both sides is left out and said (" + q.rows.length + ", " + q.rows.unread + ")");
+  }
+  console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
+  process.exitCode = fails ? 1 : 0;
+})();
