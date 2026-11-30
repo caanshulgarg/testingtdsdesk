@@ -62,7 +62,7 @@ async function main(){
       syncBankBookFromTally: async () => {}, addDays: d => d, lsGet: () => "1", wideCheckKey: () => "k", dropOwnBank(){}, suggestLedgers: () => [], entries: n => n + " entries",
       postingLine: () => "", refreshBusy(){}, bankAfterCheck(){}, postReleased: () => [], postTaken: () => true, postAlready: () => false, bankPosted: (cid, r) => { r.state = "intally"; },
       plainMsg: m => String(m || ""), bankAlreadyLine: () => "", ledgerMasterXml: () => "", Cloud: {st: {}}, logPosting(){}});
-    const {x} = load(["postBankToTally", "bankVoucherXml", "bankSalesOf", "bankSalesAlloc", "OWN_BANK", "bankLineProblem"], stubs);
+    const {x} = load(["postBankToTally", "bankPostSay", "bankVoucherXml", "bankSalesOf", "bankSalesAlloc", "OWN_BANK", "bankLineProblem"], stubs);
     await x.postBankToTally();
     const ids = sent ? sent.vouchers.map(v => v.id) : [];
     ok(sent && ids.join() === "st1-0", "the line that adds up is posted, the two that do not are not sent (sent: " + (sent ? ids.join() : "nothing; " + toasts.join(" | ")) + ")");

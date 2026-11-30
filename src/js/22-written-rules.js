@@ -396,7 +396,7 @@ async function uploadStatements(files, force){
       const hash = await fileHash(file);
       const held = b.stmts.find(s => s.hash === hash);
       if (held){ b.busy = ""; await bankOpenHeld(b.cid, held.id); continue; }
-      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force);
+      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force, {claudeLast: true});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
@@ -455,7 +455,7 @@ async function uploadStatements(files, force){
       // written under this client, whichever page is open now
       if (B() === b) saveBank({stmts: true, keys: true}); else await Promise.all([BankDB.set("stmts:" + b.cid, b.stmts), BankDB.set("keys:" + b.cid, b.keys)]);
       b.filter = "review";
-      toast(file.name + ": " + x.say + (newAcc ? (acc.ledger ? " Confirm the Tally ledger for this bank account." : " Choose the Tally ledger for this bank account.") : ""));
+      toast(file.name + ": " + (parsed.claudeLast ? "No other reader could read it, so Claude read it. " : "") + x.say + (newAcc ? (acc.ledger ? " Confirm the Tally ledger for this bank account." : " Choose the Tally ledger for this bank account.") : ""));
     } catch (err){
       toast(file.name + ": " + bankErr(err));
       b.lastFail = {file: file.name, report: bankReport(Object.assign({diag: {file: file.name, size: file.size}}, err)), msg: bankErr(err), at: new Date().toISOString(), head: err && err.diag && err.diag.head};

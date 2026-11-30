@@ -127,7 +127,7 @@ async function claudeStatement(file, progress, onlyPages){
   }
   return {rows, meta: statementMeta(metaLines)};
 }
-async function readStatement(file, progress, force){
+async function readStatement(file, progress, force, opts){
   const diag = {file: file.name, size: file.size, tried: []};
   // the pages left unread (statementImages: over 60 pages; pdfTextPages: over 400), for the reader chosen
   file.cut = null;
@@ -180,6 +180,14 @@ async function readStatement(file, progress, force){
       } catch (e){ note("Google OCR", null, e); }
     }
   } else throw {code: "bank_type", diag};
+  // no other reader gave a reading: Claude reads the pages by itself, last (never first, never after a reading was found),
+  // charged per page as with "With Claude" and with the same running-balance check (scoreParse); a sheet is not sent:
+  // FinCom's AI already read its columns above. Not set up, or no credit: the message as before.
+  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){
+    try { consider("Claude read the pages (no other reader could)", await claudeStatement(file, progress)); }
+    catch (e){ note("Claude", null, e); }
+    if (best) best.p.claudeLast = true;
+  }
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }

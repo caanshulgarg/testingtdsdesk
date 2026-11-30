@@ -186,7 +186,8 @@ with sync_playwright() as p:
     pr = E("postRows(CO()).filter(x => x.kind === 'bank').map(x => x.state[0])")
     ok(pr.count("Possible repeat — check") == 2 and pr.count("Waiting for Tally") == 1, "the Post page lists them as Possible repeat — check (%s)" % pr)
     wid = E("B().rows.find(r => r.date === '2026-04-21').id")
-    E("(id) => { B().drawer = id; render(); }", wid); pg.wait_for_timeout(400)
+    # the drawer is open only while its line is on the screen (f0080c44e): the line is shown first, in All
+    E("(id) => { B().filter = 'all'; B().drawer = id; render(); }", wid); pg.wait_for_timeout(400)
     dr = E("(document.querySelector('[data-bank-drawer]') || {}).innerText || ''")
     ok("Possible repeat — check" in dr and not E("document.querySelector('[data-bank-drawer] [data-drawer-act=post]')") and E("!!document.querySelector('[data-bank-drawer] [data-rep-keep]')"),
        "the line's drawer: Possible repeat — check, Keep it / It's a repeat, no Post (%s)" % dr[:80].replace("\n", " "))
