@@ -1,10 +1,10 @@
 {
- "build": "mx30drk9-e9ee73",
+ "build": "mx33728i-71b0c0",
  "path": "../review-prev/",
- "stamp": "React \u00b7 30-Nov-2026 14:01 \u00b7 fa2c78fb8",
- "commit": "8c5b62255c53c8e5774d43eba365c90311f86e7e",
- "replacedBy": "mx33728i-71b0c0",
+ "stamp": "React \u00b7 30-Nov-2026 15:20 \u00b7 12e0808f1",
+ "commit": "7847bddd1f235f359b947df40d3eee713fcff282",
+ "replacedBy": "mx35hauk-ec4f8f",
  "how": "publish",
- "at": "2026-11-30T09:50:10Z",
+ "at": "2026-11-30T10:54:10Z",
  "note": "the build review/ held before; app/rollback-review.sh puts review/ back as it is at commit"
 }
