@@ -3,8 +3,7 @@
 cloud of run_tally_simple.py).
   2. The table: Client · Tally company | Masters | Entries | Action; "Tally: <COMPANY>" on every row; Masters "✓ Up to date ·
      438 ledgers · 52 groups · Updated <when>", "Not brought yet · 0 ledgers in FinCom · TDS and GST need these"; Entries
-     "✓ Updated up to <today> · Last updated <when>", "Updated up to 12-Oct-2026 · Last updated <when>" (next-tally-progress-always: the
-     owner's plain words), "Not brought yet · Comes after masters"; ONE
+     "✓ Up to date · Last entry <when>", "Up to 12-Oct-2026 · N days to bring", "Not brought yet · Comes after masters"; ONE
      main button a row (Update from Tally, Check again + "Open it in Tally first", Bring masters); no filter chips, no "Coming in
      from Tally now" panel.
   1. Masters reading in the row ("Reading now", its bar, "Reading masters from Tally: 7,560 of 12,195 ledgers… · 148
@@ -111,10 +110,10 @@ def main():
         ok(pg.get_attribute(R(ORBIT) + " [data-tpg-masters]", "data-tpg-masters") == "done" and re.match(r"✓ Up to date 438 ledgers · 52 groups Checked today \d\d:\d\d$", mo),
            "2. Masters, up to date: ✓ Up to date · 438 ledgers · 52 groups · Checked today HH:MM (next-fix-mastersread) (%s)" % mo)
         eo = txt(R(ORBIT) + " [data-tpg-entries]")
-        ok(re.match(r"✓ Updated up to \d+-\w{3}-\d{4} Last updated (today|yesterday|\d+-\w{3}) \d\d:\d\d$", eo), "2. Entries, up to date: ✓ Updated up to <today> · Last updated <when> (%s)" % eo)
+        ok(re.match(r"✓ Up to date Last entry (today|yesterday|\d+-\w{3}) \d\d:\d\d$", eo), "2. Entries, up to date: ✓ Up to date · Last entry <when> (%s)" % eo)
         ok(mains(ORBIT) == ["update"] and txt(R(ORBIT) + ' [data-tpt-main]') == "Update from Tally", "2. Orbit: Update from Tally (%s)" % mains(ORBIT))
         ea = txt(R(ACME) + " [data-tpg-entries]")
-        ok(re.match(r"Updated up to 12-Oct-2026 Last updated (today|yesterday|\d+-\w{3}) \d\d:\d\d$", ea), "2. Entries behind: Updated up to 12-Oct-2026 · Last updated <when> (%s)" % ea)
+        ok(re.match(r"Up to 12-Oct-2026 \d+ days to bring$", ea), "2. Entries behind: Up to 12-Oct-2026 · N days to bring (%s)" % ea)
         ok(n(R(ACME) + ".tpt-need") == 1 and txt(R(ACME) + " [data-tpt-state]") in ("Not open in Tally", "Not open in Tally on the server") and mains(ACME) == ["again"] and txt(R(ACME) + " [data-tpt-main]") == "Check again"
            and txt(R(ACME) + " [data-tpt-note]") == "Open it in Tally first", "2. Acme (open nowhere, the firm's bridge online): shaded, Not open in Tally, Check again, Open it in Tally first (%s)" % txt(R(ACME) + " .tpt-act"))
         mn = txt(R(NIMB) + " [data-tpg-masters]")
@@ -226,7 +225,7 @@ def main():
         ok(n(TB + " tr[data-tpt-light]") == 0 and txt(R(ORBIT) + " [data-tpt-open]") == "More ▾", "3. Less ▴: closed")
         # Bring books: the row's one button when this year's days are missing (and its masters are in)
         E("(c) => { (TCloud.st[c].books || []).forEach(b => { b.to = '2026-10-12'; }); render(); }", cid(ORBIT)); pg.wait_for_timeout(800)
-        ok(mains(ORBIT) == ["books"] and txt(R(ORBIT) + " [data-tpt-main]") == "Bring books" and txt(R(ORBIT) + " [data-tpg-entries]").startswith("Updated up to 12-Oct-2026"), "3. entries behind: Bring books (%s)" % mains(ORBIT))
+        ok(mains(ORBIT) == ["books"] and txt(R(ORBIT) + " [data-tpt-main]") == "Bring books" and txt(R(ORBIT) + " [data-tpg-entries]").startswith("Up to 12-Oct-2026"), "3. entries behind: Bring books (%s)" % mains(ORBIT))
         E("() => { window.__calls = []; const rpc = TCloud.rpc; TCloud.rpc = async (fn, a) => { if (/^tally_period_choose/.test(fn)) { window.__calls.push([fn, a]); return {ok: true}; } return rpc(fn, a); }; }")
         pg.click(R(ORBIT) + " [data-tpt-main]"); pg.wait_for_timeout(800)
         bb = calls("tally_period_choose")
@@ -325,14 +324,24 @@ def main():
         ok(E("(s) => { const r = document.querySelector(s); return !!r && getComputedStyle(r).display === 'grid'; }", R(ORBIT)) and n(R(ORBIT) + " .tpt-masters") == 1, "4. a row is a stacked card, with Masters and Entries")
         ok(E("(s) => { const a = document.querySelector(s + ' .tpt-client'), b = document.querySelector(s + ' .tpt-masters'); return !!a && !!b && b.getBoundingClientRect().top >= a.getBoundingClientRect().bottom - 1; }", R(ORBIT)), "4. Masters under the client, not beside it")
         ok(n(L(KES)) == 1 and E("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.right <= 390 && r.left >= 0; }", L(KES)), "4. the light row a part of the card, inside the screen")
-        hs = E("() => [...document.querySelectorAll('#app [data-tsm-table] [data-tpt-main]')].map(b => Math.round(b.getBoundingClientRect().height))")
-        # (the compact layout of 16-Nov-2026, styles/dense.css: 32 px buttons with a mouse, 44 px on a touch screen,
-        # pointer: coarse; this page has a mouse at 390 px, so the touch size is checked in the stylesheet itself)
-        coarse = E("() => matchMedia('(pointer: coarse)').matches")
-        css = open(os.path.join(HERE, "..", "app", "src", "styles", "dense.css")).read()
-        ok(hs and min(hs) >= (44 if coarse else 32) and ".tpt-act-in > .btn { min-height: 44px; }" in css[css.index("@media (pointer: coarse)"):], "4. each main button at least 44 px on a touch screen, 32 px with a mouse (%s)" % hs)
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); pg.wait_for_timeout(400); pg.screenshot(path=os.path.join(SHOTS, "tally-progress-phone.png"), full_page=True)
         pg.set_viewport_size({"width": 1440, "height": 900})
+        # (the compact layout of 16-Nov-2026, styles/dense.css: 32 px with a mouse, 44 px on a touch screen; review A6: a
+        # real touch phone, 390 px, measured)
+        tc = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2)
+        p3 = tc.new_page(); p3.on("pageerror", lambda e: errors.append(str(e)))
+        p3.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(LATEST)))
+        p3.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+        p3.goto("http://localhost:%d/" % PORT); p3.wait_for_timeout(2500)
+        p3.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); p3.wait_for_timeout(800)
+        o3 = T.dev(5, "NW145", "made-up-o3", tally="open", opened=(ORB,), version="2.5.5", rec=(ORB,), beat={"bridgePort": 9101, "windowsUser": "NW145\\made-up-o3"}, ports=[up])
+        p3.evaluate(T.SETUP, [[o3], [{"company": ORB, "client_id": "NAME:" + ORBIT, "device_id": o3["id"], "gstin": "", "last_seen": "ago:0.5"}], [], "owner", [ORBIT], True, {ORBIT: T.book(ORBIT)}])
+        try: p3.wait_for_selector("#app [data-tsm-table] [data-tpt-main]", timeout=10000)
+        except Exception: pass
+        p3.wait_for_timeout(800)
+        th = p3.evaluate("() => [matchMedia('(pointer: coarse)').matches, [...document.querySelectorAll('#app [data-tsm-table] [data-tpt-main]')].map(b => Math.round(b.getBoundingClientRect().height))]")
+        ok(th[0] and th[1] and min(th[1]) >= 44, "4 (A6). a touch phone at 390 px: each main button at least 44 px (coarse %s, %s)" % (th[0], th[1]))
+        tc.close()
         print("== 5 (the owner's Mac: 'showing blank'). No bridge on this computer: the page draws within 1 s, from the cloud")
         for mode in ("unreachable", "never answers"):
             p2 = br.new_page(viewport={"width": 1440, "height": 900}); p2.on("pageerror", lambda e: errors.append(str(e)))

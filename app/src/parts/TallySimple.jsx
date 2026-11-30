@@ -24,7 +24,7 @@ import { coKey, tallyDevs, pcRawOf, farLine } from "../lib/tallyState.js";
 import { bridgeStopped as stopped0, bridgeBack as back0, stoppedWhere } from "../lib/bridgeStop.js";   // bridge 2.5.10: a bridge stopped, or back by itself
 import { ledgersHeld, LED_N, ledBook, cloudLedgerCount, baseKey, stallWhy, companyRows, unlink, runPress, runWords, runSettle, runBusy, keepWaitWords, readOf } from "./TallyCompanies.jsx";
 import { soonDraw } from "../lib/soonDraw.js";
-import { MastersCell, EntriesCell, BringMasters, BringBooks, PullButtons, History, DayBookDrop, rangeWords, mastersOf, entriesOf } from "./TallyProgress.jsx";
+import { MastersCell, EntriesCell, BringMasters, BringBooks, PullButtons, History, DayBookDrop, rangeWords, mastersOf, entriesOf, nowWatch } from "./TallyProgress.jsx";
 import OlderEntries, { TurnOn, owner, TURN_FROM } from "./TallyFetch.jsx";
 import { TellLine, TellPcs, tellRow } from "./TallyTell.jsx";   // Tally tell (migration 221): the one sentence a company, the computers' lines
 import { PostingWait } from "./StuckJobs.jsx";
@@ -576,6 +576,10 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
   const rw = linked ? runWords(row.cid, row.company) : null, live = !!(rw && rw.phase !== "done" && rw.phase !== "why");
   useEffect(() => { if (!live) return; const t = setInterval(() => tick((k) => k + 1), 1000); return () => clearInterval(t); }, [live]);
   useEffect(() => { if (linked) runSettle(row.cid, row.company, () => tick((k) => k + 1)); });
+  // next-tally-progress-always (review A2): FinCom's cloud's progress of this row's book changed: this row is drawn again,
+  // not the whole page
+  const nowBook = linked ? (ledBook(row.cid) || {}).book || "" : "";
+  useEffect(() => (nowBook ? nowWatch(nowBook, () => tick((k) => k + 1)) : undefined), [nowBook]);
   const sx = linked ? readOf(row.cid, row.company) : null, runningRead = !!(sx && !sx.end && !sx.err && !sx.late) || runBusy(row.cid);
   const label = row.client || shown(row.company), name = row.kind === "client" ? row.client : row.company;
   const e = linked ? entriesOf(row.cid, m, row.last) : null, p = e && e.p && !e.p.done && e.b && e.b.book ? e.p : null;

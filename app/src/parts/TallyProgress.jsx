@@ -21,7 +21,7 @@ import { press, busyOf, lockOf, Said, useSaid, errWords } from "./TallyBtn.jsx";
 import { ackSnap } from "../lib/pickAck.js";   // bridge 2.5.10: what the bridge said of it
 import { localOpen, mineState, untoldWords } from "../lib/ownBridge.js";   // next-fix-mastersread: open in this user's own Tally
 import { troubleOf } from "../lib/tallySimple.js";   // next-fix-mastersread: the book's trouble, said one way
-import { nowOf, nowOn, mastersNow, entriesNow } from "../lib/tallyNow.js";   // next-tally-progress-always: the cloud's one progress (224)
+import { nowOf, nowOn, nowWatch, mastersNow, entriesNow } from "../lib/tallyNow.js";   // next-tally-progress-always: the cloud's one progress (224)
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ist = (ms) => new Date(ms + 5.5 * 3600e3);
@@ -214,17 +214,26 @@ export function entriesOf(cid, ms, last) {
       sub: [partWords(p), p.state === "going" && Number(p.etaMin) > 0 ? etaWords(p.etaMin) + " left" : "", p.state === "going" && Number(p.rate) > 0 ? nf(p.rate) + " entries a minute" : ""].filter(Boolean).join(" · ") };
   }
   // next-tally-progress-always: FinCom's cloud's one progress (migration 224): the days being brought by any way (FinCom's
-  // own day import, Bring missing days, the checks; Bring books above), and the day up to which its copy is complete
-  const book = (b && b.book) || bk.book || (ledBook(cid) || {}).book, x = nowOf(book), en = entriesNow(x);
-  if (en) return { st: "going", run: "days", p: null, b, pct: en.pct == null ? 0 : en.pct, indet: en.pct == null, words: "Bringing · " + en.words, sub: en.words };
-  const up = x ? String(x.upTo || "").replace(/-/g, "") : !nowOn() && /^\d{8}$/.test(to) && daybookHeld(cid) ? to : "", upAt = x ? x.upAt : bk.daysAt || last || "";
-  if (/^\d{8}$/.test(up)) {
-    const behind = daysBetween(up, t8);
-    return { st: behind <= 1 ? "uptodate" : "behind", days: behind, p: p && p.done ? p : null, b, pct: behind <= 1 ? 100 : 0, words: "Updated up to " + day8w(up), sub: upAt ? "Last updated " + whenIn(upAt) : "" };
+  // own day import, Bring missing days, the checks; Bring books above), and the day up to which its copy is complete;
+  // "Last updated" is when FinCom last brought a day of the book (never an entry's own time). A cloud without 224: the
+  // lines below, as before
+  const x = nowOf((b && b.book) || bk.book || (ledBook(cid) || {}).book);
+  if (x) {
+    const en = entriesNow(x), up = String(x.upTo || "").replace(/-/g, ""), sub = x.upAt ? "Last updated " + whenIn(x.upAt) : "";
+    if (en) return { st: "going", run: "days", p: null, b, pct: en.pct == null ? 0 : en.pct, indet: en.pct == null, words: "Bringing · " + en.words, sub: en.words };
+    if (/^\d{8}$/.test(up)) {
+      const behind = daysBetween(up, t8);
+      return { st: behind <= 1 ? "uptodate" : "behind", now: true, date: day8w(up), days: behind, p: p && p.done ? p : null, b, pct: behind <= 1 ? 100 : 0, words: "Updated up to " + day8w(up), sub };
+    }
+    // (entries in FinCom, but not one unbroken run from the year's start yet: never "Not brought yet")
+    if (x.upAt && !(p && p.done)) return { st: "behind", now: true, days: 0, p: null, b, pct: 0, words: "Not complete yet", sub };
   }
   if (p && p.done) return { st: "done", p, b, pct: 100, words: "✓ " + partWords(p) + " in FinCom", sub: last ? "last " + hhmm(last) : "" };
-  // (entries in FinCom, but not one unbroken run from the year's start yet: never "Not brought yet")
-  if (x && x.upAt) return { st: "behind", days: 0, p: null, b, pct: 0, words: "Not complete yet", sub: "Last updated " + whenIn(x.upAt) };
+  if (/^\d{8}$/.test(to) && daybookHeld(cid)) {
+    const behind = daysBetween(to, t8);
+    if (behind <= 1) return { st: "uptodate", p: null, b, pct: 100, words: "✓ Up to date" + (last ? " · last " + hhmm(last) : "") };
+    return { st: "behind", p: null, b, pct: 0, words: "Up to " + day8w(to), sub: behind + (behind === 1 ? " day" : " days") + " to bring" };
+  }
   return { st: "none", p: null, b, pct: 0, words: ms && ms.st !== "done" ? "After masters" : "Not brought in yet" };
 }
 // reliability: while a read of FinCom's cloud fails (TStale, src/js/49) a tick is not said afresh: the same words without
@@ -298,13 +307,14 @@ export function EntriesCell({ row }) {
   const ms = mastersOf(row.cid, row.company), e = entriesOf(row.cid, ms, row.last), p = e.p, cu = nowOn() || e.run ? "" : catchupOf(row.cid, row.company);
   const xy = p && Number(p.y) ? nf(Math.min(Number(p.x || 0), Number(p.y))) + " of " + nf(p.y) : p && p.counting ? "counting the year in Tally" : "";
   let head, sub = "", cls = "";
-  // (the owner's plain words: "Updated up to <date>", when it was last updated under it; no warning colour)
-  if (e.st === "behind") { head = e.words; cls = ""; sub = e.sub; }
+  // (with 224, the owner's plain words: "Updated up to <date>", when FinCom last brought a day under it; no warning colour)
+  if (e.st === "behind") { head = e.words; cls = e.now ? "" : " warn"; sub = e.sub; }
   else if (e.run === "days") { head = "Reading from Tally now"; cls = " read"; sub = e.sub; }
   else if (e.st === "after" || e.st === "going") { head = e.st === "after" ? "Next, after masters" : "Bringing now"; cls = e.st === "going" ? " read" : " muted";
     sub = e.mastersFirst ? "Starts once the masters are in" : [xy, p.state === "going" && Number(p.etaMin) > 0 ? etaWords(p.etaMin) : ""].filter(Boolean).join(" · "); }
   else if (e.st === "paused" || e.st === "stopped") { head = e.st === "paused" ? "Paused" : "Stopped"; cls = " warn"; sub = [partWords(p), xy].filter(Boolean).join(" · "); }
-  else if (e.st === "uptodate") { head = /^Updated/.test(e.words) ? "✓ " + e.words : "✓ Up to date"; cls = " ok"; sub = e.sub || (row.last ? "Last entry " + whenIn(row.last) : ""); }
+  else if (e.st === "uptodate" && e.now) { head = "✓ " + e.words; cls = " ok"; sub = e.sub; }
+  else if (e.st === "uptodate") { head = "✓ Up to date"; cls = " ok"; sub = row.last ? "Last entry " + whenIn(row.last) : ""; }
   else if (e.st === "done") { head = e.words; cls = " ok"; sub = row.last ? "Last entry " + whenIn(row.last) : ""; }
   else { head = "Not brought yet"; cls = " muted"; sub = ms.st !== "done" ? "Comes after masters" : ""; }
   // (Bring books asked, not moving: why, in the words of Books › From Tally: the computer, reading of older entries off,
@@ -312,7 +322,8 @@ export function EntriesCell({ row }) {
   const wait = p && !p.done && e.st !== "after" ? whyWords(p, e.b) : "";
   let as; [head, cls, as] = known(head, cls, ["light", "sum"]); if (as) sub = [sub, as].filter(Boolean).join(" · ");
   return <div className="tpg-cell" data-tpg-entries={e.st} data-tpg-stale={as ? "" : undefined}>
-    <span className={"tpg-words" + cls} data-tpg-ew="">{head}</span>
+    {/* (a date never broken over two lines: "12-" / "Oct-2026") */}
+    <span className={"tpg-words" + cls} data-tpg-ew="">{e.date && head.includes(e.date) ? <>{head.slice(0, head.indexOf(e.date))}<span className="tpg-date" style={{ whiteSpace: "nowrap" }}>{e.date}</span>{head.slice(head.indexOf(e.date) + e.date.length)}</> : head}</span>
     {e.run === "days" && <Bar pct={e.indet ? null : e.pct} kind="read" label={"Entries of " + row.client} />}
     {p && !p.done && (e.st === "going" || (e.st === "after" && !e.mastersFirst) || e.st === "paused") && <Bar pct={e.pct} kind={e.st === "going" ? "read" : "wait"} label={"Entries of " + row.client} />}
     {sub && <span className="tpg-sub" data-tpg-es="">{sub}</span>}
@@ -460,3 +471,5 @@ export function History({ row }) {
 // review S7: the Tally page's rows (lib/tallySimple.js, in the main bundle) read the Masters state through this, never
 // importing this part
 if (typeof globalThis === "object") globalThis.FCMastersOf = mastersOf;
+// next-tally-progress-always (review A2): a row drawn again only when its own book's answer from FinCom's cloud changed
+export { nowWatch };

@@ -14,6 +14,16 @@ login, clients and companies only (the stand-in cloud of run_tally_simple.py). W
      plain (no warning colour); a book with entries but no unbroken run yet: "Not complete yet", never "Not brought yet"
   5. read again every 4 s while something is read; the bar clears within seconds once the cloud says done
   6. a phone (390 px): no sideways scroll, the bars inside the card
+  Review of 30-Nov-2026 (written before the fixes):
+  0b (A4). a cloud without 224 looks exactly as before: "✓ Up to date · Last entry …", "Up to 12-Oct-2026 · N days to
+     bring" in amber, the missed-days line
+  3b (S3). a long run's start: a moving bar and "Starting with the days" / "2 days read today", never "0 of 906"
+  4 (A5). the date on one line ("12-Oct-2026" never broken at its hyphens)
+  7 (A2). one book's answer changing at each look: only its row is drawn again (no other row changes, no whole-page
+     drawing from the looks)
+  8 (A1). a failure that is not "no 224" (a 500): the last answer stays and is asked again in about 30 s; "no 224":
+     the page as before at once
+  9 (A3). another firm signed in: nothing of the first firm's shows, its own answer asked at once
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_tally_progress_always.py"""
 import os, re, sys, json, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -70,6 +80,7 @@ def main():
         cos = [{"company": c, "client_id": "NAME:" + k, "device_id": dA["id"], "gstin": "", "last_seen": "ago:3000" if c == QUIC else "ago:0.5"}
                for k, c in ((HERON, HERC), (PINE, PINC), (QUILL, QUIC), (ROWAN, ROWC), (TEAL, TEAC))]
         books = {k: T.book(k) for k in (HERON, PINE, QUILL, ROWAN, TEAL)}
+        books[ROWAN][0]["to"] = "2026-10-12"   # (a book behind, as FinCom held it before 224)
         E(T.SETUP, [[dA], cos, [], "owner", [HERON, PINE, QUILL, ROWAN, TEAL], True, books])
         E("() => { window.__linksApi = false; }")
         E(TS.EXTRA, [[], [], [], {}, []]); E(TS.PINGS, {"9101": TS.ping(9101, True, UA, version="2.5.19", bridgeId="go-11")}); E(TS.FORGET); E(TS.MINE, ["", "", ""])
@@ -85,7 +96,8 @@ def main():
           TCloud.rpc = async (fn, a) => { if (fn === 'tally_fetch_summary') return {ok: true, books: []};
             if (fn === 'tally_period_status') { window.__lpAsked++; const v = window.__lp[a.p_book]; return {ok: true, pull: null, ledger: v ? Object.assign({}, v, {at: new Date().toISOString()}) : null}; }
             if (fn === 'tally_catchup_status') return {ok: true, n: 40, left: 28, held: 0};
-            if (fn === 'tally_progress_now') { window.__nowAsked.push(Date.now()); if (!window.__now) throw new Error('PGRST202 Could not find the function public.tally_progress_now');
+            if (fn === 'tally_progress_now') { window.__nowAsked.push(Date.now()); if (window.__nowFail) throw new Error(window.__nowFail); if (!window.__now) throw new Error('PGRST202 Could not find the function public.tally_progress_now');
+              if (window.__bump) window.__now[0].masters.read += 100;
               const at = new Date().toISOString(); return {ok: true, at, books: window.__now.map((b) => JSON.parse(JSON.stringify(b).replace(/"NOW"/g, JSON.stringify(at))))}; }
             return rpc(fn, a); }; }""")
         E("() => { navHome('clients'); }"); pg.wait_for_timeout(500)
@@ -99,6 +111,13 @@ def main():
         E("() => { window.__lp['bk-Heron Fabrics'] = {round: 'r-own', read: 1500, of: 3000, done: false}; }")
         ok(until(lambda: pg.get_attribute(MC(HERON), "data-tpg-masters") == "reading" and n(BAR(MC(HERON))) == 1, 26000), "0. the bar shows for the bridge's own read after a press here ended (%s)" % txt(MC(HERON)))
         E("() => { window.__lp = {}; }")
+
+        print("== 0b (A4). a cloud without 224: the Entries column exactly as before")
+        until(lambda: txt(EC(HERON)).startswith("✓ Up to date"))
+        eh, er = txt(EC(HERON)), txt(EC(ROWAN))
+        ok(re.match(r"✓ Up to date Last entry ", eh) is not None, "0b. Heron: ✓ Up to date · Last entry <when> (%s)" % eh)
+        ok(re.match(r"Up to 12-Oct-2026 \d+ days to bring", er) is not None and "warn" in (pg.get_attribute(EC(ROWAN) + " [data-tpg-ew]", "class") or ""), "0b. Rowan: Up to 12-Oct-2026 · N days to bring, amber (%s)" % er)
+        ok(not E("() => FCTallyNow.nowOn()"), "0b. 224 not there: nowOn false")
 
         print("== 1. masters being read, total known (224)")
         NOWB = lambda: E("() => window.__nowAsked.length")
@@ -131,8 +150,16 @@ def main():
         ok(n(EC(ROWAN) + " [data-tpg-catchup]") == 0, "3. no second line of missed days")
         shot("3-entries-reading.png", R(ROWAN))
 
+        print("== 3b (S3). a long run's start")
+        E("""() => { window.__now.push({book: 'bk-Teal Ceramics', client: '', masters: {live: false, read: 300, of: 300, done: true, at: 'NOW'}, entries: {live: true, left: 906, done: 0, at: 'NOW'}, upTo: '2026-10-12', upAt: 'NOW'}); }""")
+        ok(until(lambda: "Starting with the days" in txt(EC(TEAL))), "3b. 0 of 906: Starting with the days (%s)" % txt(EC(TEAL)))
+        ok(n(BAR(EC(TEAL)) + ".indet") == 1 and "906" not in txt(EC(TEAL)), "3b. a moving bar, never 0 of 906")
+        E("() => { window.__now[window.__now.length - 1].entries = {live: true, left: 900, done: 2, at: 'NOW'}; }")
+        ok(until(lambda: "2 days read today" in txt(EC(TEAL))), "3b. 2 of 902: 2 days read today, a moving bar (%s)" % txt(EC(TEAL)))
+        ok(n(BAR(EC(TEAL)) + ".indet") == 1, "3b. still moving, not a bar stuck near 0")
+
         print("== 4. done: Updated up to")
-        today = E("() => { const t = new Date(Date.now() + 5.5 * 3600e3); return t.toISOString().slice(0, 10); }")
+        today = E("() => { const t = new Date(Date.now() + 5.5 * 3600e3 - 86400e3); return t.toISOString().slice(0, 10); }")   # (224 says yesterday at most)
         MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         tw = "%d-%s-%s" % (int(today[8:10]), MON[int(today[5:7]) - 1], today[:4])
         E("""(today) => { window.__now = [
@@ -151,6 +178,8 @@ def main():
         ok("warn" not in (pg.get_attribute(EC(ROWAN) + " [data-tpg-ew]", "class") or ""), "4. plain words, no warning colour")
         ep = txt(EC(PINE))
         ok(ep.startswith("Not complete yet") and "Not brought" not in ep, "4. Pine (entries, no unbroken run yet): Not complete yet (%s)" % ep)
+        nw = E("(s) => { const d = document.querySelector(s + ' [data-tpg-ew] .tpg-date'); return d ? [d.textContent, getComputedStyle(d).whiteSpace] : null; }", EC(ROWAN))
+        ok(nw == ["12-Oct-2026", "nowrap"], "4 (A5). the date kept on one line (%s)" % nw)
         shot("4-done-updated-up-to.png", R(HERON))
         shot("4b-behind-updated-up-to.png", R(ROWAN))
 
@@ -175,6 +204,53 @@ def main():
         inside = E("(s) => [...document.querySelectorAll(s)].every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.width > 20; })", TB + " [role=progressbar]")
         ok(inside and n(TB + " [role=progressbar]") >= 2, "6. the bars inside the card (%d bars)" % n(TB + " [role=progressbar]"))
         shot("6-phone-masters.png", R(HERON)); shot("6-phone-entries.png", R(ROWAN))
+        E("() => { window.__now[3].entries = {live: false, left: 3, done: 40, at: null}; }")
+        until(lambda: n(BAR(EC(ROWAN))) == 0)
+        shot("6-phone-behind.png", R(ROWAN))
+        lines = E("(s) => { const d = document.querySelector(s + ' [data-tpg-ew] .tpg-date'); return d ? d.getClientRects().length : -1; }", EC(ROWAN))
+        ok(lines == 1, "6 (A5). a phone: the date on one line (%d boxes)" % lines)
+        pg.set_viewport_size({"width": 1440, "height": 900}); pg.wait_for_timeout(800)
+
+        print("== 7 (A2). one book changing at each look: only its row drawn again")
+        E("""() => { const at = new Date().toISOString(); window.__now.forEach((b) => { const s = JSON.stringify(b).replace(/"NOW"/g, JSON.stringify(at)); Object.assign(b, JSON.parse(s)); });
+          window.__now[0].masters = {live: true, read: 1000, of: 12195, done: false, at}; window.__bump = true; }""")
+        until(lambda: n(BAR(MC(HERON))) == 1)
+        pg.wait_for_timeout(4500)
+        E("""(heron) => { window.__mut = {}; const rows = [...document.querySelectorAll('#app [data-tsm-table] tr[data-tsm-row]')];
+          window.__mo = rows.map((r) => { const k = r.getAttribute('data-tsm-row'); window.__mut[k] = 0; const o = new MutationObserver((m) => { window.__mut[k] += m.length; }); o.observe(r, {subtree: true, childList: true, characterData: true, attributes: true}); return o; });
+          window.__rd0 = FCTallyNow.state().redraws; window.__ask0 = window.__nowAsked.length; window.__h0 = document.querySelector('#app [data-tsm-table] tr[data-tsm-row="' + heron + '"] [data-tpg-masters]').innerText; }""", HERON)
+        pg.wait_for_timeout(13000)
+        r7 = E("() => ({mut: window.__mut, redraws: FCTallyNow.state().redraws - window.__rd0, asks: window.__nowAsked.length - window.__ask0, h0: window.__h0})")
+        E("() => { (window.__mo || []).forEach((o) => o.disconnect()); window.__bump = false; }")
+        others = {k: v for k, v in r7["mut"].items() if k != HERON}
+        ok(r7["asks"] >= 3, "7. at least 3 looks in 13 s (%d)" % r7["asks"])
+        ok(r7["mut"].get(HERON, 0) > 0 and txt(MC(HERON)) != r7["h0"], "7. Heron's row drawn again with its new count (%s)" % txt(MC(HERON)))
+        ok(all(v == 0 for v in others.values()), "7. no other row changed (%s)" % others)
+        ok(r7["redraws"] == 0, "7. no whole-page drawing from the looks (%d)" % r7["redraws"])
+
+        print("== 8 (A1). a failure that is not 'no 224'")
+        E("() => { window.__nowFail = 'HTTP 500: internal error'; window.__nowAsked = []; }")
+        pg.wait_for_timeout(12000)
+        ok(n(BAR(MC(HERON))) == 1 and E("() => FCTallyNow.nowOn()"), "8. a 500: the last answer stays on screen (%s)" % txt(MC(HERON)))
+        pg.wait_for_timeout(24000)
+        ts = E("() => window.__nowAsked")
+        gaps = [round((b - a) / 1000.0, 1) for a, b in zip(ts, ts[1:])]
+        ok(len(ts) >= 2 and all(25 <= g <= 36 for g in gaps), "8. asked again in about 30 s (%s)" % gaps)
+        E("() => { window.__nowFail = 'PGRST202 Could not find the function public.tally_progress_now'; FCTallyNow.nowForget(); }")
+        ok(until(lambda: not E("() => FCTallyNow.nowOn()") and n(BAR(MC(HERON))) == 0, 15000), "8. no 224: the page as before (%s)" % txt(MC(HERON)))
+        ok(until(lambda: txt(EC(HERON)).startswith("✓ Up to date")), "8. the old Entries words back (%s)" % txt(EC(HERON)))
+
+        print("== 9 (A3). another firm signed in")
+        E("() => { window.__nowFail = ''; FCTallyNow.nowForget(); }")
+        ok(until(lambda: E("() => FCTallyNow.nowOn()"), 15000), "9. 224 answers again")
+        f0 = E("() => { const f = Cloud.st.firm; window.__firm0 = f; return typeof f === 'object' ? f.id : f; }")
+        E("() => { window.__nowAsked = []; window.__now = [{book: 'bk-Other', client: '', masters: {live: false, read: 0, of: 0, done: false, at: null}, entries: {live: false, left: 0, done: 0, at: null}, upTo: null, upAt: null}];"
+          " const f = window.__firm0; Cloud.st.firm = typeof f === 'object' ? Object.assign({}, f, {id: 'ffffffff-0000-4000-8000-00000000f9f9'}) : 'ffffffff-0000-4000-8000-00000000f9f9'; }")
+        pg.wait_for_timeout(1500)
+        st9 = E("() => [FCTallyNow.nowOn(), FCTallyNow.nowOf('bk-Heron Fabrics'), window.__nowAsked.length]")
+        ok(st9[1] is None, "9. the first firm's answer is never shown for the second (%s)" % st9)
+        ok(until(lambda: E("() => window.__nowAsked.length") >= 1, 3000), "9. the new firm's answer asked at once (%s)" % E("() => window.__nowAsked.length"))
+        E("() => { Cloud.st.firm = window.__firm0; }")
         br.close()
     print("errors", errors[:5])
     print("PASSED" if not fails and not errors else "FAILED: %d" % (len(fails) + len(errors)))
