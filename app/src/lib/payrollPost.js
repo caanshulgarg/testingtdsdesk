@@ -14,7 +14,7 @@
 //      entry_approved, or entry_release so it can be tried again
 // Loaded only with the Payroll page or an Approve of a payroll entry (a lazy chunk).
 import * as TP from "./tallyPayroll.js";
-import { monLabel } from "./payrollSheet.js";
+import { monLabel, inr } from "./payrollSheet.js";
 import { sheetMonth, earningHead, notSalaryHeadName } from "../../../server/_shared/nightchecks.js";
 import { partsIn, tpPrefix, tpIdRe, tpClient, tpPartNo, tpOld } from "../../../server/_shared/tpparts.js";
 
@@ -647,6 +647,50 @@ export async function approveTallyPayroll(e, env = {}) {
   return { ok: true, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") };
 }
 
+// ---------------------------------------------------------------- every employee accounted for (the owner, 30-Nov-2026)
+// After a Post press, one plain sentence: how many of the month's employees were posted, are on their way, were already
+// in Tally, and how many are left and exactly why (the part that stopped, or what stopped them all)
+const many = (k, w) => k + " " + w + (k === 1 ? "" : "s");
+export function accountWords(total, res) {
+  const proof = (res && res.proof) || [], cnt = (f) => proof.filter(f).reduce((s, r) => s + (Number(r.employees) || 0), 0);
+  const posted = cnt((r) => r.ok && !r.existed && !r.unconfirmed && !r.kept), already = cnt((r) => r.ok && (r.existed || r.kept)), unc = cnt((r) => r.ok && r.unconfirmed && !r.existed);
+  const onWay = cnt((r) => !r.ok && r.state === "sent"), left = Math.max(0, (Number(total) || 0) - posted - already - unc - onWay);
+  const failed = proof.find((r) => r.state === "failed");
+  const why = String((failed && failed.words) || (res && !res.ok && res.why) || "not in the parts sent").replace(/^Not posted:\s*/, "").trim();
+  const got = [posted && posted + " posted to Tally", onWay && onWay + " on their way (queued for the Tally computer)", unc && unc + " sent before (Tally has not confirmed " + (unc === 1 ? "it" : "them") + " yet)", already && already + " already in Tally"].filter(Boolean);
+  return many(Number(total) || 0, "employee") + ": " + (got.length ? got.join(", ") + "; " : "") + (!left ? "none left." : (got.length ? left + " not posted yet: " : "none posted yet: ") + why);
+}
+// a month in Tally, then the salary kept changed: who on the sheet now is not in the parts in Tally, and whose net differs
+// ("" when nothing). past: the parts with employeesIn (read from the XML each part was sent as); now: the parts built now
+export function notInTallyWords(past, now, label) {
+  const inT = new Map();
+  (past || []).filter((r) => r && r.ok).forEach((r) => (r.employeesIn || []).forEach((e) => inT.set(fold(e.name), e)));
+  if (!inT.size) return "";
+  const emps = (now || []).flatMap((v) => v.employees || []);
+  const missing = emps.filter((e) => !inT.has(fold(e.name))).map((e) => e.name);
+  const changed = emps.filter((e) => inT.has(fold(e.name)) && P(e.amount) !== P(inT.get(fold(e.name)).amount)).map((e) => e.name + "’s net is " + inr(Math.abs(inT.get(fold(e.name)).amount)) + " in Tally, " + inr(Math.abs(e.amount)) + " on the sheet now");
+  if (!missing.length && !changed.length) return "";
+  const cut = (xs) => xs.slice(0, 5).join(", ") + (xs.length > 5 ? " and " + (xs.length - 5) + " more" : "");
+  return [missing.length ? "Not in Tally for " + label + ": " + cut(missing) + " (on the sheet now, not in the payroll voucher posted)" : "",
+    changed.length ? "Different in Tally for " + label + ": " + cut(changed) : ""].filter(Boolean).join(". ") + ".";
+}
+// (review) the other way: who is in the parts in Tally but no longer on the sheet ("" when nobody). FinCom changes nothing
+// in Tally for it
+export function goneWords(past, now, label) {
+  const onSheet = new Set((now || []).flatMap((v) => (v.employees || []).map((e) => fold(e.name)))), seen = new Set(), gone = [];
+  (past || []).filter((r) => r && r.ok).forEach((r) => (r.employeesIn || []).forEach((e) => { const k = fold(e.name); if (!onSheet.has(k) && !seen.has(k)) { seen.add(k); gone.push(e.name); } }));
+  if (!gone.length || !onSheet.size) return "";
+  return "In Tally for " + label + " but no longer on the sheet: " + gone.slice(0, 5).join(", ") + (gone.length > 5 ? " and " + (gone.length - 5) + " more" : "") + ". Nothing was changed in Tally.";
+}
+// a payroll journal in Tally (FinCom's id in its narration), then the salary kept changed: the difference said ("" when
+// the same gross). v: the voucher as the books hold it ({ent: [{l, a}]}, debits below nought); gross: the salary kept now
+export function journalAfterWords(v, gross, nEmp, label) {
+  const dr = ((v && v.ent) || []).filter((e) => Number(e.a) < 0).reduce((s, e) => s - P(e.a), 0), d = P(gross) - dr;
+  if (!v || !d) return "";
+  return "The payroll journal in Tally for " + label + " has gross " + inr(dr / 100) + "; the salary kept now is " + inr(P(gross) / 100) + " (" + many(nEmp, "employee") + "): " +
+    (d > 0 ? inr(d / 100) + " of it is not in Tally." : "Tally has " + inr(-d / 100) + " more than the salary kept now.");
+}
+
 // the night's payroll entry for the month (Daily Check, migration 206/208's night_entries; RLS: the firm's own), or null
 export async function loadEntry(cid, ym, g = G) {
   try {
@@ -660,6 +704,7 @@ export async function loadEntry(cid, ym, g = G) {
 export async function proofOf(cid, ym, A) {
   try {
     const ds = ((await A.Drafts.load(cid)) || []).filter((d) => d && !d.removed && d.dedupe === dedupeOf(ym) && /^dc-tp-/.test(String(d.id || "")));
-    return ds.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true })).map((d, i) => { const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length }, (d.results || {})[d.id] || {}); r.words = partWords(r); return r; });
+    return ds.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true })).map((d, i) => { const x = sentXmlOf(d), emp = x ? readVoucherXml(x).employees : [];
+      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, employeesIn: emp }, (d.results || {})[d.id] || {}); r.words = partWords(r); return r; });
   } catch (e) { return []; }
 }
