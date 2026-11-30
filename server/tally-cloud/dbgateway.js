@@ -104,3 +104,27 @@ export async function readRetry(read, o = {}) {
   const error = r && r.error ? dbErrorShort(r.error, r.status) : null;
   return { ...r, error, tries };
 }
+
+// next-fix-lookup-timeout (Sentry FINCOM-CLOUD-STAGING-E, 30-Nov-2026): the computer-key lookup's time allowed, by the
+// call's kind. On staging the lookups that timed out were the first requests of a freshly started copy of the function
+// (started 09:37:20.9, timed out 09:37:22.7; started 14:19:15.0, timed out 14:19:16.8) while the database answered every
+// other copy's lookup in 40-130 ms (the query itself: 0.4 ms on average, a unique index): a fresh copy's first call to the
+// database can take longer than 1.8 s. 1.8 s was set for "the bridge waits 2 s", which is true only of post_ok (3 s;
+// its own budget below, unchanged). Every other bridge call waits 5 s or more (ledger counts 5 s, the beat 10 s, the rest
+// 15-180 s), so the lookup now has 3 s: a first try of 2.2 s, then one more try with what is left, leaving 2 s of a 5 s
+// call for its own work. A database that hangs is still cut off and answered busy, never past the bridge's wait.
+export const LOOKUP_POST_OK = Object.freeze({ budgetMs: 900, tryMs: 800 });
+export const LOOKUP_OTHER = Object.freeze({ budgetMs: 3000, tryMs: 2200 });
+export const lookupBudget = (kind) => (kind === "post_ok" ? LOOKUP_POST_OK : LOOKUP_OTHER);
+
+// the Sentry tags of a lookup that failed: how many tries, and whether this copy of the function had answered a call
+// before (fresh: its first) and how long it had been running, so a fresh copy's slow start is told from a database that
+// does not answer. Code words only
+export function lookupTags(o = {}) {
+  const age = Number(o.ageMs) || 0;
+  return {
+    tries: String(Number(o.tries) || 0),
+    isolate: (Number(o.served) || 0) > 0 ? "warm" : "fresh",
+    isolate_age: age < 10000 ? "<10s" : age < 60000 ? "<60s" : ">=60s",
+  };
+}
