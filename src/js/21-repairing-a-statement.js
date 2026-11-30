@@ -61,7 +61,8 @@ async function fixBreaks(force){
   const b = B(), st = curStmt();
   if (!b || !st) return;
   const bad = breakRows();
-  if (!bad.length){ toast("Every line already fits the running balance."); return; }
+  const okN = b.rows.filter(r => r.amtOk && r.balOk !== false).length;
+  if (!bad.length){ toast(okN ? "No line is held now: " + okN + (okN === 1 ? " line was" : " lines were") + " checked by a person and still do" + (okN === 1 ? "es" : "") + " not follow the running balance." : "Every line already fits the running balance."); return; }
   const file = S.files["st:" + st.id];
   if (!file){ b.fixWant = force || "claude"; toast("Choose " + st.fileName + " again so those pages can be read."); const el = document.getElementById("bankIn"); if (el) el.click(); return; }
   const pages = pagesToFix(bad);
@@ -84,14 +85,14 @@ async function fixBreaks(force){
     b.rows = merged.rows;
     merged.added.forEach(r => { keys[r.fp] = st.id; });
     checkBalances(b.rows, {opening: st.opening, closing: st.closing});
-    st.n = b.rows.length; st.badRows = chkNew.bad; st.gapRows = chkNew.gaps || 0; st.fixedRows = chkNew.fixed;
+    st.n = b.rows.length; st.badRows = chkNew.bad; st.okRows = chkNew.okRows || 0; st.gapRows = chkNew.gaps || 0; st.fixedRows = chkNew.fixed;
     st.counts = {attention: b.rows.filter(r => r.state === "attention").length};
     await BankDB.set("stmt:" + b.cid + ":" + st.id, b.rows);
     await BankDB.set("keys:" + b.cid, keys);
     saveBank({rows: true, stmts: true});
     b.busy = ""; render();
     toast(merged.added.length + " line" + (merged.added.length === 1 ? "" : "s") + " added from " + pages.length + " page" + (pages.length === 1 ? "" : "s") + ". " +
-      (chkNew.bad ? chkNew.bad + " line" + (chkNew.bad === 1 ? "" : "s") + " still do not fit." : "Every line now fits the running balance."));
+      (chkNew.bad ? chkNew.bad + " line" + (chkNew.bad === 1 ? "" : "s") + " still do not fit." : chkNew.okRows ? "No line is held now; " + chkNew.okRows + " checked by a person still do" + (chkNew.okRows === 1 ? "es" : "") + " not follow the running balance." : "Every line now fits the running balance."));
   } catch (e){
     b.busy = ""; render();
     toast("Could not read those pages: " + errCopy(e && e.code));

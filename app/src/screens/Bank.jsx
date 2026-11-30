@@ -130,6 +130,8 @@ function bankCols(b, rows, nSel) {
   const pickable = rows.filter((r) => r.state !== "sent"), total = pickable.length;
   const flag = (r) => r.balOk === false ? <> <span className="flag bad" title={r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked" : "This entry does not agree with the running balance"}>!</span></>
     : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></>
+    // (next-bank-amount-checked) a line a person let through: marked, never as agreeing
+    : r.amtOk && typeof bankAmtOkValid === "function" && bankAmtOkValid(r) ? <> <span className="flag" data-amt-ok="" title={"Amount checked by " + r.amtOk.by + ", " + fmtDateTime(r.amtOk.at) + ". It does not follow the running balance."}>✓</span></>
     : r.gap ? <> <span className="flag" data-bank-gap="" title="The file leaves out the bank’s lines before this one, so its balance could not be checked">…</span></> : null;
   return [
     // the head's tick: every line the filters show (not only the ones drawn)
@@ -466,6 +468,8 @@ export function BankPage() {
   // the account's Tally ledger, once confirmed, is a few words in the header line (24-Oct-2026: a line of its own)
   const accFull = acc.id ? acc : Object.assign({ id: st.acctId, bank: st.bank }, acc), accSure = !!accLedger && !accChoice.gone && accChoice.state === "confirmed";
   const repaired = b.rows.filter((r) => r.repaired).length, book = b.books[st.acctId];
+  // lines a person let through the running-balance check (next-bank-amount-checked), still as checked
+  const okN = b.rows.filter((r) => r.amtOk && r.state !== "ignored" && typeof bankAmtOkValid === "function" && bankAmtOkValid(r)).length;
   const sum = (k) => money(st[k === "debit" ? "totDr" : "totCr"] || b.rows.reduce((a, r) => a + (bankAside(r) ? 0 : num(r[k])), 0));
   // the lines the table lists: the tab, search, column filters and dates (bankVisibleRows, src/js/22), then the quick
   // chips and "suggestions only" (parts/bank/smart.js); the filter bar counts and adds them up (it replaces the ChipBar)
@@ -503,9 +507,11 @@ export function BankPage() {
           <span className="bsp-period" data-bank-period="">{fmtDate(st.from)} – {fmtDate(st.to)}</span>
           <div className="bk-sub">{st.bank}{st.acct ? " · A/c " + st.acct : ""} · {fmtDate(st.from)} to {fmtDate(st.to)} · {b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
         </div>
-        <div className="bk-check" title={st.badRows || st.gapRows ? undefined : "Every line agrees with its running balance" + (st.summaryOk ? ", and opening + deposits − withdrawals = closing" : "")}>
-          {st.badRows ? <span className="bad">✖ {st.badRows} entries do not agree with the running balance — check them before posting</span>
+        <div className="bk-check" title={st.badRows || st.gapRows || okN || st.summaryOk === false ? undefined : "Every line agrees with its running balance" + (st.summaryOk ? ", and opening + deposits − withdrawals = closing" : "")}>
+          {st.badRows ? <span className="bad">✖ {st.badRows} entries do not agree with the running balance — check them before posting{okN ? " · " + okN + " checked by a person" : ""}</span>
             : st.gapRows ? <span className="muted" data-bank-gaps="">This file holds only some of the bank’s lines; each is read from its own columns</span>
+            // (next-bank-amount-checked) never "adds up" while a person let a line through, or the opening and closing do not agree
+            : okN || st.summaryOk === false ? <span className="warn" data-bank-checked="">{(okN ? okN + (okN === 1 ? " entry was" : " entries were") + " checked by a person" : "Every line agrees with its running balance") + (st.summaryOk === false ? (okN ? "; the" : ", but the") + " statement’s opening and closing do not agree with its lines" : "")}</span>
             : <span className="ok">✔ The statement adds up<span className="bs-more-words">: every line agrees with its running balance{st.summaryOk ? ", and opening + deposits − withdrawals = closing" : ""}</span></span>}
           {repaired > 0 && <> <span className="warn">· {repaired} amounts were read from the balance change (marked ≈)</span></>}
           <DupWords st={st} />

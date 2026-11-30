@@ -15,6 +15,9 @@
 // turning every line round fit alike, so the balances are taken as minus (a debit balance, with the opening and closing
 // printed with them) only when the file states every line's direction, at least two lines are checked that way and the
 // balances as printed do not fit (audit of 22-Nov-2026: the payments of a cash-credit account were turned into receipts)
+// a person's "Amount checked" on a line (bankAmtCheck, src/js/96-bank-overlap.js) holds only for the date, withdrawal and
+// deposit confirmed: any change (read again, turned round, repaired) and the line is held again
+function bankAmtOkValid(r){ const a = r && r.amtOk; return !!a && a.date === r.date && num(a.debit) === num(r.debit) && num(a.credit) === num(r.credit); }
 function checkBalances(rows, meta){
   if (rows.length > 1 && rows[0].date > rows[rows.length - 1].date) rows.reverse();    // newest-first statements
   let bad = 0, fixed = 0, known = 0, od = null, gaps = 0;
@@ -46,17 +49,30 @@ function checkBalances(rows, meta){
     if (sure && rows.filter(r => has(r.balance)).length >= 3){ const a = misfit(1), z = misfit(-1); if (z && z * 2 < a) odMaybe = z; }
   }
   let seen = null; const same = q => [q.date, q.debit, q.credit, q.balance, q.narr].join("|");
+  // a line that does not follow the running balance is held, unless a person checked exactly this amount against the
+  // bank's copy (r.amtOk, next-bank-amount-checked: its date, withdrawal and deposit as confirmed; any change drops it):
+  // then it is let through and counted apart (okRows), and never makes another line pass (carry, below)
+  let okRows = 0, carry = meta.opening;
+  const hold = r => {
+    const a = r.amtOk;
+    if (a && a.date === r.date && +a.debit === +r.debit && +a.credit === +r.credit){ r.balOk = null; okRows++; return; }   // (bankAmtOkValid)
+    if (a) delete r.amtOk;
+    r.balOk = false; bad++;
+  };
   for (let i = 0; i < rows.length; i++){
     const r = rows[i];
     if (seen && i) seen.add(same(rows[i - 1]));
+    // the balance after the line before: its own; for a line Claude read without one, the balance before it moved by its
+    // amount (never "nothing before, so it fits": the next line is checked all the same); a sheet's empty cell, as before
+    if (i){ const q = rows[i - 1]; carry = has(q.balance) ? q.balance : q.needBal && has(carry) ? r2(carry - q.debit + q.credit) : null; }
     r.balOk = null; if (r.gap) delete r.gap;
     // a line Claude read without its balance is held, never left unchecked (next-bank-none-left)
-    if (!has(r.balance)){ if (r.needBal){ r.balOk = false; bad++; } continue; }
-    const prev = i ? rows[i - 1].balance : meta.opening;
+    if (!has(r.balance)){ if (r.needBal) hold(r); continue; }
+    const prev = carry;
     if (!has(prev)){ r.balOk = true; known++; continue; }
     known++;
-    if (fits(prev, r, r.balance)){ r.balOk = true; continue; }
-    if (!r.dirSure && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; continue; }
+    if (fits(prev, r, r.balance)){ r.balOk = true; delete r.amtOk; continue; }
+    if (!r.dirSure && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; delete r.amtOk; continue; }
     // a line read from a sheet's own cell (parseSheetStatement: r.cell) whose direction its columns state cannot have been
     // misread: lines of the bank's statement were left out of this file before it (a copy the user filtered). It is not
     // held: its balance is simply not checked (30-Nov-2026: a filtered HDFC sheet was refused whole)
@@ -64,15 +80,15 @@ function checkBalances(rows, meta){
     // the one before it, the same line twice: those are held as before)
     // nor when the same line is in the file already (two exports pasted one under the other), its date is before the
     // line above it, or the line above it is itself held or not a sheet's own cells (its balance is not to be trusted)
-    if (r.cell && r.dirSure && !fits(prev, {debit: r.credit, credit: r.debit}, r.balance) && Math.abs(r.balance - prev) > 0.011 && !(i && (r.date < rows[i - 1].date || rows[i - 1].balOk === false || !rows[i - 1].cell))
+    if (r.cell && r.dirSure && !fits(prev, {debit: r.credit, credit: r.debit}, r.balance) && Math.abs(r.balance - prev) > 0.011 && !(i && (r.date < rows[i - 1].date || rows[i - 1].balOk === false || rows[i - 1].amtOk || !rows[i - 1].cell))
       && !(seen = seen || new Set(rows.slice(0, i).map(same))).has(same(r))){ r.balOk = null; r.gap = true; gaps++; seen.add(same(r)); continue; }
-    r.balOk = false; bad++;
+    hold(r);
   }
   if (meta.opening === undefined && rows.length && rows[0].balance !== null) meta.opening = r2(rows[0].balance + rows[0].debit - rows[0].credit);
   if (meta.closing === undefined && rows.length && rows[rows.length - 1].balance !== null) meta.closing = rows[rows.length - 1].balance;
   const totDr = r2(rows.reduce((a, r) => a + r.debit, 0)), totCr = r2(rows.reduce((a, r) => a + r.credit, 0));
   const summaryOk = meta.opening !== undefined && meta.closing !== undefined ? Math.abs(r2(meta.opening - totDr + totCr) - meta.closing) <= 0.011 : null;
-  return {bad, fixed, known, totDr, totCr, summaryOk, od: !!od, odMaybe, gaps};
+  return {bad, fixed, known, totDr, totCr, summaryOk, od: !!od, odMaybe, gaps, okRows};
 }
 
 /* ---------- a line's links to a bill or a sales invoice ---------- */
@@ -145,6 +161,6 @@ function bankLineProblem(r){
 }
 // every name above on globalThis, for legacy.js in the React app (its own declaration: a test reading one name by
 // name, tests/harness.js, does not take this line with it)
-function bankGuardsOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {checkBalances, bankLinks, bankClaims, bankUnlink, bankSalesOf, bankSalesAlloc, bankAccIs, bankLineProblem, markSalesReceived}); }
+function bankGuardsOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {checkBalances, bankAmtOkValid, bankLinks, bankClaims, bankUnlink, bankSalesOf, bankSalesAlloc, bankAccIs, bankLineProblem, markSalesReceived}); }
 bankGuardsOn();
 /* @react-lazy: end */

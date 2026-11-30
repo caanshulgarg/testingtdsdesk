@@ -171,9 +171,12 @@ export function FixBanner() {
   const b = B(), st = curStmt();
   if (!b || !st) return null;
   const bad = breakRows();
-  if (!bad.length) return null;
+  // (next-bank-amount-checked) lines a person let through stay said, never as fitting; nor the totals when they do not agree
+  const okN = b.rows.filter((r) => r.amtOk && r.state !== "ignored" && typeof bankAmtOkValid === "function" && bankAmtOkValid(r)).length;
+  const okWords = okN ? okN + (okN === 1 ? " entry was" : " entries were") + " checked by a person against the bank’s statement and do" + (okN === 1 ? "es" : "") + " not follow the running balance" + (st.summaryOk === false ? "; the statement’s opening and closing do not agree with its lines" : "") + "." : "";
+  if (!bad.length) return okN ? <div className="bk-alert" data-bank-checked-banner=""><b>{okWords}</b></div> : null;
   const pages = pagesToFix(bad);
-  return <div className="bk-alert bad"><b>{bad.length + " line" + (bad.length === 1 ? " does" : "s do") + " not fit the running balance."}</b>{" " + (pages.length ? "Something printed on page" + (pages.length === 1 ? " " : "s ") + pages.join(", ") + " was missed or misread." : "")}
+  return <div className="bk-alert bad"><b>{bad.length + " line" + (bad.length === 1 ? " does" : "s do") + " not fit the running balance."}</b>{okN ? " " + okWords : ""}{" " + (pages.length ? "Something printed on page" + (pages.length === 1 ? " " : "s ") + pages.join(", ") + " was missed or misread." : "")}
     <div className="row" style={{ gap: 8, marginTop: 8 }}><span className="note">Read those pages again:</span><Btn act="fixFree">Free</Btn><Btn act="fixGoogle" disabled={!googleReady()}>Google OCR</Btn><Btn act="fixClaude" className="btn small primary" disabled={!claudeReady()}>Claude</Btn></div></div>;
 }
 

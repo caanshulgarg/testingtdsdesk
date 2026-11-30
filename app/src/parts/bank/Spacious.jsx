@@ -165,7 +165,22 @@ function history(b, r) {
   if (r.auto && r.auto.at) out.push("Posted automatically " + fmtDateTime(r.auto.at));
   if (r.sentAt) out.push((r.state === "sent" ? "Posted " : "Was posted ") + fmtDateTime(r.sentAt) + (r.postedVia ? " (" + (r.postedVia === "bridge" ? "through FinCom Bridge" : r.postedVia) + ")" : ""));
   if (r.goneSent) out.push(goneLine(r));
+  [].concat(r.amtLog || []).forEach((x) => out.push((x.on ? "Amount checked by " : "Check taken back by ") + x.by + ", " + fmtDateTime(x.at) + " (" + fmtDate(x.date) + ", " + (x.debit ? "withdrawal " + money(x.debit) : "deposit " + money(x.credit)) + ")"));
   return out;
+}
+// a line held by the running-balance check: a person who checked it against the bank's statement lets it through, here
+// only, one line at a time (bankAmtCheck, src/js/96-bank-overlap.js; next-bank-amount-checked); and takes it back
+function AmtCheck({ r }) {
+  if (typeof bankAmtCheck !== "function") return null;
+  const open = !["sent", "intally"].includes(r.state);
+  if (r.balOk === false) return <div className="bk-alert" data-amt-check="">{(r.needBal && (r.balance === null || r.balance === undefined)
+      ? "Claude read this line without its balance, so it could not be checked against the running balance."
+      : "This line does not follow the running balance. A line before it may be missing from this file, or this amount may be misread.")
+    + " If the date, amount and side match the bank’s statement, press Amount checked."}
+    {open && <>{" "}<button className="btn small" data-drawer-act="amountok" onClick={() => bankAmtCheck(r.id, true)}>Amount checked</button></>}</div>;
+  if (!r.amtOk || !bankAmtOkValid(r)) return null;
+  return <div className="note" data-amt-checked="">{"Amount checked by " + r.amtOk.by + ", " + fmtDateTime(r.amtOk.at) + ". It does not follow the running balance; it is posted as checked."}
+    {open && <>{" "}<button className="btn small" data-drawer-act="amountundo" onClick={() => bankAmtCheck(r.id, false)}>Not checked</button></>}</div>;
 }
 
 // the open line no longer shown (another tab, filter, search or statement; posted off this tab): the panel shuts, and the
@@ -219,6 +234,7 @@ export function Drawer({ rows }) {
     </div>
     {goneOpen(r) && <div className="bk-alert bsp-gone" data-drawer-gone="">⚠ {goneLine(r)}. Posting it asks you first.</div>}
     <RepMark r={r} />
+    <AmtCheck r={r} />
     <div className="bsp-party">{bankParty(r) || "—"}</div>
     <div className="bsp-narr" data-drawer-narr="">{r.narr}</div>
     <dl className="bsp-grid">

@@ -46,7 +46,8 @@ export default function Dash() {
   // (TDSYear.quarters: TDS.rows of the year), when this client's books are open
   const fy = fyOf(null);
   const tds = v.filter((e) => e.status === "approved" && e.snapshot && e.snapshot.fy === fy).reduce((a, e) => a + num(e.snapshot.tds), 0);
-  const off = bank ? bank.rows.filter((r) => r.balOk === false).length : 0;
+  // (held lines only: one a person checked is not counted, nor an ignored one)
+  const off = bank ? bank.rows.filter((r) => r.balOk === false && r.state !== "ignored").length : 0, okN = bank ? bank.rows.filter((r) => r.amtOk && r.balOk !== false && r.state !== "ignored").length : 0;
   return (<>
     <section className="dash">
       <OnbCard co={co} />
@@ -70,7 +71,7 @@ export default function Dash() {
           <section className="dash-card" data-tone="sky"><h3>Bank</h3>
             {stmt ? <><p><b>{stmt.bank || ""}</b> · {fmtDate(stmt.from)} to {fmtDate(stmt.to)}</p>
               <div className="dash-row"><span>Opening</span><b>{money(stmt.opening)}</b></div><div className="dash-row"><span>Closing</span><b>{money(stmt.closing)}</b></div>
-              <p className="note">{off ? off + " lines do not fit the running balance." : "Every line fits the running balance."}</p></>
+              <p className="note">{(off ? off + " lines do not fit the running balance." : okN ? "" : "Every line fits the running balance.") + (okN ? (off ? " " : "") + okN + " checked by a person." : "")}</p></>
               : <p className="note">No statement uploaded yet.</p>}
             <button className="btn small" onClick={() => goClient("bank")}>Open bank</button></section>
           <section className="dash-card" data-tone="emerald"><h3>Sales</h3>

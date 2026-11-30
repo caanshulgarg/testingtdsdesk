@@ -1140,6 +1140,8 @@ async function postBankToTally(ids){
     } catch (e){ /* posted all the same */ }
   }
   // guard 3: a line that does not agree with the statement's running balance was probably misread, so it is not posted
+  // (a line a person checked goes, while its amount is the one checked; changed since: held again, next-bank-amount-checked)
+  b.rows.forEach(r => { if (r.amtOk && !bankAmtOkValid(r)){ delete r.amtOk; r.balOk = false; } });
   const misread = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && r.balOk === false);
   misread.forEach(r => { r.state = "attention"; r.why = [r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked against the running balance." : "This line does not agree with the statement\u2019s running balance, so it may have been misread. Check the amount against the bank statement before posting."]; });
   // (the lines of this press already in Tally: FinCom's record, its copy, or a finished posting of its cloud: postReconcile)
