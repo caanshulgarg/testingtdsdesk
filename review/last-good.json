@@ -1,10 +1,10 @@
 {
- "build": "mwv8sadh-22fb1f",
+ "build": "mwva8uun-c9e86b",
  "path": "../review-prev/",
- "stamp": "React \u00b7 25-Nov-2026 03:34 \u00b7 e9fbbbee2",
- "commit": "1ea9280ccaaac8f751210fd584a1d33e1b46c8bd",
- "replacedBy": "mwva8uun-c9e86b",
- "how": "promote",
- "at": "2026-11-24T22:45:41Z",
+ "stamp": "React \u00b7 25-Nov-2026 04:15 \u00b7 2e2acd028",
+ "commit": "1d8e0fc72f1cc7879eea823bcf1e27e53d68d3bf",
+ "replacedBy": "mx2rwrbx-d3bd99",
+ "how": "publish",
+ "at": "2026-11-30T04:34:13Z",
  "note": "the build review/ held before; app/rollback-review.sh puts review/ back as it is at commit"
 }
