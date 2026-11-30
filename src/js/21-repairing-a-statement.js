@@ -84,7 +84,7 @@ async function fixBreaks(force){
     b.rows = merged.rows;
     merged.added.forEach(r => { keys[r.fp] = st.id; });
     checkBalances(b.rows, {opening: st.opening, closing: st.closing});
-    st.n = b.rows.length; st.badRows = chkNew.bad; st.fixedRows = chkNew.fixed;
+    st.n = b.rows.length; st.badRows = chkNew.bad; st.gapRows = chkNew.gaps || 0; st.fixedRows = chkNew.fixed;
     st.counts = {attention: b.rows.filter(r => r.state === "attention").length};
     await BankDB.set("stmt:" + b.cid + ":" + st.id, b.rows);
     await BankDB.set("keys:" + b.cid, keys);

@@ -345,6 +345,7 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     lastWasTxn = true;
     // dirSure: the file states the direction (checkBalances never turns such a line round)
     out.push({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure});
+    if (opts && opts.mark) opts.mark(out[out.length - 1], raw);
   }
   return out;
 }
@@ -380,10 +381,14 @@ async function parseSheetStatement(file){
     const top = grid.slice(0, h.at).map(r => r.map(cellText).filter(Boolean).join(" "));
     const tail = grid.slice(h.at + 1).filter(r => !bankDate(r[h.cols.date])).map(r => r.map(cellText).filter(Boolean).join(" "));
     const meta = statementMeta(top.concat(tail));
-    const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.map(cellText).filter(Boolean).join(" "));
-    // each amount is a cell's own value under its own Withdrawal or Deposit heading (checkBalances: gaps). One Amount
-    // column with a Dr/Cr or Type column beside it does not count: that column may be the balance's, or name the instrument
-    if (h.cols.debit !== undefined && h.cols.credit !== undefined && h.cols.amount === undefined) rows.forEach(r => { r.cell = true; });
+    // each amount is a cell's own value under its own Withdrawal or Deposit heading (r.cell; checkBalances: gaps). Not so:
+    // one Amount column with a Dr/Cr or Type column beside it (that column may be the balance's, or name the instrument);
+    // a sheet with a second heading row further down (another account's lines pasted under); a row with cells beyond the
+    // headings or whose Value Date is no date (its cells shifted: a comma in a CSV's narration)
+    const c = h.cols, own = c.debit !== undefined && c.credit !== undefined && c.amount === undefined && !grid.slice(h.at + 1).some(r => classifyHeader((r || [])[c.date]) === "date");
+    const wide = Math.max(...[grid[h.at] || [], grid[h.at + 1] || []].map((r, k) => k && r.some(x => bankDate(x)) ? 0 : r.reduce((a, x, i) => cellText(x) ? i + 1 : a, 0)));
+    const mark = (r, raw) => { if (own && !raw.slice(wide).some(x => cellText(x)) && (c.valueDate === undefined || c.valueDate === c.date || !cellText(raw[c.valueDate]) || bankDate(raw[c.valueDate]))) r.cell = true; };
+    const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c2) => r[c2], r => r.map(cellText).filter(Boolean).join(" "), {mark});
     return {meta, rows, source: "sheet"};
   }
   throw {code: "bank_no_header"};

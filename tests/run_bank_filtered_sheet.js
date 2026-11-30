@@ -108,6 +108,19 @@ const sheet = async rows => { const {x} = load(NAMES, {gridsFromSheet: async () 
     const {x, p} = await sheet(FULL.concat([["Opening Balance", "", "", "", "Debits", "Credits", "Closing Bal"], ["21/04/26", "-", "R8", "", 100, "", 1600]]));
     ok(p.rows.length === 8, "a dated line right under a summary heading is kept (" + p.rows.length + ")");
   }
+  console.log("8. second review: a sheet whose cells cannot be trusted keeps the check");
+  {
+    const H = HEAD[4], card = FULL.filter(r => /CARD/.test(r[1]));
+    const run = async rows => { const {x, p} = await sheet(rows); return {p, chk: x.checkBalances(p.rows, p.meta), score: x.scoreParse({rows: p.rows.map(r => Object.assign({}, r)), meta: Object.assign({}, p.meta)})}; };
+    let o = await run([FULL[0], ["03/04/26", "NEFT", "PARTY", "PVT LTD", 400512, "03/04/26", 500, "", 400], FULL[2]]);
+    ok(o.chk.bad >= 1 && !o.chk.gaps && o.score <= 0, "a row whose cells are shifted (a comma in the narration): held, the reading not taken (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps, score: o.score}) + ")");
+    o = await run(FULL.concat(FULL.slice(3)));
+    ok(o.chk.bad === 1 && !o.chk.gaps, "two exports pasted one under the other: the first repeated line is held (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps}) + ")");
+    o = await run(FULL.concat([[], ["Account No :000999888777"], H, ["02/04/26", "OTHER ACCOUNT LINE", "Z1", "02/04/26", 10, "", 50000], ["03/04/26", "OTHER ACCOUNT LINE 2", "Z2", "03/04/26", 10, "", 49990]]));
+    ok(o.chk.bad === 1 && !o.chk.gaps, "another account's lines under a second heading row: held (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps}) + ")");
+    o = await run(card);
+    ok(o.chk.gaps === 3 && o.chk.bad === 0, "and the filtered sheet of case 1 is still read (" + JSON.stringify({bad: o.chk.bad, gaps: o.chk.gaps}) + ")");
+  }
   console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
   process.exitCode = fails ? 1 : 0;
 })();

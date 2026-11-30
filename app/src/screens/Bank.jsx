@@ -129,7 +129,8 @@ function RowActions({ r }) {
 function bankCols(b, rows, nSel) {
   const pickable = rows.filter((r) => r.state !== "sent"), total = pickable.length;
   const flag = (r) => r.balOk === false ? <> <span className="flag bad" title="This entry does not agree with the running balance">!</span></>
-    : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></> : null;
+    : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></>
+    : r.gap ? <> <span className="flag" data-bank-gap="" title="The file leaves out the bank’s lines before this one, so its balance could not be checked">…</span></> : null;
   return [
     // the head's tick: every line the filters show (not only the ones drawn)
     { k: "pick", role: "pick", cls: "ck", head: <input type="checkbox" aria-label="Select all" disabled={!total} title={total ? "Select all" : "No entry to select: every one shown is sent"} checked={!!nSel && nSel === total} onChange={(ev) => selectAll(pickable, ev.target.checked)} />,

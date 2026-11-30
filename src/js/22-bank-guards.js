@@ -59,7 +59,10 @@ function checkBalances(rows, meta){
     // held: its balance is simply not checked (30-Nov-2026: a filtered HDFC sheet was refused whole)
     // (review: never a gap when the line fits turned round, a cell shifted into the other column, or when its balance is
     // the one before it, the same line twice: those are held as before)
-    if (r.cell && r.dirSure && !fits(prev, {debit: r.credit, credit: r.debit}, r.balance) && Math.abs(r.balance - prev) > 0.011){ r.balOk = null; r.gap = true; gaps++; continue; }
+    // nor when the same line is in the file already (two exports pasted one under the other), its date is before the
+    // line above it, or the line above it is itself held or not a sheet's own cells (its balance is not to be trusted)
+    if (r.cell && r.dirSure && !fits(prev, {debit: r.credit, credit: r.debit}, r.balance) && Math.abs(r.balance - prev) > 0.011 && !(i && (r.date < rows[i - 1].date || rows[i - 1].balOk === false || !rows[i - 1].cell))
+      && !rows.slice(0, i).some(q => q.date === r.date && q.debit === r.debit && q.credit === r.credit && q.balance === r.balance && q.narr === r.narr)){ r.balOk = null; r.gap = true; gaps++; continue; }
     r.balOk = false; bad++;
   }
   if (meta.opening === undefined && rows.length && rows[0].balance !== null) meta.opening = r2(rows[0].balance + rows[0].debit - rows[0].credit);
