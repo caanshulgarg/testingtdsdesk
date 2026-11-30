@@ -251,6 +251,7 @@ import { linkDevice, beatNewOpen, cleanCompany, latestEntryDay, linkPlace, coTri
 import { gateTrack, checkWindow, busyWhy, peerNear } from "./updategate.js";   // migration 139: the gated rollout of bridge updates
 import { periodPace, speedOf, speedBooks, olderNextMax, fastOn } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
 import { renameRefused } from "./renamerefusal.js";   // FINCOM-CLOUD-STAGING-7: a rename the guard refuses is an answer, not a fault (left out of Sentry)
+import { storeFailReport } from "./recorderfail.js";   // migration 225: a recorder line the database could not store goes to Sentry (codes only)
 import { cleanFastMeasure, fastMeasurePass } from "./fastmeasure.js";   // next-fast-measure (migration 148): the fast-read measurement
 import { servingGate, beatOnly, lineFollows, followAskable } from "./readfollow.js";   // next-link-follow (migration 146): every bridge with the company open serves it
 import { startDecision, earliestKnown, booksFromDay, memoAnswers, movedWords, istDay, uuidOfHex, dayOf } from "./bookstart.js";   // next-book-start: a book's start (bookStartFromState)
@@ -3779,6 +3780,10 @@ async function recorderLines(dev: any, firm: string, book: string, body: any) {
         // migration 63: a repeat of a line FinCom has (the same computer, line id and marker): not stored again
         ...(r?.already === true ? { already: true, was: String(r?.was || "") } : {}) };
     });
+    // migration 225: lines the database answered 'failed' with a SQLSTATE (the rest of the request went in): one report a request,
+    // codes and constraint names only; the bridge sends those lines again by itself
+    const nf = storeFailReport((data as any)?.results);
+    if (nf) { fail("recorder_lines " + via + " line", nf.err, "recorder_lines", firm); console.error("tally-ingest recorder_lines: " + nf.n + " line(s) not stored", book, nf.err.message); }
   }
   // migration 111: a line carrying a FinCom id (the narration's TDSDesk:<id>) or a REMOTEGUID settles the register's lines of this book
   if (send.some((l: any) => l.fid || l.remoteGuid)) await registerCall("tally_post_register_settle_book", { p_book: book }, "recorder_lines");
