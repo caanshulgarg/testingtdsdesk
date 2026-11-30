@@ -116,7 +116,9 @@ const CloudPost = {
       if (got) return jobOf(x) !== own && dup.has(x) && ["done", "failed"].includes(dup.get(x).status) && !dup.get(x).resend ? Object.assign({}, got, {earlier: jobOf(x)}) : got;
       const o = {id: x, ok: false, job: jobOf(x), status: jj.status};
       if (!fin(jj)) return Object.assign(o, {held: true, message: (!jj.status ? "Not heard from the cloud for 30 minutes" : jj.status === "waiting" ? waits(jj) : "Being posted " + (dup.has(x) ? "in an earlier posting" : "on the Tally computer")) + ": it stays queued and posts by itself."});
-      if (dup.has(x) && jj.status === "done") return Object.assign(o, {held: true, message: "Already posted in an earlier posting (it stays queued there until its result is marked here); not sent twice."});
+      // (next-fix-gone-repost) its answer there is under another id (a bank statement uploaded again): that posting's
+      // answer all the same, so FinCom's copy decides it and says why (src/js/96 postEarlier), never held for good
+      if (dup.has(x) && jj.status === "done") return Object.assign(o, {held: true}, dup.get(x).resend ? {message: "Already posted in an earlier posting (it stays queued there until its result is marked here); not sent twice."} : {earlier: jobOf(x)});
       return Object.assign(o, {message: jj.status === "done" ? "Not posted." : (jj.message ? postCloudSay(jj.message) : "The posting stopped.")});
     });
     const results = resultsOf();

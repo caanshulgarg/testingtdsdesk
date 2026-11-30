@@ -351,7 +351,9 @@ with sync_playwright() as p:
     asked = [a for f, a in P.evaluate("() => window.__rpc") if f == "tally_post_copy_resend"]
     ok(P.evaluate("() => window.__sent.length") == 1 and len(R) == 4, "the four lines went to the (stubbed) bridge once (%s)" % P.evaluate("() => window.__sent"))
     ok(all(r["st"] == "ready" for r in R) and not any("Tally refused this line" in r["err"] for r in R), "no line is marked posted or refused from the split (%s)" % R)
-    ok(sorted(a["p_id"] for a in asked) == sorted(r["id"] for r in R) and all(a["p_job"] == "j-old-bank" for a in asked), "FinCom's copy is asked for each, for that earlier posting (%s)" % asked)
+    # (next-fix-gone-repost) a bank line is asked by its FinCom id (the posting holds the line under it; a statement uploaded
+    # again gives the line a new id); this cloud of the test has no migration 223, so one by one
+    ok(sorted(a["p_id"] for a in asked) == sorted(P.evaluate("() => B().rows.map(r => fpHash(r.fp || r.id))")) and all(a["p_job"] == "j-old-bank" for a in asked), "FinCom's copy is asked for each, by its FinCom id, for that earlier posting (%s)" % asked)
     ok(all("created 3 of 4" in r["err"] for r in R), "each keeps that posting's words as its red note (%s)" % R[0])
     t = P.evaluate(LAST); rp = P.evaluate("() => (B().postReport || {}).earlier || ''")
     ok(t.startswith("4 not sent: see the red note on each") and "0 posted" not in t, "the toast the sales way, no \"0 posted\" (%s)" % t)
