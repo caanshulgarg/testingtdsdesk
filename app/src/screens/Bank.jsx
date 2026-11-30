@@ -203,13 +203,17 @@ function RunLine() {
 }
 
 // the particulars that do not fit their lines (the party, or the mode, reference and narration under it)
+// next-fix-page-blocked: every line measured first, then marked. Marking a line between two measures had the browser lay
+// out the whole table again for the next one: 55 s for 1,400 lines coming back after a search was cleared
 function markClipped(g) {
   if (!g) return;
+  const flip = [];
   g.querySelectorAll(".bs-narr").forEach((n) => {
     if (n.classList.contains("open")) return;
     const cut = [...n.children].some((x) => x.tagName === "DIV" && x.scrollHeight > x.clientHeight + 1);
-    if (cut !== n.hasAttribute("data-clip")) n.toggleAttribute("data-clip", cut);
+    if (cut !== n.hasAttribute("data-clip")) flip.push([n, cut]);
   });
+  flip.forEach(([n, cut]) => n.toggleAttribute("data-clip", cut));
 }
 
 function wheelToTop(ev, g) {
@@ -562,14 +566,18 @@ export function BankBar() {
   const barRef = useRef(null);
   useLayoutEffect(() => { fill(); });
   // the message at the bottom (the toast) stays above this bar: its height as --toast-lift (styles/arc-look.css)
+  // next-fix-page-blocked (FINCOM-APP-STAGING-17): taken away when the bar goes, not at each drawing. A value on <html> is
+  // inherited by every element: each change has the browser work out the whole page's style again (0.8 s with 1,750 lines
+  // shown), and it was removed and set again at every drawing, so at every key typed (the same value set again changes nothing)
   useEffect(() => {
     const el = barRef.current, h = document.documentElement;
     const lift = () => { if (el && el.offsetHeight) h.style.setProperty("--toast-lift", el.offsetHeight + "px"); else h.style.removeProperty("--toast-lift"); };
     lift();
-    if (!el || typeof ResizeObserver !== "function") return () => h.style.removeProperty("--toast-lift");
+    if (!el || typeof ResizeObserver !== "function") return undefined;
     const o = new ResizeObserver(() => { fillSoon(); lift(); }); o.observe(el);   // the next frame (fillSoon: FINCOM-APP-STAGING-E)
-    return () => { o.disconnect(); h.style.removeProperty("--toast-lift"); };
+    return () => o.disconnect();
   });
+  useEffect(() => () => document.documentElement.style.removeProperty("--toast-lift"), []);
   if (!b || b.loading || !curStmt()) return null;
   bankSelected();
   const tc = tabCounts(bankRangeRows()), nsel = b.sel.size;

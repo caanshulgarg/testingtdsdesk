@@ -125,7 +125,10 @@ Object.assign(Trash, {
   // the line under a Restore item: what, when, by whom, why
   say(x){ return x.label + " \u00b7 removed " + fmtDateTime(x.at) + (x.by ? " by " + x.by : "") + (x.reason ? " \u00b7 " + x.reason : "") + (x.server ? "" : " \u00b7 kept in this browser only"); },
 });
-function bankSearch(q){ const b = B(); b.q = q; b.sticky.clear(); FinComReact.redraw(); later("bq", render, 250); }
+// next-fix-page-blocked (FINCOM-APP-STAGING-17: the Bank page blocked 2.8 s on a key typed in the search box): the lines are
+// filtered once typing pauses (250 ms), not at every key. Each key redrew the whole page at once, every line shown, as
+// many as the statement has after scrolling to its end; the box keeps what is typed itself (parts/bank/SmartBar.jsx)
+function bankSearch(q){ const b = B(); b.q = q; b.sticky.clear(); later("bq", render, 250); }
 // tick a line; with Shift, every line between it and the one ticked before
 function bankToggleRow(id, on, shift){ bankToggle({dataset: {bsel: id}, checked: on}, shift); }
 // a client's bank settings and rules (app/src/parts/BankSettings.jsx): the settings shown or not, a standard entry's

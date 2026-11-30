@@ -122,17 +122,22 @@ export function fill() {
   const hd = document.querySelector("header.top"), hp = hd ? getComputedStyle(hd).position : "";
   const hb = hd && (hp === "fixed" || hp === "sticky") ? Math.max(0, hd.getBoundingClientRect().bottom) : 0;
   const place = (t, b) => { t = Math.round(Math.max(t, hb + 6)); set("--bk-top", t + "px"); set("--bk-dr-h", Math.max(200, Math.round(Math.min(b, window.innerHeight - under) - t)) + "px"); };
+  // next-fix-page-blocked: the panel's place (--bk-top, --bk-dr-h: only the line's details read them) is measured while it
+  // is open (it is measured again as it opens: drawn, then this). Measuring the table's box again after --bk-fill changed had
+  // the browser work out the whole page's style twice in one drawing (0.8 s each with 1,750 lines shown)
+  const dr = document.querySelector(".bsp-drawer");
   if (!box) {
     // no table on the page (one line per party with none to show): the panel starts under the filters, or the header
     const f = document.querySelector("#app [data-bank-filters]");
     hs.removeProperty("--bk-fill");
-    place(f ? f.getBoundingClientRect().bottom + 6 : 0, window.innerHeight);
+    if (dr) place(f ? f.getBoundingClientRect().bottom + 6 : 0, window.innerHeight);
     return;
   }
   const top = box.getBoundingClientRect().top + se.scrollTop;
   // the "Show more" button under the table, when there is one
   const more = box.parentElement && box.parentElement.querySelector(":scope > .bk-more"), mh = more ? more.getBoundingClientRect().height + 6 : 0;
   set("--bk-fill", Math.max(280, Math.round(window.innerHeight - top - under - mh)) + "px");
+  if (!dr) return;
   // where the table's box is in the window, measured again as the page scrolls: the line's details (between 601 and
   // 1099 px, over the table) start and end there too
   const r = box.getBoundingClientRect();

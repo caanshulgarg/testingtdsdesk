@@ -326,6 +326,9 @@ function acOpen(input){
 }
 function acDraw(input){
   if (!AC.box) return;
+  // next-fix-page-blocked: the box measured before the list is written (the list is fixed, so it moves nothing): measured
+  // after, the browser worked out the whole page's style once more at each key (0.1-0.2 s on a Bank page of 1,750 lines)
+  const r = input ? input.getBoundingClientRect() : null;
   if (!input || !AC.items.length){
     AC.box.style.display = "block";
     AC.box.innerHTML = '<div class="acempty">' + (knownLedgers().size ? "No Tally ledger matches \u201c" + esc(AC.q) + "\u201d" : "Bring in the Tally ledger list first (Bank \u2192 Settings).") + "</div>";
@@ -334,7 +337,6 @@ function acDraw(input){
     AC.box.innerHTML = AC.items.map((it, i) => '<div class="aci' + (i === AC.idx ? " on" : "") + '" data-aci="' + i + '" role="option">' +
       (it.create ? '<span class="accreate">+ Create ledger \u201c' + esc(it.name) + "\u201d\u2026</span>" : (it.used ? "<b>" + esc(it.name) + "</b>" : esc(it.name)) + " <span>" + (it.used ? '<em class="usedtag">used ' + it.used + "×</em> " : "") + esc(it.group) + (it.pending ? " · new" : "") + "</span>") + "</div>").join("");
   }
-  const r = input.getBoundingClientRect();
   const below = window.innerHeight - r.bottom;
   AC.box.style.display = "block";
   AC.box.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 324)) + "px";

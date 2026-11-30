@@ -85,7 +85,11 @@ function place(btn) {
 }
 
 // placed again when the page changes, is scrolled or resized; at most every 120 ms, and never because of itself
+// next-fix-page-blocked (FINCOM-APP-STAGING-17): --ask-fab-space goes back to 0px when the launcher goes, not at each drawing
+// (0px and back is two changes to a value on <html>: the browser works out the whole page's style again for each, 0.8 s on a
+// Bank page of 1,750 lines, at every key typed; the same value set again changes nothing)
 function usePlacement(ref, on) {
+  useLayoutEffect(() => () => document.documentElement.style.setProperty("--ask-fab-space", "0px"), []);
   useLayoutEffect(() => {
     const btn = ref.current;
     if (!on || !btn) { document.documentElement.style.setProperty("--ask-fab-space", "0px"); return undefined; }
@@ -98,12 +102,13 @@ function usePlacement(ref, on) {
       else timer = setTimeout(() => { timer = 0; frame = requestAnimationFrame(run); }, wait);
     };
     run();
-    const mo = new MutationObserver((recs) => { if (recs.some((m) => !btn.contains(m.target))) soon(); });
+    // (not for the ledger list under a box being typed in, #acBox: fixed, and nothing in it is in PRESS; placing again went
+    // over every one of a long page's 15,000 buttons and boxes at each key)
+    const mo = new MutationObserver((recs) => { if (recs.some((m) => !btn.contains(m.target) && !m.target.closest?.("#acBox"))) soon(); });
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "open", "hidden", "aria-modal", "data-state", "disabled"] });
     addEventListener("scroll", soon, { capture: true, passive: true });
     addEventListener("resize", soon);
-    return () => { mo.disconnect(); removeEventListener("scroll", soon, { capture: true }); removeEventListener("resize", soon); clearTimeout(timer); cancelAnimationFrame(frame);
-      document.documentElement.style.setProperty("--ask-fab-space", "0px"); };
+    return () => { mo.disconnect(); removeEventListener("scroll", soon, { capture: true }); removeEventListener("resize", soon); clearTimeout(timer); cancelAnimationFrame(frame); };
   });
 }
 

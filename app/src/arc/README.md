@@ -37,6 +37,7 @@ Each change is marked `FinCom:` in the file.
 - `lib/use-today.ts`: "today" is India's date (IST), whatever the computer's time zone.
 - `registry/components/date-range-picker/date-range-picker.tsx`: a `formatDate` prop, so the dates show as 01-Oct-2026.
 - `registry/components/drawer/drawer.tsx`: a `closeLabel` prop for the close button's name (the Tally panel's is "Close", as before).
+- `registry/components/sortable-data-table/sortable-data-table.module.css`: the empty row's hover rule names its one cell (`tr:hover td.empty`) instead of `tr:has(.empty):hover td`, the same rows, without `:has()` (a hover rule with `:has()` slowed every change to a long page).
 
 ## FinCom's additions (not Arc's)
 

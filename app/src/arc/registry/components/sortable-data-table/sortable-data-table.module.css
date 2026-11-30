@@ -57,7 +57,9 @@
 @media (hover: hover) and (pointer: fine) {
   .table tbody tr:hover td { --cell-fill: color-mix(in oklab, var(--foreground) 3%, var(--cell-base)); }
   .table[data-selectable] tbody tr[data-selected]:hover td { --cell-fill: color-mix(in oklab, var(--accent) 11%, var(--cell-base)); }
-  .table tbody tr:has(.empty):hover td { --cell-fill: var(--cell-base); }
+  /* FinCom: the empty row's one cell, without :has() (next-fix-page-blocked: tr:has(…):hover made every change to any page cost the
+     browser 0.1 s more with 1,750 bank lines shown, at every key typed) */
+  .table tbody tr:hover td.empty { --cell-fill: var(--cell-base); }
   .sortButton:hover .sortInner { color: var(--foreground); }
   .sortButton:hover .sortHint { opacity: .6; }
   .table th[data-sorted] .sortButton:hover .sortHint { opacity: 0; }

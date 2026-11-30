@@ -2,7 +2,7 @@
 // IMPS, NEFT, ...) with their counts, In / Out, unassigned only, suggestions only, more (dates, amounts, ledger set or
 // not); what is shown counted and added up; tick all of it; make a rule from it. The logic is ./smart.js.
 import "../../../../src/js/99-screen-parts.js";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import LedgerBox from "../LedgerBox.jsx";
 import { Density, ActiveChips } from "./Spacious.jsx";
 import { CHIPS, chipCounts, chipsOn, toggleChip, setF, setRange, setSugOnly, clearAll, smartOn, selectAll, ruleStart, rulePreviewNow, ruleSave, KEYS_HELP, headChips, headClear } from "./smart.js";
@@ -32,6 +32,10 @@ export default function SmartBar({ rows, base, grouped }) {
   const out = r2(rows.reduce((a, r) => a + num(r.debit), 0)), inn = r2(rows.reduce((a, r) => a + num(r.credit), 0));
   const commit = (fn) => ({ onKeyDown: (ev) => { if (ev.key === "Enter") fn(ev.target.value); }, onBlur: (ev) => fn(ev.target.value) });
   const filtered = smartOn(b);
+  // the search box keeps what is typed itself (bankSearch filters once typing pauses: next-fix-page-blocked); a search
+  // changed from elsewhere (Clear, another statement) is put in it
+  const q = useRef(null);
+  useLayoutEffect(() => { const v = b.q || ""; if (q.current && q.current.value !== v) q.current.value = v; });
   // More filters closes on a click outside it or Esc, as the page's other menus (round 3 C, 14-Oct-2026)
   useEffect(() => {
     const shut = (ev) => { const d = document.querySelector("#app details[data-f-more][open]"); if (d && (ev.type === "keydown" ? ev.key === "Escape" : !d.contains(ev.target))) d.open = false; };
@@ -40,7 +44,7 @@ export default function SmartBar({ rows, base, grouped }) {
   }, []);
   return <div className="bs-bar" data-bank-filters="">
     <div className="bs-line">
-      <input type="search" className="bk-search bs-search" autoComplete="off" placeholder="Search Particulars, amount, ledger" aria-label="Search the statement" value={b.q} onChange={(ev) => bankSearch(ev.target.value)} />
+      <input ref={q} type="search" className="bk-search bs-search" autoComplete="off" placeholder="Search Particulars, amount, ledger" aria-label="Search the statement" defaultValue={b.q} onChange={(ev) => bankSearch(ev.target.value)} />
       <span className="bs-seg" role="group" aria-label="Withdrawals or deposits">{DIRS.map(([k, w]) => <button key={k} type="button" data-dir={k} aria-pressed={(f.dir || "") === k} onClick={() => setF("dir", k)}>{w}</button>)}</span>
       <details className="bs-more" data-f-more=""><summary className="btn small" title="More filters: unassigned, suggestions, dates, amounts, ledger">Filters{(b.from || b.to || f.min || f.max || f.led || b.sugOnly) ? " •" : ""}</summary>
         {/* spacious layout: Unassigned only and Suggestions to accept are here; when on, each is a chip in the row */}
