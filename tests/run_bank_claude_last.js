@@ -22,7 +22,7 @@ const SHARED = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const NAMES = ["MONTHS", "toIsoDate", "cellText", "bankDate", "bankAmount", "BANK_NAMES", "statementMeta", "checkBalances", "scoreParse", "claudeStatement", "readStatement",
-  "bankClaudeOk", "bankClaudeLooks", "BankClaudeTried", "bankClaudeLast", "bankClaudeCovers", "bankErr"];
+  "bankClaudeOk", "bankClaudeLooks", "BankClaudeTried", "bankClaudeLast", "bankClaudeCovers", "bankChargeWhy", "bankClaudeWords", "bankErr"];
 // opening 1,000.00; each line agrees with its balance; 2 lines a page
 const GOOD = [{date: "2026-04-02", narration: "NEFT PARTY ONE", withdrawal: 100, deposit: 0, balance: 900},
   {date: "2026-04-05", narration: "UPI PARTY TWO", withdrawal: 0, deposit: 600, balance: 1500},
@@ -44,7 +44,7 @@ function run(o){
     claudeReady: () => o.ready !== false, bankOv: async () => ({}),
     // the firm's account as the app holds it (Plan and credit): a page of Claude at 2.00, the credit left
     Cloud: {on: () => o.balance != null}, S: {account: o.balance != null ? {firm: {balance: o.balance, plan: {includes: {}}}, modules: [{code: "bills", price: 2, billing: "usage", enabled: true}]} : null},
-    charge: async (code, qty) => { calls.charge.push(qty); const okc = o.creditPages == null || calls.paid + qty <= o.creditPages; if (okc) calls.paid += qty; return okc; },
+    charge: async function charge(code, qty){ charge.why = ""; calls.charge.push(qty); const okc = o.creditPages == null || calls.paid + qty <= o.creditPages; if (okc) calls.paid += qty; else charge.why = o.why || "low_balance"; return okc; },
     statementImages: async f => { if (n > 60) (f.cut = f.cut || {}).img = [60, n]; return Array.from({length: Math.min(n, 60)}, () => ({})); },
     imgBlob: async () => ({}),
     claudeRead: async () => { const k = calls.claude++; if (o.failAt === k) throw {code: "overloaded"};
@@ -105,8 +105,29 @@ const paidIs = (calls, k, w) => ok(calls.paid === k, w + ": " + k + " page" + (k
   { const {p, x} = await run({rows: GOOD.map((r, i) => i === 3 ? Object.assign({}, r, {balance: null}) : r)});
     const chk = p && x.checkBalances(p.rows, p.meta);
     ok(p && p.rows[3].balOk === false && chk.bad === 1, "one line without its balance among good ones: taken, that line held (balOk " + (p && p.rows[3].balOk) + ")");
-    p.rows[3].amtOk = {by: "a person", at: "2026-11-30"}; const chk2 = x.checkBalances(p.rows, p.meta);
-    ok(p.rows[3].balOk === null && chk2.bad === 0, "(M5) a person confirms its amount: no longer held, by a person only"); }
+    p.rows[3].amtOk = {by: "a person"}; x.checkBalances(p.rows, p.meta);
+    ok(p.rows[3].balOk === false, "it stays held: no person's mark releases it (no such way on this branch)"); }
+  console.log("5b. (F6) the opening of page 1 only");
+  { const {p, e, x} = await run({pageAns: k => k === 0 ? {rows: page(GOOD, 0)} : {opening: 1500, rows: page(GOOD, k)}});
+    const chk = p && x.checkBalances(p.rows, p.meta);
+    ok(p && p.meta.opening === 1000 && p.rows[0].balOk === true && chk.bad === 0, "page 1 prints no opening, page 2 a brought-forward one: not used, the opening worked out from line 1, which is not held (" + JSON.stringify(p ? [p.meta.opening, p.rows[0].balOk] : e) + ")"); }
+  console.log("5c. (F5) pages charged and nothing kept: said with the count");
+  { const {e, x, calls} = await run({rows: GOOD.map((r, i) => Object.assign({}, r, {balance: 5000 + i * 7}))});
+    ok(e && /Claude read 3 pages \(charged\)/.test(x.bankErr(e)) && /do not add up/.test(x.bankErr(e)), "lines that do not add up: " + (e && x.bankErr(e))); paidIs(calls, 3, "the 3 read"); }
+  { const {e, x} = await run({force: "claude", rows: GOOD.map((r, i) => Object.assign({}, r, {balance: 5000 + i * 7}))});
+    ok(e && /Claude read 3 pages \(charged\)/.test(x.bankErr(e)) && /do not add up/.test(x.bankErr(e)), "the same with \u201cWith Claude\u201d: " + (e && x.bankErr(e))); }
+  { const {e, x} = await run({hash: "h5", pageAns: k => ({rows: []})});
+    ok(e && /Claude read 2 pages \(charged\): it does not look like a bank statement/.test(x.bankErr(e)), "a cover page, then not a statement: " + (e && x.bankErr(e))); }
+  { const {e, x, calls} = await run({failAt: 1, pageAns: k => ({rows: []})});
+    ok(e && /Claude read 1 page \(charged\), then could not read page 2/.test(x.bankErr(e)), "a cover page, then Claude fails on page 2: " + (e && x.bankErr(e))); paidIs(calls, 1, "the cover page"); }
+  { const {e, x} = await run({force: "claude", failAt: 1, pageAns: k => ({rows: []})});
+    ok(e && /Claude read 1 page \(charged\), then could not read page 2/.test(x.bankErr(e)), "the same with \u201cWith Claude\u201d: " + (e && x.bankErr(e))); }
+  { const {e, x, calls} = await run({creditPages: 0, why: "module_off"});
+    ok(e && e.code === "charge_off" && /switched off for your firm/.test(x.bankErr(e)) && !/credit/.test(x.bankErr(e)), "the module switched off: said so, never \u201ccredit\u201d: " + (e && x.bankErr(e))); paidIs(calls, 0, "nothing"); }
+  { const {e, x} = await run({creditPages: 0, why: "read_only"});
+    ok(e && /read-only until the monthly fee is paid/.test(x.bankErr(e)) && !/credit/.test(x.bankErr(e)), "read-only: " + (e && x.bankErr(e))); }
+  { const {p, calls} = await run({creditPages: 1, why: "firm_off"});
+    ok(p && p.cut && p.cut[2] === "off:firm_off", "switched off after page 1: page 1 kept, the reason on the cut (" + JSON.stringify(p && p.cut) + ")"); paidIs(calls, 1, "page 1"); }
   console.log("6. (C1, M1) a page Claude fails on");
   { const {p, e, calls} = await run({failAt: 1});
     ok(p && p.rows.length === 2 && p.cut && p.cut[0] === 1 && p.cut[1] === 3 && p.cut[2] === "claude", "page 1's lines kept, pages 2 to 3 marked not read by Claude (" + JSON.stringify(p && p.cut) + (e ? e.code : "") + ")");

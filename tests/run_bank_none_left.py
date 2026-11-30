@@ -111,14 +111,19 @@ with sync_playwright() as p:
             ok(rep.get("posted") == 2 and not [f for f in rep.get("failed") or [] if f.get("id")] and "Not sent" not in last, "(M6) an error after Tally answered: the 2 Tally took are posted, never \"Not sent\" (%s / %s)" % (rep.get("posted"), last))
         if o.get("heal") and n == 2:
             ok("1 already in Tally" in last and "running balance" in last, "already-only toast says the misread one too: %s" % last)
-    E(RESET, {"n": 0})
-    # (M5) a line held as not agreeing with the running balance: a person who checked its amount releases it, no other way
-    E("() => { const r = B().rows[0]; r.state = 'attention'; r.balOk = false; r.ledger = 'Sundry Receipts'; B().filter = 'all'; B().drawer = r.id; render(); }"); pg.wait_for_timeout(500)
-    dr = E("(document.querySelector('[data-drawer-misread]') || {}).innerText || ''")
-    ok("Amount checked" in dr and "bank\u2019s copy" in dr, "the line's details say why it is held and the way out: %s" % dr[:160])
-    E("document.querySelector('[data-drawer-act=amountok]').click()"); pg.wait_for_timeout(400)
-    r0 = E("(() => { const r = B().rows[0]; checkBalances(B().rows.filter(x => x.state !== 'ignored'), {}); return {balOk: r.balOk, amtOk: !!r.amtOk, state: r.state}; })()")
-    ok(r0["balOk"] is None and r0["amtOk"] and r0["state"] == "attention", "pressed: no longer held, marked as checked by a person, its state left to the person (%s)" % r0)
+    # (M6 follow-up) Tally made the lines, then FinCom's own work failed: the lines are posted here, and a second press
+    # never sends them again
+    for name, brk in (("saveBank fails after Tally answered", "saveBank"), ("the marking of the first line fails", "logPosting")):
+        E(RESET, {"n": 2})
+        E("""(brk) => { window.__sent = []; const o0 = window[brk]; window.__restore = () => { window[brk] = o0; };
+          let armed = false; const p0 = Bridge.post; Bridge.post = async (p) => { const j = await p0(p); armed = true; return j; };
+          window[brk] = function (){ if (armed){ armed = false; throw new Error("the browser's storage is full"); } return o0.apply(this, arguments); }; }""", brk)
+        E("postBankToTally()"); pg.wait_for_function("() => !B().busy", timeout=20000); pg.wait_for_timeout(300)
+        st1 = E("B().rows.slice(0, 2).map(r => r.state)"); rep = E("B().postReport") or {}
+        E("() => { window.__restore(); window.__sent = []; }")
+        E("postBankToTally()"); pg.wait_for_function("() => !B().busy", timeout=20000); pg.wait_for_timeout(300)
+        sent2 = E("window.__sent")
+        ok(st1 == ["sent", "sent"] and rep.get("posted") == 2 and not sent2, "%s: both marked posted (%s, report %s), the second press sends nothing (%s)" % (name, st1, rep.get("posted"), sent2))
     ok(not errors, "no page errors %s" % errors[:2])
     br.close()
 srv.shutdown()

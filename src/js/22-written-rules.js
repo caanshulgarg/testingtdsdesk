@@ -485,10 +485,10 @@ async function bankOv(){ return window.BankOverlap || (await loadBankOverlap()).
 async function bankTake(...a){ return (await bankOv()).take(...a); }
 // fileStatementFor: src/js/96-bank-overlap.js (loaded with BankOverlap: bankOv)
 function bankErr(err){
-  const code = (err && err.code) || "", d = (err && err.diag) || {};
-  // Claude as the last reader (src/js/96-bank-overlap.js bankClaudeLast): what it did, plainly
-  if (code === "no_credit") return "no other reader could read it, and the firm's credit " + (err.after ? "ran out after page " + err.after : "does not cover Claude reading " + (err.pages === 1 ? "1 page" : (err.pages || "its") + " pages")) + ": nothing more was read or charged. Ask the administrator to add credit.";
-  if (code === "bank_unreadable" && (d.claudeTried || d.claudeNo)) return "no reader could read it" + (d.claudeTried ? "; Claude already tried this file and could not read it. Press With Claude to try once more." : d.claudeNo === "not_statement" ? "; Claude read its first page: it does not look like a bank statement." : "; Claude read it too, but its lines do not add up to the running balance.");
+  const code = (err && err.code) || "";
+  // Claude (src/js/96-bank-overlap.js): what it read, what was charged, why nothing was kept, plainly
+  const cw = typeof bankClaudeWords === "function" ? bankClaudeWords(err || {}, (err && err.diag) || {}) : "";
+  if (cw) return cw;
   return ({
     xlsx_missing: "the Excel reader did not load. Reload the app.",
     bank_no_header: "could not find the column headings (Date, Narration, Withdrawal/Deposit, Balance). Download the statement from net banking as Excel or CSV.",

@@ -1141,7 +1141,7 @@ async function postBankToTally(ids){
   }
   // guard 3: a line that does not agree with the statement's running balance was probably misread, so it is not posted
   const misread = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && r.balOk === false);
-  misread.forEach(r => { r.state = "attention"; r.why = ["This line does not agree with the statement\u2019s running balance, so it may have been misread. Check the amount against the bank\u2019s copy; if it is right, open the line and press Amount checked."]; });
+  misread.forEach(r => { r.state = "attention"; r.why = [r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked against the running balance." : "This line does not agree with the statement\u2019s running balance, so it may have been misread. Check the amount against the bank statement before posting."]; });
   // (the lines of this press already in Tally: FinCom's record, its copy, or a finished posting of its cloud: postReconcile)
   const skipped = pressed.filter(r => ["intally", "sent"].includes(r.state) && !healed.has(r.id)).length, healN = pressed.filter(r => healed.has(r.id)).length;
   // (next-bank-none-left) every line of the press is counted with its own reason: the misread ones apart from the others
@@ -1297,6 +1297,16 @@ async function postBankToTally(ids){
       // (next-bank-none-left) the bridge or the cloud did not answer: each line of the request is listed with why, ready
       // (after Tally answered: from the answers in hand, a line Tally took counted posted, never "Not sent")
       const why = "Not sent: " + plainMsg(e.message || ""), listed = new Set(failed.map(f => f.id)), live = B() && B().cid === b.cid ? B() : b;
+      // a line Tally made (the answer in hand) whose marking did not finish is marked posted now, so a second press
+      // cannot send it again (never left to the resend guard)
+      if (answered){
+        const at = new Date().toISOString();
+        rows.forEach(r => { const q = live.rows.find(z => z.id === r.id) || r, x = answered.get(r.id);
+          if (q.state !== "ready" || !x || x.earlier || x.held || !(postAlready(x) || (x.ok && postTaken(x)))) return;
+          try { bankPosted(b.cid, q, Object.assign({}, x, {ok: true}), tname, at, {quiet: true}); }
+          catch (e2){ q.state = "sent"; q.sentAt = at; q.postError = ""; (live.postedTags = live.postedTags || {})[fpHash(q.fp || q.id)] = at; } });
+        try { saveBank({rows: true, posted: true}); } catch (e2){}
+      }
       let took = 0;
       rows.forEach(r => {
         const q = live.rows.find(z => z.id === r.id) || r, x = answered && answered.get(r.id);

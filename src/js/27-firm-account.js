@@ -859,10 +859,12 @@ async function loadAccount(quiet){
 function accountBalance(){ return S.account && S.account.firm ? num(S.account.firm.balance) : null; }
 // charge for work done here; returns true when the work may go ahead
 async function charge(code, qty, ref, note){
+  charge.why = "";                                       // why the last charge was refused (low_balance, module_off, firm_off, read_only)
   if (!Cloud.on() || !S.account) return true;           // not signed in: nothing is charged
   try {
     const r = await Cloud.rpc("charge_usage", {p_code: code, p_qty: qty, p_ref: ref || "", p_note: note || ""});
     if (r && r.ok){ if (S.account.firm) S.account.firm.balance = r.balance; renderTop(); return true; }
+    charge.why = (r && r.reason) || "refused";
     if (r && r.reason === "low_balance"){
       S.creditStop = {at: Date.now(), needed: r.needed, balance: r.balance, code};
       toast("Credit finished: " + INR.format(num(r.needed)) + " needed, " + INR.format(num(r.balance)) + " left. Ask the administrator to add credit.");

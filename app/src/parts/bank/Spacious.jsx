@@ -219,8 +219,6 @@ export function Drawer({ rows }) {
     </div>
     {goneOpen(r) && <div className="bk-alert bsp-gone" data-drawer-gone="">⚠ {goneLine(r)}. Posting it asks you first.</div>}
     <RepMark r={r} />
-    {r.balOk === false && <div className="bk-alert" data-drawer-misread="">{(r.balance === null || r.balance === undefined ? "Its balance was not read" : "It does not agree with the running balance") + ", so it is not posted. Check its amount against the bank\u2019s copy; if it is right, press Amount checked."}{" "}
-      <button className="btn small" data-drawer-act="amountok" onClick={() => typeof bankAmountOk === "function" && bankAmountOk(r.id)}>Amount checked</button></div>}
     <div className="bsp-party">{bankParty(r) || "—"}</div>
     <div className="bsp-narr" data-drawer-narr="">{r.narr}</div>
     <dl className="bsp-grid">

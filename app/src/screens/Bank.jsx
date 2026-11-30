@@ -128,7 +128,7 @@ function RowActions({ r }) {
 // the statement's lines (spec K6: date, number, party, amount, status, then the rest, in ListTable.jsx's order)
 function bankCols(b, rows, nSel) {
   const pickable = rows.filter((r) => r.state !== "sent"), total = pickable.length;
-  const flag = (r) => r.balOk === false ? <> <span className="flag bad" title="This entry does not agree with the running balance">!</span></>
+  const flag = (r) => r.balOk === false ? <> <span className="flag bad" title={r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked" : "This entry does not agree with the running balance"}>!</span></>
     : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></>
     : r.gap ? <> <span className="flag" data-bank-gap="" title="The file leaves out the bank’s lines before this one, so its balance could not be checked">…</span></> : null;
   return [
