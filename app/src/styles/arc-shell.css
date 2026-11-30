@@ -197,8 +197,8 @@ nav.sbar [role="tablist"] { width: auto; max-width: 100%; min-width: 0; flex-wra
 /* the title's block keeps its width; a crowded right side wraps under it instead of over it */
 header.top .headrow > .tbar { flex: 1 1 auto; min-width: min(100%, max-content); }
 @media (min-width: 901px) {
-  header.top .headrow:has(> .sbar) { grid-template-columns: max-content minmax(0, 1fr); }
-  header.top .headrow:has(> .sbar) > .topright { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  header.top .headrow.headrow-sbar { grid-template-columns: max-content minmax(0, 1fr); }
+  header.top .headrow.headrow-sbar > .topright { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
 }
 .tbar-title h2 { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 

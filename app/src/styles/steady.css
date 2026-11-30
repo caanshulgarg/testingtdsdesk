@@ -69,7 +69,7 @@ header.top .tsign.tallyicon.idle .tsign-dot { background: var(--st-waiting); }
 .tb-slot .boot-pill { width: 100%; }
 /* the header row: the title, then the right side; the right side never wraps under the title on a computer */
 @media (min-width: 761px) {
-  header.top .headrow, header.top .headrow:not(:has(> .sbar)) { display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; }
+  header.top .headrow, header.top .headrow:not(.headrow-sbar) { display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; }
   /* the title's part has one width on every page (a share of the row), so the right side starts at the same place on
      every page; a long client name in the line over the title is cut with … (it is in full in the sidebar) */
   header.top .headrow > .tbar { flex: 0 0 clamp(180px, 18%, 320px); min-width: 0; flex-wrap: nowrap; }
@@ -85,7 +85,7 @@ header.top .tsign.tallyicon.idle .tsign-dot { background: var(--st-waiting); }
   :root { --slot-firm: 132px; }
   /* (t70: the Inbox tray beside the bell; the Tally sign a little narrower so the line fits a 390 px phone) */
   @media (max-width: 420px) { :root { --slot-firm: 120px; } header.top .topright > .tb-global { gap: 8px; } }
-  header.top .headrow, header.top .headrow:not(:has(> .sbar)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t p" "g g"; align-items: center; gap: 8px 12px; }
+  header.top .headrow, header.top .headrow:not(.headrow-sbar) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t p" "g g"; align-items: center; gap: 8px 12px; }
   header.top .headrow > .tbar { grid-area: t; min-width: 0; }
   header.top .headrow > .topright { display: contents; }
   header.top .topright > .tb-page { grid-area: p; flex-wrap: nowrap; justify-content: flex-end; gap: 6px; }
@@ -197,7 +197,7 @@ header.top .tbar-title .note { min-height: 20px; }
    the firm as its first letter (its menu as before; its name is in the title's line on the firm's pages and in More);
    the page's own buttons (Upload…) keep a line of their own only where a page has them */
 @media (max-width: 600px) {
-  header.top .headrow, header.top .headrow:not(:has(> .sbar)) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t g" "p p"; gap: 4px 8px; }
+  header.top .headrow, header.top .headrow:not(.headrow-sbar) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t g" "p p"; gap: 4px 8px; }
   header.top .topright > .tb-page { justify-content: flex-start; flex-wrap: wrap; }
   header.top .topright > .tb-page:empty { display: none; }
   header.top .topright > .tb-global { gap: 6px; }

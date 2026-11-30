@@ -5,12 +5,13 @@
    FinCom's mark; a rule between exchanges), the newest one in full colour and the older ones a little quieter; calm type, the
    answer's lines kept to a readable width, quiet actions, a composer at the foot. */
 .asst-panel[data-side] { width: min(640px, 100vw); z-index: 72; }
-/* the drawer's own header: compact, the title with FinCom's mark */
-.asst-panel > :first-child:has(h2) { padding: 12px 16px 10px 18px; border-bottom: 0; align-items: center; }
-.asst-panel > :first-child:has(h2) h2 { display: flex; align-items: center; gap: 9px; font-family: var(--font-display); font-size: 15.5px; font-weight: 600; letter-spacing: var(--tracking-display); }
-.asst-panel > :first-child:has(h2) h2::before { content: ""; flex: 0 0 auto; width: 22px; height: 22px; border-radius: 7px; background: var(--accent) no-repeat center / 13px 13px;
+/* the drawer's own header: compact, the title with FinCom's mark (its first child, a div holding the title's h2: DrawerContent,
+   arc/registry/components/drawer; it was :first-child:has(h2), which made every change to a long page cost more) */
+.asst-panel > div:first-child { padding: 12px 16px 10px 18px; border-bottom: 0; align-items: center; }
+.asst-panel > div:first-child h2 { display: flex; align-items: center; gap: 9px; font-family: var(--font-display); font-size: 15.5px; font-weight: 600; letter-spacing: var(--tracking-display); }
+.asst-panel > div:first-child h2::before { content: ""; flex: 0 0 auto; width: 22px; height: 22px; border-radius: 7px; background: var(--accent) no-repeat center / 13px 13px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z'/%3E%3C/svg%3E"); }
-.asst-panel > :first-child:has(h2) > button { margin-top: 0; }
+.asst-panel > div:first-child > button { margin-top: 0; }
 /* the drawer's body holds three rows: the bar (client or firm, the tools), the conversation (it alone scrolls), the composer */
 .asst-panel :has(> .asst-body) { display: flex; flex-direction: column; flex: 1; overflow: hidden; padding: 0; }
 .asst-body { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
@@ -141,10 +142,10 @@
 .asst-card.screen p { margin: 0; font-size: 13px; }
 .asst-tablewrap { overflow-x: auto; }
 /* a table: a clean header on a soft band, thin rules, amounts right-aligned in even figures */
-.asst-card:has(> .asst-tablewrap) { padding: 0; overflow: hidden; gap: 0; }
-.asst-card:has(> .asst-tablewrap) > header, .asst-card:has(> .asst-tablewrap) > .note, .asst-card:has(> .asst-tablewrap) > .linkbtn { margin: 0; padding: 8px 12px; }
-.asst-card:has(> .asst-tablewrap) > header { border-bottom: 1px solid var(--border); }
-.asst-card:has(> .asst-tablewrap) > .note, .asst-card:has(> .asst-tablewrap) > .linkbtn { border-top: 1px solid var(--border-subtle); font-size: 12px; align-self: stretch; text-align: left; }
+.asst-card.asst-card-table { padding: 0; overflow: hidden; gap: 0; }
+.asst-card.asst-card-table > header, .asst-card.asst-card-table > .note, .asst-card.asst-card-table > .linkbtn { margin: 0; padding: 8px 12px; }
+.asst-card.asst-card-table > header { border-bottom: 1px solid var(--border); }
+.asst-card.asst-card-table > .note, .asst-card.asst-card-table > .linkbtn { border-top: 1px solid var(--border-subtle); font-size: 12px; align-self: stretch; text-align: left; }
 .asst-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .asst-table th { text-align: left; font-weight: 600; color: var(--text-secondary); background: var(--surface-muted); border-bottom: 1px solid var(--border); padding: 7px 10px; white-space: nowrap; font-size: 11.5px; letter-spacing: .01em; text-transform: none; }
 .asst-table td { border-bottom: 1px solid var(--border-subtle); padding: 7px 10px; vertical-align: top; line-height: 1.45; }
