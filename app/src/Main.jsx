@@ -91,7 +91,7 @@ export default function Main({ v }) {
     {company && <Guard name="the reading cards" v={v} quiet><Working /></Guard>}
     {/* a screen whose file is still coming (screens/lazy.js) shows the page's shape meanwhile */}
     <Guard name="this screen" v={v} key={S.view + ":" + (company ? S.tab : S.homeTab)}><Suspense fallback={<PageSkeleton what="the page" />}><Screen /></Suspense></Guard>
-    {drawerEntry() && <Guard name="the bill drawer" v={v}><Drawer /></Guard>}
+    {drawerEntry() && <Guard name="the bill drawer" v={v}><Suspense fallback={null}><Drawer /></Suspense></Guard>}
     {company && S.sheetImp && <Guard name="the register panel" v={v}><Suspense fallback={null}><SheetPanel /></Suspense></Guard>}
     <Guard name="the bar" v={v} quiet><Suspense fallback={null}><Bar /></Suspense></Guard>
     <Legacy html={colPopHtml()} />
