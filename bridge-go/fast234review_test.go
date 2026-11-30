@@ -182,7 +182,7 @@ func TestFast234UnreadShapeHeld(t *testing.T) {
 	fastTurns(3)
 	s := c.recSent()
 	if len(s) != 1 || str(s[0]["xml"]) != "" || !strings.Contains(str(s[0]["heldWhy"]), "INVENTORYENTRIES") ||
-		!strings.Contains(str(s[0]["heldWhy"]), "upload that day's Day Book to settle it") {
+		!strings.Contains(str(s[0]["heldWhy"]), "FinCom brings that day from Tally by itself to settle it") {
 		t.Fatalf("sent: %v", s)
 	}
 	if f.n(vchByNumberID) != 0 || f.n(vchObjectID) != 1 {
@@ -290,6 +290,9 @@ func TestFast234KindsStrip(t *testing.T) {
 	}
 	files, _ := filepath.Glob(filepath.Join("testdata", "fast234kinds", "*", "*-object.xml.gz"))
 	ok := fastApprovedPaths()
+	for _, f := range liveKeepPayNet2522 {
+		ok[f] = true // 2.5.22: a pay slip's employees' nets (written by the strip itself, not the generic walk)
+	}
 	held, n := 0, 0
 	for _, f := range files {
 		vs := reVchBlock.FindAllString(gz(f), -1)

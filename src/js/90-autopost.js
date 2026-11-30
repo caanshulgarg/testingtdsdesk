@@ -202,6 +202,8 @@ const AutoPost = {
     // a person said the Tally entry it was matched to is not its own: a person decides (it may be in Tally after all)
     if (r.notTally && r.notTally.length) stop("a person said it is not the Tally entry it was matched to");
     if (r.userSet || r.prevState || r.autoUndone) stop(r.autoUndone ? "a person took the automatic entry back" : "a person set or changed this line");
+    // (next-bank-amount-checked) a line a person let through the running-balance check is posted by a person only
+    if (r.amtOk) stop("a person checked its amount against the bank\u2019s copy (it does not follow the running balance): a person posts it");
     if (r.repaired || r.balOk === false || r.notRead) stop(r.balOk === false ? "the line does not agree with the running balance" : "the amount was read from the balance change");
     if (r.gap) stop("the file holds only some of the bank\u2019s lines, so this line\u2019s balance could not be checked");
     if (/^(ai|claude)$/i.test(String(r.source || ""))) stop("the ledger is an AI suggestion");

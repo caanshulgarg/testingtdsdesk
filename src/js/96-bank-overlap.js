@@ -132,7 +132,7 @@ const BankOverlap = (() => {
       from: f.from || meta.from, to: f.to || meta.to, fileFrom: meta.from || lo, fileTo: meta.to || hi, n: rows.length, dupRows: x.dupRows,
       // the period the statement prints (both ends), not only its lines' dates: only then is a gap to the next one sure (join)
       printed: !!(meta.from && meta.to),
-      badRows: chk.bad, gapRows: chk.gaps || 0, fixedRows: chk.fixed, source: parsed.source, method: parsed.method || "", uploadedAt: new Date().toISOString()};
+      badRows: chk.bad, okRows: chk.okRows || 0, gapRows: chk.gaps || 0, fixedRows: chk.fixed, source: parsed.source, method: parsed.method || "", uploadedAt: new Date().toISOString()};
     Object.assign(st, cut ? {opening: rows.length ? f.opening : undefined, closing: rows.length ? f.closing : undefined, totDr: rows.length ? f.totDr : 0, totCr: rows.length ? f.totCr : 0, summaryOk: rows.length ? f.summaryOk : null}
       : {opening: meta.opening, closing: meta.closing, totDr: chk.totDr, totCr: chk.totCr, summaryOk: chk.summaryOk});
     if (dupIds.length) st.dupIds = dupIds;
@@ -339,5 +339,41 @@ function bankClaudeWords(err, d){
     : d.claudeNo === "sum" ? ", but its lines do not add up to the running balance, so they were not taken."
     : (paid ? ", then could not" : " could not") + " read page " + (d.claudePage || 1) + ", so nothing was taken.");
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, bankClaudeCovers, BankClaudeTried, bankClaudeLast, bankChargeWhy, bankClaudeWords});
+/* ---------- a line held by the running-balance check, let through by a person (next-bank-amount-checked) ---------- */
+// The owner (30-Nov-2026): "bank posting should not be held". One line at a time, from its own details only: a person who
+// checked its date, amount and side against the bank's statement presses Amount checked (on: true), or takes it back
+// (on: false: held again). What was confirmed is kept on the line (amtOk: date, withdrawal, deposit, who, when) and in its
+// history (amtLog); it holds only while those stay the same (bankAmtOkValid, src/js/22). The line is counted apart
+// (st.okRows), stays marked, is never posted by auto-posting, and never lets another line through: the line after one
+// Claude read without its balance is checked against the balance before it moved by its amount, and held if it does not
+// fit (or if that balance is not known).
+function bankAmtCheck(id, on){
+  const b = B(), st = curStmt(), r = b && st && b.rows.find(x => x.id === id);
+  if (!r || ["sent", "intally"].includes(r.state)) return false;
+  const at = new Date().toISOString(), by = whoAmI();
+  if (on){
+    if (r.balOk !== false) return false;
+    r.amtOk = {date: r.date, debit: r.debit, credit: r.credit, by, at}; r.balOk = null;
+    if (r.why && /running balance|its balance/.test([].concat(r.why).join(" "))) r.why = [];
+    st.badRows = Math.max(0, (st.badRows || 0) - 1); st.okRows = (st.okRows || 0) + 1;
+    const has = v => v !== null && v !== undefined && v !== "", i = b.rows.indexOf(r), nx = b.rows[i + 1];
+    if (!has(r.balance) && nx && has(nx.balance) && nx.balOk !== false && !bankAmtOkValid(nx)){
+      let k = i - 1, carry = r2(num(r.credit) - num(r.debit)), known = false;
+      for (; k >= 0; k--){ const q = b.rows[k]; if (has(q.balance)){ carry = r2(carry + num(q.balance)); known = true; break; } if (!q.needBal) break; carry = r2(carry + num(q.credit) - num(q.debit)); }
+      if (k < 0 && has(st.opening)){ carry = r2(carry + num(st.opening)); known = true; }
+      if (!known || Math.abs(r2(carry - num(nx.debit) + num(nx.credit)) - num(nx.balance)) > 0.011){ nx.balOk = false; st.badRows++; }
+    }
+  } else {
+    if (!r.amtOk) return false;
+    delete r.amtOk; r.balOk = false;
+    st.badRows = (st.badRows || 0) + 1; st.okRows = Math.max(0, (st.okRows || 0) - 1);
+  }
+  (r.amtLog = r.amtLog || []).push({on: !!on, by, at, date: r.date, debit: r.debit, credit: r.credit});
+  st.counts = countStates(b.rows);
+  saveBank({rows: true, stmts: true});
+  toast(on ? "Amount checked: the line can be posted by a person. It stays marked as checked." : "Not checked: the line is held again.");
+  render();
+  return true;
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, bankClaudeCovers, BankClaudeTried, bankClaudeLast, bankChargeWhy, bankClaudeWords, bankAmtCheck});
 /* @react-lazy: end */

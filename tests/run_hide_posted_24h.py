@@ -113,7 +113,7 @@ def balance_checks(pg, look):
     # display only: every line is there, and the checks read them all
     go(pg, "goClient('bank'); bankTabGo('done');")
     ok(pg.evaluate("B().rows.length") == 9 and "9 entries" in pg.inner_text("#app .bk-sub"), look + "Bank: the statement still has its 9 lines (9 entries in its heading)")
-    ok("The statement adds up" in pg.inner_text("#app .bk-check"), look + "Bank: the running-balance check is unchanged: the statement adds up")
+    ok(not pg.locator("#app [data-bank-held]").count(), look + "Bank: the running-balance check is unchanged: no line held")
     chk = pg.evaluate("(() => { const rows = JSON.parse(JSON.stringify(B().rows)); const c = checkBalances(rows, {opening: 50000}); return {bad: c.bad, ok: rows.filter(r => r.balOk === true).length}; })()")
     ok(chk["bad"] == 0 and chk["ok"] == 9, look + "Bank: checkBalances over every line: 0 bad, all 9 agree (%s)" % chk)
     tc = pg.evaluate("tabCounts(B().rows)")

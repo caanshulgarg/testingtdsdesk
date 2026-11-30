@@ -52,7 +52,9 @@ export function stmtRows(b, co) {
       const chain = j && j.diff ? false : prev && known(prev.closing) && known(st.opening) && Math.abs(Number(prev.closing) - Number(st.opening)) < 0.01 ? true : null;
       const why = st.badRows ? st.badRows + " lines do not agree with the running balance" : chain === false ? "Opens at " + money(st.opening) + "; the statement before closed at " + money(prev.closing) : st.cut ? "Some pages were not read" : "";
       const word = why ? "Problem" : !c ? "New" : review ? "To review" : ready ? "Ready" : done >= n && n ? "Done" : "To review";
-      out.push({ id: st.id, st, acct: acctName(co, st), from: d10(st.from), to: d10(st.to), file: st.fileName || "", up: d10(st.uploadedAt), n, done, word, why, chain, open: b.cur === st.id });
+      // (next-bank-amount-checked) lines a person let through, and totals that do not agree: said under the word
+      const also = [st.okRows ? st.okRows + (st.okRows === 1 ? " entry was" : " entries were") + " checked by a person" : "", st.summaryOk === false ? "its opening and closing do not agree with its lines" : ""].filter(Boolean).join("; ");
+      out.push({ id: st.id, st, acct: acctName(co, st), from: d10(st.from), to: d10(st.to), file: st.fileName || "", up: d10(st.uploadedAt), n, done, word, why: [why, also].filter(Boolean).join("; "), chain, open: b.cur === st.id });
     });
   });
   return out;
