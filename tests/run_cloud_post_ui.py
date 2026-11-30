@@ -3,7 +3,7 @@
   - Bridge.post queues the entries (tally_post_enqueue), follows the queue row, and answers as the bridge does;
   - the checks before posting read the cloud copy (/ledgers, /ledgerlines, /vouchers).
 Runs on the one-file test build (site-test, the default) and on the React build: TDSDESK_SITE=app/dist-test."""
-import os, sys, threading, functools, http.server, json
+import os, sys, re, threading, functools, http.server, json
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,7 +86,9 @@ with sync_playwright() as p:
     ok(ra.get("d1", {}).get("ok") is True and ra["d1"].get("guid") == "g-d1", "held by a posting that finished: that posting's result (%s)" % ra.get("d1"))
     ok(ra.get("d2", {}).get("held") is True and ra["d2"]["ok"] is False and ra["d2"]["job"] == "live-2" and ra["d2"]["status"] == "waiting" and "stays queued" in ra["d2"]["message"] and "Waiting for ZZ QUEUE LTD to be opened in Tally on" in ra["d2"]["message"],
        "held by a posting still waiting after 30 minutes: held (not failed), the words say what it waits for (%s)" % ra.get("d2"))
-    ok(ra.get("d3", {}).get("held") is True and "Already posted in an earlier posting" in ra["d3"]["message"], "held by a posting done that says nothing of it: held, \"Already posted\" (%s)" % ra.get("d3"))
+    # (next-fix-gone-repost, 4e7c596dc) a posting done that says nothing of it: that posting's answer all the same (earlier),
+    # so FinCom's copy of Tally decides it (src/js/96 postEarlier); never held for good, never sent again
+    ok(ra.get("d3", {}).get("held") is True and ra["d3"].get("earlier") == "live-3" and not ra["d3"].get("ok"), "held by a posting done that says nothing of it: held, its earlier posting named for FinCom's copy to decide (%s)" % ra.get("d3"))
     ok(ra.get("d4", {}).get("ok") is False and not ra["d4"].get("held") and "stopped" in ra["d4"]["message"], "its posting failed: not held, that posting's reason (it can be posted again) (%s)" % ra.get("d4"))
     ok(not b.get("error") and any(("id=eq." + str(h["idB"])) in x for x in h["apiB"]) and any("id=eq.live-2" in x for x in h["apiB"]) and h["marksB"] == [[["p1"], "live-2"], [["p2"], h["idB"]]], "partly held: the new posting and the holder are both followed (%s)" % h["marksB"])
     ok(rb.get("p2", {}).get("ok") is True and rb.get("p1", {}).get("held") is True and rb["p1"]["job"] == "live-2" and "Not posted" not in rb["p1"]["message"], "the new entry's result; the held one held, never \"Not posted.\" (%s)" % rb.get("p1"))
@@ -108,12 +110,17 @@ with sync_playwright() as p:
       setTimeout(() => { Date.now = () => D0() + 61000; }, 3000);
       const j = await Bridge.post({company: "ZZ QUEUE LTD", client: S.coId, masters: [], vouchers: [{id: "u1", xml: "<VOUCHER VCHTYPE=\\"Payment\\"><DATE>20250601</DATE></VOUCHER>"}]}, pj => window.__prog.push(pj.message));
       Date.now = D0; return {prog: window.__prog, r: j.results[0], W}; }""")
-    ok(u["prog"] and all(m == u["W"] for m in u["prog"]) and u["r"].get("held") is True and u["r"]["message"].startswith(u["W"]) and "stays queued" in u["r"]["message"],
+    # (the tick that names the posting's id carries no words: next-payroll); (bb00ebcee) never a computer or Windows user named: "on a computer with FinCom Bridge"
+    WA = re.sub(r"( is opened in Tally on ).+?( with FinCom Bridge)", r"\1a computer\2", u["W"])
+    ok(u["prog"] and all(m == WA for m in u["prog"] if m is not None) and u["r"].get("held") is True and u["r"]["message"].startswith(WA) and "stays queued" in u["r"]["message"],
        "queued for no computer: the cloud's words while it waits; after a minute the entry is held, the page free (%s)" % u["r"])
     # auto-posting's rule for "queued" (src/js/90, loaded with its screen on the React build: its pattern then read here)
     aq = pg.evaluate("""(msgs) => { const Q = typeof AutoPost === "object" ? AutoPost.QUEUED : /stays queued|queued for the Tally computer|Still waiting for the Tally computer/i; return msgs.every(m => Q.test(m)); }""",
-                     [ra.get("d2", {}).get("message", ""), ra.get("d3", {}).get("message", ""), rb.get("p1", {}).get("message", ""), r0.get("message", ""), u["r"].get("message", "")])
-    ok(aq is True, "auto-posting reads every held entry as queued, not failed (waiting, being posted, already posted, queued for no computer)")
+                     [ra.get("d2", {}).get("message", ""), rb.get("p1", {}).get("message", ""), r0.get("message", ""), u["r"].get("message", "")])
+    # d3 (an earlier posting's answer, decided by FinCom's copy): no words of its own, so no postError on it, which
+    # auto-posting reads as queued, never failed (src/js/90: !r.postError || QUEUED)
+    ok(not ra.get("d3", {}).get("message") and ra.get("d3", {}).get("held") is True, "d3 carries no words of its own: auto-posting reads it as queued (%s)" % ra.get("d3"))
+    ok(aq is True, "auto-posting reads every held entry as queued, not failed (waiting, being posted, queued for no computer; one an earlier posting answered is decided by FinCom's copy)")
     # L-3: taken (or running) for 30 minutes: the page stops waiting, the entry held; nothing sent again
     k = pg.evaluate("""async () => { const D0 = Date.now; window.__calls = [];
       window.__jobs = {}; window.__jobs.own = {status: "taken", done: 0, n: 1, message: "Taken by the Tally computer", results: null};

@@ -35,7 +35,11 @@ export const MAX_SAMPLE_ROWS = 3;
 
 const P = (x) => Math.round((Number(x) || 0) * 100);
 const R = (p) => p / 100;
-const r2 = (x) => R(P(x));
+// (30-Nov-2026) half a paisa rounds away from nought the same every time (1.005 -> 1.01; plain Math.round of 1.005 * 100
+// gives 100): every figure read from a sheet or typed in is to the paisa from here on
+const half = (x) => { const n = Number(x) || 0; return Math.sign(n) * Math.round(Number((Math.abs(n) * 100).toFixed(6))); };
+const r2 = (x) => R(half(x));
+export const paise = (v) => r2(amount(v));
 export const norm = (h) => String(h == null ? "" : h).toLowerCase().replace(/[^a-z0-9%]+/g, "");
 const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const lastDay = (ym) => ym.slice(0, 4) + "-" + ym.slice(4, 6) + "-" + String(new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(4, 6), 0)).getUTCDate()).padStart(2, "0");
@@ -77,12 +81,22 @@ export function amount(v) {
   if (!s || /^(-+|nil|na|n\/a)$/i.test(s)) return 0;
   let neg = false;
   if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
-  if (/-$/.test(s)) { neg = true; s = s.slice(0, -1); }
-  s = s.replace(/^(rs\.?|inr|₹)\s*/i, "").replace(/[,\s₹]/g, "");
+  if (/\/-$/.test(s)) s = s.slice(0, -2).trim();          // 1,200/- (rupees, as written on Indian sheets)
+  else if (/-$/.test(s)) { neg = true; s = s.slice(0, -1); }
+  s = s.replace(/^(rs\.?|inr|₹)\s*/i, "");
+  // (review) not amounts: digits split by a space ("98765 43210", a phone number) and a decimal comma ("1.200,00")
+  if (/\d\s+\d/.test(s) || (s.includes(".") && s.lastIndexOf(",") > s.lastIndexOf("."))) return 0;
+  s = s.replace(/[,\s₹]/g, "");
   if (/^-/.test(s)) { neg = !neg; s = s.slice(1); }
   if (!/^\d*\.?\d+$/.test(s)) return 0;
   const n = Number(s);
   return neg ? -n : n;
+}
+// a cell that holds an amount FinCom can read (or nothing): "see note" is not, and is never read as nil
+export function amountOk(v) {
+  if (v == null || typeof v === "number") return v == null || isFinite(v);
+  const s = String(v).trim();
+  return !s || /^(-+|nil|na|n\/a)$/i.test(s) || amount(s) !== 0 || /^[(]?\s*(rs\.?|inr|₹)?\s*[0.,\s]+[)]?(\/-|-)?$/i.test(s);
 }
 // the header row: the first of the first 15 rows with three or more words, most of its cells not figures
 export function headRow(grid) {
@@ -243,12 +257,15 @@ export function apply(rule, grid, hi, o = {}) {
   const earnIx = (rule.earn || []).map((n) => [lab(n), at(n)]).filter((x) => x[1] >= 0), dedIx = (rule.ded || []).map((n) => [lab(n), at(n)]).filter((x) => x[1] >= 0);
   const get = (r, f) => (ix[f] >= 0 ? r[ix[f]] : ""), a = (r, f) => r2(amount(get(r, f)));
   const rows = [], skipped = [], months = new Set();
+  // the totals a sheet carries with no word "Total" on them: paise of gross of the employees since the last total, of all
+  // the employees, and of the subtotals taken; and how many rows were read above
+  let since = 0, sinceN = 0, all = 0, subs = 0, subsN = 0, above = 0;
+  const AMT = ["gross", "tds", "pt", "pfEmp", "esiEmp", "net", "pfEr", "esiEr"];
   grid.slice(hi + 1).forEach((r, k) => {
     const line = hi + 2 + k;
     if (!r || !r.some((c) => String(c == null ? "" : c).trim())) return;
     const name = String(get(r, "name") == null ? "" : get(r, "name")).replace(/\s+/g, " ").trim(), first = String(r.find((c) => String(c == null ? "" : c).trim()) || "").trim();
-    if (TOTAL.test(name) || TOTAL.test(first)) { skipped.push({ line, why: "a total row" }); return; }
-    if (!name) { skipped.push({ line, why: "no employee name" }); return; }
+    if (TOTAL.test(name) || TOTAL.test(first)) { skipped.push({ line, why: "a total row" }); since = 0; sinceN = 0; above++; return; }
     const ym = monthOf(get(r, "month")) || monthOf(get(r, "date")) || o.month || rule.month || "";
     const earn = {}, ded = {};
     earnIx.forEach(([l, i]) => { const v = r2(amount(r[i])); if (v) earn[l] = v; });
@@ -257,11 +274,26 @@ export function apply(rule, grid, hi, o = {}) {
     const gross = ix.gross >= 0 ? a(r, "gross") : earnSum;
     const tds = a(r, "tds"), pt = a(r, "pt"), pf = a(r, "pfEmp"), esi = a(r, "esiEmp");
     const net = ix.net >= 0 ? a(r, "net") : R(P(gross) - P(tds) - P(pt) - P(pf) - P(esi) - P(otherDed));
-    if (!gross && !net) { skipped.push({ line, why: "no pay on this row" }); return; }
+    // (30-Nov-2026) every row with any amount is an employee to account for: never dropped without a word. A row with no
+    // name: the sheet's own total (its gross the sum of the rows above it) is left out as one; any other is kept, and the
+    // check stops the month on it (FinCom cannot tell whose pay it is). A row with every amount nil has nothing to post
+    const unread = AMT.filter((f) => ix[f] >= 0 && !amountOk(get(r, f))).map((f) => [FIELD_WORDS[f] || f, String(get(r, f)).trim()])
+      .concat(earnIx.concat(dedIx).filter(([, i]) => !amountOk(r[i])).map(([l, i]) => [l, String(r[i]).trim()]));
+    const any = [gross, net, tds, pt, pf, esi, a(r, "pfEr"), a(r, "esiEr")].some((x) => P(x)) || Object.keys(earn).length || Object.keys(ded).length || unread.length;
+    if (!any) { skipped.push({ line, why: name ? "no pay on this row" : "no employee name", name }); return; }
+    // (review) a nameless row is the sheet's own total only with no employee code or PAN, at least two rows above it, and
+    // its gross the employees' since the last total (a subtotal), all the employees' (the grand total), or the subtotals'
+    const code = String(get(r, "code") == null ? "" : get(r, "code")).trim(), pan0 = String(get(r, "pan") || "").trim(), g0 = P(gross);
+    if (!name && !code && !pan0 && g0 > 0 && above >= 2 && ((sinceN && g0 === since) || g0 === all || (subsN >= 2 && g0 === subs))) {
+      skipped.push({ line, why: "a total row" }); above++;
+      if (sinceN && g0 === since) { subs += g0; subsN++; }
+      since = 0; sinceN = 0; return;
+    }
+    since += g0; sinceN++; all += g0; above++;
     if (ym) months.add(ym);
-    rows.push({ name, code: String(get(r, "code") == null ? "" : get(r, "code")).trim(), pan: String(get(r, "pan") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
+    rows.push(Object.assign({ name, code: String(get(r, "code") == null ? "" : get(r, "code")).trim(), pan: String(get(r, "pan") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
       days: ix.days >= 0 ? amount(get(r, "days")) : null, month: ym, date: ym ? lastDay(ym) : "", gross, tds, profTax: pt, pf, esi, net, pfEr: a(r, "pfEr"), esiEr: a(r, "esiEr"),
-      earn, ded, otherDed, earnMapped: earnIx.length > 0, grossMapped: ix.gross >= 0, line, surcharge: 0, cess: 0, src: "sheet:" + rule.id });
+      earn, ded, otherDed, earnMapped: earnIx.length > 0, grossMapped: ix.gross >= 0, line, surcharge: 0, cess: 0, src: "sheet:" + rule.id }, unread.length ? { unread } : {}));
   });
   return { rows, skipped, months: Array.from(months).sort() };
 }
@@ -274,7 +306,8 @@ export function check(rows) {
   (rows || []).forEach((r, i) => {
     const earnP = Object.values(r.earn || {}).reduce((s, v) => s + P(v), 0), otherP = Object.values(r.ded || {}).reduce((s, v) => s + P(v), 0);
     const dedP = P(r.tds) + P(r.profTax) + P(r.pf) + P(r.esi) + otherP, why = [];
-    if (!String(r.name || "").trim()) why.push("no name");
+    if (!String(r.name || "").trim()) why.push("pay but no employee name on the sheet");
+    (r.unread || []).forEach(([w, v]) => why.push(w + " “" + String(v).slice(0, 30) + "” is not an amount"));
     if (P(r.gross) <= 0) why.push("no gross pay");
     if (r.grossMapped !== false && Object.keys(r.earn || {}).length && earnP !== P(r.gross)) why.push("earnings " + inr(R(earnP)) + " are not the gross " + inr(r.gross));
     if (P(r.gross) !== P(r.net) + dedP) why.push("gross " + inr(r.gross) + " is not net " + inr(r.net) + " + deductions " + inr(R(dedP)));
@@ -282,13 +315,23 @@ export function check(rows) {
     if (r.days != null && (r.days < 0 || r.days > 31)) why.push(r.days + " days");
     const k = String(r.name || "").toLowerCase().replace(/[^a-z0-9]/g, "") + "|" + String(r.code || r.pan || "");
     if (seen.has(k)) why.push("on the sheet twice (row " + seen.get(k) + ")"); else seen.set(k, r.line || i + 1);
-    per.push({ i, name: r.name, ok: !why.length, why, ded: R(dedP) });
+    per.push({ i, name: String(r.name || "").trim() || "Row " + (r.line || i + 1), ok: !why.length, why, ded: R(dedP) });
     T.gross += P(r.gross); T.tds += P(r.tds); T.pt += P(r.profTax); T.pf += P(r.pf); T.esi += P(r.esi); T.other += otherP; T.net += P(r.net); T.pfEr += P(r.pfEr); T.esiEr += P(r.esiEr);
   });
   const months = Array.from(new Set((rows || []).map((r) => r.month).filter(Boolean)));
   const tot = Object.fromEntries(Object.entries(T).map(([k, v]) => [k, R(v)]));
   const adds = T.gross === T.net + T.tds + T.pt + T.pf + T.esi + T.other;
   return { per, ok: per.length > 0 && per.every((p) => p.ok) && adds && months.length === 1, adds, months, tot, bad: per.filter((p) => !p.ok) };
+}
+// what the sheet's reading left out, in one plain line ("" when nothing): never an employee with pay
+export function skippedWords(skipped) {
+  const xs = (skipped || []).filter((s) => s && s.why !== "a total row"), ts = (skipped || []).filter((s) => s && s.why === "a total row");
+  if (!xs.length && !ts.length) return "";
+  const one = (s) => (s.name ? s.name + " (row " + s.line + ")" : "row " + s.line);
+  const list = (ls) => (ls.length > 1 ? ls.slice(0, -1).join(", ") + " and " + ls[ls.length - 1] : ls.join(""));
+  const a = xs.length ? "with nothing to pay on " + (xs.length === 1 ? "it" : "them") + ": " + xs.slice(0, 6).map(one).join(", ") + (xs.length > 6 ? " and " + (xs.length - 6) + " more" : "") : "";
+  const b = ts.length ? (ts.length === 1 ? "1 total row (row " : ts.length + " total rows (rows ") + list(ts.slice(0, 8).map((t) => String(t.line))) + (ts.length > 8 ? " and " + (ts.length - 8) + " more" : "") + ", the sheet’s own totals)" : "";
+  return "Left out, " + [a, b].filter(Boolean).join("; ") + ".";
 }
 export function inr(v) {
   const n = Math.round((Number(v) || 0) * 100) / 100, neg = n < 0, [a, b] = Math.abs(n).toFixed(2).split(".");
@@ -362,6 +405,11 @@ export function typedRow(t, ym, heads) {
   // (review) the employer's PF and ESI of a month kept, changed by hand: carried (not typed here; not in the employee's pay)
   return Object.assign(blankRow(ym), { name: String(t.name || "").trim(), code: String(t.code || "").trim(), days: String(t.days == null ? "" : t.days).trim() === "" ? null : amount(t.days),
     gross, tds, profTax: pt, pf, esi, net, pfEr: r2(amount(t.pfEr)), esiEr: r2(amount(t.esiEr)), earn, ded, otherDed, grossMapped: !(heads.earn || []).length });
+}
+
+// the typed rows that are employees: a name, or any amount (a row with pay and no name is kept, and checked)
+export function typedLive(t, ym, heads) {
+  return (t || []).map((x) => typedRow(x, ym, heads)).filter((r) => r.name || [r.gross, r.tds, r.profTax, r.pf, r.esi, r.net, r.otherDed, r.pfEr, r.esiEr].some((v) => P(v)));
 }
 
 // ---------------------------------------------------------------- how the company books salary

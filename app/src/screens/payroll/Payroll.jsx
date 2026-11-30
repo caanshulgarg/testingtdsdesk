@@ -19,7 +19,9 @@ import { ChevronRight, Check, AlertTriangle, Sparkles, ScrollText, Upload, Penci
 import * as PS from "../../lib/payrollSheet.js";
 import * as TP from "../../lib/tallyPayroll.js";
 import * as TPost from "../../lib/payrollPost.js";
+import PostedSay from "./PostedSay.jsx";
 import { payrollOne } from "../../../../server/_shared/dailyjournals.js";
+import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
 import "./payroll.css";
 /* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome */
@@ -127,13 +129,15 @@ function Employees({ rows, chk }) {
 // (the owner, 23-Nov-2026) what happens to a month once kept: Daily Check makes its entry at night, after the month ends
 const nextWords = (ym, method) => ym > curYm() ? "Kept. Daily Check makes its " + (method === "tally" ? "Tally Payroll entry" : "journal") + " after " + PS.monLabel(ym) + " ends."
   : method === "tally" ? "Kept. Tonight’s Daily Check checks it; then Approve it here." : "Kept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.";
-function Summary({ rows, chk, how, rule, onKeep, kept, method, made }) {
-  const ym = chk.months[0] || "";
+function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped }) {
+  const ym = chk.months[0] || "", left = PS.skippedWords(skipped);
   return <section className="pr-card" data-step="read" data-how={how}>
     <div className="pr-title">{how === "rule" ? <ScrollText width={15} height={15} aria-hidden="true" /> : <Check width={15} height={15} aria-hidden="true" />}
       {how === "rule" ? "Read by your saved layout" : how === "manual" ? "Typed in" : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? " · no AI" : ""}</div>
     <p className="pr-line"><b>{PS.monLabel(ym) || "No month"}</b> · {rows.length} employee{rows.length === 1 ? "" : "s"} · gross <b>{rs(chk.tot.gross)}</b> · net <b>{rs(chk.tot.net)}</b> <Ok ok={chk.ok}>{chk.ok ? "Adds up" : chk.bad.length ? chk.bad.length + " to check" : chk.months.length > 1 ? "More than one month" : "Does not add up"}</Ok></p>
     {chk.bad.slice(0, 3).map((b, i) => <p key={i} className="pr-line bad">{b.name}: {b.why.join("; ")}</p>)}
+    {chk.bad.length > 3 && <p className="pr-line bad">and {chk.bad.length - 3} more to check (Employees, below).</p>}
+    {left && <p className="pr-line note" data-left-out="">{left}</p>}
     <More label="Employees" id="employees"><Employees rows={rows} chk={chk} />
       {chk.tot.pfEr || chk.tot.esiEr ? <p className="note">Employer’s PF {rs(chk.tot.pfEr)} and ESI {rs(chk.tot.esiEr)}: not in the employee’s pay.</p> : null}</More>
     {onKeep && <div className="pr-acts"><button type="button" className={"btn small" + (kept ? "" : " primary")} disabled={!chk.ok || kept} onClick={onKeep} data-keep="">{kept ? "Kept with the books" : "Keep with the books"}</button>
@@ -154,15 +158,15 @@ const BLANK = { heads: { earn: ["Basic", "HRA"], ded: [] }, t: [{}] };
 function Manual({ ym, setYm, onDone, draft, setDraft, onCancel }) {
   const { heads, t } = draft || BLANK, [nh, setNh] = useState("");
   const setT = (x) => setDraft({ heads, t: x }), setHeads = (h) => setDraft({ heads: h, t });
-  const rows = t.map((x) => PS.typedRow(x, ym, heads)).filter((r, i) => r.name || i < t.length - 1 ? true : r.gross || r.net);
-  const live = rows.filter((r) => r.name), chk = PS.check(live);
+  // (30-Nov-2026) a typed row with pay and no name stays in, and is checked: nothing typed is dropped without a word
+  const live = PS.typedLive(t, ym, heads), chk = PS.check(live);
   const upd = (i, k, v, sub) => setT(t.map((x, j) => j !== i ? x : sub ? Object.assign({}, x, { [sub]: Object.assign({}, x[sub], { [k]: v }) }) : Object.assign({}, x, { [k]: v })));
   const cell = (i, k, sub, w) => <input inputMode={k === "name" ? "text" : "decimal"} aria-label={(w || k) + " row " + (i + 1)} value={(sub ? (t[i][sub] || {})[k] : t[i][k]) || ""} onChange={(ev) => upd(i, k, ev.target.value, sub)} />;
   return <section className="pr-card" data-step="manual">
     <div className="pr-title"><PencilLine width={15} height={15} aria-hidden="true" />Enter by hand · <label className="pr-inline">Month <input type="month" value={ym.slice(0, 4) + "-" + ym.slice(4)} onChange={(ev) => setYm(ev.target.value.replace("-", ""))} /></label></div>
     <div className="pr-scroll"><table className="pr-tab pr-entry">
       <thead><tr><th>Employee</th><th>Days</th>{heads.earn.map((h) => <th key={h} className="n">{h}</th>)}<th className="n">TDS</th><th className="n">PT</th><th className="n">PF</th><th className="n">ESI</th>{heads.ded.map((h) => <th key={h} className="n">{h}</th>)}<th className="n">Net</th><th></th></tr></thead>
-      <tbody>{t.map((x, i) => { const r = PS.typedRow(x, ym, heads), p = r.name ? PS.check([r]).per[0] : null; return <tr key={i} data-entry-row={i}>
+      <tbody>{t.map((x, i) => { const r = PS.typedRow(x, ym, heads), p = r.name || r.gross || r.net ? PS.check([r]).per[0] : null; return <tr key={i} data-entry-row={i}>
         <td>{cell(i, "name", null, "Employee")}</td><td className="d">{cell(i, "days", null, "Days")}</td>{heads.earn.map((h) => <td key={h}>{cell(i, h, "earn", h)}</td>)}
         <td>{cell(i, "tds", null, "TDS")}</td><td>{cell(i, "pt", null, "PT")}</td><td>{cell(i, "pf", null, "PF")}</td><td>{cell(i, "esi", null, "ESI")}</td>{heads.ded.map((h) => <td key={h}>{cell(i, h, "ded", h)}</td>)}
         <td><input inputMode="decimal" aria-label={"Net row " + (i + 1)} placeholder={r.name ? String(r.net) : ""} value={x.net || ""} onChange={(ev) => upd(i, "net", ev.target.value)} /></td>
@@ -194,11 +198,15 @@ function JournalPreview({ co, rows, ledgers, asOnce }) {
   const br = PS.builderRows(rows), ym = (rows[0] || {}).month || "";
   const res = useMemo(() => br.rows ? payrollOne(ym, br.rows, inputFor(co, ledgers)) : null, [rows, ledgers]);
   const e = res && res.entry, why = br.why || (res ? (res.finding.facts.title || "").replace(/^Payroll [A-Za-z]+ \d{4}: /, "") : "Already in the books or approved.");
+  // (30-Nov-2026) the month's journal in Tally (FinCom's id in it), then the salary kept changed: the difference said
+  const inT = !res && ym ? ((books().vouchers || []).find((v) => v && !v.cancel && !v.opt && String(v.narr || "").includes("TDSDesk:" + voucherId("payroll:" + ym))) || null) : null;
+  const after = inT ? TPost.journalAfterWords(inT, rows.reduce((s, r) => s + (Number(r.gross) || 0), 0), rows.length, PS.monLabel(ym)) : "";
   return <section className="pr-card" data-preview="journal">
     <div className="pr-title">Payroll journal · {e ? e.voucher.date.slice(6) + "-" + PS.monLabel(ym).slice(0, 3) : PS.monLabel(ym)} {e && <b className="pr-amt">{rs(e.voucher.lines.reduce((s, l) => s + (l.dr || 0), 0))}</b>} {asOnce && <span className="pr-chip warn">As a journal this month</span>}</div>
     {e ? <><Lines lines={e.voucher.lines} /><p className="pr-line note">Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.</p>
       <More label={"✓ " + e.checks.filter((c) => c.ok).length + " checks"} id="checks"><p className="note">{e.checks.map((c) => c.k).join(" · ")}</p><p className="note">{e.voucher.narration}</p></More></>
-      : <p className="pr-line bad" data-why="">{why}</p>}
+      : <p className="pr-line bad" data-why="">{inT ? "Posted to Tally (" + PS.monLabel(ym) + ", " + rows.length + " employee" + (rows.length === 1 ? "" : "s") + " on the sheet)." : why}</p>}
+    {after && <p className="pr-line bad" data-after-post="">{after}</p>}
   </section>;
 }
 function Proof({ res }) {
@@ -256,8 +264,10 @@ function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated }) {
     </div>)}
     <p className="pr-line note" data-employer-note="">The employer’s PF and ESI are not in this voucher: book them in Tally separately, as now.</p>
     {res && (!res.ok && res.why === UPDATED ? <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p> : <Proof res={res} />)}
+    {res && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, res)}</p>}
     {res && res.stuck && res.canAccept && canWrite() && <div className="pr-acts"><button type="button" className="btn small" disabled={!!busy} onClick={() => approve(true)} data-accept-part="">Accept what is in Tally and post the rest</button></div>}
     {!res && past.length > 0 && <Proof res={{ ok: true, proof: past }} />}
+    {!res && past.length > 0 && <PostedSay total={rows.length} past={past} now={p.vouchers} label={PS.monLabel(ym)} />}
     {!done && p.vouchers.length > 0 && (!brOk ? <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {TPost.OLD_BRIDGE}{br.version ? " (" + (br.where || "the posting computer") + " has " + br.version + ")" : ""}.{" "}
         {setup ? <a className="btn small primary" href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>
       : !cloud ? <p className="pr-line note" data-no-cloud="">Sign in to the firm account to approve.</p>
@@ -428,7 +438,7 @@ export default function PayrollPage() {
     {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} />)}
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
-    {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={keep} kept={kept} method={method} made={made} />}
+    {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} />}
     {rows && kept && chk.ok && method && month && cloudOn() && canWrite() && <MakeNow co={co} ym={month} tally={method === "tally" && !once} saved={saved} onState={(m, fresh) => { setMade(m); if (fresh) setTick((x) => x + 1); }} />}
     {rows && sure && was.n > 0 && <p className="pr-line pr-warn" data-replace-warn="">{PS.monLabel(was.months[0] || month)} already has {was.n} employee{was.n === 1 ? "" : "s"} kept with the books{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}. Keeping this sheet replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""} <button type="button" className="btn small" disabled={sureMade === undefined} onClick={keep} data-keep-sure="">Replace them</button> <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></p>}
     {rows && chk.ok && (method === "tally" && !once ? <TallyPreview co={co} rows={rows} ledgers={led} onJournal={toggleOnce} kept={kept} tick={tick} onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />

@@ -241,7 +241,10 @@ const BankOverlap = (() => {
     return out.diff || out.gap || out.maybeGap ? out : null;
   }
   // the pages of a long PDF left unread
-  function cutWords(c){ return "Only pages 1 to " + c[0] + " of " + c[1] + " were read: the entries on pages " + (c[0] + 1) + " to " + c[1] + " are not here. Split the PDF and upload the rest."; }
+  function cutWords(c){ return /^off:/.test(c[2] || "") ? "Claude stopped after page " + c[0] + ": " + bankChargeWhy(c[2].slice(4)) + ". Pages " + (c[0] + 1) + " to " + c[1] + " were not read (nor charged)."
+    : c[2] === "credit" ? "The firm's credit ran out after page " + c[0] + ": pages " + (c[0] + 1) + " to " + c[1] + " were not read (nor charged). Add credit, then press With Claude to read the file again."
+    : c[2] === "claude" ? "Claude could not read pages " + (c[0] + 1) + " to " + c[1] + " of " + c[1] + ": the entries on them are not here. Press With Claude to read the file again."
+    : "Only pages 1 to " + c[0] + " of " + c[1] + " were read: the entries on pages " + (c[0] + 1) + " to " + c[1] + " are not here. Split the PDF and upload the rest."; }
   // an overdraft or cash-credit statement (balances printed without Dr) with a line or two misread: checkBalances odMaybe
   function odWords(n){ return "The balances fit an overdraft or cash-credit account (debit balances printed without “Dr”) but for " + (n === 1 ? "1 line" : n + " lines") + ": if this is such an account, check " + (n === 1 ? "that line" : "those lines") + " against the statement; the lines were left as printed."; }
   return {take, figures, keep, repeat, back, skipped, join, isOpen, isHeld, isRepeat, nearOf, refKey, periodWords, cutWords, odWords};
@@ -285,5 +288,56 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
   toast(file.name + " is for " + owner.name + " (account \u00b7\u00b7" + last4 + "), so it was filed there.");
   return true;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {BankOverlap, bankFileAway, fileStatementFor});
+/* ---------- Claude, the last reader of a statement (next-bank-none-left) ---------- */
+// A reading of Claude's is taken only when it adds up: today's running-balance rule (scoreParse), each line with its balance
+// (a line without one is held: needBal, checkBalances), and the opening and closing Claude saw printed agreeing with the
+// lines (unless pages were left unread). For "With Claude" and the last try alike (readStatement, src/js/21).
+function bankClaudeOk(p){
+  if (!p || !p.rows || !p.rows.length) return false;
+  const meta = Object.assign({}, p.meta), printed = meta.opening != null && meta.closing != null, chk = checkBalances(p.rows.map(r => Object.assign({}, r)), meta);
+  return p.rows.length - chk.bad * 3 > 0 && !(printed && !p.cut && chk.summaryOk === false);
+}
+// a page of a statement: dated lines, (nearly) every one with its running balance; an account number is not enough
+function bankClaudeLooks(rows){ return rows.length > 0 && rows.filter(r => r.balance != null).length >= Math.ceil(rows.length * 0.8); }
+// can the firm's credit pay for k pages read by Claude, asked without charging (the account as Plan and credit shows it):
+// true, false, or null when FinCom cannot tell (not signed in, the account not read yet: then page by page, as charge())
+function bankClaudeCovers(k){
+  const a = typeof S === "object" && S.account, m = a && Array.isArray(a.modules) && a.modules.find(x => x.code === "bills");
+  if (!Cloud.on() || !a || !a.firm || !m) return null;
+  if (m.billing === "free" || (a.firm.plan && a.firm.plan.includes && a.firm.plan.includes.bills)) return true;
+  return num(a.firm.balance) >= r2(num(m.price) * k);
+}
+// files Claude read by itself and could not read (by their hash): never a second automatic try ("Try again" says so). A
+// credit stop or a reading that broke off is not one: nothing is marked then
+const BankClaudeTried = new Map();
+// the last try: the first pages decide whether it is a statement (bankClaudeLooks), each page paid once read
+async function bankClaudeLast(file, progress, hash, consider, note, diag){
+  if (hash && BankClaudeTried.has(hash)){ diag.claudeTried = true; return; }
+  try {
+    const p = await claudeStatement(file, progress, null, {gate: bankClaudeLooks});
+    if (bankClaudeOk(p)) return consider("Claude read the pages (no other reader could)", p);
+    note("Claude read the pages: they do not add up", p); Object.assign(diag, {claudeNo: "sum", claudePaid: p.paid});
+  } catch (e){
+    note("Claude", null, e);
+    if (e && /^(no_credit|charge_off)$/.test(e.code)) throw Object.assign({diag}, e);
+    Object.assign(diag, {claudeNo: e && e.code === "not_statement" ? "not_statement" : "error", claudePaid: (e && e.paid) || 0, claudePage: e && e.page});
+    if (diag.claudeNo !== "not_statement") return;
+  }
+  if (hash) BankClaudeTried.set(hash, Date.now());
+}
+// the account's reason for not charging, in plain words (charge.why, src/js/27)
+function bankChargeWhy(w){ return w === "module_off" ? "reading with Claude is switched off for your firm" : w === "firm_off" ? "this firm\u2019s account is switched off" : w === "read_only" ? "your FinCom account is read-only until the monthly fee is paid" : "FinCom\u2019s account did not allow the charge"; }
+// the words of a statement Claude read and nothing of it was taken (bankErr, src/js/22): the pages charged, and why; ""
+// when Claude had no part in it
+function bankClaudeWords(err, d){
+  const code = err.code || "", paid = num(d.claudePaid || err.paid), pw = "Claude read " + (paid === 1 ? "1 page" : paid + " pages") + " (charged)";
+  if (code === "no_credit") return "no other reader could read it" + (paid ? ". " + pw + ", then the firm\u2019s credit ran out: nothing was kept" : ", and the firm\u2019s credit " + (err.after ? "ran out after page " + err.after : "does not cover Claude reading " + (err.pages === 1 ? "1 page" : (err.pages || "its") + " pages")) + ": nothing was read or charged") + ". Ask the administrator to add credit.";
+  if (code === "charge_off") return "no other reader could read it" + (paid ? ". " + pw + ", then" : ", and") + " Claude did not read on: " + bankChargeWhy(err.why) + (paid ? ". Nothing was kept." : ".");
+  if (d.claudeTried) return "no reader could read it; Claude already tried this file and could not read it. Press With Claude to try once more.";
+  if (!d.claudeNo) return "";
+  return "no reader could read it. " + (paid ? pw : "Claude") + (d.claudeNo === "not_statement" ? ": it does not look like a bank statement, so nothing more was read."
+    : d.claudeNo === "sum" ? ", but its lines do not add up to the running balance, so they were not taken."
+    : (paid ? ", then could not" : " could not") + " read page " + (d.claudePage || 1) + ", so nothing was taken.");
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, bankClaudeCovers, BankClaudeTried, bankClaudeLast, bankChargeWhy, bankClaudeWords});
 /* @react-lazy: end */

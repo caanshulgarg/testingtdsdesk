@@ -208,6 +208,7 @@ export function PostReport({ rep }) {
   const bits = rep.checking ? [(rep.posted || 0) + " in Tally" + (rep.company ? " (" + rep.company + ")" : "") + ", not yet read back: FinCom reads them back by itself…"]
     : verified || !rep.earlier ? [verified + " in Tally (verified)" + (rep.company ? " · " + rep.company : "")] : [];
   if (rep.alreadyLine) bits.push(rep.alreadyLine.replace(/\.$/, ""));
+  else if (rep.already) bits.push(rep.already + " already in Tally (marked as posted)");
   // (polish 2) lines an earlier posting of FinCom holds, decided by FinCom's copy of Tally (src/js/96 postEarlier)
   if (rep.earlier) bits.push(rep.earlier);
   if (rep.checkNote) bits.push(rep.checkNote);
@@ -216,6 +217,11 @@ export function PostReport({ rep }) {
   if (rep.skipped) bits.push(rep.skipped + " already in Tally (not posted again)");
   if (rep.failed && rep.failed.length) bits.push(rep.failed.length + " not posted");
   if (rep.movedBack) bits.push(rep.movedBack + " moved back to review (ledger not in Tally)");
+  // (next-bank-none-left) every line of the press is counted with its reason: none left unsaid
+  if (rep.queued) bits.push(rep.queued + " already in an earlier posting (not sent twice; " + (rep.queued === 1 ? "its note says" : "each one\u2019s note says") + " where it stands)");
+  if (rep.repeat) bits.push(rep.repeat + " marked Possible repeat \u2014 check (choose Keep it or It\u2019s a repeat)");
+  if (rep.misread) bits.push(rep.misread + (rep.misread === 1 ? " does" : " do") + " not fit the running balance (check " + (rep.misread === 1 ? "its amount" : "their amounts") + ")");
+  if (rep.notTally) bits.push(rep.notTally + " waiting for you to choose " + (rep.notTally === 1 ? "its" : "their") + " entry");
   // 30-Oct-2026: lines of a batch Tally made only partly, and a posting FinCom's cloud did not record: said. 19-Nov-2026:
   // or no answer came; a batch Tally made none of is never here (src/js/96 bankNoneMade: those lines say why, ready)
   if (rep.review) bits.push(rep.review + " wait for a check with Tally (Tally made only some of the lines sent together, or did not answer, and does not say which)");

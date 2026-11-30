@@ -378,7 +378,7 @@ function suggestAll(rows, onlyOpen){
 }
 /* ---------- upload ---------- */
 function isBankFile(f){ return /\.(xlsx|xls|xlsm|csv|txt|pdf|jpe?g|png|webp|heic)$/i.test(f.name) || /^image\//.test(f.type); }
-async function uploadStatements(files, force){
+async function uploadStatements(files, force, opts){
   const b = B(); if (!b) return;
   // one at a time per client: a second file dropped while one is read would add its lines twice (audit of 22-Nov-2026)
   // (by client, not by page: the client's page opened again while a file is read is a new page, not busy)
@@ -396,7 +396,7 @@ async function uploadStatements(files, force){
       const hash = await fileHash(file);
       const held = b.stmts.find(s => s.hash === hash);
       if (held){ b.busy = ""; await bankOpenHeld(b.cid, held.id); continue; }
-      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force);
+      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force, {claudeLast: !!(opts && opts.byHand), hash});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
@@ -455,7 +455,7 @@ async function uploadStatements(files, force){
       // written under this client, whichever page is open now
       if (B() === b) saveBank({stmts: true, keys: true}); else await Promise.all([BankDB.set("stmts:" + b.cid, b.stmts), BankDB.set("keys:" + b.cid, b.keys)]);
       b.filter = "review";
-      toast(file.name + ": " + x.say + (newAcc ? (acc.ledger ? " Confirm the Tally ledger for this bank account." : " Choose the Tally ledger for this bank account.") : ""));
+      toast(file.name + ": " + (parsed.claudeLast ? "No other reader could read it, so Claude read it. " : "") + x.say + (newAcc ? (acc.ledger ? " Confirm the Tally ledger for this bank account." : " Choose the Tally ledger for this bank account.") : ""));
     } catch (err){
       toast(file.name + ": " + bankErr(err));
       b.lastFail = {file: file.name, report: bankReport(Object.assign({diag: {file: file.name, size: file.size}}, err)), msg: bankErr(err), at: new Date().toISOString(), head: err && err.diag && err.diag.head};
@@ -486,6 +486,9 @@ async function bankTake(...a){ return (await bankOv()).take(...a); }
 // fileStatementFor: src/js/96-bank-overlap.js (loaded with BankOverlap: bankOv)
 function bankErr(err){
   const code = (err && err.code) || "";
+  // Claude (src/js/96-bank-overlap.js): what it read, what was charged, why nothing was kept, plainly
+  const cw = typeof bankClaudeWords === "function" ? bankClaudeWords(err || {}, (err && err.diag) || {}) : "";
+  if (cw) return cw;
   return ({
     xlsx_missing: "the Excel reader did not load. Reload the app.",
     bank_no_header: "could not find the column headings (Date, Narration, Withdrawal/Deposit, Balance). Download the statement from net banking as Excel or CSV.",

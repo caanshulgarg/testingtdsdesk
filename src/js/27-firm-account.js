@@ -859,10 +859,12 @@ async function loadAccount(quiet){
 function accountBalance(){ return S.account && S.account.firm ? num(S.account.firm.balance) : null; }
 // charge for work done here; returns true when the work may go ahead
 async function charge(code, qty, ref, note){
+  charge.why = "";                                       // why the last charge was refused (low_balance, module_off, firm_off, read_only)
   if (!Cloud.on() || !S.account) return true;           // not signed in: nothing is charged
   try {
     const r = await Cloud.rpc("charge_usage", {p_code: code, p_qty: qty, p_ref: ref || "", p_note: note || ""});
     if (r && r.ok){ if (S.account.firm) S.account.firm.balance = r.balance; renderTop(); return true; }
+    charge.why = (r && r.reason) || "refused";
     if (r && r.reason === "low_balance"){
       S.creditStop = {at: Date.now(), needed: r.needed, balance: r.balance, code};
       toast("Credit finished: " + INR.format(num(r.needed)) + " needed, " + INR.format(num(r.balance)) + " left. Ask the administrator to add credit.");
@@ -2250,7 +2252,7 @@ document.addEventListener("drop", ev => {
   const sd = ev.target.closest && ev.target.closest("#salesDrop, .sl");
   if (sd && S.tab === "sales"){ ev.preventDefault(); sd.classList.remove("over"); uploadSales(Array.from(ev.dataTransfer.files || []).filter(f => isPdf(f) || isImage(f))); return; }
   const bd = ev.target.closest && ev.target.closest("#bankDrop, .bk");
-  if (bd){ ev.preventDefault(); bd.classList.remove("over"); const was = S.step; Promise.resolve(uploadStatements(Array.from(ev.dataTransfer.files || []).filter(isBankFile))).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return; }
+  if (bd){ ev.preventDefault(); bd.classList.remove("over"); const was = S.step; Promise.resolve(uploadStatements(Array.from(ev.dataTransfer.files || []).filter(isBankFile), null, {byHand: true})).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return; }
   const d = ev.target.closest && ev.target.closest("#drop");
   if (!d) return;
   ev.preventDefault(); d.classList.remove("over");

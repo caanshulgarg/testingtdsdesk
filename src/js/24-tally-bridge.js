@@ -1079,28 +1079,32 @@ async function postBankToTally(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
   if (!st) return;
   // a line marked Possible repeat — check is never sent until confirmed (bankRepOpen, src/js/22)
-  const want = r => r.state === "ready" && (!ids || ids.includes(r.id)), heldRep = b.rows.filter(r => want(r) && bankRepOpen(r));
+  const want = r => r.state === "ready" && (!ids || ids.includes(r.id)), heldRep = b.rows.filter(r => want(r) && bankRepOpen(r)), repN = heldRep.length;
   if (heldRep.length){
     ids = b.rows.filter(r => want(r) && !bankRepOpen(r)).map(r => r.id);
     toast((heldRep.length === 1 ? "1 entry is" : heldRep.length + " entries are") + " marked Possible repeat — check, and " + (heldRep.length === 1 ? "was" : "were") + " not posted: Keep it or It’s a repeat first.");
     if (!ids.length) return;
   }
   if (typeof bankGoneAsk == "function" && (ids = await bankGoneAsk(b, ids)) === false) return;
+  // (next-bank-none-left) the lines of this press, each counted once at the end with what became of it (bankPostSay,
+  // src/js/96-bank-sent-heal.js): every count adds up to the lines pressed, on every way out
+  const pressed = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id))), healed = new Set();
+  const say = rep => (typeof bankPostSay === "function" && bankPostSay(rep)) || "";
   const tname = await ensureTallyCompany(co);
   if (!tname) return;
   // round 17a: a line a finished posting of FinCom's cloud already put in Tally is marked first, so it is not sent again
   if (typeof postReconcile === "function") postReconcile(b.cid);
   // 26-Oct-2026: and a line a posting from this computer already put in Tally (its job's record on the bridge)
   if (typeof bankSentHeal === "function") try { const h = await bankSentHeal(b.cid, b.rows, tname, ids ? new Set(ids) : null); if (h.n){
-    b.postReport = {at: Date.now(), posted: 0, skipped: 0, movedBack: 0, failed: [], already: h.n, alreadyLine: bankAlreadyLine(h), dismiss: "bankReportOk"};
-    if (!b.rows.some(r => r.state === "ready" && (!ids || ids.includes(r.id)))){ toast(bankAlreadyLine(h)); render(); return; }
+    (h.rows || []).forEach(r => healed.add(r.id));
+    b.postReport = {at: Date.now(), posted: 0, skipped: 0, movedBack: 0, failed: [], already: h.n, alreadyLine: bankAlreadyLine(h), dismiss: "bankReportOk", repeat: repN};
+    if (!b.rows.some(r => r.state === "ready" && (!ids || ids.includes(r.id)))){ toast(repN ? say(b.postReport) : bankAlreadyLine(h)); render(); return; }
     render();
   } } catch (e){}
   if (Bridge.st.allowImport === false){ toast("Posting is switched off in the bridge settings (AllowImport)."); return; }
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId);
   b.busy = "Checking the ledgers\u2026"; render();
   const readyBefore = new Set(b.rows.filter(r => r.state === "ready").map(r => r.id));
-  const inTallyBefore = b.rows.filter(r => r.state === "intally").length;
   const ledgerAge = Date.now() - new Date((b.ledgers || {}).importedAt || 0).getTime();
   if (!b.ledgers.live || ledgerAge > 60 * 60000) await syncLedgersFromTally(true);
   // posting uses the confirmed ledger only (src/js/60): not chosen, guessed, or gone from Tally → nothing is posted
@@ -1137,12 +1141,18 @@ async function postBankToTally(ids){
   }
   // guard 3: a line that does not agree with the statement's running balance was probably misread, so it is not posted
   const misread = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && r.balOk === false);
-  misread.forEach(r => { r.state = "attention"; r.why = ["This line does not agree with the statement\u2019s running balance, so it may have been misread. Check the amount against the bank statement before posting."]; });
-  const skipped = b.rows.filter(r => r.state === "intally").length - inTallyBefore;
-  const movedBack = b.rows.filter(r => readyBefore.has(r.id) && ["attention", "suggested"].includes(r.state)).length;
+  misread.forEach(r => { r.state = "attention"; r.why = [r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked against the running balance." : "This line does not agree with the statement\u2019s running balance, so it may have been misread. Check the amount against the bank statement before posting."]; });
+  // (the lines of this press already in Tally: FinCom's record, its copy, or a finished posting of its cloud: postReconcile)
+  const skipped = pressed.filter(r => ["intally", "sent"].includes(r.state) && !healed.has(r.id)).length, healN = pressed.filter(r => healed.has(r.id)).length;
+  // (next-bank-none-left) every line of the press is counted with its own reason: the misread ones apart from the others
+  // moved back (whose ledger Tally no longer has), and a line a person said is not the Tally entry it was matched to
+  const misreadN = misread.length, movedBack = b.rows.filter(r => readyBefore.has(r.id) && ["attention", "suggested"].includes(r.state)).length - misreadN;
+  const notTallyN = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && !bankRepOpen(r) && r.notTally && !r.userSet).length;
+  const leftN = {repeat: repN, misread: misreadN, notTally: notTallyN, already: healN};
   // checked again: a line marked Possible repeat that became ready during the awaits above is not sent
   let rows = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && !bankRepOpen(r) && !(r.notTally && !r.userSet));
   const failed = [], xmlOf = new Map();
+  let answered = null;          // Tally's answers, once the request came back (an error after that is not "Not sent")
   rows = rows.filter(r => {
     // 26-Oct-2026: a line whose ledger is this bank account's own is never posted (a Contra to and from itself)
     if (isOwnBank(r, r.ledger)){ dropOwnBank(r); failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: OWN_BANK}); return false; }
@@ -1173,9 +1183,9 @@ async function postBankToTally(ids){
   });
   if (!rows.length){
     b.busy = "";
-    b.postReport = {at: Date.now(), posted: 0, skipped, movedBack, failed, review: failed.filter(f => f.review).length, dismiss: "bankReportOk"};
+    b.postReport = Object.assign({at: Date.now(), posted: 0, skipped, movedBack, failed, review: failed.filter(f => f.review).length, dismiss: "bankReportOk"}, leftN);
     saveBank({rows: true});
-    toast(skipped ? "Those entries are already in Tally; nothing new to post." : "Nothing to post.");
+    toast(say(b.postReport) || (skipped ? "Those entries are already in Tally; nothing new to post." : "Nothing to post."));
     render(); return;
   }
   const used = new Set(rows.map(r => r.ledger.toLowerCase()));
@@ -1195,14 +1205,14 @@ async function postBankToTally(ids){
     // B14: stopped by the check of the company this client may post to: nothing sent, the lines stay ready
     if (j.notAllowed){
       const why = ([].concat(j.results || []).find(x => x.notAllowed) || {}).message || postToProblem(co, tname);
-      postStopped(why, co.id); b.busy = ""; b.postReport = {at: Date.now(), posted: 0, skipped, movedBack, failed: [], notAllowed: plainMsg(why), dismiss: "bankReportOk"};
+      postStopped(why, co.id); b.busy = ""; b.postReport = Object.assign({at: Date.now(), posted: 0, skipped, movedBack, failed, notAllowed: plainMsg(why), dismiss: "bankReportOk", notSent: rows.length}, leftN);
       toast("Not sent to Tally: choose the Tally company " + co.name + " may post to."); render(); return;
     }
-    const byId = new Map([].concat(j.results || []).map(x => [x.id, x]));
+    const byId = answered = new Map([].concat(j.results || []).map(x => [x.id, x]));
     const now = new Date().toISOString();
     masters.forEach(l => { const x = byId.get("led:" + l.name); if (x && x.ok){ l.sent = true; l.sentAt = now; if (!x.existed) logPosting({what: "ledger", id: "led:" + l.name, action: postAltered(x) ? "altered" : "created", co: b.cid, ref: l.name, party: l.group || "", amount: 0, tally: {company: tname}, by: (Cloud.st && Cloud.st.email) || ""}); } else if (x) failed.push({what: "New ledger " + l.name, msg: x.message}); });
     let ok = 0, optionalN = 0;
-    const posted = [], held = [], early = [];
+    const posted = [], held = [], early = [], queued = [];
     // 26-Oct-2026: each line of a batch Tally took whole gets its id inferred (kept apart, marked so), and the job
     const guesses = typeof bankBatchGuesses === "function" ? bankBatchGuesses(j.results) : new Map(), jobId = (j.job && j.job.id) || "";
     // a request Tally took all but the lines its errors name: those say why, the others are posted (src/js/96)
@@ -1218,7 +1228,7 @@ async function postBankToTally(ids){
       const x1 = byId.get(r.id), x0 = x1 && postTaken(x1) ? Object.assign({}, x1, {vchGuess: guesses.get(String(r.id)) || "", jobId}) : x1;
       const x = postAlready(x0) ? Object.assign({}, x0, {ok: true, verified: true, vchNumber: x0.vchNumber || x0.vchNo || ""}) : x0;
       // held by a posting still going on in FinCom's cloud: the line stays as it is (its release too), with those words
-      if (x && x.held){ r.postError = plainMsg(x.message); return; }
+      if (x && x.held){ r.postError = plainMsg(x.message); queued.push(r); return; }
       // the resend guard held it back ("already sent from this computer … job X"), or the job's answer for it never came
       // here: settled below from that job's record on the bridge, never sent again
       if (x && !x.ok && (x.alreadySent === true || (x.notAnswered === true && x.jobId))){
@@ -1272,18 +1282,41 @@ async function postBankToTally(ids){
     const ew = early.length && window.loadPart ? await window.loadPart("notintally").then(() => postEarlier("bank", co, early, tname)).catch(() => "") : "";
     const aN = already ? already.n : 0;
     b.postReport = {at: Date.now(), posted: ok, skipped, movedBack, failed, dismiss: "bankReportOk", company: tname, optional: optionalN, checking: !!j.checking,
-      already: aN, alreadyLine: aN ? bankAlreadyLine(already) : "", review: failed.filter(f => f.review).length, earlier: ew || "",
+      already: aN + healN, alreadyLine: aN ? bankAlreadyLine(already) : "", earlierN: early.length, review: failed.filter(f => f.review).length, earlier: ew || "",
       // the posting went straight to the bridge and FinCom's cloud did not keep its record: said, never quiet
-      unrecorded: j.recorded === false ? (j.recordWhy || "FinCom's cloud did not keep a record of this posting.") : ""};
+      unrecorded: j.recorded === false ? (j.recordWhy || "FinCom's cloud did not keep a record of this posting.") : "", queued: queued.length};
+    Object.assign(b.postReport, leftN, {already: aN + healN});
     if (B() && B() !== b && B().cid === b.cid) B().postReport = b.postReport;
-    const rest = (skipped ? ", " + skipped + " were already there" : "") + (aN ? ", " + aN + " already in Tally (marked as posted)" : "") + (failed.length ? ", " + failed.length + " not posted" : "");
-    toast(aN && !ok && !failed.length && !ew ? bankAlreadyLine(already) : (ok || !ew ? ok + " posted to Tally" + rest + (ew ? "; " + ew : "") : ew + rest) + ".");
+    toast(aN && !ok && !failed.length && !ew && !queued.length && !repN && !misreadN && !movedBack && !notTallyN && !skipped && !healN ? bankAlreadyLine(already) : say(b.postReport) || ok + " posted to Tally.");
     if (!failed.length && !b.rows.some(r => r.state === "ready")) b.filter = "done";
     b.afterPost = !j.checking && !j.viaCloud;
     b.tallyLook = null;          // Tally has changed: the next posting looks again
   } catch (e){
     if (e && e.code === "cancelled") toast(e.message);
-    else { toast("Posting failed: " + e.message); b.postReport = {at: Date.now(), posted: 0, skipped, movedBack, failed: failed.concat([{what: "Posting", msg: e.message}]), dismiss: "bankReportOk"}; }
+    else {
+      // (next-bank-none-left) the bridge or the cloud did not answer: each line of the request is listed with why, ready
+      // (after Tally answered: from the answers in hand, a line Tally took counted posted, never "Not sent")
+      const why = "Not sent: " + plainMsg(e.message || ""), listed = new Set(failed.map(f => f.id)), live = B() && B().cid === b.cid ? B() : b;
+      // a line Tally made (the answer in hand) whose marking did not finish is marked posted now, so a second press
+      // cannot send it again (never left to the resend guard)
+      if (answered){
+        const at = new Date().toISOString();
+        rows.forEach(r => { const q = live.rows.find(z => z.id === r.id) || r, x = answered.get(r.id);
+          if (q.state !== "ready" || !x || x.earlier || x.held || !(postAlready(x) || (x.ok && postTaken(x)))) return;
+          try { bankPosted(b.cid, q, Object.assign({}, x, {ok: true}), tname, at, {quiet: true}); }
+          catch (e2){ q.state = "sent"; q.sentAt = at; q.postError = ""; (live.postedTags = live.postedTags || {})[fpHash(q.fp || q.id)] = at; } });
+        try { saveBank({rows: true, posted: true}); } catch (e2){}
+      }
+      let took = 0;
+      rows.forEach(r => {
+        const q = live.rows.find(z => z.id === r.id) || r, x = answered && answered.get(r.id);
+        if (answered && ["sent", "intally"].includes(q.state)){ took++; return; }
+        if (listed.has(r.id)) return;
+        failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: !answered ? why : plainMsg(q.postError || (x && !x.ok && x.message) || "") || "Tally answered, but FinCom could not finish marking this line (" + plainMsg(e.message || "") + "): check it in Tally before posting again."});
+      });
+      b.postReport = Object.assign({at: Date.now(), posted: took, skipped, movedBack, failed, dismiss: "bankReportOk"}, leftN);
+      toast("Posting failed: " + String(e.message || "").replace(/\.?$/, ".") + (say(b.postReport) ? " " + say(b.postReport) : ""));
+    }
   }
   b.busy = "";
   render();
