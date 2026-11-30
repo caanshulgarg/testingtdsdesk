@@ -429,6 +429,8 @@ export function BankPage() {
   const gm = markGone(b);
   if (gm.n) setTimeout(() => { saveBank({ rows: true }); toast(goneToast(gm)); }, 0);
   setTimeout(() => TallyProof.checkBank(co.id).catch(() => {}), 0);
+  // next-fix-gone-repost: lines FinCom posted that its copy of Tally shows deleted go back to ready by themselves (src/js/96-not-in-tally.js)
+  setTimeout(() => { if (typeof bankCopyGone === "function") bankCopyGone(co.id).catch(() => {}); }, 0);
   ensureFileInputs();
   const st = curStmt();
   const top = <>

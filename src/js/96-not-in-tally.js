@@ -39,11 +39,28 @@ const NotInTally = {
   async resend(job, id, kind, when){
     let r;
     try { r = await TCloud.rpc("tally_post_copy_resend", {p_job: job, p_id: String(id)}); }
-    catch (e){
-      const m = String((e && e.message) || e);
-      if (/tally_post_copy_resend|PGRST202|Could not find the function|schema cache|does not exist|\b404\b/i.test(m)) return {state: "notready", words: "FinCom can't check this yet. Nothing was sent."};
-      return {state: "unable", words: "FinCom's cloud did not answer (" + plainMsg(m) + "), so nothing was sent."};
-    }
+    catch (e){ return this.failed(e); }
+    return this.say(r, kind, when);
+  },
+  failed(e){
+    const m = String((e && e.message) || e);
+    if (/tally_post_copy_resend|PGRST202|Could not find the function|schema cache|does not exist|\b404\b/i.test(m)) return {state: "notready", words: "FinCom can't check this yet. Nothing was sent."};
+    return {state: "unable", words: "FinCom's cloud did not answer (" + plainMsg(m) + "), so nothing was sent."};
+  },
+  // next-fix-gone-repost (30-Nov-2026): every entry one earlier posting holds, decided at once by the same rules and that
+  // posting handed back once for all those sent again (migration 223; 219 hands it back for one entry, so the next one of
+  // the same posting was "still being sent"); list: [{id, when}]; the decisions in that order, or null when the cloud has
+  // no such function yet (asked one by one then)
+  async resendMany(job, list, kind){
+    let r;
+    try { r = await TCloud.rpc("tally_post_copy_resend_many", {p_job: job, p_ids: list.map(x => String(x.id))}); }
+    catch (e){ const f = this.failed(e); return f.state === "notready" ? null : list.map(() => f); }
+    if (!r || !Array.isArray(r.items)) return r && r.ok === false && r.error ? list.map(x => this.say(r, kind, x.when)) : null;
+    const by = new Map(r.items.map(x => [String(x.id), x]));
+    return list.map(x => this.say(by.get(String(x.id)) || {state: "unable", error: "FinCom's cloud gave no answer for it, so nothing was sent."}, kind, x.when));
+  },
+  // the cloud's answer for one entry, in plain words
+  say(r, kind, when){
     r = r || {};
     const st = String(r.state || (r.ok ? "optional" : "unable"));
     const what = {deleted: "FinCom's copy of Tally shows it deleted in Tally", optional: "FinCom's copy of Tally has it only as an Optional voucher", cancelled: "FinCom's copy of Tally has it only as a cancelled voucher"}[st];
@@ -68,7 +85,9 @@ const NotInTally = {
       let job = "";
       try { job = await this.holder(o.co, o.fid || this.fid(o.id)); } catch (e){ toast("FinCom's cloud could not be read (" + plainMsg(e.message) + "). Nothing was sent."); return null; }
       if (!job){ toast("No posting of FinCom holds " + o.what + " now, so there is nothing to release. Nothing was sent."); return null; }
-      const r = await this.resend(job, o.id, o.kind, o.when);
+      // (next-fix-gone-repost) the cloud is asked by the entry's FinCom id when it has one: a bank line of a statement
+      // uploaded again has a new id here, its posting knows the old one
+      const r = await this.resend(job, o.fid || o.id, o.kind, o.when);
       if (r.resent && o.sent) o.sent(r, job);
       if (r.state === "there" && o.there) o.there(r);
       toast(o.what.charAt(0).toUpperCase() + o.what.slice(1) + ": " + r.words);
@@ -119,9 +138,19 @@ function salesJobLive(v){
 // the bills' and bank lines' Post press (src/js/24 postBillsToTally, postBankToTally): the same decision; returns its line
 // for the caller's own toast and report (polish 2: one toast, the sales way)
 async function postEarlier(kind, co, early, tname){
-  const n = {sent: 0, there: 0, posted: 0, keep: 0}, cid = co.id;
+  const n = {sent: 0, there: 0, posted: 0, keep: 0}, cid = co.id, what = kind === "bill" ? "bill" : "bank line";
+  // (next-fix-gone-repost) a bank line is known to the cloud by its FinCom id (its fingerprint, as its voucher carries it):
+  // a statement uploaded again gives the line a new id here, the earlier posting holds the old one
+  const cloudId = x => kind === "bank" ? fpHash(x.fp || x.id) : x.id;
+  // the cloud's decisions: each earlier posting asked once for all its entries (223), else one by one (219)
+  const dec = new Map(), groups = new Map();
+  early.forEach(([x, r]) => { if (!NotInTally.optional(co, kind, x)){ const g = groups.get(r.earlier) || []; g.push([x, r]); groups.set(r.earlier, g); } });
+  for (const [job, g] of groups){
+    const many = g.length > 1 ? await NotInTally.resendMany(job, g.map(([x, r]) => ({id: cloudId(x), when: salesWhen(r)})), what) : null;
+    for (let i = 0; i < g.length; i++) dec.set(g[i][0], many ? many[i] : await NotInTally.resend(job, cloudId(g[i][0]), what, salesWhen(g[i][1])));
+  }
   for (const [x, r] of early){
-    const d = NotInTally.optional(co, kind, x) ? null : await NotInTally.resend(r.earlier, x.id, kind === "bill" ? "bill" : "bank line", salesWhen(r)), w = earlierWay(r, d);
+    const d = dec.has(x) ? dec.get(x) : null, w = earlierWay(r, d);
     n[w.there ? "there" : w.way]++;
     const when = salesWhen(r) || new Date().toISOString(), ans = Object.assign({}, r, {ok: true, verified: true, vchNumber: (d && d.vno) || r.vchNumber || r.vchNo || ""});
     if (kind === "bill"){
@@ -159,5 +188,51 @@ async function bankNotInTally(id){
   return NotInTally.run({co: CO(b.cid), id: r.id, fid: fpHash(r.fp || r.id), kind: "bank line", what: "the bank line of " + fmtDate(r.date), entry: r, when: r.sentAt,
     sent: (x, job) => { bankClearPosting(r, "ready"); r.postJob = job; r.postError = x.words; if (b.postedTags) delete b.postedTags[fpHash(r.fp || r.id)]; saveBank({rows: true, posted: true}); }});
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {NotInTally, salesEarlier, salesJobLive, postEarlier, salesNotInTally, billNotInTally, bankNotInTally});
+// next-fix-gone-repost (the owner, 27/30-Nov-2026: bank entries "show as posted, but after being deleted from Tally we are
+// not able to post them again"; staging: some 300 lines of one client deleted in Tally on 27-Nov stayed In Tally here, and
+// those of the statement uploaded again stayed "Already posted in an earlier posting"). The cloud copy removes an entry
+// the moment it is deleted in Tally, so a bank line FinCom posted whose voucher FinCom's copy has only as deleted (by the
+// line's FinCom id, deleted after FinCom sent it; no live voucher of it) goes back to ready to post by itself, all
+// such lines at once when the Bank screen opens (every 5 minutes at most); the Post press then sends it again on its
+// earlier posting (postEarlier). Never a line found in Tally by its amount (not FinCom's posting), never one FinCom
+// posted as an Optional voucher (that voucher is its posting), nothing asked of Tally. A ready line still saying an earlier
+// posting holds it, or "posted before from a deleted statement", gets the copy's words instead.
+const BankCopyGone = {at: {}, NOTE: "Deleted in Tally (FinCom's copy of Tally): ready to post again."};
+async function bankCopyGone(cid, force){
+  const b = B();
+  if (!b || b.cid !== cid || b.busy || b.loading || typeof TCloud !== "object" || !TCloud.on() || !TCloud.has(cid)) return 0;
+  if (!force && Date.now() - (BankCopyGone.at[cid] || 0) < 5 * 60000) return 0;
+  BankCopyGone.at[cid] = Date.now();
+  const bk = TCloud.book(cid), co = CO(cid);
+  if (!bk || !bk.book) return 0;
+  // (when FinCom sent it: a line posted again after the deletion waits for the copy; a line found in Tally by its tag
+  // carries only when it was found, not when it was posted)
+  const fidOf = r => fpHash(r.fp || r.id), when = r => Date.parse(r.sentAt || "") || 0;
+  const posted = r => (r.state === "sent" || (r.state === "intally" && bankOwnPost(r))) && !NotInTally.optional(co, "bank", r);
+  const held = r => r.state === "ready" && (r.goneSent || /^Already posted in an earlier posting/.test(r.postError || ""));
+  const rows = b.rows.filter(r => posted(r) || held(r));
+  if (!rows.length) return 0;
+  const fids = Array.from(new Set(rows.map(fidOf))), got = new Map();
+  try {
+    for (let i = 0; i < fids.length; i += 80){
+      const part = fids.slice(i, i + 80).map(f => '"' + f + '"').join(",");
+      const vs = await Cloud.api("tally_vouchers?select=fincom_id,deleted_at&book_id=eq." + encodeURIComponent(bk.book) + "&fincom_id=in.(" + encodeURIComponent(part) + ")");
+      [].concat(vs || []).forEach(v => { const k = String(v.fincom_id || ""), g = got.get(k) || {live: false, del: 0}; if (!v.deleted_at) g.live = true; else g.del = Math.max(g.del, Date.parse(v.deleted_at) || 0); got.set(k, g); });
+    }
+  } catch (e){ return 0; }
+  if (B() !== b) return 0;
+  let n = 0, said = 0;
+  rows.forEach(r => {
+    const g = got.get(fidOf(r));
+    if (!g || g.live || !g.del) return;
+    if (posted(r)){ if (g.del <= when(r)) return; bankClearPosting(r); n++; }
+    delete r.goneSent; r.postError = BankCopyGone.NOTE; said++;
+  });
+  if (!said) return 0;
+  saveBank({rows: true, posted: true});
+  if (n) toast(n + (n === 1 ? " bank line was" : " bank lines were") + " deleted in Tally: " + (n === 1 ? "it is" : "they are") + " ready to post again.");
+  render();
+  return n;
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {NotInTally, salesEarlier, salesJobLive, postEarlier, salesNotInTally, billNotInTally, bankNotInTally, BankCopyGone, bankCopyGone});
 /* @react-lazy: end */
