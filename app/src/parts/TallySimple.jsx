@@ -750,7 +750,7 @@ function tagsOf(r, i, seen, devs, now, by) {
   if (L && ((r.act && (r.act.kind === "upload" || r.act.kind === "wait")) || (e.b && e.b.pull && arr(e.b.pull.upload).length))) en.push("upload");
   const lm = Date.parse(r.last || "") || 0;
   const l = !lm ? ["never"] : now - lm < 7 * 86400e3 ? (ISTD(lm) === ISTD(now) ? ["today", "week"] : ["week"]) : ["older"];
-  let days = e && es === "behind" ? parseInt(e.sub, 10) || 0 : 0;
+  let days = e && es === "behind" ? (typeof e.days === "number" ? e.days : parseInt(e.sub, 10) || 0) : 0;
   if (!days && r.act && r.act.kind === "bring") { try { days = daysOf(r.act.need).length; } catch (x) { days = 0; } }
   return { r, i, s, m: m ? (m.st === "waiting" ? (m.idle ? "none" : "reading") : m.st) : "", e: en, l, io, pc: pcOfRow(r, devs, by), days, lm, nm: String(r.client || shown(r.company)).toLowerCase() };
 }
