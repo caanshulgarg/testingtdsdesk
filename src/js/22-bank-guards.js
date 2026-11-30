@@ -17,7 +17,7 @@
 // balances as printed do not fit (audit of 22-Nov-2026: the payments of a cash-credit account were turned into receipts)
 function checkBalances(rows, meta){
   if (rows.length > 1 && rows[0].date > rows[rows.length - 1].date) rows.reverse();    // newest-first statements
-  let bad = 0, fixed = 0, known = 0, od = null;
+  let bad = 0, fixed = 0, known = 0, od = null, gaps = 0;
   const has = v => v !== null && v !== undefined, fits = (p, r, v) => Math.abs(r2(p - r.debit + r.credit) - v) <= 0.011;
   // every line fits with the balances times sg, none turned round: {o: the opening that fits, n: lines checked}
   const chain = sg => {
@@ -45,22 +45,33 @@ function checkBalances(rows, meta){
     // not every line fits as an overdraft, but far more do than as printed: said (BankOverlap.odWords), never guessed
     if (sure && rows.filter(r => has(r.balance)).length >= 3){ const a = misfit(1), z = misfit(-1); if (z && z * 2 < a) odMaybe = z; }
   }
+  let seen = null; const same = q => [q.date, q.debit, q.credit, q.balance, q.narr].join("|");
   for (let i = 0; i < rows.length; i++){
     const r = rows[i];
-    r.balOk = null;
+    if (seen && i) seen.add(same(rows[i - 1]));
+    r.balOk = null; if (r.gap) delete r.gap;
     if (!has(r.balance)) continue;
     const prev = i ? rows[i - 1].balance : meta.opening;
     if (!has(prev)){ r.balOk = true; known++; continue; }
     known++;
     if (fits(prev, r, r.balance)){ r.balOk = true; continue; }
     if (!r.dirSure && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; continue; }
+    // a line read from a sheet's own cell (parseSheetStatement: r.cell) whose direction its columns state cannot have been
+    // misread: lines of the bank's statement were left out of this file before it (a copy the user filtered). It is not
+    // held: its balance is simply not checked (30-Nov-2026: a filtered HDFC sheet was refused whole)
+    // (review: never a gap when the line fits turned round, a cell shifted into the other column, or when its balance is
+    // the one before it, the same line twice: those are held as before)
+    // nor when the same line is in the file already (two exports pasted one under the other), its date is before the
+    // line above it, or the line above it is itself held or not a sheet's own cells (its balance is not to be trusted)
+    if (r.cell && r.dirSure && !fits(prev, {debit: r.credit, credit: r.debit}, r.balance) && Math.abs(r.balance - prev) > 0.011 && !(i && (r.date < rows[i - 1].date || rows[i - 1].balOk === false || !rows[i - 1].cell))
+      && !(seen = seen || new Set(rows.slice(0, i).map(same))).has(same(r))){ r.balOk = null; r.gap = true; gaps++; seen.add(same(r)); continue; }
     r.balOk = false; bad++;
   }
   if (meta.opening === undefined && rows.length && rows[0].balance !== null) meta.opening = r2(rows[0].balance + rows[0].debit - rows[0].credit);
   if (meta.closing === undefined && rows.length && rows[rows.length - 1].balance !== null) meta.closing = rows[rows.length - 1].balance;
   const totDr = r2(rows.reduce((a, r) => a + r.debit, 0)), totCr = r2(rows.reduce((a, r) => a + r.credit, 0));
   const summaryOk = meta.opening !== undefined && meta.closing !== undefined ? Math.abs(r2(meta.opening - totDr + totCr) - meta.closing) <= 0.011 : null;
-  return {bad, fixed, known, totDr, totCr, summaryOk, od: !!od, odMaybe};
+  return {bad, fixed, known, totDr, totCr, summaryOk, od: !!od, odMaybe, gaps};
 }
 
 /* ---------- a line's links to a bill or a sales invoice ---------- */
