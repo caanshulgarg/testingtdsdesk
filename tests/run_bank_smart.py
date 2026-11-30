@@ -285,10 +285,14 @@ with sync_playwright() as pw:
     ICICI = open(os.path.join(HERE, "fixtures", "bank-smart", "icici83.js")).read()
     LAYOUT = """() => {
       const t = document.querySelector('#app table.bk-table'), ths = [...t.querySelectorAll('thead th')];
-      // the app's own table text: a list table drawn by the shared styles (Purchase and Sales are ListTable's table.lt)
+      // the app's own table text: a list table drawn by the shared styles (Purchase and Sales are ListTable's table.lt), in
+      // the Comfortable layout (html.comfy). Since the compact default (28f1dd68c, 16-Nov-2026: list tables 13/12 px) the
+      // bank keeps the size the owner set for it on 25-Oct-2026 ("size has become too short"): the list tables' own
+      // Comfortable text, 13.5/12.5 px (bankSmart.css), so it is compared with that, not with the compact one
+      const H = document.documentElement, had = H.classList.contains('comfy'); H.classList.add('comfy');
       const probe = document.createElement('table'); probe.className = 'lt lt'; probe.innerHTML = '<thead><tr><th>h</th></tr></thead><tbody><tr><td>x</td></tr></tbody>';
       (document.querySelector('#app main') || document.querySelector('#app')).appendChild(probe);
-      const app = [getComputedStyle(probe.querySelector('td')).fontSize, getComputedStyle(probe.querySelector('th')).fontSize]; probe.remove();
+      const app = [getComputedStyle(probe.querySelector('td')).fontSize, getComputedStyle(probe.querySelector('th')).fontSize]; probe.remove(); if (!had) H.classList.remove('comfy');
       const cells = [...t.querySelectorAll('thead th, tbody td')].filter(c => c.offsetParent);
       const spill = cells.filter(c => c.scrollWidth > c.clientWidth + 1).slice(0, 6).map(c => (c.className || c.tagName) + ' ' + c.innerText.slice(0, 16) + ' ' + c.scrollWidth + '>' + c.clientWidth);
       const boxes = ths.map(th => th.getBoundingClientRect()), lap = [];

@@ -26,8 +26,11 @@ def ok(c, w):
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
 srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Quiet, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
-LOAD = """(a) => {
-  const c = newCompany({name: "PE Payroll Test Co"}); c.tan = "DELP01234E"; c.pan = "AAACP1234Q"; S.companies[c.id] = c; S.coId = c.id; S.view = "company"; S.tab = "books"; S.loadingCo = false;
+LOAD = """async (a) => {
+  const c = newCompany({name: "PE Payroll Test Co"}); c.tan = "DELP01234E"; c.pan = "AAACP1234Q";
+  // the deductor's details the file cannot go without (3ffef91d3: an empty one blocks Make FVU file); made up
+  c.tds26q = {flat: "1 Test Road", town: "New Delhi", state: "Delhi", pin: "110001", phone: "1123456789", email: "accounts@example.com", person: "Test Person", personDesignation: "Director",
+    personPan: "AAAPT1234A", personFlat: "1 Test Road", personTown: "New Delhi"}; S.companies[c.id] = c; S.coId = c.id; S.view = "company"; S.tab = "books"; S.loadingCo = false;
   const T = a.tables.tables, b = {cid: c.id, loading: false, vouchers: [], meta: {from: "20260401", to: "20270331"}, challans: [], alloc: {}, certs: []};
   S.books = b;
   BookSrc.apply(b, T.tally_vouchers, T.tally_lines, []);
@@ -37,8 +40,12 @@ LOAD = """(a) => {
   for (const [name, d] of Object.entries(a.details)) { const e = Payroll.employees().find(z => z.name === name); for (const [k, v] of Object.entries(d)) Payroll.setDetail(e, k, v); }
   // next-challan-match: Tally's payroll no longer tags by itself; its challans are suggested (From Tally: the months each
   // payment pays) and confirmed, as a person does on Form 138's Challans tab
-  ["Q1", "Q2", "Q3", "Q4"].forEach(q => TDSMatch.confirmAll("24Q", "2026-27", q));
+  // the matcher (TDSMatch, src/js/86) comes with the TDS screens' own file (app/src/lib/tdsGlobals.js, out of legacy.js
+  // since be7f13283, next-challan-match): the TDS page is opened first, as a person opens it, and its file is waited for
   S.booksTab = "tds"; S.tdsFy = "2026-27"; S.tdsView = "salary"; S.paySub = "employees"; render();
+  await new Promise((ok, no) => { const t0 = Date.now(), go = () => typeof TDSMatch === "object" ? ok() : Date.now() - t0 > 20000 ? no(new Error("the TDS screens' file did not come")) : setTimeout(go, 50); go(); });
+  ["Q1", "Q2", "Q3", "Q4"].forEach(q => TDSMatch.confirmAll("24Q", "2026-27", q));
+  render();
 }"""
 def txt(pg): return pg.inner_text("#app")
 money = lambda v: "₹" + "{:,}".format(v)

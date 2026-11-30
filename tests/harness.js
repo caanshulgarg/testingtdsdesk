@@ -15,6 +15,11 @@ function load(htmlPath, names){
   // each is put on it in src/js with "Object.assign(GSTR, {": each such block is loaded right after its object
   const more = /\nObject\.assign\(([A-Za-z_$][\w$]*), \{\n/g;
   while ((m = more.exec(js))) if (GST3B_NAMES.includes(m[1])) decl.push({name: "+" + m[1], at: m.index});
+  // Speed plan #9 (569d20732): methods only the React screens call were moved out of their files into
+  // src/js/99-screen-parts.js, each block "// ---- from src/js/<file>" then "Object.assign(X, {" (TDSCH.billIndex, ...);
+  // the one-file site keeps them at its end. Each such block is loaded right after its object, as the object was whole
+  const moved = /\n\/\/ ---- from src\/js\/[^\n]*\nObject\.assign\(([A-Za-z_$][\w$]*), \{\n/g;
+  while ((m = moved.exec(js))) if (!GST3B_NAMES.includes(m[1])) decl.push({name: "+" + m[1], at: m.index + 1});
   decl.sort((a, c) => a.at - c.at);
   // the ledger-name helpers every report uses to find a ledger's group (00-core.js): always loaded, so a test's list of
   // names need not know them

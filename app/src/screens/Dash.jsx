@@ -12,6 +12,8 @@ import { lazyModule } from "./lazy.js";
 // the TDS card: its books figure worked out behind the page (next-fix-client-open-freeze, parts/DashTds.jsx). Its file
 // is asked for as the screens' files are (lazyModule: once more when it does not come, fetched ahead with them)
 const DashTds = lazyModule(() => import("../parts/DashTds.jsx"))();
+// the Bank card and its words (next-dash-words-tests), in a file of its own the same way
+const DashBank = lazyModule(() => import("../parts/DashBank.jsx"))();
 
 const money = (x) => "₹" + INR.format(r2(x || 0));
 const sumTotal = (list) => money(list.reduce((a, e) => a + num(e.x.total), 0));
@@ -46,8 +48,6 @@ export default function Dash() {
   // (TDSYear.quarters: TDS.rows of the year), when this client's books are open
   const fy = fyOf(null);
   const tds = v.filter((e) => e.status === "approved" && e.snapshot && e.snapshot.fy === fy).reduce((a, e) => a + num(e.snapshot.tds), 0);
-  // (held lines only: one a person checked is not counted, nor an ignored one)
-  const off = bank ? bank.rows.filter((r) => r.balOk === false && r.state !== "ignored").length : 0, okN = bank ? bank.rows.filter((r) => r.amtOk && r.balOk !== false && r.state !== "ignored").length : 0;
   return (<>
     <section className="dash">
       <OnbCard co={co} />
@@ -68,12 +68,7 @@ export default function Dash() {
           {CloudDocs.queue.length > 0 && <> <b>{CloudDocs.queue.length} waiting to go up.</b></>}</p>}
         <div className="dash-cols">
           <Suspense fallback={null}><DashTds co={co} fy={fy} tds={tds} money={money} /></Suspense>
-          <section className="dash-card" data-tone="sky"><h3>Bank</h3>
-            {stmt ? <><p><b>{stmt.bank || ""}</b> · {fmtDate(stmt.from)} to {fmtDate(stmt.to)}</p>
-              <div className="dash-row"><span>Opening</span><b>{money(stmt.opening)}</b></div><div className="dash-row"><span>Closing</span><b>{money(stmt.closing)}</b></div>
-              <p className="note">{(off ? off + " lines do not fit the running balance." : okN ? "" : "Every line fits the running balance.") + (okN ? (off ? " " : "") + okN + " checked by a person." : "")}</p></>
-              : <p className="note">No statement uploaded yet.</p>}
-            <button className="btn small" onClick={() => goClient("bank")}>Open bank</button></section>
+          <Suspense fallback={null}><DashBank bank={bank} stmt={stmt} money={money} /></Suspense>
           <section className="dash-card" data-tone="emerald"><h3>Sales</h3>
             {sales ? <><div className="dash-row"><span>Invoices</span><b>{sales.length}</b></div><div className="dash-row"><span>Posted</span><b>{sales.filter((x) => x.status === "posted").length}</b></div></>
               : <p className="note">Open Sales to see this client’s invoices.</p>}

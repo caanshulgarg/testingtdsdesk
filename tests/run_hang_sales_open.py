@@ -88,9 +88,12 @@ try:
         pg.click('#side button:has-text("Sales")')
         pg.wait_for_function("() => SL() && !SL().loading && SL().list.length > 0", timeout=60000); pg.wait_for_timeout(3000)
         lt = pg.evaluate("window.__lt.slice()"); now = pg.evaluate(WHERE)
-        rows = pg.locator("#app table.bk-table tbody tr").count()
-        ok(now["open"] == "company/sales" and now["n"] == SALES + 2 and rows >= SALES // 2,
-           "1. Sales opened from the sidebar: %d invoices, %d rows shown under To review" % (now["n"], rows))
+        # long lists are drawn as they are scrolled to (241f16c8e, ListTable GROW): the first 300 rows, and one row standing
+        # for the rest (data-lt-grow: how many); together they are every invoice to review
+        rows = pg.locator("#app table.bk-table tbody tr:not([data-lt-grow])").count()
+        rest = int(pg.evaluate("(document.querySelector('#app table.bk-table tbody tr[data-lt-grow]') || {dataset: {}}).dataset.ltGrow || 0"))
+        ok(now["open"] == "company/sales" and now["n"] == SALES + 2 and rows >= min(300, SALES // 2) and rows + rest >= SALES // 2,
+           "1. Sales opened from the sidebar: %d invoices, %d rows drawn and %d to come as it is scrolled, under To review" % (now["n"], rows, rest))
         ok(max([d for (_, d) in lt] or [0]) <= OPEN_MS, "   every task within %d ms while it opened: %s" % (OPEN_MS, [d for (_, d) in lt][:8]))
         # 2. the sidebar's client card on Sales opens the switcher; its own task
         pg.evaluate("() => { window.__ck = null; window.__lt = []; }")
@@ -101,7 +104,7 @@ try:
         ok(task <= CLICK_MS and pg.evaluate(WHERE)["sw"], "2. the client card on Sales: the click's own task %d ms (at most %d; its handler %d ms), the switcher open" % (task, CLICK_MS, ck))
         pg.keyboard.press("Escape"); pg.wait_for_timeout(1200)
         now = pg.evaluate(WHERE)
-        ok(not now["sw"] and now["open"] == "company/sales" and pg.locator("#app table.bk-table tbody tr").count() == rows, "   Esc closes it, Sales still shown (%s)" % now["open"])
+        ok(not now["sw"] and now["open"] == "company/sales" and pg.locator("#app table.bk-table tbody tr:not([data-lt-grow])").count() == rows, "   Esc closes it, Sales still shown (%s)" % now["open"])
         # 3. the duplicate check (the owner, 23-Nov-2026, "it should flow"): a number posted the same year, of another
         # amount, is another entry: nothing holds it, no "Post duplicate anyway"; the same entry is found only when posting
         d = pg.evaluate("""() => { const a = inv('zsdup'), b = inv('zsnext'), w = /Already in Tally as|Post again anyway/;

@@ -241,7 +241,10 @@ with sync_playwright() as p:
     WN = "Nobody can post into ZZ CO just now: the only computer that has it open (NW144 · meena) is set to Changes only. Open the company in Tally on a computer that may post (NW144 · anshul), or ask the owner to switch Changes only off for that bridge."
     E("""(w) => { TCloud.rpc = async (fn, a) => { window.__calls.push([fn, a]); return fn.startsWith("tally_post_enqueue") ? {ok: false, error: w} : {ok: true}; }; }""", WN)
     msg = E("CloudPost.run('c-zz', {company: 'ZZ CO', vouchers: [{id: 'b2', xml: '<VOUCHER/>'}]}).then(() => '', e => e.message || String(e))")
-    ok(msg == WN, "4. the nobody-can-post words reach the person posting as they are (%s)" % msg[:120])
+    # e2ea9a395 (24-Nov-2026, postNameScrub, src/js/62): a bracket naming a computer or Windows user is left out of what a
+    # person is shown; the rest of the cloud's words, the advice, reach them as they are
+    WN2 = "Nobody can post into ZZ CO just now: the only computer that has it open is set to Changes only. Open the company in Tally on a computer that may post, or ask the owner to switch Changes only off for that bridge."
+    ok(msg == WN2, "4. the nobody-can-post words reach the person posting as they are, computer names left out (%s)" % msg[:160])
     ok(not errors, "no page errors" + ("" if not errors else ": " + errors[0][:300]))
     br.close()
 print("all passed" if not fails else str(len(fails)) + " FAILED")

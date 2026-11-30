@@ -99,18 +99,26 @@ SETUP = r"""async () => {
     let m = /^\/jobs\?id=(.+)$/.exec(path);
     if (m){ const j = T.jobs[decodeURIComponent(m[1])]; if (!j) throw err("No such job."); return JSON.parse(JSON.stringify(j)); }
     if (/^\/jobs\/resume/.test(path)) return T.jobs[body.id];
+    // (a bridge that checks the linked company's GUID: linkGuid in its /status; the owner's rule of 19-Nov-2026, 5e42757aa)
+    if (path === "/status") return {ok: true, linkGuid: true};
     return {ok: true};
   };
   // ---- FinCom's cloud: on, the client's Tally book has no from date (so the posting goes straight to the bridge, as
   // for the owner's client); tally_post_record missing ("missing") or there ("ok")
   TCloud.on = () => true; TCloud.st[c.id] = {at: Date.now(), books: [{book: "bk-1", company: G, from: null}]};
-  TCloud.status = async () => TCloud.st[c.id].books; TCloud.restAll = async () => []; Cloud.api = async () => [];
+  TCloud.status = async () => TCloud.st[c.id].books; TCloud.restAll = async () => [];
+  // the client's Tally link kept there (tally_links, src/js/98-link-record.js), linked to G with the company's GUID (made
+  // up): the record the posting gate reads (LinkRec.sendTo, 7c74ec443); without it nothing is sent ("not linked")
+  const LINK = {book_id: "bk-1", client_id: c.id, company_guid: "made-up-guid-zeta-0002", company_name: G, state: "linked", posting_allowed: true, version: 1};
+  Cloud.api = async (u) => /^tally_links\?/.test(String(u)) ? [LINK] : [];
+  if (typeof LinkRec === "object") Object.assign(LinkRec.st, {rows: null, at: 0, p: null, pf: null, missing: false, err: ""});
   TCloud.rpc = async (fn, args) => {
     T.rpc.push({fn, args: JSON.parse(JSON.stringify(args || {}))});
     if (fn === "tally_post_record" && T.rpcMode === "missing") throw new Error("Could not find the function public.tally_post_record(p_client, p_company, p_entry_ids, p_id, p_message, p_results, p_status) in the schema cache (PGRST202)");
     return {ok: true};
   };
-  if (typeof CloudJobs === "object"){ CloudJobs.load = async () => null; }
+  // the cloud's postings, read before a check with Tally settles any line (postClearReady, 9354b364e): none (made-up stand)
+  if (typeof CloudJobs === "object"){ CloudJobs.load = async () => { Object.assign(CloudJobs, {list: [], at: Date.now(), err: "", busy: false}); return null; }; }
   render();
   return c.id;
 }"""

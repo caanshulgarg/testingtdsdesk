@@ -30,6 +30,10 @@
   .bkr-menuhead { order: -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px 8px; }
   .bkr-menuhead .btn { display: inline-flex; align-items: center; gap: 4px; height: 28px; min-height: 0; }
   .bkr-unpin { order: -1; display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin: 0 0 6px 6px; font-size: 12px; }
+  /* next-dash-words-tests: above the sidebar's painted top (src/css/app.css .side-top::before, 24 px over the padding
+     above the FinCom row, z-index 3, 54fa26af2), which lay over the lower half of Pin, Close and Slim rail: a click on
+     their middle went to the sidebar and did nothing */
+  .bkr-menuhead, .bkr-unpin { position: relative; z-index: 4; }
 }
 @media (max-width: 600px) { .bkr-menuhead, .bkr-unpin { display: none; } }
 @media (min-width: 601px) and (max-width: 900px) { html.bk-rail .shell > .mainwrap { margin-left: 72px; } }

@@ -57,12 +57,14 @@ function spliceMissing(rows, found, accId, keys, opening){
   }
   return {rows: out, added};
 }
+// (next-dash-words-tests) what is still not right with a statement whose lines all fit: never "Every line fits" beside it
+function stmtStill(sumOk, cut){ return (sumOk === false ? " The statement\u2019s opening and closing do not agree with its lines." : "") + (cut ? " Some pages were not read." : ""); }
 async function fixBreaks(force){
   const b = B(), st = curStmt();
   if (!b || !st) return;
   const bad = breakRows();
   const okN = b.rows.filter(r => r.amtOk && r.balOk !== false).length;
-  if (!bad.length){ toast(okN ? "No line is held now: " + okN + (okN === 1 ? " line was" : " lines were") + " checked by a person and still do" + (okN === 1 ? "es" : "") + " not follow the running balance." : "Every line already fits the running balance."); return; }
+  if (!bad.length){ toast(okN ? "No line is held now: " + okN + (okN === 1 ? " line was" : " lines were") + " checked by a person and still do" + (okN === 1 ? "es" : "") + " not follow the running balance." + stmtStill(st.summaryOk, st.cut) : stmtStill(st.summaryOk, st.cut) ? "No line is held now." + stmtStill(st.summaryOk, st.cut) : "Every line already fits the running balance."); return; }
   const file = S.files["st:" + st.id];
   if (!file){ b.fixWant = force || "claude"; toast("Choose " + st.fileName + " again so those pages can be read."); const el = document.getElementById("bankIn"); if (el) el.click(); return; }
   const pages = pagesToFix(bad);
@@ -92,7 +94,7 @@ async function fixBreaks(force){
     saveBank({rows: true, stmts: true});
     b.busy = ""; render();
     toast(merged.added.length + " line" + (merged.added.length === 1 ? "" : "s") + " added from " + pages.length + " page" + (pages.length === 1 ? "" : "s") + ". " +
-      (chkNew.bad ? chkNew.bad + " line" + (chkNew.bad === 1 ? "" : "s") + " still do not fit." : chkNew.okRows ? "No line is held now; " + chkNew.okRows + " checked by a person still do" + (chkNew.okRows === 1 ? "es" : "") + " not follow the running balance." : "Every line now fits the running balance."));
+      (chkNew.bad ? chkNew.bad + " line" + (chkNew.bad === 1 ? "" : "s") + " still do not fit." : chkNew.okRows ? "No line is held now; " + chkNew.okRows + " checked by a person still do" + (chkNew.okRows === 1 ? "es" : "") + " not follow the running balance." : stmtStill(chkNew.summaryOk, st.cut) ? "No line is held now." : "Every line now fits the running balance.") + stmtStill(chkNew.summaryOk, st.cut));
   } catch (e){
     b.busy = ""; render();
     toast("Could not read those pages: " + errCopy(e && e.code));

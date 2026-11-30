@@ -103,7 +103,7 @@ SUBS = [
     ("settings", "People", "S.view === 'home' && S.homeTab === 'rules' && S.settingsTab === 'account'"),
     ("settings", "Plan and credit", "S.view === 'home' && S.homeTab === 'rules' && S.settingsTab === 'plan'"),
     ("settings", "Tally", "S.view === 'home' && S.homeTab === 'tally'"),
-    ("settings", "Integrations", "S.view === 'home' && S.homeTab === 'integrations'"),
+    # (Integrations: only signed in to FinCom's cloud, b252bcc10; this test runs without an account: checked apart, below)
     ("help", "Help", "S.view === 'home' && S.homeTab === 'help'"),
 ]
 ORDER = ["home", "clients", "bank", "purchase", "sales", "txn", "gst", "tds", "reports", "settings", "help"]
@@ -157,6 +157,10 @@ with sync_playwright() as p:
         pg.click(sel); W(900)
         ok(E("() => { try { return !!(%s); } catch (e) { return false; } }" % want), "%s → %s opens its page" % (sec, word))
     E(BACK); W(800)
+    # signed out (this test has no account): no Integrations in Settings' flyout (b252bcc10, review item 7), as in the sidebar
+    pg.hover('.bkr [data-rail="settings"]'); W(200)
+    ok(E(VIS, '[data-rail-flyout="settings"]') and not E("!!document.querySelector('[data-rail-sub=\"settings:Integrations\"]')") and not E("Cloud.on()"), "signed out: Settings' flyout has no Integrations")
+    pg.mouse.move(700, 450); W(400)
 
     print("3. Menu, Pin")
     pg.click('.bkr [data-rail-menu]'); W(300)

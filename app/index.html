@@ -120,9 +120,10 @@ html[data-boot="signin"] .shell .mainwrap{margin-left:0!important}
 [data-boot="signin"] .boot-page{display:none}
 .boot-signin{display:none}
 [data-boot="signin"] .boot-signin{display:flex}
-/* the sign-in card (app/src/styles/signin.css), as tall as the real one (the email step: 329 px on a computer, 315 on a phone), so it does not grow when the form arrives */
-.boot-signin .signin-box{min-height:330px}
-@media (max-width:600px){.boot-signin .signin-box{min-height:316px}}
+/* the sign-in card (app/src/styles/signin.css), as tall as the real one (the email step: 459 px on a computer, 445 on a phone,
+   its narrower padding from 480 px; since the card has Continue with Google, "or" and This is a shared computer), so it does not grow when the form arrives */
+.boot-signin .signin-box{min-height:459px}
+@media (max-width:480px){.boot-signin .signin-box{min-height:445px}}
 .boot-signin .boot-bar{margin:14px 0 0}
 .boot-signin .boot-field{height:42px;margin:6px 0 0;border:1px solid var(--border,#E2E8F0);border-radius:8px}
 .boot-signin .boot-btn{margin-top:24px;border:0;background:var(--accent-subtle,#EEF2FF)}

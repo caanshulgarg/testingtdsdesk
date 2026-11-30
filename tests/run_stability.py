@@ -52,7 +52,10 @@ class Q(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store"); super().end_headers()
     def do_GET(self):
         if HOLD[0] and re.search(r"/legacy[^/]*\.js", self.path): time.sleep(HOLD[0])
-        return super().do_GET()
+        # a page closed (or moved on) while its held legacy.js was on its way: the browser dropped the request, nothing
+        # wrong with the page (these printed two "BrokenPipeError" tracebacks in every run)
+        try: return super().do_GET()
+        except (BrokenPipeError, ConnectionResetError): pass
 srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = "http://localhost:%d/" % PORT
 books = json.load(open(CACHE))
