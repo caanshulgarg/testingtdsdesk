@@ -76,7 +76,8 @@ export function cloudProg(cid, company) {
   // (next-tally-progress-always: FinCom's cloud's one progress of every book, migration 224, when the cloud has it: no
   // call of its own)
   const nw = nowOf(bk.book);
-  if (nw && nw.masters) { k.v = nw.masters; return liveOf(k.v, bk); }
+  // (review 2: the cloud's own word decides "reading": a round finished without a progress row is not read again here)
+  if (nw && nw.masters) { k.v = nw.masters; const r = liveOf(k.v, bk); return r && r.st === "reading" && nw.masters.live === false ? null : r; }
   const v = k.v, t = v ? Date.parse(v.at) || 0 : 0, going = !!v && !v.done && Date.now() - t < FRESH_MS;
   // (a company open nowhere is not being read: nothing asked; what was read stays)
   // (next-fix-mastersread, the owner: "it is in the dark": every 3 s while a read runs; every 20 s otherwise, as before)
