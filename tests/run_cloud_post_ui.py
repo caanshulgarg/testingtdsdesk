@@ -117,6 +117,9 @@ with sync_playwright() as p:
     # auto-posting's rule for "queued" (src/js/90, loaded with its screen on the React build: its pattern then read here)
     aq = pg.evaluate("""(msgs) => { const Q = typeof AutoPost === "object" ? AutoPost.QUEUED : /stays queued|queued for the Tally computer|Still waiting for the Tally computer/i; return msgs.every(m => Q.test(m)); }""",
                      [ra.get("d2", {}).get("message", ""), rb.get("p1", {}).get("message", ""), r0.get("message", ""), u["r"].get("message", "")])
+    # d3 (an earlier posting's answer, decided by FinCom's copy): no words of its own, so no postError on it, which
+    # auto-posting reads as queued, never failed (src/js/90: !r.postError || QUEUED)
+    ok(not ra.get("d3", {}).get("message") and ra.get("d3", {}).get("held") is True, "d3 carries no words of its own: auto-posting reads it as queued (%s)" % ra.get("d3"))
     ok(aq is True, "auto-posting reads every held entry as queued, not failed (waiting, being posted, queued for no computer; one an earlier posting answered is decided by FinCom's copy)")
     # L-3: taken (or running) for 30 minutes: the page stops waiting, the entry held; nothing sent again
     k = pg.evaluate("""async () => { const D0 = Date.now; window.__calls = [];

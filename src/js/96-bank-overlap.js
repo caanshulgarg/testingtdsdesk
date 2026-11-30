@@ -241,7 +241,8 @@ const BankOverlap = (() => {
     return out.diff || out.gap || out.maybeGap ? out : null;
   }
   // the pages of a long PDF left unread
-  function cutWords(c){ return "Only pages 1 to " + c[0] + " of " + c[1] + " were read: the entries on pages " + (c[0] + 1) + " to " + c[1] + " are not here. Split the PDF and upload the rest."; }
+  function cutWords(c){ return c[2] === "claude" ? "Claude could not read pages " + (c[0] + 1) + " to " + c[1] + " of " + c[1] + ": the entries on them are not here. Press With Claude to read the file again."
+    : "Only pages 1 to " + c[0] + " of " + c[1] + " were read: the entries on pages " + (c[0] + 1) + " to " + c[1] + " are not here. Split the PDF and upload the rest."; }
   // an overdraft or cash-credit statement (balances printed without Dr) with a line or two misread: checkBalances odMaybe
   function odWords(n){ return "The balances fit an overdraft or cash-credit account (debit balances printed without “Dr”) but for " + (n === 1 ? "1 line" : n + " lines") + ": if this is such an account, check " + (n === 1 ? "that line" : "those lines") + " against the statement; the lines were left as printed."; }
   return {take, figures, keep, repeat, back, skipped, join, isOpen, isHeld, isRepeat, nearOf, refKey, periodWords, cutWords, odWords};
@@ -285,5 +286,31 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
   toast(file.name + " is for " + owner.name + " (account \u00b7\u00b7" + last4 + "), so it was filed there.");
   return true;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {BankOverlap, bankFileAway, fileStatementFor});
+/* ---------- Claude, the last reader of a statement (next-bank-none-left) ---------- */
+// A reading of Claude's is taken only when it adds up: today's running-balance rule (scoreParse), each line with its balance
+// (a line without one is held: needBal, checkBalances), and the opening and closing Claude saw printed agreeing with the
+// lines (unless pages were left unread). For "With Claude" and the last try alike (readStatement, src/js/21).
+function bankClaudeOk(p){
+  if (!p || !p.rows || !p.rows.length) return false;
+  const meta = Object.assign({}, p.meta), printed = meta.opening != null && meta.closing != null, chk = checkBalances(p.rows.map(r => Object.assign({}, r)), meta);
+  return p.rows.length - chk.bad * 3 > 0 && !(printed && !p.cut && chk.summaryOk === false);
+}
+// page 1 looks like a statement: dated lines, with a balance on them or the account number printed
+function bankClaudeLooks(rows, j){ return rows.length > 0 && (rows.some(r => r.balance != null) || !!(j && j.account)); }
+// files Claude has read by itself (by their hash): never a second automatic try ("Try again" says so)
+const BankClaudeTried = new Map();
+// the last try: page 1 first (one page paid), the rest only if it is a statement and the credit covers them
+async function bankClaudeLast(file, progress, hash, consider, note, diag){
+  if (hash && BankClaudeTried.has(hash)){ diag.claudeTried = true; return; }
+  if (hash) BankClaudeTried.set(hash, Date.now());
+  try {
+    const p = await claudeStatement(file, progress, null, {gate: bankClaudeLooks});
+    if (bankClaudeOk(p)) consider("Claude read the pages (no other reader could)", p); else { note("Claude read the pages: they do not add up", p); diag.claudeNo = "sum"; }
+  } catch (e){
+    note("Claude", null, e);
+    if (e && e.code === "no_credit") throw Object.assign({diag}, e);
+    diag.claudeNo = (e && e.code) || "error";
+  }
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, BankClaudeTried, bankClaudeLast});
 /* @react-lazy: end */

@@ -375,5 +375,20 @@ async function bankRepostGone(){
   gone.forEach(r => bankClearPosting(r, "ready"));
   saveBank({rows: true}); toast(gone.length + " line" + (gone.length === 1 ? " is" : "s are") + " ready to post again."); render();
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankNoneMade, bankNoneWords, bankNoneMark, bankNoneHeal, bankReviewWords, bankReviewMark, bankCheckReview});
+// one plain line for a Post press: every line counted with its reason (next-bank-none-left, the owner 30-Nov-2026: "no
+// entry should be left behind"); the report (app/src/parts/BankChecks.jsx PostReport) says the same, with each line's words
+function bankPostSay(rep){
+  const n = k => rep[k] || 0, f = (rep.failed || []).filter(x => x.id).length, ok = n("posted"), bits = [];
+  if (n("skipped") + n("already")) bits.push(n("skipped") + n("already") + " already in Tally (not posted again)");
+  if (rep.earlier) bits.push(rep.earlier);
+  if (n("queued")) bits.push(n("queued") + " already in an earlier posting (not sent twice; " + (n("queued") === 1 ? "its note says" : "each one\u2019s note says") + " where it stands)");
+  if (n("repeat")) bits.push(n("repeat") + " marked Possible repeat \u2014 check (choose Keep it or It\u2019s a repeat)");
+  if (n("misread")) bits.push(n("misread") + (n("misread") === 1 ? " does" : " do") + " not fit the running balance (check " + (n("misread") === 1 ? "its amount" : "their amounts") + ")");
+  if (n("movedBack")) bits.push(n("movedBack") + " moved back to review (ledger not in Tally)");
+  if (n("notTally")) bits.push(n("notTally") + " waiting for you to choose " + (n("notTally") === 1 ? "its" : "their") + " entry");
+  if (f) bits.push(f + " not posted (each says why)");
+  if (n("notSent")) bits.push(n("notSent") + " not sent: choose the Tally company first");
+  return !ok && !bits.length ? "" : (ok || !rep.earlier ? [ok + " posted to Tally"] : []).concat(bits).join(", ") + ".";
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankNoneMade, bankNoneWords, bankNoneMark, bankNoneHeal, bankReviewWords, bankReviewMark, bankCheckReview});
 /* @react-lazy: end */

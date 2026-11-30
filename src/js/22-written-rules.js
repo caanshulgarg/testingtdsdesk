@@ -378,7 +378,7 @@ function suggestAll(rows, onlyOpen){
 }
 /* ---------- upload ---------- */
 function isBankFile(f){ return /\.(xlsx|xls|xlsm|csv|txt|pdf|jpe?g|png|webp|heic)$/i.test(f.name) || /^image\//.test(f.type); }
-async function uploadStatements(files, force){
+async function uploadStatements(files, force, opts){
   const b = B(); if (!b) return;
   // one at a time per client: a second file dropped while one is read would add its lines twice (audit of 22-Nov-2026)
   // (by client, not by page: the client's page opened again while a file is read is a new page, not busy)
@@ -396,7 +396,7 @@ async function uploadStatements(files, force){
       const hash = await fileHash(file);
       const held = b.stmts.find(s => s.hash === hash);
       if (held){ b.busy = ""; await bankOpenHeld(b.cid, held.id); continue; }
-      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force, {claudeLast: true});
+      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force, {claudeLast: !!(opts && opts.byHand), hash});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
@@ -485,7 +485,10 @@ async function bankOv(){ return window.BankOverlap || (await loadBankOverlap()).
 async function bankTake(...a){ return (await bankOv()).take(...a); }
 // fileStatementFor: src/js/96-bank-overlap.js (loaded with BankOverlap: bankOv)
 function bankErr(err){
-  const code = (err && err.code) || "";
+  const code = (err && err.code) || "", d = (err && err.diag) || {};
+  // Claude as the last reader (src/js/96-bank-overlap.js bankClaudeLast): what it did, plainly
+  if (code === "no_credit") return "no other reader could read it, and the firm's credit does not cover Claude reading " + (err.pages === 1 ? "1 page" : (err.pages || "its") + " pages") + ". Ask the administrator to add credit.";
+  if (code === "bank_unreadable" && (d.claudeTried || d.claudeNo)) return "no reader could read it" + (d.claudeTried ? "; Claude already tried this file and could not read it. Press With Claude to try once more." : d.claudeNo === "not_statement" ? "; Claude read its first page: it does not look like a bank statement." : "; Claude read it too, but its lines do not add up to the running balance.");
   return ({
     xlsx_missing: "the Excel reader did not load. Reload the app.",
     bank_no_header: "could not find the column headings (Date, Narration, Withdrawal/Deposit, Balance). Download the statement from net banking as Excel or CSV.",

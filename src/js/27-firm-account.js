@@ -2250,7 +2250,7 @@ document.addEventListener("drop", ev => {
   const sd = ev.target.closest && ev.target.closest("#salesDrop, .sl");
   if (sd && S.tab === "sales"){ ev.preventDefault(); sd.classList.remove("over"); uploadSales(Array.from(ev.dataTransfer.files || []).filter(f => isPdf(f) || isImage(f))); return; }
   const bd = ev.target.closest && ev.target.closest("#bankDrop, .bk");
-  if (bd){ ev.preventDefault(); bd.classList.remove("over"); const was = S.step; Promise.resolve(uploadStatements(Array.from(ev.dataTransfer.files || []).filter(isBankFile))).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return; }
+  if (bd){ ev.preventDefault(); bd.classList.remove("over"); const was = S.step; Promise.resolve(uploadStatements(Array.from(ev.dataTransfer.files || []).filter(isBankFile), null, {byHand: true})).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return; }
   const d = ev.target.closest && ev.target.closest("#drop");
   if (!d) return;
   ev.preventDefault(); d.classList.remove("over");

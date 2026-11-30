@@ -809,7 +809,7 @@ function bankClick(t){
       if (!f){ toast("Upload the statement again: the file is not held on this computer."); return true; }
       b.lastFail = null; render();
       const how = t.dataset.act;
-      uploadStatements([f], how === "bankRetryGoogle" ? "google" : how === "bankRetryClaude" ? "claude" : null);
+      uploadStatements([f], how === "bankRetryGoogle" ? "google" : how === "bankRetryClaude" ? "claude" : null, {byHand: true});
       return true;
     }
     case "bankRangeClear": { const b = B(); b.from = ""; b.to = ""; b.f = {}; b.sel.clear(); render(); return true; }
@@ -1326,7 +1326,7 @@ function bankChange(t){
     const files = Array.from(t.files || []).filter(isBankFile); t.value = "";
     const bnk = B();
     if (bnk && bnk.fixWant && files.length && curStmt()){ const how = bnk.fixWant; bnk.fixWant = null; S.files["st:" + curStmt().id] = files[0]; fixBreaks(how === "free" ? null : how); return true; }
-    const was = S.step; Promise.resolve(uploadStatements(files)).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return true; }
+    const was = S.step; Promise.resolve(uploadStatements(files, null, {byHand: true})).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return true; }
   if (t.id === "ledIn"){ const f = t.files && t.files[0]; t.value = ""; if (f) importLedgerList(f); return true; }
   if (t.id === "bookIn"){ const f = t.files && t.files[0]; t.value = ""; if (f) importTallyBook(f); return true; }
   if (t.dataset.bled){ if (!bankSetLedger(t.dataset.bled, t.value)) t.value = (bankRow(t.dataset.bled) || {}).ledger || ""; return true; }

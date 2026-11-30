@@ -79,6 +79,34 @@ with sync_playwright() as p:
     E("postBankToTally()"); pg.wait_for_function("() => !B().busy", timeout=20000); pg.wait_for_timeout(400)
     sent2 = E("window.__sent")
     ok(sent2 and "s1-0" not in sent2[0] and "s1-1" not in sent2[0] and "s1-7" in sent2[0], "the next press sends the refused line again, never a posted one (%s)" % sent2)
+    # every way out of a press: the counts add up to the lines pressed (P5, P6)
+    SUM = "(rep) => ['posted','skipped','already','queued','repeat','misread','movedBack','notTally','earlierN','notSent'].reduce((a, k) => a + (rep[k] || 0), 0) + (rep.failed || []).filter(f => f.id).length"
+    RESET = r"""(o) => { const b = B(); b.postReport = null; b.postedTags = {}; window.__toasts = [];
+      b.rows.forEach((r, i) => { Object.assign(r, {state: i < o.n ? "ready" : "ignored", balOk: true, postError: "", ledger: i % 2 ? "Sundry Payments" : "Sundry Receipts"}); delete r.rep; delete r.tally; delete r.sentAt; delete r.postJob; });
+      (o.misread || []).forEach(i => { b.rows[i].balOk = false; }); (o.repeat || []).forEach(i => { b.rows[i].rep = {kind: "weak", of: "2026-08-01", ofId: "x", why: "same"}; });
+      window.bankSentHeal = async (cid, rows, t, ids) => { const hit = rows.filter(r => (o.heal || []).includes(r.id) && r.state === "ready"); hit.forEach(r => { r.state = "sent"; r.sentAt = new Date().toISOString(); }); return {n: hit.length, rows: hit}; };
+      window.postReconcile = () => { (o.reconcile || []).forEach(i => { b.rows[i].state = "sent"; }); return 0; };
+      Bridge.post = async (p) => { if (o.offline) throw new Error("FinCom Bridge did not answer"); const ids = p.vouchers.map(v => v.id);
+        if (o.notAllowed) return {notAllowed: true, results: [{notAllowed: true, message: "Choose the Tally company first."}]};
+        return {ok: true, results: ids.map(id => o.signIn ? {id, ok: false, message: "Nothing was sent to Tally: sign in to FinCom's cloud, then try again."} : {id, ok: true, verified: true, guid: "g-" + id})}; };
+      render(); return true; }"""
+    for name, o, n in (("offline (1 good, 1 misread, 1 repeat)", {"n": 3, "misread": [1], "repeat": [2], "offline": True}, 3),
+                       ("one already put in Tally by this computer's earlier posting (3 pressed)", {"n": 3, "heal": ["s1-1"]}, 3),
+                       ("one marked by a finished posting of FinCom's cloud", {"n": 3, "reconcile": [0]}, 3),
+                       ("no company the client may post to", {"n": 3, "misread": [0], "notAllowed": True}, 3),
+                       ("not signed in to FinCom's cloud", {"n": 4, "signIn": True, "misread": [3]}, 4),
+                       ("only lines already in Tally and one moved back", {"n": 2, "heal": ["s1-0"], "misread": [1]}, 2)):
+        E(RESET, o)
+        E("postBankToTally()"); pg.wait_for_function("() => !B().busy", timeout=20000); pg.wait_for_timeout(400)
+        rep = E("B().postReport") or {}
+        tot = E(SUM, rep); last = (E("window.__toasts") or [""])[-1]
+        ok(tot == n, "%s: every line counted (%d of %d) - %s" % (name, tot, n, last))
+        if o.get("offline"):
+            ok(rep.get("misread") == 1 and rep.get("repeat") == 1 and len([f for f in rep.get("failed") or [] if f.get("id")]) == 1, "offline: the misread and the repeat counted, the good line listed as not sent (%s)" % json.dumps({k: rep.get(k) for k in ("misread", "repeat", "movedBack")}))
+        if o.get("heal") and n == 3:
+            ok("2 posted" in last and "1 already in Tally" in last, "the healed line is said with the posted ones: %s" % last)
+        if o.get("heal") and n == 2:
+            ok("1 already in Tally" in last and "running balance" in last, "already-only toast says the misread one too: %s" % last)
     ok(not errors, "no page errors %s" % errors[:2])
     br.close()
 srv.shutdown()

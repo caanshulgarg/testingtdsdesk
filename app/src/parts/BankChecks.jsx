@@ -208,6 +208,7 @@ export function PostReport({ rep }) {
   const bits = rep.checking ? [(rep.posted || 0) + " in Tally" + (rep.company ? " (" + rep.company + ")" : "") + ", not yet read back: FinCom reads them back by itself…"]
     : verified || !rep.earlier ? [verified + " in Tally (verified)" + (rep.company ? " · " + rep.company : "")] : [];
   if (rep.alreadyLine) bits.push(rep.alreadyLine.replace(/\.$/, ""));
+  else if (rep.already) bits.push(rep.already + " already in Tally (marked as posted)");
   // (polish 2) lines an earlier posting of FinCom holds, decided by FinCom's copy of Tally (src/js/96 postEarlier)
   if (rep.earlier) bits.push(rep.earlier);
   if (rep.checkNote) bits.push(rep.checkNote);

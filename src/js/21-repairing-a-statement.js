@@ -99,33 +99,42 @@ async function fixBreaks(force){
 }
 
 // Claude reads the pages as images and lists the transactions. Used when asked, or when nothing else could read the file.
-async function claudeStatement(file, progress, onlyPages){
+// Paid before it reads (o.gate: page 1 alone first, kept only if it looks like a statement; then the rest at once), so no
+// page is paid and thrown away for want of credit; a page Claude fails on ends the reading with the pages left unread
+// said (file.cut.img, as for the 60-page limit). Each line must carry its balance (needBal: held when it does not).
+async function claudeStatement(file, progress, onlyPages, o){
+  o = o || {};
   if (!claudeReady()) throw {code: "no_engine"};
   const all = await statementImages(file);
-  const canvases = onlyPages && onlyPages.length ? onlyPages.map(n => all[n - 1]).filter(Boolean) : all;
-  const rows = [], metaLines = [];
-  for (let i = 0; i < canvases.length; i++){
+  const canvases = onlyPages && onlyPages.length ? onlyPages.map(n => all[n - 1]).filter(Boolean) : all, n = canvases.length;
+  const rows = [], metaLines = [], pay = async k => { if (k > 0 && !(await charge("bills", k, file.name, k === 1 ? "Statement page read by Claude" : k + " statement pages read by Claude"))) throw {code: "no_credit", pages: k}; };
+  await pay(o.gate ? 1 : n);
+  for (let i = 0; i < n; i++){
     const pageNo = onlyPages && onlyPages.length ? onlyPages[i] : i + 1;
-    if (progress) progress("Claude is reading page " + (i + 1) + " of " + canvases.length + " (page " + pageNo + " of the statement)\u2026");
-    if (!(await charge("bills", 1, file.name, "Statement page read by Claude"))) throw {code: "no_credit"};
+    if (o.gate && i === 1) await pay(n - 1);
+    if (progress) progress("Claude is reading page " + (i + 1) + " of " + n + " (page " + pageNo + " of the statement)\u2026");
     const img = await imgBlob(canvases[i], "page");
     const prompt = "This is page " + (i + 1) + " of a bank statement. List every transaction row in the table, in the order printed.\n" +
       "Reply with only JSON: {\"account\":\"\",\"opening\":null,\"closing\":null,\"rows\":[{\"date\":\"YYYY-MM-DD\",\"narration\":\"\",\"withdrawal\":0,\"deposit\":0,\"balance\":0}]}\n" +
       "Rules: one entry per printed transaction; keep the narration on one line, joining text that wraps; withdrawal and deposit are numbers without commas, 0 when empty; balance is the running balance printed on that row; dates as YYYY-MM-DD; do not invent rows; opening and closing only if printed on this page.";
     let j = {};
-    try { j = await claudeRead(prompt, [img], false) || {}; } catch (e){ if (i === 0) throw e; break; }
+    try { j = await claudeRead(prompt, [img], false) || {}; }
+    catch (e){ if (i === 0) throw e; if (!onlyPages){ const c = file.cut = file.cut || {}; c.img = [i, c.img ? c.img[1] : n, "claude"]; } break; }
     if (j.account) metaLines.push("Account number " + j.account);
-    if (j.opening != null) metaLines.push("Opening balance " + j.opening);
-    if (j.closing != null) metaLines.push("Closing balance " + j.closing);
+    // (with two decimals: statementMeta reads only an amount written so; Claude's 1000 was never read)
+    if (j.opening != null && j.opening !== "") metaLines.push("Opening balance " + num(j.opening).toFixed(2));
+    if (j.closing != null && j.closing !== "") metaLines.push("Closing balance " + num(j.closing).toFixed(2));
+    const before = rows.length;
     [].concat(j.rows || []).forEach(r => {
       const d = bankDate(String(r.date || ""));
       if (!d) return;
       const deb = num(r.withdrawal), cre = num(r.deposit);
       if (!deb && !cre) return;
-      rows.push({date: d, page: pageNo, narr: String(r.narration || "").replace(/\s+/g, " ").trim(), debit: deb, credit: cre, balance: r.balance == null ? null : num(r.balance)});
+      rows.push({date: d, page: pageNo, narr: String(r.narration || "").replace(/\s+/g, " ").trim(), debit: deb, credit: cre, balance: r.balance == null || r.balance === "" ? null : num(r.balance), needBal: true});
     });
+    if (o.gate && i === 0 && !o.gate(rows.slice(before), j)) throw {code: "not_statement"};
   }
-  return {rows, meta: statementMeta(metaLines)};
+  return {rows, meta: statementMeta(metaLines), cut: (file.cut || {}).img || null};
 }
 async function readStatement(file, progress, force, opts){
   const diag = {file: file.name, size: file.size, tried: []};
@@ -136,7 +145,8 @@ async function readStatement(file, progress, force, opts){
   let best = null;
   const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc, method}; };
   if (force === "claude"){
-    try { consider("Claude read the pages", await claudeStatement(file, progress)); }
+    // (every reading of Claude's adds up, or is not taken: bankClaudeOk, src/js/96-bank-overlap.js)
+    try { await bankOv(); const p = await claudeStatement(file, progress); if (bankClaudeOk(p)) consider("Claude read the pages", p); else note("Claude read the pages: they do not add up", p); }
     catch (e){ note("Claude", null, e); if (!best) throw Object.assign({diag}, e); }
     if (best) return done();
   }
@@ -180,14 +190,9 @@ async function readStatement(file, progress, force, opts){
       } catch (e){ note("Google OCR", null, e); }
     }
   } else throw {code: "bank_type", diag};
-  // no other reader gave a reading: Claude reads the pages by itself, last (never first, never after a reading was found),
-  // charged per page as with "With Claude" and with the same running-balance check (scoreParse); a sheet is not sent:
-  // FinCom's AI already read its columns above. Not set up, or no credit: the message as before.
-  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){
-    try { consider("Claude read the pages (no other reader could)", await claudeStatement(file, progress)); }
-    catch (e){ note("Claude", null, e); }
-    if (best) best.p.claudeLast = true;
-  }
+  // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
+  // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
+  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }
