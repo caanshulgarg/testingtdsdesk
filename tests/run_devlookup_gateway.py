@@ -42,9 +42,17 @@ for l in out.splitlines():
 ok(r.returncode == 0, "1. deno test server/tally-cloud/dbgateway_test.ts" + ("" if r.returncode == 0 else "\n" + out[-3000:]))
 FS.start()
 env = dict(os.environ, SUPABASE_URL="http://127.0.0.1:%d" % FS.PORT, SUPABASE_SERVICE_ROLE_KEY=FS.SERVICE, SUPABASE_ANON_KEY="anon-key")
-fn = subprocess.Popen([DENO, "run", "--allow-net", "--allow-env", "--allow-read", os.path.join(ROOT, "server", "tally-cloud", "index.ts")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 log = []
-threading.Thread(target=lambda: [log.append(l) for l in fn.stdout], daemon=True).start()
+def start_fn():
+    p = subprocess.Popen([DENO, "run", "--allow-net", "--allow-env", "--allow-read", os.path.join(ROOT, "server", "tally-cloud", "index.ts")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    threading.Thread(target=lambda: [log.append(l) for l in p.stdout], daemon=True).start()
+    return p
+def wait_ready():
+    for i in range(240):
+        try: urllib.request.urlopen("http://127.0.0.1:8000/", timeout=1)
+        except urllib.error.HTTPError: return
+        except Exception: time.sleep(0.25)
+fn = start_fn()
 def call(body, key=KA):
     hd = {"Content-Type": "application/json", "x-fincom-device": key}
     rq = urllib.request.Request("http://127.0.0.1:8000/", data=json.dumps(body).encode(), headers=hd)
@@ -55,10 +63,7 @@ def busy(c, r, h): return c == 503 and r.get("ok") is False and r.get("error") =
 def lookups(): return len([1 for (m, p) in FS.CALLS if m == "GET" and p == "/rest/v1/tally_devices"])
 HELLO = {"kind": "hello", "version": "2.5.13", "info": {"computer": "PC-MADEUP", "user": "madeup"}}
 try:
-    for i in range(240):
-        try: urllib.request.urlopen("http://127.0.0.1:8000/", timeout=1)
-        except urllib.error.HTTPError: break
-        except Exception: time.sleep(0.5)
+    wait_ready()
     c, r0, h = call(dict(HELLO))
     ok(c == 200, "0. the database well: hello answered (%s %s)" % (c, str(r0)[:100]))
     print("== 2. one gateway page, then the database back")
@@ -110,10 +115,48 @@ try:
     FS.CALLS.clear(); del log[:]; FS.TABLE_DELAY["tally_devices"] = [6.0]
     t0 = time.time(); c, r, h = call(dict(HELLO)); took = time.time() - t0
     ok(busy(c, r, h) and took < 3.3 and took > 2.2, "6. the database hangs: 503 busy within 3.3 s (%s, %.2f s)" % (c, took))
+    ok(str(h.get("Retry-After") or h.get("retry-after")) == "30", "6. a warm copy that cannot read the key: Retry-After 30 as before (%s)" % (h.get("Retry-After") or h.get("retry-after")))
     time.sleep(0.3)
     lines = [l for l in log if "could not be looked up" in l]
     ok(len(lines) == 1 and "tries 2" in lines[0], "6. the database hangs: tried twice within the time allowed (%r)" % (lines[0].strip()[:200] if lines else None))
     FS.TABLE_DELAY.pop("tally_devices"); time.sleep(6.5)
+    # next-fix-lookup-timeout, round 2 (FINCOM-CLOUD-STAGING-E, staging 30-Nov-2026): a FRESH copy of the function. Its
+    # warm-up (a tally_devices read with no row, at start) is the first GET; TABLE_DELAY's first value stands for a slow
+    # start of its connection. Each case a new process (a fresh copy)
+    print("== 7. a fresh copy: the warm-up awaited (bounded), one long try; budgets by kind")
+    def fresh(delays):
+        global fn
+        fn.terminate(); fn.wait(15)
+        FS.CALLS.clear(); del log[:]
+        FS.TABLE_DELAY["tally_devices"] = list(delays)
+        fn = start_fn(); wait_ready()
+    ra = lambda h: str(h.get("Retry-After") or h.get("retry-after"))
+    # the warm-up slow (8 s), the database then quick: hello (its bridge waits 20 s) answered within 4.5 s, the key looked up once
+    fresh([8.0, 0.0])
+    t0 = time.time(); c, r, h = call(dict(HELLO)); took = time.time() - t0
+    ok(c == 200 and took < 4.7, "7. fresh copy, slow start, hello: answered within 4.5 s (%s %s, %.2f s)" % (c, str(r)[:80], took))
+    time.sleep(4.5)   # (the stand-in counts a GET when it answers it: the warm-up's after its 8 s)
+    ok(lookups() == 2, "7. fresh copy: the warm-up and ONE lookup (%d GETs of tally_devices)" % lookups())
+    # the database hangs: hello busy within 4.5 s, Retry-After 5 (a fresh copy)
+    fresh([8.0, 8.0])
+    t0 = time.time(); c, r, h = call(dict(HELLO)); took = time.time() - t0
+    ok(busy(c, r, h) and took < 4.7 and ra(h) == "5", "7. fresh copy, the database hangs, hello: busy within 4.5 s, Retry-After 5 (%s, %.2f s, %s)" % (c, took, ra(h)))
+    time.sleep(0.3)
+    lines = [l for l in log if "could not be looked up" in l]
+    ok(len(lines) == 1 and "fresh copy" in lines[0] and "warm-up pending" in lines[0], "7. its log line says a fresh copy, warm-up pending (%r)" % (lines[0].strip()[:220] if lines else None))
+    # ledger progress (its bridge waits 5 s): busy within 3 s
+    fresh([8.0, 8.0])
+    t0 = time.time(); c, r, h = call({"kind": "ledger_progress", "version": "2.5.13"}); took = time.time() - t0
+    ok(busy(c, r, h) and took < 3.3, "7. fresh copy, ledger_progress: busy within 3 s (%s, %.2f s)" % (c, took))
+    # an unknown (forged) kind: the 3 s default
+    fresh([8.0, 8.0])
+    t0 = time.time(); c, r, h = call({"kind": "made_up_kind_x", "version": "2.5.13"}); took = time.time() - t0
+    ok(busy(c, r, h) and took < 3.3, "7. fresh copy, an unknown kind: busy within 3 s, never longer (%s, %.2f s)" % (c, took))
+    # post_ok: its answer within 1.8 s of the request as before (not allowed: the key not had in time)
+    fresh([8.0, 8.0])
+    t0 = time.time(); c, r, h = call({"kind": "post_ok", "id": "made-up-job", "version": "2.5.13"}); took = time.time() - t0
+    ok(c == 200 and r.get("post") is False and took < 1.8, "7. fresh copy, post_ok: post false within 1.8 s (%s %s, %.2f s)" % (c, str(r)[:80], took))
+    FS.TABLE_DELAY.pop("tally_devices"); time.sleep(8.5)
 finally:
     fn.terminate()
 if fails:

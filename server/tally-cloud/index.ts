@@ -257,7 +257,7 @@ import { startDecision, earliestKnown, booksFromDay, memoAnswers, movedWords, is
 import { corsFor } from "../_shared/cors.ts";   // the one list of headers for every function (server/_shared/cors.ts)
 import { cloudReporter } from "../_shared/sentry.ts";
 // next-fix-devlookup (FINCOM-CLOUD-STAGING-8/B/C/9): the gateway's HTML error page as one short line, one more try for a read
-import { dbReport, readRetry, lookupBudget, lookupTags } from "./dbgateway.js";
+import { dbReport, lookupTags, lookupPlan, lookupKey, warmUp, lookupRetryAfter } from "./dbgateway.js";
 import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
 // 23-Oct-2026 (next-fix-tally-link): the one rule for linking a company to a client by itself (server/_shared/tallyname.js)
 import { autoLinkFor } from "../_shared/tallyname.js";
@@ -266,6 +266,11 @@ import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const db = createClient(URL, SERVICE, { auth: { persistSession: false } });
+// next-fix-lookup-timeout, round 2: this copy opens its connection to the REST endpoint as it starts, through the same
+// client (and so the same fetch and connection pool) the computer-key lookup uses: one tiny read (no row), never awaited
+// here, never thrown or logged, with the service key only (no bridge's key), not counted as a lookup. A fresh copy's
+// first lookup waits for it (bounded: lookupKey, dbgateway.js)
+const warm = warmUp(() => db.from("tally_devices").select("id").limit(0).abortSignal(AbortSignal.timeout(10000)));
 // 2.4.0 (the owner's conditions of 08-Oct-2026, docs/sentry.md): the failures logged below also go to Sentry, on the
 // staging database only (SUPABASE_URL; the secret FINCOM_SENTRY=off stops it): where in the code, the error's type and
 // scrubbed words, its stack, the request's kind and the firm as a hash. Never the request, Tally's XML or any id
@@ -336,7 +341,7 @@ async function postOkInTime(left: () => number, qb: any): Promise<any> {
   if (ms < 50) return { error: { message: "post_ok: out of time" } };
   try { return await qb.abortSignal(AbortSignal.timeout(ms)); } catch (e) { return { error: { message: String((e as Error)?.message || e) } }; }
 }
-const busyReply = () => new Response(JSON.stringify({ ok: false, busy: true, retry: true, error: BUSY_WORDS }), { status: 503, headers: { ...cors, "Content-Type": "application/json", "Retry-After": "30" } });
+const busyReply = (retryAfter = "30") => new Response(JSON.stringify({ ok: false, busy: true, retry: true, error: BUSY_WORDS }), { status: 503, headers: { ...cors, "Content-Type": "application/json", "Retry-After": retryAfter } });
 
 async function sha256(s: string) {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -5067,25 +5072,28 @@ Deno.serve(sentry.wrap(async (req) => {
   // next-fix-devlookup: a read, so asked once more after a short wait when the gateway answered its error page or the
   // connection was lost (readRetry: never for a statement timeout or any other answer of the database); its error as one
   // short line (the status and the page's title, never the page); one more try only while time is left (a try cut off by
-  // its limit included). next-fix-lookup-timeout (FINCOM-CLOUD-STAGING-E): the time allowed by the call's kind
-  // (lookupBudget, dbgateway.js): post_ok 0.9 s as before (its bridge waits 3 s); every other call 3 s, a first try of
-  // 2.2 s (the bridge waits 5 s or more; a fresh copy's first call to the database took over 1.8 s on staging). The key is
-  // looked up on every call as before (nothing kept between calls): a revoked or unpaired key is refused on its next call
+  // its limit included). next-fix-lookup-timeout (FINCOM-CLOUD-STAGING-E): the time allowed by the call's kind and by
+  // whether a lookup has been answered on this copy yet (lookupPlan, dbgateway.js): post_ok 0.9 s always; a warm copy 3 s
+  // (a first try of 2.2 s, one more); a fresh copy waits for its warm-up and makes one long try: 4.5 s for calls the
+  // bridge waits 10 s or more for, 3 s for any other (ledger progress waits 5 s; an unknown kind). The kind only picks the
+  // budget. The key is looked up on every call as before (nothing kept between calls): a revoked or unpaired key is
+  // refused on its next call
   // the body is read first (its errors answered after the key's lookup, as before): post_ok's lookup has its own, shorter budget
   let body: any; let bodyErr: Response | null = null;
   try { body = JSON.parse(await readBody(req)); } catch (e) { bodyErr = (e as Error).message === "too large" ? reply(413, { ok: false, error: "Too much in one go; send fewer days at a time." }) : reply(400, { ok: false, error: "Bad request" }); }
   const isPostOk = !bodyErr && body?.kind === "post_ok";
   const postOkLeft = () => POST_OK_MS - (Date.now() - reqT0);
   const keyHash = await sha256(key);
-  const { data: dev, error: devErr, tries: devTries } = await readRetry((signal: AbortSignal) => db.from("tally_devices").select("*").eq("key_hash", keyHash).abortSignal(signal).maybeSingle(),
-    lookupBudget(isPostOk ? "post_ok" : String(body?.kind ?? "")));
+  const freshCopy = lookupsServed === 0;
+  const { data: dev, error: devErr, tries: devTries } = await lookupKey((signal: AbortSignal) => db.from("tally_devices").select("*").eq("key_hash", keyHash).abortSignal(signal).maybeSingle(),
+    lookupPlan(isPostOk ? "post_ok" : body?.kind, freshCopy), warm);
   // the lookup FAILED (a database error is not "no such key"): busy, asked again; the 401 below only when the database
   // answered and holds no such key, or holds it revoked
   if (devErr) {
-    const lt = lookupTags({ tries: devTries, served: lookupsServed, ageMs: Date.now() - ISOLATE_T0 });
+    const lt = lookupTags({ tries: devTries, served: freshCopy ? 0 : 1, ageMs: Date.now() - ISOLATE_T0, warmDone: warm.done });
     fail("device_lookup", devErr, isPostOk ? "post_ok" : undefined, undefined, lt);
-    console.error("tally-ingest: the computer key could not be looked up:", String(devErr.code || ""), String(devErr.message || "").slice(0, 200), "(tries " + devTries + ", " + lt.isolate + " copy, " + (Date.now() - reqT0) + " ms)");
-    return isPostOk ? postOkUnsure() : busyReply();
+    console.error("tally-ingest: the computer key could not be looked up:", String(devErr.code || ""), String(devErr.message || "").slice(0, 200), "(tries " + devTries + ", " + lt.isolate + " copy, warm-up " + lt.warm_up + ", " + (Date.now() - reqT0) + " ms)");
+    return isPostOk ? postOkUnsure() : busyReply(lookupRetryAfter(freshCopy));
   }
   lookupsServed++;
   if (!dev || dev.revoked) return reply(401, { ok: false, error: "This computer's key is not valid any more. Connect it again from FinCom." });

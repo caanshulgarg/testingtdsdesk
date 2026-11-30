@@ -4,7 +4,7 @@
 // error's message. dbgateway.js turns it into one short line, says which errors are worth one more try (reads only),
 // and the Sentry report of two such pages (each with its own Ray ID and time) is the same text, so it is sent once.
 // Made-up pages and hosts only.
-import { dbErrorShort, isTransientDb, readRetry, dbReport, UNREACHABLE } from "./dbgateway.js";
+import { dbErrorShort, isTransientDb, readRetry, dbReport, UNREACHABLE, lookupPlan, lookupKey, warmUp, lookupRetryAfter, lookupTags } from "./dbgateway.js";
 import { cloudReporter } from "../_shared/sentry.ts";
 
 function assert(c: unknown, w: string) { if (!c) throw new Error(w); }
@@ -152,4 +152,62 @@ Deno.test("Sentry: gateway pages a few seconds apart (other Ray IDs, other 52x) 
   const v = String(ev.exception?.values?.[0]?.value || "");
   assert(v === UNREACHABLE, "the report's words are the fixed short line, kept whole by the scrubber: " + v);
   assert(ev.tags?.status === "522" && ev.tags?.db_code === "GW522" && ev.tags?.where === "device_lookup", "the status and code as tags: " + JSON.stringify(ev.tags));
+});
+
+// next-fix-lookup-timeout, round 2 (FINCOM-CLOUD-STAGING-E): a fresh copy whose outgoing connection takes 4 s to set up
+// (staging 30-Nov-2026 09:37 and 14:19). The node test lookupbudget_test.mjs covers the same under node, in more detail
+Deno.test("lookupKey: a fresh copy waits for its warm-up and makes one long try; post_ok and a warm copy as before", async () => {
+  const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej) => {
+    const t = setTimeout(res, ms);
+    signal?.addEventListener("abort", () => { clearTimeout(t); rej(signal.reason ?? new DOMException("Signal timed out.", "TimeoutError")); });
+  });
+  const as = async (ms: number, signal: AbortSignal, row: any) => {
+    try { await wait(ms, signal); return { data: row, error: null, status: 200 }; }
+    catch (e) { return { data: null, error: { message: `${(e as Error).name}: ${(e as Error).message}`, code: "" }, status: 0 }; }
+  };
+  const conn = (stall: number) => { const upAt = Date.now() + stall; let reads = 0;
+    return { get reads() { return reads; }, warm: () => wait(Math.max(0, upAt - Date.now())).then(() => ({ data: [], error: null })),
+      read: (row: any) => (s: AbortSignal) => { reads++; return as(Math.max(0, upAt - Date.now()) + 20, s, row); } }; };
+  // a beat: 200 after a 4 s stall, one request
+  let c = conn(4000), t0 = Date.now();
+  let r: any = await lookupKey(c.read({ id: "b" }), lookupPlan("beat", true), warmUp(c.warm));
+  let took = Date.now() - t0;
+  assert(r.data?.id === "b" && took < 4500 && c.reads === 1, "fresh beat, 4 s stall: the row in one request (" + took + " ms, " + c.reads + ")");
+  // post_ok: busy within 0.9 s
+  c = conn(4000); t0 = Date.now();
+  r = await lookupKey(c.read({ id: "p" }), lookupPlan("post_ok", true), warmUp(c.warm));
+  took = Date.now() - t0;
+  assert(!!r.error && took < 950, "fresh post_ok: busy within 0.9 s (" + took + " ms)");
+  // ledger progress (its bridge waits 5 s): within 3 s
+  c = conn(4000); t0 = Date.now();
+  r = await lookupKey(c.read({ id: "l" }), lookupPlan("ledger_progress", true), warmUp(c.warm));
+  took = Date.now() - t0;
+  assert(!!r.error && took < 3100, "fresh ledger_progress: busy within 3 s (" + took + " ms)");
+  // a forged or unknown kind: the 3 s default, never more
+  for (const k of ["nonsense", "__proto__", "constructor", "", null, undefined, 42, { kind: "beat" }]) {
+    assert(lookupPlan(k, true).budgetMs === 3000 && lookupPlan(k, false).budgetMs === 3000, "unknown kind " + String(k) + ": 3 s");
+  }
+  // a hung database on a fresh copy: busy within 4.5 s
+  t0 = Date.now();
+  r = await lookupKey((s: AbortSignal) => as(60000, s, null), lookupPlan("beat", true), warmUp(() => new Promise(() => {})));
+  took = Date.now() - t0;
+  assert(!!r.error && took < 4600, "hung, fresh: busy within 4.5 s (" + took + " ms)");
+  // a warm copy: cut at 2.2 s, the second try answers, within 3 s
+  let n = 0; t0 = Date.now();
+  r = await lookupKey((s: AbortSignal) => { n++; return as(n === 1 ? 10000 : 20, s, { id: "w" }); }, lookupPlan("beat", false), warmUp(() => new Promise(() => {})));
+  took = Date.now() - t0;
+  assert(r.data?.id === "w" && r.tries === 2 && took < 3000, "warm copy as round 1 (" + took + " ms)");
+  assert(lookupRetryAfter(true) === "5" && lookupRetryAfter(false) === "30", "Retry-After 5 fresh, 30 warm");
+  assert(lookupTags({ tries: 1, served: 0, ageMs: 10, warmDone: false }).warm_up === "pending", "the warm-up's state as a tag");
+});
+
+Deno.test("warmUp: never rejects, never throws, never logs", async () => {
+  const logged: string[] = []; const ce = console.error, cl = console.log;
+  console.error = console.log = (...a: unknown[]) => { logged.push(a.join(" ")); };
+  try {
+    const ws = [warmUp(() => Promise.reject(new Error("x"))), warmUp(() => { throw new Error("y"); }), warmUp(() => Promise.resolve({ error: { message: "z" } }))];
+    await Promise.all(ws.map((w) => w.promise));
+    assert(ws.every((w) => w.done && !w.ok), "done, not ok");
+  } finally { console.error = ce; console.log = cl; }
+  assert(logged.length === 0, "nothing logged");
 });

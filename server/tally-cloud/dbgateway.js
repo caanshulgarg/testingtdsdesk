@@ -117,14 +117,69 @@ export const LOOKUP_POST_OK = Object.freeze({ budgetMs: 900, tryMs: 800 });
 export const LOOKUP_OTHER = Object.freeze({ budgetMs: 3000, tryMs: 2200 });
 export const lookupBudget = (kind) => (kind === "post_ok" ? LOOKUP_POST_OK : LOOKUP_OTHER);
 
-// the Sentry tags of a lookup that failed: how many tries, and whether this copy of the function had answered a call
-// before (fresh: its first) and how long it had been running, so a fresh copy's slow start is told from a database that
-// does not answer. Code words only
+// the Sentry tags of a lookup that failed: how many tries, whether this copy of the function had answered a lookup
+// before (fresh: not yet) and how long it had been running, and whether its warm-up had finished, so a fresh copy's slow
+// start is told from a database that does not answer. Code words only
 export function lookupTags(o = {}) {
   const age = Number(o.ageMs) || 0;
   return {
     tries: String(Number(o.tries) || 0),
     isolate: (Number(o.served) || 0) > 0 ? "warm" : "fresh",
     isolate_age: age < 10000 ? "<10s" : age < 60000 ? "<60s" : ">=60s",
+    warm_up: o.warmDone === true ? "done" : "pending",
   };
 }
+
+// next-fix-lookup-timeout, round 2 (the review; staging 30-Nov-2026 09:37): a fresh copy's OUTGOING connection to the
+// database's REST endpoint took seconds to set up: its requests 1 and 2 failed (none of their lookups reached the
+// database), request 3, about 6 s after the copy started, was answered. So: (a) the copy opens that connection as it
+// starts (warmUp, index.ts: a tiny read through the same client the lookup uses); (b) until a lookup has been answered
+// on this copy, the lookup first waits for the warm-up (bounded) and then makes ONE long try rather than cutting it off
+// and starting a new request (which would throw the connection's set-up away); (c) the budget follows how long the
+// bridge waits for the call (bridge-go: post_ok 3 s, ledger progress 5 s, the beat, period heads and day stop 10 s, the
+// lease, fast measure and stock 15 s, hello 20 s, the rest 30-180 s).
+// The kind comes from a body nobody has authenticated yet: it only chooses between these budgets (a known name in a Set,
+// exactly), never more than 4.5 s, and decides nothing else about the call.
+const FRESH_LONG_KINDS = new Set([
+  "beat", "hello", "period_heads", "period_day_stop", "period_entries", "lease_take", "lease_release", "fast_measure", "stock",
+  "companies", "groups", "ledgers", "ledger_list", "ledger_changes", "days", "state", "own_key", "make_main", "posts_take",
+  "posts_update", "post_check", "recorder_lines", "renumber_list", "tieout_groups", "read_guard", "selfcheck", "employees",
+  "support",
+]);
+const PLAN_POST_OK = Object.freeze({ budgetMs: 900, tryMs: 800, awaitWarm: false });
+const PLAN_WARM = Object.freeze({ budgetMs: 3000, tryMs: 2200, awaitWarm: false });
+// a fresh copy: wait for the warm-up up to the budget less 250 ms, then one try with all that is left (one more only
+// after a quick error: minTryMs)
+const PLAN_FRESH = Object.freeze({ budgetMs: 3000, tryMs: 3000, awaitWarm: true, minTryMs: 1000 });
+const PLAN_FRESH_LONG = Object.freeze({ budgetMs: 4500, tryMs: 4500, awaitWarm: true, minTryMs: 1000 });
+export function lookupPlan(kind, fresh) {
+  if (kind === "post_ok") return PLAN_POST_OK;
+  if (!fresh) return PLAN_WARM;
+  return typeof kind === "string" && FRESH_LONG_KINDS.has(kind) ? PLAN_FRESH_LONG : PLAN_FRESH;
+}
+
+// the copy's warm-up: start() begins a tiny read; never throws, never rejects, never logs. {done, ok, promise}
+export function warmUp(start) {
+  const state = { done: false, ok: false, promise: null };
+  let p;
+  try { p = Promise.resolve(typeof start === "function" ? start() : undefined); } catch { p = Promise.resolve(); }
+  state.promise = p.then((r) => { state.ok = !!r && !r.error; }, () => {}).then(() => { state.done = true; });
+  return state;
+}
+
+// the lookup by its plan: on a fresh copy, the warm-up awaited first (at most the budget less 250 ms), then one try
+// with what is left; on a warm copy readRetry as round 1. The whole within plan.budgetMs; the answer as readRetry's
+export async function lookupKey(read, plan, warm, o = {}) {
+  const t0 = Date.now();
+  if (plan.awaitWarm && warm && warm.promise && !warm.done) {
+    let timer;
+    await Promise.race([warm.promise, new Promise((r) => { timer = setTimeout(r, Math.max(0, plan.budgetMs - 250)); })]);
+    clearTimeout(timer);
+  }
+  const left = Math.max(1, plan.budgetMs - (Date.now() - t0));
+  return await readRetry(read, { ...o, budgetMs: left, tryMs: Math.min(plan.tryMs, left), ...(plan.minTryMs ? { minTryMs: plan.minTryMs } : {}) });
+}
+
+// the Retry-After of the lookup's busy answer: a fresh copy's start-up stall is a one-off (5 s: the bridge's own first
+// wait); a warm copy that cannot read the key is a database in trouble (30 s, as before)
+export const lookupRetryAfter = (fresh) => (fresh ? "5" : "30");
