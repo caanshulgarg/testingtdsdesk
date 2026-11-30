@@ -2103,6 +2103,10 @@ func fetchVouchersByMasterAsk(tc *TC, company string, port int, date string, mid
 		}
 		if id := tagNum(v, "MASTERID"); id != "" && v != "" {
 			out[id] = v
+			// 2.5.22: a payroll entry kept with its employees' nets: its shape only (tags and counts, never a name or amount)
+			if sh := fastPayrollShape(v); sh != "" {
+				writeLog("Payroll entry kept (MasterID " + id + "): " + sh)
+			}
 		}
 	}
 	return out, nil

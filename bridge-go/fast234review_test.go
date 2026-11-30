@@ -290,6 +290,9 @@ func TestFast234KindsStrip(t *testing.T) {
 	}
 	files, _ := filepath.Glob(filepath.Join("testdata", "fast234kinds", "*", "*-object.xml.gz"))
 	ok := fastApprovedPaths()
+	for _, f := range liveKeepPayNet2522 {
+		ok[f] = true // 2.5.22: a pay slip's employees' nets (written by the strip itself, not the generic walk)
+	}
 	held, n := 0, 0
 	for _, f := range files {
 		vs := reVchBlock.FindAllString(gz(f), -1)

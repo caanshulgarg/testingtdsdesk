@@ -16,6 +16,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"html"
 	"math"
 	"regexp"
@@ -139,6 +140,21 @@ var liveKeepInv2512 = []string{
 // post-dated entry out of the totals until its date. Kept by the strip of FinComVoucherObject's answer (Tally sends the
 // whole voucher; its FETCHLIST is unchanged) and asked by FinComVoucherBatch's FETCH, at its end
 var liveKeepPost2519 = []string{"ISPOSTDATED"}
+
+// 2.5.22 (the owner's approval of 30-Nov-2026: "Yes, it should keep net amount"): a payroll entry's net per employee.
+// Tally keeps a pay slip's pay heads under each employee (CATEGORYENTRY.LIST > EMPLOYEEENTRIES.LIST >
+// PAYHEADALLOCATIONS.LIST) and each employee's net as the AMOUNT of that employee's EMPLOYEEENTRIES.LIST (minus: what
+// the pay heads come to). The strip writes the pay heads as ledger lines (their totals, each employee as a cost centre)
+// and, before 2.5.22, dropped the employees' nets. Where Tally keeps no ledger line for the payable (the entry's party,
+// PARTYLEDGERNAME, takes the net), the kept entry was the pay heads alone and did not total zero. Kept now, only in an
+// entry whose pay heads the strip writes as lines: the cost category, and per employee the name and the net exactly as
+// Tally gives them (one CATEGORYENTRY.LIST of EMPLOYEEENTRIES.LIST, no pay heads under them: those are the lines). When
+// the lines then do not total zero and the employees' nets are exactly what is missing, the party takes the net as a
+// ledger line of its own (as FinCom's Day Book reader, parse.js, does for such an entry). Nothing else of an employee
+// (no PAN, bank, address, attendance). Kept by the strip only, from the answer Tally already gives: NO request changes
+// (FinComVoucherObject's FETCHLIST and FinComVoucherBatch's FETCH, which already names these three, are unchanged).
+// Not part of fastApprovedPaths: the strip writes them itself, never through the generic field walk
+var liveKeepPayNet2522 = []string{"CATEGORYENTRY.CATEGORY", "CATEGORYENTRY.EMPLOYEEENTRIES.EMPLOYEENAME", "CATEGORYENTRY.EMPLOYEEENTRIES.AMOUNT"}
 
 // never kept, whatever list approves (the owner's decision of 12-Oct-2026, items 3 and 5)
 var fastNeverPay244 = map[string]bool{"ALLLEDGERENTRIES.BANKALLOCATIONS.ACCOUNTNUMBER": true, "ALLLEDGERENTRIES.BANKALLOCATIONS.IFSCODE": true,
@@ -424,6 +440,11 @@ func fastStrip(v string, hold bool) (string, string) {
 	var heads []*payHead
 	byHead := map[string]*payHead{}
 	payBad := false
+	// 2.5.22: each employee's net as Tally gives it (liveKeepPayNet2522)
+	type payEmp struct{ cat, name, amt string }
+	var emps []payEmp
+	netBad := false
+	netSum := 0.0
 	childText := func(e *fastEl, name string) string {
 		for _, q := range e.kids {
 			if q.name == name {
@@ -439,6 +460,23 @@ func fastStrip(v string, hold bool) (string, string) {
 			cat = childText(e, "CATEGORY")
 		case "EMPLOYEEENTRIES.LIST":
 			emp = childText(e, "EMPLOYEENAME")
+			a := ""
+			for _, q := range e.kids {
+				if q.name == "AMOUNT" && !q.hasKids {
+					a = q.text
+					break
+				}
+			}
+			if t := strings.TrimSpace(a); t != "" {
+				if v, err := strconv.ParseFloat(strings.ReplaceAll(t, ",", ""), 64); err == nil {
+					netSum += v
+				} else {
+					netBad = true
+				}
+			}
+			if strings.TrimSpace(emp) != "" && strings.TrimSpace(a) != "" {
+				emps = append(emps, payEmp{strings.TrimSpace(cat), emp, a})
+			}
 		}
 		if e.name == "PAYHEADALLOCATIONS.LIST" {
 			var n, pos, a string
@@ -526,11 +564,15 @@ func fastStrip(v string, hold bool) (string, string) {
 		b.WriteString(" " + a[1] + `="` + a[2] + `"`)
 	}
 	b.WriteString(">")
+	wrote := 0      // 2.5.22: the pay heads written here as ledger lines
+	linesSum := 0.0 // 2.5.22: and what they come to
 	if payOK {
 		for _, h := range heads {
 			if have[strings.ToLower(strings.TrimSpace(html.UnescapeString(h.name)))] || h.amt > -0.005 && h.amt < 0.005 {
 				continue
 			}
+			wrote++
+			linesSum += math.Round(h.amt*100) / 100
 			b.WriteString("<ALLLEDGERENTRIES.LIST><LEDGERNAME>" + h.name + "</LEDGERNAME>")
 			if h.pos != "" {
 				b.WriteString("<ISDEEMEDPOSITIVE>" + h.pos + "</ISDEEMEDPOSITIVE>")
@@ -547,12 +589,31 @@ func fastStrip(v string, hold bool) (string, string) {
 			b.WriteString("</ALLLEDGERENTRIES.LIST>")
 		}
 	}
+	// 2.5.22: the employees' nets, only beside pay heads written here (an entry whose pay heads are all ledger lines of its
+	// own already, a group's answer among them, strips exactly as in 2.5.21: FinComVoucherBatch's gate is unchanged)
+	keepNets := wrote > 0 && !netBad && len(emps) > 0
+	if keepNets && !withItems {
+		fastPayParty(&b, root, hasAll, have, childText, linesSum, netSum)
+	}
 	for _, k := range root.kids {
 		name := k.name
 		if name == "LEDGERENTRIES.LIST" && !hasAll {
 			name = "ALLLEDGERENTRIES.LIST"
 		}
 		fastEmit(&b, k, name, "", ok)
+	}
+	if keepNets {
+		for i := 0; i < len(emps); {
+			cat := emps[i].cat
+			b.WriteString("<CATEGORYENTRY.LIST>")
+			if cat != "" {
+				b.WriteString("<CATEGORY>" + cat + "</CATEGORY>")
+			}
+			for ; i < len(emps) && emps[i].cat == cat; i++ {
+				b.WriteString("<EMPLOYEEENTRIES.LIST><EMPLOYEENAME>" + emps[i].name + "</EMPLOYEENAME><AMOUNT>" + emps[i].amt + "</AMOUNT></EMPLOYEEENTRIES.LIST>")
+			}
+			b.WriteString("</CATEGORYENTRY.LIST>")
+		}
 	}
 	if !withItems {
 		fastVoucherModeItems(&b, root, hasAll, childText)
@@ -603,6 +664,87 @@ func fastVoucherModeItems(b *strings.Builder, root *fastEl, hasAll bool, childTe
 			b.WriteString("</ACCOUNTINGALLOCATIONS.LIST></ALLINVENTORYENTRIES.LIST>")
 		}
 	}
+}
+
+// 2.5.22: a pay slip whose payable Tally keeps as the entry's party only (PARTYLEDGERNAME, no ledger line of it): the
+// party's line, the employees' nets (what the pay heads come to) the other way, so the kept entry totals zero as Tally's
+// does. Written only when the lines kept (the pay heads written by the strip and the entry's own ledger lines) do not
+// total zero and the employees' nets are exactly what they come to, to the paisa; the party named, not a line already,
+// and every ledger line's amount readable. Anything else: nothing written (the entry strips as in 2.5.21)
+func fastPayParty(b *strings.Builder, root *fastEl, hasAll bool, have map[string]bool, childText func(*fastEl, string) string, linesSum, netSum float64) {
+	party := strings.TrimSpace(childText(root, "PARTYLEDGERNAME"))
+	if party == "" || have[strings.ToLower(html.UnescapeString(party))] {
+		return
+	}
+	sum := linesSum
+	for _, k := range root.kids {
+		if k.name != "ALLLEDGERENTRIES.LIST" && !(k.name == "LEDGERENTRIES.LIST" && !hasAll) {
+			continue
+		}
+		if strings.TrimSpace(childText(k, "LEDGERNAME")) == "" {
+			continue
+		}
+		a := strings.TrimSpace(childText(k, "AMOUNT"))
+		if a == "" {
+			continue
+		}
+		v, err := strconv.ParseFloat(strings.ReplaceAll(a, ",", ""), 64)
+		if err != nil {
+			return
+		}
+		sum += math.Round(v*100) / 100
+	}
+	sum, net := math.Round(sum*100)/100, math.Round(netSum*100)/100
+	if math.Abs(sum) < 0.005 || math.Abs(sum-net) >= 0.005 {
+		return
+	}
+	pos := "No"
+	if -net < 0 {
+		pos = "Yes"
+	}
+	b.WriteString("<ALLLEDGERENTRIES.LIST><LEDGERNAME>" + party + "</LEDGERNAME><ISDEEMEDPOSITIVE>" + pos + "</ISDEEMEDPOSITIVE><AMOUNT>" +
+		strconv.FormatFloat(-net+0, 'f', 2, 64) + "</AMOUNT></ALLLEDGERENTRIES.LIST>")
+}
+
+// 2.5.22: a kept payroll entry's shape for the log (support): its lists by tag and count, whether its lines total zero;
+// never a name or an amount. "" for an entry that keeps no employee's net
+func fastPayrollShape(v string) string {
+	if !strings.Contains(v, "<EMPLOYEEENTRIES.LIST>") {
+		return ""
+	}
+	root := fastTree(v)
+	if root == nil {
+		return ""
+	}
+	lines, cats, emps, party := 0, 0, 0, 0
+	sum := 0.0
+	for _, k := range root.kids {
+		switch k.name {
+		case "ALLLEDGERENTRIES.LIST":
+			lines++
+			for _, q := range k.kids {
+				if q.name == "AMOUNT" && !q.hasKids {
+					f, _ := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(q.text), ",", ""), 64)
+					sum += math.Round(f*100) / 100
+					break
+				}
+			}
+		case "CATEGORYENTRY.LIST":
+			cats++
+			for _, q := range k.kids {
+				if q.name == "EMPLOYEEENTRIES.LIST" {
+					emps++
+				}
+			}
+		case "PARTYLEDGERNAME":
+			party++
+		}
+	}
+	zero := "yes"
+	if math.Abs(math.Round(sum*100)/100) >= 0.005 {
+		zero = "no"
+	}
+	return fmt.Sprintf("ALLLEDGERENTRIES.LIST %d, CATEGORYENTRY.LIST %d, EMPLOYEEENTRIES.LIST %d, PARTYLEDGERNAME %d; lines total zero: %s", lines, cats, emps, party, zero)
 }
 
 // 2.5.12: the entry has an item of its own (an ALLINVENTORYENTRIES list naming a stock item)

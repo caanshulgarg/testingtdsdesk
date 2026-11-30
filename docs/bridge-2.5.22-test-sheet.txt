@@ -27,3 +27,8 @@ heartbeat's body in the bridge's log folder (the last beat, or FinCom's staging 
     Add-ons) and alter an entry: the entry is gone at the next beat.
  5. No new request: with Tally open and idle, the bridge's log shows the same requests per 10 minutes as 2.5.21 (the
     company list and FinComCompany); none while typing in Tally.
+ 6. A payroll entry keeps each employee's net.
+    Check: in ZZ TEST post a made-up Payroll voucher (Payroll Autofill, 3 made-up employees, one with a net of zero)
+    and let the bridge read it. You should see: in FinCom the entry's lines total zero (no "do not add up to zero"
+    note); the bridge's log has one "Payroll entry kept" line with tag names and counts only (no employee name, no
+    amount).

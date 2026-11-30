@@ -58,8 +58,21 @@ existing pace (postings first, the typing gate, the 2 s stop, dayRetry).
    the bands start at 1, join with no hole and every head falls inside one; without them a bands list counts as
    partial and nothing is deleted. No request added or changed.
 
+8. **A payroll entry keeps each employee's net** (the owner's approval of 30-Nov-2026: "Yes, it should keep net
+   amount"). Tally keeps a pay slip's pay heads under each employee (CATEGORYENTRY.LIST > EMPLOYEEENTRIES.LIST >
+   PAYHEADALLOCATIONS.LIST) and each employee's net as that EMPLOYEEENTRIES.LIST's AMOUNT. The strip wrote the pay
+   heads as ledger lines and dropped the nets; where Tally keeps the payable only as the entry's party
+   (PARTYLEDGERNAME, no ledger line of it), the kept entry was the pay heads alone and did not total zero. Now, in an
+   entry whose pay heads the strip writes as lines, it also keeps the cost category and, per employee, the name and
+   the net exactly as Tally gives them (no pay heads under them, no PAN, bank or address); and when the lines do not
+   total zero and the nets are exactly what is missing, to the paisa, the party takes the net as a ledger line (as
+   FinCom's Day Book reader already does). An entry whose pay heads are all ledger lines already (a group's answer
+   among them) and every other entry strip exactly as in 2.5.21. One log line per payroll entry kept says its shape
+   only (tags and counts, never a name or an amount). FinCom's reader (parse.js) is unchanged: it reads the party's
+   line as any line and leaves the nets aside (tests/run_parse_payroll_net.mjs). No request added or changed.
+
 ## Tests
 
 tell2522_test.go (TestTell2522SkipCodes, TestTell2522NamesOnlyFromFinCom, TestTell2522SkipPrecedence,
-TestTell2522AddonSilent, TestTell2522BeatMakesNoTallyRequest, TestTell2522NoUploadAsk); bands2522_test.go (TestBands2522SentWithTheDaysList, TestBands2522Body); r2522version_test.go; TestAllowListUnchanged unchanged.
+TestTell2522AddonSilent, TestTell2522BeatMakesNoTallyRequest, TestTell2522NoUploadAsk); bands2522_test.go (TestBands2522SentWithTheDaysList, TestBands2522Body); r2522version_test.go; TestAllowListUnchanged unchanged; paynet2522_test.go (TestPayNet2522*) and tests/run_parse_payroll_net.mjs.
 The paper test sheet: docs/bridge-2.5.22-test-sheet.txt.
