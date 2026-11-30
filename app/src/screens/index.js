@@ -1,20 +1,21 @@
 // The screens already in React, by the name the old screens use to place them (<div data-react="Name" data-…>).
-// Stability batch 2: the screens of the first open (Today, Clients, the Overview, Purchase and its review, the reading
-// cards) are in the app's own file; the others in files of their own, fetched when needed (lazy.js)
+// Stability batch 2: the screens of the first open (Today, Clients, the Overview, the reading cards) are in the app's own
+// file; the others in files of their own, fetched when needed (lazy.js). next-first-file-room: Purchase and its review
+// (Purchase.jsx) too, the first of them fetched once the first page is drawn
 import { lazyModule } from "./lazy.js";
 import Today from "./Today.jsx";
 import InboxAll from "./InboxAll.jsx";
 import Clients from "./Clients.jsx";
 import Collect from "./Collect.jsx";
-import Invoices from "./Invoices.jsx";
-import BillDetail from "./Bill.jsx";
-import { ReviewTable, ActionBar, Drawer } from "./Review.jsx";
 import Dash from "./Dash.jsx";
 import DocqPanel from "../parts/Docq.jsx";
 import Unsorted from "../parts/Unsorted.jsx";
 import UploadBlock from "../parts/UploadBlock.jsx";
 import { Jobs, ReadingCheck, UploadOptions, Working } from "../parts/Reading.jsx";
 
+// (first in the list: preloadScreens fetches the files in this order)
+const purchase = lazyModule(() => import("./Purchase.jsx"));
+const Invoices = purchase("Invoices"), BillDetail = purchase("BillDetail"), ReviewTable = purchase("ReviewTable"), ActionBar = purchase("ActionBar"), Drawer = purchase("Drawer");
 const books = lazyModule(() => import("./Books.jsx")), gst = lazyModule(() => import("./Gst.jsx")), tally = lazyModule(() => import("./Tally.jsx"));
 const settings = lazyModule(() => import("./Settings.jsx")), bank = lazyModule(() => import("./Bank.jsx")), sales = lazyModule(() => import("./Sales.jsx"));
 const post = lazyModule(() => import("./Post.jsx")), help = lazyModule(() => import("./Help.jsx")), txn = lazyModule(() => import("./Txn.jsx"));
