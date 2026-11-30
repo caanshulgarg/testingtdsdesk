@@ -21,6 +21,7 @@ import { press, busyOf, lockOf, Said, useSaid, errWords } from "./TallyBtn.jsx";
 import { ackSnap } from "../lib/pickAck.js";   // bridge 2.5.10: what the bridge said of it
 import { localOpen, mineState, untoldWords } from "../lib/ownBridge.js";   // next-fix-mastersread: open in this user's own Tally
 import { troubleOf } from "../lib/tallySimple.js";   // next-fix-mastersread: the book's trouble, said one way
+import { nowOf, nowOn, nowWatch, mastersNow, entriesNow } from "../lib/tallyNow.js";   // next-tally-progress-always: the cloud's one progress (224)
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ist = (ms) => new Date(ms + 5.5 * 3600e3);
@@ -72,6 +73,11 @@ export const cloudAskState = () => ({ run: Q.run, wait: Q.wait.length });
 export function cloudProg(cid, company) {
   const bk = ledBook(cid); if (!bk || !bk.book || typeof TCloud !== "object" || !TCloud.rpc) return null;
   const k = LP[cid] && LP[cid].book === bk.book ? LP[cid] : (LP[cid] = { book: bk.book, at: 0, v: null, busy: false });
+  // (next-tally-progress-always: FinCom's cloud's one progress of every book, migration 224, when the cloud has it: no
+  // call of its own)
+  const nw = nowOf(bk.book);
+  // (review 2: the cloud's own word decides "reading": a round finished without a progress row is not read again here)
+  if (nw && nw.masters) { k.v = nw.masters; const r = liveOf(k.v, bk); return r && r.st === "reading" && nw.masters.live === false ? null : r; }
   const v = k.v, t = v ? Date.parse(v.at) || 0 : 0, going = !!v && !v.done && Date.now() - t < FRESH_MS;
   // (a company open nowhere is not being read: nothing asked; what was read stays)
   // (next-fix-mastersread, the owner: "it is in the dark": every 3 s while a read runs; every 20 s otherwise, as before)
@@ -151,6 +157,10 @@ export function mastersOf(cid, company) {
   const of = x && x.prog ? Number(x.prog.of) || 0 : 0, read = x && x.prog ? Math.min(Number(x.prog.read) || 0, of || Infinity) : 0;
   const kw = company ? keepWaitOf(company) : "";
   const base = { n: nKnown ? n : null, g: g == null ? null : g, at, held };
+  // next-tally-progress-always (the owner: "no progress bar shows at all"): FinCom's cloud says the masters are being read
+  // (by any way: pressed here or anywhere, the bridge's own check or nightly run, Import ledgers): reading, with its bar
+  const nw = mastersNow(nowOf(bk.book));
+  if (nw) return Object.assign(base, { st: "reading", live: true, read: nw.read, of: nw.of, pct: nw.pct == null ? 0 : nw.pct, words: nw.words });
   if (running) {
     // (next-fix-mastersread: the bridge's own count in FinCom's cloud, when the press has none yet: reading, not waiting)
     const lq = read > 0 ? null : cloudProg(cid, company);
@@ -169,9 +179,10 @@ export function mastersOf(cid, company) {
   // (review S1: a failed read is said only while FinCom holds no masters; over held masters the line stays Up to date)
   if (rw && rw.phase === "why" && !held) return Object.assign(base, { st: "why", empty: !!(x && x.empty), words: "Not read: " + rw.text.replace(/^Not updated:\s*/, "") });
   if (x && (x.err || x.late) && !held) return Object.assign(base, { st: "why", empty: !!x.empty, words: "Not read: " + (x.err || x.why || "no answer from Tally in 3 minutes") });
-  // next-masters-progress: a read nobody pressed here (FinCom's cloud's count), or one that ended with nothing; a read
-  // pressed here keeps its own state (x) and words
-  const lp = x ? null : cloudProg(cid, company);
+  // next-masters-progress: a read nobody pressed here (FinCom's cloud's count), or one that ended with nothing
+  // (next-tally-progress-always: also once a read pressed here has ended; before, a tab where Update from Tally had been
+  // pressed once never showed the bridge's own reads again)
+  const lp = cloudProg(cid, company);
   if (lp && lp.st === "reading") return Object.assign(base, { st: "reading", live: true, read: lp.read, of: lp.of, pct: lp.of > 0 ? Math.min(99, Math.round((lp.read * 100) / lp.of)) : 0, words: readingWords(lp.read, lp.of) });
   // next-fix-mastersread: no masters held and the bridge's last read of them failed: its reason (Tally's own words)
   const tr = held ? "" : troubleOf(bk);
@@ -202,6 +213,21 @@ export function entriesOf(cid, ms, last) {
     const word = st === "after" ? "After masters" : st === "going" ? "Bringing" : st === "paused" ? "Paused" : "Stopped";
     return { st, p, b, pct: pctOf(p), mastersFirst: st === "after" && !!ms && ms.st !== "reading", words: word + (xy ? " · " + xy : p.counting ? " · counting the year in Tally" : ""),
       sub: [partWords(p), p.state === "going" && Number(p.etaMin) > 0 ? etaWords(p.etaMin) + " left" : "", p.state === "going" && Number(p.rate) > 0 ? nf(p.rate) + " entries a minute" : ""].filter(Boolean).join(" · ") };
+  }
+  // next-tally-progress-always: FinCom's cloud's one progress (migration 224): the days being brought by any way (FinCom's
+  // own day import, Bring missing days, the checks; Bring books above), and the day up to which its copy is complete;
+  // "Last updated" is when FinCom last brought a day of the book (never an entry's own time). A cloud without 224: the
+  // lines below, as before
+  const x = nowOf((b && b.book) || bk.book || (ledBook(cid) || {}).book);
+  if (x) {
+    const en = entriesNow(x), up = String(x.upTo || "").replace(/-/g, ""), sub = x.upAt ? "Last updated " + whenIn(x.upAt) : "";
+    if (en) return { st: "going", run: "days", p: null, b, pct: en.pct == null ? 0 : en.pct, indet: en.pct == null, words: "Bringing · " + en.words, sub: en.words };
+    if (/^\d{8}$/.test(up)) {
+      const behind = daysBetween(up, t8);
+      return { st: behind <= 1 ? "uptodate" : "behind", now: true, date: day8w(up), days: behind, p: p && p.done ? p : null, b, pct: behind <= 1 ? 100 : 0, words: "Updated up to " + day8w(up), sub };
+    }
+    // (entries in FinCom, but not one unbroken run from the year's start yet: never "Not brought yet")
+    if (x.upAt && !(p && p.done)) return { st: "behind", now: true, days: 0, p: null, b, pct: 0, words: "Not complete yet", sub };
   }
   if (p && p.done) return { st: "done", p, b, pct: 100, words: "✓ " + partWords(p) + " in FinCom", sub: last ? "last " + hhmm(last) : "" };
   if (/^\d{8}$/.test(to) && daybookHeld(cid)) {
@@ -278,13 +304,17 @@ export function catchupOf(cid, company) {
   return catchupWords(k.v);
 }
 export function EntriesCell({ row }) {
-  const ms = mastersOf(row.cid, row.company), e = entriesOf(row.cid, ms, row.last), p = e.p, cu = catchupOf(row.cid, row.company);
+  // (next-tally-progress-always: with FinCom's cloud's one progress, its bar says the days; the old line is not said too)
+  const ms = mastersOf(row.cid, row.company), e = entriesOf(row.cid, ms, row.last), p = e.p, cu = nowOn() || e.run ? "" : catchupOf(row.cid, row.company);
   const xy = p && Number(p.y) ? nf(Math.min(Number(p.x || 0), Number(p.y))) + " of " + nf(p.y) : p && p.counting ? "counting the year in Tally" : "";
   let head, sub = "", cls = "";
-  if (e.st === "behind") { head = e.words; cls = " warn"; sub = e.sub; }
+  // (with 224, the owner's plain words: "Updated up to <date>", when FinCom last brought a day under it; no warning colour)
+  if (e.st === "behind") { head = e.words; cls = e.now ? "" : " warn"; sub = e.sub; }
+  else if (e.run === "days") { head = "Reading from Tally now"; cls = " read"; sub = e.sub; }
   else if (e.st === "after" || e.st === "going") { head = e.st === "after" ? "Next, after masters" : "Bringing now"; cls = e.st === "going" ? " read" : " muted";
     sub = e.mastersFirst ? "Starts once the masters are in" : [xy, p.state === "going" && Number(p.etaMin) > 0 ? etaWords(p.etaMin) : ""].filter(Boolean).join(" · "); }
   else if (e.st === "paused" || e.st === "stopped") { head = e.st === "paused" ? "Paused" : "Stopped"; cls = " warn"; sub = [partWords(p), xy].filter(Boolean).join(" · "); }
+  else if (e.st === "uptodate" && e.now) { head = "✓ " + e.words; cls = " ok"; sub = e.sub; }
   else if (e.st === "uptodate") { head = "✓ Up to date"; cls = " ok"; sub = row.last ? "Last entry " + whenIn(row.last) : ""; }
   else if (e.st === "done") { head = e.words; cls = " ok"; sub = row.last ? "Last entry " + whenIn(row.last) : ""; }
   else { head = "Not brought yet"; cls = " muted"; sub = ms.st !== "done" ? "Comes after masters" : ""; }
@@ -293,7 +323,9 @@ export function EntriesCell({ row }) {
   const wait = p && !p.done && e.st !== "after" ? whyWords(p, e.b) : "";
   let as; [head, cls, as] = known(head, cls, ["light", "sum"]); if (as) sub = [sub, as].filter(Boolean).join(" · ");
   return <div className="tpg-cell" data-tpg-entries={e.st} data-tpg-stale={as ? "" : undefined}>
-    <span className={"tpg-words" + cls} data-tpg-ew="">{head}</span>
+    {/* (a date never broken over two lines: "12-" / "Oct-2026") */}
+    <span className={"tpg-words" + cls} data-tpg-ew="">{e.date && head.includes(e.date) ? <>{head.slice(0, head.indexOf(e.date))}<span className="tpg-date" style={{ whiteSpace: "nowrap" }}>{e.date}</span>{head.slice(head.indexOf(e.date) + e.date.length)}</> : head}</span>
+    {e.run === "days" && <Bar pct={e.indet ? null : e.pct} kind="read" label={"Entries of " + row.client} />}
     {p && !p.done && (e.st === "going" || (e.st === "after" && !e.mastersFirst) || e.st === "paused") && <Bar pct={e.pct} kind={e.st === "going" ? "read" : "wait"} label={"Entries of " + row.client} />}
     {sub && <span className="tpg-sub" data-tpg-es="">{sub}</span>}
     {cu && <span className="tpg-sub" data-tpg-catchup="" role="status">{cu}</span>}
@@ -440,3 +472,5 @@ export function History({ row }) {
 // review S7: the Tally page's rows (lib/tallySimple.js, in the main bundle) read the Masters state through this, never
 // importing this part
 if (typeof globalThis === "object") globalThis.FCMastersOf = mastersOf;
+// next-tally-progress-always (review A2): a row drawn again only when its own book's answer from FinCom's cloud changed
+export { nowWatch };

@@ -244,30 +244,30 @@ def main():
         ok(mains(ORBIT) == ["turnon"] and txt(R(ORBIT) + " [data-tpt-main]") == "Turn on for this computer" and n(R(ORBIT) + " [data-tpt-note]") == 0,
            "3 (Fingate, review). reading older entries off, an owner: Turn on for this computer is the button (%s | %s)" % (mains(ORBIT), txt(R(ORBIT) + " .tpt-act")))
         more(ORBIT); pg.click(L(ORBIT) + " [data-tpt-details]"); pg.wait_for_timeout(600)
-        ok(n(L(ORBIT) + ' [data-tsm-col="do"] [data-tsm-act="upload"]') == 1 and n(L(ORBIT) + " [data-tpt-daybook]") == 1,
-           "3 (Fingate, review). the upload still there for an owner: in Answers, Upload a Day Book file under More (%s)" % txt(L(ORBIT) + ' [data-tsm-col="do"]'))
+        # Tally tell (the owner, 24-Nov-2026): the Day Book is never asked for; a file can still be uploaded from More
+        ok(n(L(ORBIT) + ' [data-tsm-col="do"] [data-tsm-act="upload"]') == 0 and n(L(ORBIT) + " [data-tpt-daybook]") == 1,
+           "3 (Fingate, review). no upload asked in Answers; Upload a Day Book file stays under More (%s)" % txt(L(ORBIT) + ' [data-tsm-col="do"]'))
         pg.click(R(ORBIT) + " [data-tpt-open]"); pg.wait_for_timeout(300)
         pg.click(R(ORBIT) + ' [data-tpt-main="turnon"]'); pg.wait_for_timeout(800)
         to = calls("tally_device_period_fetch")
         ok(to and to[-1][1].get("p_on") is True and to[-1][1].get("p_device"), "3 (Fingate, review). Turn on for this computer: tally_device_period_fetch, on (%s)" % to)
         E("(c) => { (window.__sum.find(x => x.client === c) || {devices: []}).devices.forEach(d => { d.fetchOn = false; }); S.account.me.role = 'staff'; if (window.tfxRefresh) window.tfxRefresh(); render(); }", cid(ORBIT)); pg.wait_for_timeout(1500)
-        ok(mains(ORBIT) == ["upload"] and txt(R(ORBIT) + " [data-tpt-main]") == "Upload Day Book"
-           and txt(R(ORBIT) + " [data-tpt-note]") == "Reading older entries is off for the computer that has this company: an owner can turn it on",
-           "3 (Fingate, review). not an owner: Upload Day Book, and the note that an owner can turn reading on (%s)" % txt(R(ORBIT) + " .tpt-act"))
+        ok("upload" not in mains(ORBIT) and txt(R(ORBIT) + " [data-tpt-note]") == "Reading older entries is off for the computer that has this company: an owner can turn it on",
+           "3 (Fingate, review). not an owner: no upload asked, the note that an owner can turn reading on (%s)" % txt(R(ORBIT) + " .tpt-act"))
         E("(c) => { S.account.me.role = 'owner'; (window.__sum.find(x => x.client === c) || {}).devices = []; if (window.tfxRefresh) window.tfxRefresh(); render(); }", cid(ORBIT)); pg.wait_for_timeout(1500)
-        ok(mains(ORBIT) == ["upload"] and txt(R(ORBIT) + " [data-tpt-main]") == "Upload Day Book" and n(R(ORBIT) + " [data-tpt-note]") == 0,
-           "3 (Fingate, review). no computer has the company: Upload Day Book is the button, never Bring books (%s)" % txt(R(ORBIT) + " .tpt-act"))
+        ok("upload" not in mains(ORBIT) and n(R(ORBIT) + " [data-tpt-note]") == 0,
+           "3 (Fingate, review). no computer has the company: no upload asked (%s)" % txt(R(ORBIT) + " .tpt-act"))
         # (review) held lines and a held day: the upload is the button even with the company open on a live bridge
         E("""(c) => { (window.__sum.find(x => x.client === c) || {}).devices = window.__orbDevs; window.__ah0 = {heldFor: AlertHub.heldFor, heldDay: AlertHub.heldDay}; window.__nk0 = Rec.needKind; const d = new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10);
           AlertHub.heldFor = (ids) => ids.includes(c) ? [{cid: c, day: d, kind: 'daybook'}] : []; AlertHub.heldDay = (l) => l.day; Rec.needKind = (l) => l.kind || '';
           if (window.tfxRefresh) window.tfxRefresh(); render(); }""", cid(ORBIT)); pg.wait_for_timeout(1500)
-        ok(mains(ORBIT) == ["upload"] and txt(R(ORBIT) + " [data-tpt-main]") == "Upload Day Book" and "Upload that day" in txt(R(ORBIT) + " .tpt-st"),
-           "3 (Fingate, review). a held day, the company open on a live bridge: Upload Day Book is the button (%s | %s)" % (mains(ORBIT), txt(R(ORBIT) + " .tpt-st")))
+        ok("upload" not in mains(ORBIT) and "FinCom asks again by itself" in txt(R(ORBIT) + " .tpt-st"),
+           "3 (Fingate, review). a held day, the company open on a live bridge: FinCom asks again by itself, no upload (%s | %s)" % (mains(ORBIT), txt(R(ORBIT) + " .tpt-st")))
         # (review) the held day's note stays in view while a read runs (Update from Tally pressed: the run's words)
         E("""(c) => { S.tcoSync = S.tcoSync || {}; S.tcoSync[c] = {at: Date.now(), via: 'bridge', company: 'ORBIT SPACE', prog: {read: 40, of: 438}}; }""", cid(ORBIT))
         E("(c) => { if (window.FCRunState) window.FCRunState[c] = {at: S.tcoSync[c].at}; render(); }", cid(ORBIT)); pg.wait_for_timeout(1200)
         hs = [txt(R(ORBIT) + " [data-tpt-state]"), txt(R(ORBIT) + " [data-tpt-held]")]
-        ok(hs[0] in ("Updating", "Waiting for Tally") and hs[1] == "Tally could not send these entries. Upload that day’s Day Book.",
+        ok(hs[0] in ("Updating", "Waiting for Tally") and hs[1] == "Tally did not send these entries yet. FinCom asks again by itself.",
            "3 (review). a read running: the held day's note stays (%s)" % hs)
         E("""(c) => { Object.assign(AlertHub, window.__ah0); Rec.needKind = window.__nk0; delete S.tcoSync[c]; if (window.FCRunState) delete window.FCRunState[c];
           Rec.gapFor = window.__gapWas; TCloud.st[c].books = window.__orbBooks; (window.__sum.find(x => x.client === c) || {}).devices = window.__orbDevs;
@@ -324,10 +324,24 @@ def main():
         ok(E("(s) => { const r = document.querySelector(s); return !!r && getComputedStyle(r).display === 'grid'; }", R(ORBIT)) and n(R(ORBIT) + " .tpt-masters") == 1, "4. a row is a stacked card, with Masters and Entries")
         ok(E("(s) => { const a = document.querySelector(s + ' .tpt-client'), b = document.querySelector(s + ' .tpt-masters'); return !!a && !!b && b.getBoundingClientRect().top >= a.getBoundingClientRect().bottom - 1; }", R(ORBIT)), "4. Masters under the client, not beside it")
         ok(n(L(KES)) == 1 and E("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.right <= 390 && r.left >= 0; }", L(KES)), "4. the light row a part of the card, inside the screen")
-        hs = E("() => [...document.querySelectorAll('#app [data-tsm-table] [data-tpt-main]')].map(b => Math.round(b.getBoundingClientRect().height))")
-        ok(hs and min(hs) >= 44, "4. each main button at least 44 px (%s)" % hs)
         if SHOTS: os.makedirs(SHOTS, exist_ok=True); pg.wait_for_timeout(400); pg.screenshot(path=os.path.join(SHOTS, "tally-progress-phone.png"), full_page=True)
         pg.set_viewport_size({"width": 1440, "height": 900})
+        # (the compact layout of 16-Nov-2026, styles/dense.css: 32 px with a mouse, 44 px on a touch screen; review A6: a
+        # real touch phone, 390 px, measured)
+        tc = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2)
+        p3 = tc.new_page(); p3.on("pageerror", lambda e: errors.append(str(e)))
+        p3.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(LATEST)))
+        p3.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+        p3.goto("http://localhost:%d/" % PORT); p3.wait_for_timeout(2500)
+        p3.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); p3.wait_for_timeout(800)
+        o3 = T.dev(5, "NW145", "made-up-o3", tally="open", opened=(ORB,), version="2.5.5", rec=(ORB,), beat={"bridgePort": 9101, "windowsUser": "NW145\\made-up-o3"}, ports=[up])
+        p3.evaluate(T.SETUP, [[o3], [{"company": ORB, "client_id": "NAME:" + ORBIT, "device_id": o3["id"], "gstin": "", "last_seen": "ago:0.5"}], [], "owner", [ORBIT], True, {ORBIT: T.book(ORBIT)}])
+        try: p3.wait_for_selector("#app [data-tsm-table] [data-tpt-main]", timeout=10000)
+        except Exception: pass
+        p3.wait_for_timeout(800)
+        th = p3.evaluate("() => [matchMedia('(pointer: coarse)').matches, [...document.querySelectorAll('#app [data-tsm-table] [data-tpt-main]')].map(b => Math.round(b.getBoundingClientRect().height))]")
+        ok(th[0] and th[1] and min(th[1]) >= 44, "4 (A6). a touch phone at 390 px: each main button at least 44 px (coarse %s, %s)" % (th[0], th[1]))
+        tc.close()
         print("== 5 (the owner's Mac: 'showing blank'). No bridge on this computer: the page draws within 1 s, from the cloud")
         for mode in ("unreachable", "never answers"):
             p2 = br.new_page(viewport={"width": 1440, "height": 900}); p2.on("pageerror", lambda e: errors.append(str(e)))

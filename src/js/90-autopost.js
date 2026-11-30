@@ -203,6 +203,7 @@ const AutoPost = {
     if (r.notTally && r.notTally.length) stop("a person said it is not the Tally entry it was matched to");
     if (r.userSet || r.prevState || r.autoUndone) stop(r.autoUndone ? "a person took the automatic entry back" : "a person set or changed this line");
     if (r.repaired || r.balOk === false || r.notRead) stop(r.balOk === false ? "the line does not agree with the running balance" : "the amount was read from the balance change");
+    if (r.gap) stop("the file holds only some of the bank\u2019s lines, so this line\u2019s balance could not be checked");
     if (/^(ai|claude)$/i.test(String(r.source || ""))) stop("the ledger is an AI suggestion");
     const P = (key && ctx.idx.get(key + "|" + dir)) || [];
     const charges = dir === "out" && (r.dec && r.dec.mode === "CHARGES" || this.CHG_RE.test(r.narr || ""));
