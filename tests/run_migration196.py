@@ -24,7 +24,8 @@ run_migration182.py builds it, lines held under that, then 196 (twice). Made-up 
   9. Tally busy / no answer: 'fetching'. Ledger lines: by name / by GUID settled; a delete of a ledger not in the list applied.
  10. tally_recorder_held_rerun: every line held under the old rules ends applied / duplicate / stale / replaced / fetching,
      none 'held'; again: nothing changes; a busy book: nothing done. tally_held_status counts 'fetching'.
-RED: RED_WITHOUT=1 builds the same database without 196: the checks after section 0 fail (exit 1)."""
+RED: RED_WITHOUT=1 builds the same database without 196: the checks after section 0 fail (exit 1).
+WITH_225=1: migration 225 applied right after 196, so every check below runs against 225's functions."""
 import os, re, sys, json, subprocess, difflib, hashlib, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import pg_stand
@@ -196,6 +197,9 @@ try:
         ok(all(can(LF, r) in ("f", "false") for r in ("anon", "authenticated", "service_role")), "0. tally_recorder_line granted to nobody")
         ok([can(RF, r) for r in ("anon", "authenticated", "service_role")] == ["f", "f", "t"] and [can(PF, r) for r in ("anon", "authenticated", "service_role")] == ["f", "f", "t"], "0. the re-run and the candidate search: service_role only")
         ok(can("public.tally_held_status(text)", "authenticated") == "t", "0. tally_held_status keeps its grant (authenticated)")
+        if os.environ.get("WITH_225") == "1":     # migration 225 on top: every check below runs against 225's tally_recorder_line / _apply / _settle
+            r225 = psql_text(open(os.path.join(SQLDIR, "migration-225-recorder-dupkey.sql")).read())
+            ok(r225.returncode == 0, "0. WITH_225=1: migration 225 runs on top of 196 (%s)" % r225.stderr[-300:])
     else:
         print("  RED_WITHOUT=1: 196 NOT applied")
 

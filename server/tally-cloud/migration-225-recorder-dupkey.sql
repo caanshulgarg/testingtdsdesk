@@ -1,6 +1,6 @@
 -- Migration 225 (30-Nov-2026, next-fix-recorder-dupkey; FINCOM-CLOUD-STAGING-J / -H). Runs AFTER 196 (staging's tally_recorder_line
--- is 196's text, tally_recorder_apply is 53's: the guard below knows the md5 of both definitions as staging runs them). One
--- transaction (lock_timeout 10 s), safe to run twice, add-only: no table, index or row is changed by the file itself; two functions
+-- is 196's text, tally_recorder_apply 53's, tally_recorder_settle 47's: the guard knows the md5 of each as staging runs it). One
+-- transaction (lock_timeout 10 s), safe to run twice, add-only: no table, index or row is changed by the file itself; three functions
 -- are replaced, each its predecessor's text with every changed line marked "225".
 -- The fault (25-Nov-2026, one book, 24 retries over nine hours): the add-on's line of a new entry carried the entry before it's ids
 -- (idsMismatch) and no body, so it waited ('fetching'); its ":resolved" line then brought Tally's entry at the AlterID that entry's
@@ -11,12 +11,19 @@
 --   a. tally_recorder_line: a line that would end 'applied' for a change another line applied already (the same row key as
 --      applied_once) ends 'duplicate', "the same change already came as line <n> (applied)"; a renumbering (67 / 196) is not one
 --      (it replaces the earlier applied line itself). The days its entry was written to are still rebuilt.
---   b. tally_recorder_apply: each line in a sub-transaction of its own. A line that raises anything (its own work rolled back) is
---      answered 'failed' in plain words and kept as ONE 'failed' row (sent again while it still fails: that row's words updated);
---      the rest of its request and every later request go in. FinCom Bridge sends a 'failed' line again by itself (every 30
---      minutes at most, never given up); once it can be stored it is applied as usual (63's repeat check never counts a 'failed'
---      row). tally_recorder_send and the queue's drain (47) apply through it.
--- Grants as live on staging (30-Nov-2026): tally_recorder_apply service_role only; tally_recorder_line nobody's.
+--      A duplicate raises no filed-month alert, as any other duplicate: the line it repeats raised it when it was applied.
+--   b. tally_recorder_apply: each line in a sub-transaction of its own. On the DIRECT path (tally_recorder_send applying now,
+--      tally-ingest's fallback) a line that raises (its own work rolled back) is answered 'failed' in plain words, with its
+--      SQLSTATE and constraint for tally-ingest's error report, and kept as ONE 'failed' row (sent again while it still fails:
+--      that row's words updated); the rest of its request and every later request go in. FinCom Bridge sends a 'failed' line
+--      again by itself; once it is stored, the earlier 'failed' row is settled ('replaced'). An error that passes by itself
+--      (40001, 40P01, 55P03, 57014, classes 08, 53, 57, 58) is raised as before, so the request is tried again whole.
+--   c. tally_recorder_settle (47's; the queue's drain): marks its apply as the QUEUED path, where any error a line raises is
+--      raised as before: the drain retries the message, and after its tries tally_recorder_fail keeps its lines 'failed'
+--      ("queued send failed ...", counted by the gap check) and raises the book's 'gap' alert. (tally-ingest answered those lines
+--      'queued' and the bridge marked them sent: a 'failed' answer inside the drain would never be sent again.)
+-- Grants as live on staging (30-Nov-2026): tally_recorder_apply service_role only; tally_recorder_line and tally_recorder_settle
+-- nobody's.
 -- Tested on pg_stand: tests/run_migration225.py.
 
 begin;
@@ -40,8 +47,15 @@ begin
                      and (md5(pg_get_functiondef(p.oid)) = 'c5505b672a9f2d0404656b76aa714baf' or p.prosrc like '%-- 225%')) then
     bad := bad || 'tally_recorder_apply is not 53''s as staging runs it (nor 225''s)'::text;
   end if;
-  if to_regclass('public.tally_recorder_lines') is null or to_regprocedure('public.tally_d8(text)') is null then
-    bad := bad || 'table tally_recorder_lines or function tally_d8(text) is missing'::text;
+  select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_recorder_settle';
+  if n <> 1 or to_regprocedure('public.tally_recorder_settle(bigint, jsonb)') is null then
+    bad := bad || format('there are %s functions named tally_recorder_settle (expected the one of 47)', n);
+  elsif not exists (select 1 from pg_proc p where p.oid = 'public.tally_recorder_settle(bigint, jsonb)'::regprocedure
+                     and (md5(pg_get_functiondef(p.oid)) = '5ca563c856bdace199c74aed1ba3fd15' or p.prosrc like '%-- 225%')) then
+    bad := bad || 'tally_recorder_settle is not 47''s as staging runs it (nor 225''s)'::text;
+  end if;
+  if to_regclass('public.tally_recorder_lines') is null or to_regprocedure('public.tally_recorder_why(text, text)') is null or to_regprocedure('public.tally_d8(text)') is null then
+    bad := bad || 'table tally_recorder_lines, or function tally_recorder_why(text, text) or tally_d8(text), is missing'::text;
   end if;
   if array_length(bad, 1) > 0 then
     raise exception 'migration 225: %. Nothing was changed.', array_to_string(bad, '; ');
@@ -710,13 +724,14 @@ begin
    where id = rid and (state is distinct from stt or held_why is distinct from wy);     -- 50 (review M2): a line whose state and words stay is not rewritten
   return jsonb_build_object('id', rid, 'line_id', p_line->>'line_id', 'state', stt, 'why', wy)
       || case when once and (stt = 'applied' or dup225) and jsonb_typeof(tch) = 'array' then jsonb_build_object('touched', tch) else '{}'::jsonb end;     -- 225: the days its entry was written to are rebuilt
-end $function$;revoke all on function public.tally_recorder_line(uuid, uuid, jsonb, bigint) from public, anon, authenticated, service_role;
+end $function$;
+revoke all on function public.tally_recorder_line(uuid, uuid, jsonb, bigint) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------- 225 b: 53's tally_recorder_apply, lines marked "225"
 create or replace function public.tally_recorder_apply(p_firm uuid, p_book uuid, p_device uuid, p_lines jsonb)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $function$
 declare x jsonb; res jsonb := '[]'::jsonb; one jsonb; mx bigint; pend date[] := '{}';
-  e225 text; w225 text; r225 bigint;     -- 225
+  e225 text; s225 text; c225 text; w225 text; r225 bigint;     -- 225
 begin
   if not tally_service_or_owner() then raise exception 'not allowed' using errcode = '42501'; end if;
   if not exists (select 1 from tally_books where book_id = p_book and firm_id = p_firm) then raise exception 'no such book'; end if;
@@ -736,14 +751,23 @@ begin
       perform tally_ledger_day_rebuild(p_book, array(select distinct d from unnest(pend) d));
       pend := '{}';
     end if;
-    -- 225: each line in a sub-transaction of its own: a line that raises (its own work rolled back) is answered 'failed' in plain
-    -- words and kept as one 'failed' row (sent again while it still fails: that row, its words updated); the rest of the request
-    -- and later requests go in. FinCom Bridge sends a 'failed' line again by itself (every 30 minutes at most), never giving up
+    -- 225: each line in a sub-transaction of its own. On the direct path (tally_recorder_send now, tally-ingest's fallback) a
+    -- line that raises (its own work rolled back) is answered 'failed' in plain words with its SQLSTATE and constraint (for
+    -- tally-ingest's error report only) and kept as ONE 'failed' row (sent again while it still fails: that row, its words
+    -- updated); the rest of the request and later requests go in, and FinCom Bridge sends a 'failed' line again by itself.
+    -- Re-raised as before (the whole request, or the queued message, tried again): an error that passes by itself (a lock not
+    -- free in time, two changes crossed, a cancel or timeout, a lost connection, the server short of resources or shutting
+    -- down), and ANY error on the queue's path (tally_recorder_settle marks it): the drain retries that message and, after its
+    -- tries, tally_recorder_fail keeps its lines 'failed' for the gap check and raises the book's 'gap' alert (47)
     begin     -- 225
       one := tally_recorder_line(p_book, p_device, x, null);     -- 225
     exception when others then     -- 225
-      get stacked diagnostics e225 = message_text;     -- 225
-      w225 := left(format('FinCom could not store this line (%s); FinCom Bridge sends it again by itself', left(e225, 200)), 400);     -- 225
+      get stacked diagnostics e225 = message_text, s225 = returned_sqlstate, c225 = constraint_name;     -- 225
+      if s225 in ('40001', '40P01', '55P03', '57014') or left(s225, 2) in ('08', '53', '57', '58')     -- 225
+         or coalesce(current_setting('fincom.recorder_queued', true), '') = 'on' then     -- 225
+        raise;     -- 225
+      end if;     -- 225
+      w225 := left(format('FinCom could not store this line (%s); FinCom Bridge sends it again by itself', tally_recorder_why(s225, e225)), 400);     -- 225
       begin     -- 225
         r225 := null;     -- 225
         select r.id into r225 from tally_recorder_lines r where r.book_id = p_book and r.line_id = left(x->>'line_id', 80) and r.device_id is not distinct from p_device     -- 225
@@ -762,8 +786,15 @@ begin
         end if;     -- 225
       exception when others then null;     -- 225: the answer says 'failed' even when the row cannot be kept
       end;     -- 225
-      one := jsonb_build_object('line_id', x->>'line_id', 'state', 'failed', 'why', w225);     -- 225
+      one := jsonb_build_object('line_id', x->>'line_id', 'state', 'failed', 'why', w225, 'code', s225, 'constraint', nullif(c225, ''));     -- 225
     end;     -- 225
+    -- 225: a line kept 'failed' above, sent again and stored now: that 'failed' row is settled (Sync activity shows no failure
+    -- that is no longer real)
+    if one->>'state' is distinct from 'failed' and coalesce(one->>'id', '') ~ '^[0-9]+$' then     -- 225
+      update tally_recorder_lines r set state = 'replaced', held_why = format('replaced by line %s (sent again and stored: %s)', one->>'id', one->>'state')     -- 225
+       where r.book_id = p_book and r.line_id = left(x->>'line_id', 80) and r.device_id is not distinct from p_device and r.state = 'failed'     -- 225
+         and r.held_why like 'FinCom could not store this line%' and r.id <> (one->>'id')::bigint;     -- 225
+    end if;     -- 225
     if jsonb_typeof(one->'touched') = 'array' then
       pend := pend || array(select e::date from jsonb_array_elements_text(one->'touched') e);
     end if;
@@ -793,7 +824,23 @@ begin
     'duplicate', (select count(*) from jsonb_array_elements(res) r where r->>'state' = 'duplicate'),
     'stale', (select count(*) from jsonb_array_elements(res) r where r->>'state' = 'stale'),
     'failed', (select count(*) from jsonb_array_elements(res) r where r->>'state' = 'failed'));
-end $function$;revoke all on function public.tally_recorder_apply(uuid, uuid, uuid, jsonb) from public, anon, authenticated;
+end $function$;
+revoke all on function public.tally_recorder_apply(uuid, uuid, uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.tally_recorder_apply(uuid, uuid, uuid, jsonb) to service_role;
+
+-- ---------------------------------------------------------------- 225 c: 47's tally_recorder_settle, lines marked "225"
+create or replace function public.tally_recorder_settle(p_msg bigint, p_message jsonb)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $function$
+declare r jsonb; b uuid := tally_try_uuid(p_message->>'book');
+begin
+  perform set_config('fincom.recorder_queued', 'on', true);     -- 225: a line that raises fails the message as before (retried, then 47's 'failed' rows and alert)
+  r := tally_recorder_apply((p_message->>'firm')::uuid, (p_message->>'book')::uuid, nullif(p_message->>'device', '')::uuid, p_message->'lines');
+  perform set_config('fincom.recorder_queued', '', true);     -- 225
+  perform pgmq.archive('tally_recorder', p_msg);
+  update tally_recorder_pending set state = 'done', done_at = now(), why = null where msg_id = p_msg;
+  perform pgmq.set_vt('tally_recorder', o.msg_id, 0) from (select x.msg_id from tally_recorder_pending x where x.book_id = b and x.state = 'pending' order by x.msg_id limit 1) o;
+  return r;
+end $function$;
+revoke all on function public.tally_recorder_settle(bigint, jsonb) from public, anon, authenticated, service_role;
 
 commit;
