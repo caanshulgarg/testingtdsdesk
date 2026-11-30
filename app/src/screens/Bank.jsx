@@ -129,7 +129,8 @@ function RowActions({ r }) {
 function bankCols(b, rows, nSel) {
   const pickable = rows.filter((r) => r.state !== "sent"), total = pickable.length;
   const flag = (r) => r.balOk === false ? <> <span className="flag bad" title="This entry does not agree with the running balance">!</span></>
-    : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></> : null;
+    : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></>
+    : r.gap ? <> <span className="flag" data-bank-gap="" title="The file leaves out the bank’s lines before this one, so its balance could not be checked">…</span></> : null;
   return [
     // the head's tick: every line the filters show (not only the ones drawn)
     { k: "pick", role: "pick", cls: "ck", head: <input type="checkbox" aria-label="Select all" disabled={!total} title={total ? "Select all" : "No entry to select: every one shown is sent"} checked={!!nSel && nSel === total} onChange={(ev) => selectAll(pickable, ev.target.checked)} />,
@@ -502,8 +503,9 @@ export function BankPage() {
           <span className="bsp-period" data-bank-period="">{fmtDate(st.from)} – {fmtDate(st.to)}</span>
           <div className="bk-sub">{st.bank}{st.acct ? " · A/c " + st.acct : ""} · {fmtDate(st.from)} to {fmtDate(st.to)} · {b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
         </div>
-        <div className="bk-check" title={st.badRows ? undefined : "Every line agrees with its running balance" + (st.summaryOk ? ", and opening + deposits − withdrawals = closing" : "")}>
+        <div className="bk-check" title={st.badRows || st.gapRows ? undefined : "Every line agrees with its running balance" + (st.summaryOk ? ", and opening + deposits − withdrawals = closing" : "")}>
           {st.badRows ? <span className="bad">✖ {st.badRows} entries do not agree with the running balance — check them before posting</span>
+            : st.gapRows ? <span className="muted" data-bank-gaps="">This file holds only some of the bank’s lines; each is read from its own columns</span>
             : <span className="ok">✔ The statement adds up<span className="bs-more-words">: every line agrees with its running balance{st.summaryOk ? ", and opening + deposits − withdrawals = closing" : ""}</span></span>}
           {repaired > 0 && <> <span className="warn">· {repaired} amounts were read from the balance change (marked ≈)</span></>}
           <DupWords st={st} />
