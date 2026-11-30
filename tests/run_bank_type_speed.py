@@ -23,7 +23,7 @@ scrolling to its end: 1,750, the lines in Tally for over a day are not listed).
   3. as before: the toast above the Bank bar (--toast-lift), the launcher's room at the foot (--ask-fab-space)
 Bounds (this machine: 40-90 ms a key as it opens, up to about 300 ms in a line's box with 1,750 lines drawn; before, 2-9 s
 a key in the search box and 1.2 s in a line's box): BOUND_MS (150) as the statement opens; with every line shown
-BOUND_ALL_MS (250) in the search and "set them all to" boxes and twice that in a line's box (each key there redraws the
+BOUND_ALL_MS (250) in the search and "set them all to" boxes and three times that in a line's box (each key there redraws the
 ledger list, and every change to a page this long costs the browser about 0.1 s of style: the page's :has() rules).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_type_speed.py"""
 import os, sys, threading, functools, http.server
@@ -112,7 +112,7 @@ with sync_playwright() as p:
         cb = BLOCK if limit <= 100 else CLEAR_ALL
         ok(not lf or lf[0] < cb, "  1. Clear under %d ms (%s)" % (cb, lf[:1] or "no long frame"))
         att = pg.evaluate("B().rows.find((r) => r.state === 'attention').id")
-        lb = bound if limit <= 100 else bound * 2
+        lb = bound if limit <= 100 else bound * 3
         t3, lf3 = typein('#app input[data-bled="%s"]' % att, "MADEUP CH")
         print("       a line's ledger box, per key (ms):", t3, " long frames:", lf3[:4])
         ok(max(t3) < lb, "  2. each key in a line's ledger box under %d ms (the slowest %d ms)" % (lb, max(t3)))

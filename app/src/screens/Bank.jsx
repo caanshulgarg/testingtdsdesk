@@ -305,7 +305,11 @@ function Groups() {
 function Found({ shown }) {
   const b = B(), box = useRef(null), chips = (b.chips || []).length > 0 || !!b.sugOnly;
   const hits = shown.filter((r) => r.state !== "sent" && r.state !== "intally");
+  // (review: the lines are filtered 250 ms after the last key (bankSearch). A press before that would act on the lines of
+  // the new words, not the ones on screen: the page is drawn for the new words first, and nothing is set by that press)
+  b.qShown = b.q;
   const setAll = (v) => {
+    if (b.qShown !== b.q) return render();
     if (!chips) return applyToVisible(v);
     const l = exactLedger(v);
     if (!l) { toast("“" + v + "” is not a ledger in Tally. Choose one from the list, or create it."); return; }
