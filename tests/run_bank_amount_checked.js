@@ -48,5 +48,18 @@ console.log("R4. a confirmed line never releases another");
 { const rows = base(); rows[1].balance = null;                   // a sheet's empty balance cell: as today
   checkBalances(rows, {opening: 1000});
   ok(rows[1].balOk === null && rows[2].balOk === true, "a sheet's line without a balance (not Claude's): as before"); }
+console.log("review 2. never turned round on Claude's unchecked amount; held when no balance is known; a checked line kept");
+{ // opening 1,000; +500 -> 1,500; Claude reads a withdrawal of 300 as 100, no balance; next a correct deposit of 100, 1,300
+  const rows = [L("2026-04-02", 0, 500, 1500, {needBal: true}), L("2026-04-05", 100, 0, null, {needBal: true}), L("2026-04-09", 0, 100, 1300, {needBal: true, dirSure: false})];
+  checkBalances(rows, {opening: 1000});
+  ok(rows[2].credit === 100 && rows[2].debit === 0 && !rows[2].fixedDir && rows[2].balOk === false, "the line after it is not turned round to fit Claude's unchecked amount: held, as read (" + JSON.stringify([rows[2].debit, rows[2].credit, rows[2].balOk]) + ")"); }
+{ const rows = [L("2026-04-02", 0, 500, null, {needBal: true}), L("2026-04-05", 200, 0, 1300, {needBal: true})];
+  checkBalances(rows, {});
+  ok(rows[1].balOk === false, "a first line Claude read without its balance, no opening: the next line is held, not let through (" + rows[1].balOk + ")");
+  rows[0].amtOk = conf(rows[0]); checkBalances(rows, {});
+  ok(rows[0].balOk === null && rows[1].balOk === false, "confirming the first line does not let the next through either (" + rows[1].balOk + ")"); }
+{ const rows = base(); rows[1] = L("2026-04-05", 0, 200, 1300, {dirSure: false}); rows[1].amtOk = conf(rows[1]);   // read as a deposit; a person said so
+  checkBalances(rows, {opening: 1000});
+  ok(rows[1].credit === 200 && !rows[1].fixedDir && rows[1].amtOk && rows[1].balOk === null, "a checked line is never turned round by a later check: it stays as checked (" + JSON.stringify([rows[1].debit, rows[1].credit, rows[1].balOk]) + ")"); }
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);

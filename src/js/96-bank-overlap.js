@@ -356,10 +356,10 @@ function bankAmtCheck(id, on){
     r.amtOk = {date: r.date, debit: r.debit, credit: r.credit, by, at}; r.balOk = null;
     if (r.why && /running balance|its balance/.test([].concat(r.why).join(" "))) r.why = [];
     st.badRows = Math.max(0, (st.badRows || 0) - 1); st.okRows = (st.okRows || 0) + 1;
-    const has = v => v !== null && v !== undefined && v !== "", i = b.rows.indexOf(r), nx = b.rows.slice(i + 1).find(q => !bankAside(q));
+    const has = v => v !== null && v !== undefined && v !== "", i = b.rows.indexOf(r), nx = b.rows[i + 1];
     if (!has(r.balance) && nx && has(nx.balance) && nx.balOk !== false && !bankAmtOkValid(nx)){
       let k = i - 1, carry = r2(num(r.credit) - num(r.debit)), known = false;
-      for (; k >= 0; k--){ const q = b.rows[k]; if (bankAside(q)) continue; if (has(q.balance)){ carry = r2(carry + num(q.balance)); known = true; break; } if (!q.needBal) break; carry = r2(carry + num(q.credit) - num(q.debit)); }
+      for (; k >= 0; k--){ const q = b.rows[k]; if (has(q.balance)){ carry = r2(carry + num(q.balance)); known = true; break; } if (!q.needBal) break; carry = r2(carry + num(q.credit) - num(q.debit)); }
       if (k < 0 && has(st.opening)){ carry = r2(carry + num(st.opening)); known = true; }
       if (!known || Math.abs(r2(carry - num(nx.debit) + num(nx.credit)) - num(nx.balance)) > 0.011){ nx.balOk = false; st.badRows++; }
     }
