@@ -77,28 +77,32 @@ function ensureFileInputs(){
     document.body.appendChild(el);
   });
 }
-async function loadBank(cid){
+// quiet (next-fix-freezes-2, FINCOM-APP-STAGING-K on Purchase: 2 s in the click): the bank data read for another page
+// (renderNow: Purchase shows the bank's ledgers), whose caller draws the page once it is read. Not drawn here as well: the
+// page was drawn once more inside the drawing that asked (the whole of Purchase twice in the click), and three times more
+// when the statement came (openStatement, loadBank, the caller), each a whole drawing of every bill
+async function loadBank(cid, quiet){
   bankFlush();
   S.bank = {cid, loading: true, stmts: [], cur: null, rows: [], rules: [], ledgers: {list: [], importedAt: ""}, newLed: [], keys: {}, books: {},
     filter: "review", grouped: false, showSettings: false, q: "", limit: 100, pendingRule: null, busy: "", createFor: null, sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0};
-  render();
+  if (!quiet) render();
   const [stmts, rules, ledgers, newLed, keys, wrules, books, hist, salesRef, postedTags] = await Promise.all([
     BankDB.get("stmts:" + cid), BankDB.get("rules:" + cid), BankDB.get("ledgers:" + cid), BankDB.get("newled:" + cid), BankDB.get("keys:" + cid), BankDB.get("wrules:" + cid), BankDB.get("books:" + cid), BankDB.get("hist:" + cid), BankDB.get("sales:" + cid), BankDB.get("posted:" + cid)]);
   if (S.bank && S.bank.cid === cid) S.bank.salesRef = salesRef || [];
   if (!S.bank || S.bank.cid !== cid) return;
-  if (await bankHeal(cid, stmts, keys)) return loadBank(cid);
+  if (await bankHeal(cid, stmts, keys)) return loadBank(cid, quiet);
   // the ledger list kept in this browser is only a copy: the client's one list (Ledgers) is what the bank uses, and a
   // shorter copy here never replaces it (review of 02-Oct-2026)
   Object.assign(S.bank, {postedTags: postedTags || {}, stmts: stmts || [], rules: rules || [], wrules: wrules || [], ledgers: Ledgers.fromBrowser(cid, ledgers), newLed: newLed || [], keys: keys || {}, books: books || {}, hist: hist && hist.rows ? hist : {rows: {}}, loading: false});
   S.bank.histVer++;
   // a statement whose bank account is missing from the client gets it back, with its confirmed ledger (src/js/60)
   if (typeof bankHealAccounts === "function") bankHealAccounts(CO(cid), S.bank.stmts);
-  if (S.bank.stmts.length) await openStatement(S.bank.stmts[S.bank.stmts.length - 1].id);
-  render();
+  if (S.bank.stmts.length) await openStatement(S.bank.stmts[S.bank.stmts.length - 1].id, quiet);
+  if (!quiet) render();
   if (bridgeLive(CO(cid))) bankAutoSync(false);
   else Ledgers.load(cid);
 }
-async function openStatement(sid){
+async function openStatement(sid, quiet){
   const b = B(); if (!b) return;
   bankFlush();
   b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
@@ -108,7 +112,7 @@ async function openStatement(sid){
   if (b.rows.some(r => r.state === "attention" || (r.state === "suggested" && r.source !== "history"))) suggestAll(b.rows, true); b.limit = 100; b.pendingRule = null; b.sel.clear(); b.sticky.clear(); b.undo = null;
   const n = b.rows.filter(r => r.state === "attention").length;
   b.filter = n || b.rows.some(r => r.state === "suggested") ? "review" : "ready";
-  render();
+  if (!quiet) render();
   if (bridgeLive()) bankAutoSync(false);
   // 26-Oct-2026: its lines a posting of this computer already put in Tally show as posted (src/js/24 bankHealOpen)
   if (typeof bankHealOpen === "function") bankHealOpen().catch(() => {});

@@ -36,13 +36,13 @@ function modalOpen(btn) {
 }
 
 // what can be pressed under the box r, on top where it is (the launcher left out); each with the bar (fixed or sticky)
-// it sits on, if any
-function under(btn, r) {
+// it sits on, if any. all: what can be pressed, with its box, measured once a placement (next-fix-freezes-2: a placement
+// looked up to five times, the launcher moved between, and each look measured every one of a long page's 15,000 buttons
+// and boxes again. Only the launcher moves meanwhile, and it is left out: the same boxes)
+function under(btn, r, all) {
   const out = [];
   const top = (x, y) => document.elementsFromPoint(x, y).find((el) => !btn.contains(el));
-  for (const el of document.querySelectorAll(PRESS + ", " + FOOT)) {
-    if (btn.contains(el)) continue;
-    const b = el.getBoundingClientRect();
+  for (const [el, b] of all) {
     if (b.width < 1 || b.height < 1 || b.left >= r.right + GAP || b.right <= r.left - GAP || b.top >= r.bottom + GAP || b.bottom <= r.top - GAP) continue;
     // on top where it is seen (its part inside the window), so not something hidden under a bar or a scrim
     const x0 = Math.max(b.left, 0), x1 = Math.min(b.right, innerWidth), y0 = Math.max(b.top, 0), y1 = Math.min(b.bottom, innerHeight);
@@ -65,9 +65,10 @@ function place(btn) {
   if (modalOpen(btn)) { set("away", 0); root.style.setProperty("--ask-fab-space", "0px"); return; }
   let lift = 0, hits = [];
   set("full", 0);
+  const all = [...document.querySelectorAll(PRESS + ", " + FOOT)].filter((el) => !btn.contains(el)).map((el) => [el, el.getBoundingClientRect()]);
   for (let i = 0; i < 4; i++) {
     const r = btn.getBoundingClientRect();
-    hits = under(btn, r);
+    hits = under(btn, r, all);
     if (!hits.length) break;
     // only bars at the foot of the window lift it (what is on the page itself does not: the tab is for that)
     const bars = hits.map((h) => h.bar).filter(Boolean).map((b) => b.getBoundingClientRect()).filter((b) => b.bottom >= innerHeight * 0.6 && b.height < innerHeight * 0.4);
@@ -78,7 +79,7 @@ function place(btn) {
   }
   if (hits.length) {
     set("tab", lift);
-    if (under(btn, btn.getBoundingClientRect()).length) { set("away", 0); root.style.setProperty("--ask-fab-space", "0px"); return; }
+    if (under(btn, btn.getBoundingClientRect(), all).length) { set("away", 0); root.style.setProperty("--ask-fab-space", "0px"); return; }
   }
   const r = btn.getBoundingClientRect();
   root.style.setProperty("--ask-fab-space", Math.max(0, Math.round(innerHeight - r.top + GAP)) + "px");

@@ -112,7 +112,9 @@ function Table({ r, t, many }) {
   // the reply says what the table is and its totals (the owner, 14-Oct-2026: the reply once); the table carries no repeated
   // title or summary line, only a tool's own note (certificates: "please confirm") and, with several tables, each one's name
   const own = r.label && r.label !== "books" ? LABELS[r.label] : null;
-  return <section className="asst-card" data-asst-result={r.tool} data-asst-table-label={r.label || "books"}>
+  // asst-card-table: the card holds the table (the condition the table is drawn on, below); assistant.css (it was
+  // .asst-card:has(> .asst-tablewrap): a :has() over a common element made every change to a long page cost more)
+  return <section className={"asst-card" + (!r.none && rows.length ? " asst-card-table" : "")} data-asst-result={r.tool} data-asst-table-label={r.label || "books"}>
     {(own || many) && <header>
       {own && <span className="asst-src">{own[1]}</span>}
       <b>{r.title || r.tool}</b>

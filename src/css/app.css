@@ -1146,12 +1146,15 @@ kbd{display:inline-block;min-width:22px;padding:2px 7px;border:1px solid var(--r
 .ltr-t .ac{white-space:nowrap}.ltr-t .ac .btn{padding:4px 8px}
 /* header (review of 01-Oct-2026): the title and the Tally / firm chips on the first row, the tabs on a row of their own,
    full width, at every width; the tabs wrap rather than hide or scroll */
-header.top .headrow:has(> .sbar){display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t r" "s s";align-items:center;column-gap:16px;row-gap:4px}
-header.top .headrow:has(> .sbar) > .tbar{grid-area:t;min-width:0}
-header.top .headrow:has(> .sbar) > .topright{grid-area:r;justify-self:end}
-header.top .headrow:has(> .sbar) > .sbar{grid-area:s;flex-wrap:wrap;margin-top:6px;min-width:0}
-header.top .headrow:has(> .sbar) > .sbar button{white-space:nowrap;flex:none}
-@media (max-width:760px){header.top .headrow:has(> .sbar){grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "r" "s"}header.top .headrow:has(> .sbar) > .topright{justify-self:start}}
+/* next-fix-freezes-2: was .headrow:has(> .sbar). The head row (app/src/TopBar.jsx) holds the page's title (.tbar) and its
+   right side (.topright) only, never a .sbar: these rules match no element, and .headrow:not(.headrow-sbar) every head row,
+   as before; a :has() whose subject is any button made every change to a long page cost about 70 ms more */
+header.top .headrow.headrow-sbar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t r" "s s";align-items:center;column-gap:16px;row-gap:4px}
+header.top .headrow.headrow-sbar > .tbar{grid-area:t;min-width:0}
+header.top .headrow.headrow-sbar > .topright{grid-area:r;justify-self:end}
+header.top .headrow.headrow-sbar > .sbar{grid-area:s;flex-wrap:wrap;margin-top:6px;min-width:0}
+header.top .headrow.headrow-sbar > .sbar button{white-space:nowrap;flex:none}
+@media (max-width:760px){header.top .headrow.headrow-sbar{grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "r" "s"}header.top .headrow.headrow-sbar > .topright{justify-self:start}}
 header.top .tbar{align-items:center;gap:12px}
 header.top .tbar-title{align-items:center}
 /* settings fields wide enough for real names */
@@ -1216,7 +1219,7 @@ header.top .tbar-title{align-items:center}
 
 /* Page header (review item 26): a row with the title on the left, which wraps when long, and the page's buttons on the
    right; nothing is hidden under the buttons down to 1024 px wide */
-header.top .headrow:not(:has(> .sbar)){display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+header.top .headrow:not(.headrow-sbar){display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 header.top .headrow > .tbar{flex:1 1 200px;min-width:0}
 header.top .tbar{flex-wrap:wrap;row-gap:6px}
 header.top .tbar-title{flex:1 1 auto;min-width:0}

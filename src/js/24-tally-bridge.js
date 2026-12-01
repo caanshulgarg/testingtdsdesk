@@ -1058,9 +1058,15 @@ async function unpostFromTally(what, obj, cid, out){
   } catch (e){ toast("Could not remove it: " + e.message); return false; }
 }
 // a plain record of everything sent to Tally, and anything taken back
+// next-fix-freezes-2 (FINCOM-APP-STAGING-V, -W: Post on the Bank page blocked it 3-7 s): each line posted saved the whole
+// firm record (Store.saveFirm: a copy of it and its log of up to 4,000 postings), once a line: 4 s here for 2,188 lines.
+// The firm is saved once for the lines of the moment (a microtask: before anything else runs), with every one of them
+let postLogSave = false;
 function logPosting(rec){
   S.firm.postLog = (S.firm.postLog || []).concat([Object.assign({at: new Date().toISOString()}, rec)]).slice(-4000);
-  Store.saveFirm();
+  if (postLogSave) return;
+  postLogSave = true;
+  queueMicrotask(() => { postLogSave = false; Store.saveFirm(); });
 }
 /* ---------- posting ---------- */
 // "Posting 30 of 120 to <company>…", or the bridge's own words while it waits for Tally

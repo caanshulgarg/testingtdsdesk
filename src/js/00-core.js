@@ -177,7 +177,13 @@ function ldcUsed(party, cert, cid, skip){
   return used;
 }
 function rules(){ return RULE_DEFAULTS.map(r => Object.assign({}, r, (S.firm.rules || {})[r.id] || {})); }
-function ruleOf(id){ return rules().find(r => r.id === id) || rules().find(r => r.id === "none"); }
+// next-fix-freezes-2: the one rule asked for, not every rule copied (twice) for it: every draft asks several times a drawing
+// (Purchase with 2,500 bills). The same copy as before; an override naming another id: as before
+function ruleOf(id){
+  const ov = S.firm.rules || {}, d = RULE_DEFAULTS.find(r => r.id === id);
+  if (d && !Object.values(ov).some(o => o && typeof o === "object" && "id" in o)) return Object.assign({}, d, ov[d.id] || {});
+  return rules().find(r => r.id === id) || rules().find(r => r.id === "none");
+}
 // a bill dated before the limits and rates in force now (audit of 22-Nov-2026: a bill of 10-Mar-2025 was tested against
 // FY 2025-26's limits). Finance Act 2025, from 1-Apr-2025: 194J ₹30,000 → ₹50,000, 194H ₹15,000 → ₹20,000, 194A (others)
 // ₹5,000 → ₹10,000, 194-I ₹2,40,000 a year → ₹50,000 a month, 194T new (none before). Finance (No. 2) Act 2024, from

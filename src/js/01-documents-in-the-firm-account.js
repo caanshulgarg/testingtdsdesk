@@ -769,6 +769,29 @@ function sameSupplier(a, b){
   if (pa && pb) return pa === pb;
   return !!a.vendorName && supplierKey(a.vendorName) === supplierKey(b.vendorName);
 }
+// the bills approved with a ledger, and like(x): those sameSupplier(bill, x) can be true for (a few more at most, never
+// fewer), in the bills' order. sameSupplier: both GSTINs there, the same GSTIN; else both PANs, the same PAN; else the name
+function approvedBySupplier(cid){
+  const list = Object.values(D(cid).entries || {}).filter(o => o.status === "approved" && o.partyLedger && o.x);
+  const ix = {g: new Map(), p: new Map(), k: new Map(), gp: new Map(), gk: new Map(), pk: new Map(), gpk: new Map()};
+  // (a key of null: none to be found by; a name's key may be "", which a draft's empty name finds, as sameSupplier does)
+  const add = (m, key, i) => { if (key === null) return; const a = m.get(key); if (a) a.push(i); else m.set(key, [i]); };
+  list.forEach((o, i) => {
+    const g = fixGstin(o.x.vendorGstin).value || null, p = effectivePan(o.x) || null, k = o.x.vendorName ? supplierKey(o.x.vendorName) : null;
+    add(ix.g, g, i); add(ix.p, p, i); add(ix.k, k, i);
+    if (!p) add(ix.pk, k, i);
+    if (!g){ add(ix.gp, p, i); add(ix.gk, k, i); if (!p) add(ix.gpk, k, i); }
+  });
+  const at = (m, key) => (key === null ? null : m.get(key)) || [];
+  return {list, like(x){
+    const g = fixGstin(x.vendorGstin).value || null, p = effectivePan(x) || null, k = supplierKey(x.vendorName);
+    // a draft with a GSTIN: a bill with one by GSTIN only; a bill with none by PAN when both have one, else by name.
+    // A draft with none: by PAN when both have one, else by name
+    const idx = g ? at(ix.g, g).concat(p ? at(ix.gp, p).concat(at(ix.gpk, k)) : at(ix.gk, k))
+      : p ? at(ix.p, p).concat(at(ix.pk, k)) : at(ix.k, k);
+    return Array.from(new Set(idx)).sort((a, b) => a - b).map(i => list[i]);
+  }};
+}
 function tallyPartyFor(x, cid, party){
   cid = cid || S.coId;
   if (Ledgers.cid() !== cid || !hasLedgerList()) return null;
@@ -804,7 +827,12 @@ function tallyPartyFor(x, cid, party){
   }
   const pl = party && ok(party.ledgerName);
   if (pl) return {name: pl, how: "Used on this supplier's earlier bills"};
-  const prev = Object.values(D(cid).entries || {}).filter(o => o.status === "approved" && o.partyLedger && o.x && sameSupplier(o.x, x))
+  // next-fix-freezes-2 (FINCOM-APP-STAGING-K, a client opened from the switcher: 0.6 s here with 2,500 bills): each draft
+  // went through every bill (the square of the bills). The bills approved with a ledger are listed once for all the drafts
+  // of a run (Ledgers.memo: billAutoAll, ledgersChanged, which fill drafts and approve none) by GSTIN, PAN and name, as
+  // sameSupplier tells them apart; a draft looks only at the ones it can match: the same ones, in the same order
+  const ap = L.memo("A" + cid, () => approvedBySupplier(cid));
+  const prev = ap.like(x).filter(o => o.status === "approved" && o.partyLedger && o.x && sameSupplier(o.x, x))
     .sort((a, b) => String(b.approvedAt || "").localeCompare(String(a.approvedAt || ""))).map(o => ok(o.partyLedger)).find(Boolean);
   if (prev) return {name: prev, how: "Used on this supplier's earlier bills"};
   return null;
@@ -2427,11 +2455,33 @@ function dupKeys(cid){
   return perRender(dupKeys, (cid || S.coId) + "|" + ENTRY_REV, () => Object.values(D(cid).entries).map(o => { const x = o.x, inv = normInv(x.invoiceNo), fy = fyOf(x.invoiceDate), pan = effectivePan(x), nm = norm(x.vendorName), who = pan || nm;
     return {o, inv, fy, pan, nm, k: inv && who ? who + "|" + inv + "|" + fy : ""}; }));
 }
+// next-fix-freezes-2 (FINCOM-APP-STAGING-K, Purchase: 0.65 s of each drawing here with 2,500 bills): each draft's look went
+// through every bill (the square of the bills, at every drawing). The bills are listed by their key, by number and year,
+// and by supplier once with their keys (dupIndex, on dupKeys' own list); a draft looks only at the bills that can match,
+// in the bills' own order, with the same tests: the same bill found. tests/run_freeze_speed.py
+function dupIndex(list){
+  if (list.ix) return list.ix;
+  const k = new Map(), inv = new Map(), who = new Map(), add = (m, key, i) => { const a = m.get(key); if (a) a.push(i); else m.set(key, [i]); };
+  list.forEach((r, i) => { if (r.k) add(k, r.k, i); add(inv, r.inv + "\u0001" + r.fy, i); add(who, r.pan || r.nm, i); });
+  Object.defineProperty(list, "ix", {value: {k, inv, who}});
+  return list.ix;
+}
+// the indices of a and b (each in order), in order, once each
+function dupMerge(a, b){
+  if (!a || !b) return a || b || [];
+  const out = []; let i = 0, j = 0;
+  while (i < a.length || j < b.length){
+    const x = j >= b.length || (i < a.length && a[i] <= b[j]) ? a[i++] : b[j++];
+    if (out[out.length - 1] !== x) out.push(x);
+  }
+  return out;
+}
 function findDuplicate(e, cid){
   const k = invKey(e.x), inv = normInv(e.x.invoiceNo), fy = fyOf(e.x.invoiceDate), pan = effectivePan(e.x), nm = norm(e.x.vendorName);
+  const list = dupKeys(cid), ix = dupIndex(list);
   if (k || inv){
-    for (const r of dupKeys(cid)){
-      const o = r.o;
+    for (const i of dupMerge(k ? ix.k.get(k) : null, ix.inv.get(inv + "\u0001" + fy))){
+      const r = list[i], o = r.o;
       if (o.id === e.id || o.status === "duplicate" || o.status === "deleted" || o.notDuplicate) continue;
       // (sameBill, from the keys)
       if ((k && r.k === k) || (inv === r.inv && fy === r.fy && (pan && r.pan ? pan === r.pan : !!nm && nm === r.nm))) return {entryId:o.id, strong:true, msg:dupMsg(o)};
@@ -2447,8 +2497,8 @@ function findDuplicate(e, cid){
   // weaker: same supplier, same date and same total
   const who = pan || nm, tot = num(e.x.total);
   if (who && tot && e.x.invoiceDate){
-    for (const r of dupKeys(cid)){
-      const o = r.o;
+    for (const i of ix.who.get(who) || []){
+      const r = list[i], o = r.o;
       if (o.id === e.id || o.status === "duplicate") continue;
       if ((r.pan || r.nm) === who && o.x.invoiceDate === e.x.invoiceDate && Math.abs(num(o.x.total) - tot) < 1)
         return {entryId:o.id, strong:false, msg:"Same supplier, date and total as " + (o.x.vendorName || o.fileName) + (o.x.invoiceNo ? " bill " + o.x.invoiceNo : "") + " (" + statusLabel(o.status) + ")."};
@@ -3374,7 +3424,9 @@ let padQ = 0;
 function padSoon(){ if (!padQ) padQ = requestAnimationFrame(() => { padQ = 0; padForBars(); }); }
 function padForBars(){
   let top = window.innerHeight - bottomBannerH();
-  document.querySelectorAll("body *").forEach(el => {
+  // (next-fix-freezes-2: not a list's options, which have no box of their own and were most of what was looked at on
+  // Purchase, a choice of payment type on each of its 300 rows: 5,400 of them, 30 ms a frame)
+  document.querySelectorAll("body *:not(option, optgroup)").forEach(el => {
     if (el.offsetParent) return;
     const cs = getComputedStyle(el);
     if (cs.position !== "fixed" || cs.display === "none" || cs.visibility === "hidden") return;
@@ -3454,7 +3506,7 @@ function renderNow(){
   if (!(S.view === "company" && co)){ S.view = "home"; return; }
   // the bills screen shows the bank's ledgers too: the client's bank data is loaded for it
   if (!S.loadingCo && S.tab === "invoices" && S.step !== "collect" && (!S.bank || S.bank.cid !== co.id) && !S.bankCtxLoading){
-    S.bankCtxLoading = true; loadBank(co.id).then(() => { S.bankCtxLoading = false; autoMapCompanyLedgers(CO()); render(); });
+    S.bankCtxLoading = true; loadBank(co.id, true).then(() => { S.bankCtxLoading = false; autoMapCompanyLedgers(CO()); render(); });
   }
 }
 function afterRender(){

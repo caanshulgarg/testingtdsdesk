@@ -13,6 +13,12 @@ the parts of the program used on one screen only come with that screen's file (b
 next-room-2: the same for the working only the GST screens call (GSTX: Filed vs books; GSTV: taking in a filed return's PDF),
 AI help's asking and buttons (AIH), the deductions-only Excel of a TDS return (TDSEdit, out of the first file) and the In
 Tally page of documents other than bills (screens/Done.jsx, its own file: drawn on a slow line after the page's shape).
+next-first-file-room: Purchase (the bills' list, the bill, the review table and its drawer and bar: screens/Purchase.jsx) is
+its own file too, the first one fetched once the first page is drawn: none of it in the first file, which keeps at least
+6,000 bytes gzip under 264,192 (the headroom is printed); on a line that saves data the file is not fetched before
+Purchase is opened, and Purchase then draws from it; on an ordinary line it is in before Purchase is opened (drawn at
+once, never the page's shape); offline it opens from the file the service worker kept. (Purchase puts nothing on
+globalThis: no action of the program calls into it before it is drawn.)
 Run on the React build (app/dist-test, or TDSDESK_SITE)."""
 import os, sys, re, json, gzip, glob, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -49,6 +55,9 @@ main_js = glob.glob(os.path.join(SITE, "assets", "index-*.js"))
 lg, mg = gz(leg_file), sum(gz(f) for f in main_js)
 ok(lg <= 600000, "legacy.js: %d bytes gzip <= 600,000 (%d bytes under its budget of 615,423)" % (lg, 615423 - lg))
 ok(mg <= 264192, "the first file: %d bytes gzip <= 264,192 (%d bytes under its budget of 266,240)" % (mg, 266240 - mg))
+# next-first-file-room: room left for the next change to the first file (it was about 520 bytes)
+print("  headroom of the first file: %d bytes gzip under 264,192" % (264192 - mg))
+ok(264192 - mg >= 6000, "the first file has at least 6,000 bytes gzip of headroom (%d)" % (264192 - mg))
 
 print("2. the moved parts are not in legacy.js; each is in a file the service worker keeps")
 defined = lambda n, s: re.search(r"(?:^|[^\w$.])(?:function\s+" + re.escape(n) + r"\s*\(|" + re.escape(n) + r"\s*=\s*\{|" + re.escape(n) + r"\.\w+\s*=\s*function\b)", s)
@@ -61,12 +70,18 @@ for w, what in [("_GST-book-corrections_", "Filed vs books' corrections Excel"),
     ok(w not in leg, "%s is not in legacy.js" % what)
 for w, what in [("-to-correct.xlsx", "the deductions-only Excel of a TDS return"), ("Posted lately", "the In Tally page of other documents")]:
     ok(w not in main_txt, "%s is not in the first file" % what)
+# next-first-file-room: Purchase's screens (Invoices.jsx, Bill.jsx, Review.jsx) are not in the first file
+for w, what in [("Reconcile a vendor ledger", "Purchase's list of bills"), ("Select an invoice to see its TDS draft", "the bill beside it"), ("Review them in a table", "the review table's way in")]:
+    ok(w not in main_txt, "%s is not in the first file" % what)
 sw = open(os.path.join(SITE, "sw.js"), encoding="utf8").read()
 kept = set(re.findall(r'"\./(assets/[^"]+\.js)"', sw))
 files = {os.path.relpath(f, SITE).replace(os.sep, "/"): open(f, encoding="utf8").read() for f in glob.glob(os.path.join(SITE, "assets", "*.js"))}
 for n in PARTS:
     at = [f for f, t in files.items() if "globalThis." + n + "=" in t.replace(" ", "")]
     ok(len(at) == 1 and at[0] in kept, "%s: in %s, kept by the service worker" % (n, at[0] if at else "no file"))
+
+purchase = [f for f, t in files.items() if os.path.basename(f).startswith("Purchase-") and "Reconcile a vendor ledger" in t]
+ok(len(purchase) == 1 and purchase[0] in kept, "Purchase: in %s, kept by the service worker" % (purchase[0] if purchase else "no file"))
 
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -92,6 +107,17 @@ def reopen(pg):
     # after a reload: the client's books again (they are kept in this browser; put back as the seed made them)
     start(pg); pg.evaluate(SEED, books); pg.wait_for_timeout(1200)
 def kinds(pg): return pg.evaluate("(ns) => Object.fromEntries(ns.map((n) => [n, typeof globalThis[n]]))", list(PARTS))
+# next-first-file-room: two made-up bills to review, Purchase opened, its list and the first bill drawn
+BILLS = """() => { for (const [n, no, amt] of [["Made Up Supplier", "MU/1", 1180], ["Made Up Vendor Two", "MU/2", 2360]]) { const e = newEntry("Manual entry");
+  Object.assign(e.x, {vendorName: n, invoiceNo: no, invoiceDate: "2026-07-01", taxable: amt / 1.18, total: amt}); S.data[S.coId].entries[e.id] = e; } }"""
+GOT_PURCHASE = "() => performance.getEntriesByType('resource').filter((r) => /\\/assets\\/Purchase-[\\w-]+\\.js/.test(r.name)).length"
+PURCHASE_DRAWN = "#app .desk .queue button[aria-current=true]"
+def open_purchase(pg):
+    # (the bills one by one, not the review table: the list and the bill beside it)
+    pg.evaluate(BILLS); pg.evaluate("() => { S.view = 'company'; S.filter = 'draft'; S.selected = null; goClient('bills'); S.reviewTable = false; render(); }")
+    try: pg.wait_for_selector(PURCHASE_DRAWN, timeout=15000)
+    except Exception: pass
+    pg.wait_for_timeout(400)
 def open_screen(pg, k):
     pg.evaluate("() => { S.view = 'company'; " + OPEN[k] + " render(); }")
     try: pg.wait_for_function("(ns) => ns.every((n) => typeof globalThis[n] !== 'undefined')", arg=[n for n in PARTS if PARTS[n] == k], timeout=15000)
@@ -110,6 +136,16 @@ try:
         ok(all(v == "undefined" for v in m0.values()), "nor the pages' own parts of GSTX, GSTV, AIH and TDSEdit (%s)" % ", ".join(n for n, v in m0.items() if v != "undefined"))
         ok(all(v == "function" for v in s0.values()), "what the rest of the program calls is there from the start (%s)" % ", ".join(n for n, v in s0.items() if v != "function"))
         ok(all(v == "undefined" for v in k0.values()), "on the Overview none of them is in the page yet (%s)" % ", ".join(n for n, v in k0.items() if v != "undefined"))
+        # next-first-file-room: Purchase's file not fetched until Purchase is opened (a line that saves data), then drawn from it
+        ok(pg.evaluate(GOT_PURCHASE) == 0 and pg.locator("#app .desk").count() == 0, "Purchase's file is not fetched before Purchase is opened (a line that saves data)")
+        open_purchase(pg)
+        ok(pg.evaluate(GOT_PURCHASE) == 1, "opening Purchase fetches its file")
+        ok(pg.locator(PURCHASE_DRAWN).count() == 1 and "Made Up Supplier" in pg.inner_text("#app .desk .queue") and pg.locator("#app .desk .detail").count() > 0 and pg.locator("#app [data-lazy-failed]").count() == 0, "Purchase is drawn from it: the list and the bill chosen")
+        pg.evaluate("() => { S.reviewTable = true; render(); }"); pg.wait_for_timeout(600)
+        ok(pg.locator("#app [data-review-list]").count() == 1, "the review table")
+        pg.evaluate("(id) => revOpen(id)", pg.evaluate("() => Object.keys(D().entries)[0]")); pg.wait_for_timeout(600)
+        ok(pg.locator("#app aside.drawer").count() == 1, "and a bill opened from it, in the drawer")
+        pg.evaluate("() => { S.reviewTable = false; S.drawerOpen = false; render(); }")
         for k in ["gst", "mis", "tds", "sales", "post"]:
             open_screen(pg, k)
             kk = kinds(pg); want = [n for n in PARTS if PARTS[n] == k]
@@ -157,6 +193,20 @@ try:
         ok(pg.locator("#app [data-in-tally]").count() == 1 and pg.locator("#app [data-lazy-failed]").count() == 0, "and is drawn when it has come")
         ctx.close()
 
+        # next-first-file-room: on an ordinary line Purchase's file is fetched once the first page is drawn (the first of the
+        # screens' files), so Purchase opened then is drawn at once: never the page's shape in its place
+        ctx = br.new_context(viewport={"width": 1440, "height": 900})
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        start(pg); seed(pg)
+        try: pg.wait_for_function(GOT_PURCHASE + " > 0", timeout=15000)
+        except Exception: pass
+        ok(pg.evaluate(GOT_PURCHASE) == 1 and pg.locator("#app .desk").count() == 0, "Purchase's file is fetched ahead once the first page is drawn (before Purchase is opened)")
+        pg.wait_for_timeout(800)
+        pg.evaluate("""() => { window.__skel = 0; new MutationObserver(() => { if (document.querySelector('#app [data-page-skeleton]')) window.__skel++; }).observe(document.getElementById('app'), {childList: true, subtree: true}); }""")
+        open_purchase(pg)
+        ok(pg.evaluate("window.__skel") == 0 and pg.locator(PURCHASE_DRAWN).count() == 1, "Purchase opened then is drawn at once (the page's shape never shown: %d)" % pg.evaluate("window.__skel"))
+        ctx.close()
+
         print("4. offline, with the files the service worker kept")
         ctx = br.new_context(viewport={"width": 1440, "height": 900})
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -166,7 +216,7 @@ try:
         pg.reload(); pg.wait_for_timeout(2500)
         # the rest of the build's files, kept once the first page is up and the computer idle (or asked for here)
         pg.evaluate("() => navigator.serviceWorker.ready.then((r) => r.active.postMessage('fincom:keep-rest'))")
-        need = sorted(set(f for n in PARTS for f, t in files.items() if "globalThis." + n + "=" in t.replace(" ", "")))
+        need = sorted(set(f for n in PARTS for f, t in files.items() if "globalThis." + n + "=" in t.replace(" ", "")) | set(purchase))
         try: pg.wait_for_function("(need) => caches.keys().then((ks) => Promise.all(ks.map((k) => caches.open(k).then((c) => c.keys())))).then((a) => { const u = a.flat().map((r) => r.url); return need.every((f) => u.some((x) => x.split('?')[0].endsWith('/' + f))); })", arg=need, timeout=30000)
         except Exception: pass
         got = pg.evaluate("() => caches.keys().then((ks) => Promise.all(ks.map((k) => caches.open(k).then((c) => c.keys())))).then((a) => a.flat().map((r) => r.url.split('?')[0]))")
@@ -179,6 +229,8 @@ try:
             kk = kinds(pg); want = [n for n in PARTS if PARTS[n] == k]
             ok(all(kk[n] != "undefined" for n in want) and pg.locator("#app [data-lazy-failed]").count() == 0, "offline, %s: the screen opens with %s" % (k, ", ".join(want)))
         ok("GSTR-9" in (open_screen(pg, "gst") or pg.inner_text("#app")), "offline, GSTR-9 is drawn")
+        open_purchase(pg)
+        ok(pg.locator(PURCHASE_DRAWN).count() == 1 and pg.locator("#app [data-lazy-failed]").count() == 0, "offline, Purchase opens with its bills")
         mo = pg.evaluate(METH, LATER)
         ok(all(v == "function" for v in mo.values()), "offline, the pages' own parts of GSTX, GSTV, AIH and TDSEdit are there (%s)" % ", ".join(n for n, v in mo.items() if v != "function"))
         pg.evaluate("() => { S.view = 'company'; S.step = null; S.tab = 'done'; S.postFocus = 'bank'; render(); }")
