@@ -40,7 +40,7 @@ BANK = r"""(o) => {
   render(); }"""
 CARD = "() => { const c = document.querySelector('#app .dash-card[data-tone=sky]'); return c ? c.innerText : null; }"
 FLAGS = ("bad", "ok", "gap", "sum", "cut")
-WORDS = {"bad": "1 line does not fit the running balance", "ok": "1 line was checked by a person", "gap": "only some of the bank",
+WORDS = {"bad": "1 line does not fit the running balance", "ok": "1 entry was checked by a person", "gap": "only some of the bank",
          "sum": "opening and closing do not agree with its lines", "cut": "Pages 4 to 5 were not read"}
 
 with sync_playwright() as p:
@@ -63,6 +63,16 @@ with sync_playwright() as p:
         first = not o["bad"] or note.find(WORDS["bad"]) <= min(note.find(WORDS[k]) for k in on)
         ok("Every line fits" not in note and "adds up" not in note and said == on and first,
            "%s: never fine, says each%s (%s)" % (name, ", the held line first" if o["bad"] else "", note.replace("\n", " ")[:200]))
+    # (review) lines with no balance are never checked: never "Every line fits" for them; one unread page; plurals
+    E(BANK, {}); E("() => { S.bank.rows.forEach(r => { r.balance = null; r.balOk = null; }); render(); }"); pg.wait_for_timeout(300)
+    t = E(CARD) or ""
+    ok("Every line fits" not in t and "no running balance, so its lines were not checked" in t, "no balance at all: not called fine (%s)" % t.replace("\n", " ")[-120:])
+    E(BANK, {}); E("() => { S.bank.rows.slice(2).forEach(r => { r.balance = null; r.balOk = null; }); render(); }"); pg.wait_for_timeout(300)
+    t = E(CARD) or ""
+    ok("Every line fits" not in t and "2 lines have no balance to check" in t, "some lines with no balance: said (%s)" % t.replace("\n", " ")[-120:])
+    E(BANK, {}); E("() => { S.bank.rows[1].balOk = false; S.bank.rows[2].balOk = false; S.bank.stmts[0].cut = [4, 5]; render(); }"); pg.wait_for_timeout(300)
+    t = E(CARD) or ""
+    ok("2 lines do not fit the running balance" in t and "Page 5 was not read" in t, "plural held lines, one unread page (%s)" % t.replace("\n", " ")[-140:])
     # the repair (Read those pages again) with no line held: never "Every line fits" beside totals that disagree or pages not read
     for o in ({"sum": 1}, {"cut": 1}, {}):
         E(BANK, o); E("() => { window.__t = []; if (!window.__t0) { const t0 = window.__t0 = window.toast; window.toast = function (m) { window.__t.push(String(m)); return t0.apply(this, arguments); }; } }")
