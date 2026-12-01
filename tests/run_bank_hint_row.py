@@ -3,19 +3,21 @@
 ledger box made every line with no ledger about 70 px). Offline, a made-up statement (no real client):
   1. idle (Comfortable, 1440x900): no hint shown, each line with a new ledger shows the quiet "New" tag on its one line,
      and the lines are about 40 px (45 at most);
-  2. a line's ledger box focused: that line's hint floats under the box with its Create, no other line's, and the ledger
-     list opens under the hint, not over it; no line changes height, the box keeps its width; Create opens the review for
-     that line; focus elsewhere hides it again; the pointer on the hint keeps it while a click lands (a browser where a
-     click does not move focus);
-  3. Tab from the ledger box reaches the line's Create, and tabbing on goes through the next lines' Create too;
-  4. the pointer moving over the lines, or typing in a line, changes no line's height; with a ledger box focused a real
-     mouse press and release on a line below (its ✓, its tick box) lands and the target does not move in between (the
-     independent review); one hint at most (the keys' line, then a click in another line's box); the last line in view:
-     its hint over the box, its Create in the window and clickable; focus on the line's date shows no hint;
+  2. a line's ledger box focused: that line's hint shows, one line inside the line's own height over its Balance and
+     Status, left of the box, with its Create; no other line's; no line changes height, the box keeps its width; Create
+     opens the review for that line; focus elsewhere hides it; the pointer on Create keeps it while a click lands;
+  3. Tab: box, then Create, then the voucher type; tabbing on reaches the next lines' Create; a name Tally has, typed
+     in full, then Tab: on to the voucher type (not lost on the page);
+  4. with a line's hint open (its ledger list closed with Esc: open, the list covers the line below, as before), real
+     mouse presses and releases on the lines above and below (the ledger box's centre and
+     lower half, the voucher type, Split, the tick box, the ✓) each land on that line first time, the review never
+     opening; over a grid of points on every other line's controls the hint is never the thing under the pointer; a
+     click on the hint's words opens no drawer and keeps focus; one hint at most (the keys' line, then a click in
+     another line's box); focus on the line's date shows no hint; the pointer moving or typing changes no line's height;
+     at 1440, 1366 and 1024 px wide;
   5. Compact: idle lines of 32 px at most, the hint on focus only;
   6. a phone (390 px): the card keeps the hint and its Create, no tag, no sideways scroll;
-  7. the new look the same way: the tag on idle lines of 28 px, the focused line's hint in full with its Create (beside
-     the box it was cut to "New ...", Create out of reach), and the checks of 4.
+  7. the new look the same way (beside the box the hint was cut to "New ...", Create out of reach), with the checks of 4.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_hint_row.py"""
 import os, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -41,7 +43,7 @@ SETUP = r"""() => {
   const rows = Array.from({length: 60}, (_, i) => { const out = i % 3 !== 1, amt = 1000 + (i * 137) % 9000; bal += out ? -amt : amt; const p = parties[i % parties.length];
     const narr = "UPI/" + (out ? "DR" : "CR") + "/4123456789" + String(10 + i) + "/" + p + "/HDFC/demo" + i + "@okhdfcbank/INVOICE " + (100 + i);
     return {id: "r" + i, fp: "fp" + i, date: "2026-10-" + String(1 + (i % 28)).padStart(2, "0"), debit: out ? amt : 0, credit: out ? 0 : amt, balance: r2(bal),
-      narr, dec: decodeNarr(narr, "DEMO HINT TRADERS"), ledger: i % 10 === 9 || i % 10 === 5 ? "Office Rent" : "", state: i % 10 === 9 ? "ready" : i % 10 === 5 ? "suggested" : "attention", balOk: true, why: [], srcLabel: "Learnt"}; });
+      narr, dec: decodeNarr(narr, "DEMO HINT TRADERS"), ledger: [3, 5, 9].includes(i % 10) ? "Office Rent" : "", state: i % 10 === 9 ? "ready" : [3, 5].includes(i % 10) ? "suggested" : "attention", balOk: true, why: [], srcLabel: "Learnt"}; });
   S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "a1", bank: "DEMO BANK", acct: "0001", from: "2026-10-01", to: "2026-10-28", opening: 500000, closing: bal, totDr: 0, totCr: 0}], cur: "s1", rows, rules: [], wrules: [],
     ledgers: {list: [{name: "Demo Bank A/c", group: "Bank Accounts"}, {name: "Office Rent", group: "Indirect Expenses"}], groups: ["Bank Accounts", "Sundry Debtors", "Sundry Creditors", "Indirect Expenses"], importedAt: new Date().toISOString(), live: true},
     newLed: [], keys: {}, books: {}, filter: "all", grouped: false, showSettings: false, q: "", limit: 300, pendingRule: null, busy: "", createFor: null, sel: new Set(), sticky: new Set(),
@@ -93,55 +95,97 @@ def hints(pg):
     return [x["id"] for x in pg.evaluate(LINES) if x["hint"]]
 CREATE_HIT = "(i) => { const b = document.querySelector('#app [data-nl-create=\"' + i + '\"]').getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return e && e.closest('[data-nl-create]') ? 'Create' : (e ? e.className || e.tagName : ''); }"
 def clear(pg):
-    pg.keyboard.press("Escape") if pg.evaluate("() => !!(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.bled)") else None
+    pg.evaluate("() => acClose()")
     pg.evaluate("() => { const a = document.activeElement; a && a.blur && a.blur(); B().sel.clear(); render(); }"); pg.mouse.move(2, 2); pg.wait_for_timeout(250)
 
-def work_checks(pg, tag, acc, tick):
+OTHER_HIT = """(act) => { const out = []; const rows = [...document.querySelectorAll('#app tbody tr[data-rid]')];
+  for (const tr of rows) for (const c of tr.querySelectorAll('input, select, button, a, [data-bled]')) { if (tr.dataset.rid === act && c.closest('td.lg')) continue; const r = c.getBoundingClientRect(); if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight) continue;
+    for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.15, 0.5, 0.85]) { const e = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy); if (e && e.closest('.nl-hint')) out.push(tr.dataset.rid + ':' + (c.dataset.bled !== undefined ? 'box' : c.tagName)); } }
+  return [...new Set(out)]; }"""
+INSIDE = """(i) => { const h = document.querySelector('#app tr[data-rid="' + i + '"] .nl-hint').getBoundingClientRect(), t = document.querySelector('#app tr[data-rid="' + i + '"]').getBoundingClientRect(), b = document.querySelector('#app [data-bled="' + i + '"]').getBoundingClientRect(), c = document.querySelector('#app tr[data-rid="' + i + '"] .nl-hint button').getBoundingClientRect(), hh = document.querySelector('#app tr[data-rid="' + i + '"] .nl-hint');
+  return {inside: h.top >= t.top - 0.5 && h.bottom <= t.bottom + 0.5, leftOfBox: h.right <= b.left + 0.5, createWhole: c.right <= h.right - 1 && c.width > 20, oneLine: h.height <= 24, ell: hh.querySelector('b').scrollWidth > hh.querySelector('b').clientWidth}; }"""
+def review_open(pg):
+    return pg.evaluate("!!document.querySelector('#app [data-nl-review]')")
+def open_hint(pg, i, keep_list=False):
+    real_click(pg, '#app [data-bled="%s"]' % i); pg.wait_for_timeout(150)
+    # the ledger list drops down under the box over the line below while it is open (as before this branch): closed (as Esc
+    # does), the box keeping focus and the hint
+    if not keep_list:
+        pg.evaluate("() => acClose()"); pg.wait_for_timeout(100)
+
+def place_checks(pg, tag, act):
+    """the hint inside its line, over no other line's control"""
+    E = pg.evaluate
+    clear(pg); open_hint(pg, act, keep_list=True)
+    ok(hints(pg) == [act], "%s: %s's hint (%s)" % (tag, act, hints(pg)))
+    ok(E(CREATE_HIT, act) == "Create", "%s: the ledger list open under the box leaves Create in reach (%s)" % (tag, E(CREATE_HIT, act)))
+    pg.evaluate("() => acClose()"); pg.wait_for_timeout(100)
+    g = E(INSIDE, act)
+    ok(g["inside"] and g["leftOfBox"] and g["createWhole"] and g["oneLine"], "%s: one line inside the line's height, left of the box, Create whole (%s)" % (tag, g))
+    hit = E(OTHER_HIT, act)
+    ok(not hit, "%s: the hint is never under the pointer over another line's controls, nor its own line's (tick box, More, ...) (%s)" % (tag, hit[:6]))
+    ok(E(CREATE_HIT, act) == "Create", "%s: Create is the thing under the pointer on it (%s)" % (tag, E(CREATE_HIT, act)))
+    clear(pg)
+
+def work_checks(pg, tag, act, up, down):
     E, W = pg.evaluate, pg.wait_for_timeout
     clear(pg)
-    h0 = heights(pg); w0 = E("document.querySelector('#app [data-bled=r1]').getBoundingClientRect().width")
-    real_click(pg, '#app [data-bled="r1"]'); W(200)
-    h1 = heights(pg); w1 = E("document.querySelector('#app [data-bled=r1]').getBoundingClientRect().width")
-    ok(hints(pg) == ["r1"], "%s: a click in r1's box shows its hint, only its (%s)" % (tag, hints(pg)))
+    h0 = heights(pg); w0 = E("(i) => document.querySelector('#app [data-bled=\"' + i + '\"]').getBoundingClientRect().width", act)
+    open_hint(pg, act)
+    h1 = heights(pg); w1 = E("(i) => document.querySelector('#app [data-bled=\"' + i + '\"]').getBoundingClientRect().width", act)
+    ok(hints(pg) == [act], "%s: a click in %s's box shows its hint, only its (%s)" % (tag, act, hints(pg)))
     ok(h0 == h1, "%s: no line changes height when the box takes focus (%s)" % (tag, [k for k in h0 if h0[k] != h1.get(k)][:5]))
     ok(abs(w0 - w1) < 0.5, "%s: the box keeps its width (%d / %d px)" % (tag, w0, w1))
-    ok(E(CREATE_HIT, "r1") == "Create", "%s: r1's Create in reach, the list under the hint (%s)" % (tag, E(CREATE_HIT, "r1")))
     pg.keyboard.type("ra", delay=30); W(200)
     ok(heights(pg) == h0, "%s: typing in the box changes no line's height" % tag)
-    y0, y1 = real_click(pg, '#app [data-accept="%s"]' % acc)
-    ok(abs(y0 - y1) < 0.5 and E("(i) => B().rows.find(r => r.id === i).state", acc) == "ready", "%s: with r1's box focused, a real click on %s's ✓ lands (moved %.1f px; %s)" % (tag, acc, y1 - y0, E("(i) => B().rows.find(r => r.id === i).state", acc)))
-    real_click(pg, '#app [data-bled="r1"]'); W(150)
-    sel = '#app tr[data-rid="%s"] td.ck input[type=checkbox]' % tick
-    y0, y1 = real_click(pg, sel)
-    ok(abs(y0 - y1) < 0.5 and E("(i) => B().sel.has(i)", tick), "%s: and on %s's tick box (moved %.1f px)" % (tag, tick, y1 - y0))
+    clear(pg)
+    place_checks(pg, tag, act)
+    # the lines above and below: each control, a real press and release, with the hint open
+    for r in (up, down):
+        for part, sel, check in (
+            ("its ledger box (centre)", '#app [data-bled="%s"]' % r, "(i) => document.activeElement && document.activeElement.dataset.bled === i"),
+            ("its voucher type", '#app [data-vt="%s"]' % r, "(i) => document.activeElement && document.activeElement.dataset.vt === i"),
+            ("Split", '#app [data-split="%s"]' % r, "(i) => B().splitOpen === i"),
+            ("its tick box", '#app tr[data-rid="%s"] td.ck input[type=checkbox]' % r, "(i) => B().sel.has(i)")):
+            open_hint(pg, act)
+            y0, y1 = real_click(pg, sel)
+            okk = E(check, r)
+            ok(okk and not review_open(pg) and abs(y0 - y1) < 0.5, "%s: %s's hint open, a click on %s's %s lands first time (%s, review %s, moved %.1f)" % (tag, act, r, part, okk, review_open(pg), y1 - y0))
+            if review_open(pg): pg.click("#app .nl-panel [aria-label=Close]"); W(200)
+            E("() => { B().splitOpen = null; B().sel.clear(); render(); }"); clear(pg)
+        # the lower half of the box
+        open_hint(pg, act)
+        x, y = E("(i) => { const r = document.querySelector('#app [data-bled=\"' + i + '\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.8]; }", r)
+        pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.up(); W(200)
+        ok(E("(i) => document.activeElement && document.activeElement.dataset.bled === i", r) and not review_open(pg), "%s: and on the lower half of %s's box" % (tag, r))
+        clear(pg)
+        open_hint(pg, act)
+        real_click(pg, '#app [data-accept="%s"]' % r)
+        ok(E("(i) => B().rows.find(x => x.id === i).state", r) == "ready" and not review_open(pg), "%s: and on %s's ✓: accepted (%s)" % (tag, r, E("(i) => B().rows.find(x => x.id === i).state", r)))
+        E("(i) => { const x = B().rows.find(y => y.id === i); x.state = 'suggested'; render(); }", r); clear(pg)
+    # a click on the hint's words: no drawer, the box keeps focus
+    open_hint(pg, act)
+    x, y = E("(i) => { const r = document.querySelector('#app tr[data-rid=\"' + i + '\"] .nl-hint .nl-txt').getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2]; }", act)
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.up(); W(250)
+    ok(not E("!!document.querySelector('[data-bank-drawer]')") and not E("B().drawer") and E("(i) => document.activeElement && document.activeElement.dataset.bled === i", act), "%s: a click on the hint's words opens no drawer, the box keeps focus" % tag)
+    real_click(pg, '#app [data-nl-create="%s"]' % act); W(300)
+    names = E("() => [...document.querySelectorAll('#app [data-nl-line] [data-nl-name]')].map(x => x.value)")
+    want = E("(i) => NewLed.guess(B().rows.find(r => r.id === i)).name", act)
+    ok(review_open(pg) and names == [want], "%s: a real click on Create opens the review for %s (%s)" % (tag, act, names))
+    if review_open(pg): pg.click("#app .nl-panel [aria-label=Close]"); W(300)
     clear(pg)
     # the keys' line, then a click in another line's box: one hint
     pg.focus('#app [data-bank-grid]'); pg.keyboard.press("ArrowDown"); pg.keyboard.press("ArrowDown"); W(200)
     kbr = E("() => { const t = document.querySelector('#app tr.kb-on'); return t && t.dataset.rid; }")
-    ok(hints(pg) == [kbr], "%s: the keys on %s: its hint (%s)" % (tag, kbr, hints(pg)))
+    want = [kbr] if E("(i) => !!document.querySelector('#app tr[data-rid=\"' + i + '\"] [data-nl-tag]')", kbr) else []
+    ok(hints(pg) == want, "%s: the keys on %s: its hint, if it has one (%s)" % (tag, kbr, hints(pg)))
     real_click(pg, '#app [data-bled="r8"]'); W(200)
     ok(hints(pg) == ["r8"], "%s: then a click in r8's box: one hint, r8's (%s)" % (tag, hints(pg)))
     clear(pg)
-    # focus on the line's date (not its ledger box): no hint
     if E("!!document.querySelector('#app tr[data-rid=r2] .bs-dt')"):
         pg.focus('#app tr[data-rid="r2"] .bs-dt'); W(150)
         ok(hints(pg) == [], "%s: focus on a line's date shows no hint (%s)" % (tag, hints(pg)))
         clear(pg)
-    # the last line in view with a new ledger
-    last = E("""() => { const w = document.querySelector('#app .bk-tablewrap').getBoundingClientRect(), f = document.querySelector('#app .bk-tablewrap tfoot'), bar = document.querySelector('.bs-bankbar');
-      let lim = Math.min(innerHeight, w.bottom, f ? f.getBoundingClientRect().top : 1e9, bar && bar.offsetHeight ? bar.getBoundingClientRect().top : 1e9);
-      const ids = [...document.querySelectorAll('#app tbody tr[data-rid]')].filter(t => t.querySelector('[data-nl-tag]')).filter(t => { const r = t.querySelector('[data-bled]').getBoundingClientRect(); return r.top >= w.top && r.bottom <= lim; }).map(t => t.dataset.rid);
-      return ids[ids.length - 1]; }""")
-    real_click(pg, '#app [data-bled="%s"]' % last); W(250)
-    g = E("""(i) => { const c = document.querySelector('#app [data-nl-create="' + i + '"]').getBoundingClientRect(), h = document.querySelector('#app [data-nl-new="' + i + '"]').getBoundingClientRect(), b = document.querySelector('#app [data-bled="' + i + '"]').getBoundingClientRect(),
-      f = document.querySelector('#app .bk-tablewrap tfoot'), ac = document.querySelector('#acBox'), a = ac && getComputedStyle(ac).display !== 'none' ? ac.getBoundingClientRect() : null;
-      return {inWin: c.top >= 0 && c.bottom <= innerHeight, aboveFoot: !f || h.bottom <= f.getBoundingClientRect().top + 1, up: h.bottom <= b.top + 1, acOver: !!a && !(a.bottom <= h.top || a.top >= h.bottom)}; }""", last)
-    ok(g["inWin"] and g["aboveFoot"] and not g["acOver"], "%s: the last line in view (%s): its hint %s the box, Create in the window, nothing over it (%s)" % (tag, last, "over" if g["up"] else "under", g))
-    ok(E(CREATE_HIT, last) == "Create", "%s: and Create there is the thing under the pointer (%s)" % (tag, E(CREATE_HIT, last)))
-    real_click(pg, '#app [data-nl-create="%s"]' % last); W(400)
-    ok(E("!!document.querySelector('#app [data-nl-review]')"), "%s: a real click on it opens the review" % tag)
-    if E("!!document.querySelector('#app [data-nl-review]')"): pg.click("#app .nl-panel [aria-label=Close]"); W(300)
-    clear(pg)
 
 with sync_playwright() as p:
     br = p.chromium.launch()
@@ -170,11 +214,11 @@ with sync_playwright() as p:
     E("() => document.activeElement.blur()"); pg.mouse.move(5, 5); W(200)
     ok(hints(pg) == [] and heights(pg) == h0, "focus moved away: no hint, the lines as they were")
     # a click that does not move focus (Safari's buttons): the pointer on the hint keeps it until the click lands
-    pg.focus('#app [data-bled="r3"]'); W(150)
-    pg.hover('#app [data-nl-create="r3"]'); E("() => document.activeElement.blur()"); W(150)
-    ok(E(SHOWN, '#app [data-nl-create="r3"]'), "the pointer on the hint keeps it while the box loses focus")
+    pg.focus('#app [data-bled="r6"]'); W(150)
+    pg.hover('#app [data-nl-create="r6"]'); E("() => document.activeElement.blur()"); W(150)
+    ok(E(SHOWN, '#app [data-nl-create="r6"]'), "the pointer on the hint keeps it while the box loses focus")
     pg.mouse.move(5, 5); W(150)
-    ok(not E(SHOWN, '#app [data-nl-create="r3"]'), "and the pointer leaving hides it")
+    ok(not E(SHOWN, '#app [data-nl-create="r6"]'), "and the pointer leaving hides it")
 
     print("3. the keyboard")
     pg.focus('#app [data-bled="r0"]'); W(150)
@@ -185,6 +229,11 @@ with sync_playwright() as p:
         if a and a not in seen: seen.append(a)
         if len(seen) >= 3: break
     ok(seen[:1] == ["r0"], "Tab from the ledger box reaches the line's Create (%s)" % seen[:1])
+    E("() => document.activeElement.blur()"); W(100)
+    pg.focus('#app [data-bled="r0"]'); pg.keyboard.press("Tab"); W(80)
+    a1 = E("() => document.activeElement.dataset.nlCreate || document.activeElement.tagName"); pg.keyboard.press("Tab"); W(80)
+    a2 = E("() => document.activeElement.dataset.vt || document.activeElement.tagName")
+    ok(a1 == "r0" and a2 == "r0", "Tab: the box, Create, then the voucher type (%s, %s)" % (a1, a2))
     ok(len(seen) >= 3, "tabbing on reaches the next lines' Create too (%s)" % seen)
     E("() => document.activeElement.blur()"); W(100)
     pg.focus('#app [data-bled="r0"]'); W(100)
@@ -196,6 +245,11 @@ with sync_playwright() as p:
     if E("!!document.querySelector('#app [data-nl-review]')"): pg.click("#app .nl-panel [aria-label=Close]"); W(300)
     clear(pg)
 
+    pg.focus('#app [data-bled="r7"]'); pg.keyboard.type("Office Rent", delay=10); W(150); pg.keyboard.press("Tab"); W(300)
+    a = E("() => document.activeElement.dataset.vt || document.activeElement.tagName")
+    ok(a == "r7" and E("B().rows.find(r => r.id === 'r7').ledger") == "Office Rent", "a name Tally has typed in full, then Tab: the ledger set, focus on the voucher type (%s)" % a)
+    E("() => { const x = B().rows.find(y => y.id === 'r7'); x.ledger = ''; x.state = 'attention'; x.userSet = false; render(); }"); clear(pg)
+
     print("4. nothing moves")
     hs0 = heights(pg); moved = []
     for i in range(2, 9):
@@ -203,13 +257,13 @@ with sync_playwright() as p:
         pg.mouse.move(b[0], b[1], steps=3); W(80)
         hs = heights(pg); moved += [k for k in hs if hs[k] != hs0.get(k, hs[k])]
     ok(not moved, "the pointer moving over the lines changes no line's height (%s)" % sorted(set(moved))[:5])
-    work_checks(pg, "Comfortable", "r5", "r7")
+    work_checks(pg, "Comfortable", "r4", "r3", "r5")
 
     print("5. Compact")
     pg.click("#app [data-bank-density]"); W(400)
     if E("document.querySelector('#app [data-bank-density]').dataset.bankDensity") != "compact": pg.click("#app [data-bank-density]"); W(400)
     idle_checks(pg, "Compact", 32)
-    work_checks(pg, "Compact", "r15", "r9")
+    work_checks(pg, "Compact", "r4", "r3", "r5")
     pg.click("#app [data-bank-density]"); W(300)
     ctx.close()
 
@@ -233,8 +287,17 @@ with sync_playwright() as p:
     pg.click('#app [data-nl-create="r0"]'); W(400)
     ok(E("!!document.querySelector('#app [data-nl-review]')"), "New look: Create opens the review")
     if E("!!document.querySelector('#app [data-nl-review]')"): pg.click("#app .nl-panel [aria-label=Close]"); W(300)
-    work_checks(pg, "New look", "r15", "r9")
+    work_checks(pg, "New look", "r4", "r3", "r5")
     ctx.close()
+    for w, h in ((1366, 768), (1024, 768)):
+        for nl in (False, True):
+            ctx, pg = start(br, w, h, newlook=nl)
+            for dense in ((False, True) if not nl else (False,)):
+                if dense:
+                    pg.evaluate("() => { B().dense = true; render(); }"); pg.wait_for_timeout(400)
+                place_checks(pg, "%dx%d %s" % (w, h, "new look" if nl else ("Compact" if dense else "Comfortable")), "r4")
+                if dense: pg.evaluate("() => { B().dense = false; render(); }"); pg.wait_for_timeout(300)
+            ctx.close()
     br.close()
 
 print("errors: %s" % errors[:3])

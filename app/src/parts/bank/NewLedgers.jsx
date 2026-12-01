@@ -15,17 +15,22 @@ const rowsN = (n) => (n === 1 ? "1 row" : n + " rows"), uses = (n) => rowsN(n) +
 export function newLedOpen(ids) { const b = B(); b.nlOpen = { ids, seq: ((b.nlOpen && b.nlOpen.seq) || 0) + 1, res: null, busy: false }; render(); }
 const close = () => { const b = B(); if (b.nlOpen && b.nlOpen.busy) return; b.nlOpen = null; render(); };
 
-// under a line's ledger box (To do: no ledger). next-bank-hint-row (the owner, 01-Dec-2026: rows of about 40 px): on a
-// computer's table it shows only on the line being worked on (focus in its ledger box or the hint, the line the keys are
-// on while the list has the keys, or the pointer on the hint itself), floating under the box so no line moves
-// (newled.css, nlPlace.js); the other lines carry NewLedTag inside the box instead.
-// g: the line's NewLed.guess when the caller has it already
+// under a line's ledger box (To do: no ledger). next-bank-hint-row (the owner, 01-Dec-2026: rows of about 40 px; the
+// reviews after): on a computer's table it shows only on the line being worked on (focus in its ledger box or on its
+// button, the line the keys are on while the list has the keys), as one line inside that line's own height, over its
+// Balance and Status, ending just left of the box (newled.css, nlPlace.js): it covers no other line and no control, and
+// no line moves. The name gives way (…) before the button does; the whole suggestion is its label and the button's tip.
+// The other lines carry NewLedTag inside the box instead. g: the line's NewLed.guess when the caller has it already
 export function NewLedHint({ r, g = NewLed.guess(r) }) {
   if (!g) return null;
-  if (g.similar) return <span className="nl-hint" data-nl-similar={r.id} title={"Tally has a ledger close to “" + g.name + "”: use it, or create a new one from the review (tick the line)"}>
-    Similar: <b>{g.similar}</b> <button type="button" className="linkbtn" data-nl-use={r.id} onClick={() => bankSetLedger(r.id, g.similar)}>Use it</button></span>;
-  return <span className="nl-hint" data-nl-new={r.id} title="Suggested from the narration; you check the name and group before anything is made in Tally">
-    New ledger: <b>{g.name}</b> · {g.group} <button type="button" className="linkbtn" data-nl-create={r.id} onClick={() => newLedOpen([r.id])}>Create</button></span>;
+  if (g.similar) {
+    const say = "Similar: " + g.similar, tip = "Tally has a ledger close to “" + g.name + "”: use it, or create a new one from the review (tick the line)";
+    return <span className="nl-hint" data-nl-similar={r.id} role="group" aria-label={say} title={tip}>
+      <span className="nl-txt"><span className="nl-k">Similar: </span><b>{g.similar}</b></span>{" "}<button type="button" className="linkbtn" data-nl-use={r.id} title={say + " — " + tip} onClick={() => bankSetLedger(r.id, g.similar)}>Use it</button></span>;
+  }
+  const say = "New ledger: " + g.name + " · " + g.group, tip = "Suggested from the narration; you check the name and group before anything is made in Tally";
+  return <span className="nl-hint" data-nl-new={r.id} role="group" aria-label={say} title={tip}>
+    <span className="nl-txt"><span className="nl-k">New ledger: </span><b>{g.name}</b><span className="nl-k"> · {g.group}</span></span>{" "}<button type="button" className="linkbtn" data-nl-create={r.id} title={say + " — " + tip} onClick={() => newLedOpen([r.id])}>Create</button></span>;
 }
 
 // beside the ledger box, on the line's one line: a quiet sign that the ledger is new (or that Tally has a similar one), so

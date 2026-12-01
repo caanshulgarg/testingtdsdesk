@@ -14,6 +14,7 @@ import { keep, kept } from "./Rail.jsx";
 import { RepMark } from "./Overlap.jsx";
 import { BankOverlap } from "../../lib/bankOverlap.js";
 import { kbMark } from "./smart.js";
+import { nlOnHint } from "./nlPlace.js";
 import "./spacious.css";
 
 const live = () => Bridge.on() && Bridge.up();
@@ -277,6 +278,8 @@ export function Drawer({ rows }) {
 export const DOES = "input, button, select, a, label, textarea, summary, [role=button], [role=checkbox], [contenteditable], [data-legacy], .lgbox, .bs-led, .acbox, td.ck";
 export function rowOpen(ev, id) {
   if (!ev.target.closest || ev.target.closest(DOES) || dismissing(ev)) return;
+  // a click on the new-ledger hint's words (it lets clicks through to the cells under it) opens nothing (nlPlace.js)
+  if (nlOnHint(ev)) return;
   if (window.getSelection && String(window.getSelection())) return;
   const b = B(); b.drawer = b.drawer === id ? null : id; render();
 }
