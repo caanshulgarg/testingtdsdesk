@@ -17,11 +17,28 @@ Cloud.aal = function(){
 // account refusing the refresh token ends a sign-in (sessionEnded).
 const SESS_KEY = "tdsdesk:cloudsess";
 Cloud.keep = function(){ return lsGet("tdsdesk:keep") !== "0"; };
-Cloud.sess = function(){
+function sessText(){
   let raw = null;
   try { raw = sessionStorage.getItem(SESS_KEY); } catch (e){}
   if (raw == null) raw = lsGet(SESS_KEY);
+  return raw;
+}
+Cloud.sess = function(){
+  const raw = sessText();
   try { return JSON.parse(raw || "null"); } catch (e){ return null; }
+};
+// next-fix-freezes-3 (staging 01-Dec-2026: the Tally page blocked 2.2 s in the drawing after the sidebar's Tally): Cloud.on
+// is asked tens of thousands of times a drawing (TCloud.on: each client's row, its Tally icon and words, tallyLinkOf), and
+// each asking parsed the session kept twice (30,000-60,000 parses in one click with 400 clients). The same answer from the
+// same text kept, read each time (another tab may sign in or out), parsed again only when that text changed. A Cloud.sess
+// put in its place (a test's stand-in): as before. tests/run_freeze_speed3.py
+const cloudSessOwn = Cloud.sess, cloudOnBase = Cloud.on;
+let cloudOnText, cloudOnAnswer;
+Cloud.on = function(){
+  if (this.sess !== cloudSessOwn) return cloudOnBase.call(this);
+  const raw = sessText();
+  if (raw !== cloudOnText || cloudOnAnswer === undefined){ let s = null; try { s = JSON.parse(raw || "null"); } catch (e){} cloudOnText = raw; cloudOnAnswer = !!(s && s.access_token); }
+  return cloudOnAnswer;
 };
 Cloud.setSess = function(s){
   if (!s){ lsDel(SESS_KEY); try { sessionStorage.removeItem(SESS_KEY); } catch (e){} return; }

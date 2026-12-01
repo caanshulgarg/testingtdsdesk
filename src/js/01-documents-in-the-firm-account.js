@@ -1479,11 +1479,71 @@ function parseTsv(tsv){
   });
   return out;
 }
-// 1. Built-in OCR: the Tesseract engine and English data are inside this file, run in the page.
-async function loadBuiltInOcr(){
+// next-fix-freezes-3 (staging 01-Dec-2026: Purchase blocked 10.1 s, "legacy.js:Promise.resolve" at recognize, after a
+// 6.9 s stall; last_ui "input", the click pickFiles gives #fileIn): Tesseract's Recognize ran in the page, 2-10 s a pass and
+// up to four passes a bill, and nothing on the page moved meanwhile. The same engine (tess-core.js, the site's own copy) and
+// the same language data now run in a worker of their own, given the same PNG and asked the same calls in the same order
+// (ocrChain): the same text, confidence and words (tests/run_freeze_speed3.py). A worker that cannot start (no Worker, a
+// page that forbids it): the engine in the page, as before
+// The picture is handed over as it is (an ImageBitmap) and made a PNG in the worker too (the canvas's toBlob made it in the
+// page: 1-2 s at a 4x slower CPU for a bill 1,240 px wide, again at each pass); the same PNG (tests/run_freeze_speed3.py),
+// else (no OffscreenCanvas in the worker, no createImageBitmap) the PNG made in the page, as before
+const OCR_WORKER = "let api=null,M=null;const ok=(id,v,t)=>postMessage({id,v},t||[]),bad=(id,e)=>postMessage({id,err:{code:(e&&e.code)||'ocr_worker',message:String((e&&e.message)||e||'')}});" +
+  "const png=async(d)=>{if(!d.bmp)return d.png;const c=new OffscreenCanvas(d.bmp.width,d.bmp.height);c.getContext('2d').drawImage(d.bmp,0,0);d.bmp.close();return new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());};" +
+  "onmessage=async(m)=>{const d=m.data||{};try{if(d.op==='init'){if(d.url)importScripts(d.url);M=await TesseractCore({TesseractProgress(){}});" +
+  "const bin=atob(d.eng),gz=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)gz[i]=bin.charCodeAt(i);" +
+  "const raw=new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());" +
+  "M.FS.writeFile('/eng.traineddata',raw);api=new M.TessBaseAPI();if(api.Init('/','eng',1)!==0)throw{code:'init_failed'};" +
+  "return ok(d.id,{off:typeof OffscreenCanvas==='function'&&typeof OffscreenCanvas.prototype.convertToBlob==='function'});}" +
+  "const p=await png(d);if(d.op==='png')return ok(d.id,p,[p.buffer]);" +
+  "M.FS.writeFile('/input',p);api.SetVariable('tessedit_pageseg_mode',d.psm);if(api.SetImageFile(1,0)===1)throw{code:'ocr_image'};api.Recognize(null);" +
+  "const v=d.op==='tsv'?api.GetTSVText(0):{text:api.GetUTF8Text(),confidence:api.MeanTextConf()};api.Clear();ok(d.id,v);}catch(e){bad(d.id,e);}};";
+let ocrWhereNow = "";
+function ocrWhere(){ return ocrWhereNow; }
+async function ocrInWorker(){
+  const build = ((String(typeof APP_VERSION === "string" ? APP_VERSION : "").match(/build (\d+)/) || [])[1]) || "";
+  const core = document.getElementById("tess-core");
+  const url = core ? "" : new URL(window.TDS_ASSETS + "tess-core.js?b=" + build, location.href).href;
+  const src = URL.createObjectURL(new Blob([core ? core.textContent + "\n" + OCR_WORKER : OCR_WORKER], {type: "text/javascript"}));
+  const w = new Worker(src), wait = new Map();
+  let n = 0, dead = null, off = false;
+  const call = (msg, moved) => new Promise((res, rej) => {
+    if (dead) return rej(dead);
+    const id = ++n; wait.set(id, {res, rej}); w.postMessage(Object.assign({id}, msg), moved || []);
+  });
+  w.onmessage = (m) => { const d = m.data || {}, p = wait.get(d.id); if (!p) return; wait.delete(d.id); if (d.err) p.rej(d.err); else p.res(d.v); };
+  w.onerror = (ev) => { try { ev.preventDefault(); } catch (e){} dead = {code: "ocr_worker", message: (ev && ev.message) || "the OCR worker stopped"}; wait.forEach(p => p.rej(dead)); wait.clear(); };
+  try { off = !!(await withTimeout(call({op: "init", url, eng: String(await blockText("tess-eng")).trim()}), 45000, "core_timeout")).off; }
+  catch (e){ try { w.terminate(); } catch (x){} URL.revokeObjectURL(src); throw e; }
+  URL.revokeObjectURL(src);
+  // the picture as it is now: an ImageBitmap (made a PNG in the worker), else its PNG made here
+  const pic = async (canvas) => {
+    if (off && typeof createImageBitmap === "function"){ const bmp = await createImageBitmap(canvas); return [{bmp}, [bmp]]; }
+    const b = new Uint8Array(await (await canvasPng(canvas)).arrayBuffer()); return [{png: b}, [b.buffer]];
+  };
+  return {kind:"built-in", recognize: async (canvas, psm) => {
+    const [p, moved] = await pic(canvas);
+    return call(Object.assign({op: "rec", psm: String(psm || "3")}, p), moved);
+  }, tsv: async (canvas) => {
+    const [p, moved] = await pic(canvas);
+    const run = ocrChain.then(async () => {
+      await new Promise(r => setTimeout(r, 20));
+      return parseTsv(await call(Object.assign({op: "tsv", psm: "6"}, p), moved));
+    });
+    ocrChain = run.catch(() => {});
+    return run;
+  }, png: async (canvas) => { const [p, moved] = await pic(canvas); return call(Object.assign({op: "png"}, p), moved); }};
+}
+// 1. Built-in OCR: the Tesseract engine and English data are inside this file, run in a worker (else in the page).
+// inPage: the engine in the page (tests/run_freeze_speed3.py reads with both)
+async function loadBuiltInOcr(inPage){
   await domReady();
   if (!hasBuiltInOcr()) throw {code:"not_built_in"};
   if (typeof WebAssembly === "undefined") throw {code:"no_wasm"};
+  if (!inPage && typeof Worker === "function" && typeof DecompressionStream !== "undefined"){
+    try { const eng = await ocrInWorker(); ocrWhereNow = "worker"; return eng; } catch (e){ /* the engine in the page, as before */ }
+  }
+  if (!inPage) ocrWhereNow = "page";
   if (typeof TesseractCore === "undefined"){
     if (document.getElementById("tess-core")){
       // standalone file: the engine is inside the page
