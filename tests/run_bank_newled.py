@@ -28,6 +28,8 @@ only. Made-up statement and ledgers (never a client's). Checked:
  (14) a pending ledger already sent, not read back yet, is not sent again; (15) a failed Create keeps an older pending
       ledger of that name; (16) Kotak, Yes, Federal, Canara, Bob dropped only as a bank's words; (17) PostGate's approval
       cleared after the post.
+Since next-bank-hint-row (01-Dec-2026) a computer's table shows a line's hint only on the line being worked on: each
+Create here is clicked with the line's ledger box focused first (tests/run_bank_hint_row.py checks the showing itself).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_newled.py"""
 import os, threading, functools, http.server, re, json
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -149,7 +151,7 @@ with sync_playwright() as p:
 
     # (4) one line's Create: the review with that line only; the line and its party's other line use it
     if pg.locator('#app [data-nl-create="r1"]').count():
-        pg.click('#app [data-nl-create="r1"]'); pg.wait_for_timeout(400)
+        pg.focus('#app [data-bled="r1"]'); pg.click('#app [data-nl-create="r1"]'); pg.wait_for_timeout(400)
     L = lines()
     ok(review().count() == 1 and len(L) == 1 and L[0]["name"] == "Ramesh Kumar" and L[0]["group"] == "Sundry Creditors" and L[0]["on"], "(4) the review: that line only (%s)" % L)
     if review().count():
@@ -208,7 +210,7 @@ with sync_playwright() as p:
     E("() => { Bridge.on = () => false; Bridge.up = () => false; window.__T.delay = 0; B().sel.clear(); render(); }"); pg.wait_for_timeout(300)
     n0 = len(T()["posts"])
     if pg.locator('#app [data-nl-create="r8"]').count():
-        pg.click('#app [data-nl-create="r8"]'); pg.wait_for_timeout(300)
+        pg.focus('#app [data-bled="r8"]'); pg.click('#app [data-nl-create="r8"]'); pg.wait_for_timeout(300)
         pg.click("#app [data-nl-go]"); pg.wait_for_timeout(800)
     ok(len(T()["posts"]) == n0, "(8) bridge not connected: nothing sent")
     why = pg.locator("#app [data-nl-why]")
@@ -249,7 +251,7 @@ with sync_playwright() as p:
     h = hint("m-out1")
     ok(h.count() == 1 and "New ledger: Manish Goyal · Sundry Creditors" in h.inner_text().replace("\n", " "), "(10) the payment is offered 'New ledger: Manish Goyal · Sundry Creditors' (%s)" % (h.inner_text() if h.count() else "none"))
     if h.count():
-        pg.click('#app [data-nl-create="m-out1"]'); pg.wait_for_timeout(300); pg.click("#app [data-nl-go]"); pg.wait_for_timeout(900)
+        pg.focus('#app [data-bled="m-out1"]'); pg.click('#app [data-nl-create="m-out1"]'); pg.wait_for_timeout(300); pg.click("#app [data-nl-go]"); pg.wait_for_timeout(900)
         if pg.locator("#app [data-nl-close]").count(): pg.click("#app [data-nl-close]"); pg.wait_for_timeout(300)
     ok(full("m-in") == in0 and in0 == {"st": "ready", "led": "MG Receivables", "bill": "bill-7", "ref": "INV-7", "src": "rule"}, "(10) the receipt keeps its debtor ledger, its bill and its state (%s)" % full("m-in"))
     R = rule(mk)
@@ -270,7 +272,7 @@ with sync_playwright() as p:
     nk = E("B().rows.find(r => r.id === 'n-in').dec.key")
     n0 = len(T()["posts"])
     if hint("n-out1").count():
-        pg.click('#app [data-nl-create="n-out1"]'); pg.wait_for_timeout(300); pg.click("#app [data-nl-go]"); pg.wait_for_timeout(900)
+        pg.focus('#app [data-bled="n-out1"]'); pg.click('#app [data-nl-create="n-out1"]'); pg.wait_for_timeout(300); pg.click("#app [data-nl-go]"); pg.wait_for_timeout(900)
     ok(len(T()["posts"]) == n0 and any("Neha Kapoor" in r and "next posting" in r for r in results()), "(11) bridge not connected: nothing sent, the ledger waits (%s)" % results())
     if pg.locator("#app [data-nl-close]").count(): pg.click("#app [data-nl-close]"); pg.wait_for_timeout(300)
     ok(full("n-in") == {"st": "ready", "led": "NK Receivables", "bill": "bill-8", "ref": "INV-8", "src": "rule"}, "(11) Waiting: the receipt keeps its ledger, bill and state (%s)" % full("n-in"))

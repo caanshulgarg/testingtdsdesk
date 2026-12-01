@@ -47,7 +47,7 @@ import { DupWords, OverlapPanel, RepMark } from "../parts/bank/Overlap.jsx";
 import { ColsLine, ColsChoose } from "../parts/bank/ColsRead.jsx";
 // a new Tally ledger suggested for a line with none, made from a review (next-bank-newled: src/js/96-bank-newled.js)
 import "../../../src/js/96-bank-newled.js";
-import { NewLedHint, NewLedBulk, NewLedReview } from "../parts/bank/NewLedgers.jsx";
+import { NewLedHint, NewLedTag, NewLedBulk, NewLedReview } from "../parts/bank/NewLedgers.jsx";
 // the new look (newlook/flag.js): the five status words on each line
 import { newLook } from "../newlook/flag.js";
 import { NL_BST } from "../newlook/words.js";
@@ -85,6 +85,7 @@ function RowLedger({ r }) {
   const rule = r.ruleId && (allRules().find((x) => x.id === r.ruleId) || { name: "gone" });
   const said = r.state === "suggested" ? "Suggested · " + (r.srcLabel || "Match") : r.state === "ready" ? (r.source === "you" || r.userSet ? "Set by you" : r.srcLabel || "Confirmed")
     : hasLedgerList() ? "No match found" : "Import the ledger list";
+  const nl = r.state === "attention" ? NewLed.guess(r) : null;
   return <>
     {r.state === "ready" && r.postError && <span className="src bad" title={r.postError}>{/^Tally made none of /.test(r.postError) ? "Tally made none \u2014 not posted" : "Tally: " + r.postError}
       {held && <> <button className="linkbtn" onClick={() => bankRowAct("notintally", r.id)}>I checked — it is not in Tally</button></>}</span>}
@@ -95,9 +96,10 @@ function RowLedger({ r }) {
       {/* a suggestion is accepted in one click, beside it (the old Confirm, moved from the buttons; ✓ since 25-Oct-2026, so the
           ledger's name has the room) */}
       {r.state === "suggested" && <button className="btn small primary bs-ok" data-accept={r.id} title={"Confirm " + (r.ledger || "") + " (" + said + ")"} aria-label={"Confirm " + (r.ledger || "")} onClick={() => bankRowAct("accept", r.id)}>✓</button>}
+      {nl && <NewLedTag r={r} g={nl} />}
     </div>
     <span className={"src" + (r.state === "ready" ? " ok" : r.state === "attention" ? " muted" : "")} title={tip}>{said}{r.state === "ready" && r.billRef ? " · Bill " + r.billRef : ""}</span>
-    {r.state === "attention" && <NewLedHint r={r} />}
+    {nl && <NewLedHint r={r} g={nl} />}
     {/* the rule's name opens it in the old rule editor */}
     {rule && <span className="src" data-legacy=""><button className="linkbtn" data-redit={r.ruleId}>rule: {ruleLabel(rule)}</button></span>}
     {r.tdsAtPay > 0 && <span className="src">TDS {money(r.tdsAtPay)} deducted at payment</span>}

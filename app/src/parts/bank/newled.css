@@ -2,6 +2,20 @@
 .nl-hint{display:block;font-size:11.5px;line-height:15px;margin-top:3px;color:var(--muted);white-space:normal;max-width:300px;overflow-wrap:anywhere}
 .nl-hint .linkbtn{font-size:11.5px}
 .nl-hint b{font-weight:600;color:var(--ink)}
+/* next-bank-hint-row (01-Dec-2026, the owner: lines of about 40 px): on a computer's table the hint shows only on the line
+   being worked on: focus inside the line (its ledger box, a Tab through it), the line the keys are on, and while the pointer
+   is on the hint itself (so a click on Create lands even where the click does not move focus). Not on the line under the
+   pointer: that line growing would move the lines below it as the pointer moves. The other lines carry the quiet tag
+   beside the box, on their one line. A phone's card keeps the hint (it has the room) and needs no tag. */
+.nl-tag{flex:none;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;background:var(--rule-soft);color:var(--muted);white-space:nowrap;cursor:default}
+@media (min-width:601px){
+  #app table.bk-table:not(.cards) td.lg .nl-hint{display:none}
+  #app table.bk-table:not(.cards) > tbody > tr:focus-within td.lg .nl-hint,
+  #app table.bk-table:not(.cards) > tbody > tr.kb-on td.lg .nl-hint,
+  #app table.bk-table:not(.cards) td.lg .nl-hint:hover{display:block}
+  #app table.bk-table:not(.cards) > tbody > tr:focus-within td.lg .nl-tag,
+  #app table.bk-table:not(.cards) > tbody > tr.kb-on td.lg .nl-tag{display:none}
+}
 .nl-panel .nl-sub{margin:0 0 8px}
 .nl-lines,.nl-res{list-style:none;margin:10px 0;padding:0}
 .nl-line{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--rule-soft)}
@@ -33,6 +47,7 @@
   #app table.bk-table.cards td.lg .bs-led .lgbox{flex:1 1 auto;width:100%;height:44px;font-size:16px;box-sizing:border-box}
   #app table.bk-table.cards td.lg .bs-led .bs-ok{height:44px;min-width:44px}
   #app table.bk-table.cards td.lg .src{white-space:normal;overflow:visible;text-overflow:clip;font-size:12.5px;line-height:17px}
+  .nl-tag{display:none}
   #app table.bk-table.cards td.lg .nl-hint{font-size:13px;line-height:18px;overflow-wrap:anywhere}
   #app table.bk-table.cards td.lg .nl-hint .linkbtn{display:flex;align-items:center;justify-content:center;width:max-content;min-height:44px;min-width:88px;margin-top:6px;padding:0 16px;font-size:14px;font-weight:600;border:1px solid var(--rule-strong);border-radius:8px;background:var(--sheet)}
 }

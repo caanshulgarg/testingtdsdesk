@@ -14,14 +14,23 @@ const rowsN = (n) => (n === 1 ? "1 row" : n + " rows"), uses = (n) => rowsN(n) +
 export function newLedOpen(ids) { const b = B(); b.nlOpen = { ids, seq: ((b.nlOpen && b.nlOpen.seq) || 0) + 1, res: null, busy: false }; render(); }
 const close = () => { const b = B(); if (b.nlOpen && b.nlOpen.busy) return; b.nlOpen = null; render(); };
 
-// under a line's ledger box (To do: no ledger)
-export function NewLedHint({ r }) {
-  const g = NewLed.guess(r);
+// under a line's ledger box (To do: no ledger). next-bank-hint-row (the owner, 01-Dec-2026: rows of about 40 px): on a
+// computer's table it shows only on the line being worked on (focus inside the line, the line the keys are on, or the
+// pointer on the hint itself, newled.css), so the other lines stay one line; they carry NewLedTag beside the box instead.
+// g: the line's NewLed.guess when the caller has it already
+export function NewLedHint({ r, g = NewLed.guess(r) }) {
   if (!g) return null;
   if (g.similar) return <span className="nl-hint" data-nl-similar={r.id} title={"Tally has a ledger close to “" + g.name + "”: use it, or create a new one from the review (tick the line)"}>
     Similar: <b>{g.similar}</b> <button type="button" className="linkbtn" data-nl-use={r.id} onClick={() => bankSetLedger(r.id, g.similar)}>Use it</button></span>;
   return <span className="nl-hint" data-nl-new={r.id} title="Suggested from the narration; you check the name and group before anything is made in Tally">
     New ledger: <b>{g.name}</b> · {g.group} <button type="button" className="linkbtn" data-nl-create={r.id} onClick={() => newLedOpen([r.id])}>Create</button></span>;
+}
+
+// beside the ledger box, on the line's one line: a quiet sign that the ledger is new (or that Tally has a similar one), so
+// Post is no surprise; hidden where the full hint shows (newled.css)
+export function NewLedTag({ r, g = NewLed.guess(r) }) {
+  if (!g) return null;
+  return <span className="nl-tag" data-nl-tag={r.id} title={g.similar ? "Similar: " + g.similar : "New ledger: " + g.name + " · " + g.group}>{g.similar ? "Similar" : "New"}</span>;
 }
 
 // in the bar, with lines ticked
