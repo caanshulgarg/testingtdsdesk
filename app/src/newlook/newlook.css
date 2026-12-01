@@ -181,13 +181,9 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   /* a ledger suggested by a similar name: beside the box, not under it */
   html.nl.bk-spacious #app .bk-space td.lg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   html.nl.bk-spacious #app .bk-space td.lg .bs-led { display: inline-flex; vertical-align: middle; min-width: 170px; }
-  /* next-bank-hint-row (01-Dec-2026): as in the classic look (parts/bank/newled.css), the quiet "New" tag beside the box,
-     and the line being worked on (focus in it, the keys on it, the pointer on the hint) shows "New ledger: … Create" under
-     its box, in full: beside the box it was cut to "New …", its Create out of reach */
-  html.nl.bk-spacious #app .bk-space td.lg .nl-hint { display: none; }
-  html.nl.bk-spacious #app .bk-space table.bk-table > tbody > tr:focus-within td.lg .nl-hint,
-  html.nl.bk-spacious #app .bk-space table.bk-table > tbody > tr.kb-on td.lg .nl-hint,
-  html.nl.bk-spacious #app .bk-space td.lg .nl-hint:hover { display: block; max-width: 300px; margin: 3px 0 1px; font-size: 12px; white-space: normal; overflow: visible; }
+  /* next-bank-hint-row (01-Dec-2026): the new-ledger hint as in the classic look (parts/bank/newled.css: the quiet "New" tag
+     inside the box, the hint floating under the box of the line being worked on, in full; beside the box it was cut to
+     "New …", its Create out of reach) */
   /* one line, kept inside its own cells: never over the totals under Withdrawal and Deposit */
   html.nl.bk-spacious #app .bk-space .bsp-foot { white-space: nowrap; display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
   html.nl.bk-spacious #app .bk-space table.bk-table.lt > tfoot td { font-size: 12px; white-space: nowrap; }

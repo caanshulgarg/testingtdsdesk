@@ -13,6 +13,7 @@
 
 // a chip: [key, words on it, what in the narration makes a line one, decodeNarr's modes that count too, a word for a rule]
 import "../../../../src/js/99-screen-parts.js";
+import { nlPlace } from "./nlPlace.js";
 export const CHIPS = [
   ["UPI", "UPI", /\bUPI\b/, ["UPI"], "UPI"],
   ["IMPS", "IMPS", /\bIMPS\b|\bMMT\b/, ["IMPS"], "IMPS"],
@@ -211,6 +212,7 @@ export function kbMark(grid, id) {
   gridRows(grid).forEach((tr) => tr.classList.toggle("kb-on", tr.dataset.rid === id));
   const tr = id && grid.querySelector('tr[data-rid="' + id + '"]');
   if (tr && tr.scrollIntoView) tr.scrollIntoView({ block: "nearest" });
+  if (tr) nlPlace(tr); // its new-ledger hint, while the list has the keys (newled.css)
 }
 const kb = { editing: null, next: null, idx: 0 };
 export function kbKey(ev, grid) {

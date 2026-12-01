@@ -90,7 +90,7 @@ function RowLedger({ r }) {
     {r.state === "ready" && r.postError && <span className="src bad" title={r.postError}>{/^Tally made none of /.test(r.postError) ? "Tally made none \u2014 not posted" : "Tally: " + r.postError}
       {held && <> <button className="linkbtn" onClick={() => bankRowAct("notintally", r.id)}>I checked — it is not in Tally</button></>}</span>}
     <div className="bs-led">
-      <LedgerBox className={"lgbox" + (r.state === "suggested" ? " sugg" : r.state === "ready" ? " done" : "")} value={r.ledger || ""}
+      <LedgerBox className={"lgbox" + (r.state === "suggested" ? " sugg" : r.state === "ready" ? " done" : "") + (nl ? " has-nl" : "")} value={r.ledger || ""}
         fk={"bled:" + r.id} data-bled={r.id} placeholder="Choose ledger" aria-label={"Ledger for " + (r.dec.name || r.narr.slice(0, 30))}
         title={said + (tip ? " · " + [].concat(tip).join(" ") : "")} onCommit={(v) => bankSetLedger(r.id, v)} />
       {/* a suggestion is accepted in one click, beside it (the old Confirm, moved from the buttons; ✓ since 25-Oct-2026, so the

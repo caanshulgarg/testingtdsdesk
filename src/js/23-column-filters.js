@@ -337,15 +337,17 @@ function acDraw(input){
     AC.box.innerHTML = AC.items.map((it, i) => '<div class="aci' + (i === AC.idx ? " on" : "") + '" data-aci="' + i + '" role="option">' +
       (it.create ? '<span class="accreate">+ Create ledger \u201c' + esc(it.name) + "\u201d\u2026</span>" : (it.used ? "<b>" + esc(it.name) + "</b>" : esc(it.name)) + " <span>" + (it.used ? '<em class="usedtag">used ' + it.used + "×</em> " : "") + esc(it.group) + (it.pending ? " · new" : "") + "</span>") + "</div>").join("");
   }
-  // next-bank-hint-row: a bank line's "New ledger: … Create" shows under its box while the box has focus (newled.css); the
-  // list opens under that, so Create stays in view and in reach (read in the same layout as the box: nothing changed since)
+  // next-bank-hint-row: a bank line's "New ledger: … Create" floats under its box (or over it near the table's foot) while
+  // the box has focus (newled.css, nlPlace.js); the list opens beyond it, never over Create (read in the same layout as
+  // the box: nothing changed since)
   const hint = input.dataset.bled !== undefined && input.closest("td") ? input.closest("td").querySelector(".nl-hint") : null;
-  const hb = hint && hint.offsetHeight ? hint.getBoundingClientRect() : null, bot = hb && hb.bottom > r.bottom && hb.top >= r.top ? hb.bottom : r.bottom;
+  const hb = hint && hint.offsetHeight ? hint.getBoundingClientRect() : null, hUp = !!hb && hb.bottom <= r.top + 1;
+  const bot = hb && !hUp && hb.bottom > r.bottom ? hb.bottom : r.bottom, top = hUp ? hb.top : r.top;
   const below = window.innerHeight - bot;
   AC.box.style.display = "block";
   AC.box.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 324)) + "px";
   AC.box.style.width = Math.max(r.width, 320) + "px";
-  if (below < 260 && r.top > below){ AC.box.style.top = ""; AC.box.style.bottom = (window.innerHeight - r.top + 2) + "px"; }
+  if (below < 260 && top > below){ AC.box.style.top = ""; AC.box.style.bottom = (window.innerHeight - top + 2) + "px"; }
   else { AC.box.style.bottom = ""; AC.box.style.top = (bot + 2) + "px"; }
   const on = AC.box.querySelector(".aci.on"); if (on && on.scrollIntoView) on.scrollIntoView({block: "nearest"});
 }

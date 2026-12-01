@@ -3,18 +3,39 @@
 .nl-hint .linkbtn{font-size:11.5px}
 .nl-hint b{font-weight:600;color:var(--ink)}
 /* next-bank-hint-row (01-Dec-2026, the owner: lines of about 40 px): on a computer's table the hint shows only on the line
-   being worked on: focus inside the line (its ledger box, a Tab through it), the line the keys are on, and while the pointer
-   is on the hint itself (so a click on Create lands even where the click does not move focus). Not on the line under the
-   pointer: that line growing would move the lines below it as the pointer moves. The other lines carry the quiet tag
-   beside the box, on their one line. A phone's card keeps the hint (it has the room) and needs no tag. */
-.nl-tag{flex:none;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;background:var(--rule-soft);color:var(--muted);white-space:nowrap;cursor:default}
+   being worked on: focus in its ledger box or in the hint (a Tab to Create), the line the keys are on while the list itself
+   has the keys, and while the pointer is on the hint (so a click on Create lands even where a click does not move focus).
+   At most one at a time. It floats under the box (nlPlace.js puts it, or over the box near the table's foot), over the
+   lines below, so showing or hiding it moves no line: a click on another line lands where it was aimed (the independent
+   review). Not on the line under the pointer. The other lines carry the quiet tag inside the box, by its arrow, the box as
+   wide as ever. A phone's card keeps the hint in its flow (it has the room) and needs no tag. */
+.nl-tag{font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;background:var(--rule-soft);color:var(--muted);white-space:nowrap;cursor:default}
 @media (min-width:601px){
-  #app table.bk-table:not(.cards) td.lg .nl-hint{display:none}
-  #app table.bk-table:not(.cards) > tbody > tr:focus-within td.lg .nl-hint,
-  #app table.bk-table:not(.cards) > tbody > tr.kb-on td.lg .nl-hint,
+  #app table.bk-table:not(.cards) td.lg{position:relative}
+  #app table.bk-table:not(.cards) td.lg .bs-led{position:relative}
+  #app table.bk-table:not(.cards) td.lg .nl-tag{position:absolute;right:24px;top:50%;transform:translateY(-50%);pointer-events:none}
+  #app table.bk-table:not(.cards) td.lg .bs-led .lgbox.has-nl{box-sizing:border-box}
+  #app table.bk-table:not(.cards) td.lg .bs-led .lgbox.has-nl:not(:focus){padding-right:66px}
+  #app table.bk-table:not(.cards) td.lg .nl-hint{display:none;position:absolute;z-index:6;left:6px;top:100%;margin:0;width:max-content;max-width:300px;box-sizing:border-box;
+    padding:5px 9px;font-size:12px;line-height:16px;white-space:normal;text-align:left;color:var(--muted);background:var(--surface-raised, var(--surface, var(--sheet)));
+    border:1px solid var(--border, var(--rule));border-radius:8px;box-shadow:0 6px 18px rgb(0 0 0 / .14)}
+  #app table.bk-table:not(.cards) td.lg .bs-led:focus-within ~ .nl-hint,
+  #app [data-bank-grid]:focus table.bk-table:not(.cards) > tbody > tr.kb-on td.lg .nl-hint,
+  #app table.bk-table:not(.cards) td.lg .nl-hint:focus-within,
+  #app table.bk-table:not(.cards) td.lg .nl-hint.nl-keep,
   #app table.bk-table:not(.cards) td.lg .nl-hint:hover{display:block}
-  #app table.bk-table:not(.cards) > tbody > tr:focus-within td.lg .nl-tag,
-  #app table.bk-table:not(.cards) > tbody > tr.kb-on td.lg .nl-tag{display:none}
+  #app table.bk-table:not(.cards) td.lg:focus-within .nl-tag,
+  #app [data-bank-grid]:focus table.bk-table:not(.cards) > tbody > tr.kb-on td.lg .nl-tag{display:none}
+  /* the line with the hint painted whole, and its cell letting the hint out (a line off screen is skipped, src/css/app.css,
+     and the cell cuts what overflows it: either would cut the hint at its edge) */
+  #app table.bk-table:not(.cards) > tbody > tr:focus-within,
+  #app [data-bank-grid]:focus table.bk-table:not(.cards) > tbody > tr.kb-on{content-visibility:visible}
+  #app table.bk-table:not(.cards) > tbody > tr:has(.nl-hint:hover){content-visibility:visible}
+  #app table.bk-table.lt.lt:not(.cards) > tbody > tr > td.lg:focus-within,
+  #app [data-bank-grid]:focus table.bk-table.lt.lt:not(.cards) > tbody > tr.kb-on > td.lg{overflow:visible}
+  #app table.bk-table.lt.lt:not(.cards) > tbody > tr > td.lg:has(.nl-hint:hover){overflow:visible}
+  #app table.bk-table.lt.lt:not(.cards) > tbody > tr > td.lg:has(.nl-keep){overflow:visible}
+  #app table.bk-table:not(.cards) > tbody > tr:has(.nl-keep){content-visibility:visible}
 }
 .nl-panel .nl-sub{margin:0 0 8px}
 .nl-lines,.nl-res{list-style:none;margin:10px 0;padding:0}

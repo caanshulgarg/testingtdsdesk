@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { useDismiss } from "../dismiss.js";
 import "../../../../src/js/96-bank-newled.js";
 import "./newled.css";
+import "./nlPlace.js";
 
 const rowsN = (n) => (n === 1 ? "1 row" : n + " rows"), uses = (n) => rowsN(n) + (n === 1 ? " uses it" : " use it");
 
@@ -15,8 +16,9 @@ export function newLedOpen(ids) { const b = B(); b.nlOpen = { ids, seq: ((b.nlOp
 const close = () => { const b = B(); if (b.nlOpen && b.nlOpen.busy) return; b.nlOpen = null; render(); };
 
 // under a line's ledger box (To do: no ledger). next-bank-hint-row (the owner, 01-Dec-2026: rows of about 40 px): on a
-// computer's table it shows only on the line being worked on (focus inside the line, the line the keys are on, or the
-// pointer on the hint itself, newled.css), so the other lines stay one line; they carry NewLedTag beside the box instead.
+// computer's table it shows only on the line being worked on (focus in its ledger box or the hint, the line the keys are
+// on while the list has the keys, or the pointer on the hint itself), floating under the box so no line moves
+// (newled.css, nlPlace.js); the other lines carry NewLedTag inside the box instead.
 // g: the line's NewLed.guess when the caller has it already
 export function NewLedHint({ r, g = NewLed.guess(r) }) {
   if (!g) return null;
@@ -30,7 +32,8 @@ export function NewLedHint({ r, g = NewLed.guess(r) }) {
 // Post is no surprise; hidden where the full hint shows (newled.css)
 export function NewLedTag({ r, g = NewLed.guess(r) }) {
   if (!g) return null;
-  return <span className="nl-tag" data-nl-tag={r.id} title={g.similar ? "Similar: " + g.similar : "New ledger: " + g.name + " · " + g.group}>{g.similar ? "Similar" : "New"}</span>;
+  const say = g.similar ? "Similar: " + g.similar : "New ledger: " + g.name + " · " + g.group;
+  return <span className="nl-tag" data-nl-tag={r.id} role="note" aria-label={say} title={say}>{g.similar ? "Similar" : "New"}</span>;
 }
 
 // in the bar, with lines ticked
