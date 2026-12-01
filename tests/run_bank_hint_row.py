@@ -317,6 +317,21 @@ with sync_playwright() as p:
     b2 = E("() => document.activeElement.dataset.bled || document.activeElement.tagName")
     ok(b1 == "r0" and b2 == "r0", "Shift+Tab back: Create, then the box (%s, %s)" % (b1, b2))
     ok(len(seen) >= 3, "tabbing on reaches the next lines' Create too (%s)" % seen)
+    # (review 4) Tab and Shift+Tab never stick on a line partly under the totals or the header
+    SIG = "() => { const a = document.activeElement, tr = a && a.closest && a.closest('tr[data-rid]'); return (tr ? tr.dataset.rid : '-') + ':' + (a ? a.tagName + (a.dataset && a.dataset.nlCreate ? 'C' : '') + (a.className || '').toString().slice(0, 12) + '#' + (a.__n || (a.__n = (window.__nn = (window.__nn || 0) + 1))) : ''); }"
+    E("() => document.activeElement.blur()"); W(100); pg.focus('#app [data-bled="r0"]'); W(100)
+    sigs, stuck = [], 0
+    for _ in range(260):
+        pg.keyboard.press("Tab"); W(25); sigs.append(E(SIG))
+        if len(sigs) >= 3 and sigs[-1] == sigs[-2] == sigs[-3]: stuck += 1
+    rows = {x.split(":")[0] for x in sigs}
+    ok(stuck == 0 and len(rows) >= 25, "260 Tabs down the table: never stuck, %d lines reached (stuck %d, last %s)" % (len(rows), stuck, sigs[-1]))
+    clear(pg); E("() => { document.querySelector('#app .bk-tablewrap').scrollTop = 0; }"); W(150)
+    scroll_row(pg, "r8", "head"); E("() => document.querySelector('#app tr[data-rid=\"r8\"] [data-vt]').focus({preventScroll: true})"); W(100)
+    back = []
+    for _ in range(3): pg.keyboard.press("Shift+Tab"); W(60); back.append(E(SIG))
+    ok(len(set(back)) == 3 and "SELECT" not in back[-1], "Shift+Tab from a line half under the header moves on each time (%s)" % back)
+    E("() => { document.activeElement.blur(); document.querySelector('#app .bk-tablewrap').scrollTop = 0; }"); W(150)
     E("() => document.activeElement.blur()"); W(100)
     pg.focus('#app [data-bled="r0"]'); W(100)
     for _ in range(6):

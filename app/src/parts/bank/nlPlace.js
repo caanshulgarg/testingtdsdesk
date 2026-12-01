@@ -27,6 +27,18 @@ function nlFit(h) {
   const top = th ? Math.max(wb.top, th.getBoundingClientRect().bottom) : wb.top, bot = ft ? Math.min(wb.bottom, ft.getBoundingClientRect().top) : wb.bottom;
   h.classList.toggle("nl-off", r.top < top - 1 || r.bottom > bot + 1);
 }
+// (review 4) the keys go to the hint's button only when it can take focus: its line brought wholly between the header and
+// the totals first; false when it still cannot show (the browser's own Tab then goes on, never stuck)
+function nlReveal(h) {
+  const tr = h.closest("tr"), wrap = tr && tr.closest(".bk-tablewrap");
+  if (wrap) {
+    const r = tr.getBoundingClientRect(), wb = wrap.getBoundingClientRect(), th = wrap.querySelector("thead th"), ft = wrap.querySelector("tfoot td");
+    const top = th ? Math.max(wb.top, th.getBoundingClientRect().bottom) : wb.top, bot = ft ? Math.min(wb.bottom, ft.getBoundingClientRect().top) : wb.bottom;
+    if (r.top < top) wrap.scrollTop -= Math.ceil(top - r.top) + 2; else if (r.bottom > bot) wrap.scrollTop += Math.ceil(r.bottom - bot) + 2;
+    nlFit(h);
+  }
+  return !h.classList.contains("nl-off");
+}
 const showing = (h) => { const a = document.activeElement; return !!h && h.isConnected && (h.classList.contains("nl-keep") || (a && (h.parentElement.contains(a) || (a.classList && a.classList.contains("kb-live"))))); };
 // a press on the hint's words (not its button): the box keeps focus, so the hint stays; nothing under it opens
 export function nlOnHint(ev) {
@@ -57,12 +69,12 @@ if (typeof document === "object" && !window.__nlPlaceOn) {
     const t = ev.target;
     if (ev.key !== "Tab" || !ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || !t || !t.dataset || t.dataset.vt === undefined) return;
     const tr = t.closest("tr"), h = tr && tr.querySelector("td.lg .nl-hint"), btn = h && h.querySelector("button");
-    if (!btn || getComputedStyle(h).position === "static") return;
+    if (!btn || getComputedStyle(h).position === "static" || !nlReveal(h)) return;
     ev.preventDefault();
     h.classList.add("nl-keep");
     nlPlace(tr);
     btn.focus();
-    if (document.activeElement !== btn) h.classList.remove("nl-keep");
+    if (document.activeElement !== btn) { h.classList.remove("nl-keep"); const box = tr.querySelector("[data-bled]"); if (box) box.focus(); }
   }, true);
   document.addEventListener("keydown", (ev) => {
     const t = ev.target;
@@ -74,11 +86,12 @@ if (typeof document === "object" && !window.__nlPlaceOn) {
       if (vt) { ev.preventDefault(); vt.focus(); }
       return;
     }
+    if (!nlReveal(h)) return;
     ev.preventDefault();
     // kept shown while focus moves (newled.css .nl-keep)
     h.classList.add("nl-keep");
     btn.focus();
-    if (document.activeElement !== btn) h.classList.remove("nl-keep");
+    if (document.activeElement !== btn) { h.classList.remove("nl-keep"); if (vt) vt.focus(); }
   }, true);
   document.addEventListener("focusout", (ev) => {
     const h = ev.target && ev.target.closest && ev.target.closest(".nl-hint.nl-keep");
