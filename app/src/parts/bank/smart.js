@@ -215,6 +215,13 @@ export function kbMark(grid, id) {
   if (tr) nlPlace(tr); // its new-ledger hint, while the list has the keys (newled.css)
 }
 const kb = { editing: null, next: null, idx: 0 };
+function kbLive(grid) {
+  if (grid.classList.contains("kb-live")) return;
+  grid.classList.add("kb-live");
+  const off = () => { grid.classList.remove("kb-live"); grid.removeEventListener("pointerdown", off, true); grid.removeEventListener("focusout", out); };
+  const out = (ev) => { if (ev.target === grid) off(); };
+  grid.addEventListener("pointerdown", off, true); grid.addEventListener("focusout", out);
+}
 export function kbKey(ev, grid) {
   const t = ev.target;
   if (t !== grid) {
@@ -225,7 +232,8 @@ export function kbKey(ev, grid) {
   const rows = gridRows(grid), ids = rows.map((tr) => tr.dataset.rid);
   if (!ids.length) return;
   let i = ids.indexOf(B().kbRow);
-  const go = (j) => { ev.preventDefault(); kbMark(grid, ids[Math.max(0, Math.min(ids.length - 1, j))]); };
+  // the keys moved the line: its new-ledger hint shows (newled.css .kb-live) until the mouse is pressed or the list left
+  const go = (j) => { ev.preventDefault(); kbLive(grid); kbMark(grid, ids[Math.max(0, Math.min(ids.length - 1, j))]); };
   if (ev.key === "ArrowDown" || ev.key === "j") return go(i < 0 ? 0 : i + 1);
   if (ev.key === "ArrowUp" || ev.key === "k") return go(i < 0 ? 0 : i - 1);
   if (ev.key === "Home") return go(0);

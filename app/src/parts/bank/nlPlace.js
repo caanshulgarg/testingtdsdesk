@@ -16,11 +16,23 @@ export function nlPlace(tr) {
   if (w < 200 && dep) w = right - dep.getBoundingClientRect().left - 4;
   h.style.maxWidth = Math.max(80, Math.floor(w)) + "px";
   shown = h;
+  nlFit(h);
 }
+// its line partly under the table's sticky header or totals: the hint hidden (they are over it, z-index; this keeps a
+// sliver of it from showing at their edge), shown again once the line is wholly between them
+function nlFit(h) {
+  const tr = h.closest("tr"), wrap = tr && tr.closest(".bk-tablewrap");
+  if (!wrap) return;
+  const r = tr.getBoundingClientRect(), wb = wrap.getBoundingClientRect(), th = wrap.querySelector("thead th"), ft = wrap.querySelector("tfoot td");
+  const top = th ? Math.max(wb.top, th.getBoundingClientRect().bottom) : wb.top, bot = ft ? Math.min(wb.bottom, ft.getBoundingClientRect().top) : wb.bottom;
+  h.classList.toggle("nl-off", r.top < top - 1 || r.bottom > bot + 1);
+}
+const showing = (h) => { const a = document.activeElement; return !!h && h.isConnected && (h.classList.contains("nl-keep") || (a && (h.parentElement.contains(a) || (a.classList && a.classList.contains("kb-live"))))); };
 // a press on the hint's words (not its button): the box keeps focus, so the hint stays; nothing under it opens
 export function nlOnHint(ev) {
   const h = shown;
-  if (!h || !h.isConnected || !h.offsetWidth) return false;
+  // shown only with focus in its cell or the keys on its line: no layout read on a press otherwise
+  if (!showing(h) || !h.offsetWidth || h.classList.contains("nl-off")) return false;
   const q = h.getBoundingClientRect();
   return ev.clientX >= q.left && ev.clientX <= q.right && ev.clientY >= q.top && ev.clientY <= q.bottom;
 }
@@ -36,6 +48,22 @@ if (typeof document === "object" && !window.__nlPlaceOn) {
   // Tab in the box: to the hint's button (Create, or Use it); the hint shows only while the box has focus, so the browser,
   // leaving the box first, would find the button gone. A name Tally has, typed in full, sets the ledger as the box is left
   // and the hint goes with it: then to the line's voucher type
+  // the window's width changed while a hint shows: its width again
+  window.addEventListener("resize", () => { if (showing(shown) && shown.offsetWidth) nlPlace(shown.closest("tr")); });
+  document.addEventListener("scroll", () => { if (showing(shown)) nlFit(shown); }, true);
+  // Shift+Tab from the line's voucher type: back to the hint's button, then the box (the button shows only while focus
+  // is in the box or on it, so the browser would pass it by)
+  document.addEventListener("keydown", (ev) => {
+    const t = ev.target;
+    if (ev.key !== "Tab" || !ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || !t || !t.dataset || t.dataset.vt === undefined) return;
+    const tr = t.closest("tr"), h = tr && tr.querySelector("td.lg .nl-hint"), btn = h && h.querySelector("button");
+    if (!btn || getComputedStyle(h).position === "static") return;
+    ev.preventDefault();
+    h.classList.add("nl-keep");
+    nlPlace(tr);
+    btn.focus();
+    if (document.activeElement !== btn) h.classList.remove("nl-keep");
+  }, true);
   document.addEventListener("keydown", (ev) => {
     const t = ev.target;
     if (ev.key !== "Tab" || ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || !t || !t.dataset || t.dataset.bled === undefined) return;

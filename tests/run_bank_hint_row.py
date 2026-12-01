@@ -17,7 +17,11 @@ ledger box made every line with no ledger about 70 px). Offline, a made-up state
      at 1440, 1366 and 1024 px wide;
   5. Compact: idle lines of 32 px at most, the hint on focus only;
   6. a phone (390 px): the card keeps the hint and its Create, no tag, no sideways scroll;
-  7. the new look the same way (beside the box the hint was cut to "New ...", Create out of reach), with the checks of 4.
+  7. the new look the same way (beside the box the hint was cut to "New ...", Create out of reach), with the checks of 4.;
+  8. the table's sticky header, totals and frozen columns stay over the hint, and it hides while its line is partly under
+     the header or totals (the third review): its line scrolled under the header, a real click on the header's Status filter and sort works and the review never opens; under the totals
+     the same; at 768 px wide, scrolled sideways, the frozen tick box and date are not painted over; the keys' line
+     left (the list blurred): one real click on its Status opens the line's details as before, a second never the review.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_hint_row.py"""
 import os, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -187,6 +191,80 @@ def work_checks(pg, tag, act, up, down):
         ok(hints(pg) == [], "%s: focus on a line's date shows no hint (%s)" % (tag, hints(pg)))
         clear(pg)
 
+COVERED = """([act, sel]) => { const h = document.querySelector('#app tr[data-rid="' + act + '"] .nl-hint'); if (!h || !h.offsetWidth || getComputedStyle(h).visibility === 'hidden') return {shown: false, n: 0, bad: 0};
+  const a = h.getBoundingClientRect(); let n = 0, bad = 0;
+  for (const s of document.querySelectorAll(sel)) { const b = s.getBoundingClientRect(); const l = Math.max(a.left, b.left), r = Math.min(a.right, b.right), t = Math.max(a.top, b.top), btm = Math.min(a.bottom, b.bottom);
+    if (r - l < 2 || btm - t < 2) continue;
+    for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.2, 0.5, 0.8]) { const e = document.elementFromPoint(l + (r - l) * fx, t + (btm - t) * fy); n++; if (e && e.closest('.nl-hint')) { bad++; (window.__bad = window.__bad || []).push([Math.round(l + (r - l) * fx), Math.round(t + (btm - t) * fy), s.tagName + '.' + s.className]); } } }
+  return {shown: true, n, bad}; }"""
+def scroll_row(pg, act, where):
+    """the line scrolled half under the sticky header ('head'), or three quarters under the totals ('foot')"""
+    pg.evaluate("""([i, where]) => { const w = document.querySelector('#app .bk-tablewrap'), t = document.querySelector('#app tr[data-rid="' + i + '"]').getBoundingClientRect();
+      if (where === 'head') { const hb = w.querySelector('thead th').getBoundingClientRect().bottom; w.scrollTop += t.top - hb + t.height * 0.5; }
+      else { const ft = w.querySelector('tfoot td').getBoundingClientRect().top; w.scrollTop -= ft - t.top - t.height * 0.25; } }""", [act, where])
+    pg.wait_for_timeout(250)
+def focus_box(pg, i):
+    pg.evaluate("(i) => { const w = document.querySelector('#app .bk-tablewrap'), y = w.scrollTop; document.querySelector('#app [data-bled=\"' + i + '\"]').focus({preventScroll: true}); w.scrollTop = y; acClose(); }", i); pg.wait_for_timeout(150)
+
+def sticky_checks(br, tag, newlook=False):
+    E = None
+    for where in ("head", "foot"):
+        ctx, pg = start(br, newlook=newlook); E, W = pg.evaluate, pg.wait_for_timeout
+        act = "r4"
+        if where == "foot":
+            # the first line with a new ledger at or under the totals, then scrolled up to be half under them
+            E("() => { document.querySelector('#app .bk-tablewrap').scrollTop = 0; }"); W(250)
+            act = E("""() => { const f = document.querySelector('#app .bk-tablewrap tfoot td').getBoundingClientRect().top;
+              const c = [...document.querySelectorAll('#app tbody tr[data-rid]')].filter(t => t.querySelector('[data-nl-tag]') && t.getBoundingClientRect().bottom > f + 2);
+              return c[0].dataset.rid; }""")
+        focus_box(pg, act); scroll_row(pg, act, where)
+        if where == "head":
+            focus_box(pg, act)
+            c = E(COVERED, [act, "#app .bk-tablewrap thead th"])
+            under = E("(i) => document.querySelector('#app tr[data-rid=\"' + i + '\"]').getBoundingClientRect().top < document.querySelector('#app .bk-tablewrap thead th').getBoundingClientRect().bottom - 4", act)
+            ok(under and (not c["shown"] or (c["n"] > 0 and c["bad"] == 0)), "%s: %s scrolled half under the sticky header: its hint hidden, or the header over it (%s)" % (tag, act, c))
+            real_click(pg, '#app thead th[data-role="status"] [data-hf]')
+            ok(E("!!document.querySelector('[data-hf-pop=st]')") and not review_open(pg), "%s: a real click on the header's Status filter opens the filter, not the review" % tag)
+            if E("!!document.querySelector('[data-hf-pop=st]')"): pg.click("[data-hf-pop=st] .icon"); W(200)
+            focus_box(pg, act)
+            real_click(pg, '#app thead th[data-role="status"] .lt-sort')
+            ok(E("document.querySelector('#app thead th[data-role=status]').hasAttribute('data-sorted')") and not review_open(pg), "%s: and on its sort: sorted, no review" % tag)
+        else:
+            focus_box(pg, act)
+            c = E(COVERED, [act, "#app .bk-tablewrap tfoot td"])
+            under = E("(i) => document.querySelector('#app tr[data-rid=\"' + i + '\"]').getBoundingClientRect().bottom > document.querySelector('#app .bk-tablewrap tfoot td').getBoundingClientRect().top + 4", act)
+            ok(under and (not c["shown"] or (c["n"] > 0 and c["bad"] == 0)), "%s: %s scrolled under the totals: its hint hidden, or the totals over it (%s)" % (tag, act, c))
+            x, y = E("""(i) => { const a = document.querySelector('#app tr[data-rid="' + i + '"] .nl-hint button').getBoundingClientRect(), f = document.querySelector('#app .bk-tablewrap tfoot td').getBoundingClientRect();
+              return [a.left + a.width / 2, Math.max(a.top, f.top) + 3]; }""", act)
+            pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.up(); W(300)
+            ok(not review_open(pg), "%s: a real click on the totals where the hint's Create lies under them opens no review" % tag)
+            focus_box(pg, act); E("(i) => { const w = document.querySelector('#app .bk-tablewrap'); w.scrollTop += 200; }", act); W(300)
+            ok(E("(i) => getComputedStyle(document.querySelector('#app tr[data-rid=\"' + i + '\"] .nl-hint')).visibility", act) == "visible" and E(INSIDE, act)["inside"], "%s: scrolled wholly into view again: its hint shows" % tag)
+        ctx.close()
+    # sideways, at 768 px: the frozen tick box and date over the hint
+    ctx, pg = start(br, 768, 900, newlook=newlook); E, W = pg.evaluate, pg.wait_for_timeout
+    focus_box(pg, "r4")
+    E("""() => { const w = document.querySelector('#app .bk-tablewrap'), h = document.querySelector('#app tr[data-rid=r4] .nl-hint').getBoundingClientRect(), f = [...document.querySelectorAll('#app tr[data-rid=r4] td[data-frz]')].pop().getBoundingClientRect();
+      w.scrollLeft += h.left - f.right + 40; }"""); W(250)
+    focus_box(pg, "r4")
+    sw = E("() => { const w = document.querySelector('#app .bk-tablewrap'); return [w.scrollLeft, w.scrollWidth > w.clientWidth]; }")
+    c = E(COVERED, ["r4", "#app tr[data-rid=r4] td[data-frz], #app thead th[data-frz]"])
+    ok(c["shown"] and c["n"] > 0 and c["bad"] == 0, "%s: 768 px, scrolled sideways (%s): the frozen tick box and date stay over the hint (%s)" % (tag, sw, c))
+    ctx.close()
+    # the keys' line, the list left: one click on its Status opens its details as before; a second never the review
+    ctx, pg = start(br, newlook=newlook); E, W = pg.evaluate, pg.wait_for_timeout
+    pg.focus('#app [data-bank-grid]')
+    for _ in range(5): pg.keyboard.press("ArrowDown"); W(60)
+    ok(E("document.querySelector('#app tr.kb-on').dataset.rid") == "r4" and hints(pg) == ["r4"], "%s: the keys on r4: its hint (%s)" % (tag, hints(pg)))
+    ok(E(INSIDE, "r4")["inside"] and E(INSIDE, "r4")["leftOfBox"], "%s: sized and placed as for focus" % tag)
+    E("() => document.activeElement.blur()"); W(150)
+    x, y = E("() => { const r = document.querySelector('#app tr[data-rid=r4] td.bs-st').getBoundingClientRect(); return [r.right - 5, r.top + r.height / 2]; }")
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.up(); W(300)
+    ok(E("B().drawer") == "r4" and not review_open(pg), "%s: the list left, one real click on r4's Status opens its details (drawer %s, review %s)" % (tag, E("B().drawer"), review_open(pg)))
+    pg.mouse.down(); pg.mouse.up(); W(300)
+    ok(not review_open(pg), "%s: a second click there never opens the review" % tag)
+    ctx.close()
+
 with sync_playwright() as p:
     br = p.chromium.launch()
     ctx, pg = start(br)
@@ -234,6 +312,10 @@ with sync_playwright() as p:
     a1 = E("() => document.activeElement.dataset.nlCreate || document.activeElement.tagName"); pg.keyboard.press("Tab"); W(80)
     a2 = E("() => document.activeElement.dataset.vt || document.activeElement.tagName")
     ok(a1 == "r0" and a2 == "r0", "Tab: the box, Create, then the voucher type (%s, %s)" % (a1, a2))
+    pg.keyboard.press("Shift+Tab"); W(80)
+    b1 = E("() => document.activeElement.dataset.nlCreate || document.activeElement.tagName"); pg.keyboard.press("Shift+Tab"); W(80)
+    b2 = E("() => document.activeElement.dataset.bled || document.activeElement.tagName")
+    ok(b1 == "r0" and b2 == "r0", "Shift+Tab back: Create, then the box (%s, %s)" % (b1, b2))
     ok(len(seen) >= 3, "tabbing on reaches the next lines' Create too (%s)" % seen)
     E("() => document.activeElement.blur()"); W(100)
     pg.focus('#app [data-bled="r0"]'); W(100)
@@ -289,6 +371,9 @@ with sync_playwright() as p:
     if E("!!document.querySelector('#app [data-nl-review]')"): pg.click("#app .nl-panel [aria-label=Close]"); W(300)
     work_checks(pg, "New look", "r4", "r3", "r5")
     ctx.close()
+    print("8. sticky header, totals and frozen columns")
+    sticky_checks(br, "Classic")
+    sticky_checks(br, "New look", newlook=True)
     for w, h in ((1366, 768), (1024, 768)):
         for nl in (False, True):
             ctx, pg = start(br, w, h, newlook=nl)
