@@ -245,9 +245,9 @@ const TAGS = {
   vis: (v) => (v === "seen" || v === "hidden" ? v : undefined),
   last_ui: (v) => (/^[a-z][a-z0-9-]{0,40}$/.test(v) ? v : undefined),
   ui_s: (v) => (/^[0-9]{1,7}$/.test(v) ? v : undefined),
-  // next-fix-freezes-4: the control pressed (app/src/hangWatch.js ctlName): its tag, an input's type, an id of letters and
-  // hyphens, the name of a data-* attribute: "button[data-bank-post]", "input:checkbox#selAll"; never a value or a word
-  ui_el: (v) => (/^[a-z][a-z0-9]{0,15}(?::[a-z-]{1,20})?(?:#[A-Za-z][A-Za-z-]{0,30})?(?:\[data-[a-z][a-z0-9-]{0,40}\])?$/.test(v) ? v : undefined),
+  // next-fix-freezes-4: the control pressed (app/src/hangWatch.js ctlName): its tag, an input's type, an id of letters only
+  // (one with a hyphen or a digit can carry a code: left out), the name of a data-* attribute: "button[data-bank-post]", "input:checkbox#selAll"; never a value or a word
+  ui_el: (v) => (/^[a-z][a-z0-9]{0,15}(?::[a-z-]{1,20})?(?:#[A-Za-z]{1,24})?(?:\[data-[a-z][a-z0-9-]{0,40}\])?$/.test(v) ? v : undefined),
   frames: (v) => (/^[0-9]{1,3}$/.test(v) ? v : undefined),
   // hang-tally-sync (FINCOM-APP-STAGING-G): how the blocked frame's time was spent, in ms, and the code name of what started
   // its longest script (TimerHandler:setTimeout, IDBRequest.onsuccess, DIV.onclick)

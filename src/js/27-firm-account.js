@@ -680,6 +680,8 @@ async function cloudApplyNow(rows){
       Object.assign(S.bank, {filter: keep.filter, grouped: keep.grouped, q: keep.q, f: keep.f, from: keep.from, to: keep.to, limit: keep.limit});
       if (sameStmt){ if (S.bank.cur !== keep.cur && typeof openStatement === "function") await openStatement(keep.cur, true); S.bank.sel = new Set([...keep.sel].filter(id => S.bank.rows.some(r => r.id === id))); }
     }
+    // the lines on screen are the old ones until drawn, and a button acts on the new: drawn once, without the usual wait
+    try { soonRender({quiet: true, now: true}); } catch (e){}
   }
   // the Sales list open on screen: what the cloud changed is laid over the invoices it names, in place, now (in this
   // turn of the sync, so a save after it keeps it); the page is drawn once the rows stop coming (src/js/25 loadSales,
@@ -709,7 +711,7 @@ function refreshStatsRest(done){
   const step = () => { r.t = 0; const t0 = Date.now();
     while (r.ids.length && Date.now() - t0 < 30){ const id = r.ids.shift(), d = S.data[id];
       try { if (!S.companies[id]) continue; if (d && d.loaded && Object.values(d.entries || {}).filter(e => e.status === "draft").length > STATS_STEP) refreshStatsSoon(id).then(k => { if (k) quietRender(); }); else refreshStats(id); } catch (e){} }
-    if (r.ids.length) r.t = setTimeout(step, 0); };
+    if (r.ids.length) r.t = setTimeout(step, 0); else { try { quietRender(); } catch (e){} } };
   r.t = setTimeout(step, 0);
 }
 async function cloudFlushListsBefore(rows){

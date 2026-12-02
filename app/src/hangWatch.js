@@ -89,7 +89,7 @@ export function ctlName(el) {
   const type = tag === "input" ? String(a.getAttribute("type") || "text").toLowerCase() : "";
   const id = String(a.id || ""), names = [...a.attributes].map((x) => x.name).filter((n) => /^data-[a-z][a-z0-9-]{0,40}$/.test(n));
   const key = names.find((n) => !SHARED_DATA.test(n)) || names[0] || "";
-  return tag + (/^[a-z-]{1,20}$/.test(type) ? ":" + type : "") + (/^[A-Za-z][A-Za-z-]{0,30}$/.test(id) ? "#" + id : "") + (key ? "[" + key + "]" : "");
+  return tag + (/^[a-z-]{1,20}$/.test(type) ? ":" + type : "") + (/^[A-Za-z]{1,24}$/.test(id) ? "#" + id : "") + (key ? "[" + key + "]" : "");
 }
 // the worker: told "alive" every second with the event to send, and at once when the tab is hidden or shown; it sends
 // that once when the SEEN page has been silent 6 s. Its own clock late by over 3 s: the computer slept, start again

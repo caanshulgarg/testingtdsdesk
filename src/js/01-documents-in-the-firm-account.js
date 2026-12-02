@@ -2274,7 +2274,7 @@ function billAutoAllSoon(cid){
   if (!d || !d.loaded) return Promise.resolve(0);
   const me = billAutoAllSoon.run = {}, ids = Object.keys(d.entries || {});
   let i = 0, n = 0, memo = null, was = null;
-  const now = () => [Ledgers.ver, Ledgers.cid(), S.books, S.books && (S.books.vouchers || []).length];
+  const now = () => [Ledgers.ver, Ledgers.cid(), S.books, S.books && S.books.vouchers, S.books && (S.books.vouchers || []).length];
   const pre = [() => { const bk = S.books; if (bk && bk.cid === cid && (bk.vouchers || []).length) Ledgers.vouchers(cid, "\u0001"); }, () => Ledgers.usage(cid)];
   return new Promise(done => {
     const step = () => { try {
@@ -2285,7 +2285,7 @@ function billAutoAllSoon(cid){
       try { while (i < ids.length && Date.now() - t0 < 40){ const e = d.entries[ids[i++]]; if (e && e.status === "draft" && billAutoLedgers(e, cid)) n++; } }
       finally { Ledgers._m = keep; }
       if (i < ids.length) return setTimeout(step, 0);
-      if (n) refreshStatsSoon(cid).then(k => { if (k) quietRender(); });
+      if (n){ const draw = () => { try { quietRender(); } catch (e){} }; refreshStatsSoon(cid).then(draw, draw); }
       done(n);
     } catch (e){ done(n); } };
     setTimeout(step, 0);

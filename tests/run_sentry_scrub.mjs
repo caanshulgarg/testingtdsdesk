@@ -248,7 +248,7 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   // next-fix-freezes-4: the control pressed (hangWatch ctlName): tag, input type, an id of letters, a data-* name; nothing else
   const els = ["button[data-bank-post]", "input:checkbox#selAll", "li", "button#fileIn[data-accept]", "div[data-rail]"].map((v) => S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { ui_el: v } }).tags.ui_el);
   ok(els.join("|") === "button[data-bank-post]|input:checkbox#selAll|li|button#fileIn[data-accept]|div[data-rail]", "the control pressed kept (" + els.join(", ") + ")");
-  const badEls = ["button#ALPHA TRADERS", "li#r123", "input:text[value=ALPHA]", "button[data-accept=r12]", "a href", "button[aria-label]"].map((v) => (S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { ui_el: v } }).tags || {}).ui_el);
+  const badEls = ["button#ALPHA TRADERS", "li#r123", "input:text#abc-defg-hij[data-x]", "input#a-b", "input:text[value=ALPHA]", "button[data-accept=r12]", "a href", "button[aria-label]"].map((v) => (S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { ui_el: v } }).tags || {}).ui_el);
   ok(badEls.every((x) => x === undefined), "a control of another shape (a name, an id with digits, a value): dropped (" + JSON.stringify(badEls) + ")");
   const bad2 = S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { script: "legacy.js:ALPHA TRADERS", vis: "visible" } }).tags || {};
   ok(!bad2.script && !bad2.vis, "a script tag whose function is words, or vis of another word: dropped");
