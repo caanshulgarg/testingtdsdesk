@@ -219,7 +219,8 @@ async function openBooksNow(cid){
   setTimeout(() => { try { if (typeof CloudDocs === "object" && CloudDocs.on() && S.coId === cid) CloudDocs.sendPending(cid, true); } catch (e){} }, 3000);
   drawn.then(() => setTimeout(() => { try { if (S.books && S.books.cid === cid){ Audit.maybeRun(); MIS.maybeRun(); } } catch (e){} }, 400));
   // the drafts' party and expense ledgers, now that the day book and the ledger masters' GSTINs are here
-  try { if (typeof billAutoAll === "function" && S.coId === cid) billAutoAll(cid); } catch (e){}
+  // (next-fix-freezes-4: a part a task, after the books are drawn: billAutoAllSoon)
+  try { if (typeof billAutoAllSoon === "function" && S.coId === cid) billAutoAllSoon(cid); } catch (e){}
   render();
   try { requestAnimationFrame(() => setTimeout(() => painted(), 0)); } catch (e){ painted(); }
 }

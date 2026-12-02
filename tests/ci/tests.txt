@@ -707,3 +707,6 @@ run_sales_upload_race.py              600  TDSDESK_SITE=../app/dist-test
 # next-fix-freezes-3 (01-Dec-2026): reading a bill with the built-in OCR never blocks Purchase (the engine in a worker, the
 # same readings), and the Tally page's drawing parses the session kept once, not tens of thousands of times
 run_freeze_speed3.py                  900  TDSDESK_SITE=../app/dist-test
+# next-fix-freezes-4 (02-Dec-2026): a bank record coming back live is applied without drawing the Bank page three times or
+# counting every client's bills in that task; a client's drafts matched to its ledgers a part a task when its books open
+run_freeze_speed4.py                  900  TDSDESK_SITE=../app/dist-test

@@ -78,7 +78,11 @@ export function useSpacious() {
     h.classList.add("bk-spacious");
     return () => { h.classList.remove("bk-spacious"); h.style.removeProperty("--bk-fill"); h.style.removeProperty("--bk-top"); h.style.removeProperty("--bk-dr-h"); };
   }, []);
-  useLayoutEffect(fill);
+  // next-fix-freezes-4 (the Bank page opened: 2.2 s at a 4x slower CPU, the page's whole style worked out five times): the
+  // table's box is measured and set at the frame's start (fillSoon), before it is painted, not in the drawing itself, where
+  // each value set on <html> had the next part that measured something (the frozen columns, the narrations' clipping,
+  // the bar's height) work out the whole page's style again
+  useLayoutEffect(fillSoon);
   // what stands above the table (the header, the notices, the tabs and filters, which can wrap) changing height: measured again
   useEffect(() => {
     if (typeof ResizeObserver !== "function") return undefined;

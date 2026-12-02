@@ -245,6 +245,11 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   ok(h.vis === "seen" && h.last_ui === "tsm-check" && h.ui_s === "31" && h.frames === "4" && h.script === "Tally-CGBcdhGo.js:clientRow", "a hang's attribution kept (" + JSON.stringify(h) + ")");
   const bad = S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { vis: "ALPHA", last_ui: "ALPHA TRADERS", ui_s: "1e3", frames: "a", script: "https://x.example/ALPHA TRADERS.js:f" } }).tags || {};
   ok(!bad.vis && !bad.last_ui && !bad.ui_s && !bad.frames && !bad.script, "attribution of another shape: dropped (" + JSON.stringify(bad) + ")");
+  // next-fix-freezes-4: the control pressed (hangWatch ctlName): tag, input type, an id of letters, a data-* name; nothing else
+  const els = ["button[data-bank-post]", "input:checkbox#selAll", "li", "button#fileIn[data-accept]", "div[data-rail]"].map((v) => S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { ui_el: v } }).tags.ui_el);
+  ok(els.join("|") === "button[data-bank-post]|input:checkbox#selAll|li|button#fileIn[data-accept]|div[data-rail]", "the control pressed kept (" + els.join(", ") + ")");
+  const badEls = ["button#ALPHA TRADERS", "li#r123", "input:text[value=ALPHA]", "button[data-accept=r12]", "a href", "button[aria-label]"].map((v) => (S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { ui_el: v } }).tags || {}).ui_el);
+  ok(badEls.every((x) => x === undefined), "a control of another shape (a name, an id with digits, a value): dropped (" + JSON.stringify(badEls) + ")");
   const bad2 = S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { script: "legacy.js:ALPHA TRADERS", vis: "visible" } }).tags || {};
   ok(!bad2.script && !bad2.vis, "a script tag whose function is words, or vis of another word: dropped");
   // hang-tally-sync (review): how the frame's time was spent, and the code name of what started its longest script; an

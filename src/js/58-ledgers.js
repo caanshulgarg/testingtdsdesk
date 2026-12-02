@@ -464,11 +464,23 @@ const Ledgers = {
     const bk = S.books && S.books.cid === cid && (S.books.vouchers || []).length ? S.books : null, key = normName(ledger);
     const t = new Date(Date.now() - 2 * 365 * 86400000), since = t.getFullYear() + String(t.getMonth() + 1).padStart(2, "0") + String(t.getDate()).padStart(2, "0");
     if (bk){
-      const c = this._vc = this._vc && this._vc.v === bk.vouchers && this._vc.n === bk.vouchers.length ? this._vc : {v: bk.vouchers, n: bk.vouchers.length, m: new Map()};
-      if (c.m.has(key)) return c.m.get(key);
-      const out = bk.vouchers.filter(v => !v.cancel && !v.opt && String(v.date) >= since && (v.ent || []).some(e => normName(e.l) === key)).map(v => ({date: String(v.date), no: v.no || "", narr: v.narr || "", type: v.type || "", ent: v.ent || []}));
-      c.m.set(key, out);
-      return out;
+      // next-fix-freezes-4 (staging 02-Dec-2026, a client opened from the switcher: 2-3.5 s in the books' opening, billAutoAll):
+      // each supplier asked went through every entry of the books again (51,758 entries, a few hundred suppliers). The
+      // entries of the last two years are put under each ledger they name once, in the books' order: the same entries,
+      // in the same order, for every ledger (tests/run_freeze_speed4.py)
+      let c = this._vc;
+      if (!(c && c.v === bk.vouchers && c.n === bk.vouchers.length && c.since === since)){
+        c = this._vc = {v: bk.vouchers, n: bk.vouchers.length, since, m: new Map()};
+        bk.vouchers.forEach(v => {
+          if (v.cancel || v.opt || !(String(v.date) >= since)) return;
+          let o = null; const ks = new Set();
+          (v.ent || []).forEach(e => { const k = normName(e.l); if (ks.has(k)) return; ks.add(k);
+            o = o || {date: String(v.date), no: v.no || "", narr: v.narr || "", type: v.type || "", ent: v.ent || []};
+            (c.m.get(k) || c.m.set(k, []).get(k)).push(o); });
+        });
+      }
+      if (!c.m.has(key)) c.m.set(key, []);
+      return c.m.get(key);
     }
     const h = this.hist[cid] = this.hist[cid] || {};
     if (h[ledger]) return h[ledger];

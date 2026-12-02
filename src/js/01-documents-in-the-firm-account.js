@@ -2133,8 +2133,13 @@ function isTaxLike(name){ return /\b(c|s|i|ut)gst\b|\bcess\b|\btds\b|\btcs\b|rou
 // or the cloud copy (read once in the background). Build 190: never a live read of Tally while bills are processed (it
 // read each supplier's ledger from Tally, one after another, and made processing slow whenever Tally was connected).
 // Only expense, purchase and fixed-asset ledgers count (review of 02-Oct-2026: never a Sales Accounts or income ledger).
+// (next-fix-freezes-4: inside a run, billAutoAll's, worked out once a supplier: it was twice a draft, every entry of the
+// supplier looked at each time; outside a run as before)
 function partyExpensesFromTally(partyLedger, cid){
   cid = cid || S.coId;
+  return Ledgers.memo("px" + cid + "\u0001" + partyLedger, () => partyExpensesNow(partyLedger, cid));
+}
+function partyExpensesNow(partyLedger, cid){
   const vs = partyLedger ? Ledgers.vouchers(cid, partyLedger) : null;
   if (!vs) return null;
   const key = normName(partyLedger), count = {}; let bills = 0;
@@ -2233,7 +2238,7 @@ function billAutoLedgers(e, cid){
   }
   const pl = e.partyLedger && exactLedger(e.partyLedger);
   const h = pl ? partyExpensesFromTally(pl, cid) : null;
-  if (h && h.top.length && JSON.stringify((e.partyHist || {}).top || []) !== JSON.stringify(h.top)){ e.partyHist = {bills: h.bills, top: h.top}; changed = true; }
+  if (h && h.top.length && JSON.stringify((e.partyHist || {}).top || []) !== JSON.stringify(h.top)){ e.partyHist = {bills: h.bills, top: h.top.map(t => Object.assign({}, t))}; changed = true; }
   const eex = e.expenseLedger && exactLedger(e.expenseLedger), ecls = eex ? Ledgers.cls(cid, eex) : "";
   const oldAuto = e.expenseAuto || e.expenseFrom || !eex || ecls === "income" || (eex && (eex === exactLedger((co.expenseLedgers || {})[e.natureId] || "") || (party && eex === exactLedger(party.expenseLedger || ""))));
   if (!e.expenseUserSet && (!e.expenseLedger || oldAuto)){
@@ -2256,6 +2261,35 @@ function billAutoAll(cid){
   Ledgers.run(() => Object.values(D(cid).entries || {}).forEach(e => { if (e.status === "draft" && billAutoLedgers(e, cid)) n++; }));
   if (n) refreshStats(cid);
   return n;
+}
+// next-fix-freezes-4 (staging 02-Dec-2026: a client opened from the switcher, 2.0-2.1 s in the task that finished opening
+// its books, 1.4-3.5 s here at a 4x slower CPU with 2,500 bills and 51,758 entries): the same, a part a task when the
+// books have just opened. First the supplier's entries by ledger and each ledger's use (Ledgers.vouchers, usage: kept
+// with the books), each a task; then the drafts in the order billAutoAll takes them, about 40 ms of them a task, what a
+// run keeps (Ledgers.memo) kept from part to part and dropped when the ledgers or the books change meanwhile; then the
+// counts (refreshStatsSoon). Another call, or another client's bills, stops it. Each draft gets what billAutoAll gives it
+// (tests/run_freeze_speed4.py)
+function billAutoAllSoon(cid){
+  const d = S.data[cid];
+  if (!d || !d.loaded) return Promise.resolve(0);
+  const me = billAutoAllSoon.run = {}, ids = Object.keys(d.entries || {});
+  let i = 0, n = 0, memo = null, was = null;
+  const now = () => [Ledgers.ver, Ledgers.cid(), S.books, S.books && (S.books.vouchers || []).length];
+  const pre = [() => { const bk = S.books; if (bk && bk.cid === cid && (bk.vouchers || []).length) Ledgers.vouchers(cid, "\u0001"); }, () => Ledgers.usage(cid)];
+  return new Promise(done => {
+    const step = () => { try {
+      if (billAutoAllSoon.run !== me || S.data[cid] !== d) return done(n);
+      if (pre.length){ pre.shift()(); return setTimeout(step, 0); }
+      const st = now(); if (!was || st.some((x, k) => x !== was[k])){ memo = new Map(); was = st; }
+      const t0 = Date.now(), keep = Ledgers._m; Ledgers._m = memo;
+      try { while (i < ids.length && Date.now() - t0 < 40){ const e = d.entries[ids[i++]]; if (e && e.status === "draft" && billAutoLedgers(e, cid)) n++; } }
+      finally { Ledgers._m = keep; }
+      if (i < ids.length) return setTimeout(step, 0);
+      if (n) refreshStatsSoon(cid).then(k => { if (k) quietRender(); });
+      done(n);
+    } catch (e){ done(n); } };
+    setTimeout(step, 0);
+  });
 }
 // kept for the callers of before: fills the ledgers of drafts from what Tally shows, unless a person already chose
 async function applyPartyHistory(entries, cid){

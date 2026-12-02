@@ -568,7 +568,10 @@ async function cloudApplyNow(rows){
   rows.forEach(r => { if (r.data) cleanIds(r.data, 0); });
   const touchedBank = new Set(), touchedSales = new Set(), salesIds = new Map();
   const mine = new Map(), mineData = new Map();
-  try { cloudSnapshot().forEach(r => { const k = cloudKey(r); mine.set(k, stableStr(r.data)); mineData.set(k, r.data); }); } catch (e){}
+  // next-fix-freezes-4: only the records coming in are asked about here, so only theirs are written out (stableStr of every
+  // record of the firm, at each row Realtime brought: 0.3-0.5 s of a 4x slower CPU with 2,900 records)
+  const want = new Set(rows.map(cloudKey));
+  try { cloudSnapshot().forEach(r => { const k = cloudKey(r); if (!want.has(k)) return; mine.set(k, stableStr(r.data)); mineData.set(k, r.data); }); } catch (e){}
   // a sales list or bank statement with a save waiting here: written first, so the reload below does not lose it
   // (each helper looked up by name: the node tests load cloudApplyNow with only the functions they name)
   if (typeof cloudFlushListsBefore === "function") await cloudFlushListsBefore(rows);
@@ -665,13 +668,17 @@ async function cloudApplyNow(rows){
   // what was kept here goes to the server once this copy is in (cloudSoon does nothing while it is being applied)
   if (sendAfter) setTimeout(() => { try { if (typeof cloudSoon === "function") cloudSoon(); } catch (e){} }, 50);
   // reload what is open on screen
+  // next-fix-freezes-4 (staging 02-Dec-2026, 2.1-2.2 s in IDBRequest.onsuccess on the Bank page after ✓ or a button: a
+  // statement's part coming back live): read again quietly. The page was drawn three times in the task that read the
+  // statement: the "loading" page (the table taken away), the statement (the whole table and the page's style worked out
+  // again, 1-1.5 s of a 4x slower CPU) and once more; now it is drawn once, after (the caller's quietRender, soonRender)
   if (S.bank && touchedBank.has(S.bank.cid)){
     const o = S.bank, keep = {filter: o.filter, grouped: o.grouped, q: o.q, f: o.f, from: o.from, to: o.to, limit: o.limit, sel: o.sel, sticky: o.sticky, cur: o.cur};
-    await loadBank(o.cid);
+    await loadBank(o.cid, true);
     if (S.bank && S.bank.cid === o.cid){
       const sameStmt = keep.cur && S.bank.stmts.some(x => x.id === keep.cur);
       Object.assign(S.bank, {filter: keep.filter, grouped: keep.grouped, q: keep.q, f: keep.f, from: keep.from, to: keep.to, limit: keep.limit});
-      if (sameStmt){ if (S.bank.cur !== keep.cur && typeof openStatement === "function") await openStatement(keep.cur); S.bank.sel = new Set([...keep.sel].filter(id => S.bank.rows.some(r => r.id === id))); }
+      if (sameStmt){ if (S.bank.cur !== keep.cur && typeof openStatement === "function") await openStatement(keep.cur, true); S.bank.sel = new Set([...keep.sel].filter(id => S.bank.rows.some(r => r.id === id))); }
     }
   }
   // the Sales list open on screen: what the cloud changed is laid over the invoices it names, in place, now (in this
@@ -680,10 +687,30 @@ async function cloudApplyNow(rows){
   // A list still being read is read afresh (the newest read is the one drawn)
   if (S.sales && touchedSales.has(S.sales.cid)) await (S.sales.loading ? loadSales(S.sales.cid) : loadSales(S.sales.cid, S.sales, salesIds));
 
-  if (took) Object.keys(S.companies).forEach(id => { try { refreshStats(id); } catch (e){} });
+  // the counts of the clients whose bills, suppliers or setup came in, now; the others' (each client's bills gone through
+  // again: 0.2 s and more with 400 clients) a few a task after (refreshStatsRest), the clients of a bank statement or a
+  // sales invoice among them (the counts are of the bills: postBills, draftNeedsCheck). A firm record or one of no
+  // client: every client's now, as before
+  if (took){
+    const cids = new Set(rows.filter(r => !/^(bank_|sales)/.test(r.kind)).map(r => r.kind === "firm" || !r.client_id ? "*" : r.client_id));
+    if (cids.has("*")) Object.keys(S.companies).forEach(id => { try { refreshStats(id); } catch (e){} });
+    else { cids.forEach(id => { try { refreshStats(id); } catch (e){} }); refreshStatsRest(cids); }
+  }
   // how many rows changed something here (this computer's own saves coming back are not counted): the page is drawn again
   // only when one did (quiet refresh, 14-Oct-2026)
   return took;
+}
+// every other client's counts, in the order of S.companies, about 30 ms of them a task; a client with many drafts by
+// refreshStatsSoon (its drafts a few a task); a later call while one runs starts it again (its own clients done now)
+function refreshStatsRest(done){
+  const r = refreshStatsRest, ids = Object.keys(S.companies).filter(id => !done.has(id));
+  r.ids = ids;
+  if (r.t) return;
+  const step = () => { r.t = 0; const t0 = Date.now();
+    while (r.ids.length && Date.now() - t0 < 30){ const id = r.ids.shift(), d = S.data[id];
+      try { if (!S.companies[id]) continue; if (d && d.loaded && Object.values(d.entries || {}).filter(e => e.status === "draft").length > STATS_STEP) refreshStatsSoon(id).then(k => { if (k) quietRender(); }); else refreshStats(id); } catch (e){} }
+    if (r.ids.length) r.t = setTimeout(step, 0); };
+  r.t = setTimeout(step, 0);
 }
 async function cloudFlushListsBefore(rows){
   try {

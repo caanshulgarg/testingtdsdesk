@@ -76,6 +76,21 @@ export function actName(el) {
   const d = [...a.attributes].map((x) => x.name).find((n) => /^data-[a-z][a-z0-9-]{0,40}$/.test(n));
   return d ? d.slice(5) : a.tagName.toLowerCase();
 }
+// next-fix-freezes-4: the control pressed, a little more precisely than its code name (last_ui "arc" is any of Arc's
+// buttons, "li" any row of a list): its tag, an input's type, its id when the id is a code name (letters and hyphens:
+// never a client's or a line's id) and the name of its own data-* attribute (not a shared one such as data-arc), never a
+// value or a word of the page: "button[data-bank-post]", "input:checkbox#selAll", "li". Tag "ui_el"
+const SHARED_DATA = /^data-(arc|tone|kind|state|numeric|sorted|frz|opening|on|open|size|variant|why-for)$/;
+export function ctlName(el) {
+  const a = el && el.closest && (el.closest("button,a,select,input,textarea,label,[role=button],[role=option],[role=menuitem],[role=tab],li,[data-tab],[data-act]") || el);
+  if (!a || !a.tagName) return "";
+  const tag = String(a.tagName).toLowerCase();
+  if (!/^[a-z][a-z0-9]{0,15}$/.test(tag)) return "";
+  const type = tag === "input" ? String(a.getAttribute("type") || "text").toLowerCase() : "";
+  const id = String(a.id || ""), names = [...a.attributes].map((x) => x.name).filter((n) => /^data-[a-z][a-z0-9-]{0,40}$/.test(n));
+  const key = names.find((n) => !SHARED_DATA.test(n)) || names[0] || "";
+  return tag + (/^[a-z-]{1,20}$/.test(type) ? ":" + type : "") + (/^[A-Za-z][A-Za-z-]{0,30}$/.test(id) ? "#" + id : "") + (key ? "[" + key + "]" : "");
+}
 // the worker: told "alive" every second with the event to send, and at once when the tab is hidden or shown; it sends
 // that once when the SEEN page has been silent 6 s. Its own clock late by over 3 s: the computer slept, start again
 export const WORKER = "let t=0,ev=null,url='',sent=0,vis=true,tick=Date.now();onmessage=(m)=>{const d=m.data||{};if('vis' in d)vis=!!d.vis;t=Date.now();if(d.ev){ev=d.ev;url=d.url;}if(d.sent)sent=d.sent;};" +
@@ -85,9 +100,10 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
   if (window.__fincomHangWatch) return;
   window.__fincomHangWatch = true;
   // the last UI actions: code names only; the last one kept for the report
-  const ui = { n: "", at: 0 };
-  document.addEventListener("click", (ev) => { const n = actName(ev.target); if (n) { ui.n = n; ui.at = Date.now(); addBreadcrumb({ category: "ui", message: n, data: { route: routeName() } }); } }, true);
-  const uiTags = () => (ui.n ? { last_ui: ui.n, ui_s: String(Math.round((Date.now() - ui.at) / 1000)) } : {});
+  const ui = { n: "", at: 0, el: "" };
+  document.addEventListener("click", (ev) => { const n = actName(ev.target); let el = ""; try { el = ctlName(ev.target); } catch { /* the code name alone */ }
+    if (n) { ui.n = n; ui.at = Date.now(); ui.el = el; addBreadcrumb({ category: "ui", message: n, data: { route: routeName() } }); } else if (el) ui.el = el; }, true);
+  const uiTags = () => Object.assign(ui.n ? { last_ui: ui.n, ui_s: String(Math.round((Date.now() - ui.at) / 1000)) } : {}, ui.el ? { ui_el: ui.el } : {});
   // when the page was last hidden and last shown (performance.now()): a gap that has either in it was not seen throughout
   let hidAt = seen() ? -1 : performance.now(), shownAt = -1, tellNow = null;
   const seenSince = (t0) => seen() && hidAt < t0 && shownAt < t0;

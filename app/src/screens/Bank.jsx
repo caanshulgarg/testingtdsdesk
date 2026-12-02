@@ -570,18 +570,21 @@ export function BankBar() {
   const b = B();
   // the table's box ends where this bar starts (spacious layout): measured again whenever the bar is drawn or changes size
   const barRef = useRef(null);
-  useLayoutEffect(() => { fill(); });
+  useLayoutEffect(() => { fillSoon(); });   // (next-fix-freezes-4: at the frame's start, before the paint: useSpacious)
   // the message at the bottom (the toast) stays above this bar: its height as --toast-lift (styles/arc-look.css)
   // next-fix-page-blocked (FINCOM-APP-STAGING-17): taken away when the bar goes, not at each drawing. A value on <html> is
   // inherited by every element: each change has the browser work out the whole page's style again (0.8 s with 1,750 lines
   // shown), and it was removed and set again at every drawing, so at every key typed (the same value set again changes nothing)
   useEffect(() => {
     const el = barRef.current, h = document.documentElement;
-    const lift = () => { if (el && el.offsetHeight) h.style.setProperty("--toast-lift", el.offsetHeight + "px"); else h.style.removeProperty("--toast-lift"); };
-    lift();
-    if (!el || typeof ResizeObserver !== "function") return undefined;
+    // (next-fix-freezes-4: set only when it changed; the bar's height read now, with the drawing's other measures, and set
+    // at the frame's start)
+    const put = (v) => { const x = v ? v + "px" : ""; if (h.style.getPropertyValue("--toast-lift") !== x) { if (x) h.style.setProperty("--toast-lift", x); else h.style.removeProperty("--toast-lift"); } };
+    const lift = () => put(el ? el.offsetHeight : 0);
+    const v = el ? el.offsetHeight : 0, raf = requestAnimationFrame(() => put(v));
+    if (!el || typeof ResizeObserver !== "function") return () => cancelAnimationFrame(raf);
     const o = new ResizeObserver(() => { fillSoon(); lift(); }); o.observe(el);   // the next frame (fillSoon: FINCOM-APP-STAGING-E)
-    return () => o.disconnect();
+    return () => { cancelAnimationFrame(raf); o.disconnect(); };
   });
   useEffect(() => () => document.documentElement.style.removeProperty("--toast-lift"), []);
   if (!b || b.loading || !curStmt()) return null;
