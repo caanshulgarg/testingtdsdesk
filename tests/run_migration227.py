@@ -21,6 +21,15 @@ entries only. Written before the file.
   e. a parked day: not handed even with a new post; once linked again (parked_at cleared) the new post is read back
   f. the pace as before: not idle, a posting waiting, tally_light_may false: nothing; a 'fill' light day held back: not
      handed; a day 197 holds: not handed until that hold is over
+  g. (03-Dec-2026, the owner's "fix bridge hold") the item of a 'post' light day carries "posted": the post's own time
+     (tally_light_days.queued_at, UTC); a new post: a new mark; a 'fill' light day or a gap day: none. Bridge 2.5.23 reads
+     a day so marked ONCE despite its own 24-hour hold; older bridges ignore the key
+  h. the review's missing case (197's retry_at over, the check day held back, the bridge's own 24 hours still on): an older
+     bridge refuses the posted day (dayRetry): tally_autoday_pickup counts nothing (tries and next_at as they were) and it
+     is not handed again; a dayRetry of an ordinary hand-out counts as before (222)
+  i. the posted one-off stopped at 2 s (tally_period_day_stop): nothing counted (197's fails and retry_at, the check day's
+     tries and next_at as they were); a stop of an ordinary hand-out counts as before; any other slow word no escalation
+  j. 226 run again after 227: refused, 227's text kept (226's guard knew any text with "-- 226")
 RED_WITHOUT_227=1: the same checks without the file (a, the second half of b, e and the end of f fail)."""
 import os, re, sys, json, hashlib, datetime, difflib
 os.environ["TMPDIR"] = os.environ.get("PG227_DIR") or "/tmp/pgs-pr/m227"
@@ -47,7 +56,7 @@ body = re.sub(r"\$function\$.*?\$function\$", "", code, flags=re.S)
 ok(bool(text) and not re.search(r"\b(truncate|drop|alter\s+table|create\s+table|create\s+index|delete\s+from|insert\s+into|update\s+\w)", body), "add-only: no table, row or index changed by the file itself")
 ok(not re.search(r"supabase\.co|\.supabase\.|https?://|project[_ ]ref", low), "names no real database")
 nfn = len(re.findall(r"create or replace function public\.", text))
-ok(bool(text) and nfn == 1 and low.count("security definer set search_path = public, pg_temp") == nfn, "one function, security definer with search_path public, pg_temp")
+ok(bool(text) and nfn == 3 and low.count("security definer set search_path = public, pg_temp") == nfn, "three functions (tally_gap_front, tally_autoday_pickup, tally_period_day_stop), each security definer with search_path public, pg_temp")
 def block(t, name, args=None):
     ms = [m.start() for m in re.finditer(r"create or replace function public\." + name + r"\(" + (re.escape(args) if args else ""), t)]
     if not ms: return ""
@@ -59,8 +68,17 @@ bad = [x for x in d if x.startswith("+") and not re.search(r"--.*\b227\b", x) an
 ok(bool(new) and bool(d) and not bad, "tally_gap_front: 226's text with %d changed lines, each marked '227' (unmarked: %s)" % (len(d), bad[:1]))
 gone = [x for x in d if x.startswith("-")]
 ok(len(gone) == 1 and "226: not while its check day is held back" in gone[0], "only 226's hold line of the light days is replaced (%s)" % [x.strip()[:60] for x in gone[:2]])
-for g in ("revoke all on function public.tally_gap_front(uuid, integer, boolean) from public, anon, authenticated;", "grant execute on function public.tally_gap_front(uuid, integer, boolean) to service_role;"):
-    ok(g in text, "grants as live: " + g[:90])
+M222 = os.path.join(T.SQLDIR, "migration-222-tally-autoday.sql")
+for fn, args in (("tally_autoday_pickup", "p_book uuid, p_day date, p_code text)"), ("tally_period_day_stop", "p_book uuid, p_day date, p_why text)")):
+    o2, n2 = block(open(M222).read(), fn, args), block(text, fn, args)
+    d2 = [x for x in difflib.unified_diff(o2.split("\n"), n2.split("\n"), lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
+    bad2 = [x for x in d2 if x.startswith("+") and not re.search(r"--.*\b227\b", x) and not re.match(r"^\+\s*--", x)]
+    ok(bool(n2) and bool(d2) and not bad2 and not [x for x in d2 if x.startswith("-")], "%s: 222's text with %d lines added, each marked '227', none taken out (unmarked: %s)" % (fn, len(d2), bad2[:1]))
+ok(bool(new) and "'posted'" in new, "tally_gap_front: a 'post' light day's item carries posted")
+for g in ("revoke all on function public.tally_gap_front(uuid, integer, boolean) from public, anon, authenticated;", "grant execute on function public.tally_gap_front(uuid, integer, boolean) to service_role;",
+          "revoke all on function public.tally_autoday_pickup(uuid, date, text) from public, anon, authenticated;", "grant execute on function public.tally_autoday_pickup(uuid, date, text) to service_role;",
+          "revoke all on function public.tally_period_day_stop(uuid, date, text) from public, anon, authenticated;", "grant execute on function public.tally_period_day_stop(uuid, date, text) to service_role;"):
+    ok(g in text, "grants as live: " + g[:100])
 
 st = T.build(int(os.environ.get("PG227_PORT") or 31227), with221=True, with222=True); db = st.db; j = st.j
 def bye():
@@ -84,13 +102,18 @@ try:
     db.sql("insert into tally_period_pulls (book_id, firm_id, fy_start, state) values (%s, %s, %s, 'going')" % (q(BK), q(F), q(FY.isoformat())))
     if text:
         h = db.one("select md5(pg_get_functiondef('public.tally_gap_front(uuid,integer,boolean)'::regprocedure))")
-        ok(h in text, "the guard knows the md5 the stand runs after 226 (%s)" % h)
+        ok(h in text and h == "5c1e687c3991128cf6f859d420b64433", "the guard knows the md5 the stand runs after 226, staging's (%s)" % h)
+        for fn in ("tally_autoday_pickup(uuid,date,text)", "tally_period_day_stop(uuid,date,text)"):
+            h2 = db.one("select md5(pg_get_functiondef('public.%s'::regprocedure))" % fn)
+            ok(h2 in text, "the guard knows %s's md5 as 222 makes it (%s)" % (fn, h2))
         for i in (1, 2):
             r = st.psql_text(text); ok(r.returncode == 0, "runs (%s time)%s" % ("first" if i == 1 else "second", "" if not r.returncode else ": " + r.stderr[-300:]))
         can = lambda fn, role: db.one("select has_function_privilege(%s, %s, 'execute')" % (q(role), q(fn)))
-        fn = "public.tally_gap_front(uuid,integer,boolean)"
-        ok(can(fn, "service_role") == "t" and can(fn, "authenticated") == "f" and can(fn, "anon") == "f", fn + ": service_role only")
-        ok(db.one("select p.prosecdef and p.proconfig::text like '%%search_path=public, pg_temp%%' from pg_proc p where p.oid = %s::regprocedure" % q(fn)) == "t", "security definer, search_path public, pg_temp as run")
+        for fn in ("public.tally_gap_front(uuid,integer,boolean)", "public.tally_autoday_pickup(uuid,date,text)", "public.tally_period_day_stop(uuid,date,text)"):
+            ok(can(fn, "service_role") == "t" and can(fn, "authenticated") == "f" and can(fn, "anon") == "f" and can(fn, "public") == "f", fn + ": service_role only")
+            ok(db.one("select p.prosecdef and p.proconfig::text like '%%search_path=public, pg_temp%%' and p.prosrc like '%%-- 227%%' from pg_proc p where p.oid = %s::regprocedure" % q(fn)) == "t", fn + ": 227's, security definer, search_path public, pg_temp as run")
+        ok(db.one("select prosrc like '%%auth.role() <> ''service_role''%%' from pg_proc where oid = 'public.tally_autoday_pickup(uuid,date,text)'::regprocedure") == "t"
+           and db.one("select prosrc like '%%tally_service_or_owner()%%' from pg_proc where oid = 'public.tally_period_day_stop(uuid,date,text)'::regprocedure") == "t", "each function keeps its own role check (auth.role(), tally_service_or_owner)")
         # the guard over a text that is neither 226's nor 227's
         g = re.search(r"do \$guard\$.*?end \$guard\$;", text, re.S).group(0)
         db.sql("create or replace function public.tally_gap_front(p_book uuid, p_max integer, p_idle boolean) returns jsonb language sql security definer set search_path = public, pg_temp as $f$ select '[]'::jsonb $f$")
@@ -98,6 +121,11 @@ try:
         r = st.psql_text(text); ok(r.returncode != 0, "the file is refused then")
         db.sql(block(open(M226).read(), "tally_gap_front", GF))
         r = st.psql_text(text); ok(r.returncode == 0, "and runs again over 226's text" + ("" if not r.returncode else ": " + r.stderr[-300:]))
+        for fn, args, sig in (("tally_autoday_pickup", "p_book uuid, p_day date, p_code text)", "(p_book uuid, p_day date, p_code text)"), ("tally_period_day_stop", "p_book uuid, p_day date, p_why text)", "(p_book uuid, p_day date, p_why text)")):
+            db.sql("create or replace function public.%s%s returns jsonb language sql security definer set search_path = public, pg_temp as $f$ select '{}'::jsonb $f$" % (fn, sig))
+            r = st.psql_text("begin;\n" + g + "\nrollback;"); ok(r.returncode != 0 and fn in r.stderr and "Nothing was changed" in r.stderr, "the guard stops it over a %s that is neither 222's nor 227's (%s)" % (fn, r.stderr.strip()[-120:]))
+            db.sql(block(open(M222).read(), fn, args))
+        r = st.psql_text(text); ok(r.returncode == 0, "and runs again over 222's texts" + ("" if not r.returncode else ": " + r.stderr[-300:]))
 
     T0 = TODAY
     def reset():
@@ -218,6 +246,114 @@ try:
     db.sql("insert into tally_light_days (book_id, firm_id, day, why, queued_at) values (%s, %s, %s, 'post', now() - interval '1 hour')" % (q(BK), q(F), q(N1.isoformat())))
     got = gap_front()
     ok(got == [d8(N1)], "a posted day with no check day: handed as before (%s)" % got)
+
+    def items(idle=True):
+        pace_free()
+        r = j("select tally_gap_front(%s, 3, %s)::text" % (q(BK), "true" if idle else "false"), role="service_role")
+        return r if isinstance(r, list) else [{"error": r}]
+    def mark(day):
+        return db.one("""select to_char(queued_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from tally_light_days where book_id = %s and day = %s""" % (q(BK), q(day.isoformat())))
+    def pick(day, code):
+        return j("select tally_autoday_pickup(%s, %s, %s)::text" % (q(BK), q(day.isoformat()), q(code)), role="service_role")
+    def dstop(day, why="over2s"):
+        return j("select tally_period_day_stop(%s, %s, %s)::text" % (q(BK), q(day.isoformat()), q(why)), role="service_role")
+    def kd(day):
+        return db.one("select tries || '|' || coalesce(to_char(next_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), '-') from tally_check_days where book_id = %s and day = %s" % (q(BK), q(day.isoformat())))
+    def drs(day):
+        return db.one("select coalesce(fails::text, '-') || '|' || coalesce(to_char(retry_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), '-') from tally_period_day_retry where book_id = %s and day = %s" % (q(BK), q(day.isoformat())))
+    def retry_over(day, fails=1):
+        """197's hold of the day over (a 1-hour hold after the bridge's 2 s stop): the bridge's own 24 hours still on"""
+        db.sql("insert into tally_period_day_retry (book_id, firm_id, day, fails, first_at, last_at, retry_at, why) values (%s, %s, %s, %d, now() - interval '70 minutes', now() - interval '70 minutes', now() - interval '10 minutes', 'over2s')" % (q(BK), q(F), q(day.isoformat()), fails))
+
+    if text:
+        print("== g. the posted mark")
+        reset(); held(T0); post(T0)
+        m0 = mark(T0)
+        it = items()
+        ok(len(it) == 1 and it[0].get("day") == d8(T0) and it[0].get("posted") == m0, "the posted day's item carries posted = the post's time (%s; %s)" % (it, m0))
+        ok(it and it[0].get("check") is True and it[0].get("fetch") is True and it[0].get("gap") is True, "and the item's other keys as before")
+        post(T0)
+        m1 = mark(T0)
+        it = items()
+        ok(len(it) == 1 and it[0].get("posted") == m1 and m1 != m0, "a NEW post: handed once more with a new mark (%s, before %s)" % (m1, m0))
+        reset(); N2 = D(8)
+        db.sql("insert into tally_light_days (book_id, firm_id, day, why, queued_at) values (%s, %s, %s, 'post', now() - interval '1 hour')" % (q(BK), q(F), q(N2.isoformat())))
+        it = items()
+        ok(len(it) == 1 and it[0].get("posted") == mark(N2), "a posted day with no check day held: the mark too (the bridge's own hold may still stand: 222 holds 1 h / 3 h, the bridge 24 h) (%s)" % it)
+        reset(); F2 = D(4)
+        db.sql("insert into tally_light_days (book_id, firm_id, day, why, queued_at) values (%s, %s, %s, 'fill', now() - interval '5 minutes')" % (q(BK), q(F), q(F2.isoformat())))
+        it = items()
+        ok(len(it) == 1 and "posted" not in it[0], "a 'fill' light day: no mark (%s)" % it)
+
+        print("== h. the review's missing case: 197's hold over, the bridge's own 24 hours on; an older bridge refuses")
+        reset(); held(T0, tries=2, next_in="3 hours"); retry_over(T0); post(T0)
+        before, dr0 = kd(T0), drs(T0)
+        it = items()
+        ok(len(it) == 1 and it[0].get("posted"), "handed once, marked (%s)" % it)
+        r = pick(T0, "dayRetry")
+        ok(isinstance(r, dict) and r.get("ok") is True and r.get("tries") == 2, "an older bridge refuses it (dayRetry): tally_autoday_pickup counts no try (%s)" % r)
+        ok(kd(T0) == before, "the check day's tries and next_at exactly as they were (%s, before %s)" % (kd(T0), before))
+        ok(drs(T0) == dr0, "197's row as it was")
+        ok(chk(T0, "last_why") == "dayRetry", "its last why kept (dayRetry)")
+        for k in range(2):
+            got = gap_front()
+            ok(got == [], "beat %d after: not handed again (the post's one hand-out spent) (%s)" % (k + 1, got))
+        r = pick(T0, "dayRetry")
+        ok(kd(T0) == before, "the same word said again (a second beat): still nothing counted")
+        db.sql("update tally_check_days set next_at = now() - interval '1 minute' where book_id = %s" % q(BK))
+        db.sql("update tally_light_days set handed_at = now() - interval '40 minutes' where book_id = %s" % q(BK))
+        got = items()
+        ok([x.get("day") for x in got] == [d8(T0)], "once the check day's hold is over: handed as before (%s)" % got)
+        r = pick(T0, "dayRetry")
+        ok(isinstance(r, dict) and r.get("tries") == 3, "a dayRetry of that ordinary hand-out counts as before (222: tries 3) (%s)" % r)
+        reset(); C2 = D(1)
+        held(C2, tries=1, next_in="-1 minute")
+        db.sql("insert into tally_light_days (book_id, firm_id, day, why, queued_at) values (%s, %s, %s, 'fill', now() - interval '5 minutes')" % (q(BK), q(F), q(C2.isoformat())))
+        got = gap_front()
+        ok(got == [d8(C2)], "an ordinary (fill) day whose hold is over: handed (%s)" % got)
+        r = pick(C2, "dayRetry")
+        ok(isinstance(r, dict) and r.get("tries") == 2, "its dayRetry counts as before (tries 2) (%s)" % r)
+        reset(); held(T0, tries=1, next_in="2 hours"); post(T0)
+        items()
+        before = kd(T0)
+        for code in ("slow", "stopped", "window", "over2s"):
+            pick(T0, code)
+            ok(kd(T0) == before, "the posted one-off refused with %s: no escalation (%s)" % (code, kd(T0)))
+        r = pick(T0, "typing")
+        ok(kd(T0) == before and chk(T0, "last_why") == "typing", "typing: nothing counted, as before")
+        r = pick(T0, "started")
+        ok(kd(T0) == before and chk(T0, "last_why") in (None, ""), "started: as before (the why cleared)")
+
+        print("== i. the posted one-off stopped at 2 s: nothing counted")
+        reset(); held(T0, tries=2, next_in="3 hours"); retry_over(T0); post(T0)
+        items()
+        before, dr0 = kd(T0), drs(T0)
+        r = dstop(T0, "over2s")
+        ok(isinstance(r, dict) and r.get("ok") is True and r.get("upload") is False and r.get("fails") == 1, "tally_period_day_stop answers ok, no upload, 197's fails as they were (%s)" % r)
+        ok(kd(T0) == before and drs(T0) == dr0, "the check day's tries / next_at and 197's fails / retry_at exactly as they were (%s %s)" % (kd(T0), drs(T0)))
+        got = gap_front()
+        ok(got == [], "not handed again after the stop (%s)" % got)
+        r = dstop(T0, "window")
+        ok(kd(T0) == before and drs(T0) == dr0, "a second stop word for it (the bridge tells again until taken): still nothing counted")
+        reset(); S1 = D(2)
+        held(S1, tries=1, next_in="-1 minute"); retry_over(S1)
+        db.sql("insert into tally_light_days (book_id, firm_id, day, why, queued_at) values (%s, %s, %s, 'fill', now() - interval '5 minutes')" % (q(BK), q(F), q(S1.isoformat())))
+        got = gap_front()
+        ok(got == [d8(S1)], "an ordinary (fill) day whose hold is over: handed (%s)" % got)
+        r = dstop(S1, "over2s")
+        ok(isinstance(r, dict) and r.get("fails") == 2 and chk(S1, "tries") == "2" and db.one("select next_at > now() + interval '2 hours' from tally_check_days where book_id = %s and day = %s" % (q(BK), q(S1.isoformat()))) == "t",
+           "its 2 s stop counts as before (222: fails 2, tries 2, held 3 hours) (%s)" % r)
+        reset(); N3 = D(8)
+        post(N3)
+        got = items()
+        ok([x.get("day") for x in got] == [d8(N3)] and got[0].get("posted"), "a posted day with no check day held: handed, marked (%s)" % got)
+        r = dstop(N3, "over2s")
+        ok(isinstance(r, dict) and r.get("fails") == 1 and drs(N3).startswith("1|"), "its 2 s stop counts as before (fails 1: a first real try, not held back) (%s)" % r)
+
+        print("== j. 226 run again after 227")
+        r = st.psql_text(open(M226).read())
+        ok(r.returncode != 0 and "Nothing was changed" in r.stderr, "226 is refused over 227's text (%s)" % r.stderr.strip()[-140:])
+        ok(db.one("select prosrc like '%%-- 227%%' from pg_proc where oid = 'public.tally_gap_front(uuid,integer,boolean)'::regprocedure") == "t", "227's tally_gap_front kept")
 finally:
     bye()
 print("\n%d failed" % len(fails) if fails else "\nall passed")
