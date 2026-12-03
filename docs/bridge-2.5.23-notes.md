@@ -34,7 +34,21 @@ the key):
    minute). Postings first, one request in flight, Pause, the typing gate, Tally busy or not answering, the shared retry
    wait: every condition of the older-entries loop holds it as before.
 3. A 2 s stop of that read holds the day 24 hours afresh (as any stop); a read whole drops the hold (as before).
-4. Why the brake gives way: the posting a moment ago showed Tally answering for the company, the cost is one read
+4. Kept when FinCom's next list leaves it out (the independent review's F1). FinCom names a posted day **once**, and it
+   counts the computer idle after about 5 s of quiet, while the bridge reads a held day only after a minute of quiet
+   (and also waits after a save in Tally). So if the person touched Tally a few seconds before that one hand-out, the
+   bridge waited ("someone is working in Tally"), FinCom's next beat no longer named the day, and the bridge let it go
+   before it began: the posted entry came back only when FinCom's hold was over. Now a posted day not begun, its mark not
+   spent, is **kept for up to 10 minutes** from when FinCom first listed it when a later non-empty list leaves it out, and
+   read once Tally is left alone, under every gate above. It is dropped on an empty list (paused in FinCom, the period
+   done, the computer's reading switched off), on Pause from the tray, when the company's GUID or the link to FinCom
+   changes, when FinCom stopped the company, once its mark is spent, and after the 10 minutes. It is kept in memory only:
+   after a restart it is gone and the day comes back when FinCom lists it again (as in 2.5.22). A day handed without a
+   mark is let go as before.
+5. At most one pass of a day's hold per 10 minutes (the review's F5): a new mark within 10 minutes of the last mark
+   spent for that day is refused (`dayRetry`) as an unmarked hand-out, so a cloud sending a new mark at every beat could
+   never make the bridge ask Tally at every beat.
+6. Why the brake gives way: the posting a moment ago showed Tally answering for the company, the cost is one read
    bounded by the 2 s stop, and a Tally that does not answer at all is still held by the conditions that are about that
    (retryWait, tallyBusy, notAnswering, the holds after Tally opens).
 
@@ -44,13 +58,21 @@ try later than it already was.
 
 ## The cloud (migration 227 and tally-ingest)
 
-- tally_gap_front: the item of a 'post' light day carries `posted`; a posted day held back by FinCom (its check day's
-  next_at ahead) is handed once when the post came after the day's last hand-out (227's first part).
+- tally_gap_front: the item of **every** 'post' light day it hands carries `posted` (the one-off, and an ordinary
+  hand-out of a posted day); a posted day held back by FinCom (its check day's next_at ahead) is handed once when the
+  post came after the day's last hand-out (227's first part). When it hands a posted day while the day is held (222's
+  next_at or 197's retry_at ahead) it records the hand-out in `tally_check_days.posted_try_at` (the one nullable column
+  227 adds; the review's F2), equal to asked_at until the day's next hand-out.
 - tally_autoday_pickup and tally_period_day_stop: a refusal (`dayRetry`, `slow`, `stopped`, `over2s`, `window`) or a
-  2 s stop of that posted one-off (the day's last hand-out was the posted light day while its check day was held back)
-  counts no try: tries, next_at, 197's fails and retry_at stay as they were. Any other hand-out counts as before.
-- tally-ingest passes `posted` through, and never drops a posted item for 197's hold (the function never hands one
-  under it).
+  2 s stop of that posted one-off (posted_try_at = asked_at) counts no try: tries, next_at, 197's fails and retry_at
+  stay as they were. Any other hand-out counts as before (an ordinary hand-out of a posted day included); a second post
+  between the one-off and the refusal does not change that it was the one-off's.
+- tally-ingest (the review's F3, F4; tellday.js gapItemTake): passes `posted` only to a bridge of 2.5.23 or later, and
+  only for that bridge lets a posted item through 197's hold (an ordinary hand-out of a posted day can come while 197
+  holds the day: the owner's intent is that it is read once; its stop then counts no try, posted_try_at). An older
+  bridge gets the item exactly as before 227: no mark, and 197's hold leaves it out (asked_at put back by
+  tally_period_unstamp), so it is never charged a try for a day it would refuse. A day already in the answer from an
+  earlier source without the mark gets the mark (tally_gap_front stamped its one-off already).
 
 ## Order
 

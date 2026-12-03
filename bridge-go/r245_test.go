@@ -249,6 +249,7 @@ func pullReset() {
 	paceReset()                  // 2.5.16 (daypace2516.go)
 	pull.retry = map[string]M{}  // 2.5.16 (daystop2516.go)
 	pull.posted = map[string]M{} // 2.5.23 (posted2523.go)
+	pull.postedList = map[string]postedListed{}
 	vchTop.Lock()
 	vchTop.m = map[string]int64{} // 2.5.19 (daybands2519.go)
 	vchTop.Unlock()

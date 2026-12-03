@@ -247,6 +247,8 @@ var pull = struct {
 	brake map[string][]time.Time // 2.5.16 (the code review's L2): each company's day stops in the last hour
 	// 2.5.23 (posted2523.go): the posted marks spent, each read once despite the hold: key -> {mark, atN}
 	posted map[string]M
+	// 2.5.23 (posted2523.go, the review's F1): the posted items not begun, kept a while when FinCom's next list leaves them out
+	postedList map[string]postedListed
 }{posted: map[string]M{}, brake: map[string][]time.Time{}, retry: map[string]M{}, aside: map[string]bool{}, released: map[string]int{}, empAt: map[string]time.Time{}, stopped: map[int]string{}, upload: map[string]M{}, tell: map[string]M{}, stopCo: map[string]M{}, done: map[string]time.Time{}, state: map[string]M{}, said: map[string]string{}}
 
 // --- the beat answer: periodDays [{company, company_guid, day, fetch, types}], at most 3
@@ -311,6 +313,8 @@ func applyPeriodDays(j M) {
 		}
 	}
 	pickTake(items, refused, refusedWhy)
+	// 2.5.23 (the review's F1): a posted day not begun is kept a while when this answer leaves it out (posted2523.go)
+	items = postedKeepListed(items, len(arr(v)) == 0)
 	defer pullLogFlush() // 2.5.13: the lines noted under the lock, written once it is let go (runs after the unlock below)
 	pull.mu.Lock()
 	defer pull.mu.Unlock()
