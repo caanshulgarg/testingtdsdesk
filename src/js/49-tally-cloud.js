@@ -1126,10 +1126,12 @@ const TCloud = {
     } catch (e){ this.autoErr = (e && e.message) || String(e); }
     return false;
   },
-  async revoke(id, name){
-    const r = await askConfirm({title: "Remove " + name + "?", ok: "Remove it", danger: true, body: "<p>That computer will not be able to send anything to the cloud any more. What it sent stays. To send again, connect it again.</p>"});
+  // heard: "Last heard today 14:05", so the person can tell which computer it is (next-fix-basics-1: computers are named
+  // "Computer 2", never by their names: app/src/lib/pcLabels.js)
+  async revoke(id, name, heard){
+    const r = await askConfirm({title: "Remove " + name + "?", ok: "Remove it", danger: true, body: (heard ? "<p data-revoke-heard>" + esc(heard) + ".</p>" : "") + "<p>That computer will not be able to send anything to the cloud any more. What it sent stays. To send again, connect it again.</p>"});
     if (!r || !r.ok) return;
-    try { await this.rpc("tally_device_revoke", {p_id: id}); toast(name + " removed."); } catch (e){ toast("Could not remove it: " + ((e && e.message) || e)); }
+    try { await this.rpc("tally_device_revoke", {p_id: id}); toast(String(name).charAt(0).toUpperCase() + String(name).slice(1) + " removed."); } catch (e){ toast("Could not remove it: " + ((e && e.message) || e)); }
     await this.refreshPane();
   },
   // true when the cloud took it (round 39: the Link to Tally card sets the client's Tally name only then)

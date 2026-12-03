@@ -6,13 +6,14 @@
 //             keep, said once with "Add 2025-26" (the existing Bring another year; never added by itself)
 //   TellFix   the button of a fix: link (the link picker), download (FinCom Bridge's setup), update (its newer setup,
 //             owners), turn_on (Turn on for this computer, owners), resume (Resume reading, owners), add_year
-//   TellPcs   the computers that send Tally's books, each with its line ("Update FinCom Bridge on Hemant's computer.");
+//   TellPcs   the computers that send Tally's books, each with its line ("Update FinCom Bridge on Computer 2.");
 //             each person their own computer, owners every one (the cloud's own rule)
 // A cloud without 221: nothing at all, and no error.
 import { useEffect, useState } from "react";
 import { book as tellBook, computers, view, icon as tellIcon } from "../lib/tallyTell.js";
 import { TurnOn, bookSum, summary, askYear, fyLabel, partWords, pullWords } from "./TallyFetch.jsx";
 import { press, busyOf, lockOf, Said, useSaid, errWords } from "./TallyBtn.jsx";
+import { pcCtx, pcWord, scrubPc } from "../lib/pcLabels.js";
 
 const isOwner = () => !!(typeof S === "object" && S.account && S.account.me && S.account.me.role === "owner");
 const mayWrite = () => (typeof S === "object" && S.account && S.account.me ? ["owner", "staff"].includes(S.account.me.role) : true);
@@ -102,24 +103,29 @@ export function TellLine({ cid, company = "", where = "row" }) {
   </Box>;
 }
 
-// the computers' lines (A.2): the computer named here only, never in the header or the bell
+// the computers' lines (A.2). The owner's standing rule (next-fix-basics-1): never a computer's name or another person's
+// Windows login on a page but Help & support: each computer is "This computer", "Your Tally computer" or "Computer 2"
+// (lib/pcLabels.js, the numbering every table shares), and the cloud's words, which name the computer ("Start FinCom
+// Bridge on <computer>."), say that label instead (scrubPc)
 export function TellPcs({ title = "Computers that send Tally’s books" }) {
   if (!view()) return null;
   const pcs = computers();
   if (!pcs.length) return null;
+  const ctx = pcCtx();
   return <section className="tsm-card tpt-tell-pcs" data-tell-pcs="" aria-label={title}>
     <b>{title}</b>
-    <ul className="tpt-tell-pclist">{pcs.map((d) => <TellPc key={d.device} d={d} />)}</ul>
+    <ul className="tpt-tell-pclist">{pcs.map((d) => <TellPc key={d.device} d={d} ctx={ctx} />)}</ul>
   </section>;
 }
-export function TellPc({ d }) {
+export function TellPc({ d, ctx }) {
   if (!d || !d.words) return null;
+  const c = ctx || pcCtx();
   return <li data-tell-pc={d.device} data-tell-pc-code={d.code} data-tell-pc-mine={d.mine ? "" : undefined}>
-    <span className="tpt-tell-pcname">{d.computer || "A computer"}</span>{d.mine && <> <span className="tag ok">you</span></>}{": "}
-    <span data-tell-pc-words="">{d.words}</span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</li>;
+    <span className="tpt-tell-pcname">{pcWord(d.device, c)}</span>{d.mine && <> <span className="tag ok">you</span></>}{": "}
+    <span data-tell-pc-words="">{scrubPc(d.words, d.device, d.computer, c)}</span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</li>;
 }
-export function TellPcWords({ id }) {
+export function TellPcWords({ id, ctx }) {
   if (!view()) return null;
   const d = computers().find((x) => x.device === id);
-  return d && d.words ? <span data-tell-pc={d.device} data-tell-pc-code={d.code}><span data-tell-pc-words="">{d.words}</span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</span> : null;
+  return d && d.words ? <span data-tell-pc={d.device} data-tell-pc-code={d.code}><span data-tell-pc-words="">{scrubPc(d.words, d.device, d.computer, ctx || pcCtx())}</span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</span> : null;
 }
