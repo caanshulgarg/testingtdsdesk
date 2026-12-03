@@ -6,7 +6,7 @@ browser's) and meena, whose Tally ports 9053 are held by ravi's Tally (bridge 2.
 and ravi (connected). Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_steps_exact.py
    1. the browser's leave to reach this computer refused (loopback-network denied), nothing answers: step 1 names what
       Chrome shows today (Site settings > Apps on device) and the older label (Local network access); under it, what
-      FinCom's cloud last heard from each Windows login of PC7, in plain words, never saying which login is this browser's,
+      FinCom's cloud last heard from each Windows login of PC7 (a shared computer only: 1b), in plain words, never saying which login is this browser's,
       never another login's company, and no step after 1 done;
    2. the person allows it (the permission's change event, no reload, no Check again): this browser finds asha's bridge
       (2.5.16, older than the newest) and the steps move on: step 1 done, step 3 says the port clash with asha's own port
@@ -87,7 +87,9 @@ def main():
             pg.evaluate("() => window.scrollTo(0, 0)"); pg.wait_for_timeout(300)
             el = pg.locator(G)
             path = os.path.join(SHOTS, "%s-%s.png" % (TAG, name))
-            (el.screenshot(path=path) if el.count() else pg.screenshot(path=path)); print("  shot " + path)
+            # (the whole page, cut to the card: the top bar stays at the top, never over the card)
+            bx = el.bounding_box() if el.count() else None
+            (pg.screenshot(path=path, full_page=True, clip=bx) if bx else pg.screenshot(path=path)); print("  shot " + path)
         devs = [clash_dev(7, "asha", 9054, 9101), ravi_dev(), clash_dev(6, "meena", 9056, 9103)]
         ASHA = {"9101": TS.ping(9101, True, UA, version="2.5.16", bridgeId="go-7"), "9102": TS.ping(9102, False, UR, version="2.5.16", bridgeId="go-8"),
                 "9103": TS.ping(9103, False, UM, version="2.5.16", bridgeId="go-6")}
@@ -106,6 +108,12 @@ def main():
         ok(RAVI_CO not in g["all"] and "MADE-UP" not in txt("#app [data-tsm-head]"), "1. never ravi's company")
         ok(not g["login"] and "This Windows login: " not in g["all"] and "your" not in ck.lower(), "1. never says which login is this browser's (%s / %s)" % (g["login"], ck))
         shot("1-blocked")
+
+        print("== 1b. a computer of one Windows login: nothing of its Tally told to a browser with no bridge of its own")
+        scene([clash_dev(7, "asha", 9054, 9101)], {}, "denied")
+        g = guide()
+        ok(g["now"] == "1" and g["hook"] == "blocked" and n(G + " [data-tsm-cloud-knows]") == 0 and "PC7" not in g["all"] and "asha" not in g["all"], "1b. no list, no computer or login named (%s)" % g["all"][:200])
+        scene(devs, {}, "denied")
 
         print("== 2. allowed in Chrome: the change is followed, no reload and no Check again")
         E("(p) => { window.__pings = p; }", ASHA)

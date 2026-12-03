@@ -106,7 +106,7 @@ function otherTally(ports) {
 // next-fix-steps-exact (03-Dec-2026; the owner: "it should go to another step and tell the exact problem"): this browser
 // cannot reach a bridge of its own (the browser's leave refused, or none answers), but FinCom's cloud heard the firm's
 // bridges in the last 3 minutes: what each Windows login's bridge said, by computer, in the steps' own terms (step 3's
-// tallyOff, step 2's tallyWhy). Never which login is this browser's, never a company's name, and no step is done by it.
+// tallyOff, step 2's tallyWhy), for a shared computer only. Never which login is this browser's, never a company's name, and no step is done by it.
 // [{pc, lines: [{user, say}]}]
 export function heardOf() {
   const by = new Map();
@@ -115,7 +115,9 @@ export function heardOf() {
     if (!g.lines.some((x) => lc(x.user) === lc(short(b.user)))) g.lines.push({ user: short(b.user), say: heardSay(b) });
     by.set(k, g);
   });
-  return [...by.values()].map((g) => Object.assign(g, { lines: g.lines.sort((a, b) => a.user.localeCompare(b.user)) })).sort((a, b) => a.pc.localeCompare(b.pc));
+  // (only a shared computer, two or more Windows logins heard: the case where this browser can't tell which is its own. A
+  // computer of one login is the office's Tally, never told to a browser that has no bridge of its own: next-tally-own-status)
+  return [...by.values()].filter((g) => g.lines.length > 1).map((g) => Object.assign(g, { lines: g.lines.sort((a, b) => a.user.localeCompare(b.user)) })).sort((a, b) => a.pc.localeCompare(b.pc));
 }
 function heardSay(b) {
   const t = b.beat || {}, why = lc(t.tallyWhy), off = t.tallyOff && typeof t.tallyOff === "object" ? t.tallyOff : null, r = off ? String(off.reason || "") : "";
