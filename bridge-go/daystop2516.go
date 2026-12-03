@@ -110,7 +110,8 @@ func pullBraked(it pullItem) bool {
 	return last.Sub(first) < pullBrakeSpan && now.Sub(last) < pullBrakeSpan && !now.Before(last)
 }
 
-// the day is held here now (its 24 hours not over)
+// the day is held here now (its 24 hours not over); 2.5.23: a hand-out with a fresh posted mark passes it once
+// (posted2523.go, applyPeriodDays)
 func pullRetryHeld(it pullItem) bool {
 	pull.mu.Lock()
 	defer pull.mu.Unlock()

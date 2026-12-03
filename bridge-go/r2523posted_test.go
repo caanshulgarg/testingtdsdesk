@@ -126,17 +126,17 @@ func TestR2523PostedStopRearmsAndOnlyOnce(t *testing.T) {
 		t.Fatalf("its 2 s stop was not told: %v", x.dayStops)
 	}
 	h := r2523Hold()
-	if h == nil || toI64(h["untilN"]) != t1.Add(pullRetryHold).UnixNano() || str(h["posted"]) != r2523M1 {
-		t.Fatalf("not held 24 hours afresh with the mark spent: %v", h)
+	if h == nil || toI64(h["untilN"]) != t1.Add(pullRetryHold).UnixNano() || postedSpent(r2523Item()) != r2523M1 {
+		t.Fatalf("not held 24 hours afresh with the mark spent: %v (%q)", h, postedSpent(r2523Item()))
 	}
 	// a restart keeps the spent mark
 	pullSaveNow()
 	pull.mu.Lock()
-	pull.retry = map[string]M{}
+	pull.retry, pull.posted = map[string]M{}, map[string]M{}
 	pull.mu.Unlock()
 	pullLoad()
-	if str(r2523Hold()["posted"]) != r2523M1 {
-		t.Fatalf("the spent mark was lost at a restart: %v", r2523Hold())
+	if postedSpent(r2523Item()) != r2523M1 || !pullRetryHeld(r2523Item()) {
+		t.Fatalf("the spent mark or the hold was lost at a restart: %q %v", postedSpent(r2523Item()), r2523Hold())
 	}
 	// the same mark handed again (no new post), and an unmarked hand-out: refused, nothing asked
 	for i, l := range []M{r2523Posted(chosen, r2523M1, r2523Day), r2510List(chosen, "check", r2523Day), pullList(r2523Day)} {
@@ -174,8 +174,8 @@ func TestR2523PostedKeepsTheGates(t *testing.T) {
 	if got := f.ids()[n0:]; len(got) != 0 {
 		t.Fatalf("the posted read went 20 s after typing: %v", got)
 	}
-	if h := r2523Hold(); str(h["posted"]) != "" {
-		t.Fatalf("the mark was spent though nothing was asked: %v", h)
+	if m := postedSpent(r2523Item()); m != "" {
+		t.Fatalf("the mark was spent though nothing was asked: %q", m)
 	}
 	// FinCom's next list does not name it (the hand-out let go before it began); listed again with the same mark: taken
 	applyPeriodDays(M{"periodDays": []any{}})
@@ -207,8 +207,8 @@ func TestR2523PostedKeepsTheGates(t *testing.T) {
 	if f.n(dayHeadsID) == 0 || pullRetryOnce(r2523Item()) {
 		t.Fatalf("not read once Tally was left alone: %v", f.ids()[n0:])
 	}
-	for _, id := range f.ids()[n0:] {
-		if id != dayHeadsID && id != dayPartID && id != vchObjectID && id != vchBatchID {
+	for _, id := range f.ids()[n0:] { // (the company list the bridge keeps for its beat is not the day read's)
+		if id != dayHeadsID && id != dayPartID && id != vchObjectID && id != vchBatchID && id != "TDSDeskCompanies" {
 			t.Fatalf("a request other than the day read went: %s", id)
 		}
 	}

@@ -123,6 +123,7 @@ type pullItem struct {
 	Types               []string
 	Check               bool   // next-fast-entries: a "Check for changes" day (FinCom marks it "check" only for a fast bridge)
 	Kind                string // 2.5.10 (pickack.go): what FinCom handed it out for: period, check or fill
+	Posted              string // 2.5.23 (posted2523.go): FinCom's mark of a posted day's read back (the post's time), or ""
 }
 
 func (it pullItem) key() string {
@@ -244,7 +245,9 @@ var pull = struct {
 	// why, words, fails, atN, untilN}
 	retry map[string]M
 	brake map[string][]time.Time // 2.5.16 (the code review's L2): each company's day stops in the last hour
-}{brake: map[string][]time.Time{}, retry: map[string]M{}, aside: map[string]bool{}, released: map[string]int{}, empAt: map[string]time.Time{}, stopped: map[int]string{}, upload: map[string]M{}, tell: map[string]M{}, stopCo: map[string]M{}, done: map[string]time.Time{}, state: map[string]M{}, said: map[string]string{}}
+	// 2.5.23 (posted2523.go): the posted marks spent, each read once despite the hold: key -> {mark, atN}
+	posted map[string]M
+}{posted: map[string]M{}, brake: map[string][]time.Time{}, retry: map[string]M{}, aside: map[string]bool{}, released: map[string]int{}, empAt: map[string]time.Time{}, stopped: map[int]string{}, upload: map[string]M{}, tell: map[string]M{}, stopCo: map[string]M{}, done: map[string]time.Time{}, state: map[string]M{}, said: map[string]string{}}
 
 // --- the beat answer: periodDays [{company, company_guid, day, fetch, types}], at most 3
 func applyPeriodDays(j M) {
@@ -279,7 +282,7 @@ func applyPeriodDays(j M) {
 		if co == "" || cg == "" || len(d) != 8 || !isTallyDate(d) || d > nowFn().Format("20060102") || d < "19900101" {
 			continue
 		}
-		it := pullItem{Company: co, CGUID: cg, Day: d, Fetch: truthy(e["fetch"]), ChosenAt: cutRunes(str(e["chosenAt"]), 60), Check: e["check"] == true, Kind: pickKindOf(e)}
+		it := pullItem{Company: co, CGUID: cg, Day: d, Fetch: truthy(e["fetch"]), ChosenAt: cutRunes(str(e["chosenAt"]), 60), Check: e["check"] == true, Kind: pickKindOf(e), Posted: postedMarkOf(e)}
 		if held := heldGUID(co); held == "" || !strings.EqualFold(held, cg) {
 			liveSayOnce("pull|notown|"+companyKey(co), "Older entries: "+co+": not asked (FinCom names another company GUID than this bridge holds)")
 			if held == "" {
@@ -289,9 +292,9 @@ func applyPeriodDays(j M) {
 			}
 			continue
 		}
-		if pullRetryHeld(it) || pullBraked(it) {
+		if (pullRetryHeld(it) || pullBraked(it)) && !postedFresh(it) {
 			refuse(it, "dayRetry")
-			continue // 2.5.16 (daystop2516.go): Tally was slow for this day: asked again after its 24 hours
+			continue // 2.5.16 (daystop2516.go): Tally was slow for this day: asked again after its 24 hours (2.5.23: once for a new post's mark)
 		}
 		if pullStoppedFor(co, str(e["chosenAt"])) {
 			refuse(it, "stopped")
@@ -459,7 +462,7 @@ func pullMayAskWhy(it pullItem) (int, string, string) {
 	if _, ok := startPointOf(it.Company); !ok {
 		return 0, "noStart", "the company's starting point is not recorded yet"
 	}
-	if pullBraked(it) {
+	if pullBraked(it) && !postedGoing(it) { // 2.5.23 (posted2523.go): a posted day's one read gives way to no brake
 		return 0, "dayRetry", "Tally was slow for 3 days of this company within an hour: its older days wait an hour"
 	}
 	if slowMarked(it.Company, it.CGUID) {
@@ -716,6 +719,7 @@ func pullBegin(w *pullWork) bool {
 		return false
 	}
 	w.began = true
+	postedSpendLocked(w.it) // 2.5.23: a posted mark is spent by the day's first request
 	return true
 }
 
@@ -1523,7 +1527,12 @@ func pullSaveLocked() {
 	for k, v := range pull.retry {
 		retry[k] = v
 	}
-	pullSaveText.Store(jsonText(M{"upload": up, "tell": tell, "stop": stop, "retry": retry}))
+	postedTrimLocked()
+	posted := M{}
+	for k, v := range pull.posted {
+		posted[k] = v
+	}
+	pullSaveText.Store(jsonText(M{"upload": up, "tell": tell, "stop": stop, "retry": retry, "posted": posted}))
 	go pullSaveNow()
 }
 
@@ -1574,6 +1583,11 @@ func pullLoad() {
 	for k, v := range obj(j["retry"]) {
 		if e := obj(v); e != nil && toI64(e["untilN"]) > 0 {
 			pull.retry[k] = e // 2.5.16: kept across a restart and an update (FinCom keeps its own hold too)
+		}
+	}
+	for k, v := range obj(j["posted"]) {
+		if e := obj(v); e != nil && str(e["mark"]) != "" && toI64(e["atN"]) > 0 {
+			pull.posted[k] = M{"mark": cutRunes(str(e["mark"]), 60), "atN": toI64(e["atN"])} // 2.5.23: a spent mark stays spent
 		}
 	}
 	if len(older) > 0 {

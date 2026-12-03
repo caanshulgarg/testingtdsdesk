@@ -1,0 +1,28 @@
+FINCOM BRIDGE 2.5.23 - TEST SHEET (2.5.22's sheet, docs/bridge-2.5.22-test-sheet.txt, still applies; 2.5.23's change here)
+
+File:        FinComBridge-Setup-2.5.23.exe
+Fingerprint: (filled in at the build: the .sha256 file next to the setup)
+             The paper: docs/bridge-2.5.23-notes.md. Branch next-fix-post-readback.
+
+2.5.23 makes no new request of Tally: a day FinCom marks posted is read once despite the bridge's own 24-hour hold,
+with the same day read as always. The same rules as before: each request stopped at 2 s, one request at a time,
+postings first, never while someone is typing in Tally. Use the test company ZZ TEST with made-up entries only.
+Needs the cloud with migration 227 and the matching tally-ingest (the beat answer's "posted" mark).
+
+ 1. A slow day held, then posted on.
+    Check: make one day of ZZ TEST slow (a day with many made-up entries, so its list takes Tally over 2 s); let the
+    bridge read it. You should see in the bridge's log: "<day> stopped (over2s): this day only; asked again after 24
+    hours". Then make that day quick again (delete the extra made-up entries in Tally) and post one made-up entry dated
+    that day from FinCom. You should see: within a few minutes of leaving Tally alone, the log says "<day> is read once
+    for an entry posted on it"; the entry shows in FinCom; the bridge's period-upload.json no longer holds the day in
+    "retry".
+ 2. Once only.
+    Check: as in 1, but keep the day slow. You should see: one read of the day after the post (stopped at 2 s again:
+    "asked again after 24 hours"); no second read for the same post. Post another made-up entry on that day: one more
+    read, no more.
+ 3. The gates hold it.
+    Check: as in 1, but keep typing in Tally (typing in a made-up voucher, not saving). You should see: nothing asked of
+    Tally while typing; the read goes after Tally is left alone a minute. Pause from the tray: nothing asked.
+ 4. No new request: with Tally open and idle, the bridge's log shows the same requests as 2.5.22; the one extra read per
+    post is FinComDayHeads for that day (and the entries FinCom lacks), each under its 2 s stop.
+ 5. An older cloud (no migration 227): no "posted" mark; the held day is refused (dayRetry) as in 2.5.22.
