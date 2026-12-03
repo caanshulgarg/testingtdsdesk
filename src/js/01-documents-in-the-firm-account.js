@@ -2278,7 +2278,8 @@ function billAutoAllSoon(cid){
   const pre = [() => { const bk = S.books; if (bk && bk.cid === cid && (bk.vouchers || []).length) Ledgers.vouchers(cid, "\u0001"); }, () => Ledgers.usage(cid)];
   return new Promise(done => {
     const step = () => { try {
-      if (billAutoAllSoon.run !== me || S.data[cid] !== d) return done(n);
+      // (stopped by another call or another client's bills: the counts of the drafts it had changed, all the same)
+      if (billAutoAllSoon.run !== me || S.data[cid] !== d){ if (n && S.data[cid] === d){ const draw = () => { try { quietRender(); } catch (e){} }; refreshStatsSoon(cid).then(draw, draw); } return done(n); }
       if (pre.length){ pre.shift()(); return setTimeout(step, 0); }
       const st = now(); if (!was || st.some((x, k) => x !== was[k])){ memo = new Map(); was = st; }
       const t0 = Date.now(), keep = Ledgers._m; Ledgers._m = memo;
@@ -3132,7 +3133,10 @@ function routeCompany(j){
 // o.bulk: one of many approved from the review table (its own toast says how many; the page does not move per bill)
 function approve(e, o){
   if (notReadYet(e)){ toast(e.fileName + " is not read yet (" + e.notRead.reason.replace(/\.$/, "") + "). Press Retry, or type in the supplier, date and total, before approving."); return; }
-  const cid = S.coId, c = compute(e, cid);
+  const cid = S.coId;
+  // (a draft approved while the drafts are still being matched a part a task, billAutoAllSoon: matched now, as before)
+  try { billAutoLedgers(e, cid); } catch (x){}
+  const c = compute(e, cid);
   if (c.missing.length){ toast("Fill in " + c.missing.join(", ") + " before approving."); return; }
   const parties = D(cid).parties;
   let party = c.party;
