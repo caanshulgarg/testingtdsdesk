@@ -16,7 +16,8 @@ import "../../../src/js/99-bill-suppliers.js";
 
 const needsLook = (r) => notReadYet(r.e) || (r.c.missing || []).length || r.c.flags.some((f) => f.lvl === "hi") || r.e.confirmType;
 const NO_TALLY = "Needs Tally open with this client's company and FinCom Bridge running (see the Tally sign at the top)";
-const RuleOptions = () => rules().map((r) => <option key={r.id} value={r.id}>{r.label}</option>);
+// "Not covered by TDS" said short in the narrow box ("Not covered by 1" was all it showed); its full words are its title
+const RuleOptions = () => rules().map((r) => <option key={r.id} value={r.id} title={r.label}>{r.id === "none" ? "No TDS" : r.label}</option>);
 
 
 // the review list's columns (spec K6: date, number, party, amount, status, then the rest; ListTable.jsx puts them in

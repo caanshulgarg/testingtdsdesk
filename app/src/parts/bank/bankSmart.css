@@ -125,7 +125,8 @@
   #app .bk-smart table.bk-table:not(.cards) th.lg { width: 200px; min-width: 0; }
   #app .bk-smart table.bk-table:not(.cards) td.lg { min-width: 0; }
   #app .bk-smart table.bk-table:not(.cards) th.vt { width: 92px; }
-  #app .bk-smart table.bk-table:not(.cards) th.ac { width: 104px; }
+  /* next-fix-basics-1: room for a ready line's "Split  Rule  Undo" in full (104 px showed "Split Rule Un") */
+  #app .bk-smart table.bk-table:not(.cards) th.ac { width: 128px; }
   #app .bk-smart table.bk-table:not(.cards) td.ac { padding-left: 4px; padding-right: 6px; white-space: nowrap; }
   #app .bk-smart table.bk-table:not(.cards) td.ac .btn { height: 26px; min-height: 0; padding: 0 8px; font-size: 12.5px; }
   #app .bk-smart table.bk-table:not(.cards) td.ac .icon { width: 24px; height: 24px; min-height: 0; min-width: 0; padding: 0; }
