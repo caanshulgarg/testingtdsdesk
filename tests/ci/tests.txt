@@ -721,3 +721,7 @@ run_freeze_speed5.py                  900  TDSDESK_SITE=../app/dist-test
 # (supplierTallyIndex); the Tally page after a live beat: the open companies, wait words and this login's bridge once a
 # drawing, the link record's names of a list matched once (LinkRec.sameIn); the same suppliers, answers and table
 run_freeze_speed6.py                  900  TDSDESK_SITE=../app/dist-test
+# next-fix-post-readback (03-Dec-2026): migration 227 on tell_stand (221, 222, 226) with made-up books: a day posted on after
+# its held-back check day's last try is read back once at the light pace; the hold applies again after; parked days, 197's
+# hold, the pace and 226's other rules as before
+run_migration227.py                   300
