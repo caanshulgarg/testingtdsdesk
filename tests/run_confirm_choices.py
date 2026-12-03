@@ -72,7 +72,8 @@ with sync_playwright() as p:
     app = lambda: pg.inner_text("#app")
     sel = '#app select[aria-label="Tally ledger for this bank account"]'
     ok(pg.locator(sel).count() == 1 and "Which Tally ledger is this bank account?" in app(), "a new bank account: which Tally ledger it is, asked")
-    ok("Posting waits: this bank account’s Tally ledger is not chosen." in pg.inner_text("#app [data-bank-noledger]"), "posting waits, one line: not chosen")
+    # next-fix-basics-2 (the owner: no holds): no "Posting waits" line; Post settles the ledger on the press (run_basics_2)
+    ok(pg.locator("#app [data-bank-noledger]").count() == 0 and "Posting waits" not in app(), "no “Posting waits” line: Post asks or settles it on the press")
     pg.select_option(sel, "HDFC BANK"); pg.wait_for_timeout(300)
     ok(E("choiceState(CO(), 'bank:ba1')") == "" and "Not saved yet" in pg.inner_text("#app [data-bank-ledger]"), "picked, not confirmed yet: “Not saved yet”, nothing kept")
     # leaving with the pick unconfirmed asks; Stay keeps the page and the pick
@@ -97,7 +98,7 @@ with sync_playwright() as p:
     # a complete list without it: asked again, saying why
     E("""(leds) => { delete Ledgers.busy[S.coId]; const now = new Date().toISOString(); Ledgers.take(S.coId, {list: leds.filter(l => l[0] !== 'HDFC BANK').map(([name, group]) => ({name, group})), src: 'file', at: now, srcAt: now}); render(); }""", LEDGERS); pg.wait_for_timeout(300)
     ok("HDFC BANK is no longer in Tally. Choose again." in app() and pg.locator(sel).count() == 1, "a complete list without the ledger: “HDFC BANK is no longer in Tally. Choose again.”")
-    ok("no longer in Tally" in pg.inner_text("#app [data-bank-noledger]"), "and posting waits, saying so")
+    ok(pg.locator("#app [data-bank-noledger]").count() == 0 and pg.locator("#app [data-bank-ledger][data-state=gone]").count() == 1, "said once, where it is chosen (no “Posting waits” line: next-fix-basics-2)")
     E("""(leds) => { const now = new Date().toISOString(); Ledgers.take(S.coId, {list: leds.map(([name, group]) => ({name, group})), src: 'file', at: now, srcAt: now}); render(); }""", LEDGERS); pg.wait_for_timeout(300)
     ok(pg.inner_text("#app [data-bank-ledger]").startswith("Tally ledger: HDFC BANK"), "back in the list: the line again")
     # a new statement of the same account (its account number not readable): the same account, the ledger kept
@@ -171,8 +172,8 @@ with sync_playwright() as p:
       b.cur = 's9'; b.rows = [{id: 's9-0', fp: 'q0', date: '2026-05-02', narr: 'NEFT DR OFFICE RENT', debit: 1000, credit: 0, ledger: 'Office Rent', state: 'ready', userSet: true, dec: {name: 'Office Rent'}}];
       const now = new Date().toISOString(); Ledgers.take(S.coId, {list: [['ICICI BANK', 'Bank Accounts'], ['HDFC BANK', 'Bank Accounts'], ['Office Rent', 'Indirect Expenses'], ['Alpha Consultants', 'Sundry Creditors'], ['Professional Charges', 'Indirect Expenses'], ['TDS Payable - Professional', 'Duties & Taxes']].map(([name, group]) => ({name, group})), src: 'file', at: now, srcAt: now}); render(); }""")
     pb.wait_for_timeout(400)
-    why = pb.inner_text("#app [data-bank-noledger]")
-    ok("guessed, not confirmed" in why and "ICICI BANK" in why, "(c) a guessed bank ledger: posting waits, one line saying why (%s)" % why.strip()[:90])
+    # next-fix-basics-2: no "Posting waits" line for a guess; the press settles it (exact) or asks (run_basics_2)
+    ok(pb.locator("#app [data-bank-noledger]").count() == 0 and "Posting waits" not in pb.inner_text("#app"), "(c) a guessed bank ledger: no “Posting waits” line on the page")
     ok(pb.locator("#app [data-bank-ledger][data-state=guessed]").count() == 1 and "FinCom’s guess: ICICI BANK" in pb.inner_text("#app [data-bank-ledger]"), "(c) the guess is shown, with Confirm")
     res = EB("""async () => { window.__posted = []; window.ensureTallyCompany = async () => 'GARG SHEKHAR & COMPANY'; window.syncLedgersFromTally = async () => true; window.tallyCall = async () => ({vouchers: []});
       B().ledgers.live = true; B().ledgers.importedAt = new Date().toISOString(); window.__realPost = Bridge.post; Bridge.post = async (pl) => { window.__posted.push(pl); return {ok: true, results: []}; };

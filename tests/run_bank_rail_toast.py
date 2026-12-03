@@ -35,7 +35,8 @@ with sync_playwright() as p:
     ok(left >= rail, "the message starts right of the rail (left %.0f, rail ends at %.0f)" % (left, rail))
     bottom = pg.evaluate("document.getElementById('toast').getBoundingClientRect().bottom")
     bar = pg.evaluate("(() => { const a = document.querySelector('.actionbar'); return a ? a.getBoundingClientRect().top : innerHeight; })()")
-    ok(pg.locator(".actionbar").count() == 1 and "Posting waits" in pg.inner_text(".actionbar"), "the bar at the foot says posting waits")
+    # next-fix-basics-2: the bar no longer says "Posting waits" (the press settles the ledger); the bar is still there
+    ok(pg.locator(".actionbar").count() == 1 and "Posting waits" not in pg.inner_text(".actionbar"), "the bar at the foot is there, with no “Posting waits”")
     ok(bottom <= bar, "the message ends above the bar at the foot (bottom %.0f, bar starts at %.0f)" % (bottom, bar))
     # no new body:has(...) rule for it: the offsets come from CSS variables
     ok(pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--toast-left').trim()") == "84px", "the rail gives the message its left offset (--toast-left)")

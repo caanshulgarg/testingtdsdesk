@@ -471,7 +471,8 @@ with sync_playwright() as p:
       const nav = document.querySelector('#app nav.nl-banktabs'), sb = document.querySelector('#app .sbar-band');
       return {gap: Math.round(top - h), tabsFirst: !!(nav && sb && nav.getBoundingClientRect().top < sb.getBoundingClientRect().top), sbPad: sb ? parseFloat(getComputedStyle(sb).paddingTop) : 0, cut: nl ? (nl.scrollWidth > nl.clientWidth + 1 || nl.getBoundingClientRect().right > innerWidth + 1) : null}; }""")
     ok(lay["gap"] <= 28 and lay["tabsFirst"] and lay["sbPad"] <= 6, "phone Bank: the Bank tabs first, then the row of states, no empty band above it (%s)" % lay)
-    ok(lay["cut"] is False, "phone Bank: the foot bar's words are not cut (%s)" % lay)
+    # (next-fix-basics-2: the "Posting waits" words left the foot bar; when none are there, nothing can be cut)
+    ok(lay["cut"] in (False, None), "phone Bank: the foot bar's words are not cut (%s)" % lay)
     c = pg.evaluate(CLEAR, "#app .bk-space")
     ok(c and c["ok"], "phone Bank lines, scrolled to the end: nothing of the page under the foot bar (%s)" % c)
     pg.evaluate("() => { document.scrollingElement.scrollTop = 0; }"); pg.wait_for_timeout(200)

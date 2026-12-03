@@ -288,10 +288,13 @@ with sync_playwright() as p:
         e.natureId = "professional"; e.partyLedger = n; e.expenseLedger = "Professional Charges"; S.data[S.coId].entries[e.id] = e; approve(e); e.approvedAt = window.__t(400); return e; };
       mk("n5", "New Bill Co", "N/5", 1000); refreshStats(S.coId); window.__rpc = []; render(); }""")
     tab("topost")
-    # round 14c (C3): the gate's words (postToProblem) are beside the disabled Post button, not only in a toast or after a press
-    why = txt("#app [data-post-why]")
-    ok(pg.locator("#app [data-post-main]").count() == 1 and pg.locator("#app [data-post-main]").is_disabled() and "Confirm the Tally company" in why and not [a for f, a in E("window.__rpc") if f == "tally_post_enqueue"],
-       "a gate's refusal (the Tally company not confirmed) is said beside the disabled Post button, nothing queued (%s)" % why[:120])
+    # next-fix-basics-2 (the owner: no holds; was round 14c C3, a disabled Post with the gate's words beside it): Post stays
+    # pressable; with two companies linked the press asks which, inline, and nothing is queued until it is answered
+    ok(pg.locator("#app [data-post-main]").count() == 1 and not pg.locator("#app [data-post-main]").is_disabled(), "the Tally company not confirmed: Post stays pressable")
+    pg.click("#app [data-post-main]"); pg.wait_for_timeout(800)
+    ok(pg.locator("#app [data-post-ask=company]").count() == 1 and not [a for f, a in E("window.__rpc") if f == "tally_post_enqueue"],
+       "two companies linked: the press asks which, inline; nothing queued")
+    E("() => { const b = document.querySelector('#app [data-post-ask-cancel]'); if (b) b.click(); }")
     E("() => { CO().choices.postTo = window.__pt; TLight.st.cos = window.__cos0; S.postStop = null; render(); }")
     # 4. an entry Tally took but the bridge could not confirm: "Posted, not yet confirmed — checking whether it reached Tally", no Retry or Post again
     E("""() => { window.__jobs.unshift({id: "jK", client_id: S.coId, company: "GARG SHEKHAR & COMPANY", status: "failed", done: 0, n: 1, message: "1 entry sent to Tally; could not confirm it", created_at: new Date().toISOString(), updated_at: new Date().toISOString(),

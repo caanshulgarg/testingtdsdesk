@@ -121,7 +121,8 @@ with sync_playwright() as p:
        "C1. 'Approve all that are ready (0)': 'No bill is ready: 4 need an invoice date' (%s)" % (nr.text_content() if nr.count() else "-"))
     pg.click('#app input[aria-label="Select Delta Missing"]'); pg.wait_for_timeout(400)
     nr = pg.locator("#app .actionbar [data-none-ready]")
-    ok("Approve 1" in bar() and nr.count() == 1 and "1 needs an invoice date" in nr.text_content(), "C1. one ticked, not ready: 'No bill is ready: 1 needs an invoice date' (%s)" % (nr.text_content() if nr.count() else "-"))
+    # next-fix-basics-2: Approve counts the ticked bills it approves (was "Approve 1" for a bill that cannot be approved)
+    ok("Approve 0" in bar() and nr.count() == 1 and "1 needs an invoice date" in nr.text_content(), "C1. one ticked, not ready: 'No bill is ready: 1 needs an invoice date' (%s)" % (nr.text_content() if nr.count() else "-"))
     pg.click('#app .actionbar button:has-text("Clear")'); pg.wait_for_timeout(300)
     pg.evaluate("""(id) => { Object.entries(window.__dates).forEach(([k, d]) => { if (D().entries[k]) D().entries[k].x.invoiceDate = d; }); delete D().entries[id]; S.selected = null; S.drawerOpen = false; refreshStats(S.coId); render(); }""", did); pg.wait_for_timeout(500)
     # approve one from its row, delete one
