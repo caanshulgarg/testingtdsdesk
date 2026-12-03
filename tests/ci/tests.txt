@@ -727,3 +727,7 @@ run_freeze_speed6.py                  900  TDSDESK_SITE=../app/dist-test
 # titles, + New entry's date box and Alt keys, the CSV's name, the deductor form red only after an attempt, the bank lines'
 # actions and "No TDS" in full, no computer name or other login in the Tally card and the new look's computers table
 run_basics_1.py                       600  TDSDESK_SITE=../app/dist-test
+# next-fix-newlook-default (03-Dec-2026; the owner: "in the new look, I can not see payroll entries .. make new as default"):
+# the new look on for a person who never chose (navigator.webdriver made false), "off" kept, the switch; Payroll, FinCom
+# Books and Integrations in the new menu, the payroll page's months and employees shown as in the classic look
+run_newlook_default.py                300  TDSDESK_SITE=../app/dist-test

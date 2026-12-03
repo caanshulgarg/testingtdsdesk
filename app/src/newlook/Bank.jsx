@@ -10,7 +10,8 @@
 //     the closing before it), how many are done, one status word; a month missing between two statements is a dashed
 //     row with Upload. A click opens that statement's lines;
 //   - Rules: today's rules (b.filter "rules"); Reconciliation: the reconciliation with Tally (BankChecks Recon).
-import { BankPage } from "../screens/Bank.jsx";
+import { BankPage, EmptyMore } from "../screens/Bank.jsx";
+import { BankSettings } from "../parts/BankSettings.jsx";
 import { Recon } from "../parts/BankChecks.jsx";
 import ListTable from "../parts/ListTable.jsx";
 import { NLSkel, Pill } from "./parts.jsx";
@@ -84,6 +85,8 @@ function Statements({ b, co }) {
     <ListTable name="nlStmts" className="bk-table nl-table" cols={cols} rows={rows} rowKey={(r) => r.id} unit={["statement", "statements"]} counted={(r) => !r.gap}
       rowProps={(r) => ({ className: (r.gap ? "nl-gap" : "") + (r.open ? " nl-open" : ""), "data-nl-stmt": r.id, onDoubleClick: open(r) })}
       empty={<>No bank statement yet. <button type="button" className="linkbtn" onClick={() => doAct("uploadHere")}>Upload one</button>: Excel or CSV from net banking works best; PDFs are read too.</>} />
+    {/* none yet: the classic empty page's More (Bank settings; Restore a deleted statement when there is one) */}
+    {!(b.stmts || []).length && <EmptyMore />}
   </div>;
 }
 
@@ -124,5 +127,7 @@ export default function NLBank() {
         {w}{n[k] != null && n[k] > 0 && <span className="nl-tab-n">{n[k]}</span>}</button>)}
     </nav>
     {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : <BankPage />}
+    {/* the bank's settings (BankPage draws them on its own tabs) */}
+    {tab !== "lines" && tab !== "rules" && b.showSettings && <BankSettings />}
   </>;
 }

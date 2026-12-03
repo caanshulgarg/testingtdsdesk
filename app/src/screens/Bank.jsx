@@ -369,6 +369,12 @@ function trashOf(b) {
   return b.stmtsTrash || [];
 }
 
+// no statement yet: More with the bank's settings and, when one was deleted, Restore (also the new look's Statements, newlook/Bank.jsx)
+export function EmptyMore() {
+  return <div className="row" style={{ justifyContent: "flex-end", marginTop: 10, gap: 8 }}><More label="More" data-bank-empty-more="" items={[["Bank settings", () => bankAct("bankSettings")],
+    trashOf(B()).length ? ["Restore a deleted statement", () => bankAct("bankRestoreStmt")] : null]} /></div>;
+}
+
 // with no statement open, a deleted one can still be put back
 function RestoreMenu() {
   const t = trashOf(B());
@@ -466,8 +472,7 @@ export function BankPage() {
         <p className="note">Drop a statement here, or click to choose one: Excel or CSV from net banking works best, and PDFs and photos are read too.</p>
       </div>
       {/* clean-up batch 3: one next step (the drop zone); the bank's settings and a restore are under More */}
-      <div className="row" style={{ justifyContent: "flex-end", marginTop: 10, gap: 8 }}><More label="More" data-bank-empty-more="" items={[["Bank settings", () => bankAct("bankSettings")],
-        trashOf(B()).length ? ["Restore a deleted statement", () => bankAct("bankRestoreStmt")] : null]} /></div>
+      <EmptyMore />
     </div>
     {b.showSettings && <BankSettings />}
   </>;

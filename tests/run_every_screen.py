@@ -103,6 +103,8 @@ ODD = "() => { if (!S.books) return; S.books.meta = {cloud: {book: 'b1', at: '20
 def run(br, name, with_books, phone=False, odd=False):
     print(name)
     ctx = br.new_context(viewport={"width": 390, "height": 844} if phone else {"width": 1440, "height": 900}, accept_downloads=True)
+    # EVERY_NEWLOOK=1: the same screens in the new look (the default for a person; automation gets the classic look unless set)
+    if os.environ.get("EVERY_NEWLOOK"): ctx.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
     pg = ctx.new_page(); perr = []
     pg.on("pageerror", lambda e: perr.append("page error: " + str(e)))
     start(pg); cid = pg.evaluate(SEED, [books, with_books]); settle(pg, 1500)
