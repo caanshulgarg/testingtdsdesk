@@ -259,7 +259,7 @@ import { corsFor } from "../_shared/cors.ts";   // the one list of headers for e
 import { cloudReporter } from "../_shared/sentry.ts";
 // next-fix-devlookup (FINCOM-CLOUD-STAGING-8/B/C/9): the gateway's HTML error page as one short line, one more try for a read
 import { dbReport, lookupTags, lookupPlan, lookupKey, warmUp, lookupRetryAfter } from "./dbgateway.js";
-import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia, postedOf } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
+import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia, postedOf, gapItemTake, postedReadFor } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
 // 23-Oct-2026 (next-fix-tally-link): the one rule for linking a company to a client by itself (server/_shared/tallyname.js)
 import { autoLinkFor } from "../_shared/tallyname.js";
 import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
@@ -2409,7 +2409,10 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
     // once a book per 10 minutes), before the book's days are handed out; a company left out for want of its starting
     // point is queued too (its days wait, and its line says why). The days FinCom queued by itself go only to a bridge of
     // 2.5.16 or later serving the book (by claim); a cloud without 222: as before
-    const newBridge = autoDaysFor(claim?.dev ? bridgeVersionOf(claim.dev, claim.bridge, body) : body?.version);
+    const bridgeVer = claim?.dev ? bridgeVersionOf(claim.dev, claim.bridge, body) : body?.version;
+    const newBridge = autoDaysFor(bridgeVer);
+    // migration 227 (the independent review's F3): whether this bridge reads the "posted" mark (2.5.23 or later)
+    const postedBridge = postedReadFor(bridgeVer);
     for (const c of [...unstarted.values()].slice(0, 20)) {
       let book: string | null = null;
       try { book = await bookForBeat(firm, c.name); } catch { book = null; }
@@ -2477,13 +2480,19 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
         }
         if (ge) { if (missingFn(String(ge.message || ""))) gapFrontMissing = Date.now(); else fail("gap_front", ge); }
         // migration 227 (the owner's "fix bridge hold", 03-Dec-2026): a posted day's read back carries "posted" (the post's own
-        // time), passed on as it is (postedOf): bridge 2.5.23 reads it once despite its own 24-hour hold; an older bridge
-        // ignores the key. Never dropped for 197's hold (227 never hands one under it; read here a moment before the call)
+        // time, postedOf). tally_gap_front marks EVERY 'post' light day it hands (the one-off under 222's hold, and an
+        // ordinary hand-out, which 197's hold, read here a moment before the call, may still cover). The independent review
+        // (F3, F4; tellday.js gapItemTake): the mark goes only to a bridge of 2.5.23 or later, and only then passes 197's
+        // hold (read once, as the owner wants; a stop of it counts no try when it was handed while held: 227's
+        // posted_try_at); an older bridge gets the item exactly as before 227 (no mark; 197's hold leaves it out and
+        // unstamps it), so it is never charged a try for a day it would refuse; a day already in the answer gets the mark
         for (const d of Array.isArray(gf) ? gf as any[] : []) {
           if (out.length >= max) break;
-          const day = String(d?.day || ""), posted = postedOf(d);
-          if (!isDay(day) || (!posted && isHeld(day)) || out.some((x) => x.company === company && x.day === day)) continue;
-          out.push({ company, company_guid: guid, day, fetch: true, types: CHECK_TYPES, ...chosenOf(d), ...(markCheck ? { check: true } : {}), kind: "check", ...(posted ? { posted } : {}) });
+          const day = String(d?.day || "");
+          if (!isDay(day)) continue;
+          const take = gapItemTake(out, company, day, postedOf(d), postedBridge, isHeld);
+          if (!take) continue;
+          out.push({ company, company_guid: guid, day, fetch: true, types: CHECK_TYPES, ...chosenOf(d), ...(markCheck ? { check: true } : {}), kind: "check", ...(take.posted ? { posted: take.posted } : {}) });
         }
         if (out.length >= max) { await unstamp(); continue; }
       }

@@ -224,3 +224,30 @@ export function postedOf(item) {
   const v = plain(item) ? item.posted : undefined;
   return typeof v === "string" && POSTED_AT.test(v) && !isNaN(Date.parse(v)) ? v : "";
 }
+
+// the independent review of 227 (F3): a bridge that reads the "posted" mark (2.5.23 or later); an older one ignores it
+export function postedReadFor(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(typeof version === "string" ? version.trim() : "");
+  if (!m) return false;
+  const [a, b, c] = [+m[1], +m[2], +m[3]];
+  return a !== 2 ? a > 2 : b !== 5 ? b > 5 : c >= 23;
+}
+
+// one of tally_gap_front's items into the answer (index.ts periodDaysFor): out, the company's days so far; posted, its
+// mark (postedOf); postedBridge, postedReadFor; isHeld, 197's hold (true: left out, and noted for unstamping).
+//   F3: the mark goes only to a bridge that reads it, and only then passes 197's hold (the owner's intent: a posted day is
+//       read once); an older bridge gets the item as before 227 (no mark, 197's hold applies: left out and unstamped), so
+//       it is never handed a day it would refuse and be charged a try for;
+//   F4: a day already in the answer (an earlier source, without the mark) gets the mark (tally_gap_front stamped its
+//       one-off already: else the one-off would be lost); never a second item.
+// Returns {posted} for a new item ("" none), or null when nothing is to be pushed.
+export function gapItemTake(out, company, day, posted, postedBridge, isHeld) {
+  const mark = postedBridge && typeof posted === "string" ? posted : "";
+  if (!mark && isHeld(day)) return null;
+  const prev = (Array.isArray(out) ? out : []).find((x) => x && x.company === company && x.day === day);
+  if (prev) {
+    if (mark && !prev.posted) prev.posted = mark;
+    return null;
+  }
+  return { posted: mark };
+}
