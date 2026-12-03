@@ -159,7 +159,7 @@ const Route = {
         else if (what === "inbox") S.tab = "clientInbox";
         else if (what === "txn"){ S.tab = "txn"; if (arg) S.txnTab = arg; }
         // next-fix-basics-1: an address naming no Books page (…/books/zzz) opens Reports, as Reports, not GST under "From Tally"
-        else if (what === "books"){ S.tab = "books"; if (arg) S.booksTab = this.BOOKS.test(arg) ? arg : "reports"; if (arg && S.booksTab !== arg){ this.replaceNext = true; p.length = 4; } if (arg === "reports") S.rxView = p[4] || null; if (arg && p.length > 4) this.booksApply(arg, p.slice(4)); }
+        else if (what === "books"){ S.tab = "books"; if (arg) S.booksTab = this.BOOKS.test(arg) ? arg : "reports"; if (arg && S.booksTab !== arg){ this.replaceNext = true; p.length = 4; } if (arg && S.booksTab === "reports") S.rxView = arg === "reports" ? p[4] || null : null; if (arg && p.length > 4) this.booksApply(arg, p.slice(4)); }
         else if (what === "setup" && isSetupTab(arg)) S.tab = arg;
         else if (what === "bank"){ S.tab = "bank"; if (!S.bank || S.bank.cid !== S.coId) loadBank(S.coId).then(() => render()); }
         else if (what === "sales") S.tab = "sales";

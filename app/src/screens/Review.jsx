@@ -46,7 +46,7 @@ function revCols(rows, sel, nSel) {
     // upload-pages: "Check" (as the list of bills one at a time says), not "Needs you", which was also the Tally chip's word
     { k: "st", role: "status", label: "Status", v: (r) => (needsLook(r) ? "Check" : "Ready to approve"),
       cell: (r, p) => <span className={"tag " + (p.miss ? "warn" : "ok")}>{p.miss ? "Check" : "Ready to approve"}</span> },
-    { k: "nature", label: "Payment type", filter: <ColFunnel hideIdle t="rev" k="nature" label="Payment type" />, v: ({ c }) => (c.rule && c.rule.label) || "",
+    { k: "nature", label: "Payment type", filter: <ColFunnel hideIdle t="rev" k="nature" label="Payment type" />, v: ({ c }) => (c.rule ? (c.rule.id === "none" ? "No TDS" : c.rule.label) : ""),
       cell: ({ e }) => <select value={e.natureId || ""} aria-label="Payment type" onChange={(ev) => revNature(e.id, ev.target.value)}><RuleOptions /></select> },
     { k: "tdson", label: "Book TDS", cls: "ck", filter: <ColFunnel hideIdle t="rev" k="tds" label="Book TDS" />, cell: ({ e, c }) => <input type="checkbox" aria-label="Book TDS" checked={c.tdsWould > 0 && !c.skip} disabled={!!(c.rule && c.rule.basis === "never")}
         title={c.rule && c.rule.basis === "never" ? "No TDS on this payment type: change the Payment type for TDS" : c.skip ? skipText(c.skip) : c.tdsWould > 0 ? "TDS is deducted on this bill" : "Below the limits: tick to deduct anyway"}

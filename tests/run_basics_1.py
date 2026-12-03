@@ -15,10 +15,16 @@ running app (made-up client, made-up books: tests/fixtures/books, and made-up ba
       to the browser;
   12. Bank > More: "Download as CSV (opens in Excel)";
   13. TDS deductor details: "Branch / division" fits its box; no red before an attempt (a field left, or Validate & file);
-  14. Bank lines: the actions (Split, Rule, Undo) have room, never cut; Purchase > review: "No TDS", not "Not covered by 1";
-   B. the Tally icon's hover card: no computer name or Windows login; the Tally page's "Computers that send Tally's
-      books" (and Tally > Settings' "Computers that send"): "This computer" / "Computer 2", another person's login as
-      "another login".
+  14. Bank lines: the actions (Split, Rule, Undo) have room, never cut, and Particulars (the main column) is not narrower
+      for it (1280 and 1440 px); Purchase > review: "No TDS", not "Not covered by 1", and the column's filter says the same;
+   B. the Tally icon's hover card: no computer name or Windows login; the Tally page's "Computers that send Tally's books"
+      (and Tally > Settings' "Computers that send"): "This computer" only for a bridge found on this machine, "Your Tally
+      computer" for this person's own known otherwise, the others "Computer N", numbered by when each computer key was made
+      (the same in both tables, whatever was heard last, a newer computer added); another person's login as "another
+      login"; the "Now" column and the classic page's computers' lines say the cloud's words without the computer's name;
+      Remove says which computer and when it was last heard.
+  Also (the review of 03-Dec-2026): + New entry's calendar is over the form, a day picked from it is the date, Esc closes
+  only the calendar; + New's menu shows Alt+J/P/R/C (no F-keys), and the keys open the entry anywhere in a client.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_1.py   (SHOTS=<dir> SHOT_TAG=<before|after>:
 screenshots at deviceScaleFactor 2)."""
 import os, re, sys, json, threading, functools, http.server
@@ -53,11 +59,20 @@ CSV_FEB = csv("01/02/2026 to 28/02/2026", ["02/02/2026,NEFT CR-GAMMA CO-AXISN260
 CSV = csv("01/04/2026 to 28/04/2026", ["01/04/2026,NEFT CR-ALPHA TRADERS-AXISN26092000111,,,25000.00,45150.00", "05/04/2026,UPI/609512345678/BETA STORES/beta@ok,,1200.00,,43950.00",
                                        "09/04/2026,ATM CASH WDL MG ROAD,,5000.00,,38950.00", "28/04/2026,INT CREDIT,,,350.00,39300.00"])
 # made-up Tally computers: this browser's (asha on PC7) and another person's on another computer (ravi on NWS999)
-DEVS = """() => {
-  const now = new Date().toISOString(), mk = (id, pc, user, bid) => ({id, name: pc + " · " + user, version: "2.5.18", last_seen: now,
-    info: {computer: pc, user: pc + "\\\\" + user, beat: {computer: pc, windowsUser: pc + "\\\\" + user, version: "2.5.18", tally: "open", open: []},
-      bridges: {[bid]: {computer: pc, user: pc + "\\\\" + user, version: "2.5.18", at: now, tally: "open", open: []}}}});
-  return [mk("dev-a", "PC7", "asha", "go-a"), mk("dev-b", "NWS999", "ravi", "go-b")]; }"""
+# [id, computer, login, bridge, made (created_at), heard (minutes ago)]; by default the newer computer (ravi's) heard last
+DEVS = """(spec) => {
+  const mk = ([id, pc, user, bid, made, ago]) => { const now = new Date(Date.now() - (ago || 0) * 60000).toISOString();
+    return {id, name: pc + " · " + user, version: "2.5.18", created_at: made, last_seen: now,
+    info: {computer: pc, user: pc + "\\\\" + user, beat: {computer: pc, windowsUser: pc + "\\\\" + user, version: "2.5.18", tally: "open", open: [], at: now},
+      bridges: {[bid]: {computer: pc, user: pc + "\\\\" + user, version: "2.5.18", at: now, tally: "open", open: []}}}}; };
+  return (spec || [["dev-a", "PC7", "asha", "go-a", "2026-01-10T05:00:00Z", 3], ["dev-b", "NWS999", "ravi", "go-b", "2026-03-05T05:00:00Z", 0]]).map(mk); }"""
+DEV_A, DEV_B = ["dev-a", "PC7", "asha", "go-a", "2026-01-10T05:00:00Z"], ["dev-b", "NWS999", "ravi", "go-b", "2026-03-05T05:00:00Z"]
+DEV_C = ["dev-c", "ZZPC3", "meena", "go-c", "2026-06-01T05:00:00Z", 0]
+NAMES = ("PC7", "NWS999", "ZZPC3", "asha", "ravi", "meena")
+# the cloud's computers' lines (migration 221 writes the computer's name in them; a login made up too)
+TELLV = {"ok": True, "at": "2026-12-03T20:00:00Z", "books": [], "computers": [
+    {"device": "dev-a", "computer": "PC7", "code": "tally_closed", "words": "Open Tally on PC7 (PC7\\asha).", "fix": None, "mine": True},
+    {"device": "dev-b", "computer": "NWS999", "code": "bridge_off", "words": "Start FinCom Bridge on NWS999.", "fix": None, "mine": False}]}
 
 def main():
     with sync_playwright() as p:
@@ -143,8 +158,9 @@ def main():
         shot("05-fbooks-signedout", "#app")
 
         print("== 4. an unknown Books address: Reports, titled Reports")
-        E("() => { location.hash = '#/c/zzbasics1/books/zzz'; }"); pg.wait_for_timeout(2500)
+        E("() => { S.rxView = 'tb'; location.hash = '#/c/zzbasics1/books/zzz'; }"); pg.wait_for_timeout(2500)
         ok(title() == "Reports" and E("booksTab()") == "reports", "4. title %r, tab %r" % (title(), E("booksTab()")))
+        ok(E("location.hash") == "#/c/zzbasics1/books/reports" and not E("S.rxView"), "4. plain Reports (the report opened before not kept), the address replaced: %r (rxView %r)" % (E("location.hash"), E("S.rxView")))
         shot("04-books-unknown", "#app")
         books_on()
 
@@ -168,6 +184,16 @@ def main():
                 seen = E("() => [...document.querySelectorAll('td.ac')].filter(td => td.offsetParent).map(td => td.innerText.replace(/\\s+/g, ' ')).slice(0, 3)")
                 ok(seen and not cut, "14. bank, %s, %s: the actions fit (%s; cut: %s)" % (look, tab, seen, cut[:3]))
                 if tab == "ready": shot("14-bank-actions-" + look.replace(" ", ""), "table.bk-table")
+                if tab != "ready": continue
+                # Particulars (the main column) not narrower than with the actions' 104 px of before (1280 and 1440 px)
+                for w in (1280, 1440):
+                    pg.set_viewport_size({"width": w, "height": 950}); pg.wait_for_timeout(500)
+                    PT = "() => { const th = [...document.querySelectorAll('table.bk-table th.pt')].find(e => e.offsetParent); return th ? Math.round(th.getBoundingClientRect().width * 10) / 10 : -1; }"
+                    now = E(PT)
+                    E("() => { const s = document.createElement('style'); s.id = 'zzac'; s.textContent = '#app .bk-smart table.bk-table:not(.cards) th.ac { width: 104px !important; }'; document.head.appendChild(s); }"); pg.wait_for_timeout(300)
+                    was = E(PT); E("() => document.getElementById('zzac').remove()"); pg.wait_for_timeout(300)
+                    ok(now > 0 and now >= was - 0.5, "6. bank, %s, %d px: Particulars %.1f px (with the actions' 104 px of before: %.1f px)" % (look, w, now, was))
+                pg.set_viewport_size({"width": 1440, "height": 950}); pg.wait_for_timeout(400)
         E("() => { FCNewLook.set(false); bankTabGo('review'); }"); pg.wait_for_timeout(800)
         if n("details.bk-menu summary"):
             pg.click("details.bk-menu summary"); pg.wait_for_timeout(400)
@@ -186,6 +212,10 @@ def main():
           return {text: o.textContent, need: c.measureText(o.textContent).width, room: s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)}; }""")
         ok(bool(fit) and fit["need"] <= fit["room"], "14. the payment type shown in full: %s" % fit)
         shot("14-purchase-type", "table")
+        E("() => { S.revF = {natures: ['none']}; render(); }"); pg.wait_for_timeout(600)
+        chip = E("() => { const e = [...document.querySelectorAll('#app *')].find(x => x.children.length === 0 && /^Type: /.test(x.textContent.trim())); return e ? e.textContent.trim() : ''; }")
+        ok(chip == "Type: No TDS", "7. the Payment type filter says what the cell says: %r" % chip)
+        E("() => { S.revF = {}; render(); }"); pg.wait_for_timeout(400)
 
         print("== 13. TDS deductor details: no red before an attempt; Branch fits")
         E("() => { S.tab = 'cotds'; render(); }"); wait("document.querySelector('[data-deductor]')", 10000); pg.wait_for_timeout(500)
@@ -197,7 +227,10 @@ def main():
         shot("13-deductor", "[data-deductor]")
         pg.locator("[data-ded=flat] input").click(); pg.locator("[data-ded=postOffice] input").click(); pg.wait_for_timeout(400)
         ok(n("[data-ded=flat] [data-ded-required]") == 1 and n("[data-ded=pin] [data-ded-required]") == 0, "13. a required field left empty: Required under it, only that one")
-        E("() => { S.dedTried = Object.assign({}, S.dedTried, {[S.coId]: 1}); render(); }"); pg.wait_for_timeout(300)
+        books_on(); E("() => { S.tab = 'books'; S.booksTab = 'tds'; S.tdsView = 'return'; S.tdsFy = '2026-27'; S.tdsQ = 'Q1'; S.tdsForm = '26Q'; S.tdsTab = 'file'; S.tdsOpen = ''; S.chOpen = ''; render(); }")
+        tried = wait("S.dedTried && S.dedTried[S.coId]", 15000)
+        ok(tried, "13. Validate & file opened (TDS > 26Q Q1): an attempt to file, as the page itself marks it")
+        E("() => { S.tab = 'cotds'; render(); }"); wait("document.querySelector('[data-deductor]')", 10000); pg.wait_for_timeout(400)
         ok(n("[data-deductor] [data-ded-required]") > 3, "13. after an attempt (Validate & file): every required field still empty is red")
 
         print("== 10, 11. The new look: titles; + New entry's date and keys")
@@ -211,19 +244,60 @@ def main():
         d = E("() => { const e = document.querySelector('[data-nle-date]'); return e ? {type: e.type, value: e.value} : null; }")
         ok(bool(d) and d["type"] != "date" and re.match(r"^\d{2}-[A-Z][a-z]{2}-\d{4}$", d["value"] or ""), "11. the date in FinCom's format: %s" % d)
         keys = E("() => [...document.querySelectorAll('[data-nle-type] kbd')].map(k => k.innerText)")
-        ok(keys and not any(re.match(r"^F\d", k) for k in keys), "11. the types' keys: %s" % keys)
+        ok(keys == ["Alt+J", "Alt+P", "Alt+R", "Alt+C"], "11. the types' keys: %s" % keys)
+        print("== 1. + New entry: the calendar over the form; a day picked; Esc closes only the calendar")
+        before = d["value"] if d else ""
+        pg.click("[data-nl-entry] .datebox-cal"); wait("document.querySelector('.datebox-pop button')", 8000); pg.wait_for_timeout(400)
+        top = E("""() => { const p = document.querySelector('.datebox-pop'); if (!p) return null; const r = p.getBoundingClientRect();
+          const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return {inside: !!(e && p.contains(e)), z: getComputedStyle(p).zIndex, top: e ? String(e.className) : ''}; }""")
+        ok(bool(top) and top["inside"], "1. the calendar is the top element at its centre (%s)" % top)
+        shot("01b-entry-calendar", None)
+        day = "16" if before.startswith("15") else "15"
+        try:
+            pg.locator(".datebox-pop button").filter(has_text=re.compile(r"^\s*%s\s*$" % day)).first.click(timeout=3000); picked = True
+        except Exception:
+            picked = False
+        pg.wait_for_timeout(400)
+        after = E("() => { const e = document.querySelector('[data-nle-date]'); return e ? e.value : null; }")
+        ok(picked and bool(after) and after.startswith(day + "-") and after != before and n("[data-nl-entry]") == 1, "1. a day picked on the calendar: the date %r (was %r), the entry still open" % (after, before))
+        if not n("[data-nl-entry]"):
+            E("() => { S.nlEntry = {type: 'Payment', cid: S.coId, at: Date.now()}; render(); }"); wait("document.querySelector('[data-nl-entry]')", 10000); pg.wait_for_timeout(400)
+        try:
+            pg.click("[data-nl-entry] .datebox-cal", timeout=3000); wait("document.querySelector('.datebox-pop')", 5000); pg.wait_for_timeout(300)
+        except Exception:
+            pass
+        opened = n(".datebox-pop")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
+        ok(opened == 1 and n(".datebox-pop") == 0 and n("[data-nl-entry]") == 1, "1. Esc closes only the calendar (calendar %d, entry %d)" % (n(".datebox-pop"), n("[data-nl-entry]")))
+        if not n("[data-nl-entry]"):
+            E("() => { S.nlEntry = {type: 'Payment', cid: S.coId, at: Date.now()}; render(); }"); wait("document.querySelector('[data-nl-entry]')", 10000); pg.wait_for_timeout(400)
         f5 = E("() => { const ev = new KeyboardEvent('keydown', {key: 'F5', code: 'F5', bubbles: true, cancelable: true}); document.activeElement.dispatchEvent(ev); return ev.defaultPrevented; }")
         ok(not f5, "11. F5 is left to the browser (reload)")
         pg.keyboard.press("Alt+r"); pg.wait_for_timeout(400)
         ok(E("(document.querySelector('[data-nl-entry]') || {}).getAttribute('data-nl-entry')") == "Receipt", "11. Alt+R: Receipt")
         shot("11-entry", "[data-nl-entry]")
-        E("() => { S.nlEntry = null; FCNewLook.set(false); }"); pg.wait_for_timeout(800)
+        E("() => { S.nlEntry = null; S.tab = 'dash'; render(); }"); pg.wait_for_timeout(800)
+        print("== 5. + New's menu: the Alt keys; the keys open the entry anywhere in a client")
+        pg.click("[data-nl-new]"); pg.wait_for_timeout(300)
+        rec = E("() => [...document.querySelectorAll('[data-nl-record]')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())")
+        ok(rec[:4] == ["Journal Alt+J", "Payment Alt+P", "Receipt Alt+R", "Contra Alt+C"] and not any(re.search(r"\bF\d\b", r) for r in rec), "5. Record: %s" % rec)
+        shot("05-new-menu", "[data-nl-newmenu]")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
+        E("() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }")
+        pg.keyboard.press("Alt+p"); pg.wait_for_timeout(600)
+        ok(E("(document.querySelector('[data-nl-entry]') || {getAttribute: () => ''}).getAttribute('data-nl-entry')") == "Payment" and E("S.nlEntry && S.nlEntry.cid") == cid, "5. Alt+P on the client's page: a new payment for the client")
+        E("() => { S.nlEntry = null; render(); }"); pg.wait_for_timeout(500)
+        E("() => { const i = document.createElement('input'); i.id = 'zzin'; document.body.appendChild(i); i.focus(); }")
+        pg.keyboard.press("Alt+j"); pg.wait_for_timeout(500)
+        ok(n("[data-nl-entry]") == 0, "5. Alt+J while typing in a box: nothing opens")
+        E("() => { const i = document.getElementById('zzin'); if (i) i.remove(); S.nlEntry = null; FCNewLook.set(false); }"); pg.wait_for_timeout(800)
         E("() => { S.tab = 'dash'; render(); }"); pg.wait_for_timeout(800)
         ok(title() == "Overview", "10. the classic look keeps its title (%r)" % title())
 
         print("== B. the Tally hover card and the Tally page's computers: no computer name, no other person's login")
-        E("""(devs) => { Cloud.st.firm = 'f-zz'; Cloud.st.role = 'owner'; TCloud.on = () => true; S.account = {me: {role: 'owner', email: 'zz@example.com'}, firm: {balance: 0}};
-          TCloud.pane = Object.assign(TCloud.pane || {}, {devices: devs}); window.__devs = devs; }""", E(DEVS))
+        E("""(devs) => { Cloud.st.firm = 'f-zz'; Cloud.st.role = 'owner'; TCloud.on = () => true; TCloud.refreshPane = async () => {}; TCloud.paneTick = () => {};
+          S.account = {me: {role: 'owner', email: 'zz@example.com'}, firm: {balance: 0}};
+          TCloud.pane = Object.assign(TCloud.pane || {}, {devices: devs, err: ''}); window.__devs = devs; }""", E(DEVS))
         E("""() => { window.tallyHere = () => ({code: 'ok', level: 'ok', label: 'Tally ready', computer: 'PC7', user: 'PC7\\\\asha', company: 'ZZ MADE UP CO',
           confirmed: new Date().toISOString(), next: [], hint: ''}); S.view = 'company'; S.coId = 'zzbasics1'; S.tab = 'dash'; S.tallyPanel = true; render(); }""")
         wait("document.querySelector('[data-tally-here-card]')", 8000)
@@ -231,17 +305,78 @@ def main():
         ok(hover and "PC7" not in hover and "asha" not in hover, "B(i). the Tally card: %s" % hover[:200])
         shot("B-tally-card", "[data-tally-here-card]")
         E("() => { S.tallyPanel = false; render(); }")
+        # the cloud's computers' lines (Tally tell), with the computers' names in them
+        ok(wait("typeof FCTell === 'object'", 15000), "B. the Tally tell file is in")
+        E("""(v) => { window.__tellV = v; if (!window.__rpc0) { window.__rpc0 = TCloud.rpc; window.__api0 = Cloud.api; }
+          TCloud.rpc = async (fn, a) => fn === 'tally_tell_view' ? JSON.parse(JSON.stringify(window.__tellV)) : fn === 'tally_fetch_summary' ? {ok: true, books: []} : window.__rpc0.call(TCloud, fn, a);
+          Cloud.api = async (p, o) => /^tally_alerts\\?/.test(p) ? [] : window.__api0.call(Cloud, p, o);
+          FCTell.forget(); FCTell.load(true); }""", TELLV)
+        setd = lambda spec=None: (E("(d) => { TCloud.pane.devices = d; TCloud.pane.err = ''; render(); }", E(DEVS, spec)), pg.wait_for_timeout(900))
+        LAB = r"(This computer|Your Tally computer|Computer \d+)"
+        # each row's computer: its data attribute, else (a page without it) the row showing that computer's last-heard minute
+        ROWS = """([attr, table]) => { let rows = [...document.querySelectorAll('[' + attr + ']')].map(r => [r.getAttribute(attr), r.innerText.replace(/\\s+/g, ' ')]);
+          if (rows.length) return rows;
+          const hm = (at) => new Date(Date.parse(at) + 330 * 60000).toISOString().slice(11, 16), trs = [...document.querySelectorAll(table + ' tbody tr')];
+          return (TCloud.pane.devices || []).map(d => { const tr = trs.find(t => t.innerText.includes(hm(d.last_seen))); return tr ? [d.id, tr.innerText.replace(/\\s+/g, ' ')] : null; }).filter(Boolean); }"""
+        def nl_labels():
+            return {k: (re.search(LAB, t) or [None, None])[1] for k, t in E(ROWS, ["data-nl-pc", "[data-nl-this]"])}
+        def set_labels():
+            return {k: (re.search(LAB, t) or [None, None])[1] for k, t in E(ROWS, ["data-cloud-pc", ".nl-tally-set"])}
+        def both(spec=None):
+            setd(spec); E("() => { S.tallyTab = 'computers'; render(); }"); wait("document.querySelectorAll('[data-nl-this] table tbody tr').length > 1", 8000); pg.wait_for_timeout(500)
+            a = nl_labels()
+            E("() => { S.tallyTab = 'settings'; render(); }"); wait("document.querySelectorAll('.nl-tally-set table tbody tr').length > 0", 8000); pg.wait_for_timeout(400)
+            b = set_labels(); E("() => { S.tallyTab = 'computers'; render(); }"); pg.wait_for_timeout(500)
+            return a, b
         E("() => { S.view = 'home'; S.tallyTab = 'computers'; FCNewLook.set(true); navHome('tally'); }")
         pg.wait_for_timeout(2500)
+        wait("document.querySelectorAll('[data-nl-this] [data-tell-pc-words]').length >= 2", 10000)
         pcs = txt("[data-nl-this]")
-        ok("NWS999" not in pcs and "PC7" not in pcs and "ravi" not in pcs, "B(ii). the computers table: %s" % pcs[-300:])
+        now_w = E("() => [...document.querySelectorAll('[data-nl-this] [data-tell-pc-words]')].map(e => e.innerText.trim())")
+        ok(len(now_w) == 2 and not any(x in pcs for x in NAMES), "B(ii). the computers table, its Now column too: %s" % now_w)
+        ok(any("Computer 1" in w for w in now_w) and any("Computer 2" in w for w in now_w), "B(ii). the Now column says the row's label: %s" % now_w)
         shot("B-tally-computers", "[data-nl-this]")
-        E("() => { S.tallyTab = 'settings'; TCloud.pane.devices = window.__devs || TCloud.pane.devices; render(); }"); pg.wait_for_timeout(1500)
-        E("(d) => { TCloud.pane.devices = d; TCloud.pane.err = ''; render(); }", E(DEVS)); pg.wait_for_timeout(800)
+        E("() => { S.tallyTab = 'settings'; render(); }"); pg.wait_for_timeout(1500)
         sets = E("() => { const h = [...document.querySelectorAll('.pane h3')].find(x => /Computers that send/.test(x.innerText)); return h ? h.parentElement.innerText.replace(/\\s+/g, ' ') : ''; }")
-        ok(sets and "NWS999" not in sets and "PC7" not in sets and "ravi" not in sets and "asha" not in sets and "Computer 2" in sets, "B(iii). Tally > Settings, Computers that send: %s" % sets[:200])
+        ok(sets and not any(x in sets for x in NAMES) and "Computer 2" in sets, "B(iii). Tally > Settings, Computers that send: %s" % sets[:200])
         shot("B-tally-settings-computers", ".nl-tally-set")
-        E("() => FCNewLook.set(false)")
+        # Remove: which computer, and when it was last heard
+        rm = "[data-pc-remove=dev-b]" if n("[data-pc-remove=dev-b]") else ".nl-tally-set button:has-text('Remove') >> nth=1"
+        pg.click(rm); wait("document.getElementById('confirmBox') && document.getElementById('confirmBox').style.display === 'flex'", 5000)
+        box = E("() => { const b = document.getElementById('confirmBox'); return b ? b.innerText.replace(/\\s+/g, ' ') : ''; }")
+        ok(box.startswith("Remove Computer 2?") and re.search(r"Last heard today \d{2}:\d{2}\.", box) and not any(x in box for x in NAMES), "B(iv). Remove: %s" % box[:120])
+        shot("B-remove-box", "#confirmBox .cbx")
+        pg.click("#confirmBox [data-cbx=no]"); pg.wait_for_timeout(300)
+        print("== B. one numbering: by when each computer key was made, the same in both tables")
+        a1, b1 = both()
+        ok(a1 == {"dev-a": "Computer 1", "dev-b": "Computer 2"} and b1 == a1, "3. the numbers (new look %s; Settings %s)" % (a1, b1))
+        a2, b2 = both([DEV_A + [0], DEV_B + [6]])
+        ok(a2 == a1 and b2 == b1, "3. the other computer heard last: the same numbers (%s; %s)" % (a2, b2))
+        a3, b3 = both([DEV_A + [2], DEV_B + [4], DEV_C])
+        ok(a3.get("dev-a") == "Computer 1" and a3.get("dev-b") == "Computer 2" and a3.get("dev-c") == "Computer 3" and b3 == a3, "3. a newer computer added: Computer 3, the others as they were (%s; %s)" % (a3, b3))
+        print("== B. This computer only for a bridge found on this machine")
+        E("""() => { window.__cfg0 = Bridge.cfg; window.__prov0 = Bridge.proven; const u = 'http://127.0.0.1:9107';
+          Bridge.cfg = () => ({url: u, key: 'zz-made-up-key', bridgeId: 'go-a', follow: false});
+          // (proved a moment ago, whatever the page's own look on 127.0.0.1 then finds: there is no bridge in the test)
+          Object.defineProperty(Bridge, 'proven', {configurable: true, get: () => ({[u]: Date.now()}), set: () => {}}); }""")
+        a4, b4 = both()
+        ok(a4.get("dev-a") == "This computer" and b4.get("dev-a") == "This computer" and a4.get("dev-b") == "Computer 2", "4. this browser's bridge, found here: This computer (%s; %s)" % (a4, b4))
+        shot("B-tally-computers-found", "[data-nl-this]")
+        E("() => { Bridge.cfg = window.__cfg0; delete Bridge.proven; Bridge.proven = window.__prov0 || {}; }")
+        KEY = "(typeof LocalOwner === 'object' && LocalOwner && LocalOwner.P || 'tdsdesk:') + 'ownbridge'"
+        E("() => localStorage.setItem(" + KEY + ", JSON.stringify({id: 'go-a', port: 0, user: 'PC7\\\\asha'}))")
+        a5, b5 = both()
+        ok(a5.get("dev-a") == "Your Tally computer" and b5.get("dev-a") == "Your Tally computer" and "This computer" not in list(a5.values()) + list(b5.values()), "4. their own bridge known but not found here: Your Tally computer (%s; %s)" % (a5, b5))
+        shot("B-tally-computers-remembered", "[data-nl-this]")
+        E("() => localStorage.removeItem(" + KEY + ")")
+        setd()
+        print("== B. the classic page's computers' lines")
+        E("() => { FCNewLook.set(false); S.view = 'home'; S.tallyTab = 'computers'; navHome('tally'); }"); pg.wait_for_timeout(2000)
+        wait("document.querySelector('[data-tell-pcs]')", 8000)
+        cl = txt("[data-tell-pcs]")
+        ok(cl and not any(x in cl for x in NAMES) and "Computer 1" in cl and "Computer 2" in cl, "2. the classic Tally page's computers: %s" % cl[:200])
+        shot("B-tally-classic-pcs", "[data-tell-pcs]")
+        E("() => { TCloud.rpc = window.__rpc0; Cloud.api = window.__api0; FCNewLook.set(false); }")
         br.close()
 
     # 9c. "today": India's day, whatever the computer's clock zone (a run at 01:06 in India, the computer's clock on UTC)
