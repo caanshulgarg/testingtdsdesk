@@ -202,7 +202,8 @@ export function alikeCos(r, rows, name) {
   const ks = [lookKey(r.company), name ? lookKey(name) : ""].filter(Boolean), G = (x) => String(x || "").toUpperCase(), g = G(r.gstin);
   // (read at most every half second, not copied: only looked at here)
   // (next-fix-freezes-6: worked out in one memo, memoJob, as rowsWork's companies: the same rows)
-  if (Date.now() - POOL.at > 500) { POOL.v = typeof memoJob === "function" ? memoJob(() => companyRowsNow({ hidden: true })) : companyRowsNow({ hidden: true }); POOL.at = Date.now(); }
+  // (review: only outside a drawing; in one, the drawing's own memo already holds each company's state)
+  if (Date.now() - POOL.at > 500) { POOL.v = typeof memoJob === "function" && !(typeof IN_RENDER !== "undefined" && IN_RENDER) ? memoJob(() => companyRowsNow({ hidden: true })) : companyRowsNow({ hidden: true }); POOL.at = Date.now(); }
   return POOL.v.filter((o) => o.company !== r.company && (!o.client || o.client === r.client)
     && ((ks.includes(lookKey(o.company)) && !(g.length === 15 && G(o.gstin).length === 15 && G(o.gstin) !== g)) || (g.length === 15 && G(o.gstin) === g)));
 }

@@ -54,7 +54,9 @@ export function pcLive(d) { if (typeof devState !== "function") return false; co
 // the rows FinCom keeps of a company (tally_companies)
 // next-fix-freezes-6: asked again in a drawing (each company's state asks it: companies x rows), the rows are put under
 // their names once for the drawing while both lists are the same arrays (the same rows in the same order; a copy each time)
-export const coRows = (company) => { const k = coKey(company), a = (typeof TLight === "object" && TLight.st.cos) || [], b = (typeof TCloud === "object" && TCloud.pane && TCloud.pane.companies) || [];
+// (review: one empty list for a list not loaded yet, so the memo holds then too)
+const NO_ROWS = [];
+export const coRows = (company) => { const k = coKey(company), a = (typeof TLight === "object" && TLight.st.cos) || NO_ROWS, b = (typeof TCloud === "object" && TCloud.pane && TCloud.pane.companies) || NO_ROWS;
   const m = perDraw("coRows", () => ({}));
   if (m.a !== a || m.b !== b) Object.assign(m, { a, b, n: 0, by: null });
   if (!m.n++) return [].concat(a, b).filter((r) => r && coKey(r.company) === k);
