@@ -156,13 +156,17 @@ export function Status({ b }) {
   const bringNow = () => import("../../parts/TallyCompanies.jsx").then((m) => m.firstSync(cid, "", { now: true }));
   // (a book in the cloud with no ledger yet, "Ledgers from Tally: 0", is the same empty state)
   if (cloud && !lines.some((x) => Number(x.n) > 0)) lines = [];
+  // no ledger list, but the books' entries name ledgers (the tables below list them): said so, not "No ledgers" over a
+  // table of them (next-fix-basics-1)
+  const inEntries = lines.length ? 0 : Object.keys(b.map || {}).length;
   const again = cloud && !lines.length ? <button className="btn small primary" data-led-bring="" onClick={bringNow}>Update from Tally</button>
     // next-tally-basics (the owner): Books › From Tally is the one place that updates the ledgers; here, the way there
     : live || cloud ? <button className="linkbtn" data-led-go={live ? "bridge" : "cloud"} data-go-from-tally="" onClick={() => goClient("books:import")}>Update ledgers in Books › From Tally</button> : null;
   return <div className="led-status" data-led-status="">
     {lines.length ? lines.map((x) => <div key={x.k} className="led-status-line" data-led-status-line={x.k}>
       {x.label}{"Ledgers from Tally: "}<b>{Number(x.n || 0).toLocaleString("en-IN")}</b>{x.at ? " · updated " + LedPage.ago(x.at) : ""}{x.file ? " (from the ledger masters file)" : ""}
-    </div>) : <div className="led-status-line" data-led-status-line="none">No ledgers from Tally yet</div>}
+    </div>) : inEntries ? <div className="led-status-line" data-led-status-line="entries">{"Ledgers in the books’ entries: "}<b>{inEntries.toLocaleString("en-IN")}</b>{" · the full ledger list from Tally is not in yet"}</div>
+      : <div className="led-status-line" data-led-status-line="none">No ledgers from Tally yet</div>}
     {again}
     {cloud && <Suspense fallback={null}><LedgerBar cid={cid} where="ledgers" /></Suspense>}
     {!live && !cloud && <div className="led-upload" data-led-upload="">

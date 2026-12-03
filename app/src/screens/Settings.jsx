@@ -652,7 +652,9 @@ function clientNeeds(co, sig) {
   if (sig.dedMissing) out.push({ id: "cotds", text: "TDS deductor details: " + sig.dedMissing + " to fill" });
   if (sig.noPan) out.push({ id: "deductees", text: plural(sig.noPan, "supplier") + " without PAN" });
   const gs = sig.noUser.map((g) => ({ id: "gstset", reg: g.slice(0, 2), text: "GSTR-2B username missing for " + g.slice(0, 2) + (typeof GSTRegs === "object" ? " · " + GSTRegs.state(g) : "") }));
-  out.push(...(gs.length > 2 ? [{ id: "gstset", reg: gs[0].reg, text: "GSTR-2B username missing for " + gs.length + " GSTINs" }] : gs));
+  // one line a section (next-fix-basics-1: "3 of 6 set up" beside "To finish (4)" when two GSTINs lacked a username): To
+  // finish counts what the header's "N of M set up" counts
+  out.push(...(gs.length > 1 ? [{ id: "gstset", reg: gs[0].reg, text: "GSTR-2B username missing for " + (gs.length > 2 ? gs.length + " GSTINs" : sig.noUser.map((g) => g.slice(0, 2) + (typeof GSTRegs === "object" ? " · " + GSTRegs.state(g) : "")).join(" and ")) }] : gs));
   if (sig.banksKnown && !sig.accs) out.push({ id: "bankset", text: "No bank account yet" });
   return out;
 }

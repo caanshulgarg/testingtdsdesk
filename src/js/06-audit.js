@@ -11,7 +11,10 @@ Object.assign(Audit, {
   ymd(d){ return String(d || "").replace(/-/g, "").slice(0, 8); },
   iso(d){ d = this.ymd(d); return d.length === 8 ? d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6, 8) : ""; },
   days(a, c){ const f = s => new Date(this.iso(s) + "T00:00:00").getTime(); return Math.round((f(c) - f(a)) / 86400000); },
-  today(){ const d = new Date(); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); },
+  // today in India (istToday, src/js/01), whatever this computer's clock zone: the day MIS, Audit and the quick periods
+  // count to is one (next-fix-basics-1: at 01:06 in India on a computer set to UTC, the MIS filter said "To 04-Dec" and its
+  // run "to 03-Dec"); the computer's own day only where istToday is not loaded (the engine's worker)
+  today(){ if (typeof istToday === "function") return istToday(); const d = new Date(); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); },
   fyStart(d){ d = this.ymd(d); const y = num(d.slice(0, 4)), m = num(d.slice(4, 6)); return String(m >= 4 ? y : y - 1) + "0401"; },
   isCash(l){ const m = Books.ledgerOf(l); return this.under(l, /^cash-in-hand$/i) || (!this.path(l).length && m.kind === "bank" && /\bCASH\b/i.test(l)); },
   isBankL(l){ return this.under(l, /^bank (accounts|od a\/c|occ a\/c)$/i) || (Books.ledgerOf(l).kind === "bank" && !this.isCash(l)); },
@@ -695,7 +698,7 @@ Object.assign(Audit, {
   finalFor(from, to){ return ((S.books.audit || {}).final || {})[this.ymd(from) + "-" + this.ymd(to)] || null; },
   // the day (here, as today()) a time kept as toISOString falls on: a run at 01:00 in India is kept as the day before in
   // UTC, so compared as UTC the day's run seemed not done until 05:30 (review of e5e0eb0ed)
-  dayOf(at){ const d = new Date(at); return isNaN(d.getTime()) ? String(at || "").slice(0, 10).replace(/-/g, "") : d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); },
+  dayOf(at){ if (typeof istDay === "function"){ const x = istDay(at); if (x) return x.replace(/-/g, ""); } const d = new Date(at); return isNaN(d.getTime()) ? String(at || "").slice(0, 10).replace(/-/g, "") : d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); },
   due(b){
     const c = this.cfg(b), last = b.audit && b.audit.last ? this.dayOf(b.audit.last.at) : "";
     if (c.freq === "off" || !(b.vouchers || []).length) return false;
