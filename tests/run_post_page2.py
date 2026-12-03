@@ -62,6 +62,11 @@ SETUP = """async () => {
   TCloudUp.post = async () => ({ok: true});
   PostCheck.WAIT = 2500; PostCheck.POLL = 300;
   await openCompany(c.id);
+  // (next-fix-basics-2, the second review) the client's ledger list held, as FinCom has it once read: with none held no
+  // bill goes ("nolist", as bank lines), so this test, about the Post page, holds one with the bills' ledgers
+  { const now = new Date().toISOString(), list = ["Alpha Consultants", "Kashi IT Solutions", "FINGATE ADVISORY SERVICES PRIVATE LIMITED", "Tally File Co", "Done Co", "Professional Charges", "TDS Payable - Professional", "Round Off"]
+      .map(n => ({name: n, group: /Charges/.test(n) ? "Indirect Expenses" : /TDS/.test(n) ? "Duties & Taxes" : /Round/.test(n) ? "Indirect Expenses" : "Sundry Creditors"}));
+    Ledgers.st[c.id] = {list, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++; }
   const mk = (id, n, no, amt, extra) => { const e = newEntry("Manual entry"); e.id = id; Object.assign(e.x, {vendorName: n, vendorGstin: "", invoiceNo: no, invoiceDate: "2026-07-01", taxable: amt, total: amt});
     e.natureId = "professional"; e.partyLedger = n; e.expenseLedger = "Professional Charges"; S.data[c.id].entries[e.id] = e; approve(e); Object.assign(e, extra || {}); return e; };
   const r1 = mk("r1", "Alpha Consultants", "A/1", 100000), r2 = mk("r2", "Kashi IT Solutions", "K/7", 20000);

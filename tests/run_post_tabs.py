@@ -63,6 +63,11 @@ SETUP = """async () => {
   TLight.st = {at: Date.now(), busy: false, by: {}, devs: [window.__dev], cos: [{company: G, client_id: c.id, device_id: "d-1"}]};
   PostCheck.due = () => false;
   await openCompany(c.id);
+  // (next-fix-basics-2, the second review) the client's ledger list held, as FinCom has it once read: with none held no
+  // bill goes ("nolist", as bank lines), so this test, about the lists, holds one with the bills' ledgers
+  { const now = new Date().toISOString(), list = ["Alpha Consultants", "Kashi IT Solutions", "Unknown Outcome Co", "Refused Co", "FINGATE ADVISORY", "Done Co", "Gone Co", "New Bill Co", "Second Bill Co", "Third Bill Co", "Voucher Co", "Batch Co", "Review Co", "Professional Charges", "TDS Payable - Professional"]
+      .map(n => ({name: n, group: /Charges/.test(n) ? "Indirect Expenses" : /TDS/.test(n) ? "Duties & Taxes" : "Sundry Creditors"}));
+    Ledgers.st[c.id] = {list, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++; }
   const mk = (id, n, no, amt, extra) => { const e = newEntry("Manual entry"); e.id = id; Object.assign(e.x, {vendorName: n, vendorGstin: "", invoiceNo: no, invoiceDate: "2026-07-01", taxable: amt, total: amt});
     e.natureId = "professional"; e.partyLedger = n; e.expenseLedger = "Professional Charges"; S.data[c.id].entries[e.id] = e; approve(e); Object.assign(e, extra || {}); return e; };
   // approved a while ago (before the postings of the cloud that name them)

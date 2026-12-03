@@ -11,7 +11,33 @@
      no "Posting waits" line, no disabled post button with a reason only on hover;
   6. + New: Payment / Receipt labels say the direction ("Paid from (bank or cash)" …), the lines in words
      ("Dr Office Rent ₹… · Cr Zeta Bank ₹…"), a reversed pair asks "Swap them?", and Post with no Tally company asks for
-     it inline (the linked one preselected) and posts.
+     it inline (the linked one now a labelled suggestion, not preselected) and posts.
+The second review of 03-Dec-2026 (sections 15-21) and the rules they hold, in plain words:
+  - FinCom puts a Tally ledger or company in front of a person as ALREADY CHOSEN only when it is a proven exact match.
+    Anything weaker is a labelled suggestion at the top of the list ("Suggested: Zeta Bank — pick to use"); nothing is
+    preselected, and Post in the question stays off, with "Choose one first." beside it, until the person picks. No guess
+    is ever one Enter or click away from posting.
+  - The bank ledger is proven (and confirmed by FinCom on the press) only when the statement's full account number (6
+    digits or more, unmasked) equals the account's own stored full number (or the account has none), no other bank account
+    of the client has that number, and exactly one ledger under Bank Accounts / Bank OD A/c / Bank OCC A/c (any group
+    under them) carries it, not confirmed for another account. FinCom's own stored guess is only a hint, never in the way
+    of that proof; a person's earlier value is never replaced quietly (the exact one is then a suggestion).
+  - A suggestion is never a ledger whose own full number is a different number, one confirmed or guessed for another
+    account of the client, one named as another bank ("Zeta Bank 4455" for a Kappa Bank account), or any one when more than
+    one fits. The same checks decide the guess FinCom keeps when a ledger list comes in or a statement makes an account,
+    and what the set-up line and Bank settings show: a stored guess is never one Confirm away.
+  - A statement whose full number is not its account's: "This statement's account number (··9900) is not this bank
+    account's (··4455). Which account is it?" (the account with that number if any / this account / a new account);
+    nothing is confirmed or posted and the lines stay Ready until answered. A statement with no account is tied to the
+    account with the same full number; otherwise asked, and a new account is made only on that answer.
+  - The answer is checked again when it is given: a ledger confirmed for another account meanwhile is refused, in words.
+  - A posting run is bound to the client it was started for: its bank data, bills, sales list, ledger list and storage,
+    whatever is open when it waits; what Tally accepted is recorded to that client, and a second press sends nothing again.
+  - One posting at a time, whatever starts it (the press, a row's Post, More › Post, Post again, a repost, the classic
+    Post): a second start is refused in words.
+  - Bills with no ledger list held: nothing goes, said with Update from Tally; a bill Tally refuses stays Approved.
+  - A company picked from the companies open in Tally while the link data could not load is asked once more when the
+    link data later names another ("FinCom's link now says <X>; you chose <Y>").
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_2.py   (BASICS2_SHOTS=<dir>: screenshots, x2)"""
 import os, re, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -224,11 +250,15 @@ with sync_playwright() as p:
     case([["Zeta Bank", "Bank Accounts", "1122334455"]], [A1], {"postTo": "ZZ Basics Traders"}, {"k": "f2d"})
     press(A, ms=1200)
     av = A.evaluate(ASKV)
-    ok(A.evaluate("() => window.__sent") == [] and av and av["value"] == "Zeta Bank" and not (A.evaluate(CH, "bank:a1") or {}).get("by") == "FinCom",
-       "leading zeros differ: asked, the bank's name match preselected as a suggestion (%s)" % av)
+    # (round 2 of the review: a name match is a labelled suggestion, never preselected; it was preselected and one click
+    # posted it)
+    ok(A.evaluate("() => window.__sent") == [] and av and av["value"] == "" and any(v == "Zeta Bank" and t.startswith("Suggested:") for v, t in av["opts"]) and not (A.evaluate(CH, "bank:a1") or {}).get("by") == "FinCom",
+       "leading zeros differ: asked, the bank's name match offered as a labelled suggestion, nothing preselected (%s)" % av)
     shot(A, "ledger-ask-suggestion", "#app .bsp-pre")
+    ok(A.evaluate("() => { const b = document.querySelector('#app [data-post-ask-go]'); return !!b && b.disabled; }"), "Post in the question is off until the suggestion is picked")
+    if A.locator("#app [data-post-ask-pick]").count(): A.select_option("#app [data-post-ask-pick]", "Zeta Bank")
     A.locator("#app [data-post-ask-go]").click() if A.locator("#app [data-post-ask-go]").count() else None; A.wait_for_timeout(1500)
-    ok(len(A.evaluate("() => window.__sent")) == 1, "one click accepts the suggestion and posts")
+    ok(len(A.evaluate("() => window.__sent")) == 1, "picked, then Post: posts")
     # (e) the number matches a ledger confirmed for the other account: not exact
     case([["Zeta Bank", "Bank Accounts", "556677889900"]], [A1, A2], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acctId": "a2", "acct": "556677889900", "k": "f2e"})
     press(A, ms=1200)
@@ -290,12 +320,15 @@ with sync_playwright() as p:
     # (d) a statement with no bank account id: no question asked over and over
     case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"postTo": "ZZ Basics Traders"}, {"acctId": "", "acct": "XXXXXXXX9911", "k": "f7d"})
     press(A, ms=1200)
-    for i in range(3):
+    # (round 2 of the review: no account is made before the person says so: asked which account, then its ledger)
+    seen = []
+    for i in range(4):
         if A.locator("#app [data-post-ask-go]").count() and not A.evaluate("() => window.__sent").__len__():
-            if A.locator("#app [data-post-ask-pick]").count() and A.evaluate(ASKV)["value"] != "Zeta Bank": A.select_option("#app [data-post-ask-pick]", "Zeta Bank")
+            kind = A.evaluate("() => document.querySelector('#app [data-post-ask]').dataset.postAsk"); seen.append(kind)
+            A.select_option("#app [data-post-ask-pick]", "new" if kind == "which" else "Zeta Bank")
             A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1200)
-    ok(len(A.evaluate("() => window.__sent")) == 1 and A.locator("#app [data-post-ask]").count() == 0 and A.evaluate("() => !!B().stmts[0].acctId"),
-       "no account id: FinCom gives the statement its account, asks once, posts (%s | %s)" % (A.evaluate("() => window.__sent"), A.evaluate("() => B().stmts[0].acctId")))
+    ok(len(A.evaluate("() => window.__sent")) == 1 and A.locator("#app [data-post-ask]").count() == 0 and A.evaluate("() => !!B().stmts[0].acctId") and seen == ["which", "ledger"],
+       "no account id: asked which account (a new one), then its ledger, once each; posts (%s | %s | %s)" % (A.evaluate("() => window.__sent"), A.evaluate("() => B().stmts[0].acctId"), seen))
 
     print("10. F5: the number on the button is what is sent, in every state")
     case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "f5"})
@@ -362,7 +395,8 @@ with sync_playwright() as p:
       e.natureId = 'none'; e.partyLedger = 'Sundry Receipts'; e.expenseLedger = 'Office Rent'; e.expenseUserSet = true; S.data[c.id].entries.bk3 = e; approve(e); Store.saveEntry(c.id, e); refreshStats(c.id); goStep('post', 'bills'); render(); }""")
     A.wait_for_timeout(800)
     A.evaluate(TL0, ["ZZ Basics Traders", "ZZ Basics Traders 2025-26"]); A.evaluate("() => { const c = CO(); delete c.choices.postTo; c.postTo = ''; Store.saveCompany(c); render(); }"); A.wait_for_timeout(500)
-    A.evaluate("() => { window.__acts = []; window.__da = window.__da || doAct; window.doAct = (a, ...r) => { window.__acts.push([a, S.coId]); if (a === 'postAll') return; return window.__da(a, ...r); }; }")
+    # (the spy is on postAllToTally itself, which the Post page's press runs: it can fail; a control below shows it records)
+    A.evaluate("() => { window.__acts = []; window.__pa0 = window.__pa0 || window.postAllToTally; window.postAllToTally = (...r) => { window.__acts.push(['postAll', S.coId]); }; }")
     A.evaluate(TOPOST)
     if A.locator('#app [data-post-tab="topost"]').count(): A.locator('#app [data-post-tab="topost"]').click(); A.wait_for_timeout(500)
     if A.locator("#app [data-post-main]").count(): A.locator("#app [data-post-main]").click(); A.wait_for_timeout(1200)
@@ -373,8 +407,15 @@ with sync_playwright() as p:
     vis = A.evaluate(NASK)
     if vis: A.locator("#app [data-post-ask-go]").first.click(); A.wait_for_timeout(800)
     ok(asked == 1 and vis == 0, "Post page: the question asked for one client is not shown for the next (%d then %d)" % (asked, vis))
-    ok(not any(a == "postAll" and c == cidB for a, c in A.evaluate("() => window.__acts")) and (A.evaluate("(id) => (S.companies[id].choices || {}).postTo || null", cidB) is None), "nothing run or stored for the other client")
-    A.evaluate("() => { window.doAct = window.__da; }")
+    ok(not any(a == "postAll" for a, c in A.evaluate("() => window.__acts")) and (A.evaluate("(id) => (S.companies[id].choices || {}).postTo || null", cidB) is None), "nothing run or stored for the other client (%s)" % A.evaluate("() => window.__acts"))
+    # control: the same press answered on its own client does run postAllToTally (the spy records)
+    A.evaluate("async (id) => { await openCompany(id); goStep('post', 'bills'); S.postStop = null; render(); }", cid); A.wait_for_timeout(800)
+    if A.locator('#app [data-post-tab="topost"]').count(): A.locator('#app [data-post-tab="topost"]').click(); A.wait_for_timeout(500)
+    if A.locator("#app [data-post-main]").count(): A.locator("#app [data-post-main]").click(); A.wait_for_timeout(1000)
+    if A.locator("#app [data-post-ask-pick]").count(): A.select_option("#app [data-post-ask-pick]", "ZZ Basics Traders"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(800)
+    ok(any(a == "postAll" and c == cid for a, c in A.evaluate("() => window.__acts")), "control: answered on its own client, the press runs postAllToTally (%s)" % A.evaluate("() => window.__acts"))
+    A.evaluate("() => { window.postAllToTally = window.__pa0; const c = CO(); delete c.choices.postTo; c.postTo = ''; Store.saveCompany(c); }")
+    A.evaluate("async (id) => { await openCompany(id); goStep('post', 'bills'); render(); }", cidB); A.wait_for_timeout(600)
     A.evaluate(RESET)
     A.evaluate("async (id) => { await postAllToTally(null, id); }", cid); A.wait_for_timeout(500)
     ok(any("pressed for" in t for t in A.evaluate("() => window.__toasts")) and A.evaluate("() => window.__sent") == [], "the Post page's run, pressed for one client, refuses while another is open (%s)" % A.evaluate("() => window.__toasts"))
@@ -396,7 +437,7 @@ with sync_playwright() as p:
     SALES = """() => { S.sales = {cid: S.coId, list: [{id: 'sv1', status: 'ready', x: {date: '2026-09-10', number: 'INV-1', customerName: 'Alpha Buyers', customerGstin: '', taxable: 1000, cgst: 90, sgst: 90, igst: 0, total: 1180, rate: 18}}],
       cfg: {}, sel: new Set(), sticky: new Set(), undo: null, filter: 'all', q: ''}; S.tab = 'sales'; render(); }"""
     A.evaluate(SALES); A.evaluate(TL0, ["ZZ Basics Traders", "ZZ Basics Traders 2025-26"]); A.evaluate("() => { const c = CO(); delete c.choices.postTo; c.postTo = ''; render(); }"); A.wait_for_timeout(1000)
-    A.evaluate("() => { window.__sa = []; window.__sa0 = window.__sa0 || salesAct; window.salesAct = (a, ...r) => { window.__sa.push([a, SL() && SL().cid]); if (a === 'salesPost') return; return window.__sa0(a, ...r); }; }")
+    A.evaluate("() => { window.__sa = []; window.__ps0 = window.__ps0 || window.postSalesToTally; window.postSalesToTally = (...r) => { window.__sa.push(['salesPost', SL() && SL().cid]); }; }")
     sb = A.locator(".actionbar button:has-text('Post to Tally')")
     if sb.count(): sb.first.click(); A.wait_for_timeout(1200)
     asked = A.evaluate(NASK)
@@ -404,7 +445,12 @@ with sync_playwright() as p:
     vis = A.evaluate(NASK)
     if vis: A.locator("#app [data-post-ask-go]").first.click(); A.wait_for_timeout(800)
     ok(asked == 1 and vis == 0 and not any(a == "salesPost" for a, c in A.evaluate("() => window.__sa")), "Sales: the question asked for one client is not shown for the next, nothing run (%d then %d, %s)" % (asked, vis, A.evaluate("() => window.__sa")))
-    A.evaluate("() => { window.salesAct = window.__sa0; S.sales = null; }")
+    # control: on its own client, answered, the press runs postSalesToTally (the spy records)
+    A.evaluate("async (id) => { await openCompany(id); }", cid); A.evaluate(SALES); A.evaluate("() => { const c = CO(); delete c.choices.postTo; c.postTo = ''; render(); }"); A.wait_for_timeout(800)
+    if sb.count(): sb.first.click(); A.wait_for_timeout(1000)
+    if A.locator("#app [data-post-ask-pick]").count(): A.select_option("#app [data-post-ask-pick]", "ZZ Basics Traders"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(800)
+    ok(any(a == "salesPost" and c == cid for a, c in A.evaluate("() => window.__sa")), "control: answered on its own client, the press runs postSalesToTally (%s)" % A.evaluate("() => window.__sa"))
+    A.evaluate("() => { window.postSalesToTally = window.__ps0; S.sales = null; }")
     ctx.close()
 
     print("6. + New: Payment / Receipt direction, words, Swap them?, the company asked on Post")
@@ -476,6 +522,282 @@ with sync_playwright() as p:
     if vis: E.locator("[data-nl-entry] [data-post-ask-go]").click(); E.wait_for_timeout(1200)
     ok(asked == 1 and vis == 0 and E.evaluate("() => window.__sent") == [] and E.evaluate("() => (S.companies[window.__cidB].choices || {}).postTo || null") is None,
        "+ New: the question asked for one client is not shown once the form's client changes, nothing stored or posted (%d then %d)" % (asked, vis))
+    # + New: the run is bound to its client: another client opened while Tally works, the result is the form's client's
+    E.evaluate("() => { S.nlEntry = null; const c = CO(); choiceConfirm(c, 'postTo', 'ZZ Basics Traders'); render(); }"); E.wait_for_timeout(300)
+    E.evaluate(RESET); E.evaluate("() => { S.nlEntry = {type: 'Payment', cid: S.coId}; render(); }"); E.wait_for_timeout(1200)
+    E.fill('[data-nle-in="a"]', "Office Rent"); E.fill('[data-nle-in="b"]', "Zeta Bank"); E.fill('[data-nle-amt]', "800"); E.wait_for_timeout(300)
+    E.evaluate("() => { window.__slow = Bridge.post; Bridge.post = async (p, a, b) => { await new Promise(r => setTimeout(r, 1500)); return window.__slow(p, a, b); }; }")
+    E.locator("[data-nle-post]").click(); E.wait_for_timeout(400)
+    E.evaluate("async () => { await openCompany(window.__cidB); }"); E.wait_for_timeout(2200)
+    sent = E.evaluate("() => window.__sent")
+    ok(len(sent) == 1 and sent[0]["company"] == "ZZ Basics Traders" and E.evaluate("() => S.coId === window.__cidB"), "+ New: another client opened while Tally worked: the form's client's company got it (%s)" % sent)
+    E.evaluate("() => { Bridge.post = window.__slow; }")
+    ctx.close()
+
+    # ================================================================== the second review (03-Dec-2026, round 2)
+    ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2); A = ctx.new_page(); A.on("pageerror", lambda e: errors.append(str(e)[:300]))
+    A.goto("http://localhost:%d/" % PORT); A.wait_for_timeout(2500); A.evaluate(READY); A.wait_for_timeout(800)
+    A.evaluate(STUB, [G, LEDS]); cid = A.evaluate(NEWCO, G); A.wait_for_timeout(600)
+    A.evaluate(ROWS); A.wait_for_timeout(800); A.evaluate(SETL, cid); A.evaluate(STUB, [G, LEDS]); A.evaluate(LINK, ["ZZ Basics Traders"]); A.evaluate("() => render()"); A.wait_for_timeout(600)
+    K1 = {"id": "k1", "bank": "Kappa Bank", "acct": "990000004455", "last4": "4455"}
+    GUESS = "([k, v]) => { const c = CO(); choiceGuess(c, k, v, 'an older guess'); Store.saveCompany(c); }"
+    SUG = "() => [...document.querySelectorAll('#app [data-post-ask-suggest]')].map(e => e.textContent)"
+    GODIS = "() => { const b = document.querySelector('#app [data-post-ask-go]'), w = document.querySelector('#app [data-post-ask-choose]'); return {off: !!b && b.disabled, words: w ? w.textContent : ''}; }"
+
+    print("15. table: the bank ledger decision over made-up cases (auto / suggest / plain ask; preselected only when exact)")
+    Z1 = {"id": "z1", "bank": "Zeta Bank", "acct": "001122334455", "last4": "4455"}
+    Z2 = {"id": "z2", "bank": "Zeta Bank", "acct": "556677889900", "last4": "9900"}
+    ZM = {"id": "zm", "bank": "Zeta Bank", "acct": "XXXXXXXX4455", "last4": "4455"}
+    ZN = {"id": "zn", "bank": "Zeta Bank", "acct": "", "last4": ""}
+    KA = {"id": "k1", "bank": "Kappa Bank", "acct": "990000004455", "last4": "4455"}
+    ZD = {"id": "zd", "bank": "Zeta Bank", "acct": "001122334455", "last4": "4455"}
+    BA, OD, OCC = "Bank Accounts", "Bank OD A/c", "Bank OCC A/c"
+    T = [  # name, accounts, account, statement number, ledgers, choices {key: [value, confirmed|guessed|old]}, kind, preselected, suggested
+        ("full number on statement and ledger", [Z1], "z1", "001122334455", [["Zeta Bank", BA, "001122334455"]], {}, "auto", "Zeta Bank", None),
+        ("no statement number: the account's own", [Z1], "z1", "", [["Zeta Bank", BA, "001122334455"]], {}, "auto", "Zeta Bank", None),
+        ("statement without leading zeros", [Z1], "z1", "1122334455", [["Zeta Bank", BA, "001122334455"]], {}, "suggest", None, "Zeta Bank"),
+        ("statement number not this account's", [Z1], "z1", "556677889900", [["Zeta Bank", BA, "001122334455"], ["Omega Bank", BA, "556677889900"]], {}, "which", None, None),
+        ("statement number is another account's", [Z1, Z2], "z1", "556677889900", [["Zeta Bank", BA, "001122334455"]], {}, "which", None, None),
+        ("masked account, statement is another account's", [ZM, Z2], "zm", "556677889900", [["Zeta Bank", BA, ""]], {}, "which", None, None),
+        ("masked: the one ledger named as the bank", [ZM], "zm", "XXXX4455", [["Zeta Bank", BA, ""]], {}, "suggest", None, "Zeta Bank"),
+        ("masked: two ledgers of the bank", [ZM], "zm", "", [["Zeta Bank", BA, ""], ["Zeta Bank OD", OD, ""]], {}, "ask", None, None),
+        ("the number on a ledger outside the bank groups", [Z1], "z1", "", [["Zeta Bank", "Sundry Debtors", "001122334455"]], {}, "ask", None, None),
+        ("Bank OCC A/c with the full number", [Z1], "z1", "", [["Zeta Current", OCC, "001122334455"]], {}, "auto", "Zeta Current", None),
+        ("two ledgers with the same number", [Z1], "z1", "", [["Zeta Bank", BA, "001122334455"], ["Zeta Bank 2", BA, "001122334455"]], {}, "ask", None, None),
+        ("the number's ledger confirmed for the other account", [Z1, Z2], "z2", "", [["Zeta Bank", BA, "556677889900"]], {"bank:z1": ["Zeta Bank", "confirmed"]}, "ask", None, None),
+        ("second account: the free OCC ledger suggested", [Z1, Z2], "z2", "", [["Zeta Bank", BA, ""], ["Zeta Bank Current", OCC, ""]], {"bank:z1": ["Zeta Bank", "confirmed"]}, "suggest", None, "Zeta Bank Current"),
+        ("probe 1: an older guess with two Zeta ledgers", [Z1, Z2], "z2", "", [["Zeta Bank", BA, ""], ["Zeta Bank Current", OCC, ""]], {"bank:z2": ["Zeta Bank", "guessed"]}, "ask", None, None),
+        ("probe 2: another bank's ledger guessed", [Z1, KA], "k1", "", [["Zeta Bank 4455", BA, ""], ["Kappa Bank", BA, ""]], {"bank:k1": ["Zeta Bank 4455", "guessed"]}, "suggest", None, "Kappa Bank"),
+        ("another bank's ledger, the only one", [Z1, KA], "k1", "", [["Zeta Bank 4455", BA, ""]], {"bank:k1": ["Zeta Bank 4455", "guessed"]}, "ask", None, None),
+        ("a person's confirmation", [Z1], "z1", "", [["Zeta Bank", BA, ""]], {"bank:z1": ["Zeta Bank", "confirmed"]}, "ready", None, None),
+        ("the ledger guessed for the other account", [Z1, Z2], "z2", "", [["Zeta Bank", BA, ""]], {"bank:z1": ["Zeta Bank", "guessed"]}, "ask", None, None),
+        ("a guess whose own number differs", [Z1], "z1", "", [["Omega Bank", BA, "998877665544"], ["Zeta Bank", BA, ""]], {"bank:z1": ["Omega Bank", "guessed"]}, "suggest", None, "Zeta Bank"),
+        ("the only ledger's own number differs", [Z1], "z1", "", [["Zeta Bank", BA, "998877665544"]], {"bank:z1": ["Zeta Bank", "guessed"]}, "ask", None, None),
+        ("FinCom's guess differs from the exact one", [Z1], "z1", "", [["Zeta Bank", BA, "001122334455"], ["Zeta Savings", BA, ""]], {"bank:z1": ["Zeta Savings", "guessed"]}, "auto", "Zeta Bank", None),
+        ("a person's saved value differs from the exact one", [Z1], "z1", "", [["Zeta Bank", BA, "001122334455"], ["Zeta Savings", BA, ""]], {"bank:z1": ["Zeta Savings", "old"]}, "suggest", None, "Zeta Bank"),
+        ("no bank ledger at all", [Z1], "z1", "", [], {}, "ask", None, None),
+        ("a masked number on the ledger", [Z1], "z1", "001122334455", [["Zeta Bank", BA, "XXXX4455"]], {}, "suggest", None, "Zeta Bank"),
+        ("an account with no number", [ZN], "zn", "", [["Zeta Bank", BA, "001122334455"]], {}, "suggest", None, "Zeta Bank"),
+        ("two accounts with the same number", [Z1, ZD], "z1", "", [["Zeta Bank", BA, "001122334455"]], {}, "suggest", None, "Zeta Bank"),
+        ("Kappa OD with the full number", [Z1, KA], "k1", "", [["Kappa OD", OD, "990000004455"], ["Zeta Bank", BA, ""]], {}, "auto", "Kappa OD", None),
+        ("FinCom's guess is the exact one", [Z1], "z1", "", [["Zeta Bank", BA, "001122334455"]], {"bank:z1": ["Zeta Bank", "guessed"]}, "auto", "Zeta Bank", None),
+        ("last four digits in a ledger's name", [Z1], "z1", "", [["Current 4455", BA, ""]], {}, "suggest", None, "Current 4455"),
+        ("a statement number equal to the account's and a guess elsewhere", [Z1, Z2], "z1", "001122334455", [["Zeta Bank", BA, "001122334455"]], {"bank:z2": ["Zeta Bank", "guessed"]}, "auto", "Zeta Bank", None),
+    ]
+    DEC = """([accs, accId, stNo, leds, choices]) => { if (typeof bankLedgerDecide !== "function") return {kind: "missing"};
+      const co = {id: "tbl-co", name: "ZZ Table Co", bankAccounts: accs.map(a => Object.assign({ledger: ""}, a)), choices: {}};
+      Object.entries(choices).forEach(([k, [v, st]]) => { const a = co.bankAccounts.find(x => "bank:" + x.id === k); if (a) a.ledger = v; if (st !== "old") co.choices[k] = {value: v, state: st, by: st === "confirmed" ? "a person" : "FinCom", at: "2026-12-01T00:00:00Z"}; });
+      const acc = co.bankAccounts.find(a => a.id === accId), d = bankLedgerDecide(co, acc, stNo, leds.map(([name, group, acNo]) => ({name, group, acNo})));
+      return {kind: d.kind, pre: d.pre || null, suggest: d.suggest || null}; }"""
+    for (nm, accs, aid, stno, leds, chs, kind, pre, sug) in T:
+        d = A.evaluate(DEC, [accs, aid, stno, leds, chs])
+        ok(d == {"kind": kind, "pre": pre, "suggest": sug} and (kind == "auto" or d["pre"] is None), "%s: %s, preselected %s, suggested %s (%s)" % (nm, kind, pre, sug, d))
+    print("  (%d cases)" % len(T))
+
+    print("16. item 1: the ledger question: nothing preselected unless exact; a guess only as a labelled suggestion")
+    # probe 1: a second Zeta account whose ledger is in Bank OCC A/c, an older guess "Zeta Bank" stored for it
+    case([["Zeta Bank", "Bank Accounts", ""], ["Zeta Bank Current", "Bank OCC A/c", ""]], [A1, A2], {"postTo": "ZZ Basics Traders"}, {"acctId": "a2", "acct": "556677889900", "k": "r2p1"})
+    A.evaluate(GUESS, ["bank:a2", "Zeta Bank"]); A.evaluate("() => render()"); A.wait_for_timeout(400)
+    press(A, ms=1200)
+    av, gd = A.evaluate(ASKV), A.evaluate(GODIS)
+    ok(av and av["value"] == "" and A.evaluate("() => window.__sent") == [], "probe 1: the older guess “Zeta Bank” is not preselected, nothing posted (%s)" % av)
+    ok(gd["off"] and "Choose" in gd["words"], "Post in the question is off, with the words why beside it (%s)" % gd)
+    A.evaluate("() => { const b = document.querySelector('#app [data-post-ask-go]'); if (b) { b.disabled = false; b.click(); } }"); A.wait_for_timeout(1000)
+    ok(A.evaluate("() => window.__sent") == [] and (A.evaluate(CH, "bank:a2") or {}).get("state") != "confirmed", "Post forced with nothing chosen: nothing confirmed, nothing sent")
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }")
+    # probe 2: a Kappa Bank account with another bank's ledger guessed ("Zeta Bank 4455", by the last 4 digits)
+    case([["Zeta Bank 4455", "Bank Accounts", ""], ["Kappa Bank", "Bank Accounts", ""]], [A1, K1], {"postTo": "ZZ Basics Traders"}, {"acctId": "k1", "bank": "Kappa Bank", "acct": "990000004455", "k": "r2p2"})
+    A.evaluate(GUESS, ["bank:k1", "Zeta Bank 4455"]); A.evaluate("() => render()"); A.wait_for_timeout(400)
+    press(A, ms=1200)
+    av, sg, gd = A.evaluate(ASKV), A.evaluate(SUG), A.evaluate(GODIS)
+    ok(av and av["value"] == "" and not any(v == "Zeta Bank 4455" and "Suggested" in t for v, t in av["opts"]), "probe 2: another bank's ledger is neither preselected nor suggested (%s)" % av)
+    ok(any(t.startswith("Suggested: Kappa Bank") and "pick to use" in t for t in sg) and gd["off"], "the one ledger named as the bank: a labelled suggestion, Post off until picked (%s | %s)" % (sg, gd))
+    shot(A, "ledger-ask-suggested-nothing-selected", "#app [data-post-ask]")
+    if A.locator("#app [data-post-ask-pick]").count():
+        A.select_option("#app [data-post-ask-pick]", "Kappa Bank"); A.wait_for_timeout(200)
+        ok(not A.evaluate(GODIS)["off"], "picked: Post on")
+        A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1500)
+    ok(len(A.evaluate("() => window.__sent")) == 1 and (A.evaluate(CH, "bank:k1") or {}).get("value") == "Kappa Bank", "two actions (pick, then Post): posted with the ledger picked (%s)" % A.evaluate(CH, "bank:k1"))
+    # the guess FinCom writes when a ledger list comes in: never another bank's ledger, never one of two that fit
+    A.evaluate(SETUP, [[["Zeta Bank 4455", "Bank Accounts", ""], ["Zeta Bank", "Bank Accounts", ""], ["Zeta Bank Current", "Bank OCC A/c", ""]] + BASE, [A1, A2, K1], {}, {}])
+    A.evaluate(ROWS, {"k": "r2g"}); A.evaluate(SETL, cid); A.evaluate("(cid) => ledgersChanged(cid)", cid); A.wait_for_timeout(300)
+    g = A.evaluate("() => ['a1', 'a2', 'k1'].map(id => (choiceGet(CO(), 'bank:' + id) || {}).value || '')")
+    ok(g[2] != "Zeta Bank 4455" and g[1] == "" and g[0] == "", "no guess written that fails the checks (another bank's ledger, three Zeta ledgers fit): %s" % g)
+    # the set-up line and Bank settings: an older guess is never one Confirm away
+    case([["Zeta Bank 4455", "Bank Accounts", ""], ["Kappa Bank", "Bank Accounts", ""]], [A1, K1], {"postTo": "ZZ Basics Traders"}, {"acctId": "k1", "bank": "Kappa Bank", "acct": "990000004455", "k": "r2s"})
+    A.evaluate(GUESS, ["bank:k1", "Zeta Bank 4455"]); A.evaluate("() => render()"); A.wait_for_timeout(600)
+    # (the words of the line, not its list of ledgers: the guess may be a choice in the list, never chosen or named as FinCom's)
+    cf = A.evaluate("() => { const w = document.querySelector('#app [data-bank-ledger=\"k1\"]'), b = w && w.querySelector('[data-bank-ledger-confirm]'); return b ? {off: b.disabled, txt: [...w.querySelectorAll('.note, b')].map(e => e.textContent).join(' | ')} : null; }")
+    ok(cf and cf["off"] and "Zeta Bank 4455" not in cf["txt"], "the set-up line: the older guess is not offered for one Confirm (%s)" % cf)
+    ok(cf and "Suggested: Kappa Bank" in cf["txt"], "the set-up line shows the checked suggestion, labelled (%s)" % cf)
+    A.evaluate("() => { B().showSettings = true; render(); }"); A.wait_for_timeout(600)
+    cs = A.evaluate("() => [...document.querySelectorAll('#app [data-bank-ledger=\"k1\"] [data-bank-ledger-confirm]')].map(b => b.disabled)")
+    ok(cs and all(cs), "Bank settings: Confirm off until a ledger is picked (%s)" % cs)
+    A.evaluate("() => { B().showSettings = false; render(); }")
+
+    print("17. item 2: the statement's number is not this bank account's: asked which account, nothing confirmed or posted")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"], ["Omega Bank", "Bank Accounts", "556677889900"]], [A1], {"postTo": "ZZ Basics Traders"}, {"acctId": "a1", "acct": "556677889900", "k": "r2w"})
+    press(A, ms=1200)
+    wq = A.inner_text("#app [data-post-ask]") if A.locator("#app [data-post-ask]").count() else ""
+    ok(A.evaluate("() => window.__sent") == [] and (A.evaluate(CH, "bank:a1") or {}).get("state") != "confirmed" and A.evaluate(ST)[:3] == ["ready"] * 3,
+       "statement ··9900 under account ··4455: nothing confirmed, nothing posted, the lines stay Ready (%s | %s)" % (A.evaluate("() => window.__sent"), A.evaluate(CH, "bank:a1")))
+    ok(re.search(r"This statement.s account number \(··9900\) is not this bank account.s \(··4455\)\. Which account is it\?", wq) is not None, "said plainly (%r)" % wq)
+    wv = A.evaluate(ASKV)
+    ok(wv and wv["value"] == "" and any(v == "this" for v, t in wv["opts"]) and any(v == "new" for v, t in wv["opts"]), "the choices: this account / a new account, none preselected (%s)" % wv)
+    shot(A, "statement-number-not-this-account", "#app [data-post-ask]")
+    if A.locator("#app [data-post-ask-pick]").count():
+        A.select_option("#app [data-post-ask-pick]", "new"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1800)
+    nb = A.evaluate("() => { const st = B().stmts[0], a = (CO().bankAccounts || []).find(x => x.id === st.acctId) || {}; return {acc: st.acctId, acct: a.acct || '', led: (choiceGet(CO(), 'bank:' + st.acctId) || {}).value || '', a1: (choiceGet(CO(), 'bank:a1') || {}).value || ''}; }")
+    ok(nb["acc"] != "a1" and nb["acct"] == "556677889900" and nb["led"] == "Omega Bank" and nb["a1"] == "", "answered “a new account”: the statement is that account's, its own ledger by its number; a1 untouched (%s)" % nb)
+    # with an account that has the number: offered, and choosing it moves the statement there
+    case([["Zeta Bank", "Bank Accounts", "001122334455"], ["Omega Bank", "Bank Accounts", "556677889900"]], [A1, A2], {"postTo": "ZZ Basics Traders"}, {"acctId": "a1", "acct": "556677889900", "k": "r2w2"})
+    press(A, ms=1200)
+    wv = A.evaluate(ASKV)
+    ok(wv and wv["value"] == "" and any(v == "acc:a2" for v, t in wv["opts"]) and A.evaluate("() => window.__sent") == [], "the account with that number is offered, not chosen (%s)" % wv)
+    if A.locator("#app [data-post-ask-pick]").count():
+        A.select_option("#app [data-post-ask-pick]", "acc:a2"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1800)
+    ok(A.evaluate("() => B().stmts[0].acctId") == "a2" and (A.evaluate(CH, "bank:a1") or {}).get("state") != "confirmed", "answered: the statement is a2's; a1 not confirmed to a2's ledger (%s)" % A.evaluate("() => B().stmts[0].acctId"))
+
+    print("18. item 3: a run is bound to its client (another client opened while it runs)")
+    cidB = A.evaluate("""async () => { const c = newCompany({name: "ZZ Second Traders", gstin: ""}); c.bankAccounts = [{id: "b1", bank: "Omega Bank", acct: "998877665544", last4: "5544", ledger: ""}];
+      S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {}; Store.saveCompany(c); return c.id; }""")
+    OPENB = """async ([id, k]) => { await openCompany(id); S.tab = 'bank'; const c = CO(); choiceConfirm(c, 'postTo', 'ZZ Second Traders'); choiceConfirm(c, 'bank:b1', 'Omega Bank');
+      const mk = (i) => ({id: "s1-" + i, fp: "fp-B-" + i + k, date: "2026-09-0" + (2 + i), debit: 0, credit: 500 + i, narr: "NEFT CR B " + i, dec: {name: "B " + i, mode: "NEFT"}, ledger: "Sundry Receipts", state: "ready", balOk: true, userSet: true});
+      const list = [{name: "Omega Bank", group: "Bank Accounts", acNo: "998877665544"}, {name: "B Receipts", group: "Sundry Debtors", acNo: ""}], now = new Date().toISOString();
+      Ledgers.st[c.id] = {list, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++;
+      S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "b1", bank: "Omega Bank", acct: "998877665544", from: "2026-09-01", to: "2026-09-30"}], cur: "s1", rows: [mk(0), mk(1)].map(r => Object.assign(r, {ledger: "B Receipts"})), rules: [], wrules: [],
+        ledgers: {list, importedAt: now, live: true}, newLed: [], keys: {}, books: {}, filter: "ready", grouped: false, showSettings: false, q: "", limit: 500, pendingRule: null, busy: "", createFor: null,
+        sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
+      render(); }"""
+    BACK = "async (id) => { bankFlush && bankFlush(); await openCompany(id); S.tab = 'bank'; S.bank = null; await loadBank(id); render(); return {st: B().rows.map(r => r.state), fp: (B().rows[0] || {}).fp || '', tags: B().rows.filter(r => (B().postedTags || {})[fpHash(r.fp || r.id)]).map(r => r.id)}; }"
+    def bankrun(slow, k):
+        case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": k})
+        A.evaluate(slow); press(A, ms=300)
+        A.evaluate(OPENB, [cidB, k]); A.wait_for_timeout(2600)
+        sB = A.evaluate("() => ({cid: B().cid, st: B().rows.map(r => r.state), tags: Object.keys(B().postedTags || {}).length})")
+        back = A.evaluate(BACK, cid)
+        return sB, back
+    # (a) a delay before sending (FinCom's copy of Tally looked at, as the review did)
+    sB, back = bankrun("() => { window.__dc = window.__dc || window.dupCopy; window.dupCopy = async (...a) => { await new Promise(r => setTimeout(r, 1500)); throw {code: 'cloud', message: 'not checked'}; }; }", "r3a")
+    sent = A.evaluate("() => window.__sent")
+    ok(sent == [{"company": "ZZ Basics Traders", "ids": ["s1-0", "s1-1", "s1-2"]}], "bank, delay before sending: the first client's 3 lines went to its company (%s | %s)" % (sent, A.evaluate("() => window.__toasts")))
+    ok(sB["cid"] == cidB and sB["st"] == ["ready", "ready"] and sB["tags"] == 0, "the client open meanwhile is not touched (%s)" % sB)
+    ok(back["fp"].endswith("r3a") and back["st"][:3] == ["sent"] * 3 and set(back["tags"]) >= {"s1-0", "s1-1", "s1-2"}, "the first client reopened: its lines are posted, with their posted tags (%s)" % back)
+    A.evaluate(RESET); A.evaluate("() => { const b = document.querySelector('#app [data-bank-post]'); if (b) { b.disabled = false; b.click(); } }"); A.wait_for_timeout(1500)
+    ok(A.evaluate("() => window.__sent") == [], "a second press sends nothing again (%s)" % A.evaluate("() => window.__sent"))
+    A.evaluate("() => { window.dupCopy = window.__dc; }")
+    # (b) a delay while Tally works, the cloud queue answering (two taken, one held by a posting going on)
+    sB, back = bankrun("""() => { Bridge.post = async (p) => { window.__log.push('post'); await new Promise(r => setTimeout(r, 1500)); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
+      return {ok: true, viaCloud: true, company: p.company, job: {id: 'job-r3b'}, results: p.vouchers.map((v, i) => i < 2 ? {id: v.id, ok: true, byReply: true, verified: false, created: 1, vchId: '9' + i} : {id: v.id, ok: false, held: true, message: 'Waiting for Tally in FinCom’s cloud', job: 'job-r3b'})}; }; }""", "r3b")
+    ok(sB["cid"] == cidB and sB["st"] == ["ready", "ready"] and sB["tags"] == 0, "cloud queue: the client open meanwhile is not touched (%s)" % sB)
+    ok(back["fp"].endswith("r3b") and back["st"][:3] == ["sent", "sent", "ready"] and set(back["tags"]) >= {"s1-0", "s1-1"}, "cloud queue: the first client reopened: the 2 taken posted with tags, the held one waiting (%s)" % back)
+    A.evaluate("() => { Bridge.post = window.__fakePost; }")
+    # (c) bills: a delay before sending, another client opened; and the classic Post (doAct billPost, no ids)
+    BILLS = """([cid, pre]) => { const c = S.companies[cid], mk = (id, no) => { const e = newEntry('Manual entry'); e.id = id; Object.assign(e.x, {vendorName: 'Alpha Consultants', invoiceNo: no, invoiceDate: '2026-07-01', taxable: 1000, total: 1000});
+        e.natureId = 'none'; e.partyLedger = 'Sundry Receipts'; e.expenseLedger = 'Office Rent'; e.expenseUserSet = true; S.data[cid].entries[id] = e; const was = S.coId; approve(e); Store.saveEntry(cid, e); return e; };
+      mk(pre + '1', pre + '/1'); mk(pre + '2', pre + '/2'); refreshStats(cid); }"""
+    def billrun(call, pre):
+        A.evaluate("async (id) => { await openCompany(id); S.tab = 'bank'; }", cid); A.wait_for_timeout(300)
+        case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "r3" + pre})
+        A.evaluate("([a, b]) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); Object.keys(S.data[b].entries).forEach(k => delete S.data[b].entries[k]); }", [cid, cidB])
+        A.evaluate(BILLS, [cid, pre + "A"]); A.evaluate(BILLS, [cidB, pre + "B"]); A.evaluate("(id) => { const c = S.companies[id]; choiceConfirm(c, 'postTo', 'ZZ Second Traders'); }", cidB)
+        # (the delay where the run first waits: the Tally company looked up, before the bills are read)
+        A.evaluate("() => { window.__etc = window.__etc || window.ensureTallyCompany; window.ensureTallyCompany = async (co) => { await new Promise(r => setTimeout(r, 1500)); return window.__etc(co); }; }")
+        A.evaluate(RESET); A.evaluate(call, cid); A.wait_for_timeout(300)
+        A.evaluate("async (id) => { await openCompany(id); }", cidB); A.wait_for_timeout(2600)
+        A.evaluate("() => { window.ensureTallyCompany = window.__etc; }")
+        return A.evaluate("([a, b]) => ({sent: window.__sent, a: Object.values(S.data[a].entries).map(e => [e.id, !!e.exportedAt]), b: Object.values(S.data[b].entries).map(e => [e.id, !!e.exportedAt, e.postError || ''])})", [cid, cidB])
+    r = billrun("(id) => { postBillsToTally({ids: ['r3cA1', 'r3cA2'], cid: id}); }", "r3c")
+    ok(r["sent"] == [{"company": "ZZ Basics Traders", "ids": ["r3cA1", "r3cA2"]}] and all(x[1] for x in r["a"]), "bills, delay inside the run: the first client's 2 bills went to its company and are posted (%s)" % r)
+    ok(not any(x[1] for x in r["b"]), "the client open meanwhile: none of its bills touched (%s)" % r["b"])
+    A.evaluate("async (id) => { await openCompany(id); }", cid); A.evaluate(RESET); A.evaluate("async (id) => { await postBillsToTally({ids: ['r3cA1', 'r3cA2'], cid: id}); }", cid); A.wait_for_timeout(500)
+    ok(A.evaluate("() => window.__sent") == [], "a second press sends nothing again")
+    r = billrun("(id) => { doAct('billPost'); }", "r3d")
+    ok(r["sent"] == [{"company": "ZZ Basics Traders", "ids": ["r3dA1", "r3dA2"]}] and not any(x[1] for x in r["b"]), "classic Post (doAct billPost): only the first client's bills, into its company (%s)" % r)
+    # (d) sales: a delay before sending, another client opened
+    A.evaluate("async (id) => { await openCompany(id); }", cid); A.wait_for_timeout(300)
+    A.evaluate("""() => { S.sales = {cid: S.coId, list: [{id: 'sv-r3', status: 'ready', x: {date: '2026-09-10', number: 'INV-R3', customerName: 'Alpha Buyers', customerGstin: '', taxable: 1000, cgst: 90, sgst: 90, igst: 0, total: 1180, rate: 18}}],
+      cfg: {}, sel: new Set(), sticky: new Set(), undo: null, filter: 'all', q: '', hist: {}}; window.__sv = S.sales;
+      window.__scs = window.__scs || window.salesCheckSafe; window.salesCheckSafe = async (l) => { await new Promise(r => setTimeout(r, 1500)); };
+      window.__sync0 = window.__sync0 || window.syncLedgersFromTally; window.syncLedgersFromTally = async () => true;
+      window.__mi0 = window.__mi0 || window.mapInvoice; window.mapInvoice = (v) => v; window.__sx0 = window.__sx0 || window.salesVoucherXml; window.salesVoucherXml = (v) => '<VOUCHER VCHTYPE="Sales">' + v.x.number + '</VOUCHER>'; }""")
+    A.evaluate(RESET); A.evaluate("(id) => { postSalesToTally(id); }", cid); A.wait_for_timeout(300)
+    A.evaluate("async (id) => { await openCompany(id); S.sales = {cid: id, list: [{id: 'svB', status: 'ready', x: {date: '2026-09-11', number: 'INV-B', customerName: 'Beta Buyers', total: 100}}], cfg: {}, sel: new Set(), sticky: new Set(), undo: null, filter: 'all', q: '', hist: {}}; window.__svB = S.sales; }", cidB)
+    A.wait_for_timeout(2600)
+    A.wait_for_timeout(900)
+    sr = A.evaluate("""async ([a, b]) => ({sent: window.__sent, a: window.__sv.list.map(v => v.status), b: window.__svB.list.map(v => v.status), open: S.sales === window.__svB,
+      keptA: ((await BankDB.get("sales:" + a)) || []).map(v => v.id + ":" + v.status), keptB: ((await BankDB.get("sales:" + b)) || []).map(v => v.id + ":" + v.status)})""", [cid, cidB])
+    ok(sr["sent"] and sr["sent"][0]["ids"] == ["sv-r3"] and sr["a"] == ["posted"] and sr["keptA"] == ["sv-r3:posted"], "sales: the first client's invoice posted and kept in its own store (%s)" % sr)
+    ok(sr["b"] == ["ready"] and sr["open"] and "sv-r3:posted" not in sr["keptB"], "the other client's list untouched (%s)" % sr)
+    A.evaluate("() => { window.salesCheckSafe = window.__scs; window.syncLedgersFromTally = window.__sync0; window.mapInvoice = window.__mi0; window.salesVoucherXml = window.__sx0; S.sales = null; }")
+
+    print("19. item 4: bills with no ledger list held: nothing goes, plain words, Update from Tally; a bill Tally refuses stays Approved")
+    A.evaluate("async (id) => { await openCompany(id); S.tab = 'bank'; }", cid); A.wait_for_timeout(300)
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "r4"})
+    A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid); A.evaluate(BILLS, [cid, "r4A"])
+    A.evaluate("(cid) => { Ledgers.st[cid] = {list: [], parents: {}, at: '', srcAt: '', src: '', file: '', book: ''}; B().ledgers = {list: [], importedAt: ''}; Ledgers.ver++; goStep('post', 'bills'); render(); }", cid); A.wait_for_timeout(800)
+    if A.locator('#app [data-post-tab="topost"]').count(): A.locator('#app [data-post-tab="topost"]').click(); A.wait_for_timeout(500)
+    A.evaluate(RESET)
+    pg = A.inner_text("#app") if A.locator("#app").count() else ""
+    A.evaluate("async (id) => { await postBillsToTally({ids: ['r4A1', 'r4A2'], cid: id}); }", cid); A.wait_for_timeout(600)
+    st4 = A.evaluate("() => ['r4A1', 'r4A2'].map(id => S.data[S.coId].entries[id].status)")
+    said = " ".join(A.evaluate("() => window.__toasts")) + " " + pg
+    ok(A.evaluate("() => window.__sent") == [] and st4 == ["approved", "approved"], "no ledger list held: no bill sent, both stay Approved (%s | %s)" % (A.evaluate("() => window.__sent"), st4))
+    ok("no ledger list" in said.lower() and A.locator("#app button:has-text('Update from Tally')").count() >= 1, "said in plain words, with Update from Tally (%r)" % said[:300])
+    A.evaluate(SETL, cid); A.evaluate("() => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)}); return {ok: true, company: p.company, results: p.vouchers.map(v => ({id: v.id, ok: false, message: 'Voucher totals do not match!'}))}; }; render(); }")
+    A.evaluate(RESET); A.evaluate("async (id) => { await postBillsToTally({ids: ['r4A1'], cid: id}); }", cid); A.wait_for_timeout(600)
+    e4 = A.evaluate("() => { const e = S.data[S.coId].entries.r4A1; return {status: e.status, err: e.postError || ''}; }")
+    ok(len(A.evaluate("() => window.__sent")) == 1 and e4["status"] == "approved" and "totals do not match" in e4["err"], "a bill Tally refuses stays Approved, with Tally's words (%s)" % e4)
+    A.evaluate("() => { Bridge.post = window.__fakePost; }")
+
+    print("20. item 5: a company picked from the Tally open here, which the link data later contradicts: asked once")
+    A.evaluate("() => { S.tab = 'bank'; render(); }")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank"}, {"k": "r5"})
+    A.evaluate(TL0, None); A.evaluate(OPEN, "ZZ Basics Traders Old Books"); A.evaluate(RESET)
+    press(A, ms=1200)
+    if A.locator("#app [data-post-ask-pick]").count():
+        A.select_option("#app [data-post-ask-pick]", "ZZ Basics Traders Old Books"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1500)
+    A.evaluate(TL0, ["ZZ Basics Traders"]); A.evaluate(OPEN, "ZZ Basics Traders"); A.evaluate(RESET); A.evaluate(ROWS, {"k": "r5b"}); A.evaluate(SETL, cid); A.evaluate("() => render()"); A.wait_for_timeout(500)
+    press(A, ms=1200)
+    q5 = A.inner_text("#app [data-post-ask]") if A.locator("#app [data-post-ask]").count() else ""
+    ok(A.evaluate("() => window.__sent") == [] and "FinCom’s link now says ZZ Basics Traders; you chose ZZ Basics Traders Old Books" in q5, "the link data now names another company: asked, nothing sent (%r | %s)" % (q5, A.evaluate("() => window.__toasts")))
+    if A.locator("#app [data-post-ask-pick]").count():
+        A.select_option("#app [data-post-ask-pick]", "ZZ Basics Traders"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1500)
+    ok(len(A.evaluate("() => window.__sent")) == 1 and A.evaluate("() => window.__sent")[0]["company"] == "ZZ Basics Traders", "answered: posted into the linked company")
+    A.evaluate(RESET); A.evaluate(ROWS, {"k": "r5c"}); A.evaluate(SETL, cid); A.evaluate("() => render()"); A.wait_for_timeout(400); press(A, ms=1200)
+    ok(A.evaluate(NASK) == 0 and len(A.evaluate("() => window.__sent")) == 1, "asked once: the next press posts without asking")
+
+    print("21. item 6: no account id, answers checked again, one press at a time for every caller")
+    # (a) a statement with no account id whose full number is an account's: that account, nothing new made
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"postTo": "ZZ Basics Traders", "bank:a1": "Zeta Bank"}, {"acctId": "", "acct": "001122334455", "k": "r6a"})
+    press(A, ms=1500)
+    ok(A.evaluate("() => B().stmts[0].acctId") == "a1" and A.evaluate("() => CO().bankAccounts.length") == 1 and len(A.evaluate("() => window.__sent")) == 1, "matched to the account with the same full number, posted, no new account (%s)" % A.evaluate("() => [B().stmts[0].acctId, CO().bankAccounts.length]"))
+    #     no match: Create Tally file and a member's press make no account before the person says so
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"postTo": "ZZ Basics Traders"}, {"acctId": "", "acct": "XXXXXXXX9911", "k": "r6b"})
+    A.evaluate("() => { window.__bridgeOn = false; render(); }"); A.wait_for_timeout(500)
+    press(A, ms=1200)
+    ok(A.evaluate("() => [B().stmts[0].acctId || '', CO().bankAccounts.length]") == ["", 1] and A.locator("#app [data-post-ask=which]").count() == 1, "Create Tally file, no matching account: asked which, no account made yet (%s)" % A.evaluate("() => [B().stmts[0].acctId, CO().bankAccounts.length]"))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); window.__bridgeOn = true; window.__acct = S.account; S.account = {me: {role: 'member'}}; render(); }"); A.wait_for_timeout(400)
+    press(A, ms=1200)
+    ok(A.evaluate("() => [B().stmts[0].acctId || '', CO().bankAccounts.length]") == ["", 1], "a member's press: no account made either")
+    A.evaluate("() => { S.account = window.__acct; const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }")
+    # (b) the answer checked again when given: the ledger meanwhile confirmed for another account (another tab)
+    case([["Zeta Bank", "Bank Accounts", ""], ["Zeta Bank Current", "Bank OCC A/c", ""]], [A1, A2], {"postTo": "ZZ Basics Traders"}, {"acctId": "a2", "acct": "556677889900", "k": "r6c"})
+    press(A, ms=1200)
+    A.evaluate("() => choiceConfirm(CO(), 'bank:a1', 'Zeta Bank Current')")
+    if A.locator("#app [data-post-ask-pick]").count():
+        A.select_option("#app [data-post-ask-pick]", "Zeta Bank Current"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1200)
+    ok(A.evaluate("() => window.__sent") == [] and (A.evaluate(CH, "bank:a2") or {}).get("value", "") != "Zeta Bank Current" and any("used for" in t for t in A.evaluate("() => window.__toasts")),
+       "the ledger confirmed meanwhile for the other account: refused when answered, with words (%s)" % A.evaluate("() => window.__toasts"))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }")
+    # (d) the callers around the press: one posting at a time, said in words
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "r6d"})
+    A.evaluate("() => { Bridge.post = async (p, a, b) => { await new Promise(r => setTimeout(r, 1200)); return window.__fakePost(p, a, b); }; }")
+    press(A, ms=200)
+    A.evaluate("() => { bankAct ? bankAct('bankPost') : doAct('bankPost'); }"); A.evaluate("() => doAct('postAll')"); A.evaluate("() => doAct('billPost')"); A.wait_for_timeout(1800)
+    ok(A.evaluate("() => window.__log.filter(x => x === 'post').length") == 1 and any("A posting is going on" in t for t in A.evaluate("() => window.__toasts")),
+       "More › Post, classic Post and Post bills while a posting runs: refused in words, one posting (%s | %s)" % (A.evaluate("() => window.__log"), A.evaluate("() => window.__toasts")))
+    A.evaluate("() => { Bridge.post = window.__fakePost; }")
     ctx.close()
     br.close()
 
