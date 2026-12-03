@@ -68,18 +68,26 @@ function namesOf(d, tellName) {
   const u2 = []; users.forEach((u) => { if (u) { u2.push(String(u)); u2.push(String(u).split("\\").pop()); } });
   return { pcs: pcs.map((s) => String(s || "").trim()), users: u2.map((s) => s.trim()) };
 }
+// (a login's short form, "ravi", only as written and never one of the cloud's own words: a Windows user named "tally"
+// leaves "Open Tally" alone; its full form, "PC7\ravi", in any case)
+const WORDS = new Set(["tally", "fincom", "bridge", "computer", "open", "start", "update", "load", "reading", "the", "on", "in"]);
 export function scrubPc(words, id, tellName, ctx) {
-  let t = String(words || "");
+  const t = String(words || "");
   if (!t) return t;
   const d = devices().find((x) => x.id === id) || null, w = pcWord(id, ctx), { pcs, users } = namesOf(d, tellName);
   let me = ""; try { const o = ownBridge(); me = (o && o.user) || ""; } catch (e) { me = ""; }
-  const subs = [];
-  users.forEach((u) => { if (u.length > 1) subs.push([u, sameUser(u, me) === true ? "your Windows login" : "another login"]); });
-  pcs.forEach((p) => { if (p.length > 1 && lc(p) !== "this computer") subs.push([p, w]); });
-  subs.sort((a, b) => b[0].length - a[0].length);
-  subs.forEach(([from, to]) => {
-    t = t.replace(new RegExp("(^|[^\\w])" + esc(from) + "(?![\\w])", "gi"), (m, pre, at) => pre + (at + pre.length > 0 && /^(This|Your) /.test(to) ? to[0].toLowerCase() + to.slice(1) : to));
+  const subs = new Map(), put = (from, to, exact) => { const k = (exact ? "=" : "~") + (exact ? from : lc(from)); if (!subs.has(k)) subs.set(k, { from, to, exact }); };
+  users.forEach((u) => { if (u.length < 2) return; const full = u.includes("\\"); if (!full && WORDS.has(lc(u))) return; put(u, sameUser(u, me) === true ? "your Windows login" : "another login", !full); });
+  pcs.forEach((p) => { if (p.length > 1 && lc(p) !== "this computer" && !WORDS.has(lc(p))) put(p, w, false); });
+  const list = [...subs.values()].sort((a, b) => b.from.length - a.from.length);
+  if (!list.length) return t;
+  // one pass, the longest name first, so a label put in is never read again ("your Tally computer" keeps its "Tally")
+  const re = new RegExp("(^|[^\\w])(" + list.map((x) => esc(x.from)).join("|") + ")(?![\\w])", "gi");
+  return t.replace(re, (m, pre, name, at) => {
+    const x = list.find((y) => (y.exact ? y.from === name : lc(y.from) === lc(name)));
+    if (!x) return m;
+    const to = at + pre.length > 0 && /^(This|Your) /.test(x.to) ? x.to[0].toLowerCase() + x.to.slice(1) : x.to;
+    return pre + to;
   });
-  return t;
 }
 if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, hereDev, ownDev, scrubPc, heardWords };
