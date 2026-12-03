@@ -2098,6 +2098,8 @@ function tallyUpdateNow(cid){
   const stop = tallyStopFor(cid);
   if (stop) return toast("Reading is stopped by " + (stop.who || "FinCom") + " (" + (stop.reason || "no reason given") + "); resume it on the Tally page");
   tallyAskedRead(cid); render();
+  // next-fix-masters-bar: FinCom's cloud's progress (app/src/lib/tallyNow.js, when loaded) looked at often for a while
+  try { if (typeof FCTallyNow === "object" && FCTallyNow.nowSoon) FCTallyNow.nowSoon(); } catch (e){}
   if (cid === S.coId) return doAct("keepNow");
   if (typeof TCloud !== "object" || !TCloud.on()) return toast("Sign in to the firm account to ask the Tally computer.");
   TCloud.rpc("tally_want_update", {p_client: cid}).then(j => toast(j && j.ok ? "The Tally computer is asked to update now; the books here follow in a few minutes." : "No Tally computer is linked to this client yet."),
