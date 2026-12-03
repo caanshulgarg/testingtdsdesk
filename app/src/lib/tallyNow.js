@@ -12,12 +12,14 @@
 //   an answer: only the rows whose book's answer changed are drawn again (nowWatch, the row's own tick); the whole page
 //   only when the answer appears or goes (224 found, or found missing), and once at midnight (India's time) for the
 //   "today HH:MM" words
-const N = { firm: "", v: null, at: 0, busy: false, wait: 0, t: 0, off: false, sig: new Map(), subs: new Map(), redraws: 0, day: "" };
+const N = { firm: "", v: null, at: 0, busy: false, wait: 0, t: 0, off: false, sig: new Map(), subs: new Map(), redraws: 0, day: "", since: new Map() };
 const LIVE_MS = 4000, IDLE_MS = 10000, RETRY_MS = 30000, MISSING_MS = 600000;
 const on = () => typeof TCloud === "object" && TCloud.on && TCloud.on() && TCloud.rpc && typeof Cloud === "object" && !!(Cloud.st && Cloud.st.firm);
 const seen = () => (typeof pollOk !== "function" || pollOk()) && (typeof document !== "object" || document.visibilityState !== "hidden");
 const firmOf = () => { try { const f = Cloud.st.firm; return f && typeof f === "object" ? String(f.id || "") : String(f || ""); } catch (e) { return ""; } };
-const shown = () => typeof document !== "object" || !!document.querySelector("#app [data-tsm-table]");
+// next-fix-masters-bar: also while another place that shows a client's read is on screen (Books › From Tally's masters
+// line, the Ledgers page's status, the header's Tally popover: each marks itself data-tally-now)
+const shown = () => typeof document !== "object" || !!document.querySelector("#app [data-tsm-table], [data-tally-now]");
 const redraw = () => { N.redraws++; if (typeof soonRender === "function") soonRender(); else if (typeof render === "function") render(); };
 const missing = (e) => /PGRST202|Could not find the function|schema cache|does not exist/i.test(String((e && e.message) || e));
 const istDay = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
@@ -48,6 +50,7 @@ function load() {
     if (!(j && j.ok && Array.isArray(j.books))) { N.wait = RETRY_MS; return; }   // (an answer that is not one: kept, asked again)
     const was = !!N.v;
     N.v = { books: j.books, at: j.at }; N.off = false; N.wait = 0;
+    pre(j.books);
     if (!was) { N.sig = new Map(j.books.filter((b) => b && b.book).map((b) => [b.book, JSON.stringify(b)])); redraw(); }
     else tell(j.books);
   }, (e) => {
@@ -55,6 +58,14 @@ function load() {
     if (missing(e)) { const was = !!N.v; N.v = null; N.sig = new Map(); N.off = true; N.wait = MISSING_MS; if (was) redraw(); }
     else N.wait = RETRY_MS;   // (offline, a timeout, the cloud's own error: what was read stays on screen)
   }).finally(() => { N.busy = false; });
+}
+// next-fix-masters-bar: since when (this tab's clock) each book's masters have been read before the ledgers (read 0 of 0:
+// the bridge reading the groups, natures, cost centres and opening bills first), for the words' "3 min so far"
+function pre(books) {
+  const seen = new Set();
+  books.forEach((b) => { const m = b && b.masters; if (!b || !b.book || !m || !m.live || Number(m.read) > 0 || Number(m.of) > 0) return;
+    seen.add(b.book); if (!N.since.has(b.book)) N.since.set(b.book, Date.now()); });
+  Array.from(N.since.keys()).forEach((k) => { if (!seen.has(k)) N.since.delete(k); });
 }
 // the one timer: every second it looks whether a read is due; it stops once the Tally page's table is gone
 function beat() {
@@ -80,7 +91,7 @@ export function nowOf(book) {
 }
 // true while FinCom's cloud answers tally_progress_now for the firm signed in (224 there): the page's one source
 export const nowOn = () => !!N.v && firmOf() === N.firm;
-export function nowForget() { N.v = null; N.at = 0; N.wait = 0; N.off = false; N.sig = new Map(); }
+export function nowForget() { N.v = null; N.at = 0; N.wait = 0; N.off = false; N.sig = new Map(); N.since = new Map(); }
 // a row's own redraw when its book's answer changes (the row's tick); returns the way to stop
 export function nowWatch(book, fn) {
   if (!book || typeof fn !== "function") return () => {};
@@ -90,13 +101,18 @@ export function nowWatch(book, fn) {
 
 // the words and bars, plain (tested in run_tally_progress_always.py)
 const nf = (n) => Number(n || 0).toLocaleString("en-IN");
-// masters being read: {read, of, pct (null: no total known, a moving bar), words}; null when none is being read
+// masters being read: {read, of, pct (null: no total known, a moving bar), words, pre}; null when none is being read.
+// next-fix-masters-bar (staging, 03-Dec-2026: "Starting with the ledgers" for minutes, nothing moving, and the person thought
+// it had stopped): read 0 of 0 is the bridge reading the groups, natures, cost centres and opening bills before the
+// ledgers (bridge-go ledgers.go, a whole read: no count of the ledgers is asked first); said so, with the minutes so far
+export const PRE_WORDS = "Reading groups and opening bills from Tally… ledgers next";
 export function mastersNow(x) {
   const m = x && x.masters;
   if (!m || !m.live) return null;
   const of = Number(m.of) || 0, read = Math.max(0, Math.min(Number(m.read) || 0, of || Infinity));
-  return { read, of, pct: of > 0 ? Math.min(99, Math.round((read * 100) / of)) : null,
-    words: of > 0 ? nf(read) + " of " + nf(of) + " ledgers" : read > 0 ? nf(read) + (read === 1 ? " ledger" : " ledgers") + " so far" : "Starting with the ledgers" };
+  const t = of > 0 || read > 0 ? 0 : N.since.get(x.book) || 0, min = t ? Math.floor((Date.now() - t) / 60000) : 0;
+  return { read, of, pct: of > 0 ? Math.min(99, Math.round((read * 100) / of)) : null, pre: !(of > 0 || read > 0),
+    words: of > 0 ? nf(read) + " of " + nf(of) + " ledgers" : read > 0 ? nf(read) + (read === 1 ? " ledger" : " ledgers") + " so far" : PRE_WORDS + (min >= 1 ? " · " + min + " min so far" : "") };
 }
 // days being brought: {done, all, pct (null: a moving bar), words}; null when none is being read. "12 of 40 days" once
 // at least 3 in 100 are done; before that (a long run's start) a moving bar and the days read today, never a bar stuck

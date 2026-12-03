@@ -41,6 +41,7 @@ import { ownOpen, ownBridge, NO_CO, lookOnce, rescanLocal, checkAll } from "../l
 import { TITLES } from "../lib/connectSteps.js";
 import { PostingWait } from "./StuckJobs.jsx";
 import { noAnswer } from "../lib/readFollow.js";
+import { nowOf, mastersNow, nowWatch } from "../lib/tallyNow.js";   // next-fix-masters-bar: FinCom's cloud's one progress (224)
 // next-split-years (migration 161): a client's earlier-years company (a split Tally) beside its current one
 import { splitOf, isSplitCo, splitLink, splitUnlink, endsGuess, sameGuid, dayWords, checkLine } from "../lib/splitLink.js";   // next-link-follow (migration 146): Update from Tally says at once when no Tally can answer
 // 30-Oct-2026 (the owner): a client's row says the books being brought from Tally (the bar and its time) and what FinCom
@@ -52,6 +53,22 @@ import CheckChanges from "./TallyCheck.jsx";
 // next-tally-linknow: the companies being sent to FinCom and linked now (coKey: true), for the rows' words
 import { errWords, lateWhy, LATE_MS } from "./TallyBtn.jsx";   // next-buttons: the words of a failure, of work not started
 export const SENDING = {};
+// next-fix-masters-bar (staging, 03-Dec-2026: a person pressed Update from Tally and saw no bar while the bridge read the
+// groups and opening bills for minutes before the ledgers; the row then said "Not updated: no answer from Tally in 3
+// minutes" though it was reading): FinCom's cloud's one progress (tally_progress_now, migration 224) is what every place
+// shows while it says the masters are being read, however the read was asked (here, elsewhere, by the bridge itself)
+export const cloudMasters = (cid) => { try { const bk = ledBook(cid); return bk && bk.book ? mastersNow(nowOf(bk.book)) : null; } catch (e) { return null; } };
+// the masters' bar and words from FinCom's cloud, or null when it says none is being read. where: as LedgerBar's
+export function NowBar({ cid, where, name = "" }) {
+  const [, tick] = useState(0), book = (ledBook(cid) || {}).book || "";
+  useEffect(() => (book ? nowWatch(book, () => tick((k) => k + 1)) : undefined), [book]);
+  const cm = cloudMasters(cid);
+  if (!cm) return null;
+  return <div className="tco-sync" data-tco-sync="running" data-tco-now={cm.pre ? "pre" : "ledgers"} data-tco-where={where} role="status">
+    <div className="tco-bar" role="progressbar" aria-label={"Reading " + (name || "the company") + "’s masters from Tally"} aria-busy="true"
+      {...(cm.of > 0 ? { "aria-valuemin": 0, "aria-valuemax": cm.of, "aria-valuenow": cm.read, "data-tco-pct": cm.pct } : {})}><i className={cm.of > 0 ? "det" : ""} style={cm.of > 0 ? { width: Math.max(2, cm.pct) + "%" } : undefined} /></div>
+    <span data-tco-sync-words="">{cm.pre ? cm.words : "Reading ledgers from Tally: " + cm.words}</span></div>;
+}
 
 const SEARCH_AT = 10, POLL_MS = 10000, STUCK_MS = 3 * 60000, PEND_MS = 10 * 60000;
 const canWrite = () => (S.account && S.account.me ? ["owner", "staff"].includes(S.account.me.role) : true);
@@ -565,6 +582,9 @@ export async function syncPoll(cid) {
       x.why = Date.now() - x.at > 30000 && Date.now() - (x.moveAt || x.at) > 30000 ? stallWhy(cid, x.company) : "";
       // the wake brought nothing in 45 seconds through the cloud: the company may not be kept on its computer yet (above)
       if (x.via === "cloud" && !x.upAsked && !x.prog && Date.now() - x.at > UP_MS) await askUpdate(x);
+      // (next-fix-masters-bar: FinCom's cloud says the masters are being read, the bridge telling it every ~20 s: moving,
+      // never stuck nor a reason why not; the read's own done ends it)
+      if (cloudMasters(cid)) { x.moveAt = Date.now(); x.why = ""; }
       if (Date.now() - (x.moveAt || x.at) > STUCK_MS) x.late = true;
     }
   } finally { polling[cid] = false; soonDraw(); }   // next-speed-redraw: each look of the read, with the background's drawing
@@ -673,12 +693,19 @@ function LaterLine({ cid }) {
 export function LedgerBar({ cid, where = "row", company = "" }) {
   const [, tick] = useState(0);
   const x = readOf(cid, company), running = !!(x && !x.end && !x.err && !x.late);
+  // next-fix-masters-bar: drawn again when FinCom's cloud's progress of this book changes (a read asked anywhere)
+  const nowBook = (ledBook(cid) || {}).book || "";
+  useEffect(() => (nowBook ? nowWatch(nowBook, () => tick((n) => n + 1)) : undefined), [nowBook]);
   useEffect(() => { if (!running) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [running]);
   useEffect(() => { if (!running) return; const t = setInterval(() => syncPoll(cid), POLL_MS); return () => clearInterval(t); }, [running, x && x.at]);
   const co = S.companies && S.companies[cid], n = Math.max(ledgersOf(cid), (x && x.led) || 0), led = ledgersHeld(cid);
   const name = (x && x.company) || company || (typeof TCloud === "object" && TCloud.companyOf ? TCloud.companyOf(cid) : "") || (co && (co.tallyName || co.name)) || "";
   const done = (ln, at) => <p className="tco-sync ok" data-tco-sync="done" data-tco-where={where} role="status">{(ln > 0 ? nOf(ln, "ledger", "ledgers") : "Ledgers") + " from Tally ✓" + (at ? " · " + hm(at) : "")}</p>;
-  if (x && x.end) return <>{done(x.led > 0 ? x.led : n, x.ledAt)}{where !== "row" && <LaterLine cid={cid} />}</>;
+  // next-fix-masters-bar: FinCom's cloud says the masters are being read (this press's read, or one asked elsewhere or by
+  // the bridge itself): its bar and words, unless this press's own count says more
+  const tag = where === "row" ? null : <span hidden data-tally-now="" />;
+  if (cloudMasters(cid) && !(running && x.prog && Number(x.prog.read) > 0)) return <>{tag}<NowBar cid={cid} where={where} name={co && co.name} /></>;
+  if (x && x.end) return <>{tag}{done(x.led > 0 ? x.led : n, x.ledAt)}{where !== "row" && <LaterLine cid={cid} />}</>;
   const stuck = x && (x.err || x.late || (running && x.why));
   // next-tally-basics: on Books › From Tally this login's step is said by its title only (its words name the login and
   // its port: the Tally page's steps say them), with the way to the steps
@@ -698,9 +725,9 @@ export function LedgerBar({ cid, where = "row", company = "" }) {
         : "Reading ledgers from Tally…" + (rd > 0 ? " " + rd.toLocaleString("en-IN") + " so far" : "")}
         {x.via === "cloud" && !of && !rd ? <span className="note">{" · the Tally computer picks it up within a minute"}</span> : null}</span>
       {!led && where !== "books" && <Masters cid={cid} />}</div>; }
-  if (where === "books" && led) { const bk = ledBook(cid) || {}; return <>{done(n, bk.ledgersAt ? Date.parse(bk.ledgersAt) : 0)}<LaterLine cid={cid} /></>; }
-  if (where === "ledgers") return <LaterLine cid={cid} />;
-  return null;
+  if (where === "books" && led) { const bk = ledBook(cid) || {}; return <>{tag}{done(n, bk.ledgersAt ? Date.parse(bk.ledgersAt) : 0)}<LaterLine cid={cid} /></>; }
+  if (where === "ledgers") return <>{tag}<LaterLine cid={cid} /></>;
+  return tag;
 }
 const hm = (ms) => { const t = typeof tallyHm === "function" ? tallyHm(ms) : ""; return String(t || "").replace(/\s*IST$/, ""); };
 
@@ -832,6 +859,7 @@ export const runBusy = (cid) => !!PRESS[cid] || !!(MR[cid] && MR[cid].asking);
 export function runSettle(cid, company, done) {
   const m = MR[cid], x = SYNC()[cid];
   if (!m || m.say || !x || x.at !== m.at) return;
+  if (!x.end && cloudMasters(cid)) return;   // (next-fix-masters-bar: being read: no result yet)
   if (x.err || x.late) { const w = x.err || x.why || stallWhy(cid, company) || "no answer from Tally in 3 minutes";
     // (this login's step: its title only here, never its words, which name the login and its port)
     m.say = "Not updated: " + (stepOf(w) ? stepTitle(stepOf(w)) : w); done(); return; }
@@ -852,6 +880,9 @@ export function runWords(cid, company) {
   if (m.fail) return { phase: "why", text: "Not updated: " + m.fail };
   if (!x || x.at !== m.at) return null;   // (that read is gone, or another one started: nothing of it to say)
   if (m.say) return { phase: m.ok ? "done" : "why", text: m.say };
+  // next-fix-masters-bar: FinCom's cloud says the masters are being read: its words, never "Not started" or a wait
+  const cm = !x.end ? cloudMasters(cid) : null;
+  if (cm) return { phase: "reading", text: cm.pre ? cm.words : "Reading ledgers: " + cm.words };
   // next-link-follow: no bridge with the company open, and the linked computer offline or the company open nowhere: said
   // at once (3 s after the press, a beat's chance to arrive), not after a silent wait
   if (!x.end && !(x.prog && Number(x.prog.read) > 0) && Date.now() - m.at > 3000) { const na = noAnswer(company || x.company); if (na) return { phase: "why", text: "Not updated. " + na }; }
@@ -880,6 +911,10 @@ export function MastersLine({ cid }) {
   const link = typeof tallyLinkOf === "function" && co ? tallyLinkOf(co) || {} : {}, company = link.company || (TCloud.companyOf ? TCloud.companyOf(cid) : "") || "";
   const x = readOf(cid, company), running = !!(x && !x.end && !x.err && !x.late), m = MR[cid];
   const bk = ledBook(cid) || {}, n = Math.max(ledgersOf(cid), (x && x.led > 0 && x.led) || 0), g = (GRP[cid] || {}).n;
+  // next-fix-masters-bar: FinCom's cloud's progress of this book (Update from Tally pressed on this page's status line, on
+  // the Tally page, the Tally icon, or the bridge's own read): this line drawn again when it changes; its bar below
+  useEffect(() => (bk.book ? nowWatch(bk.book, () => tick((k) => k + 1)) : undefined), [bk.book]);
+  const cm = cloudMasters(cid);
   useEffect(() => { let on = true; Promise.all([cloudLedgerCount(cid).catch(() => null), groupCount(cid).catch(() => null)]).then(() => { if (on) tick((k) => k + 1); }); return () => { on = false; }; }, [cid, bk.book, bk.ledgersAt]);
   // the result once this Update from Tally's read is done (counts read again, the rounds since the press)
   useEffect(() => { runSettle(cid, company, () => tick((k) => k + 1)); });
@@ -902,7 +937,7 @@ export function MastersLine({ cid }) {
   const devId = (coRows(company).find((r) => r.device_id) || {}).device_id || "";
   const step = c0 && c0.n <= 3 && typeof globalThis.FCOwnOrNone === "function" && globalThis.FCOwnOrNone(devId) ? c0 : null;
   const again = () => { setCk(true); setSaid(""); checkAll().then(setSaid).finally(() => setCk(false)); };
-  return <div className="tco-masters-line" data-masters="" data-masters-n={n || 0} data-masters-g={g == null ? "" : g}>
+  return <div className="tco-masters-line" data-masters="" data-masters-n={n || 0} data-masters-g={g == null ? "" : g} data-tally-now="">
     {/* the client's Tally section: this login's Connect Tally step not done, with the steps' Check again (nothing to do next time: it reconnects by itself) */}
     {step && <p className="note bad" data-masters-step={step.n} style={{ margin: "0 0 4px" }}>{"Step " + step.n + " of 6: " + step.title + " — not done. "}
       <button type="button" className="linkbtn" data-masters-recheck="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>{" · "}
@@ -910,12 +945,12 @@ export function MastersLine({ cid }) {
     {/* (the step line may go while it checks: "Checking…" and the words stay here) */}
     {(said || ck) && <p className="note" data-checked="" role="status" style={{ margin: "0 0 4px" }}>{ck ? "Checking…" : said}</p>}
     <p style={{ margin: "0 0 4px" }}><b data-masters-head="">{head}</b>{" "}<span className="note" data-masters-auto="">{"(" + AUTO_WORDS + (lt ? "; last checked " + lt : "") + ")"}</span>{" "}
-      {may && <button type="button" className="btn small" data-masters-update="" disabled={running || pressing} onClick={press}>{running || pressing ? "Updating…" : "Update from Tally"}</button>}</p>
+      {may && <button type="button" className="btn small" data-masters-update="" disabled={running || pressing || !!cm} onClick={press}>{running || pressing || cm ? "Updating…" : "Update from Tally"}</button>}</p>
     {/* next-fix-stuck-jobs: a posting this computer's bridge holds, beside Update from Tally (only where that bridge answers) */}
     <PostingWait beat={(() => { try { return (ownBridge() || {}).beat || null; } catch (e) { return null; } })()} hook="masters" />
-    {m && m.say && x && x.at === m.at ? <><p className={"note" + (m.ok ? " ok" : " bad")} data-masters-result={m.ok ? "ok" : "why"} role="status" style={{ margin: "0 0 4px" }}>{m.say}</p><LaterLine cid={cid} /></>
-      : <>{rw && rw.phase !== "done" && rw.phase !== "why" && <p className={"note" + (rw.phase === "waiting" ? " bad" : "")} data-masters-progress={rw.phase} role="status" style={{ margin: "0 0 4px" }}>{rw.text}</p>}
-        {x ? <LedgerBar cid={cid} where="books" company={company} /> : <LaterLine cid={cid} />}</>}
+    {m && m.say && x && x.at === m.at && !cm ? <><p className={"note" + (m.ok ? " ok" : " bad")} data-masters-result={m.ok ? "ok" : "why"} role="status" style={{ margin: "0 0 4px" }}>{m.say}</p><LaterLine cid={cid} /></>
+      : <>{rw && !cm && rw.phase !== "done" && rw.phase !== "why" && <p className={"note" + (rw.phase === "waiting" ? " bad" : "")} data-masters-progress={rw.phase} role="status" style={{ margin: "0 0 4px" }}>{rw.text}</p>}
+        {x || cm ? <LedgerBar cid={cid} where="books" company={company} /> : <LaterLine cid={cid} />}</>}
     {/* (the masters XML: the drop of Bring in from Tally, below on this page; not a second uploader here) */}
     {!held && <p className="note" data-masters-file="" style={{ margin: "0 0 4px" }}>Or export List of Accounts from Tally as XML (Alt+E) and drop it in Bring in from Tally, below.</p>}
   </div>;

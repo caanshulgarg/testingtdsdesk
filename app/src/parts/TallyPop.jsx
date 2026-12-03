@@ -17,7 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import "../../../src/js/98-link-record.js";
 import "./LinkStatus.jsx";
 import { tallyDevs, mayLink, tallyCoState } from "../lib/tallyState.js";
-import { companyRows, linkTo, baseKey, askFirst, holdsWords } from "./TallyCompanies.jsx";
+import { companyRows, linkTo, baseKey, askFirst, holdsWords, NowBar } from "./TallyCompanies.jsx";   // next-fix-masters-bar: NowBar
 import { goTallyRow } from "./TallyChip.jsx";
 import { goTallyPage } from "./HomeLink.jsx";
 import { staleWords } from "./TallyLine.jsx";
@@ -150,7 +150,8 @@ export default function TallyPop({ co, nOpen, close, back }) {
     catch (e) { setMsg({ ok: false, text: errWords(e) }); }
     finally { stop(); on.current = false; setBusy(false); }
   };
-  return <div className="tally-pop" role="dialog" aria-label={"Tally: " + s.word} data-tally-pop={s.icon} ref={ref}
+  // (next-fix-masters-bar: data-tally-now: FinCom's cloud's progress read while this is open; its bar under the answer)
+  return <div className="tally-pop" role="dialog" aria-label={"Tally: " + s.word} data-tally-pop={s.icon} ref={ref} data-tally-now=""
     onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); if (back) back(); } }}>
     <p className="tally-pop-head"><span className={"tsign-dot " + TONE[s.icon]} aria-hidden="true" /><b data-tally-pop-word="">{s.word}</b></p>
     {line && <p className="tally-pop-line" data-tally-pop-line="">{line}</p>}
@@ -166,6 +167,8 @@ export default function TallyPop({ co, nOpen, close, back }) {
         onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}</p>}
     {busy && <p className="note" data-tally-pop-busy="">{busy === true ? "Working…" : busy}</p>}
     {msg && <p className={"note tally-pop-msg" + (msg.ok ? "" : " bad")} data-tally-pop-msg="" role="status">{msg.text}</p>}
+    {/* next-fix-masters-bar: the client's masters being read (asked here, elsewhere, or by the bridge itself): the bar and what is read now */}
+    {co && <NowBar cid={co.id} where="pop" name={co.name} />}
     {stale && <p className="note books-stale" data-books-stale="">{stale}</p>}
     {/* Task D (the owner, 28-Oct-2026: "No suggestion to add clients"): no count of companies not linked */}
     <p className="tally-pop-foot"><button type="button" className="linkbtn" data-tally-pop-page="" onClick={() => { close(); if (co) goTallyRow(co.id, s.cause === "two" ? TWO : ["entries", "stopped", "paused"].includes(s.cause) ? ACTIVITY : undefined); else goTallyPage(); }}>Open Tally page</button></p>

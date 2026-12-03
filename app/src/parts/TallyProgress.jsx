@@ -171,7 +171,7 @@ function mastersNow0(cid, company) {
   // next-tally-progress-always (the owner: "no progress bar shows at all"): FinCom's cloud says the masters are being read
   // (by any way: pressed here or anywhere, the bridge's own check or nightly run, Import ledgers): reading, with its bar
   const nw = mastersNow(nowOf(bk.book));
-  if (nw) return Object.assign(base, { st: "reading", live: true, read: nw.read, of: nw.of, pct: nw.pct == null ? 0 : nw.pct, words: nw.words });
+  if (nw) return Object.assign(base, { st: "reading", live: true, pre: nw.pre, read: nw.read, of: nw.of, pct: nw.pct == null ? 0 : nw.pct, words: nw.words });
   if (running) {
     // (next-fix-mastersread: the bridge's own count in FinCom's cloud, when the press has none yet: reading, not waiting)
     const lq = read > 0 ? null : cloudProg(cid, company);
@@ -282,7 +282,9 @@ export function MastersCell({ row }) {
   // next-fix-mastersread (item 9): one of four plain states. Up to date: checked today HH:MM, or not checked today and why
   if (m.st === "done" && m.n !== 0) { head = "✓ Up to date"; cls = " ok"; sub = countWords(m.n, m.g); sub2 = m.checked || m.readLine || (m.at ? "Updated " + whenIn(m.at) : ""); }
   // (the groups only once FinCom holds this client's masters: a first read has no count yet, never "0 groups")
-  else if (m.st === "reading") { head = "Reading from Tally now"; cls = " read"; sub = (m.of > 0 || m.read > 0 || /^Reading/.test(m.words) ? readingWords(m.read, m.of) : m.words) + (m.held && m.g != null ? " · " + nf(m.g) + (m.g === 1 ? " group" : " groups") : ""); }
+  // (next-fix-masters-bar: nothing counted yet: the words as they are, the cloud's "Reading groups and opening bills from
+  // Tally… ledgers next" or the press's "Reading…"; was "0 ledgers so far" for words that began with "Reading")
+  else if (m.st === "reading") { head = "Reading from Tally now"; cls = " read"; sub = (m.of > 0 || m.read > 0 ? readingWords(m.read, m.of) : m.words) + (m.held && m.g != null && !m.pre ? " · " + nf(m.g) + (m.g === 1 ? " group" : " groups") : ""); }
   else if (m.st === "waiting") { head = "Waiting:"; cls = " warn"; sub = m.words.replace(/^Waiting:\s*/, ""); }
   // (Not read: Tally's own words under it, two lines at most; the whole of it on hover)
   else if (m.st === "why") { head = "Not read:"; cls = " bad"; sub = m.words.replace(/^Not (done|read):\s*/, ""); }

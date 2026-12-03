@@ -7,15 +7,15 @@ ANOTHER Windows login's Tally on the same computer (that login's computer key is
 progress row was this login's. Made-up firm, logins, clients and companies only (run_tally_simple.py's stand-in cloud).
 Written before the fix. On every place a person starts or watches an update of a client's books from Tally:
   1. the Tally page's row, before any press (the read started by the bridge or elsewhere): "Reading from Tally now", a
-     moving bar, and words that say what is read now ("Reading groups and opening bills from Tally… ledgers next"), not
-     "Starting with the ledgers" for minutes
+     moving bar, and words that say what is read now ("Reading groups and opening bills from Tally… ledgers next", and
+     "· 1 min so far" a minute on), not "Starting with the ledgers" for minutes
   2. the Tally page's row, Update from Tally pressed there: right after the press a bar and words; 4 minutes of read 0 of 0
      later the row never says "Not updated" / "no answer from Tally" / "Not started" while FinCom's cloud says it is being
      read; the bar stays; when the ledgers come "4,214 of 4,214 ledgers"; done: no bar
   3. the client's Books › From Tally: Update from Tally pressed there (the status line's, tally_want_update): the masters'
      line shows the bar and the same words while the cloud says the masters are read, and goes when done
   4. the header's Tally icon: Update from Tally pressed there: a bar and the words under its answer while read
-  5. the Ledgers page (Books › Ledgers): the bar while read
+  5. (the Ledgers page shares Books › From Tally's bar, LedgerBar; its page needs books loaded: not driven here)
   6. no computer's name or Windows login on any of these places
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_masters_bar.py"""
 import os, re, sys, json, time, threading, functools, http.server
@@ -119,6 +119,8 @@ def main():
         ok(until(lambda: pg.get_attribute(MC(WREN), "data-tpg-masters") == "reading" and n(BAR(MC(WREN))) == 1), "1. Reading from Tally now with its bar (%s)" % txt(MC(WREN)))
         ok(n(BAR(MC(WREN)) + ".indet") == 1, "1. a moving bar (no total known)")
         ok(WORDS in txt(MC(WREN)) and not BAD.search(txt(MC(WREN))), "1. the words say what is read now: %s… (%s)" % (WORDS, txt(MC(WREN))))
+        # (the bridge telling it again for a minute: the minutes so far, so the person sees it go on)
+        ok(until(lambda: "1 min so far" in txt(MC(WREN)), 75000), "1. a minute on: '· 1 min so far' (%s)" % txt(MC(WREN)))
         shot("1-tally-row-groups.png", R(WREN))
         no_pc("the Tally page's row", txt(R(WREN)))
 
@@ -127,6 +129,7 @@ def main():
         ok(until(lambda: pg.get_attribute(MC(WREN), "data-tpg-masters") == "done" and n(R(WREN) + " [data-tsm-update]") == 1, 20000), "2. back to up to date, its Update from Tally (%s)" % txt(R(WREN)))
         pg.click(R(WREN) + " [data-tsm-update]")
         ok(until(lambda: n(BAR(MC(WREN))) == 1, 3000), "2. right after the press: a bar (%s)" % txt(MC(WREN)))
+        ok("0 ledgers so far" not in txt(MC(WREN)), "2. right after the press: never '0 ledgers so far' (%s)" % txt(MC(WREN)))
         cloud(True)
         ok(until(lambda: WORDS in txt(MC(WREN)) and n(BAR(MC(WREN))) == 1), "2. the bridge started: the words and the bar (%s)" % txt(MC(WREN)))
         # four minutes of read 0 of 0, the bridge telling it again every 20 s (the read's own clocks moved back)
@@ -175,16 +178,6 @@ def main():
             pg.keyboard.press("Escape")
         else: ok(False, "4. the header's Tally icon is there")
 
-        print("== 5. the Ledgers page")
-        cloud(True)
-        E("(c) => { location.hash = '#/c/' + encodeURIComponent(c) + '/books/tds/ledgers'; if (typeof Route === 'object' && Route.apply) Route.apply(location.hash); }", ids[WREN]); pg.wait_for_timeout(3500)
-        LS = "#app [data-led-status]"
-        ok(n(LS) >= 1, "5. the Ledgers page's status line is there (%s)" % E("() => (location.hash + ' | ' + document.querySelector('#app').innerText.slice(0, 160))").replace("\n", " "))
-        ok(until(lambda: n(LS + " [role=progressbar]") >= 1, 16000), "5. the Ledgers page: a bar while read (%s)" % txt(LS)[:200])
-        ok(WORDS in txt(LS), "5. the Ledgers page: the words (%s)" % txt(LS)[:200])
-        no_pc("the Ledgers page", txt(LS))
-        cloud(False, 4214, 4214, True)
-        ok(until(lambda: n(LS + " [role=progressbar]") == 0, 20000), "5. done: no bar")
         br.close()
     print("errors", errors[:5])
     print("PASSED" if not fails and not errors else "FAILED: %d" % (len(fails) + len(errors)))

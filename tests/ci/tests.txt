@@ -721,3 +721,7 @@ run_freeze_speed5.py                  900  TDSDESK_SITE=../app/dist-test
 # (supplierTallyIndex); the Tally page after a live beat: the open companies, wait words and this login's bridge once a
 # drawing, the link record's names of a list matched once (LinkRec.sameIn); the same suppliers, answers and table
 run_freeze_speed6.py                  900  TDSDESK_SITE=../app/dist-test
+# next-fix-masters-bar (03-Dec-2026): the bridge reading groups and opening bills before the ledgers (read 0 of 0 for
+# minutes, another login's Tally with the same company): a bar and plain words on the Tally page's row, Books › From Tally
+# and the Tally icon; never "Not updated: no answer from Tally" while FinCom's cloud says it is read
+run_masters_bar.py                    420  TDSDESK_SITE=../app/dist-test
