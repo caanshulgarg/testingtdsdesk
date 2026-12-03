@@ -137,7 +137,7 @@ with sync_playwright() as p:
     print("2. the menu")
     ctx, pg = page(br, nl=True)
     side = pg.evaluate(SIDE)
-    ok(side[:7] == ["Home", "Bank", "Purchase", "Sales", "GST · TDS · ITR", "Books", "Tally"], "a client's 7 items (%s)" % side)
+    ok(side[:8] == ["Home", "Bank", "Purchase", "Sales", "Payroll", "GST · TDS · ITR", "Books", "Tally"], "a client's 8 items, Payroll after Sales (%s)" % side)
     ok(side[7:] == ["Client settings", "All clients", "Help"], "then Client settings, All clients, Help (%s)" % side[7:])
     ok(pg.locator("[data-bank-rail]").count() == 0, "no bank rail: the one menu everywhere")
     go(pg, "goClient('books:gst')", 2000)

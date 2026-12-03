@@ -9,6 +9,7 @@ check and make new as default". Offline, made-up data, on the React build (app/d
   5. Payroll in the new look: the client menu has Payroll after Sales, lit on the payroll page, no row of Books' or
      Returns' tabs over it; the months kept (the payroll entries) are shown and on top, Open shows the employees' rows;
      the same as in the classic look; on a phone, More lists Payroll;
+     search (Ctrl+K) finds it;
   6. the audit of the old menu: FinCom Books (books:fb) is in Books' row of pages, lit when open; Integrations is in the
      firm menu when signed in, as in the classic look.
 TDSDESK_SHOTS=<dir> keeps screenshots (deviceScaleFactor 2). NLD_PORT (8977)."""
@@ -148,6 +149,10 @@ with sync_playwright() as p:
     shot(pg, "1-newlook-client-menu-payroll")
     new = payroll(pg, "new look")
     ok(new["tabs"] == 0, "new look: no row of Books' or Returns' tabs over Payroll")
+    pg.keyboard.press("Control+k"); pg.wait_for_timeout(300); pg.fill("[data-nl-q]", "payroll"); pg.wait_for_timeout(300)
+    res = pg.evaluate("() => [...document.querySelectorAll('[data-nl-result=Pages]')].map((e) => e.innerText.trim())")
+    ok(any(r.startswith("Payroll · Sample Traders") for r in res), "search (Ctrl+K) finds the Payroll page (%s)" % res)
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
     pg.evaluate("() => window.scrollTo(0, 0)"); pg.wait_for_timeout(300)
     shot(pg, "2-newlook-payroll-page")
     print("6. FinCom Books in Books' row; Integrations in the firm menu when signed in")

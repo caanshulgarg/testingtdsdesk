@@ -721,3 +721,7 @@ run_freeze_speed5.py                  900  TDSDESK_SITE=../app/dist-test
 # (supplierTallyIndex); the Tally page after a live beat: the open companies, wait words and this login's bridge once a
 # drawing, the link record's names of a list matched once (LinkRec.sameIn); the same suppliers, answers and table
 run_freeze_speed6.py                  900  TDSDESK_SITE=../app/dist-test
+# next-fix-newlook-default (03-Dec-2026; the owner: "in the new look, I can not see payroll entries .. make new as default"):
+# the new look on for a person who never chose (navigator.webdriver made false), "off" kept, the switch; Payroll, FinCom
+# Books and Integrations in the new menu, the payroll page's months and employees shown as in the classic look
+run_newlook_default.py                300  TDSDESK_SITE=../app/dist-test

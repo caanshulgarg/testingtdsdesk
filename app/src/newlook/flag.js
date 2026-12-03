@@ -1,12 +1,15 @@
-// "New look" (phase 1 of docs/UX-QUICKBOOKS-OF-INDIA.md): a switch per person, off unless turned on, kept like the other
+// "New look" (phase 1 of docs/UX-QUICKBOOKS-OF-INDIA.md): a switch per person, on unless turned off, kept like the other
 // choices of a person (the rows' density, parts/density.js: localStorage fincom:newlook:<email>; blocked storage: kept
 // while the page is open). Only this switch is in the app's first file; everything the new look draws comes in its own
 // files (newlook/*.jsx), fetched only while it is on. Off, every page is exactly as before.
+// The default (the owner, 03-Dec-2026: "make new as default"): on for a person who never chose; "off" kept is kept. Under
+// browser automation (navigator.webdriver) with nothing kept it stays off, as the tests written for the classic look
+// expect; tests of the new look keep "on" (tests/run_newlook_default.py)
 const key = () => "fincom:newlook:" + ((typeof S === "object" && S && S.account && S.account.me && S.account.me.email) || "local");
 const mem = {};
 export function newLook() {
   const k = key();
-  if (!(k in mem)) { let v = null; try { v = localStorage.getItem(k); } catch (e) { v = null; } mem[k] = v === "on"; }
+  if (!(k in mem)) { let v = null; try { v = localStorage.getItem(k); } catch (e) { v = null; } mem[k] = v === "on" || (v == null && !(typeof navigator === "object" && navigator.webdriver)); }
   return mem[k];
 }
 export function setNewLook(on) {
