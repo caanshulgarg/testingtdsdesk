@@ -17,7 +17,8 @@ running app (made-up client, made-up books: tests/fixtures/books, and made-up ba
   13. TDS deductor details: "Branch / division" fits its box; no red before an attempt (a field left, or Validate & file);
   14. Bank lines: the actions (Split, Rule, Undo) have room, never cut; Purchase > review: "No TDS", not "Not covered by 1";
    B. the Tally icon's hover card: no computer name or Windows login; the Tally page's "Computers that send Tally's
-      books": "This computer" / "Computer 2", and another person's login as "another login".
+      books" (and Tally > Settings' "Computers that send"): "This computer" / "Computer 2", another person's login as
+      "another login".
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_1.py   (SHOTS=<dir> SHOT_TAG=<before|after>:
 screenshots at deviceScaleFactor 2)."""
 import os, re, sys, json, threading, functools, http.server
@@ -235,6 +236,11 @@ def main():
         pcs = txt("[data-nl-this]")
         ok("NWS999" not in pcs and "PC7" not in pcs and "ravi" not in pcs, "B(ii). the computers table: %s" % pcs[-300:])
         shot("B-tally-computers", "[data-nl-this]")
+        E("() => { S.tallyTab = 'settings'; TCloud.pane.devices = window.__devs || TCloud.pane.devices; render(); }"); pg.wait_for_timeout(1500)
+        E("(d) => { TCloud.pane.devices = d; TCloud.pane.err = ''; render(); }", E(DEVS)); pg.wait_for_timeout(800)
+        sets = E("() => { const h = [...document.querySelectorAll('.pane h3')].find(x => /Computers that send/.test(x.innerText)); return h ? h.parentElement.innerText.replace(/\\s+/g, ' ') : ''; }")
+        ok(sets and "NWS999" not in sets and "PC7" not in sets and "ravi" not in sets and "asha" not in sets and "Computer 2" in sets, "B(iii). Tally > Settings, Computers that send: %s" % sets[:200])
+        shot("B-tally-settings-computers", ".nl-tally-set")
         E("() => FCNewLook.set(false)")
         br.close()
 

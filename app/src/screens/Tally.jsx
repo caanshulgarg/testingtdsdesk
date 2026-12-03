@@ -1162,6 +1162,10 @@ export function CloudBooks() {
   if (!p.err) TCloud.paneTick();
   const cos = Object.values(S.companies || {}).filter((c) => !c.deleted).sort((a, c) => a.name.localeCompare(c.name));
   const dv = (p.devices || []).filter((d) => !d.revoked), cl = p.companies || [];
+  // the owner's standing rule (next-fix-basics-1): no computer's name or Windows login here (only Help & support shows
+  // them): this browser's computer is "This computer", the others "Computer 2", "Computer 3"
+  let mine = ""; try { const o = ownRows(TCloud.bridgesHeard ? TCloud.bridgesHeard() : [])[0]; mine = o ? o.device.id : ""; } catch (e) { mine = ""; }
+  const others = dv.filter((d) => d.id !== mine), pcWord = (d) => (d.id === mine ? "This computer" : "Computer " + (others.indexOf(d) + 2));
   return <>
     <div className="pane"><h2>Books in FinCom’s cloud <TallyPill /></h2><p className="note" style={{ margin: "0 0 12px" }}>The bridge on each connected computer sends the books of the Tally companies it keeps in step. Then Look up, Reports and the books open on any computer or phone, even with Tally closed, and a trial balance or ledger for any date comes back in a moment. Kept in India, for your firm only.</p>
       {p.err && <p className="note bad"><Msg text={p.err} /></p>}{p.busy && <p className="note">{p.busy}</p>}
@@ -1171,9 +1175,9 @@ export function CloudBooks() {
         empty="None yet. Open FinCom on the computer with Tally, signed in to the firm, and it connects by itself within a minute."
         cols={[
           { k: "at", role: "date", label: "Last heard from", v: (d) => d.last_seen || "", cell: (d) => when(d.last_seen) },
-          { k: "pc", role: "party", label: "Computer", v: (d) => d.name || "", cell: (d) => <>{d.name}{(d.info || {}).computer && <div className="nr">{d.info.computer + (d.info.user ? " · " + d.info.user : "")}</div>}</> },
+          { k: "pc", role: "party", label: "Computer", v: pcWord, cell: pcWord },
           { k: "ver", label: "Bridge", v: (d) => d.version || "", cell: (d) => d.version || "—" },
-          { k: "ac", role: "act", cls: "n", cell: (d) => <button className="btn small" onClick={() => TCloud.revoke(d.id, d.name)}>Remove</button> },
+          { k: "ac", role: "act", cls: "n", cell: (d) => <button className="btn small" onClick={() => TCloud.revoke(d.id, pcWord(d))}>Remove</button> },
         ]} /></div>
     <div className="pane"><p className="note" data-cloud-companies-go="" style={{ margin: 0 }}>Which client each Tally company is, and adding or linking one: the Tally page’s Companies in Tally (the one place). <button className="linkbtn" data-open-connect="4" onClick={() => openConnectTally(4, "")}>Open Companies in Tally</button></p></div>
   </>;
