@@ -12,8 +12,15 @@ check and make new as default". Offline, made-up data, on the React build (app/d
      search (Ctrl+K) finds it;
   6. the audit of the old menu: FinCom Books (books:fb) is in Books' row of pages, lit when open; Integrations is in the
      firm menu when signed in, as in the classic look.
+  7. the review of 03-Dec-2026 (F1, F2): signed in, the account (my_account) comes after the first frames. "off" kept for
+     the person: the new look is never drawn, not even for a frame; the menu is not folded to icons; a settings deep link
+     (#/settings/autopost) survives; the same with "off" kept under the account's own casing (before); switched off before
+     the account came: still off once it comes, and after a reload. The cloud is never reached (every request refused);
+  8. signed out: Integrations neither in the new firm menu nor in search; signed in: in both;
+  9. the review's F3: the new look's Bank, a client with no statement: the Statements tab offers More: Bank settings and
+     Restore a deleted statement (when one was deleted), as the classic empty page does.
 TDSDESK_SHOTS=<dir> keeps screenshots (deviceScaleFactor 2). NLD_PORT (8977)."""
-import os, json, subprocess, threading, functools, http.server
+import os, re, json, subprocess, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,12 +71,32 @@ def page(br, w=1440, h=900, init=(), phone=False):
     ctx = br.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, is_mobile=phone, has_touch=phone)
     for s in init: ctx.add_init_script(s)
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
-    pg.goto(URL); pg.wait_for_timeout(2000); pg.evaluate(OPEN); pg.wait_for_timeout(900)
+    pg.goto(URL); pg.evaluate(OPEN); drawn(pg)
     return ctx, pg
-def seed(pg): pg.evaluate(SEED, BOOKS); pg.wait_for_timeout(1500)
+# the app drawn: the menu's items there (instead of a fixed wait)
+def drawn(pg, sel="#side .side-link[data-side]"): pg.wait_for_selector(sel, timeout=30000); pg.wait_for_timeout(200)
+def seed(pg): pg.evaluate(SEED, BOOKS); pg.wait_for_function("() => document.querySelector(\"#side .side-link[data-side='Bank']\")", timeout=30000); pg.wait_for_timeout(300)
 def shot(pg, name):
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, name + ".png"))
-def reopen(pg): pg.reload(); pg.wait_for_timeout(2000); pg.evaluate(OPEN); pg.wait_for_timeout(900)
+def reopen(pg): pg.reload(); pg.evaluate(OPEN); drawn(pg)
+
+# signed in (a made-up sign-in kept in this browser, as Cloud.signIn keeps it), the account not come yet: every request
+# to the cloud refused, so S.account comes only when the test sets it. NL_SEEN: whether the new look was drawn at all
+EMAIL = "made.up@example.test"
+SESS = "try { localStorage.setItem('tdsdesk-test:cloudsess', JSON.stringify({access_token: 'zz-made-up', refresh_token: 'zz', at: Date.now(), expires_in: 3600, email: '%s', user_id: 'u-zz'})); } catch (e) {}"
+NL_SEEN = """(() => { window.__nlSeen = 0; new MutationObserver(() => { if (document.documentElement.classList.contains('nl')) window.__nlSeen++; })
+  .observe(document, {attributes: true, subtree: true, attributeFilter: ['class']}); })();"""
+ACCOUNT = "(e) => { S.account = {me: {email: e, role: 'owner', name: 'Made-up Person'}, firm: {name: 'Sample & Co'}}; render(); }"
+def signed(br, w=1280, init=(), hash_=""):
+    ctx = br.new_context(viewport={"width": w, "height": 860}, device_scale_factor=2)
+    ctx.route(re.compile(r"^https?://(?!localhost[:/])"), lambda r: r.abort("connectionrefused"))
+    for sc in [WD_OFF, NL_SEEN] + list(init): ctx.add_init_script(sc)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    pg.goto(URL + hash_)
+    pg.wait_for_function("() => typeof S === 'object' && S && S.firm && document.querySelector('#app') && document.querySelector('#app').children.length", timeout=30000)
+    pg.wait_for_timeout(600)
+    return ctx, pg
+FOLDED = "() => !!document.querySelector('#side.side-folded')"
 
 def payroll(pg, look):
     """the payroll page from the menu; what it shows"""
@@ -186,6 +213,80 @@ with sync_playwright() as p:
         ok(pg.locator("[data-payroll]").count() == 1 and pg.locator("[data-kept]").count() == 2, "Payroll opens from More, its months shown")
         ok(pg.evaluate("() => document.scrollingElement.scrollWidth <= innerWidth + 1"), "no sideways scroll")
     shot(pg, "4-newlook-phone-payroll")
+    ctx.close()
+    print("7. signed in, the account comes later (the review's F1, F2)")
+    off = "try { localStorage.setItem('fincom:newlook:%s', 'off'); } catch (e) {}"
+    ctx, pg = signed(br, init=[SESS % EMAIL, off % EMAIL], hash_="#/settings/autopost")
+    ok(pg.evaluate("() => Cloud.on() && !S.account"), "signed in, the account not come yet")
+    ok(not pg.evaluate(NL) and pg.evaluate("() => window.__nlSeen") == 0, "\"off\" kept: the new look never drawn before the account (%s frames)" % pg.evaluate("() => window.__nlSeen"))
+    ok(pg.evaluate("() => S.homeTab === 'rules' && S.settingsTab === 'autopost'"), "the deep link #/settings/autopost kept (%s)" % pg.evaluate("() => [S.homeTab, S.settingsTab, location.hash]"))
+    pg.evaluate(ACCOUNT, EMAIL); pg.wait_for_timeout(500)
+    ok(not pg.evaluate(NL) and pg.evaluate("() => window.__nlSeen") == 0, "the account come: still the classic look, never the new one")
+    ok(not pg.evaluate(FOLDED), "the menu not folded to icons (1280 px wide, the classic look)")
+    ok(pg.evaluate("() => S.homeTab === 'rules' && S.settingsTab === 'autopost' && /settings\\/autopost/.test(location.hash)"), "the deep link still open (%s)" % pg.evaluate("() => [S.homeTab, S.settingsTab, location.hash]"))
+    shot(pg, "5-signed-in-off-kept")
+    ctx.close()
+    # "off" kept (before) under the account's own casing; the sign-in kept in small letters
+    ctx, pg = signed(br, init=[SESS % EMAIL, off % "Made.Up@Example.test"])
+    ok(not pg.evaluate(NL) and pg.evaluate("() => window.__nlSeen") == 0, "\"off\" kept under Made.Up@Example.test: the classic look before the account")
+    pg.evaluate(ACCOUNT, "Made.Up@Example.test"); pg.wait_for_timeout(500)
+    ok(not pg.evaluate(NL) and pg.evaluate("() => window.__nlSeen") == 0 and not pg.evaluate(FOLDED), "and after it (the account says Made.Up@Example.test): classic, the menu not folded")
+    ctx.close()
+    # the sign-in kept with capitals, the account in small letters: one key
+    ctx, pg = signed(br, init=[SESS % "Made.Up@Example.test", off % EMAIL])
+    pg.evaluate(ACCOUNT, EMAIL); pg.wait_for_timeout(500)
+    ok(not pg.evaluate(NL) and pg.evaluate("() => window.__nlSeen") == 0, "the sign-in Made.Up@Example.test, \"off\" kept in small letters: classic throughout")
+    ctx.close()
+    # nothing kept: the new look; switched off before the account comes: kept once it comes, and after a reload
+    ctx, pg = signed(br, init=[SESS % EMAIL])
+    ok(pg.evaluate(NL), "nothing kept, signed in: the new look (the default)")
+    ok(pg.evaluate(FOLDED), "the new look under 1400 px: the menu folded to icons (until the person chooses)")
+    pg.evaluate("() => window.FCNewLook.set(false)"); pg.wait_for_timeout(400)
+    ok(not pg.evaluate(NL) and not pg.evaluate(FOLDED), "switched off before the account: classic, and the menu's words back (it follows the look)")
+    pg.evaluate(ACCOUNT, EMAIL); pg.wait_for_timeout(500)
+    ok(not pg.evaluate(NL), "the account come: still off (F2)")
+    ok(pg.evaluate("(k) => localStorage.getItem(k)", "fincom:newlook:" + EMAIL) == "off", "\"off\" kept under the person's email")
+    pg.evaluate("() => { window.__nlSeen = 0; }")
+    pg.reload(); pg.wait_for_function("() => typeof S === 'object' && S && S.firm", timeout=30000); pg.wait_for_timeout(800)
+    ok(not pg.evaluate(NL) and pg.evaluate("() => window.__nlSeen") == 0, "after a reload: off from the first frame")
+    ctx.close()
+
+    print("8. Integrations: not when signed out, in the menu and in search; signed in, in both")
+    ctx, pg = page(br, init=["try { localStorage.setItem('%s', 'on'); } catch (e) {}" % KEY])
+    pg.evaluate("() => navHome('clients')"); pg.wait_for_timeout(500)
+    ok(pg.evaluate("() => !Cloud.on()") and "Integrations" not in pg.evaluate(SIDE), "signed out: no Integrations in the firm menu (%s)" % pg.evaluate(SIDE))
+    RES = "() => [...document.querySelectorAll('[data-nl-result]')].map((e) => e.innerText.trim())"
+    pg.keyboard.press("Control+k"); pg.wait_for_selector("[data-nl-q]"); pg.fill("[data-nl-q]", "integrations"); pg.wait_for_timeout(300)
+    ok(not any(r.startswith("Integrations") for r in pg.evaluate(RES)), "signed out: search does not offer Integrations (%s)" % pg.evaluate(RES))
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
+    pg.evaluate("() => { Cloud.on = () => true; render(); }"); pg.wait_for_timeout(400)
+    pg.keyboard.press("Control+k"); pg.wait_for_selector("[data-nl-q]"); pg.fill("[data-nl-q]", "integrations"); pg.wait_for_timeout(300)
+    ok(any(r.startswith("Integrations") for r in pg.evaluate(RES)), "signed in: search offers Integrations (%s)" % pg.evaluate(RES))
+    ctx.close()
+
+    print("9. the new look's Bank, no statement yet: More: Bank settings, Restore a deleted statement (the review's F3)")
+    ctx, pg = page(br, init=["try { localStorage.setItem('%s', 'on'); } catch (e) {}" % KEY])
+    seed(pg)
+    pg.evaluate("""() => { Trash.list = async () => [{label: 'Made-up Bank 01-Oct-2026 to 31-Oct-2026', at: '2026-11-20T10:00:00Z', by: 'Made-up Person', reason: ''}];
+      window.__restored = 0; window.restoreStatement = async () => { window.__restored++; }; goClient('bank'); }""")
+    pg.wait_for_selector("[data-nl-stmts]", timeout=20000); pg.wait_for_timeout(600)
+    ok(pg.evaluate("() => (B().stmts || []).length === 0"), "the client has no statement")
+    ok(pg.locator("[data-nl-banktab=stmts][aria-current=page]").count() == 1, "the Statements tab open")
+    more = pg.locator("[data-nl-stmts] [data-bank-empty-more]")
+    ok(more.count() == 1, "the empty Statements tab has More")
+    items = []
+    if more.count():
+        more.locator("summary").click(); pg.wait_for_timeout(300)
+        items = pg.evaluate("() => [...document.querySelectorAll('[data-bank-empty-more] .more-item')].map((e) => e.innerText.trim())")
+    ok(items == ["Bank settings", "Restore a deleted statement"], "More: Bank settings, Restore a deleted statement (%s)" % items)
+    shot(pg, "6-newlook-bank-empty-more")
+    if "Restore a deleted statement" in items:
+        pg.click("[data-bank-empty-more] .more-item:has-text('Restore a deleted statement')"); pg.wait_for_timeout(400)
+        ok(pg.evaluate("() => window.__restored") == 1, "Restore a deleted statement restores (the classic action, restoreStatement)")
+    if "Bank settings" in items:
+        more.locator("summary").click(); pg.wait_for_timeout(300)
+        pg.click("[data-bank-empty-more] .more-item:has-text('Bank settings')"); pg.wait_for_timeout(600)
+        ok(pg.locator(".bk-overlay").count() == 1, "Bank settings opens the bank's settings")
     ctx.close()
     br.close()
 srv.shutdown()

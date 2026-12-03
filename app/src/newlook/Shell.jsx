@@ -1,6 +1,6 @@
 // New look, phase 1 (docs/UX-QUICKBOOKS-OF-INDIA.md, the owner's review of 22-Nov-2026: "too much cluttered, lots of
 // words"; "+ New to make a normal journal entry like QuickBooks"). Only while the person's switch is on (flag.js):
-//   - the menu of at most 7 items (the sidebar, Side.jsx, draws this tree instead of its own: window.__nlTree):
+//   - the menu: the firm's 5 items, a client's 10 (the sidebar, Side.jsx, draws this tree instead of its own: window.__nlTree):
 //       firm    Home · Clients · Due dates · Daily Check · Tally          (then Settings, Help)
 //       client  Home · Bank · Purchase · Sales · Payroll · GST · TDS · ITR · Books · Tally   (then Client settings, All clients, Help)
 //     (03-Dec-2026, the owner: "in the new look, I can not see payroll entries": Payroll, FinCom Books and Integrations were
@@ -137,9 +137,10 @@ const lc = (s) => String(s || "").toLowerCase();
 function pagesOf() {
   const co = coOpen(), out = [
     ["Home", () => navHome("today")], ["Clients", () => navHome("clients")], ["Due dates", () => { S.nlDueTab = "due"; navHome("compliance"); }], ["Daily Check", () => navHome("daily")],
-    ["Tally", tallyGo("")], ["Tally: sent to Tally", () => goTallyPage("sent")], ["Integrations", () => navHome("integrations")], ["Settings", () => goSettings(null)], ["Settings: people", () => goSettings("account")],
+    ["Tally", tallyGo("")], ["Tally: sent to Tally", () => goTallyPage("sent")], ["Settings", () => goSettings(null)], ["Settings: people", () => goSettings("account")],
     ["Settings: plan and credit", () => goSettings("plan")], ["Help", () => navHome("help")],
-    ...(typeof Cloud === "object" && Cloud.on() ? [["GST portal links", () => { S.nlDueTab = "gstapi"; navHome("compliance"); }], ["Settings: email to clients", () => goSettings("mail")]] : [])];
+    // Integrations as in the menu: only when signed in
+    ...(typeof Cloud === "object" && Cloud.on() ? [["Integrations", () => goIntegrations("")], ["GST portal links", () => { S.nlDueTab = "gstapi"; navHome("compliance"); }], ["Settings: email to clients", () => goSettings("mail")]] : [])];
   if (co) {
     const n = " · " + co.name;
     [["Home", "dash"], ["Bank", "bank"], ["Purchase", "bills"], ["Sales", "sales"], ["Payroll", "books:payroll"]].forEach(([w, to]) => out.push([w + n, () => goClient(to)]));
