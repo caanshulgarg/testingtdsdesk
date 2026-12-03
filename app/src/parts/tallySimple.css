@@ -26,6 +26,9 @@
 #app .tsm-step-title { font-weight: 600; font-size: 15px; }
 #app .tsm-step-text { font-size: 13px; color: var(--text-secondary); }
 #app .tsm-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-top: 1px solid var(--border-subtle); padding-top: 12px; }
+#app .tsm-now [data-tsm-cloud-heard] { flex: 1 1 100%; margin: 0; }
+#app .tsm-heard { margin: 4px 0 0; padding-left: 18px; }
+#app .tsm-heard li { margin: 2px 0; overflow-wrap: anywhere; }
 #app .tsm-now-text { flex: 1 1 300px; font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
 #app .tsm-now-act .btn, #app .tsm-strip .btn { min-height: 40px; }
 #app .tsm-pick { margin-top: 4px; }

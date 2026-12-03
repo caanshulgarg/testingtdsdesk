@@ -140,13 +140,17 @@ async function lookHereOnce(full) {
 // "granted" | "prompt" | "" when the browser does not tell) is asked once and followed (its change event); denied: the
 // page says the plain fix and never that the bridge is not running
 export const LNA = { st: "", asked: null };
-export const LNA_SAY = "Chrome blocked FinCom from talking to FinCom Bridge on this computer: click the icon at the left of the address bar › Local network access › Allow, then reload this page.";
+// next-fix-steps-exact: what Chrome shows (145+: "Apps on device"; 142-144: "Local network access"), as ownBridge.js BLOCKED
+export const LNA_SAY = "Allow this site to reach apps on this computer: click the icon at the left of the address bar › Site settings › Apps on device › Allow (not “Local network”; older Chrome calls it Local network access). Until then Chrome does not let FinCom reach FinCom Bridge.";
 export function checkLna() {
   if (LNA.asked) return LNA.asked;
   LNA.asked = (async () => {
     try {
       if (typeof navigator !== "object" || !navigator.permissions || !navigator.permissions.query) return "";
-      for (const name of ["local-network-access", "loopback-network"]) {
+      // next-fix-steps-exact: loopback-network first (FinCom Bridge is on 127.0.0.1). In Chrome 145+ "local-network-access"
+      // is an alias that says denied when EITHER half is, so a person who allowed "Apps on device" but not "Local network"
+      // was still told Chrome blocked it; it is asked only where loopback-network is unknown (Chrome 142-144)
+      for (const name of ["loopback-network", "local-network-access"]) {
         let s = null;
         try { s = await navigator.permissions.query({ name }); } catch (e) { s = null; }
         if (s) { LNA.st = s.state; try { s.onchange = () => { LNA.st = s.state; if (typeof render === "function") render(); }; } catch (e) { /* read again next time */ } return LNA.st; }

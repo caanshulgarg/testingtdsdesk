@@ -145,7 +145,7 @@ def main():
         say = E("() => { const L = FCTallySimple.LOCALB, b = L.busy; L.busy = true; try { return FCTallySimple.checkedSay(); } finally { L.busy = b; } }")
         ok("Still looking on this computer." in say, "M2. the look still going: still looking on this computer (%s)" % say)
         say = E("() => { const L = FCTallySimple.LOCALB, p = L.perm; L.perm = 'denied'; try { return FCTallySimple.checkedSay(); } finally { L.perm = p; } }")
-        ok("This browser does not let FinCom reach FinCom Bridge on this computer." in say, "M2. the browser blocked this computer: said so (%s)" % say[:160])
+        ok("Site settings › Apps on device › Allow" in say, "M2. the browser blocked this computer: said so (%s)" % say[:160])
         # 4. words that cannot be worked out; a part that never answers
         say = E("""() => { const d = TLight.st.devs; TLight.st.devs = [{id: 'made-up-bad', get info() { throw new Error('made-up'); }}];
           try { return FCTallySimple.checkedSay(); } finally { TLight.st.devs = d; } }""")

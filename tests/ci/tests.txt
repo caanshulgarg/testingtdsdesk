@@ -710,6 +710,9 @@ run_freeze_speed3.py                  900  TDSDESK_SITE=../app/dist-test
 # next-fix-freezes-4 (02-Dec-2026): a bank record coming back live is applied without drawing the Bank page three times or
 # counting every client's bills in that task; a client's drafts matched to its ledgers a part a task when its books open
 run_freeze_speed4.py                  900  TDSDESK_SITE=../app/dist-test
+# next-fix-steps-exact (03-Dec-2026): step 1 names what Chrome shows (Apps on device), follows the permission change, says
+# what each Windows login's bridge told FinCom when this browser reaches none; "restarted itself" only for a real crash
+run_steps_exact.py                    180  TDSDESK_SITE=../app/dist-test
 # next-fix-freezes-5 (03-Dec-2026): a client chosen in the switcher from another client's Books page: its books' masters
 # worked out on opening match the drafts a part a task (ledgersChanged's soon), Client setup's matching with the ledgers'
 # answers kept for the call (autoMapCompanyLedgers under Ledgers.run); the same drafts, ledgers and counts
