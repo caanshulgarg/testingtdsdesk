@@ -725,3 +725,5 @@ run_freeze_speed6.py                  900  TDSDESK_SITE=../app/dist-test
 # minutes, another login's Tally with the same company): a bar and plain words on the Tally page's row, Books › From Tally
 # and the Tally icon; never "Not updated: no answer from Tally" while FinCom's cloud says it is read
 run_masters_bar.py                    420  TDSDESK_SITE=../app/dist-test
+# a client "Open" in the Tally page only when open in the Tally of the login this browser is on (03-Dec-2026, the owner)
+run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
