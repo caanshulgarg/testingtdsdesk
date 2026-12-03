@@ -811,8 +811,16 @@ function keepWaitNow(company) {
   if (br && br.keepWait) return keepWaitWords(br.keepWait);
   const beat = d.info.beat || {}, lcu = (u) => String(u || "").split("\\").pop().trim().toLowerCase();
   let mine = false;
-  try { const o = ownBridge(); mine = !!(o && o.dev && o.dev.id === d.id && (!beat.windowsUser || !o.user || lcu(beat.windowsUser) === lcu(o.user))) || ownOpen().has({ company }); } catch (e) { mine = false; }
+  // (next-fix-freezes-6: this login's bridge and its open companies, the same for every company, once a drawing: ownOnce)
+  try { const o = ownOnce("bridge", ownBridge); mine = !!(o && o.dev && o.dev.id === d.id && (!beat.windowsUser || !o.user || lcu(beat.windowsUser) === lcu(o.user))) || ownOnce("open", ownOpen).has({ company }); } catch (e) { mine = false; }
   return mine ? keepWaitWords(beat.keepWait) : "";
+}
+// fn()'s answer, or its error thrown again, kept for the drawing (perRender) under k; outside a drawing fn() each time
+function ownOnce(k, fn) {
+  if (typeof perRender !== "function") return fn();
+  const r = perRender(KEEP_PR, "own:" + k, () => { try { return { v: fn() }; } catch (e) { return { e }; } });
+  if (r.e) throw r.e;
+  return r.v;
 }
 export function keepWaitWords(k) {
   if (!k || !String(k.words || "").trim()) return "";

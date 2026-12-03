@@ -154,7 +154,14 @@ function waitOf(company) {
   return waitWords(keepWaitOf(company));
 }
 // ---------- Step 1 · Masters: {st: reading | waiting | done | none | why, n, g, read, of, pct, words, sub, at}
+// next-fix-freezes-6 (the Tally page after a live beat: asked 5-6 times for each row in a drawing, by the row, its cells and
+// its tags): worked out once a drawing for each client and company (perRender: what it reads is what it is for the whole
+// drawing; the cloud's count asked for at the first ask, as before), each caller its own copy; outside a drawing afresh
+const MASTERS_PR = {};
 export function mastersOf(cid, company) {
+  return Object.assign({}, typeof perRender === "function" ? perRender(MASTERS_PR, String(cid) + "\u0001" + String(company), () => mastersNow0(cid, company)) : mastersNow0(cid, company));
+}
+function mastersNow0(cid, company) {
   const x = readOf(cid, company), n = ledgersOf(cid), g = (GRP[cid] || {}).n, held = ledgersHeld(cid), bk = ledBook(cid) || {};
   const rw = runWords(cid, company), at = bk.ledgersAt || "", ln = LED_N.get(cid), nKnown = n > 0 || !!(ln && ln.book === bk.book);
   const running = !!(x && !x.end && !x.err && !x.late) || runBusy(cid);
