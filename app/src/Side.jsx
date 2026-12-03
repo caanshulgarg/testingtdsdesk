@@ -48,8 +48,10 @@ const FOLD = "fincom:sideFolded";
 const meetOn = () => { try { return typeof Cloud === "object" && Cloud.on() && ["owner", "staff"].includes(String((Cloud.st && Cloud.st.role) || "")); } catch (e) { return false; } };
 // the person's choice, kept in this browser (t70: never folded on its own: "only icons make the system unreadable"; folded
 // is a rail with each item's words under its icon, styles/arc-shell.css)
-// (the new look: folded to icons on a screen under 1400 px until the person chooses)
-const readFold = () => { try { const v = localStorage.getItem(FOLD); return v === null && newLook() ? innerWidth < 1400 : v === "1"; } catch (e) { return false; } };
+// (the new look: folded to icons on a screen under 1400 px until the person chooses; worked out on every drawing, so it
+// follows the look when the look changes (the review of 03-Dec-2026, F1: decided once, a classic look after the first
+// frames kept the new look's folded menu)
+const readFold = () => { try { return localStorage.getItem(FOLD); } catch (e) { return null; } };
 const initials = (name) => String(name || "").replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 
 // the menu's items, in order: [group label or null, items]. Each item: icon, label, on, go, and optionally count, title,
@@ -230,7 +232,8 @@ function Foot() {
 
 export default function Side() {
   const hide = signInNeeded();
-  const [folded, setFolded] = useState(readFold);
+  const [chosen, setChosen] = useState(readFold);
+  const folded = chosen === null ? newLook() && innerWidth < 1400 : chosen === "1";
   const [more, setMore] = useState(false);
   useLayoutEffect(() => { const el = document.getElementById("side"); el.classList.toggle("hidden", hide); el.classList.toggle("side-folded", folded); });
   // the menu swapped under a keyboard user (firm ↔ client): the focus goes to the item of the same name, or the first item
@@ -247,7 +250,7 @@ export default function Side() {
   // the sheet closes when the page changes (a link, Back, a key)
   const where = S.view + ":" + S.homeTab + ":" + S.tab + ":" + S.booksTab + ":" + S.coId;
   useEffect(() => { setMore(false); }, [where]);
-  const fold = () => { const f = !folded; setFolded(f); try { localStorage.setItem(FOLD, f ? "1" : "0"); } catch (e) { /* kept for this visit only */ } };
+  const fold = () => { const f = !folded; setChosen(f ? "1" : "0"); try { localStorage.setItem(FOLD, f ? "1" : "0"); } catch (e) { /* kept for this visit only */ } };
   if (hide) return null;
 
   const co = CO(), open = co || (S.coId && S.companies[S.coId]);

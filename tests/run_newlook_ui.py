@@ -432,11 +432,13 @@ with sync_playwright() as p:
       {id: 's1', acctId: 'a1', bank: 'ICICI', acct: '0214', from: '2026-02-15', to: '2026-03-31', opening: 999, closing: 300, n: 20}]; render();""", 1000)
     names = pg.evaluate("() => [...document.querySelectorAll('#app [data-nl-stmt]')].map((e) => e.dataset.nlStmt)")
     ok(names == ["s0", "s1"] and "Opens at" not in pg.locator('#app [data-nl-stmt="s1"]').inner_text(), "two statements that overlap: no missing month, no chain (%s)" % names)
-    # search: the firm's Integrations page; Due dates from the menu opens Due dates
+    # search: the firm's Integrations page (signed in, as in the menu: run_newlook_default.py 8); Due dates from the menu opens Due dates
+    go(pg, "window.__cloudOn = Cloud.on; Cloud.on = () => true;", 200)
     pg.keyboard.press("Control+k"); pg.wait_for_timeout(300); pg.keyboard.type("integrations"); pg.wait_for_timeout(300)
     ok("Integrations" in pg.locator("[data-nl-palette]").inner_text(), "search finds the Integrations page")
     pg.keyboard.press("Enter"); pg.wait_for_timeout(1200)
     ok(pg.evaluate("S.homeTab") == "integrations", "Enter opens Integrations")
+    go(pg, "Cloud.on = window.__cloudOn;", 200)
     go(pg, "S.nlDueTab = 'gstapi'; navHome('today');", 600)
     pg.locator('#side .side-link[data-side="Due dates"]').click(); pg.wait_for_timeout(1200)
     ok(pg.evaluate("S.homeTab") == "compliance" and pg.evaluate("S.nlDueTab") != "gstapi", "Due dates from the menu opens Due dates, not the last tab")
