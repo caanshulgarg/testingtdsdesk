@@ -979,8 +979,11 @@ async function exportBankXml(ids){
   acc.ledger = bankLedgerReady(co, acc);
   // (next-fix-basics-2) a line that cannot go (no ledger, not a Tally ledger, a repeat to answer) is left out, said after;
   // the others go in the file
-  const bad = rows.filter(r => bankExportProblems([r]).length), needLed = bad.filter(r => !r.ledger || !exactLedger(r.ledger)).length;
-  const left = (needLed ? "; " + needLed + (needLed === 1 ? " needs a ledger" : " need a ledger") : "") + (bad.length > needLed ? "; " + (bad.length - needLed) + " left out: " + bankExportProblems(bad.filter(r => r.ledger && exactLedger(r.ledger)))[0] : "");
+  // (F5 of the review of 03-Dec-2026: by the ONE answer the number on the button was counted with, bankSendWhy, src/js/96)
+  const sendWhy = r => (typeof bankSendWhy === "function" ? bankSendWhy(r, b) : "");
+  const bad = rows.filter(r => sendWhy(r) || bankExportProblems([r]).length), needLed = bad.filter(r => sendWhy(r) === "ledger").length;
+  const other = bad.filter(r => sendWhy(r) !== "ledger"), otherWhy = other.length ? (bankExportProblems(other)[0] || (sendWhy(other[0]) === "posted" ? "already posted" : "not ready to post")) : "";
+  const left = (needLed ? "; " + needLed + (needLed === 1 ? " needs a ledger" : " need a ledger") : "") + (other.length ? "; " + other.length + " left out: " + otherWhy : "");
   rows = rows.filter(r => !bad.includes(r));
   if (!rows.length){ toast("Nothing went in the file" + left + "."); return; }
   const used = new Set(rows.map(r => r.ledger.toLowerCase()));

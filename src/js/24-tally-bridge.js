@@ -1115,8 +1115,8 @@ async function postBankToTally(ids){
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId);
   b.busy = "Checking the ledgers\u2026"; render();
   const readyBefore = new Set(b.rows.filter(r => r.state === "ready").map(r => r.id));
-  const ledgerAge = Date.now() - new Date((b.ledgers || {}).importedAt || 0).getTime();
-  if (!b.ledgers.live || ledgerAge > 60 * 60000) await syncLedgersFromTally(true, true);
+  // (next-fix-basics-2, F5) the ledger list is the one the page holds (FinCom's copy), the same the number on the button
+  // was counted with: nothing is read before posting, and a ledger FinCom has not read yet is said ("Update from Tally")
   // posting uses the confirmed ledger only (src/js/60): not chosen, guessed, or gone from Tally → nothing is posted
   if (!acc || !bankLedgerReady(co, acc)){ b.busy = ""; toast(bankLedgerWhy(co, acc) || "Choose the Tally ledger for this bank account first (the set-up line at the top)."); render(); return; }
   acc.ledger = bankLedgerReady(co, acc);
@@ -1165,21 +1165,25 @@ async function postBankToTally(ids){
   let rows = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && !bankRepOpen(r) && !(r.notTally && !r.userSet));
   const failed = [], xmlOf = new Map();
   let answered = null;          // Tally's answers, once the request came back (an error after that is not "Not sent")
+  // (next-fix-basics-2, F5) each line by the ONE answer the number on the button was counted with (bankSendWhy, src/js/96)
+  const sendWhy = r => (typeof bankSendWhy === "function" ? bankSendWhy(r, b) : "");
   rows = rows.filter(r => {
+    const why0 = sendWhy(r), what = fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit);
     // 26-Oct-2026: a line whose ledger is this bank account's own is never posted (a Contra to and from itself)
-    if (isOwnBank(r, r.ledger)){ dropOwnBank(r); failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: OWN_BANK}); return false; }
+    if (why0 === "own"){ dropOwnBank(r); failed.push({id: r.id, what, msg: OWN_BANK}); return false; }
     // 30-Oct-2026: a line of a batch Tally made only partly waits for Check with Tally (src/js/96); it is listed with
     // Tally's words, and goes again only once released (not found in Tally, or "post again" with the bridge looking first)
     // 19-Nov-2026: a line stored in review from a request Tally made none of (src/js/96 bankNoneHeal) goes again
-    if (r.postReview && !r.release && !(typeof bankNoneHeal === "function" && bankNoneHeal([r]))){ failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: r.postError || "Needs a check with Tally", review: true}); return false; }
-    const need = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || bankLedgers(co).tds] : []);
-    const miss = need.find(n => !exactLedger(n));
-    if (miss !== undefined){
+    if (why0 === "review"){ failed.push({id: r.id, what, msg: r.postError || "Needs a check with Tally", review: true}); return false; }
+    if (r.postReview && !r.release && typeof bankNoneHeal === "function") bankNoneHeal([r]);
+    if (why0 === "ledger"){
+      const miss = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || bankLedgers(co).tds] : []).find(n => !exactLedger(n));
       const sug = suggestLedgers(miss || "", "party", 1);
-      r.postError = "Ledger \u201c" + (miss || "(none)") + "\u201d is not in Tally" + (sug.length ? " (Tally has \u201c" + sug[0] + "\u201d)" : "");
-      failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: r.postError, needLedger: true});
+      r.postError = "Ledger \u201c" + (miss || "(none)") + "\u201d is not in Tally" + (sug.length ? " (Tally has \u201c" + sug[0] + "\u201d)" : "") + (miss ? " as FinCom last read it (if it is there now: More \u203a Reload ledgers from Tally)" : "");
+      failed.push({id: r.id, what, msg: r.postError, needLedger: true});
       return false;
     }
+    if (why0 && why0 !== "vch"){ failed.push({id: r.id, what, msg: why0 === "nolist" ? "FinCom has no ledger list for this client yet (More \u203a Reload ledgers from Tally)" : r.postError || "Not ready to post", needLedger: why0 === "nolist"}); return false; }
     r.ledger = exactLedger(r.ledger);
     if (r.tdsAtPay) r.tdsLedger = exactLedger(r.tdsLedger || bankLedgers(co).tds);
     // re-review of the bank audit: a voucher that does not add up (a split with TDS at payment, a split other than the
@@ -1363,16 +1367,44 @@ async function checkBillsInTally(onlyUnconfirmed){
   } catch (err){ S.billCheck = {error: err.message}; }
   render();
 }
+// (next-fix-basics-2, F5) ONE answer to "does this approved bill go when Post is pressed?", for the number on the Post page
+// (app/src/screens/Post.jsx) and for what postBillsToTally sends: "" when it goes, else "guessed" (a Client setup ledger
+// only guessed: billGuessedWhy) or "ledger" (a ledger not in the ledger list FinCom holds: it may be in Tally already and
+// not read yet, said with Update from Tally, and the bill stays Approved)
+// (no ledger list held at all: nothing to check against here; Tally itself refuses a ledger it does not have, and a bill's
+// lines are sent as they are, none dropped)
+function billLedgerMiss(e){ const held = hasLedgerList(); return ((e && e.snapshot && e.snapshot.lines) || []).find(l => !l.ledger || (held && !exactLedger(l.ledger))) || null; }
+function billSendWhy(e, co){
+  if (!e || e.status !== "approved" || e.exportedAt) return "state";
+  if (co && billGuessedWhy(e, co)) return "guessed";
+  if (billLedgerMiss(e)) return "ledger";
+  return "";
+}
+// Update from Tally for a ledger FinCom has not read yet (pressed by a person; never part of a posting)
+async function billLedgersUpdate(cid){
+  cid = cid || S.coId;
+  toast("Reading the ledger list from Tally\u2026");
+  const r = await Ledgers.load(cid, {force: true});
+  toast(r.ok ? r.n + " ledgers read from Tally." : "Could not read the ledgers: " + r.err);
+  if (S.billPost && S.billPost.needLedger) S.billPost.needLedger = S.billPost.needLedger.filter(x => { const e = (S.data[cid] || {entries: {}}).entries[x.id]; return e && billLedgerMiss(e); });
+  refreshStats(cid); render();
+}
+// the client the press was for (cid): refused when another client is open now (nothing posted)
+function postForOther(cid, what){
+  if (!cid || S.coId === cid) return false;
+  toast((what || "Post") + " was pressed for " + ((S.companies[cid] || {}).name || "another client") + ", but " + ((CO() || {}).name || "another client") + " is open now, so nothing was posted. Press Post again.");
+  return true;
+}
 async function postBillsToTally(opts){
   opts = opts || {};
+  if (postForOther(opts.cid)) return;
   const co = CO();
   const tname = await ensureTallyCompany(co);
   if (!tname) return;
   if (!S.bank || S.bank.cid !== co.id) await loadBank(co.id);
   // round 17a: a bill a finished posting of FinCom's cloud already put in Tally is marked first, so it is not sent again
   if (typeof postReconcile === "function") postReconcile(co.id);
-  S.billPost = {busy: "Loading ledgers from FinCom’s copy of Tally…"}; render();
-  await syncLedgersFromTally(true, true);
+  // (next-fix-basics-2, F5) the ledger list FinCom holds, the one the Post page counted with: nothing read before posting
   autoMapCompanyLedgers(co);
   // round 17a: never a bill the newest posting of FinCom's cloud put in Tally, holds for review, is still sending, or is
   // looking for (each is settled there, not sent again from here)
@@ -1397,9 +1429,13 @@ async function postBillsToTally(opts){
     if (!(await postTrialConfirm(co, list.length))){ toast("Nothing sent: the test posting was cancelled."); render(); return; }
   }
   const failed = [];
-  const blocked = list.filter(e => e.snapshot.lines.some(l => !exactLedger(l.ledger)));
-  blocked.forEach(e => { const l = e.snapshot.lines.find(x => !exactLedger(x.ledger)); e.postError = "Ledger “" + (l.ledger || "(none)") + "” is not in Tally"; unapply(e, co.id, {force: true}); e.postFailedAt = new Date().toISOString(); Store.saveEntry(co.id, e); failed.push({id: e.id, no: e.x.invoiceNo, party: e.x.vendorName, msg: e.postError}); });
+  // (F7e of the review of 03-Dec-2026) a bill with a ledger the list FinCom holds does not have stays Approved (it may be in
+  // Tally and not read yet): said as needing a ledger FinCom has not read yet, with Update from Tally; never sent back out
+  const blocked = list.filter(e => billSendWhy(e, co) === "ledger"), needLedger = blocked.map(e => ({id: e.id, no: e.x.invoiceNo, party: e.x.vendorName, ledger: (billLedgerMiss(e) || {}).ledger || ""}));
+  blocked.forEach(e => { e.postError = "Needs a ledger FinCom has not read yet: “" + ((billLedgerMiss(e) || {}).ledger || "(none)") + "” (Update from Tally, then post)"; Store.saveEntry(co.id, e); });
+  const needWords = blocked.length ? blocked.length + (blocked.length === 1 ? " needs a ledger FinCom has not read yet" : " need a ledger FinCom has not read yet") : "";
   let todo = list.filter(e => !blocked.includes(e));
+  if (!todo.length){ S.billPost = {done: true, ok: 0, bad: 0, failed: [], needLedger, company: tname}; toast("Nothing posted: " + needWords + ". Press Update from Tally, then post."); refreshStats(co.id); render(); return; }
   S.billPost = {busy: "Checking FinCom’s copy of Tally for bills already booked…"}; render();
   try {
     const now = new Date().toISOString();
@@ -1481,8 +1517,8 @@ async function postBillsToTally(opts){
       if (early.length && window.loadPart) ew = await window.loadPart("notintally").then(() => postEarlier("bill", co, early, tname)).catch(() => "");
     }
     S.billPost = {done: true, ok, bad: failed.length, dup: dup.length, failed, optional: optionalN, unverified, altered, byReply: byReplyN, checkFailed, masters: masterWords, company: tname, checkNote,
-      reply: replyWords, earlier: ew || ""};
-    const rest = (dup.length ? ", " + dup.length + " already there" : "") + (checkFailed ? ", " + checkFailed + " not posted: Tally could not be checked first" : "") + (failed.length ? ", " + failed.length + " not posted" : "");
+      reply: replyWords, earlier: ew || "", needLedger};
+    const rest = (needWords ? ", " + needWords + " (Update from Tally, then post)" : "") + (dup.length ? ", " + dup.length + " already there" : "") + (checkFailed ? ", " + checkFailed + " not posted: Tally could not be checked first" : "") + (failed.length ? ", " + failed.length + " not posted" : "");
     toast((ok || !ew ? ok + " posted to " + tname + (altered ? " (" + altered + " altered in Tally)" : "") + (optionalN ? " (" + optionalN + " as Optional vouchers)" : "") + rest + (ew ? "; " + ew : "") : ew + rest) + ".");
   } catch (e){
     if (e && e.code === "cancelled"){ S.billPost = {cancelled: e.message}; toast(e.message); }

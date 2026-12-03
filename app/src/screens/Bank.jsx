@@ -31,7 +31,7 @@ import Loading from "../parts/Loading.jsx";
 import LedgerBox from "../parts/LedgerBox.jsx";
 import { BankLedger } from "../parts/Confirm.jsx";
 import { BusyCard } from "../parts/Reading.jsx";
-import { pressPost, PostAsk, bankSendable } from "../parts/postPress.jsx";
+import { pressPost, PostAsk, bankSendable, bankNothingWords } from "../parts/postPress.jsx";
 import NoticeLine from "../parts/NoticeLine.jsx";
 import { BankOverlap } from "../lib/bankOverlap.js";
 import { AutoChip, AutoWhy, AutoUndo, AutoFilter, apRows, apView, isAuto } from "../parts/AutoPost.jsx";
@@ -491,7 +491,7 @@ export function BankPage() {
   if (b.dense === undefined) b.dense = denseOn();
   // posting (moved from the bar at the foot to the header, spacious layout). next-fix-basics-2: never waits on the account's
   // ledger or the Tally company: the press settles them (parts/postPress.jsx), and the number is the lines it sends
-  const scope = (fOn ? pv : bankRangeRows()).filter((r) => r.state === "ready"), ns = bankSendable(scope).length;
+  const scope = (fOn ? pv : bankRangeRows()).filter((r) => r.state === "ready"), ns = bankSendable(scope).length, nothing = ns ? "" : bankNothingWords(scope);
   // the statement's lines are shown (not the rules, not one line per party): a line's details can sit beside them
   const lines = tab !== "rules" && !(tab === "review" && b.grouped && apView("bank") !== "auto");
   // the lines on screen (the column filters too): the open line's details only while it is one of them;
@@ -533,10 +533,13 @@ export function BankPage() {
           <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>
           {/* final review of the column filters: a filter on (smartOn, the column funnels), Post and Create Tally file take
               only the ready lines shown now; none shown: the button is off and says so; no filter: as before */}
-          {canPostTally(CO()) ? <button className="btn small primary" data-bank-post="" data-post-n={ns} data-post-shown={fOn ? ns : undefined} disabled={!scope.length}
+          {/* (F5 of the review of 03-Dec-2026) the number is what is sent (bankSendWhy, one answer for both); nothing can go:
+              off, and the words why beside it, seen (never a hover title), and a press does nothing at all */}
+          {canPostTally(CO()) ? <button className="btn small primary" data-bank-post="" data-post-n={ns} data-post-shown={fOn ? ns : undefined} disabled={!ns}
             onClick={() => bankPress("post", scope)}>{!fOn ? "Post to Tally (" + ns + ")" : scope.length ? "Post " + ns + " shown to Tally" : "No Ready line shown: clear filters to post all " + tc.post}</button>
-            : <button className="btn small primary" data-bank-post="" data-post-n={ns} data-post-shown={fOn ? ns : undefined} disabled={!scope.length}
+            : <button className="btn small primary" data-bank-post="" data-post-n={ns} data-post-shown={fOn ? ns : undefined} disabled={!ns}
               onClick={() => bankPress("xml", scope)}>{!fOn ? "Create Tally file (" + ns + ")" : scope.length ? "Create Tally file of " + ns + " shown" : "No Ready line shown: clear filters to export all " + tc.post}</button>}
+          {!ns && (scope.length > 0 || !fOn) && <span className="note" data-post-none="">{nothing || "Nothing ready to post."}</span>}
           <button className="btn small" data-bank-rules="" aria-pressed={tab === "rules"} onClick={() => bankTabGo("rules")}>Rules</button><button className="btn small" onClick={() => bankAct("bankSettings")}>Settings</button><MoreMenu tc={tc} /></div>
       </div>
       {/* what needs saying about the statement, between its header and the row of tabs and filters (spacious.css orders the
@@ -615,7 +618,8 @@ export function BankBar() {
       {rows.some((r) => r.state === "suggested") && <button className="btn primary" onClick={() => bankAct("bankBulkAccept")}>Confirm</button>}
       {rows.some((r) => ["attention", "suggested", "ready"].includes(r.state)) && <button className="btn" onClick={() => bankAct("bankBulkIgnore")}>Ignore</button>}
       {rows.some((r) => r.state === "ignored") && <button className="btn" onClick={() => bankAct("bankBulkRestore")}>Restore</button>}
-      {live() && readySel.length > 0 && <button className="btn primary" data-bank-bulk-post="" onClick={() => { b.sel.clear(); bankPress("post", readySel, "bankbar"); }}>Post {ready} to Tally</button>}
+      {live() && ready > 0 && <button className="btn primary" data-bank-bulk-post="" onClick={() => { b.sel.clear(); bankPress("post", readySel, "bankbar"); }}>Post {ready} to Tally</button>}
+      {live() && readySel.length > 0 && !ready && <span className="note" data-post-none="">{bankNothingWords(readySel)}</span>}
     </>;
   } else {
     // upload-pages: the counts of the states are the state bar's; here only what is not a state
@@ -644,9 +648,20 @@ export function BankBar() {
 
 // next-fix-basics-2: one press of Post to Tally / Create Tally file: the Tally company (posting only) and the account's
 // ledger settled by FinCom when they are exact, else asked inline (where), then the lines counted on the button are sent
+// (the review of 03-Dec-2026) the press belongs to this client, statement and account (at): the question and the run are
+// refused once another is open; the lines are those pressed, as they are when it runs (count: what can go now, by the
+// same answer as the number on the button); a statement without an account id gets its account first (asked once)
 function bankPress(kind, rows, where) {
   const ids = rows.map((r) => r.id), co = CO(), st = curStmt();
+  if (!co || !st) return;
+  if (!st.acctId && typeof bankAccountOf === "function") {
+    st.acctId = "acc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    bankAccountOf(co, st);
+    saveBank({ stmts: true });
+  }
+  const at = () => { const b = B(), s = curStmt(); return b && s ? b.cid + "|" + s.id + "|" + (s.acctId || "") : ""; };
   const busy = (t) => { const b = B(); if (b) { b.busy = t; render(); } };
-  return pressPost({ co, where: where || "bank", company: kind === "post", acc: st ? accountFor(st) : null, busy,
+  const count = () => { const b = B(); return b ? bankSendable(b.rows.filter((r) => ids.includes(r.id))).length : 0; };
+  return pressPost({ co, where: where || "bank", company: kind === "post", acc: accountFor(st), stNo: st.acct, busy, at, count,
     run: () => (kind === "post" ? postBankToTally(ids) : exportBankXml(ids)) });
 }

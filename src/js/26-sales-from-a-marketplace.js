@@ -417,12 +417,18 @@ function salesOptional(r, co){ return !!(r && r.optional) || !!(co && co.createO
 function salesSentOptional(co, since){ return sentOptionalAt(co, "", since); }
 // an answer Tally took but has not confirmed (an old bridge's real not-found answer is one): never said to be in Tally
 function salesUnconfirmed(x){ return "Not confirmed by Tally yet, so it is not marked as posted. Look in Tally (Day Book, and Display More Reports \u2192 Exception Reports \u2192 Optional Vouchers). If it is not there, post it again." + (x && x.verifyNote ? " [" + x.verifyNote + "]" : ""); }
-async function postSalesToTally(){ try { return await postSalesRun(); } catch (e){ salesPostFailed(e); } }
+// cid (next-fix-basics-2, F4): the client Post was pressed for; the sales of another client open now: refused, nothing posted
+async function postSalesToTally(cid){
+  const s = SL();
+  if (cid && (!s || s.cid !== cid || S.coId !== cid)){ toast("Post was pressed for " + ((S.companies[cid] || {}).name || "another client") + ", but " + ((CO() || {}).name || "another client") + " is open now, so nothing was posted. Press Post again."); return; }
+  try { return await postSalesRun(); } catch (e){ salesPostFailed(e); }
+}
 function salesPostFailed(e){ const s = SL(); if (s) s.busy = ""; toast("Posting failed: " + plainMsg((e && (e.message || e.code)) || String(e || "unknown error"))); render(); }
 async function postSalesRun(){
   const s = SL(), co = CO(s.cid);
   if (!(await ensureTallyCompany(co))) return;
   await syncLedgersFromTally(true, true);
+
   let list = salesPostScope(s.list.filter(v => v.status === "ready" && !(typeof salesJobLive === "function" && salesJobLive(v))));
   if (!list.length) return withPart("invoice", "salesWhy", () => toast("No invoice is ready to post" + (salesWhy() ? ": " + salesWhy().text : "") + "."));   // never silent
   s.busy = "Checking FinCom\u2019s copy of Tally for invoices already booked\u2026"; render();

@@ -163,6 +163,9 @@ async function postToFromLink(co){
     const lp = linkPostOf(co);
     // (not linked at all: nothing to post into, and nothing written)
     if (lp){ if (!lp.linked.length || (typeof ZohoB === "object" && ZohoB.isZoho && ZohoB.isZoho(co))) return ""; return postToMirror(co, lp.pick ? LinkRec.nameOf(lp.pick) : ""); }
+    // (next-fix-basics-2, F3) the record could not be read: what it says is not known, so nothing is confirmed from the
+    // older rows (a confirmation the record would contradict is never saved)
+    if (LinkRec.st.err || !Array.isArray(LinkRec.st.rows)) return "";
   }
   if (!postToMayWrite()) return "";
   const done = () => { const c = choiceGet(co, "postTo"); return !!(c && c.state === "confirmed"); };

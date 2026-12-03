@@ -863,7 +863,9 @@ function postTargetWire(box, co, company){
 // the Post button stayed disabled and every later press did nothing at all, until the page was reloaded. And a stop with
 // a toast only (ensureTallyCompany) was gone a moment later. Rule now: every press of Post ends in a job row ("Sent to
 // Tally") or a row on the Errors tab with the error's name, what happened and what to do (S.postRefused); never silence.
-async function postAllToTally(only){
+// cid (next-fix-basics-2, F4): the client Post was pressed for; another open now: refused, nothing posted
+async function postAllToTally(only, cid){
+  if (typeof postForOther === "function" && postForOther(cid)) return;
   const co = CO();
   if (!co) return;
   // next-tally-icon: Post was pressed: what stops it in Tally is said on the page now (Post.jsx StatusLine)
@@ -887,7 +889,7 @@ async function postAllToTally(only){
     if (!(await postPreview(co, rows))) return;
     rows.forEach(r => { if (r.e.postCheckFailed){ r.e.postCheckFailed = null; Store.saveEntry(co.id, r.e); } });
     S.billPost = null;
-    await postBillsToTally(trial ? {ids: rows.map(r => r.id), trialOk: true} : {ids: rows.map(r => r.id)});
+    await postBillsToTally(trial ? {ids: rows.map(r => r.id), trialOk: true, cid: co.id} : {ids: rows.map(r => r.id), cid: co.id});
     if (S.billPost && S.billPost.done && !S.billPost.notAllowed) postRunShow(co.id, S.billPost, from);
     // back with nothing on the page (a toast only: Tally not connected, no company open, no entry waiting): kept as a row
     if (!S.billPost && !S.postStop) postRefusedShow(co.id, {name: "Not sent", message: said[said.length - 1] || "The posting stopped before anything was sent."});

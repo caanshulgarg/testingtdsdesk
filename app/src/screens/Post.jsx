@@ -101,8 +101,13 @@ function Ready({ co, bills, canPost, more, into }) {
   const closed = (e) => typeof ClosedP === "object" ? ClosedP.note(e.x.invoiceDate, !!(e.snapshot && e.snapshot.tds)) : [];
   // next-fix-basics-2: the number is the bills the press sends: a bill whose Client setup ledger is only guessed is not
   // sent (src/js/24 billGuessedWhy) and is said beside the button with the way to it
-  const guessed = typeof billGuessedWhy === "function" ? bills.ready.filter((e) => billGuessedWhy(e, co)) : [];
-  const n = bills.ready.length - guessed.length, why = n > 0 ? postWhyBlocked(co, canPost) : null;
+  // (F5 of the review of 03-Dec-2026) by the ONE answer postBillsToTally sends by (billSendWhy, src/js/24): a ledger the
+  // list FinCom holds does not have is said too, with Update from Tally (a read of Tally only when a person presses it)
+  const sw = (e) => (typeof billSendWhy === "function" ? billSendWhy(e, co) : "");
+  const guessed = bills.ready.filter((e) => sw(e) === "guessed"), needIds = new Set(bills.ready.filter((e) => sw(e) === "ledger").map((e) => e.id));
+  if (S.billPost && S.coId === co.id) (S.billPost.needLedger || []).forEach((x) => { const e = (D(co.id) || { entries: {} }).entries[x.id]; if (e && e.status === "approved" && !e.exportedAt && sw(e) === "ledger") needIds.add(x.id); });
+  const n = bills.ready.filter((e) => !sw(e)).length, why = n > 0 ? postWhyBlocked(co, canPost) : null;
+  const cid = co.id, count = () => { const b = typeof postBills === "function" ? postBills(cid) : null; return b ? b.ready.filter((e) => !sw(e)).length : 0; };
   return <section className="post-sec" data-post-ready="">
     <h3>Ready to post</h3>
     {n ? <div className="tblwrap"><table className="data" data-post-table="">
@@ -124,7 +129,9 @@ function Ready({ co, bills, canPost, more, into }) {
     <div data-post-queue=""><EntryList co={co} tab="topost" canPost={canPost} title="Waiting to post and posting now" /></div>
     <div className="row" style={{ marginTop: 10, gap: 8, alignItems: "center" }}>
       {n > 0 && <button className="btn primary" data-post-main="" disabled={!!why} title={into ? "Post " + n + " to Tally, into " + into : undefined}
-        onClick={() => pressPost({ co, where: "post", company: true, run: () => doAct("postAll") })}>{"Post " + n + " to Tally"}</button>}
+        onClick={() => pressPost({ co, where: "post", company: true, at: () => S.coId + "|post", count, run: () => postAllToTally(null, cid) })}>{"Post " + n + " to Tally"}</button>}
+      {needIds.size > 0 && <span className="note" data-post-needled={needIds.size}>{needIds.size + (needIds.size === 1 ? " needs a ledger FinCom has not read yet " : " need a ledger FinCom has not read yet ")}
+        <button className="linkbtn" data-post-update="" onClick={() => billLedgersUpdate(cid)}>Update from Tally</button></span>}
       {guessed.length > 0 && <span className="note" data-post-guessed={guessed.length}>{guessed.length + (guessed.length === 1 ? " needs its ledger confirmed" : " need their ledger confirmed") + " in Client setup "}
         <button className="linkbtn" onClick={() => goSetupFor(billGuessedWhy(guessed[0], co))}>Open Client setup</button></span>}
       {/* where the posting goes: a small label at the button (it was the page's "Posting into …" status line) */}

@@ -116,15 +116,44 @@ function bankNoneMark(r, x){
 }
 // a line stored in review from such a reply before 19-Nov-2026 (r.postReview {created: 0, ...}, "Tally made 0 of the N
 // lines sent together ..."; a no-answer line said "no answer came", never this): the same words, out of review
+function bankNoneIs(r){
+  const v = r && r.state === "ready" && r.postReview;
+  return !!v && !v.unknown && !v.accepted && num(v.created) === 0 && /^Tally made 0 of the \d+ lines sent together/.test(r.postError || "");
+}
 function bankNoneHeal(rows){
   let n = 0;
   [].concat(rows || []).forEach(r => {
-    const v = r && r.state === "ready" && r.postReview;
-    if (!v || v.unknown || v.accepted || num(v.created) !== 0 || !/^Tally made 0 of the \d+ lines sent together/.test(r.postError || "")) return;
+    if (!bankNoneIs(r)) return;
+    const v = r.postReview;
     delete r.postReview; delete r.postJob;
     r.postError = bankNoneWords(num(v.n), v.words, (CO(B() && B().cid) || {}).tallyName); n++;
   });
   return n;
+}
+// next-fix-basics-2 (F5 of the review of 03-Dec-2026): ONE answer to "does this bank line go when Post to Tally (or
+// Create Tally file) is pressed?", for the number on the button (app/src/parts/postPress.jsx bankSendable) and for what
+// is sent (postBankToTally, exportBankXml): "" when it goes, else why not: state (not Ready), repeat (a Possible repeat
+// to answer), notTally (a person said it is not the Tally entry it matched), misread (not the running balance), posted
+// (already in FinCom's record of lines posted), own (its ledger is this bank account's own), review (waits for a check
+// with Tally; a line Tally made none of goes again: bankNoneIs), nolist (no ledger list of the client held), ledger (its
+// ledger, or its TDS ledger, is not in the ledger list held), date (no proper date), vch (its voucher would not add up)
+function bankSendWhy(r, b){
+  b = b || (typeof B === "function" ? B() : null);
+  if (!r || r.state !== "ready") return "state";
+  if (!toTallyDate(r.date)) return "date";
+  if (bankRepOpen(r)) return "repeat";
+  if (r.notTally && !r.userSet) return "notTally";
+  if (r.balOk === false || (r.amtOk && typeof bankAmtOkValid === "function" && !bankAmtOkValid(r))) return "misread";
+  const tag = b && b.postedTags ? b.postedTags[fpHash(r.fp || r.id)] : "";
+  if (tag && !/^optional:/.test(tag)) return "posted";
+  if (isOwnBank(r, r.ledger)) return "own";
+  if (r.postReview && !r.release && !bankNoneIs(r)) return "review";
+  const co = b ? CO(b.cid) : null, need = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || (co ? bankLedgers(co).tds : "")] : []);
+  // (a bank line's split parts are kept only when Tally has their ledgers: with no ledger list held nothing goes)
+  if (!hasLedgerList()) return "nolist";
+  if (need.some(n => !exactLedger(n))) return "ledger";
+  if (typeof bankLineProblem === "function" && bankLineProblem(r)) return "vch";
+  return "";
 }
 function bankReviewWords(x){
   const n = num(x.batchN), made = num(x.created) + num(x.altered);
@@ -392,5 +421,5 @@ function bankPostSay(rep){
   if (n("notSent")) bits.push(n("notSent") + " not sent: choose the Tally company first");
   return !ok && !bits.length ? "" : (ok || !rep.earlier ? [ok + " posted to Tally"] : []).concat(bits).join(", ") + ".";
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankNoneMade, bankNoneWords, bankNoneMark, bankNoneHeal, bankReviewWords, bankReviewMark, bankCheckReview});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankNoneMade, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
 /* @react-lazy: end */

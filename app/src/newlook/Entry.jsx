@@ -67,7 +67,7 @@ export default function Entry() {
   const ne = S.nlEntry || {}, [type, setType] = useState(ne.type || "Journal"), [cid, setCid] = useState(ne.cid || S.coId || "");
   const co = cid ? S.companies[cid] : null, L = useLedgers(co);
   const [f, setF] = useState({ date: today(), narr: "", a: "", b: "", amt: "", rows: [{ ledger: "", dr: "", cr: "" }, { ledger: "", dr: "", cr: "" }] });
-  const [draft, setDraft] = useState(null), [busy, setBusy] = useState(""), [, tick] = useState(0), box = useRef(null);
+  const [draft, setDraft] = useState(null), [busy, setBusy] = useState(""), [, tick] = useState(0), box = useRef(null), live = useRef(null);
   const set = (p) => setF((x) => Object.assign({}, x, p));
   const typed = !!(f.narr || f.a || f.b || f.amt || f.rows.some((r) => r.ledger || r.dr || r.cr));
   const leave = () => { if (!typed || draft) return close(); (typeof askConfirm === "function" ? askConfirm({ title: "Discard this entry?", ok: "Discard", body: "<p class='note'>What you typed is not kept.</p>" }) : Promise.resolve(true)).then((y) => { if (y) close(); }); };
@@ -106,6 +106,9 @@ export default function Entry() {
     const d = draft || make(); setDraft(d); setBusy("xml");
     try { await A.downloadXml(co, d, L.list); } finally { setBusy(""); }
   };
+  // (F1 of the review of 03-Dec-2026) the press posts the form as it is when the posting runs (the latest post, through a
+  // ref), and its question is for the form as it was pressed (at): anything changed hides it and the press starts again
+  live.current = { post, at: cid + "|" + type + "|" + JSON.stringify([f.date, f.narr.trim(), lines]) };
   const row = (i, p) => set({ rows: f.rows.map((r, j) => (j === i ? Object.assign({}, r, p) : r)) });
   const clients = Object.values(S.companies || {}).filter((c) => c && !c.deleted).sort((a, b) => a.name.localeCompare(b.name));
   const m = SIMPLE[type];
@@ -165,7 +168,7 @@ export default function Entry() {
             <button type="button" className="btn small" onClick={close}>Close</button></>
           : <><button type="button" className="btn small" data-nle-xml="" disabled={!co || probs.length > 0 || !!busy} onClick={download}>{busy === "xml" ? "Making the file…" : "Download Tally file"}</button>
             <button type="button" className="btn small primary" data-nle-post="" disabled={!co || probs.length > 0 || !gate.ok || !!busy || (draft && draft.state === "posting")} title={gate.ok ? "Ctrl+Enter" : gate.why}
-              onClick={() => pressPost({ co, where: "entry", company: true, run: post })}>{busy === "post" || (draft && draft.state === "posting") ? (draft && draft.progress) || "Posting…" : failed ? "Post again" : "Post to Tally"}</button></>}
+              onClick={() => pressPost({ co, where: "entry", company: true, at: () => live.current.at, run: () => live.current.post() })}>{busy === "post" || (draft && draft.state === "posting") ? (draft && draft.progress) || "Posting…" : failed ? "Post again" : "Post to Tally"}</button></>}
       </footer>
       <datalist id="nle-all">{(L.list || []).slice(0, 3000).map((l) => <option key={l.name} value={l.name}>{l.group}</option>)}</datalist>
       <datalist id="nle-bank">{(L.list || []).filter((l) => BANKISH.test(l.group || "") || /^cash$/i.test(l.name)).map((l) => <option key={l.name} value={l.name}>{l.group}</option>)}</datalist>
