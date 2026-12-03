@@ -19,7 +19,7 @@ import { bookSum, pctOf, partWords, etaWords, nf, rpc, summary, fyNow, whyWords,
 import { noAnswer } from "../lib/readFollow.js";   // next-link-follow: a result line when no Tally can answer
 import { press, busyOf, lockOf, Said, useSaid, errWords } from "./TallyBtn.jsx";   // next-buttons: every click says what came of it
 import { ackSnap } from "../lib/pickAck.js";   // bridge 2.5.10: what the bridge said of it
-import { localOpen, mineState, untoldWords } from "../lib/ownBridge.js";   // next-fix-mastersread: open in this user's own Tally
+import { localOpen, mineState, ownState, untoldWords } from "../lib/ownBridge.js";   // next-fix-mastersread: open in this user's own Tally
 import { troubleOf } from "../lib/tallySimple.js";   // next-fix-mastersread: the book's trouble, said one way
 import { nowOf, nowOn, nowWatch, mastersNow, entriesNow } from "../lib/tallyNow.js";   // next-tally-progress-always: the cloud's one progress (224)
 
@@ -138,7 +138,11 @@ export function lastReadOf(company) {
 }
 const isToday = (at) => { const t = Date.parse(at || ""); return !!t && ist(t).toISOString().slice(0, 10) === ist(Date.now()).toISOString().slice(0, 10); };
 // open in this user's own Tally, or (a person with no bridge of their own) in any Tally FinCom hears now
-const openHere = (company) => { let h = ""; try { h = localOpen(company); } catch (e) { h = ""; } return h === "yes" || ((h === "none" || h === "away") && openNow(company)); };
+// next-fix-freezes-6: this user's bridge's state read once a drawing (perRender), as the table's rows read it once
+// (tallySimple.js opts.own), not again for each company of the page; outside a drawing read each time, as before
+const OWN_PR = {};
+const ownNow = () => (typeof perRender === "function" ? perRender(OWN_PR, "own", ownState) : ownState());
+const openHere = (company) => { let h = ""; try { h = localOpen(company, ownNow()); } catch (e) { h = ""; } return h === "yes" || ((h === "none" || h === "away") && openNow(company)); };
 export const BUSY_WORDS = "Tally is busy, it reads when typing stops";
 const waitWords = (kw) => (!kw ? "" : /typ|working in Tally|click/i.test(kw) ? BUSY_WORDS : kw.replace(/^waiting:?\s*/i, ""));
 // what keeps the masters from being read now ("" : nothing known)

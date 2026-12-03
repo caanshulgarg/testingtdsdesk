@@ -8,13 +8,28 @@
 // Suppliers on bills still waiting for review, not yet in the supplier list (review item 8): shown in Client setup as
 // "new, not yet approved" so PAN, payment type and amounts credited earlier can be filled before the first approval
 // (which is what makes the yearly limit right on that first bill).
+// next-fix-freezes-6 (Client setup › Company with 750 new suppliers: 7-12 s a drawing at a 4x slower CPU): each supplier's
+// Tally ledger (supplierInTally) went through every ledger's GSTIN and PAN and made the set of every ledger name again;
+// the books' ledgers are keyed once a call here (supplierTallyIndex), each supplier then a few lookups, the same answers
+// (the first ledger in the same order). Nothing is kept past the call; supplierInTally uses it only while S.books is the
+// books it was made from
+function supplierTallyIndex(){
+  const b = S.books || {}, info = b.ledInfo || {}, ix = {books: S.books, g: new Map(), gi: new Map(), p: new Map(), k: new Map()};
+  const first = (m, k, v) => { if (!m.has(k)) m.set(k, v); };
+  Object.entries(b.gstins || {}).forEach(([n, g]) => first(ix.g, String(g).toUpperCase(), n));
+  Object.entries(info).forEach(([n, m]) => { first(ix.gi, String((m && m.gstin) || "").toUpperCase(), n); first(ix.p, String((m && m.pan) || "").toUpperCase(), n); });
+  new Set([].concat(Object.keys(info), Object.keys(b.gstins || {}), Object.keys(b.map || {}), Object.keys((b.tb || {}).led || {})))
+    .forEach(l => first(ix.k, typeof ledgerKey === "function" ? ledgerKey(l) : l.toLowerCase(), l));
+  return ix;
+}
 function pendingSuppliers(cid){
   cid = cid || S.coId;
   const out = new Map();
+  let tix = null;
   Object.values(D(cid).entries || {}).forEach(e => {
     if (e.status !== "draft" || !e.x || !String(e.x.vendorName || "").trim() || findParty(e.x, cid)) return;
     const pan = effectivePan(e.x), key = pan ? "pan:" + pan : "name:" + norm(e.x.vendorName);
-    const k = out.get(key) || {key, name: e.x.vendorName, pan: pan || "", gstin: e.x.vendorGstin || "", natureId: e.natureId || "", ledgerName: e.partyLedger || "", tally: supplierInTally(e.x), bills: 0, total: 0};
+    const k = out.get(key) || {key, name: e.x.vendorName, pan: pan || "", gstin: e.x.vendorGstin || "", natureId: e.natureId || "", ledgerName: e.partyLedger || "", tally: supplierInTally(e.x, tix || (tix = supplierTallyIndex())), bills: 0, total: 0};
     k.bills++; k.total = r2(k.total + num(e.x.total));
     out.set(key, k);
   });
@@ -33,5 +48,5 @@ function addPendingSupplier(key, cid){
   Store.saveParty(cid, party);
   return party;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {pendingSuppliers, addPendingSupplier});
+if (typeof globalThis === "object") Object.assign(globalThis, {pendingSuppliers, addPendingSupplier, supplierTallyIndex});
 /* @react-lazy: end */

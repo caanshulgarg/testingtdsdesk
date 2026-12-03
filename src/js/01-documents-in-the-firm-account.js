@@ -870,9 +870,19 @@ function draftParties(cid){
 }
 // the supplier's ledger in Tally, by GSTIN, then PAN, then name (review of 02-Oct-2026: a supplier with a Tally ledger
 // was called "New supplier"); "" when Tally has none
-function supplierInTally(x){
+// ix (next-fix-freezes-6): the books' ledgers by GSTIN, PAN and key, made once for many suppliers (supplierTallyIndex,
+// src/js/99-pending-suppliers.js), used while S.books is the books it was made from; the same answers as the scans
+function supplierInTally(x, ix){
   if (!x) return "";
   const b = S.books || {}, info = b.ledInfo || {}, gst = String(x.vendorGstin || "").toUpperCase(), pan = typeof effectivePan === "function" ? effectivePan(x) : "";
+  if (ix && ix.books === S.books){
+    if (gst){ if (ix.g.has(gst)) return ix.g.get(gst); if (ix.gi.has(gst)) return ix.gi.get(gst); }
+    if (pan && ix.p.has(pan)) return ix.p.get(pan);
+    const nm = String(x.vendorName || "").trim();
+    if (!nm) return "";
+    const ex = typeof exactLedger === "function" ? exactLedger(nm) : null;
+    return ex || ix.k.get(typeof ledgerKey === "function" ? ledgerKey(nm) : nm.toLowerCase()) || "";
+  }
   if (gst){ const hit = Object.entries(b.gstins || {}).find(([, g]) => String(g).toUpperCase() === gst) || Object.entries(info).find(([, m]) => String(m.gstin || "").toUpperCase() === gst); if (hit) return hit[0]; }
   if (pan){ const hit = Object.entries(info).find(([, m]) => String(m.pan || "").toUpperCase() === pan); if (hit) return hit[0]; }
   const nm = String(x.vendorName || "").trim();

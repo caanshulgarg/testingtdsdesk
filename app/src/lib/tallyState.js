@@ -52,8 +52,14 @@ export const pcOf = (d) => "the Tally computer";
 // the computer is heard from (a beat in about the last two minutes)
 export function pcLive(d) { if (typeof devState !== "function") return false; const s = devState(d).bridge; return s === "online" || s === "reconnecting"; }
 // the rows FinCom keeps of a company (tally_companies)
-export const coRows = (company) => { const k = coKey(company);
-  return [].concat((typeof TLight === "object" && TLight.st.cos) || [], (typeof TCloud === "object" && TCloud.pane && TCloud.pane.companies) || []).filter((r) => r && coKey(r.company) === k); };
+// next-fix-freezes-6: asked again in a drawing (each company's state asks it: companies x rows), the rows are put under
+// their names once for the drawing while both lists are the same arrays (the same rows in the same order; a copy each time)
+export const coRows = (company) => { const k = coKey(company), a = (typeof TLight === "object" && TLight.st.cos) || [], b = (typeof TCloud === "object" && TCloud.pane && TCloud.pane.companies) || [];
+  const m = perDraw("coRows", () => ({}));
+  if (m.a !== a || m.b !== b) Object.assign(m, { a, b, n: 0, by: null });
+  if (!m.n++) return [].concat(a, b).filter((r) => r && coKey(r.company) === k);
+  if (!m.by) { m.by = new Map(); [].concat(a, b).forEach((r) => { if (!r) return; const x = coKey(r.company); if (!m.by.has(x)) m.by.set(x, []); m.by.get(x).push(r); }); }
+  return (m.by.get(k) || []).slice(); };
 
 export function hereOpen(k) {
   try { return typeof Bridge === "object" && Bridge.up() && [].concat(Bridge.st.open || []).some((x) => coKey(x && x.name) === k); } catch (e) { return false; }
@@ -70,12 +76,19 @@ const mark = (p) => (typeof tallyMark === "function" ? tallyMark(p) : p);
 export function tallyCoState(company) {
   return mark(Object.assign({}, perDraw("st:" + String(company), () => tallyCoStateNow(company))));
 }
+// next-fix-freezes-6: a computer's open names asked again in the same drawing (each company asks every computer) go
+// through LinkRec.sameIn, the list worked out once (98-link-record.js sameIndex), not same() for each name; the first
+// ask of a drawing (and every ask outside one) as before. The names, their keys and that list kept for the drawing and the
+// computer's info (a beat merged in, TLight.beatIn, makes a new info: worked out anew)
 function openHas(d, k, company) {
-  const names = openOn(d), keys = perDraw("openKeys", () => new WeakMap());
+  const keys = perDraw("openKeys", () => new WeakMap());
   let ks = keys.get(d);
-  if (!ks) { ks = new Set(names.map(coKey)); keys.set(d, ks); }
+  if (!ks || ks.info !== d.info) { const n = openOn(d); ks = new Set(n.map(coKey)); ks.names = n; ks.info = d.info; keys.set(d, ks); }
+  const names = ks.names;
   if (ks.has(k)) return true;
-  return names.some((n) => coKey(n) === k || (globalThis.LinkRec && LinkRec.same(n, company)));
+  if (ks.lr === undefined) { ks.lr = null; return names.some((n) => coKey(n) === k || (globalThis.LinkRec && LinkRec.same(n, company))); }
+  if (!globalThis.LinkRec) return false;
+  return LinkRec.sameIn(ks.lr || (ks.lr = LinkRec.sameIndex(names)), company);
 }
 function tallyCoStateNow(company) {
   const k = coKey(company), devs = tallyDevs(), rows = coRows(company);

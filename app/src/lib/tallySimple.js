@@ -581,7 +581,9 @@ function rowsWork() {
   try { own = ownState(); } catch (e) { own = { state: "none" }; told(e, "this login's bridge"); }
   opts.own = own;
   const p1 = performance.now();
-  try { all = companyRows(); cs = live().sort(byName); }
+  // next-fix-freezes-6: the companies worked out in one memo (memoJob, src/js/01: each company's state and its rows, the
+  // computers' open names matched once, as in a drawing; nothing kept past the call), not each company's afresh
+  try { all = typeof memoJob === "function" ? memoJob(() => companyRows()) : companyRows(); cs = live().sort(byName); }
   catch (e) { told(e, "the companies"); let q = []; try { q = quickRows(opts); } catch (x) { q = []; } return rowsDone(q, null, Date.now() - t0); }
   ROWS.phase = { own: Math.round(p1 - p0), all: Math.round(performance.now() - p1), steps: [] };
   const memo = { twin: new Map(), by: null }, out = [];

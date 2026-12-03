@@ -70,9 +70,19 @@ const LinkRec = {
   // (2-3 s a drawing on an office PC). Within one task the beats are the same as long as the same computers and their
   // info are there (the same objects: a beat read makes new ones, and one merged in, TLight.beatIn, a new info): the key
   // is worked out again only when one of them changed, or in the next task
+  // next-fix-freezes-6 (the Tally page after a live beat: asked tens of thousands of times a drawing, each time making the
+  // two lists and the list of their objects anew): within the task, the same check made over the two lists as they are
+  // (both arrays), nothing made; anything else (not arrays, a hole, another object) goes the way below, as before
   learnNow(){
-    const devs = [].concat((typeof TLight === "object" && TLight.st.devs) || [], (typeof TCloud === "object" && TCloud.pane && TCloud.pane.devices) || []);
-    const L = LINK_LEARN, refs = [];
+    const L = LINK_LEARN, A = (typeof TLight === "object" && TLight.st.devs) || [], B = (typeof TCloud === "object" && TCloud.pane && TCloud.pane.devices) || [];
+    if (L.task && Array.isArray(A) && Array.isArray(B) && L.refs.length === 4 * (A.length + B.length)){
+      let same = true;
+      for (let n = 0, j = 0; same && n < A.length + B.length; n++, j += 4){ const d = n < A.length ? A[n] : B[n - A.length], i = d && d.info, b = i && i.beat;
+        same = L.refs[j] === d && L.refs[j + 1] === i && L.refs[j + 2] === b && L.refs[j + 3] === (b && b.companies); }
+      if (same) return this.st.now;
+    }
+    const devs = [].concat(A, B);
+    const refs = [];
     devs.forEach(d => { const i = d && d.info, b = i && i.beat; refs.push(d, i, b, b && b.companies); });
     if (L.task && L.refs.length === refs.length && L.refs.every((x, j) => x === refs[j])) return this.st.now;
     L.refs = refs; L.of = null;
@@ -99,7 +109,14 @@ const LinkRec = {
     const M = LINK_LEARN, rows = this.st.rows;
     if (!M.of || M.rows !== rows){ M.of = new Map(); M.rows = rows; }
     if (M.of.has(k)) return M.of.get(k);
-    const L = this.live(), r = L.find(r => this.key(r.company_name) === k) || L.find(r => r.company_guid && this.key(this.nameOf(r)) === k) || null;
+    // next-fix-freezes-6: the live records by their name's key and by their name in Tally now's key, the first of each in
+    // the records' order (what the two finds gave), made once for the answers kept above (as long as they are kept: the
+    // same records and beats, this task); each name asked was a pass over every record, with nameOf's beats for each
+    const of = M.of;
+    if (M.ixOf !== of){ const a = new Map(), g = new Map();
+      this.live().forEach(r => { const ka = this.key(r.company_name); if (!a.has(ka)) a.set(ka, r); if (r.company_guid){ const kg = this.key(this.nameOf(r)); if (!g.has(kg)) g.set(kg, r); } });
+      M.ix = {a, g}; M.ixOf = of; }
+    const r = M.ix.a.get(k) || M.ix.g.get(k) || null;
     if (M.of) M.of.set(k, r); return r; },
   isName(r, name){ const k = this.key(name); return !!r && !!k && (this.key(r.company_name) === k || this.key(this.nameOf(r)) === k); },
   // the linked company a row's name is the new name of (renamed in Tally; FinCom's cloud still keeps it under its old
@@ -176,6 +193,26 @@ const LinkRec = {
   },
   // two names of one company: the same words, or one linked company's names (its record's and its name in Tally now)
   same(a, b){ if (this.key(a) === this.key(b)) return true; const r = this.ofName(a) || this.ofName(b); return !!r && this.isName(r, a) && this.isName(r, b); },
+  // next-fix-freezes-6 (staging, the Tally page: 3.6 s after a live message, in soonGo's drawing): whether any of names is
+  // the same company as b, as names.some(n => same(n, b)), for one list of names asked of many companies (each company's
+  // state asked it of every name open on every computer: companies x open names x same, each through the link records
+  // and the beats). Worked out once for the list: the names' keys, and for each name a record stands for (ofName) that
+  // record's two names' keys (isName); then each ask is two lookups. The same answers as same: a name with a record
+  // matches b when isName(record, b) (b's key not blank); a name with no record matches b only by the same key (no live
+  // record has that name, so none joins them). Worked out again when the link records (st.rows), the beats as learnt
+  // (st.now) or the key function (ledNm) are not the ones it was worked out with
+  sameIndex(names){
+    const ix = {names: [].concat(names || []), rows: this.st.rows, now: this.learnNow(), keys: new Set(), rec: new Set()};
+    ix.names.forEach(n => { const k = this.key(n); ix.keys.add(k); const r = k ? this.ofName(n) : null;
+      if (r && this.isName(r, n)){ ix.rec.add(this.key(r.company_name)); ix.rec.add(this.key(this.nameOf(r))); } });
+    ix.f = typeof ledNm === "function" ? ledNm : null;
+    return ix;
+  },
+  sameIn(ix, b){
+    if (ix.rows !== this.st.rows || ix.now !== this.learnNow() || ix.f !== (typeof ledNm === "function" ? ledNm : null)) Object.assign(ix, this.sameIndex(ix.names));
+    const kb = this.key(b);
+    return ix.keys.has(kb) || (!!kb && ix.rec.has(kb));
+  },
   // the companies' rows with the record's client, by the book (the row's own record; a row read before the book was
   // asked for: by the record's name). A row under a linked company's new name in Tally is that company: renamedOf
   overlay(rows){

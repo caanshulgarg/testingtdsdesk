@@ -201,7 +201,8 @@ const POOL = { at: 0, v: [] };
 export function alikeCos(r, rows, name) {
   const ks = [lookKey(r.company), name ? lookKey(name) : ""].filter(Boolean), G = (x) => String(x || "").toUpperCase(), g = G(r.gstin);
   // (read at most every half second, not copied: only looked at here)
-  if (Date.now() - POOL.at > 500) { POOL.v = companyRowsNow({ hidden: true }); POOL.at = Date.now(); }
+  // (next-fix-freezes-6: worked out in one memo, memoJob, as rowsWork's companies: the same rows)
+  if (Date.now() - POOL.at > 500) { POOL.v = typeof memoJob === "function" ? memoJob(() => companyRowsNow({ hidden: true })) : companyRowsNow({ hidden: true }); POOL.at = Date.now(); }
   return POOL.v.filter((o) => o.company !== r.company && (!o.client || o.client === r.client)
     && ((ks.includes(lookKey(o.company)) && !(g.length === 15 && G(o.gstin).length === 15 && G(o.gstin) !== g)) || (g.length === 15 && G(o.gstin) === g)));
 }
@@ -792,7 +793,15 @@ export async function runPress(cid, company, opts) {
 }
 // FinCom Bridge 2.5.5's beat: why its read waits ({reason, words, since, queued}), for the Tally computer that holds the
 // company (its link's computer key, else the one heard with it open); "" for an older bridge (the 30 s reason stands)
+// next-fix-freezes-6 (the Tally page after a live beat: each row asked it 5-6 times a drawing, mastersOf from each cell,
+// each time this login's bridge's state and open companies worked out again, ownState and ownOpen): once a drawing for
+// each company (perRender: the computers, the company's rows and this login's bridge are what they are for the whole
+// drawing); outside a drawing afresh, as before
+const KEEP_PR = {};
 export function keepWaitOf(company) {
+  return typeof perRender === "function" ? perRender(KEEP_PR, "kw:" + String(company), () => keepWaitNow(company)) : keepWaitNow(company);
+}
+function keepWaitNow(company) {
   const devs = tallyDevs(), id = (coRows(company).find((r) => r.device_id) || {}).device_id || "";
   const d = devs.find((v) => v.id === id) || devs.find((v) => openOn(v).some((o) => coKey(o) === coKey(company)));
   if (!d || !d.info) return "";

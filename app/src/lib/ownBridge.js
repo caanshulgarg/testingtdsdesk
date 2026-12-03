@@ -365,11 +365,18 @@ function refusedNow() {
   return cloudOff(((typeof Bridge === "object" && Bridge.st) || {}).beat, 0, heard) === "refused";
 }
 // "yes" | "no" | "checking" | "away" | "none" for a company (own: ownState(), read once for the whole table)
+const LOCAL_IX = new WeakMap();
 export function localOpen(company, own) {
   const o = own || ownState();
   if (o.state !== "ok") return o.state;
   const k = coKey(company);
-  return o.names.has(k) || [...o.names.values()].some((n) => !!(globalThis.LinkRec && LinkRec.same(n, company))) ? "yes" : "no";
+  if (o.names.has(k)) return "yes";
+  // next-fix-freezes-6: the same state's names asked again (the table's every company): LinkRec.sameIn, the names worked
+  // out once (98-link-record.js sameIndex); the first ask of a state as before
+  const ix = LOCAL_IX.get(o.names), vals = () => [...o.names.values()];
+  if (ix === undefined || !globalThis.LinkRec) { LOCAL_IX.set(o.names, null); return vals().some((n) => !!(globalThis.LinkRec && LinkRec.same(n, company))) ? "yes" : "no"; }
+  if (!ix || ix.size !== o.names.size) LOCAL_IX.set(o.names, Object.assign(LinkRec.sameIndex(vals()), { size: o.names.size }));
+  return LinkRec.sameIn(LOCAL_IX.get(o.names), company) ? "yes" : "no";
 }
 export const vk = (v) => String(v || "").split(".").map((n) => String(Number(n) || 0).padStart(3, "0")).join(".");
 

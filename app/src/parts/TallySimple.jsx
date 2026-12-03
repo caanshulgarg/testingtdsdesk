@@ -422,7 +422,13 @@ const bridgeStopped = (dv) => seen1(stopped0(dv)), bridgeBack = (dv) => seen1(ba
 // a bridge of the firm heard in the last 3 minutes (the cloud's beats)
 function bridgesUp() { try { return bridgesOf().some((b) => b.at && Date.now() - Date.parse(b.at) < 3 * 60000); } catch (e) { return false; } }
 // the companies open now in any Tally FinCom hears (this login's, another login's, another computer's)
-function openAnywhere() { try { return new Set(companyRows().filter((r) => r.open).map((r) => coKey(r.company))); } catch (e) { return new Set(); } }
+// next-fix-freezes-6 (staging, the Tally page: 3.6 s after a live beat, soonGo's drawing): asked for each row (mastersPage,
+// Again.why), each time every company's row copied (companyRows) and keyed again: rows x companies a drawing. Worked out
+// once a drawing (perRender: the companyRows it is made from are the same rows for the whole drawing), each caller its
+// own copy; outside a drawing afresh, as before
+const OPEN_PR = {};
+const openAnywhereNow = () => new Set(companyRows().filter((r) => r.open).map((r) => coKey(r.company)));
+function openAnywhere() { try { return new Set(typeof perRender === "function" ? perRender(OPEN_PR, "open", openAnywhereNow) : openAnywhereNow()); } catch (e) { return new Set(); } }
 // what a row is: {kind, dot (ok | read | warn | idle | ring), say, why, btn (update | again | connect | link | act), need}
 // next-fix-mastersread: m, the row's Masters state (TallyProgress mastersOf), when known: masters not in FinCom and
 // being read or waiting are said as the Masters cell says them (never "Needs you"); only a read that failed needs you
