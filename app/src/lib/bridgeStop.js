@@ -30,10 +30,11 @@ const WHY = { exit: "it stopped unexpectedly", panic: "an error inside FinCom Br
 // ended with exit code 1073807364 overnight and came back 11 hours later, at the next sign-in): not said when
 //   - Windows ended it: exit code 0x40010004 (1073807364, DBG_TERMINATE_PROCESS: the login signed out or the computer shut
 //     down) or 0xC000013A (3221225786 / -1073741510, STATUS_CONTROL_C_EXIT: the same at a console's close), whatever the gap;
-//   - it came back more than an hour after it stopped (any reason but sleep): it did not restart itself, it started again
-//     with the computer or the login; a real crash comes back within minutes (the keep-alive task, every 5 minutes)
+//   - it came back more than an hour after it stopped, having ended, been turned off or been found not running: it did not
+//     restart itself, it started again with the computer or the login. An error inside it, a stalled heartbeat or a hang
+//     is still said whatever the gap (review: the keep-alive may have failed to bring it back)
 const WIN_END = new Set([1073807364, 3221225786, -1073741510]), BACK_MS = 3600e3;
-const crash = (s, b) => !(s.why === "exit" && WIN_END.has(Number(s.code))) && !(s.why !== "sleep" && Date.parse(s.at || "") && b - Date.parse(s.at) > BACK_MS);
+const crash = (s, b) => !(s.why === "exit" && WIN_END.has(Number(s.code))) && !(["exit", "unclean", "notRunning"].includes(s.why) && Date.parse(s.at || "") && b - Date.parse(s.at) > BACK_MS);
 export function bridgeBack(devs, now = Date.now()) {
   let best = null;
   live(devs).forEach((d) => {

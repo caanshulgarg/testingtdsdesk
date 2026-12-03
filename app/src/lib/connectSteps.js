@@ -110,8 +110,10 @@ function otherTally(ports) {
 // [{pc, lines: [{user, say}]}]
 export function heardOf() {
   const by = new Map();
-  bridgesOf().filter((b) => fresh(b.at) && b.user).forEach((b) => {
-    const pc = shown(b.pc) || "a computer of the firm", k = lc(pc), g = by.get(k) || { pc, lines: [] };
+  // (review: a bridge that names no computer is left out, never grouped with another's; the computer's name is only the
+  // grouping here, never shown: the owner's rule of 29-Oct-2026, no computer's name on a page)
+  bridgesOf().filter((b) => fresh(b.at) && b.user && shown(b.pc)).forEach((b) => {
+    const pc = shown(b.pc), k = lc(pc), g = by.get(k) || { pc, lines: [] };
     if (!g.lines.some((x) => lc(x.user) === lc(short(b.user)))) g.lines.push({ user: short(b.user), say: heardSay(b) });
     by.set(k, g);
   });

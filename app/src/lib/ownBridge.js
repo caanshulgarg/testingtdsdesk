@@ -178,7 +178,8 @@ function onPerm() {
   LOCALB.perm = v;
   if (v === was) return;
   // (allowed now: looked again as a person's ask; refused now: the page says so)
-  if (v !== "denied") { HERE.last = null; LOCALB.busy = false; LOCALB.n++; look(); }
+  // (review: only when allowed; a permission reset to "ask" never starts a look by itself: the browser would ask unasked)
+  if (v === "granted") { HERE.last = null; LOCALB.busy = false; LOCALB.n++; look(); }
   soonDraw();
 }
 // once for this tab at its start (below), and once more the first time the Tally page or the icon's popover asks (a bridge
