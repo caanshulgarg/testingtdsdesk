@@ -32,6 +32,9 @@ package main
 //   - F5: a day's hold (or the company's brake) is passed for a posted mark at most once every 10 minutes (postedGap,
 //     from the last mark spent for the day), so a cloud that sent a new mark at every beat could not make this bridge ask
 //     Tally every beat; within the 10 minutes the day is refused (dayRetry) as an unmarked one.
+//   - second review (finding 2): the keep-list (F1) asks only "this mark not spent"; the 10-minute gap is asked only where
+//     the day is held here now or its company braked (postedKeepableLocked). Before, a second post's hand-out on a day
+//     NOT held (the first post's mark spent under 10 minutes ago), arriving while the person typed, was let go.
 // No AI, no new request, nothing written to tally.ini.
 
 import (
@@ -100,6 +103,18 @@ func postedFreshLocked(it pullItem) bool {
 	return at == 0 || now-at >= int64(postedGap) || at > now+int64(time.Hour) // (a clock put back an hour: as postedTrimLocked)
 }
 
+// under pull.mu (postedKeepListed): the item may be kept: its mark not spent; and where the day is held here now or its
+// company braked, also fresh (the 10-minute gap is only for passing a hold or the brake, F5; second review, finding 2)
+func postedKeepableLocked(it pullItem) bool {
+	if it.Posted == "" || str(pull.posted[it.key()]["mark"]) == it.Posted {
+		return false
+	}
+	if pullRetryHeldLocked(it) || pullBrakedLocked(it) {
+		return postedFreshLocked(it)
+	}
+	return true
+}
+
 // the brake gives way: a fresh mark, or the read its mark was spent on, going now
 func postedGoing(it pullItem) bool {
 	if it.Posted == "" {
@@ -161,7 +176,7 @@ func postedKeepListed(items []pullItem, empty bool) []pullItem {
 	for _, it := range items {
 		k := it.key()
 		listed[k] = true
-		if !postedFreshLocked(it) {
+		if !postedKeepableLocked(it) {
 			delete(pull.postedList, k)
 			continue
 		}
@@ -179,7 +194,7 @@ func postedKeepListed(items []pullItem, empty bool) []pullItem {
 		}
 		_, done := pull.done[k]
 		begun := pull.work != nil && pull.work.began && pull.work.it.key() == k
-		if e.link != link || now-e.firstN >= int64(postedListFor) || now < e.firstN || done || begun || !postedFreshLocked(e.it) {
+		if e.link != link || now-e.firstN >= int64(postedListFor) || now < e.firstN || done || begun || !postedKeepableLocked(e.it) {
 			delete(pull.postedList, k) // (a day begun goes on by 2.5.14's own rule)
 			continue
 		}
@@ -203,7 +218,7 @@ func postedKeepListed(items []pullItem, empty bool) []pullItem {
 	var kept []pullItem
 	pull.mu.Lock()
 	for _, it := range add {
-		if _, ok := pull.postedList[it.key()]; ok && postedFreshLocked(it) {
+		if _, ok := pull.postedList[it.key()]; ok && postedKeepableLocked(it) {
 			items = append(items, it)
 			kept = append(kept, it)
 		}

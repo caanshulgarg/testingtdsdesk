@@ -255,6 +255,13 @@ func TestR2523PostedBypassAtMostEveryTenMinutes(t *testing.T) {
 		if f.n(dayHeadsID) != n0+1 || !r2523Refused("dayRetry") {
 			t.Fatalf("a new mark %d s after the last read: asked %d, acks %v", i*30, f.n(dayHeadsID)-n0, r2510Acks())
 		}
+		if i == 6 {
+			r2516At(t, t1.Add(190*time.Second))
+			applyPeriodDays(r2523Posted(chosen, "", r2523Other))
+			if r2523Listed(r2523Day) {
+				t.Fatal("a held day's mark refused within the 10 minutes was kept")
+			}
+		}
 	}
 	// 10 minutes after the last: one more read
 	r2516At(t, t1.Add(10*time.Minute))
@@ -279,5 +286,55 @@ func TestR2523PostedBypassAtMostEveryTenMinutes(t *testing.T) {
 	pullRun(t, 5)
 	if f.n(dayHeadsID) != n0+2 || !r2523Refused("dayRetry") {
 		t.Fatalf("the brake gave way to a mark 2 minutes after the last read: asked %d", f.n(dayHeadsID)-n0)
+	}
+}
+
+// second review (finding 2): on a day this bridge is NOT holding, a second post's hand-out (the first post's mark spent
+// 3 minutes ago, read whole) that arrives while the person types is kept like any unspent mark when the next beats leave
+// it out, and read once after the quiet: the 10-minute gap is only for passing a hold or the brake
+func TestR2523PostedKeptNotHeldMarkSpentLately(t *testing.T) {
+	f, _, m := pullBridge(t)
+	pullDay(f, r2523Day, 1000, "Sales", "Receipt")
+	pullDay(f, r2523Other, 1100, "Sales")
+	setCfg("DayPullSplit", false)
+	t0 := nowFn()
+	chosen := t0.Add(-time.Hour).UTC().Format(time.RFC3339)
+	r2516Person(t, 70)
+	applyPeriodDays(r2523Posted(chosen, r2523M1, r2523Day))
+	pullRun(t, 10)
+	retryReset()
+	if r2523HeadsOf(m, r2523Day) != 1 || postedSpent(r2523Item()) != r2523M1 || pullRetryOnce(r2523Item()) {
+		t.Fatalf("the first post's read: heads %d, mark %q, hold %v", r2523HeadsOf(m, r2523Day), postedSpent(r2523Item()), r2523Hold())
+	}
+	// +3 min: the second post's mark is handed while the person types
+	ta := t0.Add(3 * time.Minute)
+	r2516At(t, ta)
+	r2516Person(t, 1)
+	applyPeriodDays(r2523Posted(chosen, r2523M2, r2523Day))
+	pullRun(t, 5)
+	if n := r2523HeadsOf(m, r2523Day); n != 1 {
+		t.Fatalf("the second mark was read while the person typed: %d", n)
+	}
+	// the next beats leave it out (FinCom's hold stands)
+	r2516At(t, ta.Add(30*time.Second))
+	r2516Idle(5)
+	applyPeriodDays(r2523Posted(chosen, "", r2523Other))
+	if !r2523Listed(r2523Day) {
+		t.Fatal("the second post's day (not held, its mark not spent) was let go when the next beat left it out")
+	}
+	r2516At(t, ta.Add(110*time.Second))
+	r2516Idle(80)
+	applyPeriodDays(r2523Posted(chosen, "", r2523Other))
+	pullRun(t, 10)
+	if n := r2523HeadsOf(m, r2523Day); n != 2 || postedSpent(r2523Item()) != r2523M2 {
+		t.Fatalf("the second post's day was not read once after the quiet: heads %d, mark %q", n, postedSpent(r2523Item()))
+	}
+	for i := 1; i <= 6; i++ {
+		r2516At(t, ta.Add(110*time.Second+time.Duration(i)*time.Minute))
+		applyPeriodDays(r2523Posted(chosen, "", r2523Other))
+		pullRun(t, 5)
+	}
+	if n := r2523HeadsOf(m, r2523Day); n != 2 {
+		t.Fatalf("the second post's day was read %d times", n)
 	}
 }

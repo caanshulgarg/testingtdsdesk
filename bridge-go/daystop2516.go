@@ -102,6 +102,10 @@ func pullBrakeNote(it pullItem) {
 func pullBraked(it pullItem) bool {
 	pull.mu.Lock()
 	defer pull.mu.Unlock()
+	return pullBrakedLocked(it)
+}
+
+func pullBrakedLocked(it pullItem) bool {
 	l := pull.brake[pullEmpKey(it)]
 	if len(l) < pullBrakeStops {
 		return false
