@@ -5,7 +5,7 @@ a switch per person, off unless turned on. Offline, made-up data only:
   1. turned on from the firm menu: kept for this person after a reload (localStorage fincom:newlook:<email>);
   2. the menu: the firm's 5 items and a client's 7 (then Settings / Client settings, All clients, Help); GST · TDS · ITR
      shows the row of its pages (GST, TDS, Income tax return, 26AS reconciliation);
-  3. + New: Record (Journal F7, Payment F5, Receipt F6, Contra F4, bill, sale) and Bring in; Ctrl+K search finds a client by
+  3. + New: Record (Journal Alt+J, Payment Alt+P, Receipt Alt+R, Contra Alt+C, bill, sale) and Bring in; Ctrl+K search finds a client by
      its GSTIN, the actions and the open client's ledgers; Enter opens; Esc closes;
   4. Bank: the tabs Statements · Lines to review · Rules · Reconciliation; the row of states says To review / Ready / Done /
      Set aside; Statements lists the statements with a dashed row for the missing month, opening ✓ chain, status words; a
@@ -157,7 +157,8 @@ with sync_playwright() as p:
     print("3. + New and search")
     pg.locator("[data-nl-new]").click(); pg.wait_for_timeout(300)
     rec = pg.evaluate("() => [...document.querySelectorAll('[data-nl-record]')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())")
-    ok(rec[:4] == ["Journal F7", "Payment F5", "Receipt F6", "Contra F4"], "Record: Journal F7, Payment F5, Receipt F6, Contra F4 (%s)" % rec)
+    # next-fix-basics-1: the entry form's own keys (Tally's F7 / F5 / F6 / F4 were labels only, F5 reloads the page); no F9 / F8
+    ok(rec[:4] == ["Journal Alt+J", "Payment Alt+P", "Receipt Alt+R", "Contra Alt+C"] and rec[4:6] == ["Purchase bill", "Sales invoice"], "Record: Journal Alt+J, Payment Alt+P, Receipt Alt+R, Contra Alt+C, then Purchase bill, Sales invoice (%s)" % rec)
     ok(pg.locator("[data-nl-bring]").count() == 3, "Bring in: bank statement, bills, new client")
     shot(pg, "desktop-04-new-menu")
     pg.keyboard.press("Escape"); pg.wait_for_timeout(200)

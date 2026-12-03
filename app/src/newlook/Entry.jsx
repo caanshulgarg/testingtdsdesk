@@ -77,7 +77,10 @@ export default function Entry() {
   useEffect(() => {
     // a box asking over this window (askConfirm's #confirmBox: Discard this entry?, Post into a closed period?) or the
     // search opened over it takes the keys first: its own Esc / Enter, never this window's (the review of 23-Nov-2026)
+    // the date box's calendar open (it is over this window, newlook.css): its keys are its own (Esc closes only the
+    // calendar, DateBox.jsx), never this window's (the review of 03-Dec-2026: Esc closed the whole entry)
     const k = (e) => { if (confirmShown() || S.nlSearch) return;
+      const cal = document.querySelector(".datebox-pop"); if (cal || (e.target && e.target.closest && e.target.closest(".datebox-pop"))) return;
       if (e.key === "Escape" && !document.querySelector(".confirm, [data-confirm]")) { e.preventDefault(); e.stopImmediatePropagation(); leave(); }
       else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && TYPE_KEY[String(e.code || "").replace(/^Key/, "").toLowerCase()]) {
         e.preventDefault(); e.stopImmediatePropagation(); if (!draft) setType(TYPE_KEY[String(e.code).replace(/^Key/, "").toLowerCase()]); }

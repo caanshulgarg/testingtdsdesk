@@ -37,6 +37,8 @@ html.nl .nl-pop-i { display: flex; align-items: center; gap: 10px; height: 32px;
 html.nl .nl-pop-i:hover, html.nl .nl-pop-i:focus-visible { background: color-mix(in oklab, var(--accent) 10%, transparent); outline: none; }
 
 /* ---- search (Ctrl+K) and the entry form: over a dimmed page */
+/* the date box's calendar (parts/DateBox.jsx, in the page's top layer) over the entry form's veil (it was under it: 20) */
+html.nl .datebox-pop { z-index: 130; }
 html.nl .nl-veil { position: fixed; inset: 0; z-index: 120; background: rgb(15 23 42 / .38); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; box-sizing: border-box; }
 html.nl .nl-palette { width: min(640px, 100%); max-height: 70vh; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden;
   background: var(--surface-raised, var(--surface)); border: 1px solid var(--border, var(--rule)); box-shadow: 0 24px 60px rgb(0 0 0 / .28); }
