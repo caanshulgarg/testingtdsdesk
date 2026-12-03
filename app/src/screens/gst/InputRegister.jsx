@@ -33,7 +33,7 @@ export function Only2bNote({ p }) {
 function Chip({ label, x, amt, warn, filt }) {
   if (!x) return null;
   const f = S.inregF || "";
-  return <button className={"gf-chip" + (warn ? " warn" : "") + (f === filt ? " on" : "")} onClick={() => setAndShow("inregF", f === filt ? "" : filt)}>{label + " "}<b>{x}</b>{" · ₹" + amt}</button>;
+  return <button className={"gf-chip" + (warn ? " warn" : "") + (f === filt ? " on" : "")} onClick={() => setAndShow("inregF", f === filt ? "" : filt)}>{label + " "}<b>{x}</b>{" · " + amt}</button>;
 }
 
 // the register against 3B table 4: the same, or the gap explained (held back for 2B, reversals under rules 42 and 43)

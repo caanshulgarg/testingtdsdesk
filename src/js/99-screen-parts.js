@@ -108,7 +108,7 @@ function bankToggle(cb, shift){
 function bkAmt(n){ return n ? INR.format(r2(n)) : ""; }
 function stmtLabel(st){
   const acc = accountFor(st);
-  return (exactLedger(acc.ledger) || (st.bank + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : ""))) + " \u2014 " + shortDate(st.from) + " to " + shortDate(st.to) + " " + String(st.to || "").slice(0, 4);
+  return (exactLedger(acc.ledger) || (st.bank + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : ""))) + " \u2014 " + shortDate(st.from) + " to " + shortDate(st.to);
 }
 // ---- from src/js/23-column-filters.js
 function applyGroup(key, ledger){
