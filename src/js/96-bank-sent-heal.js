@@ -378,7 +378,9 @@ async function bankRepostGone(){
 // one plain line for a Post press: every line counted with its reason (next-bank-none-left, the owner 30-Nov-2026: "no
 // entry should be left behind"); the report (app/src/parts/BankChecks.jsx PostReport) says the same, with each line's words
 function bankPostSay(rep){
-  const n = k => rep[k] || 0, f = (rep.failed || []).filter(x => x.id).length, ok = n("posted"), bits = [];
+  // (next-fix-basics-2) a line skipped because its ledger is not in Tally is said as what it needs: "3 need a ledger"
+  const nl = (rep.failed || []).filter(x => x.id && x.needLedger).length, n = k => rep[k] || 0, f = (rep.failed || []).filter(x => x.id && !x.needLedger).length, ok = n("posted"), bits = [];
+  if (nl) bits.push(nl + (nl === 1 ? " needs a ledger" : " need a ledger"));
   if (n("skipped") + n("already")) bits.push(n("skipped") + n("already") + " already in Tally (not posted again)");
   if (rep.earlier) bits.push(rep.earlier);
   if (n("queued")) bits.push(n("queued") + " already in an earlier posting (not sent twice; " + (n("queued") === 1 ? "its note says" : "each one\u2019s note says") + " where it stands)");

@@ -224,7 +224,10 @@ export function PostReport({ rep }) {
   if (rep.unread) bits.push(rep.unread + " in Tally, not yet read back (Tally did not answer the check; use ‘Mark lines already in Tally’ later)");
   if (rep.optional) bits.push(rep.optional + " as Optional vouchers (Tally: Display More Reports → Exception Reports → Optional Vouchers)");
   if (rep.skipped) bits.push(rep.skipped + " already in Tally (not posted again)");
-  if (rep.failed && rep.failed.length) bits.push(rep.failed.length + " not posted");
+  // (next-fix-basics-2) lines skipped because their ledger is not in Tally: what they need, with a way to them
+  const needLed = (rep.failed || []).filter((f) => f.needLedger), other = (rep.failed || []).length - needLed.length;
+  if (needLed.length) bits.push(needLed.length + (needLed.length === 1 ? " needs a ledger" : " need a ledger"));
+  if (other) bits.push(other + " not posted");
   if (rep.movedBack) bits.push(rep.movedBack + " moved back to review (ledger not in Tally)");
   // (next-bank-none-left) every line of the press is counted with its reason: none left unsaid
   if (rep.queued) bits.push(rep.queued + " already in an earlier posting (not sent twice; " + (rep.queued === 1 ? "its note says" : "each one\u2019s note says") + " where it stands)");
@@ -240,6 +243,7 @@ export function PostReport({ rep }) {
     {rep.review > 0 && <div style={{ marginTop: 6 }}><Btn act="bankCheckReview" className="btn small primary" data-check-review="">Check with Tally</Btn></div>}
     {failed.length > 0 && <><ul style={{ margin: "6px 0 0" }} data-failed-list="">{items.slice(0, 20).map((t, i) => <li key={i}>{t}</li>)}</ul>
       {items.length > 20 && <div className="note">{"and " + (items.length - 20) + " more"}</div>}
-      {S.tab === "bank" && <FocusBtn title="not posted in the last posting" ids={failed.map((f) => f.id).filter(Boolean)} label="Show the lines not posted" />}</>}
+      {S.tab === "bank" && needLed.length > 0 && <FocusBtn title="that need a ledger" ids={needLed.map((f) => f.id).filter(Boolean)} label={"Show the " + needLed.length + (needLed.length === 1 ? " that needs" : " that need") + " a ledger"} />}
+      {S.tab === "bank" && other > 0 && <FocusBtn title="not posted in the last posting" ids={failed.filter((f) => !f.needLedger).map((f) => f.id).filter(Boolean)} label="Show the lines not posted" />}</>}
     {" "}<Btn act={rep.dismiss} className="linkbtn">Dismiss</Btn></div>;
 }

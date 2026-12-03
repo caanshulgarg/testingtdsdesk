@@ -150,13 +150,14 @@ const Ledgers = {
           took = this.take(cid, cand);
         }
         // the Tally computer here: asked for a Refresh, or nothing in the cloud
-        if (live && (opts.force || !bk)){
+        // (cloudOnly: the posting's own refresh never reads Tally, next-fix-basics-2)
+        if (live && !opts.cloudOnly && (opts.force || !bk)){
           if (opts.force || !(s && s.src === "bridge" && s.list.length && Date.now() - this.t(s) < 6 * 3600000)){
             const c2 = await this.readBridge(cid, co);
             took = this.take(cid, c2) || took; cand = cand || c2;
           }
         }
-        if (!bk && !live) return {ok: false, err: "Neither FinCom's cloud copy nor the Tally computer has this client's ledgers."};
+        if (!bk && (!live || opts.cloudOnly)) return {ok: false, err: "Neither FinCom's cloud copy nor the Tally computer has this client's ledgers."};
         this.err[cid] = "";
         const mapped = took && typeof ledgersChanged === "function" ? ledgersChanged(cid) : [];
         if (took) render();

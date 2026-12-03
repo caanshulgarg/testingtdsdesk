@@ -972,13 +972,17 @@ async function exportBankXml(ids){
   const b = B(), st = curStmt(), co = CO(b.cid);
   if (!st) return;
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId), only = Array.isArray(ids) ? new Set(ids) : null;
-  const rows = b.rows.filter(r => r.state === "ready" && (!only || only.has(r.id)));
+  let rows = b.rows.filter(r => r.state === "ready" && (!only || only.has(r.id)));
   if (!rows.length && only){ const all = b.rows.filter(r => r.state === "ready").length; if (all){ toast("No Ready line shown: clear filters to include all " + all + "."); return; } }
   if (!rows.length){ toast("No rows are ready. Accept suggestions or set ledgers first."); return; }
   if (!acc || !bankLedgerReady(co, acc)){ toast(bankLedgerWhy(co, acc) || "Choose the Tally ledger for this bank account first."); return; }
   acc.ledger = bankLedgerReady(co, acc);
-  const probs = bankExportProblems(rows);
-  if (probs.length){ toast("Fix these first: " + probs.slice(0, 3).join("; ") + (probs.length > 3 ? " and " + (probs.length - 3) + " more" : "")); return; }
+  // (next-fix-basics-2) a line that cannot go (no ledger, not a Tally ledger, a repeat to answer) is left out, said after;
+  // the others go in the file
+  const bad = rows.filter(r => bankExportProblems([r]).length), needLed = bad.filter(r => !r.ledger || !exactLedger(r.ledger)).length;
+  const left = (needLed ? "; " + needLed + (needLed === 1 ? " needs a ledger" : " need a ledger") : "") + (bad.length > needLed ? "; " + (bad.length - needLed) + " left out: " + bankExportProblems(bad.filter(r => r.ledger && exactLedger(r.ledger)))[0] : "");
+  rows = rows.filter(r => !bad.includes(r));
+  if (!rows.length){ toast("Nothing went in the file" + left + "."); return; }
   const used = new Set(rows.map(r => r.ledger.toLowerCase()));
   const masters = b.newLed.filter(l => used.has(l.name.toLowerCase()));
   const sv = co.tallyName ? "<STATICVARIABLES><SVCURRENTCOMPANY>" + xesc(co.tallyName) + "</SVCURRENTCOMPANY></STATICVARIABLES>" : "";
@@ -1001,7 +1005,7 @@ async function exportBankXml(ids){
   masters.forEach(l => { l.sent = true; l.sentAt = now; });
   learnRows(rows, "sent");
   saveBank({rows: true, newLed: true});
-  toast(rows.length + " entries" + (masters.length ? " and " + masters.length + " new ledgers" : "") + " saved to " + fname + ". Import it in Tally: Gateway > Import > Transactions (or Masters and Transactions).");
+  toast(rows.length + " entries" + (masters.length ? " and " + masters.length + " new ledgers" : "") + " saved to " + fname + left + ". Import it in Tally: Gateway > Import > Transactions (or Masters and Transactions).");
   render();
 }
 function exportBankCsv(){

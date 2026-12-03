@@ -562,10 +562,11 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // whenever the client is linked to it, else from the bridge (review of 02-Oct-2026: an older, shorter list kept in this
 // browser was never replaced while the bridge was live, as the ledgers were read again only when that list was empty,
 // and the cloud copy only when the bridge was not live). This one keeps its name for its callers.
-async function syncLedgersFromTally(silent){
+// cloudOnly: before a posting, FinCom's cloud copy only (the owner: never a read of Tally before posting)
+async function syncLedgersFromTally(silent, cloudOnly){
   const b = B(), co = CO(b && b.cid);
   if (!co) return false;
-  const r = await Ledgers.load(co.id, {force: true});
+  const r = await Ledgers.load(co.id, cloudOnly ? {fresh: true, cloudOnly: true} : {force: true});
   if (!r.ok){ if (!silent) toast("Could not load ledgers from Tally: " + r.err); return false; }
   if (!silent) toast(r.n + " ledgers loaded from Tally" + (r.kept ? " (a shorter list of " + r.kept + " was not taken)" : "") + ((r.mapped || []).length ? "; " + r.mapped.length + " default ledger names matched to Tally" : "") + ".");
   return true;
@@ -1115,7 +1116,7 @@ async function postBankToTally(ids){
   b.busy = "Checking the ledgers\u2026"; render();
   const readyBefore = new Set(b.rows.filter(r => r.state === "ready").map(r => r.id));
   const ledgerAge = Date.now() - new Date((b.ledgers || {}).importedAt || 0).getTime();
-  if (!b.ledgers.live || ledgerAge > 60 * 60000) await syncLedgersFromTally(true);
+  if (!b.ledgers.live || ledgerAge > 60 * 60000) await syncLedgersFromTally(true, true);
   // posting uses the confirmed ledger only (src/js/60): not chosen, guessed, or gone from Tally → nothing is posted
   if (!acc || !bankLedgerReady(co, acc)){ b.busy = ""; toast(bankLedgerWhy(co, acc) || "Choose the Tally ledger for this bank account first (the set-up line at the top)."); render(); return; }
   acc.ledger = bankLedgerReady(co, acc);
@@ -1176,7 +1177,7 @@ async function postBankToTally(ids){
     if (miss !== undefined){
       const sug = suggestLedgers(miss || "", "party", 1);
       r.postError = "Ledger \u201c" + (miss || "(none)") + "\u201d is not in Tally" + (sug.length ? " (Tally has \u201c" + sug[0] + "\u201d)" : "");
-      failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: r.postError});
+      failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: r.postError, needLedger: true});
       return false;
     }
     r.ledger = exactLedger(r.ledger);
@@ -1370,8 +1371,8 @@ async function postBillsToTally(opts){
   if (!S.bank || S.bank.cid !== co.id) await loadBank(co.id);
   // round 17a: a bill a finished posting of FinCom's cloud already put in Tally is marked first, so it is not sent again
   if (typeof postReconcile === "function") postReconcile(co.id);
-  S.billPost = {busy: "Loading ledgers from Tally…"}; render();
-  await syncLedgersFromTally(true);
+  S.billPost = {busy: "Loading ledgers from FinCom’s copy of Tally…"}; render();
+  await syncLedgersFromTally(true, true);
   autoMapCompanyLedgers(co);
   // round 17a: never a bill the newest posting of FinCom's cloud put in Tally, holds for review, is still sending, or is
   // looking for (each is settled there, not sent again from here)
