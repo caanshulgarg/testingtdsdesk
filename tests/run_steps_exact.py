@@ -121,7 +121,11 @@ def main():
         pg.wait_for_timeout(4000)
         g = guide()
         ok(g["now"] == "3" and g["hook"] == "clash" and g["states"][:2] == ["done", "done"], "2. the steps move on to step 3, the clash (%s %s %s)" % (g["now"], g["hook"], g["states"]))
-        ok("port 9053 is used by ravi's Tally" in g["say"] and "9054" in g["say"], "2. step 3: the clash with asha's own port (%s)" % g["say"])
+        ok("ravi’s Tally is using port 9053" in g["say"] and "Port 9054" in g["say"], "2. step 3: the clash with asha's own port (%s)" % g["say"])
+        # the owner, 03-Dec-2026: the clear instruction, in order (why, what to do), said once and not the shared TallyPrime's port changed
+        ok("Why:" in g["say"] and "What to do: 1. Ask the computer’s administrator to give your Windows login its own TallyPrime folder" in g["say"]
+           and "Careful:" not in g["say"] and g["say"].count("own TallyPrime folder") == 1 and "PC7" not in g["say"],
+           "2. step 3 says why and what to do, once (%s)" % g["say"][-200:])
         ok(attr(G + " [data-tsm-port-copy]", "data-tsm-port-copy") == "9054", "2. Copy 9054")
         ok(g["login"] == "asha", "2. this browser's login, found by its own bridge (%s)" % g["login"])
         ok("2.5.16" in g["all"] and "2.5.18 is ready" in g["all"], "2. step 1 done with the older bridge said (%s)" % g["all"][:200])

@@ -45,6 +45,13 @@ export const WORDS = {
   clash: (port, who, free) => "Your Tally’s port " + port + " is taken by " + (who ? "the Tally of " + who : "another program (on a shared server, usually another login’s Tally)") +
     ", so your Tally takes no connection. Give it a port of its own, " + free + ". " + portHowWords(free),
   maybeOff: (free) => "If TallyPrime is already open here, its connection may be off: " + portHowWords(free),
+  // the owner, 03-Dec-2026 ("it should give the clear instruction for error"): the port held by another login's Tally while
+  // every login shares one TallyPrime's settings. Changing the port here would change it for all of them, so the one
+  // thing that works is said, in order: whose Tally holds it, why, and what to do (this login's own folder and port)
+  sharedClash: (port, who, own) => "Your Tally cannot connect yet. Why: " + (who ? who + "’s Tally" : "another login’s Tally") + " is using port " + port +
+    ", and every Windows login on this computer runs the same TallyPrime folder, so all of them get the same port and only one can connect. " +
+    "What to do: 1. Ask the computer’s administrator to give your Windows login its own TallyPrime folder (TallyPrime installed again, or its folder copied, into a folder only you use). " +
+    "2. Open TallyPrime from that folder. 3. " + portHowWords(own) + " This step then ticks by itself. Changing the port in the shared TallyPrime does not help: it changes it for everyone.",
   // (the bridge's tally.ini says every login of this computer shares these settings, or this login may not change them)
   shared: "Careful: every Windows login that runs this TallyPrime shares these settings, so changing the port here changes it for all of them. If another login’s Tally then stops connecting, give each login its own TallyPrime folder.",
   cantWrite: "If TallyPrime does not keep the change, this Windows login may not change TallyPrime’s settings: make the change once as a user who may.",
@@ -201,7 +208,8 @@ export function connectSteps(opts) {
         : (off && off.unwritable === true) || /may not change tallyprime|cannot write/i.test(say) || ini.includes("cannot write") ? " " + WORDS.cantWrite : "";
       if (off) {
         const fr = r === "reopen" ? 0 : admin || r === "clash" || r === "program" ? Number(off.ownPort) || free : r === "lost" ? Number(off.lastPort) : Number(off.port) || 0;
-        put("connect", false, (shown(say) || WORDS.mode(free)) + warn, fr > 0 ? { kind: "check", free: fr } : { kind: "check" }, OFF_HOOK[r] || "mode");
+        const both = (r === "clash" || r === "program") && off.shared === true && off.iniKind !== "virtualStore" && Number(off.want) > 0 && fr > 0;
+        put("connect", false, both ? WORDS.sharedClash(Number(off.want), off.heldBy && off.heldUser ? short(off.heldUser) : "", fr) : (shown(say) || WORDS.mode(free)) + warn, fr > 0 ? { kind: "check", free: fr } : { kind: "check" }, OFF_HOOK[r] || "mode");
       } else if (held) put("connect", false, WORDS.clash(held, holderOf(devs, held, login), free) + warn, { kind: "check", free }, "clash");
       else if (/set but not on yet/i.test(say)) put("connect", false, WORDS.reopen, { kind: "check" }, "reopen");
       else put("connect", false, WORDS.mode(free) + warn, { kind: "check", free }, warn ? (warn === " " + WORDS.shared ? "shared" : "cantwrite") : "mode");
