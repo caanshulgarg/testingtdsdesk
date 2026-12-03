@@ -177,14 +177,12 @@ func TestR2523PostedKeepsTheGates(t *testing.T) {
 	if m := postedSpent(r2523Item()); m != "" {
 		t.Fatalf("the mark was spent though nothing was asked: %q", m)
 	}
-	// FinCom's next list does not name it (the hand-out let go before it began); listed again with the same mark: taken
-	applyPeriodDays(M{"periodDays": []any{}})
-	if pullCurrent() != nil {
-		t.Fatal("a day not begun was kept after FinCom stopped listing it")
-	}
-	applyPeriodDays(r2523Posted(chosen, r2523M1, r2523Day))
-	if r2523Refused("dayRetry") {
-		t.Fatalf("a mark not spent was refused: %v", r2510Acks())
+	// FinCom names a posted day ONCE: its next list names another day only (the review's F1). The posted day, not begun,
+	// its mark not spent, is kept (no second hand-out needed) and stays the day being read
+	pullDay(f, r2523Other, 1100, "Sales")
+	applyPeriodDays(r2523Posted(chosen, "", r2523Other))
+	if w := pullCurrent(); w == nil || w.it.Day != r2523Day || w.began || !r2523Listed(r2523Day) {
+		t.Fatalf("the posted day not begun was let go when FinCom's next list left it out: %v", w)
 	}
 	// a posting going (an import at Tally: one request in flight, postings first): nothing asked
 	r2516Idle(70)
