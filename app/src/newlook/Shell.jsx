@@ -2,7 +2,9 @@
 // words"; "+ New to make a normal journal entry like QuickBooks"). Only while the person's switch is on (flag.js):
 //   - the menu of at most 7 items (the sidebar, Side.jsx, draws this tree instead of its own: window.__nlTree):
 //       firm    Home · Clients · Due dates · Daily Check · Tally          (then Settings, Help)
-//       client  Home · Bank · Purchase · Sales · GST · TDS · ITR · Books · Tally   (then Client settings, All clients, Help)
+//       client  Home · Bank · Purchase · Sales · Payroll · GST · TDS · ITR · Books · Tally   (then Client settings, All clients, Help)
+//     (03-Dec-2026, the owner: "in the new look, I can not see payroll entries": Payroll, FinCom Books and Integrations were
+//     in the classic menu only; now each is here too, tests/run_newlook_default.py)
 //     and the row of that item's pages over the page (NLTabs): GST · TDS · ITR (GST, TDS, Income tax return, 26AS) and
 //     Books (Reports, MIS, My MIS, Financial statements, Transactions, Audit, Look up, Letters, From Tally, Corporate).
 //     Every page keeps its address (goClient("books:mis") …), so nothing that opens a page directly changes;
@@ -26,10 +28,10 @@ export const RETURNS = [["gst", "GST", "books:gst"], ["tds", "TDS", "books:tds"]
 export function booksPages(co) {
   return [["reports", "Reports", "books:reports"], ["mis", "MIS", "books:mis"], ["mymis", "My MIS", "books:mymis"], ["fs", "Financial statements", "books:fs"],
     ["txn", "Transactions", "txn"], ["audit", "Audit", "books:audit"], ["lookup", "Look up", "books:lookup"], ["letters", "Letters", "books:letters"],
-    ["import", "From Tally", "books:import"], ...(co && typeof FS === "object" && FS.entityOf(co).code === "C" ? [["corp", "Corporate", "books:corp"]] : [])];
+    ["import", "From Tally", "books:import"], ["fb", "FinCom Books", "books:fb"], ...(co && typeof FS === "object" && FS.entityOf(co).code === "C" ? [["corp", "Corporate", "books:corp"]] : [])];
 }
 const isReturns = (b) => b === "gst" || b === "tds" || b === "recon" || /^itr/.test(b);
-const isBooks = (b) => S.tab === "txn" || ["reports", "mis", "mymis", "fs", "audit", "tieout", "lookup", "letters", "import", "ledgers"].includes(b) || /^corp/.test(b);
+const isBooks = (b) => S.tab === "txn" || ["reports", "mis", "mymis", "fs", "audit", "tieout", "lookup", "letters", "import", "ledgers", "fb"].includes(b) || /^corp/.test(b);
 const openPage = (to) => { if (to === "books:fs") S.fsTab = ""; goClient(to); };
 const tallyGo = (cid) => () => { S.tallyFocus = cid || ""; S.tallyTab = "computers"; navHome("tally"); };
 
@@ -37,15 +39,16 @@ function tree() {
   const co = typeof CO === "function" ? CO() : null, inCo = S.view === "company" && !!co, open = coOpen(), home = S.view === "home";
   const help = { icon: "help", label: "Help", on: home && S.homeTab === "help", go: () => navHome("help") };
   if (home || !open) {
-    const t = S.homeTab;
+    const t = S.homeTab, cloud = typeof Cloud === "object" && Cloud.on();
     return [[null, [
       { icon: "today", label: "Home", on: t === "today" || t === "inbox", go: () => navHome("today"), bar: true, title: "What needs doing, every client" },
       { icon: "clients", label: "Clients", on: t === "clients", go: () => navHome("clients"), bar: true },
       { icon: "compliance", label: "Due dates", on: t === "compliance", go: () => { S.nlDueTab = "due"; navHome("compliance"); }, bar: true, title: "Returns and payments due, every client" },
       { icon: "daily", label: "Daily Check", on: t === "daily", go: () => navHome("daily"), title: "What last night's checks found" },
-      { icon: "integrations", label: "Tally", on: t === "tally" || t === "integrations", go: tallyGo(""), bar: true, title: "Connect Tally, its companies and ports" },
+      { icon: "integrations", label: "Tally", on: t === "tally" || (t === "integrations" && !cloud), go: tallyGo(""), bar: true, title: "Connect Tally, its companies and ports" },
     ]], ["sep", [
       { icon: "settings", label: "Settings", on: t === "rules", go: () => goSettings(null) },
+      ...(cloud ? [{ icon: "integrations", label: "Integrations", on: t === "integrations", go: () => goIntegrations(""), title: "Tally, Zoho Books and other books" }] : []),
       ...(typeof Cloud === "object" && Cloud.on() && ["owner", "staff"].includes(String((Cloud.st && Cloud.st.role) || "")) ? [{ icon: "meetings", label: "Meetings", on: t === "meetings", go: () => navHome("meetings") }] : []),
       help]]];
   }
@@ -56,6 +59,7 @@ function tree() {
     { icon: "bank", label: "Bank", on: work && mod === "bank", go: () => goClient("bank"), bar: true, count: S.bank && S.bank.cid === open.id && typeof tabCounts === "function" ? tabCounts(S.bank.rows).review : 0 },
     { icon: "bills", label: "Purchase", on: work && mod === "bills", go: () => goClient("bills"), bar: true, count: st.drafts || 0 },
     { icon: "sales", label: "Sales", on: work && mod === "sales", go: () => goClient("sales") },
+    { icon: "payroll", label: "Payroll", on: b === "payroll", go: () => goClient("books:payroll"), title: "Salary: any sheet, or typed in" },
     { icon: "gst", label: "GST · TDS · ITR", on: isReturns(b), go: () => goClient("books:gst"), bar: true, title: "GST, TDS, income tax return and 26AS" },
     { icon: "books", label: "Books", on: inCo && isBooks(b), go: () => goClient("books:reports"), title: "Reports, MIS, statements, audit, look up, letters" },
     { icon: "integrations", label: "Tally", on: false, go: tallyGo(open.id), title: "This client's Tally company, and connecting Tally" },
@@ -138,7 +142,7 @@ function pagesOf() {
     ...(typeof Cloud === "object" && Cloud.on() ? [["GST portal links", () => { S.nlDueTab = "gstapi"; navHome("compliance"); }], ["Settings: email to clients", () => goSettings("mail")]] : [])];
   if (co) {
     const n = " · " + co.name;
-    [["Home", "dash"], ["Bank", "bank"], ["Purchase", "bills"], ["Sales", "sales"]].forEach(([w, to]) => out.push([w + n, () => goClient(to)]));
+    [["Home", "dash"], ["Bank", "bank"], ["Purchase", "bills"], ["Sales", "sales"], ["Payroll", "books:payroll"]].forEach(([w, to]) => out.push([w + n, () => goClient(to)]));
     RETURNS.concat(booksPages(co)).forEach(([, w, to]) => out.push([w + n, () => openPage(to)]));
     out.push(["Client settings" + n, () => { if (!isSetupTab(S.tab)) { S.setupList = Date.now(); toggleSetup(); } }]);
   }
