@@ -153,12 +153,33 @@ function fixRemembered(list, ports) {
     if (otherNow) { Bridge.setCfg({ url: mineU }); Bridge.foundAt = 0; }
   } catch (e) { /* kept as it was */ }
 }
+// next-fix-steps-exact (03-Dec-2026; staging: the person allowed it in Chrome and the page still said "blocked"): the
+// permission's change is followed (its status object's change event: Chrome's own advice), so Allow in the address bar's
+// menu or in Site settings moves the steps on at once, without a reload or Check again. Chrome 145+ splits the leave in two:
+// "loopback-network" (127.0.0.1, FinCom Bridge: Site settings "Apps on device") and "local-network" (other devices: "Local
+// network"); 142-144 had one, "local-network-access", asked only where the first is unknown
 function permOf() {
   try {
     if (typeof navigator !== "object" || !navigator.permissions || !navigator.permissions.query) return Promise.resolve("");
-    const q = (name) => navigator.permissions.query({ name }).then((r) => r.state, () => "");
+    const q = (name) => navigator.permissions.query({ name }).then((r) => { follow(r); return r.state; }, () => "");
     return q("loopback-network").then((a) => a || q("local-network-access"));
   } catch (e) { return Promise.resolve(""); }
+}
+// (one status object followed at a time: the newest look's)
+function follow(r) {
+  try {
+    if (!r || typeof r.addEventListener !== "function" || LOCALB.permSt === r) return;
+    if (LOCALB.permSt && LOCALB.permSt.removeEventListener) LOCALB.permSt.removeEventListener("change", onPerm);
+    LOCALB.permSt = r; r.addEventListener("change", onPerm);
+  } catch (e) { /* read again at the next look */ }
+}
+function onPerm() {
+  const r = LOCALB.permSt, v = r ? String(r.state || "") : "", was = LOCALB.perm;
+  LOCALB.perm = v;
+  if (v === was) return;
+  // (allowed now: looked again as a person's ask; refused now: the page says so)
+  if (v !== "denied") { HERE.last = null; LOCALB.busy = false; LOCALB.n++; look(); }
+  soonDraw();
 }
 // once for this tab at its start (below), and once more the first time the Tally page or the icon's popover asks (a bridge
 // started since the app was opened is found there without Check again)
@@ -241,7 +262,10 @@ export const NEED_V = "2.5.3";
 // the newest FinCom Bridge (this site's latest.json, as the Tally page reads it; lib/connectSteps.js keeps it), named
 // when a bridge here is too old
 export const BRIDGE = { latest: "2.5.4" };
-export const BLOCKED = "This browser does not let FinCom reach FinCom Bridge on this computer. Allow it: the icon left of the address › Site settings › Local network access › Allow, then reload this page.";
+// next-fix-steps-exact: the labels Chrome shows (chromium components/site_settings_strings.grdp: loopback-network is
+// "Apps on device", local-network is "Local network"; before Chrome 145 one "Local network access"). Allowing "Local network"
+// alone does not let the page reach FinCom Bridge on 127.0.0.1
+export const BLOCKED = "Allow this site to reach apps on this computer: click the icon left of the address › Site settings › Apps on device › Allow (not “Local network”; older Chrome calls it Local network access). Until then this browser cannot reach FinCom Bridge on this computer.";
 export function bridgeSay(list0) {
   const list = list0 === undefined ? localBridges() : list0;
   if (!list || localPick(list)) return null;

@@ -174,6 +174,9 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
       <div className="tsm-now-text" data-tsm-now={now.n} data-tsm-now-hook={now.hook || undefined}>{"Step " + now.n + ": " + now.say}</div>
       {(btn || copy) && <span className="tsm-now-act">{btn}{copy}</span>}
       {a && a.kind === "link" && a.co && canWrite() && !pick && <button type="button" className="linkbtn" data-tsm-go-choose="" onClick={() => setPick(true)}>Choose another client</button>}
+      {/* next-fix-steps-exact: this browser reaches no bridge of its own; what each Windows login's bridge told FinCom's cloud */}
+      {now.heard && now.heard.length > 0 && <div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
+        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => <li key={g.pc}>{"On " + g.pc + ": " + g.lines.map((x) => x.user + ": " + x.say).join(" · ")}</li>)}</ul></div>}
     </div>;
   return <section className="tsm-card tsm-guide" aria-label="Connect Tally" data-tsm-guide={now ? now.n : "done"} data-tsm-hook={now ? now.hook || undefined : undefined} data-tsm-login={cs.login || undefined} data-tsm-forced={forced ? "" : undefined}>
     <div className="tsm-guide-top"><b className="tsm-guide-title">Connect Tally</b><span className="tsm-note" data-tsm-who="">{who}</span>

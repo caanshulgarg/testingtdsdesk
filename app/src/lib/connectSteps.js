@@ -15,7 +15,7 @@
 // A browser with no bridge (a laptop): "Do these steps on the computer or server where TallyPrime runs", with the firm's
 // state, and no per-login steps. Nothing new is asked of the bridge or Tally: what ownState() (lib/tallySimple.js), the
 // beats and the rows already hold. Never another login's company, and never the firm's state shown as this login's.
-import { ownState, ownBridge, localBridges, LOCALB, placeOf, bridgeSay, ownConnOff, NEED_V, BRIDGE, BLOCKED, NO_CO, NO_CO_HELP, YES, UNPAIRED, CLOUD_OFF } from "./tallySimple.js";
+import { ownState, ownBridge, localBridges, LOCALB, placeOf, bridgeSay, ownConnOff, NEED_V, BRIDGE, BLOCKED, NO_CO, NO_CO_HELP, YES, UNPAIRED, CLOUD_OFF, bridgesOf, upBeat } from "./tallySimple.js";
 import { tallyDevs } from "./tallyState.js";
 import { freePort, portHowWords } from "./tallyPort.js";
 
@@ -103,6 +103,37 @@ function otherTally(ports) {
   return p ? short(String(p.error).replace(/^tally of /i, "")) : "";
 }
 
+// next-fix-steps-exact (03-Dec-2026; the owner: "it should go to another step and tell the exact problem"): this browser
+// cannot reach a bridge of its own (the browser's leave refused, or none answers), but FinCom's cloud heard the firm's
+// bridges in the last 3 minutes: what each Windows login's bridge said, by computer, in the steps' own terms (step 3's
+// tallyOff, step 2's tallyWhy). Never which login is this browser's, never a company's name, and no step is done by it.
+// [{pc, lines: [{user, say}]}]
+export function heardOf() {
+  const by = new Map();
+  bridgesOf().filter((b) => fresh(b.at) && b.user).forEach((b) => {
+    const pc = shown(b.pc) || "a computer of the firm", k = lc(pc), g = by.get(k) || { pc, lines: [] };
+    if (!g.lines.some((x) => lc(x.user) === lc(short(b.user)))) g.lines.push({ user: short(b.user), say: heardSay(b) });
+    by.set(k, g);
+  });
+  return [...by.values()].map((g) => Object.assign(g, { lines: g.lines.sort((a, b) => a.user.localeCompare(b.user)) })).sort((a, b) => a.pc.localeCompare(b.pc));
+}
+function heardSay(b) {
+  const t = b.beat || {}, why = lc(t.tallyWhy), off = t.tallyOff && typeof t.tallyOff === "object" ? t.tallyOff : null, r = off ? String(off.reason || "") : "";
+  const up = upBeat(t);
+  if (up && b.open.length) return "connected";
+  if (off || why === "connection off") {
+    const want = off && Number(off.want), own = off && Number(off.ownPort), mine = own > 0 ? " (own port " + own + ")" : "";
+    if ((r === "clash" || r === "program") && want > 0) return "Tally’s port " + want + " is used by " + (off.heldUser ? short(off.heldUser) + "’s Tally" : "another program") + mine;
+    if (r === "reopen") return "Tally’s connection is set but not on yet: close TallyPrime and open it again";
+    return "Tally’s connection is off" + mine;
+  }
+  if (why === "not answering") return "TallyPrime is open but does not answer";
+  if (why === "owner unknown") return "TallyPrime runs as administrator";
+  if (up) return "TallyPrime is open, no company open in it";
+  if (/^no tally running/.test(why) || t.tallyState === "closed") return "TallyPrime is not open";
+  return "FinCom Bridge is running";
+}
+
 // the six steps: {mode: login | laptop, login, steps: [{n, key, title, state: done | now | later, say, act, hook}], now, firm}
 // opts: {latest (the setup's version), rows, extra (the Tally page's rows and their extra: rowsFor)}
 export function connectSteps(opts) {
@@ -132,6 +163,8 @@ export function connectSteps(opts) {
     else if (own.state === "away") put("bridge", false, WORDS.away, { kind: "check" }, "away");
     else if (first) put("bridge", false, WORDS.first, { kind: "download" }, "first");
     else put("bridge", false, (s.words ? s.words + " " + WORDS.install : WORDS.none), { kind: "download" }, s.kind || "none");
+    // (no bridge of this login known here: what FinCom's cloud hears from the firm's bridges, never as this login's)
+    if (!b && ["blocked", "nothing", "notrunning", "none"].includes(steps[0].hook)) { let h = []; try { h = heardOf(); } catch (e) { h = []; } if (h.length) steps[0].heard = h; }
   }
   // 2 and 3: TallyPrime in this login and its connection, from this login's own bridge only
   const here = own.from === "here" && typeof Bridge === "object" ? Bridge.st || {} : null;
