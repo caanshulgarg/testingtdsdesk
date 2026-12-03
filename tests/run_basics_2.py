@@ -53,7 +53,7 @@ STUB = """([g, leds]) => { window.__toasts = []; const t0 = window.toast; window
   window.__fakePost = async (p) => { window.__log.push("post"); window.__busy.push(B() ? B().busy || "" : "");
     const co = S.companies[p.client] || CO(), why = postToProblem(co, p.company);
     if (why) return {ok: true, company: p.company, notAllowed: true, results: p.vouchers.map(v => ({id: v.id, ok: false, notAllowed: true, message: why}))};
-    window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
+    window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)}); window.__xml = (window.__xml || []).concat(p.vouchers.map(v => v.xml));
     return {ok: true, company: p.company, results: p.vouchers.map(v => ({id: v.id, ok: true, byReply: true, verified: false, created: 1, vchId: "77"}))}; };
   Bridge.post = window.__fakePost;
   TCloud.on = () => false;
@@ -69,7 +69,7 @@ NEWCO = """async (g) => { const c = newCompany({name: "ZZ Basics Traders", gstin
 # the statement: 3 ready lines, 1 ready line whose ledger Tally does not have, 1 to review
 ROWS = """(o) => { o = o || {}; const c = CO(); const mk = (i, led, st) => ({id: "s1-" + i, fp: "fp-b2-" + i + (o.k || ""), date: "2026-09-0" + (2 + i), debit: 0, credit: 1000 + 100 * i, narr: "NEFT CR CUSTOMER " + i,
     dec: {name: "CUSTOMER " + i, mode: "NEFT"}, ledger: led, state: st, balOk: true, userSet: true});
-  S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "a1", bank: "Zeta Bank", acct: o.acct || "001122334455", from: "2026-09-01", to: "2026-09-30"}], cur: "s1",
+  S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: o.acctId !== undefined ? o.acctId : "a1", bank: o.bank || "Zeta Bank", acct: o.acct || "001122334455", from: "2026-09-01", to: "2026-09-30"}], cur: "s1",
     rows: [mk(0, "Sundry Receipts", "ready"), mk(1, "Sundry Receipts", "ready"), mk(2, "Sundry Receipts", "ready"), mk(3, "Ghost Party Ledger", "ready"), mk(4, "", "attention")], rules: [], wrules: [],
     ledgers: {list: window.__leds, importedAt: new Date().toISOString(), live: true}, newLed: [], keys: {}, books: {}, filter: "ready", grouped: false,
     showSettings: false, q: "", limit: 500, pendingRule: null, busy: "", createFor: null, sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
@@ -77,7 +77,7 @@ ROWS = """(o) => { o = o || {}; const c = CO(); const mk = (i, led, st) => ({id:
   render(); return c.id; }"""
 # the companies FinCom's cloud links to the client (TLight: the Tally page's light read)
 LINK = """(names) => { const c = CO(); TLight.st = Object.assign(TLight.st || {}, {cos: names.map(n => ({company: n, client_id: c.id, gstin: c.gstin})), loaded: true}); if (typeof LinkRec === "object") LinkRec.ready = () => false; }"""
-RESET = "() => { window.__log = []; window.__sent = []; window.__busy = []; window.__toasts = []; window.__file = null; }"
+RESET = "() => { window.__log = []; window.__sent = []; window.__xml = []; window.__busy = []; window.__toasts = []; window.__file = null; }"
 CLEAR = "() => { const c = CO(); delete (c.choices || {})['bank:a1']; delete (c.choices || {}).postTo; c.postTo = ''; c.postToBy = ''; c.bankAccounts[0].ledger = ''; Store.saveCompany(c); }"
 READS = """() => { const i = window.__log.indexOf("post"), before = i < 0 ? window.__log : window.__log.slice(0, i);
   return before.filter(u => /^(tally |call \\/(ledgers|vouchers|ledgerlines|tags|ledgervouchers|daybook|ledgerbalance))/.test(u)); }"""
@@ -153,7 +153,7 @@ with sync_playwright() as p:
 
     print("3. safety: a person's company other than the one open in Tally")
     A.evaluate(CLEAR); A.evaluate(ROWS, {"k": "c"}); A.evaluate(SETL, cid)
-    A.evaluate("() => { choiceConfirm(CO(), 'postTo', 'ZZ Other Company Pvt Ltd'); choiceConfirm(CO(), 'bank:a1', 'Zeta Bank'); Bridge.post = async (p, a, b) => { window.__log.push('post'); const r = await window.__realPost.call(Bridge, p, a, b); if (!r.notAllowed) window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)}); return r; }; render(); }")
+    A.evaluate("() => { choiceConfirm(CO(), 'postTo', 'ZZ Other Company Pvt Ltd'); choiceConfirm(CO(), 'bank:a1', 'Zeta Bank'); Bridge.post = async (p, a, b) => { window.__log.push('post'); const r = await window.__realPost.call(Bridge, p, a, b); if (!r.notAllowed) window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)}); window.__xml = (window.__xml || []).concat(p.vouchers.map(v => v.xml)); return r; }; render(); }")
     A.wait_for_timeout(500); A.evaluate(RESET)
     press(A)
     pt = A.evaluate(CH, "postTo")
@@ -182,6 +182,229 @@ with sync_playwright() as p:
     an = A.evaluate("() => { const b = [...document.querySelectorAll('.actionbar button')].find(b => /^Approve \\d+$/.test(b.innerText.trim())); return b ? b.innerText.trim() : ''; }")
     ok(an == "Approve 1", "two ticked, one missing its date: Approve 1 (%r)" % an)
     A.evaluate("() => { S.revSel = new Set(); Object.keys(S.data[S.coId].entries).forEach(k => delete S.data[S.coId].entries[k]); S.tab = 'bank'; render(); }")
+
+    # ------------------------------------------------------------------ the review's findings (F2-F7), the bank page
+    ASKV = "() => { const s = document.querySelector('#app [data-post-ask-pick]'); return s ? {value: s.value, opts: [...s.options].map(o => [o.value, o.textContent])} : null; }"
+    NASK = "() => document.querySelectorAll('#app [data-post-ask]').length"
+    SETUP = """([leds, accts, choices, parents]) => { const c = CO(); window.__leds = leds.map(([name, group, acNo]) => ({name, group, acNo}));
+      c.choices = {}; c.postTo = ''; c.postToBy = ''; c.bankAccounts = accts.map(a => Object.assign({ledger: ''}, a)); Object.entries(choices).forEach(([k, v]) => choiceConfirm(c, k, v)); Store.saveCompany(c);
+      window.__parents = parents || {}; }"""
+    SETP = "(cid) => { if (Ledgers.st[cid]) { Ledgers.st[cid].parents = window.__parents || {}; Ledgers.ver++; } if (S.bank && S.bank.ledgers) S.bank.ledgers.parents = window.__parents || {}; render(); }"
+    A1 = {"id": "a1", "bank": "Zeta Bank", "acct": "001122334455", "last4": "4455"}
+    A2 = {"id": "a2", "bank": "Zeta Bank", "acct": "556677889900", "last4": "9900"}
+    BASE = [["Sundry Receipts", "Sundry Debtors", ""], ["Office Rent", "Indirect Expenses", ""], ["Cash", "Cash-in-Hand", ""]]
+    def case(leds, accts, choices, rows, parents=None, link=("ZZ Basics Traders",)):
+        A.evaluate(SETUP, [leds + BASE, accts, choices, parents or {}])
+        A.evaluate(ROWS, rows); A.evaluate(SETL, cid); A.evaluate(SETP, cid)
+        A.evaluate(LINK, list(link)); A.evaluate("() => render()"); A.wait_for_timeout(600); A.evaluate(RESET)
+
+    print("7. F2: the bank ledger, exact by the full account number only")
+    # (a) a second account at the same bank: the ledger confirmed for the first is not this one, and Bank OCC A/c counts
+    case([["Zeta Bank", "Bank Accounts", ""], ["Zeta Bank Current", "Bank OCC A/c", ""]], [A1, A2], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acctId": "a2", "acct": "556677889900", "k": "f2a"})
+    press(A, ms=1200)
+    av = A.evaluate(ASKV)
+    ok(A.evaluate("() => window.__sent") == [] and A.locator("#app [data-post-ask=ledger]").count() == 1, "two accounts at one bank: asked which ledger, nothing posted (%s | %s)" % (A.evaluate("() => window.__sent"), A.evaluate(CH, "bank:a2")))
+    ok(av and av["value"] != "Zeta Bank" and any(v == "Zeta Bank Current" for v, t in av["opts"]) and any(v == "Zeta Bank" and "used for" in t and "4455" in t for v, t in av["opts"]),
+       "the ledger of the other account is said as used for it, not preselected; the OCC ledger offered (%s)" % av)
+    ok(not (A.evaluate(CH, "bank:a2") or {}).get("state") == "confirmed", "nothing confirmed for the second account by FinCom")
+    if A.locator("#app [data-post-ask=ledger]").count():
+        A.select_option("#app [data-post-ask-pick]", "Zeta Bank Current"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1500)
+        ok(A.evaluate("() => window.__sent") == [{"company": "ZZ Basics Traders", "ids": ["s1-0", "s1-1", "s1-2"]}] and (A.evaluate(CH, "bank:a2") or {}).get("value") == "Zeta Bank Current", "answered: posted with the ledger chosen")
+    # (b) Bank OCC A/c with the statement's full number: exact
+    case([["Zeta Bank", "Bank Accounts", ""], ["Kappa CC", "Bank OCC A/c", "556677889900"]], [A1, A2], {"postTo": "ZZ Basics Traders"}, {"acctId": "a2", "acct": "556677889900", "k": "f2b"})
+    press(A)
+    x = A.evaluate(CH, "bank:a2") or {}
+    ok(x.get("value") == "Kappa CC" and x.get("by") == "FinCom" and len(A.evaluate("() => window.__sent")) == 1, "a ledger under Bank OCC A/c with the full account number: confirmed by FinCom, posted (%s)" % x)
+    # (c) a group under Bank Accounts
+    case([["Zeta Bank", "Bank Accounts", ""], ["Kappa Savings", "ZZ Banks Group", "556677889900"]], [A1, A2], {"postTo": "ZZ Basics Traders"}, {"acctId": "a2", "acct": "556677889900", "k": "f2c"}, parents={"ZZ Banks Group": "Bank Accounts"})
+    press(A)
+    x = A.evaluate(CH, "bank:a2") or {}
+    ok(x.get("value") == "Kappa Savings" and x.get("by") == "FinCom", "a ledger in a group under Bank Accounts, full number: confirmed by FinCom (%s)" % x)
+    # (d) the number without its leading zeros: not exact, asked, the name match preselected
+    case([["Zeta Bank", "Bank Accounts", "1122334455"]], [A1], {"postTo": "ZZ Basics Traders"}, {"k": "f2d"})
+    press(A, ms=1200)
+    av = A.evaluate(ASKV)
+    ok(A.evaluate("() => window.__sent") == [] and av and av["value"] == "Zeta Bank" and not (A.evaluate(CH, "bank:a1") or {}).get("by") == "FinCom",
+       "leading zeros differ: asked, the bank's name match preselected as a suggestion (%s)" % av)
+    shot(A, "ledger-ask-suggestion", "#app .bsp-pre")
+    A.locator("#app [data-post-ask-go]").click() if A.locator("#app [data-post-ask-go]").count() else None; A.wait_for_timeout(1500)
+    ok(len(A.evaluate("() => window.__sent")) == 1, "one click accepts the suggestion and posts")
+    # (e) the number matches a ledger confirmed for the other account: not exact
+    case([["Zeta Bank", "Bank Accounts", "556677889900"]], [A1, A2], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acctId": "a2", "acct": "556677889900", "k": "f2e"})
+    press(A, ms=1200)
+    ok(A.evaluate("() => window.__sent") == [] and A.locator("#app [data-post-ask=ledger]").count() == 1 and (A.evaluate(CH, "bank:a2") or {}).get("by") != "FinCom",
+       "the number matches a ledger already confirmed for another account: asked, not confirmed (%s)" % A.evaluate(CH, "bank:a2"))
+
+    print("8. F3: the company, exact only from FinCom's loaded link data")
+    TL0 = "(x) => { TLight.st = x === null ? {} : {cos: x.map(n => ({company: n, client_id: CO().id})), loaded: true}; if (TCloud.pane) TCloud.pane.companies = undefined; }"
+    OPEN = "(n) => { Bridge.st.open = [{name: n, port: 9000, gstin: CO().gstin}]; window.__openCo = n; }"
+    # (a) the link data not loaded; last year's split book open in Tally with the client's GSTIN
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank"}, {"k": "f3a"})
+    A.evaluate(TL0, None); A.evaluate(OPEN, "ZZ Basics Traders - (from 1-Apr-2021)"); A.evaluate(RESET)
+    press(A, ms=1200)
+    pt = A.evaluate(CH, "postTo") or {}
+    ok(A.evaluate("() => window.__sent") == [] and pt.get("state") != "confirmed", "link data not loaded: the split-year book open in Tally is not confirmed, nothing posted (%s)" % pt)
+    # (b) the link data loaded: none linked; a company with the GSTIN open in Tally (another login's) is never chosen
+    A.evaluate(CLEAR); A.evaluate("() => choiceConfirm(CO(), 'bank:a1', 'Zeta Bank')"); A.evaluate(TL0, []); A.evaluate(OPEN, "ZZ Basics Traders"); A.evaluate(RESET)
+    press(A, ms=1200)
+    pt = A.evaluate(CH, "postTo") or {}
+    ok(A.evaluate("() => window.__sent") == [] and pt.get("state") != "confirmed", "none linked: a company open in Tally with the GSTIN is not confirmed (%s)" % pt)
+    # (c) the link record could not be read: no confirmation from the older link rows
+    A.evaluate(CLEAR); A.evaluate("() => choiceConfirm(CO(), 'bank:a1', 'Zeta Bank')"); A.evaluate(TL0, ["ZZ Basics Traders"])
+    A.evaluate("""() => { window.__tcOn = TCloud.on; TCloud.on = () => true; TCloud.status = async () => null; TCloud.has = () => false; window.__capi = Cloud.api; Cloud.api = async () => [];
+      LinkRec.st.rows = null; LinkRec.st.err = "not answering"; LinkRec.st.missing = false; LinkRec.load = async () => null; LinkRec.ready = () => false; }""")
+    A.evaluate(RESET); press(A, ms=1500)
+    pt = A.evaluate(CH, "postTo") or {}
+    ok(A.evaluate("() => window.__sent") == [] and pt.get("state") != "confirmed", "the link record not readable: nothing confirmed, nothing posted (%s)" % pt)
+    A.evaluate("() => { TCloud.on = () => false; Cloud.api = window.__capi; LinkRec.st.err = ''; }")
+    # (d) split-year books both linked: asked
+    A.evaluate(CLEAR); A.evaluate("() => choiceConfirm(CO(), 'bank:a1', 'Zeta Bank')"); A.evaluate(TL0, ["ZZ Basics Traders", "ZZ Basics Traders - (from 1-Apr-2021)"]); A.evaluate(OPEN, "ZZ Basics Traders"); A.evaluate(RESET)
+    press(A, ms=1200)
+    ok(A.evaluate("() => window.__sent") == [] and A.locator("#app [data-post-ask=company]").count() == 1, "both years' books linked: asked which")
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }")
+
+    print("9. F7: may not write, a stop stays a stop, two presses, an account with no id")
+    # (a) a member who may not change the company: no confirmation by FinCom, plain words, nothing posted
+    A.evaluate(CLEAR); A.evaluate("() => choiceConfirm(CO(), 'bank:a1', 'Zeta Bank')"); A.evaluate(TL0, ["ZZ Basics Traders"])
+    A.evaluate("() => { window.__acct = S.account; S.account = {me: {role: 'member'}}; }"); A.evaluate(RESET)
+    press(A, ms=1200)
+    pt = A.evaluate(CH, "postTo") or {}
+    words = A.inner_text("#app [data-post-ask]") if A.locator("#app [data-post-ask]").count() else ""
+    ok(pt.get("state") != "confirmed" and A.evaluate("() => window.__sent") == [] and "owner" in words and A.locator("#app [data-post-ask-go]").count() == 0,
+       "a member: not confirmed by FinCom; plain words, no Post in the question (%r | %s)" % (words, pt))
+    A.evaluate("() => { S.account = window.__acct; const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }")
+    # (b) the link record says posting is stopped and its copy here could not be written: a stop, no question
+    A.evaluate(CLEAR); A.evaluate("() => choiceConfirm(CO(), 'bank:a1', 'Zeta Bank')")
+    A.evaluate("""() => { const c = CO(); window.__rpc = []; TCloud.rpc = async (fn, a) => { window.__rpc.push(fn); return null; };
+      LinkRec.st.rows = [{book_id: "bk-1", client_id: c.id, company_guid: "guid-zz-1", company_name: "ZZ Basics Traders", posting_allowed: false, state: "linked", version: 1}];
+      LinkRec.st.err = ""; LinkRec.on = () => true; LinkRec.ready = () => true; LinkRec.load = async () => LinkRec.st.rows; S.account = {me: {role: 'member'}}; render(); }""")
+    A.evaluate(RESET); press(A, ms=1200)
+    ok(A.locator("#app [data-post-ask=company]").count() == 0 and A.evaluate("() => window.__sent") == [] and "tally_link_posting" not in A.evaluate("() => window.__rpc"),
+       "posting stopped in the link record: no question that could allow it again, nothing posted (%s)" % A.evaluate("() => window.__toasts"))
+    ok(any("stopped" in t for t in A.evaluate("() => window.__toasts")), "said as stopped (%s)" % A.evaluate("() => window.__toasts"))
+    A.evaluate("() => { S.account = window.__acct; LinkRec.ready = () => false; LinkRec.st.rows = []; }")
+    # (c) two presses at once: one posting
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "f7c"})
+    A.evaluate("() => { const b = document.querySelector('#app [data-bank-post]'); b.click(); b.click(); }"); A.wait_for_timeout(1800)
+    ok(A.evaluate("() => window.__log.filter(x => x === 'post').length") == 1 and len(A.evaluate("() => window.__sent")) == 1, "two quick presses: one posting (%s)" % A.evaluate("() => window.__log"))
+    # (d) a statement with no bank account id: no question asked over and over
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"postTo": "ZZ Basics Traders"}, {"acctId": "", "acct": "XXXXXXXX9911", "k": "f7d"})
+    press(A, ms=1200)
+    for i in range(3):
+        if A.locator("#app [data-post-ask-go]").count() and not A.evaluate("() => window.__sent").__len__():
+            if A.locator("#app [data-post-ask-pick]").count() and A.evaluate(ASKV)["value"] != "Zeta Bank": A.select_option("#app [data-post-ask-pick]", "Zeta Bank")
+            A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1200)
+    ok(len(A.evaluate("() => window.__sent")) == 1 and A.locator("#app [data-post-ask]").count() == 0 and A.evaluate("() => !!B().stmts[0].acctId"),
+       "no account id: FinCom gives the statement its account, asks once, posts (%s | %s)" % (A.evaluate("() => window.__sent"), A.evaluate("() => B().stmts[0].acctId")))
+
+    print("10. F5: the number on the button is what is sent, in every state")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "f5"})
+    A.evaluate("""() => { const b = B(), mk = (id, o) => Object.assign({id: "s1-" + id, fp: "fp-f5-" + id, date: "2026-09-10", debit: 0, credit: 1000, narr: "NEFT " + id, dec: {name: "P " + id, mode: "NEFT"}, ledger: "Sundry Receipts", state: "ready", balOk: true, userSet: true}, o);
+      b.rows = [mk("g1"), mk("g2"), mk("m", {balOk: false}), mk("o", {ledger: "Zeta Bank"}), mk("t", {debit: 1000, credit: 0, ledger: "Office Rent", tdsAtPay: 100, tdsLedger: "Ghost TDS Payable"}),
+        mk("sp", {debit: 1000, credit: 0, ledger: "Office Rent", splits: [{ledger: "Office Rent", amt: 500}]}), mk("pt"),
+        mk("rv", {postReview: {created: 1, n: 2, words: []}, postError: "Tally made 1 of the 2 lines sent together"}),
+        mk("rh", {postReview: {created: 0, n: 2, words: ["x"]}, postError: "Tally made 0 of the 2 lines sent together and does not say which."})];
+      b.postedTags = {}; b.postedTags[fpHash("fp-f5-pt")] = "2026-09-11T00:00:00Z"; render(); }""")
+    A.wait_for_timeout(800); A.evaluate(RESET)
+    btn = A.inner_text("#app [data-bank-post]")
+    press(A)
+    sent = A.evaluate("() => window.__sent")
+    ok(btn == "Post to Tally (3)" and sent == [{"company": "ZZ Basics Traders", "ids": ["s1-g1", "s1-g2", "s1-rh"]}], "the count and what is sent agree: %r, %s" % (btn, sent))
+    # Post to Tally (0): plain words beside it, and a press does nothing at all (nothing confirmed)
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {}, {"k": "f5z"})
+    A.evaluate("() => { B().rows.forEach(r => { if (r.state === 'ready') r.balOk = false; }); render(); }"); A.wait_for_timeout(600); A.evaluate(RESET)
+    btn = A.inner_text("#app [data-bank-post]")
+    none = A.inner_text("#app [data-post-none]") if A.locator("#app [data-post-none]").count() else ""
+    ok(btn == "Post to Tally (0)" and A.locator("#app [data-bank-post]").is_disabled() and none.startswith("Nothing ready to post"), "Post to Tally (0): off, with the words beside it (%r | %r)" % (btn, none))
+    shot(A, "post-zero", "#app [data-bank-head]")
+    A.evaluate("() => { const b = document.querySelector('#app [data-bank-post]'); b.disabled = false; b.click(); }"); A.wait_for_timeout(1200)
+    ok(A.evaluate(CH, "bank:a1") is None and A.evaluate(CH, "postTo") is None and A.evaluate("() => window.__sent") == [] and A.evaluate(NASK) == 0, "pressing it does nothing: nothing confirmed, nothing asked, nothing sent (%s | %s)" % (A.evaluate(CH, "bank:a1"), A.evaluate(CH, "postTo")))
+
+    print("11. F6: nothing read from Tally before posting, with the ledger list old and the real link check")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank"}, {"k": "f6"})
+    A.evaluate("""() => { const c = CO(), old = "2026-01-01T00:00:00Z"; B().ledgers.live = false; B().ledgers.importedAt = old; Object.assign(Ledgers.st[c.id], {src: "browser", at: old, srcAt: old});
+      window.__rb = Ledgers.readBridge; Ledgers.readBridge = async (...a) => { window.__log.push("readBridge"); return window.__rb.apply(Ledgers, a); };
+      LinkRec.st.rows = [{book_id: "bk-1", client_id: c.id, company_guid: "guid-zz-1", company_name: "ZZ Basics Traders", posting_allowed: true, state: "linked", version: 1}];
+      LinkRec.st.err = ""; LinkRec.on = () => true; LinkRec.ready = () => true; LinkRec.load = async () => LinkRec.st.rows;
+      Bridge.call = async (url) => { window.__log.push("call " + url); return {ok: true, linkGuid: true, vouchers: [], ledgers: []}; };
+      Bridge.post = window.__realPost; window.__pc = Bridge.postChecked;
+      Bridge.postChecked = async (p) => { window.__log.push("post"); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id), guid: p.guid}); return {ok: true, company: p.company, results: p.vouchers.map(v => ({id: v.id, ok: true, byReply: true, verified: false, created: 1, vchId: "78"}))}; };
+      render(); }""")
+    A.wait_for_timeout(500); A.evaluate(RESET)
+    press(A, ms=2500)
+    sent = A.evaluate("() => window.__sent")
+    ok(sent and sent[0]["guid"] == "guid-zz-1" and sent[0]["ids"] == ["s1-0", "s1-1", "s1-2"], "posted through the real link check, with the linked company's id (%s | %s)" % (sent, A.evaluate("() => window.__toasts")))
+    ok(A.evaluate(READS) == [] and "readBridge" not in A.evaluate("() => window.__log"), "the ledger list old: still nothing read from Tally before the post (%s)" % A.evaluate("() => window.__log"))
+    A.evaluate("() => { Bridge.post = window.__fakePost; Bridge.postChecked = window.__pc; Ledgers.readBridge = window.__rb; LinkRec.ready = () => false; LinkRec.st.rows = []; Bridge.call = async (url) => { window.__log.push('call ' + url); return {ok: true, vouchers: [], ledgers: []}; }; }")
+
+    print("12. F7e / F5: bills: a ledger FinCom has not read yet keeps the bill Approved; the count is what is sent")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "f7e"})
+    A.evaluate("""() => { const c = CO(), mk = (id, no, exp) => { const e = newEntry('Manual entry'); e.id = id; Object.assign(e.x, {vendorName: 'Alpha Consultants', invoiceNo: no, invoiceDate: '2026-07-01', taxable: 1000, total: 1000});
+        e.natureId = 'none'; e.partyLedger = 'Sundry Receipts'; e.expenseLedger = 'Office Rent'; e.expenseUserSet = true; S.data[c.id].entries[id] = e; approve(e);
+        if (exp !== 'Office Rent') { e.expenseLedger = exp; e.snapshot.lines.forEach(l => { if (l.ledger === 'Office Rent') l.ledger = exp; }); } Store.saveEntry(c.id, e); return e; };
+      mk('bk1', 'B/11', 'Office Rent'); mk('bk2', 'B/12', 'Ghost Expense Ledger'); refreshStats(c.id); goStep('post', 'bills'); render(); }""")
+    A.wait_for_timeout(1500); A.evaluate(RESET)
+    TOPOST = "() => { S.postStop = null; render(); }"
+    A.evaluate(TOPOST); A.wait_for_timeout(300)
+    if A.locator('#app [data-post-tab="topost"]').count(): A.locator('#app [data-post-tab="topost"]').click(); A.wait_for_timeout(500)
+    pn = A.inner_text("#app [data-post-main]") if A.locator("#app [data-post-main]").count() else ""
+    A.evaluate("async () => { await postBillsToTally({ids: ['bk1', 'bk2']}); }"); A.wait_for_timeout(800)
+    sent = A.evaluate("() => window.__sent")
+    st2 = A.evaluate("() => { const e = S.data[S.coId].entries.bk2; return {status: e.status, err: e.postError || ''}; }")
+    ok(pn == "Post 1 to Tally" and len(sent) == 1 and sent[0]["ids"] == ["bk1"], "Post 1 to Tally, and 1 sent (%r | %s | %s)" % (pn, sent, "" if pn else A.evaluate("() => [S.tab, S.step, S.view, (document.querySelector('#app [data-post-ready]') || {innerText: 'no ready section'}).innerText.slice(0, 300), JSON.stringify(postBills(S.coId) && postBills(S.coId).ready.map(e => [e.id, billSendWhy(e, CO())]))]")))
+    ok(st2["status"] == "approved", "the bill whose ledger FinCom has not read yet stays Approved (%s)" % st2)
+    if A.locator('#app [data-post-tab="topost"]').count(): A.locator('#app [data-post-tab="topost"]').click(); A.wait_for_timeout(500)
+    said = " ".join(A.evaluate("() => window.__toasts")) + " " + (A.inner_text("#app") if A.locator("#app").count() else "")
+    ok("needs a ledger FinCom has not read yet" in said and A.locator("#app button:has-text('Update from Tally')").count() >= 1, "said as needing a ledger FinCom has not read yet, with Update from Tally")
+
+    print("13. F4: the question and the run belong to the client they were pressed for")
+    A.evaluate("""() => { const c = CO(), e = newEntry('Manual entry'); e.id = 'bk3'; Object.assign(e.x, {vendorName: 'Alpha Consultants', invoiceNo: 'B/13', invoiceDate: '2026-07-02', taxable: 1000, total: 1000});
+      e.natureId = 'none'; e.partyLedger = 'Sundry Receipts'; e.expenseLedger = 'Office Rent'; e.expenseUserSet = true; S.data[c.id].entries.bk3 = e; approve(e); Store.saveEntry(c.id, e); refreshStats(c.id); goStep('post', 'bills'); render(); }""")
+    A.wait_for_timeout(800)
+    A.evaluate(TL0, ["ZZ Basics Traders", "ZZ Basics Traders 2025-26"]); A.evaluate("() => { const c = CO(); delete c.choices.postTo; c.postTo = ''; Store.saveCompany(c); render(); }"); A.wait_for_timeout(500)
+    A.evaluate("() => { window.__acts = []; window.__da = window.__da || doAct; window.doAct = (a, ...r) => { window.__acts.push([a, S.coId]); if (a === 'postAll') return; return window.__da(a, ...r); }; }")
+    A.evaluate(TOPOST)
+    if A.locator('#app [data-post-tab="topost"]').count(): A.locator('#app [data-post-tab="topost"]').click(); A.wait_for_timeout(500)
+    if A.locator("#app [data-post-main]").count(): A.locator("#app [data-post-main]").click(); A.wait_for_timeout(1200)
+    asked = A.evaluate(NASK)
+    cidB = A.evaluate("""async (g) => { const c = newCompany({name: "ZZ Second Traders", gstin: ""}); c.bankAccounts = [{id: "b1", bank: "Omega Bank", acct: "998877665544", last4: "5544", ledger: ""}];
+      S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {}; await openCompany(c.id); goStep('post', 'bills'); render(); return c.id; }""", G)
+    A.wait_for_timeout(1000)
+    vis = A.evaluate(NASK)
+    if vis: A.locator("#app [data-post-ask-go]").first.click(); A.wait_for_timeout(800)
+    ok(asked == 1 and vis == 0, "Post page: the question asked for one client is not shown for the next (%d then %d)" % (asked, vis))
+    ok(not any(a == "postAll" and c == cidB for a, c in A.evaluate("() => window.__acts")) and (A.evaluate("(id) => (S.companies[id].choices || {}).postTo || null", cidB) is None), "nothing run or stored for the other client")
+    A.evaluate("() => { window.doAct = window.__da; }")
+    A.evaluate(RESET)
+    A.evaluate("async (id) => { await postAllToTally(null, id); }", cid); A.wait_for_timeout(500)
+    ok(any("pressed for" in t for t in A.evaluate("() => window.__toasts")) and A.evaluate("() => window.__sent") == [], "the Post page's run, pressed for one client, refuses while another is open (%s)" % A.evaluate("() => window.__toasts"))
+    A.evaluate("() => { S.sales = {cid: S.coId, list: [], cfg: {}, sel: new Set(), sticky: new Set(), undo: null}; }")
+    A.evaluate(RESET); A.evaluate("async (id) => { await postSalesToTally(id); }", cid); A.wait_for_timeout(500)
+    ok(any("pressed for" in t for t in A.evaluate("() => window.__toasts")), "the Sales run, pressed for one client, refuses while another is open (%s)" % A.evaluate("() => window.__toasts"))
+    # Bank: asked on one client, then another opened
+    A.evaluate("async (id) => { await openCompany(id); S.tab = 'bank'; }", cid); A.wait_for_timeout(800)
+    case([["Zeta Bank", "Bank Accounts", "XXXX"]], [A1], {"bank:a1": "Zeta Bank"}, {"k": "f4b"}, link=("ZZ Basics Traders", "ZZ Basics Traders 2025-26"))
+    press(A, ms=1200)
+    asked = A.evaluate(NASK)
+    A.evaluate("async (id) => { await openCompany(id); S.tab = 'bank'; }", cidB); A.wait_for_timeout(800)
+    A.evaluate(ROWS, {"acctId": "b1", "bank": "Omega Bank", "acct": "998877665544", "k": "f4b2"}); A.wait_for_timeout(800)
+    vis = A.evaluate(NASK)
+    if vis: A.locator("#app [data-post-ask-go]").first.click(); A.wait_for_timeout(1200)
+    ok(asked == 1 and vis == 0 and A.evaluate("() => window.__sent") == [], "Bank: the question asked for one client is not shown for the next, nothing posted (%d then %d, %s)" % (asked, vis, A.evaluate("() => window.__sent")))
+    # Sales: asked on one client, then another opened
+    A.evaluate("async (id) => { await openCompany(id); }", cid); A.wait_for_timeout(600)
+    SALES = """() => { S.sales = {cid: S.coId, list: [{id: 'sv1', status: 'ready', x: {date: '2026-09-10', number: 'INV-1', customerName: 'Alpha Buyers', customerGstin: '', taxable: 1000, cgst: 90, sgst: 90, igst: 0, total: 1180, rate: 18}}],
+      cfg: {}, sel: new Set(), sticky: new Set(), undo: null, filter: 'all', q: ''}; S.tab = 'sales'; render(); }"""
+    A.evaluate(SALES); A.evaluate(TL0, ["ZZ Basics Traders", "ZZ Basics Traders 2025-26"]); A.evaluate("() => { const c = CO(); delete c.choices.postTo; c.postTo = ''; render(); }"); A.wait_for_timeout(1000)
+    A.evaluate("() => { window.__sa = []; window.__sa0 = window.__sa0 || salesAct; window.salesAct = (a, ...r) => { window.__sa.push([a, SL() && SL().cid]); if (a === 'salesPost') return; return window.__sa0(a, ...r); }; }")
+    sb = A.locator(".actionbar button:has-text('Post to Tally')")
+    if sb.count(): sb.first.click(); A.wait_for_timeout(1200)
+    asked = A.evaluate(NASK)
+    A.evaluate("async (id) => { await openCompany(id); }", cidB); A.evaluate(SALES); A.wait_for_timeout(1000)
+    vis = A.evaluate(NASK)
+    if vis: A.locator("#app [data-post-ask-go]").first.click(); A.wait_for_timeout(800)
+    ok(asked == 1 and vis == 0 and not any(a == "salesPost" for a, c in A.evaluate("() => window.__sa")), "Sales: the question asked for one client is not shown for the next, nothing run (%d then %d, %s)" % (asked, vis, A.evaluate("() => window.__sa")))
+    A.evaluate("() => { window.salesAct = window.__sa0; S.sales = null; }")
     ctx.close()
 
     print("6. + New: Payment / Receipt direction, words, Swap them?, the company asked on Post")
@@ -219,6 +442,40 @@ with sync_playwright() as p:
     w = E.inner_text("[data-nle-words]") if E.locator("[data-nle-words]").count() else ""
     ok(w.startswith("Dr Zeta Bank ₹1,200") and "Cr Sundry Receipts" in w and E.locator("[data-nle-swap]").count() == 0, "Receipt in words, nothing asked (%r)" % w)
     shot(E, "entry-receipt", "[data-nl-entry]")
+
+    print("14. F1: + New posts what the form shows at the moment of posting")
+    E.evaluate("() => { S.nlEntry = null; const c = CO(); delete (c.choices || {}).postTo; c.postTo = ''; Store.saveCompany(c); render(); }"); E.wait_for_timeout(300)
+    E.evaluate(RESET)
+    E.evaluate("() => { S.nlEntry = {type: 'Payment', cid: S.coId}; render(); }"); E.wait_for_timeout(1200)
+    E.fill('[data-nle-in="a"]', "Office Rent"); E.fill('[data-nle-in="b"]', "Zeta Bank"); E.fill('[data-nle-amt]', "5000"); E.fill('[data-nle-narr]', "Made-up rent"); E.wait_for_timeout(300)
+    E.locator("[data-nle-post]").click(); E.wait_for_timeout(1200)
+    asked = E.locator("[data-nl-entry] [data-post-ask=company]").count()
+    E.locator("[data-nle-swap-yes]").click(); E.fill('[data-nle-amt]', "7000"); E.wait_for_timeout(400)
+    still = E.locator("[data-nl-entry] [data-post-ask]").count()
+    ok(asked == 1 and still == 0, "the form changed while the question was open: the question closed (%d then %d)" % (asked, still))
+    shot(E, "entry-after-swap", "[data-nl-entry]")
+    if not still: E.locator("[data-nle-post]").click(); E.wait_for_timeout(1200)
+    E.select_option("[data-nl-entry] [data-post-ask-pick]", "ZZ Basics Traders"); E.locator("[data-nl-entry] [data-post-ask-go]").click(); E.wait_for_timeout(1800)
+    xml = (E.evaluate("() => window.__xml") or [""])[-1] if E.evaluate("() => window.__xml") else ""
+    got = []
+    for blk in re.findall(r"<(?:ALL)?LEDGERENTRIES\.LIST>([\s\S]*?)</(?:ALL)?LEDGERENTRIES\.LIST>", xml):
+        nm = re.search(r"<LEDGERNAME>(.*?)</LEDGERNAME>", blk); pos = re.search(r"<ISDEEMEDPOSITIVE>(\w+)</ISDEEMEDPOSITIVE>", blk); am = re.search(r"<AMOUNT>(-?[\d.]+)</AMOUNT>", blk)
+        if nm and pos and am: got.append(("Dr" if pos.group(1) == "Yes" else "Cr", nm.group(1).replace("&amp;", "&"), abs(float(am.group(1)))))
+    w = E.inner_text("[data-nle-words]") if E.locator("[data-nle-words]").count() else ""
+    shown = [(d, n, float(a.replace(",", ""))) for d, n, a in re.findall(r"(Dr|Cr) (.+?) ₹([\d,]+(?:\.\d+)?)", w)]
+    ok(got == [("Dr", "Office Rent", 7000.0), ("Cr", "Zeta Bank", 7000.0)], "what Tally received: Dr Office Rent 7,000 / Cr Zeta Bank 7,000 (%s)" % got)
+    ok(shown == got, "the words on the screen are what was sent (%r | %s)" % (w, got))
+    # F4 on + New: asked for one client, then the form's client changed
+    E.evaluate("() => { S.nlEntry = null; const c = CO(); delete (c.choices || {}).postTo; c.postTo = ''; Store.saveCompany(c); const b = newCompany({name: 'ZZ Second Traders', gstin: ''}); S.companies[b.id] = b; S.data[b.id] = {parties: {}, entries: {}, loaded: true}; window.__cidB = b.id; render(); }")
+    E.evaluate(RESET); E.evaluate("() => { S.nlEntry = {type: 'Payment', cid: S.coId}; render(); }"); E.wait_for_timeout(1200)
+    E.fill('[data-nle-in="a"]', "Zeta Bank"); E.fill('[data-nle-in="b"]', "Office Rent"); E.fill('[data-nle-amt]', "900"); E.wait_for_timeout(300)
+    E.locator("[data-nle-post]").click(); E.wait_for_timeout(1200)
+    asked = E.locator("[data-nl-entry] [data-post-ask]").count()
+    E.select_option("[data-nle-client]", E.evaluate("() => window.__cidB")); E.wait_for_timeout(800)
+    vis = E.locator("[data-nl-entry] [data-post-ask]").count()
+    if vis: E.locator("[data-nl-entry] [data-post-ask-go]").click(); E.wait_for_timeout(1200)
+    ok(asked == 1 and vis == 0 and E.evaluate("() => window.__sent") == [] and E.evaluate("() => (S.companies[window.__cidB].choices || {}).postTo || null") is None,
+       "+ New: the question asked for one client is not shown once the form's client changes, nothing stored or posted (%d then %d)" % (asked, vis))
     ctx.close()
     br.close()
 
