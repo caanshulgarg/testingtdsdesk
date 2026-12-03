@@ -714,3 +714,7 @@ run_freeze_speed4.py                  900  TDSDESK_SITE=../app/dist-test
 # worked out on opening match the drafts a part a task (ledgersChanged's soon), Client setup's matching with the ledgers'
 # answers kept for the call (autoMapCompanyLedgers under Ledgers.run); the same drafts, ledgers and counts
 run_freeze_speed5.py                  900  TDSDESK_SITE=../app/dist-test
+# next-fix-freezes-6 (03-Dec-2026): Client setup › Company with many new suppliers: the books' ledgers keyed once a call
+# (supplierTallyIndex); the Tally page after a live beat: the open companies, wait words and this login's bridge once a
+# drawing, the link record's names of a list matched once (LinkRec.sameIn); the same suppliers, answers and table
+run_freeze_speed6.py                  900  TDSDESK_SITE=../app/dist-test
