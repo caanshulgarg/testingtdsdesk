@@ -572,7 +572,10 @@ async function syncLedgersFromTally(silent){
 }
 // after the list held for a client changed: what depended on the old one is looked at again
 // next-fix-books-freeze: what the matching asks of the ledgers again and again, worked out once for the whole (Ledgers.run)
-function ledgersChanged(cid){ return Ledgers.run(() => {
+// soon (next-fix-freezes-5): the drafts matched a part a task (billAutoAllSoon, the same answers), not all in this task:
+// the books' masters worked out for books just opened (Ledgers.books) matched every draft at once, 1.2-2.1 s at a 4x
+// slower CPU on a client of 2,500 bills opened from the switcher after another client's Books page
+function ledgersChanged(cid, soon){ return Ledgers.run(() => {
   const co = CO(cid), b = S.bank;
   if (b && b.cid === cid){
     b.rows.forEach(r => { if (["ready", "suggested"].includes(r.state) && r.ledger && !exactLedger(r.ledger)){ r.userSet = false; r.state = "attention"; } });
@@ -582,7 +585,7 @@ function ledgersChanged(cid){ return Ledgers.run(() => {
     if (b.rows.length){ suggestAll(b.rows, true); saveBank({rows: true}); }
   }
   const mapped = Ledgers.cid() === cid ? autoMapCompanyLedgers(co) : [];
-  if (typeof billAutoAll === "function" && Ledgers.cid() === cid) billAutoAll(cid);
+  if (typeof billAutoAll === "function" && Ledgers.cid() === cid){ if (soon && typeof billAutoAllSoon === "function") billAutoAllSoon(cid); else billAutoAll(cid); }
   // (next-fix-sales-sync) the sales invoices waiting, mapped again with the list now here (src/js/25)
   if (typeof salesRemapWaiting === "function" && S.sales && S.sales.cid === cid && salesRemapWaiting()) setTimeout(() => render(), 0);
   return mapped;

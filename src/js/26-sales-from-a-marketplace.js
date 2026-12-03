@@ -721,7 +721,12 @@ function suggestLedgers(name, role, n){
 // ledgers. Review of 02-Oct-2026: a value Tally has was kept even when it was of another tax (sgst = "INPUT IGST"), and
 // TDS for goods (194Q), directors and interest pointed to "TDS 94H". Now a GST value must be of its own head and side,
 // a TDS value of its own section; one that is not is replaced by the ledger that fits (the most used), or emptied
-function autoMapCompanyLedgers(co){
+// next-fix-freezes-5: what it asks of the ledgers again and again (each ledger's group chain, what it is for, its GST)
+// worked out once for the call (Ledgers.run, as ledgersChanged already did around it): called alone (the client's ledger
+// list read on opening the client, openCompany) it walked the groups afresh at each ask, 0.5 s at a 4x slower CPU on
+// 51,758 made-up entries. Nothing it asks changes while it runs (it sets only Client setup's choices)
+function autoMapCompanyLedgers(co){ return Ledgers.run(() => autoMapCompanyLedgersNow(co)); }
+function autoMapCompanyLedgersNow(co){
   if (!co || Ledgers.cid() !== co.id || !hasLedgerList()) return [];
   const cid = co.id, list = Ledgers.list(cid), changes = [];
   const one = arr => arr.length === 1 ? arr[0].name : "";
