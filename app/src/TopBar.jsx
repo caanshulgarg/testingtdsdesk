@@ -177,14 +177,13 @@ function ReviewLink() {
 // the Tally panel's card of THIS computer (the owner, 11-Oct-2026: steady, tallyHere, src/js/49; it was the top bar's chip
 // until next-tally-icon, which made the top bar's sign an icon, parts/TallyIcon.jsx):
 // green "Tally ready"; amber "Tally closed", "Tally busy", "Company not open", "Company not linked", "No internet"; red
-// "Bridge stopped"; grey "Tally not on this computer" (no bridge here: not an alarm). The hover card: the company, the
-// Windows user, when last confirmed, the next step as a button
+// "Bridge stopped"; grey "Tally not on this computer" (no bridge here: not an alarm). The hover card: the company, when
+// last confirmed, the next step as a button (next-fix-basics-1: never the computer's name or the Windows login, the owner's
+// standing rule: only Help & support may show them)
 export function HereCard({ h, link = null }) {
-  const pc = h.computer ? tallyPcShort(h.computer, h.user) : "";
   return <div className="there" data-tally-here-card={h.code}>
     <p className="there-head"><span className={"tsign-dot " + h.level} aria-hidden="true" /><b>{h.label}</b></p>
     <dl className="tdetail" data-tally-detail="" data-tally-reason={h.level === "ok" ? "" : h.code}>
-      {pc && <><dt>Computer</dt><dd>{pc}</dd></>}
       {h.company && <><dt>Company</dt><dd>{h.company}</dd></>}
       {link && <><dt>Link</dt><dd data-tally-link-word={link.state} data-tally-pill={link.pill ? link.pill.state : undefined}>{link.pill && link.state !== "unlinked" ? link.pill.text : link.word}</dd></>}
       {h.code !== "none" && <><dt>Last confirmed</dt><dd data-tally-confirmed="">{h.confirmed ? tallyIst(h.confirmed) : "\u2014"}</dd></>}

@@ -103,10 +103,17 @@ function Computers({ own }) {
   const rows0 = isOwner() ? all : all.filter((r) => ob && ob.id && r.id === ob.id), by = new Map();
   rows0.forEach((r) => { const k = r.device.id + "|" + lc(r.user), h = by.get(k); if (!h || String(r.at || "") > String(h.at || "")) by.set(k, r); });
   const rows = [...by.values()], mine = (r) => ob && r.id === ob.id;
+  // the owner's standing rule (next-fix-basics-1): never a computer's name or another person's Windows login on a page,
+  // only in Help & support: this browser's computer is "This computer", the others "Computer 2", "Computer 3" (in the order
+  // they were last heard from), and a login not this browser's own is "another login"
+  const myDev = (ob && ob.dev && ob.dev.id) || ((rows.find(mine) || {}).device || {}).id || "", devNo = new Map();
+  rows.forEach((r) => { const id = r.device.id; if (id !== myDev && !devNo.has(id)) devNo.set(id, devNo.size + 2); });
+  const pcWord = (r) => (r.device.id === myDev ? "This computer" : "Computer " + devNo.get(r.device.id));
+  const userWord = (r) => (mine(r) ? short(r.user) : r.user ? "another login" : "");
   const cols = [
     { k: "at", role: "date", label: "Last heard", v: (r) => r.at || "", cell: (r) => (r.at ? fmtDateTime(Date.parse(r.at)) : "never") },
-    { k: "pc", role: "party", label: "Computer", v: (r) => r.computer || "", cell: (r) => <>{r.computer}{mine(r) && <> <span className="tag ok">you</span></>}</> },
-    { k: "user", label: "Windows user", v: (r) => short(r.user), cell: (r) => short(r.user) || "—" },
+    { k: "pc", role: "party", label: "Computer", v: pcWord, cell: (r) => <>{pcWord(r)}{mine(r) && <> <span className="tag ok">you</span></>}</> },
+    { k: "user", label: "Windows user", v: userWord, cell: (r) => userWord(r) || "—" },
     { k: "ver", label: "FinCom Bridge", v: (r) => r.version || "", cell: (r) => r.version || "—" },
     { k: "tally", role: "status", label: "Tally", v: (r) => (r.tally === "open" ? "Open" : "Closed"), cell: (r) => (r.tally === "open" ? "Open" : "Closed") },
     { k: "open", label: "Companies open", cls: "n", v: (r) => (r.open || []).length, cell: (r) => (r.open || []).length },

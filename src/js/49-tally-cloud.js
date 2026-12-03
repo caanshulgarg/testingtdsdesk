@@ -2474,10 +2474,10 @@ function tallyHere(co){
   const raw = tallyHereNow(co);
   return TallySteady.step("here:" + (co ? co.id : ""), raw, raw.code, raw.level === "ok" || raw.code === "none" || raw.code === "checking");
 }
-// the sign in words, for its hover title: "Tally ready — NWS144 (anshul) — company: … — last confirmed: …"
+// the sign in words, for its hover title: "Tally ready — company: … — last confirmed: …" (never the computer's name or
+// the Windows login: only Help & support shows them)
 function tallyHereWords(h){
-  const pc = h.computer ? tallyPcShort(h.computer, h.user) : "";
-  return [h.label, pc, h.company ? "company: " + h.company : "", h.code !== "none" && h.confirmed ? "last confirmed: " + tallyIst(h.confirmed) : "", h.hint].filter(Boolean).join(" \u2014 ");
+  return [h.label, h.company ? "company: " + h.company : "", h.code !== "none" && h.confirmed ? "last confirmed: " + tallyIst(h.confirmed) : "", h.hint].filter(Boolean).join(" \u2014 ");
 }
 // "Check again": ask the bridge here (and the cloud) now, and show the answer at once
 function tallyCheckNow(){
