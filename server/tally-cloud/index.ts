@@ -259,7 +259,7 @@ import { corsFor } from "../_shared/cors.ts";   // the one list of headers for e
 import { cloudReporter } from "../_shared/sentry.ts";
 // next-fix-devlookup (FINCOM-CLOUD-STAGING-8/B/C/9): the gateway's HTML error page as one short line, one more try for a read
 import { dbReport, lookupTags, lookupPlan, lookupKey, warmUp, lookupRetryAfter } from "./dbgateway.js";
-import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
+import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia, postedOf } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
 // 23-Oct-2026 (next-fix-tally-link): the one rule for linking a company to a client by itself (server/_shared/tallyname.js)
 import { autoLinkFor } from "../_shared/tallyname.js";
 import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
@@ -2476,11 +2476,14 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
           ({ data: gf, error: ge } = await db.rpc("tally_gap_front", { p_book: book, p_max: max - out.length }));
         }
         if (ge) { if (missingFn(String(ge.message || ""))) gapFrontMissing = Date.now(); else fail("gap_front", ge); }
+        // migration 227 (the owner's "fix bridge hold", 03-Dec-2026): a posted day's read back carries "posted" (the post's own
+        // time), passed on as it is (postedOf): bridge 2.5.23 reads it once despite its own 24-hour hold; an older bridge
+        // ignores the key. Never dropped for 197's hold (227 never hands one under it; read here a moment before the call)
         for (const d of Array.isArray(gf) ? gf as any[] : []) {
           if (out.length >= max) break;
-          const day = String(d?.day || "");
-          if (!isDay(day) || isHeld(day) || out.some((x) => x.company === company && x.day === day)) continue;
-          out.push({ company, company_guid: guid, day, fetch: true, types: CHECK_TYPES, ...chosenOf(d), ...(markCheck ? { check: true } : {}), kind: "check" });
+          const day = String(d?.day || ""), posted = postedOf(d);
+          if (!isDay(day) || (!posted && isHeld(day)) || out.some((x) => x.company === company && x.day === day)) continue;
+          out.push({ company, company_guid: guid, day, fetch: true, types: CHECK_TYPES, ...chosenOf(d), ...(markCheck ? { check: true } : {}), kind: "check", ...(posted ? { posted } : {}) });
         }
         if (out.length >= max) { await unstamp(); continue; }
       }

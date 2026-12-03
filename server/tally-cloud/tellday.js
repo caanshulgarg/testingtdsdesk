@@ -11,6 +11,7 @@
 //   - beforeStartWhy: a line dated before the book's first day never promises the day is read by itself.
 //   - pickupsToSay: the bridge's pick-up words for check days, each told once to 222's tally_autoday_pickup.
 //   - cleanBands / bandsWhole: a day read in MasterID bands is whole only end to end with no hole (222's rule).
+//   - postedOf: migration 227's mark of a posted day's read back (the post's own time), passed on to the bridge.
 import { coName, coTrim } from "./linknow.js";
 
 export const SKIP_CODES = ["ownerUnknown", "twoTallys", "otherLogin", "notOpen", "otherCopy", "slow"];
@@ -213,4 +214,13 @@ export function headsVia(via, bands, heads, sent = bands !== undefined && bands 
   if (b) return { via: bandsWhole(b, heads) ? "day" : "split", bands: b };
   if (via === "bands" && sent && bands !== null && bands !== undefined) return { via: "split", bands: null };
   return { via: via === "split" ? "split" : "day", bands: null };
+}
+
+// migration 227 (the owner's "fix bridge hold", 03-Dec-2026): the "posted" mark tally_gap_front puts on a posted day's read
+// back (the post's own time, UTC, as to_char makes it: 2026-12-03T09:41:07.123456Z), passed on to the bridge as it is;
+// bridge 2.5.23 reads such a day once despite its own 24-hour hold (one read per mark). Anything else: "" (no mark)
+const POSTED_AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$/;
+export function postedOf(item) {
+  const v = plain(item) ? item.posted : undefined;
+  return typeof v === "string" && POSTED_AT.test(v) && !isNaN(Date.parse(v)) ? v : "";
 }

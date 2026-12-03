@@ -1,7 +1,9 @@
--- Migration 227 (03-Dec-2026, next-fix-post-readback). Runs AFTER 226 (staging's tally_gap_front is 226's text; the guard
--- knows its md5 as 226 makes it). One transaction (lock_timeout 10 s), safe to run twice, add-only: no table, column, index
--- or row is changed by the file itself; one function is replaced with the same arguments and result, 226's text with every
--- changed line marked "227".
+-- Migration 227 (03-Dec-2026, next-fix-post-readback). Runs AFTER 226 (staging's tally_gap_front is 226's text, md5
+-- 5c1e687c3991128cf6f859d420b64433 read on staging; tally_autoday_pickup and tally_period_day_stop are 222's, their md5 as
+-- 222 makes them on the stand: CHECK THEM ON STAGING BEFORE RUNNING, the guard refuses any other text). One transaction
+-- (lock_timeout 10 s), safe to run twice, add-only: no table, column, index or row is changed by the file itself; three
+-- functions are replaced with the same arguments and result, each its predecessor's text with every changed line marked
+-- "227" (lines only added to 222's two).
 -- The fault (staging, one book): the check of today's date was stopped by the bridge at 2 s (over2s), so 222 held its check
 -- day back (done_at and upload_at empty, tries 2, last_why dayRetry, next_at about 3 hours ahead). A voucher dated today was
 -- then posted and taken by Tally; the posting queued the day for its read back (tally_light_days why 'post', handed_at
@@ -10,21 +12,36 @@
 -- The owner's rule: postings first; a posted entry comes back promptly.
 -- Now: a 'post' light day queued AFTER its check day's last hand-out (asked_at) and not handed since (handed_at empty: every
 -- new post empties it, every hand-out stamps it) is handed once, at the light pace as before (idle, tally_light_may, one
--- light day, no posting waiting). Its hand-out stamps handed_at, so on the next beats 226's hold applies again; a failed
--- attempt moves next_at on as before (tally_autoday_pickup, tally_check_stop, tally_period_day_stop): never asked every
--- beat. Only a NEW post after that earns another attempt. Never for a parked day (its book is no longer linked: no bridge
+-- light day, no posting waiting). Its hand-out stamps handed_at, so on the next beats 226's hold applies again (never
+-- asked every beat); a refused or stopped attempt counts no try (c below). Only a NEW post after that earns another attempt. Never for a parked day (its book is no longer linked: no bridge
 -- should read it; once linked again parked_at is cleared and the post goes then), never for a 'fill' day, and not while
 -- 197's hold of the day stands (tally_period_day_retry.retry_at ahead: tally-ingest would leave it out of the answer, and
 -- the one attempt would be spent for nothing); once that hold is over, the post's attempt goes.
 -- Nothing else changes: the gap's own days, the retry, the stops, the order and the pace are as they were.
--- Grants as live (226): service_role only (tally-ingest calls it; it checks auth.role() = 'service_role').
+-- The owner's "fix bridge hold" (03-Dec-2026): the bridge that stopped the day at 2 s holds it ITSELF for 24 hours (bridge
+-- 2.5.16, kept across restarts) and refuses every hand-out of it (dayRetry) without asking Tally, while FinCom's own hold
+-- is 1 h, then 3 h (222). The one read back above was then refused, and tally_autoday_pickup counted the refusal as one
+-- more slow try (tries 3 -> 24 hours): worse than before. Now:
+--   b. the item of a 'post' light day carries "posted": the post's own time (queued_at, UTC; every new post a new one).
+--      Bridge 2.5.23 reads a day so marked ONCE despite its own hold (one read per mark, spent at its first request), with
+--      the same day read (no new Tally request); older bridges ignore the key;
+--   c. the posted one-off's outcome counts no try: when the day's last hand-out was its posted read back (the light day's
+--      handed_at = the check day's asked_at, one now() in tally_gap_front) while its check day was held back (next_at
+--      ahead: an ordinary hand-out happens only once next_at is over), a refusal (tally_autoday_pickup: slow, dayRetry,
+--      over2s, window, stopped) or a 2 s stop (tally_period_day_stop) leaves the check day's tries and next_at and 197's
+--      fails and retry_at as they were. So with an older bridge (it refuses: dayRetry) 227 is harmless: the day comes back
+--      when the bridge's hold is over, as before; with 2.5.23 it is read once at once. A stop of it: the bridge holds the
+--      day 24 hours afresh; FinCom's next try stays when it was. Any other hand-out's refusal or stop counts as 222.
+-- It cannot loop: tally_gap_front hands a posted day once per post (handed_at), the bridge reads once per mark.
+-- Grants as live: service_role only, all three (tally-ingest calls them; tally_gap_front and tally_autoday_pickup check
+-- auth.role() = 'service_role', tally_period_day_stop tally_service_or_owner() as 222 has it).
 -- Tested on pg_stand: tests/run_migration227.py.
 
 begin;
 set local lock_timeout = '10s';     -- never queue long behind a session holding a table here (a timeout rolls the whole file back: run it again)
 
 do $guard$
-declare bad text[] := '{}'; n int;
+declare bad text[] := '{}'; n int; x record;
 begin
   select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_gap_front';
   if n <> 2 or to_regprocedure('public.tally_gap_front(uuid, integer, boolean)') is null or to_regprocedure('public.tally_gap_front(uuid, integer)') is null then
@@ -33,6 +50,15 @@ begin
                      and (md5(pg_get_functiondef(p.oid)) = '5c1e687c3991128cf6f859d420b64433' or p.prosrc like '%-- 227%')) then
     bad := bad || 'tally_gap_front(uuid, integer, boolean) is not 226''s (nor 227''s)'::text;
   end if;
+  for x in select * from (values ('tally_autoday_pickup', 'public.tally_autoday_pickup(uuid, date, text)', '93ce06d517c198f7553b45eb36447d00'),
+                                 ('tally_period_day_stop', 'public.tally_period_day_stop(uuid, date, text)', 'ba525d4069db1c1014f30e10a8c2591e')) v(nm, sig, h) loop     -- 227: 222's texts
+    select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.nm;
+    if n <> 1 or to_regprocedure(x.sig) is null then
+      bad := bad || format('there are %s functions named %s (expected 222''s one)', n, x.nm);
+    elsif not exists (select 1 from pg_proc p where p.oid = to_regprocedure(x.sig) and (md5(pg_get_functiondef(p.oid)) = x.h or p.prosrc like '%-- 227%')) then
+      bad := bad || format('%s is not 222''s (nor 227''s)', x.sig);
+    end if;
+  end loop;
   if to_regclass('public.tally_light_days') is null or to_regclass('public.tally_period_day_retry') is null then
     bad := bad || 'tally_light_days (182) or tally_period_day_retry (197) is missing'::text;
   end if;
@@ -48,7 +74,7 @@ begin
   end if;
 end $guard$;
 
--- ---------------------------------------------------------------- 226's tally_gap_front, lines marked "227"
+-- ---------------------------------------------------------------- a, b: 226's tally_gap_front, lines marked "227"
 create or replace function public.tally_gap_front(p_book uuid, p_max integer, p_idle boolean) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $function$
 declare c tally_sync_cursor%rowtype; bk tally_books%rowtype; r tally_check_runs%rowtype; p tally_period_pulls%rowtype; t tally_gap_retries%rowtype; n tally_gap_numbers%rowtype;
@@ -155,6 +181,7 @@ begin
   end if;
   if retry or old or array_length(lights, 1) > 0 then perform tally_light_took(p_book, days[1], 'check'); end if;
   select coalesce(jsonb_agg(jsonb_build_object('day', to_char(d, 'YYYYMMDD'), 'fetch', true, 'chosenAt', ca, 'check', true, 'gap', true)
+                            || coalesce((select jsonb_build_object('posted', to_char(l.queued_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) from tally_light_days l where l.book_id = p_book and l.day = d and l.why = 'post' and d = any (lights)), '{}'::jsonb)     -- 227: a posted day's read back says so (the post's own time): bridge 2.5.23 reads it once despite its own 24-hour hold
                             || case when retry then jsonb_build_object('retry', true) else '{}'::jsonb end order by o), '[]'::jsonb) into out
     from unnest(days) with ordinality u(d, o);
   -- the days queued for 133's check (a day read already: read again; what its earlier checks found is kept, as 158's trigger)
@@ -171,7 +198,66 @@ begin
    where x.book_id = p_book and x.day = any (days);
   return out;
 end $function$;
+
+-- ---------------------------------------------------------------- c: 222's tally_autoday_pickup, lines added marked "227"
+create or replace function public.tally_autoday_pickup(p_book uuid, p_day date, p_code text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare c text := coalesce(nullif(btrim(coalesce(p_code, '')), ''), 'other'); slow boolean; d tally_check_days%rowtype;
+begin
+  if auth.role() <> 'service_role' then raise exception 'not allowed' using errcode = '42501'; end if;
+  if c !~ '^[A-Za-z0-9_]{1,40}$' then c := 'other'; end if;
+  slow := c in ('slow', 'dayRetry', 'over2s', 'window', 'stopped');
+  -- 227: the posted one-off (the day's last hand-out was its posted read back, while its check day was held back: next_at
+  -- 227: ahead): a bridge that refuses it (its own hold, an older bridge: dayRetry) or stops it asked Tally nothing new for
+  -- 227: the day's count; its tries and next_at stay as they were (the word is still kept as last_why)
+  if slow and exists (select 1 from tally_check_days k join tally_light_days l on l.book_id = k.book_id and l.day = k.day where k.book_id = p_book and k.day = p_day and k.done_at is null and k.upload_at is null and k.next_at > now() and l.why = 'post' and l.handed_at = k.asked_at) then slow := false; end if;     -- 227
+  update tally_check_days set last_why = case when c = 'started' then null else c end,
+         tries = tries + case when slow then 1 else 0 end,
+         next_at = case when slow then now() + tally_autoday_backoff(tries + 1) else next_at end
+   where book_id = p_book and day = p_day and done_at is null and upload_at is null
+  returning * into d;
+  return jsonb_build_object('ok', true, 'mine', d.book_id is not null, 'tries', d.tries, 'retryAt', d.next_at);
+end $function$;
+
+-- ---------------------------------------------------------------- c: 222's tally_period_day_stop, lines added marked "227"
+create or replace function public.tally_period_day_stop(p_book uuid, p_day date, p_why text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare f uuid; r tally_period_day_retry%rowtype; n int; up boolean := false; w text;
+begin
+  if not tally_service_or_owner() then raise exception 'not allowed' using errcode = '42501'; end if;
+  select firm_id into f from tally_books where book_id = p_book;
+  if f is null or p_day is null then return jsonb_build_object('ok', false, 'error', 'no such book or day'); end if;
+  -- 227: a 2 s stop of the posted one-off (the day's last hand-out was its posted read back while its check day was held
+  -- 227: back): no try counted; 197's fails and retry_at and the check day's tries and next_at stay as they were (the bridge
+  -- 227: holds the day its own 24 hours afresh); the answer as for a stop, never an upload
+  if exists (select 1 from tally_check_days k join tally_light_days l on l.book_id = k.book_id and l.day = k.day where k.book_id = p_book and k.day = p_day and k.done_at is null and k.upload_at is null and k.next_at > now() and l.why = 'post' and l.handed_at = k.asked_at) then     -- 227
+    select * into r from tally_period_day_retry where book_id = p_book and day = p_day;     -- 227
+    return jsonb_build_object('ok', true, 'fails', coalesce(r.fails, 0), 'upload', false, 'posted', true,     -- 227
+      'retryAt', (select x.next_at from tally_check_days x where x.book_id = p_book and x.day = p_day),     -- 227
+      'words', 'Tally was slow for ' || to_char(p_day, 'DD-Mon-YYYY') || '. FinCom tries it again by itself.');     -- 227
+  end if;     -- 227
+  insert into tally_period_day_retry (book_id, firm_id, day, fails, first_at, last_at, retry_at, why)
+  values (p_book, f, p_day, 0, now(), now() - interval '1 day', now(), left(coalesce(p_why, ''), 40))
+  on conflict (book_id, day) do nothing;
+  select * into r from tally_period_day_retry where book_id = p_book and day = p_day for update;
+  -- 222: each try after the day's wait is over counts; a stop while it still waits is the same try's
+  n := case when r.fails = 0 or r.retry_at <= now() then r.fails + 1 else r.fails end;     -- 222
+  update tally_period_day_retry set fails = n, last_at = case when n > r.fails then now() else last_at end, retry_at = now() + tally_autoday_backoff(n),     -- 222: 1 h, 3 h, then 24 h
+         why = left(coalesce(p_why, ''), 40)
+   where book_id = p_book and day = p_day;
+  -- 222: never "upload the Day Book": the day waits (1 h, 3 h, then every 24 h) and is read again by itself, said plainly;
+  -- its check day (if any) waits the same
+  w := 'Tally was slow for ' || to_char(p_day, 'DD-Mon-YYYY') || '. FinCom tries it again by itself.';     -- 222
+  update tally_check_days set tries = greatest(tries, n), last_why = left(coalesce(nullif(p_why, ''), 'slow'), 40), next_at = now() + tally_autoday_backoff(n)     -- 222
+   where book_id = p_book and day = p_day and done_at is null and upload_at is null;     -- 222
+  return jsonb_build_object('ok', true, 'fails', n, 'upload', up, 'retryAt', now() + tally_autoday_backoff(n), 'words', w);     -- 222
+end $function$;
+
 revoke all on function public.tally_gap_front(uuid, integer, boolean) from public, anon, authenticated;
 grant execute on function public.tally_gap_front(uuid, integer, boolean) to service_role;
+revoke all on function public.tally_autoday_pickup(uuid, date, text) from public, anon, authenticated;
+grant execute on function public.tally_autoday_pickup(uuid, date, text) to service_role;
+revoke all on function public.tally_period_day_stop(uuid, date, text) from public, anon, authenticated;
+grant execute on function public.tally_period_day_stop(uuid, date, text) to service_role;
 
 commit;

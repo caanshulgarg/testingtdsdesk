@@ -25,7 +25,7 @@ begin
   if n <> 2 or to_regprocedure('public.tally_gap_front(uuid, integer, boolean)') is null or to_regprocedure('public.tally_gap_front(uuid, integer)') is null then
     bad := bad || format('there are %s functions named tally_gap_front (expected 182''s two)', n);
   elsif not exists (select 1 from pg_proc p where p.oid = 'public.tally_gap_front(uuid, integer, boolean)'::regprocedure
-                     and (md5(pg_get_functiondef(p.oid)) = '21b34789de5f9458e7594d00cd02af04' or p.prosrc like '%-- 226%')) then
+                     and (md5(pg_get_functiondef(p.oid)) = '21b34789de5f9458e7594d00cd02af04' or (p.prosrc like '%-- 226%' and p.prosrc not like '%-- 227%'))) then     -- (227 keeps 226's lines: never undone by a re-run of 226)
     bad := bad || 'tally_gap_front(uuid, integer, boolean) is not 214''s as staging runs it (nor 226''s)'::text;
   end if;
   select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_held_front';

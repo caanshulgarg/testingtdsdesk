@@ -14,8 +14,8 @@ entries only. Written before the file.
      public, pg_temp; 226's tally_gap_front with every changed line marked "227"; the guard knows 226's md5 (and stops over
      another text); grants as live (service_role only); runs twice
   a. a held-back check day posted on after its last try: handed once, at the light pace
-  b. not handed again right after (nor 40 minutes on) and not after the attempt failed (tally_autoday_pickup over2s): the
-     hold applies again; a NEW post after that attempt earns one more
+  b. not handed again right after (nor 40 minutes on) and not after the attempt failed (tally_autoday_pickup over2s, which
+     counts no try for it: h below): the hold applies again; a NEW post after that attempt earns one more
   c. a held-back day with no new post: still not handed (226 kept)
   d. a post queued BEFORE the last try: not handed early
   e. a parked day: not handed even with a new post; once linked again (parked_at cleared) the new post is read back
@@ -167,11 +167,11 @@ try:
     print("== b. not again right after; the hold applies again after a failed attempt; a new post earns one more")
     got = gap_front()
     ok(got == [], "right after: not handed again (%s)" % got)
+    r = j("select tally_autoday_pickup(%s, %s, 'over2s')::text" % (q(BK), q(T0.isoformat())), role="service_role")
+    ok(isinstance(r, dict) and r.get("tries") == 2, "the attempt fails (the bridge's word over2s): no try counted for the posted one-off, tries 2 (227 c) (%s)" % r)
     db.sql("update tally_light_days set handed_at = now() - interval '40 minutes' where book_id = %s" % q(BK))
     got = gap_front()
     ok(got == [], "40 minutes on (182's 30-minute re-hand), its check not done but held back: not handed (%s)" % got)
-    r = j("select tally_autoday_pickup(%s, %s, 'over2s')::text" % (q(BK), q(T0.isoformat())), role="service_role")
-    ok(isinstance(r, dict) and r.get("tries") == 3, "the attempt fails again (the bridge's word over2s): tries 3 (%s)" % r)
     for k in range(3):
         got = gap_front()
         ok(got == [], "beat %d after the failure: not handed (the hold applies again) (%s)" % (k + 1, got))
