@@ -13,8 +13,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as A from "../lib/asstEntries.js";
+import DateBox from "../parts/DateBox.jsx";
 
-const TYPES = [["Journal", "F7"], ["Payment", "F5"], ["Receipt", "F6"], ["Contra", "F4"]];
+// the keys that switch the voucher type here (next-fix-basics-1): Alt and the type's first letter. Tally's F7 / F5 / F6 / F4
+// were labels only, and F5 reloads the page in a browser (it is left to the browser)
+const TYPES = [["Journal", "Alt+J"], ["Payment", "Alt+P"], ["Receipt", "Alt+R"], ["Contra", "Alt+C"]];
+const TYPE_KEY = { j: "Journal", p: "Payment", r: "Receipt", c: "Contra" };
 const SIMPLE = {
   Payment: { a: "Paid from", ah: "Bank or cash", b: "Paid to", bh: "Party or expense", dr: "b" },
   Receipt: { a: "Received in", ah: "Bank or cash", b: "Received from", bh: "Party or income", dr: "a" },
@@ -75,6 +79,8 @@ export default function Entry() {
     // search opened over it takes the keys first: its own Esc / Enter, never this window's (the review of 23-Nov-2026)
     const k = (e) => { if (confirmShown() || S.nlSearch) return;
       if (e.key === "Escape" && !document.querySelector(".confirm, [data-confirm]")) { e.preventDefault(); e.stopImmediatePropagation(); leave(); }
+      else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && TYPE_KEY[String(e.code || "").replace(/^Key/, "").toLowerCase()]) {
+        e.preventDefault(); e.stopImmediatePropagation(); if (!draft) setType(TYPE_KEY[String(e.code).replace(/^Key/, "").toLowerCase()]); }
       else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); const b = box.current && box.current.querySelector("[data-nle-post]"); if (b && !b.disabled) b.click(); } };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
@@ -115,7 +121,7 @@ export default function Entry() {
           <div className="nle-row">
             <label className="nle-f nle-client"><span>Client</span>
               <select data-nle-client="" value={cid} disabled={!!draft} onChange={(e) => setCid(e.target.value)}><option value="">Choose…</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            <label className="nle-f nle-date"><span>Date</span><input type="date" data-nle-date="" value={f.date} onChange={(e) => set({ date: e.target.value })} /></label>
+            <label className="nle-f nle-date"><span>Date</span><DateBox data-nle-date="" aria-label="Date" value={f.date} onChange={(e) => { if (e.target.value) set({ date: e.target.value }); }} /></label>
           </div>
           {m ? <div className="nle-row nle-simple">
               <LedgerIn id="a" label={m.a} hint={m.ah} bank value={f.a} list={L.list} onChange={(x) => set({ a: x })} />

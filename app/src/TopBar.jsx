@@ -98,8 +98,10 @@ function MainAction() {
 
 function ClientHeader() {
   const co = CO(), setup = isSetupTab(S.tab), t = docType(), inbox = docqCount(S.coId);
-  const title = S.tab === "dash" ? "Overview" : S.tab === "clientInbox" ? "Inbox" : S.tab === "txn" ? "Transactions"
-    : S.tab === "books" ? BOOKS_TITLES[booksTab().split("-")[0]] || "From Tally" : setup ? "Client setup" : DOC_NAMES[t];
+  // the new look: each page titled as its menu calls it (Home, Client settings; next-fix-basics-1); the classic look as before
+  const nl = newLook();
+  const title = S.tab === "dash" ? (nl ? "Home" : "Overview") : S.tab === "clientInbox" ? "Inbox" : S.tab === "txn" ? "Transactions"
+    : S.tab === "books" ? BOOKS_TITLES[booksTab().split("-")[0]] || "From Tally" : setup ? (nl ? "Client settings" : "Client setup") : DOC_NAMES[t];
   // ui-tidy (13-Oct-2026; the owner: "still it is very confusing where is the client"): the breadcrumb is the way about:
   // Clients (the list) › the client (a click: the switcher, to find another by name, GSTIN or PAN) › the page
   const crumbs = <nav className="note crumbs" aria-label="Breadcrumb" data-crumbs="">

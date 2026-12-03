@@ -707,7 +707,7 @@ export function ClientSetup() {
   const more = <details className="bk-menu" data-more="client"><summary className="btn small">More</summary><div className="bk-menu-list">
     <button className="danger" onClick={() => doAct("delCo")}>Remove this client<small>Asks for the client’s name. The firm account keeps its data, marked removed.</small></button>
   </div></details>;
-  return <Layout label="Client setup" groups={groups} current={cur} pick={pick} scope="setup" cid={co.id} list={list} back={back}
+  return <Layout label={newLook() ? "Client settings" : "Client setup"} groups={groups} current={cur} pick={pick} scope="setup" cid={co.id} list={list} back={back}
     top={<><ClientHead co={co} sig={sig} items={groups.flatMap((g) => g.items)} more={more} />
       <NeedsStrip title="To finish" items={clientNeeds(co, sig)} pick={(id, x) => { if (x && x.reg) { S.gsetReg = x.reg; S.gsetTab = "regs"; } pick(id); }} /></>}>{body()}</Layout>;
 }
