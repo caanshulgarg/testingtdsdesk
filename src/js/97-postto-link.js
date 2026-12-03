@@ -70,15 +70,16 @@ function postStatusFor(co){
   if (pl.go === "cotally" && offer && offer.companies.length){ out.problem = ask("", "company"); return out; }
   if (st){
     const guess = /^Confirm the Tally company/.test(st.msg), led = /^Posting waits/.test(st.msg);
-    out.problem = p("Not sent to Tally: " + (guess ? "confirm the Tally company. " : led ? "a ledger is not confirmed. " : "choose the Tally company. ") + (guess || led ? st.msg + " " : "") + "The bills are still waiting here.",
+    out.problem = p("Not sent to Tally: " + (guess ? "confirm the Tally company. " : led ? "a ledger is not confirmed. " : "choose the Tally company. ") + (guess || led ? st.msg.replace(/^Posting waits: t/, "T") + " " : "") + "The bills are still waiting here.",
       guess ? "Confirm the Tally company" : led ? "Open Client setup" : "Choose the Tally company", guess || !led ? goChooseTallyCompany : () => goSetupFor(st.msg), "stop");
     // the cloud's own words of what is allowed (Post.jsx puts them in: notAllowedRest)
     if (!guess && !led) out.problem.msg = st.msg;
     out.problem.dismiss = () => { S.postStop = null; render(); };
     return out;
   }
-  if (pl.go === "tally" && lp && !lp.linked.length) { out.problem = p("Posting waits: link " + co.name + " to its company in Tally.", "Open the Tally page", goTallyPage, "company"); return out; }
-  if (pl.go === "cotally") { out.problem = p(pl.action === "Confirm the Tally company" ? "Posting waits: confirm the Tally company (" + pl.company + " was found by FinCom, not chosen by a person)." : "Posting waits: choose the Tally company this client posts to.", pl.action, goChooseTallyCompany, "company"); return out; }
+  // next-fix-basics-2 (the owner: posting flows, no holds): no "Posting waits" line for the company: Post settles it on the
+  // press (an exact match confirmed by FinCom, else asked there: app/src/parts/postPress.jsx)
+  if (pl.go === "tally" && lp && !lp.linked.length) { out.problem = p("Link " + co.name + " to its company in Tally to post.", "Open the Tally page", goTallyPage, "company"); return out; }
   // the one word not Linked: its one line and button (the same as the title chip's)
   // (reading stopped, paused or not answering: the lines below, with their own buttons)
   const reading = l && ["stopped", "paused", "notanswering"].includes(l.state);
@@ -96,7 +97,7 @@ function postStatusFor(co){
   }
   if (!pl.state && pl.action && !(sg && sg.on)){ out.problem = p(pl.action + ".", pl.go === "tally" ? "Open the Tally page" : "", pl.go === "tally" ? goTallyPage : null, "bridge"); return out; }
   const b = postBills(co.id), why = b && typeof billGuessedWhy === "function" ? b.ready.map(e => billGuessedWhy(e, co)).find(Boolean) : "";
-  if (why) out.problem = p(why + " Confirm it in Client setup.", "Open Client setup", () => goSetupFor(why), "ledger");
+  if (why) out.problem = p(why.replace(/^Posting waits: t/, "T") + " Confirm it in Client setup.", "Open Client setup", () => goSetupFor(why), "ledger");
   return out;
 }
 // ---------- the company a client may post to, set by itself when it is clear (B14)
@@ -125,7 +126,7 @@ async function autoPostTo(co, force){
   if (!one.gstins.has(mine) || one.gstins.size !== 1 || co.postTo) return false;
   choiceGuess(co, "postTo", one.name, "the one Tally company linked, same GSTIN " + mine);
   Store.saveCompany(co);
-  toast(co.name + ": " + one.name + " is the one Tally company linked (same GSTIN " + mine + "). Confirm it on the Tally page (its row: Post entries here) before posting.");
+  toast(co.name + " posts to " + one.name + ", the one Tally company linked with the same GSTIN " + mine + ".");
   render();
   return true;
 }

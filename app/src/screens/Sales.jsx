@@ -19,6 +19,7 @@ import LedgerBox from "../parts/LedgerBox.jsx";
 import LedgerSelect from "../parts/LedgerSelect.jsx";
 import Confirm, { KeptLine } from "../parts/Confirm.jsx";
 import { BusyCard } from "../parts/Reading.jsx";
+import { pressPost, PostAsk } from "../parts/postPress.jsx";
 import { ChipBar, NoMatch } from "../parts/ChipBar.jsx";
 import NoticeLine from "../parts/NoticeLine.jsx";
 import DateBox from "../parts/DateBox.jsx";
@@ -524,7 +525,7 @@ export function SalesBar() {
       {(conf.shown ? conf.all : confirmable) > 0 && <button className="btn" data-confirm-shown={conf.shown ? confirmable : undefined} disabled={!confirmable} onClick={() => salesAct("salesConfirmAll")}>{!conf.shown ? "Confirm all suggestions (" + confirmable + ")" : confirmable ? "Confirm " + confirmable + " shown suggestion" + (confirmable === 1 ? "" : "s") : "No suggestion shown: clear filters to confirm all " + conf.all}</button>}
       {canPostTally(CO()) && postThroughWords(CO()) && <span className="note" data-post-through="">{postThroughWords(CO())}</span>}
       {/* review of 955ce3d85: a column filter on: only the Ready invoices it shows are posted, counted on the button */}
-      {canPostTally(CO()) ? <button className="btn primary" disabled={!nPost} data-post-shown={fOn ? nPost : undefined} onClick={() => salesAct("salesPost")}>{!fOn ? (nPost || why ? "Post to Tally (" + nPost + ")" : "No Ready invoice to post") : nPost ? "Post " + nPost + " shown to Tally" : "No Ready invoice shown: clear filters to post all " + post.all}</button>
+      {canPostTally(CO()) ? <button className="btn primary" disabled={!nPost} data-post-shown={fOn ? nPost : undefined} onClick={() => pressPost({ co: CO(), where: "sales", company: true, run: () => salesAct("salesPost") })}>{!fOn ? (nPost || why ? "Post to Tally (" + nPost + ")" : "No Ready invoice to post") : nPost ? "Post " + nPost + " shown to Tally" : "No Ready invoice shown: clear filters to post all " + post.all}</button>
         : <button className="btn primary" disabled={!nPost} data-post-shown={fOn ? nPost : undefined} onClick={() => salesAct("salesFile")}>{!fOn ? (nPost || why ? "Create Tally file (" + nPost + ")" : "No Ready invoice to export") : nPost ? "Create Tally file of " + nPost + " shown" : "No Ready invoice shown: clear filters to export all " + post.all}</button>}
     </>;
   }
@@ -532,7 +533,7 @@ export function SalesBar() {
     <div className="actionbar bk-actionbar">
       {/* the undo text is made (and escaped) by salesSetUndo in src/js/26 */}
       {s.undo && !nsel && <div className="bk-snack"><span dangerouslySetInnerHTML={{ __html: s.undo.text }} /><button className="linkbtn" onClick={() => salesAct("salesUndo")}>Undo</button><button className="icon" aria-label="Close" onClick={() => salesAct("salesUndoOk")}>✕</button></div>}
-      <div className="ab-left">{left}</div><div className="ab-right">{right}</div>
+      <div className="ab-left">{left}<PostAsk where="sales" co={CO()} /></div><div className="ab-right">{right}</div>
     </div>
   );
 }

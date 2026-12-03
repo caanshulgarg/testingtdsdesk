@@ -34,6 +34,7 @@ import "../../../src/js/98-post-register.js";
 import "../../../src/js/59-post-owner.js";
 // why a posting waits (Tally closed, the company not open, the Tally computer off): postWaitWhy for 62's words
 import "../lib/postWait.js";
+import { pressPost, PostAsk } from "../parts/postPress.jsx";
 
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 const OPTIONAL_HELP = "Tally does not show these in the Day Book: Display More Reports → Exception Reports → Optional Vouchers. Open one and press Ctrl+L to make it a regular entry.";
@@ -98,7 +99,10 @@ function RunLine({ co }) {
 // 2. Ready to post
 function Ready({ co, bills, canPost, more, into }) {
   const closed = (e) => typeof ClosedP === "object" ? ClosedP.note(e.x.invoiceDate, !!(e.snapshot && e.snapshot.tds)) : [];
-  const n = bills.ready.length, why = n > 0 ? postWhyBlocked(co, canPost) : null;
+  // next-fix-basics-2: the number is the bills the press sends: a bill whose Client setup ledger is only guessed is not
+  // sent (src/js/24 billGuessedWhy) and is said beside the button with the way to it
+  const guessed = typeof billGuessedWhy === "function" ? bills.ready.filter((e) => billGuessedWhy(e, co)) : [];
+  const n = bills.ready.length - guessed.length, why = n > 0 ? postWhyBlocked(co, canPost) : null;
   return <section className="post-sec" data-post-ready="">
     <h3>Ready to post</h3>
     {n ? <div className="tblwrap"><table className="data" data-post-table="">
@@ -120,12 +124,15 @@ function Ready({ co, bills, canPost, more, into }) {
     <div data-post-queue=""><EntryList co={co} tab="topost" canPost={canPost} title="Waiting to post and posting now" /></div>
     <div className="row" style={{ marginTop: 10, gap: 8, alignItems: "center" }}>
       {n > 0 && <button className="btn primary" data-post-main="" disabled={!!why} title={into ? "Post " + n + " to Tally, into " + into : undefined}
-        onClick={() => doAct("postAll")}>{"Post " + n + " to Tally"}</button>}
+        onClick={() => pressPost({ co, where: "post", company: true, run: () => doAct("postAll") })}>{"Post " + n + " to Tally"}</button>}
+      {guessed.length > 0 && <span className="note" data-post-guessed={guessed.length}>{guessed.length + (guessed.length === 1 ? " needs its ledger confirmed" : " need their ledger confirmed") + " in Client setup "}
+        <button className="linkbtn" onClick={() => goSetupFor(billGuessedWhy(guessed[0], co))}>Open Client setup</button></span>}
       {/* where the posting goes: a small label at the button (it was the page's "Posting into …" status line) */}
       {n > 0 && into && <span className="note post-into" data-post-into="">{"into "}<b>{into}</b></span>}
       {n > 0 && why && <span className={"note" + (why.kind === "busy" ? "" : " bad")} data-post-why={why.kind}>{why.text}</span>}
       {more}
     </div>
+    <PostAsk where="post" co={co} />
   </section>;
 }
 // round 14c (C3): why Post is blocked, in plain words beside the button (the gate's own words, postToProblem, not only a
@@ -133,9 +140,8 @@ function Ready({ co, bills, canPost, more, into }) {
 function postWhyBlocked(co, canPost) {
   if (S.billPost && S.billPost.busy) return { kind: "busy", text: S.billPost.busy };
   if (!canPost) return { kind: "nowhere", text: "No Tally to post to from here: use More → Download Tally file." };
-  // next-link-record: with the client's link record read, the record's words always (clients.data postTo decides nothing)
-  const gate = typeof postToProblem === "function" && (co.postTo || (typeof linkPostOf === "function" && linkPostOf(co))) ? postToProblem(co, "") : "";
-  return gate ? { kind: "gate", text: gate } : null;
+  // next-fix-basics-2: the Tally company is no reason to hold the button: the press settles it (parts/postPress.jsx)
+  return null;
 }
 // round 14c (C7, owner item 4, a test): "Send a FinCom reference id (REMOTEID) with each voucher (test)", owners only,
 // off by default, kept on the client (co.postRemoteId; voucherXml, src/js/01 puts REMOTEID="<the entry's FinCom id>")

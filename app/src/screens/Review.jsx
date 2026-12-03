@@ -125,6 +125,9 @@ function Why({ none, tally }) {
 function ReviewBar() {
   const rows = draftRows(), sel = S.revSel || new Set(), live = bridgeLive();
   const picked = rows.filter((r) => sel.has(r.e.id)), ready0 = rows.filter((r) => !needsLook(r));
+  // next-fix-basics-2: Approve counts the ticked bills it approves (revApprove, src/js/27: nothing missing, read in full);
+  // the others stay, and its result says how many need details, with a way to them
+  const approvable = picked.filter((r) => !(r.c.missing || []).length && !(typeof notReadYet === "function" && notReadYet(r.e))).length;
   // re-review of fdeb79bd8: a column filter on (the old, S.revF, or the new, ListTable "rev"): Approve keeps to the ready
   // bills shown now; none shown: the plain button, as with no filter
   const fOn = Object.values(S.revF || {}).some((v) => (Array.isArray(v) ? v.length : v)) || listFOn("rev");
@@ -143,7 +146,7 @@ function ReviewBar() {
         {/* the destructive one away from the primary (spec K2) */}
         <button className="btn danger" style={{ marginRight: 18 }} onClick={() => doAct("revDelete")}>Delete {picked.length}</button>
         <button className="btn" disabled={!live} title={!live ? NO_TALLY : undefined} onClick={() => doAct("revCheckTally")}>Check year in Tally</button>
-        <button className="btn primary" onClick={() => doAct("revApprove")}>Approve {picked.length}</button>
+        <button className="btn primary" data-approve-n={approvable} onClick={() => doAct("revApprove")}>Approve {approvable}</button>
       </div>
     </div>
   );

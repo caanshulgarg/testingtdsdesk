@@ -13,11 +13,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as A from "../lib/asstEntries.js";
+import { pressPost, PostAsk } from "../parts/postPress.jsx";
 
 const TYPES = [["Journal", "F7"], ["Payment", "F5"], ["Receipt", "F6"], ["Contra", "F4"]];
 const SIMPLE = {
-  Payment: { a: "Paid from", ah: "Bank or cash", b: "Paid to", bh: "Party or expense", dr: "b" },
-  Receipt: { a: "Received in", ah: "Bank or cash", b: "Received from", bh: "Party or income", dr: "a" },
+  Payment: { a: "Paid from (bank or cash)", ah: "Bank or cash", b: "Paid to (party or expense)", bh: "Party or expense", dr: "b" },
+  Receipt: { a: "Received in (bank or cash)", ah: "Bank or cash", b: "Received from", bh: "Party or income", dr: "a" },
   Contra: { a: "From", ah: "Bank or cash", b: "To", bh: "Bank or cash", dr: "b" },
 };
 const BANKISH = /bank|cash/i;
@@ -85,7 +86,11 @@ export default function Entry() {
   const idx = useMemo(() => (L.list ? A.ledgerIndex(L.list) : null), [L.list]);
   const probs = co ? A.voucherProblems(v, idx, null) : ["Choose the client."];
   const t = A.totals(v), balanced = lines.length >= 2 && Math.abs(t.dr - t.cr) < 0.005 && t.dr > 0;
-  const gate = co ? A.postGate(co) : { ok: false, why: "" };
+  // next-fix-basics-2: the Tally company is asked on the press (parts/postPress.jsx), never a dead Post button
+  const gate = co ? A.postGate(co, { skipCompany: true }) : { ok: false, why: "" };
+  // Payment / Receipt: the bank or cash box holds a party and the other box a bank or cash ledger: asked once, Swap them?
+  const bk = (x) => { const l = (L.list || []).find((y) => A.ledKey(y.name) === A.ledKey(x)); return l ? BANKISH.test(l.group || "") || /^cash$/i.test(l.name) : null; };
+  const swapAsk = (type === "Payment" || type === "Receipt") && !draft && f.a && f.b && f.swapOk !== f.a + "|" + f.b && bk(f.a) === false && bk(f.b) === true;
   const res = draft && (draft.results || {})[draft.vouchers[0].id];
   const make = () => { const id = A.newVoucherId(), d = { id: A.newDraftId(), from: "manual", title: type + " made by hand", vouchers: [Object.assign({}, v, { id })], created: new Date().toISOString(), by: A.me() }; return d; };
   const post = async () => {
@@ -142,9 +147,14 @@ export default function Entry() {
             {lines.length ? lines.map((l, i) => <tr key={i}><td>{l.ledger || <span className="note">—</span>}</td><td className="n">{l.dr ? fmt(n2(l.dr)) : ""}</td><td className="n">{l.cr ? fmt(n2(l.cr)) : ""}</td></tr>)
               : <tr><td colSpan={3} className="note">The lines show here as you type.</td></tr>}</tbody>
             <tfoot><tr><td>Total</td><td className="n">{fmt(t.dr)}</td><td className="n">{fmt(t.cr)}</td></tr></tfoot></table>
+          {lines.length >= 2 && lines.every((l) => l.ledger && (l.dr || l.cr)) && <p className="nle-words" data-nle-words="">{lines.map((l) => (l.dr ? "Dr " : "Cr ") + l.ledger + " ₹" + fmt(n2(l.dr || l.cr))).join(" · ")}</p>}
+          {swapAsk && <p className="nle-note" data-nle-swap="">{"“" + f.a + "” is not a bank or cash ledger, and “" + f.b + "” is. Swap them? "}
+            <button type="button" className="btn small" data-nle-swap-yes="" onClick={() => set({ a: f.b, b: f.a })}>Swap</button>{" "}
+            <button type="button" className="linkbtn" data-nle-swap-no="" onClick={() => set({ swapOk: f.a + "|" + f.b })}>Keep as typed</button></p>}
           <p className={"nle-bal " + (balanced ? "ok" : "bad")} data-nle-balanced={balanced ? "yes" : "no"}>{balanced ? "✓ Balanced" : lines.length ? "Dr and Cr are not equal yet" : ""}</p>
           {typed && probs.length > 0 && <ul className="nle-probs" data-nle-problems="">{probs.slice(0, 4).map((p, i) => <li key={i}>{p}</li>)}</ul>}
           {co && !gate.ok && gate.why && <p className="nle-note" data-nle-gate="">{gate.why}</p>}
+          <PostAsk where="entry" co={co} />
           {done && <p className="nle-res ok" data-nle-result="posted" role="status">{"Done · in Tally" + (res.tallyId ? " (voucher id " + res.tallyId + ")" : "")}</p>}
           {sent && <p className="nle-res" data-nle-result="sent" role="status">{"Ready · sent to Tally" + (res.msg ? ": " + res.msg : "") + ". It is in Tally’s posting record (Tally › Sent to Tally)."}</p>}
           {failed && <p className="nle-res bad" data-nle-result="failed" role="status">{"Problem · " + ((res && res.msg) || draft.error || "not posted")}</p>}
@@ -155,7 +165,7 @@ export default function Entry() {
             <button type="button" className="btn small" onClick={close}>Close</button></>
           : <><button type="button" className="btn small" data-nle-xml="" disabled={!co || probs.length > 0 || !!busy} onClick={download}>{busy === "xml" ? "Making the file…" : "Download Tally file"}</button>
             <button type="button" className="btn small primary" data-nle-post="" disabled={!co || probs.length > 0 || !gate.ok || !!busy || (draft && draft.state === "posting")} title={gate.ok ? "Ctrl+Enter" : gate.why}
-              onClick={post}>{busy === "post" || (draft && draft.state === "posting") ? (draft && draft.progress) || "Posting…" : failed ? "Post again" : "Post to Tally"}</button></>}
+              onClick={() => pressPost({ co, where: "entry", company: true, run: post })}>{busy === "post" || (draft && draft.state === "posting") ? (draft && draft.progress) || "Posting…" : failed ? "Post again" : "Post to Tally"}</button></>}
       </footer>
       <datalist id="nle-all">{(L.list || []).slice(0, 3000).map((l) => <option key={l.name} value={l.name}>{l.group}</option>)}</datalist>
       <datalist id="nle-bank">{(L.list || []).filter((l) => BANKISH.test(l.group || "") || /^cash$/i.test(l.name)).map((l) => <option key={l.name} value={l.name}>{l.group}</option>)}</datalist>

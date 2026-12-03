@@ -125,8 +125,9 @@ export function draftEnvelope(xmls, company) {
 }
 
 // ---------------------------------------------------------------- may "Post to Tally" be pressed?
-export function postGate(co) {
-  const why = typeof postToProblem === "function" ? postToProblem(co, "") : "";
+// (o.skipCompany: + New asks for the Tally company on the press itself, next-fix-basics-2; the posting route still checks it)
+export function postGate(co, o) {
+  const why = !(o && o.skipCompany) && typeof postToProblem === "function" ? postToProblem(co, "") : "";
   if (why) return { ok: false, why: why.replace(/ Nothing was posted\.$/, "") };
   // next-tally-read-any: Post by the posting's rule (the poster's own bridge), not the reading sign's any login
   const sg = typeof tallyPostSign === "function" ? tallyPostSign(co) : typeof tallySign === "function" ? tallySign(co) : null;
