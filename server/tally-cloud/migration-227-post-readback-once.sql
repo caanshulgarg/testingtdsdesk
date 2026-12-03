@@ -44,6 +44,22 @@
 --      it was.
 -- It cannot loop: tally_gap_front hands a posted day once per post (handed_at), the bridge reads once per mark and passes
 -- a day's hold for a mark at most once per 10 minutes.
+-- Known limits (the second independent review; none asks Tally anything more):
+--   1. a posted read of a day held only by 197's hold may count one stop. tally-ingest's beat goes on, after
+--      tally_gap_front, to the check's days (tally_days_claim / tally_check_next_open, a transaction of its own); that day
+--      is not held by 222 (no next_at ahead), so the call may list it again and stamp asked_at afresh: posted_try_at no
+--      longer equals asked_at, and a 2 s stop of the posted read is then counted as any stop (197's retry_at and the check
+--      day's next_at set afresh; 197's fails as they were while its hold still runs). tally-ingest drops the repeat from
+--      its answer and no longer unstamps that day in the beat (tellday.js laterTake, gapItemTake), but no call takes days
+--      to leave out, and 227 replaces no more functions. Bounded: one stop per post; the bridge's own 24-hour hold
+--      protects Tally (tests/run_migration227.py shows it: "P4 limit").
+--   2. while posted_try_at = asked_at stands, a 2 s stop of a "Bring books from Tally" PERIOD hand-out of the same day
+--      (tally_period_days, not the posted read) counts no 197 fail either (tally_period_day_stop cannot tell the two
+--      apart). Bounded: until the day's next check hand-out; the bridge's 24-hour hold protects Tally.
+--   3. under a hold of 197 only, tally_gap_front may hand the posted day again (an ordinary hand-out, every 30 minutes,
+--      the same mark) after the bridge has spent that mark: bridge 2.5.23 refuses it (dayRetry) without asking Tally, and
+--      each such hand-out is again recorded (posted_try_at), so its refusal counts no try. Noise only: FinCom cannot know
+--      that the mark is spent.
 -- Grants as live: service_role only, all three (tally-ingest calls them; tally_gap_front and tally_autoday_pickup check
 -- auth.role() = 'service_role', tally_period_day_stop tally_service_or_owner() as 222 has it).
 -- Tested on pg_stand: tests/run_migration227.py.

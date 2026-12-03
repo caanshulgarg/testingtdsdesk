@@ -35,7 +35,9 @@ entries only. Written before the file.
      retry_at); a refusal or stop counts no try only when posted_try_at = asked_at. P1: a slow word after a counted stop of
      an ordinary posted hand-out counts as 222; P3: a stop after a counted refusal counts as 222; P2: a second post between
      the one-off and an older bridge's refusal: still no try; P4: a posted hand-out under 197's hold (no check day held)
-     stopped: no try; P5: unstamped by tally-ingest (an older bridge): not the one-off's
+     stopped: no try, as far as the SQL goes; P4's known limit (the second review's finding 1): the same beat's check list
+     (tally_check_next_open, its own transaction) may list that day again and stamp asked_at afresh, and its stop is then
+     counted as any stop (shown, not claimed away); P5: unstamped by tally-ingest (an older bridge): not the one-off's
 RED_WITHOUT_227=1: the same checks without the file (a, the second half of b, e, the end of f, g, h, i and P2/P4 of k fail).
 M227_FILE=<path>: another text of the file (e.g. 227 before the review, for the red run of k: P1, P2, P3, P4 fail)."""
 import os, re, sys, json, hashlib, datetime, difflib
@@ -407,6 +409,22 @@ try:
     ok([x.get("day") for x in got] == [d8(P4)] and got[0].get("posted"), "P4: a posted day 197 holds, no check day held: handed, marked (%s)" % got)
     r = dstop(P4, "over2s")
     ok(drs(P4) == dr0 and isinstance(r, dict) and r.get("posted") is True, "P4: its 2 s stop counts no try (197: %s, before %s; %s)" % (drs(P4), dr0, r))
+    # P4, the known limit (the second review's finding 1): the SQL alone holds (above), but tally-ingest's same beat goes on
+    # to the check's days (tally_days_claim / tally_check_next_open, a transaction of its own) after tally_gap_front; the day
+    # is not held by 222 (no next_at ahead, its check day new), so that call may list it again and stamp asked_at afresh:
+    # posted_try_at <> asked_at, and a 2 s stop of the posted read is counted as any stop (197's retry_at set afresh; the
+    # bridge's 24-hour hold protects Tally). tally-ingest drops the repeat from its answer and no longer unstamps the day
+    # (tellday.js laterTake, gapItemTake), but no call takes the days to leave out: documented in 227's header and the notes
+    reset(); P4b = D(16)
+    db.sql("insert into tally_period_day_retry (book_id, firm_id, day, fails, first_at, last_at, retry_at, why) values (%s, %s, %s, 1, now() - interval '20 minutes', now() - interval '20 minutes', now() + interval '40 minutes', 'over2s')" % (q(BK), q(F), q(P4b.isoformat())))
+    post(P4b)
+    got = items(); dr0 = drs(P4b)
+    ok([x.get("day") for x in got] == [d8(P4b)] and got[0].get("posted"), "P4 limit: the posted day 197 holds is handed, marked (%s)" % got)
+    again = j("select tally_check_next_open(%s, 30)::text" % q(BK), role="service_role")
+    relisted = isinstance(again, list) and d8(P4b) in [x.get("day") for x in again]
+    ok(relisted, "P4 limit: the same beat's check list lists the day again (%s)" % again)
+    r = dstop(P4b, "over2s")
+    ok(relisted and drs(P4b) != dr0 and isinstance(r, dict) and r.get("posted") is not True, "P4 limit (known, documented): after that re-listing its 2 s stop is counted as any stop (197: %s, before %s; %s)" % (drs(P4b), dr0, r))
     # an older bridge: tally-ingest left it out and unstamped it (tally_period_unstamp puts asked_at back): a stop or a
     # refusal then is not the one-off's (it never went out)
     reset(); P5 = D(15)

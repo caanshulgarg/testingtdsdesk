@@ -259,7 +259,7 @@ import { corsFor } from "../_shared/cors.ts";   // the one list of headers for e
 import { cloudReporter } from "../_shared/sentry.ts";
 // next-fix-devlookup (FINCOM-CLOUD-STAGING-8/B/C/9): the gateway's HTML error page as one short line, one more try for a read
 import { dbReport, lookupTags, lookupPlan, lookupKey, warmUp, lookupRetryAfter } from "./dbgateway.js";
-import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia, postedOf, gapItemTake, postedReadFor } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
+import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia, postedOf, gapItemTake, postedReadFor, laterTake } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
 // 23-Oct-2026 (next-fix-tally-link): the one rule for linking a company to a client by itself (server/_shared/tallyname.js)
 import { autoLinkFor } from "../_shared/tallyname.js";
 import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
@@ -2458,7 +2458,7 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
         for (const d of Array.isArray(hf) ? hf as any[] : []) {
           if (out.length >= max) break;
           const day = String(d?.day || "");
-          if (!isDay(day) || isHeld(day) || out.some((x) => x.company === company && x.day === day)) continue;
+          if (!isDay(day) || !laterTake(out, company, day, isHeld)) continue;
           out.push({ company, company_guid: guid, day, fetch: true, types: CHECK_TYPES, ...chosenOf(d), ...(markCheck ? { check: true } : {}), kind: "check" });
         }
         if (out.length >= max) { await unstamp(); continue; }
@@ -2485,12 +2485,17 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
         // (F3, F4; tellday.js gapItemTake): the mark goes only to a bridge of 2.5.23 or later, and only then passes 197's
         // hold (read once, as the owner wants; a stop of it counts no try when it was handed while held: 227's
         // posted_try_at); an older bridge gets the item exactly as before 227 (no mark; 197's hold leaves it out and
-        // unstamps it), so it is never charged a try for a day it would refuse; a day already in the answer gets the mark
+        // unstamps it), so it is never charged a try for a day it would refuse; a day already in the answer gets the mark.
+        // The second review (finding 1): a marked item's day is taken out of `skipped` (tally_held_front may have noted it)
+        // and the later sources leave it alone (laterTake: a day already in the answer is not looked up in 197's hold), so
+        // tally_period_unstamp never rewrites the asked_at tally_gap_front stamped with posted_try_at in this beat. Known
+        // limit (migration 227's header): the check's days (tally_days_claim / tally_check_next_open, their own
+        // transaction) may list that day again and stamp asked_at afresh; no call takes the days to leave out
         for (const d of Array.isArray(gf) ? gf as any[] : []) {
           if (out.length >= max) break;
           const day = String(d?.day || "");
           if (!isDay(day)) continue;
-          const take = gapItemTake(out, company, day, postedOf(d), postedBridge, isHeld);
+          const take = gapItemTake(out, company, day, postedOf(d), postedBridge, isHeld, skipped);
           if (!take) continue;
           out.push({ company, company_guid: guid, day, fetch: true, types: CHECK_TYPES, ...chosenOf(d), ...(markCheck ? { check: true } : {}), kind: "check", ...(take.posted ? { posted: take.posted } : {}) });
         }
@@ -2537,7 +2542,7 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
               if (out.length >= max) break;
               const day = String(d?.day || "");
               if (!autoKept(srcs.get(day), { autoOn, newBridge, claimed })) continue;
-              if (isHeld(day) || out.some((x) => x.company === company && x.day === day)) continue;
+              if (!laterTake(out, company, day, isHeld)) continue;
               // next-fast-entries (review 7): to a fast bridge a check day says so (its speed counts the period's own days only)
               out.push({ company, company_guid: guid, day, fetch: true, types: CHECK_TYPES, ...chosenOf(d), ...(markCheck ? { check: true } : {}), kind: srcs.get(day) === "fill" ? "fill" : "check" });
             }
@@ -2566,7 +2571,7 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
       }
       for (const d of Array.isArray(data) ? data as any[] : []) {
         if (out.length >= max) break;
-        if (!isDay(String(d?.day || "")) || isHeld(String(d.day)) || out.some((x) => x.company === company && x.day === String(d.day))) continue;
+        if (!isDay(String(d?.day || "")) || !laterTake(out, company, String(d.day), isHeld)) continue;
         // review 245 R1: "&", "<" and ">" pass (the bridge escapes the request); never a quote mark or a control character
         const types = (Array.isArray(d?.types) ? d.types : []).filter((t: unknown) => typeof t === "string" && t.length > 0 && t.length <= 60 && t === t.trim() && !/["\u0000-\u001f\u007f]/.test(t)).slice(0, 40);
         // 30-Oct-2026 (migration 133): the choice time travels with the day (the bridge's stop names it; without it a stop

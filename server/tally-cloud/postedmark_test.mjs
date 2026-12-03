@@ -5,7 +5,7 @@
 // (left out, noted to be unstamped), so it is never charged a try for it; a day already in the answer without the mark
 // gets the mark (tally_gap_front stamped its one-off already).
 import assert from "node:assert/strict";
-import { postedOf, gapItemTake, postedReadFor } from "./tellday.js";
+import { postedOf, gapItemTake, postedReadFor, laterTake } from "./tellday.js";
 
 const M = "2026-12-03T09:41:07.123456Z";
 assert.equal(postedOf({ day: "20261203", posted: M }), M);
@@ -64,5 +64,47 @@ assert.deepEqual(handOut([{ day: D, posted: true }], new Set(), true).out, [{ co
   handOut([{ day: D, posted: M }], new Set(), true, out4);
   assert.equal(out4[0].posted, "2026-12-03T08:00:00Z");
   assert.equal(out4.length, 1);
+}
+// the second review (finding 1): one beat as index.ts periodDaysFor runs it - tally_held_front, then tally_gap_front, then
+// the check's days (tally_days_claim / tally_check_next_open) and the period's days. A marked item of a day 197 holds,
+// handed to a 2.5.23 bridge, is never noted for unstamping (tally_period_unstamp would rewrite the asked_at that
+// tally_gap_front stamped with posted_try_at), whichever source lists that day before or after it; never a second item
+{
+  const beat = ({ front = [], gap = [], check = [], period = [] }, held, postedBridge) => {
+    const out = [], skipped = new Set();
+    const isHeld = (d) => { if (!held.has(d)) return false; skipped.add(d); return true; };
+    for (const day of front) if (laterTake(out, CO, day, isHeld)) out.push({ company: CO, day, kind: "check" });
+    for (const d of gap) {
+      const take = gapItemTake(out, CO, d.day, postedOf(d), postedBridge, isHeld, skipped);
+      if (take) out.push({ company: CO, day: d.day, kind: "check", ...(take.posted ? { posted: take.posted } : {}) });
+    }
+    for (const day of check) if (laterTake(out, CO, day, isHeld)) out.push({ company: CO, day, kind: "check" });
+    for (const day of period) if (laterTake(out, CO, day, isHeld)) out.push({ company: CO, day, kind: "period" });
+    return { out, skipped: [...skipped].sort() };
+  };
+  const E = "20261201";
+  // the check's days and the period's days list the marked day again after tally_gap_front: not unstamped, one item
+  assert.deepEqual(beat({ gap: [{ day: D, posted: M }], check: [D, E], period: [D] }, new Set([D, E]), true),
+    { out: [{ company: CO, day: D, kind: "check", posted: M }], skipped: [E] });
+  // tally_held_front listed it before (197 holds it: left out, noted): the marked item takes it out of the note
+  assert.deepEqual(beat({ front: [D], gap: [{ day: D, posted: M }], check: [D] }, new Set([D]), true),
+    { out: [{ company: CO, day: D, kind: "check", posted: M }], skipped: [] });
+  // an older bridge: as before 227 (no mark; 197's hold leaves the day out of every source, noted once to be unstamped)
+  assert.deepEqual(beat({ front: [D], gap: [{ day: D, posted: M }], check: [D], period: [D] }, new Set([D]), false),
+    { out: [], skipped: [D] });
+  // unmarked: as before
+  assert.deepEqual(beat({ gap: [{ day: D }], check: [D] }, new Set([D]), true), { out: [], skipped: [D] });
+  // not held: one item, never noted
+  assert.deepEqual(beat({ front: [D], gap: [{ day: D, posted: M }], check: [D], period: [D] }, new Set(), true),
+    { out: [{ company: CO, day: D, kind: "check", posted: M }], skipped: [] });
+  // laterTake: a day already in the answer (this company) is not looked at again (isHeld not asked); another company's
+  // item of the day does not count
+  let asked = 0;
+  const spy = () => { asked++; return true; };
+  assert.equal(laterTake([{ company: CO, day: D }], CO, D, spy), false);
+  assert.equal(asked, 0);
+  assert.equal(laterTake([{ company: "MADE UP OTHER", day: D }], CO, D, spy), false);
+  assert.equal(asked, 1);
+  assert.equal(laterTake([], CO, D, () => false), true);
 }
 console.log("postedmark_test: all passed");

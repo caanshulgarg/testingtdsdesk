@@ -69,10 +69,31 @@ try later than it already was.
   between the one-off and the refusal does not change that it was the one-off's.
 - tally-ingest (the review's F3, F4; tellday.js gapItemTake): passes `posted` only to a bridge of 2.5.23 or later, and
   only for that bridge lets a posted item through 197's hold (an ordinary hand-out of a posted day can come while 197
-  holds the day: the owner's intent is that it is read once; its stop then counts no try, posted_try_at). An older
+  holds the day: the owner's intent is that it is read once; its stop then counts no try, posted_try_at, but see
+  Known limits). An older
   bridge gets the item exactly as before 227: no mark, and 197's hold leaves it out (asked_at put back by
   tally_period_unstamp), so it is never charged a try for a day it would refuse. A day already in the answer from an
   earlier source without the mark gets the mark (tally_gap_front stamped its one-off already).
+
+## Known limits (the second independent review)
+
+None of these asks Tally for anything more; the bridge's own 24-hour hold protects Tally in each.
+
+- **A posted read of a day held only by 197's hold may count one stop.** In the same beat, after tally_gap_front hands
+  the marked day, tally-ingest goes on to the check's days (tally_days_claim / tally_check_next_open, a transaction of
+  its own). That day is not held by 222 (no next_at ahead), so the call may list it again and stamp asked_at afresh;
+  posted_try_at then no longer equals asked_at, and a 2 s stop of the posted read is counted as any stop (197's
+  retry_at and the check day's next_at set afresh; 197's fails as they were while its hold still runs). tally-ingest
+  drops the repeat from its answer and no longer unstamps that day in the beat (tellday.js laterTake, gapItemTake), but
+  no call takes days to leave out, and 227 replaces no more functions. One stop per post at most
+  (tests/run_migration227.py, "P4 limit").
+- While posted_try_at = asked_at stands, a 2 s stop of a "Bring books from Tally" **period** hand-out of the same day
+  counts no 197 fail either (tally_period_day_stop cannot tell the two apart), until the day's next check hand-out.
+- Under a hold of 197 only, tally_gap_front may hand the posted day again (every 30 minutes, the same mark) after the
+  bridge has spent that mark: the bridge refuses it (`dayRetry`) without asking Tally, and the refusal counts no try.
+  Noise only: FinCom cannot know that the mark is spent.
+- Bridge (the second review's finding 2, fixed): a posted day the bridge is **not** holding is kept while the person
+  types whenever its mark is not spent; the 10-minute gap applies only where a hold or the brake is being passed.
 
 ## Order
 

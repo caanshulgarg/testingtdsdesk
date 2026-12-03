@@ -12,6 +12,7 @@
 //   - pickupsToSay: the bridge's pick-up words for check days, each told once to 222's tally_autoday_pickup.
 //   - cleanBands / bandsWhole: a day read in MasterID bands is whole only end to end with no hole (222's rule).
 //   - postedOf: migration 227's mark of a posted day's read back (the post's own time), passed on to the bridge.
+//   - gapItemTake / laterTake: how tally_gap_front's items and the later sources' days go into the answer (227's reviews).
 import { coName, coTrim } from "./linknow.js";
 
 export const SKIP_CODES = ["ownerUnknown", "twoTallys", "otherLogin", "notOpen", "otherCopy", "slow"];
@@ -240,14 +241,27 @@ export function postedReadFor(version) {
 //       it is never handed a day it would refuse and be charged a try for;
 //   F4: a day already in the answer (an earlier source, without the mark) gets the mark (tally_gap_front stamped its
 //       one-off already: else the one-off would be lost); never a second item.
+//   the second review (finding 1): skipped, the days noted for tally_period_unstamp (isHeld's note): a marked item takes
+//       its day out of it (an earlier source, tally_held_front, may have noted it), so the asked_at tally_gap_front stamped
+//       with posted_try_at is not rewritten in this beat; the later sources leave it alone (laterTake).
 // Returns {posted} for a new item ("" none), or null when nothing is to be pushed.
-export function gapItemTake(out, company, day, posted, postedBridge, isHeld) {
+export function gapItemTake(out, company, day, posted, postedBridge, isHeld, skipped) {
   const mark = postedBridge && typeof posted === "string" ? posted : "";
   if (!mark && isHeld(day)) return null;
+  if (mark && skipped && typeof skipped.delete === "function") skipped.delete(day);
   const prev = (Array.isArray(out) ? out : []).find((x) => x && x.company === company && x.day === day);
   if (prev) {
     if (mark && !prev.posted) prev.posted = mark;
     return null;
   }
   return { posted: mark };
+}
+
+// the second review of 227 (finding 1): whether a later source's day (tally_held_front, the check's days, the period's
+// days; index.ts periodDaysFor) goes into the answer. A day already in it for this company is left as it is and NOT looked
+// up in 197's hold first: isHeld notes a held day for tally_period_unstamp, which would rewrite the asked_at that
+// tally_gap_front stamped with posted_try_at for a marked item (its 2 s stop would then count). Else: not held
+export function laterTake(out, company, day, isHeld) {
+  if ((Array.isArray(out) ? out : []).some((x) => x && x.company === company && x.day === day)) return false;
+  return !isHeld(day);
 }
