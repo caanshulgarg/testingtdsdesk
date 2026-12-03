@@ -190,7 +190,8 @@ export default function DailyCheck() {
       : ok + " approved: " + (ok - q) + " sent to Tally, " + q + " " + Q + ".") : ok === 1 ? "Approved. It is on the Post page." : ok + " approved. Bills and bank lines are on the Post page.");
     reload();
   };
-  if (!cloudOn()) return <section className="dc" data-daily=""><p className="dc-none" data-none="cloud">Daily Check runs in the cloud. Sign in to the firm account to see it.</p></section>;
+  if (!cloudOn()) return <section className="dc" data-daily=""><p className="dc-none" data-none="cloud">Daily Check runs in the cloud. Sign in to the firm account to see it.{" "}
+    <button type="button" className="btn small primary" onClick={() => goSettings("account")}>Sign in</button></p></section>;
   if (err) return <section className="dc" data-daily=""><p className="dc-none">Could not load. <button type="button" className="linkbtn" onClick={reload}>Try again</button></p></section>;
   if (data === null) return <section className="dc" data-daily="" data-loading-page=""><p className="dc-run">Loading…</p></section>;
   const d = data || { findings: [], entries: [], contacts: {}, mail: {} };

@@ -53,7 +53,9 @@ function useAsk(fn, args, deps) {
 export default function FinComBooks() {
   const cid = S.coId;
   const [tick, setTick] = useState(0);
-  const status = useAsk("fb_status", { p_client: cid }, [cid, tick]);
+  // signed out (next-fix-basics-1): nothing is asked of the cloud; the page says so plainly, with the app's Sign in
+  const signedIn = typeof TCloud === "object" && !!TCloud.rpc && TCloud.on();
+  const status = useAsk("fb_status", signedIn ? { p_client: cid } : null, [cid, tick, signedIn]);
   const [bookPick, setBookPick] = useState("");
   const [tab, setTab] = useState(() => { try { return localStorage.getItem("fincom:fbTab") || "tb"; } catch (e) { return "tb"; } });
   const [ledgerId, setLedgerId] = useState(null);
@@ -84,7 +86,9 @@ export default function FinComBooks() {
       {books.length > 1 && <label className="fbk-field fbk-books">Company
         <select value={book ? book.book : ""} onChange={(e) => setBookPick(e.target.value)} data-fb-book="">{books.map((b) => <option key={b.book} value={b.book}>{b.company + " (from " + dshow(b.from) + ")"}</option>)}</select></label>}
     </header>
-    {status.loading && !status.data ? <p className="fbk-note" data-fb-loading="">Opening FinCom Books…</p>
+    {!signedIn ? <p className="fbk-note" data-fb-signin="">FinCom Books is kept in the firm account. Sign in to see this client’s books.{" "}
+        <button type="button" className="btn small primary" onClick={() => goSettings("account")}>Sign in</button></p>
+      : status.loading && !status.data ? <p className="fbk-note" data-fb-loading="">Opening FinCom Books…</p>
       : status.error && !status.data ? <p className="fbk-banner" data-tone="bad" role="alert" data-fb-error="">{status.error}</p>
       : !book ? <NotSetUp canSetUp={!!(status.data && status.data.can_set_up)} cid={cid} onDone={() => setTick((x) => x + 1)} />
       : <>

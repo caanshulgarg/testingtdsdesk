@@ -44,6 +44,8 @@ const Route = {
   // and Refresh come back to the same return: #/c/<client>/books/tds/2026-27/Q1/26Q/challans, …/books/tds/2026-27 (the
   // year's grid), …/books/tds/2026-27/challans/Q2, …/books/tds/2026-27/26as, …/traces, …/checks/<rates|limits|tieout|corr>
   // (round 46; the old …/certs opens checks/rates, a return's old …/summary its entries), …/books/tds/all; #/c/<client>/books/gst/07/202603/r1/summary, …/gst/07/202603/year
+  // the Books pages an address may name (app/src/TopBar.jsx BOOKS_TITLES; Corporate's and ITR's own pages by their start)
+  BOOKS: /^(tds|gst|import|ledgers|tieout|reports|lookup|letters|mis|mymis|fs|audit|recon|fb|payroll|corp|itr)(-[a-z0-9-]+)?$/,
   booksMore(){
     const t = booksTab(), e = (x) => encodeURIComponent(x || "");
     // a report open on the Reports page (its tab row of reports shows only then): …/books/reports/<mis|3cd|dcf>
@@ -156,7 +158,8 @@ const Route = {
         else if (what === "from-tally"){ S.tab = "books"; S.booksTab = arg === "ledgers" ? "ledgers" : "import"; }
         else if (what === "inbox") S.tab = "clientInbox";
         else if (what === "txn"){ S.tab = "txn"; if (arg) S.txnTab = arg; }
-        else if (what === "books"){ S.tab = "books"; if (arg) S.booksTab = arg; if (arg === "reports") S.rxView = p[4] || null; if (arg && p.length > 4) this.booksApply(arg, p.slice(4)); }
+        // next-fix-basics-1: an address naming no Books page (…/books/zzz) opens Reports, as Reports, not GST under "From Tally"
+        else if (what === "books"){ S.tab = "books"; if (arg) S.booksTab = this.BOOKS.test(arg) ? arg : "reports"; if (arg && S.booksTab !== arg){ this.replaceNext = true; p.length = 4; } if (arg === "reports") S.rxView = p[4] || null; if (arg && p.length > 4) this.booksApply(arg, p.slice(4)); }
         else if (what === "setup" && isSetupTab(arg)) S.tab = arg;
         else if (what === "bank"){ S.tab = "bank"; if (!S.bank || S.bank.cid !== S.coId) loadBank(S.coId).then(() => render()); }
         else if (what === "sales") S.tab = "sales";
