@@ -53,9 +53,10 @@ function useAsk(fn, args, deps) {
 export default function FinComBooks() {
   const cid = S.coId;
   const [tick, setTick] = useState(0);
-  // signed out (next-fix-basics-1): nothing is asked of the cloud; the page says so plainly, with the app's Sign in
-  const signedIn = typeof TCloud === "object" && !!TCloud.rpc && TCloud.on();
-  const status = useAsk("fb_status", signedIn ? { p_client: cid } : null, [cid, tick, signedIn]);
+  const status = useAsk("fb_status", { p_client: cid }, [cid, tick]);
+  // signed out (next-fix-basics-1): the cloud's answer "Signed out" was shown in a red alert box with no way on; now the
+  // page says so plainly, with the app's Sign in
+  const signedIn = !(status.error && !status.data && /^signed out/i.test(status.error));
   const [bookPick, setBookPick] = useState("");
   const [tab, setTab] = useState(() => { try { return localStorage.getItem("fincom:fbTab") || "tb"; } catch (e) { return "tb"; } });
   const [ledgerId, setLedgerId] = useState(null);
