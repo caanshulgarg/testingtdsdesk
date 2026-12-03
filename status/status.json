@@ -1,5 +1,5 @@
 {
- "checked": "2026-12-02T02:48:00Z",
+ "checked": "2026-12-03T07:36:18Z",
  "every_minutes": 5,
  "watch_since": "2026-10-12T07:03:37Z",
  "site": "https://staging.fincom.live",
@@ -23,12 +23,6 @@
    "since": "2026-11-02T06:16:24Z"
   }
  },
- "incidents": [
-  {
-   "service": "bridge",
-   "start": "2026-10-31T12:40:30Z",
-   "end": "2026-11-02T06:16:24Z"
-  }
- ],
+ "incidents": [],
  "fail_streak": 0
 }
