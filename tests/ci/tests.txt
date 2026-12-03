@@ -724,4 +724,4 @@ run_freeze_speed6.py                  900  TDSDESK_SITE=../app/dist-test
 # next-fix-post-readback (03-Dec-2026): migration 227 on tell_stand (221, 222, 226) with made-up books: a day posted on after
 # its held-back check day's last try is read back once at the light pace; the hold applies again after; parked days, 197's
 # hold, the pace and 226's other rules as before
-run_migration227.py                   300
+run_migration227.py                   120
