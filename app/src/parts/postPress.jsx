@@ -78,6 +78,8 @@ export async function companyStep(co) {
   try { if (typeof postToFromLink === "function") await postToFromLink(co); } catch (e) { /* the cloud did not answer: decided below */ }
   const c = choiceGet(co, "postTo");
   if (c && c.state === "confirmed") return c.value ? { ok: true, name: c.value } : { stopped: true };
+  // the posting's own gate (the link record's, when read) already allows it: nothing to ask
+  if (typeof postToProblem === "function" && !postToProblem(co, "")) return { ok: true };
   const x = exactCompany(co);
   if (x) { autoConfirm(co, "postTo", x.name, x.how); if (typeof postToCleared === "function") postToCleared(co); return { ok: true, name: x.name, auto: true }; }
   const lp = typeof linkPostOf === "function" ? linkPostOf(co) : null;
