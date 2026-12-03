@@ -150,7 +150,9 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
 @media (min-width: 601px) {
   html.nl header.top .wrap { padding-top: 4px; padding-bottom: 4px; }
   html.nl header.top .tbar-title h2 { font-size: 18px; }
-  html.nl .tbar-back { display: none; }
+  /* Back as its arrow only, beside the title (the phone's compact Back, styles/steady.css): no line of its own, no height */
+  html.nl header.top .tbar > .tbar-back { flex: none; align-self: center; width: 28px; min-width: 28px; height: 28px; padding: 0; margin-right: 8px; overflow: hidden; white-space: nowrap; text-indent: -999px; position: relative; }
+  html.nl header.top .tbar > .tbar-back::after { content: "←"; position: absolute; inset: 0; display: grid; place-items: center; text-indent: 0; }
   /* Bank: the tabs, the head line and the row of states and filters as slim as they go; the lines on one line each */
   html.nl.bk-spacious #app > .react-host > nav.nl-banktabs { order: 0; margin: 0; min-height: 32px; }
   html.nl.bk-spacious #app .bk-space .bs-head { min-height: 36px; padding: 2px 10px; margin: 2px 0; }
