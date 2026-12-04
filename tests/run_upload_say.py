@@ -83,7 +83,9 @@ def upload(pg, names, answer=None, limit=90, chooser=False):
     limit). answer(pg, modal_title) answers a question once. Returns what was seen."""
     paths = [F[n] for n in names]
     if chooser:
-        with pg.expect_file_chooser() as fc: pg.get_by_role("button", name="Upload statement").first.click()
+        # a page that opened on the Statements tab and never drew the lines: no file box made by them
+        pg.evaluate("() => { const el = document.getElementById('bankIn'); if (el) el.remove(); render(); }"); pg.wait_for_timeout(300)
+        with pg.expect_file_chooser(timeout=10000) as fc: pg.get_by_role("button", name="Upload statement").first.click()
         fc.value.set_files(paths)
     else:
         pg.evaluate("() => { if (!document.getElementById('bankIn')) ensureFileInputs(); }"); pg.set_input_files("#bankIn", paths)
@@ -111,7 +113,9 @@ def case(br, label, names, words, kind=None, added=False, look="on", answer=None
     pg.evaluate(SEED, tab); pg.wait_for_timeout(600)
     if prep: pg.evaluate(prep[0], prep[1] if len(prep) > 1 else None)
     before = pg.evaluate(STATE)
-    w = upload(pg, names, answer, chooser=chooser)
+    try: w = upload(pg, names, answer, chooser=chooser)
+    except Exception as e:
+        ok(False, "%s: the upload could not even start: %s" % (label, str(e).splitlines()[0][:120])); ctx.close(); return None
     after = pg.evaluate(STATE)
     name = names[0]; cs = mine(w, name)
     tag = "%s [%s look]" % (label, "new" if look == "on" else "classic")
@@ -220,9 +224,9 @@ with sync_playwright() as p:
     def kind_q(word):
         def ans(pg, t): ok(word in pg.inner_text("#confirmBox"), "the question says it is %s (%s)" % (word, pg.inner_text("#confirmBox").replace("\n", " ")[:120])); pg.click("#confirmBox [data-cbx=no]")
         return ans
-    case(br, "a credit card statement", ["credit-card-oct.pdf"], ["was not added"], "notadded", answer=kind_q("a credit card statement of HDFC Bank ··9012"))
+    case(br, "a credit card statement", ["credit-card-oct.pdf"], ["was not added"], "notadded", answer=kind_q("HDFC Bank ··9012. It looks like a credit card statement"))
     case(br, "a credit card statement, added", ["credit-card-oct.pdf"], ["lines read", "credit card statement", "as it reads a bank account"], "ok", added=True, answer=pick("new"))
-    case(br, "a loan account statement", ["loan-account.pdf"], ["was not added"], "notadded", answer=kind_q("a loan account statement of Axis Bank ··2345"))
+    case(br, "a loan account statement", ["loan-account.pdf"], ["was not added"], "notadded", answer=kind_q("Axis Bank ··2345. It looks like a loan account statement"))
     case(br, "a passbook photo", ["passbook-photo.jpg"], ["ICICI Bank ··4321", "6 lines read"], "ok", added=True)
 
     print("c. scanned files the free reader cannot read; readers failing; signed out; a program error")

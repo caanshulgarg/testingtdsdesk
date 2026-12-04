@@ -42,7 +42,8 @@ function upSayAdd(b, file, o){
 }
 function bankSayAct(b, id, i, arg){
   const f = (UpSayActs.get(id) || [])[i];
-  if (typeof f === "function") return Promise.resolve().then(() => f(arg)).catch(e => upSayReport(e));
+  const c = (b && b.say || []).find(x => x.id === id);
+  if (typeof f === "function") return Promise.resolve().then(() => f(arg)).catch(e => { upSayReport(e); if (c) upSayAdd(b, c.file, {kind: "broke", tone: "bad", title: c.file + ": that did not work: something went wrong in FinCom.", text: "Nothing more was added. FinCom\u2019s team has been told.", acts: []}); });
 }
 function bankSayDismiss(b, id){
   if (!b) return;
@@ -119,11 +120,11 @@ function bankLook(diag, pages){
     if (pages && pages[0] && !pages[0].ocr && diag.textChars >= 50) L.fromText = true;
     const money = s => (String(s).match(/(?:^|\s)[-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)\.\d{2}(?:\s*(?:cr|dr))?(?=\s|$)/gi) || []).map(m => bankAmount(m.replace(/\s*(cr|dr)$/i, "")));
     const dated = s => String(s).split(/\s+/).some(t => DATE_TOKEN.test(t) && bankDate(t)) || /\b\d{1,2}[\s\-\/.](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-\/.,]+\d{2,4}\b/i.test(s);
-    let prevBal = null, words = 0;
-    lines.forEach(s => {
+    let prevBal = null, words = 0, first = -1;
+    lines.forEach((s, i) => {
       words += s.split(/\s+/).length;
       const m = money(s).filter(v => v !== null), d = dated(s);
-      if (d && m.length) L.dl1++;
+      if (d && m.length){ L.dl1++; if (first < 0) first = i; }
       if (d && m.length >= 2){
         L.dl2++;
         const bal = m[m.length - 1];
@@ -133,7 +134,8 @@ function bankLook(diag, pages){
       }
     });
     L.words += words;
-    const head = lines.slice(0, 30).join("\n");
+    // the heading: the lines before the first dated line with an amount (never a narration), at most 30
+    const head = lines.slice(0, first < 0 ? 30 : Math.min(30, first)).join("\n");
     if (!L.head) L.head = head.slice(0, 3000);
     const all = lines.join("\n");
     if (UPSAY_BANKISH.test(all) || BANK_NAMES.some(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*") + "\\b", "i").test(head))) L.bankish = true;
@@ -207,7 +209,7 @@ async function bankSayAccount(b, co, file, meta, last4, parsed){
   // the client's first account, in the client's name: nothing to ask
   if (!accs.length && !other) return false;
   const what = upSayAcc(meta.bank, last4), was = b.upFrom && b.upFrom.words;
-  const lead = "This is " + (kind === "card" || kind === "loan" ? upSayKindWords(kind) : "a statement") + " of " + what + (holder ? " (" + holder + ")" : "") + ". ";
+  const lead = "This is a statement of " + what + (holder ? " (" + holder + ")" : "") + ". " + (kind === "card" || kind === "loan" ? "It looks like " + upSayKindWords(kind) + ". " : "");
   const body = '<p class="up-q">' + esc(lead + (accs.length ? co.name + " has no such account in FinCom." : "It is the first bank account of " + co.name + " in FinCom.")) + "</p>" +
     (was ? "<p>" + esc("You were on " + was + "; this file is " + what + ".") + "</p>" : "") +
     (other ? "<p>" + esc("It is in the name of " + holder + ", not " + co.name + ".") + "</p>" : "") +

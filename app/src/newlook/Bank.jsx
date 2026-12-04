@@ -108,6 +108,9 @@ export default function NLBank() {
   const b = B(), co = CO();
   if (!b || b.cid !== co.id) { loadBank(co.id); return <NLSkel rows={14} cols={7} what="bank statements" />; }
   if (b.loading) return <NLSkel rows={14} cols={7} what="bank statements" />;
+  // the file boxes Upload statement clicks (#bankIn): on the Statements tab too, where the lines' page (which makes them) is
+  // not drawn; without them the top bar's Upload statement did nothing (next-fix-upload-say)
+  ensureFileInputs();
   // Lines to review first when there is a statement open, Statements otherwise (decision D10)
   const rulesOn = typeof bankTab === "function" && curStmt() && bankTab() === "rules";
   let tab = S.nlBankTab || (curStmt() ? "lines" : "stmts");
