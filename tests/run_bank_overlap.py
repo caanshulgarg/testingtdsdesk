@@ -438,6 +438,8 @@ with sync_playwright() as p:
         const nL = 4 + Math.floor(R() * 6), T = []; let b = -pick([500, 250, 1000]);
         for (let i = 0; i < nL; i++){ const a = R() < 0.6 ? Math.abs(b) * 2 : pick([200, 500, 700]), cr = R() < 0.6 ? b < 0 : R() < 0.5; b += cr ? a : -a;
           T.push({t: "C" + i, date: "2026-09-" + String(10 + Math.floor(i / 3)).padStart(2, "0"), narr: pick(["CASH DEP", "UPI DEMO", "NEFT SAMPLE"]) + " " + i, debit: cr ? 0 : a, credit: cr ? a : 0, balance: b}); }
+        // (two lines of one date, side, amount and balance are the same line to every reader, the base's too: not this family)
+        const sig = r => [r.date, r.debit, r.credit, r.balance].join("|"); if (new Set(T.map(sig)).size < T.length){ k--; continue; }
         const cut = 1 + Math.floor(R() * (nL - 1)), got = await run([T.slice(0, cut).map(r => Object.assign({}, r, {balOk: true})), T.slice(cut).map(r => Object.assign({}, r, {narr: r.narr + " REF", balOk: true}))], "zzcx" + k), j = judge(T, got);
         out.cross++; if (j.lost.length) out.crossLost.push(k + ": " + j.lost.join(", ")); out.crossMarked += got[1].filter(r => r.rep).length;
       }
