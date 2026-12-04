@@ -646,6 +646,10 @@ run_bank_plus_newest.py               180  TDSDESK_SITE=../app/dist-test
 run_bank_banner_figures.py            180  TDSDESK_SITE=../app/dist-test
 # the review of next-fix-bank-plus: the reader over a matrix of made-up layouts, each line against the truth (node, site-test)
 run_bank_layouts.js                   120
+# review 4 of the same branch: the reader against the base it was made from, line by line, on made-up statements (the
+# base from git: 94e7e49ca); Read again and a second upload on lines an older reader read wrongly (node, site-test)
+run_bank_differential.js              180
+run_bank_recovery.js                  120
 # review 3 of the same branch: Read again and the account question in the Bank screen's own file, waited for; the bank
 # lines' checks late on a reload into a Bank page (made-up data, both looks)
 run_bank_lazy_callers.py              240  TDSDESK_SITE=../app/dist-test

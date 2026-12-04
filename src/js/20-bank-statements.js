@@ -355,6 +355,9 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
   // plain: an amount without a sign is a withdrawal, its side stated (as parseByLines reads such a page; review 3)
   const amtCells = cols.amount !== undefined ? list.map(r => cellText(getCell(r, cols.amount))).filter(x => bankAmount(x) !== null) : [];
   const nPlus = amtCells.filter(x => /^\+/.test(x)).length, plusPage = nPlus >= 3 || (nPlus > 0 && nPlus * 3 >= amtCells.length);
+  // (and its mirror, several withdrawals printed with a minus: a plain amount is a deposit, as read below; neither page's
+  // plain amount is a guess: sideAsk)
+  const nMin = amtCells.filter(x => bankAmount(x) < 0).length, signPage = plusPage || nMin >= 3 || (nMin > 0 && nMin * 3 >= amtCells.length);
   for (const raw of list){
     const g = k => cols[k] === undefined ? "" : getCell(raw, cols[k]);
     // the statement's summary (HDFC: "Opening Balance | Debits | Credits | Closing Bal", its figures on the next row) is
@@ -388,7 +391,11 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     if (debit && credit && cols.debit !== undefined && cols.credit !== undefined){ out.unread = (out.unread || 0) + 1; lastWasTxn = false; cut = true; continue; }
     lastWasTxn = true;
     // dirSure: the file states the direction (checkBalances never turns such a line round)
-    out.push({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure});
+    // balPlain: a balance printed without its sign (checkBalances may follow it as an overdraft); sideAsk: a plain amount
+    // in one column, its side a guess (held when nothing before it can check it)
+    const bt = cellText(balRaw), guessed = cols.amount !== undefined && !dirSure && !signPage && bankAmount(g("amount")) !== null && !/(cr|dr)\.?\s*$/i.test(cellText(g("amount")));
+    out.push(Object.assign({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure},
+      balance > 0 && typeof balRaw !== "number" && !/(cr|dr)\.?\s*$|^\s*[-\u2212(]|-\s*$/i.test(bt) ? {balPlain: true} : {}, guessed ? {sideAsk: true} : {}));
     if (opts && opts.mark) opts.mark(out[out.length - 1], raw, cut);
     cut = false;
   }
@@ -657,7 +664,7 @@ function fixOcrNumber(s){ return /^[+]?[\dOoIlS,.]+$/.test(s) && /\d/.test(s) &&
 // Heading-free reader: a transaction line has a date on the left and amounts on the right; the balance is the right-most amount.
 function parseByLines(pages){
   const rows = [], meta = [];
-  let last = null, pageW = 600, curPage = 0;
+  let last = null, pageW = 600, curPage = 0, hdr = null, bfNext = null;
   pages.forEach((pg, pi) => {
     curPage = pg.page || pi + 1;
     const markPage = r => { if (r && !r.page) r.page = curPage; };
@@ -709,9 +716,7 @@ function parseByLines(pages){
       if (best >= 0){ l.items = l.items.concat(lines[best].items.map(t => Object.assign({}, t, {y: l.y}))).sort((a, b) => a.x - b.x); lines[best].items = []; }
     });
     const txLines = [];
-    lines.forEach(l => {
-      if (!l.items.length) return;
-      const toks = l.items;
+    const scan = toks => {
       let date = "", dateEnd = -1;
       for (let i = 0; i < toks.length && toks[i].x < leftLimit; i++){
         const one = bankDate(toks[i].s);
@@ -722,7 +727,17 @@ function parseByLines(pages){
       const money0 = toks.map((t, i) => ({t, i, v: isMoney(t) ? bankAmount(fixOcrNumber(t.s)) : null})).filter(m => m.v !== null), lastI = money0.length ? money0[money0.length - 1].i : -1;
       // a "+500.00" with words after it before the line's figures is the narration's ("+500.00 CASHBACK"), never an amount
       const money = money0.filter(m => !(/^\+/.test(m.t.s) && toks.some((t, j) => j > m.i && j < lastI && /[a-z]{2,}/i.test(t.s) && !/^(cr|dr)\.?$/i.test(t.s))));
-      if (date && money.length && money[money.length - 1].t.x > minX + (pageW - minX) * 0.6){
+      return {date, dateEnd, money, far: money.length && money[money.length - 1].t.x > minX + (pageW - minX) * 0.6};
+    };
+    // where the page's amounts sit (a line's figures before its balance): a dated line whose one figure sits there, left of
+    // where a balance would be, is a line printed without its balance (an amount column printed left-aligned), never
+    // dropped (review 4)
+    const amtAt = [];
+    lines.forEach(l => { const q = l.items.length && scan(l.items); if (q && q.date && q.far && q.money.length >= 2) q.money.slice(0, -1).forEach(m => amtAt.push([m.t.x, m.t.x + m.t.w])); });
+    lines.forEach(l => {
+      if (!l.items.length) return;
+      const toks = l.items, {date, dateEnd, money, far} = scan(toks), m1 = money.length === 1 && money[0].t;
+      if (date && money.length && (far || (m1 && amtAt.some(([x, e]) => Math.abs(x - m1.x) <= 3 || Math.abs(e - m1.x - m1.w) <= 3)))){
         const firstMoney = money[0].i;
         const narr = toks.filter((t, i) => i > dateEnd && i < firstMoney && !dTok(t.s) && !TIME_TOKEN.test(t.s) && !/^([-+]|cr|dr)$/i.test(t.s)).map(t => t.s).join(" ");
         const bal = money[money.length - 1], cd = toks.find((t, i) => i > dateEnd && i < bal.i && /^(cr|dr)$/i.test(t.s));
@@ -741,14 +756,25 @@ function parseByLines(pages){
         const cdA = am && toks.find((t, i) => i > am.i && i < bal.i && /^(cr|dr)\.?$/i.test(t.s));
         const sg = am ? (/cr\.?$/i.test(am.t.s) ? "cr" : /dr\.?$/i.test(am.t.s) ? "dr" : cdA ? cdA.s.slice(0, 2).toLowerCase() : /^\+/.test(am.t.s) || touch("+") ? "cr" : own ? "dr" : "") : "";
         const minus = !!own && !/(cr|dr)\.?$/i.test(am.t.s) && !cdA;
-        const row = {y: l.y, date, narr, amts, money, balance, balSigned, cd: cd ? cd.s.toLowerCase() : "", sg, minus, plusSign: sg === "cr" && !/cr\.?$/i.test(am.t.s) && !cdA, pi, cont: []};
+        const fsg = /cr\.?$/i.test(bal.t.s) || (after && /^cr\.?$/i.test(after.s)) || /^\+/.test(bal.t.s) ? "cr" : /dr\.?$/i.test(bal.t.s) || (after && /^dr\.?$/i.test(after.s)) || /^[-\u2212\u2013\u2014]\d|\d-$/.test(bal.t.s) ? "dr" : "";
+        const row = {y: l.y, date, narr, amts, money, balance, balSigned, fsg, fminus: /^[-\u2212\u2013\u2014]\d|\d-$/.test(bal.t.s), cd: cd ? cd.s.toLowerCase() : "", sg, minus, plusSign: sg === "cr" && !/cr\.?$/i.test(am.t.s) && !cdA, pi, cont: []};
+        if (bfNext){ row.bfBefore = bfNext; bfNext = null; }
         row.page = curPage; txLines.push(row); rows.push(row); last = row;
       } else if (!date && !money.length){
+        // the Withdrawal and Deposit (Debit and Credit) column headings, both on one line: which amount column is which
+        const hw = re => toks.find(t => t.x > rightStart && re.test(t.s.replace(/\s*(amt|amount)\.?$|\s*\(?(rs|inr|\u20b9)\.?\)?$/gi, "")));
+        const W = !hdr && hw(/^(withdrawals?|debits?)$/i), C = W && hw(/^(deposits?|credits?)$/i);
+        if (W && C) hdr = {w: W.x + W.w / 2, d: C.x + C.w / 2};
         const text = toks.filter(t => !TIME_TOKEN.test(t.s)).map(t => t.s).join(" ");
         if (!rows.length && !txLines.length) meta.push(text);
         l.contText = text;
       } else {
         if (!rows.length) meta.push(toks.map(t => t.s).join(" "));
+        // a "Brought Forward" line without a date: its figure is the balance before the next line (as a dated one, below)
+        if (!date && money.length && /brought\s*f(orwa)?r?d|\bb\s*\/\s*f\b/i.test(toks.map(t => t.s).join(" "))){
+          const bm = money[money.length - 1], af = toks[bm.i + 1], sg = /(cr|dr)\.?$/i.test(bm.t.s) || /^-/.test(bm.t.s) || !!(af && /^(cr|dr)\.?$/i.test(af.s));
+          bfNext = {v: af && /^dr\.?$/i.test(af.s) ? -Math.abs(bm.v) : bm.v, signed: sg};
+        }
         if (date && !money.length){ l.dated = 1; l.contText = toks.filter((t, i) => i > dateEnd && !dTok(t.s) && !TIME_TOKEN.test(t.s)).map(t => t.s).join(" "); }
       }
     });
@@ -777,14 +803,26 @@ function parseByLines(pages){
   // (never a line that says it is a balance, "BALANCE B/F": its figure is the balance, wherever another column's figures
   // end, a charges column printed near the balances: review 3)
   const BFW = /opening|brought|carried|forward|\bb\s*\/\s*[fd]\b|\bc\s*\/\s*[fd]\b|\bbal(ance)?\b/i;
+  // (the line's own words: a page's "BALANCE C/F" below the last line is joined to it as its narration, and that line
+  // was taken for a balance and dropped: review 4)
+  const saysBal = r => BFW.test(r.narr || r.cont.map(c => c.text).join(" "));
   if (two.length >= 3 && amtE.length) rows.forEach(r => {
-    if (r.money.length !== 1 || !(Math.abs(r.money[0].v) > 0) || BFW.test([r.narr].concat(r.cont.map(c => c.text)).join(" "))) return;
+    if (r.money.length !== 1 || !(Math.abs(r.money[0].v) > 0) || saysBal(r)) return;
     const e = edge(r.money[0]), da = Math.min(...amtE.map(x => Math.abs(x - e)));
-    if (da < Math.abs(e - balE)){ r.amts = r.money.slice(); r.balance = null; r.balSigned = false; r.noBal = true; }
+    // (the side printed with the figure, its Cr or Dr joined or after it, a "+" or an attached minus, is the amount's: review 4)
+    if (da < Math.abs(e - balE)){ r.amts = r.money.slice(); r.balance = null; r.balSigned = false; r.noBal = true; if (!r.sg && r.fsg){ r.sg = r.fsg; r.minus = r.fsg === "dr" && r.fminus; } }
   });
   // a dated line with no amount that says it is a balance (opening, brought or carried forward, B/F, C/F, "balance"):
   // never a line, wherever it is printed (a page's "BALANCE B/F" read as a line: review of 04-Dec-2026)
-  for (let i = rows.length - 1; i >= 0; i--){ const r = rows[i]; if (!r.amts.length && BFW.test([r.narr].concat(r.cont.map(c => c.text)).join(" "))) rows.splice(i, 1); }
+  // Its figure is kept: the balance before the line after it (or, printed newest first, before the line above it), where
+  // the running balance starts, as the base read it (review 4: a dated "BALANCE B/F" before the first line was dropped
+  // with its figure, and the first line's side guessed)
+  for (let i = rows.length - 1; i >= 0; i--){
+    const r = rows[i];
+    if (r.amts.length || !saysBal(r)) continue;
+    if (r.balance !== null && r.balance !== undefined){ const A = {v: r.balance, signed: r.balSigned, dated: true}; if (rows[i + 1]) rows[i + 1].bfBefore = A; if (rows[i - 1]) rows[i - 1].bfAfter = A; }
+    rows.splice(i, 1);
+  }
   // pages printed last page first, each page in date order (the pages' first dates going down, each page's going up):
   // the pages put back in order
   {
@@ -812,44 +850,121 @@ function parseByLines(pages){
     if (rows.length > 1 && (rev > fwd || (rev === fwd && rows[0].date > rows[rows.length - 1].date))){ rows.reverse(); turned = true; }
   }
   const M = statementMeta(meta);
-  // the running balance followed as the reading below follows it (a balance printed without its sign may be an overdraft:
-  // tried both ways, never one printed with its Dr/Cr or minus): bs, the side each line's balance change shows ("" when it
-  // shows none); rb, each balance as followed (after lines printed without a balance: taken minus when the balance before
-  // them was, unless printed with its sign)
   const has = v => v !== null && v !== undefined, amOf = r => r.amts[r.amts.length - 1], bs = [], rb = [];
+  const withAmt = rows.filter(r => r.amts.length).length, nPlus = rows.filter(r => r.sg === "cr").length;
+  const plus = nPlus >= 3 || (nPlus > 0 && nPlus * 3 >= withAmt);
+  // its mirror: a statement that prints several withdrawals with a minus ("-500.00", "500.00-") prints its deposits plain
+  const nMinus = rows.filter(r => r.minus).length, minusPage = !plus && (nMinus >= 3 || (nMinus > 0 && nMinus * 3 >= withAmt));
+  // the amounts' right edges in two groups (withdrawals and deposits printed in columns of their own); with the columns'
+  // headings printed, which is which is stated (hdDir: evidence for the reading kept, below)
+  const ed = r => { const a = amOf(r); return a ? a.t.x + a.t.w : null; };
+  let thr = null;
   {
-    let p = null, last = null;
+    const E = rows.map(ed).filter(x => x !== null).sort((a, b) => a - b);
+    let g = -1, gap = 0;
+    for (let i = 1; i < E.length; i++) if (E[i] - E[i - 1] > gap){ gap = E[i] - E[i - 1]; g = i; }
+    if (gap > 12 && g > 0) thr = (E[g - 1] + E[g]) / 2;
+    // (each amount by the heading it sits under: the nearer of the two, by clearly more than a few points)
+    if (hdr && Math.abs(hdr.w - hdr.d) > 24) rows.forEach(r => { const a = amOf(r); if (!a) return; const c = a.t.x + a.t.w / 2, dw = Math.abs(c - hdr.w), dd = Math.abs(c - hdr.d); if (Math.abs(dw - dd) > 12) r.hdDir = dw < dd ? "dr" : "cr"; });
+  }
+  const pageSide = r => r.sg || r.hdDir || (amOf(r) ? (plus ? "dr" : minusPage ? "cr" : "") : "");
+  // The running balance followed line by line. A balance printed without its sign may be an overdraft: then a run of lines
+  // reads two ways that both follow it, from its first balance as printed or as minus (every side and balance the other
+  // way round). Which way: the one the evidence follows (a printed side, Dr/Cr, "+" or a minus, is never read the other
+  // way, and the run ends there; a "+" or minus page's plain amounts and the columns' headings count against the other
+  // way): the run that goes further; alike, as printed, as the base read it (and, after lines printed without a balance,
+  // as the balance before them). Each run is decided apart: a statement that crosses zero at a misread line (review 4)
+  // both: a balance without its sign may be either; else only as printed. fin: lines printed without a balance carried by
+  // their side (segDir, below). ev: a run decided by evidence; neg: a balance printed without a sign taken as minus
+  // (printed newest first, a page's "B/F" repeats the balance of the line above it, after it by date: only one below the
+  // oldest line is a balance before a line)
+  const anchorOf = r => turned ? (r === rows[0] ? r.bfAfter : null) : r.bfBefore, amtOf = r => amOf(r) ? Math.abs(amOf(r).v) : 0;
+  // the opening the statement prints: the balance before its first line, as a "BALANCE B/F" (printed without a sign, it
+  // may be an overdraft as well: the run decides, and the opening is then taken as followed: M.opening, below)
+  if (rows.length && has(M.opening) && !anchorOf(rows[0])) rows[0][turned ? "bfAfter" : "bfBefore"] = {v: M.opening, signed: M.opening < 0 || !!M.crPrinted, open: true};
+  const stepOf = (p, r, both) => {
+    const amt = amtOf(r);
+    for (const c of r.balSigned || !both ? [r.balance] : [r.balance, -r.balance]){
+      if (r.sg !== "cr" && Math.abs(r2(p - amt) - c) <= 0.011) return {d: "dr", v: c};
+      if (r.sg !== "dr" && Math.abs(r2(p + amt) - c) <= 0.011) return {d: "cr", v: c};
+    }
+    return null;
+  };
+  // how far a run goes from row i taken with sign s (its anchor, or its own balance, as the start), less twice the lines
+  // whose side evidence states otherwise
+  const runOf = (i, s, both, fromA) => {
+    const r0 = rows[i], A = anchorOf(r0);
+    let p = fromA ? (A.signed ? A.v : s * Math.abs(A.v)) : r0.balSigned ? r0.balance : s * Math.abs(r0.balance), n = 0;
+    for (let k = fromA ? i : i + 1; k < rows.length; k++){
+      const r = rows[k]; if (!has(r.balance) || !amtOf(r)) break;
+      const st = stepOf(p, r, both); if (!st) break;
+      n += pageSide(r) && st.d !== pageSide(r) ? -2 : 1; p = st.v;
+    }
+    return n;
+  };
+  const follow = (both, fin) => {
+    let p = null, last = null, neg = false, ev = 0, open = null; const D = [], V = [];
+    const pick = (i, dflt, fromA) => { if (!both) return 1; const a = runOf(i, 1, both, fromA), b = runOf(i, -1, both, fromA); if (a !== b) ev++; return a > b ? 1 : b > a ? -1 : dflt; };
     rows.forEach((r, i) => {
+      const A = anchorOf(r);
+      if (A && has(A.v)){
+        // (alike: a dated "BALANCE B/F" as printed, as the base took it; one without a date, which the base did not read,
+        // so that the line after it keeps its balance as printed)
+        if (!has(p)){ const up = A.dated || !has(r.balance) || !amtOf(r) || (stepOf(Math.abs(A.v), r, both) || {v: 1}).v > 0; p = A.signed ? A.v : pick(i, up ? 1 : -1, true) * Math.abs(A.v); if (!i) open = p; }
+        else if (A.signed) p = A.v;
+        else if (Math.abs(Math.abs(A.v) - Math.abs(p)) > 0.011) p = (p < 0 ? -1 : 1) * Math.abs(A.v);
+      }
+      const amt = amtOf(r);
       let d = "", v = has(r.balance) ? r.balance : null;
-      if (has(v) && has(p) && amOf(r)){
-        const a = Math.abs(amOf(r).v);
-        for (const c of r.balSigned ? [r.balance] : [r.balance, -r.balance]){
-          if (r.sg !== "cr" && Math.abs(r2(p - a) - c) <= 0.011){ d = "dr"; v = c; break; }
-          if (r.sg !== "dr" && Math.abs(r2(p + a) - c) <= 0.011){ d = "cr"; v = c; break; }
-        }
-      } else if (has(v) && !has(p) && has(last) && last < 0 && !r.balSigned) v = -Math.abs(v);
-      bs[i] = d; rb[i] = v; p = v; if (has(v)) last = v;
+      if (has(v) && has(p) && amt){ const st = stepOf(p, r, both); if (st){ d = st.d; v = st.v; } }
+      // (from a balance of nothing, "BALANCE B/F 0.00": either sign follows it; the run decides, as at a run's start)
+      if (d && has(p) && Math.abs(p) < 0.005 && !r.balSigned && both){ v = pick(i, 1) * Math.abs(r.balance); d = v < 0 ? "dr" : "cr"; }
+      if (has(v) && !d && !r.balSigned && both){
+        // a run starts here (the first balance, a line with no amount, after lines without a balance, or where the balance
+        // before it does not reach); alike, as printed, as the base read it (after lines without a balance: as the one before)
+        v = pick(i, has(p) || !has(last) ? 1 : last < 0 ? -1 : 1) * Math.abs(r.balance);
+      }
+      if (has(v) && v < 0 && !r.balSigned) neg = true;
+      D[i] = d; V[i] = v;
+      if (has(v)) p = last = v;
+      else if (fin && has(p) && amt){ const k = r.segDir || r.sg || r.colDir || pageSide(r) || r.cd; p = k ? r2(p + (k === "cr" ? amt : -amt)) : null; }
+      else p = null;
     });
+    return {D, V, neg, ev, both, open};
+  };
+  // the reading kept. A statement with no sign anywhere and nothing to tell the two ways apart (amb), that crosses zero
+  // (a balance below zero as followed, or the opening): every line held with that question; shown as the base read it:
+  // printed newest first, the balances as printed only (review 4: an unsigned overdraft read the other way round in
+  // every line, and lines the base read right turned)
+  let how, amb = false;
+  {
+    const P = follow(true), signedAny = rows.some(r => has(r.balance) && r.balSigned);
+    const A0 = rows.length && anchorOf(rows[0]);
+    amb = !signedAny && !P.ev && (P.neg || (A0 && !A0.signed && P.open < 0));
+    how = turned && amb ? [1, false] : [1, true];
+    const F = how[1] ? P : follow(false);
+    rows.forEach((r, i) => { bs[i] = F.D[i]; rb[i] = F.V[i]; });
+    rb[-1] = F.open;          // (the balance before the first line: the opening or "BALANCE B/F" as followed, for a first run without balances)
+    // (every line: the two ways read each side the other way round, and nothing tells which is right: held with that
+    // question, never either way in silence)
+    if (amb) rows.forEach(r => { if (amOf(r)){ r.unsure = true; r.sideAsk = true; } });
   }
   // a figure's column states its side (withdrawals and deposits printed in columns of their own): the amounts' right
   // edges fall in two groups; which group is which is learnt from the sides the balance changes show (and the runs of
   // lines up to a printed balance), and taken only when one way fits clearly better: more than twice as many lines as
   // the other way, and at least 2; else the columns say nothing (colDir; review 3: an overdraft printed without its sign taught
   // the columns the wrong way round)
-  {
-    const ed = r => { const a = amOf(r); return a ? a.t.x + a.t.w : null; };
-    const E = rows.map(ed).filter(x => x !== null).sort((a, b) => a - b);
-    let g = -1, gap = 0;
-    for (let i = 1; i < E.length; i++) if (E[i] - E[i - 1] > gap){ gap = E[i] - E[i - 1]; g = i; }
-    if (gap > 12 && g > 0){
-      const thr = (E[g - 1] + E[g]) / 2, left = r => ed(r) < thr, val = r => Math.abs(amOf(r).v);
+  if (rows.some(r => r.hdDir)) rows.forEach(r => { if (r.hdDir) r.colDir = r.hdDir; });
+  else {
+    if (thr !== null){
+      const left = r => ed(r) < thr, val = r => Math.abs(amOf(r).v);
       const fitsOf = leftDr => {
         const side = r => left(r) === leftDr ? "dr" : "cr", sd = r => (side(r) === "dr" ? -1 : 1) * val(r);
         let n = rows.filter((r, i) => bs[i] && amOf(r) && bs[i] === side(r)).length;
         for (let i = 0; i < rows.length; i++){
           if (!rows[i].noBal) continue;
           let j = i; while (j < rows.length && rows[j].noBal) j++;
-          const P = i > 0 ? rb[i - 1] : null, end = rows[j];
+          const P = rb[i - 1], end = rows[j];
           if (has(P) && end && has(end.balance) && rows.slice(i, j + 1).every(amOf)){
             const b = r2(rows.slice(i, j + 1).reduce((x, r) => x + sd(r), P));
             if (Math.abs(b - end.balance) <= 0.011 || (!end.balSigned && Math.abs(b + end.balance) <= 0.011)) n++;
@@ -868,7 +983,7 @@ function parseByLines(pages){
   for (let i = 0; i < rows.length; i++){
     if (!rows[i].noBal) continue;
     let j = i; while (j < rows.length && rows[j].noBal) j++;
-    const P = i > 0 ? rb[i - 1] : null, end = rows[j], seg = rows.slice(i, end ? j + 1 : j), a = seg.map(r => r.amts.length ? Math.abs(r.amts[r.amts.length - 1].v) : 0);
+    const P = rb[i - 1], end = rows[j], seg = rows.slice(i, end ? j + 1 : j), a = seg.map(r => r.amts.length ? Math.abs(r.amts[r.amts.length - 1].v) : 0);
     const fix = seg.map(r => r.sg || r.colDir || ""), unk = seg.map((r, k) => k).filter(k => !fix[k]);
     let n = 0, sol = 0;
     const can = has(P) && end && has(end.balance) && unk.length <= 12;
@@ -883,44 +998,48 @@ function parseByLines(pages){
     seg.forEach((r, k) => { const u = unk.indexOf(k); if (can && !n){ r.unsure = true; if (u < 0) r.segDir = fix[k]; } else if (u < 0) r.segDir = fix[k]; else if (n === 1) r.segDir = (sol >> u) & 1 ? "cr" : "dr"; else r.unsure = true; });
     i = j;
   }
-  // direction from the balance movement; then the amount's printed sign (a statement that prints several deposits with a
-  // "+" prints its withdrawals plain); unknown rows by the column their amount sits in
+  // direction from the balance movement as followed (follow, the reading kept); then the amount's printed sign (a statement
+  // that prints several deposits with a "+" prints its withdrawals plain); unknown rows by the column their amount sits in
   const out = [];
   rows.forEach(r => { r.cont.sort((a, b) => a.page - b.page || b.y - a.y); });
-  let prevBal = null;
-  const drEdges = [], crEdges = [], withAmt = rows.filter(r => r.amts.length).length, nPlus = rows.filter(r => r.sg === "cr").length;
-  const plus = nPlus >= 3 || (nPlus > 0 && nPlus * 3 >= withAmt);
-  // its mirror: a statement that prints several withdrawals with a minus ("-500.00", "500.00-") prints its deposits plain
-  const nMinus = rows.filter(r => r.minus).length, minusPage = !plus && (nMinus >= 3 || (nMinus > 0 && nMinus * 3 >= withAmt));
-  rows.forEach(r => {
+  const drEdges = [], crEdges = [], FF = follow(how[1], true);
+  // a "BALANCE B/F" before the first line, no opening printed: the statement's opening (checkBalances checks the first line by it)
+  { const r = rows[0], A = r && anchorOf(r); if (A && has(FF.open) && (!has(M.opening) || (!A.signed && M.opening > 0 && !M.crPrinted && Math.abs(M.opening - Math.abs(FF.open)) <= 0.011))) M.opening = A.signed ? A.v : FF.open; }
+  rows.forEach((r, i) => {
     const amt = r.amts.length ? Math.abs(r.amts[r.amts.length - 1].v) : 0;
-    let dir = "";
-    if (prevBal !== null && amt && r.balance !== null && r.balance !== undefined){
-      // banks often print an overdrawn balance without its minus sign (never one printed with its Dr/Cr or minus)
-      for (const bal of r.balSigned ? [r.balance] : [r.balance, -r.balance]){
-        if (r.sg !== "cr" && Math.abs(r2(prevBal - amt) - bal) <= 0.011){ dir = "dr"; r.balance = bal; break; }
-        if (r.sg !== "dr" && Math.abs(r2(prevBal + amt) - bal) <= 0.011){ dir = "cr"; r.balance = bal; break; }
-      }
-    }
-    if (!dir) dir = r.segDir || r.sg || r.colDir || (plus && amt ? "dr" : minusPage && amt ? "cr" : "") || r.cd;
+    let dir = FF.D[i];
+    if (has(r.balance)) r.balance = FF.V[i];
+    // a line whose column heading states one side and whose balance change the other: held for a person, never either
+    if (dir && r.hdDir && dir !== r.hdDir && !r.sg) r.unsure = true;
+    if (dir) r.how = "bal";
+    else if ((dir = r.segDir || r.sg || r.hdDir || (r.colDir ? "" : (plus && amt ? "dr" : minusPage && amt ? "cr" : "") || r.cd))) r.how = "ev";
+    else if ((dir = r.colDir || (plus && amt ? "dr" : minusPage && amt ? "cr" : "") || r.cd)) r.how = r.colDir ? "col" : "ev";
     r.dir = dir; r.amt = amt;
     if (dir && r.amts.length){ const e = r.amts[r.amts.length - 1].t; (dir === "dr" ? drEdges : crEdges).push(e.x + e.w); }
-    prevBal = r.balance !== null && r.balance !== undefined ? r.balance : prevBal !== null && amt && dir ? r2(prevBal + (dir === "cr" ? amt : -amt)) : null;
   });
   // (a statement printed newest first, turned round above, whose withdrawals and deposits end at one place: one column,
   // where an amount sits says nothing of its side; such a line is read as the base read it, a withdrawal, never by the
   // noise of a few points: review 3)
   const drE = med(drEdges), crE = med(crEdges), apart = drE !== null && crE !== null && (!turned || Math.abs(drE - crE) > 8);
+  // The first line, with no balance before it (no opening printed, no "BALANCE B/F"), whose side nothing states (no sign,
+  // no column of its own): read as the base read it, and held for a person with that question (sideAsk, checkBalances),
+  // never a guess left silent (review 4)
+  const first = rows.find(r => r.amts.length);
   rows.forEach(r => {
     if (!r.dir && r.amts.length && apart){
       const e = r.amts[r.amts.length - 1].t, x = e.x + e.w;
-      r.dir = Math.abs(x - drE) <= Math.abs(x - crE) ? "dr" : "cr";
+      r.dir = Math.abs(x - drE) <= Math.abs(x - crE) ? "dr" : "cr"; r.how = Math.abs(drE - crE) > 8 ? "edge" : "";
     }
     if (!r.dir && r.amts.length){ const t = r.amts[r.amts.length - 1].t.s; r.dir = /cr/i.test(t) ? "cr" : "dr"; }
+    // (nor by the columns as learnt from a reading whose every side may be the other way round: a statement printed newest
+    // first, no sign anywhere, that crosses zero: how[1] false)
+    if (r === first && (!r.how || (r.how !== "ev" && r.how !== "bal" && amb)) && !has(M.opening) && !anchorOf(r)) r.sideAsk = true;
     const up = c => c.page === r.pi && c.y > r.y + 2, narr = r.cont.filter(up).map(c => c.text).concat(r.narr, r.cont.filter(c => !up(c)).map(c => c.text)).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-    out.push(Object.assign({date: r.date, valueDate: "", narr, ref: "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt}, r.noBal ? {noBal: true} : {}, r.unsure ? {unsure: true} : {},
+    out.push(Object.assign({date: r.date, valueDate: "", narr, ref: "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt}, r.noBal ? {noBal: true} : {}, r.unsure ? {unsure: true} : {}, r.sideAsk ? {sideAsk: true} : {},
       // a side printed on the line (its Dr/Cr, "+" or minus) is never turned round to fit: held instead (review 3)
-      r.sg && r.sg === r.dir && r.amt ? {dirSure: true} : {}));
+      r.sg && r.sg === r.dir && r.amt ? {dirSure: true} : {},
+      // (a side the page states another way: the "+" or minus page's rule, the columns' headings: Read again, bankReconcile)
+      !r.sg && r.amt && pageSide(r) === r.dir ? {sideSaid: true} : {}));
   });
   // a missing amount is worked out from the balance change only when the balances on both sides confirm it: the line
   // before printed its balance, this line its own, and the next line follows on from it with its own amount. Else the
@@ -935,6 +1054,9 @@ function parseByLines(pages){
     if (next && (next.debit || next.credit) && has(next.balance) && fit(r.balance, next)){ r.debit = diff < 0 ? -diff : 0; r.credit = diff > 0 ? diff : 0; r.repaired = true; }
   }
   const kept = out.filter(r => !r.drop), nSign = rows.filter(r => r.plusSign).length; if (nSign) kept.plus = nSign;
+  // (sides stated by the columns' headings: as a "+" page, a reading of its own; readsBetter)
+  const nHd = rows.filter(r => r.hdDir).length; if (nHd) kept.hd = nHd;
+  if (amb) kept.amb = rows.filter(r => r.unsure && r.sideAsk).length;
   return {rows: kept, meta: M};
 }
 // Excel/CSV without recognisable headings: each cell becomes a positioned piece
@@ -1050,11 +1172,12 @@ function scoreParse(p){
   const rows = p.rows.map(r => Object.assign({}, r));
   const meta = Object.assign({}, p.meta);
   const chk = checkBalances(rows, meta);
-  return rows.length - chk.bad * 3;
+  return rows.length - (chk.bad - (chk.asked || 0)) * 3;      // (a first line held only to ask its side: no misreading)
 }
-// two readings of a statement that prints amounts with a "+" (rows.plus) that score alike: the one that turned fewer lines
-// round to fit their balance read more sides right (the headings reader took a "+" statement's plain amounts for deposits:
-// review 3); else, or alike again, the one kept first, as before
+// two readings of a statement that prints amounts with a "+" (rows.plus), or whose sides the line reader took from the
+// Withdrawal and Deposit headings (rows.hd), or whose unsigned balance reads two ways (rows.amb: held), that score alike: the one that turned fewer lines round to fit their balance
+// read more sides right (the headings reader took a "+" statement's plain amounts for deposits: review 3; turned an
+// overdraft's every line round: review 4); else, or alike again, the one kept first, as before
 function turnedOf(p){ return p && p.rows ? checkBalances(p.rows.map(r => Object.assign({}, r)), Object.assign({}, p.meta)).fixed : 0; }
-function readsBetter(p, q){ return !!(p.rows.plus || q.rows.plus) && turnedOf(p) < turnedOf(q); }
+function readsBetter(p, q){ return !!(p.rows.plus || q.rows.plus || p.rows.hd || q.rows.hd || p.rows.amb || q.rows.amb) && turnedOf(p) < turnedOf(q); }
 // Try every reader and keep the one whose rows agree best with the running balance

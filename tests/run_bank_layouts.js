@@ -67,6 +67,8 @@ function render(lines, opt){
         : o.style === "amt" ? [["Date", 30], ["Description", 100], ["Amount", 440, 1]].concat(o.suffix ? [] : [["Dr/Cr", 455]], [["Balance", 570, 1]]) : [["Date", 30], ["Remarks", 100], ["Ref No", 330], ["Amount", 470, 1], ["Balance", 570, 1]];
       y -= 4; H.forEach(([t, x, r]) => items.push(T(t, x, y, !!r))); y -= 14;
     }
+    // a dated "BALANCE B/F" with the opening before the first line (printed newest first: after the last; review 4)
+    if (!p && o.bf1 && !o.newest){ items.push(T(o.dateFmt(L[0].date), 30, y)); items.push(T("BALANCE B/F", 100, y)); items.push(T(o.balFmt ? o.balFmt(o.open) : inr(o.open), 570, y, true)); y -= 12; }
     if (p && o.bf){ const l = L[p * o.perPage - 1]; items.push(T(o.dateFmt(l.date), 30, y)); items.push(T("BALANCE B/F", 100, y)); items.push(T(o.balFmt ? o.balFmt(l.bal) : inr(l.bal), 570, y, true)); y -= 12; }
     L.slice(p * o.perPage, (p + 1) * o.perPage).forEach((l, k) => {
       if (o.style === "wdb" || o.style === "vd"){
@@ -92,6 +94,7 @@ function render(lines, opt){
       }
       y -= 10; (l.wrap || []).forEach(w => { items.push(T(w, o.style === "vd" ? 150 : 100, y)); y -= 10; }); y -= 2;
     });
+    if (o.bf1 && o.newest && p === nPages - 1){ items.push(T(o.dateFmt(L[L.length - 1].date), 30, y)); items.push(T("BALANCE B/F", 100, y)); items.push(T(o.balFmt ? o.balFmt(o.open) : inr(o.open), 570, y, true)); y -= 12; }
     if (o.bf && p < nPages - 1){ const l = L[Math.min(L.length, (p + 1) * o.perPage) - 1]; items.push(T("BALANCE C/F", 100, y)); items.push(T(inr(l.bal), 570, y, true)); }
     items.push(T("Page " + (p + 1) + " of " + nPages, 280, 30));
     pages.push({items, page: p + 1});
@@ -172,12 +175,14 @@ const M = [
   ["m4", "a statement of one day, newest first '+'", day, RM(day, {meta, newest: true, style: "plus"})],
   ["m5", "oldest first, the last line dated back", back, RM(back, {meta})],
 ];
-const matrix = (tag) => M.forEach(([k, name, truth, draw]) => {
-  const r = tryIt(() => read(draw()));
+// (read as an upload reads it, both readers: review 4, the matrix read the line reader alone)
+const matrixRuns = [];
+const matrix = (tag) => M.forEach(([k, name, truth, draw]) => { const pages = draw(); matrixRuns.push(async () => {
+  let r; try { r = await readApp(pages); } catch (e){ r = {error: String(e && (e.code || e.message) || e)}; }
   if (r.error){ ok(false, k + " " + name + tag + ": " + r.error); return; }
   const bad = diff(truth, r.rows), held = r.rows.filter(x => x.balOk === false).length, approx = r.rows.filter(x => x.repaired).length;
   ok(!bad.length && !held && !approx, k.padEnd(3) + " " + name + tag + ": " + truth.length + " lines" + (bad.length ? " — " + bad.slice(0, 3).join("; ") : "") + (held ? ", " + held + " held" : "") + (approx ? ", " + approx + " ≈" : ""));
-});
+}); });
 matrix("");
 // the same matrix drawn again with each figure's right edge jittered (review 3: this loop read the unjittered pages again)
 JIT = rng(99); matrix(", jittered");
@@ -214,10 +219,11 @@ console.log("2. signs and balances");
     const r = read(render(t, {meta: mt, dash: true})), got = r.rows.map(sideOf).join(" ");
     ok(got === "D25000 W4000 D700 W300 D5000 W50" && r.chk.bad === 0 && !r.rows.some(x => x.fixedDir), "a '-' in the empty column is no sign (" + nm + "): " + got);
   });
-  // an overdraft with "Dr" on its balances and an opening printed without it: never turned round; the first line held
+  // an overdraft with "Dr" on its balances and an opening printed without it: never turned round; the opening is the
+  // overdraft the first balance follows from (from 20,000.00 in credit no line of 1,000 reaches 21,000 Dr: review 4)
   const o2 = ledger(-20000, [{date: "2026-10-01", narr: "CHQ 000101", dr: 1000}, {date: "2026-10-02", narr: "CASH DEPOSIT", cr: 500}, {date: "2026-10-03", narr: "RTGS DEMO", dr: 4000}, {date: "2026-10-04", narr: "BY TRANSFER", cr: 30000}]);
   const r = read(render(o2, {meta: ["Account No : 123456789012", "Opening Balance : 20,000.00"], balFmt: crdr})), got = r.rows.map(x => sideOf(x) + "/" + x.balance).join(" ");
-  ok(got === "W1000/-21000 D500/-20500 W4000/-24500 D30000/5500" && r.rows[0].balOk === false && r.chk.bad === 1, "balances printed with Dr keep their sign; the opening without it holds the first line (" + got + ")");
+  ok(got === "W1000/-21000 D500/-20500 W4000/-24500 D30000/5500" && r.chk.bad === 0 && r.meta.opening === -20000 && !r.rows.some(x => x.fixedDir), "balances printed with Dr keep their sign; the opening without it is the overdraft they follow from (" + got + ", opening " + r.meta.opening + ")");
   // a balance printed once a day: every amount read as printed, never one taken for a balance or worked out
   const pd = base.map((l, i) => (base[i + 1] && base[i + 1].date === l.date) ? Object.assign({}, l, {noBal: true}) : l), q = read(render(pd, {meta}));
   const wrong = q.rows.filter((x, i) => !(pd[i] && Math.abs((pd[i].dr || 0) - x.debit) < 0.01 && Math.abs((pd[i].cr || 0) - x.credit) < 0.01));
@@ -298,33 +304,47 @@ console.log("5. Read again on a statement read wrongly before");
 }
 
 (async () => {
-console.log("1b. a seeded fuzz of made-up layouts read as an upload reads them (both readers): every family read exactly right");
+console.log("1a. the layout matrix, read as an upload reads it (both readers)");
+for (const f of matrixRuns) await f();
+console.log("1b. a seeded fuzz of made-up layouts read as an upload reads them (both readers): every line right, or held with a plain question");
 {
-  const R = rng(4242), fam = {}, bad = [];
-  for (let k = 0; k < 400; k++){
-    const style = ["wdb", "amt", "plus", "vd"][k % 4], newest = R() < 0.5, n = 3 + Math.floor(R() * 60), days = 1 + Math.floor(R() * 40);
+  // (review 4: also an overdraft printed without any sign, starting below zero or crossing it; a dated "BALANCE B/F" before
+  // the first line, with and without headings; statements of one line. A line held only to ask its side, the first line
+  // with nothing before it to check it by (sideAsk), and the lines an unsigned balance reads either way, are right to hold.
+  // An overdraft printed without any sign that starts below zero, with nothing on the page to say so (no Dr/Cr, no sign,
+  // no headings over the amounts, no "+"), reads exactly like a statement in credit: as the base, it is counted apart)
+  const R = rng(4242), fam = {}, bad = []; let apart = 0;
+  for (let k = 0; k < 520; k++){
+    const style = ["wdb", "amt", "plus", "vd"][k % 4], newest = R() < 0.5, n = R() < 0.08 ? 1 : 3 + Math.floor(R() * 60), days = 1 + Math.floor(R() * 40);
     let list = genList(n, 1000 + k, "2026-10-01", days);
     if (R() < 0.2) list = list.map(l => Object.assign({}, l, {dr: l.dr ? Math.round(l.dr) : 0, cr: l.cr ? Math.round(l.cr) : 0}));
     if (R() < 0.15) list = list.map((l, i) => i % 3 ? l : Object.assign({}, l, {dr: l.dr ? 1000 : 0, cr: l.cr ? 1000 : 0}));
-    const open = R() < 0.15 ? 500 : Math.round(R() * 300000), t = ledger(open, list), withOpen = R() < 0.6;
-    const head = R() < 0.5, opt = {style, newest, head, perPage: 10 + Math.floor(R() * 30), meta: ["DEMO BANK", "Account No : 123456789012"].concat(withOpen ? ["Opening Balance : " + inr(open)] : []), bf: R() < 0.3, dash: R() < 0.3};
+    const od = R() < 0.25;
+    const open = od ? (R() < 0.5 ? -Math.round(R() * 60000) : Math.round(R() * 30000)) : R() < 0.15 ? 500 : Math.round(R() * 300000), t = ledger(open, list), withOpen = R() < 0.6;
+    const head = R() < 0.5, unsigned = R() < 0.5;
+    const opt = {style, newest, head, open, perPage: 10 + Math.floor(R() * 30), meta: ["DEMO BANK", "Account No : 123456789012"].concat(withOpen ? ["Opening Balance : " + (unsigned ? inr(Math.abs(open)) : open < 0 ? inr(-open) + " Dr" : inr(open))] : []), bf: R() < 0.3, dash: R() < 0.3, bf1: R() < 0.25};
     // (a "BALANCE C/F" row under headings runs into the line above it in the headings reader, as in the base: drawn only without)
     if (head) opt.bf = false;
     if (style === "amt") opt.suffix = [undefined, "join", "trail", "lead"][Math.floor(R() * 4)];
     if (style === "plus") opt.plus = R() < 0.7;
-    if (t.some(x => x.bal < 0)) opt.balFmt = v => inr(Math.abs(v)) + (v < 0 ? " Dr" : " Cr");
+    const neg = t.some(x => x.bal < 0) || open < 0;
+    if (neg) opt.balFmt = unsigned ? v => inr(Math.abs(v)) : v => inr(Math.abs(v)) + (v < 0 ? " Dr" : " Cr");
     JIT = R() < 0.5 ? rng(k) : null;
     const pages = render(t, opt); JIT = null;
-    // a single amount column with no sign at all and no opening: the first line's side cannot be known (as the base)
-    const undecided = style === "plus" && !opt.plus && !withOpen;
+    // what states a side or a sign on the page: a Dr/Cr or a minus on the amounts, "+" deposits, the Withdrawal and Deposit
+    // headings, the balances' own Dr/Cr
+    const evidence = style === "amt" || (style === "plus" && opt.plus) || ((style === "wdb" || style === "vd") && head) || (neg && !unsigned);
+    if (neg && unsigned && !evidence && (open < 0 || (!withOpen && !opt.bf1 && t[0].bal < 0))){ apart++; continue; }
     let r; try { r = await readApp(pages); } catch (e){ r = {error: String(e && (e.code || e.message) || e)}; }
-    const d = r.error ? ["error " + r.error] : diff(t, r.rows).filter(x => !(undecided && /^0:/.test(x)));
-    const held = r.error ? 0 : r.rows.filter((x, i) => x.balOk === false && !(undecided && !i)).length;
-    const f = style + (style === "amt" ? ":" + (opt.suffix || "col") : style === "plus" ? (opt.plus ? ":+" : ":nosign") : "") + (newest ? " newest" : " oldest") + (withOpen ? "" : " no-opening") + (head ? " headings" : "");
+    const asked = x => x.balOk === false && x.sideAsk;
+    const d = r.error ? ["error " + r.error] : diff(t, r.rows).filter(x => { const i = +x.split(/[: ]/)[0]; return !(r.rows[i] && r.rows[i].balOk === false); });
+    // held: a line held other than to ask its side; for an overdraft printed without a sign, holds are right too
+    const held = r.error ? 0 : r.rows.filter(x => x.balOk === false && !asked(x) && !(neg && unsigned)).length;
+    const f = style + (style === "amt" ? ":" + (opt.suffix || "col") : style === "plus" ? (opt.plus ? ":+" : ":nosign") : "") + (newest ? " newest" : " oldest") + (withOpen ? "" : " no-opening") + (head ? " headings" : "") + (neg ? (unsigned ? " od-unsigned" : " od") : "") + (opt.bf1 ? " bf1" : "") + (n === 1 ? " one-line" : "");
     fam[f] = (fam[f] || 0) + 1;
     if (d.length || held) bad.push(k + " " + f + ": " + (d[0] || held + " held"));
   }
-  ok(!bad.length, "400 layouts over " + Object.keys(fam).length + " families: every line right, none held" + (bad.length ? " — " + bad.length + " not: " + bad.slice(0, 4).join("; ") : ""));
+  ok(!bad.length, "520 layouts over " + Object.keys(fam).length + " families: every line right, or held (" + apart + " with no sign of an overdraft anywhere counted apart)" + (bad.length ? " — " + bad.length + " not: " + bad.slice(0, 4).join("; ") : ""));
 }
 
 console.log("1c. review 3: the cases found");
@@ -333,9 +353,11 @@ console.log("1c. review 3: the cases found");
   // an overdraft printed without its sign in Withdrawal / Deposit columns, no opening: the first line a deposit, then the
   // balance below zero for most lines. The columns were learnt the wrong way round and the first line read as a withdrawal
   const od1 = ledger(3000, [{date: "2026-10-01", narr: "CASH DEPOSIT", cr: 0.11}, {date: "2026-10-01", narr: "RTGS DEMO", dr: 9000}].concat(genList(16, 31, "2026-10-02", 10).map((l, i) => Object.assign({}, l, i % 2 ? {dr: 0, cr: 150 + i * 7} : {dr: 210 + i * 5, cr: 0}))));
+  // (printed newest first, nothing on the page tells the two ways apart once the balance crosses zero: the lines read
+  // differently are held with that question, never read either way in silence: review 4)
   for (const nw of [false, true]){
     const r = await readApp(render(od1, {meta: mt, balFmt: v => inr(Math.abs(v)), newest: nw})), d = diff(od1, r.rows);
-    ok(r.rows[0] && r.rows[0].credit === 0.11 && r.rows.every((x, i) => !d.some(b => b.startsWith(i + ":")) || x.balOk === false), "an overdraft printed without its sign, no opening, " + (nw ? "newest" : "oldest") + " first: the first line a deposit of 0.11, every line right or held (" + sides(r.rows.slice(0, 4)) + (d.length ? " — " + d[0] : "") + ")");
+    ok(r.rows[0] && (r.rows[0].credit === 0.11 || (nw && r.rows[0].balOk === false && r.rows[0].sideAsk)) && r.rows.every((x, i) => !d.some(b => b.startsWith(i + ":")) || x.balOk === false), "an overdraft printed without its sign, no opening, " + (nw ? "newest" : "oldest") + " first: " + (nw ? "the first line a deposit of 0.11 or held with the question" : "the first line a deposit of 0.11") + ", every line right or held (" + sides(r.rows.slice(0, 4)) + (d.length ? " — " + d[0] : "") + ")");
   }
   // "+" deposits in Date | Remarks | Ref | Amount | Balance with its headings, no opening, a withdrawal first: the headings
   // reader took the plain amounts for deposits (the first line a deposit, lines turned round)
@@ -352,8 +374,9 @@ console.log("1c. review 3: the cases found");
   for (const op of [true, false]){
     const pages = render(lg, {meta: op ? mt.concat(["Opening Balance : " + inr(5e8)]) : mt, style: "plus", plus: false});
     pages.forEach(pg => pg.items.slice().forEach(it => { if (MONEY_RE.test(it.s) && it.x > 300 && it.x < 470 && it.s.length >= 12) pg.items.push(T("-", it.x + 3, it.y, true)); }));
-    const r = await readApp(pages), d = diff(lg, r.rows).filter(x => op || !/^0:/.test(x));
-    ok(!d.length && !r.chk.bad && !r.rows.some(x => x.fixedDir), "an empty cell's '-' against long amounts is no sign (" + (op ? "opening printed" : "no opening") + "): every line right, none turned round (" + sides(r.rows) + ")");
+    // (no opening: the first line's side nothing states, held with that question: sideAsk, review 4)
+    const r = await readApp(pages), d = diff(lg, r.rows).filter(x => op || !/^0:/.test(x)), ask = !op && r.rows[0] && r.rows[0].balOk === false && r.rows[0].sideAsk ? 1 : 0;
+    ok(!d.length && r.chk.bad === ask && !r.rows.some(x => x.fixedDir), "an empty cell's '-' against long amounts is no sign (" + (op ? "opening printed" : "no opening: the first line asked") + "): every line right, none turned round (" + sides(r.rows) + ")");
   }
   // a charges (GST) column printed near the balances, and pages that start with a dated "BALANCE B/F" whose figure sits a
   // little left of the balances: the B/F line's figure is its balance, never taken for an amount (a stray line: review 3)
@@ -377,6 +400,57 @@ console.log("1c. review 3: the cases found");
   pg2.forEach(pg => pg.items.forEach(it => { if (it.s === inr(nb2[12].bal) && it.x > 500) it.s = inr(nb2[12].bal + 1000); }));
   const q = await readApp(pg2);
   ok(q.rows[10] && q.rows[10].balOk === false && q.rows[11].balOk === false, "two lines without a balance that no way of reading reaches the next balance: both held (" + sides(q.rows.slice(9, 14)) + ")");
+}
+console.log("1d. review 4: a dated 'BALANCE B/F', an overdraft printed without its sign, a side nothing states");
+{
+  const mt = ["DEMO BANK", "Account No : 123456789012"], sides = rows => rows.map(x => sideOf(x) + (x.balOk === false ? "H" : "") + (x.sideAsk ? "?" : "") + (x.fixedDir ? "T" : "")).join(" ");
+  const rd = async pages => { try { return await readApp(pages); } catch (e){ return {error: String(e && (e.code || e.message) || e), rows: [], chk: {}}; } };
+  // a statement of one line after a dated "BALANCE B/F" (no opening printed): its figure is the balance before the line
+  const one = ledger(2020277.28, [{date: "2026-03-13", narr: "RTGS/102130/DEMO MART", cr: 34072.17}]);
+  for (const hd of [true, false]){
+    const r = await rd(render(one, {meta: mt, head: hd, bf1: true, open: 2020277.28}));
+    ok(!r.error && sides(r.rows) === "D34072.17" && !r.chk.bad, "one deposit after a dated 'BALANCE B/F', " + (hd ? "with" : "without") + " headings: a deposit, not held (" + (r.error || sides(r.rows)) + ")");
+  }
+  // one amount column without a sign after a dated "BALANCE B/F": the first line's side from it (the base read it so)
+  const a3 = ledger(5000, [{date: "2026-04-02", narr: "CASH DEP/1/DEMO TILES", cr: 1200}, {date: "2026-04-03", narr: "UPI/2/DEMO MART", dr: 700}, {date: "2026-04-04", narr: "NEFT/3/DEMO SEEDS", cr: 300}]);
+  for (const nw of [false, true]){
+    const r = await rd(render(a3, {meta: mt, style: "plus", plus: false, bf1: true, open: 5000, newest: nw})), d = diff(a3, r.rows);
+    ok(!r.error && !d.length && !r.chk.bad, "one amount column, a dated 'BALANCE B/F', " + (nw ? "newest" : "oldest") + " first: every line right, none held (" + (r.error || sides(r.rows)) + ")");
+  }
+  // printed newest first, Withdrawal / Deposit / Balance, the balance below zero for three lines and then above it,
+  // printed without a sign, no opening (review 4's B3): the headings state each side; every line right
+  const b3 = ledger(-1000, [{date: "2026-04-01", narr: "TO TRF/1/DEMO TILES", dr: 2000}, {date: "2026-04-02", narr: "UPI/2/DEMO MART", dr: 700}, {date: "2026-04-03", narr: "NEFT/3/DEMO SEEDS", cr: 300},
+    {date: "2026-04-04", narr: "RTGS/4/DEMO SEEDS", cr: 9000}, {date: "2026-04-05", narr: "POS/5/DEMO TRAVELS", dr: 1100}, {date: "2026-04-06", narr: "IMPS/6/DEMO WELDING", cr: 2000}, {date: "2026-04-07", narr: "UPI/7/DEMO AUDIO", dr: 450}]);
+  for (const nw of [true, false]){
+    const r = await rd(render(b3, {meta: mt, head: true, newest: nw, balFmt: v => inr(Math.abs(v))})), d = diff(b3, r.rows);
+    ok(!r.error && !d.length && !r.chk.bad, "an unsigned overdraft crossing zero, with its headings, " + (nw ? "newest" : "oldest") + " first: every line right, none held (" + (r.error || sides(r.rows)) + ")");
+  }
+  // without headings, from 3,000 in credit to below zero: nothing tells the reading as printed from every
+  // side the other way round; printed oldest first read as the base read it, newest first the lines the two ways read
+  // differently held with that question; no line read wrongly in silence. (Starting below zero with nothing on the page
+  // to say so, a statement reads exactly like its mirror in credit, as for the base: not a case that can be read)
+  const b3p = ledger(3000, b3.map((l, i) => ({date: l.date, narr: l.narr, dr: i === 3 ? 9000 : l.dr, cr: i === 3 ? 0 : l.cr})));
+  for (const nw of [true, false]){
+    const r = await rd(render(b3p, {meta: mt, newest: nw, balFmt: v => inr(Math.abs(v))})), wrong = r.rows.filter((x, i) => x.balOk !== false && !(b3p[i] && Math.abs(x.debit - (b3p[i].dr || 0)) < 0.01 && Math.abs(x.credit - (b3p[i].cr || 0)) < 0.01));
+    ok(!r.error && r.rows.length === 7 && !wrong.length, "the same in credit first, without headings, " + (nw ? "newest" : "oldest") + " first: every line right or held (" + (r.error || sides(r.rows)) + ")");
+  }
+  // Amount | Dr/Cr | Balance, every side printed, an opening printed, the balance below zero and then above, printed
+  // without a sign (review 4's seed 1823): read, never refused; every line right
+  const dc = ledger(1537246.86, [{date: "2025-01-13", narr: "INT CR/1/DEMO AUDIO", dr: 1733513.94}, {date: "2025-01-13", narr: "BY CLG/2/DEMO SEEDS", cr: 44795.73}, {date: "2025-01-13", narr: "IMPS/3/DEMO WELDING", cr: 30815.67},
+    {date: "2025-01-13", narr: "UPI/4/DEMO MART", dr: 28811.93}, {date: "2025-01-14", narr: "NEFT/5/DEMO INKS", cr: 53481.94}, {date: "2025-01-14", narr: "CHQ/6", dr: 13211.26}, {date: "2025-01-14", narr: "RTGS/7/DEMO FOODS", cr: 2195593.83}, {date: "2025-01-14", narr: "POS/8", dr: 37343.66}]);
+  for (const bf of [true, false]) for (const hd of [false, true]){
+    const r = await rd(render(dc, {meta: mt.concat(["Opening Balance : 15,37,246.86"]), style: "amt", head: hd, bf1: bf, open: 1537246.86, balFmt: v => inr(Math.abs(v))})), d = diff(dc, r.rows);
+    ok(!r.error && !d.length && !r.chk.bad, "a Dr/Cr column, an unsigned balance crossing zero" + (bf ? ", a dated 'BALANCE B/F'" : "") + (hd ? ", headings" : "") + ": read, every line right (" + (r.error || sides(r.rows)) + ")");
+  }
+  // one amount column without a sign, no opening: the first line's side nothing states: held with that question (the
+  // rest by the balance), never a fixed guess left silent (review 4's seed 1004); a line asked never refuses the file
+  const f4 = ledger(300000, [{date: "2026-07-01", narr: "RTGS/1/DEMO TRADERS", cr: 2109691.18}, {date: "2026-07-02", narr: "UPI/2", dr: 58999.11}, {date: "2026-07-03", narr: "NEFT/3", cr: 4700}, {date: "2026-07-04", narr: "CHQ/4", dr: 12000}]);
+  for (const nw of [true, false]){
+    const r = await rd(render(f4, {meta: mt, style: "plus", plus: false, newest: nw})), d = diff(f4, r.rows).filter(x => !/^0:/.test(x));
+    ok(!r.error && r.rows[0] && r.rows[0].balOk === false && r.rows[0].sideAsk && !d.length && r.chk.bad === 1, "one amount column, no sign, no opening, " + (nw ? "newest" : "oldest") + " first: the first line held with the question, the rest right (" + (r.error || sides(r.rows)) + ")");
+  }
+  { const r = await rd(render(f4.slice(0, 1), {meta: mt, style: "plus", plus: false}));
+    ok(!r.error && r.rows.length === 1 && r.rows[0].sideAsk, "a statement of that one line is read, its line asked (" + (r.error || sides(r.rows)) + ")"); }
 }
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);

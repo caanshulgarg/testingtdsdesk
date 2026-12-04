@@ -134,7 +134,7 @@ function bankCols(b, rows, nSel) {
   // said on the line, in words, before anything else
   const flag = (r) => r.tallyDiff ? <> <span className="flag bad" data-tally-diff="">In Tally with a different amount — correct it in Tally</span></>
     : r.amtFix ? <> <span className="flag warn" data-amt-fix="">{"Amount corrected from " + money(r.amtFix.from) + " to " + money(r.amtFix.to)}</span></>
-    : r.balOk === false ? <> <span className="flag bad" title={r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked" : "This entry does not agree with the running balance"}>!</span></>
+    : r.balOk === false ? <> <span className="flag bad" title={r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked" : r.sideAsk ? "Paid out or received? The statement does not show it" : "This entry does not agree with the running balance"}>!</span></>
     : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></>
     // (next-bank-amount-checked) a line a person let through: marked, never as agreeing
     : r.amtOk && typeof bankAmtOkValid === "function" && bankAmtOkValid(r) ? <> <span className="flag" data-amt-ok="" title={"Amount checked by " + r.amtOk.by + ", " + fmtDateTime(r.amtOk.at) + ". It does not follow the running balance."}>✓</span></>

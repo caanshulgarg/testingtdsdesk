@@ -185,6 +185,7 @@ function AmtCheck({ r }) {
   const open = !["sent", "intally"].includes(r.state);
   if (r.balOk === false) return <div className="bk-alert" data-amt-check="">{(r.needBal && (r.balance === null || r.balance === undefined)
       ? "Claude read this line without its balance, so it could not be checked against the running balance."
+      : r.sideAsk ? "The statement does not show whether this is money paid out or money received, and its balance reads either way."
       : "This line does not follow the running balance. A line before it may be missing from this file, or this amount may be misread.")
     + " If the date, amount and side match the bank’s statement, press Amount checked."}
     {open && <>{" "}<button className="btn small" data-drawer-act="amountok" onClick={() => bankAmtCheck(r.id, true)}>Amount checked</button></>}</div>;
