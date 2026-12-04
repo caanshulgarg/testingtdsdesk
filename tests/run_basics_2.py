@@ -52,7 +52,8 @@ The third review of 04-Dec-2026 (sections 22-27), in plain words:
   - The sales duplicate check judges by the client's own sales settings (its credit-note type), whatever is open.
   - A statement's number: masked, compared by the digits it shows; printing no number, asked which account it is and never
     confirmed by FinCom (once the person ties it and the ledger is confirmed, it flows); another bank's name, asked; the
-    last 8 digits, an IFSC beside it or the branch's digits before it, that account when no other account also fits. The
+    last 8 digits, an IFSC beside it or the branch's digits before it, that account when no other account also fits (since
+    review 10 only the number itself, its zeros aside, is confirmed by FinCom; the others are one question). The
     number is kept on an account that had none once FinCom confirms from it (or the person says "this account"); a
     confirmed ledger whose own number is not the statement's is asked again, never posted into.
   - One posting at a time in a tab, the refusal naming what is posting; a cloud posting waits as it does on staging
@@ -1053,9 +1054,9 @@ with sync_playwright() as p:
         ("account with no number, statement's number: exact (kept on the account on the press)", [ZN], "zn", S_("001122334455"), ZL, {}, "auto", "Zeta Bank", None, ""),
         ("account with no number, FinCom confirmed Zeta Bank (··4455), next statement ··9900: asked", [ZN], "zn", S_("556677889900"), ZL + [["Zeta Current", BA, "556677889900"]], {"bank:zn": ["Zeta Bank", "confirmed"]}, "suggest", None, "Zeta Current", "ledger"),
         ("a person's ledger whose own number is another: asked, the exact one suggested", [Z1], "z1", S_("001122334455"), ZL + [["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
-        ("the statement prints the last 8 digits: that account", [Z1], "z1", S_("22334455"), ZL, {}, "auto", "Zeta Bank", None, ""),
+        ("the statement prints the last 8 digits: that account, one question (review 10, 3: auto only for the number itself)", [Z1], "z1", S_("22334455"), ZL, {}, "suggest", None, "Zeta Bank", ""),
         ("the statement prints an IFSC beside the number: that account", [Z1], "z1", S_("ZETA0001234 001122334455"), ZL, {}, "auto", "Zeta Bank", None, ""),
-        ("the stored number with the branch's digits before it: that account", [Z1], "z1", S_("1234001122334455"), ZL, {}, "auto", "Zeta Bank", None, ""),
+        ("the stored number with the branch's digits before it: that account, one question (review 10, 3)", [Z1], "z1", S_("1234001122334455"), ZL, {}, "suggest", None, "Zeta Bank", ""),
         ("the last 8 digits fit two accounts: asked", [Z1, dict(Z1, id="z3", acct="991122334455")], "z1", S_("22334455"), ZL, {}, "which", None, None, "number"),
         ("the statement's number with spaces", [Z1], "z1", S_("0011 2233 4455"), ZL, {}, "auto", "Zeta Bank", None, ""),
         ("this account said by the person (acctOk), another number: their say", [Z1], "z1", S_("556677889900", acctOk="556677889900"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "ready", None, None, ""),
@@ -1647,7 +1648,7 @@ with sync_playwright() as p:
     A.evaluate("() => { window.__tcRpc10 = TCloud.rpc; }")
     A.evaluate(RESET); A.evaluate("async () => { TCloud.rpc = async () => ({ok: false}); await postWaitCancel({id: 'job-l10', cid: S.coId, company: 'ZZ Basics Traders'}, () => { window.__again10 = 1; }); }")
     t10 = A.evaluate("() => window.__toasts")
-    ok(any("It has already started or finished" in t and "this Post was not sent" in t and "press Post again" in t.lower() for t in t10), "review 10, low 3: the cancel came too late: said that this Post was not sent (%s)" % t10)
+    ok(any("It has already started or finished" in t and "this Post was not sent" in t and "press Post again" in t for t in t10), "review 10, low 3: the cancel came too late: said that this Post was not sent (%s)" % t10)
     A.evaluate("() => { TCloud.rpc = window.__tcRpc10; }")
     # (low 5) the Post page's words: a bill not confirmed by Tally is said so, not as failed
     w5 = A.evaluate("() => { const was = Smart.go; let w = ''; Smart.go = (f, words) => { w = words; return true; }; try { S.postTabs = {}; postRunShow('zz-low5', {ok: 2, failed: [{id: 'u1', msg: 'Not confirmed by Tally yet', unread: true}], checkFailed: 0}, 'post'); } finally { Smart.go = was; } return w; }")

@@ -282,9 +282,10 @@ async function postWaitCancel(cp, again, starts){
   try { r = await TCloud.rpc("tally_post_cancel", {p_id: cp.id}); }
   catch (e){ const m = said(e); toast(/only the firm|42501/i.test(m + " " + (e && e.code)) ? m : "It could not be cancelled (" + postCloudSay(m || "no answer came") + "): the Tally computer may have taken it. Open " + cp.company + " in Tally there and it finishes."); return; }
   // (review 10, low 3) a refused press is never dropped in silence
-  const notSent = again ? " So this Post was not sent: press Post again when it has ended." : "";
+  const notSent = again && !again.going ? " So this Post was not sent: press Post again when it has ended." : "";
   if (!r || r.ok === false){ toast("It has already started or finished." + notSent); return; }
   toast((r.warn && postCloudSay(r.warn)) || "Cancelled; nothing of it was sent to Tally.");
+  if (again) again.going = true;      // (a second click of the same Cancel: this press goes on from the first)
   try { CloudJobs.load(true); } catch (e){}
   for (let i = 0; i < 40 && PostRun.busy(); i++) await new Promise(r => setTimeout(r, 500));
   // (review 7, L4) the press goes on only if no posting started since it was refused (a press made meanwhile is its own)
