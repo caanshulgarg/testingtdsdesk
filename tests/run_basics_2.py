@@ -37,7 +37,13 @@ The second review of 03-Dec-2026 (sections 15-21) and the rules they hold, in pl
     Post): a second start is refused in words.
   - Bills with no ledger list held: nothing goes, said with Update from Tally; a bill Tally refuses stays Approved.
   - A company picked from the companies open in Tally while the link data could not load is asked once more when the
-    link data later names another ("FinCom's link now says <X>; you chose <Y>").
+    link data later names another ("FinCom's link now says <X>; you chose <Y>"). The one company linked, when it is not
+    exact (a person's other value, the link record unreadable), is a labelled suggestion too, never preselected.
+  - The callers around the press (a row's Post, More › Post, Post again, a repost, the classic Post) may hold instead of
+    asking, always in words: a statement whose number is not its account's, a ledger not confirmed, a posting going on.
+  - Never a read of Tally before posting; duplicate protection unchanged; Daily Check's auto-post untouched (off).
+  - Section 15 is the table of the decision (bankLedgerDecide): auto (preselected = the exact ledger), suggest or plain
+    ask (preselected = None), which (the statement is another account's), ready (a person's confirmed ledger).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_2.py   (BASICS2_SHOTS=<dir>: screenshots, x2)"""
 import os, re, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")

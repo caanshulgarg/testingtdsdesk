@@ -218,7 +218,7 @@ function answer(q, co, v) {
   if (q.kind === "which" && q.st) {
     // which account the statement is: one of the client's, this one in spite of its number, or a new one (made only now)
     const st = q.st, b = typeof B === "function" ? B() : null;
-    if (!b || b.cid !== co.id || !b.stmts.includes(st)) return false;
+    if (!b || b.cid !== co.id || !b.stmts.includes(st)) { toast("The statement changed meanwhile: press Post again. Nothing was posted."); return false; }
     if (v.startsWith("acc:")) { const a = (co.bankAccounts || []).find((x) => x.id === v.slice(4)); if (!a) return false; st.acctId = a.id; delete st.acctOk; }
     else if (v === "this") st.acctOk = digits(st.acct);
     else if (v === "new") {
@@ -259,7 +259,7 @@ export function PostAsk({ where, co, okText }) {
         {q.options.map((o) => <option key={o.value} value={o.value} data-post-ask-suggest={o.suggest ? "" : undefined}>{o.label}</option>)}</select>
       : <span className="note" data-post-ask-none="">{none}</span>}{" "}
     {q.options.length > 0 && <button type="button" className="btn small primary" data-post-ask-go="" disabled={!val} onClick={go}>{okText || "Post"}</button>}
-    {q.options.length > 0 && !val && <span className="note" data-post-ask-choose="">Choose one first.</span>}{" "}
+    {q.options.length > 0 && !val && <span className="note" data-post-ask-choose="">{(q.options.find((o) => o.suggest) ? "Suggested: " + q.options.find((o) => o.suggest).value + " — pick it in the list to use it. " : "") + "Choose one first."}</span>}{" "}
     <button type="button" className="linkbtn" data-post-ask-cancel="" onClick={() => { setV(null); askClose(); }}>{q.options.length ? "Cancel" : "OK"}</button>
   </div>;
 }
