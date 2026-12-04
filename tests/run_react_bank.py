@@ -34,7 +34,7 @@ with sync_playwright() as p:
     bar = lambda: pg.inner_text("#app .actionbar")
     rows = lambda: pg.locator("#app table.bk-table tbody tr")
     tc = pg.evaluate("tabCounts(B().rows)")
-    ok(pg.inner_text("#app .bk-title") == "ICICI Bank" and "24 entries" in pg.inner_text("#app .bk-sub"), "the statement: its Tally ledger and 24 entries")
+    ok(pg.inner_text("#app .bk-title") == "ICICI Bank \u00b7\u00b70214" and "24 entries" in pg.inner_text("#app .bk-sub"), "the statement: its bank and last 4 (next-fix-bank-plus: bank first), 24 entries (%s)" % pg.inner_text("#app .bk-title"))
     # (next-bank-amount-checked) the running-balance words are FixBanner's, seen at every width: nothing held, nothing said
     ok(not pg.locator("#app [data-bank-held], #app [data-bank-checked-banner]").count() and "adds up" not in pg.inner_text("#app .bk-check"), "the running-balance check: every line agrees, nothing held")
     # upload-pages (14-Oct-2026): the states are the page's one row of states (in the words of every upload page); the bar

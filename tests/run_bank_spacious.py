@@ -221,7 +221,7 @@ with sync_playwright() as p:
     tot = E("""() => { const f = document.querySelector('#app table.bk-table tfoot'), td = f.querySelector('td'), r = td.getBoundingClientRect(), bar = document.querySelector('.bs-bankbar').getBoundingClientRect();
       const mo = document.querySelector('#app .bk-more');
       return {txt: f.innerText.replace(/\\s+/g, ' '), bottom: r.bottom + (mo ? mo.getBoundingClientRect().height + 6 : 0), bar: bar.top, h: innerHeight, sums: [...f.querySelectorAll('td.n b')].map(b => b.innerText)}; }""")
-    ok("120 entries" in tot["txt"] and "Opening" in tot["txt"] and "Closing" in tot["txt"] and E(VIS, "#app [data-bank-totals]"), "the totals row: the lines, opening and closing (%s)" % tot["txt"][:120])
+    ok("120 shown" in tot["txt"] and "Opening" in tot["txt"] and "Closing" in tot["txt"] and E(VIS, "#app [data-bank-totals]"), "the totals row: the lines, opening and closing (%s)" % tot["txt"][:120])
     ok(len([x for x in tot["sums"] if x.strip()]) >= 2, "and the withdrawals and deposits of the lines shown (%s)" % tot["sums"])
     ok(tot["bar"] - tot["bottom"] < 20 and tot["bottom"] > tot["h"] - 140, "pinned at the bottom of the window, just over the bar (%d / %d)" % (tot["bottom"], tot["bar"]))
     ok(E("parseFloat(getComputedStyle(document.querySelector('#app th.pt')).width)") > 300, "Particulars is the widest column")

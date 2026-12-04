@@ -242,16 +242,17 @@ html.nl .nl-needs > .linkbtn { font-size: 14px; text-align: left; min-height: 32
    statement's list was cut at the top and the foot). The statement's name is drawn here, one line cut with …, at a
    control's height; the list (Bank.jsx StmtPick) lies over it unseen and takes the clicks and the keys */
 html.nl #app .bs-head .nl-stmtpick { position: relative; display: inline-flex; align-items: center; box-sizing: border-box; min-height: 28px; min-width: 0; max-width: 100%;
-  padding: 2px 28px 2px 10px; border: 1px solid var(--border-strong, var(--rule)); border-radius: var(--radius-control, 8px); background-color: var(--surface, var(--sheet));
+  padding: 0 28px 0 10px; border: 1px solid var(--border-strong, var(--rule)); border-radius: var(--radius-control, 8px); background-color: var(--surface, var(--sheet));
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
   color: var(--foreground); vertical-align: middle; cursor: pointer; }
 html.nl #app .bs-head .nl-stmtpick:hover { border-color: var(--accent); }
 html.nl #app .bs-head .nl-stmtpick:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent); }
-/* the statement's name whole (05-Dec-2026: "ICICI Bank 14921 — 08-Oct-2026 t…" was cut off): the bank on one line, its period under it */
-html.nl #app .bs-head .nl-stmtlbl { display: flex; flex-direction: column; min-width: 0; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 16px; }
+/* the statement's name whole (05-Dec-2026: "ICICI Bank 14921 — 08-Oct-2026 t…" was cut off): the bank on one line, its whole
+   period under it, in the height of one box (never cut off) */
+html.nl #app .bs-head .nl-stmtlbl { display: flex; flex-direction: column; min-width: 0; white-space: nowrap; font-size: 12.5px; font-weight: 600; line-height: 14px; }
 html.nl #app .nl-period { white-space: nowrap; font-variant-numeric: tabular-nums; }
-html.nl #app .bs-head .nl-stmtlbl > small { font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+html.nl #app .bs-head .nl-stmtlbl > small { font-size: 11.5px; line-height: 14px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* 16 px: a phone does not zoom in when the list opens */
 html.nl #app .bs-head .nl-stmtpick > select.bk-stmtsel { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0;
   opacity: 0; font-size: 16px; cursor: pointer; }

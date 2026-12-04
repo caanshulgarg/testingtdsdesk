@@ -67,7 +67,7 @@ with sync_playwright() as p:
     for w in (390, 1024, 1440, 1920):
         pg.set_viewport_size({"width": w, "height": 900}); pg.wait_for_timeout(300)
         bx = E(box, "[data-bank-held]")
-        ok(bx and bx["w"] >= min(300, w - 60) and bx["h"] >= 20 and "1 entry does not follow the running balance" in bx["t"] and "held until checked" in bx["t"], "%d px: the held line is said, seen (%s)" % (w, bx and {k: bx[k] for k in ("w", "h")}))
+        ok(bx and bx["w"] >= min(300, w - 60) and bx["h"] >= 20 and "1 line doesn\u2019t match the bank\u2019s running balance" in bx["t"] and "won\u2019t post it yet" in bx["t"], "%d px: the held line is said, seen (%s)" % (w, bx and {k: bx[k] for k in ("w", "h")}))
         if SHOTS and w == 390: pg.locator("[data-bank-held]").screenshot(path=os.path.join(SHOTS, "5-banner-held-390px.png"))
     pg.set_viewport_size({"width": 1440, "height": 950}); pg.wait_for_timeout(300)
     if SHOTS: pg.locator("[data-bank-held]").screenshot(path=os.path.join(SHOTS, "5-banner-held.png"))
@@ -100,7 +100,8 @@ with sync_playwright() as p:
         ok(bx and bx["w"] >= min(300, w - 60) and bx["h"] >= 20 and "1 entry was checked by a person" in bx["t"], "%d px: the checked line is said, seen (%s)" % (w, bx and {k: bx[k] for k in ("w", "h")}))
     pg.set_viewport_size({"width": 1440, "height": 950}); pg.wait_for_timeout(300)
     bn = E("(document.querySelector('[data-bank-checked-banner]') || {}).innerText || ''")
-    ok("1 entry was checked by a person" in bn and "opening and closing do not agree" in bn, "the statement's banner, seen on the page, says it: %s" % bn)
+    # (next-fix-bank-plus, 05-Dec-2026) the opening and closing are said only with lines held
+    ok("1 entry was checked by a person" in bn and "opening and closing do not agree" not in bn, "the statement's note, seen on the page, says it (no opening/closing words without held lines): %s" % bn)
     if SHOTS:
         E("() => { B().drawer = null; render(); }"); pg.wait_for_timeout(400)
         pg.screenshot(path=os.path.join(SHOTS, "4-statement-with-checked-line.png"), clip={"x": 60, "y": 40, "width": 1380, "height": 420})
@@ -108,7 +109,7 @@ with sync_playwright() as p:
     ok(stc == {"bad": 0, "ok": 1}, "the statement counts it apart (%s)" % stc)
     E("() => { curStmt().summaryOk = false; render(); }"); pg.wait_for_timeout(300)
     hd = E("(document.querySelector('[data-bank-checked-banner]') || {}).innerText || ''")
-    ok("opening and closing do not agree" in hd and "adds up" not in hd, "with the totals not agreeing too: %s" % hd[:150])
+    ok("opening and closing do not agree" not in hd and "adds up" not in hd, "with the totals not agreeing too: still no opening/closing words without held lines: %s" % hd[:150])
     E("() => { curStmt().summaryOk = true; render(); }")
     # R5: auto-posting, the repair
     ap = E("""(async () => { if (typeof AutoPost !== 'object' && window.loadAutoPost) await window.loadAutoPost(); if (typeof AutoPost !== 'object') return null;
@@ -147,7 +148,7 @@ with sync_playwright() as p:
     p2.evaluate(SETUP, {}); p2.wait_for_timeout(500)
     p2.evaluate("() => { const r = B().rows[1]; r.amtOk = {date: r.date, debit: r.debit, credit: r.credit, by: 'a.person@example.com', at: new Date().toISOString()}; r.balOk = null; Object.assign(curStmt(), {badRows: 0, okRows: 1, summaryOk: false}); S.nlBankTab = 'stmts'; render(); }"); p2.wait_for_timeout(1200)
     li = p2.evaluate("(document.querySelector('[data-nl-stmt=\"s1\"]') || {}).innerText || ''")
-    ok("1 entry was checked by a person" in li and "opening and closing do not agree" in li, "the list of statements says it: %s" % li.replace("\n", " ")[:160])
+    ok("1 entry was checked by a person" in li and "opening and closing do not agree" not in li, "the list of statements says it: %s" % li.replace("\n", " ")[:160])
     if SHOTS and li: p2.locator("[data-nl-stmts]").screenshot(path=os.path.join(SHOTS, "6-statements-list.png"))
     p2.close()
     ok(not errors, "no page errors %s" % errors[:2])
