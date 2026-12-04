@@ -284,8 +284,20 @@ function findHeader(grid){
 const BANK_NAMES = [["HDFC","HDFC Bank"],["ICIC","ICICI Bank"],["SBIN","State Bank of India"],["UTIB","Axis Bank"],["KKBK","Kotak Mahindra Bank"],["PUNB","Punjab National Bank"],
   ["BARB","Bank of Baroda"],["YESB","Yes Bank"],["IDFB","IDFC First Bank"],["INDB","IndusInd Bank"],["CNRB","Canara Bank"],["UBIN","Union Bank of India"],["BKID","Bank of India"],
   ["CBIN","Central Bank of India"],["IDIB","Indian Bank"],["UCBA","UCO Bank"],["FDRL","Federal Bank"],["RATN","RBL Bank"],["AUBL","AU Small Finance Bank"],["IOBA","Indian Overseas Bank"],["MAHB","Bank of Maharashtra"],["PSIB","Punjab & Sind Bank"]];
-function statementMeta(lines){
-  const txt = lines.join("\n");
+// lines: the heading (above the column headings; a PDF's text outside the table). tail: a sheet's undated rows under the
+// headings (wrapped narrations, footers): read for the number and the balances, never for the bank's name while the
+// heading names one (fix round 2 of 04-Dec-2026: "NEFT TO HDFC BANK LTD" in a wrapped narration made an ICICI sheet HDFC's)
+function bankNameIn(t){
+  let best = null;
+  for (const b of BANK_NAMES){
+    const m = new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").exec(t);
+    // the name that starts first, the longer at the same place: "Central Bank of India" holds "Bank of India"
+    if (m && (!best || m.index < best.at || (m.index === best.at && b[1].length > best.b[1].length))) best = {at: m.index, b};
+  }
+  return best ? best.b : null;
+}
+function statementMeta(lines, tail){
+  const head = lines.join("\n"), txt = tail && tail.length ? head + "\n" + tail.join("\n") : head;
   const meta = {};
   const ac = txt.match(/(?:a\/?c|account)\s*(?:no|number|num)?\.?\s*[:\-]?\s*([0-9Xx*]{6,20})/i);
   if (ac) meta.acct = ac[1].toUpperCase();
@@ -294,11 +306,15 @@ function statementMeta(lines){
   if (icici) meta.acct = icici[1];
   // the IFSC: labelled ("IFSC", "IFS Code"), or one of the bank the statement names: never just any IFSC-shaped word, which
   // may be a party's in a narration (audit of 22-Nov-2026: SBI read as Axis Bank, a new account each statement)
-  const byName = BANK_NAMES.find(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").test(txt)), U = txt.toUpperCase();
-  const ifsc = U.match(/IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
+  // the bank by name: the heading's, else (a guess, meta.bankBy "guess": never enough to refuse an account, bankAccIs) the tail's
+  const inHead = bankNameIn(head), byName = inHead || bankNameIn(txt), U = txt.toUpperCase(), HU = head.toUpperCase();
+  const IFSC_RE = /IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/;
+  // (a labelled IFSC under the headings only of the bank the heading names: a narration's "IFSC HDFC0..." is the party's)
+  const tIfsc = U.match(IFSC_RE), ifsc = HU.match(IFSC_RE) || (tIfsc && (!inHead || tIfsc[1].slice(0, 4) === inHead[0]) ? tIfsc : null) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
   if (ifsc && !(icici && ifsc[1].slice(0, 4) !== "ICIC")) meta.ifsc = ifsc[1];
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";
+  if (meta.bank) meta.bankBy = icici || byIfsc ? "ifsc" : inHead ? "head" : "guess";
   const D = "(\\d{1,2}[\\s\\/.\\-][A-Za-z0-9]{2,9}[\\s\\/.\\-]\\d{2,4}|\\S+)", per = txt.match(new RegExp("(?:from|period)(?:\\s*date)?\\s*[:\\-]?\\s*" + D + "\\s*(?:to|-)(?:\\s*date)?\\s*[:\\-]?\\s*" + D, "i"));
   if (per){ meta.from = bankDate(per[1]); meta.to = bankDate(per[2]); }
   const ob = txt.match(/(?:opening\s*bal(?:ance)?|bal(?:ance)?\s*(?:brought|b\/)\s*f(?:or)?w?(?:ar)?d?|b\/f\s*bal(?:ance)?)[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/i);
@@ -385,7 +401,7 @@ async function parseSheetStatement(file){
     if (!h) continue;
     const top = grid.slice(0, h.at).map(r => r.map(cellText).filter(Boolean).join(" "));
     const tail = grid.slice(h.at + 1).filter(r => !bankDate(r[h.cols.date])).map(r => r.map(cellText).filter(Boolean).join(" "));
-    const meta = statementMeta(top.concat(tail));
+    const meta = statementMeta(top, tail);
     // each amount is a cell's own value under its own Withdrawal or Deposit heading (r.cell; checkBalances: gaps). Not so:
     // one Amount column with a Dr/Cr or Type column beside it (that column may be the balance's, or name the instrument);
     // a sheet with a second heading row further down (another account's lines pasted under); a row with cells beyond the

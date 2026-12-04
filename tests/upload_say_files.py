@@ -503,6 +503,18 @@ def make_review4(d):
     # Tally with only a voucher number column, Busy's Vch/Bill No: asked
     put("m13-tally-voucher-no-only.pdf", pages_pdf([(["Made-up Traders", "Ledger: ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Voucher No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")], [[f(r, "%d-%m-%Y"), r["narr"][:24], str(i + 1), I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]), "notadd")
     put("m14-busy-ledger-vch-bill.pdf", pages_pdf([(["Made-up Traders", "Ledger Account : ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (110, "Vch/Bill No", "l"), (220, "Particulars", "l"), (560, "Debit(Rs.)", "r"), (670, "Credit(Rs.)", "r"), (800, "Balance(Rs.)", "r")], [[f(r, "%d-%m-%Y"), str(i + 1), r["narr"][:24], I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]), "notadd")
+    # fix round 2 (made-up): co-operative statements with a voucher number beside Withdrawals / Deposits whose first line
+    # under the column heading is no transaction (an opening balance row, the amounts' unit "(Rs.)"): added as statements
+    CO1 = ["Sample Urban Co-operative Bank Ltd", "Account No : " + AC, "IFSC : SUCB0000401", "Statement of Account"]
+    VWD = [(40, "Date", "l"), (110, "Voucher No", "l"), (190, "Particulars", "l"), (560, "Withdrawals", "r"), (670, "Deposits", "r"), (800, "Balance", "r")]
+    vwd = lambda r, i: [f(r), str(7100 + i), r["narr"][:30], I(r["dr"]), I(r["cr"]), inr(r["bal"])]
+    ob = R[0]["bal"] + R[0]["dr"] - R[0]["cr"]
+    put("c02-coop-voucher-wd-opening-row.pdf", pages_pdf([(CO1, VWD, [["", "", "Opening Balance", "", "", inr(ob)]] + [vwd(r, i) for i, r in enumerate(R)])]), "add")
+    put("c04-coop-vchno-wd-rs-row.pdf", pages_pdf([(CO1, [(x, t.replace("Voucher No", "Vch No"), al) for x, t, al in VWD], [["", "", "", "(Rs.)", "(Rs.)", "(Rs.)"]] + [vwd(r, i) for i, r in enumerate(R)])]), "add")
+    put("c10-coop-xlsx-voucher-wd-opening.xlsx", xlsx([["Sample Urban Co-operative Bank Ltd"], ["Statement of Account"], ["Account No", AC], ["Date", "Voucher No", "Particulars", "Withdrawals", "Deposits", "Balance"], ["", "", "Opening Balance", None, None, ob]] + [[f(r), 7100 + i, r["narr"], r["dr"] or None, r["cr"] or None, r["bal"]] for i, r in enumerate(R)]), "add")
+    # a cash book with a running balance, an FD advice titled with a trailing word: added only with the remove line
+    put("n10-cash-book-running.pdf", pages_pdf([(["Made-up Traders", "Cash Book", "1-Oct-2026 to 31-Oct-2026"], DCB, rows())]), "notadd")
+    put("n11-fd-advice-renewal.pdf", pages_pdf([(["ICICI BANK LTD", "Fixed Deposit Advice - Renewal", "Account No : " + AC, "Deposit No : 7700012345"], [(40, "Date", "l"), (120, "Details", "l"), (700, "Amount", "r")], [["01/10/2026", "Principal", "2,00,000.00"], ["01/10/2027", "Maturity value", "2,14,000.00"]])]), "notadd")
     return out, want
 
 

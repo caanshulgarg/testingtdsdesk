@@ -216,6 +216,75 @@ def p8_narrow(br):
     ok(pg.evaluate("() => document.querySelectorAll('[data-upsay-card=not]').length") == 4, "at 1366 px they stay cards, as before")
     ctx.close()
 
+@part
+def p9_bank_names(br):
+    print("9. a bank name read only from a wrapped narration, or 'Bank of India' inside 'Central Bank of India', never refuses the client's own account (fix round 2)")
+    # (a) Central Bank of India, masked, no IFSC: named Central Bank, and its next statements (IFSC CBIN) go to the same account unasked
+    put("cbi-masked-aug.pdf", U.statement_pdf("Central Bank of India", "", "XXXXXXXX5555", rows=U.stmt_rows(6, start=datetime.date(2026, 8, 1), seed=701)))
+    put("cbi-full-oct.pdf", U.statement_pdf("Central Bank of India", "CBIN0281234", "3012345555", rows=U.stmt_rows(6, start=datetime.date(2026, 10, 1), seed=702)))
+    put("cbi-masked-nov.pdf", U.statement_pdf("Central Bank of India", "CBIN0281234", "XXXXXXXX5555", rows=U.stmt_rows(6, start=datetime.date(2026, 11, 1), seed=703)))
+    ctx, pg = setup(br)
+    upload(pg, ["cbi-masked-aug.pdf"], answer=pick(None))
+    accs = pg.evaluate(ACC, "cMain"); new = [x.split(":")[0] for x in accs if x.split(":")[0] != "a1"]
+    ok(len(new) == 1 and ":Central Bank of India:" in [x for x in accs if x.startswith(new[0] + ":")][0], "a masked Central Bank of India statement makes a Central Bank of India account, not Bank of India (%s)" % accs)
+    for nm in ["cbi-full-oct.pdf", "cbi-masked-nov.pdf"]:
+        w = upload(pg, [nm]); st = pg.evaluate(STM, "cMain")
+        ok(not w["asked"] and new and (new[0] + ":" + nm) in st, "%s: added to that account, nothing asked (%s; %s)" % (nm, [a[:120] for a in w["asked"]], st))
+    r = pg.evaluate("""() => { const a = {bank: 'Bank of India', acct: 'XXXXXXXX5555', last4: '5555', ifsc: ''};
+      return [bankAccIs(a, {bank: 'Central Bank of India', acct: '3012345555', ifsc: 'CBIN0281234', bankBy: 'ifsc'}, '5555', 1), bankAccIs(a, {bank: 'Central Bank of India', acct: 'XXXXXXXX5555', ifsc: 'CBIN0281234', bankBy: 'ifsc'}, '5555', 1),
+        statementMeta(['CENTRAL BANK OF INDIA', 'Account No : XXXXXXXX5555', 'IFSC : ']).bank]; }""")
+    ok(r == [True, True, "Central Bank of India"], "an account made before as 'Bank of India ··5555' (no IFSC) still takes the Central Bank statements with an IFSC; the heading reads Central Bank of India (%s)" % r)
+    ctx.close()
+    # (b) an Axis sheet, masked, no IFSC, one wrapped narration row names HDFC Bank: the client's own Axis account, even when another client has HDFC ··1111
+    rows = [["AXIS BANK"], ["Statement of Account"], ["Name : Sample Works Pvt Ltd"], ["Account No : XXXXXXXX1111"], [], ["Date", "Narration", "Withdrawal", "Deposit", "Balance"]]
+    bal = 50000.0
+    for i in range(6):
+        d = datetime.date(2026, 10, 2 + 3 * i); amt = 1000.0 + 250 * i; cr = i % 2 == 1; bal = round(bal + amt if cr else bal - amt, 2)
+        rows.append([d.strftime("%d/%m/%Y"), ("NEFT CR MADEUP BUYER %d" % i) if cr else ("UPI/DR/MADEUP SHOP %d" % i), "" if cr else U.inr(amt), U.inr(amt) if cr else "", U.inr(bal)])
+        if i == 1: rows.append(["", "from HDFC Bank a/c of Madeup Buyer", "", "", ""])
+    put("axis-1111-masked.xlsx", U.xlsx(rows))
+    AX = "() => { S.companies.cMain.bankAccounts.push({id: 'ax1', bank: 'Axis Bank', acct: '917020041111', last4: '1111', ifsc: 'UTIB0001111', ledger: 'Axis Bank'}); }"
+    OH = "() => { S.companies.cOther.bankAccounts.push({id: 'oh1', bank: 'HDFC Bank', acct: '50100012341111', last4: '1111', ifsc: 'HDFC0001111', ledger: 'HDFC Bank'}); }"
+    for other in [False, True]:
+        ctx, pg = setup(br); pg.evaluate(AX)
+        if other: pg.evaluate(OH)
+        w = upload(pg, ["axis-1111-masked.xlsx"]); cs = mine(w, "axis-1111-masked.xlsx"); st = pg.evaluate(STM, "cMain"); so = pg.evaluate(STM, "cOther")
+        ok(not w["asked"] and "ax1:axis-1111-masked.xlsx" in st and not any(x.endswith("axis-1111-masked.xlsx") for x in so) and not any(c["kind"] == "other" for c in cs) and "HDFC" not in " ".join(c["text"] for c in cs),
+           "Axis ··1111 sheet naming HDFC Bank in a narration row%s: added to the client's own Axis ··1111, nothing asked (%s; %s; %s)" % (" (another client has HDFC ··1111)" if other else "", [a[:120] for a in w["asked"]], texts(cs), st))
+        ctx.close()
+    # (c) an ICICI sheet, masked, no IFSC, a wrapped narration row "NEFT TO HDFC BANK LTD ...": the client's own ICICI ··4321 (a1)
+    R = U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=71); body = []
+    for i, r in enumerate(R):
+        body.append([r["date"].strftime("%d/%m/%Y"), r["narr"], r["dr"] or None, r["cr"] or None, r["bal"]])
+        if i == 2: body.append([None, "NEFT TO HDFC BANK LTD MADEUP VENDOR", None, None, None])
+    put("x-icici-masked.xlsx", U.xlsx([["ICICI Bank"], ["Statement of Account"], ["Account No", "XXXXXXXX4321"], ["Date", "Narration", "Withdrawal", "Deposit", "Balance"]] + body))
+    ctx, pg = setup(br)
+    w = upload(pg, ["x-icici-masked.xlsx"]); cs = mine(w, "x-icici-masked.xlsx"); st = pg.evaluate(STM, "cMain")
+    ok(not w["asked"] and "a1:x-icici-masked.xlsx" in st and "HDFC" not in " ".join(c["text"] for c in cs), "ICICI ··4321 sheet naming HDFC Bank in a narration row: added to a1, nothing asked (%s; %s; %s)" % ([a[:120] for a in w["asked"]], texts(cs), st))
+    ctx.close()
+
+@part
+def p10_remove_back(br):
+    print("10. Remove this upload forgets the 'It is <account>' answer it taught; the way back is on the new look's Statements tab (fix round 2)")
+    VT = [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Vch Type", "l"), (420, "Vch No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
+    R = U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=91)
+    put("axis-6666-ledger.pdf", U.pages_pdf([(["Made-up Traders", "Ledger: Axis Bank A/c No XXXXXXXX6666", "1-Oct-2026 to 31-Oct-2026"], VT,
+        [[r["date"].strftime("%d-%m-%Y"), r["narr"][:24], "Payment" if r["dr"] else "Receipt", str(i + 1), U.inr(r["dr"]) if r["dr"] else "", U.inr(r["cr"]) if r["cr"] else "", U.inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]))
+    ctx, pg = setup(br, look="on")
+    w = upload(pg, ["axis-6666-ledger.pdf"], answer=pick("a1")); cs = mine(w, "axis-6666-ledger.pdf")
+    al = pg.evaluate("() => (S.companies.cMain.bankAccounts.find(a => a.id === 'a1').aliases || []).map(x => x.bank + ':' + x.last4)")
+    ok(al == ["Axis Bank:6666"] and cs and "Remove this upload" in pg.evaluate("() => [...document.querySelectorAll('[data-upsay-file=\"axis-6666-ledger.pdf\"] [data-upsay-act]')].map(b => b.innerText)"), "said 'It is ICICI Bank ··4321': remembered, and the card offers Remove this upload (%s; %s)" % (al, texts(cs)))
+    btns = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-file=\"axis-6666-ledger.pdf\"] [data-upsay-act]')].map(b => b.innerText)")
+    if "Remove this upload" in btns: pg.click("[data-upsay-file='axis-6666-ledger.pdf'] [data-upsay-act='%d']" % btns.index("Remove this upload"))
+    pg.wait_for_timeout(2000)
+    al = pg.evaluate("() => (S.companies.cMain.bankAccounts.find(a => a.id === 'a1').aliases || []).map(x => x.bank + ':' + x.last4)")
+    st = pg.evaluate(STM, "cMain")
+    ok(al == [] and st == ["a1:icici-sep.pdf"], "removed: its lines leave and the answer it taught is forgotten (%s; %s)" % (al, st))
+    pg.evaluate("() => { S.nlBankTab = 'stmts'; render(); }"); pg.wait_for_timeout(1500)
+    more = pg.evaluate("() => { const d = document.querySelector('[data-nl-stmts] [data-bank-empty-more]'); return d && d.offsetParent ? [...d.querySelectorAll('button')].map(b => b.textContent) : null; }")
+    ok(more and "Restore a deleted statement" in more, "the new look's Statements tab (with the September statement in it) shows More › Restore a deleted statement (%s)" % more)
+    ctx.close()
+
 with sync_playwright() as p:
     br = p.chromium.launch()
     for k in (sys.argv[1:] or sorted(PARTS, key=int)):

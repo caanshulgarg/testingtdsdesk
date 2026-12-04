@@ -370,6 +370,10 @@ function trashOf(b) {
   return b.stmtsTrash || [];
 }
 
+// a deleted statement to put back (the new look's Statements shows EmptyMore then too: an upload removed from its card says
+// "More › Restore a deleted statement", fix round 2)
+export const hasTrash = (b) => trashOf(b).length > 0;
+
 // no statement yet: More with the bank's settings and, when one was deleted, Restore (also the new look's Statements, newlook/Bank.jsx)
 export function EmptyMore() {
   return <div className="row" style={{ justifyContent: "flex-end", marginTop: 10, gap: 8 }}><More label="More" data-bank-empty-more="" items={[["Bank settings", () => bankAct("bankSettings")],

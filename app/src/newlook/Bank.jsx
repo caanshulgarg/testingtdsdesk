@@ -10,7 +10,7 @@
 //     the closing before it), how many are done, one status word; a month missing between two statements is a dashed
 //     row with Upload. A click opens that statement's lines;
 //   - Rules: today's rules (b.filter "rules"); Reconciliation: the reconciliation with Tally (BankChecks Recon).
-import { BankPage, EmptyMore } from "../screens/Bank.jsx";
+import { BankPage, EmptyMore, hasTrash } from "../screens/Bank.jsx";
 import UploadSay from "../parts/bank/UploadSay.jsx";
 import { BankSettings } from "../parts/BankSettings.jsx";
 import { Recon } from "../parts/BankChecks.jsx";
@@ -86,8 +86,8 @@ function Statements({ b, co }) {
     <ListTable name="nlStmts" className="bk-table nl-table" cols={cols} rows={rows} rowKey={(r) => r.id} unit={["statement", "statements"]} counted={(r) => !r.gap}
       rowProps={(r) => ({ className: (r.gap ? "nl-gap" : "") + (r.open ? " nl-open" : ""), "data-nl-stmt": r.id, onDoubleClick: open(r) })}
       empty={<>No bank statement yet. <button type="button" className="linkbtn" onClick={() => doAct("uploadHere")}>Upload one</button>: Excel or CSV from net banking works best; PDFs are read too.</>} />
-    {/* none yet: the classic empty page's More (Bank settings; Restore a deleted statement when there is one) */}
-    {!(b.stmts || []).length && <EmptyMore />}
+    {/* none yet, or one deleted: the classic empty page's More (Bank settings; Restore a deleted statement when there is one) */}
+    {(!(b.stmts || []).length || hasTrash(b)) && <EmptyMore />}
   </div>;
 }
 

@@ -297,7 +297,8 @@ const UPSAY_KINDS = [
   // (the document's own title: the whole line, never a sentence that starts with these words: review 5, "Term Deposit
   // Certificate is sent by e-mail" in a statement's heading)
   ["schedule", /^\s*(loan\s*)?(repayment|amorti[sz]ation|emi)\s*schedule\s*[.:]?\s*$/im, "a loan repayment schedule"],
-  ["fd", /^\s*((fixed|term)\s*deposit\s*(advice|receipt|confirmation|certificate)|deposit\s*(advice|confirmation)|FD\s*(advice|receipt))\s*[.:]?\s*$/im, "a fixed deposit advice"],
+  // (with a trailing " - Renewal" or "No. 123": fix round 2)
+  ["fd", /^\s*((fixed|term)\s*deposit\s*(advice|receipt|confirmation|certificate)|deposit\s*(advice|confirmation)|FD\s*(advice|receipt))(\s*[-–]\s*[a-z]+|\s*no\.?\s*[:\-]?\s*\d+)?\s*[.:]?\s*$/im, "a fixed deposit advice"],
   ["gst", /^\s*(form\s*)?GSTR[-\s]?(1|2A|2B|3B|4|9C?)\b|^\s*form\s*gst/im, "a GST return"],
   ["26as", /^\s*(form\s*)?26\s*AS\b|^\s*annual\s*(tax|information)\s*statement/im, "Form 26AS (a tax statement)"],
   ["book", /\b(petty\s*)?cash\s*(book|account)\b|\b(day|bank)\s*book\b|\b(sales|purchase|journal)\s*(register|book)\b/i, "a cash book or a register from the books of accounts"],
@@ -309,9 +310,10 @@ const UPSAY_KINDS = [
 // not a statement when nothing else says it is one (no bank's words, no running balance)
 const UPSAY_HARD = {invoice: 1, gst: 1, "26as": 1, deed: 1, salary: 1, book: 1, schedule: 1, ledger: 1};
 // Tally's (and Busy's) own columns (a bank never prints them); a voucher number alone only when the column heading (col:
-// the line just above the first dated line) has no Withdrawals / Deposits (a co-operative bank's "Vch No" column sits
+// the voucher number's line and the lines under it with no amount, bankLook) has no Withdrawals / Deposits (a co-operative bank's "Vch No" column sits
 // beside them; review 6: a ledger named "Fixed Deposits" or "Security Deposits" in its title is still a ledger)
-const upSayTally = (h, col) => /\bvch\.?\s*type\b|\bvoucher\s*type\b/i.test(h) || (/\bvch\.?\s*no\b|\bvoucher\s*no\b|\bvch\s*\/\s*bill\b/i.test(h) && !/\bwithdrawals?\b|\bdeposits?\b/i.test(col || h));
+const UPSAY_VNO = /\bvch\.?\s*no\b|\bvoucher\s*no\b|\bvch\s*\/\s*bill\b/i;
+const upSayTally = (h, col) => /\bvch\.?\s*type\b|\bvoucher\s*type\b/i.test(h) || (UPSAY_VNO.test(h) && !/\bwithdrawals?\b|\bdeposits?\b/i.test(col || h));
 // a bank statement's own marks in the heading: an FD advice or a repayment schedule never has them
 // (a co-operative bank's "Overdraft Ledger Account" too: review 6, its heading named the deposit receipt it is drawn on)
 const UPSAY_STMT = /statement\s*of\s*(account|transactions)|account\s*statement|statement\s*of\s*[a-z\s-]{0,30}account|\bpass\s*book\b|\bwithdrawals?\b|\b(savings?|current|overdraft|od|cash\s*credit|cc)\s*ledger\s*account\b/i;
@@ -368,7 +370,12 @@ function bankLook(diag, pages, sheet){
       const t = UPSAY_KINDS.find(x => (x[0] === "fd" || x[0] === "schedule") && x[1].test(L.titles || ""));
       // the column heading: the line just above the first dated line; under a dated opening balance printed above the
       // columns (Busy, Marg: review 6) the line below it, when it is not a dated line itself
-      const col = (first >= 0 || firstDate >= 0) && cut > 0 ? lines[cut - 1] : "", below = first >= 0 && lines[first + 1] && !dated(lines[first + 1]) ? lines[first + 1] : "";
+      // (fix round 2: when a voucher number is in the heading, the column heading is its line and the lines under it down
+      // to the first dated line that hold no amount, "(Rs.)" under the amount titles; never an "Opening Balance" or "B/F"
+      // row printed under the columns, which hid a co-operative bank's Withdrawals / Deposits)
+      let vi = -1;
+      for (let i = 0; i < cut && i < lines.length; i++) if (UPSAY_VNO.test(lines[i])) vi = i;
+      const col = vi >= 0 ? [lines[vi]].concat(lines.slice(vi + 1, cut).filter(x => !money(x).some(v => v !== null))).join(" ") : (first >= 0 || firstDate >= 0) && cut > 0 ? lines[cut - 1] : "", below = first >= 0 && lines[first + 1] && !dated(lines[first + 1]) ? lines[first + 1] : "";
       const k = upSayTally(L.head, col) || /\bvch\.?\s*type\b|\bvoucher\s*type\b/i.test(below) ? "ledger" : t ? t[0] : (UPSAY_KINDS.find(x => x[1].test(L.titles || "")) || [])[0];
       if (k) L.kind = k;
       L.stmt = UPSAY_STMT.test(L.head);
@@ -377,7 +384,8 @@ function bankLook(diag, pages, sheet){
     // dated lines whose balance runs from line to line (oldest or newest first), most of them: a statement's own mark
     const good = L.runs >= 2 && L.runs >= 0.6 * (L.dl2 - 1);
     // hard: with no dated lines read, called not a statement (bankSayErr), and no paid reader asked by itself (src/js/21)
-    L.hard = L.kind === "ledger" || (!!UPSAY_HARD[L.kind] && !L.bankish && !good);
+    // (a cash or day book titled so on a line of its own carries a running balance too: fix round 2)
+    L.hard = L.kind === "ledger" || (!!UPSAY_HARD[L.kind] && !L.bankish && (!good || (L.kind === "book" && /^\s*((petty\s*)?cash|day)\s*book\s*[.:]?\s*$/im.test(L.titles || ""))));
     // maybe: read and added, it may not be a statement: its card says so once and offers to remove it (bankSayOk). An FD
     // advice and a repayment schedule have a bank's words: only on their own title line, with none of a statement's marks
     L.maybe = L.hard || ((L.kind === "fd" || L.kind === "schedule") && !L.stmt);
@@ -415,7 +423,10 @@ function upSayOpen(b, sid){
 }
 function bankSayOk(b, file, st, x, newAcc, parsed){
   const fid = upSayFid(file), al = b.upAlias, co = al && al.fid === fid && S.companies[al.cid], to = co && (co.bankAccounts || []).find(a => a.id === al.acc);
-  if (to){ to.aliases = (to.aliases || []).filter(y => !(y.acct === al.x.acct && y.bank === al.x.bank)).concat(al.x).slice(-10); Store.saveCompany(co); }
+  // (made: the alias this upload taught, taken back by Remove this upload: fix round 2)
+  let made = null;
+  if (to){ if (!(to.aliases || []).some(y => y.acct === al.x.acct && y.bank === al.x.bank)) made = {cid: co.id, acc: to.id, x: al.x};
+    to.aliases = (to.aliases || []).filter(y => !(y.acct === al.x.acct && y.bank === al.x.bank)).concat(al.x).slice(-10); Store.saveCompany(co); }
   if (al && al.fid === fid) b.upAlias = null;
   // a holder's name answered "add it anyway": remembered once the statement is added (review 3, as the alias)
   const hd = b.upHolder, hco = hd && hd.fid === fid && S.companies[hd.cid];
@@ -432,16 +443,19 @@ function bankSayOk(b, file, st, x, newAcc, parsed){
     maybe ? "If this is not a bank statement (it looks like " + maybe + "), remove it." : ""].filter(Boolean).join(" ");
   let me = "";
   me = upSayAdd(b, file, {kind: "ok", tone: "ok", title: head + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + " · " + n + (n === 1 ? " line" : " lines") + " read.", text: more,
-    acts: [{label: "Open", primary: true, run: upSayOpen(b, st.id)}].concat(maybe ? [{label: "Remove this upload", run: () => upSayRemove(b, file, st.id, me)}] : []), sid: st.id});
+    acts: [{label: "Open", primary: true, run: upSayOpen(b, st.id)}].concat(maybe ? [{label: "Remove this upload", run: () => upSayRemove(b, file, st.id, me, made)}] : []), sid: st.id});
   return me;
 }
 // Remove this upload: exactly that statement's lines and fingerprints leave (deleteStatement, src/js/23: More › Restore a
 // deleted statement puts it back), nothing asked unless some of its lines were sent to Tally, nothing charged
-async function upSayRemove(b, file, sid, id){
+async function upSayRemove(b, file, sid, id, made){
   const c = upSayHere(b);
   if (!c){ toast("Open " + (b.upWho || "the client") + "’s Bank page to remove it."); return; }
   const gone = !(c.stmts || []).some(s => s.id === sid) || await deleteStatement(sid, "Removed after upload: not a bank statement");
   if (!gone) return;
+  // the "It is <account>" answer this upload taught is forgotten with it (an account it made stays: Restore needs it)
+  const mco = made && S.companies[made.cid], macc = mco && (mco.bankAccounts || []).find(a => a.id === made.acc);
+  if (macc && (macc.aliases || []).length){ macc.aliases = macc.aliases.filter(y => !(y.acct === made.x.acct && y.bank === made.x.bank)); Store.saveCompany(mco); }
   upSayAdd(b, file, {swap: id, kind: "removed", tone: "info", title: file.name + " was removed.", text: "Its lines are no longer in " + (b.upWho || "the client") + "’s bank lines. More › Restore a deleted statement puts it back.", acts: []});
 }
 function bankSayHeld(b, file, sid){

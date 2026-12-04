@@ -159,8 +159,10 @@ function bankAccIs(a, meta, last4, noAlias){
     const k = bk(bank), n = typeof BANK_NAMES === "object" && BANK_NAMES.find(z => bk(z[1]) === k || z[0].toLowerCase() === k || (k === "sbi" && z[0] === "SBIN"));
     return n ? n[0] : k;
   };
-  const p = code(a.bank, a.ifsc), q = code(meta.bank, meta.ifsc);
-  return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc) && !(p && q && p !== q);
+  // (the banks compared only when the statement's is sure: both IFSCs, or the name in its heading, statementMeta bankBy
+  // "head". A name guessed from a sheet's wrapped narration, "NEFT TO HDFC BANK LTD", never refuses: fix round 2)
+  const p = code(a.bank, a.ifsc), q = code(meta.bank, meta.ifsc), sure = meta.bankBy === "head" || (!!meta.ifsc && !!a.ifsc);
+  return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc) && !(sure && p && q && p !== q);
 }
 function bankAliasIs(x, meta, last4){
   const bk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");

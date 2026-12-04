@@ -207,7 +207,7 @@ export async function bankFromGrids(grids, o) {
     const top = grid.slice(0, hi).map(line), tail = body.filter((r) => !H.bankDate(r[cols.date])).map(line);
     rows = rows || read(got.map);
     if (!rows.length) continue;
-    return { meta: H.statementMeta(top.concat(tail)), rows, source: "sheet", cols: { kind: "bank", key: layoutKey(head), how, head, map: Object.assign({}, got.map) } };
+    return { meta: H.statementMeta(top, tail), rows, source: "sheet", cols: { kind: "bank", key: layoutKey(head), how, head, map: Object.assign({}, got.map) } };
   }
   throw Object.assign({ code: "bank_no_header" }, why ? { why } : {}, seen ? { head: seen.head } : {});
 }
