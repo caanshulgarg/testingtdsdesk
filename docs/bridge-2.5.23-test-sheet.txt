@@ -1,0 +1,38 @@
+FINCOM BRIDGE 2.5.23 - TEST SHEET (2.5.22's sheet, docs/bridge-2.5.22-test-sheet.txt, still applies; 2.5.23's change here)
+
+File:        FinComBridge-Setup-2.5.23.exe
+Fingerprint: SHA-256 833458b290d14a48910c4fec3b3c301e7d8c3555a4dfbe7bae05e2f87077234b (FinComBridge-Setup-2.5.23.exe, built 04-Dec-2026 03:04 UTC, POSTONLY=any, staging site; compare with the .sha256 file next to the setup); program FinComBridge-2.5.23.exe SHA-256 32a09473f583fc370ed7e27051dd42ced30f442412bef9ee5f7418bea0546950. A staging download only: its update list is NOT signed, so no bridge updates itself to it; not verified on a real Tally
+             The paper: docs/bridge-2.5.23-notes.md. Branch next-fix-post-readback.
+
+2.5.23 makes no new request of Tally: a day FinCom marks posted is read once despite the bridge's own 24-hour hold,
+with the same day read as always. The same rules as before: each request stopped at 2 s, one request at a time,
+postings first, never while someone is typing in Tally. Use the test company ZZ TEST with made-up entries only.
+Needs the cloud with migration 227 and the matching tally-ingest (the beat answer's "posted" mark).
+
+ 1. A slow day held, then posted on.
+    Check: make one day of ZZ TEST slow (a day with many made-up entries, so its list takes Tally over 2 s); let the
+    bridge read it. You should see in the bridge's log: "<day> stopped (over2s): this day only; asked again after 24
+    hours". Then make that day quick again (delete the extra made-up entries in Tally) and post one made-up entry dated
+    that day from FinCom. You should see: within a few minutes of leaving Tally alone, the log says "<day> is read once
+    for an entry posted on it"; the entry shows in FinCom; the bridge's period-upload.json no longer holds the day in
+    "retry".
+ 2. Once only.
+    Check: as in 1, but keep the day slow. You should see: one read of the day after the post (stopped at 2 s again:
+    "asked again after 24 hours"); no second read for the same post. Post another made-up entry on that day: one more
+    read, no more.
+ 3. The gates hold it, and it is not lost to them.
+    Check: as in 1, but type in Tally (a made-up voucher, not saved) from just before the post until about a minute
+    after it (FinCom names the posted day only once, at the beat after the post). You should see: nothing asked of Tally
+    while typing; the log says "<day> is kept to be read once for an entry posted on it, once Tally is left alone";
+    the read goes once Tally is left alone a minute (within 10 minutes of the post), once only, and the entry shows in
+    FinCom. Again, but keep typing for more than 10 minutes: the day is not read by the bridge then (it comes back when
+    FinCom's own hold is over). Again, and Pause from the tray while it waits: nothing asked; resumed, the day is not
+    read for that post (it comes back when FinCom's own hold is over).
+ 3a. At most once per 10 minutes.
+    Check: as in 2 (the day kept slow), post two made-up entries on that day a few minutes apart. You should see: one
+    read after the first post; the second post's hand-out refused ("Tally was slow for this day; FinCom tries it again
+    by itself"), nothing asked of Tally for it, and FinCom's count of tries for the day unchanged. A post more than 10
+    minutes after the first read: read once.
+ 4. No new request: with Tally open and idle, the bridge's log shows the same requests as 2.5.22; the one extra read per
+    post is FinComDayHeads for that day (and the entries FinCom lacks), each under its 2 s stop.
+ 5. An older cloud (no migration 227): no "posted" mark; the held day is refused (dayRetry) as in 2.5.22.

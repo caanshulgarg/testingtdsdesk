@@ -1,0 +1,50 @@
+package main
+
+// bridge 2.5.23 (next-fix-post-readback; the owner's "fix bridge hold" of 03-Dec-2026): the version. A day FinCom marks
+// "posted" is read once despite this bridge's own 24-hour hold (posted2523.go). No request is added or changed: the
+// allow-list's table and hash stay 2.5.21's (as 2.5.22 kept them); the decision and dated lines name 2.5.23 by the owner's
+// standing decision of 2026-10-06 (docs/tally-allowlist.md).
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestR2523Version(t *testing.T) {
+	if BridgeVersion != "2.5.23" || !newerVersion("2.5.23", "2.5.22") || newerVersion("2.5.22", "2.5.23") {
+		t.Fatalf("version %s", BridgeVersion)
+	}
+	for _, f := range []string{"../docs/bridge-2.5.23-test-sheet.txt", "../docs/bridge-2.5.23-notes.md"} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	al := readText("../docs/tally-allowlist.md")
+	if len(tallyAllowList) != r2521Requests {
+		t.Errorf("2.5.23 adds no request: %d on the allow-list, 2.5.21 had %d", len(tallyAllowList), r2521Requests)
+	}
+	if h := allowListHash(allowListRows()); h != r2522TableHash || !strings.Contains(al, "Table hash (SHA-256): "+r2522TableHash) {
+		t.Errorf("the allow-list table changed: %s", h)
+	}
+	if !strings.Contains(al, "(re-measured on 2026-12-03 for 2.5.23: nothing new to measure, no request added or changed") {
+		t.Error("no dated line for 2.5.23")
+	}
+	line := group(`(?m)^(First table: .*)$`, al, 1)
+	for _, w := range []string{"allowed for 2.5.23 by the owner's standing decision of 2026-10-06 (2.5.23: no request added or changed", "as for 2.5.22 by the owner's standing decision of 2026-10-06"} {
+		if !strings.Contains(line, w) {
+			t.Errorf("the decision line does not say %q", w)
+		}
+	}
+	sheet := readText("../docs/bridge-2.5.23-test-sheet.txt")
+	for _, w := range []string{"FinComBridge-Setup-2.5.23.exe", "ZZ TEST", "typing", "posted", "no new request", "2 s"} {
+		if !strings.Contains(sheet, w) {
+			t.Errorf("the 2.5.23 test sheet does not say %q", w)
+		}
+	}
+	notes := strings.Join(strings.Fields(readText("../docs/bridge-2.5.23-notes.md")), " ")
+	for _, w := range []string{`"posted":`, "No new request to Tally", "once", "24 hours", "migration 227", "dayRetry"} {
+		if !strings.Contains(notes, w) {
+			t.Errorf("the 2.5.23 notes do not say %q", w)
+		}
+	}
+}

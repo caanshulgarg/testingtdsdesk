@@ -89,4 +89,6 @@ def build(port, with221=False, with222=False, log=print):
       alter table tally_vouchers add column if not exists fincom_id text; alter table tally_vouchers add column if not exists deleted_at timestamptz;""")
     if with221 and os.path.exists(M221): run(M221)
     if with222 and os.path.exists(M222): run(M222)
+    # WITH_226=1 (next-fix-days-handout): migration 226 on top of 222, so a test built with 222 runs against 226's front paths
+    if with222 and os.environ.get("WITH_226") == "1": run(os.path.join(SQLDIR, "migration-226-front-days-wait.sql"))
     return st
