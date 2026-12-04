@@ -12,6 +12,10 @@ asks it) and every surface worded from it. Made-up data (tests/run_local_allow.p
      how, no Connect, no 6-digit code; paired and denied: the cause said once.
   T3 (9) the permission turned to denied while the page is open: the page's Allow line within 3 s.
   T4 (11) "prompt", the cloud hears the bridge: Allow is the one action (no top Check again beside it).
+  Review of round 5: T1 "prompt" on a public site is the leave whatever this browser knows (states 2), step 1's Download
+     only on its own line (causes low 1, states low 4), no "did not prove itself" without a key; T2 the This computer card
+     from Bridge.leaveOff alone, denied and "prompt", remembered x heard/silent30/no record (causes 1); T5 connectNow says
+     Bridge.BLOCKED (causes low 2); T6 the review bar's reason (causes low 3).
 LA4_LOOKS=new (default; T2-T4 in the first look); the legacy look runs apart, tests/run_local_allow_r4_legacy.py (each run under 10 minutes). LA4_SCENES=<regex> narrows T1.
 TDSDESK_SITE=../app/dist-test python3 run_local_allow_r4.py"""
 import os, re, sys, json, threading, functools, http.server
@@ -112,6 +116,7 @@ def run(br, look, extra):
         acts = E("(g) => [...document.querySelectorAll(g + ' .tsm-now-act button, ' + g + ' .tsm-now-act a')].filter((e) => e.offsetParent !== null).map((e) => e.textContent.trim())", G)
         dl = E("() => [...document.querySelectorAll('#app a, #app button')].filter((e) => /Download FinCom Bridge/.test(e.textContent) && e.offsetParent !== null).length")
         return {"hook": pg.get_attribute(G, "data-tsm-hook") if n(G) else None, "acts": acts, "dl": dl, "opt": n("#app [data-tsm-allow-opt]"),
+                "alt": E("() => [...document.querySelectorAll('#app [data-tsm-dl-alt] a, #app [data-tsm-dl-alt] button')].filter((e) => /Download FinCom Bridge/.test(e.textContent) && e.offsetParent !== null).length"),
                 "text": txt("#app [data-tsm-guide]") + " " + txt("#app [data-tsm-top]")}
     def panel():
         E("() => { const co = %s; S.coId = co.id; S.view = 'company'; S.tallyPanel = 1; render(); }" % ZC); pg.wait_for_timeout(900)
@@ -125,7 +130,9 @@ def run(br, look, extra):
                 name = "%s/%s/%s" % (perm, rec, cv)
                 if sel and not re.search(sel, name): continue
                 scene(devs(), perm, rec, pub)
-                want = perm == "denied" or (perm == "prompt" and rec != "none")
+                # review of round 5 (states 2): "prompt" on a public site is the browser's leave whatever this browser
+                # knows (nothing can be known until Allow is pressed): the page leads with Allow, so does every surface
+                want = perm != "granted"
                 pgw = page(); o = E(SURF); pt = panel()
                 bad = []
                 ok(o["leave"] == want, "T1 %s: Bridge.leaveOff() is %s (%s)" % (name, want, o["leave"]))
@@ -143,14 +150,18 @@ def run(br, look, extra):
                         if BAD.search(o[k]) or (o[k] and o[k] != "(read)" and not LEAVE.search(o[k])): bad.append((k, o[k]))
                     if BAD.search(pt) or len(re.findall("may not reach FinCom Bridge yet", pt)) > 1: bad.append(("panel", sorted(set(x.lower() for x in BAD.findall(pt))), pt[:300]))
                     if pgw["hook"] in ("blocked", "ask"):
-                        acts = [a for a in pgw["acts"] if not re.search("Download", a)]
-                        if len(acts) != 1 or (rec != "none" and pgw["dl"]): bad.append(("page step", pgw["acts"], pgw["dl"]))
+                        # (review of round 5, causes low 1, states low 4: one primary action, Allow or Check again; a Download
+                        # only on its own line under "If FinCom Bridge is not installed", and never when this browser knows it is)
+                        if len(pgw["acts"]) != 1 or any(re.search("Download", a) for a in pgw["acts"]) or (rec != "none" and pgw["dl"]) or pgw["dl"] != pgw["alt"]:
+                            bad.append(("page step", pgw["acts"], pgw["dl"], pgw["alt"]))
                     elif not pgw["opt"]: bad.append(("page: no Allow line", pgw["hook"], pgw["text"][:200]))
-                    if re.search(r"not running|not answering|Start FinCom|Bridge stopped|Install FinCom|Connect this computer|6-digit|Offline since", pgw["text"], re.I): bad.append(("page words", pgw["text"][:300]))
+                    if re.search(r"not running|not answering|Start FinCom|Bridge stopped|Install FinCom|Connect this computer|6-digit|Offline since|Chrome does not let FinCom reach", pgw["text"], re.I): bad.append(("page words", pgw["text"][:300]))
                 else:
                     said = [k for k, v in (("sign", json.dumps(o["sign"])), ("here", json.dumps(o["here"])), ("status", json.dumps(o["status"])), ("post", o["post"]), ("ensure", o["ensure"]), ("raw", o["raw"]), ("panel", pt)) if "may not reach FinCom Bridge yet" in v]
                     if said: bad.append(("the leave's words while not blocked", said))
                     if perm == "granted" and pgw["opt"]: bad.append(("page: Allow line while granted",))
+                # (review of round 5, states 2: a browser that never held a key: nothing "did not prove itself")
+                if rec != "paired" and re.search("did not prove", o["raw"]): bad.append(("raw: a false cause for a browser with no key", o["raw"]))
                 ok(not bad, "T1 %s: every surface gives one cause, one action (%s)" % (name, bad))
     if not extra:
         pg.close(); return
@@ -159,18 +170,38 @@ def run(br, look, extra):
     def support():
         E("() => { S.tallyMore = {support: true, page: true}; render(); }"); pg.wait_for_timeout(2000)
         return txt(sec), n(sec + " [data-bridge-allow-how]"), E("(s) => [...document.querySelectorAll(s + ' [data-act=bridgeConnect]')].filter((e) => e.offsetParent !== null).length", sec)
-    for rec in ("remembered", "kept", "none"):
-        for cv, devs in (("heard", heard), ("nocloud", lambda: [])):
-            scene(devs(), "denied", rec, False)
-            t, how, conn = support()
-            ok("may not reach FinCom Bridge yet" in t and how == 1 and conn == 0 and not re.search("6-digit|Start menu|FinCom cannot reach", t),
-               "T2 %s, denied, %s: This computer says the leave with Show me how, no Connect, no 6-digit code (how %d, connect %d: %s)" % (rec, cv, how, conn, t[-260:]))
+    # (review of round 5, causes 1: the This computer card decides from Bridge.leaveOff alone, whatever FinCom's cloud lists
+    # for a remembered bridge: never "Offline", "Turn it on" or "Connected" above the leave; "prompt" on a public site too)
+    for perm, pub in (("denied", False), ("prompt", True)):
+        for rec in ("remembered", "kept", "none"):
+            for cv, devs in (("heard", heard), ("silent30", lambda: silent(heard())), ("nocloud", lambda: [])):
+                scene(devs(), perm, rec, pub)
+                t, how, conn = support()
+                card = txt("#app [data-status-card]")
+                okc = not re.search(r"Offline|Turn it on|Connected|Tally open|Tally not open|Chrome does not let FinCom reach", card)
+                ok("may not reach FinCom Bridge yet" in t and how == 1 and conn == 0 and okc and not re.search("6-digit|Start menu|FinCom cannot reach|Chrome does not let FinCom reach", t),
+                   "T2 %s, %s, %s: This computer says the leave with Show me how, no Connect, no 6-digit code, no other state on the card (how %d, connect %d, card %s: %s)" % (rec, perm, cv, how, conn, card[:200], t[-260:]))
     for cv, devs in (("heard", heard), ("silent30", lambda: silent(heard())), ("nocloud", lambda: [])):
         scene(devs(), "denied", "paired", False)
         support()
         both = txt("#app [data-status-card]") + " " + txt(sec)
         k = len(re.findall("reach apps on this computer", both))
         ok(k == 1, "T2 paired, denied, %s: the support page says the cause once (%d: %s)" % (cv, k, both[:300]))
+    print("== T5. the support page's connect look words the leave as every other surface (Bridge.BLOCKED)")
+    for perm, pub in (("denied", False), ("prompt", True)):
+        for rec in ("remembered", "none"):
+            scene(heard(), perm, rec, pub)
+            r = E("async () => { const r = await FCTallyConnect.connectNow(); return [r.st, r.say, Bridge.BLOCKED]; }")
+            ok(r[1] == r[2], "T5 %s/%s: connectNow says Bridge.BLOCKED (%s)" % (perm, rec, r[:2]))
+    print("== T6. Check year in Tally's 'Why the check waits': the leave, not 'FinCom Bridge running'")
+    scene(heard(), "denied", "remembered", False)
+    E("""() => { const c = newCompany({name: "Made-up Review Co"}); S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {}; S.coId = c.id;
+      const e = newEntry("Manual entry"); Object.assign(e.x, {vendorName: "Made-up Vendor", invoiceNo: "MU/1", invoiceDate: "2026-09-02", taxable: 1000, total: 1000});
+      e.natureId = rules()[1].id; e.partyLedger = "Made-up Vendor"; e.expenseLedger = "Professional Charges"; S.data[c.id].entries[e.id] = e; window.__rvc = c.id; }""")
+    E("() => openCompany(window.__rvc).then(() => goStep('review', 'bills'))"); pg.wait_for_timeout(1500)
+    why = E("() => [...document.querySelectorAll('#app .actionbar [data-ab-why] > summary, #app .actionbar button[title]')].map((e) => e.title).join(' | ')")
+    ok("may not reach FinCom Bridge yet" in why and "FinCom Bridge running" not in why, "T6 the review bar says the browser's leave as the reason (%s)" % why[:300])
+    E("() => { delete S.companies[window.__rvc]; delete S.data[window.__rvc]; S.coId = null; S.view = 'home'; navHome('tally'); }")
     E("() => { S.tallyMore = {}; render(); }")
     print("== T3. the permission turned to denied while the page is open")
     scene(heard(), "granted", "remembered", False, pings={"9101": L.PING(9101, L.PC + "\\zara", "go-7")}, wait=4500)
