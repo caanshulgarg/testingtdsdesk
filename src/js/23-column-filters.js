@@ -677,10 +677,15 @@ function bankRowAct(a, id){
 // has). Suggested lines whose ledger Tally has (a NEW ledger's line is never one), of the rows given (the lines shown) or
 // of the statement's dates shown (bankRangeRows)
 function bankConfirmable(rows){ return (rows || bankRangeRows()).filter(r => r.state === "suggested" && exactLedger(r.ledger)); }
-function bankAcceptRows(rows){
+// rows: the lines to confirm (any copies: each is found again by its id in the statement's lines as they are now), or
+// none for every suggestion; only those still suggested with a Tally ledger are confirmed (fourth review M8: a colleague's
+// change that came in with the redraw held). prev: an Undo made in the same press (a ledger typed in a box), undone with it
+function bankAcceptRows(rows, prev){
   const b = B();
-  if (!rows || !rows.length) return;
-  b.undo = {what: "accept", label: "suggestions", n: rows.length, others: 0, snaps: rows.map(rowSnapshot), ruleKeys: [], oldRules: [], stickyPrev: [...b.sticky], selPrev: [...b.sel]};
+  const byId = new Map(b.rows.map(r => [r.id, r]));
+  rows = bankConfirmable(rows ? rows.map(r => byId.get(r.id)).filter(Boolean) : null);
+  if (!rows.length){ toast("Nothing to confirm now: these lines were changed meanwhile."); render(); return; }
+  b.undo = {what: "accept", label: "suggestions", n: rows.length, others: 0, snaps: rows.map(rowSnapshot), ruleKeys: [], oldRules: [], stickyPrev: [...b.sticky], selPrev: [...b.sel], prev: prev || null};
   // the person's own choice, as one line's tick (bankRowAct "accept"): a later rule run leaves it as it is (third review H4)
   rows.forEach(r => { r.ledger = exactLedger(r.ledger); r.state = "ready"; r.userSet = true; b.sticky.add(r.id); });
   b.undo.histPrev = learnRows(rows, "accepted");

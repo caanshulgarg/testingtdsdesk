@@ -29,7 +29,11 @@ ledger box with its suggestion, its ✓ and the "New" tag went out of view, reac
      the header's Confirm marks lines as the person's (a rule run leaves them); a focus view confirms only its lines; a
      question drawn in the new look's quiet bar shows; one suggestion's words; the Undo bar only on the lines' tab; Undo
      ticks again; Bank settings by keyboard; no statements: Statements underlined.
-TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647). NLS_ONLY=4 runs section 8 alone."""
+  9. the fourth review (c6b249d27): the compact table's New-ledger hint shows the name; its headings whole (Status a dot,
+     named); a drag stays inside the box while it goes on; the status dot announced; the header Confirm acts on the lines
+     as they are at the press (a colleague's change in) and says the true count; Undo reaches a ledger typed in the same
+     press; Confirm 16 px or more from Post; Undo puts back who decided; the classic bar says 'in these dates'.
+TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647). NLS_ONLY=4 runs section 8 alone, NLS_ONLY=5 section 9."""
 import os, re, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
@@ -565,6 +569,100 @@ def check_review4(br):
     ok(t == ["stmts"], "R4-L11: no statements: Statements underlined (%s)" % t)
     ctx.close()
 
+# 9. the fourth review of c6b249d27 (layout 1, 2, 6, 7; actions 8-12)
+HINT = r"""() => { const h = document.querySelector('#app tr[data-rid=r1] .nl-hint'); if (!h) return null; const cs = getComputedStyle(h); if (cs.display === 'none' || cs.visibility === 'hidden') return 'hidden';
+  const b = h.querySelector('b'), k = [...h.querySelectorAll('.nl-k')].map((e) => Math.round(e.clientWidth)); return {shown: Math.round(b.clientWidth), needs: b.scrollWidth, name: b.textContent, keys: k, hint: Math.round(h.getBoundingClientRect().width)}; }"""
+HEADS = r"""() => [...document.querySelectorAll('#app table.bk-table > thead th[data-k]')].map((th) => { const l = th.querySelector('.gfl'); if (!l) return null;
+  const t = th.getBoundingClientRect(), r = l.getBoundingClientRect(), f = th.querySelector('.colf'), fr = f && f.getBoundingClientRect();
+  const hidden = r.width <= 1 || getComputedStyle(l).visibility === 'hidden';
+  const sb = l.closest('button, .colh') || l, cut = l.scrollWidth > l.clientWidth + 1 || (sb !== l && sb.tagName === 'BUTTON' && sb.scrollWidth > sb.clientWidth + 1);
+  return {k: th.dataset.k, label: l.textContent, hidden, named: (th.getAttribute('title') || '') + '|' + (f ? f.getAttribute('aria-label') : ''),
+    ok: hidden || (!cut && r.right <= t.right + 1 && r.left >= t.left - 1 && (!fr || !fr.width || r.right <= fr.left + 1)),
+    at: Math.round(r.left) + '..' + Math.round(r.right) + ' th ..' + Math.round(t.right) + ' funnel ' + (fr ? Math.round(fr.left) : '-')}; }).filter(Boolean)"""
+def check_review5(br):
+    # 1: the compact table (1,000 and 1,100 px, nothing kept): the New-ledger hint shows the suggested ledger's name (at least
+    # about 60 px of it, or the whole name), not only "New ledger: · group"
+    for w in (1000, 1100):
+        ctx, pg = nl_page(br, w, 800, setup=SETUP); E = pg.evaluate
+        E("() => { const e = document.querySelector('#app tr[data-rid=r1] [data-bled]'); e.scrollIntoView({block: 'center', inline: 'nearest'}); e.focus(); }"); pg.wait_for_timeout(300)
+        E("() => acClose()"); pg.wait_for_timeout(200)
+        h = E(HINT)
+        tight = E("() => document.querySelector('#app table.bk-table').classList.contains('lt-tight')")
+        ok(isinstance(h, dict) and h["needs"] > 0 and h["shown"] >= min(60, h["needs"] - 1), "R5-1 %d (compact %s): the New-ledger hint shows the suggested name (%s)" % (w, tight, h))
+        # 2: the headings in the compact table: none cut or under its funnel; one shown as a dot only keeps its name
+        hd = E(HEADS)
+        badh = [x for x in hd if not x["ok"]]
+        st = [x for x in hd if x["k"] == "st"]; vt = [x for x in hd if x["k"] == "vt"]
+        ok(tight and not badh and st and vt and not vt[0]["hidden"] and (not st[0]["hidden"] or "Status" in st[0]["named"]),
+           "R5-2 %d: compact headings whole, not under their funnels; Type reads whole; Status named (%s; st %s; vt %s)" % (w, [(x["k"], x["label"], x["at"]) for x in badh], st, vt))
+        # 7: the status dot is announced: its words on an element with a role that takes a name
+        rl = E("() => { const t = document.querySelector('#app tr[data-rid=r0] td.bs-st .tag'); return t && [t.getAttribute('role'), t.getAttribute('aria-label')]; }")
+        ok(rl and rl[0] == "img" and rl[1], "R5-7 %d: the status dot has role=img and its words (%s)" % (w, rl))
+        if w == 1100: shot(pg, "r5-compact-1100")
+        ctx.close()
+    # 6: a drag in a wide window: the table never runs past its box while the drag goes on
+    # (first the date dragged wide and let go: Particulars at its floor, the room is in the other columns)
+    ctx, pg = nl_page(br, 1920, 1000, setup=SETUP); E = pg.evaluate
+    drag(pg, "date", 300, "bank:nl")
+    g = pg.locator('#app table.bk-table thead th[data-k="led"] .lt-rz').bounding_box(); x, y = g["x"] + g["width"] / 2, g["y"] + g["height"] / 2
+    pg.mouse.move(x, y); pg.mouse.down(); worst = 0
+    for dx in (100, 200, 300, 400, 500):
+        pg.mouse.move(x + dx, y, steps=3); pg.wait_for_timeout(60)
+        c = E(COLS); worst = max(worst, c["sw"] - c["cw"])
+    during = E("() => Math.round(document.querySelector('#app thead th[data-k=\"led\"]').getBoundingClientRect().width)")
+    pg.mouse.up(); pg.wait_for_timeout(600)
+    after = E(COLS)
+    ok(worst <= 1 and abs(after["led"] - during) <= 2 and after["sw"] <= after["cw"] + 1, "R5-6 1920: dragging Ledger wide, the table stays inside its box during the drag (worst %d px over), %d px at its end, %d after" % (worst, during, after["led"]))
+    ctx.close()
+    # 8: a colleague's change comes in and the redraw is held (a scroll): the header Confirm acts on the lines as they are at the
+    # press (a line a colleague posted stays posted) and says the true count
+    ctx, pg = nl_page(br, 1500, 940, setup=SETUP); E = pg.evaluate
+    lab = E(CONF)
+    E("""() => { const old = S.bank; window.__oldRows = old.rows;
+      S.bank = Object.assign({}, old, {rows: old.rows.map((r) => Object.assign({}, r)), sel: new Set(), sticky: new Set(), hist: {rows: {}}, undo: null});
+      const r0 = S.bank.rows.find((x) => x.id === 'r0'); r0.state = 'sent'; r0.tally = {guid: 'colleague-guid', at: new Date().toISOString()}; }""")
+    want = E("() => B().rows.filter((r) => r.state === 'suggested' && exactLedger(r.ledger)).length")
+    ready0 = E("() => B().rows.filter((r) => r.state === 'ready').length")
+    E("() => document.querySelector('[data-nl-confirm-all]').click()"); pg.wait_for_timeout(600)
+    res = E("""() => { const b = B(), r0 = b.rows.find((x) => x.id === 'r0'); return {r0: [r0.state, !!(r0.tally && r0.tally.guid)], ready: b.rows.filter((r) => r.state === 'ready').length,
+      sug: b.rows.filter((r) => r.state === 'suggested' && exactLedger(r.ledger)).length, n: b.undo && b.undo.n, hist: Object.keys(b.hist.rows || {}).length,
+      snack: (document.querySelector('.bs-bankbar .bk-snack') || {}).textContent || null, oldReady: window.__oldRows.filter((r) => r.state === 'ready').length}; }""")
+    ok(res["r0"] == ["sent", True] and res["ready"] - ready0 == want and res["sug"] == 0 and res["n"] == want and bool(res["snack"]) and res["snack"].startswith("%d entr" % want),
+       "R5-8: label '%s' at the press, a colleague's change in: %d confirmed in the lines as they are, the posted line stays posted, the snack says so (%s)" % (lab and lab[0], want, res))
+    ctx.close()
+    # 9: words typed in a line's ledger box, then the header Confirm pressed: the snack's Undo undoes both, the ledger typed too
+    SETR = SETUP.replace("render(); }", "S.bank.ledgers.list.push({name: 'Staff Welfare', group: 'Indirect Expenses'}); render(); }")
+    ctx, pg = nl_page(br, 1500, 940, setup=SETR); E = pg.evaluate
+    before = E("() => JSON.stringify(B().rows.map((r) => [r.id, r.state, r.ledger, !!r.userSet]))"); rules0 = E("() => B().rules.length")
+    box = pg.locator('#app [data-bled="r0"]'); box.click(); pg.wait_for_timeout(150); box.fill("Staff Welfare"); pg.wait_for_timeout(150); E("() => acClose()"); pg.wait_for_timeout(100)
+    pg.click("[data-nl-confirm-all]"); pg.wait_for_timeout(600)
+    mid = E("() => B().rows.find((x) => x.id === 'r0').ledger")
+    pg.click(".bs-bankbar .bk-snack button:has-text('Undo')"); pg.wait_for_timeout(500)
+    now = E("() => JSON.stringify(B().rows.map((r) => [r.id, r.state, r.ledger, !!r.userSet]))"); rules1 = E("() => B().rules.length")
+    ok(mid == "Staff Welfare" and now == before and rules1 == rules0, "R5-9: ledger typed then the header Confirm: Undo puts every line back, the typed ledger and its rule too (mid %s; same %s; rules %d -> %d)" % (mid, now == before, rules0, rules1))
+    ctx.close()
+    # 10: Confirm and Post apart (a press aimed at Post does not land on Confirm)
+    ctx, pg = nl_page(br, 1500, 940, setup=SETUP); E = pg.evaluate
+    gap = E("() => { const c = document.querySelector('[data-nl-confirm-all]').getBoundingClientRect(), p = document.querySelector('[data-bank-post]').getBoundingClientRect(); return Math.round(p.left - c.right); }")
+    ok(gap >= 16, "R5-10: %d px between Confirm and Post (16 or more)" % gap)
+    # 11: Undo of the header Confirm puts back who decided and when, as they were
+    d0 = E("() => JSON.stringify(B().rows.filter((r) => r.state === 'suggested').map((r) => [r.id, r.decidedAt === undefined ? null : r.decidedAt, r.decidedBy === undefined ? null : r.decidedBy]))")
+    pg.click("[data-nl-confirm-all]"); pg.wait_for_timeout(500)
+    dm = E("() => B().rows.filter((r) => r.decidedAt).length")
+    pg.click(".bs-bankbar .bk-snack button:has-text('Undo')"); pg.wait_for_timeout(500)
+    d1 = E("(ids) => JSON.stringify(JSON.parse(ids).map(([id]) => { const r = B().rows.find((x) => x.id === id); return [id, r.decidedAt === undefined ? null : r.decidedAt, r.decidedBy === undefined ? null : r.decidedBy]; }))", d0)
+    ok(dm > 0 and d1 == d0, "R5-11: Undo of Confirm puts decidedAt / decidedBy back (%d set by the Confirm; after Undo %s)" % (dm, d1[:120]))
+    ctx.close()
+    # 12: the classic look with dates chosen: the bar's Confirm says it is for these dates, and confirms that many
+    ctx, pg = classic_page(br, 1500, 940); E = pg.evaluate
+    E("() => { const b = B(); b.from = '2026-10-01'; b.to = '2026-10-05'; render(); }"); pg.wait_for_timeout(500)
+    t = E("() => { const e = [...document.querySelectorAll('.bs-bankbar button')].find((x) => /^Confirm/.test(x.textContent)); return e ? e.textContent : null; }")
+    n0 = E(SUG)
+    m = re.search(r"(\d+)", t or "")
+    if t: pg.locator(".bs-bankbar button", has_text="Confirm").first.click(); pg.wait_for_timeout(500)
+    ok(bool(t) and "these dates" in t and bool(m) and n0 - E(SUG) == int(m.group(1)), "R5-12 classic, dates chosen: '%s' confirms %d" % (t, n0 - E(SUG)))
+    ctx.close()
+
 def shot(pg, name):
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, name + ".png"))
 
@@ -572,6 +670,8 @@ with sync_playwright() as p:
     br = p.chromium.launch()
     if os.environ.get("NLS_ONLY") == "4":   # the third review's checks alone
         check_review4(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
+    if os.environ.get("NLS_ONLY") == "5":   # the fourth review's checks alone
+        check_review5(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
     for (w, h) in ((1500, 940), (1440, 900), (1366, 768)):
         # no widths kept
         ctx, pg = start(br, w, h, True)
@@ -601,6 +701,7 @@ with sync_playwright() as p:
     check_review2(br)
     check_review3(br)
     check_review4(br)
+    check_review5(br)
     # the classic look as before: with widths kept the table is as wide as they add up (sideways scroll in its box)
     c2, p2 = start(br, 1366, 768, False, colw={"pick": 30, "date": 114, "narr": 600, "wd": 100, "dep": 100, "bal": 104, "st": 102, "led": 200, "vt": 92, "ac": 104})
     wr = p2.evaluate(WRAP)

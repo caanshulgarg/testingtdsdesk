@@ -211,6 +211,9 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.bs-st .tag { display: inline-block; width: 10px; height: 10px; min-width: 0; padding: 0; border-radius: 50%;
     font-size: 0; background: currentColor; vertical-align: middle; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt { position: relative; }
+  /* (fourth review M2) the Status column a dot: its heading's word unseen (a screen reader still reads it, and its funnel
+     says "Filter Status"), never cut under the funnel */
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.bs-st .gfl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt .vt-code { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 1px solid var(--border, var(--rule));
     border-radius: 6px; font-size: 12.5px; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt select.bs-vt { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
@@ -220,6 +223,10 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   html.nl #app .bk-smart table.bk-table.lt-scroll:not(.cards):not(.lt-nopin) :is(td, th).vt { right: var(--lt-r-vt, 0); }
   html.nl #app .bk-smart table.bk-table.lt-scroll:not(.cards):not(.lt-nopin) :is(td, th).ac { right: var(--lt-r-ac, 0); }
   html.nl #app .bk-smart table.bk-table.lt-scroll:not(.cards):not(.lt-nopin) > thead th:is(.lg, .vt, .ac) { z-index: 5; }
+  /* (fourth review M1) the New-ledger hint short of room: the group gives way first, then the name, never below about
+     ten letters of it */
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint b { min-width: 9.5ch; }
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint b + .nl-k { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
   /* Group by party (third review: at 1,000 to 1,100 px its ledger boxes and Apply ran off the box's right, the classic
      table's 1,060 px floor): as wide as its box down to 720 px, the party taking what is left (the entries' count narrower) */
@@ -236,6 +243,8 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   /* Confirm … suggestions in the statement's row, beside Post; the row of tabs and filters wraps to a second line when it
      must (never a sideways scroll of the page) */
   html.nl #app .bk-space .bk-actions [data-nl-confirm-all] { flex: none; white-space: nowrap; }
+  /* (fourth review L10) well apart from Post: a press aimed at Post never lands on it */
+  html.nl #app .bk-space .bk-actions [data-nl-confirm-all] + * { margin-left: 10px; }
   /* the quick chips keep room for one or two of them (they scroll sideways in their own box beyond that) */
   html.nl.bk-spacious #app .bk-space .bs-line > .bs-chips { min-width: 110px; }
 }

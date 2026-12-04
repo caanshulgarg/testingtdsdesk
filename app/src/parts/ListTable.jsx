@@ -170,11 +170,21 @@ function startFitResize(ev, name, k, fit) {
   if (table) table.querySelectorAll(":scope > thead > tr > th[data-k]").forEach((h) => { const hk = h.dataset.k, hw = h.getBoundingClientRect().width; if (!hw || hk === k) return;
     free += Math.max(0, hw - (hk === fit.flex ? fl : (fit.cols[hk] || [0, MIN_W])[1])); });
   const cap = w0 + Math.floor(free);
+  // (fourth review L6) while the drag goes on, the room Particulars cannot give is taken from the other columns above their
+  // floors (as the drawing after it does), so the table never runs past its box
+  const others = [];
+  let ptFree = 0;
+  if (table) table.querySelectorAll(":scope > thead > tr > th[data-k]").forEach((h) => { const hk = h.dataset.k, hw = h.getBoundingClientRect().width; if (!hw || hk === k) return;
+    if (hk === fit.flex) ptFree = Math.max(0, hw - fl); else others.push([h, Math.round(hw), Math.max(0, Math.round(hw - (fit.cols[hk] || [0, MIN_W])[1])), h.style.width]); });
+  const squeeze = (grow) => { let need = Math.max(0, grow - ptFree);
+    for (let i = others.length - 1; i >= 0; i--) { const [h, hw, can] = others[i], take = Math.min(can, need); need -= take; h.style.width = hw - take + "px"; } };
   let moved = false, nw = w0;
-  const move = (e) => { if (!moved && Math.abs(e.clientX - x0) < 3) return; moved = true; nw = Math.min(cap, Math.max(MIN_W, (fit.cols[k] || [0, MIN_W])[1], Math.round(w0 + e.clientX - x0))); th.style.width = nw + "px"; };
+  const move = (e) => { if (!moved && Math.abs(e.clientX - x0) < 3) return; moved = true; nw = Math.min(cap, Math.max(MIN_W, (fit.cols[k] || [0, MIN_W])[1], Math.round(w0 + e.clientX - x0))); th.style.width = nw + "px"; squeeze(nw - w0); };
   const up = () => {
     window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
     document.documentElement.classList.remove("lt-resizing");
+    // the widths as the page last drew them, so its next drawing sets every one it changes
+    others.forEach(([h, , , s0]) => { h.style.width = s0; });
     if (moved) { const kept = { ...fitKept(name, fit) }; delete kept[fit.flex]; kept[k] = nw; kept._ = 1; kept._last = k; keepWidths(fit.key, kept); render(); }
   };
   document.documentElement.classList.add("lt-resizing");

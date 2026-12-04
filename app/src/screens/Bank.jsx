@@ -163,7 +163,7 @@ function bankCols(b, rows, nSel) {
     { k: "dep", role: "amount", label: "Deposit", cls: "n", filter: <ColFunnel t="bank" k="dep" label="Deposit" />, v: (r) => num(r.credit) || null, sum: (r) => num(r.credit), cell: (r) => <>{bkAmt(r.credit)}{r.credit ? flag(r) : null}</> },
     { k: "bal", role: "amount", label: "Balance", cls: "n bal", sum: false, filter: <HeadFilter k="bal" label="Balance" />, v: (r) => (r.balance === null || r.balance === undefined || r.balance === "" ? null : num(r.balance)),
       cell: (r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance)))) },
-    { k: "st", role: "status", label: "Status", cls: "bs-st", filter: <HeadFilter k="st" label="Status" />, v: (r) => bstOf(r)[1], cell: (r) => { const w = bstOf(r); return newLook() ? <span className={"tag " + w[0]} title={w[1]} data-words={w[1].split(" · ")[0]} aria-label={w[1]}>{w[1].split(" · ")[0]}</span> : <span className={"tag " + w[0]}>{w[1]}</span>; } },
+    { k: "st", role: "status", label: "Status", cls: "bs-st", filter: <HeadFilter k="st" label="Status" />, v: (r) => bstOf(r)[1], cell: (r) => { const w = bstOf(r); return newLook() ? <span className={"tag " + w[0]} title={w[1]} data-words={w[1].split(" · ")[0]} role="img" aria-label={w[1]}>{w[1].split(" · ")[0]}</span> : <span className={"tag " + w[0]}>{w[1]}</span>; } },
     { k: "led", label: "Ledger", cls: "lg", filter: <ColFunnel t="bank" k="led" label="Ledger" />, v: (r) => r.ledger || "", cell: (r) => <RowLedger r={r} /> },
     // the voucher type the line goes to Tally as (set by the ledger: Contra for a bank or cash ledger); changeable while open
     { k: "vt", label: "Type", cls: "vt", filter: <HeadFilter k="vt" label="Type" />, v: (r) => vtypeOf(r), cell: (r) => ["attention", "suggested", "ready"].includes(r.state)
@@ -278,8 +278,11 @@ function bankFit0(rows) {
   // the total under the column read whole too, however large (third review: 136 px cut a total in the crores)
   const m = (k, extra) => Math.max(moneyW(amt(k), false, extra), moneyW([tot(k)], true, 0, 220));
   const wd = m("debit", 18), dep = m("credit", 18), bal = moneyW(rows.map((r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance))))).filter(Boolean), false, 0);
+  // Particulars: 200 / 160 / 120 px by the box's width, falling to 120 px (fit.min) before anything is drawn short (with
+  // amounts in the crores at 1,200 to 1,440 px it is 120 to 150 px: nothing cut). The tight widths (the third number):
+  // the Type heading and its funnel read whole at 68 px (fourth review M2); Status a dot, its heading's word unseen
   return { flex: "narr", key: BANK_FIT_KEY, floor: (bw) => (bw >= 1180 ? 200 : bw >= 1050 ? 160 : 120), min: 120, wide: ["led", "vt"], right: ["led", "vt", "ac"],
-    cols: { pick: [30, 30], date: [110, 106, 92], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 58], ac: [104, 104] } };
+    cols: { pick: [30, 30], date: [110, 106, 92], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 68], ac: [104, 104] } };
 }
 
 function Table({ tab, all }) {
@@ -488,12 +491,17 @@ function confirmOf(b, shown, fOn) {
   return { limited, focus, rows: bankConfirmable(limited ? shown.filter((r) => !bsh || bsh.has(r.id)) : null) };
 }
 
+// (fourth review M8) worked out again at the press, from the lines as they are then (a colleague's change may have come in
+// with the redraw held): only the lines still suggested are confirmed, and the snack says how many. (L9) a ledger typed in a
+// line's box is set as the press takes the focus from it: that change and the Confirm are undone together
+let downUndo;
 function ConfirmAll({ c }) {
   const n = c.rows.length;
   if (!n) return null;
   const words = c.focus ? "Confirm " + n + " shown" : c.limited ? "Confirm " + n + " matching" : n === 1 ? "Confirm 1 suggestion" : "Confirm all " + n + " suggestions";
   return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.focus ? "Confirm the suggested ledger of the lines shown" : c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
-    onClick={() => bankAcceptRows(c.rows)}>{words}</button>;
+    onPointerDown={() => { downUndo = B().undo || null; }}
+    onClick={() => { const u = B().undo, prev = downUndo !== undefined && u && u !== downUndo ? u : null; downUndo = undefined; bankAcceptRows(c.limited ? c.rows : null, prev); }}>{words}</button>;
 }
 
 export function BankPage() {
@@ -689,7 +697,7 @@ export function BankBar() {
       {tc.gone > 0 && !noLed && <span className="bk-stat" data-bank-gone=""><b>{tc.gone}</b> no longer in Tally <button className="linkbtn" onClick={() => bankRepostGone()}>post them again</button></span>}
       {noLed && <span className="bk-stat bad" data-bank-noledger="">{whyLed + " "}<button className="linkbtn" onClick={chooseLed}>{/guessed/.test(whyLed) ? "Confirm the ledger" : "Choose the ledger"}</button></span>}</>;
     right = <>
-      {nConf > 0 && !newLook() && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>Confirm all suggestions ({nConf})</button>}
+      {nConf > 0 && !newLook() && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>{b.from || b.to ? "Confirm " + nConf + " in these dates" : bankRangeOn() ? "Confirm " + nConf + " matching" : "Confirm all suggestions (" + nConf + ")"}</button>}
       {canPostTally(CO()) && postThroughWords(CO()) && <span className="note" data-post-through="">{postThroughWords(CO())}</span>}
       {/* Post to Tally / Create Tally file: in the page's header line (spacious layout, 01-Nov-2026) */}
     </>;

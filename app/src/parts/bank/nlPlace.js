@@ -14,6 +14,18 @@ export function nlPlace(tr) {
   const right = td.getBoundingClientRect().left - 4;
   let w = right - bal.getBoundingClientRect().left - 4;
   if (w < 200 && dep) w = right - dep.getBoundingClientRect().left - 4;
+  // (fourth review M1) the new look's compact table (.lt-tight: Status a dot of 30 px) or one that scrolls sideways: from
+  // the first column after Particulars, never over the frozen columns or past the box's left, so the name can be read
+  const tb = td.closest("table");
+  if (w < 260 && tb && /\blt-(tight|scroll)\b/.test(tb.className)) {
+    const pt = tr.querySelector("td.pt"), nx = pt && pt.nextElementSibling, wb = tr.closest(".bk-tablewrap");
+    if (nx && nx !== td) {
+      let L = nx.getBoundingClientRect().left;
+      tr.querySelectorAll("td[data-frz]").forEach((f) => { L = Math.max(L, f.getBoundingClientRect().right); });
+      if (wb) L = Math.max(L, wb.getBoundingClientRect().left);
+      w = Math.max(w, right - L - 4);
+    }
+  }
   h.style.maxWidth = Math.max(80, Math.floor(w)) + "px";
   shown = h;
   nlFit(h);
