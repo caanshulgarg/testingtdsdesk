@@ -636,9 +636,10 @@ run_fs_stock_tally_ui.py              240  TDSDESK_SITE=../app/dist-test
 # Tally company ("<name> 01 Apr 2018") offers the client of its name, and Client setup chooses the client's Tally company
 run_bank_icici_detailed.py            120  TDSDESK_SITE=../app/dist-test
 run_tally_split_choice.py             180  TDSDESK_SITE=../app/dist-test
+# next-fix-upload-say (04-Dec-2026): Bank > Upload statement always answers, one card per file that stays (made-up files)
+run_upload_say.py                     900  TDSDESK_SITE=../app/dist-test
 run_bank_dec_heal.py                  120  TDSDESK_SITE=../app/dist-test
 run_bank_deleted_reupload.py          150  TDSDESK_SITE=../app/dist-test
-run_upload_say.py                     900  TDSDESK_SITE=../app/dist-test
 # next-tally-simple (02-Nov-2026): the simple Tally page (the guided box, the strip, the one table, filters, no computer names,
 # For support) and migration 138 (opening balances: same / differ / do not balance; Use Tally's, Keep FinCom's)
 run_tally_simple.py                   420  TDSDESK_SITE=../app/dist-test
