@@ -259,10 +259,11 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   ok(fine.render_ms === "1238" && fine.style_ms === "0" && fine.script_ms === "12" && fine.other_ms === "11149" && fine.invoker === "TimerHandler:setTimeout", "the frame's figures and a code-name invoker kept (" + JSON.stringify(fine) + ")");
   ["DIV.onclick", "IDBRequest.onsuccess", "Response.json.then"].forEach((v) => ok(t({ invoker: v }).invoker === v, "invoker " + v + " kept"));
   ["IFRAME[src=/review/client/c000115838/books].onload", "IFRAMEsrcreviewclientc000115838books.onload", "https://staging.fincom.live/review/legacy.js", "DIV#zz-ALPHA.onclick",
-   "ALPHA TRADERS", "a.b", "TimerHandler:setTimeout:x:y:z", "Bill.c000115838"].forEach((v) => ok(!t({ invoker: v }).invoker, "invoker " + v.slice(0, 50) + ": dropped (" + JSON.stringify(t({ invoker: v }).invoker) + ")"));
+   "ALPHA TRADERS", "a.b", "TimerHandler:setTimeout:x:y:z", "Bill.c000115838", "AlphaTraders.onclick", "ZzBillRow.onclick"].forEach((v) => ok(!t({ invoker: v }).invoker, "invoker " + v.slice(0, 50) + ": dropped (" + JSON.stringify(t({ invoker: v }).invoker) + ")"));
   ok(!t({ render_ms: "12 ms", other_ms: "-1", script_ms: "1e3" }).render_ms && !t({ other_ms: "-1" }).other_ms && !t({ script_ms: "1e3" }).script_ms, "figures of another shape: dropped");
   // next-fix-block2s: the synchronous waits, forced layout, the scripts listed, the longest's time and place, the app's own
   // time, the verdict and the code names of what the app did not put on the page; anything of another shape dropped
+  ok(t({ top_in: "sentry" }).top_in === "sentry" && !t({ top_in: "index-DZTJppTC.js" }).top_in && !t({ top_in: "AlphaTraders" }).top_in, "top_in: the one word sentry only (review low 4)");
   const nb = t({ pause_ms: "2006", layout_ms: "3", scripts: "1", top_ms: "2047", pos: "243597", own_ms: "41", cause: "pause", foreign: "data-lt-,grammarly-", foreign_other: "2" });
   ok(nb.pause_ms === "2006" && nb.layout_ms === "3" && nb.scripts === "1" && nb.top_ms === "2047" && nb.pos === "243597" && nb.own_ms === "41" && nb.cause === "pause" && nb.foreign === "data-lt-,grammarly-" && nb.foreign_other === "2", "the new frame figures kept (" + JSON.stringify(nb) + ")");
   const nbad = t({ pause_ms: "2 s", scripts: "1000", cause: "ALPHA", foreign: "data-x=ALPHA TRADERS", own_ms: "-4", pos: "1e5" });

@@ -50,5 +50,13 @@ const fl = foreignOf({ documentElement: el(Array.from({ length: 30 }, (_, i) => 
 ok(!fl.foreign && fl.foreign_other === "30", "long unknown names: only counted (" + JSON.stringify(fl) + ")");
 ok(JSON.stringify(foreignOf({ documentElement: el(["lang", "data-trial", "style"]), body: el(["class"]) })) === "{}", "only the app's own attributes: nothing sent");
 
+console.log("4. (review of 07f485ee4) a page's own element name kept in its case is no invoker; the Sentry wrapper said so");
+ok(inv("AlphaTraders.onclick") === "" && inv("ZzBillRow:onclick") === "" && inv("Bill.c") === "", "an invoker whose first part is not a browser's name: not sent (" + inv("AlphaTraders.onclick") + ")");
+ok(inv("H2.onclick") === "H2.onclick" && inv("Window.requestIdleCallback") === "Window.requestIdleCallback", "a tag with a digit, Window: kept");
+const sw = frameTags([{ startTime: 0, duration: 2300, scripts: [{ startTime: 0, duration: 2290, sourceURL: "https://staging.fincom.live/review/assets/sentry-C95xIUH-.js?x=1", sourceCharPosition: 1200, invoker: "BUTTON.onclick", invokerType: "event-listener" }] }]);
+ok(sw.top_in === "sentry" && sw.pos === "1200", "the longest script in the Sentry chunk (a FinCom handler inside its wrapper): top_in sentry (" + JSON.stringify(sw) + ")");
+const own = frameTags([{ startTime: 0, duration: 2300, scripts: [{ startTime: 0, duration: 2290, sourceURL: "https://staging.fincom.live/review/assets/index-DZTJppTC.js", sourceCharPosition: 1200 }] }]);
+ok(!("top_in" in own), "the app's own file: no top_in (" + JSON.stringify(own) + ")");
+
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);

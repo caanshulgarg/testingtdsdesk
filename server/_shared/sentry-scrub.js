@@ -24,6 +24,18 @@ export const SENTRY_ENVIRONMENT = "staging";
 export const FOREIGN_MARKS = ["data-gr-", "data-new-gr-", "data-gramm", "grammarly-", "data-lt-", "data-darkreader-", "cz-shortcut-listen",
   "data-lastpass-", "data-dashlane-", "data-1p-", "data-bitwarden-", "bitwarden-", "data-kantu", "data-qb-", "__gcrweb", "data-ms-editor",
   "data-keeper-", "data-np-", "data-honey-", "data-adblock", "loom-"];
+// next-fix-block2s (review of 07f485ee4, low 1): what started a long script (Long Animation Frames' invoker, tag "invoker"):
+// kept only when its first part is one of these browser names (an element's tag in capitals, a timer, a request, a
+// window or document), so a page's own element name kept in its case ("AlphaTraders.onclick") can never pass
+export const INVOKER_HEADS = ["TimerHandler", "FrameRequestCallback", "IdleRequestCallback", "Window", "Document", "MessagePort", "IDBRequest",
+  "IDBOpenDBRequest", "IDBTransaction", "IDBDatabase", "XMLHttpRequest", "FileReader", "WebSocket", "Worker", "BroadcastChannel", "MediaQueryList",
+  "Response", "Promise", "ResizeObserver", "MutationObserver", "IntersectionObserver", "PerformanceObserver", "EventSource", "AbortSignal",
+  "FontFaceSet", "Notification", "ServiceWorkerContainer", "HTMLElement", "Element", "Image",
+  "A", "ABBR", "ARTICLE", "ASIDE", "AUDIO", "B", "BODY", "BUTTON", "CANVAS", "DD", "DETAILS", "DIALOG", "DIV", "DL", "DT", "EM", "FIELDSET", "FOOTER",
+  "FORM", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HTML", "I", "IFRAME", "IMG", "INPUT", "LABEL", "LI", "LINK", "MAIN", "MENU", "NAV", "OL",
+  "OPTION", "P", "PRE", "SCRIPT", "SECTION", "SELECT", "SMALL", "SPAN", "STRONG", "SUMMARY", "SVG", "TABLE", "TBODY", "TD", "TEXTAREA", "TH",
+  "THEAD", "TR", "UL", "VIDEO"];
+export const invokerOk = (v) => typeof v === "string" && /^[A-Z][A-Za-z0-9]*(?:[.:][A-Za-z]+){1,3}$/.test(v) && INVOKER_HEADS.includes(v.split(/[.:]/)[0]);
 
 // ---- the words of an error. Each word is kept only when it is a known word of error messages, a short number, a known
 // acronym or product name, an error class name, or a code name (camelCase, snake_case, a.b.c). Anything else - names,
@@ -265,7 +277,7 @@ const TAGS = {
   style_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   script_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   other_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
-  invoker: (v) => (/^[A-Z][A-Za-z]*(?:[.:][A-Za-z]+){1,3}$/.test(v) ? v : undefined),   // a code name only, never an address
+  invoker: (v) => (invokerOk(v) ? v : undefined),   // a browser's code name only (INVOKER_HEADS), never an address or a page's own name
   // next-fix-block2s (FINCOM-APP-STAGING-K): the frame's synchronous waits inside scripts (pauseDuration) and forced layout,
   // in ms; how many scripts it listed; the longest one's own ms and character in its file; the app's own ms in it
   // (FinComNav.go's callback); a verdict, one of four words; the code names of what the app did not put on <html>/<body>
@@ -276,6 +288,9 @@ const TAGS = {
   pos: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   own_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   cause: (v) => (/^(pause|unlisted|script|render)$/.test(v) ? v : undefined),
+  // (review low 4) the longest script was the Sentry chunk's wrapper round a handler added after it loaded (the time is
+  // the handler's, inside the wrapper): one fixed word
+  top_in: (v) => (v === "sentry" ? v : undefined),
   // (review M1) entries of FOREIGN_MARKS only, at most 6; the rest only counted
   foreign: (v) => { const l = v.split(","); return l.length <= 6 && l.every((x) => FOREIGN_MARKS.includes(x)) ? v : undefined; },
   foreign_other: (v) => (/^[0-9]{1,3}$/.test(v) ? v : undefined),

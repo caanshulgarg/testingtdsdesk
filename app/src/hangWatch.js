@@ -33,10 +33,11 @@
 // name is sent (not for a script file's own run: classic-script, module-script), cut at "[", "#" or "://", and only in
 // the shape Name.member or Name:member (the scrubber keeps that shape alone: INVOKER, server/_shared/sentry-scrub.js).
 // The scripts run in the rendering step (requestAnimationFrame, from renderStart on) count as scripts, not rendering
-import { FOREIGN_MARKS } from "../../server/_shared/sentry-scrub.js";
-export const INVOKER = /^[A-Z][A-Za-z]*(?:[.:][A-Za-z]+){1,3}$/;
+// Review of 07f485ee4 (low 1): and only when its first part is a browser's name (INVOKER_HEADS: an element's tag in
+// capitals, TimerHandler, IDBRequest, Window…), never a page's own element name kept in its case
+import { FOREIGN_MARKS, invokerOk } from "../../server/_shared/sentry-scrub.js";
 export const invokerOf = (s) => { if (!s || /script$/.test(String(s.invokerType || ""))) return "";
-  const v = String(s.invoker || "").split(/\[|#|:\/\//)[0]; return INVOKER.test(v) ? v : ""; };
+  const v = String(s.invoker || "").split(/\[|#|:\/\//)[0]; return invokerOk(v) ? v : ""; };
 // next-fix-block2s (FINCOM-APP-STAGING-K, 42 reports since 05-Nov: every one 2,036 ms or more, most 2,036-2,110 ms, none
 // between the 2,000 ms threshold and 2,036, whatever was clicked, on every build): a constant 2 s wait plus the click's
 // own work, not the app's computation. The app has no synchronous wait; software in the browser (an extension's content
@@ -63,7 +64,10 @@ export function frameTags(list) {
   const t = { render_ms: String(Math.round(render)), style_ms: String(Math.round(style)), script_ms: String(Math.round(script)), other_ms: String(Math.round(other)),
     pause_ms: String(Math.round(pause)), layout_ms: String(Math.round(layout)), scripts: String(Math.min(n, 999)),
     cause: most(pause) ? "pause" : most(other) ? "unlisted" : script >= render ? "script" : "render" };
-  if (top) { t.top_ms = String(Math.round(Number(top.duration) || 0)); const p = Math.round(Number(top.sourceCharPosition)); if (p >= 0) t.pos = String(Math.min(p, 99999999)); }
+  if (top) { t.top_ms = String(Math.round(Number(top.duration) || 0)); const p = Math.round(Number(top.sourceCharPosition)); if (p >= 0) t.pos = String(Math.min(p, 99999999));
+    // review low 4: a FinCom handler added after Sentry loaded runs inside Sentry's wrapper, so the browser names the
+    // Sentry chunk: said so (top_in "sentry"), so the report is not read as Sentry's own time
+    if (/\/sentry-[\w-]+\.js$/.test(String(top.sourceURL || "").split(/[?#]/)[0])) t.top_in = "sentry"; }
   const inv = invokerOf(top); if (inv) t.invoker = inv;
   return t;
 }
@@ -161,6 +165,13 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
   });
   window.addEventListener("focus", () => { if (away) { away = false; focusAt = performance.now(); } });
   const focusedSince = (t0) => focusedNow() && blurAt < t0 && focusAt < t0;
+  // review low 5: a dialog of the page's own (window.confirm / alert / prompt: FinCom's fallbacks where askConfirm is not
+  // there) holds the page while the person reads it: that is no block. Their times kept; a frame or a gap with one in it
+  // is not reported
+  const dialogs = [];
+  ["alert", "confirm", "prompt"].forEach((n) => { try { const f = window[n]; if (typeof f !== "function") return;
+    window[n] = function (...a) { const s0 = performance.now(); try { return f.apply(window, a); } finally { dialogs.push([s0, performance.now()]); while (dialogs.length > 10) dialogs.shift(); } }; } catch { /* left as it is */ } });
+  const dialogIn = (a, b) => dialogs.some((d) => d[0] < b + 1 && d[1] > a - 1);
   // the long frames (over 150 ms) of the last minute, with their scripts: what ran during a late heartbeat
   const lf = [];
   let lastFrame = 0, follow = 0;
@@ -178,7 +189,7 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
   try {
     new PerformanceObserver((l) => l.getEntries().forEach((e) => {
       if (e.duration > 150) { lf.push({ t: e.startTime, end: e.startTime + e.duration, scripts: [].concat(e.scripts || []), e }); while (lf.length > 30) lf.shift(); }
-      if (e.duration > LONG_MS && seenSince(e.startTime)) {
+      if (e.duration > LONG_MS && seenSince(e.startTime) && !dialogIn(e.startTime, e.startTime + e.duration)) {
         lastFrame = Date.now(); const t = Object.assign(frameTags([e]), foreignOf(document)), own = ownIn(e, window.FinComNav && window.FinComNav.runs);
         if (own) t.own_ms = own;
         send("frame", e.duration, e.scripts, t);
@@ -201,8 +212,9 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
       if (Date.now() - lastFrame <= 3000 || Date.now() - sleptAt < gap + 2500) return;
       const scripts = [], es = []; let n = 0;
       lf.forEach((f) => { if (f.end > from && f.t < now) { n++; scripts.push(...f.scripts); es.push(f.e); } });
-      if (timersHeld({ frames: n, seen: seenSince(from), focused: focusedSince(from) })) return;
-      send("heartbeat", gap, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es) : {}));
+      if (timersHeld({ frames: n, seen: seenSince(from), focused: focusedSince(from) }) || dialogIn(from, now)) return;
+      // review low 7: what is on the page that the app did not put there, as in a frame's report
+      send("heartbeat", gap, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es) : {}, foreignOf(document)));
     }, 300);
   }, 1000);
   // (during) the worker

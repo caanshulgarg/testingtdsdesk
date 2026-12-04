@@ -21,8 +21,13 @@ Sentry: the page died before any script ran). FinCom never stays blank (index.ht
      worker in charge, the new build's styles 6 s on the line: no healing, FinCom drawn on the new build at review/;
  10. a fresh publish and a dead line (the new styles never come): healed to the last good build as before (12 s for a
      build new here, then the line quiet);
- 11. a tab sent to review-prev/ finds its way back: "A newer version of FinCom is ready. Open it" once review/'s page
-     and styles come, and the next opening in that tab is review/ (the new build), and it stays there.
+ 11. a tab sent to review-prev/ finds its way back: "A new version of FinCom is ready · Reload" (a real button) once
+     review/'s page, styles, program and first app file come, not before the tab has been back a minute when it is the
+     build it healed away from; Reload saves first ("Saving your work first…") and opens review/, and it stays there;
+ 12. (review of 07f485ee4, finding 1) the new build still broken on return: no line for a build whose program or first
+     app file does not come, and a plain reload stays on review-prev/; a line offered for a good build that is broken by
+     the time it is pressed: one more heal back to review-prev/, drawn, no "did not open" note, no line for it again;
+  9b. (finding 2) a fresh publish whose styles come slowly but steadily (40 pieces over 18 s): no healing.
 Served as Cloudflare serves main (tests/cf_pages.py rules: /review/legacy.js immutable as on main since 2d196fd33; an
 ETag from the content and no Last-Modified, as Workers static assets answer). Chromium only here.
   flock /tmp/fincom-app.lock python3 tests/run_self_heal.py   (TDSDESK_SITE defaults to ../app/dist-test)
@@ -112,7 +117,7 @@ class Folders(dict):
         if os.path.lexists(tmp): os.remove(tmp)
         os.symlink(v, tmp); os.replace(tmp, link)
 MAP = Folders(); MAP["review"] = NEW; MAP["review-prev"] = OLDD
-HOLD = {"css": False, "legacy": 0, "css_ms": 0}
+HOLD = {"css": False, "legacy": 0, "css_ms": 0, "trickle": 0}
 seen = []
 class H(cf_pages.PagesHandler):
     rules = RULES
@@ -137,6 +142,14 @@ class H(cf_pages.PagesHandler):
     def end_headers(self):
         if getattr(self, "_etag", None): super().send_header("ETag", self._etag); self._etag = None
         super().end_headers()
+    def copyfile(self, src, dst):
+        # (finding 2) the new styles on a slow line that keeps delivering: 40 pieces over HOLD["trickle"] seconds
+        if HOLD["trickle"] and re.search(r"/review/assets/index-[\w-]+\.css", self.path):
+            data = src.read(); n = 40; step = max(1, len(data) // n)
+            for i in range(0, len(data), step):
+                dst.write(data[i:i + step]); dst.flush(); time.sleep(HOLD["trickle"] / n)
+            return
+        return super().copyfile(src, dst)
     def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
 srv = http.server.ThreadingHTTPServer(("localhost", PORT), H); srv.daemon_threads = True; srv.handle_error = lambda *a: None
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -301,7 +314,8 @@ with sync_playwright() as p:
             pg.wait_for_timeout(250)
         secs = round(time.time() - t0, 1)
         ok(good and build_of(pg) == "old" and secs <= 12, "the last good build (review-prev/) drawn in %s s (%s; stage %r, %s)" % (secs, pg.url, stage, ev(pg, "[window.__fincomStage, !!document.querySelector('[data-boot-part]'), !!document.querySelector('#app .react-host'), !!document.querySelector('[data-boot-stuck]')]")))
-        ok(any("healed itself: not drawn" in s and "failed: zz made-up fault" in s for s in sent), "reported as \"not drawn\", its stage the failure (%s)" % [s[:200] for s in sent])
+        ok(any("healed itself: not drawn" in s and '"stage":"failed"' in s for s in sent), "reported as \"not drawn\", its stage the failure (%s)" % [s[:200] for s in sent])
+        ok(not any("zz made-up fault" in s for s in sent if "healed itself" in s), "the opening's own error words are not in the heal report (review low 2: the stage's code word only)")
         ctx.close()
 
         print("8. a healthy opening drawn after the note's 20 s: no note, no healing")
@@ -339,6 +353,23 @@ with sync_playwright() as p:
         ok(not any("healed itself" in s for s in sent) and not ev(pg, "!!document.querySelector('[data-heal-line], [data-boot-stuck]')"), "no healing for a slow line (%s)" % [s[:70] for s in sent])
         ctx.close()
 
+        print("9b. a fresh publish whose styles come slowly but steadily (40 pieces over 18 s; review of 07f485ee4, finding 2)")
+        ctx = ctx_new(); sent = []
+        ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+        pg = browser_on(ctx, OLDD)
+        MAP["review"] = NEW; HOLD["trickle"] = 18; t0 = time.time(); prev = None
+        try: pg.reload(wait_until="commit")
+        except Exception: pass
+        good = False
+        while time.time() - t0 < 50 and not good:
+            if prev is None and "/review-prev/" in pg.url: prev = round(time.time() - t0, 1)
+            good = "/review/" in pg.url and drawn(pg, 500) and build_of(pg) == "new"
+            pg.wait_for_timeout(250)
+        HOLD["trickle"] = 0; secs = round(time.time() - t0, 1); pg.wait_for_timeout(1500)
+        ok(good and prev is None, "FinCom drawn on the new build at review/ in %s s, never sent to review-prev/ (%s; at review-prev/ %s s)" % (secs, pg.url, prev))
+        ok(not any("healed itself" in s for s in sent), "no healing while the styles are still coming (%s)" % [s[:70] for s in sent if "healed itself" in s])
+        ctx.close()
+
         print("10. a fresh publish and a dead line (the new styles never come): the last good build, as before")
         ctx = ctx_new(); sent = []
         ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
@@ -356,21 +387,66 @@ with sync_playwright() as p:
 
         print("11. that tab finds its way back to review/ once the new build's files come")
         HOLD["css"] = False; t0 = time.time(); said = ""
-        while time.time() - t0 < 40 and "newer version" not in said:
+        while time.time() - t0 < 100 and not said:
             said = ev(pg, "(document.getElementById('fincom-back-line') || {}).textContent || ''", "") or ""
             pg.wait_for_timeout(500)
-        ok(said == "A newer version of FinCom is ready. Open it", "the line comes in %s s on review-prev/ (%r)" % (round(time.time() - t0, 1), said))
-        try: pg.reload(wait_until="commit")
-        except Exception: pass
+        waited = round(time.time() - t0, 1)
+        ok("A new version of FinCom is ready" in said and ev(pg, "!!document.querySelector('#fincom-back-line button')"), "the line comes in %s s on review-prev/, with a real button (%r)" % (waited, said))
+        said_all = ev(pg, "sessionStorage.getItem('zz-said') || ''", "")
+        ok(waited >= 30, "not straight after \"FinCom updated; opened the last working version\": the build it healed away from is offered only after a minute back (%s s; said %s)" % (waited, said_all))
+        # something on its way to being saved: Reload waits and says so
+        ev(pg, "Live.sv = {state: 'saving', at: 0, pending: 1}")
+        try: pg.click("#fincom-back-line button", timeout=5000)
+        except Exception as e: print("   (no button: %s)" % str(e)[:60])
+        pg.wait_for_timeout(1500)
+        txt = ev(pg, "(document.getElementById('fincom-back-line') || {}).textContent || ''", "") or ""
+        ok("/review-prev/" in pg.url and "Saving your work first" in txt, "Reload saves first: still on review-prev/ and \"Saving your work first…\" (%s, %r)" % (pg.url, txt))
+        ev(pg, "Live.sv = {state: 'saved', at: Date.now()}")
         t0 = time.time(); good = False
         while time.time() - t0 < 30 and not good:
             good = "/review/" in pg.url and "/review-prev/" not in pg.url and drawn(pg, 500) and build_of(pg) == "new"
             pg.wait_for_timeout(250)
-        ok(good, "the next opening in that tab: review/, the new build drawn (%s, %s)" % (pg.url, build_of(pg)))
+        ok(good, "then review/, the new build drawn (%s, %s)" % (pg.url, build_of(pg)))
         try: pg.reload(wait_until="commit")
         except Exception: pass
         good = drawn(pg, 30000); pg.wait_for_timeout(2000)
         ok(good and "/review-prev/" not in pg.url and build_of(pg) == "new", "and it stays there (%s, %s)" % (pg.url, build_of(pg)))
+        ctx.close()
+
+        print("12. the new build still broken when the tab would go back (review of 07f485ee4, finding 1)")
+        ctx, pg, good, secs, sent, loads = healed("broken-again", BROKEN)
+        ok(good, "healed to review-prev/, drawn (%s s, %s)" % (secs, pg.url))
+        t0 = time.time(); line = ""
+        while time.time() - t0 < 25 and not line:
+            line = ev(pg, "(document.getElementById('fincom-back-line') || {}).textContent || ''", "") or ""
+            pg.wait_for_timeout(500)
+        ok(not line, "no line offering the broken build (its program and first app file do not come) (%r)" % line)
+        try: pg.reload(wait_until="commit")
+        except Exception: pass
+        pg.wait_for_timeout(8000)
+        ok("/review-prev/" in pg.url and drawn(pg, 5000) and not ev(pg, "!!document.querySelector('[data-boot-stuck]')"), "a plain reload stays on review-prev/, drawn, no \"did not open\" note (%s)" % pg.url)
+        MAP["review"] = NEW   # a good build published: offered
+        t0 = time.time(); line = ""
+        while time.time() - t0 < 90 and not line:
+            line = ev(pg, "(document.getElementById('fincom-back-line') || {}).textContent || ''", "") or ""
+            pg.wait_for_timeout(500)
+        ok("A new version of FinCom is ready" in line, "a good build published: the line comes (%s s, %r)" % (round(time.time() - t0, 1), line))
+        MAP["review"] = BROKEN   # and broken again before it is pressed
+        try: pg.click("#fincom-back-line button" if ev(pg, "!!document.querySelector('#fincom-back-line button')") else "#fincom-back-line", timeout=5000)
+        except Exception as e: print("   (could not press: %s)" % str(e)[:60])
+        t0 = time.time(); good = False; stuck = False
+        while time.time() - t0 < 40 and not good:
+            stuck = stuck or bool(ev(pg, "!!document.querySelector('[data-boot-stuck]')"))
+            good = "/review-prev/" in pg.url and drawn(pg, 500) and build_of(pg) == "old"
+            pg.wait_for_timeout(250)
+        heals = [s for s in sent if "healed itself" in s]
+        ok(good and not ev(pg, "!!document.querySelector('[data-boot-stuck]')"), "one more heal: back on review-prev/, drawn, no \"did not open\" note (%s, %s; storage %s)" % (pg.url, build_of(pg), ev(pg, "JSON.stringify({h: sessionStorage.getItem('fincom:healed'), f: sessionStorage.getItem('fincom:file-heal')})")))
+        ok(len(heals) == 2, "two heals reported in all (%d)" % len(heals))
+        t0 = time.time(); line = ""
+        while time.time() - t0 < 25 and not line:
+            line = ev(pg, "(document.getElementById('fincom-back-line') || {}).textContent || ''", "") or ""
+            pg.wait_for_timeout(500)
+        ok(not line and "/review-prev/" in pg.url, "and no line again for the broken build (%r, %s)" % (line, pg.url))
         ctx.close()
     finally:
         br.close(); srv.shutdown(); shutil.rmtree(TMP, ignore_errors=True)
