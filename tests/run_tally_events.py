@@ -69,7 +69,7 @@ with sync_playwright() as p:
       (s.reading ? ' · Reading now…' : s.read ? ' · read ' + tallyHm(s.read) : '') + (s.where ? ' · Update from Tally' : ''); }"""
     pline = lambda: E(PL)
     # the steady sign (11-Oct-2026): the connection in the sign's words
-    ok(pline() == "Posting into ZZ TEST on NWS144 (anshul) · Linked · read 15:34 IST · Update from Tally" and line() == "" and pg.locator("#app [data-post-line]").count() == 0, "Post page: the line's words, not on the page: %r" % pline())
+    ok(pline() == "Posting into ZZ TEST on Computer 1 · Linked · read 15:34 IST · Update from Tally" and line() == "" and pg.locator("#app [data-post-line]").count() == 0, "Post page: the line's words, not on the page: %r" % pline())
     pg.click("header.top [data-tally-icon]"); pg.wait_for_selector("header.top [data-tally-pop-act=update]", timeout=15000)
     ok(pg.locator("header.top [data-tally-pop-act=update]").count() == 1, "the header's Tally icon: one button, Update from Tally")
     pg.click("header.top [data-tally-pop-act=update]"); pg.wait_for_timeout(400); pg.keyboard.press("Escape")

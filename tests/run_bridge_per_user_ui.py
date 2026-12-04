@@ -127,16 +127,17 @@ with sync_playwright() as p:
     # ---- 2. the Post confirm step, as the owner: names the bridge; another may be picked; changes only never offered
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "owner", OWNER)
     r = E(CONFIRM, [BR])
-    ok(r["words"] == "NW144 · anshul · ZZ CO · C:\\Users\\Public\\TallyPrime\\data", "2. the confirm step names computer · Windows user · company · data folder (%s)" % r["words"])
+    # next-fix-no-names: the computer by its label, the login as yours / another login, no data folder (it can hold a login)
+    ok(r["words"] == "Computer 1 · your Windows login · ZZ CO", "2. the confirm step names computer · Windows user · company, by labels (%s)" % r["words"])
     ok(r["options"] is not None and BM not in r["options"] and set(r["options"]) == {BA, BR}, "3. the owner's picker offers the bridges that may post, never meena's (changes only) (%s)" % r["options"])
-    ok(r.get("after") == "NW144 · ravi · ZZ CO · D:\\TallyData\\Ravi" and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
+    ok(r.get("after") == "Computer 2 · another login · ZZ CO" and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
     ok(r["posted"] is True and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "2. the posting is queued for ravi's bridge, named with its computer (%s %s %s)" % (r["enq"], r.get("dev"), r.get("err", "")))
     # as Ravi (staff, linked to his own bridge): his bridge named, no picker, queued for it
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", RAVI)
     ok(pg.locator("#app [data-changes-only-switch]").count() == 0 and pg.locator("#app [data-member-link-pick]").count() == 0 and pg.locator("#app [data-member-link-self]").count() == 0
        and "Changes only: never posts" in txt('#app [data-computer="%s"]' % DM), "1. staff see the states, no switch, no linking of others (Ravi is linked to his own already)")
     r = E(CONFIRM, [None])
-    ok(r["words"] == "NW144 · ravi · ZZ CO · D:\\TallyData\\Ravi" and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
+    ok(r["words"] == "Computer 2 · your Windows login · ZZ CO" and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
     # as Meena (staff, linked to her changes-only bridge): never offered it; the computer's main bridge as before (no target)
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", MEENA)
     r = E(CONFIRM, [None])
@@ -153,11 +154,11 @@ with sync_playwright() as p:
     ok(c and c[-1][1] == {"p_user": RAVI, "p_device": DR, "p_bridge": BR}, "#4. he links himself, no owner needed (%s)" % c)
     tally_page([], [], "staff", RAVI)
     r = E(CONFIRM, [None])
-    ok(r["words"] == "NW144 · ravi · ZZ CO · D:\\TallyData\\Ravi" and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(r["words"] == "Computer 2 · your Windows login · ZZ CO" and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # the owner, not linked: his own bridge too (not the company's computer by chance)
     tally_page([], [], "owner", OWNER)
     r = E(CONFIRM, [None])
-    ok(r["words"].startswith("NW144 · anshul") and r["enq"] == [["tally_post_enqueue_to", BA]], "#3. the owner, not linked: his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(r["words"].startswith("Computer 1 · your Windows login") and r["enq"] == [["tally_post_enqueue_to", BA]], "#3. the owner, not linked: his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # Durgesh: his bridge runs on the old shared key (made by the owner); this browser proved it: self-linked first, then through it
     BD = "go-dddd000004"
     devs3 = [dict(d, info=dict(d["info"], bridges=dict(d["info"]["bridges"]))) for d in DEVS]
@@ -232,7 +233,7 @@ with sync_playwright() as p:
     ok(c and c[-1][1] == {"p_bridge": BA, "p_why": "durgesh copied the settings"}, "4. the owner releases the bridge's identity, with why (%s)" % c)
     E("render()"); pg.wait_for_timeout(300)
     bell = E("AlertHub.list().filter(x => x.key.startsWith('bridgeid:')).map(x => x.text)")
-    ok(bell == ["NW144 · durgesh tried to use bridge %s, which belongs to another computer; FinCom refused it." % BA], "4. ONE bell alert for the owner naming the computer and Windows user that tried (%s)" % bell)
+    ok(bell == ["A FinCom Bridge on another login tried to use bridge %s, which belongs to another computer; FinCom refused it." % BA], "4. ONE bell alert for the owner, never naming the computer or the Windows login that tried (next-fix-no-names) (%s)" % bell)
     E("AlertHub.list().find(x => x.key.startsWith('bridgeid:')).act.run()"); pg.wait_for_timeout(400)
     ok([x for x in E("window.__calls") if x[0] == "tally_bridge_alert_read"] == [["tally_bridge_alert_read", {"p_id": 7}]], "4. Mark read: tally_bridge_alert_read")
     tally_page([], [], "staff", RAVI, BAL, devs2)
