@@ -439,7 +439,9 @@ def make_review4(d):
     put("t27-loan-title-only.pdf", st(["AXIS BANK", "LOAN ACCOUNT STATEMENT", "Loan A/c No : " + AC], DCB), "add")
     # a loan account's or a credit card's own columns or totals
     put("t28-loan-totals.pdf", st(["HDFC BANK LTD", "Home Loan Account Statement", "Loan A/c No : " + AC, "Principal Outstanding 9,50,000.00   Interest Rate 9.10%   EMI 15,000.00"], DCB), "loan")
-    put("t29-loan-columns.pdf", st(["AXIS BANK", "LOAN ACCOUNT STATEMENT - Home Loan  EMI  Principal  Interest", "Account No : " + AC], DCB), "loan")
+    # (review 5: a loan's columns are its own column heading, just above the first dated line, never a heading sentence)
+    LC = [(40, "Date", "l"), (110, "Particulars", "l"), (300, "Principal", "r"), (390, "Interest", "r"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
+    put("t29-loan-columns.pdf", pages_pdf([(["AXIS BANK", "LOAN ACCOUNT STATEMENT - Home Loan", "Account No : " + AC], LC, [[f(r), r["narr"][:22], "", "", I(r["dr"]), I(r["cr"]), inr(r["bal"])] for r in R])]), "loan")
     put("t30-credit-card.pdf", st(["HDFC BANK LTD", "CREDIT CARD STATEMENT", "Card No : " + AC, "Total Amount Due : 12,345.00", "Minimum Amount Due : 620.00"], DCB), "card")
     # Tally's own ledgers, day books and cash books (Vch Type / Vch No. columns), with and without A/c No or IFSC
     VT = [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Vch Type", "l"), (420, "Vch No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
@@ -469,6 +471,36 @@ def make_review4(d):
     put("n04-invoice.pdf", text_pdf(INVOICE), "notadd")
     put("n05-salary-register.xlsx", xlsx([["Salary Register for October 2026"], ["Date", "Employee", "Basic", "HRA", "Gross", "Net Pay"]] + [["31-10-2026", "Made-up Person %d" % i, 20000 + i * 1000, 8000, 28000 + i * 1000, 26000 + i * 900] for i in range(6)]), "notadd")
     put("n06-invoice-list.xlsx", xlsx([["Tax Invoice"], ["Invoice Date", "Invoice No", "Party", "Taxable", "GST", "Total"]] + [[f(r), "INV-%d" % i, "Made-up Buyer %d" % i, round((r["dr"] or r["cr"]) / 1.18, 2), round((r["dr"] or r["cr"]) * .18 / 1.18, 2), r["dr"] or r["cr"]] for i, r in enumerate(R)]), "notadd")
+    # review 5 (made-up): a real statement with no balance column, or with 1-2 lines, whose heading has one sentence that
+    # starts with FD or EMI-schedule words; card and loan words in a savings or OD statement's advisory or summary line
+    NB = [(40, "Tran Date", "l"), (120, "Particulars", "l"), (600, "Debit", "r"), (760, "Credit", "r")]
+    nb = lambda head: pages_pdf([(head, NB, [[f(r, "%d-%m-%Y"), r["narr"], I(r["dr"]), I(r["cr"])] for r in R])])
+    COOP = ["Sample Urban Co-operative Bank Ltd", "LEDGER ACCOUNT", "A/c : SB " + AC]
+    SBI = ["STATE BANK OF INDIA", "Account Statement", "Account Name : " + CL, "Account Number : " + AC, "IFSC Code : SBIN0004321"]
+    put("q01-coop-nobal-fd-receipt-promo.pdf", nb(COOP + ["Fixed Deposit Receipts now at 7.50% - ask at the branch"]), "add")
+    put("q02-coop-nobal-emi-schedule-promo.pdf", nb(COOP + ["EMI Schedule of your gold loan is at the branch"]), "add")
+    put("q03-coop-nobal-plain.pdf", nb(COOP), "add")
+    put("q04-sbi-nobal-term-deposit-cert-line.pdf", nb(["STATE BANK OF INDIA", "Account Statement", "Account Number : " + AC, "Term Deposit Certificate is sent by e-mail"]), "add")
+    put("s01-sbi-promo-card-total-min.pdf", st(SBI + ["Pay your credit card Total Amount Due, not just the Minimum Amount Due"], DCB), "add")
+    put("s02-hdfc-promo-card-two-lines.pdf", st(["HDFC BANK LTD", "Statement of account", "Account No : " + AC, "Credit Card: pay the Total Amount Due on time", "Paying only the Minimum Amount Due adds interest"], DCB), "add")
+    put("s03-axis-promo-principal-interest.pdf", st(["AXIS BANK", "Statement of Account", "Account No : " + AC, "Loan against FD - repay principal and interest anytime in the app"], DCB), "add")
+    put("s04-pnb-od-summary-principal-interest.pdf", st(["PUNJAB NATIONAL BANK", "Statement of Overdraft Account", "Account No : " + AC, "Sanctioned Limit : 10,00,000.00", "Principal Outstanding : 4,12,000.00   Interest Accrued : 3,250.00"], DCB), "add")
+    put("s05-yes-2lines-sweep-fd-receipt.pdf", st(["YES BANK", "Statement of Account", "Account No : " + AC, "Sweep Fixed Deposit Receipt is available in net banking"], DCB, R[:2]), "add")
+    put("s06-icici-2lines-emi-schedule-promo.pdf", st(["ICICI BANK LIMITED", "Statement of Transactions in Savings Account", "Account No : " + AC, "EMI Schedule of your loans is in iMobile"], DCB, R[:2]), "add")
+    put("s11-coop-ledger-2lines-fd-promo.xlsx", xlsx([["Sample Urban Co-operative Bank Ltd"], ["LEDGER ACCOUNT"], ["A/c : SB " + AC], ["Fixed Deposit Receipt renewals at 7.5%"], ["Date", "Particulars", "Withdrawals", "Deposits", "Balance"]] + [[f(r), r["narr"], r["dr"] or None, r["cr"] or None, r["bal"]] for r in R[:2]]), "add")
+    put("s12-hdfc-loan-promo-table.pdf", st(["HDFC BANK LTD", "Statement of account", "Account No : " + AC, "Pre-approved loan: Amount 5,00,000  EMI 10,600  Principal + Interest in 60 months"], DCB), "add")
+    put("s13-kotak-sweep-summary.pdf", st(["KOTAK MAHINDRA BANK", "Account Statement", "Account No. " + AC, "ActivMoney sweep deposits: Principal 50,000.00 Interest 6.50%"], DCB), "add")
+    put("s08-coop-ledger-vch-no-wd.pdf", pages_pdf([(["Sample Nagrik Sahakari Bank Ltd", "Savings Ledger Account", "A/c No : " + AC], [(40, "Date", "l"), (110, "Particulars", "l"), (420, "Vch No", "l"), (560, "Withdrawals", "r"), (670, "Deposits", "r"), (800, "Balance", "r")], [[f(r), r["narr"][:24], str(9000 + i), I(r["dr"]), I(r["cr"]), inr(r["bal"])] for i, r in enumerate(R)])]), "add")
+    # an FD advice or a repayment schedule whose columns name Principal and Interest: asked, never "a loan account"
+    put("n07-fd-advice-principal-interest-cols.pdf", pages_pdf([(["ICICI BANK LTD", "Fixed Deposit Advice", "Account No : " + AC], [(40, "Date", "l"), (200, "Deposit No", "l"), (450, "Principal", "r"), (600, "Rate of Interest", "r"), (800, "Maturity Value", "r")], [["01/10/2026", "7700012345", "2,00,000.00", "7.00", "2,14,000.00"]])]), "notadd")
+    put("n08-fd-advice-2lines-cols.pdf", pages_pdf([(["STATE BANK OF INDIA", "Term Deposit Advice", "Deposit A/c : " + AC], [(40, "Date", "l"), (120, "Particulars", "l"), (560, "Principal", "r"), (670, "Interest", "r"), (800, "Balance", "r")], [["01/04/2026", "Deposit placed", "1,00,000.00", "", "1,00,000.00"], ["01/10/2026", "Interest credited", "", "3,500.00", "1,03,500.00"]])]), "notadd")
+    sched, sb = [], 500000.0
+    for i in range(12):
+        it = round(sb * 0.0075, 2); pr = round(10600.0 - it, 2); sb = round(sb - pr, 2); sched.append(((datetime.date(2025, 11, 5) + datetime.timedelta(days=30 * i)).strftime("%d/%m/%Y"), pr, sb))
+    put("n09-schedule-past-debit-credit.pdf", pages_pdf([(["HDFC BANK LTD", "Loan Repayment Schedule", "Loan A/c No : " + AC, "Borrower : " + CL, "EMI 10,600.00 = Principal + Interest"], DCB, [[d, "EMI %d principal" % (i + 1), "", inr(pr), inr(sb)] for i, (d, pr, sb) in enumerate(sched)])]), "notadd")
+    # Tally with only a voucher number column, Busy's Vch/Bill No: asked
+    put("m13-tally-voucher-no-only.pdf", pages_pdf([(["Made-up Traders", "Ledger: ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Voucher No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")], [[f(r, "%d-%m-%Y"), r["narr"][:24], str(i + 1), I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]), "ask")
+    put("m14-busy-ledger-vch-bill.pdf", pages_pdf([(["Made-up Traders", "Ledger Account : ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (110, "Vch/Bill No", "l"), (220, "Particulars", "l"), (560, "Debit(Rs.)", "r"), (670, "Credit(Rs.)", "r"), (800, "Balance(Rs.)", "r")], [[f(r, "%d-%m-%Y"), str(i + 1), r["narr"][:24], I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]), "ask")
     return out, want
 
 
