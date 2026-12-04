@@ -139,6 +139,8 @@ function whichAsk(co, acc, st, other, why) {
     : cmp === "yes" ? "This statement’s number fits more than one of " + co.name + "’s bank accounts. Which account is it?"
     : cmp === "place" ? "This statement shows only a few digits of its account number, so FinCom cannot tell which account it is. Which account is it?"
     : n4 && n4 === last4(acc) ? "This statement is of a different account that also ends in " + n4 + ". Which account is it?"
+    // (review 10, low 1) a mask that does not end in its digits: said as the line says it
+    : sn.pat && digits(sn.pat) !== sn.tail ? "The digits this statement shows of its account number (" + String(st.acct || "").trim().slice(0, 40) + ") are not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?"
     : "This statement’s account number (" + (say || "?") + ") is not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?";
   return { kind: "which", options: opts, pre: "", words, st, acc: acc ? { id: acc.id } : null };
 }

@@ -920,13 +920,14 @@ function* postAllRun(only){
 // (PostStep, app/src/screens/Post.jsx). Only the tab shown changes; Back (or Stay here) shows the tab there was before.
 function postRunShow(cid, bp, from){
   bp.cid = cid;
-  const bad = (bp.failed || []).length + (bp.checkFailed || 0), ok = bp.ok || 0;
-  if (!bad && !ok) return false;
+  // (review 10, low 5) a bill not confirmed by Tally yet (unread) is said so, never as failed
+  const un = (bp.failed || []).filter(f => f && f.unread).length, bad = (bp.failed || []).length - un + (bp.checkFailed || 0), ok = bp.ok || 0;
+  if (!bad && !ok && !un) return false;
   S.postTabs = S.postTabs || {};
-  const was = S.postTabs[cid], tab = bad ? "errors" : "posted";
+  const was = S.postTabs[cid], tab = bad || un ? "errors" : "posted";
   if (was === tab) return false;
-  const words = bad ? (ok ? ok + " posted, " : "") + bad + " not posted: the failed " + (bad === 1 ? "one is" : "ones are") + " first under Errors" : ok + " posted";
-  return Smart.go(() => { S.postTabs[cid] = tab; }, words, {kind: "post", from, label: bad ? "Show Errors →" : "Show Posted →", undo: () => { S.postTabs[cid] = was; }});
+  const words = [ok ? ok + " posted" : "", bad ? bad + " not posted: the failed " + (bad === 1 ? "one is" : "ones are") + " first under Errors" : "", un ? un + " not confirmed by Tally yet (look in Tally\u2019s Day Book)" : ""].filter(Boolean).join(", ");
+  return Smart.go(() => { S.postTabs[cid] = tab; }, words, {kind: "post", from, label: bad || un ? "Show Errors →" : "Show Posted →", undo: () => { S.postTabs[cid] = was; }});
 }
 // the row on the Errors tab when a press of Post ended in neither a job nor a result line: {cid, at, name, why, what}
 function postRefusedShow(cid, err, what){

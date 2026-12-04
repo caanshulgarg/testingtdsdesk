@@ -230,9 +230,9 @@ const Bridge = {
   // (in batches, one writer per Tally, checked in Tally before anything is sent again); FinCom follows its progress and
   // rides out a bridge or network that stops answering for a while. An older bridge: the one long request as before.
   // Returns {results: [{id, ok, message, ...}]} for every item sent, whatever happened.
-  async post(payload, onProgress, onChecked){
-    // (review 8, L3) called from a posting run's step (PostRun.cur at the call): its cloud posting is the run's
-    const inRun = typeof PostRun === "object" && !!PostRun.cur;
+  async post(payload, onProgress, onChecked, opt){
+    // (review 8, L3) called from a posting run's step (PostRun.cur at the call, or opt.inRun: + New's run): the run's
+    const inRun = !!(opt && opt.inRun) || (typeof PostRun === "object" && !!PostRun.cur);
     // console phase 1b: a paused firm or a company FinCom switched off posts nothing (src/js/99; the database refuses it too)
     // (23-Nov-2026) the cloud not read: an entry already in a posting still going keeps that posting's words (postLiveSay)
     const hold = (why, r) => ({ok: true, company: payload.company, results: [].concat(payload.masters || [], payload.vouchers || []).map(x => ({id: x.id, ok: false, held: true, message: why === LINK_UNREAD && postLiveSay(payload.client || (CO() || {}).id, x.id) || why})).concat(r || [])});

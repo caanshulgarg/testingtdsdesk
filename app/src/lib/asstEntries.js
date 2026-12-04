@@ -204,7 +204,8 @@ export function plainWhy(msg, cid) {
 }
 // the person pressed "Post to Tally" (or Retry) in the chat card: the vouchers not in Tally yet go by the existing posting
 // route; the card follows it live (draw): each voucher Sent, then Posted with Tally's voucher id, or why not
-export async function postDraft(co, d, list, draw = () => {}) {
+// opt: {inRun} (+ New: a posting run of its own, so a second press while it waits offers Cancel that posting)
+export async function postDraft(co, d, list, draw = () => {}, opt) {
   const company = postCompany(co), g = groupsOf(list), at = () => new Date().toISOString();
   const todo = d.vouchers.filter((v) => !((d.results || {})[v.id] || {}).ok);
   if (!todo.length) return { ok: true, results: [] };
@@ -213,9 +214,9 @@ export async function postDraft(co, d, list, draw = () => {}) {
   d.state = "posting"; d.error = ""; d.progress = "Sending to Tally\u2026";
   Drafts.inflight.add(d.id);
   draw();
-  try { return await postNow(co, d, todo, company, g, at, draw); } finally { Drafts.inflight.delete(d.id); draw(); }
+  try { return await postNow(co, d, todo, company, g, at, draw, opt); } finally { Drafts.inflight.delete(d.id); draw(); }
 }
-async function postNow(co, d, todo, company, g, at, draw) {
+async function postNow(co, d, todo, company, g, at, draw, opt) {
   await Drafts.save(co.id, d, "pressed Post to Tally: " + todo.length + " voucher" + (todo.length === 1 ? "" : "s") + " to " + company);
   const take = (rs) => {
     [].concat(rs || []).forEach((x) => {
@@ -230,7 +231,7 @@ async function postNow(co, d, todo, company, g, at, draw) {
   try {
     out = await Bridge.post({ company, client: co.id, masters: [], vouchers: todo.map((v) => ({ id: v.id, xml: draftVoucherXml(v, co, g) })) },
       (pj) => { d.progress = pj && pj.message ? pj.message + (pj.total ? " (" + (pj.done || 0) + " of " + pj.total + ")" : "") : "Posting\u2026"; draw(); },
-      (chk) => { take(chk.results); Drafts.save(co.id, d, "Tally's check after posting: " + summary(d)).then(draw); });
+      (chk) => { take(chk.results); Drafts.save(co.id, d, "Tally's check after posting: " + summary(d)).then(draw); }, opt);
   } catch (e) {
     d.error = plainWhy((e && e.message) || String(e), co.id); d.progress = "";
     todo.forEach((v) => { d.results[v.id] = { ok: false, state: "failed", msg: d.error, at: at() }; });

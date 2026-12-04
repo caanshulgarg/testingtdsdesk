@@ -121,6 +121,16 @@ The ninth review (section 41 adjusted; the table in tests/run_bank_no_table.js),
     is not the account's at its place (or has no place in it) means it is not this account: asked, never posted; a number
     none of whose digits can be placed for sure is asked too. "XXXX 22XX XXXX 4455" is not 001122334455 (its 22 would sit
     where the account has 00); "XXXX0011XXXX4455" is. Another account that may be the one printed is asked about.
+The tenth review (sections 38 extended, 42; the table extended), in plain words:
+  - An account known only by its last 4 (or a stored mask): a first digit that sits in the last 4 places is laid on them
+    too ("9988776633X5" is not ··4455). Runs of dots at the start or end of a number are unknown places ("......334455" is
+    a mask, never the full number 334455). A plain number that is only the end of the account's is asked once, never
+    confirmed by FinCom. A statement's extra first digits that are not the ledger's own are asked. A mask whose middle
+    digits rule another account (of the same length) out is not asked about it. Other dashes and commas separate; ? _ ∗,
+    look-alike X letters and … are unknown places.
+  - A bill whose cloud posting ended with no answer for it, was cancelled or failed goes back to review as on staging (not
+    sent again); only Tally's plain refusal stays Approved. + New's posting is a posting run: while it waits in FinCom's
+    cloud another press offers Cancel that posting (tests/run_entry_wait_lock.py).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_2.py   (BASICS2_SHOTS=<dir>: screenshots, x2)"""
 import os, re, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -1420,6 +1430,23 @@ with sync_playwright() as p:
     A.evaluate(RESET); A.evaluate("async (id) => { await postBillsToTally({ids: ['m7A1', 'm7A2', 'm7C2'], cid: id}); }", cid); A.wait_for_timeout(600)
     s2, t2 = A.evaluate("() => window.__sent"), A.evaluate("() => window.__toasts")
     ok(s2 == [] and any("not confirmed by Tally yet" in t and "not sent twice" in t for t in t2), "a second press sends none of them again, and says why (%s | %s)" % (s2, t2))
+    # (review 10, 5) a bill whose cloud posting ended with no answer for it ("Not posted."), was cancelled, or failed:
+    # nothing of it reached Tally; back to review with the words, as on staging; a second press sends none of them
+    A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid)
+    for pre in ["r10A", "r10B"]: A.evaluate(BILLS.replace("vendorName: 'Alpha Consultants'", "vendorName: 'Rho Works ' + id"), [cid, pre])
+    A.evaluate("""() => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
+        const say = {r10A1: {ok: false, job: 'job-r10', status: 'done', message: 'Not posted.'}, r10A2: {ok: false, job: 'job-r10', status: 'cancelled', message: 'Cancelled before the Tally computer took it'},
+          r10B1: {ok: false, job: 'job-r10', status: 'failed', message: 'Tally is not running on the Tally computer'}, r10B2: {ok: false, message: 'Voucher totals do not match!'}};
+        return {ok: true, company: p.company, viaCloud: true, results: p.vouchers.map(v => Object.assign({id: v.id}, say[v.id]))}; }; render(); }""")
+    A.evaluate(RESET); A.evaluate("async (id) => { await postBillsToTally({ids: ['r10A1', 'r10A2', 'r10B1', 'r10B2'], cid: id}); }", cid); A.wait_for_timeout(800)
+    R10 = "() => { const E = S.data[S.coId].entries, ready = (postBills(S.coId) || {ready: []}).ready.map(e => e.id); return Object.fromEntries(['r10A1', 'r10A2', 'r10B1', 'r10B2'].map(id => { const e = E[id]; return [id, {status: e.status, ready: ready.includes(id), err: (e.postError || '').slice(0, 60)}]; })); }"
+    b10 = A.evaluate(R10)
+    ok(all(b10[i]["status"] == "draft" and not b10[i]["ready"] for i in ["r10A1", "r10A2", "r10B1"]) and "Not posted" in b10["r10A1"]["err"] and "Cancelled" in b10["r10A2"]["err"] and "not running" in b10["r10B1"]["err"],
+       "review 10: no answer for it / cancelled / failed in FinCom's cloud: back to review with the words, as on staging, not Ready (%s)" % b10)
+    ok(b10["r10B2"]["status"] == "approved" and b10["r10B2"]["ready"], "Tally's plain refusal beside them stays Approved and Ready (%s)" % b10["r10B2"])
+    A.evaluate(RESET); A.evaluate("async (id) => { await postBillsToTally({ids: ['r10A1', 'r10A2', 'r10B1'], cid: id}); }", cid); A.wait_for_timeout(600)
+    s10 = A.evaluate("() => window.__sent")
+    ok(s10 == [], "review 10: a second press sends none of the three again (%s | %s)" % (s10, A.evaluate("() => window.__toasts")))
     A.evaluate("() => { Bridge.post = window.__fakePost; }")
 
     print("39. review 7, L1, L2, L4: Cancel that posting says its outcome in words; an earlier posting's wait is not cancelled from here; the press goes on only if no posting started since")
@@ -1576,6 +1603,55 @@ with sync_playwright() as p:
     tb, bb = A.evaluate("() => window.__toasts"), A.evaluate("() => ({bad: S.billPost && S.billPost.bad, unverified: S.billPost && S.billPost.unverified})")
     ok(any("2 not confirmed by Tally yet" in t for t in tb) and not any("not posted" in t for t in tb) and bb["bad"] == 0 and bb["unverified"] == 2, "a bill with no answer: '2 not confirmed by Tally yet', not 'not posted', counted once (%s | %s)" % (tb, bb))
     A.evaluate("() => { Bridge.post = window.__fakePost; }")
+
+    # ------------------------------------------------------------------------------------------------------------------
+    # The tenth review (review 10) of 04-Dec-2026: section 42. Made-up data.
+    print("42. review 10: first digits in the last 4 places of an account known by its last 4; dots at the start or end are unknown places; a plain number that is only the end is asked once; extra first digits not the ledger's; middle digits ruling another account out; the words")
+    A.evaluate("async (id) => { await openCompany(id); S.tab = 'bank'; }", cid); A.wait_for_timeout(500)
+    L4 = {"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": "4455"}
+    # (1, 2) the reviewer's press.py cases: asked which account, nothing sent
+    for accd, acct, leds, extra in [(L4, "9988776633X5", [["Zeta Bank", "Bank Accounts", ""]], []), (L4, "9X55", [["Zeta Bank", "Bank Accounts", ""]], []), (L4, "99999999X5", [["Zeta Bank", "Bank Accounts", ""]], []),
+                                    (A1, "334455......", [["Zeta Bank", "Bank Accounts", "001122334455"]], []), (A1, "4455........", [["Zeta Bank", "Bank Accounts", "001122334455"]], []),
+                                    (L4, "....7X224455", [["Zeta Bank", "Bank Accounts", ""], ["Zeta Two", "Bank Accounts", "998877224455"]], [{"id": "a2", "bank": "Zeta Bank", "acct": "998877224455", "last4": "4455"}])]:
+        case(leds, [accd] + extra, dict({"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, **({"bank:a2": "Zeta Two"} if extra else {})), {"acct": acct, "k": "x10" + acct[-5:]})
+        press(A, ms=1500)
+        sent = A.evaluate("() => window.__sent"); asked = A.locator("#app [data-post-ask=which]").count() == 1
+        ok(sent == [] and asked, "review 10: account %r, statement %r: asked which account, nothing sent (%s, asked %s)" % (accd["acct"] or "last 4 only", acct, sent, asked))
+        A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # (2, 3, 6) no choice yet: never confirmed by FinCom, nothing sent
+    for accd, acct, led in [(A1, "......334455", "001122334455"), (A1, "334455", "001122334455"), ({"id": "a1", "bank": "Zeta Bank", "acct": "1122334455", "last4": "4455"}, "991122334455", "001122334455")]:
+        case([["Zeta Bank", "Bank Accounts", led]], [accd], {"postTo": "ZZ Basics Traders"}, {"acct": acct, "k": "y10" + acct[-5:]})
+        press(A, ms=1500)
+        sent = A.evaluate("() => window.__sent"); ch = A.evaluate(CH, "bank:a1"); asked = A.locator("#app [data-post-ask]").count() == 1
+        ok(sent == [] and asked and not (ch and ch["state"] == "confirmed"), "review 10: account %r, statement %r, no choice yet: asked, nothing confirmed by FinCom, nothing sent (%s, %s)" % (accd["acct"], acct, sent, ch))
+        A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # (6) confirmed ledger 001122334455, account kept as 1122334455, statement 991122334455: asked, nothing sent
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [{"id": "a1", "bank": "Zeta Bank", "acct": "1122334455", "last4": "4455"}], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": "991122334455", "k": "z10"})
+    press(A, ms=1500)
+    ok(A.evaluate("() => window.__sent") == [] and A.locator("#app [data-post-ask]").count() == 1, "review 10: 991122334455 against the ledger's 001122334455: asked, nothing sent (%s)" % A.evaluate("() => window.__sent"))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # (7) middle digits rule the other account (same last 4) out: posted, no question
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1, {"id": "a2", "bank": "Zeta Bank", "acct": "009988774455", "last4": "4455"}], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": "XXXX22XX4455", "k": "m10"})
+    press(A, ms=1500)
+    ok(len(A.evaluate("() => window.__sent")) == 1 and A.locator("#app [data-post-ask]").count() == 0, "review 10: XXXX22XX4455 with a2 009988774455 ruled out by its middle digits: posted, not asked (%s)" % A.evaluate("() => window.__sent"))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # (low 1) the question says a middle-digit mask as the line does
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": "XXXX XXXX 99XX", "k": "w10"})
+    press(A, ms=1500)
+    qw10 = A.evaluate("() => { const q = document.querySelector('#app [data-post-ask=which]'); return q ? q.getAttribute('aria-label') || q.innerText : ''; }")
+    lw10 = A.evaluate("() => bankStmtWhy(CO(), CO().bankAccounts[0], B().stmts[0])")
+    ok("The digits this statement shows of its account number (XXXX XXXX 99XX) are not this bank account" in qw10 and "Which account is it?" in qw10 and lw10.startswith("The digits this statement shows of its account number (XXXX XXXX 99XX)"),
+       "review 10, low 1: the question and the line say a middle-digit mask the same way (%r | %r)" % (qw10, lw10))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # (low 3) Cancel that posting answered {ok: false} for a refused press: said that this Post was not sent
+    A.evaluate("() => { window.__tcRpc10 = TCloud.rpc; }")
+    A.evaluate(RESET); A.evaluate("async () => { TCloud.rpc = async () => ({ok: false}); await postWaitCancel({id: 'job-l10', cid: S.coId, company: 'ZZ Basics Traders'}, () => { window.__again10 = 1; }); }")
+    t10 = A.evaluate("() => window.__toasts")
+    ok(any("It has already started or finished" in t and "this Post was not sent" in t and "press Post again" in t.lower() for t in t10), "review 10, low 3: the cancel came too late: said that this Post was not sent (%s)" % t10)
+    A.evaluate("() => { TCloud.rpc = window.__tcRpc10; }")
+    # (low 5) the Post page's words: a bill not confirmed by Tally is said so, not as failed
+    w5 = A.evaluate("() => { const was = Smart.go; let w = ''; Smart.go = (f, words) => { w = words; return true; }; try { S.postTabs = {}; postRunShow('zz-low5', {ok: 2, failed: [{id: 'u1', msg: 'Not confirmed by Tally yet', unread: true}], checkFailed: 0}, 'post'); } finally { Smart.go = was; } return w; }")
+    ok("1 not confirmed by Tally yet" in w5 and "not posted" not in w5 and "failed" not in w5, "review 10, low 5: the Post page says an unconfirmed bill as not confirmed by Tally yet (%r)" % w5)
     ctx.close()
     br.close()
 

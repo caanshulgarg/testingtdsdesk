@@ -106,7 +106,10 @@ export default function Entry() {
     if (probs.length || !gate.ok) return;
     const d = draft && !(res && res.ok) ? Object.assign(draft, { vouchers: [Object.assign({}, v, { id: draft.vouchers[0].id })] }) : make();
     setDraft(d); setBusy("post");
-    try { await A.Drafts.save(co.id, d, "made by hand on + New: " + type + " of ₹" + fmt(t.dr)); await A.postDraft(co, d, L.list, () => tick((n) => n + 1)); }
+    // (review 10, 4) a posting run of its own, bound to the form's client: while it waits in FinCom's cloud, another press
+    // is told so with Cancel that posting (never held for 30 minutes with no way out)
+    const go = async () => { await A.Drafts.save(co.id, d, "made by hand on + New: " + type + " of ₹" + fmt(t.dr)); await A.postDraft(co, d, L.list, () => tick((n) => n + 1), { inRun: true }); };
+    try { if (typeof PostRun === "object") await PostRun.run({ cid: co.id, what: "a new " + type.toLowerCase() }, (function* () { yield go(); })()); else await go(); }
     catch (e) { d.error = String((e && e.message) || e); }
     finally { setBusy(""); tick((n) => n + 1); }
   };

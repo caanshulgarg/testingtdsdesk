@@ -20,11 +20,15 @@ function bankLedsOf(cid, list){ try { return (list || Ledgers.list(cid) || []).f
 // spaces, dashes, slashes and single dots only separate. It gives {full (no unknown place, 6 digits or more), head / tail
 // (the digits before the first / after the last unknown place; a short plain number is its tail), masked, none (no
 // digit), pat (the places, "X" unknown, when masked)}
-const BANK_MASK = /[x*•#●]/i;
-const bankPlacesOf = t => String(t).replace(/\.{2,}/g, m => "X".repeat(m.length)).replace(/[\s.\/-]/g, "").replace(/[x*•#●]/gi, "X");
+// (review 10) runs of dots at the start or the end of a number are unknown places too ("......334455"); every dash
+// (‐ – — −), a comma and a single dot separate; ? _ ∗, the look-alike X letters (Х х Χ χ) are mask marks and an
+// ellipsis (…) is a run of unknown places
+const BANK_MK = "x*•#●?_∗\u0425\u0445\u03a7\u03c7…", BANK_SEP = "\\s.\\/,\\-\\u2010-\\u2015\\u2212";
+const BANK_RUN = new RegExp("(?:\\.{2,}|[0-9" + BANK_MK + "])(?:[0-9" + BANK_MK + BANK_SEP + "]*(?:\\.{2,}|[0-9" + BANK_MK + "]))?", "gi");
+const bankPlacesOf = t => String(t).replace(/…/g, "XXX").replace(/\.{2,}/g, m => "X".repeat(m.length)).replace(new RegExp("[" + BANK_SEP + "]", "g"), "").replace(new RegExp("[" + BANK_MK + "]", "gi"), "X");
 function bankStNo(s){
   s = String(s || "").replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, " ").replace(/\b(br|brn|branch)\.?(\s*code)?\s*[:#-]?\s*\d+/gi, " ").replace(/(^|[^#\w*•●])#(?=[\s:]+[0-9x*•#●])/gi, "$1 ");
-  const p = (s.match(/[0-9x*•#●](?:[0-9x*•#●\s.\/-]*[0-9x*•#●])?/gi) || []).map(bankPlacesOf).reduce((a, x) => x.length > a.length ? x : a, "");
+  const p = (s.match(BANK_RUN) || []).filter(x => new RegExp("[0-9" + BANK_MK + "]", "i").test(x)).map(bankPlacesOf).reduce((a, x) => x.length > a.length ? x : a, "");
   const masked = p.includes("X"), d = bankDigits(p), full = !masked && d.length >= 6 ? d : "";
   return {full, head: masked ? (p.match(/^\d+/) || [""])[0] : "", tail: full ? "" : masked ? (p.match(/\d+$/) || [""])[0] : d, masked, none: !d, pat: masked ? p : ""};
 }
@@ -54,12 +58,16 @@ function bankNoCmp(a, n, loose){
   for (let i = 0; i < L; i++){
     const c = s[i]; if (!dg(c)) continue;
     const j = L - 1 - i, sure = !m || same || i < H || j < e;
-    let w;     // the account's digit at this place: a digit, "" (a place FinCom does not know), or null (no such place)
+    let w, w2 = "";     // the account's digit at this place: a digit, "" (a place FinCom does not know), or null (no such place)
     if (same) w = dg(K[i]) ? K[i] : "";
-    else if (k.F){ const F = k.F, x = i < H ? i : F.length - 1 - j; w = x >= F.length ? null : x < 0 ? (n.full ? "" : null) : (i >= H && x < H && !loose) ? null : F[x]; }
-    else w = i < H ? (k.head[i] || "") : j < k.tail.length ? k.tail[k.tail.length - 1 - j] : "";
+    else if (k.F){ const F = k.F, x = i < H ? i : F.length - 1 - j; w = x >= F.length ? null : x < 0 ? (n.full ? "" : null) : (i >= H && x < H && !loose) ? null : F[x];
+      // (review 10) a first digit in the mask's last 4 places is laid from the end too
+      if (i < H && j < 4 && j < F.length) w2 = F[F.length - 1 - j]; }
+    // (review 10) an account known by its last 4 (or a mask of another length): a digit in its known last places is laid
+    // on them, a first digit too; a first digit is unknown only where FinCom knows neither
+    else { w = j < k.tail.length ? k.tail[k.tail.length - 1 - j] : ""; w2 = i < H ? (k.head[i] || "") : ""; if (!w){ w = w2; w2 = ""; } }
     if (loose && !sure) continue;
-    if (w === null || (w && w !== c)) return "no";
+    if (w === null || (w && w !== c) || (w2 && w2 !== c)) return "no";
     if (w && sure) hit++;
   }
   return hit ? "yes" : "place";
@@ -69,15 +77,19 @@ function bankNoFits(a, n){ const c = bankNoCmp(a, n); return c === "yes" ? true 
 // another account "may" be the one printed: by the rule, loose, in any form its number may be printed in (as stored,
 // without its leading zeros, or with zeros up to the printed length)
 function bankNoMay(a, n){
-  const f = bankNoFull(a && a.acct), L = (n.full || n.pat || n.tail || "").length, forms = [a];
+  const f = bankNoFull(a && a.acct), L = (n.full || n.pat || n.tail || "").length, forms = [a], kl = x => { const k = bankKnow(x); return (k.F || k.p).length; };
   for (let x = f; /^0/.test(x) && x.length > 6;){ x = x.slice(1); forms.push({acct: x}); }
   for (let x = f; x && x.length < L;){ x = "0" + x; forms.push({acct: x}); }
+  // (review 10) its number as kept, of the same length as the printed number: the place-by-place answer is final
+  if (kl(a) === L) return bankNoCmp(a, n, true) === "yes";
+  // (review 10) a mask of another length laid from the end as well (the account may be this one with a digit more before it)
+  if (n.pat && L >= 6) forms.slice().forEach(x => { const F = bankNoFull(x.acct); if (F) forms.push({acct: F.length > L ? F.slice(-L) : "X".repeat(L - F.length) + F}); });
   // and, for a mask of another length, by its first and last digits alone, or with the digits between them anywhere in
   // the number between those, in order
   const p = n.pat, h = n.head || "", t = n.tail || "", ends = p ? Object.assign({}, n, {pat: h + "X".repeat(p.length - h.length - t.length) + t}) : null;
   const inOrder = F => { if (!F || !p || F.length === L || !/\d/.test(p) || !F.startsWith(h) || !F.endsWith(t)) return false; let from = h.length; const end = F.length - t.length;
     for (const g of p.slice(h.length, L - t.length).split(/\D+/).filter(Boolean)){ const j = F.indexOf(g, from); if (j < 0 || j + g.length > end) return false; from = j + g.length; } return true; };
-  return forms.some(x => bankNoCmp(x, n, true) === "yes" || (!!ends && bankNoCmp(x, ends, true) === "yes") || inOrder(bankNoFull(x.acct)));
+  return forms.some(x => bankNoCmp(x, n, true) === "yes" || (!!ends && kl(x) !== L && bankNoCmp(x, ends, true) === "yes") || inOrder(bankNoFull(x.acct)));
 }
 // the statement's number in words: its last digits ("··4455"), or as printed when a mask shows other digits ("XXXX XXXX
 // 99XX", "XXXXXXXX9X55"), never as "··99"
@@ -130,7 +142,9 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   const vs = cn || (cl ? cl.acNo : "");
   const mism = !!((cn || (lk && /\d/.test(lk.p || lk.tail))) && !(said && bankNmK(said.name) === bankNmK(c.value) && (said.no || "") === (cn || "")) && (
     (cn && aNo && !lz) || (cn && !aNo && a4.length === 4 && !cn.endsWith(a4)) || (!cn && lk4 && a4.length === 4 && lk4 !== a4) ||
-    (chk && (sNo ? (cn ? bankNo0(cn) !== bankNo0(sNo) : bankNoFits({acct: vs}, {full: sNo}) === false) : bankNoCmp({acct: vs}, n) === "no"))));
+    (chk && (sNo ? (cn ? bankNo0(cn) !== bankNo0(sNo) : bankNoFits({acct: vs}, {full: sNo}) === false) : bankNoCmp({acct: vs}, n) === "no")) ||
+    // (review 10, 6) the statement as printed laid on the ledger's own number: extra first digits that are not its own
+    (chk && !!vs && bankNoCmp({acct: vs}, n) === "no")));
   if (cl && !mism) return out("ready");
   const no = sNo && aNo ? (sNo === aNo ? aNo : "") : sNo || aNo, ref = sNo || aNo, mk = (k, o) => out(k, Object.assign(mism ? {mismatch: c.value} : {}, o));
   const others = (co.bankAccounts || []).filter(a => a && a.id !== acc.id), twin = no && others.some(a => bankNo0(bankNoFull(a.acct)) === bankNo0(no) && bankNoFull(a.acct));
@@ -138,10 +152,14 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   const person = c && c.value && (c.state === "confirmed" || c.old || c.unok || (c.by && c.by !== "FinCom")) ? c.value : "";
   if (no && !twin){
     // (review 4) the same number with its leading zeros dropped is the same number; nothing else is
-    const by = leds.filter(l => bankNoFull(l.acNo) && bankNo0(bankNoFull(l.acNo)) === bankNo0(no));
-    // FinCom confirms only from a statement printing its full number (or, a statement a person tied, the account's own)
+    // (review 10, 6) never a ledger whose own number the statement as printed contradicts
+    const by = leds.filter(l => bankNoFull(l.acNo) && bankNo0(bankNoFull(l.acNo)) === bankNo0(no) && !(chk && bankNoCmp({acct: bankNoFull(l.acNo)}, n) === "no"));
+    // FinCom confirms only from a statement printing its full number (or, a statement a person tied, the account's own);
+    // (review 10, 3) that number exactly, its leading zeros aside (a number that is only the end of it is asked)
     if (by.length === 1 && !bankLedOwner(co, acc, by[0].name, false)){
-      if (!noNum && !(chk && !n.full) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
+      // (and never while another bank ledger carries the same digits, too short to be a full number: "9955" and "000009955")
+      const twinLed = leds.some(l => l !== by[0] && !bankNoFull(l.acNo) && !/[x*•#●]/i.test(String(l.acNo || "")) && bankDigits(l.acNo) && bankNo0(bankDigits(l.acNo)) === bankNo0(no));
+      if (!noNum && !twinLed && !(chk && !n.full) && !(chk && bankNo0(n.full) !== bankNo0(bankNoFull(by[0].acNo))) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
       return mk("suggest", {suggest: by[0].name});
     }
   }
@@ -151,6 +169,7 @@ function bankLedgerDecide(co, acc, stNo, list, st){
     if (bankLedOwner(co, acc, l.name, true)) return false;
     const ln = bankNoFull(l.acNo), lm = bankDigits(l.acNo), nm = (String(l.name).match(/(\d{4,})\s*$/) || [])[1] || "", lw = " " + bankWords(l.name) + " ";
     if (ln && ref && bankNo0(ln) !== bankNo0(ref)) return false;
+    if (ln && chk && bankNoCmp({acct: ln}, n) === "no") return false;
     if (ln && others.some(a => bankNoFull(a.acct) && bankNo0(bankNoFull(a.acct)) === bankNo0(ln)) && !(ref && bankNo0(ref) === bankNo0(ln))) return false;
     if (l4.length === 4 && ((!ln && lm.length >= 4 && !lm.endsWith(l4)) || (nm && !nm.endsWith(l4)))) return false;
     const xb = (String(l.name).toLowerCase().match(/([a-z]+)\s+bank\b/) || [])[1];
@@ -236,7 +255,11 @@ function billAnswer(e, x, c){
   // as it is, with those words; that posting's result is marked on it when it comes (postReconcile)
   if (x && x.held){ e.postError = plainMsg(x.message); return "held"; }
   e.postError = plainMsg(x && x.message) || "Tally did not confirm this entry.";
-  e.postFailedAt = c.now;          // (the second review) it stays Approved, with Tally's reason on it, under Errors
+  // (review 10, 5) no answer for it, or its posting in FinCom's cloud ended with none ("Not posted."), was cancelled or
+  // failed: nothing of it reached Tally; back to review as on staging (never sent again by a second press). Only Tally's
+  // plain refusal stays Approved
+  if ((!x || /^(done|cancelled|failed)$/.test(String(x.status || ""))) && typeof unapply === "function") unapply(e, c.cid, {force: true});
+  e.postFailedAt = c.now;          // (the second review) Tally's refusal stays Approved, with Tally's reason on it, under Errors
   return "refused";
 }
 // (review 6) a second press while a cloud posting waits for its company to be opened in Tally (PostRun.refuse): what waits
@@ -258,12 +281,15 @@ async function postWaitCancel(cp, again, starts){
   let r;
   try { r = await TCloud.rpc("tally_post_cancel", {p_id: cp.id}); }
   catch (e){ const m = said(e); toast(/only the firm|42501/i.test(m + " " + (e && e.code)) ? m : "It could not be cancelled (" + postCloudSay(m || "no answer came") + "): the Tally computer may have taken it. Open " + cp.company + " in Tally there and it finishes."); return; }
-  if (!r || r.ok === false){ toast("It has already started or finished."); return; }
+  // (review 10, low 3) a refused press is never dropped in silence
+  const notSent = again ? " So this Post was not sent: press Post again when it has ended." : "";
+  if (!r || r.ok === false){ toast("It has already started or finished." + notSent); return; }
   toast((r.warn && postCloudSay(r.warn)) || "Cancelled; nothing of it was sent to Tally.");
   try { CloudJobs.load(true); } catch (e){}
   for (let i = 0; i < 40 && PostRun.busy(); i++) await new Promise(r => setTimeout(r, 500));
   // (review 7, L4) the press goes on only if no posting started since it was refused (a press made meanwhile is its own)
   if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)) again();
+  else if (PostRun.busy() && again) toast("That posting has not ended yet." + notSent);
 }
 if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankKnow, bankNoCmp, bankNoMay, bankNoMid, bankNoSay, bankNoFits, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */

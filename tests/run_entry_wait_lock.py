@@ -1,0 +1,123 @@
+"""+ New entry's posting is a posting run (next-fix-basics-2, review 10, finding 4). Made-up data only.
+While a + New entry's posting waits in FinCom's cloud for its company to be opened in Tally, another client's Post is
+refused with the waiting words and [Cancel that posting]; the cancel ends the + New posting (nothing of it sent to Tally),
+the lock is freed and the other client's press goes on and posts once. Before: the lock was held for up to 30 minutes and
+every other Post said "wait for it to finish", with no Cancel.
+Run: cd tests && PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers TDSDESK_SITE=../app/dist-test python3 run_entry_wait_lock.py
+(ENTRYLOCK_PORT=<port> when the default is taken)"""
+import os, json, threading, functools, http.server
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+from playwright.sync_api import sync_playwright
+SITE = os.environ.get("TDSDESK_SITE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "dist-test"))
+PORT = int(os.environ.get("ENTRYLOCK_PORT") or 8987)
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+fails, errors = [], []
+def ok(c, w):
+    print(("  ok   " if c else "  FAIL ") + w)
+    if not c: fails.append(w)
+READY = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
+STUBS = r"""() => {
+  window.checkBankBalance = async () => null;
+  window.__toasts = []; const t0 = window.toast; window.toast = (m, o) => { window.__toasts.push(String(m) + (o && o.actions ? ' [' + o.actions.map(a => a.label).join('|') + ']' : '')); if (o && o.actions) window.__acts = o.actions; try { return t0(m, o); } catch (e) {} };
+  Bridge.on = () => true; Bridge.up = () => true; Bridge.refresh = async () => {};
+  Bridge.call = async () => ({ok: true, vouchers: [], ledgers: []});
+  window.__rows = window.__rows || {}; window.__enq = [];
+  TCloud.on = () => true; TCloud.has = (id) => !!S.companies[id]; TCloud.status = async () => ({}); TCloud.postTargetFor = () => '';
+  window.postToFromLink = async () => '';
+  if (typeof LinkRec === "object") LinkRec.on = () => false;
+  window.dupCopy = async () => { throw {code: 'cloud', message: 'not checked'}; };
+  Ledgers.load = async () => ({ok: true, n: 3});
+  TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_enqueue'){ const ids = a.p_payload.vouchers.map(v => v.id); window.__rows[a.p_id] = {id: a.p_id, client_id: a.p_client, status: 'waiting', done: 0, n: ids.length, company: S.companies[a.p_client].name, message: '', ids}; window.__last = a.p_id; window.__enq.push({client: a.p_client, ids}); if (window.__onEnq) window.__onEnq(window.__rows[a.p_id]); return {ok: true}; }
+    if (fn === 'tally_post_cancel'){ const r = window.__rows[a.p_id]; if (r && r.status === 'waiting'){ r.status = 'cancelled'; r.message = 'Cancelled before the Tally computer took it'; return {ok: true}; } return {ok: false}; }
+    if (fn === 'tally_vouchers_in') return []; return null; };
+  Cloud.api = async (p) => { const m = /tally_post_jobs\?.*id=eq\.([^&]+)/.exec(p); return m && window.__rows[m[1]] ? [JSON.parse(JSON.stringify(window.__rows[m[1]]))] : []; };
+}"""
+SETUP = r"""async ([kind, name, k]) => {
+  const c = newCompany({name, gstin: ""}); c.bankAccounts = [{id: "a1", bank: "Zeta Bank", acct: "001122334455", last4: "4455", ledger: ""}];
+  S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {};
+  await openCompany(c.id); S.tab = "bank";
+  choiceConfirm(c, "postTo", name); choiceConfirm(c, "bank:a1", "Zeta Bank"); c.tallyName = name; Store.saveCompany(c);
+  Object.assign(Bridge.st, {state: "up", version: "2.5.19", tallyUp: true, open: [{name, port: 9000}], allowImport: true});
+  Bridge.openFor = (co) => ({name: (co && co.name) || name, port: 9000});
+  const list = [["Zeta Bank", "Bank Accounts", "001122334455"], ["Sundry Receipts", "Sundry Debtors", ""], ["Office Rent", "Indirect Expenses", ""]].map(([name, group, acNo]) => ({name, group, acNo})), now = new Date().toISOString();
+  Ledgers.st[c.id] = {list, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++;
+  TCloud.st[c.id] = {at: Date.now(), books: {}};
+  const mk = (i) => ({id: "s1-" + i, fp: "fp-" + k + "-" + i, date: "2026-09-0" + (2 + i), debit: 0, credit: 1000 + 100 * i, narr: "NEFT CR CUSTOMER " + i, dec: {name: "CUSTOMER " + i, mode: "NEFT"}, ledger: "Sundry Receipts", state: "ready", balOk: true, userSet: true});
+  S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "a1", bank: "Zeta Bank", acct: "001122334455", from: "2026-09-01", to: "2026-09-30"}], cur: "s1", rows: [mk(0), mk(1), mk(2)], rules: [], wrules: [],
+    ledgers: {list, importedAt: now, live: true}, newLed: [], keys: {}, books: {}, filter: "ready", grouped: false, showSettings: false, q: "", limit: 500, pendingRule: null, busy: "", createFor: null,
+    sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
+  window.__bA = S.bank; saveBank({rows: true, stmts: true});
+  if (kind === "bill"){
+    [0, 1, 2].forEach(i => { const e = newEntry('Manual entry'); e.id = "s1-" + i; Object.assign(e.x, {vendorName: 'Alpha Consultants ' + i, invoiceNo: 'AC/' + k + '/' + i, invoiceDate: '2026-07-0' + (1 + i), taxable: 1000 + i, total: 1000 + i});
+      e.natureId = 'none'; e.partyLedger = 'Sundry Receipts'; e.expenseLedger = 'Office Rent'; e.expenseUserSet = true; S.data[c.id].entries[e.id] = e; approve(e); Store.saveEntry(c.id, e); });
+    refreshStats(c.id);
+  }
+  if (kind === "sales"){
+    S.sales = {cid: c.id, list: [0, 1, 2].map(i => ({id: "s1-" + i, status: 'ready', x: {date: '2026-09-1' + i, number: 'INV-' + k + '-' + i, customerName: 'Alpha Buyers', customerGstin: '', taxable: 1000, cgst: 90, sgst: 90, igst: 0, total: 1180, rate: 18}})),
+      cfg: {}, sel: new Set(), sticky: new Set(), undo: null, filter: 'all', q: '', hist: {}};
+    window.__sv = S.sales;
+    window.salesCheckSafe = async () => {}; window.mapInvoice = (v) => v; window.salesVoucherXml = (v) => '<VOUCHER VCHTYPE="Sales"><DATE>2026091' + v.id.slice(-1) + '</DATE>' + v.x.number + '</VOUCHER>';
+    window.syncLedgersFromTally = async () => true;
+  }
+  window.__cid = c.id; render(); return c.id; }"""
+OPENB = r"""async () => { const c = newCompany({name: "ZZ Bee Traders", gstin: ""}); c.bankAccounts = [{id: "b1", bank: "Omega Bank", acct: "998877665544", last4: "5544", ledger: ""}];
+  S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {}; Store.saveCompany(c);
+  await openCompany(c.id); S.tab = 'bank'; choiceConfirm(c, 'postTo', 'ZZ Bee Traders'); choiceConfirm(c, 'bank:b1', 'Omega Bank'); c.tallyName = 'ZZ Bee Traders'; Store.saveCompany(c);
+  const list = [{name: "Omega Bank", group: "Bank Accounts", acNo: "998877665544"}, {name: "B Receipts", group: "Sundry Debtors", acNo: ""}], now = new Date().toISOString();
+  Ledgers.st[c.id] = {list, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++; TCloud.st[c.id] = {at: Date.now(), books: {}};
+  const mk = (i) => ({id: "s1-" + i, fp: "fp-bee-" + i, date: "2026-09-0" + (2 + i), debit: 0, credit: 500 + i, narr: "NEFT CR B " + i, dec: {name: "B " + i, mode: "NEFT"}, ledger: "B Receipts", state: "ready", balOk: true, userSet: true});
+  S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "b1", bank: "Omega Bank", acct: "998877665544", from: "2026-09-01", to: "2026-09-30"}], cur: "s1", rows: [mk(0), mk(1)], rules: [], wrules: [],
+    ledgers: {list, importedAt: now, live: true}, newLed: [], keys: {}, books: {}, filter: "ready", grouped: false, showSettings: false, q: "", limit: 500, pendingRule: null, busy: "", createFor: null,
+    sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
+  window.__bB = S.bank; window.__cB = c.id; render(); return c.id; }"""
+CLICK = "() => { const a = window.__acts; window.__acts = null; if (!a) return 'no action'; a[0].run(); return a[0].label; }"
+ANSB = "() => { Object.keys(window.__rows).filter(k => window.__rows[k].client_id === window.__cB).forEach(k => { const r = window.__rows[k]; if (r.status === 'waiting') { r.status = 'done'; r.done = r.n; r.results = r.ids.map((id, i) => ({id, ok: true, byReply: true, created: 1, vchId: '8' + i})); } }); }"
+PRESSB = "() => { window.__acts = null; Promise.resolve(postBankToTally()).then(() => { window.__doneB = (window.__doneB || 0) + 1; }, (e) => { window.__doneB = 'threw ' + (e && e.message || e); }); }"
+ENTRY_OPEN = r"""() => { window.tallyPostSign = () => ({on: true}); TLight.st = Object.assign(TLight.st || {}, {cos: [{company: 'ZZ Ay Traders', client_id: S.coId, gstin: ''}], loaded: true}); if (typeof LinkRec === 'object') LinkRec.ready = () => false; S.nlEntry = {type: 'Payment', cid: S.coId}; render(); }"""
+STK = r"""() => { const n = (s) => String(s || '').replace(/\s+/g, ' ').slice(0, 200), mine = Object.values(window.__rows).filter(r => r.client_id === window.__cid);
+  return {B: window.__bB ? window.__bB.rows.map(r => r.state) : null, enqA: window.__enq.filter(e => e.client === window.__cid).length, enqB: window.__enq.filter(e => e.client === window.__cB).length,
+    jobsA: mine.map(r => r.status), busy: PostRun.busy(), active: PostRun.active, cpNow: CloudPost.now ? [CloudPost.now.cid === window.__cid ? 'A' : 'other', CloudPost.now.status, CloudPost.now.own] : null,
+    acts: window.__acts ? window.__acts.map(a => a.label) : null, toasts: window.__toasts.slice(-6).map(n)}; }"""
+srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+with sync_playwright() as p:
+    br = p.chromium.launch(); ctx = br.new_context(viewport={"width": 1366, "height": 768})
+    ctx.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500); pg.evaluate(READY); pg.wait_for_timeout(600)
+    pg.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+    pg.evaluate(STUBS)
+    pg.evaluate(SETUP, ["bank", "ZZ Ay Traders", "elk"]); pg.wait_for_timeout(400)
+    pg.evaluate(ENTRY_OPEN); pg.wait_for_timeout(1800)
+    print("1. a + New payment for client A, posted: its posting waits in FinCom's cloud for the company")
+    ok(pg.locator("[data-nl-entry]").count() == 1, "the + New form is open")
+    pg.fill('[data-nle-in="a"]', "Zeta Bank"); pg.fill('[data-nle-in="b"]', "Office Rent"); pg.fill('[data-nle-amt]', "5000"); pg.fill('[data-nle-narr]', "Made-up rent"); pg.wait_for_timeout(400)
+    if pg.locator("[data-nle-swap-yes]").count(): pg.locator("[data-nle-swap-yes]").click(); pg.wait_for_timeout(300)
+    pg.locator("[data-nle-post]").click(); pg.wait_for_timeout(1500)
+    if pg.locator("[data-nl-entry] [data-post-ask-go]").count(): pg.locator("[data-nl-entry] [data-post-ask-go]").click(); pg.wait_for_timeout(1500)
+    pg.wait_for_timeout(2500)
+    w = pg.evaluate(STK)
+    ok(w["enqA"] == 1 and w["jobsA"] == ["waiting"] and w["busy"], "the entry is queued once and waits; one posting at a time (%s)" % w)
+    ok(w["active"] == 1 and w["cpNow"] and w["cpNow"][0] == "A" and w["cpNow"][1] == "waiting" and w["cpNow"][2], "it is a posting run, and the tab knows the posting it waits on (%s)" % w)
+    print("2. client B's Post meanwhile: refused with the waiting words and Cancel that posting")
+    pg.evaluate(OPENB); pg.wait_for_timeout(600); pg.evaluate(PRESSB); pg.wait_for_timeout(1000)
+    r = pg.evaluate(STK)
+    said = [t for t in r["toasts"] if "is waiting for ZZ Ay Traders to be opened in Tally" in t]
+    ok(said and "[Cancel that posting]" in said[-1] and "A posting for ZZ Ay Traders" in said[-1], "B's press is refused: 'A posting for ZZ Ay Traders is waiting for ZZ Ay Traders to be opened in Tally…' with Cancel that posting (%s)" % r["toasts"])
+    ok(r["enqB"] == 0 and not any("wait for it to finish" in t for t in r["toasts"]), "nothing of B sent; never 'wait for it to finish' without a way out (%s)" % r)
+    print("3. Cancel that posting: the + New posting ends, nothing of it sent; B's press goes on and posts once")
+    ok(pg.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed")
+    pg.wait_for_timeout(9000)
+    c = pg.evaluate(STK)
+    ok(c["jobsA"] == ["cancelled"] and any("Cancelled; nothing of it was sent to Tally." in t for t in c["toasts"]), "the + New posting cancelled, said in words (%s)" % c)
+    ok(c["enqB"] == 1 and c["enqA"] == 1, "B's press went on by itself: B queued once, the entry not sent again (%s)" % c)
+    pg.evaluate(ANSB); pg.wait_for_timeout(6000)
+    e = pg.evaluate(STK)
+    ok(e["B"] == ["sent", "sent"] and e["enqB"] == 1 and not e["busy"] and e["active"] == 0 and e["cpNow"] is None, "B posted once; the lock is free (%s)" % e)
+    ok(not any("[object Object]" in t for t in e["toasts"]), "no raw object in any message (%s)" % e["toasts"])
+    br.close()
+srv.shutdown()
+if errors: print("page errors:", errors[:5])
+ok(not errors, "no page errors")
+print("\n%d failed" % len(fails) if fails else "\nall passed")
+raise SystemExit(1 if fails else 0)

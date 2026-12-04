@@ -50,6 +50,16 @@ const FIT = [
   [C, "XXXX XXXX 99XX", false], [C, "XXXXXXXX4455", true], [C, "0011XXXX4455", true], [C, "XXXXXXXX9X55", false], [C, "XXXX4455", true],
   [D, "001122334455", true], [D, "XXXX XXXX 44XX", true], [D, "00XXXXXX4455", false], [D, "XXXXXX4455", true], [D, "XXXXXX9455", false],
   [E, "036189", true], [E, "XXXXXXX6189", true], [E, "XXXXXXX6188", false],
+  // (review 10, 1) first digits that reach into the last 4 places are laid on the last 4 too
+  [B, "9988776633X5", false], [B, "9X55", false], [B, "99999999X5", false], [B, "998877664455", true], [B, "99887766X455", true],
+  [C, "1234567X55", false], [C, "99887766553X55", false], [C, "12345674X55", true],
+  // (review 10, 2) runs of dots at the start or the end are unknown places, never dropped
+  [A, "......334455", true], [A, "334455......", false], [A, "4455........", false], [A, "5...........", false], [A, "0011........", true],
+  // (review 10, low 4 and 7) other dashes, commas: separators; ? _ ∗, look-alike X letters and …: unknown places
+  [A, "0011–2233–4455", true], [A, "9911–22–334455", false], [A, "9911—22—334455", false], [A, "9911−22−334455", false],
+  [A, "9911,22,334455", false], [A, "1234_334455", false], [A, "????????4455", true], [A, "1234????4455", false],
+  [A, "∗∗∗∗∗∗∗∗4455", true], [A, "ХХХХХХХХ4455", true], [A, "хххххххх9955", false],
+  [A, "1234…4455", false], [A, "0011…4455", true],
 ];
 const show = a => a.acct || "last4 " + a.last4;
 for (const [acc, raw, want] of FIT){
@@ -59,7 +69,10 @@ for (const [acc, raw, want] of FIT){
 // how a number is read
 const RD = [["##99##334455", {full: "", masked: true, pat: "XX99XX334455"}], ["9911/22/334455", {full: "991122334455", masked: false}],
   ["1234....4455", {full: "", masked: true, pat: "1234XXXX4455"}], ["0011.2233.4455", {full: "001122334455"}], ["A/c # 0011 2233 4455", {full: "001122334455"}],
-  ["XXXX1234 - Main Br", {full: "", tail: "1234"}], ["ZETA0001234 0011 2233 4455", {full: "001122334455"}], ["XXXXXXXXXXXX Br 0575", {none: true}]];
+  ["XXXX1234 - Main Br", {full: "", tail: "1234"}], ["ZETA0001234 0011 2233 4455", {full: "001122334455"}], ["XXXXXXXXXXXX Br 0575", {none: true}],
+  ["......334455", {full: "", masked: true, pat: "XXXXXX334455"}], ["334455......", {full: "", masked: true, pat: "334455XXXXXX"}],
+  ["....7X224455", {full: "", masked: true, pat: "XXXX7X224455"}], ["5...........", {full: "", masked: true, pat: "5XXXXXXXXXXX"}],
+  ["9911–22–334455", {full: "991122334455"}], ["1234…4455", {full: "", masked: true}], ["A/c 0011 2233 4455.", {full: "001122334455"}]];
 for (const [raw, want] of RD){ const n = X.bankStNo(raw), pv = k => k === "pat" ? String(n.pat).replace(/[x*\u2022#\u25cf]/gi, "X") : n[k]; ok(Object.entries(want).every(([k, v]) => pv(k) === v), "read '" + raw + "' as " + JSON.stringify(want) + " (" + JSON.stringify(n) + ")"); }
 
 // 2. the client's other accounts: a number that may be another account's too is asked (bankStmtCheck)
@@ -74,6 +87,12 @@ const CHK = [
   [[A, {acct: "556677889900", last4: "9900"}], "XXXXXXXX4455", null],
   [[A, {acct: "556677889900", last4: "9900"}], "0011/2233/4455", null],
   [[A, {acct: "", last4: "9455"}], "XXXX XXXX X455", "number"],
+  // (review 10, 2 and 7) another account's mask with dots before it; a mask whose middle digits rule the other account out
+  [[B, {acct: "998877224455", last4: "4455"}], "....7X224455", "number"],
+  [[A, {acct: "009988774455", last4: "4455"}], "XXXX22XX4455", null], [[A, {acct: "009988774455", last4: "4455"}], "XXXX 22XX 4455", null],
+  [[A, {acct: "009988774455", last4: "4455"}], "XX11XXXX4455", null], [[A, {acct: "009988774455", last4: "4455"}], "XXXX88XX4455", "number"],
+  // (review 10, low 2) another account that is this one with one more digit before it: may be it
+  [[A, {acct: "9001122334455", last4: "4455"}], "0011XXXX4455", "number"],
 ];
 for (const [accs, raw, want] of CHK){
   const c = co(accs), r = X.bankStmtCheck(c, c.bankAccounts[0], raw, "");
@@ -112,12 +131,40 @@ const DEC = [
   ["the ledger's number against the mask's first digits", [B], "Zeta Bank", [L("Zeta Bank", "009988774455")], "0011XXXX4455", k => k !== "ready"],
   ["the ledger's number agreeing with the mask's last 4 places", [B], "Zeta Bank", [L("Zeta Bank", "009988774455")], "XXXX XXXX 44XX", k => k === "ready"],
   ["the ledger's number contradicting a middle digit", [B], "Zeta Bank", [L("Zeta Bank", "009988774455")], "XXXXX9XXXXXX", k => k !== "ready"],
+  // (review 10, 1) known by its last 4 / a stored mask: first digits in the last 4 places compared
+  ["last 4 only, 9988776633X5", [B], "Zeta Bank", [L("Zeta Bank", "")], "9988776633X5", k => k === "which:number"],
+  ["last 4 only, 9X55", [B], "Zeta Bank", [L("Zeta Bank", "")], "9X55", k => k === "which:number"],
+  ["last 4 only, 99999999X5", [B], "Zeta Bank", [L("Zeta Bank", "")], "99999999X5", k => k === "which:number"],
+  ["stored mask, 1234567X55", [C], "Zeta Bank", [L("Zeta Bank", "")], "1234567X55", k => k === "which:number"],
+  ["no number, the ledger's number only a last 4", [{acct: "", last4: ""}], "Zeta Bank", [L("Zeta Bank", "4455")], "99887766331X", k => k !== "ready" && k !== "auto"],
+  // (review 10, 2) dots at the start or end
+  ["dots before the last digits, no choice", [A], null, ZL, "......334455", k => k !== "auto" && k !== "ready"],
+  ["dots after the first digits, no choice", [A], null, ZL, "334455......", k => k === "which:number"],
+  ["dots after the first digits, confirmed", [A], "Zeta Bank", ZL, "4455........", k => k === "which:number"],
+  ["another account's mask after dots", [B, {acct: "998877224455", last4: "4455"}], "Zeta Bank", [L("Zeta Bank", ""), L("Zeta Two", "998877224455")], "....7X224455", k => k === "which:number"],
+  // (review 10, 3) a plain number that is only the end of the account's: one question, never auto
+  ["only the last 6 digits printed", [A], null, ZL, "334455", k => k === "suggest"],
+  ["the account's number without its zeros", [A], null, ZL, "1122334455", k => k === "auto"],
+  // (review 10, 6) extra first digits that are not the ledger's
+  ["extra first digits, no choice", [D], null, ZL, "991122334455", k => k !== "auto" && k !== "ready"],
+  ["extra first digits, confirmed", [D], "Zeta Bank", ZL, "991122334455", k => k !== "ready"],
+  ["extra first digits with spaces, no choice", [D], null, ZL, "0911 2233 4455", k => k !== "auto" && k !== "ready"],
+  ["the ledger's own number, account without zeros", [D], null, ZL, "001122334455", k => k === "auto"],
+  // (review 10, 7) middle digits that rule the other account out: no question
+  ["middle digits rule out the other account", [A, {acct: "009988774455", last4: "4455"}], "Zeta Bank", ZL, "XXXX22XX4455", k => k === "ready"],
+  ["middle digits rule out the other account (spaces)", [A, {acct: "009988774455", last4: "4455"}], "Zeta Bank", ZL, "XXXX 22XX 4455", k => k === "ready"],
+  ["another bank ledger with the same digits, too short to be a full number", [{acct: "", last4: ""}], null, [L("Zeta Bank", "000009955"), L("Zeta Bank Twin", "9955")], "000009955", k => k !== "auto"],
+  ["first-half digits rule out the other account", [A, {acct: "009988774455", last4: "4455"}], "Zeta Bank", ZL, "XX11XXXX4455", k => k === "ready"],
 ];
 for (const [what, accs, conf, leds, raw, want] of DEC){ const r = dec(accs, conf, leds, raw); ok(want(r.k) && r.same, what + ": '" + raw + "' (" + r.k + (r.same ? "" : ", not the same twice or inputs changed") + ")"); }
 // the words for the line, as printed and plain
 const w1 = dec([A], "Zeta Bank", ZL, "XXXX XXXX 99XX").words, w2 = dec([A], "Zeta Bank", ZL, "XXXX33XXXX").words;
 ok(/\(XXXX XXXX 99XX\)/.test(w1) && !/··99/.test(w1), "a mask said as printed, never as ··99 (" + w1 + ")");
 ok(/only a few digits from the middle/.test(w2), "middle digits only, another length: said so (" + w2 + ")");
+
+// (review 10, low 6) Bank settings and tying at upload (src/js/60-choices.js bankFullNo): a dotted mask is not a full number
+for (const [raw, want] of [["2233....4455", ""], ["0011 2233 4455", "001122334455"], ["1234\u20264455", ""], ["????22334455", ""], ["0011.2233.4455", "001122334455"]])
+  ok(X.bankFullNo(raw) === want, "bankFullNo('" + raw + "') is '" + want + "' (got '" + X.bankFullNo(raw) + "')");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");
 process.exit(fails ? 1 : 0);
