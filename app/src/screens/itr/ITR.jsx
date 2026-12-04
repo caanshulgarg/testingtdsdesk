@@ -399,7 +399,8 @@ function ChecksStep({ X, refresh }) {
     <div className="itr-tally" data-itr-tally="">
       {Object.entries(counts).map(([k, n]) => <span key={k} className="itr-chip" data-tone={STATUS[k][1]} data-itr-count={k}>{n + " " + STATUS[k][0].toLowerCase()}</span>)}
       <span className="itr-spacer" />
-      <button className="linkbtn" data-itr-show={show === "open" ? "all" : "open"} onClick={() => setShow(show === "open" ? "all" : "open")}>{show === "open" ? "Show all " + cs.length : "Show open only"}</button>
+      {/* (next-fix-basics-1) nothing more to show: no link ("Also show the 0 matched or accepted") */}
+      {(show !== "open" || cs.length > list.length) && <button className="linkbtn" data-itr-show={show === "open" ? "all" : "open"} onClick={() => setShow(show === "open" ? "all" : "open")}>{show === "open" ? "Also show the " + (cs.length - list.length) + " matched or accepted" : "Show open only"}</button>}
     </div>
     {GROUPS.map(([gk, gl]) => { const xs = list.filter((c) => c.group === gk); if (!xs.length) return null;
       return <section key={gk} className="itr-card" data-itr-group={gk}><div className="itr-card-head"><h2>{gl}</h2></div>

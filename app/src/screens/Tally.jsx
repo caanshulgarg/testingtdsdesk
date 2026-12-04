@@ -29,6 +29,7 @@ import { connectNow, stepLine } from "../lib/connectSteps.js";
 import { useState, useEffect, Children } from "react";
 import { press, busyOf, Said, useSaid } from "../parts/TallyBtn.jsx";   // next-buttons: every click says what came of it
 import FastMeasure from "../parts/FastMeasure.jsx";   // next-fast-measure: the fast read measured on the company open in Tally (read only)
+import { pcCtx, pcLabel, removePc } from "../lib/pcLabels.js";   // next-fix-basics-1: computers named "Computer 2", one numbering
 
 const Act = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => doAct(act)}>{children}</button>;
 
@@ -1162,18 +1163,22 @@ export function CloudBooks() {
   if (!p.err) TCloud.paneTick();
   const cos = Object.values(S.companies || {}).filter((c) => !c.deleted).sort((a, c) => a.name.localeCompare(c.name));
   const dv = (p.devices || []).filter((d) => !d.revoked), cl = p.companies || [];
+  // the owner's standing rule (next-fix-basics-1): no computer's name or Windows login here (only Help & support shows
+  // them): "This computer" (found on this machine), "Your Tally computer", "Computer 2" (lib/pcLabels.js: one numbering
+  // for every table, by when the computer key was made)
+  const pc = pcCtx(), pcWord = (d) => pcLabel(d.id, pc).word;
   return <>
     <div className="pane"><h2>Books in FinCom’s cloud <TallyPill /></h2><p className="note" style={{ margin: "0 0 12px" }}>The bridge on each connected computer sends the books of the Tally companies it keeps in step. Then Look up, Reports and the books open on any computer or phone, even with Tally closed, and a trial balance or ledger for any date comes back in a moment. Kept in India, for your firm only.</p>
       {p.err && <p className="note bad"><Msg text={p.err} /></p>}{p.busy && <p className="note">{p.busy}</p>}
       <p className="note">The computer with Tally and the bridge sends by itself once someone signs in to FinCom there. Nothing to press.</p>
       {TCloud.autoErr && <p className="note bad">{"Last try: " + TCloud.autoErr}</p>}<div className="row"><PaneCheck k="pane:cloud" label="Refresh" /></div></div>
-    <div className="pane"><h3 style={{ marginTop: 0 }}>Computers that send</h3><ListTable name="cloudDevices" className="data" rows={dv} loading={p.devices == null && !p.err ? "the computers" : false} rowKey={(d) => d.id} unit={["computer", "computers"]}
+    <div className="pane"><h3 style={{ marginTop: 0 }}>Computers that send</h3><ListTable name="cloudDevices" className="data" rows={dv} loading={p.devices == null && !p.err ? "the computers" : false} rowKey={(d) => d.id} rowProps={(d) => ({ "data-cloud-pc": d.id })} unit={["computer", "computers"]}
         empty="None yet. Open FinCom on the computer with Tally, signed in to the firm, and it connects by itself within a minute."
         cols={[
           { k: "at", role: "date", label: "Last heard from", v: (d) => d.last_seen || "", cell: (d) => when(d.last_seen) },
-          { k: "pc", role: "party", label: "Computer", v: (d) => d.name || "", cell: (d) => <>{d.name}{(d.info || {}).computer && <div className="nr">{d.info.computer + (d.info.user ? " · " + d.info.user : "")}</div>}</> },
+          { k: "pc", role: "party", label: "Computer", v: pcWord, cell: pcWord },
           { k: "ver", label: "Bridge", v: (d) => d.version || "", cell: (d) => d.version || "—" },
-          { k: "ac", role: "act", cls: "n", cell: (d) => <button className="btn small" onClick={() => TCloud.revoke(d.id, d.name)}>Remove</button> },
+          { k: "ac", role: "act", cls: "n", cell: (d) => <button className="btn small" data-pc-remove={d.id} onClick={() => removePc(d, pc)}>Remove</button> },
         ]} /></div>
     <div className="pane"><p className="note" data-cloud-companies-go="" style={{ margin: 0 }}>Which client each Tally company is, and adding or linking one: the Tally page’s Companies in Tally (the one place). <button className="linkbtn" data-open-connect="4" onClick={() => openConnectTally(4, "")}>Open Companies in Tally</button></p></div>
   </>;

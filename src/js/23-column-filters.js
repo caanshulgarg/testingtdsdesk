@@ -90,7 +90,7 @@ function colPopHtml(){
   } else if (!bank && !sales && p.k === "val"){
     title = "Value"; body = range("min", "max", f.min, f.max);
   } else if (!bank && p.k === "nature"){
-    const lab = Object.fromEntries(rules().map(r => [r.id, r.label]));
+    const lab = Object.fromEntries(rules().map(r => [r.id, r.id === "none" ? "No TDS" : r.label]));
     title = "Payment type"; body = list(colValues("rev", "nature"), f.natures, "natures", v => lab[v] || v);
   } else if (!bank && p.k === "tds"){
     title = "TDS"; body = radio("tds", f.tds, [["", "All bills"], ["yes", "TDS booked"], ["no", "No TDS"]]);
@@ -181,7 +181,7 @@ function colChips(t){
     if (f.custs && f.custs.length) chips.push(["cust", "Customer: " + f.custs.slice(0, 2).join(", ") + (f.custs.length > 2 ? " +" + (f.custs.length - 2) : "")]);
     if (f.min || f.max) chips.push(["val", "Total " + rng(f.min, f.max)]);
     if (f.leds && f.leds.length) chips.push(["led", "Ledger: " + f.leds.slice(0, 2).join(", ")]);
-  } else { const f = S.revF || {}, lab = Object.fromEntries(rules().map(r => [r.id, r.label]));
+  } else { const f = S.revF || {}, lab = Object.fromEntries(rules().map(r => [r.id, r.id === "none" ? "No TDS" : r.label]));
     if (f.from || f.to) chips.push(["date", "Date " + (f.from && f.to ? d(f.from) + " \u2013 " + d(f.to) : f.from ? "from " + d(f.from) : "to " + d(f.to))]);
     if (f.sup) chips.push(["sup", "Supplier has \u201c" + f.sup + "\u201d"]);
     if (f.sups && f.sups.length) chips.push(["sup", "Supplier: " + f.sups.slice(0, 2).join(", ") + (f.sups.length > 2 ? " +" + (f.sups.length - 2) : "")]);

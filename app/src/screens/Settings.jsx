@@ -467,10 +467,14 @@ function RuleLedger({ kind, r }) {
 // the old 24Q / 26Q / 27Q / 27EQ read the same keys), kept as co.tds26q. Checked by the same function the files use
 // (TDSF25.deductorProblems, src/js/83): each problem shown beside its field. Required fields are marked *.
 // the deductor's fields (module level, so React keeps each box while typing)
-const DedErr = ({ p, k }) => p[k] ? <small className="err" style={{ color: "var(--danger, #b42318)", display: "block" }}>{p[k].join(" ")}</small> : null;
+const DedErr = ({ p, k }) => p[k] && DED_SHOW(k) ? <small className="err" style={{ color: "var(--danger, #b42318)", display: "block" }}>{p[k].join(" ")}</small> : null;
 // next-tds-validate-short (the owner, 26-Oct-2026: "the REQUIRED address details must be filled"): a required field still
 // empty (TDSF25.deductorRequired, the one Validate & file blocks on) has a red outline and "Required" under it till filled
-let DED_NEED = {};
+// next-fix-basics-1 (the review: "the form is all red before anyone types"): the required marks (*) are plain on a first
+// open; a field is red only once it was left empty (DED_LEFT), or after an attempt to file (Validate & file opened for this
+// client: S.dedTried, TdsReturn.jsx), and a wrong value typed is said as before
+let DED_NEED = {}, DED_SHOW = () => true;
+const DED_LEFT = new Set();
 const NEED_BOX = { outline: "1.5px solid var(--danger, #b42318)", outlineOffset: -1 };
 const DedNeed = ({ k }) => DED_NEED[k] ? <small className="ded-req" data-ded-required={k} style={{ color: "var(--danger, #b42318)", display: "block" }}>{DED_NEED[k].bad ? "Not a valid TAN" : "Required"}</small> : null;
 const DedLab = ({ label, req }) => <span>{label}{req && <b className="req" title="Required" aria-label="required"> *</b>}</span>;
@@ -478,12 +482,12 @@ function DedT({ p, k, label, req, max, placeholder, path }) {
   const co = CO(), pth = path || "tds26q." + k, v = pth.split(".").reduce((o, x) => (o || {})[x], co);
   return <label className={"f" + (DED_NEED[k] ? " ded-need" : "")} data-ded={k}><DedLab label={label} req={req} />
     <input type="text" value={v || ""} maxLength={max} placeholder={placeholder} aria-label={label} aria-invalid={DED_NEED[k] ? true : undefined} style={DED_NEED[k] ? NEED_BOX : undefined}
-      onChange={(ev) => { coSetText(pth, ev.target.value); FinComReact.redraw(); }} onBlur={() => coCommit(pth)} /><DedNeed k={k} />{DED_NEED[k] ? null : <DedErr p={p} k={k} />}</label>;
+      onChange={(ev) => { coSetText(pth, ev.target.value); FinComReact.redraw(); }} onBlur={() => { DED_LEFT.add(co.id + "|" + k); coCommit(pth); FinComReact.redraw(); }} /><DedNeed k={k} />{DED_NEED[k] ? null : <DedErr p={p} k={k} />}</label>;
 }
 function DedSel({ p, k, label, req, opts, first }) {
   const d = CO().tds26q || {};
   return <label className={"f" + (DED_NEED[k] ? " ded-need" : "")} data-ded={k}><DedLab label={label} req={req} />
-    <select aria-label={label} value={d[k] || ""} aria-invalid={DED_NEED[k] ? true : undefined} style={DED_NEED[k] ? NEED_BOX : undefined} onChange={(ev) => coCommit("tds26q." + k, ev.target.value)}>
+    <select aria-label={label} value={d[k] || ""} onBlur={() => { DED_LEFT.add(S.coId + "|" + k); FinComReact.redraw(); }} aria-invalid={DED_NEED[k] ? true : undefined} style={DED_NEED[k] ? NEED_BOX : undefined} onChange={(ev) => coCommit("tds26q." + k, ev.target.value)}>
       <option value="">{first}</option>{opts.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select><DedNeed k={k} />{DED_NEED[k] ? null : <DedErr p={p} k={k} />}</label>;
 }
 export function DeductorDetails() {
@@ -492,6 +496,10 @@ export function DeductorDetails() {
   DED_NEED = {}; (TDSF25.deductorRequired ? TDSF25.deductorRequired(firm) : []).forEach((x) => { DED_NEED[x.k] = x; });
   // one e-mail is needed, the deductor's or the responsible person's: both boxes say so while neither is given
   if (DED_NEED.email) { DED_NEED.personEmail = DED_NEED.email; }
+  // (a field with something typed in it shows its problem at once; an empty one only once left, or after an attempt)
+  const tried = !!(S.dedTried || {})[co.id], typed = (k) => { const v = k === "tan" ? co.tan : d[k]; return v != null && String(v).trim() !== ""; };
+  DED_SHOW = (k) => tried || DED_LEFT.has(co.id + "|" + k) || typed(k);
+  Object.keys(DED_NEED).forEach((k) => { if (!DED_SHOW(k)) delete DED_NEED[k]; });
   const catPan = TDSF25.categoryOf(co.pan), cat = TDSF25.categoryFor(firm), govt = TDSF25.GOVT.test(cat);
   const states = Object.entries(TDSF25.STATES).map(([n, c]) => [c, c + " · " + n]);
   const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "10px 14px" };
@@ -512,7 +520,7 @@ export function DeductorDetails() {
       </div>}
       <h4 style={{ margin: "14px 0 6px" }}>The deductor's address</h4>
       <div style={grid}>
-        <DedT p={probs} k="branch" label="Branch / division (old 24Q, 26Q, 27Q, 27EQ)" max={75} />
+        <DedT p={probs} k="branch" label="Branch / division" max={75} placeholder="for the old 24Q, 26Q, 27Q, 27EQ" />
         <DedT p={probs} k="flat" label="Flat / door / block" req max={25} /><DedT p={probs} k="postOffice" label="Post office" max={25} /><DedT p={probs} k="premises" label="Building" />
         <DedT p={probs} k="road" label="Road / street / sector" /><DedT p={probs} k="area" label="Area / locality" max={25} /><DedT p={probs} k="town" label="City / town (district)" req max={25} />
         <DedSel p={probs} k="state" label="State" req opts={states} first="Choose the State" /><DedT p={probs} k="pin" label="PIN code" req max={6} /><DedT p={probs} k="country" label="Country" max={25} placeholder="INDIA" />
@@ -652,7 +660,9 @@ function clientNeeds(co, sig) {
   if (sig.dedMissing) out.push({ id: "cotds", text: "TDS deductor details: " + sig.dedMissing + " to fill" });
   if (sig.noPan) out.push({ id: "deductees", text: plural(sig.noPan, "supplier") + " without PAN" });
   const gs = sig.noUser.map((g) => ({ id: "gstset", reg: g.slice(0, 2), text: "GSTR-2B username missing for " + g.slice(0, 2) + (typeof GSTRegs === "object" ? " · " + GSTRegs.state(g) : "") }));
-  out.push(...(gs.length > 2 ? [{ id: "gstset", reg: gs[0].reg, text: "GSTR-2B username missing for " + gs.length + " GSTINs" }] : gs));
+  // one line a section (next-fix-basics-1: "3 of 6 set up" beside "To finish (4)" when two GSTINs lacked a username): To
+  // finish counts what the header's "N of M set up" counts
+  out.push(...(gs.length > 1 ? [{ id: "gstset", reg: gs[0].reg, text: "GSTR-2B username missing for " + (gs.length > 2 ? gs.length + " GSTINs" : sig.noUser.map((g) => g.slice(0, 2) + (typeof GSTRegs === "object" ? " · " + GSTRegs.state(g) : "")).join(" and ")) }] : gs));
   if (sig.banksKnown && !sig.accs) out.push({ id: "bankset", text: "No bank account yet" });
   return out;
 }
@@ -705,7 +715,7 @@ export function ClientSetup() {
   const more = <details className="bk-menu" data-more="client"><summary className="btn small">More</summary><div className="bk-menu-list">
     <button className="danger" onClick={() => doAct("delCo")}>Remove this client<small>Asks for the client’s name. The firm account keeps its data, marked removed.</small></button>
   </div></details>;
-  return <Layout label="Client setup" groups={groups} current={cur} pick={pick} scope="setup" cid={co.id} list={list} back={back}
+  return <Layout label={newLook() ? "Client settings" : "Client setup"} groups={groups} current={cur} pick={pick} scope="setup" cid={co.id} list={list} back={back}
     top={<><ClientHead co={co} sig={sig} items={groups.flatMap((g) => g.items)} more={more} />
       <NeedsStrip title="To finish" items={clientNeeds(co, sig)} pick={(id, x) => { if (x && x.reg) { S.gsetReg = x.reg; S.gsetTab = "regs"; } pick(id); }} /></>}>{body()}</Layout>;
 }

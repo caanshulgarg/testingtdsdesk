@@ -722,6 +722,12 @@ run_freeze_speed5.py                  900  TDSDESK_SITE=../app/dist-test
 # drawing, the link record's names of a list matched once (LinkRec.sameIn); the same suppliers, answers and table
 run_freeze_speed6.py                  900  TDSDESK_SITE=../app/dist-test
 run_basics_2.py                       240  TDSDESK_SITE=../app/dist-test
+# next-fix-basics-1 (03-Dec-2026): small certain fixes seen in the running app: one ₹ in the input register's chips, a
+# statement's year once, "from Tally" once, an unknown Books address opens Reports, Sign in on FinCom Books and Daily Check
+# signed out, Help's "No article matches", the ledgers' line, one count of Client setup / ITR / India's day, the new look's
+# titles, + New entry's date box and Alt keys, the CSV's name, the deductor form red only after an attempt, the bank lines'
+# actions and "No TDS" in full, no computer name or other login in the Tally card and the new look's computers table
+run_basics_1.py                       600  TDSDESK_SITE=../app/dist-test
 # next-fix-newlook-default (03-Dec-2026; the owner: "in the new look, I can not see payroll entries .. make new as default"):
 # the new look on for a person who never chose (navigator.webdriver made false), "off" kept, the switch; Payroll, FinCom
 # Books and Integrations in the new menu, the payroll page's months and employees shown as in the classic look

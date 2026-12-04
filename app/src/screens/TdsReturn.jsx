@@ -36,6 +36,7 @@ import AddDeduction, { openAdd } from "./tds/AddDeduction.jsx";
 import { dedMatch, ChallanOrSugg, ChallanSide, sideFilter, groupRows, GroupHead } from "./tds/DedSide.jsx";
 import { Cell, Fixes, BulkBar, KeysHelp, onTableKey, safeFixes } from "./tds/DedSmart.jsx";
 import { DeductorDetails } from "./Settings.jsx";
+const markDedTried = () => { if (S.coId && !(S.dedTried || {})[S.coId]) S.dedTried = Object.assign({}, S.dedTried, { [S.coId]: 1 }); };
 import { DedByChallan, retChallans } from "./tds/Winman.jsx";
 import { unplacedOf } from "./tds/onChallan.js";
 import { ColF, useCF } from "./tds/ColF.jsx";
@@ -374,6 +375,9 @@ export function Return26({ b, allRows, form = "26Q" }) {
     challan: [["", "Challan: any"], ["no", "Not against a challan"], ["yes", "Against a challan"]].concat(chOpts.filter((c) => rows.some((r) => r.challan === c.id)).map((c) => ["ch:" + c.id, "Challan " + TDSCH.label(c)])),
     rate: [["", "Rate: any"], ["q", "Rate questions"], ["low", "Below the rate that applies"], ["high", "Above the rate that applies"], ["cert", "Lower-deduction certificate"], ["ok", "Rate as expected"]],
   };
+  // Validate & file opened: an attempt to file, so the deductor's required fields still empty are shown red from now on
+  // (Settings.jsx DeductorDetails: plain before; next-fix-basics-1)
+  if (S.tdsTab === "file") markDedTried();
   const fixN = rows.filter((r) => probs[r.id]).length, file = useRef(null), dm = S.tdsTab === "deductions" ? dedMatch(form, fy, q) : null;
   const sfx = dm ? safeFixes(rows, issueOf, dm) : [];
   const unit = form === "27EQ" ? "collections" : "deductions";
@@ -569,6 +573,9 @@ export function Return24({ b }) {
     { id: "file", label: "Validate & file" },
     { id: "after", label: "After filing", off: !TDSReg.filed(fy, q, "24Q"), why: "Once the return is marked filed (Validate & file › Mark filed)" },
   ];
+  // Validate & file opened: an attempt to file, so the deductor's required fields still empty are shown red from now on
+  // (Settings.jsx DeductorDetails: plain before; next-fix-basics-1)
+  if (S.tdsTab === "file") markDedTried();
   const confirmable = (() => { try { return TDSMatch.suggest("24Q", fy, q).filter((s) => s.rule !== "split").length; } catch (e) { return 0; } })();
   const primary = !has && S.tdsTab !== "challans" && S.tdsTab !== "file" ? ["Bring in the salary sheet", () => doAct("salaryPick")] : S.tdsTab === "challans" && confirmable && !TDSReg.locked(fy, q, "24Q") ? null : undefined;
   const more = retMore({ fy, q, form: "24Q", extra: [["Bring in a new salary sheet", () => doAct("salaryPick")], has && ["Remove the salary sheet", () => doAct("salaryClear")]] });

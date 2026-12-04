@@ -95,7 +95,7 @@ with sync_playwright() as p:
     pg.click('#app label:has-text("Group by party") input'); pg.wait_for_timeout(300)
     # menus and panels
     pg.click('#app .bk-menu summary'); pg.wait_for_timeout(200)
-    ok(pg.locator('#app .bk-menu-list button:has-text("Reconcile with Tally")').count() == 0 and pg.locator('#app .bk-menu-list button:has-text("Download as Excel")').is_visible(), "More: without Tally, no Tally checks; the Excel download is there")
+    ok(pg.locator('#app .bk-menu-list button:has-text("Reconcile with Tally")').count() == 0 and pg.locator('#app .bk-menu-list button:has-text("Download as CSV")').is_visible(), "More: without Tally, no Tally checks; the CSV download is there (next-fix-basics-1: said as CSV)")
     # round 3 C (14-Oct-2026): an open menu closes on Esc or a click outside, and that first click only closes it
     pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
     ok(pg.locator('#app .bk-menu[open]').count() == 0, "Esc closes More")

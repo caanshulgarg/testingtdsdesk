@@ -36,7 +36,7 @@ function Registrations({ b, regs }) {
           return <button key={x} type="button" className="gset-chip" data-key={x} data-gset-chip={reg} aria-pressed={S.gsetReg === reg}
             title={x + " · " + GSTSet.typeLabel(GSTSet.typeOf(latestYm(), reg)) + (user ? " · portal user " + user : " · no portal username")} onClick={() => setAndShow("gsetReg", reg)}>{reg + " · " + GSTRegs.state(x)}</button>; })}
         <button type="button" className="gset-chip add" aria-expanded={adding || !regs.length} data-gset-add="" onClick={() => setAdding(!adding)}>+ Add GSTIN</button>
-        {g && <span className="note gset-shown" data-gset-shown="">Settings of <b>{g}</b>{" · from " + src.join(", ")}{only && <> · <button type="button" className="linkbtn" onClick={() => gregRemove(g)}>remove</button></>}</span>}
+        {g && <span className="note gset-shown" data-gset-shown="">Settings of <b>{g}</b>{" · " + src.join(", ")}{only && <> · <button type="button" className="linkbtn" onClick={() => gregRemove(g)}>remove</button></>}</span>}
       </div>
       {!regs.length && <p className="note" style={{ color: "var(--warn)" }}>No GSTIN yet. Add the client’s GSTIN to use the GST tab.</p>}
       {(adding || !regs.length) && <div className="gset-add">

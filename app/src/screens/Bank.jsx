@@ -399,7 +399,7 @@ function MoreMenu({ tc }) {
         <M act="bankSync" title="Reload ledgers from Tally">After you create or rename a ledger in Tally</M>
         <button onClick={() => { if (typeof closeMenus === "function") closeMenus(); const sh = window.bankShownReady ? new Set(window.bankShownReady) : null; bankPress("xml", bankRangeRows().filter((r) => r.state === "ready" && (!sh || sh.has(r.id)))); }}>Create a Tally file instead<small>Download an XML to import in Tally yourself</small></button>
       </> : <M act="bookPick" title="Match with Tally bank book" />}
-      <M act="bankCsv" title="Download as Excel (CSV)" />
+      <M act="bankCsv" title="Download as CSV (opens in Excel)" />
       {S.engine && tc.attention > 0 && <M act="bankClaude" title="Ask Claude for the remaining entries" />}
       <M act="bankClearStmt" title="Clear all decisions" />
       <M act="bankDelStmt" title="Delete this statement" danger>Asks for the client’s name; it can be restored</M>

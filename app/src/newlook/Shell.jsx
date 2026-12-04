@@ -8,8 +8,8 @@
 //     and the row of that item's pages over the page (NLTabs): GST · TDS · ITR (GST, TDS, Income tax return, 26AS) and
 //     Books (Reports, MIS, My MIS, Financial statements, Transactions, Audit, Look up, Letters, From Tally, Corporate).
 //     Every page keeps its address (goClient("books:mis") …), so nothing that opens a page directly changes;
-//   - + New in the top bar (NLTop): Record (Journal F7, Payment F5, Receipt F6, Contra F4: the entry form, Entry.jsx;
-//     Bill, Sale: the uploads) and Bring in (bank statement, bills, sales invoices, a new client);
+//   - + New in the top bar (NLTop): Record (Journal Alt+J, Payment Alt+P, Receipt Alt+R, Contra Alt+C: the entry form,
+//     Entry.jsx, the keys working anywhere in a client when no box has the focus; Bill, Sale: the uploads) and Bring in (bank statement, bills, sales invoices, a new client);
 //   - search, Ctrl+K (and the top bar's box): clients, pages, actions, and the open client's bills and ledgers; ↑↓ and
 //     Enter. F3 still opens the client switcher.
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -82,9 +82,14 @@ export function NLTabs() {
 }
 
 // ---------------------------------------------------------------- + New
-// [kind, words, Tally's key]: Record makes an entry; Bring in uploads. The keys are labels only (decision D4: the browser
-// keeps F5 for reloading; Alt+F4 closes a window on Windows)
-export const RECORD = [["Journal", "Journal", "F7"], ["Payment", "Payment", "F5"], ["Receipt", "Receipt", "F6"], ["Contra", "Contra", "F4"]];
+// [kind, words, key]: Record makes an entry; Bring in uploads. The keys are the entry form's (Alt and the type's first
+// letter, Entry.jsx), and open it from anywhere in a client when no box has the focus (useKeys). Tally's F7 / F5 / F6 / F4
+// were labels only, and F5 reloads the page (next-fix-basics-1: the browser keeps it); the bills' and sales' F9 / F8 had
+// no key behind them either and are not shown
+export const RECORD = [["Journal", "Journal", "Alt+J"], ["Payment", "Payment", "Alt+P"], ["Receipt", "Receipt", "Alt+R"], ["Contra", "Contra", "Alt+C"]];
+const RECORD_KEY = { j: "Journal", p: "Payment", r: "Receipt", c: "Contra" };
+// a box asking over the page (askConfirm's #confirmBox) or another window open: the keys are its own
+const boxOpen = () => { const b = document.getElementById("confirmBox"); return (!!b && b.style.display !== "none" && getComputedStyle(b).display !== "none") || [...document.querySelectorAll("[aria-modal=true]")].some((x) => x.getClientRects().length > 0); };
 function bringIn(kind) {
   const co = coOpen();
   if (kind === "client") return doAct("addCo");
@@ -108,8 +113,8 @@ function NewMenu({ close }) {
   return <div ref={box} className="nl-pop nl-newmenu" role="menu" aria-label="New" data-nl-newmenu="">
     <div className="nl-pop-h">Record</div>
     {RECORD.map(([t, w, k]) => <button key={t} type="button" role="menuitem" className="nl-pop-i" data-nl-record={t} onClick={pick(() => newEntry(t))}><span>{w}</span><kbd>{k}</kbd></button>)}
-    <button type="button" role="menuitem" className="nl-pop-i" data-nl-record="Bill" onClick={pick(() => bringIn("bills"))}><span>Purchase bill</span><kbd>F9</kbd></button>
-    <button type="button" role="menuitem" className="nl-pop-i" data-nl-record="Sale" onClick={pick(() => bringIn("sales"))}><span>Sales invoice</span><kbd>F8</kbd></button>
+    <button type="button" role="menuitem" className="nl-pop-i" data-nl-record="Bill" onClick={pick(() => bringIn("bills"))}><span>Purchase bill</span></button>
+    <button type="button" role="menuitem" className="nl-pop-i" data-nl-record="Sale" onClick={pick(() => bringIn("sales"))}><span>Sales invoice</span></button>
     <div className="nl-pop-h">Bring in</div>
     <button type="button" role="menuitem" className="nl-pop-i" data-nl-bring="bank" onClick={pick(() => bringIn("bank"))}><span>Bank statement</span></button>
     <button type="button" role="menuitem" className="nl-pop-i" data-nl-bring="bills" onClick={pick(() => bringIn("bills"))}><span>Bills</span></button>
@@ -154,7 +159,7 @@ const goTallyPage = (tab) => { S.tallyFocus = ""; S.tallyTab = tab; navHome("tal
 function results(q) {
   const co = coOpen(), w = lc(q).trim(), hit = (...xs) => !w || w.split(/\s+/).every((p) => xs.some((x) => lc(x).includes(p)));
   const out = [];
-  RECORD.forEach(([t, word, k]) => { if (hit("new " + word, word, "entry voucher")) out.push({ g: "Actions", w: "New " + word.toLowerCase(), s: "Tally " + k, go: () => newEntry(t) }); });
+  RECORD.forEach(([t, word, k]) => { if (hit("new " + word, word, "entry voucher")) out.push({ g: "Actions", w: "New " + word.toLowerCase(), s: k, go: () => newEntry(t) }); });
   if (hit("upload bank statement")) out.push({ g: "Actions", w: "Upload a bank statement", s: "", go: () => bringIn("bank") });
   if (hit("new client add")) out.push({ g: "Actions", w: "New client", s: "", go: () => bringIn("client") });
   pagesOf().forEach(([word, f]) => { if (w && hit(word)) out.push({ g: "Pages", w: word, s: "", go: f }); });
@@ -215,6 +220,11 @@ function useKeys() {
       // Esc with the search open closes the search first, whatever has the focus (it may be open over the entry window)
       if (e.key === "Escape" && S.nlSearch) { e.preventDefault(); e.stopImmediatePropagation(); S.nlSearch = null; render(); return; }
       if (ctrl && String(e.key).toLowerCase() === "k" && !S.switcher) { e.preventDefault(); e.stopImmediatePropagation(); S.nlSearch = S.nlSearch ? null : { q: "", i: 0 }; render(); }
+      // Alt+J / P / R / C: a new journal, payment, receipt or contra for the client open (not while typing in a box, nor
+      // over another window; AltGr is Ctrl+Alt and is left alone)
+      else if (e.altKey && !ctrl && !e.shiftKey && !inField && !S.nlSearch && !S.nlEntry && !S.nlNew && !S.switcher && S.view === "company" && S.coId
+        && RECORD_KEY[String(e.code || "").replace(/^Key/, "").toLowerCase()] && !boxOpen()) {
+        e.preventDefault(); e.stopImmediatePropagation(); newEntry(RECORD_KEY[String(e.code).replace(/^Key/, "").toLowerCase()]); }
       else if (e.key === "/" && !inField && !ctrl && !S.nlSearch && !S.nlEntry && !(S.view === "company" && S.tab === "books" && bt() === "lookup")) { e.preventDefault(); e.stopImmediatePropagation(); S.nlSearch = { q: "", i: 0 }; render(); }
     };
     window.addEventListener("keydown", k, true);

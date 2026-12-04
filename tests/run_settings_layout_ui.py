@@ -140,8 +140,10 @@ with sync_playwright() as p:
     nd = needs()
     texts = [x[1] for x in nd]
     ok(pg.inner_text("#app [data-set-needs] > b") == "To finish (%d)" % len(nd), "To finish (N): the count of its links")
+    # next-fix-basics-1: one line a section, so To finish counts what "N of M set up" leaves (two GSTINs' usernames: one line)
+    ok(len(nd) == st[1] - st[0], "To finish (%d) = the sections not set up (%d of %d)" % (len(nd), st[0], st[1]))
     ok(not undone_listed(), "every section not done is in To finish (%s)" % undone_listed())
-    ok("2 suppliers without PAN" in texts and any(x.startswith("GSTR-2B username missing for 07 · ") for x in texts) and any(x.startswith("GSTR-2B username missing for 09 · ") for x in texts)
+    ok("2 suppliers without PAN" in texts and any(x.startswith("GSTR-2B username missing for 07 · ") and " and 09 · " in x for x in texts)
        and any(x.startswith("TDS deductor details: ") for x in texts) and "No bank account yet" in texts and not any("GSTIN" in x and "No" in x for x in texts), "To finish lists only what is missing (%s)" % texts)
     pg.click('#app [data-needs-go="deductees"]'); pg.wait_for_timeout(600)
     ok(E("S.tab") == "deductees" and head() == "Suppliers" and cur() == "deductees", "“2 suppliers without PAN” opens Suppliers")

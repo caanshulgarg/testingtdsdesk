@@ -125,11 +125,17 @@
   #app .bk-smart table.bk-table:not(.cards) th.lg { width: 200px; min-width: 0; }
   #app .bk-smart table.bk-table:not(.cards) td.lg { min-width: 0; }
   #app .bk-smart table.bk-table:not(.cards) th.vt { width: 92px; }
+  /* next-fix-basics-1: a ready line's "Split  Rule  Undo" in full in the column's 104 px (it showed "Split Rule Un"), the
+     room taken from the actions' own padding and gaps, never from Particulars (the review of 03-Dec-2026: a 128 px column
+     made Particulars 24 px narrower): the cell's padding 4 px, no space between the links (font-size 0 on the cell, its
+     links and buttons their own size), the links without side padding, 4 px apart, 12.5 px */
   #app .bk-smart table.bk-table:not(.cards) th.ac { width: 104px; }
-  #app .bk-smart table.bk-table:not(.cards) td.ac { padding-left: 4px; padding-right: 6px; white-space: nowrap; }
+  #app .bk-smart table.bk-table:not(.cards) td.ac, #app .bk-smart table.bk-table.lt.lt:not(.cards) > tbody > tr > td.ac { padding-left: 4px; padding-right: 4px; white-space: nowrap; font-size: 0; }
+  #app .bk-smart table.bk-table:not(.cards) td.ac > * { font-size: 12.5px; }
   #app .bk-smart table.bk-table:not(.cards) td.ac .btn { height: 26px; min-height: 0; padding: 0 8px; font-size: 12.5px; }
-  #app .bk-smart table.bk-table:not(.cards) td.ac .icon { width: 24px; height: 24px; min-height: 0; min-width: 0; padding: 0; }
-  #app .bk-smart table.bk-table:not(.cards) td.ac .linkbtn { font-size: 13px; }
+  #app .bk-smart table.bk-table:not(.cards) td.ac .btn + .linkbtn { margin-left: 4px; }
+  #app .bk-smart table.bk-table:not(.cards) td.ac .icon { width: 24px; height: 24px; min-height: 0; min-width: 0; padding: 0; font-size: 13px; }
+  #app .bk-smart table.bk-table:not(.cards) td.ac .linkbtn { font-size: 12.5px; padding-left: 0; padding-right: 0; }
 
   /* Particulars: the party in bold; under it, small and grey, the mode and reference, then the narration (the narration
      alone: two lines). A line stays about 40 px (the owner's density, 24-Oct-2026, run_bank_smart.py). 29-Oct-2026 (the
@@ -200,6 +206,7 @@
 #app .bk-smart .bs-split .bs-note { flex-basis: auto; }
 #app .bk-smart .bs-split .bs-note.bad { color: var(--stop, var(--bad)); }
 #app .bk-smart table.bk-table td.ac .linkbtn + .linkbtn { margin-left: 6px; }
+#app .bk-smart table.bk-table:not(.cards) td.ac .linkbtn + .linkbtn, #app .bk-smart table.bk-table:not(.cards) td.ac .linkbtn + .icon { margin-left: 4px; }
 
 /* after a search: "set them all to" in one line (it was a card of about 110 px) */
 #app .bk-smart .bk-found { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px 10px; margin: 6px 0 0; font-size: 12.5px; }

@@ -26,12 +26,14 @@ function Article({ x }) {
 
 function Guide() {
   const s = SUP.st(), q = s.gq || "", hits = q ? GUIDE.search(q) : null, all = GUIDE.all(), art = all.find((x) => x.k === s.art), list = hits || all;
-  const groups = hits ? [["Results", list.slice(0, 20)]] : Array.from(new Set(list.map((x) => x.area))).map((a) => [a, list.filter((x) => x.area === a)]);
+  // a search with no article (next-fix-basics-1): no empty "Results", and the article opened before is not left on show
+  const none = !!hits && !hits.length;
+  const groups = none ? [] : hits ? [["Results", list.slice(0, 20)]] : Array.from(new Set(list.map((x) => x.area))).map((a) => [a, list.filter((x) => x.area === a)]);
   return <div className="sp-guide"><div className="sp-gleft">
     <input type="search" data-fk="supgq" aria-label="Search the guide" value={q} placeholder="Search: 2B, rule 37, challan, Tally port…" style={{ width: "100%" }} onChange={(ev) => supType("gq", ev.target.value)} />
-    {hits && !hits.length && <p className="note">{"Nothing in the guide for “" + q + "”."}</p>}
+
     {groups.map(([a, xs]) => <div key={a} style={{ display: "contents" }}><h4 className="sp-area">{a}</h4>{xs.map((x) => <button key={x.k} className={"sp-art" + (x.k === s.art ? " on" : "")} onClick={() => supArt(x.k)}>{x.t}</button>)}</div>)}
-  </div><div className="sp-gright">{art ? <Article x={art} /> : <p className="note">Choose a topic on the left, or search.</p>}
+  </div><div className="sp-gright">{none ? <p className="note" data-help-none="">{"No article matches “" + q + "”. Try another word, or clear the search to see every topic."}</p> : art ? <Article x={art} /> : <p className="note">Choose a topic on the left, or search.</p>}
     {SUP.on() && <div className="sp-still"><b>Did not find the answer?</b> <Sup a="new">Raise a ticket</Sup>{(Cloud.st.role === "owner" || Cloud.st.role === "staff") && <> or <button className="btn small" onClick={() => Calls.start({ kind: "help", title: "Help call" })} data-help-call="">Start help call</button></>}</div>}</div></div>;
 }
 

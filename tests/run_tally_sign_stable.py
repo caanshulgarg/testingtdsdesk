@@ -8,7 +8,7 @@ Beat sequences played on a made-up clock (Date.now), the React test build (app/d
     name of another computer, never "via" / "through" / "Reconnecting";
   - steady: "ready" at once; anything else only once it has held for 60 s; a single late beat, a bridge slow to answer
     once, Tally starting up (closed for 30 s) never change it; "Check again" shows the answer at once;
-  - the hover: the computer with its Windows user, the company, "Last confirmed", the next step as a button, and the
+  - the hover: (never the computer or its Windows user: next-fix-basics-1) the company, "Last confirmed", the next step as a button, and the
     firm's other computers in one quiet line ("Posting goes through NWS144 (Ranjeet).");
   - the next step for each state: Open Connect Tally (the Tally page's Connect Tally guide, 15-Oct-2026), Check again;
   - one Windows user's bridge is not taken for another's on the same computer (NWS144: anshul and Ranjeet);
@@ -80,7 +80,8 @@ with sync_playwright() as p:
     ok(s and s["code"] == "ready" and s["text"] == "Tally ready" and s["on"] == "on" and s["level"] == "ok", "the bridge here answers, Tally open with TESTING AAD: green “Tally ready” (%s)" % (s,))
     ok(pg.locator("header.top [data-tally-icon]").count() == 1 and not pg.inner_text("header.top [data-tally-icon]").strip(), "the header: one Tally icon, no words on it")
     c = card()
-    ok(c and "NWS144 (anshul)" in c["text"] and "TESTING AAD" in c["text"] and re.search(r"\d{2}:\d{2}", c["confirmed"] or ""), "hover: the computer with its Windows user, the company, last confirmed (%s)" % ((c or {}).get("text", "").replace("\n", " / ")[:200],))
+    # next-fix-basics-1 (the owner's standing rule: only Help & support names a computer or a Windows login): no "NWS144 (anshul)"
+    ok(c and "NWS144" not in c["text"] and "anshul" not in c["text"] and "TESTING AAD" in c["text"] and re.search(r"\d{2}:\d{2}", c["confirmed"] or ""), "hover: the company and last confirmed, never the computer or its Windows user (%s)" % ((c or {}).get("text", "").replace("\n", " / ")[:200],))
     ok("Last confirmed" in s["title"] or "last confirmed" in s["title"], "the title says when last confirmed (%s)" % s["title"][:160])
     ok(c and [n[0] for n in c["next"]] == ["tallyGuide"], "ready: only the Tally page in the card (%s)" % ((c or {}).get("next"),))
 

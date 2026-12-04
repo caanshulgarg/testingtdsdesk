@@ -1126,10 +1126,12 @@ const TCloud = {
     } catch (e){ this.autoErr = (e && e.message) || String(e); }
     return false;
   },
-  async revoke(id, name){
-    const r = await askConfirm({title: "Remove " + name + "?", ok: "Remove it", danger: true, body: "<p>That computer will not be able to send anything to the cloud any more. What it sent stays. To send again, connect it again.</p>"});
+  // heard: "Last heard today 14:05", so the person can tell which computer it is (next-fix-basics-1: computers are named
+  // "Computer 2", never by their names: app/src/lib/pcLabels.js)
+  async revoke(id, name, heard){
+    const r = await askConfirm({title: "Remove " + name + "?", ok: "Remove it", danger: true, body: (heard ? "<p data-revoke-heard>" + esc(heard) + ".</p>" : "") + "<p>That computer will not be able to send anything to the cloud any more. What it sent stays. To send again, connect it again.</p>"});
     if (!r || !r.ok) return;
-    try { await this.rpc("tally_device_revoke", {p_id: id}); toast(name + " removed."); } catch (e){ toast("Could not remove it: " + ((e && e.message) || e)); }
+    try { await this.rpc("tally_device_revoke", {p_id: id}); toast(String(name).charAt(0).toUpperCase() + String(name).slice(1) + " removed."); } catch (e){ toast("Could not remove it: " + ((e && e.message) || e)); }
     await this.refreshPane();
   },
   // true when the cloud took it (round 39: the Link to Tally card sets the client's Tally name only then)
@@ -2474,10 +2476,10 @@ function tallyHere(co){
   const raw = tallyHereNow(co);
   return TallySteady.step("here:" + (co ? co.id : ""), raw, raw.code, raw.level === "ok" || raw.code === "none" || raw.code === "checking");
 }
-// the sign in words, for its hover title: "Tally ready — NWS144 (anshul) — company: … — last confirmed: …"
+// the sign in words, for its hover title: "Tally ready — company: … — last confirmed: …" (never the computer's name or
+// the Windows login: only Help & support shows them)
 function tallyHereWords(h){
-  const pc = h.computer ? tallyPcShort(h.computer, h.user) : "";
-  return [h.label, pc, h.company ? "company: " + h.company : "", h.code !== "none" && h.confirmed ? "last confirmed: " + tallyIst(h.confirmed) : "", h.hint].filter(Boolean).join(" \u2014 ");
+  return [h.label, h.company ? "company: " + h.company : "", h.code !== "none" && h.confirmed ? "last confirmed: " + tallyIst(h.confirmed) : "", h.hint].filter(Boolean).join(" \u2014 ");
 }
 // "Check again": ask the bridge here (and the cloud) now, and show the answer at once
 function tallyCheckNow(){
