@@ -115,9 +115,10 @@ function bankSayStart(b, files, force){
   b.upWho = (CO() || {}).name || "";
   b.upNo = {}; b.upKinds = {}; b.upAlias = null; b.sayOld = false;
   // the cards of an earlier upload stay, folded into one line, except those waiting for the person (another client's
-  // account, a password, a scanned file to read: review 2, ten answers took the screen); a file uploaded again replaces its own
-  const names = new Set(files.map(f => f.name));
-  upSaySet(b, bankSayCards(b).filter(c => !names.has(c.file)).map(c => /^(other|password|scanned)$/.test(c.kind) ? c : Object.assign(c, {old: true})));
+  // account, a password, a scanned file to read, a file's columns to choose: review 2, ten answers took the screen); a
+  // file uploaded again replaces its own
+  const names = new Set(files.map(f => f.name)), waits = c => /^(other|password|scanned)$/.test(c.kind) || (c.kind === "unread" && (c.acts || []).some(a => a.primary));
+  upSaySet(b, bankSayCards(b).filter(c => !names.has(c.file)).map(c => waits(c) ? c : Object.assign(c, {old: true})));
   upSayWatchToasts();
 }
 function bankSayPre(b, file){
