@@ -33,6 +33,7 @@
 // name is sent (not for a script file's own run: classic-script, module-script), cut at "[", "#" or "://", and only in
 // the shape Name.member or Name:member (the scrubber keeps that shape alone: INVOKER, server/_shared/sentry-scrub.js).
 // The scripts run in the rendering step (requestAnimationFrame, from renderStart on) count as scripts, not rendering
+import { FOREIGN_MARKS } from "../../server/_shared/sentry-scrub.js";
 export const INVOKER = /^[A-Z][A-Za-z]*(?:[.:][A-Za-z]+){1,3}$/;
 export const invokerOf = (s) => { if (!s || /script$/.test(String(s.invokerType || ""))) return "";
   const v = String(s.invoker || "").split(/\[|#|:\/\//)[0]; return INVOKER.test(v) ? v : ""; };
@@ -68,16 +69,21 @@ export function frameTags(list) {
 }
 // what is on the page's <html> and <body> that the app did not put there: extensions often mark the page so (an attribute
 // such as data-<name>-installed, an element of their own such as <name-integration>). Code names only (an attribute's or
-// a custom element's name, never a value or a word), at most 6, 120 characters. Tag "foreign"
-const OWN_ATTR = /^(lang|dir|class|style|id|data-boot(?:-[a-z]+)?|data-theme|data-guest|data-asst-place|aria-[a-z]+)$/;
+// a custom element's name, never a value or a word). Review M1 (the owner's rule: no computer name or Windows login in
+// anything FinCom sends; an extension may write either into an attribute's name): only the entries of a fixed list of
+// well-known extensions' marks (FOREIGN_MARKS, server/_shared/sentry-scrub.js), the entry itself and never the name
+// found, as tag "foreign" (at most 6); everything else only counted, tag "foreign_other" (digits; no name, no hash)
+const OWN_ATTR = /^(lang|dir|class|style|id|data-boot(?:-[a-z]+)?|data-theme|data-guest|data-trial|data-asst-place|aria-[a-z]+)$/;
 export function foreignOf(doc) {
+  const marks = [], t = {}; let other = 0;
   try {
-    const out = [], add = (n) => { if (!out.includes(n)) out.push(n); };
-    [doc.documentElement, doc.body].forEach((el) => { if (el) [...el.attributes].forEach((a) => { if (/^[a-z][a-z0-9-]{0,40}$/.test(a.name) && !OWN_ATTR.test(a.name)) add(a.name); }); });
-    [doc.documentElement, doc.body].forEach((el) => { if (el) [...el.children].forEach((c) => { const n = String(c.tagName || "").toLowerCase(); if (/^[a-z][a-z0-9]*-[a-z0-9-]{1,40}$/.test(n)) add(n); }); });
-    let s = ""; for (const n of out.slice(0, 6)) { if ((s ? s.length + 1 : 0) + n.length > 120) break; s += (s ? "," : "") + n; }
-    return s;
-  } catch { return ""; }
+    const one = (n) => { const m = FOREIGN_MARKS.find((x) => n.startsWith(x)); if (!m) other++; else if (!marks.includes(m)) marks.push(m); };
+    [doc.documentElement, doc.body].forEach((el) => { if (el) [...el.attributes].forEach((a) => { const n = String(a.name || "").toLowerCase(); if (!OWN_ATTR.test(n)) one(n); }); });
+    [doc.documentElement, doc.body].forEach((el) => { if (el) [...el.children].forEach((c) => { const n = String(c.tagName || "").toLowerCase(); if (n.includes("-")) one(n); }); });
+  } catch { /* what was counted */ }
+  if (marks.length) t.foreign = marks.slice(0, 6).join(",");
+  if (other) t.foreign_other = String(Math.min(other, 999));
+  return t;
 }
 // the app's own time in the frame: FinComNav.go's callback (app/src/nav.js keeps its last runs, performance.now()), the
 // part of a sidebar click that is the app's; the rest of that script's time ran after it (its microtasks: promise
@@ -173,8 +179,8 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
     new PerformanceObserver((l) => l.getEntries().forEach((e) => {
       if (e.duration > 150) { lf.push({ t: e.startTime, end: e.startTime + e.duration, scripts: [].concat(e.scripts || []), e }); while (lf.length > 30) lf.shift(); }
       if (e.duration > LONG_MS && seenSince(e.startTime)) {
-        lastFrame = Date.now(); const t = frameTags([e]), own = ownIn(e, window.FinComNav && window.FinComNav.runs), f = foreignOf(document);
-        if (own) t.own_ms = own; if (f) t.foreign = f;
+        lastFrame = Date.now(); const t = Object.assign(frameTags([e]), foreignOf(document)), own = ownIn(e, window.FinComNav && window.FinComNav.runs);
+        if (own) t.own_ms = own;
         send("frame", e.duration, e.scripts, t);
       }
     })).observe({ type: "long-animation-frame", buffered: false });

@@ -14,6 +14,16 @@
 // modules, attachments, replays, feedback, spans) is dropped.
 
 export const SENTRY_ENVIRONMENT = "staging";
+// next-fix-block2s (review M1): the marks well-known browser extensions put on a page's <html>/<body> (an attribute or an
+// element of their own), lower-case, each a prefix of the name: Grammarly (data-gr-, data-new-gr-, data-gramm, grammarly-),
+// LanguageTool (data-lt-), Dark Reader (data-darkreader-), ColorZilla (cz-shortcut-listen), LastPass (data-lastpass-),
+// Dashlane (data-dashlane-), 1Password (data-1p-), Bitwarden (data-bitwarden-, bitwarden-), UI.Vision (data-kantu),
+// QuillBot (data-qb-), Chrome on iOS (__gcrweb), Microsoft Editor (data-ms-editor), Keeper (data-keeper-), NordPass
+// (data-np-), Honey (data-honey-), ad blockers (data-adblock), Loom (loom-). The hang reporter sends only these entries
+// (the entry itself, never the name found: a name can carry a computer's or a login's name) and a count of the rest
+export const FOREIGN_MARKS = ["data-gr-", "data-new-gr-", "data-gramm", "grammarly-", "data-lt-", "data-darkreader-", "cz-shortcut-listen",
+  "data-lastpass-", "data-dashlane-", "data-1p-", "data-bitwarden-", "bitwarden-", "data-kantu", "data-qb-", "__gcrweb", "data-ms-editor",
+  "data-keeper-", "data-np-", "data-honey-", "data-adblock", "loom-"];
 
 // ---- the words of an error. Each word is kept only when it is a known word of error messages, a short number, a known
 // acronym or product name, an error class name, or a code name (camelCase, snake_case, a.b.c). Anything else - names,
@@ -266,7 +276,9 @@ const TAGS = {
   pos: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   own_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   cause: (v) => (/^(pause|unlisted|script|render)$/.test(v) ? v : undefined),
-  foreign: (v) => (v.length <= 120 && /^[a-z][a-z0-9-]{0,40}(?:,[a-z][a-z0-9-]{0,40}){0,5}$/.test(v) ? v : undefined),
+  // (review M1) entries of FOREIGN_MARKS only, at most 6; the rest only counted
+  foreign: (v) => { const l = v.split(","); return l.length <= 6 && l.every((x) => FOREIGN_MARKS.includes(x)) ? v : undefined; },
+  foreign_other: (v) => (/^[0-9]{1,3}$/.test(v) ? v : undefined),
   script: (v) => { const i = typeof v === "string" ? v.indexOf(":") : -1; return i > 0 && CHUNK_FILE(v.slice(0, i)) && /^[A-Za-z_$][A-Za-z0-9_$.:-]{0,60}$/.test(v.slice(i + 1)) ? v : undefined; },
   // FinCom Assistant's failed turn (Sentry FINCOM-CLOUD-STAGING-1): where in the turn, the API's HTTP status and error
   // type, the model asked for, the API's request id (for Anthropic's support), the database's error code (SQLSTATE or

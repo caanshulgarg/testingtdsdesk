@@ -17,9 +17,17 @@ Sentry: the page died before any script ran). FinCom never stays blank (index.ht
      as before, within about 10 s;
   8. (review of e67e50f9e) a healthy opening drawn after the "did not open" note's 20 s (the program 9 s late on the line,
      no worker, then this browser's saved work 13 s late): no note on screen, none reported, no healing.
+  9. (next-fix-block2s, review M2; FINCOM-APP-STAGING-C 04-Dec-2026) a fresh publish on a slow line: the previous build's
+     worker in charge, the new build's styles 6 s on the line: no healing, FinCom drawn on the new build at review/;
+ 10. a fresh publish and a dead line (the new styles never come): healed to the last good build as before (12 s for a
+     build new here, then the line quiet);
+ 11. a tab sent to review-prev/ finds its way back: "A newer version of FinCom is ready. Open it" once review/'s page
+     and styles come, and the next opening in that tab is review/ (the new build), and it stays there.
 Served as Cloudflare serves main (tests/cf_pages.py rules: /review/legacy.js immutable as on main since 2d196fd33; an
 ETag from the content and no Last-Modified, as Workers static assets answer). Chromium only here.
-  flock /tmp/fincom-app.lock python3 tests/run_self_heal.py   (TDSDESK_SITE defaults to ../app/dist-test)"""
+  flock /tmp/fincom-app.lock python3 tests/run_self_heal.py   (TDSDESK_SITE defaults to ../app/dist-test)
+HEAL_SKIP_UPGRADE=1 leaves out 1 and 2 (04-Dec-2026: a reload there can stay pending for good while the new worker takes
+over, on the build before as well: the page's evaluate then never returns)"""
 import os, re, sys, json, time, shutil, tempfile, hashlib, threading, http.server, urllib.parse
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
@@ -104,7 +112,7 @@ class Folders(dict):
         if os.path.lexists(tmp): os.remove(tmp)
         os.symlink(v, tmp); os.replace(tmp, link)
 MAP = Folders(); MAP["review"] = NEW; MAP["review-prev"] = OLDD
-HOLD = {"css": False, "legacy": 0}
+HOLD = {"css": False, "legacy": 0, "css_ms": 0}
 seen = []
 class H(cf_pages.PagesHandler):
     rules = RULES
@@ -114,6 +122,7 @@ class H(cf_pages.PagesHandler):
         # look "not modified" to a browser holding a newer one)
         if "If-Modified-Since" in self.headers: del self.headers["If-Modified-Since"]
         if HOLD["css"] and re.search(r"/review/assets/index-[\w-]+\.css", self.path): time.sleep(40); return None
+        if HOLD["css_ms"] and re.search(r"/review/assets/index-[\w-]+\.css", self.path): time.sleep(HOLD["css_ms"])
         if HOLD["legacy"] and re.search(r"^/review/legacy\.js", self.path): time.sleep(HOLD["legacy"])
         f = self.translate_path(urllib.parse.urlsplit(self.path).path)
         if os.path.isfile(f):
@@ -173,30 +182,31 @@ with sync_playwright() as p:
         c.route("**/*.supabase.co/**", lambda r: r.fulfill(status=401, body="{}"))
         return c
     try:
-        print("1. upgrade: the previous build's worker in charge, the new build published; open, reload, reload")
-        ctx = ctx_new(); pg = browser_on(ctx, OLDD)
-        ok(build_of(pg) == "old" and shells(pg) == [IDO], "the previous build open, its worker in charge (%s, %s)" % (build_of(pg), shells(pg)))
-        MAP["review"] = NEW
-        for i in range(3):
-            pg.evaluate("window.__zz = {}") if False else None
-            try: pg.reload(wait_until="commit")
-            except Exception: pass
-            good = drawn(pg, 20000); pg.wait_for_timeout(3000)
-            z = ev(pg, "window.__zz", {}) or {}
-            ok(good and build_of(pg) == "new", "open %d: FinCom drawn on the new build (%s)" % (i + 1, build_of(pg)))
-            if z.get("cc") is not None:
-                ok(z.get("drawn") is not None and z["cc"] >= z["drawn"], "open %d: the new worker took over after FinCom was drawn (drawn %s ms, worker %s ms)" % (i + 1, z.get("drawn"), z.get("cc")))
-        ok(shells(pg) == [IDN], "the new build's worker in charge in the end (%s)" % shells(pg))
-        ok(not ev(pg, "!!document.querySelector('[data-heal-line], [data-boot-stuck]')"), "no healing and no note on the way")
-        print("2. rolling back: the new build's worker meets the older build's files; open, reload, reload")
-        MAP["review"] = OLDD
-        for i in range(3):
-            try: pg.reload(wait_until="commit")
-            except Exception: pass
-            good = drawn(pg, 20000); pg.wait_for_timeout(3000)
-            ok(good, "open %d: FinCom drawn (%s)" % (i + 1, build_of(pg)))
-        ok(build_of(pg) == "old", "the older build in the end (%s; documents %s)" % (build_of(pg), ev(pg, "sessionStorage.getItem('zz-docs')")))
-        ctx.close()
+        if not os.environ.get("HEAL_SKIP_UPGRADE"):
+            print("1. upgrade: the previous build's worker in charge, the new build published; open, reload, reload")
+            ctx = ctx_new(); pg = browser_on(ctx, OLDD)
+            ok(build_of(pg) == "old" and shells(pg) == [IDO], "the previous build open, its worker in charge (%s, %s)" % (build_of(pg), shells(pg)))
+            MAP["review"] = NEW
+            for i in range(3):
+                pg.evaluate("window.__zz = {}") if False else None
+                try: pg.reload(wait_until="commit")
+                except Exception: pass
+                good = drawn(pg, 20000); pg.wait_for_timeout(3000)
+                z = ev(pg, "window.__zz", {}) or {}
+                ok(good and build_of(pg) == "new", "open %d: FinCom drawn on the new build (%s)" % (i + 1, build_of(pg)))
+                if z.get("cc") is not None:
+                    ok(z.get("drawn") is not None and z["cc"] >= z["drawn"], "open %d: the new worker took over after FinCom was drawn (drawn %s ms, worker %s ms)" % (i + 1, z.get("drawn"), z.get("cc")))
+            ok(shells(pg) == [IDN], "the new build's worker in charge in the end (%s)" % shells(pg))
+            ok(not ev(pg, "!!document.querySelector('[data-heal-line], [data-boot-stuck]')"), "no healing and no note on the way")
+            print("2. rolling back: the new build's worker meets the older build's files; open, reload, reload")
+            MAP["review"] = OLDD
+            for i in range(3):
+                try: pg.reload(wait_until="commit")
+                except Exception: pass
+                good = drawn(pg, 20000); pg.wait_for_timeout(3000)
+                ok(good, "open %d: FinCom drawn (%s)" % (i + 1, build_of(pg)))
+            ok(build_of(pg) == "old", "the older build in the end (%s; documents %s)" % (build_of(pg), ev(pg, "sessionStorage.getItem('zz-docs')")))
+            ctx.close()
 
         def healed(label, broken_dir, hold_css=False, expect_prev=True):
             ctx = ctx_new(); sent = []
@@ -230,6 +240,7 @@ with sync_playwright() as p:
         ok("/review/" not in regs(pg), "the broken build's worker unregistered (%s)" % regs(pg))
         ok(not shells(pg), "its caches cleared (%s)" % shells(pg))
         ok(any("healed itself" in s for s in sent), "reported by the page's own beacon (%d sent: %s)" % (len(sent), [s[:80] for s in sent]))
+        ok(sent and all('"infer_ip":"never"' in s for s in sent if "healed itself" in s), "the beacon asks Sentry not to keep the sender's address (sdk.settings.infer_ip never: review L1)")
         ctx.close()
 
         print("4. a page held up in its head (the styles never come through the worker): the last good build")
@@ -311,6 +322,55 @@ with sync_playwright() as p:
         ok(good and secs >= 20 and "/review/" in pg.url and "/review-prev/" not in pg.url, "FinCom drawn on its own build in %s s (after the note's 20 s), at %s" % (secs, pg.url))
         ok(not notes and not ev(pg, "!!document.querySelector('[data-boot-stuck], [data-heal-line]')"), "no \"did not open\" note on the way or at the end (%s)" % notes[:3])
         ok(not sent, "nothing reported (%s)" % [s[:70] for s in sent])
+        ctx.close()
+        print("9. a fresh publish on a slow line (review M2): the new build's styles 6 s on the line, the previous build's worker in charge")
+        ctx = ctx_new(); sent = []
+        ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+        pg = browser_on(ctx, OLDD)
+        MAP["review"] = NEW; HOLD["css_ms"] = 6; t0 = time.time()
+        try: pg.reload(wait_until="commit")
+        except Exception: pass
+        good = False
+        while time.time() - t0 < 40 and not good:
+            good = "/review/" in pg.url and drawn(pg, 500) and build_of(pg) == "new"
+            pg.wait_for_timeout(250)
+        HOLD["css_ms"] = 0; secs = round(time.time() - t0, 1); pg.wait_for_timeout(1500)
+        ok(good and "/review-prev/" not in pg.url, "FinCom drawn on the new build at review/ in %s s (%s, %s)" % (secs, pg.url, build_of(pg)))
+        ok(not any("healed itself" in s for s in sent) and not ev(pg, "!!document.querySelector('[data-heal-line], [data-boot-stuck]')"), "no healing for a slow line (%s)" % [s[:70] for s in sent])
+        ctx.close()
+
+        print("10. a fresh publish and a dead line (the new styles never come): the last good build, as before")
+        ctx = ctx_new(); sent = []
+        ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+        pg = browser_on(ctx, OLDD)
+        MAP["review"] = NEW; HOLD["css"] = True; t0 = time.time()
+        try: pg.reload(wait_until="commit")
+        except Exception: pass
+        good = False
+        while time.time() - t0 < 30 and not good:
+            good = "/review-prev/" in pg.url and drawn(pg, 500)
+            pg.wait_for_timeout(250)
+        secs = round(time.time() - t0, 1)
+        ok(good and build_of(pg) == "old" and secs <= 22, "the last good build (review-prev/) drawn in %s s (%s)" % (secs, pg.url))
+        ok(any("page held up" in s for s in sent), "reported as \"page held up\" (%s)" % [s[:70] for s in sent])
+
+        print("11. that tab finds its way back to review/ once the new build's files come")
+        HOLD["css"] = False; t0 = time.time(); said = ""
+        while time.time() - t0 < 40 and "newer version" not in said:
+            said = ev(pg, "(document.getElementById('fincom-back-line') || {}).textContent || ''", "") or ""
+            pg.wait_for_timeout(500)
+        ok(said == "A newer version of FinCom is ready. Open it", "the line comes in %s s on review-prev/ (%r)" % (round(time.time() - t0, 1), said))
+        try: pg.reload(wait_until="commit")
+        except Exception: pass
+        t0 = time.time(); good = False
+        while time.time() - t0 < 30 and not good:
+            good = "/review/" in pg.url and "/review-prev/" not in pg.url and drawn(pg, 500) and build_of(pg) == "new"
+            pg.wait_for_timeout(250)
+        ok(good, "the next opening in that tab: review/, the new build drawn (%s, %s)" % (pg.url, build_of(pg)))
+        try: pg.reload(wait_until="commit")
+        except Exception: pass
+        good = drawn(pg, 30000); pg.wait_for_timeout(2000)
+        ok(good and "/review-prev/" not in pg.url and build_of(pg) == "new", "and it stays there (%s, %s)" % (pg.url, build_of(pg)))
         ctx.close()
     finally:
         br.close(); srv.shutdown(); shutil.rmtree(TMP, ignore_errors=True)

@@ -40,5 +40,15 @@ ok(w.cause === "script" && w.pause_ms === "0" && !("pos" in w), "the scripts' ow
 const { ownIn } = await import(path.join(HERE, "..", "app", "src", "hangWatch.js"));
 ok(ownIn({ startTime: 100, duration: 2000 }, [[50, 90], [120.4, 161.2]]) === "41" && ownIn({ startTime: 100, duration: 2000 }, [[50, 90]]) === "" && ownIn({ startTime: 0, duration: 10 }, null) === "", "own_ms: the runs of FinComNav.go's callback inside the frame only");
 
+// review M1: only the fixed marks by their entry, everything else counted; the app's own attributes (data-trial) not at all
+const { foreignOf } = await import(path.join(HERE, "..", "app", "src", "hangWatch.js"));
+const el = (attrs, kids) => ({ attributes: attrs.map((name) => ({ name })), children: (kids || []).map((tagName) => ({ tagName })) });
+const fo = foreignOf({ documentElement: el(["lang", "data-trial", "data-boot", "data-srv-tds01", "data-user-rakesh", "data-lt-installed", "data-new-gr-c-s-check-loaded", "data-gr-ext-installed"]),
+  body: el(["class", "data-darkreader-mode"], ["DIV", "GRAMMARLY-DESKTOP-INTEGRATION", "TDS01-RAKESH-HELPER", "SCRIPT"]) });
+ok(fo.foreign === "data-lt-,data-new-gr-,data-gr-,data-darkreader-,grammarly-" && fo.foreign_other === "3" && !/tds01|rakesh/.test(JSON.stringify(fo)), "foreign: the fixed marks only, the rest a count (" + JSON.stringify(fo) + ")");
+const fl = foreignOf({ documentElement: el(Array.from({ length: 30 }, (_, i) => "data-x" + "y".repeat(60) + i)), body: null });
+ok(!fl.foreign && fl.foreign_other === "30", "long unknown names: only counted (" + JSON.stringify(fl) + ")");
+ok(JSON.stringify(foreignOf({ documentElement: el(["lang", "data-trial", "style"]), body: el(["class"]) })) === "{}", "only the app's own attributes: nothing sent");
+
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);
