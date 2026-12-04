@@ -741,3 +741,6 @@ run_migration227.py                   120
 run_masters_bar.py                    600  TDSDESK_SITE=../app/dist-test
 # a client "Open" in the Tally page only when open in the Tally of the login this browser is on (03-Dec-2026, the owner)
 run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
+# the new look's bank table as wide as its box: the suggested ledger, its ✓, the New tag and Create, the voucher type and
+# Split / Rule / ✕ in view at 1366-1500 px, also with column widths kept from the classic look (04-Dec-2026, the owner)
+run_nl_suggest.py                     420  TDSDESK_SITE=../app/dist-test

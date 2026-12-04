@@ -191,6 +191,17 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   /* one line, kept inside its own cells: never over the totals under Withdrawal and Deposit */
   html.nl.bk-spacious #app .bk-space .bsp-foot { white-space: nowrap; display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
   html.nl.bk-spacious #app .bk-space table.bk-table.lt > tfoot td { font-size: 12px; white-space: nowrap; }
+  /* next-fix-nl-suggest (04-Dec-2026, the owner: "in new look, I can not see the suggested ledger"; his screenshot: the
+     last column cut to "Split R…"): the bank's table always as wide as its box, Particulars taking what is left. The new
+     look's menu (168 px up to 1,440 px wide, 200 px wider) leaves the table 96 to 128 px less than the classic look's
+     rail; a table with widths kept from a drag (ListTable.jsx keeps every column's width, so the table was exactly as
+     wide as the classic box) ran past the new look's box, and the actions, the voucher type, the ledger box with its
+     suggestion, its ✓ and the New tag went out of view (a sideways scroll in the box, no scroll bar on a Mac). Kept widths
+     still set every other column (a column dragged wider takes its room from Particulars); Particulars' own kept width,
+     its 300 px floor (spacious.css) and its drag handle are not used here. The classic look is as before. */
+  html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) { width: 100% !important; }
+  html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) > thead th.pt { width: auto !important; min-width: 0 !important; }
+  html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) > thead th.pt .lt-rz { display: none; }
 }
 
 /* ---- a phone */
