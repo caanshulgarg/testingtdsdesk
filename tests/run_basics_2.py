@@ -113,6 +113,14 @@ The eighth review (sections 28 extended, 41), in plain words:
     else open by then is said ("…something else is open now, so nothing was posted. Press Post again."), and a press that
     finds nothing to send says so. A payroll posting for the same client while a run waits is not the run's posting. A
     bill whose answer did not come is said as "not confirmed by Tally yet", not "not posted", and counted once.
+The ninth review (section 41 adjusted; the table in tests/run_bank_no_table.js), in plain words:
+  - ONE reading and ONE rule for every number (the statement's, the account's, the ledger's): digits are known, mask marks
+    (X x * # • ●, and dots that are more than one separator, "1234....4455") are unknown places, spaces, dashes, slashes
+    and single dots only separate. The digits are laid on the account's number place by place when the lengths agree;
+    when they differ, the digits before the first mask from the start and every other digit from the end. Any digit that
+    is not the account's at its place (or has no place in it) means it is not this account: asked, never posted; a number
+    none of whose digits can be placed for sure is asked too. "XXXX 22XX XXXX 4455" is not 001122334455 (its 22 would sit
+    where the account has 00); "XXXX0011XXXX4455" is. Another account that may be the one printed is asked about.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_2.py   (BASICS2_SHOTS=<dir>: screenshots, x2)"""
 import os, re, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -1474,7 +1482,7 @@ with sync_playwright() as p:
       d('two: a2 known by 4499, XXXX XXXX 44XX', [F, {id: 'a2', bank: 'Zeta Bank', acct: '', last4: '4499'}], 'XXXX XXXX 44XX', ZL);
       d('ledger only a last 4 (XXXX4499) vs XXXXXXXX4455', [F4], 'XXXXXXXX4455', [L('Zeta Bank', 'Bank Accounts', 'XXXX4499')]); d('ledger XXXX4455 (fits)', [F4], 'XXXXXXXX4455', [L('Zeta Bank', 'Bank Accounts', 'XXXX4455')]);
       // H2: another length, middle digits besides an end
-      d('XXXX 99XX XXXX 4455', [F], 'XXXX 99XX XXXX 4455', ZL); d('XXXX 22XX XXXX 4455 (in order)', [F], 'XXXX 22XX XXXX 4455', ZL); d('ledger: l4 account, XXXX 99XX XXXX 4455', [F4], 'XXXX 99XX XXXX 4455', ZL);
+      d('XXXX 99XX XXXX 4455', [F], 'XXXX 99XX XXXX 4455', ZL); d('XXXX 22XX XXXX 4455 (laid from the end, 22 where it has 00)', [F], 'XXXX 22XX XXXX 4455', ZL); d('XXXX0011XXXX4455 (laid from the end)', [F], 'XXXX0011XXXX4455', ZL); d('ledger: l4 account, XXXX 99XX XXXX 4455', [F4], 'XXXX 99XX XXXX 4455', ZL);
       // H3: '#' masks
       d('##99##334455 no choice', [F], '##99##334455', ZL, {}); d('####-99##-4455', [F], '####-99##-4455', ZL); d('A/c # 001122334455 no choice', [F], 'A/c # 001122334455', ZL, {});
       // H4: a number split by slashes
@@ -1488,7 +1496,7 @@ with sync_playwright() as p:
     want8 = {"l4 XXXX XXXX 99XX": "which:number", "l4 XXXXXXXX9X55": "which:number", "masked XXXX XXXX 99XX": "which:number", "l4 XXXX XXXX 9955": "which:number", "l4 XXXX XXXX 44XX (fits)": "ready",
              "l4 XX.XX.44.55 (fits)": "ready", "masked XXXXXXXX4455 (fits)": "ready", "l4 0011XXXXXXXX (nothing placeable)": "which:number", "full XXXXXXXXX9X55 (13 places)": "which:number",
              "two: a2 known by 4499, XXXX XXXX 44XX": "which:number", "ledger only a last 4 (XXXX4499) vs XXXXXXXX4455": ("ask:ledger", "suggest:ledger"), "ledger XXXX4455 (fits)": "ready",
-             "XXXX 99XX XXXX 4455": "which:number", "XXXX 22XX XXXX 4455 (in order)": "ready", "ledger: l4 account, XXXX 99XX XXXX 4455": ("ask:ledger", "suggest:ledger"),
+             "XXXX 99XX XXXX 4455": "which:number", "XXXX 22XX XXXX 4455 (laid from the end, 22 where it has 00)": "which:number", "XXXX0011XXXX4455 (laid from the end)": "ready", "ledger: l4 account, XXXX 99XX XXXX 4455": ("ask:ledger", "suggest:ledger"),
              "##99##334455 no choice": "which:number", "####-99##-4455": "which:number", "A/c # 001122334455 no choice": "auto",
              "9911/22/334455 no choice": "which:number", "99/11/22/33/4455": "which:number", "0011/2233/4455 no choice (own)": "auto", "XXXX XXXX 44XX, ledger 1122334455": "ready"}
     good8 = lambda k, v: k8.get(k) in (v if isinstance(v, tuple) else (v,))
