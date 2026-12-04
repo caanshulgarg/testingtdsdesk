@@ -20,6 +20,7 @@ export function bankWords(st, rows) {
     off ? lines(off, "does", "do") + " not fit the running balance." : "",
     c ? (c[0] + 1 === c[1] ? "Page " + c[1] + " was not read." : "Pages " + (c[0] + 1) + " to " + c[1] + " were not read.") : "",
     off && st.summaryOk === false ? "Its opening and closing do not agree with its lines." : "",
+    !hid && typeof stmtMissing === "function" && stmtMissing(st) ? "Its " + (stmtMissing(st).kind === "last" ? "last" : "first") + " page may be missing: its printed " + (stmtMissing(st).kind === "last" ? "closing" : "opening") + " balance is not reached by its lines." : "",
     okN && !hid ? okN + (okN === 1 ? " entry was" : " entries were") + " checked by a person." : "",
     st.gapRows && !hid ? "This file holds only some of the bank’s lines." : "",
     fit && noBal ? lines(noBal, "has", "have") + " no balance to check." : "",

@@ -58,7 +58,8 @@ export function stmtRows(b, co) {
       // bank's lines (FixBanner's words), too
       // (04-Dec-2026) the opening and closing only with lines held; nothing more once a person closed the banner (bankHidden)
       const also = bankHidden(st) ? "" : [st.cut && !/pages were not read/.test(why) ? "some pages were not read" : "", st.okRows ? st.okRows + (st.okRows === 1 ? " entry was" : " entries were") + " checked by a person" : "",
-        st.badRows && st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", st.gapRows ? "the file holds only some of the bank’s lines" : ""].filter(Boolean).join("; ");
+        st.badRows && st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", stmtMissing(st) ? "a " + stmtMissing(st).kind + " page may be missing" : "",
+        st.tallyDiff ? st.tallyDiff + (st.tallyDiff === 1 ? " line is" : " lines are") + " in Tally with a different amount" : "", st.gapRows ? "the file holds only some of the bank’s lines" : ""].filter(Boolean).join("; ");
       out.push({ id: st.id, st, acct: acctName(co, st), from: d10(st.from), to: d10(st.to), file: st.fileName || "", up: d10(st.uploadedAt), n, done, word, why: [why, also].filter(Boolean).join("; "), chain, open: b.cur === st.id });
     });
   });

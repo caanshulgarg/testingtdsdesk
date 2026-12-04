@@ -76,7 +76,8 @@ with sync_playwright() as p:
     ok(sv and sv["totDr"] == 3500 and sv["totCr"] == 500 and sv["summaryOk"] is True, "and saved (%s)" % ({k: sv.get(k) for k in ("totDr", "totCr", "summaryOk")} if sv else None))
     m = E("""() => { const rows = [{date: "2026-11-01", debit: 2000, credit: 0, balance: 8000}, {date: "2026-11-02", debit: 0, credit: 500, balance: 8500}, {date: "2026-11-03", debit: 1500, credit: 0, balance: 7000}];
       const meta = {closing: 7100}, chk = checkBalances(rows, meta); return {o: meta.opening, c: meta.closing, pc: meta.printedClosing, ok: chk.summaryOk, bad: chk.bad}; }""")
-    ok(m == {"o": 10000, "c": 7000, "pc": 7100, "ok": True, "bad": 0}, "checkBalances: the lines' own opening and closing, a printed closing that differs kept apart, the totals agreeing (%s)" % m)
+    # (review of 04-Dec-2026) a printed closing the lines do not reach is a page missing: kept, the totals not agreeing
+    ok(m == {"o": 10000, "c": 7100, "pc": 7100, "ok": False, "bad": 0}, "checkBalances: a printed closing the lines do not reach stays, the totals do not agree with it (%s)" % m)
     print("H. no banner without held lines")
     ok(not s["held"] and not s["oc"], "no banner and no \"opening and closing\" words on the page")
     E("() => { curStmt().summaryOk = false; render(); }"); pg.wait_for_timeout(300)
@@ -88,6 +89,14 @@ with sync_playwright() as p:
     ok("3,500.00" in s["dr"] and "500.00" in s["cr"], "Withdrawals %s / Deposits %s from the lines, never the stored 1 / 2" % (s["dr"], s["cr"]))
     ok("3 shown" in s["foot"], "the foot counts the lines shown: %s" % s["foot"][:80])
     E("() => stmtRefigure(curStmt(), B().rows)")
+    print("H5. a page missing: the printed closing not reached by lines that all follow their balance")
+    E("() => { curStmt().printedClosing = 7100; render(); }"); pg.wait_for_timeout(300)
+    mw = E("(document.querySelector('[data-bank-missing]') || {}).innerText || ''")
+    ok("closing balance is ₹7,100.00 but the last line read ends at ₹7,000.00" in mw and "last page may be missing" in mw and "Read the statement again" in mw and "OK, hide" in mw, "said plainly, with Read the statement again and OK, hide: %s" % mw.replace("\n", " ")[:220])
+    shot(pg, "banner-missing-page.png", "[data-bank-missing]")
+    E("document.querySelector('[data-bank-missing] [data-bank-hide]').click()"); pg.wait_for_timeout(500)
+    ok(not E("!!document.querySelector('[data-bank-missing]')"), "OK, hide closes it")
+    E("() => { delete curStmt().printedClosing; delete curStmt().hid; render(); }"); pg.wait_for_timeout(300)
     print("L. the statement's name")
     lab = E("() => [stmtLabel(curStmt()), stmtBank(curStmt())]")
     ok(lab[0] == "ICICI Bank ··4321 · 01-Nov-2026 to 03-Nov-2026" and lab[1] == "ICICI Bank", "bank first (the confirmed ledger's bank, not the account's kept SBI), last 4, whole period: %s" % lab[0])
@@ -128,11 +137,12 @@ with sync_playwright() as p:
     mm = E("""() => ({narr: statementMeta(["Statement of account", "Account No. 123456781234", "Opening Balance 1,000.00", "NEFT-SBIN0001234-MADEUP PARTY-State Bank of India"]),
       head: statementMeta(["ICICI Bank Ltd", "Account No. 123456781234", "NEFT/SBIN0001234/DEMO SUPPLIER/State Bank of India", "IMPS paid to Punjab National Bank"]),
       lab: statementMeta(["Statement of account", "IFSC: HDFC0001234", "UPI/DEMO/ICICI Bank"]),
-      names: ["ICICI 14921", "SBI CC A/c", "Central Bank of India 99", "Bank of India 12", "random.pdf", "+91 98100 12345"].map(bankNameOf)})""")
+      names: ["ICICI 14921", "SBI CC A/c", "Central Bank of India 99", "Bank of India 12", "random.pdf", "+91 98100 12345"].map(x => bankNameOf(x)), only: ["State Bank of India 1234", "sbi_to_icici", "ICICI 4321"].map(x => bankNameOf(x, true))})""")
     ok(mm["narr"].get("bank", "") == "" and not mm["narr"].get("ifsc"), "a party's bank and IFSC in a narration name no bank (%s)" % mm["narr"])
     ok(mm["head"].get("bank") == "ICICI Bank" and not mm["head"].get("ifsc"), "the heading's bank wins over a narration's (%s)" % mm["head"])
     ok(mm["lab"].get("bank") == "HDFC Bank" and mm["lab"].get("ifsc") == "HDFC0001234", "a labelled IFSC in the heading still names it (%s)" % mm["lab"])
     ok(mm["names"] == ["ICICI Bank", "State Bank of India", "Central Bank of India", "Bank of India", "", ""], "a file or ledger name says the bank (%s)" % mm["names"])
+    ok(mm["only"] == ["State Bank of India", "", "ICICI Bank"], "a file name gives the bank only when it names one bank (%s)" % mm["only"])
     br.close()
 ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
 print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))

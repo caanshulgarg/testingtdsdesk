@@ -91,14 +91,18 @@ const BankOverlap = (() => {
   function nearOf(r, pool, used){
     const rr = refsOf(r);
     let strong = null, sGap = 9, weak = null, gap = 9;
+    let other = null;
     for (const e of pool){
-      if (used.has(e) || !sameAmt(r, e)) continue;
+      if (used.has(e)) continue;
+      // (review of 04-Dec-2026) the same date and balance after it, the amount or side read otherwise (a statement read
+      // wrongly before, uploaded again): the same line, held for a person, never added as new
+      if (!sameAmt(r, e)){ if (!other && r.date === e.date && hasBal(r) && hasBal(e) && Math.abs(num(r.balance) - num(e.balance)) <= 0.01) other = {e, kind: "strong", why: "same date and balance after it as a line already here, which has another amount: one of the two was read wrongly"}; continue; }
       const er = refsOf(e), d = days(r.date, e.date), x = rr.find(y => er.includes(y));
       if (x && d <= 2 && d < sGap){ strong = {e, kind: "strong", why: "same " + refWords(x) + " and amount" + (d ? ", " + (d === 1 ? "a day" : d + " days") + " apart" : "")}; sGap = d; continue; }
       if (r.date === e.date && hasBal(r) && hasBal(e) && Math.abs(num(r.balance) - num(e.balance)) <= 0.01 && d < sGap){ strong = {e, kind: "strong", why: "same date, amount and balance after it"}; sGap = d; continue; }
       if (d <= 1 && !(rr.length && er.length) && !(hasBal(r) && hasBal(e)) && d < gap){ weak = {e, kind: "weak", why: "same amount " + (d ? "a day apart" : "on the same date") + "; no reference or balance to compare"}; gap = d; }
     }
-    return strong || weak;
+    return strong || other || weak;
   }
   const lineOf = r => ({id: r.id, date: r.date, narr: r.narr, debit: r.debit, credit: r.credit, balance: r.balance});
   // an upload: the lines to add, the record of the statement and what to say. ctx: {cid, keys, stmts}
@@ -135,6 +139,11 @@ const BankOverlap = (() => {
       badRows: chk.bad, okRows: chk.okRows || 0, gapRows: chk.gaps || 0, fixedRows: chk.fixed, source: parsed.source, method: parsed.method || "", uploadedAt: new Date().toISOString()};
     Object.assign(st, cut ? {opening: rows.length ? f.opening : undefined, closing: rows.length ? f.closing : undefined, totDr: rows.length ? f.totDr : 0, totCr: rows.length ? f.totCr : 0, summaryOk: rows.length ? f.summaryOk : null}
       : {opening: meta.opening, closing: meta.closing, totDr: chk.totDr, totCr: chk.totCr, summaryOk: chk.summaryOk});
+    // the opening and closing the statement prints (a page missing from the file is said: stmtMissing, src/js/22-bank-guards.js)
+    // (not when lines are set aside as repeats: the printed figures are then the file's, not its own lines')
+    if (!cut && meta.printedOpening !== undefined) st.printedOpening = meta.printedOpening;
+    if (!cut && meta.printedClosing !== undefined) st.printedClosing = meta.printedClosing;
+    stmtRefigure(st, x.rows);
     if (dupIds.length) st.dupIds = dupIds;
     // a PDF with more pages than are read (readStatement: parsed.cut): said here and on the statement (Bank.jsx)
     if (parsed.cut) st.cut = parsed.cut;
@@ -167,6 +176,7 @@ const BankOverlap = (() => {
     st.n = rows.length;
     if (rows.length){ st.from = f.from; st.to = f.to; if (f.opening !== undefined) st.opening = f.opening; if (f.closing !== undefined) st.closing = f.closing; }
     // the totals and the check from the lines, a set-aside line between two of its own counted (stmtRefigure, src/js/22-bank-guards.js)
+    if (all.some(r => bankAside(r))){ delete st.printedOpening; delete st.printedClosing; }   // the file's figures, not its own lines'
     stmtRefigure(st, all);
     delete st.held; delete st.repeats;
   }

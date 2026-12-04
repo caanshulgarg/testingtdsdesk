@@ -16,7 +16,7 @@ async function readPagesAgain(file, pages, force, progress){
   // a PDF with its text inside (free): read again from its text, every page, by the readers an upload uses (04-Dec-2026:
   // the running balance of the lines on one page needs the pages before and after it)
   if (!force && isPdf(file)) try {
-    const tp = await pdfTextPages(file);
+    const tp = await pdfTextPages(file, progress);
     if (tp.reduce((a, p) => a + p.items.reduce((c, it) => c + it.s.length, 0), 0) >= 50){
       const ps = [parseByLines(tp)]; try { ps.push(await parsePdfStatement(file)); } catch (e){}
       const best = ps.filter(p => p && p.rows && p.rows.length).sort((a, c) => scoreParse(c) - scoreParse(a))[0];
@@ -24,7 +24,7 @@ async function readPagesAgain(file, pages, force, progress){
     }
   } catch (e){}
   const all = await statementImages(file);
-  const picked = pages.map(n => ({canvas: all[n - 1], page: n})).filter(x => x.canvas);
+  const picked = pages ? pages.map(n => ({canvas: all[n - 1], page: n})).filter(x => x.canvas) : all.map((c, i) => ({canvas: c, page: i + 1}));
   const out = [];
   for (let i = 0; i < picked.length; i++){
     if (progress) progress((force === "google" ? "Google OCR: page " : "Reading page ") + picked[i].page);
@@ -90,14 +90,14 @@ function bankReconcile(rows, found, accId, keys, opening){
   // the line read again fits: after the one read before it (for the first, the statement's line before its match)
   const fits = k => k ? F[k].balOk === true : at[0] >= 0 && near(r2(num(at[0] ? rows[at[0] - 1].balance : opening) - F[0].debit + F[0].credit), F[0].balance);
   const fix = [], ins = {}, have = new Set(rows.map(r => r.fp || fpOf(r)));
-  let inTally = 0;
+  let inTally = 0; const tally = [];
   F.forEach((c, k) => {
     const j = at[k];
     if (j >= 0){
       const r = rows[j];
       // (an amount the reading again only worked out from the balances never replaces one read from the page)
       if (near(r.debit, c.debit) && near(r.credit, c.credit) || !fits(k) || (c.repaired && !r.repaired)) return;
-      if (bankInTally(r)){ inTally++; return; }
+      if (bankInTally(r)){ inTally++; tally.push({r, debit: c.debit, credit: c.credit}); return; }
       fix.push({r, debit: c.debit, credit: c.credit});
       return;
     }
@@ -114,50 +114,76 @@ function bankReconcile(rows, found, accId, keys, opening){
   });
   const out = [], added = [];
   for (let j = 0; j <= rows.length; j++){ (ins[j] || []).forEach(c => { out.push(c); added.push(c); }); if (j < rows.length) out.push(rows[j]); }
-  return {rows: out, added, fix, inTally};
+  return {rows: out, added, fix, inTally, tally};
 }
 // a correction put on its line: the amount and side, its narration without the amount the old reading put in it, its
 // fingerprint (and the statement's record of it) moved with it
 function bankFixApply(f, accId, keys, sid){
-  const r = f.r, old = r.fp;
+  const r = f.r, old = r.fp, from = num(r.debit) || num(r.credit), side = !!num(r.debit) !== !!num(f.debit), was = {ledger: r.ledger, vtype: r.vtype};
   r.narr = String(r.narr || "").replace(/(^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/, " ").replace(/\s+/g, " ").trim();
   Object.assign(r, {debit: f.debit, credit: f.credit}); delete r.repaired; delete r.fixedDir; delete r.noAmt;
   r.fp = [accId, r.date, r.debit, r.credit, r.balance === null ? "" : r.balance, normName(r.narr).slice(0, 30)].join("|");
   if (old && keys[old] === sid) delete keys[old];
   keys[r.fp] = sid;
+  // (review of 04-Dec-2026) what was decided for the old amount does not hold for the new one: the line goes back to review,
+  // its split, bill and invoice links cleared (bankUnlink). Its side changed: its type worked out again and its ledger only
+  // a suggestion to confirm. Its amount only: ledger and type kept. Said on the line (amtFix)
+  if (typeof bankUnlink === "function") bankUnlink(r);
+  r.ledger = was.ledger || "";
+  r.vtype = side ? (r.ledger && typeof vtypeFor === "function" ? vtypeFor(r, r.ledger) : r.debit ? "Payment" : "Receipt") : was.vtype;
+  if (side) r.userSet = false;
+  r.state = r.ledger ? "suggested" : "attention";
+  r.amtFix = {from, to: num(r.debit) || num(r.credit), side, at: new Date().toISOString()};
+  return true;
+}
+// a line in Tally whose amount the statement gives otherwise, noted by a person: no longer holds the statement
+function bankTallyDiffAck(id){
+  const b = B(), st = curStmt(), r = b && b.rows.find(x => x.id === id);
+  if (!r || !r.tallyDiff) return;
+  r.tallyDiff.ack = {at: new Date().toISOString(), by: (S.account && S.account.me && S.account.me.email) || "this computer"};
+  const chk = checkBalances(b.rows, {opening: st.opening, closing: st.closing});
+  st.badRows = chk.bad; st.tallyDiff = b.rows.filter(x => x.tallyDiff && !x.tallyDiff.ack).length;
+  saveBank({rows: true, stmts: true}); render();
 }
 // (next-dash-words-tests) what is still not right with a statement whose lines all fit: never "Every line fits" beside it
 function stmtStill(sumOk, cut){ return (sumOk === false ? " The statement\u2019s opening and closing do not agree with its lines." : "") + (cut ? " Some pages were not read." : ""); }
 // lines already in Tally whose amount reads otherwise now: left as they are, said
 function tallyLeft(k){ return k ? " " + k + (k === 1 ? " line is" : " lines are") + " already in Tally, so " + (k === 1 ? "it was" : "they were") + " left as " + (k === 1 ? "it is" : "they are") + ": the statement now reads " + (k === 1 ? "its amount" : "their amounts") + " differently, so check " + (k === 1 ? "it" : "them") + " in Tally." : ""; }
-async function fixBreaks(force){
+// all: the whole statement read again (More › Read this statement again; the banner of a page missing), lines held or not:
+// nothing changed unless every line then follows its balance
+async function fixBreaks(force, all){
   const b = B(), st = curStmt();
   if (!b || !st) return;
   const bad = breakRows();
   const okN = b.rows.filter(r => r.amtOk && r.balOk !== false).length;
-  if (!bad.length){ toast(okN ? "No line is held now: " + okN + (okN === 1 ? " line was" : " lines were") + " checked by a person and still do" + (okN === 1 ? "es" : "") + " not follow the running balance." + stmtStill(st.summaryOk, st.cut) : stmtStill(st.summaryOk, st.cut) ? "No line is held now." + stmtStill(st.summaryOk, st.cut) : "Every line already fits the running balance."); return; }
+  if (!bad.length && !all){ toast(okN ? "No line is held now: " + okN + (okN === 1 ? " line was" : " lines were") + " checked by a person and still do" + (okN === 1 ? "es" : "") + " not follow the running balance." + stmtStill(st.summaryOk, st.cut) : stmtStill(st.summaryOk, st.cut) ? "No line is held now." + stmtStill(st.summaryOk, st.cut) : "Every line already fits the running balance."); return; }
   // the file: as chosen on this computer, else this browser's copy or the firm's documents; else asked for again
   let file = S.files["st:" + st.id];
   if (!file && (st.docPath || (S.fileIndex && S.fileIndex.has("st:" + st.id)))) try { file = await FileStore.get(b.cid, "st:" + st.id, st.docPath, st.fileName); } catch (e){ file = null; }
-  if (!file){ b.fixWant = force || "claude"; toast("The statement file is not on this computer. Choose " + st.fileName + " again so it can be read again; nothing is changed until then."); const el = document.getElementById("bankIn"); if (el) el.click(); return; }
-  const pages = pagesToFix(bad);
-  if (!pages.length){ toast("These lines do not say which page they came from. Upload the statement again to repair it."); return; }
+  if (!file){ b.fixWant = force || "free"; b.fixAll = !!all; toast("The statement file is not on this computer. Choose " + st.fileName + " again so it can be read again; nothing is changed until then."); const el = document.getElementById("bankIn"); if (el) el.click(); return; }
+  const pages = all ? null : pagesToFix(bad);
+  if (pages && !pages.length){ toast("These lines do not say which page they came from. Upload the statement again to repair it."); return; }
   const was = bad.length;
-  b.busy = "Reading " + pages.length + " page" + (pages.length === 1 ? "" : "s") + " again (" + (force === "claude" ? "Claude" : force === "google" ? "Google OCR" : "free") + ")\u2026"; render();
+  b.busy = (all ? "Reading the statement again" : "Reading " + pages.length + " page" + (pages.length === 1 ? "" : "s") + " again") + " (" + (force === "claude" ? "Claude" : force === "google" ? "Google OCR" : "free") + ")\u2026"; render();
   try {
     const found = await readPagesAgain(file, pages, force, m => { b.busy = m + "\u2026"; render(); });
     const keys = (await BankDB.get("keys:" + b.cid)) || {};
     const merged = bankReconcile(b.rows, found, st.acctId, keys, st.opening);
-    if (!merged.added.length && !merged.fix.length){ b.busy = ""; toast("Nothing new was found on " + (pages.length === 1 ? "that page" : "those pages") + ". The missing entries may not be printed there." + tallyLeft(merged.inTally)); render(); return; }
-    // checked on copies first: nothing is changed unless fewer lines are held
+    // lines in Tally the statement gives another amount: said on each line until a person notes it (TallyDiffs)
+    merged.tally.forEach(t => { if (!t.r.tallyDiff || t.r.tallyDiff.debit !== t.debit || t.r.tallyDiff.credit !== t.credit) t.r.tallyDiff = {debit: t.debit, credit: t.credit, at: new Date().toISOString()}; });
+    st.tallyDiff = b.rows.filter(x => x.tallyDiff && !x.tallyDiff.ack).length;
+    if (!merged.added.length && !merged.fix.length){ b.busy = ""; if (merged.tally.length) saveBank({rows: true, stmts: true}); toast((all ? "The statement was read again: nothing new was found." : "Nothing new was found on " + (pages.length === 1 ? "that page" : "those pages") + ". The missing entries may not be printed there.") + tallyLeft(merged.inTally)); render(); return; }
+    // checked on copies first: nothing is changed unless fewer lines are held (the whole statement: unless none is)
     const fixed = new Map(merged.fix.map(f => [f.r, f]));
     const chkNew = checkBalances(merged.rows.map(r => fixed.has(r) ? Object.assign({}, r, {debit: fixed.get(r).debit, credit: fixed.get(r).credit, noAmt: false}) : Object.assign({}, r)), {opening: st.opening, closing: st.closing});
-    if (chkNew.bad >= was){
+    if (all ? chkNew.bad > 0 : chkNew.bad >= was){
       b.busy = ""; render();
-      toast("Those pages were read again but the balances did not improve (" + chkNew.bad + " still do not fit). Nothing was changed.");
+      toast((all ? "The statement was read again but its lines would not all follow the running balance (" : "Those pages were read again but the balances did not improve (") + chkNew.bad + " would not fit). Nothing was changed.");
       return;
     }
     merged.added.forEach((r, i) => Object.assign(r, {id: st.id + "-fix" + Date.now() + "-" + i, dec: decodeNarr(r.narr, CO(b.cid).name), state: "attention", ledger: "", userSet: false}));
+    const decided = f => f.r.state !== "attention" || !!f.r.ledger;
+    const back = merged.fix.filter(decided).length, sides = merged.fix.filter(f => decided(f) && !!num(f.r.debit) !== !!num(f.debit)).length;
     merged.fix.forEach(f => { bankFixApply(f, st.acctId, keys, st.id); f.r.dec = decodeNarr(f.r.narr, CO(b.cid).name); });
     b.rows = merged.rows;
     merged.added.forEach(r => { keys[r.fp] = st.id; });
@@ -171,7 +197,8 @@ async function fixBreaks(force){
     b.busy = ""; render();
     const n = (k, w) => k + " " + w + (k === 1 ? "" : "s");
     toast([merged.added.length ? n(merged.added.length, "line") + " added" : "", merged.fix.length ? n(merged.fix.length, "amount") + " corrected" : ""].filter(Boolean).join(" and ") + " from the statement. " +
-      (chk.bad ? n(chk.bad, "line") + " still do" + (chk.bad === 1 ? "es" : "") + " not fit." : chk.okRows ? "No line is held now; " + chk.okRows + " checked by a person still do" + (chk.okRows === 1 ? "es" : "") + " not follow the running balance." : stmtStill(st.summaryOk, st.cut) ? "No line is held now." : "Every line now fits the running balance.") + stmtStill(st.summaryOk, st.cut) + tallyLeft(merged.inTally));
+      (chk.bad ? n(chk.bad, "line") + " still do" + (chk.bad === 1 ? "es" : "") + " not fit." : chk.okRows ? "No line is held now; " + chk.okRows + " checked by a person still do" + (chk.okRows === 1 ? "es" : "") + " not follow the running balance." : stmtStill(st.summaryOk, st.cut) ? "No line is held now." : "Every line now fits the running balance.") + stmtStill(st.summaryOk, st.cut) +
+      (back ? " " + n(back, "line") + " went back to review because the statement now reads " + (back === 1 ? "its" : "their") + " amount" + (sides ? " or side" : "") + " differently: " + (sides ? "check the ledger and type, then" : "check and") + " mark " + (back === 1 ? "it" : "them") + " Ready again." : "") + tallyLeft(merged.inTally));
   } catch (e){
     b.busy = ""; render();
     toast("Could not read those pages: " + errCopy(e && e.code));
@@ -293,12 +320,13 @@ async function readStatement(file, progress, force, opts){
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }
-async function pdfTextPages(file){
+async function pdfTextPages(file, progress){
   await ensurePdfJs();
   const pdf = await openPdfDoc(new Uint8Array(await file.arrayBuffer()));
   const pages = [];
   if (pdf.numPages > 400) (file.cut = file.cut || {}).txt = [400, pdf.numPages];
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
+    if (progress) progress("Reading page " + p + " of " + Math.min(pdf.numPages, 400));
     const tc = await (await pdf.getPage(p)).getTextContent();
     pages.push({items: (tc.items || []).filter(it => it.str && it.str.trim()).map(it => ({s: it.str.replace(/\s+/g, " ").trim(), x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8}))});
   }

@@ -16,7 +16,9 @@ Checked:
   3. a statement already read by the old reader (made-up stored lines: two deposits left out, one with the amount of the
      line above it, held lines, decisions taken on some) read again with "Read those pages again: Free": the lines left
      out are put back in their places, the wrong amount is corrected, every decision on the lines (ledger, type, state,
-     splits, notes) is kept, and every line fits; a line already in Tally is never changed, and the words say so;
+     splits, notes) is kept on the lines it reads the same; a line whose amount or side it corrects goes back to review (its
+     ledger kept as a suggestion, its split and links cleared, "amount corrected from X to Y" on it), and every line fits;
+     a line already in Tally is never changed: it is listed with both amounts until a person notes it;
   4. with the statement's file no longer on this computer: it is asked for, nothing is changed.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_plus_newest.py"""
 import os, json, base64, threading, functools, http.server
@@ -161,8 +163,9 @@ AFTER = r"""() => {
   const rows = B().rows, st = curStmt(), by = id => rows.find(r => r.id === id) || {};
   const chk = checkBalances(rows.map(r => Object.assign({}, r)), {opening: st.opening, closing: st.closing});
   return {n: rows.length, rows: rows.map(r => [r.date, r.debit, r.credit, r.balance]), held: rows.filter(r => r.balOk === false).map(r => r.id), bad: chk.bad, sumOk: chk.summaryOk,
-    t3: (({debit, credit, ledger, vtype, state, userSet, note, repaired, narr}) => ({debit, credit, ledger, vtype, state, userSet, note, repaired: !!repaired, narr}))(by("s1-2")),
-    t12: (({ledger, state, splits}) => ({ledger, state, splits}))(by("s1-11")), t13: (({debit, credit, state, ledger}) => ({debit, credit, state, ledger}))(by("s1-12")),
+    t3: (({debit, credit, ledger, vtype, state, userSet, note, repaired, narr, amtFix}) => ({debit, credit, ledger, vtype, state, userSet, note, repaired: !!repaired, narr, amtFix: amtFix ? [amtFix.from, amtFix.to, amtFix.side] : null}))(by("s1-2")),
+    t12: (({ledger, state, splits}) => ({ledger, state, splits}))(by("s1-11")), t13: (({debit, credit, state, ledger, vtype, userSet, tallyDiff}) => ({debit, credit, state, ledger, vtype, userSet: !!userSet, tallyDiff: tallyDiff ? [tallyDiff.debit, tallyDiff.credit] : null}))(by("s1-12")),
+    flags: [...document.querySelectorAll('[data-amt-fix], [data-tally-diff]')].map(e => e.innerText), tdiff: (document.querySelector('[data-bank-tallydiff]') || {}).innerText || "",
     t14: (({state, splits}) => ({state, splits}))(by("s1-13")),
     added: rows.filter(r => !/^s1-\d+$/.test(r.id)).map(r => ({id: r.id, date: r.date, credit: r.credit, state: r.state, dec: !!r.dec, fp: r.fp})),
     ids: new Set(rows.map(r => r.id)).size, toasts: window.__toasts.slice(), stBad: st.badRows, stN: st.n};
@@ -205,19 +208,25 @@ with sync_playwright() as p:
            "the deposits of 8,000 and 60,000, each to be decided, read (%s)" % a["added"])
         ok(a["t3"]["credit"] == 12000 and a["t3"]["debit"] == 0 and not a["t3"]["repaired"] and "+12,000.00" not in a["t3"]["narr"],
            "the deposit with the amount of the line above it is corrected to 12,000, without ≈ or the amount in its narration (%s)" % a["t3"])
-        ok(a["t3"]["ledger"] == "Sales Party" and a["t3"]["vtype"] == "Receipt" and a["t3"]["state"] == "ready" and a["t3"]["userSet"] and a["t3"]["note"] == "seen by CA",
-           "its decisions are kept: ledger, type, Ready, note")
+        ok(a["t3"]["ledger"] == "Sales Party" and a["t3"]["vtype"] == "Receipt" and a["t3"]["state"] == "suggested" and a["t3"]["note"] == "seen by CA" and a["t3"]["amtFix"] == [2500, 12000, False],
+           "its amount changed, so it goes back to review: ledger and type kept as a suggestion, note kept, the correction kept on it (%s)" % a["t3"])
+        ok(any("Amount corrected from" in f and "2,500.00" in f and "12,000.00" in f for f in a["flags"]), "the line says it: %s" % a["flags"])
         ok(a["t12"]["ledger"] == "Demo Customer" and a["t12"]["state"] == "ready" and len(a["t12"]["splits"]) == 2 and a["t14"]["state"] == "ready" and len(a["t14"]["splits"]) == 1,
            "the other lines' decisions and splits are kept (%s %s)" % (a["t12"], a["t14"]))
         if not sent:
             ok(a["rows"] == want, "every line now as printed (%s)" % ("" if a["rows"] == want else json.dumps(a["rows"])))
             ok(a["held"] == [] and a["bad"] == 0 and a["stBad"] == 0 and a["sumOk"] is True, "0 held, the totals agreeing (%s, %s)" % (a["held"], a["sumOk"]))
-            ok(a["t13"] == {"debit": 75000, "credit": 0, "state": "ready", "ledger": "Fake Landlord"}, "the withdrawal shown as a deposit is a withdrawal again, its ledger kept (%s)" % a["t13"])
-            ok(any("2 lines added and 2 amounts corrected" in t and "Every line now fits" in t for t in a["toasts"]), "said plainly: %s" % a["toasts"])
+            ok(a["t13"] == {"debit": 75000, "credit": 0, "state": "suggested", "ledger": "Fake Landlord", "vtype": "Payment", "userSet": False, "tallyDiff": None},
+               "the withdrawal shown as a deposit is a withdrawal again: back to review, a Payment, its ledger only a suggestion (%s)" % a["t13"])
+            ok(any("2 lines added and 2 amounts corrected" in t and "Every line now fits" in t and "2 lines went back to review" in t and "side" in t for t in a["toasts"]), "said plainly: %s" % a["toasts"])
         else:
-            ok(a["t13"] == {"debit": 0, "credit": 125000, "state": "sent", "ledger": "Fake Landlord"}, "the line already in Tally is not changed (%s)" % a["t13"])
+            ok(a["t13"]["debit"] == 0 and a["t13"]["credit"] == 125000 and a["t13"]["state"] == "sent" and a["t13"]["tallyDiff"] == [75000, 0], "the line already in Tally is not changed; the statement's amount is kept beside it (%s)" % a["t13"])
             ok(a["held"] == ["s1-12"] and a["stBad"] == 1, "only it is still held (%s)" % a["held"])
             ok(any("already in Tally" in t and "left as it is" in t and "check it in Tally" in t for t in a["toasts"]), "and the words say so: %s" % a["toasts"])
+            ok("in Tally with a different amount" in a["tdiff"] and "125,000.00" in a["tdiff"].replace("1,25,000.00", "125,000.00") and "75,000.00" in a["tdiff"],
+               "listed where it is seen, with both amounts: %s" % a["tdiff"][:200].replace("\n", " "))
+            E("() => { document.querySelector('[data-tally-diff-row] button').click(); }"); pg.wait_for_timeout(600)
+            ok(E("B().rows.filter(r => r.balOk === false).length") == 0 and E("curStmt().badRows") == 0 and not E("!!document.querySelector('[data-bank-tallydiff]')"), "OK, noted: it no longer holds the statement, the list goes")
     print("3c. a day that returns to the same balance")
     rc = E("""() => { const L = (d, c, b, id) => ({id, fp: id, date: "2026-11-07", debit: d, credit: c, balance: b, narr: "UPI/SAMPLE " + id, state: "attention"});
       // 1,000: +500, -500, +500, -500, +200; the old reading left out the first -500

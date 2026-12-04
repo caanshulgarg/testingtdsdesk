@@ -130,7 +130,11 @@ function RowActions({ r }) {
 // the statement's lines (spec K6: date, number, party, amount, status, then the rest, in ListTable.jsx's order)
 function bankCols(b, rows, nSel) {
   const pickable = rows.filter((r) => r.state !== "sent"), total = pickable.length;
-  const flag = (r) => r.balOk === false ? <> <span className="flag bad" title={r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked" : "This entry does not agree with the running balance"}>!</span></>
+  // (review of 04-Dec-2026) a line in Tally whose amount the statement reads otherwise, and an amount Read again corrected:
+  // said on the line, in words, before anything else
+  const flag = (r) => r.tallyDiff ? <> <span className="flag bad" data-tally-diff="">In Tally with a different amount — correct it in Tally</span></>
+    : r.amtFix ? <> <span className="flag warn" data-amt-fix="">{"Amount corrected from " + money(r.amtFix.from) + " to " + money(r.amtFix.to)}</span></>
+    : r.balOk === false ? <> <span className="flag bad" title={r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked" : "This entry does not agree with the running balance"}>!</span></>
     : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></>
     // (next-bank-amount-checked) a line a person let through: marked, never as agreeing
     : r.amtOk && typeof bankAmtOkValid === "function" && bankAmtOkValid(r) ? <> <span className="flag" data-amt-ok="" title={"Amount checked by " + r.amtOk.by + ", " + fmtDateTime(r.amtOk.at) + ". It does not follow the running balance."}>✓</span></>
@@ -398,6 +402,7 @@ function MoreMenu({ tc }) {
         <M act="bankSync" title="Reload ledgers from Tally">After you create or rename a ledger in Tally</M>
         <M act="bankFile" title="Create a Tally file instead">Download an XML to import in Tally yourself</M>
       </> : <M act="bookPick" title="Match with Tally bank book" />}
+      <M act="fixAll" title="Read this statement again">Reads the statement file again and corrects lines left out or misread; what was decided goes back to review only where the amount changes</M>
       <M act="bankCsv" title="Download as CSV (opens in Excel)" />
       {S.engine && tc.attention > 0 && <M act="bankClaude" title="Ask Claude for the remaining entries" />}
       <M act="bankClearStmt" title="Clear all decisions" />

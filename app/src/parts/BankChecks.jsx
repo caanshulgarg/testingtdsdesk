@@ -174,25 +174,40 @@ export function FixBanner() {
   if (!b || !st) return null;
   const bad = breakRows().filter((r) => r.state !== "ignored");
   const okN = b.rows.filter((r) => r.amtOk && r.state !== "ignored" && typeof bankAmtOkValid === "function" && bankAmtOkValid(r)).length;
-  // (04-Dec-2026) the opening and closing are said only with lines held: a statement whose every line follows its balance
-  // has nothing to say about them. Each banner can be closed for the statement as it is (bankHidden, src/js/22-bank-guards.js)
-  const sum = bad.length && st.summaryOk === false ? "The statement’s opening and closing do not agree with its lines." : "";
+  // (04-Dec-2026) the opening and closing are said only with lines held, or when a page is missing from the file (the lines
+  // all follow their balance but do not reach the printed opening or closing: stmtMissing). Each banner can be closed for the
+  // statement as it is (bankHidden); the lines in Tally with another amount are listed apart, each until it is noted.
+  // Markup kept simple (one sentence, one row of buttons): the new look styles the banner from outside
+  const miss = stmtMissing(st, b.rows), missW = stmtMissingWords(miss);
+  const sum = bad.length && st.summaryOk === false && !miss ? "The statement’s opening and closing do not agree with its lines." : "";
   const okWords = okN ? okN + (okN === 1 ? " entry was" : " entries were") + " checked by a person against the bank’s statement and " + (okN === 1 ? "does" : "do") + " not follow the running balance." : "";
-  if (bankHidden(st)) return null;
+  const tdiff = <TallyDiffs b={b} />;
+  if (bankHidden(st)) return tdiff;
   const hide = <button className="linkbtn" data-bank-hide="" onClick={() => bankAct("bankHideBanner")}>OK, hide</button>;
   if (bad.length){
     const pages = pagesToFix(bad), pw = pages.length ? (pages.length === 1 ? "page " : "pages ") + pages.join(", ") : "the pages";
-    return <div className="bk-alert bad" data-bank-held=""><b>{bad.length + (bad.length === 1 ? " line doesn’t" : " lines don’t") + " match the bank’s running balance, so FinCom won’t post " + (bad.length === 1 ? "it" : "them") + " yet."}</b>
-      {" Press the button; if any still don’t match, open the line and press Amount checked after comparing it with the bank statement. " + [okWords, sum].filter(Boolean).join(" ")}
-      <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
+    const words = bad.length + (bad.length === 1 ? " line doesn’t" : " lines don’t") + " match the bank’s running balance, so FinCom won’t post " + (bad.length === 1 ? "it" : "them") + " yet. Press the button; if any still don’t match, open the line and press Amount checked after comparing it with the bank statement. " + [missW, okWords, sum].filter(Boolean).join(" ");
+    return <>{tdiff}<div className="bk-alert bad" data-bank-held=""><span data-bank-words="">{words}</span>
+      <div className="row">
         <Btn act="fixBest" className="btn small primary" data-fix-best="" disabled={!!b.busy}>{b.busy && /again|page/i.test(b.busy) ? b.busy : "Read " + pw + " again"}</Btn>
-        <details className="bk-more" data-fix-more=""><summary className="note">More</summary><span className="row" style={{ gap: 8, marginTop: 6 }}><Btn act="fixFree">Free</Btn><Btn act="fixGoogle" disabled={!googleReady()}>Google OCR</Btn><Btn act="fixClaude" disabled={!claudeReady()}>Claude</Btn></span></details>
+        <details className="bk-more" data-fix-more=""><summary className="note">More</summary><Btn act="fixFree">Free</Btn><Btn act="fixGoogle" disabled={!googleReady()}>Google OCR</Btn><Btn act="fixClaude" disabled={!claudeReady()}>Claude</Btn></details>
         {hide}
-      </div></div>;
+      </div></div></>;
   }
-  if (okN) return <div className="note" data-bank-checked-banner="">{okWords} {hide}</div>;
-  if (st.gapRows) return <div className="note" data-bank-gaps="">This file holds only some of the bank’s lines; each is read from its own columns. {hide}</div>;
-  return null;
+  if (miss) return <>{tdiff}<div className="bk-alert bad" data-bank-missing=""><span data-bank-words="">{missW}</span>
+    <div className="row"><Btn act="fixAll" className="btn small primary" disabled={!!b.busy}>{b.busy && /again|page/i.test(b.busy) ? b.busy : "Read the statement again"}</Btn>{hide}</div></div></>;
+  if (okN) return <>{tdiff}<div className="note" data-bank-checked-banner="">{okWords} {hide}</div></>;
+  if (st.gapRows) return <>{tdiff}<div className="note" data-bank-gaps="">This file holds only some of the bank’s lines; each is read from its own columns. {hide}</div></>;
+  return tdiff;
+}
+// lines already in Tally whose amount the statement, read again, gives otherwise (r.tallyDiff, src/js/21 fixBreaks): each
+// said with both amounts until a person notes it; noted, it no longer holds the statement
+function TallyDiffs({ b }) {
+  const l = b.rows.filter((r) => r.tallyDiff && !r.tallyDiff.ack);
+  if (!l.length) return null;
+  const amt = (d, c) => (d ? "withdrawal " + money(d) : "deposit " + money(c));
+  return <div className="bk-alert bad" data-bank-tallydiff=""><span data-bank-words="">{l.length + (l.length === 1 ? " line is" : " lines are") + " in Tally with a different amount — correct " + (l.length === 1 ? "it" : "them") + " in Tally:"}</span>
+    <ul>{l.map((r) => <li key={r.id} data-tally-diff-row={r.id}>{fmtDate(r.date) + ": in FinCom and Tally " + amt(r.debit, r.credit) + "; on the statement " + amt(r.tallyDiff.debit, r.tallyDiff.credit) + " "}<button className="linkbtn" onClick={() => bankTallyDiffAck(r.id)}>OK, noted</button></li>)}</ul></div>;
 }
 
 // 30-Oct-2026 (src/js/96 bankCheckReview): what Check with Tally found for the lines of a partly made batch

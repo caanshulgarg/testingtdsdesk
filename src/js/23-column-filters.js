@@ -809,6 +809,8 @@ function bankClick(t){
     // (04-Dec-2026) one button: the best reader at hand: a statement read from a PDF's own text is read again from it (exact,
     // free); else Claude, then Google OCR, then the free reader
     case "fixBest": { const st = curStmt(); fixBreaks(st && /^PDF/.test(st.method || "") ? null : claudeReady() ? "claude" : googleReady() ? "google" : null); return true; }
+    // the whole statement read again, held lines or not (More, and the banner of a page missing): the same reader choice
+    case "fixAll": { const st = curStmt(); fixBreaks(st && /^PDF/.test(st.method || "") ? null : claudeReady() ? "claude" : googleReady() ? "google" : null, true); return true; }
     // a Bank banner closed for the statement as it is now: a new problem shows it again; held lines stay held
     case "bankHideBanner": { const st = curStmt(); if (st){ st.hid = {key: bankHidKey(st), at: new Date().toISOString()}; saveBank({stmts: true}); render(); } return true; }
     case "bankRetryFree": case "bankRetryGoogle": case "bankRetryClaude": {
@@ -1332,7 +1334,7 @@ function bankChange(t){
   if (t.id === "bankIn"){
     const files = Array.from(t.files || []).filter(isBankFile); t.value = "";
     const bnk = B();
-    if (bnk && bnk.fixWant && files.length && curStmt()){ const how = bnk.fixWant; bnk.fixWant = null; S.files["st:" + curStmt().id] = files[0]; fixBreaks(how === "free" ? null : how); return true; }
+    if (bnk && bnk.fixWant && files.length && curStmt()){ const how = bnk.fixWant; bnk.fixWant = null; S.files["st:" + curStmt().id] = files[0]; const whole = bnk.fixAll; bnk.fixAll = false; fixBreaks(how === "free" ? null : how, whole); return true; }
     const was = S.step; Promise.resolve(uploadStatements(files, null, {byHand: true})).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return true; }
   if (t.id === "ledIn"){ const f = t.files && t.files[0]; t.value = ""; if (f) importLedgerList(f); return true; }
   if (t.id === "bookIn"){ const f = t.files && t.files[0]; t.value = ""; if (f) importTallyBook(f); return true; }
