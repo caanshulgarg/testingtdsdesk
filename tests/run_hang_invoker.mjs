@@ -66,5 +66,9 @@ ok(typeof framesOf === "function" && !/Alpha/.test(JSON.stringify(framesOf(leak)
 const fine2 = [{ sourceURL: "https://staging.fincom.live/review/assets/index-DZTJppTC.js", duration: 2100, invoker: "DIV.onclick", invokerType: "event-listener" }];
 ok(scriptTag && scriptTag(fine2) === "index-DZTJppTC.js:DIV.onclick", "a browser's code name kept (" + (scriptTag && scriptTag(fine2)) + ")");
 
+console.log("6. (review of 2c14ce5cf, low 5) a dialog's time inside the frame taken off its figures");
+const dlg = frameTags([{ startTime: 0, duration: 3300, scripts: [{ startTime: 0, duration: 3290, pauseDuration: 800 }] }], 800);
+ok(dlg.script_ms === "2490" && dlg.pause_ms === "0" && dlg.cause === "script", "an 800 ms confirm() in a 3.3 s frame: script 2,490, pause 0, cause script (" + JSON.stringify(dlg) + ")");
+
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);

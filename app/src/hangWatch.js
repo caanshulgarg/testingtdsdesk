@@ -49,7 +49,8 @@ export const invokerOf = (s) => { if (!s || /script$/.test(String(s.invokerType 
 // scripts (how many the browser listed), and cause: "pause" (most of the frame a synchronous wait inside a script),
 // "unlisted" (most of it in no script the browser names: an extension's script, or the browser's own work), else
 // "script" or "render". Numbers and fixed words only
-export function frameTags(list) {
+// review of 2c14ce5cf (low 5): `less`, a dialog's time inside the frame (it counts in the script's time and its pause), taken off
+export function frameTags(list, less = 0) {
   let render = 0, style = 0, script = 0, all = 0, top = null, pause = 0, layout = 0, n = 0;
   [].concat(list || []).forEach((e) => {
     if (!e) return;
@@ -60,6 +61,7 @@ export function frameTags(list) {
     if (e.renderStart > 0) render += Math.max(0, end - e.renderStart - inRender);
     if (e.styleAndLayoutStart > 0) style += Math.max(0, end - e.styleAndLayoutStart);
   });
+  if (less > 0) { all = Math.max(0, all - less); script = Math.max(0, script - less); pause = Math.max(0, pause - less); }
   const other = Math.max(0, all - script - render), most = (v) => all > 0 && v * 2 >= all;
   const t = { render_ms: String(Math.round(render)), style_ms: String(Math.round(style)), script_ms: String(Math.round(script)), other_ms: String(Math.round(other)),
     pause_ms: String(Math.round(pause)), layout_ms: String(Math.round(layout)), scripts: String(Math.min(n, 999)),
@@ -169,10 +171,14 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
   // review low 5: a dialog of the page's own (window.confirm / alert / prompt: FinCom's fallbacks where askConfirm is not
   // there) holds the page while the person reads it: that is no block. Their times kept; a frame or a gap with one in it
   // is not reported
-  const dialogs = [];
+  // Review of 2c14ce5cf: (low 4) the worker is told before the dialog opens (as a page not seen: it counts nothing while
+  // one is up) and again once it is closed; (low 5) a frame or a gap is judged on its time without the dialog's
+  const dialogs = []; let inDialog = 0, tellVis = null;
   ["alert", "confirm", "prompt"].forEach((n) => { try { const f = window[n]; if (typeof f !== "function") return;
-    window[n] = function (...a) { const s0 = performance.now(); try { return f.apply(window, a); } finally { dialogs.push([s0, performance.now()]); while (dialogs.length > 10) dialogs.shift(); } }; } catch { /* left as it is */ } });
-  const dialogIn = (a, b) => dialogs.some((d) => d[0] < b + 1 && d[1] > a - 1);
+    window[n] = function (...a) { const s0 = performance.now(); inDialog++; try { if (tellVis) tellVis(false); } catch { /* */ }
+      try { return f.apply(window, a); } finally { inDialog = Math.max(0, inDialog - 1); dialogs.push([s0, performance.now()]); while (dialogs.length > 10) dialogs.shift();
+        try { if (tellVis) tellVis(seen() && !inDialog); } catch { /* */ } } }; } catch { /* left as it is */ } });
+  const dialogMs = (a, b) => dialogs.reduce((n, d) => n + Math.max(0, Math.min(b, d[1]) - Math.max(a, d[0])), 0);
   // the long frames (over 150 ms) of the last minute, with their scripts: what ran during a late heartbeat
   const lf = [];
   let lastFrame = 0, follow = 0;
@@ -190,11 +196,12 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
   try {
     new PerformanceObserver((l) => l.getEntries().forEach((e) => {
       if (e.duration > 150) { lf.push({ t: e.startTime, end: e.startTime + e.duration, scripts: [].concat(e.scripts || []), e }); while (lf.length > 30) lf.shift(); }
-      if (e.duration > LONG_MS && seenSince(e.startTime) && !dialogIn(e.startTime, e.startTime + e.duration)) {
-        lastFrame = Date.now(); const t = Object.assign(frameTags([e]), foreignOf(document)), own = ownIn(e, window.FinComNav && window.FinComNav.runs);
+      const dl = e.duration > LONG_MS ? dialogMs(e.startTime, e.startTime + e.duration) : 0;
+      if (e.duration - dl > LONG_MS && seenSince(e.startTime)) {
+        lastFrame = Date.now(); const t = Object.assign(frameTags([e], dl), foreignOf(document)), own = ownIn(e, window.FinComNav && window.FinComNav.runs);
         if (own) t.own_ms = own;
-        send("frame", e.duration, e.scripts, t);
-      }
+        send("frame", e.duration - dl, e.scripts, t);
+      } else if (e.duration > LONG_MS && dl) lastFrame = Date.now();
     })).observe({ type: "long-animation-frame", buffered: false });
   } catch { /* a browser without it: the heartbeat */ }
   // the computer slept: the worker says so (its own clock came late), or the wall clock moved on more than this page's
@@ -213,9 +220,10 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
       if (Date.now() - lastFrame <= 3000 || Date.now() - sleptAt < gap + 2500) return;
       const scripts = [], es = []; let n = 0;
       lf.forEach((f) => { if (f.end > from && f.t < now) { n++; scripts.push(...f.scripts); es.push(f.e); } });
-      if (timersHeld({ frames: n, seen: seenSince(from), focused: focusedSince(from) }) || dialogIn(from, now)) return;
+      const dl = dialogMs(from, now);
+      if (timersHeld({ frames: n, seen: seenSince(from), focused: focusedSince(from) }) || gap - dl <= LATE_MS) return;
       // review low 7: what is on the page that the app did not put there, as in a frame's report
-      send("heartbeat", gap, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es) : {}, foreignOf(document)));
+      send("heartbeat", gap - dl, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es, dl) : {}, foreignOf(document)));
     }, 300);
   }, 1000);
   // (during) the worker
@@ -236,9 +244,9 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
         tmpl = e && e.tags ? JSON.stringify(e) : "";
       }
       let sent = 0; try { sent = Number(sessionStorage.getItem(KEY)) || 0; } catch { /* */ }
-      w.postMessage({ ev: tmpl, url, sent, vis: seen() });
+      w.postMessage({ ev: tmpl, url, sent, vis: seen() && !inDialog });
     };
-    tellNow = tell;
+    tellNow = tell; tellVis = (v) => w.postMessage({ vis: v });
     // the worker says when it sent: this tab's incident (the page's report after it is the same one)
     w.onmessage = (m2) => { const d = m2.data || {}, t = Number(d.sentAt) || 0; if (d.slept) sleptAt = Number(d.slept) || Date.now(); if (t) { mark(t); follow = Date.now(); } };
     tell(); setInterval(tell, 1000);
