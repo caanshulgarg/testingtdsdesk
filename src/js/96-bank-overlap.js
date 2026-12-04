@@ -111,6 +111,9 @@ const BankOverlap = (() => {
     ctx.stmts.forEach(s => { if (s.acctId === acc.id && s.from && s.to && !(s.to < lo && days(s.to, lo) > 2) && !(s.from > hi && days(s.from, hi) > 2)) want.add(s.id); });
     const earlier = [], pool = [], lists = [all], near = e => e && e.id && e.date && !bankAside(e) && !(e.date < lo && days(e.date, lo) > 2) && !(e.date > hi && days(e.date, hi) > 2);
     for (const s of ctx.stmts) if (want.has(s.id)){ const l = await rowsOf(ctx.cid, s.id); lists.push(l); l.forEach(e => { earlier.push(e); if (s.acctId === acc.id && near(e)) pool.push(e); }); }
+    // (an earlier line a line here is already marked a repeat of, or held aside as one, is never paired again: a third
+    // upload set aside a line as the repeat of a line already paired; review 5)
+    const paired = new Set(earlier.filter(e => e && e.rep && e.rep.ofId && !e.rep.gone).map(e => e.rep.ofId)); for (let k = pool.length - 1; k >= 0; k--) if (paired.has(pool[k].id)) pool.splice(k, 1);
     many = manyOf(lists); own = String(acc.acct || "").replace(/\D/g, "").replace(/^0+/, "");
     const byFp = new Map(), used = new Set(), dupIds = [];
     earlier.forEach(e => { if (e && e.fp && !byFp.has(e.fp)) byFp.set(e.fp, e); });
@@ -148,12 +151,26 @@ const BankOverlap = (() => {
     // (review 4) the same date and amount as a line here, its balance the other way round (a balance printed without its
     // sign, taken in credit by the earlier reading and as an overdraft now, its side with it or not): the same line read
     // the other way round, one of each only; held aside for a person, never added as a second copy
+    // (review 5) only when the earlier line shows it was misread, or was read in credit where this file reads an overdraft
+    // (a balance printed without its sign), and both files hold the same line before it: an account crossing zero within a
+    // day prints a real line with the mirror of another's balance. Else added, marked a possible repeat to check.
+    // (review 5) and the same date, amount and balance as a line here read on the other side (a fresh download of a
+    // statement read before, one of its lines then read the other way round): the same line, held aside or marked, never
+    // added unmarked; the earlier statement is the one to read again
     const mirror = (a, e) => a.date === e.date && hasBal(a) && hasBal(e) && Math.abs(num(a.balance)) > 0.01 && Math.abs(num(a.balance) + num(e.balance)) <= 0.01 && Math.abs(amtOf(a) - amtOf(e)) <= 0.005;
-    x.rows.forEach((r, i) => {
+    const flip = (a, e) => same(a, e) && Math.abs(amtOf(a) - amtOf(e)) <= 0.005 && !!num(a.debit) !== !!num(e.debit);
+    const AGAIN = ": one of the two was misread (More \u203a Read this statement again on the earlier statement puts it right)";
+    // (a single mirrored pair, the earlier line not misread: an account crossing zero within a day, two real lines, added
+    // as the base added them; a re-reading of an overdraft read in credit before mirrors many lines)
+    const nMir = x.rows.filter(q => hasBal(q) && pool.some(e => mirror(q, e))).length;
+    // (the mirrored balance first, its side the same, then the other side: a line left out of the earlier reading whose
+    // balance is a misread line's is never taken for it while that line's own reading is in this file)
+    for (const [rel, why] of [[mirror, "same date and amount as a line already here, its balance read the other way round (above or below zero)"], [flip, "same date, amount and balance after it as a line already here read on the other side"]]) x.rows.forEach((r, i) => {
       if (ms[i] || !hasBal(r)) return;
-      const es = pool.filter(e => !used.has(e) && mirror(r, e));
-      if (es.length !== 1 || x.rows.filter(q => !ms[x.rows.indexOf(q)] && mirror(q, es[0])).length !== 1) return;
-      used.add(es[0]); ms[i] = {e: es[0], kind: "strong", why: "same date and amount as a line already here, its balance read the other way round (above or below zero): one of the two was misread"};
+      const es = pool.filter(e => !used.has(e) && rel(r, e) && (rel !== mirror || misread(e) || nMir > 1));
+      if (es.length !== 1 || x.rows.filter((q, k) => !ms[k] && (mirror(q, es[0]) || flip(q, es[0]))).length !== 1) return;
+      const e = es[0], sure = sameBefore(r, e) && (rel === flip || misread(e) || (num(e.balance) > 0 && num(r.balance) < 0));
+      used.add(e); ms[i] = {e, kind: sure ? "strong" : "weak", why: why + (sure ? AGAIN : ": check whether it is the same entry")};
     });
     x.rows.forEach((r, i) => {
       const m = ms[i];
@@ -909,7 +926,9 @@ function bankReconcile(rows, found, accId, keys, opening){
   const fd = byDay(F), sd = byDay(rows);
   Object.keys(fd).forEach(d => {
     const A = fd[d], Z = sd[d] || [], n = A.length, m = Z.length, W = m + 1, dp = new Float64Array((n + 1) * W);
-    const sc = (i, j) => { const c = F[A[i]], r = rows[Z[j]]; return !nearBal(r.balance, c.balance) ? 0 : near(num(r.debit) + num(r.credit), num(c.debit) + num(c.credit)) ? 2 : 1; };
+    // (the balance as printed before its mirror, and the same side before the other: a stored line is never matched to the
+    // line of its day whose balance is its mirror while its own is read too; review 5)
+    const sc = (i, j) => { const c = F[A[i]], r = rows[Z[j]], b = near(r.balance, c.balance) ? 2 : nearBal(r.balance, c.balance) ? 1 : 0; return !b ? 0 : b + (near(num(r.debit) + num(r.credit), num(c.debit) + num(c.credit)) ? 1 : 0) + (!!num(r.debit) === !!num(c.debit) ? 0.5 : 0); };
     for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--){ const q = sc(i, j); dp[i * W + j] = Math.max(dp[(i + 1) * W + j], dp[i * W + j + 1], q ? q + dp[(i + 1) * W + j + 1] : 0); }
     for (let i = 0, j = 0; i < n && j < m;){ const q = sc(i, j); if (q && dp[i * W + j] === q + dp[(i + 1) * W + j + 1]){ at[A[i]] = Z[j]; i++; j++; } else if (dp[(i + 1) * W + j] >= dp[i * W + j + 1]) i++; else j++; }
   });
@@ -926,11 +945,13 @@ function bankReconcile(rows, found, accId, keys, opening){
     if (j >= 0){
       const r = rows[j], same = near(r.debit, c.debit) && near(r.credit, c.credit), mirror = !near(r.balance, c.balance);
       // (the same amount and side, the balance only taken as minus now: the balance put right, nothing decided changes)
-      if (same){ if (mirror && fits(k) && !bankInTally(r)) fix.push({r, debit: c.debit, credit: c.credit, balance: c.balance, balOnly: true}); return; }
+      // (a line in Tally too: its balance only, nothing a person decided or sent changes; review 5, its old balance kept in the
+      // check stopped the whole statement being read again)
+      if (same){ if (mirror && fits(k)) fix.push({r, debit: c.debit, credit: c.credit, balance: c.balance, balOnly: true}); return; }
       // (an amount the reading again only worked out from the balances never replaces one read from the page)
       if (c.repaired && !r.repaired) return;
       if (!fits(k)){ if (!k) doubt.push(r); return; }
-      if (bankInTally(r)){ inTally++; tally.push({r, debit: c.debit, credit: c.credit}); return; }
+      if (bankInTally(r)){ inTally++; tally.push(Object.assign({r, debit: c.debit, credit: c.credit}, mirror ? {balance: c.balance} : {})); return; }
       fix.push(Object.assign({r, debit: c.debit, credit: c.credit}, mirror ? {balance: c.balance} : {}));
       return;
     }
@@ -947,7 +968,7 @@ function bankReconcile(rows, found, accId, keys, opening){
   });
   const out = [], added = [];
   for (let j = 0; j <= rows.length; j++){ (ins[j] || []).forEach(c => { out.push(c); added.push(c); }); if (j < rows.length) out.push(rows[j]); }
-  return {rows: out, added, fix, inTally, tally, doubt, read: F.length};
+  return {rows: out, added, fix, inTally, tally, doubt, read: F.length, matched: new Set(at.filter(j => j >= 0).map(j => rows[j]))};
 }
 // a correction put on its line: the amount and side, its narration without the amount the old reading put in it, its
 // fingerprint (and the statement's record of it) moved with it
@@ -1007,13 +1028,16 @@ async function fixBreaks(force, all){
     // it never stops the rest being put right)
     const fixed = new Map(merged.fix.map(f => [f.r, f])), addedSet = new Set(merged.added), inT = new Map(merged.tally.map(t => [t.r, t]));
     const copies = merged.rows.map(r => { const f = fixed.get(r) || inT.get(r); return f ? Object.assign({}, r, {debit: f.debit, credit: f.credit, noAmt: false}, f.balance !== undefined ? {balance: f.balance} : {}, f.balOnly ? {} : {dirSure: true}) : addedSet.has(r) ? Object.assign({}, r, {dirSure: true}) : Object.assign({}, r); });
-    const c0 = copies[0], fresh0 = c0 && (fixed.has(merged.rows[0]) || addedSet.has(merged.rows[0])) && c0.balance != null;
-    const fmo = (found.meta || {}).opening, opening = fmo != null ? fmo : fresh0 ? r2(num(c0.balance) + num(c0.debit) - num(c0.credit)) : st.opening;
+    // (the opening the reading prints, else its own first line's, corrected or not: never one kept from the old reading,
+    // which may come from an old first line read wrongly; review 5)
+    const c0 = copies[0], fmo = (found.meta || {}).opening, opening = fmo != null ? fmo : c0 && c0.balance != null ? r2(num(c0.balance) + num(c0.debit) - num(c0.credit)) : undefined;
     const chkNew = checkBalances(copies, {opening, closing: st.closing});
     // (and never more lines added than the statement is missing, nor a line added beside one of the same date, amount and
     // balance read the other way round: the same line twice; review 4)
     // (each old line as it would be after its correction)
-    const twin = merged.added.some(c => { const i = merged.rows.indexOf(c); return copies.slice(Math.max(0, i - 2), i + 3).some((r, k) => !addedSet.has(merged.rows[Math.max(0, i - 2) + k]) && r.date === c.date && Math.abs((num(r.debit) || num(r.credit)) - (num(c.debit) || num(c.credit))) <= 0.005 && !!num(r.debit) !== !!num(c.debit) && r.balance != null && Math.abs(Math.abs(num(r.balance)) - Math.abs(num(c.balance))) <= 0.011); });
+    // (a stored line the reading matched to one of its own lines is that line: a line added beside it is another line, two
+    // lines of one day whose signed balances are opposite; review 5)
+    const twin = merged.added.some(c => { const i = merged.rows.indexOf(c); return copies.slice(Math.max(0, i - 2), i + 3).some((r, k) => !addedSet.has(merged.rows[Math.max(0, i - 2) + k]) && !merged.matched.has(merged.rows[Math.max(0, i - 2) + k]) && r.date === c.date && Math.abs((num(r.debit) || num(r.credit)) - (num(c.debit) || num(c.credit))) <= 0.005 && !!num(r.debit) !== !!num(c.debit) && r.balance != null && Math.abs(Math.abs(num(r.balance)) - Math.abs(num(c.balance))) <= 0.011); });
     const tooMany = (all || found.whole) && merged.added.length > Math.max(0, merged.read - b.rows.length);
     if ((all ? chkNew.bad > 0 : chkNew.bad >= was) || twin || tooMany){
       b.busy = ""; render();

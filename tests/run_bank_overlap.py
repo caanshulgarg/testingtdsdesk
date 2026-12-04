@@ -431,11 +431,22 @@ with sync_playwright() as p:
         out.cases++; out.aside += got[got.length - 1].filter(r => bankAside(r)).length;
         if (j.lost.length) out.lost.push(k + ": " + j.lost.join(", ")); if (j.twin.length) out.twin.push(k + ": " + j.twin.join(", "));
       }
+      // (review 5) an account crossing zero within a day, balances printed with their sign: D x to +b, W x to -b (one line's
+      // balance the mirror of another's), two adjoining uploads cut anywhere, nothing misread: never a line missing
+      out.cross = 0; out.crossLost = []; out.crossMarked = 0;
+      for (let k = 0; k < n / 2; k++){
+        const nL = 4 + Math.floor(R() * 6), T = []; let b = -pick([500, 250, 1000]);
+        for (let i = 0; i < nL; i++){ const a = R() < 0.6 ? Math.abs(b) * 2 : pick([200, 500, 700]), cr = R() < 0.6 ? b < 0 : R() < 0.5; b += cr ? a : -a;
+          T.push({t: "C" + i, date: "2026-09-" + String(10 + Math.floor(i / 3)).padStart(2, "0"), narr: pick(["CASH DEP", "UPI DEMO", "NEFT SAMPLE"]) + " " + i, debit: cr ? 0 : a, credit: cr ? a : 0, balance: b}); }
+        const cut = 1 + Math.floor(R() * (nL - 1)), got = await run([T.slice(0, cut).map(r => Object.assign({}, r, {balOk: true})), T.slice(cut).map(r => Object.assign({}, r, {narr: r.narr + " REF", balOk: true}))], "zzcx" + k), j = judge(T, got);
+        out.cross++; if (j.lost.length) out.crossLost.push(k + ": " + j.lost.join(", ")); out.crossMarked += got[1].filter(r => r.rep).length;
+      }
       return out; }"""
     bf = E(BF, [600, 20261204])
     for v, nm in [(0, "L1 left out of the earlier reading"), (1, "the earlier statement starts after L1")]:
         c = bf["concrete%d" % v]
         ok(c["l1"] == 1 and not c["lost"] and not c["twin"], "%s, L3 misread there, L1 and L3 of one date and balance: L1 kept in the books (%s)" % (nm, c))
+    ok(bf["cross"] >= 250 and not bf["crossLost"] and not bf["crossMarked"], "%d accounts crossing zero within a day (a balance the mirror of another's), two adjoining uploads: no line missing, none marked a repeat (%s lost: %s; %s marked)" % (bf["cross"], len(bf["crossLost"]), bf["crossLost"][:3], bf["crossMarked"]))
     ok(bf["cases"] >= 500 and not bf["lost"], "%d made-up uploads of two or three readings: no line ever missing from the books (%s lost: %s)" % (bf["cases"], len(bf["lost"]), bf["lost"][:3]))
     ok(not bf["twin"], "never a line set aside as a repeat while the line it repeats is added again (%s: %s; %d set aside in all)" % (len(bf["twin"]), bf["twin"][:3], bf["aside"]))
     br.close()

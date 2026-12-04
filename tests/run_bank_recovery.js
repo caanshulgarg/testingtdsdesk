@@ -147,6 +147,74 @@ console.log("9. the first line of a statement with no opening printed");
   R = await readAgain(old(T), pagesOf(T, false), true, {opening});
   ok(R.rows[0].credit === 15883.6 && !/Every line now fits/.test(R.said) && /first line reads differently/.test(R.said), "no sign anywhere: left as it is, said, never 'Every line now fits' (" + R.said.slice(0, 140) + ")");
 }
+console.log("10. review 5: a fresh download of a statement read before, one of its lines then read on the other side");
+{
+  // the earlier reading had the first line as a deposit (silently); the same period downloaded again reads it right:
+  // never added beside it unmarked (a withdrawal and a deposit of one line, both in the books)
+  const T = ledger(150000, [["2026-08-01", -6085.29, "NEFT DEMO SUPPLIER 100"], ["2026-08-02", 2500, "UPI DEMO CUSTOMER 101"], ["2026-08-03", -700, "ATM WDL DEMO 102"], ["2026-08-04", 1250, "CASH DEP DEMO 103"]]);
+  const store = {}, A = load({B: () => null, BankDB: {get: async k => store[k]}}), acc = {id: "acc1", bank: "Demo Bank", acct: "000000001234"}, ctx = {cid: "c1", keys: {}, stmts: []}, chk = {bad: 0, okRows: 0, gaps: 0, fixed: 0, totDr: 0, totCr: 0, summaryOk: null};
+  const old = T.map((t, i) => ({date: t.date, narr: t.narr + " OLD", debit: i ? (t.s < 0 ? -t.s : 0) : 0, credit: i ? (t.s > 0 ? t.s : 0) : 6085.29, balance: t.bal, balOk: true}));
+  const a = await A.X.BankOverlap.take({rows: old, meta: {}}, acc, ctx, "s1", "Demo Co", chk, {name: "a.pdf"}, "h1");
+  store["stmt:c1:s1"] = a.rows; Object.assign(ctx.keys, a.nk); ctx.stmts.push(a.st);
+  const nw = T.map(t => ({date: t.date, narr: t.narr, debit: t.s < 0 ? -t.s : 0, credit: t.s > 0 ? t.s : 0, balance: t.bal, balOk: true}));
+  const c = await A.X.BankOverlap.take({rows: nw, meta: {}}, acc, ctx, "s2", "Demo Co", chk, {name: "b.pdf"}, "h2");
+  const w = c.rows.find(r => r.date === "2026-08-01");
+  ok(w && (A.X.bankAside(w) || (w.rep && w.rep.kind === "weak")) && /read on the other side/.test(w.rep.why), "the line read on the other side before is held aside or marked a possible repeat, never added unmarked (" + (w && w.rep ? w.rep.kind + ": " + w.rep.why : "unmarked") + ")");
+  // an account crossing zero within a day, balances printed with their sign: two real lines, never one set aside as the
+  // other's mirror (uploads ending and starting mid-day)
+  const store2 = {}, B2 = load({B: () => null, BankDB: {get: async k => store2[k]}}), ctx2 = {cid: "c1", keys: {}, stmts: []};
+  const L = [{t: "L0", date: "2026-07-01", narr: "NEFT DEMO ALPHA 11", debit: 0, credit: 300, balance: -500}, {t: "L1", date: "2026-07-02", narr: "NEFT DEMO BETA 12", debit: 0, credit: 1000, balance: 500},
+    {t: "L2", date: "2026-07-02", narr: "UPI DEMO GAMMA 13", debit: 1000, credit: 0, balance: -500}, {t: "L3", date: "2026-07-03", narr: "UPI DEMO DELTA 14", debit: 0, credit: 700, balance: 200}];
+  const a2 = await B2.X.BankOverlap.take({rows: L.slice(0, 2).map(r => Object.assign({}, r, {balOk: true})), meta: {}}, acc, ctx2, "s1", "Demo Co", chk, {name: "a.pdf"}, "h1");
+  store2["stmt:c1:s1"] = a2.rows; Object.assign(ctx2.keys, a2.nk); ctx2.stmts.push(a2.st);
+  const c2 = await B2.X.BankOverlap.take({rows: L.slice(2).map(r => Object.assign({}, r, {balOk: true})), meta: {}}, acc, ctx2, "s2", "Demo Co", chk, {name: "b.pdf"}, "h2");
+  const books = a2.rows.concat(c2.rows).filter(r => !B2.X.bankAside(r));
+  ok(L.every(l => books.filter(r => r.t === l.t).length === 1) && !c2.rows.some(r => r.rep), "an account crossing zero within a day: every line in the books once, none marked (" + L.map(l => l.t + "x" + books.filter(r => r.t === l.t).length).join(" ") + ")");
+}
+
+console.log("11. review 5: Read again puts back a missing line beside its mirror (a day crossing zero, Dr/Cr balances)");
+{
+  const T = ledger(-800, [["2026-06-01", 300, "NEFT DEMO 1"], ["2026-06-02", 1000, "CASH DEP DEMO 2"], ["2026-06-02", -1000, "UPI DEMO 3"], ["2026-06-03", 700, "IMPS DEMO 4"], ["2026-06-04", -150, "CHG DEMO 5"]]);
+  const fm = v => inr(v) + (v < 0 ? " Dr" : " Cr");
+  const items = []; let y = 800;
+  ["DEMO BANK", "Account No : 000000001234", "Opening Balance : " + fm(-800)].forEach(m => { items.push(it(m, 30, y)); y -= 12; }); y -= 4;
+  [["Date", 30], ["Narration", 95]].forEach(([h, x]) => items.push(it(h, x, y))); items.push(it("Withdrawal", 400, y, 1)); items.push(it("Deposit", 480, y, 1)); items.push(it("Balance", 568, y, 1)); y -= 14;
+  T.forEach(t => { const [yy, mm, dd] = t.date.split("-"); items.push(it(dd + "/" + mm + "/" + yy, 30, y)); items.push(it(t.narr, 95, y)); items.push(it(inr(t.s), t.s < 0 ? 400 : 480, y, 1)); items.push(it(fm(t.bal), 568, y, 1)); y -= 12; });
+  const pages = [{items, page: 1}];
+  for (const lose of [1, 2]){
+    const A0 = load({}); const rows = T.filter((t, i) => i !== lose).map((t, i) => stored(t, i)); A0.X.checkBalances(rows, {opening: -800});
+    for (const all of [true, false]){
+      const R = await readAgain(JSON.parse(JSON.stringify(rows)), pages, all, {opening: -800});
+      ok(R.rows.length === T.length && T.every((t, i) => sideOk(R.rows[i], t)) && !/read the other way round/.test(R.said), "line " + lose + " lost, " + (all ? "Read this statement again" : "Read page again") + ": put back beside its mirror (" + R.said.slice(0, 80) + ")");
+      const kept = R.rows.find(r => r.date === "2026-06-02" && r.id && /^s1-\d+$/.test(r.id));
+      ok(kept && kept.ledger && !kept.amtFix && (kept.debit ? -kept.debit : kept.credit) === T[3 - lose].s, "   the stored line of that day keeps its own amount, side and decisions (" + (kept ? kept.ledger + ", " + kept.state : "none") + ")");
+    }
+  }
+}
+
+console.log("12. review 5: an unsigned overdraft read in credit before, a line in Tally: Read this statement again is not refused");
+{
+  const T = ledger(15000, [["2026-08-01", -4000, "NEFT DEMO SUPPLIER 1"], ["2026-08-02", 2500, "UPI DEMO CUSTOMER 2"], ["2026-08-03", -20000, "RTGS DEMO PARTY 3"], ["2026-08-04", -1200, "ATM WDL DEMO 4"],
+    ["2026-08-05", 700, "CASH DEP DEMO 5"], ["2026-08-06", -3300, "IMPS DEMO PARTY 6"], ["2026-08-07", -450, "CHG DEMO 7"], ["2026-08-08", 900, "UPI DEMO CUSTOMER 8"]]);
+  const mirror = T.map(t => t.bal < 0 ? Object.assign({}, t, {s: -t.s, bal: -t.bal}) : t);
+  // the stored lines as the old reading left them (the lines below zero read the other way round, balances in credit);
+  // a line below zero whose amount and side were read right, its balance in credit, is in Tally
+  const rows = mirror.map((t, i) => stored(i === 3 ? Object.assign({}, t, {s: T[3].s}) : t, i, i === 3 ? {state: "sent"} : i === 2 ? {balOk: false} : {}));
+  const R = await readAgain(JSON.parse(JSON.stringify(rows)), pagesOf(T), true, {opening: 15000});
+  const t3 = R.rows.find(r => r.id === "s1-3");
+  ok(!/Nothing was changed/.test(R.said) && T.every((t, i) => i === 3 || sideOk(R.rows[i], t)), "Read this statement again corrects the lines (" + R.said.slice(0, 120) + ")");
+  ok(t3 && t3.state === "sent" && t3.debit === 1200 && Math.abs(t3.balance - T[3].bal) < 0.005, "the line in Tally keeps its amount and side, its balance put right (" + (t3 ? (t3.debit ? "W" : "D") + (t3.debit || t3.credit) + "/" + t3.balance : "none") + ")");
+}
+
+console.log("13. review 5: Read this statement again with the first line right: never refused by the old reading's opening");
+{
+  const T = ledger(2031654.49, [["2026-08-01", 17320.53, "CASH DEP DEMO 1"], ["2026-08-02", -6581.06, "ATM WDL DEMO 2"], ["2026-08-03", -3695.78, "IMPS DEMO PARTY 3"], ["2026-08-04", 14430.69, "UPI DEMO CUSTOMER 4"], ["2026-08-05", -1031.92, "CHG DEMO 5"]]);
+  // the stored first line right and in Tally; the third read as a deposit; the old reading's opening worked out from a
+  // wrong reading of the first line
+  const rows = T.map((t, i) => stored(i === 2 ? Object.assign({}, t, {s: -t.s}) : t, i, i === 0 ? {state: "sent"} : {}));
+  const R = await readAgain(JSON.parse(JSON.stringify(rows)), pagesOf(T), true, {opening: r2(T[0].bal + 17320.53)});
+  ok(!/Nothing was changed/.test(R.said) && T.every((t, i) => sideOk(R.rows[i], t)), "Read this statement again corrects the third line (" + R.said.slice(0, 110) + ")");
+}
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);
 })().catch(e => { console.log("  FAIL stopped: " + (e && (e.stack || e.code) || JSON.stringify(e))); process.exit(1); });
