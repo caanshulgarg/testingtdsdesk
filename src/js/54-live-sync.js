@@ -185,14 +185,22 @@ Object.assign(BookItems, {
     return use.length;
   },
   async into(cid, use){
-    // (next-fix-books-opening) the open client's books still opening (the bare placeholder, src/js/18): an item put into it
-    // was saved over the client's store and lost from the books read. Held, and put into the books once they are open (or
-    // into the store, another client opened meanwhile); not waited on here, as the opening itself may wait for this queue
-    // (Prefetch.rush)
+    // (next-fix-payroll-clear, review 5; as next-fix-books-opening) the open client's books still opening (the bare
+    // placeholder, src/js/18): an item put into it was refused by saveBooks and lost (take had already marked it received,
+    // and the next push sent it as a delete). Held, and put into the books once they are open (into this browser's store if
+    // another client was opened meanwhile); books that could not be opened keep it held until they open (pushes wait for
+    // them too). Not waited on here: the opening itself may wait for this queue (Prefetch.rush)
     if (BookSync.opening(cid)){
       const h = this.heldIn || (this.heldIn = {}), first = !h[cid];
       h[cid] = (h[cid] || []).concat(use);
-      if (first){ const wait = () => { if (BookSync.opening(cid) && !S.books.openFailed) return void setTimeout(wait, 100); const u = h[cid]; delete h[cid]; if (!BookSync.opening(cid)) this.queue(cid, () => this.into(cid, u)).catch(() => {}); }; setTimeout(wait, 100); }
+      if (first){
+        const wait = () => {
+          if (BookSync.opening(cid)) return void setTimeout(wait, S.books && S.books.openFailed ? 1000 : 100);
+          const u = h[cid]; delete h[cid];
+          this.queue(cid, () => this.into(cid, u)).catch(() => {});
+        };
+        setTimeout(wait, 100);
+      }
       return;
     }
     if (S.books && S.books.cid === cid){

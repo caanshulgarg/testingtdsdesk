@@ -37,8 +37,6 @@ const saveCo = (co) => { try { Store.saveCompany(co); } catch (e) { /* kept on t
 const nowYm = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7).replace("-", "");
 const curYm = () => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCMonth(d.getUTCMonth() - 1); return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, "0"); };
 const books = () => (typeof S === "object" && S.books) || {};
-// (next-fix-books-opening) the books a save may go into: this client's, fully open (never the placeholder put up while they open)
-const openFor = (cid) => { const b = books(); return !!(b && b.cid === cid && !b.loading); };
 const payData = () => { try { return typeof Payroll === "object" ? Payroll.data() : {}; } catch (e) { return {}; } };
 // FinCom's AI for a new layout: the firm's assistant (registers.js SheetAI.map, "sheet_map"), loaded when first needed
 const ai = async (req) => {
@@ -362,6 +360,8 @@ function KeptMonths({ list, onOpen, onEdit }) {
   </section>;
 }
 
+// the books a save may go into: this client's, fully open (never the placeholder put up while they open)
+const openFor = (cid) => { const b = books(); return !!(b && b.cid === cid && !b.loading); };
 // ---------------------------------------------------------------- the page
 export default function PayrollPage() {
   const co = CO(), [st, setSt] = useState(null), [manual, setManual] = useState(false), [ym, setYm] = useState(curYm()), [ledgers, setLedgers] = useState([]), [kept, setKept] = useState(false), [sure, setSure] = useState(false), [drafts, setDrafts] = useState({}), [sureMade, setSureMade] = useState(null), [, kick] = useState(0), [made, setMade] = useState(false), [tick, setTick] = useState(0), [saved, setSaved] = useState(0);
