@@ -95,6 +95,10 @@ SEED = """([data, role]) => { S.firm.firmName = "Sample & Co";
   window.Bridge = Object.assign(window.Bridge || {}, {post: async () => { window.__pr.posts++; return {ok: true, results: []}; }});
   const t0 = window.toast; window.toast = (m) => { window.__pr.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
   S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return true; }"""
+# the clock pinned to 20-Nov-2026 in India (the page starts on the month before, Oct 2026, as these checks were written
+# for); timers still run
+NOW = os.environ.get("FLEX_NOW", "2026-11-20T12:00:00+05:30")
+def pin(pg): pg.clock.set_fixed_time(NOW)
 def settle(pg, ms=450):
     pg.wait_for_timeout(ms)
     try: pg.wait_for_function("() => !document.querySelector('[data-loading-page], .react-loading')", timeout=8000)
@@ -111,7 +115,7 @@ def shot(pg, name, kind):
 def noside(pg): return pg.evaluate("() => document.scrollingElement.scrollWidth <= window.innerWidth + 1")
 def run(br, w, kind):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
-    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -215,7 +219,7 @@ def remount(pg):
     pg.click("[data-pick=journal]"); settle(pg, 250); pg.click("[data-pick=tally]"); settle(pg, 600)
 def approve_flow(br, w, kind):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
-    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -275,7 +279,7 @@ NL_ON = "try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {
 def hand_flow(br, w, kind, nl):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
     if nl: ctx.add_init_script(NL_ON)
-    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -343,7 +347,7 @@ NOWMOCK = """() => { window.__now = {calls: [], entries: {}};
 def now_flow(br, w, kind, nl):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
     if nl: ctx.add_init_script(NL_ON)
-    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -385,7 +389,7 @@ def now_flow(br, w, kind, nl):
     # the running month, and Tally Payroll
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
     if nl: ctx.add_init_script(NL_ON)
-    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -421,7 +425,7 @@ SEP = """() => { S.books.salary = [{name: "Asha Verma", code: "", pan: "", days:
 def draft_flow(br, w, kind, nl):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
     if nl: ctx.add_init_script(NL_ON)
-    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -515,7 +519,7 @@ NOWSRV = """() => { const A = window.__ap; A.fn = []; A.sent = 0;
   return true; }""".replace("@STATE@", STATE)
 def run_now_approve(br, w, kind, tally):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
-    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.expose_function("__srvNow", lambda st, ym: json.dumps(srv(json.loads(st), ym)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
@@ -699,7 +703,7 @@ def run_now_words(br, w, kind):
         sts = ((q.get("state") or ["in.()"])[0])[4:-1].split(",")
         return json.dumps([e for e in DB["night_entries"] if e.get("dedupe") == dd and e.get("state") in sts])
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
-    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.expose_function("__srvDb", srv_db); pg.expose_function("__dbEntries", db_entries)
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
