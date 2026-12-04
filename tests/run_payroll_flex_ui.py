@@ -132,14 +132,14 @@ def run(br, w, kind):
     ok(len(P()["co"]["payrollFormats"]) == 1, kind + " 3. saved as the client's rule")
     ok("Oct 2026" in pg.inner_text("[data-step=read]") and "₹85,838.71" in pg.inner_text("[data-step=read]") and "Adds up" in pg.inner_text("[data-step=read]"), kind + " 3. read: Oct 2026, gross ₹85,838.71, adds up")
     jp = pg.inner_text("[data-preview=journal]")
-    ok("Salary Payable" in jp and "₹78,255.71" in jp and "TDS on Salary 192" in jp and "PF Payable" in jp and "Daily Check" in jp, kind + " 3. the payroll journal preview: the existing builder's lines")
+    ok("Salary Payable" in jp and "₹78,255.71" in jp and "TDS on Salary 192" in jp and "PF Payable" in jp, kind + " 3. the payroll journal preview: the existing builder's lines")
     pg.click("[data-more=employees] .pr-more-btn"); settle(pg, 150)
     shot(pg, "5-journal-preview", kind)
     pg.click("[data-keep]"); settle(pg, 300)
     ok(P()["saved"] == 1, kind + " 3. kept with the books (b.salary, for Daily Check and 24Q)")
     # 4. the next upload of that layout: the rule
     pg.set_input_files("[data-sheet-in]", FILES["A_NOV"]); pg.wait_for_selector("[data-how=rule]", timeout=10000); settle(pg, 400)
-    ok(len(P()["ai"]) == 1 and "Read by your saved layout" in pg.inner_text("[data-how=rule]") and "no AI" in pg.inner_text("[data-how=rule]") and "Nov 2026" in pg.inner_text("[data-how=rule]"), kind + " 4. next upload: read by the saved layout, no AI call")
+    ok(len(P()["ai"]) == 1 and "read the way FinCom remembers this sheet" in pg.inner_text("[data-how=rule]") and "Nov 2026" in pg.inner_text("[data-how=rule]"), kind + " 4. next upload: read by the saved layout, no AI call")
     shot(pg, "3-rule-recognised", kind)
     # 5. manual entry
     pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
@@ -168,12 +168,14 @@ def run(br, w, kind):
     pg.click("[data-preview=tally] [data-more^=emp-] .pr-more-btn"); pg.click("[data-preview=tally] [data-more^=xml-] .pr-more-btn"); settle(pg, 200)
     x = pg.inner_text("[data-xml]")
     ok('OBJVIEW="PaySlip Voucher View"' in x and "<EMPLOYEENAME>Mehta, Sunil</EMPLOYEENAME>" in x and "REMOTEID" not in x and "Create only" in pg.inner_text("[data-preview=tally]"), kind + " 6. the XML on opening, the bridge's shape, no REMOTEID")
-    ok("Install FinCom Bridge 2.5.18 to post Tally Payroll" in pg.inner_text("[data-install]") and pg.locator("[data-install] [data-bridge-download]").count() == 1 and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in pg.inner_text("[data-install]"), kind + " 6. no 2.5.18 bridge here: the install line with the " + LATEST_V + " download (latest.json), no Approve")
+    ok("FinCom Bridge 2.5.18 or newer" in pg.inner_text("[data-install]") and pg.locator("[data-install] [data-bridge-download]").count() == 1 and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in pg.inner_text("[data-install]"), kind + " 6. no 2.5.18 bridge here: the install line with the " + LATEST_V + " download (latest.json), no Approve")
     ok("employer’s PF and ESI are not in this voucher" in pg.inner_text("[data-employer-note]"), kind + " 6. the page says the employer's PF and ESI are booked separately")
     shot(pg, "6-tally-payroll-preview", kind)
     # (review 3) the salary payable ledger and the voucher type picked on the page, kept on the client
     opts = pg.eval_on_selector_all("[data-pick-payable] option", "(os) => os.map((o) => o.value)")
     ok("Salary Payable" in opts and pg.locator("[data-pick-vchtype] option").count() >= 1, kind + " 6. pickers: the salary payable ledger (" + str(len(opts) - 1) + " offered) and the voucher type")
+    # (next-fix-payroll-clear) the payable FinCom found itself: the pickers wait behind "Ledger and voucher type"
+    if pg.locator("[data-more=tp-settings] .pr-more-btn").count(): pg.click("[data-more=tp-settings] .pr-more-btn"); settle(pg, 150)
     pg.select_option("[data-pick-payable]", "Salary Payable"); settle(pg, 250)
     ok(P()["co"].get("payrollPayable") == "Salary Payable" and "net ₹78,255.71 to Salary Payable" in pg.inner_text("[data-preview=tally]"), kind + " 6. the payable picked: kept on the client (co.payrollPayable)")
     # (review 9) the month of the sheet: on the start card, last month at first
@@ -264,7 +266,7 @@ def approve_flow(br, w, kind):
     pg.evaluate("() => { S.books.payroll.employees.push({guid: 'e9', name: 'Mehta, Sunil', parent: 'Staff', category: 'Primary Cost Category', group: false, pan: '', joined: '', left: '', designation: '', gone: false}); Bridge.st = Object.assign({}, Bridge.st, {version: '2.5.17'}); return true; }")
     remount(pg)
     ins = pg.inner_text("[data-install]") if pg.locator("[data-install]").count() else ""
-    ok("Install FinCom Bridge 2.5.18 to post Tally Payroll" in ins and "2.5.17" in ins and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in ins and pg.locator("[data-approve]").count() == 0, kind + " 8. bridge 2.5.17: the install line, the " + LATEST_V + " download (latest.json), no Approve")
+    ok("FinCom Bridge 2.5.18 or newer" in ins and "2.5.17" in ins and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in ins and pg.locator("[data-approve]").count() == 0, kind + " 8. bridge 2.5.17: the install line, the " + LATEST_V + " download (latest.json), no Approve")
     if w > 600: shot(pg, "9-tally-bridge-too-old", kind)
     ok(len(A()["posts"]) == 1, kind + " 8. nothing more posted")
     if w < 600: ok(noside(pg), kind + " 8. no sideways scroll")
@@ -294,11 +296,12 @@ def hand_flow(br, w, kind, nl):
     if pg.input_value("input[aria-label='Employee row 1']") != "Ravi Kumar":
         f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     pg.click("[data-manual-done]"); settle(pg, 300)
-    ok(pg.locator("[data-not-kept]").count() == 1, kind + " 11. Use these: said plainly it is not kept yet")
+    ok(pg.locator("[data-keep]").count() == 1 and pg.inner_text("[data-keep]").startswith("Save "), kind + " 11. Use these: not saved yet, the Save button says so")
     pg.click("[data-keep]"); settle(pg, 300)
     sal = pg.evaluate("() => S.books.salary")
     ok(P()["saved"] == 1 and len(sal) == 1 and sal[0]["name"] == "Ravi Kumar" and sal[0]["month"] == "202610" and sal[0]["gross"] == 35000, kind + " 11. kept with the books: Oct 2026, Ravi Kumar, gross 35,000")
-    ok("tonight" in (pg.inner_text("[data-next]") if pg.locator("[data-next]").count() else "").lower() and "Daily Check" in (pg.inner_text("[data-next]") if pg.locator("[data-next]").count() else ""), kind + " 11. kept: says Daily Check makes the journal tonight")
+    # (next-fix-payroll-clear) signed out, Daily Check cannot see the salary: the page says sign in, not "tonight"
+    ok(pg.locator("[data-pr-signin]").count() == 1 and pg.locator("[data-next]").count() == 0, kind + " 11. kept, signed out: says sign in (never tonight's Daily Check)")
     shot(pg, "12-hand-kept", kind)
     # the page opened again (another tab and back): the month kept is listed
     pg.evaluate("() => { S.booksTab = 'ledgers'; render(); return true; }"); settle(pg, 300)
@@ -308,7 +311,7 @@ def hand_flow(br, w, kind, nl):
     shot(pg, "13-kept-months", kind)
     if pg.locator("[data-kept-open='202610']").count(): pg.click("[data-kept-open='202610']"); settle(pg, 300)
     rd = pg.inner_text("[data-step=read]") if pg.locator("[data-step=read]").count() else ""
-    ok("Oct 2026" in rd and "₹35,000" in rd and "Kept with the books" in rd, kind + " 11. Open: the month kept shown (Oct 2026, gross ₹35,000, kept)")
+    ok("Oct 2026" in rd and "₹35,000" in rd and "Saved" in rd, kind + " 11. Open: the month kept shown (Oct 2026, gross ₹35,000, kept)")
     ok(pg.locator("[data-preview=journal]").count() == 1, kind + " 11. Open: the payroll journal preview")
     if pg.locator("[data-kept-edit='202610']").count(): pg.click("[data-kept-edit='202610']"); settle(pg, 300)
     elif pg.locator("[data-manual]").count(): pg.click("[data-manual]"); settle(pg, 300)

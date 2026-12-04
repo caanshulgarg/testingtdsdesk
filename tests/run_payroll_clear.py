@@ -1,0 +1,190 @@
+"""python3 tests/run_payroll_clear.py - Payroll made obvious (next-fix-payroll-clear; the owner, 04-Dec-2026: "payroll is so
+confusing that I can not understand what to do"). The built app (app/dist-test), the new look, 1440x900, made-up data
+(a made-up client, made-up employees "Test Person One" ...; no real names or PANs; the cloud, the bridge and the AI faked):
+  1. the first time: the path of a month (1 Salaries, 2 Check, 3 Save, 4 Post to Tally) with step 1 now, one plain line,
+     "No salaries saved for this client yet.", ONE primary button (Upload salary sheet); no "0 saved layouts", no
+     bookkeeping shorthand in sight
+  2. typing in: step 1, "Use these salaries" the one primary; greyed, it says why in words; a row that does not add up
+     says why under the table (not only in a hover)
+  3. read and adding up: step 3, "Save <month> salaries" the one primary, nothing else filled
+  4. saved: step 4, "Saved" said once ("Kept with the books" nowhere), the save button gone; the posting asked in plain
+     words ("How should salary go into Tally?", "Use Tally Payroll" when FinCom sees it in the books)
+  5. signed out: the line says sign in, with the Sign in button (never "Tonight's Daily Check" while signed out); signed in:
+     "Tonight's Daily Check makes this journal" said once, "Make the journal now" the one primary
+  6. a new sheet layout with FinCom's AI not there: step 2, no red line, "Matched by the column names.", no empty "What
+     the AI saw"; "Save and read the sheet" the one primary
+  7. Tally Payroll: a pay head still to pick: one line to pick it, the per-employee list folded; an old bridge on the
+     posting computer: one version said, no computer name or Windows login anywhere on the page
+  8. Employees, Form 16 and 24Q reachable from Payroll; a phone (390 px): the path without sideways scroll; no page error
+Run under flock /tmp/fincom-app.lock with the other screen tests. CLEAR_PORT (8617)."""
+import os, sys, json, subprocess, threading, functools, http.server, tempfile
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from playwright.sync_api import sync_playwright
+SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
+PORT = int(os.environ.get("CLEAR_PORT") or 8617)
+fails, errors = [], []
+def ok(c, w):
+    print(("  ok   " if c else "  FAIL ") + w, flush=True)
+    if not c: fails.append(w)
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def end_headers(self): self.send_header("Cache-Control", "no-store"); super().end_headers()
+srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Q, directory=SITE)); srv.handle_error = lambda *a: None
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = "http://localhost:%d/" % PORT
+JS = """
+import { booksOf } from "../server/assistant-night/nightinput.js";
+import { gstRows } from "./daily2_books.mjs";
+const PL = { "Salary": "Indirect Expenses", "TDS on Salary 192": "Duties & Taxes", "Professional Tax Payable": "Duties & Taxes", "Salary Payable": "Provisions", "PF Payable": "Duties & Taxes", "ESI Payable": "Duties & Taxes" };
+process.stdout.write(JSON.stringify(booksOf(gstRows({ ym: "202610", filed: "", extraLedgers: PL }))));
+"""
+BOOKS = json.loads(subprocess.run(["node", "--input-type=module", "-e", JS], cwd=HERE, capture_output=True, text=True, check=True).stdout)
+# a made-up sheet of a layout never seen (Oct 2026)
+SHEET = "\n".join([
+    "Emp Code,Employee Name,Days Paid,Basic,HRA,Gross Salary,PF (Employee),Prof Tax,TDS,Net Pay,Month",
+    "T01,Test Person One,31,20000,8000,28000,1800,200,1000,25000,Oct-2026",
+    "T02,Test Person Two,31,15000,6000,21000,1800,200,0,19000,Oct-2026",
+    "T03,Test Person Three,31,12000,4800,16800,1440,200,0,15160,Oct-2026",
+])
+tmp = tempfile.mkdtemp(prefix="payroll-clear-"); SF = os.path.join(tmp, "salary-oct.csv"); open(SF, "w").write(SHEET)
+NL_ON = "try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}"
+READY = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
+SEED = """([books, o]) => { S.firm.firmName = "Sample & Co";
+  const co = newCompany({name: "Sample Traders Pvt Ltd"}); co.id = "c1"; co.stats = {}; S.companies.c1 = co; S.data.c1 = {parties: {}, entries: {}, loaded: true};
+  S.coId = "c1"; S.account = {me: {role: "owner", name: "Made-up Person"}};
+  const b = books; b.cid = "c1"; b.salary = [];
+  if (o.tally) { co.payrollMethod = {value: "tally", by: "Made-up Person", at: "2026-11-01T10:00:00Z"};
+    b.payroll = {book: "b1", at: "", employees: ["Test Person One", "Test Person Two", "Test Person Three"].map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
+      heads: {"Basic Pay": {type: "Earnings for Employees", stat: "", it: ""}, "HRA": {type: "Earnings for Employees", stat: "", it: ""}, "Income Tax": {type: "Deductions from Employees", stat: "Income Tax", it: ""},
+        "Professional Tax": {type: "Deductions from Employees", stat: "Professional Tax", it: ""}, "PF Employee 12%": {type: "Employees' Statutory Deductions", stat: "PF Account (A/c No. 1)", it: ""}},
+      allocs: [{guid: "pv1", day: "2026-09-30", head: "Basic Pay", employee: "Test Person One", amt: -20000}], pays: [], vouchers: {pv1: {alter: 1, day: "2026-09-30", type: "Payroll", no: "1"}}};
+    // the posting computer's bridge, as the cloud names it: too old; its name and login are made up and must never show
+    TCloud.has = () => true; TCloud.on = () => true; TCloud.postThrough = () => ({version: "2.5.17", computer: "MADEUP-PC-07", user: "madeup.login", id: "x1"}); }
+  S.books = b; Cloud.on = () => false; window.saveBooks = async () => {}; window.loadRegisters = async () => {}; window.openBooks = async () => {};
+  window.SheetAI = undefined;
+  S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return true; }"""
+CLOUD = """() => { window.__now = []; Cloud.on = () => true; Cloud.api = async (p) => String(p).startsWith('night_entries') ? [] : [];
+  Cloud.fn = async (fn, body) => { window.__now.push(body); return {kind: 'made', id: 'n1', state: 'ready', words: ''}; }; render(); return true; }"""
+# the filled (primary) buttons a person sees on the page
+PRIMARY = """() => [...document.querySelectorAll('[data-payroll] .btn.primary')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map((e) => e.innerText.trim())"""
+def settle(pg, ms=400):
+    pg.wait_for_timeout(ms)
+    try: pg.wait_for_function("() => !document.querySelector('[data-loading-page], .react-loading')", timeout=8000)
+    except Exception: pass
+    pg.wait_for_timeout(120)
+def page(br, o, w=1440, h=900):
+    ctx = br.new_context(viewport={"width": w, "height": h}); ctx.add_init_script(NL_ON)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"version": "2.5.22", "url": "assets/bridge-go/FinComBridge-Setup-2.5.22.exe", "file": "FinComBridge-Setup-2.5.22.exe"}})))
+    pg.goto(URL); pg.wait_for_timeout(800); pg.evaluate(READY); pg.wait_for_timeout(300)
+    pg.evaluate(SEED, [BOOKS, o]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg, 600)
+    return ctx, pg
+def steps(pg): return pg.evaluate("() => [...document.querySelectorAll('[data-pr-step]')].filter((e) => e.tagName === 'LI').map((e) => e.dataset.prStep + ' ' + e.innerText.trim().replace(/\\s+/g, ' ').replace(/^\\d+ /, '') + ':' + e.dataset.state)")
+def now(pg): return pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else ""
+def txt(pg): return pg.inner_text("[data-payroll]")
+def f(pg, i, k, v): pg.fill("[data-entry-row='%d'] input[aria-label='%s row %d']" % (i, k, i + 1), v)
+try:
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        print("== 1. the first time")
+        ctx, pg = page(br, {})
+        ok(pg.evaluate("() => document.documentElement.classList.contains('nl')"), "1. the new look is on")
+        s = steps(pg)
+        ok(s == ["1 Salaries:now", "2 Check:later", "3 Save:later", "4 Post to Tally:later"], "1. the path of a month, step 1 now (%s)" % s)
+        ok("Upload this month’s salary sheet, or type the salaries in." in now(pg), "1. one plain line: " + now(pg))
+        ok(pg.locator("[data-pr-empty]").count() == 1 and "No salaries saved for this client yet." in txt(pg), "1. the empty state says no salaries are saved yet")
+        pr = pg.evaluate(PRIMARY)
+        ok(pr == ["Upload salary sheet"], "1. one primary button, Upload salary sheet (%s)" % pr)
+        ok(pg.locator("[data-manual]").inner_text().strip() == "Type in salaries", "1. the other way in: Type in salaries")
+        t = txt(pg)
+        ok("saved layout" not in t and "Dr Salary" not in t and "Kept with the books" not in t and "Not set." not in t, "1. no '0 saved layouts', no 'Dr Salary; Cr ...', no 'Not set.'")
+        ok("How should salary go into Tally?" in t and pg.locator("[data-pr-steps]").evaluate("(e) => e.compareDocumentPosition(document.querySelector('[data-method]')) & 4") > 0, "1. the posting question asked in plain words, below the way in")
+        print("== 2. typing in")
+        pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
+        ok(steps(pg)[0] == "1 Salaries:now" and "Type each employee’s pay" in now(pg), "2. typing: step 1, " + now(pg))
+        ok(pg.locator("[data-manual-done]").is_disabled() and "Type at least one employee first." in pg.inner_text("[data-step=manual]"), "2. Use these salaries greyed, and says why")
+        ok(pg.evaluate(PRIMARY) == ["Use these salaries"], "2. one primary: Use these salaries (%s)" % pg.evaluate(PRIMARY))
+        # typed in: the month before India's month now, as the page starts
+        MON = pg.evaluate("() => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCMonth(d.getUTCMonth() - 1); return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }")
+        f(pg, 0, "Employee", "Test Person One"); f(pg, 0, "Days", "31"); f(pg, 0, "Basic", "20000"); f(pg, 0, "HRA", "8000"); f(pg, 0, "TDS", "1000"); f(pg, 0, "PT", "200"); f(pg, 0, "PF", "1800")
+        pg.click("[data-add-row]"); f(pg, 1, "Employee", "Test Person Two"); f(pg, 1, "Basic", "15000"); f(pg, 1, "HRA", "6000"); f(pg, 1, "PF", "1800"); pg.fill("input[aria-label='Net row 2']", "20000"); settle(pg, 200)
+        why = pg.locator("[data-row-why]").all_inner_texts()
+        ok(len(why) == 1 and why[0].startswith("Test Person Two: gross") and "Fix the rows above first." in pg.inner_text("[data-step=manual]"), "2. the row that does not add up says why, in words (%s)" % why)
+        pg.fill("input[aria-label='Net row 2']", ""); settle(pg, 200)
+        ok(pg.locator("[data-row-why]").count() == 0 and not pg.locator("[data-manual-done]").is_disabled(), "2. corrected: nothing said, Use these salaries ready")
+        pg.click("[data-manual-done]"); settle(pg, 300)
+        print("== 3. read and adding up")
+        s = steps(pg)
+        ok(s[:3] == ["1 Salaries:done", "2 Check:done", "3 Save:now"], "3. step 3 now (%s)" % s)
+        ok("Check the totals, then save %s’s salaries." % MON in now(pg), "3. " + now(pg))
+        pr = pg.evaluate(PRIMARY)
+        ok(pr == ["Save %s salaries" % MON], "3. one primary: Save %s salaries (%s)" % (MON, pr))
+        ok("Not kept yet" not in txt(pg) and (MON + " salaries") in pg.inner_text("[data-step=read]") and "typed in" in pg.inner_text("[data-step=read]"), "3. the month's salaries titled plainly, where they came from said")
+        pg.click("[data-keep]"); settle(pg, 400)
+        print("== 4. saved")
+        s = steps(pg)
+        ok(s == ["1 Salaries:done", "2 Check:done", "3 Save:done", "4 Post to Tally:now"], "4. step 4 now (%s)" % s)
+        ok(pg.locator("[data-saved]").count() == 1 and pg.locator("[data-keep]").count() == 0 and "Kept with the books" not in txt(pg), "4. 'Saved' said once; the save button gone; 'Kept with the books' nowhere")
+        ok("Choose how salary goes into Tally." in now(pg) and pg.locator("[data-method=unset]").count() == 1, "4. posting not chosen: " + now(pg))
+        ok(pg.evaluate("() => (S.books.salary || []).length") == 2, "4. the salaries are saved with the books (2 rows)")
+        pg.click("[data-pick=journal]"); settle(pg, 300)
+        print("== 5. signed out, then signed in")
+        ok("Sign in to the firm account" in now(pg) and pg.locator("[data-pr-now] [data-pr-signin]").count() == 1, "5. signed out: the line says sign in, with the button: " + now(pg))
+        ok("Tonight" not in txt(pg) and pg.locator("[data-next]").count() == 0, "5. signed out: no promise of tonight's Daily Check")
+        ok(pg.evaluate(PRIMARY) == ["Sign in"], "5. signed out: one primary, Sign in (%s)" % pg.evaluate(PRIMARY))
+        ok(pg.locator("[data-preview=journal]").count() == 1 and "Keep the sheet with the books" not in txt(pg) and "checks passed" in pg.inner_text("[data-preview=journal]"), "5. the journal shown, the doubled line gone")
+        pg.evaluate(CLOUD); settle(pg, 700)
+        nx = pg.locator("[data-next]").all_inner_texts()
+        ok(len(nx) == 1 and "Tonight’s Daily Check makes this journal" in nx[0], "5. signed in: what happens next said once (%s)" % nx)
+        pr = pg.evaluate(PRIMARY)
+        ok(pr == ["Make the journal now"], "5. signed in: one primary, Make the journal now (%s)" % pr)
+        pg.click("[data-make-now]"); settle(pg, 600)
+        ok("Made." in pg.inner_text("[data-make-now-card]") and pg.locator("[data-next]").count() == 0, "5. made: said on its card; the line does not say it again")
+        ctx.close()
+        print("== 6. a new sheet layout, the AI not here")
+        ctx, pg = page(br, {})
+        pg.click("[data-pick=journal]"); settle(pg, 200)
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 300)
+        ok(steps(pg)[1] == "2 Check:now" and "Check what each column of the sheet is" in now(pg), "6. step 2: " + now(pg))
+        mp = pg.inner_text("[data-step=map]")
+        ok(pg.locator("[data-step=map] .pr-line.bad").count() == 0 and "Matched by the column names." in mp and pg.locator("[data-more=ai-saw]").count() == 0 and "not available" not in mp, "6. no red line, matched by the column names, no empty 'What the AI saw'")
+        ok(pg.evaluate(PRIMARY) == ["Save and read the sheet"], "6. one primary: Save and read the sheet (%s)" % pg.evaluate(PRIMARY))
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        ok(steps(pg)[2] == "3 Save:now" and pg.evaluate(PRIMARY) == ["Save Oct 2026 salaries"], "6. read: step 3, one primary (%s)" % pg.evaluate(PRIMARY))
+        pg.click("[data-keep]"); settle(pg, 300)
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-how=rule]", timeout=10000); settle(pg, 300)
+        ok("FinCom remembers 1 sheet layout" in txt(pg) and "read the way FinCom remembers this sheet" in pg.inner_text("[data-how=rule]"), "6. the next sheet like it: read the way FinCom remembers it")
+        pg.click("[data-keep]"); settle(pg, 300)
+        ok(pg.locator("[data-replace-warn]").count() == 1 and "Oct 2026 salaries are already saved (3 employees)" in pg.inner_text("[data-replace-warn]") and pg.evaluate(PRIMARY) == ["Replace them"], "6. saving the month again: asked plainly, Replace them the one primary (%s)" % pg.evaluate(PRIMARY))
+        ctx.close()
+        print("== 7. Tally Payroll")
+        ctx, pg = page(br, {"tally": True})
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-preview=tally]", timeout=10000); settle(pg, 400)
+        tp = pg.inner_text("[data-preview=tally]")
+        ok(pg.locator("[data-pick-first]").count() == 1 and "Pick the Tally pay head for Basic" in tp and not pg.locator("[data-need]").is_visible() if pg.locator("[data-need]").count() else pg.locator("[data-pick-first]").count() == 1, "7. a pay head to pick: one line; the per-employee list folded")
+        ok(pg.locator("[data-pick-payable]").count() == 0 or not pg.locator("[data-pick-payable]").is_visible(), "7. the payable ledger FinCom found: its picker folded")
+        pg.select_option("[data-preview=tally] select[aria-label^='Tally pay head']", "Basic Pay"); settle(pg, 300)
+        pg.click("[data-keep]"); settle(pg, 400)
+        ok(steps(pg)[3] == "4 Post to Tally:now" and "needs the newer FinCom Bridge" in now(pg), "7. step 4, the bridge to update: " + now(pg))
+        ins = pg.inner_text("[data-install]") if pg.locator("[data-install]").count() else ""
+        ok("2.5.18 or newer" in ins and "2.5.17" in ins and "Download FinCom Bridge 2.5.22" in ins and "Install FinCom Bridge 2.5.18" not in ins, "7. one version said, the download beside it: " + ins)
+        t = pg.inner_text("body")
+        ok("MADEUP-PC-07" not in t and "madeup.login" not in t, "7. no computer name or Windows login on the page")
+        ok(pg.evaluate(PRIMARY) == ["Download FinCom Bridge 2.5.22"], "7. one primary: the download (%s)" % pg.evaluate(PRIMARY))
+        print("== 8. Employees, Form 16 and 24Q; a phone")
+        ctx.close()
+        ctx, pg = page(br, {})
+        pg.click("[data-more=salary-tds] .pr-more-btn"); settle(pg, 150); pg.click("[data-open-24q]"); settle(pg, 1500)
+        ok(pg.evaluate("() => [S.tab, booksTab(), S.tdsView, S.tdsForm, S.tdsTab]") == ["books", "tds", "return", "24Q", "people"], "8. Open them: the TDS page at Form 138 (24Q) › Employees & declarations")
+        ctx.close()
+        ctx, pg = page(br, {}, 390, 844)
+        ok(pg.locator("[data-pr-steps]").is_visible() and pg.evaluate("() => document.scrollingElement.scrollWidth <= window.innerWidth + 1"), "8. phone: the path shown, no sideways scroll")
+        ctx.close()
+        br.close()
+finally:
+    srv.shutdown()
+ok(not errors, "no page error (%s)" % errors[:3])
+print("\n%s: %d failed" % ("PASS" if not fails else "FAIL", len(fails)))
+sys.exit(1 if fails else 0)

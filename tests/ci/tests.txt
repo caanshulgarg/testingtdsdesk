@@ -741,3 +741,6 @@ run_migration227.py                   120
 run_masters_bar.py                    600  TDSDESK_SITE=../app/dist-test
 # a client "Open" in the Tally page only when open in the Tally of the login this browser is on (03-Dec-2026, the owner)
 run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
+# next-fix-payroll-clear (04-Dec-2026; the owner: "payroll is so confusing that I can not understand what to do"): the path of a
+# month on the Payroll page (1 Salaries, 2 Check, 3 Save, 4 Post to Tally), one primary button a step, plain lines, the empty state
+run_payroll_clear.py                  240  TDSDESK_SITE=../app/dist-test
