@@ -132,6 +132,7 @@ function whichAsk(co, acc, st, other, why) {
   const words = !acc ? "This statement is not tied to one of " + co.name + "’s bank accounts. Which account is it?"
     : why === "none" ? "This statement shows no account number. Which account is it?"
     : why === "bank" ? "This statement is of " + bank + ", not of " + (acc.bank || "this account’s bank") + " (" + accWords(acc) + "). Which account is it?"
+    : typeof bankNoFits === "function" && bankNoFits(acc, bankStNo(st.acct)) === true ? "This statement’s number fits more than one of " + co.name + "’s bank accounts. Which account is it?"
     : n4 && n4 === last4(acc) ? "This statement is of a different account that also ends in " + n4 + ". Which account is it?"
     : "This statement’s account number (··" + (n4 || "?") + ") is not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?";
   return { kind: "which", options: opts, pre: "", words, st, acc: acc ? { id: acc.id } : null };

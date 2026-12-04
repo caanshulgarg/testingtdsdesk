@@ -116,6 +116,7 @@ function bankStmtWhy(co, acc, st){
   if (d.why === "none") return "This statement shows no account number." + tail;
   if (d.why === "bank") return "This statement is of " + (st.bank || "another bank") + ", not of " + (acc.bank || "this bank account’s bank") + "." + tail;
   // (review 5) the same last digits shown: said as another account, not "··4455 is not ··4455"
+  if (bankNoFits(acc, bankStNo(st.acct)) === true) return "This statement’s number fits more than one of this client’s bank accounts." + tail;
   return (n4 && n4 === a4 ? "This statement is of a different account that also ends in " + n4 + "." : "This statement’s account number (··" + n4 + ") is not this bank account’s (··" + a4 + ").") + tail;
 }
 
