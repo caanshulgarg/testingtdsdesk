@@ -278,9 +278,9 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
   ok(r.k === "which:number" && /fits Omega Bank ··4455; this bank account \(Zeta Bank\) has no number saved to compare\./.test(r.words) && !/··\?/.test(r.words), "(r12 low 1) the account has no number: said plainly (" + r.words + ")"); }
 // (low 2) an 11-place mask whose 5th place is 0 is a number, not an IFSC
 { const n = X.bankStNo("XXXX0XX4455"); ok(!n.none && n.tail === "4455" && n.pat.length === 11 && X.bankStNo("ZETA0001234 XXXXXXXX4455").pat === "XXXXXXXX4455", "(r12 low 2) 'XXXX0XX4455' read as a mask, a real IFSC beside a number still left out (" + JSON.stringify(n) + ")"); }
-// (low 4) ONE account known by its last 4: a mask showing one digit that agrees goes on
-{ const r = dec([B], "Zeta Bank", [L("Zeta Bank", "")], "XXXXXXXXXXX5"); ok(r.k === "ready", "(r12 low 4) one account, last 4 only, 'XXXXXXXXXXX5': ready (" + r.k + ")");
-  const r2 = two([B, O2], 0, "XXXXXXXXXXX5", {a1: "Zeta Bank", a2: "Omega Two"}, OL); ok(r2.k === "which:number", "(r12 low 4) with a second account it stays a question (" + r2.k + ")"); }
+// (low 4, not taken: run_basics_2's rule since review 8) ONE account known by its last 4, a mask showing one digit: asked,
+// as every number with fewer than two digits FinCom can place
+{ const r = dec([B], "Zeta Bank", [L("Zeta Bank", "")], "XXXXXXXXXXX5"); ok(r.k === "which:number", "(r12 low 4) one account, last 4 only, 'XXXXXXXXXXX5': asked, as before (" + r.k + ")"); }
 
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 

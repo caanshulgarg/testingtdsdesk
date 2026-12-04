@@ -100,7 +100,7 @@ function bankSameBank(x, y){ const a = bankWords(x).split(" ")[0], b = bankWords
 // a person said which account the statement is (Post to Tally's question): asked no more
 function bankStmtOk(st){ return !!(st && st.acctOk && st.acctOk === (bankDigits(st.acct) || "none")); }
 // the statement against its account: null (its account is the only one it fits, or its account shows no number and no
-// other account fits, or (review 12, low 4) it is the client's only account and nothing printed contradicts it), or {why: number | none (no number printed) | bank (another bank's), fits: EVERY account of the
+// other account fits), or {why: number | none (no number printed) | bank (another bank's), fits: EVERY account of the
 // client it fits (its own among them when it fits), other: the one other account it fits when its own does not, cmp:
 // the rule's answer for its own account}
 function bankStmtCheck(co, acc, raw, bank){
@@ -109,7 +109,7 @@ function bankStmtCheck(co, acc, raw, bank){
   if (n.none) return {other: null, why: "none", fits: []};
   // (review 12, 5) another account whose whole number is printed with digits before it may be the statement's too
   const cmp = bankNoCmp(acc, n), fits = all.filter(a => { const r = a.id === acc.id ? cmp : bankNoCmp(a, n); return r === "yes" || (a.id !== acc.id && r === "prefix"); }), oth = fits.filter(a => a.id !== acc.id);
-  if (oth.length || (cmp !== "yes" && cmp != null && !(cmp === "place" && all.length === 1 && all[0].id === acc.id))) return {other: cmp !== "yes" && oth.length === 1 ? oth[0] : null, why: "number", fits, cmp};
+  if (oth.length || (cmp !== "yes" && cmp != null)) return {other: cmp !== "yes" && oth.length === 1 ? oth[0] : null, why: "number", fits, cmp};
   if (bank && acc.bank && !bankSameBank(bank, acc.bank)) return {other: null, why: "bank", fits};
   return null;
 }
