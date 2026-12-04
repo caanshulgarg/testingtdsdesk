@@ -44,7 +44,7 @@ const KEEP = [
   "Could not post: party 'Accounts\\Rajesh & Sons' does not exist", "OFFICE\\Ravindra Kumar", "Tally\\Rental income", "TS-01\\Rohit.Sharma.HUF",
   "TS-01\\rohit.sharma-HUF ledger", "ACCOUNTS\\raj2026 bills", "Tally's reply: created 0 of 1, errors 1: Ledger 'ACCOUNTS\\raj' does not exist!",
   "Tally refused: Ledger ACCOUNTS\\raj does not exist", "Tally\u2019s reply: created 0 of 2, errors 2: Ledger \u2018Tally\\Rent\u2019 does not exist! | and 1 more",
-  "Could not post: Ledger \u201cOFFICE\\ravi\u201d does not exist",
+  "Could not post: Ledger \u201cOFFICE\\ravi\u201d does not exist", "OFFICE\\Ravi Traders", "OFFICE\\ravi & Co", "Narration: ACCOUNTS\\Raj Kumar HUF.",
   // (2) 'Tally of <name>' in free text
   "Tally of Raj Enterprises did not answer", "Tally of Ravi Traders", "Tally of Rent payments", "Tally of Rohit Sharma HUF", "Tally of India", "Tally of the client was checked",
   "Tally of Windows session 0",
@@ -122,7 +122,7 @@ const SHAPE = ["C:\\Users\\Zed\\notes.txt is attached", "Copy it to \\\\FILESRV\
 const sh = SHAPE.map((x) => [x, PcName.scrub(x)]).filter(([a, b]) => a !== b);
 ok(!sh.length, "a path, share or name the firm has no key for, outside the bridge's sentences: kept as written (no rule by shape)" + (sh.length ? ": " + J(sh) : ""));
 // (b) the firm's own names, exactly and whole, whatever follows them
-const EX = [["Paid by OFFICE\\ravi Then it stopped", "Paid by another login Then it stopped"], ["Copy it to \\\\TS-01\\data first", "Copy it to \\\\\u2026\\data first"],
+const EX = [["Paid by OFFICE\\ravi then it stopped", "Paid by another login then it stopped"], ["Copy it to \\\\TS-01\\data first", "Copy it to \\\\\u2026\\data first"],
   ["read C:\\Users\\rohit.sharma\\TallyPrime\\x.ini", "read C:\\Users\\\u2026\\TallyPrime\\x.ini"], ["kept in C:\\ProgramData\\FinCom\\state\\raj\\keys", "kept in C:\\ProgramData\\FinCom\\state\\\u2026\\keys"],
   ["Mail ACCOUNTS\\RAJ now.", "Mail another login now."], ["my folder C:\\Users\\anshul\\Desktop", "my folder C:\\Users\\anshul\\Desktop"]];
 for (const [a, b] of EX) { const o = PcName.scrub(a); ok(o === b, "exactly: " + J(a) + " -> " + J(o)); }
@@ -149,6 +149,13 @@ const FIX = [
   ["Tally on ZEDPC runs as administrator. Open it normally.", "Tally on a computer runs as administrator. Open it normally."],
   ["Could not be brought in (error): open C:\\Users\\Zed Q\\TallyPrime\\x.ini: Access is denied.", "Could not be brought in (error): open a file in another Windows login\u2019s folder: Access is denied."],
   ["Recorder: TEST TRADERS: lines of another Windows user (ZED\\Zed Q) are not read by this bridge", "Recorder: TEST TRADERS: lines of another Windows user are not read by this bridge"],
+  ["This computer key cannot use bridge go-1a2b3c: it belongs to ZEDPC \u00b7 ZED\\Zed Q. Ask the firm's owner.", "This computer key cannot use bridge go-1a2b3c: it belongs to another computer key. Ask the firm's owner."],
+  ["Nobody can post into ZZ CO just now: the only computer that has it open (ZEDPC \u00b7 zed) is set to Changes only. Open the company in Tally on a computer that may post (QX9 \u00b7 q9), or ask the owner to switch Changes only off for that bridge.",
+    "Nobody can post into ZZ CO just now: the only computer that has it open is set to Changes only. Open the company in Tally on a computer that may post, or ask the owner to switch Changes only off for that bridge."],
+  ["Queued: waits for the FinCom Bridge on ZEDPC \u00b7 zed (not heard from since 04-Dec-2026 10:00 IST)", "Queued: waits for the FinCom Bridge on a computer (not heard from since 04-Dec-2026 10:00 IST)"],
+  ["Queued: posts by itself when ZZ CO is opened in Tally on ZEDPC (D:\\Tally\\Data) with FinCom Bridge", "Queued: posts by itself when ZZ CO is opened in Tally on a computer with FinCom Bridge"],
+  ["the same change came as line 42 (held, from ZEDPC)", "the same change came as line 42 (held, from a computer)"],
+  ["the FinCom Bridge it was for (ZEDPC \u00b7 zed) is set to Changes only", "the FinCom Bridge it was for is set to Changes only"],
 ];
 for (const [a, b] of FIX) { const o = PcName.scrub(a); ok(o === b, "fixed words: " + J(a).slice(0, 70) + " -> " + J(o)); }
 // (b) the message's own structured names (a bridge's answer: its user fields), exactly

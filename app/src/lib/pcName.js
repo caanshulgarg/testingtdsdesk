@@ -70,7 +70,13 @@ const SAYS = [
   ["jobs.go:1194/1199/1201, keep.go:943/949, safety.go:692", RX_LEASE, (P, x, a, w) => P.leaseBy(a, w)],
   ["migration-47 (gap alert)", /( sent by )([^\n]{1,80}?)( not applied| for a company FinCom does not hold)/g, (P, x, a, h, z) => a + P.ofHost(h) + z],
   ["migration-54:406", /(the computer it was for) \([^()\n]{0,120}\)/g, (P, x, a) => a],
+  ["migration-54:409", /(the FinCom Bridge it was for) \([^()\n]{0,160}\)/g, (P, x, a) => a],
   ["migration-54:829", /(moved to its own computer key) \([^()\n]{0,120}\)/g, (P, x, a) => a],
+  ["migration-54:247, migration-140:57", /(This computer key cannot use bridge [^\s:]{1,40}: it belongs to )[^\n]{0,160}?(\. Ask the firm['’]s owner\.)/g, (P, x, a, z) => a + "another computer key" + z],
+  ["migration-54:379-382", /(the only computers? that ha(?:s|ve) it open|a computer that may post) \([^()\n]{0,400}\)/g, (P, x, a) => a],
+  ["migration-110:615", /(waits for (?:your|the) FinCom Bridge on )([^\n]{1,160}?)(?= \(not heard from since)/g, (P, x, a, h) => a + P.ofHost(h)],
+  ["migration-185:73", /(Queued: posts by itself when [^\n]{1,200}? is opened in Tally on )([^\n]{1,160}?)( with FinCom Bridge)/g, (P, x, a, h, z) => a + (/^the computer it is linked on/.test(h) ? "the computer it is linked on" : P.ofHost(h)) + z],
+  ["migration-44/196/225 (a line, from its computer)", /(\bline \d+ \([a-z_]+, from )([^()\n]{1,60})(\))/g, (P, x, a, h, z) => a + P.ofHost(h) + z],
   ["migration-221 (tell words, the whole line)", /^(Start FinCom Bridge on |Update FinCom Bridge on |Open Tally on |Reading is paused on )([^\s()]{1,63}?)(\.(?: Click Resume in the tray icon\.)?)$|^(Tally on )([^\s()]{1,63}) (runs as administrator\. Open it normally\.)$|^(Load the FinCom add-on in Tally on )([^\s()]{1,63}) (\(F1 › TDLs & Add-ons\)\.)$/g,
     (P, x, a, h, z, a2, h2, z2, a3, h3, z3) => (a || a2 || a3) + P.ofHost(h || h2 || h3) + (a ? z : " " + (z2 || z3))],
   // (Go's file errors, "open <path>: …": a path in another Windows login's profile, or on another computer's share)
@@ -181,7 +187,7 @@ const PcName = {
     if (!t) return t;
     const m = this.get(), c = extra ? undefined : m.cache.get(t); if (c !== undefined) return c;
     // (no backslash, slash, @ and none of the templates' words: nothing to look at)
-    if (!/[\\/@]|tally|windows|fincom|working for|sent by|computer|another program/i.test(t) && !(extra && extra.length)) { m.cache.set(t, t); return t; }
+    if (!/[\\/@]|tally|windows|fincom|working for|sent by|computer|another program|\bline \d|queued|belongs to/i.test(t) && !(extra && extra.length)) { m.cache.set(t, t); return t; }
     const hold = [], put = (x) => { hold.push(x); return "\uE000" + (hold.length - 1) + "\uE001"; };
     // "Tally of <login>" as the whole field (a port's own words, owntally253.go:50): only a login the firm knows, exactly
     const tof = /^Tally of (?!Windows session|another |your)(.{1,64})$/.exec(t);
@@ -202,7 +208,9 @@ const PcName = {
     const who = (x) => this.who(x);
     let rx = m.rxFull;
     if (extra && extra.length) { const add = extra.map((u) => lc(u)).filter((u) => /[\\@]/.test(u) && u.length < 120); if (add.length) rx = fullRx([...new Set(add.concat(m.full))]); }
-    if (rx) o = o.replace(rx, (x) => who(x));
+    // (a full login that goes on as a name, a capital word or "&" after it, is the start of a ledger's or a party's name,
+    // "OFFICE\Ravi Traders", "PC10\Rohit Sharma & Sons", as the cloud's held lines write them: kept)
+    if (rx) o = o.replace(rx, (x, at, all) => (all[at + x.length] === " " && /[\p{Lu}&]/u.test(all[at + x.length + 1] || "") ? x : who(x)));
     if (m.rxPath) o = o.replace(m.rxPath, (x, pre) => (pre ? pre + "\u2026" : "\\\\\u2026"));
     return o;
   },
