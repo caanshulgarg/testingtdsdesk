@@ -11,7 +11,7 @@
 //     row with Upload. A click opens that statement's lines;
 //   - Rules: today's rules (b.filter "rules"); Reconciliation: the reconciliation with Tally (BankChecks Recon).
 import { BankPage, EmptyMore } from "../screens/Bank.jsx";
-import { BankSettings } from "../parts/BankSettings.jsx";
+import { BankSettings, RulesPanel } from "../parts/BankSettings.jsx";
 import { Recon } from "../parts/BankChecks.jsx";
 import ListTable from "../parts/ListTable.jsx";
 import { NLSkel, Pill } from "./parts.jsx";
@@ -121,9 +121,9 @@ export default function NLBank() {
   const rulesOn = typeof bankTab === "function" && curStmt() && bankTab() === "rules";
   let tab = S.nlBankTab || (curStmt() ? "lines" : "stmts");
   if (tab === "lines" && rulesOn) tab = "rules";
-  if (tab === "rules" && !curStmt()) tab = "stmts";
-  // never "Rules" over anything but the rules
-  if (tab === "rules" && !rulesOn) tab = "lines";
+  // never "Rules" over anything but the rules: with a statement open, the bank page's rules (b.filter "rules"); with none,
+  // the rules list by itself (the review: Rules clicked with no statement open showed Statements)
+  if (tab === "rules" && curStmt() && !rulesOn) tab = "lines";
   const pick = (k) => () => {
     S.nlBankTab = k;
     if (k === "rules" && curStmt()) return bankTabGo("rules");
@@ -135,10 +135,10 @@ export default function NLBank() {
   // (no box of its own: the bank page's layout, parts/bank/spacious.css, lays out the page's own boxes in #app's row)
   return <>
     <nav className="nl-tabs nl-banktabs" aria-label="Bank" data-nl-bank={tab}>
-      {TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-banktab={k} aria-current={k === tab ? "page" : undefined} disabled={(k === "rules" || k === "lines") && !curStmt() && (b.stmts || []).length === 0} onClick={pick(k)}>
+      {TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-banktab={k} aria-current={k === tab ? "page" : undefined} disabled={k === "lines" ? !curStmt() && (b.stmts || []).length === 0 : k === "rules" ? !curStmt() && (b.stmts || []).length === 0 && !n.rules : false} onClick={pick(k)}>
         {w}{n[k] != null && n[k] > 0 && <span className="nl-tab-n">{n[k]}</span>}</button>)}
     </nav>
-    {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : <BankPage />}
+    {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : tab === "rules" && !curStmt() ? <div className="nl-rules-only" data-nl-rules-only=""><RulesPanel /></div> : <BankPage />}
     {/* the bank's settings (BankPage draws them on its own tabs) */}
     {tab !== "lines" && tab !== "rules" && b.showSettings && <BankSettings />}
   </>;

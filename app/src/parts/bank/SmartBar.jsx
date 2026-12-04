@@ -5,7 +5,6 @@ import "../../../../src/js/99-screen-parts.js";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import LedgerBox from "../LedgerBox.jsx";
 import { Density, ActiveChips } from "./Spacious.jsx";
-import { newLook } from "../../newlook/flag.js";
 import { CHIPS, chipCounts, chipsOn, toggleChip, setF, setRange, setSugOnly, clearAll, smartOn, selectAll, ruleStart, rulePreviewNow, ruleSave, KEYS_HELP, headChips, headClear } from "./smart.js";
 
 const DIRS = [["", "All"], ["out", "Out"], ["in", "In"]];
@@ -28,7 +27,7 @@ function RuleForm({ form }) {
 }
 
 // rows: what the table lists now (all of it, not only the lines drawn); base: the same before the chips (their counts)
-export default function SmartBar({ rows, base, grouped }) {
+export default function SmartBar({ rows, base, grouped, confirm }) {
   const b = B(), f = b.f || {}, on = chipsOn(b), n = chipCounts(b, base);
   const out = r2(rows.reduce((a, r) => a + num(r.debit), 0)), inn = r2(rows.reduce((a, r) => a + num(r.credit), 0));
   const commit = (fn) => ({ onKeyDown: (ev) => { if (ev.key === "Enter") fn(ev.target.value); }, onBlur: (ev) => fn(ev.target.value) });
@@ -75,15 +74,17 @@ export default function SmartBar({ rows, base, grouped }) {
       {filtered && !b.ruleForm && <button className="linkbtn" data-f-rule="" title="Make a rule from this filter: lines containing these words go to one ledger, now and in future statements" onClick={ruleStart}>Rule from filter</button>}
       {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Confirm all suggestions here, beside the tabs, not in a
           bar of its own at the foot */}
-      {newLook() && <ConfirmAll />}
+      {confirm && <ConfirmAll c={confirm} />}
       <Density />
     </div>
     {b.ruleForm && <RuleForm form={b.ruleForm} />}
   </div>;
 }
-function ConfirmAll() {
-  const n = tabCounts(bankRangeRows()).suggested;
-  return n > 0 ? <button type="button" className="btn small" data-nl-confirm-all="" onClick={() => bankAct("bankAcceptAll")}>Confirm all suggestions ({n})</button> : null;
+function ConfirmAll({ c }) {
+  const n = c.rows.length;
+  if (!n) return null;
+  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.limited ? "Confirm the suggested ledger of the " + n + " lines shown" : "Confirm the suggested ledger of every line that has one"}
+    onClick={() => bankAcceptRows(c.rows)}>{c.limited ? "Confirm " + n + " shown" : "Confirm all " + n + " suggestions"}</button>;
 }
 // "Group by party" lives on To review only, as before
 function tabOk() { return bankTab() === "review"; }

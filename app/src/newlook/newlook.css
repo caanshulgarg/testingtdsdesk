@@ -192,52 +192,42 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   html.nl.bk-spacious #app .bk-space .bsp-foot { white-space: nowrap; display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
   html.nl.bk-spacious #app .bk-space table.bk-table.lt > tfoot td { font-size: 12px; white-space: nowrap; }
   /* next-fix-nl-suggest (04-Dec-2026, the owner: "in new look, I can not see the suggested ledger"; his screenshot: the
-     last column cut to "Split R…"): the bank's table always as wide as its box, Particulars taking what is left. The new
-     look's menu (168 px up to 1,440 px wide, 200 px wider) leaves the table 96 to 128 px less than the classic look's
-     rail; a table with widths kept from a drag (ListTable.jsx keeps every column's width, so the table was exactly as
-     wide as the classic box) ran past the new look's box, and the actions, the voucher type, the ledger box with its
-     suggestion, its ✓ and the New tag went out of view (a sideways scroll in the box, no scroll bar on a Mac). Kept widths
-     still set every other column (a column dragged wider takes its room from Particulars); Particulars' own kept width,
-     its 300 px floor (spacious.css) and its drag handle are not used here. The classic look is as before. */
-  html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) { width: 100% !important; }
-  html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) > thead th.pt { width: auto !important; min-width: 0 !important; }
-  html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) > thead th.pt .lt-rz { display: none; }
-  /* amounts never cut ("28,00,000.…", the owner's screenshot): the money columns wide enough for crores and their mark
-     (!, ≈), the date as wide as a date; Particulars gives the room */
-  html.nl #app .bk-smart table.bk-table:not(.cards) th.dt { width: 110px; }
-  html.nl #app .bk-smart table.bk-table:not(.cards) th.n { width: 124px; }
-  html.nl #app .bk-smart table.bk-table:not(.cards) th.bal { width: 120px; }
+     last column cut to "Split R…"): the bank's table is as wide as its box (ListTable fit, screens/Bank.jsx bankFit: the
+     widths are set there, Particulars taking what is left, never under 200 px; the money columns never under what
+     ₹99,99,99,999.99 needs, even over a kept width). Here only what the widths need: Particulars has no width of its own
+     and no floor of spacious.css's 300 px (the table's widths keep it) */
+  html.nl #app .bk-smart table.bk-table.lt-fit:not(.cards) > thead th.pt { width: auto !important; min-width: 0 !important; }
   html.nl #app .bk-smart table.bk-table:not(.cards) td.n { font-variant-numeric: tabular-nums; text-align: right; }
+  /* "Posted entries older than 24 hours are in Transactions": its own cell on the totals' line, over the columns after
+     the totals (ListTable footEnd) */
+  html.nl #app .bk-smart table.bk-table.lt > tfoot td.lt-end { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+  html.nl #app .bk-smart table.bk-table.lt > tfoot td.lt-end [data-old-posted] { margin: 0 !important; }
 
   /* "too bulky" (the owner, 04-Dec-2026): the client's name is in the menu and the page's line already, not again in the
-     statement's row; the held-lines banner one line with its buttons (all of its words on hover or with focus in it);
-     the table's foot notes on one line */
+     statement's row. The banners above the lines are left as they are (no rule here hides any of their words or buttons) */
   html.nl.bk-spacious #app .bk-space .bs-head .bsp-client { display: none; }
   html.nl.bk-spacious #app .bk-space .bs-head .bk-check:empty { display: none; }
-  html.nl #app .bk-space .bsp-pre [data-bank-held] { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; padding: 4px 10px; font-size: 0; min-height: 0; }
-  html.nl #app .bk-space .bsp-pre [data-bank-held] > b { font-size: 13px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  html.nl #app .bk-space .bsp-pre [data-bank-held] > .row { font-size: 13px; flex: none; margin-top: 0 !important; flex-wrap: nowrap !important; }
-  html.nl #app .bk-space .bsp-pre [data-bank-held] > .row .btn { height: 24px; min-height: 0; }
-  html.nl #app .bk-space .bsp-pre [data-bank-held]:is(:hover, :focus-within) { flex-wrap: wrap; font-size: 13px; }
-  html.nl #app .bk-space .bsp-pre [data-bank-held]:is(:hover, :focus-within) > b { white-space: normal; }
-  /* "Posted entries older than 24 hours are in Transactions": on the totals' line, over its empty cells right of Balance
-     (the first cell, Date and Particulars, has no room for it) */
-  html.nl.bk-spacious #app .bk-space table.bk-table.lt.lt:not(.cards) > tfoot td.lt-count { z-index: 4 !important; overflow: visible !important; }
-  html.nl.bk-spacious #app .bk-space .bsp-foot [data-old-posted] { position: absolute; left: calc(100% + 376px); top: 50%; transform: translateY(-50%); margin: 0 !important;
-    white-space: nowrap; font-size: 12px; }
-  /* the lines' tabs, the search, the filters and Confirm all suggestions on one row; the quick chips give way */
-  html.nl.bk-spacious #app .bk-space .bs-line { flex-wrap: nowrap; }
-  html.nl.bk-spacious #app .bk-space .bs-search { width: auto; flex: 0 1 170px; min-width: 90px; }
-  html.nl.bk-spacious #app .bk-space .bs-line > .bs-chips { min-width: 0; }
-  html.nl.bk-spacious #app .bk-space .bs-bar { min-width: 0; flex: 1 1 0; }
+  /* the ledger's "Change" never cut (the ledger's name gives way) */
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-ledline .linkbtn { flex: none; white-space: nowrap; }
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-id > .bk-ledline { display: flex; align-items: baseline; min-width: 96px; }
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-ledline > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Confirm … suggestions beside the lines' filters; the row wraps to a second line when it must (never a sideways
+     scroll of the page) */
   html.nl #app .bk-space .bs-line [data-nl-confirm-all] { flex: none; white-space: nowrap; }
+  /* the quick chips keep room for two or three of them (they scroll sideways in their own box beyond that) */
+  html.nl.bk-spacious #app .bk-space .bs-line > .bs-chips { min-width: 150px; }
+}
 
-  /* the Rules tab shows the rules only: not the statement's row, its banners, the lines' tabs or "Back to the statement"
-     (the Lines to review tab is the way back) */
-  html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bs-head,
-  html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bsp-pre,
-  html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bk-bar:has([data-bank-rules-back]),
-  html.nl #app:has(nav[data-nl-bank="rules"]) .sbar-band { display: none; }
+/* the Rules tab shows the rules only, at every width: not the statement's row, its banners, the lines' tabs or "Back to
+   the statement" (the Lines to review tab is the way back) */
+html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bs-head,
+html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bsp-pre,
+html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bk-bar:has([data-bank-rules-back]),
+html.nl #app:has(nav[data-nl-bank="rules"]) .sbar-band { display: none; }
+/* a phone: Confirm … suggestions stays in reach above the bottom menu, wherever the list is scrolled */
+@media (max-width: 600px) {
+  html.nl #app .bk-space .bs-line [data-nl-confirm-all] { position: fixed; z-index: 45; right: 12px; bottom: calc(var(--nl-phone-foot, 76px) + env(safe-area-inset-bottom, 0px)); min-height: 44px;
+    box-shadow: 0 2px 10px rgb(0 0 0 / .18); background: var(--surface, var(--sheet)); }
 }
 
 /* ---- a phone */

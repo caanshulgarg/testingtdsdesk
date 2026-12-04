@@ -25,7 +25,7 @@ import { Drawer, Density, ActiveChips, useSpacious, rowOpen, dismissing, drawerG
 import { BankSettings, RulesPanel } from "../parts/BankSettings.jsx";
 import { PostReport, ReviewCheck, FixBanner, BankBalance, Recon, Gone, DupFind, BankFocus } from "../parts/BankChecks.jsx";
 import { ColFunnel } from "../parts/ColHead.jsx";
-import ListTable from "../parts/ListTable.jsx";
+import ListTable, { resetFitWidths } from "../parts/ListTable.jsx";
 import OldPosted from "../parts/OldPosted.jsx";
 import Loading from "../parts/Loading.jsx";
 import LedgerBox from "../parts/LedgerBox.jsx";
@@ -245,9 +245,16 @@ function FootNote({ b, all }) {
     <b>{n + " " + (n === 1 ? "entry" : "entries")}</b>{listed(b) !== n ? " of " + listed(b) : ""}
     <span className="bsp-oc-f"> · Opening <b>{st.opening !== undefined ? money(st.opening) : "—"}</b> · Closing <b>{st.closing !== undefined ? money(st.closing) : "—"}</b></span>
     {pickable.length > 0 && <> · <button className="linkbtn" data-f-selall="" onClick={() => selectAll(pickable, !allPicked)}>{allPicked ? "Untick all" : "Select all " + pickable.length}</button></>}
-    <OldPosted kind="bank" foot />
+    {!newLook() && <OldPosted kind="bank" foot />}
   </span>;
 }
+
+// the new look (next-fix-nl-suggest): the table as wide as its box, Particulars taking what is left and never under 200 px
+// (160 under 1,366 px wide); each column [width, never under]: the money columns wide enough for ₹99,99,99,999.99 and
+// a line's mark, even over a kept width; the new look's own drags are kept apart from the classic look's (ListTable fit)
+const BANK_FIT = { pick: [30, 30], date: [110, 96], wd: [136, 136], dep: [136, 136], bal: [136, 136], st: [102, 84], led: [200, 184], vt: [92, 80], ac: [104, 104] };
+export const BANK_FIT_KEY = "bank:nl";
+const bankFit = () => ({ flex: "narr", key: BANK_FIT_KEY, floor: window.innerWidth >= 1366 ? 200 : 160, cols: BANK_FIT });
 
 function Table({ tab, all }) {
   const b = B(), total = all.length, grid = useRef(null);
@@ -270,7 +277,7 @@ function Table({ tab, all }) {
   // a long statement: more lines load as the end comes into view (the scroll listener in src/js/23 finds this button)
   const more = <div className="bk-more"><button className="btn small" data-act="bankMore" onClick={() => bankAct("bankMore")}>Show {Math.min(100, total - Math.min(total, b.limit))} more ({total - Math.min(total, b.limit)} left)</button></div>;
   return <div className="bs-grid" ref={grid} tabIndex={0} data-bank-grid="" aria-label="Bank statement lines: arrow keys move, Enter sets the ledger" onKeyDown={(ev) => kbKey(ev, grid.current)}>
-    <ListTable name="bank" className="bk-table gf-off" keepHead resize freeze={2} cols={bankCols(b, all, nSel)} rows={all} rowKey={(r) => r.id} selected={b.sel} unit={["entry", "entries"]} of={listed(b)} limit={b.limit} more={more} footNote={<FootNote b={b} all={all} />}
+    <ListTable name="bank" className="bk-table gf-off" keepHead resize freeze={2} fit={newLook() ? bankFit() : undefined} footEnd={newLook() ? <OldPosted kind="bank" foot /> : undefined} cols={bankCols(b, all, nSel)} rows={all} rowKey={(r) => r.id} selected={b.sel} unit={["entry", "entries"]} of={listed(b)} limit={b.limit} more={more} footNote={<FootNote b={b} all={all} />}
       after={(r) => (b.splitOpen === r.id && ["attention", "suggested", "ready"].includes(r.state) ? <SplitEditor r={r} /> : null)}
       rowProps={(r) => ({ className: "st-" + r.state + (b.sel.has(r.id) ? " picked" : "") + (b.kbRow === r.id ? " kb-on" : "") + (b.drawer === r.id ? " dr-on" : ""), "data-rid": r.id,
         onClick: (ev) => rowOpen(ev, r.id) })}
@@ -392,7 +399,8 @@ function MoreMenu({ tc }) {
   return (
     <details className="bk-menu"><summary className="btn small">More</summary><div className="bk-menu-list">
       {newLook() && <><button data-bank-save="" onClick={(ev) => { shut(ev); saveNow(); }}>Save now<small>The statement's changes are also kept by themselves</small></button>
-        <button data-bank-settings="" onClick={(ev) => { shut(ev); bankAct("bankSettings"); }}>Bank settings</button></>}
+        <button data-bank-settings="" onClick={(ev) => { shut(ev); bankAct("bankSettings"); }}>Bank settings</button>
+        <button data-bank-colreset="" onClick={(ev) => { shut(ev); resetFitWidths(BANK_FIT_KEY); }}>Reset column widths<small>The table's columns as they first were</small></button></>}
       {live() ? <>
         <M act="reconRun" title="Reconcile with Tally">Every statement line against the bank ledger in Tally: what to post, what to delete</M>
         <M act="bankBalCheck" title="Check the balance with Tally">Tally’s bank balance against the statement’s closing</M>
@@ -440,6 +448,15 @@ function saveNow() {
   saveBank({ rows: true, hist: true, stmts: true });
   if (typeof cloudSoon === "function") setTimeout(cloudSoon, 950);
   toast(typeof Cloud === "object" && Cloud.on() ? "Saved on this computer; sending to the firm account." : "Saved on this computer.");
+}
+
+// the new look's Confirm button beside the tabs and filters (next-fix-nl-suggest review M1): the lines shown when a filter,
+// search or dates limit them (the column filters too), else every suggestion of the statement; it counts exactly what it
+// confirms (src/js/23 bankConfirmable)
+function confirmOf(b, shown, fOn) {
+  const limited = !!fOn || !!String(b.q || "").trim() || (typeof bankRangeOn === "function" && !!bankRangeOn());
+  const bsh = fOn ? listShownSet("bank") : null;
+  return { limited, rows: bankConfirmable(limited ? shown.filter((r) => !bsh || bsh.has(r.id)) : null) };
 }
 
 export function BankPage() {
@@ -561,7 +578,7 @@ export function BankPage() {
         {b.offerRule && <div className="bk-found" style={{ borderColor: "var(--ledger)" }}><b>Keep this as a rule?</b> Every future line containing “{b.offerRule.text}” would go to <b>{b.offerRule.ledger}</b> by itself.{" "}
           <button className="btn small primary" onClick={() => bankAct("ruleFromBulk")}>Yes, make the rule</button><button className="linkbtn" onClick={() => bankAct("ruleNoThanks")}>No thanks</button></div>}
       </div>
-      {tab !== "rules" && <SmartBar rows={shown} base={view} grouped={b.grouped} />}
+      {tab !== "rules" && <SmartBar rows={shown} base={view} grouped={b.grouped} confirm={newLook() && tab === "review" ? confirmOf(b, shown, fOn) : null} />}
       {b.q.trim() && tab !== "rules" && <Found key={b.q} shown={shown} />}
       {tab !== "rules" && <AutoFilter kind="bank" all={b.rows} />}
       {tab === "rules" ? <RulesPanel /> : lines ? <Table tab={tab} all={shown} /> : <Groups />}
@@ -600,6 +617,8 @@ export function BankBar() {
   if (!b || b.loading || !curStmt()) return null;
   bankSelected();
   const tc = tabCounts(bankRangeRows()), nsel = b.sel.size;
+  // the lines Confirm all suggestions confirms, counted alike (src/js/23 bankConfirmable)
+  const nConf = bankConfirmable().length;
   // review of 02-Oct-2026: with no Tally ledger chosen for this bank account nothing can be posted, and nothing can be
   // said about which lines are in Tally ("184 no longer in Tally · post them again" was shown for lines of an account
   // with no ledger): posting waits, said in one line with the way to choose it
@@ -632,7 +651,7 @@ export function BankBar() {
       {tc.gone > 0 && !noLed && <span className="bk-stat" data-bank-gone=""><b>{tc.gone}</b> no longer in Tally <button className="linkbtn" onClick={() => bankRepostGone()}>post them again</button></span>}
       {noLed && <span className="bk-stat bad" data-bank-noledger="">{whyLed + " "}<button className="linkbtn" onClick={chooseLed}>{/guessed/.test(whyLed) ? "Confirm the ledger" : "Choose the ledger"}</button></span>}</>;
     right = <>
-      {tc.suggested > 0 && !newLook() && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>Confirm all suggestions ({tc.suggested})</button>}
+      {nConf > 0 && !newLook() && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>Confirm all suggestions ({nConf})</button>}
       {canPostTally(CO()) && postThroughWords(CO()) && <span className="note" data-post-through="">{postThroughWords(CO())}</span>}
       {/* Post to Tally / Create Tally file: in the page's header line (spacious layout, 01-Nov-2026) */}
     </>;

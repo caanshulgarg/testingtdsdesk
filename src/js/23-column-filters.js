@@ -672,6 +672,19 @@ function bankRowAct(a, id){
   }
 }
 // the React bank screen (app/src/screens/Bank.jsx)
+// "Confirm all suggestions": the lines a press confirms, so its label counts exactly those (next-fix-nl-suggest review M1:
+// the label counted the dates shown and every suggestion, the press took every line of the statement whose ledger Tally
+// has). Suggested lines whose ledger Tally has (a NEW ledger's line is never one), of the rows given (the lines shown) or
+// of the statement's dates shown (bankRangeRows)
+function bankConfirmable(rows){ return (rows || bankRangeRows()).filter(r => r.state === "suggested" && exactLedger(r.ledger)); }
+function bankAcceptRows(rows){
+  const b = B();
+  if (!rows || !rows.length) return;
+  b.undo = {what: "accept", label: "suggestions", n: rows.length, others: 0, snaps: rows.map(rowSnapshot), ruleKeys: [], oldRules: []};
+  rows.forEach(r => { r.ledger = exactLedger(r.ledger); r.state = "ready"; b.sticky.add(r.id); });
+  b.undo.histPrev = learnRows(rows, "accepted");
+  saveBank({rows: true}); render();
+}
 function bankTabGo(k){ const b = B(); b.focus = null; b.filter = k; b.limit = 100; b.sticky.clear(); b.sel.clear(); render(); }
 function bankSetGrouped(on){ const b = B(); b.grouped = on; b.limit = 100; b.sel.clear(); render(); }
 // a line's ledger, typed or picked; returns false when it is not a Tally ledger (the box goes back to the line's ledger)
@@ -863,14 +876,7 @@ function bankClick(t){
     }
     case "bankSync": closeMenus(); ensureTallyCompany(CO(b.cid)).then(n => { if (n) bankAutoSync(true).then(() => toast("Refreshed from Tally.")); }); return true;
     case "bankClaude": closeMenus(); askClaudeForLedgers(); return true;
-    case "bankAcceptAll": {
-      const rows = b.rows.filter(r => r.state === "suggested" && exactLedger(r.ledger));
-      if (!rows.length) return true;
-      b.undo = {what: "accept", label: "suggestions", n: rows.length, others: 0, snaps: rows.map(rowSnapshot), ruleKeys: [], oldRules: []};
-      rows.forEach(r => { r.ledger = exactLedger(r.ledger); r.state = "ready"; b.sticky.add(r.id); });
-      b.undo.histPrev = learnRows(rows, "accepted");
-      saveBank({rows: true}); render(); return true;
-    }
+    case "bankAcceptAll": bankAcceptRows(bankConfirmable()); return true;
     case "bankUndo": undoBank(); render(); return true;
     case "bankUndoOk": b.undo = null; bankLightRefresh(); return true;
     case "bankForget": forgetUndoRule(); b.undo = null; toast("Applied, but not remembered for next time."); bankLightRefresh(); return true;
