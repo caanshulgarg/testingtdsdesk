@@ -242,7 +242,9 @@ const PcName = {
     // Tally's own words first put aside (never changed), then the table's sentences in fixed words, then the firm's own
     // names, each matched exactly as a whole token, longest first
     let o = t.replace(RX_TALLY, put).replace(RX_QUOTE, put);
-    for (const [, rx, say, keep] of SAYS) { rx.lastIndex = 0; o = o.replace(rx, (...a) => { if (keep) return put(a[0]); const r = say(this, ...a.slice(0, -2)); return r === a[0] ? r : put(r); }); }
+    // (a posting's words, /jobs: only the posting's own sentences, the lease and the cloud's posting templates)
+    const job = lite && !held;
+    for (const [where, rx, say, keep] of SAYS) { if (job && !keep && !RX_JOBSAYS.test(where)) continue; rx.lastIndex = 0; o = o.replace(rx, (...a) => { if (keep) return put(a[0]); const r = say(this, ...a.slice(0, -2)); return r === a[0] ? r : put(r); }); }
     // (fix round 2 of check round 1, finding 1: the cloud's held reasons and a posting's words are the cloud's own templates
     // around ledgers', parties' and vouchers' names: only the table's sentences, never the exact names over the whole text;
     // a held reason's raw error, "Could not be brought in (error): …", is the one place a bridge's or the database's own
@@ -293,6 +295,7 @@ const JOBS = /^\/(jobs|post|unpost|import)\b/;
 // (the words a sentence of the table carries; any other text has nothing to look at)
 const FAST = /[\\/@]|tally|windows|fincom|working for|sent by|computer|another program|\bline \d|queued|belongs to|paused on|started on|moved to|held: |still waiting/i;
 // a held reason's raw error (migration-196:1463, migration-196:604): the bridge's or the database's own words
+const RX_JOBSAYS = /^(jobs\.go|migration-(174|54|110|185))/;
 const RX_ERRTAIL = /(Could not be brought in \(error\): |a try to apply it by itself met an error: )([^\n]*)/g;
 const USERS = ["user", "windowsUser", "heldUser", "owner", "who"];
 const SENT = /^(say|fix|text|words|error|message|why|tallyWhy|tallyConnectSay|recorderWaitWords|detail|hint|note)$/;

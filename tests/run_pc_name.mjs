@@ -263,6 +263,8 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
   const jb = [];
   for (const path of ["/jobs", "/import?company=x"]) JB.forEach((x) => { const o = P.scrub(x, path); if (o !== x) jb.push([path, x, o]); });
   ok(!jb.length, "finding 1: a posting's message (/jobs) and a pre-1.12 bridge's /import words: byte for byte" + (jb.length ? ": " + J(jb) : ""));
+  const jo = ["Goods sent by Ravi Traders not applied to bill 45", "Open Tally on Monday.", "Bank charges; working for Ravi Traders, Windows session 2"].map((x) => [x, P.scrub(x, "/jobs")]).filter(([a, b]) => a !== b);
+  ok(!jo.length, "finding 1: a posting's words only meet the posting's own templates (the lease, the cloud's posting sentences)" + (jo.length ? ": " + J(jo) : ""));
   const imp = P.deep({ ok: true, results: [{ ok: false, message: "Could not post: Ledger OFFICE\\ravi expenses does not exist" }, { ok: false, message: "OFFICE\\ravi expenses" }] }, 0, "/import");
   ok(imp.results[0].message === "Could not post: Ledger OFFICE\\ravi expenses does not exist" && imp.results[1].message === "OFFICE\\ravi expenses", "finding 1: a /import answer's results[].message kept: " + J(imp.results.map((r) => r.message)));
   const DEF = ["Tally\\Accounts receivable: that name is another ledger's in FinCom; the name stays", "no live ledger Tally\\Accounts with that Tally GUID", "Ledger Tally\\Accounts dept does not exist", "Narration: Accounts\\Rent."];
@@ -276,7 +278,7 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
     ["Moved to QXNEW \u00b7 QXNEW\\zed (the same Windows user, the same computer): the bridge it was for can no longer post", /QXNEW|zed/],
     ["Still waiting after 6 hours (since 04-Dec-2026 10:00 IST) for QXNEW \u00b7 QXNEW\\zed, which started it. Open ZZ CO in Tally there.", /QXNEW|zed/],
     ["The FVU could not be started for QXNEW\\zed: access denied", /QXNEW|zed/], ["Reading is paused on QXNEW.", /QXNEW/]];
-  for (const path of ["/jobs", undefined]) for (const [x, rx] of PS) { const o = P.scrub(x, path); ok(!rx.test(o) && o.length > 20, "low 5/6/9: the cloud's or the bridge's sentence naming a computer (" + (path || "any") + "): " + J(o)); }
+  for (const path of ["/jobs", undefined]) for (const [x, rx] of (path ? PS.slice(0, 4) : PS)) { const o = P.scrub(x, path); ok(!rx.test(o) && o.length > 20, "low 5/6/9: the cloud's or the bridge's sentence naming a computer (" + (path || "any") + "): " + J(o)); }
   // finding 2: this person's own profile folder named user.DOMAIN / user.COMPUTER is theirs: kept; another login's is not
   const own = "open C:\\Users\\anshul.OFFICE\\Downloads\\bank.xlsx: The process cannot access the file";
   ok(P.scrub(own) === own && P.scrub(own, "held") === own, "finding 2: the person's own profile folder (anshul.OFFICE) kept: " + P.scrub(own));
