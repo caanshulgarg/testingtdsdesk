@@ -16,6 +16,16 @@ local-network-access: denied). Run on the React build: TDSDESK_SITE=../app/dist-
    3. permission granted and zara's bridge answers: step 1 done, as before;
    4. FinCom Bridge truly not running / not installed (permission granted, nothing answers, no bridge heard): today's step
       1 with Download FinCom Bridge.
+ Review of round 0 (each written before its fix):
+   K1 (H1, L1) a bridge kept from before sign-out (Bridge.forget, for this FinCom user): words only, honest ("last connected
+      from this browser on <date>. FinCom's cloud hears it: Tally open · <company> ... to confirm it is yours"); never
+      Connected, Open, "Tally ready", a port, or the "own" rank that chooses where postings go;
+   K2 (H2) kept, the browser may look and finds nothing: the record means nothing, one state on the screen;
+   K3 (L2) kept, every bridge silent 30 minutes: one cause, one action (no Download, no "stopped answering" beside it);
+   K4 (M3) a kept record of another FinCom user, or the device's old record alone: nothing; bridgeOff clears it;
+   H3  Bridge.call /fvu /unpost /ledgers /readtest /cloudlink and the reading test: the browser's leave in plain words,
+      with Show me how; M1 Allow with no box from the browser: the steps by hand, one look at a time; M2 the optional
+      line says what will not work; L3 no browser-specific click path.
 Both looks, 1366 and 1500 wide. SHOTS=<dir> saves screenshots as <dir>/<SHOT_TAG>-<look>-<width>-<scene>.png."""
 import os, re, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -98,9 +108,14 @@ def run(br, look, width):
         LOOP["pings"] = pings or {}; LOOP["asked"].clear()
         # paired: this browser's key for zara's bridge; remembered: zara's bridge found here before (no key); signedout: the
         # key forgotten at sign-out (bridge 2.5.16), its bridge id and address kept
-        E("""(paired) => { try { localStorage.removeItem('tdsdesk:bridge'); } catch (e) {}
-          const c = {paired: {key: 'made-up-browser-key', bridgeId: 'go-7', url: 'http://127.0.0.1:9101'}, signedout: {key: '', bridgeId: 'go-7', url: 'http://127.0.0.1:9101'}}[paired];
+        # kept: signed out of FinCom here (bridge 2.5.16 forgot the key), Bridge.forget kept which bridge it was for this
+        # FinCom user; keptother: kept for another FinCom user; signedout: only the device's old record (no kept record)
+        E("""(paired) => { try { localStorage.removeItem('tdsdesk:bridge'); localStorage.removeItem(LocalOwner.P + 'keptbridge'); } catch (e) {}
+          const so = {key: '', bridgeId: 'go-7', url: 'http://127.0.0.1:9101'};
+          const c = {paired: {key: 'made-up-browser-key', bridgeId: 'go-7', url: 'http://127.0.0.1:9101'}, signedout: so, kept: so, keptother: so}[paired];
           Bridge.setCfg(c || {key: '', bridgeId: '', url: 'http://127.0.0.1:9100'});
+          const uid = LocalOwner.sessUid() || LocalOwner.cur().uid || '';
+          if (paired === 'kept' || paired === 'keptother') localStorage.setItem(LocalOwner.P + 'keptbridge', JSON.stringify({id: 'go-7', url: 'http://127.0.0.1:9101', at: '2026-12-03T10:15:00.000Z', uid: paired === 'kept' ? uid : 'made-up-other-user'}));
           if (paired === 'remembered') localStorage.setItem(LocalOwner.P + 'ownbridge', JSON.stringify({id: 'go-7', port: 9101, user: 'SRV9\\zara'}));
           Bridge.st = {state: 'off', sessions: [], open: [], at: Date.now(), error: ''}; }""", paired)
         E("() => { const L = FCTallySimple.LOCALB; Object.assign(L, {list: null, busy: false, at: 0, ports: '', sig: '', n: 1, perm: undefined}); FCTallySimple.rescanLocal(); }")
@@ -125,12 +140,16 @@ def run(br, look, width):
         ok(dl_shown() == 0, "1 " + how + ". no Download FinCom Bridge (%d)" % dl_shown())
         ok(len(SENT.findall(b)) <= 1, "1 " + how + ". the permission sentence at most once (%d)" % len(SENT.findall(b)))
         q = "#app [data-tsm-allow-opt]"
-        ok(n(q) == 1 and "For faster updates" in txt(q) and n(q + " [data-tsm-allow-how]") == 1, "1 " + how + ". one optional line with Show me how (%s)" % txt(q))
+        ok(n(q) == 1 and n(q + " [data-tsm-allow-how]") == 1, "1 " + how + ". one optional line with Show me how (%s)" % txt(q))
+        # M2: what does not work until then, plainly
+        ok(all(w in txt(q) for w in ("a few Tally actions from this browser will not work", "removing an entry from Tally", "the FVU check", "reading ledgers straight from Tally")), "M2 " + how + ". the line says what will not work (%s)" % txt(q))
         ok(n(q + " [data-tsm-allow-steps] li") == 0, "1 " + how + ". the how is folded until asked")
         if n(q + " [data-tsm-allow-how]"):
             pg.click(q + " [data-tsm-allow-how]"); pg.wait_for_timeout(300)
             lis = E("(s) => [...document.querySelectorAll(s)].map((e) => e.textContent)", q + " [data-tsm-allow-steps] li")
             ok(len(lis) == 3 and any("Site settings" in x for x in lis) and any(re.search("Apps on device|Local network access", x) for x in lis), "1 " + how + ". Show me how: 3 numbered steps with Chrome's words (%s)" % lis)
+            # L3: no browser-specific click path without a source; the name differs by version
+            ok(not any("Permissions for this site" in x or "Edge" in x for x in lis) and any("the name differs by browser version" in x for x in lis), "L3 " + how + ". generic words (%s)" % lis)
         ok(n("#app [data-nl-tally-status]") == 0 or attr("#app [data-nl-tally-status]", "data-nl-tally-status") == "ok", "1 " + how + ". the new look's status line: connected")
         h = E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders'); const r = tallyHereNow(co); return [r.code, r.level, r.label]; }")
         ok(h[0] == "ready" and h[1] == "ok", "1 " + how + ". the client's Tally sign: ready, never 'Bridge stopped' (%s)" % h)
@@ -139,10 +158,89 @@ def run(br, look, width):
         shot("1-" + how + "-blocked")
 
 
-    for how in ("paired", "remembered", "signedout"):
+    def kept_words(devs):
+        b = body()
+        nowt = txt(G + " [data-tsm-now]")
+        ok(attr("#app [data-tally-simple]", "data-tsm-own") != "ok" and txt("#app [data-tsm-top-title]") != "Connected to Tally", "H1. a kept bridge is never shown as connected (%s, %s)" % (attr("#app [data-tally-simple]", "data-tsm-own"), txt("#app [data-tsm-top-title]")))
+        ok("TallyPrime on port" not in txt("#app [data-tsm-top-sub]"), "H1. no port of a bridge not proven this login's (%s)" % txt("#app [data-tsm-top-sub]"))
+        ok(attr(G, "data-tsm-hook") == "blocked" and "FinCom Bridge on this computer was last connected from this browser on 03-Dec-2026" in nowt
+           and "FinCom’s cloud hears it: Tally open · " + ZCO in nowt and "to confirm it is yours" in nowt, "H1. step 1 says honestly what it is (%s)" % nowt[:400])
+        ok(len(SENT.findall(b)) == 1, "H1. the permission sentence once (%d)" % len(SENT.findall(b)))
+        ok(dl_shown() == 0, "H1. no Download (%d)" % dl_shown())
+        ok(E("() => FCOwn.has('" + ZCO + "')") is False, "H1. the company is not 'Open' in this login's Tally")
+        rows = E("() => [...document.querySelectorAll('#app [data-tpt-intally]')].map((e) => e.getAttribute('data-tpt-intally'))")
+        ok("open" not in rows, "H1. no row says Open (%s)" % rows)
+        h = E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders'); const r = tallyHereNow(co); return [r.code, r.level, r.label]; }")
+        ok(h[0] != "ready" and h[1] != "ok" and h[2] == "Tally not confirmed", "H1. the client's Tally sign is never 'Tally ready' (%s)" % h)
+        ic = E("() => FCOwn.icon()")
+        ok(ic["word"] != "Connected", "H1. the top bar's icon is not Connected (%s)" % ic)
+        # L1: no "own" rank for posting, nothing changes which bridge is chosen
+        own = E("() => { const b = globalThis.tallyOwnBridge(); return b ? b.how + ':' + b.id : ''; }")
+        sv = E("() => { const r = tallyServe('" + ZCO + "'); return r ? [r.how, r.id, r.dev.id] : null; }")
+        sv0 = E("() => { const c = Bridge.cfg(), k = localStorage.getItem(LocalOwner.P + 'keptbridge'); Bridge.setCfg({bridgeId: ''}); localStorage.removeItem(LocalOwner.P + 'keptbridge');"
+                " const r = tallyServe('" + ZCO + "'); Bridge.setCfg(c); localStorage.setItem(LocalOwner.P + 'keptbridge', k); return r ? [r.how, r.id, r.dev.id] : null; }")
+        ok(own == "" and sv and sv[0] != "own" and sv == sv0, "L1. a kept bridge is never this browser's own for posting (own=%r serve=%s without=%s)" % (own, sv, sv0))
+        shot("k1-kept-blocked")
+    def h3():
+        print("== H3. features that need 127.0.0.1, the browser not let in")
+        for path in ("/fvu", "/unpost", "/ledgers", "/readtest", "/cloudlink"):
+            m = E("(p) => Bridge.call(p, p === '/readtest' || p === '/ledgers' ? null : {}, 4000).then(() => ['answered', ''], (e) => [e && e.code, e && e.message])", path)
+            ok(m[0] == "bridge_blocked" and m[1].startswith("This browser may not reach FinCom Bridge yet.") and "127.0.0.1" not in m[1] and "not running" not in m[1] and PC not in m[1], "H3. Bridge.call %s: the browser's leave, plainly (%s)" % (path, m))
+        E("() => { window.__toasts = []; const t0 = window.toast; window.__t0 = t0; window.toast = (m, o) => { window.__toasts.push(String(m)); try { return t0(m, o); } catch (e) {} }; }")
+        E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders'); S.coId = co.id; doAct('bridgeReadTest'); }")
+        pg.wait_for_timeout(1200)
+        t = E("() => [window.__toasts.slice(-1)[0] || '', (S.readTest || {}).error || '']")
+        ok(t[0].startswith("This browser may not reach FinCom Bridge yet.") and "Open a company in Tally first" not in t[0], "H3. the reading test says why (%s)" % t)
+        E("() => { window.toast('Could not run the FVU: ' + Bridge.BLOCKED); }"); pg.wait_for_timeout(300)
+        acts = E("() => [...document.querySelectorAll('#toast [data-toast-act]')].map((e) => e.textContent)")
+        ok("Show me how" in acts and "127.0.0.1" not in txt("#toast"), "H3. the message has Show me how (%s | %s)" % (acts, txt("#toast")[:200]))
+        if "Show me how" in acts:
+            pg.click("#toast [data-toast-act='Show me how']"); pg.wait_for_timeout(1500)
+            ok(n("#app [data-tsm-allow-opt] [data-tsm-allow-steps] li") == 3 or n("#app [data-tsm-allow=card]") == 1, "H3. Show me how opens the same steps (%d)" % n("#app [data-tsm-allow-steps] li"))
+        E("() => { window.toast = window.__t0; S.coId = null; S.view = 'home'; }")
+    for how in ("paired", "remembered"):
       print("== 1. %s before, local reach blocked, the cloud heard this browser's bridge with Tally open" % how)
       scene(devs, "denied", how)
       one(how)
+      if how == "paired" and look == "new" and width == 1366: h3()
+
+    print("== K1. kept from before sign-out (this FinCom user), local reach blocked, the cloud heard it with Tally open (H1, L1)")
+    scene(devs, "denied", "kept")
+    kept_words(devs)
+    print("== K2. kept, permission granted, nothing answers on 127.0.0.1, the cloud heard it 30 s ago (H2)")
+    scene(devs, "granted", "kept")
+    b = body()
+    ok(not E("() => !!FCOwn.state().kept") and "last connected from this browser" not in b, "K2. the kept record means nothing when the browser can look (%s)" % E("() => JSON.stringify(FCOwn.state().kept || null)"))
+    h = E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders'); const r = tallyHereNow(co); return [r.code, r.level, r.label]; }")
+    ok(h[0] != "ready" and h[2] == "Tally not on this computer", "K2. the client's sign agrees with the page: not on this computer (%s)" % h)
+    ok("Done · connected" not in b and "Connected to Tally" not in b, "K2. never two contradicting states on one screen (%s)" % b[:300])
+    ok(attr(G, "data-tsm-guide") == "1" and dl_shown() >= 1, "K2. step 1 with Download, as before the branch (%s, %d)" % (attr(G, "data-tsm-guide"), dl_shown()))
+    print("== K3. kept, local reach blocked, every bridge of the firm silent 30 minutes (L2)")
+    stale = [zara_dev(), hari_dev(), lina_dev()]
+    for d in stale:
+        d["last_seen"] = "ago:30"; d["info"]["beat"]["at"] = "ago:30"
+        for bb in d["info"]["bridges"].values(): bb["at"] = "ago:30"
+    scene(stale, "denied", "kept")
+    b = body()
+    ok(dl_shown() == 0, "K3. no Download (%d)" % dl_shown())
+    ok(n("#app [data-tsm-top-stopped]") == 0 and "stopped answering" not in b, "K3. one cause: no 'stopped answering' beside step 1 (%s)" % txt("#app [data-tsm-top-title]"))
+    ok("has not heard from it since" in txt(G + " [data-tsm-now]") and n(G + " [data-tsm-allow=card]") == 1, "K3. step 1 says it, with the one action (%s)" % txt(G + " [data-tsm-now]")[:300])
+    shot("k3-kept-stale")
+    print("== K4. a kept record of another FinCom user, and the device's old record alone: nothing kept (M3)")
+    for how in ("keptother", "signedout"):
+        scene(devs, "denied", how)
+        ok(not E("() => !!FCOwn.state().kept") and "last connected from this browser" not in body() and attr(G, "data-tsm-hook") == "blocked", "M3 %s. not this user's kept bridge (%s)" % (how, txt(G + " [data-tsm-now]")[:200]))
+    if look == "new" and width == 1366:
+        r = E("""async () => { localStorage.removeItem(LocalOwner.P + 'keptbridge');
+          const c0 = Bridge.call; Bridge.call = () => Promise.resolve({ok: true});
+          Bridge.setCfg({key: 'made-up-browser-key', bridgeId: 'go-7', url: 'http://127.0.0.1:9101'}); Bridge.forget();
+          await new Promise((r) => setTimeout(r, 300)); Bridge.call = c0;
+          const k = JSON.parse(localStorage.getItem(LocalOwner.P + 'keptbridge') || 'null'), key = Bridge.cfg().key;
+          doAct('bridgeOff'); await new Promise((r) => setTimeout(r, 100));
+          return [k, key, localStorage.getItem(LocalOwner.P + 'keptbridge'), LocalOwner.sessUid() || LocalOwner.cur().uid || '', LocalOwner.firmKey(LocalOwner.P + 'keptbridge')]; }""")
+        ok(r[0] and r[0].get("id") == "go-7" and r[0].get("uid", None) == r[3] and r[1] == "", "M3. sign-out keeps which bridge it was for this FinCom user, the key goes (%s)" % r)
+        ok(r[2] is None, "M3. Settings › Turn off the bridge clears it (%s)" % r[2])
+        ok(r[4] is True, "M3. a firm key: put aside with this person's copy when another person signs in here")
 
     print("== 2. never paired here, permission denied, the cloud hears the firm's bridges")
     scene(devs, "denied", "")
@@ -169,6 +267,15 @@ def run(br, look, width):
     LOOP["asked"].clear()
     if n(G + " [data-tsm-go=allow]"): pg.click(G + " [data-tsm-go=allow]"); pg.wait_for_timeout(1500)
     ok(any("/ping" in u for u in LOOP["asked"]), "2b. Allow sent a request to 127.0.0.1, which brings up the browser's own question (%d)" % len(LOOP["asked"]))
+    # M1: the browser showed no box (still "prompt" 1.5 s later): the steps by hand; the button waits while it looks
+    pg.wait_for_timeout(1500)
+    lis = E("() => [...document.querySelectorAll('#app [data-tsm-guide] [data-tsm-allow=card] [data-tsm-allow-steps] li')].map((e) => e.textContent)")
+    ok(len(lis) >= 4 and "Site settings" in " ".join(lis), "M1. no box shown: the steps to allow it by hand (%s)" % lis)
+    E("() => { FCTallySimple.LOCALB.busy = true; render(); }"); pg.wait_for_timeout(400)
+    ok(attr(G + " [data-tsm-go=allow]", "disabled") is not None, "M1. Allow waits while a look is busy")
+    LOOP["asked"].clear(); E("() => { const b = document.querySelector('#app [data-tsm-guide] [data-tsm-go=allow]'); if (b) b.click(); }"); pg.wait_for_timeout(500)
+    ok(len(LOOP["asked"]) == 0, "M1. no new look while one is busy (%d)" % len(LOOP["asked"]))
+    E("() => { FCTallySimple.LOCALB.busy = false; render(); }")
     shot("2b-unpaired-prompt")
     E("() => { FCTallySimple.LOCALB.pubPage = null; }")
 

@@ -11,6 +11,8 @@ stand-in cloud). Written before the fix.
   2. a company open in this login's own Tally: "Open", counted in "Open in Tally now"; the chip shows only it; the sort
      "Open in Tally first" puts it first; the filter "Not open in Tally" keeps the other two
   3. a company open nowhere: "Not open"
+  5. a bridge id kept from before sign-out while the browser may not reach 127.0.0.1 (next-fix-local-allow, review H1):
+     nothing Open, no chip, no "Connected", no "Tally ready", no posting rank (also when it names another login's bridge)
   4. this browser on no Tally computer (no bridge of this login reachable, e.g. the owner on a laptop): nothing is "Open"
      (nothing is open in this person's Tally); "Open in Tally now" counts 0; the State line still says where it is read from
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_open_own_login.py"""
@@ -32,6 +34,12 @@ PC = "MADEUPSRV7"; UA, UB, UC = PC + "\\made-up-a", PC + "\\made-up-b", PC + "\\
 KITE, LARK, MOSS = "Kite Foods", "Lark Paper", "Moss Tiles"
 KITEC, LARKC, MOSSC = "KITE FOODS", "LARK PAPER", "MOSS TILES"
 SHARED = "Being read from 2 logins’ Tally"
+# Chrome's Local Network Access permission (next-fix-local-allow): granted unless a case says otherwise (window.__permSet)
+PERM = """(() => { const all = []; window.__permState = 'granted';
+  const q0 = navigator.permissions && navigator.permissions.query ? navigator.permissions.query.bind(navigator.permissions) : null;
+  window.__permSet = (v) => { window.__permState = v; all.forEach((s) => { s.state = v; try { s.dispatchEvent(new Event('change')); } catch (x) {} }); };
+  if (navigator.permissions) navigator.permissions.query = (d) => { if (d && /local-network|loopback/.test(d.name)) { const s = new EventTarget(); s.state = window.__permState; s.name = d.name; all.push(s); return Promise.resolve(s); }
+    return q0 ? q0(d) : Promise.reject(new Error('no')); }; })()"""
 
 def main():
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -40,6 +48,7 @@ def main():
         pg = br.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=2 if SHOTS else 1); pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(LATEST)))
         pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+        pg.add_init_script(PERM)
         pg.clock.install()   # (time flows as usual; run_for: the read view's minute)
         pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500)
         pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
@@ -137,6 +146,37 @@ def main():
         no_pc("4. the table", txt(TB))
         shot("open-own-nobridge.png", TB)
 
+
+        # 5. next-fix-local-allow (review of round 0, H1): a bridge id kept in this browser from before sign-out, the browser
+        # not let in to 127.0.0.1. Nothing ties it to this Windows login, so it never makes anything "Open", never counts in
+        # the chips, never says "Connected" or "Tally ready", and never gives a posting rank; a wrong record (another
+        # login's bridge, a copied profile) shows nothing of that login's Tally as this person's
+        def kept(bid, url, label):
+            print("== 5. %s" % label)
+            E("(v) => window.__permSet(v)", "denied")
+            E(TS.PINGS, {}); E(TS.FORGET); E(TS.MINE, ["none", "", ""])
+            E("""([bid, url]) => { const B = window.__bridge0; Object.assign(Bridge, B); Bridge.setCfg({key: '', bridgeId: bid, url});
+              localStorage.setItem(LocalOwner.P + 'keptbridge', JSON.stringify({id: bid, url, at: '2026-12-03T10:15:00.000Z', uid: LocalOwner.sessUid() || LocalOwner.cur().uid || ''}));
+              Bridge.st = {state: 'off', sessions: [], open: [], at: Date.now(), error: ''};
+              Object.assign(FCTallySimple.LOCALB, {list: null, busy: false, at: 0, ports: '', sig: '', n: 1, perm: undefined}); FCTallySimple.rescanLocal(); }""", [bid, url])
+            pg.wait_for_timeout(3000)
+            for _ in range(3): E("() => render()"); pg.wait_for_timeout(500)
+            st = E("() => { const o = FCOwn.state(); return [o.state, o.own ? o.own.how : '', !!o.kept, [...(o.names || new Map()).values()]]; }")
+            hn = E("() => { const r = {}; Object.values(S.companies).forEach((c) => { const h = tallyHereNow(c); r[c.name] = [h.code, h.level, h.label]; }); return r; }")
+            print("   ownState:", st, "| sign:", hn, "| rows:", IO(KITE), IO(LARK), IO(MOSS), "| top:", txt("#app [data-tsm-top-title]"), "|", txt("#app [data-tsm-top-sub]"))
+            ok(st[0] != "ok" and st[2], "5. the kept bridge is words only (%s)" % st)
+            ok(IO(KITE) == "away" and IO(LARK) == "away" and IO(MOSS) == "away", "5. nothing is Open (%s %s %s)" % (IO(KITE), IO(LARK), IO(MOSS)))
+            ok(CHIP("open") == 0, "5. 'Open in Tally now' counts 0 (%d)" % CHIP("open"))
+            ok("Connected" not in txt("#app [data-tsm-top-title]") and "port" not in txt("#app [data-tsm-top-sub]"), "5. the top is not 'Connected to Tally · TallyPrime on port …' (%s | %s)" % (txt("#app [data-tsm-top-title]"), txt("#app [data-tsm-top-sub]")))
+            ok(all(v[0] != "ready" and v[1] != "ok" for v in hn.values()), "5. no client's Tally sign says Tally ready (%s)" % hn)
+            own = E("() => { const b = globalThis.tallyOwnBridge(); return b ? b.id : ''; }")
+            ok(own == "", "5. never this browser's own bridge for posting (%r)" % own)
+            no_pc("5. the page", re.sub(r"\s+", " ", pg.inner_text("#app [data-tsm-guide]")) if n("#app [data-tsm-guide]") else "")
+        tally_page()
+        kept("go-8", "http://127.0.0.1:9150", "kept record names another login's bridge (a copied profile), the browser not let in")
+        shot("open-own-kept-other.png")
+        kept("go-7", "http://127.0.0.1:9101", "kept record names this login's own bridge, the browser not let in")
+        E("() => { localStorage.removeItem(LocalOwner.P + 'keptbridge'); }")
         br.close()
     print("errors", errors[:5])
     print("PASSED" if not fails and not errors else "FAILED: %d" % (len(fails) + len(errors)))
