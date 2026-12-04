@@ -91,18 +91,14 @@ const BankOverlap = (() => {
   function nearOf(r, pool, used){
     const rr = refsOf(r);
     let strong = null, sGap = 9, weak = null, gap = 9;
-    let other = null;
     for (const e of pool){
-      if (used.has(e)) continue;
-      // (review of 04-Dec-2026) the same date and balance after it, the amount or side read otherwise (a statement read
-      // wrongly before, uploaded again): the same line, held for a person, never added as new
-      if (!sameAmt(r, e)){ if (!other && r.date === e.date && hasBal(r) && hasBal(e) && Math.abs(num(r.balance) - num(e.balance)) <= 0.01) other = {e, kind: "strong", why: "same date and balance after it as a line already here, which has another amount: one of the two was read wrongly"}; continue; }
+      if (used.has(e) || !sameAmt(r, e)) continue;
       const er = refsOf(e), d = days(r.date, e.date), x = rr.find(y => er.includes(y));
       if (x && d <= 2 && d < sGap){ strong = {e, kind: "strong", why: "same " + refWords(x) + " and amount" + (d ? ", " + (d === 1 ? "a day" : d + " days") + " apart" : "")}; sGap = d; continue; }
       if (r.date === e.date && hasBal(r) && hasBal(e) && Math.abs(num(r.balance) - num(e.balance)) <= 0.01 && d < sGap){ strong = {e, kind: "strong", why: "same date, amount and balance after it"}; sGap = d; continue; }
       if (d <= 1 && !(rr.length && er.length) && !(hasBal(r) && hasBal(e)) && d < gap){ weak = {e, kind: "weak", why: "same amount " + (d ? "a day apart" : "on the same date") + "; no reference or balance to compare"}; gap = d; }
     }
-    return strong || other || weak;
+    return strong || weak;
   }
   const lineOf = r => ({id: r.id, date: r.date, narr: r.narr, debit: r.debit, credit: r.credit, balance: r.balance});
   // an upload: the lines to add, the record of the statement and what to say. ctx: {cid, keys, stmts}
@@ -123,9 +119,19 @@ const BankOverlap = (() => {
     // a held line stays among the lines (in its place, ignored, marked): its own state says it is held (bankAside)
     const held = [], rows = [];
     let weak = 0;
-    x.rows.forEach(r => {
-      const m = nearOf(r, pool, used);
-      if (m) used.add(m.e);
+    const ms = x.rows.map(r => { const m = nearOf(r, pool, used); if (m) used.add(m.e); return m; });
+    // (review of 04-Dec-2026) then, only for a line still unmatched: the same date and balance after it as a line here still
+    // unmatched that shows it was misread (held, worked out from the balances, turned round, corrected, or read with a "+X"
+    // in its narration): the same line read otherwise, held for a person. In doubt the line is added (a possible repeat
+    // the duplicate finder shows beats an entry missing in silence)
+    const misread = e => e.balOk === false || e.repaired || e.fixedDir || e.amtFix || /(^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/.test(e.narr || "");
+    x.rows.forEach((r, i) => {
+      if (ms[i] || !hasBal(r)) return;
+      const e = pool.find(e => !used.has(e) && e.date === r.date && hasBal(e) && Math.abs(num(r.balance) - num(e.balance)) <= 0.01 && !sameAmt(r, e) && misread(e));
+      if (e){ used.add(e); ms[i] = {e, kind: "strong", why: "same date and balance after it as a line already here that was read with another amount: one of the two was misread"}; }
+    });
+    x.rows.forEach((r, i) => {
+      const m = ms[i];
       if (m && m.kind === "strong"){ held.push(Object.assign(r, {state: "ignored", rep: {kind: "strong", of: m.e.date, ofId: m.e.id, why: m.why}})); return; }
       if (m){ r.rep = {kind: "weak", of: m.e.date, ofId: m.e.id, why: m.why}; weak++; }
       rows.push(r);
@@ -143,6 +149,7 @@ const BankOverlap = (() => {
     // (not when lines are set aside as repeats: the printed figures are then the file's, not its own lines')
     if (!cut && meta.printedOpening !== undefined) st.printedOpening = meta.printedOpening;
     if (!cut && meta.printedClosing !== undefined) st.printedClosing = meta.printedClosing;
+    if (!cut && meta.printedClosingLabel) st.printedClosingLabel = meta.printedClosingLabel;
     stmtRefigure(st, x.rows);
     if (dupIds.length) st.dupIds = dupIds;
     // a PDF with more pages than are read (readStatement: parsed.cut): said here and on the statement (Bank.jsx)

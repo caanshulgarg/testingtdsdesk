@@ -417,15 +417,8 @@ async function uploadStatements(files, force, opts){
         const one = co.bankAccounts.length === 1 ? co.bankAccounts[0] : null, oneBank = one ? String(one.bank || "").trim() : "";
         acc = same.length === 1 ? same[0] : one && (!short || !oneBank || /^bank$/i.test(oneBank) || bankNameOf(oneBank) === meta.bank) ? one : null;
         // the bank read is another bank's, or one of several accounts: asked, never a new account made silently
-        if (!acc && co.bankAccounts.length){
-          const ans = await askConfirm({title: "Which bank account is " + file.name + "?", ok: "Use this account",
-            body: esc("No account number could be read" + (meta.bank ? "; the statement names " + meta.bank : "") + ". Choose the account it belongs to:") +
-              '<p><select id="bankAccPick" style="width:100%">' + co.bankAccounts.map(a => '<option value="' + esc(a.id) + '">' + esc((bankNameOf(a.ledger || "") || a.bank || "Bank") + (a.last4 ? " \u00b7\u00b7" + a.last4 : "") + (a.ledger ? " (" + a.ledger + ")" : "")) + "</option>").join("") +
-              '<option value="new">A new ' + esc(meta.bank || "bank") + " account</option></select></p>",
-            read: () => (document.getElementById("bankAccPick") || {}).value});
-          if (!ans){ b.busy = ""; render(); toast(file.name + " was not added: no account was chosen."); continue; }
-          acc = ans.data === "new" ? null : co.bankAccounts.find(a => a.id === ans.data) || null;
-        }
+        // the bank read is another bank's, or one of several accounts: asked (bankAskAccount, src/js/22-bank-guards.js)
+        if (!acc && co.bankAccounts.length){ const pick = await bankAskAccount(co, meta, file, files); if (pick === false){ b.busy = ""; render(); toast(file.name + " was not added: no account was chosen."); continue; } acc = pick; }
       }
       let newAcc = false;
       if (!acc && last4){

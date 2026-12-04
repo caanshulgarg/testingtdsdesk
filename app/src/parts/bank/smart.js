@@ -28,10 +28,13 @@ export const CHIPS = [
   ["TDS", "TDS", /\bTDS\b|ITNS\s*28[01]|OLTAS/, [], "TDS"],
   ["Salary", "Salary", /\bSAL(ARY|ARIES)?\b/, [], "SALARY"],
   ["NACH", "NACH", /\b(NACH|ACH|ECS)\b/, ["NACH"], "ACH"],
+  // (review of next-fix-bank-plus) the lines whose amount Read again corrected (r.amtFix), to check them again
+  ["Corrected", "Amount corrected", /(?!)/, [], ""],
 ];
 const chipOf = (k) => CHIPS.find((c) => c[0] === k);
 export function chipHit(r, k) {
   const c = chipOf(k);
+  if (k === "Corrected") return !!r.amtFix;
   return !!c && (c[2].test(String(r.narr || "").toUpperCase()) || c[3].includes(r.dec && r.dec.mode));
 }
 export const chipsOn = (b) => (b && b.chips) || [];

@@ -26,6 +26,9 @@ export function bankWords(st, rows) {
     fit && noBal ? lines(noBal, "has", "have") + " no balance to check." : "",
   ].filter(Boolean);
   if (!fit && live.length && !off) w.push("This statement has no running balance, so its lines were not checked.");
+  // lines in Tally whose amount the statement gives otherwise (noted or not): said quietly until Tally agrees, never "Every line fits"
+  const td = (rows || []).filter((r) => r.tallyDiff).length;
+  if (td) w.push(td + (td === 1 ? " line differs" : " lines differ") + " from Tally — correct " + (td === 1 ? "it" : "them") + " in Tally.");
   return w.length ? w.join(" ") : live.length ? "Every line fits the running balance." : "No lines read yet.";
 }
 

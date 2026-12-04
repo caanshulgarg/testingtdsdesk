@@ -354,6 +354,33 @@ with sync_playwright() as p:
     postable = [r for r in got if not (r.get("rep") and r["state"] == "ignored")]
     ok(len(postable) == 304 and got[0]["id"] == w0 and got[0]["state"] == "ignored" and got[0]["rep"].get("gone"), "and the repeat is kept aside there too: 304 lines in the books, none twice")
     ok(E("B().rows.length") == 305 and E("bankVisibleRows().length") == 304, "here: 305 lines held, 304 in the books")
+    # (review 2 of next-fix-bank-plus) overlapping uploads where a day returns to the same balance (made-up CSVs)
+    print("== overlaps: a day returning to the same balance")
+    def csv7(lines, fmt):
+        out = ["Sample Demo Bank Ltd", "Account No : 123456789012", "Date,Narration,Withdrawal,Deposit,Balance"]
+        for d, n, dr, cr, bal in lines: out.append("%s,%s,%s,%s,%.2f" % (d, fmt(n), ("%.2f" % dr) if dr else "", ("%.2f" % cr) if cr else "", bal))
+        return "\n".join(out) + "\n"
+    B0 = 50000.00
+    def run7(uploads, cid):
+        E("""async (cid) => { const c = newCompany({name: "ZZ Overlap " + cid}); c.id = cid; c.bankAccounts = [{id: "a1", bank: "Sample Demo Bank", acct: "123456789012", last4: "9012", ledger: "Demo Bank"}];
+          S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {}; await openCompany(c.id); goClient('bank'); }""", cid)
+        pg.wait_for_function("() => B() && !B().loading", timeout=20000)
+        for name, text in uploads:
+            E("async ([t, n]) => { await uploadStatements([new File([t], n, {type: 'text/csv'})]); }", [text, name]); pg.wait_for_timeout(1200)
+        return E("""(async () => { const out = []; for (const s of B().stmts){ const l = (await BankDB.get('stmt:' + B().cid + ':' + s.id)) || (B().cur === s.id ? B().rows : []); l.forEach(r => { if (!bankAside(r)) out.push([r.date, r.debit - r.credit, r.balance]); }); } return out.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0); })()""")
+    X1, X2, Y1, Y2 = ("15/10/2026", "REV-A", 500, 0, B0 - 500), ("15/10/2026", "REV-A BACK", 0, 500, B0), ("15/10/2026", "REV-B", 2000, 0, B0 - 2000), ("15/10/2026", "REV-B BACK", 0, 2000, B0)
+    pre7, post7 = [("14/10/2026", "OPENING SIDE", 0, 1000, B0)], [("16/10/2026", "CHQ 000111", 300, 0, B0 - 300)]
+    f1 = lambda n: "TO " + n + " VIA MOBILE BANKING REF 6112223334"; f2 = lambda n: "UPI/" + n.replace(" ", "/") + "/6112223334"
+    day15 = lambda got: sorted(x[1] for x in got if x[0] == "2026-10-15")
+    got = run7([("mini.csv", csv7([Y1, Y2] + post7, f1)), ("full.csv", csv7(pre7 + [X1, X2, Y1, Y2] + post7, f2))], "zzov1")
+    ok(day15(got) == [-2000, -500, 500, 2000], "the later part of a day, then the whole statement: every line once, none set aside wrongly (%s)" % day15(got))
+    got = run7([("mini.csv", csv7(pre7 + [X1, X2], f1)), ("full.csv", csv7(pre7 + [X1, X2, Y1, Y2] + post7, f2))], "zzov2")
+    ok(day15(got) == [-2000, -500, 500, 2000], "its mirror, the first part of the day first (%s)" % day15(got))
+    got = run7([("a.csv", csv7(pre7 + [X1, X2, Y1, Y2], f1)), ("b.csv", csv7([Y1, Y2] + post7, f2))], "zzov3")
+    oct = lambda got: [x for x in got if "2026-10-14" <= x[0] <= "2026-10-16"]
+    ok(day15(got) == [-2000, -500, 500, 2000] and len(oct(got)) == 6, "two adjoining periods sharing the end of a day: each line once (%s)" % oct(got))
+    got = run7([("a.csv", csv7(pre7 + [X1, X2], f1)), ("b.csv", csv7(pre7 + [X1, X2, Y1, Y2], f2)), ("c.csv", csv7([Y1, Y2] + post7, f1))], "zzov4")
+    ok(day15(got) == [-2000, -500, 500, 2000] and len(oct(got)) == 6, "the balance returning twice in a day over three uploads: each line once (%s)" % oct(got))
     br.close()
 errors = [e for e in errors if "ResizeObserver" not in e]
 ok(not errors, "no page errors (%s)" % errors[:3])

@@ -31,7 +31,9 @@ const tryIt = f => { try { return f(); } catch (e){ return {error: String(e && e
 /* ---------- made-up layouts ---------- */
 function inr(v){ const neg = v < 0; let [w, d] = Math.abs(v).toFixed(2).split("."); if (w.length > 3){ const t = w.slice(-3); let h = w.slice(0, -3); const p = []; while (h.length > 2){ p.unshift(h.slice(-2)); h = h.slice(0, -2); } if (h) p.unshift(h); w = p.join(",") + "," + t; } return (neg ? "-" : "") + w + "." + d; }
 const CW = 4.6;
-const T = (str, x, y, right) => { const w = String(str).length * CW; return {s: String(str), x: right ? x - w : x, y, w, h: 8}; };
+// JIT: when set, a right-aligned figure's right edge moves a little each line (a statement whose columns are not one fixed x)
+let JIT = null;
+const T = (str, x, y, right) => { const w = String(str).length * CW, j = right && JIT ? (JIT() - 0.5) * 6 : 0; return {s: String(str), x: right ? x - w + j : x, y, w, h: 8}; };
 const D = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
 const DM = iso => iso.slice(8, 10) + "-" + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+iso.slice(5, 7) - 1] + "-" + iso.slice(0, 4);
 const ledger = (open, list) => { let b = open; return list.map(l => { b = Math.round((b - (l.dr || 0) + (l.cr || 0)) * 100) / 100; return Object.assign({}, l, {bal: b}); }); };
@@ -153,6 +155,32 @@ M.forEach(([k, name, truth, pages]) => {
   const bad = diff(truth, r.rows), held = r.rows.filter(x => x.balOk === false).length, approx = r.rows.filter(x => x.repaired).length;
   ok(!bad.length && !held && !approx, k.padEnd(3) + " " + name + ": " + truth.length + " lines" + (bad.length ? " — " + bad.slice(0, 3).join("; ") : "") + (held ? ", " + held + " held" : "") + (approx ? ", " + approx + " ≈" : ""));
 });
+// the same matrix with the figures' right edges jittered
+JIT = rng(99);
+M.forEach(([k, name, truth, pages0]) => {
+  const r = tryIt(() => read(pages0.jit || pages0)); if (r.error){ ok(false, k + " jittered: " + r.error); return; }
+});
+{
+  let bad = 0; const which = [];
+  M.forEach(([k, name, truth]) => {
+    const opts = {a: {meta}, a2: {meta, dash: true}, a3: {meta: meta.slice(0, 3)}, b: {meta, style: "amt"}, b2: {meta, style: "amt", suffix: "join"}, c: {meta, style: "amt", suffix: "trail"}, c2: {meta, style: "amt", suffix: "lead"},
+      e: {meta, newest: true}, e2: {meta, newest: true, style: "amt"}, f: {meta, newest: true, style: "plus"}, f2: {meta, style: "plus"}, g: {meta}, i: {meta: sdMeta}, i2: {meta: sdMeta, newest: true}, j: {meta}, k: {meta, style: "vd"}, m2: {meta}, m3: {meta, newest: true}}[k];
+    if (!opts) return;
+    const r = read(render(truth, opts)), d = diff(truth, r.rows), held = r.rows.filter(x => x.balOk === false).length;
+    if (d.length || held){ bad++; which.push(k + ": " + (d[0] || held + " held")); }
+  });
+  ok(!bad, "the matrix again with each figure's right edge jittered: every line right, none held" + (bad ? " — " + which.slice(0, 4).join("; ") : ""));
+}
+JIT = null;
+// no opening printed, a deposit first: Dr/Cr joined, in a column, a trailing or leading minus, oldest and newest first
+{
+  const T0 = ledger(100000, [{date: "2026-10-01", narr: "NEFT CR DEMO", cr: 25000}, {date: "2026-10-02", narr: "CHQ 12", dr: 4000}, {date: "2026-10-03", narr: "UPI DEMO", cr: 700}, {date: "2026-10-04", narr: "IMPS", dr: 300},
+    {date: "2026-10-05", narr: "CASH", cr: 5000}, {date: "2026-10-06", narr: "CHQ 13", dr: 1200}, {date: "2026-10-07", narr: "UPI TEA", dr: 60}]);
+  const T1 = ledger(100000, [{date: "2026-10-01", narr: "CHQ 11", dr: 25000}].concat(T0.slice(1).map(t => ({date: t.date, narr: t.narr, dr: t.dr, cr: t.cr}))));
+  [["a deposit first", T0], ["a withdrawal first", T1]].forEach(([tn, t]) => [["join", "Dr/Cr joined"], [undefined, "a Dr/Cr column"], ["trail", "a trailing minus"], ["lead", "a leading minus"]].forEach(([sf, sn]) => [false, true].forEach(nw => {
+    const r = read(render(t, {style: "amt", suffix: sf, newest: nw, meta: ["DEMO BANK", "Account No : 123456789012"]})), d = diff(t, r.rows);
+    ok(!d.length && !r.chk.bad, "no opening, " + tn + ", " + sn + ", " + (nw ? "newest" : "oldest") + " first: every line right" + (d.length ? " — " + d[0] : "")); })));
+}
 // no sign of an overdraft anywhere: read as the base read it (the balances as printed), none held, the totals agreeing
 const odAll = ledger(-20000, [{date: "2026-10-01", narr: "CHQ 000101", dr: 1000}, {date: "2026-10-02", narr: "CASH DEP", cr: 500}, {date: "2026-10-03", narr: "RTGS X", dr: 4000}]);
 [["d3", render(odAll, {meta: ["Account No : 123456789012", "Opening Balance : 20,000.00"], balFmt: v => inr(Math.abs(v))})], ["d4", render(odAll, {style: "amt", meta: ["Account No : 123456789012", "Opening Balance : 20,000.00"], balFmt: v => inr(Math.abs(v))})]].forEach(([k, pages]) => {
@@ -162,6 +190,32 @@ const odAll = ledger(-20000, [{date: "2026-10-01", narr: "CHQ 000101", dr: 1000}
 // two lines, the second dated before the first: the order cannot be told: held, never read wrongly in silence
 { const t = ledger(OPEN, [{date: "2026-10-05", narr: "CHQ DEP 1", cr: 5000}, {date: "2026-10-03", narr: "CHQ RETURN", dr: 5000}]), r = read(render(t, {meta}));
   ok(r.rows.length === 2 && (r.chk.bad > 0 || !diff(t, r.rows).length), "m6  two lines, the second dated earlier: right, or held (" + r.chk.bad + " held)"); }
+
+console.log("1b. a seeded fuzz of made-up layouts: every family read right is read exactly right");
+{
+  const R = rng(4242), fam = {}, bad = [];
+  for (let k = 0; k < 400; k++){
+    const style = ["wdb", "amt", "plus", "vd"][k % 4], newest = R() < 0.5, n = 3 + Math.floor(R() * 60), days = 1 + Math.floor(R() * 40);
+    let list = genList(n, 1000 + k, "2026-10-01", days);
+    if (R() < 0.2) list = list.map(l => Object.assign({}, l, {dr: l.dr ? Math.round(l.dr) : 0, cr: l.cr ? Math.round(l.cr) : 0}));
+    if (R() < 0.15) list = list.map((l, i) => i % 3 ? l : Object.assign({}, l, {dr: l.dr ? 1000 : 0, cr: l.cr ? 1000 : 0}));
+    const open = R() < 0.15 ? 500 : Math.round(R() * 300000), t = ledger(open, list), withOpen = R() < 0.6;
+    const opt = {style, newest, perPage: 10 + Math.floor(R() * 30), meta: ["DEMO BANK", "Account No : 123456789012"].concat(withOpen ? ["Opening Balance : " + inr(open)] : []), bf: R() < 0.3, dash: R() < 0.3};
+    if (style === "amt") opt.suffix = [undefined, "join", "trail", "lead"][Math.floor(R() * 4)];
+    if (style === "plus") opt.plus = R() < 0.7;
+    if (t.some(x => x.bal < 0)) opt.balFmt = v => inr(Math.abs(v)) + (v < 0 ? " Dr" : " Cr");
+    JIT = R() < 0.5 ? rng(k) : null;
+    const pages = render(t, opt); JIT = null;
+    // a single amount column with no sign at all and no opening: the first line's side cannot be known (as the base)
+    const undecided = style === "plus" && !opt.plus && !withOpen;
+    const r = tryIt(() => read(pages)), d = r.error ? ["error " + r.error] : diff(t, r.rows).filter(x => !(undecided && /^0:/.test(x)));
+    const held = r.error ? 0 : r.rows.filter((x, i) => x.balOk === false && !(undecided && !i)).length;
+    const f = style + (style === "amt" ? ":" + (opt.suffix || "col") : style === "plus" ? (opt.plus ? ":+" : ":nosign") : "") + (newest ? " newest" : " oldest") + (withOpen ? "" : " no-opening");
+    fam[f] = (fam[f] || 0) + 1;
+    if (d.length || held) bad.push(k + " " + f + ": " + (d[0] || held + " held"));
+  }
+  ok(!bad.length, "400 layouts over " + Object.keys(fam).length + " families: every line right, none held" + (bad.length ? " — " + bad.length + " not: " + bad.slice(0, 4).join("; ") : ""));
+}
 
 console.log("2. signs and balances");
 {
@@ -201,6 +255,28 @@ console.log("3. a page missing from the file");
   ok(/closing balance is .* but the last line read ends at .* the last page may be missing/.test(X.stmtMissingWords(miss)), "in plain words: " + X.stmtMissingWords(miss).slice(0, 110));
   const all = read(pages), s2 = {opening: all.meta.opening, closing: all.meta.closing, printedOpening: all.meta.printedOpening, printedClosing: all.meta.printedClosing, badRows: all.chk.bad};
   ok(all.chk.summaryOk === true && !X.stmtMissing(s2, all.rows), "every page there: the totals agree, nothing said");
+}
+
+{
+  // a figure kept on a statement from before (never read as printed) is not taken for a printed one (review 2)
+  const rows = [{date: "2026-10-01", debit: 0, credit: 5000, balance: 55000, balOk: true}, {date: "2026-10-02", debit: 1000, credit: 0, balance: 54000, balOk: true}, {date: "2026-10-03", debit: 200, credit: 0, balance: 53800, balOk: true}];
+  const st = {opening: 54000, closing: 54500, totDr: 200, totCr: 700, summaryOk: true};
+  X.stmtRefigure(st, rows);
+  ok(st.printedOpening === undefined && st.opening === 50000 && st.closing === 53800 && st.summaryOk === true && !X.stmtMissing(st, rows), "a stored opening and closing from before are not taken as printed: the lines' own, no page said missing");
+  // the header's closing is the available balance, the ledger balance the running one; a "Previous Closing Balance"
+  const t = ledger(100000, genList(30, 33, "2026-10-01", 20)), last = t[t.length - 1].bal;
+  [["the closing printed is the available balance; the ledger balance is the running one", ["Closing Balance : " + inr(last - 2500), "Ledger Balance : " + inr(last)]],
+   ["a 'Previous Closing Balance' (the opening) in the header", ["Previous Closing Balance : " + inr(100000)]],
+   ["a clear balance first, then the closing", ["Clear Balance : " + inr(last - 900), "Closing Balance : " + inr(last)]]].forEach(([nm, extra]) => {
+    const r = read(render(t, {meta: ["DEMO BANK", "Account No : 123456789012", "Opening Balance : " + inr(100000)].concat(extra)}));
+    const st2 = {opening: r.meta.opening, closing: r.meta.closing, printedOpening: r.meta.printedOpening, printedClosing: r.meta.printedClosing, badRows: r.chk.bad};
+    ok(r.chk.bad === 0 && r.chk.summaryOk === true && !X.stmtMissing(st2, r.rows), nm + ": no page said missing");
+  });
+  // a busy account with its balance printed once a day, 10 to 15 lines a day, in Withdrawal / Deposit columns
+  const R = rng(77), list = []; let day = 0;
+  while (list.length < 400){ const n = 10 + Math.floor(R() * 6); for (let i = 0; i < n && list.length < 400; i++){ const amt = Math.round((100 + R() * 20000) * 100) / 100, cr = R() < 0.45; list.push({date: new Date(Date.UTC(2026, 3, 1) + day * 864e5).toISOString().slice(0, 10), narr: "UPI/P" + (list.length % 13), dr: cr ? 0 : amt, cr: cr ? amt : 0, noBal: i < n - 1}); } day++; }
+  const tl = ledger(500000, list), q = read(render(tl, {meta: ["DEMO BANK", "Account No : 123456789012", "Opening Balance : " + inr(500000)], perPage: 40})), d = diff(tl, q.rows);
+  ok(!d.length && q.chk.bad === 0, "400 lines, a balance once a day, up to 15 between balances: every line right, none held (" + d.length + " wrong, " + q.chk.bad + " held)");
 }
 
 console.log("4. the statement's own bank and IFSC");
