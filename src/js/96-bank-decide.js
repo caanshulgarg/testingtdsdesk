@@ -16,31 +16,101 @@ function bankLedsOf(cid, list){ try { return (list || Ledgers.list(cid) || []).f
 // (review 3, M1; review 4) the number a statement prints, read from its longest run of digits and masks (an IFSC-style
 // word beside it, "ZETA0001234 0011…", or words after it, "XXXX9900 (SB)", are not part of it): {full (unmasked, 6 digits
 // or more), head/tail (the digits a masked or short one shows: "0011XXXXXX55", "XXXX4455", "4455"), masked, none}
+// (review 8) "#" and "●" are mask marks as X, * and • are ("##99##334455"; a lone "#" before the number is a label: "A/c #
+// 0011…"), and "/" splits a number as a space, dot or dash does ("9911/22/334455" is read whole); a branch code ("Br 0263")
+// is not part of it
+const BANK_MASK = /[x*\u2022#\u25cf]/i;
+// (review 8) the run with the most places (digits and masks) is the number: "xxxxxxxxxxxx Br 0575" is a mask, not 0575
+const bankPlaces = x => (String(x).match(/[0-9x*\u2022#\u25cf]/gi) || []).length;
 function bankStNo(s){
-  s = String(s || "").replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, " ");
-  const t = (s.match(/[0-9x*•](?:[0-9x*•\s.-]*[0-9x*•])?/gi) || []).reduce((a, x) => bankDigits(x).length > bankDigits(a).length ? x : a, "");
-  // (review 6) the digits a mask shows are read from the number with its spaces, dots and dashes taken out: all the digits
-  // before the first mask, all the digits after the last ("XXXX XXXX XX12 34" ends in 1234, never in 34)
-  const p = t.replace(/[\s.-]/g, ""), masked = /[x*•]/i.test(p), d = bankDigits(p), full = !masked && d.length >= 6 ? d : "";
+  s = String(s || "").replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, " ").replace(/\b(br|brn|branch)\.?(\s*code)?\s*[:#-]?\s*\d+/gi, " ").replace(/(^|[^#\w*\u2022\u25cf])#(?=[\s:]+[0-9x*\u2022#\u25cf])/gi, "$1 ");
+  const t = (s.match(/[0-9x*\u2022#\u25cf](?:[0-9x*\u2022#\u25cf\s.\/-]*[0-9x*\u2022#\u25cf])?/gi) || []).reduce((a, x) => bankPlaces(x) > bankPlaces(a) ? x : a, "");
+  // (review 6) the digits a mask shows are read from the number with its spaces, dots, dashes (and slashes) taken out: all
+  // the digits before the first mask, all the digits after the last ("XXXX XXXX XX12 34" ends in 1234, never in 34)
+  const p = t.replace(/[\s.\/-]/g, ""), masked = BANK_MASK.test(p), d = bankDigits(p), full = !masked && d.length >= 6 ? d : "";
   return {full, head: masked ? (p.match(/^\d+/) || [""])[0] : "", tail: full ? "" : masked ? (p.match(/\d+$/) || [""])[0] : d, masked, none: !d, pat: masked ? p : ""};
 }
-// does a number fit the account: true, false, or null (nothing to compare). A full number fits the account's own (leading
-// zeros aside), or is a part of it of 6 digits or more (the last 8 printed), or it with a prefix (the branch's digits); a
-// masked or short one by the digits it shows, place by place against the full number when the lengths agree (review 5:
-// never with its leading zeros dropped; an all-zero start is digits like any other; review 7: every digit it shows,
-// wherever it sits, "XXXX XXXX 99XX" too); a mask showing only middle digits, of another length than the account's
-// number, cannot be placed: it does not fit (asked); an account with no full number by its last 4 digits. Null only when
-// the statement shows no digit to compare
-function bankNoFits(a, n){
-  const fa = bankFullNo(a && a.acct), af = bankNo0(fa), l4 = bankDigits(a && (a.last4 || a.acct)).slice(-4);
-  // (review 7, L3) a part of the number compared with its zeros: "036189" is a part of 54189036189
-  if (n.full){ const y = bankNo0(n.full); return af ? af === y || fa.endsWith(n.full) || (y.length >= 6 && (af.endsWith(y) || y.endsWith(af))) : l4.length === 4 ? n.full.endsWith(l4) : null; }
-  const mid = !!n.pat && /\d/.test(n.pat) && !(n.head || n.tail);
-  if (fa && n.pat && n.pat.length === fa.length) return [...n.pat].every((ch, i) => !/\d/.test(ch) || ch === fa[i]);
-  if (fa && mid) return false;
-  if (!(n.head || n.tail)) return null;
-  if (fa) return (!n.tail || fa.endsWith(n.tail)) && (!n.head || fa.startsWith(n.head));
-  return l4.length === 4 && n.tail ? (n.tail.length >= 4 ? n.tail.endsWith(l4) : l4.endsWith(n.tail)) : null;
+// what FinCom knows of an account's own number (or a ledger's): its full number (fa), a stored mask (ap: "XXXXXXXX4455"),
+// its last 4 digits (l4; "" unless 4 are known)
+function bankKnown(a){
+  const raw = String((a && a.acct) || ""), fa = bankFullNo(raw), ap = !fa && BANK_MASK.test(raw) ? bankStNo(raw).pat : "";
+  const l = bankDigits(a && a.last4).slice(-4) || (fa ? fa.slice(-4) : ap ? ((ap.match(/\d+$/) || [""])[0]).slice(-4) : bankDigits(raw).slice(-4));
+  return {fa, af: bankNo0(fa), ap, l4: l.length === 4 ? l : ""};
+}
+// does a number fit the account: "yes", "no", "maybe" (a mask of another length whose middle digits are in the number, in
+// order, but sit nowhere FinCom can place), "place" (an account with no full number: the digits shown are none it knows),
+// or null (nothing to compare: no digit shown, or the account shows none).
+// A full number fits the account's own (leading zeros aside), or is a part of it of 6 digits or more (the last 8 printed),
+// or it with a prefix (the branch's digits: longer than the account's number with its zeros). A masked or short one by
+// EVERY digit it shows (review 7, review 8): place by place against the full number of the same length (zeros kept), or a
+// stored mask of the same length; else the digits before its first mask are the number's first digits, its last 4 places
+// are the number's last 4 places (whatever its length: an account known only by its last 4 is compared there), and any
+// other digit (another length) must be in the account's number, in order, between them
+function bankNoCmp(a, n){
+  const {fa, af, ap, l4} = bankKnown(a);
+  if (n.full){ const y = bankNo0(n.full); return af ? (af === y || fa.endsWith(n.full) || (y.length >= 6 && af.endsWith(y)) || (n.full.length > fa.length && y.endsWith(af)) ? "yes" : "no") : l4 ? (n.full.endsWith(l4) ? "yes" : "no") : null; }
+  if (!n.pat){ const t = n.tail; if (!t) return null; if (fa) return fa.endsWith(t) ? "yes" : "no"; if (!l4) return null; return (t.length >= 4 ? t.endsWith(l4) : l4.endsWith(t)) ? "yes" : "no"; }
+  const p = n.pat, L = p.length, dg = c => /\d/.test(c);
+  if (![...p].some(dg) || !(fa || ap || l4)) return null;
+  if (fa && L === fa.length) return [...p].every((c, i) => !dg(c) || c === fa[i]) ? "yes" : "no";
+  // the last 4 places (or the digits it ends in), and the digits joined to them, sit at the end of the number
+  let endS = L - Math.min(L, Math.max(4, n.tail.length)); while (endS > 0 && dg(p[endS - 1]) && dg(p[endS])) endS--;
+  const endN = L - endS, apH = (ap.match(/^\d+/) || [""])[0], apT = (ap.match(/\d+$/) || [""])[0];
+  const know = i => {
+    if (fa){ if (i < n.head.length) return fa[i] || "x"; if (i >= L - endN){ const j = fa.length - (L - i); return j >= 0 ? fa[j] : "x"; } return ""; }
+    if (ap.length === L && dg(ap[i])) return ap[i];
+    const k = L - 1 - i;
+    if (l4 && k < 4) return l4[3 - k];
+    if (k < apT.length) return apT[apT.length - 1 - k];
+    return i < apH.length ? apH[i] : "";
+  };
+  let hit = 0; const loose = [];
+  for (let i = 0; i < L; i++){ if (!dg(p[i])) continue; const k = know(i); if (!k) loose.push(i); else if (k !== p[i]) return "no"; else hit++; }
+  if (fa && loose.length){
+    const groups = []; loose.forEach(i => { const g = groups[groups.length - 1]; if (g && g.end === i){ g.s += p[i]; g.end = i + 1; } else groups.push({s: p[i], end: i + 1}); });
+    let from = n.head.length; const end = fa.length - endN;
+    for (const g of groups){ const j = fa.indexOf(g.s, from); if (j < 0 || j + g.s.length > end) return "no"; from = j + g.s.length; }
+    return hit ? "yes" : "maybe";
+  }
+  return hit ? "yes" : "place";
+}
+// true, false (asked), or null (nothing to compare)
+function bankNoFits(a, n){ const c = bankNoCmp(a, n); return c === "yes" ? true : c == null ? null : false; }
+// the statement's number in words: its last digits ("··4455"), or as printed when a mask shows other digits ("XXXX XXXX
+// 99XX", "XXXXXXXX9X55"), never as "··99"
+function bankNoSay(raw){ const n = bankStNo(raw); if (n.pat && bankDigits(n.pat) !== n.tail) return String(raw || "").trim().slice(0, 40); const d = n.full || n.tail; return d ? "\u00b7\u00b7" + d.slice(-4) : ""; }
+// (review 8) an account with its full number as printed without its leading zeros, or with zeros added up to a mask's
+// length: the forms a statement may print it in (for "another account fits too" and the confirmed ledger's number)
+function bankForms(a, n){
+  const f = bankFullNo(a && a.acct), out = [a]; if (!f || !n.pat) return out;
+  for (let k = f; /^0/.test(k) && k.length > 6;){ k = k.slice(1); out.push(Object.assign({}, a, {acct: k})); }
+  if (f.length < n.pat.length) out.push(Object.assign({}, a, {acct: "0".repeat(n.pat.length - f.length) + f}));
+  return out;
+}
+// (review 8) another account's full number "may be" the one a mask shows (asked, never posted into its neighbour) unless
+// every form of it is contradicted: as printed with its leading zeros, without them, or with zeros up to the mask's length;
+// place by place when the lengths agree, else by the first and last digits it shows (any others in order between when it
+// shows neither)
+function bankNoMay(f, n){
+  const p = n.pat, L = p.length, forms = [f]; if (!f || !/\d/.test(p)) return false;
+  for (let k = f; /^0/.test(k);){ k = k.slice(1); forms.push(k); }
+  for (let k = f; k.length < L;){ k = "0" + k; forms.push(k); }
+  const h = (p.match(/^\d+/) || [""])[0], t = (p.match(/\d+$/) || [""])[0], mids = p.slice(h.length, L - t.length).split(/\D+/).filter(Boolean);
+  return forms.some(F => {
+    if (F.length === L) return [...p].every((c, i) => !/\d/.test(c) || c === F[i]);
+    if (!F.startsWith(h) || !F.endsWith(t)) return false;
+    if (h || t) return true;
+    let from = h.length; const end = F.length - t.length;
+    for (const g of mids){ const j = F.indexOf(g, from); if (j < 0 || j + g.length > end) return false; from = j + g.length; }
+    return true;
+  });
+}
+// (review 8) does a statement's mask contradict the confirmed ledger's full number: as printed (place by place when the
+// lengths agree, else its first and last digits), or in every form it may be printed in (bankForms)
+function bankLedNo(cn, n){
+  const p = n.pat;
+  if (p && (p.length === cn.length ? [...p].some((c, i) => /\d/.test(c) && c !== cn[i]) : (!!n.head && !cn.startsWith(n.head)) || (!!n.tail && !cn.endsWith(n.tail)))) return true;
+  return bankForms({acct: cn}, n).every(x => bankNoFits(x, n) === false);
 }
 function bankSameBank(x, y){ const a = bankWords(x).split(" ")[0], b = bankWords(y).split(" ")[0]; return !a || !b || a === b; }
 // a person said which account the statement is (Post to Tally's question): asked no more
@@ -55,7 +125,11 @@ function bankStmtCheck(co, acc, raw, bank){
   // (review 7, L3) another account counts as fitting a full number by its digits with leading zeros dropped too (asked:
   // "094781" may be 901294781's), its own account only by the digits as printed
   const loose = a => { const x = bankNo0(bankFullNo(a.acct)), y = bankNo0(n.full); return !!(x && y && (x.endsWith(y) || y.endsWith(x))); };
-  const fit = bankNoFits(acc, n), oth = others.filter(a => bankNoFits(a, n) === true || loose(a)), other = others.find(exact) || (oth.length === 1 ? oth[0] : null);
+  // (review 8) another account fits by every digit shown, an account known by its last 4 too; a mask of another length
+  // whose middle digits are in its number counts as fitting it
+  // whose middle digits are in its number counts as fitting it, and so does its number printed without its leading zeros
+  // or with more ("85XXXXX1594" may be 085470741594)
+  const fit = bankNoFits(acc, n), oth = others.filter(a => bankForms(a, n).some(x => { const c = bankNoCmp(x, n); return c === "yes" || c === "maybe"; }) || (!!n.pat && bankNoMay(bankFullNo(a.acct), n)) || loose(a)), other = others.find(exact) || (oth.length === 1 ? oth[0] : null);
   // (review 5) another account of the client fitting too: asked
   if (fit === false || others.some(exact) || oth.length) return {other: fit === true ? null : other, why: "number"};
   if (bank && acc.bank && !bankSameBank(bank, acc.bank)) return {other: null, why: "bank"};
@@ -77,10 +151,17 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   // (full, or the start and end a masked or short one shows): any contradiction is asked, never posted into; unless a
   // person picked that ledger again for this very statement (st.ledOk)
   const cl = c && c.state === "confirmed" && c.value && has(c.value), cn = cl && bankFullNo(cl.acNo);
+  // (review 8) a ledger number that is only a last 4 or a mask ("XXXX4499") is compared too (a digit shown where it has
+  // another: asked; digits it cannot place are the account's to judge, above); the ledger's number that is
+  // the account’s own without its leading zeros is the account’s number; a statement contradicts the ledger only when no
+  // form of its number fits (as printed with or without its leading zeros, bankForms)
+  const lk = cl && !cn ? bankKnown({acct: cl.acNo}) : null, lz = !!(cn && aNo && bankNo0(cn) === bankNo0(aNo));
   const said = st && st.ledOk && (typeof st.ledOk === "string" ? {name: st.ledOk, no: ""} : st.ledOk);
   // (review 5) their say holds while that ledger's number in Tally is the one it had when they said it
-  const mism = !!(cn && !(said && bankNmK(said.name) === bankNmK(c.value) && (said.no || "") === (cn || "")) && ((aNo && bankNo0(cn) !== bankNo0(aNo)) || (!aNo && a4.length === 4 && !cn.endsWith(a4)) ||
-    (chk && (sNo ? bankNo0(cn) !== bankNo0(sNo) : bankNoFits({acct: cn}, n) === false))));
+  const vs = cn || (cl ? cl.acNo : "");
+  const mism = !!((cn || (lk && (lk.l4 || lk.ap))) && !(said && bankNmK(said.name) === bankNmK(c.value) && (said.no || "") === (cn || "")) && (
+    (cn && aNo && !lz) || (cn && !aNo && a4.length === 4 && !cn.endsWith(a4)) || (!cn && lk.l4 && a4.length === 4 && lk.l4 !== a4) ||
+    (chk && (sNo ? (cn ? bankNo0(cn) !== bankNo0(sNo) : bankNoFits({acct: vs}, {full: sNo}) === false) : cn ? bankLedNo(cn, n) : bankNoCmp({acct: vs}, n) === "no"))));
   if (cl && !mism) return out("ready");
   const no = sNo && aNo ? (sNo === aNo ? aNo : "") : sNo || aNo, ref = sNo || aNo, mk = (k, o) => out(k, Object.assign(mism ? {mismatch: c.value} : {}, o));
   const others = (co.bankAccounts || []).filter(a => a && a.id !== acc.id), twin = no && others.some(a => bankNo0(bankFullNo(a.acct)) === bankNo0(no) && bankFullNo(a.acct));
@@ -119,18 +200,22 @@ function bankLedgerDecide(co, acc, stNo, list, st){
 function bankStmtWhy(co, acc, st){
   if (!st || !acc) return "";
   const d = bankLedgerDecide(co, acc, null, null, st), n4 = bankDigits(st.acct).slice(-4), a4 = (acc.last4 || bankDigits(acc.acct).slice(-4)) || "?", tail = " Press Post to Tally to say which account it is. Nothing was posted.";
-  if (d.mismatch) return "The number of " + d.mismatch + ", this bank account’s Tally ledger, is not this account’s or this statement’s (··" + (n4 || a4) + "). Press Post to Tally to choose the ledger. Nothing was posted.";
+  if (d.mismatch) return "The number of " + d.mismatch + ", this bank account’s Tally ledger, is not this account’s or this statement’s (" + (bankNoSay(st.acct) || "··" + a4) + "). Press Post to Tally to choose the ledger. Nothing was posted.";
   if (d.kind !== "which" || bankStmtOk(st)) return "";
   if (d.why === "none") return "This statement shows no account number." + tail;
   if (d.why === "bank") return "This statement is of " + (st.bank || "another bank") + ", not of " + (acc.bank || "this bank account’s bank") + "." + tail;
   // (review 7) only middle digits shown, of another length than the account's number: said so
   const sn = bankStNo(st.acct), af = bankFullNo(acc.acct);
   if (af && sn.pat && /\d/.test(sn.pat) && !(sn.head || sn.tail) && sn.pat.length !== af.length) return "This statement shows only a few digits from the middle of its account number, so FinCom cannot tell which account it is." + tail;
+  // (review 8) digits FinCom cannot place against what it knows of the account (its last 4): said so
+  if (bankNoCmp(acc, sn) === "place") return "This statement shows only a few digits of its account number, none of its last 4, so FinCom cannot tell which account it is." + tail;
   // (review 5) the same last digits shown: said as another account, not "··4455 is not ··4455"
   if (bankNoFits(acc, sn) === true) return "This statement’s number fits more than one of this client’s bank accounts." + tail;
   // (review 7) a mask that does not end in digits: the digits it shows said as printed ("XXXX XXXX 99XX"), not "··99"
-  if (sn.pat && !sn.tail) return "The digits this statement shows of its account number (" + String(st.acct).trim().slice(0, 40) + ") are not this bank account’s (··" + a4 + ")." + tail;
-  return (n4 && n4 === a4 ? "This statement is of a different account that also ends in " + n4 + "." : "This statement’s account number (··" + n4 + ") is not this bank account’s (··" + a4 + ").") + tail;
+  const t4 = (sn.full || sn.tail || "").slice(-4);
+  if (t4 && t4 === a4) return "This statement is of a different account that also ends in " + t4 + "." + tail;
+  if (sn.pat && bankDigits(sn.pat) !== sn.tail) return "The digits this statement shows of its account number (" + String(st.acct).trim().slice(0, 40) + ") are not this bank account’s (··" + a4 + ")." + tail;
+  return "This statement’s account number (··" + (t4 || n4) + ") is not this bank account’s (··" + a4 + ")." + tail;
 }
 
 // a bank line's answer from Tally (x); c: {b, cid, tname, now, pressAt, jobId, guesses, split}.
@@ -211,5 +296,5 @@ async function postWaitCancel(cp, again, starts){
   // (review 7, L4) the press goes on only if no posting started since it was refused (a press made meanwhile is its own)
   if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)) again();
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankNoFits, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankKnown, bankNoCmp, bankNoMay, bankForms, bankLedNo, bankNoSay, bankNoFits, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */

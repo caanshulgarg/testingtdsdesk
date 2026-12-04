@@ -57,7 +57,10 @@ const CloudPost = {
   },
   async row(id){ const r = await Cloud.api("tally_post_jobs?select=id,status,done,n,message,results,checking,company&id=eq." + id); return (r || [])[0] || null; },
   // the same answer as Bridge.postChecked: {ok, company, results: [{id, ok, message, ...}], checking, job}
-  async run(cid, payload, onProgress, onChecked){
+  async run(cid, payload, onProgress, onChecked, opt){
+    // (review 8, L3) a posting run's own only when called from its step (now, or through Bridge.post: opt.inRun), never
+    // payroll's or another posting for the same client made while a run waits
+    const fromRun = !!(opt && opt.inRun) || (typeof PostRun === "object" && !!PostRun.cur);
     let id = this.uuid(); const sleep = ms => new Promise(r => setTimeout(r, ms));
     const ids = [].concat(payload.masters || [], payload.vouchers || []).map(x => x.id);
     // FinCom Bridge 2.3.0 (migration 54): the bridge it goes through (the owner's pick, else the member's own): named;
@@ -93,7 +96,7 @@ const CloudPost = {
     // (next-fix-basics-2, review 6) the posting this tab waits on, for the words of a second press (PostRun.refuse); only
     // a posting run's (review 7, L5: never payroll's or another posting outside one), and own: whether it is this press's
     // own posting (L2: every entry held by an earlier posting, maybe another person's, is not cancelled from here)
-    const inRun = typeof PostRun === "object" && PostRun.active > 0 && !!PostRun.now && PostRun.now.cid === cid;
+    const inRun = fromRun && typeof PostRun === "object" && PostRun.active > 0 && !!PostRun.now && PostRun.now.cid === cid;
     const now = j => { if (inRun) this.now = {id, cid, company: (j && j.company) || payload.company, status: j ? j.status : "waiting", message: (j && j.message) || "", own: !!own}; };
     now(null);
     // waiting for Tally: the cloud's own words when it is queued for no computer (migration 185), else the company; never

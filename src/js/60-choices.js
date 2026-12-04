@@ -213,7 +213,7 @@ function bankLedgerWhy(co, acc){
 //     (or last 4 digits) is another, one carrying another account's number, or one named as another bank.
 function bankDigits(s){ return String(s || "").replace(/\D/g, ""); }
 // a full account number: unmasked, 6 digits or more; else ""
-function bankFullNo(s){ const d = /[x*•]/i.test(String(s || "")) ? "" : bankDigits(s); return d.length >= 6 ? d : ""; }
+function bankFullNo(s){ const d = /[x*•#●]/i.test(String(s || "")) ? "" : bankDigits(s); return d.length >= 6 ? d : ""; }
 function bankNo0(s){ return String(s || "").replace(/^0+/, ""); }
 function bankNmK(s){ return (typeof ledNm === "function" ? ledNm(s) : String(s || "").trim()).toLowerCase(); }
 function bankWords(s){ return String(s || "").toLowerCase().replace(/&/g, " and ").replace(/\b(bank|ltd|limited|the|a\/?c|account|of)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim(); }

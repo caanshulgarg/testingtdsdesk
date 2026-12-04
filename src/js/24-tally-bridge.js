@@ -231,6 +231,8 @@ const Bridge = {
   // rides out a bridge or network that stops answering for a while. An older bridge: the one long request as before.
   // Returns {results: [{id, ok, message, ...}]} for every item sent, whatever happened.
   async post(payload, onProgress, onChecked){
+    // (review 8, L3) called from a posting run's step (PostRun.cur at the call): its cloud posting is the run's
+    const inRun = typeof PostRun === "object" && !!PostRun.cur;
     // console phase 1b: a paused firm or a company FinCom switched off posts nothing (src/js/99; the database refuses it too)
     // (23-Nov-2026) the cloud not read: an entry already in a posting still going keeps that posting's words (postLiveSay)
     const hold = (why, r) => ({ok: true, company: payload.company, results: [].concat(payload.masters || [], payload.vouchers || []).map(x => ({id: x.id, ok: false, held: true, message: why === LINK_UNREAD && postLiveSay(payload.client || (CO() || {}).id, x.id) || why})).concat(r || [])});
@@ -292,7 +294,7 @@ const Bridge = {
     const words = o => { [].concat(o.results || []).forEach(x => { if (x && x.ok && postAltered(x)) x.altered = Math.max(1, num(x.altered)); if (x) x.word = postWord(x); }); return o; };
     if (viaZoho){ const outZ = await ZohoB.post(coP, payload, onProgress); outZ.results = [].concat(outZ.results || []).concat(refused); return words(outZ); }
     if (viaCloud){
-      const outC = await CloudPost.run(coP.id, payload, onProgress, onChecked ? chk => { words(chk); onChecked(chk); } : onChecked);
+      const outC = await CloudPost.run(coP.id, payload, onProgress, onChecked ? chk => { words(chk); onChecked(chk); } : onChecked, {inRun});
       outC.results = [].concat(outC.results || []).concat(refused);
       return words(outC);
     }
@@ -1520,9 +1522,10 @@ function* postBillsRun(opts){
       // (polish 2) its line goes into this toast and S.billPost, the sales way (src/js/26 postSalesRun)
       if (early.length && window.loadPart) try { yield window.loadPart("notintally"); ew = yield postEarlier("bill", co, early, tname); } catch (e){ ew = ""; }
     }
-    S.billPost = {done: true, ok, bad: failed.length, dup: dup.length, failed, optional: optionalN, unverified, altered, byReply: byReplyN, checkFailed, masters: masterWords, company: tname, checkNote,
+    // (review 8, L4) an answer not confirmed by Tally is counted once (unverified), never as not posted too
+    S.billPost = {done: true, ok, bad: failed.filter(f => !f.unread).length, dup: dup.length, failed, optional: optionalN, unverified, altered, byReply: byReplyN, checkFailed, masters: masterWords, company: tname, checkNote,
       reply: replyWords, earlier: ew || "", needLedger};
-    const rest = (needWords ? ", " + needWords + " (Update from Tally, then post)" : "") + (dup.length ? ", " + dup.length + " already there" : "") + (checkFailed ? ", " + checkFailed + " not posted: Tally could not be checked first" : "") + (failed.length ? ", " + failed.length + " not posted" : "");
+    const rest = (needWords ? ", " + needWords + " (Update from Tally, then post)" : "") + (dup.length ? ", " + dup.length + " already there" : "") + (checkFailed ? ", " + checkFailed + " not posted: Tally could not be checked first" : "") + (S.billPost.bad ? ", " + S.billPost.bad + " not posted" : "") + (unverified ? ", " + unverified + " not confirmed by Tally yet (look in Tally\u2019s Day Book)" : "");
     toast((ok || !ew ? ok + " posted to " + tname + (altered ? " (" + altered + " altered in Tally)" : "") + (optionalN ? " (" + optionalN + " as Optional vouchers)" : "") + rest + (ew ? "; " + ew : "") : ew + rest) + ".");
   } catch (e){
     if (e && e.code === "cancelled"){ S.billPost = {cancelled: e.message}; toast(e.message); }

@@ -94,6 +94,25 @@ The seventh review (sections 28 extended, 37-40), in plain words:
     whose entries are all held by an earlier posting (maybe another person's) is not cancelled from here: said where it
     is; the refused press goes on after a cancel only if no posting started since; a posting outside a posting run
     (payroll) is not the one a refusal names.
+The eighth review (sections 28 extended, 41), in plain words:
+  - Every digit a mask shows is compared, whatever FinCom knows of the account: an account known only by its last 4 (or by
+    a stored mask such as XXXXXXXX4455) is compared in the mask's last 4 places, which are the number's last 4 places
+    whatever its length ("XXXX XXXX 99XX" is not ··4455); a mask none of whose digits can be placed against it is asked.
+  - A mask of another length than the account's number: the digits before its first mask are the number's first digits,
+    its last 4 places (and digits joined to them) the number's last places, every other digit must be in the number, in
+    order, between them ("XXXX 99XX XXXX 4455" is not 001122334455). The same for the confirmed ledger's own number (a
+    ledger number that is only a last 4 or a mask too); another account, known by its full number or its last 4, fitting
+    as well is asked.
+  - '#' (and '●') are mask marks ("##99##334455" is a mask, never the number 334455); '/' splits a number as a space does
+    ("9911/22/334455" is read whole, and is not 001122334455); a lone '#' before the number is a label; a branch code
+    ("Br 0263") is not the number. A number printed with a prefix fits only when it is longer than the account's number.
+  - The confirmed ledger's number that is the account's own without its leading zeros does not make a fitting statement a
+    question. The question and the line's words quote a mask as printed, never as "··99"; a new account made from such a
+    statement is not labelled with its middle digits.
+  - A press refused while another posting waits goes on after [Cancel that posting] only where it was pressed: anything
+    else open by then is said ("…something else is open now, so nothing was posted. Press Post again."), and a press that
+    finds nothing to send says so. A payroll posting for the same client while a run waits is not the run's posting. A
+    bill whose answer did not come is said as "not confirmed by Tally yet", not "not posted", and counted once.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_2.py   (BASICS2_SHOTS=<dir>: screenshots, x2)"""
 import os, re, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -1099,12 +1118,30 @@ with sync_playwright() as p:
       // (review 7) an oracle of its own for what a printed number shows: its longest run of digits and masks, spaces, dots
       // and dashes taken out; it contradicts a full number when a digit it shows is not in that place (same length), or its
       // first or last digits are not the number's, or (another length) it shows only middle digits, which cannot be placed
-      const RN = P => { const s = String(P).replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, ' '), runs = s.match(/[0-9x*\u2022](?:[0-9x*\u2022\s.-]*[0-9x*\u2022])?/gi) || [];
-        let b = ''; runs.forEach(r => { if (D(r).length > D(b).length) b = r; }); const p = b.replace(/[\s.-]/g, ''); return {p, m: /[x*\u2022]/i.test(p), d: D(p)}; };
+      // (review 8) '#' is a mask mark too, and '/' splits a number as a space does
+      const RN = P => { const s = String(P).replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, ' '), runs = s.match(/[0-9x*\u2022#](?:[0-9x*\u2022#\s.\/-]*[0-9x*\u2022#])?/gi) || [];
+        let b = ''; runs.forEach(r => { if (D(r).length > D(b).length) b = r; }); const p = b.replace(/[\s.\/-]/g, ''); return {p, m: /[x*\u2022#]/i.test(p), d: D(p)}; };
       const CONTRA = (P, F) => { const n = RN(P); if (!n.d || !F) return false;
         if (!n.m){ if (n.d.length >= 6){ const x = N0(F), y = N0(n.d); return !(x === y || x.endsWith(y) || y.endsWith(x)); } return !F.endsWith(n.d); }
         if (n.p.length === F.length) return [...n.p].some((c, i) => /\d/.test(c) && c !== F[i]);
-        const h = (n.p.match(/^\d+/) || [''])[0], t = (n.p.match(/\d+$/) || [''])[0]; return (!h && !t) || (!!h && !F.startsWith(h)) || (!!t && !F.endsWith(t)); };
+        // (review 8) another length: the digits before its first mask are the number's first digits, its last 4 places (or the
+        // digits it ends in) the number's last places, every other digit in the number in order between them; a mask none of
+        // whose digits can be placed so contradicts (it cannot be told: asked)
+        // (digits joined to the last 4 places sit with them: "XX29XXX" with its 9 in the last 4 has its 2 just before)
+        const p = n.p, L = p.length, h = (p.match(/^\d+/) || [''])[0], t = (p.match(/\d+$/) || [''])[0]; let e = Math.min(L, Math.max(4, t.length));
+        while (e < L && /\d/.test(p[L - e - 1]) && /\d/.test(p[L - e])) e++;
+        if ((h && !F.startsWith(h)) || (t && !F.endsWith(t))) return true;
+        for (let i = L - e; i < L; i++) if (/\d/.test(p[i]) && p[i] !== F[F.length - (L - i)]) return true;
+        if (!h && !/\d/.test(p.slice(L - e))) return true;
+        let from = h.length; const end = F.length - e;
+        for (const g of p.slice(h.length, L - e).split(/\D+/).filter(Boolean)){ const j = F.indexOf(g, from); if (j < 0 || j + g.length > end) return true; from = j + g.length; }
+        return false; };
+      // (review 8, M5) a ledger's number contradicts only when every form it may be printed in does: as it is, without its
+      // leading zeros, or with zeros up to the mask's length
+      const CONTRAF = (P, F) => { const n = RN(P), forms = [F]; for (let k = F; /^0/.test(k);){ k = k.slice(1); forms.push(k); } for (let k = F; k.length < n.p.length;){ k = '0' + k; forms.push(k); } return forms.every(f => CONTRA(P, f)); };
+      // (review 8, H1/H7) an account known only by its last 4: the last 4 places of a mask are its last 4 places
+      const CONTRA4 = (P, l4) => { const n = RN(P); if (!n.d || !l4 || l4.length !== 4) return false; if (!n.m) return n.d.length >= 4 ? !n.d.endsWith(l4) : !l4.endsWith(n.d);
+        const e = n.p.slice(-4); return [...e].some((c, i) => /\d/.test(c) && c !== l4[4 - e.length + i]); };
       const FITS = (P, F) => { const n = RN(P); return !!n.d && !CONTRA(P, F); };
       const mkco = (accts, conf, guess) => { const c = {id: 'zzbf', name: 'ZZ BF', bankAccounts: JSON.parse(JSON.stringify(accts)), choices: {}};
         Object.entries(conf || {}).forEach(([k, v]) => choiceConfirm(c, k, v, {nosave: true})); Object.entries(guess || {}).forEach(([k, v]) => choiceGuess(c, k, v, 'made-up')); return c; };
@@ -1123,7 +1160,7 @@ with sync_playwright() as p:
       const stNos = ['001122334455', '1122334455', '0011 2233 4455', 'ZETA0001234 001122334455', 'XXXXXXXX4455', 'XXXX4455', '0011XXXXXX55', 'XXXXXXXX9900',
         '22334455', '334455', '4455', '9900', 'XXXX9900 (SB)', '1122XXXX4455', '0000XXXX4455', '0011XXXX4455', '0012345678', '12345678', 'XXXX5678', 'XXXX-XXXX-4455', 'XX XX 44 55', '****4455', '0011 **** 4455', 'XXXX XXXX XX44 55', 'XXXX XXXX XX12 34', 'XXXX 1111 0', 'XX.XX.44.55', 'XXXX4455 (SB)', '001122339900 Main Br', '', '9001122334455', '001122334456', '556677889900', 'XXXXXX334455', '00112233XXXX', 'XXXXXXXXXX99',
         // (review 7, H1) masks showing digits only in the middle, or in the middle and at an end, in every separator style
-        'XXXX XXXX 99XX', 'XXXXX9XXXXXX', 'XXXX XXXX 44XX', '\u2022\u2022\u2022\u2022-\u2022\u2022\u2022\u2022-44\u2022\u2022', '**.**.**.**.99.**', 'XXXX33XXXX55', 'XXXX22XXXX55', 'XX11 XXXX XXXX', 'XXX44XXX', '0011XXXX99XX', 'XXXXXX33XXXX', 'XX-XX-XX-XX-44-XX', '****2233****', 'X0XXXXXXXXX5', '036189'];
+        'XXXX XXXX 99XX', 'XXXXX9XXXXXX', 'XXXX XXXX 44XX', 'XXXX 99XX XXXX 4455', 'XXXX 22XX XXXX 4455', 'XXXXXXXX9X55', 'XXXXXXXXX9X55', '##99##334455', '####-99##-4455', '########4455', '9911/22/334455', '99/11/22/33/4455', '0011/2233/4455', 'XXXX/XXXX/4455', '0011XXXXXXXX', '\u2022\u2022\u2022\u2022-\u2022\u2022\u2022\u2022-44\u2022\u2022', '**.**.**.**.99.**', 'XXXX33XXXX55', 'XXXX22XXXX55', 'XX11 XXXX XXXX', 'XXX44XXX', '0011XXXX99XX', 'XXXXXX33XXXX', 'XX-XX-XX-XX-44-XX', '****2233****', 'X0XXXXXXXXX5', '036189'];
       const ledSets = [
         [L('Zeta Bank', 'Bank Accounts', '001122334455')], [L('Zeta Bank', 'Bank Accounts', '1122334455')],
         [L('Zeta Bank', 'Bank Accounts', '001122334455'), L('Zeta Bank Two', 'Bank Accounts', '001122334455')],
@@ -1160,8 +1197,14 @@ with sync_playwright() as p:
         if (use && co.bankAccounts.filter(a => bankNoFits(a, n) === true).length > 1) out.viol.push(['used with two accounts fitting', ctx, sig(r1)]);
         // (review 7, H1) the reviewer's three invariants, by an oracle of their own: every digit a mask shows, wherever it sits
         if (use && aFull && CONTRA(sn, aFull)) out.viol.push(['used although a digit it shows contradicts the account (review 7)', ctx, sig(r1)]);
-        if (r1.kind === 'ready' && ln && CONTRA(sn, ln)) out.viol.push(['ready although a digit it shows contradicts the confirmed ledger\u2019s number (review 7)', ctx, sig(r1)]);
+        if (r1.kind === 'ready' && ln && CONTRAF(sn, ln)) out.viol.push(['ready although a digit it shows contradicts the confirmed ledger\u2019s number (review 7)', ctx, sig(r1)]);
         if (use && co.bankAccounts.slice(1).some(a => bankFullNo(a.acct) && FITS(sn, bankFullNo(a.acct)) && !(aFull && N0(aFull) === N0(bankFullNo(a.acct))))) out.viol.push(['used although another account fits too (review 7)', ctx, sig(r1)]);
+        // (review 8) an account known only by its last 4 (or a masked stored number), a ledger number that is only a last 4,
+        // another account known by its last 4 fitting too, and never exact from a mask
+        if (use && !aFull && CONTRA4(sn, a4)) out.viol.push(['used although a digit it shows in the last 4 places contradicts the account\u2019s last 4 (review 8)', ctx, sig(r1)]);
+        if (r1.kind === 'ready' && confLed && !bankFullNo(confLed.acNo) && D(confLed.acNo).length >= 4 && CONTRA4(sn, D(confLed.acNo).slice(-4))) out.viol.push(['ready although the confirmed ledger\u2019s last 4 contradicts the statement (review 8)', ctx, sig(r1)]);
+        if (use && co.bankAccounts.slice(1).some(a => !bankFullNo(a.acct) && D(a.last4).length === 4 && /\d/.test(RN(sn).p.slice(-4)) && !CONTRA4(sn, D(a.last4)))) out.viol.push(['used although another account known by its last 4 fits too (review 8)', ctx, sig(r1)]);
+        if (r1.kind === 'auto' && (RN(sn).m || RN(sn).d.length < 6)) out.viol.push(['exact from a mask or a short number (review 8)', ctx, sig(r1)]);
         // (review 6) the digits a mask shows, read from the text with its spaces, dots and dashes taken out (an oracle of its own)
         { const pn = String(sn).replace(/[\s.-]/g, ''), mk = /[x*\u2022]/i.test(pn), et = mk ? (pn.match(/\d+$/) || [''])[0] : '', eh = mk ? (pn.match(/^\d+/) || [''])[0] : '';
           if (use && mk && aFull && et && !aFull.endsWith(et)) out.viol.push(['the masked number\u2019s last digits are not the account\u2019s', ctx, sig(r1)]);
@@ -1176,8 +1219,8 @@ with sync_playwright() as p:
       // (review 7) and a seeded random part: masks with digits in the middle (and in the middle and at an end), in every
       // separator style, against one or two accounts, ledgers with that number or another, a confirmed ledger or a guess
       let seed = 4711; const rnd = k => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed % k; }, dg = k => Array.from({length: k}, () => String(rnd(10))).join(''), pick = a => a[rnd(a.length)];
-      const sepd = (s) => { const k = rnd(4); if (!k) return s; const c = [' ', '-', '.'][k - 1], g = 2 + rnd(3); let o = ''; for (let i = 0; i < s.length; i++){ if (i && i % g === 0) o += c; o += s[i]; } return o; };
-      const mask = (F) => { const m = pick(['X', 'x', '*', '\u2022']), k = rnd(6), arr = [...F].map(() => m), lo = 1 + rnd(Math.max(1, F.length - 4)), w = 1 + rnd(3);
+      const sepd = (s) => { const k = rnd(5); if (!k) return s; const c = [' ', '-', '.', '/'][k - 1], g = 2 + rnd(3); let o = ''; for (let i = 0; i < s.length; i++){ if (i && i % g === 0) o += c; o += s[i]; } return o; };
+      const mask = (F) => { const m = pick(['X', 'x', '*', '\u2022', '#']), k = rnd(6), arr = [...F].map(() => m), lo = 1 + rnd(Math.max(1, F.length - 4)), w = 1 + rnd(3);
         for (let i = lo; i < Math.min(F.length - 1, lo + w); i++) arr[i] = F[i];
         if (k === 1) arr[F.length - 1] = F[F.length - 1]; if (k === 2) arr[0] = F[0];
         if (k === 3){ const i = lo; arr[i] = String((+F[i] + 1 + rnd(9)) % 10); }                       // a digit that is not the account's
@@ -1186,7 +1229,7 @@ with sync_playwright() as p:
       let rn = 0;
       for (let it = 0; it < 20000; it++){
         const F = (rnd(3) ? '' : '00') + dg(9 + rnd(7)), G = rnd(2) ? F.slice(0, 4) + dg(F.length - 8) + F.slice(-4) : dg(F.length);
-        const two = rnd(2) === 0, accs = [{id: 'a1', bank: 'Zeta Bank', acct: rnd(6) ? F : '', last4: F.slice(-4)}].concat(two ? [{id: 'a2', bank: 'Zeta Bank', acct: G, last4: G.slice(-4)}] : []);
+        const two = rnd(2) === 0, accs = [{id: 'a1', bank: 'Zeta Bank', acct: pick([F, F, F, F, '', 'XXXXXXXX' + F.slice(-4)]), last4: F.slice(-4)}].concat(two ? [{id: 'a2', bank: 'Zeta Bank', acct: rnd(4) ? G : '', last4: G.slice(-4)}] : []);
         const sn = mask(rnd(5) || !two ? F : G), leds = [L('Zeta Bank', 'Bank Accounts', pick([F, F, '0' + F, '', G])), L('Zeta Bank 2', 'Bank Accounts', pick([G, '', F]))];
         const cf = pick([{}, {'bank:a1': 'Zeta Bank'}, {'bank:a1': 'Zeta Bank'}, {'bank:a1': 'Zeta Bank 2'}]), co = mkco(accs, cf, rnd(3) ? {} : {'bank:a1': 'Zeta Bank'}), acc = co.bankAccounts[0], st = {acct: sn, bank: 'Zeta Bank', acctId: 'a1'};
         let r1; try { r1 = bankLedgerDecide(co, acc, null, leds, st); } catch (e){ out.viol.push(['throws (random)', String(e)]); continue; }
@@ -1194,9 +1237,11 @@ with sync_playwright() as p:
         const ctx = [accs.map(a => a.acct).join(' + '), sn, leds.map(l => l.acNo).join(' + '), JSON.stringify(cf)], aF = bankFullNo(acc.acct);
         const use = r1.kind === 'ready' ? leds.find(l => l.name === cf['bank:a1']) : r1.kind === 'auto' ? leds.find(l => l.name === r1.pre) : null, ln = use ? bankFullNo(use.acNo) : '';
         if (use && aF && CONTRA(sn, aF)) out.viol.push(['random: used although a digit it shows contradicts the account', ctx, sig(r1)]);
-        if (r1.kind === 'ready' && ln && CONTRA(sn, ln)) out.viol.push(['random: ready although a digit it shows contradicts the confirmed ledger\u2019s number', ctx, sig(r1)]);
+        if (r1.kind === 'ready' && ln && CONTRAF(sn, ln)) out.viol.push(['random: ready although a digit it shows contradicts the confirmed ledger\u2019s number', ctx, sig(r1)]);
         if (use && two && FITS(sn, G) && !(aF && N0(aF) === N0(G))) out.viol.push(['random: used although another account fits too', ctx, sig(r1)]);
         if (use && !RN(sn).d) out.viol.push(['random: used with no digit shown', ctx, sig(r1)]);
+        if (use && !aF && CONTRA4(sn, F.slice(-4))) out.viol.push(['random: used although a digit in the last 4 places contradicts the account\u2019s last 4 (review 8)', ctx, sig(r1)]);
+        if (use && two && !accs[1].acct && F.slice(-4) !== G.slice(-4) && /\d/.test(RN(sn).p.slice(-4)) && !CONTRA4(sn, G.slice(-4))) out.viol.push(['random: used although another account known by its last 4 fits too (review 8)', ctx, sig(r1)]);
       }
       out.random = rn;
       return out; }"""
@@ -1412,6 +1457,117 @@ with sync_playwright() as p:
     ok(l5["now"] is None and not l5["busy"], "payroll's posting waiting in FinCom's cloud: not taken for a posting run's (%s)" % l5)
     A.evaluate("() => { Object.values(window.__cp7.rows).forEach(r => { r.status = 'cancelled'; }); }"); A.wait_for_timeout(3000)
     A.evaluate("() => { TCloud.rpc = window.__tcRpc7; Cloud.api = window.__capi7; TCloud.on = window.__tcOn7; TCloud.postTargetFor = window.__ptf7; window.toast = window.__toast7; }")
+
+    # ------------------------------------------------------------------------------------------------------------------
+    # The eighth review (review 8) of 04-Dec-2026: section 41. Made-up data.
+    print("41. review 8: every digit a mask shows (an account known by its last 4, a masked stored number, another length with middle digits, '#' masks, numbers split by '/'); the ledger's own number the same; a refused press resumed only where it was pressed; payroll not a run's posting; a bill not confirmed said so")
+    DEC8 = r"""() => { const L = (name, group, acNo) => ({name, group, acNo}), out = {};
+      const mk = (accts, conf) => { const c = {id: 'zz8', name: 'ZZ Eight', bankAccounts: JSON.parse(JSON.stringify(accts)), choices: {}}; Object.entries(conf || {}).forEach(([k, v]) => choiceConfirm(c, k, v, {nosave: true})); return c; };
+      const F = {id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, F4 = {id: 'a1', bank: 'Zeta Bank', acct: '', last4: '4455'}, FM = {id: 'a1', bank: 'Zeta Bank', acct: 'XXXXXXXX4455', last4: '4455'};
+      const ZL = [L('Zeta Bank', 'Bank Accounts', '001122334455')], ZN = [L('Zeta Bank', 'Bank Accounts', '')];
+      const d = (k, accts, s, leds, conf) => { const c = mk(accts, conf === undefined ? {'bank:a1': leds[0].name} : conf), st = {acct: s, bank: 'Zeta Bank'}; const r = bankLedgerDecide(c, c.bankAccounts[0], null, leds, st);
+        out[k] = r.kind + (r.why ? ':' + r.why : '') + (r.mismatch ? ':ledger' : ''); out[k + ' words'] = bankStmtWhy(c, c.bankAccounts[0], st); };
+      // H1 / H7: an account known only by its last 4 (or a masked stored number): the last 4 places of the mask compared
+      d('l4 XXXX XXXX 99XX', [F4], 'XXXX XXXX 99XX', ZN); d('l4 XXXXXXXX9X55', [F4], 'XXXXXXXX9X55', ZN); d('masked XXXX XXXX 99XX', [FM], 'XXXX XXXX 99XX', ZN);
+      d('l4 XXXX XXXX 9955', [F4], 'XXXX XXXX 9955', ZN); d('l4 XXXX XXXX 44XX (fits)', [F4], 'XXXX XXXX 44XX', ZN); d('l4 XX.XX.44.55 (fits)', [F4], 'XX.XX.44.55', ZN); d('masked XXXXXXXX4455 (fits)', [FM], 'XXXXXXXX4455', ZN);
+      d('l4 0011XXXXXXXX (nothing placeable)', [F4], '0011XXXXXXXX', ZN); d('full XXXXXXXXX9X55 (13 places)', [F], 'XXXXXXXXX9X55', ZL);
+      d('two: a2 known by 4499, XXXX XXXX 44XX', [F, {id: 'a2', bank: 'Zeta Bank', acct: '', last4: '4499'}], 'XXXX XXXX 44XX', ZL);
+      d('ledger only a last 4 (XXXX4499) vs XXXXXXXX4455', [F4], 'XXXXXXXX4455', [L('Zeta Bank', 'Bank Accounts', 'XXXX4499')]); d('ledger XXXX4455 (fits)', [F4], 'XXXXXXXX4455', [L('Zeta Bank', 'Bank Accounts', 'XXXX4455')]);
+      // H2: another length, middle digits besides an end
+      d('XXXX 99XX XXXX 4455', [F], 'XXXX 99XX XXXX 4455', ZL); d('XXXX 22XX XXXX 4455 (in order)', [F], 'XXXX 22XX XXXX 4455', ZL); d('ledger: l4 account, XXXX 99XX XXXX 4455', [F4], 'XXXX 99XX XXXX 4455', ZL);
+      // H3: '#' masks
+      d('##99##334455 no choice', [F], '##99##334455', ZL, {}); d('####-99##-4455', [F], '####-99##-4455', ZL); d('A/c # 001122334455 no choice', [F], 'A/c # 001122334455', ZL, {});
+      // H4: a number split by slashes
+      d('9911/22/334455 no choice', [F], '9911/22/334455', ZL, {}); d('99/11/22/33/4455', [F], '99/11/22/33/4455', ZL); d('0011/2233/4455 no choice (own)', [F], '0011/2233/4455', ZL, {});
+      // M5: the ledger's number without the account's leading zeros
+      d('XXXX XXXX 44XX, ledger 1122334455', [F], 'XXXX XXXX 44XX', [L('Zeta Bank', 'Bank Accounts', '1122334455')]);
+      out.fits = {l4mid: bankNoFits(F4, bankStNo('XXXX XXXX 99XX')), l4ok: bankNoFits(F4, bankStNo('XXXX XXXX 44XX')), l4none: bankNoFits(F4, bankStNo('XXXX XXXX XXXX')), hash: bankStNo('##99##334455'), slash: bankStNo('9911/22/334455').full, label: bankStNo('A/c # 001122334455').full};
+      return out; }"""
+    d8 = A.evaluate(DEC8)
+    k8 = {k: v for k, v in d8.items() if not k.endswith("words") and k != "fits"}
+    want8 = {"l4 XXXX XXXX 99XX": "which:number", "l4 XXXXXXXX9X55": "which:number", "masked XXXX XXXX 99XX": "which:number", "l4 XXXX XXXX 9955": "which:number", "l4 XXXX XXXX 44XX (fits)": "ready",
+             "l4 XX.XX.44.55 (fits)": "ready", "masked XXXXXXXX4455 (fits)": "ready", "l4 0011XXXXXXXX (nothing placeable)": "which:number", "full XXXXXXXXX9X55 (13 places)": "which:number",
+             "two: a2 known by 4499, XXXX XXXX 44XX": "which:number", "ledger only a last 4 (XXXX4499) vs XXXXXXXX4455": ("ask:ledger", "suggest:ledger"), "ledger XXXX4455 (fits)": "ready",
+             "XXXX 99XX XXXX 4455": "which:number", "XXXX 22XX XXXX 4455 (in order)": "ready", "ledger: l4 account, XXXX 99XX XXXX 4455": ("ask:ledger", "suggest:ledger"),
+             "##99##334455 no choice": "which:number", "####-99##-4455": "which:number", "A/c # 001122334455 no choice": "auto",
+             "9911/22/334455 no choice": "which:number", "99/11/22/33/4455": "which:number", "0011/2233/4455 no choice (own)": "auto", "XXXX XXXX 44XX, ledger 1122334455": "ready"}
+    good8 = lambda k, v: k8.get(k) in (v if isinstance(v, tuple) else (v,))
+    ok(all(good8(k, v) for k, v in want8.items()), "review 8: every digit shown is compared (last-4 and masked accounts, another length with middle digits, '#' masks, '/' splits, the ledger's own number): %s" % ({k: (k8.get(k), v) for k, v in want8.items() if not good8(k, v)} or "all as wanted"))
+    f8 = d8["fits"]
+    ok(f8["l4mid"] is False and f8["l4ok"] is True and f8["l4none"] is None and f8["hash"]["masked"] and not f8["hash"]["full"] and f8["slash"] == "991122334455" and f8["label"] == "001122334455",
+       "bankNoFits / bankStNo: ··4455 vs XXXX XXXX 99XX false, 44XX true, no digit null; '##99##334455' a mask; '9911/22/334455' read whole; 'A/c # …' the number (%s)" % f8)
+    ok("only a few digits" in d8["l4 0011XXXXXXXX (nothing placeable) words"], "a mask FinCom cannot place against the last 4: said plainly (%r)" % d8["l4 0011XXXXXXXX (nothing placeable) words"])
+    # the press itself (the reviewer's press.py / r1_last4_press.py): nothing sent, asked which account
+    A.evaluate("async (id) => { await openCompany(id); S.tab = 'bank'; }", cid); A.wait_for_timeout(500)
+    for accd, acct, led in [({"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": "4455"}, "XXXX XXXX 99XX", ""), ({"id": "a1", "bank": "Zeta Bank", "acct": "XXXXXXXX4455", "last4": "4455"}, "XXXX XXXX 99XX", ""),
+                            ({"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": "4455"}, "XXXXXXXX9X55", ""), (A1, "XXXXXXXXX9X55", "001122334455"), (A1, "XXXX 99XX XXXX 4455", "001122334455"),
+                            (A1, "####-99##-4455", "001122334455"), (A1, "99/11/22/33/4455", "001122334455")]:
+        case([["Zeta Bank", "Bank Accounts", led]], [accd], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": acct, "k": "p8" + acct[-4:] + accd["acct"][-2:]})
+        press(A, ms=1500)
+        sent = A.evaluate("() => window.__sent"); asked = A.locator("#app [data-post-ask=which]").count() == 1
+        ok(sent == [] and asked, "Post, account %r, statement %r: asked which account, nothing sent (%s, asked %s)" % (accd["acct"] or "last 4 only", acct, sent, asked))
+        A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    for acct in ["##99##334455", "9911/22/334455"]:
+        case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"postTo": "ZZ Basics Traders"}, {"acct": acct, "k": "q8" + acct[-4:]})
+        press(A, ms=1500)
+        sent = A.evaluate("() => window.__sent"); ch = A.evaluate(CH, "bank:a1")
+        ok(sent == [] and not (ch and ch["state"] == "confirmed"), "Post with %r (no choice yet): nothing confirmed by FinCom, nothing sent (%s, %s)" % (acct, sent, ch))
+        A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    case([["Zeta Bank", "Bank Accounts", "001122334455"], ["Omega Bank", "Bank Accounts", "998877665544"]], [A1, {"id": "a2", "bank": "Zeta Bank", "acct": "", "last4": "4499"}], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": "XXXX XXXX 44XX", "k": "t8"})
+    press(A, ms=1500)
+    ok(A.evaluate("() => window.__sent") == [] and A.locator("#app [data-post-ask=which]").count() == 1, "XXXX XXXX 44XX fits a1 and a2 (known by 4499): asked, nothing sent (%s)" % A.evaluate("() => window.__sent"))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    case([["Zeta Bank", "Bank Accounts", "1122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": "XXXX XXXX 44XX", "k": "m8"})
+    press(A, ms=1500)
+    ok(len(A.evaluate("() => window.__sent")) == 1 and A.locator("#app [data-post-ask]").count() == 0, "M5: the ledger's number without the leading zeros is the account's: posted, not asked (%s)" % A.evaluate("() => window.__sent"))
+    # L1 / L5: the question quotes a middle-digit mask as printed; a new account is not labelled with its middle digits
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": "XXXX XXXX 99XX", "k": "w8"})
+    press(A, ms=1500)
+    qw = A.evaluate("() => { const q = document.querySelector('#app [data-post-ask=which]'); return q ? {label: q.getAttribute('aria-label'), opts: [...q.querySelectorAll('option')].map(o => o.textContent)} : null; }")
+    ok(qw and "XXXX XXXX 99XX" in qw["label"] and "··99" not in qw["label"] and not any("··99" in o or "··9)" in o for o in qw["opts"]) and any(o.startswith("A new bank account (Zeta Bank)") for o in qw["opts"]), "the question says the mask as printed, and the new account without ··99 (%s)" % qw)
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # M6: a refused press is resumed only where it was pressed; one that finds nothing to send says so
+    A.evaluate("""() => { window.__toast8 = window.toast; window.toast = (m, o) => { window.__toasts.push(String(m)); if (o && o.actions) window.__lastActs = o.actions; return window.__toast8(m, o); };
+      window.__tcRpc8 = TCloud.rpc; TCloud.rpc = async (fn) => fn === 'tally_post_cancel' ? {ok: true} : null; }""")
+    def refused_then(mutate, k):
+        case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": k})
+        A.evaluate("""(cidA) => { window.__rel8 = null; window.__lastActs = null; CloudPost.now = null;
+          window.__run8 = PostRun.run({cid: cidA, what: 'bank lines'}, (function* (){ yield new Promise(r => { window.__rel8 = r; }); })());
+          CloudPost.now = {id: 'job-mv8', cid: cidA, company: 'ZZ Basics Traders', status: 'waiting', message: '', own: true}; }""", cid)
+        A.evaluate(RESET); press(A, ms=600)
+        refusedw = any("Open it there, or cancel that posting" in t for t in A.evaluate("() => window.__toasts"))
+        A.evaluate(mutate); A.wait_for_timeout(300); A.evaluate(RESET)
+        A.evaluate("() => { const a = (window.__lastActs || []).find(x => x.label === 'Cancel that posting'); if (a) a.run(); }"); A.wait_for_timeout(300)
+        A.evaluate("() => { CloudPost.now = null; window.__rel8(); }"); A.wait_for_timeout(2500)
+        return refusedw, A.evaluate("() => window.__sent"), A.evaluate("() => window.__toasts")
+    rw, s8, t8 = refused_then("() => { const b = B(); b.stmts[0].id = 's9'; b.cur = 's9'; render(); }", "mv8a")
+    ok(rw and s8 == [] and any("but something else is open now, so nothing was posted. Press Post again." in t for t in t8), "refused, then another statement opened (its lines with the same ids) and Cancel pressed: nothing posted, said so (%s | %s)" % (s8, t8))
+    rw, s8, t8 = refused_then("() => { const b = B(); b.stmts[0].id = 's9'; b.cur = 's9'; b.rows.forEach(r => { r.id = 'u9' + r.id; }); render(); }", "mv8b")
+    ok(rw and s8 == [] and any("but something else is open now" in t for t in t8), "refused, then another statement opened (its own line ids) and Cancel pressed: said, never silence (%s | %s)" % (s8, t8))
+    rw, s8, t8 = refused_then("() => { B().rows.forEach(r => { r.state = 'attention'; }); render(); }", "mv8c")
+    ok(rw and s8 == [] and any("Nothing ready to post" in t for t in t8), "refused, then nothing left to send when it goes on: said so (%s | %s)" % (s8, t8))
+    rw, s8, t8 = refused_then("() => {}", "mv8d")
+    ok(rw and len(s8) == 1, "control: refused, Cancel pressed on the same place: the press goes on and posts (%s | %s)" % (s8, t8))
+    # L3: a payroll posting for the same client while a posting run waits is not the run's posting
+    A.evaluate("""(cidA) => { window.__cp8 = {}; window.__capi8 = Cloud.api; window.__tcOn8 = TCloud.on; window.__ptf8 = TCloud.postTargetFor; TCloud.on = () => true; TCloud.postTargetFor = () => ''; CloudPost.now = null;
+      TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_enqueue'){ window.__cp8[a.p_id] = {id: a.p_id, client_id: a.p_client, status: 'waiting', done: 0, n: 1, company: 'ZZ Basics Traders', message: ''}; return {ok: true}; } return null; };
+      Cloud.api = async (p) => { const m = /tally_post_jobs\\?.*id=eq\\.([^&]+)/.exec(p); return m && window.__cp8[m[1]] ? [JSON.parse(JSON.stringify(window.__cp8[m[1]]))] : []; };
+      window.__run8 = PostRun.run({cid: cidA, what: 'bank lines'}, (function* (){ yield new Promise(r => { window.__rel8 = r; }); })());
+      window.__pay8 = CloudPost.run(cidA, {company: 'ZZ Basics Traders', vouchers: [{id: 'pay8-v1', xml: ''}]}); }""", cid)
+    A.wait_for_timeout(2500)
+    l38 = A.evaluate("() => ({now: CloudPost.now, active: PostRun.active})")
+    ok(l38["now"] is None and l38["active"] == 1, "payroll's posting for the same client while a posting run waits: not taken for the run's posting (%s)" % l38)
+    A.evaluate("() => { Object.values(window.__cp8).forEach(r => { r.status = 'cancelled'; }); window.__rel8(); }"); A.wait_for_timeout(3000)
+    A.evaluate("() => { TCloud.rpc = window.__tcRpc8; Cloud.api = window.__capi8; TCloud.on = window.__tcOn8; TCloud.postTargetFor = window.__ptf8; window.toast = window.__toast8; CloudPost.now = null; }")
+    # L4: a bill whose answer never came is said as not confirmed by Tally yet, never "not posted"
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "b8"})
+    A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid); A.evaluate(BILLS.replace("vendorName: 'Alpha Consultants'", "vendorName: 'Lambda Works ' + id"), [cid, "u8A"])
+    A.evaluate("""() => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
+        return {ok: true, company: p.company, results: p.vouchers.map(v => ({id: v.id, ok: false, outcomeUnknown: true, message: 'No answer came from Tally for this entry'}))}; }; }""")
+    A.evaluate(RESET); A.evaluate("async (id) => { await postBillsToTally({ids: ['u8A1', 'u8A2'], cid: id}); }", cid); A.wait_for_timeout(600)
+    tb, bb = A.evaluate("() => window.__toasts"), A.evaluate("() => ({bad: S.billPost && S.billPost.bad, unverified: S.billPost && S.billPost.unverified})")
+    ok(any("2 not confirmed by Tally yet" in t for t in tb) and not any("not posted" in t for t in tb) and bb["bad"] == 0 and bb["unverified"] == 2, "a bill with no answer: '2 not confirmed by Tally yet', not 'not posted', counted once (%s | %s)" % (tb, bb))
+    A.evaluate("() => { Bridge.post = window.__fakePost; }")
     ctx.close()
     br.close()
 
