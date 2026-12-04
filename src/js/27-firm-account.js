@@ -1872,7 +1872,7 @@ function doAct(act, t){
     case "yearExcelAll": TDSYear.toExcel(S.tdsFy || "", "").then(() => toast("Downloaded."), e => toast("Could not build it: " + (e && e.message))); break;
     case "salaryPick": { const i = document.getElementById("salaryIn"); if (i){ i.value = ""; i.click(); } break; }
     case "salaryClear": askConfirm({title: "Remove the salary sheet?", ok: "Remove", danger: true, body: '<p class="note">The salary sheet of ' + ((S.books && S.books.salary) || []).length + ' employee' + (((S.books && S.books.salary) || []).length === 1 ? "" : "s") + ' is removed; this cannot be undone (upload it again to bring it back). The challans and everything else stay.</p>'}).then(ok => {
-      if (!ok) return; S.books.salary = []; saveBooks(); toast("Removed."); render(); }); break;
+      if (!ok) return; const was = S.books.salary; S.books.salary = []; BookSync.dropMonths(S.books, was); saveBooks(); toast("Removed."); render(); }); break;
     case "tdsTxt": { if (!ledgersReady("tds")) break; LedMaster.snap(S.books, (S.tdsForm || "26Q") + " " + (S.tdsQ || "") + " " + (S.tdsFy || "")); saveBooks();
       const q = S.tdsQ || "", fy = S.tdsFy || "";
       if (!q || !fy){ toast("Choose the year and the quarter first."); break; }
@@ -2251,7 +2251,7 @@ document.addEventListener("change", ev => {
       b.busy = "";
       if (r.error){ toast(r.error); render(); return; }
       // (cols: the columns FinCom's AI read for this layout, said and changed on the 24Q page: screens/tds/SalaryCols.jsx)
-      b.salary = r.rows; b.salaryCols = r.cols || null; S.files["salary:" + b.cid] = f; await saveBooks();
+      const was = b.salary; b.salary = r.rows; b.salaryCols = r.cols || null; S.files["salary:" + b.cid] = f; BookSync.dropMonths(b, was); await saveBooks();
       const noPan = r.rows.filter(x => !/^[A-Z]{5}\d{4}[A-Z]$/.test(x.pan)).length;
       toast(r.rows.length + " salary rows read" + (noPan ? ", " + noPan + " without a valid PAN" : "") + (r.undated ? ", " + r.undated + " without a date (in no quarter): give a Month or Date column" : "") + ".");
       render();

@@ -239,7 +239,7 @@ Object.assign(BookItems, {
     s.timer = setTimeout(() => { s.timer = null; this.push(cid).catch(() => {}); }, 300);
   },
   push(cid){ return this.queue(cid, () => this.pushNow(cid)); },
-  async pushNow(cid){
+  async pushNow(cid, again){
     // (review 4) never from books still being opened (the bare placeholder): again once they are open
     if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     if (!(await BookSync.ready(cid))) return 0;
@@ -286,6 +286,18 @@ Object.assign(BookItems, {
       }
       keys.forEach(key => send.push([key, "gone", {k, i: key.split("\u0001")[1], del: true}]));
     });
+    // (round 6) a salary list sent whole, or salary rows sent as removed: only with every month of the server's list here or
+    // taken out by the person (BookSync.salaryLost); else the server's months are put into this copy first, then it is sent
+    const was = [...(await BookSync.goneOf(cid))];
+    if (send.some(x => x[2].k === "salary" && (x[2].i === "" || x[2].del))){
+      let lost;
+      try {
+        const srv = {}; this.put(srv, (await this.fetch(cid, 0, "salary")).map(r => ({k: r.key, i: r.item, o: r.ord, d: r.data, del: r.deleted})));
+        lost = await BookSync.salaryLost(cid, srv.salary, work.salary);
+        if (lost.length && !again){ await BookSync.fillSalary(cid, work.salary, srv.salary); return this.pushNow(cid, true); }
+      } catch (e){ s.error = e.message; Live.fail(e); await this.keep(cid); return 0; }
+      if (lost.length){ held = true; for (let n = send.length - 1; n >= 0; n--) if (send[n][2].k === "salary") send.splice(n, 1); }
+    }
     const clean = () => { if (parts === null || held || s.base !== base0 || (s.bv || 0) !== bv0 + own) return; Object.keys(this.st).forEach(k => { if (k !== cid && this.st[k]) this.st[k].clean = null; }); s.clean = {parts, base: s.base, bv: s.bv || 0, mass: this.allowMass}; };
     if (!send.length){ clean(); Live.saved(); return 0; }
     Live.saving();
@@ -301,6 +313,7 @@ Object.assign(BookItems, {
         (res.items || []).forEach(x => { const q = num(x && x.seq); if (q > s.seq) (s.own = s.own || new Set()).add(q); });
         at = end;
       }
+      if (send.some(x => x[2].k === "salary")) await BookSync.goneSent(cid, was);
       s.error = ""; clean(); await this.keep(cid); Live.saved();
       // next-cloud-gst: an item of the keys the 3B reads saved (gst3bprint.js GST3B_KEYS): the client's 3B queued to be worked out in the cloud (best effort, not waited on)
       if (send.some(x => /^(advFix|amendFix|assets|filed|filed1a|gone|groups|gst3b|gstAato|gstApi|gstCashLedger|gstContacts|gstFiled|gstOpen|gstPosFix|gstRegs|gstSet|gstVault|gstins|itcBasis|itcDec|itcTrack|ledCheck|ledInfo|ledInfoAt|map|outRej|pans|reco2b|rev|rule37On|states|twoBs|under)$/.test(x[2].k))) Cloud.api("rpc/gst_calc_poke", {method: "POST", body: {p_client: cid}}).catch(() => {});

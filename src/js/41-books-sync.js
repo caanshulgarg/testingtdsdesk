@@ -146,6 +146,36 @@ const BookSync = {
     });
     return out;
   },
+  // (round 6) a salary list is sent (an item of live sync, the blob) only when every month the server's list holds is in
+  // this copy or was taken out here by the person (dropMonths, by the pages that remove or replace salary). A month missing
+  // without that is the server's: put back into this copy first (the copy wiped by the old bug held one month, and its list
+  // was sent in place of the server's when the server held its salary as one list, as a Payroll keep sends it)
+  monthOf(r){ return r && typeof r === "object" ? String(r.month || String(r.date || "").slice(0, 7).replace("-", "")) : ""; },
+  gone: {},
+  goneOf(cid){ const g = this.gone[cid] || (this.gone[cid] = new Set()); if (!g.at) g.at = IDBStore.get("salgone:" + cid).then(m => { ((m && m.months) || []).forEach(x => g.add(x)); }, () => {}); return g.at.then(() => g); },
+  async keepGone(cid){ const g = await this.goneOf(cid); try { await IDBStore.write([["salgone:" + cid, {months: [...g]}]]); } catch (e){} },
+  dropMonths(b, before){
+    if (!b || !b.cid) return;
+    const now = new Set((b.salary || []).map(r => this.monthOf(r))), out = [...new Set((before || []).map(r => this.monthOf(r)))].filter(m => !now.has(m)), g = this.gone[b.cid] || (this.gone[b.cid] = new Set());
+    if (!out.length) return;
+    out.forEach(m => g.add(m));
+    return this.keepGone(b.cid);
+  },
+  // the months of the server's list (or what was agreed with it) missing here that the person did not take out
+  async salaryLost(cid, theirs, mine){
+    const have = new Set((Array.isArray(mine) ? mine : []).map(r => this.monthOf(r))), g = await this.goneOf(cid);
+    return [...new Set((Array.isArray(theirs) ? theirs : []).map(r => this.monthOf(r)))].filter(m => !have.has(m) && !g.has(m));
+  },
+  // those months of the server's list put into this copy (its own months win) and kept here
+  async fillSalary(cid, mine, theirs){
+    const have = new Set((mine || []).map(r => this.monthOf(r))), g = await this.goneOf(cid);
+    const list = (Array.isArray(theirs) ? theirs : []).filter(r => !have.has(this.monthOf(r)) && !g.has(this.monthOf(r))).concat(mine || []);
+    if (S.books && S.books.cid === cid && !booksPlaceholder(S.books)){ S.books.salary = clone(list); await saveBooks({fromCloud: true}); try { render(); } catch (e){} }
+    else { const saved = await Books.load(cid, true); if (saved && saved.cid === cid){ saved.salary = list; await Books.save(cid, saved); } }
+    return list;
+  },
+  // the removals sent: their marks done with (those set since stay)
+  async goneSent(cid, was){ if (!was.length) return; const g = await this.goneOf(cid); was.forEach(m => g.delete(m)); await this.keepGone(cid); },
   // (check 3) the work parts this copy lacks entirely that this browser's sync record (either path) holds items for
   async lacking(cid, saved){
     const keys = this.keys().filter(k => saved[k] === undefined), out = new Set(), sb = await this.loadBase(cid);
@@ -201,8 +231,14 @@ const BookSync = {
         // live sync (BookItems.pushNow), the server's part stays
         Object.keys(s.base || {}).forEach(k => { if (mine[k] === undefined) mine[k] = s.base[k]; });
         if (s.rev > 0 && this.same(mine, s.base)) break;          // nothing new here
+        // (round 6) the salary list sent only with every month agreed with the server, or taken out by the person
+        const was = [...(await this.goneOf(cid))];
+        if (s.base && Array.isArray(s.base.salary) && !this.same(mine.salary, s.base.salary) && (await this.salaryLost(cid, s.base.salary, mine.salary)).length){
+          const row = await this.fetch(cid); mine.salary = await this.fillSalary(cid, mine.salary, row && row.data && row.data.salary);
+          if (this.opening(cid)){ s.again = true; break; }
+        }
         const res = await this.rpc("save_client_books", {p_client: cid, p_part: this.PART, p_base: s.rev, p_data: mine});
-        if (res && res.ok){ await this.keepBase(cid, res.rev, mine); s.at = Date.now(); break; }
+        if (res && res.ok){ await this.keepBase(cid, res.rev, mine); s.at = Date.now(); await this.goneSent(cid, was); break; }
         // someone saved first: merge with theirs and try again on top of their revision
         const theirs = (res && res.data) || {}, clash = [];
         const merged = this.merge(s.base || {}, mine, theirs, [], clash);
