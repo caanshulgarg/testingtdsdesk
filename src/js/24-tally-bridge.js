@@ -26,7 +26,20 @@ const Bridge = {
   nonce(){ const a = new Uint8Array(24); crypto.getRandomValues(a); return Array.from(a, x => x.toString(16).padStart(2, "0")).join(""); },
   async sha256(t){ return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(t)))), x => x.toString(16).padStart(2, "0")).join(""); },
   // 2.5.16: on sign-out this browser's key is forgotten by the bridge and here
-  forget(){ const c = this.cfg(); if (!c.key) return; this.call("/forget", {}, 3000).catch(() => {}).then(() => this.setCfg({key: ""})); },
+  // next-fix-local-allow: which bridge it was is kept for this FinCom user only (a firm key: put aside with the copy for
+  // another sign-in; Settings › bridgeOff clears it); words only, never this login's own bridge (app/src/lib/ownBridge.js keptOwn)
+  forget(){ const c = this.cfg(); if (!c.key) return;
+    if (c.bridgeId) lsSet(LocalOwner.P + "keptbridge", JSON.stringify({id: c.bridgeId, url: c.url, at: new Date(this.okAt || Date.now()).toISOString(), uid: LocalOwner.sessUid() || LocalOwner.cur().uid || ""}));
+    this.call("/forget", {}, 3000).catch(() => {}).then(() => this.setCfg({key: ""})); },
+  // next-fix-local-allow (review of round 0, H3): the browser may not reach 127.0.0.1 (Chrome 142+: "denied", or "prompt"
+  // on a site not itself on this computer): that, never "not running", in plain words; "Show me how" (lib/toastNext.js)
+  BLOCKED: "This browser may not reach FinCom Bridge yet. Allow this site to reach apps on this computer, then try again.",
+  async cut(){
+    try {
+      const q = n => navigator.permissions.query({name: n}).then(r => r.state, () => ""), v = (await q("loopback-network")) || (await q("local-network-access"));
+      return v === "denied" || (v === "prompt" && (typeof FCOwn === "object" && FCOwn.pub ? FCOwn.pub() : !/^(localhost|127\.)/.test(location.hostname)));
+    } catch (e){ return false; }
+  },
   async hmac(secret, msg){
     const enc = new TextEncoder(), k = await crypto.subtle.importKey("raw", enc.encode(String(secret)), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
     return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(msg))), x => x.toString(16).padStart(2, "0")).join("");
@@ -143,6 +156,7 @@ const Bridge = {
     // the owner's condition: no key, no posting, no computer key before the bridge at this address proved itself
     if (!(await this.ensureProven())){
       const other = this.lastProbe && this.lastProbe.yours === false;
+      if (!this.lastProbe && await this.cut()) throw {code: "bridge_blocked", message: this.BLOCKED};
       if (!again && await this.refind()) return this.call(path, body, ms, true);
       if (other) throw {code: "bridge_other_user", message: "The FinCom Bridge at " + this.cfg().url + " is another Windows user's on this computer, and FinCom did not find yours on ports 9100\u20139199. Install FinCom Bridge for your own Windows user (the setup, \u201cJust for me\u201d)."};
       throw {code: this.lastProbe ? "bridge_unproven" : "bridge_down", message: this.lastProbe
@@ -163,6 +177,7 @@ const Bridge = {
       r = await fetch(c.url.replace(/\/+$/, "") + path, {method: body ? "POST" : "GET", headers: Object.assign({"X-Bridge-Key": c.key}, body ? {"Content-Type": "application/json"} : {}), body: body ? JSON.stringify(body) : undefined, signal: ctl.signal, cache: "no-store"});
     } catch (e){
       delete this.proven[c.url.replace(/\/+$/, "")];
+      if (e && e.name !== "AbortError" && await this.cut()) throw {code: "bridge_blocked", message: this.BLOCKED};
       if (!again && e && e.name !== "AbortError" && await this.refind()) return this.call(path, body, ms, true);
       throw {code: "bridge_down", message: e && e.name === "AbortError" ? "FinCom Bridge did not answer in time. Check the FinCom Bridge icon near the clock (right-click \u2192 Test connection)." : "FinCom Bridge is not running on this computer (" + c.url + "). Check the FinCom Bridge icon near the clock (right-click \u2192 Test connection)."};
     } finally { clearTimeout(timer); }

@@ -170,12 +170,13 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
   else if (now && now.n === 1 && now.hook === "checking") btn = download;
   else if (a && a.kind === "rekey") btn = <button type="button" className="btn primary" data-tsm-go="rekey" disabled={OC.busy === "c"} onClick={() => { doConnect(true).finally(again); }}>{OC.busy === "c" ? "Connecting…" : "Connect this computer"}</button>;
   // next-fix-local-allow: the browser asks the person itself (one press); no Download while FinCom's cloud hears the firm's bridges
-  else if (a && a.kind === "allow") btn = <>{!now.noDl && download}<button type="button" className="btn primary" data-tsm-go="allow" onClick={() => { askAllow(); setTimeout(render, 1600); }}>Allow</button></>;
+  // (review of round 0, M1: one look at a time; the steps by hand when the browser showed no box)
+  else if (a && a.kind === "allow") btn = <>{!now.noDl && download}<button type="button" className="btn primary" data-tsm-go="allow" disabled={!!LOCALB.busy} onClick={() => { askAllow(); render(); setTimeout(render, 1600); }}>{LOCALB.busy ? "Asking…" : "Allow"}</button></>;
   else if (a && a.kind === "check") btn = <>{now.n === 1 && !now.noDl && download}<button type="button" className={"btn" + (now.n === 1 ? "" : " primary")} data-tsm-go="check" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></>;
   const copy = a && a.free ? <button type="button" className="linkbtn" data-tsm-port-copy={a.free} onClick={() => (navigator.clipboard ? navigator.clipboard.writeText(String(a.free)) : Promise.reject()).then(() => toast("Port " + a.free + " copied."), () => toast("Could not copy; type " + a.free + ".", {sticky: false}))}>{"Copy " + a.free}</button> : null;
   // (the step to do now says what to do inside its own row, as the approved design)
   const nowBlock = now && <div className="tsm-now">
-      <div className="tsm-now-text" data-tsm-now={now.n} data-tsm-now-hook={now.hook || undefined}>{"Step " + now.n + ": " + now.say}{now.hook === "blocked" && <AllowSteps card />}</div>
+      <div className="tsm-now-text" data-tsm-now={now.n} data-tsm-now-hook={now.hook || undefined}>{"Step " + now.n + ": " + now.say}{(now.hook === "blocked" || (now.hook === "ask" && LOCALB.noBox)) && <AllowSteps card />}</div>
       {(btn || copy) && <span className="tsm-now-act">{btn}{copy}</span>}
       {a && a.kind === "link" && a.co && canWrite() && !pick && <button type="button" className="linkbtn" data-tsm-go-choose="" onClick={() => setPick(true)}>Choose another client</button>}
       {/* next-fix-steps-exact: this browser reaches no bridge of its own; what each Windows login's bridge told FinCom's cloud */}
@@ -967,6 +968,9 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   // bridge 2.5.10: every bridge of the firm silent over 10 minutes (lib/bridgeStop.js): said first; one back by itself
   let stop = null, back = null;
   try { const dv = tallyDevs(); stop = bridgeStopped(dv); back = stop ? null : bridgeBack(dv); } catch (e) { stop = back = null; }
+  // (review of round 0, L2: a bridge kept from before sign-out, the browser not let in: step 1 says it all, one action)
+  const kept = !!(cs.now && cs.now.kept);
+  if (kept) stop = back = null;
   if (!ready) { dot = "idle"; title = "Looking for your Tally…"; sub = ""; }
   else if (stop) { dot = "warn"; title = stop.title; sub = stop.todo; }
   // a computer with no bridge of its own (a laptop, a Mac): next-tally-own-status (the owner, 13-Nov-2026): grey, "No
@@ -975,7 +979,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   else if (cs.mode === "laptop") { dot = "idle"; title = NO_TALLY;
     sub = [nOfW(rows.filter((r) => r.kind === "client" && r.c.w === YES).length, "client linked", "clients linked"), lastAny ? "last entry " + lastWords(lastAny) : ""].filter(Boolean).join(" · "); }
   else if (cs.mode === "error" || !login) { dot = "idle"; title = "Tally"; sub = "The state could not be worked out just now."; }
-  else if (down) { dot = "warn"; title = "Not connected yet: step " + cs.now.n + " of 6"; sub = "Do the step below, then press Check again. Nothing else is needed."; }
+  else if (down) { dot = "warn"; title = (kept ? "Not confirmed yet: step " : "Not connected yet: step ") + cs.now.n + " of 6"; sub = "Do the step below, then press Check again. Nothing else is needed."; }
   else { dot = "ok"; title = "Connected to Tally";
     sub = [ok.length === 1 ? "TallyPrime on port " + ok[0].port : ok.length > 1 ? ok.length + " Tallys (ports " + ok.map((t) => t.port).join(", ") + ")" : "TallyPrime",
       nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }

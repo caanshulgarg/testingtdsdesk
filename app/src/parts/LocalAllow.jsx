@@ -7,20 +7,10 @@
 //   AllowOpt    one quiet optional line, with Show me how, for a browser whose own bridge FinCom's cloud hears anyway
 import { useState } from "react";
 
-// the browser's main version (0: not known)
-export function chromeV() {
-  try {
-    const d = typeof navigator === "object" && navigator.userAgentData, b = d && [].concat(d.brands || []).find((x) => /Chrom|Edge/.test(x.brand));
-    if (b && Number(b.version)) return Number(b.version);
-    const m = /(?:Chrome|Edg)\/(\d+)/.exec((typeof navigator === "object" && navigator.userAgent) || "");
-    return m ? Number(m[1]) : 0;
-  } catch (e) { return 0; }
-}
-const edge = () => { try { return /Edg\//.test(navigator.userAgent || ""); } catch (e) { return false; } };
-// what the setting is called in this browser, with the other name in case
-export const allowLabel = (v = chromeV()) => v >= 145 || !v ? "“Apps on device” (some versions call it “Local network access”)" : "“Local network access” (newer versions call it “Apps on device”)";
+// what the setting is called (review of round 0, L3: the name differs by browser version; nothing said of other browsers)
+export const allowLabel = () => "“Local network access” or “Apps on device” (the name differs by browser version)";
 export function allowSteps(card) {
-  const s = ["Click the icon at the left of the address bar.", edge() ? "Click Permissions for this site (Chrome: Site settings)." : "Click Site settings.", "Next to " + allowLabel() + ", choose Allow."];
+  const s = ["Click the icon at the left of the address bar.", "Click Site settings.", "Next to " + allowLabel() + ", choose Allow."];
   return card ? s.concat("Come back here and press Check again.") : s;
 }
 // the address bar, its icon at the left marked (aria-hidden: the steps say it)
@@ -35,9 +25,11 @@ export function AllowSteps({ card = false }) {
     {card && PIC}
     <ol className="tsm-allow-steps" data-tsm-allow-steps="">{allowSteps(card).map((t, i) => <li key={i}>{t}</li>)}</ol></div>;
 }
+// (review of round 0, M2: what does not work until then, plainly; S.allowHow: "Show me how" of a message, src/js/24 BLOCKED)
+export const OPT = "Until you allow this site to reach apps on this computer, a few Tally actions from this browser will not work: removing an entry from Tally, the FVU check, reading ledgers straight from Tally. ";
 export function AllowOpt() {
-  const [open, setOpen] = useState(false);
-  return <div className="tsm-note" data-tsm-allow-opt="">{"For faster updates, allow this site to reach apps on this computer. "}
+  const [open, setOpen] = useState(() => { const v = typeof S === "object" && !!S.allowHow; if (v) S.allowHow = 0; return v; });
+  return <div className="tsm-note" data-tsm-allow-opt="">{OPT}
     <button type="button" className="linkbtn" data-tsm-allow-how="" aria-expanded={open ? "true" : "false"} onClick={() => setOpen(!open)}>{open ? "Hide" : "Show me how"}</button>
     {open && <AllowSteps />}</div>;
 }

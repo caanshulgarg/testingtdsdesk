@@ -342,7 +342,7 @@ async function removeTallyDuplicates(which){
     body: '<p class="note">' + (which === "wrong" ? "Only the copies under the wrong date are removed. The lines then show as not posted, and Post puts them in with the right date." : "Only the later copy of each double entry is removed; the first stays.") + " This cannot be undone from FinCom, so take a Tally backup first if you have not.</p>"});
   if (!a || which === "wrong" && !(await postClearReady())) return;
   { const again = await linkGuid(CO(cid), d.company); if (again.guid !== lg.guid){ toast(again.why || LINK_CHANGED); return; } lg = lg.guid; }   // (asked again right before)
-  let ok = 0, bad = 0;
+  let ok = 0, bad = 0, cut = "";
   const gone = new Set();
   for (let i = 0; i < list.length; i++){
     const v = list[i];
@@ -353,7 +353,7 @@ async function removeTallyDuplicates(which){
         ok++; if (v.rowId) gone.add(v.rowId);
         logPosting({what: "bank", id: v.guid, action: "removed", co: b.cid, ref: (which === "wrong" ? "wrong date " : "double entry ") + (v.number || ""), party: v.party, amount: d.amountOf(v), tally: {guid: v.guid, vchType: v.type, vchDate: v.date, company: d.company}, by: (Cloud.st && Cloud.st.email) || ""});
       } else bad++;
-    } catch (e){ bad++; }
+    } catch (e){ bad++; if (e && e.code === "bridge_blocked") cut = e.message; }
   }
   // a line whose only copy in Tally was under a wrong date is not posted any more: back to ready, so Post sends it
   if (which === "wrong") b.rows.forEach(r => {
@@ -364,7 +364,7 @@ async function removeTallyDuplicates(which){
   });
   saveBank({rows: true, posted: true});
   b.busy = "";
-  toast(ok + " removed from Tally" + (bad ? ", " + bad + " could not be removed — delete those in Tally" : "") + "." + (which === "wrong" && ok ? " Post the lines again to put them in with the right date." : ""));
+  toast(ok + " removed from Tally" + (bad ? ", " + bad + " could not be removed" + (cut ? ". " + cut.replace(/\.$/, "") : " — delete those in Tally") : "") + "." + (which === "wrong" && ok ? " Post the lines again to put them in with the right date." : ""));
   S.dupFind = null;
   lsDel(wideCheckKey());
   render();

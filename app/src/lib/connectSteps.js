@@ -17,6 +17,7 @@
 // beats and the rows already hold. Never another login's company, and never the firm's state shown as this login's.
 import { ownState, ownBridge, localBridges, LOCALB, placeOf, bridgeSay, ownConnOff, NEED_V, BRIDGE, NO_CO, NO_CO_HELP, YES, UNPAIRED, CLOUD_OFF, bridgesOf, upBeat } from "./tallySimple.js";
 import { tallyDevs } from "./tallyState.js";
+import { keptWords } from "./ownBridge.js";
 import { freePort, portHowWords } from "./tallyPort.js";
 
 const lc = (s) => String(s || "").trim().toLowerCase();
@@ -170,8 +171,9 @@ export function connectSteps(opts) {
   else {
     const s = own.say || bridgeSay() || { kind: "nothing" };
     // next-fix-local-allow: the browser's leave, said once: this line, and the card's numbered steps (parts/LocalAllow.jsx)
-    if (s.kind === "blocked") put("bridge", false, ALLOW_HEAD, { kind: "check" }, "blocked");
-    else if (s.kind === "ask") put("bridge", false, s.words, { kind: "allow" }, "ask");
+    // (review of round 0, H1: a bridge kept from before sign-out is said for what it is, in this line, never as this login's)
+    if (s.kind === "blocked") put("bridge", false, own.kept ? keptWords(own.kept, false) : ALLOW_HEAD, { kind: "check" }, "blocked");
+    else if (s.kind === "ask") put("bridge", false, own.kept ? keptWords(own.kept, true) : s.words, { kind: "allow" }, "ask");
     else if (s.kind === "old") put("bridge", false, s.words + " " + WORDS.update, { kind: "download" }, "old");
     else if (own.state === "away" && own.unpaired) put("bridge", false, UNPAIRED, null, "code");
     else if (own.state === "away") put("bridge", false, WORDS.away, { kind: "check" }, "away");
@@ -180,7 +182,8 @@ export function connectSteps(opts) {
     // (no bridge of this login known here: what FinCom's cloud hears from the firm's bridges, never as this login's)
     if (!b && ["blocked", "ask", "nothing", "notrunning", "none"].includes(steps[0].hook)) { let h = []; try { h = heardOf(); } catch (e) { h = []; } if (h.length) steps[0].heard = h; }
     // (the browser's leave to ask while FinCom's cloud hears the firm's bridges now: installed, so no Download meanwhile)
-    if (["blocked", "ask"].includes(steps[0].hook)) steps[0].noDl = bridgesOf().some((x) => fresh(x.at));
+    // (L2: a kept bridge was installed here: no Download either, one cause and one action)
+    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = !!own.kept || bridgesOf().some((x) => fresh(x.at)); steps[0].kept = !!own.kept; }
   }
   // 2 and 3: TallyPrime in this login and its connection, from this login's own bridge only
   const here = own.from === "here" && typeof Bridge === "object" ? Bridge.st || {} : null;

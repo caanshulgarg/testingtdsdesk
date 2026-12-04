@@ -184,10 +184,13 @@ function onPerm() {
 }
 // next-fix-local-allow: step 1's Allow (a person's press): a request to 127.0.0.1 now, which is what makes Chrome (142+)
 // show its own "reach apps on this computer" question while the permission is "prompt"; its answer moves the steps on
-// (onPerm); a browser that does not ask: the look's answer as for Check again
+// (onPerm); a browser that does not ask: the look's answer as for Check again. Review of round 0 (M1): one look at a time
+// (the button waits while it looks), and still "prompt" 1.5 s after the press (the browser showed no box): noBox, and
+// step 1 shows the steps to allow it by hand
 export function askAllow() {
-  HERE.last = null; HERE.askAt = Date.now(); LOCALB.busy = false; LOCALB.n++; look();
-  setTimeout(() => { permOf().then((v) => { if (v && v !== LOCALB.perm) { LOCALB.perm = v; soonDraw(); } }, () => {}); }, 1500);
+  if (LOCALB.busy) return;
+  HERE.last = null; HERE.askAt = Date.now(); LOCALB.noBox = false; LOCALB.n++; look(); soonDraw();
+  setTimeout(() => { permOf().then((v) => { if (v) LOCALB.perm = v; if (v === "prompt") LOCALB.noBox = true; soonDraw(); }, () => {}); }, 1500);
 }
 // once for this tab at its start (below), and once more the first time the Tally page or the icon's popover asks (a bridge
 // started since the app was opened is found there without Check again)
@@ -222,6 +225,34 @@ function rememberOwn(x) {
     if (localStorage.getItem(OWNKEY()) !== v) localStorage.setItem(OWNKEY(), v); } catch (e) { /* storage blocked: looked for each time */ }
 }
 export function rememberedOwn() { try { const v = JSON.parse(localStorage.getItem(OWNKEY()) || "null"); return v && (v.id || v.port) ? v : null; } catch (e) { return null; } }
+// next-fix-local-allow (04-Dec-2026; staging, a shared server: this login's bridge beat every 30 s with its Tally open and
+// the page said "Not connected yet: step 1 of 6", the browser not let in to 127.0.0.1). Bridge 2.5.16 forgets this browser's
+// key at sign-out (src/js/43); Bridge.forget keeps which bridge it was, for this FinCom user only (LocalOwner.P keptbridge:
+// {id, url, at, uid}; a firm key, put aside with the copy for another sign-in; Settings › bridgeOff clears it). Review of
+// round 0 (H1, H2, L1, M3): nothing ties it to this Windows login, so it is NEVER this browser's own bridge (ownBridge):
+// no "Open", no chips, no posting rank, no Tally sign; only words that say what it is (ownState kept, connectSteps), and
+// only while the browser may not look on 127.0.0.1 (a browser that can look and finds nothing: the record means nothing)
+const KEPTKEY = () => ((typeof LocalOwner === "object" && LocalOwner && LocalOwner.P) || "tdsdesk:") + "keptbridge";
+const curUid = () => { try { return String((LocalOwner.sessUid && LocalOwner.sessUid()) || (LocalOwner.cur && LocalOwner.cur().uid) || ""); } catch (e) { return ""; } };
+export const cannotLook = () => LOCALB.perm === "denied" || askable();
+export function keptOwn() {
+  if (cfgOf().key || !cannotLook()) return null;
+  let m = null; try { m = JSON.parse(localStorage.getItem(KEPTKEY()) || "null"); } catch (e) { m = null; }
+  if (!m || !m.id || String(m.uid || "") !== curUid()) return null;
+  const k = bridgesOf().find((b) => b.id === m.id), kp = typeof Bridge === "object" && Bridge.urlPort ? Bridge.urlPort(m.url || "") : 0, x = k && localOf(k, localBridges());
+  return k && !(x && x.sameSession === false) && (!k.port || !kp || k.port === kp) ? Object.assign({ how: "kept", keptAt: String(m.at || "") }, k) : null;
+}
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayW = (t) => { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "-" + MON[d.getMonth()] + "-" + d.getFullYear(); };
+const timeW = (t) => { const d = new Date(t); return isNaN(d) ? "" : dayW(t) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+// the kept bridge's words (step 1, and its Tally sign): what it is, what FinCom's cloud hears of it, and the one thing to do
+export function keptWords(k, ask) {
+  const on = dayW(k.keptAt), names = [].concat(k.names || []);
+  const heard = k.heard ? "FinCom’s cloud hears it: " + (names.length ? "Tally open · " + names.join(", ") : k.up ? "Tally open, no company open in it" : "Tally not open") + "."
+    : k.heardAt ? "FinCom’s cloud has not heard from it since " + timeW(k.heardAt) + "." : "";
+  return ["FinCom Bridge on this computer was last connected from this browser" + (on ? " on " + on : "") + ".", heard,
+    ask ? "To confirm it is yours, press Allow, then choose Allow in the box the browser shows." : "Allow this site to reach apps on this computer to confirm it is yours."].filter(Boolean).join(" ");
+}
 // next-tally-other-login (05-Nov-2026): a bridge older than 2.5.3 cannot tell whose Tally it reads (no sameSession; 2.5.1
 // takes every Tally for Windows session 0's), so on a computer where another Windows login has a bridge of the firm its
 // companies are never this login's: the page says it is old (bridgeSay), with the Download
@@ -252,12 +283,6 @@ function ownBridgeAny(all) {
   // (a) paired in this browser
   const a = c.key && c.bridgeId ? all.find((b) => b.id === c.bridgeId) : null;
   if (a && !notMine(a)) return Object.assign({ how: "paired" }, a);
-  // next-fix-local-allow (04-Dec-2026; staging, a shared server: this login's bridge beat every 30 s with its Tally open,
-  // and the page said "Not connected yet: step 1 of 6" because the browser may not reach 127.0.0.1): bridge 2.5.16
-  // forgets this browser's key at sign-out (src/js/43), the bridge's id and address stay. That bridge, at the same port
-  // as its beat says, is still this browser's own for the words (never for posting: src/js/98, 49 postTargetFor)
-  const k = !c.key && c.bridgeId ? all.find((b) => b.id === c.bridgeId) : null, kp = typeof Bridge === "object" && Bridge.urlPort ? Bridge.urlPort(c.url || "") : 0;
-  if (k && !notMine(k) && (!k.port || !kp || k.port === kp)) return Object.assign({ how: "kept" }, k);
   // (b) linked to the signed-in member: only when no 2.5.3 bridge answers here (the owner's laptop; older bridges: as before)
   if (list.some(isNew)) return null;
   const me = typeof TCloud === "object" && TCloud.me ? TCloud.me() : "";
@@ -362,12 +387,14 @@ export function placeOf() {
   return LOCALB.list === null || LOCALB.cut || LOCALB.blocked || LOCALB.perm === "denied" || askable() ? "unknown" : "laptop";
 }
 export const onTallyPc = () => placeOf() === "pc";
+// (words only: never names for "Open", never this login's)
+const keptOf = (k) => { const eb = elsewhereB(k.beat); return { id: k.id, keptAt: k.keptAt, heard: fresh(k.at), heardAt: k.at, up: upBeat(k.beat || {}), names: k.open.filter((n) => !eb.has(coKey(n))) }; };
 export function ownState() {
   const list = localBridges();
   // the first look on this computer not done yet (at most a second)
   if (list === null && LOCALB.busy) return { state: "checking" };
   const own = ownBridge(), say = bridgeSay(list);
-  if (!own) return { state: "none", say };
+  if (!own) { const k = keptOwn(); return k ? { state: "none", say, kept: keptOf(k) } : { state: "none", say }; }
   const st = hereIfOwn(own), unsure = own.how === "unsure";
   // (another Windows user's Tally on this computer, when the bridge says so, is not this user's)
   const by = (ns) => new Map(ns.filter(Boolean).map((n) => [coKey(n), String(n)]));
@@ -376,8 +403,8 @@ export function ownState() {
   // queued on other computers never come to it)
   if (st) return noCo(Object.assign({ state: "ok", from: "here", own, unsure, names: hereNames(st), untold: untoldOf(st), cloud: cloudOff(st.beat, 0, fresh(own.at)), since: (st.beat || {}).missedSince || "" }, whyOf(st.tallyWhy != null ? st : own.beat)), upHere(st));
   const eb = elsewhereB(own.beat);   // (the beat's companies open only in a Tally the rule leaves out: worked out once)
-  // (next-fix-local-allow: a bridge paired here, or kept from before sign-out, that the browser may not reach: "blocked")
-  const far = own.how === "remembered" && !!say ? (say.kind === "blocked" ? "blocked" : "far") : (own.how === "paired" || own.how === "kept") && say && say.kind === "blocked" ? "blocked" : false;
+  // (next-fix-local-allow: a bridge paired here that the browser may not reach: "blocked")
+  const far = own.how === "remembered" && !!say ? (say.kind === "blocked" ? "blocked" : "far") : own.how === "paired" && say && say.kind === "blocked" ? "blocked" : false;
   if (fresh(own.at)) return noCo(Object.assign({ state: "ok", from: "beat", own, unsure, names: by(own.open.filter((n) => !eb.has(coKey(n)))), untold: untoldOf({ beat: own.beat || {} }), far }, whyOf(own.beat)),
     upBeat(own.beat || {}));
   // this browser holds the own bridge's key, its first answer not read yet
@@ -466,6 +493,8 @@ export function icon() {
 // 127.0.0.1 but FinCom's cloud heard it in the last 3 minutes: the bridge's own beat, never "Bridge stopped"; null otherwise
 export function hereCloud(co, want) {
   const o = mineState();
+  // (a bridge kept from before sign-out: never "Tally ready", only what it is: review of round 0, H1)
+  if (o.state === "none" && o.kept) return { code: "none", level: "idle", label: "Tally not confirmed", short: "Not confirmed", hint: keptWords(o.kept, o.say && o.say.kind === "ask"), next: [{ act: "tallyGuide", label: "Tally page" }] };
   // (a browser holding the bridge's key whose look is allowed: "Bridge stopped" stays its own words, as before)
   if (o.state !== "ok" || o.from !== "beat" || !o.own || (o.far !== "blocked" && typeof Bridge === "object" && Bridge.on())) return null;
   const company = co ? [...o.names.values()].find((n) => coKey(n) === coKey(want) || (globalThis.LinkRec && LinkRec.same(n, want))) || "" : [...o.names.values()].join(", ");
@@ -481,7 +510,7 @@ export const sees = (devId) => { try { if (S.account && S.account.me && S.accoun
 // (k: the link as its asker already has it; tallyLine, src/js/49, gives its own: tallyLinkOf asks tallyLine)
 export const line = (co, k) => { try { return farLine(lastEntry(co, k || (typeof tallyLinkOf === "function" ? tallyLinkOf(co) : null))); } catch (e) { return farLine(""); } };
 if (typeof window === "object") {
-  window.FCOwn = { state: mineState, bridge: mineBridge, place: placeOf, has, icon, sees, line, LOCALB, refused: refusedNow, hereCloud };
+  window.FCOwn = { state: mineState, bridge: mineBridge, place: placeOf, has, icon, sees, line, LOCALB, refused: refusedNow, hereCloud, cannotLook, pub: () => (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage()) };
   // the look on this computer, once for this tab: after the firm's computers are first read (their bridges' ports are
   // asked too), or 6 s; the page is drawn with the answer (look), and now with what is remembered
   let n = 0;

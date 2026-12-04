@@ -214,7 +214,7 @@ def run(br, look, width):
     h = E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders'); const r = tallyHereNow(co); return [r.code, r.level, r.label]; }")
     ok(h[0] != "ready" and h[2] == "Tally not on this computer", "K2. the client's sign agrees with the page: not on this computer (%s)" % h)
     ok("Done · connected" not in b and "Connected to Tally" not in b, "K2. never two contradicting states on one screen (%s)" % b[:300])
-    ok(attr(G, "data-tsm-guide") == "1" and dl_shown() >= 1, "K2. step 1 with Download, as before the branch (%s, %d)" % (attr(G, "data-tsm-guide"), dl_shown()))
+    ok(attr(G, "data-tsm-guide") in ("1", "laptop") and dl_shown() >= 1, "K2. no bridge of this login found: Download, as before the branch (%s, %d)" % (attr(G, "data-tsm-guide"), dl_shown()))
     print("== K3. kept, local reach blocked, every bridge of the firm silent 30 minutes (L2)")
     stale = [zara_dev(), hari_dev(), lina_dev()]
     for d in stale:
