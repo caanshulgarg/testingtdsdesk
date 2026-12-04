@@ -64,6 +64,6 @@ and were reviewed separately. The built .exe files were not rebuilt or compared 
 
 - go vet passed for Linux and GOOS=windows GOARCH=amd64 (go1.24.7, in a copy of bridge-go; nothing built or run in the
   shared worktree); gofmt clean. The R2523, allow-list, R2516 and R2522 tests and the R2523 tests under the race
-  detector: see the code review's Tests section. The full suite was not rerun here; the author's run at this head
+  detector: passed (no data race reported). The full suite was not rerun here; the author's run at this head
   reported 1,404 passed, 0 failed.
 - Not verified: anything on a real TallyPrime (no Tally here).

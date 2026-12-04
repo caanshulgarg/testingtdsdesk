@@ -149,8 +149,9 @@ changes).
 
 - go version go1.24.7 linux/amd64, in a copy of bridge-go (no build or test run in the shared worktree): go vet passed
   for Linux and GOOS=windows GOARCH=amd64; gofmt -l shows nothing.
-- go test -run 'R2523|AllowList|EveryRequestOnList|UnknownRequestRefused|R2516|R2522': see the result line below.
-- go test -race -run R2523: see the result line below.
+- go test -run 'R2523|AllowList|EveryRequestOnList|UnknownRequestRefused|R2516|R2522': passed (TestEveryRequestOnList
+  first failed in the copy only because the copy lacked ../tests/fixtures; with the fixtures copied it passed).
+- go test -race -run R2523: passed, no data race reported.
 - The full suite was not rerun here (it takes about 40 minutes); the author's run at this head reported 1,404 passed,
   0 failed.
 - Not verified: anything on a real TallyPrime (no Tally here): the heavy-tier quiet, the 2 s stop and the read's cost
