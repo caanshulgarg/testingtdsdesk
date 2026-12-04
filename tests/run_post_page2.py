@@ -107,7 +107,7 @@ with sync_playwright() as p:
     ok(pg.locator("#app [data-post-line]").count() == 0 and "Posting into" not in txt("#app"), "1. no status line on the page (the header's Tally icon)")
     line = E(PL)
     # (next-fix-no-names: the computer by its label, never its name)
-    ok(line == "Posting into GARG SHEKHAR & COMPANY on Computer 1 · Linked · read %s · Update from Tally" % hm(E("window.__read0")) and pg.locator("#app [data-post-problem]").count() == 0,
+    ok(re.fullmatch(r"Posting into GARG SHEKHAR & COMPANY on Computer [A-Z0-9]{3,} · Linked · read %s · Update from Tally" % re.escape(hm(E("window.__read0"))), line) is not None and pg.locator("#app [data-post-problem]").count() == 0,
        "1. one status line, nothing else: %r" % line)
     E("() => { Live.tallyTopic = 'realtime:fincom-tally-f-1'; Live.got({topic: Live.tallyTopic, event: 'broadcast', payload: {type: 'broadcast', event: 'beat', payload: {device: 'd-1', beat: {updating: true}}}}); }")
     pg.wait_for_timeout(300)
@@ -116,7 +116,7 @@ with sync_playwright() as p:
       beat: {updating: false, lastRead: window.__read1, companies: [{name: 'GARG SHEKHAR & COMPANY', open: true, at: window.__read1, lastRead: window.__read1}]}}}}); }""")
     pg.wait_for_timeout(300)
     r1 = hm(E("window.__read1"))
-    ok(E(PL) == "Posting into GARG SHEKHAR & COMPANY on Computer 1 · Linked · read %s · Update from Tally" % r1, "7. right after the read: 'read %s' (%s)" % (r1, E(PL)))
+    ok(re.fullmatch(r"Posting into GARG SHEKHAR & COMPANY on Computer [A-Z0-9]{3,} · Linked · read %s · Update from Tally" % re.escape(r1), E(PL)) is not None, "7. right after the read: 'read %s' (%s)" % (r1, E(PL)))
     # Update from Tally: the header's Tally icon's popover
     pg.click("header.top [data-tally-icon]"); pg.wait_for_selector("header.top [data-tally-pop-act=update]", timeout=15000)
     pg.click("header.top [data-tally-pop-act=update]"); pg.wait_for_timeout(300); pg.keyboard.press("Escape")

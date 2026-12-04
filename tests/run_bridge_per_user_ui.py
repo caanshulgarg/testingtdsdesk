@@ -128,16 +128,16 @@ with sync_playwright() as p:
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "owner", OWNER)
     r = E(CONFIRM, [BR])
     # next-fix-no-names: the computer by its label, the login as yours / another login, no data folder (it can hold a login)
-    ok(r["words"] == "Computer 1 · your login · ZZ CO", "2. the confirm step names computer · Windows user · company, by labels (%s)" % r["words"])
+    ok(re.fullmatch(r"Computer [A-Z0-9]{3,} · your login · ZZ CO", r["words"] or ""), "2. the confirm step names computer · Windows user · company, by labels (%s)" % r["words"])
     ok(r["options"] is not None and BM not in r["options"] and set(r["options"]) == {BA, BR}, "3. the owner's picker offers the bridges that may post, never meena's (changes only) (%s)" % r["options"])
-    ok(r.get("after", "").startswith("Computer 1 · Windows login ") and "ravi" not in r.get("after", "") and r.get("after", "").endswith(" · ZZ CO") and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
+    ok(re.match(r"Computer [A-Z0-9]{3,} · Windows login [A-Z0-9]{3,} · ", r.get("after", "")) and "ravi" not in r.get("after", "") and r.get("after", "").endswith(" · ZZ CO") and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
     ok(r["posted"] is True and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "2. the posting is queued for ravi's bridge, named with its computer (%s %s %s)" % (r["enq"], r.get("dev"), r.get("err", "")))
     # as Ravi (staff, linked to his own bridge): his bridge named, no picker, queued for it
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", RAVI)
     ok(pg.locator("#app [data-changes-only-switch]").count() == 0 and pg.locator("#app [data-member-link-pick]").count() == 0 and pg.locator("#app [data-member-link-self]").count() == 0
        and "Changes only: never posts" in txt('#app [data-computer="%s"]' % DM), "1. staff see the states, no switch, no linking of others (Ravi is linked to his own already)")
     r = E(CONFIRM, [None])
-    ok(r["words"] == "Computer 1 · your login · ZZ CO" and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.fullmatch(r"Computer [A-Z0-9]{3,} · your login · ZZ CO", r["words"] or "") and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
     # as Meena (staff, linked to her changes-only bridge): never offered it; the computer's main bridge as before (no target)
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", MEENA)
     r = E(CONFIRM, [None])
@@ -154,11 +154,11 @@ with sync_playwright() as p:
     ok(c and c[-1][1] == {"p_user": RAVI, "p_device": DR, "p_bridge": BR}, "#4. he links himself, no owner needed (%s)" % c)
     tally_page([], [], "staff", RAVI)
     r = E(CONFIRM, [None])
-    ok(r["words"] == "Computer 1 · your login · ZZ CO" and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.fullmatch(r"Computer [A-Z0-9]{3,} · your login · ZZ CO", r["words"] or "") and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # the owner, not linked: his own bridge too (not the company's computer by chance)
     tally_page([], [], "owner", OWNER)
     r = E(CONFIRM, [None])
-    ok(r["words"].startswith("Computer 1 · your login") and r["enq"] == [["tally_post_enqueue_to", BA]], "#3. the owner, not linked: his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.match(r"Computer [A-Z0-9]{3,} · your login", r["words"]) and r["enq"] == [["tally_post_enqueue_to", BA]], "#3. the owner, not linked: his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # Durgesh: his bridge runs on the old shared key (made by the owner); this browser proved it: self-linked first, then through it
     BD = "go-dddd000004"
     devs3 = [dict(d, info=dict(d["info"], bridges=dict(d["info"]["bridges"]))) for d in DEVS]
@@ -229,7 +229,7 @@ with sync_playwright() as p:
     # (exact words: FinCom's sentence made again from the owning key, its login's number and where it is; the key that tried is
     # on the same computer as anshul's)
     # (the login's number: each key's paired login by when the key was made, never moving: anshul's key is NW144's first)
-    ok(re.fullmatch("A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login 1 on Computer 1\\. Ask the firm\u2019s owner\\." % BA, txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]')) is not None,
+    ok(re.fullmatch("A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login [A-Z0-9]{3,} on Computer [A-Z0-9]{3,}\\. Ask the firm\u2019s owner\\." % BA, txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]')) is not None,
        "4. the refused computer key's own line says FinCom's words, made again with the owning key's login and computer (next-fix-no-names) (%s)" % txt('#app [data-id-refused]')[:160])
     pg.click('#app [data-computer="%s"] [data-release-identity="%s"]' % (DA, BA)); pg.wait_for_timeout(300)
     pg.fill("#releaseWhy", "durgesh copied the settings"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
@@ -239,11 +239,12 @@ with sync_playwright() as p:
     bell = E("AlertHub.list().filter(x => x.key.startsWith('bridgeid:')).map(x => x.text)")
     # (its headline says what its details say, in the same words: the owning key's login and its computer's label, never
     # "the same computer" with nothing before it; check round 1 of this run, finding 7)
-    ok(bell == ["A FinCom Bridge of another login on Computer 1 tried to use bridge %s, which belongs to Windows login 1 on Computer 1; FinCom refused it." % BA], "4. ONE bell alert for the owner, never naming the computer or the Windows login that tried, its headline as its details (next-fix-no-names) (%s)" % bell)
+    ok(len(bell) == 1 and re.fullmatch(r"A FinCom Bridge of another login on Computer [A-Z0-9]{3,} tried to use bridge %s, which belongs to Windows login [A-Z0-9]{3,} on Computer [A-Z0-9]{3,}; FinCom refused it\." % BA, bell[0]), "4. ONE bell alert for the owner, never naming the computer or the Windows login that tried, its headline as its details (next-fix-no-names) (%s)" % bell)
     # (the owner's own bridge, his browser on that computer: "your login on this computer" in the headline and the details)
     own = E("""([da, ba]) => { const l0 = TCloud.localRow, u0 = Bridge.st.user; TCloud.localRow = () => ({device: {id: da}}); Bridge.st.user = 'NW144\\\\anshul'; PcName.memo = {k: null};
       const r = [(AlertHub.list().find(x => x.key.startsWith('bridgeid:')) || {}).text, pcRefused(ba, null, 'd0000000-0000-4000-8000-0000000000a9')]; TCloud.localRow = l0; Bridge.st.user = u0; PcName.memo = {k: null}; return r; }""", [DA, BA])
-    ok(own[0] == "A FinCom Bridge of another login on this computer tried to use bridge %s, which belongs to your login on this computer; FinCom refused it." % BA and "it belongs to your login on this computer" in own[1],
+    # (the seventh review: the key that tried is said by its own label; it is "this computer" only with proof)
+    ok(re.fullmatch(r"A FinCom Bridge of another login on Computer [A-Z0-9]{3,} tried to use bridge %s, which belongs to your login on this computer; FinCom refused it\." % BA, own[0] or "") is not None and "it belongs to your login on this computer" in own[1],
        "4. the owner's own bridge, his browser on that computer: the headline and the details both say 'your login on this computer' (%s)" % own)
     E("AlertHub.list().find(x => x.key.startsWith('bridgeid:')).act.run()"); pg.wait_for_timeout(400)
     ok([x for x in E("window.__calls") if x[0] == "tally_bridge_alert_read"] == [["tally_bridge_alert_read", {"p_id": 7}]], "4. Mark read: tally_bridge_alert_read")

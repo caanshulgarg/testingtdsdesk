@@ -7,7 +7,7 @@ page). Checked, offline with FinCom's cloud made up (alerts_seed.SETUP):
   2. the three lines: Reading and Changes when they differ; "Entries go to Tally when ..." when posting waits;
   3. the header's Tally sign and its popover say the same sentence (Waiting for Tally / Needs you as A.3.2; 15-16 the count
      line under Linked), the client chip's title is the sentence (its word unchanged);
-  4. the computers' lines on the Tally page, each computer by its label, never its name ("Update FinCom Bridge on Computer 1."), the
+  4. the computers' lines on the Tally page, each computer by its label, never its name ("Update FinCom Bridge on Computer K7R."), the
      owner's Update; staff told an owner does it;
   5. the bell: the open 'tell' rows only (asked with cleared_at=is.null; a cleared one is never shown), its words as given;
   6. an earlier year: said once with "Add 2025-26", nothing asked until it is pressed; pressed, the existing Bring another
@@ -192,8 +192,8 @@ with sync_playwright() as p:
     pcs = E("() => [...document.querySelectorAll('#app [data-tell-pcs] [data-tell-pc]')].map(e => [e.getAttribute('data-tell-pc-code'), e.innerText.replace(/\\s+/g, ' ').trim(), !!e.querySelector('[data-tell-fix=update]')])")
     # next-fix-basics-1 (the owner's standing rule: no computer's name on a page but Help & support): the computer is said
     # as its label (This computer, Your Tally computer, Computer N: lib/pcLabels.js), in the cloud's words too
-    LBL = r"(This computer|Your Tally computer|Computer \d+|A computer)"
-    ok(len(pcs) == 2 and pcs[0][0] == "old_bridge" and "Hemant" not in pcs[0][1] and re.match(LBL, pcs[0][1]) and re.search(r"Update FinCom Bridge on (this computer|your Tally computer|Computer \d+)\.", pcs[0][1]) and pcs[0][2],
+    LBL = r"(This computer|Your Tally computer|Computer [A-Z0-9]{3,}|A computer)"
+    ok(len(pcs) == 2 and pcs[0][0] == "old_bridge" and "Hemant" not in pcs[0][1] and re.match(LBL, pcs[0][1]) and re.search(r"Update FinCom Bridge on (this computer|your Tally computer|Computer [A-Z0-9]{3,})\.", pcs[0][1]) and pcs[0][2],
        "Hemant's computer, unnamed: “Update FinCom Bridge on <its label>.” with Update (%s)" % pcs)
     ok(len(pcs) == 2 and pcs[1][0] == "working" and "Office computer" not in pcs[1][1] and re.match(LBL, pcs[1][1]) and "Working." in pcs[1][1] and not pcs[1][2], "Office computer, unnamed: Working., no button (%s)" % pcs[1:])
     ok("Update to 2.5.22" in (pcs[0][1] if pcs else ""), "the owner's Update: the newer setup (%s)" % (pcs[0][1] if pcs else ""))

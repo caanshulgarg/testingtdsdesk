@@ -97,7 +97,7 @@ with sync_playwright() as p:
     ok(ids == ["101", "107", "106", "102", "103", "104", "105"], "every line, newest first (%s)" % ids)
     r = lambda i: txt('#app [data-sync-line="%d"]' % i)
     r1 = r(101)
-    ok("Sales 12" in r1 and "03-Oct-2026" in r1 and "Created" in r1 and re.search(r"Computer \d", r1) and "NWS144" not in r1 and "Entered in the books" in r1 and "not checked" in r1 and hm(0.6) in r1, "a line: saved time, Sales 12 · 03-Oct-2026, Created, Computer N, Entered in the books, not checked (%s)" % r1)
+    ok("Sales 12" in r1 and "03-Oct-2026" in r1 and "Created" in r1 and re.search(r"Computer [A-Z0-9]{3}", r1) and "NWS144" not in r1 and "Entered in the books" in r1 and "not checked" in r1 and hm(0.6) in r1, "a line: saved time, Sales 12 · 03-Oct-2026, Created, Computer N, Entered in the books, not checked (%s)" % r1)
     ok("Received, not yet entered in the books: month locked: 2026-04" in r(102) and "Payment 7" in r(102) and "Altered" in r(102), "held, with why (%s)" % r(102))
     ok("ABC Traders Pvt Ltd" in r(104) and "Ledger renamed" in r(104) and "Already in the books" in r(104), "a ledger line: the ledger's name, Ledger renamed, Already in the books (%s)" % r(104))
     ok("Not entered: no such entry" in r(105) and "Deleted" in r(105), "failed, with why (%s)" % r(105))
@@ -109,8 +109,8 @@ with sync_playwright() as p:
     ok(ids("data-sync-needs-line") == ["102"] and ids("data-sync-fetching-line") == ["103", "106"] and pg.locator("#app [data-sync-waiting]").count() == 0,
        "the flow: the lines received or held over 2 minutes ago, not the one of a minute ago: the locked month needs a person, the rest are being fetched (%s | %s)" % (ids("data-sync-needs-line"), ids("data-sync-fetching-line")))
     # (next-fix-no-names: each computer by its label, "Computer 2", never its name)
-    ok(re.search(r"Computer \d is offline", tc('#app [data-sync-fetching-line="103"]')) and re.search(r"Tally not open on Computer \d", tc('#app [data-sync-fetching-line="106"]')) and "month locked: 2026-04" in tc('#app [data-sync-needs-line="102"]')
-       and "warn" not in (pg.get_attribute("#app [data-sync-fetching]", "class") or "") and re.search(r"Computer \d is offline", txt("#app [data-sync-fetching]")) and not re.search("OFFICEPC|TALLYSRV|NWS144", st),
+    ok(re.search(r"Computer [A-Z0-9]{3,} is offline", tc('#app [data-sync-fetching-line="103"]')) and re.search(r"Tally not open on Computer [A-Z0-9]{3,}", tc('#app [data-sync-fetching-line="106"]')) and "month locked: 2026-04" in tc('#app [data-sync-needs-line="102"]')
+       and "warn" not in (pg.get_attribute("#app [data-sync-fetching]", "class") or "") and re.search(r"Computer [A-Z0-9]{3,} is offline", txt("#app [data-sync-fetching]")) and not re.search("OFFICEPC|TALLYSRV|NWS144", st),
        "each with its reason: the PC offline, Tally closed there (said quietly), the held why (%s)" % st)
     # ---- filters
     pg.click('#app [data-sync-filter="waiting"]'); pg.wait_for_timeout(400)

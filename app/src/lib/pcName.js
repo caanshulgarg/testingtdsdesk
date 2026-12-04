@@ -124,7 +124,7 @@ const RX_STATE = /\\FinCom\\state\\([^\\\s:"]{1,64})/giu;
 // the firm's full logins (HOST\login, DOMAIN\login, login@domain, and each key's computer with its logins), longest
 // first, each a whole token: never the start of a longer word ("OFFICE\ravi" in "OFFICE\Ravindra Kumar")
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const fullRx = (full) => new RegExp("(?<![\\p{L}\\p{N}_.@\\\\-])(?:" + full.map(esc).join("|") + ")(?![\\p{L}\\p{N}_$@\\\\-])(?![.][\\p{L}\\p{N}_-])", "iu");
+const fullRx = (full) => new RegExp("(?<![\\p{L}\\p{N}_.@\\\\-])(?:" + full.map(esc).join("|") + ")(?![\\p{L}\\p{N}_$@\\\\-])(?![.][\\p{L}\\p{N}_-])", "giu");
 const RX_LABEL = /\b(?:this computer|your Tally computer|Computer [A-Z0-9]{3,12})\b/gi;
 // labels a sentence-maker put in a sentence, by the sentence: the only ones made links (pcParts)
 const LINKS = new Map();
@@ -222,8 +222,11 @@ const PcName = {
     if (hit) return true;
     if (RX_UNC.test(o)) return true;
     o.replace(RX_STATE, (x, u) => { if (!this.ownFolder(u)) hit = true; return x; });
-    if (extra && extra.length && fullRx(extra.map(lc)).test(o)) return true;
-    return hit || !!(m.rxFull && m.rxFull.test(o));
+    // (a full login that goes on as a name, a capital word or "&" after it, is the start of a ledger's or a party's name,
+    // "OFFICE\Ravi Traders", "PC10\Rohit Sharma & Sons": not a login)
+    const full = (rx) => { let f = false; rx.lastIndex = 0; o.replace(rx, (x, at, all) => { if (!(all[at + x.length] === " " && /[\p{Lu}&]/u.test(all[at + x.length + 1] || ""))) f = true; return x; }); return f; };
+    if (extra && extra.length && full(fullRx(extra.map(lc)))) return true;
+    return hit || (!!m.rxFull && full(m.rxFull));
   },
   // where: "held" the cloud's held reasons; "/jobs" etc. a posting's words; "tell" the cloud's tell words; "gap" its gap
   // words; anything else a bridge's words. local: this browser's own bridge's words (Bridge.call)
@@ -283,8 +286,10 @@ const PcName = {
   SAYS, GENERIC,
   // the refused-bridge alert's headline (63-alerts), from the same owner its details (pcRefused) name
   refusedHead(x) {
-    const P = PcName, r = refusedOwner(x.bridge_id, x.owner_device_id, x.device_id), m = P.get(), tw = x.tried_user ? P.who(x.tried_user) : "another login", hg = m.H.has(x.device_id);
-    const t = "A FinCom Bridge " + (r.one || hg ? "of " + tw + " on " + (r.one ? r.at : "this computer") : "on another computer") + " tried to use bridge " + x.bridge_id
+    const P = PcName, r = refusedOwner(x.bridge_id, x.owner_device_id, x.device_id), m = P.get(), tw = x.tried_user ? P.who(x.tried_user) : "another login";
+    // (the key that tried, by its own label: "this computer" with proof, else "Computer K7R"; one it does not know: another computer)
+    const tl = r.one ? r.at : m.pc.has(x.device_id) ? P.label(x.device_id) : "";
+    const t = "A FinCom Bridge " + (tl ? "of " + tw + " on " + tl : "on another computer") + " tried to use bridge " + x.bridge_id
       + ", which belongs to " + refusedWho(x.bridge_id, r) + "; FinCom refused it.";
     return linked(t, r.d && r.at && r.at !== "a computer" ? [{ id: r.d.id, w: r.at }] : []);
   },

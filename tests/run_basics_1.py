@@ -19,7 +19,7 @@ running app (made-up client, made-up books: tests/fixtures/books, and made-up ba
       for it (1280 and 1440 px); Purchase > review: "No TDS", not "Not covered by 1", and the column's filter says the same;
    B. the Tally icon's hover card: no computer name or Windows login; the Tally page's "Computers that send Tally's books"
       (and Tally > Settings' "Computers that send"): "This computer" only for a bridge found on this machine, "Your Tally
-      computer" for this person's own known otherwise, the others "Computer N", numbered by when each computer key was made
+      computer" for this person's own known otherwise, the others "Computer K7R", a code from each computer key
       (the same in both tables, whatever was heard last, a newer computer added); another person's login as "another
       login"; the "Now" column and the classic page's computers' lines say the cloud's words without the computer's name;
       Remove says which computer and when it was last heard.
@@ -312,7 +312,7 @@ def main():
           Cloud.api = async (p, o) => /^tally_alerts\\?/.test(p) ? [] : window.__api0.call(Cloud, p, o);
           FCTell.forget(); FCTell.load(true); }""", TELLV)
         setd = lambda spec=None: (E("(d) => { TCloud.pane.devices = d; TCloud.pane.err = ''; render(); }", E(DEVS, spec)), pg.wait_for_timeout(900))
-        LAB = r"(This computer|Your Tally computer|Computer \d+)"
+        LAB = r"(This computer|Your Tally computer|Computer [A-Z0-9]{3,})"
         # each row's computer: its data attribute, else (a page without it) the row showing that computer's last-heard minute
         ROWS = """([attr, table]) => { let rows = [...document.querySelectorAll('[' + attr + ']')].map(r => [r.getAttribute(attr), r.innerText.replace(/\\s+/g, ' ')]);
           if (rows.length) return rows;
@@ -334,33 +334,37 @@ def main():
         pcs = txt("[data-nl-this]")
         now_w = E("() => [...document.querySelectorAll('[data-nl-this] [data-tell-pc-words]')].map(e => e.innerText.trim())")
         ok(len(now_w) == 2 and not any(x in pcs for x in NAMES), "B(ii). the computers table, its Now column too: %s" % now_w)
-        ok(any("Computer 1" in w for w in now_w) and any("Computer 2" in w for w in now_w), "B(ii). the Now column says the row's label: %s" % now_w)
+        # (the seventh review: each key's label is a code from its id, the same in every browser)
+        LA, LB = E("() => [PcName.label('dev-a'), PcName.label('dev-b')]")
+        ok(re.match(r"^Computer [A-Z0-9]{3,}$", LA) and re.match(r"^Computer [A-Z0-9]{3,}$", LB) and LA != LB, "B(ii). each computer key its own code (%s, %s)" % (LA, LB))
+        ok(any(LA in w for w in now_w) and any(LB in w for w in now_w), "B(ii). the Now column says the row's label: %s" % now_w)
         shot("B-tally-computers", "[data-nl-this]")
         E("() => { S.tallyTab = 'settings'; render(); }"); pg.wait_for_timeout(1500)
         sets = E("() => { const h = [...document.querySelectorAll('.pane h3')].find(x => /Computers that send/.test(x.innerText)); return h ? h.parentElement.innerText.replace(/\\s+/g, ' ') : ''; }")
-        ok(sets and not any(x in sets for x in NAMES) and "Computer 2" in sets, "B(iii). Tally > Settings, Computers that send: %s" % sets[:200])
+        ok(sets and not any(x in sets for x in NAMES) and LB in sets, "B(iii). Tally > Settings, Computers that send: %s" % sets[:200])
         shot("B-tally-settings-computers", ".nl-tally-set")
         # Remove: which computer, and when it was last heard
         rm = "[data-pc-remove=dev-b]" if n("[data-pc-remove=dev-b]") else ".nl-tally-set button:has-text('Remove') >> nth=1"
         pg.click(rm); wait("document.getElementById('confirmBox') && document.getElementById('confirmBox').style.display === 'flex'", 5000)
         box = E("() => { const b = document.getElementById('confirmBox'); return b ? b.innerText.replace(/\\s+/g, ' ') : ''; }")
-        ok(box.startswith("Remove Computer 2?") and re.search(r"Last heard today \d{2}:\d{2}\.", box) and not any(x in box for x in NAMES), "B(iv). Remove: %s" % box[:120])
+        ok(box.startswith("Remove " + LB + "?") and re.search(r"Last heard today \d{2}:\d{2}\.", box) and not any(x in box for x in NAMES), "B(iv). Remove: %s" % box[:120])
         shot("B-remove-box", "#confirmBox .cbx")
         pg.click("#confirmBox [data-cbx=no]"); pg.wait_for_timeout(300)
-        print("== B. one numbering: by when each computer key was made, the same in both tables")
+        print("== B. one label a key (its code), the same in both tables")
         a1, b1 = both()
-        ok(a1 == {"dev-a": "Computer 1", "dev-b": "Computer 2"} and b1 == a1, "3. the numbers (new look %s; Settings %s)" % (a1, b1))
+        ok(a1 == {"dev-a": LA, "dev-b": LB} and b1 == a1, "3. the labels (new look %s; Settings %s)" % (a1, b1))
         a2, b2 = both([DEV_A + [0], DEV_B + [6]])
         ok(a2 == a1 and b2 == b1, "3. the other computer heard last: the same numbers (%s; %s)" % (a2, b2))
         a3, b3 = both([DEV_A + [2], DEV_B + [4], DEV_C])
-        ok(a3.get("dev-a") == "Computer 1" and a3.get("dev-b") == "Computer 2" and a3.get("dev-c") == "Computer 3" and b3 == a3, "3. a newer computer added: Computer 3, the others as they were (%s; %s)" % (a3, b3))
+        LC = E("() => PcName.label('dev-c')")
+        ok(a3.get("dev-a") == LA and a3.get("dev-b") == LB and a3.get("dev-c") == LC and LC not in (LA, LB) and b3 == a3, "3. a newer computer added: its own code, the others as they were (%s; %s)" % (a3, b3))
         print("== B. This computer only for a bridge found on this machine")
         E("""() => { window.__cfg0 = Bridge.cfg; window.__prov0 = Bridge.proven; const u = 'http://127.0.0.1:9107';
           Bridge.cfg = () => ({url: u, key: 'zz-made-up-key', bridgeId: 'go-a', follow: false});
           // (proved a moment ago, whatever the page's own look on 127.0.0.1 then finds: there is no bridge in the test)
           Object.defineProperty(Bridge, 'proven', {configurable: true, get: () => ({[u]: Date.now()}), set: () => {}}); }""")
         a4, b4 = both()
-        ok(a4.get("dev-a") == "This computer" and b4.get("dev-a") == "This computer" and a4.get("dev-b") == "Computer 2", "4. this browser's bridge, found here: This computer (%s; %s)" % (a4, b4))
+        ok(a4.get("dev-a") == "This computer" and b4.get("dev-a") == "This computer" and a4.get("dev-b") == LB, "4. this browser's bridge, found here: This computer (%s; %s)" % (a4, b4))
         shot("B-tally-computers-found", "[data-nl-this]")
         E("() => { Bridge.cfg = window.__cfg0; delete Bridge.proven; Bridge.proven = window.__prov0 || {}; }")
         KEY = "(typeof LocalOwner === 'object' && LocalOwner && LocalOwner.P || 'tdsdesk:') + 'ownbridge'"
@@ -374,7 +378,7 @@ def main():
         E("() => { FCNewLook.set(false); S.view = 'home'; S.tallyTab = 'computers'; navHome('tally'); }"); pg.wait_for_timeout(2000)
         wait("document.querySelector('[data-tell-pcs]')", 8000)
         cl = txt("[data-tell-pcs]")
-        ok(cl and not any(x in cl for x in NAMES) and "Computer 1" in cl and "Computer 2" in cl, "2. the classic Tally page's computers: %s" % cl[:200])
+        ok(cl and not any(x in cl for x in NAMES) and LA in cl and LB in cl, "2. the classic Tally page's computers: %s" % cl[:200])
         shot("B-tally-classic-pcs", "[data-tell-pcs]")
         E("() => { TCloud.rpc = window.__rpc0; Cloud.api = window.__api0; FCNewLook.set(false); }")
         br.close()

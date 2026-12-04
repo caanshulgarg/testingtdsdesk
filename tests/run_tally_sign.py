@@ -2,7 +2,7 @@
 (11-Oct-2026) the top bar says THIS computer only (tallyHere, run_tally_sign_stable.py); tallySign's words are the Tally
 panel's "The firm's Tally computers" and the hover's second line, "connected" now "ready", "through" now "on <computer>":
   - round 3 (05-Oct-2026, part 2): the sign says WHICH computer: "Tally connected on this computer" only when the bridge
-    here answers (127.0.0.1), "Tally connected through Computer 1" (next-fix-no-names: its label; it was the tally_devices name and the beat's Windows
+    here answers (127.0.0.1), "Tally connected through Computer T3E" (next-fix-no-names: its label; it was the tally_devices name and the beat's Windows
     name), "through 2 computers" (names on a click), "Tally not connected. Last seen on <computer> at <time IST>",
     "Tally is open on <computer> with a different company"; on a phone the dot and the computer's name, never
     "connected" alone;
@@ -17,7 +17,7 @@ panel's "The firm's Tally computers" and the hover's second line, "connected" no
   - "N to check in Tally" is now "N Tally errors", a link to Post to Tally → Errors, hidden at zero (and on the upload
     pages, whose row of states counts them as Errors).
 Offline, a made-up client, the React test build (app/dist-test)."""
-# next-fix-no-names (04-Dec-2026, the owner: "remove all names"): every computer is said by its label ("Computer 1",
+# next-fix-no-names (04-Dec-2026, the owner: "remove all names"): every computer is said by its label ("Computer T3E", a code from its key,
 # "this computer"), never its name: the words below expect the labels
 import os, re, threading, functools, http.server, datetime
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -53,9 +53,12 @@ with sync_playwright() as p:
         return pg.evaluate("() => tallySign(S.view === 'company' ? CO() : null).short")
     # 1. connected
     s = pg.evaluate(setup, [cid, beat(), None]); pg.wait_for_timeout(300)
+    # (the seventh review: a computer key's label is a code from its id, the same everywhere: "Computer T3E" for d1)
+    C1 = pg.evaluate("() => PcName.label('d1')")
+    ok(re.match(r"^Computer [A-Z0-9]{3,}$", C1 or ""), "the computer's label is its key's code (%s)" % C1)
     st, txt, title = top()
-    ok(s["on"] is True and st == "on" and txt == "Tally ready on Computer 1", "connected: the bridge's heartbeat 5 s ago, Tally open with TESTING AAD, through which computer: “%s”" % txt)
-    ok("Computer 1" in title and "OFFICE-PC" not in title and "TESTING AAD" in title and IST.search(title), "hover: computer, company and the last contact in IST (%s)" % title[:140])
+    ok(s["on"] is True and st == "on" and txt == "Tally ready on " + C1, "connected: the bridge's heartbeat 5 s ago, Tally open with TESTING AAD, through which computer: “%s”" % txt)
+    ok(C1 in title and "OFFICE-PC" not in title and "TESTING AAD" in title and IST.search(title), "hover: computer, company and the last contact in IST (%s)" % title[:140])
     pg.evaluate("() => { if (!S.tallyPanel) doAct('tallyPanel'); }"); pg.wait_for_timeout(300)
     # next-tally-own-status (the owner, 13-Nov-2026): the panel no longer lists the firm's Tally computers (each with its
     # company and last contact): a person sees only their own Tally there
@@ -75,11 +78,11 @@ with sync_playwright() as p:
     for code, args, why, fix in cases:
         s = pg.evaluate(setup, args); pg.wait_for_timeout(600)
         st, txt, title = top()
-        want = "Tally is open on Computer 1 with a different company" if code == "othercompany" else "Tally not connected"
+        want = "Tally is open on " + C1 + " with a different company" if code == "othercompany" else "Tally not connected"
         ok(s["on"] is False and s["code"] == code and st == "off" and txt.startswith(want), "%s: “%s…” (%s; %s %s %s)" % (code, want, s.get("reason", ""), s.get("code"), st, txt))
         ok(why.lower() in (s.get("reason") or "").lower() and fix.lower() in (s.get("fix") or "").lower(), "%s: the reason says “%s” and the fix “%s” (%s | %s)" % (code, why, fix, s.get("reason"), s.get("fix")))
         ok(why.lower() in title.lower() and fix.lower() in title.lower(), "%s: reason and fix on hover (%s)" % (code, title[-160:]))
-        ok(s.get("computer", "") in ("Computer 1", "this computer") and (code == "bridge" or IST.search(s.get("at", "") or "") or code == "internet"), "%s: which computer (%s), last contact %s" % (code, s.get("computer"), s.get("at")))
+        ok(s.get("computer", "") in (C1, "this computer") and (code == "bridge" or IST.search(s.get("at", "") or "") or code == "internet"), "%s: which computer (%s), last contact %s" % (code, s.get("computer"), s.get("at")))
     pg.evaluate("() => { if (!S.tallyPanel) doAct('tallyPanel'); }"); pg.wait_for_timeout(300)
     # next-tally-own-status (the owner, 13-Nov-2026): the panel no longer lists the firm's Tally computers (each with its
     # company and last contact): a person sees only their own Tally there
@@ -104,11 +107,11 @@ with sync_playwright() as p:
     # another device (the owner's Mac: no bridge here), connected through the office computer
     s = pg.evaluate(two, [cid, [d("d1", "Office computer", "NWS144")], None]); pg.wait_for_timeout(300)
     st, txt, title = top()
-    ok(txt == "Tally ready on Computer 1", "another device: “Tally ready on Computer 1” (%s)" % txt)
+    ok(txt == "Tally ready on " + C1, "another device: “Tally ready on Computer K7R” (%s)" % txt)
     # "this computer" is never guessed: a bridge set up here that does not answer
     s = pg.evaluate(two, [cid, [d("d1", "Office computer", "NWS144")], {"state": "down", "computer": "NWS144"}]); pg.wait_for_timeout(300)
     st, txt, title = top()
-    ok("this computer" not in txt and txt == "Tally ready on Computer 1", "a bridge here that does not answer: still on Computer 1, never “this computer” (%s)" % txt)
+    ok("this computer" not in txt and txt == "Tally ready on " + C1, "a bridge here that does not answer: still on its label, never “this computer” (%s)" % txt)
     # two computers
     s = pg.evaluate(two, [cid, [d("d1", "Office computer", "NWS144"), d("d2", "Accounts desk", "NWS210")], None]); pg.wait_for_timeout(300)
     st, txt, title = top()
@@ -121,7 +124,7 @@ with sync_playwright() as p:
     # none: last seen, the reason and the fix on a click
     s = pg.evaluate(two, [cid, [dict(d("d1", "Office computer", "NWS144", at=iso(900)), last_seen=iso(900))], None]); pg.wait_for_timeout(300)
     st, txt, title = top()
-    ok(re.match(r"Tally not connected\. Last seen on Computer 1 at \d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$", txt), "none: “Tally not connected. Last seen on Computer 1 at <time IST>” (%s)" % txt)
+    ok(re.match(r"Tally not connected\. Last seen on " + C1 + r" at \d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$", txt), "none: “Tally not connected. Last seen on Computer K7R at <time IST>” (%s)" % txt)
     pg.evaluate("() => { if (!S.tallyPanel) doAct('tallyPanel'); }"); pg.wait_for_timeout(300)
     # next-tally-own-status (the owner, 13-Nov-2026): the panel no longer lists the firm's Tally computers (each with its
     # company and last contact): a person sees only their own Tally there
@@ -130,16 +133,16 @@ with sync_playwright() as p:
     # another company open
     s = pg.evaluate(two, [cid, [d("d1", "Office computer", "NWS144", open=["MASTERCAD SOLUTIONS"])], None]); pg.wait_for_timeout(300)
     st, txt, title = top()
-    ok(txt == "Tally is open on Computer 1 with a different company" and st == "off", "a different company: “Tally is open on Computer 1 with a different company” (%s)" % txt)
+    ok(txt == "Tally is open on " + C1 + " with a different company" and st == "off", "a different company: “Tally is open on Computer K7R with a different company” (%s)" % txt)
     # a phone: the firm's sign in short (the top bar itself says this computer only: run_tally_sign_stable.py)
     s = pg.evaluate(two, [cid, [d("d1", "Office computer", "NWS144")], None]); pg.wait_for_timeout(200)
-    ok(short() == "Computer 1" and s["on"] is True, "short, connected: “Computer 1” (%s)" % short())
+    ok(short() == C1 and s["on"] is True, "short, connected: “Computer K7R” (%s)" % short())
     s = pg.evaluate(two, [cid, [dict(d("d1", "Office computer", "NWS144", at=iso(900)), last_seen=iso(900))], None]); pg.wait_for_timeout(200)
-    ok(short() == "Computer 1" and s["on"] is False, "short, not connected: the computer's name, never “connected” alone (%s)" % short())
+    ok(short() == C1 and s["on"] is False, "short, not connected: the computer's name, never “connected” alone (%s)" % short())
     pg.set_viewport_size({"width": 1366, "height": 768}); pg.wait_for_timeout(300)
     # posting says the same before Post: bank and sales, and the shared words for the posting preview
     s = pg.evaluate(two, [cid, [d("d1", "Office computer", "NWS144")], None]); pg.wait_for_timeout(300)
-    ok(pg.evaluate("(cid) => postThroughWords(S.companies[cid])", cid) == "This will post through Computer 1.", "before Post: “This will post through Computer 1.” (postThroughWords)")
+    ok(pg.evaluate("(cid) => postThroughWords(S.companies[cid])", cid) == "This will post through " + C1 + ".", "before Post: “This will post through Computer K7R.” (postThroughWords)")
     # 3. saving
     pg.evaluate(setup, [cid, beat(), None])
     hdr = lambda: pg.inner_text("#cobar")

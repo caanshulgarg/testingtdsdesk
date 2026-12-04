@@ -102,12 +102,14 @@ def main():
         ok(g["say"].startswith("Step 1: Allow"), "1. leads with what to do (%s)" % g["say"][:80])
         ck = txt(G + " [data-tsm-cloud-knows]")
         ok("PC7" not in g["all"] and "PC7" not in ck, "1. the computer's name is never shown (%s)" % ck)
-        # next-fix-no-names: no other person's Windows login: each is "Windows login N", in the order of their names
-        # (each login's number: by when it was first seen, the same as everywhere; the holder said by its own number)
-        # (check round 1 of this run, low 16: the numbers are by first seen, so exact: meena 1, asha 2, ravi 3)
-        ok("Windows login 2: Tally’s port 9053 is used by Windows login 3’s Tally (own port 9054)" in ck, "1. asha's exact problem with her own port (%s)" % ck)
-        ok("Windows login 1: Tally’s port 9053 is used by Windows login 3’s Tally (own port 9056)" in ck, "1. meena's, with hers; the same holder (%s)" % ck)
-        ok("Windows login 3: connected" in ck and not any(u in ck for u in ("asha", "meena", "ravi")), "1. ravi: connected; no login named (%s)" % ck)
+        # next-fix-no-names: no other person's Windows login: each is "Windows login <code>" (the seventh review: a code from
+        # the firm and the login, the same everywhere); the holder said by its own code, the same for both
+        L = lambda u: E("(u) => PcName.loginCode(u)", u)
+        la, lm, lr = L("PC7\\asha"), L("PC7\\meena"), L("PC7\\ravi")
+        ok(len({la, lm, lr}) == 3 and all(re.fullmatch(r"Windows login [A-Z0-9]{3,}", x) for x in (la, lm, lr)), "1. each login its own code (%s, %s, %s)" % (la, lm, lr))
+        ok(la + ": Tally’s port 9053 is used by " + lr + "’s Tally (own port 9054)" in ck, "1. asha's exact problem with her own port (%s)" % ck)
+        ok(lm + ": Tally’s port 9053 is used by " + lr + "’s Tally (own port 9056)" in ck, "1. meena's, with hers; the same holder (%s)" % ck)
+        ok(lr + ": connected" in ck and not any(u in ck for u in ("asha", "meena", "ravi")), "1. ravi: connected; no login named (%s)" % ck)
         ok(RAVI_CO not in g["all"] and "MADE-UP" not in txt("#app [data-tsm-head]"), "1. never ravi's company")
         ok(not g["login"] and "This Windows login: " not in g["all"] and "your" not in ck.lower(), "1. never says which login is this browser's (%s / %s)" % (g["login"], ck))
         shot("1-blocked")

@@ -213,7 +213,7 @@ with sync_playwright() as p:
     pg.evaluate("() => { goStep('post', 'bills'); }"); pg.wait_for_timeout(500)
     ps = pg.evaluate("(cid) => { const s = postStatusFor(S.companies[cid]); return [s.where, s.problem && s.problem.text, tallySign(S.companies[cid]).words, s.on]; }", cid)
     # next-link-record (the owner's step 2): the Post line says the client's one word (Linked), from the same steady sign
-    ok(ps[0] == "Linked" and ps[3] == "Computer 1" and ps[2] == "Tally ready on Computer 1" and not ps[1], "Post line: the one word, “Linked”, on Computer 1 (its label: next-fix-no-names), no problem (%s)" % (ps,))
+    ok(ps[0] == "Linked" and re.fullmatch(r"Computer [A-Z0-9]{3,}", ps[3]) is not None and ps[2] == "Tally ready on " + ps[3] and not ps[1], "Post line: the one word, “Linked”, on Computer 1 (its label: next-fix-no-names), no problem (%s)" % (ps,))
     pl = pg.evaluate("() => [document.querySelectorAll('#app [data-post-line]').length, document.getElementById('app').innerText.includes('Posting into')]")
     ok(pl == [0, False], "on the page: no status line (next-tally-icon) (%s)" % pl)
     put(None, [dev("d2", "Office computer", "NWS144", "NW144\\anshul", ago=5, tallyState="closed", tally=False, open=[])]); tick(1)
