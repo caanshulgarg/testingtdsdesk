@@ -13,7 +13,8 @@ client of the firm, Made-up Other Traders, owns Axis Bank ..7777.
  4. several files, the charge for the first refused: every file still gets its answer, the first "read but not added";
  5. real statements are not called loan / credit card statements, nor asked as an FD advice, a salary sheet or an
     invoice for a word of their heading; a newest-first statement is not said to have no running balance; ledgers, a
-    cash account, a term deposit confirmation are asked about; a GSTR-2B sheet is not called an invoice; bankLook's
+    cash account with a running balance are added (fourth review: a title alone is no reason), a term deposit
+    confirmation is asked about; a GSTR-2B sheet is not called an invoice; bankLook's
     kinds over 30+ made-up headings;
  6. ten uploads not added fold: the cards do not take the screen;
  7. a scanned "not a statement" card says a paid reader's cost before the press, and what would help when none is here;
@@ -121,6 +122,8 @@ LOOK = r"""(docs) => { const r = {}; for (const [k, [h, t]] of Object.entries(do
     r[k] = L ? {kind: L.kind, ask: !!L.ask, not: !!L.not} : null; } return r; }"""
 T3 = ["01/10/2026 NEFT CR MADEUP BUYER 1 5,000.00 1,05,000.00", "03/10/2026 UPI/DR/400001/MADEUP SHOP 2,000.00 1,03,000.00", "05/10/2026 ATM WDL 1,000.00 1,02,000.00"]
 T3N = list(reversed(T3))
+# dated lines with amounts and no running balance
+T3NB = ["01/10/2026 NEFT CR MADEUP BUYER 1 5,000.00", "03/10/2026 UPI/DR/400001/MADEUP SHOP 2,000.00", "05/10/2026 ATM WDL 1,000.00"]
 STMTS = {"st-plain": ["ICICI BANK LIMITED", "Statement of Transactions in Saving Account", "Account No : 000401004321"],
          "st-linked-loan": ["ICICI BANK LIMITED", "Account Number 000401004321", "Linked Loan Account NIL"],
          "st-od-against-fd": ["STATE BANK OF INDIA", "Overdraft against Fixed Deposit Receipt No 1234", "Account Number 30020045555"],
@@ -136,7 +139,6 @@ STMTS = {"st-plain": ["ICICI BANK LIMITED", "Statement of Transactions in Saving
          "st-kisan": ["Kisan Credit Card Account Statement", "Bank of Baroda"],
          "st-nohead": []}
 NOTS = {"ns-tally-ledger": ["Made-up Traders", "Alpha Supplies", "Ledger Account", "Date Particulars Vch Type Vch No. Debit Credit"],
-        "ns-party-ledger-after": ["Made-up Traders", "Alpha Supplies - Ledger Account"],
         "ns-cash-account": ["Made-up Traders", "Cash Account"],
         "ns-cashbook": ["Made-up Traders", "Cash Book"],
         "ns-26as": ["FORM 26AS", "Annual Tax Statement"],
@@ -152,11 +154,14 @@ def p5_kinds(br):
     r = pg.evaluate(LOOK, dict([(k, [h, T3]) for k, h in STMTS.items()] + [(k + "-newest", [h, T3N]) for k, h in STMTS.items()]))
     bad = {k: v for k, v in r.items() if v is None or v["ask"] or v["not"] or v["kind"] in ("card", "loan")}
     ok(not bad, "real statements' headings (oldest or newest first): never asked, never not-a-statement, never called card or loan (%s)" % bad)
-    r = pg.evaluate(LOOK, {"cc": [["CREDIT CARD STATEMENT", "Card No 4386 XXXX XXXX 9012"], T3], "loan": [["LOAN ACCOUNT STATEMENT", "Loan A/c No 923060012345"], T3]})
-    ok(r["cc"]["kind"] == "card" and r["loan"]["kind"] == "loan", "a credit card statement and a loan account statement by their titles (%s)" % r)
-    r = pg.evaluate(LOOK, dict((k, [h, T3]) for k, h in NOTS.items()))
+    r = pg.evaluate(LOOK, {"cc": [["CREDIT CARD STATEMENT", "Card No 4386 XXXX XXXX 9012", "Total Amount Due 9,000.00 Minimum Amount Due 450.00"], T3], "loan": [["LOAN ACCOUNT STATEMENT", "Loan A/c No 923060012345", "Principal Interest EMI"], T3]})
+    ok(r["cc"]["kind"] == "card" and r["loan"]["kind"] == "loan", "a credit card statement and a loan account statement by their own totals or columns (%s)" % r)
+    # (fourth review: a title is asked about only when the lines carry no consistent running balance; Tally's columns always)
+    r = pg.evaluate(LOOK, dict((k, [h, T3NB]) for k, h in NOTS.items()))
     bad = {k: v for k, v in r.items() if v is None or not v["ask"]}
-    ok(not bad, "ledgers, cash books, registers, a 26AS, a GST return, a repayment schedule: asked even with a running balance (%s)" % bad)
+    ok(not bad, "ledgers, cash books, registers, a 26AS, a GST return, a repayment schedule with no running balance: asked (%s)" % bad)
+    r = pg.evaluate(LOOK, {"ns-tally-ledger": [NOTS["ns-tally-ledger"], T3]})
+    ok(r["ns-tally-ledger"]["ask"], "a Tally ledger (Vch Type) with a running balance: asked (%s)" % r)
     ctx.close()
     for name in ["icici-linked-loan-nocolon.pdf", "icici-promo-credit-card.pdf", "icici-sweep-fd-line.pdf", "salary-account-export.xlsx", "current-account-invoice-date.pdf"]:
         ctx, pg = setup(br)
@@ -170,7 +175,12 @@ def p5_kinds(br):
     w = upload(pg, ["sale-deed.pdf"]); cs = mine(w, "sale-deed.pdf")
     ok(cs and cs[0]["kind"] == "not" and "could not find a bank statement" in cs[0]["text"] and "found no" not in cs[0]["text"], "the not-a-statement card words it as what FinCom could not find (%s)" % texts(cs))
     ctx.close()
-    for name, words in [("party-ledger-title-after.pdf", "ledger"), ("cash-account.pdf", "cash book"), ("term-deposit-confirmation.pdf", "deposit")]:
+    for name in ["party-ledger-title-after.pdf", "cash-account.pdf"]:
+        ctx, pg = setup(br)
+        w = upload(pg, [name]); cs = mine(w, name)
+        ok(not w["asked"] and cs and cs[0]["kind"] == "ok", "%s: a title alone, lines with a running balance: added, nothing asked (fourth review) (%s)" % (name, texts(cs)))
+        ctx.close()
+    for name, words in [("term-deposit-confirmation.pdf", "deposit")]:
         ctx, pg = setup(br); b0 = pg.evaluate(STATE)
         w = upload(pg, [name]); cs = mine(w, name)
         ok(w["asked"] and words in w["asked"][0].lower() and pg.evaluate(STATE) == b0 and cs and "Nothing was added" in cs[0]["text"], "%s: asked before adding; Cancel adds nothing (%s; %s)" % (name, w["asked"][:1], texts(cs)))

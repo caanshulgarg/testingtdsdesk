@@ -2,11 +2,14 @@
 files only (tests/upload_say_files.py make(), make_more(), make_review2(), make_review3(): never a real document). The
 same client and seed as tests/run_upload_say2.py (whose page helpers this file uses): Sample Works Pvt Ltd has ICICI Bank
 ..4321; another client of the firm, Made-up Other Traders, owns Axis Bank ..7777.
- 1. a ledger or a cash book is asked about even when its heading has a bank's name or a bank word (a Tally ledger of the
-    client's own bank account, a party ledger with a Narration column, 'All transactions', a cash book's Deposits and
-    Withdrawals columns); a real statement whose heading says "Ledger Balance" is still not asked;
+ 1. a ledger laid out as Tally prints it (Vch Type / Vch No. columns) is asked about even when its heading has a bank's
+    name or a bank word; since the fourth review (04-Dec-2026) a title such as "Ledger Account", "Cash Book" or "Bank
+    Book" alone is never a reason to ask when the lines carry a running balance (co-operative banks title their
+    statements "Ledger Account": tests/run_upload_say5.py part 1); a real statement whose heading says "Ledger Balance"
+    is still not asked;
  2. a savings statement whose heading has a credit card or loan promo, worded a little differently, is added with no
-    "It looks like a loan account / credit card statement" line; a real card or loan statement (its own fields) still is;
+    "It looks like a loan account / credit card statement" line; a real card or loan statement is said only with its
+    own totals or columns (Total Amount Due with Minimum Amount Due; Principal with Interest or EMI);
  3. two different files with the same name (banks name their downloads Statement.pdf): an open "Add it to <other
     client>" card, and a password card, stay when the other file is uploaded; two in one upload get a card each;
  4. one upload of 24 files: the cards that wait for the person come first; same-kind answers with nothing to do fold into
@@ -44,7 +47,9 @@ LOOK = r"""(docs) => { const r = {}; for (const [k, [h, t]] of Object.entries(do
     r[k] = L ? {kind: L.kind, ask: !!L.ask, not: !!L.not} : null; } return r; }"""
 T3 = ["01/10/2026 NEFT CR MADEUP BUYER 1 5,000.00 1,05,000.00", "03/10/2026 UPI/DR/400001/MADEUP SHOP 2,000.00 1,03,000.00", "05/10/2026 ATM WDL 1,000.00 1,02,000.00"]
 NOTS = {"ledger+bankname": ["Made-up Traders", "ICICI Bank", "Ledger Account", "Date Particulars Vch Type Vch No. Debit Credit Balance"],
-        "ledger+bankname-ac": ["Made-up Traders", "ICICI Bank A/c - Ledger Account"],
+        "ledger+acno-ifsc": ["Made-up Traders", "Ledger: ICICI Bank A/c No 000401004321 IFSC ICIC0004321", "Date Particulars Vch Type Vch No. Debit Credit Balance"]}
+# titles alone, with a running balance: not asked (fourth review)
+TITLES = {"ledger+bankname-ac": ["Made-up Traders", "ICICI Bank A/c - Ledger Account"],
         "ledger+narration": ["Made-up Traders", "Alpha Supplies Ledger Account", "Date Narration Debit Credit Balance"],
         "ledger+transactions": ["Made-up Traders", "Beta Stores - Ledger Account", "All transactions 1-Apr-2026 to 30-Sep-2026"],
         "cashbook+deposits": ["Made-up Traders", "CASH BOOK", "Date Particulars Deposits Withdrawals Balance"],
@@ -62,12 +67,19 @@ def p1_ledgers(br):
     pg.evaluate("() => bankOv()"); pg.wait_for_function("() => typeof bankLook === 'function'", timeout=30000)
     r = pg.evaluate(LOOK, dict((k, [h, T3]) for k, h in NOTS.items()))
     bad = {k: v for k, v in r.items() if v is None or not v["ask"]}
-    ok(not bad, "bankLook asks for ledgers and cash books whatever bank words their heading has (%s)" % bad)
+    ok(not bad, "bankLook asks for Tally's ledgers whatever bank words, A/c No or IFSC their heading has (%s)" % bad)
+    r = pg.evaluate(LOOK, dict((k, [h, T3]) for k, h in TITLES.items()))
+    bad = {k: v for k, v in r.items() if v is None or v["ask"] or v["not"]}
+    ok(not bad, "a ledger, cash book or bank book title alone, with a running balance: not asked (%s)" % bad)
     r = pg.evaluate(LOOK, {"ledger-balance": [STMTS["ledger-balance"], T3]})
     ok(not r["ledger-balance"]["ask"] and not r["ledger-balance"]["not"], "a real statement whose heading says 'Ledger Balance' is not asked (%s)" % r)
     ctx.close()
-    for name, words in [("tally-bank-ledger.xlsx", "ledger"), ("tally-bank-ledger-title.pdf", "ledger"), ("bank-book-tally.pdf", "ledger"),
-                        ("party-ledger-narration.pdf", "ledger"), ("debtors-ledger-transactions.pdf", "ledger"), ("cash-book-deposits.pdf", "cash book")]:
+    for name in ["tally-bank-ledger-title.pdf", "party-ledger-narration.pdf", "debtors-ledger-transactions.pdf", "cash-book-deposits.pdf"]:
+        ctx, pg = setup(br)
+        w = upload(pg, [name]); cs = mine(w, name)
+        ok(not w["asked"] and cs and cs[0]["kind"] == "ok", "%s: a title alone, lines with a running balance: added, nothing asked (%s)" % (name, texts(cs)))
+        ctx.close()
+    for name, words in [("tally-bank-ledger.xlsx", "ledger"), ("bank-book-tally.pdf", "ledger")]:
         ctx, pg = setup(br); b0 = pg.evaluate(STATE)
         w = upload(pg, [name]); cs = mine(w, name)
         ok(w["asked"] and words in w["asked"][0].lower() and pg.evaluate(STATE) == b0 and cs and "Nothing was added" in cs[0]["text"],
@@ -82,9 +94,11 @@ def p2_promo(br):
     r = pg.evaluate(LOOK, dict((k, [h, T3]) for k, h in STMTS.items()))
     bad = {k: v for k, v in r.items() if v is None or v["kind"] in ("card", "loan") or v["ask"] or v["not"]}
     ok(not bad, "bankLook gives no card or loan kind for a promo line (%s)" % bad)
-    r = pg.evaluate(LOOK, {"cc": [["CREDIT CARD STATEMENT", "Card No 4386 XXXX XXXX 9012", "Total Amount Due 12,000.00"], T3],
-                           "loan": [["LOAN ACCOUNT STATEMENT", "Loan A/c No 923060012345"], T3], "home": [["Home Loan Statement", "Principal outstanding 12,00,000.00"], T3]})
-    ok(r["cc"]["kind"] == "card" and r["loan"]["kind"] == "loan" and r["home"]["kind"] == "loan", "a real card or loan statement still by its title and its own fields (%s)" % r)
+    r = pg.evaluate(LOOK, {"cc": [["CREDIT CARD STATEMENT", "Card No 4386 XXXX XXXX 9012", "Total Amount Due 12,000.00", "Minimum Amount Due 600.00"], T3],
+                           "loan": [["LOAN ACCOUNT STATEMENT", "Loan A/c No 923060012345"], T3], "home": [["Home Loan Statement", "Principal outstanding 12,00,000.00   Interest 9.10% p.a."], T3],
+                           "cols": [["LOAN ACCOUNT STATEMENT", "Date Particulars EMI Principal Interest Balance"], T3]})
+    ok(r["cc"]["kind"] == "card" and r["loan"]["kind"] == "" and r["home"]["kind"] == "loan" and r["cols"]["kind"] == "loan",
+       "a card or loan statement by its own totals or columns only; a title alone says nothing extra (%s)" % r)
     ctx.close()
     for name in ["promo-cc-start.pdf", "promo-home-loan.pdf", "promo-get-loan.pdf", "cover-loan-summary.pdf"]:
         ctx, pg = setup(br)

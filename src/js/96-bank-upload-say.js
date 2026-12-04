@@ -120,21 +120,52 @@ function upSayCopy(text){
 }
 
 /* ---------- the upload's start, each file, its end ---------- */
-function bankSayStart(b, files, force){
+// cont: files dropped while another upload was read, read now as part of it (bankSayBusy): one summary, nothing folded
+function bankSayStart(b, files, force, cont){
   b.upForce = force || "";
-  b.upBatch = "ub" + Date.now().toString(36) + (++upSayN);
+  if (!cont || !b.upBatch){ b.upBatch = "ub" + Date.now().toString(36) + (++upSayN); b.upKinds = {}; b.upNo = {}; b.sayOld = false; b.sayGroup = {}; }
   const st = curStmt(), acc = st ? accountFor(st) : null;
   b.upFrom = acc && (acc.last4 || acc.acct) ? {id: st.acctId, words: upSayOf(acc) || upSayAcc(st.bank, acc.last4)} : null;
   b.upNow = {n: files.length, i: 0, file: files[0] ? files[0].name : "", at: Date.now()};
   b.upWho = (CO() || {}).name || "";
-  b.upNo = {}; b.upKinds = {}; b.upAlias = null; b.upHolder = null; b.sayOld = false; b.sayGroup = {};
+  b.upAlias = null; b.upHolder = null;
   // the cards of an earlier upload stay, folded into one line, except those waiting for the person (another client's
   // account, a password, a scanned file to read, a file's columns to choose: review 2, ten answers took the screen); the
   // same file uploaded again replaces its own, and only its own (review 3: another file of the same name)
   const keys = new Set();
   files.forEach(f => { if (!f || typeof f !== "object") return; let k = UpSayFid.get(f) || upSayFid0(f); if (keys.has(k)) k += "#" + (++upSayN); UpSayFid.set(f, k); keys.add(k); });
-  upSaySet(b, bankSayCards(b).filter(c => !keys.has(c.fid)).map(c => upSayWaits(c) ? c : Object.assign(c, {old: true})));
+  upSaySet(b, bankSayCards(b).filter(c => !keys.has(c.fid)).map(c => cont || upSayWaits(c) ? c : Object.assign(c, {old: true})));
+  UpSayNow.set(b.cid, {fids: keys, file: b.upNow.file});
   upSayWatchToasts();
+}
+// Files dropped or chosen while another file of this client is read (review 4: they got no answer, and a different file
+// with the same name as the one read was ignored): each gets its own card at once and is read in turn when the upload
+// is over (bankSayNext). The same file pressed again is not read twice (its progress is on the page). A caller that is
+// not the Bank page (the assistant, the inbox) gets a card each and "busy". These cards are in no upload's summary.
+// -> "queued" / "busy", or "" (no upload of this client is being read: the caller says it)
+const UpSayQ = new Map(), UpSayNow = new Map();
+function bankSayBusy(b, files, force, opts){
+  const now = UpSayNow.get(b.cid);
+  if (!now) return "";
+  const q = UpSayQ.get(b.cid) || [], seen = new Set(now.fids);
+  q.forEach(e => e.files.forEach(f => seen.add(upSayFid(f))));
+  const add = (files || []).filter(f => { if (!f || typeof f !== "object") return false; const k = upSayFid0(f); if (seen.has(k)) return false; seen.add(k); UpSayFid.set(f, k); return true; });
+  const byHand = !!(opts && opts.byHand);
+  if (byHand && add.length){ q.push({files: add, force, opts}); UpSayQ.set(b.cid, q); }
+  add.forEach(f => upSayAdd(b, f, {batch: "q", kind: "wait", tone: "info", title: byHand ? f.name + " is read next." : f.name + " was not read yet.",
+    text: byHand ? "FinCom reads it as soon as the file being read now is done. Nothing was added yet." : "Another file of " + (b.upWho || "this client") + " is being read now. When it is done, upload " + f.name + " again.", acts: []}));
+  return byHand ? "queued" : "busy";
+}
+// the upload is over: the files that waited, to read now on this client's page; on another client's page they are said
+// (never read into the client open now)
+function bankSayNext(b){
+  const q = UpSayQ.get(b.cid);
+  if (!q || !q.length) return null;
+  const c = typeof B === "function" ? B() : null;
+  if (c && c.cid === b.cid) return q.shift();
+  UpSayQ.delete(b.cid);
+  q.forEach(e => e.files.forEach(f => upSayAdd(b, f, {batch: "q", kind: "notadded", tone: "info", title: f.name + " was not read.", text: "Another client was opened before its turn. Upload it again on " + (b.upWho || "the client") + "’s Bank page.", acts: []})));
+  return null;
 }
 function bankSayPre(b, file){
   if (b.upNow){ b.upNow.i++; b.upNow.file = file.name; b.upNow.at = Date.now(); b.upNow.slow = file.size > UPSAY_SLOW_MB * 1048576; }
@@ -154,6 +185,8 @@ function bankSayFileEnd(b, file){
     upSayAdd(b, file, {kind: "notadded", tone: "info", title: name + " was not added.", text: (m ? m.replace(/[.\s]*$/, ".") + " " : "") + "Nothing was added.", acts: []});
   }
   const c = mine() || {};
+  // an "It is <account>" or a holder's name answered for a file that was not added is not remembered (review 4)
+  if (c.kind !== "ok"){ if (b.upAlias && b.upAlias.fid === fid) b.upAlias = null; if (b.upHolder && b.upHolder.fid === fid) b.upHolder = null; }
   return {file: name, status: c.kind === "ok" || c.kind === "moved" ? "added" : c.kind === "held" ? "held" : c.kind === "other" ? "other" : "notadded", owner: c.owner || "", words: [c.title, c.text].filter(Boolean).join(" ")};
 }
 // the words for a file's result, for a caller that is not the Bank page (the assistant, the inbox)
@@ -163,9 +196,10 @@ function bankUploadWords(r){
   if (r.status === "held") return "It was uploaded before: it is on the Bank page.";
   if (r.status === "other") return "This is " + r.owner + "’s account: open Bank to add it there.";
   if (r.status === "busy") return "Another statement of this client is being read: add it again in a moment.";
+  if (r.status === "queued") return "Another statement of this client is being read: this one is read next, on the Bank page.";
   return r.words || "The statement was not added.";
 }
-function bankSayEnd(b){ if (b) b.upNow = null; }
+function bankSayEnd(b){ if (b){ b.upNow = null; UpSayNow.delete(b.cid); } }
 // what the page shows while a file is read (UploadSay.jsx): the file, which of how many, the reader's own words
 function bankSayProgress(b){
   bankSayCards(b);
@@ -175,38 +209,35 @@ function bankSayProgress(b){
 }
 
 /* ---------- is this a bank statement? ---------- */
-// What a file's title says it is: its title lines only (lines with no "Label :", a sheet's own title rows), and a kind's
-// words where a title puts them, at the start of a line (review 2 of 04-Dec-2026: "Linked Loan Account   NIL", "Get your
-// Credit Card statement on WhatsApp", "Auto sweep Fixed Deposit receipt ..." in a savings statement's heading were taken
-// for its kind). Fewer, stronger signals: a statement whose lines carry a running balance is asked about only for a strong
-// kind (a ledger, a cash book or register, a GST return, Form 26AS, a repayment schedule), never for a word such as
-// salary, invoice or registration; an FD advice only when its lines have no running balance. A ledger or a cash book is
-// asked whatever bank words its heading has (a Tally ledger of a bank account names the bank: review 3); a credit card or
-// a loan account is said only when the heading has its own fields (Total Amount Due, Loan A/c No, EMI, Principal).
+// What a file is, by its structure, never by a heading's words alone (fourth review of 04-Dec-2026: keyword lists failed
+// four rounds, both ways: co-operative banks title their statements "Ledger Account", OD and cash-credit statements print
+// "Sanctioned Limit", "Rate of Interest" and loan promotions, a Tally ledger of a bank account names the bank, its A/c No
+// and IFSC). Three rules, and when unsure, nothing extra:
+//  - a ledger exported from Tally only on Tally's own columns (Vch Type, Vch No., Voucher Type), whatever bank words,
+//    account number or IFSC its title has; a title such as "Ledger Account" alone is never a reason to ask;
+//  - a credit card or a loan account said only with that statement's own totals or columns (Total Amount Due with
+//    Minimum Amount Due; Principal with Interest or EMI on one line), never for a title or a promotion;
+//  - the other kinds (an FD advice, a salary sheet, an invoice, Form 26AS, a GST return, a cash book) are read from the
+//    title lines (lines with no "Label :", a sheet's own title rows) and asked about only when the dated lines do not
+//    carry a consistent running balance.
 const UPSAY_KINDS = [
-  ["card", /^\s*(credit\s*card\s*statement|card\s*statement|statement\s*of\s*credit\s*card)/im, "a credit card statement"],
-  ["loan", /^\s*([a-z]+\s+)?(loan\s*(account|a\/c)?\s*statement|statement\s*of\s*loan)/im, "a loan account statement"],
   ["schedule", /^\s*(loan\s*)?(repayment|amorti[sz]ation|emi)\s*schedule/im, "a loan repayment schedule"],
   ["fd", /^\s*([a-z]+\s+)?((fixed|term)\s*deposit\s*(advice|receipt|confirmation|certificate)|deposit\s*(advice|confirmation)|FD\s*(advice|receipt))/im, "a fixed deposit advice"],
   ["gst", /^\s*(form\s*)?GSTR[-\s]?(1|2A|2B|3B|4|9C?)\b|^\s*form\s*gst/im, "a GST return"],
   ["26as", /^\s*(form\s*)?26\s*AS\b|^\s*annual\s*(tax|information)\s*statement/im, "Form 26AS (a tax statement)"],
-  ["ledger", /vch\.?\s*type|voucher\s*type|^\s*ledger\s*:\s*[a-z]|\bledger\s*account\b/im, "a ledger exported from Tally"],
-  ["book", /\b(petty\s*)?cash\s*(book|account)\b|\bday\s*book\b|\b(sales|purchase|journal)\s*(register|book)\b/i, "a cash book or a register from the books of accounts"],
+  ["book", /\b(petty\s*)?cash\s*(book|account)\b|\b(day|bank)\s*book\b|\b(sales|purchase|journal)\s*(register|book)\b/i, "a cash book or a register from the books of accounts"],
   ["invoice", /^\s*(tax\s*invoice|bill\s*of\s*supply)\b|^\s*invoice\s*$/im, "an invoice"],
   ["deed", /sale\s*deed|sub[-\s]?registrar|conveyance\s*deed|deed\s*of\s*(sale|gift|lease)|^\s*registration\s*of\s*(sale|gift|lease|deed|property|document)/im, "a property registry copy or deed"],
-  ["salary", /^(?=[\s\S]*\b(salary\s*(sheet|register|slip|for)|pay\s*slip|payslip|pay\s*sheet)\b)(?=[\s\S]*\b(hra|basic|gross|net\s*pay)\b)/i, "a salary sheet"]];
-// not a statement when nothing else says it is one (no bank's words): asked (bankSayKind), or said
-const UPSAY_HARD = {invoice: 1, gst: 1, "26as": 1, deed: 1, salary: 1, ledger: 1, book: 1, schedule: 1};
-// asked even when the lines carry a running balance (a ledger and a cash book have one)
-const UPSAY_STRONG = {gst: 1, "26as": 1, ledger: 1, book: 1, schedule: 1};
-// a bank's words in the heading (a running balance alone is not one: a ledger has it too)
-// a statement's own fields: a Tally ledger or a cash book never prints them (its title may name the bank, its columns say
-// Narration or Deposits: review 3, a Tally ledger of the client's own bank account was added unasked)
-const UPSAY_BANKID = /\bIFS(C|\s*code)\b|\b(a\/?c|account)\s*(no|number|num)\b/i;
-// a credit card's or a loan's own fields: the kind is said only with them (review 3: "Get loan statement on WhatsApp",
-// "Home Loan Statement ... in iMobile" in a savings statement's heading)
-const UPSAY_OWN = {card: /total\s*(amount\s*)?due|minimum\s*(amount\s*)?due|card\s*(no|number)\b|credit\s*limit|payment\s*due\s*date/i,
-  loan: /\bloan\s*(a\/?c|account)\s*(no|number|num)\b|\bprincipal\b|\bemi\b|rate\s*of\s*interest|sanction(ed)?\s*(amount|limit)|disburs|outstanding/i};
+  ["salary", /^(?=[\s\S]*\b(salary\s*(sheet|register|slip|for)|pay\s*slip|payslip|pay\s*sheet)\b)(?=[\s\S]*\b(hra|basic|gross|net\s*pay)\b)/i, "a salary sheet"],
+  // (by structure only, never by a title: bankLook)
+  ["ledger", /(?!)/, "a ledger exported from Tally"], ["card", /(?!)/, "a credit card statement"], ["loan", /(?!)/, "a loan account statement"]];
+// not a statement when nothing else says it is one (no bank's words, no running balance): asked (bankSayKind), or said
+const UPSAY_HARD = {invoice: 1, gst: 1, "26as": 1, deed: 1, salary: 1, book: 1, schedule: 1, ledger: 1};
+// Tally's own columns (a bank never prints them)
+const UPSAY_TALLY = /\bvch\.?\s*(type|no)\b|\bvoucher\s*type\b/i;
+// a credit card's own totals; a loan account's own columns or totals (on one line: a promotion names one of them)
+const upSayCard = h => /total\s*(amount\s*)?due/i.test(h) && /min(imum)?\.?\s*(amount\s*)?due/i.test(h);
+const upSayLoan = h => h.split("\n").some(l => /\bprincipal\b/i.test(l) && /\binterest\b|\bemi\b/i.test(l));
 const UPSAY_BANKISH = /\bIFS(C|\s*code)\b|\b(a\/?c|account)\s*(no|number|num)\b|statement\s*of\s*(account|transactions)|account\s*statement|\bpass\s*book\b|\bwithdrawals?\b|\bdeposits?\b|\b(savings?|current|salary|overdraft|od|cash\s*credit)\s*(account|a\/c)\b|\btransactions\b|\bnarration\b/i;
 function upSayLines(pages){
   const out = [];
@@ -254,14 +285,16 @@ function bankLook(diag, pages, sheet){
     const cut = first >= 0 ? first : firstDate >= 0 ? firstDate : 30, headLines = lines.slice(0, Math.min(30, cut)), head = headLines.join("\n");
     if (!L.head){ L.head = head.slice(0, 3000); L.titles = headLines.filter(x => !/:/.test(x) || /^\s*ledger\s*:/i.test(x)).join("\n").slice(0, 2000); }
     if (UPSAY_BANKISH.test(head) || BANK_NAMES.some(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*") + "\\b", "i").test(head))) L.bankish = true;
-    if (!L.kind){ const k = UPSAY_KINDS.find(x => x[1].test(L.titles || "") && (!UPSAY_OWN[x[0]] || UPSAY_OWN[x[0]].test(L.head.split("\n").map(l => l.replace(x[1], "")).join("\n")))); if (k) L.kind = k[0]; }
+    if (!L.kind){
+      const k = UPSAY_TALLY.test(L.head) ? "ledger" : upSayCard(L.head) ? "card" : upSayLoan(L.head) ? "loan" : (UPSAY_KINDS.find(x => x[1].test(L.titles || "")) || [])[0];
+      if (k) L.kind = k;
+    }
     L.scanned = diag.textChars != null ? diag.textChars < 50 : diag.ocrWords != null;
-    // lines with a running balance: a statement, unless its title is a strong kind
-    const good = L.runs >= 2;
-    // a ledger or a cash book is asked whatever bank words its heading has, unless it carries a statement's own fields
-    L.hard = !!UPSAY_HARD[L.kind] && (/^(ledger|book)$/.test(L.kind) ? !UPSAY_BANKID.test(L.head) : !L.bankish && (!good || !!UPSAY_STRONG[L.kind]));
+    // dated lines whose balance runs from line to line (oldest or newest first), most of them: a statement's own mark
+    const good = L.runs >= 2 && L.runs >= 0.6 * (L.dl2 - 1);
+    L.hard = L.kind === "ledger" || (!!UPSAY_HARD[L.kind] && !L.bankish && !good);
     // read: asked before it is added (an FD advice and a repayment schedule have a bank's words and are not statements)
-    L.ask = L.hard || (L.kind === "fd" && !good) || L.kind === "schedule";
+    L.ask = L.hard || ((L.kind === "fd" || L.kind === "schedule") && !good);
     L.not = L.hard || (!L.bankish && L.runs < 2) || !L.words;
     // a scanned file whose words the free reader could not read: not read yet (never called "not a statement")
     L.unread = L.scanned && L.words < 25;
@@ -292,13 +325,13 @@ function upSayOpen(b, sid){
   return () => { const c = upSayHere(b); if (!c) return; S.nlBankTab = "lines"; return Promise.resolve(c.cur === sid ? null : openStatement(sid)).then(() => { if (typeof bankTab === "function" && bankTab() === "rules") bankTabGo("review"); render(); }); };
 }
 function bankSayOk(b, file, st, x, newAcc, parsed){
-  const al = b.upAlias, co = al && al.file === file.name && S.companies[al.cid], to = co && (co.bankAccounts || []).find(a => a.id === al.acc);
+  const fid = upSayFid(file), al = b.upAlias, co = al && al.fid === fid && S.companies[al.cid], to = co && (co.bankAccounts || []).find(a => a.id === al.acc);
   if (to){ to.aliases = (to.aliases || []).filter(y => !(y.acct === al.x.acct && y.bank === al.x.bank)).concat(al.x).slice(-10); Store.saveCompany(co); }
-  if (al && al.file === file.name) b.upAlias = null;
+  if (al && al.fid === fid) b.upAlias = null;
   // a holder's name answered "add it anyway": remembered once the statement is added (review 3, as the alias)
-  const hd = b.upHolder, hco = hd && hd.file === file.name && S.companies[hd.cid];
+  const hd = b.upHolder, hco = hd && hd.fid === fid && S.companies[hd.cid];
   if (hco && !(hco.holders || []).includes(hd.name)){ hco.holders = (hco.holders || []).concat(hd.name).slice(-10); Store.saveCompany(hco); }
-  if (hd && hd.file === file.name) b.upHolder = null;
+  if (hd && hd.fid === fid) b.upHolder = null;
   const acc = accountFor(st), n = (x && x.rows ? x.rows.length - (x.held || 0) : st.n) || 0, kind = parsed && parsed.diag && parsed.diag.look && parsed.diag.look.kind;
   const head = upSayOf(acc) || upSayAcc(st.bank, acc.last4);
   const more = [x && x.say && !/^\d+ transactions\.$/.test(x.say) ? x.say : "",
@@ -365,7 +398,7 @@ async function bankSayAccount(b, co, file, meta, last4, parsed){
   const other = upSayOtherName(holder, co);
   // the client's first account, in the client's name: nothing to ask
   if (!accs.length && !other) return false;
-  const what = upSayAcc(meta.bank, last4), was = b.upFrom && b.upFrom.words, key = (meta.bank || "") + "|" + last4;
+  const what = upSayAcc(meta.bank, last4), was = b.upFrom && b.upFrom.words, full = String(meta.acct || "").replace(/^0+/, ""), key = /^\d{9,}$/.test(full) ? full : [meta.bank || "", last4, meta.ifsc || ""].join("|");
   const lead = "This is a statement of " + what + (other ? " (" + holder + ")" : "") + ". " + (kind === "card" || kind === "loan" ? "It looks like " + upSayKindWords(kind) + ". " : "");
   // (the account said once: review 2)
   const no = (said, first) => upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: (said ? "You said " + what + " is not " + co.name + "’s" + (first ? " (for " + first + ")" : "") + "." : lead + "No account was chosen.") + " Nothing was added; upload it on the right client’s Bank page.", acts: []});
@@ -391,12 +424,12 @@ async function bankSayAccount(b, co, file, meta, last4, parsed){
     no(pick === "no");
     return null;
   }
-  if (other) b.upHolder = {file: file.name, cid: co.id, name: holder};
+  if (other) b.upHolder = {fid: upSayFid(file), cid: co.id, name: holder};
   if (pick === "new") return false;
   const acc = accs.find(x => x.id === pick);
   if (!acc) return false;
   // remembered once the statement is added (bankSayOk: review 2, a charge refused still left it remembered)
-  if (meta.acct || last4) b.upAlias = {file: file.name, cid: co.id, acc: acc.id, x: {bank: meta.bank || "", acct: meta.acct || "", last4, ifsc: meta.ifsc || ""}};
+  if (meta.acct || last4) b.upAlias = {fid: upSayFid(file), cid: co.id, acc: acc.id, x: {bank: meta.bank || "", acct: meta.acct || "", last4, ifsc: meta.ifsc || ""}};
   return acc;
 }
 // a known account's statement in the name of someone else than the client: asked once (a yes is kept with the client)
@@ -406,7 +439,7 @@ async function bankSayHolder(b, co, file, acc, parsed){
   const a = await askConfirm({title: "Add a statement in the name of " + holder + "?", ok: "Yes, add it to " + co.name,
     body: "<p>" + esc(file.name + " is a statement of " + upSayOf(acc) + " in the name of " + holder + ", not " + co.name + ".") + "</p><p>" + esc("Add it to " + co.name + " anyway? FinCom will not ask again for this name.") + "</p>"});
   if (!a){ upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: "It is in the name of " + holder + ", and you chose not to add it to " + co.name + ". Nothing was added.", acts: []}); return false; }
-  b.upHolder = {file: file.name, cid: co.id, name: holder};
+  b.upHolder = {fid: upSayFid(file), cid: co.id, name: holder};
   return true;
 }
 // why the last charge was refused (charge.why, src/js/27-firm-account.js), in plain words; again: a Try again can help
@@ -436,7 +469,7 @@ function bankSayErr(b, file, err){
     const readerFail = d.claudeNo === "not_statement" ? null : (d.tried || []).find(t => /^(Claude|Google OCR)$/.test(t.method) && t.error);
     if (code === "up_busy") return say({kind: "wait", tone: "info", title: name + " was not read yet.", text: "Another file of " + (b.upWho || "this client") + " is being read now. When it is done, upload " + name + " again."});
     if (code === "up_type" || code === "bank_type") return say({kind: "type", title: name + " is not a kind of file FinCom reads as a bank statement.", text: "Upload " + UPSAY_TYPES + "." + nothing});
-    if (code === "up_heic") return say({kind: "type", title: name + " is an iPhone photo (HEIC), which this browser cannot open.", text: "Save it as JPG (on the iPhone: Settings › Camera › Formats › Most Compatible), or download the statement from net banking as PDF or Excel." + nothing});
+    if (code === "up_heic") return say({kind: "heic", title: name + " is an iPhone photo (HEIC), which this browser cannot open.", text: "Save it as JPG (on the iPhone: Settings › Camera › Formats › Most Compatible), or download the statement from net banking as PDF or Excel." + nothing});
     if (code === "up_empty") return say({kind: "empty", title: name + " is empty (0 bytes).", text: "Download the statement again from net banking and upload that copy." + nothing});
     if (code === "up_big") return say({kind: "big", title: name + " is too big: " + Math.round(file.size / 1048576) + " MB.", text: "FinCom reads files of up to " + UPSAY_MAX_MB + " MB. Download the statement for a shorter period, or as Excel or CSV, which is much smaller." + nothing});
     if (code === "pdf_password"){
@@ -511,14 +544,27 @@ function bankSaySummary(b){
   const add = (k, w) => { const v = n(k); if (v) parts.push(v + " " + w); };
   add(["ok", "moved"], "added"); add(["held"], "already uploaded"); add(["not"], "not a bank statement"); add(["scanned"], "scanned, not read yet");
   add(["other"], "to add to another client"); add(["password"], "locked with a password"); add(["nocharge"], "read but not added"); add(["notadded"], "not added");
-  add(["type", "empty", "big", "broken", "reader", "unread", "wait"], "not read");
+  add(["type", "heic", "empty", "big", "broken", "reader", "unread"], "not read");
   return parts.join(", ");
 }
-// the line for several answers of one kind with nothing to do (UploadSay.jsx folds them: review 3, 20 such cards came
-// before the ones that wait for the person)
-const UPSAY_GROUP = {type: "are not a kind of file FinCom reads as a bank statement", empty: "are empty (0 bytes)", big: "are too big to read", broken: "could not be opened", notadded: "were not added"};
-function bankSayGroup(c){ return c && !c.wait && !(c.acts || []).length && UPSAY_GROUP[c.kind] ? c.kind : ""; }
-const bankSayGroupWords = (k, n) => n + " files " + (UPSAY_GROUP[k] || "were not read");
-if (typeof globalThis === "object") Object.assign(globalThis, {bankSayGroup, bankSayGroupWords, bankSayStart, bankSayPre, bankSayEnd, bankSayProgress, bankLook, bankSayOk, bankSayHeld, bankSayOther, bankSayAccount, bankSayHolder,
+// Several answers of one kind with the same next step and nothing to press fold into one line that keeps that next step
+// (UploadSay.jsx, when the answers would not fit: review 3, 20 such cards came before the ones that wait for the person;
+// review 4, iPhone photos lost "save it as JPG" in a fold with Word files). A card whose next step differs is never folded
+// with the others.
+const UPSAY_GROUP = {type: "are not a kind of file FinCom reads as a bank statement", heic: "are iPhone photos (HEIC), which this browser cannot open",
+  empty: "are empty (0 bytes)", big: "are too big to read", broken: "could not be opened", notadded: "were not added", nocharge: "", wait: "are read next"};
+// -> the fold's key (the kind and the words after the file's name), or "" for a card that is never folded
+function bankSayGroup(c){
+  if (!c || c.wait || (c.acts || []).length || !(c.kind in UPSAY_GROUP)) return "";
+  return c.kind + "|" + String(c.title || "").split(c.file).join("").replace(/\d+/g, "#") + "|" + (c.text || "");
+}
+// the fold's line: "10 files are empty (0 bytes). Download the statement again ... Nothing was added." (said once)
+function bankSayGroupLine(c, n){
+  const k = c.kind, w = k === "nocharge" ? "were " + String(c.title || "").split(c.file).join("").replace(/^\s*was\s*/, "").replace(/[.\s]*$/, "") : UPSAY_GROUP[k] || "were not read";
+  let t = String(c.text || "").replace(/\bSave it as\b/, "Save them as");
+  if (/not added|read next/.test(w)) t = t.replace(/\s*Nothing was added( yet)?\.\s*$/, "");
+  return (n + " files " + w + ". " + t).trim();
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {bankSayGroup, bankSayGroupLine, bankSayBusy, bankSayNext, bankSayStart, bankSayPre, bankSayEnd, bankSayProgress, bankLook, bankSayOk, bankSayHeld, bankSayOther, bankSayAccount, bankSayHolder,
   bankSayKind, bankSayErr, bankSayAct, bankSayDismiss, bankSaySummary, bankSayCards, bankSayFileEnd, bankUploadWords, upSayHolder});
 /* @react-lazy: end */

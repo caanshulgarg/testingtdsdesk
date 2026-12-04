@@ -8,7 +8,7 @@ account (ICICI Bank ..4321) and its September statement; another client of the f
     found; a PDF: one plain card with the best reader, nothing sent before the press);
  3. a 35 MB text statement is read; a file over 100 MB is said too big;
  4. a savings statement whose heading says "Linked Loan Account : None" is not called a loan statement;
- 5. a Tally ledger with a running balance, a party ledger, a cash book and a fixed deposit advice are asked about once
+ 5. a Tally ledger with a running balance, a party ledger (Vch Type) and a fixed deposit advice are asked about once
     before anything is added (Cancel adds nothing, said in a card);
  6. the account question by keyboard (Enter on "Not ...'s" adds nothing; on "It is ICICI ..4321" adds it there); "It is
     ICICI ..4321" is remembered for that account; two files of one new account, "don't add" asked once;
@@ -183,14 +183,15 @@ def p4_linked_loan(br):
     r = pg.evaluate("""() => { const look = lines => { const d = {textChars: 999}; bankLook(d, [{items: lines.map((s, i) => ({s, x: 10, y: 800 - i * 20, h: 9}))}]); return d.look.kind; };
       return [look(['HDFC BANK', 'Product : Invoice Discounting Current Account', 'Account No : 50100012344321', 'Date Narration Withdrawal Deposit Balance', '01/10/2026 NEFT CR ALPHA 1,000.00 11,000.00']),
               look(['SBI', 'Account Type : Salary Account', 'Gross interest : 120.00', 'Date Narration Withdrawal Deposit Balance', '01/10/2026 NEFT CR ALPHA 1,000.00 11,000.00']),
-              look(['AXIS BANK', 'LOAN ACCOUNT STATEMENT', 'Loan A/c No : 912345672345', 'Date Particulars Debit Credit Balance', '01/10/2026 EMI 1,000.00 11,000.00'])]; }""")
-    ok(r[0] == "" and r[1] == "" and r[2] == "loan", "a heading's 'Product : Invoice Discounting', 'Gross interest' name no kind; the title 'Loan Account Statement' does (%s)" % r)
+              look(['AXIS BANK', 'LOAN ACCOUNT STATEMENT', 'Loan A/c No : 912345672345', 'Date Particulars EMI Principal Interest Balance', '01/10/2026 EMI 1,000.00 11,000.00'])]; }""")
+    ok(r[0] == "" and r[1] == "" and r[2] == "loan", "a heading's 'Product : Invoice Discounting', 'Gross interest' name no kind; a loan account's own columns do (%s)" % r)
     ctx.close()
 
 @part
 def p5_ask(br):
     print("5. ledgers, cash books and an FD advice are asked about before anything is added")
-    for name, words in [("tally-ledger-running.xlsx", "ledger exported from Tally"), ("party-ledger.pdf", "ledger"), ("cash-book.pdf", "cash book"), ("fd-advice.pdf", "fixed deposit")]:
+    # (a cash book not laid out as Tally prints it, whose lines carry a running balance, is added: fourth review)
+    for name, words in [("tally-ledger-running.xlsx", "ledger exported from Tally"), ("party-ledger.pdf", "ledger"), ("fd-advice.pdf", "fixed deposit")]:
         ctx, pg = setup(br)
         b0 = pg.evaluate(STATE)
         w = upload(pg, [name], answer=(lambda pg, t: (shot(pg, "5-ledger-question"), pg.click("#confirmBox [data-cbx=no]"))) if name.startswith("tally") else None); cs = mine(w, name)

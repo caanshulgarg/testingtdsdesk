@@ -273,7 +273,8 @@ async function bankFileAway(cid, st, rows, nk, file){
 // Keep a statement under the client that owns the bank account (it is matched when that client is opened)
 async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
   const cid = owner.id;
-  const acc = (owner.bankAccounts || []).find(a => bankAccIs(a, meta, last4));
+  // (the owner was found by the exact number: never by a remembered alias, review 4)
+  const acc = (owner.bankAccounts || []).find(a => bankAccIs(a, meta, last4, 1));
   const get = () => Promise.all([BankDB.get("stmts:" + cid), BankDB.get("keys:" + cid)]);
   let [stmts0, keys0] = await get();
   if (await bankHeal(cid, stmts0, keys0)) [stmts0, keys0] = await get();

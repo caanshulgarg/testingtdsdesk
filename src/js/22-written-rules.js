@@ -386,16 +386,15 @@ async function uploadStatements(files, force, opts){
   // (by client, not by page: the client's page opened again while a file is read is a new page, not busy)
   const on = uploadStatements.on || (uploadStatements.on = new Set());
   if (b.busy || on.has(b.cid)){
-    const busy = files.map(f => ({file: f.name, status: "busy"}));
-    // the file being read now, pressed again: its progress is on the page already
-    if (b.upNow && files.some(f => f.name === b.upNow.file)) return busy;
-    if (!(typeof bankSayErr === "function" && files[0] && on.has(b.cid) && bankSayErr(b, files[0], {code: "up_busy"}))) toast("Wait: " + (b.busy || "a statement is being read.") + " Then upload " + (files.length === 1 ? files[0].name : "these files") + " again.");
-    return busy;
+    // each file gets its own card, and from the Bank page is read in turn (bankSayBusy, src/js/96)
+    const how = on.has(b.cid) && typeof bankSayBusy === "function" && bankSayBusy(b, files, force, opts);
+    if (!how) toast("Wait: " + (b.busy || "a statement is being read.") + " Then upload " + (files.length === 1 ? files[0].name : "these files") + " again.");
+    return files.map(f => ({file: f.name, status: how || "busy"}));
   }
   b.busy = "Reading\u2026"; on.add(b.cid);
   try {
   // every file ends with one plain answer that stays (src/js/96-bank-upload-say.js, loaded with BankOverlap)
-  if (typeof bankOv === "function") await bankOv().catch(() => {}); if (typeof bankSayStart === "function") bankSayStart(b, files, force);
+  if (typeof bankOv === "function") await bankOv().catch(() => {}); if (typeof bankSayStart === "function") bankSayStart(b, files, force, opts && opts.cont);
   const co = CO(b.cid);
   // statements this browser lost come back first (bankHeal), so a file already here is opened, never read again
   if (await bankHeal(b.cid, b.stmts, b.keys).catch(() => false)){ const [s1, k1] = await Promise.all([BankDB.get("stmts:" + b.cid), BankDB.get("keys:" + b.cid)]); b.stmts = s1 || b.stmts; b.keys = k1 || b.keys; }
@@ -419,7 +418,8 @@ async function uploadStatements(files, force, opts){
       // which bank account of this client
       const last4 = meta.acct ? meta.acct.replace(/\D/g, "").slice(-4) : "";
       co.bankAccounts = co.bankAccounts || [];
-      let acc = co.bankAccounts.find(a => bankAccIs(a, meta, last4));
+      // an account whose number matches exactly first, a remembered alias only after it (review 4)
+      let acc = co.bankAccounts.find(a => bankAccIs(a, meta, last4, 1)) || co.bankAccounts.find(a => bankAccIs(a, meta, last4));
       // review 19: a statement whose account number could not be read is the same account when it can only be that one
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){
@@ -487,6 +487,9 @@ async function uploadStatements(files, force, opts){
   }
   } finally { on.delete(b.cid); if (typeof bankSayEnd === "function") bankSayEnd(b); }
   b.busy = ""; render();
+  // the files that waited their turn (bankSayBusy)
+  const nx = typeof bankSayNext === "function" && bankSayNext(b);
+  if (nx) return res.concat(await uploadStatements(nx.files, nx.force, Object.assign({}, nx.opts, {cont: 1})));
   if (B() === b && bridgeLive() && curStmt()) bankAutoSync(true);
   return res;
 }

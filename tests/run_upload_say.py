@@ -172,7 +172,7 @@ with sync_playwright() as p:
     case(br, "a 101 MB file", ["big-scan.pdf"], ["too big", "101 MB", "up to 100 MB"], "big", progress=False)
     for n in ["notes.docx", "statements.zip"]:
         case(br, "an unsupported file (%s)" % n, [n], ["not a kind of file FinCom reads", "Excel", "CSV", "PDF", "photo"], "type", progress=False, tab="stmts")
-    case(br, "an iPhone photo (.heic)", ["photo.heic"], ["HEIC", "JPG"], "type", progress=False)
+    case(br, "an iPhone photo (.heic)", ["photo.heic"], ["HEIC", "JPG"], "heic", progress=False)
 
     print("b. bank statements of other accounts, banks, clients, holders")
     def pick(which):
