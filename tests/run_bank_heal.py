@@ -7,7 +7,8 @@ it had been read and charged each time (staging: four charges of 441 lines, 08:4
      file brings the statement back first and opens it, "This statement is already in FinCom - opened it.", no charge,
      no empty statement made;
   3. the same file uploaded on ANOTHER client's page (that client has no such account; the account is the first client's):
-     the first client's statement is opened, with the message naming it; nothing is charged; the page is never left empty;
+     the page stays there with a card naming the first client and its Open button (next-fix-upload-say, sixth review: an
+     upload never switches client), which opens the first client's statement; nothing is charged;
   4. a genuinely new statement still uploads (its lines, one charge);
   5. a statement deleted in the firm account stays deleted when the rest comes back; nothing on the server changes.
 A stand-in for the firm account inside the page (records, charge_usage). Made-up statements only.
@@ -131,15 +132,22 @@ with sync_playwright() as p:
     pg.evaluate("window.__toasts = []"); c0 = charges()
     pg.evaluate(OPEN, B2); wait(pg, "B() && B().cid === 'zzheal2' && !B().loading"); pg.wait_for_timeout(300)
     ok("No bank statement yet" in app(), "the other client: no statement of its own")
+    # (next-fix-upload-say, sixth review: the page stays on the client the person uploaded on, with a card "Already uploaded
+    # under <client>" and its Open button; the first client's statement is opened at that press. Before: that client
+    # was opened by itself, in the middle of the upload)
+    held = "() => [...document.querySelectorAll('[data-upsay-card=held]')].filter(e => /Already uploaded under/.test(e.innerText)).length"
+    openA = "() => { const b = [...document.querySelectorAll('[data-upsay-card=held] [data-upsay-act]')].find(x => /^Open /.test(x.innerText)); if (b) b.click(); return !!b; }"
     pg.evaluate(UPLOAD, [CSV1, "Its Bank 25-26.csv"]); pg.wait_for_timeout(2500)
-    ok(pg.evaluate("S.coId") == A and pg.evaluate("B().cid") == A and pg.evaluate("B().cur") == sid and pg.evaluate("B().rows.length") == 441, "the first client's statement is opened (%s, %s)" % (pg.evaluate("S.coId"), pg.evaluate("B() && B().cid")))
-    ok(any("already in FinCom" in t and "its easy" in t for t in toasts()), "said where it is (%s)" % toasts()[-1:])
-    ok(charges() == c0 and "No bank statement yet" not in app(), "nothing charged, the page not left empty (%d -> %d)" % (c0, charges()))
-    # the first client's storage lost too: brought back from the cloud, then opened
+    ok(pg.evaluate("S.coId") == B2 and pg.evaluate(held) == 1 and any("its easy" in t.lower() for t in said()), "the page stays on the other client, the card says where it is (%s, %s)" % (pg.evaluate("S.coId"), said()[-1:]))
+    ok(charges() == c0, "nothing charged (%d -> %d)" % (c0, charges()))
+    ok(pg.evaluate(openA), "its Open button"); wait(pg, "B() && B().cid === 'zzheal1' && !B().loading && B().rows.length", 10000); pg.wait_for_timeout(500)
+    ok(pg.evaluate("S.coId") == A and pg.evaluate("B().cur") == sid and pg.evaluate("B().rows.length") == 441 and "No bank statement yet" not in app(), "pressed: the first client's statement is opened (%s, %s)" % (pg.evaluate("S.coId"), pg.evaluate("B() && B().rows.length")))
+    # the first client's copy lost too: brought back from the cloud, said, and opened at the press
     pg.evaluate(LOSE, [A, True]); pg.evaluate("window.__toasts = []"); pg.evaluate(OPEN, B2); wait(pg, "B() && B().cid === 'zzheal2' && !B().loading")
     pg.evaluate(UPLOAD, [CSV1, "Its Bank 25-26.csv"]); pg.wait_for_timeout(2500)
-    ok(pg.evaluate("B().cid") == A and pg.evaluate("B().rows.length") == 441 and any("already in FinCom" in t for t in toasts()) and charges() == c0,
-       "the first client's copy lost here too: brought back and opened, nothing charged (%s)" % toasts()[-1:])
+    ok(pg.evaluate(held) == 1 and charges() == c0 and pg.evaluate(openA), "the first client's copy lost here too: said, nothing charged (%s)" % said()[-1:])
+    wait(pg, "B() && B().cid === 'zzheal1' && !B().loading && B().rows.length", 10000)
+    ok(pg.evaluate("B().cid") == A and pg.evaluate("B().rows.length") == 441, "and opened, 441 lines (%s)" % pg.evaluate("B() && B().rows.length"))
 
     print("== 4. a genuinely new statement still uploads")
     pg.evaluate(OPEN, A); wait(pg, "B() && B().cid === 'zzheal1' && !B().loading && B().rows.length"); c0 = charges()
