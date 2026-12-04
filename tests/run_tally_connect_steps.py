@@ -101,7 +101,7 @@ def main():
         scene([adev([skipped_b], why="no tally running in this login", tally="closed"), bdev()], cos, CL, A_PINGS)
         g = guide()
         ok(g["login"] == "made-up-a" and "This Windows login: made-up-a" in g["all"], "3. which login: %s" % g["login"])
-        ok(g["now"] == "2" and g["states"][:2] == ["done", "now"] and g["say"].startswith("Step 2: Open TallyPrime in this Windows login (made-up-a).") and "the Tally of made-up-b, not yours" in g["say"], "3. step 2: %s" % g["say"])
+        ok(g["now"] == "2" and g["states"][:2] == ["done", "now"] and g["say"].startswith("Step 2: Open TallyPrime in this Windows login (made-up-a).") and "is another login’s, not yours" in g["say"] and "made-up-b" not in g["say"], "3. step 2 (never whose Tally: next-fix-no-names): %s" % g["say"])
         never_b("3", g)
 
         print("== 4. Tally's connection mode off")
@@ -293,7 +293,7 @@ def main():
         for name, ports, say, off, ini, hook, copy, warn in cases:
             scene([off_dev(ports, say, off, ini), bdev()], cos, CL, A_PINGS)
             g = guide()
-            ok(g["now"] == "3" and g["hook"] == hook and g["say"].startswith("Step 3: " + say) and g["states"][:2] == ["done", "done"], "17. %s: step 3 says the bridge's words, hook %s (%s)" % (name, g["hook"], g["say"][:240]))
+            ok(g["now"] == "3" and g["hook"] == hook and g["say"].startswith("Step 3: " + say.replace("made-up-b's", "another login's")) and "made-up-b" not in g["say"] and g["states"][:2] == ["done", "done"], "17. %s: step 3 says the bridge's words (another person's login said as another login), hook %s (%s)" % (name, g["hook"], g["say"][:240]))
             ok(("changing the port here changes it for all of them" in g["say"]) == warn, "17. %s: the shared-settings warning %s (%s)" % (name, "given" if warn else "not given", g["say"][-160:]))
             ok(("may not change TallyPrime’s settings" in g["say"]) == (name == "mode, not writable"), "17. %s: the not-writable warning only for a file this login may not write" % name)
             ok((name == "reopen") == ("close and reopen" in g["say"].lower() or "open it again once" in g["say"].lower()), "17. %s: 'close and reopen' only when tally.ini changed after Tally started" % name)

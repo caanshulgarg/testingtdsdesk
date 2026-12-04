@@ -229,6 +229,18 @@ def main():
                 E("() => { S.tallyPanel = true; render(); }"); settle(700)
                 leaks("%s: the Tally panel (%s)" % (look, nm or "firm"))
                 E("() => { S.tallyPanel = false; render(); }"); pg.wait_for_timeout(200)
+            print("== the bell, every line's details open")
+            E("() => { S.view = 'home'; navHome('today'); }"); settle(900)
+            if n("button[data-bell]"):
+                try: pg.locator("button[data-bell]").first.click(timeout=3000)
+                except Exception: pass
+                settle(700)
+                for b in pg.locator("button.al-more").all()[:20]:
+                    try: b.click(timeout=1000)
+                    except Exception: pass
+                settle(300); leaks("%s: the bell" % look)
+                if look == "new look": shot("newlook-bell", "#app")
+                pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
 
         print("\n==== the words the Tally parts make")
         E("() => { FCNewLook.set(false); }")
@@ -244,8 +256,7 @@ def main():
               return o; }""", cids[nm])
         words("the recorder's waiting lines and stuck saves (Rec.flow, Rec.stuck)", """() => { const o = {}; try { (Rec.flow().needs || Rec.flow() || []).forEach((g, i) => { o['need' + i] = g.text || ''; o['needpc' + i] = g.pc || ''; }); } catch (e) { o.flowErr = String(e); }
             try { Rec.waiting().forEach((w, i) => { o['why' + i] = w.why; }); } catch (e) {} try { Rec.stuck().forEach((x, i) => { o['stuck' + i] = x.pc; }); } catch (e) {} return o; }""")
-        words("the bell's Tally lines", """() => { const o = {}; try { const A = typeof TallyAlerts === 'object' ? TallyAlerts : typeof Alerts === 'object' ? Alerts : null;
-            const l = A && (A.list ? A.list() : A.lines ? A.lines() : []); [].concat(l || []).forEach((x, i) => { o['a' + i] = (x && (x.text || x.say || x.words)) || ''; }); } catch (e) {}
+        words("the bell's lines (AlertHub.all: text, fix, details)", """() => { const o = {}; try { AlertHub.all().forEach((x, i) => { o['a' + i] = String(x.text || ''); o['f' + i] = String(x.fix || ''); o['d' + i] = typeof x.details === 'string' ? x.details : ''; }); o.n = String(AlertHub.all().length); } catch (e) { o.err = String(e); }
             try { if (typeof postThroughWords === 'function') o.through = postThroughWords(S.companies[Object.keys(S.companies)[0]]); } catch (e) {} return o; }""")
         words("the bridges' words (TCloud.bridgeWords: Post's target, the owner's boxes)", "() => { const o = {}; TCloud.bridgesHeard().forEach((r, i) => { o['b' + i] = TCloud.bridgeWords(r, 'ZQ CO'); }); return o; }")
 
