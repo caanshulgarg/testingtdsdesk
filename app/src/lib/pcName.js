@@ -29,8 +29,8 @@ const RX_PATH = new RegExp("(^|[\\s\"'(=\\[]|[A-Za-z]:)([\\\\/])(Users\\2)" + SE
 const RX_STATE = new RegExp("(\\\\ProgramData\\\\FinCom\\\\state\\\\)" + SEG, "gi");
 const RX_SHARE = /(^|[\s"'(=[])\\\\([^\\\s"'<>]+)(?=\\)/g;
 // the bridge's port sentences: the holder between "used by " / "taken by " and "'s Tally", with "port N" before it
-const RX_BY = /(\bport \d+[^.;!?\n]*?\b(?:used|taken) by )(?!another program|the TallyPrime of )([^\n]{1,64}?)(['’]s Tally)/gi;
-const RX_ON = /(\bport \d+[^.;!?\n]*?(?:[(]|\s))([^()\n]{1,64}?)(['’]s Tally is on it)/gi;
+const RX_BY = /(\bport \d+[^.;!?\n]*?\b(?:used|taken) by )(?!another program|the TallyPrime of )([^\n]{1,64}?)(['’]s? Tally)/gi;
+const RX_ON = /(\bport \d+[^.;!?\n]*?(?:[(]|\s))([^()\n]{1,64}?)(['’]s? Tally is on it)/gi;
 
 const PcName = {
   memo: { k: null },
@@ -54,10 +54,13 @@ const PcName = {
     const all = this.all().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)));
     const pc = new Map(), byHost = new Map(), byBid = new Map(), known = new Map(), H = new Set();
     let n = 0;
-    all.forEach((d) => {
+    // (the keys whose computer is known number the computers first; a key not heard from yet only joins one by a bridge id
+    // it shares, else takes no number: a new key never moves another's)
+    const hosted = all.filter((d) => this.host(d)), rest = all.filter((d) => !this.host(d));
+    hosted.concat(rest).forEach((d) => {
       const h = this.host(d), bs = this.bids(d), us = this.users(d);
       let g = bs.map((b) => byBid.get(b)).find(Boolean) || (h && byHost.get(h));
-      if (!g) g = { n: h || bs.length ? ++n : 0, keys: [], logins: [], hosts: [] };
+      if (!g) g = { n: h ? ++n : 0, keys: [], logins: [], hosts: [] };
       if (h && !byHost.has(h)) byHost.set(h, g);
       if (h && !g.hosts.includes(h)) g.hosts.push(h);
       bs.forEach((b) => { if (!byBid.has(b)) byBid.set(b, g); });
@@ -65,6 +68,8 @@ const PcName = {
       if (d.id === here || bs.some((b) => loc.has(b))) H.add(d.id);
       us.forEach((u) => { const s = short(u); if (s && !g.logins.includes(s)) g.logins.push(s); known.set(lc(u), s); if (s) known.set(s, s); if (h && s) known.set(h + "\\" + s, s); });
     });
+    const pc0 = new Map(all.map((d) => [d.id, pc.get(d.id)]));
+    pc.clear(); pc0.forEach((g, id) => pc.set(id, g));
     const meS = short(me), go = pc.get(own), goHere = !!go && go.keys.some((x) => H.has(x));
     const word = (id) => { const g = pc.get(id); return !g ? "a computer" : H.has(id) ? "this computer" : !g.n ? "a new computer" : g === go && !goHere ? "your Tally computer" : "Computer " + g.n; };
     // one label, one unit (the filters' "one option a computer"): the first key of each
@@ -88,21 +93,21 @@ const PcName = {
   isKnown(x) { return this.get().known.has(lc(x)); },
   scrub(t) {
     if (t == null) return "";
-    t = String(t); if (!t || !/[\\/@]|Tally|Windows user|FinCom|working for/.test(t)) return t;
+    t = String(t); if (!t || !/[\\/@]|tally|windows user|fincom|working for/i.test(t)) return t;
     const m = this.get(), c = m.cache.get(t); if (c !== undefined) return c;
     const who = (x) => this.who(x);
     let o = t
       .replace(RX_PATH, (x, p, s, u, a, b) => (NOT_PROFILE.test(a || b) ? x : p + s + u + "\u2026"))
       .replace(RX_STATE, (x, p) => p + "\u2026")
       .replace(RX_SHARE, "$1\\\\\u2026")
-      .replace(RX_BY, (x, a, u, s) => a + (who(u) === "your login" ? "your" : "another login\u2019s") + s.slice(2))
-      .replace(RX_ON, (x, a, u, s) => a + (who(u) === "your login" ? "your" : "another login\u2019s") + s.slice(2))
+      .replace(RX_BY, (x, a, u, s) => a + (who(u) === "your login" ? "your" : "another login\u2019s") + s.slice(s.indexOf(" ")))
+      .replace(RX_ON, (x, a, u, s) => a + (who(u) === "your login" ? "your" : "another login\u2019s") + s.slice(s.indexOf(" ")))
       .replace(/\b(taken by the TallyPrime of )([^\n]{1,64}?)(?=\. |\.$)/g, (x, a, u) => a + who(u))
       .replace(/\b(the TallyPrime of )([^\n]{1,64}?)(, another Windows user)/g, "$1another Windows user")
       .replace(/(taken by another program \([^,()\n]*, )([^()\n]{1,64})(\))/g, (x, a, u, z) => a + who(u) + z)
       .replace(/(TallyPrime is running for: )([^\n]*?)(\.(?:\s|$))/g, (x, a, l, z) => a + l.split("; ").map((i) => { const r = /^(.*?)( \(port [^)]*\))?$/.exec(i); return /^session \d/.test(i) ? i : who(r[1]) + (r[2] || ""); }).join("; ") + z)
       .replace(/\b(the FinCom Bridge of )([^\n]{1,64}?)( on this computer)/g, (x, a, u, z) => (this.isKnown(u) || !/\s/.test(u) ? a + who(u) + z : x))
-      .replace(/(another Windows user \()([^()\n]{1,64})(\))/g, (x, a, u, z) => a + who(u) + z)
+      .replace(/(another Windows user \()(?!\/)([^()\n]{1,64})(\))/g, (x, a, u, z) => a + who(u) + z)
       .replace(/\bFinComRec-[^\\/\n]{1,64}?\.log\b/g, "FinComRec-\u2026.log")
       .replace(/(\bis named for )([^\n]{1,64}?)( but )/g, (x, a, u, z) => a + who(u) + z)
       .replace(/(program of another Windows user \([^)\n]*\): )([^\n]{1,64})$/g, (x, a, u) => a + who(u))

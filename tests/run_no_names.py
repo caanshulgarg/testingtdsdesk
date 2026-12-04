@@ -266,6 +266,10 @@ def round4(p):
     ok(ex == "Could not be brought in (error): another login has no rights.", "a full login with a space, the sentence's stop kept: %s" % ex)
     ex = E("(t) => pcScrub(t)", "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by Rohit Sharma's Tally.")
     ok(ex.endswith("taken by another login\u2019s Tally."), "the bridge's port sentence: the whole holder: %s" % ex)
+    ex = E("(t) => pcScrub(t)", "Refused a request from a program of another Windows user (/post): Rohit Sharma")
+    ok(ex == "Refused a request from a program of another Windows user (/post): another login", "server.go's refusal: the path kept, the login gone (%s)" % ex)
+    ex = E("(t) => pcScrub(t)", "port 9000 is already taken by ROHIT-S\u2019S TALLY.")
+    ok(ex == "port 9000 is already taken by another login\u2019s TALLY.", "the port sentence in capitals (%s)" % ex)
     ex = E("(t) => pcScrub(t)", "Paid QX-PC1\\qxme for the bill")
     ok(ex == "Paid your login for the bill", "this person's own full login: 'your login' (%s)" % ex)
     # (3) the bridge's words where they enter the page: an error thrown by Bridge.call, its answers' sentences
@@ -291,7 +295,9 @@ def round4(p):
     L1 = E("() => { PcName.memo = {k: null}; return window.__devs.map(d => tallyPcLabel(d)); }")
     ok(L0 == L1, "a computer renamed in Windows (one of its keys' beats says the new name): every label as before (%s -> %s)" % (L0, L1))
     E("() => { const d = JSON.parse(JSON.stringify(window.__devs[9])); d.id = 'd0000000-0000-4000-8000-0000000000c2'; d.created_at = '2026-01-15T00:00:00Z'; d.name = 'New computer'; d.info = {}; d.main_bridge = null; window.__devs = window.__devs.concat([d]); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; }")
-    L2 = E("() => { PcName.memo = {k: null}; return window.__devs.map(d => tallyPcLabel(d)); }")
+    # (and one made before its first beat that carries a bridge id of a computer already numbered: it joins it, moving no one)
+    E("() => { const d = JSON.parse(JSON.stringify(window.__devs[8])); d.id = 'd0000000-0000-4000-8000-0000000000c3'; d.created_at = '2026-01-16T00:00:00Z'; d.name = 'New computer'; d.info = {}; window.__devs = window.__devs.concat([d]); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; }")
+    L2 = E("() => { PcName.memo = {k: null}; return window.__devs.slice(0, -1).map(d => tallyPcLabel(d)); }")
     ok(L2[:-1] == L1, "a key made before its first beat: the others keep their numbers (%s -> %s; it: %s)" % (L1, L2[:-1], L2[-1]))
     # (7) a refused bridge id whose owning key is another login of this computer: said so, never 'another computer'
     rf = E("() => pcRefused('go-3', window.__devs[2].id)")
