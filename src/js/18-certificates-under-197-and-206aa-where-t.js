@@ -226,8 +226,15 @@ async function openBooksNow(cid){
 }
 // everything kept with a client's books, in this browser and (the TDS and GST work) in the firm's database
 const BOOKS_KEYS = ["vouchers", "map", "meta", "gstPosFix", "challans", "alloc", "allocFrom", "pans", "twoB", "gstins", "under", "states", "groups", "salary", "certs", "advFix", "assets", "rev", "filed", "amendFix", "twoBs", "reco2b", "ledInfo", "ledInfoAt", "audit", "auditCfg", "auditRel", "ledSnaps", "gst9c", "groupInfo", "fs", "tb", "mis", "misCfg", "msme", "budget", "gst3b", "gst9", "gstOpen", "itcBasis", "itcTrack", "outRej", "gstFiled", "gstAato", "filed1a", "rule37On", "gstCashLedger", "gstSet", "gstContacts", "gstApi", "gstEst", "gstVault", "gstRegs", "letters", "ai", "tallyCo", "tbCheck", "nrInfo", "tcsCodes", "panInoperative", "filed3b", "apiTaken", "trashLog", "gone", "filedDocs", "portalFiled", "gstNotes", "ledOk", "ledCheck", "tdsFiled", "tdsSnap", "tds26as", "tanParty", "f16a", "tracesJr", "tracesConso", "payDetails", "auditWp", "chPortions", "tdsCorr", "allocLog", "tracesChStatus", "tcsCodesFixed", "fixedAssets", "tdsEdits", "matchNo", "tdsSplits", "panFix", "tdsAdded", "tdsPayKind", "payroll", "itcDec", "itcAdj", "r1Fix", "itr"];
+// (next-fix-payroll-clear, review 4) books still opening: the bare placeholder openBooksNow puts up while this browser's
+// store is read ({cid, loading: true}: no vouchers yet). Saving it would write {cid, <what was just set>} over the client's
+// whole store (and the next sync would read that). Books opened from this browser's copy (cached) are the full copy, and a
+// client with no copy here has nothing to lose: both may be saved while the server's changes come in
+const BOOKS_OPENING = "The books are still opening. Try again in a moment.";
+function booksPlaceholder(b){ return !!(b && b.loading && !b.cached && !Array.isArray(b.vouchers)); }
 async function saveBooks(opts, bb){
   const b = bb || S.books; if (!b || !b.cid) return;
+  if (booksPlaceholder(b)){ try { if (!(opts && opts.fromCloud)) toast(BOOKS_OPENING); } catch (e){} return {ok: false, why: BOOKS_OPENING}; }
   if (typeof BOOKS_REV === "number") BOOKS_REV++;      // the figures held for the top bar's redraws are worked out again (memoKeep, src/js/01)
   if (typeof Drafts === "object" && Drafts.hold("books:" + b.cid)) return;     // a settings section not saved yet (src/js/60)
   const keep = {cid: b.cid}; BOOKS_KEYS.forEach(k => { keep[k] = b[k]; });

@@ -212,6 +212,8 @@ Object.assign(BookItems, {
   },
   push(cid){ return this.queue(cid, () => this.pushNow(cid)); },
   async pushNow(cid){
+    // (review 4) never from books still being opened (the bare placeholder): again once they are open
+    if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     const s = await this.state(cid);
     if (BookSync.of(cid).readonly) return 0;
     // next-speed-pages (11-Nov-2026): the open client's work part as text first; the same text as at the end of the last

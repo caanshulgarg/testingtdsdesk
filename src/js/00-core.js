@@ -290,6 +290,7 @@ const LocalOwner = {
   },
   // signed in as someone else in this page: their copy is opened, in a fresh page (not on the last person's page)
   switchTo(uid, firm, email, unknown){
+    try { if (typeof forgetUnsaved === "function") forgetUnsaved(); } catch (e){}
     this.move(this.read(), uid, firm, email, unknown);
     this.ss("afterswitch", JSON.stringify({email, restored: this.restored}));
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e){}

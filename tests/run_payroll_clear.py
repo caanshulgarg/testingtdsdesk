@@ -67,7 +67,7 @@ SEED = """([books, o]) => { S.firm.firmName = "Sample & Co";
   if (o.c2) { const c2 = newCompany({name: "Other Sample LLP"}); c2.id = "c2"; c2.stats = {}; S.companies.c2 = c2; S.data.c2 = {parties: {}, entries: {}, loaded: true};
     window.__b1 = b; window.__b2 = {cid: "c2", vouchers: [], salary: [], map: {}, under: {}, groups: {}, meta: {}};
     window.openBooks = async (cid) => { S.books = cid === "c2" ? window.__b2 : window.__b1; }; }
-  S.books = b; Cloud.on = () => false; window.saveBooks = async () => {}; window.loadRegisters = async () => {}; if (!o.c2) window.openBooks = async () => {};
+  S.books = b; Cloud.on = () => false; window.__realSave = window.__realSave || window.saveBooks; window.saveBooks = async () => {}; window.loadRegisters = async () => {}; if (!o.c2) window.openBooks = async () => {};
   window.SheetAI = undefined;
   S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return true; }"""
 CLOUD = """() => { window.__now = []; Cloud.on = () => true; window.__reads = 0; Cloud.api = async (p) => { if (String(p).startsWith('night_entries')) { window.__reads++; return window.__ent ? [window.__ent] : []; } return []; };
@@ -317,7 +317,7 @@ try:
         pg.evaluate("() => Route.apply('#/c/c2/books/payroll')"); settle(pg, 1200)
         ask = pg.inner_text("[data-leave-ask]") if pg.locator("[data-leave-ask]").count() else ""
         shot(pg, "40-leave-page-question")
-        ok("Oct 2026 salaries" in ask, "16. (review 3 low e) leaving for another client asks first: " + ask.replace("\n", " ")[:120])
+        ok("Oct 2026 salaries for Sample Traders Pvt Ltd" in ask, "16. (review 3/4 low e) leaving for another client asks first, naming the client: " + ask.replace("\n", " ")[:120])
         if pg.locator("[data-leave-ask] [data-leave=drop]").count(): pg.click("[data-leave-ask] [data-leave=drop]"); settle(pg, 900)
         t = txt(pg)
         ok(pg.evaluate("() => CO().id") == "c2" and pg.locator("[data-step=read]").count() == 0 and pg.locator("[data-keep]").count() == 0 and "Test Person" not in t and steps(pg)[0] == "1 Salaries:now", "16. c2's Payroll: its own state, nothing of c1's")
@@ -333,6 +333,11 @@ try:
         ok(pg.locator("[data-leave-ask]").count() == 1, "16. (review 3 low e) leaving by the menu asks too")
         if pg.locator("[data-leave-ask] [data-leave=stay]").count(): pg.click("[data-leave-ask] [data-leave=stay]"); settle(pg, 1200)
         ok(pg.locator("[data-payroll]").count() == 1 and pg.locator("[data-keep]").count() == 1, "16. Stay: back on Payroll with the salaries")
+        pg.evaluate("async () => { window.saveBooks = window.__realSave; await saveBooks(); }")
+        pg.evaluate("() => Route.apply('#/c/c2/books/payroll')"); settle(pg, 1200)
+        if pg.locator("[data-leave-ask] [data-leave=save]").count(): pg.click("[data-leave-ask] [data-leave=save]"); settle(pg, 900)
+        c1sal = pg.evaluate("async () => ((await Books.load('c1')) || {}).salary || []")
+        ok(any(r.get("month") == "202610" for r in c1sal) and pg.evaluate("() => (window.__b2.salary || []).length") == 0 and "c1" not in pg.evaluate("() => window.FinComPayrollHeld()"), "16. (review 4) Save in the leave question while switching client: saved into the client the rows belong to, nothing into the other")
         ctx.close()
         print("== 17. (review 3 M1/M3) Tally Payroll part in Tally's books")
         ctx, pg = page(br, {"tally": True})
@@ -342,9 +347,23 @@ try:
         pg.select_option("[data-preview=tally] select[aria-label^='Tally pay head']", "Basic Pay"); settle(pg, 200)
         pg.click("[data-keep]"); settle(pg, 900)
         ok("Approved on 03-Dec-2026" in now(pg), "17. approved, the part not in Tally's books: approved: " + now(pg))
-        pg.evaluate("() => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: 'Salary for Oct 2026 | TDSDesk:dc-tp-202610-c1-p1', ent: []}); }")
-        pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 400); pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 900)
-        ok("Posted to Tally" in now(pg) and all(x.endswith(":done") for x in steps(pg)) and pg.locator("[data-make-now]").count() == 0, "17. every part in Tally's books: posted, no Make now: " + now(pg))
+        # the part as Tally keeps it: the voucher, and its employees' pay heads (the allocations), as FinCom built them
+        if pg.locator("[data-preview=tally] [data-more^=xml-] .pr-more-btn").count(): pg.click("[data-preview=tally] [data-more^=xml-] .pr-more-btn"); settle(pg, 200)
+        xml = pg.inner_text("[data-xml]") if pg.locator("[data-xml]").count() else ""
+        allocs = []
+        for emp in xml.split("<EMPLOYEEENTRIES.LIST>")[1:]:
+            nm = emp.split("<EMPLOYEENAME>")[1].split("</EMPLOYEENAME>")[0]
+            for ph in emp.split("<PAYHEADALLOCATIONS.LIST>")[1:]:
+                allocs.append({"guid": "tp1", "employee": nm, "head": ph.split("<PAYHEADNAME>")[1].split("</PAYHEADNAME>")[0], "amt": float(ph.split("<AMOUNT>")[1].split("</AMOUNT>")[0])})
+        def part(narr, with_allocs):
+            pg.evaluate("([n, al]) => { S.books.vouchers = S.books.vouchers.filter((v) => v.id !== 'tp1'); S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: []}); S.books.payroll.allocs = (S.books.payroll.allocs || []).filter((a) => a.guid !== 'tp1').concat(al); }", [narr, allocs if with_allocs else []])
+            pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 400); pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 900)
+        part("Salary for Oct 2026 as per the salary sheet (3 employees, part 1 of 2) TDSDesk:dc-tp-202610-c1-p1", True)
+        ok(len(allocs) >= 3 and "Posted" not in now(pg) and "Part 1 of 2 is in Tally" in now(pg), "17. (review 4) only part 1 of 2 in Tally's books: not posted, said: " + now(pg))
+        part("Salary for Oct 2026 as per the salary sheet (3 employees) TDSDesk:dc-tp-202610-c1-p1", False)
+        ok("Posted" not in now(pg), "17. (review 4) a part with no employees' figures: not posted: " + now(pg))
+        part("Salary for Oct 2026 as per the salary sheet (3 employees) TDSDesk:dc-tp-202610-c1-p1", True)
+        ok("Posted to Tally" in now(pg) and all(x.endswith(":done") for x in steps(pg)) and pg.locator("[data-make-now]").count() == 0, "17. every part in Tally's books with FinCom's figures: posted, no Make now: " + now(pg))
         ctx.close()
         print("== 18. (review 3 M2, low b, c, d)")
         ctx, pg = page(br, {"method": "journal", "salary": SAL})
@@ -370,6 +389,51 @@ try:
         if pg.locator("[data-make-now]").count(): pg.click("[data-make-now]"); settle(pg, 800)
         sd = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
         ok("Pick the Tally pay head below, then approve it here." in sd and "Approve it on this page" not in sd, "18. low d: made with a pay head to pick: says pick it, then approve: " + sd[:140])
+        ctx.close()
+        print("== 19. (review 4 HIGH) Save while the books are still opening")
+        ctx, pg = page(br, {"method": "journal", "salary": [SAL[0]]})
+        pg.evaluate("""async () => { window.saveBooks = window.__realSave; S.books.vouchers = [{id: 'v1', date: '20261005', type: 'Journal', narr: 'made-up one', ent: [{l: 'Rent', a: -1000}, {l: 'Bank', a: 1000}]}, {id: 'v2', date: '20261006', type: 'Journal', narr: 'made-up two', ent: [{l: 'Rent', a: -500}, {l: 'Bank', a: 500}]}];
+          S.books.map = Object.assign({}, S.books.map, {Rent: {kind: 'expense'}}); await saveBooks(); }""")
+        STORE = """async () => { Books.mem.delete('c1'); const d = await Books.load('c1'); const o = {}; Object.keys(d || {}).sort().forEach((k) => { if (k !== 'salary') o[k] = d[k]; }); return {rest: JSON.stringify(o), salary: (d && d.salary || []).map((r) => r.month + ':' + r.name)}; }"""
+        st0 = pg.evaluate(STORE)
+        ok('"v1"' in st0["rest"] and '"Rent"' in st0["rest"], "19. the store holds the client's books (2 entries, the map)")
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        pg.evaluate("() => { window.__full = S.books; S.books = {cid: 'c1', loading: true}; render(); }"); settle(pg, 300)
+        shot(pg, "41-books-opening-no-save")
+        ok(pg.locator("[data-keep]").count() == 0 and "Opening Sample Traders Pvt Ltd’s books…" in (pg.inner_text("[data-opening]") if pg.locator("[data-opening]").count() else ""), "19. books opening: no Save, 'Opening <client>'s books…' in its place")
+        r = pg.evaluate("async () => await saveBooks()")
+        ok(r and r.get("ok") is False and "still opening" in r.get("why", ""), "19. saveBooks refuses the placeholder: %s" % r)
+        st1 = pg.evaluate(STORE)
+        ok(st1 == st0, "19. the store is unchanged (nothing written while the books open)")
+        pg.evaluate("() => { S.books = window.__full; render(); }"); settle(pg, 400)
+        pg.click("[data-keep]"); settle(pg, 600)
+        st2 = pg.evaluate(STORE)
+        ok(st2["rest"] == st0["rest"] and any(x.startswith("202610:") for x in st2["salary"]) and "202611:Test Person One" in st2["salary"], "19. books open: Save works, every other part of the books identical, salary added (%s)" % st2["salary"])
+        # the leave question's Save while the books open: into this client's books in memory, else kept
+        pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 300)
+        pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); f(pg, 0, "Employee", "Test Person Five"); f(pg, 0, "Basic", "9000"); settle(pg, 200)
+        pg.click("[data-manual-done]"); settle(pg, 300)
+        st3 = pg.evaluate(STORE)
+        pg.evaluate("() => { window.__full = S.books; S.books = {cid: 'c1', loading: true}; Books.mem.delete('c1'); }")
+        ok(pg.evaluate("() => Drafts.save('payroll:c1')") is False and pg.evaluate(STORE) == st3, "19. leave-question Save, books opening and not in memory: nothing written, kept")
+        pg.evaluate("async () => { await Books.load('c1'); }")
+        ok(pg.evaluate("() => Drafts.save('payroll:c1')") is True, "19. leave-question Save, this client's books in memory: saved")
+        settle(pg, 600); st4 = pg.evaluate(STORE)
+        ok(st4["rest"] == st0["rest"] and "202609:Test Person Five" in st4["salary"], "19. into the books in memory: every other part identical (%s)" % st4["salary"])
+        pg.evaluate("() => { S.books = window.__full; render(); }"); settle(pg, 300)
+        # a sheet read again that is the month as saved: not unsaved
+        pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 300)
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        ok(not pg.evaluate("() => Drafts.anyDirty()") and "c1" not in pg.evaluate("() => window.FinComPayrollHeld()"), "19. (low) the same sheet as the month saved: not counted as unsaved")
+        ctx.close()
+        print("== 20. (review 4) signed out: unsaved salaries forgotten")
+        ctx, pg = page(br, {"method": "journal"})
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        ok("c1" in pg.evaluate("() => window.FinComPayrollHeld()") and pg.evaluate("() => Drafts.anyDirty()"), "20. unsaved salaries held before signing out")
+        pg.evaluate("() => { try { signOutHere('Signed out.', false, '', true); } catch (e) {} }"); settle(pg, 600)
+        ok(pg.evaluate("() => window.FinComPayrollHeld()") == [] and not pg.evaluate("() => Drafts.anyDirty()") and not pg.evaluate("() => Object.keys(Drafts.secs).some((k) => /^payroll:/.test(k))"), "20. signed out: nothing held, no leave question, no 'Leave site?'")
         ctx.close()
         print("== 8. Employees, Form 16 and 24Q; a phone")
         ctx.close()
