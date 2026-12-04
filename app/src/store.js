@@ -97,6 +97,8 @@ function sw() { swV++; flushSync(() => swSubs.forEach((fn) => fn())); }
 window.FinComReact = { redraw, sw };
 
 window.render = function render() {
+  // (review 3) a posting run's step: React draws once it ends, for what is open, never with CO()/B()/SL() of the run
+  if (typeof PostRun === "object" && PostRun.cur) { setTimeout(() => window.render(), 0); return; }
   const f = noteFocus();
   // the ledger list open under a box: opened again if the drawing closed it
   const acFk = typeof AC === "object" ? AC.fk : null;

@@ -281,7 +281,7 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   // a person's earlier value for this account (saved before, unconfirmed, or confirmed and gone): never replaced quietly
   const person = c && c.value && (c.state === "confirmed" || c.old || c.unok || (c.by && c.by !== "FinCom")) ? c.value : "";
   if (no && !twin){
-    const by = leds.filter(l => bankDigits(l.acNo) === no || (bankFullNo(l.acNo) && bankNo0(bankFullNo(l.acNo)) === bankNo0(no)));
+    const by = leds.filter(l => bankDigits(l.acNo) === no);
     if (by.length === 1 && !bankLedOwner(co, acc, by[0].name, false)){
       if (!noNum && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
       return mk("suggest", {suggest: by[0].name});
