@@ -665,6 +665,7 @@ try:
         if pg.locator("[data-keep-sure]").count(): pg.click("[data-keep-sure]"); settle(pg, 1500)
         n = now(pg)
         ok("Test Person Three" in n and "goes to Tally when" not in n and "Posted" not in n.split(".")[0], "34. right after Replace: what differs in Tally, never 'it goes to Tally when the Tally computer is on': " + n)
+        ok(txt(pg).count("Test Person Three’s net is") == 1 and pg.locator("[data-proof]").count() == 0, "34. what differs said once (on the line), no green 'Posted to Tally' card beside it (%d times, proof cards %d)" % (txt(pg).count("Test Person Three’s net is"), pg.locator("[data-proof]").count()))
         shot(pg, "46-tp-replaced-after-posting")
         ctx.close()
         print("== 35. (review 6 #6/#7, low 10a/d) the entry's state: the line and the card never disagree, one primary")

@@ -258,8 +258,8 @@ function Proof({ res, title }) {
   </div>;
 }
 // saved (review 6 #8): the rows on screen are the month's saved salaries (Approve posts the entry made from those, never a
-// sheet not saved); booksSay (review 6 #4): Tally's books, read since, say otherwise than Approve's proof (the line at the
-// top says what): the proof is not shown as "Posted to Tally"
+// sheet not saved); booksSay (review 6 #4/#5): Tally's books, read since, say otherwise than Approve's proof, or the salaries
+// now differ from what was posted (the line at the top says what, once): the proof is not shown as "Posted to Tally"
 function TallyPreview({ co, rows, ledgers, onJournal, tick, onUpdated, onPosted, onChange, onProof, saved, booksSay }) {
   const pd = payData(), heads = pd.heads || {}, [, kick] = useState(0);
   const ym = (rows[0] || {}).month || "";
@@ -692,7 +692,7 @@ export default function PayrollPage() {
     {rows && chk.ok && methodCard}
     {/* (review 5) not beside "Checking where ... stands" (the books open not this client's yet), nor under "Approved on ..." */}
     {rows && kept && chk.ok && method && month && cloudOn() && canWrite() && ent0 !== undefined && !posted && booksMine && !(ent0 && ent0.state === "approved") && <MakeNow key={month + "|" + (method === "tally" && !once) + "|" + saved} ex0={ent0} co={co} ym={month} tally={method === "tally" && !once} saved={saved} held={held} onState={(m, fresh) => { setMade(m); if (fresh) setTick((x) => x + 1); }} />}
-    {rows && chk.ok && method && (method === "tally" && !once ? <TallyPreview key={month} co={co} rows={rows} ledgers={led} saved={!!kept} booksSay={!!(kept && !tpIn && booksNo)} onJournal={toggleOnce} tick={tick} onProof={setTpProof} onPosted={() => setTick((x) => x + 1)} onChange={() => kick((x) => x + 1)} onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />
+    {rows && chk.ok && method && (method === "tally" && !once ? <TallyPreview key={month} co={co} rows={rows} ledgers={led} saved={!!kept} booksSay={!!(kept && ((!tpIn && booksNo) || differ))} onJournal={toggleOnce} tick={tick} onProof={setTpProof} onPosted={() => setTick((x) => x + 1)} onChange={() => kick((x) => x + 1)} onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />
       : !hand && <JournalPreview co={co} rows={rows} ledgers={led} asOnce={method === "tally" && !!once} />)}
     {rows && chk.ok && method === "tally" && once && owner() && <p className="pr-line"><button type="button" className="linkbtn" onClick={toggleOnce}>Post as Tally Payroll instead</button></p>}
     {kept0.length > 0 && !manual && !(st && st.step === "map") && <KeptMonths list={kept0} onOpen={(m, r) => guard(m, () => openKept(m, r))} onEdit={(m, r) => guard(m, () => openManual(m, r))} />}
