@@ -154,7 +154,7 @@ def make(d):
     put("ledger-export.xlsx", xlsx([["Sample Works Pvt Ltd"], ["Ledger: Made-up Supplies Pvt Ltd"], ["Date", "Particulars", "Vch Type", "Vch No.", "Debit", "Credit"],
                                     ["01-10-2026", "Purchase", "Purchase", "12", "", "5900"], ["14-10-2026", "HDFC Bank", "Payment", "7", "5900", ""], ["", "Closing Balance", "", "", "", "0"]]))
     put("salary-sheet.xlsx", xlsx([["Salary for October 2026"], ["Employee", "Basic", "HRA", "Gross", "TDS", "Net"], ["Made-up Person A", 25000, 10000, 35000, 1500, 33500], ["Made-up Person B", 30000, 12000, 42000, 2000, 40000]]))
-    put("locked-statement.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "50100012341234", password="4321"))
+    put("locked-statement.pdf", statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", rows=stmt_rows(8, start=datetime.date(2026, 8, 1), seed=21), password="4321"))
     put("empty.pdf", b"")
     put("broken.pdf", b"%PDF-1.4\n" + bytes(random.Random(3).randrange(256) for _ in range(4000)))
     put("big-scan.pdf", b"%PDF-1.4\n" + b"0" * (40 * 1024 * 1024))
@@ -171,6 +171,14 @@ def make(d):
     put("icici-4321-other-holder.pdf", statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", holder="Made-up Person Nine", rows=stmt_rows(7, start=datetime.date(2026, 11, 1), opening=50000, seed=11)))
     put("credit-card-oct.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "4386XXXXXXXX9012", rows=CARD, title="CREDIT CARD STATEMENT", kind="Card No. 4386 XXXX XXXX 9012  Total Amount Due  Minimum Amount Due"))
     put("loan-account.pdf", statement_pdf("Axis Bank", "UTIB0007777", "923060012345", rows=stmt_rows(6, seed=6), title="LOAN ACCOUNT STATEMENT", kind="Home Loan  EMI  Principal  Interest"))
+    # a scanned page whose words cannot be read (a faint, blurred copy): the free reader finds next to nothing
+    from PIL import ImageFilter
+    faint = page_image(["." * 3] * 4, stamp=False).filter(ImageFilter.GaussianBlur(6))
+    put("faint-scan.pdf", image_pdf([faint, faint]))
+    # a passbook photographed: the statement's table as an image
+    pb = stmt_rows(6, start=datetime.date(2026, 7, 1), seed=31)
+    put("passbook-photo.jpg", jpg_bytes(page_image(["ICICI BANK PASSBOOK  Account No 000401004321", "Date        Particulars              Withdrawal   Deposit    Balance"] +
+        ["%s  %-22s %10s %10s %12s" % (r["date"].strftime("%d/%m/%Y"), r["narr"][:22], inr(r["dr"]) if r["dr"] else "", inr(r["cr"]) if r["cr"] else "", inr(r["bal"])) for r in pb], stamp=False), 90))
     return out
 
 

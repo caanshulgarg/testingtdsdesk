@@ -218,7 +218,8 @@ async function readStatement(file, progress, force, opts){
   // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
   // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
   if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady() && !(diag.look && diag.look.not)){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
-  if (!best) throw {code: "bank_unreadable", diag};
+  // read, but plainly not a statement (an invoice, a ledger, a salary sheet: no running balance): said so (bankLook)
+  if (!best || (!force && diag.look && diag.look.hard)) throw {code: "bank_unreadable", diag};
   return done();
 }
 async function pdfTextPages(file){

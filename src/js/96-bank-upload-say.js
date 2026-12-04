@@ -56,7 +56,8 @@ function bankSayDismiss(b, id){
 function upSayReport(e){ try { console.error("[FinCom] bank upload:", e); if (typeof window === "object" && typeof window.__fincomReport === "function") window.__fincomReport(e, "bank-upload"); } catch (x){} }
 
 /* ---------- the upload's start, each file, its end ---------- */
-function bankSayStart(b, files){
+function bankSayStart(b, files, force){
+  b.upForce = force || "";
   b.upBatch = "ub" + Date.now().toString(36) + (++upSayN);
   const st = curStmt(), acc = st ? accountFor(st) : null;
   b.upFrom = acc && (acc.last4 || acc.acct) ? {id: st.acctId, words: upSayOf(acc) || upSayAcc(st.bank, acc.last4)} : null;
@@ -91,7 +92,7 @@ const UPSAY_KINDS = [
   ["gst", /\bGSTR[-\s]?(1|2A|2B|3B|4|9C?)\b|form\s*gst/i, "a GST return"],
   ["26as", /\b26\s*AS\b|annual\s*tax\s*statement|annual\s*information\s*statement/i, "Form 26AS (a tax statement)"],
   ["deed", /sale\s*deed|sub[-\s]?registrar|stamp\s*duty|registration\s*(of|fee)|conveyance\s*deed|deed\s*of\s*(sale|gift|lease)/i, "a property registry copy or deed"],
-  ["salary", /salary|pay\s*slip|payslip/i, "a salary sheet"],
+  ["salary", /^(?=[\s\S]*\b(salary|pay\s*slip|payslip)\b)(?=[\s\S]*\b(basic|hra|gross|net\s*pay)\b)/i, "a salary sheet"],
   ["ledger", /vch\.?\s*type|voucher\s*type|^ledger\s*:|ledger\s*account/im, "a ledger exported from Tally"]];
 const UPSAY_HARD = {invoice: 1, gst: 1, "26as": 1, deed: 1, salary: 1, ledger: 1};
 const UPSAY_BANKISH = /\bIFS(C|\s*code)\b|\b(a\/?c|account)\s*(no|number|num)\b|statement\s*of\s*account|account\s*statement|\bpass\s*book\b|\bwithdrawals?\b|\bdeposits?\b|(opening|closing)\s*bal(ance)?/i;
@@ -138,7 +139,8 @@ function bankLook(diag, pages){
     if (UPSAY_BANKISH.test(all) || BANK_NAMES.some(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*") + "\\b", "i").test(head))) L.bankish = true;
     if (!L.kind){ const k = UPSAY_KINDS.find(x => x[1].test(L.head)); if (k) L.kind = k[0]; }
     L.scanned = diag.textChars != null ? diag.textChars < 50 : diag.ocrWords != null;
-    L.not = (UPSAY_HARD[L.kind] ? L.runs < 3 : !L.bankish && L.runs < 2) || (!L.words);
+    L.hard = !!UPSAY_HARD[L.kind] && L.runs < 3;
+    L.not = L.hard || (!L.bankish && L.runs < 2) || !L.words;
     // a scanned file whose words the free reader could not read: not read yet (never called "not a statement")
     L.unread = L.scanned && L.words < 25;
     return L;
@@ -180,12 +182,18 @@ function bankSayOk(b, file, st, x, newAcc, parsed){
 function bankSayHeld(b, file, sid){
   const st = (b.stmts || []).find(s => s.id === sid);
   if (!st) return false;
+  // opened behind the answer, as before (a page emptied by a lost browser copy is never left empty)
+  if (b.cur !== sid) openStatement(sid, true).then(() => render()).catch(() => {});
   const n = st.n || (st.counts ? Object.values(st.counts).reduce((a, v) => a + v, 0) : 0);
   return upSayAdd(b, file, {kind: "held", tone: "info", title: "Already uploaded" + (st.uploadedAt ? " on " + upSayDate(st.uploadedAt) : "") + " (" + n + (n === 1 ? " line" : " lines") + ").",
     text: upSayOf(accountFor(st)) + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + ". Nothing was added again.", acts: [{label: "Open it", primary: true, run: upSayOpen(b, sid)}], sid});
 }
-function bankSayOther(b, file, owner, meta, last4, fileThere){
-  const what = upSayAcc(meta.bank, last4);
+// (already uploaded under that client: false, and the caller opens it there, nothing charged, as before)
+async function bankSayOther(b, file, owner, meta, last4, hash, fileThere){
+  const what = upSayAcc(meta.bank, last4), get = () => BankDB.get("stmts:" + owner.id);
+  let there = await get();
+  if (await bankHeal(owner.id, there, await BankDB.get("keys:" + owner.id)).catch(() => false)) there = await get();
+  if ((there || []).some(s => s.hash === hash)) return false;
   return upSayAdd(b, file, {kind: "other", tone: "warn", title: "This is a statement of " + what + ", an account of " + owner.name + ".",
     text: "Nothing was added to " + (b.upWho || "this client") + ".",
     acts: [{label: "Add it to " + owner.name, primary: true, run: async () => { const r = await fileThere(); if (r === true) upSayAdd(b, file, {kind: "moved", tone: "ok", title: "Added to " + owner.name + " (" + what + ").", text: "", acts: [{label: "Open " + owner.name, run: () => { b.moved = {cid: owner.id, name: owner.name, file: file.name, last4}; bankAct("bankOpenMoved"); }}]}); }},
@@ -209,7 +217,7 @@ async function bankSayAccount(b, co, file, meta, last4, parsed){
   const a = await askConfirm({title: "Add " + what + " to " + co.name + "?", ok: "Add this account", body,
     onReady: box => box.querySelectorAll("[data-up-pick]").forEach(bt => bt.addEventListener("click", () => { pick = bt.dataset.upPick; const y = box.querySelector('[data-cbx="yes"]'); if (y) y.click(); }))});
   if (!a || pick === "no"){
-    upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: (pick === "no" ? "You said " + what + " is not " + co.name + "’s." : "No account was chosen.") + " Nothing was added; upload it on the right client’s Bank page.", acts: []});
+    upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: lead + (pick === "no" ? "You said " + what + " is not " + co.name + "’s." : "No account was chosen.") + " Nothing was added; upload it on the right client’s Bank page.", acts: []});
     return null;
   }
   if (other){ co.holders = (co.holders || []).concat(holder).slice(-10); Store.saveCompany(co); }
@@ -232,7 +240,9 @@ function bankSayErr(b, file, err){
   try {
     const e = err || {}, code = e.code || "", d = e.diag || {}, L = d.look || null, name = file.name, nothing = " Nothing was added.";
     const say = o => upSayAdd(b, file, Object.assign({tone: "bad", acts: []}, o));
-    if (e instanceof Error) upSayReport(e);
+    // a program error (not a reader's answer): said plainly, and sent to Sentry
+    if (e instanceof Error){ upSayReport(e); return say({kind: "broke", title: name + " could not be read: something went wrong in FinCom while reading it.", text: "Nothing was added. FinCom’s team has been told.", acts: [{label: "Try again", primary: true, run: upSayRetry(b, file)}]}); }
+    const readerFail = d.claudeNo === "not_statement" ? null : (d.tried || []).find(t => /^(Claude|Google OCR)$/.test(t.method) && t.error);
     if (code === "up_busy") return say({kind: "wait", tone: "info", title: name + " was not read yet.", text: "Another file of " + (b.upWho || "this client") + " is being read now. When it is done, upload " + name + " again."});
     if (code === "up_type" || code === "bank_type") return say({kind: "type", title: name + " is not a kind of file FinCom reads as a bank statement.", text: "Upload " + UPSAY_TYPES + "." + nothing});
     if (code === "up_heic") return say({kind: "type", title: name + " is an iPhone photo (HEIC), which this browser cannot open.", text: "Save it as JPG (on the iPhone: Settings › Camera › Formats › Most Compatible), or download the statement from net banking as PDF or Excel." + nothing});
@@ -246,9 +256,9 @@ function bankSayErr(b, file, err){
     }
     if (code === "pdf_broken" || code === "pdf_unavailable" || code === "xlsx_missing")
       return say({kind: "broken", title: code === "pdf_broken" ? name + " could not be opened: the file is damaged or is not really a PDF." : "FinCom’s reader for this kind of file did not load.", text: (code === "pdf_broken" ? "Download the statement again from net banking and upload that copy." : "Reload the page and upload it again.") + nothing, acts: code === "pdf_broken" ? [] : [{label: "Try again", primary: true, run: upSayRetry(b, file)}]});
-    if (/^(no_credit|charge_off|charge_refused)$/.test(code) || d.claudeNo === "error" || /^(ocr_not_working|network|timeout)$/.test(code) || (typeof navigator === "object" && navigator.onLine === false))
-      return say({kind: "reader", title: name + " was not read: " + (code === "charge_refused" ? "FinCom could not charge for reading its lines (see the message about credit)" : code === "no_credit" || code === "charge_off" ? bankErr(e).replace(/\.$/, "") : navigator.onLine === false ? "this computer is not connected to the internet" : code === "ocr_not_working" ? "FinCom’s own reader does not work in this browser" : "the reader stopped before it finished") + ".",
-        text: "Nothing was added.", acts: [{label: "Try again", primary: true, run: upSayRetry(b, file)}]});
+    if (/^(no_credit|charge_off|charge_refused)$/.test(code) || d.claudeNo === "error" || readerFail || /^(ocr_not_working|network|timeout)$/.test(code) || (typeof navigator === "object" && navigator.onLine === false))
+      return say({kind: "reader", title: name + " was not read: " + (code === "charge_refused" ? "FinCom could not charge for reading its lines (see the message about credit)" : code === "no_credit" || code === "charge_off" ? bankErr(e).replace(/\.$/, "") : navigator.onLine === false ? "this computer is not connected to the internet" : code === "ocr_not_working" ? "FinCom’s own reader does not work in this browser" : (readerFail ? readerFail.method : "the reader") + " stopped before it finished") + ".",
+        text: "Nothing was added.", acts: [{label: "Try again", primary: true, run: upSayRetry(b, file, b.upForce || null)}]});
     // not a statement (the free readers saw its words), or a scanned file not read yet: said, no paid reader asked
     if (L && L.unread && (code === "bank_unreadable" || code === "bank_no_rows" || code === "bank_scanned")){
       const rd = upSayReader();

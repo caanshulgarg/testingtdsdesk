@@ -464,7 +464,7 @@ export function BankPage() {
     <PostReport rep={b.postReport} />
     <ReviewCheck rc={b.reviewCheck} />
     <FixBanner />
-    {b.lastFail && !(b.say || []).some((c) => c.fail && c.file === b.lastFail.file) && <LastFail f={b.lastFail} />}
+    {b.lastFail && !(b.say || []).some((c) => c.file === b.lastFail.file) && <LastFail f={b.lastFail} />}
     <LedgerSetup co={co} />
   </>;
   if (!st) return <>

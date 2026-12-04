@@ -387,7 +387,7 @@ async function uploadStatements(files, force, opts){
   b.busy = "Reading\u2026"; on.add(b.cid);
   try {
   // every file ends with one plain answer that stays (src/js/96-bank-upload-say.js, loaded with BankOverlap)
-  await bankOv().catch(() => {}); if (typeof bankSayStart === "function") bankSayStart(b, files);
+  if (typeof bankOv === "function") await bankOv().catch(() => {}); if (typeof bankSayStart === "function") bankSayStart(b, files, force);
   const co = CO(b.cid);
   // statements this browser lost come back first (bankHeal), so a file already here is opened, never read again
   if (await bankHeal(b.cid, b.stmts, b.keys).catch(() => false)){ const [s1, k1] = await Promise.all([BankDB.get("stmts:" + b.cid), BankDB.get("keys:" + b.cid)]); b.stmts = s1 || b.stmts; b.keys = k1 || b.keys; }
@@ -421,7 +421,7 @@ async function uploadStatements(files, force, opts){
         if (owners.length === 1){
           await bankOv();
           // another client's account: said, nothing added here (its card can add it there)
-          if (typeof bankSayOther === "function"){ bankSayOther(b, file, owners[0], meta, last4, () => fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4)); continue; } const moved = await fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4);
+          if (typeof bankSayOther === "function" && await bankSayOther(b, file, owners[0], meta, last4, hash, () => fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4))) continue; const moved = await fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4);
           if (moved === null){ b.busy = ""; render(); return; }
           if (moved) b.moved = {cid: owners[0].id, name: owners[0].name, file: file.name, last4};
           continue;
