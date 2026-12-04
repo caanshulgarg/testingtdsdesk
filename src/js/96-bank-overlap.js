@@ -283,6 +283,9 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
   const x = await bankTake(parsed, acc, {cid, keys, stmts}, sid, owner.name, chk, file, hash), {rows, st} = x;
   if (held || (!rows.length && x.top)){ await bankOpenHeld(cid, held ? held.id : x.top, owner.name); return false; }
   const paid = x.rows.length - x.held;
+  // filed there meanwhile (a second press of "Add it to", review of 04-Dec-2026): opened there, not charged or filed again
+  const again = ((await BankDB.get("stmts:" + cid)) || []).find(s => s.hash === hash);
+  if (again){ await bankOpenHeld(cid, again.id, owner.name); return false; }
   if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))) return null;
   await bankFileAway(cid, st, rows, x.nk, file);
   toast(file.name + " is for " + owner.name + " (account \u00b7\u00b7" + last4 + "), so it was filed there.");

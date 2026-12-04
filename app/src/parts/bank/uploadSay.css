@@ -20,12 +20,14 @@
 .up-pw input { margin-left: 6px; min-width: 180px; }
 .up-x { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
 .up-x:hover, .up-x:focus-visible { background: rgb(var(--shade) / .08); color: var(--ink); }
+.up-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .up-sum { margin: 0; font-weight: 600; font-size: 14px; }
-.up-all { align-self: flex-start; }
+.up-all { margin-left: auto; }
+.up-more { align-self: flex-start; font-size: 13px; }
+.up-link { font-size: 13px; }
+.up-acts .bk-colschoose { flex-basis: 100%; }
 .up-spin { flex: none; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--rule); border-top-color: var(--brand); animation: up-spin .8s linear infinite; }
 @keyframes up-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .up-spin { animation: none; border-top-color: var(--brand); } }
 /* the account question (askConfirm, src/js/96-bank-upload-say.js) */
 #confirmBox .up-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-/* the classic tools inside a card (LastFail): no second box */
-.up-card > .bk-alert { flex: 1; background: transparent; border: 0; padding: 0; }

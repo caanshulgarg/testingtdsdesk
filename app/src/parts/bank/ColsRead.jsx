@@ -88,14 +88,15 @@ export function ColsLine({ st }) {
   </div>;
 }
 
-export function ColsChoose({ f }) {
+// read: how the file is read once the columns are kept (an upload's answer card reads its own file: UploadSay.jsx)
+export function ColsChoose({ f, read }) {
   const [open, setOpen] = useState(false);
   if (!f || !Array.isArray(f.head) || !f.head.length) return null;
   const save = (m) => {
     const b = B(), co = CO(b.cid), file = b.lastFile;
     keep(co, "bank", f.head, m, "person", who()); Store.saveCompany(co);
     b.lastFail = null; render();
-    if (file) uploadStatements([file]); else toast("Kept for this layout. Upload the statement again.");
+    if (read) read(); else if (file) uploadStatements([file]); else toast("Kept for this layout. Upload the statement again.");
   };
   return <div className="bk-colschoose" data-cols-choose="">
     {!open ? <span>FinCom could not tell which column is which. <button type="button" className="btn small" data-cols-open="" onClick={() => setOpen(true)}>Choose the columns</button></span>

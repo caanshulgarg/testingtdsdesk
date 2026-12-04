@@ -1,7 +1,7 @@
 """Made-up files for tests/run_upload_say.py (never a real document): bank statements of made-up banks and accounts, and
 files that are not bank statements (a scanned registry copy, a sale deed, an invoice, a GST return, a Form 26AS, sheets
 that are not statements, a password-protected PDF, broken and unsupported files). make(dir) writes them all and returns
-{name: path}. Needs reportlab, pillow and openpyxl (tests/requirements.txt)."""
+{name: path}; make_more(dir) the files of tests/run_upload_say2.py. Needs reportlab, pillow and openpyxl (tests/requirements.txt)."""
 import os, io, datetime, zipfile, random
 from reportlab.pdfgen import canvas
 from reportlab.lib.utils import ImageReader
@@ -157,7 +157,10 @@ def make(d):
     put("locked-statement.pdf", statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", rows=stmt_rows(8, start=datetime.date(2026, 8, 1), seed=21), password="4321"))
     put("empty.pdf", b"")
     put("broken.pdf", b"%PDF-1.4\n" + bytes(random.Random(3).randrange(256) for _ in range(4000)))
-    put("big-scan.pdf", b"%PDF-1.4\n" + b"0" * (40 * 1024 * 1024))
+    # over the 100 MB limit (sparse on disk): said without reading it
+    big = os.path.join(d, "big-scan.pdf")
+    with open(big, "wb") as f: f.write(b"%PDF-1.4\n"); f.seek(101 * 1024 * 1024 - 1); f.write(b"0")
+    out["big-scan.pdf"] = big
     zb = io.BytesIO(); zf = zipfile.ZipFile(zb, "w"); zf.writestr("word/document.xml", "<w:document/>"); zf.close()
     put("notes.docx", zb.getvalue())
     put("statements.zip", zb.getvalue())
@@ -179,6 +182,84 @@ def make(d):
     pb = stmt_rows(6, start=datetime.date(2026, 7, 1), seed=31)
     put("passbook-photo.jpg", jpg_bytes(page_image(["ICICI BANK PASSBOOK  Account No 000401004321", "Date        Particulars              Withdrawal   Deposit    Balance"] +
         ["%s  %-22s %10s %10s %12s" % (r["date"].strftime("%d/%m/%Y"), r["narr"][:22], inr(r["dr"]) if r["dr"] else "", inr(r["cr"]) if r["cr"] else "", inr(r["bal"])) for r in pb], stamp=False), 90))
+    return out
+
+
+def table_pdf(head_lines, cols, rows, cell):
+    """A text PDF: heading lines, then a table with the given columns [(x, title, 'l' or 'r')], one line a row."""
+    buf = io.BytesIO(); W, H = 842, 1190; c = canvas.Canvas(buf, pagesize=(W, H)); y = H - 50
+    for s in head_lines: c.setFont("Helvetica", 11); c.drawString(40, y, s); y -= 18
+    y -= 10; c.setFont("Helvetica-Bold", 10)
+    for x, s, al in cols: (c.drawRightString if al == "r" else c.drawString)(x, y, s)
+    y -= 20; c.setFont("Helvetica", 9)
+    for r in rows:
+        for (x, s, al), v in zip(cols, cell(r)):
+            if v: (c.drawRightString if al == "r" else c.drawString)(x, y, v)
+        y -= 16
+    c.save(); return buf.getvalue()
+
+
+def make_more(d):
+    """More made-up files for tests/run_upload_say2.py: real statements whose heading or narration carries words of
+    another kind of document, sheets with whole-rupee amounts, ledgers and registers with a running balance, a big text
+    statement, a file over the limit, sheets no reader follows, a scanned statement with a blurred table."""
+    import csv as _csv
+    from PIL import ImageFilter
+    os.makedirs(d, exist_ok=True); out = {}
+    def put(name, data):
+        p = os.path.join(d, name); open(p, "wb").write(data); out[name] = p
+    R = stmt_rows(12, seed=3)
+    DC = [(40, "Tran Date", "l"), (120, "Particulars", "l"), (600, "Debit", "r"), (760, "Credit", "r")]
+    dc = lambda r: [r["date"].strftime("%d-%m-%Y"), r["narr"], inr(r["dr"]) if r["dr"] else "", inr(r["cr"]) if r["cr"] else ""]
+    WDB = [(40, "Txn Date", "l"), (120, "Particulars", "l"), (560, "Withdrawals", "r"), (670, "Deposits", "r"), (800, "Balance", "r")]
+    wdb = lambda r: [r["date"].strftime("%d/%m/%Y"), r["narr"], inr(r["dr"]) if r["dr"] else "", inr(r["cr"]) if r["cr"] else "", inr(r["bal"])]
+    # real statements printed with no balance on each line, whose heading has "salary" and "basic", or "stamp duty"
+    put("sbi-salary-account.pdf", table_pdf(["STATE BANK OF INDIA", "Account Type : SALARY ACCOUNT", "Product : BASIC SAVINGS", "Customer Name : " + CLIENT, "Account No : 00000031236666"], DC, R, dc))
+    put("canara-stamp-vendor.pdf", table_pdf(["CANARA BANK", "Customer Name : Sample Stamp Duty Vendors", "Account No : 1234567896666"], DC, R, dc))
+    # a savings statement whose heading says there is no linked loan account
+    put("icici-linked-loan-none.pdf", table_pdf(["ICICI BANK LTD", "Statement of Transactions in Savings Account", "Customer Name : " + CLIENT, "Account No : 000401004321", "Linked Loan Account : None"], WDB, stmt_rows(12, start=datetime.date(2026, 12, 1), seed=8), wdb))
+    # CSV exports with whole-rupee amounts and narrations with words of other documents
+    def csv_rows(narrs, seed):
+        rnd, bal, d, rows = random.Random(seed), 100000, datetime.date(2026, 10, 1), []
+        for i in range(12):
+            cr = i % 4 == 1; amt = rnd.randrange(500, 9000); bal = bal + amt if cr else bal - amt
+            rows.append([d.strftime("%d/%m/%Y"), narrs[i % len(narrs)], "" if cr else str(amt), str(amt) if cr else "", str(bal)]); d += datetime.timedelta(days=1)
+        b = io.StringIO(); w = _csv.writer(b); w.writerow(["Date", "Narration", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance"]); [w.writerow(r) for r in rows]
+        return b.getvalue().encode()
+    put("csv-rupees-invoice.csv", csv_rows(["NEFT CR ALPHA TRADERS", "PAYMENT AGAINST INVOICE NO 2231", "UPI/DR/401234/MADEUP SHOP", "RTGS CR BETA BUYER"], 11))
+    put("csv-rupees-gst.csv", csv_rows(["NEFT CR ALPHA TRADERS", "GST PMT GSTR3B OCT-26", "UPI/DR/401234/MADEUP SHOP", "RTGS CR BETA BUYER"], 12))
+    put("csv-rupees-salary.csv", csv_rows(["NEFT CR SALARY OCT NET PAY", "UPI/DR/401234/MADEUP SHOP", "ATM WDL", "RTGS CR BETA BUYER"], 13))
+    # a Tally ledger export with a running balance, a party ledger in PDF, a cash book, a fixed deposit advice
+    put("tally-ledger-running.xlsx", xlsx([["Made-up Traders"], ["Ledger: Alpha Supplies"], ["1-Oct-2026 to 31-Oct-2026"], ["Date", "Particulars", "Vch Type", "Vch No.", "Debit", "Credit", "Balance"]] +
+        [[r["date"].strftime("%d-%m-%Y"), r["narr"], "Payment" if r["dr"] else "Receipt", str(i + 1), "%.2f" % r["dr"] if r["dr"] else "", "%.2f" % r["cr"] if r["cr"] else "", "%.2f" % r["bal"]] for i, r in enumerate(R)]))
+    put("party-ledger.pdf", table_pdf(["Made-up Traders", "Ledger Account", "Alpha Supplies", "1-Apr-2026 to 30-Sep-2026"], [(40, "Date", "l"), (120, "Particulars", "l"), (380, "Vch Type", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")], R,
+        lambda r: [r["date"].strftime("%d-%b-%y"), r["narr"][:20], "Payment" if r["dr"] else "Receipt", inr(r["dr"]) if r["dr"] else "", inr(r["cr"]) if r["cr"] else "", inr(r["bal"]) + " Dr"]))
+    put("cash-book.pdf", table_pdf(["Made-up Traders", "Cash Book", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (120, "Particulars", "l"), (560, "Payments", "r"), (670, "Receipts", "r"), (800, "Balance", "r")], R, wdb))
+    put("fd-advice.pdf", table_pdf(["ICICI BANK LTD", "Fixed Deposit Advice", "Account No : 000401004321", "Deposit No : 7700012345"], [(40, "Date", "l"), (120, "Details", "l"), (700, "Amount", "r")],
+        [(datetime.date(2026, 10, 1), "Principal", 200000.0), (datetime.date(2027, 10, 1), "Maturity value", 214000.0)], lambda r: [r[0].strftime("%d/%m/%Y"), r[1], inr(r[2])]))
+    # a 35 MB text statement (a heavy scanner's padding: pdf.js reads past it) and a file over the limit (sparse on disk)
+    base = statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", rows=stmt_rows(12, start=datetime.date(2026, 6, 1), seed=14))
+    nl = base.find(b"\n") + 1
+    put("icici-35mb.pdf", base[:nl] + b"%PADDING " + b"x" * (35 * 1024 * 1024) + b"\n" + base[nl:])
+    huge = os.path.join(d, "huge-scan.pdf")
+    with open(huge, "wb") as f: f.write(b"%PDF-1.4\n"); f.seek(101 * 1024 * 1024 - 1); f.write(b"0")
+    out["huge-scan.pdf"] = huge
+    # sheets that look like statements (bank words) with no dated lines any reader can follow
+    for i in (1, 2):
+        put("odd-export-%d.csv" % i, ("STATEMENT OF ACCOUNT\nAccount No,00040100%04d\nOpening Balance,1000.00\nRef,Remarks,Out,In\n" % (4321 + i) +
+            "\n".join("R%d,MADE UP REMARK %d,%d.00,," % (k, k, 100 + k) for k in range(6)) + "\nClosing Balance,400.00\n").encode())
+    # a scanned statement: a clear heading with bank words, the table blurred (the free reader reads no line)
+    head = ["ICICI BANK", "STATEMENT OF ACCOUNT", "Name : " + CLIENT, "Account No : 000401004321", "IFSC : ICIC0004321  Branch : Sample Nagar",
+            "Statement period : From 01/06/2026 To 30/06/2026", "Opening Balance : 10,000.00", "Date   Narration   Withdrawal   Deposit   Balance"]
+    rows = ["%02d/06/2026  UPI/DR/4000%02d/MADEUP SHOP   %d.00        %d.00" % (k, k, 300 + k, 9000 - k * 10) for k in range(2, 20)]
+    im = page_image(head + rows, stamp=False)
+    top = 120 + 54 * len(head)
+    im.paste(im.crop((0, top, im.width, im.height)).filter(ImageFilter.GaussianBlur(7)), (0, top))
+    put("scan-blurred-table.pdf", image_pdf([im]))
+    # the next month of HDFC ..1234; statements of the known account, one a month (a pile of answers)
+    put("hdfc-1234-nov.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "50100012341234", rows=stmt_rows(8, start=datetime.date(2026, 11, 1), seed=40)))
+    for m in range(1, 11):
+        put("icici-4321-m%02d.pdf" % m, statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", rows=stmt_rows(3, start=datetime.date(2025, m, 1), opening=20000 + m * 1000, seed=100 + m)))
     return out
 
 

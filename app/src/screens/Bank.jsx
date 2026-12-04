@@ -328,7 +328,7 @@ function Found({ shown }) {
   );
 }
 
-export function LastFail({ f }) {
+function LastFail({ f }) {
   return (
     <div className="bk-alert bad"><b>{f.file} was not read.</b> <Msg text={f.msg} />
       <div className="row" style={{ gap: 8, marginTop: 8 }}><span className="note">Read it again:</span>
@@ -457,7 +457,7 @@ export function BankPage() {
     {(BankDB.mode === "memory only" || BankDB.lost) && <div className="bk-alert bad">This browser is not keeping bank statements{BankDB.lost ? " (storage is full)" : ""}. Create the Tally file before closing, or use Chrome.</div>}
     {/* what FinCom is doing floats in view wherever you are on the page */}
     {/* Upload statement's progress and its answers, one per file, kept until dismissed (parts/bank/UploadSay.jsx) */}
-    <UploadSay b={b} fail={(f) => <LastFail f={f} />} />
+    <UploadSay b={b} />
     {b.busy && !b.upNow && <div className="busy-float"><BusyCard title={/Tally/.test(b.busy) ? "Working with Tally…" : "Working on the statement…"} detail={b.busy} /></div>}
     {b.moved && <div className="bk-alert"><b>{b.moved.file}</b> is a statement of {b.moved.name} (account ··{b.moved.last4}), so it was filed there.{" "}
       <button className="linkbtn" onClick={() => bankAct("bankOpenMoved")}>Open {b.moved.name}</button> <button className="linkbtn" onClick={() => bankAct("bankDismissMoved")}>Dismiss</button></div>}

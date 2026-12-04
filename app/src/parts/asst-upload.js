@@ -469,8 +469,9 @@ const AUpload = window.AUpload = {
       if (id === "sales"){ await atClient(); if (!S.sales || S.sales.cid !== u.cid) await loadSales(u.cid); await uploadSales([f]); mark("Added to Sales for review."); return; }
       if (id === "bank"){
         await atClient(); if (!S.bank || S.bank.cid !== u.cid) await loadBank(u.cid);
-        const before = (S.bank.stmts || []).length; await uploadStatements([f]);
-        if ((S.bank.stmts || []).length > before) mark("Added to Bank for review."); else toast("The statement was not added: it was uploaded before, or could not be read.");
+        // what happened to the file, in its own words (another client's account, uploaded before, not read: bankUploadWords)
+        const before = (S.bank.stmts || []).length, r = ((await uploadStatements([f])) || [])[0];
+        if (r ? r.status === "added" : (S.bank.stmts || []).length > before) mark("Added to Bank for review."); else toast(r && typeof bankUploadWords === "function" ? bankUploadWords(r) : "The statement was not added: it was uploaded before, or could not be read.");
         return;
       }
       if (id === "as26"){

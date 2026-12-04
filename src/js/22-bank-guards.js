@@ -144,6 +144,8 @@ function markSalesReceived(r){
 // The same account: the full account numbers agree when both are known (no X or * in them); otherwise the last four
 // digits and the IFSC, when both have one (audit of 22-Nov-2026: an IFSC read from a narration made a new account)
 function bankAccIs(a, meta, last4){
+  // an account a person said a statement of another number is (acc.aliases: "It is <account>", src/js/96-bank-upload-say.js)
+  if ((a.aliases || []).some(x => bankAccIs(x, meta, last4))) return true;
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
   if (x && y) return x === y;
   return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc);

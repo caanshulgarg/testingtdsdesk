@@ -9,7 +9,7 @@ statements, and the other client's statements, unchanged); its buttons do what t
  a. not a statement: a scanned registry copy (1 page, 12 pages with "page n of 12" shown), a photo of it, a sale deed with
     dates and amounts, a letter with none, an invoice (-> Purchase), a GST return, a Form 26AS, a Tally ledger export and a
     salary sheet (-> Payroll), never added; a locked PDF (wrong password said, the right one reads it); empty, damaged,
-    40 MB, .docx, .zip and .heic files;
+    101 MB, .docx, .zip and .heic files;
  b. a statement of another bank (asked: "Not this client's" adds nothing, "It is ICICI ..4321" adds it there, "Add this
     account" adds the account), of another client's account (named, nothing added; "Add it to <client>" files it there),
     the same file twice ("Already uploaded on"), an overlapping period, another holder's name (asked once), a credit card
@@ -169,7 +169,7 @@ with sync_playwright() as p:
     case(br, "a password-protected PDF", ["locked-statement.pdf"], ["locked with a password", "Type its password"], "password", check=password, progress=False)
     case(br, "an empty file", ["empty.pdf"], ["is empty", "Nothing was added"], "empty", progress=False)
     case(br, "a damaged PDF", ["broken.pdf"], ["could not be opened", "damaged", "Nothing was added"], "broken", progress=False)
-    case(br, "a 40 MB file", ["big-scan.pdf"], ["too big", "40 MB", "up to 30 MB"], "big", progress=False)
+    case(br, "a 101 MB file", ["big-scan.pdf"], ["too big", "101 MB", "up to 100 MB"], "big", progress=False)
     for n in ["notes.docx", "statements.zip"]:
         case(br, "an unsupported file (%s)" % n, [n], ["not a kind of file FinCom reads", "Excel", "CSV", "PDF", "photo"], "type", progress=False, tab="stmts")
     case(br, "an iPhone photo (.heic)", ["photo.heic"], ["HEIC", "JPG"], "type", progress=False)

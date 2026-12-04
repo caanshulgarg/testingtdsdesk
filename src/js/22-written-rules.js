@@ -378,12 +378,20 @@ function suggestAll(rows, onlyOpen){
 }
 /* ---------- upload ---------- */
 function isBankFile(f){ return /\.(xlsx|xls|xlsm|csv|txt|pdf|jpe?g|png|webp|heic)$/i.test(f.name) || /^image\//.test(f.type); }
+// -> what happened to each file, for a caller not on the Bank page (the assistant, the inbox: bankUploadWords, src/js/96)
 async function uploadStatements(files, force, opts){
-  const b = B(); if (!b) return;
+  const b = B(); if (!b) return [];
+  const res = [];
   // one at a time per client: a second file dropped while one is read would add its lines twice (audit of 22-Nov-2026)
   // (by client, not by page: the client's page opened again while a file is read is a new page, not busy)
   const on = uploadStatements.on || (uploadStatements.on = new Set());
-  if (b.busy || on.has(b.cid)){ if (typeof bankSayErr === "function" && files[0] && on.has(b.cid)) bankSayErr(b, files[0], {code: "up_busy"}); toast("Wait: " + (b.busy || "a statement is being read.") + " Then upload " + (files.length === 1 ? files[0].name : "these files") + " again."); return; }
+  if (b.busy || on.has(b.cid)){
+    const busy = files.map(f => ({file: f.name, status: "busy"}));
+    // the file being read now, pressed again: its progress is on the page already
+    if (b.upNow && files.some(f => f.name === b.upNow.file)) return busy;
+    if (!(typeof bankSayErr === "function" && files[0] && on.has(b.cid) && bankSayErr(b, files[0], {code: "up_busy"}))) toast("Wait: " + (b.busy || "a statement is being read.") + " Then upload " + (files.length === 1 ? files[0].name : "these files") + " again.");
+    return busy;
+  }
   b.busy = "Reading\u2026"; on.add(b.cid);
   try {
   // every file ends with one plain answer that stays (src/js/96-bank-upload-say.js, loaded with BankOverlap)
@@ -394,13 +402,16 @@ async function uploadStatements(files, force, opts){
   for (const file of files){
     b.lastFile = file;
     b.busy = "Reading " + file.name + "…"; render();
-    try {
+    try { try {
       const pre = typeof bankSayPre === "function" && bankSayPre(b, file); if (pre) throw pre;
       const hash = await fileHash(file);
       const held = b.stmts.find(s => s.hash === hash);
       if (held){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, held.id))) await bankOpenHeld(b.cid, held.id); continue; }
-      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force, {claudeLast: !!(opts && opts.byHand), hash});
+      // (by hand: no paid reader is asked before the person presses Read it, src/js/21)
+      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force, {ask: !!(opts && opts.byHand), hash});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
+      // read, but its title says a ledger, a cash book, an FD advice: asked once before anything is added (src/js/96)
+      if (typeof bankSayKind === "function" && !(await bankSayKind(b, file, parsed))){ b.busy = ""; render(); continue; }
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
       const meta = parsed.meta;
@@ -422,7 +433,7 @@ async function uploadStatements(files, force, opts){
           await bankOv();
           // another client's account: said, nothing added here (its card can add it there)
           if (typeof bankSayOther === "function" && await bankSayOther(b, file, owners[0], meta, last4, hash, () => fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4))) continue; const moved = await fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4);
-          if (moved === null){ b.busy = ""; render(); return; }
+          if (moved === null){ b.busy = ""; render(); return res; }
           if (moved) b.moved = {cid: owners[0].id, name: owners[0].name, file: file.name, last4};
           continue;
         }
@@ -450,11 +461,11 @@ async function uploadStatements(files, force, opts){
       if (!rows.length && x.top){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, x.top))) await bankOpenHeld(b.cid, x.top); continue; }
       // a line held aside as a repeat is not charged (review of 08-Nov-2026), nor one already uploaded (audit of 22-Nov-2026)
       const paid = x.rows.length - x.held;
-      if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))){ if (typeof bankSayErr === "function") bankSayErr(b, file, {code: "charge_refused"}); if (newAcc){ co.bankAccounts = co.bankAccounts.filter(a => a !== acc); Store.saveCompany(co); } b.busy = ""; render(); return; }
+      if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))){ if (typeof bankSayErr === "function") bankSayErr(b, file, {code: "charge_refused"}); if (newAcc){ co.bankAccounts = co.bankAccounts.filter(a => a !== acc); Store.saveCompany(co); } b.busy = ""; render(); return res; }
       st.otherClient = other ? other.name : "";
       // another client (or this one afresh) opened while the file was read: the statement is kept under its own client,
       // written there, never on the page open now (audit of 22-Nov-2026), and suggested when its page is opened
-      if (B() !== b){ const here = await bankFileAway(b.cid, st, rows, x.nk, file) === "open"; toast(file.name + (here ? " was added: choose it in the list of statements to see its lines." : " was kept under " + co.name + ": open that client to see it.")); if (here) render(); continue; }
+      if (B() !== b){ const here = await bankFileAway(b.cid, st, rows, x.nk, file) === "open"; if (!(typeof bankSayOk === "function" && bankSayOk(b, file, st, x, newAcc, parsed))) toast(file.name + (here ? " was added: choose it in the list of statements to see its lines." : " was kept under " + co.name + ": open that client to see it.")); if (here) render(); continue; }
       Object.assign(b.keys, x.nk);
       b.stmts.push(st);
       bankFlush(); b.cur = sid; b.rows = rows; b.sel.clear(); b.sticky.clear(); b.undo = null;
@@ -471,10 +482,13 @@ async function uploadStatements(files, force, opts){
       b.lastFail = {file: file.name, report: bankReport(Object.assign({diag: {file: file.name, size: file.size}}, err)), msg: bankErr(err), at: new Date().toISOString(), head: err && err.diag && err.diag.head};
       if (!(typeof bankSayErr === "function" && bankSayErr(b, file, err))) toast(file.name + ": " + bankErr(err));
     }
+    // every file ends with its answer (a card even for a path that only toasted) and its result for the caller
+    } finally { res.push(typeof bankSayFileEnd === "function" ? bankSayFileEnd(b, file) : {file: file.name, status: ""}); }
   }
   } finally { on.delete(b.cid); if (typeof bankSayEnd === "function") bankSayEnd(b); }
   b.busy = ""; render();
   if (B() === b && bridgeLive() && curStmt()) bankAutoSync(true);
+  return res;
 }
 // The lines of a statement not yet here. A line counts as here only when the statement holding it is here: a fingerprint
 // left by a statement this browser lost no longer hides the line (26-Oct-2026). top: the statement holding most of the rest.
