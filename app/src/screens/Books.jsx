@@ -104,7 +104,8 @@ export default function Books() {
   // Ledgers (TaxLed.redirect, src/js/81)
   TaxLed.redirect();
   if (/^corp/.test(booksTab())) return <Suspense fallback={<Loading what="Corporate" page="books" />}><Corporate /></Suspense>;
-  if (booksTab() === "payroll") return <Suspense fallback={<Loading what="Payroll" page="books" />}><PayrollPage /></Suspense>;
+  // (next-fix-payroll-clear, review 3 H1) one Payroll page per client: another client's unsaved salaries never show here
+  if (booksTab() === "payroll") return <Suspense fallback={<Loading what="Payroll" page="books" />}><PayrollPage key={co ? co.id : ""} /></Suspense>;
   if (/^itr/.test(booksTab())) return <Suspense fallback={<Loading what="the income tax return" page="books" />}><ITR /></Suspense>;
   if (booksTab() === "fb") return <Suspense fallback={<Loading what="FinCom Books" page="books" />}><FinComBooks /></Suspense>;
   // 2.4.0: on From Tally, the book's alert (lines waiting, the cloud's gap) is not said twice: the page lists those days,
