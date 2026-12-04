@@ -49,8 +49,8 @@ for (const [f, n] of Object.entries(seen)) {
 }
 for (const f of Object.keys(CENSUS)) if (!seen[f]) ok(false, "census " + f + ": listed but has no Bridge.call now: take it off");
 // 2. the wording
-const WORDS = /not answering\. Start it|FinCom Bridge is not running on |FinCom Bridge is not answering on this computer|Connect FinCom Bridge (?:first|to |and open)|"Tally is not connected\.|The bridge could not do it|FinCom Bridge did not answer \(|did not prove itself, so nothing was sent|"FinCom Bridge is not connected/;
-// [file, a piece of the line, why it needs no Bridge.say]
+const WORDS = /not answering\. Start it|FinCom Bridge is not running on |FinCom Bridge is not answering on this computer|Connect FinCom Bridge (?:first|to |and open)|"Tally is not connected\.|The bridge could not do it|FinCom Bridge did not answer \(|did not prove itself, so nothing was sent|"FinCom Bridge is not connected|"Bridge stopped"|Start FinCom Bridge: its icon|"Not answering"|FinCom Bridge is not set up on this computer\. Install|FinCom cannot reach FinCom Bridge on this computer/;
+// [file, a piece of the line, why it needs no Bridge.say, (optional) what the file must hold for that why to be true]
 const EXCEPT = [
   ["src/js/24-tally-bridge.js", "\"FinCom Bridge is not running on this computer (\" + this.cfg().url", "Bridge.call itself: thrown only after its leaveOff / cut test"],
   ["src/js/24-tally-bridge.js", "\"FinCom Bridge is not running on this computer (\" + c.url", "Bridge.call itself: thrown only after its leaveOff / cut test"],
@@ -59,16 +59,23 @@ const EXCEPT = [
   ["src/js/49-tally-cloud.js", "\"FinCom Bridge on \" + pick.computer + \" is not running or cannot reach FinCom", "another computer, from the cloud"],
   ["src/js/97-postto-link.js", "\"FinCom Bridge on \" + main.computer + \" is not running\"", "the firm's main computer, from the cloud"],
   ["app/src/lib/toastNext.js", "^Connect FinCom Bridge first", "the button for a message (a regular expression), not words"],
+  // (review of round 3, 4: the Tally sign, the Tally panel and the support page's checklist: each drawn only when the
+  // browser's leave is not the cause, and run_local_allow R3-1 / R3-4 drive them in the blocked state)
+  ["src/js/49-tally-cloud.js", "return out(\"stopped\", \"bad\", \"Bridge stopped\"", "tallyHereNow: after its leaveOff line (the browser's leave first)", /B\.leaveOff\(\)\) return out\("none"/],
+  ["app/src/TopBar.jsx", "{live ? \"Connected\" : \"Not answering\"}", "the Tally panel: not drawn while leaveOff (leave)", /\{leave \? null : Bridge\.on\(\)/],
+  ["app/src/TopBar.jsx", "FinCom Bridge is not set up on this computer. Install", "the Tally panel: not drawn while leaveOff (leave)", /\{leave \? null : Bridge\.on\(\)/],
+  ["app/src/screens/Tally.jsx", "FinCom cannot reach FinCom Bridge on this computer", "DownHelp: not drawn while the browser's leave is the cause (BridgeSettings leave)", /leave \? <LeaveLine \/> :/],
   ["src/js/62-post-reasons.js", "FinCom Bridge (?:on .* )?is not", "reads a posting's stored reason (a regular expression)"],
 ];
 for (const f of files) {
   const r = rel(f);
-  fs.readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+  const all = fs.readFileSync(f, "utf8");
+  all.split("\n").forEach((line, i) => {
     const t = line.trim();
     if (!WORDS.test(line) || t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) return;
     const code = line.replace(/\s\/\/ .*$/, "");
     if (!WORDS.test(code)) return;
-    const ex = EXCEPT.find(([ef, piece]) => ef === r && line.includes(piece));
+    const ex = EXCEPT.find(([ef, piece, , must]) => ef === r && line.includes(piece) && (!must || must.test(all)));
     ok(/\b(Bridge|this)\.say\(/.test(code) || !!ex, "wording " + r + ":" + (i + 1) + (ex ? " (" + ex[2] + ")" : /\b(Bridge|this)\.say\(/.test(code) ? " through Bridge.say" : ": words a missing bridge itself: " + t.slice(0, 160)));
   });
 }
