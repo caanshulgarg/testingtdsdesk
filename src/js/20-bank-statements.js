@@ -287,16 +287,17 @@ const BANK_NAMES = [["HDFC","HDFC Bank"],["ICIC","ICICI Bank"],["SBIN","State Ba
 // lines: the heading (above the column headings; a PDF's text outside the table). tail: a sheet's undated rows under the
 // headings (wrapped narrations, footers): read for the number and the balances, never for the bank's name while the
 // heading names one (fix round 2 of 04-Dec-2026: "NEFT TO HDFC BANK LTD" in a wrapped narration made an ICICI sheet HDFC's)
-function bankNameIn(t){
-  let best = null;
-  for (const b of BANK_NAMES){
-    const m = new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").exec(t);
-    // the name that starts first, the longer at the same place: "Central Bank of India" holds "Bank of India"
-    if (m && (!best || m.index < best.at || (m.index === best.at && b[1].length > best.b[1].length))) best = {at: m.index, b};
-  }
-  return best ? best.b : null;
-}
+// (bankNameIn inside: the source-loading tests take statementMeta alone)
 function statementMeta(lines, tail){
+  const bankNameIn = t => {
+    let best = null;
+    for (const b of BANK_NAMES){
+      const m = new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").exec(t);
+      // the name that starts first, the longer at the same place: "Central Bank of India" holds "Bank of India"
+      if (m && (!best || m.index < best.at || (m.index === best.at && b[1].length > best.b[1].length))) best = {at: m.index, b};
+    }
+    return best ? best.b : null;
+  };
   const head = lines.join("\n"), txt = tail && tail.length ? head + "\n" + tail.join("\n") : head;
   const meta = {};
   const ac = txt.match(/(?:a\/?c|account)\s*(?:no|number|num)?\.?\s*[:\-]?\s*([0-9Xx*]{6,20})/i);
