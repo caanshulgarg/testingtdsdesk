@@ -215,9 +215,12 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
      says "Filter Status"), never cut under the funnel */
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.bs-st .gfl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* and Type's heading whole beside its funnel in its 58 px (any more would be Particulars') */
-  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.vt { padding-left: 0; padding-right: 2px; }
-  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.vt .lt-sort { padding-left: 2px; }
-  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.vt .colf { width: 16px; }
+  /* (fifth review L1, L9) and its sort arrow beside the word, not under the funnel; Status's arrow where its word was, its
+     sort button the whole heading but the funnel */
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th:is(.vt, .bs-st) { padding-left: 0; padding-right: 0; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th:is(.vt, .bs-st) .lt-sort { flex: 1 1 auto; min-width: 0; padding-left: 1px; padding-right: 1px; justify-content: center; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th:is(.vt, .bs-st) .lt-sort > span { gap: 1px; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th:is(.vt, .bs-st) .colf { width: 14px; flex: none; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt .vt-code { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 1px solid var(--border, var(--rule));
     border-radius: 6px; font-size: 12.5px; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt select.bs-vt { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

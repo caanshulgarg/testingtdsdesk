@@ -1,32 +1,39 @@
 // next-bank-hint-row (the reviews of 01-Dec-2026: a hint in the flow moved the lines under a click; one floating under
 // the box covered the next line's controls): on a computer's table the "New ledger: … Create" hint is one line inside
 // its own line's height, over that line's Balance and Status, its right edge just left of the ledger box (newled.css).
-// Here its width is set: those two columns, or from Deposit on when they are too narrow for it; never over Particulars.
+// Here its width is set: those two columns, or from Deposit on when they are too narrow for it; never over Particulars
+// unless the room after it is too short for the name, and never over the frozen columns.
 // It takes no clicks but its button's (pointer-events), and a press on its words neither moves focus nor opens the line.
 let shown = null;
 export function nlPlace(tr) {
   const h = tr && tr.querySelector && tr.querySelector("td.lg .nl-hint");
   if (!h) return;
   h.style.maxWidth = "";
+  h.classList.remove("nl-short");
   if (!h.offsetWidth || getComputedStyle(h).position !== "absolute") return; // hidden, or a phone's card (in the flow)
   const td = h.closest("td"), st = td.previousElementSibling, bal = st && st.previousElementSibling, dep = bal && bal.previousElementSibling;
   if (!bal) return;
   const right = td.getBoundingClientRect().left - 4;
+  // (fifth review L2) the hard left edge in every layout: the frozen columns' right and the box's left; and Particulars'
+  // right while there is room after it (the line's details open hide columns: their cells are no measure then)
+  const wb = tr.closest(".bk-tablewrap"), pt = tr.querySelector("td.pt");
+  let hard = wb ? wb.getBoundingClientRect().left : -1e6;
+  tr.querySelectorAll("td[data-frz]").forEach((f) => { hard = Math.max(hard, f.getBoundingClientRect().right); });
+  const soft = pt && pt !== td && pt.offsetWidth ? Math.max(hard, pt.getBoundingClientRect().right) : hard;
   let w = right - bal.getBoundingClientRect().left - 4;
   if (w < 200 && dep) w = right - dep.getBoundingClientRect().left - 4;
   // (fourth review M1) the new look's compact table (.lt-tight: Status a dot of 30 px) or one that scrolls sideways: from
-  // the first column after Particulars, never over the frozen columns or past the box's left, so the name can be read
+  // Particulars' right on, so the name can be read
   const tb = td.closest("table");
-  if (w < 260 && tb && /\blt-(tight|scroll)\b/.test(tb.className)) {
-    const pt = tr.querySelector("td.pt"), nx = pt && pt.nextElementSibling, wb = tr.closest(".bk-tablewrap");
-    if (nx && nx !== td) {
-      let L = nx.getBoundingClientRect().left;
-      tr.querySelectorAll("td[data-frz]").forEach((f) => { L = Math.max(L, f.getBoundingClientRect().right); });
-      if (wb) L = Math.max(L, wb.getBoundingClientRect().left);
-      w = Math.max(w, right - L - 4);
-    }
-  }
+  if (w < 260 && tb && /\blt-(tight|scroll)\b/.test(tb.className)) w = Math.max(w, right - soft - 4);
+  w = Math.min(w, right - soft - 4);
+  // (fifth review M1, M2) still too short for the name (a small window, the menu open, a Ledger kept wide and pinned at the
+  // right): over Particulars too (the hint shows only while its box has focus), never over the frozen columns
+  if (w < 170) w = Math.max(w, right - hard - 4);
   h.style.maxWidth = Math.max(80, Math.floor(w)) + "px";
+  // and the name before the words: "New ledger:" and the group give way (the hint's title and name still say them)
+  const b = h.querySelector("b"), tx = b && b.parentElement;
+  if (b && (b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > tx.getBoundingClientRect().right + 1)) h.classList.add("nl-short");
   shown = h;
   nlFit(h);
 }

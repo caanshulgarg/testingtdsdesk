@@ -33,6 +33,9 @@
   #app table.bk-table:not(.cards) td.lg .nl-hint.nl-keep,
   #app table.bk-table:not(.cards) td.lg .nl-hint:hover{display:flex}
   #app table.bk-table:not(.cards) td.lg .nl-hint.nl-off{visibility:hidden}
+  /* (fifth review M1) short of room (nlPlace.js .nl-short): the name only, then Create; the words are in its title and aria-label */
+  #app table.bk-table:not(.cards) td.lg .nl-hint.nl-short .nl-k{display:none}
+  #app table.bk-table:not(.cards) td.lg .nl-hint.nl-short b{min-width:0}
   #app table.bk-table:not(.cards) td.lg:focus-within .nl-tag,
   #app [data-bank-grid].kb-live:focus table.bk-table:not(.cards) > tbody > tr.kb-on td.lg .nl-tag{display:none}
   /* its cell lets it out to the left (the cell cuts what overflows it) */

@@ -167,7 +167,7 @@ function bankCols(b, rows, nSel) {
     { k: "led", label: "Ledger", cls: "lg", filter: <ColFunnel t="bank" k="led" label="Ledger" />, v: (r) => r.ledger || "", cell: (r) => <RowLedger r={r} /> },
     // the voucher type the line goes to Tally as (set by the ledger: Contra for a bank or cash ledger); changeable while open
     { k: "vt", label: "Type", cls: "vt", filter: <HeadFilter k="vt" label="Type" />, v: (r) => vtypeOf(r), cell: (r) => ["attention", "suggested", "ready"].includes(r.state)
-      ? <>{newLook() && <span className="vt-code" aria-hidden="true" title={vtypeOf(r)}>{VT_CODE[vtypeOf(r)] || vtypeOf(r)}</span>}<select className="bs-vt" data-vt={r.id} aria-label="Voucher type" title={vtypeOf(r)} value={vtypeOf(r)} onChange={(ev) => setVtype(r.id, ev.target.value)}>{VTYPES.map((t) => <option key={t}>{t}</option>)}</select></>
+      ? <>{newLook() && <span className="vt-code" aria-hidden="true" title={vtypeOf(r)}>{VT_CODE[vtypeOf(r)] || vtypeOf(r)}</span>}<select className="bs-vt" data-vt={r.id} aria-label="Voucher type" title={newLook() ? vtypeOf(r) : undefined} value={vtypeOf(r)} onChange={(ev) => setVtype(r.id, ev.target.value)}>{VTYPES.map((t) => <option key={t}>{t}</option>)}</select></>
       : <span className="muted">{vtypeOf(r)}</span> },
     { k: "ac", role: "act", cls: "ac", cell: (r) => <RowActions r={r} /> },
   ];
@@ -493,15 +493,16 @@ function confirmOf(b, shown, fOn) {
 
 // (fourth review M8) worked out again at the press, from the lines as they are then (a colleague's change may have come in
 // with the redraw held): only the lines still suggested are confirmed, and the snack says how many. (L9) a ledger typed in a
-// line's box is set as the press takes the focus from it: that change and the Confirm are undone together
+// line's box is set as the press takes the focus from it: that change and the Confirm are undone together; (fifth review
+// L3, L4) only a click of that same press (a pointer's, within 1.5 s): a press that never became a click chains nothing
 let downUndo;
 function ConfirmAll({ c }) {
   const n = c.rows.length;
   if (!n) return null;
   const words = c.focus ? "Confirm " + n + " shown" : c.limited ? "Confirm " + n + " matching" : n === 1 ? "Confirm 1 suggestion" : "Confirm all " + n + " suggestions";
   return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.focus ? "Confirm the suggested ledger of the lines shown" : c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
-    onPointerDown={() => { downUndo = B().undo || null; }}
-    onClick={() => { const u = B().undo, prev = downUndo !== undefined && u && u !== downUndo ? u : null; downUndo = undefined; bankAcceptRows(c.limited ? c.rows : null, prev); }}>{words}</button>;
+    onPointerDown={() => { downUndo = { u: B().undo || null, t: Date.now() }; }} onPointerCancel={() => { downUndo = undefined; }} onBlur={() => { downUndo = undefined; }}
+    onClick={(ev) => { const d = downUndo, u = B().undo, prev = d && ev.detail > 0 && Date.now() - d.t < 1500 && u && u !== d.u ? u : null; downUndo = undefined; bankAcceptRows(c.limited ? c.rows : null, prev); }}>{words}</button>;
 }
 
 export function BankPage() {
@@ -697,7 +698,7 @@ export function BankBar() {
       {tc.gone > 0 && !noLed && <span className="bk-stat" data-bank-gone=""><b>{tc.gone}</b> no longer in Tally <button className="linkbtn" onClick={() => bankRepostGone()}>post them again</button></span>}
       {noLed && <span className="bk-stat bad" data-bank-noledger="">{whyLed + " "}<button className="linkbtn" onClick={chooseLed}>{/guessed/.test(whyLed) ? "Confirm the ledger" : "Choose the ledger"}</button></span>}</>;
     right = <>
-      {nConf > 0 && !newLook() && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>{b.from || b.to ? "Confirm " + nConf + " in these dates" : bankRangeOn() ? "Confirm " + nConf + " matching" : "Confirm all suggestions (" + nConf + ")"}</button>}
+      {nConf > 0 && !newLook() && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>{bankColFilterOn() ? "Confirm " + nConf + " matching" : b.from || b.to ? "Confirm " + nConf + " in these dates" : "Confirm all suggestions (" + nConf + ")"}</button>}
       {canPostTally(CO()) && postThroughWords(CO()) && <span className="note" data-post-through="">{postThroughWords(CO())}</span>}
       {/* Post to Tally / Create Tally file: in the page's header line (spacious layout, 01-Nov-2026) */}
     </>;

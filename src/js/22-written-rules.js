@@ -684,7 +684,7 @@ function bankClearPosting(r, state){
   delete r.goneFromTally; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
   const b = B(); if (b && b.postedTags) delete b.postedTags[fpHash(r.fp || r.id)];
 }
-function rowSnapshot(r){ return {id: r.id, rep: r.rep ? Object.assign({}, r.rep) : r.rep, ledger: r.ledger, state: r.state, userSet: r.userSet, why: r.why, source: r.source, vtype: r.vtype, billId: r.billId, billRef: r.billRef, tdsAtPay: r.tdsAtPay, tdsLedger: r.tdsLedger || "", salesIds: r.salesIds || null, splits: (r.splits || []).slice(), decidedAt: r.decidedAt, decidedBy: r.decidedBy}; }
+function rowSnapshot(r){ return {id: r.id, rep: r.rep ? Object.assign({}, r.rep) : r.rep, ledger: r.ledger, state: r.state, userSet: r.userSet, why: r.why, source: r.source, vtype: r.vtype, billId: r.billId, billRef: r.billRef, tdsAtPay: r.tdsAtPay, tdsLedger: r.tdsLedger, salesIds: r.salesIds || null, splits: r.splits ? r.splits.slice() : r.splits, decidedAt: r.decidedAt, decidedBy: r.decidedBy}; }
 // Set a ledger on some rows; every other open row of the same party follows, and a rule is kept for next time
 function setLedgerFor(rows, ledger, how){
   const b = B(), co = CO(b.cid);

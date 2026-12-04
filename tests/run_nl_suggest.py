@@ -33,7 +33,12 @@ ledger box with its suggestion, its ✓ and the "New" tag went out of view, reac
      named); a drag stays inside the box while it goes on; the status dot announced; the header Confirm acts on the lines
      as they are at the press (a colleague's change in) and says the true count; Undo reaches a ledger typed in the same
      press; Confirm 16 px or more from Post; Undo puts back who decided; the classic bar says 'in these dates'.
-TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647). NLS_ONLY=4 runs section 8 alone, NLS_ONLY=5 section 9."""
+ 10. the fifth review (fb6803ec1): at least 60 px of the New-ledger name can really be seen (cut by every box) at 768 and
+     820 px, with the menu open, with a Ledger kept wide; never over the frozen columns, over Particulars only when short of
+     room (the line's details open too); the compact sort arrows seen; a drag on a compact column drawn as a fresh page;
+     a press that never became a click chains no Undo; the classic bar says 'matching' with a column filter; Undo of
+     Confirm puts splits and the TDS ledger back exactly.
+TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647). NLS_ONLY=4 runs section 8 alone, NLS_ONLY=5 section 9, NLS_ONLY=6 section 10."""
 import os, re, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
@@ -572,7 +577,13 @@ def check_review4(br):
 
 # 9. the fourth review of c6b249d27 (layout 1, 2, 6, 7; actions 8-12)
 HINT = r"""() => { const h = document.querySelector('#app tr[data-rid=r1] .nl-hint'); if (!h) return null; const cs = getComputedStyle(h); if (cs.display === 'none' || cs.visibility === 'hidden') return 'hidden';
-  const b = h.querySelector('b'), k = [...h.querySelectorAll('.nl-k')].map((e) => Math.round(e.clientWidth)); return {shown: Math.round(b.clientWidth), needs: b.scrollWidth, name: b.textContent, keys: k, hint: Math.round(h.getBoundingClientRect().width)}; }"""
+  const b = h.querySelector('b'), k = [...h.querySelectorAll('.nl-k')].map((e) => Math.round(e.clientWidth)), btn = h.querySelector('button'), r = b.getBoundingClientRect(); let L = r.left, R = r.right;
+  // (fifth review M1/M2) what can really be seen of the name: its box cut by every box that cuts what overflows it (the
+  // hint's own included), and stopped at the Create button
+  for (let p = b.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (/(hidden|clip|auto|scroll)/.test(s.overflowX)) { const q = p.getBoundingClientRect(); L = Math.max(L, q.left + parseFloat(s.paddingLeft)); R = Math.min(R, q.right - parseFloat(s.paddingRight)); } }
+  if (btn) { const q = btn.getBoundingClientRect(); if (q.left < R && q.right > L) R = Math.min(R, q.left); }
+  const H = h.getBoundingClientRect(), frz = Math.max(0, ...[...h.closest('tr').querySelectorAll('td[data-frz]')].map((f) => f.getBoundingClientRect().right));
+  return {shown: Math.max(0, Math.round(Math.min(R - L, b.scrollWidth))), needs: b.scrollWidth, name: b.textContent, keys: k, hint: Math.round(H.width), left: Math.round(H.left), frz: Math.round(frz), clientW: b.clientWidth}; }"""
 HEADS = r"""() => [...document.querySelectorAll('#app table.bk-table > thead th[data-k]')].map((th) => { const l = th.querySelector('.gfl'); if (!l) return null;
   const t = th.getBoundingClientRect(), r = l.getBoundingClientRect(), f = th.querySelector('.colf'), fr = f && f.getBoundingClientRect();
   const hidden = r.width <= 1 || getComputedStyle(l).visibility === 'hidden';
@@ -664,6 +675,98 @@ def check_review5(br):
     ok(bool(t) and "these dates" in t and bool(m) and n0 - E(SUG) == int(m.group(1)), "R5-12 classic, dates chosen: '%s' confirms %d" % (t, n0 - E(SUG)))
     ctx.close()
 
+# 10. the fifth review of fb6803ec1 (layout M1, regression M2; the low ones)
+FOCUS1 = "() => { const e = document.querySelector('#app tr[data-rid=r1] [data-bled]'); e.scrollIntoView({block: 'center', inline: 'nearest'}); e.focus(); }"
+SORTH = r"""(k) => { const th = document.querySelector('#app table.bk-table > thead th[data-k=' + k + ']'); if (!th) return null; const a = th.querySelector('.lt-ar'), b = th.querySelector('.lt-sort'), f = th.querySelector('.colf');
+  const ar = a.getBoundingClientRect(), t = th.getBoundingClientRect(), fr = f ? f.getBoundingClientRect() : null, br = b.getBoundingClientRect(), cs = getComputedStyle(a);
+  const seen = !!a.textContent && ar.width >= 4 && cs.visibility !== 'hidden' && cs.display !== 'none' && ar.left >= t.left - 1 && ar.right <= t.right + 1 && (!fr || ar.right <= fr.left + 1 || ar.left >= fr.right - 1);
+  return {arrow: a.textContent, seen, at: Math.round(ar.left) + '..' + Math.round(ar.right), th: Math.round(t.left) + '..' + Math.round(t.right), funnel: fr ? Math.round(fr.left) + '..' + Math.round(fr.right) : '-',
+    btn: Math.round(br.width), fw: fr ? Math.round(fr.width) : 0, tw: Math.round(t.width), sort: th.getAttribute('aria-sort')}; }"""
+def check_review6(br):
+    # M1 / M2: the New-ledger hint shows at least about 60 px of the suggested name (what can really be seen of it), in every
+    # compact or sideways-scrolling table: small windows, the menu open, a Ledger kept wide from a wider window; and never
+    # over the frozen columns
+    wide = {"led": 518, "vt": 392, "_last": "led", "_": 1}
+    for w, nlw, menu, tag in ((768, None, 0, "nothing kept"), (820, None, 0, "nothing kept"), (1000, None, 1, "menu open"), (1000, {"led": 300, "_": 1, "_last": "led"}, 0, "Ledger kept at 300"),
+                              (1000, {"led": 420, "_": 1, "_last": "led"}, 0, "Ledger kept at 420"), (768, {"led": 420, "_": 1, "_last": "led"}, 0, "Ledger kept at 420"),
+                              (1000, wide, 1, "Ledger kept at 518, menu open"), (1100, wide, 1, "Ledger kept at 518, menu open"), (1000, wide, 0, "Ledger kept at 518"),
+                              (1000, None, 0, "nothing kept"), (1100, None, 0, "nothing kept"), (1500, None, 0, "nothing kept")):
+        ctx, pg = nl_page(br, w, 800, nlw=nlw, setup=SETUP); E = pg.evaluate
+        if menu: pg.click(".side-fold"); pg.wait_for_timeout(700)
+        E(FOCUS1); pg.wait_for_timeout(300); E("() => acClose()"); pg.wait_for_timeout(200)
+        h = E(HINT)
+        ok(isinstance(h, dict) and h["needs"] > 0 and h["shown"] >= min(60, h["needs"] - 1) and h["left"] >= h["frz"] - 1,
+           "R6-1 %d, %s: at least 60 px of the suggested name can be seen, the hint not over the frozen columns (%s)" % (w, tag, h))
+        if w in (768, 820) and nlw is None: shot(pg, "r6-hint-%d" % w)
+        ctx.close()
+    # L2: the line's details open: the hint never over the frozen columns, and over Particulars only when the room after
+    # it is too small for the name
+    for w in (1100, 1500):
+        ctx, pg = nl_page(br, w, 800, setup=SETUP); E = pg.evaluate
+        E("() => { const b = B(); b.drawer = 'r4'; render(); }"); pg.wait_for_timeout(800)
+        E(FOCUS1); pg.wait_for_timeout(300); E("() => acClose()"); pg.wait_for_timeout(200)
+        h = E(HINT)
+        pt = E("() => { const p = document.querySelector('#app tr[data-rid=r1] td.pt'), l = document.querySelector('#app tr[data-rid=r1] td.lg'); return [Math.round(p.getBoundingClientRect().right), Math.round(l.getBoundingClientRect().left - p.getBoundingClientRect().right)]; }")
+        ok(isinstance(h, dict) and h["left"] >= h["frz"] - 1 and (h["left"] >= pt[0] - 1 or pt[1] < 160) and h["shown"] >= min(60, h["needs"] - 1),
+           "R6-2 %d, the line's details open: the hint after the frozen columns, over Particulars only when short of room (%s; Particulars ends %d, %d px after it)" % (w, h, pt[0], pt[1]))
+        ctx.close()
+    # L1 / L9: the compact table sorted by Type or Status: the arrow seen (not under the funnel); Status's sort button the
+    # whole heading but its funnel
+    ctx, pg = nl_page(br, 1000, 800, setup=SETUP); E = pg.evaluate
+    for k in ("vt", "st"):
+        pg.click('#app table.bk-table > thead th[data-k="%s"] .lt-sort' % k); pg.wait_for_timeout(400)
+        a = E(SORTH, k)
+        ok(a and a["sort"] in ("ascending", "descending") and a["seen"] and a["btn"] + a["fw"] >= a["tw"] - 8,
+           "R6-3 1000 compact, sorted by %s: the arrow can be seen and the sort button takes the heading but its funnel (%s)" % (k, a))
+    ctx.close()
+    # L7: a drag on a column with a compact width (Date, Type) in the compact table: once let go, its heading drawn as the page
+    # draws it (as a fresh page with the same widths kept), Particulars never under its 120 px
+    WK = "(k) => Math.round(document.querySelector('#app thead th[data-k=\"' + k + '\"]').getBoundingClientRect().width)"
+    for k in ("date", "vt"):
+        ctx, pg = nl_page(br, 1000, 800, setup=SETUP); E = pg.evaluate
+        kept = drag(pg, k, 60, "bank:nl"); pg.wait_for_timeout(300)
+        c1 = E(COLS); k1 = E(WK, k)
+        ctx.close()
+        ctx, pg = nl_page(br, 1000, 800, nlw=kept, setup=SETUP); E = pg.evaluate
+        c2 = E(COLS); k2 = E(WK, k)
+        ok(bool(kept) and c1["pt"] >= 120 and abs(k1 - k2) <= 2 and abs(c1["pt"] - c2["pt"]) <= 2, "R6-4 1000 compact, %s dragged: drawn as a fresh page draws it (%s %d / %d, Particulars %d / %d; kept %s)" % (k, k, k1, k2, c1["pt"], c2["pt"], kept))
+        ctx.close()
+    # L3 / L4 / L8: a press on the header Confirm that never became a click, then an unrelated ledger change, then Confirm by
+    # the keys: its Undo undoes the Confirm only, the other change stays
+    SETR = SETUP.replace("render(); }", "S.bank.ledgers.list.push({name: 'Staff Welfare', group: 'Indirect Expenses'}); render(); }")
+    ctx, pg = nl_page(br, 1500, 940, setup=SETR); E = pg.evaluate
+    E("() => { const b = document.querySelector('[data-nl-confirm-all]'); b.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0, pointerType: 'mouse'})); b.dispatchEvent(new PointerEvent('pointercancel', {bubbles: true, pointerType: 'mouse'})); }")
+    pg.wait_for_timeout(200)
+    E("() => { bankSetLedger('r1', 'Staff Welfare'); render(); }"); pg.wait_for_timeout(1300)
+    mid = E("() => B().rows.find((x) => x.id === 'r1').ledger")
+    pg.focus("[data-nl-confirm-all]"); pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
+    chained = E("() => !!(B().undo && B().undo.prev)")
+    pg.click(".bs-bankbar .bk-snack button:has-text('Undo')"); pg.wait_for_timeout(500)
+    after = E("() => B().rows.find((x) => x.id === 'r1').ledger")
+    ok(mid == "Staff Welfare" and not chained and after == "Staff Welfare", "R6-5: a press that never became a click, a later change, then Confirm by the keys: Undo leaves the other change (chained %s; r1 %s -> %s)" % (chained, mid, after))
+    ctx.close()
+    # A5: the classic look, dates and a column filter on: the bar says 'matching', and confirms that many
+    ctx, pg = classic_page(br, 1500, 940); E = pg.evaluate
+    E("() => { const b = B(); b.from = '2026-10-01'; b.to = '2026-10-20'; b.f = Object.assign({}, b.f || {}, {min: 4000}); render(); }"); pg.wait_for_timeout(500)
+    t = E("() => { const e = [...document.querySelectorAll('.bs-bankbar button')].find((x) => /^Confirm/.test(x.textContent)); return e ? e.textContent : null; }")
+    n0 = E(SUG); m = re.search(r"(\d+)", t or "")
+    if t: pg.locator(".bs-bankbar button", has_text="Confirm").first.click(); pg.wait_for_timeout(500)
+    ok(bool(t) and "matching" in t and "dates" not in t and bool(m) and n0 - E(SUG) == int(m.group(1)), "R6-6 classic, dates and an amount filter: '%s' confirms %d" % (t, n0 - E(SUG)))
+    # L10: the classic look's voucher-type list has no new tooltip
+    vt = E("() => { const s = document.querySelector('#app select.bs-vt'); return s ? s.getAttribute('title') : 'none'; }")
+    ok(vt is None, "R6-7 classic: the voucher type's list has no title of the new look's (%s)" % vt)
+    ctx.close()
+    # A6: Undo of Confirm puts splits and tdsLedger back exactly (none stays none)
+    ctx, pg = nl_page(br, 1500, 940, setup=SETUP); E = pg.evaluate
+    q = "() => JSON.stringify(B().rows.filter((r) => r.state === 'suggested' || r.userSet).map((r) => [r.id, 'splits' in r ? (r.splits === undefined ? 'u' : r.splits) : '-', 'tdsLedger' in r ? (r.tdsLedger === undefined ? 'u' : r.tdsLedger) : '-']))"
+    ids = E("() => B().rows.filter((r) => r.state === 'suggested').map((r) => r.id)")
+    d0 = E("(ids) => JSON.stringify(ids.map((id) => { const r = B().rows.find((x) => x.id === id); return [id, r.splits === undefined ? 'u' : r.splits, r.tdsLedger === undefined ? 'u' : r.tdsLedger]; }))", ids)
+    pg.click("[data-nl-confirm-all]"); pg.wait_for_timeout(500)
+    pg.click(".bs-bankbar .bk-snack button:has-text('Undo')"); pg.wait_for_timeout(500)
+    d1 = E("(ids) => JSON.stringify(ids.map((id) => { const r = B().rows.find((x) => x.id === id); return [id, r.splits === undefined ? 'u' : r.splits, r.tdsLedger === undefined ? 'u' : r.tdsLedger]; }))", ids)
+    ok(bool(ids) and d1 == d0, "R6-8: Undo of Confirm puts splits / tdsLedger back as they were (%s -> %s)" % (d0[:80], d1[:80]))
+    ctx.close()
+
 def shot(pg, name):
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, name + ".png"))
 
@@ -671,6 +774,8 @@ with sync_playwright() as p:
     br = p.chromium.launch()
     if os.environ.get("NLS_ONLY") == "4":   # the third review's checks alone
         check_review4(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
+    if os.environ.get("NLS_ONLY") == "6":   # the fifth review's checks alone
+        check_review6(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
     if os.environ.get("NLS_ONLY") == "5":   # the fourth review's checks alone
         check_review5(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
     for (w, h) in ((1500, 940), (1440, 900), (1366, 768)):
@@ -703,6 +808,7 @@ with sync_playwright() as p:
     check_review3(br)
     check_review4(br)
     check_review5(br)
+    check_review6(br)
     # the classic look as before: with widths kept the table is as wide as they add up (sideways scroll in its box)
     c2, p2 = start(br, 1366, 768, False, colw={"pick": 30, "date": 114, "narr": 600, "wd": 100, "dep": 100, "bal": 104, "st": 102, "led": 200, "vt": 92, "ac": 104})
     wr = p2.evaluate(WRAP)

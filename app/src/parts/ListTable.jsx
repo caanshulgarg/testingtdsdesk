@@ -161,7 +161,7 @@ function startFitResize(ev, name, k, fit) {
   ev.preventDefault(); ev.stopPropagation();
   const th = ev.currentTarget.closest("th");
   if (!th) return;
-  const x0 = ev.clientX, w0 = Math.round(th.getBoundingClientRect().width);
+  const x0 = ev.clientX, w0 = Math.round(th.getBoundingClientRect().width), thS0 = th.style.width;
   // the room it can take: every other column's width above its floor, Particulars' above its own (what the person sees while
   // dragging is what stays)
   const table = th.closest("table"), boxW = table && table.parentElement ? table.parentElement.clientWidth : 0;
@@ -184,7 +184,8 @@ function startFitResize(ev, name, k, fit) {
     window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
     document.documentElement.classList.remove("lt-resizing");
     // the widths as the page last drew them, so its next drawing sets every one it changes
-    others.forEach(([h, , , s0]) => { h.style.width = s0; });
+    // (fifth review L7) the one dragged too: in the compact table its kept width is not drawn, so the drawing would leave the drag's
+    others.forEach(([h, , , s0]) => { h.style.width = s0; }); th.style.width = thS0;
     if (moved) { const kept = { ...fitKept(name, fit) }; delete kept[fit.flex]; kept[k] = nw; kept._ = 1; kept._last = k; keepWidths(fit.key, kept); render(); }
   };
   document.documentElement.classList.add("lt-resizing");
