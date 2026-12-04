@@ -130,14 +130,14 @@ with sync_playwright() as p:
     # next-fix-no-names: the computer by its label, the login as yours / another login, no data folder (it can hold a login)
     ok(r["words"] == "Computer 1 · your login · ZZ CO", "2. the confirm step names computer · Windows user · company, by labels (%s)" % r["words"])
     ok(r["options"] is not None and BM not in r["options"] and set(r["options"]) == {BA, BR}, "3. the owner's picker offers the bridges that may post, never meena's (changes only) (%s)" % r["options"])
-    ok(r.get("after", "").startswith("Computer 2 · Windows login ") and "ravi" not in r.get("after", "") and r.get("after", "").endswith(" · ZZ CO") and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
+    ok(r.get("after", "").startswith("Computer 1 · Windows login ") and "ravi" not in r.get("after", "") and r.get("after", "").endswith(" · ZZ CO") and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
     ok(r["posted"] is True and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "2. the posting is queued for ravi's bridge, named with its computer (%s %s %s)" % (r["enq"], r.get("dev"), r.get("err", "")))
     # as Ravi (staff, linked to his own bridge): his bridge named, no picker, queued for it
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", RAVI)
     ok(pg.locator("#app [data-changes-only-switch]").count() == 0 and pg.locator("#app [data-member-link-pick]").count() == 0 and pg.locator("#app [data-member-link-self]").count() == 0
        and "Changes only: never posts" in txt('#app [data-computer="%s"]' % DM), "1. staff see the states, no switch, no linking of others (Ravi is linked to his own already)")
     r = E(CONFIRM, [None])
-    ok(r["words"] == "Computer 2 · your login · ZZ CO" and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
+    ok(r["words"] == "Computer 1 · your login · ZZ CO" and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
     # as Meena (staff, linked to her changes-only bridge): never offered it; the computer's main bridge as before (no target)
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", MEENA)
     r = E(CONFIRM, [None])
@@ -154,7 +154,7 @@ with sync_playwright() as p:
     ok(c and c[-1][1] == {"p_user": RAVI, "p_device": DR, "p_bridge": BR}, "#4. he links himself, no owner needed (%s)" % c)
     tally_page([], [], "staff", RAVI)
     r = E(CONFIRM, [None])
-    ok(r["words"] == "Computer 2 · your login · ZZ CO" and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(r["words"] == "Computer 1 · your login · ZZ CO" and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # the owner, not linked: his own bridge too (not the company's computer by chance)
     tally_page([], [], "owner", OWNER)
     r = E(CONFIRM, [None])
@@ -226,7 +226,7 @@ with sync_playwright() as p:
                   "info": {"idRefused": {"bridge": BA, "words": W, "at": "ago:0.2"}}})
     BAL = [{"id": 7, "bridge_id": BA, "device_id": "d0000000-0000-4000-8000-0000000000a9", "tried_computer": "NW144", "tried_user": "durgesh", "words": W, "at": "ago:0.2", "last_at": "ago:0.2", "read_at": None}]
     tally_page([], [], "owner", OWNER, BAL, devs2)
-    ok(W in txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]'), "4. the refused computer key's own line shows FinCom's words (%s)" % txt('#app [data-id-refused]')[:160])
+    ok("cannot use bridge" in txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]') and "durgesh" not in txt('#app [data-id-refused]') and "NW144" not in txt('#app [data-id-refused]'), "4. the refused computer key's own line says FinCom's words, made again with the owning key's label (next-fix-no-names) (%s)" % txt('#app [data-id-refused]')[:160])
     pg.click('#app [data-computer="%s"] [data-release-identity="%s"]' % (DA, BA)); pg.wait_for_timeout(300)
     pg.fill("#releaseWhy", "durgesh copied the settings"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
     c = [x for x in E("window.__calls") if x[0] == "tally_bridge_reset"]
