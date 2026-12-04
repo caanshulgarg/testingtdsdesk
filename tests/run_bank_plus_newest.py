@@ -218,6 +218,14 @@ with sync_playwright() as p:
             ok(a["t13"] == {"debit": 0, "credit": 125000, "state": "sent", "ledger": "Fake Landlord"}, "the line already in Tally is not changed (%s)" % a["t13"])
             ok(a["held"] == ["s1-12"] and a["stBad"] == 1, "only it is still held (%s)" % a["held"])
             ok(any("already in Tally" in t and "left as it is" in t and "check it in Tally" in t for t in a["toasts"]), "and the words say so: %s" % a["toasts"])
+    print("3c. a day that returns to the same balance")
+    rc = E("""() => { const L = (d, c, b, id) => ({id, fp: id, date: "2026-11-07", debit: d, credit: c, balance: b, narr: "UPI/SAMPLE " + id, state: "attention"});
+      // 1,000: +500, -500, +500, -500, +200; the old reading left out the first -500
+      const truth = [L(0, 500, 1500, "t1"), L(500, 0, 1000, "t2"), L(0, 500, 1500, "t3"), L(500, 0, 1000, "t4"), L(0, 200, 1200, "t5")];
+      const stored = [truth[0], truth[2], truth[3], truth[4]].map(r => Object.assign({}, r)); checkBalances(stored, {opening: 1000});
+      const m = bankReconcile(stored, truth.map(r => Object.assign({}, r, {id: undefined, fp: undefined})), "a1", {}, 1000);
+      return {n: m.rows.length, added: m.added.map(r => [r.debit, r.balance]), at: m.rows.map(r => r.balance), fix: m.fix.length}; }""")
+    ok(rc == {"n": 5, "added": [[500, 1000]], "at": [1500, 1000, 1500, 1000, 1200], "fix": 0}, "the line left out is put back in its place, no line twice (%s)" % rc)
     print("4. the file not on this computer")
     E(HOOK); E(SETUP, [TRUTH, OPENING, CLOSING, False]); pg.wait_for_timeout(400)
     E("() => { delete S.files['st:s1']; fixBreaks(null); }"); pg.wait_for_timeout(800)

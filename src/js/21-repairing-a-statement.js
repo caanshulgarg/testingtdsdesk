@@ -77,9 +77,16 @@ function bankReconcile(rows, found, accId, keys, opening){
   const F = found.filter(c => c && c.date && c.balance != null && (c.debit || c.credit)).map(c => Object.assign({}, c));
   if (F.length > 1 && F[0].date > F[F.length - 1].date) F.reverse();
   checkBalances(F, {});
-  const at = new Array(F.length).fill(-1), used = new Set();
-  let j0 = 0;
-  F.forEach((c, k) => { for (let j = j0; j < rows.length && rows[j].date <= c.date; j++) if (!used.has(j) && rows[j].date === c.date && near(rows[j].balance, c.balance)){ at[k] = j; used.add(j); j0 = j + 1; break; } });
+  // matched day by day, in order (the longest run of lines alike: a day's lines can return to the same balance, so a
+  // line is never matched to a later one of that balance past the lines between), a line of the same amount too first
+  const at = new Array(F.length).fill(-1), byDay = (list) => { const o = {}; list.forEach((x, i) => (o[x.date] = o[x.date] || []).push(i)); return o; };
+  const fd = byDay(F), sd = byDay(rows);
+  Object.keys(fd).forEach(d => {
+    const A = fd[d], Z = sd[d] || [], n = A.length, m = Z.length, W = m + 1, dp = new Float64Array((n + 1) * W);
+    const sc = (i, j) => { const c = F[A[i]], r = rows[Z[j]]; return !near(r.balance, c.balance) ? 0 : near(r.debit, c.debit) && near(r.credit, c.credit) ? 2 : 1; };
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--){ const q = sc(i, j); dp[i * W + j] = Math.max(dp[(i + 1) * W + j], dp[i * W + j + 1], q ? q + dp[(i + 1) * W + j + 1] : 0); }
+    for (let i = 0, j = 0; i < n && j < m;){ const q = sc(i, j); if (q && dp[i * W + j] === q + dp[(i + 1) * W + j + 1]){ at[A[i]] = Z[j]; i++; j++; } else if (dp[(i + 1) * W + j] >= dp[i * W + j + 1]) i++; else j++; }
+  });
   // the line read again fits: after the one read before it (for the first, the statement's line before its match)
   const fits = k => k ? F[k].balOk === true : at[0] >= 0 && near(r2(num(at[0] ? rows[at[0] - 1].balance : opening) - F[0].debit + F[0].credit), F[0].balance);
   const fix = [], ins = {}, have = new Set(rows.map(r => r.fp || fpOf(r)));
