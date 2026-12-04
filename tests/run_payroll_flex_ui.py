@@ -385,6 +385,11 @@ def now_flow(br, w, kind, nl):
         pg.evaluate("(s) => { window.__now.entries['202610'].state = s; S.view = 'company'; S.tab = 'books'; S.booksTab = 'payroll'; render(); return true; }", stt); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
         if pg.locator("[data-kept-open='202610']").count(): pg.click("[data-kept-open='202610']"); settle(pg, 500)
         said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
+        if stt == "approved":
+            # (next-fix-payroll-clear, review 5 low) approved: said once, on the line at the top ("Approved on ..."), not again on a card
+            top = pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else ""
+            ok(top.startswith("Approved") and pg.locator("[data-make-now-card]").count() == 0 and pg.locator("[data-now-open]").count() == 0, kind + " 12. already approved: said once, on the line (no card, no Open it): " + top[:160])
+            continue
         ok(words in said and pg.locator("[data-now-open]").count() == 0 and "Approve it" not in said, kind + " 12. already " + stt + ": said, no Open it to a list without it: " + said[:160])
     ctx.close()
     # the running month, and Tally Payroll
@@ -419,7 +424,8 @@ def now_flow(br, w, kind, nl):
     ok(mk.count() == 1 and "Make the Tally Payroll entry now" in mk.inner_text() and "First update FinCom Bridge" in pg.inner_text("[data-make-now-card]"), kind + " 12. Tally Payroll: Make the Tally Payroll entry now (the bridge here too old: offered, saying to update it first)")
     if mk.count(): mk.click(); pg.wait_for_selector("[data-now-said]", timeout=10000); settle(pg, 800)
     said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
-    ok("Made" in said and "Approve" in said and pg.locator("[data-no-entry]").count() == 0, kind + " 12. Tally Payroll made: Approve it on this page (the entry read again)")
+    # (review 5) the bridge here too old: no Approve on the page yet, so the bridge first, then approve
+    ok("Made" in said and "Update FinCom Bridge (below), then approve it here." in said and pg.locator("[data-no-entry]").count() == 0, kind + " 12. Tally Payroll made, the bridge too old: update it, then approve it here (the entry read again): " + said[:160])
     shot(pg, "17-tally-made-now", kind)
     ok(pg.evaluate("() => window.__pr.posts") == 0, kind + " 12. nothing posted to Tally by making it")
     if w < 600: ok(noside(pg), kind + " 12. no sideways scroll")

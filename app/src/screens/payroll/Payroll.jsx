@@ -661,8 +661,9 @@ export default function PayrollPage() {
       {!rows && !manual && !kept0.length && <><p className="pr-line pr-empty" data-pr-empty="">No salaries saved for this client yet.</p>
         <p className="pr-line pr-empty pr-what" data-pr-what="">FinCom takes the month’s salary from your sheet, checks it adds up and posts it to Tally. It does not work out PF, ESI, PT or TDS, make payslips or pay salaries.</p></>}
       <label className={"btn small pr-file" + (step === 1 && !manual && !action ? " primary" : "")}><Upload width={14} height={14} aria-hidden="true" />Upload salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
-      {/* (review 5 low) a sheet that does not add up: corrected here, starting from its rows */}
-      {!manual && <button type="button" className="btn small" onClick={() => guard(month || ym, () => { if (rows && !kept) { if (typed(drafts[month])) stashNow(); openManual(month, rows); } else openManual(month || ym); })} data-manual="">{rows && !kept && !chk.ok ? "Correct them here" : "Type in salaries"}</button>}
+      {/* (review 5 low) a sheet that does not add up: corrected here, starting from its rows; a sheet not saved is kept for its
+          month either way (shown again there) */}
+      {!manual && <button type="button" className="btn small" onClick={() => guard(month || ym, () => { stashNow(); if (rows && !kept && !chk.ok) openManual(month, rows); else openManual(month || ym); })} data-manual="">{rows && !kept && !chk.ok ? "Correct them here" : "Type in salaries"}</button>}
       {!manual && <label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={((leave && leave.to) || month || ym).slice(0, 4) + "-" + ((leave && leave.to) || month || ym).slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label>}
       {layouts > 0 && <span className="note">FinCom remembers {layouts} sheet layout{layouts === 1 ? "" : "s"}</span>}
     </section>}
