@@ -118,8 +118,11 @@ const BookSync = {
     clearTimeout(s.timer);
     s.timer = setTimeout(() => this.push(cid), this.wait);
   },
+  // (review 4) the open client's books still being opened (the bare placeholder): nothing is sent until they are open
+  opening(cid){ return !!(S.books && S.books.cid === cid && typeof booksPlaceholder === "function" && booksPlaceholder(S.books)); },
   async push(cid){
     if (!this.on()) return;
+    if (this.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return; }
     const s = this.of(cid);
     if (s.busy){ s.again = true; return; }
     if (s.readonly) return;

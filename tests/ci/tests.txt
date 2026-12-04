@@ -741,3 +741,6 @@ run_migration227.py                   120
 run_masters_bar.py                    600  TDSDESK_SITE=../app/dist-test
 # a client "Open" in the Tally page only when open in the Tally of the login this browser is on (03-Dec-2026, the owner)
 run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
+# a client's books never saved while they are still opening (next-fix-books-opening, 04-Dec-2026): Payroll, ITR, saveBooks,
+# a live item and the sync wait for the books read from this browser's store
+run_books_opening.py                  300  TDSDESK_SITE=../app/dist-test

@@ -37,6 +37,8 @@ const saveCo = (co) => { try { Store.saveCompany(co); } catch (e) { /* kept on t
 const nowYm = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7).replace("-", "");
 const curYm = () => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCMonth(d.getUTCMonth() - 1); return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, "0"); };
 const books = () => (typeof S === "object" && S.books) || {};
+// (next-fix-books-opening) the books a save may go into: this client's, fully open (never the placeholder put up while they open)
+const openFor = (cid) => { const b = books(); return !!(b && b.cid === cid && !b.loading); };
 const payData = () => { try { return typeof Payroll === "object" ? Payroll.data() : {}; } catch (e) { return {}; } };
 // FinCom's AI for a new layout: the firm's assistant (registers.js SheetAI.map, "sheet_map"), loaded when first needed
 const ai = async (req) => {
@@ -129,7 +131,7 @@ function Employees({ rows, chk }) {
 // (the owner, 23-Nov-2026) what happens to a month once kept: Daily Check makes its entry at night, after the month ends
 const nextWords = (ym, method) => ym > curYm() ? "Kept. Daily Check makes its " + (method === "tally" ? "Tally Payroll entry" : "journal") + " after " + PS.monLabel(ym) + " ends."
   : method === "tally" ? "Kept. Tonight’s Daily Check checks it; then Approve it here." : "Kept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.";
-function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped }) {
+function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening }) {
   const ym = chk.months[0] || "", left = PS.skippedWords(skipped);
   return <section className="pr-card" data-step="read" data-how={how}>
     <div className="pr-title">{how === "rule" ? <ScrollText width={15} height={15} aria-hidden="true" /> : <Check width={15} height={15} aria-hidden="true" />}
@@ -140,8 +142,8 @@ function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped }) 
     {left && <p className="pr-line note" data-left-out="">{left}</p>}
     <More label="Employees" id="employees"><Employees rows={rows} chk={chk} />
       {chk.tot.pfEr || chk.tot.esiEr ? <p className="note">Employer’s PF {rs(chk.tot.pfEr)} and ESI {rs(chk.tot.esiEr)}: not in the employee’s pay.</p> : null}</More>
-    {onKeep && <div className="pr-acts"><button type="button" className={"btn small" + (kept ? "" : " primary")} disabled={!chk.ok || kept} onClick={onKeep} data-keep="">{kept ? "Kept with the books" : "Keep with the books"}</button>
-      {!kept && <span className="note" data-not-kept="">Not kept yet: press Keep with the books to save it.</span>}</div>}
+    {onKeep && <div className="pr-acts"><button type="button" className={"btn small" + (kept ? "" : " primary")} disabled={!chk.ok || kept || !!opening} onClick={onKeep} data-keep="">{kept ? "Kept with the books" : "Keep with the books"}</button>
+      {!kept && (opening ? <span className="note" data-opening="" role="status">{opening}</span> : <span className="note" data-not-kept="">Not kept yet: press Keep with the books to save it.</span>)}</div>}
     {kept && chk.ok && !made && <p className="pr-line note" data-next="">{nextWords(ym, method)}</p>}
   </section>;
 }
@@ -388,12 +390,17 @@ export default function PayrollPage() {
   const was = rows && !kept ? PS.replacing(books().salary, rows) : { n: 0 };
   // (review) the month's entry already made or approved: the confirm says so (looked up as it is asked; Replace waits for it)
   const keep = async () => {
+    // (next-fix-books-opening) only into this client's books once fully open (the placeholder while they open would be written over them)
+    if (!openFor(co.id)) { say("The books are still opening. Try again in a moment."); return; }
     if (was.n && !sure) {
       setSure(true); setSureMade(cloudOn() ? undefined : null);
       if (cloudOn()) madeOf(co.id, month).then((x) => setSureMade(x && x.state !== "rejected" ? x : null), () => setSureMade(null));
       return;
     }
-    const b = books(); b.salary = PS.mergeSalary(b.salary, rows); try { await saveBooks(); } catch (e) { /* kept here */ } setKept(true); setSure(false); setSaved(Date.now()); if (st && st.how === "manual") putDraft(month, null); say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " kept for " + PS.monLabel(month) + ".");
+    const b = books(), before = b.salary; b.salary = PS.mergeSalary(b.salary, rows);
+    let r = null; try { r = await saveBooks(null, b); } catch (e) { /* kept here */ }
+    if (r && r.ok === false) { b.salary = before; return; }   // (saveBooks said why)
+    setKept(true); setSure(false); setSaved(Date.now()); if (st && st.how === "manual") putDraft(month, null); say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " kept for " + PS.monLabel(month) + ".");
   };
   // by hand: a draft per month (review B1), so nothing typed is lost and nothing is asked: the month's own draft typed so
   // far, else the rows given (Change by hand on a month kept, from a sheet too), else the month's rows typed in and kept
@@ -426,6 +433,7 @@ export default function PayrollPage() {
     if (st && st.step === "read" && st.rule && st.grid && !(st.rule.map || {}).month && !(st.rule.map || {}).date) setSt(Object.assign({}, st, PS.apply(st.rule, st.grid, st.hi, { month: m })));
   };
   const once = month && (co.payrollJournal || {})[month];
+  const opening = openFor(co.id) ? "" : books().cid === co.id && books().openFailed ? "These books could not be opened on this page: " + books().openFailed + ". Reload FinCom to try again." : "Opening " + (co.name || "the client") + "’s books…";
   const toggleOnce = () => { co.payrollJournal = Object.assign({}, co.payrollJournal); if (once) delete co.payrollJournal[month]; else co.payrollJournal[month] = { by: who(), at: new Date().toISOString() }; saveCo(co); kick((x) => x + 1); };
   return <div className="pr" data-payroll="">
     <Method co={co} onChange={() => kick((x) => x + 1)} />
@@ -438,9 +446,9 @@ export default function PayrollPage() {
     {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} />)}
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
-    {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} />}
+    {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
     {rows && kept && chk.ok && method && month && cloudOn() && canWrite() && <MakeNow co={co} ym={month} tally={method === "tally" && !once} saved={saved} onState={(m, fresh) => { setMade(m); if (fresh) setTick((x) => x + 1); }} />}
-    {rows && sure && was.n > 0 && <p className="pr-line pr-warn" data-replace-warn="">{PS.monLabel(was.months[0] || month)} already has {was.n} employee{was.n === 1 ? "" : "s"} kept with the books{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}. Keeping this sheet replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""} <button type="button" className="btn small" disabled={sureMade === undefined} onClick={keep} data-keep-sure="">Replace them</button> <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></p>}
+    {rows && sure && was.n > 0 && <p className="pr-line pr-warn" data-replace-warn="">{PS.monLabel(was.months[0] || month)} already has {was.n} employee{was.n === 1 ? "" : "s"} kept with the books{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}. Keeping this sheet replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""} <button type="button" className="btn small" disabled={sureMade === undefined || !!opening} onClick={keep} data-keep-sure="">Replace them</button>{opening && <span className="note" data-opening="" role="status"> {opening}</span>} <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></p>}
     {rows && chk.ok && (method === "tally" && !once ? <TallyPreview co={co} rows={rows} ledgers={led} onJournal={toggleOnce} kept={kept} tick={tick} onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />
       : <JournalPreview co={co} rows={rows} ledgers={led} asOnce={method === "tally" && !!once} />)}
     {rows && chk.ok && method === "tally" && once && owner() && <p className="pr-line"><button type="button" className="linkbtn" onClick={toggleOnce}>Post as Tally Payroll instead</button></p>}

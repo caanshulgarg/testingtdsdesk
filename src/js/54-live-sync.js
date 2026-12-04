@@ -179,6 +179,16 @@ Object.assign(BookItems, {
     return use.length;
   },
   async into(cid, use){
+    // (next-fix-books-opening) the open client's books still opening (the bare placeholder, src/js/18): an item put into it
+    // was saved over the client's store and lost from the books read. Held, and put into the books once they are open (or
+    // into the store, another client opened meanwhile); not waited on here, as the opening itself may wait for this queue
+    // (Prefetch.rush)
+    if (BookSync.opening(cid)){
+      const h = this.heldIn || (this.heldIn = {}), first = !h[cid];
+      h[cid] = (h[cid] || []).concat(use);
+      if (first){ const wait = () => { if (BookSync.opening(cid) && !S.books.openFailed) return void setTimeout(wait, 100); const u = h[cid]; delete h[cid]; if (!BookSync.opening(cid)) this.queue(cid, () => this.into(cid, u)).catch(() => {}); }; setTimeout(wait, 100); }
+      return;
+    }
     if (S.books && S.books.cid === cid){
       const keys = this.put(S.books, use);
       if (keys.indexOf("map") >= 0 || keys.indexOf("ledInfo") >= 0){ S.books.mapV = (S.books.mapV || 0) + 1; S.books.reco = null; try { if ((S.books.vouchers || []).length) LedMaster.refresh(S.books); } catch (e){} }
@@ -212,6 +222,8 @@ Object.assign(BookItems, {
   },
   push(cid){ return this.queue(cid, () => this.pushNow(cid)); },
   async pushNow(cid){
+    // (review 4) never from books still being opened (the bare placeholder): again once they are open
+    if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     const s = await this.state(cid);
     if (BookSync.of(cid).readonly) return 0;
     // next-speed-pages (11-Nov-2026): the open client's work part as text first; the same text as at the end of the last
