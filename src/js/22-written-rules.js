@@ -394,7 +394,7 @@ async function uploadStatements(files, force, opts){
   b.busy = "Reading\u2026"; on.add(b.cid);
   try {
   // every file ends with one plain answer that stays (src/js/96-bank-upload-say.js, loaded with BankOverlap)
-  if (typeof bankOv === "function") await bankOv().catch(() => {}); if (typeof bankSayStart === "function") bankSayStart(b, files, force, opts && opts.cont);
+  if (typeof bankOv === "function") await bankOv().catch(() => {}); if (typeof bankSayStart === "function") bankSayStart(b, files, force, opts && opts.cont, opts && opts.pw);
   const co = CO(b.cid);
   // statements this browser lost come back first (bankHeal), so a file already here is opened, never read again
   if (await bankHeal(b.cid, b.stmts, b.keys).catch(() => false)){ const [s1, k1] = await Promise.all([BankDB.get("stmts:" + b.cid), BankDB.get("keys:" + b.cid)]); b.stmts = s1 || b.stmts; b.keys = k1 || b.keys; }
@@ -419,7 +419,8 @@ async function uploadStatements(files, force, opts){
       const last4 = meta.acct ? meta.acct.replace(/\D/g, "").slice(-4) : "";
       co.bankAccounts = co.bankAccounts || [];
       // an account whose number matches exactly first, a remembered alias only after it (review 4)
-      let acc = co.bankAccounts.find(a => bankAccIs(a, meta, last4, 1)) || co.bankAccounts.find(a => bankAccIs(a, meta, last4));
+      // (and never an alias when another client's account has this number: that client's card, review 5)
+      let acc = co.bankAccounts.find(a => bankAccIs(a, meta, last4, 1)) || (Object.values(S.companies).some(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4, 1))) ? null : co.bankAccounts.find(a => bankAccIs(a, meta, last4)));
       // review 19: a statement whose account number could not be read is the same account when it can only be that one
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){

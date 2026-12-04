@@ -157,6 +157,8 @@ function bankAliasIs(x, meta, last4){
   if (!bk(x.bank) || bk(x.bank) !== bk(meta.bank)) return false;
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", a = full(x.acct), b = full(meta.acct);
   if (a && b) return a === b;
+  // (a masked alias never for a statement that carries its full number: review 5, that number was another client's)
+  if (b) return false;
   return !!last4 && x.last4 === last4 && (!meta.ifsc || x.ifsc === meta.ifsc);
 }
 
