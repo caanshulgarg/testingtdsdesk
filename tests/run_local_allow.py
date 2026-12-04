@@ -26,6 +26,16 @@ local-network-access: denied). Run on the React build: TDSDESK_SITE=../app/dist-
    H3  Bridge.call /fvu /unpost /ledgers /readtest /cloudlink and the reading test: the browser's leave in plain words,
       with Show me how; M1 Allow with no box from the browser: the steps by hand, one look at a time; M2 the optional
       line says what will not work; L3 no browser-specific click path.
+ Review of round 1 (each written before its fix):
+   P   (1, 2, 6, 7) paired, or found here before, with the permission "prompt" on a public site (a pairing made before
+      Chrome 142): one test for "cannot reach" (FCOwn.cannotLook): the optional line with Show me how and Allow, never
+      "Bridge stopped" or the generic far line; the toast's Show me how opens the steps; L2 one action while Allow shows;
+      L3 the reading test runs when the bridge answers; L4 the Allow words say it is only for the Tally computer;
+   F3  first pairing with the browser not let in (#pair= link, Bridge.pair, the code box, a bridge whose /pair2 fails):
+      the browser's leave, never "FinCom Bridge is not running";
+   F4  Read ledgers from Tally, Read the year from Tally, the ledger names from Tally: the browser's leave;
+   F5  posting a client not linked through the cloud (ensureTallyCompany), paired or not: the browser's leave;
+   L1  a kept bridge: the top bar's icon says "Not connected on this computer", never "No Tally on this computer".
 Both looks, 1366 and 1500 wide. SHOTS=<dir> saves screenshots as <dir>/<SHOT_TAG>-<look>-<width>-<scene>.png."""
 import os, re, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -174,6 +184,7 @@ def run(br, look, width):
         ok(h[0] != "ready" and h[1] != "ok" and h[2] == "Tally not confirmed", "H1. the client's Tally sign is never 'Tally ready' (%s)" % h)
         ic = E("() => FCOwn.icon()")
         ok(ic["word"] != "Connected", "H1. the top bar's icon is not Connected (%s)" % ic)
+        ok(ic["word"] == "Not connected on this computer", "L1 (round 1). the icon never says 'No Tally on this computer' beside step 1's words (%s)" % ic)
         # L1: no "own" rank for posting, nothing changes which bridge is chosen
         own = E("() => { const b = globalThis.tallyOwnBridge(); return b ? b.how + ':' + b.id : ''; }")
         sv = E("() => { const r = tallyServe('" + ZCO + "'); return r ? [r.how, r.id, r.dev.id] : null; }")
@@ -203,6 +214,97 @@ def run(br, look, width):
       scene(devs, "denied", how)
       one(how)
       if how == "paired" and look == "new" and width == 1366: h3()
+
+    # ---- review of round 1
+    HOOK = "() => { window.__toasts = []; if (!window.__t1) { window.__t1 = window.toast; window.toast = function (m, o) { window.__toasts.push(String(m)); try { return window.__t1.apply(this, arguments); } catch (e) {} }; } }"
+    UNHOOK = "() => { if (window.__t1) { window.toast = window.__t1; window.__t1 = null; } }"
+    TOASTS = "() => (window.__toasts || []).slice()"
+    BAD = re.compile(r"not running|127\.0\.0\.1|Install FinCom Bridge|Tally is not connected|not open on any computer|Connect FinCom Bridge|Open a company in Tally first|Could not connect to the bridge", re.I)
+    def leave(name, m):
+        m = m if isinstance(m, str) else " | ".join(m)
+        ok(bool(re.search(r"may not reach FinCom Bridge yet", m)) and not BAD.search(m), "%s: the browser's leave, plainly (got: %s)" % (name, m[:260]))
+    def prompt_scene(how):
+        b = body()
+        o = E("() => { const o = FCOwn.state(); return [o.state, o.from || '', o.own ? o.own.how : '', String(o.far)]; }")
+        ok(o[0] == "ok" and o[3] == "blocked", "P %s. one test for 'cannot reach': far is 'blocked' for 'prompt' on a public site (%s)" % (how, o))
+        q = "#app [data-tsm-allow-opt]"
+        ok(n(q) == 1 and n(q + " [data-tsm-allow-how]") == 1, "P %s. the optional line with Show me how (%s)" % (how, txt(q)[:200]))
+        ok(n(q + " [data-tsm-allow-go]") == 1, "P %s. and Allow, which asks the browser (%d)" % (how, n(q + " [data-tsm-allow-go]")))
+        ok(n("#app [data-tsm-bridge-say=far]") == 0, "P %s. not the generic 'does not reach' line (%s)" % (how, txt("#app [data-tsm-bridge-say=far]")))
+        ok(len(SENT.findall(b)) <= 1, "P %s. the permission sentence at most once (%d)" % (how, len(SENT.findall(b))))
+        h = E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders'); const r = tallyHereNow(co); return [r.code, r.level, r.label]; }")
+        ok(h[0] == "ready" and "stopped" not in h[2].lower(), "P %s. the client's sign agrees with the page, never 'Bridge stopped' (%s)" % (how, h))
+        ok(dl_shown() == 0, "P %s. no Download (%d)" % (how, dl_shown()))
+        shot("p-" + how + "-prompt")
+        if n(q + " [data-tsm-allow-go]"):
+            LOOP["asked"].clear(); pg.click(q + " [data-tsm-allow-go]"); pg.wait_for_timeout(1200)
+            ok(any("/ping" in u for u in LOOP["asked"]), "P %s. Allow sent a request to 127.0.0.1 (the browser's own question) (%d)" % (how, len(LOOP["asked"])))
+        if how == "paired":
+            m = E("() => Bridge.call('/fvu', {}, 4000).then(() => ['answered', ''], (e) => [e && e.code, e && e.message])")
+            ok(m[0] == "bridge_blocked", "P paired. Bridge.call says the browser's leave (%s)" % m)
+        # the toast's Show me how opens steps (round 1: it opened none)
+        E("() => { S.view = 'home'; navHome('home'); }"); pg.wait_for_timeout(600)
+        E("() => { window.toast('Could not run the FVU: ' + Bridge.BLOCKED); }"); pg.wait_for_timeout(300)
+        acts = E("() => [...document.querySelectorAll('#toast [data-toast-act]')].map((e) => e.textContent)")
+        ok("Show me how" in acts, "P %s. the message has Show me how (%s)" % (how, acts))
+        if "Show me how" in acts:
+            pg.click("#toast [data-toast-act='Show me how']"); pg.wait_for_timeout(1500)
+            k = n("#app [data-tsm-allow-steps] li")
+            ok(k >= 3, "P %s. Show me how opens the steps, never a page with none (%d, hook=%s)" % (how, k, attr(G, "data-tsm-hook")))
+        if how == "paired" and look == "new" and width == 1366:
+            # L3: the bridge answers (Bridge.st ok) while the permission reads 'prompt': the reading test runs
+            r = E("""async () => { const st0 = Bridge.st, c0 = Bridge.call, seen = []; const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders');
+              Bridge.st = Object.assign({}, st0, {state: 'ok', tallyUp: true, error: '', open: [{name: '%s', port: 2512}], sessions: []});
+              Bridge.call = (p) => { seen.push(p); return Promise.resolve({tests: []}); };
+              S.coId = co.id; try { doAct('bridgeReadTest'); } catch (e) {} await new Promise((r) => setTimeout(r, 300));
+              Bridge.call = c0; Bridge.st = st0; S.coId = null; S.readTest = null; return seen; }""" % ZCO)
+            ok(any(p.startswith("/readtest") for p in r), "L3. the reading test is not refused while the bridge answers (%s)" % r)
+
+    for how in ("paired", "remembered"):
+        print("== P. %s before, permission 'prompt' on a public site (a pairing made before Chrome 142), the cloud heard it with Tally open" % how)
+        E("() => { FCTallySimple.LOCALB.pubPage = true; }")
+        scene(devs, "prompt", how)
+        prompt_scene(how)
+        E("() => { FCTallySimple.LOCALB.pubPage = null; }")
+
+    if look == "new" and width == 1366:
+        print("== F4, F5. paired, permission denied, the cloud heard it with Tally open: every press says the browser's leave")
+        scene(devs, "denied", "paired")
+        E(HOOK)
+        E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders'); S.coId = co.id; S.books = S.books || {}; try { doAct('ledRead'); } catch (e) { window.__toasts.push('THROW ' + e); } }")
+        pg.wait_for_timeout(800); leave("F4. Read ledgers from Tally (ledRead)", E(TOASTS)); E(HOOK)
+        E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Client Two'); S.coId = co.id; LK.names = null; LK._namesBusy = false; LK.loadNames(true); }")
+        pg.wait_for_timeout(800); leave("F4. the ledger names from Tally (LK.loadNames)", E(TOASTS)); E(HOOK)
+        # Read the year from Tally (fetchPartyYtd, the bill screens' file): loaded with them
+        E("() => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders'); S.coId = co.id; S.view = 'bill'; render(); }")
+        for _ in range(20):
+            if E("() => typeof fetchPartyYtd === 'function'"): break
+            pg.wait_for_timeout(250)
+        m = E("() => typeof fetchPartyYtd !== 'function' ? 'not loaded' : fetchPartyYtd('Made-up Party', '2026-27', 'Made-up Party Ledger').then((r) => 'returned ' + JSON.stringify(r), (e) => (e && e.message) || String(e))")
+        leave("F4. Read the year from Tally (fetchPartyYtd)", m)
+        E("() => { S.view = 'home'; navHome('tally'); }"); pg.wait_for_timeout(600); E(HOOK)
+        r = E("async () => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Client Two'); S.coId = co.id; try { return 'name=' + await ensureTallyCompany(co); } catch (e) { return 'THROW ' + (e && e.message || e); } }")
+        leave("F5. paired: posting a client not linked through the cloud (ensureTallyCompany -> %s)" % r, E(TOASTS))
+        print("== F3, F5. never paired, permission denied, the cloud heard this login's bridge a moment ago")
+        scene(devs, "denied", "")
+        E(HOOK)
+        r = E("async () => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Client Two'); S.coId = co.id; try { return 'name=' + await ensureTallyCompany(co); } catch (e) { return 'THROW ' + (e && e.message || e); } }")
+        leave("F5. unpaired: posting a client not linked through the cloud (ensureTallyCompany -> %s)" % r, E(TOASTS)); E(HOOK)
+        m = E("() => Bridge.pair('123456').then(() => 'paired?', (e) => (e && ((e.code || '') + ': ' + e.message)) || String(e))")
+        leave("F3. Bridge.pair (a typed code)", m)
+        ok(m.startswith("bridge_blocked"), "F3. Bridge.pair: code bridge_blocked (%s)" % m[:80])
+        E("() => { S.coId = null; try { doAct('bridgeConnect'); } catch (e) {} }"); pg.wait_for_timeout(500)
+        if n("#bridgeCode"):
+            pg.fill("#bridgeCode", "123456"); pg.keyboard.press("Enter"); pg.wait_for_timeout(5000)
+            leave("F3. the Connect to FinCom Bridge code box (bridgeConnect)", [t for t in E(TOASTS) if "Connecting" not in t])
+        else: ok(False, "F3. the code box opened")
+        E(HOOK)
+        # a 2.4.7 bridge in its window answers /ping, its /pair2 never answers (the browser cut it)
+        LOOP["pings"] = {"9100": dict(PING(9100, PC + "\\zara", "go-7"), pairV=2, pairWindow=True, pairSalt="cd" * 16)}
+        m = E("() => Bridge.pair('123456').then(() => 'paired?', (e) => (e && ((e.code || '') + ': ' + e.message)) || String(e))")
+        leave("F3. Bridge.pair, its /pair2 cut", m)
+        LOOP["pings"] = {}
+        E(UNHOOK); E("() => { S.coId = null; S.view = 'home'; navHome('tally'); }"); pg.wait_for_timeout(600)
 
     print("== K1. kept from before sign-out (this FinCom user), local reach blocked, the cloud heard it with Tally open (H1, L1)")
     scene(devs, "denied", "kept")
@@ -264,6 +366,9 @@ def run(br, look, width):
     scene(devs, "prompt", "")
     ok(attr(G, "data-tsm-hook") == "ask" and n(G + " [data-tsm-go=allow]") == 1, "2b. step 1 asks to allow, with Allow (%s)" % attr(G, "data-tsm-hook"))
     ok(dl_shown() == 0, "2b. no Download while the cloud hears the firm's bridges")
+    ok(n("#app [data-tsm-top-check]") == 0 and "Allow" in txt("#app [data-tsm-top-sub]") and "Check again" not in txt("#app [data-tsm-top-sub]"),
+       "L2 (round 1). one action: the top points at Allow, no Check again beside it (%d, %s)" % (n("#app [data-tsm-top-check]"), txt("#app [data-tsm-top-sub]")))
+    ok("only on the computer where TallyPrime runs" in txt(G + " [data-tsm-now]"), "L4 (round 1). the Allow words say it is only for the Tally computer (%s)" % txt(G + " [data-tsm-now]")[:300])
     LOOP["asked"].clear()
     if n(G + " [data-tsm-go=allow]"): pg.click(G + " [data-tsm-go=allow]"); pg.wait_for_timeout(1500)
     ok(any("/ping" in u for u in LOOP["asked"]), "2b. Allow sent a request to 127.0.0.1, which brings up the browser's own question (%d)" % len(LOOP["asked"]))
@@ -292,10 +397,29 @@ def run(br, look, width):
     shot("4-not-installed")
     pg.close()
 
+def run_pairlink(br):
+    # F3 (round 1): FinCom opened by FinCom Bridge itself ("Connect FinCom on this computer…": #pair=<code>-<secret>), the
+    # browser not let in to 127.0.0.1: the bridge that opened the page is running, so never "not running"
+    print("\n######## F3. the #pair= link FinCom Bridge opens, permission denied")
+    pg = br.new_page(viewport={"width": 1366, "height": 900}); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.add_init_script(PERM)
+    pg.add_init_script("window.__toasts = []; (function w(){ if (typeof window.toast === 'function' && !window.__hooked) { window.__hooked = 1; const t0 = window.toast; window.toast = function (m) { window.__toasts.push(String(m)); try { return t0.apply(this, arguments); } catch (e) {} }; } else if (!window.__hooked) setTimeout(w, 5); })();")
+    pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(LATEST)))
+    pg.route(re.compile(r"^http://(127\.0\.0\.1|localhost):9[01]\d\d/"), lambda r: r.abort("failed"))
+    pg.goto("http://localhost:%d/#pair=123456-%s" % (PORT, "ab" * 16)); pg.wait_for_timeout(9000)
+    ts = [t for t in pg.evaluate("() => window.__toasts") if re.search("connect|bridge", t, re.I)]
+    m = " | ".join(ts)
+    ok(bool(ts) and m.startswith("This browser may not reach FinCom Bridge yet.") and not re.search(r"not running|Install FinCom Bridge|Could not connect|choose “Connect FinCom", m),
+       "F3. the #pair= link says the browser's leave, alone (got: %s)" % m[:300])
+    acts = pg.evaluate("() => [...document.querySelectorAll('#toast [data-toast-act]')].map((e) => e.textContent)")
+    ok("Show me how" in acts, "F3. with Show me how (%s)" % acts)
+    pg.close()
+
 def main():
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
     with sync_playwright() as p:
         br = p.chromium.launch()
+        run_pairlink(br)
         for look in ("new", "legacy"):
             for w in (1366, 1500): run(br, look, w)
     print("\npage errors: %s" % errors[:5])
