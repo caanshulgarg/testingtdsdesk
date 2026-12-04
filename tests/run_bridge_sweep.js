@@ -8,6 +8,10 @@
 //      computer", "Connect FinCom Bridge first", "Tally is not connected.", "The bridge could not do it", ...) says it
 //      through Bridge.say( on that line; the few exceptions are listed with why.
 // The pages that reach each site in the blocked state are driven by tests/run_local_allow.py (R2-1 ... and F3-F5, H3).
+// Review of round 4: also the words of the client's Tally sign (tallySignNow, tallyHereNow), the top Tally sign (tallyStatus)
+// and its panel, and the Post to Tally line (postLineFor): each says its own cause only after the one decision
+// (Bridge.leaveOff) said no: an exception with gate N needs an `if (... leaveOff()) return` within the N lines above it, in that file;
+// tests/run_local_allow_r4.py drives every surface in each permission x record x cloud state.
 const fs = require("fs"), path = require("path");
 const ROOT = process.argv[2] || path.join(__dirname, "..");
 let fails = 0;
@@ -49,15 +53,18 @@ for (const [f, n] of Object.entries(seen)) {
 }
 for (const f of Object.keys(CENSUS)) if (!seen[f]) ok(false, "census " + f + ": listed but has no Bridge.call now: take it off");
 // 2. the wording
-const WORDS = /not answering\. Start it|FinCom Bridge is not running on |FinCom Bridge is not answering on this computer|Connect FinCom Bridge (?:first|to |and open)|"Tally is not connected\.|The bridge could not do it|FinCom Bridge did not answer \(|did not prove itself, so nothing was sent|"FinCom Bridge is not connected|"Bridge stopped"|Start FinCom Bridge: its icon|"Not answering"|FinCom Bridge is not set up on this computer\. Install|FinCom cannot reach FinCom Bridge on this computer/;
+const WORDS = /not answering\. Start it|FinCom Bridge is not running on |FinCom Bridge is not answering on this computer|Connect FinCom Bridge (?:first|to |and open)|"Tally is not connected\.|The bridge could not do it|FinCom Bridge did not answer \(|did not prove itself, so nothing was sent|"FinCom Bridge is not connected|"Bridge stopped"|Start FinCom Bridge: its icon|"Not answering"|FinCom Bridge is not set up on this computer\. Install|FinCom cannot reach FinCom Bridge on this computer|"Install FinCom Bridge"|Press Connect this computer on the Tally page|FinCom Bridge is not set up in this browser|FinCom Bridge is not on this computer, and no computer|" is not running"|is not running or cannot reach FinCom|No word from your FinCom Bridge|This browser is not connected to FinCom Bridge on this computer/;
 // [file, a piece of the line, why it needs no Bridge.say, (optional) what the file must hold for that why to be true]
 const EXCEPT = [
   ["src/js/24-tally-bridge.js", "\"FinCom Bridge is not running on this computer (\" + this.cfg().url", "Bridge.call itself: thrown only after its leaveOff / cut test"],
   ["src/js/24-tally-bridge.js", "\"FinCom Bridge is not running on this computer (\" + c.url", "Bridge.call itself: thrown only after its leaveOff / cut test"],
   ["src/js/24-tally-bridge.js", "FinCom Bridge is not running on this computer yet. Install", "Bridge.pair: thrown only after its cut test (run_local_allow F3)"],
-  ["src/js/49-tally-cloud.js", "FinCom Bridge is not running on any computer of the firm", "the cloud's fact of the whole firm (no bridge heard anywhere), not this browser's reach"],
-  ["src/js/49-tally-cloud.js", "\"FinCom Bridge on \" + pick.computer + \" is not running or cannot reach FinCom", "another computer, from the cloud"],
-  ["src/js/97-postto-link.js", "\"FinCom Bridge on \" + main.computer + \" is not running\"", "the firm's main computer, from the cloud"],
+  ["src/js/49-tally-cloud.js", "FinCom Bridge is not running on any computer of the firm", "the cloud's fact of the whole firm (no bridge heard anywhere), after the leaveOff line", null, 4],
+  ["src/js/49-tally-cloud.js", "\"FinCom Bridge on \" + pick.computer + \" is not running or cannot reach FinCom", "another computer, from the cloud, after the leaveOff line", null, 3],
+  ["src/js/49-tally-cloud.js", "This browser is not connected to FinCom Bridge on this computer.\", \"Press Connect", "tallySignNow: after the leaveOff line", null, 3],
+  ["src/js/49-tally-cloud.js", "FinCom Bridge is not on this computer, and no computer of the firm", "tallyStatus: after the leaveOff line", null, 3],
+  ["src/js/49-tally-cloud.js", "No word from your FinCom Bridge", "tallyStatus: after the leaveOff line", null, 4],
+  ["src/js/49-tally-cloud.js", "hint: \"FinCom Bridge is not set up in this browser.\"", "tallyHereNow: after the leaveOff line", null, 4],
   ["app/src/lib/toastNext.js", "^Connect FinCom Bridge first", "the button for a message (a regular expression), not words"],
   // (review of round 3, 4: the Tally sign, the Tally panel and the support page's checklist: each drawn only when the
   // browser's leave is not the cause, and run_local_allow R3-1 / R3-4 drive them in the blocked state)
@@ -65,6 +72,7 @@ const EXCEPT = [
   ["app/src/TopBar.jsx", "{live ? \"Connected\" : \"Not answering\"}", "the Tally panel: not drawn while leaveOff (leave)", /\{leave \? null : Bridge\.on\(\)/],
   ["app/src/TopBar.jsx", "FinCom Bridge is not set up on this computer. Install", "the Tally panel: not drawn while leaveOff (leave)", /\{leave \? null : Bridge\.on\(\)/],
   ["app/src/screens/Tally.jsx", "FinCom cannot reach FinCom Bridge on this computer", "DownHelp: not drawn while the browser's leave is the cause (BridgeSettings leave)", /leave \? <LeaveLine \/> :/],
+  ["app/src/screens/Tally.jsx", "kind: \"install\", text: \"Install FinCom Bridge\" + (latest", "a bridge older than FinCom needs, heard by the cloud: its version, not this browser's reach"],
   ["src/js/62-post-reasons.js", "FinCom Bridge (?:on .* )?is not", "reads a posting's stored reason (a regular expression)"],
 ];
 for (const f of files) {
@@ -75,7 +83,8 @@ for (const f of files) {
     if (!WORDS.test(line) || t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) return;
     const code = line.replace(/\s\/\/ .*$/, "");
     if (!WORDS.test(code)) return;
-    const ex = EXCEPT.find(([ef, piece, , must]) => ef === r && line.includes(piece) && (!must || must.test(all)));
+    const lines = all.split("\n"), gated = (n) => lines.slice(Math.max(0, i - n), i).some((l) => /\bleaveOff\(\)\)\s*return\b/.test(l.replace(/^\s*\/\/.*$/, "")));
+    const ex = EXCEPT.find(([ef, piece, , must, gate]) => ef === r && line.includes(piece) && (!must || must.test(all)) && (!gate || gated(gate)));
     ok(/\b(Bridge|this)\.say\(/.test(code) || !!ex, "wording " + r + ":" + (i + 1) + (ex ? " (" + ex[2] + ")" : /\b(Bridge|this)\.say\(/.test(code) ? " through Bridge.say" : ": words a missing bridge itself: " + t.slice(0, 160)));
   });
 }
