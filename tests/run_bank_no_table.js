@@ -195,23 +195,29 @@ ok(nl("XX55") === "" && nl("XXXXXXXX4455") === "··4455" && nl("001122334455") 
 
 // 5. (review 11) brute force: every mask up to 14 places, over 3-account sets (one known only by its last 4, one by a
 // stored mask, one full number with leading zeros), against an oracle written from the rule's words: FinCom never goes
-// on (posts) for an account when another account also fits, and a question names every account that fits
-const oracle = (acc, raw) => {
+// on (posts) for an account when another account also fits, and a question names every account that fits.
+// (review 12) a stored mask that shows its first digits is laid from the start too; another account's whole number
+// printed with digits before it ("prefix") may be it (it fits as another account, never as the statement's own)
+const oracle = (acc, raw, other) => {
   const n = X.bankStNo(raw), P = n.full || n.pat || n.tail || "", L = P.length, H = n.pat ? n.head.length : 0, an = X.bankStNo(acc.acct), F = an.full;
   let forms = [];
   if (F){ let x = F; forms.push([x, 1]); while (x[0] === "0" && x.length > 1){ x = x.slice(1); forms.push([x, 1]); } for (let z = 1; F.length + z <= L; z++) forms.push(["0".repeat(z) + F, 1]); }
-  else { let s = an.pat || an.tail; const l4 = String(acc.last4 || ""); if (l4.length === 4){ if (!s) s = l4; else if (s.length >= 4) s = s.slice(0, -4) + s.slice(-4).split("").map((c, i) => c === "X" ? l4[i] : c).join(""); } if (/\d/.test(s)) forms.push([s, 0]); }
-  for (const [s, closed] of forms) for (const fromStart of closed && H ? [0, 1] : [0]){
-    let bad = 0, hit = 0;
+  else { let s = an.pat || an.tail; const l4 = String(acc.last4 || ""); if (l4.length === 4){ if (!s) s = l4; else if (s.length >= 4) s = s.slice(0, -4) + s.slice(-4).split("").map((c, i) => c === "X" ? l4[i] : c).join(""); } if (/\d/.test(s)) forms.push([s, 0, !!(an.pat && an.head)]); }
+  let pre = false;
+  for (const [s, closed, head] of forms) for (const fromStart of (closed || head) && H ? [0, 1] : [0]){
+    let bad = 0, before = 0, hit = 0;
     P.split("").forEach((c, i) => { if (!/\d/.test(c) || bad) return; const at = fromStart && i < H ? i : s.length - L + i;
-      if (at < 0 || at >= s.length){ if (closed) bad = 1; return; } if (/\d/.test(s[at])){ if (s[at] === c) hit++; else bad = 1; } });
-    if (!bad && hit >= 2) return true;
+      if (at < 0 || at >= s.length){ if (closed){ if (at < 0 && !fromStart) before = 1; else bad = 1; } return; } if (/\d/.test(s[at])){ if (s[at] === c) hit++; else bad = 1; } });
+    if (!bad && !before && hit >= 2) return true;
+    if (!bad && before && hit === s.length && hit >= 6) pre = true;
   }
-  return false;
+  return !!(other && pre);
 };
 const SETS = [
   [{acct: "", last4: "4455", bank: "Zeta Bank"}, {acct: "XXXXXXXX4455", last4: "4455", bank: "Omega Bank"}, {acct: "001122334455", last4: "4455", bank: "Kappa Bank"}],
   [{acct: "", last4: "3455", bank: "Zeta Bank"}, {acct: "XX99XXXX3455", last4: "3455", bank: "Omega Bank"}, {acct: "0000887734455", last4: "4455", bank: "Kappa Bank"}],
+  // (review 12, 4) a stored mask with first digits
+  [{acct: "", last4: "4455", bank: "Zeta Bank"}, {acct: "5010XXXX4455", last4: "4455", bank: "Omega Bank"}, {acct: "005010334455", last4: "4455", bank: "Kappa Bank"}],
 ];
 let cases = 0, bad = 0, badGo = 0;
 const t0 = Date.now();
@@ -224,8 +230,8 @@ for (const set of SETS){
     for (const src of srcs) for (let bits = 1; bits < (1 << L); bits++){
       let raw = ""; for (let i = 0; i < L; i++) raw += bits & (1 << (L - 1 - i)) ? src[i] : "X";
       if (seen.has(raw)) continue; seen.add(raw);
-      const O = accs.filter(a => oracle(a, raw)).map(a => a.id);
       for (const acc of accs){
+        const O = accs.filter(a => oracle(a, raw, a.id !== acc.id)).map(a => a.id);
         cases++;
         const r = X.bankStmtCheck(c, acc, raw, ""), offered = r ? (r.fits || []).map(a => a.id) : [acc.id];
         const goesOn = !r, wrong = goesOn ? O.some(id => id !== acc.id) || !O.includes(acc.id) : (r.why === "number" && O.some(id => !offered.includes(id)));
@@ -236,10 +242,46 @@ for (const set of SETS){
   // the press itself on a sample: ready only when the account is the only one the oracle fits
   for (const raw of ["4X55", "44XX", "XX55", "XXXX88773X55", "00XXXXXX4455", "XXXXXXXX3455", "0000887734455", "887734455", "99XXXXXX4455"]) for (const acc of accs){
     const cc = co(set); cc.choices["bank:" + acc.id] = {value: "Zeta Bank", state: "confirmed"};
-    const d = X.bankLedgerDecide(cc, cc.bankAccounts[accs.indexOf(acc)], null, [L("Zeta Bank", "")], {acct: raw, bank: acc.bank, acctId: acc.id}), O = accs.filter(a => oracle(a, raw)).map(a => a.id);
+    const d = X.bankLedgerDecide(cc, cc.bankAccounts[accs.indexOf(acc)], null, [L("Zeta Bank", "")], {acct: raw, bank: acc.bank, acctId: acc.id}), O = accs.filter(a => oracle(a, raw, a.id !== acc.id)).map(a => a.id);
     ok(d.kind !== "ready" || (O.length === 1 && O[0] === acc.id), "the press: '" + raw + "' tied to " + acc.id + " is " + d.kind + " (oracle fits " + O.join(",") + ")");
   }
 }
+// 6. (review 12) a stored mask knows its first places as a full number does; the ledger's number that is the account's own
+// without its leading zeros; a closed number with a branch prefix before it; the words when the account has no number
+{ // (1) a1 known in full, a2 a stored mask with the same first digits: the statement fits both, asked with both offered
+  const accs = [{acct: "1122334455", last4: "4455", bank: "Zeta Bank"}, {acct: "1122XXXXXX", last4: "", bank: "Omega Bank"}], leds = [L("Zeta Bank", ""), L("Omega Bank", "")];
+  for (const raw of ["1122XXXX", "1122XXXXXXXX", "1122 XXXX XXXX XX"]){ const r = two(accs, 0, raw, {a1: "Zeta Bank", a2: "Omega Bank"}, leds);
+    ok(r.k === "which:number" && r.fits === "a1,a2" && /fits more than one/.test(r.words) && /Omega Bank/.test(r.words), "(r12 1) a1 1122334455 and a2 '1122XXXXXX', statement '" + raw + "' tied to a1: asked, both offered (" + r.k + ", fits " + r.fits + ", " + r.words + ")"); }
+  ok(X.bankNoCmp(accs[1], X.bankStNo("1122XXXX")) === "yes" && X.bankNoCmp(accs[1], X.bankStNo("1199XXXX")) === "no", "(r12 1) a stored mask's first digits compared from the start ('1122XXXX' fits '1122XXXXXX', '1199XXXX' does not)");
+}
+// (2) the confirmed ledger's number is the account's own without its zeros; the mask shows the zeros and is shorter
+for (const raw of ["0011XXXX", "00XXXXXXX", "0011 XXXX XX", "0011X"]){
+  const conf = dec([A], "Zeta Bank", [L("Zeta Bank", "1122334455")], raw), none = (() => { const c = co([A]); return X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", "1122334455")], {acct: raw, bank: "Zeta Bank", acctId: "a1"}); })();
+  ok(conf.k === "ready" && none.kind === "suggest" && none.suggest === "Zeta Bank" && !conf.words, "(r12 2) account 001122334455, ledger 1122334455, statement '" + raw + "': ready when confirmed, suggested (never auto) with no choice (" + conf.k + " " + conf.words + ", " + none.kind + " " + none.suggest + ")");
+}
+// (4) ONE account known by a stored mask with a head; the next statement prints the same digits in a mask of another length
+for (const [stored, raw] of [["5010XXXX4455", "5010XXXXXX4455"], ["5010XXXX4455", "5010XXXXX4455"], ["5010XXXXXX4455", "5010XXXX4455"], ["5010XXXX4455", "5010XXXX4455"]]){
+  const r = dec([{acct: stored, last4: "4455"}], "Zeta Bank", [L("Zeta Bank", "")], raw);
+  ok(r.k === "ready" && !r.words, "(r12 4) one account stored '" + stored + "', statement '" + raw + "': ready (" + r.k + ", " + r.words + ")");
+}
+for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "5010XXXX4455", last4: "4455"}], "Zeta Bank", [L("Zeta Bank", "")], raw); ok(r.k === "which:number", "(r12 4) stored '5010XXXX4455', statement '" + raw + "' (a digit that is not the account's): asked (" + r.k + ")"); }
+// (5) a statement printing another account's whole number with a branch prefix: both accounts may be it, one question
+{ const accs = [{acct: "", last4: "4455", bank: "Zeta Bank"}, {acct: "001122334455", last4: "4455", bank: "Omega Bank"}], leds = [L("Zeta Bank", ""), L("Omega Two", "001122334455")];
+  const r = two(accs, 0, "1234001122334455", {a1: "Zeta Bank", a2: "Omega Two"}, leds);
+  ok(r.k === "which:number" && r.fits === "a1,a2" && /fits more than one/.test(r.words), "(r12 5) '1234001122334455' tied to the last-4-only a1, a2 001122334455: asked, both offered (" + r.k + ", fits " + r.fits + ", " + r.words + ")");
+  const r2 = two(accs, 1, "1234001122334455", {a1: "Zeta Bank", a2: "Omega Two"}, leds);
+  ok(r2.k === "which:number", "(r12 5) the same tied to a2: asked (" + r2.k + ", " + r2.words + ")");
+  ok(X.bankNoFits(A, X.bankStNo("0263001122334455")) === false && dec([A], "Zeta Bank", ZL, "0263001122334455").k === "which:number", "(r12 5) one account: a branch prefix is still never posted into it");
+}
+// (low 1) the statement's own account has no number: said so, never '··?'
+{ const r = two([{acct: "", last4: "", bank: "Zeta Bank"}, O2], 0, "XXXXXXXX4455", {a1: "Zeta Bank", a2: "Omega Two"}, OL);
+  ok(r.k === "which:number" && /fits Omega Bank ··4455; this bank account \(Zeta Bank\) has no number saved to compare\./.test(r.words) && !/··\?/.test(r.words), "(r12 low 1) the account has no number: said plainly (" + r.words + ")"); }
+// (low 2) an 11-place mask whose 5th place is 0 is a number, not an IFSC
+{ const n = X.bankStNo("XXXX0XX4455"); ok(!n.none && n.tail === "4455" && n.pat.length === 11 && X.bankStNo("ZETA0001234 XXXXXXXX4455").pat === "XXXXXXXX4455", "(r12 low 2) 'XXXX0XX4455' read as a mask, a real IFSC beside a number still left out (" + JSON.stringify(n) + ")"); }
+// (low 4) ONE account known by its last 4: a mask showing one digit that agrees goes on
+{ const r = dec([B], "Zeta Bank", [L("Zeta Bank", "")], "XXXXXXXXXXX5"); ok(r.k === "ready", "(r12 low 4) one account, last 4 only, 'XXXXXXXXXXX5': ready (" + r.k + ")");
+  const r2 = two([B, O2], 0, "XXXXXXXXXXX5", {a1: "Zeta Bank", a2: "Omega Two"}, OL); ok(r2.k === "which:number", "(r12 low 4) with a second account it stays a question (" + r2.k + ")"); }
+
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");
