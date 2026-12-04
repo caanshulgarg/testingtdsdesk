@@ -781,7 +781,7 @@ function scoreParse(p){
   const meta = Object.assign({}, p.meta);
   const chk = checkBalances(rows, meta);
   // (a line held only to ask its side, nothing on the page stating it: no misreading; sideAsk, review 4)
-  return rows.length - (chk.bad - rows.filter(r => r.balOk === false && r.sideAsk).length) * 3;
+  return rows.length - (chk.bad - rows.filter(r => r.balOk === false && r.sideAsk && r.unsure).length) * 3;
 }
 // two readings of a statement that prints amounts with a "+" (rows.plus), or whose sides the line reader took from the
 // Withdrawal and Deposit headings (rows.hd), or whose unsigned balance reads two ways (rows.amb: held), that score alike: the one that turned fewer lines round to fit their balance
