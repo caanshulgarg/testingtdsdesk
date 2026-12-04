@@ -410,7 +410,8 @@ async function uploadStatements(files, force, opts){
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){
         const short = String(meta.bank || "").split(" ")[0].toLowerCase(), same = co.bankAccounts.filter(a => short && String(a.bank || "").toLowerCase().startsWith(short));
-        acc = same.length === 1 ? same[0] : co.bankAccounts.length === 1 ? co.bankAccounts[0] : null;
+        // (review 3, M1) never the only account of another bank
+        acc = same.length === 1 ? same[0] : co.bankAccounts.length === 1 && (!short || bankSameBank(meta.bank, co.bankAccounts[0].bank)) ? co.bankAccounts[0] : null;
       }
       let newAcc = false;
       if (!acc && last4){
@@ -426,7 +427,7 @@ async function uploadStatements(files, force, opts){
         acc = {id: uid("ba"), bank: meta.bank || "Bank", last4, acct: meta.acct || "", ifsc: meta.ifsc || "", ledger: ""};
         co.bankAccounts.push(acc); newAcc = true;
         // a hint only, never used for posting nor preselected (src/js/60 bankLedgerDecide: the one a press would suggest)
-        const g = bankLedgerDecide(co, acc, "", Ledgers.list(co.id) || b.ledgers.list || []), guess = g.kind === "auto" ? g.pre : g.suggest;
+        const g = bankLedgerDecide(co, acc, null, Ledgers.list(co.id) || b.ledgers.list || []), guess = g.kind === "auto" ? g.pre : g.suggest;
         if (guess) choiceGuess(co, "bank:" + acc.id, guess, "its name in Tally fits the statement");
         Store.saveCompany(co);
       }
@@ -967,7 +968,7 @@ function bankExportProblems(rows){
 }
 // ids: only these lines (the ready ones a column filter shows, app/src/screens/Bank.jsx); none given: every ready line
 // (bound to the press's client and statement: PostRun, src/js/00-core.js)
-function exportBankXml(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b}, exportBankRun(ids)) : Promise.resolve(); }
+function exportBankXml(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b, what: "a Tally file"}, exportBankRun(ids)) : Promise.resolve(); }
 function* exportBankRun(ids){
   const b = B(), st = curStmt(), co = CO(b.cid);
   if (!st) return;

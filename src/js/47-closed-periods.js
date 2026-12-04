@@ -43,10 +43,10 @@ const ClosedP = {
     return b;
   },
   // before anything is posted to Tally: warn, and let the user go ahead or hold these entries back
-  async gate(payload){
+  async gate(payload, co0){
     const list = [].concat(payload.vouchers || []);
     if (!list.length) return [];
-    const co = Object.values(S.companies || {}).find(c => c.tallyName && c.tallyName === payload.company) || CO();
+    const co = co0 || Object.values(S.companies || {}).find(c => c.tallyName && c.tallyName === payload.company) || CO();
     if (!co) return [];
     const b = await this.booksOf(co), hits = [];
     list.forEach(it => {

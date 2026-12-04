@@ -274,14 +274,15 @@ function salesReadyProblems(list){
 function mastersFor(list){
   const used = new Set();
   list.forEach(v => salesLines(v).forEach(l => used.add(String(l.ledger).toLowerCase())));
-  return B().newLed.filter(l => !l.sent && used.has(l.name.toLowerCase()));
+  return B() ? B().newLed.filter(l => !l.sent && used.has(l.name.toLowerCase())) : [];
 }
 // sales vouchers already in Tally (the same entry: salesSameEntry) are set aside
 // (the most entries the cloud copy answers in one read, server/tally-cloud tally_vouchers_in: an answer of that many may
 // have stopped short: before a posting that check counts as not made, and the invoices go all the same, salesCheckSafe)
 const SALES_CHECK_CAP = 20000;
 // (call: how Tally is read, tallyCall when not said; before a posting FinCom's cloud copy only: salesCheckSafe)
-async function salesCheckTally(list, call){
+// (review 3, M6: kept on the run's client and its sales settings while Tally's entries are read: PostRun.keep)
+const salesCheckTally = PostRun.keep(function* (list, call){
   const co = CO(SL().cid);
   if (!(call || tallyVia(co)) || !list.length) return 0;
   const dates = list.map(v => v.x.date).filter(Boolean).sort();
@@ -290,7 +291,7 @@ async function salesCheckTally(list, call){
   // a day either side), every type (Tally and the cloud copy match a type by its exact name, and the client's own sales
   // type, "Sales UP", is not known before), the Sales-class ones kept here (salesTypeClasses)
   const cfg = SL().cfg, lc = s => String(s || "").toLowerCase().trim(), notes = [cfg.creditNoteType || "Credit Note", cfg.debitNoteType || "Debit Note", "Credit Note", "Debit Note"];
-  const got = await salesVouchersIn(co, addDays(dates[0], -1), addDays(dates[dates.length - 1], 1), call);
+  const got = yield salesVouchersIn(co, addDays(dates[0], -1), addDays(dates[dates.length - 1], 1), call);
   // (never a cancelled or an Optional voucher: not in the books, the owner's case of 24-Nov-2026)
   const all = got.filter(v => !/^yes$/i.test(v.cancelled || "") && !/^yes$/i.test(v.optional || ""));
   // the copy's last read (as salesCopyAt): a voucher of a copy not read since FinCom's own earlier posting of that entry
@@ -331,7 +332,7 @@ async function salesCheckTally(list, call){
     else if (had) mapInvoice(v);
   });
   return n;
-}
+});
 // the vouchers of a period (yyyy-mm-dd, both ends), read again in smaller pieces when an answer reaches the cloud copy's
 // cap (review of d487be4c1): the period halved until each piece is under it; only a single day at the cap is refused
 async function salesVouchersIn(co, from, to, call){
@@ -423,7 +424,7 @@ function postSalesToTally(cid){
   if (cid && (!s || s.cid !== cid || S.coId !== cid)){ toast("Post was pressed for " + ((S.companies[cid] || {}).name || "another client") + ", but " + ((CO() || {}).name || "another client") + " is open now, so nothing was posted. Press Post again."); return Promise.resolve(); }
   if (!s) return Promise.resolve();
   // (the second review) bound to this client's sales list, bank data and ledger list to the end (PostRun, src/js/00-core.js)
-  return PostRun.run({cid: s.cid, sales: s, b: S.bank && S.bank.cid === s.cid ? S.bank : null}, postSalesRun()).catch(salesPostFailed);
+  return PostRun.run({cid: s.cid, sales: s, b: S.bank && S.bank.cid === s.cid ? S.bank : null, what: "sales invoices"}, postSalesRun()).catch(salesPostFailed);
 }
 function salesPostFailed(e){ const s = SL(); if (s) s.busy = ""; toast("Posting failed: " + plainMsg((e && (e.message || e.code)) || String(e || "unknown error"))); render(); }
 function* postSalesRun(){
@@ -839,12 +840,13 @@ function replaceLedgerInWaiting(cid, from, to, role, quiet){
   }
   return n;
 }
-function canonicalizeBills(list){
+// (review 3) cid: the bills' own client (a posting run's, whatever is open)
+function canonicalizeBills(list, cid){
   list.forEach(e => {
     let t = false;
     (e.snapshot ? e.snapshot.lines : []).forEach(l => { const x = exactLedger(l.ledger); if (x && x !== l.ledger){ l.ledger = x; t = true; } });
     ["partyLedger", "expenseLedger"].forEach(k => { const x = exactLedger(e[k]); if (x && x !== e[k]){ e[k] = x; t = true; } });
-    if (t) Store.saveEntry(S.coId, e);
+    if (t) Store.saveEntry(cid || S.coId, e);
   });
 }
 // Which Tally company is this client? Asked once when names do not match.

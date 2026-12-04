@@ -116,6 +116,8 @@ async function openStatement(sid, quiet){
   if (bridgeLive()) bankAutoSync(false);
   // 26-Oct-2026: its lines a posting of this computer already put in Tally show as posted (src/js/24 bankHealOpen)
   if (typeof bankHealOpen === "function") bankHealOpen().catch(() => {});
+  // (review 3, M3) a posting of FinCom's cloud that finished while this statement was not open: marked now
+  if (typeof postReconcile === "function" && B() === b) try { postReconcile(b.cid); } catch (e){}
 }
 function curStmt(){ const b = B(); return b && b.stmts.find(s => s.id === b.cur); }
 // Self-heal (owner, 26-Oct-2026): this browser lost a client's statements (Safari clearing its storage, a cleared site)

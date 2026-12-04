@@ -115,10 +115,11 @@ function earlierLine(n, what){
     n.keep ? n.keep + " not sent: see the red note on " + (n.keep === 1 ? "it" : "each") : ""].filter(Boolean).join("; ");
 }
 // the Post press (sales): the invoices an earlier posting holds ([invoice, that posting's answer]); returns the words
-async function salesEarlier(early, co){
+// (review 3: a part of the run, kept on its client and sales list while the cloud answers: PostRun.keep)
+const salesEarlier = PostRun.keep(function* (early, co){
   const n = {sent: 0, there: 0, posted: 0, keep: 0};
   for (const [v, r] of early){
-    const opt = NotInTally.optional(co, "", v), d = opt ? null : await NotInTally.resend(r.earlier, v.id, "invoice", salesWhen(r)), w = earlierWay(r, d);
+    const opt = NotInTally.optional(co, "", v), d = opt ? null : yield NotInTally.resend(r.earlier, v.id, "invoice", salesWhen(r)), w = earlierWay(r, d);
     n[w.there ? "there" : w.way]++;
     if (w.way === "sent"){ v.postJob = r.earlier; v.postError = w.words; v.postNote = ""; delete v.postWhy; }
     else if (w.way === "posted"){
@@ -130,14 +131,16 @@ async function salesEarlier(early, co){
   }
   saveSales();
   return earlierLine(n, "invoice");
-}
+});
 // a posting is still going in FinCom's cloud for this invoice: it stays out of the next Post press
 function salesJobLive(v){
   return !!(v && v.postJob && typeof CloudJobs === "object" && [].concat(CloudJobs.list || []).some(j => j && j.id === v.postJob && ["waiting", "taken", "running"].includes(j.status)));
 }
 // the bills' and bank lines' Post press (src/js/24 postBillsToTally, postBankToTally): the same decision; returns its line
 // for the caller's own toast and report (polish 2: one toast, the sales way)
-async function postEarlier(kind, co, early, tname){
+// (review 3, H1: a part of the run, kept on its client while the cloud answers, its marks and saving on the run's bank
+// data b, never the bank open now)
+const postEarlier = PostRun.keep(function* (kind, co, early, tname, b){
   const n = {sent: 0, there: 0, posted: 0, keep: 0}, cid = co.id, what = kind === "bill" ? "bill" : "bank line";
   // (next-fix-gone-repost) a bank line is known to the cloud by its FinCom id (its fingerprint, as its voucher carries it):
   // a statement uploaded again gives the line a new id here, the earlier posting holds the old one
@@ -146,8 +149,8 @@ async function postEarlier(kind, co, early, tname){
   const dec = new Map(), groups = new Map();
   early.forEach(([x, r]) => { if (!NotInTally.optional(co, kind, x)){ const g = groups.get(r.earlier) || []; g.push([x, r]); groups.set(r.earlier, g); } });
   for (const [job, g] of groups){
-    const many = g.length > 1 ? await NotInTally.resendMany(job, g.map(([x, r]) => ({id: cloudId(x), when: salesWhen(r)})), what) : null;
-    for (let i = 0; i < g.length; i++) dec.set(g[i][0], many ? many[i] : await NotInTally.resend(job, cloudId(g[i][0]), what, salesWhen(g[i][1])));
+    const many = g.length > 1 ? yield NotInTally.resendMany(job, g.map(([x, r]) => ({id: cloudId(x), when: salesWhen(r)})), what) : null;
+    for (let i = 0; i < g.length; i++) dec.set(g[i][0], many ? many[i] : yield NotInTally.resend(job, cloudId(g[i][0]), what, salesWhen(g[i][1])));
   }
   for (const [x, r] of early){
     const d = dec.has(x) ? dec.get(x) : null, w = earlierWay(r, d);
@@ -158,14 +161,14 @@ async function postEarlier(kind, co, early, tname){
       else { x.postError = w.words; if (w.way === "sent") x.postJobNew = r.earlier; }
       Store.saveEntry(cid, x);
     } else {
-      if (w.way === "posted") bankPosted(cid, x, ans, tname, when, {quiet: true, earlier: true});
+      if (w.way === "posted") bankPosted(cid, x, ans, tname, when, {quiet: true, earlier: true, b: b || B()});
       else { x.postError = w.words; if (w.way === "sent") x.postJob = r.earlier; }
     }
   }
-  if (kind === "bank") saveBank({rows: true, posted: true}); else refreshStats(cid);
+  if (kind === "bank") saveBank({rows: true, posted: true}, b || B()); else refreshStats(cid);
   render();
   return earlierLine(n, kind === "bill" ? "bill" : "bank line");
-}
+});
 // a sales invoice marked Posted
 async function salesNotInTally(id){
   const s = SL(), v = s && s.list.find(x => x.id === id);

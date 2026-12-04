@@ -99,7 +99,7 @@ export function BankLedger({ co, acc, compact }) {
   </div>;
   // (next-fix-basics-2, the second review) preselected only a person's own confirmed ledger (Change) or FinCom's proven
   // exact match; a guess, kept or saved before, is at most the suggestion FinCom's one decision makes, to pick
-  const d = typeof bankLedgerDecide === "function" ? bankLedgerDecide(co, acc, "") : { kind: "ask" };
+  const d = typeof bankLedgerDecide === "function" ? bankLedgerDecide(co, acc, null) : { kind: "ask" };
   const sel = pick !== undefined ? pick : c.value && !c.gone && c.state === "confirmed" ? exactLedger(c.value) || "" : d.kind === "auto" ? exactLedger(d.pre) || d.pre : "";
   const listed = hasLedgerList();
   const choose = (v) => { Drafts.pick(pid, { value: v, label: "the Tally ledger of " + where, cid: co.id, save: (x) => bankConfirmAccLedger(acc.id, x) }); FinComReact.redraw(); };

@@ -121,24 +121,35 @@ export async function companyStep(co, busy) {
 const usedFor = (co, acc, name) => bankLedOwner(co, acc, name, false);
 const last4 = (a) => (a ? a.last4 || digits(a.acct).slice(-4) : "") || "";
 // "which account is it?": the statement's number is not this account's (acc), or the statement has no account (acc null)
-function whichAsk(co, acc, st, other) {
-  const n4 = digits(st.acct).slice(-4), bank = st.bank || (acc && acc.bank) || "Bank";
-  const opts = (acc ? (other ? [other] : []) : (co.bankAccounts || []).filter((a) => a && a.id)).map((a) => ({ value: "acc:" + a.id, label: accWords(a) + (other && a === other ? " (the account with this number)" : "") }));
+// (review 3, M1) why: number (another number), none (no number printed), bank (another bank's name), ledger (the number
+// of the account's confirmed Tally ledger is not the statement's)
+function whichAsk(co, acc, st, other, why) {
+  const n4 = digits(st.acct).slice(-4), bank = st.bank || (acc && acc.bank) || "Bank", all = (co.bankAccounts || []).filter((a) => a && a.id && (!acc || a.id !== acc.id));
+  const opts = (acc ? (other ? [other] : why === "none" || why === "bank" ? all : []) : all).map((a) => ({ value: "acc:" + a.id, label: accWords(a) + (other && a === other ? " (the account with this number)" : "") }));
   if (acc) opts.push({ value: "this", label: "This account (" + accWords(acc) + ")" });
   opts.push({ value: "new", label: "A new bank account (" + bank + (n4 ? " ··" + n4 : "") + ")" });
-  const words = acc ? "This statement’s account number (··" + (n4 || "?") + ") is not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?"
-    : "This statement is not tied to one of " + co.name + "’s bank accounts. Which account is it?";
+  const words = !acc ? "This statement is not tied to one of " + co.name + "’s bank accounts. Which account is it?"
+    : why === "none" ? "This statement shows no account number. Which account is it?"
+    : why === "bank" ? "This statement is of " + bank + ", not of " + (acc.bank || "this account’s bank") + " (" + accWords(acc) + "). Which account is it?"
+    : "This statement’s account number (··" + (n4 || "?") + ") is not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?";
   return { kind: "which", options: opts, pre: "", words, st, acc: acc ? { id: acc.id } : null };
+}
+// (review 3, M2) the statement's full number kept on an account that has none, once FinCom or a person ties them
+function keepNo(co, acc, st) {
+  const a = acc && (co.bankAccounts || []).find((x) => x && x.id === acc.id), n = st && typeof bankStNo === "function" ? bankStNo(st.acct).full : "";
+  if (!a || !n || bankFullNo(a.acct)) return;
+  a.acct = n; a.last4 = n.slice(-4); Store.saveCompany(co);
 }
 // what the press must do about the bank ledger: {ok} | {ask: {...}}
 export async function bankLedgerStep(co, acc, stNo, st) {
   if (!acc || !acc.id) return st ? { ask: whichAsk(co, null, st) } : { stop: "This statement is not tied to one of " + co.name + "’s bank accounts. Open it again from the bank page. Nothing was posted." };
-  const d = bankLedgerDecide(co, acc, stNo);
-  if (d.kind === "which" && st) return { ask: whichAsk(co, acc, st, d.other) };
+  const d = st ? bankLedgerDecide(co, acc, null, undefined, st) : bankLedgerDecide(co, acc, stNo);
+  if (d.kind === "which" && st) return { ask: whichAsk(co, acc, st, d.other, d.why) };
   if (d.kind === "which") return { stop: "This statement’s account number is not this bank account’s. Open it again from the bank page. Nothing was posted." };
-  if (bankLedgerReady(co, acc)) return { ok: true };
+  if (bankLedgerReady(co, acc) && !d.mismatch) return { ok: true };
   if (d.kind === "auto") {
     autoConfirm(co, "bank:" + acc.id, d.pre, d.how);
+    keepNo(co, acc, st);
     const b = typeof B === "function" ? B() : null;
     if (b && b.cid === co.id && b.rows && typeof suggestAll === "function") { suggestAll(b.rows, true); saveBank({ rows: true }); }
     return { ok: true, name: d.pre, auto: true };
@@ -146,7 +157,8 @@ export async function bankLedgerStep(co, acc, stNo, st) {
   // asked: every bank ledger; the one suggestion (if any) first, labelled, never preselected
   const opts = bankLedsOf(co.id).filter((l) => !(d.suggest && nmc(l.name) === nmc(d.suggest))).map((l) => { const u = usedFor(co, acc, l.name); return { value: l.name, label: l.name + (u ? " (used for " + accWords(u) + ")" : ""), used: !!u }; });
   if (d.suggest) opts.unshift({ value: d.suggest, label: SUG(d.suggest), suggest: true });
-  return { ask: { kind: "ledger", options: opts, pre: "", acc: { id: acc.id, bank: acc.bank, last4: last4(acc) } } };
+  return { ask: { kind: "ledger", options: opts, pre: "", acc: { id: acc.id, bank: acc.bank, last4: last4(acc) }, st, mismatch: d.mismatch || "",
+    words: d.mismatch ? "This statement’s account number (··" + digits(st && st.acct).slice(-4) + ") is not the number of " + d.mismatch + ", this bank account’s Tally ledger. Which Tally ledger is it?" : "" } };
 }
 
 // ---------------------------------------------------------------- the press
@@ -165,13 +177,13 @@ function moved(p) { toast("Post was pressed for " + p.co.name + ", but something
 export async function pressPost(p) {
   if (!p || !p.co) return { none: true };
   const key = keyOf(p);
-  if (Ask.busy || (typeof PostRun === "object" && PostRun.busy())) { toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
+  if (Ask.busy || (typeof PostRun === "object" && PostRun.busy())) { if (typeof PostRun === "object") PostRun.refuse(); else toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
   if (Ask.now && Ask.now.where === p.where && Ask.now.key === key) return { asked: true };   // its question is open
   if (p.count && !p.count()) return { none: true };                                          // nothing can go: nothing at all
   Ask.now = null;
   Ask.busy = key || "press";
-  if (typeof PostRun === "object") PostRun.press = Ask.busy;
-  try { return await steps(p, key); } finally { Ask.busy = ""; if (typeof PostRun === "object") { PostRun.press = ""; PostRun.handed = false; } }
+  if (typeof PostRun === "object") { PostRun.press = Ask.busy; PostRun.pressCo = p.co.id; }
+  try { return await steps(p, key); } finally { Ask.busy = ""; if (typeof PostRun === "object") { PostRun.press = ""; PostRun.pressCo = ""; PostRun.handed = false; } }
 }
 // the run handed over: its own start (PostRun.run, reached before it first waits) is let through, nothing else
 function hand(p) {
@@ -209,6 +221,8 @@ function answer(q, co, v) {
   }
   if (q.kind === "ledger" && q.acc && q.acc.id) {
     const b = typeof B === "function" ? B() : null;
+    // (the ledger whose number is not the statement's, picked again by the person: their say, for this statement)
+    if (q.mismatch && q.st && nmc(v) === nmc(q.mismatch)) { q.st.acctOk = digits(q.st.acct) || "none"; saveBank({ stmts: true }); return true; }
     if (b && b.cid === co.id && typeof bankConfirmAccLedger === "function") return bankConfirmAccLedger(q.acc.id, v) !== false;
     // (checked again as it is given: a ledger confirmed meanwhile for another account, in another tab, is refused)
     const used = bankLedUsedWhy(co, q.acc.id, v);
@@ -219,12 +233,15 @@ function answer(q, co, v) {
     // which account the statement is: one of the client's, this one in spite of its number, or a new one (made only now)
     const st = q.st, b = typeof B === "function" ? B() : null;
     if (!b || b.cid !== co.id || !b.stmts.includes(st)) { toast("The statement changed meanwhile: press Post again. Nothing was posted."); return false; }
-    if (v.startsWith("acc:")) { const a = (co.bankAccounts || []).find((x) => x.id === v.slice(4)); if (!a) return false; st.acctId = a.id; delete st.acctOk; }
-    else if (v === "this") st.acctOk = digits(st.acct);
+    // (review 3) the person's answer ties the statement: asked no more (acctOk); "this account" keeps the statement's
+    // number on an account that has none
+    if (v.startsWith("acc:")) { const a = (co.bankAccounts || []).find((x) => x.id === v.slice(4)); if (!a) return false; st.acctId = a.id; }
+    else if (v === "this") keepNo(co, q.acc, st);
     else if (v === "new") {
       const a = { id: "acc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), bank: st.bank || "Bank", acct: st.acct || "", last4: digits(st.acct).slice(-4), ifsc: st.ifsc || "", ledger: "" };
-      co.bankAccounts = (co.bankAccounts || []).concat([a]); Store.saveCompany(co); st.acctId = a.id; delete st.acctOk;
+      co.bankAccounts = (co.bankAccounts || []).concat([a]); Store.saveCompany(co); st.acctId = a.id;
     } else return false;
+    st.acctOk = digits(st.acct) || "none";
     saveBank({ stmts: true });
     return true;
   }

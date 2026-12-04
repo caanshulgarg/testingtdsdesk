@@ -810,6 +810,12 @@ function postNewMasters(co, rows){
 function postCompanyName(co){ if (co.postTo) return co.postTo; try { return tallyCoName(co); } catch (e){ return co.tallyName || co.name; } }
 // the posting stopped by the company check: kept for the page (nothing was sent; the entries stay waiting)
 function postStopped(msg, cid){ S.postStop = {msg: plainMsg(msg), cid: cid || S.coId, at: Date.now()}; }
+// every row exact: nothing the preview would warn about, no new ledger to create (the preview stays under each bill's
+// Preview and Preview all)
+function postAllExact(co, rows){
+  try { return !postNewMasters(co, rows).length && rows.every(r => { r.xml = r.xml || postRowXml(co, r); return !!r.xml && !PostGate.warnings({kind: r.kind, e: r.e, v: voucherPreview(r.xml)}, co).length; }); }
+  catch (e){ return false; }
+}
 // Preview of one entry, or of the ones about to go: the dialog; true when the person pressed Post
 async function postPreview(co, rows, opts){
   opts = opts || {};
@@ -817,7 +823,7 @@ async function postPreview(co, rows, opts){
   const company = postCompanyName(co), masters = postNewMasters(co, rows);
   const items = rows.filter(r => r.xml).map(r => ({kind: r.kind, id: r.id, xml: r.xml, e: r.e}));
   const nWarn = () => document.querySelectorAll("#confirmBox [data-pv-warn] li").length;
-  const a = await askConfirm({title: opts.view ? "Preview: " + (rows[0] ? (rows[0].no || rows[0].party) : "") : "Post " + entries(items.length) + " to " + company + "?", ok: opts.view ? "Close" : "Post", wide: true,
+  const a = await askConfirm({title: opts.view ? "Preview: " + (rows.length > 1 ? entries(rows.length) : rows[0] ? (rows[0].no || rows[0].party) : "") : "Post " + entries(items.length) + " to " + company + "?", ok: opts.view ? "Close" : "Post", wide: true,
     body: '<div data-post-preview="" style="max-height:60vh;overflow:auto">' + (opts.view ? "" : '<p style="margin:0 0 8px">Each entry exactly as it goes to Tally, into <b>' + esc(company) + "</b>." + (typeof postThroughWords === "function" && postThroughWords(co) ? " " + esc(postThroughWords(co)) : "") + "</p>" + postTargetHtml(co, company)) + PostGate.html(items, co, masters, company) + "</div>",
     onReady: box => { postTargetWire(box, co, company); if (opts.view){ const no = box.querySelector('[data-cbx="no"]'); if (no) no.remove(); } else { const n = nWarn(); if (n){ const p = document.createElement("p"); p.className = "bk-warn"; p.setAttribute("data-pv-count", ""); p.textContent = n + " warning" + (n === 1 ? "" : "s") + " above: look at them before posting."; box.querySelector(".cbx .row").before(p); } } }});
   if (!a || opts.view) return false;
@@ -870,7 +876,7 @@ function postAllToTally(only, cid){
   if (typeof postForOther === "function" && postForOther(cid)) return Promise.resolve();
   const c = cid || S.coId;
   if (!CO(c)) return Promise.resolve();
-  return PostRun.run({cid: c, b: S.bank && S.bank.cid === c ? S.bank : null}, postAllRun(only));
+  return PostRun.run({cid: c, b: S.bank && S.bank.cid === c ? S.bank : null, what: "bills"}, postAllRun(only));
 }
 function* postAllRun(only){
   const co = CO();
@@ -893,7 +899,8 @@ function* postAllRun(only){
     // round 19: the second-send test (a typed REMOTEID) adds test entries: asked once, naming the company, before the preview
     const trial = typeof remoteIdTrial === "function" && remoteIdTrial(co);
     if (trial && !(yield postTrialConfirm(co, rows.length))) return;
-    if (!(yield postPreview(co, rows))) return;
+    // (review 3, M5: posting flows) the preview asks only when it has something to say; the press posts exact bills
+    if (!postAllExact(co, rows) && !(yield postPreview(co, rows))) return;
     rows.forEach(r => { if (r.e.postCheckFailed){ r.e.postCheckFailed = null; Store.saveEntry(co.id, r.e); } });
     S.billPost = null;
     yield postBillsToTally(trial ? {ids: rows.map(r => r.id), trialOk: true, cid: co.id} : {ids: rows.map(r => r.id), cid: co.id});

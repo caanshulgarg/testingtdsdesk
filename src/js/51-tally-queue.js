@@ -49,6 +49,7 @@ const CloudTally = {
 const DUP_NOT_CHECKED = "Not checked for duplicates: FinCom's copy of Tally did not answer.";
 function dupCopy(co, url){ return typeof TCloud === "object" && TCloud.on() && TCloud.has(co.id) ? CloudTally.call(co, url) : Promise.reject({code: "cloud", message: DUP_NOT_CHECKED}); }
 const CloudPost = {
+  waitMs: 45000,
   uuid(){
     if (crypto.randomUUID) return crypto.randomUUID();
     const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
@@ -93,7 +94,7 @@ const CloudPost = {
     // waiting for Tally: the cloud's own words when it is queued for no computer (migration 185), else the company; never
     // a computer named (review of b3a99b3a8)
     const waits = j => far(j) ? String(j.message).replace(/( is opened in Tally on ).+?( with FinCom Bridge)/, "$1a computer$2") : "Waiting for " + ((j && j.company) || payload.company) + " to be opened in Tally on the Tally computer";
-    let j = null;
+    let j = null, waitT = 0;
     for (;;){
       await sleep(j ? 2500 : 1200);
       for (const k of rows.keys()) if (!fin(rows.get(k))){ try { rows.set(k, await this.row(k) || rows.get(k)); } catch (e){ /* the internet: tried again */ } }
@@ -106,7 +107,11 @@ const CloudPost = {
       // here: it stays queued in the cloud, its entries stay as they are (held), and its result is marked on them when it
       // comes (postReconcile)
       // (taken or running that long: the same; nothing is ever sent again from here)
-      if (Date.now() - t0 > (open.every(x => x && x.status === "waiting") && open.some(far) ? 1 : 30) * 60000) break;
+      // (review 3, M3) waiting for the Tally computer longer than waitMs: the run ends here, the entries queued (held,
+      // "it stays queued and posts by itself"), so Post is free again; the result is marked when it comes (postReconcile)
+      const allWait = open.every(x => x && x.status === "waiting");
+      waitT = allWait ? waitT || Date.now() : 0;
+      if ((allWait && Date.now() - waitT > (open.some(far) ? 0 : this.waitMs)) || Date.now() - t0 > 30 * 60000) break;
     }
     j = j || {};
     const resultsOf = at => ids.filter(jobOf).map(x => {

@@ -266,7 +266,7 @@ const Bridge = {
     const refused = [];
     // entries dated in a closed period: the user is asked, and those held back are answered here
     if (typeof ClosedP === "object" && (payload.vouchers || []).length){
-      const held = await ClosedP.gate(payload);
+      const held = await ClosedP.gate(payload, coP);
       if (held.length){
         const ids = new Set(held.map(h => h.id));
         held.forEach(h => refused.push({id: h.id, ok: false, message: h.message, held: true}));
@@ -434,6 +434,10 @@ const Bridge = {
   tallyName(co){ const o = this.openFor(co); return o ? o.name : (co.tallyName || co.name); },
   openFor(co){
     if (!co || !this.up()) return null;
+    // (review 3, M4) the company a person (or FinCom, exactly) confirmed this client posts to, when it is open here
+    const pt = typeof choiceGet === "function" ? choiceGet(co, "postTo") : null, ptn = pt && pt.state === "confirmed" && pt.value ? norm(pt.value) : "";
+    const byPt = ptn && this.st.open.find(c => norm(c.name) === ptn);
+    if (byPt) return byPt;
     const names = [co.tallyName, co.name].filter(Boolean).map(norm);
     const byName = this.st.open.find(c => names.includes(norm(c.name)));
     if (byName) return byName;
@@ -596,7 +600,7 @@ function ledgersChanged(cid, soon){ return Ledgers.run(() => {
 function guessBankLedger(a){
   const b = B(), co = b && CO(b.cid);
   if (!co || !a) return "";
-  const d = bankLedgerDecide(co, a, "", Ledgers.list(b.cid));
+  const d = bankLedgerDecide(co, a, null, Ledgers.list(b.cid));
   return d.kind === "auto" ? d.pre : d.suggest || "";
 }
 // Tally's own entries in this bank ledger: rows already booked are marked, and their ledgers are learnt
@@ -886,7 +890,7 @@ async function findTallyDuplicates(){
 // (postReconcile, src/js/59): who pressed Post there, and no second record in this browser's posting log
 function bankPosted(cid, r, x, tname, now, o){
   o = o || {};
-  const b = B(), who = o.by || (Cloud.st && Cloud.st.email) || "";
+  const b = o.b || B(), who = o.by || (Cloud.st && Cloud.st.email) || "";
   r.state = "sent"; r.sentAt = now; r.postedVia = "bridge"; r.postError = ""; delete r.postJob; delete r.postJobNew; r.postedOptional = !!x.optional; r.postVerified = x.verified === true; r.checking = !!x.pendingCheck;
   // (re-upload polish 3) what FinCom sent (the bank's Optional setting), never Tally's answer; unknown for a line marked
   // from an earlier posting (src/js/96 postEarlier): the setting decides then
@@ -905,8 +909,9 @@ function bankPosted(cid, r, x, tname, now, o){
   markSalesReceived(r);
 }
 /* ---------- after a posting: the bridge's read-back arrives in the background ---------- */
-async function bankAfterCheck(cid, sid, chk, tname){
-  const b = B(), here = b && b.cid === cid && b.cur === sid;
+// (review 3: called when the read-back ends, outside the run: b0 is the run's bank data, used when it is not open)
+async function bankAfterCheck(cid, sid, chk, tname, b0){
+  const at = x => x && x.cid === cid && x.cur === sid ? x : null, b = at(S.bank) || at(b0), here = !!b;
   const rows = here ? b.rows : ((await BankDB.get("stmt:" + cid + ":" + sid)) || []);
   const byId = new Map([].concat(chk.results || []).map(x => [x.id, x]));
   const now = new Date().toISOString();
@@ -927,7 +932,7 @@ async function bankAfterCheck(cid, sid, chk, tname){
     } else { unread++; r.postVerified = false; }
   });
   if (here){
-    saveBank({rows: true, posted: true});
+    saveBank({rows: true, posted: true}, b);
     const rep = b.postReport;
     if (rep && rep.checking){
       rep.checking = false; rep.confirmed = confirmed; rep.unread = unread + (chk.checkFailed ? 0 : 0);
@@ -935,7 +940,7 @@ async function bankAfterCheck(cid, sid, chk, tname){
     }
     render();
     // and then the balance, once, for the whole batch
-    if (!notFound.length) { try { await checkBankBalance({quiet: true, tname, closeOnly: true}); } catch (e){} }
+    if (!notFound.length && S.bank === b && !PostRun.cur) { try { await checkBankBalance({quiet: true, tname, closeOnly: true}); } catch (e){} }
   } else BankDB.set("stmt:" + cid + ":" + sid, rows);
 }
 
@@ -1018,7 +1023,7 @@ async function checkBankBalance(opts){
     res = Object.assign(base(), e && e.pending ? {pending: e.pending} : {notYet: (e && e.message) || String(e)});
   }
   const st2 = b.stmts.find(x => x.id === sid);
-  if (st2){ st2.tallyBal = res; saveBank({stmts: true}); }
+  if (st2){ st2.tallyBal = res; saveBank({stmts: true}, b); }
   b.balBusy = false; if (!opts.quiet) b.busy = "";
   render();
   return res;
@@ -1085,7 +1090,7 @@ function bankPostCarry(rows, into){
 // (next-fix-basics-2, the second review) the run is bound to the client, statement and bank data of the press
 // (PostRun, src/js/00-core.js): its checks, its sending and the marking and saving of each line are that client's to the
 // end, whatever is opened meanwhile
-function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b}, postBankRun(ids)) : Promise.resolve(); }
+function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b, what: "bank lines"}, postBankRun(ids)) : Promise.resolve(); }
 function* postBankRun(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
   if (!st) return;
@@ -1212,7 +1217,7 @@ function* postBankRun(ids){
   b.busy = "Posting " + entries(rows.length) + " to " + tname + "\u2026"; render();
   try {
     // (F1) the press: a posting that waits in FinCom's cloud is marked later, against the setting as it was now
-    const pressAt = new Date().toISOString();
+    const pressAt = new Date().toISOString(), run0 = PostRun.cur;
     const j = yield Bridge.post({company: tname, client: co.id, ledger: acc.ledger,
       masters: masters.map(l => ({id: "led:" + l.name, xml: ledgerMasterXml(l)})),
       // round 15: bank: true tells bridge 2.1.8 to batch these by its bank-lines-per-request setting (bills carry nothing)
@@ -1220,7 +1225,7 @@ function* postBankRun(ids){
       // 30-Oct-2026: lines a check with Tally released (src/js/96): the bridge on this computer lets each go once more
       // (it looks in Tally for it first); the cloud's queue judges releases itself
       released: postReleased(rows)}, pj => { b.busy = postingLine(pj, tname); refreshBusy(); },
-      chk => bankAfterCheck(b.cid, st.id, chk, tname));
+      chk => bankAfterCheck(b.cid, st.id, chk, tname, run0.b || b));
     // B14: stopped by the check of the company this client may post to: nothing sent, the lines stay ready
     if (j.notAllowed){
       const why = ([].concat(j.results || []).find(x => x.notAllowed) || {}).message || postToProblem(co, tname);
@@ -1299,7 +1304,14 @@ function* postBankRun(ids){
       saveBank({rows: true, posted: true});
     }
     // (polish 2) its line goes into this toast and the report, the sales way (src/js/26 postSalesRun)
-    const ew = early.length && window.loadPart ? yield window.loadPart("notintally").then(() => postEarlier("bank", co, early, tname)).catch(() => "") : "";
+    // (review 3, H1) inside the run, on its bank data: marked and saved there, whatever is open meanwhile
+    let ew = "";
+    if (early.length && window.loadPart){
+      try { yield window.loadPart("notintally"); ew = yield postEarlier("bank", co, early, tname, b); } catch (e){ ew = ""; }
+      const lb = PostRun.cur.b || b;
+      if (lb !== b && lb.cid === b.cid){ bankPostCarry(early.map(x => x[0]), lb.rows); lb.postedTags = Object.assign({}, b.postedTags || {}, lb.postedTags || {}); }
+      saveBank({rows: true, posted: true}, lb);
+    }
     const aN = already ? already.n : 0;
     b.postReport = {at: Date.now(), posted: ok, skipped, movedBack, failed, dismiss: "bankReportOk", company: tname, optional: optionalN, checking: !!j.checking,
       already: aN + healN, alreadyLine: aN ? bankAlreadyLine(already) : "", earlierN: early.length, review: failed.filter(f => f.review).length, earlier: ew || "",
@@ -1409,7 +1421,7 @@ function postBillsToTally(opts){
   if (postForOther(opts.cid)) return Promise.resolve();
   const cid = opts.cid || S.coId;
   if (!cid || !CO(cid)) return Promise.resolve();
-  return PostRun.run({cid, b: S.bank && S.bank.cid === cid ? S.bank : null}, postBillsRun(opts));
+  return PostRun.run({cid, b: S.bank && S.bank.cid === cid ? S.bank : null, what: "bills"}, postBillsRun(opts));
 }
 function* postBillsRun(opts){
   const co = CO();
@@ -1417,6 +1429,12 @@ function* postBillsRun(opts){
   if (!B() && S.coId === co.id){ yield loadBank(co.id); PostRun.cur.b = S.bank && S.bank.cid === co.id ? S.bank : null; }
   const tname = yield ensureTallyCompany(co);
   if (!tname) return;
+  // (review 3, M7) no ledger list held: FinCom's cloud copy loaded once first (never Tally), only then refused
+  if (!hasLedgerList() && typeof TCloud === "object" && TCloud.on()){
+    S.billPost = {busy: "Loading " + co.name + "\u2019s ledger list from FinCom\u2019s cloud\u2026"}; render();
+    try { yield Ledgers.load(co.id, {fresh: true, cloudOnly: true}); } catch (e){}
+    S.billPost = null;
+  }
   // round 17a: a bill a finished posting of FinCom's cloud already put in Tally is marked first, so it is not sent again
   if (typeof postReconcile === "function") postReconcile(co.id);
   // (next-fix-basics-2, F5) the ledger list FinCom holds, the one the Post page counted with: nothing read before posting
@@ -1427,7 +1445,7 @@ function* postBillsRun(opts){
   let list = Object.values(D().entries).filter(e => e.status === "approved" && !e.exportedAt && (!opts.ids || opts.ids.includes(e.id))
     && !((v => v.st === "posted" ? !postOld(e, v.job) : ["review", "unknown", "sending"].includes(v.st))(jobSt.get(String(e.id)) || {}))).sort(byDate);
   if (!list.length){ S.billPost = null; toast("No approved entries are waiting."); render(); return; }
-  canonicalizeBills(list);
+  canonicalizeBills(list, co.id);
   // review 21c: a bill whose GST, TDS or expense ledger comes from a Client setup choice that is only guessed waits,
   // with the one-line reason; nothing of it is sent (src/js/60 billGuessedWhy)
   const guessed = list.map(e => [e, billGuessedWhy(e, co)]).filter(x => x[1]);
@@ -1536,7 +1554,7 @@ function* postBillsRun(opts){
         Store.saveEntry(co.id, e);
       });
       // (polish 2) its line goes into this toast and S.billPost, the sales way (src/js/26 postSalesRun)
-      if (early.length && window.loadPart) ew = yield window.loadPart("notintally").then(() => postEarlier("bill", co, early, tname)).catch(() => "");
+      if (early.length && window.loadPart) try { yield window.loadPart("notintally"); ew = yield postEarlier("bill", co, early, tname); } catch (e){ ew = ""; }
     }
     S.billPost = {done: true, ok, bad: failed.length, dup: dup.length, failed, optional: optionalN, unverified, altered, byReply: byReplyN, checkFailed, masters: masterWords, company: tname, checkNote,
       reply: replyWords, earlier: ew || "", needLedger};

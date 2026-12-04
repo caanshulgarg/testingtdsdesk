@@ -205,16 +205,23 @@ function ruleOn(r, d){
 // run's client, its bank data and its sales list, whatever is open; a drawing asked for meanwhile waits for the step.
 // One posting at a time, whatever starts it: active (runs going on), press (a press settling its company or ledger first;
 // handed: its own run may start). A run started from inside another's step is part of it.
-const PostRun = {cur: null, active: 0, press: "", handed: false,
+// (review 3, M3) one posting at a time in this tab, the refusal naming it; a posting that waits in FinCom's cloud for its
+// company to be opened on the Tally computer ends as queued (CloudPost.run), so it holds nobody's Post for long
+const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pressCo: "",
   busy(){ return this.active > 0 || (!!this.press && !this.handed); },
-  refuse(){ if (typeof toast === "function") toast("A posting is going on: wait for it to finish, then press Post again."); return {busy: true}; },
-  // ctx: {cid, b, sales}; gen: the run as a generator (yield where it waits)
+  // what is posting, in words: "ZZ Traders: bank lines"
+  say(){ const n = this.now || {}, co = S.companies && S.companies[n.cid || this.pressCo]; return co ? co.name + (n.what ? ": " + n.what : "") : ""; },
+  refuse(){ const w = this.say(); if (typeof toast === "function") toast("A posting is going on" + (w ? " (" + w + ")" : "") + ": wait for it to finish, then press Post again."); return {busy: true}; },
+  // ctx: {cid, b, sales, what}; gen: the run as a generator (yield where it waits)
   run(ctx, gen){
     if (!this.cur && this.busy()) return Promise.resolve(this.refuse());
     this.handed = false; this.active++;
-    const end = (x) => { this.active--; return x; };
+    if (!this.cur) this.now = ctx;
+    const end = (x) => { if (!--this.active) this.now = null; return x; };
     return this.with(ctx, gen).then(end, (e) => { end(); throw e; });
   },
+  // a part of a run that waits (a generator function), kept on the run's client to its end
+  keep(gf){ return function(){ return PostRun.with(PostRun.cur, gf.apply(this, arguments)); }; },
   // a generator driven with ctx as the client of each of its steps (null: what is open); a part of a run that waits
   // (bankSentHeal) keeps the run's client this way: PostRun.with(PostRun.cur, …)
   with(ctx, gen){

@@ -97,6 +97,7 @@ function RunLine({ co }) {
 }
 
 // 2. Ready to post
+const ledTried = {};
 function Ready({ co, bills, canPost, more, into }) {
   const closed = (e) => typeof ClosedP === "object" ? ClosedP.note(e.x.invoiceDate, !!(e.snapshot && e.snapshot.tds)) : [];
   // next-fix-basics-2: the number is the bills the press sends: a bill whose Client setup ledger is only guessed is not
@@ -107,6 +108,8 @@ function Ready({ co, bills, canPost, more, into }) {
   const guessed = bills.ready.filter((e) => sw(e) === "guessed"), nolist = bills.ready.filter((e) => sw(e) === "nolist").length, needIds = new Set(bills.ready.filter((e) => sw(e) === "ledger").map((e) => e.id));
   if (S.billPost && S.coId === co.id) (S.billPost.needLedger || []).forEach((x) => { const e = (D(co.id) || { entries: {} }).entries[x.id]; if (e && e.status === "approved" && !e.exportedAt && sw(e) === "ledger") needIds.add(x.id); });
   const n = bills.ready.filter((e) => !sw(e)).length, why = n > 0 ? postWhyBlocked(co, canPost) : null;
+  // (review 3, M7) no ledger list held: FinCom's cloud copy read once (never Tally), so the count is the cloud's
+  if (nolist > 0 && typeof TCloud === "object" && TCloud.on() && TCloud.has(co.id) && !ledTried[co.id]) { ledTried[co.id] = 1; setTimeout(() => Ledgers.load(co.id, { fresh: true, cloudOnly: true }).then(() => render(), () => {}), 0); }
   const cid = co.id, count = () => { const b = typeof postBills === "function" ? postBills(cid) : null; return b ? b.ready.filter((e) => !sw(e)).length : 0; };
   return <section className="post-sec" data-post-ready="">
     <h3>Ready to post</h3>
@@ -130,6 +133,8 @@ function Ready({ co, bills, canPost, more, into }) {
     <div className="row" style={{ marginTop: 10, gap: 8, alignItems: "center" }}>
       {n > 0 && <button className="btn primary" data-post-main="" disabled={!!why} title={into ? "Post " + n + " to Tally, into " + into : undefined}
         onClick={() => pressPost({ co, where: "post", company: true, at: () => S.coId + "|post", count, run: () => postAllToTally(null, cid) })}>{"Post " + n + " to Tally"}</button>}
+      {/* (review 3, M5) the press posts exact bills straight away; each one as it goes to Tally is here to view */}
+      {n > 0 && <button className="linkbtn" data-preview-all="" onClick={() => { const all = postRows(co); postPreview(co, bills.ready.filter((e) => !sw(e)).map((e) => all.find((r) => r.kind === "bill" && r.id === e.id) || { kind: "bill", id: e.id, no: e.x.invoiceNo, party: e.x.vendorName, e }), { view: true }); }}>Preview all</button>}
       {needIds.size > 0 && <span className="note" data-post-needled={needIds.size}>{needIds.size + (needIds.size === 1 ? " needs a ledger FinCom has not read yet " : " need a ledger FinCom has not read yet ")}
         <button className="linkbtn" data-post-update="" onClick={() => billLedgersUpdate(cid)}>Update from Tally</button></span>}
       {/* (the second review) no ledger list held: no bill goes, as bank lines; said, with the person's own Update from Tally */}
@@ -528,7 +533,7 @@ export function PostStep() {
   const [steps, setSteps] = useState(false);
   CloudJobs.load();
   // with Tally's ledger list at hand, names are put in Tally's spelling first (the ones Tally lacks need attention)
-  if (postLedgerList(co.id)) canonicalizeBills(v.filter((e) => e.status === "approved" && !e.exportedAt));
+  if (postLedgerList(co.id)) canonicalizeBills(v.filter((e) => e.status === "approved" && !e.exportedAt), co.id);
   const bills = postBills(co.id) || { ready: [], attention: [], sending: [], unknown: [], refused: [], jobs: [], why: {} };
   const canPost = canPostTally(co), bc = S.billCheck || {};
   // a bill sent and not confirmed is read afresh before it is called missing (PostCheck, src/js/59); the cloud copy's

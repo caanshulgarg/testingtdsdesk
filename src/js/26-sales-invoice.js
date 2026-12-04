@@ -135,34 +135,42 @@ function salesCopyAt(cid){
   const bk = TCloud.book(cid), st = (bk && bk.state) || {};
   return [st.readAt, st.seen, bk && bk.daysAt].filter(x => x && Date.parse(x)).sort((a, b) => Date.parse(b) - Date.parse(a))[0] || "";
 }
-async function salesCheckSafe(list){
+// (review 3: kept on the run's client and sales list while the copy answers: PostRun.keep)
+const salesCheckSafe = PostRun.keep(function* (list){
   const co = CO(SL().cid);
   list.forEach(v => { delete v.copyCheck; });
   // (the same entry FinCom posted itself, salesDupOf: In Tally quietly, never posted twice; it needs no copy)
   list.forEach(v => { const o = v.status !== "intally" && salesDupOf(v); if (!o) return;
     v.status = "intally"; v.matchedAt = new Date().toISOString(); v.postNote = "Already in Tally"; v.postError = ""; v.tallyMatch = {key: "fincom:" + o.id, date: String(o.date || "").replace(/-/g, ""), number: o.number, type: o.type, party: o.party, amount: o.amount}; });
-  try { await salesCheckTally(list, dupCopy); }
+  try { yield salesCheckTally(list, dupCopy); }
   catch (e){ list.forEach(v => { v.copyCheck = {note: DUP_NOT_CHECKED, off: true}; }); return; }
   const at = salesCopyAt(co.id);
   if (at && Date.now() - Date.parse(at) <= SALES_COPY_OLD) return;
   const note = "Checked against FinCom's copy of Tally, last updated " + (at ? tallyHm(at) : "at a time not known") + ". Invoices entered in Tally after that were not checked.";
   list.filter(v => v.status !== "intally").forEach(v => { v.copyCheck = {at, note}; });
-}
+});
 // "Post one by one to find the cause": each invoice Tally refused in a batch is sent again on its own, through the same
 // posting path (Bridge.post: the same voucher XML, one voucher a request). Allowed because "created 0" is a definite
 // refusal: Tally made nothing of the request (the bridge forgets such a request, the cloud's id is not live). Each one's
 // own answer is kept on it and listed (s.oneByOne). With ids (an invoice's own "Try again"): those invoices, refused on
 // their own too, or held as not confirmed. The duplicate check runs first, every time
-async function salesPostOneByOne(ids){
+// (review 3, H2) a posting run like Post to Tally: bound to its client, its sales list and bank data to the end, and one
+// posting at a time (PostRun, src/js/00-core.js)
+function salesPostOneByOne(ids){
+  const s = SL();
+  if (!s) return Promise.resolve();
+  return PostRun.run({cid: s.cid, sales: s, b: S.bank && S.bank.cid === s.cid ? S.bank : null, what: "sales invoices"}, salesOneByOneRun(ids)).catch(salesPostFailed);
+}
+function* salesOneByOneRun(ids){
   const s = SL(), co = CO(s.cid);
   let list = s.list.filter(v => v.status === "review" && (ids ? ids.includes(v.id) && (v.refused || v.needsCheck) : v.refused && !v.refused.single));
   if (!list.length){ toast(ids ? "This invoice is not waiting to be tried again." : "No invoice refused in a batch is waiting."); return; }
-  if (!(await ensureTallyCompany(co))) return;
+  if (!(yield ensureTallyCompany(co))) return;
   const tn = tallyCoName(co), out = [];
   s.oneByOne = {at: new Date().toISOString(), rows: out};
   try {
     s.busy = "Checking FinCom\u2019s copy of Tally for invoices already booked\u2026"; render();
-    await salesCheckSafe(list);
+    yield salesCheckSafe(list);
     list.filter(v => v.status === "intally").forEach(v => { delete v.refused; out.push({id: v.id, number: v.x.number, ok: true, word: "Already in Tally: not posted again"}); });
     list = list.filter(v => v.status !== "intally");
     for (let i = 0; i < list.length; i++){
@@ -171,7 +179,7 @@ async function salesPostOneByOne(ids){
       const masters = mastersFor([v]), now = new Date().toISOString();
       let r = null;
       try {
-        const j = await Bridge.post({company: tn, client: co.id, masters: masters.map(l => ({id: "led:" + l.name, xml: (/sundry/i.test(l.group || "sundry") ? customerMasterXml : ledgerMasterXml)(l)})), vouchers: [{id: v.id, xml: salesVoucherXml(v, co)}]});
+        const j = yield Bridge.post({company: tn, client: co.id, masters: masters.map(l => ({id: "led:" + l.name, xml: (/sundry/i.test(l.group || "sundry") ? customerMasterXml : ledgerMasterXml)(l)})), vouchers: [{id: v.id, xml: salesVoucherXml(v, co)}]});
         const by = new Map([].concat(j.results || []).map(x => [x.id, x]));
         masters.forEach(l => { const m = by.get("led:" + l.name); if (m && m.ok){ l.sent = true; l.sentAt = now; } });
         r = by.get(v.id) || null;
