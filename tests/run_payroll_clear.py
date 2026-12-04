@@ -644,7 +644,7 @@ try:
                 al = [dict(a) for a in AL]
                 if how == "extra": al.append({"guid": "tp1", "employee": "Test Person Extra", "head": "Basic Pay", "amt": AL[0]["amt"]})
                 if how == "paise": al[0]["amt"] += 0.5
-                pg.evaluate("([n, al, c]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: [], cancel: c}); S.books.payroll.allocs = (S.books.payroll.allocs || []).concat(al); }", [NAR, al, how == "cancel"])
+                pg.evaluate("([n, al, c]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: [], cancel: c}); S.books.payroll.allocs = (S.books.payroll.allocs || []).concat(al); if (c) S.books.meta = Object.assign({}, S.books.meta, {cloud: {book: 'b1', days: {'20261031': '2026-12-03T10:00:00Z'}}}); }", [NAR, al, how == "cancel"])
                 reopen(pg)
             n, s, pf = now(pg), steps(pg), card(pg, "[data-proof]")
             if how in ("", "right"):
@@ -652,8 +652,8 @@ try:
             else:
                 ok(not n.startswith("Posted") and "done" not in n and not all(x.endswith(":done") for x in s) and "Posted to Tally" not in pf, "33. %s: never 'Posted to Tally' (line %r, proof card %r)" % (name, n, pf[:120]))
                 if how == "extra": ok("Test Person Extra" in n, "33. the extra employee named: " + n)
-                if how == "paise": ok(AL[0]["employee"] in n and "₹" in n and not re.search(r"₹[\d,]+\.\d(?!\d)", n), "33. the employee named, paise in two figures: " + n)
-                if how == "cancel": ok("cancelled" in n, "33. said cancelled in Tally: " + n)
+                if how == "paise": ok(AL[0]["employee"] in n and re.search(r"₹[\d,]+\.50(?!\d)", n) and not re.search(r"₹[\d,]+\.\d(?!\d)", n), "33. (review 7 low 2) the employee named, the 50 paise shown, in two figures: " + n)
+                if how == "cancel": ok("cancelled" in n, "33. said cancelled in Tally (its day read from Tally after the approval): " + n)
             ctx.close()
         print("== 34. (review 6 #5) Tally Payroll posted, then a changed sheet saved over it (Replace): what differs said at once")
         ctx, pg = page(br, {"tally": True}); pg.evaluate(TP_CLOUD, {"drafts": DP}); settle(pg, 300); tally_oct(pg); settle(pg, 300)
@@ -697,6 +697,42 @@ try:
         pg.set_input_files("[data-sheet-in]", CH); settle(pg, 1200)
         pr = pg.evaluate(PRIMARY)
         ok(pr == ["Save Oct 2026 salaries"] and pg.locator("[data-approve]").count() == 0 and pg.locator("[data-approve-wait]").count() == 1, "36. not saved: one primary (Save), no Approve, why said (%s)" % pr)
+        ctx.close()
+        print("== 37. (review 7 #3/#5) Tally Payroll approved, the proof says posted, these books not holding it yet")
+        # the approval at 09:00 (Approve's proof: created, T1); this page's books do not have the part. Only a read of the
+        # month's last day held in these books (meta.cloud.days), after the approval, says it is not in Tally
+        for nm, js, posted in (("X0 no read time", "() => {}", True),
+                               ("X1 the bridge read the company at 10:00, these books older", "() => { const o = TCloud.book; TCloud.book = (cid) => Object.assign({}, (() => { try { return o.call(TCloud, cid) || {}; } catch (e) { return {}; } })(), {state: {readAt: '2026-12-03T10:00:00Z'}}); }", True),
+                               ("X2 these books brought into this browser now", "() => { S.books.meta = Object.assign({}, S.books.meta, {at: new Date().toISOString(), file: \"last night's copy from Tally\"}); }", True),
+                               ("X3 the day held here read at 09:02 (within the read margin)", "() => { S.books.meta = Object.assign({}, S.books.meta, {cloud: {book: 'b1', days: {'20261031': '2026-12-03T09:02:00Z'}}}); }", True),
+                               ("X4 the day held here read from Tally at 10:00, the part not in it", "() => { S.books.meta = Object.assign({}, S.books.meta, {cloud: {book: 'b1', days: {'20261031': '2026-12-03T10:00:00Z'}}}); }", False)):
+            ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": DP}); settle(pg, 300); tally_oct(pg); settle(pg, 600)
+            pg.evaluate(js); reopen(pg)
+            n, pf = now(pg), card(pg, "[data-proof]")
+            if posted: ok(n.startswith("Posted to Tally") and "book it" not in n and "Posted to Tally" in pf, "37. %s: 'Posted to Tally' as the proof says, never 'book it there again' (line %r, card %r)" % (nm, n, pf[:80]))
+            else: ok(not n.startswith("Posted") and "do not have it" in n and "03-Dec-2026" in n, "37. %s: not in Tally, said from that read: %r" % (nm, n))
+            ctx.close()
+        print("== 38. (review 7 #4) Tally Payroll, an old bridge: one primary in every state")
+        ctx, pg = page(br, {"tally": True}, 1366, 768); pg.evaluate(CLOUD); settle(pg, 300)
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-preview=tally]", timeout=10000); settle(pg, 300)
+        pg.select_option("[data-preview=tally] select[aria-label^='Tally pay head']", "Basic Pay"); settle(pg, 400)
+        ok(pg.evaluate(PRIMARY) == ["Save Oct 2026 salaries"] and pg.locator("[data-bridge-download]").count() == 1, "38. F: the month's first sheet, not saved: one primary, Save; the download offered plain (%s)" % pg.evaluate(PRIMARY))
+        pg.click("[data-keep]"); settle(pg, 1200)
+        ok(pg.evaluate(PRIMARY) == ["Download FinCom Bridge 2.5.22"], "38. B1: saved, no entry: one primary, the download (%s)" % pg.evaluate(PRIMARY))
+        ctx.close()
+        ctx, pg = page(br, {"tally": True}, 1366, 768); pg.evaluate("(e) => { window.__ent = e; }", TR); pg.evaluate(CLOUD); settle(pg, 300); tally_oct(pg); reopen(pg)
+        pg.set_input_files("[data-sheet-in]", CH); settle(pg, 1200)
+        ok(pg.evaluate(PRIMARY) == ["Save Oct 2026 salaries"], "38. B2: the entry made, a changed sheet not saved: one primary, Save (%s)" % pg.evaluate(PRIMARY))
+        ctx.close()
+        print("== 39. (review 7 low 1) a part held cancelled: a newer Approve wins; part k of n said")
+        ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": DP}); settle(pg, 300); tally_oct(pg); settle(pg, 600)
+        pg.evaluate("([n]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: [], cancel: true}); S.books.meta = Object.assign({}, S.books.meta, {cloud: {book: 'b1', days: {'20261031': '2026-12-03T08:00:00Z'}}}); }", [NAR]); reopen(pg)
+        ok(now(pg).startswith("Posted to Tally") and "cancelled" not in now(pg), "39. cancelled in the books read at 08:00, Approve at 09:00 posted it again: Posted to Tally: " + now(pg))
+        ctx.close()
+        ctx, pg = page(br, {"tally": True}); pg.evaluate(TP_CLOUD, {"drafts": []}); settle(pg, 300); tally_oct(pg); settle(pg, 600)
+        pg.evaluate("([n]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: [], cancel: true}); }", [NAR.replace("(3 employees)", "(3 employees, part 1 of 2)")]); reopen(pg)
+        ok(now(pg).startswith("Part 1 of 2 is cancelled in Tally") and "payroll voucher cancelled" not in now(pg), "39. part 1 of 2 cancelled: said of that part, not of the whole month: " + now(pg))
         ctx.close()
         print("== 8. Employees, Form 16 and 24Q; a phone")
         ctx, pg = page(br, {})

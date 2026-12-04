@@ -500,5 +500,7 @@ const Drafts = {
 if (typeof window !== "undefined"){
   // (next-fix-payroll-clear, review 5) never on a page another person's sign-in took over (LocalOwner.stale: it writes nothing
   // more and is opened again): there is nothing it could still save
-  window.addEventListener("beforeunload", ev => { try { if (typeof LocalOwner === "object" && LocalOwner.stale) return; if (Drafts.anyDirty()){ ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e){} });
+  // (review 7 #1) and while Payroll keeps salaries not saved (left with "Leave, keep for later", set aside for another month,
+  // or a save still being written): kept in memory only, so a reload or close would lose them
+  window.addEventListener("beforeunload", ev => { try { if (typeof LocalOwner === "object" && LocalOwner.stale) return; if (Drafts.anyDirty() || (typeof window.FinComPayrollHeld === "function" && window.FinComPayrollHeld().length)){ ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e){} });
 }

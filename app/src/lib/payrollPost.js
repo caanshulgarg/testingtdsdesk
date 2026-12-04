@@ -396,7 +396,7 @@ export async function readMonth(cid, ym, days, g = G) {
 export function localMonth(ym, pay, b, cid, o) {
   const re = tagRe(ym, cid), parts = {}, allocs = (pay && pay.allocs) || [];
   ((b && b.vouchers) || []).forEach((v) => { const m = v && String(v.narr || "").match(re); if (!m) return;
-    if (v.cancel || v.opt) { if (o && o.gone && !parts[m[1]]) parts[m[1]] = { found: false, deleted: true }; return; }
+    if (v.cancel || v.opt) { if (o && o.gone && !parts[m[1]]) parts[m[1]] = { found: false, deleted: true, narr: String(v.narr || "") }; return; }
     parts[m[1]] = { found: true, no: String(v.no || ""), narr: String(v.narr || ""), employees: heads3(allocs.filter((a) => a && String(a.guid) === String(v.id)).map((a) => ({ centre: a.employee, ledger: a.head, amount: a.amt }))) }; });
   return { dayAt: {}, parts };
 }

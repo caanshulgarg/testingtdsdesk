@@ -10,6 +10,13 @@ open) nothing is written anywhere: the rows stay kept for that client and month,
   C. the same client, its books fully open (to another page of it): Save offered and saves, said after the save; this
      client's books open from this browser's copy but still loading: nothing written, kept, said
   D. a save that fails: kept for its client and month, never "saved"
+  E. (review 7 #1) left with "Leave, keep for later": the rows kept in memory only, so the browser asks before a reload or
+     close (beforeunload prevented); signed out: nothing kept, nothing asked
+  F. (review 7 #1) another month picked and "Leave without saving" (set aside for their month): the browser asks too
+  G. (review 7 #2) the page's own Save, and the leave card's "Save them", when the store refuses the write: never "saved",
+     the rows still on the page and kept, the reason said, the page not left
+  H. (review 7 low 3) the leave question's Save, its write still going on: not stamped "saved" yet and the browser still asks;
+     stamped once stored; a save whose write fails keeps the rows and the browser asks
 Run under flock /tmp/fincom-app.lock with the other screen tests. LEAVE_PORT (8743)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -152,6 +159,64 @@ try:
         press(pg, "save"); settle(pg, 700)
         ts = toasts(pg)
         ok(not saidSaved(ts) and any(KEPT in t for t in ts) and "c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "D. failed: kept for its client and month, said (%s)" % ts[-2:])
+        ctx.close()
+        BU = "() => { const e = new Event('beforeunload', {cancelable: true}); window.dispatchEvent(e); return e.defaultPrevented; }"
+        HELD = "() => window.FinComPayrollHeld()"
+        print("== E. (review 7 #1) left with 'Leave, keep for later': the browser asks before a reload or close")
+        ctx, pg = page(br); upload(pg)
+        ok(pg.evaluate(BU), "E. control: on Payroll with Oct not saved, the browser asks before a reload")
+        route(pg, "#/c/c2/books/payroll")
+        press(pg, "drop")
+        ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "E. left for c2 with 'Leave, keep for later': still kept for c1 (%s), the browser asks (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
+        pg.evaluate("() => { window.saveBooks = async () => ({ok: false, why: 'Made-up failure.'}); }")
+        route(pg, "#/c/c1/books/payroll", 1200)
+        pg.evaluate("() => goClient('bank')"); settle(pg, 900)
+        press(pg, "save"); settle(pg, 700)
+        ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "E. the leave question's Save failed: kept for c1 (%s), the browser asks (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
+        pg.evaluate("() => { if (typeof forgetUnsaved === 'function') forgetUnsaved(); else window.FinComPayrollForget(); }"); settle(pg, 300)
+        ok(not pg.evaluate(HELD) and not pg.evaluate(BU), "E. signed out (forgetUnsaved): nothing kept, nothing asked (%s, %s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
+        ctx.close()
+        print("== F. (review 7 #1) another month picked, 'Leave without saving': the browser asks")
+        ctx, pg = page(br); upload(pg)
+        pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 600)
+        ok(pg.locator("[data-leave-go]").count() == 1, "F. the page asks first (Save them / Leave without saving / Stay)")
+        if pg.locator("[data-leave-go]").count(): pg.click("[data-leave-go]"); settle(pg, 600)
+        ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "F. Oct set aside for its month (%s): the browser asks before a reload (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
+        pg.evaluate("() => goClient('bank')"); settle(pg, 900)
+        ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "F. on another page: still kept, the browser asks (%s)" % pg.evaluate(BU))
+        ctx.close()
+        print("== G. (review 7 #2) the store refuses the write: never 'saved'")
+        FAILW = """() => { const t = IDBStore.tx; window.__f = 1; IDBStore.tx = function() { if (window.__f) { window.__f = 0; return Promise.reject(new Error('Made-up write failure')); } return t.apply(this, arguments); }; if (typeof Engine === 'object') Engine.canStore = () => false; }"""
+        ctx, pg = page(br); upload(pg)
+        pg.evaluate(FAILW)
+        pg.click("[data-keep]"); settle(pg, 900)
+        ts, st = toasts(pg), pg.evaluate(STORED, "c1")
+        stored = any(x.startswith("202610/") for x in st["sal"])
+        ok(not (saidSaved(ts) and not stored), "G. Save: 'saved' said only when the store has the rows (said %s, store %s)" % (saidSaved(ts), st["sal"]))
+        ok(stored or (pg.locator("[data-keep]").count() == 1 and "c1" in pg.evaluate(HELD) and any("Made-up write failure" in t for t in ts)), "G. not stored: the rows still on the page to save, kept for c1, the reason said (%s, %s)" % (pg.evaluate(HELD), ts[-1:]))
+        pg.click("[data-keep]") if pg.locator("[data-keep]").count() else None; settle(pg, 900)
+        st = pg.evaluate(STORED, "c1")
+        ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and any("2 employees saved for Oct 2026" in t for t in toasts(pg)), "G. Save again: stored, and said (%s)" % st["sal"])
+        ctx.close()
+        ctx, pg = page(br); upload(pg)
+        pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 600)
+        pg.evaluate(FAILW)
+        if pg.locator("[data-leave-save]").count(): pg.click("[data-leave-save]"); settle(pg, 900)
+        ts, st = toasts(pg), pg.evaluate(STORED, "c1")
+        stored = any(x.startswith("202610/") for x in st["sal"])
+        ok(not (saidSaved(ts) and not stored), "G. the leave card's 'Save them': never 'saved' when the store refused it (said %s, store %s)" % (saidSaved(ts), st["sal"]))
+        ok(stored or (pg.locator("[data-step=read]").count() == 1 and "Oct 2026 salaries" in pg.inner_text("[data-step=read]") and pg.locator("[data-keep]").count() == 1), "G. not stored: still on Oct, its salaries there to save (not moved on to Nov)")
+        ctx.close()
+        print("== H. (review 7 low 3) the leave question's Save while its write goes on")
+        ctx, pg = page(br); upload(pg)
+        pg.evaluate(SLOW_WRITE)
+        pg.evaluate("() => goClient('bank')"); settle(pg, 300)
+        press(pg, "save"); pg.wait_for_timeout(300)
+        st0 = pg.evaluate("() => !!((S.companies.c1.saved || {})['payroll:c1'])")
+        ok(not st0 and pg.evaluate(BU), "H. still being written: not stamped saved (%s), the browser asks (%s)" % (st0, pg.evaluate(BU)))
+        pg.wait_for_timeout(3500)
+        st = pg.evaluate(STORED, "c1")
+        ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and pg.evaluate("() => !!((S.companies.c1.saved || {})['payroll:c1'])") and not pg.evaluate(BU) and not pg.evaluate(HELD), "H. once stored: stamped, nothing kept, nothing asked (%s)" % st["sal"])
         ctx.close()
         br.close()
 finally:

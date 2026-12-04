@@ -321,7 +321,8 @@ function TallyPreview({ co, rows, ledgers, onJournal, tick, onUpdated, onPosted,
     {!res && past.length > 0 && !booksSay && (pastIn ? <PostedSay total={rows.length} past={past} now={p.vouchers} label={PS.monLabel(ym)} /> : <p className="pr-line" data-account="">{TPost.accountWords(rows.length, { ok: false, proof: past }, { open: true })}</p>)}
     {/* (next-fix-payroll-clear) one version said, no warning sign, and never the computer's name or its Windows login (br.where) */}
     {!done && p.vouchers.length > 0 && (!brOk ? <p className="pr-line pr-install" data-install="">Tally Payroll is posted by FinCom Bridge {TPost.NEED} or newer{br.version ? "; the posting computer has " + br.version : ""}.{" "}
-        {setup ? <a className={"btn small" + (cloud ? " primary" : "")} href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>
+        {/* (review 7 #4) the one primary only once the salaries are saved (step 4): before that, Save is */}
+        {setup ? <a className={"btn small" + (cloud && saved ? " primary" : "")} href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>
       : !cloud ? null
       : ent === undefined ? <p className="pr-line note">Reading…</p>
       : !ent ? null
@@ -428,7 +429,9 @@ const holding = (gen) => gen === GEN && !(typeof LocalOwner === "object" && Loca
 // (review 4) signed out, or another person signed in here (src/js/43-two-step.js forgetUnsaved): nothing of it stays
 if (typeof window === "object") window.FinComPayrollForget = () => { GEN++; Object.keys(MEM).forEach((k) => { delete MEM[k]; }); };
 // which clients hold salaries not saved (tests/run_payroll_clear.py)
-if (typeof window === "object") window.FinComPayrollHeld = () => Object.keys(MEM).filter((k) => MEM[k].open || Object.keys(MEM[k].stash).length);
+// (review 7 #1) also while a save from the leave question is still being written (saving): the browser asks before a reload
+// or close (src/js/60-choices.js beforeunload) for as long as anything here is not in the store
+if (typeof window === "object") window.FinComPayrollHeld = () => Object.keys(MEM).filter((k) => MEM[k].open || MEM[k].saving || Object.keys(MEM[k].stash).length);
 // the books a save may go into: this client's, fully open (never the placeholder put up while they open)
 const openFor = (cid) => { const b = books(); return !!(b && b.cid === cid && !b.loading); };
 const coName = (cid) => { try { return (S.companies[cid] || {}).name || ""; } catch (e) { return ""; } };
@@ -443,6 +446,8 @@ const booksHeld = (cid) => { try { return typeof Drafts === "object" && Object.v
 const canSaveLeft = (cid) => { const ob = books(), o = memOf(cid).open;
   return !!(o && o.st && o.st.cid === cid && S.coId === cid && ob.cid === cid && !ob.loading && !ob.openFailed && Array.isArray(ob.vouchers) && !(typeof booksPlaceholder === "function" && booksPlaceholder(ob)) && !booksHeld(cid)); };
 const keptLeftWords = (cid, ym) => { const n = coName(cid) || "this client"; return "Kept for " + n + ", " + PS.monLabel(ym) + ". Open Payroll for " + n + " to save them."; };
+// (review 7 low 3) the leave question keeps its section, unstamped, until saveBooks has stored the rows (returns false: the
+// question goes on; the section is stamped and dropped here once stored, and back with the rows if not)
 function saveLeft(cid) {
   const m = memOf(cid), o = m.open; if (!o) return true;
   const rows = (o.st && o.st.rows) || [], ym = o.ym, who0 = coName(cid) || "this client", label = PS.monLabel(ym) + " salaries for " + who0;
@@ -450,11 +455,14 @@ function saveLeft(cid) {
   const ob = books();
   if (PS.replacing(ob.salary, rows).n) { say(PS.monLabel(ym) + " already has salaries saved for " + who0 + ": open its Payroll to choose which to keep."); return false; }
   const was = { open: m.open, stash: m.stash[ym] }, before = ob.salary;
-  const back = (why) => { if (ob.salary !== before) ob.salary = before; m.open = was.open; if (was.stash) m.stash[ym] = was.stash; say((why ? String(why).replace(/[.\s]+$/, "") + ". " : "") + keptLeftWords(cid, ym)); };
-  m.open = null; delete m.stash[ym];
+  const g0 = GEN, back = (why) => { m.saving = (m.saving || 1) - 1; if (g0 !== GEN) return; if (ob.salary !== before) ob.salary = before; m.open = was.open; if (was.stash) m.stash[ym] = was.stash; say((why ? String(why).replace(/[.\s]+$/, "") + ". " : "") + keptLeftWords(cid, ym)); };
+  m.open = null; delete m.stash[ym]; m.saving = (m.saving || 0) + 1;
   ob.salary = PS.mergeSalary(ob.salary, rows);
-  Promise.resolve(saveBooks(null, ob)).then((r) => { if (r && r.ok === false) back(r.why); else say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " saved: " + label + "."); }, () => back(""));
-  return true;
+  Promise.resolve(saveBooks(null, ob)).then((r) => { if (r && r.ok === false) { back(r.why); return; }
+    m.saving = (m.saving || 1) - 1;
+    try { const id = "payroll:" + cid, s = Drafts.secs[id]; if (s && !m.open) { Drafts.stamp(s); delete Drafts.secs[id]; } } catch (e) { /* saved all the same */ }
+    say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " saved: " + label + "."); }, (x) => back("Could not save: " + String((x && x.message) || x || "")));
+  return false;
 }
 
 // ---------------------------------------------------------------- the page
@@ -502,17 +510,21 @@ export default function PayrollPage() {
     // (review 3 H1) rows read or typed for another client are never saved into this one
     if (!st || st.cid !== co.id) { say("These salaries were not read for " + (co.name || "this client") + ": nothing saved."); return; }
     // (review 4) only into this client's books once fully open (the placeholder while they open would be written over them)
-    if (!openFor(co.id)) { say("The books are still opening. Try again in a moment."); return; }
+    if (!openFor(co.id)) { say("The books are still opening. Try again in a moment."); return false; }
+    // (review 7 #2) saveBooks writes nothing while a settings section of these books is not saved (Drafts.hold): never "saved" then
+    if (booksHeld(co.id)) { say("Other changes to " + (co.name || "this client") + "’s books are not saved yet. Save them first; your salaries stay on this page."); return false; }
     if (was.n && !sure) {
       setSure(true); setSureMade(cloudOn() ? undefined : null);
       if (cloudOn()) madeOf(co.id, month).then((x) => setSureMade(x && x.state !== "rejected" ? x : null), () => setSureMade(null));
-      return;
+      return false;
     }
     const b = books(), open0 = mem0.open; mem0.open = null;
     const before = b.salary; b.salary = PS.mergeSalary(b.salary, rows);
-    let r = null; try { r = await saveBooks(null, b); } catch (e) { /* kept here */ }
-    if (r && r.ok === false) { b.salary = before; mem0.open = open0; say(r.why); return; }
+    // (review 7 #2) a save that throws (the store refused the write) is not saved: the rows stay, the reason said
+    let r = null; try { r = await saveBooks(null, b); } catch (e) { r = { ok: false, why: "Could not save " + PS.monLabel(month) + "’s salaries: " + String((e && e.message) || e || "").replace(/[.\s]+$/, "") + ". They stay on this page; try Save again." }; }
+    if (r && r.ok === false) { if (b.salary !== before) b.salary = before; mem0.open = open0; after.current = null; say(r.why); return false; }
     setKept(true); setSure(false); setSaved(Date.now()); setStash((o) => { const n = Object.assign({}, o); delete n[month]; return n; }); mem0.open = null; if (st && st.how === "manual") putDraft(month, null); { const a = after.current; after.current = null; if (a) setTimeout(a, 0); } say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " saved for " + PS.monLabel(month) + ".");
+    return true;
   };
   // by hand: a draft per month (review B1), so nothing typed is lost and nothing is asked: the month's own draft typed so
   // far, else the rows given (Change by hand on a month kept, from a sheet too), else the month's rows typed in and kept
@@ -595,18 +607,21 @@ export default function PayrollPage() {
   // (review 6 #4) a part the books hold cancelled (or optional) is said too: Tally's books, once read, win over Approve's proof
   const lall = booksMine && tp ? Object.entries(TPost.localMonth(month, payData(), bk, co.id, { gone: true }).parts || {}) : [];
   const lparts = lall.filter(([, x]) => x && x.found), lgone = lall.filter(([, x]) => x && !x.found && x.deleted);
-  const needB = Math.max(tp ? tp.vouchers.length : 0, ...lparts.map(([, x]) => partsIn(x.narr)));
+  const needB = Math.max(tp ? tp.vouchers.length : 0, ...lparts.map(([, x]) => partsIn(x.narr)), ...lgone.map(([, x]) => partsIn(x.narr)));
   const figOk = ([id, x]) => { const v = (tp ? tp.vouchers : []).find((y) => tpPartNo(y.id) === tpPartNo(id)); return !!v && (x.employees || []).length > 0 && TPost.figs(TPost.readVoucherXml(TP.payrollVoucherXml(v)).employees) === TPost.figs(x.employees); };
   const booksIn = !!(needB > 0 && lparts.length >= needB && Array.from({ length: needB }, (_, i) => lparts.find(([id]) => tpPartNo(id) === i + 1)).every((x) => x && figOk(x)));
   // (review 5) a part in Tally's books with other figures than the salaries saved: what differs is said
   const badPart = !booksIn ? lparts.find((x) => (x[1].employees || []).length > 0 && !figOk(x)) : null;
   const booksDiffer = badPart ? TPost.booksDifferWords(TPost.readVoucherXml(TP.payrollVoucherXml((tp.vouchers.find((y) => tpPartNo(y.id) === tpPartNo(badPart[0])) || tp.vouchers[0]))).employees, badPart[1].employees, mon) : "";
-  // (review 6 #4/#9) when Tally's books were last read (the bridge's read of the company, else when these books came in), and
-  // whether that was after the approval or Approve's answer: then the books say what is in Tally, not the proof
-  const readAt = (() => { try { const a = typeof booksAsOf === "function" ? booksAsOf(co.id) : null; return (a && a.at) || ""; } catch (e) { return ""; } })();
+  // (review 6 #4/#9, review 7 #3/#5) when the entries of the month's last day (the day its salary is dated) held in THESE books
+  // were read from Tally: the day's own read time, kept with the day as it was brought in from FinCom's cloud (meta.cloud.days,
+  // src/js/49). Never the bridge's latest read of the company, nor when the books came into this browser: those say nothing
+  // of whether the books here hold that read. Only a day read after the approval or Approve's answer says what is in Tally
+  const readAt = (() => { try { const d = (((bk.meta || {}).cloud || {}).days) || {}, l = TPost.lastDay(month || "000001"); return String(d[l.replace(/-/g, "")] || d[l] || ""); } catch (e) { return ""; } })();
   const proofAt = tpProof.map((r) => String((r && r.at) || "")).concat([String((ent0 && ent0.decided_at) || "")]).filter((x) => Date.parse(x)).sort().pop() || "";
   const readSince = (at) => !!(booksMine && readAt && at && Date.parse(readAt) >= Date.parse(at) + TPost.FRESH_MS);
-  const tpGone = !asJournal && !badPart && lgone.length > 0 && !booksIn;
+  // (review 7 low 1) a part held cancelled: said only when no Approve came after the day was read (a newer Approve's proof wins)
+  const tpGone = !asJournal && !badPart && lgone.length > 0 && !booksIn && (!proofAt || readSince(proofAt));
   const booksNo = !!badPart || tpGone || (readSince(proofAt) && !booksIn);
   const tpIn = !asJournal && (booksIn || (proofIn && !booksNo));
   const differ = !rows || !kept ? "" : asJournal ? (inTally ? TPost.journalAfterWords(inTally, chk.tot.gross, rows.length, mon) : "")
@@ -639,7 +654,8 @@ export default function PayrollPage() {
   else if (step === 5) { const d = dmy(ent0 && (ent0.decided_at || ent0.updated_at)), jd = inTally ? dmy(inTally.date) : ""; line = "Posted to Tally" + (inTally ? (jd ? " (journal dated " + jd + ")" : "") : d ? " on " + d : "") + ". " + mon + "’s payroll is done."; }
   else if (method && !booksMine) line = "Checking where " + mon + " stands…";
   else if (differ) line = differ + " Correct it in Tally, or save again the salaries that were posted.";
-  else if (tpGone && rows && kept) line = "Tally’s books show " + mon + "’s payroll voucher cancelled, so this salary is not in Tally. Undo the cancel in Tally, or book the salary there again.";
+  else if (tpGone && rows && kept) line = needB > 1 ? (lgone.length === 1 ? "Part " + tpPartNo(lgone[0][0]) + " of " + needB + " is" : "Parts " + lgone.map(([id]) => tpPartNo(id)).sort((x, y) => x - y).join(" and ") + " of " + needB + " are") + " cancelled in Tally, so " + (lgone.length === 1 ? "that part" : "those parts") + " of " + mon + "’s salary " + (lgone.length === 1 ? "is" : "are") + " not in Tally. Undo the cancel in Tally, or book " + (lgone.length === 1 ? "that part" : "them") + " there again."
+    : "Tally’s books show " + mon + "’s payroll voucher cancelled, so this salary is not in Tally. Undo the cancel in Tally, or book the salary there again.";
   else if (!method) line = owner() ? "Choose how salary goes into Tally." : "Ask the owner to choose how salary goes into Tally.";
   // (review 6 #6-#8) made already: what to do first, then approve, said here once (the Make-now card no longer says it)
   else if (tp && tp.missing.length) line = entSt === "ready" && afterMade ? "The Tally Payroll entry for " + mon + " is made. " + afterMade : "Pick the Tally pay head for " + tp.missing.map((k) => TP.keyWords(k)).join(", ") + " below.";
@@ -683,7 +699,7 @@ export default function PayrollPage() {
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ cid: co.id, step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
     {leave && unsaved && <section className="pr-card pr-warn" data-pr-leave=""><p className="pr-line"><b>{mon}’s salaries are not saved yet.</b></p>
-      <div className="pr-acts">{!failed && <button type="button" className="btn small primary" disabled={opening} onClick={async () => { const go = leave.go; setLeave(null); if (was.n) { after.current = go; keep(); return; } await keep(); go(); }} data-leave-save="">{opening ? "Opening the books…" : "Save them"}</button>}
+      <div className="pr-acts">{!failed && <button type="button" className="btn small primary" disabled={opening} onClick={async () => { const go = leave.go; setLeave(null); if (was.n) { after.current = go; keep(); return; } if (await keep()) go(); }} data-leave-save="">{opening ? "Opening the books…" : "Save them"}</button>}
         <button type="button" className="btn small" onClick={() => { const go = leave.go; setLeave(null); stashNow(); go(); }} data-leave-go="">Leave without saving</button>
         <button type="button" className="linkbtn" onClick={() => setLeave(null)} data-leave-stay="">Stay</button></div></section>}
     {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={sure || leave || !canWrite() ? null : keep} kept={kept} skipped={st.skipped} wait={failed ? "failed" : opening ? "opening" : ""} />}
