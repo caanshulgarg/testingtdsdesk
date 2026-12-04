@@ -64,7 +64,8 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
   xxxi. salary rows with ids, a Payroll keep (one list), a 24Q sheet with Jul and Aug, a plain reopen: the server and a
         second browser hold Jul and Aug only (the old rows not brought back)
   xxxii. a month kept while the refill's read is on its way: kept in the books, this browser's copy and the server
-BOOKSOPEN_ONLY=r5 (r6, r7) runs the round 5 (6, 7) sections alone.
+BOOKSOPEN_ONLY=r5 (r6, r7) runs the round 5 (6, 7) sections alone; BOOKSOPEN_ONLY=main the sections before them (each part runs
+in under 10 minutes; the whole file takes longer).
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
 import os, sys, json, tempfile, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -970,6 +971,7 @@ with sync_playwright() as p:
         ok(not dels, "xxi. nothing sent as removed (%s)" % dels)
         ok(not r["failed"] and r["ch"] == ["chMU0"] and "Rent" in r["map"], "xxi. the books open with the server's items (%s)" % r)
         ctx.close()
+        if ONLY == "main": raise _Only()
         round5(br)
         round6(br)
         round7(br)
