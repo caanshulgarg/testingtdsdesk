@@ -252,7 +252,7 @@ function FootNote({ b, all }) {
 // the new look (next-fix-nl-suggest): the table as wide as its box, Particulars taking what is left and never under 200 px
 // (160 under 1,366 px wide, 120 under 1,024); each column [width, never under]: the money columns wide enough for ₹99,99,99,999.99 and
 // a line's mark, even over a kept width; the new look's own drags are kept apart from the classic look's (ListTable fit)
-const BANK_FIT = { pick: [30, 30], date: [110, 104], wd: [136, 132], dep: [136, 132], bal: [136, 136], st: [102, 78], led: [200, 184], vt: [92, 88], ac: [104, 104] };
+const BANK_FIT = { pick: [30, 30], date: [110, 104], wd: [136, 132], dep: [136, 132], bal: [136, 136], st: [102, 78], led: [200, 182], vt: [92, 92], ac: [104, 104] };
 export const BANK_FIT_KEY = "bank:nl";
 const bankFit = () => ({ flex: "narr", key: BANK_FIT_KEY, floor: window.innerWidth >= 1366 ? 200 : window.innerWidth >= 1024 ? 160 : 120, cols: BANK_FIT, wide: ["led", "vt"] });
 
