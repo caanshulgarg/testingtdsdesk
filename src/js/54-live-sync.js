@@ -179,7 +179,8 @@ Object.assign(BookItems, {
       if (!o.first && r.updated_by && r.updated_by !== me) notes.push(r);
     });
     this.prune(s);
-    if (use.length) await this.into(cid, use);
+    // (check 3) not put in (this browser's copy could not be read): nothing recorded as received; what was kept is read again
+    if (use.length) try { await this.into(cid, use); } catch (e){ Object.assign(s, {ready: false, seq: 0, base: {}, bv: (s.bv || 0) + 1}); throw e; }
     if (!rows.length || (s.bv || 0) !== bv0 || s.seq !== seq0) await this.keep(cid);
     if (notes.length) Live.noteItems(cid, notes);
     return use.length;
@@ -210,7 +211,7 @@ Object.assign(BookItems, {
       await saveBooks({fromCloud: true});
       render();
     } else {
-      const saved = (await Books.load(cid)) || {cid};
+      const saved = (await Books.load(cid, true)) || {cid};       // (next-fix-books-opening, check 3) a copy that cannot be read: not written over
       this.put(saved, use);
       await Books.save(cid, saved);
     }

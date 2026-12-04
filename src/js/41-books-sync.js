@@ -130,6 +130,13 @@ const BookSync = {
     Object.assign(s, {seq: 0, base: {}, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
     await BookItems.keep(cid);
   },
+  // (check 3) the work parts this copy lacks entirely that this browser's sync record (either path) holds items for
+  async lacking(cid, saved){
+    const keys = this.keys().filter(k => saved[k] === undefined), out = new Set(), sb = await this.loadBase(cid);
+    Object.keys(sb.base || {}).forEach(k => { if (keys.indexOf(k) >= 0) out.add(k); });
+    if (typeof BookItems === "object"){ const s = await BookItems.state(cid); Object.keys(s.base || {}).forEach(x => { const k = x.split("\u0001")[0]; if (s.base[x] !== "gone" && keys.indexOf(k) >= 0) out.add(k); }); }
+    return [...out];
+  },
   async push(cid){
     if (!this.on()) return;
     if (this.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return; }

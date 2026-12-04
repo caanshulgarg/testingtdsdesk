@@ -29,6 +29,13 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
         person makes afterwards (and on a copy never wiped) is still sent
   xvi.  this browser's store cannot be opened at all (site storage blocked): the books open as before (from the cloud),
         a save says it is not kept here, no error
+ check round 3:
+  xvii. a client whose items came in behind the page (the prefetch: no entries list): a change and a removal made here
+        while offline, then reopened: both sent, not undone; not every item fetched again
+  xviii. the store cannot be read back while the opening rushes the client's prefetch: nothing written, not opened empty,
+        nothing removed on the server
+  xix.  the store closed under the page for good, the client opened again (the empty books): nothing removed on the
+        server, the server's items come in
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
 import os, sys, json, tempfile, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -465,6 +472,71 @@ with sync_playwright() as p:
           return Object.assign(st, {err, toasts: window.__toasts.filter((x) => /cannot keep/.test(x))}); }""", NAME)
         ok(not r["loading"] and not r["failed"], "xvi. the books open (as before: from the cloud, nothing here to lose) (%s)" % r)
         ok(not r["err"] and len(r["toasts"]) == 1, "xvi. a save says once that it is not kept here, no error (%s)" % r)
+        ctx.close()
+
+        print("== xvii. a client whose items came in behind the page (no entries list): a change and a removal not sent yet, reopened")
+        ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+        pg.evaluate(CLOUD, True)
+        rows = [row(1, "challans", "", {"$t": "arr"}), row(2, "challans", "#chA", {"id": "chA", "section": "194C", "amt": 100, "date": "20261001"}, 0),
+                row(3, "challans", "#chB", {"id": "chB", "section": "194J", "amt": 200, "date": "20261002"}, 1),
+                row(4, "pans", "", {"$t": "obj"}), row(5, "pans", ".Made Up Vendor", "AAAPZ1234Z")]
+        pg.evaluate("(r) => { window.__rows.c3 = r; }", rows)
+        # c1 open; c3's items brought in behind the page, as Prefetch.items does (its read and take, first: true)
+        r = pg.evaluate("""async () => { const rows = await BookItems.fetch('c3', 0); await BookItems.queue('c3', () => BookItems.take('c3', rows, {first: true, cursor: true}));
+          await (Books.q.c3 || Promise.resolve()); const st = await Books.read('c3'); return {arr: Array.isArray(st && st.vouchers), ch: ((st || {}).challans || []).map((c) => c.id)}; }""")
+        ok(not r["arr"] and r["ch"] == ["chA", "chB"], "xvii. stored with its items and no entries list, as the prefetch leaves it (%s)" % r)
+        pg.evaluate("async () => { S.books = null; Books.mem.clear(); S.coId = 'c3'; await openBooks('c3'); await new Promise((r) => setTimeout(r, 3000)); }")
+        # the person changes chA and removes chB while the server cannot be reached: kept here, nothing sent
+        pg.evaluate("""async () => { window.__realApi = Cloud.api; Cloud.api = async (path, o) => { if (/save_book_items/.test(String(path))) throw new Error('made-up: Failed to fetch'); return window.__realApi(path, o); };
+          S.books.challans = S.books.challans.filter((c) => c.id !== 'chB').map((c) => c.id === 'chA' ? Object.assign({}, c, {amt: 777}) : c); await saveBooks(); await new Promise((r) => setTimeout(r, 3000)); }""")
+        # reloaded (what the page held of the sync dropped), back online
+        pg.evaluate("async () => { Cloud.api = window.__realApi; delete BookItems.st.c3; BookSync.st = {}; Books.mem.clear(); window.__calls = []; S.books = null; await openBooks('c3'); await new Promise((r) => setTimeout(r, 5000)); }")
+        sent = pg.evaluate(SENT)
+        ok(any(x["i"] == "#chA" and (x.get("d") or {}).get("amt") == 777 for x in sent) and any(x["i"] == "#chB" and x.get("del") for x in sent), "xvii. the change and the removal are sent (%s)" % [(x["i"], x.get("del"), (x.get("d") or {}).get("amt")) for x in sent])
+        got = pg.evaluate("() => ({open: (S.books.challans || []).map((c) => c.id + ':' + c.amt), server: (() => { const m = new Map(); (window.__rows.c3 || []).forEach((r) => m.set(r.item, r)); return [...m.values()].filter((r) => r.key === 'challans' && r.item[0] === '#').map((r) => r.item + ':' + (r.deleted ? 'removed' : r.data.amt)).sort(); })()})")
+        ok(got["open"] == ["chA:777"] and got["server"] == ["#chA:777", "#chB:removed"], "xvii. the books and the server hold them (%s)" % got)
+        full = [c["path"] for c in pg.evaluate("() => window.__calls") if "client_book_items?select=" in c["path"] and "seq=gt.0&" in c["path"]]
+        ok(not full, "xvii. reopened: not every item fetched again (%s)" % full[:2])
+        ctx.close()
+
+        print("== xviii. the store cannot be read back while the prefetch of the client is rushed by its opening")
+        ctx, pg = page(br, {"tab": "import", "salary": [dict(KEPT, name="Made Up Emp 7", month="202607")]}); settle(pg, 300)
+        pg.evaluate(CLOUD, True)
+        pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+        s0 = pg.evaluate(PARTS, "c1")
+        r = pg.evaluate("""async () => {
+          const m = await window.loadFirstOpen(); const P = m.Prefetch || window.Prefetch;
+          TCloud.on = () => true; TCloud.has = () => true; TCloud.status = async () => [{book: 'bk-made-up', company: 'ZZ MADE UP', from: '2026-04-01', entries: 1e9, ledgersAt: 'x'}];
+          TCloud.splitLoad = async () => null; TCloud.restAll = async () => [{name: 'Rent', parent: 'Indirect Expenses', open: 0}, {name: 'Cash', parent: 'Cash-in-Hand', open: 0}]; TCloud.groupsInto = async () => {};
+          TCloud.calcVer = async () => null; try { TCloudUp.retry = async () => false; } catch (e) {} LK.live = () => false;
+          P.who = 'me-made-up'; P.firm = 'f-made-up'; P.input = 0;
+          // this browser's copy of c1 cannot be read back (writes still work: Chrome's 'failed to read large IndexedDB value')
+          const real = IDBStore.gets; IDBStore.gets = function (keys) { if ((keys || []).some((k) => /^bk[ew]:c1$/.test(k)) && window.__failRead) return Promise.reject(new Error('made-up: failed to read large IndexedDB value')); return real.apply(IDBStore, arguments); };
+          window.__failRead = true; window.__calls = [];
+          S.books = null; Books.mem.clear(); S.coId = 'c1';
+          const one = P.one('c1'); const op = openBooks('c1');
+          await one; await op; await new Promise((r) => setTimeout(r, 4000));
+          window.__failRead = false; TCloud.on = () => false;
+          return {failed: (S.books || {}).openFailed || '', n: (S.books.vouchers || []).length, ch: (S.books.challans || []).map((c) => c.id)}; }""")
+        s1 = pg.evaluate(PARTS, "c1")
+        ok(s1 == s0, "xviii. the stored books byte-identical (parts before %s, after %s)" % (sorted(s0["parts"]), sorted(s1["parts"])))
+        ok(bool(r["failed"]) and not r["n"] and not r["ch"], "xviii. not opened as empty books: the page says they could not be opened (%s)" % r)
+        pg.evaluate("async () => { S.books.challans = (S.books.challans || []).concat([{id: 'chNew', section: '194J', amt: 50, date: '20261101'}]); await saveBooks(); await new Promise((r) => setTimeout(r, 3000)); }")
+        dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+        ok(not dels, "xviii. nothing sent as removed (%s)" % dels)
+        ctx.close()
+
+        print("== xix. the store closed under the page for good (another tab), the client opened again: the empty books")
+        ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+        pg.evaluate(CLOUD, True)
+        pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+        r = pg.evaluate("""async () => { window.__calls = [];
+          if (IDBStore.db) IDBStore.db.close(); IDBStore.vc = 1; IDBStore.db = null; IDBStore.dbp = null;
+          S.books = null; Books.mem.clear(); await openBooks('c1'); await new Promise((r) => setTimeout(r, 5000));
+          return {failed: S.books.openFailed || '', noStore: !!S.books.noStore, ch: (S.books.challans || []).map((c) => c.id), map: Object.keys(S.books.map || {}).sort()}; }""")
+        dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+        ok(not dels, "xix. nothing sent as removed (%s)" % dels)
+        ok(not r["failed"] and r["noStore"] and r["ch"] == ["chMU0"] and "Rent" in r["map"], "xix. the books open with the server's items (%s)" % r)
         ctx.close()
     finally:
         br.close()

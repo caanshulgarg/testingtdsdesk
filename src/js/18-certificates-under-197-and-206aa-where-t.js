@@ -185,12 +185,17 @@ async function openBooksNow(cid){
   // store when they come): never written over with the older copy kept here
   if (S.books !== opening) return;
   const held = !!(saved && saved.cid === cid);
-  // (check 2) a copy here with no entries list was left by the old placeholder save (or holds only items brought in for
-  // it): what this browser recorded as agreed with the server is not trusted, so nothing is removed on the server for
+  // (check 2) a copy here with no entries list was left by the old placeholder save: what this browser recorded as agreed with the server is not trusted, so nothing is removed on the server for
   // being missing here; the server's items come in (the opening's pull), and what is kept here is sent (its salary rows
   // given their ids first, as the TDS pages give them: matched with the server's by id, not replaced as one part)
-  if (held && !Array.isArray(saved.vouchers) && typeof BookSync === "object"){
-    try { S.books = saved; TDS24Q.dedRows(); } catch (e){} S.books = opening;
+  // (check 3) only a copy that also lacks whole parts this browser's sync record holds items for (the old bug's {cid, salary}):
+  // a copy brought in item by item (the prefetch) holds every part it knows, and its changes not sent yet stay. Books opened
+  // empty (no copy here, or the store closed) take nothing from a record kept for an older copy either
+  const sync = typeof BookSync === "object" && BookSync.on();
+  const wiped = sync && held && !Array.isArray(saved.vouchers) && (await BookSync.lacking(cid, saved)).length > 0;
+  if (S.books !== opening) return;
+  if (wiped || sync && !held){
+    if (wiped){ try { S.books = saved; TDS24Q.dedRows(); } catch (e){} S.books = opening; }
     await BookSync.distrust(cid); if (S.books !== opening) return;
   }
   S.books = held ? Object.assign({loading: true, cached: true}, saved) : {cid, loading: true, vouchers: [], map: {}, challans: [], alloc: {}, pans: {}, noStore: noStore || undefined};
