@@ -1,0 +1,179 @@
+"""Made-up files for tests/run_upload_say.py (never a real document): bank statements of made-up banks and accounts, and
+files that are not bank statements (a scanned registry copy, a sale deed, an invoice, a GST return, a Form 26AS, sheets
+that are not statements, a password-protected PDF, broken and unsupported files). make(dir) writes them all and returns
+{name: path}. Needs reportlab, pillow and openpyxl (tests/requirements.txt)."""
+import os, io, datetime, zipfile, random
+from reportlab.pdfgen import canvas
+from reportlab.lib.utils import ImageReader
+from PIL import Image, ImageDraw, ImageFont
+
+CLIENT = "Sample Works Pvt Ltd"
+
+
+def inr(v):
+    s = "%.2f" % v; whole, dec = s.split("."); neg = whole.startswith("-"); whole = whole.lstrip("-")
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]; parts = []
+        while len(head) > 2: parts.insert(0, head[-2:]); head = head[:-2]
+        if head: parts.insert(0, head)
+        whole = ",".join(parts) + "," + tail
+    return ("-" if neg else "") + whole + "." + dec
+
+
+def stmt_rows(n=12, start=datetime.date(2026, 10, 1), opening=100000.0, seed=1):
+    rnd, rows, bal, d = random.Random(seed), [], opening, start
+    for i in range(n):
+        cr = i % 4 == 1
+        amt = float(rnd.randrange(500, 9000)) + (0.5 if i % 3 == 0 else 0)
+        bal = round(bal + amt if cr else bal - amt, 2)
+        rows.append({"date": d, "narr": ("NEFT CR MADEUP BUYER %d" % i) if cr else ("UPI/DR/%06d/MADEUP SHOP %d" % (400000 + i, i)), "dr": 0 if cr else amt, "cr": amt if cr else 0, "bal": bal})
+        d += datetime.timedelta(days=2)
+    return rows
+
+
+def statement_pdf(bank, ifsc, acct, holder=CLIENT, rows=None, title="STATEMENT OF ACCOUNT", kind="", password=None):
+    """A text PDF laid out as net banking prints a savings account statement: the heading, then Date | Narration |
+    Withdrawal | Deposit | Balance."""
+    rows = rows if rows is not None else stmt_rows()
+    buf = io.BytesIO(); W, H = 842, 1190
+    kw = {"pagesize": (W, H)}
+    if password:
+        from reportlab.lib import pdfencrypt
+        kw["encrypt"] = pdfencrypt.StandardEncryption(password, canPrint=1)
+    c = canvas.Canvas(buf, **kw)
+    c.setFont("Helvetica-Bold", 16); c.drawString(40, H - 50, bank.upper())
+    c.setFont("Helvetica", 11)
+    y = H - 80
+    opening = rows[0]["bal"] + rows[0]["dr"] - rows[0]["cr"] if rows else 0
+    for s in [title + (" - " + kind if kind else ""), "Name : " + holder, "Account No : " + acct, "IFSC : " + ifsc,
+              "Statement period : From %s To %s" % (rows[0]["date"].strftime("%d/%m/%Y"), rows[-1]["date"].strftime("%d/%m/%Y")) if rows else "",
+              "Opening Balance : " + inr(opening)]:
+        c.drawString(40, y, s); y -= 18
+    y -= 10
+    c.setFont("Helvetica-Bold", 11)
+    for x, s in [(40, "Date"), (120, "Narration"), (500, "Withdrawal"), (610, "Deposit"), (720, "Balance")]: c.drawString(x, y, s)
+    c.setFont("Helvetica", 10); y -= 22
+    for r in rows:
+        if y < 60: c.showPage(); c.setFont("Helvetica", 10); y = H - 60
+        c.drawString(40, y, r["date"].strftime("%d/%m/%Y")); c.drawString(120, y, r["narr"])
+        if r["dr"]: c.drawRightString(570, y, inr(r["dr"]))
+        if r["cr"]: c.drawRightString(680, y, inr(r["cr"]))
+        c.drawRightString(800, y, inr(r["bal"])); y -= 18
+    if rows: c.drawString(40, y - 10, "Closing Balance : " + inr(rows[-1]["bal"]))
+    c.save(); return buf.getvalue()
+
+
+def text_pdf(lines, pages=1):
+    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(595, 842))
+    for p in range(pages):
+        y = 800
+        for s in lines:
+            c.setFont("Helvetica-Bold" if s.isupper() else "Helvetica", 11); c.drawString(50, y, s); y -= 20
+        c.showPage()
+    c.save(); return buf.getvalue()
+
+
+def page_image(lines, w=1240, h=1754, stamp=True):
+    """A page of a scanned document: dark text on off-white, a stamp box, a little noise (a photo of paper)."""
+    im = Image.new("RGB", (w, h), (246, 243, 236)); g = ImageDraw.Draw(im)
+    try: f = ImageFont.truetype("DejaVuSans.ttf", 30)
+    except Exception: f = ImageFont.load_default()
+    y = 120
+    for s in lines: g.text((110, y), s, fill=(40, 38, 35), font=f); y += 54
+    if stamp: g.rectangle((820, 1350, 1150, 1580), outline=(90, 60, 140), width=6); g.text((850, 1440), "SUB-REGISTRAR", fill=(90, 60, 140), font=f)
+    rnd = random.Random(7)
+    for _ in range(1500): x, yy = rnd.randrange(w), rnd.randrange(h); g.point((x, yy), fill=(200, 196, 188))
+    return im
+
+
+def jpg_bytes(im, q=70):
+    b = io.BytesIO(); im.save(b, "JPEG", quality=q); return b.getvalue()
+
+
+def image_pdf(images):
+    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(595, 842))
+    for im in images:
+        c.drawImage(ImageReader(io.BytesIO(jpg_bytes(im))), 0, 0, 595, 842); c.showPage()
+    c.save(); return buf.getvalue()
+
+
+REGISTRY = ["REGISTRATION OF SALE DEED", "Document No. 4521 of 2026, Book I", "Sub-Registrar Office, Sample Nagar",
+            "Seller: Made-up Person One", "Buyer: Made-up Person Two", "Property: Plot No. 12, Sample Colony",
+            "Consideration Rs. 45,00,000.00", "Stamp duty Rs. 3,15,000.00", "Registration fee Rs. 45,000.00",
+            "Presented on 12-03-2026 at 11:20", "Signature of the Sub-Registrar"]
+
+SALE_DEED = ["SALE DEED", "This deed of sale is made on 12-03-2026 at Sample Nagar between", "Made-up Person One (the Seller) and Made-up Person Two (the Buyer).",
+             "The Seller sells Plot No. 12, Sample Colony, for a consideration of Rs. 45,00,000.00", "received as follows:",
+             "10-02-2026   Advance by cheque no. 000123          5,00,000.00", "12-03-2026   Balance by RTGS                       40,00,000.00",
+             "Stamp duty paid on 11-03-2026                       3,15,000.00", "Registration fee paid on 12-03-2026                  45,000.00",
+             "In witness whereof the parties have signed this deed."]
+
+LETTER = ["To whom it may concern", "This is to say that the office of Sample Works Pvt Ltd has moved", "to the new building at Sample Colony.",
+          "Please write to us at the new address.", "With regards", "Made-up Person"]
+
+INVOICE = ["TAX INVOICE", "Made-up Supplies Pvt Ltd   GSTIN 09ZZZPS1234Z1Z5", "Invoice No. MS/2026/118   Invoice Date 14-10-2026",
+           "Bill to: Sample Works Pvt Ltd   GSTIN 09ZZZPX1234Z1Z5", "Description            HSN     Qty   Rate      Taxable value",
+           "Printer paper A4       4802    20    250.00    5,000.00", "CGST 9%                                           450.00",
+           "SGST 9%                                           450.00", "Total invoice value                             5,900.00"]
+
+GSTR3B = ["FORM GSTR-3B", "[See rule 61(5)]", "Year 2026-27   Period October", "GSTIN of the supplier 09ZZZPX1234Z1Z5",
+          "Legal name of the registered person Sample Works Pvt Ltd", "3.1 Details of Outward Supplies and inward supplies liable to reverse charge",
+          "(a) Outward taxable supplies   1,25,000.00   IGST 0.00   CGST 11,250.00   SGST 11,250.00", "4. Eligible ITC   CGST 4,500.00   SGST 4,500.00",
+          "Date of ARN 20-11-2026"]
+
+F26AS = ["FORM 26AS", "Annual Tax Statement", "PAN ZZZPX1234Z   Assessment Year 2027-28", "PART-I - Details of Tax Deducted at Source",
+         "Sr  Section  Transaction Date   Status  Date of Booking   Amount Paid   Tax Deducted   TDS Deposited",
+         "1   194C     15-Apr-2026        F       30-Jun-2026        50,000.00     500.00         500.00",
+         "2   194J     10-May-2026        F       31-Jul-2026        80,000.00     8,000.00       8,000.00",
+         "3   194C     20-Jun-2026        F       31-Jul-2026        40,000.00     400.00         400.00"]
+
+CARD = [r for r in stmt_rows(8, seed=5)]
+
+
+def xlsx(rows):
+    from openpyxl import Workbook
+    wb = Workbook(); ws = wb.active
+    for r in rows: ws.append(r)
+    b = io.BytesIO(); wb.save(b); return b.getvalue()
+
+
+def make(d):
+    os.makedirs(d, exist_ok=True)
+    out = {}
+    def put(name, data):
+        p = os.path.join(d, name); open(p, "wb").write(data); out[name] = p
+    reg_pages = [page_image(REGISTRY if i == 0 else ["Page %d of 12" % (i + 1), "Schedule of the property", "Boundaries: North - road; South - Plot 13", "Witness: Made-up Person Three"]) for i in range(12)]
+    put("registry-copy.pdf", image_pdf(reg_pages[:1]))
+    put("registry-copy-12-pages.pdf", image_pdf(reg_pages))
+    put("registry-photo.jpg", jpg_bytes(reg_pages[0]))
+    put("sale-deed.pdf", text_pdf(SALE_DEED))
+    put("office-letter.pdf", text_pdf(LETTER))
+    put("invoice-118.pdf", text_pdf(INVOICE))
+    put("gstr3b-oct.pdf", text_pdf(GSTR3B))
+    put("form-26as.pdf", text_pdf(F26AS))
+    put("ledger-export.xlsx", xlsx([["Sample Works Pvt Ltd"], ["Ledger: Made-up Supplies Pvt Ltd"], ["Date", "Particulars", "Vch Type", "Vch No.", "Debit", "Credit"],
+                                    ["01-10-2026", "Purchase", "Purchase", "12", "", "5900"], ["14-10-2026", "HDFC Bank", "Payment", "7", "5900", ""], ["", "Closing Balance", "", "", "", "0"]]))
+    put("salary-sheet.xlsx", xlsx([["Salary for October 2026"], ["Employee", "Basic", "HRA", "Gross", "TDS", "Net"], ["Made-up Person A", 25000, 10000, 35000, 1500, 33500], ["Made-up Person B", 30000, 12000, 42000, 2000, 40000]]))
+    put("locked-statement.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "50100012341234", password="4321"))
+    put("empty.pdf", b"")
+    put("broken.pdf", b"%PDF-1.4\n" + bytes(random.Random(3).randrange(256) for _ in range(4000)))
+    put("big-scan.pdf", b"%PDF-1.4\n" + b"0" * (40 * 1024 * 1024))
+    zb = io.BytesIO(); zf = zipfile.ZipFile(zb, "w"); zf.writestr("word/document.xml", "<w:document/>"); zf.close()
+    put("notes.docx", zb.getvalue())
+    put("statements.zip", zb.getvalue())
+    put("photo.heic", b"\x00\x00\x00\x18ftypheic" + b"\x00" * 2000)
+    # bank statements (made-up banks' formats, made-up account numbers)
+    put("hdfc-1234-oct.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "50100012341234"))
+    put("icici-4321-oct.pdf", statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", rows=stmt_rows(10, seed=2)))
+    put("icici-4321-overlap.pdf", statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", rows=stmt_rows(10, seed=2)[5:] + stmt_rows(6, start=datetime.date(2026, 10, 21), opening=stmt_rows(10, seed=2)[-1]["bal"], seed=9)))
+    put("axis-7777-other-client.pdf", statement_pdf("Axis Bank", "UTIB0007777", "917020047777", holder="Made-up Other Traders", rows=stmt_rows(9, seed=3)))
+    put("sbi-5555-other-holder.pdf", statement_pdf("State Bank of India", "SBIN0005555", "30020045555", holder="Made-up Person Nine", rows=stmt_rows(9, seed=4)))
+    put("icici-4321-other-holder.pdf", statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", holder="Made-up Person Nine", rows=stmt_rows(7, start=datetime.date(2026, 11, 1), opening=50000, seed=11)))
+    put("credit-card-oct.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "4386XXXXXXXX9012", rows=CARD, title="CREDIT CARD STATEMENT", kind="Card No. 4386 XXXX XXXX 9012  Total Amount Due  Minimum Amount Due"))
+    put("loan-account.pdf", statement_pdf("Axis Bank", "UTIB0007777", "923060012345", rows=stmt_rows(6, seed=6), title="LOAN ACCOUNT STATEMENT", kind="Home Loan  EMI  Principal  Interest"))
+    return out
+
+
+if __name__ == "__main__":
+    import sys
+    for k, v in make(sys.argv[1] if len(sys.argv) > 1 else "/tmp/upload-say-files").items(): print(k, os.path.getsize(v))

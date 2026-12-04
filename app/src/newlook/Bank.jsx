@@ -10,7 +10,8 @@
 //     the closing before it), how many are done, one status word; a month missing between two statements is a dashed
 //     row with Upload. A click opens that statement's lines;
 //   - Rules: today's rules (b.filter "rules"); Reconciliation: the reconciliation with Tally (BankChecks Recon).
-import { BankPage, EmptyMore } from "../screens/Bank.jsx";
+import { BankPage, EmptyMore, LastFail } from "../screens/Bank.jsx";
+import UploadSay from "../parts/bank/UploadSay.jsx";
 import { BankSettings } from "../parts/BankSettings.jsx";
 import { Recon } from "../parts/BankChecks.jsx";
 import ListTable from "../parts/ListTable.jsx";
@@ -126,6 +127,8 @@ export default function NLBank() {
       {TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-banktab={k} aria-current={k === tab ? "page" : undefined} disabled={(k === "rules" || k === "lines") && !curStmt() && (b.stmts || []).length === 0} onClick={pick(k)}>
         {w}{n[k] != null && n[k] > 0 && <span className="nl-tab-n">{n[k]}</span>}</button>)}
     </nav>
+    {/* Upload statement's progress and answers on these tabs too (the lines' tabs show them in BankPage's own top) */}
+    {(tab === "stmts" || tab === "recon") && <UploadSay b={b} fail={(f) => <LastFail f={f} />} />}
     {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : <BankPage />}
     {/* the bank's settings (BankPage draws them on its own tabs) */}
     {tab !== "lines" && tab !== "rules" && b.showSettings && <BankSettings />}

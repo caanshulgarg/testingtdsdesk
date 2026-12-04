@@ -175,9 +175,11 @@ async function readStatement(file, progress, force, opts){
   if (isSheet){
     let grids = [];
     try { grids = await gridsFromSheet(file); } catch (e){ note("Excel/CSV", null, e); }
+    // is it a statement at all (bankLook, src/js/96-bank-upload-say.js): a sheet that is not is never sent to the AI
+    if (typeof bankLook === "function") bankLook(diag, [].concat(...grids.map(sheetAsPages)));
     try { consider("Excel/CSV with headings", await parseSheetStatement(file)); } catch (e){ note("Excel/CSV with headings", null, e); }
     // headings not known by name: FinCom's AI reads the columns, once for this client and layout (app/src/lib/aiColumns.js)
-    if (!best && grids.length) try { consider("Excel/CSV, columns read once by FinCom's AI", await registersLoad().then(() => AiCols.bank(grids))); } catch (e){ note("Excel/CSV, columns by AI", null, e); if (e && e.head) diag.head = e.head; }
+    if (!best && grids.length && !(diag.look && diag.look.not)) try { consider("Excel/CSV, columns read once by FinCom's AI", await registersLoad().then(() => AiCols.bank(grids))); } catch (e){ note("Excel/CSV, columns by AI", null, e); if (e && e.head) diag.head = e.head; }
     grids.forEach((g, i) => { try { consider("Excel/CSV without headings (sheet " + (i + 1) + ")", parseByLines(sheetAsPages(g))); } catch (e){ note("Excel/CSV without headings", null, e); } });
     diag.sample = grids[0] ? grids[0].slice(0, 12).map(r => r.map(cellText).filter(Boolean).join(" | ")) : [];
   } else if (isPdf(file) || isImg){
@@ -189,6 +191,7 @@ async function readStatement(file, progress, force, opts){
         pages = await pdfTextPages(file);
         diag.pages = pages.length; diag.textChars = pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0);
         diag.sample = pages[0] ? pages[0].items.slice(0, 40).map(it => it.s) : [];
+        if (typeof bankLook === "function" && diag.textChars >= 50) bankLook(diag, pages);
         if (diag.textChars >= 50) consider("PDF without headings", parseByLines(pages));
       } catch (e){ note("PDF without headings", null, e); }
     }
@@ -196,12 +199,14 @@ async function readStatement(file, progress, force, opts){
       try {
         const ocrPages = await parseScannedStatement(file, progress);
         diag.ocrWords = ocrPages.reduce((a, p) => a + p.items.length, 0);
+        if (typeof bankLook === "function") bankLook(diag, ocrPages);
         diag.sample = diag.sample && diag.sample.length ? diag.sample : (ocrPages[0] ? ocrPages[0].items.slice(0, 40).map(it => it.s) : []);
         try { consider("OCR with headings", parseByHeadings(ocrPages)); } catch (e){ note("OCR with headings", null, e); }
         try { consider("OCR without headings", parseByLines(ocrPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("OCR without headings", null, e); }
       } catch (e){ note("OCR", null, e); }
     }
-    if (force === "google" || ((!best || best.score < 3) && googleAvailable())){
+    // not a statement, or scanned and not read by the free reader: no paid reader is asked by itself ("Read it" asks one)
+    if (force === "google" || ((!best || best.score < 3) && googleAvailable() && !(!best && diag.look && diag.look.not))){
       try {
         const gPages = await parseScannedStatement(file, progress, "google");
         diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0);
@@ -212,7 +217,7 @@ async function readStatement(file, progress, force, opts){
   } else throw {code: "bank_type", diag};
   // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
   // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
-  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
+  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady() && !(diag.look && diag.look.not)){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }

@@ -2,4 +2,6 @@
 // @react-lazy): kept out of legacy.js (its size budget, tests/run_stability.py), loaded with the Bank screen and, for an
 // upload from anywhere else (the inbox, the assistant, a drop), by uploadStatements through window.loadBankOverlap (main.jsx)
 import "../../../src/js/96-bank-overlap.js";
+// the upload's answers (src/js/96-bank-upload-say.js): every file uploaded ends with one plain answer that stays
+import "../../../src/js/96-bank-upload-say.js";
 export const BankOverlap = globalThis.BankOverlap;

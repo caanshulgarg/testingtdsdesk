@@ -1325,7 +1325,7 @@ function booksChange(t){
 function bankChange(t){
   const b = B(); if (!b) return false;
   if (t.id === "bankIn"){
-    const files = Array.from(t.files || []).filter(isBankFile); t.value = "";
+    const files = Array.from(t.files || []); t.value = "";
     const bnk = B();
     if (bnk && bnk.fixWant && files.length && curStmt()){ const how = bnk.fixWant; bnk.fixWant = null; S.files["st:" + curStmt().id] = files[0]; fixBreaks(how === "free" ? null : how); return true; }
     const was = S.step; Promise.resolve(uploadStatements(files, null, {byHand: true})).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return true; }
