@@ -3,6 +3,9 @@ While a + New entry's posting waits in FinCom's cloud for its company to be open
 refused with the waiting words and [Cancel that posting]; the cancel ends the + New posting (nothing of it sent to Tally),
 the lock is freed and the other client's press goes on and posts once. Before: the lock was held for up to 30 minutes and
 every other Post said "wait for it to finish", with no Cancel.
+(review 11, finding 6) a + New press refused while another posting waits, then the form closed and Discarded: Cancel that
+posting never posts the discarded entry, and says so in words (sections 4); the form still open but changed: nothing
+posted, said as a changed entry (section 5).
 Run: cd tests && PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers TDSDESK_SITE=../app/dist-test python3 run_entry_wait_lock.py
 (ENTRYLOCK_PORT=<port> when the default is taken)"""
 import os, json, threading, functools, http.server
@@ -116,6 +119,46 @@ with sync_playwright() as p:
     ok(e["B"] == ["sent", "sent"] and e["enqB"] == 1 and not e["busy"] and e["active"] == 0 and e["cpNow"] is None, "B posted once; the lock is free (%s)" % e)
     ok(not any("[object Object]" in t for t in e["toasts"]), "no raw object in any message (%s)" % e["toasts"])
     br.close()
+
+    # (review 11, finding 6) the real + New form in the new look: B's press refused while A's bank posting waits
+    ENTRY_OPEN_B = r"""async () => { const c = S.companies[window.__cB]; c.tallyName = 'ZZ Bee Traders'; const list = [{name: "Omega Bank", group: "Bank Accounts", acNo: "998877665544"}, {name: "B Receipts", group: "Sundry Debtors", acNo: ""}, {name: "B Rent", group: "Indirect Expenses", acNo: ""}], now = new Date().toISOString();
+      Ledgers.st[c.id] = {list, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++;
+      window.tallyPostSign = () => ({on: true}); TLight.st = Object.assign(TLight.st || {}, {cos: [{company: 'ZZ Ay Traders', client_id: window.__cid, gstin: ''}, {company: 'ZZ Bee Traders', client_id: c.id, gstin: ''}], loaded: true}); if (typeof LinkRec === 'object') LinkRec.ready = () => false; S.nlEntry = {type: 'Payment', cid: c.id}; render(); }"""
+    JB = "() => ({jobsB: Object.values(window.__rows).filter(r => r.client_id === window.__cB).map(r => r.status), enqB: window.__enq.filter(e => e.client === window.__cB).length, busy: PostRun.busy(), toasts: window.__toasts.slice(-5), form: document.querySelectorAll('[data-nl-entry]').length, ask: !!(typeof Ask === 'object' && Ask && Ask.now)})"
+    def refused_entry(case):
+        b2 = p.chromium.launch(); c2 = b2.new_context(viewport={"width": 1366, "height": 768})
+        c2.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
+        g = c2.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+        g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+        g.evaluate(STUBS); g.evaluate(SETUP, ["bank", "ZZ Ay Traders", "elk" + case]); g.wait_for_timeout(400)
+        g.evaluate("() => { Promise.resolve(postBankToTally()).catch(() => {}); }"); g.wait_for_timeout(3500)
+        g.evaluate(OPENB); g.wait_for_timeout(600); g.evaluate(ENTRY_OPEN_B); g.wait_for_timeout(1800)
+        g.fill('[data-nle-in="a"]', "Omega Bank"); g.fill('[data-nle-in="b"]', "B Rent"); g.fill('[data-nle-amt]', "5000"); g.fill('[data-nle-narr]', "Made-up rent"); g.wait_for_timeout(400)
+        if g.locator("[data-nle-swap-yes]").count(): g.locator("[data-nle-swap-yes]").click(); g.wait_for_timeout(300)
+        g.locator("[data-nle-post]").click(); g.wait_for_timeout(1500)
+        if g.locator("[data-nl-entry] [data-post-ask-go]").count(): g.locator("[data-nl-entry] [data-post-ask-go]").click(); g.wait_for_timeout(1500)
+        return b2, g, g.evaluate(JB)
+    print("4. review 11, finding 6: a + New entry refused, then closed and Discarded: Cancel that posting never posts it")
+    b2, g, r0 = refused_entry("closed")
+    ok(r0["enqB"] == 0 and any("Cancel that posting" in t for t in r0["toasts"]), "B's + New press refused with Cancel that posting, nothing of B sent (%s)" % r0)
+    g.locator("[data-nl-entry] button[aria-label=Close]").click(); g.wait_for_timeout(800)
+    cf = g.evaluate("() => { const b = document.getElementById('confirmBox'); return b && getComputedStyle(b).display !== 'none' ? b.innerText : null; }")
+    if cf: g.locator("#confirmBox button", has_text="Discard").click(); g.wait_for_timeout(800)
+    ok(bool(cf) and "Discard this entry?" in cf and g.locator("[data-nl-entry]").count() == 0, "the real 'Discard this entry?' box, Discard pressed, the form gone (%r)" % cf)
+    ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed after the discard")
+    g.wait_for_timeout(9000); r1 = g.evaluate(JB)
+    ok(r1["enqB"] == 0 and r1["jobsB"] == [], "the discarded entry is never queued or posted (%s)" % r1)
+    ok(any("Cancelled; nothing of it was sent to Tally." in t for t in r1["toasts"]) and any("was closed" in t and "nothing of it was posted" in t and "ZZ Bee Traders" in t for t in r1["toasts"]), "said in words: the waiting posting cancelled, and the closed entry of ZZ Bee Traders not posted (%s)" % r1["toasts"])
+    ok(not r1["busy"] and not r1["ask"], "the lock is free and no question is left over (%s)" % r1)
+    b2.close()
+    print("5. review 11, low 8: the same form still open but changed: nothing posted, said as a changed entry")
+    b2, g, r0 = refused_entry("edited")
+    g.fill('[data-nle-amt]', "7000"); g.wait_for_timeout(500)
+    ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed after the change")
+    g.wait_for_timeout(9000); r1 = g.evaluate(JB)
+    ok(r1["enqB"] == 0 and any("The entry was changed after Post was pressed, so nothing was posted. Press Post again." in t for t in r1["toasts"]), "nothing posted; 'The entry was changed after Post was pressed…' (%s)" % r1)
+    b2.close()
 srv.shutdown()
 if errors: print("page errors:", errors[:5])
 ok(not errors, "no page errors")
