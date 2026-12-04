@@ -371,7 +371,8 @@ def main():
         scene([sd], LINKED)
         cid = E(SYNC, []); pg.wait_for_timeout(1800)
         sg = E("() => [...document.querySelectorAll('#app [data-sync-needs] [data-needs-group]')].map(g => [g.getAttribute('data-needs-group'), g.querySelector('[data-needs-text]').innerText.trim(), [...g.querySelectorAll('button')].map(b => b.getAttribute('data-needs-act'))])")
-        want = "GARG SHEKHAR · 07-Oct-2026: 2 saves from NWS144 could not be stored in FinCom since 09:15; FinCom keeps trying by itself"
+        # (next-fix-no-names: the computer by its label, never its name)
+        want = "GARG SHEKHAR · 07-Oct-2026: 2 saves from your Tally computer could not be stored in FinCom since 09:15; FinCom keeps trying by itself"
         ok(len(sg) == 1 and sg[0][1] == want and sg[0][2] == [], "saves FinCom could not store: Needs you, one sentence, never an upload (Tally tell, 24-Nov-2026) (%s)" % sg)
         ok(E("() => Rec.needKind(Rec.stuckRow({n: 2}))") == "daybook" and not E("() => AlertHub.oursHeld(Rec.stuckRow({n: 2}))"), "the one classifier: daybook (Needs you), the bell agrees")
         scene([dev(1, "NWS144", "anshul", beat={"recorderStuck": []})], LINKED)

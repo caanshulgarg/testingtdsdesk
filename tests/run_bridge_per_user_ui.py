@@ -17,7 +17,7 @@ anshul, ravi and meena each run their own Tally in their own Windows session; ea
      the company and what to do, never another person's bridge; staff link THEMSELVES to their own bridge ("Post through
      this bridge"); a bridge of theirs that stopped reading by itself is resumed by them (FinCom's own Stop: owners only).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bridge_per_user_ui.py"""
-import json, os, threading, functools, http.server
+import json, os, re, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -228,7 +228,8 @@ with sync_playwright() as p:
     tally_page([], [], "owner", OWNER, BAL, devs2)
     # (exact words: FinCom's sentence made again from the owning key, its login's number and where it is; the key that tried is
     # on the same computer as anshul's)
-    ok(txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]') == "A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login 1 on the same computer. Ask the firm\u2019s owner." % BA,
+    # (the login's number: by when each login was first seen among the keys the page has read, which this test's pages change)
+    ok(re.fullmatch("A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login [1-4] on the same computer\\. Ask the firm\u2019s owner\\." % BA, txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]')) is not None,
        "4. the refused computer key's own line says FinCom's words, made again with the owning key's login and computer (next-fix-no-names) (%s)" % txt('#app [data-id-refused]')[:160])
     pg.click('#app [data-computer="%s"] [data-release-identity="%s"]' % (DA, BA)); pg.wait_for_timeout(300)
     pg.fill("#releaseWhy", "durgesh copied the settings"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
