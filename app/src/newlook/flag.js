@@ -9,7 +9,8 @@
 // comes later, and keying on it alone drew the first frames with "local": the review of 03-Dec-2026, F1/F2), else the
 // account's, else "local" (signed out); in small letters, so both give the same key. A choice kept under other capitals
 // (the account's, before) is still read.
-const em = () => { try { const s = typeof Cloud === "object" && Cloud.sess(), a = typeof S === "object" && S && S.account && S.account.me; return String((s && s.email) || (a && a.email) || ""); } catch (e) { return ""; } };
+// (next-fix-block2s: Cloud.email, the session's email parsed only when the text kept changed; asked at every part drawn)
+const em = () => { try { const s = typeof Cloud === "object" && (typeof Cloud.email === "function" ? { email: Cloud.email() } : Cloud.sess()), a = typeof S === "object" && S && S.account && S.account.me; return String((s && s.email) || (a && a.email) || ""); } catch (e) { return ""; } };
 const key = () => "fincom:newlook:" + (em().toLowerCase() || "local");
 const mem = {};
 export function newLook() {
