@@ -401,7 +401,7 @@ try:
         pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
         pg.evaluate("() => { window.__full = S.books; S.books = {cid: 'c1', loading: true}; render(); }"); settle(pg, 300)
         shot(pg, "41-books-opening-no-save")
-        ok(pg.locator("[data-keep]").count() == 0 and "Opening Sample Traders Pvt Ltd’s books…" in (pg.inner_text("[data-opening]") if pg.locator("[data-opening]").count() else ""), "19. books opening: no Save, 'Opening <client>'s books…' in its place")
+        ok(pg.locator("[data-keep]").count() == 0 and pg.locator("[data-opening]").count() == 1 and pg.locator("[data-opening]").is_disabled() and "Opening Sample Traders Pvt Ltd’s books…" in now(pg), "19. books opening: Save greyed, 'Opening <client>'s books…' on the line: " + now(pg))
         r = pg.evaluate("async () => await saveBooks()")
         ok(r and r.get("ok") is False and "still opening" in r.get("why", ""), "19. saveBooks refuses the placeholder: %s" % r)
         st1 = pg.evaluate(STORE)
@@ -418,10 +418,16 @@ try:
         pg.evaluate("() => { window.__full = S.books; S.books = {cid: 'c1', loading: true}; Books.mem.delete('c1'); }")
         ok(pg.evaluate("() => Drafts.save('payroll:c1')") is False and pg.evaluate(STORE) == st3, "19. leave-question Save, books opening and not in memory: nothing written, kept")
         pg.evaluate("async () => { await Books.load('c1'); }")
-        ok(pg.evaluate("() => Drafts.save('payroll:c1')") is True, "19. leave-question Save, this client's books in memory: saved")
+        # (review 5) the books in memory, while this same client's books are still opening: never written (the opening copies
+        # them; a write there was lost from the books opened), kept
+        ok(pg.evaluate("() => Drafts.save('payroll:c1')") is False and pg.evaluate(STORE) == st3, "19. leave-question Save, this client's books opening (in memory too): nothing written, kept")
+        # another client open: the leave question's Save reads this client's store again and saves into it
+        pg.evaluate("() => { S.books = {cid: 'zz', loading: false, vouchers: [], salary: []}; }")
+        ok(pg.evaluate("() => Drafts.save('payroll:c1')") is True, "19. leave-question Save, another client open: saved into this client's store")
         settle(pg, 600); st4 = pg.evaluate(STORE)
-        ok(st4["rest"] == st0["rest"] and "202609:Test Person Five" in st4["salary"], "19. into the books in memory: every other part identical (%s)" % st4["salary"])
-        pg.evaluate("() => { S.books = window.__full; render(); }"); settle(pg, 300)
+        ok(st4["rest"] == st0["rest"] and "202609:Test Person Five" in st4["salary"], "19. into this client's store: every other part identical (%s)" % st4["salary"])
+        # the client opened again: its books as saved (Sep with them)
+        pg.evaluate("async () => { Books.mem.delete('c1'); S.books = Object.assign({}, await Books.load('c1')); render(); }"); settle(pg, 300)
         # a sheet read again that is the month as saved: not unsaved
         pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 300)
         pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
@@ -435,8 +441,182 @@ try:
         pg.evaluate("() => { try { signOutHere('Signed out.', false, '', true); } catch (e) {} }"); settle(pg, 600)
         ok(pg.evaluate("() => window.FinComPayrollHeld()") == [] and not pg.evaluate("() => Drafts.anyDirty()") and not pg.evaluate("() => Object.keys(Drafts.secs).some((k) => /^payroll:/.test(k))"), "20. signed out: nothing held, no leave question, no 'Leave site?'")
         ctx.close()
-        print("== 8. Employees, Form 16 and 24Q; a phone")
         ctx.close()
+        print("== 21. (review 5 #1) a sheet read again with another Basic/HRA split (the same totals) is not the month as saved")
+        ctx, pg = page(br, {"method": "journal"})
+        pg.evaluate("async () => { window.saveBooks = window.__realSave; await saveBooks(); }")
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        pg.click("[data-keep]"); settle(pg, 600)
+        SF2 = os.path.join(tmp, "salary-oct-split.csv"); open(SF2, "w").write(SHEET.replace("31,20000,8000,28000", "31,22000,6000,28000"))
+        pg.set_input_files("[data-sheet-in]", SF2); pg.wait_for_selector("[data-how=rule]", timeout=10000); settle(pg, 400)
+        ok(pg.evaluate("() => Drafts.anyDirty()") and "c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "21. another split of the same totals: counted as not saved")
+        pg.evaluate("() => goClient('bank')"); settle(pg, 900)
+        ok(pg.locator("[data-leave-ask]").count() == 1, "21. leaving the page asks first")
+        if pg.locator("[data-leave-ask] [data-leave=stay]").count(): pg.click("[data-leave-ask] [data-leave=stay]"); settle(pg, 900)
+        ctx.close()
+        print("== 22. (review 5 #2) the leave question's Save while this client's books open from this browser's copy")
+        ctx, pg = page(br, {"method": "journal"})
+        pg.evaluate("async () => { window.saveBooks = window.__realSave; await saveBooks(); }")
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        # openBooksNow's copy of the books kept in memory (Books.mem), still loading
+        pg.evaluate("async () => { Books.mem.delete('c1'); const m = await Books.load('c1'); window.__full = S.books; S.books = Object.assign({loading: true, cached: true}, m); }")
+        r = pg.evaluate("() => Drafts.save('payroll:c1')"); settle(pg, 500)
+        sal = pg.evaluate("async () => { S.books.loading = false; delete S.books.cached; await saveBooks(); Books.mem.delete('c1'); const d = await Books.load('c1'); return (d.salary || []).map((x) => x.month + ':' + x.name); }")
+        ok(r is True and sum(1 for x in sal if x.startswith("202610:")) == 3, "22. saved, and still in the books after the books open and are saved again (%s, %s)" % (r, sal))
+        ctx.close()
+        print("== 22b. (review 5 low 1) the leave question's Save for a client not open: a newer save of another tab kept")
+        ctx, pg = page(br, {"method": "journal"})
+        pg.evaluate("async () => { window.saveBooks = window.__realSave; await saveBooks(); }")
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        pg.evaluate("""async () => { window.__full = S.books; S.books = {cid: 'zz', loading: false, vouchers: [], salary: []};
+          const d = await Books.read('c1', 0); d.salary = (d.salary || []).concat([{name: 'Test Person Tab', code: '', month: '202608', days: 31, earn: {}, ded: {}, gross: 5000, tds: 0, profTax: 0, pf: 0, esi: 0, net: 5000, src: 'manual'}]); await Books.saveHere('c1', d); }""")
+        r = pg.evaluate("() => Drafts.save('payroll:c1')"); settle(pg, 800)
+        sal = pg.evaluate("async () => { const d = await Books.read('c1', 0); return (d.salary || []).map((x) => x.month + ':' + x.name); }")
+        ok(r is True and "202608:Test Person Tab" in sal and sum(1 for x in sal if x.startswith("202610:")) == 3, "22b. saved into the store as it is now, the other tab's save kept (%s)" % sal)
+        ctx.close()
+        print("== 23. (review 5 #3) another person signed in: Payroll holds nothing and the browser asks nothing")
+        ctx, pg = page(br, {"method": "journal"})
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        pg.evaluate("() => { forgetUnsaved(); render(); }"); settle(pg, 400)
+        ok(pg.evaluate("() => window.FinComPayrollHeld()") == [] and not pg.evaluate("() => Drafts.anyDirty()"), "23. forgotten, then the page drawn again: nothing held, nothing asked (%s)" % pg.evaluate("() => window.FinComPayrollHeld()"))
+        ctx.close()
+        ctx, pg = page(br, {"method": "journal"})
+        dlg = []; pg.on("dialog", lambda d: (dlg.append(d.type), d.accept()))
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        pg.click("[data-step=read] .pr-title")  # a person's press on the page (the browser asks on leaving only after one)
+        pg.evaluate("() => { LocalOwner.leave(); render(); }"); pg.wait_for_timeout(2500)
+        ok(dlg == [], "23. another tab signed in as someone else (LocalOwner.leave): the page reloads without 'Leave site?' (%s)" % dlg)
+        ctx.close()
+        print("== 24. (review 5 #4/#11) the books could not be opened; the books still opening")
+        ctx, pg = page(br, {"method": "journal", "salary": SAL})
+        pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 300)
+        pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); f(pg, 0, "Employee", "Test Person Three"); f(pg, 0, "Basic", "12000"); settle(pg, 200)
+        pg.click("[data-manual-done]"); settle(pg, 300)
+        pg.evaluate("() => { window.__full = S.books; S.books = {cid: 'c1', loading: true}; render(); }"); settle(pg, 300)
+        ok("Opening Sample Traders Pvt Ltd’s books" in now(pg) and "then save" not in now(pg), "24. still opening: the line says so, not 'then save': " + now(pg))
+        pg.evaluate("() => { S.books.openFailed = 'made-up reason'; render(); }"); settle(pg, 600)
+        shot(pg, "42-books-could-not-open")
+        ok(pg.locator("[data-opening]").count() == 0 and "could not open Sample Traders Pvt Ltd’s books" in now(pg) and "made-up reason" in now(pg) and "Checking" not in now(pg), "24. failed: said on the line, with the reason, no spinner: " + now(pg))
+        ok(pg.evaluate(PRIMARY) == ["Try again"] and pg.locator("[data-keep]").count() == 0, "24. failed: one primary, Try again (%s)" % pg.evaluate(PRIMARY))
+        pg.evaluate("() => { window.openBooks = async (cid) => { S.books = window.__full; }; }")
+        if pg.locator("[data-pr-retry]").count(): pg.click("[data-pr-retry]"); settle(pg, 600)
+        ok(pg.locator("[data-keep]").count() == 1 and "Sep 2026 salaries" in pg.inner_text("[data-step=read]"), "24. Try again: the books open, the salaries still on the page, Save offered")
+        ctx.close()
+        TP_CLOUD = """(o) => { TCloud.postThrough = () => ({version: '2.5.22', computer: 'MADEUP-PC-07', user: 'madeup.login', id: 'x1'});
+          window.__drafts = o.drafts || []; window.__now = []; Cloud.on = () => true; window.__reads = 0;
+          Cloud.api = async (p) => { p = String(p); if (p.startsWith('night_entries')) { window.__reads++; return window.__ent ? [window.__ent] : []; }
+            if (p.startsWith('client_book_items')) return window.__drafts.map((d) => ({item: d.id, data: JSON.parse(JSON.stringify(d)), updated_at: '2026-12-03T10:00:00Z', updated_by: 'x', deleted: false})); return []; };
+          Cloud.fn = async (fn, body) => { window.__now.push(body); return {kind: 'made', id: 'n1', state: 'ready', words: ''}; }; render(); return true; }"""
+        APPROVED = "() => { window.__ent = {id: 'n2', state: 'approved', updated_at: '2026-12-03T10:00:00Z', decided_at: '2026-12-03T09:00:00Z'}; }"
+        def tally_oct(pg):
+            pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+            pg.click("[data-save-rule]"); pg.wait_for_selector("[data-preview=tally]", timeout=10000); settle(pg, 300)
+            pg.select_option("[data-preview=tally] select[aria-label^='Tally pay head']", "Basic Pay"); settle(pg, 200)
+            pg.click("[data-keep]"); settle(pg, 1200)
+        def reopen(pg):
+            pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 400)
+            if pg.locator("[data-leave-go]").count(): pg.click("[data-leave-go]"); settle(pg, 300)
+            pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 900)
+        print("== 25. (review 5 #5) Tally Payroll: the card says 'Posted to Tally' only when Tally has every part")
+        D = [{"id": "dc-tp-202610-c1-p1", "dedupe": "payroll:202610", "part": 1, "parts": 2, "vouchers": [{"employees": 2}], "results": {"dc-tp-202610-c1-p1": {"ok": True, "created": 1, "tallyId": "T1"}}},
+             {"id": "dc-tp-202610-c1-p2", "dedupe": "payroll:202610", "part": 2, "parts": 2, "vouchers": [{"employees": 1}], "results": {"dc-tp-202610-c1-p2": {"ok": False, "state": "sent", "msg": "Queued."}}}]
+        ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": D}); settle(pg, 300); tally_oct(pg)
+        pf = pg.inner_text("[data-proof]") if pg.locator("[data-proof]").count() else ""
+        acc = pg.inner_text("[data-preview=tally] [data-account]") if pg.locator("[data-preview=tally] [data-account]").count() else ""
+        shot(pg, "43-tp-part-queued")
+        ok("Posted to Tally" not in pf and "Not all in Tally yet" in pf and "Part 2 of 2" in pf and "none left" not in acc, "25. part 2 queued: 'Not all in Tally yet', the parts said, never 'none left' (%r / %r)" % (pf[:160], acc))
+        ctx.close()
+        D2 = [dict(D[0], results={"dc-tp-202610-c1-p1": {"ok": False, "state": "failed", "msg": "Tally said: pay head not found."}}), dict(D[1], results={"dc-tp-202610-c1-p2": {"ok": False, "state": "failed", "msg": "Tally said: pay head not found."}})]
+        ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": D2}); settle(pg, 300); tally_oct(pg)
+        pf = pg.inner_text("[data-proof]") if pg.locator("[data-proof]").count() else ""
+        ok("Posted to Tally" not in pf and "Not all in Tally yet" in pf, "25. both parts failed: never 'Posted to Tally' (%r)" % pf[:160])
+        ctx.close()
+        print("== 26. (review 5 #6) Tally Payroll in Tally with other figures: what differs is said")
+        ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": []}); settle(pg, 300); tally_oct(pg)
+        if pg.locator("[data-preview=tally] [data-more^=xml-] .pr-more-btn").count(): pg.click("[data-preview=tally] [data-more^=xml-] .pr-more-btn"); settle(pg, 200)
+        xml = pg.inner_text("[data-xml]") if pg.locator("[data-xml]").count() else ""
+        al = []
+        for emp in xml.split("<EMPLOYEEENTRIES.LIST>")[1:]:
+            nm = emp.split("<EMPLOYEENAME>")[1].split("</EMPLOYEENAME>")[0]
+            for ph in emp.split("<PAYHEADALLOCATIONS.LIST>")[1:]:
+                al.append({"guid": "tp1", "employee": nm, "head": ph.split("<PAYHEADNAME>")[1].split("</PAYHEADNAME>")[0], "amt": float(ph.split("<AMOUNT>")[1].split("</AMOUNT>")[0])})
+        extra = [{"guid": "tp1", "employee": "Test Person Extra", "head": "Basic Pay", "amt": al[0]["amt"]}]
+        pg.evaluate("([n, al]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: []}); S.books.payroll.allocs = (S.books.payroll.allocs || []).concat(al); }", ["Salary for Oct 2026 as per the salary sheet (4 employees) TDSDesk:dc-tp-202610-c1-p1", al + extra])
+        reopen(pg)
+        shot(pg, "44-tp-other-figures-in-tally")
+        ok("Test Person Extra" in now(pg) and "differ" in now(pg) and "goes to Tally when" not in now(pg) and "Posted" not in now(pg), "26. one more employee in Tally: named, not 'goes to Tally when': " + now(pg))
+        al2 = [dict(a) for a in al]; al2[0]["amt"] = al2[0]["amt"] + 0.5
+        pg.evaluate("(al) => { S.books.payroll.allocs = S.books.payroll.allocs.filter((a) => a.guid !== 'tp1').concat(al); }", al2)
+        reopen(pg)
+        ok(al2[0]["employee"] in now(pg) and "differ" in now(pg) and "goes to Tally when" not in now(pg), "26. one amount 0.50 off: the employee named: " + now(pg))
+        ctx.close()
+        print("== 27. (review 5 #7) the journal card never says posted from another client's books")
+        ctx, pg = page(br, {"method": "journal", "salary": SAL})
+        pg.evaluate("() => { window.__ent = null; }"); pg.evaluate(CLOUD); settle(pg, 300)
+        pg.evaluate("(v) => { S.books.vouchers.push({id: 'vx1', date: '20261202', type: 'Journal', narr: 'Salary Nov 2026 | TDSDesk:' + v, ent: [{l: 'Salary', a: -28000}, {l: 'Salary Payable', a: 28000}]}); S.books.cid = 'zz'; }", VID)
+        pg.click("[data-kept-open='202610']"); settle(pg, 500); pg.click("[data-kept-open='202611']"); settle(pg, 900)
+        jp = pg.inner_text("[data-preview=journal]") if pg.locator("[data-preview=journal]").count() else ""
+        ok("Posted to Tally" not in jp and "Checking where Nov 2026 stands" in now(pg) and pg.locator("[data-make-now]").count() == 0, "27. another client's books open: no 'Posted' card, no Make now beside 'Checking…' (%r)" % jp[:120])
+        ctx.close()
+        print("== 28. (review 5 #8) salary already booked by hand in Tally")
+        ctx, pg = page(br, {"method": "journal", "salary": SAL})
+        pg.evaluate("() => { S.books.vouchers.push({id: 'vh1', date: '20261130', type: 'Journal', no: '77', narr: 'Salary for November (made-up)', ent: [{l: 'Salary', a: -28000}, {l: 'Salary Payable', a: 28000}]}); window.__ent = null; }")
+        pg.evaluate(CLOUD); settle(pg, 300)
+        pg.click("[data-kept-open='202611']"); settle(pg, 900)
+        shot(pg, "45-booked-by-hand")
+        ok("Tally already has salary for Nov 2026 (journal no. 77, 30-Nov-2026). FinCom makes nothing more for this month." in now(pg) and pg.locator("[data-make-now]").count() == 0 and "Tonight" not in txt(pg), "28. booked by hand: said, no Make now, no promise of tonight: " + now(pg))
+        ctx.close()
+        print("== 29. (review 5 #9) Tally Payroll made with an old bridge: update it first, then approve")
+        ctx, pg = page(br, {"tally": True}); pg.evaluate(CLOUD); settle(pg, 300); tally_oct(pg)
+        if pg.locator("[data-make-now]").count(): pg.click("[data-make-now]"); settle(pg, 900)
+        card = pg.inner_text("[data-make-now-card]") if pg.locator("[data-make-now-card]").count() else ""
+        ok("Update FinCom Bridge (below), then approve it here." in card and "Approve it on this page" not in card, "29. made: the card says update the bridge first: " + card[:160])
+        ctx.close()
+        print("== 30. (review 5 #10) a server change arriving while the books open is kept, never sent back as a delete")
+        ctx, pg = page(br, {})
+        r = pg.evaluate("""async () => { window.saveBooks = window.__realSave;
+          S.books = {cid: "c1", loading: false, vouchers: [{id: "v1", date: "20261005", type: "Journal", narr: "made-up", ent: [{l: "Rent Paid", a: -1000}, {l: "Bank", a: 1000}]}], map: {"Rent Paid": {kind: "expense"}}, challans: [], alloc: {}, pans: {}};
+          await saveBooks();
+          Cloud.on = () => true; Cloud.st.firm = Cloud.st.firm || "f1"; Cloud.st.mfa = false;
+          const calls = []; Cloud.api = async (p, o) => { if (String(p).startsWith("rpc/save_book_items")) { calls.push(JSON.stringify(o && o.body)); return {ok: true, items: []}; } return []; };
+          Books.mem.delete("c1"); S.books = {cid: "c1", loading: true};
+          const row = {key: "map", item: ".Salary Paid", ord: 1, data: {kind: "expense", by: "server"}, seq: 7, updated_at: new Date().toISOString(), updated_by: "someone-else", deleted: false};
+          await BookItems.queue("c1", () => BookItems.take("c1", [row], {first: true, cursor: true}));
+          await new Promise((r) => setTimeout(r, 400));
+          const saved = await Books.load("c1"); S.books = Object.assign({}, saved, {loading: false});
+          await new Promise((r) => setTimeout(r, 900));
+          BookItems.st.c1 && (BookItems.st.c1.clean = null); await BookItems.queue("c1", () => BookItems.pushNow("c1"));
+          Books.mem.delete("c1"); const st = await Books.load("c1");
+          return {open: Object.keys(S.books.map || {}), store: Object.keys((st && st.map) || {}), dels: calls.filter((c) => c.indexOf('"del":true') >= 0)}; }""")
+        ok(any("Salary Paid" in k for k in r["open"]) and any("Salary Paid" in k for k in r["store"]) and not r["dels"], "30. the change in the books opened and in the store, no delete sent (%s)" % r)
+        ctx.close()
+        print("== 31. (review 5 #12) another sheet uploaded over an unsaved one: the unsaved one kept for its month")
+        SEP = os.path.join(tmp, "salary-sep.csv"); open(SEP, "w").write(SHEET.replace("Oct-2026", "Sep-2026"))
+        ctx, pg = page(br, {"method": "journal"})
+        pg.set_input_files("[data-sheet-in]", SEP); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        ok("Sep 2026 salaries" in pg.inner_text("[data-step=read]"), "31. Sep's sheet read, not saved")
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-how=rule]", timeout=10000); settle(pg, 400)
+        ok("Oct 2026 salaries" in pg.inner_text("[data-step=read]"), "31. Oct's sheet read over it")
+        pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 400)
+        if pg.locator("[data-leave-go]").count(): pg.click("[data-leave-go]"); settle(pg, 400)
+        ok(pg.locator("[data-step=read]").count() == 1 and "Sep 2026 salaries" in pg.inner_text("[data-step=read]") and pg.locator("[data-keep]").count() == 1, "31. back on Sep: its unsaved salaries there, to save")
+        ctx.close()
+        print("== 32. (review 5 low 3) a sheet that does not add up: corrected here, starting from its rows")
+        BAD = os.path.join(tmp, "salary-bad.csv"); open(BAD, "w").write(SHEET.replace("25000,Oct-2026", "24000,Oct-2026"))
+        ctx, pg = page(br, {"method": "journal"})
+        pg.set_input_files("[data-sheet-in]", BAD); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        ok("or correct them here" in now(pg) and pg.locator("[data-manual]").inner_text().strip() == "Correct them here", "32. the line and the button: correct them here: " + now(pg))
+        pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
+        ok(pg.input_value("input[aria-label='Employee row 1']") == "Test Person One" and pg.locator("[data-entry-row]").count() == 3, "32. the table starts with the sheet's rows")
+        ctx.close()
+        print("== 8. Employees, Form 16 and 24Q; a phone")
         ctx, pg = page(br, {})
         pg.click("[data-more=salary-tds] .pr-more-btn"); settle(pg, 150); pg.click("[data-open-24q]"); settle(pg, 1500)
         ok(pg.evaluate("() => [S.tab, booksTab(), S.tdsView, S.tdsForm, S.tdsTab]") == ["books", "tds", "return", "24Q", "people"], "8. Open them: the TDS page at Form 138 (24Q) › Employees & declarations")

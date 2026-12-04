@@ -489,5 +489,7 @@ const Drafts = {
   }
 };
 if (typeof window !== "undefined"){
-  window.addEventListener("beforeunload", ev => { try { if (Drafts.anyDirty()){ ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e){} });
+  // (next-fix-payroll-clear, review 5) never on a page another person's sign-in took over (LocalOwner.stale: it writes nothing
+  // more and is opened again): there is nothing it could still save
+  window.addEventListener("beforeunload", ev => { try { if (typeof LocalOwner === "object" && LocalOwner.stale) return; if (Drafts.anyDirty()){ ev.preventDefault(); ev.returnValue = ""; return ""; } } catch (e){} });
 }

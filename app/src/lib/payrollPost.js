@@ -651,14 +651,16 @@ export async function approveTallyPayroll(e, env = {}) {
 // After a Post press, one plain sentence: how many of the month's employees were posted, are on their way, were already
 // in Tally, and how many are left and exactly why (the part that stopped, or what stopped them all)
 const many = (k, w) => k + " " + w + (k === 1 ? "" : "s");
-export function accountWords(total, res) {
+// o.open (review 5): the parts as they stand while not all are in Tally: never "none left" while a part is on its way
+export function accountWords(total, res, o) {
   const proof = (res && res.proof) || [], cnt = (f) => proof.filter(f).reduce((s, r) => s + (Number(r.employees) || 0), 0);
   const posted = cnt((r) => r.ok && !r.existed && !r.unconfirmed && !r.kept), already = cnt((r) => r.ok && (r.existed || r.kept)), unc = cnt((r) => r.ok && r.unconfirmed && !r.existed);
   const onWay = cnt((r) => !r.ok && r.state === "sent"), left = Math.max(0, (Number(total) || 0) - posted - already - unc - onWay);
   const failed = proof.find((r) => r.state === "failed");
   const why = String((failed && failed.words) || (res && !res.ok && res.why) || "not in the parts sent").replace(/^Not posted:\s*/, "").trim();
   const got = [posted && posted + " posted to Tally", onWay && onWay + " on their way (queued for the Tally computer)", unc && unc + " sent before (Tally has not confirmed " + (unc === 1 ? "it" : "them") + " yet)", already && already + " already in Tally"].filter(Boolean);
-  return many(Number(total) || 0, "employee") + ": " + (got.length ? got.join(", ") + "; " : "") + (!left ? "none left." : (got.length ? left + " not posted yet: " : "none posted yet: ") + why);
+  const tail = !left ? (o && o.open && onWay ? "" : "none left.") : (got.length ? left + " not posted yet: " : "none posted yet: ") + why;
+  return many(Number(total) || 0, "employee") + ": " + (got.length ? got.join(", ") + (tail ? "; " : ".") : "") + tail;
 }
 // a month in Tally, then the salary kept changed: who on the sheet now is not in the parts in Tally, and whose net differs
 // ("" when nothing). past: the parts with employeesIn (read from the XML each part was sent as); now: the parts built now
@@ -681,6 +683,25 @@ export function goneWords(past, now, label) {
   (past || []).filter((r) => r && r.ok).forEach((r) => (r.employeesIn || []).forEach((e) => { const k = fold(e.name); if (!onSheet.has(k) && !seen.has(k)) { seen.add(k); gone.push(e.name); } }));
   if (!gone.length || !onSheet.size) return "";
   return "In Tally for " + label + " but no longer on the sheet: " + gone.slice(0, 5).join(", ") + (gone.length > 5 ? " and " + (gone.length - 5) + " more" : "") + ". Nothing was changed in Tally.";
+}
+// (review 5) a Tally Payroll part in Tally's books whose figures are not the ones FinCom built from the salaries saved: who
+// is in Tally and not on the sheet, who is on the sheet and not in Tally, whose pay head differs ("" when the same).
+// built / inT: [{name, heads: [{head, amount}]}] (readVoucherXml's, localMonth's)
+export function booksDifferWords(built, inT, label) {
+  const by = (xs) => new Map((xs || []).map((e) => [fold(e.name), e])), a = by(built), b = by(inT);
+  const cut = (xs) => xs.slice(0, 5).join(", ") + (xs.length > 5 ? " and " + (xs.length - 5) + " more" : "");
+  const extra = Array.from(b.values()).filter((e) => !a.has(fold(e.name))).map((e) => e.name), missing = Array.from(a.values()).filter((e) => !b.has(fold(e.name))).map((e) => e.name), changed = [];
+  a.forEach((e, k) => {
+    const t = b.get(k); if (!t) return;
+    const hs = new Map(), at = (h) => { const q = fold(h.head); if (!hs.has(q)) hs.set(q, { head: h.head, mine: 0, tally: 0 }); return hs.get(q); };
+    (e.heads || []).forEach((h) => { at(h).mine += P(h.amount); });
+    (t.heads || []).forEach((h) => { at(h).tally += P(h.amount); });
+    const d = Array.from(hs.values()).find((x) => x.mine !== x.tally);
+    if (d) changed.push(e.name + "’s " + d.head + " is " + rsx(d.tally) + " in Tally, " + rsx(d.mine) + " in the salaries saved");
+  });
+  const is = (xs) => (xs.length === 1 ? " is" : " are");
+  const bits = [extra.length ? cut(extra) + is(extra) + " in Tally, not on the sheet" : "", missing.length ? cut(missing) + is(missing) + " on the sheet, not in Tally" : "", changed.length ? cut(changed) : ""].filter(Boolean);
+  return bits.length ? "Tally has the " + label + " payroll voucher, but its figures differ from the salaries saved: " + bits.join("; ") + "." : "";
 }
 // a payroll journal in Tally (FinCom's id in its narration), then the salary kept changed: the difference said ("" when
 // the same gross). v: the voucher as the books hold it ({ent: [{l, a}]}, debits below nought); gross: the salary kept now
