@@ -38,8 +38,12 @@ ledger box with its suggestion, its ✓ and the "New" tag went out of view, reac
      room (the line's details open too); the compact sort arrows seen; a drag on a compact column drawn as a fresh page;
      a press that never became a click chains no Undo; the classic bar says 'matching' with a column filter; Undo of
      Confirm puts splits and the TDS ledger back exactly.
+ 11. the sixth review (a98eb0c76): the header Confirm in a filtered view acts only on the lines that match it at the press
+     with the ledger shown (a line's ledger changed in place, the redraw not yet made); the classic look's New-ledger hint
+     as on the base (scrolled sideways, the line's details open).
 TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647). NLS_ONLY=4 runs section 8 alone, NLS_ONLY=5 section 9, NLS_ONLY=6 section 10,
-NLS_ONLY=main all but those two."""
+NLS_ONLY=7 section 11, NLS_ONLY=main all but sections 9, 10 and 11 (in two parts: NLS_ONLY=a sections 1 to 4, NLS_ONLY=b
+sections 5 to 8; tests/ci/tests.txt runs a, b, 5, 6 and 7 apart, each inside its time limit)."""
 import os, re, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
@@ -768,6 +772,46 @@ def check_review6(br):
     ok(bool(ids) and d1 == d0, "R6-8: Undo of Confirm puts splits / tdsLedger back as they were (%s -> %s)" % (d0[:80], d1[:80]))
     ctx.close()
 
+# 11. the sixth review of a98eb0c76 (actions M1, regression M8)
+def check_review7(br):
+    # M1: a filtered view, then a background change (a colleague's, or a rule run) gives a matching line another suggested
+    # ledger in place and asks for a redraw (soonRender); the header Confirm pressed within 100 ms acts only on the lines that
+    # match the view at the press with the ledger shown, and the snack says the true count. By search, by the Ledger column
+    # filter, and by dates (the line stays in the dates: its ledger is no longer the one shown)
+    SETR = SETUP2.replace("render(); }", "S.bank.ledgers.list.push({name: 'Staff Welfare', group: 'Indirect Expenses'}); render(); }")
+    for how in ("search", "colfilter", "dates"):
+        ctx, pg = nl_page(br, 1500, 940, setup=SETR); E = pg.evaluate
+        if how == "search": E("() => { B().q = 'Office Rent'; render(); }")
+        elif how == "colfilter": E("() => { B().f = Object.assign({}, B().f || {}, {leds: ['Office Rent']}); render(); }")
+        else: E("() => { const b = B(); b.from = '2026-10-01'; b.to = '2026-10-28'; render(); }")
+        pg.wait_for_timeout(800)
+        lab = E(CONF)
+        n0 = int(re.search(r"(\d+)", lab[0]).group(1)) if lab else 0
+        E("() => render()")
+        E("() => { const r = B().rows.find((x) => x.id === 'r0'); r.ledger = 'Staff Welfare'; soonRender(); }")
+        pg.wait_for_timeout(100)
+        at = E(CONF)
+        pg.locator("[data-nl-confirm-all]").first.click(); pg.wait_for_timeout(700)
+        res = E("""() => { const b = B(), r0 = b.rows.find((x) => x.id === 'r0'); return {r0: [r0.state, r0.ledger, !!r0.userSet], n: b.undo && b.undo.n,
+          learnt: !!(b.hist.rows && Object.values(b.hist.rows).some((h) => JSON.stringify(h).includes('Staff Welfare'))),
+          snack: (document.querySelector('.bs-bankbar .bk-snack') || {}).textContent || null}; }""")
+        ok(n0 > 1 and res["r0"] == ["suggested", "Staff Welfare", False] and res["n"] == n0 - 1 and not res["learnt"] and bool(res["snack"]) and res["snack"].startswith("%d entr" % (n0 - 1)),
+           "R7-1 %s: label '%s' (at the press '%s'), a line's ledger changed in place: the press leaves it suggested and confirms %d, the snack says so (%s)" % (how, lab and lab[0], at and at[0], n0 - 1, res))
+        ctx.close()
+    # M8: the classic look's New-ledger hint as on the base: at 900 px scrolled to the right end (to reach the Ledger box)
+    # and at 768 scrolled 300 px, at least 60 px of the name; the line's details open at 1366 and 1500, the whole name
+    for w, sx, drawer in ((900, "end", 0), (768, 300, 0), (1366, 0, 1), (1500, 0, 1)):
+        ctx, pg = classic_page(br, w, 800); E = pg.evaluate
+        if drawer: E("() => { const b = B(); b.drawer = 'r4'; render(); }"); pg.wait_for_timeout(800)
+        E("(x) => { const w = document.querySelector('#app .bk-tablewrap'); w.scrollLeft = x === 'end' ? w.scrollWidth : x; }", sx); pg.wait_for_timeout(250)
+        E("() => { const e = document.querySelector('#app tr[data-rid=r1] [data-bled]'); e.focus({preventScroll: true}); }"); pg.wait_for_timeout(300)
+        E("() => { try { acClose(); } catch (e) {} }"); pg.wait_for_timeout(250)
+        h = E(HINT); short = E("() => { const h = document.querySelector('#app tr[data-rid=r1] .nl-hint'); return !!h && h.classList.contains('nl-short'); }")
+        want = (lambda h: h["needs"] - 1) if drawer else (lambda h: min(60, h["needs"] - 1))
+        ok(isinstance(h, dict) and h["needs"] > 0 and h["shown"] >= want(h) and not short,
+           "R7-2 classic %d, %s: the New-ledger name seen as on the base (%s px wanted; %s; nl-short %s)" % (w, "details open" if drawer else "scrolled %s" % sx, isinstance(h, dict) and want(h), h, short))
+        ctx.close()
+
 def shot(pg, name):
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, name + ".png"))
 
@@ -777,9 +821,12 @@ with sync_playwright() as p:
         check_review4(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
     if os.environ.get("NLS_ONLY") == "6":   # the fifth review's checks alone
         check_review6(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
+    if os.environ.get("NLS_ONLY") == "7":   # the sixth review's checks alone
+        check_review7(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
     if os.environ.get("NLS_ONLY") == "5":   # the fourth review's checks alone
         check_review5(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
-    for (w, h) in ((1500, 940), (1440, 900), (1366, 768)):
+    only = os.environ.get("NLS_ONLY", "")   # "a": sections 1 to 4 and the classic look's end; "b": sections 5 to 8
+    for (w, h) in (((1500, 940), (1440, 900), (1366, 768)) if only in ("", "main", "a") else ()):
         # no widths kept
         ctx, pg = start(br, w, h, True)
         check_review(pg, "new look %d, no widths kept" % w); shot(pg, "new-%d" % w)
@@ -804,13 +851,16 @@ with sync_playwright() as p:
             check_review(pg, "new look %d, widths kept from the classic look at %d" % (w, cw)); shot(pg, "new-%d-kept%d" % (w, cw))
             check_tabs(pg, "new look %d, widths from %d" % (w, cw))
             ctx.close()
-    check_slim(br)
-    check_review2(br)
-    check_review3(br)
-    check_review4(br)
-    if os.environ.get("NLS_ONLY") != "main":   # (a loaded machine: NLS_ONLY=main, then =5 and =6, each under 10 minutes)
+    if only in ("", "main", "b"):
+        check_slim(br)
+        check_review2(br)
+        check_review3(br)
+        check_review4(br)
+    if only == "":   # (a loaded machine: NLS_ONLY=main, then =5, =6 and =7, each under 10 minutes; CI runs a, b, 5, 6, 7)
         check_review5(br)
         check_review6(br)
+        check_review7(br)
+    if only not in ("", "main", "a"): br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
     # the classic look as before: with widths kept the table is as wide as they add up (sideways scroll in its box)
     c2, p2 = start(br, 1366, 768, False, colw={"pick": 30, "date": 114, "narr": 600, "wd": 100, "dep": 100, "bal": 104, "st": 102, "led": 200, "vt": 92, "ac": 104})
     wr = p2.evaluate(WRAP)

@@ -488,8 +488,18 @@ function confirmOf(b, shown, fOn) {
   const focus = !!(b.focus && b.focus.ids);
   const limited = focus || !!fOn || !!String(b.q || "").trim() || (typeof bankRangeOn === "function" && !!bankRangeOn());
   const bsh = fOn ? listShownSet("bank") : null;
-  return { limited, focus, rows: bankConfirmable(limited ? shown.filter((r) => !bsh || bsh.has(r.id)) : null) };
+  const rows = bankConfirmable(limited ? shown.filter((r) => !bsh || bsh.has(r.id)) : null);
+  // (sixth review M1) each line with the ledger it shows now: a press confirms only those still showing it
+  return { limited, focus, rows, seen: rows.map((r) => ({ id: r.id, ledger: r.ledger })) };
 }
+// (sixth review M1) the lines the page's view lets through at a press (the tab, search, dates, chips, column filters), from
+// the lines as they are then; bankAcceptRows (src/js/23) keeps only those. The column filters' set is the last drawing's,
+// so each line is also tried against them as it is now (listPass)
+window.bankInView = () => {
+  const b = B(), view = apView("bank") === "auto" ? b.rows.filter((r) => isAuto(r) && !bankOld(r)) : apRows("bank", bankVisibleRows());
+  const ids = new Set(smartRows(b, view).map((r) => r.id)), lf = listFOn("bank"), sh = lf ? listShownSet("bank") : null;
+  return (r) => ids.has(r.id) && (!lf || ((!sh || sh.has(r.id)) && listPass("bank", r)));
+};
 
 // (fourth review M8) worked out again at the press, from the lines as they are then (a colleague's change may have come in
 // with the redraw held): only the lines still suggested are confirmed, and the snack says how many. (L9) a ledger typed in a
@@ -502,7 +512,7 @@ function ConfirmAll({ c }) {
   const words = c.focus ? "Confirm " + n + " shown" : c.limited ? "Confirm " + n + " matching" : n === 1 ? "Confirm 1 suggestion" : "Confirm all " + n + " suggestions";
   return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.focus ? "Confirm the suggested ledger of the lines shown" : c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
     onPointerDown={() => { downUndo = { u: B().undo || null, t: Date.now() }; }} onPointerCancel={() => { downUndo = undefined; }} onBlur={() => { downUndo = undefined; }}
-    onClick={(ev) => { const d = downUndo, u = B().undo, prev = d && ev.detail > 0 && Date.now() - d.t < 1500 && u && u !== d.u ? u : null; downUndo = undefined; bankAcceptRows(c.limited ? c.rows : null, prev); }}>{words}</button>;
+    onClick={(ev) => { const d = downUndo, u = B().undo, prev = d && ev.detail > 0 && Date.now() - d.t < 1500 && u && u !== d.u ? u : null; downUndo = undefined; bankAcceptRows(c.limited ? c.seen : null, prev); }}>{words}</button>;
 }
 
 export function BankPage() {
