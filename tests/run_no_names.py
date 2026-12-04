@@ -304,7 +304,8 @@ def round4(p):
     L2 = E("() => { PcName.memo = {k: null}; return window.__devs.slice(0, -1).map(d => tallyPcLabel(d)); }")
     ok(L2[:-1] == L1, "a key made before its first beat: the others keep their numbers (%s -> %s; it: %s)" % (L1, L2[:-1], L2[-1]))
     # (7) a refused bridge id whose owning key is another login of this computer: said so, never 'another computer'
-    rf = E("() => pcRefused('go-3', window.__devs[2].id)")
+    # (check round 1 of this run, finding 5: that login's bridge answers on this machine, the proof it is this computer)
+    rf = E("() => { if (window.FCOwn && FCOwn.LOCALB) FCOwn.LOCALB.list = [{bridgeId: 'go-1'}, {bridgeId: 'go-3'}]; PcName.memo = {k: null}; return pcRefused('go-3', window.__devs[2].id); }")
     ok("on this computer" in rf and "Windows login" in rf and "another computer" not in rf, "a refused bridge id owned by another login of this computer: %s" % rf)
     E("""() => { S.account = Object.assign(S.account || {}, {me: Object.assign((S.account || {}).me || {}, {role: 'owner'})}); const tp = TCloud.pane; tp.bridgeAlertsAt = Date.now();
         tp.bridgeAlerts = [{id: 'al-9', bridge_id: 'go-3', device_id: window.__devs[0].id, owner_device_id: window.__devs[2].id, tried_computer: 'QX-PC1', tried_user: 'QX-PC1\\\\qxme', words: 'x', at: new Date().toISOString(), last_at: new Date().toISOString(), read_at: null}]; }""")
