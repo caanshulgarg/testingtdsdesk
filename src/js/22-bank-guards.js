@@ -45,8 +45,7 @@ function checkBalances(rows, meta){
   // Withdrawal fits as an overdraft as well, so it is never read as one (re-review of the bank audit)
   const sure = rows.some(r => has(r.balance)) && rows.every(r => !has(r.balance) || r.dirSure) && !meta.crPrinted;
   let odMaybe = 0;
-  // (with the opening printed, one line checked is enough: review 5)
-  if (sure && !chain(1) && (od = chain(-1)) && od.n >= (has(meta.opening) ? 1 : 2)){
+  if (sure && !chain(1) && (od = chain(-1)) && od.n >= 2){
     rows.forEach(r => { if (has(r.balance)) r.balance = -r.balance; });
     if (has(meta.opening)) meta.opening = od.o;
     const lb = rows.filter(r => has(r.balance)).pop();

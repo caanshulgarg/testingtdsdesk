@@ -485,6 +485,8 @@ function bankAmbAnswer(over){
   bankSideDone(b, st, (n === 1 ? "1 line" : n + " lines") + " set from the balance " + (over ? "overdrawn" : "in credit") + " at the start.", st.opening);
   return true;
 }
+// (on globalThis here, beside them: a test or tool that takes this file's functions by name needs none of these)
+if (typeof globalThis === "object") Object.assign(globalThis, {bankSideAnswer, bankAmbAnswer});
 /* ---------- reading a statement without its headings (moved from src/js/20-bank-statements.js for legacy.js's size: readStatement loads this file first, bankOv; review 4) ---------- */
 // Heading-free reader: a transaction line has a date on the left and amounts on the right; the balance is the right-most amount.
 function parseByLines(pages){
@@ -1231,5 +1233,5 @@ function bankTallyDiffAck(id){
 }
 // (next-dash-words-tests) what is still not right with a statement whose lines all fit: never "Every line fits" beside it
 function stmtStill(sumOk, cut){ return (sumOk === false ? " The statement\u2019s opening and closing do not agree with its lines." : "") + (cut ? " Some pages were not read." : ""); }
-if (typeof globalThis === "object") Object.assign(globalThis, {parseByLines, BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, bankClaudeCovers, BankClaudeTried, bankClaudeLast, bankChargeWhy, bankClaudeWords, bankAmtCheck, bankSideAnswer, bankAmbAnswer, readPagesAgain, bankReconcile, bankFixApply, tallyLeft, fixBreaks, bankAskAccount, breakRows, pagesToFix, claudeStatement, stmtMissingWords, bankTallyDiffAck, stmtStill});
+if (typeof globalThis === "object") Object.assign(globalThis, {parseByLines, BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, bankClaudeCovers, BankClaudeTried, bankClaudeLast, bankChargeWhy, bankClaudeWords, bankAmtCheck, readPagesAgain, bankReconcile, bankFixApply, tallyLeft, fixBreaks, bankAskAccount, breakRows, pagesToFix, claudeStatement, stmtMissingWords, bankTallyDiffAck, stmtStill});
 /* @react-lazy: end */
