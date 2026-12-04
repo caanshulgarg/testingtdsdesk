@@ -364,3 +364,10 @@
 #app .tpt-tell-pclist li { margin: 4px 0; overflow-wrap: anywhere; }
 #app .tpt-tell-pcname { font-weight: 600; }
 #app a.btn[data-tell-fix] { text-decoration: none; }
+/* next-fix-local-allow: the browser's leave to reach this computer (parts/LocalAllow.jsx), and the support list folded */
+#app .tsm-allow { margin-top: 6px; }
+#app .tsm-allow-pic { display: block; color: var(--text-secondary); margin: 2px 0 4px; max-width: 100%; }
+#app .tsm-allow-steps { margin: 4px 0 0; padding-left: 22px; }
+#app .tsm-allow-steps li { margin: 2px 0; }
+#app .tsm-more { margin-top: 8px; }
+#app .tsm-more > summary { cursor: pointer; font-size: 13px; width: max-content; }

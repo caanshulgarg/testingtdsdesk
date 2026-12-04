@@ -15,7 +15,7 @@
 // A browser with no bridge (a laptop): "Do these steps on the computer or server where TallyPrime runs", with the firm's
 // state, and no per-login steps. Nothing new is asked of the bridge or Tally: what ownState() (lib/tallySimple.js), the
 // beats and the rows already hold. Never another login's company, and never the firm's state shown as this login's.
-import { ownState, ownBridge, localBridges, LOCALB, placeOf, bridgeSay, ownConnOff, NEED_V, BRIDGE, BLOCKED, NO_CO, NO_CO_HELP, YES, UNPAIRED, CLOUD_OFF, bridgesOf, upBeat } from "./tallySimple.js";
+import { ownState, ownBridge, localBridges, LOCALB, placeOf, bridgeSay, ownConnOff, NEED_V, BRIDGE, NO_CO, NO_CO_HELP, YES, UNPAIRED, CLOUD_OFF, bridgesOf, upBeat } from "./tallySimple.js";
 import { tallyDevs } from "./tallyState.js";
 import { freePort, portHowWords } from "./tallyPort.js";
 
@@ -31,6 +31,7 @@ export const TITLES = ["FinCom Bridge running in this Windows login", "TallyPrim
 export const LAPTOP = "Do these steps on the computer or server where TallyPrime runs: open FinCom there, in the Windows login that runs TallyPrime.";
 // (no bridge answered here: this may still be the Tally computer, with the bridge stopped or the browser not let in)
 export const LAPTOP_HERE = "If TallyPrime runs on this computer, FinCom Bridge is not running in this Windows login: start it, or install it; if the browser asks to let this site reach apps on this computer, choose Allow.";
+export const ALLOW_HEAD = "Allow this site to reach apps on this computer, so this browser can reach FinCom Bridge.";
 export const WORDS = {
   checking: "Looking for FinCom Bridge in this Windows login…",
   none: "Download FinCom Bridge and run it while signed in to this Windows login. It installs just for you: no administrator is needed.",
@@ -168,14 +169,18 @@ export function connectSteps(opts) {
   else if (own.state === "checking" || (localBridges() === null && !LOCALB.cut)) put("bridge", false, WORDS.checking, null, "checking");
   else {
     const s = own.say || bridgeSay() || { kind: "nothing" };
-    if (s.kind === "blocked") put("bridge", false, BLOCKED, { kind: "check" }, "blocked");
+    // next-fix-local-allow: the browser's leave, said once: this line, and the card's numbered steps (parts/LocalAllow.jsx)
+    if (s.kind === "blocked") put("bridge", false, ALLOW_HEAD, { kind: "check" }, "blocked");
+    else if (s.kind === "ask") put("bridge", false, s.words, { kind: "allow" }, "ask");
     else if (s.kind === "old") put("bridge", false, s.words + " " + WORDS.update, { kind: "download" }, "old");
     else if (own.state === "away" && own.unpaired) put("bridge", false, UNPAIRED, null, "code");
     else if (own.state === "away") put("bridge", false, WORDS.away, { kind: "check" }, "away");
     else if (first) put("bridge", false, WORDS.first, { kind: "download" }, "first");
     else put("bridge", false, (s.words ? s.words + " " + WORDS.install : WORDS.none), { kind: "download" }, s.kind || "none");
     // (no bridge of this login known here: what FinCom's cloud hears from the firm's bridges, never as this login's)
-    if (!b && ["blocked", "nothing", "notrunning", "none"].includes(steps[0].hook)) { let h = []; try { h = heardOf(); } catch (e) { h = []; } if (h.length) steps[0].heard = h; }
+    if (!b && ["blocked", "ask", "nothing", "notrunning", "none"].includes(steps[0].hook)) { let h = []; try { h = heardOf(); } catch (e) { h = []; } if (h.length) steps[0].heard = h; }
+    // (the browser's leave to ask while FinCom's cloud hears the firm's bridges now: installed, so no Download meanwhile)
+    if (["blocked", "ask"].includes(steps[0].hook)) steps[0].noDl = bridgesOf().some((x) => fresh(x.at));
   }
   // 2 and 3: TallyPrime in this login and its connection, from this login's own bridge only
   const here = own.from === "here" && typeof Bridge === "object" ? Bridge.st || {} : null;

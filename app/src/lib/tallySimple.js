@@ -228,7 +228,8 @@ export function checkedSay(lead) {
       : /connection off/i.test(why) || offSay(mineB.beat) ? "your Tally is open but takes no connection: " + (shown(o.say) || offSay(mineB.beat) || "its connection is off.")
       : why ? why : "your Tally is not open.";
     const office = mineB ? mineSay : "";
-    const me = LOCALB.busy ? "Still looking on this computer." : LOCALB.perm === "denied" ? BLOCKED
+    // (next-fix-local-allow: the browser's leave is said once, by step 1 or its optional line: here only that it is still to do)
+    const me = LOCALB.busy ? "Still looking on this computer." : LOCALB.perm === "denied" ? (o.state === "ok" ? "" : "This browser still may not reach FinCom Bridge: step 1.")
       : here ? (o.state === "ok" ? "This computer's FinCom Bridge is connected." : mineB ? "" : "This computer's FinCom Bridge is not answering.")
       : own.how === "linked" ? "This computer has no FinCom Bridge: your login uses the office's."
       : o.own ? "This computer's FinCom Bridge does not answer here." : NO_TALLY + ".";

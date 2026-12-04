@@ -2451,6 +2451,9 @@ function tallyHereNow(co){
   const check = {act: "tallyCheck", label: "Check again"};
   const out = (code, level, label, o) => Object.assign({code, level, label, short: label, computer, user, company: "", open: (st.open || []).map(x => x.name),
     at: B && B.okAt ? B.okAt : 0, hint: "", next: []}, o || {});
+  // next-fix-local-allow: this browser may not reach its own bridge on 127.0.0.1, FinCom's cloud heard it just now: its beat
+  const hc = (!on || st.state !== "ok") && typeof FCOwn === "object" && FCOwn.hereCloud ? FCOwn.hereCloud(co, want) : null;
+  if (hc) return out(hc.code, hc.level, hc.label, Object.assign({computer: "", user: "", next: hc.level === "ok" ? [{act: "tallyGuide", label: "Tally page"}] : [check]}, hc));
   if (!on) return out("none", "idle", "Tally not on this computer", {short: "Not on this PC", computer: "", user: "",
     hint: "FinCom Bridge is not set up in this browser.",
     next: [{act: "tallyConnect", label: "Tally page"}]});

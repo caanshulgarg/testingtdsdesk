@@ -741,3 +741,7 @@ run_migration227.py                   120
 run_masters_bar.py                    600  TDSDESK_SITE=../app/dist-test
 # a client "Open" in the Tally page only when open in the Tally of the login this browser is on (03-Dec-2026, the owner)
 run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
+# next-fix-local-allow (04-Dec-2026): the browser may not reach 127.0.0.1 while FinCom's cloud hears this browser's own
+# bridge (paired, found before, or kept after sign-out): connected from the cloud, one optional line; never paired:
+# one step-1 card with numbered steps, Allow asks the browser, no Download while the firm's bridges are heard
+run_local_allow.py                    600  TDSDESK_SITE=../app/dist-test

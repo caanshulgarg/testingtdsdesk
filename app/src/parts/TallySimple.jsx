@@ -19,7 +19,7 @@
 // Book upload); nothing new is asked of the bridge or of Tally. No computer's name anywhere here.
 import { Component, useEffect, useState } from "react";
 import { linkTo, Pick, ChangePick, booksLoad, firstSync, syncPoll, openFromTally } from "./TallyCompanies.jsx";
-import { checkAll, connSig, bridgesOf, NO_TALLY, rowsLast, placeOf, LEDN, ASKED_N, rowsFor, quickRows, openingsAll, openingsDecide, rupees, matches, headWords, ownState, localBridges, rescanLocal, lookOnce, aimLocal, LOCALB, YES, NO, NOTYET, BLOCKED } from "../lib/tallySimple.js";
+import { checkAll, connSig, bridgesOf, NO_TALLY, rowsLast, placeOf, LEDN, ASKED_N, rowsFor, quickRows, openingsAll, openingsDecide, rupees, matches, headWords, ownState, localBridges, rescanLocal, lookOnce, aimLocal, LOCALB, YES, NO, NOTYET } from "../lib/tallySimple.js";
 import { coKey, tallyDevs, pcRawOf, farLine } from "../lib/tallyState.js";
 import { bridgeStopped as stopped0, bridgeBack as back0, stoppedWhere } from "../lib/bridgeStop.js";   // bridge 2.5.10: a bridge stopped, or back by itself
 import { ledgersHeld, LED_N, ledBook, cloudLedgerCount, baseKey, stallWhy, companyRows, unlink, runPress, runWords, runSettle, runBusy, keepWaitWords, readOf } from "./TallyCompanies.jsx";
@@ -29,7 +29,9 @@ import OlderEntries, { TurnOn, owner, TURN_FROM } from "./TallyFetch.jsx";
 import { TellLine, TellPcs, tellRow } from "./TallyTell.jsx";   // Tally tell (migration 221): the one sentence a company, the computers' lines
 import { PostingWait } from "./StuckJobs.jsx";
 import { press, say, busyOf, saidOf, Said, useSaid, errWords, VIEW_ONLY } from "./TallyBtn.jsx";   // next-buttons: every click says what came of it
-import { ackSnap } from "../lib/pickAck.js";   // bridge 2.5.10: what the bridge said of it
+import { ackSnap } from "../lib/pickAck.js";
+import { AllowSteps, AllowOpt } from "./LocalAllow.jsx";   // next-fix-local-allow: the browser's leave to reach this computer
+import { askAllow } from "../lib/ownBridge.js";   // bridge 2.5.10: what the bridge said of it
 // each connected client's ledger count from FinCom's cloud (tally_ledgers, counted; kept a minute), asked once a minute at most
 function countLedgers(rows) {
   rows.forEach((r) => {
@@ -167,16 +169,19 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
   // (still looking for this login's bridge: the Download stays in reach meanwhile)
   else if (now && now.n === 1 && now.hook === "checking") btn = download;
   else if (a && a.kind === "rekey") btn = <button type="button" className="btn primary" data-tsm-go="rekey" disabled={OC.busy === "c"} onClick={() => { doConnect(true).finally(again); }}>{OC.busy === "c" ? "Connecting…" : "Connect this computer"}</button>;
-  else if (a && a.kind === "check") btn = <>{now.n === 1 && download}<button type="button" className={"btn" + (now.n === 1 ? "" : " primary")} data-tsm-go="check" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></>;
+  // next-fix-local-allow: the browser asks the person itself (one press); no Download while FinCom's cloud hears the firm's bridges
+  else if (a && a.kind === "allow") btn = <>{!now.noDl && download}<button type="button" className="btn primary" data-tsm-go="allow" onClick={() => { askAllow(); setTimeout(render, 1600); }}>Allow</button></>;
+  else if (a && a.kind === "check") btn = <>{now.n === 1 && !now.noDl && download}<button type="button" className={"btn" + (now.n === 1 ? "" : " primary")} data-tsm-go="check" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></>;
   const copy = a && a.free ? <button type="button" className="linkbtn" data-tsm-port-copy={a.free} onClick={() => (navigator.clipboard ? navigator.clipboard.writeText(String(a.free)) : Promise.reject()).then(() => toast("Port " + a.free + " copied."), () => toast("Could not copy; type " + a.free + ".", {sticky: false}))}>{"Copy " + a.free}</button> : null;
   // (the step to do now says what to do inside its own row, as the approved design)
   const nowBlock = now && <div className="tsm-now">
-      <div className="tsm-now-text" data-tsm-now={now.n} data-tsm-now-hook={now.hook || undefined}>{"Step " + now.n + ": " + now.say}</div>
+      <div className="tsm-now-text" data-tsm-now={now.n} data-tsm-now-hook={now.hook || undefined}>{"Step " + now.n + ": " + now.say}{now.hook === "blocked" && <AllowSteps card />}</div>
       {(btn || copy) && <span className="tsm-now-act">{btn}{copy}</span>}
       {a && a.kind === "link" && a.co && canWrite() && !pick && <button type="button" className="linkbtn" data-tsm-go-choose="" onClick={() => setPick(true)}>Choose another client</button>}
       {/* next-fix-steps-exact: this browser reaches no bridge of its own; what each Windows login's bridge told FinCom's cloud */}
-      {now.heard && now.heard.length > 0 && <div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
-        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.user + ": " + x.say}</li>))}</ul></div>}
+      {/* next-fix-local-allow: folded, for support */}
+      {now.heard && now.heard.length > 0 && <details className="tsm-more" data-tsm-more=""><summary className="linkbtn">More (for support)</summary><div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
+        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.user + ": " + x.say}</li>))}</ul></div></details>}
     </div>;
   return <section className="tsm-card tsm-guide" aria-label="Connect Tally" data-tsm-guide={now ? now.n : "done"} data-tsm-hook={now ? now.hook || undefined : undefined} data-tsm-login={cs.login || undefined} data-tsm-forced={forced ? "" : undefined}>
     <div className="tsm-guide-top"><b className="tsm-guide-title">Connect Tally</b><span className="tsm-note" data-tsm-who="">{who}</span>
@@ -195,7 +200,7 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
     {a && a.kind === "link" && canWrite() && pick && <div className="tsm-pick" data-tsm-guide-pick=""><Pick r={a.r} co={null} pre="" onClose={() => setPick(false)} /></div>}
     {/* Set up again / another computer (openConnectTally(1)): the one Download for that other login */}
     {forced && !(now && now.n === 1) && another}
-    {now && now.n === 1 && connectPanel && !["blocked", "refused", "nobeat"].includes(now.hook) && <div className="tsm-guide-panel" data-tsm-panel="">{connectPanel}</div>}
+    {now && now.n === 1 && connectPanel && !["blocked", "ask", "refused", "nobeat"].includes(now.hook) && <div className="tsm-guide-panel" data-tsm-panel="">{connectPanel}</div>}
     {notSaved}
     {here}
   </section>;
@@ -980,7 +985,9 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {sub && <div className="tsm-note" data-tsm-top-sub="">{sub}</div>}
       {many && T.tallys.map((t) => <div key={t.port} className="tsm-note" data-tsm-top-tally={t.port}>{"port " + t.port + " · " + t.state + (t.ok ? " · " + nOfW(t.names.length, "company", "companies") : cs.steps[2] && cs.steps[2].state !== "done" ? " · what to do: step 3" : "")}</div>)}
       {!many && off.length > 0 && !down && off.map((t) => <div key={t.port} className="tsm-note" data-tsm-top-tally={t.port}>{"port " + t.port + " · " + t.state}</div>)}
-      {ready && far && <div className="tsm-note" data-tsm-bridge-say="far">{"This browser does not reach FinCom Bridge in this Windows login now. Shown: what that bridge last sent to FinCom’s cloud." + (o.far === "blocked" ? " " + BLOCKED : "")}</div>}
+      {/* next-fix-local-allow: the browser may not reach this login's bridge, FinCom's cloud hears it: one optional line */}
+      {ready && far === "blocked" && <AllowOpt />}
+      {ready && far && far !== "blocked" && <div className="tsm-note" data-tsm-bridge-say="far">This browser does not reach FinCom Bridge in this Windows login now. Shown: what that bridge last sent to FinCom’s cloud.</div>}
       {ready && o.unsure && <div className="tsm-note" data-tsm-unsure="">Showing your bridge (not confirmed).</div>}
       {/* next-tally-progress (the owner's Mac): this computer's own check, never holding the page; the rest is the cloud's */}
       {cs.mode === "laptop" && <div className="tsm-note" data-tsm-nobridge="">{LOCALB.busy ? "Looking for a bridge on this computer…" : "No bridge on this computer"}</div>}
@@ -988,7 +995,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {kw && <div className="tsm-note tpt-wait" data-tsm-top-wait="" role="status">{kw}</div>}
       {ready && stop && title !== stop.title && <div className="tsm-note bad" data-tsm-top-stopped="" role="status">{stop.title + ". " + stop.todo}</div>}
       {ready && back && <div className="tsm-note" data-tsm-top-back={back.why} role="status">{back.text}</div>}
-      {said && !ck && <div className="tsm-note" data-tsm-top-checked="" data-checked="" role="status">{said + (down ? " Not connected yet: step " + cs.now.n + " of 6." : "")}</div>}
+      {said && !ck && <div className="tsm-note" data-tsm-top-checked="" data-checked="" role="status">{said}</div>}
       {/* next-tally-simple2: a posting this computer's bridge holds (StuckJobs: Stop posting), one line in this card */}
       <PostingWait beat={beat} hook="panel" /></div></div>
     <span className="tpt-top-acts">
