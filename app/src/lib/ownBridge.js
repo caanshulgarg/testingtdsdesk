@@ -307,7 +307,7 @@ export const BRIDGE = { latest: "2.5.4" };
 export const BLOCKED = "Allow this site to reach apps on this computer: click the icon left of the address › Site settings › Apps on device › Allow (not “Local network”; older Chrome calls it Local network access). Until then this browser cannot reach FinCom Bridge on this computer.";
 const pubPage = () => { try { return !/^(localhost|127\.|\[::1\]$)/.test(location.hostname); } catch (e) { return false; } };
 const askable = () => LOCALB.perm === "prompt" && (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage());
-export const ASK = "Let this browser reach FinCom Bridge on this computer: press Allow, then choose Allow in the box the browser shows.";
+export const ASK = "Let this browser reach FinCom Bridge on this computer: press Allow, then choose Allow in the box the browser shows (only on the computer where TallyPrime runs).";
 export function bridgeSay(list0) {
   const list = list0 === undefined ? localBridges() : list0;
   if (!list || localPick(list)) return null;
@@ -403,8 +403,10 @@ export function ownState() {
   // queued on other computers never come to it)
   if (st) return noCo(Object.assign({ state: "ok", from: "here", own, unsure, names: hereNames(st), untold: untoldOf(st), cloud: cloudOff(st.beat, 0, fresh(own.at)), since: (st.beat || {}).missedSince || "" }, whyOf(st.tallyWhy != null ? st : own.beat)), upHere(st));
   const eb = elsewhereB(own.beat);   // (the beat's companies open only in a Tally the rule leaves out: worked out once)
-  // (next-fix-local-allow: a bridge paired here that the browser may not reach: "blocked")
-  const far = own.how === "remembered" && !!say ? (say.kind === "blocked" ? "blocked" : "far") : own.how === "paired" && say && say.kind === "blocked" ? "blocked" : false;
+  // (next-fix-local-allow: a bridge paired or found here that the browser may not reach: "blocked"; review of round 1: one
+  // test for that everywhere, cannotLook (denied, or "prompt" on a public site, as Bridge.cut) with nothing answering here:
+  // bridgeSay "blocked" or "ask")
+  const far = (own.how === "remembered" || own.how === "paired") && say && (say.kind === "blocked" || say.kind === "ask") ? "blocked" : own.how === "remembered" && !!say ? "far" : false;
   if (fresh(own.at)) return noCo(Object.assign({ state: "ok", from: "beat", own, unsure, names: by(own.open.filter((n) => !eb.has(coKey(n)))), untold: untoldOf({ beat: own.beat || {} }), far }, whyOf(own.beat)),
     upBeat(own.beat || {}));
   // this browser holds the own bridge's key, its first answer not read yet
@@ -487,7 +489,8 @@ export function icon() {
     : { icon: "waiting", word: "Waiting for Tally", line: o.noCo ? "Open a company in your Tally." : "Open your Tally to connect." };
   if (o.state === "away") return { icon: "none", word: "Not connected", line: AWAY + "." };
   // (this computer not looked at yet: "Not connected on this computer", not "no Tally" yet; "Checking" only while it looks)
-  return o.state === "checking" ? { icon: "none", word: "Checking", line: "Checking your Tally…" } : { icon: "none", word: LOCALB.list !== null ? NO_TALLY : NOT_HERE, line: "" };
+  // (review of round 1, L1: the browser not let in, or a bridge kept from before sign-out: not "No Tally", which step 1 belies)
+  return o.state === "checking" ? { icon: "none", word: "Checking", line: "Checking your Tally…" } : { icon: "none", word: LOCALB.list !== null && !o.kept && !cannotLook() ? NO_TALLY : NOT_HERE, line: "" };
 }
 // next-fix-local-allow: a client's Tally sign (src/js/49 tallyHereNow) when this browser does not reach its own bridge on
 // 127.0.0.1 but FinCom's cloud heard it in the last 3 minutes: the bridge's own beat, never "Bridge stopped"; null otherwise

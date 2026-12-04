@@ -1803,7 +1803,7 @@ function doAct(act, t){
     }
     case "ledRead": {
       const co = CO(), b = S.books;
-      if (!bridgeLive(co)){ toast("Connect FinCom Bridge and open this company in Tally, or bring in the ledger masters XML under \u201cFrom Tally\u201d."); break; }
+      if (!bridgeLive(co)){ if (!Bridge.leaveSay()) toast("Connect FinCom Bridge and open this company in Tally, or bring in the ledger masters XML under \u201cFrom Tally\u201d."); break; }
       b.busy = "Reading the ledgers from Tally\u2026"; render();
       Bridge.call("/ledgers?company=" + encodeURIComponent(Bridge.openFor(co).name) + Bridge.pinQ(), null, 180000).then(async j => {
         const info = {}, groups = {};
@@ -1996,7 +1996,8 @@ function doAct(act, t){
       // round 19, guard (a): the trial tools are an owner's only (staff never see them)
       if (typeof postOwner === "function" && !postOwner()){ toast("Only an owner of the firm runs the reading test."); break; }
       // (review of round 0, H3: the browser not let in to 127.0.0.1 is said as such, before "Open a company")
-      if (typeof FCOwn === "object" && FCOwn.cannotLook && FCOwn.cannotLook()){ S.readTest = {error: Bridge.BLOCKED, blocked: true}; toast(Bridge.BLOCKED); render(); break; }
+      // (review of round 1, L3: not while the bridge answers: Bridge.leaveSay)
+      if (Bridge.leaveSay()){ S.readTest = {error: Bridge.BLOCKED, blocked: true}; render(); break; }
       const co = CO(), o = co && Bridge.openFor(co);
       const name = o ? o.name : (Bridge.st.open[0] && Bridge.st.open[0].name);
       if (!name){ toast("Open a company in Tally first."); break; }

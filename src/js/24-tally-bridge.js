@@ -40,6 +40,10 @@ const Bridge = {
       return v === "denied" || (v === "prompt" && (typeof FCOwn === "object" && FCOwn.pub ? FCOwn.pub() : !/^(localhost|127\.)/.test(location.hostname)));
     } catch (e){ return false; }
   },
+  // review of round 1 (F4, F5): one test (FCOwn.cannotLook) where a press gives up for want of this computer's bridge: the
+  // leave is the cause when this browser holds a bridge's key, knows or kept this login's bridge, or it was refused
+  leaveOff(){ try { const F = window.FCOwn, o = () => F.state(); return !!F && F.cannotLook() && !this.up() && (this.on() || F.LOCALB.perm === "denied" || !!(o().own || o().kept)); } catch (e){ return false; } },
+  leaveSay(){ const v = this.leaveOff(); if (v) toast(this.BLOCKED); return v; },
   async hmac(secret, msg){
     const enc = new TextEncoder(), k = await crypto.subtle.importKey("raw", enc.encode(String(secret)), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
     return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(msg))), x => x.toString(16).padStart(2, "0")).join("");
@@ -410,6 +414,8 @@ const Bridge = {
     cands = proven ? [proven] : cands.slice(0, 1);
     if (!cands.length){
       const any = (this.lastFound || []).length || hit;
+      // (review of round 1, F3: nothing answered because the browser may not reach this computer: that, never "not running")
+      if (!any && await this.cut()) throw {code: "bridge_blocked", message: this.BLOCKED};
       // a 2.4.7 bridge in its window that does not prove the address's secret: the link ran out (older bridges: as before)
       if (auto && [hit].concat(this.lastFound || []).some(b => b && b.pairV === 2)) throw {code: "pair", closed: true, message: "This link from FinCom Bridge has run out (a newer one was opened, or the bridge started again). Right-click the FinCom icon near the clock \u203a Connect FinCom on this computer\u2026 again."};
       throw {code: any ? "pair" : "bridge_down", message: any
@@ -425,7 +431,7 @@ const Bridge = {
       spake = true;
       const st = await PairSpake.start(digits, b.bridgeId + b.port + "|" + b.pairSalt);
       const r1 = await fetch(base + "/pair2?X=" + st.X, {cache: "no-store"}).catch(() => null);
-      if (!r1){ last = {code: "bridge_down", message: "FinCom Bridge stopped answering while connecting. Try again."}; continue; }
+      if (!r1){ last = await this.cut() ? {code: "bridge_blocked", message: this.BLOCKED} : {code: "bridge_down", message: "FinCom Bridge stopped answering while connecting. Try again."}; continue; }
       const j1 = await r1.json().catch(() => null);
       if (r1.status === 403 && j1 && j1.notYours){ last = {code: "pair", message: "That FinCom Bridge is another Windows user's on this computer. Install FinCom Bridge for your own Windows user (the setup, \u201cJust for me\u201d), then connect again."}; continue; }
       if (!j1 || !j1.ok){ last = {code: "pair", spake: true, closed: !!(j1 && j1.closed), message: (j1 && j1.error) || "The bridge would not check the code."}; continue; }
@@ -436,7 +442,7 @@ const Bridge = {
     }
     if (!q) throw last || {code: "pair", spake: true, message: "That is not the code shown by FinCom Bridge on this computer."};
     const r = await fetch(base + "/pair?" + q, {cache: "no-store"}).catch(() => null);
-    if (!r) throw {code: "bridge_down", message: "FinCom Bridge stopped answering while connecting. Try again."};
+    if (!r) throw await this.cut() ? {code: "bridge_blocked", message: this.BLOCKED} : {code: "bridge_down", message: "FinCom Bridge stopped answering while connecting. Try again."};
     const j = await r.json().catch(() => null);
     if (r.status === 403 && j && j.notYours) throw {code: "pair", message: "That FinCom Bridge is another Windows user's on this computer. Install FinCom Bridge for your own Windows user (the setup, \u201cJust for me\u201d), then connect again."};
     if (!j || !j.ok) throw {code: "pair", spake, closed: !!(j && j.closed), message: (j && j.error) || "The bridge would not hand over its key."};

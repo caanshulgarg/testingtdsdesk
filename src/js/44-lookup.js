@@ -181,6 +181,7 @@ const LK = {
       if (S.booksTab === "lookup") render();
       return;
     }
+    if (force && !this.live() && Bridge.leaveSay()) return;   // (next-fix-local-allow, review of round 1, F4)
     if (!force || !this.live() || !this.light()) return;
     this._namesBusy = true;
     try {

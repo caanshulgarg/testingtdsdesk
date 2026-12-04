@@ -27,9 +27,12 @@ export function AllowSteps({ card = false }) {
 }
 // (review of round 0, M2: what does not work until then, plainly; S.allowHow: "Show me how" of a message, src/js/24 BLOCKED)
 export const OPT = "Until you allow this site to reach apps on this computer, a few Tally actions from this browser will not work: removing an entry from Tally, the FVU check, reading ledgers straight from Tally. ";
-export function AllowOpt() {
+// (review of round 1: the browser not asked yet, "prompt": Allow asks it here too (onAllow); the steps by hand once it
+// showed no box (noBox))
+export function AllowOpt({ onAllow, busy = false, noBox = false }) {
   const [open, setOpen] = useState(() => { const v = typeof S === "object" && !!S.allowHow; if (v) S.allowHow = 0; return v; });
   return <div className="tsm-note" data-tsm-allow-opt="">{OPT}
-    <button type="button" className="linkbtn" data-tsm-allow-how="" aria-expanded={open ? "true" : "false"} onClick={() => setOpen(!open)}>{open ? "Hide" : "Show me how"}</button>
-    {open && <AllowSteps />}</div>;
+    {onAllow && <button type="button" className="btn tpt-btn" data-tsm-allow-go="" disabled={busy} onClick={onAllow}>{busy ? "Asking…" : "Allow"}</button>}{onAllow && " "}
+    <button type="button" className="linkbtn" data-tsm-allow-how="" aria-expanded={open || noBox ? "true" : "false"} onClick={() => setOpen(!(open || noBox))}>{open || noBox ? "Hide" : "Show me how"}</button>
+    {(open || noBox) && <AllowSteps />}</div>;
 }

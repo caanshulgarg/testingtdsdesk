@@ -971,6 +971,8 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   // (review of round 0, L2: a bridge kept from before sign-out, the browser not let in: step 1 says it all, one action)
   const kept = !!(cs.now && cs.now.kept);
   if (kept) stop = back = null;
+  // (review of round 1, L2: step 1's Allow is the one action: no Check again beside it)
+  const ask = down && cs.now.hook === "ask";
   if (!ready) { dot = "idle"; title = "Looking for your Tally…"; sub = ""; }
   else if (stop) { dot = "warn"; title = stop.title; sub = stop.todo; }
   // a computer with no bridge of its own (a laptop, a Mac): next-tally-own-status (the owner, 13-Nov-2026): grey, "No
@@ -979,7 +981,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   else if (cs.mode === "laptop") { dot = "idle"; title = NO_TALLY;
     sub = [nOfW(rows.filter((r) => r.kind === "client" && r.c.w === YES).length, "client linked", "clients linked"), lastAny ? "last entry " + lastWords(lastAny) : ""].filter(Boolean).join(" · "); }
   else if (cs.mode === "error" || !login) { dot = "idle"; title = "Tally"; sub = "The state could not be worked out just now."; }
-  else if (down) { dot = "warn"; title = (kept ? "Not confirmed yet: step " : "Not connected yet: step ") + cs.now.n + " of 6"; sub = "Do the step below, then press Check again. Nothing else is needed."; }
+  else if (down) { dot = "warn"; title = (kept ? "Not confirmed yet: step " : "Not connected yet: step ") + cs.now.n + " of 6"; sub = ask ? "Do the step below: press Allow. Nothing else is needed." : "Do the step below, then press Check again. Nothing else is needed."; }
   else { dot = "ok"; title = "Connected to Tally";
     sub = [ok.length === 1 ? "TallyPrime on port " + ok[0].port : ok.length > 1 ? ok.length + " Tallys (ports " + ok.map((t) => t.port).join(", ") + ")" : "TallyPrime",
       nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }
@@ -990,7 +992,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {many && T.tallys.map((t) => <div key={t.port} className="tsm-note" data-tsm-top-tally={t.port}>{"port " + t.port + " · " + t.state + (t.ok ? " · " + nOfW(t.names.length, "company", "companies") : cs.steps[2] && cs.steps[2].state !== "done" ? " · what to do: step 3" : "")}</div>)}
       {!many && off.length > 0 && !down && off.map((t) => <div key={t.port} className="tsm-note" data-tsm-top-tally={t.port}>{"port " + t.port + " · " + t.state}</div>)}
       {/* next-fix-local-allow: the browser may not reach this login's bridge, FinCom's cloud hears it: one optional line */}
-      {ready && far === "blocked" && <AllowOpt />}
+      {ready && far === "blocked" && <AllowOpt key={(o.own || {}).how || ""} onAllow={LOCALB.perm === "prompt" ? () => { askAllow(); render(); setTimeout(render, 1600); } : null} busy={!!LOCALB.busy} noBox={!!LOCALB.noBox} />}
       {ready && far && far !== "blocked" && <div className="tsm-note" data-tsm-bridge-say="far">This browser does not reach FinCom Bridge in this Windows login now. Shown: what that bridge last sent to FinCom’s cloud.</div>}
       {ready && o.unsure && <div className="tsm-note" data-tsm-unsure="">Showing your bridge (not confirmed).</div>}
       {/* next-tally-progress (the owner's Mac): this computer's own check, never holding the page; the rest is the cloud's */}
@@ -1006,7 +1008,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {/* next-tally-simple2: How to connect opens the six steps under this card */}
       {cs.mode === "laptop" && <button type="button" className="linkbtn" data-tsm-steps-link="laptop" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
       {login && !down && <button type="button" className="linkbtn" data-tsm-steps-link="" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
-      <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></span>
+      {!ask && <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}</span>
   </section>;
 }
 // not connected and no client in the table: the short card (the design's "Clients and Tally" under the steps)
