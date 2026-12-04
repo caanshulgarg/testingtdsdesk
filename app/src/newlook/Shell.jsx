@@ -240,6 +240,6 @@ export default function Shell() {
   if (!newLook()) return null;
   return <>
     {S.nlSearch && <Palette />}
-    {S.nlEntry && <Suspense fallback={null}><Entry /></Suspense>}
+    {S.nlEntry && <Suspense fallback={null}><Entry key={S.nlEntry.at || ""} /></Suspense>}
   </>;
 }

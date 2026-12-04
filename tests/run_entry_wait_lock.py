@@ -6,6 +6,9 @@ every other Post said "wait for it to finish", with no Cancel.
 (review 11, finding 6) a + New press refused while another posting waits, then the form closed and Discarded: Cancel that
 posting never posts the discarded entry, and says so in words (sections 4); the form still open but changed: nothing
 posted, said as a changed entry (section 5).
+(review 12, finding 3) a row's own Post and a sales invoice's Try again refused while A's posting waits, then client A
+opened (and B again, the line moved back to review / the invoice put right): Cancel that posting never posts what was
+captured at the press; it goes on only with what is open now for the same client, else says so (sections 6-9).
 Run: cd tests && PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers TDSDESK_SITE=../app/dist-test python3 run_entry_wait_lock.py
 (ENTRYLOCK_PORT=<port> when the default is taken)"""
 import os, json, threading, functools, http.server
@@ -159,6 +162,84 @@ with sync_playwright() as p:
     g.wait_for_timeout(9000); r1 = g.evaluate(JB)
     ok(r1["enqB"] == 0 and any("The entry was changed after Post was pressed, so nothing was posted. Press Post again." in t for t in r1["toasts"]), "nothing posted; 'The entry was changed after Post was pressed…' (%s)" % r1)
     b2.close()
+
+    print("5b. review 12, low 5: a + New entry refused, closed and Discarded, then + New opened again (a new form): said as closed")
+    b2, g, r0 = refused_entry("reopen")
+    g.locator("[data-nl-entry] button[aria-label=Close]").click(); g.wait_for_timeout(800)
+    if g.evaluate("() => { const b = document.getElementById('confirmBox'); return !!(b && getComputedStyle(b).display !== 'none'); }"): g.locator("#confirmBox button", has_text="Discard").click(); g.wait_for_timeout(800)
+    g.evaluate("() => { S.nlEntry = {type: 'Payment', cid: window.__cB, at: Date.now()}; render(); }"); g.wait_for_timeout(1500)
+    ok(g.locator("[data-nl-entry]").count() == 1, "a new + New form is open")
+    ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed")
+    g.wait_for_timeout(9000); r1 = g.evaluate(JB)
+    ok(r1["enqB"] == 0 and any("was closed" in t and "ZZ Bee Traders" in t for t in r1["toasts"]) and not any("was changed" in t for t in r1["toasts"]), "nothing posted; said as the closed entry, never as changed (%s)" % r1)
+    b2.close()
+    # (review 12, finding 3) a row's own Post / a sales Try again refused while A's posting waits: the press never goes on
+    # with what was captured at the press; it goes on only with what is open now, for the same client and statement
+    ST3 = "() => ({enqB: window.__enq.filter(e => e.client === window.__cB).map(e => e.ids), bpost: (window.__bpost || []).length, jobsA: Object.values(window.__rows).filter(r => r.client_id === window.__cid).map(r => r.status), rows: (S.bank && S.bank.cid === window.__cB) ? S.bank.rows.map(r => r.id + ':' + r.state) : null, sales: (S.sales && S.sales.cid === window.__cB) ? S.sales.list.map(v => v.id + ':' + v.status + (v.refused ? ':refused' : '')) : null, busy: PostRun.busy(), toasts: window.__toasts.slice(-6)})"
+    SALESB = r"""async () => { const c = S.companies[window.__cB];
+      const list = [0, 1].map(i => ({id: "v" + i, status: i ? 'ready' : 'review', refused: i ? undefined : {at: new Date().toISOString(), single: false}, postError: i ? '' : 'Tally refused the batch', x: {date: '2026-09-1' + i, number: 'INV-B-' + i, customerName: 'Alpha Buyers', customerGstin: '', taxable: 1000, cgst: 90, sgst: 90, igst: 0, total: 1180, rate: 18}}));
+      await BankDB.set('sales:' + c.id, list); S.tab = 'sales'; await loadSales(c.id);
+      window.__sv = S.sales; window.salesCheckSafe = async () => {}; window.mapInvoice = (v) => v; window.mastersFor = () => [];
+      window.salesVoucherXml = (v) => '<VOUCHER VCHTYPE="Sales">' + v.x.number + '</VOUCHER>';
+      window.__bpost = []; Bridge.post = async (j) => { window.__bpost.push(j); return {results: j.vouchers.map(v => ({id: v.id, ok: true, created: 1, verified: true, company: 'ZZ Bee Traders', vchId: '9'}))}; };
+      render(); return S.sales.list.length; }"""
+    def a_waits(tag):
+        b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768})
+        c3.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
+        g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+        g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+        g.evaluate(STUBS); g.evaluate(SETUP, ["bank", "ZZ Ay Traders", "rw" + tag]); g.wait_for_timeout(400)
+        g.evaluate("() => { Promise.resolve(postBankToTally()).catch(() => {}); }"); g.wait_for_timeout(3500)
+        g.evaluate(OPENB); g.wait_for_timeout(300); g.evaluate("() => { saveBank({rows: true, stmts: true}); }"); g.wait_for_timeout(800)
+        return b3, g
+    def visit(g, back, tab):
+        g.evaluate("async () => { await openCompany(window.__cid); S.tab = 'bank'; render(); }"); g.wait_for_timeout(1500)
+        if back:
+            g.evaluate("async ([t]) => { await openCompany(window.__cB); S.tab = t; if (t === 'sales') await loadSales(window.__cB); render(); }", [tab]); g.wait_for_timeout(2500)
+    print("6. review 12, finding 3: a row's own Post refused; client A opened and B again; the line moved back to review; Cancel that posting")
+    b3, g = a_waits("switch")
+    g.evaluate("() => { window.__acts = null; bankRowAct('post', 's1-0'); }"); g.wait_for_timeout(1200)
+    r0 = g.evaluate(ST3)
+    ok(r0["enqB"] == [] and any("Cancel that posting" in t for t in r0["toasts"]), "the row's Post is refused with Cancel that posting, nothing of B sent (%s)" % r0)
+    g.evaluate("() => { window.__keep = window.__acts; }")
+    visit(g, True, "bank")
+    g.evaluate("() => { bankRowAct('unready', 's1-0'); saveBank({rows: true}); render(); }"); g.wait_for_timeout(800)
+    r1 = g.evaluate(ST3)
+    ok(r1["rows"] and r1["rows"][0] == "s1-0:suggested", "the line is back under review on screen (%s)" % r1["rows"])
+    g.evaluate("() => { window.__acts = window.__keep; }"); ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed")
+    g.wait_for_timeout(10000); r2 = g.evaluate(ST3)
+    ok(r2["jobsA"] == ["cancelled"] and r2["enqB"] == [], "A cancelled; the line moved back to review is never sent (%s)" % r2)
+    ok(any("Nothing to post" in t or "nothing was posted" in t or "Nothing ready" in t for t in r2["toasts"]) and r2["rows"][0] == "s1-0:suggested" and not r2["busy"], "said in plain words, the line stays under review, the lock is free (%s)" % r2)
+    b3.close()
+    print("7. review 12, finding 3 / low 3: the same, but the person stays on client A: nothing of B posted, said for B")
+    b3, g = a_waits("stay")
+    g.evaluate("() => { window.__acts = null; bankRowAct('post', 's1-0'); }"); g.wait_for_timeout(1200)
+    g.evaluate("() => { window.__keep = window.__acts; }"); visit(g, False, "bank")
+    g.evaluate("() => { window.__acts = window.__keep; }"); ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed on client A")
+    g.wait_for_timeout(10000); r2 = g.evaluate(ST3)
+    ok(r2["enqB"] == [] and any("Post was pressed for ZZ Bee Traders, but ZZ Ay Traders is open now, so nothing was posted. Press Post again." in t for t in r2["toasts"]), "nothing of B sent; 'Post was pressed for ZZ Bee Traders, but ZZ Ay Traders is open now…' (%s)" % r2)
+    b3.close()
+    print("8. review 12, finding 3: a sales invoice's Try again refused; client A opened and B again; the invoice put right meanwhile; Cancel that posting")
+    b3, g = a_waits("sales")
+    ok(g.evaluate(SALESB) == 2, "client B's sales list is open")
+    g.evaluate("() => { window.__acts = null; salesPostOneByOne(['v0']); }"); g.wait_for_timeout(1200)
+    r0 = g.evaluate(ST3)
+    ok(r0["bpost"] == 0 and any("Cancel that posting" in t for t in r0["toasts"]), "Try again is refused with Cancel that posting, nothing sent (%s)" % r0)
+    g.evaluate("() => { window.__keep = window.__acts; }"); visit(g, True, "sales")
+    g.evaluate("() => { const v = S.sales.list.find(x => x.id === 'v0'); delete v.refused; v.postError = ''; saveSales(); render(); }"); g.wait_for_timeout(600)
+    g.evaluate("() => { window.__acts = window.__keep; }"); ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed")
+    g.wait_for_timeout(10000); r2 = g.evaluate(ST3)
+    ok(r2["bpost"] == 0 and r2["jobsA"] == ["cancelled"] and any("not waiting to be tried again" in t for t in r2["toasts"]) and not r2["busy"], "nothing sent for the invoice put right, said in words (%s)" % r2)
+    b3.close()
+    print("9. review 12, finding 3: the sales Try again refused, the person stays on client A")
+    b3, g = a_waits("salesstay")
+    g.evaluate(SALESB); g.evaluate("() => { window.__acts = null; salesPostOneByOne(['v0']); }"); g.wait_for_timeout(1200)
+    g.evaluate("() => { window.__keep = window.__acts; }"); visit(g, False, "sales")
+    g.evaluate("() => { window.__acts = window.__keep; }"); ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed on client A")
+    g.wait_for_timeout(10000); r2 = g.evaluate(ST3)
+    ok(r2["bpost"] == 0 and any("Post was pressed for ZZ Bee Traders, but ZZ Ay Traders is open now, so nothing was posted. Press Post again." in t for t in r2["toasts"]), "nothing of B sent, said for B (%s)" % r2)
+    b3.close()
 srv.shutdown()
 if errors: print("page errors:", errors[:5])
 ok(not errors, "no page errors")

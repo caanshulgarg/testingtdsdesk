@@ -72,6 +72,8 @@ export default function Entry() {
   const co = cid ? S.companies[cid] : null, L = useLedgers(co);
   const [f, setF] = useState({ date: today(), narr: "", a: "", b: "", amt: "", rows: [{ ledger: "", dr: "", cr: "" }, { ledger: "", dr: "", cr: "" }] });
   const [draft, setDraft] = useState(null), [busy, setBusy] = useState(""), [, tick] = useState(0), box = useRef(null), live = useRef(null), inst = useRef("");
+  // (review 12, low 5) a press made in one form and going on in another (+ New closed, then opened again): the first one
+  // was closed, said so (pressPost's gone: the form open now is not the one pressed)
   // (review 11, finding 6) this form's own identity, part of what a press was made for (at): a press refused while another
   // posting waited never goes on into a closed, discarded or re-opened form; closed, its press and its question go with it
   if (!inst.current) inst.current = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -184,7 +186,7 @@ export default function Entry() {
             <button type="button" className="btn small" onClick={close}>Close</button></>
           : <><button type="button" className="btn small" data-nle-xml="" disabled={!co || probs.length > 0 || !!busy} onClick={download}>{busy === "xml" ? "Making the file…" : "Download Tally file"}</button>
             <button type="button" className="btn small primary" data-nle-post="" disabled={!co || probs.length > 0 || !gate.ok || !!busy || (draft && draft.state === "posting")} title={gate.ok ? "Ctrl+Enter" : gate.why}
-              onClick={() => pressPost({ co, where: "entry", company: true, at: () => (live.current ? live.current.at : ""), gone: () => !live.current, run: () => (live.current ? live.current.post() : null) })}>{busy === "post" || (draft && draft.state === "posting") ? (draft && draft.progress) || "Posting…" : failed ? "Post again" : "Post to Tally"}</button></>}
+              onClick={() => { const pi = inst.current + "|"; return pressPost({ co, where: "entry", company: true, at: () => (live.current ? live.current.at : ""), gone: () => !live.current || !live.current.at.startsWith(pi), run: () => (live.current ? live.current.post() : null) }); }}>{busy === "post" || (draft && draft.state === "posting") ? (draft && draft.progress) || "Posting…" : failed ? "Post again" : "Post to Tally"}</button></>}
       </footer>
       <datalist id="nle-all">{(L.list || []).slice(0, 3000).map((l) => <option key={l.name} value={l.name}>{l.group}</option>)}</datalist>
       <datalist id="nle-bank">{(L.list || []).filter((l) => BANKISH.test(l.group || "") || /^cash$/i.test(l.name)).map((l) => <option key={l.name} value={l.name}>{l.group}</option>)}</datalist>

@@ -219,11 +219,23 @@ const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pres
   },
   // ctx: {cid, b, sales, what}; gen: the run as a generator (yield where it waits)
   run(ctx, gen){
-    if (!this.cur && this.busy()) return Promise.resolve(this.refuse(() => this.run(ctx, gen)));
+    if (!this.cur && this.busy()) return Promise.resolve(this.refuse(() => { const c = this.fresh(ctx); return c ? this.run(c, gen) : {moved: true}; }));
     this.handed = false; this.active++;
     if (!this.cur){ this.now = ctx; this.starts++; }
     const end = (x) => { if (!--this.active) this.now = null; return x; };
     return this.with(ctx, gen).then(end, (e) => { end(); throw e; });
+  },
+  // (review 12, finding 3) a refused run going on later (Cancel that posting) goes on with what is open NOW, never with the
+  // bank data or sales list captured at the press (a line moved back to review meanwhile was posted): the same client, its
+  // statement and its sales list open; else said, and nothing is posted (+ New's run, bound to its form, is checked by its press)
+  fresh(ctx){
+    const nm = id => (S.companies[id] || {}).name || "another client", b = S.bank, s = S.sales;
+    const same = (!("b" in ctx || "sales" in ctx) || S.coId === ctx.cid) && (!ctx.b || (b && b.cid === ctx.cid && b.cur === ctx.b.cur)) && (!ctx.sales || (s && s.cid === ctx.cid));
+    if (!same){ toast("Post was pressed for " + nm(ctx.cid) + ", but " + (S.coId && S.coId !== ctx.cid ? nm(S.coId) : "something else") + " is open now, so nothing was posted. Press Post again."); return null; }
+    const c = Object.assign({}, ctx);
+    if ("b" in ctx) c.b = b && b.cid === ctx.cid ? b : null;
+    if ("sales" in ctx) c.sales = s;
+    return c;
   },
   // a part of a run that waits (a generator function), kept on the run's client to its end; called outside a run, kept on
   // what was open at the call (review 4)
