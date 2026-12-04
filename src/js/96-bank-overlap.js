@@ -306,8 +306,8 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
 function bankClaudeOk(p){
   if (!p || !p.rows || !p.rows.length) return false;
   const meta = Object.assign({}, p.meta), printed = meta.opening != null && meta.closing != null, chk = checkBalances(p.rows.map(r => Object.assign({}, r)), meta);
-  // (an opening or closing Claude saw printed that the lines do not reach: checkBalances keeps it as printedOpening/Closing)
-  return p.rows.length - chk.bad * 3 > 0 && !(printed && !p.cut && (chk.summaryOk === false || meta.printedOpening !== undefined || meta.printedClosing !== undefined));
+  // (an opening or closing Claude saw printed that the lines do not reach stays the statement's: summaryOk false)
+  return p.rows.length - chk.bad * 3 > 0 && !(printed && !p.cut && chk.summaryOk === false);
 }
 // a page of a statement: dated lines, (nearly) every one with its running balance; an account number is not enough
 function bankClaudeLooks(rows){ return rows.length > 0 && rows.filter(r => r.balance != null).length >= Math.ceil(rows.length * 0.8); }
