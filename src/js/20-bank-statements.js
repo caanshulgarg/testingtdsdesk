@@ -214,7 +214,9 @@ function bankAmount(v){
   // (a minus as U+2212 or a dash, as PDF-to-Excel copies write it; 1.234,50 is no Indian figure, never read as 1.2345:
   // next-fix-audit-imports)
   if (/\.\d{3},\d{1,2}$/.test(String(v).trim())) return null;
-  let s = String(v).replace(/[₹,\s]/g, "").replace(/^(rs\.?|inr)/i, "").replace(/^[\u2212\u2013\u2014](?=\d)/, "-");
+  // a leading plus (a deposit, as some statements print it: "+12,000.00") only on an amount with paise, never on a phone
+  // number or a reference ("+91 98...")
+  let s = String(v).replace(/[₹,\s]/g, "").replace(/^(rs\.?|inr)/i, "").replace(/^[\u2212\u2013\u2014](?=\d)/, "-").replace(/^\+(?=\d+\.\d{1,2}$)/, "");
   if (!s || /^[-–—]+$/.test(s)) return null;
   let neg = false;
   if (/^\(.*\)$/.test(s)){ neg = true; s = s.slice(1, -1); }
@@ -327,7 +329,8 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     if (cols.amount !== undefined){
       const a = bankAmount(g("amount")), t = cellText(g("drcr")).toUpperCase();
       if (a !== null){
-        dirSure = a < 0 || /^[DC]|DR|CR|DEBIT|CREDIT|WITHDRAW|DEPOSIT/.test(t);
+        // a printed sign states the direction: a minus a withdrawal, a plus a deposit
+        dirSure = a < 0 || /^\+/.test(cellText(g("amount"))) || /^[DC]|DR|CR|DEBIT|CREDIT|WITHDRAW|DEPOSIT/.test(t);
         if (/^D|DR|DEBIT|WITHDRAW/.test(t) || (a < 0 && !/CR/.test(t))){ debit = Math.abs(a); credit = null; }
         else { credit = Math.abs(a); debit = null; }
       }
@@ -404,7 +407,7 @@ async function parseSheetStatement(file){
   throw {code: "bank_no_header"};
 }
 /* ---------- PDF with text inside: rebuild the table from word positions ---------- */
-const MONEY_TOKEN = /^-?[\d,]+\.\d{2}(cr|dr|-)?$/i;        // "500.00-": a trailing minus (bankAmount)
+const MONEY_TOKEN = /^[-+]?[\d,]+\.\d{2}(cr|dr|-)?$/i;        // "500.00-": a trailing minus; "+500.00": a deposit (bankAmount)
 const DATE_TOKEN = /^(\d{1,2}[\/\-.](\d{1,2}|[a-z]{3,9})[\/\-.]\d{2,4}|\d{4}-\d{2}-\d{2})$/i;
 // Split a text piece that holds several dates/amounts ("0.00 59,400.00 159,400.00") into positioned tokens
 function splitPiece(it){
@@ -612,7 +615,7 @@ function mergeWrapped(items){
   return out.filter((_, i) => !used.has(i));
 }
 const TIME_TOKEN = /^\d{1,2}:\d{2}(:\d{2})?$|^(am|pm)$/i;
-function fixOcrNumber(s){ return /^[\dOoIlS,.]+$/.test(s) && /\d/.test(s) && /[.,]/.test(s) ? s.replace(/[Oo]/g, "0").replace(/[Il]/g, "1").replace(/S/g, "5") : s; }
+function fixOcrNumber(s){ return /^[+]?[\dOoIlS,.]+$/.test(s) && /\d/.test(s) && /[.,]/.test(s) ? s.replace(/[Oo]/g, "0").replace(/[Il]/g, "1").replace(/S/g, "5") : s; }
 // Heading-free reader: a transaction line has a date on the left and amounts on the right; the balance is the right-most amount.
 function parseByLines(pages){
   const rows = [], meta = [];
@@ -681,13 +684,15 @@ function parseByLines(pages){
       const money = toks.map((t, i) => ({t, i, v: isMoney(t) ? bankAmount(fixOcrNumber(t.s)) : null})).filter(m => m.v !== null);
       if (date && money.length && money[money.length - 1].t.x > minX + (pageW - minX) * 0.6){
         const firstMoney = money[0].i;
-        const narr = toks.filter((t, i) => i > dateEnd && i < firstMoney && !dTok(t.s) && !TIME_TOKEN.test(t.s) && !/^(-|cr|dr)$/i.test(t.s)).map(t => t.s).join(" ");
+        const narr = toks.filter((t, i) => i > dateEnd && i < firstMoney && !dTok(t.s) && !TIME_TOKEN.test(t.s) && !/^([-+]|cr|dr)$/i.test(t.s)).map(t => t.s).join(" ");
         const bal = money[money.length - 1], cd = toks.find((t, i) => i > dateEnd && i < bal.i && /^(cr|dr)$/i.test(t.s));
         const after = toks[bal.i + 1];
         let balance = bal.v;
         if (after && /^dr\.?$/i.test(after.s)) balance = -Math.abs(balance);
         const amts = money.slice(0, -1).filter(m => Math.abs(m.v) > 0);
-        const row = {y: l.y, date, narr, amts, balance, cd: cd ? cd.s.toLowerCase() : "", pi, cont: []};
+        // the amount's printed sign (its own, or a lone "+" or "-" just before it): "+" a deposit, "-" a withdrawal
+        const am = amts[amts.length - 1], sg = am ? (/^\+/.test(am.t.s) || (toks[am.i - 1] && toks[am.i - 1].s === "+") ? "cr" : am.v < 0 || (toks[am.i - 1] && toks[am.i - 1].s === "-") ? "dr" : "") : "";
+        const row = {y: l.y, date, narr, amts, balance, cd: cd ? cd.s.toLowerCase() : "", sg, pi, cont: []};
         row.page = curPage; txLines.push(row); rows.push(row); last = row;
       } else if (!date && !money.length){
         const text = toks.filter(t => !TIME_TOKEN.test(t.s)).map(t => t.s).join(" ");
@@ -715,22 +720,29 @@ function parseByLines(pages){
       if (target) target.cont.push({y: l.y, text: l.contText, page: pi});
     });
   });
-  // direction from the balance movement; unknown rows by the column their amount sits in
+  // a statement printed newest first (the test checkBalances makes) is put in date order before the balance steps, so
+  // each line's balance change is measured against the line truly before it, never the one printed above it (05-Dec-2026:
+  // a Kotak statement's deposits were given the amount of the line above, or left out). Turned round, never sorted: the
+  // lines of one day keep their printed order, reversed, across pages too
+  if (rows.length > 1 && rows[0].date > rows[rows.length - 1].date) rows.reverse();
+  const M = statementMeta(meta), op = M.opening === undefined ? null : M.opening;
+  // direction from the balance movement; then the amount's printed sign (a statement that prints its deposits with a
+  // "+" prints its withdrawals plain); unknown rows by the column their amount sits in
   const out = [];
   rows.forEach(r => { r.cont.sort((a, b) => a.page - b.page || b.y - a.y); });
-  let prevBal = null;
-  const drEdges = [], crEdges = [];
+  let prevBal = op;
+  const drEdges = [], crEdges = [], plus = rows.some(r => r.sg === "cr");
   rows.forEach(r => {
     const amt = r.amts.length ? Math.abs(r.amts[r.amts.length - 1].v) : 0;
     let dir = "";
     if (prevBal !== null && amt && r.balance !== null && r.balance !== undefined){
       // banks often print an overdrawn balance without its minus sign
       for (const bal of [r.balance, -r.balance]){
-        if (Math.abs(r2(prevBal - amt) - bal) <= 0.011){ dir = "dr"; r.balance = bal; break; }
-        if (Math.abs(r2(prevBal + amt) - bal) <= 0.011){ dir = "cr"; r.balance = bal; break; }
+        if (r.sg !== "cr" && Math.abs(r2(prevBal - amt) - bal) <= 0.011){ dir = "dr"; r.balance = bal; break; }
+        if (r.sg !== "dr" && Math.abs(r2(prevBal + amt) - bal) <= 0.011){ dir = "cr"; r.balance = bal; break; }
       }
     }
-    if (!dir) dir = r.cd;
+    if (!dir) dir = r.sg || (plus && amt ? "dr" : "") || r.cd;
     r.dir = dir; r.amt = amt;
     if (dir && r.amts.length){ const e = r.amts[r.amts.length - 1].t; (dir === "dr" ? drEdges : crEdges).push(e.x + e.w); }
     prevBal = r.balance;
@@ -746,20 +758,21 @@ function parseByLines(pages){
     const up = c => c.page === r.pi && c.y > r.y + 2, narr = r.cont.filter(up).map(c => c.text).concat(r.narr, r.cont.filter(c => !up(c)).map(c => c.text)).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
     out.push({date: r.date, valueDate: "", narr, ref: "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt});
   });
-  // a missing amount may be filled from the balance change; a printed amount is never replaced
-  for (let i = 1; i < out.length; i++){
-    const r = out[i], prev = out[i - 1].balance, amt = r.debit || r.credit;
-    const fits = amt && (Math.abs(r2(prev - r.debit + r.credit) - r.balance) <= 0.011);
-    if (fits) continue;
-    const next = out[i + 1];
-    const nextOk = !next || (next.debit || next.credit) && Math.abs(r2(r.balance - next.debit + next.credit) - next.balance) <= 0.011 || (!next.debit && !next.credit);
-    const diff = r2(r.balance - prev);
-    if (!amt && diff && nextOk){ r.debit = diff < 0 ? -diff : 0; r.credit = diff > 0 ? diff : 0; r.repaired = true; continue; }
+  // a missing amount is filled from the balance change (in date order, from the line before, or the opening for the
+  // first); a printed amount is never replaced
+  for (let i = 0; i < out.length; i++){
+    const r = out[i], prev = i ? out[i - 1].balance : op, amt = r.debit || r.credit;
+    if (prev === null || prev === undefined || r.balance === null || r.balance === undefined) continue;
     // the printed amount disagrees with the balances: keep it, and make someone look
-    if (amt) r.balWarn = true;
+    if (amt){ if (Math.abs(r2(prev - r.debit + r.credit) - r.balance) > 0.011) r.balWarn = true; continue; }
+    const diff = r2(r.balance - prev);
+    if (diff){ r.debit = diff < 0 ? -diff : 0; r.credit = diff > 0 ? diff : 0; r.repaired = true; }
   }
-  const kept = out.filter(r => r.debit || r.credit);
-  return {rows: kept, meta: statementMeta(meta)};
+  // a dated line with its balance is never left out: one whose amount cannot be worked out (the first, with no opening
+  // printed) is kept and held for a person (noAmt, checkBalances). Not a line: one that moves nothing (a balance printed
+  // between lines), nor the first when it is the opening or brought-forward balance printed as a line
+  const kept = out.filter((r, i) => r.debit || r.credit || (!i && op === null && !/opening|brought|b\s*\/\s*[fd]\b|forward|carried|c\s*\/\s*[fd]\b/i.test(r.narr)));
+  return {rows: kept, meta: M};
 }
 // Excel/CSV without recognisable headings: each cell becomes a positioned piece
 function sheetAsPages(grid){

@@ -638,6 +638,9 @@ run_bank_icici_detailed.py            120  TDSDESK_SITE=../app/dist-test
 run_tally_split_choice.py             180  TDSDESK_SITE=../app/dist-test
 run_bank_dec_heal.py                  120  TDSDESK_SITE=../app/dist-test
 run_bank_deleted_reupload.py          150  TDSDESK_SITE=../app/dist-test
+# next-fix-bank-plus (05-Dec-2026): a PDF without headings printed newest first, its deposits with a "+": every line read, the
+# old reading repaired by Read those pages again (made-up statement)
+run_bank_plus_newest.py               180  TDSDESK_SITE=../app/dist-test
 # next-tally-simple (02-Nov-2026): the simple Tally page (the guided box, the strip, the one table, filters, no computer names,
 # For support) and migration 138 (opening balances: same / differ / do not balance; Use Tally's, Keep FinCom's)
 run_tally_simple.py                   420  TDSDESK_SITE=../app/dist-test

@@ -66,6 +66,8 @@ function checkBalances(rows, meta){
     // amount (never "nothing before, so it fits": the next line is checked all the same); a sheet's empty cell, as before
     if (i){ const q = rows[i - 1]; carry = has(q.balance) ? q.balance : q.needBal && has(carry) ? r2(carry - q.debit + q.credit) : null; }
     r.balOk = null; if (r.gap) delete r.gap;
+    // a line read with its date and balance but no amount that could be worked out (parseByLines): held for a person
+    if (r.noAmt && !r.debit && !r.credit){ hold(r); continue; }
     // a line Claude read without its balance is held, never left unchecked (next-bank-none-left)
     if (!has(r.balance)){ if (r.needBal) hold(r); continue; }
     // after a line Claude read without its balance: never "nothing known, so it fits", never turned round to fit that
@@ -75,7 +77,8 @@ function checkBalances(rows, meta){
     known++;
     if (fits(prev, r, r.balance)){ r.balOk = true; delete r.amtOk; continue; }
     if (after || r.amtOk){ hold(r); continue; }
-    if (!r.dirSure && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; delete r.amtOk; continue; }
+    // (never a line already in Tally: it is held, never changed silently)
+    if (!r.dirSure && r.state !== "sent" && r.state !== "intally" && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; delete r.amtOk; continue; }
     // a line read from a sheet's own cell (parseSheetStatement: r.cell) whose direction its columns state cannot have been
     // misread: lines of the bank's statement were left out of this file before it (a copy the user filtered). It is not
     // held: its balance is simply not checked (30-Nov-2026: a filtered HDFC sheet was refused whole)
