@@ -1,5 +1,5 @@
 // The computers that send Tally's books, named without their names (the owner's standing rule: no computer's name and no
-// other person's Windows login on any page but Help & support). The labels and the ONE numbering are src/js/49's PcName
+// other person's Windows login on any page but Help & support). The labels and the ONE numbering are app/src/lib/pcName.js's PcName
 // (there from the page's first line): every computer key the firm ever made, removed ones too, by when it was made
 // (created_at, then its id), so a number never moves. Here, for the React parts:
 //   This computer      only a bridge FOUND on this machine: this browser's paired bridge proven a moment ago
@@ -7,12 +7,12 @@
 //   Your Tally computer  this person's own bridge known otherwise (linked, remembered, paired but not answering)
 //   Computer N         the others
 // scrubPc / scrubAll: the cloud's own sentences (migration 221's "Start FinCom Bridge on <computer>.") as a page shows them
-// (src/js/49 pcScrub: full logins, a login in a Users path, a computer's name as a whole word; never anyone's name).
+// (lib/pcName.js PcName.scrub: full logins, a login in a Users path, a computer's name as a whole word; never anyone's name).
 import { ownBridge } from "./ownBridge.js";
 
 /* global PcName, pcScrub */
 const core = () => (typeof PcName === "object" ? PcName.get() : null);
-// device id -> its computer's number (1, 2, 3 …), the one numbering (src/js/49 PcName: by computer, never moving)
+// device id -> its computer's number (1, 2, 3 …), the one numbering (lib/pcName.js PcName: by computer, never moving)
 export function pcNumbers() { const m = core(); return m ? new Map([...m.pc].map(([id, g]) => [id, g.n])) : new Map(); }
 // the computer key this browser's bridge is on, when it was found here; "" otherwise
 export function hereDev() {

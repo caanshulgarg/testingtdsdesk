@@ -15,6 +15,7 @@ import { TurnOn, bookSum, summary, askYear, fyLabel, partWords, pullWords } from
 import { press, busyOf, lockOf, Said, useSaid, errWords } from "./TallyBtn.jsx";
 import { pcCtx, pcWord } from "../lib/pcLabels.js";
 import PcLabel from "./PcLabel.jsx";
+import PcText from "./PcText.jsx";
 
 const isOwner = () => !!(typeof S === "object" && S.account && S.account.me && S.account.me.role === "owner");
 const mayWrite = () => (typeof S === "object" && S.account && S.account.me ? ["owner", "staff"].includes(S.account.me.role) : true);
@@ -99,7 +100,7 @@ export function TellLine({ cid, company = "", where = "row" }) {
   if (!ls.length && !e) return null;
   const Box = where === "tco" ? "div" : "span";
   return <Box className={where === "tco" ? "tco-under note tpt-tell" : "tpt-tell"} data-tell-of={cid} data-tell-where={where}>
-    {ls.map((x) => <span key={x.what} className="tpt-why tpt-tell-line" data-tell-line={x.code} data-tell-what={x.what}>{x.words}{x.fix && <>{" "}<TellFix fix={x.fix} cid={cid} b={b} /></>}</span>)}
+    {ls.map((x) => <span key={x.what} className="tpt-why tpt-tell-line" data-tell-line={x.code} data-tell-what={x.what}><PcText text={x.words} />{x.fix && <>{" "}<TellFix fix={x.fix} cid={cid} b={b} /></>}</span>)}
     {e && <span className="tpt-why tpt-tell-line" data-tell-line="earlier" data-tell-what="earlier">{e.words}{" "}<TellFix fix={e.fix || "add_year"} cid={cid} b={b} /></span>}
   </Box>;
 }
@@ -123,10 +124,10 @@ export function TellPc({ d, ctx }) {
   const c = ctx || pcCtx();
   return <li data-tell-pc={d.device} data-tell-pc-code={d.code} data-tell-pc-mine={d.mine ? "" : undefined}>
     <span className="tpt-tell-pcname"><PcLabel id={d.device}>{pcWord(d.device, c)}</PcLabel></span>{d.mine && <> <span className="tag ok">you</span></>}{": "}
-    <span data-tell-pc-words="">{pcTell(d)}</span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</li>;
+    <span data-tell-pc-words=""><PcText text={pcTell(d)} /></span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</li>;
 }
 export function TellPcWords({ id }) {
   if (!view()) return null;
   const d = computers().find((x) => x.device === id);
-  return d && d.words ? <span data-tell-pc={d.device} data-tell-pc-code={d.code}><span data-tell-pc-words="">{pcTell(d)}</span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</span> : null;
+  return d && d.words ? <span data-tell-pc={d.device} data-tell-pc-code={d.code}><span data-tell-pc-words=""><PcText text={pcTell(d)} /></span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</span> : null;
 }

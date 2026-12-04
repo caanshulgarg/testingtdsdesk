@@ -831,7 +831,7 @@ function needsItems() {
   if (allStopped) items.push(<li key="all" data-need="stopped-all" data-stopped-all="">
     <span>{"Reading stopped on all computers" + (stopAll && stopAll.stopped_by ? " by " + who(stopAll.stopped_by) : "") + ": " + ((stopAll && stopAll.reason) || "no reason given")}</span>
     {owner ? <button className="btn small primary" data-read-resume-all="" onClick={() => TCloud.readResume(null)}>Resume</button> : <span className="note">An owner of the firm can resume it.</span>}</li>);
-  (p.devices || []).filter((d) => !d.revoked && d.info && d.info.idRefused && globalThis.FCOwn && FCOwn.sees(d.id)).forEach((d) => items.push(<li key={"refused-" + d.id} data-need="refused" data-id-refused={d.id}><span>{"A computer’s key: " + pcRefused(d.info.idRefused.bridge)}</span></li>));
+  (p.devices || []).filter((d) => !d.revoked && d.info && d.info.idRefused && globalThis.FCOwn && FCOwn.sees(d.id)).forEach((d) => items.push(<li key={"refused-" + d.id} data-need="refused" data-id-refused={d.id}><span>{"A computer’s key: " + pcRefused(d.info.idRefused.bridge, d.info.idRefused.owner || d.info.idRefused.owner_device_id, d.id)}</span></li>));
   return items;
 }
 function NeedsYou({ sources = null }) {

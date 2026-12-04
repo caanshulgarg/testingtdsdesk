@@ -721,7 +721,7 @@ const SORTS = [["need", "Needs attention first"], ["open", "Open in Tally first"
 const NO_F = { chip: "all", fma: [], fen: [], flast: "any", fopen: "any", fpc: [] };
 const VIEWS = [["all", "All clients", {}], ["need", "Needs attention", { chip: "need" }], ["books", "Bringing books", { fen: ["going"] }], ["upload", "Tally did not send", { fen: ["upload"] }]];
 const arr = (v) => (Array.isArray(v) ? v : []);
-const fOf = (ui) => ({ chip: ui.chip || "all", fma: arr(ui.fma), fen: arr(ui.fen), flast: ui.flast || "any", fopen: ui.fopen || "any", fpc: [...new Set(arr(ui.fpc).flatMap(fpcIds))], sort: ui.sort || "need", dir: ui.dir === -1 ? -1 : 1 });
+const fOf = (ui) => ({ chip: ui.chip || "all", fma: arr(ui.fma), fen: arr(ui.fen), flast: ui.flast || "any", fopen: ui.fopen || "any", fpc: [...new Set(arr(ui.fpc).flatMap(fpcIds).map(pcRep))], sort: ui.sort || "need", dir: ui.dir === -1 ? -1 : 1 });
 const viewSig = (f) => JSON.stringify([f.chip || "all", [...arr(f.fma)].sort(), [...arr(f.fen)].sort(), f.flast || "any", f.fopen || "any", [...arr(f.fpc)].sort(), f.sort || "need", f.dir === -1 ? -1 : 1]);
 // "open" | "away" | "" (not linked): the In Tally column, its chips "Open in Tally now" / "Not open in Tally", the filter,
 // their counts and the sort
@@ -747,6 +747,9 @@ const fpcIds = (y) => { let ds = []; try { ds = tallyDevs(); } catch (e) { ds = 
 if (typeof window === "object") window.FCTsmViews = { fpcIds };   // (the tests ask it: tests/run_no_names.py)
 // the Tally computer filter (next-fix-no-names): a computer key by its id, shown by its label ("Computer 2", "This computer"),
 // never its name or a Windows login
+// one option a computer (next-fix-no-names, the review's M3): each key stands for its label's first key, so two logins'
+// keys of one computer are one option, and a view keeping either matches both (src: app/src/lib/pcName.js PcName.rep)
+const pcRep = (id) => (id && typeof PcName === "object" && PcName.rep ? PcName.rep(id) : id);
 const pcWordOf = (id, devs) => { const d = devs.get(id); if (!d) return ""; const w = typeof tallyPcLabel === "function" ? tallyPcLabel(d) : "the Tally computer"; return w.charAt(0).toUpperCase() + w.slice(1); };
 // the companies FinCom keeps (tally_companies, as coRows reads them) by name, worked out once while they stay the same
 let CO_BY = { a: null, b: null, n: -1, m: new Map() };
@@ -782,7 +785,7 @@ function tagsOf(r, i, seen, devs, now, by) {
   const l = !lm ? ["never"] : now - lm < 7 * 86400e3 ? (ISTD(lm) === ISTD(now) ? ["today", "week"] : ["week"]) : ["older"];
   let days = e && es === "behind" ? (typeof e.days === "number" ? e.days : parseInt(e.sub, 10) || 0) : 0;
   if (!days && r.act && r.act.kind === "bring") { try { days = daysOf(r.act.need).length; } catch (x) { days = 0; } }
-  return { r, i, s, m: m ? (m.st === "waiting" ? (m.idle ? "none" : "reading") : m.st) : "", e: en, l, io, pc: pcOfRow(r, devs, by), days, lm, nm: String(r.client || shown(r.company)).toLowerCase() };
+  return { r, i, s, m: m ? (m.st === "waiting" ? (m.idle ? "none" : "reading") : m.st) : "", e: en, l, io, pc: pcRep(pcOfRow(r, devs, by)), days, lm, nm: String(r.client || shown(r.company)).toLowerCase() };
 }
 // a row kept by the filters; skip: the one group its own counts leave out
 function keeps(t, f, skip) {

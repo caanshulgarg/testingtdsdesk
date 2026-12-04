@@ -148,9 +148,9 @@ const Rec = {
   // the lines received or held more than 2 minutes ago, each with why it waits: the PC offline, Tally closed there, or
   // the cloud's own words (held_why)
   waiting(){
-    const now = Date.now();
+    const now = Date.now(), c = PcName.get().cache;
     return this.sorted().filter(r => (r.state === "received" || r.state === "held" || r.state === "fetching") && r.received_at && now - Date.parse(r.received_at) > 120000).map(r => {
-      const d = this.devOf(r.device_id), x = this.rowWords(r, d), pc = x.pc;
+      const d = this.devOf(r.device_id), x = this.rowWords(r, d, c), pc = x.pc;
       let why = x.why;
       if (!why && d){ const ds = devState(d, now); why = ds.bridge === "offline" || ds.bridge === "none" ? pcCap(pc) + " is offline" : ds.tally === "closed" ? "Tally not open on " + pc : ""; }
       else if (d && r.state === "received"){ const ds = devState(d, now); if (ds.bridge === "offline" || ds.bridge === "none") why = pcCap(pc) + " is offline"; else if (ds.tally === "closed") why = "Tally not open on " + pc; }
@@ -198,14 +198,14 @@ const Rec = {
   },
   // {needs: [{key, kind, cid, company, day (yyyy-mm-dd), lines, text}], fetching: [{r, why}]}
   flow(){
-    const needs = new Map(), fetching = [];
+    const needs = new Map(), fetching = [], c = PcName.get().cache;
     this.waiting().forEach(w => {
       const r = w.r, kind = this.needKind(r);
       if (!kind){ fetching.push(w); return; }
       const company = r.company || (((S.companies || {})[r.client_id] || {}).name) || "a company";
       const day = /^\d{4}-\d{2}-\d{2}/.test(String(r.vch_date || "")) ? String(r.vch_date).slice(0, 10) : istDay(r.received_at) || "";
-      const dev = this.devOf(r.device_id), pc = this.rowWords(r, dev).pc;
-      const key = kind + "|" + company + "|" + (kind === "readstop" ? pc : kind === "masters" || kind === "baseline" ? "" : day) + (kind === "other" ? "|" + String(r.held_why || "") : "");
+      const dev = this.devOf(r.device_id), pc = this.rowWords(r, dev, c).pc;
+      const key = kind + "|" + company + "|" + (kind === "readstop" ? pc : kind === "masters" || kind === "baseline" ? "" : day) + (kind === "other" ? "|" + (globalThis.pcHash || String)(r.held_why || "") : "");
       if (!needs.has(key)) needs.set(key, {key, kind, cid: r.client_id || "", company, day: kind === "readstop" || kind === "masters" || kind === "baseline" ? "" : day, pc, deviceId: r.device_id || "", lines: []});
       needs.get(key).lines.push(r);
     });
@@ -448,8 +448,8 @@ const Rec = {
   // a line's computer and reason as shown (its label, the reason's names said as labels), kept with the line while the
   // computers stay the same (next-fix-no-names: thousands of held lines, every drawing)
   rowMemo: new WeakMap(),
-  rowWords(r, d){
-    const c = PcName.get().cache, h = this.rowMemo.get(r);
+  rowWords(r, d, c = PcName.get().cache){
+    const h = this.rowMemo.get(r);
     if (h && h.c === c && h.d === d && h.w === r.held_why) return h;
     const x = {c, d, w: r.held_why, pc: this.pcOf(d, r.pc), why: pcScrub(r.held_why || "")}; this.rowMemo.set(r, x); return x;
   },

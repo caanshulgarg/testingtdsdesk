@@ -226,7 +226,10 @@ with sync_playwright() as p:
                   "info": {"idRefused": {"bridge": BA, "words": W, "at": "ago:0.2"}}})
     BAL = [{"id": 7, "bridge_id": BA, "device_id": "d0000000-0000-4000-8000-0000000000a9", "tried_computer": "NW144", "tried_user": "durgesh", "words": W, "at": "ago:0.2", "last_at": "ago:0.2", "read_at": None}]
     tally_page([], [], "owner", OWNER, BAL, devs2)
-    ok("cannot use bridge" in txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]') and "durgesh" not in txt('#app [data-id-refused]') and "NW144" not in txt('#app [data-id-refused]'), "4. the refused computer key's own line says FinCom's words, made again with the owning key's label (next-fix-no-names) (%s)" % txt('#app [data-id-refused]')[:160])
+    # (exact words: FinCom's sentence made again from the owning key, its login's number and where it is; the key that tried is
+    # on the same computer as anshul's)
+    ok(txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]') == "A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login 2 on the same computer. Ask the firm\u2019s owner." % BA,
+       "4. the refused computer key's own line says FinCom's words, made again with the owning key's login and computer (next-fix-no-names) (%s)" % txt('#app [data-id-refused]')[:160])
     pg.click('#app [data-computer="%s"] [data-release-identity="%s"]' % (DA, BA)); pg.wait_for_timeout(300)
     pg.fill("#releaseWhy", "durgesh copied the settings"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
     c = [x for x in E("window.__calls") if x[0] == "tally_bridge_reset"]

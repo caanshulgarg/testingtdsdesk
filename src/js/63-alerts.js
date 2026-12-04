@@ -258,10 +258,11 @@ const AlertHub = {
         const tp = TCloud.pane || {};
         // (next-tally-table: never from a hidden tab, as every read of the page; tests/run_tally_poll.py)
         if ((!tp.bridgeAlertsAt || Date.now() - tp.bridgeAlertsAt > 300000) && pollOk()){ tp.bridgeAlertsAt = Date.now(); TCloud.loadBridgeAlerts().then(() => render()).catch(() => {}); }
+        const pg = PcName.get().pc, one = x => !!pg.get(x.owner_device_id) && pg.get(x.owner_device_id) === pg.get(x.device_id);
         (tp.bridgeAlerts || []).filter(x => !x.read_at).forEach(x => out.push({key: "bridgeid:" + x.id, fp: AlertClear.fp(["bridgeid:" + x.id]), sev: "bad", cid: "", selfClear: false, at: x.last_at || x.at,
-          text: "A FinCom Bridge on " + (x.tried_user ? "another login" : "another computer") + " tried to use bridge " + x.bridge_id + ", which belongs to another computer; FinCom refused it.",
+          text: "A FinCom Bridge on " + (x.tried_user ? "another login" : "another computer") + " tried to use bridge " + x.bridge_id + ", which belongs to " + (one(x) ? "another login on the same computer" : "another computer") + "; FinCom refused it.",
           fix: "Ask that Windows user to install FinCom Bridge again (it makes an id of its own), or release this bridge's identity on the Tally page.",
-          details: pcRefused(x.bridge_id, x.owner_device_id), act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
+          details: pcRefused(x.bridge_id, x.owner_device_id, x.device_id), act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
       }
       // ---- many ledgers missing from one read of Tally (migration 131, 30-Oct-2026): nothing is marked until the owner
       // or staff answers (Confirm / Keep: app/src/parts/LedgerDrop.jsx). Asked: "bad", no Clear (never hidden quietly);

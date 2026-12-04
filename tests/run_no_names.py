@@ -57,7 +57,7 @@ LATEST = {"setup": {"version": "2.5.22", "url": "https://x/assets/bridge-go/FinC
 # the page's watcher, from its first line: every text, attribute and toast that names one of the computers or logins,
 # with where it was (inside Help & support or not) and the page's address then; and every file handed over to save
 WATCH = r"""(() => {
-  const RE0 = new RegExp('""" + NAME_RE + r"""', 'i'), RE2 = new RegExp('""" + NAME_RE2 + r"""'), RE = {test: (t) => RE0.test(t) || RE2.test(t), source: RE0.source + '|' + RE2.source}, ATTRS = ['title', 'aria-label', 'placeholder', 'value', 'alt', 'data-tip'];
+  const RE0 = new RegExp('""" + NAME_RE + r"""', 'i'), RE2 = new RegExp('""" + NAME_RE2 + r"""'), RE = {test: (t) => RE0.test(t) || RE2.test(t), source: RE0.source + '|' + RE2.source}, ATTRS = ['title', 'aria-label', 'placeholder', 'value', 'alt', 'data-tip'], ATT = (a) => /^(data-|aria-)/.test(a) || /^(title|alt|placeholder|value|href|id|src|name|for)$/.test(a);
   const OK = '[data-for-support], #diagBox, [data-pc-map], [data-pc-who]';
   window.__names = []; window.__namesOn = true;
   const where = () => { try { return location.hash + ' | ' + (typeof S === 'object' && S ? [S.view, S.tab, S.booksTab, S.homeTab, S.tallyTab].join('/') : ''); } catch (e) { return location.hash; } };
@@ -69,18 +69,18 @@ WATCH = r"""(() => {
     if (n.nodeType === 3) { put(n, n.nodeValue, 'text'); return; }
     if (n.nodeType !== 1) return;
     if (n.tagName === 'SCRIPT' || n.tagName === 'STYLE') return;
-    ATTRS.forEach((a) => { if (n.hasAttribute && n.hasAttribute(a)) put(n, n.getAttribute(a), a); });
+    if (n.attributes) for (const a of n.attributes) if (ATT(a.name)) put(n, a.value, a.name);
     if ((n.tagName === 'INPUT' || n.tagName === 'TEXTAREA') && n.value) put(n, n.value, 'value');
     if (n.tagName === 'OPTION') put(n, n.textContent, 'option');
     const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-    let x; while ((x = w.nextNode())) { if (x.nodeType === 3) put(x, x.nodeValue, 'text'); else { ATTRS.forEach((a) => { if (x.hasAttribute(a)) put(x, x.getAttribute(a), a); }); if ((x.tagName === 'INPUT' || x.tagName === 'TEXTAREA') && x.value) put(x, x.value, 'value'); } }
+    let x; while ((x = w.nextNode())) { if (x.nodeType === 3) put(x, x.nodeValue, 'text'); else { for (const a of x.attributes) if (ATT(a.name)) put(x, a.value, a.name); if ((x.tagName === 'INPUT' || x.tagName === 'TEXTAREA') && x.value) put(x, x.value, 'value'); } }
   };
   const mo = new MutationObserver((ms) => ms.forEach((m) => {
     if (m.type === 'childList') m.addedNodes.forEach(scan);
     else if (m.type === 'characterData') put(m.target, m.target.nodeValue, 'text');
-    else if (m.type === 'attributes') put(m.target, m.target.getAttribute(m.attributeName), m.attributeName);
+    else if (m.type === 'attributes' && ATT(m.attributeName)) put(m.target, m.target.getAttribute(m.attributeName), m.attributeName);
   }));
-  const go = () => { if (!document.documentElement) return setTimeout(go, 5); mo.observe(document.documentElement, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS}); };
+  const go = () => { if (!document.documentElement) return setTimeout(go, 5); mo.observe(document.documentElement, {childList: true, subtree: true, characterData: true, attributes: true}); };
   go();
   // a value typed into a box by the page itself (a textarea's value is not an attribute)
   const vset = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
@@ -165,10 +165,158 @@ def matrix(p):
     print("    e.g. " + " | ".join(gotn[:5]))
     br.close()
 
+# ======================= round 4 of the review (fix round 1): the scrub only on the bridge's and the cloud's own words
+# ordinary text the scrub must leave byte for byte (the reviewer's corruption battery, adv10/adv11, and 60 more)
+R4_ORD = ["Paid to ACCOUNTS ledger for March", "Bill from Zeeshan Traders", "used by Sharma's Tally Solutions Pvt Ltd",
+  "Tally of the client was checked", "Tally of India Pvt Ltd", "Raj's Tally Expenses", "paid to Mohan's Tally support",
+  "the FinCom Bridge of version 2.5 on this computer", "TDS\\TCS payable", "Dr\\Cr balance", "N\\A", "AC\\DC repairs", "24\\7 support",
+  "GSTIN\\09AAACG1234F1Z5", "Ledger 'TDS\\TCS Payable' does not exist", "Voucher 12\\2026 entered", "INV\\001 from Raj",
+  "Load C:\\ProgramData\\FinCom\\addon\\FinComRecorder.tdl in Tally (F1 > TDLs & Add-ons)", "C:\\Users\\Public\\TallyPrime\\tally.ini",
+  "C:\\Users\\Default\\AppData", "C:\\Users\\All Users\\TallyPrime", "C:\\Tally\\data", "D:\\Rohit's data\\Tally\\1000", "https://example.com/Users/123/profile",
+  "mail zeeshan@gmail.com for the invoice", "Bill no. PC1/2026/44", "a tally of 45 vouchers is ready", "TALLY OF 12 ENTRIES",
+  "Contact Vikas' Tally partner", "Narration: cash by Ravi's Tally counter", "Rent by Sharma's Tally House", "R&D\\QA dept",
+  "ACCOUNTS\\Payable reconciled", "Sales\\Export ledger", "Kotak\\HDFC transfer", "Paid by Rohit Sharma's Tally renewal",
+  "Could not post: Ledger 'TDS\\TCS Payable' does not exist", "Could not save the ledger Dr\\Cr Suspense.", "Failed to read bill INV\\001 from Raj Traders.",
+  "Could not post: the ledger 'Sales\\Export' is not in Tally.", "Could not post the bill of Sharma's Tally Solutions Pvt Ltd: used by Sharma's Tally Solutions Pvt Ltd.",
+  "Could not open https://example.com/Users/123/profile", "Error in voucher 12\\2026: Tally of the client did not answer.", "Tally refused: Ledger 'R&D\\QA' does not exist.",
+  "Paid OFFICE\\ravi. Then left.", "Tally refused: Voucher type 'Sales\\Export' is not in the company.",
+  # 60 more: backslashes, 'tally of', a possessive and Tally, web addresses, e-mails, paths
+  "A\\B testing of the bill format", "Shares 50\\50 between partners", "The ratio 3\\4 is applied", "Rate 18\\% applied", "Stock Item 'Pipe 2\\3 inch' missing",
+  "Godown 'Main\\Store' not found", "Cost centre 'Delhi\\North' is closed", "Group 'Assets\\Current' missing", "Ledger 'Rent\\Office' created", "Unit 'Nos\\Box' not defined",
+  "Folder D:\\Accounts\\2026\\Bills read", "Saved to E:\\Backup\\Tally\\Data", "Read C:\\TallyPrime\\Data\\10000", "Copy at \\\\ fileshare later", "Path C:\\Program Files\\TallyPrime\\tally.exe",
+  "Export to C:\\Users\\Public\\Documents\\x.xml", "Open C:\\Users\\Default User\\AppData", "A tally of the stock shows 40 units", "The tally of receipts is 12", "Keep a tally of the cheques",
+  "Tally of accounts done by the clerk", "Tally of March closed", "tally of bills matched", "Ravi's Tally Prime licence renewed", "Sharma's Tally training on Monday",
+  "Paid for Anil's Tally course", "Mehta's Tally Services invoice", "Bill of Gupta's Tally Point", "Taken by Kumar's Tally team", "Used by Arora's Tally desk for sales",
+  "Visit https://tallysolutions.com/Users/guide", "See http://example.org/Users/ravi/x for help", "Docs at https://example.com/path/Users/Admin/", "https://a.b/Users/x/y?z=1", "Link: www.example.com/Users/z/",
+  "Mail ravi@example.com about it", "Write to accounts@firm.in", "Send to zeeshan.k@company.co.in today", "CC sharma@gst.gov.in", "Reply to r_sharma@mail.com",
+  "Invoice 2026\\27\\001 posted", "Ref TDS\\194C\\2026", "PAN AAAPZ1234C\\01", "Cheque 000123\\A cleared", "Batch B\\12 received",
+  "Narration: being amount paid to Ravi\\Kumar", "Narration: transfer HDFC\\SBI", "Narration: R\\O charges", "Narration: tally of petty cash", "Narration: per Mohan's Tally sheet",
+  "Port 9000 is used by Tally Solutions' licence server note", "The FinCom Bridge of the firm on this computer is new", "used by the clients' Tally users", "Tally of the day: 45 entries", "Rohit Sharma paid Rs 500."]
+# the bridge's and the cloud's real sentences (bridge-go: owntally2511.go:54/62/507, ports.go:339/381/383, owntally253.go:50,
+# anyport.go:269/306, ports.go:639, userfile.go:108, server.go:224, the start line; migration 196's raw error held_why)
+R4_TPL = ["Your TallyPrime's port 9000 is used by {u}'s Tally: set your own port 9039 in F1 \u2192 Settings \u2192 Connectivity, press Ctrl+A to save, then reopen TallyPrime.",
+  "Your TallyPrime's port 9000 is used by {u}'s Tally", "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by {u}'s Tally.",
+  "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by the TallyPrime of {u}. Only one program can use a port, so each user needs a different one.",
+  "Port 9000 is taken by another program (notepad.exe, {u}), so your TallyPrime cannot use it.", "No answer on 9000. TallyPrime is running for: {u} (port 9000); session 2 (port 9001).",
+  "Tally of {u}", "Port 9005 is the TallyPrime of {u}, another Windows user on this computer. FinCom Bridge uses only your own TallyPrime (qxme): open TallyPrime in your own login and use its port.",
+  "Windows did not say whose TallyPrime listens on port 9005, and the FinCom Bridge of {u} on this computer already uses it; nothing was asked there.",
+  "owner unknown; the FinCom Bridge of {u} on this computer uses this Tally", "FinCom Bridge cannot reach Tally on port 9005 ({u}'s Tally is on it)",
+  "Tally\u2019s port 9000 is used by {u}\u2019s Tally", "Could not be brought in (error): open C:\\Users\\{u}\\TallyPrime\\data: access denied",
+  "Could not be brought in (error): open \\\\{h}\\TallyData\\x.900", "Could not be brought in (error): C:\\ProgramData\\FinCom\\state\\{u}\\keys missing",
+  "Could not be brought in (error): {h}\\{u} has no rights", "Could not be brought in (error): {h}\\{u}.", "Recorder: FinComRec-{u}.log is named for {u} but another Windows user owns it: not read",
+  "Recorder: FinComRec-{u}.log: lines of another Windows user ({u}) are not read by this bridge", "Refused a request from a program of another Windows user (/post): {u}",
+  "FinCom Bridge 2.5.22 (Go) started on 127.0.0.1:9005: main; working for {u}, Windows session 2; runs just for this user"]
+R4_LOGINS = ["Rohit Sharma", "rohit.sharma", "ROHIT-S", "r_sharma", "\u0930\u094b\u0939\u093f\u0924"]
+def round4(p):
+    print("\n==== round 4: the scrub only on the bridge's and the cloud's words; every display path leaves ordinary text byte for byte")
+    br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 900}); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2000)
+    E = lambda js, *a: pg.evaluate(js, *a)
+    E("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(600)
+    ks = []
+    me = T.dev(1, "QX-PC1", "QX-PC1\\qxme"); me["created_at"] = "2026-01-01T00:00:00Z"; ks.append(me)
+    for i, L in enumerate(R4_LOGINS):
+        u = ("QXDOM\\" if L == "r_sharma" else "QX-PC1\\") + L
+        d = T.dev(2 + i, "QX-PC1", u); d["created_at"] = "2026-02-0%dT00:00:00Z" % (1 + i); ks.append(d)
+    z = T.dev(7, "ACCOUNTS", "ACCOUNTS\\zeeshan"); z["created_at"] = "2026-03-01T00:00:00Z"; ks.append(z)
+    z2 = T.dev(8, "ACCOUNTS", "ACCOUNTS\\meena"); z2["created_at"] = "2026-03-02T00:00:00Z"; ks.append(z2)
+    q9 = T.dev(9, "PC9", "PC9\\qxnine"); q9["created_at"] = "2026-04-01T00:00:00Z"; ks.append(q9)
+    E(T.SETUP, [ks, [], [], "owner", ["ZZ Co"], False, {}])
+    E("() => { TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; Bridge.st.user = 'QX-PC1\\\\qxme'; TCloud.localRow = () => ({device: {id: window.__devs[0].id}}); PcName.memo = {k: null}; }")
+    E("() => { window.loadPcs && loadPcs(); navHome('tally'); }")
+    try: pg.wait_for_function("typeof FCTell === 'object' && typeof FCPcs === 'object'", timeout=20000)
+    except Exception: pass
+    E("() => { PcName.memo = {k: null}; }")
+    # (1) every display path: the source's scrub (held lines, job messages, tell rows, the bell), a toast, a <Msg>
+    got = E("(xs) => xs.map(x => pcScrub(x))", R4_ORD)
+    bad = [(a, b) for a, b in zip(R4_ORD, got) if a != b]
+    ok(not bad, "%d ordinary sentences through the source scrub (held line, job message, bell) byte for byte%s" % (len(R4_ORD), "" if not bad else ": " + json.dumps(bad[:8], ensure_ascii=False)))
+    held = E("(xs) => xs.map(x => AlertHub.oneWhy([{held_why: x}]))", R4_ORD)
+    bad = [(a, b) for a, b in zip(R4_ORD, held) if a.strip() != b]
+    ok(not bad, "the same as a held line's reason (AlertHub.oneWhy) byte for byte%s" % ("" if not bad else ": " + json.dumps(bad[:6], ensure_ascii=False)))
+    tell = E("(xs) => xs.map(x => FCTell.pcTell({code: 'zz_new', words: x}))", R4_ORD)
+    bad = [(a, b) for a, b in zip(R4_ORD, tell) if a != b]
+    ok(not bad, "the same as a tell line (pcTell, a code not known) byte for byte%s" % ("" if not bad else ": " + json.dumps(bad[:6], ensure_ascii=False)))
+    shown = []
+    for t in R4_ORD:
+        E("(t) => toast(t)", t); shown.append(E("() => { const t = document.getElementById('toast'); return t && t.firstChild ? t.firstChild.textContent : ''; }"))
+    bad = [(a, b) for a, b in zip(R4_ORD, shown) if a not in b and E("(t) => { const p = plainMessage(t); return p ? p.text : t; }", a) not in b]
+    ok(not bad, "the same in a toast, byte for byte%s" % ("" if not bad else ": " + json.dumps(bad[:6], ensure_ascii=False)))
+    E("() => { S.view = 'home'; S.coId = null; S.tallyTab = 'activity'; navHome('tally'); }"); pg.wait_for_timeout(1500)
+    msgs = []
+    for t in R4_ORD:
+        E("(t) => { Rec.act = Object.assign({}, Rec.act || {}, {err: t, rows: (Rec.act && Rec.act.rows) || [], at: Date.now()}); render(); }", t); pg.wait_for_timeout(60)
+        msgs.append(E("""() => { const e = document.querySelector('[data-sync-activity] > p.bk-warn'); if (!e) return null; let s = ''; e.childNodes.forEach(n => { if (!(n.nodeType === 1 && n.tagName === 'DETAILS')) s += n.textContent; }); return s.trim(); }"""))
+    exp = E("(xs) => xs.map(t => { const p = plainMessage(t); return (p ? p.text : t).trim(); })", R4_ORD)
+    bad = [(a, b, c) for a, b, c in zip(R4_ORD, msgs, exp) if b is not None and b != c]
+    ok(msgs.count(None) < len(msgs) and not bad, "the same in a <Msg> (Sync activity's error line), byte for byte%s" % ("" if not bad else ": " + json.dumps(bad[:5], ensure_ascii=False)))
+    E("() => { Rec.act = Object.assign({}, Rec.act || {}, {err: ''}); render(); }")
+    # (2) every real sentence with a login that has a space, a dot, a hyphen, an underscore, Devanagari: neither the login nor the computer left
+    leaks = []
+    for L in R4_LOGINS:
+        for tpl in R4_TPL:
+            src = tpl.replace("{u}", L).replace("{h}", "QX-PC1")
+            out = E("(t) => pcScrub(t)", src)
+            if L.lower() in out.lower() or "qx-pc1" in out.lower(): leaks.append((src, out))
+    ok(not leaks, "%d real sentences x %d logins: neither the login nor the computer's name left%s" % (len(R4_TPL), len(R4_LOGINS), "" if not leaks else " (%d): " % len(leaks) + json.dumps(leaks[:5], ensure_ascii=False)))
+    ex = E("(t) => pcScrub(t)", "Could not be brought in (error): open C:\\Users\\Rohit Sharma\\TallyPrime\\data: access denied")
+    ok(ex == "Could not be brought in (error): open C:\\Users\\\u2026\\TallyPrime\\data: access denied", "a profile path with a space: the whole login gone, the rest kept: %s" % ex)
+    ex = E("(t) => pcScrub(t)", "Could not be brought in (error): QX-PC1\\Rohit Sharma has no rights.")
+    ok(ex == "Could not be brought in (error): another login has no rights.", "a full login with a space, the sentence's stop kept: %s" % ex)
+    ex = E("(t) => pcScrub(t)", "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by Rohit Sharma's Tally.")
+    ok(ex.endswith("taken by another login\u2019s Tally."), "the bridge's port sentence: the whole holder: %s" % ex)
+    ex = E("(t) => pcScrub(t)", "Paid QX-PC1\\qxme for the bill")
+    ok(ex == "Paid your login for the bill", "this person's own full login: 'your login' (%s)" % ex)
+    # (3) the bridge's words where they enter the page: an error thrown by Bridge.call, its answers' sentences
+    E("""() => { window.__f0 = window.fetch; Bridge.ensureProven = async () => true; window.fetch = async (u, o) => /\\/ports\\/use|\\/diagnose/.test(String(u))
+        ? new Response(JSON.stringify(/diagnose/.test(String(u)) ? {ok: true, findings: [{level: 'bad', say: 'Your TallyPrime is running but cannot accept connections: port 9000 is already taken by the TallyPrime of Rohit Sharma. Only one program can use a port, so each user needs a different one.', fix: 'Port 9001 is taken by another program (notepad.exe, ROHIT-S), so your TallyPrime cannot use it.'}], tallies: [{user: 'QX-PC1\\\\Rohit Sharma', ports: [9000]}]} : {ok: false, error: 'Port 9001 is the TallyPrime of rohit.sharma, another Windows user on this computer. FinCom Bridge uses only your own TallyPrime (qxme): open TallyPrime in your own login and use its port.'}), {status: 200, headers: {'Content-Type': 'application/json'}})
+        : window.__f0(u, o); }""")
+    bw = E("""async () => { const o = {}; try { await Bridge.call('/ports/use', {port: 9001}); } catch (e) { o.err = e.message; } try { const d = await Bridge.call('/diagnose', null); o.say = d.findings[0].say; o.fix = d.findings[0].fix; o.user = d.tallies[0].user; } catch (e) { o.derr = String(e && e.message); } window.fetch = window.__f0; return o; }""")
+    ok(bool(bw.get("err")) and not re.search("rohit|qx-pc1", (bw.get("err") or "") + (bw.get("say") or "") + (bw.get("fix") or ""), re.I) and bw.get("user") == "QX-PC1\\Rohit Sharma",
+       "the bridge's error and its finding's words lose the login where they enter (Bridge.call); its support table keeps it: %s" % json.dumps(bw, ensure_ascii=False)[:400])
+    # (4) the computers' beats as read: their sentences lose the logins (the cloud's reader)
+    bt = E("""() => { const d = JSON.parse(JSON.stringify(window.__devs[1])); d.info.beat.tallyWhy = 'Tally of rohit.sharma'; d.info.beat.ports = [{port: 9000, error: 'Tally of Rohit Sharma'}]; d.info.beat.tallyRetry = {words: 'Port 9000 is the TallyPrime of ROHIT-S, another Windows user on this computer.'};
+        const r = [].concat(TCloud.seeDevs ? TCloud.seeDevs([d]) : [d])[0] || d; return JSON.stringify([r.info.beat.tallyWhy, r.info.beat.ports[0].error, r.info.beat.tallyRetry.words, r.info.user]); }""")
+    ok(not re.search("rohit", json.loads(bt)[0] + json.loads(bt)[1] + json.loads(bt)[2], re.I) and "Rohit" in json.loads(bt)[3], "a beat's sentences as read (TCloud.seeDevs): no login, its own fields kept: %s" % bt)
+    # (5) the labels: a computer of the same name as this one, not proven here, is never 'This computer'
+    E("""() => { const d = JSON.parse(JSON.stringify(window.__devs[8])); d.id = 'd0000000-0000-4000-8000-0000000000c1'; d.name = 'QX-PC1'; d.info.computer = 'QX-PC1'; d.info.beat.computer = 'QX-PC1'; d.info.user = 'QX-PC1\\\\qxdelta';
+        d.info.bridges = {'go-c1': Object.assign({}, Object.values(d.info.bridges)[0], {computer: 'QX-PC1', user: 'QX-PC1\\\\qxdelta'})}; d.main_bridge = 'go-c1'; d.created_at = '2026-11-01T00:00:00Z';
+        window.__devs = window.__devs.concat([d]); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; PcName.memo = {k: null}; }""")
+    lb = E("() => window.__devs.map(d => tallyPcLabel(d))")
+    ok(lb[0] == "this computer" and lb[-1] != "this computer", "the key this browser is paired with is 'this computer'; a key of the same name not proven here is not (%s / %s)" % (lb[0], lb[-1]))
+    # (6) a number never moves: a computer renamed in Windows keeps its keys together on its number; a key before its first beat takes no number
+    L0 = E("() => { PcName.memo = {k: null}; return window.__devs.map(d => tallyPcLabel(d)); }")
+    E("() => { const d = window.__devs[7]; d.info.computer = 'FRONTDESK'; d.info.beat.computer = 'FRONTDESK'; Object.values(d.info.bridges).forEach(b => b.computer = 'FRONTDESK'); window.__devs = window.__devs.slice(); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; }")
+    L1 = E("() => { PcName.memo = {k: null}; return window.__devs.map(d => tallyPcLabel(d)); }")
+    ok(L0 == L1, "a computer renamed in Windows (one of its keys' beats says the new name): every label as before (%s -> %s)" % (L0, L1))
+    E("() => { const d = JSON.parse(JSON.stringify(window.__devs[9])); d.id = 'd0000000-0000-4000-8000-0000000000c2'; d.created_at = '2026-01-15T00:00:00Z'; d.name = 'New computer'; d.info = {}; d.main_bridge = null; window.__devs = window.__devs.concat([d]); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; }")
+    L2 = E("() => { PcName.memo = {k: null}; return window.__devs.map(d => tallyPcLabel(d)); }")
+    ok(L2[:-1] == L1, "a key made before its first beat: the others keep their numbers (%s -> %s; it: %s)" % (L1, L2[:-1], L2[-1]))
+    # (7) a refused bridge id whose owning key is another login of this computer: said so, never 'another computer'
+    rf = E("() => pcRefused('go-3', window.__devs[2].id)")
+    ok("on this computer" in rf and "Windows login" in rf and "another computer" not in rf, "a refused bridge id owned by another login of this computer: %s" % rf)
+    E("""() => { S.account = Object.assign(S.account || {}, {me: Object.assign((S.account || {}).me || {}, {role: 'owner'})}); const tp = TCloud.pane; tp.bridgeAlertsAt = Date.now();
+        tp.bridgeAlerts = [{id: 'al-9', bridge_id: 'go-3', device_id: window.__devs[0].id, owner_device_id: window.__devs[2].id, tried_computer: 'QX-PC1', tried_user: 'QX-PC1\\\\qxme', words: 'x', at: new Date().toISOString(), last_at: new Date().toISOString(), read_at: null}]; }""")
+    hd = E("() => (AlertHub.all().find(x => x.key === 'bridgeid:al-9') || {}).text || ''")
+    ok(bool(hd) and "another computer" not in hd and not re.search("qx-pc1|qxme", hd, re.I), "the bell's line for it agrees (another login on this computer): %s" % hd)
+    # (8) an older cloud without owner_device_id: the refused-bridge alerts are still read
+    al = E("""async () => { const a0 = Cloud.api; Cloud.api = async (p) => { if (/^tally_bridge_alerts/.test(p)) { if (/owner_device_id/.test(p)) throw {message: 'column tally_bridge_alerts.owner_device_id does not exist', code: '42703'}; return [{id: 'al-1', bridge_id: 'go-2', device_id: 'x', tried_user: '', words: 'w', at: '2026-12-01T00:00:00Z', read_at: null}]; } return a0(p); };
+        try { await TCloud.loadBridgeAlerts(); } finally { Cloud.api = a0; } return (TCloud.pane.bridgeAlerts || []).length; }""")
+    ok(al == 1, "an older cloud without owner_device_id: the refused-bridge alerts are read without it (%s)" % al)
+    # (9) a label in a sentence is a link too (a tell line's "Computer N")
+    E("() => { S.view = 'home'; S.coId = null; S.tallyTab = 'computers'; S.tallyMore = {}; navHome('tally'); }"); pg.wait_for_timeout(1200)
+    wr = E("() => { const P = window.FCPcText; if (!P) return null; const div = document.createElement('div'); document.body.appendChild(div); P.into(div, 'Open Tally on Computer 2. Then this computer.'); const r = [div.querySelectorAll('[data-pc-label]').length, div.textContent]; div.remove(); return r; }")
+    ok(wr is not None and wr[0] == 2 and wr[1] == "Open Tally on Computer 2. Then this computer.", "a label inside a sentence is a link (one shared helper), the words unchanged: %s" % wr)
+    br.close()
+
 def main():
     books = json.load(open(CACHE))
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    found = []
     with sync_playwright() as p:
+      if os.environ.get("NO_NAMES_PART") == "round4": round4(p)
+      else:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2 if SHOTS else 1, accept_downloads=True)
         ctx.add_init_script(WATCH)
@@ -317,6 +465,30 @@ def main():
                 if look == "new look": shot("newlook-bell", "#app")
                 pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
 
+        print("\n==== a member of staff: every attribute and word, both looks (the Tally page, the firm's screens, the client's)")
+        E("() => { S.account.me.role = 'staff'; render(); }")
+        for look in ("classic", "new look"):
+            E("(on) => { FCNewLook.set(on); S.tallyMore = {}; render(); }", look == "new look"); settle(1200)
+            for tab in TALLY_TABS:
+                E("(t) => { S.view = 'home'; S.coId = null; S.tallyMore = {}; S.tallyTab = t; navHome('tally'); }", tab); settle(1500)
+                leaks("staff, %s: Tally page > %s" % (look, tab))
+            for label, js in HOME:
+                E("() => { S.view = 'home'; " + js + "; }"); settle(700)
+                leaks("staff, %s: %s" % (look, label))
+            for label, js in CLIENT:
+                if label not in SHORT: continue
+                E("(cid) => { S.coId = cid; S.view = 'company'; S.books = window.__bk; }", tt); E("() => { " + js + "; }"); settle(700)
+                leaks("staff, %s: %s" % (look, label))
+        E("() => { S.account.me.role = 'owner'; FCNewLook.set(false); render(); }"); settle(800)
+        print("\n==== the Tally companies filter: one option a computer")
+        E("() => { S.view = 'home'; S.coId = null; S.tallyMore = {}; S.tallyTab = 'computers'; navHome('tally'); }"); settle(1800)
+        if n("#app [data-tpf-toggle]") and not n("#app [data-tpf-group=fpc]"):
+            try: pg.locator("#app [data-tpf-toggle]").first.click(timeout=2000)
+            except Exception: pass
+            settle(600)
+        fo = E("() => [...document.querySelectorAll('#app [data-tpf-group=fpc] .tpf-w')].map(e => e.textContent)")
+        ok(len(fo) > 0 and len(fo) == len(set(fo)), "the 'Tally computer' filter: one option a computer, none twice (%s)" % fo)
+
         print("\n==== the words the Tally parts make")
         E("() => { FCNewLook.set(false); }")
         for nm in (TT, BETA, GAMMA):
@@ -338,7 +510,9 @@ def main():
         # a failure's raw words in a note (the bridge's, the cloud's): the names said as labels
         for t in ["Could not save: ENOENT C:\\Users\\qxgamma\\AppData\\x.json", "Failed: \\\\qxpc2\\TallyData not found.", "Could not read C:\\ProgramData\\FinCom\\state\\qxgamma\\x",
                   "Could not post: QXBETA@QXDOM.LOCAL has no Tally open.", "Could not post: QXDOM\\QxGamma signed out."]:
-            E("(t) => toast(t)", t); pg.wait_for_timeout(250)
+            # (the bridge's error, as it enters the page: Bridge.call; a toast itself shows its words as they are)
+            E("""async (t) => { const f0 = window.fetch, p0 = Bridge.ensureProven; Bridge.ensureProven = async () => true; window.fetch = async () => new Response(JSON.stringify({ok: false, error: t}), {status: 200, headers: {'Content-Type': 'application/json'}});
+                try { await Bridge.call('/keep', {}); } catch (e) { toast(e.message); } finally { window.fetch = f0; Bridge.ensureProven = p0; } }""", t); pg.wait_for_timeout(250)
             try: pg.locator("#toast .toast-details").first.click(timeout=500)
             except Exception: pass
             pg.wait_for_timeout(150); leaks("an error note: " + t)
@@ -406,11 +580,12 @@ def main():
         tw = E("(v) => v.map(([device, computer, code, words]) => FCTell.pcTell({device, computer, code, words}))", rows)
         ok(len(tw) == len(rows) and not any(re.search(NAME_RE, w, re.I) or re.search(NAME_RE2, w) for w in tw) and any("runs as administrator" in w for w in tw), "the computers' lines, every code: %s" % tw)
         rf = E("([a, b]) => [pcRefused('go-4'), pcRefused('go-2', b), pcRefused('go-zzz')]", [dA["id"], dB["id"]])
-        ok(not any(re.search(NAME_RE, w, re.I) or re.search(NAME_RE2, w) for w in rf) and "belongs to Computer" in rf[0] and "another computer" in rf[2], "a refused bridge id (migration 54/140), made again with the owning key's label: %s" % rf)
+        ok(not any(re.search(NAME_RE, w, re.I) or re.search(NAME_RE2, w) for w in rf) and re.search(r"belongs to (Windows login \d+|a Windows login) on Computer \d+", rf[0]) and "another computer" in rf[2], "a refused bridge id (migration 54/140), made again with the owning key's label: %s" % rf)
 
         print("\n==== numbering by computer: a re-paired computer and each login's key share the label; a login's number never moves")
         lab = lambda i: E("(i) => tallyPcLabel({id: window.__devs[i].id})", i)
-        ok(lab(0) == lab(1), "two logins' keys on one computer: one label (%s, %s)" % (lab(0), lab(1)))
+        num_ = lambda i: E("(i) => (PcName.get().pc.get(window.__devs[i].id) || {}).n", i)
+        ok(num_(0) == num_(1) and num_(0), "two logins' keys on one computer: one number (%s, %s: %s, %s)" % (num_(0), num_(1), lab(0), lab(1)))
         E("""() => { const d = JSON.parse(JSON.stringify(window.__devs[2])); d.id = 'd0000000-0000-4000-8000-000000000009'; d.created_at = '2026-11-01T05:00:00Z';
           window.__devs[2].revoked = true; window.__devs.push(d); TCloud.pane.devices = window.__devs.slice(); TLight.st.all = window.__devs.slice(); TLight.st.devs = window.__devs.filter((x) => !x.revoked); PcName.memo.k = null; }""")
         ok(lab(len(E("() => window.__devs")) - 1) == lab(2) and lab(2).startswith("Computer"), "a re-paired computer (its old key removed, a new one made): the same label (%s)" % lab(2))
@@ -500,6 +675,7 @@ def main():
 
         br.close()
         matrix(p)
+        round4(p)
     srv.shutdown()
     print("\nleaks: %d" % len(found))
     for w, x in found[:60]: print("  - %s | %s | %s | %s" % (w[:60], x["how"], x["at"][:50], x["text"][:200]))

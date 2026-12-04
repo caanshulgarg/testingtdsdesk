@@ -126,9 +126,12 @@ export function heardOf() {
   });
   // next-fix-no-names (the owner: no other person's Windows login on a page): each login is "Windows login 1", "Windows
   // login 2" (in the order of their names, so the same login keeps its number), and a port held by one of them says which
-  // (the same numbers as everywhere, src/js/49 PcName.login: a computer's logins by when each was first seen; never "your")
+  // (the same numbers as everywhere, lib/pcName.js PcName.login: a computer's logins by when each was first seen; never "your")
   const keyOf = (pc) => { const P = typeof PcName === "object" ? PcName : null, d = P && P.all().find((x) => P.host(x) === lc(pc).split(".")[0]); return d ? d.id : ""; };
-  const said = (g) => { const id = keyOf(g.pc), who = new Map(g.lines.map((x, i) => { const w = id ? PcName.login(id, x.user) : ""; return [lc(x.user), w && w !== "your login" && w !== "another login" ? w : "Windows login " + (i + 1)]; }));
+  // (a login FinCom has no key for: numbered after the computer's known ones, never a number another login has)
+  const said = (g) => { const id = keyOf(g.pc), cg = id ? PcName.get().pc.get(id) : null; let k = cg ? cg.logins.length : 0;
+    const who = new Map(g.lines.map((x) => { const w = id ? PcName.login(id, x.user) : ""; const i = w === "your login" && cg ? cg.logins.indexOf(lc(x.user)) : -1;
+      return [lc(x.user), i >= 0 ? "Windows login " + (i + 1) : w && w !== "your login" && w !== "another login" ? w : "Windows login " + ++k]; }));
     g.lines.forEach((x) => { x.who = who.get(lc(x.user)); x.say = heardSay(x.b, (u) => who.get(lc(short(u))) || "another login"); delete x.b; }); return g; };
   // (only a shared computer, two or more Windows logins heard: the case where this browser can't tell which is its own. A
   // computer of one login is the office's Tally, never told to a browser that has no bridge of its own: next-tally-own-status)
@@ -152,7 +155,7 @@ function heardSay(b, whoOf) {
 }
 
 // the bridge's own words with the login that holds the port (its tallyOff.heldUser, whatever FinCom knows of it) said as
-// "another login", then as any bridge's words (src/js/49 pcScrub): next-fix-no-names
+// "another login", then as any bridge's words (lib/pcName.js PcName.scrub): next-fix-no-names
 function noWho(say, off) {
   let w = String(say || ""); const u = off && typeof off === "object" ? String(off.heldUser || "").trim() : "";
   [u, u.split("\\").pop().split("@")[0]].filter((x) => x.length > 1).forEach((x) => { w = w.replace(new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=['’]s Tally)", "gi"), "another login"); });

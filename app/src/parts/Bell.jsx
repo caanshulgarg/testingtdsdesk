@@ -13,6 +13,7 @@ import Button from "./Button.jsx";
 import { useDismiss } from "./dismiss.js";
 import { meetAlerts } from "../calls/MeetLine.jsx";
 import { refreshMeetings } from "../calls/upcoming.js";
+import PcText from "./PcText.jsx";
 
 // the Clear of one notification ({key, fp, text}: an AlertHub alert, or AlertClear.item(...) for a page's own line)
 export function ClearBtn({ x, label = "Clear" }) {
@@ -41,7 +42,7 @@ function Item({ x }) {
   return <li className={"al-item al-" + x.sev} data-alert-key={x.key} data-sev={x.sev}>
     <span className="al-dot" aria-label={SEV[x.sev]} title={SEV[x.sev]} />
     <div className="al-body">
-      <div data-alert-text="">{x.text}</div>
+      <div data-alert-text=""><PcText text={x.text} /></div>
       {x.fix && <div className="al-fix" data-alert-fix="">{x.fix}</div>}
       {x.drop && <Suspense fallback={null}><LedgerDrop x={x.drop} /></Suspense>}
       <div className="al-acts">
@@ -82,7 +83,7 @@ export default function Bell() {
             <button className="icon" onClick={close} aria-label="Close">✕</button></span></div>
         {typeof Rec === "object" && Rec.alerts && Rec.alerts.msg && Rec.alerts.msg.err && <p className="note bad" data-alerts-msg="" style={{ padding: "8px 14px", margin: 0 }}>{Rec.alerts.msg.err}</p>}
         {n ? <ul className="al-list">{q && <li className="al-item al-info" data-quiet-note="" data-sev="info"><span className="al-dot" aria-label="Information" title="Information" />
-          <div className="al-body"><div data-alert-text="">{q.text}</div><div className="al-fix note">{fmtTime(q.at)} · happened by itself</div></div></li>}
+          <div className="al-body"><div data-alert-text=""><PcText text={q.text} /></div><div className="al-fix note">{fmtTime(q.at)} · happened by itself</div></div></li>}
           {list.map((x) => <Item key={x.key} x={x} />)}</ul>
           : <p className="note" style={{ padding: "8px 14px" }}>Nothing needs your attention.</p>}
       </div>

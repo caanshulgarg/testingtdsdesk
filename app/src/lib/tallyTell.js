@@ -54,7 +54,7 @@ export function book(cid, company) {
   return clean((k && all.find((b) => norm(b.company) === k)) || all.find((b) => b.cause && b.cause.code) || all[0]);
 }
 // next-fix-no-names: the cloud's sentences can name a computer or a Windows login ("Start FinCom Bridge on NWS144."):
-// every page says them with the computer's label instead (src/js/49 pcScrub, app/src/lib/pcLabels.js scrubAll), kept a
+// every page says them with the computer's label instead (lib/pcName.js PcName.scrub, app/src/lib/pcLabels.js scrubAll), kept a
 // while for the same book and the same computers
 const scrub = (t) => (typeof pcScrub === "function" ? pcScrub(t) : t);
 // (only the sentences, words / say / why, in the book and its parts; never a list or a name: a company, the days)
@@ -64,7 +64,7 @@ const deep = (x) => (Array.isArray(x) || !x || typeof x !== "object" ? x
 const CLEAN = new WeakMap();
 function clean(b) {
   if (!b || typeof b !== "object") return b;
-  // (worked out again when the computers change: src/js/49 PcName's own memo)
+  // (worked out again when the computers change: lib/pcName.js PcName's own memo)
   const sig = typeof PcName === "object" ? PcName.get() : null;
   const h = CLEAN.get(b);
   if (h && h.sig === sig && sig && h.k === sig.k) return h.out;
