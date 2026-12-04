@@ -1,7 +1,7 @@
 FINCOM BRIDGE 2.5.23 - TEST SHEET (2.5.22's sheet, docs/bridge-2.5.22-test-sheet.txt, still applies; 2.5.23's change here)
 
 File:        FinComBridge-Setup-2.5.23.exe
-Fingerprint: (filled in at the build: the .sha256 file next to the setup)
+Fingerprint: SHA-256 833458b290d14a48910c4fec3b3c301e7d8c3555a4dfbe7bae05e2f87077234b (FinComBridge-Setup-2.5.23.exe, built 04-Dec-2026 03:04 UTC, POSTONLY=any, staging site; compare with the .sha256 file next to the setup); program FinComBridge-2.5.23.exe SHA-256 32a09473f583fc370ed7e27051dd42ced30f442412bef9ee5f7418bea0546950. A staging download only: its update list is NOT signed, so no bridge updates itself to it; not verified on a real Tally
              The paper: docs/bridge-2.5.23-notes.md. Branch next-fix-post-readback.
 
 2.5.23 makes no new request of Tally: a day FinCom marks posted is read once despite the bridge's own 24-hour hold,
