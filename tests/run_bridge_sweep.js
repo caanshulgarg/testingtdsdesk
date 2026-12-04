@@ -1,0 +1,76 @@
+// node tests/run_bridge_sweep.js [root] - next-fix-local-allow, review of round 2 (1): a press that could not reach this
+// computer's FinCom Bridge is worded in ONE place. Bridge.call throws {code: "bridge_blocked", message: Bridge.BLOCKED}
+// when the browser may not reach 127.0.0.1; a caller that words a failure itself does it through Bridge.say(e, words),
+// which gives Bridge.BLOCKED when that is the cause (src/js/24-tally-bridge.js). Two checks, on the source:
+//   1. the census: every Bridge.call( site, per file, reviewed (below, with how its failure reaches the person); a new site
+//      fails this test until it is reviewed and added;
+//   2. the wording: a line that words "the bridge is not there" ("not answering. Start it", "not running on this
+//      computer", "Connect FinCom Bridge first", "Tally is not connected.", "The bridge could not do it", ...) says it
+//      through Bridge.say( on that line; the few exceptions are listed with why.
+// The pages that reach each site in the blocked state are driven by tests/run_local_allow.py (R2-1 ... and F3-F5, H3).
+const fs = require("fs"), path = require("path");
+const ROOT = process.argv[2] || path.join(__dirname, "..");
+let fails = 0;
+const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
+const walk = (d, out) => { for (const f of fs.readdirSync(d, {withFileTypes: true})) { const p = path.join(d, f.name);
+  if (f.isDirectory()) { if (f.name !== "node_modules") walk(p, out); } else if (/\.(js|jsx)$/.test(f.name)) out.push(p); } return out; };
+const files = walk(path.join(ROOT, "src", "js"), []).concat(walk(path.join(ROOT, "app", "src"), []));
+const rel = (p) => path.relative(ROOT, p).split(path.sep).join("/");
+// 1. every Bridge.call( site: how its failure reaches the person
+//    msg     the caller shows e.message (Bridge.call's own words: Bridge.BLOCKED when blocked)
+//    say     the caller words it through Bridge.say
+//    gated   only run while this browser's bridge answers (Bridge.up / bridgeLive), and its failure is e.message
+//    quiet   a background ask: nothing is said
+const CENSUS = {
+  "src/js/24-tally-bridge.js": [6, "bridgeLeftover /jobs, /jobs/resume: quiet; bank reconcile and Check posted lines (ledger lines x3): msg; Remove from Tally /unpost: msg"],
+  "src/js/27-firm-account.js": [6, "/keepmode: say; /synced, /schedule (tallyCopyCheck): gated, msg; /ledgers (ledRead): gated, say before; /fvu: msg; /readtest: msg (leaveSay before)"],
+  "src/js/44-lookup.js": [7, "/ledgernames: msg (leaveSay before); /synced /keep /schedule (autoFresh): gated; keepOn, keepSet: say; /keepcheck: msg"],
+  "src/js/49-tally-cloud.js": [4, "/cloudlink x3 (TCloud.auto, autoOwn): gated (Bridge.up), quiet; /wake: gated, quiet"],
+  "src/js/58-ledgers.js": [3, "/ledgers readBridge: msg; /ledgers/refresh, /keep (askTally): gated, msg"],
+  "src/js/59-post-owner.js": [2, "/vouchers, /ledgervouchers (tallyHas): gated (Bridge.up), listed as not read"],
+  "src/js/59-post-preview.js": [1, "PostCheck.live /vouchers: say"],
+  "src/js/96-bank-sent-heal.js": [3, "bankJobAnswers /jobs: quiet (the line is left for review); reconDelete, removeTallyDuplicates /unpost: say (after LinkRec.sendTo: say)"],
+  "src/js/98-link-record.js": [1, "LinkRec.sendTo /status: say (every posting or removal straight to the bridge)"],
+  "src/js/90-autopost.js": [1, "AutoPost.unpostQuiet /unpost: after LinkRec.sendTo (say), out.why"],
+  "src/js/99-bill-suppliers.js": [1, "fetchPartyYtd ledger lines: msg (leave thrown before)"],
+  "src/js/99-screen-parts.js": [1, "the setup's /keep status: msg"],
+  "src/js/51-tally-queue.js": [1, "tallyGet: the caller's msg"],
+  "src/js/42-vendor-recon.js": [1, "vendor reconciliation ledger lines: gated (live), msg"],
+  "app/src/parts/StuckJobs.jsx": [2, "/jobs/cancel: say; /jobs: gated (here), quiet"],
+  "app/src/lib/tallyConnect.js": [3, "/cloudlink x2, /ports/use: msg() is Bridge.say"],
+  "app/src/lib/bridgeFollow.js": [1, "/cloudlink follow: quiet (background)"],
+  "app/src/screens/Tally.jsx": [1, "For support's log tail: msg"],
+};
+const seen = {};
+for (const f of files) { const n = (fs.readFileSync(f, "utf8").match(/\bBridge\.call\(/g) || []).length; if (n) seen[rel(f)] = n; }
+for (const [f, n] of Object.entries(seen)) {
+  const c = CENSUS[f];
+  ok(!!c && c[0] === n, "census " + f + ": " + n + " Bridge.call site(s)" + (c ? (c[0] === n ? " (" + c[1] + ")" : ", reviewed " + c[0] + ": review the new one and add it here") : ": not reviewed: add it here with how its failure is worded"));
+}
+for (const f of Object.keys(CENSUS)) if (!seen[f]) ok(false, "census " + f + ": listed but has no Bridge.call now: take it off");
+// 2. the wording
+const WORDS = /not answering\. Start it|FinCom Bridge is not running on |FinCom Bridge is not answering on this computer|Connect FinCom Bridge (?:first|to |and open)|"Tally is not connected\.|The bridge could not do it|FinCom Bridge did not answer \(|did not prove itself, so nothing was sent|"FinCom Bridge is not connected/;
+// [file, a piece of the line, why it needs no Bridge.say]
+const EXCEPT = [
+  ["src/js/24-tally-bridge.js", "\"FinCom Bridge is not running on this computer (\" + this.cfg().url", "Bridge.call itself: thrown only after its leaveOff / cut test"],
+  ["src/js/24-tally-bridge.js", "\"FinCom Bridge is not running on this computer (\" + c.url", "Bridge.call itself: thrown only after its leaveOff / cut test"],
+  ["src/js/24-tally-bridge.js", "FinCom Bridge is not running on this computer yet. Install", "Bridge.pair: thrown only after its cut test (run_local_allow F3)"],
+  ["src/js/49-tally-cloud.js", "FinCom Bridge is not running on any computer of the firm", "the cloud's fact of the whole firm (no bridge heard anywhere), not this browser's reach"],
+  ["src/js/49-tally-cloud.js", "\"FinCom Bridge on \" + pick.computer + \" is not running or cannot reach FinCom", "another computer, from the cloud"],
+  ["src/js/97-postto-link.js", "\"FinCom Bridge on \" + main.computer + \" is not running\"", "the firm's main computer, from the cloud"],
+  ["app/src/lib/toastNext.js", "^Connect FinCom Bridge first", "the button for a message (a regular expression), not words"],
+  ["src/js/62-post-reasons.js", "FinCom Bridge (?:on .* )?is not", "reads a posting's stored reason (a regular expression)"],
+];
+for (const f of files) {
+  const r = rel(f);
+  fs.readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+    const t = line.trim();
+    if (!WORDS.test(line) || t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) return;
+    const code = line.replace(/\s\/\/ .*$/, "");
+    if (!WORDS.test(code)) return;
+    const ex = EXCEPT.find(([ef, piece]) => ef === r && line.includes(piece));
+    ok(/\b(Bridge|this)\.say\(/.test(code) || !!ex, "wording " + r + ":" + (i + 1) + (ex ? " (" + ex[2] + ")" : /\b(Bridge|this)\.say\(/.test(code) ? " through Bridge.say" : ": words a missing bridge itself: " + t.slice(0, 160)));
+  });
+}
+console.log("\n" + (fails ? "FAILED: " + fails : "PASSED: 0 failures"));
+process.exit(fails ? 1 : 0);

@@ -36,6 +36,17 @@ local-network-access: denied). Run on the React build: TDSDESK_SITE=../app/dist-
    F4  Read ledgers from Tally, Read the year from Tally, the ledger names from Tally: the browser's leave;
    F5  posting a client not linked through the cloud (ensureTallyCompany), paired or not: the browser's leave;
    L1  a kept bridge: the top bar's icon says "Not connected on this computer", never "No Tally on this computer".
+ Review of round 2 (each written before its fix):
+   R2-1 (1) every press that goes straight to this computer's bridge, paired and the browser not let in (denied, or
+      "prompt" on a public site): Remove from Tally, the undo of an automatic posting, LinkRec.sendTo, the bank
+      reconciliation's Delete, Remove the extra copies, Update from Tally (keepNow), the setup's copy mode, Bring the days
+      since the copy, the new-ledger why, a fresh look at one bill, the client's Tally sign, the Post to Tally line: the one
+      cause (Bridge.BLOCKED: Bridge.call or Bridge.say), never "not answering. Start it" (tests/run_bridge_sweep.js: every
+      Bridge.call site reviewed, no caller words it itself);
+   R2-2 (2) paired, denied, every bridge silent 30 minutes: one cause and one action (no Download, no "stopped answering");
+   R2-3 (3) the optional line: Hide hides the steps the browser's silence opened; L5 one Allow press asks one address;
+      L6 one Check again on a step-1 screen; L8 no bridge heard anywhere: posting keeps the cloud's fact, Read ledgers the
+      masters XML.
 Both looks, 1366 and 1500 wide. SHOTS=<dir> saves screenshots as <dir>/<SHOT_TAG>-<look>-<width>-<scene>.png."""
 import os, re, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -185,6 +196,8 @@ def run(br, look, width):
         ic = E("() => FCOwn.icon()")
         ok(ic["word"] != "Connected", "H1. the top bar's icon is not Connected (%s)" % ic)
         ok(ic["word"] == "Not connected on this computer", "L1 (round 1). the icon never says 'No Tally on this computer' beside step 1's words (%s)" % ic)
+        ck = n("#app [data-tsm-top-check]") + n("#app [data-tsm-go=check]")
+        ok(ck == 1, "R2-L6 kept. one Check again on the screen (%d)" % ck)
         # L1: no "own" rank for posting, nothing changes which bridge is chosen
         own = E("() => { const b = globalThis.tallyOwnBridge(); return b ? b.how + ':' + b.id : ''; }")
         sv = E("() => { const r = tallyServe('" + ZCO + "'); return r ? [r.how, r.id, r.dev.id] : null; }")
@@ -219,7 +232,7 @@ def run(br, look, width):
     HOOK = "() => { window.__toasts = []; if (!window.__t1) { window.__t1 = window.toast; window.toast = function (m, o) { window.__toasts.push(String(m)); try { return window.__t1.apply(this, arguments); } catch (e) {} }; } }"
     UNHOOK = "() => { if (window.__t1) { window.toast = window.__t1; window.__t1 = null; } }"
     TOASTS = "() => (window.__toasts || []).slice()"
-    BAD = re.compile(r"not running|127\.0\.0\.1|Install FinCom Bridge|Tally is not connected|not open on any computer|Connect FinCom Bridge|Open a company in Tally first|Could not connect to the bridge", re.I)
+    BAD = re.compile(r"not running|127\.0\.0\.1|Install FinCom Bridge|Tally is not connected|Connect FinCom Bridge|Open a company in Tally first|Could not connect to the bridge", re.I)
     def leave(name, m):
         m = m if isinstance(m, str) else " | ".join(m)
         ok(bool(re.search(r"may not reach FinCom Bridge yet", m)) and not BAD.search(m), "%s: the browser's leave, plainly (got: %s)" % (name, m[:260]))
@@ -260,6 +273,120 @@ def run(br, look, width):
               Bridge.call = c0; Bridge.st = st0; S.coId = null; S.readTest = null; return seen; }""" % ZCO)
             ok(any(p.startswith("/readtest") for p in r), "L3. the reading test is not refused while the bridge answers (%s)" % r)
 
+    # ---- review of round 2 (1): every press that goes straight to this computer's bridge, the browser not let in: the one
+    # cause (Bridge.BLOCKED, from Bridge.call or Bridge.say), never "not answering. Start it", "not running", "Connect
+    # FinCom Bridge", "Tally is not connected" or "the bridge could not do it"
+    SBAD = re.compile(r"not running|not answering|Start it|127\.0\.0\.1|Install FinCom Bridge|Tally is not connected|FinCom Bridge is not connected|Connect FinCom Bridge|"
+                      r"could not do it|did not answer|FinCom Bridge said|Open a company in Tally first|Could not connect to the bridge", re.I)
+    def says(name, m):
+        m = m if isinstance(m, str) else " | ".join(m)
+        ok(bool(re.search(r"may not reach FinCom Bridge yet", m)) and not SBAD.search(m), "R2-1 %s: the browser's leave, the one cause (got: %s)" % (name, m[:300]))
+    ZC = "Object.values(S.companies).find((c) => c.name === 'Made-up Zara Traders')"
+    TC = "Object.values(S.companies).find((c) => c.name === 'Made-up Client Two')"
+    # the client's link record as FinCom's cloud keeps it (a made-up company GUID: LinkRec.guidTo answers it), the confirm
+    # answered yes; everything after that is the app's own code
+    STUB = """window.__r2 = {g0: LinkRec.guidTo, a0: window.askConfirm, b0: window.B, rc: S.recon, df: S.dupFind, bk: S.books};
+      LinkRec.guidTo = async () => ({guid: 'made-up-guid-0001', why: ''}); window.askConfirm = async () => true;"""
+    UNSTUB = """() => { const r = window.__r2; if (!r) return; LinkRec.guidTo = r.g0; window.askConfirm = r.a0; window.B = r.b0; S.recon = r.rc; S.dupFind = r.df; S.books = r.bk; window.__r2 = null; }"""
+    def lazy(name):
+        for _ in range(40):
+            if E("(n) => { try { return (0, eval)('typeof ' + n) !== 'undefined'; } catch (e) { return false; } }", name): return True
+            pg.wait_for_timeout(250)
+        return False
+    def sweep():
+        print("== R2-1. the sweep: paired, permission denied, the cloud heard zara's bridge with Tally open; each press straight to the bridge")
+        scene(devs, "denied", "paired")
+        # (Post automatically is loaded only when needed: app/src/lib/autopostBoot.js loadAutoPost, as its pages do)
+        E("async () => { try { if (window.loadAutoPost) await window.loadAutoPost(); } catch (e) {} return 1; }")
+        for fn in ("unpostFromTally", "LinkRec", "AutoPost", "reconDelete", "removeTallyDuplicates", "NewLed", "PostCheck", "LK"):
+            ok(lazy(fn), "R2-1. %s is loaded on the Tally page" % fn)
+        BILL = "{id: 'made-up-bill-1', tally: {guid: 'made-up-vch-guid', vchType: 'Purchase', vchDate: '20261201', company: '%s'}}" % ZCO
+        # 1. Remove from Tally (a bill or an entry: unpostFromTally), the undo of an auto-post, LinkRec.sendTo itself
+        E(HOOK)
+        r = E("async () => { const co = %s; S.coId = co.id; %s const obj = %s; let a = '', q = '', s = ''; const out = {};"
+              " try { await unpostFromTally('bill', obj, co.id, {}); } catch (e) { a = 'THROW ' + e; }"
+              " try { await AutoPost.unpostQuiet('bill', obj, co.id, out); } catch (e) { q = 'THROW ' + e; }"
+              " try { s = (await LinkRec.sendTo(co, '%s')).why || '(sent)'; } catch (e) { s = 'THROW ' + e; } return [a, out.why || '(nothing said)', s]; }" % (ZC, STUB, BILL, ZCO))
+        E(UNSTUB)
+        says("Remove from Tally (unpostFromTally)", E(TOASTS) + ([r[0]] if r[0] else []))
+        says("the undo of an automatic posting (AutoPost.unpostQuiet)", r[1])
+        says("LinkRec.sendTo (every posting or removal straight to the bridge)", r[2])
+        # 2. the bank reconciliation's Delete / Replace in Tally, and Remove the wrong-date entries / extra copies
+        E(HOOK)
+        r = E("""async () => { const co = %s; S.coId = co.id; %s window.B = () => ({cid: co.id, rows: [], busy: ''});
+          S.recon = {company: '%s', pick: new Set([0]), differ: [], T: [{i: 0, guid: 'made-up-vch-2', masterId: '1', type: 'Payment', number: '7', vdate: '20261201', date: '2026-12-01', party: 'Made-up Party', eff: -100}]};
+          let x = ''; try { await reconDelete('delete'); } catch (e) { x = 'THROW ' + e; } return x; }""" % (ZC, STUB, ZCO))
+        E(UNSTUB); says("the bank reconciliation's Delete in Tally (reconDelete)", E(TOASTS) + ([r] if r else [])); E(HOOK)
+        r = E("""async () => { const co = %s; S.coId = co.id; %s window.B = () => ({cid: co.id, rows: [], busy: ''});
+          S.dupFind = {company: '%s', extra: [{guid: 'made-up-vch-3', type: 'Payment', date: '20261201', number: '8', party: 'Made-up Party'}], wrongDate: [], badOnly: []};
+          let x = ''; try { await removeTallyDuplicates('extra'); } catch (e) { x = 'THROW ' + e; } return x; }""" % (ZC, STUB, ZCO))
+        E(UNSTUB); says("the bank's Remove the extra copies (removeTallyDuplicates)", E(TOASTS) + ([r] if r else [])); E(HOOK)
+        # 3. Update from Tally for a client this browser's bridge keeps (keepNow -> LK.keepSet), and the setup's mode
+        E("() => { const co = %s; S.coId = co.id; try { doAct('keepNow'); } catch (e) { window.__toasts.push('THROW ' + e); } }" % TC); pg.wait_for_timeout(1200)
+        says("Update from Tally, a client not linked through the cloud (keepNow)", E(TOASTS)); E(HOOK)
+        E("() => { const co = %s; S.coId = co.id; try { doAct('setupModeBridge'); } catch (e) { window.__toasts.push('THROW ' + e); } }" % TC); pg.wait_for_timeout(1200)
+        says("the setup's copy mode (setupModeBridge)", E(TOASTS)); E(HOOK)
+        E("async () => { const co = %s; S.coId = co.id; const b0 = S.books; S.books = Object.assign({meta: {to: '20261201'}, vouchers: [{}]}, b0 || {}); try { await LK.bringToday(); } catch (e) { window.__toasts.push('THROW ' + e); } S.books = b0; return 1; }" % TC)
+        says("Bring the days since the copy (LK.bringToday)", E(TOASTS)); E(HOOK)
+        # 4. words a page shows from the state: the bank's new-ledger why, a fresh look at Tally for one bill
+        r = E("() => { const co = %s; try { return NewLed.whyNot(co); } catch (e) { return 'THROW ' + e; } }" % TC)
+        says("the bank's new ledgers: why nothing can be sent (NewLed.whyNot)", r)
+        r = E("async () => { const co = %s; try { const r = await PostCheck.live(co, {id: 'made-up-bill-2', x: {invoiceDate: '2026-12-01', invoiceNo: 'MU-1', vendorName: 'Made-up Vendor', total: 100}, tally: {}}, true); return r.ok ? '(read)' : r.why; } catch (e) { return 'THROW ' + e; } }" % TC)
+        says("a fresh look at Tally for one bill (PostCheck.live)", r)
+        print("== R2-1. paired, permission denied, no bridge of the firm heard: the posting line and the client's Tally sign")
+        scene([], "denied", "paired")
+        r = E("() => { const co = %s; try { const r = tallySignNow(co); return [r.reason, r.fix].join(' '); } catch (e) { return 'THROW ' + e; } }" % TC)
+        says("the client's Tally sign (tallySignNow), no bridge heard", r)
+        if lazy("postLineFor"):
+            r = E("() => { const co = %s; try { return postLineFor(co).action; } catch (e) { return 'THROW ' + e; } }" % TC)
+            says("the Post to Tally line (postLineFor), no bridge heard", r)
+        else: ok(False, "R2-1. postLineFor is loaded")
+        print("== R2-1. paired, permission denied, every bridge silent 30 minutes: the client's Tally sign")
+        st = [zara_dev(), hari_dev(), lina_dev()]
+        for d in st:
+            d["last_seen"] = "ago:30"; d["info"]["beat"]["at"] = "ago:30"
+            for bb in d["info"]["bridges"].values(): bb["at"] = "ago:30"
+        scene(st, "denied", "paired")
+        r = E("() => { const co = %s; try { const r = tallySignNow(co); return [r.reason, r.fix].join(' '); } catch (e) { return 'THROW ' + e; } }" % TC)
+        says("the client's Tally sign (tallySignNow), every bridge silent", r)
+        print("== R2-1. permission 'prompt' on a public site, paired: Remove from Tally")
+        E("() => { FCTallySimple.LOCALB.pubPage = true; }")
+        scene(devs, "prompt", "paired"); E(HOOK)
+        r = E("async () => { const co = %s; S.coId = co.id; %s let a = ''; try { await unpostFromTally('bill', %s, co.id, {}); } catch (e) { a = 'THROW ' + e; } return a; }" % (ZC, STUB, BILL))
+        E(UNSTUB); says("Remove from Tally, 'prompt' on a public site", E(TOASTS) + ([r] if r else []))
+        E("() => { FCTallySimple.LOCALB.pubPage = null; }")
+        print("== R2-L8. never paired, permission denied, no bridge heard anywhere: the cloud's fact and the other way stay")
+        scene([], "denied", ""); E(HOOK)
+        E("async () => { const co = %s; S.coId = co.id; try { await ensureTallyCompany(co); } catch (e) { window.__toasts.push('THROW ' + e); } }" % TC)
+        m = " | ".join(E(TOASTS)); says("posting, no bridge heard (ensureTallyCompany)", m)
+        ok("Made-up Client Two is not open on any computer" in m, "R2-L8. posting keeps the cloud's fact (%s)" % m[:300]); E(HOOK)
+        E("() => { const co = %s; S.coId = co.id; S.books = S.books || {}; try { doAct('ledRead'); } catch (e) { window.__toasts.push('THROW ' + e); } }" % TC); pg.wait_for_timeout(600)
+        m = " | ".join(E(TOASTS)); says("Read ledgers, no bridge heard (ledRead)", m)
+        ok("ledger masters XML" in m, "R2-L8. Read ledgers keeps the other way, the masters XML (%s)" % m[:300])
+        E(UNHOOK); E("() => { S.coId = null; S.view = 'home'; navHome('tally'); }"); pg.wait_for_timeout(600)
+
+    # ---- review of round 2 (3, and low 5): the optional Allow line: Hide hides the steps the browser's silence opened;
+    # one press asks one address (the browser's box needs one request)
+    def allow_line():
+        print("== R2-3. paired, 'prompt' on a public site: Allow, no box from the browser, then Hide")
+        E("() => { FCTallySimple.LOCALB.pubPage = true; }")
+        scene(devs, "prompt", "paired")
+        q = "#app [data-tsm-allow-opt]"
+        if not n(q + " [data-tsm-allow-go]"):
+            ok(False, "R2-3. the Allow button shows (%s)" % txt(q)); E("() => { FCTallySimple.LOCALB.pubPage = null; }"); return
+        LOOP["asked"].clear(); pg.click(q + " [data-tsm-allow-go]"); pg.wait_for_timeout(2600)
+        pings = [u for u in LOOP["asked"] if "/ping" in u]
+        ok(1 <= len(pings) <= 2, "R2-L5. one Allow press asks one address, not the whole range (%d: %s)" % (len(pings), sorted(set(re.sub(r"\?.*", "", u) for u in pings))[:12]))
+        k = n(q + " [data-tsm-allow-steps] li")
+        ok(k >= 3, "R2-3. no box from the browser: the steps under the line (%d)" % k)
+        lab = txt(q + " [data-tsm-allow-how]")
+        if n(q + " [data-tsm-allow-how]"): pg.click(q + " [data-tsm-allow-how]"); pg.wait_for_timeout(400)
+        k2, lab2 = n(q + " [data-tsm-allow-steps] li"), txt(q + " [data-tsm-allow-how]")
+        ok(lab == "Hide" and k2 == 0 and lab2 == "Show me how", "R2-3. Hide hides them (label %r, steps after %d, label now %r)" % (lab, k2, lab2))
+        if n(q + " [data-tsm-allow-how]"): pg.click(q + " [data-tsm-allow-how]"); pg.wait_for_timeout(400)
+        ok(n(q + " [data-tsm-allow-steps] li") >= 3 and txt(q + " [data-tsm-allow-how]") == "Hide", "R2-3. Show me how opens them again (%d)" % n(q + " [data-tsm-allow-steps] li"))
+        E("() => { FCTallySimple.LOCALB.pubPage = null; }")
+
     for how in ("paired", "remembered"):
         print("== P. %s before, permission 'prompt' on a public site (a pairing made before Chrome 142), the cloud heard it with Tally open" % how)
         E("() => { FCTallySimple.LOCALB.pubPage = true; }")
@@ -282,6 +409,12 @@ def run(br, look, width):
             pg.wait_for_timeout(250)
         m = E("() => typeof fetchPartyYtd !== 'function' ? 'not loaded' : fetchPartyYtd('Made-up Party', '2026-27', 'Made-up Party Ledger').then((r) => 'returned ' + JSON.stringify(r), (e) => (e && e.message) || String(e))")
         leave("F4. Read the year from Tally (fetchPartyYtd)", m)
+        # (review of round 2, L7: Review's Check in Tally, should it run blocked: the browser's leave, never "Nothing to check")
+        E(HOOK)
+        E("""async () => { const real = window.partyLedgerName; window.partyLedgerName = () => 'Made-up Party Ledger';
+           try { await reviewCheckTally([{c: {party: {name: 'Made-up Party'}}, e: {id: 'made-up-e1', partyLedger: 'Made-up Party Ledger', x: {invoiceDate: '2026-06-01'}}}]); } catch (e) { window.__toasts.push('THROW ' + e); }
+           window.partyLedgerName = real; S.revBusy = false; return 1; }""")
+        leave("R2-L7. Review's Check in Tally (reviewCheckTally)", E(TOASTS))
         E("() => { S.view = 'home'; navHome('tally'); }"); pg.wait_for_timeout(600); E(HOOK)
         r = E("async () => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Client Two'); S.coId = co.id; try { return 'name=' + await ensureTallyCompany(co); } catch (e) { return 'THROW ' + (e && e.message || e); } }")
         leave("F5. paired: posting a client not linked through the cloud (ensureTallyCompany -> %s)" % r, E(TOASTS))
@@ -306,6 +439,10 @@ def run(br, look, width):
         LOOP["pings"] = {}
         E(UNHOOK); E("() => { S.coId = null; S.view = 'home'; navHome('tally'); }"); pg.wait_for_timeout(600)
 
+    if look == "new" and width == 1366:
+        sweep()
+        allow_line()
+
     print("== K1. kept from before sign-out (this FinCom user), local reach blocked, the cloud heard it with Tally open (H1, L1)")
     scene(devs, "denied", "kept")
     kept_words(devs)
@@ -328,6 +465,16 @@ def run(br, look, width):
     ok(n("#app [data-tsm-top-stopped]") == 0 and "stopped answering" not in b, "K3. one cause: no 'stopped answering' beside step 1 (%s)" % txt("#app [data-tsm-top-title]"))
     ok("has not heard from it since" in txt(G + " [data-tsm-now]") and n(G + " [data-tsm-allow=card]") == 1, "K3. step 1 says it, with the one action (%s)" % txt(G + " [data-tsm-now]")[:300])
     shot("k3-kept-stale")
+    print("== R2-2. paired, permission denied, every bridge of the firm silent 30 minutes: one cause, one action")
+    scene(stale, "denied", "paired")
+    b = body()
+    ok(dl_shown() == 0, "R2-2. paired: installed, so no Download (%d)" % dl_shown())
+    ok(n("#app [data-tsm-top-stopped]") == 0 and "stopped answering" not in b, "R2-2. one cause: no 'stopped answering' while the browser cannot look (%s)" % txt("#app [data-tsm-top-title]"))
+    ok(attr(G, "data-tsm-hook") == "blocked" and n(G + " [data-tsm-allow=card]") == 1, "R2-2. step 1 says the browser's leave, with its steps (%s)" % attr(G, "data-tsm-hook"))
+    ck = n("#app [data-tsm-top-check]") + n("#app [data-tsm-go=check]")
+    ok(ck == 1, "R2-L6. one Check again on the screen (%d)" % ck)
+    ok(len(SENT.findall(b)) == 1, "R2-2. the permission sentence once (%d)" % len(SENT.findall(b)))
+    shot("r2-paired-denied-silent30")
     print("== K4. a kept record of another FinCom user, and the device's old record alone: nothing kept (M3)")
     for how in ("keptother", "signedout"):
         scene(devs, "denied", how)
@@ -355,7 +502,9 @@ def run(br, look, width):
     ok(b.count("Not connected yet") <= 1, "2. 'Not connected yet' at most once (%d)" % b.count("Not connected yet"))
     ok(n(G + " details[data-tsm-more] [data-tsm-cloud-knows]") == 1 and attr(G + " details[data-tsm-more]", "open") is None, "2. the logins' list folded under More (for support)")
     ok("Tally’s port 2512 is used by" not in b, "2. nothing of another login said while folded")
-    pg.click("#app [data-tsm-top-check]"); pg.wait_for_timeout(3500)
+    ck = n("#app [data-tsm-top-check]") + n("#app [data-tsm-go=check]")
+    ok(ck == 1, "R2-L6 unpaired. one Check again on the screen (%d)" % ck)
+    pg.locator("#app [data-tsm-top-check], #app [data-tsm-go=check]").first.click(); pg.wait_for_timeout(3500)
     b = body()
     ok(len(SENT.findall(b)) == 1 and n("#app [data-tsm-top-checked]") == 1, "2. after Check again: still once (%d): %s" % (len(SENT.findall(b)), txt("#app [data-tsm-top-checked]")))
     shot("2-unpaired-denied")
