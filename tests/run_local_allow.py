@@ -59,6 +59,7 @@ local-network-access: denied). Run on the React build: TDSDESK_SITE=../app/dist-
    R3-L3 an Allow the browser answers without a change event: the full look follows; R3-L4 one Check again on a step-3
       screen with the Allow line; R3-L5 an unpaired browser that may look keeps base's sign; R3-L6 the logins' list folded
       only on the browser's-leave step 1; R3-L8 a bridge id with no key is still this browser's for posting when it may look.
+      (R3 runs as tests/run_local_allow_r3.py: both looks at 1366.)
 Both looks, 1366 and 1500 wide. SHOTS=<dir> saves screenshots as <dir>/<SHOT_TAG>-<look>-<width>-<scene>.png."""
 import os, re, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -69,7 +70,8 @@ import run_tally_simple as TS
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 PORT = int(os.environ.get("TALLY_PORT", "9673"))
 SHOTS, TAG = os.environ.get("SHOTS", ""), os.environ.get("SHOT_TAG", "after")
-ONLY = os.environ.get("LA_ONLY", "")   # LA_ONLY=r3: only the review of round 3 (while fixing)
+# LA_ONLY=r3: only the review of round 3 (tests/run_local_allow_r3.py; kept apart so each run stays under 10 minutes)
+ONLY = os.environ.get("LA_ONLY", "")
 fails, errors = [], []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
@@ -546,8 +548,9 @@ def run(br, look, width):
         sv = E("() => { const r = tallyServe('%s'); return r ? [r.how, r.id] : null; }" % ZCO)
         ok(sv and sv[0] == "own" and sv[1] == "go-7", "R3-L8. a bridge id with no key, the browser may look: this browser's own for posting, as before (%s)" % sv)
 
-    if width == 1366: r3()
-    if ONLY: pg.close(); return
+    if ONLY:
+        if width == 1366: r3()
+        pg.close(); return
     if look == "new" and width == 1366:
         sweep()
         allow_line()
