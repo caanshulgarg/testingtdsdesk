@@ -32,6 +32,10 @@ Sentry: the page died before any script ran). FinCom never stays blank (index.ht
      back to review-prev/ (finding 6), "FinCom updated; opened the last working version" said, nothing of FinCom's left in
      the tab's name; storage as usual: a name set by another site is never read, going back leaves the name alone; a tab
      named by something else: the build that failed is not offered again, its name kept.
+ 20. (review of 9cdb9ce10, low 4) Reload pressed and the leave cancelled: the button and words come back, nothing
+     written, and a second press opens review/.
+ 19. (review of 9cdb9ce10) site storage blocked, the person reloads review-prev/ after a heal: the build review/ holds at
+     the first look is kept as one that may have failed, not offered; a different build published later is.
 HEAL_ONLY=15,16 runs only those steps (10 runs 10 and 11 together).
 Served as Cloudflare serves main (tests/cf_pages.py rules: /review/legacy.js immutable as on main since 2d196fd33; an
 ETag from the content and no Last-Modified, as Workers static assets answer). Chromium only here.
@@ -531,11 +535,15 @@ with sync_playwright() as p:
             ok(good, "the failing build: healed to review-prev/, drawn (%s s, %s)" % (secs, pg.url))
             line, waited = wait_line(pg, 20)
             ok(not line, "the build that just failed here is not offered again (%r after %s s; a minute later: 13b)" % (line, waited))
-            MAP["review"] = RTB2   # another build published (it fails too); the tab reloaded (the next look 15 s after, not a minute)
+            # the tab reloaded: with storage blocked it remembers nothing, so the build at review/ at its first look is kept
+            # as one that may have failed (review of 9cdb9ce10, finding 1; step 19); another build published then is offered
             try: pg.reload(wait_until="commit")
             except Exception: pass
             drawn(pg, 15000)
-            line, waited = wait_line(pg, 30)
+            line, waited = wait_line(pg, 20)
+            ok(not line, "reloaded, review/ still the failing build: not offered (%r after %s s)" % (line, waited))
+            MAP["review"] = RTB2   # another build published (it fails too)
+            line, waited = wait_line(pg, 75)
             ok("A new version of FinCom is ready" in line, "another build published: the line comes (%s s, %r)" % (waited, line))
             n0 = len(navs)
             try: pg.click("#fincom-back-line button", timeout=5000)
@@ -636,6 +644,55 @@ with sync_playwright() as p:
             line, waited = wait_line(pg, 25)
             ok(not line, "the build that just failed is not offered (%r after %s s)" % (line, waited))
             ok(name_of(pg) == "other-window", "the tab's own name left as it was (%r)" % name_of(pg)[:80])
+            ctx.close()
+
+        if want("19"):
+            print("19. site storage blocked: the person reloads review-prev/ after a heal; the build that just failed is not offered (review of 9cdb9ce10, findings 1 and 2)")
+            ctx, pg, navs = blocked_ctx(); MAP["review"] = NEW
+            pg.goto(URL); drawn(pg, 30000)
+            MAP["review"] = RTB
+            try: pg.goto(URL, wait_until="commit")
+            except Exception: pass
+            good, secs, said = at_prev(pg, 40)
+            ok(good, "healed to review-prev/, drawn (%s s, %s)" % (secs, pg.url))
+            for rnd in range(2):
+                try: pg.reload(wait_until="commit")
+                except Exception: pass
+                drawn(pg, 20000)
+                line, waited = wait_line(pg, 30)
+                ok(not line and "/review-prev/" in pg.url, "reload %d: review/ still the failing build: not offered (%r after %s s, %s)" % (rnd + 1, line, waited, pg.url))
+                if line: break
+            MAP["review"] = NEW   # a different, good build published: offered
+            line, waited = wait_line(pg, 75)
+            ok("A new version of FinCom is ready" in line, "a different build published: the line comes (%s s, %r)" % (waited, line))
+            ok(len([x for x in navs if x.startswith("/review/")]) == 2, "review/ opened twice in all (the good one, the failing one): %s" % navs)
+            ctx.close()
+
+        if want("20"):
+            print("20. Reload pressed on the line and the leave cancelled (a page's own \"leave this page?\"): the button comes back, the build still offered (review of 9cdb9ce10, low 4)")
+            ctx = ctx_new(); MAP["review"] = NEW; pg = ctx.new_page()
+            dlg = []
+            def on_dialog(d):
+                dlg.append(d.type)
+                try: d.dismiss()
+                except Exception: pass
+            pg.on("dialog", on_dialog)
+            pg.goto(URL.replace("/review/", "/review-prev/")); drawn(pg, 30000)
+            line, waited = wait_line(pg, 30)
+            ok("A new version of FinCom is ready" in line, "offered (%s s, %r)" % (waited, line))
+            ev(pg, "(window.__zzStay = (e) => { e.preventDefault(); e.returnValue = ''; }, addEventListener('beforeunload', window.__zzStay), 1)")
+            try: pg.click("#fincom-back-line button", timeout=5000)
+            except Exception as e: print("   (could not press: %s)" % str(e)[:60])
+            pg.wait_for_timeout(6000)
+            st = ev(pg, "JSON.stringify({b: !!document.querySelector('#fincom-back-line button:not([disabled])'), t: (document.getElementById('fincom-back-line') || {}).textContent || '', d: sessionStorage.getItem('fincom:back-done')})", "{}")
+            o = json.loads(st or "{}")
+            ok("/review-prev/" in pg.url and dlg and o.get("b") and "A new version of FinCom is ready" in o.get("t", "") and not o.get("d"), "the leave cancelled: still on review-prev/, the button back and nothing written (%s, dialogs %s, %s)" % (pg.url, dlg, st))
+            ev(pg, "(removeEventListener('beforeunload', window.__zzStay), 1)")
+            try: pg.click("#fincom-back-line button", timeout=5000)
+            except Exception as e: print("   (could not press again: %s)" % str(e)[:60])
+            t0 = time.time(); good = False
+            while time.time() - t0 < 30 and not good: good = "/review-prev/" not in pg.url and drawn(pg, 500); pg.wait_for_timeout(250)
+            ok(good and build_of(pg) == "new", "pressed again: review/ opens (%s, %s)" % (pg.url, build_of(pg)))
             ctx.close()
     finally:
         br.close(); srv.shutdown(); shutil.rmtree(TMP, ignore_errors=True)
