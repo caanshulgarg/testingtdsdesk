@@ -172,8 +172,8 @@ def make(d):
     put("axis-7777-other-client.pdf", statement_pdf("Axis Bank", "UTIB0007777", "917020047777", holder="Made-up Other Traders", rows=stmt_rows(9, seed=3)))
     put("sbi-5555-other-holder.pdf", statement_pdf("State Bank of India", "SBIN0005555", "30020045555", holder="Made-up Person Nine", rows=stmt_rows(9, seed=4)))
     put("icici-4321-other-holder.pdf", statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", holder="Made-up Person Nine", rows=stmt_rows(7, start=datetime.date(2026, 11, 1), opening=50000, seed=11)))
-    put("credit-card-oct.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "4386XXXXXXXX9012", rows=CARD, title="CREDIT CARD STATEMENT", kind="Card No. 4386 XXXX XXXX 9012  Total Amount Due  Minimum Amount Due"))
-    put("loan-account.pdf", statement_pdf("Axis Bank", "UTIB0007777", "923060012345", rows=stmt_rows(6, seed=6), title="LOAN ACCOUNT STATEMENT", kind="Home Loan  EMI  Principal  Interest"))
+    put("credit-card-oct.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "4386XXXXXXXX9012", rows=CARD, title="CREDIT CARD STATEMENT", kind="Card No. 4386 XXXX XXXX 9012  Total Amount Due 12,345.00  Minimum Amount Due 620.00"))
+    put("loan-account.pdf", statement_pdf("Axis Bank", "UTIB0007777", "923060012345", rows=stmt_rows(6, seed=6), title="LOAN ACCOUNT STATEMENT", kind="Home Loan  Loan A/c No 923060012345  Principal Outstanding 9,50,000.00  EMI 15,000.00"))
     # a scanned page whose words cannot be read (a faint, blurred copy): the free reader finds next to nothing
     from PIL import ImageFilter
     faint = page_image(["." * 3] * 4, stamp=False).filter(ImageFilter.GaussianBlur(6))

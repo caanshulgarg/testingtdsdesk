@@ -640,10 +640,11 @@ run_tally_split_choice.py             180  TDSDESK_SITE=../app/dist-test
 run_upload_say.py                     900  TDSDESK_SITE=../app/dist-test
 # its review (04-Dec-2026): real statements never refused for a word; ledgers asked; keyboard; twice; nothing paid unasked
 run_upload_say2.py                    900  TDSDESK_SITE=../app/dist-test
-# its later reviews: aliases, kinds, same-named files, many files, a 51-row classify table, files dropped while one is read
+# its later reviews: aliases, kinds, same-named files, many files, a 70-row classify table, files dropped while one is read, a client opened meanwhile, buttons pressed while others are read
 run_upload_say3.py                    900  TDSDESK_SITE=../app/dist-test
 run_upload_say4.py                    900  TDSDESK_SITE=../app/dist-test
 run_upload_say5.py                    900  TDSDESK_SITE=../app/dist-test
+run_upload_say6.py                    900  TDSDESK_SITE=../app/dist-test
 run_bank_dec_heal.py                  120  TDSDESK_SITE=../app/dist-test
 run_bank_deleted_reupload.py          150  TDSDESK_SITE=../app/dist-test
 # next-tally-simple (02-Nov-2026): the simple Tally page (the guided box, the strip, the one table, filters, no computer names,
