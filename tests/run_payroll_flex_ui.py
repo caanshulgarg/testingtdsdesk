@@ -369,19 +369,22 @@ def now_flow(br, w, kind, nl):
     c = N()["calls"]
     ok(len(c) == 1 and c[0][0] == "assistant-night" and c[0][1] == {"action": "payroll_now", "client_id": "c1", "ym": "202610", "press": True}, kind + " 12. one call: assistant-night payroll_now, this client, Oct 2026, a person's press")
     said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
-    ok("Made" in said and "Daily Check › Entries" in said and pg.locator("[data-make-now]").count() == 0 and pg.locator("[data-now-open]").count() == 1, kind + " 12. made: said, Open it, no button again")
+    # (next-fix-payroll-clear, review 6 #6/#7) where to approve it is said once, on the line at the top, with its one button
+    top = (pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else "")
+    ok("Made" in said and "Daily Check › Entries" not in said and "Approve it on Daily Check › Entries" in top and pg.locator("[data-make-now]").count() == 0 and pg.locator("[data-pr-open-entries]").count() == 1, kind + " 12. made: said; where to approve it on the line, with Open Daily Check › Entries; no button again: " + top[:160])
     shot(pg, "15-made-now", kind)
     # the page opened again: made already (the night or the button): said, no button
     pg.evaluate("() => { S.booksTab = 'ledgers'; render(); return true; }"); settle(pg, 300)
     pg.evaluate("() => { S.booksTab = 'payroll'; render(); return true; }"); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
     if pg.locator("[data-kept-open='202610']").count(): pg.click("[data-kept-open='202610']"); settle(pg, 500)
     said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
-    ok("already" in said.lower() and pg.locator("[data-make-now]").count() == 0 and len(N()["calls"]) == 1, kind + " 12. opened again: made already, said; no button, no call")
-    if pg.locator("[data-now-open]").count(): pg.click("[data-now-open]"); settle(pg, 500)
+    top = (pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else "")
+    ok("is made" in top and pg.locator("[data-make-now]").count() == 0 and len(N()["calls"]) == 1, kind + " 12. opened again: made already, said on the line; no button, no call: " + top[:160])
+    if pg.locator("[data-pr-open-entries]").count(): pg.click("[data-pr-open-entries]"); settle(pg, 500)
     pg.wait_for_timeout(600)
     ok(pg.evaluate("() => S.view === 'home' && S.homeTab === 'daily'") and (pg.locator("[data-tab=entries][aria-selected=true]").count() == 1 or pg.locator("[data-daily]").count() >= 1), kind + " 12. Open it: Daily Check, its Entries")
     # (review 6) approved or rejected: Daily Check › Entries lists neither, so no "Open it" that leads nowhere
-    for stt, words in (("approved", "already made and approved."), ("rejected", "already made, and rejected on Daily Check.")):
+    for stt, words in (("approved", "already made and approved."), ("rejected", "was rejected on Daily Check, so nothing went to Tally.")):
         pg.evaluate("(s) => { window.__now.entries['202610'].state = s; S.view = 'company'; S.tab = 'books'; S.booksTab = 'payroll'; render(); return true; }", stt); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
         if pg.locator("[data-kept-open='202610']").count(): pg.click("[data-kept-open='202610']"); settle(pg, 500)
         said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
@@ -390,7 +393,8 @@ def now_flow(br, w, kind, nl):
             top = pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else ""
             ok(top.startswith("Approved") and pg.locator("[data-make-now-card]").count() == 0 and pg.locator("[data-now-open]").count() == 0, kind + " 12. already approved: said once, on the line (no card, no Open it): " + top[:160])
             continue
-        ok(words in said and pg.locator("[data-now-open]").count() == 0 and "Approve it" not in said, kind + " 12. already " + stt + ": said, no Open it to a list without it: " + said[:160])
+        top = (pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else "")
+        ok(words in top and pg.locator("[data-now-open]").count() == 0 and pg.locator("[data-pr-open-entries]").count() == 0 and "Approve it" not in said + top, kind + " 12. already " + stt + ": said on the line, no Open it to a list without it: " + top[:160])
     ctx.close()
     # the running month, and Tally Payroll
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
@@ -425,7 +429,8 @@ def now_flow(br, w, kind, nl):
     if mk.count(): mk.click(); pg.wait_for_selector("[data-now-said]", timeout=10000); settle(pg, 800)
     said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
     # (review 5) the bridge here too old: no Approve on the page yet, so the bridge first, then approve
-    ok("Made" in said and "Update FinCom Bridge (below), then approve it here." in said and pg.locator("[data-no-entry]").count() == 0, kind + " 12. Tally Payroll made, the bridge too old: update it, then approve it here (the entry read again): " + said[:160])
+    top = (pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else "")
+    ok("Made" in said and "Update FinCom Bridge (below), then approve it here." in top and "approve it here" not in said and pg.locator("[data-no-entry]").count() == 0, kind + " 12. Tally Payroll made, the bridge too old: update it, then approve it here, said once on the line (the entry read again): " + top[:160])
     shot(pg, "17-tally-made-now", kind)
     ok(pg.evaluate("() => window.__pr.posts") == 0, kind + " 12. nothing posted to Tally by making it")
     if w < 600: ok(noside(pg), kind + " 12. no sideways scroll")
