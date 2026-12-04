@@ -24,6 +24,7 @@ import Steps from "./Steps.jsx";
 import { payrollOne } from "../../../../server/_shared/dailyjournals.js";
 import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
+import { beingApproved } from "../daily/data.js";
 import "./payroll.css";
 /* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, goSettings, goClient */
 
@@ -36,7 +37,8 @@ const who = () => { try { return typeof whoAmI === "function" ? whoAmI() : ""; }
 const saveCo = (co) => { try { Store.saveCompany(co); } catch (e) { /* kept on this page */ } };
 // India's month now (the running month); curYm is the month before it, the sheet's month at first
 const nowYm = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7).replace("-", "");
-const curYm = () => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCMonth(d.getUTCMonth() - 1); return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, "0"); };
+// (review) the 1st first: on the 29th-31st, the month before would otherwise roll over (31-Dec gave Dec, 30-Mar gave Mar)
+const curYm = () => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, "0"); };
 const books = () => (typeof S === "object" && S.books) || {};
 const payData = () => { try { return typeof Payroll === "object" ? Payroll.data() : {}; } catch (e) { return {}; } };
 // FinCom's AI for a new layout: the firm's assistant (registers.js SheetAI.map, "sheet_map"), loaded when first needed
@@ -227,13 +229,15 @@ function Proof({ res }) {
     {(res.problems || []).length > 1 && <ul className="pr-list">{res.problems.map((w, i) => <li key={i}>{w}.</li>)}</ul>}
   </div>;
 }
-function TallyPreview({ co, rows, ledgers, onJournal, tick, onUpdated, onPosted, onChange }) {
+function TallyPreview({ co, rows, ledgers, onJournal, tick, onUpdated, onPosted, onChange, onProof }) {
   const pd = payData(), heads = pd.heads || {}, [, kick] = useState(0);
   const ym = (rows[0] || {}).month || "";
   const [ent, setEnt] = useState(undefined), [busy, setBusy] = useState(""), [res, setRes] = useState(null), [setup, setSetup] = useState(undefined), [past, setPast] = useState([]);
   useEffect(() => { let on = true; setEnt(undefined); TPost.loadEntry(co.id, ym).then((x) => on && setEnt(x)); return () => { on = false; }; }, [co.id, ym, res, tick]);
   useEffect(() => { let on = true; TPost.setupLink().then((x) => on && setSetup(x)); return () => { on = false; }; }, []);
   useEffect(() => { let on = true; if (ent && ent.state === "approved") import("../../lib/asstEntries.js").then((A) => TPost.proofOf(co.id, ym, A)).then((x) => on && setPast(x || [])).catch(() => {}); return () => { on = false; }; }, [ent && ent.state]);
+  // (review M-B) the page says "Posted to Tally" only when Tally has every part: the proof, or Approve's own
+  useEffect(() => { if (onProof) onProof(res && res.ok ? res.proof || [] : past); }, [past, res]);
   const ev = (ent && ent.voucher) || {};
   const p = TPost.prepare({ co, ym, rows, date: TPost.lastDay(ym), pay: pd, ledgers, books: books(), payable: ev.kind === "tallyPayroll" ? ev.party : "" });
   const pick = (k, v) => { co.payHeadPlan = Object.assign({}, co.payHeadPlan, { [k]: v }); saveCo(co); kick((x) => x + 1); onChange && onChange(); };
@@ -298,12 +302,12 @@ function TallyPreview({ co, rows, ledgers, onJournal, tick, onUpdated, onPosted,
 // ---------------------------------------------------------------- 5. make the journal now
 const LIVE = "ready,held,approving,approved,rejected";
 async function madeOf(cid, ym) {
-  try { const r = await Cloud.api("night_entries?select=id,state,updated_at&client_id=eq." + encodeURIComponent(cid) + "&source=eq.payroll&dedupe=eq." + encodeURIComponent(TPost.dedupeOf(ym)) + "&state=in.(" + LIVE + ")&limit=1"); return (r || [])[0] || null; }
+  try { const r = await Cloud.api("night_entries?select=id,state,updated_at,decided_at&client_id=eq." + encodeURIComponent(cid) + "&source=eq.payroll&dedupe=eq." + encodeURIComponent(TPost.dedupeOf(ym)) + "&state=in.(" + LIVE + ")&limit=1"); return (r || [])[0] || null; }
   catch (e) { return undefined; }
 }
 const openDaily = (tab, id) => { try { S.dcTab = tab; S.dcOpen = id || ""; if (typeof navHome === "function") navHome("daily"); } catch (e) { /* stays here */ } };
-function MakeNow({ co, ym, tally, onState, saved, held }) {
-  const [ex, setEx] = useState(undefined), [busy, setBusy] = useState(false), [said, setSaid] = useState(null), [auto, setAuto] = useState(false);
+function MakeNow({ co, ym, tally, onState, saved, held, ex0 }) {
+  const [ex, setEx] = useState(ex0 || null), [busy, setBusy] = useState(false), [said, setSaid] = useState(null), [auto, setAuto] = useState(false);
   const what = tally ? "Tally Payroll entry" : "journal", label = PS.monLabel(ym), running = ym === nowYm();
   const make = async (by) => {
     setBusy(true); setAuto(by === true);
@@ -319,11 +323,10 @@ function MakeNow({ co, ym, tally, onState, saved, held }) {
     else if (r.withdrawn) { setEx(null); onState(false, true); }
   };
   // (review 3) the running month's salary just kept (or replaced) and its entry still ready or held: made again by itself
-  useEffect(() => { let on = true; setEx(undefined); setSaid(null); onState(false);
-    madeOf(co.id, ym).then((x) => { if (!on) return; setEx(x); onState(!!x);
-      if (saved && running && x && (x.state === "ready" || x.state === "held") && canWrite()) make(true); });
-    return () => { on = false; }; }, [co.id, ym, tally, saved]);
-  if (ym > nowYm() || ex === undefined) return null;
+  // (review low 4) the entry as the page read it (one read on open): the page mounts this card again for another month, method or save
+  useEffect(() => { const x = ex0 || null; onState(!!x);
+    if (saved && running && x && (x.state === "ready" || x.state === "held") && canWrite()) make(true); }, []);
+  if (ym > nowYm()) return null;
   const where = tally ? "Approve it on this page." : "Approve it on Daily Check › Entries.";
   const open = (id) => !tally && <button type="button" className="linkbtn" onClick={() => openDaily("entries", id)} data-now-open="">Open it</button>;
   const k = said ? said.kind : ex ? "already" : "";
@@ -342,9 +345,9 @@ function MakeNow({ co, ym, tally, onState, saved, held }) {
       : k === "kept" && said.client ? <p className="pr-line" data-now-said="">{said.words || "Waiting for the client’s answer for " + label + " on Daily Check › From clients."} <button type="button" className="linkbtn" onClick={() => openDaily("clients")} data-now-clients="">Open From clients</button></p>
       : k === "kept" ? <p className="pr-line" data-now-said="">{said.words || "Daily Check needs you for " + label + "."} {youLink}</p>
       : <>
-        {/* (next-fix-payroll-clear, review M1) the posting computer's bridge too old: held, with its reason; the download is the one primary */}
-        <div className="pr-acts"><button type="button" className={"btn small" + (held ? "" : " primary")} disabled={busy || !canWrite() || !!held} onClick={make} data-make-now="" data-held={held ? "" : undefined}>{busy ? "Making…" : "Make the " + what + " now"}</button>
-          <span className="note">{held ? "First update FinCom Bridge (below); then make it here." : running ? label + " isn’t over yet. The " + what + " is made from the salary kept now." : "Daily Check would make it tonight. Make it now to approve it today."}</span></div>
+        {/* (next-fix-payroll-clear, review M1) the bridge too old or a pay head to pick: offered, not primary, with what to do first */}
+        <div className="pr-acts"><button type="button" className={"btn small" + (held ? "" : " primary")} disabled={busy || !canWrite()} onClick={make} data-make-now="" data-held={held ? "" : undefined}>{busy ? "Making…" : "Make the " + what + " now"}</button>
+          <span className="note">{held ? held : running ? label + " isn’t over yet. The " + what + " is made from the salary kept now." : "Daily Check would make it tonight. Make it now to approve it today."}</span></div>
         {said && <p className="pr-line note" data-now-said="">{said.words}</p>}
       </>}
   </section>;
@@ -383,10 +386,14 @@ export default function PayrollPage() {
   useEffect(() => { if (co && !(S.books && S.books.cid === co.id) && typeof openBooks === "function") Promise.resolve(openBooks(co.id)).then(() => kick((x) => x + 1), () => {}); }, [co && co.id]);
   // (next-fix-payroll-clear, review M3/M6) the month's entry, read on the page for everyone signed in (a viewer too): made,
   // waiting for approval, or posted, so the line at the top says where the month stands
-  const [ent0, setEnt0] = useState(null), monthTop = st && st.step === "read" && st.rows ? (PS.check(st.rows).months[0] || "") : "";
-  useEffect(() => { let on = true; setEnt0(null);
-    if (co && monthTop && kept && cloudOn()) madeOf(co.id, monthTop).then((x) => { if (on) setEnt0(x || null); });
-    return () => { on = false; }; }, [co && co.id, monthTop, kept, tick, made]);
+  // (review low 4) one read on open and on a month change (again only after an action: tick); undefined while it is read
+  const monthTop = st && st.step === "read" && st.rows ? (PS.check(st.rows).months[0] || "") : "";
+  // read again, as Make now did, when the month is opened or saved again (saved) or posted another way (tally)
+  const tallyTop = co && monthTop ? PS.methodOf(co) === "tally" && !(co.payrollJournal || {})[monthTop] : false;
+  const entKey = co && monthTop && kept && cloudOn() ? co.id + "|" + monthTop + "|" + saved + "|" + tallyTop : "", [entR, setEntR] = useState({ k: "", v: null });
+  useEffect(() => { let on = true; if (entKey) madeOf(co.id, monthTop).then((x) => { if (on) setEntR({ k: entKey, v: x || null }); }); return () => { on = false; }; }, [entKey, tick]);
+  const ent0 = !entKey ? null : entR.k === entKey ? entR.v : undefined;
+  const [tpProof, setTpProof] = useState([]), [stash, setStash] = useState({}), [leave, setLeave] = useState(null);
   if (!co) return null;
   const method = PS.methodOf(co);
   // the ledgers: the cloud copy's list (as Approve checks them), else the books open here (ledger -> group)
@@ -415,7 +422,7 @@ export default function PayrollPage() {
       if (cloudOn()) madeOf(co.id, month).then((x) => setSureMade(x && x.state !== "rejected" ? x : null), () => setSureMade(null));
       return;
     }
-    const b = books(); b.salary = PS.mergeSalary(b.salary, rows); try { await saveBooks(); } catch (e) { /* kept here */ } setKept(true); setSure(false); setSaved(Date.now()); if (st && st.how === "manual") putDraft(month, null); say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " saved for " + PS.monLabel(month) + ".");
+    const b = books(); b.salary = PS.mergeSalary(b.salary, rows); try { await saveBooks(); } catch (e) { /* kept here */ } setKept(true); setSure(false); setSaved(Date.now()); setTpProof([]); setStash((o) => { const n = Object.assign({}, o); delete n[month]; return n; }); if (st && st.how === "manual") putDraft(month, null); say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " saved for " + PS.monLabel(month) + ".");
   };
   // by hand: a draft per month (review B1), so nothing typed is lost and nothing is asked: the month's own draft typed so
   // far, else the rows given (Change by hand on a month kept, from a sheet too), else the month's rows typed in and kept
@@ -444,14 +451,23 @@ export default function PayrollPage() {
   // its saved rule is read again for the month picked
   // (next-fix-payroll-clear, review M5) the picker is the month shown: another month picked while a month's salaries are open
   // opens that month's saved salaries, else the page starts that month afresh (never "Save Oct" under a Sep picker)
-  const pickMonth = (v) => {
-    const m = String(v || "").replace("-", ""); if (!/^\d{6}$/.test(m)) return;
-    setSure(false);
-    if (st && st.step === "read" && st.rule && st.grid && !kept && !(st.rule.map || {}).month && !(st.rule.map || {}).date) { setYm(m); setKept(false); setSt(Object.assign({}, st, PS.apply(st.rule, st.grid, st.hi, { month: m }))); return; }
+  // (review M-A) salaries read or typed and not saved are never thrown away: leaving their month asks first (Save them / Leave
+  // without saving / Stay), and what is left unsaved is kept for its month (stash), shown again on coming back
+  const unsaved = !!(rows && !kept && month);
+  const stashNow = () => { if (unsaved) setStash((o) => Object.assign({}, o, { [month]: st })); };
+  const guard = (to, go) => { if (unsaved && to !== month) { if (canWrite()) setLeave({ to, go }); else { stashNow(); go(); } } else go(); };
+  const goMonth = (m) => {
+    if (stash[m]) { setManual(false); setYm(m); setSaved(0); setKept(false); setSt(stash[m]); return; }
     const x = !manual && (!st || (st.step === "read" && m !== month)) ? keptMonths(books().salary).find((k) => k.ym === m) : null;
     if (x) { openKept(m, x.rows); return; }
     if (st && st.step === "read" && m !== month) { setSt(null); setSaved(0); }
     setYm(m); setKept(false);
+  };
+  const pickMonth = (v) => {
+    const m = String(v || "").replace("-", ""); if (!/^\d{6}$/.test(m)) return;
+    setSure(false);
+    if (st && st.step === "read" && st.rule && st.grid && !kept && !(st.rule.map || {}).month && !(st.rule.map || {}).date) { setYm(m); setKept(false); setSt(Object.assign({}, st, PS.apply(st.rule, st.grid, st.hi, { month: m }))); return; }
+    guard(m, () => goMonth(m));
   };
   const once = month && (co.payrollJournal || {})[month];
   const toggleOnce = () => { co.payrollJournal = Object.assign({}, co.payrollJournal); if (once) delete co.payrollJournal[month]; else co.payrollJournal[month] = { by: who(), at: new Date().toISOString() }; saveCo(co); kick((x) => x + 1); };
@@ -459,31 +475,44 @@ export default function PayrollPage() {
   const layouts = (co.payrollFormats || []).filter((r) => !r.deleted).length, mon = PS.monLabel(month);
   const asJournal = method === "journal" || (method === "tally" && !!once), what = asJournal ? "journal" : "Tally Payroll voucher";
   const dmy = (d) => { const t = String(d || "").replace(/-/g, "").slice(0, 8); return /^\d{8}$/.test(t) ? t.slice(6, 8) + "-" + PS.monLabel(t.slice(0, 6)).slice(0, 3) + "-" + t.slice(0, 4) : ""; };
-  // (review M3) posted: the entry approved, or the month's journal in Tally's books (FinCom's id in its narration)
+  // (review M-B) "Posted to Tally" only when Tally has it: the journal's FinCom id in Tally's books, or every Tally Payroll part
+  // in the proof; approved alone may only be queued for the Tally computer. Salaries changed since: what differs is said
   const inTally = rows && kept && month ? (books().vouchers || []).find((v) => v && !v.cancel && !v.opt && String(v.narr || "").includes("TDSDesk:" + voucherId("payroll:" + month))) : null;
   const entSt = (ent0 && ent0.state) || (made === true ? "ready" : "");
-  const posted = !!(rows && kept && chk.ok && (entSt === "approved" || inTally));
+  const tp = rows && kept && chk.ok && method === "tally" && !once ? TPost.prepare({ co, ym: month, rows, date: TPost.lastDay(month), pay: payData(), ledgers: led, books: books(), payable: "" }) : null;
+  const tpIn = !asJournal && tpProof.length > 0 && tpProof.every((r) => r && r.ok && !r.unconfirmed);
+  const differ = !rows || !kept ? "" : asJournal ? (inTally ? TPost.journalAfterWords(inTally, chk.tot.gross, rows.length, mon) : "")
+    : tpIn ? [TPost.notInTallyWords(tpProof, tp ? tp.vouchers : [], mon), TPost.goneWords(tpProof, tp ? tp.vouchers : [], mon)].filter(Boolean).join(" ") : "";
+  const inT = asJournal ? !!inTally : tpIn;
+  const posted = !!(rows && kept && chk.ok && method && inT && !differ);
   const step = manual ? 1 : st && st.step === "map" ? 2 : !rows ? 1 : !chk.ok ? 2 : !kept ? 3 : posted ? 5 : 4;
   // (review M2) Tally Payroll: a pay head still to pick comes first; the bridge only once the vouchers are ready to post
-  const tp = step === 4 && method === "tally" && !once ? TPost.prepare({ co, ym: month, rows, date: TPost.lastDay(month), pay: payData(), ledgers: led, books: books(), payable: "" }) : null;
-  const ready = !!(tp && tp.vouchers.length && !tp.missing.length && !tp.problems.length);
+  const ready = !!(step === 4 && tp && tp.vouchers.length && !tp.missing.length && !tp.problems.length);
   const brOld = !!(ready && entSt !== "approved" && !TPost.bridgeOk(TPost.postingBridge(co).version));
+  const held = step === 4 && tp && tp.missing.length ? "First pick the Tally pay head (below)." : brOld ? "First update FinCom Bridge (below) to post it." : "";
   const viewer = !canWrite(), whatE = asJournal ? "journal" : "Tally Payroll entry";
   let line = "", next = false, action = null;
-  if (step === 1) line = manual ? "Type each employee’s pay. FinCom adds it up as you type." : "Upload the month’s salary sheet, or type the salaries in.";
+  const goSignIn = () => { try { goSettings("account"); } catch (e) { /* stays here */ } };
+  if (step === 1 && !manual && !st && stash[ym]) { line = "You uploaded salaries for " + PS.monLabel(ym) + " and did not save them."; action = <button type="button" className="btn small primary" onClick={() => goMonth(ym)} data-pr-continue="">Continue</button>; }
+  else if (step === 1 && !manual && typed(drafts[ym])) { line = "You typed salaries for " + PS.monLabel(ym) + " and did not save them."; action = <button type="button" className="btn small primary" onClick={() => openManual()} data-pr-continue="">Continue</button>; }
+  else if (step === 1) line = manual ? "Type each employee’s pay. FinCom adds it up as you type." : "Upload the month’s salary sheet, or type the salaries in.";
   else if (step === 2) line = st.step === "map" ? "Check what each column of the sheet is. FinCom remembers it for next time."
     : chk.bad.length ? chk.bad.length + " employee" + (chk.bad.length === 1 ? " does" : "s do") + " not add up. Correct the sheet and upload it again, or type the salaries in."
     : chk.months.length > 1 ? "The sheet has more than one month. Upload one month at a time." : rows.length ? "The totals do not add up. Correct the sheet and upload it again." : "No employees were found in the sheet.";
   else if (step === 3) line = sure ? "These salaries replace the ones already saved for " + mon + "." : viewer ? mon + "’s salaries are not saved yet; the owner or staff save them." : "Check the totals, then save " + mon + "’s salaries.";
-  else if (step === 5) { const d = dmy(entSt === "approved" ? ent0 && ent0.updated_at : inTally && inTally.date); line = "Posted to Tally" + (d ? " on " + d : "") + ". " + mon + "’s payroll is done."; }
+  else if (step === 5) { const d = dmy(inTally ? inTally.date : ent0 && (ent0.decided_at || ent0.updated_at)); line = "Posted to Tally" + (d ? " on " + d : "") + ". " + mon + "’s payroll is done."; }
+  else if (differ) line = differ + " Correct it in Tally, or save again the salaries that were posted.";
   else if (!method) line = owner() ? "Choose how salary goes into Tally." : "Ask the owner to choose how salary goes into Tally.";
   else if (tp && tp.missing.length) line = "Pick the Tally pay head for " + tp.missing.map((k) => TP.keyWords(k)).join(", ") + " below.";
-  else if (!cloudOn()) { line = "Sign in to the firm account: FinCom then makes the " + what + ", and posts it to Tally when you approve it."; action = <button type="button" className="btn small primary" onClick={() => { try { goSettings("account"); } catch (e) { /* stays here */ } }} data-pr-signin="">Sign in</button>; }
+  else if (!cloudOn()) { line = "Sign in to the firm account: FinCom then makes the " + what + ", and posts it to Tally when you approve it."; action = <button type="button" className="btn small primary" onClick={goSignIn} data-pr-signin="">Sign in</button>; }
+  else if (ent0 === undefined) line = "Checking where " + mon + " stands…";
   else if (tp && tp.problems.length) line = "Tally needs a few things before posting: see below.";
   else if (brOld) line = "To post Tally Payroll, the posting computer needs the newer FinCom Bridge. Download it below.";
   else if (made === "you") line = "Daily Check is holding " + mon + " before the " + whatE + " is made: see below.";
   else if (entSt === "rejected") line = "The " + whatE + " for " + mon + " was rejected on Daily Check.";
-  else if (entSt === "approving") line = "The " + whatE + " for " + mon + " is being posted to Tally now.";
+  else if (entSt === "approved") { const d = dmy(ent0 && (ent0.decided_at || ent0.updated_at)); line = "Approved" + (d ? " on " + d : "") + ". It posts by itself when the Tally computer is on."; }
+  else if (entSt === "held") line = "Daily Check has a question on this entry: answer it on Daily Check › Entries.";
+  else if (entSt === "approving") line = beingApproved(ent0 || {}) ? "The " + whatE + " for " + mon + " is being approved now." : "Approving the " + whatE + " for " + mon + " stopped part-way. " + (viewer ? "The owner or staff approve it again." : asJournal ? "Approve it again on Daily Check › Entries." : "Approve it again below.");
   else if (entSt) line = viewer ? "The " + whatE + " is made and waits for the owner or staff to approve it." : asJournal ? "The journal is made. Approve it on Daily Check › Entries." : "The Tally Payroll entry is made. Approve it below.";
   else { line = viewer ? (month > curYm() ? "Saved. Daily Check makes the " + whatE + " after " + mon + " ends; the owner or staff approve it." : "Saved. Daily Check makes the " + whatE + " tonight; the owner or staff approve it.") : nextWords(month, asJournal ? "journal" : "tally"); next = true; }
   const methodCard = <Method co={co} onChange={() => kick((x) => x + 1)} primary={step === 4 && !method} />;
@@ -493,7 +522,7 @@ export default function PayrollPage() {
     {(!st || st.step === "read") && <section className="pr-card pr-start" data-pr-start="">
       {!rows && !manual && !kept0.length && <><p className="pr-line pr-empty" data-pr-empty="">No salaries saved for this client yet.</p>
         <p className="pr-line pr-empty note" data-pr-what="">FinCom takes the month’s salary from your sheet, checks it adds up and posts it to Tally. It does not work out PF, ESI, PT or TDS, make payslips or pay salaries.</p></>}
-      <label className={"btn small pr-file" + (step === 1 && !manual ? " primary" : "")}><Upload width={14} height={14} aria-hidden="true" />Upload salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
+      <label className={"btn small pr-file" + (step === 1 && !manual && !action ? " primary" : "")}><Upload width={14} height={14} aria-hidden="true" />Upload salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
       {!manual && <button type="button" className="btn small" onClick={() => openManual()} data-manual="">Type in salaries</button>}
       {!manual && <label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={(month || ym).slice(0, 4) + "-" + (month || ym).slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label>}
       {layouts > 0 && <span className="note">FinCom remembers {layouts} sheet layout{layouts === 1 ? "" : "s"}</span>}
@@ -501,15 +530,19 @@ export default function PayrollPage() {
     {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} />)}
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
-    {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={sure ? null : keep} kept={kept} skipped={st.skipped} />}
-    {rows && sure && was.n > 0 && <section className="pr-card pr-warn" data-replace-warn=""><p className="pr-line">{PS.monLabel(was.months[0] || month)} salaries are already saved ({was.n} employee{was.n === 1 ? "" : "s"}{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}). Saving these replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""}</p>
+    {leave && unsaved && <section className="pr-card pr-warn" data-leave=""><p className="pr-line"><b>{mon}’s salaries are not saved yet.</b></p>
+      <div className="pr-acts"><button type="button" className="btn small primary" onClick={async () => { const go = leave.go; setLeave(null); if (was.n) { keep(); return; } await keep(); go(); }} data-leave-save="">Save them</button>
+        <button type="button" className="btn small" onClick={() => { const go = leave.go; setLeave(null); stashNow(); go(); }} data-leave-go="">Leave without saving</button>
+        <button type="button" className="linkbtn" onClick={() => setLeave(null)} data-leave-stay="">Stay</button></div></section>}
+    {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={sure || leave || !canWrite() ? null : keep} kept={kept} skipped={st.skipped} />}
+    {rows && sure && was.n > 0 && canWrite() && <section className="pr-card pr-warn" data-replace-warn=""><p className="pr-line">{PS.monLabel(was.months[0] || month)} salaries are already saved ({was.n} employee{was.n === 1 ? "" : "s"}{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}). Saving these replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""}</p>
       <div className="pr-acts"><button type="button" className="btn small primary" disabled={sureMade === undefined} onClick={keep} data-keep-sure="">{sureMade === undefined ? "Checking…" : "Replace them"}</button> <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></div></section>}
     {rows && chk.ok && methodCard}
-    {rows && kept && chk.ok && method && month && cloudOn() && canWrite() && <MakeNow co={co} ym={month} tally={method === "tally" && !once} saved={saved} held={brOld} onState={(m, fresh) => { setMade(m); if (fresh) setTick((x) => x + 1); }} />}
-    {rows && chk.ok && method && (method === "tally" && !once ? <TallyPreview co={co} rows={rows} ledgers={led} onJournal={toggleOnce} tick={tick} onPosted={() => setTick((x) => x + 1)} onChange={() => kick((x) => x + 1)} onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />
+    {rows && kept && chk.ok && method && month && cloudOn() && canWrite() && ent0 !== undefined && <MakeNow key={month + "|" + (method === "tally" && !once) + "|" + saved} ex0={ent0} co={co} ym={month} tally={method === "tally" && !once} saved={saved} held={held} onState={(m, fresh) => { setMade(m); if (fresh) setTick((x) => x + 1); }} />}
+    {rows && chk.ok && method && (method === "tally" && !once ? <TallyPreview key={month} co={co} rows={rows} ledgers={led} onJournal={toggleOnce} tick={tick} onProof={setTpProof} onPosted={() => setTick((x) => x + 1)} onChange={() => kick((x) => x + 1)} onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />
       : <JournalPreview co={co} rows={rows} ledgers={led} asOnce={method === "tally" && !!once} />)}
     {rows && chk.ok && method === "tally" && once && owner() && <p className="pr-line"><button type="button" className="linkbtn" onClick={toggleOnce}>Post as Tally Payroll instead</button></p>}
-    {kept0.length > 0 && !manual && !(st && st.step === "map") && <KeptMonths list={kept0} onOpen={openKept} onEdit={(m, r) => openManual(m, r)} />}
+    {kept0.length > 0 && !manual && !(st && st.step === "map") && <KeptMonths list={kept0} onOpen={(m, r) => guard(m, () => openKept(m, r))} onEdit={(m, r) => guard(m, () => openManual(m, r))} />}
     {!(rows && chk.ok) && methodCard}
     <More label="Employees, Form 16 and 24Q" id="salary-tds"><p className="note">Employees’ PAN, tax regime and declarations, the pay register, Form 16 and the 24Q return are on the TDS page, from Tally’s payroll. <button type="button" className="linkbtn" onClick={open24} data-open-24q="">Open them</button></p></More>
   </div>;

@@ -40,6 +40,8 @@ const PL = { "Salary": "Indirect Expenses", "TDS on Salary 192": "Duties & Taxes
 process.stdout.write(JSON.stringify(booksOf(gstRows({ ym: "202610", filed: "", extraLedgers: PL }))));
 """
 BOOKS = json.loads(subprocess.run(["node", "--input-type=module", "-e", JS], cwd=HERE, capture_output=True, text=True, check=True).stdout)
+# FinCom's id of Nov 2026's payroll journal, as Tally's narration carries it once posted
+VID = subprocess.run(["node", "--input-type=module", "-e", 'import { voucherId } from "../server/_shared/dailytrust.js"; process.stdout.write(voucherId("payroll:202611"));'], cwd=HERE, capture_output=True, text=True, check=True).stdout
 # a made-up sheet of a layout never seen (Oct 2026)
 SHEET = "\n".join([
     "Emp Code,Employee Name,Days Paid,Basic,HRA,Gross Salary,PF (Employee),Prof Tax,TDS,Net Pay,Month",
@@ -65,7 +67,7 @@ SEED = """([books, o]) => { S.firm.firmName = "Sample & Co";
   S.books = b; Cloud.on = () => false; window.saveBooks = async () => {}; window.loadRegisters = async () => {}; window.openBooks = async () => {};
   window.SheetAI = undefined;
   S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return true; }"""
-CLOUD = """() => { window.__now = []; Cloud.on = () => true; Cloud.api = async (p) => String(p).startsWith('night_entries') ? (window.__ent ? [window.__ent] : []) : [];
+CLOUD = """() => { window.__now = []; Cloud.on = () => true; window.__reads = 0; Cloud.api = async (p) => { if (String(p).startsWith('night_entries')) { window.__reads++; return window.__ent ? [window.__ent] : []; } return []; };
   Cloud.fn = async (fn, body) => { window.__now.push(body); return {kind: 'made', id: 'n1', state: 'ready', words: ''}; }; render(); return true; }"""
 # the filled (primary) buttons a person sees on the page
 PRIMARY = """() => [...document.querySelectorAll('[data-payroll] .btn.primary')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map((e) => e.innerText.trim())"""
@@ -74,9 +76,10 @@ def settle(pg, ms=400):
     try: pg.wait_for_function("() => !document.querySelector('[data-loading-page], .react-loading')", timeout=8000)
     except Exception: pass
     pg.wait_for_timeout(120)
-def page(br, o, w=1440, h=900):
+def page(br, o, w=1440, h=900, clock=None):
     ctx = br.new_context(viewport={"width": w, "height": h}); ctx.add_init_script(NL_ON)
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    if clock: pg.clock.set_fixed_time(clock)
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"version": "2.5.22", "url": "assets/bridge-go/FinComBridge-Setup-2.5.22.exe", "file": "FinComBridge-Setup-2.5.22.exe"}})))
     pg.goto(URL); pg.wait_for_timeout(800); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [BOOKS, o]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg, 600)
@@ -114,7 +117,7 @@ try:
         ok(pg.locator("[data-manual-done]").is_disabled() and "Type at least one employee first." in pg.inner_text("[data-step=manual]"), "2. Use these salaries greyed, and says why")
         ok(pg.evaluate(PRIMARY) == ["Use these salaries"], "2. one primary: Use these salaries (%s)" % pg.evaluate(PRIMARY))
         # typed in: the month before India's month now, as the page starts
-        MON = pg.evaluate("() => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCMonth(d.getUTCMonth() - 1); return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }")
+        MON = pg.evaluate("() => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }")
         f(pg, 0, "Employee", "Test Person One"); f(pg, 0, "Days", "31"); f(pg, 0, "Basic", "20000"); f(pg, 0, "HRA", "8000"); f(pg, 0, "TDS", "1000"); f(pg, 0, "PT", "200"); f(pg, 0, "PF", "1800")
         pg.click("[data-add-row]"); f(pg, 1, "Employee", "Test Person Two"); f(pg, 1, "Basic", "15000"); f(pg, 1, "HRA", "6000"); f(pg, 1, "PF", "1800"); pg.fill("input[aria-label='Net row 2']", "20000"); settle(pg, 200)
         why = pg.locator("[data-row-why]").all_inner_texts()
@@ -185,23 +188,40 @@ try:
         ok("needs the newer FinCom Bridge" in now(pg), "7. signed in, the bridge too old: " + now(pg))
         ok(pg.evaluate(PRIMARY) == ["Download FinCom Bridge 2.5.22"], "7. (review M1) one primary: the download (%s)" % pg.evaluate(PRIMARY))
         shot(pg, "31-tally-signed-in-old-bridge-held")
-        ok(pg.locator("[data-make-now][data-held]").count() == 1 and pg.locator("[data-make-now]").is_disabled() and "First update FinCom Bridge" in pg.inner_text("[data-make-now-card]"), "7. (review M1) Make the entry now held, with its reason")
+        ok(pg.locator("[data-make-now][data-held]").count() == 1 and "First update FinCom Bridge" in pg.inner_text("[data-make-now-card]"), "7. (review M1) Make the entry now not primary, with what to do first")
         ok(pg.locator("[data-method]").evaluate("(e) => e.compareDocumentPosition(document.querySelector('[data-make-now-card]')) & 4") > 0, "7. the posting question above the action that depends on it")
         print("== 9. (review M3) posted, and made but not approved")
         SAL = [{"name": "Test Person One", "code": "", "month": "202611", "days": 30, "earn": {"Basic": 20000, "HRA": 8000}, "gross": 28000, "tds": 0, "profTax": 0, "pf": 0, "esi": 0, "net": 28000, "src": "manual"},
                {"name": "Test Person Two", "code": "", "month": "202610", "days": 31, "earn": {"Basic": 15000, "HRA": 6000}, "gross": 21000, "tds": 0, "profTax": 0, "pf": 0, "esi": 0, "net": 21000, "src": "manual"}]
         ctx, pg = page(br, {"method": "journal", "salary": SAL})
-        pg.evaluate("() => { window.__ent = {id: 'n1', state: 'approved', updated_at: '2026-12-02T10:00:00Z'}; }"); pg.evaluate(CLOUD); settle(pg, 300)
-        pg.click("[data-kept-open='202611']"); settle(pg, 700)
+        pg.evaluate("() => { window.__ent = {id: 'n1', state: 'approved', updated_at: '2026-12-03T10:00:00Z', decided_at: '2026-12-03T09:00:00Z'}; }"); pg.evaluate(CLOUD); settle(pg, 300)
+        pg.evaluate("() => { window.__reads = 0; }"); pg.click("[data-kept-open='202611']"); settle(pg, 700)
+        ok(pg.evaluate("window.__reads") == 1, "9. (review low 4) opening a month: one read of its entry (%s)" % pg.evaluate("window.__reads"))
         s = steps(pg)
-        ok(all(x.endswith(":done") for x in s) and "Posted to Tally on 02-Dec-2026." in now(pg), "9. posted: all four steps ticked, 'Posted to Tally on 02-Dec-2026' (%s): %s" % (s, now(pg)))
+        ok(s[3] == "4 Post to Tally:now" and "Approved on 03-Dec-2026. It posts by itself when the Tally computer is on." in now(pg) and "Posted" not in now(pg), "9. (review M-B) approved, not yet in Tally: approved on its decided date, step 4 in progress (%s): %s" % (s, now(pg)))
+        shot(pg, "37-approved-not-yet-in-tally")
+        pg.evaluate("(v) => { S.books.vouchers.push({id: 'vx1', date: '20261202', type: 'Journal', narr: 'Salary Nov 2026 | TDSDesk:' + v, ent: [{l: 'Salary', a: -28000}, {l: 'Salary Payable', a: 28000}]}); }", VID)
+        pg.click("[data-kept-open='202610']"); settle(pg, 500); pg.click("[data-kept-open='202611']"); settle(pg, 700)
+        s = steps(pg)
+        ok(all(x.endswith(":done") for x in s) and "Posted to Tally on 02-Dec-2026." in now(pg), "9. in Tally (FinCom's id in the books): all four steps ticked, 'Posted to Tally on 02-Dec-2026' (%s): %s" % (s, now(pg)))
         shot(pg, "32-posted-all-done")
         rd = pg.inner_text("[data-step=read] .pr-title")
         ok(rd.lower().count("saved") == 1, "9. (low) the title says saved once: " + rd)
+        pg.evaluate("() => { S.books.vouchers.find((v) => v.id === 'vx1').ent = [{l: 'Salary', a: -25000}, {l: 'Salary Payable', a: 25000}]; }")
+        pg.click("[data-kept-open='202610']"); settle(pg, 500); pg.click("[data-kept-open='202611']"); settle(pg, 700)
+        ok(steps(pg)[3] == "4 Post to Tally:now" and "has gross ₹25,000" in now(pg) and "done" not in now(pg) and "Correct it in Tally" in now(pg), "9. (review M-B) the salary changed after posting: what differs and the next step, not done: " + now(pg))
         pg.evaluate("() => { window.__ent = {id: 'n1', state: 'ready', updated_at: '2026-12-02T10:00:00Z'}; }")
         pg.click("[data-kept-open='202610']"); settle(pg, 700)
         ok(steps(pg)[3] == "4 Post to Tally:now" and "The journal is made. Approve it on Daily Check › Entries." in now(pg), "9. made, not approved: where to approve it: " + now(pg))
         shot(pg, "33-made-approve-on-daily-check")
+        pg.evaluate("() => { window.__ent = {id: 'n1', state: 'held', updated_at: '2026-12-02T10:00:00Z'}; }")
+        pg.click("[data-kept-open='202611']"); settle(pg, 500); pg.click("[data-kept-open='202610']"); settle(pg, 700)
+        ok("Daily Check has a question on this entry: answer it on Daily Check › Entries." in now(pg) and "Approve" not in now(pg), "9. (review low 1) held: answer Daily Check's question: " + now(pg))
+        shot(pg, "38-held-question")
+        pg.evaluate("() => { window.__ent = {id: 'n1', state: 'approving', updated_at: new Date(Date.now() - 2 * 3600e3).toISOString()}; }")
+        pg.click("[data-kept-open='202611']"); settle(pg, 500); pg.click("[data-kept-open='202610']"); settle(pg, 700)
+        ok("stopped part-way" in now(pg) and "being" not in now(pg), "9. (review low 2) an approval claimed 2 hours ago: stuck, not 'being posted now': " + now(pg))
+        pg.evaluate("() => { window.__ent = null; }")
         print("== 10. (review M5) the month picker while a saved month is open")
         pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 500)
         ok(pg.locator("[data-step=read]").count() == 0 and pg.locator("[data-keep]").count() == 0 and steps(pg)[0] == "1 Salaries:now" and pg.input_value("[data-sheet-month] input") == "2026-09", "10. a month with nothing saved: step 1 for Sep, nothing offered to save")
@@ -225,7 +245,62 @@ try:
         ok("waits for the owner or staff to approve it" in now(pg) and "approve it here" not in now(pg).lower() and pg.locator("[data-make-now]").count() == 0, "12. viewer, entry made: waits for the owner or staff: " + now(pg))
         pg.evaluate("() => { window.__ent = null; }"); pg.click("[data-kept-open='202610']"); settle(pg, 700)
         ok("the owner or staff approve it" in now(pg) and "approve it tomorrow" not in now(pg), "12. viewer, nothing made yet: words that match: " + now(pg))
+        pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 300)
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        ok(pg.locator("[data-keep]").count() == 0, "12. (review low 5) a viewer is offered no Save")
         ctx.close()
+        print("== 13. (review M-A) unsaved salaries are never thrown away")
+        ctx, pg = page(br, {"method": "journal", "salary": SAL})
+        pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 300)
+        pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]")
+        f(pg, 0, "Employee", "Test Person Three"); f(pg, 0, "Basic", "12000"); f(pg, 0, "HRA", "4800"); settle(pg, 200)
+        pg.click("[data-manual-done]"); settle(pg, 300)
+        pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 400)
+        lv = pg.inner_text("[data-leave]") if pg.locator("[data-leave]").count() else ""
+        ok("Sep 2026’s salaries are not saved yet." in lv and pg.evaluate(PRIMARY) == ["Save them"] and "Leave without saving" in lv and "Stay" in lv, "13. leaving unsaved salaries asks first; Save them the one primary (%s): %s" % (pg.evaluate(PRIMARY), lv))
+        shot(pg, "39-unsaved-leave-question")
+        pg.click("[data-leave-stay]"); settle(pg, 300)
+        ok(pg.locator("[data-leave]").count() == 0 and "Sep 2026 salaries" in pg.inner_text("[data-step=read]") and pg.input_value("[data-sheet-month] input") == "2026-09", "13. Stay: Sep's salaries still there")
+        pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 400); pg.click("[data-leave-go]"); settle(pg, 400)
+        ok(pg.locator("[data-how=kept]").count() == 1 and "Nov 2026 salaries" in pg.inner_text("[data-step=read]"), "13. Leave without saving: Nov's saved salaries opened")
+        pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 400)
+        ok(pg.locator("[data-how=manual]").count() == 1 and "Sep 2026 salaries" in pg.inner_text("[data-step=read]") and pg.locator("[data-keep]").count() == 1, "13. back to Sep: the unsaved salaries shown again, to save")
+        pg.fill("[data-sheet-month] input", "2026-12"); settle(pg, 400); pg.click("[data-leave-go]"); settle(pg, 400)
+        ok(steps(pg)[0] == "1 Salaries:now" and "You uploaded salaries for" not in now(pg), "13. a month with nothing: step 1")
+        pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 400); pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 400)
+        pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 400); pg.click("[data-leave-save]"); settle(pg, 600)
+        ok(any(r.get("month") == "202609" for r in pg.evaluate("() => S.books.salary")) and "Nov 2026 salaries" in pg.inner_text("[data-step=read]"), "13. Save them: Sep saved, then Nov opened")
+        # a sheet read and not saved, left, and back
+        pg.fill("[data-sheet-month] input", "2026-08"); settle(pg, 300)
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read]", timeout=10000); settle(pg, 300)
+        pg.fill("[data-sheet-month] input", "2026-07"); settle(pg, 400); pg.click("[data-leave-go]"); settle(pg, 400)
+        pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 400)
+        ok("Oct 2026 salaries" in pg.inner_text("[data-step=read]") and pg.locator("[data-how=kept]").count() == 0 and pg.locator("[data-keep]").count() == 1, "13. the sheet left unsaved: shown again for its month, to save")
+        # typed and not saved: said on the month's step 1, with Continue
+        pg.click("[data-leave-stay]") if pg.locator("[data-leave]").count() else None
+        ctx.close()
+        ctx, pg = page(br, {"method": "journal"})
+        pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); f(pg, 0, "Employee", "Test Person Four"); f(pg, 0, "Basic", "10000"); settle(pg, 200)
+        pg.click("[data-manual-cancel]"); settle(pg, 300)
+        ok(("You typed salaries for %s and did not save them." % MON) in now(pg) and pg.evaluate(PRIMARY) == ["Continue"], "13. typed, not saved: said on step 1, Continue the one primary (%s): %s" % (pg.evaluate(PRIMARY), now(pg)))
+        pg.click("[data-pr-continue]"); settle(pg, 300)
+        ok(pg.locator("[data-step=manual]").count() == 1 and pg.input_value("input[aria-label='Employee row 1']") == "Test Person Four", "13. Continue: the typed salaries back")
+        ctx.close()
+        print("== 14. (review low 3) Tally Payroll signed in, a pay head missing, no entry")
+        ctx, pg = page(br, {"tally": True}); pg.evaluate(CLOUD); settle(pg, 300)
+        pg.set_input_files("[data-sheet-in]", SF); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 200)
+        pg.click("[data-save-rule]"); pg.wait_for_selector("[data-preview=tally]", timeout=10000); settle(pg, 300)
+        pg.evaluate("() => { window.__reads = 0; }"); pg.click("[data-keep]"); settle(pg, 900)
+        ok("Pick the Tally pay head for Basic below." in now(pg) and "Make the Tally Payroll entry now" not in pg.evaluate(PRIMARY) and pg.locator("[data-make-now][data-held]").count() == 1, "14. the pay head first; Make the entry now held (%s)" % pg.evaluate(PRIMARY))
+        ok(pg.evaluate("window.__reads") <= 2, "14. (review low 4) saving the month: at most one read of the entry and one of the voucher's (%s)" % pg.evaluate("window.__reads"))
+        ctx.close()
+        print("== 15. (review low 6) the month the page starts on, at the month's end and start")
+        for at, want in (("2026-12-31T12:00:00+05:30", "2026-11"), ("2027-03-30T12:00:00+05:30", "2027-02"), ("2027-03-01T12:00:00+05:30", "2027-02"), ("2027-01-01T12:00:00+05:30", "2026-12")):
+            ctx, pg = page(br, {}, clock=at)
+            ok(pg.input_value("[data-sheet-month] input") == want, "15. on %s the page starts on %s (%s)" % (at[:10], want, pg.input_value("[data-sheet-month] input")))
+            ctx.close()
         print("== 8. Employees, Form 16 and 24Q; a phone")
         ctx.close()
         ctx, pg = page(br, {})
