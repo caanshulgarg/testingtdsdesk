@@ -21,7 +21,7 @@ ledger box with its suggestion, its ✓ and the "New" tag went out of view, reac
      the lines), and the tab underlined always matches what is shown: the rules closed elsewhere (another statement or
      client loaded, the lines' tab set again) puts the tab back on Lines to review; (b) Lines to review slimmer in the new
      look, every function kept: at 1440x900 at least 15 lines in view, no bar at the foot with nothing ticked, Confirm
-     all suggestions on the row of the lines' tabs and filters (and it works), no Rules button beside the Rules tab, Save
+     … suggestions in the statement's row beside Post (and it works; first beside the filters, which ran them off the page), no Rules button beside the Rules tab, Save
      and Settings under More, the client's name not repeated, the held-lines banner one line, the foot notes on one line;
      (c) amounts never cut ("28,00,000.…"); the classic look keeps its buttons and its bar.
 TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647)."""
@@ -151,7 +151,7 @@ SLIM = r"""() => { const W = """ + WHERE + """; const w = document.querySelector
   const ca = document.querySelector('[data-nl-confirm-all]'), held = document.querySelector('#app [data-bank-held]'), go = document.querySelector('#app [data-old-posted-go]'), cnt = document.querySelector('#app [data-bank-totals] > b');
   const top = (e) => { if (!e) return false; const r = e.getBoundingClientRect(), a = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!(a && (a === e || e.contains(a))); };
   return {rows, cut, sw: w && w.scrollWidth, cw: w && w.clientWidth, table: vis(w), bar: vis(document.querySelector('.bs-bankbar')),
-    confirm: ca ? [W(ca), !!ca.closest('.bs-line'), ca.textContent] : null, footConfirm: [...document.querySelectorAll('.bs-bankbar button')].some((x) => /Confirm all/.test(x.textContent)),
+    confirm: ca ? [W(ca), !!ca.closest(".bk-actions"), ca.textContent] : null, footConfirm: [...document.querySelectorAll('.bs-bankbar button')].some((x) => /Confirm all/.test(x.textContent)),
     rulesBtn: vis(head && head.querySelector('[data-bank-rules]')), saveBtn: vis(head && head.querySelector('.bk-actions > [data-bank-save]')),
     settingsBtn: !!head && [...head.querySelectorAll('.bk-actions > button')].some((x) => x.textContent === 'Settings' && vis(x)),
     menu: !!head && !!head.querySelector('.bk-menu-list [data-bank-save]') && !!head.querySelector('.bk-menu-list [data-bank-settings]'),
@@ -176,7 +176,7 @@ def check_slim(br):
         ok(d["sw"] <= d["cw"] + 1, "%s: no sideways scroll (%s of %s)" % (t, d["sw"], d["cw"]))
         ok(not d["cut"], "%s: no amount cut (%s)" % (t, d["cut"]))
         ok(not d["bar"] and not d["footConfirm"], "%s: no bar at the foot with nothing ticked (%s)" % (t, d["bar"]))
-        ok(d["confirm"] and d["confirm"][0] == "in" and d["confirm"][1] and re.match(r"Confirm all \d+ suggestions$", d["confirm"][2]), "%s: Confirm all suggestions on the row of the tabs and filters, in view (%s)" % (t, d["confirm"]))
+        ok(d["confirm"] and d["confirm"][0] == "in" and d["confirm"][1] and re.match(r"Confirm all \d+ suggestions$", d["confirm"][2]), "%s: Confirm all suggestions in the statement's row beside Post, in view (%s)" % (t, d["confirm"]))
         ok(not d["rulesBtn"] and not d["saveBtn"] and not d["settingsBtn"] and d["menu"], "%s: no Rules button (the tab is above), Save and Settings under More (%s)" % (t, [d["rulesBtn"], d["saveBtn"], d["settingsBtn"], d["menu"]]))
         ok(not d["client"], "%s: the client's name not repeated in the statement's row" % t)
         ok(d["heldWords"] and d["heldBtns"] and all(x == "in" for x in d["heldBtns"]), "%s: the held-lines banner: all its words and buttons shown, none hidden (%s)" % (t, d["heldBtns"]))
@@ -252,7 +252,7 @@ def check_review2(br):
             t = "H1 %d %s" % (w, "a search and a chip on" if filt else "no filter")
             ca = E("() => { const W = " + WHERE + "; const b = document.querySelector('[data-nl-confirm-all]'); return b ? W(b) : 'none'; }")
             chips = E("() => { const c = document.querySelector('#app .bs-chips'); return c ? Math.round(c.getBoundingClientRect().width) : 0; }")
-            ok(E(PAGE) <= 1 and ca == "in" and chips >= 140, "%s: no sideways scroll of the page (%d px), Confirm in the window (%s), the quick chips %d px wide" % (t, E(PAGE), ca, chips))
+            ok(E(PAGE) <= 1 and ca == "in" and chips >= 100, "%s: no sideways scroll of the page (%d px), Confirm in the window (%s), the quick chips %d px wide" % (t, E(PAGE), ca, chips))
             if w in (1366, 1500) and filt: shot(pg, "review-filtered-%d" % w)
         ctx.close()
     # H2: Particulars never collapses: real drags, wide kept widths (the classic look's or the new look's), 1280; the

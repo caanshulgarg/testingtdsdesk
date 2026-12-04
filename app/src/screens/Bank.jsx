@@ -250,11 +250,11 @@ function FootNote({ b, all }) {
 }
 
 // the new look (next-fix-nl-suggest): the table as wide as its box, Particulars taking what is left and never under 200 px
-// (160 under 1,366 px wide); each column [width, never under]: the money columns wide enough for ₹99,99,99,999.99 and
+// (160 under 1,366 px wide, 120 under 1,024); each column [width, never under]: the money columns wide enough for ₹99,99,99,999.99 and
 // a line's mark, even over a kept width; the new look's own drags are kept apart from the classic look's (ListTable fit)
-const BANK_FIT = { pick: [30, 30], date: [110, 96], wd: [136, 136], dep: [136, 136], bal: [136, 136], st: [102, 84], led: [200, 184], vt: [92, 80], ac: [104, 104] };
+const BANK_FIT = { pick: [30, 30], date: [110, 104], wd: [136, 132], dep: [136, 132], bal: [136, 136], st: [102, 78], led: [200, 184], vt: [92, 88], ac: [104, 104] };
 export const BANK_FIT_KEY = "bank:nl";
-const bankFit = () => ({ flex: "narr", key: BANK_FIT_KEY, floor: window.innerWidth >= 1366 ? 200 : 160, cols: BANK_FIT });
+const bankFit = () => ({ flex: "narr", key: BANK_FIT_KEY, floor: window.innerWidth >= 1366 ? 200 : window.innerWidth >= 1024 ? 160 : 120, cols: BANK_FIT, wide: ["led", "vt"] });
 
 function Table({ tab, all }) {
   const b = B(), total = all.length, grid = useRef(null);
@@ -450,13 +450,21 @@ function saveNow() {
   toast(typeof Cloud === "object" && Cloud.on() ? "Saved on this computer; sending to the firm account." : "Saved on this computer.");
 }
 
-// the new look's Confirm button beside the tabs and filters (next-fix-nl-suggest review M1): the lines shown when a filter,
+// the new look's Confirm button in the statement's row, beside Post (next-fix-nl-suggest review M1; beside the filters it
+// made their row run off the page): the lines shown when a filter,
 // search or dates limit them (the column filters too), else every suggestion of the statement; it counts exactly what it
 // confirms (src/js/23 bankConfirmable)
 function confirmOf(b, shown, fOn) {
   const limited = !!fOn || !!String(b.q || "").trim() || (typeof bankRangeOn === "function" && !!bankRangeOn());
   const bsh = fOn ? listShownSet("bank") : null;
   return { limited, rows: bankConfirmable(limited ? shown.filter((r) => !bsh || bsh.has(r.id)) : null) };
+}
+
+function ConfirmAll({ c }) {
+  const n = c.rows.length;
+  if (!n) return null;
+  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.limited ? "Confirm the suggested ledger of the " + n + " lines shown" : "Confirm the suggested ledger of every line that has one"}
+    onClick={() => bankAcceptRows(c.rows)}>{c.limited ? "Confirm " + n + " shown" : "Confirm all " + n + " suggestions"}</button>;
 }
 
 export function BankPage() {
@@ -555,6 +563,7 @@ export function BankPage() {
         <div className="bk-actions">
           {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Save and Settings under More, no Rules button (the
               Rules tab is above), Post the one button */}
+          {newLook() && tab === "review" && <ConfirmAll c={confirmOf(b, shown, fOn)} />}
           {!newLook() && <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>}
           {/* final review of the column filters: a filter on (smartOn, the column funnels), Post and Create Tally file take
               only the ready lines shown now; none shown: the button is off and says so; no filter: as before */}
@@ -578,7 +587,7 @@ export function BankPage() {
         {b.offerRule && <div className="bk-found" style={{ borderColor: "var(--ledger)" }}><b>Keep this as a rule?</b> Every future line containing “{b.offerRule.text}” would go to <b>{b.offerRule.ledger}</b> by itself.{" "}
           <button className="btn small primary" onClick={() => bankAct("ruleFromBulk")}>Yes, make the rule</button><button className="linkbtn" onClick={() => bankAct("ruleNoThanks")}>No thanks</button></div>}
       </div>
-      {tab !== "rules" && <SmartBar rows={shown} base={view} grouped={b.grouped} confirm={newLook() && tab === "review" ? confirmOf(b, shown, fOn) : null} />}
+      {tab !== "rules" && <SmartBar rows={shown} base={view} grouped={b.grouped} />}
       {b.q.trim() && tab !== "rules" && <Found key={b.q} shown={shown} />}
       {tab !== "rules" && <AutoFilter kind="bank" all={b.rows} />}
       {tab === "rules" ? <RulesPanel /> : lines ? <Table tab={tab} all={shown} /> : <Groups />}

@@ -27,7 +27,7 @@ function RuleForm({ form }) {
 }
 
 // rows: what the table lists now (all of it, not only the lines drawn); base: the same before the chips (their counts)
-export default function SmartBar({ rows, base, grouped, confirm }) {
+export default function SmartBar({ rows, base, grouped }) {
   const b = B(), f = b.f || {}, on = chipsOn(b), n = chipCounts(b, base);
   const out = r2(rows.reduce((a, r) => a + num(r.debit), 0)), inn = r2(rows.reduce((a, r) => a + num(r.credit), 0));
   const commit = (fn) => ({ onKeyDown: (ev) => { if (ev.key === "Enter") fn(ev.target.value); }, onBlur: (ev) => fn(ev.target.value) });
@@ -72,19 +72,10 @@ export default function SmartBar({ rows, base, grouped, confirm }) {
       <span className="bs-count" data-f-count="" title={"Out " + money(out) + " · in " + money(inn)}><b>{rows.length}</b> of {b.rows.filter((r) => !bankOld(r)).length}<span className="bsp-sum"> · out {money(out)} · in {money(inn)}</span></span>
       {filtered && <button className="linkbtn" data-f-clear="" onClick={clearAll}>Clear filters</button>}
       {filtered && !b.ruleForm && <button className="linkbtn" data-f-rule="" title="Make a rule from this filter: lines containing these words go to one ledger, now and in future statements" onClick={ruleStart}>Rule from filter</button>}
-      {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Confirm all suggestions here, beside the tabs, not in a
-          bar of its own at the foot */}
-      {confirm && <ConfirmAll c={confirm} />}
       <Density />
     </div>
     {b.ruleForm && <RuleForm form={b.ruleForm} />}
   </div>;
-}
-function ConfirmAll({ c }) {
-  const n = c.rows.length;
-  if (!n) return null;
-  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.limited ? "Confirm the suggested ledger of the " + n + " lines shown" : "Confirm the suggested ledger of every line that has one"}
-    onClick={() => bankAcceptRows(c.rows)}>{c.limited ? "Confirm " + n + " shown" : "Confirm all " + n + " suggestions"}</button>;
 }
 // "Group by party" lives on To review only, as before
 function tabOk() { return bankTab() === "review"; }

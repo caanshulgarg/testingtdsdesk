@@ -100,7 +100,7 @@ function tableWidth(cs, w) {
 // is left and never less than fit.floor; the others are as dragged (kept under fit.key, else the list's own kept widths,
 // read only), else fit.cols[k][0], never under fit.cols[k][1]. When they do not leave fit.floor, each gives up its part
 // above its own floor, all in proportion (at drawing; what is kept is never rewritten). Floors that do not fit even so:
-// the table is wider than its box and scrolls inside it. Kept widths of the list itself (the classic look's) are never
+// nothing is given up, the table is wider than its box and scrolls inside it. Kept widths of the list itself (the classic look's) are never
 // written from here.
 const fitKept = (name, fit) => { const own = colWidths(fit.key); return Object.keys(own).length ? own : colWidths(name); };
 export function fitWidths(cs, fit, kept, boxW) {
@@ -108,9 +108,11 @@ export function fitWidths(cs, fit, kept, boxW) {
   let sum = 0, floors = 0;
   ks.forEach((c) => { const d = fit.cols[c.k] || [100, MIN_W]; low[c.k] = d[1]; out[c.k] = Math.max(d[1], Math.round(kept[c.k] || d[0])); sum += out[c.k]; floors += d[1]; });
   const avail = boxW - fit.floor;
+  // A box too narrow even for the floors scrolls sideways anyway: each column at its floor but those in fit.wide (the
+  // ones worked in, kept as wide as they are meant to be)
   if (boxW && sum > avail) {
-    const f = sum > floors ? Math.max(0, (avail - floors) / (sum - floors)) : 0;
-    ks.forEach((c) => { out[c.k] = Math.floor(low[c.k] + (out[c.k] - low[c.k]) * f); });
+    const f = floors > avail ? 0 : sum > floors ? Math.max(0, (avail - floors) / (sum - floors)) : 0;
+    ks.forEach((c) => { if (!(floors > avail && (fit.wide || []).includes(c.k))) out[c.k] = Math.floor(low[c.k] + (out[c.k] - low[c.k]) * f); });
   }
   const tot = ks.reduce((a, c) => a + out[c.k], 0);
   return { w: out, tw: boxW ? Math.max(boxW, tot + fit.floor) : undefined };

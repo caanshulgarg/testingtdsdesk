@@ -209,13 +209,13 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   html.nl.bk-spacious #app .bk-space .bs-head .bk-check:empty { display: none; }
   /* the ledger's "Change" never cut (the ledger's name gives way) */
   html.nl.bk-spacious #app .bk-space .bs-head .bk-ledline .linkbtn { flex: none; white-space: nowrap; }
-  html.nl.bk-spacious #app .bk-space .bs-head .bk-id > .bk-ledline { display: flex; align-items: baseline; min-width: 96px; }
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-id > .bk-ledline.bk-ledline { display: flex; align-items: baseline; min-width: 96px; }
   html.nl.bk-spacious #app .bk-space .bs-head .bk-ledline > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  /* Confirm … suggestions beside the lines' filters; the row wraps to a second line when it must (never a sideways
-     scroll of the page) */
-  html.nl #app .bk-space .bs-line [data-nl-confirm-all] { flex: none; white-space: nowrap; }
-  /* the quick chips keep room for two or three of them (they scroll sideways in their own box beyond that) */
-  html.nl.bk-spacious #app .bk-space .bs-line > .bs-chips { min-width: 150px; }
+  /* Confirm … suggestions in the statement's row, beside Post; the row of tabs and filters wraps to a second line when it
+     must (never a sideways scroll of the page) */
+  html.nl #app .bk-space .bk-actions [data-nl-confirm-all] { flex: none; white-space: nowrap; }
+  /* the quick chips keep room for one or two of them (they scroll sideways in their own box beyond that) */
+  html.nl.bk-spacious #app .bk-space .bs-line > .bs-chips { min-width: 110px; }
 }
 
 /* the Rules tab shows the rules only, at every width: not the statement's row, its banners, the lines' tabs or "Back to
@@ -226,7 +226,7 @@ html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bk-bar:has([data-bank-r
 html.nl #app:has(nav[data-nl-bank="rules"]) .sbar-band { display: none; }
 /* a phone: Confirm … suggestions stays in reach above the bottom menu, wherever the list is scrolled */
 @media (max-width: 600px) {
-  html.nl #app .bk-space .bs-line [data-nl-confirm-all] { position: fixed; z-index: 45; right: 12px; bottom: calc(var(--nl-phone-foot, 76px) + env(safe-area-inset-bottom, 0px)); min-height: 44px;
+  html.nl #app .bk-space [data-nl-confirm-all] { position: fixed; z-index: 45; right: 12px; bottom: calc(var(--nl-phone-foot, 76px) + env(safe-area-inset-bottom, 0px)); min-height: 44px;
     box-shadow: 0 2px 10px rgb(0 0 0 / .18); background: var(--surface, var(--sheet)); }
 }
 
