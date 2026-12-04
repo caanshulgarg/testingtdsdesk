@@ -103,19 +103,42 @@ function tableWidth(cs, w) {
 // nothing is given up, the table is wider than its box and scrolls inside it. Kept widths of the list itself (the classic look's) are never
 // written from here.
 const fitKept = (name, fit) => { const own = colWidths(fit.key); return Object.keys(own).length ? own : colWidths(name); };
-export function fitWidths(cs, fit, kept, boxW) {
-  const ks = cs.filter((c) => c.k !== fit.flex), out = {}, low = {};
-  let sum = 0, floors = 0;
-  ks.forEach((c) => { const d = fit.cols[c.k] || [100, MIN_W]; low[c.k] = d[1]; out[c.k] = Math.max(d[1], Math.round(kept[c.k] || d[0])); sum += out[c.k]; floors += d[1]; });
-  const avail = boxW - fit.floor;
-  // A box too narrow even for the floors scrolls sideways anyway: each column at its floor but those in fit.wide (the
-  // ones worked in, kept as wide as they are meant to be)
-  if (boxW && sum > avail) {
-    const f = floors > avail ? 0 : sum > floors ? Math.max(0, (avail - floors) / (sum - floors)) : 0;
-    ks.forEach((c) => { if (!(floors > avail && (fit.wide || []).includes(c.k))) out[c.k] = Math.floor(low[c.k] + (out[c.k] - low[c.k]) * f); });
+// fit.floor(boxW): Particulars' floor for a box that wide (a function: the box is measured at every drawing, so a window
+// made narrower gets the narrower floor at once). fit.cols[k] = [width, floor, tight]: tight, when given, is the width
+// the column takes in a box too narrow for the floors (the page draws it shorter then: .lt-tight). The steps, the first
+// that fits: Particulars' own floor; Particulars down to fit.min; the tight columns. None fits: the floors (fit.wide at
+// their width) and the box scrolls sideways (.lt-scroll: the page keeps its last columns in view). The column dragged last
+// (kept._last) gives up its width only after every other one is at its floor. Hidden columns (display: none, e.g. beside
+// the line's details) count for nothing.
+export function fitWidths(cs, fit, kept, boxW, hidden) {
+  const ks = cs.filter((c) => c.k !== fit.flex && !(hidden && hidden.has(c.k))), pin = kept._last;
+  const plan = (floor, tight) => {
+    const out = {}, low = {};
+    let sum = 0, floors = 0;
+    ks.forEach((c) => { const d = fit.cols[c.k] || [100, MIN_W], t = tight && d[2];
+      low[c.k] = t || d[1]; out[c.k] = t ? t : Math.max(d[1], Math.round(kept[c.k] || d[0])); sum += out[c.k]; floors += low[c.k]; });
+    const avail = boxW - floor;
+    if (floors > avail) return { out, low, sum, floors, over: true };
+    let excess = sum - avail;
+    if (excess > 0) {
+      const others = ks.filter((c) => c.k !== pin), room = others.reduce((a, c) => a + out[c.k] - low[c.k], 0);
+      const f = room > 0 ? Math.max(0, 1 - excess / room) : 0;
+      others.forEach((c) => { const v = Math.floor(low[c.k] + (out[c.k] - low[c.k]) * f); excess -= out[c.k] - v; out[c.k] = v; });
+      if (excess > 0 && out[pin] !== undefined) out[pin] = Math.max(low[pin], out[pin] - excess);
+    }
+    return { out, floor };
+  };
+  if (!boxW) return { w: plan(0, false).out };
+  const f0 = typeof fit.floor === "function" ? fit.floor(boxW) : fit.floor, fmin = fit.min || f0;
+  for (const [fl, tight] of [[f0, false], [fmin, false], [fmin, true]]) {
+    if (tight && !ks.some((c) => (fit.cols[c.k] || [])[2])) continue;
+    const r = plan(fl, tight);
+    if (!r.over) return { w: r.out, tw: boxW, tight };
   }
-  const tot = ks.reduce((a, c) => a + out[c.k], 0);
-  return { w: out, tw: boxW ? Math.max(boxW, tot + fit.floor) : undefined };
+  // the floors, the columns worked in (fit.wide) at their width, and the box scrolls sideways
+  const r = plan(fmin, true), w = {};
+  ks.forEach((c) => { w[c.k] = (fit.wide || []).includes(c.k) ? Math.max(r.low[c.k], Math.round(kept[c.k] || (fit.cols[c.k] || [100])[0])) : r.low[c.k]; });
+  return { w, tw: ks.reduce((a, c) => a + w[c.k], 0) + fmin, tight: true, scroll: true };
 }
 // the new look's "Reset column widths": the fitted list's own widths back to none (the list's other kept widths, the classic
 // look's, are left as they are and no longer used by it)
@@ -127,12 +150,20 @@ function startFitResize(ev, name, k, fit) {
   const th = ev.currentTarget.closest("th");
   if (!th) return;
   const x0 = ev.clientX, w0 = Math.round(th.getBoundingClientRect().width);
+  // the room it can take: every other column's width above its floor, Particulars' above its own (what the person sees while
+  // dragging is what stays)
+  const table = th.closest("table"), boxW = table && table.parentElement ? table.parentElement.clientWidth : 0;
+  const fl = typeof fit.floor === "function" ? fit.floor(boxW) : fit.floor;
+  let free = 0;
+  if (table) table.querySelectorAll(":scope > thead > tr > th[data-k]").forEach((h) => { const hk = h.dataset.k, hw = h.getBoundingClientRect().width; if (!hw || hk === k) return;
+    free += Math.max(0, hw - (hk === fit.flex ? fl : (fit.cols[hk] || [0, MIN_W])[1])); });
+  const cap = w0 + Math.floor(free);
   let moved = false, nw = w0;
-  const move = (e) => { if (!moved && Math.abs(e.clientX - x0) < 3) return; moved = true; nw = Math.max(MIN_W, Math.round(w0 + e.clientX - x0)); th.style.width = nw + "px"; };
+  const move = (e) => { if (!moved && Math.abs(e.clientX - x0) < 3) return; moved = true; nw = Math.min(cap, Math.max(MIN_W, (fit.cols[k] || [0, MIN_W])[1], Math.round(w0 + e.clientX - x0))); th.style.width = nw + "px"; };
   const up = () => {
     window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
     document.documentElement.classList.remove("lt-resizing");
-    if (moved) { const kept = { ...fitKept(name, fit) }; delete kept[fit.flex]; kept[k] = nw; kept._ = 1; keepWidths(fit.key, kept); render(); }
+    if (moved) { const kept = { ...fitKept(name, fit) }; delete kept[fit.flex]; kept[k] = nw; kept._ = 1; kept._last = k; keepWidths(fit.key, kept); render(); }
   };
   document.documentElement.classList.add("lt-resizing");
   window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
@@ -225,7 +256,7 @@ function Head({ name, c, s, via, rz, w, fz, lf, fit }) {
 }
 
 // the foot: the count over the first columns, then each total under its column
-function Foot({ cols, rows, unit, of, note, counted, end }) {
+function Foot({ cols, rows, unit, of, note, counted, end, hidden }) {
   // counted(row): only such rows are counted (a page's extra rows, e.g. a missing month, are not one of the unit)
   const [one, many] = unit, n = counted ? rows.filter(counted).length : rows.length;
   // note (t70): a page's own words for the count (how many of how many, the total, Clear filters) in place of the plain count
@@ -245,7 +276,14 @@ function Foot({ cols, rows, unit, of, note, counted, end }) {
       placed = true; i = j - 1; continue;
     }
     // end (the new look's bank: "Posted entries older than … Transactions"): one cell over the columns after the last total
-    if (end && !cols.slice(i).some(sumOf)) { cells.push(<td key={c.k} colSpan={cols.length - i} className="lt-end">{end}</td>); break; }
+    // (the columns the page hides are left to their own cells, so the one cell spans only columns that are drawn)
+    if (end && !cols.slice(i).some(sumOf)) {
+      const rest = cols.slice(i), hid = (x) => !!(hidden && hidden.has(x.k));
+      let a = 0; while (a < rest.length && hid(rest[a])) a++;
+      let z = a; while (z < rest.length && !hid(rest[z])) z++;
+      rest.forEach((x, j) => { if (j === a && z > a) cells.push(<td key={x.k} colSpan={z - a} className="lt-end">{end}</td>); else if (j < a || j >= z) cells.push(<td key={x.k} className={x.cls}></td>); });
+      break;
+    }
     cells.push(<td key={c.k} className={c.cls}></td>);   // its column's class: a page can hide a column, foot and all
   }
   return <tfoot data-list-foot=""><tr>{cells}</tr></tfoot>;
@@ -295,11 +333,14 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
   const Wrap = wrap || ListWrap;
   const tref = useFreeze(freeze), [grown, gref] = useGrow(rows.length, name);
   // fit: the box's width, measured after each drawing and when it changes (a drawing again only when it changed)
-  const [boxW, setBoxW] = useState(0), ro = useRef(null);
+  const [boxW, setBoxW] = useState(0), [hidden, setHidden] = useState(""), ro = useRef(null);
   useLayoutEffect(() => {
     const box = fit && tref.current && tref.current.parentElement;
     if (!box) { if (ro.current) { ro.current.o.disconnect(); ro.current = null; } return; }
-    const m = () => { const v = box.clientWidth; setBoxW((o) => (Math.abs(o - v) > 1 ? v : o)); };
+    const m = () => { const v = box.clientWidth; setBoxW((o) => (Math.abs(o - v) > 1 ? v : o));
+      // the columns not drawn (the line's details beside the table hide some): left out of the widths
+      const hid = [...tref.current.querySelectorAll(":scope > thead > tr > th[data-k]")].filter((h) => getComputedStyle(h).display === "none").map((h) => h.dataset.k).sort().join(",");
+      setHidden((o) => (o === hid ? o : hid)); };
     m();
     if (ro.current && ro.current.el === box) return;
     if (ro.current) ro.current.o.disconnect();
@@ -307,10 +348,15 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
     if (ro.current) ro.current.o.observe(box);
   });
   useEffect(() => () => { if (ro.current) ro.current.o.disconnect(); }, []);
-  const fitted = resize && fit ? fitWidths(cs, fit, fitKept(name, fit), boxW) : null;
-  const w = fitted ? fitted.w : resize ? colWidths(name) : null, tw = fitted ? fitted.tw && fitted.tw + "px" : w ? tableWidth(cs, w) : undefined;
-  const tcls = className + " lt" + (resize ? " lt-rsz" : "") + (freeze ? " lt-frozen" : "") + (fitted ? " lt-fit" : tw ? " lt-sized" : "");
-  const tstyle = tw ? { ...(style || {}), width: tw } : style;
+  // a phone draws the list as cards (src/js/53-phone.js): no widths at all there
+  const cards = typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches;
+  const fitted = resize && fit && !cards ? fitWidths(cs, fit, fitKept(name, fit), boxW, hidden ? new Set(hidden.split(",")) : null) : null;
+  const w = fitted ? fitted.w : resize && !(fit && cards) ? colWidths(name) : null, tw = fitted ? fitted.tw && fitted.tw + "px" : w ? tableWidth(cs, w) : undefined;
+  const tcls = className + " lt" + (resize ? " lt-rsz" : "") + (freeze ? " lt-frozen" : "") + (fitted ? " lt-fit" + (fitted.tight ? " lt-tight" : "") + (fitted.scroll ? " lt-scroll" : "") : tw ? " lt-sized" : "");
+  // a fitted list that scrolls sideways: its last columns stay in view, each at the right by the widths after it (fit.right)
+  const rightAt = {};
+  if (fitted && fitted.scroll && fit.right) { let x = 0; [...fit.right].reverse().forEach((k) => { rightAt["--lt-r-" + k] = x + "px"; x += fitted.w[k] || 0; }); }
+  const tstyle = tw ? { ...(style || {}), ...rightAt, width: tw } : style;
   // next-ui-table-filters: the funnels (a list of 3 rows or more, or one filtered), and the rows they let through, from
   // ALL the rows, before the order and the cut (limit)
   const fOn = filters && anyOn(name), lf = filters && (rows.length >= 3 || fOn), all0 = rows;
@@ -364,7 +410,7 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
           const rowsOut = open ? [tr, <tr key={k + ":open"} className="lt-open"><td colSpan={cs.length} style={{ background: "var(--paper)", padding: 0 }}>{open}</td></tr>] : [tr];
           return head ? [<tr key={k + ":head"} className="lt-grp"><td colSpan={cs.length}>{head}</td></tr>, ...rowsOut] : rowsOut.length === 1 ? tr : rowsOut;
         })}{grow && shown.length < all.length && <tr ref={gref} data-lt-grow={all.length - shown.length} data-lt-n={shown.length} aria-hidden="true"><td colSpan={cs.length} style={{ padding: 0, border: 0 }} /></tr>}{tail}</tbody>
-        {foot && <Foot cols={cs} rows={all} unit={unit} of={of} note={footNote} counted={counted} end={footEnd} />}
+        {foot && <Foot cols={cs} rows={all} unit={unit} of={of} note={footNote} counted={counted} end={footEnd} hidden={hidden ? new Set(hidden.split(",")) : null} />}
       </table>
     </Wrap>
     {limit && all.length > shown.length ? more : null}

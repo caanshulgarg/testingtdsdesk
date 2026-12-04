@@ -103,6 +103,15 @@ function ReconTab({ b }) {
   </div>;
 }
 
+// Lines to review with no statement open, while there are some (the review: it said "No bank statement yet")
+function ChooseStmt({ b }) {
+  return <div className="nl-card" data-nl-choose-stmt="">
+    <p><b>Choose a statement</b> to see its lines.</p>
+    <select className="bk-stmtsel" aria-label="Statement" value="" onChange={(ev) => ev.target.value && openStatement(ev.target.value)}>
+      <option value="">Choose…</option>{b.stmts.slice().reverse().map((s) => <option key={s.id} value={s.id}>{stmtLabel(s)}</option>)}</select>
+  </div>;
+}
+
 export default function NLBank() {
   const b = B(), co = CO();
   if (!b || b.cid !== co.id) { loadBank(co.id); return <NLSkel rows={14} cols={7} what="bank statements" />; }
@@ -138,7 +147,8 @@ export default function NLBank() {
       {TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-banktab={k} aria-current={k === tab ? "page" : undefined} disabled={k === "lines" ? !curStmt() && (b.stmts || []).length === 0 : k === "rules" ? !curStmt() && (b.stmts || []).length === 0 && !n.rules : false} onClick={pick(k)}>
         {w}{n[k] != null && n[k] > 0 && <span className="nl-tab-n">{n[k]}</span>}</button>)}
     </nav>
-    {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : tab === "rules" && !curStmt() ? <div className="nl-rules-only" data-nl-rules-only=""><RulesPanel /></div> : <BankPage />}
+    {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : tab === "rules" && !curStmt() ? <div className="nl-rules-only" data-nl-rules-only=""><RulesPanel /></div>
+      : tab === "lines" && !curStmt() && (b.stmts || []).length ? <ChooseStmt b={b} /> : <BankPage />}
     {/* the bank's settings (BankPage draws them on its own tabs) */}
     {tab !== "lines" && tab !== "rules" && b.showSettings && <BankSettings />}
   </>;

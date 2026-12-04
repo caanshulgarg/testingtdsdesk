@@ -141,7 +141,7 @@ function bankCols(b, rows, nSel) {
       cell: (r) => <input type="checkbox" aria-label="Select" checked={b.sel.has(r.id)} disabled={r.state === "sent"} onChange={() => {}} onClick={(ev) => bankToggleRow(r.id, ev.target.checked, ev.shiftKey)} /> },
     { k: "date", role: "date", label: "Date", cls: "dt", filter: <ColFunnel t="bank" k="date" label="Date" />, v: (r) => r.date || "", td: (r) => ({ title: fmtDate(r.date) }),
       // spacious layout: the date opens the line's details (the drawer), by keyboard too
-      cell: (r) => <button type="button" className="bs-dt" data-row-open={r.id} aria-label={"Details of the line of " + fmtDate(r.date)} onClick={(ev) => { if (dismissing(ev)) return; const b = B(); b.drawer = b.drawer === r.id ? null : r.id; render(); }}>{shortDate(r.date)}</button> },
+      cell: (r) => <button type="button" className="bs-dt" data-row-open={r.id} aria-label={"Details of the line of " + fmtDate(r.date)} onClick={(ev) => { if (dismissing(ev)) return; const b = B(); b.drawer = b.drawer === r.id ? null : r.id; render(); }}><span className="dt-f">{shortDate(r.date)}</span><span className="dt-s" aria-hidden="true">{shortDate(r.date).replace(/-(\d\d)(\d\d)$/, "-$2")}</span></button> },
     // the whole narration, two lines at most (all of it on hover), the party read from it first and the mode and reference
     // in small letters (24-Oct-2026: one line of 60 letters and a second of the narration cut short, 69 px a row)
     // 25-Oct-2026 (the owner: "size has become too short"; party, mode, reference and narration ran together): the party in
@@ -167,7 +167,7 @@ function bankCols(b, rows, nSel) {
     { k: "led", label: "Ledger", cls: "lg", filter: <ColFunnel t="bank" k="led" label="Ledger" />, v: (r) => r.ledger || "", cell: (r) => <RowLedger r={r} /> },
     // the voucher type the line goes to Tally as (set by the ledger: Contra for a bank or cash ledger); changeable while open
     { k: "vt", label: "Type", cls: "vt", filter: <HeadFilter k="vt" label="Type" />, v: (r) => vtypeOf(r), cell: (r) => ["attention", "suggested", "ready"].includes(r.state)
-      ? <select className="bs-vt" data-vt={r.id} aria-label="Voucher type" value={vtypeOf(r)} onChange={(ev) => setVtype(r.id, ev.target.value)}>{VTYPES.map((t) => <option key={t}>{t}</option>)}</select>
+      ? <>{newLook() && <span className="vt-code" aria-hidden="true" title={vtypeOf(r)}>{VT_CODE[vtypeOf(r)] || vtypeOf(r)}</span>}<select className="bs-vt" data-vt={r.id} aria-label="Voucher type" title={vtypeOf(r)} value={vtypeOf(r)} onChange={(ev) => setVtype(r.id, ev.target.value)}>{VTYPES.map((t) => <option key={t}>{t}</option>)}</select></>
       : <span className="muted">{vtypeOf(r)}</span> },
     { k: "ac", role: "act", cls: "ac", cell: (r) => <RowActions r={r} /> },
   ];
@@ -249,12 +249,35 @@ function FootNote({ b, all }) {
   </span>;
 }
 
-// the new look (next-fix-nl-suggest): the table as wide as its box, Particulars taking what is left and never under 200 px
-// (160 under 1,366 px wide, 120 under 1,024); each column [width, never under]: the money columns wide enough for ₹99,99,99,999.99 and
-// a line's mark, even over a kept width; the new look's own drags are kept apart from the classic look's (ListTable fit)
-const BANK_FIT = { pick: [30, 30], date: [110, 104], wd: [136, 132], dep: [136, 132], bal: [136, 136], st: [102, 78], led: [200, 182], vt: [92, 92], ac: [104, 104] };
+// the new look (next-fix-nl-suggest): the table as wide as its box (ListTable fit). Particulars takes what is left, never
+// under 200 px in a box of 1,180 px or more, 160 from 1,050, else 120; each column [width, floor, tight] (tight: in a box
+// too narrow for the floors the date is short, the status a dot with its words on hover, the voucher type its first
+// letters, .lt-tight in newlook.css); the money columns as wide as the widest amount of the statement needs (96 to 136
+// px), even over a kept width; the new look's own drags kept apart from the classic look's
 export const BANK_FIT_KEY = "bank:nl";
-const bankFit = () => ({ flex: "narr", key: BANK_FIT_KEY, floor: window.innerWidth >= 1366 ? 200 : window.innerWidth >= 1024 ? 160 : 120, cols: BANK_FIT, wide: ["led", "vt"] });
+const VT_CODE = { Payment: "Pmt", Receipt: "Rct", Contra: "Ctr", Journal: "Jnl" };
+let pen = null;
+const textW = (t, bold) => { try { pen = pen || document.createElement("canvas").getContext("2d"); pen.font = (bold ? "700 " : "400 ") + "13.5px " + getComputedStyle(document.body).fontFamily; return pen.measureText(t.replace(/\d/g, "0")).width; } catch (e) { return t.length * 8; } };
+// the widest of these amounts (the longest few by letters measured) and its padding, between 96 and 136 px
+function moneyW(texts, bold, extra) {
+  const n = Math.max(0, ...texts.map((t) => t.length)), long = [...new Set(texts.filter((t) => t.length >= n - 1))].slice(0, 6);
+  return Math.max(96, Math.min(136, Math.ceil(Math.max(0, ...long.map((t) => textW(t, bold))) + 16 + extra)));
+}
+// worked out again only when the statement's lines change (a long statement: thousands of amounts)
+let fitMemo = null;
+function bankFit(rows) {
+  if (fitMemo && fitMemo.rows === rows && fitMemo.n === rows.length) return fitMemo.fit;
+  fitMemo = { rows, n: rows.length, fit: bankFit0(rows) };
+  return fitMemo.fit;
+}
+function bankFit0(rows) {
+  const amt = (k) => rows.map((r) => (num(r[k]) ? INR.format(r2(num(r[k]))) : "")).filter(Boolean);
+  const tot = (k) => money(r2(rows.reduce((a, r) => a + num(r[k]), 0)));
+  const m = (k, extra) => Math.max(moneyW(amt(k), false, extra), moneyW([tot(k)], true, 0));
+  const wd = m("debit", 18), dep = m("credit", 18), bal = moneyW(rows.map((r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance))))).filter(Boolean), false, 0);
+  return { flex: "narr", key: BANK_FIT_KEY, floor: (bw) => (bw >= 1180 ? 200 : bw >= 1050 ? 160 : 120), min: 120, wide: ["led", "vt"], right: ["led", "vt", "ac"],
+    cols: { pick: [30, 30], date: [110, 104, 84], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 58], ac: [104, 104] } };
+}
 
 function Table({ tab, all }) {
   const b = B(), total = all.length, grid = useRef(null);
@@ -277,7 +300,7 @@ function Table({ tab, all }) {
   // a long statement: more lines load as the end comes into view (the scroll listener in src/js/23 finds this button)
   const more = <div className="bk-more"><button className="btn small" data-act="bankMore" onClick={() => bankAct("bankMore")}>Show {Math.min(100, total - Math.min(total, b.limit))} more ({total - Math.min(total, b.limit)} left)</button></div>;
   return <div className="bs-grid" ref={grid} tabIndex={0} data-bank-grid="" aria-label="Bank statement lines: arrow keys move, Enter sets the ledger" onKeyDown={(ev) => kbKey(ev, grid.current)}>
-    <ListTable name="bank" className="bk-table gf-off" keepHead resize freeze={2} fit={newLook() ? bankFit() : undefined} footEnd={newLook() ? <OldPosted kind="bank" foot /> : undefined} cols={bankCols(b, all, nSel)} rows={all} rowKey={(r) => r.id} selected={b.sel} unit={["entry", "entries"]} of={listed(b)} limit={b.limit} more={more} footNote={<FootNote b={b} all={all} />}
+    <ListTable name="bank" className="bk-table gf-off" keepHead resize freeze={2} fit={newLook() ? bankFit(b.rows) : undefined} footEnd={newLook() ? <OldPosted kind="bank" foot /> : undefined} cols={bankCols(b, all, nSel)} rows={all} rowKey={(r) => r.id} selected={b.sel} unit={["entry", "entries"]} of={listed(b)} limit={b.limit} more={more} footNote={<FootNote b={b} all={all} />}
       after={(r) => (b.splitOpen === r.id && ["attention", "suggested", "ready"].includes(r.state) ? <SplitEditor r={r} /> : null)}
       rowProps={(r) => ({ className: "st-" + r.state + (b.sel.has(r.id) ? " picked" : "") + (b.kbRow === r.id ? " kb-on" : "") + (b.drawer === r.id ? " dr-on" : ""), "data-rid": r.id,
         onClick: (ev) => rowOpen(ev, r.id) })}
@@ -463,8 +486,8 @@ function confirmOf(b, shown, fOn) {
 function ConfirmAll({ c }) {
   const n = c.rows.length;
   if (!n) return null;
-  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.limited ? "Confirm the suggested ledger of the " + n + " lines shown" : "Confirm the suggested ledger of every line that has one"}
-    onClick={() => bankAcceptRows(c.rows)}>{c.limited ? "Confirm " + n + " shown" : "Confirm all " + n + " suggestions"}</button>;
+  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
+    onClick={() => bankAcceptRows(c.rows)}>{c.limited ? "Confirm " + n + " matching" : "Confirm all " + n + " suggestions"}</button>;
 }
 
 export function BankPage() {
@@ -563,7 +586,7 @@ export function BankPage() {
         <div className="bk-actions">
           {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Save and Settings under More, no Rules button (the
               Rules tab is above), Post the one button */}
-          {newLook() && tab === "review" && <ConfirmAll c={confirmOf(b, shown, fOn)} />}
+          {newLook() && tab === "review" && !b.sel.size && <ConfirmAll c={confirmOf(b, shown, fOn)} />}
           {!newLook() && <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>}
           {/* final review of the column filters: a filter on (smartOn, the column funnels), Post and Create Tally file take
               only the ready lines shown now; none shown: the button is off and says so; no filter: as before */}

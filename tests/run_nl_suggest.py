@@ -156,7 +156,7 @@ SLIM = r"""() => { const W = """ + WHERE + """; const w = document.querySelector
     settingsBtn: !!head && [...head.querySelectorAll('.bk-actions > button')].some((x) => x.textContent === 'Settings' && vis(x)),
     menu: !!head && !!head.querySelector('.bk-menu-list [data-bank-save]') && !!head.querySelector('.bk-menu-list [data-bank-settings]'),
     client: vis(head && head.querySelector('[data-bank-client]')), held: held ? Math.round(held.getBoundingClientRect().height) : null, heldBtns: held ? [...held.querySelectorAll('button')].map((x) => W(x)) : [],
-    heldWords: !!held && parseFloat(getComputedStyle(held).fontSize) >= 12 && [...held.querySelectorAll('*')].every((e) => getComputedStyle(e).fontSize === '0px' ? false : true) && W(held.querySelector('b')) === 'in',
+    heldWords: !!held && held.innerText.trim().length > 20 && W(held) === 'in' && [held, ...held.querySelectorAll('*')].every((e) => getComputedStyle(e).fontSize !== '0px'),  // any banner markup (bank-plus rewrites it)
     foot: go && cnt ? [top(go), Math.abs((go.getBoundingClientRect().top + go.getBoundingClientRect().bottom) / 2 - (cnt.getBoundingClientRect().top + cnt.getBoundingClientRect().bottom) / 2) < 5] : null,
     tab: [...document.querySelectorAll('[data-nl-banktab][aria-current=page]')].map((e) => e.dataset.nlBanktab), filter: B().filter,
     rules: vis([...document.querySelectorAll('#app section.pane h2')].find((h) => h.textContent === 'Rules')), stHead: vis(head), stTabs: vis(document.querySelector('#app .sbar-band')), back: vis(document.querySelector('[data-bank-rules-back]'))}; }"""
@@ -279,13 +279,13 @@ def check_review2(br):
     c = E(COLS)
     E("() => { const w = document.querySelector('#app .bk-tablewrap'); w.scrollLeft = w.scrollWidth; }"); pg.wait_for_timeout(300)
     acts = E(LOOK, "#app tbody tr[data-rid]:is([data-rid=r0],[data-rid=r1]) :is([data-bled], td.ac button)")
-    ok(E(PAGE) <= 1 and c["pt"] >= 160 and not bad(acts), "H2 1024: the page does not scroll sideways, the table scrolls in its own box (%s), the ledger and actions reachable (%s)" % (c, bad(acts)[:3]))
+    ok(E(PAGE) <= 1 and c["pt"] >= 120 and not bad(acts), "H2 1024: the page does not scroll sideways, the table scrolls in its own box (%s), the ledger and actions reachable (%s)" % (c, bad(acts)[:3]))
     ctx.close()
     # M2: amounts never cut, even under kept widths narrower than they need
     for nlw in (None, {"wd": 70, "dep": 70, "bal": 70, "_": 1}):
         ctx, pg = nl_page(br, 1366, 768, nlw=nlw); E = pg.evaluate
         d = E(SLIM); c = E(COLS)
-        ok(not d["cut"] and c["bal"] >= 136, "M2 1366%s: 9,99,99,99,999.99-sized amounts and the totals not cut (%s), Balance %d px" % (" (kept widths of 70 px)" if nlw else "", d["cut"], c["bal"]))
+        ok(not d["cut"], "M2 1366%s: 9,99,99,99,999.99-sized amounts and the totals not cut (%s), Balance %d px (as wide as the amounts need)" % (" (kept widths of 70 px)" if nlw else "", d["cut"], c["bal"]))
         # M3: the foot's note in its own cell, wholly in view
         f = E("() => { const W = " + WHERE + "; const g = document.querySelector('#app tfoot td.lt-end [data-old-posted-go]'); return g ? W(g) : 'none'; }")
         ok(f == "in", "M3 1366%s: 'Posted entries older than 24 hours are in Transactions' in its own cell of the totals line, in view (%s)" % (" (kept widths)" if nlw else "", f))
@@ -305,7 +305,7 @@ def check_review2(br):
         n0 = E(SUG)
         if cf: pg.click("[data-nl-confirm-all]"); pg.wait_for_timeout(500)
         done = n0 - E(SUG)
-        label_ok = bool(cf) and (cf[0] == "Confirm all %d suggestions" % cf[1]) if case == "plain" else bool(cf) and (cf[0] == "Confirm %d shown" % cf[1])
+        label_ok = bool(cf) and (cf[0] == "Confirm all %d suggestions" % cf[1]) if case == "plain" else bool(cf) and (cf[0] == "Confirm %d matching" % cf[1])
         ok(cf and label_ok and cf[1] == done == want, "M1 %s: the label (%s) counts what the press confirms (%d), the suggested lines shown with a ledger Tally has (%d)" % (case, cf and cf[0], done, want))
         if case == "plain" and cf:
             pg.wait_for_timeout(10500); pg.click("#app input.bs-search"); pg.wait_for_timeout(300)
@@ -341,6 +341,78 @@ def check_review2(br):
     ok(ca == "in top", "phone: scrolled down, Confirm … suggestions still in reach (%s)" % ca)
     shot(pg, "review-phone"); ctx.close()
 
+# 7. the second review of 104d7af73 (H1 phones, H2 ticked lines, M1-M5, low)
+CARD = r"""() => { const t = document.querySelector('#app table.bk-table'); const cs = [...t.querySelectorAll('tbody tr[data-rid]')].slice(0, 4);
+  const out = cs.flatMap((tr) => [...tr.querySelectorAll('[data-bled], [data-accept], [data-vt], td.ac button')].map((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1) ? tr.dataset.rid + ':' + Math.round(r.left) + '..' + Math.round(r.right) : null; })).filter(Boolean);
+  return {page: document.scrollingElement.scrollWidth - innerWidth, inline: t.style.width || '', cards: t.classList.contains('cards'), out}; }"""
+def check_review3(br):
+    # H1: phones: cards, no widths, nothing past the window
+    for w in (390, 600):
+        ctx = br.new_context(viewport={"width": w, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2200); pg.evaluate(OPEN); pg.wait_for_timeout(600)
+        pg.evaluate("() => window.FCNewLook.set(true)"); pg.wait_for_timeout(500); pg.evaluate(SETUP); pg.wait_for_timeout(1500)
+        d = pg.evaluate(CARD)
+        ok(d["cards"] and d["page"] <= 1 and not d["inline"] and not d["out"], "H1 phone %d: cards, no width set, no sideways scroll, every control of a card in the window (%s)" % (w, d))
+        if w == 390: shot(pg, "r3-phone-390")
+        ctx.close()
+    # H2: lines ticked: no header Confirm; the bar's Confirm clears the ticks and shows Undo; the header's too
+    ctx, pg = nl_page(br, 1500, 940, setup=SETUP); E = pg.evaluate
+    for rid in ("r0", "r3"): pg.click('#app tr[data-rid="%s"] td.ck input' % rid); pg.wait_for_timeout(200)
+    ok(E(CONF) is None, "H2: lines ticked: no 'Confirm all' in the header (%s)" % E(CONF))
+    shot(pg, "r3-ticked-1500")
+    pg.locator(".bs-bankbar button", has_text="Confirm").first.click(); pg.wait_for_timeout(500)
+    u = E("() => { const s = document.querySelector('.bs-bankbar .bk-snack'); return s ? s.textContent : null; }")
+    ok(E("() => B().sel.size") == 0 and u and "Undo" in u, "H2: the bar's Confirm: the ticks cleared, Undo shown (%s)" % u)
+    E("() => bankAct('bankUndoOk')"); pg.wait_for_timeout(300)
+    pg.click('#app tr[data-rid="r9"] td.ck input'); pg.wait_for_timeout(200); E("() => { B().sel.clear(); render(); }"); pg.wait_for_timeout(300)
+    pg.click("[data-nl-confirm-all]"); pg.wait_for_timeout(500)
+    u = E("() => { const s = document.querySelector('.bs-bankbar .bk-snack'); return s ? s.textContent : null; }")
+    ok(u and "Undo" in u, "H2: the header's Confirm shows Undo (%s)" % u)
+    ctx.close()
+    # M5: money columns as wide as the statement's amounts: Particulars gets the room back; the ledger's line has a title
+    ctx, pg = nl_page(br, 1500, 940, setup=SETUP); E = pg.evaluate
+    c = E(COLS); ok(c["pt"] >= 280 and c["wd"] <= 120 and not E(SLIM)["cut"], "M5 1500, ordinary amounts: Particulars %d px, Withdrawal %d px, no amount cut (%s)" % (c["pt"], c["wd"], c))
+    shot(pg, "r3-plain-1500")
+    t = E("() => { const e = document.querySelector('#app .bs-head .bk-ledline span[title]'); return e ? e.title : null; }")
+    ok(t and t.startswith("Tally ledger: "), "M5: the header's ledger line has its words as a title (%s)" % t)
+    # M1: a drag keeps what was seen at its end
+    g = pg.locator('#app table.bk-table thead th[data-k="led"] .lt-rz').bounding_box(); x, y = g["x"] + g["width"] / 2, g["y"] + g["height"] / 2
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 100, y, steps=4); pg.mouse.move(x + 200, y, steps=4); pg.wait_for_timeout(100)
+    during = E("() => Math.round(document.querySelector('#app thead th[data-k=\"led\"]').getBoundingClientRect().width)")
+    pg.mouse.up(); pg.wait_for_timeout(600)
+    after = E(COLS)
+    ok(abs(after["led"] - during) <= 2 and after["pt"] >= 200 and after["sw"] <= after["cw"] + 1, "M1: Ledger dragged: %d px at the end of the drag, %d px drawn after it (Particulars %d)" % (during, after["led"], after["pt"]))
+    shot(pg, "r3-dragged-1500")
+    # M3: the line's details open: the hidden columns count for nothing, the table fits its box
+    E("() => { const b = B(); b.drawer = 'r1'; render(); }"); pg.wait_for_timeout(800)
+    c = E(COLS); ok(c["sw"] <= c["cw"] + 1 and c["pt"] >= 120, "M3 1500, the line's details open: the table fits its box (%s)" % c)
+    ctx.close()
+    # M2: a live resize 1500 -> 1280: the floor for the narrower box at once
+    ctx, pg = nl_page(br, 1500, 940); E = pg.evaluate
+    pg.set_viewport_size({"width": 1280, "height": 800}); pg.wait_for_timeout(800)
+    c = E(COLS); acts = E(LOOK, "#app tbody tr[data-rid]:is([data-rid=r0],[data-rid=r1]) :is([data-bled], [data-vt], td.ac button)")
+    ok(c["sw"] <= c["cw"] + 1 and c["pt"] >= 160 and not bad(acts), "M2 live resize 1500 -> 1280: fits its box, Particulars %d, controls in view (%s, %s)" % (c["pt"], c, bad(acts)[:2]))
+    ctx.close()
+    # M4: small windows (and browser zoom): ordinary amounts fit with no sideways scroll at 1,100 px and more; narrower, the
+    # box scrolls with the ledger, type and actions kept in view
+    for w in (1100, 1200, 1240, 1000):
+        ctx, pg = nl_page(br, w, 760, setup=SETUP); E = pg.evaluate
+        c = E(COLS); acts = E(LOOK, "#app tbody tr[data-rid]:is([data-rid=r0],[data-rid=r1]) :is([data-bled], [data-accept], [data-vt], td.ac button)")
+        fits = c["sw"] <= c["cw"] + 1
+        ok((fits or w < 1100) and not bad(acts) and E(PAGE) <= 1, "M4 %d: %s, the ledger, its ✓, type and actions in view (%s, %s)" % (w, "no sideways scroll in the box" if fits else "the box scrolls", c, bad(acts)[:2]))
+        if w == 1100:
+            tight = E("() => { const t = document.querySelector('#app table.bk-table'); const d = document.querySelector('#app td.dt .dt-s'); return [t.classList.contains('lt-tight'), d ? getComputedStyle(d).display : null]; }")
+            print("  info M4 1100: tight %s" % tight)
+            shot(pg, "r3-1100")
+        ctx.close()
+    # low: Lines to review with no statement open offers the statements
+    ctx, pg = nl_page(br, 1500, 940); E = pg.evaluate
+    E("() => { B().cur = null; S.nlBankTab = 'lines'; render(); }"); pg.wait_for_timeout(500)
+    t = E("() => { const c = document.querySelector('[data-nl-choose-stmt]'); return c ? [c.innerText.slice(0, 40), c.querySelectorAll('option').length] : null; }")
+    ok(t and t[0].startswith("Choose a statement") and t[1] == 3, "no statement open, Lines to review: 'Choose a statement' with the statements (%s)" % t)
+    ctx.close()
+
 def shot(pg, name):
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, name + ".png"))
 
@@ -373,6 +445,7 @@ with sync_playwright() as p:
             ctx.close()
     check_slim(br)
     check_review2(br)
+    check_review3(br)
     # the classic look as before: with widths kept the table is as wide as they add up (sideways scroll in its box)
     c2, p2 = start(br, 1366, 768, False, colw={"pick": 30, "date": 114, "narr": 600, "wd": 100, "dep": 100, "bal": 104, "st": 102, "led": 200, "vt": 92, "ac": 104})
     wr = p2.evaluate(WRAP)

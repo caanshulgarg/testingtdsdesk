@@ -683,6 +683,8 @@ function bankAcceptRows(rows){
   b.undo = {what: "accept", label: "suggestions", n: rows.length, others: 0, snaps: rows.map(rowSnapshot), ruleKeys: [], oldRules: []};
   rows.forEach(r => { r.ledger = exactLedger(r.ledger); r.state = "ready"; b.sticky.add(r.id); });
   b.undo.histPrev = learnRows(rows, "accepted");
+  // the ticks go, so the bar shows the Undo (it shows what is ticked while anything is)
+  b.sel.clear();
   saveBank({rows: true}); render();
 }
 function bankTabGo(k){ const b = B(); b.focus = null; b.filter = k; b.limit = 100; b.sticky.clear(); b.sel.clear(); render(); }
