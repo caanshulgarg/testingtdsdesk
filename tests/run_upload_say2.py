@@ -20,6 +20,7 @@ account (ICICI Bank ..4321) and its September statement; another client of the f
 10. a scanned statement whose table the free reader cannot read: nothing sent to Google OCR or Claude before Read it;
 11. ten uploads one after another: the earlier answers folded into one line, Dismiss all at the top;
 12. uploadStatements says per file what happened, for the assistant and the inbox (another client's account named).
+Screenshots (new look, 1500 x 940) to UPSAY_SHOTS when set.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say2.py [number ...]"""
 import os, re, sys, time, tempfile, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -28,6 +29,10 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import upload_say_files
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 PORT = int(os.environ.get("UPSAY2_PORT") or 8699)
+SHOTS = os.environ.get("UPSAY_SHOTS", "")
+if SHOTS: os.makedirs(SHOTS, exist_ok=True)
+def shot(pg, name):
+    if SHOTS: pg.screenshot(path=os.path.join(SHOTS, name + ".png"))
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
 srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -146,6 +151,7 @@ def p2_way_through(br):
     ctx, pg = setup(br, spy="ok")
     w = upload(pg, ["sale-deed.pdf"]); cs = mine(w, "sale-deed.pdf")
     links = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-card=not] [data-upsay-act]')].map(b => b.innerText)")
+    shot(pg, "6-not-a-statement-way-through")
     ok(cs and cs[0]["kind"] == "not" and any(x.startswith("It is a bank statement: read it") for x in links), "a text PDF called not a statement offers 'It is a bank statement: read it' (%s)" % links)
     ok(not paid(pg), "nothing sent to a paid reader before a press (%s)" % paid(pg))
     i = next((k for k, x in enumerate(links) if x.startswith("It is a bank statement")), 0)
@@ -187,7 +193,7 @@ def p5_ask(br):
     for name, words in [("tally-ledger-running.xlsx", "ledger exported from Tally"), ("party-ledger.pdf", "ledger"), ("cash-book.pdf", "cash book"), ("fd-advice.pdf", "fixed deposit")]:
         ctx, pg = setup(br)
         b0 = pg.evaluate(STATE)
-        w = upload(pg, [name]); cs = mine(w, name)
+        w = upload(pg, [name], answer=(lambda pg, t: (shot(pg, "5-ledger-question"), pg.click("#confirmBox [data-cbx=no]"))) if name.startswith("tally") else None); cs = mine(w, name)
         ok(w["asked"] and words in w["asked"][0] and "Add it as a bank statement anyway?" in w["asked"][0], "%s: asked once before adding (%s)" % (name, w["asked"][:1]))
         ok(len(cs) == 1 and cs[0]["kind"] in ("not", "notadded") and "Nothing was added" in cs[0]["text"] and pg.evaluate(STATE) == b0, "%s: Cancel adds nothing, said in a card (%s)" % (name, [c["text"][:160] for c in cs]))
         ctx.close()
@@ -226,6 +232,7 @@ def p7_other_client(br):
     ctx, pg = setup(br)
     w = upload(pg, ["axis-7777-other-client.pdf"]); cs = mine(w, "axis-7777-other-client.pdf")
     acts = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-card=other] [data-upsay-act]')].map(b => b.innerText)")
+    shot(pg, "7-another-client")
     ok(acts == ["Add it to Made-up Other Traders"], "before it is added, the card's one button adds it there (no 'Open <client>' that drops it): %s" % acts)
     pg.evaluate("() => { goClient('sales'); }"); pg.wait_for_timeout(800); pg.evaluate("() => { goClient('bank'); }"); pg.wait_for_timeout(1500)
     ok(pg.evaluate(WATCH)["cards"][:1] and pg.evaluate(WATCH)["cards"][0]["kind"] == "other", "the card is still there after Sales and back (%s)" % [c["kind"] for c in pg.evaluate(WATCH)["cards"]])
@@ -272,6 +279,7 @@ def p9_unread(br):
     ok(re.search(r"odd-export-2\.csv was not read\. [A-Z]", c["text"]) and "Nothing was added" in c["text"], "plain: a sentence that starts as one, 'Nothing was added' (%s)" % c["text"][:220])
     ok(info.get("role") == "alert" and info.get("disabled") == 0 and info.get("dismiss") == 1 and not info.get("why"), "announced, no greyed-out readers, one Dismiss, no pointer to a report not on the screen (%s)" % info)
     ok("Copy details for support" in c["text"], "the details for support are still there, as a small link")
+    shot(pg, "9-not-read")
     ctx.close()
 
 @part
@@ -282,6 +290,7 @@ def p10_paid(br):
     ok(not paid(pg), "a scanned statement the free reader cannot follow: nothing sent to Google OCR or Claude (%s)" % paid(pg))
     acts = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-file=\"scan-blurred-table.pdf\"] [data-upsay-act]')].map(b => b.innerText)")
     ok(len(cs) == 1 and cs[0]["kind"] == "scanned" and "Read it" in acts and "Nothing was added" in cs[0]["text"], "one card with Read it (%s; %s)" % ([c["text"][:200] for c in cs], acts))
+    shot(pg, "10-scanned-table-read-it")
     pg.dblclick("[data-upsay-file='scan-blurred-table.pdf'] [data-upsay-act='0']"); pg.wait_for_timeout(300)
     idle(pg); w = pg.evaluate(WATCH)
     ok(paid(pg).count("claude:scan-blurred-table.pdf") == 1 and not any(c["kind"] == "wait" for c in w["cards"]), "Read it pressed twice: read once, no 'Another file is being read' about itself (%s; %s)" % (paid(pg), [c["kind"] for c in w["cards"]]))
@@ -294,6 +303,7 @@ def p11_pile(br):
     for m in range(1, 11): upload(pg, ["icici-4321-m%02d.pdf" % m])
     w = pg.evaluate(WATCH)
     info = pg.evaluate("() => { const s = document.querySelector('[data-upsay]'), all = document.querySelector('[data-upsay-all]'), first = s && s.querySelector('[data-upsay-card]'); return {h: s ? s.offsetHeight : 0, allTop: all && first ? all.getBoundingClientRect().top < first.getBoundingClientRect().top : false, more: (document.querySelector('[data-upsay-more]') || {}).innerText || ''}; }")
+    shot(pg, "11-earlier-folded")
     ok(len(w["cards"]) <= 2 and "9" in info["more"] and info["h"] < 400, "the earlier answers folded into one line (%d cards shown, %d px; %r)" % (len(w["cards"]), info["h"], info["more"]))
     pg.click("[data-upsay-more]"); pg.wait_for_timeout(300)
     ok(len(pg.evaluate(WATCH)["cards"]) == 10, "the line shows them (%d)" % len(pg.evaluate(WATCH)["cards"]))

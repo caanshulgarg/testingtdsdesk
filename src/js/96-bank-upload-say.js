@@ -401,7 +401,7 @@ function bankSayErr(b, file, err){
     const read = !head && rd && d.claudeNo !== "not_statement";
     const acts = [head ? {label: "Choose the columns", primary: true, cols: true, run: upSayRetry(b, file)} : read ? {label: "Read it with " + (rd === "claude" ? "Claude" : "Google OCR"), primary: true, run: upSayRetry(b, file, rd)} : null,
       report ? {label: "Copy details for support", link: true, run: upSayCopy(report)} : null].filter(Boolean);
-    return say({kind: "unread", title: name + " was not read.", head, text: why + nothing + (head ? " Say which column is which, and FinCom reads it with them." : read ? " " + upSayReaderWords(rd) + "." : sheet ? " Download it again from net banking as Excel or CSV with its headings." : " Download the statement again from net banking, as PDF or Excel, and upload that copy."), acts});
+    return say({kind: "unread", title: name + " was not read.", head, text: why + nothing + (head ? "" : read ? " " + upSayReaderWords(rd) + "." : sheet ? " Download it again from net banking as Excel or CSV with its headings." : " Download the statement again from net banking, as PDF or Excel, and upload that copy."), acts});
   } catch (x){
     upSayReport(x);
     return upSayAdd(b, file, {kind: "unread", tone: "bad", title: file.name + " could not be read.", text: "Nothing was added.", acts: [{label: "Try again", primary: true, run: upSayRetry(b, file)}]});
