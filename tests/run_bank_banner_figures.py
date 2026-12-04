@@ -11,7 +11,9 @@ with its lines" forever, Withdrawals/Deposits from before a repair, and was name
   K. the header's Withdrawals/Deposits come from the lines (a stale stored total is never shown); the foot says "N shown";
   L. a statement is named bank first, the last 4, then its whole period: the picker (two statements) and the Statements
      list (Bank and Period columns), never cut off at 1366 px; the bank of the account's confirmed ledger when the two differ;
-  M. the bank of a statement is read from its heading, never from a narration's party bank or IFSC; a file name may say it.
+  M. the bank of a statement is read from its heading, never from a narration's party bank or IFSC; a file name may say it;
+  O. (review 5) a line held because the statement does not show its side: said once in those words, no Read page again,
+     the line answers Paid out or Received; a statement whose every line reads two ways answers one question.
 Screenshots: BANK_SHOTS=<dir> (new look). Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_banner_figures.py"""
 import os, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -144,6 +146,27 @@ with sync_playwright() as p:
     rc = E("() => ({sec: (document.querySelector('[data-recon-tallydiff]') || {}).innerText || '', rec: /Reconciled\./.test((document.querySelector('section.recon') || {}).innerText || '')})")
     ok("In Tally with another amount" in rc["sec"] and "deposit ₹650.00" in rc["sec"] and "deposit ₹500.00" in rc["sec"] and "+₹150.00" in rc["sec"] and not rc["rec"], "said with both amounts and the difference, never 'Reconciled' (%s)" % rc["sec"].replace("\n", " | ")[:220])
     E("() => { S.recon = null; S.nlBankTab = 'lines'; delete B().rows[1].tallyDiff; B().rows[1].state = 'attention'; render(); }")
+    print("O. review 5: a line held only because the statement does not show its side")
+    E("() => { const b = B(), st = curStmt(); delete st.hid; b.rows.forEach(r => { delete r.amtOk; delete r.tallyDiff; r.state = 'attention'; }); b.rows[0].debit = 0; b.rows[0].credit = 2000; Object.assign(b.rows[0], {sideAsk: true, unsure: true}); const c = checkBalances(b.rows, {closing: 7000}); st.badRows = c.bad; b.drawer = null; render(); }"); pg.wait_for_timeout(500)
+    s = E(STATE)
+    btns = E("[...document.querySelectorAll('[data-bank-held] button')].map(b => b.innerText.trim())")
+    ok(s["held"] and "1 line: the statement does not show whether money was paid out or received." in s["heldText"] and "running balance" not in s["heldText"] and "missing" not in s["heldText"], "said plainly and once, never 'running balance' (%s)" % s["heldText"][:160])
+    ok(not any("again" in x for x in btns) and "Show the line" in btns, "no Read page again for it; one button that shows the line (%s)" % btns)
+    E("document.querySelector('[data-bank-ask-open]').click()"); pg.wait_for_timeout(500)
+    dr = E("() => ({ask: (document.querySelector('[data-bank-drawer] [data-side-ask]') || {}).innerText || '', amt: !!document.querySelector('[data-bank-drawer] [data-drawer-act=amountok]')})")
+    ok("Paid out" in dr["ask"] and "Received" in dr["ask"] and not dr["amt"] and "match the bank" not in dr["ask"], "the line asks Paid out or Received, no Amount checked (%s)" % dr["ask"][:120])
+    E("document.querySelector('[data-bank-drawer] [data-drawer-act=sideout]').click()"); pg.wait_for_timeout(600)
+    r0 = E("() => { const r = B().rows[0]; return {debit: r.debit, credit: r.credit, balOk: r.balOk, ask: !!r.sideAsk, vtype: r.vtype || '', amtOk: !!r.amtOk}; }")
+    s = E(STATE)
+    ok(r0["debit"] == 2000 and not r0["credit"] and r0["balOk"] is not False and not r0["ask"] and not r0["amtOk"] and r0["vtype"] == "Payment", "Paid out: a withdrawal, a Payment, released (%s)" % r0)
+    ok(not s["held"] and not E("/does not follow the running balance|checked by a person/.test(document.body.innerText)"), "no banner after, never 'does not follow the running balance' for it")
+    # every line reading two ways (a balance printed without a sign crossing zero): one question for the statement
+    E("() => { const b = B(), st = curStmt(); delete st.hid; delete st.opening; b.drawer = null; b.rows.forEach(r => Object.assign(r, {sideAsk: true, unsure: true, ambAsk: true, dirSure: false})); delete b.rows[0].sideLog; const c = checkBalances(b.rows, {}); st.badRows = c.bad; render(); }"); pg.wait_for_timeout(500)
+    s = E(STATE)
+    ok(s["held"] and "3 lines: the statement does not show whether money was paid out or received." in s["heldText"] and "Was the account overdrawn at the start of this statement?" in s["heldText"] and E("document.querySelectorAll('[data-bank-amb]').length") == 2, "one question for the statement, two answers (%s)" % s["heldText"][:200])
+    E("document.querySelector('[data-bank-amb=yes]').click()"); pg.wait_for_timeout(800)
+    rr = E("() => B().rows.map(r => (r.debit ? 'W' + r.debit : 'D' + r.credit) + '/' + r.balance + (r.balOk === false ? 'H' : ''))")
+    ok(rr == ["D2000/-8000", "W500/-8500", "D1500/-7000"] and not E(STATE)["held"], "Yes, overdrawn: every line follows the balance from below zero, none held (%s)" % rr)
     print("M. the bank from the statement's heading")
     mm = E("""() => ({narr: statementMeta(["Statement of account", "Account No. 123456781234", "Opening Balance 1,000.00", "NEFT-SBIN0001234-MADEUP PARTY-State Bank of India"]),
       head: statementMeta(["ICICI Bank Ltd", "Account No. 123456781234", "NEFT/SBIN0001234/DEMO SUPPLIER/State Bank of India", "IMPS paid to Punjab National Bank"]),

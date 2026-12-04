@@ -436,6 +436,55 @@ function bankAmtCheck(id, on){
   render();
   return true;
 }
+/* ---------- a line whose side the statement does not show (sideAsk): a person answers Paid out or Received (review 5) ---------- */
+// The line takes that side (its type worked out again, its ledger kept as a suggestion), is no longer asked, and is checked
+// with the rest; a side the person gave is never turned round (dirSure). A statement whose every line reads two ways (its
+// balance printed without a sign, crossing zero: ambAsk) is answered once: overdrawn at its start or not, every such line
+// then follows the balance from there.
+function bankSideSet(r, side){
+  const amt = num(r.debit) || num(r.credit), turn = (side === "dr") !== !!num(r.debit);
+  if (turn){ r.debit = side === "dr" ? amt : 0; r.credit = side === "cr" ? amt : 0; if (r.ledger) r.userSet = false; r.vtype = r.ledger && typeof vtypeFor === "function" ? vtypeFor(r, r.ledger) : side === "dr" ? "Payment" : "Receipt"; }
+  delete r.sideAsk; delete r.unsure; delete r.ambAsk; delete r.fixedDir; r.dirSure = true;
+  return turn;
+}
+// (opening: the one printed, else the one kept, unless it was worked out from the first line as guessed: then none)
+function bankSideDone(b, st, said, opening){
+  const chk = checkBalances(b.rows, {opening, closing: st.closing});
+  st.badRows = chk.bad; st.okRows = chk.okRows || 0; st.fixedRows = chk.fixed;
+  stmtRefigure(st, b.rows); st.counts = countStates(b.rows);
+  saveBank({rows: true, stmts: true}); toast(said + (chk.bad ? " " + chk.bad + (chk.bad === 1 ? " line still does" : " lines still do") + " not follow the running balance." : "")); render();
+}
+function bankSideAnswer(id, side){
+  const b = B(), st = curStmt(), r = b && st && b.rows.find(x => x.id === id);
+  if (!r || !r.sideAsk || ["sent", "intally"].includes(r.state)) return false;
+  (r.sideLog = r.sideLog || []).push({side, by: whoAmI(), at: new Date().toISOString()});
+  bankSideSet(r, side);
+  const R = b.rows.length > 1 && b.rows[0].date > b.rows[b.rows.length - 1].date ? b.rows[b.rows.length - 1] : b.rows[0], pr = st.printedOpening;
+  bankSideDone(b, st, side === "dr" ? "Marked as money paid out." : "Marked as money received.", pr !== undefined && pr !== null ? pr : R === r ? undefined : st.opening);
+  return true;
+}
+function bankAmbAnswer(over){
+  const b = B(), st = curStmt(); if (!b || !st) return false;
+  const R = b.rows.length > 1 && b.rows[0].date > b.rows[b.rows.length - 1].date ? b.rows.slice().reverse() : b.rows, has = v => v !== null && v !== undefined && v !== "";
+  const f = R.find(r => r.sideAsk && r.unsure); if (!f) return false;
+  const i0 = R.indexOf(f), q = R[i0 - 1], b0 = q && has(q.balance) ? num(q.balance) : has(st.opening) ? num(st.opening) : has(f.balance) ? r2(num(f.balance) + num(f.debit) - num(f.credit)) : null;
+  let p = b0 === null ? null : (over ? -1 : 1) * Math.abs(b0), n = 0;
+  for (let i = i0; i < R.length; i++){
+    const r = R[i], a = num(r.debit) || num(r.credit);
+    if (!(r.sideAsk && r.unsure) || !has(p)){ p = has(r.balance) ? num(r.balance) : has(p) ? r2(p - num(r.debit) + num(r.credit)) : null; continue; }
+    // the side and the sign of its balance that follow from the balance before it (one side only, or as shown)
+    const B0 = has(r.balance) ? Math.abs(num(r.balance)) : null, opt = [];
+    if (B0 === null) opt.push(...["dr", "cr"].map(d => ({d, v: r2(p + (d === "cr" ? a : -a))})));
+    else [B0, -B0].forEach(c => { if (Math.abs(r2(p - a) - c) <= 0.011) opt.push({d: "dr", v: c}); if (Math.abs(r2(p + a) - c) <= 0.011) opt.push({d: "cr", v: c}); });
+    const one = opt.length && opt.every(o => o.d === opt[0].d) ? opt[0] : null;
+    if (!one){ p = has(r.balance) ? num(r.balance) : null; continue; }
+    bankSideSet(r, one.d); if (B0 !== null) r.balance = one.v; p = one.v; n++;
+    (r.sideLog = r.sideLog || []).push({side: one.d, by: whoAmI(), at: new Date().toISOString(), start: over ? "overdrawn" : "in credit"});
+  }
+  if (has(st.opening) && b0 !== null && !has(q && q.balance)) st.opening = (over ? -1 : 1) * Math.abs(num(st.opening));
+  bankSideDone(b, st, (n === 1 ? "1 line" : n + " lines") + " set from the balance " + (over ? "overdrawn" : "in credit") + " at the start.", st.opening);
+  return true;
+}
 /* ---------- reading a statement without its headings (moved from src/js/20-bank-statements.js for legacy.js's size: readStatement loads this file first, bankOv; review 4) ---------- */
 // Heading-free reader: a transaction line has a date on the left and amounts on the right; the balance is the right-most amount.
 function parseByLines(pages){
@@ -745,7 +794,7 @@ function parseByLines(pages){
     rb[-1] = F.open;          // (the balance before the first line: the opening or "BALANCE B/F" as followed, for a first run without balances)
     // (every line: the two ways read each side the other way round, and nothing tells which is right: held with that
     // question, never either way in silence)
-    if (amb) rows.forEach(r => { if (amOf(r)){ r.unsure = true; r.sideAsk = true; } });
+    if (amb) rows.forEach(r => { if (amOf(r)){ r.unsure = true; r.sideAsk = true; r.ambAsk = true; } });
     evNone = !signedAny && !P.ev && !rows.some(r => r.sg || r.hdDir) && !plus && !minusPage;
   }
   // a figure's column states its side (withdrawals and deposits printed in columns of their own): the amounts' right
@@ -797,7 +846,7 @@ function parseByLines(pages){
     // (reached only as the balance's mirror: the balance, printed without a sign, crossed zero among lines printed without
     // one, and nothing on the page says which side of zero: every line reads two ways, held with that question as a
     // statement that crosses zero line by line, amb; review 5)
-    if (n === 1 && mir && evNone && !amb){ amb = true; rows.forEach(r => { if (amOf(r)){ r.unsure = true; r.sideAsk = true; } }); }
+    if (n === 1 && mir && evNone && !amb){ amb = true; rows.forEach(r => { if (amOf(r)){ r.unsure = true; r.sideAsk = true; r.ambAsk = true; } }); }
     // no way of reading them reaches the balance: every line of the run is held, its sides as read (review 3)
     seg.forEach((r, k) => { const u = unk.indexOf(k); if (can && !n){ r.unsure = true; if (u < 0) r.segDir = fix[k]; } else if (u < 0) r.segDir = fix[k]; else if (n === 1) r.segDir = (sol >> u) & 1 ? "cr" : "dr"; else r.unsure = true; });
     i = j;
@@ -851,7 +900,7 @@ function parseByLines(pages){
     // first, no sign anywhere, that crosses zero: how[1] false)
     if (r === first && (!r.how || (r.how !== "ev" && r.how !== "bal" && amb) || (noSign && turned && r.dir === "cr" && (r.how === "col" || r.how === "edge"))) && !has(M.opening) && !anchorOf(r)) r.sideAsk = true;
     const up = c => c.page === r.pi && c.y > r.y + 2, narr = r.cont.filter(up).map(c => c.text).concat(r.narr, r.cont.filter(c => !up(c)).map(c => c.text)).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-    out.push(Object.assign({date: r.date, valueDate: "", narr, ref: "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt}, r.noBal ? {noBal: true} : {}, r.unsure ? {unsure: true} : {}, r.sideAsk ? {sideAsk: true, unsure: true} : {},
+    out.push(Object.assign({date: r.date, valueDate: "", narr, ref: "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt}, r.noBal ? {noBal: true} : {}, r.unsure ? {unsure: true} : {}, r.sideAsk ? {sideAsk: true, unsure: true} : {}, r.ambAsk ? {ambAsk: true} : {},
       // a side printed on the line (its Dr/Cr, "+" or minus) is never turned round to fit: held instead (review 3)
       r.sg && r.sg === r.dir && r.amt ? {dirSure: true} : {},
       // (a side the page states another way: the "+" or minus page's rule, the columns' headings: Read again, bankReconcile)
@@ -1096,7 +1145,8 @@ async function bankAskAccount(co, meta, file, files){
   return acc;
 }
 /* ---------- moved from src/js/21-repairing-a-statement.js and src/js/22-bank-guards.js (review 3: out of legacy.js and the first file) ---------- */
-function breakRows(){ const b = B(); return b ? b.rows.filter(r => r.balOk === false) : []; }
+// (a line held only to ask its side is not misread: reading a page again cannot answer it; review 5)
+function breakRows(){ const b = B(); return b ? b.rows.filter(r => r.balOk === false && !(r.sideAsk && r.unsure)) : []; }
 function pagesToFix(rows){
   const b = B(), out = new Set();
   rows.forEach(r => {
@@ -1174,5 +1224,5 @@ function bankTallyDiffAck(id){
 }
 // (next-dash-words-tests) what is still not right with a statement whose lines all fit: never "Every line fits" beside it
 function stmtStill(sumOk, cut){ return (sumOk === false ? " The statement\u2019s opening and closing do not agree with its lines." : "") + (cut ? " Some pages were not read." : ""); }
-if (typeof globalThis === "object") Object.assign(globalThis, {parseByLines, BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, bankClaudeCovers, BankClaudeTried, bankClaudeLast, bankChargeWhy, bankClaudeWords, bankAmtCheck, readPagesAgain, bankReconcile, bankFixApply, tallyLeft, fixBreaks, bankAskAccount, breakRows, pagesToFix, claudeStatement, stmtMissingWords, bankTallyDiffAck, stmtStill});
+if (typeof globalThis === "object") Object.assign(globalThis, {parseByLines, BankOverlap, bankFileAway, fileStatementFor, bankClaudeOk, bankClaudeLooks, bankClaudeCovers, BankClaudeTried, bankClaudeLast, bankChargeWhy, bankClaudeWords, bankAmtCheck, bankSideAnswer, bankAmbAnswer, readPagesAgain, bankReconcile, bankFixApply, tallyLeft, fixBreaks, bankAskAccount, breakRows, pagesToFix, claudeStatement, stmtMissingWords, bankTallyDiffAck, stmtStill});
 /* @react-lazy: end */

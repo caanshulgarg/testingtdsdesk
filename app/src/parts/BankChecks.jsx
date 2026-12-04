@@ -194,9 +194,21 @@ export function FixBanner() {
   const tdiff = <TallyDiffs b={b} />;
   if (bankHidden(st)) return tdiff;
   const hide = <button className="linkbtn" data-bank-hide="" onClick={() => bankAct("bankHideBanner")}>OK, hide</button>;
+  // (review 5) lines held only because the statement does not show their side (sideAsk): said once, in those words; reading
+  // a page again cannot answer them (breakRows leaves them out). A statement whose every line reads two ways (a balance
+  // printed without a sign that crosses zero: ambAsk) is answered once for all; else each line answers Paid out or Received
+  const ask = b.rows.filter((r) => r.balOk === false && r.sideAsk && r.unsure && r.state !== "ignored"), amb = ask.filter((r) => r.ambAsk).length > 1;
+  const askW = ask.length ? (ask.length === 1 ? "1 line" : ask.length + " lines") + ": the statement does not show whether money was paid out or received." : "";
+  const answer = (over) => (typeof bankOv === "function" ? bankOv() : Promise.resolve()).then(() => bankAmbAnswer(over));
+  const askRow = amb ? <><span className="note" data-bank-amb-q="">Was the account overdrawn at the start of this statement?</span>
+      <button className="btn small primary" data-bank-amb="yes" disabled={!!b.busy} onClick={() => answer(true)}>Yes, overdrawn</button>
+      <button className="btn small" data-bank-amb="no" disabled={!!b.busy} onClick={() => answer(false)}>No, in credit</button></>
+    : <button className="btn small primary" data-bank-ask-open="" onClick={() => { b.drawer = ask[0].id; render(); }}>{ask.length === 1 ? "Show the line" : "Show the first line"}</button>;
+  if (!bad.length && ask.length) return <>{tdiff}<div className="bk-alert bad" data-bank-held="" data-bank-ask=""><span data-bank-words="">{[askW, missW, okWords].filter(Boolean).join(" ")}</span>
+    <div className="row">{askRow}{hide}</div></div></>;
   if (bad.length){
     const pages = pagesToFix(bad), pw = pages.length ? (pages.length === 1 ? "page " : "pages ") + pages.join(", ") : "the pages";
-    const words = bad.length + (bad.length === 1 ? " line doesn’t" : " lines don’t") + " match the bank’s running balance, so FinCom won’t post " + (bad.length === 1 ? "it" : "them") + " yet. Press the button; if any still don’t match, open the line and press Amount checked after comparing it with the bank statement. " + [missW, okWords, sum].filter(Boolean).join(" ");
+    const words = bad.length + (bad.length === 1 ? " line doesn’t" : " lines don’t") + " match the bank’s running balance, so FinCom won’t post " + (bad.length === 1 ? "it" : "them") + " yet. Press the button; if any still don’t match, open the line and press Amount checked after comparing it with the bank statement. " + [askW, missW, okWords, sum].filter(Boolean).join(" ");
     return <>{tdiff}<div className="bk-alert bad" data-bank-held=""><span data-bank-words="">{words}</span>
       <div className="row">
         <Btn act="fixBest" className="btn small primary" data-fix-best="" disabled={!!b.busy}>{b.busy && /again|page/i.test(b.busy) ? b.busy : "Read " + pw + " again"}</Btn>
