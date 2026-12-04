@@ -740,7 +740,9 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
   const n0 = me ? needOf(me, latest, owner, allStopped) : null;
   const reading = tc.localOn && !local && (!Bridge.st || Bridge.st.state !== "down") && Date.now() - (OC.localAt || 0) < 30000 && !(Bridge.st && Bridge.st.error);
   if (!local && !me && reading) { word = "Checking…"; lv = "warn"; kind = "checking"; need = ""; }
-  else if (!local && !me && tc.localOn && lnaDenied()) { word = "Blocked by Chrome"; lv = "bad"; kind = "lna"; need = LNA_SAY; }
+  // (review of round 4, 8: the browser's leave is said once on this page, with Show me how, by This computer below
+  // (BridgeSettings' LeaveLine): here the word alone, no second wording and no Connect)
+  else if (!local && !me && ((tc.localOn && lnaDenied()) || Bridge.leaveOff())) { word = "Blocked by Chrome"; lv = "bad"; kind = "lna"; need = lnaDenied() && !Bridge.leaveOff() ? LNA_SAY : ""; }
   // (a computer with no bridge of this person's own, the firm's bridges heard elsewhere: grey, never another's state)
   else if (!local && !me) { const far = !tc.localOn && week.length > 0; word = far ? NO_TALLY : "Not connected"; lv = far ? "no" : "bad"; kind = "none";
     need = Bridge.say(null, tc.localOn ? "This browser is not connected to FinCom Bridge on this computer: " + ((Bridge.st && Bridge.st.error) || "it did not answer") + "." : week.length ? "FinCom is not open on a Tally computer here." : "FinCom Bridge is not connected on this computer yet: the steps below take a minute.");
@@ -772,7 +774,7 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
         {scope !== "all" && <span className={"tag " + lv} data-tsc-word="" data-connected-line="">{word}</span>}</div>
       <span className="tsc-right">
         {/* this browser not connected to a FinCom Bridge: the one click, quiet (the owner: "a simple click to connect") */}
-        {!local && kind !== "none" && OC.here === "mine" && <button className="linkbtn" data-oc-connect="" data-oc-here={OC.here} disabled={!!b} onClick={() => doConnect(false)}>{b === "c" ? "Connecting…" : "Connect this computer"}</button>}
+        {!local && kind !== "none" && kind !== "lna" && OC.here === "mine" && <button className="linkbtn" data-oc-connect="" data-oc-here={OC.here} disabled={!!b} onClick={() => doConnect(false)}>{b === "c" ? "Connecting…" : "Connect this computer"}</button>}
         {/* next-fix-tally-links (the owner: "the steps was hidden after connecting"): connected, the steps stay folded
             behind this small link (Connect another computer: step 1 asked again; Hide the steps folds them back) */}
         {setupOk && <button className="linkbtn" data-tsc-setup="" aria-expanded={gOpen} onClick={() => { if (gOpen) { S.tallyGuide = {}; render(); } else openConnectTally(1, ""); }}>Set up again / another computer</button>}
@@ -1134,7 +1136,9 @@ function BridgeLog() {
 export function BridgeSettings({ inDetails = false }) {
   const c = Bridge.cfg(), st = Bridge.st;
   if (Bridge.blocked()) return <div className="pane"><h2>FinCom Bridge on this computer</h2><p className="note" style={{ margin: 0 }}>Pages opened on claude.ai cannot reach programs on your computer. To connect to Tally, use the downloaded app (<b>Download standalone app</b>) on the computer where TallyPrime runs.</p></div>;
-  const leave = !!c.key && st.state !== "ok" && (Bridge.leaveOff() || st.code === "bridge_blocked" || st.error === Bridge.BLOCKED);
+  // (review of round 4, 3 and 7: a bridge found here before, kept, or none known, the browser refused: the same one decision,
+  // Bridge.leaveOff; the leave with Show me how in place of Connect and the 6-digit code, which cannot work yet)
+  const leave = st.state !== "ok" && (Bridge.leaveOff() || (!!c.key && (st.code === "bridge_blocked" || st.error === Bridge.BLOCKED)));
   const MODE = { auto: "The bridge finds the TallyPrime running in your Windows session" + (st.user ? " (" + st.user + ")" : "") + " and ignores other users’ Tally.", config: "The bridge uses the Tally ports listed in its settings file.", fallback: "Windows did not tell the bridge which Tally is yours: choose it below." };
   return <>
     <div className="pane" data-connect-section=""><h3 style={{ marginTop: 0 }}>FinCom Bridge on this computer</h3><p className="note" style={{ margin: "0 0 12px" }}>This browser and FinCom Bridge on the same computer: the company open in Tally is followed, ledgers load straight from Tally, and entries are posted without files. Other computers post through FinCom’s cloud.</p>
@@ -1142,9 +1146,9 @@ export function BridgeSettings({ inDetails = false }) {
         {/* audit 22-Nov-2026 (tally-pages 9): the key is a secret: shown masked, never typed over (Connect and Disconnect change it) */}
         <label className="f"><span>Bridge key (filled in by Connect)</span><input type="text" readOnly data-bridge="key" data-fk="bridgekey" aria-label="Bridge key" value={c.key ? "•••• " + String(c.key).slice(-4) : ""} autoComplete="off" placeholder="press Connect below" /></label></div>
       <label className="chk" style={{ marginTop: 8 }}><input type="checkbox" checked={!!c.follow} onChange={(ev) => bridgeSet("follow", ev.target.checked)} /> Follow the company open in Tally (switch FinCom to it automatically)</label>
-      <div className="row" style={{ marginTop: 10 }}><Act act={c.key ? "bridgeTest" : "bridgeConnect"} className="btn small primary">{c.key ? "Check connection" : "Connect"}</Act>{c.key && <Act act="bridgeOff">Disconnect</Act>}</div>
+      {!(leave && !c.key) && <div className="row" style={{ marginTop: 10 }}><Act act={c.key ? "bridgeTest" : "bridgeConnect"} className="btn small primary">{c.key ? "Check connection" : "Connect"}</Act>{c.key && <Act act="bridgeOff">Disconnect</Act>}</div>}
       <div style={{ margin: "12px 0 0" }}><TallyStates co={S.coId ? CO() : null} /></div>
-      {!(Bridge.on() && Bridge.up()) && !leave && <SetupSteps />}
+      {!(Bridge.on() && Bridge.up()) && (!leave ? <SetupSteps /> : !c.key && <LeaveLine />)}
       {c.key && <div style={{ marginTop: 12 }}>{st.state === "ok" ? <>
         <p className="note" style={{ margin: "0 0 6px" }}>{"FinCom Bridge " + (st.version || "") + " connected" + (st.allowImport === false ? " (posting switched off in the bridge)" : "") + ". Checked " + fmtTime(st.at) + "."}</p>
         <p className="note" style={{ margin: "0 0 6px" }}>{MODE[st.mode] || ""}</p>

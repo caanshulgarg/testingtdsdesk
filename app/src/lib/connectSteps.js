@@ -17,7 +17,7 @@
 // beats and the rows already hold. Never another login's company, and never the firm's state shown as this login's.
 import { ownState, ownBridge, localBridges, LOCALB, placeOf, bridgeSay, ownConnOff, NEED_V, BRIDGE, NO_CO, NO_CO_HELP, YES, UNPAIRED, CLOUD_OFF, bridgesOf, upBeat } from "./tallySimple.js";
 import { tallyDevs } from "./tallyState.js";
-import { keptWords, keptRec, rememberedOwn } from "./ownBridge.js";
+import { keptWords, known } from "./ownBridge.js";
 import { freePort, portHowWords } from "./tallyPort.js";
 
 const lc = (s) => String(s || "").trim().toLowerCase();
@@ -184,9 +184,9 @@ export function connectSteps(opts) {
     // (the browser's leave to ask while FinCom's cloud hears the firm's bridges now: installed, so no Download meanwhile)
     // (L2: a kept bridge was installed here: no Download either, one cause and one action)
     // (review of round 3, 2 and 3: this browser's own facts too, whether or not FinCom's cloud lists the bridge: a key held,
-    // a bridge found here before, a kept record of this FinCom user)
-    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = !!own.kept || ["paired", "remembered"].includes((own.own || {}).how) || bridgesOf().some((x) => fresh(x.at))
-      || (typeof Bridge === "object" && !!Bridge.on && Bridge.on()) || !!rememberedOwn() || !!keptRec(); steps[0].kept = !!own.kept; }
+    // a bridge found here before, a kept record of this FinCom user). Review of round 4: those facts are ownBridge.js known(),
+    // the same that Bridge.leaveOff (blocked) asks, so the page and every other surface decide from one place
+    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = known() || bridgesOf().some((x) => fresh(x.at)); steps[0].kept = !!own.kept; }
   }
   // 2 and 3: TallyPrime in this login and its connection, from this login's own bridge only
   const here = own.from === "here" && typeof Bridge === "object" ? Bridge.st || {} : null;

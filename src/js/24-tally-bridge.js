@@ -40,9 +40,9 @@ const Bridge = {
       return v === "denied" || (v === "prompt" && (typeof FCOwn === "object" && FCOwn.pub ? FCOwn.pub() : !/^(localhost|127\.)/.test(location.hostname)));
     } catch (e){ return false; }
   },
-  // review of round 1 (F4, F5): one test (FCOwn.cannotLook) where a press gives up for want of this computer's bridge: the
-  // leave is the cause when this browser holds a bridge's key, knows or kept this login's bridge, or it was refused
-  leaveOff(){ try { const F = window.FCOwn, o = () => F.state(); return !!F && F.cannotLook() && !this.up() && (this.on() || F.LOCALB.perm === "denied" || !!(o().own || o().kept)); } catch (e){ return false; } },
+  // review of round 1 (F4, F5): one test where a press gives up for want of this computer's bridge. Review of round 4: it
+  // is FCOwn.blocked alone (app/src/lib/ownBridge.js: also this browser's own facts, whether or not the cloud lists it)
+  leaveOff(){ try { const F = window.FCOwn; return !!F && !!F.blocked && F.blocked(); } catch (e){ return false; } },
   leaveSay(){ const v = this.leaveOff(); if (v) toast(this.BLOCKED); return v; },
   // review of round 2 (1): the ONE wording of a press that could not reach this computer's bridge: the browser's leave when
   // that is the cause (Bridge.call's bridge_blocked, or leaveOff), else the caller's words (or the error's); no caller words

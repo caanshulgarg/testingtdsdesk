@@ -990,6 +990,8 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }
   // (review of round 3, L4: the Allow line shows and the step to do has its own Check again: that one only)
   const dupCk = ready && far === "blocked" && down && !!cs.now.act && cs.now.act.kind === "check";
+  // (review of round 4, 11: the Allow line's own Allow is the one action: no Check again beside it)
+  const allowGo = ready && far === "blocked" && LOCALB.perm === "prompt";
   const many = !down && login && (T.tallys.length > 1 || T.unknown.length > 0 && ok.length > 1);
   return <section className="tsm-card tpt-top" aria-label="Your Tally" data-tsm-top={down ? "down" : login ? "up" : cs.mode} data-tsm-head="" data-tsm-stopped={stop ? "" : undefined}>
     <div className="tpt-top-main"><Dot k={dot} /><div className="tpt-top-words"><div className="tpt-top-title" data-tsm-top-title="">{title}</div>
@@ -1013,7 +1015,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {/* next-tally-simple2: How to connect opens the six steps under this card */}
       {cs.mode === "laptop" && <button type="button" className="linkbtn" data-tsm-steps-link="laptop" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
       {login && !down && <button type="button" className="linkbtn" data-tsm-steps-link="" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
-      {!leave && !dupCk && <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}</span>
+      {!leave && !dupCk && !allowGo && <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}</span>
   </section>;
 }
 // not connected and no client in the table: the short card (the design's "Clients and Tally" under the steps)

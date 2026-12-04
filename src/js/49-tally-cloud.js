@@ -2249,7 +2249,8 @@ function tallyStatus(co){
     return stale ? Object.assign(o, {stale, level: o.level === "ok" ? "warn" : o.level, label: o.label + " (" + stale.as + ")", say: stale.words + " (" + stale.as + "). " + o.say}) : o; };
   if (stale && !devs.length && !local) return out({state: "unknown", level: "warn", label: stale.words, say: "FinCom could not read the firm\u2019s Tally computers."});
   // (next-fix-local-allow, review of round 3, 4: this browser holds a bridge it may not reach: not "not set up ... Install")
-  if (!local && !devs.length && !mine && typeof Bridge === "object" && Bridge.leaveOff && Bridge.leaveOff()) return out({state: "far", level: "no", label: F ? F.icon().word : "Not connected on this computer", say: Bridge.say(null, "")});
+  // (review of round 4, 5 and 6: also this browser's own bridge silent in FinCom's cloud: the leave, never "Offline since")
+  if (!local && bridge !== "online" && (mine || !devs.length) && typeof Bridge === "object" && Bridge.leaveOff && Bridge.leaveOff()) return out({state: "far", level: "no", label: F ? F.icon().word : "Not connected on this computer", say: Bridge.say(null, "")});
   if (!local && !devs.length) return out({state: "none", level: "bad", label: "Not set up", say: "FinCom Bridge is not on this computer, and no computer of the firm sends from Tally. Install FinCom Bridge from the Tally page on the computer with TallyPrime."});
   if (bridge === "offline") return out({state: "offline", level: "bad", label: "Offline since " + (heard ? when(heard) : "\u2014"), say: "No word from your FinCom Bridge" + (heard ? " since " + when(heard) : "") + " (three heartbeats missed): the computer or its bridge is off, or it has no internet."});
   const cos = co ? [co] : Object.values(S.companies || {}).filter(c => !c.deleted);
@@ -2366,6 +2367,8 @@ function tallySignNow(co, old){
   const coName = co ? want : "the client's company";
   if (!pick){
     if (localOn && !localUp) return off("bridge", Bridge.say(null, "FinCom Bridge is not running on this computer."), Bridge.leaveOff() ? "" : "Start FinCom Bridge (its icon near the clock, or from the Start menu), then keep TallyPrime open.", {computer: "this computer"});
+    // (review of round 4, 2: the browser may not reach this computer's bridge: that one cause, never "Connect" or "install")
+    if (Bridge.leaveOff()) return off("bridge", Bridge.say(null, ""), "", {computer: "this computer"});
     if (here) return off("bridge", "This browser is not connected to FinCom Bridge on this computer.", "Press Connect this computer on the Tally page.", {computer: "this computer"});
     return off("bridge", "FinCom Bridge is not running on any computer of the firm.", "Start FinCom Bridge on the computer with TallyPrime, or install it from the Tally page.", null);
   }
@@ -2375,6 +2378,8 @@ function tallySignNow(co, old){
   if (!pick.recent){
     if (pick.local && pick.noNet) return off("internet", pick.computer + " has no internet: FinCom Bridge is running there but cannot reach FinCom since " + tallyIst(lst.beat.missedSince) + ".", "Check the internet connection on " + pick.computer + ". Nothing is lost: FinCom Bridge sends everything when it is back.", pick);
     if (localOn && !localUp && localIsPick(pick)) return off("bridge", Bridge.say(null, "FinCom Bridge is not running on " + pick.computer + " (this computer)."), Bridge.leaveOff() ? "" : "Start FinCom Bridge on this computer (its icon near the clock, or from the Start menu).", pick);
+    // (review of round 4, 4: the browser may not reach this computer's bridge: that one cause, with no computer's name)
+    if (Bridge.leaveOff()) return off("bridge", Bridge.say(null, ""), "", {computer: "this computer"});
     return off("bridge", "FinCom Bridge on " + pick.computer + " is not running or cannot reach FinCom: no word from it since " + (pick.at ? tallyIst(pick.at) : "it was set up") + ".",
       "On " + pick.computer + ": start FinCom Bridge (its icon near the clock) and check that the computer is on and has internet.", pick);
   }
@@ -2456,14 +2461,15 @@ function tallyHereNow(co){
   // next-fix-local-allow: this browser may not reach its own bridge on 127.0.0.1, FinCom's cloud heard it just now: its beat
   const hc = (!on || st.state !== "ok") && typeof FCOwn === "object" && FCOwn.hereCloud ? FCOwn.hereCloud(co, want) : null;
   if (hc) return out(hc.code, hc.level, hc.label, Object.assign({computer: "", user: "", next: hc.level === "ok" ? [{act: "tallyGuide", label: "Tally page"}] : [check]}, hc));
+  // (next-fix-local-allow, review of round 3, 4: the browser may not reach this bridge: that is the cause, never "stopped";
+  // review of round 4, 2 and 5: before "not set up in this browser" too, for a bridge found here before or kept: one decision)
+  if (st.state !== "ok" && B && B.leaveOff && B.leaveOff()) return out("none", "idle", "Not connected on this computer", {short: "Not connected", computer: "", user: "", hint: B.say(null, ""), next: [{act: "tallyGuide", label: "Tally page"}]});
   if (!on) return out("none", "idle", "Tally not on this computer", {short: "Not on this PC", computer: "", user: "",
     hint: "FinCom Bridge is not set up in this browser.",
     next: [{act: "tallyConnect", label: "Tally page"}]});
   if (!st.state || st.state === "off") return out("checking", "idle", "Checking Tally…", {short: "Checking…"});
   if (st.state === "key") return out("key", "bad", "Bridge not connected", {hint: "FinCom Bridge on this computer did not accept this browser's key. Connect again with the 6-digit code (right-click the FinCom icon near the clock → Connect FinCom on this computer…).",
     next: [{act: "tallyConnect", label: "Tally page"}]});
-  // (next-fix-local-allow, review of round 3, 4: the browser may not reach this bridge: that is the cause, never "stopped")
-  if (st.state !== "ok" && B.leaveOff && B.leaveOff()) return out("none", "idle", "Not connected on this computer", {short: "Not connected", computer: "", user: "", hint: B.say(null, ""), next: [{act: "tallyGuide", label: "Tally page"}]});
   if (st.state !== "ok") return out("stopped", "bad", "Bridge stopped", {hint: "Start FinCom Bridge: its icon near the clock, or FinCom Bridge in the Start menu.", next: [check]});
   const tally = st.tallyState || (st.tallyUp ? "open" : "closed");
   if (tally === "closed") return out("closed", "warn", "Tally closed", {hint: "Open TallyPrime" + (want ? " and load " + want : "") + ".", next: [check]});

@@ -183,6 +183,9 @@ function onPerm() {
   // (allowed now: looked again as a person's ask; refused now: the page says so)
   // (review: only when allowed; a permission reset to "ask" never starts a look by itself: the browser would ask unasked)
   if (v === "granted") { HERE.last = null; LOCALB.busy = false; LOCALB.n++; look(); }
+  // (review of round 4, 9: refused now: what was found here before cannot be reached any more, so the page's step and its
+  // Allow line follow at once, not at the next look; this browser's bridge is asked again, which ends in the leave)
+  else if (cannotLook()) { HERE.last = null; LOCALB.list = []; try { if (typeof Bridge === "object" && Bridge.on() && Bridge.refresh) Promise.resolve(Bridge.refresh(true)).catch(() => {}).then(soonDraw); } catch (e) { /* drawn below */ } }
   soonDraw();
 }
 // next-fix-local-allow: step 1's Allow (a person's press): a request to 127.0.0.1 now, which is what makes Chrome (142+)
@@ -253,6 +256,23 @@ export function keptRec() {
   if (cfgOf().key || !cannotLook()) return null;
   let m = null; try { m = JSON.parse(localStorage.getItem(KEPTKEY()) || "null"); } catch (e) { m = null; }
   return m && m.id && String(m.uid || "") === curUid() ? m : null;
+}
+// review of round 4 (the root of verify:causes:r2 1-4 and verify:states:r2 5-7): THE one decision of "only the browser's
+// leave is missing", for every surface (Bridge.leaveOff asks it: the Tally page's step 1, the client's Tally sign, the top
+// Tally sign and its panel, the Post to Tally line, every press that goes to the bridge, the support page).
+//   known()    this browser's own facts that FinCom Bridge is installed here: a key held, its own bridge found here before
+//              (rememberedOwn), a bridge kept from before sign-out (keptRec), or FinCom's cloud's own / kept bridge;
+//              whether or not FinCom's cloud lists it (step 1 then has no Download)
+//   blocked()  the browser may not look on 127.0.0.1 (denied, or "prompt" on a public site), nothing answers here, and
+//              either it refused or this browser knows its bridge is installed (known)
+export function known() {
+  try {
+    if ((typeof Bridge === "object" && Bridge.on && Bridge.on()) || rememberedOwn() || keptRec()) return true;
+    const o = mineState(); return !!(o.own || o.kept);
+  } catch (e) { return false; }
+}
+export function blocked() {
+  try { return cannotLook() && !(typeof Bridge === "object" && Bridge.up && Bridge.up()) && (LOCALB.perm === "denied" || known()); } catch (e) { return false; }
 }
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayW = (t) => { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "-" + MON[d.getMonth()] + "-" + d.getFullYear(); };
@@ -526,7 +546,7 @@ export const sees = (devId) => { try { if (S.account && S.account.me && S.accoun
 // (k: the link as its asker already has it; tallyLine, src/js/49, gives its own: tallyLinkOf asks tallyLine)
 export const line = (co, k) => { try { return farLine(lastEntry(co, k || (typeof tallyLinkOf === "function" ? tallyLinkOf(co) : null))); } catch (e) { return farLine(""); } };
 if (typeof window === "object") {
-  window.FCOwn = { state: mineState, bridge: mineBridge, place: placeOf, has, icon, sees, line, LOCALB, refused: refusedNow, hereCloud, cannotLook, pub: () => (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage()) };
+  window.FCOwn = { state: mineState, bridge: mineBridge, place: placeOf, has, icon, sees, line, LOCALB, refused: refusedNow, hereCloud, cannotLook, known, blocked, pub:() => (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage()) };
   // the look on this computer, once for this tab: after the firm's computers are first read (their bridges' ports are
   // asked too), or 6 s; the page is drawn with the answer (look), and now with what is remembered
   let n = 0;
