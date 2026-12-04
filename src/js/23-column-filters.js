@@ -680,7 +680,7 @@ function bankConfirmable(rows){ return (rows || bankRangeRows()).filter(r => r.s
 function bankAcceptRows(rows){
   const b = B();
   if (!rows || !rows.length) return;
-  b.undo = {what: "accept", label: "suggestions", n: rows.length, others: 0, snaps: rows.map(rowSnapshot), ruleKeys: [], oldRules: []};
+  b.undo = {what: "accept", label: "suggestions", n: rows.length, others: 0, snaps: rows.map(rowSnapshot), ruleKeys: [], oldRules: [], stickyPrev: [...b.sticky]};
   rows.forEach(r => { r.ledger = exactLedger(r.ledger); r.state = "ready"; b.sticky.add(r.id); });
   b.undo.histPrev = learnRows(rows, "accepted");
   // the ticks go, so the bar shows the Undo (it shows what is ticked while anything is)

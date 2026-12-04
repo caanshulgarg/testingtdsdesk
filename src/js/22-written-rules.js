@@ -740,6 +740,8 @@ function undoBank(){
   let kept = 0;
   (u.snaps || u.rows || []).forEach(sn => { const r = byId.get(sn.id); if (!r) return; if (bankInTally(r) && sn.state !== r.state){ kept++; return; } Object.assign(r, sn); });
   if (u.histPrev) restoreHist(u.histPrev);
+  // (Confirm all suggestions) the lines kept in view as they were before it
+  if (u.stickyPrev) b.sticky = new Set(u.stickyPrev);
   if (u.restoreAllRules) b.rules = u.restoreAllRules;
   else if (u.ruleKeys && u.ruleKeys.length){ b.rules = b.rules.filter(x => !u.ruleKeys.includes(x.key)).concat(u.oldRules || []); }
   b.undo = null;

@@ -209,7 +209,7 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   html.nl #app .bk-smart td.dt .dt-s, html.nl #app .bk-smart td.vt .vt-code { display: none; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.dt .dt-f { display: none; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.dt .dt-s { display: inline; }
-  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td[data-role="status"] .tag { display: inline-block; width: 10px; height: 10px; min-width: 0; padding: 0; border-radius: 50%;
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.bs-st .tag { display: inline-block; width: 10px; height: 10px; min-width: 0; padding: 0; border-radius: 50%;
     font-size: 0; background: currentColor; vertical-align: middle; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt { position: relative; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt .vt-code { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 1px solid var(--border, var(--rule));

@@ -252,16 +252,16 @@ function FootNote({ b, all }) {
 // the new look (next-fix-nl-suggest): the table as wide as its box (ListTable fit). Particulars takes what is left, never
 // under 200 px in a box of 1,180 px or more, 160 from 1,050, else 120; each column [width, floor, tight] (tight: in a box
 // too narrow for the floors the date is short, the status a dot with its words on hover, the voucher type its first
-// letters, .lt-tight in newlook.css); the money columns as wide as the widest amount of the statement needs (96 to 136
+// letters, .lt-tight in newlook.css); the money columns as wide as the widest amount of the statement needs (104 to 136
 // px), even over a kept width; the new look's own drags kept apart from the classic look's
 export const BANK_FIT_KEY = "bank:nl";
 const VT_CODE = { Payment: "Pmt", Receipt: "Rct", Contra: "Ctr", Journal: "Jnl" };
 let pen = null;
 const textW = (t, bold) => { try { pen = pen || document.createElement("canvas").getContext("2d"); pen.font = (bold ? "700 " : "400 ") + "13.5px " + getComputedStyle(document.body).fontFamily; return pen.measureText(t.replace(/\d/g, "0")).width; } catch (e) { return t.length * 8; } };
-// the widest of these amounts (the longest few by letters measured) and its padding, between 96 and 136 px
+// the widest of these amounts (the longest few by letters measured) and its padding, between 104 (the heading) and 136 px
 function moneyW(texts, bold, extra) {
   const n = Math.max(0, ...texts.map((t) => t.length)), long = [...new Set(texts.filter((t) => t.length >= n - 1))].slice(0, 6);
-  return Math.max(96, Math.min(136, Math.ceil(Math.max(0, ...long.map((t) => textW(t, bold))) + 16 + extra)));
+  return Math.max(104, Math.min(136, Math.ceil(Math.max(0, ...long.map((t) => textW(t, bold))) + 16 + extra)));
 }
 // worked out again only when the statement's lines change (a long statement: thousands of amounts)
 let fitMemo = null;
@@ -276,7 +276,7 @@ function bankFit0(rows) {
   const m = (k, extra) => Math.max(moneyW(amt(k), false, extra), moneyW([tot(k)], true, 0));
   const wd = m("debit", 18), dep = m("credit", 18), bal = moneyW(rows.map((r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance))))).filter(Boolean), false, 0);
   return { flex: "narr", key: BANK_FIT_KEY, floor: (bw) => (bw >= 1180 ? 200 : bw >= 1050 ? 160 : 120), min: 120, wide: ["led", "vt"], right: ["led", "vt", "ac"],
-    cols: { pick: [30, 30], date: [110, 104, 84], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 58], ac: [104, 104] } };
+    cols: { pick: [30, 30], date: [110, 104, 92], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 58], ac: [104, 104] } };
 }
 
 function Table({ tab, all }) {

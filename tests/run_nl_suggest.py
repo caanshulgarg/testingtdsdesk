@@ -372,7 +372,7 @@ def check_review3(br):
     ctx.close()
     # M5: money columns as wide as the statement's amounts: Particulars gets the room back; the ledger's line has a title
     ctx, pg = nl_page(br, 1500, 940, setup=SETUP); E = pg.evaluate
-    c = E(COLS); ok(c["pt"] >= 280 and c["wd"] <= 120 and not E(SLIM)["cut"], "M5 1500, ordinary amounts: Particulars %d px, Withdrawal %d px, no amount cut (%s)" % (c["pt"], c["wd"], c))
+    c = E(COLS); ok(c["pt"] >= 280 and c["wd"] <= 124 and not E(SLIM)["cut"], "M5 1500, ordinary amounts: Particulars %d px, Withdrawal %d px, no amount cut (%s)" % (c["pt"], c["wd"], c))
     shot(pg, "r3-plain-1500")
     t = E("() => { const e = document.querySelector('#app .bs-head .bk-ledline span[title]'); return e ? e.title : null; }")
     ok(t and t.startswith("Tally ledger: "), "M5: the header's ledger line has its words as a title (%s)" % t)
