@@ -175,8 +175,8 @@ const Bridge = {
     }
     // next-fix-no-names: the bridge's own sentences lose another person's login and the computer's name where they enter
     // the page (app/src/lib/pcName.js PcName.scrub / deep); the data it reads from Tally and Tally's words are left as they are
-    if (!r.ok || !j || j.ok === false) throw {code: r.status === 401 ? "bridge_key" : "bridge", message: PcName.scrub((j && (j.error || j.message)) || ("The bridge answered with error " + r.status + "."), path)};
-    if (!/^\/(ledger|vouchers|logtail|fvu)/.test(path)) PcName.deep(j, 0, path);
+    if (!r.ok || !j || j.ok === false) throw {code: r.status === 401 ? "bridge_key" : "bridge", message: PcName.scrub((j && (j.error || j.message)) || ("The bridge answered with error " + r.status + "."), path, true)};
+    if (!/^\/(ledger|vouchers|logtail|fvu)/.test(path)) PcName.deep(j, 0, path, true);
     return j;
   },
   // fresh: a person's action (opening FinCom, posting, connecting) may ask Tally which companies are open. The minute

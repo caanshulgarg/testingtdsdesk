@@ -2304,7 +2304,7 @@ if (!globalThis.pcRefused) globalThis.pcRefused = (b) => "This computer key cann
 // that computer (the owner: its name and logins; staff: ask the owner, or Help & support), app/src/lib/pcLabels.js
 const PC_MAP_LINK = '<button type="button" class="linkbtn" data-pc-label="">Which computer is this?</button>';
 document.addEventListener("click", e => { const b = e.target && e.target.closest && e.target.closest("[data-pc-label]"); if (b && window.loadPcs){ e.preventDefault(); loadPcs().then(x => x.pcWho(b)); } });
-// a computer as a page says it: "this computer", "your Tally computer", "Computer 2"
+// a computer as a page says it: "this computer", "your Tally computer", "Computer K7R"
 function tallyPcLabel(d){ return d && d.id ? PcName.label(d.id) : "the Tally computer"; }
 // the cloud's or the bridge's own words, as a page shows them (PcName.scrub)
 function pcScrub(t, p){ return PcName.scrub(t, p); }

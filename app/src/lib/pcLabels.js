@@ -1,18 +1,18 @@
 // The computers that send Tally's books, named without their names (the owner's standing rule: no computer's name and no
-// other person's Windows login on any page but Help & support). The labels and the ONE numbering are app/src/lib/pcName.js's PcName
-// (there from the page's first line): every computer key the firm ever made, removed ones too, by when it was made
-// (created_at, then its id), so a number never moves. Here, for the React parts:
+// other person's Windows login on any page but Help & support). The labels are app/src/lib/pcName.js's PcName (there from
+// the page's first line): each computer key its own code from its id ("Computer K7R"), the same in every browser for ever,
+// nothing remembered and nothing numbered. Here, for the React parts:
 //   This computer      only a bridge FOUND on this machine: this browser's paired bridge proven a moment ago
 //                      (TCloud.localRow) or the bridge in this browser's own Windows session (ownBridge: how "found")
 //   Your Tally computer  this person's own bridge known otherwise (linked, remembered, paired but not answering)
-//   Computer N         the others
+//   Computer K7R       the others (its key's code)
 // scrubPc / scrubAll: the cloud's own sentences (migration 221's "Start FinCom Bridge on <computer>.") as a page shows them
-// (lib/pcName.js PcName.scrub: full logins, a login in a Users path, a computer's name as a whole word; never anyone's name).
+// (lib/pcName.js PcName.scrub: the bridge's and the cloud's sentences in fixed words by kind; never a name taken out of text).
 import { ownBridge } from "./ownBridge.js";
 
 /* global PcName, pcScrub */
 const core = () => (typeof PcName === "object" ? PcName.get() : null);
-// device id -> its computer's number (1, 2, 3 …), the one numbering (lib/pcName.js PcName: by computer, never moving)
+// device id -> its key's code ("K7R"; lib/pcName.js PcName)
 export function pcNumbers() { const m = core(); return m ? new Map([...m.pc].map(([id, g]) => [id, g.n])) : new Map(); }
 // the computer key this browser's bridge is on, when it was found here; "" otherwise
 export function hereDev() {
@@ -78,10 +78,11 @@ export function pcMap(ctx) {
     [i.computer, bt.computer].concat(br.map((b) => b && b.computer), parts.length > 1 ? [parts[0]] : []).forEach((h) => { h = String(h || "").trim(); if (h && !x.pcs.includes(h)) x.pcs.push(h); });
     P.users(d).forEach((u) => { if (!x.users.some((y) => y.login.toLowerCase() === u.toLowerCase())) x.users.push({ login: u, as: P.login(d.id, u), id: d.id }); });
     by.set(u, x); });
-  // (a machine with this computer's Windows name that FinCom could not prove is this one: said so, finding 5)
-  by.forEach((x) => { if (!x.here && x.ids.some((id) => (m.pc.get(id) || { keys: [] }).keys.some((k) => m.H.has(k)))) x.note = "Same Windows name as this computer; FinCom could not tell that it is this one."; });
+  // (a key with this computer's Windows name that FinCom could not prove is this one: said so, for the owner only)
+  const hp = new Set([...by.values()].filter((x) => x.here).flatMap((x) => x.pcs.map((h) => h.toLowerCase())));
+  by.forEach((x) => { if (!x.here && x.pcs.some((h) => hp.has(h.toLowerCase()))) x.note = "Same Windows name as this computer; FinCom could not tell that it is this one."; });
   return [...by.values()].map((x) => Object.assign(x, { users: x.users.some((u) => /[\\@]/.test(u.login)) ? x.users.filter((u) => /[\\@]/.test(u.login)) : x.users }))
-    .sort((a, b) => (b.here - a.here) || ((a.n || 1e9) - (b.n || 1e9)));
+    .sort((a, b) => (b.here - a.here) || String(a.word).localeCompare(String(b.word)));
 }
 // a label clicked ("Computer 2", "Which computer is this?"): a small box with what this person may know of it. The owner:
 // the computer's name and its logins (Help & support's map, for that one computer; with no one computer named, every
@@ -121,7 +122,7 @@ export function pcWho(btn) {
 // Help & support for a member of staff: labels (the owner: the names, as written). A computer by its label ("This
 // computer", "Computer 2"), another login of this computer by its number ("Windows login 2"), their own login (without
 // the computer's name),
-// the bridge's log lines as any bridge's words (PcName.scrub)
+// the bridge's log lines: a line that names someone said so (PcName.logLine)
 const myLogin = () => { try { return (globalThis.FCOwn && (FCOwn.bridge() || {}).user) || (typeof Bridge === "object" && Bridge.st && Bridge.st.user) || ""; } catch (e) { return ""; } };
 const sh = (u) => String(u || "").split("\\").pop().split("@")[0].trim().toLowerCase();
 export function isMine(d) {
@@ -135,5 +136,5 @@ export function supportUser(u, mine) {
   const c = pcCtx(), id = c.here || c.own, w = id && typeof PcName === "object" ? PcName.login(id, u) : "";
   return w && w !== "your login" ? w : "another login";
 }
-export const supportLog = (t) => (isOwner() ? t : scrubAll(t));
+export const supportLog = (t) => (isOwner() ? t : typeof PcName === "object" && PcName.logLine ? PcName.logLine(t) : "");
 if (typeof globalThis === "object") globalThis.FCPcs = { keyLogin, pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, pcWho, heardWords, isMine, supportPc, supportUser, supportLog };

@@ -160,8 +160,10 @@ def matrix(p):
     ok("Delete ledger ADMIN Charges?" in cb and "PC purchase" in cb and "OFFICE Supplies Pvt Ltd" in cb and "Ravi Traders" in cb, "a box's own words unchanged: %s" % cb[:160])
     E("() => { const b = document.querySelector('#confirmBox [data-cbx=no]'); if (b) b.click(); }")
     gotn = E("(cs) => cs.map(c => pcScrub(c[0]))", NAMING)
-    badn = [(a[0], b) for a, b in zip(NAMING, gotn) if re.search(NAMES_M, b) or a[1] not in b]
-    ok(not badn, "%d full forms in the cloud's words (HOST\\user, user@domain, a profile path, a share): the names gone, the sentence kept%s" % (len(NAMING), "" if not badn else ": " + json.dumps(badn)))
+    # (the seventh review, design B: a bridge's words that still name someone are said as one fixed sentence, never edited)
+    GN = "FinCom Bridge reported a problem that names another computer or Windows login."
+    badn = [(a[0], b) for a, b in zip(NAMING, gotn) if re.search(NAMES_M, b) or (a[1] not in b and b != GN)]
+    ok(not badn, "%d full forms in the cloud's words (HOST\\user, user@domain, a profile path, a share): no name left, said in fixed words%s" % (len(NAMING), "" if not badn else ": " + json.dumps(badn)))
     print("    e.g. " + " | ".join(gotn[:5]))
     br.close()
 
@@ -261,9 +263,9 @@ def round4(p):
             if L.lower() in out.lower() or "qx-pc1" in out.lower(): leaks.append((src, out))
     ok(not leaks, "%d real sentences x %d logins: neither the login nor the computer's name left%s" % (len(R4_TPL), len(R4_LOGINS), "" if not leaks else " (%d): " % len(leaks) + json.dumps(leaks[:5], ensure_ascii=False)))
     ex = E("(t) => pcScrub(t)", "Could not be brought in (error): open C:\\Users\\Rohit Sharma\\TallyPrime\\data: access denied")
-    ok(ex == "Could not be brought in (error): open C:\\Users\\\u2026\\TallyPrime\\data: access denied", "a profile path with a space: the whole login gone, the rest kept: %s" % ex)
+    ok(ex == "Could not be brought in (error): open a file in another Windows login\u2019s folder: access denied", "a profile path with a space: said in fixed words, Windows' own words kept: %s" % ex)
     ex = E("(t) => pcScrub(t)", "Could not be brought in (error): QX-PC1\\Rohit Sharma has no rights.")
-    ok(ex == "Could not be brought in (error): another login has no rights.", "a full login with a space, the sentence's stop kept: %s" % ex)
+    ok(ex == "Could not be brought in (error): an error that names another computer or Windows login.", "a full login with a space in a raw error: the error said in fixed words: %s" % ex)
     ex = E("(t) => pcScrub(t)", "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by Rohit Sharma's Tally.")
     ok(ex.endswith("taken by another login's Tally."), "the bridge's port sentence: the whole holder, its apostrophe kept: %s" % ex)
     # (server.go:224's tail is ownuser.go's words, said in fixed words: the table, fix round 3)
@@ -272,7 +274,7 @@ def round4(p):
     ex = E("(t) => pcScrub(t)", "port 9000 is already taken by ROHIT-S\u2019S TALLY.")
     ok(ex == "port 9000 is already taken by another login\u2019s TALLY.", "the port sentence in capitals (%s)" % ex)
     ex = E("(t) => pcScrub(t)", "Paid QX-PC1\\qxme for the bill")
-    ok(ex == "Paid your login for the bill", "this person's own full login: 'your login' (%s)" % ex)
+    ok(ex == "FinCom Bridge reported a problem that names another computer or Windows login.", "a bridge's words with this person's own full login (it names the computer): the one fixed sentence (%s)" % ex)
     # (3) the bridge's words where they enter the page: an error thrown by Bridge.call, its answers' sentences
     E("""() => { window.__f0 = window.fetch; Bridge.ensureProven = async () => true; window.fetch = async (u, o) => /\\/ports\\/use|\\/diagnose/.test(String(u))
         ? new Response(JSON.stringify(/diagnose/.test(String(u)) ? {ok: true, findings: [{level: 'bad', say: 'Your TallyPrime is running but cannot accept connections: port 9000 is already taken by the TallyPrime of Rohit Sharma. Only one program can use a port, so each user needs a different one.', fix: 'Port 9001 is taken by another program (notepad.exe, ROHIT-S), so your TallyPrime cannot use it.'}], tallies: [{user: 'QX-PC1\\\\Rohit Sharma', ports: [9000]}]} : {ok: false, error: 'Port 9001 is the TallyPrime of rohit.sharma, another Windows user on this computer. FinCom Bridge uses only your own TallyPrime (qxme): open TallyPrime in your own login and use its port.'}), {status: 200, headers: {'Content-Type': 'application/json'}})
@@ -315,10 +317,13 @@ def round4(p):
     al = E("""async () => { const a0 = Cloud.api; Cloud.api = async (p) => { if (/^tally_bridge_alerts/.test(p)) { if (/owner_device_id/.test(p)) throw {message: 'column tally_bridge_alerts.owner_device_id does not exist', code: '42703'}; return [{id: 'al-1', bridge_id: 'go-2', device_id: 'x', tried_user: '', words: 'w', at: '2026-12-01T00:00:00Z', read_at: null}]; } return a0(p); };
         try { await TCloud.loadBridgeAlerts(); } finally { Cloud.api = a0; } return (TCloud.pane.bridgeAlerts || []).length; }""")
     ok(al == 1, "an older cloud without owner_device_id: the refused-bridge alerts are read without it (%s)" % al)
-    # (9) a label in a sentence is a link too (a tell line's "Computer N")
+    # (9) a label a sentence-maker put in a sentence is a link too (a tell line's "Computer K7R"); a company's words that only
+    # look like a label never are (the seventh review, finding 16)
     E("() => { S.view = 'home'; S.coId = null; S.tallyTab = 'computers'; S.tallyMore = {}; navHome('tally'); }"); pg.wait_for_timeout(1200)
-    wr = E("() => { const P = window.FCPcText; if (!P) return null; const div = document.createElement('div'); document.body.appendChild(div); P.into(div, 'Open Tally on Computer 2. Then this computer.'); const r = [div.querySelectorAll('[data-pc-label]').length, div.textContent]; div.remove(); return r; }")
-    ok(wr is not None and wr[0] == 2 and wr[1] == "Open Tally on Computer 2. Then this computer.", "a label inside a sentence is a link (one shared helper), the words unchanged: %s" % wr)
+    wr = E("""() => { const P = window.FCPcText; if (!P || !window.FCTell) return null; const t = FCTell.pcTell({device: window.__devs[8].id, computer: 'PC9', code: 'tally_closed', words: 'Open Tally on PC9.'}), lb = tallyPcLabel(window.__devs[8]);
+      const one = (x) => { const div = document.createElement('div'); document.body.appendChild(div); P.into(div, x); const r = [div.querySelectorAll('[data-pc-label]').length, div.textContent]; div.remove(); return r; };
+      return [one(t), t, one(lb + ' Traders: books read'), lb + ' Traders: books read']; }""")
+    ok(wr is not None and wr[0] == [1, wr[1]] and wr[1].startswith("Open Tally on Computer ") and wr[2] == [0, wr[3]], "a label a sentence-maker put in is a link, the words unchanged; a company named like a label is not: %s" % wr)
     br.close()
 
 # ======================= check round 1 of the fixed branch (fix round 2): the scrub never changes Tally's words or a ledger
@@ -490,6 +495,98 @@ def round6(p):
        "finding 5: a clone of this computer's name is not 'This computer', its own option (%s; rows %s)" % (lb, rows))
     br.close()
 
+# ======================= the seventh review (fix round 1 of this run): the simple design. (A) labels without memory: a
+# key's label is a code from its own id, the same in every browser, phone and staff login, before and after a key is
+# removed and a computer renamed; one key, one label; "your login" only by the own key. (B) nothing rewritten inside free
+# text: the cloud's alert sentences (the bell's ledger_drop and filed-month words) show Tally's names exactly; a held
+# reason's raw error is said in fixed words without another login's folder (ravi -> ravi.sharma)
+def round7(p):
+    print("\n==== the seventh review: labels the same everywhere; one key one label; alert words and Tally's names as written")
+    SA = open(os.path.join(HERE, "run_sync_activity.py")).read().split('SETUP = """', 1)[1].split('"""', 1)[0]
+    AL = open(os.path.join(HERE, "run_alerts.py")).read().split('SETUP = """', 1)[1].split('"""', 1)[0]
+    D = ["d0000000-0000-4000-8000-0000000007%02d" % i for i in range(1, 10)]
+    def dv(i, comp, user, created, bid, revoked=False):
+        b = {"at": "ago:0.3", "version": "2.5.22", "computer": comp, "user": user, "mode": "main", "runMode": "user", "tally": True, "tallyState": "open", "open": ["ZZ TEST"]}
+        bt = {"at": "ago:0.3", "every": 30, "tally": True, "tallyState": "open", "open": ["ZZ TEST"], "paused": False, "computer": comp, "windowsUser": user}
+        return {"id": i, "name": comp + " \u00b7 " + user.split("\\")[-1], "revoked": revoked, "last_seen": "ago:0.3", "version": "2.5.22", "main_bridge": bid,
+                "info": {"computer": comp, "user": user, "beat": bt, "bridges": {bid: b}}, "created_at": created}
+    def page(devs, lines, here, me, loc, role="owner", setup=None, ctx=None):
+        br = p.chromium.launch(); c = br.new_context(viewport={"width": 1500, "height": 1000}); pg = c.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+        pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2000)
+        E = lambda js, *a: pg.evaluate(js, *a)
+        E("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(600)
+        if setup: E(setup[0], setup[1]); pg.wait_for_timeout(1200)
+        else: E(SA, [role, devs, lines, ""]); pg.wait_for_timeout(300)
+        E("([id, me, role]) => { Bridge.st.user = me; TCloud.localRow = () => (id ? {device: {id}} : null); PcName.memo = {k: null}; if (window.FCNewLook) FCNewLook.set(true); S.account.me.role = role; }", [here, me, role])
+        E("() => navHome('tally')"); pg.wait_for_timeout(1500)
+        try: pg.wait_for_function("typeof FCTell === 'object' && typeof FCPcs === 'object'", timeout=20000)
+        except Exception: pass
+        E("(loc) => { if (window.FCOwn && FCOwn.LOCALB) FCOwn.LOCALB.list = loc.map(b => ({bridgeId: b, sameSession: true})); PcName.memo = {k: null}; }", loc)
+        return br, pg, E
+    rows_js = "() => [...document.querySelectorAll('[data-cloud-pc]')].map(r => [r.getAttribute('data-cloud-pc'), r.innerText.replace(/\\s+/g, ' ').trim()])"
+    # (A) finding 5: the bell shows the cloud's ledger_drop and filed-month words exactly (Tally's ledger names untouched)
+    W = {101: ("ZZ TEST: 3 ledgers marked deleted, as confirmed (ACCOUNTS\\Rent, PC\\Rent deposit, Tally\\Accounts).", {"what": "ledger_drop", "state": "confirmed", "names": ["ACCOUNTS\\Rent", "PC\\Rent deposit", "Tally\\Accounts"]}),
+         102: ("ABC LTD: 2 ledgers kept (TS-01\\rohit.sharma, PC\\Rent 2026); nothing changed.", {"what": "ledger_drop", "state": "kept", "names": ["TS-01\\rohit.sharma", "PC\\Rent 2026"]})}
+    ad = [dv(D[0], "OFFICE", "OFFICE\\anshul", "2026-09-01T00:00:00Z", "go-71"), dv(D[1], "PC", "PC\\Rent", "2026-09-02T00:00:00Z", "go-72"), dv(D[2], "ACCOUNTS", "ACCOUNTS\\Rent", "2026-09-03T00:00:00Z", "go-73"),
+          dv(D[3], "Tally", "Tally\\Accounts", "2026-09-04T00:00:00Z", "go-74"), dv(D[4], "TS-01", "TS-01\\rohit.sharma", "2026-09-05T00:00:00Z", "go-75")]
+    als = [{"id": k, "firm_id": "f-1", "client_id": "ZZ" if k == 101 else "ABC", "book_id": "b1", "device_id": None, "kind": "summary", "day": "TODAY", "words": w, "data": d, "at": "ago:%d" % (k - 100), "read_at": None, "read_by": None} for k, (w, d) in W.items()]
+    br, pg, E = page(ad, [], D[0], "OFFICE\\anshul", ["go-71"], setup=(AL, ["owner", ad, als, "", ""]))
+    E("(d) => { TCloud.pane.devices = d; PcName.memo = {k: null}; render(); }", ad); pg.wait_for_timeout(1200)
+    hub = E("() => AlertHub.all().filter(a => /^ledgers:/.test(a.key)).map(a => a.text)")
+    E("() => { const b = document.querySelector('#cobar [data-bell]'); if (b && !document.querySelector('[data-alerts-panel]')) b.click(); }"); pg.wait_for_timeout(800)
+    bell = E("() => [...document.querySelectorAll('[data-alerts-panel] [data-alert-key]')].map(e => e.innerText)")
+    ok(sorted(hub) == sorted(w for w, _ in W.values()) and all(any(w in b for b in bell) for w, _ in W.values()),
+       "finding 5: the bell shows the cloud's ledger_drop words with Tally's ledger names exactly (%s | %s)" % (json.dumps(hub, ensure_ascii=False), json.dumps([b[:90] for b in bell], ensure_ascii=False)))
+    br.close()
+    # (B) finding 1: a held reason whose raw error opens another login's folder that starts with this person's login
+    sd = [dv(D[0], "ACCOUNTS", "ACCOUNTS\\ravi", "2026-01-01T00:00:00Z", "go-71"), dv(D[1], "ACCOUNTS", "ACCOUNTS\\zeeshan", "2026-02-01T00:00:00Z", "go-72")]
+    HW = ["Could not be brought in (error): open C:\\Users\\ravi.sharma\\TallyPrime\\data\\10000\\Company.900: Access is denied.",
+          "Could not be brought in (error): open C:\\Users\\Ravi.Kumar\\TallyPrime\\data\\10000\\Company.900: Access is denied."]
+    lines = [{"id": 700 + k, "client_id": "CID", "book_id": "b1", "device_id": D[1], "pc": "ACCOUNTS", "company": "ZZ TEST", "line_id": "L7%d" % k, "event": "voucher", "object_guid": "g-7%d" % k,
+              "alter_id": 900 + k, "vch_type": "Sales", "vch_no": "7%d" % k, "vch_date": "2026-11-0%d" % (3 + k), "saved_at": "ago:10", "received_at": "ago:10", "applied_at": None, "state": "held", "held_why": w, "ledgers": []}
+             for k, w in enumerate(HW)]
+    br, pg, E = page(sd, lines, D[0], "ACCOUNTS\\ravi", ["go-71"])
+    E("() => { S.tallyTab = 'activity'; render(); }"); pg.wait_for_timeout(2000)
+    body = E("() => document.querySelector('#app').textContent")
+    ok("ravi.sharma" not in body.lower() and "ravi.kumar" not in body.lower() and "another Windows login\u2019s folder: Access is denied" in body,
+       "finding 1: Sync activity says another login's folder (ravi.sharma, Ravi.Kumar) without its name")
+    br.close()
+    # (C) findings 10, 12: three keys OFFICE · admin twice (two cloned machines) and PC9 · admin (this browser): no other
+    # 'admin' is 'your login', the two clones read differently in the rows and their Remove boxes
+    cd = [dv(D[4], "OFFICE", "OFFICE\\admin", "2026-01-01T00:00:00Z", "go-75"), dv(D[5], "OFFICE", "OFFICE\\admin", "2026-02-01T00:00:00Z", "go-76"),
+          dv(D[6], "PC9", "PC9\\admin", "2026-03-01T00:00:00Z", "go-77")]
+    br, pg, E = page(cd, [], D[6], "PC9\\admin", ["go-77"])
+    E("() => { S.tallyTab = 'settings'; render(); }"); pg.wait_for_timeout(2500)
+    E("() => { PcName.memo = {k: null}; render(); }"); pg.wait_for_timeout(1200)
+    rows = dict(E(rows_js))
+    tit = []
+    for rid in D[4:6]:
+        E("(id) => { const b = document.querySelector('[data-pc-remove=\"' + id + '\"]'); b && b.click(); }", rid); pg.wait_for_timeout(700)
+        tit.append(E("() => { const b = document.getElementById('confirmBox'); return b ? b.innerText.replace(/\\s+/g, ' ').split('?')[0] : ''; }"))
+        E("() => { const n = document.querySelector('#confirmBox [data-cbx=no]'); n && n.click(); }"); pg.wait_for_timeout(400)
+    oa = [rows.get(D[4], ""), rows.get(D[5], "")]
+    ok(all(oa) and oa[0] != oa[1] and not any("your login" in r for r in oa) and len(set(tit)) == 2 and all(tit) and not re.search("OFFICE|PC9|admin", " ".join(oa + tit)),
+       "findings 10, 12: two cloned OFFICE · admin keys read differently, neither is 'your login' (%s | %s)" % (oa, tit))
+    br.close()
+    # (D) finding 13 and the cross-browser rule: two fresh browsers (owner) and a member of staff, none of them on these
+    # computers, see the same labels; again after a key is removed and a computer renamed in Windows
+    xd = [dv(D[0], "SRV", "SRV\\ravi", "2026-01-01T00:00:00Z", "go-81"), dv(D[1], "OTHER", "OTHER\\meena", "2026-02-01T00:00:00Z", "go-82"),
+          dv(D[2], "SRV2", "SRV2\\priya", "2026-03-01T00:00:00Z", "go-83"), dv(D[3], "PC4", "PC4\\anil", "2026-04-01T00:00:00Z", "go-84")]
+    xd2 = json.loads(json.dumps(xd)); xd2[1]["revoked"] = True; xd2[0]["info"]["computer"] = "SRV2"; xd2[0]["info"]["beat"]["computer"] = "SRV2"; xd2[0]["info"]["bridges"]["go-81"]["computer"] = "SRV2"
+    ids = D[:4]; seen = {}
+    for who, role, own in (("owner-1", "owner", D[7]), ("owner-2", "owner", D[8]), ("staff", "staff", D[8])):
+        mine = dv(own, "ZPC" + who[-1], "ZPC\\me" + who[-1], "2026-06-01T00:00:00Z", "go-9" + who[-1])
+        for k, devs in (("before", xd + [mine]), ("after", xd2 + [mine])):
+            br, pg, E = page(devs, [], own, "ZPC\\me" + who[-1], ["go-9" + who[-1]], role=role)
+            lb = E("(ids) => ids.map(id => PcName.label(id) + ' | ' + PcName.users(PcName.all().find(d => d.id === id)).map(u => PcName.login(id, u)).join(','))", ids)
+            seen[(who, k)] = lb
+            br.close()
+    base = seen[("owner-1", "before")]
+    same = all(v == base for v in seen.values())
+    ok(same and all(re.match(r"^Computer [A-Z0-9]{3,} \| Windows login [A-Z0-9]{3,}", x) for x in base) and len(set(x.split(" | ")[0] for x in base)) == 4,
+       "finding 13: two fresh browsers and a member of staff, before and after a key removed and a computer renamed: the same labels (%s)" % json.dumps({"%s/%s" % k: v for k, v in seen.items()} if not same else base, ensure_ascii=False))
+
 def main():
     books = json.load(open(CACHE))
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -498,6 +595,7 @@ def main():
       if os.environ.get("NO_NAMES_PART") == "round4": round4(p)
       elif os.environ.get("NO_NAMES_PART") == "round5": round5(p)
       elif os.environ.get("NO_NAMES_PART") == "round6": round6(p)
+      elif os.environ.get("NO_NAMES_PART") == "round7": round7(p)
       else:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2 if SHOTS else 1, accept_downloads=True)
@@ -729,7 +827,7 @@ def main():
         sup = txt("[data-for-support]")
         ok(H1 in sup and H2 in sup, "Help & support shows the computers' names (%s)" % ("both" if H1 in sup and H2 in sup else sup[:200]))
         mp = txt("[data-pc-map]")
-        ok(bool(re.search(r"Computer \d+ = %s" % H2, mp)) and bool(re.search(r"(This computer|Your Tally computer|Computer \d+) = %s" % H1, mp)) and "qxbeta" in mp,
+        ok(bool(re.search(r"Computer [A-Z0-9]{3,} = %s" % H2, mp)) and bool(re.search(r"(This computer|Your Tally computer|Computer [A-Z0-9]{3,}) = %s" % H1, mp)) and "qxbeta" in mp,
            "Help & support maps each label to its computer and logins: %s" % mp[:300])
         shot("help-support-map", "[data-pc-map]")
         leaks("Help & support (outside its fold)")
@@ -752,7 +850,8 @@ def main():
         bad = [(a, b) for a, b in zip(T_SCRUB, out) if re.search(NAME_RE, b, re.I) or re.search(NAME_RE2, b)]
         ok(not bad, "%d bridge and cloud sentences through the scrub: no other login, no computer's name%s" % (len(T_SCRUB), "" if not bad else ": " + json.dumps(bad)[:700]))
         # (fix round 3: anyport.go's "(<this bridge's own login>)" is left out by the table: it says "your own TallyPrime")
-        ok("FinCom Bridge uses only your own TallyPrime: open TallyPrime in your own login" in out[4] and "your login" in out[-1], "this person's own login stays theirs (%s | %s)" % (out[4][-80:], out[-1]))
+        # (the seventh review, design B: a raw error naming even this person's own HOST\login names the computer: fixed words)
+        ok("FinCom Bridge uses only your own TallyPrime: open TallyPrime in your own login" in out[4] and "QX-PC1" not in out[-1], "this person's own login: the table's fixed words, the computer never named (%s | %s)" % (out[4][-80:], out[-1]))
         print("    e.g. " + " | ".join(out[:3]))
         # migration 221's computer lines (tally_tell_device), made again from the code with the label; a code not known: its computer field
         rows = [[dD["id"], "ACCOUNTS", c, w.replace("#", "ACCOUNTS")] for c, w in [("bridge_off", "Start FinCom Bridge on #."), ("old_bridge", "Update FinCom Bridge on #."), ("tally_closed", "Open Tally on #."),
@@ -763,15 +862,17 @@ def main():
         tw = E("(v) => v.map(([device, computer, code, words]) => FCTell.pcTell({device, computer, code, words}))", rows)
         ok(len(tw) == len(rows) and not any(re.search(NAME_RE, w, re.I) or re.search(NAME_RE2, w) for w in tw) and any("runs as administrator" in w for w in tw), "the computers' lines, every code: %s" % tw)
         rf = E("([a, b]) => [pcRefused('go-4'), pcRefused('go-2', b), pcRefused('go-zzz')]", [dA["id"], dB["id"]])
-        ok(not any(re.search(NAME_RE, w, re.I) or re.search(NAME_RE2, w) for w in rf) and re.search(r"belongs to (Windows login \d+|a Windows login) on Computer \d+", rf[0]) and "another computer" in rf[2], "a refused bridge id (migration 54/140), made again with the owning key's label: %s" % rf)
+        ok(not any(re.search(NAME_RE, w, re.I) or re.search(NAME_RE2, w) for w in rf) and re.search(r"belongs to (Windows login [A-Z0-9]{3,}|a Windows login) on Computer [A-Z0-9]{3,}", rf[0]) and "another computer" in rf[2], "a refused bridge id (migration 54/140), made again with the owning key's label: %s" % rf)
 
-        print("\n==== numbering by computer: a re-paired computer and each login's key share the label; a login's number never moves")
+        print("\n==== labels by key (the seventh review): two logins' keys proven here are 'this computer'; a re-pair is a new key, nobody moves")
         lab = lambda i: E("(i) => tallyPcLabel({id: window.__devs[i].id})", i)
         num_ = lambda i: E("(i) => (PcName.get().pc.get(window.__devs[i].id) || {}).n", i)
-        ok(num_(0) == num_(1) and num_(0), "two logins' keys on one computer: one number (%s, %s: %s, %s)" % (num_(0), num_(1), lab(0), lab(1)))
+        ok(lab(0) == lab(1) == "this computer" and num_(0) and num_(1) and num_(0) != num_(1), "two logins' keys of this computer (both proven here): 'this computer', each key its own code (%s, %s: %s, %s)" % (num_(0), num_(1), lab(0), lab(1)))
+        l2 = lab(2)
         E("""() => { const d = JSON.parse(JSON.stringify(window.__devs[2])); d.id = 'd0000000-0000-4000-8000-000000000009'; d.created_at = '2026-11-01T05:00:00Z';
           window.__devs[2].revoked = true; window.__devs.push(d); TCloud.pane.devices = window.__devs.slice(); TLight.st.all = window.__devs.slice(); TLight.st.devs = window.__devs.filter((x) => !x.revoked); PcName.memo.k = null; }""")
-        ok(lab(len(E("() => window.__devs")) - 1) == lab(2) and lab(2).startswith("Computer"), "a re-paired computer (its old key removed, a new one made): the same label (%s)" % lab(2))
+        ok(lab(2) == l2 and lab(2).startswith("Computer") and lab(len(E("() => window.__devs")) - 1) not in (l2, "this computer") and lab(len(E("() => window.__devs")) - 1).startswith("Computer"),
+           "a re-paired computer (its old key removed, a new one made): the old key keeps its label, the new key has its own (%s, %s)" % (l2, lab(len(E("() => window.__devs")) - 1)))
         lg = lambda: E("() => [PcName.login(window.__devs[1].id, window.__devs[1].info.user), PcName.login(window.__devs[0].id, 'QX-PC1\\\\zzlater')]")
         before = lg()
         E("""() => { const d = JSON.parse(JSON.stringify(window.__devs[1])); d.id = 'd0000000-0000-4000-8000-00000000000a'; d.created_at = '2026-12-01T05:00:00Z'; d.name = 'QX-PC1 · QX-PC1\\\\aaafirst';
@@ -784,7 +885,7 @@ def main():
         E("() => { S.view = 'home'; S.tallyTab = 'computers'; S.tallyMore = {support: true, pcmap: true}; navHome('tally'); }"); settle(2500)
         until("document.querySelector('[data-pc-map] li')", 10000)
         mo = txt("[data-pc-map]")
-        ok(re.search(r"Windows login \d+ = qxbeta@qxdom\.local", mo) and "(removed)" in mo, "owner: the map with each login's number and the removed key marked: %s" % mo[:300])
+        ok(re.search(r"Windows login [A-Z0-9]{3,} = qxbeta@qxdom\.local", mo) and "(removed)" in mo, "owner: the map with each login's number and the removed key marked: %s" % mo[:300])
         E("() => { S.account.me.role = 'staff'; render(); }"); settle(800)
         ms = txt("[data-pc-map]")
         ok("qxbeta" not in ms and "qxgamma" not in ms.lower() and "ACCOUNTS" not in ms, "staff: only their own computer and their own login: %s" % ms[:200])
@@ -815,7 +916,7 @@ def main():
         print("\n==== Help page: the same map, closed until opened")
         E("() => { S.view = 'home'; S.tallyMore = {pcmap: true}; navHome('help'); }"); settle(1500)
         hp = txt("[data-pc-map=help]")
-        ok(H1 in hp and re.search(r"Computer \d+ = " + H2, hp), "the Help page has the map too: %s" % hp[:200])
+        ok(H1 in hp and re.search(r"Computer [A-Z0-9]{3,} = " + H2, hp), "the Help page has the map too: %s" % hp[:200])
         E("() => { S.tallyMore = {}; render(); }"); settle(500)
         ok(not re.search(NAME_RE, txt("#app"), re.I), "closed: no name on the Help page")
         leaks("Help page (outside the map)")
@@ -882,7 +983,7 @@ def main():
                     # other logins of Check my Tally by their numbers)
                     hs = E("() => [...document.querySelectorAll('[data-pane=tally-history] td')].map(e => e.textContent)")
                     dg = E("() => { const t = [...document.querySelectorAll('table')].find(x => /^TallyPrime of/.test((x.querySelector('th') || {}).textContent || '')); return t ? [...t.querySelectorAll('tbody tr td:first-child')].map(e => e.textContent) : []; }")
-                    ok(not [x for x in hs if re.search("qx-?pc|qxdom|qxalpha", x, re.I)] and len(dg) == 3 and "qxalpha" in dg[0] and all(re.match("(Windows login \\d+|another login)$", x) for x in dg[1:]),
+                    ok(not [x for x in hs if re.search("qx-?pc|qxdom|qxalpha", x, re.I)] and len(dg) == 3 and "qxalpha" in dg[0] and all(re.match("(Windows login [A-Z0-9]{3,}|another login)$", x) for x in dg[1:]),
                        "staff, %s: the history says computers by their labels, Check my Tally another login by its label (%s | %s)" % (look, sorted(set(hs))[:8], dg))
                     E("() => { S.tallyMore = {}; render(); }"); settle(400)
         E("() => { S.account.me.role = 'owner'; FCNewLook.set(true); render(); }"); settle(600)
@@ -928,6 +1029,7 @@ def main():
         round4(p)
         round5(p)
         round6(p)
+        round7(p)
     srv.shutdown()
     print("\nleaks: %d" % len(found))
     for w, x in found[:60]: print("  - %s | %s | %s | %s" % (w[:60], x["how"], x["at"][:50], x["text"][:200]))

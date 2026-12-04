@@ -1,13 +1,12 @@
-// node tests/run_pc_name.mjs - next-fix-no-names, check round 1 (fix round 2): app/src/lib/pcName.js under node, with
-// made-up computer keys named to collide with ordinary words (ACCOUNTS + raj, Tally + Rent, TS-01 + rohit.sharma).
-//   the scrub   Tally's own words (its reply, its refusal, a quoted ledger or party) are never changed; a full login is
-//               matched whole (never the start of a longer word); "Tally of X" only as the whole field and X exactly a
-//               login; "is named for X but" only in the recorder's sentence; a profile path only as X:\Users\ or a
-//               leading \Users\ (a forward slash only at the start of the field); the bridge's lease sentence ("another
-//               FinCom Bridge (HOST go-…)") and "the FinCom Bridge of X on this computer" never keep a name
-//   the labels  logins numbered once per computer, never by the beat's info.user, a login added to an older key never
-//               moving a later key's; a computer renamed in Windows keeps ONE number; a key re-paired after the rename
-//               moves nobody; the refused-bridge headline says what its details say
+// node tests/run_pc_name.mjs - next-fix-no-names: app/src/lib/pcName.js under node, with made-up computer keys named to
+// collide with ordinary words (ACCOUNTS + raj, Tally + Rent, TS-01 + rohit.sharma).
+//   the scrub   Tally's own words (its reply, its refusal, a quoted ledger or party, a narration) are never looked at; a held
+//               reason and a posting's words meet only their own templates; the bridge's and the cloud's sentences that can
+//               carry a name are said in fixed words by kind (PcName.SAYS); a bridge's own words that still name another
+//               login's folder, a share or one of the firm's full logins are said as one fixed sentence (never edited)
+//   the labels  (the seventh review) each key its own code from its id, each login a code from the firm and the login: no
+//               label moves on a rename, a re-pair, a login joining or a key removed; the refused-bridge headline says what
+//               its details say
 // Exits 1 on a failure.
 const G = globalThis;
 const LS = new Map();
@@ -60,24 +59,29 @@ const KEEP = [
   // (6) the bridge's bounded holder only in its own sentences
   "the FinCom Bridge of version 2.5 on this computer", "The FinCom Bridge of the firm on this computer is new",
 ];
-const bad = KEEP.map((s) => [s, PcName.scrub(s)]).filter(([a, b]) => a !== b);
-ok(!bad.length, KEEP.length + " ordinary or Tally's own strings through PcName.scrub byte for byte" + (bad.length ? ": " + J(bad) : ""));
+// (fix round 1 of the seventh review, design B: in a held reason, a posting's words and Tally's words nothing is looked at;
+// a BRIDGE's own words that hold a DOMAIN\\login are said as one fixed sentence, never edited word by word)
+const TALLYW = /Tally['\u2019]s reply|Tally refused|['\u2018\u201c"]|does not exist|Narration/;
+const bad = [];
+for (const path of ["held", "/jobs"]) KEEP.forEach((s) => { const o = PcName.scrub(s, path); if (o !== s) bad.push([path, s, o]); });
+KEEP.forEach((s) => { const o = PcName.scrub(s); if (o !== s && !(o === PcName.GENERIC && !TALLYW.test(s) && /\\/.test(s))) bad.push(["bridge", s, o]); });
+ok(!bad.length, KEEP.length + " ordinary or Tally's own strings: held and posting paths byte for byte; a bridge's own words as written or the one fixed sentence (never edited)" + (bad.length ? ": " + J(bad) : ""));
 const deepKeep = KEEP.map((s) => PcName.deep({ message: s, error: s, note: s }).note);
-const bad2 = KEEP.filter((s, i) => s !== deepKeep[i]);
+const bad2 = KEEP.filter((s, i) => s !== deepKeep[i] && !(deepKeep[i] === PcName.GENERIC && !TALLYW.test(s)));
 ok(!bad2.length, "the same through PcName.deep (a bridge's answer)" + (bad2.length ? ": " + J(bad2.slice(0, 5)) : ""));
 const SAY = [
   // [input, must not contain (regex), must contain]
-  ["Could not be brought in (error): ACCOUNTS\\raj has no rights.", /raj|ACCOUNTS/, "another login has no rights."],
-  ["Could not be brought in (error): TS-01\\rohit.sharma.", /rohit|TS-01/, "another login."],
-  ["Paid OFFICE\\anshul for it", /anshul|OFFICE/, "your login"],
-  ["Could not be brought in (error): OFFICE\\ravi has no rights on C:\\ProgramData\\FinCom\\state\\ravi\\keys", /ravi|OFFICE/, "another login has no rights"],
+  ["Could not be brought in (error): ACCOUNTS\\raj has no rights.", /raj|ACCOUNTS/, "Could not be brought in (error): an error that names another computer or Windows login.", "held"],
+  ["Could not be brought in (error): TS-01\\rohit.sharma.", /rohit|TS-01/, "Could not be brought in (error): an error that names another computer or Windows login.", "held"],
+  ["Paid OFFICE\\anshul for it", /anshul|OFFICE/, "FinCom Bridge reported a problem that names another computer or Windows login."],
+  ["Could not be brought in (error): OFFICE\\ravi has no rights on C:\\ProgramData\\FinCom\\state\\ravi\\keys", /ravi|OFFICE/, "an error that names another computer or Windows login.", "held"],
   ["Tally of ACCOUNTS\\raj", /raj|ACCOUNTS/, "Tally of another login"],
   ["Tally of raj", /raj/, "Tally of another login"],
   ["Recorder: FinComRec-raj.log is named for raj but another Windows user owns it: not read", /raj/, "but another Windows user owns it"],
   ["Recorder: TEST TRADERS: lines of another Windows user (Rohit Kumar) are not read by this bridge", /rohit/i, "Recorder: TEST TRADERS: lines of another Windows user are not read by this bridge"],
-  ["Could not be brought in (error): open C:\\Users\\raj\\TallyPrime\\data: access denied", /raj/, "open C:\\Users\\\u2026\\TallyPrime\\data: access denied"],
-  ["Could not be brought in (error): open \\Users\\raj\\TallyPrime\\data", /raj/, "\\Users\\\u2026\\TallyPrime"],
-  ["/Users/ravi/Library/x could not be read.", /ravi/, "/Users/\u2026/Library"],
+  ["Could not be brought in (error): open C:\\Users\\raj\\TallyPrime\\data: access denied", /raj/, "open a file in another Windows login\u2019s folder: access denied", "held"],
+  ["Could not be brought in (error): open \\Users\\raj\\TallyPrime\\data", /raj/, "Could not be brought in (error): an error that names", "held"],
+  ["/Users/ravi/Library/x could not be read.", /ravi/, "FinCom Bridge reported a problem that names another computer or Windows login."],
   // (5) the bridge's lease sentence (jobs.go 1194/1199/1201; the holder: safety.go's computer + bridge id)
   ["Waiting: another FinCom Bridge (QX-PC1 go-7f3a2b, until 2026-12-04T10:00:00Z) is posting to TEST TRADERS now \u2014 this one follows after it, by itself", /QX-PC1|go-7f/i, "is posting to TEST TRADERS now"],
   ["Waiting: another FinCom Bridge (ACCOUNTS go-4) is reading TEST TRADERS; it gives way to this posting at its next request \u2014 this one follows by itself", /ACCOUNTS|go-4/, "is reading TEST TRADERS"],
@@ -90,10 +94,10 @@ const SAY = [
   ["owner unknown; the FinCom Bridge of \u0930\u094b\u0939\u093f\u0924 \u0915\u0941\u092e\u093e\u0930 on this computer uses this Tally", /\u0930\u094b\u0939\u093f\u0924/, "the FinCom Bridge of another login on this computer"],
   // (low 3) fvu.go's 'the rights of X, who' and 'Sign in to Windows as X', the gap alert's 'sent by HOST · login'
   ["The FVU is read with the rights of ACCOUNTS\\Administrator, who is not signed in to this computer now. Sign in to Windows as ACCOUNTS\\Administrator, then try again.", /Administrator|ACCOUNTS/, "The FVU is read with the rights of the Windows user this bridge works for, who is not signed in to this computer now. Sign in to Windows as that user, then try again."],
-  ["TEST TRADERS: 3 changes sent by qxpc2 \u00b7 QXDOM\\QxGamma not applied (tried 5 times: timeout); read the Day Book of 01-Dec-2026 again", /qxpc2|QxGamma/i, "TEST TRADERS: 3 changes sent by "],
-  ["TEST TRADERS: 3 changes sent by QXNEW-PC \u00b7 QXNEW-PC\\guest not applied (tried 5 times: timeout)", /QXNEW|guest/i, "sent by a computer not applied"],
+  ["TEST TRADERS: 3 changes sent by qxpc2 \u00b7 QXDOM\\QxGamma not applied (tried 5 times: timeout); read the Day Book of 01-Dec-2026 again", /qxpc2|QxGamma/i, "TEST TRADERS: 3 changes sent by ", "gap"],
+  ["TEST TRADERS: 3 changes sent by QXNEW-PC \u00b7 QXNEW-PC\\guest not applied (tried 5 times: timeout)", /QXNEW|guest/i, "sent by a computer not applied", "gap"],
 ];
-for (const [s, rx, want] of SAY) { const o = PcName.scrub(s); ok(!rx.test(o) && o.includes(want), J(s).slice(0, 90) + " -> " + J(o)); }
+for (const [s, rx, want, path] of SAY) { const o = PcName.scrub(s, path); ok(!rx.test(o) && o.includes(want), J(s).slice(0, 90) + " -> " + J(o)); }
 // the lease holder said by its label when the computer is one of the firm's
 const ls = PcName.scrub("Waiting: another FinCom Bridge (qxpc2 go-3) is posting to TEST TRADERS now");
 ok(ls === "Waiting: another FinCom Bridge (on " + PcName.label("k6") + ") is posting to TEST TRADERS now", "the lease holder by its computer's label: " + ls);
@@ -120,17 +124,23 @@ set([key("k1", "OFFICE \u00b7 anshul", beat("OFFICE", "OFFICE\\anshul", "go-1"))
   key("k3", "Tally \u00b7 Rent", beat("Tally", "Tally\\Rent", "go-3")), key("k4", "TS-01 \u00b7 rohit.sharma", beat("TS-01", "TS-01\\rohit.sharma", "go-4")),
   key("k5", "OFFICE \u00b7 ravi", beat("OFFICE", "OFFICE\\ravi", "go-5")), key("k6", "qxpc2 \u00b7 QxGamma", beat("qxpc2", "QXDOM\\QxGamma", "go-6"))], { local: "k1", me: "OFFICE\\anshul", loc: ["go-1"] });
 // (a) a name FinCom does not know, outside the table's sentences: never guessed from the text's shape
-const SHAPE = ["C:\\Users\\Zed\\notes.txt is attached", "Copy it to \\\\FILESRV\\share\\2026 first", "C:\\ProgramData\\FinCom\\state\\zed\\keys was read",
-  "Bill of HOLD\\zed paid", "Tally of Zed Traders", "D:\\Clients\\ACCOUNTS\\2026", "C:\\Users\\Public\\TallyPrime\\tally.ini", "C:\\ProgramData\\FinCom\\addon\\FinComRecorder.tdl"];
+// (fix round 1 of the seventh review: a bridge's own words that name another login's profile folder, a share, a FinCom
+// state folder or one of the firm's full logins are said as one fixed sentence; a path anyone may see, ordinary words and a
+// DOMAIN\\word the firm has no key for, as written)
+const SHAPE = ["Bill of HOLD\\zed paid", "Tally of Zed Traders", "D:\\Clients\\ACCOUNTS\\2026", "C:\\Users\\Public\\TallyPrime\\tally.ini", "C:\\ProgramData\\FinCom\\addon\\FinComRecorder.tdl"];
 const sh = SHAPE.map((x) => [x, PcName.scrub(x)]).filter(([a, b]) => a !== b);
-ok(!sh.length, "a path, share or name the firm has no key for, outside the bridge's sentences: kept as written (no rule by shape)" + (sh.length ? ": " + J(sh) : ""));
+ok(!sh.length, "a path anyone may see, and ordinary words: kept as written" + (sh.length ? ": " + J(sh) : ""));
+const SHAPE2 = ["C:\\Users\\Zed\\notes.txt is attached", "Copy it to \\\\FILESRV\\share\\2026 first", "C:\\ProgramData\\FinCom\\state\\zed\\keys was read"];
+const sh2 = SHAPE2.map((x) => [x, PcName.scrub(x)]).filter(([a, b]) => b !== PcName.GENERIC);
+ok(!sh2.length, "a bridge's words naming a folder, share or login the firm has no key for: the one fixed sentence" + (sh2.length ? ": " + J(sh2) : ""));
 // (b) the firm's own names, exactly and whole, whatever follows them
-const EX = [["Paid by OFFICE\\ravi then it stopped", "Paid by another login then it stopped"], ["Copy it to \\\\TS-01\\data first", "Copy it to \\\\\u2026\\data first"],
-  ["read C:\\Users\\rohit.sharma\\TallyPrime\\x.ini", "read C:\\Users\\\u2026\\TallyPrime\\x.ini"], ["kept in C:\\ProgramData\\FinCom\\state\\raj\\keys", "kept in C:\\ProgramData\\FinCom\\state\\\u2026\\keys"],
-  ["Mail ACCOUNTS\\RAJ now.", "Mail another login now."], ["my folder C:\\Users\\anshul\\Desktop", "my folder C:\\Users\\anshul\\Desktop"]];
-for (const [a, b] of EX) { const o = PcName.scrub(a); ok(o === b, "exactly: " + J(a) + " -> " + J(o)); }
+const GN = "FinCom Bridge reported a problem that names another computer or Windows login.";
+const EX = [["Paid by OFFICE\\ravi then it stopped", GN], ["Copy it to \\\\TS-01\\data first", GN],
+  ["read C:\\Users\\rohit.sharma\\TallyPrime\\x.ini", GN], ["kept in C:\\ProgramData\\FinCom\\state\\raj\\keys", GN],
+  ["Mail ACCOUNTS\\RAJ now.", GN], ["my folder C:\\Users\\anshul\\Desktop", "my folder C:\\Users\\anshul\\Desktop"]];
+for (const [a, b] of EX) { const o = PcName.scrub(a); ok(o === b, "a bridge's words: " + J(a) + " -> " + J(o)); }
 // (c) the table: every sentence of the bridge's and the cloud's that can carry a name, in fixed words (an unknown name too)
-ok(Array.isArray(PcName.SAYS) && PcName.SAYS.length >= 20 && PcName.SAYS.every((x) => typeof x[0] === "string" && x[1] instanceof RegExp && (typeof x[2] === "function" || x[3] === true)),
+ok(Array.isArray(PcName.SAYS) && PcName.SAYS.length >= 20 && PcName.SAYS.every((x) => typeof x[0] === "string" && /^[bhjtg]+$/.test(x[1]) && x[2] instanceof RegExp && (typeof x[3] === "function" || x[4] === true)),
   "one table of the bridge's and the cloud's sentences (PcName.SAYS: where, template, fixed words): " + (PcName.SAYS ? PcName.SAYS.length : "none"));
 const FIX = [
   ["Port 9001 is the TallyPrime of QX-PC9\\Zed Q, another Windows user on this computer. FinCom Bridge uses only your own TallyPrime (OFFICE\\anshul): open TallyPrime in your own login and use its port.",
@@ -160,7 +170,9 @@ const FIX = [
   ["the same change came as line 42 (held, from ZEDPC)", "the same change came as line 42 (held, from a computer)"],
   ["the FinCom Bridge it was for (ZEDPC \u00b7 zed) is set to Changes only", "the FinCom Bridge it was for is set to Changes only"],
 ];
-for (const [a, b] of FIX) { const o = PcName.scrub(a); ok(o === b, "fixed words: " + J(a).slice(0, 70) + " -> " + J(o)); }
+// (each where it comes from: the cloud's tell words, a posting's words, a held reason; the rest a bridge's words)
+const pathOf = (a) => (/^(Start FinCom Bridge on|Open Tally on|Tally on )/.test(a) ? "tell" : /^Queued: /.test(a) ? "/jobs" : /\bline \d+ \(/.test(a) ? "held" : undefined);
+for (const [a, b] of FIX) { const o = PcName.scrub(a, pathOf(a)); ok(o === b, "fixed words: " + J(a).slice(0, 70) + " -> " + J(o)); }
 // (b) the message's own structured names (a bridge's answer: its user fields), exactly
 const sd = PcName.deep({ heldUser: "QX-PC9\\Zed Q", words: "Port 9003 is held by QX-PC9\\Zed Q now", rows: [{ say: "QX-PC9\\Zed Q has it" }] });
 ok(!/Zed/.test(sd.words + sd.rows[0].say), "a bridge's answer's own user field said nowhere in its sentences: " + J([sd.words, sd.rows[0].say]));
@@ -178,8 +190,8 @@ set([s1, s2], { me: "zz" }); const S0 = sl();
 s1.info = JSON.parse(J(s1.info)); s1.info.bridges["go-b9"] = { computer: "SRVX", user: "SRVX\\meena" }; set([s1, s2], { me: "zz" }); const S1 = sl();
 const s3 = key("s3", "SRVX \u00b7 kiran", { computer: "SRVX", user: "SRVX\\kiran", bridges: { "go-e5": { computer: "SRVX", user: "SRVX\\kiran" } } });
 set([s1, s2, s3], { me: "zz" }); const S2 = sl();
-ok(S1.anshul === S0.anshul && S1.ravi === S0.ravi && S1.priya === S0.priya && S2.anshul === S1.anshul && S2.ravi === S1.ravi && S2.priya === S1.priya && S2.meena === S1.meena && /^Windows login \d+$/.test(S2.kiran)
-  && new Set(Object.values(S2)).size === 5, "a login joins, then a new key is paired on the same server: no login's number moves, none doubles (" + J(S0) + " -> " + J(S1) + " -> " + J(S2) + ")");
+ok(S1.anshul === S0.anshul && S1.ravi === S0.ravi && S1.priya === S0.priya && S2.anshul === S1.anshul && S2.ravi === S1.ravi && S2.priya === S1.priya && S2.meena === S1.meena && /^Windows login [A-Z0-9]{3,}$/.test(S2.kiran)
+  && new Set(Object.values(S2)).size === 5, "a login joins, then a new key is paired on the same server: no login's code moves, none doubles (" + J(S0) + " -> " + J(S1) + " -> " + J(S2) + ")");
 
 // ---------------- the logins' numbers
 console.log("== the logins: numbered once per computer, never moving");
@@ -194,27 +206,21 @@ ok(L1.priya === L0.priya && L1.meera === L0.meera, "a login's bridge joins an ol
 k1.info = JSON.parse(J(k1.info)); k1.info.user = "SRV\\ravi"; set([k1, k2, k3], { me: "zz" }); const L2 = lg();
 ok(J(L2) === J(L1), "the key's info.user now says another login (its last hello): no number moves (" + J(L1) + " -> " + J(L2) + ")");
 const nums = Object.values(L2).map((x) => x.replace("Windows login ", ""));
-ok(new Set(nums).size === nums.length && nums.every((x) => /^\d+$/.test(x)), "every login its own number (" + J(L2) + ")");
+ok(new Set(nums).size === nums.length && nums.every((x) => /^[A-Z0-9]{3,}$/.test(x)), "every login its own code (" + J(L2) + ")");
 
 // ---------------- the computers' numbers
-console.log("== the computers: a rename in Windows, a re-pair, one number each");
+console.log("== the computers: a rename in Windows, a re-pair: every key its own code, never moving");
 T0 = 0;
-const a1 = key("a1", "OLDPC \u00b7 ravi", beat("NEWPC", "NEWPC\\ravi", "go-ravi")), x1 = key("x1", "OTHER \u00b7 meena", beat("OTHER", "OTHER\\meena", "go-meena")), a2 = key("a2", "NEWPC \u00b7 priya", beat("NEWPC", "NEWPC\\priya", "go-priya"));
-set([a1, x1, a2], { me: "zz" }); const A = lab(["a1", "x1", "a2"]);
-ok(A.a1 === A.a2 && A.a1 !== A.x1 && A.a1 === "Computer 1" && A.x1 === "Computer 2", "renamed OLDPC -> NEWPC, a login paired after the rename: one computer, one number (" + J(A) + ")");
+const a1 = key("a1", "OLDPC \u00b7 ravi", beat("OLDPC", "OLDPC\\ravi", "go-ravi")), x1 = key("x1", "OTHER \u00b7 meena", beat("OTHER", "OTHER\\meena", "go-meena")), a2 = key("a2", "NEWPC \u00b7 priya", beat("NEWPC", "NEWPC\\priya", "go-priya"));
+set([a1, x1, a2], { me: "zz" }); const A0 = lab(["a1", "x1", "a2"]);
+a1.info = beat("NEWPC", "NEWPC\\ravi", "go-ravi"); set([a1, x1, a2], { me: "zz" }); const A = lab(["a1", "x1", "a2"]);
+ok(J(A0) === J(A) && new Set(Object.values(A)).size === 3 && Object.values(A).every((w) => /^Computer [A-Z0-9]{3}$/.test(w)), "renamed OLDPC -> NEWPC: no label moves, one per key (" + J(A0) + " -> " + J(A) + ")");
 T0 = 0;
 const b1 = key("b1", "OLDPC \u00b7 ravi", beat("NEWPC", "NEWPC\\ravi", "go-ravi")), bx = key("bx", "OTHER \u00b7 meena", beat("OTHER", "OTHER\\meena", "go-meena"));
 const b2 = key("b2", "NEWPC \u00b7 ravi", {}), by = key("by", "THIRD \u00b7 anil", beat("THIRD", "THIRD\\anil", "go-anil"));
 set([b1, bx, b2, by], { me: "zz" }); const B0 = lab(["b1", "bx", "b2", "by"]);
-b2.info = beat("NEWPC", "NEWPC\\ravi", "go-ravi"); set([b1, bx, b2, by], { me: "zz" }); const B1 = lab(["b1", "bx", "b2", "by"]);
-ok(B0.b1 === B1.b1 && B0.bx === B1.bx && B0.by === B1.by && B1.b2 === B1.b1, "ravi re-pairs after the rename: before and after its first beat nobody moves, and it is its computer's (" + J(B0) + " -> " + J(B1) + ")");
-ok(B0.b2 === B0.b1 || B0.b2 === "a new computer", "before its first beat it is its computer's (by the name) or 'a new computer', never a new number (" + B0.b2 + ")");
-T0 = 0;
-const n1 = key("n1", "PCA \u00b7 u1", beat("PCA", "PCA\\u1", "go-n1")), n3 = key("n3", "PCB \u00b7 u3", beat("PCB", "PCB\\u3", "go-n3")), n2 = key("n2", "BRANDNEW", {});
-set([n1, n2, n3], { me: "zz" }); const N0 = lab(["n1", "n2", "n3"]);
-ok(N0.n2 === "a new computer" && N0.n3 === "Computer 2", "a key of a new name before its first beat takes no number (" + J(N0) + ")");
-n2.info = beat("BRANDNEW", "BRANDNEW\\u2", "go-n2"); set([n1, n2, n3], { me: "zz" }); const N1 = lab(["n1", "n2", "n3"]);
-ok(N1.n1 === N0.n1 && N1.n3 === N0.n3 && N1.n2 === "Computer 3", "after its first beat it takes the next number, nobody moves (" + J(N1) + ")");
+b2.info = beat("NEWPC", "NEWPC\\ravi", "go-ravi2"); set([b1, bx, b2, by], { me: "zz" }); const B1 = lab(["b1", "bx", "b2", "by"]);
+ok(J(B0) === J(B1) && !Object.values(B0).includes("a new computer"), "ravi re-pairs after the rename: before and after its first beat nobody moves (" + J(B0) + " -> " + J(B1) + ")");
 
 // ---------------- the refused bridge: headline and details agree
 console.log("== the refused bridge: the bell's headline says what its details say");
@@ -238,7 +244,7 @@ for (const [n, x] of Object.entries(CASES)) {
   // (check round 1, finding 7: the headline names the owner in the very words of its details)
   const h = head(x), d = pcRefused(x.bridge_id, x.owner_device_id, x.device_id), ow = (/: it belongs to (.*?)\. Ask/.exec(d) || [, "?"])[1];
   const fit = h.includes(", which belongs to " + ow + "; FinCom refused it.");
-  const tried = /^A FinCom Bridge (of (another|your) login on (this computer|Computer \d+)|on (another|this) computer) tried/.test(h);
+  const tried = /^A FinCom Bridge (of (another|your) login on (this computer|Computer [A-Z0-9]{3,})|on (another|this) computer) tried/.test(h);
   ok(fit && tried && !/SRV|PC7|ravi|priya|anil/.test(h), n + ":\n         HEAD " + h + "\n         DETAILS " + d);
 }
 
@@ -272,17 +278,17 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
   ok(!db.length, "finding 1: the same templates through any scrub (a bridge's words): the ledger's name put aside" + (db.length ? ": " + J(db) : ""));
   // (a held reason's raw error still loses the firm's names; the cloud's posting sentences that name a computer: fixed words)
   const he = P.scrub("Could not be brought in (error): OFFICE\\ravi has no rights", "held");
-  ok(he === "Could not be brought in (error): another login has no rights", "finding 1: a held reason's raw error loses the login: " + he);
+  ok(he === "Could not be brought in (error): an error that names another computer or Windows login.", "finding 1: a held reason's raw error is said without the login: " + he);
   const PS = [["Started on OFFICE \u00b7 OFFICE\\ravi, and that FinCom Bridge can no longer post (not the main bridge any more)", /OFFICE|ravi/],
     ["Held: OFFICE \u00b7 OFFICE\\ravi was posting this and can no longer post (not the main bridge any more, or Changes only)", /OFFICE|ravi/],
     ["Moved to QXNEW \u00b7 QXNEW\\zed (the same Windows user, the same computer): the bridge it was for can no longer post", /QXNEW|zed/],
     ["Still waiting after 6 hours (since 04-Dec-2026 10:00 IST) for QXNEW \u00b7 QXNEW\\zed, which started it. Open ZZ CO in Tally there.", /QXNEW|zed/],
     ["The FVU could not be started for QXNEW\\zed: access denied", /QXNEW|zed/], ["Reading is paused on QXNEW.", /QXNEW/]];
-  for (const path of ["/jobs", undefined]) for (const [x, rx] of (path ? PS.slice(0, 4) : PS)) { const o = P.scrub(x, path); ok(!rx.test(o) && o.length > 20, "low 5/6/9: the cloud's or the bridge's sentence naming a computer (" + (path || "any") + "): " + J(o)); }
+  for (const path of ["/jobs", undefined, "tell"]) for (const [x, rx] of (path === "/jobs" ? PS.slice(0, 4) : path ? PS.slice(5) : PS.slice(4, 5))) { const o = P.scrub(x, path); ok(!rx.test(o) && o.length > 20, "low 5/6/9: the cloud's or the bridge's sentence naming a computer (" + (path || "any") + "): " + J(o)); }
   // finding 2: this person's own profile folder named user.DOMAIN / user.COMPUTER is theirs: kept; another login's is not
   const own = "open C:\\Users\\anshul.OFFICE\\Downloads\\bank.xlsx: The process cannot access the file";
   ok(P.scrub(own) === own && P.scrub(own, "held") === own, "finding 2: the person's own profile folder (anshul.OFFICE) kept: " + P.scrub(own));
-  const own2 = "open C:\\Users\\Anshul.OFFICE-PC\\x.xlsx: denied", oth = P.scrub("open C:\\Users\\ravi.OFFICE\\x.xlsx: denied");
+  const own2 = "open C:\\Users\\Anshul.OFFICE\\x.xlsx: denied", oth = P.scrub("open C:\\Users\\ravi.OFFICE\\x.xlsx: denied");
   ok(P.scrub(own2) === own2 && !/ravi/i.test(oth), "finding 2: own folder in any case kept; another login's 'ravi.OFFICE' not (" + oth + ")");
 }
 {
@@ -290,7 +296,7 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
   const { PcName: P } = await fresh();
   TCloud.pane.devices = []; TLight.st.all = []; TLight.st.devs = []; G.__local = ""; Bridge.st = { user: "" }; FCOwn.LOCALB = { list: [] }; P.memo = { k: null };
   const e0 = P.scrub("Could not be brought in (error): OFFICE\\ravi has no rights", "held");
-  ok(e0 === "Could not be brought in (error)", "low 10: no keys read yet: the raw error held back (" + e0 + ")");
+  ok(e0 === "Could not be brought in (error): an error that names another computer or Windows login.", "low 10 / finding 9: no keys read yet: the raw error said in plain words, no login (" + e0 + ")");
 }
 {
   // finding 4: computer numbers by first seen, never moving (an older key heard later; a renamed server's quiet login)
@@ -300,27 +306,27 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
   T0 = 0;
   const p1 = key("p1", "PCA \u00b7 ravi"), p2 = key("p2", "PCB \u00b7 meena", beat("PCB", "PCB\\meena", "bm"));
   setP([p1, p2]); const l1 = labP([p1, p2]); p1.info = beat("PCA", "PCA\\ravi", "br"); setP([p1, p2]); const l2 = labP([p1, p2]);
-  ok(l1.p2 === l2.p2 && l2.p1 !== l2.p2 && /^Computer \d+$/.test(l2.p1), "finding 4: an older key heard for the first time moves nobody (" + J(l1) + " -> " + J(l2) + ")");
+  ok(J(l1) === J(l2) && l2.p1 !== l2.p2 && /^Computer [A-Z0-9]{3}$/.test(l2.p1), "finding 4: an older key heard for the first time moves nobody (" + J(l1) + " -> " + J(l2) + ")");
   ({ PcName: P } = await fresh()); T0 = 0;
   const r1 = key("r1", "SRV \u00b7 ravi", beat("SRV", "SRV\\ravi", "b-r")), r2 = key("r2", "OTHER \u00b7 meena", beat("OTHER", "OTHER\\meena", "b-m"));
   const r3 = key("r3", "SRV2 \u00b7 priya", beat("SRV2", "SRV2\\priya", "b-p")), r4 = key("r4", "PC4 \u00b7 anil", beat("PC4", "PC4\\anil", "b-a"));
   setP([r1, r2, r3, r4]); const A0 = labP([r1, r2, r3, r4]);
   r1.info = beat("SRV2", "SRV2\\ravi", "b-r"); setP([r1, r2, r3, r4]); const A1 = labP([r1, r2, r3, r4]);
-  ok(A0.r4 === A1.r4 && A0.r2 === A1.r2 && A1.r1 === A1.r3 && A1.r1 === A0.r1, "finding 4: a renamed server's quiet login joins its computer: the smaller number kept, nobody else moves (" + J(A0) + " -> " + J(A1) + ")");
+  ok(J(A0) === J(A1), "finding 4: a renamed server's quiet login: nobody moves (" + J(A0) + " -> " + J(A1) + ")");
   const r5 = key("r5", "PC5 \u00b7 gita", beat("PC5", "PC5\\gita", "b-g")); setP([r1, r2, r3, r4, r5]); const A2 = labP([r1, r2, r3, r4, r5]);
-  ok(A2.r5 === "Computer 5", "finding 4: the retired number is never given again (a new computer: " + A2.r5 + ")");
+  ok(!Object.values(A1).includes(A2.r5) && J(Object.fromEntries(Object.entries(A2).filter(([k]) => k !== "r5"))) === J(A1), "finding 4: a new computer takes its own code, nobody moves (" + A2.r5 + ")");
   // (a key gone from the list altogether: the logins after its login keep their numbers)
   ({ PcName: P } = await fresh()); T0 = 0;
   const g1 = key("g1", "PC2 \u00b7 u1", beat("PC2", "PC2\\u1", "b-g1")), g2 = key("g2", "PC2 \u00b7 u2", beat("PC2", "PC2\\u2", "b-g2")), g3 = key("g3", "PC2 \u00b7 u3", beat("PC2", "PC2\\u3", "b-g3"));
   setP([g1, g2, g3]); const G0 = [P.login("g2", "u2"), P.login("g3", "u3")]; setP([g2, g3]); const G1 = [P.login("g2", "u2"), P.login("g3", "u3")];
-  ok(J(G0) === J(G1) && G0[0] === "Windows login 2", "finding 4: a key gone from the list: the other logins keep their numbers (" + J(G0) + " -> " + J(G1) + ")");
+  ok(J(G0) === J(G1) && /^Windows login [A-Z0-9]{3}$/.test(G0[0]), "finding 4: a key gone from the list: the other logins keep their numbers (" + J(G0) + " -> " + J(G1) + ")");
   const st = [...LS.values()].join(" ");
-  ok(st.length > 0 && !/SRV|ravi|priya|meena|anil|gita|PC4|OTHER/i.test(st), "low 11: the browser's record holds no computer's name and no login (" + st.slice(0, 120) + ")");
+  ok(st.length === 0, "low 11 / design A: the browser remembers nothing about the computers (" + st.slice(0, 120) + ")");
   // finding 5: a different machine with the same Windows name (a clone) is not "this computer"; two options in a filter
   ({ PcName: P } = await fresh()); T0 = 0;
   const c1 = key("c1", "OFFICE \u00b7 ravi", beat("OFFICE", "OFFICE\\ravi", "bc1")), c2 = key("c2", "OFFICE \u00b7 meena", beat("OFFICE", "OFFICE\\meena", "bc2")), c3 = key("c3", "PC9 \u00b7 anil", beat("PC9", "PC9\\anil", "bc3"));
   setP([c1, c2, c3], { local: "c1", me: "OFFICE\\ravi", loc: ["bc1"] }); const C = labP([c1, c2, c3]);
-  ok(C.c1 === "this computer" && C.c2 !== "this computer" && /^Computer \d+$/.test(C.c2) && P.rep("c2") !== P.rep("c1"), "finding 5: a same-named key with no proof it is here: its own label and option (" + J(C) + ", rep " + P.rep("c2") + ")");
+  ok(C.c1 === "this computer" && C.c2 !== "this computer" && /^Computer [A-Z0-9]{3}$/.test(C.c2) && P.rep("c2") !== P.rep("c1"), "finding 5: a same-named key with no proof it is here: its own label and option (" + J(C) + ", rep " + P.rep("c2") + ")");
   setP([c1, c2, c3], { local: "c1", me: "OFFICE\\ravi", loc: ["bc1", "bc2"] }); const C2 = labP([c1, c2, c3]);
   ok(C2.c2 === "this computer" && P.rep("c2") === P.rep("c1"), "finding 5: its bridge answers here: 'this computer', one option (" + J(C2) + ")");
   // finding 7: the refused headline says the owner as its details do (your login on this computer; Computer N, not 'the same')
@@ -333,7 +339,7 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
   ok(ow === "your login on this computer" && h7.includes("which belongs to " + ow + ";"), "finding 7: the bell's headline names the owner as the details do:\n         HEAD " + h7 + "\n         DETAILS " + d7);
   setP(ks, { me: "zed" });
   const h8 = P.refusedHead(x7), d8 = M7.pcRefused("b-ravi", "o1", "o2"), ow8 = (/it belongs to (.*?)\. Ask/.exec(d8) || [, "?"])[1];
-  ok(!/the same computer/.test(h8 + d8) && h8.includes("which belongs to " + ow8 + ";") && /Computer \d/.test(h8), "finding 7: the browser elsewhere: 'Computer N', never 'the same computer':\n         HEAD " + h8 + "\n         DETAILS " + d8);
+  ok(!/the same computer/.test(h8 + d8) && h8.includes("which belongs to " + ow8 + ";") && /Computer [A-Z0-9]{3}/.test(h8), "finding 7: the browser elsewhere: 'Computer K7R', never 'the same computer':\n         HEAD " + h8 + "\n         DETAILS " + d8);
 }
 
 console.log("\n" + (fails ? "FAILED: " + fails : "PASSED: 0 failures"));

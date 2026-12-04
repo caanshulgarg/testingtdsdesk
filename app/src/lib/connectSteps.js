@@ -124,13 +124,10 @@ export function heardOf() {
     if (!g.lines.some((x) => lc(x.user) === lc(short(b.user)))) g.lines.push({ user: short(b.user), b });
     by.set(k, g);
   });
-  // next-fix-no-names (the owner: no other person's Windows login on a page): each login is "Windows login 1", "Windows
-  // login 2" (in the order of their names, so the same login keeps its number), and a port held by one of them says which
-  // (the same numbers as everywhere, lib/pcName.js PcName.login: a computer's logins by when each was first seen; never "your")
-  // (the computer by its bridges' own keys, never by its name: a computer renamed in Windows keeps its numbers; a login
-  // FinCom has no key for: numbered after the computer's known ones, never a number another login has)
-  const said = (g) => { const m = typeof PcName === "object" ? PcName.get() : null, cg = m ? g.lines.map((x) => x.b && x.b.dev && m.pc.get(x.b.dev.id)).find(Boolean) : null; let k = cg ? cg.logins.length : 0;
-    const who = new Map(g.lines.map((x) => { const i = cg ? cg.logins.indexOf(lc(short(x.user))) : -1; return [lc(x.user), "Windows login " + (i >= 0 ? i + 1 : ++k)]; }));
+  // next-fix-no-names (the owner: no other person's Windows login on a page): each login is "Windows login <code>" (lib/
+  // pcName.js PcName.loginCode, the same on every page), and a port held by one of them says which
+  const said = (g) => { const P = typeof PcName === "object" && PcName.loginCode ? PcName : null;
+    const who = new Map(g.lines.map((x) => [lc(x.user), (P && P.loginCode(x.user, x.b && x.b.dev && x.b.dev.id)) || "another login"]));
     g.lines.forEach((x) => { x.who = who.get(lc(x.user)); x.say = heardSay(x.b, (u) => who.get(lc(short(u))) || "another login"); delete x.b; }); return g; };
   // (only a shared computer, two or more Windows logins heard: the case where this browser can't tell which is its own. A
   // computer of one login is the office's Tally, never told to a browser that has no bridge of its own: next-tally-own-status)

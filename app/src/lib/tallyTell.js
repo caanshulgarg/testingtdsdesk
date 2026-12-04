@@ -53,10 +53,9 @@ export function book(cid, company) {
   const k = norm(company);
   return clean((k && all.find((b) => norm(b.company) === k)) || all.find((b) => b.cause && b.cause.code) || all[0]);
 }
-// next-fix-no-names: the cloud's sentences can name a computer or a Windows login ("Start FinCom Bridge on NWS144."):
-// every page says them with the computer's label instead (lib/pcName.js PcName.scrub, app/src/lib/pcLabels.js scrubAll), kept a
-// while for the same book and the same computers
-const scrub = (t) => (typeof pcScrub === "function" ? pcScrub(t) : t);
+// next-fix-no-names: the cloud's sentences can name a computer ("Start FinCom Bridge on NWS144."): said in fixed words with
+// the computer's label (lib/pcName.js PcName.scrub, its "tell" templates), kept a while for the same book and computers
+const scrub = (t) => (typeof pcScrub === "function" ? pcScrub(t, "tell") : t);
 // (only the sentences, words / say / why, in the book and its parts; never a list or a name: a company, the days)
 const SENT = new Set(["words", "say", "why"]);
 const deep = (x) => (Array.isArray(x) || !x || typeof x !== "object" ? x
@@ -80,14 +79,17 @@ export function pcWho(id) {
   const m = P.get(), g = m.pc.get(id), d = g && g.logins.length > 1 ? P.all().find((x) => x.id === id) : null, l = d ? P.login(id, P.users(d)[0]) : "";
   return m.word(id) + (l && l !== "your login" ? " (" + l + ")" : "");
 }
+// (fix round 1 of the seventh review, finding 16: the label it puts in is the sentence's one link, FCPcText.linked; a code
+// FinCom does not know is said in fixed words, never the cloud's sentence with a name taken out)
 export function pcTell(d) {
   if (!d || !d.words) return "";
-  const w = d.device ? pcWho(d.device) : "a computer", t = PC_TELL[d.code], cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
-  if (t) return cap(t.replace("#", w));
-  const c = String(d.computer || "").trim(), esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // (the line's own computer field, exactly and whole: never inside a longer word)
-  const o = c.length > 1 ? String(d.words).replace(new RegExp("(?<![\\p{L}\\p{N}_.\\\\-])" + esc(c) + "(?![\\p{L}\\p{N}_\\\\-])(?![.][\\p{L}\\p{N}])", "giu"), w) : String(d.words);
-  return typeof pcScrub === "function" ? pcScrub(o) : o;
+  const P = typeof PcName === "object" ? PcName : null, w = d.device ? pcWho(d.device) : "a computer", cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  // (a code not known: its words as the cloud's tell words, unless they hold the line's own computer field: fixed words)
+  const c = String(d.computer || "").trim().toLowerCase(), named = c.length > 1 && String(d.words).toLowerCase().split(/[^\p{L}\p{N}_.-]+/u).some((x) => x.replace(/\.$/, "") === c);
+  if (!PC_TELL[d.code] && !named) return scrub(d.words);
+  const t = PC_TELL[d.code] || "Check FinCom Bridge on #.";
+  const o = cap(t.replace("#", w)), lw = d.device && P ? P.get().word(d.device) : "";
+  return lw && globalThis.FCPcText ? FCPcText.linked(o, [{ id: d.device, w: o.startsWith(cap(lw)) ? cap(lw) : lw }]) : o;
 }
 export function device(id) { const v = view(); return (v && id && v.computers.find((d) => d && d.device === id)) || null; }
 export const computers = () => { const v = view(); return v ? v.computers.filter(Boolean) : []; };
