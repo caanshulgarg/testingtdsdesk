@@ -645,6 +645,7 @@ run_upload_say3.py                    900  TDSDESK_SITE=../app/dist-test
 run_upload_say4.py                    900  TDSDESK_SITE=../app/dist-test
 run_upload_say5.py                    900  TDSDESK_SITE=../app/dist-test
 run_upload_say6.py                    900  TDSDESK_SITE=../app/dist-test
+run_upload_say7.py                    900  TDSDESK_SITE=../app/dist-test
 run_bank_dec_heal.py                  120  TDSDESK_SITE=../app/dist-test
 run_bank_deleted_reupload.py          150  TDSDESK_SITE=../app/dist-test
 # next-tally-simple (02-Nov-2026): the simple Tally page (the guided box, the strip, the one table, filters, no computer names,
