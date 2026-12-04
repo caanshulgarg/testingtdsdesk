@@ -134,7 +134,7 @@ const Prefetch = {
     const t = performance.now();
     await TCloud.status(cid, true);
     if (!TCloud.has(cid) || (S.books && S.books.cid === cid && this.rushing !== cid)) return false;
-    const saved = await Books.load(cid, true), b =saved && saved.cid === cid ? clone(saved) : {cid};
+    const saved = await Books.load(cid, true), b = saved && saved.cid === cid ? clone(saved) : {cid};
     this.p = {b, co, gate: () => this.gate(), stop: false, par: this.PAR, mark: (k, ms, x) => this.mark(k, ms, x)};
     const r = await TCloud.load(false, false, this.p);
     if (r === "big"){ await this.gate(); await saveBooks({fromCloud: true}, b); }

@@ -137,9 +137,35 @@ const BookSync = {
     if (typeof BookItems === "object"){ const s = await BookItems.state(cid); Object.keys(s.base || {}).forEach(x => { const k = x.split("\u0001")[0]; if (s.base[x] !== "gone" && keys.indexOf(k) >= 0) out.add(k); }); }
     return [...out];
   },
+  // (round 4) that check made once with sync on, before anything of the client is fetched, taken or sent (both paths): books
+  // opened before sync was on (a reload opens the last client before the firm is known; a page started offline) are checked
+  // as it starts. due: what the opening found (a copy wiped, the empty books); a client not opened here: from its copy here
+  checked: {}, due: {},
+  ready(cid){
+    const c = this.checked[cid];
+    if (c === true) return Promise.resolve(true);
+    if (!this.on()) return Promise.resolve(false);
+    if (c) return c;
+    const p = this.checked[cid] = (async () => {
+      await null;
+      let need = this.due[cid];
+      if (need === undefined){
+        const sb = await this.loadBase(cid), s = typeof BookItems === "object" ? await BookItems.state(cid) : {};
+        if (Object.keys(sb.base || {}).length || Object.keys(s.base || {}).length){
+          const saved = Books.mem.has(cid) ? Books.mem.get(cid) : await Books.read(cid);
+          need = !(saved && saved.cid === cid) || (!Array.isArray(saved.vouchers) && (await this.lacking(cid, saved)).length > 0);
+        }
+      }
+      if (need) await this.distrust(cid);
+      if (this.checked[cid] === p){ this.checked[cid] = true; delete this.due[cid]; }
+      return true;
+    })().catch(() => { if (this.checked[cid] === p) delete this.checked[cid]; return false; });
+    return p;
+  },
   async push(cid){
     if (!this.on()) return;
     if (this.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return; }
+    if (!(await this.ready(cid))) return;
     const s = this.of(cid);
     if (s.busy){ s.again = true; return; }
     if (s.readonly) return;
@@ -178,7 +204,7 @@ const BookSync = {
   },
   /* ---------- receiving ---------- */
   async pull(cid, o){
-    if (!this.on() || !cid) return;
+    if (!this.on() || !cid || !(await this.ready(cid))) return;
     if (typeof BookItems === "object" && BookItems.on()){ try { if (await BookItems.pull(cid, o) !== "off") return; } catch (e){ this.of(cid).error = e.message; return; } }
     const s = this.of(cid);
     if (s.busy) return;

@@ -191,12 +191,13 @@ async function openBooksNow(cid){
   // (check 3) only a copy that also lacks whole parts this browser's sync record holds items for (the old bug's {cid, salary}):
   // a copy brought in item by item (the prefetch) holds every part it knows, and its changes not sent yet stay. Books opened
   // empty (no copy here, or the store closed) take nothing from a record kept for an older copy either
-  const sync = typeof BookSync === "object" && BookSync.on();
-  const wiped = sync && held && !Array.isArray(saved.vouchers) && (await BookSync.lacking(cid, saved)).length > 0;
+  // (round 4) whether sync is on yet or not: with sync off the check is made as sync starts (BookSync.ready), before anything is sent
+  const wiped = typeof BookSync === "object" && held && !Array.isArray(saved.vouchers) && (await BookSync.lacking(cid, saved)).length > 0;
   if (S.books !== opening) return;
-  if (wiped || sync && !held){
-    if (wiped){ try { S.books = saved; TDS24Q.dedRows(); } catch (e){} S.books = opening; }
-    await BookSync.distrust(cid); if (S.books !== opening) return;
+  if (wiped){ try { S.books = saved; TDS24Q.dedRows(); } catch (e){} S.books = opening; }
+  if (typeof BookSync === "object"){
+    BookSync.due[cid] = wiped || !held; delete BookSync.checked[cid];
+    if (BookSync.on()){ await BookSync.ready(cid); if (S.books !== opening) return; }
   }
   S.books = held ? Object.assign({loading: true, cached: true}, saved) : {cid, loading: true, vouchers: [], map: {}, challans: [], alloc: {}, pans: {}, noStore: noStore || undefined};
   // live sync: the server's latest first (only what changed since this computer last looked); this browser's copy is

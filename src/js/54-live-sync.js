@@ -116,6 +116,7 @@ Object.assign(BookItems, {
   // this computer's changes sent, so a client opened again is shown after one read
   pull(cid, o){ return this.queue(cid, () => this.pullNow(cid, o)); },
   async pullNow(cid, o){
+    if (!(await BookSync.ready(cid))) return "ok";      // (next-fix-books-opening, round 4) the wiped-copy check first
     const s = await this.state(cid);
     let rows;
     try { rows = await this.since(cid, s); Live.ok(); }
@@ -154,7 +155,7 @@ Object.assign(BookItems, {
     // (next-fix-books-opening, check 1) the open client's books still opening (the bare placeholder, src/js/18): nothing is
     // taken nor recorded as received (s.base, the cursor), so the opening's own pull fetches the rows again into the books
     // opened. Recorded and only held, they were sent back as removed (or as they were) when not yet in the books
-    if (BookSync.opening(cid)) return 0;
+    if (BookSync.opening(cid) || !(await BookSync.ready(cid))) return 0;
     const s = await this.state(cid), me = Live.me();
     // next-speed-pages (11-Nov-2026): nothing came (the 45-second round, most of the time): the work part is not copied
     // and cut into items for nothing (10 MB on a large client: a 0.5 s freeze, 2 s on an office PC, every 45 s).
@@ -241,6 +242,7 @@ Object.assign(BookItems, {
   async pushNow(cid){
     // (review 4) never from books still being opened (the bare placeholder): again once they are open
     if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
+    if (!(await BookSync.ready(cid))) return 0;
     const s = await this.state(cid);
     if (BookSync.of(cid).readonly) return 0;
     // (next-fix-books-opening, check 1) never while items for these books are held (not in them yet: they would be sent as removed)

@@ -36,6 +36,11 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
         nothing removed on the server
   xix.  the store closed under the page for good, the client opened again (the empty books): nothing removed on the
         server, the server's items come in
+ check round 4 (sync not on yet as the books open: a reload opens the last client before the firm is known, or the
+ page started offline; then sync starts):
+  xx.   the wiped copy of xv (live items: Live.catchUp, BookSync.tick; the older blob path: BookSync.tick): nothing removed
+        on the server, the server's months come back; a removal the person makes afterwards is still sent
+  xxi.  the empty books of xix: nothing removed on the server
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
 import os, sys, json, tempfile, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -537,6 +542,55 @@ with sync_playwright() as p:
         dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
         ok(not dels, "xix. nothing sent as removed (%s)" % dels)
         ok(not r["failed"] and r["noStore"] and r["ch"] == ["chMU0"] and "Rent" in r["map"], "xix. the books open with the server's items (%s)" % r)
+        ctx.close()
+
+        # check round 4: the wiped-copy check, and the reset for books opened empty, run before the first sync once sync
+        # starts, not only when sync is on as the books open (a reload opens the last client before the firm is known;
+        # a page started offline)
+        RELOAD = "() => { delete BookItems.st.c1; BookSync.st = {}; BookSync.checked = {}; BookSync.due = {}; Books.mem.clear(); }"
+        for mode, items, start in (("wiped, firm late", True, "catchUp"), ("wiped, started offline", True, "tick"), ("blobwiped, started offline", False, "tick")):
+            print("== xx (%s). a copy wiped by the old bug, opened before sync is on, then sync starts" % mode)
+            ctx, pg = page(br, {"salary": SAL, "tab": "import"}); settle(pg, 300)
+            pg.evaluate(CLOUD, items)
+            if items: pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+            else: pg.evaluate("async () => { await BookSync.push('c1'); await new Promise((r) => setTimeout(r, 500)); }")
+            pg.evaluate(WIPE)
+            pg.evaluate(RELOAD)
+            r = pg.evaluate("""async (late) => { window.__calls = []; Cloud.st.firm = late ? '' : null; S.books = null; S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500));
+              return {loading: !!S.books.loading, syncOn: BookSync.on(), calls: window.__calls.map((c) => c.path).filter((x) => /book/.test(x))}; }""", start == "catchUp")
+            ok(not r["loading"] and not r["syncOn"] and not r["calls"], "xx (%s). opened with sync not on yet, nothing sent (%s)" % (mode, r))
+            if start == "catchUp": pg.evaluate("() => { Cloud.st.firm = 'f-made-up'; Live.catchUp(); }"); pg.wait_for_timeout(5000)
+            else: pg.evaluate("async () => { Cloud.st.firm = 'f-made-up'; await BookSync.tick(); await new Promise((r) => setTimeout(r, 4000)); await BookSync.tick(); await new Promise((r) => setTimeout(r, BOOKSYNC_WAIT)); }".replace("BOOKSYNC_WAIT", str(BOOKSYNC_WAIT)))
+            if items:
+                dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+                ok(not dels, "xx (%s). nothing sent as removed (%s)" % (mode, dels))
+                cl = pg.evaluate(LIVE, "c1")
+                cm = sorted(x[2]["month"] for x in cl if x[0] == "salary" and x[1].startswith("#"))
+                ok(cm[:3] == ["202607", "202608", "202609"] and any(x[0] == "challans" and x[1] == "#chMU0" for x in cl), "xx (%s). the server keeps the other months and parts (%s)" % (mode, cm))
+            else:
+                blob = pg.evaluate("() => ({keys: Object.keys(window.__blob.data).sort(), sal: (window.__blob.data.salary || []).map((x) => x.month).sort()})")
+                ok(blob["sal"][:3] == ["202607", "202608", "202609"] and {"challans", "map", "pans", "alloc"} <= set(blob["keys"]), "xx (%s). the server keeps the other months and parts (%s)" % (mode, blob))
+            m = months(pg)
+            ok(m[:3] == ["202607", "202608", "202609"] and "202610" in m, "xx (%s). the books hold the server's months and the one kept here (%s)" % (mode, m))
+            if items:
+                gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202607'); if (!x) return ''; S.books.salary = S.books.salary.filter((r) => r !== x); window.__calls = []; await saveBooks(); return x.id || ''; }")
+                pg.wait_for_timeout(4000)
+                dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+                ok(gone and dels == [("salary", "#" + gone)], "xx (%s). a month the person removes afterwards is removed on the server, nothing else (%s; %s)" % (mode, gone, dels))
+            ctx.close()
+
+        print("== xxi. the store closed under the page, the client opened again (the empty books) before the firm is known, then sync starts")
+        ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+        pg.evaluate(CLOUD, True)
+        pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+        r = pg.evaluate("""async () => { window.__calls = [];
+          if (IDBStore.db) IDBStore.db.close(); IDBStore.vc = 1; IDBStore.db = null; IDBStore.dbp = null; Cloud.st.firm = '';
+          S.books = null; Books.mem.clear(); await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500));
+          Cloud.st.firm = 'f-made-up'; Live.catchUp(); await new Promise((r) => setTimeout(r, 5000));
+          return {failed: S.books.openFailed || '', noStore: !!S.books.noStore, ch: (S.books.challans || []).map((c) => c.id), map: Object.keys(S.books.map || {}).sort()}; }""")
+        dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+        ok(not dels, "xxi. nothing sent as removed (%s)" % dels)
+        ok(not r["failed"] and r["ch"] == ["chMU0"] and "Rent" in r["map"], "xxi. the books open with the server's items (%s)" % r)
         ctx.close()
     finally:
         br.close()
