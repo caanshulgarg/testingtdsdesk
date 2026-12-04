@@ -121,6 +121,15 @@ const BookSync = {
   },
   // (review 4) the open client's books still being opened (the bare placeholder): nothing is sent until they are open
   opening(cid){ return !!(S.books && S.books.cid === cid && typeof booksPlaceholder === "function" && booksPlaceholder(S.books)); },
+  // (next-fix-books-opening, check 2) this browser's copy looks wiped (src/js/18): what was recorded as agreed with the
+  // server (both paths) is forgotten, so the next pull takes every server item missing here and nothing is removed there
+  async distrust(cid){
+    await this.keepBase(cid, 0, {});
+    if (typeof BookItems !== "object") return;
+    const s = await BookItems.state(cid);
+    Object.assign(s, {seq: 0, base: {}, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
+    await BookItems.keep(cid);
+  },
   async push(cid){
     if (!this.on()) return;
     if (this.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return; }

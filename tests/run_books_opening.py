@@ -21,6 +21,14 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
         challan in the books, the store and every copy sent (not reverted)
   xii.  the store cannot be read on opening: not opened as empty books; the ITR says so, its controls off, store untouched
   xiii. the older sync path: a copy missing parts the server has is never sent without them
+ check round 2:
+  xiv.  the once-a-minute cloud refresh (src/js/44-lookup.js) and a server job's load (TCloud.openLoad) while the books
+        open: nothing put into the placeholder, a save meanwhile refused, the store byte-identical, the books open whole
+  xv.   a copy wiped by the old bug and never sent ({cid, salary: [one month]}), opened again: nothing removed on the
+        server (live items and the older blob path), the server's other months and parts come back; a removal the
+        person makes afterwards (and on a copy never wiped) is still sent
+  xvi.  this browser's store cannot be opened at all (site storage blocked): the books open as before (from the cloud),
+        a save says it is not kept here, no error
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
 import os, sys, json, tempfile, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -342,7 +350,7 @@ with sync_playwright() as p:
         got = pg.evaluate("async () => { const st = await Books.load('c1'); return {open: (S.books.challans || []).map((c) => c.id), store: ((st || {}).challans || []).map((c) => c.id), cloud: ((window.__blob.data || {}).challans || []).map((c) => c.id), rev: window.__blob.rev}; }")
         ok("chOther" in got["open"] and "chOther" in got["store"], "xi. the other person's challan in the books and the store (%s)" % got)
         bl = pg.evaluate(BLOBS)
-        ok("chOther" in got["cloud"] and all("chOther" in b["challans"] for b in bl), "xi. never sent without it; the server keeps it (%s)" % bl)
+        ok("chOther" in got["cloud"] and bl and all("chOther" in b["challans"] for b in bl), "xi. never sent without it; the server keeps it (%s)" % bl)
         ctx.close()
 
         print("== xii. the store cannot be read on opening")
@@ -367,7 +375,96 @@ with sync_playwright() as p:
           window.__calls = []; S.books = null; Books.mem.clear(); await openBooks('c1'); }""")
         pg.wait_for_timeout(BOOKSYNC_WAIT)
         bl = pg.evaluate(BLOBS); cl = pg.evaluate("() => Object.keys(window.__blob.data || {}).sort()")
-        ok(all({"challans", "map", "pans", "alloc"} <= set(b["keys"]) for b in bl) and {"challans", "map", "pans", "alloc"} <= set(cl), "xiii. every copy sent keeps the parts (%s; the server's: %s)" % (bl, cl))
+        ok(bl and all({"challans", "map", "pans", "alloc"} <= set(b["keys"]) for b in bl) and {"challans", "map", "pans", "alloc"} <= set(cl), "xiii. every copy sent keeps the parts (%s; the server's: %s)" % (bl, cl))
+        ctx.close()
+
+        print("== xiv. the once-a-minute cloud refresh and a job's load while the books open")
+        ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+        s0 = pg.evaluate(RAW, "c1"); pg.evaluate(HOLD); pg.evaluate(REOPEN, "c1"); pg.evaluate("() => { window.__toasts = []; }")
+        r = pg.evaluate("""async () => { const k0 = Object.keys(S.books).sort().join(',');
+          // FinCom's cloud copy stubbed (made up): a large book (answered from its totals: its ledgers put into the books)
+          TCloud.on = () => true; TCloud.has = () => true; TCloud.status = async () => [{book: 'bk-made-up', company: 'ZZ MADE UP', from: '2026-04-01', entries: 1e9, ledgersAt: 'x'}];
+          TCloud.splitLoad = async () => null; TCloud.restAll = async () => [{name: 'Rent', parent: 'Indirect Expenses', open: 0}]; TCloud.groupsInto = async () => {};
+          TCloud.calcVer = async () => null; try { TCloudUp.retry = async () => false; } catch (e) {} LK.live = () => false; S.lkFr = null;
+          if (S.books && S.books.cid === S.coId && !document.hidden && typeof LK === 'object') await LK.autoFresh(false, true);      // the interval's own body
+          await TCloud.openLoad('c1', {full: true}).catch(() => {});                                                               // a server job finished
+          const k1 = Object.keys(S.books).sort().join(',');
+          const r = await saveBooks({fromCloud: true});                                                                              // any save meanwhile
+          TCloud.on = () => false;      // (the opening's own load, once open, is not this check's)
+          return {k0, k1, r: r || null}; }""")
+        ok(r["k0"] == r["k1"], "xiv. nothing put into the books while they open (%s -> %s)" % (r["k0"], r["k1"]))
+        ok(bool(r["r"]) and r["r"].get("ok") is False, "xiv. a save meanwhile refused (%s)" % r["r"])
+        ok(pg.evaluate(RAW, "c1") == s0, "xiv. the stored books byte-identical")
+        ok(pg.evaluate(RELEASE, "c1"), "xiv. the books opened")
+        got = pg.evaluate("() => ({n: (S.books.vouchers || []).length, ch: (S.books.challans || []).map((c) => c.id), pans: Object.keys(S.books.pans || {}), alloc: Object.keys(S.books.alloc || {})})")
+        ok(got["n"] == 5 and got["ch"] == ["chMU0"] and got["pans"] == ["Made Up Vendor"] and got["alloc"] == ["mv0"], "xiv. the books opened whole (%s)" % got)
+        ctx.close()
+
+        SAL = [dict(KEPT, name="Made Up Emp %d" % m, month="2026%02d" % m) for m in (7, 8, 9)]
+        WIPE = "async () => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', salary: [Object.assign({}, %s, {name: 'Made Up Emp 10', month: '202610'})]}); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }" % json.dumps(KEPT)
+        # the server's items as they stand (the last row of each), not removed
+        LIVE = """(cid) => { const m = new Map(); (window.__rows[cid] || []).forEach((r) => m.set(r.key + '|' + r.item, r)); return [...m.values()].filter((r) => !r.deleted).map((r) => [r.key, r.item, r.data]); }"""
+        def months(pg):
+            return sorted(pg.evaluate("() => (S.books.salary || []).map((x) => x.month)"))
+        for mode in ("wiped", "blobwiped"):
+            items = mode == "wiped"
+            print("== xv (%s). a copy wiped by the old bug (one month's salary only), not sent before, opened again" % mode)
+            ctx, pg = page(br, {"salary": SAL, "tab": "import"}); settle(pg, 300)
+            pg.evaluate(CLOUD, items)
+            if items: pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+            else: pg.evaluate("async () => { await BookSync.push('c1'); await new Promise((r) => setTimeout(r, 500)); }")
+            if items:
+                sal0 = [x for x in pg.evaluate(LIVE, "c1") if x[0] == "salary" and x[1].startswith("#")]
+                ok(len(sal0) == 3, "xv (wiped). the server holds the three months as items (%d)" % len(sal0))
+            else:
+                ok(sorted(x["month"] for x in pg.evaluate("() => window.__blob.data.salary")) == ["202607", "202608", "202609"], "xv (blobwiped). the server holds the three months")
+            pg.evaluate("() => { window.__calls = []; }")
+            pg.evaluate(WIPE)
+            pg.evaluate("() => { S.books = null; openBooks('c1'); }")
+            pg.wait_for_timeout(7000 if items else BOOKSYNC_WAIT + 1500)
+            if items:
+                sent = pg.evaluate(SENT); dels = [(x["k"], x["i"]) for x in sent if x.get("del")]
+                ok(not dels, "xv (wiped). nothing sent as removed (%s)" % dels)
+                cl = pg.evaluate(LIVE, "c1")
+                cm = sorted(x[2]["month"] for x in cl if x[0] == "salary" and x[1].startswith("#"))
+                ok(cm[:3] == ["202607", "202608", "202609"], "xv (wiped). the server keeps the other months (%s)" % cm)
+                ok(any(x[0] == "challans" and x[1] == "#chMU0" for x in cl) and any(x[0] == "map" and x[1] == ".Rent" for x in cl), "xv (wiped). and its other parts")
+            else:
+                blob = pg.evaluate("() => ({keys: Object.keys(window.__blob.data).sort(), sal: (window.__blob.data.salary || []).map((x) => x.month).sort()})")
+                ok(blob["sal"][:3] == ["202607", "202608", "202609"] and {"challans", "map", "pans", "alloc"} <= set(blob["keys"]), "xv (blobwiped). the server keeps the other months and parts (%s)" % blob)
+            m = months(pg)
+            ok(m[:3] == ["202607", "202608", "202609"] and "202610" in m, "xv (%s). the books hold the server's months and the one kept here (%s)" % (mode, m))
+            ok(pg.evaluate("() => (S.books.challans || []).some((c) => c.id === 'chMU0') && !!(S.books.map || {}).Rent"), "xv (%s). the server's other parts back in the books" % mode)
+            if items:
+                # a removal the person makes now is still sent
+                gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202607'); if (!x) return ''; S.books.salary = S.books.salary.filter((r) => r !== x); window.__calls = []; await saveBooks(); return x.id || ''; }")
+                pg.wait_for_timeout(4000)
+                dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+                ok(gone and ("salary", "#" + gone) in dels, "xv (wiped). a month the person removes afterwards is removed on the server (%s; %s)" % (gone, dels))
+            ctx.close()
+        print("== xv (b). a removal on a copy never wiped is sent as before")
+        ctx, pg = page(br, {"salary": SAL, "tab": "import"}); settle(pg, 300)
+        pg.evaluate(CLOUD, True); pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+        gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202608'); if (!x) return ''; S.books.salary = S.books.salary.filter((r) => r !== x); window.__calls = []; await saveBooks(); return x.id || ''; }")
+        pg.wait_for_timeout(4000)
+        dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+        ok(gone and dels == [("salary", "#" + gone)], "xv (b). the month removed is removed on the server, nothing else (%s)" % dels)
+        ctx.close()
+
+        print("== xvi. this browser's store cannot be opened at all (site storage blocked)")
+        ctx = br.new_context(viewport={"width": 1440, "height": 900})
+        ctx.add_init_script("""(() => { const real = indexedDB.open.bind(indexedDB); indexedDB.open = function (name, v) { if (/tdsdesk-work/.test(String(name))) { const r = {}; setTimeout(() => { r.error = new DOMException('made-up: storage blocked', 'UnknownError'); r.onerror && r.onerror({target: r}); }, 5); return r; } return real(name, v); }; })()""")
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        pg.goto(URL); pg.wait_for_timeout(1200); pg.evaluate(READY); pg.wait_for_timeout(300)
+        r = pg.evaluate("""async (name) => { S.firm.firmName = "Sample & Co"; window.loadRegisters = async () => {}; Cloud.on = () => false; S.account = {me: {role: "owner", name: "Made-up Person"}};
+          window.__toasts = []; const t = window.toast; window.toast = function (m) { window.__toasts.push(String(m)); return t.apply(this, arguments); };
+          const co = newCompany({name}); co.id = "c1"; co.stats = {}; S.companies.c1 = co; S.data.c1 = {parties: {}, entries: {}, loaded: true};
+          S.books = null; S.coId = "c1"; S.view = "company"; S.tab = "books"; S.booksTab = "import"; await openBooks("c1"); render(); await new Promise((r) => setTimeout(r, 800));
+          const st = {loading: !!S.books.loading, failed: S.books.openFailed || ""}; let err = "";
+          try { S.books.salary = [{name: 'Made Up Emp', month: '202610'}]; await saveBooks(); await saveBooks(); } catch (e) { err = String(e && e.message || e); }
+          return Object.assign(st, {err, toasts: window.__toasts.filter((x) => /cannot keep/.test(x))}); }""", NAME)
+        ok(not r["loading"] and not r["failed"], "xvi. the books open (as before: from the cloud, nothing here to lose) (%s)" % r)
+        ok(not r["err"] and len(r["toasts"]) == 1, "xvi. a save says once that it is not kept here, no error (%s)" % r)
         ctx.close()
     finally:
         br.close()
