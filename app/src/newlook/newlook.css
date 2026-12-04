@@ -89,6 +89,10 @@ html.nl tr.nl-gap > td { border-top: 1px dashed var(--nl-rose) !important; borde
 html.nl .nl-gap-w { color: var(--nl-rose); font-weight: 600; }
 html.nl tr.nl-open > td { background: color-mix(in oklab, var(--accent) 6%, transparent); }
 html.nl .nl-stmts { margin-top: 4px; }
+/* (review 2 of next-fix-bank-plus) every column of the Statements list fits at 1366 px: the file name and the progress narrower */
+html.nl .nl-stmts .nl-cut { max-width: 120px; }
+html.nl .nl-stmts .nl-prog i { width: 32px; }
+html.nl .nl-stmts [data-nl-stmt-bank] { display: inline-block; min-width: 130px; word-break: normal; overflow-wrap: normal; }
 
 /* ---- the Tally page */
 html.nl .nl-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; font-size: 14.5px; font-weight: 500; }

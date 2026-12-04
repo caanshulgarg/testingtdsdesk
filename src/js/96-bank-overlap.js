@@ -121,10 +121,10 @@ const BankOverlap = (() => {
     let weak = 0;
     const ms = x.rows.map(r => { const m = nearOf(r, pool, used); if (m) used.add(m.e); return m; });
     // (review of 04-Dec-2026) then, only for a line still unmatched: the same date and balance after it as a line here still
-    // unmatched that shows it was misread (held, worked out from the balances, turned round, corrected, or read with a "+X"
+    // unmatched that shows it was misread (held, a gap, worked out from the balances, turned round, corrected, a "+X"
     // in its narration): the same line read otherwise, held for a person. In doubt the line is added (a possible repeat
     // the duplicate finder shows beats an entry missing in silence)
-    const misread = e => e.balOk === false || e.repaired || e.fixedDir || e.amtFix || /(^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/.test(e.narr || "");
+    const misread = e => e.balOk === false || e.gap || e.repaired || e.fixedDir || e.amtFix || /(^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/.test(e.narr || "");
     x.rows.forEach((r, i) => {
       if (ms[i] || !hasBal(r)) return;
       const e = pool.find(e => !used.has(e) && e.date === r.date && hasBal(e) && Math.abs(num(r.balance) - num(e.balance)) <= 0.01 && !sameAmt(r, e) && misread(e));

@@ -107,13 +107,16 @@ with sync_playwright() as p:
     ok(E("document.querySelectorAll('[data-bank-period]').length") == 0, "the period is not said a second time beside the picker")
     shot(pg, "picker-1366.png", "[data-bank-head]")
     E("() => { S.nlBankTab = 'stmts'; render(); }"); pg.wait_for_timeout(700)
-    li = E("""() => ({heads: [...document.querySelectorAll('thead th')].map(t => t.innerText.trim()).filter(Boolean), bank: [...document.querySelectorAll('[data-nl-stmt-bank]')].map(x => x.innerText),
+    li = E("""() => ({heads: [...document.querySelectorAll('thead th')].map(t => t.innerText.trim()).filter(Boolean), bank: [...document.querySelectorAll('[data-nl-stmt-bank]')].map(x => x.innerText.replace(/\u00a0/g, ' ')),
+      fit: (() => { const t = document.querySelector('[data-nl-stmts] table'); if (!t) return null; const w = t.parentElement, last = [...t.querySelectorAll('thead th')].pop(), done = [...t.querySelectorAll('thead th')].find(h => /Done/.test(h.innerText));
+        return {scroll: w.scrollWidth - w.clientWidth, page: document.scrollingElement.scrollWidth - innerWidth, lastIn: last.getBoundingClientRect().right <= w.getBoundingClientRect().right + 1, doneIn: !!done && done.getBoundingClientRect().right <= w.getBoundingClientRect().right + 1}; })(),
       period: [...document.querySelectorAll('[data-nl-stmt-period]')].map(x => ({t: x.innerText, cut: x.scrollWidth > x.clientWidth + 1 || x.closest('td').scrollWidth > x.closest('td').clientWidth + 1})),
       oc: /opening and closing do not agree/i.test(document.body.innerText)})""")
     ok(any(h.startswith("Bank") for h in li["heads"]) and any(h.startswith("Period") for h in li["heads"]) and any(h.startswith("Lines") for h in li["heads"]), "the Statements list has Bank, Period and Lines columns (%s)" % li["heads"])
     ok(li["bank"] and all(b == "ICICI Bank ··4321" for b in li["bank"]) and "01-Nov-2026 to 03-Nov-2026" in [x["t"] for x in li["period"]] and not any(x["cut"] for x in li["period"]),
        "each row: the bank, then the whole period (%s %s)" % (li["bank"], li["period"]))
     ok(not li["oc"], "H: no \"opening and closing\" words in the list")
+    ok(li["fit"] and li["fit"]["scroll"] <= 1 and li["fit"]["page"] <= 1 and li["fit"]["lastIn"] and li["fit"]["doneIn"], "every column of the list fits at 1366 px, Done and Open included, no sideways scroll (%s)" % li["fit"])
     shot(pg, "statements-list-1366.png")
     E("() => { S.nlBankTab = 'lines'; render(); }"); pg.wait_for_timeout(500)
     print("I/J. a held line: the banner, one button, OK hide")

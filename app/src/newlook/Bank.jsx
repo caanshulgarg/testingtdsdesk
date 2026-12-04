@@ -21,7 +21,7 @@ const TABS = [["stmts", "Statements"], ["lines", "Lines to review"], ["rules", "
 const d10 = (s) => String(s || "").slice(0, 10);
 const addDay = (d, n) => { const t = Date.parse(d10(d) + "T00:00:00Z"); return isNaN(t) ? "" : new Date(t + n * 864e5).toISOString().slice(0, 10); };
 const last4Of = (co, st) => { const a = ((co && co.bankAccounts) || []).find((x) => x.id === st.acctId) || {}; return a.last4 || String(st.acct || "").slice(-4); };
-const acctName = (co, st) => { const a = ((co && co.bankAccounts) || []).find((x) => x.id === st.acctId) || {}, l4 = last4Of(co, st); return (typeof stmtBank === "function" && B() ? stmtBank(st) : st.bank || a.bank || "Bank") + (l4 ? " ··" + l4 : ""); };
+const acctName = (co, st) => { const a = ((co && co.bankAccounts) || []).find((x) => x.id === st.acctId) || {}, l4 = last4Of(co, st); return (typeof stmtBank === "function" && B() ? stmtBank(st) : st.bank || a.bank || "Bank") + (l4 ? "\u00a0··" + l4 : ""); };
 
 // a statement's counts: its lines as they are now when it is the one open, else as last kept with it
 function countsOf(b, st) {
@@ -70,7 +70,7 @@ function Statements({ b, co }) {
   const rows = stmtRows(b, co), open = (r) => () => { if (r.gap) return doAct("uploadHere"); S.nlBankTab = "lines"; Promise.resolve(b.cur === r.id ? null : openStatement(r.id)).then(() => { if (bankTab() === "rules") bankTabGo("review"); render(); }); };
   const cols = [
     // (04-Dec-2026) the bank first, then the period its lines cover, each a column of its own (sorted by the first date)
-    { k: "acct", role: "party", rank: 0.5, label: "Bank", v: (r) => r.acct, cell: (r) => <b data-nl-stmt-bank="" style={{ whiteSpace: "nowrap" }}>{r.acct}</b> },
+    { k: "acct", role: "party", rank: 0.5, label: "Bank", v: (r) => r.acct, cell: (r) => <b data-nl-stmt-bank="">{r.acct}</b> },
     { k: "period", role: "date", rank: 0.6, label: "Period", v: (r) => r.from || "", cell: (r) => <span className="nl-period" data-nl-stmt-period="">{(r.from ? fmtDate(r.from) : "") + " to " + (r.to ? fmtDate(r.to) : "")}</span> },
     { k: "file", label: "File", v: (r) => (r.gap ? "" : r.file), cell: (r) => (r.gap ? <span className="nl-gap-w" data-nl-gap={r.sure ? "sure" : "maybe"}>{r.words}</span> : <span className="nl-cut" title={r.file}>{r.file || "—"}</span>) },
     { k: "up", role: "date", label: "Uploaded", v: (r) => r.up || "", cell: (r) => (r.up ? fmtDate(r.up) : "") },
