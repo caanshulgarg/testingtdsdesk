@@ -28,6 +28,11 @@ Sentry: the page died before any script ran). FinCom never stays blank (index.ht
      app file does not come, and a plain reload stays on review-prev/; a line offered for a good build that is broken by
      the time it is pressed: one more heal back to review-prev/, drawn, no "did not open" note, no line for it again;
   9b. (finding 2) a fresh publish whose styles come slowly but steadily (40 pieces over 18 s): no healing.
+ 15-18. (review of 942e79edb) site storage blocked: a good build offered and broken again before the press heals once more
+     back to review-prev/ (finding 6), "FinCom updated; opened the last working version" said, nothing of FinCom's left in
+     the tab's name; storage as usual: a name set by another site is never read, going back leaves the name alone; a tab
+     named by something else: the build that failed is not offered again, its name kept.
+HEAL_ONLY=15,16 runs only those steps (10 runs 10 and 11 together).
 Served as Cloudflare serves main (tests/cf_pages.py rules: /review/legacy.js immutable as on main since 2d196fd33; an
 ETag from the content and no Last-Modified, as Workers static assets answer). Chromium only here.
   flock /tmp/fincom-app.lock python3 tests/run_self_heal.py   (TDSDESK_SITE defaults to ../app/dist-test)
