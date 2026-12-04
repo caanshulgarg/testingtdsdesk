@@ -44,10 +44,8 @@ function checkBalances(rows, meta){
   // an opening or closing printed with Cr is in credit (statementMeta: crPrinted): a reader that took Deposit for
   // Withdrawal fits as an overdraft as well, so it is never read as one (re-review of the bank audit)
   const sure = rows.some(r => has(r.balance)) && rows.every(r => !has(r.balance) || r.dirSure) && !meta.crPrinted;
-  let odMaybe = 0, c1 = null;
-  // (balances a reader already took as minus, an opening printed without its sign: the opening is minus as well; review 4)
-  if (sure && (c1 = chain(1)) && c1.n >= 2 && has(meta.opening) && c1.o !== meta.opening && rows.some(r => r.balance < 0)) meta.opening = c1.o;
-  if (sure && !c1 && (od = chain(-1)) && od.n >= 2){
+  let odMaybe = 0;
+  if (sure && !chain(1) && (od = chain(-1)) && od.n >= 2){
     rows.forEach(r => { if (has(r.balance)) r.balance = -r.balance; });
     if (has(meta.opening)) meta.opening = od.o;
     const lb = rows.filter(r => has(r.balance)).pop();
@@ -61,7 +59,7 @@ function checkBalances(rows, meta){
   // a line that does not follow the running balance is held, unless a person checked exactly this amount against the
   // bank's copy (r.amtOk, next-bank-amount-checked: its date, withdrawal and deposit as confirmed; any change drops it):
   // then it is let through and counted apart (okRows), and never makes another line pass (carry, below)
-  let okRows = 0, carry = meta.opening, asked = 0;
+  let okRows = 0, carry = meta.opening;
   const hold = r => {
     const a = r.amtOk;
     if (a && a.date === r.date && +a.debit === +r.debit && +a.credit === +r.credit){ r.balOk = null; okRows++; return; }   // (bankAmtOkValid)
@@ -81,10 +79,7 @@ function checkBalances(rows, meta){
     // a line read with its date and balance but no amount that could be worked out (parseByLines): held for a person
     if (r.noAmt && !r.debit && !r.credit){ hold(r); continue; }
     // lines printed without their balance whose sides could not be worked out (parseByLines: unsure): held, never guessed
-    if (r.unsure){ const b0 = bad; hold(r); if (r.sideAsk && bad > b0) asked++; continue; }
-    // the first line, whose side nothing states and nothing before it can check (parseByLines, rowsFromCells: sideAsk): held with
-    // that question, never a guess left silent (review 4)
-    if (!i && !has(carry) && r.sideAsk && !r.dirSure && (r.debit || r.credit)){ const b0 = bad; hold(r); if (bad > b0) asked++; continue; }
+    if (r.unsure){ hold(r); continue; }
     // a line Claude read without its balance is held, never left unchecked (next-bank-none-left)
     if (!has(r.balance)){ if (r.needBal) hold(r); continue; }
     // after a line Claude read without its balance: never "nothing known, so it fits", never turned round to fit that
@@ -93,10 +88,6 @@ function checkBalances(rows, meta){
     if (!has(prev)){ if (after) hold(r); else { r.balOk = true; known++; } continue; }
     known++;
     if (fits(prev, r, r.balance)){ r.balOk = true; delete r.amtOk; continue; }
-    // a line whose side the file states, its balance printed without a sign (balPlain), that follows the balance before
-    // it only as minus: an overdraft, followed line by line (one that crosses zero fits neither sign for the whole
-    // statement: review 4); never once the opening or closing is printed with Cr
-    if (r.dirSure && r.balPlain && !od && !meta.crPrinted && r.balance > 0 && fits(prev, r, -r.balance)){ r.balance = -r.balance; r.balOk = true; delete r.amtOk; continue; }
     if (after || r.amtOk){ hold(r); continue; }
     // (never a line already in Tally: it is held, never changed silently)
     if (!r.dirSure && r.state !== "sent" && r.state !== "intally" && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; delete r.amtOk; continue; }
@@ -129,7 +120,7 @@ function checkBalances(rows, meta){
   if (meta.closing === undefined && rows.length && rows[rows.length - 1].balance !== null) meta.closing = rows[rows.length - 1].balance;
   const totDr = r2(rows.reduce((a, r) => a + r.debit, 0)), totCr = r2(rows.reduce((a, r) => a + r.credit, 0));
   const summaryOk = meta.opening !== undefined && meta.closing !== undefined ? Math.abs(r2(meta.opening - totDr + totCr) - meta.closing) <= 0.011 : null;
-  return {bad, fixed, known, totDr, totCr, summaryOk, od: !!od, odMaybe, gaps, okRows, asked};
+  return {bad, fixed, known, totDr, totCr, summaryOk, od: !!od, odMaybe, gaps, okRows};
 }
 
 // A statement's figures again from its lines (after a repair adds or corrects lines, and once on opening a statement

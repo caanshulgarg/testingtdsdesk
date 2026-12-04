@@ -34,6 +34,8 @@ function spliceMissing(rows, found, accId, keys, opening){
 // Claude reads the pages as images and lists the transactions. Used when asked, or when nothing else could read the file.
 // breakRows, pagesToFix, claudeStatement: src/js/96-bank-overlap.js (the Bank screen's own file; every caller loads it first)
 async function readStatement(file, progress, force, opts){
+  // (the heading-free reader is in the Bank screen's own file: src/js/96-bank-overlap.js)
+  if (typeof parseByLines !== "function") await bankOv();
   const diag = {file: file.name, size: file.size, tried: []};
   // the pages left unread (statementImages: over 60 pages; pdfTextPages: over 400), for the reader chosen
   file.cut = null;
