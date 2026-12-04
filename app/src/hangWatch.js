@@ -49,21 +49,22 @@ export const invokerOf = (s) => { if (!s || /script$/.test(String(s.invokerType 
 // scripts (how many the browser listed), and cause: "pause" (most of the frame a synchronous wait inside a script),
 // "unlisted" (most of it in no script the browser names: an extension's script, or the browser's own work), else
 // "script" or "render". Numbers and fixed words only
-// review of 2c14ce5cf (low 5): `less`, a dialog's time inside the frame (it counts in the script's time and its pause), taken off
-export function frameTags(list, less = 0) {
+// review of 2c14ce5cf (low 5) and of 9cdb9ce10 (low 7): `dlg`, the page's own dialogs ([start, end] each). A dialog is
+// not in a script's pauseDuration (Chromium), but its time is in the script's and the frame's: each script's time and the
+// frame's are taken without the part a dialog covers; pause is the browser's own figure, as it is
+const over = (dlg, a, b) => [].concat(dlg || []).reduce((n, d) => n + (d ? Math.max(0, Math.min(b, Number(d[1]) || 0) - Math.max(a, Number(d[0]) || 0)) : 0), 0);
+export function frameTags(list, dlg = []) {
   let render = 0, style = 0, script = 0, all = 0, top = null, topOwn = 0, pause = 0, layout = 0, n = 0;
   [].concat(list || []).forEach((e) => {
     if (!e) return;
-    const end = (Number(e.startTime) || 0) + (Number(e.duration) || 0); all += Number(e.duration) || 0;
+    const st = Number(e.startTime) || 0, end = st + (Number(e.duration) || 0); all += Math.max(0, (Number(e.duration) || 0) - over(dlg, st, end));
     let inRender = 0;
-    [].concat(e.scripts || []).forEach((x) => { if (!x) return; n++; const d = Number(x.duration) || 0; script += d; pause += Number(x.pauseDuration) || 0; layout += Number(x.forcedStyleAndLayoutDuration) || 0;
-      // review of 942e79edb (lows 5, 9 and 10): a dialog's time (its script's pause, at most `less`) is not that script's work
-      const own = d - (less > 0 ? Math.min(less, Number(x.pauseDuration) || 0) : 0);
-      if (e.renderStart > 0 && x.startTime >= e.renderStart) inRender += d; if (!top || own > topOwn) { top = x; topOwn = own; } });
-    if (e.renderStart > 0) render += Math.max(0, end - e.renderStart - inRender);
+    [].concat(e.scripts || []).forEach((x) => { if (!x) return; n++; const d = Number(x.duration) || 0, xs = Number(x.startTime) || 0, own = Math.max(0, d - over(dlg, xs, xs + d));
+      script += own; pause += Number(x.pauseDuration) || 0; layout += Number(x.forcedStyleAndLayoutDuration) || 0;
+      if (e.renderStart > 0 && x.startTime >= e.renderStart) inRender += own; if (!top || own > topOwn) { top = x; topOwn = own; } });
+    if (e.renderStart > 0) render += Math.max(0, end - e.renderStart - inRender - over(dlg, e.renderStart, end));
     if (e.styleAndLayoutStart > 0) style += Math.max(0, end - e.styleAndLayoutStart);
   });
-  if (less > 0) { all = Math.max(0, all - less); script = Math.max(0, script - less); pause = Math.max(0, pause - less); }
   const other = Math.max(0, all - script - render), most = (v) => all > 0 && v * 2 >= all;
   const t = { render_ms: String(Math.round(render)), style_ms: String(Math.round(style)), script_ms: String(Math.round(script)), other_ms: String(Math.round(other)),
     pause_ms: String(Math.round(pause)), layout_ms: String(Math.round(layout)), scripts: String(Math.min(n, 999)),
@@ -202,7 +203,7 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
       if (e.duration > 150) { lf.push({ t: e.startTime, end: e.startTime + e.duration, scripts: [].concat(e.scripts || []), e }); while (lf.length > 30) lf.shift(); }
       const dl = e.duration > LONG_MS ? dialogMs(e.startTime, e.startTime + e.duration) : 0;
       if (e.duration - dl > LONG_MS && seenSince(e.startTime)) {
-        lastFrame = Date.now(); const t = Object.assign(frameTags([e], dl), foreignOf(document)), own = ownIn(e, window.FinComNav && window.FinComNav.runs);
+        lastFrame = Date.now(); const t = Object.assign(frameTags([e], dialogs.slice()), foreignOf(document)), own = ownIn(e, window.FinComNav && window.FinComNav.runs);
         if (own) t.own_ms = own;
         send("frame", e.duration - dl, e.scripts, t);
       } else if (e.duration > LONG_MS && dl) lastFrame = Date.now();
@@ -227,7 +228,7 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
       const dl = dialogMs(from, now);
       if (timersHeld({ frames: n, seen: seenSince(from), focused: focusedSince(from) }) || gap - dl <= LATE_MS) return;
       // review low 7: what is on the page that the app did not put there, as in a frame's report
-      send("heartbeat", gap - dl, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es, dl) : {}, foreignOf(document)));
+      send("heartbeat", gap - dl, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es, dialogs.slice()) : {}, foreignOf(document)));
     }, 300);
   }, 1000);
   // (during) the worker

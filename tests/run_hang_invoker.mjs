@@ -66,8 +66,8 @@ ok(typeof framesOf === "function" && !/Alpha/.test(JSON.stringify(framesOf(leak)
 const fine2 = [{ sourceURL: "https://staging.fincom.live/review/assets/index-DZTJppTC.js", duration: 2100, invoker: "DIV.onclick", invokerType: "event-listener" }];
 ok(scriptTag && scriptTag(fine2) === "index-DZTJppTC.js:DIV.onclick", "a browser's code name kept (" + (scriptTag && scriptTag(fine2)) + ")");
 
-console.log("6. (review of 2c14ce5cf, low 5) a dialog's time inside the frame taken off its figures");
-const dlg = frameTags([{ startTime: 0, duration: 3300, scripts: [{ startTime: 0, duration: 3290, pauseDuration: 800 }] }], 800);
+console.log("6. (review of 2c14ce5cf, low 5; of 9cdb9ce10, low 7) a dialog's time inside the frame taken off its figures (a dialog is not in pauseDuration in Chromium)");
+const dlg = frameTags([{ startTime: 0, duration: 3300, scripts: [{ startTime: 0, duration: 3290, pauseDuration: 0 }] }], [[100, 900]]);
 ok(dlg.script_ms === "2490" && dlg.pause_ms === "0" && dlg.cause === "script", "an 800 ms confirm() in a 3.3 s frame: script 2,490, pause 0, cause script (" + JSON.stringify(dlg) + ")");
 
 console.log("7. (review of 942e79edb, lows 3 and 4) the invoker's member from a fixed list; the function name filtered as the scrubber does");
@@ -85,8 +85,14 @@ ok(scriptTag(code) === "index-DZTJppTC.js:clientRow" && JSON.stringify(framesOf(
 
 console.log("8. (review of 942e79edb, lows 5 and 9) top_ms without the dialog's time when the dialog lies in that script");
 ok(dlg.top_ms === "2490", "an 800 ms confirm() in the longest script: top_ms 2,490 (" + dlg.top_ms + ")");
-const two = frameTags([{ startTime: 0, duration: 4500, scripts: [{ startTime: 0, duration: 2350, pauseDuration: 2300, sourceCharPosition: 111 }, { startTime: 2350, duration: 2100, sourceCharPosition: 222 }] }], 2300);
+const two = frameTags([{ startTime: 0, duration: 4500, scripts: [{ startTime: 0, duration: 2350, pauseDuration: 0, sourceCharPosition: 111 }, { startTime: 2350, duration: 2100, sourceCharPosition: 222 }] }], [[40, 2340]]);
 ok(two.top_ms === "2100" && two.pos === "222", "a dialog in one script and long work in another: the long work is the top script (" + JSON.stringify(two) + ")");
+
+console.log("9. (review of 9cdb9ce10, low 7) a dialog in one script does not turn an outside wait in another into cause=script");
+const mix = frameTags([{ startTime: 0, duration: 3000, scripts: [{ startTime: 0, duration: 1300, pauseDuration: 1200, sourceCharPosition: 11 }, { startTime: 1300, duration: 1600, pauseDuration: 0, sourceCharPosition: 22 }] }], [[1400, 2100]]);
+ok(mix.cause === "pause" && mix.pause_ms === "1200" && mix.script_ms === "2200" && mix.top_ms === "1300" && mix.pos === "11", "a 1.2 s outside wait and a 0.7 s confirm(): pause 1,200, cause pause, top the waiting script (" + JSON.stringify(mix) + ")");
+const far = frameTags([{ startTime: 0, duration: 2600, scripts: [{ startTime: 0, duration: 2500, pauseDuration: 0, sourceCharPosition: 33 }] }], [[5000, 7000]]);
+ok(far.top_ms === "2500" && far.script_ms === "2500", "a dialog outside the frame changes nothing (" + JSON.stringify(far) + ")");
 
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);
