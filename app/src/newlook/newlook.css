@@ -234,6 +234,10 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
      ten letters of it */
   html.nl #app table.bk-table:not(.cards) td.lg .nl-hint b { min-width: 9.5ch; }
   html.nl #app table.bk-table:not(.cards) td.lg .nl-hint b + .nl-k { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* (fifth review M1, M2) still short of room (nlPlace.js .nl-short): the name only, then Create; the words stay in the hint's
+     title and aria-label */
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint.nl-short .nl-k { display: none; }
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint.nl-short b { min-width: 0; }
 
   /* Group by party (third review: at 1,000 to 1,100 px its ledger boxes and Apply ran off the box's right, the classic
      table's 1,060 px floor): as wide as its box down to 720 px, the party taking what is left (the entries' count narrower) */

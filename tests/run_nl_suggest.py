@@ -38,7 +38,8 @@ ledger box with its suggestion, its ✓ and the "New" tag went out of view, reac
      room (the line's details open too); the compact sort arrows seen; a drag on a compact column drawn as a fresh page;
      a press that never became a click chains no Undo; the classic bar says 'matching' with a column filter; Undo of
      Confirm puts splits and the TDS ledger back exactly.
-TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647). NLS_ONLY=4 runs section 8 alone, NLS_ONLY=5 section 9, NLS_ONLY=6 section 10."""
+TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647). NLS_ONLY=4 runs section 8 alone, NLS_ONLY=5 section 9, NLS_ONLY=6 section 10,
+NLS_ONLY=main all but those two."""
 import os, re, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
@@ -807,8 +808,9 @@ with sync_playwright() as p:
     check_review2(br)
     check_review3(br)
     check_review4(br)
-    check_review5(br)
-    check_review6(br)
+    if os.environ.get("NLS_ONLY") != "main":   # (a loaded machine: NLS_ONLY=main, then =5 and =6, each under 10 minutes)
+        check_review5(br)
+        check_review6(br)
     # the classic look as before: with widths kept the table is as wide as they add up (sideways scroll in its box)
     c2, p2 = start(br, 1366, 768, False, colw={"pick": 30, "date": 114, "narr": 600, "wd": 100, "dep": 100, "bal": 104, "st": 102, "led": 200, "vt": 92, "ac": 104})
     wr = p2.evaluate(WRAP)
