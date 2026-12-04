@@ -387,9 +387,12 @@ function RestoreMenu() {
 function MoreMenu({ tc }) {
   const b = B();
   trashOf(b);
+  const shut = (ev) => { const d = ev.currentTarget.closest("details"); if (d) d.open = false; };
   const M = ({ act, title, children, danger }) => <button className={danger ? "danger" : undefined} onClick={() => bankAct(act)}>{title}{children && <small>{children}</small>}</button>;
   return (
     <details className="bk-menu"><summary className="btn small">More</summary><div className="bk-menu-list">
+      {newLook() && <><button data-bank-save="" onClick={(ev) => { shut(ev); saveNow(); }}>Save now<small>The statement's changes are also kept by themselves</small></button>
+        <button data-bank-settings="" onClick={(ev) => { shut(ev); bankAct("bankSettings"); }}>Bank settings</button></>}
       {live() ? <>
         <M act="reconRun" title="Reconcile with Tally">Every statement line against the bank ledger in Tally: what to post, what to delete</M>
         <M act="bankBalCheck" title="Check the balance with Tally">Tally’s bank balance against the statement’s closing</M>
@@ -533,14 +536,16 @@ export function BankPage() {
           <div className="bsp-oc"><dt>Closing</dt><dd>{st.closing !== undefined ? money(st.closing) : "—"}</dd></div>
         </dl>
         <div className="bk-actions">
-          <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>
+          {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Save and Settings under More, no Rules button (the
+              Rules tab is above), Post the one button */}
+          {!newLook() && <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>}
           {/* final review of the column filters: a filter on (smartOn, the column funnels), Post and Create Tally file take
               only the ready lines shown now; none shown: the button is off and says so; no filter: as before */}
           {canPostTally(CO()) ? <button className="btn small primary" data-bank-post="" data-post-shown={fOn ? pv.length : undefined} disabled={!tc.post || noLed || (fOn && !pv.length)} title={noLed ? whyLed : undefined}
             onClick={() => (fOn ? postBankToTally(pv.map((r) => r.id)) : bankAct("bankPost"))}>{!fOn ? "Post to Tally (" + tc.post + ")" : pv.length ? "Post " + pv.length + " shown to Tally" : "No Ready line shown: clear filters to post all " + tc.post}</button>
             : <button className="btn small primary" data-bank-post="" data-post-shown={fOn ? pv.length : undefined} disabled={!tc.post || noLed || (fOn && !pv.length)} title={noLed ? whyLed : undefined}
               onClick={() => (fOn ? exportBankXml(pv.map((r) => r.id)) : bankAct("bankXml"))}>{!fOn ? "Create Tally file (" + tc.post + ")" : pv.length ? "Create Tally file of " + pv.length + " shown" : "No Ready line shown: clear filters to export all " + tc.post}</button>}
-          <button className="btn small" data-bank-rules="" aria-pressed={tab === "rules"} onClick={() => bankTabGo("rules")}>Rules</button><button className="btn small" onClick={() => bankAct("bankSettings")}>Settings</button><MoreMenu tc={tc} /></div>
+          {!newLook() && <><button className="btn small" data-bank-rules="" aria-pressed={tab === "rules"} onClick={() => bankTabGo("rules")}>Rules</button><button className="btn small" onClick={() => bankAct("bankSettings")}>Settings</button></>}<MoreMenu tc={tc} /></div>
       </div>
       {/* what needs saying about the statement, between its header and the row of tabs and filters (spacious.css orders the
           page: header, these, the tabs and filters in one row, then the lines) */}
@@ -627,12 +632,14 @@ export function BankBar() {
       {tc.gone > 0 && !noLed && <span className="bk-stat" data-bank-gone=""><b>{tc.gone}</b> no longer in Tally <button className="linkbtn" onClick={() => bankRepostGone()}>post them again</button></span>}
       {noLed && <span className="bk-stat bad" data-bank-noledger="">{whyLed + " "}<button className="linkbtn" onClick={chooseLed}>{/guessed/.test(whyLed) ? "Confirm the ledger" : "Choose the ledger"}</button></span>}</>;
     right = <>
-      {tc.suggested > 0 && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>Confirm all suggestions ({tc.suggested})</button>}
+      {tc.suggested > 0 && !newLook() && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>Confirm all suggestions ({tc.suggested})</button>}
       {canPostTally(CO()) && postThroughWords(CO()) && <span className="note" data-post-through="">{postThroughWords(CO())}</span>}
       {/* Post to Tally / Create Tally file: in the page's header line (spacious layout, 01-Nov-2026) */}
     </>;
   }
   const u = !nsel && b.undo;
+  // the new look: Confirm all suggestions is beside the tabs (SmartBar.jsx); a bar with nothing to say is not drawn
+  if (newLook() && !nsel && !u && !(tc.filed > 0 || tc.gone > 0 || noLed || (canPostTally(CO()) && postThroughWords(CO())))) return null;
   const said = u && (u.what === "set" || u.what === "bulk"
     ? <>{u.label} → <b>{u.ledger}</b>{u.others ? " · also " + entries(u.others) + " of this party" : ""}{u.ruleKeys && u.ruleKeys.length ? " · remembered" : ""}</>
     : u.what === "clear" && u.n > 1 ? "All decisions cleared" : entries(u.n) + " " + ({ accept: "confirmed", ignore: "ignored", restore: "restored", clear: "cleared", unready: "moved back to review", vtype: "given a voucher type", narr: "given a narration", split: "split changed" }[u.what] || "changed"));

@@ -202,6 +202,42 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) { width: 100% !important; }
   html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) > thead th.pt { width: auto !important; min-width: 0 !important; }
   html.nl #app .bk-smart table.bk-table.lt.lt:not(.cards) > thead th.pt .lt-rz { display: none; }
+  /* amounts never cut ("28,00,000.…", the owner's screenshot): the money columns wide enough for crores and their mark
+     (!, ≈), the date as wide as a date; Particulars gives the room */
+  html.nl #app .bk-smart table.bk-table:not(.cards) th.dt { width: 110px; }
+  html.nl #app .bk-smart table.bk-table:not(.cards) th.n { width: 124px; }
+  html.nl #app .bk-smart table.bk-table:not(.cards) th.bal { width: 120px; }
+  html.nl #app .bk-smart table.bk-table:not(.cards) td.n { font-variant-numeric: tabular-nums; text-align: right; }
+
+  /* "too bulky" (the owner, 04-Dec-2026): the client's name is in the menu and the page's line already, not again in the
+     statement's row; the held-lines banner one line with its buttons (all of its words on hover or with focus in it);
+     the table's foot notes on one line */
+  html.nl.bk-spacious #app .bk-space .bs-head .bsp-client { display: none; }
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-check:empty { display: none; }
+  html.nl #app .bk-space .bsp-pre [data-bank-held] { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; padding: 4px 10px; font-size: 0; min-height: 0; }
+  html.nl #app .bk-space .bsp-pre [data-bank-held] > b { font-size: 13px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  html.nl #app .bk-space .bsp-pre [data-bank-held] > .row { font-size: 13px; flex: none; margin-top: 0 !important; flex-wrap: nowrap !important; }
+  html.nl #app .bk-space .bsp-pre [data-bank-held] > .row .btn { height: 24px; min-height: 0; }
+  html.nl #app .bk-space .bsp-pre [data-bank-held]:is(:hover, :focus-within) { flex-wrap: wrap; font-size: 13px; }
+  html.nl #app .bk-space .bsp-pre [data-bank-held]:is(:hover, :focus-within) > b { white-space: normal; }
+  /* "Posted entries older than 24 hours are in Transactions": on the totals' line, over its empty cells right of Balance
+     (the first cell, Date and Particulars, has no room for it) */
+  html.nl.bk-spacious #app .bk-space table.bk-table.lt.lt:not(.cards) > tfoot td.lt-count { z-index: 4 !important; overflow: visible !important; }
+  html.nl.bk-spacious #app .bk-space .bsp-foot [data-old-posted] { position: absolute; left: calc(100% + 376px); top: 50%; transform: translateY(-50%); margin: 0 !important;
+    white-space: nowrap; font-size: 12px; }
+  /* the lines' tabs, the search, the filters and Confirm all suggestions on one row; the quick chips give way */
+  html.nl.bk-spacious #app .bk-space .bs-line { flex-wrap: nowrap; }
+  html.nl.bk-spacious #app .bk-space .bs-search { width: auto; flex: 0 1 170px; min-width: 90px; }
+  html.nl.bk-spacious #app .bk-space .bs-line > .bs-chips { min-width: 0; }
+  html.nl.bk-spacious #app .bk-space .bs-bar { min-width: 0; flex: 1 1 0; }
+  html.nl #app .bk-space .bs-line [data-nl-confirm-all] { flex: none; white-space: nowrap; }
+
+  /* the Rules tab shows the rules only: not the statement's row, its banners, the lines' tabs or "Back to the statement"
+     (the Lines to review tab is the way back) */
+  html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bs-head,
+  html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bsp-pre,
+  html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bk-bar:has([data-bank-rules-back]),
+  html.nl #app:has(nav[data-nl-bank="rules"]) .sbar-band { display: none; }
 }
 
 /* ---- a phone */

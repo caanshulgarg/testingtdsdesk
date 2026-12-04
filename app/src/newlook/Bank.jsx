@@ -108,10 +108,22 @@ export default function NLBank() {
   if (!b || b.cid !== co.id) { loadBank(co.id); return <NLSkel rows={14} cols={7} what="bank statements" />; }
   if (b.loading) return <NLSkel rows={14} cols={7} what="bank statements" />;
   // Lines to review first when there is a statement open, Statements otherwise (decision D10)
+  // next-fix-nl-suggest (04-Dec-2026, the owner: "why it is showing in rules.. I can not understand"): the tab follows the
+  // page's own state. The tab picked was kept for the session (S.nlBankTab) while the lines' tab (b.filter) went back to
+  // To review elsewhere (another client or statement loaded, "← Back to the statement", a reload of the statement):
+  // "Rules" stayed underlined over the lines. Now a change of b.filter moves the tab with it: to Rules when the rules
+  // open, off Rules when they close
+  if (b._nlF !== b.filter) {
+    b._nlF = b.filter;
+    if (b.filter === "rules") { if (curStmt()) S.nlBankTab = "rules"; }
+    else if (S.nlBankTab === "rules") S.nlBankTab = curStmt() ? "lines" : "stmts";
+  }
   const rulesOn = typeof bankTab === "function" && curStmt() && bankTab() === "rules";
   let tab = S.nlBankTab || (curStmt() ? "lines" : "stmts");
   if (tab === "lines" && rulesOn) tab = "rules";
   if (tab === "rules" && !curStmt()) tab = "stmts";
+  // never "Rules" over anything but the rules
+  if (tab === "rules" && !rulesOn) tab = "lines";
   const pick = (k) => () => {
     S.nlBankTab = k;
     if (k === "rules" && curStmt()) return bankTabGo("rules");

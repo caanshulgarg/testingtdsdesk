@@ -15,7 +15,15 @@ ledger box with its suggestion, its ✓ and the "New" tag went out of view, reac
      line's voucher type and its Split, Rule and ✕ (each wholly inside its cell);
   3. the same on Ready to post, Posted and Set aside (their actions: Post / Split / Rule / Undo, Restore);
   4. the classic look is unchanged: with widths kept, its table is as wide as the widths added up (it scrolls sideways
-     inside its box, as before), and with none it fits its box.
+     inside its box, as before), and with none it fits its box;
+  5. the owner's second screenshot (04-Dec-2026, "why it is showing in rules.. I can not understand.. it is all confusing..
+     too bulky also"): (a) the Rules tab shows the rules only (not the statement's row, its banners, the lines' tabs or
+     the lines), and the tab underlined always matches what is shown: the rules closed elsewhere (another statement or
+     client loaded, the lines' tab set again) puts the tab back on Lines to review; (b) Lines to review slimmer in the new
+     look, every function kept: at 1440x900 at least 15 lines in view, no bar at the foot with nothing ticked, Confirm
+     all suggestions on the row of the lines' tabs and filters (and it works), no Rules button beside the Rules tab, Save
+     and Settings under More, the client's name not repeated, the held-lines banner one line, the foot notes on one line;
+     (c) amounts never cut ("28,00,000.…"); the classic look keeps its buttons and its bar.
 TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647)."""
 import os, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -127,6 +135,92 @@ def check_tabs(pg, tag):
         got = set(x[0].split(" ", 1)[1] for x in acts)
         ok(all(w in got for w in want) and not bad(acts[:24]), "%s, %s: the actions %s wholly in view (%s)" % (tag, k, sorted(got), bad(acts[:24])[:3]))
 
+# 5. the owner's second screenshot: held lines, an amount read from the balance, crores, 60 lines, two statements, rules
+SETUP2 = SETUP.replace("Array.from({length: 36}", "Array.from({length: 60}").replace("render(); }", """S.bank.rows[4].balOk = false; S.bank.rows[9].balOk = false; S.bank.rows[2].repaired = true;
+  S.bank.rows[3].debit = 2800000; S.bank.rows[5].credit = 50000000; S.bank.rows[5].debit = 0;
+  S.bank.stmts.push({id: "s0", acctId: "a1", bank: "DEMO BANK", acct: "0001", from: "2026-09-01", to: "2026-09-30", opening: 1, closing: 500000});
+  S.bank.rules = Array.from({length: 5}, (_, i) => ({id: "ru" + i, name: "Made-up rule " + i, text: "DEMO" + i, ledger: "Office Rent"}));
+  render(); }""")
+SLIM = r"""() => { const W = """ + WHERE + """; const w = document.querySelector('#app .bk-tablewrap'), head = document.querySelector('#app .bs-head');
+  const vis = (e) => !!e && W(e) !== 'hidden' && W(e) !== 'none';
+  let rows = 0, cut = [];
+  if (w) { const th = w.querySelector('thead th'), tf = w.querySelector('tfoot td'), wr = w.getBoundingClientRect();
+    const top = th ? th.getBoundingClientRect().bottom : wr.top, bot = Math.min(innerHeight, wr.bottom, tf ? tf.getBoundingClientRect().top : innerHeight);
+    rows = [...w.querySelectorAll('tbody tr[data-rid]')].filter((tr) => { const r = tr.getBoundingClientRect(); return r.top >= top - 1 && r.bottom <= bot + 1; }).length;
+    cut = [...w.querySelectorAll('tbody tr[data-rid] td.n, tfoot td.n')].filter((td) => td.scrollWidth > td.clientWidth + 1).map((td) => td.textContent).slice(0, 4); }
+  const ca = document.querySelector('[data-nl-confirm-all]'), held = document.querySelector('#app [data-bank-held]'), go = document.querySelector('#app [data-old-posted-go]'), cnt = document.querySelector('#app [data-bank-totals] > b');
+  const top = (e) => { if (!e) return false; const r = e.getBoundingClientRect(), a = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!(a && (a === e || e.contains(a))); };
+  return {rows, cut, sw: w && w.scrollWidth, cw: w && w.clientWidth, table: vis(w), bar: vis(document.querySelector('.bs-bankbar')),
+    confirm: ca ? [W(ca), !!ca.closest('.bs-line'), ca.textContent] : null, footConfirm: [...document.querySelectorAll('.bs-bankbar button')].some((x) => /Confirm all/.test(x.textContent)),
+    rulesBtn: vis(head && head.querySelector('[data-bank-rules]')), saveBtn: vis(head && head.querySelector('.bk-actions > [data-bank-save]')),
+    settingsBtn: !!head && [...head.querySelectorAll('.bk-actions > button')].some((x) => x.textContent === 'Settings' && vis(x)),
+    menu: !!head && !!head.querySelector('.bk-menu-list [data-bank-save]') && !!head.querySelector('.bk-menu-list [data-bank-settings]'),
+    client: vis(head && head.querySelector('[data-bank-client]')), held: held ? Math.round(held.getBoundingClientRect().height) : null, heldBtns: held ? [...held.querySelectorAll('button')].map((x) => W(x)) : [],
+    foot: go && cnt ? [top(go), Math.abs((go.getBoundingClientRect().top + go.getBoundingClientRect().bottom) / 2 - (cnt.getBoundingClientRect().top + cnt.getBoundingClientRect().bottom) / 2) < 5] : null,
+    tab: [...document.querySelectorAll('[data-nl-banktab][aria-current=page]')].map((e) => e.dataset.nlBanktab), filter: B().filter,
+    rules: vis([...document.querySelectorAll('#app section.pane h2')].find((h) => h.textContent === 'Rules')), stHead: vis(head), stTabs: vis(document.querySelector('#app .sbar-band')), back: vis(document.querySelector('[data-bank-rules-back]'))}; }"""
+
+def check_slim(br):
+    E = None
+    for (w, h) in ((1440, 900), (1500, 940), (1366, 768)):
+        ctx = br.new_context(viewport={"width": w, "height": h}, device_scale_factor=1)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2200); pg.evaluate(OPEN); pg.wait_for_timeout(600)
+        pg.evaluate("() => window.FCNewLook.set(true)"); pg.wait_for_timeout(500)
+        pg.evaluate(SETUP2); pg.wait_for_timeout(1200)
+        E = pg.evaluate; t = "new look %dx%d, Lines to review" % (w, h)
+        d = E(SLIM)
+        if w == 1440: ok(d["rows"] >= 15, "%s: at least 15 lines in view (%d)" % (t, d["rows"]))
+        else: print("  info %s: %d lines in view" % (t, d["rows"]))
+        ok(d["sw"] <= d["cw"] + 1, "%s: no sideways scroll (%s of %s)" % (t, d["sw"], d["cw"]))
+        ok(not d["cut"], "%s: no amount cut (%s)" % (t, d["cut"]))
+        ok(not d["bar"] and not d["footConfirm"], "%s: no bar at the foot with nothing ticked (%s)" % (t, d["bar"]))
+        ok(d["confirm"] and d["confirm"][0] == "in" and d["confirm"][1] and "Confirm all suggestions (" in d["confirm"][2], "%s: Confirm all suggestions on the row of the tabs and filters, in view (%s)" % (t, d["confirm"]))
+        ok(not d["rulesBtn"] and not d["saveBtn"] and not d["settingsBtn"] and d["menu"], "%s: no Rules button (the tab is above), Save and Settings under More (%s)" % (t, [d["rulesBtn"], d["saveBtn"], d["settingsBtn"], d["menu"]]))
+        ok(not d["client"], "%s: the client's name not repeated in the statement's row" % t)
+        ok(d["held"] is not None and d["held"] <= 40 and d["heldBtns"] and all(x == "in" for x in d["heldBtns"]), "%s: the held-lines banner one line with its buttons (%s px, %s)" % (t, d["held"], d["heldBtns"]))
+        ok(d["foot"] and all(d["foot"]), "%s: the foot notes on one line, Transactions in reach (%s)" % (t, d["foot"]))
+        if w == 1500: shot(pg, "slim-lines-1500")
+        if w == 1440:
+            # a press of More shows Save now and Bank settings; Bank settings opens them
+            pg.click("#app .bs-head .bk-menu > summary"); pg.wait_for_timeout(200)
+            there = pg.locator("#app .bk-menu-list [data-bank-settings]").is_visible()
+            ok(there, "%s: More: Bank settings" % t)
+            if there:
+                pg.click("#app .bk-menu-list [data-bank-settings]"); pg.wait_for_timeout(400)
+                ok(E("() => !!B().showSettings"), "%s: Bank settings opens the settings" % t)
+            E("() => { B().showSettings = false; document.querySelectorAll('#app details[open]').forEach((d) => { d.open = false; }); render(); }"); pg.wait_for_timeout(300)
+            n0 = E("() => B().rows.filter((r) => r.state === 'suggested').length")
+            if pg.locator("[data-nl-confirm-all]").count(): pg.click("[data-nl-confirm-all]"); pg.wait_for_timeout(500)
+            ok(n0 > 0 and E("() => B().rows.filter((r) => r.state === 'suggested').length") == 0, "%s: Confirm all suggestions confirms them (%d)" % (t, n0))
+        if w == 1500:
+            pg.click('[data-nl-banktab="rules"]'); pg.wait_for_timeout(600)
+            d = E(SLIM)
+            ok(d["tab"] == ["rules"] and d["rules"] and not d["table"] and not d["stHead"] and not d["stTabs"] and not d["back"] and not d["bar"],
+               "Rules tab: the rules only, no statement row, lines' tabs, lines or Back (%s)" % {k: d[k] for k in ("tab", "rules", "table", "stHead", "stTabs", "back", "bar")})
+            shot(pg, "slim-rules-1500")
+            # the rules closed elsewhere (the lines' tab set again, as another statement or "Back" does)
+            E("() => { bankTabGo('review'); }"); pg.wait_for_timeout(500)
+            d = E(SLIM)
+            ok(d["tab"] == ["lines"] and d["table"] and not d["rules"], "the rules closed elsewhere: the tab is Lines to review over the lines (%s, table %s)" % (d["tab"], d["table"]))
+            # Rules, then another client's statement loaded (a fresh bank state): Lines to review over its lines
+            pg.click('[data-nl-banktab="rules"]'); pg.wait_for_timeout(500)
+            E(SETUP2); pg.wait_for_timeout(900)
+            d = E(SLIM)
+            ok(d["tab"] == ["lines"] and d["table"] and not d["rules"], "Rules, then another client's statement: Lines to review over the lines (%s, filter %s)" % (d["tab"], d["filter"]))
+            # Rules, then back through the tabs: Lines to review, and Rules again
+            pg.click('[data-nl-banktab="rules"]'); pg.wait_for_timeout(400); pg.click('[data-nl-banktab="lines"]'); pg.wait_for_timeout(400)
+            d = E(SLIM); ok(d["tab"] == ["lines"] and d["table"] and d["filter"] == "review", "the tabs: Rules then Lines to review (%s, %s)" % (d["tab"], d["filter"]))
+        ctx.close()
+    # the classic look keeps its buttons and its bar
+    ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1); pg = ctx.new_page()
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2200); pg.evaluate(OPEN); pg.wait_for_timeout(600)
+    pg.evaluate("() => window.FCNewLook.set(false)"); pg.wait_for_timeout(500); pg.evaluate(SETUP2); pg.wait_for_timeout(1200)
+    d = pg.evaluate(SLIM)
+    ok(d["rulesBtn"] and d["saveBtn"] and d["settingsBtn"] and d["client"] and d["bar"] and d["footConfirm"] and not d["confirm"],
+       "classic look: Rules, Save, Settings, the client's name and the bar with Confirm all suggestions as before (%s)" % [d[k] for k in ("rulesBtn", "saveBtn", "settingsBtn", "client", "bar", "footConfirm", "confirm")])
+    shot(pg, "slim-classic-1440"); ctx.close()
+
 def shot(pg, name):
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, name + ".png"))
 
@@ -156,6 +250,7 @@ with sync_playwright() as p:
             check_review(pg, "new look %d, widths kept from the classic look at %d" % (w, cw)); shot(pg, "new-%d-kept%d" % (w, cw))
             check_tabs(pg, "new look %d, widths from %d" % (w, cw))
             ctx.close()
+    check_slim(br)
     # the classic look as before: with widths kept the table is as wide as they add up (sideways scroll in its box)
     c2, p2 = start(br, 1366, 768, False, colw={"pick": 30, "date": 114, "narr": 600, "wd": 100, "dep": 100, "bal": 104, "st": 102, "led": 200, "vt": 92, "ac": 104})
     wr = p2.evaluate(WRAP)

@@ -5,6 +5,7 @@ import "../../../../src/js/99-screen-parts.js";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import LedgerBox from "../LedgerBox.jsx";
 import { Density, ActiveChips } from "./Spacious.jsx";
+import { newLook } from "../../newlook/flag.js";
 import { CHIPS, chipCounts, chipsOn, toggleChip, setF, setRange, setSugOnly, clearAll, smartOn, selectAll, ruleStart, rulePreviewNow, ruleSave, KEYS_HELP, headChips, headClear } from "./smart.js";
 
 const DIRS = [["", "All"], ["out", "Out"], ["in", "In"]];
@@ -72,10 +73,17 @@ export default function SmartBar({ rows, base, grouped }) {
       <span className="bs-count" data-f-count="" title={"Out " + money(out) + " · in " + money(inn)}><b>{rows.length}</b> of {b.rows.filter((r) => !bankOld(r)).length}<span className="bsp-sum"> · out {money(out)} · in {money(inn)}</span></span>
       {filtered && <button className="linkbtn" data-f-clear="" onClick={clearAll}>Clear filters</button>}
       {filtered && !b.ruleForm && <button className="linkbtn" data-f-rule="" title="Make a rule from this filter: lines containing these words go to one ledger, now and in future statements" onClick={ruleStart}>Rule from filter</button>}
+      {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Confirm all suggestions here, beside the tabs, not in a
+          bar of its own at the foot */}
+      {newLook() && <ConfirmAll />}
       <Density />
     </div>
     {b.ruleForm && <RuleForm form={b.ruleForm} />}
   </div>;
+}
+function ConfirmAll() {
+  const n = tabCounts(bankRangeRows()).suggested;
+  return n > 0 ? <button type="button" className="btn small" data-nl-confirm-all="" onClick={() => bankAct("bankAcceptAll")}>Confirm all suggestions ({n})</button> : null;
 }
 // "Group by party" lives on To review only, as before
 function tabOk() { return bankTab() === "review"; }
