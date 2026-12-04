@@ -118,6 +118,8 @@ async function openStatement(sid, quiet){
   if (typeof bankHealOpen === "function") bankHealOpen().catch(() => {});
   // (review 3, M3) a posting of FinCom's cloud that finished while this statement was not open: marked now
   if (typeof postReconcile === "function" && B() === b) try { postReconcile(b.cid); } catch (e){}
+  // (review 4) lines still queued: the client's postings read again once from FinCom's cloud (never Tally); marked after
+  if (B() === b && b.rows.some(r => r.postQueued) && typeof CloudJobs === "object" && typeof TCloud === "object" && TCloud.on()) CloudJobs.load(true);
 }
 function curStmt(){ const b = B(); return b && b.stmts.find(s => s.id === b.cur); }
 // Self-heal (owner, 26-Oct-2026): this browser lost a client's statements (Safari clearing its storage, a cleared site)

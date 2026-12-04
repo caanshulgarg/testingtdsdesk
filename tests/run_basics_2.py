@@ -61,6 +61,24 @@ The third review of 04-Dec-2026 (sections 22-27), in plain words:
   - The company picked in the press's question is the one used: never asked again by the old popup.
   - The Post page posts exact bills on the press, no popup; Preview all (and each bill's Preview) shows them first.
   - Bills with no ledger list: FinCom's cloud copy loaded once first (never Tally), only then refused.
+The fourth review (sections 28-31) and the rule as it now stands, precisely:
+  - FinCom confirms a bank ledger by itself ("auto") only when the statement prints its number in full and unmasked (6
+    digits or more), that number is the account's own (equal with leading zeros dropped, or a part of it of 6 digits or
+    more, or it with a prefix) and no other account of the client fits it, and exactly one ledger under the bank groups
+    carries that number (leading zeros dropped). A masked, short or missing number is never confirmed by FinCom: at most a
+    labelled suggestion (a statement a person tied to the account may use the account's own stored number).
+  - A confirmed ledger is used ("ready") only when nothing contradicts it: its own full number against the account's
+    number (always, whoever tied the statement) and against the statement's digits (full, or the start and end a masked or
+    short one shows). A contradiction is asked; a person picking that ledger again for that statement is their say.
+  - Section 28 checks this over every combination of made-up accounts, statement numbers, ledgers and choices: never ready
+    or exact against a contradicting number, exact only with one account and one ledger fitting, the same answer twice,
+    and the inputs never changed.
+  - A posting the Tally computer took and holds "Waiting for Tally" ends as queued like one still waiting; any progress
+    starts the clock again. The statement's number is kept on an account only when it fits what the account shows (never
+    its last 4 digits changed); "this account in spite of its number" stays on the statement; Bank settings shows the
+    number kept, with Correct and Clear. A posting that ended queued shows its real result later: what Tally took posted,
+    what it refused back (a bank line Ready, a bill Approved, + New's voucher with Post on) with Tally's words; while queued
+    nothing is sent twice.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_2.py   (BASICS2_SHOTS=<dir>: screenshots, x2)"""
 import os, re, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -270,13 +288,15 @@ with sync_playwright() as p:
     x = A.evaluate(CH, "bank:a2") or {}
     ok(x.get("value") == "Kappa Savings" and x.get("by") == "FinCom", "a ledger in a group under Bank Accounts, full number: confirmed by FinCom (%s)" % x)
     # (d) the number without its leading zeros: not exact, asked, the name match preselected
-    case([["Zeta Bank", "Bank Accounts", "1122334455"]], [A1], {"postTo": "ZZ Basics Traders"}, {"k": "f2d"})
+    # (review 4: the ledger's number with its leading zeros dropped is the same number, section 23; here a ledger with no
+    # number, matched by the bank's name only)
+    case([["Zeta Bank", "Bank Accounts", ""]], [A1], {"postTo": "ZZ Basics Traders"}, {"k": "f2d"})
     press(A, ms=1200)
     av = A.evaluate(ASKV)
     # (round 2 of the review: a name match is a labelled suggestion, never preselected; it was preselected and one click
     # posted it)
     ok(A.evaluate("() => window.__sent") == [] and av and av["value"] == "" and any(v == "Zeta Bank" and t.startswith("Suggested:") for v, t in av["opts"]) and not (A.evaluate(CH, "bank:a1") or {}).get("by") == "FinCom",
-       "leading zeros differ: asked, the bank's name match offered as a labelled suggestion, nothing preselected (%s)" % av)
+       "no number on the ledger: asked, the bank's name match offered as a labelled suggestion, nothing preselected (%s)" % av)
     shot(A, "ledger-ask-suggestion", "#app .bsp-pre")
     ok(A.evaluate("() => { const b = document.querySelector('#app [data-post-ask-go]'); return !!b && b.disabled; }"), "Post in the question is off until the suggestion is picked")
     if A.locator("#app [data-post-ask-pick]").count(): A.select_option("#app [data-post-ask-pick]", "Zeta Bank")
@@ -341,7 +361,8 @@ with sync_playwright() as p:
     A.evaluate("() => { const b = document.querySelector('#app [data-bank-post]'); b.click(); b.click(); }"); A.wait_for_timeout(1800)
     ok(A.evaluate("() => window.__log.filter(x => x === 'post').length") == 1 and len(A.evaluate("() => window.__sent")) == 1, "two quick presses: one posting (%s)" % A.evaluate("() => window.__log"))
     # (d) a statement with no bank account id: no question asked over and over
-    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"postTo": "ZZ Basics Traders"}, {"acctId": "", "acct": "XXXXXXXX9911", "k": "f7d"})
+    # (review 4: a ledger whose own number is not the new account's ··9911 would rightly be asked again; here one with no number)
+    case([["Zeta Bank", "Bank Accounts", ""]], [A1], {"postTo": "ZZ Basics Traders"}, {"acctId": "", "acct": "XXXXXXXX9911", "k": "f7d"})
     press(A, ms=1200)
     # (round 2 of the review: no account is made before the person says so: asked which account, then its ledger)
     seen = []
@@ -827,6 +848,11 @@ with sync_playwright() as p:
     print("22. every post path, another client opened at each place the run waits: the first client gets its results, the other's stores byte-identical")
     A.evaluate("async (id) => { await openCompany(id); S.tab = 'bank'; }", cid); A.wait_for_timeout(300)
     A.evaluate("async () => { await window.loadPart('notintally'); await window.loadPart('invoice'); }")
+    # (+ New's module, as the + New form loads it)
+    import glob as _glob
+    _ae = [os.path.basename(x) for x in _glob.glob(os.path.join(SITE, "assets", "asstEntries-*.js"))]
+    if _ae: A.evaluate("async (n) => { await import('/assets/' + n); }", _ae[0])
+    ok(A.evaluate("() => typeof asstPostDraft === 'function'"), "+ New's posting is loaded for the switch test")
     # the real functions, kept once: each case puts them back, sets its own answers, and holds at one of them
     A.evaluate("""() => { const rt = (k) => (k in window ? window[k] : (new Function('try { return ' + k + '; } catch (e) { return undefined; }'))()); const g = (p) => { const ks = p.split('.'); return ks.slice(1).reduce((o, k) => o && o[k], rt(ks[0])); };
       window.__real = window.__real || {}; ['dupCopy', 'ensureTallyCompany', 'postToFromLink', 'saveFile', 'askConfirm', 'Bridge.call', 'Ledgers.load', 'NotInTally.resend', 'NotInTally.resendMany', 'mapInvoice', 'salesVoucherXml'].forEach(n => { if (!(n in window.__real)) window.__real[n] = g(n); });
@@ -888,6 +914,7 @@ with sync_playwright() as p:
       ("sales one by one (H2)", "ensureTallyCompany", "", "obo", "salesPostOneByOne([window.__sid])", "sales"),
       ("sales one by one (H2)", "dupCopy", "", "obo", "salesPostOneByOne([window.__sid])", "sales"),
       ("sales one by one (H2)", "Bridge.post", "", "obo", "salesPostOneByOne([window.__sid])", "sales"),
+      ("+ New (review 4)", "Bridge.post", "", "draft", "asstPostDraft(S.companies[window.__cidA], window.__draft, window.__leds)", "draft"),
     ]
     for n, (path, hold, extra, kind, start, check) in enumerate(GEN):
         k = "g%02d" % n; t_case = time.time()
@@ -897,6 +924,7 @@ with sync_playwright() as p:
         if kind == "heal": A.evaluate("() => { B().rows.slice(0, 3).forEach(r => { r.postJob = 'job-heal-0001'; }); }")
         if kind == "gone": A.evaluate("() => { B().rows.slice(0, 3).forEach(r => { r.goneSent = {at: '2026-08-01'}; }); }")
         if kind == "bills": A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(x => delete S.data[a].entries[x]); }", cid); A.evaluate(BILLS, [cid, k + "A"])
+        if kind == "draft": A.evaluate("""(k) => { window.__draft = {id: 'dr-' + k, cid: S.coId, state: 'draft', vouchers: [{id: 'v-' + k, type: 'Journal', date: '2026-09-05', narration: 'Made-up rent', lines: [{ledger: 'Office Rent', dr: 100}, {ledger: 'Cash', cr: 100}]}], log: []}; }""", k)
         if kind in ("sales", "salesnote", "obo"): A.evaluate(SALESA, [k if kind != "obo" else "obo" + k, kind == "salesnote"]); A.evaluate("(k) => { window.__sid = S.sales.list[0].id; }", k)
         A.evaluate(PUT, [hold, extra]); A.evaluate(RESET)
         A.evaluate("(s) => { Promise.resolve().then(() => (new Function('return ' + s))()).then(() => { window.__done = true; }, (e) => { window.__runErr = String(e && (e.message || e)); window.__done = true; }); }", start)
@@ -904,6 +932,8 @@ with sync_playwright() as p:
         if not hold: A.evaluate(WAIT, 6000)
         A.evaluate(OPENB2, [cidB, k]); A.wait_for_timeout(200)
         before = A.evaluate(SNAPB, cidB)
+        # the run released once the other client is open, and waited for to the end
+        if hold: A.evaluate("() => { if (window.__rel) window.__rel(); }")
         done = A.evaluate(WAIT, 9000)
         if check == "readback":
             A.wait_for_timeout(1200); A.evaluate("() => { if (window.__chk) window.__chk({results: ['s1-0', 's1-1', 's1-2'].map(id => ({id, ok: true, verified: true}))}); }"); A.wait_for_timeout(600)
@@ -924,6 +954,9 @@ with sync_playwright() as p:
         elif check == "bills":
             r = A.evaluate("([a, k]) => Object.values(S.data[a].entries).filter(e => e.id.indexOf(k) === 0).map(e => [e.id, !!e.exportedAt])", [cid, k])
             ok(len(r) == 2 and all(x[1] for x in r) and all(s["company"] == "ZZ Basics Traders" for s in sent), "%s: the first client's 2 bills posted into its company (%s | %s)" % (what, r, sent))
+        elif check == "draft":
+            r = A.evaluate("() => ({state: window.__draft.state, res: Object.values(window.__draft.results || {}).map(x => x.state), mine: !!(asstDrafts.by[window.__cidA] || {})[window.__draft.id], theirs: Object.keys(asstDrafts.by).filter(c => c !== window.__cidA && (asstDrafts.by[c] || {})[window.__draft.id]).length})")
+            ok(r["state"] == "posted" and r["res"] == ["posted"] and r["mine"] and not r["theirs"] and len(sent) == 1 and sent[0]["company"] == "ZZ Basics Traders", "%s: the first client's entry posted into its company, kept with its own drafts (%s | %s)" % (what, r, sent))
         elif check in ("sales", "salesdup"):
             r = A.evaluate("""async ([a, sid]) => ({kept: ((await BankDB.get("sales:" + a)) || []).filter(v => v.id === sid).map(v => v.status), hist: (await BankDB.get("saleshist:" + a)) || {}})""", [cid, A.evaluate("() => window.__sid")])
             if check == "salesdup": ok(r["kept"] == ["intally"] and sent == [], "%s: found in FinCom's copy as the client's own credit-note type, In Tally, not posted again (%s | %s)" % (what, r["kept"], sent))
@@ -941,7 +974,22 @@ with sync_playwright() as p:
     S_ = lambda acct, bank="Zeta Bank", **o: dict({"id": "s9", "acct": acct, "bank": bank}, **o)
     T2 = [  # name, accounts, account, statement, ledgers, choices, kind, preselected, suggested, why
         ("masked statement, other last 4 (··9900 for ··4455)", [Z1], "z1", S_("XXXXXXXX9900"), ZL, {}, "which", None, None, "number"),
-        ("masked statement, the same last 4", [Z1], "z1", S_("XXXXXXXX4455"), ZL, {}, "auto", "Zeta Bank", None, ""),
+        ("masked statement, the same last 4: a suggestion (FinCom confirms only from a full number)", [Z1], "z1", S_("XXXXXXXX4455"), ZL, {}, "suggest", None, "Zeta Bank", ""),
+        # (review 4, H-B) the confirmed ledger's own number is another: asked whatever the statement shows
+        ("H-B: confirmed Omega (··5544) for account ··4455, masked XXXXXXXX4455", [Z1], "z1", S_("XXXXXXXX4455"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
+        ("H-B: the same, XXXX4455", [Z1], "z1", S_("XXXX4455"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
+        ("H-B: the same, 0011XXXXXX55", [Z1], "z1", S_("0011XXXXXX55"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
+        ("H-B: the same, plain 4455", [Z1], "z1", S_("4455"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
+        ("H-B: the same, tied by the person (their say on the statement, never on the account's own number)", [Z1], "z1", S_("XXXX4455", acctOk="4455"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
+        ("H-B: account with last 4 only, confirmed ledger ··5544, masked statement ··4455", [dict(ZN, last4="4455")], "zn", S_("XXXX4455"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:zn": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
+        ("H-B: the person picked that ledger again for this statement (ledOk): their say", [Z1], "z1", S_("XXXX4455", ledOk="Omega Bank"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "ready", None, None, ""),
+        # (review 4, low b) short or worded numbers are compared by their digits
+        ("an unmasked 4-digit number 9900 for account ··4455: asked", [Z1], "z1", S_("9900"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "which", None, None, "number"),
+        ("“XXXX9900 (SB)” for account ··4455: asked", [Z1], "z1", S_("XXXX9900 (SB)"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "which", None, None, "number"),
+        ("“001122339900 Main Br” for account ··4455: asked", [Z1], "z1", S_("001122339900 Main Br"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "which", None, None, "number"),
+        ("“XXXX4455 (SB)” for account ··4455, ledger confirmed: flows", [Z1], "z1", S_("XXXX4455 (SB)"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "ready", None, None, ""),
+        # (review 4, low c) the ledger's number and the account's differ only by leading zeros: the same number
+        ("ledger 001122334455, account kept as 1122334455, statement 1122334455: exact", [dict(Z1, acct="1122334455")], "z1", S_("1122334455"), ZL, {}, "auto", "Zeta Bank", None, ""),
         ("masked statement, visible first digits differ", [Z1], "z1", S_("9911XXXX4455"), ZL, {}, "which", None, None, "number"),
         ("statement with no number at all: asked which account, never confirmed", [Z1], "z1", S_(""), ZL, {}, "which", None, None, "none"),
         ("statement with no number, tied by the person, ledger not confirmed: a suggestion only", [Z1], "z1", S_("", acctOk="none"), ZL, {}, "suggest", None, "Zeta Bank", ""),
@@ -1058,6 +1106,143 @@ with sync_playwright() as p:
     m7 = A.evaluate("(a) => ({calls: window.__lcall, sent: window.__sent, posted: ['m7A1', 'm7A2'].map(id => !!S.data[a].entries[id].exportedAt), reads: window.__log.filter(x => /^(tally |call \\/(ledgers|vouchers))/.test(x))})", cid)
     ok(m7["calls"] and '"cloudOnly":true' in m7["calls"][0][1] and m7["posted"] == [True, True] and not m7["reads"], "the cloud copy loaded once (cloud only), then the 2 bills posted, nothing read from Tally (%s)" % m7)
     A.evaluate("() => { TCloud.on = window.__tcOn7; Ledgers.load = window.__ll7; }")
+    # ------------------------------------------------------------------------------------------------------------------
+    # The fourth review (review 4) of 04-Dec-2026, sections 28-31. Made-up data.
+    print("28. the bank ledger decision over every combination (review 4, H-B): never ready or exact against a contradicting number; one account and one ledger for exact; the same answer twice; nothing changed")
+    BRUTE = r"""() => {
+      const out = {viol: [], n: 0, kinds: {}};
+      const L = (name, group, acNo) => ({name, group, acNo}), D = s => String(s || '').replace(/\D/g, ''), N0 = s => String(s).replace(/^0+/, '');
+      const mkco = (accts, conf, guess) => { const c = {id: 'zzbf', name: 'ZZ BF', bankAccounts: JSON.parse(JSON.stringify(accts)), choices: {}};
+        Object.entries(conf || {}).forEach(([k, v]) => choiceConfirm(c, k, v, {nosave: true})); Object.entries(guess || {}).forEach(([k, v]) => choiceGuess(c, k, v, 'made-up')); return c; };
+      const accSets = [
+        [{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: '', last4: '4455'}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: '', last4: ''}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: 'XXXXXXXX4455', last4: '4455'}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: '1122334455', last4: '4455'}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, {id: 'a2', bank: 'Zeta Bank', acct: '009988334455', last4: '4455'}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, {id: 'a2', bank: 'Kappa Bank', acct: '001122334455', last4: '4455'}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: '', last4: '4455'}, {id: 'a2', bank: 'Zeta Bank', acct: '', last4: '4455'}],
+      ];
+      const stNos = ['001122334455', '1122334455', '0011 2233 4455', 'ZETA0001234 001122334455', 'XXXXXXXX4455', 'XXXX4455', '0011XXXXXX55', 'XXXXXXXX9900',
+        '22334455', '334455', '4455', '9900', 'XXXX9900 (SB)', 'XXXX4455 (SB)', '001122339900 Main Br', '', '9001122334455', '001122334456', '556677889900', 'XXXXXX334455', '00112233XXXX', 'XXXXXXXXXX99'];
+      const ledSets = [
+        [L('Zeta Bank', 'Bank Accounts', '001122334455')], [L('Zeta Bank', 'Bank Accounts', '1122334455')],
+        [L('Zeta Bank', 'Bank Accounts', '001122334455'), L('Zeta Bank Two', 'Bank Accounts', '001122334455')],
+        [L('Zeta Bank', 'Bank Accounts', '001122334455'), L('Zeta Loan', 'Secured Loans', '001122334455')],
+        [L('Zeta Bank', 'Bank Accounts', ''), L('Omega Bank', 'Bank Accounts', '998877665544')],
+        [L('Zeta Bank 4455', 'Bank Accounts', ''), L('Zeta Bank 9900', 'Bank Accounts', '')],
+        [L('Zeta Bank', 'Bank Accounts', '001122334456')], [L('Kappa Bank', 'Bank Accounts', '001122334455'), L('Zeta Bank', 'Bank Accounts', '009988334455')],
+      ];
+      const confs = [{}, {'bank:a1': 'Zeta Bank'}, {'bank:a1': 'Omega Bank'}, {'bank:a1': 'Zeta Bank Two'}, {'bank:a2': 'Zeta Bank'}], guesses = [{}, {'bank:a1': 'Zeta Bank'}];
+      const sig = r => JSON.stringify([r.kind, r.pre, r.suggest, r.why || '', r.other ? r.other.id : null, r.mismatch || '']);
+      for (const accs of accSets) for (const sn of stNos) for (const leds of ledSets) for (const cf of confs) for (const gu of guesses) for (const ao of [false, true]) {
+        if (cf['bank:a2'] && accs.length < 2) continue;
+        const co = mkco(accs, cf, gu), acc = co.bankAccounts[0], st = {acct: sn, bank: 'Zeta Bank', acctId: 'a1'}; if (ao) st.acctOk = D(sn) || 'none';
+        const before = JSON.stringify([co.bankAccounts, co.choices, st, leds]);
+        let r1, r2; try { r1 = bankLedgerDecide(co, acc, null, leds, st); r2 = bankLedgerDecide(co, acc, null, leds, st); } catch (e){ out.viol.push(['throws', String(e)]); continue; }
+        out.n++; out.kinds[r1.kind] = (out.kinds[r1.kind] || 0) + 1;
+        const ctx = [accs.map(a => a.acct + '/' + a.last4 + '/' + a.bank).join(' + '), sn, leds.map(l => l.name + ':' + l.acNo).join(' + '), JSON.stringify(cf), JSON.stringify(gu), ao];
+        if (sig(r1) !== sig(r2)) out.viol.push(['not the same answer twice', ctx]);
+        if (JSON.stringify([co.bankAccounts, co.choices, st, leds]) !== before) out.viol.push(['changed its inputs', ctx]);
+        const n = bankStNo(sn), aFull = bankFullNo(acc.acct), a4 = D(acc.last4 || acc.acct).slice(-4);
+        const confLed = cf['bank:a1'] && leds.find(l => l.name === cf['bank:a1'] && /Bank Accounts/.test(l.group));
+        const use = r1.kind === 'ready' ? confLed : r1.kind === 'auto' ? leds.find(l => l.name === r1.pre) : null, ln = use ? bankFullNo(use.acNo) : '';
+        // the account's own number is never contradicted by the ledger used (whoever tied the statement)
+        if (ln && aFull && N0(ln) !== N0(aFull)) out.viol.push(['ledger used vs the account’s number', ctx, sig(r1)]);
+        if (ln && !aFull && a4.length === 4 && !ln.endsWith(a4)) out.viol.push(['ledger used vs the account’s last 4', ctx, sig(r1)]);
+        if (ao) continue;     // the person tied the statement: their say on the statement's own digits
+        if (use && ln && n.full && N0(ln) !== N0(n.full) && !(aFull && N0(aFull) === N0(ln))) out.viol.push(['ledger used vs the statement’s full number', ctx, sig(r1)]);
+        if (use && ln && !n.full && n.tail && !ln.endsWith(n.tail)) out.viol.push(['ledger used vs the statement’s last digits', ctx, sig(r1)]);
+        if (use && ln && !n.full && n.head && !N0(ln).startsWith(N0(n.head))) out.viol.push(['ledger used vs the statement’s first digits', ctx, sig(r1)]);
+        if (use && n.none) out.viol.push(['a statement with no number used', ctx, sig(r1)]);
+        if (use && bankNoFits(acc, n) === false) out.viol.push(['the statement’s digits are not the account’s', ctx, sig(r1)]);
+        if (r1.kind === 'auto'){
+          if (!n.full) out.viol.push(['exact from a number not printed in full', ctx, sig(r1)]);
+          if (co.bankAccounts.filter(a => bankNoFits(a, n) === true).length > 1) out.viol.push(['exact with two accounts fitting', ctx, sig(r1)]);
+          if (leds.filter(l => /Bank Accounts/.test(l.group) && bankFullNo(l.acNo) && N0(bankFullNo(l.acNo)) === N0(bankFullNo(use.acNo))).length !== 1) out.viol.push(['exact with not exactly one bank ledger', ctx, sig(r1)]);
+        }
+      }
+      return out; }"""
+    bf = A.evaluate(BRUTE)
+    from collections import Counter
+    vc = Counter(v[0] for v in bf["viol"])
+    ok(bf["n"] > 20000 and not bf["viol"], "%d combinations (%s): no violation (%s; first: %s)" % (bf["n"], bf["kinds"], dict(vc), [v for v in bf["viol"][:3]]))
+
+    print("29. M-A: a posting the Tally computer took and holds “Waiting for Tally” ends as queued too; any progress starts the clock again")
+    TAKEN = r"""async ([status, msg, steps, limit]) => { CloudPost.waitMs = 1500; const rows = {}; let polls = 0;
+      const tp = TCloud.postTargetFor, rpc = TCloud.rpc, api = Cloud.api; TCloud.postTargetFor = () => '';
+      TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_enqueue'){ rows[a.p_id] = {id: a.p_id, status, done: 0, n: 3, company: 'ZZ Basics Traders', message: msg, results: []}; return {ok: true}; } return null; };
+      Cloud.api = async (p) => { const m = /id=eq\.([^&]+)/.exec(p); const r = m && rows[m[1]]; if (r && steps){ polls++; if (polls <= steps) r.done = Math.min(polls, 2); } return r ? [JSON.parse(JSON.stringify(r))] : []; };
+      const t0 = Date.now();
+      try { const r = await Promise.race([CloudPost.run('zzc', {company: 'ZZ Basics Traders', vouchers: ['v1', 'v2', 'v3'].map(id => ({id, xml: '<VOUCHER/>'}))}), new Promise(res => setTimeout(() => res('STILL WAITING'), limit))]);
+        return {secs: (Date.now() - t0) / 1000, r: typeof r === 'string' ? r : (r.results || []).map(x => !!x.held && /posts by itself/.test(x.message || ''))}; }
+      finally { TCloud.postTargetFor = tp; TCloud.rpc = rpc; Cloud.api = api; CloudPost.waitMs = 45000; } }"""
+    w = A.evaluate(TAKEN, ["waiting", "", 0, 12000])
+    ok(w["r"] == [True] * 3 and w["secs"] < 8, "status waiting: ends as queued within seconds (%s)" % w)
+    w = A.evaluate(TAKEN, ["taken", "Waiting for Tally: Open ZZ Basics Traders in Tally to post", 0, 12000])
+    ok(w["r"] == [True] * 3 and w["secs"] < 8, "status taken, the bridge waiting for the company: ends as queued within seconds too (%s)" % w)
+    w = A.evaluate(TAKEN, ["taken", "Waiting for Tally: Open ZZ Basics Traders in Tally to post", 3, 20000])
+    ok(w["r"] == [True] * 3 and w["secs"] > 6, "progress (1, then 2 done) starts the clock again: it ends only after a quiet spell (%s)" % w)
+
+    print("30. M-B: the statement's number kept on an account only when it fits; “this account in spite of its number” stays on the statement; Bank settings shows and clears it")
+    MA = {"id": "ma", "bank": "Zeta Bank", "acct": "XXXXXXXX4455", "last4": "4455"}
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [MA], {"postTo": "ZZ Basics Traders"}, {"acctId": "ma", "acct": "556677889900", "k": "mb1"})
+    press(A, ms=1200)
+    asked = A.locator("#app [data-post-ask=which]").count() == 1
+    if asked: A.select_option("#app [data-post-ask-pick]", "this"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1200)
+    acc = A.evaluate("() => CO().bankAccounts[0]")
+    ok(asked and acc["acct"] == "XXXXXXXX4455" and acc["last4"] == "4455" and A.evaluate("() => B().stmts[0].acctOk") == "556677889900", "a ··9900 statement said to be the ··4455 account: kept on the statement only, the account unchanged (%s)" % acc)
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [MA], {"postTo": "ZZ Basics Traders"}, {"acctId": "ma", "acct": "001122334455", "k": "mb2"})
+    press(A, ms=1200)
+    if A.locator("#app [data-post-ask-pick]").count(): A.select_option("#app [data-post-ask-pick]", "Zeta Bank"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(1500)
+    acc = A.evaluate("() => CO().bankAccounts[0]")
+    ok(len(A.evaluate("() => window.__sent")) == 1 and acc["last4"] == "4455", "a ··4455 statement printing its full number: posted, the last 4 digits as they were (%s)" % acc)
+    A.evaluate("() => { const c = CO(); c.bankAccounts[0].acct = '001122334455'; Store.saveCompany(c); B().showSettings = true; render(); }"); A.wait_for_timeout(800)
+    shown = A.inner_text("#app [data-accno]") if A.locator("#app [data-accno]").count() else ""
+    ok("001122334455" in shown, "Bank settings shows the account number kept (%r)" % shown)
+    if A.locator("#app [data-accno-clear]").count(): A.locator("#app [data-accno-clear]").first.click(); A.wait_for_timeout(500)
+    ok(A.evaluate("() => CO().bankAccounts[0].acct") == "" and A.evaluate("() => CO().bankAccounts[0].last4") == "4455", "Clear: the number gone, the last 4 digits kept")
+    A.evaluate("() => { B().showSettings = false; render(); }")
+    kn = A.evaluate("""() => { const run = (acc, no) => { const co = {id: 'zzkn', name: 'ZZ KN', bankAccounts: [Object.assign({}, acc)], choices: {}}; const a = co.bankAccounts[0], n = bankStNo(no), fits = bankNoFits(a, n), shows = String(a.acct || '').replace(/\\D/g, '') || a.last4;
+        return {fits, keep: !!n.full && !bankFullNo(a.acct) && (fits === true || (fits === null && !shows))}; };
+      return [run({acct: 'XXXXXXXX4455', last4: '4455'}, '556677889900'), run({acct: '', last4: ''}, '556677889900'), run({acct: '', last4: '4455'}, '001122334455')]; }""")
+    ok([x["keep"] for x in kn] == [False, True, True], "kept only when it fits (masked ··4455 + ··9900: no; no digits at all: yes; ··4455 + ··4455: yes) (%s)" % kn)
+
+    print("31. M-C: a posting that ended “queued” shows its real result later (bank line, bill, + New); while queued nothing is sent twice")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "mc"})
+    A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid); A.evaluate(BILLS, [cid, "mcA"])
+    # queued: the cloud's posting answered "held" (waiting for Tally to be opened)
+    A.evaluate("""() => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
+      return {ok: true, viaCloud: true, company: p.company, job: {id: 'job-mc-1'}, results: p.vouchers.map(v => ({id: v.id, ok: false, held: true, job: 'job-mc-1', message: 'Waiting for ZZ Basics Traders to be opened in Tally on the Tally computer: it stays queued and posts by itself.'}))}; }; }""")
+    A.evaluate(RESET); press(A, ms=1500)
+    A.evaluate("async (id) => { await postBillsToTally({ids: ['mcA1', 'mcA2'], cid: id}); }", cid); A.wait_for_timeout(600)
+    q = A.evaluate("(a) => ({lines: B().rows.slice(0, 3).map(r => [r.state, r.postQueued || '', /posts by itself/.test(r.postError || '')]), bills: ['mcA1', 'mcA2'].map(id => [S.data[a].entries[id].postQueued || '', billSendWhy(S.data[a].entries[id], CO())]), btn: (document.querySelector('#app [data-bank-post]') || {}).innerText || ''})", cid)
+    ok(all(x == ["ready", "job-mc-1", True] for x in q["lines"]) and all(x == ["job-mc-1", "queued"] for x in q["bills"]), "queued: the lines Ready with “posts by itself”, the bills marked queued (%s)" % q)
+    A.evaluate(RESET); A.evaluate("() => { postBankToTally(); }"); A.wait_for_timeout(1200)
+    ok(A.evaluate("() => window.__sent") == [] and "(3)" not in q["btn"], "a second press sends nothing of what is queued (%s | %r)" % (A.evaluate("() => window.__sent"), q["btn"]))
+    # the Tally computer answers later: one line and one bill taken, the others refused with Tally's words
+    A.evaluate("""(cid) => { const now = new Date().toISOString(); CloudJobs.list = [{id: 'job-mc-1', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 2, n: 5, message: '', created_by: '', created_at: now, updated_at: now,
+        entry_ids: ['s1-0', 's1-1', 's1-2', 'mcA1', 'mcA2'], results: [{id: 's1-0', ok: true, byReply: true, created: 1, vchId: '81'}, {id: 's1-1', ok: false, message: 'Ledger "Sundry Receipts" does not exist'}, {id: 's1-2', ok: false, message: 'Voucher date is missing'},
+          {id: 'mcA1', ok: true, byReply: true, created: 1, vchId: '82'}, {id: 'mcA2', ok: false, message: 'Voucher totals do not match!'}],
+        items: [{id: 's1-0', state: 'in_tally'}, {id: 's1-1', state: 'failed'}, {id: 's1-2', state: 'failed'}, {id: 'mcA1', state: 'in_tally'}, {id: 'mcA2', state: 'failed'}]}]; CloudJobs.after(); }""", cid)
+    A.wait_for_timeout(800)
+    r = A.evaluate("(a) => ({lines: B().rows.slice(0, 3).map(r => [r.state, r.postQueued || '', r.postError || '']), bills: ['mcA1', 'mcA2'].map(id => { const e = S.data[a].entries[id]; return [e.status, !!e.exportedAt, e.postQueued || '', e.postError || '']; })})", cid)
+    ok(r["lines"][0][0] == "sent" and all(x[0] == "ready" and not x[1] and "Not posted" in x[2] and "posts by itself" not in x[2] for x in r["lines"][1:]),
+       "bank: the line Tally took posted; the refused ones Ready again with Tally's words, no “posts by itself” (%s)" % r["lines"])
+    ok(r["bills"][0][1] and r["bills"][1][0] == "approved" and not r["bills"][1][1] and not r["bills"][1][2] and "totals do not match" in r["bills"][1][3], "bills: the one Tally took posted; the refused one Approved with Tally's words (%s)" % r["bills"])
+    # + New: a draft left queued, marked from the posting's outcome
+    dr = A.evaluate("""(cid) => { const d = {id: 'dr-mc', cid, state: 'posting', vouchers: [{id: 'v-mc1'}, {id: 'v-mc2'}], results: {'v-mc1': {ok: false, state: 'sent', job: 'job-mc-2', msg: 'Waiting for Tally — posts by itself'}, 'v-mc2': {ok: false, state: 'sent', job: 'job-mc-2', msg: ''}}, log: []};
+      (asstDrafts.by[cid] = asstDrafts.by[cid] || {})[d.id] = d; const now = new Date().toISOString();
+      CloudJobs.list = [{id: 'job-mc-2', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 1, n: 2, created_at: now, updated_at: now, entry_ids: ['v-mc1', 'v-mc2'], results: [{id: 'v-mc1', ok: true, byReply: true, vchId: '91'}, {id: 'v-mc2', ok: false, message: 'Ledger "Ghost" does not exist'}]}];
+      CloudJobs.after(); return {state: d.state, res: d.vouchers.map(v => [d.results[v.id].state, d.results[v.id].ok])}; }""", cid)
+    ok(dr["state"] == "partly" and dr["res"] == [["posted", True], ["failed", False]], "+ New: the queued draft marked from its posting's outcome, the refused voucher with Post on again (%s)" % dr)
+    # a statement opened with lines still queued: the client's postings read again once from FinCom's cloud
+    A.evaluate("""() => { window.__cjl = 0; window.__cjLoad = CloudJobs.load; CloudJobs.load = async () => { window.__cjl++; }; window.__tcOn9 = TCloud.on; TCloud.on = () => true; CloudJobs.list = []; B().rows[1].postQueued = 'job-mc-9'; saveBank({rows: true}); bankFlush(); }""")
+    A.evaluate("async () => { await openStatement(B().cur); }"); A.wait_for_timeout(300)
+    ok(A.evaluate("() => window.__cjl") == 1, "a statement opened with a line still queued: the postings read again once from FinCom's cloud (%s)" % A.evaluate("() => window.__cjl"))
+    A.evaluate("() => { CloudJobs.load = window.__cjLoad; TCloud.on = window.__tcOn9; CloudJobs.list = null; Bridge.post = window.__fakePost; }")
     ctx.close()
     br.close()
 

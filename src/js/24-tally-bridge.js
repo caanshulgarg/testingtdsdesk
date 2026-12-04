@@ -891,7 +891,7 @@ async function findTallyDuplicates(){
 function bankPosted(cid, r, x, tname, now, o){
   o = o || {};
   const b = o.b || B(), who = o.by || (Cloud.st && Cloud.st.email) || "";
-  r.state = "sent"; r.sentAt = now; r.postedVia = "bridge"; r.postError = ""; delete r.postJob; delete r.postJobNew; r.postedOptional = !!x.optional; r.postVerified = x.verified === true; r.checking = !!x.pendingCheck;
+  r.state = "sent"; r.sentAt = now; r.postedVia = "bridge"; r.postError = ""; delete r.postJob; delete r.postJobNew; delete r.postQueued; r.postedOptional = !!x.optional; r.postVerified = x.verified === true; r.checking = !!x.pendingCheck;
   // (re-upload polish 3) what FinCom sent (the bank's Optional setting), never Tally's answer; unknown for a line marked
   // from an earlier posting (src/js/96 postEarlier): the setting decides then
   if (o.earlier) delete r.sentOptional; else r.sentOptional = sentOptionalAt(CO(cid), "bank", o.queuedAt || x.sentAt || now);   // (F1) o.queuedAt: marked late
@@ -1252,7 +1252,7 @@ function* postBankRun(ids){
       const x1 = byId.get(r.id), x0 = x1 && postTaken(x1) ? Object.assign({}, x1, {vchGuess: guesses.get(String(r.id)) || "", jobId}) : x1;
       const x = postAlready(x0) ? Object.assign({}, x0, {ok: true, verified: true, vchNumber: x0.vchNumber || x0.vchNo || ""}) : x0;
       // held by a posting still going on in FinCom's cloud: the line stays as it is (its release too), with those words
-      if (x && x.held){ r.postError = plainMsg(x.message); queued.push(r); return; }
+      if (x && x.held){ r.postError = plainMsg(x.message); if (x.job) r.postQueued = String(x.job); queued.push(r); return; }
       // the resend guard held it back ("already sent from this computer … job X"), or the job's answer for it never came
       // here: settled below from that job's record on the bridge, never sent again
       if (x && !x.ok && (x.alreadySent === true || (x.notAnswered === true && x.jobId))){
@@ -1392,6 +1392,7 @@ async function checkBillsInTally(onlyUnconfirmed){
 function billLedgerMiss(e){ const held = hasLedgerList(); return ((e && e.snapshot && e.snapshot.lines) || []).find(l => !l.ledger || (held && !exactLedger(l.ledger))) || null; }
 function billSendWhy(e, co){
   if (!e || e.status !== "approved" || e.exportedAt) return "state";
+  if (e.postQueued) return "queued";   // (review 4) queued in FinCom's cloud: posts by itself, never sent twice
   if (co && billGuessedWhy(e, co)) return "guessed";
   // (the second review) no ledger list held: nothing to check the bill's ledgers against, so it does not go ("nolist")
   if (!hasLedgerList()) return "nolist";
@@ -1545,7 +1546,7 @@ function* postBillsRun(opts){
           failed.push({id: e.id, no: e.x.invoiceNo, party: e.x.vendorName, msg: "Not confirmed by Tally yet", unread: true}); }
         // held by a posting still going on in FinCom's cloud (waiting for Tally, or an earlier posting has it): the bill
         // stays as it is, with those words; that posting's result is marked on it when it comes (postReconcile)
-        else if (x && x.held) e.postError = plainMsg(x.message);
+        else if (x && x.held){ e.postError = plainMsg(x.message); if (x.job) e.postQueued = String(x.job); }
         else {
           e.postError = plainMsg(x && x.message) || "Tally did not confirm this entry.";
           failed.push({id: e.id, no: e.x.invoiceNo, party: e.x.vendorName, msg: e.postError});
@@ -1572,7 +1573,7 @@ function billPosted(cid, e, x, tname, now, o){
   o = o || {};
   const who = o.by || (Cloud.st && Cloud.st.email) || "";
   if (!o.quiet) logPosting({what: "bill", id: e.id, action: postAltered(x) ? "altered" : "posted", co: cid, ref: e.x.invoiceNo, party: e.x.vendorName, amount: num(e.x.total), tally: {guid: x.guid || "", masterId: x.masterId || "", vchType: x.vchType || "", vchDate: x.vchDate || "", company: x.company || tname}, by: who});
-  delete e.release; delete e.postJobNew; if (e.deletedInTally) delete e.deletedInTally.verified; e.exportedAt = now; e.postError = ""; e.postUnconfirmed = null; e.postCheckFailed = null; e.postedVia = "bridge"; e.postedInto = x.company || tname; e.postedOptional = !!x.optional; if (o.earlier) delete e.sentOptional; else e.sentOptional = sentOptionalAt(CO(cid), "", o.queuedAt || x.sentAt || now); e.postVerified = x.verified === true; e.postAltered = postAltered(x); e.tallyVchNo = x.vchNumber || "";
+  delete e.release; delete e.postJobNew; delete e.postQueued; if (e.deletedInTally) delete e.deletedInTally.verified; e.exportedAt = now; e.postError = ""; e.postUnconfirmed = null; e.postCheckFailed = null; e.postedVia = "bridge"; e.postedInto = x.company || tname; e.postedOptional = !!x.optional; if (o.earlier) delete e.sentOptional; else e.sentOptional = sentOptionalAt(CO(cid), "", o.queuedAt || x.sentAt || now); e.postVerified = x.verified === true; e.postAltered = postAltered(x); e.tallyVchNo = x.vchNumber || "";
   // round 17a: posted by Tally's reply (bridge 2.1.8 does not read back): in Tally (billInTally), said so
   e.postByReply = x.verified !== true && x.byReply === true;
   e.tally = {guid: x.guid || "", masterId: x.masterId || "", vchType: x.vchType || "", vchDate: x.vchDate || "", at: now, by: who, company: x.company || tname};

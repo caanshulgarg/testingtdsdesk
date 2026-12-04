@@ -220,8 +220,9 @@ const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pres
     const end = (x) => { if (!--this.active) this.now = null; return x; };
     return this.with(ctx, gen).then(end, (e) => { end(); throw e; });
   },
-  // a part of a run that waits (a generator function), kept on the run's client to its end
-  keep(gf){ return function(){ return PostRun.with(PostRun.cur, gf.apply(this, arguments)); }; },
+  // a part of a run that waits (a generator function), kept on the run's client to its end; called outside a run, kept on
+  // what was open at the call (review 4)
+  keep(gf){ return function(){ return PostRun.with(PostRun.cur || {cid: S.coId, b: S.bank || null, sales: S.sales || null}, gf.apply(this, arguments)); }; },
   // a generator driven with ctx as the client of each of its steps (null: what is open); a part of a run that waits
   // (bankSentHeal) keeps the run's client this way: PostRun.with(PostRun.cur, …)
   with(ctx, gen){

@@ -134,11 +134,15 @@ function whichAsk(co, acc, st, other, why) {
     : "This statement’s account number (··" + (n4 || "?") + ") is not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?";
   return { kind: "which", options: opts, pre: "", words, st, acc: acc ? { id: acc.id } : null };
 }
-// (review 3, M2) the statement's full number kept on an account that has none, once FinCom or a person ties them
+// (review 3, M2; review 4) the statement's full number kept on an account that has none, once FinCom confirms from it:
+// only when it fits what the account shows (its last 4 digits, its masked digits) or the account shows no digits at all;
+// the account's last 4 digits are never changed (Bank settings shows the number kept, with Clear)
 function keepNo(co, acc, st) {
-  const a = acc && (co.bankAccounts || []).find((x) => x && x.id === acc.id), n = st && typeof bankStNo === "function" ? bankStNo(st.acct).full : "";
-  if (!a || !n || bankFullNo(a.acct)) return;
-  a.acct = n; a.last4 = n.slice(-4); Store.saveCompany(co);
+  const a = acc && (co.bankAccounts || []).find((x) => x && x.id === acc.id), n = st && typeof bankStNo === "function" ? bankStNo(st.acct) : null;
+  if (!a || !n || !n.full || bankFullNo(a.acct)) return;
+  const fits = bankNoFits(a, n), shows = digits(a.acct) || digits(a.last4);
+  if (!(fits === true || (fits === null && !shows))) return;
+  a.acct = n.full; Store.saveCompany(co);
 }
 // what the press must do about the bank ledger: {ok} | {ask: {...}}
 export async function bankLedgerStep(co, acc, stNo, st) {
@@ -222,7 +226,7 @@ function answer(q, co, v) {
   if (q.kind === "ledger" && q.acc && q.acc.id) {
     const b = typeof B === "function" ? B() : null;
     // (the ledger whose number is not the statement's, picked again by the person: their say, for this statement)
-    if (q.mismatch && q.st && nmc(v) === nmc(q.mismatch)) { q.st.acctOk = digits(q.st.acct) || "none"; saveBank({ stmts: true }); return true; }
+    if (q.mismatch && q.st && nmc(v) === nmc(q.mismatch)) { q.st.ledOk = v; saveBank({ stmts: true }); return true; }
     if (b && b.cid === co.id && typeof bankConfirmAccLedger === "function") return bankConfirmAccLedger(q.acc.id, v) !== false;
     // (checked again as it is given: a ledger confirmed meanwhile for another account, in another tab, is refused)
     const used = bankLedUsedWhy(co, q.acc.id, v);
@@ -233,10 +237,10 @@ function answer(q, co, v) {
     // which account the statement is: one of the client's, this one in spite of its number, or a new one (made only now)
     const st = q.st, b = typeof B === "function" ? B() : null;
     if (!b || b.cid !== co.id || !b.stmts.includes(st)) { toast("The statement changed meanwhile: press Post again. Nothing was posted."); return false; }
-    // (review 3) the person's answer ties the statement: asked no more (acctOk); "this account" keeps the statement's
-    // number on an account that has none
+    // (review 3) the person's answer ties the statement: asked no more (acctOk); "this account in spite of its number" is
+    // kept on the statement only, never on the account (review 4)
     if (v.startsWith("acc:")) { const a = (co.bankAccounts || []).find((x) => x.id === v.slice(4)); if (!a) return false; st.acctId = a.id; }
-    else if (v === "this") keepNo(co, q.acc, st);
+    else if (v === "this") { /* the statement's own mark below */ }
     else if (v === "new") {
       const a = { id: "acc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), bank: st.bank || "Bank", acct: st.acct || "", last4: digits(st.acct).slice(-4), ifsc: st.ifsc || "", ledger: "" };
       co.bankAccounts = (co.bankAccounts || []).concat([a]); Store.saveCompany(co); st.acctId = a.id;
@@ -294,6 +298,6 @@ export function bankNothingWords(rows) {
   const n = {}; ready.forEach((r) => { const k = bankSendWhy(r); n[k] = (n[k] || 0) + 1; });
   const say = { ledger: ["needs a ledger", "need a ledger"], misread: ["may have been misread (check its amount)", "may have been misread (check their amounts)"], own: ["is the bank account itself", "are the bank account itself"],
     review: ["needs a check with Tally", "need a check with Tally"], posted: ["is already posted", "are already posted"], vch: ["does not add up", "do not add up"], repeat: ["is marked Possible repeat", "are marked Possible repeat"], notTally: ["is not the Tally entry it was matched to", "are not the Tally entries they were matched to"],
-    date: ["has no proper date", "have no proper date"], nolist: ["waits for the client’s ledger list (More › Reload ledgers from Tally)", "wait for the client’s ledger list (More › Reload ledgers from Tally)"] };
+    date: ["has no proper date", "have no proper date"], queued: ["is waiting for Tally to be opened — posts by itself", "are waiting for Tally to be opened — post by themselves"], nolist: ["waits for the client’s ledger list (More › Reload ledgers from Tally)", "wait for the client’s ledger list (More › Reload ledgers from Tally)"] };
   return "Nothing ready to post: " + Object.entries(n).map(([k, c]) => c + " " + ((say[k] || ["cannot go", "cannot go"])[c === 1 ? 0 : 1])).join(", ") + ".";
 }

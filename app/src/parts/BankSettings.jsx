@@ -10,7 +10,7 @@ import LedgerSelect from "./LedgerSelect.jsx";
 import Confirm, { BankLedger, KeptLine } from "./Confirm.jsx";
 import Loading from "./Loading.jsx";
 import Button from "./Button.jsx";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useDismiss } from "./dismiss.js";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;
@@ -34,7 +34,7 @@ function PanelBody({ b, co, std, pendingNew, nh }) {
         {hasLedgerList() ? <Btn act="ledPick">Update ledger list</Btn> : <><button className="btn small" data-go-from-tally="" onClick={() => goClient("books:import")}>Bring in from Tally</button>{" "}<Btn act="ledPick" className="linkbtn">Import ledger list from Excel</Btn></>}
         {pendingNew > 0 && <p className="note">{plural(pendingNew, "new ledger") + " will be created in Tally with the next Tally file."}</p>}</>}</section>
     <section><h3>Bank accounts</h3>{(co.bankAccounts || []).length ? <div className="bk-accs">{co.bankAccounts.map((a) =>
-      <div key={a.id} className="bk-acc"><span className="note">{a.bank + (a.last4 ? " ··" + a.last4 : "") + (a.ifsc ? " · " + a.ifsc : "")}</span><BankLedger co={co} acc={a} compact /></div>)}</div>
+      <div key={a.id} className="bk-acc"><span className="note">{a.bank + (a.last4 ? " ··" + a.last4 : "") + (a.ifsc ? " · " + a.ifsc : "")}</span> <AccNo co={co} a={a} /><BankLedger co={co} acc={a} compact /></div>)}</div>
       : <p className="note">Bank accounts are added when you upload their statements.</p>}
       <p className="note">Each account’s ledger is confirmed on its own (Confirm beside it), and kept for every computer.</p></section>
     <section><h3>Ledgers for standard entries</h3><p className="note">Found automatically in the ledger list; change them if this client uses different ledgers.</p><div className="bk-form">{std.map((k) =>
@@ -48,6 +48,18 @@ function PanelBody({ b, co, std, pendingNew, nh }) {
   </>;
 }
 
+// (review 4) the account number FinCom keeps for the account (its statements are checked against it), with a plain way to
+// correct or clear it; its last 4 digits stay as they are
+function AccNo({ co, a }) {
+  const [ed, setEd] = useState(null), full = typeof bankFullNo === "function" ? bankFullNo(a.acct) : "";
+  const save = (v) => { const d = String(v || "").replace(/\D/g, ""); if (d && (d.length < 6 || (a.last4 && !d.endsWith(a.last4)))) { toast("That number does not end in ··" + (a.last4 || "") + " or is too short. Nothing changed."); return; }
+    a.acct = d; Store.saveCompany(co); setEd(null); toast(d ? "Account number kept: " + d + "." : "Account number cleared."); render(); };
+  if (ed !== null) return <span className="row" data-accno-edit={a.id} style={{ gap: 6, display: "inline-flex" }}><input aria-label="Account number" value={ed} onChange={(e) => setEd(e.target.value)} style={{ width: 160 }} />
+    <button className="btn small" data-accno-save="" onClick={() => save(ed)}>Save</button><button className="linkbtn" onClick={() => setEd(null)}>Cancel</button></span>;
+  return <span className="note" data-accno={a.id}>{full ? "A/c " + full + " " : "No account number kept "}
+    <button className="linkbtn" data-accno-change="" onClick={() => setEd(full)}>{full ? "Correct" : "Add"}</button>
+    {full && <>{" · "}<button className="linkbtn" data-accno-clear="" onClick={() => save("")}>Clear</button></>}</span>;
+}
 // over the bank screen (a click outside closes it), or inline in Client setup
 export function BankSettings({ inline }) {
   if (inline) return <div className="setup-inline"><div className="bk-overlay"><Panel inline /></div></div>;

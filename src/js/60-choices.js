@@ -229,21 +229,23 @@ function bankLedOwner(co, acc, name, all){
   return ((co && co.bankAccounts) || []).find(a => { if (!a || !a.id || a.id === acc.id) return false; const c = choiceGet(co, "bank:" + a.id);
     return !!(c && c.value && (all || c.state === "confirmed") && bankNmK(c.value) === bankNmK(name)); }) || null;
 }
-// (review 3, M1) the number a statement prints: {full (unmasked, 6 digits or more), head/tail (the digits a masked one
-// shows), masked, none}; an IFSC-style word beside it ("ZETA0001234 0011…") is not part of it
+// (review 3, M1; review 4) the number a statement prints, read from its longest run of digits and masks (an IFSC-style
+// word beside it, "ZETA0001234 0011…", or words after it, "XXXX9900 (SB)", are not part of it): {full (unmasked, 6 digits
+// or more), head/tail (the digits a masked or short one shows: "0011XXXXXX55", "XXXX4455", "4455"), masked, none}
 function bankStNo(s){
-  s = String(s || "").replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, " ").trim();
-  const masked = /[x*•]/i.test(s), d = bankDigits(s), g = s.match(/\d+/g) || [];
-  return {full: !masked && d.length >= 6 ? d : "", head: masked && /^\d/.test(s) ? g[0] : "", tail: masked && /\d$/.test(s) ? g[g.length - 1] : "", masked, none: !d};
+  s = String(s || "").replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, " ");
+  const t = (s.match(/[0-9x*•](?:[0-9x*•\s-]*[0-9x*•])?/gi) || []).reduce((a, x) => bankDigits(x).length > bankDigits(a).length ? x : a, "");
+  const masked = /[x*•]/i.test(t), d = bankDigits(t), g = t.match(/\d+/g) || [], full = !masked && d.length >= 6 ? d : "";
+  return {full, head: masked && /^\d/.test(t) ? g[0] : "", tail: full ? "" : masked ? (/\d$/.test(t) ? g[g.length - 1] : "") : d, masked, none: !d};
 }
-// does the statement's number fit the account: true, false, or null (nothing to compare). A full number fits the account's
-// own, or is a part of it of 6 digits or more (the last 8 printed), or it with a prefix (the branch's digits); a masked
-// one by the digits it shows; an account with no number kept by its last 4 digits
+// does a number fit the account: true, false, or null (nothing to compare). A full number fits the account's own (leading
+// zeros aside), or is a part of it of 6 digits or more (the last 8 printed), or it with a prefix (the branch's digits); a
+// masked or short one by the digits it shows; an account with no full number by its last 4 digits
 function bankNoFits(a, n){
-  const af = bankNo0(bankFullNo(a && a.acct)), l4 = bankDigits(a && (a.last4 || a.acct)).slice(-4);
+  const fa = bankFullNo(a && a.acct), af = bankNo0(fa), l4 = bankDigits(a && (a.last4 || a.acct)).slice(-4);
   if (n.full){ const y = bankNo0(n.full); return af ? af === y || (y.length >= 6 && (af.endsWith(y) || y.endsWith(af))) : l4.length === 4 ? n.full.endsWith(l4) : null; }
-  if (!n.masked || !(n.head || n.tail)) return null;
-  if (af) return (!n.tail || bankFullNo(a.acct).endsWith(n.tail)) && (!n.head || bankFullNo(a.acct).startsWith(n.head));
+  if (!(n.head || n.tail)) return null;
+  if (af) return (!n.tail || fa.endsWith(n.tail)) && (!n.head || af.startsWith(bankNo0(n.head)));
   return l4.length === 4 && n.tail ? (n.tail.length >= 4 ? n.tail.endsWith(l4) : l4.endsWith(n.tail)) : null;
 }
 function bankSameBank(x, y){ const a = bankWords(x).split(" ")[0], b = bankWords(y).split(" ")[0]; return !a || !b || a === b; }
@@ -272,18 +274,24 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   const raw = st ? st.acct : stNo, chk = st ? !bankStmtOk(st) : stNo != null, n = bankStNo(chk ? raw : ""), noNum = !!st ? !bankDigits(st.acct) : chk && n.none;
   const diff = chk ? bankStmtCheck(co, acc, raw, st ? st.bank : "") : null;
   if (diff) return out("which", diff);
-  const aNo = bankFullNo(acc.acct), sNo = n.full ? (aNo && bankNoFits(acc, n) ? aNo : n.full) : "";
-  // (M2) a confirmed ledger whose own full number is not the statement's: not ready, asked
-  const cl = c && c.state === "confirmed" && c.value && has(c.value), cn = cl && bankFullNo(cl.acNo), mism = !!(chk && cn && sNo && bankNo0(cn) !== bankNo0(sNo));
+  const aNo = bankFullNo(acc.acct), sNo = n.full ? (aNo && bankNoFits(acc, n) ? aNo : n.full) : "", a4 = bankDigits(acc.last4 || acc.acct).slice(-4);
+  // (M2; review 4) the confirmed ledger's own full number against the account's number (always) and the statement's digits
+  // (full, or the start and end a masked or short one shows): any contradiction is asked, never posted into; unless a
+  // person picked that ledger again for this very statement (st.ledOk)
+  const cl = c && c.state === "confirmed" && c.value && has(c.value), cn = cl && bankFullNo(cl.acNo);
+  const mism = !!(cn && !(st && st.ledOk && bankNmK(st.ledOk) === bankNmK(c.value)) && ((aNo && bankNo0(cn) !== bankNo0(aNo)) || (!aNo && a4.length === 4 && !cn.endsWith(a4)) ||
+    (chk && (sNo ? bankNo0(cn) !== bankNo0(sNo) : bankNoFits({acct: cn}, n) === false))));
   if (cl && !mism) return out("ready");
   const no = sNo && aNo ? (sNo === aNo ? aNo : "") : sNo || aNo, ref = sNo || aNo, mk = (k, o) => out(k, Object.assign(mism ? {mismatch: c.value} : {}, o));
   const others = (co.bankAccounts || []).filter(a => a && a.id !== acc.id), twin = no && others.some(a => bankNo0(bankFullNo(a.acct)) === bankNo0(no) && bankFullNo(a.acct));
   // a person's earlier value for this account (saved before, unconfirmed, or confirmed and gone): never replaced quietly
   const person = c && c.value && (c.state === "confirmed" || c.old || c.unok || (c.by && c.by !== "FinCom")) ? c.value : "";
   if (no && !twin){
-    const by = leds.filter(l => bankDigits(l.acNo) === no);
+    // (review 4) the same number with its leading zeros dropped is the same number; nothing else is
+    const by = leds.filter(l => bankFullNo(l.acNo) && bankNo0(bankFullNo(l.acNo)) === bankNo0(no));
+    // FinCom confirms only from a statement printing its full number (or, a statement a person tied, the account's own)
     if (by.length === 1 && !bankLedOwner(co, acc, by[0].name, false)){
-      if (!noNum && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
+      if (!noNum && !(chk && !n.full) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
       return mk("suggest", {suggest: by[0].name});
     }
   }
@@ -309,10 +317,10 @@ function bankLedgerDecide(co, acc, stNo, list, st){
 // a statement not fit to post into its account's ledger until a person says which account it is (or which ledger): the
 // words, or ""
 function bankStmtWhy(co, acc, st){
-  if (!st || !acc || bankStmtOk(st)) return "";
+  if (!st || !acc) return "";
   const d = bankLedgerDecide(co, acc, null, null, st), n4 = bankDigits(st.acct).slice(-4), a4 = (acc.last4 || bankDigits(acc.acct).slice(-4)) || "?", tail = " Press Post to Tally to say which account it is. Nothing was posted.";
-  if (d.mismatch) return "This statement’s account number (··" + n4 + ") is not the number of " + d.mismatch + ", this bank account’s Tally ledger. Press Post to Tally to choose the ledger. Nothing was posted.";
-  if (d.kind !== "which") return "";
+  if (d.mismatch) return "The number of " + d.mismatch + ", this bank account’s Tally ledger, is not this account’s or this statement’s (··" + (n4 || a4) + "). Press Post to Tally to choose the ledger. Nothing was posted.";
+  if (d.kind !== "which" || bankStmtOk(st)) return "";
   if (d.why === "none") return "This statement shows no account number." + tail;
   if (d.why === "bank") return "This statement is of " + (st.bank || "another bank") + ", not of " + (acc.bank || "this bank account’s bank") + "." + tail;
   return "This statement’s account number (··" + n4 + ") is not this bank account’s (··" + a4 + ")." + tail;

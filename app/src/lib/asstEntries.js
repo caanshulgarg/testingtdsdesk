@@ -151,6 +151,7 @@ export const Drafts = {
       [].concat(rows).forEach((r) => { if (r && r.data && r.data.id && !(m[r.data.id] && m[r.data.id].dirty)) m[r.data.id] = Object.assign(r.data, { savedAt: r.updated_at, savedBy: r.updated_by }); });
       this.err[cid] = "";
     } catch (e) { this.err[cid] = (e && e.message) || String(e); }
+    try { draftsFromJobs(); } catch (e) { /* marked with the next read of the postings */ }
     return this.list(cid);
   },
   // one log line (who, when, what) and the draft saved; save_book_items keeps the version it replaces, with who and when
@@ -168,6 +169,29 @@ export const Drafts = {
     } catch (e) { d.unsaved = "Not saved to FinCom's cloud yet: " + ((e && e.message) || e); return false; }
   },
 };
+
+// (review 4, M-C) a draft left queued in FinCom's cloud ("Waiting for Tally to be opened — posts by itself", Post off):
+// marked from its posting's outcome once FinCom's cloud has it: posted, or Tally's words with Post on again
+export function draftsFromJobs() {
+  const jobs = (typeof CloudJobs === "object" && CloudJobs.list) || [];
+  Object.keys(Drafts.by).forEach((cid) => Drafts.list(cid).forEach((d) => {
+    if (Drafts.inflight.has(d.id) || !d.results) return;
+    let changed = false;
+    d.vouchers.forEach((v) => {
+      const r = d.results[v.id], j = r && r.state === "sent" && r.job ? jobs.find((x) => x && x.id === r.job) : null;
+      if (!j || !["done", "failed", "cancelled"].includes(j.status) || j.checking) return;
+      const x = [].concat(j.results || []).find((y) => y && String(y.id) === String(v.id));
+      d.results[v.id] = x && x.ok ? { ok: true, state: "posted", tallyId: tallyIdOf(x), msg: String(x.word || "In Tally").slice(0, 200), at: new Date().toISOString() }
+        : { ok: false, state: "failed", msg: plainWhy((x && x.message) || j.message || "The posting ended without Tally taking it", cid).slice(0, 400), said: String((x && x.message) || j.message || "").slice(0, 300), at: new Date().toISOString() };
+      changed = true;
+    });
+    if (!changed) return;
+    const okN = d.vouchers.filter((v) => (d.results[v.id] || {}).ok).length;
+    d.state = okN === d.vouchers.length ? "posted" : okN ? "partly" : d.vouchers.some((v) => (d.results[v.id] || {}).state === "sent") ? "posting" : "failed";
+    Drafts.save(cid, d, "the posting queued in FinCom's cloud ended: " + summary(d)).then(() => { if (typeof render === "function") render(); });
+  }));
+}
+if (typeof globalThis === "object") Object.assign(globalThis, { draftsFromJobs, asstPostDraft: postDraft, asstDrafts: Drafts });
 
 // ---------------------------------------------------------------- Post (the person's click) and Download
 export function groupsOf(list) { const idx = ledgerIndex(list); return (name) => ((idx.get(ledKey(name)) || {}).group || ""); }
