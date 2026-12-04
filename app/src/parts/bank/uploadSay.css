@@ -24,6 +24,7 @@
 .up-sum { margin: 0; font-weight: 600; font-size: 14px; }
 .up-all { margin-left: auto; }
 .up-more { align-self: flex-start; font-size: 13px; }
+.up-group { margin: 0; padding: 6px 12px; border-radius: 8px; background: var(--sheet); border: 1px solid var(--rule); font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
 .up-link { font-size: 13px; }
 .up-acts .bk-colschoose { flex-basis: 100%; }
 .up-spin { flex: none; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--rule); border-top-color: var(--brand); animation: up-spin .8s linear infinite; }

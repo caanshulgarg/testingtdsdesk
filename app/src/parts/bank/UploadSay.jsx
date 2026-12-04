@@ -3,7 +3,8 @@
 // Bank page in both looks and on every Bank tab: while a file is read, its progress ("Reading <file>… page 3 of 12"); then,
 // in the same place, one card per file with the file's name, what FinCom did or why not, and the one next step. The cards
 // and their actions: src/js/96-bank-upload-say.js (bankSayCards, bankSayAct). The answers of earlier uploads fold into one
-// line ("9 earlier answers: show"), except those waiting for the person; Dismiss all is above the cards. A card whose file no reader could
+// line ("9 earlier answers: show"), except those waiting for the person, which come first; several answers of one kind with
+// nothing to do fold into one line ("10 files are empty (0 bytes): show"); Dismiss all is above the cards. A card whose file no reader could
 // follow offers the columns of a sheet (ColsChoose) or the best reader, and the details for support behind a small link.
 import { useState } from "react";
 import { ColsChoose } from "./ColsRead.jsx";
@@ -52,9 +53,16 @@ function Card({ b, c, next }) {
 export default function UploadSay({ b }) {
   if (!b || typeof bankSayProgress !== "function") return null;
   const p = bankSayProgress(b), all = bankSayCards(b), sum = bankSaySummary(b);
-  const old = all.filter((c) => c.old), cards = b.sayOld ? all : all.filter((c) => !c.old);
+  const old = all.filter((c) => c.old), open = b.sayOld ? all : all.filter((c) => !c.old);
   if (!p && !all.length) return null;
   const more = () => { b.sayOld = true; render(); };
+  // the cards that wait for the person first (review 3: a 24-file upload put them two screens down)
+  const sorted = open.filter((c) => c.wait).concat(open.filter((c) => !c.wait));
+  const kindOf = (c) => typeof bankSayGroup === "function" ? bankSayGroup(c) : "", count = {};
+  sorted.forEach((c) => { const k = kindOf(c); if (k) count[k] = (count[k] || 0) + 1; });
+  const shut = (k) => count[k] >= 3 && !b.sayOld && !(b.sayGroup || {})[k];
+  const cards = sorted.filter((c) => !shut(kindOf(c))), groups = Object.keys(count).filter(shut);
+  const show = (k) => () => { b.sayGroup = Object.assign({}, b.sayGroup, { [k]: true }); render(); };
   return <section className="up-say" data-upsay="" aria-label="Upload statement" aria-live="polite">
     {p && <div className="up-card up-prog" data-upsay-prog="" role="status">
       <span className="up-spin" aria-hidden="true" />
@@ -65,6 +73,8 @@ export default function UploadSay({ b }) {
       {all.length > 1 && !p && <button type="button" className="linkbtn up-all" data-upsay-all="" onClick={() => bankSayDismiss(b, "")}>Dismiss all</button>}
     </div>}
     {cards.map((c, i) => <Card key={c.id} b={b} c={c} next={(cards[i + 1] || cards[i - 1] || {}).id} />)}
+    {groups.map((k) => <p key={k} className="up-group" data-upsay-group={k}>{bankSayGroupWords(k, count[k]) + ". Nothing was added."}{" "}
+      <button type="button" className="linkbtn up-more" onClick={show(k)}>show</button></p>)}
     {!b.sayOld && old.length > 0 && <button type="button" className="linkbtn up-more" data-upsay-more="" onClick={more}>
       {old.length + (old.length === 1 ? " earlier answer" : " earlier answers") + ": show"}</button>}
   </section>;
