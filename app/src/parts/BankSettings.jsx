@@ -34,7 +34,9 @@ function PanelBody({ b, co, std, pendingNew, nh }) {
         {hasLedgerList() ? <Btn act="ledPick">Update ledger list</Btn> : <><button className="btn small" data-go-from-tally="" onClick={() => goClient("books:import")}>Bring in from Tally</button>{" "}<Btn act="ledPick" className="linkbtn">Import ledger list from Excel</Btn></>}
         {pendingNew > 0 && <p className="note">{plural(pendingNew, "new ledger") + " will be created in Tally with the next Tally file."}</p>}</>}</section>
     <section><h3>Bank accounts</h3>{(co.bankAccounts || []).length ? <div className="bk-accs">{co.bankAccounts.map((a) =>
-      <div key={a.id} className="bk-acc"><span className="note">{a.bank + (a.last4 ? " ··" + a.last4 : "") + (a.ifsc ? " · " + a.ifsc : "")}</span><BankLedger co={co} acc={a} compact /></div>)}</div>
+      <div key={a.id} className="bk-acc"><span className="note">{a.bank + (a.last4 ? " ··" + a.last4 : "") + (a.ifsc ? " · " + a.ifsc : "")}</span><BankLedger co={co} acc={a} compact />
+        {(a.aliases || []).map((x, i) => <span key={i} className="note" data-bank-alias="">{"Statements of " + (x.bank || "Bank") + (x.last4 ? " ··" + x.last4 : "") + " also go here (you said so on an upload). "}
+          <button type="button" className="linkbtn" onClick={() => { a.aliases = a.aliases.filter((y, k) => k !== i); Store.saveCompany(co); render(); }}>Forget</button></span>)}</div>)}</div>
       : <p className="note">Bank accounts are added when you upload their statements.</p>}
       <p className="note">Each account’s ledger is confirmed on its own (Confirm beside it), and kept for every computer.</p></section>
     <section><h3>Ledgers for standard entries</h3><p className="note">Found automatically in the ledger list; change them if this client uses different ledgers.</p><div className="bk-form">{std.map((k) =>

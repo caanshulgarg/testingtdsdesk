@@ -263,6 +263,61 @@ def make_more(d):
     return out
 
 
+def make_review2(d):
+    """Made-up files for tests/run_upload_say3.py (the second review of next-fix-upload-say): statements of a masked SBI
+    account and of real HDFC accounts that share its last four digits; real savings statements whose heading carries
+    another document's words (no colon: 'Linked Loan Account   NIL', a credit card promo, a sweep FD line), a newest-first
+    statement with +/- amounts and no bank heading, exports titled 'Salary Account' or 'Invoice Date based search'; and
+    documents that are not statements titled a little differently (a party's 'Ledger Account', 'CASH ACCOUNT', a 'Term
+    Deposit Confirmation', a GSTR-2B sheet)."""
+    os.makedirs(d, exist_ok=True); out = {}
+    def put(name, data):
+        p = os.path.join(d, name); open(p, "wb").write(data); out[name] = p
+    def pdf(pages):
+        buf = io.BytesIO(); W, H = 842, 1190; c = canvas.Canvas(buf, pagesize=(W, H))
+        for head, cols, body in pages:
+            y = H - 50
+            for s in head: c.setFont("Helvetica", 11); c.drawString(40, y, s); y -= 18
+            y -= 8
+            if cols:
+                c.setFont("Helvetica-Bold", 10)
+                for x, s, al in cols: (c.drawRightString if al == "r" else c.drawString)(x, y, s)
+                y -= 20
+            c.setFont("Helvetica", 9)
+            for cells in body:
+                for (x, s, al), v in zip(cols, cells):
+                    if v: (c.drawRightString if al == "r" else c.drawString)(x, y, v)
+                y -= 16
+            c.showPage()
+        c.save(); return buf.getvalue()
+    R = stmt_rows(12, seed=3)
+    WDB = [(40, "Date", "l"), (120, "Narration", "l"), (560, "Withdrawal Amt.", "r"), (670, "Deposit Amt.", "r"), (800, "Closing Balance", "r")]
+    wdb = lambda r: [r["date"].strftime("%d/%m/%Y"), r["narr"], inr(r["dr"]) if r["dr"] else "", inr(r["cr"]) if r["cr"] else "", inr(r["bal"])]
+    DCB = [(40, "Date", "l"), (120, "Description", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
+    dcb = lambda r, dr="": [r["date"].strftime("%d/%m/%Y"), r["narr"], inr(r["dr"]) if r["dr"] else "", inr(r["cr"]) if r["cr"] else "", inr(r["bal"]) + dr]
+    HEAD = ["ICICI BANK LIMITED", "Statement of Transactions in Saving Account", "Customer Name : " + CLIENT, "Account No : 000401004321", "IFSC : ICIC0004321"]
+    # accounts: a masked SBI ..9999 (no IFSC), its next month, and real HDFC ..9999 accounts (this client's, the other's)
+    put("sbi-masked-9999.pdf", statement_pdf("State Bank of India", "", "XXXXXXXX9999", rows=stmt_rows(8, seed=41)))
+    put("sbi-masked-9999-nov.pdf", statement_pdf("State Bank of India", "", "XXXXXXXX9999", rows=stmt_rows(8, start=datetime.date(2026, 11, 1), seed=46)))
+    put("hdfc-9999-real.pdf", statement_pdf("HDFC Bank", "HDFC0009999", "50100077779999", rows=stmt_rows(8, start=datetime.date(2026, 11, 1), seed=42)))
+    put("hdfc-9999-other.pdf", statement_pdf("HDFC Bank", "HDFC0009999", "50100077779999", holder="Made-up Other Traders", rows=stmt_rows(8, start=datetime.date(2026, 12, 1), seed=43)))
+    put("hdfc-1234-dec-other.pdf", statement_pdf("HDFC Bank", "HDFC0001234", "50100012341234", holder="Made-up Other Traders", rows=stmt_rows(8, start=datetime.date(2026, 9, 1), seed=47)))
+    # real statements with another document's words in the heading
+    put("icici-linked-loan-nocolon.pdf", pdf([(["ICICI BANK LIMITED", "Account Number   000401004321", "Customer Name   " + CLIENT, "Account Type   Savings", "Linked Loan Account   NIL"], WDB, [wdb(r) for r in R])]))
+    put("icici-promo-credit-card.pdf", pdf([(HEAD + ["Get your Credit Card statement on WhatsApp - apply today"], WDB, [wdb(r) for r in R])]))
+    put("icici-sweep-fd-line.pdf", pdf([(HEAD + ["Auto sweep Fixed Deposit receipt is available in net banking"], WDB, [wdb(r) for r in R])]))
+    PM = [(40, "Date", "l"), (120, "Details", "l"), (650, "Amount", "r"), (800, "Balance", "r")]
+    put("newest-first-plusminus.pdf", pdf([(["Transactions", "01 Oct 2026 - 23 Oct 2026"], PM, [[r["date"].strftime("%d %b %Y"), r["narr"], ("+" if r["cr"] else "-") + inr(r["dr"] or r["cr"]), inr(r["bal"])] for r in reversed(R)])]))
+    put("salary-account-export.xlsx", xlsx([["Salary Account - transactions"], ["Gross interest earned this year 1,234.00"], ["Date", "Description", "Debit", "Credit", "Balance"]] + [[r["date"].strftime("%d/%m/%Y"), r["narr"], r["dr"] or None, r["cr"] or None, r["bal"]] for r in R]))
+    put("current-account-invoice-date.pdf", pdf([(["Current account transactions", "Invoice Date based search"], DCB, [dcb(r) for r in R])]))
+    # not statements, titled a little differently
+    put("party-ledger-title-after.pdf", pdf([(["Made-up Traders", "Alpha Supplies - Ledger Account", "1-Apr-2026 to 30-Sep-2026"], DCB, [dcb(r, " Dr") for r in R])]))
+    put("cash-account.pdf", pdf([(["Made-up Traders", "CASH ACCOUNT"], [(40, "Date", "l"), (120, "Particulars", "l"), (560, "Payments", "r"), (670, "Receipts", "r"), (800, "Balance", "r")], [wdb(r) for r in R])]))
+    put("term-deposit-confirmation.pdf", pdf([(["ICICI BANK LTD", "Term Deposit Confirmation", "Account No 000401004321", "Deposit No 7700012345"], [(40, "Date", "l"), (120, "Details", "l"), (700, "Amount", "r")], [["01/10/2026", "Principal", "2,00,000.00"], ["01/10/2027", "Maturity value", "2,14,000.00"]])]))
+    put("gstr2b.xlsx", xlsx([["GSTR-2B"], ["GSTIN of supplier", "Invoice number", "Invoice Date", "Invoice Value", "Taxable Value", "IGST"]] + [["09ZZZPS1234Z1Z5", "INV%d" % i, r["date"].strftime("%d-%m-%Y"), r["dr"] or r["cr"], round((r["dr"] or r["cr"]) / 1.18, 2), round((r["dr"] or r["cr"]) * .18 / 1.18, 2)] for i, r in enumerate(R)]))
+    return out
+
+
 if __name__ == "__main__":
     import sys
     for k, v in make(sys.argv[1] if len(sys.argv) > 1 else "/tmp/upload-say-files").items(): print(k, os.path.getsize(v))

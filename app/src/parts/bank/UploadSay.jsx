@@ -2,8 +2,8 @@
 // copy in bank statement, it did not reply anything.. it remains blank ... It should answer clearly"). At the top of the
 // Bank page in both looks and on every Bank tab: while a file is read, its progress ("Reading <file>… page 3 of 12"); then,
 // in the same place, one card per file with the file's name, what FinCom did or why not, and the one next step. The cards
-// and their actions: src/js/96-bank-upload-say.js (bankSayCards, bankSayAct). The answers of earlier uploads that worked
-// fold into one line ("9 earlier uploads ...: show"); Dismiss all is above the cards. A card whose file no reader could
+// and their actions: src/js/96-bank-upload-say.js (bankSayCards, bankSayAct). The answers of earlier uploads fold into one
+// line ("9 earlier answers: show"), except those waiting for the person; Dismiss all is above the cards. A card whose file no reader could
 // follow offers the columns of a sheet (ColsChoose) or the best reader, and the details for support behind a small link.
 import { useState } from "react";
 import { ColsChoose } from "./ColsRead.jsx";
@@ -15,7 +15,7 @@ function PwBox({ c, run }) {
   const [v, setV] = useState("");
   const go = (ev) => { ev.preventDefault(); run(v); };
   return <form className="up-pw" onSubmit={go}>
-    <label>Password <input type="password" autoComplete="off" data-upsay-pw="" value={v} onChange={(e) => setV(e.target.value)} aria-label={"Password of " + c.file} /></label>
+    <label>Password <input type="password" autoComplete="one-time-code" data-upsay-pw="" value={v} onChange={(e) => setV(e.target.value)} aria-label={"Password of " + c.file} /></label>
     <button type="submit" className="btn small primary" data-upsay-act="0" disabled={!!c.busy}>{c.acts[0] ? c.acts[0].label : "Open"}</button>
   </form>;
 }
@@ -66,6 +66,6 @@ export default function UploadSay({ b }) {
     </div>}
     {cards.map((c, i) => <Card key={c.id} b={b} c={c} next={(cards[i + 1] || cards[i - 1] || {}).id} />)}
     {!b.sayOld && old.length > 0 && <button type="button" className="linkbtn up-more" data-upsay-more="" onClick={more}>
-      {old.length + (old.length === 1 ? " earlier upload" : " earlier uploads") + " added or already here: show"}</button>}
+      {old.length + (old.length === 1 ? " earlier answer" : " earlier answers") + ": show"}</button>}
   </section>;
 }

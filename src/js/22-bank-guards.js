@@ -143,12 +143,21 @@ function markSalesReceived(r){
 /* ---------- which bank account a statement is ---------- */
 // The same account: the full account numbers agree when both are known (no X or * in them); otherwise the last four
 // digits and the IFSC, when both have one (audit of 22-Nov-2026: an IFSC read from a narration made a new account)
-function bankAccIs(a, meta, last4){
-  // an account a person said a statement of another number is (acc.aliases: "It is <account>", src/js/96-bank-upload-say.js)
-  if ((a.aliases || []).some(x => bankAccIs(x, meta, last4))) return true;
+function bankAccIs(a, meta, last4, noAlias){
+  // an account a person said a statement of another number is (acc.aliases: "It is <account>", src/js/96-bank-upload-say.js):
+  // only a statement of the same bank, and of the same IFSC when the statement has one (review 2 of 04-Dec-2026: a masked
+  // SBI ··9999 said to be ICICI ··4321 took a real HDFC ··9999 there unasked). Never for another client's account (noAlias)
+  if (!noAlias && (a.aliases || []).some(x => bankAliasIs(x, meta, last4))) return true;
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
   if (x && y) return x === y;
   return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc);
+}
+function bankAliasIs(x, meta, last4){
+  const bk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");
+  if (!bk(x.bank) || bk(x.bank) !== bk(meta.bank)) return false;
+  const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", a = full(x.acct), b = full(meta.acct);
+  if (a && b) return a === b;
+  return !!last4 && x.last4 === last4 && (!meta.ifsc || x.ifsc === meta.ifsc);
 }
 
 /* ---------- before a voucher goes to Tally ---------- */

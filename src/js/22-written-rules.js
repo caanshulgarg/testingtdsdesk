@@ -428,12 +428,12 @@ async function uploadStatements(files, force, opts){
       }
       let newAcc = false;
       if (!acc && last4){
-        const owners = Object.values(S.companies).filter(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4)));
+        const owners = Object.values(S.companies).filter(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4, 1)));
         if (owners.length === 1){
           await bankOv();
           // another client's account: said, nothing added here (its card can add it there)
           if (typeof bankSayOther === "function" && await bankSayOther(b, file, owners[0], meta, last4, hash, () => fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4))) continue; const moved = await fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4);
-          if (moved === null){ b.busy = ""; render(); return res; }
+          if (moved === null){ b.busy = ""; render(); continue; }
           if (moved) b.moved = {cid: owners[0].id, name: owners[0].name, file: file.name, last4};
           continue;
         }
@@ -454,14 +454,14 @@ async function uploadStatements(files, force, opts){
         if (guess.length === 1 || (guess.length && last4 && guess[0].name.includes(last4))) choiceGuess(co, "bank:" + acc.id, guess[0].name, "its name in Tally fits the statement");
         Store.saveCompany(co);
       }
-      const other = Object.values(S.companies).find(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4)));
+      const other = Object.values(S.companies).find(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4, 1)));
       // the lines not yet here, near-repeats held or marked, the statement's own dates and figures (src/js/96 BankOverlap)
       const sid = uid("st"), x = await bankTake(parsed, acc, b, sid, co.name, chk, file, hash), {rows, st} = x;
       // every line is already here, in a statement here: that statement is opened, nothing is charged or added
       if (!rows.length && x.top){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, x.top))) await bankOpenHeld(b.cid, x.top); continue; }
       // a line held aside as a repeat is not charged (review of 08-Nov-2026), nor one already uploaded (audit of 22-Nov-2026)
       const paid = x.rows.length - x.held;
-      if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))){ if (typeof bankSayErr === "function") bankSayErr(b, file, {code: "charge_refused"}); if (newAcc){ co.bankAccounts = co.bankAccounts.filter(a => a !== acc); Store.saveCompany(co); } b.busy = ""; render(); return res; }
+      if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))){ if (typeof bankSayErr === "function") bankSayErr(b, file, {code: "charge_refused"}); if (newAcc){ co.bankAccounts = co.bankAccounts.filter(a => a !== acc); Store.saveCompany(co); } b.busy = ""; render(); continue; }
       st.otherClient = other ? other.name : "";
       // another client (or this one afresh) opened while the file was read: the statement is kept under its own client,
       // written there, never on the page open now (audit of 22-Nov-2026), and suggested when its page is opened

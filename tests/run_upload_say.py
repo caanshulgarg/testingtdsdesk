@@ -132,7 +132,7 @@ def case(br, label, names, words, kind=None, added=False, look="on", answer=None
     ctx.close()
     return w
 
-NOT = ["does not look like a bank statement", "no dated lines with amounts and a running balance", "Nothing was added"]
+NOT = ["does not look like a bank statement", "could not find a bank statement’s lines", "Nothing was added"]
 def stays(pg, w, b, a, tag):
     pg.wait_for_timeout(9000)
     ok(len(pg.evaluate(WATCH)["cards"]) >= 1, tag + ": the answer is still there 9 s later (a toast would have gone)")

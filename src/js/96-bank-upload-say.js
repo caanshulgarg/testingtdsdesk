@@ -52,15 +52,24 @@ function bankSayCards(b){
   if (UpSayKeep.has(b.cid) && b.say !== UpSayKeep.get(b.cid)) b.say = UpSayKeep.get(b.cid);
   return b.say || [];
 }
+// o.swap: the id of the card this answer replaces (a card's own button: it keeps that card's upload, review 2 of
+// 04-Dec-2026: "Add it to <client>" pressed after a later upload left the old button and was counted in the later upload)
 function upSayAdd(b, file, o){
   if (!b) return false;
-  const id = "us" + (++upSayN), name = (file && file.name) || String(file || "");
+  const id = "us" + (++upSayN), name = (file && file.name) || String(file || ""), all = bankSayCards(b), was = o.swap && all.find(c => c.id === o.swap);
   UpSayActs.set(id, (o.acts || []).map(a => a.run));
-  const card = Object.assign({id, batch: b.upBatch || "", file: name, at: Date.now()}, o, {acts: (o.acts || []).map(a => ({label: a.label, primary: !!a.primary, link: !!a.link, cols: !!a.cols}))});
+  const card = Object.assign({id, batch: was ? was.batch : b.upBatch || "", file: name, at: Date.now()}, o, {swap: undefined, acts: (o.acts || []).map(a => ({label: a.label, primary: !!a.primary, link: !!a.link, cols: !!a.cols}))});
+  if (was) UpSayActs.delete(was.id);
   // one answer per file: a later answer for the same file in this upload replaces the earlier one
-  upSaySet(b, [card].concat(bankSayCards(b).filter(c => !(c.file === name && c.batch === card.batch))).slice(0, 20));
+  let list = [card].concat(all.filter(c => c !== was && !(c.file === name && c.batch === card.batch)));
+  // never a card that was not seen or that waits for the person: only folded answers of earlier uploads go, oldest first
+  // (review 2: with 24 files the first answers, and an open "Add it to <client>", were dropped)
+  for (let i = list.length - 1; list.length > 40 && i >= 0; i--) if (list[i].old) list.splice(i, 1);
+  upSaySet(b, list);
+  // what each file of this upload ended with, for the summary (bankSaySummary)
+  if (card.batch && card.batch === b.upBatch) (b.upKinds = b.upKinds || {})[name] = card.kind;
   if (typeof render === "function") render();
-  return true;
+  return id;
 }
 // a card's button, once at a time: a double click, or a second press while a slow charge is answered, does nothing
 function bankSayAct(b, id, i, arg){
@@ -68,7 +77,7 @@ function bankSayAct(b, id, i, arg){
   const c = bankSayCards(b).find(x => x.id === id);
   if (typeof f !== "function" || UpSayRun.has(id)) return;
   UpSayRun.add(id); if (c){ c.busy = i + 1; render(); }
-  return Promise.resolve().then(() => f(arg)).catch(e => { upSayReport(e); if (c) upSayAdd(b, c.file, {kind: "broke", tone: "bad", title: c.file + ": that did not work: something went wrong in FinCom.", text: "Nothing more was added. FinCom’s team has been told.", acts: []}); })
+  return Promise.resolve().then(() => f(arg)).catch(e => { upSayReport(e); if (c) upSayAdd(b, c.file, {swap: id, kind: "broke", tone: "bad", title: c.file + ": that did not work: something went wrong in FinCom.", text: "Nothing more was added. FinCom’s team has been told.", acts: []}); })
     .finally(() => { UpSayRun.delete(id); if (c){ c.busy = 0; render(); } });
 }
 function bankSayDismiss(b, id){
@@ -104,10 +113,11 @@ function bankSayStart(b, files, force){
   b.upFrom = acc && (acc.last4 || acc.acct) ? {id: st.acctId, words: upSayOf(acc) || upSayAcc(st.bank, acc.last4)} : null;
   b.upNow = {n: files.length, i: 0, file: files[0] ? files[0].name : "", at: Date.now()};
   b.upWho = (CO() || {}).name || "";
-  b.upNo = {}; b.sayOld = false;
-  // the cards of an earlier upload stay, those that worked folded into one line; a file uploaded again replaces its own
+  b.upNo = {}; b.upKinds = {}; b.upAlias = null; b.sayOld = false;
+  // the cards of an earlier upload stay, folded into one line, except those waiting for the person (another client's
+  // account, a password, a scanned file to read: review 2, ten answers took the screen); a file uploaded again replaces its own
   const names = new Set(files.map(f => f.name));
-  upSaySet(b, bankSayCards(b).filter(c => !names.has(c.file)).map(c => /^(ok|held|moved)$/.test(c.kind) ? Object.assign(c, {old: true}) : c));
+  upSaySet(b, bankSayCards(b).filter(c => !names.has(c.file)).map(c => /^(other|password|scanned)$/.test(c.kind) ? c : Object.assign(c, {old: true})));
   upSayWatchToasts();
 }
 function bankSayPre(b, file){
@@ -149,22 +159,30 @@ function bankSayProgress(b){
 }
 
 /* ---------- is this a bank statement? ---------- */
-// what a file's title says it is (its title lines only: lines with no "Label :", a sheet's own title rows)
+// What a file's title says it is: its title lines only (lines with no "Label :", a sheet's own title rows), and a kind's
+// words where a title puts them, at the start of a line (review 2 of 04-Dec-2026: "Linked Loan Account   NIL", "Get your
+// Credit Card statement on WhatsApp", "Auto sweep Fixed Deposit receipt ..." in a savings statement's heading were taken
+// for its kind). Fewer, stronger signals: a statement whose lines carry a running balance is asked about only for a strong
+// kind (a ledger, a cash book or register, a GST return, Form 26AS, a repayment schedule), never for a word such as
+// salary, invoice or registration; an FD advice only when its lines have no running balance.
 const UPSAY_KINDS = [
-  ["card", /credit\s*card|card\s*statement/i, "a credit card statement"],
-  ["loan", /\bloan\s*(account|statement|a\/c)\b|statement\s*of\s*loan/i, "a loan account statement"],
-  ["fd", /fixed\s*deposit\s*(advice|receipt|confirmation)|deposit\s*advice|\bFD\s*(advice|receipt)/i, "a fixed deposit advice"],
-  ["book", /cash\s*book|day\s*book|(sales|purchase|journal)\s*register/i, "a cash book or a register from the books of accounts"],
-  ["invoice", /tax\s*invoice|bill\s*of\s*supply|\binvoice\s*(no|number|date)\b/i, "an invoice"],
-  ["gst", /\bGSTR[-\s]?(1|2A|2B|3B|4|9C?)\b|form\s*gst/i, "a GST return"],
-  ["26as", /\b26\s*AS\b|annual\s*tax\s*statement|annual\s*information\s*statement/i, "Form 26AS (a tax statement)"],
-  ["deed", /sale\s*deed|sub[-\s]?registrar|registration\s*of\b|conveyance\s*deed|deed\s*of\s*(sale|gift|lease)/i, "a property registry copy or deed"],
-  ["salary", /^(?=[\s\S]*\b(salary|pay\s*slip|payslip)\b)(?=[\s\S]*\b(hra|gross|net\s*pay)\b)/i, "a salary sheet"],
-  ["ledger", /vch\.?\s*type|voucher\s*type|^ledger\s*:|^ledger\s*account\b/im, "a ledger exported from Tally"]];
-// not a statement when nothing else says it is one (no bank's words); read with good confidence: asked (bankSayKind)
-const UPSAY_HARD = {invoice: 1, gst: 1, "26as": 1, deed: 1, salary: 1, ledger: 1, book: 1};
+  ["card", /^\s*(credit\s*card\s*statement|card\s*statement|statement\s*of\s*credit\s*card)/im, "a credit card statement"],
+  ["loan", /^\s*([a-z]+\s+)?(loan\s*(account|a\/c)?\s*statement|statement\s*of\s*loan)/im, "a loan account statement"],
+  ["schedule", /^\s*(loan\s*)?(repayment|amorti[sz]ation|emi)\s*schedule/im, "a loan repayment schedule"],
+  ["fd", /^\s*([a-z]+\s+)?((fixed|term)\s*deposit\s*(advice|receipt|confirmation|certificate)|deposit\s*(advice|confirmation)|FD\s*(advice|receipt))/im, "a fixed deposit advice"],
+  ["gst", /^\s*(form\s*)?GSTR[-\s]?(1|2A|2B|3B|4|9C?)\b|^\s*form\s*gst/im, "a GST return"],
+  ["26as", /^\s*(form\s*)?26\s*AS\b|^\s*annual\s*(tax|information)\s*statement/im, "Form 26AS (a tax statement)"],
+  ["ledger", /vch\.?\s*type|voucher\s*type|^\s*ledger\s*:\s*[a-z]|\bledger\s*account\b/im, "a ledger exported from Tally"],
+  ["book", /\b(petty\s*)?cash\s*(book|account)\b|\bday\s*book\b|\b(sales|purchase|journal)\s*(register|book)\b/i, "a cash book or a register from the books of accounts"],
+  ["invoice", /^\s*(tax\s*invoice|bill\s*of\s*supply)\b|^\s*invoice\s*$/im, "an invoice"],
+  ["deed", /sale\s*deed|sub[-\s]?registrar|conveyance\s*deed|deed\s*of\s*(sale|gift|lease)|^\s*registration\s*of\s*(sale|gift|lease|deed|property|document)/im, "a property registry copy or deed"],
+  ["salary", /^(?=[\s\S]*\b(salary\s*(sheet|register|slip|for)|pay\s*slip|payslip|pay\s*sheet)\b)(?=[\s\S]*\b(hra|basic|gross|net\s*pay)\b)/i, "a salary sheet"]];
+// not a statement when nothing else says it is one (no bank's words): asked (bankSayKind), or said
+const UPSAY_HARD = {invoice: 1, gst: 1, "26as": 1, deed: 1, salary: 1, ledger: 1, book: 1, schedule: 1};
+// asked even when the lines carry a running balance (a ledger and a cash book have one)
+const UPSAY_STRONG = {gst: 1, "26as": 1, ledger: 1, book: 1, schedule: 1};
 // a bank's words in the heading (a running balance alone is not one: a ledger has it too)
-const UPSAY_BANKISH = /\bIFS(C|\s*code)\b|\b(a\/?c|account)\s*(no|number|num)\b|statement\s*of\s*(account|transactions)|account\s*statement|\bpass\s*book\b|\bwithdrawals?\b|\bdeposits?\b/i;
+const UPSAY_BANKISH = /\bIFS(C|\s*code)\b|\b(a\/?c|account)\s*(no|number|num)\b|statement\s*of\s*(account|transactions)|account\s*statement|\bpass\s*book\b|\bwithdrawals?\b|\bdeposits?\b|\b(savings?|current|salary|overdraft|od|cash\s*credit)\s*(account|a\/c)\b|\btransactions\b|\bnarration\b/i;
 function upSayLines(pages){
   const out = [];
   (pages || []).forEach(pg => {
@@ -190,7 +208,7 @@ function bankLook(diag, pages, sheet){
     const re = sheet ? /(?:^|\s)[-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?(?:\s*(?:cr|dr))?(?=\s|$)/gi : /(?:^|\s)[-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)\.\d{2}(?:\s*(?:cr|dr))?(?=\s|$)/gi;
     const money = s => (String(s).match(re) || []).map(m => bankAmount(m.trim().replace(/\s*(cr|dr)$/i, "")));
     const dated = s => String(s).split(/\s+/).some(t => DATE_TOKEN.test(t) && bankDate(t)) || /\b\d{1,2}[\s\-\/.](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-\/.,]+\d{2,4}\b/i.test(s);
-    let prevBal = null, words = 0, first = -1, firstDate = -1;
+    let prevBal = null, prevAmts = [], words = 0, first = -1, firstDate = -1;
     lines.forEach((s, i) => {
       words += s.split(/\s+/).length;
       const d = dated(s), m = d ? money(s).filter(v => v !== null) : [];
@@ -200,20 +218,24 @@ function bankLook(diag, pages, sheet){
         L.dl2++;
         const bal = m[m.length - 1];
         // a running balance: this line's balance is the one before it with one of this line's amounts added or taken
-        if (prevBal !== null && m.slice(0, -1).some(a => a && (Math.abs(r2(prevBal + a) - bal) <= 0.011 || Math.abs(r2(prevBal - a) - bal) <= 0.011))) L.runs++;
-        prevBal = bal;
+        // (oldest first), or with one of the line before's (newest first: review 2)
+        const near = a => a && (Math.abs(r2(prevBal + a) - bal) <= 0.011 || Math.abs(r2(prevBal - a) - bal) <= 0.011);
+        if (prevBal !== null && (m.slice(0, -1).some(near) || prevAmts.some(near))) L.runs++;
+        prevBal = bal; prevAmts = m.slice(0, -1);
       }
     });
     L.words += words;
     // the heading: the lines above the first dated line (never a transaction's narration), at most 30
     const cut = first >= 0 ? first : firstDate >= 0 ? firstDate : 30, headLines = lines.slice(0, Math.min(30, cut)), head = headLines.join("\n");
-    if (!L.head){ L.head = head.slice(0, 3000); L.titles = headLines.filter(x => !/:/.test(x) || /^ledger\s*:/i.test(x)).join("\n").slice(0, 2000); }
+    if (!L.head){ L.head = head.slice(0, 3000); L.titles = headLines.filter(x => !/:/.test(x) || /^\s*ledger\s*:/i.test(x)).join("\n").slice(0, 2000); }
     if (UPSAY_BANKISH.test(head) || BANK_NAMES.some(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*") + "\\b", "i").test(head))) L.bankish = true;
     if (!L.kind){ const k = UPSAY_KINDS.find(x => x[1].test(L.titles || "")); if (k) L.kind = k[0]; }
     L.scanned = diag.textChars != null ? diag.textChars < 50 : diag.ocrWords != null;
-    L.hard = !!UPSAY_HARD[L.kind] && !L.bankish;
-    // read: asked before it is added (an FD advice has a bank's words and is still not a statement)
-    L.ask = L.hard || L.kind === "fd";
+    // lines with a running balance: a statement, unless its title is a strong kind
+    const good = L.runs >= 2;
+    L.hard = !!UPSAY_HARD[L.kind] && !L.bankish && (!good || !!UPSAY_STRONG[L.kind]);
+    // read: asked before it is added (an FD advice and a repayment schedule have a bank's words and are not statements)
+    L.ask = L.hard || (L.kind === "fd" && !good) || L.kind === "schedule";
     L.not = L.hard || (!L.bankish && L.runs < 2) || !L.words;
     // a scanned file whose words the free reader could not read: not read yet (never called "not a statement")
     L.unread = L.scanned && L.words < 25;
@@ -244,11 +266,14 @@ function upSayOpen(b, sid){
   return () => { const c = upSayHere(b); if (!c) return; S.nlBankTab = "lines"; return Promise.resolve(c.cur === sid ? null : openStatement(sid)).then(() => { if (typeof bankTab === "function" && bankTab() === "rules") bankTabGo("review"); render(); }); };
 }
 function bankSayOk(b, file, st, x, newAcc, parsed){
+  const al = b.upAlias, co = al && al.file === file.name && S.companies[al.cid], to = co && (co.bankAccounts || []).find(a => a.id === al.acc);
+  if (to){ to.aliases = (to.aliases || []).filter(y => !(y.acct === al.x.acct && y.bank === al.x.bank)).concat(al.x).slice(-10); Store.saveCompany(co); }
+  if (al && al.file === file.name) b.upAlias = null;
   const acc = accountFor(st), n = (x && x.rows ? x.rows.length - (x.held || 0) : st.n) || 0, kind = parsed && parsed.diag && parsed.diag.look && parsed.diag.look.kind;
   const head = upSayOf(acc) || upSayAcc(st.bank, acc.last4);
   const more = [x && x.say && !/^\d+ transactions\.$/.test(x.say) ? x.say : "",
     kind === "card" || kind === "loan" ? "It looks like " + upSayKindWords(kind) + ": FinCom read its lines as it reads a bank account’s." : "",
-    parsed && parsed.claudeLast ? "No other reader could read it, so Claude read it." : "",
+    parsed && parsed.claudeLast ? "No other reader could read it, so Claude read it." : b.upForce === "claude" ? "Claude read it (charged per page from the firm’s credit)." : b.upForce === "google" ? "Google OCR read it." : "",
     newAcc ? (acc.ledger ? "A new account of " + (b.upWho || "this client") + ": confirm its Tally ledger." : "A new account of " + (b.upWho || "this client") + ": choose its Tally ledger.") : ""].filter(Boolean).join(" ");
   return upSayAdd(b, file, {kind: "ok", tone: "ok", title: head + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + " · " + n + (n === 1 ? " line" : " lines") + " read.", text: more,
     acts: [{label: "Open", primary: true, run: upSayOpen(b, st.id)}], sid: st.id});
@@ -264,10 +289,13 @@ function bankSayHeld(b, file, sid){
 }
 // Read, but its title says a ledger, a cash book, an FD advice (and no bank's words): asked once before it is added
 // (review of 04-Dec-2026: these were added as bank statements with no question). true: add it
+// A reading whose dates run more than a month past today is asked too (a deposit's maturity, a repayment schedule: review 2)
 async function bankSayKind(b, file, parsed){
   const L = parsed && parsed.diag && parsed.diag.look;
-  if (!L || !L.ask || b.upForce) return true;
-  const what = upSayKindWords(L.kind), n = parsed.rows.length;
+  const soon = new Date(Date.now() + 31 * 864e5).toISOString().slice(0, 10), last = (parsed.rows || []).reduce((m, r) => String(r.date || "") > m ? String(r.date) : m, "");
+  const late = last > soon && /^\d{4}-\d\d-\d\d/.test(last);
+  if (!(L && L.ask || late) || b.upForce) return true;
+  const what = L && L.ask ? upSayKindWords(L.kind) : "a deposit advice or a repayment schedule (its dates run to " + upSayDate(last) + ", after today)", n = parsed.rows.length;
   const a = await askConfirm({title: "Add " + file.name + " as a bank statement?", ok: "Add it as a bank statement",
     body: "<p>" + esc("This looks like " + what + ", not a bank statement.") + "</p><p>" + esc("Add it as a bank statement anyway? Its " + n + (n === 1 ? " line" : " lines") + " would go in the client’s bank lines.") + "</p>"});
   if (a) return true;
@@ -283,15 +311,16 @@ async function bankSayOther(b, file, owner, meta, last4, hash, fileThere){
   const openThere = () => { b.moved = {cid: owner.id, name: owner.name, file: file.name, last4}; bankAct("bankOpenMoved"); };
   // one button: it is added there only at this press (its "Open" comes once it is added: opening the other client first
   // left the statement nowhere); one press at a time, and one reading of that client's statements at a time
-  return upSayAdd(b, file, {kind: "other", tone: "warn", owner: owner.name, title: "This is a statement of " + what + ", an account of " + owner.name + ".",
+  let me = "";
+  return me = upSayAdd(b, file, {kind: "other", tone: "warn", owner: owner.name, title: "This is a statement of " + what + ", an account of " + owner.name + ".",
     text: "Nothing was added to " + (b.upWho || "this client") + ".",
     acts: [{label: "Add it to " + owner.name, primary: true, run: async () => {
       const on = uploadStatements.on || (uploadStatements.on = new Set());
       if (on.has(owner.id)){ toast("A statement of " + owner.name + " is being read now: press Add again in a moment."); return; }
       on.add(owner.id);
       let r; try { r = await fileThere(); } finally { on.delete(owner.id); }
-      if (r === true) upSayAdd(b, file, {kind: "moved", tone: "ok", title: "Added to " + owner.name + " (" + what + ").", text: "", acts: [{label: "Open " + owner.name, run: openThere}]});
-      else if (r === false) upSayAdd(b, file, {kind: "moved", tone: "info", title: "Already uploaded under " + owner.name + " (" + what + ").", text: "Nothing was added again.", acts: [{label: "Open " + owner.name, run: openThere}]});
+      if (r === true) upSayAdd(b, file, {swap: me, kind: "moved", tone: "ok", title: "Added to " + owner.name + " (" + what + ").", text: "", acts: [{label: "Open " + owner.name, run: openThere}]});
+      else if (r === false) upSayAdd(b, file, {swap: me, kind: "moved", tone: "info", title: "Already uploaded under " + owner.name + " (" + what + ").", text: "Nothing was added again.", acts: [{label: "Open " + owner.name, run: openThere}]});
     }}]});
 }
 // A statement of an account this client does not have in FinCom (its number read): asked, never made silently and never
@@ -304,12 +333,13 @@ async function bankSayAccount(b, co, file, meta, last4, parsed){
   // the client's first account, in the client's name: nothing to ask
   if (!accs.length && !other) return false;
   const what = upSayAcc(meta.bank, last4), was = b.upFrom && b.upFrom.words, key = (meta.bank || "") + "|" + last4;
-  const lead = "This is a statement of " + what + (holder ? " (" + holder + ")" : "") + ". " + (kind === "card" || kind === "loan" ? "It looks like " + upSayKindWords(kind) + ". " : "");
-  const no = (said, first) => upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: lead + (said ? "You said " + what + " is not " + co.name + "’s" + (first ? " (for " + first + ")" : "") + "." : "No account was chosen.") + " Nothing was added; upload it on the right client’s Bank page.", acts: []});
+  const lead = "This is a statement of " + what + (other ? " (" + holder + ")" : "") + ". " + (kind === "card" || kind === "loan" ? "It looks like " + upSayKindWords(kind) + ". " : "");
+  // (the account said once: review 2)
+  const no = (said, first) => upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: (said ? "You said " + what + " is not " + co.name + "’s" + (first ? " (for " + first + ")" : "") + "." : lead + "No account was chosen.") + " Nothing was added; upload it on the right client’s Bank page.", acts: []});
   if (b.upNo && b.upNo[key]){ no(true, b.upNo[key]); return null; }
   const body = '<p class="up-q">' + esc(lead + (accs.length ? co.name + " has no such account in FinCom." : "It is the first bank account of " + co.name + " in FinCom.")) + "</p>" +
     (was ? "<p>" + esc("You were on " + was + "; this file is " + what + ".") + "</p>" : "") +
-    (other ? "<p>" + esc("It is in the name of " + holder + ", not " + co.name + ".") + "</p>" : "") +
+    (other ? "<p>" + esc("It is in the name of " + holder + ", not " + co.name + ". If you add it, FinCom will not ask again about statements in this name for " + co.name + ".") + "</p>" : "") +
     '<div class="up-picks" role="group" aria-label="Whose account is it?">' + accs.map(a => '<button type="button" class="btn small" data-up-pick="' + esc(a.id) + '">' + esc("It is " + upSayOf(a)) + "</button>").join("") +
     '<button type="button" class="btn small" data-up-pick="no">' + esc("Not " + co.name + "’s — don’t add") + "</button></div>";
   let pick = "new", onKey = null;
@@ -332,7 +362,8 @@ async function bankSayAccount(b, co, file, meta, last4, parsed){
   if (pick === "new") return false;
   const acc = accs.find(x => x.id === pick);
   if (!acc) return false;
-  if (meta.acct || last4){ acc.aliases = (acc.aliases || []).filter(x => x.acct !== (meta.acct || "")).concat({bank: meta.bank || "", acct: meta.acct || "", last4, ifsc: meta.ifsc || ""}).slice(-10); Store.saveCompany(co); }
+  // remembered once the statement is added (bankSayOk: review 2, a charge refused still left it remembered)
+  if (meta.acct || last4) b.upAlias = {file: file.name, cid: co.id, acc: acc.id, x: {bank: meta.bank || "", acct: meta.acct || "", last4, ifsc: meta.ifsc || ""}};
   return acc;
 }
 // a known account's statement in the name of someone else than the client: asked once (a yes is kept with the client)
@@ -350,6 +381,7 @@ function upSayRetry(b, file, how){ return () => { if (!upSayHere(b)){ toast("Ope
 // the one reader that reads scanned pages, the best available: Claude, else Google OCR; null when neither is here
 function upSayReader(){ return typeof claudeReady === "function" && claudeReady() ? "claude" : typeof googleReady === "function" && googleReady() ? "google" : null; }
 const upSayReaderWords = rd => rd === "claude" ? "Claude reads each page (charged per page from the firm’s credit)" : "Google OCR reads each page";
+const upSayNoReader = () => "No reader for scanned pages is available here: " + (typeof Cloud === "object" && Cloud.on && Cloud.on() ? "reading with Claude is not set up for this firm." : "sign in to your FinCom firm account to read scanned pages with Claude.");
 function bankSayErr(b, file, err){
   try {
     const e = err || {}, code = e.code || "", d = e.diag || {}, L = d.look || null, name = file.name, nothing = " Nothing was added.", forced = !!b.upForce;
@@ -372,7 +404,7 @@ function bankSayErr(b, file, err){
     if (code === "pdf_broken" || code === "pdf_unavailable" || code === "xlsx_missing")
       return say({kind: "broken", title: code === "pdf_broken" ? name + " could not be opened: the file is damaged or is not really a PDF." : "FinCom’s reader for this kind of file did not load.", text: (code === "pdf_broken" ? "Download the statement again from net banking and upload that copy." : "Reload the page and upload it again.") + nothing, acts: code === "pdf_broken" ? [] : [{label: "Try again", primary: true, run: upSayRetry(b, file)}]});
     if (/^(no_credit|charge_off|charge_refused)$/.test(code) || d.claudeNo === "error" || readerFail || /^(ocr_not_working|network|timeout)$/.test(code) || (typeof navigator === "object" && navigator.onLine === false))
-      return say({kind: "reader", title: name + " was not read: " + (code === "charge_refused" ? "FinCom could not charge for reading its lines (see the message about credit)" : code === "no_credit" || code === "charge_off" ? bankErr(e).replace(/\.$/, "") : navigator.onLine === false ? "this computer is not connected to the internet" : code === "ocr_not_working" ? "FinCom’s own reader does not work in this browser" : (readerFail ? readerFail.method : "the reader") + " stopped before it finished") + ".",
+      return say({kind: "reader", title: name + (code === "charge_refused" ? " was read but not added: FinCom could not charge for its lines (see the message about credit)" : " was not read: " + (code === "no_credit" || code === "charge_off" ? bankErr(e).replace(/\.$/, "") : navigator.onLine === false ? "this computer is not connected to the internet" : code === "ocr_not_working" ? "FinCom’s own reader does not work in this browser" : (readerFail ? readerFail.method : "the reader") + " stopped before it finished")) + ".",
         text: "Nothing was added.", acts: [{label: "Try again", primary: true, run: upSayRetry(b, file, b.upForce || null)}]});
     // a scanned file the free reader could not read, or whose table it could not follow: Read it, the best reader, at the
     // person's press only (review of 04-Dec-2026: Google OCR and Claude were asked by themselves)
@@ -380,7 +412,7 @@ function bankSayErr(b, file, err){
       const rd = upSayReader();
       return say({kind: "scanned", tone: "warn", title: name + " is a scanned " + (isImage(file) ? "photo" : "document") + ", and FinCom’s own reader could not " + (L.unread ? "read its words." : "follow its table."),
         text: rd ? "Read it: " + upSayReaderWords(rd) + " and shows each page as it goes. Nothing was added yet."
-          : "No reader for scanned pages is available here: " + (typeof Cloud === "object" && Cloud.on && Cloud.on() ? "reading with Claude is not set up for this firm." : "sign in to your FinCom firm account to read scanned pages with Claude.") + " Or download the statement from net banking as PDF or Excel, which FinCom reads at once. Nothing was added.",
+          : upSayNoReader() + " Or download the statement from net banking as PDF or Excel, which FinCom reads at once. Nothing was added.",
         acts: rd ? [{label: "Read it", primary: true, run: upSayRetry(b, file, rd)}] : []});
     }
     if (L && L.not && !forced && unreadCode){
@@ -388,15 +420,17 @@ function bankSayErr(b, file, err){
       const looks = UPSAY_HARD[k] ? "It looks like " + upSayKindWords(k) + "." : L.scanned ? "It looks like a scanned document with no table." : "";
       // always a way through, at the person's press: a text PDF or a sheet read as found (and, with nothing found, the
       // plain card's columns or reader); a scanned file read with the best reader
+      // (a paid reader's cost said before the press; with none here, what would help: review 2)
       const rd = L.scanned ? upSayReader() : null, through = L.scanned ? (rd ? {label: "It is a bank statement: read it with " + (rd === "claude" ? "Claude" : "Google OCR"), link: true, run: upSayRetry(b, file, rd)} : null)
         : {label: "It is a bank statement: read it", link: true, run: upSayRetry(b, file, "free")};
-      return say({kind: "not", tone: "warn", title: name + " does not look like a bank statement: FinCom found no dated lines with amounts and a running balance in it. Nothing was added.",
-        text: [looks + where.w].filter(Boolean).join(" "), acts: [where.a, through].filter(Boolean)});
+      // worded as what FinCom could not find, never as a fact about the file (review 2: a newest-first statement)
+      return say({kind: "not", tone: "warn", title: name + " does not look like a bank statement: FinCom could not find a bank statement’s lines in it. Nothing was added.",
+        text: [looks + where.w, L.scanned ? (rd ? "If it is one: " + upSayReaderWords(rd) + "." : upSayNoReader()) : ""].filter(Boolean).join(" "), acts: [where.a, through].filter(Boolean)});
     }
     // read, and looks like a statement (or the person said it is one), but no reader could follow it: one plain sentence,
     // one next step (the columns of a sheet, or the best reader), and the details for support behind a small link
     const sheet = upSaySheet(name), head = sheet && Array.isArray(d.head) && d.head.length ? d.head : null, rd = !sheet ? upSayReader() : null;
-    const why = unreadCode ? "FinCom could not find its lines (dated lines with amounts) in it." : bankErr(e).replace(/\s*See “Why this file was not read”.*$/, "").replace(/^./, c => c.toUpperCase()).replace(/[.\s]*$/, ".");
+    const why = unreadCode ? "FinCom’s own readers could not follow its lines (dated lines with amounts)." : bankErr(e).replace(/\s*See “Why this file was not read”.*$/, "").replace(/^./, c => c.toUpperCase()).replace(/[.\s]*$/, ".");
     const report = b.lastFail && b.lastFail.file === name ? b.lastFail.report : "";
     const read = !head && rd && d.claudeNo !== "not_statement";
     const acts = [head ? {label: "Choose the columns", primary: true, cols: true, run: upSayRetry(b, file)} : read ? {label: "Read it with " + (rd === "claude" ? "Claude" : "Google OCR"), primary: true, run: upSayRetry(b, file, rd)} : null,
@@ -420,9 +454,9 @@ async function upSayWithPw(b, file, pw){
 }
 // the line over the cards of one upload of several files: "3 added, 1 not a bank statement"
 function bankSaySummary(b){
-  const cards = bankSayCards(b).filter(c => c.batch === b.upBatch);
-  if (cards.length < 2 || (b.upNow && b.upNow.i < b.upNow.n)) return "";
-  const n = k => cards.filter(c => k.includes(c.kind)).length, parts = [];
+  const kinds = Object.values(b.upKinds || {});
+  if (kinds.length < 2 || (b.upNow && b.upNow.i < b.upNow.n)) return "";
+  const n = k => kinds.filter(c => k.includes(c)).length, parts = [];
   const add = (k, w) => { const v = n(k); if (v) parts.push(v + " " + w); };
   add(["ok", "moved"], "added"); add(["held"], "already uploaded"); add(["not"], "not a bank statement"); add(["scanned"], "scanned, not read yet");
   add(["other", "notadded"], "not added"); add(["password"], "locked with a password");
