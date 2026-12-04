@@ -173,7 +173,10 @@ async function openBooksNow(cid){
   // prefetch-books: these books being brought in behind the page (src/js/98) are finished first, at once, and opened from
   // this browser's store: nothing fetched twice
   if (typeof Prefetch === "object" && Prefetch.cur === cid) await Prefetch.rush(cid);
-  const t0 = Date.now(), saved = await Books.load(cid);
+  // (next-fix-books-opening, check 1) this browser's copy that cannot be read is not taken for none (the empty books, whose
+  // next save wrote over the copy): the books are not opened, and the page says so (openFailed)
+  const t0 = Date.now(); let saved;
+  try { saved = await Books.load(cid, true); } catch (e){ throw new Error("this browser’s copy of them could not be read"); }
   // another client was opened meanwhile, or these books were put in meanwhile (an import, the cloud's copy; since
   // 25-Oct-2026 Ledgers.watch opens a client's books with the client, so this opening can still be reading this browser's
   // store when they come): never written over with the older copy kept here

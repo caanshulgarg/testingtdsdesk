@@ -7,10 +7,20 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
   i.   Payroll: Keep with the books / Replace them are disabled, "Opening <client>'s books…" beside them; nothing written
   ii.  ITR: its controls are disabled with the same line; nothing written
   iii. saveBooks() on the placeholder: refused ({ok: false, why}), the plain words shown, the store byte-identical
-  iv.  a live item arriving meanwhile: held, applied once the books have opened (in the books and the store), store not wiped
+  iv.  a live item arriving meanwhile: not taken nor recorded as received (the opening's pull fetches it: viii), store not wiped
   v.   once open: Keep with the books saves, and every other part of the stored books is byte-identical
   vi.  books opened from this browser's copy (cached) and a client with no copy here still save while they open
   vii. no sync push (BookSync blob or BookItems) of the placeholder; tried again later
+ check round 1 (the cloud stubbed, every call recorded; made-up rows):
+  viii. a live item taken while the books open (a copy here, or none and no sync record): never sent as removed, and in
+        the books once open (the opening's own pull fetches it: nothing is recorded as received meanwhile)
+  ix.   an item taken (one new, one changed) and then the store read fails: the page says so; reopened, nothing is sent
+        as removed or reverted, and both come in; no push retried while the books never opened
+  x.    a client with no copy here, prefetched (Prefetch.rush) while it is opened: nothing sent as removed, all in the books
+  xi.   the older sync path (client_books): a pull in flight while the books open, then a save: the other person's
+        challan in the books, the store and every copy sent (not reverted)
+  xii.  the store cannot be read on opening: not opened as empty books; the ITR says so, its controls off, store untouched
+  xiii. the older sync path: a copy missing parts the server has is never sent without them
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
 import os, sys, json, tempfile, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -61,6 +71,31 @@ HOLD = """() => { if (!window.__realLoad) window.__realLoad = Books.load; window
 REOPEN = """(cid) => { S.books = null; Books.mem.clear(); openBooks(cid); render(); return S.books && S.books.loading && !S.books.cached && !Array.isArray(S.books.vouchers); }"""
 RELEASE = """async (cid) => { if (window.__rel) window.__rel(); window.__rel = null; const t0 = Date.now(); while ((!S.books || S.books.cid !== cid || S.books.loading) && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 50));
   await new Promise((r) => setTimeout(r, 400)); await (Books.q[cid] || Promise.resolve()); return !!(S.books && S.books.cid === cid && !S.books.loading); }"""
+# a stubbed cloud: every call recorded; client_book_items served from window.__rows[cid] (items saved are added there, as
+# the server does); client_books (the older path) from window.__blob
+CLOUD = """(items) => { window.__calls = []; window.__rows = window.__rows || {}; window.__sq = window.__sq || 100;
+  Cloud.on = () => true; Cloud.st.firm = 'f-made-up'; Cloud.st.me = 'me-made-up'; Cloud.st.mfa = false; Cloud.sess = () => ({user_id: 'me-made-up', access_token: 'x'});
+  BookSync.off = false; BookItems.off = !items; try { TCloud.on = () => false; } catch (e) {} try { Live.start = () => {}; } catch (e) {} try { CloudDocs.on = () => false; } catch (e) {}
+  Cloud.api = async (path, o) => { path = String(path); const body = o && o.body ? JSON.parse(JSON.stringify(o.body)) : null; window.__calls.push({path, body});
+    let m = /^client_book_items\\?select=key.*client_id=eq\\.([^&]+)(?:&key=eq\\.([^&]+))?.*seq=gt\\.(\\d+)/.exec(path);
+    if (m) return (window.__rows[decodeURIComponent(m[1])] || []).filter((r) => r.seq > +m[3] && (!m[2] || r.key === m[2]));
+    m = /^client_book_items\\?select=seq&client_id=eq\\.([^&]+)&seq=gt\\.(\\d+)/.exec(path);
+    if (m) return (window.__rows[decodeURIComponent(m[1])] || []).filter((r) => r.seq > +m[2]).map((r) => ({seq: r.seq}));
+    if (/rpc\\/save_book_items/.test(path)) { const l = window.__rows[body.p_client] = window.__rows[body.p_client] || [];
+      const out = body.p_items.map((x) => { const q = ++window.__sq; l.push({seq: q, key: x.k, item: x.i, ord: x.o, data: x.d, deleted: !!x.del, updated_at: new Date().toISOString(), updated_by: 'me-made-up'}); return {seq: q}; }); return {ok: true, items: out}; }
+    if (/rpc\\/save_client_books/.test(path)) { const b = window.__blob || {rev: 0}; if ((body.p_base || 0) !== b.rev) return {ok: false, rev: b.rev, data: b.data, updated_by: b.by};
+      window.__blob = {rev: b.rev + 1, data: body.p_data, by: 'me-made-up'}; return {ok: true, rev: b.rev + 1}; }
+    if (/^client_books\\?/.test(path)) return window.__blob && window.__blob.rev ? [{rev: window.__blob.rev, data: JSON.parse(JSON.stringify(window.__blob.data)), updated_at: new Date().toISOString(), updated_by: window.__blob.by}] : [];
+    if (/^rpc\\//.test(path)) return {ok: true};
+    return []; };
+  return true; }"""
+SENT = """() => window.__calls.filter((c) => /save_book_items/.test(c.path)).flatMap((c) => c.body.p_items)"""
+BLOBS = """() => window.__calls.filter((c) => /save_client_books/.test(c.path)).map((c) => ({base: c.body.p_base, keys: Object.keys(c.body.p_data || {}).sort(), challans: ((c.body.p_data || {}).challans || []).map((x) => x.id)}))"""
+def row(seq, key, item, data, ord=None, by="other-made-up"): return {"seq": seq, "key": key, "item": item, "ord": ord, "data": data, "deleted": False, "updated_at": "2026-12-01T10:00:00Z", "updated_by": by}
+TAKE = """async ([cid, rows]) => { await BookItems.queue(cid, () => BookItems.take(cid, rows, {first: false, cursor: true})); return true; }"""
+# the opening's own read of the store held, and then failed (a store error)
+HOLDF = """() => { if (!window.__realLoad) window.__realLoad = Books.load; window.__relf = null;
+  Books.load = function(cid) { Books.load = window.__realLoad; return new Promise((ok, no) => { window.__relf = () => no(new Error('made-up store read error')); }); }; }"""
 def settle(pg, ms=400):
     pg.wait_for_timeout(ms)
     try: pg.wait_for_function("() => !document.querySelector('[data-loading-page], .react-loading')", timeout=8000)
@@ -83,6 +118,7 @@ def toasts(pg): return pg.evaluate("() => window.__toasts.slice()")
 def opening_line(pg, sel):
     return pg.inner_text(sel) if pg.locator(sel).count() else ""
 LINE = "Opening " + NAME + "’s books…"
+BOOKSYNC_WAIT = 6500
 
 with sync_playwright() as p:
     br = p.chromium.launch()
@@ -122,8 +158,8 @@ with sync_playwright() as p:
         s0 = pg.evaluate(RAW, "c1")
         pg.evaluate(HOLD); pg.evaluate(REOPEN, "c1"); settle(pg, 300)
         rep = pg.locator("[data-keep-sure]")
-        # (the placeholder holds no salaries, so the question is not shown; held open from this browser's copy, it is, disabled)
-        ok(rep.count() == 0 or rep.is_disabled(), "i. Replace them cannot be pressed while the books open")
+        # (the placeholder holds no salaries, so the question is not shown; held open from this browser's copy, it is, disabled: below)
+        ok(rep.count() == 0, "i. Replace them is not there to press while the books open (the placeholder holds no salaries)")
         ok(pg.locator("[data-keep]").count() == 1 and pg.locator("[data-keep]").is_disabled() and LINE in opening_line(pg, "[data-step=read] [data-opening]"), "i. nor Keep with the books (disabled), 'Opening <client>'s books…' beside it")
         if rep.count() and not rep.is_disabled(): rep.click(); settle(pg, 600)
         if pg.locator("[data-keep]").count() and not pg.locator("[data-keep]").is_disabled(): pg.click("[data-keep]"); settle(pg, 600)
@@ -179,10 +215,12 @@ with sync_playwright() as p:
         ok("The books are still opening. Try again in a moment." not in toasts(pg), "iv. a change from the server says nothing about the opening")
         ok(pg.evaluate(RELEASE, "c1"), "iv. the books opened")
         settle(pg, 800)
-        got = pg.evaluate("() => ({n: (S.books.vouchers || []).length, live: (S.books.challans || []).some((c) => c.id === 'chLive1'), old: (S.books.challans || []).some((c) => c.id === 'chMU0'), map: Object.keys(S.books.map || {}).length})")
-        ok(got["live"] and got["old"] and got["n"] == 5 and got["map"] >= 2, "iv. the item is in the opened books, nothing else lost (%s)" % got)
+        # (check round 1) not taken while the books open, nor recorded as received: the opening's own pull fetches it again
+        # into the books opened (viii, with the cloud); the books opened whole
+        got = pg.evaluate("async () => { const m = await IDBStore.get('bookitems:c1'); return {n: (S.books.vouchers || []).length, old: (S.books.challans || []).some((c) => c.id === 'chMU0'), map: Object.keys(S.books.map || {}).length, seq: (m && m.seq) || 0, base: !!(m && m.base && m.base['challans\\u0001#chLive1'])}; }")
+        ok(got["old"] and got["n"] == 5 and got["map"] >= 2 and got["seq"] < 5 and not got["base"], "iv. the books opened whole; the item not recorded as received (fetched again by the opening's pull) (%s)" % got)
         pl = pg.evaluate(PARTS, "c1")
-        ok("chLive1" in pl["parts"].get("challans", "") and "chMU0" in pl["parts"].get("challans", "") and pl["n"] == 5 and "Rent" in pl["parts"].get("map", ""), "iv. and in the store (entries %d)" % pl["n"])
+        ok("chMU0" in pl["parts"].get("challans", "") and pl["n"] == 5 and "Rent" in pl["parts"].get("map", ""), "iv. the store whole (entries %d)" % pl["n"])
         ctx.close()
         print("== vii. no sync push of the books while they open")
         ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
@@ -218,6 +256,118 @@ with sync_playwright() as p:
         pc = pg.evaluate(PARTS, "c3")
         ok(not (r and r.get("ok") is False) and "Empty Shell Person" in pc["parts"].get("salary", ""), "vi (c). the empty shell of a client with no copy here saves while opening")
         pg.evaluate("async () => { window.__urel && window.__urel(); window.usageSoon = window.__realUsage; }"); settle(pg, 400)
+        ctx.close()
+
+        for mode in ("cached", "shell"):
+            print("== viii (%s). a live item taken while the books open is never sent as removed" % mode)
+            ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+            pg.evaluate(CLOUD, True)
+            pg.evaluate("async () => { delete BookItems.st.c1; await BookItems.push('c1'); }")      # first sync: the server holds every item
+            if mode == "shell":       # a browser with no copy of the client and no sync record (the server holds the items)
+                pg.evaluate("async () => { await IDBStore.write(Books.K('c1').map((k) => [k, null]).concat([['bookitems:c1', null]])); delete BookItems.st.c1; Books.mem.clear(); Books.vk = {}; }")
+            live = row(500, "challans", "#chLive1", {"id": "chLive1", "section": "194J", "amt": 777, "date": "20261009"}, 9)
+            pg.evaluate("(r) => { window.__rows.c1.push(r); }", live)
+            pg.evaluate(HOLD); pg.evaluate(REOPEN, "c1"); pg.evaluate("() => { window.__calls = []; }")
+            pg.evaluate(TAKE, ["c1", [live]])
+            ok(pg.evaluate(RELEASE, "c1"), "viii (%s). the books opened" % mode)
+            pg.wait_for_timeout(4500)
+            dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+            ok(not dels, "viii (%s). nothing sent as removed (%s)" % (mode, dels))
+            got = pg.evaluate("() => ({live: (S.books.challans || []).some((c) => c.id === 'chLive1'), old: (S.books.challans || []).some((c) => c.id === 'chMU0'), map: Object.keys(S.books.map || {}).length, n: (S.books.vouchers || []).length})")
+            ok(got["live"] and got["old"] and got["map"] >= 2 and (mode == "shell" or got["n"] == 5), "viii (%s). the live item in the books once open, nothing else lost (%s)" % (mode, got))
+            ok("chLive1" in pg.evaluate(PARTS, "c1")["parts"].get("challans", ""), "viii (%s). and in the store" % mode)
+            ctx.close()
+
+        print("== ix. items taken while the books open, then the store read fails; reopened")
+        ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+        pg.evaluate(CLOUD, True)
+        pg.evaluate("async () => { delete BookItems.st.c1; await BookItems.push('c1'); }")
+        new1 = row(500, "challans", "#chLive1", {"id": "chLive1", "section": "194J", "amt": 777, "date": "20261009"}, 9)
+        chg = row(501, "challans", "#chMU0", {"id": "chMU0", "section": "194C", "amt": 999, "date": "20261007"}, 0)
+        pg.evaluate("(r) => { window.__rows.c1.push(...r); }", [new1, chg])
+        pg.evaluate(HOLDF); pg.evaluate(REOPEN, "c1"); pg.evaluate("() => { window.__calls = []; }")
+        pg.evaluate(TAKE, ["c1", [new1, chg]])
+        pg.evaluate("() => window.__relf()")
+        pg.wait_for_function("() => S.books && S.books.openFailed", timeout=10000); settle(pg, 400)
+        ok(pg.locator("text=could not be opened").count() >= 1, "ix. the page says the books could not be opened")
+        n0 = pg.evaluate("""async () => { let n = 0; const rp = BookItems.pushNow; BookItems.pushNow = function (c) { n++; return rp.call(BookItems, c); };
+          BookItems.schedule('c1'); await new Promise((r) => setTimeout(r, 5000)); BookItems.pushNow = rp; return n; }""")
+        ok(n0 <= 1, "ix. no push tried again and again while the books never opened (%d in 5 s)" % n0)
+        # reopened (as after Reload FinCom: what this browser kept of the sync read again)
+        pg.evaluate("async () => { delete BookItems.st.c1; BookSync.st = {}; S.books = null; Books.mem.clear(); await openBooks('c1'); }")
+        pg.wait_for_timeout(4500)
+        sent = pg.evaluate(SENT)
+        dels = [(x["k"], x["i"]) for x in sent if x.get("del")]
+        back = [x for x in sent if x.get("i") == "#chMU0" and (x.get("d") or {}).get("amt") == 500]
+        ok(not dels and not back, "ix. reopened: nothing sent as removed or reverted (removed %s, reverted %d)" % (dels, len(back)))
+        got = pg.evaluate("() => ({live: (S.books.challans || []).some((c) => c.id === 'chLive1'), amt: ((S.books.challans || []).find((c) => c.id === 'chMU0') || {}).amt, n: (S.books.vouchers || []).length})")
+        ok(got["live"] and got["amt"] == 999 and got["n"] == 5, "ix. both items in the books reopened (%s)" % got)
+        ctx.close()
+
+        print("== x. a client with no copy here, prefetched while it is opened")
+        ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+        pg.evaluate(CLOUD, True)
+        rows = [row(1, "challans", "", {"$t": "arr"}), row(2, "challans", "#chA", {"id": "chA", "section": "194C", "amt": 100, "date": "20261001"}, 0),
+                row(3, "challans", "#chB", {"id": "chB", "section": "194J", "amt": 200, "date": "20261002"}, 1),
+                row(4, "pans", "", {"$t": "obj"}), row(5, "pans", ".Made Up Vendor", "AAAPZ1234Z")]
+        pg.evaluate("(r) => { window.__rows.c3 = r; window.__calls = []; }", rows)
+        r = pg.evaluate("""async () => { Books.mem.clear(); S.books = null; S.coId = 'c3';
+          // Prefetch.items' read and take (nothing here yet), rushed by the opening (Prefetch is loaded with the first opening:
+          // its rush as src/js/98 has it, if not loaded yet)
+          const P = (typeof Prefetch === 'object' && Prefetch) || (window.Prefetch = {cur: '', curP: null, rush(cid) { return this.cur === cid && this.curP ? this.curP : Promise.resolve(); }});
+          P.cur = 'c3'; let go; const gate = new Promise((ok) => { go = ok; });
+          P.curP = BookItems.queue('c3', async () => { await gate; const rows = await BookItems.fetch('c3', 0); if (rows.length) await BookItems.take('c3', rows, {first: true, cursor: true}); });
+          const op = openBooks('c3'); go(); await op; await P.curP; P.cur = ''; P.curP = null;
+          await new Promise((ok) => setTimeout(ok, 4500));
+          return {open: !!(S.books && S.books.cid === 'c3' && !S.books.loading), challans: (S.books.challans || []).map((c) => c.id).sort(), pans: Object.keys(S.books.pans || {})}; }""")
+        dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+        ok(not dels, "x. nothing sent as removed (%s)" % dels)
+        ok(r["open"] and r["challans"] == ["chA", "chB"] and r["pans"] == ["Made Up Vendor"], "x. every item in the books (%s)" % r)
+        ctx.close()
+
+        print("== xi. the older sync path: a pull in flight while the books open, then a save")
+        ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+        pg.evaluate(CLOUD, False)
+        pg.evaluate("""async () => { const work = BookSync.work(S.books); await BookSync.keepBase('c1', 1, work);
+          const theirs = JSON.parse(JSON.stringify(work)); theirs.challans.push({id: 'chOther', section: '194J', amt: 999, date: '20261011'});
+          window.__blob = {rev: 2, data: theirs, by: 'other-made-up'};
+          const real = BookSync.fetch; window.__fgo = null; BookSync.fetch = function (cid) { BookSync.fetch = real; return new Promise((ok) => { window.__fgo = () => ok(real.call(BookSync, cid)); }); };
+          window.__pull = BookSync.pull('c1'); window.__calls = []; }""")
+        pg.evaluate(HOLD); pg.evaluate(REOPEN, "c1")
+        pg.evaluate("async () => { window.__fgo(); await window.__pull; }")
+        ok(pg.evaluate(RELEASE, "c1"), "xi. the books opened")
+        pg.wait_for_timeout(2500)
+        pg.evaluate("async () => { S.books.pans = Object.assign({}, S.books.pans, {'Made Up Vendor': 'AAAPZ9999Z'}); await saveBooks(); }")
+        pg.wait_for_timeout(BOOKSYNC_WAIT)
+        got = pg.evaluate("async () => { const st = await Books.load('c1'); return {open: (S.books.challans || []).map((c) => c.id), store: ((st || {}).challans || []).map((c) => c.id), cloud: ((window.__blob.data || {}).challans || []).map((c) => c.id), rev: window.__blob.rev}; }")
+        ok("chOther" in got["open"] and "chOther" in got["store"], "xi. the other person's challan in the books and the store (%s)" % got)
+        bl = pg.evaluate(BLOBS)
+        ok("chOther" in got["cloud"] and all("chOther" in b["challans"] for b in bl), "xi. never sent without it; the server keeps it (%s)" % bl)
+        ctx.close()
+
+        print("== xii. the store cannot be read on opening")
+        ctx, pg = page(br, {"tab": "itr"}); pg.wait_for_selector("[data-itr-form]", timeout=20000); settle(pg, 300)
+        s0 = pg.evaluate(RAW, "c1")
+        pg.evaluate("() => { const real = IDBStore.gets; IDBStore.gets = function () { IDBStore.gets = real; return Promise.reject(new Error('made-up store read error')); }; }")
+        pg.evaluate("(cid) => { S.books = null; Books.mem.clear(); openBooks(cid); render(); }", "c1")
+        pg.wait_for_function("() => S.books && S.books.cid === 'c1' && (S.books.openFailed || !S.books.loading)", timeout=15000); settle(pg, 500)
+        st = pg.evaluate("() => ({failed: S.books.openFailed || '', loading: !!S.books.loading, n: (S.books.vouchers || []).length})")
+        ok(bool(st["failed"]), "xii. the books are not opened as empty books (%s)" % st)
+        line = opening_line(pg, "[data-itr-opening]")
+        ok("could not be opened" in line and pg.locator("[data-itr-form]").is_disabled(), "xii. the ITR says so (%r), its controls off" % line)
+        if not pg.locator("[data-itr-form]").is_disabled(): pg.locator("[data-itr-form]").select_option("ITR-3"); settle(pg, 700)
+        ok(pg.evaluate(RAW, "c1") == s0, "xii. the stored books byte-identical")
+        ctx.close()
+
+        print("== xiii. the older sync path: a copy missing parts is never sent without them")
+        ctx, pg = page(br, {"tab": "import"}); settle(pg, 300)
+        pg.evaluate(CLOUD, False)
+        pg.evaluate("""async () => { const work = BookSync.work(S.books); await BookSync.keepBase('c1', 5, work); window.__blob = {rev: 5, data: JSON.parse(JSON.stringify(work)), by: 'me-made-up'};
+          await Books.save('c1', {cid: 'c1', salary: [{name: 'Only Row', month: '202610', gross: 1}]}); await (Books.q.c1 || Promise.resolve());
+          window.__calls = []; S.books = null; Books.mem.clear(); await openBooks('c1'); }""")
+        pg.wait_for_timeout(BOOKSYNC_WAIT)
+        bl = pg.evaluate(BLOBS); cl = pg.evaluate("() => Object.keys(window.__blob.data || {}).sort()")
+        ok(all({"challans", "map", "pans", "alloc"} <= set(b["keys"]) for b in bl) and {"challans", "map", "pans", "alloc"} <= set(cl), "xiii. every copy sent keeps the parts (%s; the server's: %s)" % (bl, cl))
         ctx.close()
     finally:
         br.close()

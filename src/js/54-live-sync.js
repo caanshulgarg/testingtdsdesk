@@ -142,6 +142,7 @@ Object.assign(BookItems, {
     const ids = missing();
     if (!ids.length || s.healed === ids.join(",")){ s.chMiss = ids.length; return; }
     const rows = (await this.fetch(cid, 0, "challans")).filter(r => r.item[0] === "#" && !r.deleted && r.data && !have.has(r.data.id));
+    if (BookSync.opening(cid)) return;        // (next-fix-books-opening) as take: fetched again once the books are open
     rows.forEach(r => { have.add(r.data.id); s.base[this.ik(r.key, r.item)] = this.h(r.data, r.ord); s.bv = (s.bv || 0) + 1; });
     if (rows.length) await this.into(cid, rows.map(r => ({k: r.key, i: r.item, o: r.ord, d: r.data})));
     const left = missing();
@@ -150,6 +151,10 @@ Object.assign(BookItems, {
   },
   // rows from the server (fetched, or live): applied unless this computer changed the same item later
   async take(cid, rows, o){
+    // (next-fix-books-opening, check 1) the open client's books still opening (the bare placeholder, src/js/18): nothing is
+    // taken nor recorded as received (s.base, the cursor), so the opening's own pull fetches the rows again into the books
+    // opened. Recorded and only held, they were sent back as removed (or as they were) when not yet in the books
+    if (BookSync.opening(cid)) return 0;
     const s = await this.state(cid), me = Live.me();
     // next-speed-pages (11-Nov-2026): nothing came (the 45-second round, most of the time): the work part is not copied
     // and cut into items for nothing (10 MB on a large client: a 0.5 s freeze, 2 s on an office PC, every 45 s).
@@ -159,6 +164,7 @@ Object.assign(BookItems, {
     const known = (r, n) => { const b0 = s.base[this.ik(r.key, r.item)]; return b0 === hs[n] || (!r.deleted && this.same(b0, r.key, r.item, r.data, r.ord)); };
     const fresh = rows.filter((r, n) => !known(r, n)), keys = [...new Set(fresh.map(r => r.key))];
     const work = fresh.length ? ((await BookSync.localWork(cid, keys)) || {}) : {}, mine = fresh.length ? this.split(work) : new Map(), use = [], notes = [];
+    if (BookSync.opening(cid)) return 0;      // (check 1) began opening meanwhile: as above
     rows.forEach((r, n) => {
       const key = this.ik(r.key, r.item), hNew = hs[n];
       if (o.cursor) s.seq = Math.max(s.seq, num(r.seq));
@@ -209,11 +215,13 @@ Object.assign(BookItems, {
     if (!row || !row.data) return;
     const sb = await BookSync.loadBase(cid), mine = (await BookSync.localWork(cid)) || {}, clash = [];
     const merged = sb.rev === 0 && !Object.keys(sb.base || {}).length && !Object.keys(mine).length ? row.data : BookSync.merge(sb.base || {}, mine, row.data, [], clash);
+    if (BookSync.opening(cid)) return;        // (next-fix-books-opening) as take: read again once the books are open
     await BookSync.keepBase(cid, row.rev, row.data);
     await BookSync.apply(cid, merged);
   },
   // ---------- to the server: the items changed since this computer last agreed with it
   schedule(cid){
+    if (S.books && S.books.cid === cid && S.books.openFailed && BookSync.opening(cid)) return;   // (next-fix-books-opening) never opened: not tried again
     const s = this.st[cid] || (this.st[cid] = {seq: 0, base: {}, chain: Promise.resolve()});
     s.editAt = Date.now();
     Live.saving();
@@ -226,6 +234,8 @@ Object.assign(BookItems, {
     if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     const s = await this.state(cid);
     if (BookSync.of(cid).readonly) return 0;
+    // (next-fix-books-opening, check 1) never while items for these books are held (not in them yet: they would be sent as removed)
+    if (this.heldIn && this.heldIn[cid]){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     // next-speed-pages (11-Nov-2026): the open client's work part as text first; the same text as at the end of the last
     // pass that left nothing to send (everything sent, nothing held back), with the same record of what the server has
     // (s.base: the same object, not written since: s.bv) and the same permissions to remove many items: nothing to send

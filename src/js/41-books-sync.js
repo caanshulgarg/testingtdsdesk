@@ -113,6 +113,7 @@ const BookSync = {
   /* ---------- sending ---------- */
   schedule(cid){
     if (!this.on() || !cid) return;
+    if (S.books && S.books.cid === cid && S.books.openFailed && this.opening(cid)) return;   // (next-fix-books-opening) never opened: not tried again
     if (typeof BookItems === "object" && BookItems.on()){ BookItems.schedule(cid); return; }     // live sync: item by item, at once (54-live-sync.js)
     const s = this.of(cid);
     clearTimeout(s.timer);
@@ -132,14 +133,22 @@ const BookSync = {
       for (let round = 0; round < 4; round++){
         const mine = await this.localWork(cid);
         if (!mine || (s.rev === 0 && !Object.keys(mine).length)) break;   // nothing to send yet
+        // (next-fix-books-opening, check 1) a part missing here (a copy wiped, storage cleared) is never sent as removed: as
+        // live sync (BookItems.pushNow), the server's part stays
+        Object.keys(s.base || {}).forEach(k => { if (mine[k] === undefined) mine[k] = s.base[k]; });
         if (s.rev > 0 && this.same(mine, s.base)) break;          // nothing new here
         const res = await this.rpc("save_client_books", {p_client: cid, p_part: this.PART, p_base: s.rev, p_data: mine});
         if (res && res.ok){ await this.keepBase(cid, res.rev, mine); s.at = Date.now(); break; }
         // someone saved first: merge with theirs and try again on top of their revision
         const theirs = (res && res.data) || {}, clash = [];
         const merged = this.merge(s.base || {}, mine, theirs, [], clash);
+        // (next-fix-books-opening, check 1) the books began opening meanwhile (the placeholder): nothing kept nor put in; sent
+        // again (and merged then) once they are open
+        if (this.opening(cid)){ s.again = true; break; }
         if (clash.length){ try { await this.rpc("keep_books_conflict", {p_client: cid, p_part: this.PART, p_rev: res.rev, p_data: mine}); } catch (e){} }
+        const r0 = s.rev, b0 = s.base;
         await this.keepBase(cid, res.rev, theirs);
+        if (this.opening(cid)){ await this.keepBase(cid, r0, b0); s.again = true; break; }
         await this.apply(cid, merged);
         this.tell(cid, clash, res.updated_by);
       }
@@ -158,7 +167,7 @@ const BookSync = {
     const s = this.of(cid);
     if (s.busy) return;
     s.busy = true;
-    let upload = false;
+    let upload = false, later = false;
     try {
       await this.loadBase(cid);
       const row = await this.fetch(cid);
@@ -166,8 +175,13 @@ const BookSync = {
       else if (row.rev !== s.rev){
         const mine = (await this.localWork(cid)) || {}, clash = [];
         const merged = s.rev === 0 && !Object.keys(s.base || {}).length && !Object.keys(mine).length ? row.data : this.merge(s.base || {}, mine, row.data || {}, [], clash);
+        // (next-fix-books-opening, check 1) the books are being opened (the placeholder): their revision is not kept nor put
+        // into the placeholder (lost when the books read replace it, then sent over the server's): read again once open
+        if (this.opening(cid)) throw (later = true, new Error("opening"));
         if (clash.length){ try { await this.rpc("keep_books_conflict", {p_client: cid, p_part: this.PART, p_rev: row.rev, p_data: mine}); } catch (e){} }
+        const r0 = s.rev, b0 = s.base;
         await this.keepBase(cid, row.rev, row.data || {});
+        if (this.opening(cid)){ await this.keepBase(cid, r0, b0); throw (later = true, new Error("opening")); }
         await this.apply(cid, merged);
         this.tell(cid, clash, row.updated_by);
         upload = !this.same(merged, row.data || {});               // this browser had changes of its own
@@ -177,9 +191,11 @@ const BookSync = {
       }
       s.by = row ? row.updated_by : null; s.at = Date.now(); s.error = "";
     } catch (e){
-      if (this.missing(e)) this.off = true; else s.error = e.message;
+      if (later) upload = false;
+      else if (this.missing(e)) this.off = true; else s.error = e.message;
     }
     s.busy = false;
+    if (later){ const again = () => { if (this.opening(cid)){ if (!S.books.openFailed) setTimeout(again, 300); return; } if (S.books && S.books.cid === cid) this.pull(cid).catch(() => {}); }; setTimeout(again, 300); return; }
     if (upload) await this.push(cid);
   },
   // called with every firm sync: send what is waiting, bring in what others saved for the client that is open
