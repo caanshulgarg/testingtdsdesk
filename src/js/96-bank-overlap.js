@@ -921,6 +921,13 @@ function parseByLines(pages){
     if (next && (next.debit || next.credit) && has(next.balance) && fit(r.balance, next)){ r.debit = diff < 0 ? -diff : 0; r.credit = diff > 0 ? diff : 0; r.repaired = true; }
   }
   const kept = out.filter(r => !r.drop), nSign = rows.filter(r => r.plusSign).length; if (nSign) kept.plus = nSign;
+  // lines printed without their balance (noBal) before a line the balance check holds or turns round: their sides were worked
+  // out to reach that line's balance, so they are no surer than it: held with it (unsure; review 5: only the line carrying
+  // the day's balance was held)
+  if (kept.some(r => r.noBal)){
+    const c = kept.map(r => Object.assign({}, r)); checkBalances(c, Object.assign({}, M));
+    for (let i = c.length - 1; i > 0; i--) if (c[i].balOk === false || c[i].fixedDir) for (let j = i - 1; j >= 0 && kept[j].noBal && !has(kept[j].balance); j--) if (kept[j].debit || kept[j].credit) kept[j].unsure = true;
+  }
   // (sides stated by the columns' headings: as a "+" page, a reading of its own; readsBetter)
   const nHd = rows.filter(r => r.hdDir).length; if (nHd) kept.hd = nHd;
   if (amb) kept.amb = rows.filter(r => r.unsure && r.sideAsk).length;

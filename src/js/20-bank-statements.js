@@ -417,12 +417,20 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
   // (a B/F row, an opening without paise: openBare) that its side, as guessed or by its column, does not reach while the
   // other side would, nothing on the page signed: held with that question too, never turned round to fit a figure that may
   // be an overdraft printed without its sign (review 5)
+  // An opening printed without a sign (no Dr, Cr or minus) that the first line's balance as printed follows from only as
+  // overdrawn: whether the opening or every balance after it is the overdraft nothing tells: held with that question
+  // (sideAsk), never turned round nor taken either way (an opening read now refused the file: review 5)
+  // Every side its Withdrawal or Deposit column gives (colSide), no balance printed with a sign: the balances that follow
+  // the sides as an overdraft and not as printed, every line of them, are an overdraft's (the opening with them: review 5)
   const meta = opts && opts.meta;
   if (meta && out.length){
     if (meta.opening == null && bf){ meta.opening = bf.v; meta.openBare = true; }
-    const f = nf ? out[out.length - 1] : out[0], o = meta.opening, ok = (a, b) => f.balance != null && Math.abs(r2(o + a - b) - f.balance) <= 0.011;
+    const f = nf ? out[out.length - 1] : out[0], o = meta.opening, fit = (p, r, v) => Math.abs(r2(p - r.debit + r.credit) - v) <= 0.011, R = nf ? out.slice().reverse() : out;
+    const uns = !meta.crPrinted && out.every(r => !(r.balance < 0));
     if (o == null){ if (f.sideAsk) f.unsure = true; }
-    else if (meta.openBare && !f.dirSure && o >= 0 && !meta.crPrinted && out.every(r => !(r.balance < 0)) && !ok(f.credit, f.debit) && ok(f.debit, f.credit) && !(f.balance >= 0 && Math.abs(r2(-o + f.credit - f.debit) - f.balance) <= 0.011)){ f.sideAsk = true; f.unsure = true; }
+    else if (uns && o >= 0 && !f.dirSure && f.balance != null && !fit(o, f, f.balance) && (fit(-o, f, f.balance) || fit(o, f, -f.balance) || (meta.openBare && fit(o, {debit: f.credit, credit: f.debit}, f.balance)))){ f.sideAsk = true; f.unsure = true; }
+    const chain = sg => { let p = o, z = o, n = 0; for (let i = 0; i < R.length; i++){ const r = R[i], v = r.balance == null ? null : sg * r.balance; if (v != null && p != null){ if (!fit(p, r, v)){ if (i || !fit(-p, r, v)) return null; z = -p; } n++; } p = v != null ? v : p != null && r.colSide ? r2(p - r.debit + r.credit) : null; } return {n, z}; };
+    if (uns && !(o < 0) && out.some(r => r.balance != null) && out.every(r => r.balance == null || r.colSide) && !chain(1)){ const m = chain(-1); if (m && m.n >= 2){ out.forEach(r => { if (r.balance != null) r.balance = -r.balance; }); if (o != null) meta.opening = m.z; } }
   }
   return out;
 }
