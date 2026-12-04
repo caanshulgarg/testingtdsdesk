@@ -1139,7 +1139,7 @@ with sync_playwright() as p:
       // and dashes taken out; it contradicts a full number when a digit it shows is not in that place (same length), or its
       // first or last digits are not the number's, or (another length) it shows only middle digits, which cannot be placed
       // (review 8) '#' is a mask mark too, and '/' splits a number as a space does
-      const RN = P => { const s = String(P).replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, ' '), runs = s.match(/[0-9x*\u2022#](?:[0-9x*\u2022#\s.\/-]*[0-9x*\u2022#])?/gi) || [];
+      const RN = P => { const s = String(P).replace(/\b([A-Z]{4})0[A-Z0-9]{6}\b/gi, (m, b) => /^x{4}$/i.test(b) ? m : ' '),   /* (review 12, low 2) 'XXXX0XX4455' is a mask, not an IFSC */ runs = s.match(/[0-9x*\u2022#](?:[0-9x*\u2022#\s.\/-]*[0-9x*\u2022#])?/gi) || [];
         let b = ''; runs.forEach(r => { if (D(r).length > D(b).length) b = r; }); const p = b.replace(/[\s.\/-]/g, ''); return {p, m: /[x*\u2022#]/i.test(p), d: D(p)}; };
       const CONTRA = (P, F) => { const n = RN(P); if (!n.d || !F) return false;
         if (!n.m){ if (n.d.length >= 6){ const x = N0(F), y = N0(n.d); return !(x === y || x.endsWith(y) || y.endsWith(x)); } return !F.endsWith(n.d); }
