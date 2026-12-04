@@ -66,7 +66,7 @@ const AlertHub = {
   // the held lines in the owner's words: "received, not yet entered in the books: <held_why>" for one line (or lines
   // with one reason), "N received, not yet entered in the books" for more
   heldSay(lines, count){
-    const n = lines.length, whys = [...new Set(lines.map(l => pcScrub(String(l.held_why || "").trim())).filter(Boolean))];
+    const n = lines.length, whys = [...new Set([...new Set(lines.map(l => String(l.held_why || "").trim()))].map(pcScrub).filter(Boolean))];
     return (count || n > 1 ? n + " " : "") + "received, not yet entered in the books" + (whys.length === 1 ? ": " + whys[0] : "");
   },
   // the owner's finding of 05-Oct-2026 (Look up said "From the books (…), in step with Tally as of 05-Oct-2026 13:59 IST"
@@ -80,7 +80,7 @@ const AlertHub = {
     const n = lines.length, why = this.oneWhy(lines);
     return {n, lines, why, text: this.n(n) + " received from Tally " + (n === 1 ? "is" : "are") + " not yet in these books: " + (why || "see Sync activity")};
   },
-  oneWhy(lines){ const w = [...new Set(lines.map(l => pcScrub(String(l.held_why || "").trim())))]; return w.length === 1 ? w[0] : ""; },
+  oneWhy(lines){ const w = [...new Set([...new Set(lines.map(l => String(l.held_why || "").trim()))].map(pcScrub))]; return w.length === 1 ? w[0] : ""; },
   // the ledgers a line touches (tally_recorder_lines.ledgers: [{name, guid}]); none when the line came without its entry
   ledgersOf(l){ return [].concat((l && l.ledgers) || []).map(x => typeof x === "string" ? x : (x && (x.name || x.to || x.from)) || "").map(x => String(x).trim()).filter(Boolean); },
   // the entry's date (yyyymmdd): its voucher date, else the day it reached FinCom
@@ -258,9 +258,8 @@ const AlertHub = {
         const tp = TCloud.pane || {};
         // (next-tally-table: never from a hidden tab, as every read of the page; tests/run_tally_poll.py)
         if ((!tp.bridgeAlertsAt || Date.now() - tp.bridgeAlertsAt > 300000) && pollOk()){ tp.bridgeAlertsAt = Date.now(); TCloud.loadBridgeAlerts().then(() => render()).catch(() => {}); }
-        const pg = PcName.get().pc, one = x => !!pg.get(x.owner_device_id) && pg.get(x.owner_device_id) === pg.get(x.device_id);
         (tp.bridgeAlerts || []).filter(x => !x.read_at).forEach(x => out.push({key: "bridgeid:" + x.id, fp: AlertClear.fp(["bridgeid:" + x.id]), sev: "bad", cid: "", selfClear: false, at: x.last_at || x.at,
-          text: "A FinCom Bridge on " + (x.tried_user ? "another login" : "another computer") + " tried to use bridge " + x.bridge_id + ", which belongs to " + (one(x) ? "another login on the same computer" : "another computer") + "; FinCom refused it.",
+          text: PcName.refusedHead(x),
           fix: "Ask that Windows user to install FinCom Bridge again (it makes an id of its own), or release this bridge's identity on the Tally page.",
           details: pcRefused(x.bridge_id, x.owner_device_id, x.device_id), act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
       }

@@ -80,7 +80,7 @@ export function PostingWait({ beat, hook = "line" }) {
     {"Waiting for a posting on this computer: " + (j.company || "a company") + " · " + (j.status || "waiting") + (list.length > 1 ? " (and " + (list.length - 1) + " more)" : "") + " "}
     <button type="button" className="linkbtn" data-stuck-see="" aria-expanded={open ? "true" : "false"} onClick={() => setOpen(!open)}>{open ? "Hide postings" : "See postings"}</button>
     {open && <ul className="tsm-stuck-list" data-stuck-list="" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{list.map((x) => <li key={x.id} data-stuck-job={x.id}>
-      {(x.company || "") + " · " + (x.status || "") + (x.message ? " · " + (typeof pcScrub === "function" ? pcScrub(x.message) : x.message) : "") + " "}
+      {(x.company || "") + " · " + (x.status || "") + (x.message ? " · " + (typeof PcName === "object" ? PcName.scrub(x.message, "/jobs") : x.message) : "") + " "}
       <button type="button" className="btn small" data-stuck-cancel={x.id} disabled={busy === x.id}
         onClick={async () => { if (busy || !(await ask())) return; setBusy(x.id);
           // (bridge 2.5.10: a stop taken while a part of it is at Tally says so, in the bridge's words)

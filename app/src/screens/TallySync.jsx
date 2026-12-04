@@ -23,7 +23,10 @@ const STATE_CLS = { applied: "ok", duplicate: "no", stale: "no", replaced: "no",
 //   nothing at all when nothing waits.
 const n = (k) => k + (k === 1 ? " entry" : " entries");
 // next-fix-no-names: the computer a line came from is its label ("Computer 2", "this computer"), never its name
-const pcOfLine = (r) => (r.device_id || r.pc ? Rec.pcOf(Rec.devOf(r.device_id), r.pc) : "");
+// (worked out once a line while the computers stay the same: 5,000 held lines draw as fast as before)
+const PCL = { c: null, m: new WeakMap() };
+const pcOfLine = (r) => { const c = PcName.get().cache; if (PCL.c !== c) { PCL.c = c; PCL.m = new WeakMap(); }
+  let w = PCL.m.get(r); if (w === undefined) { w = r.device_id || r.pc ? Rec.pcOf(Rec.devOf(r.device_id), r.pc) : ""; PCL.m.set(r, w); } return w; };
 const from = (r) => { const w = pcOfLine(r); return w ? " from " + w : ""; };
 // Clear (08-Oct-2026): each "Needs you" group and the "being fetched" note has a Clear; cleared (by this person: their
 // lines, AlertClear in src/js/63-alerts.js) they are not shown again, until another line comes. The table below keeps

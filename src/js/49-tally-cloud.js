@@ -2298,7 +2298,7 @@ function tallyIst(t){
 // next-fix-no-names: the computers' labels and the scrub (PcName, pcRefused) come with the app's first file
 // (app/src/lib/pcName.js); a stand-in here for a page without it (the one-file site): no names said, nothing rewritten
 if (!globalThis.PcName) globalThis.PcName = {memo: {}, all: () => [], users: () => [], host: () => "", get: () => ({pc: new Map(), word: () => "a computer"}), label: () => "a computer", rep: (i) => i,
-  ofHost: () => "a computer", login: () => "another login", scrub: (t) => t == null ? "" : String(t), deep: (x) => x};
+  ofHost: () => "a computer", login: () => "another login", scrub: (t) => t == null ? "" : String(t), deep: (x) => x, refusedHead: (x) => "A FinCom Bridge tried to use bridge " + x.bridge_id + " of another computer key; FinCom refused it."};
 if (!globalThis.pcRefused) globalThis.pcRefused = (b) => "This computer key cannot use bridge " + b + ". Ask the firm\u2019s owner.";
 // "Which computer is this?" beside a label, or a label itself (data-pc-label): a small box with what the person may know of
 // that computer (the owner: its name and logins; staff: ask the owner, or Help & support), app/src/lib/pcLabels.js

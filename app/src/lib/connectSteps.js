@@ -127,11 +127,10 @@ export function heardOf() {
   // next-fix-no-names (the owner: no other person's Windows login on a page): each login is "Windows login 1", "Windows
   // login 2" (in the order of their names, so the same login keeps its number), and a port held by one of them says which
   // (the same numbers as everywhere, lib/pcName.js PcName.login: a computer's logins by when each was first seen; never "your")
-  const keyOf = (pc) => { const P = typeof PcName === "object" ? PcName : null, d = P && P.all().find((x) => P.host(x) === lc(pc).split(".")[0]); return d ? d.id : ""; };
-  // (a login FinCom has no key for: numbered after the computer's known ones, never a number another login has)
-  const said = (g) => { const id = keyOf(g.pc), cg = id ? PcName.get().pc.get(id) : null; let k = cg ? cg.logins.length : 0;
-    const who = new Map(g.lines.map((x) => { const w = id ? PcName.login(id, x.user) : ""; const i = w === "your login" && cg ? cg.logins.indexOf(lc(x.user)) : -1;
-      return [lc(x.user), i >= 0 ? "Windows login " + (i + 1) : w && w !== "your login" && w !== "another login" ? w : "Windows login " + ++k]; }));
+  // (the computer by its bridges' own keys, never by its name: a computer renamed in Windows keeps its numbers; a login
+  // FinCom has no key for: numbered after the computer's known ones, never a number another login has)
+  const said = (g) => { const m = typeof PcName === "object" ? PcName.get() : null, cg = m ? g.lines.map((x) => x.b && x.b.dev && m.pc.get(x.b.dev.id)).find(Boolean) : null; let k = cg ? cg.logins.length : 0;
+    const who = new Map(g.lines.map((x) => { const i = cg ? cg.logins.indexOf(lc(short(x.user))) : -1; return [lc(x.user), "Windows login " + (i >= 0 ? i + 1 : ++k)]; }));
     g.lines.forEach((x) => { x.who = who.get(lc(x.user)); x.say = heardSay(x.b, (u) => who.get(lc(short(u))) || "another login"); delete x.b; }); return g; };
   // (only a shared computer, two or more Windows logins heard: the case where this browser can't tell which is its own. A
   // computer of one login is the office's Tally, never told to a browser that has no bridge of its own: next-tally-own-status)

@@ -56,35 +56,66 @@ export function removePc(d, ctx) {
 }
 
 // Help & support's map: each computer's label with its real names (the one place they are shown), its logins with their
-// numbers, a removed key marked so: [{id, word, n, pcs, users: [{login, as}], removed}], one row a computer
+// numbers, a removed key marked so: [{id, word, n, pcs, users: [{login, as}], removed, note}], one row a label (as the
+// tables and the filters say it: a key proven here is "This computer", the other keys of its computer's name keep their
+// number, with a note that they may be this computer under another Windows login)
 export function pcMap(ctx) {
   const c = ctx || pcCtx(), P = typeof PcName === "object" ? PcName : null, m = core();
   if (!P || !m) return [];
   const by = new Map();
-  P.all().forEach((d) => { const g = m.pc.get(d.id); if (!g) return; const i = d.info || {}, bt = i.beat || {}, br = Object.values(i.bridges || {}), parts = String(d.name || "").split(" · ");
-    const x = by.get(g) || { id: d.id, ids: [], word: pcWord(d.id, c), n: g.n, pcs: [], users: [], removed: true };
+  P.all().forEach((d) => { const g = m.pc.get(d.id); if (!g) return; const u = m.unit(d.id), i = d.info || {}, bt = i.beat || {}, br = Object.values(i.bridges || {}), parts = String(d.name || "").split(" · ");
+    const x = by.get(u) || { id: d.id, ids: [], word: pcWord(d.id, c), n: g.n, here: m.H.has(d.id), pcs: [], users: [], removed: true,
+      note: !m.H.has(d.id) && g.keys.some((k) => m.H.has(k)) ? "The same computer name as this computer: it may be this computer, under another Windows login." : "" };
     x.ids.push(d.id); if (!d.revoked) { x.removed = false; x.id = d.id; }
     [i.computer, bt.computer].concat(br.map((b) => b && b.computer), parts.length > 1 ? [parts[0]] : []).forEach((h) => { h = String(h || "").trim(); if (h && !x.pcs.includes(h)) x.pcs.push(h); });
     P.users(d).forEach((u) => { if (!x.users.some((y) => y.login.toLowerCase() === u.toLowerCase())) x.users.push({ login: u, as: P.login(d.id, u), id: d.id }); });
-    by.set(g, x); });
-  return [...by.values()].map((x) => Object.assign(x, { users: x.users.some((u) => /[\\@]/.test(u.login)) ? x.users.filter((u) => /[\\@]/.test(u.login)) : x.users })).sort((a, b) => a.n - b.n);
+    by.set(u, x); });
+  return [...by.values()].map((x) => Object.assign(x, { users: x.users.some((u) => /[\\@]/.test(u.login)) ? x.users.filter((u) => /[\\@]/.test(u.login)) : x.users }))
+    .sort((a, b) => (b.here - a.here) || ((a.n || 1e9) - (b.n || 1e9)));
 }
 // a label clicked ("Computer 2", "Which computer is this?"): a small box with what this person may know of it. The owner:
-// the computer's name and its logins (Help & support's map, for that one computer); a member of staff: who to ask
+// the computer's name and its logins (Help & support's map, for that one computer; with no one computer named, every
+// computer); a member of staff: who to ask. Escape or Close shuts it (focus back on the label), nothing under it
 const isOwner = () => !!(typeof S === "object" && S.account && S.account.me && S.account.me.role === "owner");
+// the key a "Which computer is this?" stands for: its own, else the bridge picked beside it (the Post screen's "Post through
+// another bridge")
+function whichKey(btn) {
+  const id = btn.getAttribute("data-pc-label") || ""; if (id) return id;
+  const sel = btn.parentElement && btn.parentElement.querySelector("select[data-post-target-pick]");
+  try { const r = sel && typeof TCloud === "object" ? TCloud.bridgesHeard().find((x) => x.id === sel.value) : null; return (r && r.device && r.device.id) || ""; } catch (e) { return ""; }
+}
 export function pcWho(btn) {
   const old = document.getElementById("pcWho"); if (old) old.remove();
-  const id = btn.getAttribute("data-pc-label") || "", row = id ? pcMap().find((x) => x.ids.includes(id)) : null;
-  const box = document.createElement("div"); box.id = "pcWho"; box.className = "pc-who"; box.setAttribute("data-pc-who", id); box.setAttribute("role", "dialog");
+  const id = whichKey(btn), map = pcMap(), row = id ? map.find((x) => x.ids.includes(id)) : null, own = isOwner();
+  const box = document.createElement("div"); box.id = "pcWho"; box.className = "pc-who"; box.setAttribute("data-pc-who", id); box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Which computer");
   const p = (t) => { const e = document.createElement("p"); e.textContent = t; e.style.margin = "0 0 6px"; box.appendChild(e); };
-  if (row && isOwner()) { p(row.word + " is " + (row.pcs[0] || "a computer with no name") + (row.removed ? " (removed)" : "") + ".");
-    row.users.forEach((u) => p(u.as.charAt(0).toUpperCase() + u.as.slice(1) + " = " + u.login)); }
+  const one = (r) => { p(r.word + " is " + (r.pcs[0] || "a computer with no name") + (r.removed ? " (removed)" : "") + "."); r.users.forEach((u) => p(u.as.charAt(0).toUpperCase() + u.as.slice(1) + " = " + u.login)); if (r.note) p(r.note); };
+  if (own && row) one(row);
+  else if (own) { if (map.length) map.forEach(one); else p("FinCom has no computer of the firm on record yet."); }
   else p((row ? row.word : "This label") + " is how FinCom names a computer of the firm. Which one it is: ask the firm’s owner, or see Help & support on the Tally page.");
-  const close = document.createElement("button"); close.type = "button"; close.className = "linkbtn"; close.textContent = "Close"; close.onclick = () => box.remove(); box.appendChild(close);
+  const close = document.createElement("button"); close.type = "button"; close.className = "linkbtn"; close.textContent = "Close"; box.appendChild(close);
   const r = btn.getBoundingClientRect();
-  Object.assign(box.style, { position: "fixed", zIndex: 10000, left: Math.max(8, Math.min(r.left, innerWidth - 320)) + "px", top: Math.min(r.bottom + 6, innerHeight - 160) + "px", maxWidth: "300px",
+  Object.assign(box.style, { position: "fixed", zIndex: 10000, left: Math.max(8, Math.min(r.left, innerWidth - 320)) + "px", top: Math.min(r.bottom + 6, innerHeight - 160) + "px", maxWidth: "300px", maxHeight: "60vh", overflow: "auto",
     background: "var(--bg, #fff)", color: "var(--ink, #111)", border: "1px solid var(--rule, #ccc)", borderRadius: "8px", padding: "10px 12px", boxShadow: "0 6px 24px rgba(0,0,0,.18)", fontSize: "13px" });
+  const shut = (back) => { box.remove(); document.removeEventListener("click", off); window.removeEventListener("keydown", key, true); if (back && btn.isConnected) try { btn.focus(); } catch (e) { /* gone */ } };
+  function off(e) { if (!box.contains(e.target)) shut(false); }
+  function key(e) { if (e.key === "Escape" && box.isConnected) { e.preventDefault(); e.stopImmediatePropagation(); shut(true); } }
+  close.onclick = () => shut(true);
   document.body.appendChild(box);
-  setTimeout(() => document.addEventListener("click", function off(e) { if (!box.contains(e.target)) { box.remove(); document.removeEventListener("click", off); } }), 0);
+  window.addEventListener("keydown", key, true);
+  try { close.focus(); } catch (e) { /* no focus */ }
+  setTimeout(() => document.addEventListener("click", off), 0);
 }
-if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, pcWho, heardWords };
+// Help & support for a member of staff: their own computer key and their own login only (the owner: every one, as written).
+// A key is theirs when this browser's bridge is on it or it carries their login; other keys are said by their label, other
+// logins "another login", the bridge's log lines without names (PcName.scrub)
+const myLogin = () => { try { return (globalThis.FCOwn && (FCOwn.bridge() || {}).user) || (typeof Bridge === "object" && Bridge.st && Bridge.st.user) || ""; } catch (e) { return ""; } };
+const sh = (u) => String(u || "").split("\\").pop().split("@")[0].trim().toLowerCase();
+export function isMine(d) {
+  if (!d) return false; const c = pcCtx(), me = sh(myLogin());
+  return d.id === c.here || d.id === c.own || (!!me && typeof PcName === "object" && PcName.users(d).some((u) => sh(u) === me));
+}
+export const supportPc = (d, name) => (isOwner() || isMine(d) ? name : d ? pcWord(d.id) : "A computer");
+export const supportUser = (u, mine) => (isOwner() || mine ? u : "another login");
+export const supportLog = (t) => (isOwner() ? t : scrubAll(t));
+if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, pcWho, heardWords, isMine, supportPc, supportUser, supportLog };

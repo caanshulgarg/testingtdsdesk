@@ -126,7 +126,7 @@ ORDINARY += ["Payment on account.", "TDS on Account is deducted", "Put on Hold f
   "Payment on ACCOUNT of rent.", "HOLD the cheque.", "Posted to Tally.", "TS-01 is due."]
 # full forms in the cloud's and the bridge's words: always said without the name
 NAMING = [("Open Tally on OFFICE for OFFICE\\ravi.", "another login"), ("Bridge of CORP\\Admin refused.", "another login"), ("Could not read C:\\Users\\ravi\\Documents\\TallyPrime.", "C:\\Users\\\u2026\\Documents"),
-  ("Ask accounts@corp.local to open Tally.", "another login"), ("Read /Users/ravi/Library/x failed.", "/Users/\u2026/Library"), ("Share \\\\TS-01\\data is offline.", "\\\\\u2026\\data")]
+  ("Ask accounts@corp.local to open Tally.", "another login"), ("/Users/ravi/Library/x could not be read.", "/Users/\u2026/Library"), ("Share \\\\TS-01\\data is offline.", "\\\\\u2026\\data")]
 NAMES_M = r"OFFICE\\ravi|CORP\\Admin|Users\\ravi|accounts@corp|/Users/ravi|\\\\TS-01"
 def matrix(p):
     print("\n==== awkward names: ordinary sentences come through unchanged; the cloud's sentences lose the names")
@@ -316,12 +316,91 @@ def round4(p):
     ok(wr is not None and wr[0] == 2 and wr[1] == "Open Tally on Computer 2. Then this computer.", "a label inside a sentence is a link (one shared helper), the words unchanged: %s" % wr)
     br.close()
 
+# ======================= check round 1 of the fixed branch (fix round 2): the scrub never changes Tally's words or a ledger
+# whose name only starts with a login; the bridge's lease sentence and its bounded holders never keep a name; one label for
+# one computer in the map and the box
+R5_KEEP = ["Could not post: Ledger 'ACCOUNTS\\Rajkumar Traders' does not exist", "Tally refused: Ledger 'Tally\\Rental Income' does not exist",
+  "Could not post: party 'Accounts\\Rajesh & Sons' does not exist", "party 'Accounts\\Rajesh & Sons' not found", "OFFICE\\Ravindra Kumar", "Tally\\Rental income",
+  "TS-01\\Rohit.Sharma.HUF", "TS-01\\rohit.sharma-HUF ledger", "Tally's reply: created 0 of 1, errors 1: Ledger 'ACCOUNTS\\raj' does not exist!",
+  "Tally refused: Ledger ACCOUNTS\\raj does not exist", "Tally of Raj Enterprises did not answer", "Tally of Ravi Traders", "Tally of Rent payments",
+  "Tally of Rohit Sharma HUF", "Tally of India", "Tally refused: the voucher is named for Raj but dated April", "Tally refused: the ledger is named for Ravi but the party differs",
+  "FinComRec-2026-12-04.log", "see /users/guide for help (Tally)", "path /Users/123/profile", "(/users/list)", "open /Users/ravi/Documents/bank.xlsx"]
+R5_WHYS = ["Could not post: Ledger 'ACCOUNTS\\Rajkumar Traders' does not exist", "Tally refused: Ledger 'Tally\\Rental Income' does not exist",
+  "party 'Accounts\\Rajesh & Sons' not found", "Tally of Raj Enterprises did not answer", "Tally refused: the voucher is named for Raj but dated April", "see /users/guide for help (Tally)"]
+R5_LEASE = ["Waiting: another FinCom Bridge (QX-PC1 go-7f3a2b, until 2026-12-04T10:00:00Z) is posting to TEST TRADERS now — this one follows after it, by itself",
+  "Waiting: another FinCom Bridge (ACCOUNTS go-4) is reading TEST TRADERS; it gives way to this posting at its next request — this one follows by itself",
+  "Waiting: another FinCom Bridge (qxpc2 go-3, until 2026-12-04T10:00:00Z) is posting to or reading TEST TRADERS now — this one follows by itself"]
+R5_HOLD = ["owner unknown; the FinCom Bridge of QX-PC1\\Rohit Kumar on this computer uses this Tally", "owner unknown; the FinCom Bridge of Rohit Kumar on this computer uses this Tally",
+  "Windows did not say whose TallyPrime listens on port 9000, and the FinCom Bridge of Rohit Kumar on this computer already uses it; nothing was asked there.",
+  "owner unknown; the FinCom Bridge of रोहित कुमार on this computer uses this Tally"]
+def round5(p):
+    print("\n==== check round 1: Tally's words and ledgers kept; the lease's and the bounded holders' names gone; one label a computer")
+    SA = open(os.path.join(HERE, "run_sync_activity.py")).read().split('SETUP = """', 1)[1].split('"""', 1)[0]
+    D = ["d0000000-0000-4000-8000-00000000005%d" % i for i in (1, 2, 3, 4)]
+    def dv(i, comp, user, created):
+        b = {"at": "ago:0.3", "version": "2.5.22", "computer": comp, "user": user, "mode": "main", "runMode": "user", "tally": True, "tallyState": "open", "open": ["ZZ TEST"]}
+        bt = {"at": "ago:0.3", "every": 30, "tally": True, "tallyState": "open", "open": ["ZZ TEST"], "paused": False, "computer": comp, "windowsUser": user}
+        return {"id": i, "name": comp + " · " + user.split("\\")[-1], "revoked": False, "last_seen": "ago:0.3", "version": "2.5.22", "main_bridge": "go-" + i[-1],
+                "info": {"computer": comp, "user": user, "beat": bt, "bridges": {"go-" + i[-1]: b}}, "created_at": created}
+    devs = [dv(D[0], "ACCOUNTS", "ACCOUNTS\\anshul", "2026-01-01T00:00:00Z"), dv(D[1], "ACCOUNTS", "ACCOUNTS\\raj", "2026-02-01T00:00:00Z"),
+            dv(D[2], "Tally", "Tally\\Rent", "2026-03-01T00:00:00Z"), dv(D[3], "TS-01", "TS-01\\rohit.sharma", "2026-04-01T00:00:00Z")]
+    lines = [{"id": 500 + k, "client_id": "CID", "book_id": "b1", "device_id": D[1], "pc": "ACCOUNTS", "company": "ZZ TEST", "line_id": "L%d" % k, "event": "created", "object_guid": "g-5%d" % k,
+              "alter_id": 900 + k, "vch_type": "Sales", "vch_no": str(k), "vch_date": "2026-11-03", "saved_at": "ago:10", "received_at": "ago:10", "applied_at": None, "state": "held", "held_why": w, "ledgers": []}
+             for k, w in enumerate(R5_WHYS)]
+    br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1500, "height": 1000}); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2000)
+    E = lambda js, *a: pg.evaluate(js, *a)
+    E("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(600)
+    E(SA, ["owner", devs, lines, ""]); pg.wait_for_timeout(300)
+    E("(id) => { Bridge.st.user = 'ACCOUNTS\\\\anshul'; TCloud.localRow = () => ({device: {id}}); PcName.memo = {k: null}; }", D[0])
+    E("() => navHome('tally')"); pg.wait_for_timeout(1500)
+    try: pg.wait_for_function("typeof FCTell === 'object' && typeof FCPcs === 'object'", timeout=20000)
+    except Exception: pass
+    E("() => { PcName.memo = {k: null}; }")
+    # (1)-(4) every path a held line, a job's message, a tell row, a bridge's answer or a box takes: byte for byte
+    paths = {"pcScrub": "(xs) => xs.map(x => pcScrub(x))", "a held line (AlertHub.oneWhy)": "(xs) => xs.map(x => AlertHub.oneWhy([{held_why: x}]))",
+             "a tell row (pcTell)": "(xs) => xs.map(x => FCTell.pcTell({code: 'zz_new', words: x}))", "a bridge's answer (PcName.deep)": "(xs) => xs.map(x => PcName.deep({message: x, error: x, note: x}).note)",
+             "the connect steps (FCPcs.scrubAll)": "(xs) => xs.map(x => FCPcs.scrubAll(x))"}
+    for nm, js in paths.items():
+        got = E(js, R5_KEEP)
+        bad = [(a, b) for a, b in zip(R5_KEEP, got) if (a.strip() if "held" in nm else a) != b]
+        ok(not bad, "%d ledgers, Tally's words and ordinary text with the firm's computers and logins in them, through %s: byte for byte%s" % (len(R5_KEEP), nm, "" if not bad else ": " + json.dumps(bad[:6], ensure_ascii=False)))
+    E("() => { S.tallyTab = 'activity'; render(); }"); pg.wait_for_timeout(2000)
+    body = E("() => document.querySelector('#app').textContent")
+    miss = [w for w in R5_WHYS if w not in body]
+    ok(not miss and "another login" not in body, "Sync activity (Needs you and the table) shows every held reason as written%s" % ("" if not miss else ": missing " + json.dumps(miss, ensure_ascii=False)))
+    # (1) the bridge's answers to a posting: Tally's words kept whole (a login inside them too); the lease's holder out
+    E("""() => { window.__f0 = window.fetch; Bridge.ensureProven = async () => true; Bridge.st.url = Bridge.st.url || 'http://127.0.0.1:9101';
+      window.fetch = async (u, o) => /\\/jobs|\\/post/.test(String(u)) ? new Response(JSON.stringify(/\\/jobs/.test(String(u)) ? {ok: true, jobs: [
+          {id: 'j1', status: 'failed', company: 'ZZ TEST', message: "Tally's reply: created 0 of 1, errors 1: Ledger ACCOUNTS\\\\raj does not exist!", items: [{message: "Could not post: Ledger ACCOUNTS\\\\raj Traders does not exist"}]},
+          {id: 'j2', status: 'waiting', company: 'ZZ TEST', message: 'Waiting: another FinCom Bridge (TS-01 go-4) is posting to ZZ TEST now'}]}
+        : {ok: false, error: "Tally refused: Ledger 'Tally\\\\Rent' does not exist"}), {status: 200, headers: {'Content-Type': 'application/json'}}) : window.__f0(u, o); }""")
+    bj = E("""async () => { const o = {}; try { const j = await Bridge.call('/jobs?id=j1', null, 5000); o.m1 = j.jobs[0].message; o.i1 = j.jobs[0].items[0].message; o.m2 = j.jobs[1].message; } catch (e) { o.err = String(e && e.message); }
+      try { await Bridge.call('/post', {x: 1}, 5000); } catch (e) { o.perr = e.message; } window.fetch = window.__f0; return o; }""")
+    ok(bj.get("m1") == "Tally's reply: created 0 of 1, errors 1: Ledger ACCOUNTS\\raj does not exist!" and bj.get("i1") == "Could not post: Ledger ACCOUNTS\\raj Traders does not exist"
+       and bj.get("perr") == "Tally refused: Ledger 'Tally\\Rent' does not exist" and not re.search("TS-01|go-4", bj.get("m2") or "x go-4"),
+       "Bridge.call: a posting's answer and error keep Tally's words; the lease's holder is gone: %s" % json.dumps(bj, ensure_ascii=False))
+    # (5)(6) the lease sentence and the bounded holders (a login with a space and no key, non-Latin): no name
+    lo = E("(xs) => xs.map(x => pcScrub(x))", R5_LEASE + R5_HOLD)
+    bad = [x for x in lo if re.search("QX-PC1|ACCOUNTS|qxpc2|go-7f|go-4|go-3|Rohit|रोहित", x)]
+    ok(not bad and all("another FinCom Bridge" in x for x in lo[:3]) and all("the FinCom Bridge of another login on this computer" in x for x in lo[3:]), "the bridge's lease sentences (jobs.go) and its bounded holders (ports.go:639, anyport.go:306): no name%s" % ("" if not bad else ": " + json.dumps(bad, ensure_ascii=False)))
+    # (10) one computer, two labels (this browser's key proven here; another login's key on the same server not): the map and the box agree
+    E("""async (id) => { PcName.memo = {k: null}; const P = await loadPcs(); window.__P = P; }""", D[0])
+    mp = E("() => __P.pcMap().map(x => x.word + ' = ' + x.pcs[0] + ' [' + x.users.map(u => u.as).join(', ') + ']' + (x.note ? ' *' : ''))")
+    who = E("""(ids) => ids.map((id) => { const b = document.createElement('button'); b.setAttribute('data-pc-label', id); document.body.appendChild(b); __P.pcWho(b); const x = document.getElementById('pcWho'); const t = x ? x.innerText.replace(/\\s+/g, ' ') : ''; if (x) x.remove(); b.remove(); return [tallyPcLabel({id}), t]; })""", D[:2])
+    ok(any(x.startswith("This computer = ACCOUNTS") for x in mp) and any(x.startswith("Computer 1 = ACCOUNTS") and x.endswith("*") for x in mp)
+       and who[0][0] == "this computer" and who[0][1].startswith("This computer is ACCOUNTS") and who[1][1].startswith(who[1][0] + " is ACCOUNTS") and "may be this computer" in who[1][1],
+       "one server, this browser's key and another login's: the map has a row for each label, the box says the clicked label (%s | %s)" % (mp, who))
+    br.close()
+
 def main():
     books = json.load(open(CACHE))
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
     found = []
     with sync_playwright() as p:
       if os.environ.get("NO_NAMES_PART") == "round4": round4(p)
+      elif os.environ.get("NO_NAMES_PART") == "round5": round5(p)
       else:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2 if SHOTS else 1, accept_downloads=True)
@@ -665,6 +744,65 @@ def main():
            [TCloud.pane.devices, TLight.st.devs, TLight.st.all, TCloud.me] = keep; (typeof PcName === 'object' && (PcName.memo.k = null)); return out; }""")
         ok(len(set(x.split(" · heard")[0] for x in q)) == 3 and not any(re.search("asha|meena|ravi|QXSRV9", x) for x in q), "each bridge its own words, no name: %s" % q)
 
+        print("\n==== check round 1: the lease's holder (See postings), staff in Help & support, the refused bridge's headline, the owner's boxes")
+        CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Private-Network": "true"}
+        jobs = {"ok": True, "jobs": [{"id": "job-1", "status": "waiting", "company": TTC, "message": R5_LEASE[0]}, {"id": "job-2", "status": "waiting", "company": BETAC, "message": R5_LEASE[1]}]}
+        pg.route("http://127.0.0.1:9103/jobs*", lambda r: r.fulfill(status=200, headers=CORS, content_type="application/json", body=json.dumps(jobs)))
+        diag = {"ok": True, "version": "2.5.22", "user": UA, "mySession": 2, "seeProcesses": True, "findings": [],
+                "tallies": [{"pid": 1, "program": "tally.exe", "session": 2, "user": UA, "mine": True, "ports": [9000]}, {"pid": 2, "program": "tally.exe", "session": 3, "user": "QX-PC1\\Rohit Kumar", "mine": False, "ports": [9001]},
+                            {"pid": 3, "program": "tally.exe", "session": 4, "user": UB, "mine": False, "ports": [9010]}], "listeners": [], "freePort": 9002}
+        pg.route("http://127.0.0.1:9103/diagnose*", lambda r: r.fulfill(status=200, headers=CORS, content_type="application/json", body=json.dumps(diag)))
+        logt = {"ok": True, "file": "tds-bridge.log", "lines": ["Recorder: TEST TRADERS: lines of another Windows user (QX-PC1\\Rohit Kumar) are not read by this bridge",
+                 "Keeping ZQ BETA PAPER: another FinCom Bridge (QX-PC1 go-2) is reading or posting this company now; this one gives way",
+                 "Posting job job-1: Waiting: another FinCom Bridge (qxpc2 go-3) is posting to TEST TRADERS now"]}
+        pg.route("http://127.0.0.1:9103/logtail*", lambda r: r.fulfill(status=200, headers=CORS, content_type="application/json", body=json.dumps(logt)))
+        E("() => { Bridge.ensureProven = async () => true; }")
+        RX5 = NAME_RE + "|" + NAME_RE2 + "|Rohit|go-7f3a2b"
+        SCAN5 = """(rx) => { const R0 = new RegExp(rx, 'i'), OK = '[data-for-support], #diagBox, [data-pc-map], [data-pc-who]', out = [];
+          document.querySelectorAll('#app *, body > *').forEach((e) => { if (e.tagName === 'SCRIPT' || e.tagName === 'STYLE') return; const sup = !!e.closest(OK);
+            for (const c of e.childNodes) if (c.nodeType === 3 && R0.test(c.nodeValue)) out.push((sup ? 'SUPPORT ' : '') + e.tagName + ': ' + c.nodeValue.slice(0, 160));
+            for (const a of e.attributes) if (R0.test(a.value)) out.push((sup ? 'SUPPORT ' : '') + e.tagName + '[' + a.name + '=' + a.value.slice(0, 120) + ']'); });
+          return [...new Set(out)].slice(0, 12); }"""
+        for role in ("owner", "staff"):
+            E("(r) => { S.account.me.role = r; render(); }", role)
+            for look in ("classic", "new look"):
+                E("(on) => { FCNewLook.set(on); S.tallyMore = {}; render(); }", look == "new look"); settle(700)
+                E("() => { if (window.FCStuckJobs) { FCStuckJobs.at = 0; FCStuckJobs.list = null; } S.view = 'home'; S.coId = null; S.tallyTab = 'computers'; navHome('tally'); }"); settle(2500)
+                E("() => { const b = document.querySelector('[data-stuck-see]'); if (b) b.click(); }"); settle(600)
+                li = E("() => [...document.querySelectorAll('[data-stuck-job]')].map(e => e.innerText.replace(/\\s+/g, ' '))")
+                ok(len(li) == 2 and not any(re.search("QX-PC1|ACCOUNTS|go-7f3a2b|go-4", x) for x in li) and all("another FinCom Bridge" in x for x in li),
+                   "%s, %s: See postings says the lease's holder without its computer's name or bridge id (%s)" % (role, look, li))
+                out5 = [x for x in E(SCAN5, RX5) if not x.startswith("SUPPORT")]
+                ok(not out5, "%s, %s: no name on the Tally page outside the support fold%s" % (role, look, "" if not out5 else ": " + json.dumps(out5)[:400]))
+                if role == "staff":
+                    E("() => { S.tallyMore = Object.assign({}, S.tallyMore, {support: true, page: true}); render(); }"); settle(1500)
+                    E("async () => { try { await Bridge.diagnose(); } catch (e) { Bridge.diag = {error: String(e && e.message)}; } render(); }"); settle(800)
+                    E("() => { const b = document.querySelector('[data-act=bridgeLog]'); if (b) b.click(); }"); settle(1200)
+                    sup5 = [x for x in E(SCAN5, "qxbeta|qxgamma|Rohit|qxpc2|go-2\\)|go-3\\)") if x.startswith("SUPPORT")]
+                    ok(not sup5, "staff, %s: Help & support shows only their own computer and login (Connection history, Check my Tally, the bridge log)%s" % (look, "" if not sup5 else ": " + json.dumps(sup5)[:500]))
+                    E("() => { S.tallyMore = {}; render(); }"); settle(400)
+        E("() => { S.account.me.role = 'owner'; FCNewLook.set(true); render(); }"); settle(600)
+        # (11) the refused bridge: the bell's headline says what its details say
+        E("() => { TCloud.pane.bridgeAlertsAt = 0; render(); }"); settle(1200)
+        al = E("() => { const x = AlertHub.all().find(a => /^bridgeid:/.test(a.key)); return x ? [x.text, x.details] : null; }")
+        okh = bool(al) and (("on the same computer" in al[1] or "on this computer" in al[1]) == bool(re.search("belongs to (another login on )?(this|the same) computer", al[0])))
+        ok(okh and not re.search(NAME_RE, al[0] + al[1], re.I), "the refused bridge: the headline and its details name the same owner (%s)" % al)
+        # (12) the owner's boxes: 'Which computer is this?' says the computer (never the staff's 'ask the firm's owner')
+        r12 = E("""async () => { const r = TCloud.bridgesHeard().find(x => x.device && x.device.id === window.__devs[1].id) || TCloud.bridgesHeard()[0]; const out = {};
+          for (const [k, f] of [['Changes only', () => TCloud.changesOnly(r, true)], ['Release', () => TCloud.releaseIdentity(r)], ['Make main', () => TCloud.makeMain(r)]]) {
+            f(); await new Promise(z => setTimeout(z, 500)); const b = [...document.querySelectorAll('button[data-pc-label]')].find(x => /Which computer is this/.test(x.textContent) && x.offsetParent);
+            if (!b) { out[k] = 'no link'; } else { b.click(); await new Promise(z => setTimeout(z, 600)); const w = document.getElementById('pcWho'); out[k] = w ? w.innerText.replace(/\\s+/g, ' ') : 'no box';
+              out[k + ' focus'] = !!w && w.contains(document.activeElement);
+              document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+              await new Promise(z => setTimeout(z, 200)); out[k + ' esc'] = [!document.getElementById('pcWho'), !!document.querySelector('#confirmBox [data-cbx="yes"]')]; }
+            const no = document.querySelector('#confirmBox [data-cbx="no"]'); if (no) no.click(); await new Promise(z => setTimeout(z, 300)); }
+          const d = document.createElement('div'); d.innerHTML = PC_MAP_LINK; document.body.appendChild(d); d.querySelector('button').click(); await new Promise(z => setTimeout(z, 600));
+          const w = document.getElementById('pcWho'); out.raw = w ? w.innerText.replace(/\\s+/g, ' ') : 'no box'; if (w) w.remove(); d.remove(); return out; }""")
+        ok(all(" is QX-PC1" in str(r12.get(k, "")) and "ask the firm" not in str(r12.get(k, "")) for k in ("Changes only", "Release", "Make main")) and "ask the firm" not in r12.get("raw", "ask the firm"),
+           "the owner's boxes (Changes only, Release, Make main) and a link with no key: the box names the computer, never 'ask the firm's owner' (%s)" % json.dumps(r12)[:700])
+        ok(all(r12.get(k + " focus") and r12.get(k + " esc") == [True, True] for k in ("Changes only", "Release", "Make main")),
+           "the label's box takes the focus; Escape closes it and leaves the box under it open (%s)" % json.dumps({k: [r12.get(k + " focus"), r12.get(k + " esc")] for k in ("Changes only", "Release", "Make main")}))
+
         print("\n==== speed: the recorder's lines with 5,000 held lines, the scrub costs at most 10%")
         sp = E("""() => { const now = Date.now(), ago = (m) => new Date(now - m * 60000).toISOString(), ds = TCloud.pane.devices;
           const rows = []; for (let i = 0; i < 5000; i++) rows.push({id: 10000 + i, device_id: ds[i % 3].id, pc: 'qxpc2', state: 'held', received_at: ago(30 + i % 100), vch_date: '2026-11-30', company: 'CO' + (i % 5),
@@ -682,6 +820,7 @@ def main():
         br.close()
         matrix(p)
         round4(p)
+        round5(p)
     srv.shutdown()
     print("\nleaks: %d" % len(found))
     for w, x in found[:60]: print("  - %s | %s | %s | %s" % (w[:60], x["how"], x["at"][:50], x["text"][:200]))

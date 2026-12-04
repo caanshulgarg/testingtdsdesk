@@ -19,6 +19,6 @@ export default function PcMap({ where = "tally" }) {
   return <div className="tpcmap" data-pc-map={where}>
     <button className="linkbtn" data-more-toggle="pcmap" data-pc-map-toggle="" aria-expanded={open ? "true" : "false"} onClick={flip}>{open ? "Hide the computers' names" : "Which computer is which (names, for support)"}</button>
     {open && <ul className="note" style={{ margin: "4px 0 0", paddingLeft: 18 }}>{m.map((x) => <li key={x.id} data-pc-map-row={x.id} data-pc-map-removed={x.removed ? "" : undefined}>
-      {x.word + " = " + (x.pcs[0] || "a computer with no name") + (x.removed ? " (removed)" : "")}
+      {x.word + " = " + (x.pcs[0] || "a computer with no name") + (x.removed ? " (removed)" : "") + (x.note ? " · " + x.note : "")}
       {x.users.length > 0 && <ul style={{ margin: 0, paddingLeft: 16 }}>{x.users.map((u) => <li key={u.login}>{x.word + " · " + (u.as === "your login" ? "your login" : u.as) + " = " + u.login}</li>)}</ul>}</li>)}</ul>}</div>;
 }
