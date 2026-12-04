@@ -56,11 +56,19 @@
      back a minute (asked each minute while seen), not 15 s after "FinCom updated; opened the last working version".
      (4) The line is the new-version bar's: "A new version of FinCom is ready · Reload", a real button; Reload saves first
      as the bar does (window.__fincomGo, src/fresh.js: "Saving your work first…"). The beacon sends the stage's code word
-     only (never an error's own words). -->
+     only (never an error's own words).
+     Review of 2c14ce5cf: (1) site storage blocked (Chrome, all site data blocked: sessionStorage throws): the healer's
+     marks are kept in the tab's own name instead (window.name, "fincom:{…}", build ids only; a name not FinCom's is left
+     alone), so the build this tab went back to is remembered and never offered again: one more heal at most, no loop.
+     (2) A build this tab healed away from because it was not drawn or a file did not load is not offered again (only a
+     new build is); one healed away from because its page was held up (a slow line) is, after a minute, as before.
+     (3) A build older than this page's (its id's time part) is never offered as "a new version". -->
 <script id="fincom-heal">(function(){var W=window,D=document,B="__FINCOM_BUILD__",R="__FINCOM_REPORT__",KEY="fincom:healed",NOTE="fincom:healed-note",done=false,loaded=0;
 try{performance.setResourceTimingBufferSize(1000)}catch(e){}
 var here=location.href.replace(/[?#].*$/,"").replace(/[^\/]*$/,""),path=here.replace(/^[a-z]+:\/\/[^\/]+/i,"");
-function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);sessionStorage.setItem(k,v)}catch(e){return null}}
+function nm(k,v,del){try{var n=String(W.name||""),o={};if(n.indexOf("fincom:")===0)o=JSON.parse(n.slice(7))||{};else if(n)return null;if(v===undefined&&!del)return o.hasOwnProperty(k)?o[k]:null;if(del)delete o[k];else o[k]=String(v);W.name="fincom:"+JSON.stringify(o)}catch(e){return null}}
+function ss(k,v){try{if(v===undefined){var x=sessionStorage.getItem(k);return x!==null?x:nm(k)}sessionStorage.setItem(k,v);return}catch(e){}return nm(k,v)}
+function sr(k){try{sessionStorage.removeItem(k)}catch(e){}nm(k,undefined,1)}
 function sw(){try{return!!(navigator.serviceWorker&&navigator.serviceWorker.controller)}catch(e){return false}}
 function parsed(){return!!D.getElementById("react-root")||!!W.__fincomOld}
 function drawn(){return parsed()&&!D.querySelector("[data-boot-part]")}
@@ -76,16 +84,17 @@ if(!left)end()}
 function lastGood(next){var t=setTimeout(function(){next(null)},2500);try{fetch("last-good.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){clearTimeout(t);next(j&&j.build&&j.path&&j.build!==B?j:null)},function(){clearTimeout(t);next(null)})}catch(e){clearTimeout(t);next(null)}}
 function heal(reason){if(done||W.__fincomOld||W.__fincomSwapping||D.documentElement.hasAttribute("data-guest"))return false;done=true;
 if(ss(KEY)===B){if(W.__fincomStuck)W.__fincomStuck(false);else line("FinCom did not open. Please reload the page.");return false}
-ss(KEY,B);var was=W.__fincomStage;W.__fincomStage="healing: "+reason;report(reason,was);line("FinCom is refreshing its files…");
+ss(KEY,B);ss(KEY+"-why",reason);var was=W.__fincomStage;W.__fincomStage="healing: "+reason;report(reason,was);line("FinCom is refreshing its files…");
 clear(function(){lastGood(function(j){if(j){try{localStorage.setItem(NOTE,String(Date.now()))}catch(e){}location.replace(new URL(j.path,here).toString())}else location.reload()})});return true}
 W.__fincomHeal=heal;
 try{var n=+localStorage.getItem(NOTE);if(n){localStorage.removeItem(NOTE);if(Date.now()-n<120000){var show=function(){line("FinCom updated; opened the last working version");setTimeout(function(){var d=D.getElementById("fincom-heal-line");if(d)d.remove()},12000)};if(D.body)show();else D.addEventListener("DOMContentLoaded",show)}}}catch(e){}
 try{if(/\/review-prev\/$/.test(here)){var up=new URL("../review/",here).toString(),BK="fincom:back",bd=ss(BK),since=Date.now(),busy=0,
-back=function(b,t){ss(BK+"-done",b);try{[KEY,"fincom:file-heal","fincom:file-heal-net"].forEach(function(k){sessionStorage.removeItem(k)})}catch(e){}if(t&&W.__fincomGo)W.__fincomGo(up,t);else location.replace(up)},
+tm=function(b){var m=/^([0-9a-z]+)-/.exec(String(b||""));return m?parseInt(m[1],36):NaN},
+back=function(b,t){ss(BK+"-done",b);[KEY,KEY+"-why","fincom:file-heal","fincom:file-heal-net"].forEach(sr);if(t&&W.__fincomGo)W.__fincomGo(up,t);else location.replace(up)},
 fine=function(f){return fetch(up+f).then(function(r){var ty=r.headers.get("Content-Type")||"";return r.ok&&(/\.css$/.test(f)?/css/i:/javascript|ecmascript/i).test(ty)?r.blob().then(function(x){return x.size>0}):false},function(){return false})},
 offer=function(nb){var d=D.createElement("div"),go=0;d.id="fincom-back-line";d.setAttribute("role","status");d.setAttribute("aria-live","polite");d.style.cssText="position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10001;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);box-sizing:border-box;background:var(--surface,#fff);color:var(--ink,#111);border:1px solid var(--line,#D5DBD8);padding:6px 6px 6px 14px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.12);font:13px/1.4 -apple-system,Segoe UI,Arial,sans-serif";
 d.innerHTML='<span>A new version of FinCom is ready</span><span aria-hidden="true">·</span><button type="button" class="btn small">Reload</button>';d.querySelector("button").onclick=function(){if(go)return;go=1;this.disabled=true;back(nb,d.firstChild)};(D.body||D.documentElement).appendChild(d)},
-check=function(){if(busy||D.visibilityState==="hidden"||D.getElementById("fincom-back-line"))return;busy=1;var nb="",t=Date.now();fetch(up+"build.json?t="+t,{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||!j.build||j.build===B||ss(BK+"-done")===j.build||(j.build===ss(KEY)&&Date.now()-since<60000))return"";nb=j.build;return fetch(up+"?t="+t,{cache:"no-store"}).then(function(r){return r.ok?r.text():""})}).then(function(h){var re=/(?:src|href)="\.?\/?(legacy\.js\?v=[^"]+|assets\/index-[^"\/]+\.(?:js|css))"/g,m,fs=[],has=function(x){return fs.some(function(f){return x.test(f)})};while(h&&(m=re.exec(h)))if(fs.indexOf(m[1])<0)fs.push(m[1]);
+check=function(){if(busy||D.visibilityState==="hidden"||D.getElementById("fincom-back-line"))return;busy=1;var nb="",t=Date.now();fetch(up+"build.json?t="+t,{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||!j.build||j.build===B||tm(j.build)<tm(B)||ss(BK+"-done")===j.build||(j.build===ss(KEY)&&(Date.now()-since<60000||!/^page held up/.test(ss(KEY+"-why")||"page held up"))))return"";nb=j.build;return fetch(up+"?t="+t,{cache:"no-store"}).then(function(r){return r.ok?r.text():""})}).then(function(h){var re=/(?:src|href)="\.?\/?(legacy\.js\?v=[^"]+|assets\/index-[^"\/]+\.(?:js|css))"/g,m,fs=[],has=function(x){return fs.some(function(f){return x.test(f)})};while(h&&(m=re.exec(h)))if(fs.indexOf(m[1])<0)fs.push(m[1]);
 if(!has(/^legacy/)||!has(/^assets\/.*\.js$/)||!has(/\.css$/))return false;return Promise.all(fs.map(fine)).then(function(a){return a.every(Boolean)})}).then(function(y){busy=0;if(y&&nb&&!D.getElementById("fincom-back-line")){ss(BK,nb);offer(nb)}},function(){busy=0})};
 if(bd&&ss(BK+"-done")!==bd)back(bd);else setTimeout(function(){check();setInterval(check,60000)},15000)}}catch(e){}
 var quiet=function(){try{var e=performance.getEntriesByType("resource"),n=performance.now();for(var i=0;i<e.length;i++)if(n-e[i].responseEnd<3000)return false}catch(x){}return true},

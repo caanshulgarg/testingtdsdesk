@@ -74,10 +74,10 @@ open(os.path.join(ROOT, "index.html"), "w").write("<!doctype html><title>staging
 skip = shutil.ignore_patterns("*.map", "bridge-go", "connector", "mediapipe", "call-bg", "tess-*", "sample-*")
 NEW = os.path.join(TMP, "new"); shutil.copytree(SITE, NEW, ignore=skip)
 IDN = json.load(open(os.path.join(NEW, "build.json")))["build"]
-def variant(name, tag):
+def variant(name, tag, idv=None):
     """the new build as another build: another id, other file names, another program address"""
     d = os.path.join(TMP, name); shutil.copytree(NEW, d)
-    idv = IDN[:-3] + tag
+    idv = idv or IDN[:-3] + tag
     hn = re.search(r"legacy\.js\?v=([0-9a-f]{12})", open(os.path.join(NEW, "index.html")).read()).group(1)
     hv = hashlib.md5((hn + tag).encode()).hexdigest()[:12]
     ren = {f: re.sub(r"\.(js|css)$", tag[0].upper() + r".\1", f) for f in os.listdir(os.path.join(d, "assets")) if re.search(r"-[\w-]{8}\.(js|css)$", f)}
@@ -109,6 +109,23 @@ def broken(name, tag, pointer):
     elif os.path.exists(os.path.join(d, "last-good.json")): os.remove(os.path.join(d, "last-good.json"))
     return d
 BROKEN, BROKEN_NOPTR = broken("broken", "bbb", True), broken("broken-noptr", "nnn", False)
+def rt_broken(name, tag):
+    """(review of 2c14ce5cf) a build with all its files, of the right types and not empty, that fails as it starts"""
+    d, i = variant(name, tag)
+    q = os.path.join(d, "legacy.js"); open(q, "w").write("throw new Error('zz made-up start failure');\n" + open(q).read())
+    for f in os.listdir(os.path.join(d, "assets")):
+        if re.match(r"index-[\w-]+\.js$", f):
+            q = os.path.join(d, "assets", f); open(q, "w").write("throw new Error('zz made-up');\n" + open(q).read())
+    open(os.path.join(d, "last-good.json"), "w").write(POINTER)
+    return d, i
+(RTB, IDR), (RTB2, IDR2) = rt_broken("rtbroken", "rrr"), rt_broken("rtbroken2", "sss")
+# a good build older than review-prev/'s (its id's time part, base 36, before the old build's)
+_t, _r = IDO.split("-", 1)
+def b36(n):
+    a = ""
+    while n: n, k = divmod(n, 36); a = "0123456789abcdefghijklmnopqrstuvwxyz"[k] + a
+    return a or "0"
+OLDER, IDOLDER = variant("older", "eee", "%s-%s" % (b36(int(_t, 36) - 86400000), _r[:-3] + "eee"))
 
 class Folders(dict):
     """review/ and review-prev/ of the site: links to the builds, switched as a publish switches them"""
@@ -447,6 +464,65 @@ with sync_playwright() as p:
             line = ev(pg, "(document.getElementById('fincom-back-line') || {}).textContent || ''", "") or ""
             pg.wait_for_timeout(500)
         ok(not line and "/review-prev/" in pg.url, "and no line again for the broken build (%r, %s)" % (line, pg.url))
+        ctx.close()
+
+        def back_line(pg): return ev(pg, "(document.getElementById('fincom-back-line') || {}).textContent || ''", "") or ""
+        def wait_line(pg, secs):
+            t0 = time.time(); l = ""
+            while time.time() - t0 < secs and not l: l = back_line(pg); pg.wait_for_timeout(500)
+            return l, round(time.time() - t0, 1)
+        print("13. a tab on review-prev/ and an OLDER good build at review/ (review of 2c14ce5cf, low 3): not offered as new")
+        ctx = ctx_new(); MAP["review"] = OLDER
+        pg = ctx.new_page(); pg.goto(URL.replace("/review/", "/review-prev/")); drawn(pg, 30000)
+        line, waited = wait_line(pg, 19)
+        ok(not line and "/review-prev/" in pg.url and build_of(pg) == "old", "no line for a build older than this page's (%r after %s s, %s)" % (line, waited, pg.url))
+        ctx.close()
+
+        print("13b. a build that fails as it starts, storage as usual (review of 2c14ce5cf, low 2): healed, and not offered again a minute later")
+        ctx, pg, good, secs, sent, loads = healed("rt-broken", RTB)
+        why = [re.sub(r'^.*"heal":"([^"]*)".*$', r"\1", s_) for s_ in sent if "healed itself" in s_]
+        ok(good, "healed to review-prev/, drawn (%s s, %s; %s)" % (secs, pg.url, why))
+        line, waited = wait_line(pg, 85)
+        ok(not line, "the build that just failed here is not offered again (%r after %s s)" % (line, waited))
+        ctx.close()
+
+        print("14. site storage blocked (Chrome, all site data blocked; review of 2c14ce5cf, finding 1), a build that fails as it starts")
+        BLOCK = """(() => { const no = { get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } };
+          try { Object.defineProperty(window, 'sessionStorage', no); Object.defineProperty(window, 'localStorage', no); } catch (e) {} })()"""
+        ctx = br.new_context(viewport={"width": 1280, "height": 760}); ctx.add_init_script(BLOCK)
+        ctx.route("**/*.supabase.co/**", lambda r: r.fulfill(status=401, body="{}"))
+        navs = []; MAP["review"] = NEW
+        pg = ctx.new_page()
+        pg.on("request", lambda r: navs.append(urllib.parse.urlsplit(r.url).path) if r.is_navigation_request() and r.frame == pg.main_frame else None)
+        pg.goto(URL); ok(drawn(pg, 30000) and build_of(pg) == "new", "a good build with storage blocked opens (%s)" % pg.url)
+        def to_prev(secs):
+            t0 = time.time(); g = False
+            while time.time() - t0 < secs and not g: g = "/review-prev/" in pg.url and drawn(pg, 500); pg.wait_for_timeout(250)
+            return g, round(time.time() - t0, 1)
+        MAP["review"] = RTB; navs.clear()
+        try: pg.goto(URL, wait_until="commit")
+        except Exception: pass
+        good, secs = to_prev(40)
+        ok(good, "the failing build: healed to review-prev/, drawn (%s s, %s)" % (secs, pg.url))
+        line, waited = wait_line(pg, 20)
+        ok(not line, "the build that just failed here is not offered again (%r after %s s; a minute later: 13b)" % (line, waited))
+        MAP["review"] = RTB2   # another build published (it fails too); the tab reloaded (the next look 15 s after, not a minute)
+        try: pg.reload(wait_until="commit")
+        except Exception: pass
+        drawn(pg, 15000)
+        line, waited = wait_line(pg, 30)
+        ok("A new version of FinCom is ready" in line, "another build published: the line comes (%s s, %r)" % (waited, line))
+        n0 = len(navs)
+        try: pg.click("#fincom-back-line button", timeout=5000)
+        except Exception as e: print("   (could not press: %s)" % str(e)[:60])
+        t0 = time.time()
+        while time.time() - t0 < 15 and not [x for x in navs[n0:] if x.startswith("/review/")]: pg.wait_for_timeout(250)
+        good, secs = to_prev(40)
+        ok(good and [x for x in navs[n0:] if x.startswith("/review/")], "pressed: review/, then one more heal back to review-prev/, drawn (%s s, %s; pages %s)" % (secs, pg.url, navs[n0:]))
+        line, waited = wait_line(pg, 25)
+        n1 = len([x for x in navs if x.startswith("/review/")])
+        ok(not line and "/review-prev/" in pg.url, "and no line again: no loop (%r after %s s, %s)" % (line, waited, pg.url))
+        ok(n1 == 2 and "/review-prev/" in pg.url, "review/ opened twice in all (the failing build, the one pressed): %d (%s)" % (n1, navs))
         ctx.close()
     finally:
         br.close(); srv.shutdown(); shutil.rmtree(TMP, ignore_errors=True)
