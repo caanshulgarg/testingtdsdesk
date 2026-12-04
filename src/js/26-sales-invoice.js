@@ -172,21 +172,16 @@ function salesMarkRefused(v, r, no, single, hint){
   v.postError = "Refused by Tally: " + v.refused.hint + (v.refused.said ? " [" + v.refused.said + "]" : "");
   delete v.postJob; v.status = "review"; mapInvoice(v);
 }
-// (review 5) ONE answer for an invoice's result from Tally, while the posting runs or later (a posting that ended queued,
-// salesQueuedSync): refused (Tally's definite refusal), intally (already in Tally), unconfirmed or review (a check with
-// Tally first: never sent again meanwhile), posted, held (queued, posts by itself), or error (Tally's words, post again)
+// (review 5) an invoice's result from Tally while the posting runs (postSalesRun), the mapping it always had, kept in one
+// place: refused (Tally's definite refusal), unconfirmed (Tally took it, not confirmed), posted, held (queued in FinCom's
+// cloud), or error (Tally's words)
 function salesAnswer(v, r, co, c){
   const no = salesRefusal(r);
   if (no){ salesMarkRefused(v, r, no); return "refused"; }
-  if (r && postAlready(r)){ delete v.postJob; v.matchedAt = new Date().toISOString(); v.status = "intally"; v.postNote = "Already in Tally"; v.postError = ""; v.tallyMatch = {number: String(r.vchNumber || r.vchNo || v.x.number || ""), date: String(r.vchDate || "")}; v.postedOptional = !!r.optional; return "intally"; }
-  if (r && r.ok && postTaken(r)){ delete v.postJob; v.status = "posted"; v.postedAt = c.now; v.postError = ""; v.postedInto = r.company || c.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, c.since); learnCustomer(v); return "posted"; }
+  if (r && r.ok && !postTaken(r)){ v.postError = salesUnconfirmed(r); return "unconfirmed"; }
+  if (r && r.ok){ v.status = "posted"; v.postedAt = c.now; v.postError = ""; v.postedInto = r.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, c.since); learnCustomer(v); return "posted"; }
   if (r && r.held){ v.postError = plainMsg(r.message); v.postJob = r.job; return "held"; }
-  const said = plainMsg(r && r.message);
-  if (r && (r.ok || r.outcomeUnknown || postNeedsReview(r) || r.already || r.alreadySent || r.accepted === true)){
-    delete v.postJob; v.needsCheck = true; v.postError = r.ok ? salesUnconfirmed(r) : "Not confirmed: check Tally before posting again" + (said ? " [" + said + "]" : ""); mapInvoice(v);
-    return r.ok ? "unconfirmed" : "review";
-  }
-  v.postError = said || "Tally did not confirm this invoice."; return "error";
+  v.postError = plainMsg(r && r.message) || "Tally did not confirm this invoice."; return "error";
 }
 // "Post one by one to find the cause": each invoice Tally refused in a batch is sent again on its own, through the same
 // posting path (Bridge.post: the same voucher XML, one voucher a request). Allowed because "created 0" is a definite

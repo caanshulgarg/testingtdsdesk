@@ -892,7 +892,7 @@ async function findTallyDuplicates(){
 function bankPosted(cid, r, x, tname, now, o){
   o = o || {};
   const b = o.b || B(), who = o.by || (Cloud.st && Cloud.st.email) || "";
-  r.state = "sent"; r.sentAt = now; r.postedVia = "bridge"; r.postError = ""; delete r.postJob; delete r.postJobNew; delete r.postQueued; delete r.postQueuedAt; r.postedOptional = !!x.optional; r.postVerified = x.verified === true; r.checking = !!x.pendingCheck;
+  r.state = "sent"; r.sentAt = now; r.postedVia = "bridge"; r.postError = ""; delete r.postJob; delete r.postJobNew; r.postedOptional = !!x.optional; r.postVerified = x.verified === true; r.checking = !!x.pendingCheck;
   // (re-upload polish 3) what FinCom sent (the bank's Optional setting), never Tally's answer; unknown for a line marked
   // from an earlier posting (src/js/96 postEarlier): the setting decides then
   if (o.earlier) delete r.sentOptional; else r.sentOptional = sentOptionalAt(CO(cid), "bank", o.queuedAt || x.sentAt || now);   // (F1) o.queuedAt: marked late
@@ -1086,7 +1086,7 @@ function refreshBusy(){ softRender(); }
 // the answers of a posting onto the same lines of the statement reloaded meanwhile (matchedAt: when one was found in Tally)
 function bankPostCarry(rows, into){
   const was = new Map(rows.map(r => [r.id, r]));
-  into.forEach(q => { const r = was.get(q.id); if (r && q.state === "ready") ["state", "sentAt", "matchedAt", "postedVia", "postError", "postedOptional", "sentOptional", "postVerified", "postByReply", "checking", "tally", "postJob"].forEach(f => { if (r[f] !== undefined) q[f] = r[f]; }); });
+  into.forEach(q => { const r = was.get(q.id); if (r && q.state === "ready") ["state", "sentAt", "matchedAt", "postedVia", "postError", "postedOptional", "sentOptional", "postVerified", "postByReply", "checking", "tally", "postJob", "postReview"].forEach(f => { if (r[f] !== undefined) q[f] = r[f]; }); });
 }
 // (next-fix-basics-2, the second review) the run is bound to the client, statement and bank data of the press
 // (PostRun, src/js/00-core.js): its checks, its sending and the marking and saving of each line are that client's to the
@@ -1095,7 +1095,7 @@ function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid
 function* postBankRun(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
   if (!st) return;
-  if (typeof bankAnswer !== "function" && window.loadPart) yield window.loadPart("bankdecide");
+  if (!(yield* needPart("bankdecide", () => typeof bankAnswer === "function", t => { b.busy = t; render(); }))) return;
   // a line marked Possible repeat — check is never sent until confirmed (bankRepOpen, src/js/22)
   const want = r => r.state === "ready" && (!ids || ids.includes(r.id)), heldRep = b.rows.filter(r => want(r) && bankRepOpen(r)), repN = heldRep.length;
   if (heldRep.length){
@@ -1348,7 +1348,7 @@ async function checkBillsInTally(onlyUnconfirmed){
       if (hit && !e.exportedAt){ e.exportedAt = now; e.postUnconfirmed = null; e.postError = ""; e.postVerified = true; e.postedOptional = e.tallyCheck.optional; e.postedInto = tname; }
       if (hit && e.tallyCheck.optional) optional++;
       if (hit && String(hit.date || "") !== isoToTally(e.x.invoiceDate)){ e.tallyCheck.wrongDate = String(hit.date || ""); wrongDate.push({no: e.x.invoiceNo, party: e.x.vendorName, want: e.x.invoiceDate, got: tallyToIso(hit.date)}); }
-      if (!hit){ missing.push(e); delete e.postHold; }
+      if (!hit) missing.push(e);
       Store.saveEntry(co.id, e);
     });
     S.billCheck = {at: now, checked: sent.length, found: sent.length - missing.length, optional, missing: missing.map(e => e.id), wrongDate, company: tname};
@@ -1363,8 +1363,6 @@ async function checkBillsInTally(onlyUnconfirmed){
 function billLedgerMiss(e){ const held = hasLedgerList(); return ((e && e.snapshot && e.snapshot.lines) || []).find(l => !l.ledger || (held && !exactLedger(l.ledger))) || null; }
 function billSendWhy(e, co){
   if (!e || e.status !== "approved" || e.exportedAt) return "state";
-  if (e.postQueued) return "queued";   // (review 4) queued in FinCom's cloud: posts by itself, never sent twice
-  if (e.postHold) return "check";      // (review 5) its answer lost or to look at: a check with Tally first
   if (co && billGuessedWhy(e, co)) return "guessed";
   // (the second review) no ledger list held: nothing to check the bill's ledgers against, so it does not go ("nolist")
   if (!hasLedgerList()) return "nolist";
@@ -1398,7 +1396,7 @@ function postBillsToTally(opts){
 }
 function* postBillsRun(opts){
   const co = CO();
-  if (typeof billAnswer !== "function" && window.loadPart) yield window.loadPart("bankdecide");
+  if (!(yield* needPart("bankdecide", () => typeof billAnswer === "function", t => { S.billPost = t ? {busy: t} : null; render(); }))) return;
   // (its bank data, for the new ledgers waiting: loaded while it is still the client open, never over another's page)
   if (!B() && S.coId === co.id){ yield loadBank(co.id); PostRun.cur.b = S.bank && S.bank.cid === co.id ? S.bank : null; }
   const tname = yield ensureTallyCompany(co);
@@ -1416,7 +1414,7 @@ function* postBillsRun(opts){
   // round 17a: never a bill the newest posting of FinCom's cloud put in Tally, holds for review, is still sending, or is
   // looking for (each is settled there, not sent again from here)
   const jobSt = typeof postJobStates === "function" ? postJobStates(co.id) : new Map();
-  let list = Object.values(D().entries).filter(e => e.status === "approved" && !e.exportedAt && !e.postHold && !e.postQueued && (!opts.ids || opts.ids.includes(e.id))
+  let list = Object.values(D().entries).filter(e => e.status === "approved" && !e.exportedAt && (!opts.ids || opts.ids.includes(e.id))
     && !((v => v.st === "posted" ? !postOld(e, v.job) : ["review", "unknown", "sending"].includes(v.st))(jobSt.get(String(e.id)) || {}))).sort(byDate);
   if (!list.length){ S.billPost = null; toast("No approved entries are waiting."); render(); return; }
   canonicalizeBills(list, co.id);
@@ -1537,7 +1535,7 @@ function billPosted(cid, e, x, tname, now, o){
   o = o || {};
   const who = o.by || (Cloud.st && Cloud.st.email) || "";
   if (!o.quiet) logPosting({what: "bill", id: e.id, action: postAltered(x) ? "altered" : "posted", co: cid, ref: e.x.invoiceNo, party: e.x.vendorName, amount: num(e.x.total), tally: {guid: x.guid || "", masterId: x.masterId || "", vchType: x.vchType || "", vchDate: x.vchDate || "", company: x.company || tname}, by: who});
-  delete e.release; delete e.postJobNew; delete e.postQueued; delete e.postQueuedAt; delete e.postHold; if (e.deletedInTally) delete e.deletedInTally.verified; e.exportedAt = now; e.postError = ""; e.postUnconfirmed = null; e.postCheckFailed = null; e.postedVia = "bridge"; e.postedInto = x.company || tname; e.postedOptional = !!x.optional; if (o.earlier) delete e.sentOptional; else e.sentOptional = sentOptionalAt(CO(cid), "", o.queuedAt || x.sentAt || now); e.postVerified = x.verified === true; e.postAltered = postAltered(x); e.tallyVchNo = x.vchNumber || "";
+  delete e.release; delete e.postJobNew; if (e.deletedInTally) delete e.deletedInTally.verified; e.exportedAt = now; e.postError = ""; e.postUnconfirmed = null; e.postCheckFailed = null; e.postedVia = "bridge"; e.postedInto = x.company || tname; e.postedOptional = !!x.optional; if (o.earlier) delete e.sentOptional; else e.sentOptional = sentOptionalAt(CO(cid), "", o.queuedAt || x.sentAt || now); e.postVerified = x.verified === true; e.postAltered = postAltered(x); e.tallyVchNo = x.vchNumber || "";
   // round 17a: posted by Tally's reply (bridge 2.1.8 does not read back): in Tally (billInTally), said so
   e.postByReply = x.verified !== true && x.byReply === true;
   e.tally = {guid: x.guid || "", masterId: x.masterId || "", vchType: x.vchType || "", vchDate: x.vchDate || "", at: now, by: who, company: x.company || tname};
@@ -1569,7 +1567,7 @@ function billsAfterCheck(cid, chk, tname){
     if (!e || e.exportedAt || !e.postUnconfirmed) return;
     if (postAlready(x)){ billAlready(cid, e, x, tname, now); n++; }
     else if (postTaken(x)){ billPosted(cid, e, x, tname, now); n++; }
-    else { e.postUnconfirmed = Object.assign({}, e.postUnconfirmed, {pending: false}); e.postError = x.ok ? billUnconf() : "Failed: " + (plainMsg(x.message) || "not found in Tally"); if (!x.ok) delete e.postHold; }
+    else { e.postUnconfirmed = Object.assign({}, e.postUnconfirmed, {pending: false}); e.postError = x.ok ? billUnconf() : "Failed: " + (plainMsg(x.message) || "not found in Tally"); }
     Store.saveEntry(cid, e);
   });
   if (S.billPost && S.billPost.done && n){ S.billPost.ok = (S.billPost.ok || 0) + n; S.billPost.unverified = Math.max(0, (S.billPost.unverified || 0) - n); S.billPost.failed = (S.billPost.failed || []).filter(f => !(f.unread && d.entries[f.id] && d.entries[f.id].exportedAt)); }

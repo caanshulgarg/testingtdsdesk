@@ -2,11 +2,8 @@
 // next-fix-basics-2, review 5: FinCom's decisions about posting, kept out of legacy.js (its size budget):
 //   - a statement's number against its bank account and the account's Tally ledger (bankStNo … bankStmtWhy, from
 //     src/js/60-choices.js);
-//   - ONE answer for what Tally said of a bank line or a bill, whether it comes while the posting runs (postBankToTally,
-//     postBillsToTally) or later through FinCom's cloud once a posting ended as queued (postQueuedSettle, from
-//     postReconcile): posted, already in Tally, not confirmed, a check with Tally (review / outcome unknown), held, the
-//     bridge's resend guard, Tally made none, or refused with Tally's words. Only a plain refusal (or a posting cancelled
-//     with no answer) brings an entry back to post again.
+//   - ONE answer for what Tally said of a bank line or a bill while the posting runs (postBankToTally, postBillsToTally),
+//     the mapping those runs always had, kept in one place.
 // Callers wait for this file (window.loadPart("bankdecide")) before they decide; the guess FinCom keeps when a ledger list
 // comes in (src/js/24 guessBankLedger) is only a hint and skips it until it is here.
 const BANK_GRP = /^(bank\s*accounts?|bank\s*od\s*a\/?c|bank\s*occ\s*a\/?c)$/i;
@@ -21,9 +18,11 @@ function bankLedsOf(cid, list){ try { return (list || Ledgers.list(cid) || []).f
 // or more), head/tail (the digits a masked or short one shows: "0011XXXXXX55", "XXXX4455", "4455"), masked, none}
 function bankStNo(s){
   s = String(s || "").replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, " ");
-  const t = (s.match(/[0-9x*•](?:[0-9x*•\s-]*[0-9x*•])?/gi) || []).reduce((a, x) => bankDigits(x).length > bankDigits(a).length ? x : a, "");
-  const masked = /[x*•]/i.test(t), d = bankDigits(t), g = t.match(/\d+/g) || [], full = !masked && d.length >= 6 ? d : "";
-  return {full, head: masked && /^\d/.test(t) ? g[0] : "", tail: full ? "" : masked ? (/\d$/.test(t) ? g[g.length - 1] : "") : d, masked, none: !d, pat: masked ? t.replace(/[\s-]/g, "") : ""};
+  const t = (s.match(/[0-9x*•](?:[0-9x*•\s.-]*[0-9x*•])?/gi) || []).reduce((a, x) => bankDigits(x).length > bankDigits(a).length ? x : a, "");
+  // (review 6) the digits a mask shows are read from the number with its spaces, dots and dashes taken out: all the digits
+  // before the first mask, all the digits after the last ("XXXX XXXX XX12 34" ends in 1234, never in 34)
+  const p = t.replace(/[\s.-]/g, ""), masked = /[x*•]/i.test(p), d = bankDigits(p), full = !masked && d.length >= 6 ? d : "";
+  return {full, head: masked ? (p.match(/^\d+/) || [""])[0] : "", tail: full ? "" : masked ? (p.match(/\d+$/) || [""])[0] : d, masked, none: !d, pat: masked ? p : ""};
 }
 // does a number fit the account: true, false, or null (nothing to compare). A full number fits the account's own (leading
 // zeros aside), or is a part of it of 6 digits or more (the last 8 printed), or it with a prefix (the branch's digits); a
@@ -120,7 +119,7 @@ function bankStmtWhy(co, acc, st){
   return (n4 && n4 === a4 ? "This statement is of a different account that also ends in " + n4 + "." : "This statement’s account number (··" + n4 + ") is not this bank account’s (··" + a4 + ").") + tail;
 }
 
-// a bank line's answer from Tally (x), live or later; c: {b, cid, tname, now, pressAt, jobId, guesses, split, by, quiet}.
+// a bank line's answer from Tally (x); c: {b, cid, tname, now, pressAt, jobId, guesses, split, by, quiet}.
 // Marks the line; returns {kind: posted | held | guard | unconfirmed | review | none | refused, x}
 function bankAnswer(r, x1, c){
   const sp = c.split && c.split.get(String(r.id));
@@ -129,8 +128,8 @@ function bankAnswer(r, x1, c){
   // bridge 2.1.4: the same voucher found in Tally just before posting: in Tally, with that voucher, not failed
   const x0 = x1 && postTaken(x1) ? Object.assign({}, x1, {vchGuess: (c.guesses && c.guesses.get(String(r.id))) || "", jobId: c.jobId}) : x1;
   const x = postAlready(x0) ? Object.assign({}, x0, {ok: true, verified: true, vchNumber: x0.vchNumber || x0.vchNo || ""}) : x0;
-  // held by a posting still going on in FinCom's cloud: the line stays as it is, queued (posts by itself)
-  if (x && x.held){ r.postError = plainMsg(x.message); if (x.job){ r.postQueued = String(x.job); r.postQueuedAt = c.now; } return {kind: "held"}; }
+  // held by a posting still going on in FinCom's cloud: the line stays as it is, with those words
+  if (x && x.held){ r.postError = plainMsg(x.message); return {kind: "held"}; }
   // the resend guard held it back, or the job's answer never came here: settled from that job's record, never sent again
   if (x && !x.ok && (x.alreadySent === true || (x.notAnswered === true && x.jobId))){
     const jb = x.notAnswered ? x.jobId : x.sentJob;
@@ -149,57 +148,36 @@ function bankAnswer(r, x1, c){
   if (x && (x.ok || postAlready(x))){ delete r.release; delete r.postReview; }
   return out;
 }
-// a bill's answer from Tally, live or later; c: {cid, tname, now, pressAt, by, quiet}. Marks the bill; returns already |
-// checkFailed | posted | unverified | held | review | refused
+// a bill's answer from Tally; c: {cid, tname, now, pressAt, by, quiet}. Marks the bill; returns already |
+// checkFailed | posted | unverified | held | refused
 function billAnswer(e, x, c){
   if (postAlready(x)){ billAlready(c.cid, e, x, c.tname, c.now); return "already"; }
   if (postCheckFail(x)){ e.postCheckFailed = {at: c.now, message: plainMsg(x.message) || "Could not check Tally, not posted. Try again."}; e.postError = ""; return "checkFailed"; }
   if (x && postTaken(x)){ billPosted(c.cid, e, x, c.tname, c.now, {queuedAt: c.pressAt, by: c.by, quiet: c.quiet}); return "posted"; }
-  // (Tally said it took it, not read back: never sent again until read back or a check with Tally says it is not there)
-  if (x && x.ok){ e.postHold = "unverified"; e.postUnconfirmed = {at: c.now, company: x.company || c.tname, optional: /Optional/.test(x.verifyNote || ""), pending: !!x.pendingCheck};
+  if (x && x.ok){ e.postUnconfirmed = {at: c.now, company: x.company || c.tname, optional: /Optional/.test(x.verifyNote || ""), pending: !!x.pendingCheck};
     e.postError = (/Optional/.test(x.verifyNote || "") && x.message) ? plainMsg(x.message) : x.pendingCheck ? "Not confirmed by Tally yet: FinCom checks it in Tally by itself in a moment." : billUnconf() + (x.verifyNote ? " [" + x.verifyNote + "]" : ""); return "unverified"; }
-  if (x && x.held){ e.postError = plainMsg(x.message); if (x.job){ e.postQueued = String(x.job); e.postQueuedAt = c.now; } return "held"; }
-  // Tally's answer lost, or accepted with a reply to look at: a check with Tally first, never sent again meanwhile
-  if (x && (x.outcomeUnknown || postNeedsReview(x) || (x.ok === false && x.accepted === true))){ e.postHold = "review"; e.postError = "Not confirmed: check Tally before posting again (" + (plainMsg(x.message) || "no answer from Tally") + ")."; return "review"; }
-  // the bridge's resend guard: its record says it went from that computer; never sent again from here
-  if (x && !x.ok && x.alreadySent === true){ e.postHold = "guard"; e.postError = plainMsg(x.message) || "Already sent from the Tally computer: check Tally before posting again."; return "review"; }
+  // held by a posting still going on in FinCom's cloud (waiting for Tally, or an earlier posting has it): the bill stays
+  // as it is, with those words; that posting's result is marked on it when it comes (postReconcile)
+  if (x && x.held){ e.postError = plainMsg(x.message); return "held"; }
   e.postError = plainMsg(x && x.message) || "Tally did not confirm this entry.";
   e.postFailedAt = c.now;          // (the second review) it stays Approved, with Tally's reason on it, under Errors
   return "refused";
 }
-// (review 5, H1 and M2) the entries a posting left queued, once that posting has ended (whatever its outcome): the queued
-// mark cleared and the outcome from the same answer as a live posting (bankAnswer, billAnswer), FinCom's cloud's own view
-// of the entry first (postJobStates: its items, the register): in Tally there → posted. A job that ended before the
-// entry was queued on it (an earlier posting handed back, dupes resend) is still on its way. Returns {lines, bills}
-function postQueuedSettle(cid, d, b, released){
-  const out = {lines: 0, bills: 0}, jobs = (typeof CloudJobs === "object" && CloudJobs.list) || [], st = postJobStates(cid);
-  const ended = (id, since) => { const j = jobs.find(x => x && x.id === id); return j && ["done", "failed", "cancelled"].includes(j.status) && !j.checking && !CloudJobs.live(j) && (!since || (Date.parse(j.updated_at || j.created_at || "") || 0) >= (Date.parse(since) || 0)) ? j : null; };
-  // the answer for the entry: the cloud's view first (in Tally there: posted), else the job's result, else the job's words
-  const answer = (j, id) => {
-    const v = st.get(String(id)), x = v && v.reg && typeof postRegResult === "function" ? postRegResult(v.reg) : CloudJobs.idx(j).res.get(String(id)), it = CloudJobs.idx(j).it.get(String(id));
-    // (in Tally by the cloud's own record: its item, or the register; Tally's "ok" alone is answered as Tally said it)
-    if (((it && ["in_tally", "posted"].includes(it.state)) || (v && v.reg && v.st === "posted")) && !(x && (postTaken(x) || postAlready(x)))) return Object.assign({}, x || {}, {id, ok: true, verified: true, byCopy: true, message: "In Tally (FinCom's copy)"});
-    if (x) return x;
-    return {id, ok: false, message: j.status === "cancelled" ? "The posting was cancelled before Tally took it" : (j.message ? postCloudSay(plainMsg(j.message)) : "Not posted.")};
-  };
-  const ctx = j => ({cid, tname: j.company || "", now: new Date().toISOString(), pressAt: j.created_at || "", jobId: j.id, by: j.created_by ? memberName(j.created_by) : "", quiet: true});
-  if (d && d.loaded) Object.values(d.entries || {}).forEach(e => {
-    const j = e.postQueued && ended(e.postQueued, e.postQueuedAt); if (!j) return;
-    delete e.postQueued; delete e.postQueuedAt;
-    if (e.status === "approved" && !e.exportedAt && !(released && released(String(e.id)))){
-      const k = billAnswer(e, answer(j, e.id), ctx(j));
-      if (k === "refused") e.postError = "Not posted: " + e.postError.replace(/^Not posted:?\s*/i, "");
-    } else if (/posts by itself/.test(e.postError || "")) e.postError = "";
-    Store.saveEntry(cid, e); out.bills++;
-  });
-  if (b) b.rows.forEach(r => {
-    const j = r.postQueued && ended(r.postQueued, r.postQueuedAt); if (!j) return;
-    delete r.postQueued; delete r.postQueuedAt; out.lines++;
-    if (r.state !== "ready" || r.goneFromTally || (released && released(String(r.id)))){ if (/posts by itself/.test(r.postError || "")) r.postError = ""; return; }
-    const split = bankPartialSplit(j.results, new Map(b.rows.map(q => [String(q.id), q]))), a = bankAnswer(r, answer(j, r.id), Object.assign(ctx(j), {b, split}));
-    if (a.kind === "refused") r.postError = "Not posted: " + r.postError.replace(/^Not posted:?\s*/i, "");
-  });
-  return out;
+// (review 6) a second press while a cloud posting waits for its company to be opened in Tally (PostRun.refuse): what waits
+// and why, with Cancel that posting (the cancel the Post page has; the new press goes on once it has ended); one the Tally
+// computer took and holds cannot be cancelled from here: opening the company in Tally there lets it finish. True when said
+function postWaitSay(again){
+  const cp = typeof CloudPost === "object" ? CloudPost.now : null, co = cp && S.companies[cp.cid], nm = co ? co.name : "another client";
+  if (cp && cp.status === "waiting"){ toast("A posting for " + nm + " is waiting for " + cp.company + " to be opened in Tally. Open it there, or cancel that posting.", {actions: [{label: "Cancel that posting", run: () => postWaitCancel(cp, again)}]}); return true; }
+  if (cp && /^Waiting for/i.test(cp.message || "")){ toast("A posting for " + nm + " is with the Tally computer, waiting for " + cp.company + " to be opened in Tally there; it cannot be cancelled from here now. Open " + cp.company + " in Tally there and it finishes, then press Post again."); return true; }
+  return false;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankNoFits, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, postQueuedSettle, bankLedIs, bankLedsOf});
+async function postWaitCancel(cp, again){
+  try { const r = await TCloud.rpc("tally_post_cancel", {p_id: cp.id}); if (r && r.ok === false) throw r; toast((r && r.warn && postCloudSay(r.warn)) || "Cancelled; nothing of it was sent to Tally."); }
+  catch (e){ toast("It could not be cancelled (" + postCloudSay(String((e && (e.message || e.error)) || e)) + "): the Tally computer may have taken it. Open " + cp.company + " in Tally there and it finishes."); return; }
+  try { CloudJobs.load(true); } catch (e){}
+  for (let i = 0; i < 40 && PostRun.busy(); i++) await new Promise(r => setTimeout(r, 500));
+  if (!PostRun.busy() && again) again();
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankNoFits, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */

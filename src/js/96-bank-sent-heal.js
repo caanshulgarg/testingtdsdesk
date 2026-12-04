@@ -150,7 +150,6 @@ function bankSendWhy(r, b){
   if (tag && !/^optional:/.test(tag)) return "posted";
   if (isOwnBank(r, r.ledger)) return "own";
   if (r.postReview && !r.release && !bankNoneIs(r)) return "review";
-  if (r.postQueued) return "queued";   // (review 4) queued in FinCom's cloud: posts by itself, never sent twice
   const co = b ? CO(b.cid) : null, need = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || (co ? bankLedgers(co).tds : "")] : []);
   // (a bank line's split parts are kept only when Tally has their ledgers: with no ledger list held nothing goes)
   if (!hasLedgerList()) return "nolist";

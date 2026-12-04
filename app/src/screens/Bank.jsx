@@ -31,7 +31,7 @@ import Loading from "../parts/Loading.jsx";
 import LedgerBox from "../parts/LedgerBox.jsx";
 import { BankLedger } from "../parts/Confirm.jsx";
 import { BusyCard } from "../parts/Reading.jsx";
-import { pressPost, PostAsk, bankSendable, bankNothingWords, QueuedNote } from "../parts/postPress.jsx";
+import { pressPost, PostAsk, bankSendable, bankNothingWords } from "../parts/postPress.jsx";
 import NoticeLine from "../parts/NoticeLine.jsx";
 import { BankOverlap } from "../lib/bankOverlap.js";
 import { AutoChip, AutoWhy, AutoUndo, AutoFilter, apRows, apView, isAuto } from "../parts/AutoPost.jsx";
@@ -88,8 +88,7 @@ function RowLedger({ r }) {
     : hasLedgerList() ? "No match found" : "Import the ledger list";
   const nl = r.state === "attention" ? NewLed.guess(r) : null;
   return <>
-    {r.state === "ready" && r.postQueued && <QueuedNote co={CO()} jobId={r.postQueued} />}
-    {r.state === "ready" && r.postError && !r.postQueued && <span className="src bad" title={r.postError}>{/^Tally made none of /.test(r.postError) ? "Tally made none \u2014 not posted" : "Tally: " + r.postError}
+    {r.state === "ready" && r.postError && <span className="src bad" title={r.postError}>{/^Tally made none of /.test(r.postError) ? "Tally made none \u2014 not posted" : "Tally: " + r.postError}
       {held && <> <button className="linkbtn" onClick={() => bankRowAct("notintally", r.id)}>I checked — it is not in Tally</button></>}</span>}
     <div className="bs-led">
       <LedgerBox className={"lgbox" + (r.state === "suggested" ? " sugg" : r.state === "ready" ? " done" : "") + (nl ? " has-nl" : "")} value={r.ledger || ""}

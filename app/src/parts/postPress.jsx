@@ -184,7 +184,7 @@ function moved(p) { toast("Post was pressed for " + p.co.name + ", but something
 export async function pressPost(p) {
   if (!p || !p.co) return { none: true };
   const key = keyOf(p);
-  if (Ask.busy || (typeof PostRun === "object" && PostRun.busy())) { if (typeof PostRun === "object") PostRun.refuse(); else toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
+  if (Ask.busy || (typeof PostRun === "object" && PostRun.busy())) { if (typeof PostRun === "object") PostRun.refuse(() => pressPost(p)); else toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
   if (Ask.now && Ask.now.where === p.where && Ask.now.key === key) return { asked: true };   // its question is open
   if (p.count && !p.count()) return { none: true };                                          // nothing can go: nothing at all
   Ask.now = null;
@@ -289,19 +289,6 @@ export function PostAsk({ where, co, okText }) {
   </div>;
 }
 
-// ---------------------------------------------------------------- an entry queued in FinCom's cloud (review 5, M2)
-// in plain words, with the way to its posting on the Post page, and Cancel while nobody has taken it yet; a posting the
-// Tally computer took and holds is released by opening the company in Tally there (the cloud keeps it with that computer
-// while its FinCom Bridge reports on it, and gives it back to that same computer after 2 hours without a report)
-export function QueuedNote({ co, jobId }) {
-  const j = typeof CloudJobs === "object" ? (CloudJobs.list || []).find((x) => x && x.id === jobId) : null;
-  const name = (j && j.company) || (co && (co.postTo || co.name)) || "the company", taken = !!j && ["taken", "running"].includes(j.status);
-  const cancel = async () => { try { const r = await TCloud.rpc("tally_post_cancel", { p_id: jobId }); toast((r && r.warn && postCloudSay(r.warn)) || "Cancelled; nothing is sent to Tally."); } catch (e) { toast(postCloudSay(String((e && e.message) || e))); } CloudJobs.load(true); };
-  return <span className="note" data-queued={jobId}>{"Waiting for " + name + " to be opened in Tally — posts by itself" + (taken ? ". The Tally computer has it: open " + name + " in Tally there and it posts" : "") + ". "}
-    <button type="button" className="linkbtn" data-queued-post="" onClick={() => (typeof goClient === "function" ? goClient("post") : null)}>See it on the Post page</button>
-    {j && j.status === "waiting" && <>{" · "}<button type="button" className="linkbtn" data-queued-cancel="" onClick={cancel}>Cancel</button></>}</span>;
-}
-
 // ---------------------------------------------------------------- the bank lines a press sends
 // the lines Post to Tally (and Create Tally file) send: one answer for the number on the button and for the sending
 // (bankSendWhy, src/js/96-bank-sent-heal.js, which postBankToTally and exportBankXml use too)
@@ -315,6 +302,6 @@ export function bankNothingWords(rows) {
   const n = {}; ready.forEach((r) => { const k = bankSendWhy(r); n[k] = (n[k] || 0) + 1; });
   const say = { ledger: ["needs a ledger", "need a ledger"], misread: ["may have been misread (check its amount)", "may have been misread (check their amounts)"], own: ["is the bank account itself", "are the bank account itself"],
     review: ["needs a check with Tally", "need a check with Tally"], posted: ["is already posted", "are already posted"], vch: ["does not add up", "do not add up"], repeat: ["is marked Possible repeat", "are marked Possible repeat"], notTally: ["is not the Tally entry it was matched to", "are not the Tally entries they were matched to"],
-    date: ["has no proper date", "have no proper date"], queued: ["is waiting for Tally to be opened — posts by itself", "are waiting for Tally to be opened — post by themselves"], nolist: ["waits for the client’s ledger list (More › Reload ledgers from Tally)", "wait for the client’s ledger list (More › Reload ledgers from Tally)"] };
+    date: ["has no proper date", "have no proper date"], nolist: ["waits for the client’s ledger list (More › Reload ledgers from Tally)", "wait for the client’s ledger list (More › Reload ledgers from Tally)"] };
   return "Nothing ready to post: " + Object.entries(n).map(([k, c]) => c + " " + ((say[k] || ["cannot go", "cannot go"])[c === 1 ? 0 : 1])).join(", ") + ".";
 }

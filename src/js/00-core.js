@@ -205,16 +205,21 @@ function ruleOn(r, d){
 // run's client, its bank data and its sales list, whatever is open; a drawing asked for meanwhile waits for the step.
 // One posting at a time, whatever starts it: active (runs going on), press (a press settling its company or ledger first;
 // handed: its own run may start). A run started from inside another's step is part of it.
-// (review 3, M3) one posting at a time in this tab, the refusal naming it; a posting that waits in FinCom's cloud for its
-// company to be opened on the Tally computer ends as queued (CloudPost.run), so it holds nobody's Post for long
+// (review 3, M3; review 6) one posting at a time in this tab. The refusal names what is posting; one waiting in FinCom's
+// cloud for its company to be opened in Tally says so, with Cancel that posting (the cancel the Post page has) and the
+// new press goes on once it has ended; one the Tally computer took and holds: open the company in Tally there
 const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pressCo: "",
   busy(){ return this.active > 0 || (!!this.press && !this.handed); },
   // what is posting, in words: "ZZ Traders: bank lines"
   say(){ const n = this.now || {}, co = S.companies && S.companies[n.cid || this.pressCo]; return co ? co.name + (n.what ? ": " + n.what : "") : ""; },
-  refuse(){ const w = this.say(); if (typeof toast === "function") toast("A posting is going on" + (w ? " (" + w + ")" : "") + ": wait for it to finish, then press Post again."); return {busy: true}; },
+  refuse(again){
+    // (a cloud posting waiting for its company to be opened in Tally: said with Cancel that posting, src/js/96-bank-decide.js)
+    if (typeof postWaitSay === "function" && postWaitSay(again)) return {busy: true};
+    const w = this.say(); if (typeof toast === "function") toast("A posting is going on" + (w ? " (" + w + ")" : "") + ": wait for it to finish, then press Post again."); return {busy: true};
+  },
   // ctx: {cid, b, sales, what}; gen: the run as a generator (yield where it waits)
   run(ctx, gen){
-    if (!this.cur && this.busy()) return Promise.resolve(this.refuse());
+    if (!this.cur && this.busy()) return Promise.resolve(this.refuse(() => this.run(ctx, gen)));
     this.handed = false; this.active++;
     if (!this.cur) this.now = ctx;
     const end = (x) => { if (!--this.active) this.now = null; return x; };
@@ -238,6 +243,16 @@ const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pres
     });
   }
 };
+// (review 6) a part of the program a posting needs (src/js/96-bank-decide.js, 26-sales-invoice.js), loaded first with
+// progress said; when it cannot come (offline, an old page), said plainly and nothing is posted
+function* needPart(k, has, busy){
+  if (has()) return true;
+  if (busy) busy("Loading a part of the page\u2026");
+  try { yield window.loadPart(k, true); } catch (e){}
+  if (busy) busy("");
+  if (has()) return true;
+  toast("FinCom could not load a part of the page. Check the internet connection and press Post again."); render(); return false;
+}
 function D(cid){ return S.data[cid || (PostRun.cur && PostRun.cur.cid) || S.coId] || {parties:{}, entries:{}, loaded:false}; }
 function CO(cid){ return S.companies[cid || (PostRun.cur && PostRun.cur.cid) || S.coId]; }
 

@@ -55,13 +55,12 @@ The third review of 04-Dec-2026 (sections 22-27), in plain words:
     last 8 digits, an IFSC beside it or the branch's digits before it, that account when no other account also fits. The
     number is kept on an account that had none once FinCom confirms from it (or the person says "this account"); a
     confirmed ledger whose own number is not the statement's is asked again, never posted into.
-  - A posting waiting in FinCom's cloud for its company to be opened on the Tally computer ends as queued ("it stays queued
-    and posts by itself"); other clients post meanwhile; the answer is marked when it comes, also for a client not open.
-    One posting at a time in a tab, the refusal naming what is posting.
+  - One posting at a time in a tab, the refusal naming what is posting; a cloud posting waits as it does on staging
+    (sections 35, and tests/run_post_wait_same.py against the staging build).
   - The company picked in the press's question is the one used: never asked again by the old popup.
   - The Post page posts exact bills on the press, no popup; Preview all (and each bill's Preview) shows them first.
   - Bills with no ledger list: FinCom's cloud copy loaded once first (never Tally), only then refused.
-The fourth review (sections 28-31) and the rule as it now stands, precisely:
+The fourth and fifth reviews (sections 28, 30, 34) and the rule as it now stands, precisely:
   - FinCom confirms a bank ledger by itself ("auto") only when the statement prints its number in full and unmasked (6
     digits or more), that number is the account's own (equal with leading zeros dropped, or a part of it of 6 digits or
     more, or it with a prefix) and no other account of the client fits it, and exactly one ledger under the bank groups
@@ -73,12 +72,12 @@ The fourth review (sections 28-31) and the rule as it now stands, precisely:
   - Section 28 checks this over every combination of made-up accounts, statement numbers, ledgers and choices: never ready
     or exact against a contradicting number, exact only with one account and one ledger fitting, the same answer twice,
     and the inputs never changed.
-  - A posting the Tally computer took and holds "Waiting for Tally" ends as queued like one still waiting; any progress
-    starts the clock again. The statement's number is kept on an account only when it fits what the account shows (never
-    its last 4 digits changed); "this account in spite of its number" stays on the statement; Bank settings shows the
-    number kept, with Correct and Clear. A posting that ended queued shows its real result later: what Tally took posted,
-    what it refused back (a bank line Ready, a bill Approved, + New's voucher with Post on) with Tally's words; while queued
-    nothing is sent twice.
+  - The statement's number is kept on an account only when it fits what the account shows (never its last 4 digits
+    changed); "this account in spite of its number" stays on the statement; Bank settings shows the number kept, with
+    Correct and Clear. A masked number is read with its spaces, dots and dashes taken out and compared place by place.
+  - (review 6) The posting that ended as queued and was marked later (rounds 4-6) is not on this branch: a cloud posting
+    waits as on staging. A second press while one waits in FinCom's cloud says so and offers Cancel that posting (section
+    35); a part of the page that cannot load is said plainly and nothing is posted (section 36).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_2.py   (BASICS2_SHOTS=<dir>: screenshots, x2)"""
 import os, re, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -1036,38 +1035,6 @@ with sync_playwright() as p:
       return {other: bankSameBank(meta.bank, co.bankAccounts[0].bank), same: same.length}; }""")
     ok(up == {"other": False, "same": 0}, "M1: an unreadable-number statement of Zeta Bank is not Kappa Bank's account (%s)" % up)
 
-    print("24. M3: a posting waiting in FinCom's cloud ends as queued; another client posts meanwhile; the answer is marked when it comes")
-    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "m3"})
-    A.evaluate("""(cidA) => { window.__cp = {rows: {}}; CloudPost.waitMs = 1500; window.__tcOn = TCloud.on; window.__tcHas = TCloud.has; window.__tcSt = TCloud.status; window.__tcRpc = TCloud.rpc; window.__capi = Cloud.api;
-      TCloud.on = () => true; TCloud.has = (id) => id === cidA; TCloud.status = async () => ({}); TCloud.postTargetFor = () => ''; TCloud.st[cidA] = {at: Date.now(), books: {}};
-      TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_enqueue'){ window.__cp.rows[a.p_id] = {id: a.p_id, client_id: a.p_client, status: 'waiting', done: 0, n: a.p_payload.vouchers.length, company: 'ZZ Basics Traders', message: '', ids: a.p_payload.vouchers.map(v => v.id)}; window.__log.push('enqueue ' + a.p_client); return {ok: true}; } if (fn === 'tally_vouchers_in') return []; return null; };
-      Cloud.api = async (p) => { const m = /tally_post_jobs\\?.*id=eq\\.([^&]+)/.exec(p); return m && window.__cp.rows[m[1]] ? [JSON.parse(JSON.stringify(window.__cp.rows[m[1]]))] : []; };
-      window.__ptfl = window.postToFromLink; window.postToFromLink = async () => ''; Bridge.post = window.__realPost; window.__t0 = Date.now(); }""", cid)
-    press(A, ms=200)
-    A.evaluate("async () => { const t0 = Date.now(); while (Date.now() - t0 < 9000 && (PostRun.busy() || !window.__log.some(x => /^enqueue/.test(x)))) await new Promise(r => setTimeout(r, 100)); }")
-    m3 = A.evaluate("() => ({busy: PostRun.busy(), secs: Math.round((Date.now() - window.__t0) / 1000), st: B().rows.map(r => r.state), err: (B().rows[0] || {}).postError || '', toasts: window.__toasts})")
-    ok(not m3["busy"] and m3["secs"] < 9 and m3["st"][:3] == ["ready"] * 3 and "posts by itself" in m3["err"], "the run ends as queued within seconds, the lines waiting with “it stays queued and posts by itself” (%s)" % m3)
-    A.evaluate("() => { TCloud.has = () => false; Bridge.post = window.__fakePost; }")
-    A.evaluate(OPENB, [cidB, "m3"]); A.wait_for_timeout(600); A.evaluate(RESET); A.evaluate("() => { window.__openCo = 'ZZ Second Traders'; }")
-    press(A, ms=1500)
-    ok(A.evaluate("() => window.__sent.map(s => s.company)") == ["ZZ Second Traders"] and A.evaluate("() => B().rows.map(r => r.state)") == ["sent", "sent"], "the other client's Post posts meanwhile (%s | %s)" % (A.evaluate("() => window.__sent"), A.evaluate("() => window.__toasts")))
-    # the Tally computer posts the first client's job while another client is open: marked on its lines when its statement opens
-    A.evaluate("""(cidA) => { const j = Object.values(window.__cp.rows).find(x => x.client_id === cidA); const now = new Date().toISOString();
-      CloudJobs.list = [{id: j.id, client_id: cidA, company: 'ZZ Basics Traders', status: 'done', done: j.n, n: j.n, message: '', created_by: '', created_at: now, updated_at: now, entry_ids: j.ids,
-        results: j.ids.map((id, i) => ({id, ok: true, byReply: true, created: 1, vchId: '6' + i})), items: j.ids.map(id => ({id, state: 'in_tally'}))}]; try { CloudJobs.after(); } catch (e){} }""", cid)
-    A.evaluate("() => { window.__openCo = ''; }")
-    back = A.evaluate(BACK2, cid)
-    ok(back["fp"].endswith("m3") and back["st"][:3] == ["sent"] * 3, "the first client's lines, posted by the Tally computer later, are marked posted when its statement is opened (%s)" % back)
-    A.evaluate("() => { TCloud.on = window.__tcOn; TCloud.has = window.__tcHas; TCloud.status = window.__tcSt; TCloud.rpc = window.__tcRpc; Cloud.api = window.__capi; CloudJobs.list = null; CloudPost.waitMs = 45000; Bridge.post = window.__fakePost; window.postToFromLink = window.__ptfl; }")
-    # the refusal names what is posting
-    A.evaluate("() => { Bridge.post = async (p, a, b) => { await new Promise(r => setTimeout(r, 1200)); return window.__fakePost(p, a, b); }; }")
-    A.evaluate("async (id) => { await openCompany(id); S.tab = 'bank'; }", cid); A.wait_for_timeout(300)
-    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "m3n"})
-    A.evaluate("() => { Bridge.post = async (p, a, b) => { await new Promise(r => setTimeout(r, 1200)); return window.__fakePost(p, a, b); }; }")
-    press(A, ms=200); A.evaluate("() => doAct('billPost')"); A.wait_for_timeout(1600)
-    ok(any("A posting is going on (ZZ Basics Traders: bank lines)" in t for t in A.evaluate("() => window.__toasts")), "a second start while one posts: refused, naming the client and what is posting (%s)" % A.evaluate("() => window.__toasts"))
-    A.evaluate("() => { Bridge.post = window.__fakePost; }")
-
     print("25. M4: the company picked in the press's question is not asked again by the old popup")
     case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {}, {"k": "m4"})
     A.evaluate("() => { window.__ofStub = Bridge.openFor; }")
@@ -1128,7 +1095,7 @@ with sync_playwright() as p:
         [{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, {id: 'a2', bank: 'Zeta Bank', acct: '009988334455', last4: '4455'}],
       ];
       const stNos = ['001122334455', '1122334455', '0011 2233 4455', 'ZETA0001234 001122334455', 'XXXXXXXX4455', 'XXXX4455', '0011XXXXXX55', 'XXXXXXXX9900',
-        '22334455', '334455', '4455', '9900', 'XXXX9900 (SB)', '1122XXXX4455', '0000XXXX4455', '0011XXXX4455', '0012345678', '12345678', 'XXXX5678', 'XXXX4455 (SB)', '001122339900 Main Br', '', '9001122334455', '001122334456', '556677889900', 'XXXXXX334455', '00112233XXXX', 'XXXXXXXXXX99'];
+        '22334455', '334455', '4455', '9900', 'XXXX9900 (SB)', '1122XXXX4455', '0000XXXX4455', '0011XXXX4455', '0012345678', '12345678', 'XXXX5678', 'XXXX-XXXX-4455', 'XX XX 44 55', '****4455', '0011 **** 4455', 'XXXX XXXX XX44 55', 'XXXX XXXX XX12 34', 'XXXX 1111 0', 'XX.XX.44.55', 'XXXX4455 (SB)', '001122339900 Main Br', '', '9001122334455', '001122334456', '556677889900', 'XXXXXX334455', '00112233XXXX', 'XXXXXXXXXX99'];
       const ledSets = [
         [L('Zeta Bank', 'Bank Accounts', '001122334455')], [L('Zeta Bank', 'Bank Accounts', '1122334455')],
         [L('Zeta Bank', 'Bank Accounts', '001122334455'), L('Zeta Bank Two', 'Bank Accounts', '001122334455')],
@@ -1163,6 +1130,11 @@ with sync_playwright() as p:
         // (review 5) a masked number place by place against the account's full number of the same length, zeros kept
         if (use && n.pat && aFull && n.pat.length === aFull.length && ![...n.pat].every((ch, i) => !/\d/.test(ch) || ch === aFull[i])) out.viol.push(['masked digits not in their places', ctx, sig(r1)]);
         if (use && co.bankAccounts.filter(a => bankNoFits(a, n) === true).length > 1) out.viol.push(['used with two accounts fitting', ctx, sig(r1)]);
+        // (review 6) the digits a mask shows, read from the text with its spaces, dots and dashes taken out (an oracle of its own)
+        { const pn = String(sn).replace(/[\s.-]/g, ''), mk = /[x*\u2022]/i.test(pn), et = mk ? (pn.match(/\d+$/) || [''])[0] : '', eh = mk ? (pn.match(/^\d+/) || [''])[0] : '';
+          if (use && mk && aFull && et && !aFull.endsWith(et)) out.viol.push(['the masked number\u2019s last digits are not the account\u2019s', ctx, sig(r1)]);
+          if (use && mk && aFull && eh && pn.length !== aFull.length && !aFull.startsWith(eh)) out.viol.push(['the masked number\u2019s first digits are not the account\u2019s', ctx, sig(r1)]);
+          if (use && mk && !aFull && et && a4.length === 4 && !(et.length >= 4 ? et.endsWith(a4) : a4.endsWith(et))) out.viol.push(['the masked number\u2019s last digits are not the account\u2019s last 4', ctx, sig(r1)]); }
         if (r1.kind === 'auto'){
           if (!n.full) out.viol.push(['exact from a number not printed in full', ctx, sig(r1)]);
           if (co.bankAccounts.filter(a => bankNoFits(a, n) === true).length > 1) out.viol.push(['exact with two accounts fitting', ctx, sig(r1)]);
@@ -1174,22 +1146,6 @@ with sync_playwright() as p:
     from collections import Counter
     vc = Counter(v[0] for v in bf["viol"])
     ok(bf["n"] > 20000 and not bf["viol"], "%d combinations (%s): no violation (%s; first: %s)" % (bf["n"], bf["kinds"], dict(vc), [v for v in bf["viol"][:3]]))
-
-    print("29. M-A: a posting the Tally computer took and holds “Waiting for Tally” ends as queued too; any progress starts the clock again")
-    TAKEN = r"""async ([status, msg, steps, limit]) => { CloudPost.waitMs = 1500; const rows = {}; let polls = 0;
-      const tp = TCloud.postTargetFor, rpc = TCloud.rpc, api = Cloud.api; TCloud.postTargetFor = () => '';
-      TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_enqueue'){ rows[a.p_id] = {id: a.p_id, status, done: 0, n: 3, company: 'ZZ Basics Traders', message: msg, results: []}; return {ok: true}; } return null; };
-      Cloud.api = async (p) => { const m = /id=eq\.([^&]+)/.exec(p); const r = m && rows[m[1]]; if (r && steps){ polls++; if (polls <= steps) r.done = Math.min(polls, 2); } return r ? [JSON.parse(JSON.stringify(r))] : []; };
-      const t0 = Date.now();
-      try { const r = await Promise.race([CloudPost.run('zzc', {company: 'ZZ Basics Traders', vouchers: ['v1', 'v2', 'v3'].map(id => ({id, xml: '<VOUCHER/>'}))}), new Promise(res => setTimeout(() => res('STILL WAITING'), limit))]);
-        return {secs: (Date.now() - t0) / 1000, r: typeof r === 'string' ? r : (r.results || []).map(x => !!x.held && /posts by itself/.test(x.message || ''))}; }
-      finally { TCloud.postTargetFor = tp; TCloud.rpc = rpc; Cloud.api = api; CloudPost.waitMs = 45000; } }"""
-    w = A.evaluate(TAKEN, ["waiting", "", 0, 12000])
-    ok(w["r"] == [True] * 3 and w["secs"] < 8, "status waiting: ends as queued within seconds (%s)" % w)
-    w = A.evaluate(TAKEN, ["taken", "Waiting for Tally: Open ZZ Basics Traders in Tally to post", 0, 12000])
-    ok(w["r"] == [True] * 3 and w["secs"] < 8, "status taken, the bridge waiting for the company: ends as queued within seconds too (%s)" % w)
-    w = A.evaluate(TAKEN, ["taken", "Waiting for Tally: Open ZZ Basics Traders in Tally to post", 3, 20000])
-    ok(w["r"] == [True] * 3 and w["secs"] > 6, "progress (1, then 2 done) starts the clock again: it ends only after a quiet spell (%s)" % w)
 
     print("30. M-B: the statement's number kept on an account only when it fits; “this account in spite of its number” stays on the statement; Bank settings shows and clears it")
     MA = {"id": "ma", "bank": "Zeta Bank", "acct": "XXXXXXXX4455", "last4": "4455"}
@@ -1215,128 +1171,6 @@ with sync_playwright() as p:
         return {fits, keep: !!n.full && !bankFullNo(a.acct) && (fits === true || (fits === null && !shows))}; };
       return [run({acct: 'XXXXXXXX4455', last4: '4455'}, '556677889900'), run({acct: '', last4: ''}, '556677889900'), run({acct: '', last4: '4455'}, '001122334455')]; }""")
     ok([x["keep"] for x in kn] == [False, True, True], "kept only when it fits (masked ··4455 + ··9900: no; no digits at all: yes; ··4455 + ··4455: yes) (%s)" % kn)
-
-    print("31. M-C: a posting that ended “queued” shows its real result later (bank line, bill, + New); while queued nothing is sent twice")
-    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "mc"})
-    A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid); A.evaluate(BILLS, [cid, "mcA"])
-    # queued: the cloud's posting answered "held" (waiting for Tally to be opened)
-    A.evaluate("""() => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
-      return {ok: true, viaCloud: true, company: p.company, job: {id: 'job-mc-1'}, results: p.vouchers.map(v => ({id: v.id, ok: false, held: true, job: 'job-mc-1', message: 'Waiting for ZZ Basics Traders to be opened in Tally on the Tally computer: it stays queued and posts by itself.'}))}; }; }""")
-    A.evaluate(RESET); press(A, ms=1500)
-    A.evaluate("async (id) => { await postBillsToTally({ids: ['mcA1', 'mcA2'], cid: id}); }", cid); A.wait_for_timeout(600)
-    q = A.evaluate("(a) => ({lines: B().rows.slice(0, 3).map(r => [r.state, r.postQueued || '', /posts by itself/.test(r.postError || '')]), bills: ['mcA1', 'mcA2'].map(id => [S.data[a].entries[id].postQueued || '', billSendWhy(S.data[a].entries[id], CO())]), btn: (document.querySelector('#app [data-bank-post]') || {}).innerText || ''})", cid)
-    ok(all(x == ["ready", "job-mc-1", True] for x in q["lines"]) and all(x == ["job-mc-1", "queued"] for x in q["bills"]), "queued: the lines Ready with “posts by itself”, the bills marked queued (%s)" % q)
-    A.evaluate(RESET); A.evaluate("() => { postBankToTally(); }"); A.wait_for_timeout(1200)
-    ok(A.evaluate("() => window.__sent") == [] and "(3)" not in q["btn"], "a second press sends nothing of what is queued (%s | %r)" % (A.evaluate("() => window.__sent"), q["btn"]))
-    # the Tally computer answers later: one line and one bill taken, the others refused with Tally's words
-    A.evaluate("""(cid) => { const now = new Date().toISOString(); CloudJobs.list = [{id: 'job-mc-1', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 2, n: 5, message: '', created_by: '', created_at: now, updated_at: now,
-        entry_ids: ['s1-0', 's1-1', 's1-2', 'mcA1', 'mcA2'], results: [{id: 's1-0', ok: true, byReply: true, created: 1, vchId: '81'}, {id: 's1-1', ok: false, message: 'Ledger "Sundry Receipts" does not exist'}, {id: 's1-2', ok: false, message: 'Voucher date is missing'},
-          {id: 'mcA1', ok: true, byReply: true, created: 1, vchId: '82'}, {id: 'mcA2', ok: false, message: 'Voucher totals do not match!'}],
-        items: [{id: 's1-0', state: 'in_tally'}, {id: 's1-1', state: 'failed'}, {id: 's1-2', state: 'failed'}, {id: 'mcA1', state: 'in_tally'}, {id: 'mcA2', state: 'failed'}]}]; CloudJobs.after(); }""", cid)
-    A.wait_for_timeout(800)
-    r = A.evaluate("(a) => ({lines: B().rows.slice(0, 3).map(r => [r.state, r.postQueued || '', r.postError || '']), bills: ['mcA1', 'mcA2'].map(id => { const e = S.data[a].entries[id]; return [e.status, !!e.exportedAt, e.postQueued || '', e.postError || '']; })})", cid)
-    ok(r["lines"][0][0] == "sent" and all(x[0] == "ready" and not x[1] and "Not posted" in x[2] and "posts by itself" not in x[2] for x in r["lines"][1:]),
-       "bank: the line Tally took posted; the refused ones Ready again with Tally's words, no “posts by itself” (%s)" % r["lines"])
-    ok(r["bills"][0][1] and r["bills"][1][0] == "approved" and not r["bills"][1][1] and not r["bills"][1][2] and "totals do not match" in r["bills"][1][3], "bills: the one Tally took posted; the refused one Approved with Tally's words (%s)" % r["bills"])
-    # + New: a draft left queued, marked from the posting's outcome
-    dr = A.evaluate("""(cid) => { const d = {id: 'dr-mc', cid, state: 'posting', vouchers: [{id: 'v-mc1'}, {id: 'v-mc2'}], results: {'v-mc1': {ok: false, state: 'sent', job: 'job-mc-2', msg: 'Waiting for Tally — posts by itself'}, 'v-mc2': {ok: false, state: 'sent', job: 'job-mc-2', msg: ''}}, log: []};
-      if (typeof asstDrafts !== 'object') return {state: 'no + New module', res: []}; (asstDrafts.by[cid] = asstDrafts.by[cid] || {})[d.id] = d; const now = new Date().toISOString();
-      CloudJobs.list = [{id: 'job-mc-2', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 1, n: 2, created_at: now, updated_at: now, entry_ids: ['v-mc1', 'v-mc2'], results: [{id: 'v-mc1', ok: true, byReply: true, vchId: '91'}, {id: 'v-mc2', ok: false, message: 'Ledger "Ghost" does not exist'}]}];
-      CloudJobs.after(); return {state: d.state, res: d.vouchers.map(v => [d.results[v.id].state, d.results[v.id].ok])}; }""", cid)
-    ok(dr["state"] == "partly" and dr["res"] == [["posted", True], ["failed", False]], "+ New: the queued draft marked from its posting's outcome, the refused voucher with Post on again (%s)" % dr)
-    # a statement opened with lines still queued: the client's postings read again once from FinCom's cloud
-    A.evaluate("""() => { window.__cjl = 0; window.__cjLoad = CloudJobs.load; CloudJobs.load = async () => { window.__cjl++; }; window.__tcOn9 = TCloud.on; TCloud.on = () => true; CloudJobs.list = []; B().rows[1].postQueued = 'job-mc-9'; saveBank({rows: true}); bankFlush(); }""")
-    A.evaluate("async () => { await openStatement(B().cur); }"); A.wait_for_timeout(300)
-    ok(A.evaluate("() => window.__cjl") == 1, "a statement opened with a line still queued: the postings read again once from FinCom's cloud (%s)" % A.evaluate("() => window.__cjl"))
-    A.evaluate("() => { CloudJobs.load = window.__cjLoad; TCloud.on = window.__tcOn9; CloudJobs.list = null; Bridge.post = window.__fakePost; }")
-    # (low d) a part kept with PostRun.keep, called outside any run (the sales check from the page's own refresh): it keeps
-    # the client and sales list open at the call, whatever is opened while it waits
-    kp = A.evaluate("""async ([a, b]) => { S.sales = {cid: a, list: [], cfg: {voucherType: 'A type'}, hist: {}}; const sa = S.sales;
-      const p = PostRun.keep(function* (){ const x = [SL().cid, CO().id]; yield new Promise(r => setTimeout(r, 300)); return x.concat([SL().cid, CO().id, SL() === sa]); })();
-      S.sales = {cid: b, list: [], cfg: {}, hist: {}}; const was = S.coId; S.coId = b; const r = await p; S.coId = was; S.sales = null; return r; }""", [cid, cidB])
-    ok(kp == [cid, cid, cid, cid, True], "PostRun.keep outside a run: the client and sales list of the call, after the wait too (%s)" % kp)
-    # ------------------------------------------------------------------------------------------------------------------
-    # The fifth review (review 5) of 04-Dec-2026, sections 32-34. Made-up data.
-    print("32. H1: ONE answer for an entry, live or after a posting that ended queued: lost, to look at or already in Tally is never Ready again; nothing sent twice")
-    QHELD = """(job) => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
-      return {ok: true, viaCloud: true, company: p.company, job: {id: job}, results: p.vouchers.map(v => ({id: v.id, ok: false, held: true, job, message: 'Waiting for ZZ Basics Traders to be opened in Tally on the Tally computer: it stays queued and posts by itself.'}))}; }; }"""
-    LIVE = """(res) => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
-      return {ok: true, viaCloud: true, company: p.company, job: {id: 'job-live-1'}, results: p.vouchers.map(v => Object.assign({}, res.find(x => x.id === v.id) || {id: v.id, ok: false, message: 'x'}))}; }; }"""
-    LATER = """([cid, job, status, res, items]) => { const now = new Date(Date.now() + 1000).toISOString(); CloudJobs.list = [{id: job, client_id: cid, company: 'ZZ Basics Traders', status, done: 0, n: res.length, message: status === 'failed' ? 'The Tally computer stopped' : '', created_by: '', created_at: now, updated_at: now,
-        entry_ids: res.map(x => x.id), results: res, items: items || []}]; CloudJobs.after(); }"""
-    RES = [{"id": "s1-0", "ok": False, "outcomeUnknown": True, "message": "Tally did not answer in time; checking whether it reached Tally"},
-           {"id": "s1-1", "ok": False, "needsReview": True, "accepted": True, "message": "Tally accepted the request; its reply needs a look"},
-           {"id": "s1-2", "ok": False, "message": "Already in Tally (voucher no. 12)"}]
-    BRES = lambda p: [{"id": p + "1", "ok": True, "verified": False, "message": "Posted; not read back"},
-                      {"id": p + "2", "ok": False, "alreadySent": True, "sentJob": "job-old-77", "message": "Already sent from this computer in job job-old-77"}]
-    LINES = "() => B().rows.slice(0, 3).map(r => [r.state, r.postQueued || '', !!r.postReview, bankSendWhy(r, B()), /posts by itself|^Not posted: Already/.test(r.postError || '')])"
-    BILLV = "([a, p]) => [p + '1', p + '2'].map(id => { const e = S.data[a].entries[id]; return [!!e.exportedAt, e.postQueued || '', billSendWhy(e, CO()), /posts by itself/.test(e.postError || ''), e.status, e.postHold || '', (e.postError || '').slice(0, 50)]; })"
-    outs = {}
-    for mode in ("live", "later"):
-        case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "q6" + mode})
-        bp = "q6" + mode[:2] + "A"
-        A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid); A.evaluate(BILLS, [cid, bp])
-        A.evaluate(LIVE, RES + BRES(bp)) if mode == "live" else A.evaluate(QHELD, "job-q6")
-        A.evaluate(RESET); press(A, ms=1500)
-        A.evaluate("async ([id, p]) => { await postBillsToTally({ids: [p + '1', p + '2'], cid: id}); }", [cid, bp]); A.wait_for_timeout(600)
-        if mode == "later": A.evaluate(LATER, [cid, "job-q6", "done", RES + BRES(bp)]); A.wait_for_timeout(600)
-        outs[mode] = {"lines": A.evaluate(LINES), "bills": A.evaluate(BILLV, [cid, bp])}
-        A.evaluate("() => { Bridge.post = window.__fakePost; CloudJobs.list = null; }"); A.evaluate(RESET)
-        A.evaluate("() => { postBankToTally(); }"); A.wait_for_timeout(1200)
-        A.evaluate("async ([id, p]) => { await postBillsToTally({ids: [p + '1', p + '2'], cid: id}); }", [cid, bp]); A.wait_for_timeout(600)
-        outs[mode]["again"] = A.evaluate("() => window.__sent")
-    for mode in ("live", "later"):
-        o = outs[mode]
-        ok(o["lines"][0][:4] == ["ready", "", True, "review"] and o["lines"][1][:4] == ["ready", "", True, "review"] and o["lines"][2][0] == "sent" and not any(x[4] for x in o["lines"]),
-           "%s: bank lines: lost answer and a reply to look at → Check with Tally; “Already in Tally” → posted; never “Not posted: Already…” (%s)" % (mode, o["lines"]))
-        ok(not o["bills"][0][0] and o["bills"][0][2] != "" and o["bills"][1][2] == "check" and not any(x[3] for x in o["bills"]), "%s: bills: not read back, and the resend guard → never sent as they are (%s)" % (mode, o["bills"]))
-        ok(o["again"] == [], "%s: a second press sends nothing of them (%s)" % (mode, o["again"]))
-    ok(outs["live"]["lines"] == outs["later"]["lines"] and [x[2] for x in outs["live"]["bills"]] == [x[2] for x in outs["later"]["bills"]], "the same answer live and later (%s | %s)" % (outs["live"], outs["later"]))
-    # (probe 2) the posting failed at the Tally computer; FinCom's cloud then found the line in Tally (its item in_tally)
-    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "q6it"})
-    A.evaluate(QHELD, "job-q6it"); A.evaluate(RESET); press(A, ms=1500)
-    A.evaluate(LATER, [cid, "job-q6it", "failed", [{"id": "s1-0", "ok": False, "message": "No answer from Tally"}, {"id": "s1-1", "ok": False, "message": "Ledger \"Sundry Receipts\" does not exist"}, {"id": "s1-2", "ok": False, "message": "Voucher date is missing"}],
-               [{"id": "s1-0", "state": "in_tally"}, {"id": "s1-1", "state": "failed"}, {"id": "s1-2", "state": "failed"}]]); A.wait_for_timeout(600)
-    li = A.evaluate("() => B().rows.slice(0, 3).map(r => [r.state, (r.postError || '').slice(0, 60)])")
-    A.evaluate("() => { Bridge.post = window.__fakePost; CloudJobs.list = null; }"); A.evaluate(RESET); A.evaluate("() => { postBankToTally(); }"); A.wait_for_timeout(1200)
-    ok(li[0][0] == "sent" and li[1][0] == "ready" and li[1][1].startswith("Not posted") and not any("s1-0" in s["ids"] for s in A.evaluate("() => window.__sent")), "in Tally by FinCom's cloud (failed posting): posted, never sent again; the refused ones back with Tally's words (%s)" % li)
-    # sales and + New: the same outcomes later
-    A.evaluate("""(cid) => { S.sales = {cid, list: ['u', 'a', 'k', 'i'].map(k => ({id: 'svq-' + k, status: 'ready', postJob: 'job-sq', customerLedger: 'Alpha Buyers', x: {date: '2026-09-10', number: 'INV-Q' + k, customerName: 'Alpha Buyers', total: 100}})), cfg: {}, sel: new Set(), sticky: new Set(), undo: null, filter: 'all', q: '', hist: {}};
-      window.__mi1 = window.mapInvoice; window.mapInvoice = (v) => { if (v.needsCheck) v.status = 'review'; return v; };
-      const now = new Date().toISOString(), res = [{id: 'svq-u', ok: false, outcomeUnknown: true, message: 'no answer'}, {id: 'svq-a', ok: false, needsReview: true, accepted: true, message: 'reply needs a look'}, {id: 'svq-k', ok: false, message: 'Already in Tally (voucher no. 9)'}, {id: 'svq-i', ok: false, message: 'No answer from Tally'}];
-      window.__sqRow = {id: 'job-sq', status: 'failed', done: 0, n: 4, message: 'stopped', results: res, company: 'ZZ Basics Traders', created_at: now};
-      window.__cpRow = CloudPost.row; CloudPost.row = async () => JSON.parse(JSON.stringify(window.__sqRow));
-      CloudJobs.list = [Object.assign({client_id: cid, updated_at: now, entry_ids: res.map(x => x.id), items: [{id: 'svq-i', state: 'in_tally'}]}, window.__sqRow)]; }""", cid)
-    A.evaluate("async () => { await salesQueuedSync(); }"); A.wait_for_timeout(300)
-    sq = A.evaluate("() => S.sales.list.map(v => [v.id, v.status, v.postJob || ''])")
-    ok(sq == [["svq-u", "review", ""], ["svq-a", "review", ""], ["svq-k", "intally", ""], ["svq-i", "posted", ""]], "sales later: lost and to look at → a check first (not Ready); already in Tally → In Tally; in Tally by FinCom's cloud → posted (%s)" % sq)
-    A.evaluate("() => { CloudPost.row = window.__cpRow; window.mapInvoice = window.__mi1; S.sales = null; }")
-    dq = A.evaluate("""(cid) => { const d = {id: 'dr-q6', cid, state: 'posting', vouchers: ['u', 'k', 'i', 'r'].map(k => ({id: 'vq-' + k})), log: []}; d.results = {}; d.vouchers.forEach(v => { d.results[v.id] = {ok: false, state: 'sent', job: 'job-dq', msg: ''}; });
-      (asstDrafts.by[cid] = asstDrafts.by[cid] || {})[d.id] = d; const now = new Date().toISOString();
-      CloudJobs.list = [{id: 'job-dq', client_id: cid, company: 'ZZ Basics Traders', status: 'failed', done: 0, n: 4, created_at: now, updated_at: now, entry_ids: d.vouchers.map(v => v.id),
-        results: [{id: 'vq-u', ok: false, outcomeUnknown: true, message: 'no answer'}, {id: 'vq-k', ok: false, message: 'Already in Tally (voucher no. 4)'}, {id: 'vq-i', ok: false, message: 'No answer from Tally'}, {id: 'vq-r', ok: false, message: 'Ledger "Ghost" does not exist'}],
-        items: [{id: 'vq-i', state: 'in_tally'}]}]; CloudJobs.after(); const r = d.vouchers.map(v => [v.id, d.results[v.id].state]); CloudJobs.list = null; return r; }""", cid)
-    ok(dq == [["vq-u", "check"], ["vq-k", "posted"], ["vq-i", "posted"], ["vq-r", "failed"]], "+ New later: lost → a check first; already in Tally and in Tally by FinCom's cloud → posted; refused → Post on again (%s)" % dq)
-
-    print("33. M2: a queued entry always comes out (any ending clears it), says so plainly with the way to its posting and Cancel; an earlier posting handed back is still on its way")
-    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "q7"})
-    A.evaluate(QHELD, "job-q7"); A.evaluate(RESET); press(A, ms=1500)
-    A.evaluate("(cid) => { const now = new Date(Date.now() + 1000).toISOString(); CloudJobs.list = [{id: 'job-q7', client_id: cid, company: 'ZZ Basics Traders', status: 'waiting', done: 0, n: 3, created_at: now, updated_at: now, entry_ids: ['s1-0', 's1-1', 's1-2']}]; render(); }", cid); A.wait_for_timeout(600)
-    qn = A.evaluate("() => { const e = document.querySelector('#app [data-queued]'); return e ? {t: e.innerText, post: !!e.querySelector('[data-queued-post]'), cancel: !!e.querySelector('[data-queued-cancel]')} : null; }")
-    ok(qn and "to be opened in Tally — posts by itself" in qn["t"] and qn["post"] and qn["cancel"], "a queued line says so plainly, with See it on the Post page and Cancel (%s)" % qn)
-    A.evaluate("() => { window.__cx = []; window.__trpc = TCloud.rpc; TCloud.rpc = async (fn, a) => { window.__cx.push([fn, a.p_id]); const j = CloudJobs.list[0]; j.status = 'cancelled'; j.updated_at = new Date(Date.now() + 2000).toISOString(); return {ok: true}; }; window.__cjl2 = CloudJobs.load; CloudJobs.load = async () => { CloudJobs.after(); }; }")
-    A.locator("#app [data-queued-cancel]").first.click(); A.wait_for_timeout(800)
-    ca = A.evaluate("() => ({cx: window.__cx, lines: B().rows.slice(0, 3).map(r => [r.state, r.postQueued || '', (r.postError || '').slice(0, 70)])})")
-    ok(ca["cx"] and ca["cx"][0] == ["tally_post_cancel", "job-q7"] and all(x[0] == "ready" and not x[1] and "cancelled" in x[2] for x in ca["lines"]), "Cancel: the posting cancelled, the lines back to post with why (%s)" % ca)
-    A.evaluate("() => { TCloud.rpc = window.__trpc; CloudJobs.load = window.__cjl2; }")
-    # an ending of any kind clears the mark: a line marked posted meanwhile by another way
-    A.evaluate("(cid) => { const r = B().rows[0]; r.postQueued = 'job-q7b'; r.postQueuedAt = new Date().toISOString(); r.state = 'sent'; r.postVerified = true; const now = new Date(Date.now() + 1000).toISOString(); CloudJobs.list = [{id: 'job-q7b', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 1, n: 1, created_at: now, updated_at: now, entry_ids: ['s1-0'], results: [{id: 's1-0', ok: true, verified: true}]}]; CloudJobs.after(); }", cid)
-    ok(A.evaluate("() => B().rows[0].postQueued || ''") == "", "a posting that ended clears the queued mark even when the line was settled another way")
-    # an earlier posting handed back (dupes resend): its old ending is not this entry's; still on its way, never “Not posted”
-    A.evaluate("(cid) => { const r = B().rows[1]; r.postQueued = 'job-q7c'; r.postQueuedAt = new Date().toISOString(); r.postError = 'Already posted in an earlier posting (it stays queued there until its result is marked here); not sent twice.'; const old = new Date(Date.now() - 3600000).toISOString(); CloudJobs.list = [{id: 'job-q7c', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 1, n: 1, created_at: old, updated_at: old, entry_ids: ['s1-1'], results: [{id: 's1-1', ok: false, message: 'refused long ago'}]}]; CloudJobs.after(); }", cid)
-    hb = A.evaluate("() => { const r = B().rows[1]; return [r.postQueued || '', r.postError || '']; }")
-    ok(hb[0] == "job-q7c" and "Not posted" not in hb[1], "an earlier posting handed back: still on its way, never “Not posted” (%s)" % hb)
-    A.evaluate("() => { CloudJobs.list = null; }")
 
     print("34. M1, L2, L3, L4: a masked number compared place by place; the person's say tied to the ledger's number; plain words when the last digits agree; the toast without the full number")
     HZ = r"""() => { const L = (name, group, acNo) => ({name, group, acNo}), out = {};
@@ -1364,6 +1198,64 @@ with sync_playwright() as p:
     ts = A.evaluate("() => window.__toasts")
     ok(any("ending 4455" in t for t in ts) and not any("001122334455" in t for t in ts), "L4: the Save toast names only the last 4 digits (%s)" % ts)
     A.evaluate("() => { B().showSettings = false; render(); }")
+    # ------------------------------------------------------------------------------------------------------------------
+    # The sixth review (review 6) of 04-Dec-2026: the queued-later path removed (a cloud posting waits as on staging);
+    # sections 35-36. Made-up data.
+    print("35. one posting at a time while a cloud posting waits: the refusal says what waits and why, Cancel that posting, then the new press goes on")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "lk6"})
+    A.evaluate("""(cidA) => { window.__cp = {rows: {}}; window.__tcOn = TCloud.on; window.__tcHas = TCloud.has; window.__tcSt = TCloud.status; window.__tcRpc = TCloud.rpc; window.__capi = Cloud.api; window.__ptfl = window.postToFromLink;
+      TCloud.on = () => true; TCloud.has = (id) => id === cidA; TCloud.status = async () => ({}); TCloud.postTargetFor = () => ''; TCloud.st[cidA] = {at: Date.now(), books: {}}; window.postToFromLink = async () => '';
+      window.__rpc6 = [];
+      TCloud.rpc = async (fn, a) => { window.__rpc6.push(fn); if (fn === 'tally_post_enqueue'){ window.__cp.rows[a.p_id] = {id: a.p_id, client_id: a.p_client, status: 'waiting', done: 0, n: a.p_payload.vouchers.length, company: 'ZZ Basics Traders', message: '', ids: a.p_payload.vouchers.map(v => v.id)}; window.__cp.last = a.p_id; return {ok: true}; }
+        if (fn === 'tally_post_cancel'){ const r = window.__cp.rows[a.p_id]; if (r && r.status === 'waiting'){ r.status = 'cancelled'; r.message = 'Cancelled'; return {ok: true}; } return {ok: false, error: 'taken'}; }
+        if (fn === 'tally_vouchers_in') return []; return null; };
+      Cloud.api = async (p) => { const m = /tally_post_jobs\\?.*id=eq\\.([^&]+)/.exec(p); return m && window.__cp.rows[m[1]] ? [JSON.parse(JSON.stringify(window.__cp.rows[m[1]]))] : []; };
+      Bridge.post = window.__realPost; }""", cid)
+    A.evaluate(RESET); press(A, ms=4000)
+    w1 = A.evaluate("() => ({busy: PostRun.busy(), now: CloudPost.now && CloudPost.now.status, st: B().rows.slice(0, 3).map(r => r.state)})")
+    ok(w1["busy"] and w1["now"] == "waiting" and w1["st"] == ["ready"] * 3, "a cloud posting waits as on staging: the run goes on waiting, the lines as they were (%s)" % w1)
+    A.evaluate("() => { window.__toasts = []; }"); press(A, ms=800)
+    ts = A.evaluate("() => window.__toasts")
+    ok(any("A posting for ZZ Basics Traders is waiting for ZZ Basics Traders to be opened in Tally. Open it there, or cancel that posting." in t for t in ts), "a second press: what waits and why, in words (%s)" % ts)
+    btn = A.locator("button:has-text('Cancel that posting')")
+    ok(btn.count() >= 1, "with Cancel that posting beside the words")
+    if btn.count(): btn.first.click()
+    A.wait_for_timeout(9000)
+    r6 = A.evaluate("() => ({rpc: window.__rpc6, rows: Object.values(window.__cp.rows).map(r => r.status), busy: PostRun.busy()})")
+    ok("tally_post_cancel" in r6["rpc"] and r6["rows"][0] == "cancelled" and r6["rpc"].count("tally_post_enqueue") == 2, "Cancel that posting: the waiting posting cancelled (the Post page's own cancel), then the new press posted (%s)" % r6)
+    # the Tally computer has taken it and waits for the company: it cannot be cancelled from here; said so
+    A.evaluate("() => { const r = window.__cp.rows[window.__cp.last]; r.status = 'taken'; r.message = 'Waiting for Tally: Open ZZ Basics Traders in Tally to post'; window.__toasts = []; }"); A.wait_for_timeout(3000)
+    press(A, ms=800); ts = A.evaluate("() => window.__toasts")
+    ok(any("is with the Tally computer" in t and "Open ZZ Basics Traders in Tally there and it finishes" in t for t in ts), "taken by the Tally computer: said that it cannot be cancelled here and that opening the company there lets it finish (%s)" % ts)
+    A.evaluate("() => { const r = window.__cp.rows[window.__cp.last]; r.status = 'done'; r.done = r.n; r.results = r.ids.map((id, i) => ({id, ok: true, byReply: true, created: 1, vchId: '5' + i})); }"); A.wait_for_timeout(4000)
+    ok(not A.evaluate("() => PostRun.busy()"), "when the Tally computer answers, the run ends as on staging")
+    A.evaluate("() => { TCloud.on = window.__tcOn; TCloud.has = window.__tcHas; TCloud.status = window.__tcSt; TCloud.rpc = window.__tcRpc; Cloud.api = window.__capi; window.postToFromLink = window.__ptfl; Bridge.post = window.__fakePost; }")
+
+    print("36. review 6: a part of the page that cannot load is said plainly, nothing posted; a reloaded statement keeps “Check with Tally”; spaced masks read whole")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "lz6"})
+    A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid); A.evaluate(BILLS, [cid, "lz6A"])
+    NAMES = ['bankStNo', 'bankNoFits', 'bankSameBank', 'bankStmtOk', 'bankStmtCheck', 'bankStmtDiffers', 'bankLedgerDecide', 'bankStmtWhy', 'bankAnswer', 'billAnswer', 'bankLedIs', 'bankLedsOf']
+    A.evaluate("""(names) => { window.__keep6 = {}; names.forEach(n => { window.__keep6[n] = globalThis[n]; try { delete globalThis[n]; } catch (e){} });
+      window.__lp6 = window.loadPart; window.loadPart = (k, q) => k === 'bankdecide' ? Promise.reject(new TypeError('Failed to fetch')) : window.__lp6(k, q); }""", NAMES)
+    for nm, call in [("row/More Post (postBankToTally)", "() => postBankToTally()"), ("Create Tally file (exportBankXml)", "() => exportBankXml()"), ("bills (postBillsToTally)", "(cid) => postBillsToTally({ids: ['lz6A1', 'lz6A2'], cid})")]:
+        A.evaluate(RESET)
+        res = A.evaluate("async ([f, cid]) => { try { await (eval(f))(cid); return 'ok'; } catch (e){ return 'threw ' + String(e && e.message || e); } }", [call, cid]); A.wait_for_timeout(500)
+        o = A.evaluate("() => ({sent: window.__sent, file: !!window.__file, toasts: window.__toasts, busy: (B() && B().busy) || '', bp: S.billPost && S.billPost.busy || ''})")
+        ok(res == "ok" and not o["sent"] and not o["file"] and any("could not load a part of the page" in t for t in o["toasts"]) and not o["busy"] and not o["bp"], "%s: said plainly, nothing posted, nothing left busy (%s | %s)" % (nm, res, o))
+    A.evaluate("() => { window.loadPart = window.__lp6; Object.assign(globalThis, window.__keep6); }")
+    car = A.evaluate("() => { const into = [{id: 'x1', state: 'ready'}]; bankPostCarry([{id: 'x1', state: 'ready', postReview: {job: 'job-cr-1', created: 1, n: 3}, postError: 'Tally made 1 of the 3 lines'}], into); return into[0]; }")
+    ok((car.get("postReview") or {}).get("job") == "job-cr-1", "a statement reloaded while a posting runs keeps “Check with Tally” on its lines (%s)" % car)
+    SP = r"""() => { const out = {}, mk = (a, conf) => { const c = {id: 'zzsp', name: 'ZZ SP', bankAccounts: [a], choices: {}}; Object.entries(conf || {}).forEach(([k, v]) => choiceConfirm(c, k, v, {nosave: true})); return c; };
+      const t = (k, a, s, leds) => { const c = mk(a, {'bank:a1': leds[0].name}); out[k] = bankLedgerDecide(c, c.bankAccounts[0], null, leds, {acct: s, bank: 'Zeta Bank'}).kind; };
+      t('XXXX XXXX XX12 34 vs ··9934', {id: 'a1', bank: 'Zeta Bank', acct: 'XXXXXXXXXX9934', last4: '9934'}, 'XXXX XXXX XX12 34', [{name: 'Zeta Bank 1', group: 'Bank Accounts', acNo: ''}]);
+      t('XXXX 1111 0 vs 1234567890', {id: 'a1', bank: 'Zeta Bank', acct: '1234567890', last4: '7890'}, 'XXXX 1111 0', [{name: 'Zeta Bank 1', group: 'Bank Accounts', acNo: '1234567890'}]);
+      t('XXXX-XXXX-4455 vs 001122334455', {id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, 'XXXX-XXXX-4455', [{name: 'Zeta Bank', group: 'Bank Accounts', acNo: '001122334455'}]);
+      t('0011 **** 4455 vs 001122334455', {id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, '0011 **** 4455', [{name: 'Zeta Bank', group: 'Bank Accounts', acNo: '001122334455'}]);
+      t('XX.XX.44.55 vs ··4455 (last 4 only)', {id: 'a1', bank: 'Zeta Bank', acct: '', last4: '4455'}, 'XX.XX.44.55', [{name: 'Zeta Bank', group: 'Bank Accounts', acNo: ''}]);
+      return out; }"""
+    sp = A.evaluate(SP)
+    ok(sp == {"XXXX XXXX XX12 34 vs ··9934": "which", "XXXX 1111 0 vs 1234567890": "which", "XXXX-XXXX-4455 vs 001122334455": "ready", "0011 **** 4455 vs 001122334455": "ready", "XX.XX.44.55 vs ··4455 (last 4 only)": "ready"},
+       "masks split by spaces, dashes or dots read whole: the wrong ones asked, the right ones ready (%s)" % sp)
     ctx.close()
     br.close()
 

@@ -49,7 +49,6 @@ const CloudTally = {
 const DUP_NOT_CHECKED = "Not checked for duplicates: FinCom's copy of Tally did not answer.";
 function dupCopy(co, url){ return typeof TCloud === "object" && TCloud.on() && TCloud.has(co.id) ? CloudTally.call(co, url) : Promise.reject({code: "cloud", message: DUP_NOT_CHECKED}); }
 const CloudPost = {
-  waitMs: 45000,
   uuid(){
     if (crypto.randomUUID) return crypto.randomUUID();
     const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
@@ -91,16 +90,18 @@ const CloudPost = {
     const tell = j => { try { onProgress && onProgress(j); } catch (e){} };
     tell({done: 0, total: ids.length, job: id});   // next-payroll (seventh review): the posting's id the moment it is queued
     const t0 = Date.now(), fin = j => !!j && ["done", "failed", "cancelled"].includes(j.status), far = j => /^Queued: posts/.test((j && j.message) || "");
+    // (next-fix-basics-2, review 6) the posting this tab waits on, for the words of a second press (PostRun.refuse)
+    this.now = {id, cid, company: payload.company, status: "waiting", message: ""};
     // waiting for Tally: the cloud's own words when it is queued for no computer (migration 185), else the company; never
     // a computer named (review of b3a99b3a8)
     const waits = j => far(j) ? String(j.message).replace(/( is opened in Tally on ).+?( with FinCom Bridge)/, "$1a computer$2") : "Waiting for " + ((j && j.company) || payload.company) + " to be opened in Tally on the Tally computer";
-    let j = null, waitT = 0, lastDone = 0;
-    const isWait = x => !!x && (x.status === "waiting" || (["taken", "running"].includes(x.status) && /^Waiting for/i.test(String(x.message || ""))));
+    let j = null;
     for (;;){
       await sleep(j ? 2500 : 1200);
       for (const k of rows.keys()) if (!fin(rows.get(k))){ try { rows.set(k, await this.row(k) || rows.get(k)); } catch (e){ /* the internet: tried again */ } }
       const open = [...rows.values()].filter(x => !fin(x));
       j = rows.get(id) || j;
+      if (j) this.now = {id, cid, company: j.company || payload.company, status: j.status, message: j.message || ""};
       if (!open.length) break;
       const w = open.find(x => x);
       if (w) tell({done: w.done || 0, total: w.n || ids.length, message: w.status === "waiting" ? waits(w) : (w.message || "Posting on the Tally computer")});
@@ -108,24 +109,16 @@ const CloudPost = {
       // here: it stays queued in the cloud, its entries stay as they are (held), and its result is marked on them when it
       // comes (postReconcile)
       // (taken or running that long: the same; nothing is ever sent again from here)
-      // (review 3, M3) waiting for the Tally computer longer than waitMs: the run ends here, the entries queued (held,
-      // "it stays queued and posts by itself"), so Post is free again; the result is marked when it comes (postReconcile)
-      // (review 4, M-A) a posting the Tally computer's bridge took and holds "Waiting for Tally…" waits too; any progress
-      // (more done) starts the clock again
-      const dn = open.reduce((s, x) => s + num((x && x.done) || 0), 0);
-      if (dn !== lastDone){ lastDone = dn; waitT = 0; }
-      const allWait = open.every(isWait);
-      waitT = allWait ? waitT || Date.now() : 0;
-      if ((allWait && Date.now() - waitT > (open.some(far) ? 0 : this.waitMs)) || Date.now() - t0 > 30 * 60000) break;
+      if (Date.now() - t0 > (open.every(x => x && x.status === "waiting") && open.some(far) ? 1 : 30) * 60000) break;
     }
-    j = j || {};
+    j = j || {}; this.now = null;
     const resultsOf = at => ids.filter(jobOf).map(x => {
       const jj = (at && jobOf(x) === id ? at : rows.get(jobOf(x))) || {}, got = [].concat(jj.results || []).find(y => y.id === x);
       // (24-Nov-2026) an earlier posting's answer is said to be one: never a new posting of the entry
       // (only a posting already settled, done or failed, when this one was queued; one still going posts it itself)
       if (got) return jobOf(x) !== own && dup.has(x) && ["done", "failed"].includes(dup.get(x).status) && !dup.get(x).resend ? Object.assign({}, got, {earlier: jobOf(x)}) : got;
       const o = {id: x, ok: false, job: jobOf(x), status: jj.status};
-      if (!fin(jj)) return Object.assign(o, {held: true, message: (!jj.status ? "Not heard from the cloud for 30 minutes" : isWait(jj) ? waits(jj) : "Being posted " + (dup.has(x) ? "in an earlier posting" : "on the Tally computer")) + ": it stays queued and posts by itself."});
+      if (!fin(jj)) return Object.assign(o, {held: true, message: (!jj.status ? "Not heard from the cloud for 30 minutes" : jj.status === "waiting" ? waits(jj) : "Being posted " + (dup.has(x) ? "in an earlier posting" : "on the Tally computer")) + ": it stays queued and posts by itself."});
       // (next-fix-gone-repost) its answer there is under another id (a bank statement uploaded again): that posting's
       // answer all the same, so FinCom's copy decides it and says why (src/js/96 postEarlier), never held for good
       if (dup.has(x) && jj.status === "done") return Object.assign(o, {held: true}, dup.get(x).resend ? {message: "Already posted in an earlier posting (it stays queued there until its result is marked here); not sent twice."} : {earlier: jobOf(x)});
@@ -202,8 +195,6 @@ const CloudJobs = {
     this.autoDismiss();
     // round 17a: the entries a finished posting put in Tally, marked on each client loaded here (never sent again)
     if (this.list && typeof postReconcile === "function") [...new Set(this.list.map(j => j.client_id))].forEach(cid => { if (S.data[cid] && S.data[cid].loaded) { try { postReconcile(cid); } catch (e){ console.error(e); } } });
-    // (review 4) + New's drafts left queued: marked from their posting's outcome (app/src/lib/asstEntries.js)
-    if (this.list && typeof draftsFromJobs === "function") try { draftsFromJobs(); } catch (e){}
     // without the live connection, a posting still going is looked at again soon
     clearTimeout(this.soonT);
     if ((this.list || []).some(j => ["waiting", "taken", "running"].includes(j.status) || j.checking) && !(typeof Live === "object" && Live.postsLive))
