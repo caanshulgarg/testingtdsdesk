@@ -968,9 +968,10 @@ async function fixBreaks(force, all){
     const c0 = copies[0], fresh0 = c0 && (fixed.has(merged.rows[0]) || addedSet.has(merged.rows[0])) && c0.balance != null;
     const fmo = (found.meta || {}).opening, opening = fmo != null ? fmo : fresh0 ? r2(num(c0.balance) + num(c0.debit) - num(c0.credit)) : st.opening;
     const chkNew = checkBalances(copies, {opening, closing: st.closing});
-    // (and never more lines added than the statement is missing, nor a line added beside one of the same date and amount
-    // read the other way round: the same line twice; review 4)
-    const twin = merged.added.some(c => { const i = merged.rows.indexOf(c); return merged.rows.slice(Math.max(0, i - 2), i + 3).some(r => r !== c && !addedSet.has(r) && r.date === c.date && Math.abs((num(r.debit) || num(r.credit)) - (num(c.debit) || num(c.credit))) <= 0.005 && !!num(r.debit) !== !!num(c.debit)); });
+    // (and never more lines added than the statement is missing, nor a line added beside one of the same date, amount and
+    // balance read the other way round: the same line twice; review 4)
+    // (each old line as it would be after its correction)
+    const twin = merged.added.some(c => { const i = merged.rows.indexOf(c); return copies.slice(Math.max(0, i - 2), i + 3).some((r, k) => !addedSet.has(merged.rows[Math.max(0, i - 2) + k]) && r.date === c.date && Math.abs((num(r.debit) || num(r.credit)) - (num(c.debit) || num(c.credit))) <= 0.005 && !!num(r.debit) !== !!num(c.debit) && r.balance != null && Math.abs(Math.abs(num(r.balance)) - Math.abs(num(c.balance))) <= 0.011); });
     const tooMany = (all || found.whole) && merged.added.length > Math.max(0, merged.read - b.rows.length);
     if ((all ? chkNew.bad > 0 : chkNew.bad >= was) || twin || tooMany){
       b.busy = ""; render();
