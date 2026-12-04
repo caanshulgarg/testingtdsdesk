@@ -249,6 +249,9 @@ def main():
             try { if (typeof postThroughWords === 'function') o.through = postThroughWords(S.companies[Object.keys(S.companies)[0]]); } catch (e) {} return o; }""")
         words("the bridges' words (TCloud.bridgeWords: Post's target, the owner's boxes)", "() => { const o = {}; TCloud.bridgesHeard().forEach((r, i) => { o['b' + i] = TCloud.bridgeWords(r, 'ZQ CO'); }); return o; }")
 
+        sc = E("() => [pcScrub('Saved by zqbeta@example.com; Start FinCom Bridge on ZQHOST2.'), pcScrub('Open Tally on ZQHOST1 for ZQHOST1\\\\zqbeta.'), pcScrub('C:\\\\Users\\\\zqgamma\\\\TallyPrime')]")
+        ok(sc[0] == "Saved by zqbeta@example.com; Start FinCom Bridge on Computer 3." and sc[1] in ("Open Tally on this computer for another login.", "Open Tally on your Tally computer for another login.")
+           and "zqgamma" not in sc[2], "pcScrub: names said as labels, a login as another login, an email left as it is: %s" % sc)
         print("\n==== the owner's boxes and toasts (Tally page)")
         E("() => { S.view = 'home'; S.coId = null; S.tallyMore = {}; S.tallyTab = 'computers'; navHome('tally'); }"); settle(2500)
         until("typeof TCloud.makeMain === 'function'", 8000)

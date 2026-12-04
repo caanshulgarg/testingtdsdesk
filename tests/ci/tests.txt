@@ -741,3 +741,4 @@ run_migration227.py                   120
 run_masters_bar.py                    600  TDSDESK_SITE=../app/dist-test
 # a client "Open" in the Tally page only when open in the Tally of the login this browser is on (03-Dec-2026, the owner)
 run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
+run_no_names.py                       900  TDSDESK_SITE=../app/dist-test

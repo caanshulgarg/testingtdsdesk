@@ -99,7 +99,8 @@ function scrubNames(t, groups) {
   const list = [...subs.values()].sort((a, b) => b.from.length - a.from.length);
   if (!list.length) return t;
   // one pass, the longest name first, so a label put in is never read again ("your Tally computer" keeps its "Tally")
-  const re = new RegExp("(^|[^\\w])(" + list.map((x) => esc(x.from)).join("|") + ")(?![\\w])", "gi");
+  // (never inside an email address: a login "ravi" leaves "ravi@firm.in", a person's own FinCom name, as it is)
+  const re = new RegExp("(^|[^\\w@.])(" + list.map((x) => esc(x.from)).join("|") + ")(?![\\w@]|\\.\\w)", "gi");
   return t.replace(re, (m, pre, name, at) => {
     const x = list.find((y) => (y.exact ? y.from === name : lc(y.from) === lc(name)));
     if (!x) return m;

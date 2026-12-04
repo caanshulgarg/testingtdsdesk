@@ -14,6 +14,9 @@ import { useEffect, useRef, useState } from "react";
 import Tag from "./Tag.jsx";
 import Button from "./Button.jsx";
 import LedgerSelect from "./LedgerSelect.jsx";
+// who saved or confirmed: their email; an old record kept with a computer's name is said with its label, never the name
+// (next-fix-no-names, src/js/49 pcScrub); none: "this computer" (saved before sign-in)
+const whoSay = (b) => (!b ? "this computer" : typeof pcScrub === "function" ? pcScrub(b) : b);
 
 function useCapture(id) {
   const el = useRef(null);
@@ -31,7 +34,7 @@ export function SavedLine({ id, cid, dirty, empty, count }) {
   const rec = Drafts.savedRec(id, cid), n = dirty && count ? Drafts.changes(id).length : 0;
   if (dirty) return <span className="cfm-state unsaved" data-cfm-state="unsaved">{"Not saved yet" + (n ? ": " + n + (n === 1 ? " change" : " changes") : "")}</span>;
   // data-why: the reason a disabled Save is disabled, already in sight (app/src/parts/WhyNotes.jsx adds nothing more)
-  if (rec) return <span className="cfm-state saved" data-cfm-state="saved" data-why="">{"Saved · " + fmtDateTime(rec.at) + " · " + (rec.by || "this computer")}</span>;
+  if (rec) return <span className="cfm-state saved" data-cfm-state="saved" data-why="">{"Saved · " + fmtDateTime(rec.at) + " · " + whoSay(rec.by)}</span>;
   return <span className="cfm-state" data-cfm-state="none" data-why="">{empty || "No changes"}</span>;
 }
 
@@ -75,7 +78,7 @@ export default function Confirm({ id, label, stores = [], cid, custom, onSave, s
 export function ChoiceTag({ co, k, value }) {
   const c = choiceGet(co, k);
   if (!c || !c.value) return null;
-  const by = c.by ? " by " + c.by : "", at = c.at ? " on " + fmtDateTime(c.at) : "";
+  const by = c.by ? " by " + whoSay(c.by) : "", at = c.at ? " on " + fmtDateTime(c.at) : "";
   if (c.state === "confirmed") return <span className="cfm-ok" data-choice={k} data-choice-state="confirmed" title={"Confirmed" + by + at}>✔ confirmed</span>;
   return <span className="cfm-guess" data-choice={k} data-choice-state="guessed">
     <Tag kind="warn" title={c.old ? "Saved before: a suggestion until confirmed" : c.why ? "FinCom’s guess: " + c.why : "FinCom’s guess"}>{c.old ? "saved before, confirm" : "guessed, confirm"}</Tag>{" "}
@@ -95,7 +98,7 @@ export function BankLedger({ co, acc, compact }) {
     <span>Tally ledger: <b>{c.value}</b></span>{" · "}
     {/* no question first (spec K9, round 2): nothing changes until the new ledger is confirmed, and Cancel keeps this one */}
     <button type="button" className="linkbtn" data-bank-ledger-change="" onClick={() => setChanging(true)}>Change</button>
-    {!compact && c.by && <span className="note">{" · confirmed by " + c.by + (c.at ? " " + fmtDateTime(c.at) : "")}</span>}
+    {!compact && c.by && <span className="note">{" · confirmed by " + whoSay(c.by) + (c.at ? " " + fmtDateTime(c.at) : "")}</span>}
   </div>;
   const sel = pick !== undefined ? pick : c.value && !c.gone ? exactLedger(c.value) || "" : "";
   const listed = hasLedgerList();
