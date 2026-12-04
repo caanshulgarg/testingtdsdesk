@@ -1011,7 +1011,7 @@ Object.assign(Rec, {
   },
   // a line's state in the owner's words (05-Oct-2026): "Entered in the books" for an applied line alone
   stateWords(r){
-    const why = r.held_why ? ": " + r.held_why : "";
+    const why = r.held_why ? ": " + pcScrub(r.held_why) : "";
     switch (r.state){
       case "applied": return "Entered in the books" + this.notesWords(r);
       case "held": return "Received, not yet entered in the books" + why;
@@ -1043,7 +1043,7 @@ Object.assign(Rec, {
     try {
       const j = await TCloud.rpc("tally_recorder_release_held", {p_line: num(r.id)});
       if (j && j.ok === false) a.msg = {err: "Line " + (j.line_id || r.id) + " is still held" + (j.why ? ": " + j.why : ".")};
-      else a.msg = {ok: "Line " + ((j && j.line_id) || r.line_id || r.id) + ": " + this.stateWords({state: (j && j.state) || "applied"}) + (j && j.why ? " (" + j.why + ")" : "") + "."};
+      else a.msg = {ok: "Line " + ((j && j.line_id) || r.line_id || r.id) + ": " + this.stateWords({state: (j && j.state) || "applied"}) + (j && j.why ? " (" + pcScrub(j.why) + ")" : "") + "."};
     } catch (e){ a.msg = {err: this.missing(e) ? "Apply now: " + REC_NOT44 + "." : this.say(e)}; }
     await this.actLoad();
   },

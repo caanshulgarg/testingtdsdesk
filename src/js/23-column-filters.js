@@ -487,6 +487,8 @@ const Trash = {
   },
 };
 function askConfirm(o){
+  // next-fix-no-names: a box never names a computer or another person's Windows login (src/js/49 pcScrub)
+  o = Object.assign({}, o, {title: pcScrub(o.title), body: pcScrub(o.body || "")});
   return new Promise(done => {
     let box = document.getElementById("confirmBox");
     if (!box){ box = document.createElement("div"); box.id = "confirmBox"; document.body.appendChild(box); }

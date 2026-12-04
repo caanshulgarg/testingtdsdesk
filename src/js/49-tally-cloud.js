@@ -842,10 +842,11 @@ const TCloud = {
   // ---------- FinCom Bridge 2.3.0: one bridge for each Windows user on a shared server (migration 54)
   // the owner's "Changes only" for a bridge (tally_bridge_prefs): true / false, null when nothing is set
   isChangesOnly(devId, id){ const x = (this.pane.prefs || []).find(q => q.device_id === devId && q.bridge_id === id); return x ? x.changes_only === true : null; },
-  // a bridge in words: "<PC> · <Windows user> · <company> · <data folder>" (the company given, else those open there)
+  // a bridge in words: "Computer 2 · another login · <company>" (the company given, else those open there); never the
+  // computer's name, a Windows login or a data folder (it can hold the login): next-fix-no-names
   bridgeWords(r, company){
     if (!r) return "";
-    return [r.computer || "", r.user || "", company || (r.open || []).join(", "), r.dataFolder || ""].filter(Boolean).join(" \u00b7 ");
+    return [pcCap(tallyPcLabel(r.device)), r.user ? (this.isOwn(r) ? "your Windows login" : "another login") : "", company || (r.open || []).join(", ")].filter(Boolean).join(" \u00b7 ");
   },
   // the signed-in member
   me(){ return typeof Cloud === "object" && Cloud.sess ? ((Cloud.sess() || {}).user_id || "") : ""; },
@@ -1168,7 +1169,7 @@ function resumeRows(all){
     const go = async () => {
       try {
         const j = await Bridge.pair(code, {auto: true}); // 2.4.7: the address's secret only, never a try used up by itself
-        toast("Connected to FinCom Bridge on " + (j.computer || "this computer") + ".");
+        toast("Connected to FinCom Bridge on this computer.");
         try { await Bridge.refresh(); } catch (e){}
         // next-tally-firstlink: the firm's computer key at once (not at TCloud.auto's next minute), on the Tally page,
         // where Connect Tally shows the linking and then the companies open in Tally
@@ -1786,18 +1787,18 @@ const TLight = {
     const rank = {bad: 3, warn: 2, ok: 1};
     cos.forEach(c => {
       const d = dev[c.device_id]; if (!d) return;
-      const beat = (d.info || {}).beat || null, seen = Date.parse((beat && beat.at) || d.last_seen || 0) || 0, ds = devState(d, now);
+      const nm = tallyPcLabel(d), beat = (d.info || {}).beat || null, seen = Date.parse((beat && beat.at) || d.last_seen || 0) || 0, ds = devState(d, now);
       let x;
-      if (!beat || ds.bridge === "offline") x = {level: "bad", short: "computer off", say: "No word from " + d.name + (seen ? " since " + when(seen) : "") + ": the computer or its bridge is off, or it has no internet."};
+      if (!beat || ds.bridge === "offline") x = {level: "bad", short: "computer off", say: "No word from " + nm + (seen ? " since " + when(seen) : "") + ": the computer or its bridge is off, or it has no internet."};
       else {
         const co = (beat.companies || []).find(k => k.name === c.company), at = co && Date.parse(co.at);
         // a late beat is not news (the steady sign, 11-Oct-2026): no "reconnecting…"; offline only after three missed beats
-        if (ds.tally === "busy") x = {level: "warn", short: "Tally busy", say: "Tally on " + d.name + " is open but answering slowly (a long report or a message box?); the bridge asks again by itself."};
-        else if (ds.tally === "closed") x = {level: "warn", short: "Tally closed", say: "Tally is not open on " + d.name + "."};
-        else if (!co) x = {level: "warn", short: "not updated yet", say: c.company + " has no copy on " + d.name + " yet: it comes with the next update (" + (beat.dailyAt || "20:00") + ")."};
-        else if (co.waiting) x = {level: "warn", short: co.waiting + " day" + (co.waiting === 1 ? "" : "s") + " to send", say: co.waiting + " day(s) of " + c.company + " wait on " + d.name + " to go to FinCom (the internet or FinCom's cloud was not reachable)."};
+        if (ds.tally === "busy") x = {level: "warn", short: "Tally busy", say: "Tally on " + nm + " is open but answering slowly (a long report or a message box?); the bridge asks again by itself."};
+        else if (ds.tally === "closed") x = {level: "warn", short: "Tally closed", say: "Tally is not open on " + nm + "."};
+        else if (!co) x = {level: "warn", short: "not updated yet", say: c.company + " has no copy on " + nm + " yet: it comes with the next update (" + (beat.dailyAt || "20:00") + ")."};
+        else if (co.waiting) x = {level: "warn", short: co.waiting + " day" + (co.waiting === 1 ? "" : "s") + " to send", say: co.waiting + " day(s) of " + c.company + " wait on " + nm + " to go to FinCom (the internet or FinCom's cloud was not reachable)."};
         else if (!at || now - at > 36 * 3600000) x = {level: "warn", short: at ? "updated " + when(at) : "not updated yet", say: c.company + " was last updated from Tally " + (at ? "on " + when(at) : "never") + ". From Tally \u2192 Update from Tally."};
-        else x = {level: "ok", short: "updated " + when(at), say: c.company + " is up to date as of " + when(at) + " (" + d.name + ")."};
+        else x = {level: "ok", short: "updated " + when(at), say: c.company + " is up to date as of " + when(at) + " (" + nm + ")."};
         if (beat.updating && x.level !== "bad") x.short = "updating now";
       }
       const had = by[c.client_id];
@@ -1830,7 +1831,7 @@ function tallyLine(co, d0){
   let comp = "", beat = null, bridge = "online", tally = "closed", since = "", paused = false, read = "", notOpen = false;
   if (dev){
     const info = dev.info || {}, ds = devState(dev, now);
-    beat = info.beat || {}; comp = info.computer || dev.name || "the Tally computer";
+    beat = info.beat || {}; comp = tallyPcLabel(dev);
     bridge = ds.bridge; tally = ds.tally; since = beat.notAnsweringSince || ""; paused = !!beat.paused;
     const cb = (beat.companies || []).find(k => k.name === link.company) || {};
     read = cb.lastRead || beat.lastRead || cb.at || "";
@@ -1845,7 +1846,7 @@ function tallyLine(co, d0){
     // on a client, matched by the bridge here, made "Testing AAD" look linked to GARG SHEKHAR & COMPANY)
     // no word from the cloud for it: the bridge on this computer
     const b = Bridge.st || {}, man = (typeof LK === "object" && LK.fr ? (LK.fr() || {}).man : null) || {};
-    comp = b.computer || "this computer"; tally = b.tallyState || (b.tallyUp ? "open" : "closed");
+    comp = "this computer"; tally = b.tallyState || (b.tallyUp ? "open" : "closed");
     since = (b.stuck && b.stuck.since) || ""; paused = !!b.paused; read = man.readAt || man.seen || "";
   } else return null;
   // "Reading now…": the bridge says a read is going on (beat.updating), or Update from Tally was asked here and no newer read
@@ -1858,7 +1859,7 @@ function tallyLine(co, d0){
   const far = !!dev && (typeof FCOwn != "object" || ((FCOwn.bridge() || {}).dev || {}).id !== dev.id);
   const o = (state, level, text) => ({state, level, text, computer: comp, read, reading, far, tone: far ? "no" : level, say: far ? (typeof FCOwn == "object" ? FCOwn.line(co, {company: link.company, line: {read}}) : "Read from Tally") : text});
   // FinCom 2.3.5: the same words as the Tally page's cards (Connected / Offline / Tally not open / Reading stopped / paused)
-  if (bridge === "offline" || bridge === "none") return o("offline", "bad", comp + " is offline");
+  if (bridge === "offline" || bridge === "none") return o("offline", "bad", pcCap(comp) + " is offline");
   // round 4, item 25: a stop from FinCom on the client's computer (or on all computers) comes before everything but
   // offline: "Reading stopped by <name> at <time>: <reason>"; the line's Resume (owners) and Update from Tally look at .stop
   const stop = dev ? tallyStopOn(dev) : null;
@@ -1882,7 +1883,7 @@ function tallyStopOn(dev){
   const rs = !list && dev.info ? dev.info.readStop : null;
   if (!row && !(rs && (rs.by === "fincom" || (rs.reason && !rs.by)))) return null;
   const who = row && row.stopped_by && typeof memberName === "function" ? memberName(row.stopped_by) : "";
-  return {who, at: (row && row.stopped_at) || (rs && rs.at) || "", reason: (row && row.reason) || (rs && rs.reason) || "", all, deviceId: dev.id, computer: (dev.info && dev.info.computer) || dev.name || ""};
+  return {who, at: (row && row.stopped_at) || (rs && rs.at) || "", reason: (row && row.reason) || (rs && rs.reason) || "", all, deviceId: dev.id, computer: tallyPcLabel(dev)};
 }
 // the stop standing on the computer that keeps a client's company (null when none)
 function tallyStopFor(cid){
@@ -2285,17 +2286,15 @@ function tallyIst(t){
   const ms = typeof t === "number" ? t : Date.parse(String(t || ""));
   return ms ? fmtDateTime(ms) : "";
 }
-// a computer as the owner knows it: its name in FinCom (tally_devices.name) and its Windows name from the heartbeat:
-// "Office computer (NWS144)"; one of them alone when there is one, or they are the same
-function tallyPcLabel(d){
-  const info = (d && d.info) || {}, beat = info.beat || {};
-  const name = String((d && d.name) || "").trim(), win = String(info.computer || beat.computer || beat.pc || beat.hostname || "").trim();
-  return name && win && norm(name) !== norm(win) ? name + " (" + win + ")" : name || win || "the Tally computer";
-}
-// a computer in the sign's words: its Windows name and the Windows user the bridge runs for, "NWS144 (anshul)" (the
-// steady sign, 11-Oct-2026: one computer can have a bridge for each Windows user)
+// a computer as a page says it (next-fix-no-names, the owner: no computer's name and no other person's Windows login on any
+// page, toast or popup but Help & support): "this computer", "your Tally computer", "Computer 2" (app/src/lib/pcLabels.js,
+// FCPcs: one numbering, by when each computer key was made); "the Tally computer" until that file is in
+function tallyPcLabel(d){ const P = pcLabels(); return P && d && d.id ? P.pcSay(d.id) : "the Tally computer"; }
+// any words to be shown with the firm's computers' names and logins said as their labels (the cloud's words, a toast)
+function pcScrub(t){ const P = pcLabels(); return P ? P.scrubAll(t) : t == null ? "" : String(t); }
+function pcLabels(){ if (!globalThis.FCPcs && window.loadPcs && !pcLabels.p) pcLabels.p = loadPcs().then(() => soonRender(), () => { pcLabels.p = 0; }); return globalThis.FCPcs; }
+const pcCap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 function tallyWinUser(u){ return String(u || "").split("\\").pop().trim(); }
-function tallyPcShort(win, user, name){ const b = String(win || name || "").trim() || "the Tally computer", u = tallyWinUser(user); return u ? b + " (" + u + ")" : b; }
 // old: the rule before next-tally-link-any-bridge (the poster's own bridge; posting asks it: 98's tallyPostSign)
 function tallySignNow(co, old){
   if (typeof TLight === "object") TLight.refresh();
@@ -2313,7 +2312,7 @@ function tallySignNow(co, old){
     const open = [].concat(beat.open || []).concat(...Object.values(info.bridges || {}).map(b => [].concat(b.open || []))).map(String).filter(Boolean);
     const at = Date.parse(beat.at || d.last_seen || 0) || 0;
     const win = info.computer || beat.computer || beat.pc || beat.hostname || "";
-    return {id: d.id, computer: tallyPcLabel(d), win: win || d.name || "", user: beat.windowsUser || info.user || "", pc: tallyPcShort(win, beat.windowsUser || info.user, d.name),
+    return {id: d.id, computer: tallyPcLabel(d), win: win || d.name || "", user: beat.windowsUser || info.user || "", pc: tallyPcLabel(d),
       recent: ds.bridge === "online" || ds.bridge === "reconnecting", tally: ds.tally, open: Array.from(new Set(open)), at};
   });
   // this computer's bridge, answering here (on 127.0.0.1): only then is it "this computer" (round 3, 05-Oct-2026: never
@@ -2326,10 +2325,10 @@ function tallySignNow(co, old){
     const mine = pcs.find(x => (norm(x.win) === norm(name) || norm(x.computer) === norm(name)) && sameUser(x));
     // its heartbeats not reaching FinCom (no internet there): only after two missed beats (one late beat is not news)
     const noNet = tallyNoNet(lst);
-    const me = {id: mine ? mine.id : "local", computer: name, pc: tallyPcShort(name, lst.user), recent: !noNet, local: true, tally: lst.tallyState || (lst.tallyUp ? "open" : "closed"), open: o, at: (typeof Bridge === "object" && Bridge.okAt) || lst.at || now,
+    const me = {id: mine ? mine.id : "local", computer: "this computer", win: name, user: lst.user || "", pc: "this computer", recent: !noNet, local: true, tally: lst.tallyState || (lst.tallyUp ? "open" : "closed"), open: o, at: (typeof Bridge === "object" && Bridge.okAt) || lst.at || now,
       noNet};
     // the last contact: with FinCom's cloud when the bridge here cannot reach it, else the latest of the two
-    if (mine) pcs.splice(pcs.indexOf(mine), 1, Object.assign({}, mine, me, {computer: mine.computer, pc: mine.pc, at: noNet ? mine.at : Math.max(mine.at, me.at)})); else pcs.push(noNet ? Object.assign(me, {at: Date.parse(lst.beat.last || 0) || 0}) : me);
+    if (mine) pcs.splice(pcs.indexOf(mine), 1, Object.assign({}, mine, me, {at: noNet ? mine.at : Math.max(mine.at, me.at)})); else pcs.push(noNet ? Object.assign(me, {at: Date.parse(lst.beat.last || 0) || 0}) : me);
   }
   const isOpen = x => x.tally === "open" || x.tally === "busy";
   const has = x => co ? x.open.some(same) : x.open.length > 0;
@@ -2351,7 +2350,7 @@ function tallySignNow(co, old){
     // round 3 (05-Oct-2026): the sign says which computer: this one, the other one, or how many
     // 11-Oct-2026: "ready", and the computer with its Windows user: "Tally ready on NWS144 (anshul)" (the owner: never
     // "via" or "through")
-    if (good.local) return out({on: true, code: "ok", local: true, computer: "this computer (" + good.computer + ")", pc: good.pc, company, at: tallyIst(good.at), words: "Tally ready on this computer", short: "This computer", through: [good.computer]});
+    if (good.local) return out({on: true, code: "ok", local: true, computer: "this computer", pc: good.pc, company, at: tallyIst(good.at), words: "Tally ready on this computer", short: "This computer", through: [good.computer]});
     if (goods.length > 1) return out({on: true, code: "ok", computer: goods.map(x => x.computer).join(", "), pc: goods.map(x => x.pc).join(", "), company, at: goods.map(x => x.computer + ": " + tallyIst(x.at)).join(", "), words: "Tally ready on " + goods.length + " computers",
       short: goods.length + " computers", through: goods.map(x => x.computer), many: goods.map(x => ({computer: x.computer, company: co ? x.open.find(same) : x.open.join(", "), at: tallyIst(x.at)}))});
     return out({on: true, code: "ok", computer: good.computer, pc: good.pc, company, at: tallyIst(good.at), words: "Tally ready on " + good.pc, short: good.pc, through: [good.computer]});
@@ -2371,8 +2370,8 @@ function tallySignNow(co, old){
   // computer heard): never one login's; else the words below (offline, the bridge not running, no internet)
   if (!old && link && typeof tallyPlain == "function" && tallyPlain(link.device_id)) return off("nocompany", coName + " is not open in Tally now.", "Open " + coName + " in Tally.", null);
   if (!pick.recent){
-    if (pick.local && pick.noNet) return off("internet", pick.computer + " has no internet: FinCom Bridge is running there but cannot reach FinCom since " + tallyIst(lst.beat.missedSince) + ".", "Check the internet connection on " + pick.computer + ". Nothing is lost: FinCom Bridge sends everything when it is back.", pick);
-    if (localOn && !localUp && localIsPick(pick)) return off("bridge", "FinCom Bridge is not running on " + pick.computer + " (this computer).", "Start FinCom Bridge on this computer (its icon near the clock, or from the Start menu).", pick);
+    if (pick.local && pick.noNet) return off("internet", pcCap(pick.computer) + " has no internet: FinCom Bridge is running there but cannot reach FinCom since " + tallyIst(lst.beat.missedSince) + ".", "Check the internet connection on " + pick.computer + ". Nothing is lost: FinCom Bridge sends everything when it is back.", pick);
+    if (localOn && !localUp && localIsPick(pick)) return off("bridge", "FinCom Bridge is not running on this computer.", "Start FinCom Bridge on this computer (its icon near the clock, or from the Start menu).", pick);
     return off("bridge", "FinCom Bridge on " + pick.computer + " is not running or cannot reach FinCom: no word from it since " + (pick.at ? tallyIst(pick.at) : "it was set up") + ".",
       "On " + pick.computer + ": start FinCom Bridge (its icon near the clock) and check that the computer is on and has internet.", pick);
   }

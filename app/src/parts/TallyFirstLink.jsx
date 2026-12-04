@@ -194,7 +194,7 @@ export default function ConnectThisComputer({ download, linked = false }) {
     : st === "waiting" ? ["wait", "Waiting for FinCom Bridge on this computer…"]
     : st === "stopped" ? ["bad", START_SAY]
     : st === "lna" ? ["bad", LNA_SAY]
-    : st === "other" ? ["bad", "FinCom Bridge here belongs to another Windows user" + (FL.other && FL.other.user ? " (" + FL.other.user + ")" : "") + ". Install it for yourself: run the setup while signed in to Windows as you (“Just for me”)."]
+    : st === "other" ? ["bad", "FinCom Bridge here belongs to another Windows user. Install it for yourself: run the setup while signed in to Windows as you (“Just for me”)."]
     : st === "old" ? ["bad", "An older FinCom Bridge" + (FL.old && FL.old.version ? " (" + FL.old.version + ")" : "") + " is running here. Download the new one and open it: it takes over by itself, keeping everything."]
     : st === "code" ? ["ok", "Found FinCom Bridge" + (b.version ? " " + b.version : "") + " on this computer. Now type its code."]
     : st === "pairing" ? ["wait", "Checking the code…"]

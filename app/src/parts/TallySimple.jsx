@@ -176,7 +176,7 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
       {a && a.kind === "link" && a.co && canWrite() && !pick && <button type="button" className="linkbtn" data-tsm-go-choose="" onClick={() => setPick(true)}>Choose another client</button>}
       {/* next-fix-steps-exact: this browser reaches no bridge of its own; what each Windows login's bridge told FinCom's cloud */}
       {now.heard && now.heard.length > 0 && <div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
-        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.user + ": " + x.say}</li>))}</ul></div>}
+        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.who + ": " + x.say}</li>))}</ul></div>}
     </div>;
   return <section className="tsm-card tsm-guide" aria-label="Connect Tally" data-tsm-guide={now ? now.n : "done"} data-tsm-hook={now ? now.hook || undefined : undefined} data-tsm-login={cs.login || undefined} data-tsm-forced={forced ? "" : undefined}>
     <div className="tsm-guide-top"><b className="tsm-guide-title">Connect Tally</b><span className="tsm-note" data-tsm-who="">{who}</span>
@@ -738,8 +738,9 @@ function inTally(r, p, seen) {   // eslint-disable-line no-unused-vars
   if (isLinked(r)) { const t = r.cid ? tellRow(r.cid, r.company) : null; return !(t && t.away) && r.o.w === YES ? "open" : "away"; }
   return p.kind === "open" || p.kind === "company" ? "open" : "";
 }
-// the computer's name only (never its Windows login): "NAME · DOMAIN\user" → "NAME"
-const pcName = (d) => { const i = (d && d.info) || {}; return String(i.computer || (i.beat || {}).computer || (d && d.name) || "").split(/\s+·\s+/)[0].split("\\")[0].trim(); };
+// the Tally computer filter (next-fix-no-names): a computer key by its id, shown by its label ("Computer 2", "This computer"),
+// never its name or a Windows login
+const pcWordOf = (id, devs) => { const d = devs.get(id); if (!d) return ""; const w = typeof tallyPcLabel === "function" ? tallyPcLabel(d) : "the Tally computer"; return w.charAt(0).toUpperCase() + w.slice(1); };
 // the companies FinCom keeps (tally_companies, as coRows reads them) by name, worked out once while they stay the same
 let CO_BY = { a: null, b: null, n: -1, m: new Map() };
 function coBy() {
@@ -753,7 +754,7 @@ function pcOfRow(r, devs, by) {
   if (!isLinked(r)) return "";
   const rs = by.get(coKey(r.company)) || [], l = rs.find((x) => String(x.client_id || "") === String(r.cid) && x.device_id) || rs.find((x) => x.device_id);
   const d = l && devs.get(l.device_id);
-  return d ? pcName(d) : "";
+  return d ? d.id : "";
 }
 // a row's place in each filter: {s: chips, m, e: [entries], l: [last entry], io, pc, days, lm, nm, i}
 function tagsOf(r, i, seen, devs, now, by) {
@@ -871,7 +872,7 @@ function Table({ rows, download, oneDl, cs, x, checkAgain }) {
   const cnt = (skip, key) => tg.reduce((n, t) => { if (keeps(t, f, skip)) { n.any = (n.any || 0) + 1; [].concat(t[key]).forEach((v) => { if (v) n[v] = (n[v] || 0) + 1; }); } return n; }, {});
   const nC = cnt("chip", "s"); nC.all = nC.any || 0;
   const nM = cnt("fma", "m"), nE = cnt("fen", "e"), nL = cnt("flast", "l"), nO = cnt("fopen", "io"), nP = cnt("fpc", "pc");
-  const pcs = [...new Set(tg.map((t) => t.pc).concat(f.fpc).filter(Boolean))].sort((a, b) => a.localeCompare(b, "en")).map((p) => [p, p]);
+  const pcs = [...new Set(tg.map((t) => t.pc).concat(f.fpc).filter((p) => p && devs.has(p)))].map((p) => [p, pcWordOf(p, devs)]).sort((a, b) => a[1].localeCompare(b[1], "en", { numeric: true }));
   const dir = f.dir, cmp = SORT_BY[f.sort] || SORT_BY.need;
   const kept = tg.filter((t) => keeps(t, f, "")).sort((a, b) => (f.sort === "need" ? dir * (a.i - b.i) : dir * cmp(a, b) || a.i - b.i));
   const list = kept.map((t) => t.r);
@@ -879,7 +880,7 @@ function Table({ rows, download, oneDl, cs, x, checkAgain }) {
   const tags = [f.chip !== "all" && ["chip", (CHIPS.find((c) => c[0] === f.chip) || [, f.chip])[1], { chip: "all" }],
     f.fma.length && ["fma", "Masters: " + lab(G_MA, f.fma), { fma: [] }], f.fen.length && ["fen", "Entries: " + lab(G_EN, f.fen), { fen: [] }],
     f.flast !== "any" && ["flast", "Last entry: " + lab(G_LAST, [f.flast]), { flast: "any" }], f.fopen !== "any" && ["fopen", lab(G_OPEN, [f.fopen]), { fopen: "any" }],
-    f.fpc.length && ["fpc", "Tally computer: " + f.fpc.join(", "), { fpc: [] }]].filter(Boolean);
+    f.fpc.length && ["fpc", "Tally computer: " + f.fpc.map((p) => pcWordOf(p, devs) || "a removed computer").join(", "), { fpc: [] }]].filter(Boolean);
   const nOn = tags.length, any = nOn > 0 || !!q;
   const clear = () => set(Object.assign({ q: "" }, NO_F));
   const w = headWords(rows), nc = rows.filter((r) => r.kind === "client").length, panel = !!ui.fpanel;

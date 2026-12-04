@@ -51,7 +51,20 @@ export function book(cid, company) {
   const all = v.books.filter((b) => b && b.client === cid);
   if (!all.length) return null;
   const k = norm(company);
-  return (k && all.find((b) => norm(b.company) === k)) || all.find((b) => b.cause && b.cause.code) || all[0];
+  return clean((k && all.find((b) => norm(b.company) === k)) || all.find((b) => b.cause && b.cause.code) || all[0]);
+}
+// next-fix-no-names: the cloud's sentences can name a computer or a Windows login ("Start FinCom Bridge on NWS144."):
+// every page says them with the computer's label instead (src/js/49 pcScrub, app/src/lib/pcLabels.js scrubAll), kept a
+// while for the same book and the same computers
+const scrub = (t) => (typeof pcScrub === "function" ? pcScrub(t) : t);
+const deep = (x) => (typeof x === "string" ? scrub(x) : Array.isArray(x) ? x.map(deep) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, k === "words" || k === "say" || k === "why" || typeof y === "object" ? deep(y) : y])) : x);
+const CLEAN = new WeakMap();
+function clean(b) {
+  if (!b || typeof b !== "object") return b;
+  const sig = (globalThis.FCPcs ? "1" : "0") + (typeof Bridge === "object" && Bridge.st ? Bridge.st.computer || "" : "") + "|" + ((typeof TLight === "object" && TLight.st.devs) || []).length + "|" + ((typeof TCloud === "object" && TCloud.pane && TCloud.pane.devices) || []).length;
+  const h = CLEAN.get(b);
+  if (h && h.sig === sig) return h.out;
+  const out = deep(b); CLEAN.set(b, { sig, out }); return out;
 }
 export function device(id) { const v = view(); return (v && id && v.computers.find((d) => d && d.device === id)) || null; }
 export const computers = () => { const v = view(); return v ? v.computers.filter(Boolean) : []; };
@@ -76,7 +89,7 @@ export function bell(unread) {
   const read = new Map([].concat(unread || []).filter((x) => x && x.kind === "tell").map((x) => [x.id, x]));
   return [...open.values()].filter((x) => x.words && !(read.has(x.id) ? read.get(x.id).read_at : x.read_at)).map((x) => {
     const cid = x.client_id || "", code = (x.data && x.data.code) || "";
-    return { key: "tell:" + x.id, fp: typeof AlertClear === "object" ? AlertClear.fp(["tell:" + (x.book_id || cid) + ":" + code]) : "", sev: "warn", cid, text: x.words, fix: "", at: x.at, selfClear: true,
+    return { key: "tell:" + x.id, fp: typeof AlertClear === "object" ? AlertClear.fp(["tell:" + (x.book_id || cid) + ":" + code]) : "", sev: "warn", cid, text: scrub(x.words), fix: "", at: x.at, selfClear: true,
       act: cid ? { label: "Open on Tally page", run: () => { if (typeof openTallyFor === "function") openTallyFor(cid); } } : null };
   });
 }

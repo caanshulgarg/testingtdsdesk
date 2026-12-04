@@ -1033,7 +1033,7 @@ function TwoPlaces({ co, company }) {
   // login and last entry (the owner: "no false alarms at all")
   const ps = LinkRec.realPlaces ? LinkRec.realPlaces(rec) : LinkRec.placesOf(rec), owner = isOwner(), N = ["①", "②", "③", "④"];
   const day = (d) => { const t = Date.parse(String(d || "") + "T00:00:00Z"); return t ? new Date(t).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).replace(/ /g, "-") : ""; };
-  const where = (x) => [x.data_folder, x.last_entry ? "last entry " + day(x.last_entry) : ""].filter(Boolean).join(" · ");
+  const where = (x) => [x.data_folder && typeof pcScrub === "function" ? pcScrub(x.data_folder) : x.data_folder, x.last_entry ? "last entry " + day(x.last_entry) : ""].filter(Boolean).join(" · ");
   const use = async (x) => { setBusy(x.data_loc); await LinkRec.choosePlace(rec, x.data_loc); setBusy(""); };
   return <div className="tco-under tco-two bk-warn" data-tco-two-places={rec.book_id} role="group" aria-label={shown(company) + " is open in two places"}>
     <p style={{ margin: "0 0 4px" }}><b>{shown(company) + " is open in two places with different data:"}</b></p>

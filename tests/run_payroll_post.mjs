@@ -236,7 +236,7 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   w = world({ version: "" }); r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && r.install && !w.posts.length, "a bridge whose version FinCom can't tell: the same, nothing sent");
   w = world({ via: "cloud", through: { version: "2.5.16", computer: "MADEUP-PC" } }); r = await TPost.approveTallyPayroll(E(), w.env);
-  ok(!r.ok && r.install && r.where === "MADEUP-PC" && !w.posts.length, "through the cloud's queue: the bridge it goes to is asked (2.5.16 there: install)");
+  ok(!r.ok && r.install && r.where === "the Tally computer" && !w.posts.length, "through the cloud's queue: the bridge it goes to is asked (2.5.16 there: install); named by its label, never the computer's name (next-fix-no-names)");
   w = world({ via: "cloud" }); r = await TPost.approveTallyPayroll(E(), w.env);
   ok(r.ok && w.posts.length === 1, "through the cloud's queue to a 2.5.18 bridge: posted");
   ok(TPost.bridgeOk("2.5.18") && TPost.bridgeOk("2.6.0") && TPost.bridgeOk("2.10.1") && !TPost.bridgeOk("2.5.9") && !TPost.bridgeOk("2.5.17"), "versions compared by number (2.10 after 2.5)");

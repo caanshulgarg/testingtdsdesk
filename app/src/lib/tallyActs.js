@@ -1,7 +1,11 @@
 // The Tally page's owner actions (were TCloud's in src/js/49-tally-cloud.js; moved here by next-fast-open, 20-Oct-2026,
 // to keep legacy.js within its 600 KB budget). Only the Tally page (app/src/screens/Tally.jsx) calls them; they are put on
 // TCloud when that page's code loads, and use legacy.js's globals (TCloud, Cloud, TCloudUp, askConfirm, esc, toast, render).
-/* global TCloud, Cloud, TCloudUp, askConfirm, esc, toast, render, num */
+/* global TCloud, Cloud, TCloudUp, askConfirm, esc, toast, render, num, tallyPcLabel */
+// next-fix-no-names: a computer in these boxes and notes is its label ("Computer 2", "this computer"), never its name, and
+// a Windows login not this person's is "another login"
+const pcw = (d) => (typeof tallyPcLabel === "function" ? tallyPcLabel(d) : "the computer");
+const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 const acts = {
   // (moved from src/js/49-tally-cloud.js by the audit of 22-Nov-2026, as they were)
   // an owner switches a bridge to changes only (it never takes a posting) or back -> tally_bridge_changes_only
@@ -47,18 +51,18 @@ const acts = {
     const names = this.postSettingsNames(v.only), was = this.postSettingsNames(v.only0), touched = JSON.stringify(names) !== JSON.stringify(was);
     if (touched && !names.length && was.length){
       const a = await askConfirm({title: "Posting to any company from this computer?", ok: "Yes, any company", danger: true,
-        body: "<p>" + esc(dev.name || "This computer") + " now posts only to " + esc(was.join(", ")) + ". With the list empty, FinCom Bridge there posts into whichever Tally company a client is set to, and the list set by its installer goes.</p>"});
+        body: "<p>" + esc(cap(pcw(dev))) + " now posts only to " + esc(was.join(", ")) + ". With the list empty, FinCom Bridge there posts into whichever Tally company a client is set to, and the list set by its installer goes.</p>"});
       if (!a || !a.ok) return "Nothing sent: the list stays as it was.";
     }
     await this.control("tally_device_post_settings", {p_device: dev.id, p_post_only: touched ? names : null, p_bills: Math.floor(num(v.bills)), p_bank: Math.floor(num(v.bank))},
-      "Saved for " + (dev.name || "the computer") + "; the bridge applies it within a minute.");
+      "Saved for " + pcw(dev) + "; the bridge applies it within a minute.");
     return "";
   },
   // round 19: an owner switches the trial tools of one computer on or off -> tally_device_trial_tools(p_device, p_on)
   // (migration 46; owner only there too); the bridge applies it at its next heartbeat (within 30 seconds)
   async trialTools(dev, on){
     await this.control("tally_device_trial_tools", {p_device: dev.id, p_on: !!on},
-      "Trial tools " + (on ? "on" : "off") + " for " + (dev.name || "the computer") + "; the bridge applies it within 30 seconds.");
+      "Trial tools " + (on ? "on" : "off") + " for " + pcw(dev) + "; the bridge applies it within 30 seconds.");
   },
   // round 20 (d.3): an owner picks where a computer's changes come from -> tally_device_recorder_source(p_device,
   // p_source) (migration 47; owner only there too); the bridge takes it from its next heartbeat's answer
@@ -67,7 +71,7 @@ const acts = {
     const w = (this.RECORDER_SOURCES.find(x => x[0] === src) || [])[1];
     if (!w) return;
     await this.control("tally_device_recorder_source", {p_device: dev.id, p_source: src},
-      "Changes on " + (dev.name || "the computer") + " now come from " + w + "; the bridge takes it within 30 seconds.");
+      "Changes on " + pcw(dev) + " now come from " + w + "; the bridge takes it within 30 seconds.");
   },
   // the owner's rule of 05-Oct-2026 (migration 54): new versions go to every computer by themselves; an owner HOLDS a
   // version (no bridge takes it; a reason is required, kept with who and when), lets it go again, rolls every bridge back
@@ -127,14 +131,14 @@ const acts = {
   async makeMain(r){
     const others = this.bridgesHeard().filter(x => x.device.id === r.device.id && x.id !== r.id);
     const ok = await askConfirm({title: "Make this the main bridge?", ok: "Make it the main bridge",
-      body: "<p><b>FinCom Bridge " + esc(r.version) + "</b> on <b>" + esc(r.computer) + "</b>" + (r.user ? " (Windows user " + esc(r.user) + ")" : "") + " will read Tally <b>and post</b> to it.</p>" +
-        (others.length ? "<p>" + others.map(x => "Bridge " + esc(x.version || "?") + (x.user ? " of " + esc(x.user) : "")).join(", ") + " on this computer stops posting at once: FinCom gives postings to the main bridge only. " +
+      body: "<p><b>FinCom Bridge " + esc(r.version) + "</b> on <b>" + esc(pcw(r.device)) + "</b>" + (r.user ? (this.isOwn(r) ? " (your Windows login)" : " (another login)") : "") + " will read Tally <b>and post</b> to it.</p>" +
+        (others.length ? "<p>" + others.map(x => "Bridge " + esc(x.version || "?") + (x.user ? (this.isOwn(x) ? " of your Windows login" : " of another login") : "")).join(", ") + " on that computer stops posting at once: FinCom gives postings to the main bridge only. " +
           "Within a minute the new bridge also stops any older bridge for its Windows user and takes over its pairing, settings and copy of the books.</p>" : "") +
         "<p>Only one bridge may ever post to Tally.</p>"});
     if (!ok) return;
     try {
       await Cloud.rpc("tally_bridge_make_main", {p_device: r.device.id, p_bridge: r.id});
-      toast("Done. FinCom Bridge " + r.version + " on " + r.computer + " is the main bridge; it switches over within a minute.");
+      toast("Done. FinCom Bridge " + r.version + " on " + pcw(r.device) + " is the main bridge; it switches over within a minute.");
     } catch (e){
       const m = String((e && e.message) || e);
       toast(/tally_bridge_make_main|does not exist|schema cache/i.test(m) ? "FinCom's cloud is not ready for this yet (migration-22 is not applied)." : m);

@@ -68,6 +68,9 @@ window.loadBankOverlap = () => import("./lib/bankOverlap.js").catch((e) => { sta
 window.loadTallyJson = () => import("./lib/tallyJson.js").catch((e) => { staleReload(e, true); throw e; });
 // the bridge follows the FinCom login using it (migration 115; TCloud.autoOwn)
 window.loadBridgeFollow = () => import("./lib/bridgeFollow.js");
+// next-fix-no-names: the computers' labels ("This computer", "Computer 2"): every page, toast and box says a computer by
+// its label, never its name (src/js/49 tallyPcLabel, pcScrub); its own small file, fetched once the first page is drawn
+window.loadPcs = () => import("./lib/pcLabels.js");
 // next-size-room: a screen's own part of the program, for an action asked for before that screen's file is in (withPart,
 // src/js/82): GSTR-9 and 9C (with the 9C screen, for its PDF), the MIS pack, Post to Tally's settling (postPart, src/js/59),
 // the printed sales invoice

@@ -125,7 +125,7 @@ def main():
             for x in d["info"]["beat"]["ports"]: seen.add(int(x["port"]))
             for b in d["info"]["bridges"].values(): seen.add(int(b.get("tallyPort") or 0))
             seen.add(int(d["info"]["beat"].get("tallyPort") or 0))
-        ok(g["now"] == "3" and g["hook"] == "clash" and "port 9000 is taken by the Tally of made-up-b" in g["say"], "5. names whose Tally: %s" % g["say"])
+        ok(g["now"] == "3" and g["hook"] == "clash" and "port 9000 is taken by another login’s Tally" in g["say"] and "made-up-b" not in g["say"], "5. says it is another login's Tally, never whose (next-fix-no-names): %s" % g["say"])
         ok(m and int(m.group(1)) not in seen and 9000 <= int(m.group(1)) <= 9099 and ("own, " + m.group(1)) in g["say"], "5. the free port %s is in no beat of SRV01 (%s)" % (m and m.group(1), sorted(seen)))
         ok("administrator" not in g["all"].lower(), "5. never 'ask the administrator'")
         never_b("5", g)

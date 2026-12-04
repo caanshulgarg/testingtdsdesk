@@ -29,7 +29,7 @@ import { connectNow, stepLine } from "../lib/connectSteps.js";
 import { useState, useEffect, Children } from "react";
 import { press, busyOf, Said, useSaid } from "../parts/TallyBtn.jsx";   // next-buttons: every click says what came of it
 import FastMeasure from "../parts/FastMeasure.jsx";   // next-fast-measure: the fast read measured on the company open in Tally (read only)
-import { pcCtx, pcLabel, removePc } from "../lib/pcLabels.js";   // next-fix-basics-1: computers named "Computer 2", one numbering
+import { pcCtx, pcLabel, removePc, pcMap } from "../lib/pcLabels.js";   // next-fix-basics-1: computers named "Computer 2", one numbering
 
 const Act = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => doAct(act)}>{children}</button>;
 
@@ -981,6 +981,16 @@ function Staged({ children }) {
   useEffect(() => { if (k >= list.length) return; const t = setTimeout(() => setK((x) => x + 1), 0); return () => clearTimeout(t); }, [k, list.length]);
   return <>{list.slice(0, k)}{k < list.length && <p className="note" data-staged-wait="">Loading the rest…</p>}</>;
 }
+// next-fix-no-names (the owner: computers' names and other people's Windows logins only in Help & support): which label is
+// which computer, so support can match "Computer 2" in a page or a note to the computer it is
+function PcMap() {
+  if (!TCloud.on()) return null;
+  const m = pcMap();
+  if (!m.length) return null;
+  return <div className="tpcmap" data-pc-map=""><h4 className="tadv-h" style={{ margin: "0 0 6px" }}>Which computer is which</h4>
+    <ul className="note" style={{ margin: 0, paddingLeft: 18 }}>{m.map((x) => <li key={x.id} data-pc-map-row={x.id}>
+      {x.word + " = " + (x.pcs[0] || "a computer with no name") + (x.users.length ? " (Windows login" + (x.users.length === 1 ? " " : "s ") + x.users.join(", ") + ")" : "")}</li>)}</ul></div>;
+}
 // For support (next-tally-simple): closed by default (S.tallyMore.support, kept while FinCom is open)
 // next-tally-page-redesign: "Advanced (for support)", closed by default, everything that is not the top line and the table
 function ForSupport({ children }) {
@@ -988,7 +998,7 @@ function ForSupport({ children }) {
   return <section className="pane tsupport" data-for-support="" data-support-open={open ? "" : undefined} style={{ padding: "8px 16px" }}>
     <button type="button" className="tsupport-toggle" data-more-toggle="support" data-support-toggle="" aria-expanded={open ? "true" : "false"} onClick={() => moreFlip("support")}>
       <span className="tsupport-title">Advanced (for support)</span><span className="note tsupport-sub">{open ? "Hide ▾" : "Your bridge · history · install · versions · log ▸"}</span></button>
-    {open && <div className="tsupport-body" data-support-body="" style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 12 }}><Staged>{children}</Staged></div>}
+    {open && <div className="tsupport-body" data-support-body="" style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 12 }}><Staged><PcMap />{children}</Staged></div>}
   </section>;
 }
 // next-tally-own-status (the owner, 13-Nov-2026): "Every bridge FinCom has heard from" (BridgesHeard: each Windows user's

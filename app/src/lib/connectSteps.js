@@ -39,16 +39,16 @@ export const WORDS = {
   // (the old and not-running words are bridgeSay's, lib/tallySimple.js, as the table's rows say them; the step adds the how)
   update: "Download it and run it in this login: it updates in place and keeps its settings.",
   install: "Download installs it just for you: no administrator is needed.",
-  tally: (login, other) => "Open TallyPrime in this Windows login" + (login ? " (" + login + ")" : "") + "." + (other ? " The Tally FinCom sees on this computer is the Tally of " + other + ", not yours." : "") + " This step ticks by itself.",
+  tally: (login, other) => "Open TallyPrime in this Windows login" + (login ? " (" + login + ")" : "") + "." + (other ? " The Tally FinCom sees on this computer is another login’s, not yours." : "") + " This step ticks by itself.",
   admin: "TallyPrime seems to run as administrator, so FinCom Bridge can’t tell it is yours. Close TallyPrime and open it again normally (not “Run as administrator”).",
   mode: (free) => "Your Tally’s connection is off. " + portHowWords(free),
-  clash: (port, who, free) => "Your Tally’s port " + port + " is taken by " + (who ? "the Tally of " + who : "another program (on a shared server, usually another login’s Tally)") +
+  clash: (port, who, free) => "Your Tally’s port " + port + " is taken by " + (who ? "another login’s Tally" : "another program (on a shared server, usually another login’s Tally)") +
     ", so your Tally takes no connection. Give it a port of its own, " + free + ". " + portHowWords(free),
   maybeOff: (free) => "If TallyPrime is already open here, its connection may be off: " + portHowWords(free),
   // the owner, 03-Dec-2026 ("it should give the clear instruction for error"): the port held by another login's Tally while
   // every login shares one TallyPrime's settings. Changing the port here would change it for all of them, so the one
   // thing that works is said, in order: whose Tally holds it, why, and what to do (this login's own folder and port)
-  sharedClash: (port, who, own) => "Your Tally cannot connect yet. Why: " + (who ? who + "’s Tally" : "another login’s Tally") + " is using port " + port +
+  sharedClash: (port, who, own) => "Your Tally cannot connect yet. Why: another login’s Tally is using port " + port +
     ", and every Windows login on this computer runs the same TallyPrime folder, so all of them get the same port and only one can connect. " +
     "What to do: 1. Ask the computer’s administrator to give your Windows login its own TallyPrime folder (TallyPrime installed again, or its folder copied, into a folder only you use). " +
     "2. Open TallyPrime from that folder. 3. " + portHowWords(own) + " This step then ticks by itself. Changing the port in the shared TallyPrime does not help: it changes it for everyone.",
@@ -121,20 +121,24 @@ export function heardOf() {
   // grouping here, never shown: the owner's rule of 29-Oct-2026, no computer's name on a page)
   bridgesOf().filter((b) => fresh(b.at) && b.user && shown(b.pc)).forEach((b) => {
     const pc = shown(b.pc), k = lc(pc), g = by.get(k) || { pc, lines: [] };
-    if (!g.lines.some((x) => lc(x.user) === lc(short(b.user)))) g.lines.push({ user: short(b.user), say: heardSay(b) });
+    if (!g.lines.some((x) => lc(x.user) === lc(short(b.user)))) g.lines.push({ user: short(b.user), b });
     by.set(k, g);
   });
+  // next-fix-no-names (the owner: no other person's Windows login on a page): each login is "Windows login 1", "Windows
+  // login 2" (in the order of their names, so the same login keeps its number), and a port held by one of them says which
+  const said = (g) => { const who = new Map(g.lines.map((x, i) => [lc(x.user), "Windows login " + (i + 1)]));
+    g.lines.forEach((x) => { x.who = who.get(lc(x.user)); x.say = heardSay(x.b, (u) => who.get(lc(short(u))) || "another login"); delete x.b; }); return g; };
   // (only a shared computer, two or more Windows logins heard: the case where this browser can't tell which is its own. A
   // computer of one login is the office's Tally, never told to a browser that has no bridge of its own: next-tally-own-status)
-  return [...by.values()].filter((g) => g.lines.length > 1).map((g) => Object.assign(g, { lines: g.lines.sort((a, b) => a.user.localeCompare(b.user)) })).sort((a, b) => a.pc.localeCompare(b.pc));
+  return [...by.values()].filter((g) => g.lines.length > 1).map((g) => said(Object.assign(g, { lines: g.lines.sort((a, b) => a.user.localeCompare(b.user)) }))).sort((a, b) => a.pc.localeCompare(b.pc));
 }
-function heardSay(b) {
+function heardSay(b, whoOf) {
   const t = b.beat || {}, why = lc(t.tallyWhy), off = t.tallyOff && typeof t.tallyOff === "object" ? t.tallyOff : null, r = off ? String(off.reason || "") : "";
   const up = upBeat(t);
   if (up && b.open.length) return "connected";
   if (off || why === "connection off") {
     const want = off && Number(off.want), own = off && Number(off.ownPort), mine = own > 0 ? " (own port " + own + ")" : "";
-    if ((r === "clash" || r === "program") && want > 0) return "Tally’s port " + want + " is used by " + (off.heldUser ? short(off.heldUser) + "’s Tally" : "another program") + mine;
+    if ((r === "clash" || r === "program") && want > 0) return "Tally’s port " + want + " is used by " + (off.heldUser ? whoOf(off.heldUser) + "’s Tally" : "another program") + mine;
     if (r === "reopen") return "Tally’s connection is set but not on yet: close TallyPrime and open it again";
     return "Tally’s connection is off" + mine;
   }
@@ -209,7 +213,7 @@ export function connectSteps(opts) {
       if (off) {
         const fr = r === "reopen" ? 0 : admin || r === "clash" || r === "program" ? Number(off.ownPort) || free : r === "lost" ? Number(off.lastPort) : Number(off.port) || 0;
         const both = (r === "clash" || r === "program") && off.shared === true && off.iniKind !== "virtualStore" && Number(off.want) > 0 && fr > 0;
-        put("connect", false, both ? WORDS.sharedClash(Number(off.want), off.heldBy && off.heldUser ? short(off.heldUser) : "", fr) : (shown(say) || WORDS.mode(free)) + warn, fr > 0 ? { kind: "check", free: fr } : { kind: "check" }, OFF_HOOK[r] || "mode");
+        put("connect", false, both ? WORDS.sharedClash(Number(off.want), off.heldBy && off.heldUser ? short(off.heldUser) : "", fr) : ((typeof pcScrub === "function" ? pcScrub(shown(say)) : shown(say)) || WORDS.mode(free)) + warn, fr > 0 ? { kind: "check", free: fr } : { kind: "check" }, OFF_HOOK[r] || "mode");
       } else if (held) put("connect", false, WORDS.clash(held, holderOf(devs, held, login), free) + warn, { kind: "check", free }, "clash");
       else if (/set but not on yet/i.test(say)) put("connect", false, WORDS.reopen, { kind: "check" }, "reopen");
       else put("connect", false, WORDS.mode(free) + warn, { kind: "check", free }, warn ? (warn === " " + WORDS.shared ? "shared" : "cantwrite") : "mode");
@@ -219,7 +223,7 @@ export function connectSteps(opts) {
     // "no Tally running in this login" meanwhile: its own words, as step 3 (2.5.4 tells a closed Tally apart, and an
     // "owner unknown" Tally is the administrator's words; the bridge keeps this say for a day)
     put("tally", true, "", null, "", "TallyPrime is running in this login");
-    put("connect", false, shown(say), { kind: "check" }, "reopen");
+    put("connect", false, typeof pcScrub === "function" ? pcScrub(shown(say)) : shown(say), { kind: "check" }, "reopen");
   } else {
     // (a bridge before 2.5.4 cannot tell a closed Tally from one whose connection is off: both, with the menu path)
     const pre254 = !!ver && vk(ver) < vk("2.5.4") && (!why || /^no tally running/.test(why) || why === "another user");

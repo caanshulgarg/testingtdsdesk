@@ -12,7 +12,13 @@
 import { ownBridge, sameUser } from "./ownBridge.js";
 
 const lc = (s) => String(s || "").trim().toLowerCase();
-const devices = () => ((typeof TCloud === "object" && TCloud && TCloud.pane && TCloud.pane.devices) || []).filter((d) => d && d.id && !d.revoked);
+// the firm's computer keys as the Tally page read them, else as the Tally light did (the same table, tally_devices: a
+// client's page has only the light's), one row a key; all: the removed ones too (their names are still scrubbed)
+const allDevices = () => { const m = new Map();
+  [((typeof TCloud === "object" && TCloud && TCloud.pane && TCloud.pane.devices) || []), ((typeof TLight === "object" && TLight && TLight.st && TLight.st.devs) || [])]
+    .forEach((l) => l.forEach((d) => { if (d && d.id && !m.has(d.id)) m.set(d.id, d); }));
+  return [...m.values()]; };
+const devices = () => allDevices().filter((d) => !d.revoked);
 
 // device id -> its number (1, 2, 3 …)
 export function pcNumbers() {
@@ -39,6 +45,9 @@ export function pcLabel(id, ctx) {
 // what every label of one drawing needs, read once
 export const pcCtx = () => ({ nums: pcNumbers(), here: hereDev(), own: ownDev() });
 export const pcWord = (id, ctx) => pcLabel(id, ctx).word;
+// the same in a sentence: "this computer", "your Tally computer", "Computer 2"
+const mid = (w) => (/^(This|Your|A) /.test(w) ? w[0].toLowerCase() + w.slice(1) : w);
+export const pcSay = (id, ctx) => mid(pcWord(id, ctx));
 
 // "today 14:05", "yesterday 14:05", "01-Dec-2026 14:05" (India's time); "never"
 export function heardWords(at) {
@@ -74,11 +83,19 @@ const WORDS = new Set(["tally", "fincom", "bridge", "computer", "open", "start",
 export function scrubPc(words, id, tellName, ctx) {
   const t = String(words || "");
   if (!t) return t;
-  const d = devices().find((x) => x.id === id) || null, w = pcWord(id, ctx), { pcs, users } = namesOf(d, tellName);
+  const d = devices().find((x) => x.id === id) || allDevices().find((x) => x.id === id) || null, { pcs, users } = namesOf(d, tellName);
+  return scrubNames(t, [[pcs, users, pcWord(id, ctx)]]);
+}
+// groups: [[computer names, logins, label]]; one list of every name, so a login with its computer's name in it
+// ("PC7\\ravi") is said as one ("another login"), never in two halves
+function scrubNames(t, groups) {
   let me = ""; try { const o = ownBridge(); me = (o && o.user) || ""; } catch (e) { me = ""; }
+  if (!me) try { me = (typeof Bridge === "object" && Bridge.st && Bridge.st.user) || ""; } catch (e) { me = ""; }
   const subs = new Map(), put = (from, to, exact) => { const k = (exact ? "=" : "~") + (exact ? from : lc(from)); if (!subs.has(k)) subs.set(k, { from, to, exact }); };
-  users.forEach((u) => { if (u.length < 2) return; const full = u.includes("\\"); if (!full && WORDS.has(lc(u))) return; put(u, sameUser(u, me) === true ? "your Windows login" : "another login", !full); });
-  pcs.forEach((p) => { if (p.length > 1 && lc(p) !== "this computer" && !WORDS.has(lc(p))) put(p, w, false); });
+  groups.forEach(([pcs, users, w]) => {
+    users.forEach((u) => { if (u.length < 2) return; const full = u.includes("\\"); if (!full && WORDS.has(lc(u))) return; put(u, me && sameUser(u, me) === true ? "your Windows login" : "another login", !full); });
+    pcs.forEach((p) => { if (p.length > 1 && lc(p) !== "this computer" && !WORDS.has(lc(p))) put(p, w, false); });
+  });
   const list = [...subs.values()].sort((a, b) => b.from.length - a.from.length);
   if (!list.length) return t;
   // one pass, the longest name first, so a label put in is never read again ("your Tally computer" keeps its "Tally")
@@ -86,8 +103,31 @@ export function scrubPc(words, id, tellName, ctx) {
   return t.replace(re, (m, pre, name, at) => {
     const x = list.find((y) => (y.exact ? y.from === name : lc(y.from) === lc(name)));
     if (!x) return m;
-    const to = at + pre.length > 0 && /^(This|Your) /.test(x.to) ? x.to[0].toLowerCase() + x.to.slice(1) : x.to;
+    const to = at + pre.length > 0 ? mid(x.to) : x.to;
     return pre + to;
   });
 }
-if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, hereDev, ownDev, scrubPc, heardWords };
+// next-fix-no-names: any words to be shown (a toast, a box, the cloud's words of a line or a queue) with every computer
+// name and Windows login of the firm's computers (removed ones too) said as its label, and the names this browser's own
+// bridge gives (Bridge.st: its computer is "this computer", its login "your Windows login")
+export function scrubAll(words) {
+  let t = String(words == null ? "" : words);
+  if (!t || typeof t !== "string") return t;
+  const ctx = pcCtx(), groups = allDevices().map((d) => { const { pcs, users } = namesOf(d, ""); return [pcs, users, pcWord(d.id, ctx)]; });
+  try {
+    const b = typeof Bridge === "object" && Bridge.st;
+    if (b && (b.computer || b.user)) groups.push([[b.computer, (b.beat || {}).computer].filter(Boolean).map(String), [b.user, String(b.user || "").split("\\").pop()].filter(Boolean).map(String), "This computer"]);
+  } catch (e) { /* no bridge here */ }
+  // (a computer name two keys share, two logins' bridges on one server: said as this computer's label first, then this
+  // person's own, then the oldest key's)
+  const rank = (w) => (/^This /.test(w) ? 0 : /^Your /.test(w) ? 1 : 2);
+  return groups.length ? scrubNames(t, groups.sort((a, b) => rank(a[2]) - rank(b[2]))) : t;
+}
+// Help & support's map: each computer's label with its real names (the one place they are shown)
+export function pcMap(ctx) {
+  const c = ctx || pcCtx();
+  return devices().map((d) => ({ id: d.id, word: pcWord(d.id, c), n: c.nums.get(d.id) || 0, ...namesOf(d, "") }))
+    .map((x) => ({ id: x.id, word: x.word, n: x.n, pcs: [...new Set(x.pcs.filter((p) => p && !p.includes(" · ")))], users: [...new Set(x.users.some((u) => u.includes("\\")) ? x.users.filter((u) => u.includes("\\")) : x.users.filter(Boolean))] }))
+    .sort((a, b) => a.n - b.n);
+}
+if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, heardWords };

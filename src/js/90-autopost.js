@@ -667,7 +667,7 @@ const AutoPost = {
       if (!(typeof bridgeLive === "function" && bridgeLive(co))){
         x.auto = Object.assign({}, x.auto, {undoWanted: {by: whoAmI(), at: new Date().toISOString()}});
         if (bank) saveBank({rows: true}); else Store.saveEntry(cid, x);
-        return {ok: false, marked: true, why: "It is in Tally. It can be taken back only on the Tally computer (" + ((typeof tallyPcLabel === "function" && x.tally && x.tally.pc) || "where FinCom Bridge runs") + "), or deleted in Tally by hand. Marked for undo there."};
+        return {ok: false, marked: true, why: "It is in Tally. It can be taken back only on the Tally computer (" + ((typeof pcScrub === "function" && x.tally && x.tally.pc && pcScrub(x.tally.pc)) || "where FinCom Bridge runs") + "), or deleted in Tally by hand. Marked for undo there."};
       }
       const said = {};   // (this call's own reason: nothing sent for want of the linked GUID, or a bridge that checks it)
       const done = opts.noAsk ? await this.unpostQuiet(bank ? "bank" : "bill", x, cid, said) : await unpostFromTally(bank ? "bank" : "bill", x, cid, said);
