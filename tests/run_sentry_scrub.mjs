@@ -271,6 +271,10 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   ok(!t({ foreign: "a,b,c,d,e,f,g" }).foreign && !t({ foreign: "Data-X" }).foreign && !t({ foreign: "x".repeat(121) }).foreign, "foreign: more than 6 names, capitals, too long: dropped");
   // review M1: a name that is not one of the fixed marks never passes (it could be a computer's or a login's name)
   ok(["data-srv-tds01", "data-user-rakesh", "data-lt-installed", "data-lt-,data-user-x", "srv-tds01-integration", "data-lt-,data-lt-,data-lt-,data-lt-,data-lt-,data-lt-,data-lt-"].every((v) => !t({ foreign: v }).foreign), "foreign: only entries of the fixed list of marks, at most 6: a computer's or a login's name dropped");
+  // review of 2c14ce5cf (low 1): the script tag's part after the file name in the shape Name.member is an invoker, kept
+  // only as the invoker tag is (a browser's name first): a page's own element name kept in its case never passes
+  ok(!t({ script: "index-DZTJppTC.js:AlphaTraders.onclick" }).script && !t({ script: "legacy.js:ZzBillRow:onclick" }).script, "script: a page's own element name as Name.member dropped (" + JSON.stringify(t({ script: "index-DZTJppTC.js:AlphaTraders.onclick" })) + ")");
+  ok(t({ script: "index-DZTJppTC.js:DIV.onclick" }).script === "index-DZTJppTC.js:DIV.onclick" && t({ script: "Tally-CGBcdhGo.js:clientRow" }).script === "Tally-CGBcdhGo.js:clientRow", "script: a browser's name or a function's name kept");
   ok(t({ foreign_other: "12" }).foreign_other === "12" && !t({ foreign_other: "1000" }).foreign_other && !t({ foreign_other: "tds01" }).foreign_other, "foreign_other: a count only");
 }
 

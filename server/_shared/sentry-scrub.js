@@ -294,7 +294,9 @@ const TAGS = {
   // (review M1) entries of FOREIGN_MARKS only, at most 6; the rest only counted
   foreign: (v) => { const l = v.split(","); return l.length <= 6 && l.every((x) => FOREIGN_MARKS.includes(x)) ? v : undefined; },
   foreign_other: (v) => (/^[0-9]{1,3}$/.test(v) ? v : undefined),
-  script: (v) => { const i = typeof v === "string" ? v.indexOf(":") : -1; return i > 0 && CHUNK_FILE(v.slice(0, i)) && /^[A-Za-z_$][A-Za-z0-9_$.:-]{0,60}$/.test(v.slice(i + 1)) ? v : undefined; },
+  // review of 2c14ce5cf (low 1): a part after the file name in an invoker's shape (Name.member) passes only as the invoker tag does
+  script: (v) => { const i = typeof v === "string" ? v.indexOf(":") : -1, f = i > 0 ? v.slice(i + 1) : "";
+    return i > 0 && CHUNK_FILE(v.slice(0, i)) && /^[A-Za-z_$][A-Za-z0-9_$.:-]{0,60}$/.test(f) && (!/^[A-Z][A-Za-z0-9]*[.:]/.test(f) || invokerOk(f)) ? v : undefined; },
   // FinCom Assistant's failed turn (Sentry FINCOM-CLOUD-STAGING-1): where in the turn, the API's HTTP status and error
   // type, the model asked for, the API's request id (for Anthropic's support), the database's error code (SQLSTATE or
   // PostgREST's). Codes only, each its own shape

@@ -58,5 +58,13 @@ ok(sw.top_in === "sentry" && sw.pos === "1200", "the longest script in the Sentr
 const own = frameTags([{ startTime: 0, duration: 2300, scripts: [{ startTime: 0, duration: 2290, sourceURL: "https://staging.fincom.live/review/assets/index-DZTJppTC.js", sourceCharPosition: 1200 }] }]);
 ok(!("top_in" in own), "the app's own file: no top_in (" + JSON.stringify(own) + ")");
 
+console.log("5. (review of 2c14ce5cf, low 1) the script tag and the stack's function name use the filtered invoker");
+const { scriptTag, framesOf } = await import(path.join(HERE, "..", "app", "src", "hangWatch.js"));
+const leak = [{ sourceURL: "https://staging.fincom.live/review/assets/index-DZTJppTC.js", duration: 2100, invoker: "AlphaTraders.onclick", invokerType: "event-listener" }];
+ok(typeof scriptTag === "function" && !/Alpha/.test(scriptTag(leak)) && scriptTag(leak) === "index-DZTJppTC.js:?", "script tag: no page's own element name (" + (scriptTag && scriptTag(leak)) + ")");
+ok(typeof framesOf === "function" && !/Alpha/.test(JSON.stringify(framesOf(leak))), "stack frame function: no page's own element name (" + (framesOf && JSON.stringify(framesOf(leak))) + ")");
+const fine2 = [{ sourceURL: "https://staging.fincom.live/review/assets/index-DZTJppTC.js", duration: 2100, invoker: "DIV.onclick", invokerType: "event-listener" }];
+ok(scriptTag && scriptTag(fine2) === "index-DZTJppTC.js:DIV.onclick", "a browser's code name kept (" + (scriptTag && scriptTag(fine2)) + ")");
+
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);

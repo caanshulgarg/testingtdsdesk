@@ -111,12 +111,13 @@ const file = (u) => String(u || "").split("?")[0].split("#")[0];
 export const timersHeld = ({ frames, seen: s, focused }) => !frames && (!s || !focused);
 const inFrame = () => typeof document === "object" && !!document.activeElement && document.activeElement.tagName === "IFRAME";
 const focusedNow = () => typeof document !== "object" || typeof document.hasFocus !== "function" || document.hasFocus() || inFrame();
+// review of 2c14ce5cf (low 1): with no function name, the invoker as the invoker tag sends it (invokerOf), never the raw one
 // the scripts of the long frames, as stack frames (Sentry maps them back with the build's source maps)
-const framesOf = (scripts) => [].concat(scripts || []).filter((s) => s && s.sourceURL).sort((a, b) => b.duration - a.duration).slice(0, 5).reverse()
-  .map((s) => ({ filename: file(s.sourceURL), function: s.sourceFunctionName || String(s.invoker || "").slice(0, 60) || "?", lineno: 1, colno: Math.max(0, Number(s.sourceCharPosition) || 0), in_app: true }));
+export const framesOf = (scripts) => [].concat(scripts || []).filter((s) => s && s.sourceURL).sort((a, b) => b.duration - a.duration).slice(0, 5).reverse()
+  .map((s) => ({ filename: file(s.sourceURL), function: s.sourceFunctionName || invokerOf(s).slice(0, 60) || "?", lineno: 1, colno: Math.max(0, Number(s.sourceCharPosition) || 0), in_app: true }));
 // "Tally-Ab12.js:clientRow" for the longest script of the frames
-const scriptTag = (scripts) => { const s = [].concat(scripts || []).filter((x) => x && x.sourceURL).sort((a, b) => b.duration - a.duration)[0];
-  return s ? (file(s.sourceURL).split("/").pop() + ":" + (s.sourceFunctionName || String(s.invoker || "").slice(0, 40) || "?")).slice(0, 120) : ""; };
+export const scriptTag = (scripts) => { const s = [].concat(scripts || []).filter((x) => x && x.sourceURL).sort((a, b) => b.duration - a.duration)[0];
+  return s ? (file(s.sourceURL).split("/").pop() + ":" + (s.sourceFunctionName || invokerOf(s).slice(0, 40) || "?")).slice(0, 120) : ""; };
 export function actName(el) {
   const a = el && el.closest && el.closest("button,a,select,input,label,[role=button],[data-tab],[data-act]");
   if (!a) return "";
