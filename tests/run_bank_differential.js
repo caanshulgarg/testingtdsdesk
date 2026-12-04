@@ -68,6 +68,8 @@ function make(seed){
   const R = rng(seed), P = a => a[Math.floor(R() * a.length)];
   const o = {layout: LAYOUTS[seed % LAYOUTS.length], newest: R() < 0.5, head: R() < 0.5, balSigned: R() < 0.4, openPrinted: R() < 0.45, bf1: R() < 0.3, n: R() < 0.1 ? 1 : 2 + Math.floor(R() * 29)};
   o.start = P(["credit", "credit", "credit", "overdrawn", "down", "up"]);
+  // (review 5: a B/F row without its date, the headings "Withdrawal (Dr)" / "Deposit (Cr)", a balance printed once a day)
+  o.bfUndated = R() < 0.4; o.drHead = R() < 0.4; o.daily = R() < 0.2 && !(o.layout === "plain" && o.head);
   // the balance before the first line: in credit, overdrawn, or set to cross zero (down: in credit going below; up: the reverse)
   let bal = o.start === "credit" ? r2(5000 + R() * 400000) : o.start === "overdrawn" ? -r2(5000 + R() * 300000) : o.start === "down" ? r2(1000 + R() * 20000) : -r2(1000 + R() * 20000);
   if (R() < 0.3) bal = r2(bal + 0.37);                    // a statement starting mid-day: the opening any figure
@@ -80,6 +82,7 @@ function make(seed){
     bal = r2(bal + (cr ? amt : -amt));
     lines.push({date: new Date(t0 + Math.floor(i * 0.7) * 864e5).toISOString().slice(0, 10), narr: P(MODES) + "/" + (100000 + seed * 31 + i) + "/" + P(PARTIES), dr: cr ? 0 : amt, cr: cr ? amt : 0, bal});
   }
+  lines.forEach((l, i) => { l.show = !o.daily || i === lines.length - 1 || lines[i + 1].date !== l.date; });
   return {o, open, lines, pages: draw(o, open, lines, R)};
 }
 const D = iso => iso.slice(8, 10) + "-" + iso.slice(5, 7) + "-" + iso.slice(0, 4);
@@ -94,13 +97,14 @@ function draw(o, open, lines, R){
       if (o.openPrinted){ items.push(T("Opening Balance : " + (o.balSigned ? balTxt(open) : inr(open)), 24, y)); y -= 13; } }
     if (o.head){
       y -= 6;
-      const H = o.layout === "wd" ? [["Date", X.date], ["Particulars", X.narr], ["Withdrawal", X.a, 1], ["Deposit", X.b, 1], ["Balance", X.bal, 1]]
-        : o.layout === "dw" ? [["Date", X.date], ["Particulars", X.narr], ["Deposit", X.a, 1], ["Withdrawal", X.b, 1], ["Balance", X.bal, 1]]
+      const W = o.drHead ? "Withdrawal (Dr)" : "Withdrawal", Dp = o.drHead ? "Deposit (Cr)" : "Deposit";
+      const H = o.layout === "wd" ? [["Date", X.date], ["Particulars", X.narr], [W, X.a, 1], [Dp, X.b, 1], ["Balance", X.bal, 1]]
+        : o.layout === "dw" ? [["Date", X.date], ["Particulars", X.narr], [Dp, X.a, 1], [W, X.b, 1], ["Balance", X.bal, 1]]
         : o.layout === "drcr" ? [["Date", X.date], ["Particulars", X.narr], ["Amount", X.b - 30, 1], ["Dr/Cr", X.b - 10], ["Balance", X.bal, 1]]
         : [["Date", X.date], ["Particulars", X.narr], ["Amount", X.b, 1], ["Balance", X.bal, 1]];
       H.forEach(([s, x, r]) => items.push(T(s, x, y, !!r))); y -= 15;
     }
-    if (!p && o.bf1 && !o.newest){ items.push(T(D(L[0].date), X.date, y)); items.push(T("BALANCE B/F", X.narr, y)); items.push(T(balTxt(open), X.bal, y, true)); y -= 12; }
+    if (!p && o.bf1 && !o.newest){ if (!o.bfUndated) items.push(T(D(L[0].date), X.date, y)); items.push(T("BALANCE B/F", X.narr, y)); items.push(T(balTxt(open), X.bal, y, true)); y -= 12; }
     L.slice(p * per, (p + 1) * per).forEach(l => {
       items.push(T(D(l.date), X.date, y)); items.push(T(l.narr, X.narr, y));
       const a = l.dr || l.cr, cr = !!l.cr;
@@ -110,9 +114,9 @@ function draw(o, open, lines, R){
       else if (o.layout === "plus") items.push(T((cr ? "+" : "") + inr(a), X.b, y, true));
       else if (o.layout === "minus") items.push(T((cr ? "" : "-") + inr(a), X.b, y, true));
       else items.push(T(inr(a), X.b, y, true));
-      items.push(T(balTxt(l.bal), X.bal, y, true)); y -= 12;
+      if (l.show) items.push(T(balTxt(l.bal), X.bal, y, true)); y -= 12;
     });
-    if (o.bf1 && o.newest && (p + 1) * per >= L.length){ items.push(T(D(lines[0].date), X.date, y)); items.push(T("BALANCE B/F", X.narr, y)); items.push(T(balTxt(open), X.bal, y, true)); y -= 12; }
+    if (o.bf1 && o.newest && (p + 1) * per >= L.length){ if (!o.bfUndated) items.push(T(D(lines[0].date), X.date, y)); items.push(T("BALANCE B/F", X.narr, y)); items.push(T(balTxt(open), X.bal, y, true)); y -= 12; }
     items.push(T("Page " + (p + 1), 280, 30));
     pages.push({items, page: p + 1});
   }
@@ -136,10 +140,11 @@ function status(T, res){
   const N = +(process.env.N || 240), fams = {}, r1 = [], r2_ = [], r3 = [], apartR1 = []; let apart = 0, lines = 0, tally = {}, btally = {};
   for (let seed = 1; seed <= N; seed++){
     const s = make(seed), o = s.o, T = s.lines;
-    const evidence = ["drcr", "join", "plus", "minus"].includes(o.layout) || (["wd", "dw"].includes(o.layout) && o.head) || o.balSigned;
+    // (a "+" page with no deposit, a minus page with no withdrawal, prints no sign at all)
+    const evidence = ["drcr", "join"].includes(o.layout) || (o.layout === "plus" && T.some(t => t.cr)) || (o.layout === "minus" && T.some(t => t.dr)) || (["wd", "dw"].includes(o.layout) && o.head) || o.balSigned;
     const first = o.openPrinted || o.bf1 ? s.open : T[0].bal;
     const undecidable = !evidence && first < 0;
-    const fam = o.layout + (o.balSigned ? " signed" : " unsigned") + " " + o.start + (o.newest ? " newest" : " oldest") + (o.head ? " headings" : "") + (o.bf1 ? " bf" : "") + (o.openPrinted ? " opening" : "");
+    const fam = o.layout + (o.balSigned ? " signed" : " unsigned") + " " + o.start + (o.newest ? " newest" : " oldest") + (o.head ? " headings" : "") + (o.bf1 ? (o.bfUndated ? " bf-undated" : " bf") : "") + (o.openPrinted ? " opening" : "") + (o.drHead && o.head && ["wd", "dw"].includes(o.layout) ? " (Dr)(Cr)" : "") + (o.daily ? " daily" : "");
     fams[fam] = 1; lines += T.length;
     const nw = await readNew(s.pages), sn = status(T, nw), bs = readBase ? await readBase(s.pages) : null, sb = bs ? status(T, bs) : null;
     if (!undecidable){ sn.forEach(x => tally[x] = (tally[x] || 0) + 1); if (sb) sb.forEach(x => btally[x] = (btally[x] || 0) + 1); }

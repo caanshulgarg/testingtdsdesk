@@ -35,7 +35,7 @@ function checkBalances(rows, meta){
     for (let i = 0; i < rows.length; i++){
       const r = rows[i], v = has(r.balance) ? sg * r.balance : null;
       if (has(v) && has(p)){ if (!fits(p, r, v)){ if (i || !fits(-p, r, v)) return null; o = -p; } n++; }
-      p = v;
+      p = has(v) ? v : r.noBal && has(p) ? r2(p - r.debit + r.credit) : null;
     }
     return {o, n};
   };
@@ -44,8 +44,11 @@ function checkBalances(rows, meta){
   // an opening or closing printed with Cr is in credit (statementMeta: crPrinted): a reader that took Deposit for
   // Withdrawal fits as an overdraft as well, so it is never read as one (re-review of the bank audit)
   const sure = rows.some(r => has(r.balance)) && rows.every(r => !has(r.balance) || r.dirSure) && !meta.crPrinted;
+  // (or every side its Withdrawal or Deposit column gives, under the columns' headings, and no balance printed with a sign:
+  // the balances fit as an overdraft and not as printed, every line of it: review 5)
+  const colSure = !sure && rows.some(r => has(r.balance)) && rows.every(r => !has(r.balance) || ((r.dirSure || r.colSide) && r.balance >= 0)) && !meta.crPrinted && !(meta.opening < 0);
   let odMaybe = 0;
-  if (sure && !chain(1) && (od = chain(-1)) && od.n >= 2){
+  if ((sure || colSure) && !chain(1) && (od = chain(-1)) && od.n >= (sure ? (has(meta.opening) ? 1 : 2) : Math.max(2, Math.ceil(rows.filter(r => has(r.balance)).length * 0.8)))){
     rows.forEach(r => { if (has(r.balance)) r.balance = -r.balance; });
     if (has(meta.opening)) meta.opening = od.o;
     const lb = rows.filter(r => has(r.balance)).pop();
@@ -88,6 +91,10 @@ function checkBalances(rows, meta){
     if (!has(prev)){ if (after) hold(r); else { r.balOk = true; known++; } continue; }
     known++;
     if (fits(prev, r, r.balance)){ r.balOk = true; delete r.amtOk; continue; }
+    // the first line after an opening printed without a sign (no Dr, Cr or minus) that its balance as printed follows from
+    // only as overdrawn: whether the opening or every balance after it is the overdraft nothing tells: held with that
+    // question (sideAsk), never turned round nor taken either way (review 5: an opening read now refused the file)
+    if (!i && has(meta.opening) && prev === meta.opening && meta.opening > 0 && !meta.crPrinted && !od && !r.dirSure && (fits(-prev, r, r.balance) || fits(prev, r, -r.balance))){ r.sideAsk = r.unsure = true; hold(r); continue; }
     if (after || r.amtOk){ hold(r); continue; }
     // (never a line already in Tally: it is held, never changed silently)
     if (!r.dirSure && r.state !== "sent" && r.state !== "intally" && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; delete r.amtOk; continue; }
@@ -101,6 +108,12 @@ function checkBalances(rows, meta){
     if (r.cell && r.dirSure && !fits(prev, {debit: r.credit, credit: r.debit}, r.balance) && Math.abs(r.balance - prev) > 0.011 && !(i && (r.date < rows[i - 1].date || rows[i - 1].balOk === false || rows[i - 1].amtOk || !rows[i - 1].cell))
       && !(seen = seen || new Set(rows.slice(0, i).map(same))).has(same(r))){ r.balOk = null; r.gap = true; gaps++; seen.add(same(r)); continue; }
     hold(r);
+  }
+  // lines printed without their balance (noBal) before a line held or turned round: their sides were worked out to reach that
+  // line's balance, so they are no surer than it: held with it (review 5: only the line carrying the day's balance was held)
+  for (let i = rows.length - 1; i > 0; i--){
+    if (rows[i].balOk !== false && !rows[i].fixedDir) continue;
+    for (let j = i - 1; j >= 0 && rows[j].noBal && !has(rows[j].balance); j--) if (rows[j].balOk !== false && (rows[j].debit || rows[j].credit)) hold(rows[j]);
   }
   // the opening and closing the statement prints, kept as printed (printedOpening/Closing: the statement keeps them).
   // Every line follows its balance (none held, let through or a gap): the opening and closing are the lines' own (the

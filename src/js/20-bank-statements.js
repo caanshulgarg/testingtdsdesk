@@ -332,8 +332,11 @@ function statementMeta(lines){
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";
   const D = "(\\d{1,2}[\\s\\/.\\-][A-Za-z0-9]{2,9}[\\s\\/.\\-]\\d{2,4}|\\S+)", per = txt.match(new RegExp("(?:from|period)(?:\\s*date)?\\s*[:\\-]?\\s*" + D + "\\s*(?:to|-)(?:\\s*date)?\\s*[:\\-]?\\s*" + D, "i"));
   if (per){ meta.from = bankDate(per[1]); meta.to = bankDate(per[2]); }
-  const ob = txt.match(/(?:opening\s*bal(?:ance)?|bal(?:ance)?\s*(?:brought|b\/)\s*f(?:or)?w?(?:ar)?d?|b\/f\s*bal(?:ance)?)[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/i);
-  if (ob) meta.opening = bankAmount(ob[1] + (ob[2] || ""));
+  const OB = "(?:opening\\s*bal(?:ance)?|bal(?:ance)?\\s*(?:brought|b\\/)\\s*f(?:or)?w?(?:ar)?d?|b\\/f\\s*bal(?:ance)?)";
+  // (printed without paise too, "Opening Balance : 2,22,163": only right after its label, never a date's day or a number
+  // further on: review 5)
+  const ob = txt.match(new RegExp(OB + "[^0-9\\-]{0,20}(-?[\\d,]+\\.\\d{2})\\s*(dr|cr)?", "i")) || txt.match(new RegExp(OB + "\\s*[:=]?\\s*(?:rs\\.?|inr|\u20b9)?\\s*(-?\\d{1,3}(?:,\\d{2,3})+|-?\\d{1,9})(?![\\d\\/.:,\\-])\\s*(dr|cr)?", "i"));
+  if (ob){ meta.opening = bankAmount(ob[1] + (ob[2] || "")); if (!/\./.test(ob[1])) meta.openBare = true; }
   // the closing: "Closing Balance", never a "Previous Closing Balance"; every closing-like figure printed is kept too
   // (ledger, clear, available, effective balance: a bank may print its available balance as the closing; review 2)
   let cb = null; txt.replace(/(previous\s*)?closing\s*balance[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/gi, (m0, prev, v, dc) => { if (!prev && !cb) cb = [m0, v, dc]; return m0; });
@@ -370,7 +373,7 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
       const a = bankAmount(g("amount")), t = cellText(g("drcr")).toUpperCase();
       if (a !== null){
         // a printed sign states the direction: a minus a withdrawal, a plus a deposit
-        dirSure = plusPage || a < 0 || /^\+/.test(cellText(g("amount"))) || /^[DC]|DR|CR|DEBIT|CREDIT|WITHDRAW|DEPOSIT/.test(t);
+        dirSure = plusPage || a < 0 || /^\+/.test(cellText(g("amount"))) || /(cr|dr)\.?\s*$/i.test(cellText(g("amount"))) || /^[DC]|DR|CR|DEBIT|CREDIT|WITHDRAW|DEPOSIT/.test(t);
         if (/^D|DR|DEBIT|WITHDRAW/.test(t) || (a < 0 && !/CR/.test(t)) || (plusPage && !/^\+/.test(cellText(g("amount"))) && !/^C|CR|CREDIT|DEPOSIT/.test(t))){ debit = Math.abs(a); credit = null; }
         else { credit = Math.abs(a); debit = null; }
       }
@@ -378,6 +381,8 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     const balRaw = g("balance");
     let balance = bankAmount(balRaw);
     const narr = cellText(g("narr")), ref = cellText(g("ref"));
+    // a "BALANCE B/F" (opening, brought forward) row, dated or not, no amount: its figure kept where it stands (bfOpen, below)
+    if (!debit && !credit && balance !== null && /brought\s*f|\bb\s*\/\s*f\b|opening\s*bal/i.test(rowText ? rowText(raw) : narr)) (out.bfs = out.bfs || []).push({at: out.length, v: balance});
     if (!date){
       const hasMoney = (debit || credit || balance !== null);
       const whole = rowText ? rowText(raw) : narr;
@@ -392,13 +397,33 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     lastWasTxn = true;
     // dirSure: the file states the direction (checkBalances never turns such a line round)
     // sideAsk: a plain amount in one column, its side a guess (held when nothing before it can check it)
-    const guessed = cols.amount !== undefined && !dirSure && !signPage && bankAmount(g("amount")) !== null && !/(cr|dr)\.?\s*$/i.test(cellText(g("amount")));
+    // (nor on a page with a few withdrawals printed with a minus and no "+": its plain amount a deposit, as read: review 5)
+    const guessed = cols.amount !== undefined && !dirSure && !signPage && !(nMin && !nPlus) && bankAmount(g("amount")) !== null && !/(cr|dr)\.?\s*$/i.test(cellText(g("amount")));
     out.push(Object.assign({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure},
-      guessed ? {sideAsk: true} : {}));
+      guessed ? {sideAsk: true} : {},
+      // (a side its Withdrawal or Deposit column gives, placed by the words' position: colSide, checkBalances)
+      !dirSure && cols.debit !== undefined && cols.credit !== undefined && cols.amount === undefined ? {colSide: true} : {}));
     if (opts && opts.mark) opts.mark(out[out.length - 1], raw, cut);
     cut = false;
   }
   if (nPlus) out.plus = nPlus;
+  // the balance before the first line by date: a "BALANCE B/F" row before it (printed newest first: after it), as the line
+  // reader keeps one (review 5: the first line of a statement read by its headings was asked its side though the B/F row
+  // printed the balance before it)
+  const nf = out.length > 1 && out[0].date > out[out.length - 1].date, bf = (out.bfs || []).find(x => nf ? x.at === out.length : x.at === 0 || (out.length === 1 && x.at === 1));
+  if (bf) out.bfOpen = bf.v;
+  // The balance before the first line by date (opts.meta: the statement's): the opening printed, else a "BALANCE B/F" row's.
+  // None: the first line, its side a guess (sideAsk), is held with that question (checkBalances). One the base did not read
+  // (a B/F row, an opening without paise: openBare) that its side, as guessed or by its column, does not reach while the
+  // other side would, nothing on the page signed: held with that question too, never turned round to fit a figure that may
+  // be an overdraft printed without its sign (review 5)
+  const meta = opts && opts.meta;
+  if (meta && out.length){
+    if (meta.opening == null && bf){ meta.opening = bf.v; meta.openBare = true; }
+    const f = nf ? out[out.length - 1] : out[0], o = meta.opening, ok = (a, b) => f.balance != null && Math.abs(r2(o + a - b) - f.balance) <= 0.011;
+    if (o == null){ if (f.sideAsk) f.unsure = true; }
+    else if (meta.openBare && !f.dirSure && o >= 0 && !meta.crPrinted && out.every(r => !(r.balance < 0)) && !ok(f.credit, f.debit) && ok(f.debit, f.credit) && !(f.balance >= 0 && Math.abs(r2(-o + f.credit - f.debit) - f.balance) <= 0.011)){ f.sideAsk = true; f.unsure = true; }
+  }
   return out;
 }
 /* ---------- Excel / CSV ---------- */
@@ -445,9 +470,8 @@ async function parseSheetStatement(file){
     grid.slice(h.at + 1).forEach(r => { if (bankDate((r || [])[c.date])) n[last(r)] = (n[last(r)] || 0) + 1; });
     const usual = +Object.keys(n).sort((x, y) => n[y] - n[x])[0];
     const mark = (r, raw, cut) => { if (own && !cut && last(raw) === usual && !raw.slice(wide).some(x => cellText(x)) && (c.valueDate === undefined || c.valueDate === c.date || !cellText(raw[c.valueDate]) || bankDate(raw[c.valueDate]))) r.cell = true; };
-    const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c2) => r[c2], r => r.map(cellText).filter(Boolean).join(" "), {mark});
+    const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c2) => r[c2], r => r.map(cellText).filter(Boolean).join(" "), {mark, meta});
     // (the first line, its side a guess and no opening printed: held with that question, checkBalances: sideAsk, review 4)
-    if (rows.length && meta.opening == null){ const f = rows[0].date > rows[rows.length - 1].date ? rows[rows.length - 1] : rows[0]; if (f.sideAsk) f.unsure = true; }
     return {meta, rows, source: "sheet"};
   }
   throw {code: "bank_no_header"};
@@ -604,8 +628,16 @@ async function parsePdfStatement(file){
     // centred cells (text above the date) or top-aligned cells (text runs down from the date)
     const centred = anchors.length && tokens.some(t => (t.k === "narr" || t.k === "ref") && t.y > anchors[0].y + 2 && anchors.length > 1 && t.y < anchors[0].y + (anchors[0].y - anchors[1].y) / 2);
     const rows = anchors.map(a => ({y: a.y, page: p, parts: {}}));
+    // an undated "BALANCE B/F" above the first line of the first page: a row of its own (its figure is the balance before
+    // that line: rowsFromCells bfOpen), never dropped with the words above the lines (review 5)
+    // (and one below the last line, printed newest first: after that line, never run into it)
+    const BF = /brought\s*f|\bb\s*\/\s*f\b|opening\s*bal/i, own = (list, after) => { if (!list.some(t => t.k === "balance") || !BF.test(list.map(t => t.s).join(" "))) return; const b = {y: Math.max(...list.map(t => t.y)), page: p, parts: {}, maxW}; list.forEach(t => { t.pre = true; (b.parts[t.k] = b.parts[t.k] || []).push(t); }); if (after) post = b; else allRows.push(b); };
+    let post = null;
+    if (!lastRow && anchors.length) own(tokens.filter(t => t.y > anchors[0].y + 2 && t.y < anchors[0].y + 40));
+    if (anchors.length && !centred){ const z = anchors[anchors.length - 1].y, below = tokens.filter(t => t.y < z - 2); const i = below.findIndex(t => BF.test(t.s)); if (i >= 0) own(below.filter(t => Math.abs(t.y - below[i].y) <= 2), true); }
     tokens.forEach(t => {
       let r = null;
+      if (t.pre) return;
       if (!rows.length){ if (lastRow && !centred) r = lastRow; }
       else if (centred){
         let bi = -1, bd = 1e9;
@@ -621,6 +653,7 @@ async function parsePdfStatement(file){
       if (r) (r.parts[t.k] = r.parts[t.k] || []).push(t);
     });
     rows.forEach(r => { r.maxW = maxW; allRows.push(r); });
+    if (post) allRows.push(post);
     if (rows.length) lastRow = rows[rows.length - 1];
   }
   if (textChars < 50) throw {code: "bank_scanned"};
@@ -638,8 +671,7 @@ async function parsePdfStatement(file){
   const colIdx = {};
   cols.forEach(c => { if (c.k) colIdx[c.k] = c.k; });
   const meta = statementMeta(metaLines);
-  const rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true});
-  if (rows.length && meta.opening == null){ const f = rows[0].date > rows[rows.length - 1].date ? rows[rows.length - 1] : rows[0]; if (f.sideAsk) f.unsure = true; }          // (sideAsk, as above)
+  const rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true, meta});
   return {meta, rows, source: "pdf"};
 }
 /* ---------- reading any statement: headings first, then a heading-free reader, then OCR ---------- */
@@ -731,8 +763,12 @@ function parseByHeadings(pages){
     joinWrappedDates(tokens);          // "01-Sep-" above "2026" (some ICICI statements) is one date
     const anchors = tokens.filter(t => t.k === "date" && bankDate(t.s)).sort((a, b) => b.y - a.y);
     const rows = anchors.map(a => ({y: a.y, page: pageNo, parts: {}}));
+    // (an undated "BALANCE B/F" above the first line: a row of its own, as parsePdfStatement)
+    const pre = !lastRow && anchors.length ? tokens.filter(t => t.y > anchors[0].y + t.h * 0.6 && t.y < anchors[0].y + 40) : [];
+    if (pre.some(t => t.k === "balance") && /brought\s*f|\bb\s*\/\s*f\b|opening\s*bal/i.test(pre.map(t => t.s).join(" "))){ const b = {y: Math.max(...pre.map(t => t.y)), page: pageNo, parts: {}}; pre.forEach(t => { t.pre = true; (b.parts[t.k] = b.parts[t.k] || []).push(t); }); allRows.push(b); }
     tokens.forEach(t => {
       let r = null;
+      if (t.pre) return;
       for (const x of rows){ if (x.y >= t.y - t.h * 0.6) r = x; else break; }
       if (!r && !rows.length) r = lastRow;
       if (r) (r.parts[t.k] = r.parts[t.k] || []).push(t);
@@ -750,8 +786,7 @@ function parseByHeadings(pages){
     r.text = Object.values(r.cells).join(" ");
   });
   const colIdx = {}; cols.forEach(c => { if (c.k) colIdx[c.k] = c.k; });
-  const rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true}), meta = statementMeta(metaLines);
-  if (rows.length && meta.opening == null){ const f = rows[0].date > rows[rows.length - 1].date ? rows[rows.length - 1] : rows[0]; if (f.sideAsk) f.unsure = true; }          // (sideAsk, as above)
+  const meta = statementMeta(metaLines), rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true, meta});
   return {rows, meta};
 }
 // OCR gives single words: join words on one line that sit close together into phrases
@@ -775,18 +810,24 @@ function joinOcrWords(items){
   });
   return out;
 }
-function scoreParse(p){
+function scoreParse(p, k){
   if (!p || !p.rows || !p.rows.length) return -1;
   const rows = p.rows.map(r => Object.assign({}, r));
   const meta = Object.assign({}, p.meta);
   const chk = checkBalances(rows, meta);
-  // (a line held only to ask its side, nothing on the page stating it: no misreading; sideAsk, review 4)
-  return rows.length - (chk.bad - rows.filter(r => r.balOk === false && r.sideAsk && r.unsure).length) * 3;
+  // (a line held only to ask its side, nothing on the page stating it: no misreading; sideAsk, review 4. Nor a line printed
+  // without its balance held with the line whose balance it leads to: a statement the base read was refused, review 5)
+  return rows.length - (chk.bad - rows.filter(r => r.balOk === false && ((r.sideAsk && r.unsure) || (r.noBal && (r.balance === null || r.balance === undefined)))).length) * (k || 3);
 }
 // two readings of a statement that prints amounts with a "+" (rows.plus), or whose sides the line reader took from the
 // Withdrawal and Deposit headings (rows.hd), or whose unsigned balance reads two ways (rows.amb: held), that score alike: the one that turned fewer lines round to fit their balance
 // read more sides right (the headings reader took a "+" statement's plain amounts for deposits: review 3; turned an
 // overdraft's every line round: review 4); else, or alike again, the one kept first, as before
 function turnedOf(p){ return p && p.rows ? checkBalances(p.rows.map(r => Object.assign({}, r)), Object.assign({}, p.meta)).fixed : 0; }
-function readsBetter(p, q){ return !!(p.rows.plus || q.rows.plus || p.rows.hd || q.rows.hd || p.rows.amb || q.rows.amb) && turnedOf(p) < turnedOf(q); }
+// (a reading whose every line is held because its unsigned balance reads two ways (rows.amb) against one that reads them all
+// with none held: the one that reads them, as the base did; against one that asks only its first line's side for an opening
+// printed without a sign: the one that asks them all, its other lines reading two ways as well)
+function readsBetter(p, q){
+  if (!!p.rows.amb !== !!q.rows.amb){ const o = p.rows.amb ? q : p, c = o.rows.map(r => Object.assign({}, r)); checkBalances(c, Object.assign({}, o.meta)); if (!c.some(r => r.balOk === false)) return !p.rows.amb; if (c.some(r => r.balOk === false && r.sideAsk && r.unsure)) return !!p.rows.amb; }
+  return !!(p.rows.plus || q.rows.plus || p.rows.hd || q.rows.hd || p.rows.amb || q.rows.amb) && turnedOf(p) < turnedOf(q); }
 // Try every reader and keep the one whose rows agree best with the running balance

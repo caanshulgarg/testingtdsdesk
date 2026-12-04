@@ -41,8 +41,10 @@ async function readStatement(file, progress, force, opts){
   file.cut = null;
   const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null; return best.p; };
   const note = (method, p, err) => diag.tried.push({method, rows: p && p.rows ? p.rows.length : 0, score: scoreParse(p), error: err ? bankErr(err) : ""});
-  let best = null;
-  const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score || (sc === best.score && readsBetter(p, best.p)))) best = {p, score: sc, method}; };
+  let best = null, held = null;
+  // (no reading a third of whose lines or fewer are held: the one with fewest held, its lines held, when more than half of
+  // them follow the balance, never refused whole: review 5, a statement the base read was refused)
+  const consider = (method, p) => { const sc = scoreParse(p), s1 = sc > 0 ? 0 : scoreParse(p, 2); note(method, p); if (sc > 0 && (!best || sc > best.score || (sc === best.score && readsBetter(p, best.p)))) best = {p, score: sc, method}; if (s1 > 0 && (!held || s1 > held.score)) held = {p, score: s1, method}; };
   if (force === "claude"){
     // (every reading of Claude's adds up, or is not taken: bankClaudeOk, src/js/96-bank-overlap.js)
     // (pages charged and nothing kept: said with the count, bankClaudeWords)
@@ -93,6 +95,7 @@ async function readStatement(file, progress, force, opts){
   // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
   // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
   if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
+  if (!best) best = held;
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }
