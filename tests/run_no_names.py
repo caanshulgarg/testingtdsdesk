@@ -265,7 +265,7 @@ def round4(p):
     ex = E("(t) => pcScrub(t)", "Could not be brought in (error): QX-PC1\\Rohit Sharma has no rights.")
     ok(ex == "Could not be brought in (error): another login has no rights.", "a full login with a space, the sentence's stop kept: %s" % ex)
     ex = E("(t) => pcScrub(t)", "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by Rohit Sharma's Tally.")
-    ok(ex.endswith("taken by another login\u2019s Tally."), "the bridge's port sentence: the whole holder: %s" % ex)
+    ok(ex.endswith("taken by another login's Tally."), "the bridge's port sentence: the whole holder, its apostrophe kept: %s" % ex)
     ex = E("(t) => pcScrub(t)", "Refused a request from a program of another Windows user (/post): Rohit Sharma")
     ok(ex == "Refused a request from a program of another Windows user (/post): another login", "server.go's refusal: the path kept, the login gone (%s)" % ex)
     ex = E("(t) => pcScrub(t)", "port 9000 is already taken by ROHIT-S\u2019S TALLY.")

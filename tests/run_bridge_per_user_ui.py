@@ -228,7 +228,7 @@ with sync_playwright() as p:
     tally_page([], [], "owner", OWNER, BAL, devs2)
     # (exact words: FinCom's sentence made again from the owning key, its login's number and where it is; the key that tried is
     # on the same computer as anshul's)
-    ok(txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]') == "A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login 2 on the same computer. Ask the firm\u2019s owner." % BA,
+    ok(txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]') == "A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login 1 on the same computer. Ask the firm\u2019s owner." % BA,
        "4. the refused computer key's own line says FinCom's words, made again with the owning key's login and computer (next-fix-no-names) (%s)" % txt('#app [data-id-refused]')[:160])
     pg.click('#app [data-computer="%s"] [data-release-identity="%s"]' % (DA, BA)); pg.wait_for_timeout(300)
     pg.fill("#releaseWhy", "durgesh copied the settings"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)

@@ -9,7 +9,6 @@ import { ClearBtn } from "../parts/Bell.jsx";
 import NeedAction from "../parts/NeedAction.jsx";
 import PcLabel from "../parts/PcLabel.jsx";
 import HeldBlock, { foldHeld } from "../parts/HeldBlock.jsx";
-import PcText from "../parts/PcText.jsx";
 
 const FILTERS = [["all", "All"], ["waiting", "Waiting"], ["held", "Held"], ["mismatch", "Mismatch"], ["today", "Today"]];
 // round 20 (d.4): "queued": the cloud queued the line (over 50 at once); its drain fills the state later
@@ -44,7 +43,7 @@ function SyncFlow({ flow: all, canApply, busy }) {
       <b>Needs you</b>
       {blocks.map((b) => <HeldBlock key={b.key} b={b} canApply={canApply} />)}
       {needs.map(({ g, clr }) => <div key={g.key} data-needs-group={g.key} style={{ margin: "6px 0 0" }}>
-        <span data-needs-text=""><PcText text={g.text} /></span>{" "}
+        <span data-needs-text="">{g.text}</span>{" "}
         <NeedAction g={g} canApply={canApply} busy={busy} />
         {" "}<ClearBtn x={clr} />
         {g.lines.length > 0 && <details style={{ margin: "2px 0 0" }}><summary className="note" style={{ cursor: "pointer" }}>Which entries</summary>
