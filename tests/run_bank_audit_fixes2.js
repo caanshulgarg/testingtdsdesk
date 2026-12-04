@@ -131,7 +131,7 @@ async function main(){
 
   console.log("5. an overdraft reading, and a printed Cr");
   {
-    const {x} = load(["MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_NAMES", "statementMeta", "checkBalances"]);
+    const {x} = load(["MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "checkBalances"]);
     const m = x.statementMeta(["SAVINGS ACCOUNT", "Opening Balance 10,000.00 Cr", "Closing Balance 11,500.00 Cr"]);
     ok(m.opening === 10000 && m.crPrinted === true, "an opening printed with Cr is kept as said (" + JSON.stringify(m) + ")");
     // a savings statement whose reader took Deposit for Withdrawal: every line fits as an overdraft too

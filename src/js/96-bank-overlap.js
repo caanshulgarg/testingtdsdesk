@@ -164,9 +164,10 @@ const BankOverlap = (() => {
   // a statement's dates and figures again from its lines in the books (not those held or kept aside)
   function refigure(st, all){
     const rows = all.filter(r => !bankAside(r)), f = figures(rows, null, null);
-    Object.assign(st, {n: rows.length, totDr: f.totDr, totCr: f.totCr});
+    st.n = rows.length;
     if (rows.length){ st.from = f.from; st.to = f.to; if (f.opening !== undefined) st.opening = f.opening; if (f.closing !== undefined) st.closing = f.closing; }
-    st.summaryOk = st.opening !== undefined && st.closing !== undefined ? Math.abs(r2(st.opening - st.totDr + st.totCr) - st.closing) <= 0.011 : null;
+    // the totals and the check from the lines, a set-aside line between two of its own counted (stmtRefigure, src/js/22-bank-guards.js)
+    stmtRefigure(st, all);
     delete st.held; delete st.repeats;
   }
   // an Undo from before would put a line back without its mark: it is cleared
@@ -295,7 +296,8 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
 function bankClaudeOk(p){
   if (!p || !p.rows || !p.rows.length) return false;
   const meta = Object.assign({}, p.meta), printed = meta.opening != null && meta.closing != null, chk = checkBalances(p.rows.map(r => Object.assign({}, r)), meta);
-  return p.rows.length - chk.bad * 3 > 0 && !(printed && !p.cut && chk.summaryOk === false);
+  // (an opening or closing Claude saw printed that the lines do not reach: checkBalances keeps it as printedOpening/Closing)
+  return p.rows.length - chk.bad * 3 > 0 && !(printed && !p.cut && (chk.summaryOk === false || meta.printedOpening !== undefined || meta.printedClosing !== undefined));
 }
 // a page of a statement: dated lines, (nearly) every one with its running balance; an account number is not enough
 function bankClaudeLooks(rows){ return rows.length > 0 && rows.filter(r => r.balance != null).length >= Math.ceil(rows.length * 0.8); }

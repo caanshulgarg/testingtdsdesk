@@ -174,15 +174,24 @@ export function FixBanner() {
   if (!b || !st) return null;
   const bad = breakRows().filter((r) => r.state !== "ignored");
   const okN = b.rows.filter((r) => r.amtOk && r.state !== "ignored" && typeof bankAmtOkValid === "function" && bankAmtOkValid(r)).length;
-  const sum = st.summaryOk === false ? "The statement’s opening and closing do not agree with its lines." : "";
+  // (05-Dec-2026) the opening and closing are said only with lines held: a statement whose every line follows its balance
+  // has nothing to say about them. Each banner can be closed for the statement as it is (bankHidden, src/js/22-bank-guards.js)
+  const sum = bad.length && st.summaryOk === false ? "The statement’s opening and closing do not agree with its lines." : "";
   const okWords = okN ? okN + (okN === 1 ? " entry was" : " entries were") + " checked by a person against the bank’s statement and " + (okN === 1 ? "does" : "do") + " not follow the running balance." : "";
+  if (bankHidden(st)) return null;
+  const hide = <button className="linkbtn" data-bank-hide="" onClick={() => bankAct("bankHideBanner")}>OK, hide</button>;
   if (bad.length){
-    const pages = pagesToFix(bad);
-    return <div className="bk-alert bad" data-bank-held=""><b>{bad.length + (bad.length === 1 ? " entry does" : " entries do") + " not follow the running balance \u2014 " + (bad.length === 1 ? "it is" : "they are") + " held until checked."}</b>{" " + (pages.length ? "Something printed on page" + (pages.length === 1 ? " " : "s ") + pages.join(", ") + " was missed or misread. " : "") + [okWords, sum].filter(Boolean).join(" ")}
-      <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}><span className="note">Read those pages again:</span><Btn act="fixFree">Free</Btn><Btn act="fixGoogle" disabled={!googleReady()}>Google OCR</Btn><Btn act="fixClaude" className="btn small primary" disabled={!claudeReady()}>Claude</Btn></div></div>;
+    const pages = pagesToFix(bad), pw = pages.length ? (pages.length === 1 ? "page " : "pages ") + pages.join(", ") : "the pages";
+    return <div className="bk-alert bad" data-bank-held=""><b>{bad.length + (bad.length === 1 ? " line doesn’t" : " lines don’t") + " match the bank’s running balance, so FinCom won’t post " + (bad.length === 1 ? "it" : "them") + " yet."}</b>
+      {" Press the button; if any still don’t match, open the line and press Amount checked after comparing it with the bank statement. " + [okWords, sum].filter(Boolean).join(" ")}
+      <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <Btn act="fixBest" className="btn small primary" data-fix-best="" disabled={!!b.busy}>{b.busy && /again|page/i.test(b.busy) ? b.busy : "Read " + pw + " again"}</Btn>
+        <details className="bk-more" data-fix-more=""><summary className="note">More</summary><span className="row" style={{ gap: 8, marginTop: 6 }}><Btn act="fixFree">Free</Btn><Btn act="fixGoogle" disabled={!googleReady()}>Google OCR</Btn><Btn act="fixClaude" disabled={!claudeReady()}>Claude</Btn></span></details>
+        {hide}
+      </div></div>;
   }
-  if (okN || sum) return <div className="bk-alert" data-bank-checked-banner=""><b>{[okWords, sum].filter(Boolean).join(" ")}</b></div>;
-  if (st.gapRows) return <div className="note" data-bank-gaps="">This file holds only some of the bank’s lines; each is read from its own columns.</div>;
+  if (okN) return <div className="note" data-bank-checked-banner="">{okWords} {hide}</div>;
+  if (st.gapRows) return <div className="note" data-bank-gaps="">This file holds only some of the bank’s lines; each is read from its own columns. {hide}</div>;
   return null;
 }
 

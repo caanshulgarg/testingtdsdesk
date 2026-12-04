@@ -108,6 +108,8 @@ async function openStatement(sid, quiet){
   b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
   const st0 = b.stmts.find(s => s.id === sid);
   if (st0 && st0.n > b.rows.length && await bankHeal(b.cid, b.stmts, null, 1)) b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
+  // its figures again from its lines when none is held (a repair before 05-Dec-2026 kept the totals from before it): once, saved
+  if (st0 && b.rows.length && !b.rows.some(r => r.balOk === false) && typeof stmtRefigure === "function" && stmtRefigure(st0, b.rows)) saveBank({stmts: true});
   // rows still undecided pick up whatever was learnt since this statement was last open
   if (b.rows.some(r => r.state === "attention" || (r.state === "suggested" && r.source !== "history"))) suggestAll(b.rows, true); b.limit = 100; b.pendingRule = null; b.sel.clear(); b.sticky.clear(); b.undo = null;
   const n = b.rows.filter(r => r.state === "attention").length;
@@ -286,8 +288,21 @@ function findHeader(grid){
 const BANK_NAMES = [["HDFC","HDFC Bank"],["ICIC","ICICI Bank"],["SBIN","State Bank of India"],["UTIB","Axis Bank"],["KKBK","Kotak Mahindra Bank"],["PUNB","Punjab National Bank"],
   ["BARB","Bank of Baroda"],["YESB","Yes Bank"],["IDFB","IDFC First Bank"],["INDB","IndusInd Bank"],["CNRB","Canara Bank"],["UBIN","Union Bank of India"],["BKID","Bank of India"],
   ["CBIN","Central Bank of India"],["IDIB","Indian Bank"],["UCBA","UCO Bank"],["FDRL","Federal Bank"],["RATN","RBL Bank"],["AUBL","AU Small Finance Bank"],["IOBA","Indian Overseas Bank"],["MAHB","Bank of Maharashtra"],["PSIB","Punjab & Sind Bank"]];
+// the bank a text names ("ICICI 14921.pdf", a ledger "SBI CC A/c", a statement's heading): the name written earliest,
+// the longest at one place ("Central Bank of India", never "Bank of India"); "" when none
+const BANK_SHORT = {SBIN: "SBI", PUNB: "PNB", BARB: "BOB|Baroda", ICIC: "ICICI", HDFC: "HDFC", UTIB: "Axis", KKBK: "Kotak", IDFB: "IDFC", INDB: "IndusInd", CNRB: "Canara", FDRL: "Federal", RATN: "RBL", AUBL: "AU\\s*Small", IOBA: "IOB", UCBA: "UCO"};
+function bankNameOf(t){
+  const s = String(t || "");
+  let best = null;
+  BANK_NAMES.forEach(b => { const m = s.match(new RegExp("(?:^|[^A-Za-z])(" + b[1].replace(/ /g, "\\s*") + (BANK_SHORT[b[0]] ? "|" + BANK_SHORT[b[0]] : "") + ")(?![A-Za-z])", "i"));
+    if (m){ const at = m.index + m[0].length - m[1].length; if (!best || at < best.at || (at === best.at && m[1].length > best.len)) best = {at, len: m[1].length, name: b[1]}; } });
+  return best ? best.name : "";
+}
 function statementMeta(lines){
   const txt = lines.join("\n");
+  // the bank and its IFSC from the statement's own heading and account block, never from a line that reads as a
+  // transaction's narration (a party's bank and IFSC: 05-Dec-2026, an ICICI statement named State Bank of India)
+  const head = lines.filter(l => !/\b(UPI|NEFT|RTGS|IMPS|NACH|ECS|MMT|CHQ|CLG|TRF|INFT|BIL|ACH)\b|[\/\-][A-Z]{4}0[A-Z0-9]{6}\b|\b[A-Z]{4}0[A-Z0-9]{6}[\/\-]/i.test(l)).join("\n");
   const meta = {};
   const ac = txt.match(/(?:a\/?c|account)\s*(?:no|number|num)?\.?\s*[:\-]?\s*([0-9Xx*]{6,20})/i);
   if (ac) meta.acct = ac[1].toUpperCase();
@@ -296,7 +311,7 @@ function statementMeta(lines){
   if (icici) meta.acct = icici[1];
   // the IFSC: labelled ("IFSC", "IFS Code"), or one of the bank the statement names: never just any IFSC-shaped word, which
   // may be a party's in a narration (audit of 22-Nov-2026: SBI read as Axis Bank, a new account each statement)
-  const byName = BANK_NAMES.find(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").test(txt)), U = txt.toUpperCase();
+  const byName0 = bankNameOf(head), byName = byName0 && BANK_NAMES.find(b => b[1] === byName0), U = head.toUpperCase();
   const ifsc = U.match(/IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
   if (ifsc && !(icici && ifsc[1].slice(0, 4) !== "ICIC")) meta.ifsc = ifsc[1];
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));

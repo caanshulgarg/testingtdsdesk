@@ -37,7 +37,8 @@ import arc from "@/registry/components/sortable-data-table/sortable-data-table.m
 const ColFilterPop = lazy(() => import("./ColFilterPop.jsx"));
 
 const RANK = { pick: 0, row: 0, date: 1, number: 2, party: 3, amount: 4, status: 5, act: 7 };
-const rank = (c) => (c.role in RANK ? RANK[c.role] : 6);
+// (a list whose rows are named by a party and a period, as the bank's statements: `rank` puts them first, 05-Dec-2026)
+const rank = (c) => (c.rank != null ? c.rank : c.role in RANK ? RANK[c.role] : 6);
 export const LIST_ORDER = ["date", "number", "party", "amount", "status"];
 
 // the columns in the one order; within a role (two amounts) as given

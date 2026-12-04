@@ -58,8 +58,8 @@ function StmtPick({ b, st }) {
   const sel = <select className="bk-stmtsel" aria-label="Statement" value={b.cur} onChange={(ev) => openStatement(ev.target.value)}>
     {b.stmts.slice().reverse().map((s) => <option key={s.id} value={s.id}>{stmtLabel(s)}</option>)}</select>;
   if (!newLook()) return sel;
-  const words = stmtLabel(st);
-  return <span className="nl-stmtpick" data-nl-stmtpick="" title={words}><span className="nl-stmtlbl" data-nl-stmtlbl="" aria-hidden="true">{words}</span>{sel}</span>;
+  const words = stmtLabel(st), l4 = stmtLast4(st);
+  return <span className="nl-stmtpick" data-nl-stmtpick="" title={words}><span className="nl-stmtlbl" data-nl-stmtlbl="" aria-hidden="true"><span>{stmtBank(st) + (l4 ? " ··" + l4 : "")}</span><small>{stmtPeriod(st)}</small></span>{sel}</span>;
 }
 export const bstOf = (r) => (!newLook() ? BST[r.state] : r.state === "ready" && r.postError ? ["bad", "Problem"] : NL_BST[r.state]) || ["no", r.state];
 
@@ -242,7 +242,7 @@ const listed = (b) => b.rows.filter((r) => !bankOld(r)).length;
 function FootNote({ b, all }) {
   const st = curStmt() || {}, n = all.length, pickable = all.filter((r) => r.state !== "sent"), allPicked = pickable.length > 0 && pickable.every((r) => b.sel.has(r.id));
   return <span className="bsp-foot" data-bank-totals="">
-    <b>{n + " " + (n === 1 ? "entry" : "entries")}</b>{listed(b) !== n ? " of " + listed(b) : ""}
+    <b>{n + " shown"}</b>{listed(b) !== n ? " of " + listed(b) + " entries" : ""}
     <span className="bsp-oc-f"> · Opening <b>{st.opening !== undefined ? money(st.opening) : "—"}</b> · Closing <b>{st.closing !== undefined ? money(st.closing) : "—"}</b></span>
     {pickable.length > 0 && <> · <button className="linkbtn" data-f-selall="" onClick={() => selectAll(pickable, !allPicked)}>{allPicked ? "Untick all" : "Select all " + pickable.length}</button></>}
     <OldPosted kind="bank" foot />
@@ -483,7 +483,9 @@ export function BankPage() {
   // the account's Tally ledger, once confirmed, is a few words in the header line (24-Oct-2026: a line of its own)
   const accFull = acc.id ? acc : Object.assign({ id: st.acctId, bank: st.bank }, acc), accSure = !!accLedger && !accChoice.gone && accChoice.state === "confirmed";
   const repaired = b.rows.filter((r) => r.repaired).length, book = b.books[st.acctId];
-  const sum = (k) => money(st[k === "debit" ? "totDr" : "totCr"] || b.rows.reduce((a, r) => a + (bankAside(r) ? 0 : num(r[k])), 0));
+  // (05-Dec-2026) the statement's Withdrawals and Deposits, added up from its lines as they are now (stmtTotals,
+  // src/js/22-bank-guards.js), never a total kept from before a repair; the table's foot adds up the lines shown
+  const tot = stmtTotals(st, b.rows), sum = (k) => money(k === "debit" ? tot.totDr : tot.totCr);
   // the lines the table lists: the tab, search, column filters and dates (bankVisibleRows, src/js/22), then the quick
   // chips and "suggestions only" (parts/bank/smart.js); the filter bar counts and adds them up (it replaces the ChipBar)
   const view = apView("bank") === "auto" ? b.rows.filter((r) => isAuto(r) && !bankOld(r)) : apRows("bank", bankVisibleRows()), shown = smartRows(b, view);
@@ -515,10 +517,11 @@ export function BankPage() {
           <span className="bsp-client" data-bank-client="" title={co.name}>{co.name}</span>
           {b.stmts.length > 1
             ? <StmtPick b={b} st={st} />
-            : <h2 className="bk-title">{accLedger || st.bank}</h2>}
+            : <h2 className="bk-title">{stmtBank(st) + (stmtLast4(st) ? " ··" + stmtLast4(st) : "")}</h2>}
           {accSure && <BankLedger co={CO()} acc={accFull} compact />}
-          <span className="bsp-period" data-bank-period="">{fmtDate(st.from)} – {fmtDate(st.to)}</span>
-          <div className="bk-sub">{st.bank}{st.acct ? " · A/c " + st.acct : ""} · {fmtDate(st.from)} to {fmtDate(st.to)} · {b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
+          {/* the statement named once: the picker's name holds its period (05-Dec-2026) */}
+          {b.stmts.length <= 1 && <span className="bsp-period" data-bank-period="">{stmtPeriod(st)}</span>}
+          <div className="bk-sub">{st.acct ? "A/c " + st.acct + " · " : ""}{b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
         </div>
         {/* the running-balance words are in FixBanner (parts/BankChecks.jsx), seen at every width: this row was 0 px wide */}
         <div className="bk-check">

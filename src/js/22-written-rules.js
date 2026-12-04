@@ -401,6 +401,8 @@ async function uploadStatements(files, force, opts){
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
       const meta = parsed.meta;
+      // no bank in the statement's heading: the file's name may say it ("ICICI 14921.pdf")
+      if (!meta.bank){ const fb = bankNameOf(String(file.name || "").replace(/\.[a-z0-9]+$/i, "")); if (fb) meta.bank = fb; }
       const chk = checkBalances(parsed.rows, meta);
       // which bank account of this client
       const last4 = meta.acct ? meta.acct.replace(/\D/g, "").slice(-4) : "";
@@ -410,7 +412,8 @@ async function uploadStatements(files, force, opts){
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){
         const short = String(meta.bank || "").split(" ")[0].toLowerCase(), same = co.bankAccounts.filter(a => short && String(a.bank || "").toLowerCase().startsWith(short));
-        acc = same.length === 1 ? same[0] : co.bankAccounts.length === 1 ? co.bankAccounts[0] : null;
+        // (never another bank's account: an ICICI statement went to the client's one SBI account, 05-Dec-2026)
+        acc = same.length === 1 ? same[0] : !short && co.bankAccounts.length === 1 ? co.bankAccounts[0] : null;
       }
       let newAcc = false;
       if (!acc && last4){

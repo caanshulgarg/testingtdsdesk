@@ -21,7 +21,7 @@ const TABS = [["stmts", "Statements"], ["lines", "Lines to review"], ["rules", "
 const d10 = (s) => String(s || "").slice(0, 10);
 const addDay = (d, n) => { const t = Date.parse(d10(d) + "T00:00:00Z"); return isNaN(t) ? "" : new Date(t + n * 864e5).toISOString().slice(0, 10); };
 const last4Of = (co, st) => { const a = ((co && co.bankAccounts) || []).find((x) => x.id === st.acctId) || {}; return a.last4 || String(st.acct || "").slice(-4); };
-const acctName = (co, st) => { const a = ((co && co.bankAccounts) || []).find((x) => x.id === st.acctId) || {}, l4 = last4Of(co, st); return (st.bank || a.bank || "Bank") + (l4 ? " ··" + l4 : ""); };
+const acctName = (co, st) => { const a = ((co && co.bankAccounts) || []).find((x) => x.id === st.acctId) || {}, l4 = last4Of(co, st); return (typeof stmtBank === "function" && B() ? stmtBank(st) : st.bank || a.bank || "Bank") + (l4 ? " ··" + l4 : ""); };
 
 // a statement's counts: its lines as they are now when it is the one open, else as last kept with it
 function countsOf(b, st) {
@@ -56,8 +56,9 @@ export function stmtRows(b, co) {
       // (next-bank-amount-checked) lines a person let through, and totals that do not agree: said under the word.
       // (next-dash-words-tests) pages not read when why says something else, and a filtered sheet holding only some of the
       // bank's lines (FixBanner's words), too
-      const also = [st.cut && !/pages were not read/.test(why) ? "some pages were not read" : "", st.okRows ? st.okRows + (st.okRows === 1 ? " entry was" : " entries were") + " checked by a person" : "",
-        st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", st.gapRows ? "the file holds only some of the bank’s lines" : ""].filter(Boolean).join("; ");
+      // (05-Dec-2026) the opening and closing only with lines held; nothing more once a person closed the banner (bankHidden)
+      const also = bankHidden(st) ? "" : [st.cut && !/pages were not read/.test(why) ? "some pages were not read" : "", st.okRows ? st.okRows + (st.okRows === 1 ? " entry was" : " entries were") + " checked by a person" : "",
+        st.badRows && st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", st.gapRows ? "the file holds only some of the bank’s lines" : ""].filter(Boolean).join("; ");
       out.push({ id: st.id, st, acct: acctName(co, st), from: d10(st.from), to: d10(st.to), file: st.fileName || "", up: d10(st.uploadedAt), n, done, word, why: [why, also].filter(Boolean).join("; "), chain, open: b.cur === st.id });
     });
   });
@@ -67,9 +68,9 @@ export function stmtRows(b, co) {
 function Statements({ b, co }) {
   const rows = stmtRows(b, co), open = (r) => () => { if (r.gap) return doAct("uploadHere"); S.nlBankTab = "lines"; Promise.resolve(b.cur === r.id ? null : openStatement(r.id)).then(() => { if (bankTab() === "rules") bankTabGo("review"); render(); }); };
   const cols = [
-    { k: "acct", role: "party", label: "Account", v: (r) => r.acct, cell: (r) => <b>{r.acct}</b> },
-    { k: "from", role: "date", label: "From", v: (r) => r.from, cell: (r) => (r.from ? fmtDate(r.from) : "") },
-    { k: "to", role: "date", label: "To", v: (r) => r.to, cell: (r) => (r.to ? fmtDate(r.to) : "") },
+    // (05-Dec-2026) the bank first, then the period its lines cover, each a column of its own (sorted by the first date)
+    { k: "acct", role: "party", rank: 0.5, label: "Bank", v: (r) => r.acct, cell: (r) => <b data-nl-stmt-bank="" style={{ whiteSpace: "nowrap" }}>{r.acct}</b> },
+    { k: "period", role: "date", rank: 0.6, label: "Period", v: (r) => r.from || "", cell: (r) => <span className="nl-period" data-nl-stmt-period="">{(r.from ? fmtDate(r.from) : "") + " to " + (r.to ? fmtDate(r.to) : "")}</span> },
     { k: "file", label: "File", v: (r) => (r.gap ? "" : r.file), cell: (r) => (r.gap ? <span className="nl-gap-w" data-nl-gap={r.sure ? "sure" : "maybe"}>{r.words}</span> : <span className="nl-cut" title={r.file}>{r.file || "—"}</span>) },
     { k: "up", role: "date", label: "Uploaded", v: (r) => r.up || "", cell: (r) => (r.up ? fmtDate(r.up) : "") },
     { k: "n", label: "Lines", cls: "n", v: (r) => (r.gap ? null : r.n), sum: (r) => (r.gap ? 0 : r.n), fmt: (t) => String(t), cell: (r) => (r.gap ? "" : r.n) },

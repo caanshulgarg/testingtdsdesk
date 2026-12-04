@@ -641,6 +641,9 @@ run_bank_deleted_reupload.py          150  TDSDESK_SITE=../app/dist-test
 # next-fix-bank-plus (05-Dec-2026): a PDF without headings printed newest first, its deposits with a "+": every line read, the
 # old reading repaired by Read those pages again (made-up statement)
 run_bank_plus_newest.py               180  TDSDESK_SITE=../app/dist-test
+# the same branch: a statement's figures healed from its lines, its banner (held lines only, OK hide, one button), its name
+# (bank, last 4, period) and the bank read from its heading, never a narration (made-up data)
+run_bank_banner_figures.py            180  TDSDESK_SITE=../app/dist-test
 # next-tally-simple (02-Nov-2026): the simple Tally page (the guided box, the strip, the one table, filters, no computer names,
 # For support) and migration 138 (opening balances: same / differ / do not balance; Use Tally's, Keep FinCom's)
 run_tally_simple.py                   420  TDSDESK_SITE=../app/dist-test

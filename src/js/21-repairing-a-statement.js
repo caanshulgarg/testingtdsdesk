@@ -155,7 +155,8 @@ async function fixBreaks(force){
     b.rows = merged.rows;
     merged.added.forEach(r => { keys[r.fp] = st.id; });
     const chk = checkBalances(b.rows, {opening: st.opening, closing: st.closing});
-    st.n = b.rows.length; st.badRows = chk.bad; st.okRows = chk.okRows || 0; st.gapRows = chk.gaps || 0; st.fixedRows = chk.fixed; st.summaryOk = chk.summaryOk; st.totDr = chk.totDr; st.totCr = chk.totCr;
+    st.n = b.rows.length; st.badRows = chk.bad; st.okRows = chk.okRows || 0; st.gapRows = chk.gaps || 0; st.fixedRows = chk.fixed;
+    stmtRefigure(st, b.rows);          // its totals, opening, closing and their check from the lines as they are now
     st.counts = countStates(b.rows);
     await BankDB.set("stmt:" + b.cid + ":" + st.id, b.rows);
     await BankDB.set("keys:" + b.cid, keys);
@@ -163,7 +164,7 @@ async function fixBreaks(force){
     b.busy = ""; render();
     const n = (k, w) => k + " " + w + (k === 1 ? "" : "s");
     toast([merged.added.length ? n(merged.added.length, "line") + " added" : "", merged.fix.length ? n(merged.fix.length, "amount") + " corrected" : ""].filter(Boolean).join(" and ") + " from the statement. " +
-      (chk.bad ? n(chk.bad, "line") + " still do" + (chk.bad === 1 ? "es" : "") + " not fit." : chk.okRows ? "No line is held now; " + chk.okRows + " checked by a person still do" + (chk.okRows === 1 ? "es" : "") + " not follow the running balance." : stmtStill(chk.summaryOk, st.cut) ? "No line is held now." : "Every line now fits the running balance.") + stmtStill(chk.summaryOk, st.cut) + tallyLeft(merged.inTally));
+      (chk.bad ? n(chk.bad, "line") + " still do" + (chk.bad === 1 ? "es" : "") + " not fit." : chk.okRows ? "No line is held now; " + chk.okRows + " checked by a person still do" + (chk.okRows === 1 ? "es" : "") + " not follow the running balance." : stmtStill(st.summaryOk, st.cut) ? "No line is held now." : "Every line now fits the running balance.") + stmtStill(st.summaryOk, st.cut) + tallyLeft(merged.inTally));
   } catch (e){
     b.busy = ""; render();
     toast("Could not read those pages: " + errCopy(e && e.code));

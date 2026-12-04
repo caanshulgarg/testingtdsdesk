@@ -24,7 +24,7 @@ const ok = (c, w) => { n++; console.log((c ? "  ok   " : "  FAIL ") + w); if (!c
 const tryOk = async (f, w) => { let v = false; try { v = await f(); } catch (e) { console.log("       (" + String((e && (e.message || e.code)) || e).slice(0, 200) + ")"); } ok(v, w); };
 
 const PAGE = fs.readFileSync(HTML, "utf8"), has = (x) => new RegExp("\\n(?:const|let|(?:async )?function) " + x.replace(/\$/g, "\\$") + "\\b").test(PAGE);
-const want = ["num", "r2", "MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_HDR", "classifyHeader", "findHeader", "BANK_NAMES", "statementMeta", "rowsFromCells",
+const want = ["num", "r2", "MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_HDR", "classifyHeader", "findHeader", "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "rowsFromCells",
   "xlsxBook", "xlsxRows", "gridsFromSheet", "parseSheetStatement", "MONEY_TOKEN", "DATE_TOKEN", "parseByLines", "sheetAsPages", "checkBalances", "scoreParse", "isPdf", "isImage", "readStatement",
   "bankErr", "errText", "Market", "TDSCH", "TDS24Q", "registersLoad"].filter(has);
 const h = load(HTML, want), C = h.ctx;

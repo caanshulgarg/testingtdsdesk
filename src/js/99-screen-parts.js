@@ -106,10 +106,15 @@ function bankToggle(cb, shift){
   bankLightRefresh();
 }
 function bkAmt(n){ return n ? INR.format(r2(n)) : ""; }
-function stmtLabel(st){
-  const acc = accountFor(st);
-  return (exactLedger(acc.ledger) || (st.bank + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : ""))) + " \u2014 " + shortDate(st.from) + " to " + shortDate(st.to);
+// a statement named everywhere alike (05-Dec-2026): the bank first (the account's: the bank its confirmed Tally ledger
+// names, else the account's, else the statement's), the account's last 4, then the period its lines cover
+function stmtBank(st){
+  const acc = accountFor(st) || {};
+  return bankNameOf(exactLedger(acc.ledger) || acc.ledger || "") || acc.bank || st.bank || "Bank";
 }
+function stmtLast4(st){ const acc = accountFor(st) || {}; return acc.last4 || String(st.acct || acc.acct || "").replace(/\D/g, "").slice(-4); }
+function stmtPeriod(st){ return shortDate(st.from) + " to " + shortDate(st.to); }
+function stmtLabel(st){ const l4 = stmtLast4(st); return stmtBank(st) + (l4 ? " \u00b7\u00b7" + l4 : "") + " \u00b7 " + stmtPeriod(st); }
 // ---- from src/js/23-column-filters.js
 function applyGroup(key, ledger){
   const b = B();
@@ -1412,6 +1417,9 @@ if (typeof ruleWhenText !== "undefined") globalThis.ruleWhenText = ruleWhenText;
 if (typeof bankToggle !== "undefined") globalThis.bankToggle = bankToggle;
 if (typeof bkAmt !== "undefined") globalThis.bkAmt = bkAmt;
 if (typeof stmtLabel !== "undefined") globalThis.stmtLabel = stmtLabel;
+if (typeof stmtBank !== "undefined") globalThis.stmtBank = stmtBank;
+if (typeof stmtLast4 !== "undefined") globalThis.stmtLast4 = stmtLast4;
+if (typeof stmtPeriod !== "undefined") globalThis.stmtPeriod = stmtPeriod;
 if (typeof applyGroup !== "undefined") globalThis.applyGroup = applyGroup;
 if (typeof bankSearch !== "undefined") globalThis.bankSearch = bankSearch;
 if (typeof bankToggleRow !== "undefined") globalThis.bankToggleRow = bankToggleRow;

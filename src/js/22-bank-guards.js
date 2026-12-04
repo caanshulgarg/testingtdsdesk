@@ -90,12 +90,51 @@ function checkBalances(rows, meta){
       && !(seen = seen || new Set(rows.slice(0, i).map(same))).has(same(r))){ r.balOk = null; r.gap = true; gaps++; seen.add(same(r)); continue; }
     hold(r);
   }
+  // every line follows its balance (none held, let through or a gap): the opening and closing are the lines' own (the
+  // first balance before its line, the last balance); a printed figure that differs is kept apart, never said as a
+  // disagreement (05-Dec-2026: a statement whose every line fits showed "opening and closing do not agree")
+  if (!bad && !okRows && !gaps && rows.length && rows.every(r => has(r.balance))){
+    const o = r2(rows[0].balance + rows[0].debit - rows[0].credit), c = rows[rows.length - 1].balance;
+    if (has(meta.opening) && Math.abs(meta.opening - o) > 0.011) meta.printedOpening = meta.opening;
+    if (has(meta.closing) && Math.abs(meta.closing - c) > 0.011) meta.printedClosing = meta.closing;
+    meta.opening = o; meta.closing = c;
+  }
   if (meta.opening === undefined && rows.length && rows[0].balance !== null) meta.opening = r2(rows[0].balance + rows[0].debit - rows[0].credit);
   if (meta.closing === undefined && rows.length && rows[rows.length - 1].balance !== null) meta.closing = rows[rows.length - 1].balance;
   const totDr = r2(rows.reduce((a, r) => a + r.debit, 0)), totCr = r2(rows.reduce((a, r) => a + r.credit, 0));
   const summaryOk = meta.opening !== undefined && meta.closing !== undefined ? Math.abs(r2(meta.opening - totDr + totCr) - meta.closing) <= 0.011 : null;
   return {bad, fixed, known, totDr, totCr, summaryOk, od: !!od, odMaybe, gaps, okRows};
 }
+
+// A statement's figures again from its lines (after a repair adds or corrects lines, and once on opening a statement
+// whose lines all follow their balance: its totals were kept from before the repair, 05-Dec-2026). The figures are those
+// of its own lines: from its first to its last line not set aside (a repeat of an earlier statement at either end is
+// left out), a set-aside line between them still counted, as the running balance counts it. When every line follows its
+// balance, the opening and closing are the lines' own (a printed figure that differs kept as printedOpening/Closing).
+// Returns true when a figure changed.
+function stmtRefigure(st, rows){
+  if (!st || !rows || !rows.length) return false;
+  const has = v => v !== null && v !== undefined && v !== "", R = rows.length > 1 && rows[0].date > rows[rows.length - 1].date ? rows.slice().reverse() : rows;
+  const own = r => !(typeof bankAside === "function" && bankAside(r));
+  let a = R.findIndex(own), z = R.length - 1; while (z > 0 && !own(R[z])) z--;
+  if (a < 0){ a = 0; z = R.length - 1; }
+  const span = R.slice(a, z + 1), was = JSON.stringify([st.opening, st.closing, st.totDr, st.totCr, st.summaryOk, st.printedOpening, st.printedClosing]);
+  st.totDr = r2(span.reduce((t, r) => t + num(r.debit), 0)); st.totCr = r2(span.reduce((t, r) => t + num(r.credit), 0));
+  if (R.every(r => r.balOk !== false && !r.gap && !r.amtOk) && span.every(r => has(r.balance))){
+    const f = span[0], o = r2(num(f.balance) + num(f.debit) - num(f.credit)), c = num(span[span.length - 1].balance);
+    if (has(st.opening) && Math.abs(num(st.opening) - o) > 0.011 && !has(st.printedOpening)) st.printedOpening = st.opening;
+    if (has(st.closing) && Math.abs(num(st.closing) - c) > 0.011 && !has(st.printedClosing)) st.printedClosing = st.closing;
+    st.opening = o; st.closing = c;
+  }
+  st.summaryOk = has(st.opening) && has(st.closing) ? Math.abs(r2(num(st.opening) - st.totDr + st.totCr) - num(st.closing)) <= 0.011 : null;
+  return JSON.stringify([st.opening, st.closing, st.totDr, st.totCr, st.summaryOk, st.printedOpening, st.printedClosing]) !== was;
+}
+// the live Withdrawals and Deposits of a statement (the header's figures): from its lines as they are now, never a stored total
+function stmtTotals(st, rows){ const x = Object.assign({}, st); stmtRefigure(x, rows || []); return {totDr: x.totDr || 0, totCr: x.totCr || 0}; }
+// The Bank banner closed by a person ("OK, hide"): for the statement as it was then. A new problem (other words, another
+// count of held lines) shows it again. Hiding never releases a held line.
+function bankHidKey(st){ return st ? [st.badRows || 0, st.okRows || 0, st.badRows && st.summaryOk === false ? 1 : 0, st.gapRows ? 1 : 0, st.cut ? 1 : 0].join("|") : ""; }
+function bankHidden(st){ return !!(st && st.hid && st.hid.key === bankHidKey(st)); }
 
 /* ---------- a line's links to a bill or a sales invoice ---------- */
 // One purchase bill or sales invoice is matched to one line only (audit of 22-Nov-2026: a second payment of the same
@@ -167,6 +206,6 @@ function bankLineProblem(r){
 }
 // every name above on globalThis, for legacy.js in the React app (its own declaration: a test reading one name by
 // name, tests/harness.js, does not take this line with it)
-function bankGuardsOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {checkBalances, bankAmtOkValid, bankLinks, bankClaims, bankUnlink, bankSalesOf, bankSalesAlloc, bankAccIs, bankLineProblem, markSalesReceived}); }
+function bankGuardsOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {checkBalances, stmtRefigure, stmtTotals, bankHidKey, bankHidden, bankAmtOkValid, bankLinks, bankClaims, bankUnlink, bankSalesOf, bankSalesAlloc, bankAccIs, bankLineProblem, markSalesReceived}); }
 bankGuardsOn();
 /* @react-lazy: end */
