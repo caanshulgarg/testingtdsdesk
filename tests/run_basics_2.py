@@ -955,7 +955,7 @@ with sync_playwright() as p:
             r = A.evaluate("([a, k]) => Object.values(S.data[a].entries).filter(e => e.id.indexOf(k) === 0).map(e => [e.id, !!e.exportedAt])", [cid, k])
             ok(len(r) == 2 and all(x[1] for x in r) and all(s["company"] == "ZZ Basics Traders" for s in sent), "%s: the first client's 2 bills posted into its company (%s | %s)" % (what, r, sent))
         elif check == "draft":
-            r = A.evaluate("() => ({state: window.__draft.state, res: Object.values(window.__draft.results || {}).map(x => x.state), mine: !!(asstDrafts.by[window.__cidA] || {})[window.__draft.id], theirs: Object.keys(asstDrafts.by).filter(c => c !== window.__cidA && (asstDrafts.by[c] || {})[window.__draft.id]).length})")
+            r = A.evaluate("() => { const D = typeof asstDrafts === 'object' ? asstDrafts : {by: {}}; return {state: window.__draft.state, res: Object.values(window.__draft.results || {}).map(x => x.state), mine: !!(D.by[window.__cidA] || {})[window.__draft.id], theirs: Object.keys(D.by).filter(c => c !== window.__cidA && (D.by[c] || {})[window.__draft.id]).length}; }")
             ok(r["state"] == "posted" and r["res"] == ["posted"] and r["mine"] and not r["theirs"] and len(sent) == 1 and sent[0]["company"] == "ZZ Basics Traders", "%s: the first client's entry posted into its company, kept with its own drafts (%s | %s)" % (what, r, sent))
         elif check in ("sales", "salesdup"):
             r = A.evaluate("""async ([a, sid]) => ({kept: ((await BankDB.get("sales:" + a)) || []).filter(v => v.id === sid).map(v => v.status), hist: (await BankDB.get("saleshist:" + a)) || {}})""", [cid, A.evaluate("() => window.__sid")])
@@ -1234,7 +1234,7 @@ with sync_playwright() as p:
     ok(r["bills"][0][1] and r["bills"][1][0] == "approved" and not r["bills"][1][1] and not r["bills"][1][2] and "totals do not match" in r["bills"][1][3], "bills: the one Tally took posted; the refused one Approved with Tally's words (%s)" % r["bills"])
     # + New: a draft left queued, marked from the posting's outcome
     dr = A.evaluate("""(cid) => { const d = {id: 'dr-mc', cid, state: 'posting', vouchers: [{id: 'v-mc1'}, {id: 'v-mc2'}], results: {'v-mc1': {ok: false, state: 'sent', job: 'job-mc-2', msg: 'Waiting for Tally — posts by itself'}, 'v-mc2': {ok: false, state: 'sent', job: 'job-mc-2', msg: ''}}, log: []};
-      (asstDrafts.by[cid] = asstDrafts.by[cid] || {})[d.id] = d; const now = new Date().toISOString();
+      if (typeof asstDrafts !== 'object') return {state: 'no + New module', res: []}; (asstDrafts.by[cid] = asstDrafts.by[cid] || {})[d.id] = d; const now = new Date().toISOString();
       CloudJobs.list = [{id: 'job-mc-2', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 1, n: 2, created_at: now, updated_at: now, entry_ids: ['v-mc1', 'v-mc2'], results: [{id: 'v-mc1', ok: true, byReply: true, vchId: '91'}, {id: 'v-mc2', ok: false, message: 'Ledger "Ghost" does not exist'}]}];
       CloudJobs.after(); return {state: d.state, res: d.vouchers.map(v => [d.results[v.id].state, d.results[v.id].ok])}; }""", cid)
     ok(dr["state"] == "partly" and dr["res"] == [["posted", True], ["failed", False]], "+ New: the queued draft marked from its posting's outcome, the refused voucher with Post on again (%s)" % dr)
@@ -1243,6 +1243,12 @@ with sync_playwright() as p:
     A.evaluate("async () => { await openStatement(B().cur); }"); A.wait_for_timeout(300)
     ok(A.evaluate("() => window.__cjl") == 1, "a statement opened with a line still queued: the postings read again once from FinCom's cloud (%s)" % A.evaluate("() => window.__cjl"))
     A.evaluate("() => { CloudJobs.load = window.__cjLoad; TCloud.on = window.__tcOn9; CloudJobs.list = null; Bridge.post = window.__fakePost; }")
+    # (low d) a part kept with PostRun.keep, called outside any run (the sales check from the page's own refresh): it keeps
+    # the client and sales list open at the call, whatever is opened while it waits
+    kp = A.evaluate("""async ([a, b]) => { S.sales = {cid: a, list: [], cfg: {voucherType: 'A type'}, hist: {}}; const sa = S.sales;
+      const p = PostRun.keep(function* (){ const x = [SL().cid, CO().id]; yield new Promise(r => setTimeout(r, 300)); return x.concat([SL().cid, CO().id, SL() === sa]); })();
+      S.sales = {cid: b, list: [], cfg: {}, hist: {}}; const was = S.coId; S.coId = b; const r = await p; S.coId = was; S.sales = null; return r; }""", [cid, cidB])
+    ok(kp == [cid, cid, cid, cid, True], "PostRun.keep outside a run: the client and sales list of the call, after the wait too (%s)" % kp)
     ctx.close()
     br.close()
 
