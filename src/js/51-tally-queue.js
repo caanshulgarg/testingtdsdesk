@@ -90,8 +90,12 @@ const CloudPost = {
     const tell = j => { try { onProgress && onProgress(j); } catch (e){} };
     tell({done: 0, total: ids.length, job: id});   // next-payroll (seventh review): the posting's id the moment it is queued
     const t0 = Date.now(), fin = j => !!j && ["done", "failed", "cancelled"].includes(j.status), far = j => /^Queued: posts/.test((j && j.message) || "");
-    // (next-fix-basics-2, review 6) the posting this tab waits on, for the words of a second press (PostRun.refuse)
-    this.now = {id, cid, company: payload.company, status: "waiting", message: ""};
+    // (next-fix-basics-2, review 6) the posting this tab waits on, for the words of a second press (PostRun.refuse); only
+    // a posting run's (review 7, L5: never payroll's or another posting outside one), and own: whether it is this press's
+    // own posting (L2: every entry held by an earlier posting, maybe another person's, is not cancelled from here)
+    const inRun = typeof PostRun === "object" && PostRun.active > 0 && !!PostRun.now && PostRun.now.cid === cid;
+    const now = j => { if (inRun) this.now = {id, cid, company: (j && j.company) || payload.company, status: j ? j.status : "waiting", message: (j && j.message) || "", own: !!own}; };
+    now(null);
     // waiting for Tally: the cloud's own words when it is queued for no computer (migration 185), else the company; never
     // a computer named (review of b3a99b3a8)
     const waits = j => far(j) ? String(j.message).replace(/( is opened in Tally on ).+?( with FinCom Bridge)/, "$1a computer$2") : "Waiting for " + ((j && j.company) || payload.company) + " to be opened in Tally on the Tally computer";
@@ -101,7 +105,7 @@ const CloudPost = {
       for (const k of rows.keys()) if (!fin(rows.get(k))){ try { rows.set(k, await this.row(k) || rows.get(k)); } catch (e){ /* the internet: tried again */ } }
       const open = [...rows.values()].filter(x => !fin(x));
       j = rows.get(id) || j;
-      if (j) this.now = {id, cid, company: j.company || payload.company, status: j.status, message: j.message || ""};
+      if (j) now(j);
       if (!open.length) break;
       const w = open.find(x => x);
       if (w) tell({done: w.done || 0, total: w.n || ids.length, message: w.status === "waiting" ? waits(w) : (w.message || "Posting on the Tally computer")});
@@ -111,7 +115,7 @@ const CloudPost = {
       // (taken or running that long: the same; nothing is ever sent again from here)
       if (Date.now() - t0 > (open.every(x => x && x.status === "waiting") && open.some(far) ? 1 : 30) * 60000) break;
     }
-    j = j || {}; this.now = null;
+    j = j || {}; if (this.now && this.now.id === id) this.now = null;
     const resultsOf = at => ids.filter(jobOf).map(x => {
       const jj = (at && jobOf(x) === id ? at : rows.get(jobOf(x))) || {}, got = [].concat(jj.results || []).find(y => y.id === x);
       // (24-Nov-2026) an earlier posting's answer is said to be one: never a new posting of the entry

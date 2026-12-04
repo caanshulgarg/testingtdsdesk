@@ -1414,9 +1414,10 @@ function* postBillsRun(opts){
   // round 17a: never a bill the newest posting of FinCom's cloud put in Tally, holds for review, is still sending, or is
   // looking for (each is settled there, not sent again from here)
   const jobSt = typeof postJobStates === "function" ? postJobStates(co.id) : new Map();
-  let list = Object.values(D().entries).filter(e => e.status === "approved" && !e.exportedAt && (!opts.ids || opts.ids.includes(e.id))
+  // (review 7, M1) nor one sent whose answer never came or needs a look (postUnconfirmed): settled on the Post page first
+  let list = Object.values(D().entries).filter(e => e.status === "approved" && !e.exportedAt && !e.postUnconfirmed && (!opts.ids || opts.ids.includes(e.id))
     && !((v => v.st === "posted" ? !postOld(e, v.job) : ["review", "unknown", "sending"].includes(v.st))(jobSt.get(String(e.id)) || {}))).sort(byDate);
-  if (!list.length){ S.billPost = null; toast("No approved entries are waiting."); render(); return; }
+  if (!list.length){ S.billPost = null; toast(opts.ids && opts.ids.some(id => (D().entries[id] || {}).postUnconfirmed) ? "Sent before, not confirmed by Tally yet: look in Tally\u2019s Day Book and settle it on the Post page; it is not sent twice." : "No approved entries are waiting."); render(); return; }
   canonicalizeBills(list, co.id);
   // review 21c: a bill whose GST, TDS or expense ledger comes from a Client setup choice that is only guessed waits,
   // with the one-line reason; nothing of it is sent (src/js/60 billGuessedWhy)

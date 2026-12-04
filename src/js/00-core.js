@@ -208,7 +208,7 @@ function ruleOn(r, d){
 // (review 3, M3; review 6) one posting at a time in this tab. The refusal names what is posting; one waiting in FinCom's
 // cloud for its company to be opened in Tally says so, with Cancel that posting (the cancel the Post page has) and the
 // new press goes on once it has ended; one the Tally computer took and holds: open the company in Tally there
-const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pressCo: "",
+const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pressCo: "", starts: 0,
   busy(){ return this.active > 0 || (!!this.press && !this.handed); },
   // what is posting, in words: "ZZ Traders: bank lines"
   say(){ const n = this.now || {}, co = S.companies && S.companies[n.cid || this.pressCo]; return co ? co.name + (n.what ? ": " + n.what : "") : ""; },
@@ -221,7 +221,7 @@ const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pres
   run(ctx, gen){
     if (!this.cur && this.busy()) return Promise.resolve(this.refuse(() => this.run(ctx, gen)));
     this.handed = false; this.active++;
-    if (!this.cur) this.now = ctx;
+    if (!this.cur){ this.now = ctx; this.starts++; }
     const end = (x) => { if (!--this.active) this.now = null; return x; };
     return this.with(ctx, gen).then(end, (e) => { end(); throw e; });
   },

@@ -27,13 +27,19 @@ function bankStNo(s){
 // does a number fit the account: true, false, or null (nothing to compare). A full number fits the account's own (leading
 // zeros aside), or is a part of it of 6 digits or more (the last 8 printed), or it with a prefix (the branch's digits); a
 // masked or short one by the digits it shows, place by place against the full number when the lengths agree (review 5:
-// never with its leading zeros dropped; an all-zero start is digits like any other); an account with no full number by its
-// last 4 digits
+// never with its leading zeros dropped; an all-zero start is digits like any other; review 7: every digit it shows,
+// wherever it sits, "XXXX XXXX 99XX" too); a mask showing only middle digits, of another length than the account's
+// number, cannot be placed: it does not fit (asked); an account with no full number by its last 4 digits. Null only when
+// the statement shows no digit to compare
 function bankNoFits(a, n){
   const fa = bankFullNo(a && a.acct), af = bankNo0(fa), l4 = bankDigits(a && (a.last4 || a.acct)).slice(-4);
-  if (n.full){ const y = bankNo0(n.full); return af ? af === y || (y.length >= 6 && (af.endsWith(y) || y.endsWith(af))) : l4.length === 4 ? n.full.endsWith(l4) : null; }
+  // (review 7, L3) a part of the number compared with its zeros: "036189" is a part of 54189036189
+  if (n.full){ const y = bankNo0(n.full); return af ? af === y || fa.endsWith(n.full) || (y.length >= 6 && (af.endsWith(y) || y.endsWith(af))) : l4.length === 4 ? n.full.endsWith(l4) : null; }
+  const mid = !!n.pat && /\d/.test(n.pat) && !(n.head || n.tail);
+  if (fa && n.pat && n.pat.length === fa.length) return [...n.pat].every((ch, i) => !/\d/.test(ch) || ch === fa[i]);
+  if (fa && mid) return false;
   if (!(n.head || n.tail)) return null;
-  if (fa) return n.pat && n.pat.length === fa.length ? [...n.pat].every((ch, i) => !/\d/.test(ch) || ch === fa[i]) : (!n.tail || fa.endsWith(n.tail)) && (!n.head || fa.startsWith(n.head));
+  if (fa) return (!n.tail || fa.endsWith(n.tail)) && (!n.head || fa.startsWith(n.head));
   return l4.length === 4 && n.tail ? (n.tail.length >= 4 ? n.tail.endsWith(l4) : l4.endsWith(n.tail)) : null;
 }
 function bankSameBank(x, y){ const a = bankWords(x).split(" ")[0], b = bankWords(y).split(" ")[0]; return !a || !b || a === b; }
@@ -46,7 +52,10 @@ function bankStmtCheck(co, acc, raw, bank){
   const n = bankStNo(raw), others = ((co && co.bankAccounts) || []).filter(a => a && a.id && a.id !== acc.id);
   if (n.none) return {other: null, why: "none"};
   const exact = a => !!n.full && !!bankFullNo(a.acct) && bankNo0(bankFullNo(a.acct)) === bankNo0(n.full);
-  const fit = bankNoFits(acc, n), oth = others.filter(a => bankNoFits(a, n) === true), other = others.find(exact) || (oth.length === 1 ? oth[0] : null);
+  // (review 7, L3) another account counts as fitting a full number by its digits with leading zeros dropped too (asked:
+  // "094781" may be 901294781's), its own account only by the digits as printed
+  const loose = a => { const x = bankNo0(bankFullNo(a.acct)), y = bankNo0(n.full); return !!(x && y && (x.endsWith(y) || y.endsWith(x))); };
+  const fit = bankNoFits(acc, n), oth = others.filter(a => bankNoFits(a, n) === true || loose(a)), other = others.find(exact) || (oth.length === 1 ? oth[0] : null);
   // (review 5) another account of the client fitting too: asked
   if (fit === false || others.some(exact) || oth.length) return {other: fit === true ? null : other, why: "number"};
   if (bank && acc.bank && !bankSameBank(bank, acc.bank)) return {other: null, why: "bank"};
@@ -114,17 +123,22 @@ function bankStmtWhy(co, acc, st){
   if (d.kind !== "which" || bankStmtOk(st)) return "";
   if (d.why === "none") return "This statement shows no account number." + tail;
   if (d.why === "bank") return "This statement is of " + (st.bank || "another bank") + ", not of " + (acc.bank || "this bank account’s bank") + "." + tail;
+  // (review 7) only middle digits shown, of another length than the account's number: said so
+  const sn = bankStNo(st.acct), af = bankFullNo(acc.acct);
+  if (af && sn.pat && /\d/.test(sn.pat) && !(sn.head || sn.tail) && sn.pat.length !== af.length) return "This statement shows only a few digits from the middle of its account number, so FinCom cannot tell which account it is." + tail;
   // (review 5) the same last digits shown: said as another account, not "··4455 is not ··4455"
-  if (bankNoFits(acc, bankStNo(st.acct)) === true) return "This statement’s number fits more than one of this client’s bank accounts." + tail;
+  if (bankNoFits(acc, sn) === true) return "This statement’s number fits more than one of this client’s bank accounts." + tail;
+  // (review 7) a mask that does not end in digits: the digits it shows said as printed ("XXXX XXXX 99XX"), not "··99"
+  if (sn.pat && !sn.tail) return "The digits this statement shows of its account number (" + String(st.acct).trim().slice(0, 40) + ") are not this bank account’s (··" + a4 + ")." + tail;
   return (n4 && n4 === a4 ? "This statement is of a different account that also ends in " + n4 + "." : "This statement’s account number (··" + n4 + ") is not this bank account’s (··" + a4 + ").") + tail;
 }
 
-// a bank line's answer from Tally (x); c: {b, cid, tname, now, pressAt, jobId, guesses, split, by, quiet}.
+// a bank line's answer from Tally (x); c: {b, cid, tname, now, pressAt, jobId, guesses, split}.
 // Marks the line; returns {kind: posted | held | guard | unconfirmed | review | none | refused, x}
 function bankAnswer(r, x1, c){
   const sp = c.split && c.split.get(String(r.id));
   if (sp && sp.refused){ r.postError = sp.refused; return {kind: "refused"}; }
-  if (sp && sp.taken){ bankPosted(c.cid, r, Object.assign({}, sp.taken, {vchGuess: sp.guess, jobId: c.jobId}), c.tname, c.now, {queuedAt: c.pressAt, b: c.b, by: c.by, quiet: c.quiet}); return {kind: "posted", x: sp.taken}; }
+  if (sp && sp.taken){ bankPosted(c.cid, r, Object.assign({}, sp.taken, {vchGuess: sp.guess, jobId: c.jobId}), c.tname, c.now, {queuedAt: c.pressAt, b: c.b}); return {kind: "posted", x: sp.taken}; }
   // bridge 2.1.4: the same voucher found in Tally just before posting: in Tally, with that voucher, not failed
   const x0 = x1 && postTaken(x1) ? Object.assign({}, x1, {vchGuess: (c.guesses && c.guesses.get(String(r.id))) || "", jobId: c.jobId}) : x1;
   const x = postAlready(x0) ? Object.assign({}, x0, {ok: true, verified: true, vchNumber: x0.vchNumber || x0.vchNo || ""}) : x0;
@@ -141,19 +155,27 @@ function bankAnswer(r, x1, c){
   if (x && x.ok && !postTaken(x) && !x.pendingCheck){
     const b = c.b; b.postedTags = b.postedTags || {}; b.postedTags[fpHash(r.fp || r.id)] = "unconfirmed:" + c.now;
     r.postError = billUnconf() + (x.verifyNote ? " [" + x.verifyNote + "]" : ""); out = {kind: "unconfirmed"};
-  } else if (x && x.ok){ bankPosted(c.cid, r, x, c.tname, c.now, {queuedAt: c.pressAt, b: c.b, by: c.by, quiet: c.quiet}); out = {kind: "posted", x}; }
+  } else if (x && x.ok){ bankPosted(c.cid, r, x, c.tname, c.now, {queuedAt: c.pressAt, b: c.b}); out = {kind: "posted", x}; }
   else if (x && bankInReview(x)){ delete r.release; bankReviewMark(r, x, x.jobId || c.jobId); out = {kind: "review"}; }
   else if (x && bankNoneMade(x)){ bankNoneMark(r, Object.assign({company: c.tname}, x)); out = {kind: "none"}; }
   else { if (x && !x.alreadySent) delete r.release; r.postError = plainMsg(x && x.message) || "Tally did not confirm this entry."; out = {kind: "refused"}; }
   if (x && (x.ok || postAlready(x))){ delete r.release; delete r.postReview; }
   return out;
 }
-// a bill's answer from Tally; c: {cid, tname, now, pressAt, by, quiet}. Marks the bill; returns already |
-// checkFailed | posted | unverified | held | refused
+// a bill's answer from Tally; c: {cid, tname, now, pressAt}. Marks the bill; returns already | checkFailed | posted |
+// unverified | held | refused
 function billAnswer(e, x, c){
   if (postAlready(x)){ billAlready(c.cid, e, x, c.tname, c.now); return "already"; }
   if (postCheckFail(x)){ e.postCheckFailed = {at: c.now, message: plainMsg(x.message) || "Could not check Tally, not posted. Try again."}; e.postError = ""; return "checkFailed"; }
-  if (x && postTaken(x)){ billPosted(c.cid, e, x, c.tname, c.now, {queuedAt: c.pressAt, by: c.by, quiet: c.quiet}); return "posted"; }
+  if (x && postTaken(x)){ billPosted(c.cid, e, x, c.tname, c.now, {queuedAt: c.pressAt}); return "posted"; }
+  // (review 7, M1) no answer came for it, or Tally took the request and its reply needs a look (outcomeUnknown,
+  // needsReview, accepted): it may be in Tally, so never Ready and never sent again by a second press; it waits under
+  // "Not confirmed in Tally" (Look in Tally's Day Book; It is in Tally: mark posted), as the Post page has such answers.
+  // A reply saying Tally made none of it is Tally's refusal (below)
+  const none = x && x.needsReview === true && !x.outcomeUnknown && !x.accepted && x.created != null && x.created !== "" && num(x.created) === 0 && !num(x.altered);
+  if (x && x.ok === false && !none && (x.outcomeUnknown === true || x.needsReview === true || x.accepted === true)){
+    e.postUnconfirmed = {at: c.now, company: x.company || c.tname, optional: false, pending: false};
+    e.postError = plainMsg(x.message) || billUnconf(); return "unverified"; }
   if (x && x.ok){ e.postUnconfirmed = {at: c.now, company: x.company || c.tname, optional: /Optional/.test(x.verifyNote || ""), pending: !!x.pendingCheck};
     e.postError = (/Optional/.test(x.verifyNote || "") && x.message) ? plainMsg(x.message) : x.pendingCheck ? "Not confirmed by Tally yet: FinCom checks it in Tally by itself in a moment." : billUnconf() + (x.verifyNote ? " [" + x.verifyNote + "]" : ""); return "unverified"; }
   // held by a posting still going on in FinCom's cloud (waiting for Tally, or an earlier posting has it): the bill stays
@@ -167,17 +189,27 @@ function billAnswer(e, x, c){
 // and why, with Cancel that posting (the cancel the Post page has; the new press goes on once it has ended); one the Tally
 // computer took and holds cannot be cancelled from here: opening the company in Tally there lets it finish. True when said
 function postWaitSay(again){
-  const cp = typeof CloudPost === "object" ? CloudPost.now : null, co = cp && S.companies[cp.cid], nm = co ? co.name : "another client";
-  if (cp && cp.status === "waiting"){ toast("A posting for " + nm + " is waiting for " + cp.company + " to be opened in Tally. Open it there, or cancel that posting.", {actions: [{label: "Cancel that posting", run: () => postWaitCancel(cp, again)}]}); return true; }
+  const cp = typeof CloudPost === "object" ? CloudPost.now : null, co = cp && S.companies[cp.cid], nm = co ? co.name : "another client", starts = PostRun.starts;
+  // (review 7, L2) every entry of it held by an earlier posting (maybe another person's): that one is not this press's to
+  // cancel here; said where it is
+  if (cp && cp.status === "waiting" && cp.own === false){ toast("An earlier posting of these entries for " + nm + " is still waiting for " + cp.company + " to be opened in Tally. Open it there; that posting is on the Post page."); return true; }
+  if (cp && cp.status === "waiting"){ toast("A posting for " + nm + " is waiting for " + cp.company + " to be opened in Tally. Open it there, or cancel that posting.", {actions: [{label: "Cancel that posting", run: () => postWaitCancel(cp, again, starts)}]}); return true; }
   if (cp && /^Waiting for/i.test(cp.message || "")){ toast("A posting for " + nm + " is with the Tally computer, waiting for " + cp.company + " to be opened in Tally there; it cannot be cancelled from here now. Open " + cp.company + " in Tally there and it finishes, then press Post again."); return true; }
   return false;
 }
-async function postWaitCancel(cp, again){
-  try { const r = await TCloud.rpc("tally_post_cancel", {p_id: cp.id}); if (r && r.ok === false) throw r; toast((r && r.warn && postCloudSay(r.warn)) || "Cancelled; nothing of it was sent to Tally."); }
-  catch (e){ toast("It could not be cancelled (" + postCloudSay(String((e && (e.message || e.error)) || e)) + "): the Tally computer may have taken it. Open " + cp.company + " in Tally there and it finishes."); return; }
+async function postWaitCancel(cp, again, starts){
+  // (review 7, L1) the words of the cancel, never an object: a posting no longer waiting ({ok: false}: taken, finished, a
+  // second click) said so; a refusal (only the firm's owner or staff may cancel) in the server's own words alone
+  const said = e => String((e && typeof e === "object" ? (typeof e.message === "string" && e.message) || (typeof e.error === "string" && e.error) || "" : e) || "");
+  let r;
+  try { r = await TCloud.rpc("tally_post_cancel", {p_id: cp.id}); }
+  catch (e){ const m = said(e); toast(/only the firm|42501/i.test(m + " " + (e && e.code)) ? m : "It could not be cancelled (" + postCloudSay(m || "no answer came") + "): the Tally computer may have taken it. Open " + cp.company + " in Tally there and it finishes."); return; }
+  if (!r || r.ok === false){ toast("It has already started or finished."); return; }
+  toast((r.warn && postCloudSay(r.warn)) || "Cancelled; nothing of it was sent to Tally.");
   try { CloudJobs.load(true); } catch (e){}
   for (let i = 0; i < 40 && PostRun.busy(); i++) await new Promise(r => setTimeout(r, 500));
-  if (!PostRun.busy() && again) again();
+  // (review 7, L4) the press goes on only if no posting started since it was refused (a press made meanwhile is its own)
+  if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)) again();
 }
 if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankNoFits, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */

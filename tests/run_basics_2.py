@@ -78,6 +78,22 @@ The fourth and fifth reviews (sections 28, 30, 34) and the rule as it now stands
   - (review 6) The posting that ended as queued and was marked later (rounds 4-6) is not on this branch: a cloud posting
     waits as on staging. A second press while one waits in FinCom's cloud says so and offers Cancel that posting (section
     35); a part of the page that cannot load is said plainly and nothing is posted (section 36).
+The seventh review (sections 28 extended, 37-40), in plain words:
+  - A masked number is compared by EVERY digit it shows, wherever it sits ("XXXX XXXX 99XX" too), place by place against
+    the account's full number of the same length; "nothing to compare" only when it shows no digit at all. A mask showing
+    only middle digits, of another length than the account's number, cannot be placed: asked, never posted. The same for
+    the confirmed ledger's own number and for another account fitting too. A full number is a part of the account's with
+    its zeros kept ("036189" is a part of 54189036189); another account fitting with its zeros dropped is asked too.
+    Section 28 adds middle-digit masks in every separator style, a seeded random part, and the reviewer's three
+    invariants: never used when a digit shown contradicts the account, or the confirmed ledger's number, or when another
+    account fits too.
+  - A bill whose answer never came, or whose reply needs a look (Tally accepted it), is never Ready and never sent again by
+    a second press: it waits under "Not confirmed in Tally" (as the Post page has such answers); only a plain refusal with
+    Tally's words keeps it Approved and Ready to post again.
+  - Cancel that posting says what happened in words (already started or finished; the server's own refusal); a posting
+    whose entries are all held by an earlier posting (maybe another person's) is not cancelled from here: said where it
+    is; the refused press goes on after a cancel only if no posting started since; a posting outside a posting run
+    (payroll) is not the one a refusal names.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_basics_2.py   (BASICS2_SHOTS=<dir>: screenshots, x2)"""
 import os, re, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -1080,6 +1096,16 @@ with sync_playwright() as p:
     BRUTE = r"""() => {
       const out = {viol: [], n: 0, kinds: {}};
       const L = (name, group, acNo) => ({name, group, acNo}), D = s => String(s || '').replace(/\D/g, ''), N0 = s => String(s).replace(/^0+/, '');
+      // (review 7) an oracle of its own for what a printed number shows: its longest run of digits and masks, spaces, dots
+      // and dashes taken out; it contradicts a full number when a digit it shows is not in that place (same length), or its
+      // first or last digits are not the number's, or (another length) it shows only middle digits, which cannot be placed
+      const RN = P => { const s = String(P).replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi, ' '), runs = s.match(/[0-9x*\u2022](?:[0-9x*\u2022\s.-]*[0-9x*\u2022])?/gi) || [];
+        let b = ''; runs.forEach(r => { if (D(r).length > D(b).length) b = r; }); const p = b.replace(/[\s.-]/g, ''); return {p, m: /[x*\u2022]/i.test(p), d: D(p)}; };
+      const CONTRA = (P, F) => { const n = RN(P); if (!n.d || !F) return false;
+        if (!n.m){ if (n.d.length >= 6){ const x = N0(F), y = N0(n.d); return !(x === y || x.endsWith(y) || y.endsWith(x)); } return !F.endsWith(n.d); }
+        if (n.p.length === F.length) return [...n.p].some((c, i) => /\d/.test(c) && c !== F[i]);
+        const h = (n.p.match(/^\d+/) || [''])[0], t = (n.p.match(/\d+$/) || [''])[0]; return (!h && !t) || (!!h && !F.startsWith(h)) || (!!t && !F.endsWith(t)); };
+      const FITS = (P, F) => { const n = RN(P); return !!n.d && !CONTRA(P, F); };
       const mkco = (accts, conf, guess) => { const c = {id: 'zzbf', name: 'ZZ BF', bankAccounts: JSON.parse(JSON.stringify(accts)), choices: {}};
         Object.entries(conf || {}).forEach(([k, v]) => choiceConfirm(c, k, v, {nosave: true})); Object.entries(guess || {}).forEach(([k, v]) => choiceGuess(c, k, v, 'made-up')); return c; };
       const accSets = [
@@ -1095,7 +1121,9 @@ with sync_playwright() as p:
         [{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, {id: 'a2', bank: 'Zeta Bank', acct: '009988334455', last4: '4455'}],
       ];
       const stNos = ['001122334455', '1122334455', '0011 2233 4455', 'ZETA0001234 001122334455', 'XXXXXXXX4455', 'XXXX4455', '0011XXXXXX55', 'XXXXXXXX9900',
-        '22334455', '334455', '4455', '9900', 'XXXX9900 (SB)', '1122XXXX4455', '0000XXXX4455', '0011XXXX4455', '0012345678', '12345678', 'XXXX5678', 'XXXX-XXXX-4455', 'XX XX 44 55', '****4455', '0011 **** 4455', 'XXXX XXXX XX44 55', 'XXXX XXXX XX12 34', 'XXXX 1111 0', 'XX.XX.44.55', 'XXXX4455 (SB)', '001122339900 Main Br', '', '9001122334455', '001122334456', '556677889900', 'XXXXXX334455', '00112233XXXX', 'XXXXXXXXXX99'];
+        '22334455', '334455', '4455', '9900', 'XXXX9900 (SB)', '1122XXXX4455', '0000XXXX4455', '0011XXXX4455', '0012345678', '12345678', 'XXXX5678', 'XXXX-XXXX-4455', 'XX XX 44 55', '****4455', '0011 **** 4455', 'XXXX XXXX XX44 55', 'XXXX XXXX XX12 34', 'XXXX 1111 0', 'XX.XX.44.55', 'XXXX4455 (SB)', '001122339900 Main Br', '', '9001122334455', '001122334456', '556677889900', 'XXXXXX334455', '00112233XXXX', 'XXXXXXXXXX99',
+        // (review 7, H1) masks showing digits only in the middle, or in the middle and at an end, in every separator style
+        'XXXX XXXX 99XX', 'XXXXX9XXXXXX', 'XXXX XXXX 44XX', '\u2022\u2022\u2022\u2022-\u2022\u2022\u2022\u2022-44\u2022\u2022', '**.**.**.**.99.**', 'XXXX33XXXX55', 'XXXX22XXXX55', 'XX11 XXXX XXXX', 'XXX44XXX', '0011XXXX99XX', 'XXXXXX33XXXX', 'XX-XX-XX-XX-44-XX', '****2233****', 'X0XXXXXXXXX5', '036189'];
       const ledSets = [
         [L('Zeta Bank', 'Bank Accounts', '001122334455')], [L('Zeta Bank', 'Bank Accounts', '1122334455')],
         [L('Zeta Bank', 'Bank Accounts', '001122334455'), L('Zeta Bank Two', 'Bank Accounts', '001122334455')],
@@ -1130,6 +1158,10 @@ with sync_playwright() as p:
         // (review 5) a masked number place by place against the account's full number of the same length, zeros kept
         if (use && n.pat && aFull && n.pat.length === aFull.length && ![...n.pat].every((ch, i) => !/\d/.test(ch) || ch === aFull[i])) out.viol.push(['masked digits not in their places', ctx, sig(r1)]);
         if (use && co.bankAccounts.filter(a => bankNoFits(a, n) === true).length > 1) out.viol.push(['used with two accounts fitting', ctx, sig(r1)]);
+        // (review 7, H1) the reviewer's three invariants, by an oracle of their own: every digit a mask shows, wherever it sits
+        if (use && aFull && CONTRA(sn, aFull)) out.viol.push(['used although a digit it shows contradicts the account (review 7)', ctx, sig(r1)]);
+        if (r1.kind === 'ready' && ln && CONTRA(sn, ln)) out.viol.push(['ready although a digit it shows contradicts the confirmed ledger\u2019s number (review 7)', ctx, sig(r1)]);
+        if (use && co.bankAccounts.slice(1).some(a => bankFullNo(a.acct) && FITS(sn, bankFullNo(a.acct)) && !(aFull && N0(aFull) === N0(bankFullNo(a.acct))))) out.viol.push(['used although another account fits too (review 7)', ctx, sig(r1)]);
         // (review 6) the digits a mask shows, read from the text with its spaces, dots and dashes taken out (an oracle of its own)
         { const pn = String(sn).replace(/[\s.-]/g, ''), mk = /[x*\u2022]/i.test(pn), et = mk ? (pn.match(/\d+$/) || [''])[0] : '', eh = mk ? (pn.match(/^\d+/) || [''])[0] : '';
           if (use && mk && aFull && et && !aFull.endsWith(et)) out.viol.push(['the masked number\u2019s last digits are not the account\u2019s', ctx, sig(r1)]);
@@ -1141,11 +1173,38 @@ with sync_playwright() as p:
           if (leds.filter(l => /Bank Accounts/.test(l.group) && bankFullNo(l.acNo) && N0(bankFullNo(l.acNo)) === N0(bankFullNo(use.acNo))).length !== 1) out.viol.push(['exact with not exactly one bank ledger', ctx, sig(r1)]);
         }
       }
+      // (review 7) and a seeded random part: masks with digits in the middle (and in the middle and at an end), in every
+      // separator style, against one or two accounts, ledgers with that number or another, a confirmed ledger or a guess
+      let seed = 4711; const rnd = k => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed % k; }, dg = k => Array.from({length: k}, () => String(rnd(10))).join(''), pick = a => a[rnd(a.length)];
+      const sepd = (s) => { const k = rnd(4); if (!k) return s; const c = [' ', '-', '.'][k - 1], g = 2 + rnd(3); let o = ''; for (let i = 0; i < s.length; i++){ if (i && i % g === 0) o += c; o += s[i]; } return o; };
+      const mask = (F) => { const m = pick(['X', 'x', '*', '\u2022']), k = rnd(6), arr = [...F].map(() => m), lo = 1 + rnd(Math.max(1, F.length - 4)), w = 1 + rnd(3);
+        for (let i = lo; i < Math.min(F.length - 1, lo + w); i++) arr[i] = F[i];
+        if (k === 1) arr[F.length - 1] = F[F.length - 1]; if (k === 2) arr[0] = F[0];
+        if (k === 3){ const i = lo; arr[i] = String((+F[i] + 1 + rnd(9)) % 10); }                       // a digit that is not the account's
+        let p = arr.join(''); if (k === 4) p = p.slice(0, -1 - rnd(3)); if (k === 5) p = m + p;          // another length
+        return sepd(p); };
+      let rn = 0;
+      for (let it = 0; it < 20000; it++){
+        const F = (rnd(3) ? '' : '00') + dg(9 + rnd(7)), G = rnd(2) ? F.slice(0, 4) + dg(F.length - 8) + F.slice(-4) : dg(F.length);
+        const two = rnd(2) === 0, accs = [{id: 'a1', bank: 'Zeta Bank', acct: rnd(6) ? F : '', last4: F.slice(-4)}].concat(two ? [{id: 'a2', bank: 'Zeta Bank', acct: G, last4: G.slice(-4)}] : []);
+        const sn = mask(rnd(5) || !two ? F : G), leds = [L('Zeta Bank', 'Bank Accounts', pick([F, F, '0' + F, '', G])), L('Zeta Bank 2', 'Bank Accounts', pick([G, '', F]))];
+        const cf = pick([{}, {'bank:a1': 'Zeta Bank'}, {'bank:a1': 'Zeta Bank'}, {'bank:a1': 'Zeta Bank 2'}]), co = mkco(accs, cf, rnd(3) ? {} : {'bank:a1': 'Zeta Bank'}), acc = co.bankAccounts[0], st = {acct: sn, bank: 'Zeta Bank', acctId: 'a1'};
+        let r1; try { r1 = bankLedgerDecide(co, acc, null, leds, st); } catch (e){ out.viol.push(['throws (random)', String(e)]); continue; }
+        rn++; out.kinds['random ' + r1.kind] = (out.kinds['random ' + r1.kind] || 0) + 1;
+        const ctx = [accs.map(a => a.acct).join(' + '), sn, leds.map(l => l.acNo).join(' + '), JSON.stringify(cf)], aF = bankFullNo(acc.acct);
+        const use = r1.kind === 'ready' ? leds.find(l => l.name === cf['bank:a1']) : r1.kind === 'auto' ? leds.find(l => l.name === r1.pre) : null, ln = use ? bankFullNo(use.acNo) : '';
+        if (use && aF && CONTRA(sn, aF)) out.viol.push(['random: used although a digit it shows contradicts the account', ctx, sig(r1)]);
+        if (r1.kind === 'ready' && ln && CONTRA(sn, ln)) out.viol.push(['random: ready although a digit it shows contradicts the confirmed ledger\u2019s number', ctx, sig(r1)]);
+        if (use && two && FITS(sn, G) && !(aF && N0(aF) === N0(G))) out.viol.push(['random: used although another account fits too', ctx, sig(r1)]);
+        if (use && !RN(sn).d) out.viol.push(['random: used with no digit shown', ctx, sig(r1)]);
+      }
+      out.random = rn;
       return out; }"""
     bf = A.evaluate(BRUTE)
     from collections import Counter
     vc = Counter(v[0] for v in bf["viol"])
-    ok(bf["n"] > 20000 and not bf["viol"], "%d combinations (%s): no violation (%s; first: %s)" % (bf["n"], bf["kinds"], dict(vc), [v for v in bf["viol"][:3]]))
+    ok(bf["n"] > 20000 and not [v for v in bf["viol"] if not str(v[0]).startswith("random")], "%d combinations (%s): no violation (%s; first: %s)" % (bf["n"], {k: v for k, v in bf["kinds"].items() if not k.startswith("random")}, dict(vc), [v for v in bf["viol"][:3]]))
+    ok(bf.get("random", 0) >= 20000 and not [v for v in bf["viol"] if str(v[0]).startswith("random")], "review 7: %d seeded random masks with middle digits (every separator style): no violation (%s)" % (bf.get("random", 0), {k: v for k, v in bf["kinds"].items() if k.startswith("random")}))
 
     print("30. M-B: the statement's number kept on an account only when it fits; “this account in spite of its number” stays on the statement; Bank settings shows and clears it")
     MA = {"id": "ma", "bank": "Zeta Bank", "acct": "XXXXXXXX4455", "last4": "4455"}
@@ -1256,6 +1315,103 @@ with sync_playwright() as p:
     sp = A.evaluate(SP)
     ok(sp == {"XXXX XXXX XX12 34 vs ··9934": "which", "XXXX 1111 0 vs 1234567890": "which", "XXXX-XXXX-4455 vs 001122334455": "ready", "0011 **** 4455 vs 001122334455": "ready", "XX.XX.44.55 vs ··4455 (last 4 only)": "ready"},
        "masks split by spaces, dashes or dots read whole: the wrong ones asked, the right ones ready (%s)" % sp)
+    # ------------------------------------------------------------------------------------------------------------------
+    # The seventh review (review 7) of 04-Dec-2026: sections 37-40. Made-up data.
+    print("37. review 7, H1 and L3: a mask showing only middle digits compared place by place (never “nothing to compare”); a short number keeps its zeros")
+    IN = r"""() => { const L = (name, group, acNo) => ({name, group, acNo}), out = {};
+      const mk = (accts, conf) => { const c = {id: 'zzin', name: 'ZZ IN', bankAccounts: accts, choices: {}}; Object.entries(conf || {}).forEach(([k, v]) => choiceConfirm(c, k, v, {nosave: true})); return c; };
+      const A = () => ({id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}), ZL = [L('Zeta Bank', 'Bank Accounts', '001122334455')];
+      const d = (k, accts, s, leds) => { const c = mk(accts, {'bank:a1': leds[0].name}), st = {acct: s, bank: 'Zeta Bank'}; const r = bankLedgerDecide(c, c.bankAccounts[0], null, leds, st); out[k] = r.kind + (r.why ? ':' + r.why : ''); out[k + ' words'] = bankStmtWhy(c, c.bankAccounts[0], st); };
+      ['XXXX XXXX 99XX', 'XXXXX9XXXXXX', '••••-••••-99••', '**.**.**.**.99.**', 'XXXXXXXX9955', 'XXXX XXXX 44XX', 'XX11 XXXX XXXX', '••••••••44••', 'XXXX33XXXX55', 'XXXX22XXXX55', 'XXX44XXX', 'XXXX 2233 XXXX XX'].forEach(s => d(s, [A()], s, ZL));
+      d('two fit: XXXXXX33XXXX', [A(), {id: 'a2', bank: 'Zeta Bank', acct: '009988334499', last4: '4499'}], 'XXXXXX33XXXX', ZL);
+      d('one fits: XXXXXXXX44XX', [A(), {id: 'a2', bank: 'Zeta Bank', acct: '009988339999', last4: '9999'}], 'XXXXXXXX44XX', ZL);
+      out.fitsNone = bankNoFits(A(), bankStNo('XXXX XXXX XXXX')); out.fitsMid = bankNoFits(A(), bankStNo('XXXX XXXX 99XX')); out.fitsMidOk = bankNoFits(A(), bankStNo('XXXX XXXX 44XX'));
+      // (L3) a1 knows only its last 4 (6189), a2 is 54189036189: a statement printing 036189 fits a2 too, so it is asked
+      const c3 = mk([{id: 'a1', bank: 'Zeta Bank', acct: '', last4: '6189'}, {id: 'a2', bank: 'Zeta Bank', acct: '54189036189', last4: '6189'}], {'bank:a1': 'Zeta Bank'});
+      out.l3fits = bankNoFits(c3.bankAccounts[1], bankStNo('036189'));
+      const r3 = bankLedgerDecide(c3, c3.bankAccounts[0], null, [L('Zeta Bank', 'Bank Accounts', '')], {acct: '036189', bank: 'Zeta Bank'}); out.l3 = r3.kind + (r3.why ? ':' + r3.why : '');
+      return out; }"""
+    inn = A.evaluate(IN)
+    kinds = {k: v for k, v in inn.items() if not k.endswith("words")}
+    want = {"XXXX XXXX 99XX": "which:number", "XXXXX9XXXXXX": "which:number", "••••-••••-99••": "which:number", "**.**.**.**.99.**": "which:number", "XXXXXXXX9955": "which:number",
+            "XXXX XXXX 44XX": "ready", "XX11 XXXX XXXX": "ready", "••••••••44••": "ready", "XXXX33XXXX55": "which:number", "XXXX22XXXX55": "ready", "XXX44XXX": "which:number", "XXXX 2233 XXXX XX": "which:number",
+            "two fit: XXXXXX33XXXX": "which:number", "one fits: XXXXXXXX44XX": "ready"}
+    ok(all(kinds.get(k) == v for k, v in want.items()), "every digit a mask shows is compared, wherever it sits: middle digits not the account's asked, the right ones ready, two accounts fitting asked (%s)" % {k: (kinds.get(k), v) for k, v in want.items() if kinds.get(k) != v})
+    ok(inn["fitsNone"] is None and inn["fitsMid"] is False and inn["fitsMidOk"] is True, "nothing to compare only when no digit is shown (%s, %s, %s)" % (inn["fitsNone"], inn["fitsMid"], inn["fitsMidOk"]))
+    ok("only a few digits from the middle" in inn["XXX44XXX words"] and "Nothing was posted" in inn["XXX44XXX words"], "middle digits only, of another length: said plainly (%r)" % inn["XXX44XXX words"])
+    ok("(XXXX XXXX 99XX) are not this bank account\u2019s (\u00b7\u00b74455)" in inn["XXXX XXXX 99XX words"], "the digits a mask shows said as printed, not as its last digits (%r)" % inn["XXXX XXXX 99XX words"])
+    ok(inn["l3fits"] is True and inn["l3"] == "which:number", "L3: 036189 is a part of 54189036189 (zeros kept): asked which account, never posted into the other (%s, %s)" % (inn["l3fits"], inn["l3"]))
+    # the press itself (review 7's interior.py): XXXX XXXX 99XX against the ··4455 account with Zeta Bank confirmed
+    for acct, posts in [("XXXX XXXX 99XX", False), ("XXXXX9XXXXXX", False), ("XXXX XXXX 44XX", True)]:
+        case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": acct, "k": "in7" + acct[-3:]})
+        press(A, ms=1500)
+        sent = A.evaluate("() => window.__sent"); asked = A.locator("#app [data-post-ask=which]").count() == 1
+        ok((len(sent) == 1 and not asked) if posts else (sent == [] and asked), "Post with a statement printed %r: %s (%s, asked %s)" % (acct, "posted" if posts else "asked which account, nothing sent", sent, asked))
+        A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+
+    print("38. review 7, M1: a bill whose answer never came, or needs a look, is not Ready and not sent again; a plain refusal stays Approved with Tally's words")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "m17"})
+    A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid); A.evaluate(BILLS.replace("vendorName: 'Alpha Consultants'", "vendorName: 'Kappa Works ' + id").replace("invoiceDate: '2026-07-01'", "invoiceDate: '2026-08-1' + id.slice(-1)"), [cid, "m7A"]); A.evaluate(BILLS.replace("vendorName: 'Alpha Consultants'", "vendorName: 'Kappa Works ' + id"), [cid, "m7B"]); A.evaluate(BILLS.replace("vendorName: 'Alpha Consultants'", "vendorName: 'Kappa Works ' + id"), [cid, "m7C"])
+    A.wait_for_timeout(300)
+    pre7 = A.evaluate("(c) => [S.coId === c, Object.values(S.data[S.coId].entries).map(e => e.id + ':' + e.status + ':' + JSON.stringify(compute(e, S.coId).missing)), window.__toasts.slice(-6)]", cid)
+    A.evaluate("""() => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
+        const say = {m7A1: {ok: false, outcomeUnknown: true, message: 'No answer came from Tally for this entry'}, m7A2: {ok: false, needsReview: true, accepted: true, created: 2, batchN: 3, message: 'Tally made 2 of the 3 lines sent together'},
+          m7B1: {ok: false, message: 'Voucher totals do not match!'}, m7B2: {ok: true, byReply: true, verified: false, created: 1, vchId: '81'}, m7C1: {ok: false, needsReview: true, created: 0, altered: 0, lineError: ['Ledger missing'], message: 'Tally made none of it: Ledger missing'}, m7C2: {ok: false, accepted: true, message: 'Accepted by Tally, the reply did not say more'}};
+        return {ok: true, company: p.company, results: p.vouchers.map(v => Object.assign({id: v.id}, say[v.id]))}; }; render(); }""")
+    A.evaluate(RESET); A.evaluate("async (id) => { await postBillsToTally({ids: ['m7A1', 'm7A2', 'm7B1', 'm7B2', 'm7C1', 'm7C2'], cid: id}); }", cid); A.wait_for_timeout(800)
+    bs = A.evaluate("() => { const E = S.data[S.coId].entries, ready = (postBills(S.coId) || {ready: []}).ready.map(e => e.id); return Object.fromEntries(['m7A1', 'm7A2', 'm7B1', 'm7B2', 'm7C1', 'm7C2'].map(id => { const e = E[id]; return [id, {status: e.status, posted: !!e.exportedAt, unconf: !!e.postUnconfirmed, failedAt: !!e.postFailedAt, ready: ready.includes(id), err: (e.postError || '').slice(0, 60)}]; })); }")
+    look = all(bs[i]["status"] == "approved" and bs[i]["unconf"] and not bs[i]["ready"] and not bs[i]["failedAt"] and not bs[i]["posted"] for i in ["m7A1", "m7A2", "m7C2"])
+    ok(look, "no answer came / Tally's reply needs a look / accepted: Approved, under “Not confirmed in Tally”, not Ready (%s | before: %s | sent: %s)" % ({i: bs[i] for i in ["m7A1", "m7A2", "m7C2"]}, pre7, A.evaluate("() => window.__sent")))
+    ok(bs["m7B1"]["status"] == "approved" and bs["m7B1"]["ready"] and "totals do not match" in bs["m7B1"]["err"] and not bs["m7B1"]["unconf"] and bs["m7B2"]["posted"], "a plain refusal stays Approved with Tally's words (Ready to post again); the posted one posted (%s, %s)" % (bs["m7B1"], bs["m7B2"]))
+    ok(bs["m7C1"]["status"] == "approved" and not bs["m7C1"]["unconf"] and "none of it" in bs["m7C1"]["err"], "Tally's reply that it made none of it is its refusal (%s)" % bs["m7C1"])
+    A.evaluate(RESET); A.evaluate("async (id) => { await postBillsToTally({ids: ['m7A1', 'm7A2', 'm7C2'], cid: id}); }", cid); A.wait_for_timeout(600)
+    s2, t2 = A.evaluate("() => window.__sent"), A.evaluate("() => window.__toasts")
+    ok(s2 == [] and any("not confirmed by Tally yet" in t and "not sent twice" in t for t in t2), "a second press sends none of them again, and says why (%s | %s)" % (s2, t2))
+    A.evaluate("() => { Bridge.post = window.__fakePost; }")
+
+    print("39. review 7, L1, L2, L4: Cancel that posting says its outcome in words; an earlier posting's wait is not cancelled from here; the press goes on only if no posting started since")
+    A.evaluate("""() => { window.__acts = []; window.__toast7 = window.toast; window.toast = (m, o) => { window.__toasts.push(String(m)); window.__acts.push((o && o.actions || []).map(a => a.label)); if (o && o.actions) window.__lastActs = o.actions; return window.__toast7(m, o); };
+      window.__tcRpc7 = TCloud.rpc; window.__capi7 = Cloud.api; window.__tcOn7 = TCloud.on; window.__ptf7 = TCloud.postTargetFor; }""")
+    # L1: the cancel answers {ok: false} (taken, finished, a double click); a refusal of the right to cancel
+    A.evaluate(RESET); A.evaluate("async () => { TCloud.rpc = async () => ({ok: false}); await postWaitCancel({id: 'job-l1', cid: S.coId, company: 'ZZ Basics Traders'}, null); }"); t1 = A.evaluate("() => window.__toasts")
+    A.evaluate(RESET); A.evaluate("async () => { TCloud.rpc = async () => { throw Object.assign(new Error('Only the firm\\u2019s owner or staff can cancel a posting to Tally.'), {code: '42501'}); }; await postWaitCancel({id: 'job-l1', cid: S.coId, company: 'ZZ Basics Traders'}, null); }"); t1b = A.evaluate("() => window.__toasts")
+    ok(set(t1) == {"It has already started or finished."} and not any("[object Object]" in t for t in t1 + t1b), "ok: false said as “It has already started or finished.”, never an object (%s)" % t1)
+    ok(set(t1b) == {"Only the firm’s owner or staff can cancel a posting to Tally."}, "a refusal to cancel: the server's own words alone (%s)" % t1b)
+    # L2: every entry held by an earlier posting (maybe another person's): no Cancel offered, said where it is
+    A.evaluate("""(cidA) => { window.__cp7 = {rows: {'job-earlier-7': {id: 'job-earlier-7', client_id: cidA, status: 'waiting', done: 0, n: 1, company: 'ZZ Basics Traders', message: ''}}};
+      TCloud.on = () => true; TCloud.postTargetFor = () => '';
+      TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_enqueue') return {ok: true, none: true, dupes: a.p_payload.vouchers.map(v => ({id: v.id, job: 'job-earlier-7', status: 'waiting'}))}; if (fn === 'tally_post_cancel') return {ok: true}; return null; };
+      Cloud.api = async (p) => { const m = /tally_post_jobs\\?.*id=eq\\.([^&]+)/.exec(p); return m && window.__cp7.rows[m[1]] ? [JSON.parse(JSON.stringify(window.__cp7.rows[m[1]]))] : []; };
+      window.__l2 = PostRun.run({cid: cidA, what: 'bank lines'}, (function* (){ yield CloudPost.run(cidA, {company: 'ZZ Basics Traders', vouchers: [{id: 'v-l2', xml: ''}]}); })()); }""", cid)
+    A.wait_for_timeout(2500); A.evaluate(RESET); A.evaluate("() => { window.__acts = []; PostRun.refuse(() => {}); }")
+    l2 = A.evaluate("() => ({now: CloudPost.now, toasts: window.__toasts, acts: window.__acts})")
+    ok(l2["now"] and l2["now"]["id"] == "job-earlier-7" and not any("Cancel that posting" in a for a in sum(l2["acts"], [])) and any("earlier posting" in t and "Post page" in t for t in l2["toasts"]), "an earlier posting holds every entry: no Cancel offered, said where it is (%s)" % l2)
+    A.evaluate("() => { window.__cp7.rows['job-earlier-7'].status = 'cancelled'; }"); A.wait_for_timeout(3500)
+    # L4: refused while a posting runs; Cancel; meanwhile the person pressed and finished a posting themselves: not run again
+    A.evaluate("""(cidA) => { window.__again7 = 0; window.__rel7 = null; CloudPost.now = null;
+      window.__l4 = PostRun.run({cid: cidA, what: 'bank lines'}, (function* (){ yield new Promise(r => { window.__rel7 = r; }); })());
+      CloudPost.now = {id: 'job-l4', cid: cidA, company: 'ZZ Basics Traders', status: 'waiting', message: '', own: true};
+      TCloud.rpc = async (fn) => { if (fn === 'tally_post_cancel'){ await new Promise(r => setTimeout(r, 1500)); return {ok: true}; } return null; };
+      window.__lastActs = null; PostRun.refuse(() => { window.__again7++; }); }""", cid)
+    A.evaluate("() => { const a = (window.__lastActs || []).find(x => x.label === 'Cancel that posting'); if (a) a.run(); }"); A.wait_for_timeout(200)
+    A.evaluate("(cidA) => { CloudPost.now = null; window.__rel7(); return window.__l4.then(() => PostRun.run({cid: cidA, what: 'bank lines'}, (function* (){ yield 1; })())); }", cid)
+    A.wait_for_timeout(3000)
+    l4 = A.evaluate("() => ({again: window.__again7, busy: PostRun.busy()})")
+    ok(l4["again"] == 0 and not l4["busy"], "a press made meanwhile ran by itself; the cancelled press is not run a second time (%s)" % l4)
+    A.evaluate("(cidA) => { window.__again7 = 0; window.__l4 = PostRun.run({cid: cidA, what: 'bank lines'}, (function* (){ yield new Promise(r => { window.__rel7 = r; }); })()); CloudPost.now = {id: 'job-l4b', cid: cidA, company: 'ZZ Basics Traders', status: 'waiting', message: '', own: true}; window.__lastActs = null; PostRun.refuse(() => { window.__again7++; }); }", cid)
+    A.evaluate("() => { const a = (window.__lastActs || []).find(x => x.label === 'Cancel that posting'); if (a) a.run(); }"); A.wait_for_timeout(200)
+    A.evaluate("() => { CloudPost.now = null; window.__rel7(); }"); A.wait_for_timeout(3000)
+    ok(A.evaluate("() => window.__again7") == 1, "with no posting started meanwhile, the cancelled press goes on once (%s)" % A.evaluate("() => window.__again7"))
+
+    print("40. review 7, L5: a posting outside a posting run (payroll) is not the one a refusal names")
+    A.evaluate("""(cidA) => { window.__cp7.rows = {}; CloudPost.now = null;
+      TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_enqueue'){ window.__cp7.rows[a.p_id] = {id: a.p_id, client_id: a.p_client, status: 'waiting', done: 0, n: 1, company: 'ZZ Basics Traders', message: ''}; return {ok: true}; } return null; };
+      window.__pay = CloudPost.run(cidA, {company: 'ZZ Basics Traders', vouchers: [{id: 'pay-v1', xml: ''}]}); }""", cid)
+    A.wait_for_timeout(2500)
+    l5 = A.evaluate("() => ({now: CloudPost.now, busy: PostRun.busy()})")
+    ok(l5["now"] is None and not l5["busy"], "payroll's posting waiting in FinCom's cloud: not taken for a posting run's (%s)" % l5)
+    A.evaluate("() => { Object.values(window.__cp7.rows).forEach(r => { r.status = 'cancelled'; }); }"); A.wait_for_timeout(3000)
+    A.evaluate("() => { TCloud.rpc = window.__tcRpc7; Cloud.api = window.__capi7; TCloud.on = window.__tcOn7; TCloud.postTargetFor = window.__ptf7; window.toast = window.__toast7; }")
     ctx.close()
     br.close()
 
