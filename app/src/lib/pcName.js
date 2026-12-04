@@ -187,7 +187,8 @@ const PcName = {
       const ks = g.keys.slice().sort((a, b) => (rec.get(a).n === g.n ? 0 : 1) - (rec.get(b).n === g.n ? 0 : 1)), seq = [];
       ks.forEach((id) => (rec.get(id).l || []).forEach((h) => { if (!seq.includes(h)) seq.push(h); }));
       g.logins.forEach((u) => { const h = pcHash(u); if (!seq.includes(h)) seq.push(h); });
-      const at = new Map(seq.map((h, i) => [h, i])); g.logins.sort((a, b) => at.get(pcHash(a)) - at.get(pcHash(b)));
+      // (by its place in the record: a login whose key is gone from the list keeps its place, so nobody after it moves)
+      const by = new Map(g.logins.map((u) => [pcHash(u), u])); g.logins = seq.map((h) => by.get(h) || "\u0000" + h);
       const sj = seq.slice(0, 200).join(","); g.keys.forEach((id) => { const r = rec.get(id); if ((r.l || []).join(",") !== sj) { r.l = seq.slice(0, 200); SEEN.dirty = true; } });
     });
     seenSave();

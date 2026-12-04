@@ -300,6 +300,11 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
   ok(A0.r4 === A1.r4 && A0.r2 === A1.r2 && A1.r1 === A1.r3 && A1.r1 === A0.r1, "finding 4: a renamed server's quiet login joins its computer: the smaller number kept, nobody else moves (" + J(A0) + " -> " + J(A1) + ")");
   const r5 = key("r5", "PC5 \u00b7 gita", beat("PC5", "PC5\\gita", "b-g")); setP([r1, r2, r3, r4, r5]); const A2 = labP([r1, r2, r3, r4, r5]);
   ok(A2.r5 === "Computer 5", "finding 4: the retired number is never given again (a new computer: " + A2.r5 + ")");
+  // (a key gone from the list altogether: the logins after its login keep their numbers)
+  ({ PcName: P } = await fresh()); T0 = 0;
+  const g1 = key("g1", "PC2 \u00b7 u1", beat("PC2", "PC2\\u1", "b-g1")), g2 = key("g2", "PC2 \u00b7 u2", beat("PC2", "PC2\\u2", "b-g2")), g3 = key("g3", "PC2 \u00b7 u3", beat("PC2", "PC2\\u3", "b-g3"));
+  setP([g1, g2, g3]); const G0 = [P.login("g2", "u2"), P.login("g3", "u3")]; setP([g2, g3]); const G1 = [P.login("g2", "u2"), P.login("g3", "u3")];
+  ok(J(G0) === J(G1) && G0[0] === "Windows login 2", "finding 4: a key gone from the list: the other logins keep their numbers (" + J(G0) + " -> " + J(G1) + ")");
   const st = [...LS.values()].join(" ");
   ok(st.length > 0 && !/SRV|ravi|priya|meena|anil|gita|PC4|OTHER/i.test(st), "low 11: the browser's record holds no computer's name and no login (" + st.slice(0, 120) + ")");
   // finding 5: a different machine with the same Windows name (a clone) is not "this computer"; two options in a filter
