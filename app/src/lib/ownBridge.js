@@ -262,13 +262,14 @@ export function keptRec() {
 // Tally sign and its panel, the Post to Tally line, every press that goes to the bridge, the support page).
 //   known()    this browser's own facts that FinCom Bridge is installed here: a key held, its own bridge found here before
 //              (rememberedOwn), a bridge kept from before sign-out (keptRec), or FinCom's cloud's own / kept bridge;
-//              whether or not FinCom's cloud lists it (step 1 then has no Download)
+//              whether or not FinCom's cloud lists it; or (review of round 5) a bridge of the firm heard now: installed,
+//              as step 1 said since round 0. It decides step 1's Download line alone, never blocked()
 //   blocked()  the browser may not look on 127.0.0.1 (denied, or "prompt" on a public site) and nothing answers here.
 //              Review of round 5 (states 2): whatever this browser knows; nothing can be known until Allow is pressed, so
 //              the page leads with Allow and every surface says that one cause (known() only drops step 1's Download)
 export function known() {
   try {
-    if ((typeof Bridge === "object" && Bridge.on && Bridge.on()) || rememberedOwn() || keptRec()) return true;
+    if ((typeof Bridge === "object" && Bridge.on && Bridge.on()) || rememberedOwn() || keptRec() || bridgesOf().some((x) => fresh(x.at))) return true;
     const o = mineState(); return !!(o.own || o.kept);
   } catch (e) { return false; }
 }
