@@ -181,8 +181,10 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
       {a && a.kind === "link" && a.co && canWrite() && !pick && <button type="button" className="linkbtn" data-tsm-go-choose="" onClick={() => setPick(true)}>Choose another client</button>}
       {/* next-fix-steps-exact: this browser reaches no bridge of its own; what each Windows login's bridge told FinCom's cloud */}
       {/* next-fix-local-allow: folded, for support */}
-      {now.heard && now.heard.length > 0 && <details className="tsm-more" data-tsm-more=""><summary className="linkbtn">More (for support)</summary><div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
-        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.user + ": " + x.say}</li>))}</ul></div></details>}
+      {/* (review of round 3, L6: folded only on the browser's-leave step 1; other steps as before) */}
+      {now.heard && now.heard.length > 0 && (() => { const list = <div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
+        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.user + ": " + x.say}</li>))}</ul></div>;
+        return ["blocked", "ask"].includes(now.hook) ? <details className="tsm-more" data-tsm-more=""><summary className="linkbtn">More (for support)</summary>{list}</details> : list; })()}
     </div>;
   return <section className="tsm-card tsm-guide" aria-label="Connect Tally" data-tsm-guide={now ? now.n : "done"} data-tsm-hook={now ? now.hook || undefined : undefined} data-tsm-login={cs.login || undefined} data-tsm-forced={forced ? "" : undefined}>
     <div className="tsm-guide-top"><b className="tsm-guide-title">Connect Tally</b><span className="tsm-note" data-tsm-who="">{who}</span>
@@ -986,6 +988,8 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   else { dot = "ok"; title = "Connected to Tally";
     sub = [ok.length === 1 ? "TallyPrime on port " + ok[0].port : ok.length > 1 ? ok.length + " Tallys (ports " + ok.map((t) => t.port).join(", ") + ")" : "TallyPrime",
       nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }
+  // (review of round 3, L4: the Allow line shows and the step to do has its own Check again: that one only)
+  const dupCk = ready && far === "blocked" && down && !!cs.now.act && cs.now.act.kind === "check";
   const many = !down && login && (T.tallys.length > 1 || T.unknown.length > 0 && ok.length > 1);
   return <section className="tsm-card tpt-top" aria-label="Your Tally" data-tsm-top={down ? "down" : login ? "up" : cs.mode} data-tsm-head="" data-tsm-stopped={stop ? "" : undefined}>
     <div className="tpt-top-main"><Dot k={dot} /><div className="tpt-top-words"><div className="tpt-top-title" data-tsm-top-title="">{title}</div>
@@ -1009,7 +1013,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {/* next-tally-simple2: How to connect opens the six steps under this card */}
       {cs.mode === "laptop" && <button type="button" className="linkbtn" data-tsm-steps-link="laptop" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
       {login && !down && <button type="button" className="linkbtn" data-tsm-steps-link="" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
-      {!leave && <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}</span>
+      {!leave && !dupCk && <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}</span>
   </section>;
 }
 // not connected and no client in the table: the short card (the design's "Clients and Tally" under the steps)

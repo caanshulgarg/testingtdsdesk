@@ -193,7 +193,9 @@ function onPerm() {
 export function askAllow() {
   if (LOCALB.busy) return;
   HERE.last = null; HERE.askAt = Date.now(); LOCALB.noBox = false; LOCALB.n++; look(LOCALB.perm !== "granted"); soonDraw();
-  setTimeout(() => { permOf().then((v) => { if (v) LOCALB.perm = v; if (v === "prompt") LOCALB.noBox = true; soonDraw(); }, () => {}); }, 1500);
+  // (review of round 3, L3: a browser that fires no change event: "granted" read here starts the full look, as onPerm)
+  setTimeout(() => { permOf().then((v) => { const was = LOCALB.perm; if (v) LOCALB.perm = v; if (v === "prompt") LOCALB.noBox = true;
+    if (v === "granted" && was !== "granted") { HERE.last = null; LOCALB.busy = false; LOCALB.n++; look(); } soonDraw(); }, () => {}); }, 1500);
 }
 // once for this tab at its start (below), and once more the first time the Tally page or the icon's popover asks (a bridge
 // started since the app was opened is found there without Check again)
@@ -244,6 +246,13 @@ export function keptOwn() {
   if (!m || !m.id || String(m.uid || "") !== curUid()) return null;
   const k = bridgesOf().find((b) => b.id === m.id), kp = typeof Bridge === "object" && Bridge.urlPort ? Bridge.urlPort(m.url || "") : 0, x = k && localOf(k, localBridges());
   return k && !(x && x.sameSession === false) && (!k.port || !kp || k.port === kp) ? Object.assign({ how: "kept", keptAt: String(m.at || "") }, k) : null;
+}
+// review of round 3 (2, 3): the kept record of this FinCom user alone, whether or not FinCom's cloud lists its bridge: a
+// fact of this browser that the bridge was installed here (step 1: no Download while the browser may not look)
+export function keptRec() {
+  if (cfgOf().key || !cannotLook()) return null;
+  let m = null; try { m = JSON.parse(localStorage.getItem(KEPTKEY()) || "null"); } catch (e) { m = null; }
+  return m && m.id && String(m.uid || "") === curUid() ? m : null;
 }
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayW = (t) => { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "-" + MON[d.getMonth()] + "-" + d.getFullYear(); };
@@ -502,7 +511,8 @@ export function hereCloud(co, want) {
   // (a bridge kept from before sign-out: never "Tally ready", only what it is: review of round 0, H1)
   if (o.state === "none" && o.kept) return { code: "none", level: "idle", label: "Tally not confirmed", short: "Not confirmed", hint: keptWords(o.kept, o.say && o.say.kind === "ask"), next: [{ act: "tallyGuide", label: "Tally page" }] };
   // (a browser holding the bridge's key whose look is allowed: "Bridge stopped" stays its own words, as before)
-  if (o.state !== "ok" || o.from !== "beat" || !o.own || (o.far !== "blocked" && typeof Bridge === "object" && Bridge.on())) return null;
+  // (review of round 3, L5: only while the browser may not look; a browser that may look keeps base's words)
+  if (o.state !== "ok" || o.from !== "beat" || !o.own || (o.far !== "blocked" && (!cannotLook() || (typeof Bridge === "object" && Bridge.on())))) return null;
   const company = co ? [...o.names.values()].find((n) => coKey(n) === coKey(want) || (globalThis.LinkRec && LinkRec.same(n, want))) || "" : [...o.names.values()].join(", ");
   if (!o.names.size && !o.noCo) return { code: "closed", level: "warn", label: "Tally closed", hint: o.why || "Open TallyPrime" + (want ? " and load " + want : "") + "." };
   if (co && !company) return { code: "nocompany", level: "warn", label: "Company not open", hint: "Open " + want + " in TallyPrime." };

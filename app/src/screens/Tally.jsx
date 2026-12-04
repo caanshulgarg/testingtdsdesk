@@ -24,6 +24,7 @@ import { beatFresh, lnaDenied, LNA_SAY } from "../lib/tallyConnect.js";
 import { TodayStatus } from "../parts/TallyFetch.jsx";
 // 02-Nov-2026 (next-tally-simple): the owner's approved design, the simple page above For support
 import SimpleTally, { SupportTools } from "../parts/TallySimple.jsx";
+import { AllowSteps } from "../parts/LocalAllow.jsx";   // next-fix-local-allow: the browser's leave, its numbered steps
 import { ownBridge, ownOpen, NO_TALLY } from "../lib/tallySimple.js";
 import { connectNow, stepLine } from "../lib/connectSteps.js";
 import { useState, useEffect, Children } from "react";
@@ -1059,6 +1060,15 @@ function DownHelp({ c }) {
   </ol><div className="row" style={{ marginTop: 8 }}><Act act="bridgeTest" className="btn small primary">Retry</Act></div></div>;
 }
 
+// next-fix-local-allow (review of round 3, 1): a browser holding the bridge's key that may not reach it: the one cause, with
+// Show me how (the same numbered steps as the Tally page), never the checklist to start the bridge or the 6-digit code
+function LeaveLine() {
+  const [open, setOpen] = useState(false);
+  return <div className="bk-warn" data-bridge-leave="">{Bridge.say(null, "") + " "}
+    <button type="button" className="linkbtn" data-bridge-allow-how="" aria-expanded={open ? "true" : "false"} onClick={() => setOpen(!open)}>{open ? "Hide" : "Show me how"}</button>
+    {open && <AllowSteps />}</div>;
+}
+
 function SetupSteps() {
   const st = Bridge.st, connected = Bridge.on() && Bridge.up();
   const Step = ({ n, done, title, children }) => <li className={done ? "done" : ""}><b>{(done ? "✔ " : "") + title}</b>{children && <div>{children}</div>}</li>;
@@ -1124,6 +1134,7 @@ function BridgeLog() {
 export function BridgeSettings({ inDetails = false }) {
   const c = Bridge.cfg(), st = Bridge.st;
   if (Bridge.blocked()) return <div className="pane"><h2>FinCom Bridge on this computer</h2><p className="note" style={{ margin: 0 }}>Pages opened on claude.ai cannot reach programs on your computer. To connect to Tally, use the downloaded app (<b>Download standalone app</b>) on the computer where TallyPrime runs.</p></div>;
+  const leave = !!c.key && st.state !== "ok" && (Bridge.leaveOff() || st.code === "bridge_blocked" || st.error === Bridge.BLOCKED);
   const MODE = { auto: "The bridge finds the TallyPrime running in your Windows session" + (st.user ? " (" + st.user + ")" : "") + " and ignores other users’ Tally.", config: "The bridge uses the Tally ports listed in its settings file.", fallback: "Windows did not tell the bridge which Tally is yours: choose it below." };
   return <>
     <div className="pane" data-connect-section=""><h3 style={{ marginTop: 0 }}>FinCom Bridge on this computer</h3><p className="note" style={{ margin: "0 0 12px" }}>This browser and FinCom Bridge on the same computer: the company open in Tally is followed, ledgers load straight from Tally, and entries are posted without files. Other computers post through FinCom’s cloud.</p>
@@ -1133,7 +1144,7 @@ export function BridgeSettings({ inDetails = false }) {
       <label className="chk" style={{ marginTop: 8 }}><input type="checkbox" checked={!!c.follow} onChange={(ev) => bridgeSet("follow", ev.target.checked)} /> Follow the company open in Tally (switch FinCom to it automatically)</label>
       <div className="row" style={{ marginTop: 10 }}><Act act={c.key ? "bridgeTest" : "bridgeConnect"} className="btn small primary">{c.key ? "Check connection" : "Connect"}</Act>{c.key && <Act act="bridgeOff">Disconnect</Act>}</div>
       <div style={{ margin: "12px 0 0" }}><TallyStates co={S.coId ? CO() : null} /></div>
-      {!(Bridge.on() && Bridge.up()) && <SetupSteps />}
+      {!(Bridge.on() && Bridge.up()) && !leave && <SetupSteps />}
       {c.key && <div style={{ marginTop: 12 }}>{st.state === "ok" ? <>
         <p className="note" style={{ margin: "0 0 6px" }}>{"FinCom Bridge " + (st.version || "") + " connected" + (st.allowImport === false ? " (posting switched off in the bridge)" : "") + ". Checked " + fmtTime(st.at) + "."}</p>
         <p className="note" style={{ margin: "0 0 6px" }}>{MODE[st.mode] || ""}</p>
@@ -1147,7 +1158,7 @@ export function BridgeSettings({ inDetails = false }) {
           <Diagnosis />
           <BridgeLog />
         </div>}
-      </> : <><p className="bk-warn">{st.error || "Not checked yet."}</p>{st.state === "down" && <DownHelp c={c} />}</>}</div>}
+      </> : leave ? <LeaveLine /> : <><p className="bk-warn">{st.error || "Not checked yet."}</p>{st.state === "down" && <DownHelp c={c} />}</>}</div>}
     </div>
     <TallyHistory />
   </>;

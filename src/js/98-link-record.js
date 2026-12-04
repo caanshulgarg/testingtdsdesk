@@ -284,8 +284,10 @@ function tallyServeDevs(){
 }
 function tallyServeOwn(){
   try { const b = typeof globalThis.tallyOwnBridge === "function" ? globalThis.tallyOwnBridge() : null; if (b && b.id) return b.id; } catch (e){}
-  // (next-fix-local-allow, review of round 0, L1: a bridge id left from before sign-out, with no key, is no one's own)
-  try { const c = (typeof Bridge === "object" && Bridge.cfg && Bridge.cfg()) || {}; return (c.key && c.bridgeId) || ""; } catch (e){ return ""; }
+  // (next-fix-local-allow, review of round 0, L1: a bridge id left from before sign-out, with no key, is no one's own while
+  // the browser may not look; review of round 3, L8: a browser that may look keeps base's rule)
+  try { const c = (typeof Bridge === "object" && Bridge.cfg && Bridge.cfg()) || {}, blind = typeof FCOwn === "object" && FCOwn.cannotLook && FCOwn.cannotLook();
+    return ((c.key || !blind) && c.bridgeId) || ""; } catch (e){ return ""; }
 }
 // the plain words "Open <company> in Tally" (open in none) only where they are true: another computer key of the firm was
 // heard within 3 minutes, and the linked key (devId) is heard too (its Tally simply lacks the company) or that other key is
