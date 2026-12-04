@@ -108,7 +108,7 @@ async function openStatement(sid, quiet){
   b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
   const st0 = b.stmts.find(s => s.id === sid);
   if (st0 && st0.n > b.rows.length && await bankHeal(b.cid, b.stmts, null, 1)) b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
-  // its figures again from its lines when none is held (a repair before 05-Dec-2026 kept the totals from before it): once, saved
+  // its figures again from its lines when none is held (a repair before 04-Dec-2026 kept the totals from before it): once, saved
   if (st0 && b.rows.length && !b.rows.some(r => r.balOk === false) && typeof stmtRefigure === "function" && stmtRefigure(st0, b.rows)) saveBank({stmts: true});
   // rows still undecided pick up whatever was learnt since this statement was last open
   if (b.rows.some(r => r.state === "attention" || (r.state === "suggested" && r.source !== "history"))) suggestAll(b.rows, true); b.limit = 100; b.pendingRule = null; b.sel.clear(); b.sticky.clear(); b.undo = null;
@@ -301,7 +301,7 @@ function bankNameOf(t){
 function statementMeta(lines){
   const txt = lines.join("\n");
   // the bank and its IFSC from the statement's own heading and account block, never from a line that reads as a
-  // transaction's narration (a party's bank and IFSC: 05-Dec-2026, an ICICI statement named State Bank of India)
+  // transaction's narration (a party's bank and IFSC: 04-Dec-2026, an ICICI statement named State Bank of India)
   const head = lines.filter(l => !/\b(UPI|NEFT|RTGS|IMPS|NACH|ECS|MMT|CHQ|CLG|TRF|INFT|BIL|ACH)\b|[\/\-][A-Z]{4}0[A-Z0-9]{6}\b|\b[A-Z]{4}0[A-Z0-9]{6}[\/\-]/i.test(l)).join("\n");
   const meta = {};
   const ac = txt.match(/(?:a\/?c|account)\s*(?:no|number|num)?\.?\s*[:\-]?\s*([0-9Xx*]{6,20})/i);
@@ -736,7 +736,7 @@ function parseByLines(pages){
     });
   });
   // a statement printed newest first (the test checkBalances makes) is put in date order before the balance steps, so
-  // each line's balance change is measured against the line truly before it, never the one printed above it (05-Dec-2026:
+  // each line's balance change is measured against the line truly before it, never the one printed above it (04-Dec-2026:
   // a Kotak statement's deposits were given the amount of the line above, or left out). Turned round, never sorted: the
   // lines of one day keep their printed order, reversed, across pages too
   if (rows.length > 1 && rows[0].date > rows[rows.length - 1].date) rows.reverse();

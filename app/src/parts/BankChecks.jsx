@@ -174,7 +174,7 @@ export function FixBanner() {
   if (!b || !st) return null;
   const bad = breakRows().filter((r) => r.state !== "ignored");
   const okN = b.rows.filter((r) => r.amtOk && r.state !== "ignored" && typeof bankAmtOkValid === "function" && bankAmtOkValid(r)).length;
-  // (05-Dec-2026) the opening and closing are said only with lines held: a statement whose every line follows its balance
+  // (04-Dec-2026) the opening and closing are said only with lines held: a statement whose every line follows its balance
   // has nothing to say about them. Each banner can be closed for the statement as it is (bankHidden, src/js/22-bank-guards.js)
   const sum = bad.length && st.summaryOk === false ? "The statement’s opening and closing do not agree with its lines." : "";
   const okWords = okN ? okN + (okN === 1 ? " entry was" : " entries were") + " checked by a person against the bank’s statement and " + (okN === 1 ? "does" : "do") + " not follow the running balance." : "";

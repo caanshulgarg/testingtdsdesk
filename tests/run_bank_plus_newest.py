@@ -1,6 +1,6 @@
 """python3 run_bank_plus_newest.py - a bank statement PDF "without headings", printed NEWEST FIRST, five columns (date |
 details with a serial no. and time | ref | amount | running balance), its withdrawals printed plain ("2,500.00") and its
-deposits with a leading plus ("+12,000.00"), was read wrongly (05-Dec-2026): the "+" amounts were not read as money, and
+deposits with a leading plus ("+12,000.00"), was read wrongly (04-Dec-2026): the "+" amounts were not read as money, and
 the lines' amounts were worked out from the balance change in printed order, so deposits took the amount of the line
 printed above them or were left out, and lines were held.
 

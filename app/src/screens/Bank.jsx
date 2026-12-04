@@ -483,7 +483,7 @@ export function BankPage() {
   // the account's Tally ledger, once confirmed, is a few words in the header line (24-Oct-2026: a line of its own)
   const accFull = acc.id ? acc : Object.assign({ id: st.acctId, bank: st.bank }, acc), accSure = !!accLedger && !accChoice.gone && accChoice.state === "confirmed";
   const repaired = b.rows.filter((r) => r.repaired).length, book = b.books[st.acctId];
-  // (05-Dec-2026) the statement's Withdrawals and Deposits, added up from its lines as they are now (stmtTotals,
+  // (04-Dec-2026) the statement's Withdrawals and Deposits, added up from its lines as they are now (stmtTotals,
   // src/js/22-bank-guards.js), never a total kept from before a repair; the table's foot adds up the lines shown
   const tot = stmtTotals(st, b.rows), sum = (k) => money(k === "debit" ? tot.totDr : tot.totCr);
   // the lines the table lists: the tab, search, column filters and dates (bankVisibleRows, src/js/22), then the quick
@@ -519,7 +519,7 @@ export function BankPage() {
             ? <StmtPick b={b} st={st} />
             : <h2 className="bk-title">{stmtBank(st) + (stmtLast4(st) ? " ··" + stmtLast4(st) : "")}</h2>}
           {accSure && <BankLedger co={CO()} acc={accFull} compact />}
-          {/* the statement named once: the picker's name holds its period (05-Dec-2026) */}
+          {/* the statement named once: the picker's name holds its period (04-Dec-2026) */}
           {b.stmts.length <= 1 && <span className="bsp-period" data-bank-period="">{stmtPeriod(st)}</span>}
           <div className="bk-sub">{st.acct ? "A/c " + st.acct + " · " : ""}{b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
         </div>

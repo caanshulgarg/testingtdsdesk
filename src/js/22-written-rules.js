@@ -412,7 +412,7 @@ async function uploadStatements(files, force, opts){
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){
         const short = String(meta.bank || "").split(" ")[0].toLowerCase(), same = co.bankAccounts.filter(a => short && String(a.bank || "").toLowerCase().startsWith(short));
-        // (never another bank's account: an ICICI statement went to the client's one SBI account, 05-Dec-2026)
+        // (never another bank's account: an ICICI statement went to the client's one SBI account, 04-Dec-2026)
         acc = same.length === 1 ? same[0] : !short && co.bankAccounts.length === 1 ? co.bankAccounts[0] : null;
       }
       let newAcc = false;

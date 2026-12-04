@@ -13,7 +13,7 @@ function pagesToFix(rows){
 }
 async function readPagesAgain(file, pages, force, progress){
   if (force === "claude") return (await claudeStatement(file, progress, pages)).rows;
-  // a PDF with its text inside (free): read again from its text, every page, by the readers an upload uses (05-Dec-2026:
+  // a PDF with its text inside (free): read again from its text, every page, by the readers an upload uses (04-Dec-2026:
   // the running balance of the lines on one page needs the pages before and after it)
   if (!force && isPdf(file)) try {
     const tp = await pdfTextPages(file);
@@ -67,7 +67,7 @@ function spliceMissing(rows, found, accId, keys, opening){
   }
   return {rows: out, added};
 }
-// The statement read again (05-Dec-2026, a statement read wrongly before "+" deposits were read): each line read again is
+// The statement read again (04-Dec-2026, a statement read wrongly before "+" deposits were read): each line read again is
 // matched to the statement's line of the same date and printed balance, in date order. A line not in the statement is put
 // in its place; a line whose amount or side differs is corrected when the line read again fits the running balance. The
 // statement's lines keep everything a person decided (ledger, type, state, splits, notes): only the amount changes. A

@@ -638,7 +638,7 @@ run_bank_icici_detailed.py            120  TDSDESK_SITE=../app/dist-test
 run_tally_split_choice.py             180  TDSDESK_SITE=../app/dist-test
 run_bank_dec_heal.py                  120  TDSDESK_SITE=../app/dist-test
 run_bank_deleted_reupload.py          150  TDSDESK_SITE=../app/dist-test
-# next-fix-bank-plus (05-Dec-2026): a PDF without headings printed newest first, its deposits with a "+": every line read, the
+# next-fix-bank-plus (04-Dec-2026): a PDF without headings printed newest first, its deposits with a "+": every line read, the
 # old reading repaired by Read those pages again (made-up statement)
 run_bank_plus_newest.py               180  TDSDESK_SITE=../app/dist-test
 # the same branch: a statement's figures healed from its lines, its banner (held lines only, OK hide, one button), its name

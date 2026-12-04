@@ -15,7 +15,7 @@ export function bankWords(st, rows) {
   // (review) lines with no balance are never checked (22-bank-guards): "Every line fits" only when some line was checked
   const fit = live.filter((r) => r.balOk === true).length, noBal = live.filter((r) => r.balOk == null && !r.amtOk && !r.gap).length;
   const c = st.cut, hid = typeof bankHidden === "function" && bankHidden(st);
-  // (05-Dec-2026) the opening and closing only with lines held; the notes a person closed on the Bank page are not said again
+  // (04-Dec-2026) the opening and closing only with lines held; the notes a person closed on the Bank page are not said again
   const w = [
     off ? lines(off, "does", "do") + " not fit the running balance." : "",
     c ? (c[0] + 1 === c[1] ? "Page " + c[1] + " was not read." : "Pages " + (c[0] + 1) + " to " + c[1] + " were not read.") : "",

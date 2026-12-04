@@ -1,4 +1,4 @@
-"""python3 run_bank_banner_figures.py - a statement's figures, banner and name (next-fix-bank-plus, 05-Dec-2026; made-up data):
+"""python3 run_bank_banner_figures.py - a statement's figures, banner and name (next-fix-bank-plus, 04-Dec-2026; made-up data):
 the owner's ICICI statement, every line following its balance, showed "The statement's opening and closing do not agree
 with its lines" forever, Withdrawals/Deposits from before a repair, and was named "State Bank of India".
   G. a statement kept with stale figures (totDr 99,999 / totCr 1 / summaryOk false) over three lines that follow their

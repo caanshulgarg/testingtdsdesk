@@ -100,7 +100,7 @@ with sync_playwright() as p:
         ok(bx and bx["w"] >= min(300, w - 60) and bx["h"] >= 20 and "1 entry was checked by a person" in bx["t"], "%d px: the checked line is said, seen (%s)" % (w, bx and {k: bx[k] for k in ("w", "h")}))
     pg.set_viewport_size({"width": 1440, "height": 950}); pg.wait_for_timeout(300)
     bn = E("(document.querySelector('[data-bank-checked-banner]') || {}).innerText || ''")
-    # (next-fix-bank-plus, 05-Dec-2026) the opening and closing are said only with lines held
+    # (next-fix-bank-plus, 04-Dec-2026) the opening and closing are said only with lines held
     ok("1 entry was checked by a person" in bn and "opening and closing do not agree" not in bn, "the statement's note, seen on the page, says it (no opening/closing words without held lines): %s" % bn)
     if SHOTS:
         E("() => { B().drawer = null; render(); }"); pg.wait_for_timeout(400)

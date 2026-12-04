@@ -106,7 +106,7 @@ function bankToggle(cb, shift){
   bankLightRefresh();
 }
 function bkAmt(n){ return n ? INR.format(r2(n)) : ""; }
-// a statement named everywhere alike (05-Dec-2026): the bank first (the account's: the bank its confirmed Tally ledger
+// a statement named everywhere alike (04-Dec-2026): the bank first (the account's: the bank its confirmed Tally ledger
 // names, else the account's, else the statement's), the account's last 4, then the period its lines cover
 function stmtBank(st){
   const acc = accountFor(st) || {};

@@ -248,7 +248,7 @@ html.nl #app .bs-head .nl-stmtpick { position: relative; display: inline-flex; a
   color: var(--foreground); vertical-align: middle; cursor: pointer; }
 html.nl #app .bs-head .nl-stmtpick:hover { border-color: var(--accent); }
 html.nl #app .bs-head .nl-stmtpick:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent); }
-/* the statement's name whole (05-Dec-2026: "ICICI Bank 14921 — 08-Oct-2026 t…" was cut off): the bank on one line, its whole
+/* the statement's name whole (04-Dec-2026: "ICICI Bank 14921 — 08-Oct-2026 t…" was cut off): the bank on one line, its whole
    period under it, in the height of one box (never cut off) */
 html.nl #app .bs-head .nl-stmtlbl { display: flex; flex-direction: column; min-width: 0; white-space: nowrap; font-size: 12.5px; font-weight: 600; line-height: 14px; }
 html.nl #app .nl-period { white-space: nowrap; font-variant-numeric: tabular-nums; }

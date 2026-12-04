@@ -806,7 +806,7 @@ function bankClick(t){
     case "fixFree": fixBreaks(null); return true;
     case "fixGoogle": fixBreaks("google"); return true;
     case "fixClaude": fixBreaks("claude"); return true;
-    // (05-Dec-2026) one button: the best reader at hand: a statement read from a PDF's own text is read again from it (exact,
+    // (04-Dec-2026) one button: the best reader at hand: a statement read from a PDF's own text is read again from it (exact,
     // free); else Claude, then Google OCR, then the free reader
     case "fixBest": { const st = curStmt(); fixBreaks(st && /^PDF/.test(st.method || "") ? null : claudeReady() ? "claude" : googleReady() ? "google" : null); return true; }
     // a Bank banner closed for the statement as it is now: a new problem shows it again; held lines stay held

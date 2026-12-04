@@ -108,7 +108,7 @@ with sync_playwright() as p:
         pk = hd and hd["pick"]
         ok(pk is not None, "the statement's box is drawn by the new look (%s)" % (hd and hd["sel"]))
         if pk:
-            # (next-fix-bank-plus, the owner 05-Dec-2026) the statement's name is never cut off: the bank, then its whole period
+            # (next-fix-bank-plus, the owner 04-Dec-2026) the statement's name is never cut off: the bank, then its whole period
             # beside it, or under it when the line has no room
             ok(not pk["cut"] and "Demo Bank OD" in pk["text"] and "to 09-Nov-2026" in pk["text"], "the statement's name: never cut off (%s)" % pk)
             ok(pk["inHead"] and pk["inId"] and pk["textIn"], "the statement's box and its words wholly inside the header, not clipped (%s)" % pk)

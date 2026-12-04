@@ -59,7 +59,7 @@ with sync_playwright() as p:
         if not on:
             ok("Every line fits the running balance" in note, "%s: says every line fits (%s)" % (name, note.replace("\n", " ")[:160]))
             continue
-        # (next-fix-bank-plus, 05-Dec-2026) the opening and closing are said only with a line held; alone, nothing to say
+        # (next-fix-bank-plus, 04-Dec-2026) the opening and closing are said only with a line held; alone, nothing to say
         if on == ["sum"]:
             ok(WORDS["sum"] not in note, "sum: the opening/closing words only with a line held (%s)" % note.replace("\n", " ")[:160])
             continue
