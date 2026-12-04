@@ -10,6 +10,9 @@
 //               moves nobody; the refused-bridge headline says what its details say
 // Exits 1 on a failure.
 const G = globalThis;
+const LS = new Map();
+G.localStorage = { getItem: (k) => (LS.has(k) ? LS.get(k) : null), setItem: (k, v) => LS.set(k, String(v)), removeItem: (k) => LS.delete(k) };
+G.S = { firm: { id: "firm-test" } };
 G.TCloud = { pane: { devices: [] }, localRow: () => (G.__local ? { device: { id: G.__local } } : null) };
 G.TLight = { st: { all: [], devs: [] } };
 G.Bridge = { st: { user: "" } };
@@ -127,7 +130,7 @@ const EX = [["Paid by OFFICE\\ravi then it stopped", "Paid by another login then
   ["Mail ACCOUNTS\\RAJ now.", "Mail another login now."], ["my folder C:\\Users\\anshul\\Desktop", "my folder C:\\Users\\anshul\\Desktop"]];
 for (const [a, b] of EX) { const o = PcName.scrub(a); ok(o === b, "exactly: " + J(a) + " -> " + J(o)); }
 // (c) the table: every sentence of the bridge's and the cloud's that can carry a name, in fixed words (an unknown name too)
-ok(Array.isArray(PcName.SAYS) && PcName.SAYS.length >= 20 && PcName.SAYS.every((x) => typeof x[0] === "string" && x[1] instanceof RegExp && typeof x[2] === "function"),
+ok(Array.isArray(PcName.SAYS) && PcName.SAYS.length >= 20 && PcName.SAYS.every((x) => typeof x[0] === "string" && x[1] instanceof RegExp && (typeof x[2] === "function" || x[3] === true)),
   "one table of the bridge's and the cloud's sentences (PcName.SAYS: where, template, fixed words): " + (PcName.SAYS ? PcName.SAYS.length : "none"));
 const FIX = [
   ["Port 9001 is the TallyPrime of QX-PC9\\Zed Q, another Windows user on this computer. FinCom Bridge uses only your own TallyPrime (OFFICE\\anshul): open TallyPrime in your own login and use its port.",
@@ -161,9 +164,11 @@ for (const [a, b] of FIX) { const o = PcName.scrub(a); ok(o === b, "fixed words:
 // (b) the message's own structured names (a bridge's answer: its user fields), exactly
 const sd = PcName.deep({ heldUser: "QX-PC9\\Zed Q", words: "Port 9003 is held by QX-PC9\\Zed Q now", rows: [{ say: "QX-PC9\\Zed Q has it" }] });
 ok(!/Zed/.test(sd.words + sd.rows[0].say), "a bridge's answer's own user field said nowhere in its sentences: " + J([sd.words, sd.rows[0].say]));
-// (d) one machine one label: another login's key on this computer is "this computer" too
+// (d) one machine one label: another login's key on this computer is "this computer" too, once its bridge answers here
+// (check round 1, finding 5: a key of the same Windows name with no such proof may be another machine, a clone)
+FCOwn.LOCALB = { list: [{ bridgeId: "go-1" }, { bridgeId: "go-5" }] }; PcName.memo = { k: null };
 ok(PcName.label("k5") === "this computer" && PcName.label("k1") === "this computer" && PcName.rep("k5") === PcName.rep("k1"),
-  "another login's key on this computer: 'this computer' too, one option (" + J(lab(["k1", "k5"])) + ")");
+  "another login's key on this computer (its bridge answers here): 'this computer' too, one option (" + J(lab(["k1", "k5"])) + ")");
 // (d) logins by first seen: a new key on a shared server (paired later) moves no login of an older key's bridges
 T0 = 0;
 const s1 = key("s1", "SRVX", { computer: "SRVX", user: "SRVX\\anshul", bridges: { "go-a1": { computer: "SRVX", user: "SRVX\\anshul" }, "go-f2": { computer: "SRVX", user: "SRVX\\ravi" } } });
@@ -216,7 +221,7 @@ console.log("== the refused bridge: the bell's headline says what its details sa
 T0 = 0;
 const o1 = key("o1", "SRV \u00b7 ravi", beat("SRV", "SRV\\ravi", "go-o1")), o2 = key("o2", "SRV \u00b7 priya", beat("SRV", "SRV\\priya", "go-o2"));
 const o3 = key("o3", "PC7 \u00b7 anil", beat("PC7", "PC7\\anil", "go-o3")), o4 = key("o4", "SRV \u00b7 gone", beat("SRV", "SRV\\gone", "go-o4"), { revoked: true });
-set([o1, o2, o3, o4], { local: "o1", loc: ["go-o1"], me: "zz" });
+set([o1, o2, o3, o4], { local: "o1", loc: ["go-o1", "go-o2"], me: "zz" });
 const head = PcName.refusedHead;
 ok(typeof head === "function", "PcName.refusedHead: the headline from the same owner as the details");
 const CASES = {
@@ -230,11 +235,91 @@ const CASES = {
 };
 for (const [n, x] of Object.entries(CASES)) {
   if (typeof head !== "function") break;
-  const h = head(x), d = pcRefused(x.bridge_id, x.owner_device_id, x.device_id), on = (/: it belongs to .*? on (.+?)\. Ask/.exec(d) || [, ""])[1];
-  const fit = on === "the same computer" ? /belongs to another login on the same computer/.test(h) : on === "this computer" ? /(belongs to another login on|belongs to) this computer/.test(h)
-    : on ? /belongs to a different computer/.test(h) : /belongs to another computer/.test(h);
-  const tried = /^A FinCom Bridge (of (another|your) login on (this|the same) computer|on (another|this) computer) tried/.test(h);
+  // (check round 1, finding 7: the headline names the owner in the very words of its details)
+  const h = head(x), d = pcRefused(x.bridge_id, x.owner_device_id, x.device_id), ow = (/: it belongs to (.*?)\. Ask/.exec(d) || [, "?"])[1];
+  const fit = h.includes(", which belongs to " + ow + "; FinCom refused it.");
+  const tried = /^A FinCom Bridge (of (another|your) login on (this computer|Computer \d+)|on (another|this) computer) tried/.test(h);
   ok(fit && tried && !/SRV|PC7|ravi|priya|anil/.test(h), n + ":\n         HEAD " + h + "\n         DETAILS " + d);
+}
+
+// ---------------- fix round 2 of check round 1 (this run): ledgers in held reasons and postings, the person's own profile
+// folder, numbers that never move, clones, whose key, the refused headline
+console.log("== check round 1: held reasons and postings keep ledgers; own profile folder kept; numbers kept; clones apart");
+let FRESH = 0;
+const fresh = async () => { LS.clear(); const M = await import((process.env.PCNAME_FILE || "../app/src/lib/pcName.js") + "?fresh=" + (++FRESH)); return M; };
+{
+  const { PcName: P } = await fresh();
+  T0 = 0;
+  const L = [key("f1", "OFFICE \u00b7 anshul", beat("OFFICE", "OFFICE\\anshul", "go-f1")), key("f2", "OFFICE \u00b7 ravi", beat("OFFICE", "OFFICE\\ravi", "go-f2")),
+    key("f3", "Tally \u00b7 Accounts", beat("Tally", "Tally\\Accounts", "go-f3")), key("f4", "PC \u00b7 Rent", beat("PC", "PC\\Rent", "go-f4")), key("f5", "Accounts \u00b7 Rent", beat("Accounts", "Accounts\\Rent", "go-f5"))];
+  TCloud.pane.devices = L.slice(); TLight.st.all = L.slice(); TLight.st.devs = L.slice(); G.__local = "f1"; G.__own = null; Bridge.st = { user: "OFFICE\\anshul" }; FCOwn.LOCALB = { list: [{ bridgeId: "go-f1" }] }; P.memo = { k: null };
+  // finding 1: the cloud's ledger templates (migration-89:185/188) and ordinary ledger words, in a held reason
+  const HELD = ["Tally\\Accounts receivable: that name is another ledger's in FinCom; the name stays", "no live ledger Tally\\Accounts with that Tally GUID",
+    "TDS\\TCS Payable: that name is another ledger's in FinCom; the name stays", "OFFICE\\ravi expenses", "Expenses: PC\\Rent paid monthly", "Narration: Accounts\\Rent.", "Office\\Ravi.",
+    "Ledger Tally\\Accounts dept does not exist", "Tally\\Accounts is named Tally\\Accounts dept in Tally now; FinCom did not rename it (x); nothing was changed, the name stays until this is looked at"];
+  const hb = HELD.map((x) => [x, P.scrub(x, "held")]).filter(([a, b]) => a !== b);
+  ok(!hb.length, "finding 1: " + HELD.length + " held reasons with ledger names that equal a firm login: byte for byte" + (hb.length ? ": " + J(hb) : ""));
+  const JB = ["Could not post: Ledger Tally\\Accounts dept does not exist", "OFFICE\\ravi expenses", "Narration: Accounts\\Rent.", "Office\\Ravi."];
+  const jb = [];
+  for (const path of ["/jobs", "/import?company=x"]) JB.forEach((x) => { const o = P.scrub(x, path); if (o !== x) jb.push([path, x, o]); });
+  ok(!jb.length, "finding 1: a posting's message (/jobs) and a pre-1.12 bridge's /import words: byte for byte" + (jb.length ? ": " + J(jb) : ""));
+  const imp = P.deep({ ok: true, results: [{ ok: false, message: "Could not post: Ledger OFFICE\\ravi expenses does not exist" }, { ok: false, message: "OFFICE\\ravi expenses" }] }, 0, "/import");
+  ok(imp.results[0].message === "Could not post: Ledger OFFICE\\ravi expenses does not exist" && imp.results[1].message === "OFFICE\\ravi expenses", "finding 1: a /import answer's results[].message kept: " + J(imp.results.map((r) => r.message)));
+  const DEF = ["Tally\\Accounts receivable: that name is another ledger's in FinCom; the name stays", "no live ledger Tally\\Accounts with that Tally GUID", "Ledger Tally\\Accounts dept does not exist", "Narration: Accounts\\Rent."];
+  const db = DEF.map((x) => [x, P.scrub(x)]).filter(([a, b]) => a !== b);
+  ok(!db.length, "finding 1: the same templates through any scrub (a bridge's words): the ledger's name put aside" + (db.length ? ": " + J(db) : ""));
+  // (a held reason's raw error still loses the firm's names; the cloud's posting sentences that name a computer: fixed words)
+  const he = P.scrub("Could not be brought in (error): OFFICE\\ravi has no rights", "held");
+  ok(he === "Could not be brought in (error): another login has no rights", "finding 1: a held reason's raw error loses the login: " + he);
+  const PS = [["Started on OFFICE \u00b7 OFFICE\\ravi, and that FinCom Bridge can no longer post (not the main bridge any more)", /OFFICE|ravi/],
+    ["Held: OFFICE \u00b7 OFFICE\\ravi was posting this and can no longer post (not the main bridge any more, or Changes only)", /OFFICE|ravi/],
+    ["Moved to QXNEW \u00b7 QXNEW\\zed (the same Windows user, the same computer): the bridge it was for can no longer post", /QXNEW|zed/],
+    ["Still waiting after 6 hours (since 04-Dec-2026 10:00 IST) for QXNEW \u00b7 QXNEW\\zed, which started it. Open ZZ CO in Tally there.", /QXNEW|zed/],
+    ["The FVU could not be started for QXNEW\\zed: access denied", /QXNEW|zed/], ["Reading is paused on QXNEW.", /QXNEW/]];
+  for (const path of ["/jobs", undefined]) for (const [x, rx] of PS) { const o = P.scrub(x, path); ok(!rx.test(o) && o.length > 20, "low 5/6/9: the cloud's or the bridge's sentence naming a computer (" + (path || "any") + "): " + J(o)); }
+  // finding 2: this person's own profile folder named user.DOMAIN / user.COMPUTER is theirs: kept; another login's is not
+  const own = "open C:\\Users\\anshul.OFFICE\\Downloads\\bank.xlsx: The process cannot access the file";
+  ok(P.scrub(own) === own && P.scrub(own, "held") === own, "finding 2: the person's own profile folder (anshul.OFFICE) kept: " + P.scrub(own));
+  const own2 = "open C:\\Users\\Anshul.OFFICE-PC\\x.xlsx: denied", oth = P.scrub("open C:\\Users\\ravi.OFFICE\\x.xlsx: denied");
+  ok(P.scrub(own2) === own2 && !/ravi/i.test(oth), "finding 2: own folder in any case kept; another login's 'ravi.OFFICE' not (" + oth + ")");
+}
+{
+  // finding 4: computer numbers by first seen, never moving (an older key heard later; a renamed server's quiet login)
+  let { PcName: P } = await fresh();
+  const setP = (l, o) => { o = o || {}; TCloud.pane.devices = l.slice(); TLight.st.all = l.slice(); TLight.st.devs = l.filter((d) => !d.revoked); G.__local = o.local || ""; G.__own = null; Bridge.st = { user: o.me || "zz" }; FCOwn.LOCALB = { list: (o.loc || []).map((b) => ({ bridgeId: b })) }; P.memo = { k: null }; };
+  const labP = (l) => Object.fromEntries(l.map((d) => [d.id, P.label(d.id)]));
+  T0 = 0;
+  const p1 = key("p1", "PCA \u00b7 ravi"), p2 = key("p2", "PCB \u00b7 meena", beat("PCB", "PCB\\meena", "bm"));
+  setP([p1, p2]); const l1 = labP([p1, p2]); p1.info = beat("PCA", "PCA\\ravi", "br"); setP([p1, p2]); const l2 = labP([p1, p2]);
+  ok(l1.p2 === l2.p2 && l2.p1 !== l2.p2 && /^Computer \d+$/.test(l2.p1), "finding 4: an older key heard for the first time moves nobody (" + J(l1) + " -> " + J(l2) + ")");
+  ({ PcName: P } = await fresh()); T0 = 0;
+  const r1 = key("r1", "SRV \u00b7 ravi", beat("SRV", "SRV\\ravi", "b-r")), r2 = key("r2", "OTHER \u00b7 meena", beat("OTHER", "OTHER\\meena", "b-m"));
+  const r3 = key("r3", "SRV2 \u00b7 priya", beat("SRV2", "SRV2\\priya", "b-p")), r4 = key("r4", "PC4 \u00b7 anil", beat("PC4", "PC4\\anil", "b-a"));
+  setP([r1, r2, r3, r4]); const A0 = labP([r1, r2, r3, r4]);
+  r1.info = beat("SRV2", "SRV2\\ravi", "b-r"); setP([r1, r2, r3, r4]); const A1 = labP([r1, r2, r3, r4]);
+  ok(A0.r4 === A1.r4 && A0.r2 === A1.r2 && A1.r1 === A1.r3 && A1.r1 === A0.r1, "finding 4: a renamed server's quiet login joins its computer: the smaller number kept, nobody else moves (" + J(A0) + " -> " + J(A1) + ")");
+  const r5 = key("r5", "PC5 \u00b7 gita", beat("PC5", "PC5\\gita", "b-g")); setP([r1, r2, r3, r4, r5]); const A2 = labP([r1, r2, r3, r4, r5]);
+  ok(A2.r5 === "Computer 5", "finding 4: the retired number is never given again (a new computer: " + A2.r5 + ")");
+  const st = [...LS.values()].join(" ");
+  ok(st.length > 0 && !/SRV|ravi|priya|meena|anil|gita|PC4|OTHER/i.test(st), "low 11: the browser's record holds no computer's name and no login (" + st.slice(0, 120) + ")");
+  // finding 5: a different machine with the same Windows name (a clone) is not "this computer"; two options in a filter
+  ({ PcName: P } = await fresh()); T0 = 0;
+  const c1 = key("c1", "OFFICE \u00b7 ravi", beat("OFFICE", "OFFICE\\ravi", "bc1")), c2 = key("c2", "OFFICE \u00b7 meena", beat("OFFICE", "OFFICE\\meena", "bc2")), c3 = key("c3", "PC9 \u00b7 anil", beat("PC9", "PC9\\anil", "bc3"));
+  setP([c1, c2, c3], { local: "c1", me: "OFFICE\\ravi", loc: ["bc1"] }); const C = labP([c1, c2, c3]);
+  ok(C.c1 === "this computer" && C.c2 !== "this computer" && /^Computer \d+$/.test(C.c2) && P.rep("c2") !== P.rep("c1"), "finding 5: a same-named key with no proof it is here: its own label and option (" + J(C) + ", rep " + P.rep("c2") + ")");
+  setP([c1, c2, c3], { local: "c1", me: "OFFICE\\ravi", loc: ["bc1", "bc2"] }); const C2 = labP([c1, c2, c3]);
+  ok(C2.c2 === "this computer" && P.rep("c2") === P.rep("c1"), "finding 5: its bridge answers here: 'this computer', one option (" + J(C2) + ")");
+  // finding 7: the refused headline says the owner as its details do (your login on this computer; Computer N, not 'the same')
+  ({ PcName: P } = await fresh()); T0 = 0;
+  const ks = [key("o1", "SRV \u00b7 ravi", beat("SRV", "SRV\\ravi", "b-ravi")), key("o2", "SRV \u00b7 priya", beat("SRV", "SRV\\priya", "b-priya")), key("o3", "PC7 \u00b7 anil", beat("PC7", "PC7\\anil", "b-anil"))];
+  setP(ks, { local: "o1", loc: ["b-ravi", "b-priya"], me: "SRV\\ravi" });
+  const M7 = await import((process.env.PCNAME_FILE || "../app/src/lib/pcName.js") + "?fresh=" + FRESH);
+  const x7 = { bridge_id: "b-ravi", owner_device_id: "o1", device_id: "o2", tried_user: "SRV\\priya" }, h7 = P.refusedHead(x7), d7 = M7.pcRefused("b-ravi", "o1", "o2");
+  const ow = (/it belongs to (.*?)\. Ask/.exec(d7) || [, "?"])[1];
+  ok(ow === "your login on this computer" && h7.includes("which belongs to " + ow + ";"), "finding 7: the bell's headline names the owner as the details do:\n         HEAD " + h7 + "\n         DETAILS " + d7);
+  setP(ks, { me: "zed" });
+  const h8 = P.refusedHead(x7), d8 = M7.pcRefused("b-ravi", "o1", "o2"), ow8 = (/it belongs to (.*?)\. Ask/.exec(d8) || [, "?"])[1];
+  ok(!/the same computer/.test(h8 + d8) && h8.includes("which belongs to " + ow8 + ";") && /Computer \d/.test(h8), "finding 7: the browser elsewhere: 'Computer N', never 'the same computer':\n         HEAD " + h8 + "\n         DETAILS " + d8);
 }
 
 console.log("\n" + (fails ? "FAILED: " + fails : "PASSED: 0 failures"));

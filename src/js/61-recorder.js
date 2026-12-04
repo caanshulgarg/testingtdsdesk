@@ -212,7 +212,7 @@ const Rec = {
     const n = (k) => k + (k === 1 ? " entry" : " entries"), out = [...needs.values()].sort((a, b) => a.company.localeCompare(b.company) || b.day.localeCompare(a.day));
     out.forEach(g => {
       const k = g.lines.length, d = g.day ? fmtDate(g.day) : "", head = g.company + (d ? " · " + d : "") + ": ";
-      const w = pcScrub(String(g.lines[0].held_why || "")), m = /^FinCom id (\S+)/.exec(w);
+      const w = pcScrub(String(g.lines[0].held_why || ""), "held"), m = /^FinCom id (\S+)/.exec(w);
       g.text = head + (g.kind === "daybook" ? n(k) + " could not be read from Tally yet \u2014 FinCom brings " + (d || "that day") + " from Tally by itself"
         : g.kind === "dupid" ? n(k) + " carry FinCom id " + (m ? m[1] : "") + ", which is on another Tally entry already \u2014 check Tally for a double posting; FinCom then brings " + (d || "that day") + " by itself"
         : g.kind === "readstop" ? n(k) + " waiting: reading from Tally is stopped on " + g.pc + " \u2014 " + (this.role() === "owner" ? "Resume reading" : "an owner of the firm resumes it on the Tally page")
@@ -451,7 +451,7 @@ const Rec = {
   rowWords(r, d, c = PcName.get().cache){
     const h = this.rowMemo.get(r);
     if (h && h.c === c && h.d === d && h.w === r.held_why) return h;
-    const x = {c, d, w: r.held_why, pc: this.pcOf(d, r.pc), why: pcScrub(r.held_why || "")}; this.rowMemo.set(r, x); return x;
+    const x = {c, d, w: r.held_why, pc: this.pcOf(d, r.pc), why: pcScrub(r.held_why || "", "held")}; this.rowMemo.set(r, x); return x;
   },
   pcOf(dev, pc){ return dev ? tallyPcLabel(dev) : pc ? PcName.ofHost(pc) : "the Tally computer"; },
   // (bridge 2.3.1, the owner's last change: nothing is switched off by the 2-second rule any more; the per-company

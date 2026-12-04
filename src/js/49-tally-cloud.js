@@ -2272,7 +2272,7 @@ function tallyStatus(co){
   // books, so a book with one is never "in sync": "N received, not yet entered in the books", with the reasons
   const held = typeof AlertHub === "object" && AlertHub.heldFor ? AlertHub.heldFor(co ? [co.id] : cos.map(c => c.id)) : [];
   if (held.length) return out({state: "held", level: "warn", label: AlertHub.heldSay(held.map(l => ({held_why: ""})), true),
-    say: held.length === 1 ? "1 entry " + AlertHub.heldSay(held) + "." : held.length + " entries received from Tally are not yet entered in the books" + (co ? "" : " (all clients)") + ": " + [...new Set(held.map(l => pcScrub(l.held_why) || "no reason given"))].slice(0, 3).join("; ") + ". See Tally \u2192 Sync activity."});
+    say: held.length === 1 ? "1 entry " + AlertHub.heldSay(held) + "." : held.length + " entries received from Tally are not yet entered in the books" + (co ? "" : " (all clients)") + ": " + [...new Set(held.map(l => pcScrub(l.held_why, "held") || "no reason given"))].slice(0, 3).join("; ") + ". See Tally \u2192 Sync activity."});
   if (tally === "busy") return out({state: "busy", level: "warn", label: "Connected \u2013 Tally busy", say: "The bridge is connected. Tally is open but answering slowly" + (busySince ? " since " + fmtDateTime(Date.parse(busySince)) : "") + " (a long report, or a message box in Tally); the bridge asks again by itself and nothing is lost."});
   // (the client's computer's own words, TLight.by, only when it is this person's own bridge's: M1)
   const tl = co && mine ? tallyLine(co) : null, light = tl && !tl.far && typeof TLight === "object" ? TLight.st.by[co.id] : null, end = "othing waits to be sent." + (light ? " " + light.say : "");
@@ -2307,7 +2307,7 @@ document.addEventListener("click", e => { const b = e.target && e.target.closest
 // a computer as a page says it: "this computer", "your Tally computer", "Computer 2"
 function tallyPcLabel(d){ return d && d.id ? PcName.label(d.id) : "the Tally computer"; }
 // the cloud's or the bridge's own words, as a page shows them (PcName.scrub)
-function pcScrub(t){ return PcName.scrub(t); }
+function pcScrub(t, p){ return PcName.scrub(t, p); }
 const pcCap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 function tallyWinUser(u){ return String(u || "").split("\\").pop().trim(); }
 // old: the rule before next-tally-link-any-bridge (the poster's own bridge; posting asks it: 98's tallyPostSign)

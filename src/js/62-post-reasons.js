@@ -358,7 +358,7 @@ function postStatus(entry, job, ids, marks, ctx){
     const review = (r && postNeedsReview(r)) || (it && ["needs_review", "unknown"].includes(it.state)) || (r && r.outcomeUnknown === true) || (r && r.ok === false && r.accepted === true)
       || (!live && (heldAccepted || (failMsg && (postReasonFor(failMsg, job.client_id) || {}).kind === "review")));
     if (review){
-      const msg = failMsg || pcScrub(job.message) || "";
+      const msg = failMsg || pcScrub(job.message, "/jobs") || "";
       const why = postReasonFor(msg, job.client_id) || {id: "noanswer", reason: "No answer from Tally: it may or may not be in Tally", fix: ""};
       const two = tid.ids.length > 1;
       const reason = two ? {id: "twice", reason: "Tally may have this entry twice (Tally ids " + tid.ids.join(" and ") + ")", fix: "Look in Tally's Day Book" + (bill ? " for " + (typeof fmtDate === "function" ? fmtDate(e.x.invoiceDate) : e.x.invoiceDate) : "") + ": keep one entry and delete the other in Tally, then mark this one posted with the Tally id you kept."} : why;
@@ -385,7 +385,7 @@ function postStatus(entry, job, ids, marks, ctx){
       // "Tally is closed. Open Tally and <company>", no computer or Windows user named; app/src/lib/postWait.js), first
       // (review of 76d6c030e: Tally busy is no stop: a running posting is still being taken; the posting's own words
       // without a computer or Windows user named in them, postWaitMsg)
-      const wait = typeof postWaitWhy === "function" ? postWaitWhy(job) : "", busy = /^Tally is busy/.test(wait), msg = typeof postWaitMsg === "function" ? postWaitMsg(job) : pcScrub(job.message);
+      const wait = typeof postWaitWhy === "function" ? postWaitWhy(job) : "", busy = /^Tally is busy/.test(wait), msg = typeof postWaitMsg === "function" ? postWaitMsg(job) : pcScrub(job.message, "/jobs");
       if (job.status === "waiting" || (it && it.state === "waiting" && job.status !== "running")) return mk(4, (ctx.queue ? "Number " + ctx.queue + " in the queue" : "In the queue") + ": " + (wait || (postReasonText(msg) || "waiting for the Tally computer to take it").replace(/\.?$/, ".")), job.status === "waiting" ? {kind: "cancel", label: "Cancel"} : null);
       if (wait && !busy) return mk(5, "Stopped part-way: " + wait, null);
       return mk(5, "Tally is taking it now" + (msg && !/^Taken by|^Posting$/i.test(msg) ? " (" + postReasonText(msg) + ")" : "") + ". Nothing to do.", null);
@@ -393,7 +393,7 @@ function postStatus(entry, job, ids, marks, ctx){
     if (backInReview) return null;
     if (job.status === "cancelled"){
       // (the cloud's words for another Tally computer, migration 54 and after: said plainly, no computer or user named)
-      const why0 = postReasonText(pcScrub(job.message)) || "cancelled", rr = postReasonFor(why0), why = rr && /^(elsewhere|startedelsewhere|nolink)$/.test(rr.id) ? rr.reason + ". " + rr.fix.replace(/\.$/, "") : why0;
+      const why0 = postReasonText(pcScrub(job.message, "/jobs")) || "cancelled", rr = postReasonFor(why0), why = rr && /^(elsewhere|startedelsewhere|nolink)$/.test(rr.id) ? rr.reason + ". " + rr.fix.replace(/\.$/, "") : why0;
       const cr0 = rr || null, late0 = cr0 && cr0.again === false;
       // migration 174 (sixth review): of a posting cancelled after it may have reached Tally, an entry whose id the cancel
       // freed (Tally clearly refused it) is posted again as any cancelled entry; only one whose id stays live is settled
@@ -407,7 +407,7 @@ function postStatus(entry, job, ids, marks, ctx){
         deleted || !bill || elsewhere ? null : late ? {kind: "settle", label: "It is in Tally: mark posted (Tally id)"} : again, {reason: cr, accepted: !!late, check: cs === "waiting" ? ck : null, notSeen: cs === "notseen" ? ck : null});
     }
     if ((r && r.ok === false) || (it && it.state === "failed") || job.status === "failed" || (job.status === "done" && !okR)){
-      const msg = (r && (postLineWords(r) || r.message)) || (it && it.reason) || pcScrub(job.message) || "Tally did not answer for this entry";
+      const msg = (r && (postLineWords(r) || r.message)) || (it && it.reason) || pcScrub(job.message, "/jobs") || "Tally did not answer for this entry";
       const why = postReasonFor(msg, job.client_id);
       const stopped = why.kind === "stopped" || (r && r.checkFailed === true) || (!r && !it && job.status === "failed");
       const realDel = bill && e.status === "deleted";

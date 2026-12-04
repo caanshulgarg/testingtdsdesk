@@ -157,7 +157,7 @@ function heardSay(b, whoOf) {
 // "another login", then as any bridge's words (lib/pcName.js PcName.scrub): next-fix-no-names
 function noWho(say, off) {
   let w = String(say || ""); const u = off && typeof off === "object" ? String(off.heldUser || "").trim() : "";
-  [u, u.split("\\").pop().split("@")[0]].filter((x) => x.length > 1).forEach((x) => { w = w.replace(new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=['’]s Tally)", "gi"), "another login"); });
+  [u, u.split("\\").pop().split("@")[0]].filter((x) => x.length > 1).forEach((x) => { w = w.replace(new RegExp("(?<![\\p{L}\\p{N}_.-])" + x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=['’]s Tally)", "giu"), "another login"); });
   return typeof pcScrub === "function" ? pcScrub(w) : w;
 }
 // the six steps: {mode: login | laptop, login, steps: [{n, key, title, state: done | now | later, say, act, hook}], now, firm}

@@ -66,7 +66,7 @@ const AlertHub = {
   // the held lines in the owner's words: "received, not yet entered in the books: <held_why>" for one line (or lines
   // with one reason), "N received, not yet entered in the books" for more
   heldSay(lines, count){
-    const n = lines.length, whys = [...new Set([...new Set(lines.map(l => String(l.held_why || "").trim()))].map(pcScrub).filter(Boolean))];
+    const n = lines.length, whys = [...new Set([...new Set(lines.map(l => String(l.held_why || "").trim()))].map(t => pcScrub(t, "held")).filter(Boolean))];
     return (count || n > 1 ? n + " " : "") + "received, not yet entered in the books" + (whys.length === 1 ? ": " + whys[0] : "");
   },
   // the owner's finding of 05-Oct-2026 (Look up said "From the books (…), in step with Tally as of 05-Oct-2026 13:59 IST"
@@ -80,7 +80,7 @@ const AlertHub = {
     const n = lines.length, why = this.oneWhy(lines);
     return {n, lines, why, text: this.n(n) + " received from Tally " + (n === 1 ? "is" : "are") + " not yet in these books: " + (why || "see Sync activity")};
   },
-  oneWhy(lines){ const w = [...new Set([...new Set(lines.map(l => String(l.held_why || "").trim()))].map(pcScrub))]; return w.length === 1 ? w[0] : ""; },
+  oneWhy(lines){ const w = [...new Set([...new Set(lines.map(l => String(l.held_why || "").trim()))].map(t => pcScrub(t, "held")))]; return w.length === 1 ? w[0] : ""; },
   // the ledgers a line touches (tally_recorder_lines.ledgers: [{name, guid}]); none when the line came without its entry
   ledgersOf(l){ return [].concat((l && l.ledgers) || []).map(x => typeof x === "string" ? x : (x && (x.name || x.to || x.from)) || "").map(x => String(x).trim()).filter(Boolean); },
   // the entry's date (yyyymmdd): its voucher date, else the day it reached FinCom
@@ -165,7 +165,7 @@ const AlertHub = {
           const base = [b.gap.start_point, b.gap.recorder_max, b.gap.day_max].map(x => x == null || x === "" ? NaN : Number(x)).filter(x => !Number.isNaN(x));
           det.push("Tally's change number " + (b.gap.tally_altvchid != null ? b.gap.tally_altvchid : "?") + ", received up to " + (base.length ? Math.max(...base) : "?") + (b.gap.words ? " (" + pcScrub(b.gap.words) + ")" : ""));
         }
-        b.ours.concat(b.other).slice(0, 5).forEach(l => det.push("Line " + (l.line_id || l.id) + ": " + [l.vch_type, l.vch_no].filter(Boolean).join(" ") + (l.held_why ? " — " + pcScrub(l.held_why) : " — " + l.state)));
+        b.ours.concat(b.other).slice(0, 5).forEach(l => det.push("Line " + (l.line_id || l.id) + ": " + [l.vch_type, l.vch_no].filter(Boolean).join(" ") + (l.held_why ? " — " + pcScrub(l.held_why, "held") : " — " + l.state)));
         if (pcs.length) det.push("Computer" + (pcs.length > 1 ? "s" : "") + ": " + pcs.join(", "));
         if (b.bookId) det.push("Book " + b.bookId);
         const at = [].concat(b.rows.map(x => x.at), b.gap ? [b.gap.at || ""] : [], b.ours.concat(b.other).map(l => l.received_at)).filter(Boolean).sort().pop() || "";

@@ -289,8 +289,10 @@ def round4(p):
         d.info.bridges = {'go-c1': Object.assign({}, Object.values(d.info.bridges)[0], {computer: 'QX-PC1', user: 'QX-PC1\\\\qxdelta'})}; d.main_bridge = 'go-c1'; d.created_at = '2026-11-01T00:00:00Z';
         window.__devs = window.__devs.concat([d]); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; PcName.memo = {k: null}; }""")
     lb = E("() => window.__devs.map(d => tallyPcLabel(d))")
-    # (fix round 3: one physical computer one label: a key of this computer's name is this computer's, never 'Computer N' beside it)
-    ok(lb[0] == "this computer" and lb[-1] == "this computer", "the key this browser is paired with is 'this computer'; a key of the same computer is too (%s / %s)" % (lb[0], lb[-1]))
+    # (check round 1 of this run, finding 5: a key of this computer's Windows name whose bridge does not answer here may be
+    # another machine, a clone: never "this computer" without proof; with its bridge answering here it is)
+    lb2 = E("() => { const L = FCOwn.LOCALB.list; FCOwn.LOCALB.list = [{bridgeId: 'go-c1'}]; PcName.memo = {k: null}; const r = tallyPcLabel(window.__devs[window.__devs.length - 1]); FCOwn.LOCALB.list = L; PcName.memo = {k: null}; return r; }")
+    ok(lb[0] == "this computer" and lb[-1] != "this computer" and lb2 == "this computer", "the key this browser is paired with is 'this computer'; a key of the same name is only with proof (%s / %s / proven: %s)" % (lb[0], lb[-1], lb2))
     # (6) a number never moves: a computer renamed in Windows keeps its keys together on its number; a key before its first beat takes no number
     L0 = E("() => { PcName.memo = {k: null}; return window.__devs.map(d => tallyPcLabel(d)); }")
     E("() => { const d = window.__devs[7]; d.info.computer = 'FRONTDESK'; d.info.beat.computer = 'FRONTDESK'; Object.values(d.info.bridges).forEach(b => b.computer = 'FRONTDESK'); window.__devs = window.__devs.slice(); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; }")
@@ -388,14 +390,103 @@ def round5(p):
     bad = [x for x in lo if re.search("QX-PC1|ACCOUNTS|qxpc2|go-7f|go-4|go-3|Rohit|रोहित", x)]
     ok(not bad and all("another FinCom Bridge" in x for x in lo[:3]) and all("the FinCom Bridge of another login on this computer" in x for x in lo[3:]), "the bridge's lease sentences (jobs.go) and its bounded holders (ports.go:639, anyport.go:306): no name%s" % ("" if not bad else ": " + json.dumps(bad, ensure_ascii=False)))
     # (10) one computer, two labels (this browser's key proven here; another login's key on the same server not): the map and the box agree
-    E("""async (id) => { PcName.memo = {k: null}; const P = await loadPcs(); window.__P = P; }""", D[0])
+    # (check round 1 of this run, finding 5: "this computer" only with proof; here raj's bridge answers on this machine too)
+    E("""async (id) => { if (window.FCOwn && FCOwn.LOCALB) FCOwn.LOCALB.list = [{bridgeId: 'go-1'}, {bridgeId: 'go-2'}]; PcName.memo = {k: null}; const P = await loadPcs(); window.__P = P; }""", D[0])
     mp = E("() => __P.pcMap().map(x => x.word + ' = ' + x.pcs[0] + ' [' + x.users.map(u => u.as).join(', ') + ']' + (x.note ? ' *' : ''))")
     who = E("""(ids) => ids.map((id) => { const b = document.createElement('button'); b.setAttribute('data-pc-label', id); document.body.appendChild(b); __P.pcWho(b); const x = document.getElementById('pcWho'); const t = x ? x.innerText.replace(/\\s+/g, ' ') : ''; if (x) x.remove(); b.remove(); return [tallyPcLabel({id}), t]; })""", D[:2])
     # (fix round 3: one machine one label: the other login's key on this server is "this computer" too, one row, one box)
     acc = [x for x in mp if x.split(" = ")[1].startswith("ACCOUNTS")]
     ok(len(acc) == 1 and acc[0].startswith("This computer = ACCOUNTS") and "Windows login" in acc[0] and "your login" in acc[0] and not acc[0].endswith("*")
-       and who[0][0] == "this computer" and who[1][0] == "this computer" and who[0][1].startswith("This computer is ACCOUNTS") and who[1][1] == who[0][1],
+       and who[0][0] == "this computer" and who[1][0] == "this computer" and who[0][1].startswith("This computer is ACCOUNTS") and who[1][1].replace(" (this key)", "") == who[0][1].replace(" (this key)", "")
+       and "ACCOUNTS\\anshul (this key)" in who[0][1] and "ACCOUNTS\\raj (this key)" in who[1][1],
        "one server, this browser's key and another login's: one label, one row in the map, the same box (%s | %s)" % (mp, who))
+    br.close()
+
+# ======================= check round 1 of this run (fix round 2): the cloud's ledger templates in held reasons kept whole in
+# the real page; a posting's and /import's words kept; the person's own profile folder kept; whose key each row of a shared
+# server is (the Computers table, the Remove box, its "Which computer is this?"); a clone is not "this computer"
+R6_HELD = ["Tally\\Accounts receivable: that name is another ledger's in FinCom; the name stays", "no live ledger Tally\\Accounts with that Tally GUID",
+  "TDS\\TCS Payable: that name is another ledger's in FinCom; the name stays", "Could not be brought in (error): OFFICE\\ravi has no rights"]
+def round6(p):
+    print("\n==== check round 1 (this run): held reasons and postings keep ledgers; own folder kept; whose key; clones")
+    SA = open(os.path.join(HERE, "run_sync_activity.py")).read().split('SETUP = """', 1)[1].split('"""', 1)[0]
+    D = ["d0000000-0000-4000-8000-0000000006%02d" % i for i in range(1, 9)]
+    def dv(i, comp, user, created, bid):
+        b = {"at": "ago:0.3", "version": "2.5.22", "computer": comp, "user": user, "mode": "main", "runMode": "user", "tally": True, "tallyState": "open", "open": ["ZZ TEST"]}
+        bt = {"at": "ago:0.3", "every": 30, "tally": True, "tallyState": "open", "open": ["ZZ TEST"], "paused": False, "computer": comp, "windowsUser": user}
+        return {"id": i, "name": comp + " \u00b7 " + user.split("\\")[-1], "revoked": False, "last_seen": "ago:0.3", "version": "2.5.22", "main_bridge": bid,
+                "info": {"computer": comp, "user": user, "beat": bt, "bridges": {bid: b}}, "created_at": created}
+    def page(devs, lines, here, me, loc):
+        br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1500, "height": 1000}); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+        pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2000)
+        E = lambda js, *a: pg.evaluate(js, *a)
+        E("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(600)
+        E(SA, ["owner", devs, lines, ""]); pg.wait_for_timeout(300)
+        E("([id, me]) => { Bridge.st.user = me; TCloud.localRow = () => ({device: {id}}); PcName.memo = {k: null}; if (window.FCNewLook) FCNewLook.set(true); S.account.me.role = 'owner'; }", [here, me])
+        E("() => navHome('tally')"); pg.wait_for_timeout(1500)
+        try: pg.wait_for_function("typeof FCTell === 'object' && typeof FCPcs === 'object'", timeout=20000)
+        except Exception: pass
+        E("(loc) => { if (window.FCOwn && FCOwn.LOCALB) FCOwn.LOCALB.list = loc.map(b => ({bridgeId: b})); PcName.memo = {k: null}; }", loc)
+        return br, pg, E
+    # (A) finding 1: the cloud's ledger templates (migration-89:185/188) with a firm login as the ledger's name, in Sync activity
+    devs = [dv(D[0], "OFFICE", "OFFICE\\anshul", "2026-01-01T00:00:00Z", "go-61"), dv(D[1], "OFFICE", "OFFICE\\ravi", "2026-02-01T00:00:00Z", "go-62"),
+            dv(D[2], "Tally", "Tally\\Accounts", "2026-03-01T00:00:00Z", "go-63")]
+    lines = [{"id": 600 + k, "client_id": "CID", "book_id": "b1", "device_id": D[2], "pc": "Tally", "company": "ZZ TEST", "line_id": "L6%d" % k, "event": "ledger_renamed", "object_guid": "g-6%d" % k,
+              "alter_id": 900 + k, "vch_type": "", "vch_no": "", "vch_date": "2026-11-0%d" % (3 + k), "saved_at": "ago:10", "received_at": "ago:10", "applied_at": None, "state": "held", "held_why": w, "ledgers": []}
+             for k, w in enumerate(R6_HELD)]
+    br, pg, E = page(devs, lines, D[0], "OFFICE\\anshul", ["go-61"])
+    E("() => { S.tallyTab = 'activity'; render(); }"); pg.wait_for_timeout(2000)
+    body = E("() => document.querySelector('#app').textContent")
+    miss = [w for w in R6_HELD[:3] if w not in body]
+    ok(not miss and "no live ledger another login" not in body and "another login receivable" not in body and "OFFICE\\ravi" not in body,
+       "finding 1: Sync activity shows the cloud's ledger templates with a firm login as the ledger's name as written; a raw error loses the login%s" % ("" if not miss else ": missing " + json.dumps(miss, ensure_ascii=False)))
+    one = E("(xs) => xs.map(x => AlertHub.oneWhy([{held_why: x}]))", R6_HELD[:3])
+    ok(one == R6_HELD[:3], "finding 1: the bell's held reason (AlertHub.oneWhy) as written: %s" % json.dumps(one, ensure_ascii=False))
+    jm = E("(xs) => xs.map(x => pcScrub(x, '/jobs'))", ["OFFICE\\ravi expenses", "Could not post: Ledger Tally\\Accounts dept does not exist"])
+    ok(jm == ["OFFICE\\ravi expenses", "Could not post: Ledger Tally\\Accounts dept does not exist"], "finding 1: a posting's message (the Post page's pcScrub(job.message, '/jobs')) as written: %s" % jm)
+    E("""() => { window.__f0 = window.fetch; Bridge.ensureProven = async () => true; Bridge.st.url = Bridge.st.url || 'http://127.0.0.1:9101';
+      window.fetch = async (u, o) => /\\/import|\\/keep/.test(String(u)) ? new Response(JSON.stringify(/import/.test(String(u)) ? {ok: true, results: [{ok: false, message: 'Could not post: Ledger OFFICE\\\\ravi expenses does not exist'}, {ok: false, message: 'OFFICE\\\\ravi expenses'}]}
+        : {ok: false, error: 'open C:\\\\Users\\\\anshul.OFFICE\\\\Downloads\\\\bank.xlsx: The process cannot access the file'}), {status: 200, headers: {'Content-Type': 'application/json'}}) : window.__f0(u, o); }""")
+    bj = E("""async () => { const o = {}; try { const j = await Bridge.call('/import', {x: 1}, 5000); o.r = j.results.map(r => r.message); } catch (e) { o.err = String(e && e.message); }
+      try { await Bridge.call('/keep', {x: 1}, 5000); } catch (e) { o.keep = e.message; } window.fetch = window.__f0; return o; }""")
+    ok(bj.get("r") == ["Could not post: Ledger OFFICE\\ravi expenses does not exist", "OFFICE\\ravi expenses"], "finding 1: a pre-1.12 bridge's /import answer (Bridge.call): Tally's per-voucher words kept: %s" % json.dumps(bj, ensure_ascii=False))
+    ok(bj.get("keep") == "open C:\\Users\\anshul.OFFICE\\Downloads\\bank.xlsx: The process cannot access the file", "finding 2: a bridge's file error in the person's own profile folder (anshul.OFFICE): the path kept: %s" % bj.get("keep"))
+    br.close()
+    # (B) finding 6: a shared server SRV with three logins' keys (ravi = this browser, priya, meena; their bridges answer
+    # here) and PC7: each row and each Remove box says whose key it is; the box marks the key's own login
+    devs = [dv(D[3], "SRV", "SRV\\ravi", "2026-01-01T00:00:00Z", "go-64"), dv(D[4], "SRV", "SRV\\priya", "2026-02-01T00:00:00Z", "go-65"),
+            dv(D[5], "SRV", "SRV\\meena", "2026-03-01T00:00:00Z", "go-66"), dv(D[6], "PC7", "PC7\\anil", "2026-04-01T00:00:00Z", "go-67")]
+    br, pg, E = page(devs, [], D[3], "SRV\\ravi", ["go-64", "go-65", "go-66"])
+    E("() => { S.tallyTab = 'settings'; render(); }"); pg.wait_for_timeout(2500)
+    E("() => { PcName.memo = {k: null}; render(); }"); pg.wait_for_timeout(1200)
+    rows = E("() => [...document.querySelectorAll('[data-cloud-pc]')].map(r => [r.getAttribute('data-cloud-pc'), (r.querySelector('[data-pc-label]') || r).parentElement.innerText.replace(/\\s+/g, ' ').trim()])")
+    srv = [t for i, t in rows if i in D[3:6]]
+    ok(len(srv) == 3 and len(set(srv)) == 3 and any("your login" in t for t in srv) and sum("Windows login" in t for t in srv) == 2 and not re.search("SRV|ravi|priya|meena", " ".join(srv)),
+       "finding 6: Computers that send: each login's key of one server says whose it is (%s)" % srv)
+    boxes = []
+    for rid in D[3:6]:
+        E("(id) => { const b = document.querySelector('[data-pc-remove=\"' + id + '\"]'); b && b.click(); }", rid); pg.wait_for_timeout(700)
+        t = E("() => { const b = document.getElementById('confirmBox'); return b ? b.innerText.replace(/\\s+/g, ' ') : ''; }")
+        E("() => { const b = document.querySelector('#confirmBox [data-pc-label]'); b && b.click(); }"); pg.wait_for_timeout(700)
+        w = E("() => { const x = document.getElementById('pcWho'); return x ? x.innerText.replace(/\\s+/g, ' ') : ''; }")
+        E("() => { const x = document.getElementById('pcWho'); x && x.remove(); const n = document.querySelector('#confirmBox [data-cbx=no]'); n && n.click(); }"); pg.wait_for_timeout(400)
+        boxes.append([t.split("?")[0], w])
+    tit = [b[0] for b in boxes]
+    mark = [re.findall(r"= SRV\\(\w+) \(this key\)", b[1]) for b in boxes]
+    ok(len(set(tit)) == 3 and all(t.startswith("Remove this computer (") for t in tit) and mark == [["ravi"], ["priya"], ["meena"]],
+       "finding 6: each Remove box says whose key, and its 'Which computer is this?' marks that login (%s | %s)" % (tit, mark))
+    br.close()
+    # (C) finding 5: another machine with this computer's Windows name (a clone; its bridge does not answer here): not
+    # "This computer", its own option
+    devs = [dv(D[0], "OFFICE", "OFFICE\\ravi", "2026-01-01T00:00:00Z", "go-61"), dv(D[1], "OFFICE", "OFFICE\\meena", "2026-02-01T00:00:00Z", "go-62"),
+            dv(D[2], "PC9", "PC9\\anil", "2026-03-01T00:00:00Z", "go-63")]
+    br, pg, E = page(devs, [], D[0], "OFFICE\\ravi", ["go-61"])
+    lb = E("(ids) => ids.map(id => [PcName.label(id), PcName.rep(id)])", D[:3])
+    E("() => { S.tallyTab = 'settings'; render(); }"); pg.wait_for_timeout(2500)
+    rows = E("() => [...document.querySelectorAll('[data-cloud-pc]')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
+    ok(lb[0][0] == "this computer" and lb[1][0] != "this computer" and lb[1][1] != lb[0][1] and sum("This computer" in r for r in rows) == 1,
+       "finding 5: a clone of this computer's name is not 'This computer', its own option (%s; rows %s)" % (lb, rows))
     br.close()
 
 def main():
@@ -405,6 +496,7 @@ def main():
     with sync_playwright() as p:
       if os.environ.get("NO_NAMES_PART") == "round4": round4(p)
       elif os.environ.get("NO_NAMES_PART") == "round5": round5(p)
+      elif os.environ.get("NO_NAMES_PART") == "round6": round6(p)
       else:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2 if SHOTS else 1, accept_downloads=True)
@@ -832,6 +924,7 @@ def main():
         matrix(p)
         round4(p)
         round5(p)
+        round6(p)
     srv.shutdown()
     print("\nleaks: %d" % len(found))
     for w, x in found[:60]: print("  - %s | %s | %s | %s" % (w[:60], x["how"], x["at"][:50], x["text"][:200]))

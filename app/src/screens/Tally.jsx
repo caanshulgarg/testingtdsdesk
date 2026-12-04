@@ -29,7 +29,7 @@ import { connectNow, stepLine } from "../lib/connectSteps.js";
 import { useState, useEffect, Children } from "react";
 import { press, busyOf, Said, useSaid } from "../parts/TallyBtn.jsx";   // next-buttons: every click says what came of it
 import FastMeasure from "../parts/FastMeasure.jsx";   // next-fast-measure: the fast read measured on the company open in Tally (read only)
-import { pcCtx, pcLabel, removePc, supportUser, supportLog } from "../lib/pcLabels.js";
+import { pcCtx, pcLabel, removePc, keyLogin, supportUser, supportLog } from "../lib/pcLabels.js";
 import PcMap from "../parts/PcMap.jsx";
 import PcLabel from "../parts/PcLabel.jsx";   // next-fix-no-names: which label is which computer (Help & support only)   // next-fix-basics-1: computers named "Computer 2", one numbering
 
@@ -1179,7 +1179,7 @@ export function CloudBooks() {
         empty="None yet. Open FinCom on the computer with Tally, signed in to the firm, and it connects by itself within a minute."
         cols={[
           { k: "at", role: "date", label: "Last heard from", v: (d) => d.last_seen || "", cell: (d) => when(d.last_seen) },
-          { k: "pc", role: "party", label: "Computer", v: pcWord, cell: (d) => <PcLabel id={d.id}>{pcWord(d)}</PcLabel> },
+          { k: "pc", role: "party", label: "Computer", v: pcWord, cell: (d) => { const l = keyLogin(d); return <><PcLabel id={d.id}>{pcWord(d)}</PcLabel>{l ? <span data-cloud-pc-login="">{" · " + l}</span> : null}</>; } },
           { k: "ver", label: "Bridge", v: (d) => d.version || "", cell: (d) => d.version || "—" },
           { k: "ac", role: "act", cls: "n", cell: (d) => <button className="btn small" data-pc-remove={d.id} onClick={() => removePc(d, pc)}>Remove</button> },
         ]} /></div>

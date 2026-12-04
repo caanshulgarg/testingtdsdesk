@@ -48,10 +48,20 @@ export function heardWords(at) {
   if (day(ms) === day(Date.now() - 864e5)) return "yesterday " + hm;
   return String(x.getUTCDate()).padStart(2, "0") + "-" + MON[x.getUTCMonth()] + "-" + x.getUTCFullYear() + " " + hm;
 }
-// Remove: the box says which computer and when it was last heard ("Remove Computer 2? Last heard today 14:05")
+// the login a computer key was paired with ("HOST · login", else its first bridge's), as this person may know it:
+// "your login", "Windows login 2"; "" when its computer has only this key (nothing to tell apart). Every login's key of a
+// shared server is one computer, so the Computers table and the Remove box say which login's key a row is (fix round 2 of
+// check round 1, finding 6)
+export function keyLogin(d) {
+  const m = core(), g = m && d ? m.pc.get(d.id) : null; if (!g || g.keys.length < 2 || typeof PcName !== "object") return "";
+  const u = String(d.name || "").split(" · ")[1] || PcName.users(d)[0] || "";
+  return u ? PcName.login(d.id, u) : "";
+}
+// Remove: the box says which computer and when it was last heard ("Remove Computer 2? Last heard today 14:05"); a key of a
+// computer with several logins' keys says whose ("Remove this computer (Windows login 2)?")
 export function removePc(d, ctx) {
   if (!d || typeof TCloud !== "object") return;
-  const w = pcWord(d.id, ctx), name = /^(This|Your) /.test(w) ? w[0].toLowerCase() + w.slice(1) : w;
+  const w = pcWord(d.id, ctx), l = keyLogin(d), name = (/^(This|Your) /.test(w) ? w[0].toLowerCase() + w.slice(1) : w) + (l ? " (" + l + ")" : "");
   return TCloud.revoke(d.id, name, "Last heard " + heardWords(d.last_seen));
 }
 
@@ -68,6 +78,8 @@ export function pcMap(ctx) {
     [i.computer, bt.computer].concat(br.map((b) => b && b.computer), parts.length > 1 ? [parts[0]] : []).forEach((h) => { h = String(h || "").trim(); if (h && !x.pcs.includes(h)) x.pcs.push(h); });
     P.users(d).forEach((u) => { if (!x.users.some((y) => y.login.toLowerCase() === u.toLowerCase())) x.users.push({ login: u, as: P.login(d.id, u), id: d.id }); });
     by.set(u, x); });
+  // (a machine with this computer's Windows name that FinCom could not prove is this one: said so, finding 5)
+  by.forEach((x) => { if (!x.here && x.ids.some((id) => (m.pc.get(id) || { keys: [] }).keys.some((k) => m.H.has(k)))) x.note = "Same Windows name as this computer; FinCom could not tell that it is this one."; });
   return [...by.values()].map((x) => Object.assign(x, { users: x.users.some((u) => /[\\@]/.test(u.login)) ? x.users.filter((u) => /[\\@]/.test(u.login)) : x.users }))
     .sort((a, b) => (b.here - a.here) || ((a.n || 1e9) - (b.n || 1e9)));
 }
@@ -87,7 +99,9 @@ export function pcWho(btn) {
   const id = whichKey(btn), map = pcMap(), row = id ? map.find((x) => x.ids.includes(id)) : null, own = isOwner();
   const box = document.createElement("div"); box.id = "pcWho"; box.className = "pc-who"; box.setAttribute("data-pc-who", id); box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Which computer");
   const p = (t) => { const e = document.createElement("p"); e.textContent = t; e.style.margin = "0 0 6px"; box.appendChild(e); };
-  const one = (r) => { p(r.word + " is " + (r.pcs[0] || "a computer with no name") + (r.removed ? " (removed)" : "") + "."); r.users.forEach((u) => p(u.as.charAt(0).toUpperCase() + u.as.slice(1) + " = " + u.login)); if (r.note) p(r.note); };
+  // (for one computer key: its own login marked "this key", finding 6)
+  const kd = id && typeof PcName === "object" ? PcName.all().find((d) => d.id === id) : null, kl = kd && keyLogin(kd) ? sh(String(kd.name || "").split(" · ")[1] || PcName.users(kd)[0]) : "";
+  const one = (r) => { p(r.word + " is " + (r.pcs[0] || "a computer with no name") + (r.removed ? " (removed)" : "") + "."); r.users.forEach((u) => p(u.as.charAt(0).toUpperCase() + u.as.slice(1) + " = " + u.login + (kl && sh(u.login) === kl ? " (this key)" : ""))); if (r.note) p(r.note); };
   if (own && row) one(row);
   else if (own) { if (map.length) map.forEach(one); else p("FinCom has no computer of the firm on record yet."); }
   else p((row ? row.word : "This label") + " is how FinCom names a computer of the firm. Which one it is: ask the firm’s owner, or see Help & support on the Tally page.");
@@ -122,4 +136,4 @@ export function supportUser(u, mine) {
   return w && w !== "your login" ? w : "another login";
 }
 export const supportLog = (t) => (isOwner() ? t : scrubAll(t));
-if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, pcWho, heardWords, isMine, supportPc, supportUser, supportLog };
+if (typeof globalThis === "object") globalThis.FCPcs = { keyLogin, pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, pcWho, heardWords, isMine, supportPc, supportUser, supportLog };

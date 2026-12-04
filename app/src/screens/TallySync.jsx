@@ -50,13 +50,13 @@ function SyncFlow({ flow: all, canApply, busy }) {
         <NeedAction g={g} canApply={canApply} busy={busy} />
         {" "}<ClearBtn x={clr} />
         {g.lines.length > 0 && <details style={{ margin: "2px 0 0" }}><summary className="note" style={{ cursor: "pointer" }}>Which entries</summary>
-          {g.lines.map((r) => <div key={r.id} className="note" data-sync-needs-line={String(r.id)}>{Rec.entry(r) + from(r) + ", received " + tallyHm(r.received_at) + (r.held_why ? ": " + pcScrub(r.held_why) : "")}</div>)}</details>}
+          {g.lines.map((r) => <div key={r.id} className="note" data-sync-needs-line={String(r.id)}>{Rec.entry(r) + from(r) + ", received " + tallyHm(r.received_at) + (r.held_why ? ": " + pcScrub(r.held_why, "held") : "")}</div>)}</details>}
       </div>)}
     </div>}
     {fetching.length > 0 && <div className="note" data-sync-fetching="" style={{ margin: "0 0 8px" }}>
       {n(fetching.length) + " being fetched from Tally; " + (fetching.length === 1 ? "it enters" : "they enter") + " the books by themselves" + (reasons.length ? " (now: " + reasons.join("; ") + ")" : "") + ". "}
       <details style={{ display: "inline" }}><summary style={{ cursor: "pointer", display: "inline" }}>Which entries</summary>
-        {fetching.map(({ r, why }) => <div key={r.id} data-sync-fetching-line={String(r.id)}>{Rec.entry(r) + from(r) + ", received " + tallyHm(r.received_at) + (r.state === "held" && r.held_why ? ", not yet entered in the books: " + pcScrub(r.held_why) : ": " + why)}</div>)}</details>
+        {fetching.map(({ r, why }) => <div key={r.id} data-sync-fetching-line={String(r.id)}>{Rec.entry(r) + from(r) + ", received " + tallyHm(r.received_at) + (r.state === "held" && r.held_why ? ", not yet entered in the books: " + pcScrub(r.held_why, "held") : ": " + why)}</div>)}</details>
       {" "}<ClearBtn x={fclr} />
     </div>}
   </>;

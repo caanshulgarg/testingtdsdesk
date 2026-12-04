@@ -41,6 +41,21 @@ const RX_LEASE = /(another FinCom Bridge )\(([^()\n]{1,160})\)/g;
 // label ("Computer 2", else "a computer"). Nothing outside these templates is rewritten by its shape: the rest of a
 // sentence only loses the firm's own names, matched exactly (PcName.get: rxFull, rxPath).
 const SAYS = [
+  // (fix round 2 of check round 1, finding 1: the cloud's and Tally's sentences that carry a ledger's, a party's or a voucher's
+  // own name: the name is put aside as written, never looked at; keep = true)
+  ["migration-89:188", /[^\n]{1,200}?: that name is another ledger['’]s in FinCom; the name stays/g, null, true],
+  ["migration-89:185", /\bno live ledger [^\n]{1,200}? with that Tally GUID/g, null, true],
+  ["migration-89 (rename)", /[^\n]{1,200}? is named [^\n]{1,200}? in Tally now; FinCom did not rename it/g, null, true],
+  ["migration-196 (deleted in Tally, the copy holds)", /\b(?:deleted in Tally: [^\n]{1,300}? removed from FinCom|the copy holds [^\n]{1,300}? already)/g, null, true],
+  ["Tally's LINEERROR (a master that does not exist)", /\b(?:Ledger|Party|Group|Stock Item|Voucher Type|Cost Centre|Godown|Unit) [^\n]{1,200}? does not exist/gi, null, true],
+  ["a narration", /\bNarration: [^\n]*/g, null, true],
+  // (the cloud's posting sentences that name a computer: migration 174's 4a and the like, in the Post page's own words,
+  // app/src/lib/postWait.js)
+  ["migration-174 (still waiting)", /(Still waiting after 6 hours \(since [^)\n]{0,40}\) for )[^\n]{1,200}?(, which started it)/g, (P, x, a) => a + "the Tally computer that started it"],
+  ["migration-174 (started on)", /(\bStarted on )[^\n]{1,200}?(, and that FinCom Bridge can no longer post)/g, (P, x, a, z) => a + "the computer that took it" + z],
+  ["migration-174 (moved to)", /(\bMoved to )[^\n]{1,200}?( \(the same Windows user, the same computer\))/g, (P, x, a, z) => a + "another FinCom Bridge" + z],
+  ["migration-174 (held)", /(\bHeld: )[^\n]{1,200}?( was posting this and can no longer post)/g, (P, x, a, z) => a + "the FinCom Bridge" + z],
+  ["fvu_windows.go:97", /(The FVU could not be started for )[^\n:]{1,80}?(: )/g, (P, x, a, z) => a + "the Windows user this bridge works for" + z],
   // (the cloud keeps 300 letters of a bridge's words: the head and the tail of a sentence are each a template of their own)
   ["anyport.go:269", /(Port \d+ is the TallyPrime of )[^\n]{1,80}?(, another Windows user on this computer\.)/g, (P, x, a) => a + "another Windows user on this computer."],
   ["anyport.go:269/297/301 (its end)", /(FinCom Bridge uses only your own TallyPrime) \([^()\n]{0,80}\)(?=: open TallyPrime in your own login)/g, (P, x, a) => a],
@@ -81,26 +96,27 @@ const SAYS = [
     (P, x, a, h, z, a2, h2, z2, a3, h3, z3) => (a || a2 || a3) + P.ofHost(h || h2 || h3) + (a ? z : " " + (z2 || z3))],
   // (Go's file errors, "open <path>: …": a path in another Windows login's profile, or on another computer's share)
   ["Go file errors", /\b(open|stat|lstat|read|write|remove|rename|mkdir|CreateFile|GetFileAttributesEx) ((?:[A-Za-z]:)?\\Users\\([^\\\n:"]{1,64})\\[^:\n"]*|\\\\[^\\\s]+\\[^:\n"]*)(?=: )/g,
-    (P, x, v, p, u) => ((u ? NOT_PROFILE.test(u) || P.isKnown(u) : P.isHost(p.slice(2).split("\\")[0])) ? x : v + " " + (u ? "a file in another Windows login\u2019s folder" : "a file on a shared folder"))],
+    (P, x, v, p, u) => ((u ? NOT_PROFILE.test(u) || P.isKnown(u) || P.ownFolder(u) : P.isHost(p.slice(2).split("\\")[0])) ? x : v + " " + (u ? "a file in another Windows login\u2019s folder" : "a file on a shared folder"))],
 ];
 // the firm's full logins, longest first, each a whole token: never the start of a longer word ("OFFICE\ravi" in
 // "OFFICE\Ravindra", "TS-01\rohit.sharma" in "TS-01\Rohit.Sharma.HUF")
 const fullRx = (full) => new RegExp("(?<![\\p{L}\\p{N}_.@\\\\-])(?:" + full.map(esc).join("|") + ")(?![\\p{L}\\p{N}_$@\\\\-])(?![.][\\p{L}\\p{N}_-])", "giu");
 
-// the logins of each computer in the order first seen, kept for the firm in this browser (localStorage, else this page):
-// [stored ones, then the new ones]; a login once seen keeps its place (and its number) for good
+// what this browser has seen of the firm's computers (localStorage, else this page), by each computer key (its id and a
+// hash of its name: never a computer's name or a login in the record, fix round 2 of check round 1, low 11):
+//   n  the number its computer was given when first seen: a number once given is kept, and never given to another
+//      computer (two computers found to be one take the smaller; the other number is retired, never reused or shifted)
+//   l  its computer's logins in the order first seen, as hashes: a login once seen keeps its place (and its number)
 const SEEN = { m: null };
-function seen(k, now) {
-  if (!SEEN.m) { SEEN.m = {}; try { SEEN.m = JSON.parse(localStorage.getItem("fc-pc-logins") || "{}") || {}; } catch (e) { SEEN.m = {}; } }
-  const f = (globalThis.S && S.firm && S.firm.id) || "", key = f + "|" + k, old = Array.isArray(SEEN.m[key]) ? SEEN.m[key] : [];
-  const out = old.concat(now.filter((x) => !old.includes(x)));
-  if (out.length !== old.length) { SEEN.m[key] = out.slice(0, 200); SEEN.dirty = true; }
-  return out;
+function seenRec(d) {
+  if (!SEEN.m) { SEEN.m = {}; try { SEEN.m = JSON.parse(localStorage.getItem("fc-pc-seen") || "{}") || {}; localStorage.removeItem("fc-pc-logins"); } catch (e) { SEEN.m = SEEN.m || {}; } }
+  const k = ((globalThis.S && S.firm && S.firm.id) || "") + "|" + d.id + "|" + pcHash(lc(d.name));
+  return SEEN.m[k] || (SEEN.m[k] = {});
 }
 // (written once a working-out, not once a computer)
 function seenSave() {
-  if (!SEEN.dirty) return; SEEN.dirty = false; const ks = Object.keys(SEEN.m); for (let i = 0; i < ks.length - 400; i++) delete SEEN.m[ks[i]];
-  try { localStorage.setItem("fc-pc-logins", JSON.stringify(SEEN.m)); } catch (e) { /* kept for this page only */ }
+  if (!SEEN.dirty) return; SEEN.dirty = false; const ks = Object.keys(SEEN.m); for (let i = 0; i < ks.length - 600; i++) delete SEEN.m[ks[i]];
+  try { localStorage.setItem("fc-pc-seen", JSON.stringify(SEEN.m)); } catch (e) { /* kept for this page only */ }
 }
 
 const PcName = {
@@ -128,6 +144,10 @@ const PcName = {
     m.at = t;
     if (q && m.sig === sig && k.every((x, i) => x === q[i])) return m;
     const all = this.all().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)));
+    // (the same keys saying the same as a moment ago, only new lists: the labels, the regexes and the scrub's cache kept;
+    // fix round 2 of check round 1, findings 3 and 8: every refresh of a list rebuilt everything and dropped the cache)
+    const said = sig + "\u0001" + all.map((d) => [d.id, d.name, d.created_at, d.revoked ? 1 : 0, this.now(d), this.bids(d).join(","), this.users(d).join(",")].join("\u0002")).join("\u0001");
+    if (m.said === said && m.pc) { m.k = k; m.sig = sig; return m; }
     // one physical computer: the keys heard from joined by every name their computer was paired with or now says, and by
     // a bridge id they share (a rename in Windows, a re-pair); numbered by when the first of them was made, so a key that
     // joins a computer moves nobody. A key not heard from yet only joins a computer by its paired name or a bridge id, else
@@ -137,24 +157,39 @@ const PcName = {
     const heard = (d) => !!this.now(d);
     all.forEach((d) => { if (!up.has(d.id)) up.set(d.id, d.id); if (heard(d)) idsOf(d).forEach((x) => { if (!up.has(x)) up.set(x, x); join(d.id, x); }); });
     all.forEach((d) => { if (heard(d)) return; const x = idsOf(d).find((y) => up.has(y)); if (x) join(x, d.id); else { const h = this.paired(d); if (h) { const y = "n:" + h; if (!up.has(y)) up.set(y, y); join(y, d.id); } } });
-    const pc = new Map(), groups = new Map(), known = new Map(), H = new Set();
-    let n = 0;
-    all.forEach((d) => { const r = find(d.id); let g = groups.get(r); if (!g) { g = { n: 0, keys: [], logins: [], hosts: [], root: r }; groups.set(r, g); }
-      if (!g.n && heard(d)) g.n = ++n; g.keys.push(d.id); pc.set(d.id, g);
+    const pc = new Map(), groups = new Map(), known = new Map(), H = new Set(), order = [];
+    all.forEach((d) => { const r = find(d.id); let g = groups.get(r); if (!g) { g = { n: 0, keys: [], logins: [], hosts: [], root: r, heard: false }; groups.set(r, g); }
+      if (!g.heard && heard(d)) { g.heard = true; order.push(g); } g.keys.push(d.id); pc.set(d.id, g);
       [this.paired(d), this.now(d)].forEach((h) => { if (h && !g.hosts.includes(h)) g.hosts.push(h); });
       if (d.id === here || this.bids(d).some((b) => loc.has(b))) H.add(d.id); });
-    // one physical computer, one label: a key proven here makes its whole computer "this computer" (never "this computer"
-    // and "Computer N" for one machine)
-    [...H].forEach((id) => pc.get(id).keys.forEach((x) => H.add(x)));
+    // the computers' numbers, by when each was first seen (SEEN: fix round 2 of check round 1, finding 4): a computer heard
+    // from takes the smallest number one of its keys was given (two computers found to be one: the smaller; the other is
+    // retired), else the next number never given; numbered first by when its first heard key was made, so a fresh browser
+    // counts 1, 2, 3 … as before. An older key heard for the first time, or a quiet login joining its computer, moves nobody
+    const byId = new Map(all.map((d) => [d.id, d])), rec = new Map(all.map((d) => [d.id, seenRec(d)]));
+    let top = 0; rec.forEach((r) => { if (r.n > top) top = r.n; });
+    const used = new Set();
+    order.forEach((g) => { const had = g.keys.map((id) => rec.get(id).n).filter((x) => x > 0 && !used.has(x)); g.n = had.length ? Math.min(...had) : ++top; used.add(g.n);
+      g.keys.forEach((id) => { const r = rec.get(id); if (!(r.n > 0) || (r.n !== g.n && !had.includes(r.n))) { r.n = g.n; SEEN.dirty = true; } }); });
+    // one physical computer, one label, but "this computer" only with proof (finding 5): the key this browser is paired
+    // with, a key whose bridges answer here, or a key that shares a bridge id with one of them. A key of another machine
+    // with the same Windows name (a clone) is its computer's "Computer N", never "this computer"
+    const hb = new Set(); H.forEach((id) => this.bids(byId.get(id)).forEach((b) => hb.add(b)));
+    all.forEach((d) => { if (!H.has(d.id) && this.bids(d).some((b) => hb.has(b))) H.add(d.id); });
     // the logins of a computer, numbered once, by when each was first seen (lineage): each key's paired login (by when the
     // key was made) first, then the others its bridges said (by key, then bridge id); a login seen before keeps its number
-    // (SEEN: kept for this firm in this browser), so a login added later, a new key, a re-pair or a login gone quiet moves
-    // nobody
+    // (SEEN, by each key: the record of the key that keeps the computer's number first), so a login added later, a new key,
+    // a re-pair or a login gone quiet moves nobody
     const addU = (g, h, u) => { const s = short(u); if (!s) return; if (!g.logins.includes(s)) g.logins.push(s); known.set(lc(u), s); known.set(s, s); if (h) known.set(h + "\\" + s, s); };
     all.forEach((d) => { const g = pc.get(d.id); String(d.name || "").split(" \u00b7 ").slice(1, 2).forEach((u) => addU(g, this.host(d), u)); });
     all.forEach((d) => { const g = pc.get(d.id); this.users(d).forEach((u) => addU(g, this.host(d), u)); });
-    const byId = new Map(all.map((d) => [d.id, d]));
-    groups.forEach((g) => { const f = byId.get(g.keys[0]); g.logins = seen(f ? f.id + "|" + lc(f.name) : g.root, g.logins); });
+    groups.forEach((g) => {
+      const ks = g.keys.slice().sort((a, b) => (rec.get(a).n === g.n ? 0 : 1) - (rec.get(b).n === g.n ? 0 : 1)), seq = [];
+      ks.forEach((id) => (rec.get(id).l || []).forEach((h) => { if (!seq.includes(h)) seq.push(h); }));
+      g.logins.forEach((u) => { const h = pcHash(u); if (!seq.includes(h)) seq.push(h); });
+      const at = new Map(seq.map((h, i) => [h, i])); g.logins.sort((a, b) => at.get(pcHash(a)) - at.get(pcHash(b)));
+      const sj = seq.slice(0, 200).join(","); g.keys.forEach((id) => { const r = rec.get(id); if ((r.l || []).join(",") !== sj) { r.l = seq.slice(0, 200); SEEN.dirty = true; } });
+    });
     seenSave();
     // (this person's own login, with or without a key: "your login")
     if (me) { const s = short(me); known.set(lc(me), s); known.set(s, s); }
@@ -170,9 +205,9 @@ const PcName = {
     const alt = (l) => "(?:" + l.map(esc).join("|") + ")";
     const rxPath = segs.length || hosts.length ? new RegExp((segs.length ? "(\\\\Users\\\\|^/Users/|\\\\FinCom\\\\state\\\\)" + alt(segs) + "(?=[\\\\/\"'\\s:)]|$|[.,;!?](?![\\p{L}\\p{N}]))" : "(?!)")
       + (hosts.length ? "|(?<![\\p{L}\\p{N}_\\\\])\\\\\\\\" + alt(hosts) + "(?:\\.[\\p{L}\\p{N}.-]+)?(?=\\\\)" : ""), "giu") : null;
-    return Object.assign(m, { k, sig, word, pc, H, meS, unit, rep, known, full, rxFull, rxPath, cache: new Map(), oh: new Map() });
+    return Object.assign(m, { k, sig, said, word, pc, H, meS, unit, rep, known, full, rxFull, rxPath, cache: new Map(), oh: new Map(), lab: new Map() });
   },
-  label(id) { return this.get().word(id); },
+  label(id) { const m = this.get(), l = m.lab || (m.lab = new Map()); let w = l.get(id); if (w === undefined) { w = m.word(id); l.set(id, w); } return w; },
   // the key a label stands for (one per computer, "this computer" apart): the filters' one option a computer
   rep(id) { const m = this.get(); return m.rep.get(m.unit(id)) || id; },
   // a computer named only by its name (a line's, an old record's): its label, else "a computer"
@@ -183,27 +218,37 @@ const PcName = {
   // a holder the bridge's sentence bounds: "your login" for this person's own, else "another login"
   who(x) { return short(x) === this.get().meS && !!this.get().meS ? "your login" : "another login"; },
   isKnown(x) { return this.get().known.has(lc(x)); },
+  // a profile folder of this person's own: their login, or their login and ".DOMAIN" / ".COMPUTER" (Windows names a
+  // profile so when a name clashes; fix round 2 of check round 1, finding 2)
+  ownFolder(f) { const me = this.get().meS, x = lc(f); return !!me && (x === me || x.startsWith(me + ".")); },
   isHost(h) { const k = norm(h); return !!k && [...this.get().pc.values()].some((g) => g.hosts.includes(k)); },
   // path: a bridge's answer to a posting (/jobs, /post, /unpost): its words are Tally's reply and the bridge's progress, so
   // only the lease's holder is taken out (finding 1 of check round 1: Tally's LINEERROR words never changed)
   scrub(t, path, extra) {
     if (t == null) return "";
-    t = String(t); if (path && JOBS.test(path)) return t.replace(RX_LEASE, (x, a, w) => this.leaseBy(a, w));
+    t = String(t);
     if (!t) return t;
-    const m = this.get(), c = extra ? undefined : m.cache.get(t); if (c !== undefined) return c;
+    // (path: "held" for the cloud's held reasons; a bridge's answer to a posting, /jobs, /post, /unpost, /import, or a
+    // posting's message: the table's sentences only, see below)
+    const held = path === "held", lite = held || (!!path && JOBS.test(path)), ck = lite ? (held ? "\u0001" : "\u0002") + t : t;
+    const m = this.get(), c = extra ? undefined : m.cache.get(ck); if (c !== undefined) return c;
     // (no backslash, slash, @ and none of the templates' words: nothing to look at)
-    if (!/[\\/@]|tally|windows|fincom|working for|sent by|computer|another program|\bline \d|queued|belongs to/i.test(t) && !(extra && extra.length)) { m.cache.set(t, t); return t; }
+    if (!FAST.test(t) && !(extra && extra.length)) { m.cache.set(ck, t); return t; }
     const hold = [], put = (x) => { hold.push(x); return "\uE000" + (hold.length - 1) + "\uE001"; };
     // "Tally of <login>" as the whole field (a port's own words, owntally253.go:50): only a login the firm knows, exactly
     const tof = /^Tally of (?!Windows session|another |your)(.{1,64})$/.exec(t);
-    if (tof && this.isKnown(tof[1])) { const o = "Tally of " + (this.who(tof[1]) === "your login" ? "yours" : "another login"); m.cache.set(t, o); return o; }
+    if (tof && !lite && this.isKnown(tof[1])) { const o = "Tally of " + (this.who(tof[1]) === "your login" ? "yours" : "another login"); m.cache.set(ck, o); return o; }
     // Tally's own words first put aside (never changed), then the table's sentences in fixed words, then the firm's own
     // names, each matched exactly as a whole token, longest first
     let o = t.replace(RX_TALLY, put).replace(RX_QUOTE, put);
-    for (const [, rx, say] of SAYS) { rx.lastIndex = 0; o = o.replace(rx, (...a) => { const r = say(this, ...a.slice(0, -2)); return r === a[0] ? r : put(r); }); }
-    o = this.exact(o, m, extra);
+    for (const [, rx, say, keep] of SAYS) { rx.lastIndex = 0; o = o.replace(rx, (...a) => { if (keep) return put(a[0]); const r = say(this, ...a.slice(0, -2)); return r === a[0] ? r : put(r); }); }
+    // (fix round 2 of check round 1, finding 1: the cloud's held reasons and a posting's words are the cloud's own templates
+    // around ledgers', parties' and vouchers' names: only the table's sentences, never the exact names over the whole text;
+    // a held reason's raw error, "Could not be brought in (error): …", is the one place a bridge's or the database's own
+    // words arrive there, and only it loses the firm's names)
+    o = !lite ? this.exact(o, m, extra) : held ? o.replace(RX_ERRTAIL, (x, a, b) => a + this.exact(b, m, extra)) : o;
     if (hold.length) for (let i = 0; i < 4 && /\uE000\d+\uE001/.test(o); i++) o = o.replace(/\uE000(\d+)\uE001/g, (x, i) => hold[+i]);
-    if (!extra) { if (m.cache.size > 5000) m.cache.clear(); m.cache.set(t, o); }
+    if (!extra) { if (m.cache.size > 5000) m.cache.clear(); m.cache.set(ck, o); }
     return o;
   },
   // the firm's own names (and the message's own, extra: its structured user fields), exactly: a full login (HOST\user,
@@ -236,11 +281,17 @@ const PcName = {
   refusedHead(x) {
     const P = PcName, r = refusedOwner(x.bridge_id, x.owner_device_id, x.device_id), m = P.get(), tw = x.tried_user ? P.who(x.tried_user) : "another login";
     const tg = m.pc.get(x.device_id), hg = !!tg && tg.keys.some((i) => m.H.has(i));
+    // (the owner said in the same words as the details, pcRefused: "your login on this computer", "Windows login 2 on
+    // Computer 3"; fix round 2 of check round 1, finding 7)
     return "A FinCom Bridge " + (r.one || hg ? "of " + tw + " on " + (r.one ? r.at : "this computer") : "on another computer") + " tried to use bridge " + x.bridge_id
-      + ", which belongs to " + (r.one ? "another login on " + r.at : r.at === "this computer" ? "this computer" : r.d && r.at && r.at !== "a computer" ? "a different computer" : "another computer") + "; FinCom refused it.";
+      + ", which belongs to " + refusedWho(x.bridge_id, r) + "; FinCom refused it.";
   },
 };
-const JOBS = /^\/(jobs|post|unpost)\b/;
+const JOBS = /^\/(jobs|post|unpost|import)\b/;
+// (the words a sentence of the table carries; any other text has nothing to look at)
+const FAST = /[\\/@]|tally|windows|fincom|working for|sent by|computer|another program|\bline \d|queued|belongs to|paused on|started on|moved to|held: |still waiting/i;
+// a held reason's raw error (migration-196:1463, migration-196:604): the bridge's or the database's own words
+const RX_ERRTAIL = /(Could not be brought in \(error\): |a try to apply it by itself met an error: )([^\n]*)/g;
 const USERS = ["user", "windowsUser", "heldUser", "owner", "who"];
 const SENT = /^(say|fix|text|words|error|message|why|tallyWhy|tallyConnectSay|recorderWaitWords|detail|hint|note)$/;
 // a bridge id refused: the owning key (owner_device_id; else the key whose bridges hold the id), and whether the key that
@@ -248,15 +299,20 @@ const SENT = /^(say|fix|text|words|error|message|why|tallyWhy|tallyConnectSay|re
 function refusedOwner(bridge, owner, tried) {
   const P = PcName, m = P.get(), d = owner ? P.all().find((x) => x.id === owner) || { id: owner } : P.all().find((x) => x && x.info && x.info.bridges && x.info.bridges[bridge]);
   const t = tried || [...(m.H || [])][0], one = !!d && !!m.pc.get(d.id) && m.pc.get(d.id) === m.pc.get(t);
-  return { d, t, one, at: one ? (m.H && m.H.has(t) ? "this computer" : "the same computer") : d ? P.label(d.id) : "" };
+  // (the browser elsewhere: that computer by its label, "Computer 3", never "the same computer" with nothing before it)
+  return { d, t, one, at: one ? (m.H && m.H.has(t) ? "this computer" : P.label(t)) : d ? P.label(d.id) : "" };
+}
+// the owning key's login on its computer, as the details and the headline both say it
+function refusedWho(bridge, r) {
+  const P = PcName, { d, at } = r;
+  const u = d && d.info ? ((d.info.bridges || {})[bridge] || {}).user || P.users(d)[0] : "", l = u ? P.login(d.id, u) : "";
+  return !d || !at || at === "a computer" ? "another computer" : (l && l !== "another login" ? l : "a Windows login") + " on " + at;
 }
 // a bridge id refused (migration 54/140: "This computer key cannot use bridge <id>: it belongs to <computer · login>. Ask
 // the firm's owner."): made again from the owning key, with its login. An owning key of the computer that tried is said
 // so ("Windows login 2 on this computer"), never "another computer"
 function pcRefused(bridge, owner, tried) {
-  const P = PcName, { d, at } = refusedOwner(bridge, owner, tried);
-  const u = d && d.info ? ((d.info.bridges || {})[bridge] || {}).user || P.users(d)[0] : "", l = u ? P.login(d.id, u) : "";
-  return "This computer key cannot use bridge " + bridge + ": it belongs to " + (!d || !at || at === "a computer" ? "another computer" : (l && l !== "another login" ? l : "a Windows login") + " on " + at) + ". Ask the firm\u2019s owner.";
+  return "This computer key cannot use bridge " + bridge + ": it belongs to " + refusedWho(bridge, refusedOwner(bridge, owner, tried)) + ". Ask the firm\u2019s owner.";
 }
 // a key in a page's attribute (a group of held lines), never its raw words: a short hash
 // (worked out once for each text: 5,000 held lines with a few reasons cost nothing)
