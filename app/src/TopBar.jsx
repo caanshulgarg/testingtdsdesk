@@ -271,7 +271,7 @@ function TallyPanel({ open }) {
       onEscapeKeyDown={(ev) => ev.preventDefault()}>
       {open && <><div className="tp-body">
         {/* Task D (the owner, 28-Oct-2026: "No suggestion to add clients"): no offers of companies not linked here */}
-        <HereCard h={h} link={co ? Object.assign({}, tallyLinkOf(co), { pill: one ? null : clientTallyState(co) }) : null} />
+        <HereCard h={h} link={co && !one ? Object.assign({}, tallyLinkOf(co), { pill: clientTallyState(co) }) : null} />
         {one ? null : <>
         <p><TallyPill co={co} /></p>{co && typeof tallyLine === "function" && tallyLine(co) && <p data-panel-tally-line=""><TallyLine co={co} update={!panelBooksShown(co.id)} /></p>}
         {/* round 3 A: the client's books, Books up to … · read …, Update from Tally; the rest under Details */}
