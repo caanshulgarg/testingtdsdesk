@@ -985,11 +985,15 @@ function Staged({ children }) {
 // which computer, so support can match "Computer 2" in a page or a note to the computer it is
 function PcMap() {
   if (!TCloud.on()) return null;
-  const m = pcMap();
+  // (the owner: every computer of the firm; a member of staff only their own, never another person's computer or login:
+  // next-tally-own-status)
+  const c = pcCtx(), m = pcMap(c).filter((x) => isOwner() || (!!x.id && (x.id === c.here || x.id === c.own)));
   if (!m.length) return null;
-  return <div className="tpcmap" data-pc-map=""><h4 className="tadv-h" style={{ margin: "0 0 6px" }}>Which computer is which</h4>
-    <ul className="note" style={{ margin: 0, paddingLeft: 18 }}>{m.map((x) => <li key={x.id} data-pc-map-row={x.id}>
-      {x.word + " = " + (x.pcs[0] || "a computer with no name") + (x.users.length ? " (Windows login" + (x.users.length === 1 ? " " : "s ") + x.users.join(", ") + ")" : "")}</li>)}</ul></div>;
+  // (closed until asked: the names are shown only to the person who opens it, for support)
+  const open = moreOpen("pcmap");
+  return <div className="tpcmap" data-pc-map=""><MoreToggle k="pcmap" data-pc-map-toggle="" label="Which computer is which (names, for support)" less="Hide the computers' names" />
+    {open && <ul className="note" style={{ margin: "4px 0 0", paddingLeft: 18 }}>{m.map((x) => <li key={x.id} data-pc-map-row={x.id}>
+      {x.word + " = " + (x.pcs[0] || "a computer with no name") + (x.users.length ? " (Windows login" + (x.users.length === 1 ? " " : "s ") + x.users.join(", ") + ")" : "")}</li>)}</ul>}</div>;
 }
 // For support (next-tally-simple): closed by default (S.tallyMore.support, kept while FinCom is open)
 // next-tally-page-redesign: "Advanced (for support)", closed by default, everything that is not the top line and the table

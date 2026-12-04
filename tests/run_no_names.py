@@ -290,7 +290,7 @@ def main():
         box("the pairing's toast", "toast('Connected to FinCom Bridge on ' + (Bridge.st.computer || 'this computer') + '.');")
 
         print("\n==== Help & support: the names are there, with each one's label")
-        E("() => { S.view = 'home'; S.coId = null; S.tallyTab = 'computers'; S.tallyMore = {support: true, page: true}; navHome('tally'); }"); settle(2500)
+        E("() => { S.view = 'home'; S.coId = null; S.tallyTab = 'computers'; S.tallyMore = {support: true, page: true, pcmap: true}; navHome('tally'); }"); settle(2500)
         until("document.querySelector('[data-for-support] [data-staged-wait]') === null", 15000); settle(1000)
         sup = txt("[data-for-support]")
         ok(H1 in sup and H2 in sup, "Help & support shows the computers' names (%s)" % ("both" if H1 in sup and H2 in sup else sup[:200]))

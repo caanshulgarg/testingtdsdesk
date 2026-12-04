@@ -61,7 +61,7 @@ with sync_playwright() as p:
     # next-tally-icon: the line is no longer on the page; its words (postStatusFor), read as the line was
     pl = lambda: E("""() => { const s = postStatusFor(CO()); return 'Posting into ' + s.company + (s.on ? ' on ' + s.on : '') + (s.where ? ' · ' + s.where : '') +
       (s.reading ? ' · Reading now…' : s.read ? ' · read ' + tallyHm(s.read) : '') + (s.where ? ' · Update from Tally' : ''); }""")
-    ok(pl().startswith("Posting into ZZ TEST on NWS144 (tally) · Linked") and "Update from Tally" in pl(), "no stop: the line, with the one word Linked (%s)" % pl())
+    ok(pl().startswith("Posting into ZZ TEST on Computer 1 · Linked") and "Update from Tally" in pl(), "no stop: the line, with the one word Linked (%s)" % pl())
     # ---- FinCom stopped reading on the computer (tally_read_stops, with who and when; the beat's readStop too)
     E("""() => { window.__stops = [{id: 7, device_id: window.__dev.id, action: "stop", reason: "Tally hangs on the bank ledger", stopped_at: new Date(Date.now() - 40 * 60000).toISOString(), stopped_by: "u-anshul", cleared_at: null, cleared_by: null}];
       window.__dev.info.readStop = {by: "fincom", reason: "Tally hangs on the bank ledger", at: new Date(Date.now() - 40 * 60000).toISOString()}; }""")
