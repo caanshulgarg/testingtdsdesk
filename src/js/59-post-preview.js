@@ -864,8 +864,15 @@ function postTargetWire(box, co, company){
 // a toast only (ensureTallyCompany) was gone a moment later. Rule now: every press of Post ends in a job row ("Sent to
 // Tally") or a row on the Errors tab with the error's name, what happened and what to do (S.postRefused); never silence.
 // cid (next-fix-basics-2, F4): the client Post was pressed for; another open now: refused, nothing posted
-async function postAllToTally(only, cid){
-  if (typeof postForOther === "function" && postForOther(cid)) return;
+// (the second review) bound to the client of the press (the open one when none is named: Post again, the classic Post),
+// to the end, whatever is opened meanwhile; one posting at a time (PostRun, src/js/00-core.js)
+function postAllToTally(only, cid){
+  if (typeof postForOther === "function" && postForOther(cid)) return Promise.resolve();
+  const c = cid || S.coId;
+  if (!CO(c)) return Promise.resolve();
+  return PostRun.run({cid: c, b: S.bank && S.bank.cid === c ? S.bank : null}, postAllRun(only));
+}
+function* postAllRun(only){
   const co = CO();
   if (!co) return;
   // next-tally-icon: Post was pressed: what stops it in Tally is said on the page now (Post.jsx StatusLine)
@@ -873,10 +880,10 @@ async function postAllToTally(only, cid){
   const said = [], t0 = toast, from = typeof Smart === "object" ? Smart.here() : "";
   window.toast = (m, o) => { said.push(String(m)); return t0(m, o); };
   try {
-    if (typeof postToFromLink === "function") await postToFromLink(co);
-    if (!co.postTo && typeof autoPostTo === "function") await autoPostTo(co);
+    if (typeof postToFromLink === "function") yield postToFromLink(co);
+    if (!co.postTo && typeof autoPostTo === "function") yield autoPostTo(co);
     if (postToProblem(co, "")){ postStopped(postToProblem(co, ""), co.id); render(); return; }
-    if (!S.bank || S.bank.cid !== co.id) await loadBank(co.id);
+    if (!B() && S.coId === co.id){ yield loadBank(co.id); PostRun.cur.b = S.bank && S.bank.cid === co.id ? S.bank : null; }
     const b = postBills(co.id) || {ready: [], attention: []};
     let list = b.ready;
     if (only){ const e = D(co.id).entries[only.id]; list = e && e.status === "approved" && !e.exportedAt && (b.ready.includes(e) || (b.refused || []).includes(e) || e.postCheckFailed) ? [e] : []; }
@@ -885,11 +892,11 @@ async function postAllToTally(only, cid){
     S.postStop = null; S.postNote = null;
     // round 19: the second-send test (a typed REMOTEID) adds test entries: asked once, naming the company, before the preview
     const trial = typeof remoteIdTrial === "function" && remoteIdTrial(co);
-    if (trial && !(await postTrialConfirm(co, rows.length))) return;
-    if (!(await postPreview(co, rows))) return;
+    if (trial && !(yield postTrialConfirm(co, rows.length))) return;
+    if (!(yield postPreview(co, rows))) return;
     rows.forEach(r => { if (r.e.postCheckFailed){ r.e.postCheckFailed = null; Store.saveEntry(co.id, r.e); } });
     S.billPost = null;
-    await postBillsToTally(trial ? {ids: rows.map(r => r.id), trialOk: true, cid: co.id} : {ids: rows.map(r => r.id), cid: co.id});
+    yield postBillsToTally(trial ? {ids: rows.map(r => r.id), trialOk: true, cid: co.id} : {ids: rows.map(r => r.id), cid: co.id});
     if (S.billPost && S.billPost.done && !S.billPost.notAllowed) postRunShow(co.id, S.billPost, from);
     // back with nothing on the page (a toast only: Tally not connected, no company open, no entry waiting): kept as a row
     if (!S.billPost && !S.postStop) postRefusedShow(co.id, {name: "Not sent", message: said[said.length - 1] || "The posting stopped before anything was sent."});

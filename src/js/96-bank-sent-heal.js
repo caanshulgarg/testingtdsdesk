@@ -40,7 +40,9 @@ function bankJobOf(r){
   const m = String(r.postError || "").match(/already sent from this computer on .*?, job ([A-Za-z0-9-]{8,64})/);
   return m ? m[1] : "";
 }
-async function bankSentHeal(cid, rows, tname, ids){
+// (a part of a posting run: its client kept while it waits, src/js/00-core.js PostRun)
+function bankSentHeal(cid, rows, tname, ids){ return PostRun.with(PostRun.cur, bankSentHealRun(cid, rows, tname, ids)); }
+function* bankSentHealRun(cid, rows, tname, ids){
   const out = {n: 0, at: "", batchEnd: "", rows: [], refused: [], review: []};
   const b = B();
   if (!b || b.cid !== cid || typeof Bridge !== "object" || !Bridge.on() || !Bridge.up()) return out;
@@ -50,7 +52,7 @@ async function bankSentHeal(cid, rows, tname, ids){
   tname = tname || co.tallyName || (TCloud.book(cid) || {}).company || co.name;
   // migration 111: with the cloud's posting register, the register alone says whether a line is in Tally (never this page's
   // reading of a job's answer): in_tally -> marked posted from the record; refused -> Tally's words; anything else stays
-  if (typeof PostReg === "object"){ await PostReg.load(cid, true); }
+  if (typeof PostReg === "object"){ yield PostReg.load(cid, true); }
   for (const r of todo){
     const rg = typeof postRegOf === "function" ? postRegOf(cid, r.id) : undefined;
     if (rg){
@@ -61,7 +63,7 @@ async function bankSentHeal(cid, rows, tname, ids){
     let job = bankJobOf(r), x = null, j = null;
     // the job named, or the earlier one its own record names (at most three steps back)
     for (let hop = 0; hop < 3 && job; hop++){
-      j = await bankJobAnswers(job, memo);
+      j = yield bankJobAnswers(job, memo);
       x = j && [].concat(j.results || []).find(q => q && String(q.id) === String(r.id));
       if (x && !x.ok && x.alreadySent && x.sentJob && x.sentJob !== job){ job = String(x.sentJob); continue; }
       break;

@@ -97,16 +97,20 @@ export function BankLedger({ co, acc, compact }) {
     <button type="button" className="linkbtn" data-bank-ledger-change="" onClick={() => setChanging(true)}>Change</button>
     {!compact && c.by && <span className="note">{" · confirmed by " + c.by + (c.at ? " " + fmtDateTime(c.at) : "")}</span>}
   </div>;
-  const sel = pick !== undefined ? pick : c.value && !c.gone ? exactLedger(c.value) || "" : "";
+  // (next-fix-basics-2, the second review) preselected only a person's own confirmed ledger (Change) or FinCom's proven
+  // exact match; a guess, kept or saved before, is at most the suggestion FinCom's one decision makes, to pick
+  const d = typeof bankLedgerDecide === "function" ? bankLedgerDecide(co, acc, "") : { kind: "ask" };
+  const sel = pick !== undefined ? pick : c.value && !c.gone && c.state === "confirmed" ? exactLedger(c.value) || "" : d.kind === "auto" ? exactLedger(d.pre) || d.pre : "";
   const listed = hasLedgerList();
   const choose = (v) => { Drafts.pick(pid, { value: v, label: "the Tally ledger of " + where, cid: co.id, save: (x) => bankConfirmAccLedger(acc.id, x) }); FinComReact.redraw(); };
   const confirm = () => { const v = sel; if (!v) { toast("Choose the Tally ledger first."); return; } delete Drafts.picks[pid]; delete Drafts.secs[pid]; if (bankConfirmAccLedger(acc.id, v)) setChanging(false); };
   return <div className="bk-setup" data-bank-ledger={acc.id} data-state={c.gone ? "gone" : c.value ? c.state : "none"}>
     <div><b>{c.gone ? c.value + " is no longer in Tally. Choose again." : "Which Tally ledger is this bank account?"}</b>
-      <div className="note">{where}{c.value && c.state === "guessed" && !c.gone ? (c.old ? " · Saved before: " + c.value + ". Confirm it, or choose another." : " · FinCom’s guess: " + c.value + (c.why ? " (" + c.why + ")" : "") + ". Confirm it, or choose another.") : ""}</div></div>
+      <div className="note">{where}{d.kind === "suggest" && d.suggest ? " · Suggested: " + d.suggest + " — pick to use" : ""}</div></div>
     {listed ? <span className="row" style={{ gap: 8, alignItems: "center" }}>
       <LedgerSelect aria-label="Tally ledger for this bank account" selected={sel} prefer={BANK_GROUPS} onPick={choose} />
-      <Button type="button" className="btn small primary" data-bank-ledger-confirm="" disabled={!sel} title={!sel ? "Choose the Tally ledger first" : undefined} onClick={confirm}>Confirm</Button>
+      <Button type="button" className="btn small primary" data-bank-ledger-confirm="" disabled={!sel} onClick={confirm}>Confirm</Button>
+      {!sel && <span className="note" data-why="">Choose one first.</span>}
       {changing && <Button type="button" className="btn small" onClick={() => { delete Drafts.picks[pid]; delete Drafts.secs[pid]; setChanging(false); }}>Cancel</Button>}
       {sel && pick !== undefined && <span className="cfm-state unsaved" data-cfm-state="unsaved">Not saved yet</span>}
     </span> : <span className="note">{B() && B().ledgersLoading ? "Loading the ledger list…" : "Import the ledger list first."}</span>}

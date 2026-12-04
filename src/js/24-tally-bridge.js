@@ -591,16 +591,13 @@ function ledgersChanged(cid, soon){ return Ledgers.run(() => {
   if (typeof salesRemapWaiting === "function" && S.sales && S.sales.cid === cid && salesRemapWaiting()) setTimeout(() => render(), 0);
   return mapped;
 }); }
+// (the second review) the guess FinCom keeps: only what FinCom's one decision would suggest (src/js/60 bankLedgerDecide):
+// never another bank's ledger, one used or guessed for another account, one whose own number is another, or one of two
 function guessBankLedger(a){
-  const b = B();
-  const bankLeds = Ledgers.list(b.cid).filter(l => BANK_GROUPS.test(l.group || ""));
-  const byAc = bankLeds.filter(l => a.acct && l.acNo && l.acNo.replace(/\D/g, "").endsWith(String(a.acct).replace(/\D/g, "").slice(-6)));
-  if (byAc.length === 1) return byAc[0].name;
-  const by4 = bankLeds.filter(l => a.last4 && l.name.includes(a.last4));
-  if (by4.length === 1) return by4[0].name;
-  const short = String(a.bank || "").split(" ")[0].toLowerCase();
-  const byName = bankLeds.filter(l => short && l.name.toLowerCase().includes(short));
-  return byName.length === 1 ? byName[0].name : "";
+  const b = B(), co = b && CO(b.cid);
+  if (!co || !a) return "";
+  const d = bankLedgerDecide(co, a, "", Ledgers.list(b.cid));
+  return d.kind === "auto" ? d.pre : d.suggest || "";
 }
 // Tally's own entries in this bank ledger: rows already booked are marked, and their ledgers are learnt
 async function syncBankBookFromTally(silent, win){
@@ -1085,7 +1082,11 @@ function bankPostCarry(rows, into){
   const was = new Map(rows.map(r => [r.id, r]));
   into.forEach(q => { const r = was.get(q.id); if (r && q.state === "ready") ["state", "sentAt", "matchedAt", "postedVia", "postError", "postedOptional", "sentOptional", "postVerified", "postByReply", "checking", "tally", "postJob"].forEach(f => { if (r[f] !== undefined) q[f] = r[f]; }); });
 }
-async function postBankToTally(ids){
+// (next-fix-basics-2, the second review) the run is bound to the client, statement and bank data of the press
+// (PostRun, src/js/00-core.js): its checks, its sending and the marking and saving of each line are that client's to the
+// end, whatever is opened meanwhile
+function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b}, postBankRun(ids)) : Promise.resolve(); }
+function* postBankRun(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
   if (!st) return;
   // a line marked Possible repeat — check is never sent until confirmed (bankRepOpen, src/js/22)
@@ -1095,17 +1096,17 @@ async function postBankToTally(ids){
     toast((heldRep.length === 1 ? "1 entry is" : heldRep.length + " entries are") + " marked Possible repeat — check, and " + (heldRep.length === 1 ? "was" : "were") + " not posted: Keep it or It’s a repeat first.");
     if (!ids.length) return;
   }
-  if (typeof bankGoneAsk == "function" && (ids = await bankGoneAsk(b, ids)) === false) return;
+  if (typeof bankGoneAsk == "function" && (ids = yield bankGoneAsk(b, ids)) === false) return;
   // (next-bank-none-left) the lines of this press, each counted once at the end with what became of it (bankPostSay,
   // src/js/96-bank-sent-heal.js): every count adds up to the lines pressed, on every way out
   const pressed = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id))), healed = new Set();
   const say = rep => (typeof bankPostSay === "function" && bankPostSay(rep)) || "";
-  const tname = await ensureTallyCompany(co);
+  const tname = yield ensureTallyCompany(co);
   if (!tname) return;
   // round 17a: a line a finished posting of FinCom's cloud already put in Tally is marked first, so it is not sent again
   if (typeof postReconcile === "function") postReconcile(b.cid);
   // 26-Oct-2026: and a line a posting from this computer already put in Tally (its job's record on the bridge)
-  if (typeof bankSentHeal === "function") try { const h = await bankSentHeal(b.cid, b.rows, tname, ids ? new Set(ids) : null); if (h.n){
+  if (typeof bankSentHeal === "function") try { const h = yield bankSentHeal(b.cid, b.rows, tname, ids ? new Set(ids) : null); if (h.n){
     (h.rows || []).forEach(r => healed.add(r.id));
     b.postReport = {at: Date.now(), posted: 0, skipped: 0, movedBack: 0, failed: [], already: h.n, alreadyLine: bankAlreadyLine(h), dismiss: "bankReportOk", repeat: repN};
     if (!b.rows.some(r => r.state === "ready" && (!ids || ids.includes(r.id)))){ toast(repN ? say(b.postReport) : bankAlreadyLine(h)); render(); return; }
@@ -1119,6 +1120,8 @@ async function postBankToTally(ids){
   // was counted with: nothing is read before posting, and a ledger FinCom has not read yet is said ("Update from Tally")
   // posting uses the confirmed ledger only (src/js/60): not chosen, guessed, or gone from Tally → nothing is posted
   if (!acc || !bankLedgerReady(co, acc)){ b.busy = ""; toast(bankLedgerWhy(co, acc) || "Choose the Tally ledger for this bank account first (the set-up line at the top)."); render(); return; }
+  // (the second review) a statement whose number is not its account's is never posted into that account's ledger
+  if (bankStmtWhy(co, acc, st)){ b.busy = ""; toast(bankStmtWhy(co, acc, st)); render(); return; }
   acc.ledger = bankLedgerReady(co, acc);
   // guard 1: this computer's own record of lines already posted, whatever happened to the statement since (never one
   // posted as an Optional voucher: not in the books, next-posting-followups)
@@ -1138,13 +1141,13 @@ async function postBankToTally(ids){
     const from = addDays(dsAll[0], -15), to = addDays(dsAll[dsAll.length - 1] > today ? dsAll[dsAll.length - 1] : today, 7);
     let pre = null;
     b.busy = "Looking at " + acc.ledger + " in FinCom\u2019s copy of Tally before posting\u2026"; render();
-    try { pre = await dupCopy(co, ledgerLinesUrl(tname, acc.ledger, from, to)); } catch (e){ pre = null; }
+    try { pre = yield dupCopy(co, ledgerLinesUrl(tname, acc.ledger, from, to)); } catch (e){ pre = null; }
     // (never a cancelled or an Optional voucher: not in the books, the owner's case of 24-Nov-2026)
     if (pre && Array.isArray(pre.vouchers)) pre = Object.assign({}, pre, {vouchers: pre.vouchers.filter(v => !/^yes$/i.test((v && v.cancelled) || "") && !/^yes$/i.test((v && v.optional) || ""))});
     // (only what the copy has is matched: a copy with nothing for these days leaves the bank book as it was, and a look
     // before posting never marks a posted line as gone from Tally: the copy may simply not hold that day)
     if (pre && !copyNotCovered(pre) && [].concat(pre.vouchers || []).length) try {
-      await syncBankBookFromTally(true, {from, to, rows: toCheck, pre});
+      yield syncBankBookFromTally(true, {from, to, rows: toCheck, pre});
       toCheck.forEach(r => { const k = fpHash(r.fp || r.id); if (r.state === "intally" && (!b.postedTags[k] || /^optional:/.test(b.postedTags[k]))) b.postedTags[k] = "tally:" + new Date().toISOString(); });
       saveBank({posted: true});
     } catch (e){ /* posted all the same */ }
@@ -1210,7 +1213,7 @@ async function postBankToTally(ids){
   try {
     // (F1) the press: a posting that waits in FinCom's cloud is marked later, against the setting as it was now
     const pressAt = new Date().toISOString();
-    const j = await Bridge.post({company: tname, client: co.id, ledger: acc.ledger,
+    const j = yield Bridge.post({company: tname, client: co.id, ledger: acc.ledger,
       masters: masters.map(l => ({id: "led:" + l.name, xml: ledgerMasterXml(l)})),
       // round 15: bank: true tells bridge 2.1.8 to batch these by its bank-lines-per-request setting (bills carry nothing)
       vouchers: rows.map(r => ({id: r.id, xml: xmlOf.get(r.id), bank: true})),
@@ -1278,31 +1281,32 @@ async function postBankToTally(ids){
     });
     learnRows(posted, "sent");
     // the page reloaded the statement while Tally worked (a sync from FinCom's cloud): the answers go onto the lines shown
-    const nb = B();
+    const nb = S.bank;
     if (nb && nb !== b && nb.cid === b.cid && nb.cur === st.id && Array.isArray(nb.rows)){
       bankPostCarry(rows, nb.rows);
       nb.postedTags = Object.assign({}, b.postedTags || {}, nb.postedTags || {});
+      PostRun.cur.b = nb;          // (its saving from here is of the page reloaded, the same client and statement)
     }
     saveBank({rows: true, newLed: true, posted: true});
     // held back by the resend guard, or not answered here: that job's record on the bridge says whether Tally took them
     let already = null;
     if (held.length){
-      const live = B() && B().cid === b.cid && B().cur === st.id ? B() : b, heldIds = new Set(held.map(r => r.id));
-      already = typeof bankSentHeal === "function" ? await bankSentHeal(b.cid, live.rows, tname, heldIds) : {n: 0, rows: []};
+      const live = S.bank && S.bank.cid === b.cid && S.bank.cur === st.id ? S.bank : b, heldIds = new Set(held.map(r => r.id));
+      already = typeof bankSentHeal === "function" ? yield bankSentHeal(b.cid, live.rows, tname, heldIds) : {n: 0, rows: []};
       const done = new Set(already.rows.map(r => r.id));
       live.rows.filter(r => heldIds.has(r.id) && !done.has(r.id)).forEach(r => failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: r.postError, review: !!r.postReview}));
       if (live !== b) held.forEach(r => { if (!done.has(r.id) && r.postError) { const q = live.rows.find(z => z.id === r.id); if (q && q.state === "ready" && !q.postError) q.postError = r.postError; } });
       saveBank({rows: true, posted: true});
     }
     // (polish 2) its line goes into this toast and the report, the sales way (src/js/26 postSalesRun)
-    const ew = early.length && window.loadPart ? await window.loadPart("notintally").then(() => postEarlier("bank", co, early, tname)).catch(() => "") : "";
+    const ew = early.length && window.loadPart ? yield window.loadPart("notintally").then(() => postEarlier("bank", co, early, tname)).catch(() => "") : "";
     const aN = already ? already.n : 0;
     b.postReport = {at: Date.now(), posted: ok, skipped, movedBack, failed, dismiss: "bankReportOk", company: tname, optional: optionalN, checking: !!j.checking,
       already: aN + healN, alreadyLine: aN ? bankAlreadyLine(already) : "", earlierN: early.length, review: failed.filter(f => f.review).length, earlier: ew || "",
       // the posting went straight to the bridge and FinCom's cloud did not keep its record: said, never quiet
       unrecorded: j.recorded === false ? (j.recordWhy || "FinCom's cloud did not keep a record of this posting.") : "", queued: queued.length};
     Object.assign(b.postReport, leftN, {already: aN + healN});
-    if (B() && B() !== b && B().cid === b.cid) B().postReport = b.postReport;
+    if (S.bank && S.bank !== b && S.bank.cid === b.cid) S.bank.postReport = b.postReport;
     toast(aN && !ok && !failed.length && !ew && !queued.length && !repN && !misreadN && !movedBack && !notTallyN && !skipped && !healN ? bankAlreadyLine(already) : say(b.postReport) || ok + " posted to Tally.");
     if (!failed.length && !b.rows.some(r => r.state === "ready")) b.filter = "done";
     b.afterPost = !j.checking && !j.viaCloud;
@@ -1312,7 +1316,7 @@ async function postBankToTally(ids){
     else {
       // (next-bank-none-left) the bridge or the cloud did not answer: each line of the request is listed with why, ready
       // (after Tally answered: from the answers in hand, a line Tally took counted posted, never "Not sent")
-      const why = "Not sent: " + plainMsg(e.message || ""), listed = new Set(failed.map(f => f.id)), live = B() && B().cid === b.cid ? B() : b;
+      const why = "Not sent: " + plainMsg(e.message || ""), listed = new Set(failed.map(f => f.id)), live = S.bank && S.bank.cid === b.cid ? S.bank : b;
       // a line Tally made (the answer in hand) whose marking did not finish is marked posted now, so a second press
       // cannot send it again (never left to the resend guard)
       if (answered){
@@ -1336,7 +1340,8 @@ async function postBankToTally(ids){
   }
   b.busy = "";
   render();
-  if (b.afterPost){ b.afterPost = false; try { await checkBankBalance({quiet: true, tname, closeOnly: true}); } catch (e){} }
+  // (the balance looked at after posting: only while this client's statement is the one open)
+  if (b.afterPost){ b.afterPost = false; if (S.bank === b) try { yield checkBankBalance({quiet: true, tname, closeOnly: true}); } catch (e){} }
 }
 async function checkBillsInTally(onlyUnconfirmed){
   const co = CO();
@@ -1371,12 +1376,13 @@ async function checkBillsInTally(onlyUnconfirmed){
 // (app/src/screens/Post.jsx) and for what postBillsToTally sends: "" when it goes, else "guessed" (a Client setup ledger
 // only guessed: billGuessedWhy) or "ledger" (a ledger not in the ledger list FinCom holds: it may be in Tally already and
 // not read yet, said with Update from Tally, and the bill stays Approved)
-// (no ledger list held at all: nothing to check against here; Tally itself refuses a ledger it does not have, and a bill's
-// lines are sent as they are, none dropped)
+// (no ledger list held at all: "nolist", nothing goes, said with Update from Tally, the bank lines' rule)
 function billLedgerMiss(e){ const held = hasLedgerList(); return ((e && e.snapshot && e.snapshot.lines) || []).find(l => !l.ledger || (held && !exactLedger(l.ledger))) || null; }
 function billSendWhy(e, co){
   if (!e || e.status !== "approved" || e.exportedAt) return "state";
   if (co && billGuessedWhy(e, co)) return "guessed";
+  // (the second review) no ledger list held: nothing to check the bill's ledgers against, so it does not go ("nolist")
+  if (!hasLedgerList()) return "nolist";
   if (billLedgerMiss(e)) return "ledger";
   return "";
 }
@@ -1391,17 +1397,26 @@ async function billLedgersUpdate(cid){
 }
 // the client the press was for (cid): refused when another client is open now (nothing posted)
 function postForOther(cid, what){
-  if (!cid || S.coId === cid) return false;
+  if (!cid || S.coId === cid || (PostRun.cur && PostRun.cur.cid === cid)) return false;   // (a part of that client's own run)
   toast((what || "Post") + " was pressed for " + ((S.companies[cid] || {}).name || "another client") + ", but " + ((CO() || {}).name || "another client") + " is open now, so nothing was posted. Press Post again.");
   return true;
 }
-async function postBillsToTally(opts){
+// (next-fix-basics-2, the second review) the run is bound to the client of the press, the open one when none is named
+// (the classic Post: doAct("billPost")): its bills, ledger list, bank data and saving are that client's to the end,
+// whatever is opened meanwhile (PostRun, src/js/00-core.js)
+function postBillsToTally(opts){
   opts = opts || {};
-  if (postForOther(opts.cid)) return;
+  if (postForOther(opts.cid)) return Promise.resolve();
+  const cid = opts.cid || S.coId;
+  if (!cid || !CO(cid)) return Promise.resolve();
+  return PostRun.run({cid, b: S.bank && S.bank.cid === cid ? S.bank : null}, postBillsRun(opts));
+}
+function* postBillsRun(opts){
   const co = CO();
-  const tname = await ensureTallyCompany(co);
+  // (its bank data, for the new ledgers waiting: loaded while it is still the client open, never over another's page)
+  if (!B() && S.coId === co.id){ yield loadBank(co.id); PostRun.cur.b = S.bank && S.bank.cid === co.id ? S.bank : null; }
+  const tname = yield ensureTallyCompany(co);
   if (!tname) return;
-  if (!S.bank || S.bank.cid !== co.id) await loadBank(co.id);
   // round 17a: a bill a finished posting of FinCom's cloud already put in Tally is marked first, so it is not sent again
   if (typeof postReconcile === "function") postReconcile(co.id);
   // (next-fix-basics-2, F5) the ledger list FinCom holds, the one the Post page counted with: nothing read before posting
@@ -1426,11 +1441,18 @@ async function postBillsToTally(opts){
   // asked already (postAllToTally: opts.trialOk); No: nothing sent, the bills stay waiting
   if (!opts.trialOk && typeof remoteIdTrial === "function" && remoteIdTrial(co) && typeof postTrialConfirm === "function"){
     S.billPost = null; render();
-    if (!(await postTrialConfirm(co, list.length))){ toast("Nothing sent: the test posting was cancelled."); render(); return; }
+    if (!(yield postTrialConfirm(co, list.length))){ toast("Nothing sent: the test posting was cancelled."); render(); return; }
   }
   const failed = [];
   // (F7e of the review of 03-Dec-2026) a bill with a ledger the list FinCom holds does not have stays Approved (it may be in
   // Tally and not read yet): said as needing a ledger FinCom has not read yet, with Update from Tally; never sent back out
+  // (the second review) no ledger list held for the client: nothing goes (as bank lines, "nolist"), said with Update from
+  // Tally, the bills stay Approved; never sent unchecked for Tally to refuse
+  if (list.some(e => billSendWhy(e, co) === "nolist")){
+    S.billPost = {done: true, ok: 0, bad: 0, failed: [], needLedger: [], nolist: list.length, company: tname, cid: co.id};
+    toast("Nothing posted: FinCom has no ledger list for " + co.name + " yet, so it cannot check the bills' ledgers. Press Update from Tally, then post.");
+    refreshStats(co.id); render(); return;
+  }
   const blocked = list.filter(e => billSendWhy(e, co) === "ledger"), needLedger = blocked.map(e => ({id: e.id, no: e.x.invoiceNo, party: e.x.vendorName, ledger: (billLedgerMiss(e) || {}).ledger || ""}));
   blocked.forEach(e => { e.postError = "Needs a ledger FinCom has not read yet: “" + ((billLedgerMiss(e) || {}).ledger || "(none)") + "” (Update from Tally, then post)"; Store.saveEntry(co.id, e); });
   const needWords = blocked.length ? blocked.length + (blocked.length === 1 ? " needs a ledger FinCom has not read yet" : " need a ledger FinCom has not read yet") : "";
@@ -1447,7 +1469,7 @@ async function postBillsToTally(opts){
     if (ds.length){
       const vt = co.voucherType || "Journal";
       let j0 = null;
-      try { j0 = await dupCopy(co, "/vouchers?company=" + encodeURIComponent(tname) + "&from=" + isoToTally(addDays(ds[0], -5)) + "&to=" + isoToTally(addDays(ds[ds.length - 1], 5)) + "&types=" + encodeURIComponent([...new Set([vt, "Purchase", "Journal", co.debitNoteType || "Debit Note"])].join(","))); } catch (e){ j0 = null; }
+      try { j0 = yield dupCopy(co, "/vouchers?company=" + encodeURIComponent(tname) + "&from=" + isoToTally(addDays(ds[0], -5)) + "&to=" + isoToTally(addDays(ds[ds.length - 1], 5)) + "&types=" + encodeURIComponent([...new Set([vt, "Purchase", "Journal", co.debitNoteType || "Debit Note"])].join(","))); } catch (e){ j0 = null; }
       // (never a cancelled or an Optional voucher: not in the books, the owner's case of 24-Nov-2026)
       const vs0 = [].concat((j0 && j0.vouchers) || []).filter(v => !/^yes$/i.test(v.cancelled || "") && !/^yes$/i.test(v.optional || ""));
       const has = (v, e) => String(v.narration || "").includes("TDSDesk:" + e.id) || [].concat(v.entries || []).some(en => norm(en.ledger) === norm(e.partyLedger) && [].concat(en.bills || []).some(bl => norm(bl.name) === norm(e.x.invoiceNo)))
@@ -1462,10 +1484,10 @@ async function postBillsToTally(opts){
     const masterWords = [];
     if (todo.length){
       const used = new Set(todo.flatMap(e => e.snapshot.lines.map(l => String(l.ledger).toLowerCase())));
-      const masters = B().newLed.filter(l => !l.sent && used.has(l.name.toLowerCase()));
+      const masters = B() ? B().newLed.filter(l => !l.sent && used.has(l.name.toLowerCase())) : [];
       S.billPost = {busy: "Posting " + entries(todo.length) + " to " + tname + "…"}; render();
       const pressAt = new Date().toISOString();   // (F1) the press (a posting that waits in FinCom's cloud is marked later)
-      const j = await Bridge.post({company: tname, client: co.id, masters: masters.map(l => ({id: "led:" + l.name, xml: ledgerMasterXml(l)})), vouchers: todo.map(e => ({id: e.id, xml: voucherXml(e, co)})), released: postReleased(todo)},
+      const j = yield Bridge.post({company: tname, client: co.id, masters: masters.map(l => ({id: "led:" + l.name, xml: ledgerMasterXml(l)})), vouchers: todo.map(e => ({id: e.id, xml: voucherXml(e, co)})), released: postReleased(todo)},
         pj => { S.billPost = {busy: postingLine(pj, tname)}; refreshBusy(); }, chk => billsAfterCheck(co.id, chk, tname));
       // B14: stopped by the check of the company this client may post to: nothing was sent, not Tally's reason; the
       // bills stay waiting under Post to Tally, as they were
@@ -1486,7 +1508,7 @@ async function postBillsToTally(opts){
         clash.forEach(e => { e.vchNo = (e.x.invoiceNo || "B") + "/" + initialsOf(e.x.vendorName || e.partyLedger); });
         S.billPost = {busy: "Voucher numbers already used in Tally: trying " + clash.length + " again with the supplier’s initials…"}; render();
         try {
-          const j2 = await Bridge.post({company: tname, client: co.id, masters: [], vouchers: clash.map(e => ({id: e.id, xml: voucherXml(e, co)}))}, null, chk => billsAfterCheck(co.id, chk, tname));
+          const j2 = yield Bridge.post({company: tname, client: co.id, masters: [], vouchers: clash.map(e => ({id: e.id, xml: voucherXml(e, co)}))}, null, chk => billsAfterCheck(co.id, chk, tname));
           [].concat(j2.results || []).forEach(x => byId.set(x.id, x));
         } catch (err){ /* reported below as refused */ }
       }
@@ -1509,12 +1531,12 @@ async function postBillsToTally(opts){
         else {
           e.postError = plainMsg(x && x.message) || "Tally did not confirm this entry.";
           failed.push({id: e.id, no: e.x.invoiceNo, party: e.x.vendorName, msg: e.postError});
-          unapply(e, co.id, {force: true}); e.postFailedAt = now;                          // back to review, with Tally's reason on it
+          e.postFailedAt = now;          // (the second review) it stays Approved, with Tally's reason on it, under Errors
         }
         Store.saveEntry(co.id, e);
       });
       // (polish 2) its line goes into this toast and S.billPost, the sales way (src/js/26 postSalesRun)
-      if (early.length && window.loadPart) ew = await window.loadPart("notintally").then(() => postEarlier("bill", co, early, tname)).catch(() => "");
+      if (early.length && window.loadPart) ew = yield window.loadPart("notintally").then(() => postEarlier("bill", co, early, tname)).catch(() => "");
     }
     S.billPost = {done: true, ok, bad: failed.length, dup: dup.length, failed, optional: optionalN, unverified, altered, byReply: byReplyN, checkFailed, masters: masterWords, company: tname, checkNote,
       reply: replyWords, earlier: ew || "", needLedger};

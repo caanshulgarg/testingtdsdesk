@@ -42,7 +42,7 @@ function rupeesInWords(amount){
 function fyLabel(iso){ const d = iso ? new Date(iso + "T00:00:00") : new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return String(y).slice(2) + "-" + String(y + 1).slice(2); }
 
 /* ---------- storage (kept per client, like bank statements) ---------- */
-function SL(){ return S.sales; }
+function SL(){ return PostRun.cur && PostRun.cur.sales !== undefined ? PostRun.cur.sales : S.sales; }
 const SALES_CFG_DEFAULT = {voucherType: "Sales", series: "INV/{FY}/", next: 1, pad: 4, address: "", phone: "", email: "", bankName: "", bankAc: "", bankIfsc: "", bankBranch: "",
   terms: "Goods once sold will not be taken back. Interest at 18% p.a. will be charged on payments made after the due date. Subject to local jurisdiction.", signatory: "", ledgers: {}, auto: true, items: {}};
 // (old: the list open on screen, read again after a change from the cloud, next-fix-sales-delete-shake: the owner,

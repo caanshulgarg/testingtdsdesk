@@ -31,8 +31,8 @@ const Ledgers = {
   histBusy: {},
   gstinMap: {},       // cid -> {GSTIN -> ledger} (from the cloud copy's entries)
   // the client on screen; outside a client's pages, the one whose bank data is loaded
-  cid(){ if (S.view === "company" && S.coId) return S.coId; const b = typeof B === "function" ? B() : null; return (b && b.cid) || S.coId; },
-  bankList(cid){ const b = S.bank; return b && b.cid === cid && b.ledgers && b.ledgers.list || []; },
+  cid(){ if (PostRun.cur) return PostRun.cur.cid; if (S.view === "company" && S.coId) return S.coId; const b = typeof B === "function" ? B() : null; return (b && b.cid) || S.coId; },
+  bankList(cid){ const b = typeof B === "function" ? B() : S.bank; return b && b.cid === cid && b.ledgers && b.ledgers.list || []; },
   // the list for a client: the one held, or the bank's copy when that is longer (set by a file import or a test)
   list(cid){
     cid = cid || this.cid();

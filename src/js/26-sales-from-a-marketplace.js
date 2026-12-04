@@ -418,16 +418,18 @@ function salesSentOptional(co, since){ return sentOptionalAt(co, "", since); }
 // an answer Tally took but has not confirmed (an old bridge's real not-found answer is one): never said to be in Tally
 function salesUnconfirmed(x){ return "Not confirmed by Tally yet, so it is not marked as posted. Look in Tally (Day Book, and Display More Reports \u2192 Exception Reports \u2192 Optional Vouchers). If it is not there, post it again." + (x && x.verifyNote ? " [" + x.verifyNote + "]" : ""); }
 // cid (next-fix-basics-2, F4): the client Post was pressed for; the sales of another client open now: refused, nothing posted
-async function postSalesToTally(cid){
+function postSalesToTally(cid){
   const s = SL();
-  if (cid && (!s || s.cid !== cid || S.coId !== cid)){ toast("Post was pressed for " + ((S.companies[cid] || {}).name || "another client") + ", but " + ((CO() || {}).name || "another client") + " is open now, so nothing was posted. Press Post again."); return; }
-  try { return await postSalesRun(); } catch (e){ salesPostFailed(e); }
+  if (cid && (!s || s.cid !== cid || S.coId !== cid)){ toast("Post was pressed for " + ((S.companies[cid] || {}).name || "another client") + ", but " + ((CO() || {}).name || "another client") + " is open now, so nothing was posted. Press Post again."); return Promise.resolve(); }
+  if (!s) return Promise.resolve();
+  // (the second review) bound to this client's sales list, bank data and ledger list to the end (PostRun, src/js/00-core.js)
+  return PostRun.run({cid: s.cid, sales: s, b: S.bank && S.bank.cid === s.cid ? S.bank : null}, postSalesRun()).catch(salesPostFailed);
 }
 function salesPostFailed(e){ const s = SL(); if (s) s.busy = ""; toast("Posting failed: " + plainMsg((e && (e.message || e.code)) || String(e || "unknown error"))); render(); }
-async function postSalesRun(){
+function* postSalesRun(){
   const s = SL(), co = CO(s.cid);
-  if (!(await ensureTallyCompany(co))) return;
-  await syncLedgersFromTally(true, true);
+  if (!(yield ensureTallyCompany(co))) return;
+  yield syncLedgersFromTally(true, true);
 
   let list = salesPostScope(s.list.filter(v => v.status === "ready" && !(typeof salesJobLive === "function" && salesJobLive(v))));
   if (!list.length) return withPart("invoice", "salesWhy", () => toast("No invoice is ready to post" + (salesWhy() ? ": " + salesWhy().text : "") + "."));   // never silent
@@ -436,7 +438,7 @@ async function postSalesRun(){
     const asked = list.slice(), inT = () => asked.filter(v => v.status === "intally").length;
     // (checked on FinCom's cloud copy only, never Tally: one found there is In Tally, quietly; the rest go, also when the
     // copy has nothing or does not answer: src/js/26-sales-invoice.js salesCheckSafe)
-    await salesCheckSafe(list);
+    yield salesCheckSafe(list);
     list = list.filter(v => v.status === "ready");
     const probs = salesReadyProblems(list);
     s.dupSkipped = [];
@@ -445,7 +447,7 @@ async function postSalesRun(){
     const masters = mastersFor(list);
     s.busy = "Posting " + list.length + " invoice" + (list.length > 1 ? "s" : "") + " to Tally\u2026"; render();
     const tn = tallyCoName(co), pressAt = new Date().toISOString();   // (F1) the press: a posting that waits is marked later
-    const j = await Bridge.post({company: tn, client: co.id,
+    const j = yield Bridge.post({company: tn, client: co.id,
       masters: masters.map(l => ({id: "led:" + l.name, xml: (/sundry/i.test(l.group || "sundry") ? customerMasterXml : ledgerMasterXml)(l)})),
       vouchers: list.map(v => ({id: v.id, xml: salesVoucherXml(v, co)}))}, pj => { s.busy = postingLine(pj, tn); refreshBusy(); });
     const by = new Map([].concat(j.results || []).map(r => [r.id, r]));
@@ -461,7 +463,7 @@ async function postSalesRun(){
       if (r && r.earlier){ early.push([v, r]); return; }   /* (24-Nov-2026) an earlier posting holds it: FinCom's copy of Tally decides (src/js/96-not-in-tally.js) */
       if (r && r.ok && !postTaken(r)){ bad++; v.postError = salesUnconfirmed(r); return; } if (r && r.ok){ ok++; v.status = "posted"; v.postedAt = now; v.postError = ""; v.postedInto = r.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, pressAt); if (v.postedOptional) optionalN++; learnCustomer(v); } else if (r && r.held){ queued++; v.postError = plainMsg(r.message); v.postJob = r.job; }   /* held by a posting still going on in FinCom's cloud: queued, not failed */
       else { bad++; v.postError = plainMsg(r && r.message) || "Tally did not confirm this invoice."; } });
-    const ew = early.length && typeof salesEarlier === "function" ? await salesEarlier(early, co) : "";
+    const ew = early.length && typeof salesEarlier === "function" ? yield salesEarlier(early, co) : "";
     saveBank({newLed: true});
     s.busy = ""; saveSales();
     toast((ok || !ew ? ok + " posted to Tally" + (ew ? "; " + ew : "") : ew) + (optionalN ? " (" + optionalN + " as Optional vouchers: Display More Reports \u2192 Exception Reports \u2192 Optional Vouchers)" : "") + (queued ? "; " + queued + " queued, posts by itself" : "") + (bad ? "; " + bad + " not posted (see the red notes)" : "") +

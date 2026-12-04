@@ -67,7 +67,7 @@ const BankDB = {
     });
   }
 };
-function B(){ return S.bank; }
+function B(){ return PostRun.cur && PostRun.cur.b !== undefined ? PostRun.cur.b : S.bank; }
 // file pickers live outside the redrawn screen, so a refresh while a file dialog is open cannot lose the choice
 function ensureFileInputs(){
   [["bankIn", true, ".xlsx,.xls,.xlsm,.csv,.txt,.pdf,.jpg,.jpeg,.png,.webp,image/*"], ["ledIn", false, ".xlsx,.xls,.csv,.xml"], ["bookIn", false, ".xlsx,.xls,.csv"], ["salesIn", true, "application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv,.json"]].forEach(([id, multi, accept]) => {
@@ -167,8 +167,9 @@ let bankSaveTimer = null;
 // BANK_REV: moved by every save of the bank lines (a line's state changed in place, the number of lines the same), so the
 // Post to Tally figures kept for a drawing are worked out again (postRev, src/js/59)
 let BANK_REV = 0;
-function saveBank(what){
-  const b = B(); if (!b) return;
+// bk: the bank data to save (a posting run's own, after it waited); else the one open
+function saveBank(what, bk){
+  const b = bk || B(); if (!b) return;
   BANK_REV++;
   if (typeof cloudSoon === "function") setTimeout(cloudSoon, 950);     // after the rows are kept here
   const cid = b.cid;

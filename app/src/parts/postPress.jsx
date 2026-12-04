@@ -5,20 +5,21 @@
 //   - when FinCom's suggestion is an EXACT match (below) it is confirmed by FinCom on the press, recorded as a person's
 //     confirmation is (choiceConfirm: by, at, why, prev), with who pressed and how it matched (rec.auto), so it shows
 //     "confirmed by FinCom" and is changed or undone where a person's is (Change beside the ledger; the Tally page);
-//   - when it is not exact, the press asks the one question inline (a suggestion preselected only when there is one) and
-//     then goes on posting.
+//   - when it is not exact, the press asks the one question inline and then goes on posting. Nothing is preselected in it
+//     (the second review of 03-Dec-2026: an old guess preselected was one click from a wrong ledger): a suggestion is a
+//     labelled choice at the top ("Suggested: Zeta Bank — pick to use"), and Post in the question stays off, with
+//     "Choose one first." beside it, until the person picks.
 // Exact, strictly (anything less is asked; the independent review of 03-Dec-2026 proved two wrong postings with less):
 //   company: no person's choice yet, the person pressing may change the company (postToMayWrite), FinCom's cloud link
 //     data for the client IS loaded (not loaded: loaded now from FinCom's cloud; could not be: asked), the link record
 //     (when the firm has one) is readable, and that data names exactly ONE Tally company linked to the client. Nothing
 //     else ever confirms a company: never a GSTIN, never a company merely open in a Tally. With a link record the record
 //     decides and nothing is asked: allowed → posts; stopped → a stop; not linked → link it on the Tally page;
-//   bank ledger: no person's choice yet, and among the client's bank ledgers (Bank Accounts, Bank OD A/c, Bank OCC A/c
-//     and any group under them, by the whole group chain; FinCom's copy of the ledger list), exactly ONE whose account
-//     number is the statement's full, unmasked number (6 digits or more, the same digits, leading zeros too), and that
-//     ledger is not confirmed for another bank account of the client. A name alike is never enough: it is the suggestion
-//     preselected in the question (one click to accept). A ledger confirmed for another account is offered only as
-//     "used for <that account>", never preselected.
+//   bank ledger: FinCom's one decision, bankLedgerDecide (src/js/60-choices.js): the statement's full number must be the
+//     account's own (else "which account is it?", nothing confirmed or posted), and exactly ONE bank ledger (Bank
+//     Accounts, Bank OD A/c, Bank OCC A/c, any group under them) carries the number, not confirmed for another account.
+//     A name alike, a last-4 match or FinCom's kept guess is at most the labelled suggestion. A ledger confirmed for
+//     another account is offered only as "used for <that account>".
 // The question belongs to the client (and statement, or form) it was asked for: it is hidden, and its answer refused,
 // once anything else is open, and the run it resumes is bound to the same; the run acts on what is on the screen at the
 // moment it runs (never values kept from the first click), checks again what can go, and a second press while a press
@@ -29,10 +30,8 @@ import "../../../src/js/97-postto-link.js";
 import "../../../src/js/96-bank-sent-heal.js";
 import { useState } from "react";
 
-const BANK_GROUP = /^(bank\s*accounts?|bank\s*od\s*a\/?c|bank\s*occ\s*a\/?c)$/i;
 const digits = (s) => String(s || "").replace(/\D/g, "");
-const masked = (s) => /[x*•]/i.test(String(s || ""));
-const words = (s) => String(s || "").toLowerCase().replace(/&/g, " and ").replace(/\b(bank|ltd|limited|the|a\/?c|account|of)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+const SUG = (n) => "Suggested: " + n + " — pick to use";
 const nmc = (s) => (typeof ledNm === "function" ? ledNm(s) : String(s || "").trim()).toLowerCase();
 const me = () => { const w = typeof whoAmI === "function" ? whoAmI() : ""; return w && w !== "this computer" ? w : "a person"; };
 const redraw = () => { if (typeof FinComReact === "object" && FinComReact.redraw) FinComReact.redraw(); if (typeof render === "function") render(); };
@@ -66,9 +65,33 @@ export function exactCompany(co, data) {
   return { name: pick, how: "the one Tally company linked to " + co.name + " in FinCom’s cloud" };
 }
 // what the press must do about the company: {ok} | {stopped} | {stop: words} | {ask: {...}}
+// the link data, read now from FinCom's cloud when it is not loaded (never Tally), with what FinCom is doing said
+async function readLink(co, busy) {
+  let d = linkData(co);
+  if (!d.loaded && !recUnread() && typeof TCloud === "object" && TCloud.on && TCloud.on() && typeof Cloud === "object" && Cloud.api) {
+    busy && busy("Reading " + co.name + "’s Tally link from FinCom’s cloud…");
+    try { const rows = (await Cloud.api("tally_companies?select=company,client_id&client_id=eq." + encodeURIComponent(co.id))) || [];
+      d = { loaded: true, names: Array.from(new Set(rows.filter((r) => r && r.company && String(r.client_id || "") === String(co.id)).map((r) => (typeof ledNm === "function" ? ledNm(r.company) : r.company)))) }; }
+    catch (e) { /* not known: decided by the caller */ }
+    busy && busy("");
+  }
+  return d;
+}
 export async function companyStep(co, busy) {
   try { if (typeof postToFromLink === "function") await postToFromLink(co); } catch (e) { /* the cloud did not answer: decided below */ }
   const c = choiceGet(co, "postTo");
+  // (the second review) a company picked from those open in Tally here while the link data could not load: looked at
+  // again once the link data is there; one it contradicts is asked once (the link record's GUID check in Bridge.post
+  // stays the real gate)
+  if (c && c.state === "confirmed" && c.value && c.unlinked) {
+    const d = await readLink(co, busy);
+    if (d.loaded && d.names.length && !d.names.some((n) => nmc(n) === nmc(c.value))) {
+      if (!mayWrite()) return { ask: { kind: "cannot", options: [], pre: "" } };
+      const opts = d.names.map((n) => ({ value: n, label: n })).concat([{ value: c.value, label: c.value + " (your earlier choice)" }]);
+      return { ask: { kind: "company", options: opts, pre: "", words: "FinCom’s link now says " + d.names.join(" or ") + "; you chose " + c.value + ". Which Tally company does " + co.name + " post to?" } };
+    }
+    if (d.loaded && d.names.length) { delete c.unlinked; Store.saveCompany(co); }
+  }
   if (c && c.state === "confirmed") return c.value ? { ok: true, name: c.value } : { stopped: true };
   // the link record, when the firm has one, decides: never a question whose answer could allow what it stops
   const lp = typeof linkPostOf === "function" ? linkPostOf(co) : null;
@@ -78,102 +101,83 @@ export async function companyStep(co, busy) {
     return { stopped: true };
   }
   if (typeof postToProblem === "function" && !postToProblem(co, "")) return { ok: true };
-  let d = linkData(co);
-  // not loaded: loaded now from FinCom's cloud (never Tally), with what FinCom is doing said
-  if (!d.loaded && !recUnread() && typeof TCloud === "object" && TCloud.on && TCloud.on() && typeof Cloud === "object" && Cloud.api) {
-    busy && busy("Reading " + co.name + "’s Tally link from FinCom’s cloud…");
-    try { const rows = (await Cloud.api("tally_companies?select=company,client_id&client_id=eq." + encodeURIComponent(co.id))) || [];
-      d = { loaded: true, names: Array.from(new Set(rows.filter((r) => r && r.company && String(r.client_id || "") === String(co.id)).map((r) => (typeof ledNm === "function" ? ledNm(r.company) : r.company)))) }; }
-    catch (e) { /* asked below */ }
-    busy && busy("");
-  }
+  // not loaded: loaded now from FinCom's cloud (never Tally)
+  const d = await readLink(co, busy);
   if (!mayWrite()) return { ask: { kind: "cannot", options: [], pre: "" } };
   const x = exactCompany(co, d);
   if (x) { autoConfirm(co, "postTo", x.name, x.how); if (typeof postToCleared === "function") postToCleared(co); return { ok: true, name: x.name, auto: true }; }
-  // asked: the companies linked to the client; the link data not there at all: the companies open in this login's Tally,
-  // none preselected (a company merely open is never chosen by FinCom)
-  let opts = d.names.map((n) => ({ value: n, label: n })), pre = d.names.length === 1 ? d.names[0] : "";
-  if (!d.loaded) { try { opts = ((typeof Bridge === "object" && Bridge.up && Bridge.up() && Bridge.st.open) || []).filter((o) => o && o.name).map((o) => ({ value: o.name, label: o.name + " (open in Tally here)" })); } catch (e) { opts = []; } pre = ""; }
-  // a suggestion already there: offered; preselected only when it is one of the linked companies
-  if (c && c.value) { const linked = d.names.some((n) => nmc(n) === nmc(c.value)); if (!opts.some((o) => nmc(o.value) === nmc(c.value))) opts.unshift({ value: c.value, label: c.value + (linked ? "" : " (found by FinCom, not linked)") }); if (linked) pre = c.value; }
-  return { ask: { kind: "company", options: opts, pre, linkedNone: d.loaded && !d.names.length } };
+  // asked: the companies linked to the client (the one linked, when it is not exact: a labelled suggestion, not
+  // preselected); the link data not there at all: the companies open in this login's Tally (a company merely open is
+  // never chosen by FinCom; one picked from them is looked at again when the link data comes: c.unlinked)
+  let opts = d.names.map((n) => ({ value: n, label: d.names.length === 1 ? SUG(n) : n, suggest: d.names.length === 1 }));
+  if (!d.loaded) { try { opts = ((typeof Bridge === "object" && Bridge.up && Bridge.up() && Bridge.st.open) || []).filter((o) => o && o.name).map((o) => ({ value: o.name, label: o.name + " (open in Tally here)", open: true })); } catch (e) { opts = []; } }
+  // a value already there: offered, never preselected
+  if (c && c.value && !opts.some((o) => nmc(o.value) === nmc(c.value))) opts.push({ value: c.value, label: c.value + " (found by FinCom, not linked)" });
+  return { ask: { kind: "company", options: opts, pre: "", linkedNone: d.loaded && !d.names.length } };
 }
 
 // ---------------------------------------------------------------- the bank account's Tally ledger
-function isBankLed(co, l) {
-  let ch = [];
-  try { ch = typeof Ledgers === "object" && Ledgers.chain ? Ledgers.chain(co.id, l.name) || [] : []; } catch (e) { ch = []; }
-  return ch.concat([l.group]).some((g) => BANK_GROUP.test(String(g || "").trim()));
-}
-export function bankLeds(co) { try { return (Ledgers.list(co.id) || []).filter((l) => l && l.name && isBankLed(co, l)); } catch (e) { return []; } }
 // the other bank account of the client this ledger is confirmed for, or null
-function usedFor(co, acc, name) {
-  return (co.bankAccounts || []).find((a) => { if (!a || !a.id || a.id === acc.id) return false; const c = choiceGet(co, "bank:" + a.id); return !!(c && c.state === "confirmed" && c.value && nmc(c.value) === nmc(name)); }) || null;
-}
-// the statement's full account number (unmasked, 6 digits or more), else ""
-function fullNo(acc, stNo) { const s = stNo && !masked(stNo) ? digits(stNo) : !masked(acc.acct) ? digits(acc.acct) : ""; return s.length >= 6 ? s : ""; }
-// {name, how} when the bank account's ledger is an exact match (see the top); null otherwise
-export function exactBankLedger(co, acc, stNo) {
-  if (!co || !acc || !acc.id) return null;
-  const c = bankLedgerChoice(co, acc);
-  if (c.value && c.state === "confirmed" && !c.gone) return null;
-  const ac = fullNo(acc, stNo);
-  if (!ac) return null;
-  const byAc = bankLeds(co).filter((l) => digits(l.acNo) === ac);
-  if (byAc.length !== 1 || usedFor(co, acc, byAc[0].name)) return null;
-  if (c.value && !c.gone && nmc(c.value) !== nmc(byAc[0].name)) return null;   // a different suggestion: asked
-  return { name: byAc[0].name, how: "the only bank ledger with account number " + ac };
-}
-// the suggestion preselected in the question: the one bank ledger named as the statement's bank (and no other bank ledger
-// even mentioning it), not one confirmed for another account, its own number (when known) not another account's
-function nameSuggest(co, acc, leds) {
-  const bank = words(acc.bank), last4 = digits(acc.last4 || acc.acct).slice(-4);
-  if (!bank) return "";
-  const free = leds.filter((l) => !usedFor(co, acc, l.name));
-  const mention = free.filter((l) => (" " + words(l.name) + " ").includes(" " + bank + " ")), same = mention.filter((l) => words(l.name) === bank);
-  if (same.length !== 1 || mention.length !== 1) return "";
-  const la = digits(same[0].acNo);
-  return la && last4.length === 4 && !la.endsWith(last4) ? "" : same[0].name;
+const usedFor = (co, acc, name) => bankLedOwner(co, acc, name, false);
+const last4 = (a) => (a ? a.last4 || digits(a.acct).slice(-4) : "") || "";
+// "which account is it?": the statement's number is not this account's (acc), or the statement has no account (acc null)
+function whichAsk(co, acc, st, other) {
+  const n4 = digits(st.acct).slice(-4), bank = st.bank || (acc && acc.bank) || "Bank";
+  const opts = (acc ? (other ? [other] : []) : (co.bankAccounts || []).filter((a) => a && a.id)).map((a) => ({ value: "acc:" + a.id, label: accWords(a) + (other && a === other ? " (the account with this number)" : "") }));
+  if (acc) opts.push({ value: "this", label: "This account (" + accWords(acc) + ")" });
+  opts.push({ value: "new", label: "A new bank account (" + bank + (n4 ? " ··" + n4 : "") + ")" });
+  const words = acc ? "This statement’s account number (··" + (n4 || "?") + ") is not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?"
+    : "This statement is not tied to one of " + co.name + "’s bank accounts. Which account is it?";
+  return { kind: "which", options: opts, pre: "", words, st, acc: acc ? { id: acc.id } : null };
 }
 // what the press must do about the bank ledger: {ok} | {ask: {...}}
-export async function bankLedgerStep(co, acc, stNo) {
-  if (!acc || !acc.id) return { stop: "This statement is not tied to one of " + co.name + "’s bank accounts. Open it again from the bank page. Nothing was posted." };
+export async function bankLedgerStep(co, acc, stNo, st) {
+  if (!acc || !acc.id) return st ? { ask: whichAsk(co, null, st) } : { stop: "This statement is not tied to one of " + co.name + "’s bank accounts. Open it again from the bank page. Nothing was posted." };
+  const d = bankLedgerDecide(co, acc, stNo);
+  if (d.kind === "which" && st) return { ask: whichAsk(co, acc, st, d.other) };
+  if (d.kind === "which") return { stop: "This statement’s account number is not this bank account’s. Open it again from the bank page. Nothing was posted." };
   if (bankLedgerReady(co, acc)) return { ok: true };
-  const x = exactBankLedger(co, acc, stNo);
-  if (x) {
-    autoConfirm(co, "bank:" + acc.id, x.name, x.how);
+  if (d.kind === "auto") {
+    autoConfirm(co, "bank:" + acc.id, d.pre, d.how);
     const b = typeof B === "function" ? B() : null;
     if (b && b.cid === co.id && b.rows && typeof suggestAll === "function") { suggestAll(b.rows, true); saveBank({ rows: true }); }
-    return { ok: true, name: x.name, auto: true };
+    return { ok: true, name: d.pre, auto: true };
   }
-  const leds = bankLeds(co), c = bankLedgerChoice(co, acc);
-  const opts = leds.map((l) => { const u = usedFor(co, acc, l.name); return { value: l.name, label: l.name + (u ? " (used for " + accWords(u) + ")" : ""), used: !!u }; });
-  let pre = c.value && !c.gone ? (typeof exactLedger === "function" && exactLedger(c.value)) || c.value : "";
-  if (pre && usedFor(co, acc, pre)) pre = "";
-  if (pre && !opts.some((o) => nmc(o.value) === nmc(pre))) opts.unshift({ value: pre, label: pre });
-  if (!pre) pre = nameSuggest(co, acc, leds);
-  return { ask: { kind: "ledger", options: opts, pre, acc: { id: acc.id, bank: acc.bank, last4: acc.last4 || digits(acc.acct).slice(-4) } } };
+  // asked: every bank ledger; the one suggestion (if any) first, labelled, never preselected
+  const opts = bankLedsOf(co.id).filter((l) => !(d.suggest && nmc(l.name) === nmc(d.suggest))).map((l) => { const u = usedFor(co, acc, l.name); return { value: l.name, label: l.name + (u ? " (used for " + accWords(u) + ")" : ""), used: !!u }; });
+  if (d.suggest) opts.unshift({ value: d.suggest, label: SUG(d.suggest), suggest: true });
+  return { ask: { kind: "ledger", options: opts, pre: "", acc: { id: acc.id, bank: acc.bank, last4: last4(acc) } } };
 }
 
 // ---------------------------------------------------------------- the press
 // one question at a time, shown where it was asked (where: "bank", "bankbar", "post", "sales", "entry"), for the client
 // and the place (key) it was asked for; busy: a press going on (its key)
 export const Ask = { now: null, busy: "" };
-function ask(where, key, p, q, go) { Ask.now = Object.assign({ where, key, cid: p.co.id, at: p.at, go }, q); redraw(); return { asked: true }; }
+function ask(where, key, p, q, go) { Ask.now = Object.assign({ where, key, cid: p.co.id, at: p.at, go, repress: p.repress }, q); redraw(); return { asked: true }; }
 export function askClose() { Ask.now = null; redraw(); }
 const keyOf = (p) => (p.at ? p.at() : p.co ? p.co.id : "");
 function moved(p) { toast("Post was pressed for " + p.co.name + ", but something else is open now, so nothing was posted. Press Post again."); return { moved: true }; }
-// p: {co, where, company: bool, acc: bank account or null, stNo: the statement's number, busy(text), at(): the place now,
-//     count(): what can go now, run(): the posting itself (it reads the screen as it is when it runs)}
+// p: {co, where, company: bool, bankSt: the statement (bank), acc: its bank account or null, stNo: the statement's number,
+//     busy(text), at(): the place now, count(): what can go now, run(): the posting itself (it reads the screen as it is
+//     when it runs, and is bound to its client to the end: src/js/00-core.js PostRun), repress(): the press again from
+//     the start (after "which account is it?" is answered)}
+// One posting at a time, whatever starts it (PostRun: a press, a row's Post, More › Post, Post again, a repost)
 export async function pressPost(p) {
   if (!p || !p.co) return { none: true };
   const key = keyOf(p);
-  if (Ask.busy) { toast("A posting is going on: wait for it to finish."); return { busy: true }; }   // a press is going on
+  if (Ask.busy || (typeof PostRun === "object" && PostRun.busy())) { toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
   if (Ask.now && Ask.now.where === p.where && Ask.now.key === key) return { asked: true };   // its question is open
   if (p.count && !p.count()) return { none: true };                                          // nothing can go: nothing at all
   Ask.now = null;
   Ask.busy = key || "press";
-  try { return await steps(p, key); } finally { Ask.busy = ""; }
+  if (typeof PostRun === "object") PostRun.press = Ask.busy;
+  try { return await steps(p, key); } finally { Ask.busy = ""; if (typeof PostRun === "object") { PostRun.press = ""; PostRun.handed = false; } }
+}
+// the run handed over: its own start (PostRun.run, reached before it first waits) is let through, nothing else
+function hand(p) {
+  if (typeof PostRun !== "object") return p.run();
+  PostRun.handed = true;
+  try { return p.run(); } finally { PostRun.handed = false; }
 }
 async function steps(p, key) {
   const here = () => keyOf(p) === key;
@@ -185,28 +189,49 @@ async function steps(p, key) {
     if (r.stop) { toast(r.stop); return { stopped: true }; }
     if (r.ask) return ask(p.where, key, p, r.ask, again);
   }
-  if (p.acc !== undefined && p.acc !== null) {
-    const r = await bankLedgerStep(p.co, p.acc, p.stNo);
+  if (p.bankSt || (p.acc !== undefined && p.acc !== null)) {
+    const r = await bankLedgerStep(p.co, p.acc, p.stNo, p.bankSt);
     if (!here()) return moved(p);
     if (r.stop) { toast(r.stop); return { stopped: true }; }
     if (r.ask) return ask(p.where, key, p, r.ask, again);
   }
   if (!here()) return moved(p);
   if (p.count && !p.count()) { toast("Nothing ready to post now."); return { none: true }; }
-  return await p.run();
+  return await hand(p);
 }
 // the answer to the question: a person's own confirmation, then the press goes on
 function answer(q, co, v) {
-  if (q.kind === "company") { choiceConfirm(co, "postTo", v); if (typeof postToCleared === "function") postToCleared(co); return true; }
+  if (q.kind === "company") {
+    // picked from the companies open in Tally here (no link data): kept with that mark, looked at again when it comes
+    const o = q.options.find((x) => x.value === v), rec = choiceConfirm(co, "postTo", v, o && o.open ? { nosave: true, why: "picked from the companies open in Tally here; FinCom’s link data could not load" } : undefined);
+    if (o && o.open && rec) { rec.unlinked = true; Store.saveCompany(co); }
+    if (typeof postToCleared === "function") postToCleared(co); return true;
+  }
   if (q.kind === "ledger" && q.acc && q.acc.id) {
     const b = typeof B === "function" ? B() : null;
     if (b && b.cid === co.id && typeof bankConfirmAccLedger === "function") return bankConfirmAccLedger(q.acc.id, v) !== false;
+    // (checked again as it is given: a ledger confirmed meanwhile for another account, in another tab, is refused)
+    const used = bankLedUsedWhy(co, q.acc.id, v);
+    if (used) { toast(used); return false; }
     choiceConfirm(co, "bank:" + q.acc.id, v); return true;
+  }
+  if (q.kind === "which" && q.st) {
+    // which account the statement is: one of the client's, this one in spite of its number, or a new one (made only now)
+    const st = q.st, b = typeof B === "function" ? B() : null;
+    if (!b || b.cid !== co.id || !b.stmts.includes(st)) return false;
+    if (v.startsWith("acc:")) { const a = (co.bankAccounts || []).find((x) => x.id === v.slice(4)); if (!a) return false; st.acctId = a.id; delete st.acctOk; }
+    else if (v === "this") st.acctOk = digits(st.acct);
+    else if (v === "new") {
+      const a = { id: "acc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), bank: st.bank || "Bank", acct: st.acct || "", last4: digits(st.acct).slice(-4), ifsc: st.ifsc || "", ledger: "" };
+      co.bankAccounts = (co.bankAccounts || []).concat([a]); Store.saveCompany(co); st.acctId = a.id; delete st.acctOk;
+    } else return false;
+    saveBank({ stmts: true });
+    return true;
   }
   return false;
 }
 
-// the question, inline where the button is: the suggestion preselected (when there is one), then Post
+// the question, inline where the button is: nothing preselected (a suggestion is labelled, to pick), then Post
 export function PostAsk({ where, co, okText }) {
   const q = Ask.now;
   const [v, setV] = useState(null);
@@ -216,11 +241,11 @@ export function PostAsk({ where, co, okText }) {
   const owner = S.companies[q.cid] || co;
   const vals = q.options.map((o) => o.value);
   const val = v !== null && vals.includes(v) ? v : q.pre && vals.includes(q.pre) ? q.pre : "";
-  const label = q.kind === "ledger" ? "Which Tally ledger is this bank account" + (q.acc && q.acc.bank ? " (" + q.acc.bank + (q.acc.last4 ? " ··" + q.acc.last4 : "") + ")" : "") + "?" : "Which Tally company does " + owner.name + " post to?";
+  const label = q.words || (q.kind === "ledger" ? "Which Tally ledger is this bank account" + (q.acc && q.acc.bank ? " (" + q.acc.bank + (q.acc.last4 ? " ··" + q.acc.last4 : "") + ")" : "") + "?" : "Which Tally company does " + owner.name + " post to?");
   const go = () => {
     if (!val) return;
     if (Ask.now !== q || (q.at && q.at() !== q.key) || S.companies[q.cid] !== owner) { askClose(); return; }
-    const g = q.go; setV(null); Ask.now = null;
+    const g = (q.kind === "which" && q.repress) || q.go; setV(null); Ask.now = null;
     if (!answer(q, owner, val)) { redraw(); return; }
     g && g();
   };
@@ -231,7 +256,7 @@ export function PostAsk({ where, co, okText }) {
     {q.kind !== "cannot" && <b>{label}</b>}{" "}
     {q.options.length ? <select data-post-ask-pick="" style={{ width: "auto", maxWidth: 420 }} aria-label={label} value={val} onChange={(e) => setV(e.target.value)}>
         {!val && <option value="">Choose…</option>}
-        {q.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        {q.options.map((o) => <option key={o.value} value={o.value} data-post-ask-suggest={o.suggest ? "" : undefined}>{o.label}</option>)}</select>
       : <span className="note" data-post-ask-none="">{none}</span>}{" "}
     {q.options.length > 0 && <button type="button" className="btn small primary" data-post-ask-go="" disabled={!val} onClick={go}>{okText || "Post"}</button>}
     {q.options.length > 0 && !val && <span className="note" data-post-ask-choose="">Choose one first.</span>}{" "}

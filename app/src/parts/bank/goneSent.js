@@ -38,7 +38,7 @@ async function bankGoneAsk(b, ids) {
     body: (pick.length === 1 ? "This entry was" : "These " + pick.length + " entries were") + " posted to Tally" + (dates ? " on " + dates : "") +
       " from a statement that has since been deleted. Tally still has them unless they were removed there: posting again makes a second voucher for each." +
       " Choose Cancel to post the other lines only." });
-  if (yes) { pick.forEach((r) => { r.goneSent.ok = true; }); saveBank({ rows: true }); return ids; }
+  if (yes) { pick.forEach((r) => { r.goneSent.ok = true; }); saveBank({ rows: true }, b); return ids; }
   const rest = b.rows.filter((r) => want(r) && !pick.includes(r)).map((r) => r.id);
   if (!rest.length) { toast("Nothing posted."); return false; }
   return rest;

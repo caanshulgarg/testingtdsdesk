@@ -423,13 +423,11 @@ async function uploadStatements(files, force, opts){
         }
       }
       if (!acc){
-        const bankLeds = (b.ledgers.list || []).filter(l => BANK_GROUPS.test(l.group || ""));
-        const short = String(meta.bank || "").split(" ")[0].toLowerCase();
-        const guess = bankLeds.filter(l => last4 && l.name.includes(last4)).concat(bankLeds.filter(l => short && l.name.toLowerCase().includes(short)));
         acc = {id: uid("ba"), bank: meta.bank || "Bank", last4, acct: meta.acct || "", ifsc: meta.ifsc || "", ledger: ""};
         co.bankAccounts.push(acc); newAcc = true;
-        // a guess only, shown to confirm (src/js/60): not used for posting until a person confirms it
-        if (guess.length === 1 || (guess.length && last4 && guess[0].name.includes(last4))) choiceGuess(co, "bank:" + acc.id, guess[0].name, "its name in Tally fits the statement");
+        // a hint only, never used for posting nor preselected (src/js/60 bankLedgerDecide: the one a press would suggest)
+        const g = bankLedgerDecide(co, acc, "", Ledgers.list(co.id) || b.ledgers.list || []), guess = g.kind === "auto" ? g.pre : g.suggest;
+        if (guess) choiceGuess(co, "bank:" + acc.id, guess, "its name in Tally fits the statement");
         Store.saveCompany(co);
       }
       const other = Object.values(S.companies).find(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4)));
@@ -968,7 +966,9 @@ function bankExportProblems(rows){
   return (n ? [(n === 1 ? "1 entry is" : n + " entries are") + " marked Possible repeat — check: Keep it or It’s a repeat first"] : []).concat(probs);
 }
 // ids: only these lines (the ready ones a column filter shows, app/src/screens/Bank.jsx); none given: every ready line
-async function exportBankXml(ids){
+// (bound to the press's client and statement: PostRun, src/js/00-core.js)
+function exportBankXml(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b}, exportBankRun(ids)) : Promise.resolve(); }
+function* exportBankRun(ids){
   const b = B(), st = curStmt(), co = CO(b.cid);
   if (!st) return;
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId), only = Array.isArray(ids) ? new Set(ids) : null;
@@ -976,6 +976,7 @@ async function exportBankXml(ids){
   if (!rows.length && only){ const all = b.rows.filter(r => r.state === "ready").length; if (all){ toast("No Ready line shown: clear filters to include all " + all + "."); return; } }
   if (!rows.length){ toast("No rows are ready. Accept suggestions or set ledgers first."); return; }
   if (!acc || !bankLedgerReady(co, acc)){ toast(bankLedgerWhy(co, acc) || "Choose the Tally ledger for this bank account first."); return; }
+  if (bankStmtWhy(co, acc, st)){ toast(bankStmtWhy(co, acc, st)); return; }
   acc.ledger = bankLedgerReady(co, acc);
   // (next-fix-basics-2) a line that cannot go (no ledger, not a Tally ledger, a repeat to answer) is left out, said after;
   // the others go in the file
@@ -997,7 +998,7 @@ async function exportBankXml(ids){
     rows.map(r => '<TALLYMESSAGE xmlns:UDF="TallyUDF">\n' + bankVoucherXml(r, acc, co) + "</TALLYMESSAGE>\n").join(""); } catch (e){ toast("Fix this first: " + e.message); return; }
   xml += wrap(masters.length ? "All Masters" : "Vouchers", body);
   const fname = "bank-" + (co.name || "client").replace(/[^a-z0-9]+/gi, "-").toLowerCase() + "-" + (acc.last4 || "acct") + "-" + new Date().toISOString().slice(0, 10) + ".xml";
-  const ok = await saveFile(fname, new Blob([xml], {type: "application/xml"}));
+  const ok = yield saveFile(fname, new Blob([xml], {type: "application/xml"}));
   if (!ok) return;
   const now = new Date().toISOString();
   rows.forEach(r => {

@@ -3602,6 +3602,7 @@ function memoJob(fn){ const was = JOB_MEMO; JOB_MEMO = new WeakMap(); IN_RENDER+
 // 48 times in one MIS run, and the TDS rows 18 times
 function memoScope(fn){ reactScopeEnd(); if (!IN_RENDER){ RENDER_GEN++; drawStamp(); } IN_RENDER++; try { return fn(); } finally { IN_RENDER--; } }
 function render(){
+  if (PostRun.cur){ setTimeout(render, 0); return; }   // (a posting run's step: drawn once it ends, for what is open)
   soonDrawn(); reactScopeEnd(); RENDER_GEN++; drawStamp(); IN_RENDER++;
   try { return renderNow(); } finally { IN_RENDER--; if (!IN_RENDER && typeof Route === "object") Route.sync(); }
 }

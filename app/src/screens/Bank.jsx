@@ -655,18 +655,23 @@ export function BankBar() {
 // ledger settled by FinCom when they are exact, else asked inline (where), then the lines counted on the button are sent
 // (the review of 03-Dec-2026) the press belongs to this client, statement and account (at): the question and the run are
 // refused once another is open; the lines are those pressed, as they are when it runs (count: what can go now, by the
-// same answer as the number on the button); a statement without an account id gets its account first (asked once)
+// same answer as the number on the button)
+// (the second review) a statement without an account id is tied to the client's account with the same full number;
+// otherwise the press asks which account it is, and a new account is made only on that answer (never on the press,
+// Create Tally file and a member's press included). A statement whose number is not its account's is asked the same way
+// (postPress.jsx whichAsk); "this account" is kept on the statement (acctOk) so it is not asked again
 function bankPress(kind, rows, where) {
   const ids = rows.map((r) => r.id), co = CO(), st = curStmt();
   if (!co || !st) return;
-  if (!st.acctId && typeof bankAccountOf === "function") {
-    st.acctId = "acc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    bankAccountOf(co, st);
-    saveBank({ stmts: true });
+  if (!st.acctId) {
+    const n = bankFullNo(st.acct), same = n ? (co.bankAccounts || []).filter((a) => a && a.id && bankFullNo(a.acct) && bankNo0(bankFullNo(a.acct)) === bankNo0(n)) : [];
+    if (same.length === 1) { st.acctId = same[0].id; saveBank({ stmts: true }); }
   }
+  const acc = st.acctId ? accountFor(st) : null, stNo = st.acctOk && st.acctOk === bankDigits(st.acct) ? "" : st.acct;
   const at = () => { const b = B(), s = curStmt(); return b && s ? b.cid + "|" + s.id + "|" + (s.acctId || "") : ""; };
   const busy = (t) => { const b = B(); if (b) { b.busy = t; render(); } };
   const count = () => { const b = B(); return b ? bankSendable(b.rows.filter((r) => ids.includes(r.id))).length : 0; };
-  return pressPost({ co, where: where || "bank", company: kind === "post", acc: accountFor(st), stNo: st.acct, busy, at, count,
+  const repress = () => { const b = B(); return bankPress(kind, b ? b.rows.filter((r) => ids.includes(r.id)) : [], where); };
+  return pressPost({ co, where: where || "bank", company: kind === "post", bankSt: st, acc: acc && acc.id ? acc : null, stNo, busy, at, count, repress,
     run: () => (kind === "post" ? postBankToTally(ids) : exportBankXml(ids)) });
 }

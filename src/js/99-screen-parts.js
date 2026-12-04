@@ -919,6 +919,9 @@ function bankConfirmAccLedger(accId, v){
   if (!a) return false;
   const ex = exactLedger(v) || (hasLedgerList() ? "" : String(v || "").trim());
   if (!ex){ toast("“" + v + "” is not a Tally ledger. Choose one from the list."); return false; }
+  // (the second review) checked when it is given: a ledger confirmed meanwhile for another account (another tab) is refused
+  const used = typeof bankLedUsedWhy === "function" ? bankLedUsedWhy(co, accId, ex) : "";
+  if (used){ toast(used); return false; }
   choiceConfirm(co, "bank:" + accId, ex);
   if (b && b.cid === co.id){ suggestAll(b.rows, true); saveBank({rows: true}); }
   toast("Tally ledger confirmed: " + ex + ".");

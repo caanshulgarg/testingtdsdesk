@@ -104,7 +104,7 @@ function Ready({ co, bills, canPost, more, into }) {
   // (F5 of the review of 03-Dec-2026) by the ONE answer postBillsToTally sends by (billSendWhy, src/js/24): a ledger the
   // list FinCom holds does not have is said too, with Update from Tally (a read of Tally only when a person presses it)
   const sw = (e) => (typeof billSendWhy === "function" ? billSendWhy(e, co) : "");
-  const guessed = bills.ready.filter((e) => sw(e) === "guessed"), needIds = new Set(bills.ready.filter((e) => sw(e) === "ledger").map((e) => e.id));
+  const guessed = bills.ready.filter((e) => sw(e) === "guessed"), nolist = bills.ready.filter((e) => sw(e) === "nolist").length, needIds = new Set(bills.ready.filter((e) => sw(e) === "ledger").map((e) => e.id));
   if (S.billPost && S.coId === co.id) (S.billPost.needLedger || []).forEach((x) => { const e = (D(co.id) || { entries: {} }).entries[x.id]; if (e && e.status === "approved" && !e.exportedAt && sw(e) === "ledger") needIds.add(x.id); });
   const n = bills.ready.filter((e) => !sw(e)).length, why = n > 0 ? postWhyBlocked(co, canPost) : null;
   const cid = co.id, count = () => { const b = typeof postBills === "function" ? postBills(cid) : null; return b ? b.ready.filter((e) => !sw(e)).length : 0; };
@@ -131,6 +131,9 @@ function Ready({ co, bills, canPost, more, into }) {
       {n > 0 && <button className="btn primary" data-post-main="" disabled={!!why} title={into ? "Post " + n + " to Tally, into " + into : undefined}
         onClick={() => pressPost({ co, where: "post", company: true, at: () => S.coId + "|post", count, run: () => postAllToTally(null, cid) })}>{"Post " + n + " to Tally"}</button>}
       {needIds.size > 0 && <span className="note" data-post-needled={needIds.size}>{needIds.size + (needIds.size === 1 ? " needs a ledger FinCom has not read yet " : " need a ledger FinCom has not read yet ")}
+        <button className="linkbtn" data-post-update="" onClick={() => billLedgersUpdate(cid)}>Update from Tally</button></span>}
+      {/* (the second review) no ledger list held: no bill goes, as bank lines; said, with the person's own Update from Tally */}
+      {nolist > 0 && <span className="note" data-post-nolist={nolist}>{"FinCom has no ledger list for " + co.name + " yet, so no bill goes (" + nolist + " waiting). "}
         <button className="linkbtn" data-post-update="" onClick={() => billLedgersUpdate(cid)}>Update from Tally</button></span>}
       {guessed.length > 0 && <span className="note" data-post-guessed={guessed.length}>{guessed.length + (guessed.length === 1 ? " needs its ledger confirmed" : " need their ledger confirmed") + " in Client setup "}
         <button className="linkbtn" onClick={() => goSetupFor(billGuessedWhy(guessed[0], co))}>Open Client setup</button></span>}

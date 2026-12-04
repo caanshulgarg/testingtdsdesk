@@ -199,8 +199,39 @@ function ruleOn(r, d){
     if (c) Object.keys(c).forEach(k => { if (r[k] === def[k] && o[k] !== c[k]){ if (o === r) o = Object.assign({}, r, {dated: "Limits and rates as they were on the bill's date (" + fmtDate(d) + ")."}); o[k] = c[k]; } }); });
   return o;
 }
-function D(cid){ return S.data[cid || S.coId] || {parties:{}, entries:{}, loaded:false}; }
-function CO(cid){ return S.companies[cid || S.coId]; }
+// A posting run's own client (next-fix-basics-2, the second review: a run went on after another client was opened, checked
+// its lines against that client's ledger list and saved the open bank, so lines Tally took were Ready again). A run is
+// bound at its start (PostRun.run): while one of its steps runs, CO(), D(), B(), SL() and Ledgers.cid() answer for the
+// run's client, its bank data and its sales list, whatever is open; a drawing asked for meanwhile waits for the step.
+// One posting at a time, whatever starts it: active (runs going on), press (a press settling its company or ledger first;
+// handed: its own run may start). A run started from inside another's step is part of it.
+const PostRun = {cur: null, active: 0, press: "", handed: false,
+  busy(){ return this.active > 0 || (!!this.press && !this.handed); },
+  refuse(){ if (typeof toast === "function") toast("A posting is going on: wait for it to finish, then press Post again."); return {busy: true}; },
+  // ctx: {cid, b, sales}; gen: the run as a generator (yield where it waits)
+  run(ctx, gen){
+    if (!this.cur && this.busy()) return Promise.resolve(this.refuse());
+    this.handed = false; this.active++;
+    const end = (x) => { this.active--; return x; };
+    return this.with(ctx, gen).then(end, (e) => { end(); throw e; });
+  },
+  // a generator driven with ctx as the client of each of its steps (null: what is open); a part of a run that waits
+  // (bankSentHeal) keeps the run's client this way: PostRun.with(PostRun.cur, …)
+  with(ctx, gen){
+    return new Promise((done, fail) => {
+      const step = (how, v) => {
+        const was = this.cur; let r;
+        this.cur = ctx;
+        try { r = gen[how](v); } catch (e){ fail(e); return; } finally { this.cur = was; }
+        if (r.done) done(r.value);
+        else Promise.resolve(r.value).then(x => step("next", x), e => step("throw", e));
+      };
+      step("next");
+    });
+  }
+};
+function D(cid){ return S.data[cid || (PostRun.cur && PostRun.cur.cid) || S.coId] || {parties:{}, entries:{}, loaded:false}; }
+function CO(cid){ return S.companies[cid || (PostRun.cur && PostRun.cur.cid) || S.coId]; }
 
 /* ------------------------------------------------------------------ */
 /* Whose copy this browser holds (owner, 21-Oct-2026)                  */
