@@ -81,6 +81,14 @@ function ensureFileInputs(){
 // (renderNow: Purchase shows the bank's ledgers), whose caller draws the page once it is read. Not drawn here as well: the
 // page was drawn once more inside the drawing that asked (the whole of Purchase twice in the click), and three times more
 // when the statement came (openStatement, loadBank, the caller), each a whole drawing of every bill
+// the bank lines' checks (src/js/22-bank-guards.js) come with the app's first file, which can arrive after this file on a
+// reload straight into a Bank page: waited for (never openStatement without them: its suggestions and its figures healed
+// on opening need them; review 3), at most 20 s
+function bankGuardsReady(){
+  if (typeof bankClaims === "function" && typeof stmtRefigure === "function") return Promise.resolve();
+  const t0 = Date.now();
+  return new Promise(ok => { const go = () => (typeof bankClaims === "function" && typeof stmtRefigure === "function") || Date.now() - t0 > 20000 ? ok() : setTimeout(go, 40); go(); });
+}
 async function loadBank(cid, quiet){
   bankFlush();
   S.bank = {cid, loading: true, stmts: [], cur: null, rows: [], rules: [], ledgers: {list: [], importedAt: ""}, newLed: [], keys: {}, books: {},
@@ -89,6 +97,8 @@ async function loadBank(cid, quiet){
   const [stmts, rules, ledgers, newLed, keys, wrules, books, hist, salesRef, postedTags] = await Promise.all([
     BankDB.get("stmts:" + cid), BankDB.get("rules:" + cid), BankDB.get("ledgers:" + cid), BankDB.get("newled:" + cid), BankDB.get("keys:" + cid), BankDB.get("wrules:" + cid), BankDB.get("books:" + cid), BankDB.get("hist:" + cid), BankDB.get("sales:" + cid), BankDB.get("posted:" + cid)]);
   if (S.bank && S.bank.cid === cid) S.bank.salesRef = salesRef || [];
+  if (!S.bank || S.bank.cid !== cid) return;
+  if (typeof bankClaims !== "function") await bankGuardsReady();
   if (!S.bank || S.bank.cid !== cid) return;
   if (await bankHeal(cid, stmts, keys)) return loadBank(cid, quiet);
   // the ledger list kept in this browser is only a copy: the client's one list (Ledgers) is what the bank uses, and a
@@ -103,6 +113,7 @@ async function loadBank(cid, quiet){
   else Ledgers.load(cid);
 }
 async function openStatement(sid, quiet){
+  if (typeof bankClaims !== "function") await bankGuardsReady();
   const b = B(); if (!b) return;
   bankFlush();
   b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
@@ -708,7 +719,9 @@ function parseByLines(pages){
         if (one && (dTok(toks[i].s) || /^\d{1,2}\s+[a-z]{3,9}\.?,?\s+\d{2,4}$/i.test(toks[i].s))){ date = one; dateEnd = i; break; }
         if (three && /^\d{1,2}$/.test(toks[i].s) && /^\d{2,4}$/.test(toks[i + 2].s)){ date = three; dateEnd = i + 2; break; }
       }
-      const money = toks.map((t, i) => ({t, i, v: isMoney(t) ? bankAmount(fixOcrNumber(t.s)) : null})).filter(m => m.v !== null);
+      const money0 = toks.map((t, i) => ({t, i, v: isMoney(t) ? bankAmount(fixOcrNumber(t.s)) : null})).filter(m => m.v !== null), lastI = money0.length ? money0[money0.length - 1].i : -1;
+      // a "+500.00" with words after it before the line's figures is the narration's ("+500.00 CASHBACK"), never an amount
+      const money = money0.filter(m => !(/^\+/.test(m.t.s) && toks.some((t, j) => j > m.i && j < lastI && /[a-z]{2,}/i.test(t.s) && !/^(cr|dr)\.?$/i.test(t.s))));
       if (date && money.length && money[money.length - 1].t.x > minX + (pageW - minX) * 0.6){
         const firstMoney = money[0].i;
         const narr = toks.filter((t, i) => i > dateEnd && i < firstMoney && !dTok(t.s) && !TIME_TOKEN.test(t.s) && !/^([-+]|cr|dr)$/i.test(t.s)).map(t => t.s).join(" ");
@@ -761,14 +774,16 @@ function parseByLines(pages){
   // a line with one figure: the balance, unless it sits under the amounts and not under the balances (a line printed
   // without its balance, or a balance printed once a day): then it is the line's amount, never taken for a balance
   const two = rows.filter(r => r.money.length >= 2), balE = med(two.map(r => edge(r.money[r.money.length - 1]))), amtE = two.flatMap(r => r.money.slice(0, -1).map(edge));
+  // (never a line that says it is a balance, "BALANCE B/F": its figure is the balance, wherever another column's figures
+  // end, a charges column printed near the balances: review 3)
+  const BFW = /opening|brought|carried|forward|\bb\s*\/\s*[fd]\b|\bc\s*\/\s*[fd]\b|\bbal(ance)?\b/i;
   if (two.length >= 3 && amtE.length) rows.forEach(r => {
-    if (r.money.length !== 1 || !(Math.abs(r.money[0].v) > 0)) return;
+    if (r.money.length !== 1 || !(Math.abs(r.money[0].v) > 0) || BFW.test([r.narr].concat(r.cont.map(c => c.text)).join(" "))) return;
     const e = edge(r.money[0]), da = Math.min(...amtE.map(x => Math.abs(x - e)));
     if (da < Math.abs(e - balE)){ r.amts = r.money.slice(); r.balance = null; r.balSigned = false; r.noBal = true; }
   });
   // a dated line with no amount that says it is a balance (opening, brought or carried forward, B/F, C/F, "balance"):
   // never a line, wherever it is printed (a page's "BALANCE B/F" read as a line: review of 04-Dec-2026)
-  const BFW = /opening|brought|carried|forward|\bb\s*\/\s*[fd]\b|\bc\s*\/\s*[fd]\b|\bbal(ance)?\b/i;
   for (let i = rows.length - 1; i >= 0; i--){ const r = rows[i]; if (!r.amts.length && BFW.test([r.narr].concat(r.cont.map(c => c.text)).join(" "))) rows.splice(i, 1); }
   // pages printed last page first, each page in date order (the pages' first dates going down, each page's going up):
   // the pages put back in order

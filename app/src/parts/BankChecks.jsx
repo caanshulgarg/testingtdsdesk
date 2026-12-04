@@ -87,7 +87,16 @@ export function Recon() {
   const balanced = R.unexplained !== null && Math.abs(R.sClose - R.tClose) < 0.01;
   const head = <div className="recon-head"><div><h3>{"Bank reconciliation · " + R.ledger}</h3><div className="note">{R.company + " · " + fmtDate(R.from) + " to " + fmtDate(R.to) + " · " + R.pairs + " lines matched · read " + fmtTime(R.at)}</div></div>
     <div className="row" style={{ gap: 8 }}><Button className="btn small" onClick={() => reconExcelGo()}>Download Excel</Button>{live && <Btn act="reconRun">Reconcile again</Btn>}<Btn act="reconClose">Close</Btn></div></div>;
-  if (balanced && !R.missing.length && !R.extra.length && !R.differ.length)
+  // lines in Tally whose amount the statement, read again, gives otherwise (r.tallyDiff, fixBreaks): never "Reconciled"
+  // beside them; each with its difference (review 3)
+  const tdl = b.rows.filter((r) => r.tallyDiff), eff = (d, c) => r2(num(c) - num(d));
+  const tdiff = tdl.length > 0 && <div className="recon-sec" data-recon-tallydiff=""><h4>In Tally with another amount than the statement’s <span className="cnt">{tdl.length}</span></h4>
+    <div className="tblwrap"><table className="data" data-statement=""><thead><tr><th>Date</th><th>Particulars</th><th className="n">Statement</th><th className="n">In Tally</th><th className="n">Difference</th></tr></thead><tbody>
+      {tdl.map((r) => { const d = r2(eff(r.tallyDiff.debit, r.tallyDiff.credit) - eff(r.debit, r.credit)); return <tr key={r.id}><td>{fmtDate(r.date)}</td><td>{(r.dec && r.dec.name) || String(r.narr || "").slice(0, 50)}</td>
+        <td className="n">{(r.tallyDiff.debit ? "withdrawal " : "deposit ") + abs(r.tallyDiff.debit || r.tallyDiff.credit)}</td><td className="n">{(r.debit ? "withdrawal " : "deposit ") + abs(r.debit || r.credit)}</td>
+        <td className="n">{(d < 0 ? "−" : "+") + abs(d)}</td></tr>; })}</tbody></table></div>
+    <p className="note">Correct {tdl.length === 1 ? "it" : "them"} in Tally to the statement’s amount.</p></div>;
+  if (balanced && !R.missing.length && !R.extra.length && !R.differ.length && !tdl.length)
     return <section className="recon">{head}<div className="bk-bal ok"><div>✔ <b>Reconciled.</b> {"Every line of the statement is in Tally once, and nothing else is. " + R.ledger + " in Tally on " + fmtDate(R.to) + " is " + abs(R.tClose) + ", the same as the statement."}</div></div></section>;
   const Line = ({ label, v, sign, note }) => <tr><td>{label}{note && <> <span className="muted">{note}</span></>}</td><td className="n">{v ? (sign || "") + abs(v) : "—"}</td></tr>;
   const miss = R.missing.map((id) => rowById.get(id)).filter(Boolean);
@@ -125,6 +134,7 @@ export function Recon() {
       <div className="tblwrap"><table className="data" data-statement=""><thead><tr><th>Date</th><th>Particulars</th><th className="n">Statement</th><th className="n">Tally</th><th>Tally voucher</th></tr></thead><tbody>
         {R.differ.map((d, i) => { const r = rowById.get(d.rowId), t = R.T[d.ti]; return <tr key={i}><td>{fmtDate(r.date)}</td><td>{r.dec.name || r.narr.slice(0, 50)}</td><td className="n">{abs(bankEffect(r))}</td><td className="n">{abs(t.eff)}</td><td>{[t.type, t.number].filter(Boolean).join(" ")}</td></tr>; })}</tbody></table></div>
       {live && <div className="row" style={{ gap: 8, marginTop: 8 }}><Btn act="reconReplace" className="btn small primary">{"Replace " + (R.differ.length === 1 ? "it" : "them") + " in Tally with the statement’s amount"}</Btn></div>}</div>}
+    {tdiff}
   </section>;
 }
 

@@ -136,6 +136,14 @@ with sync_playwright() as p:
     ok(not E(STATE)["held"] and (E(SAVED, cid) or {}).get("hid"), "read again from storage: still closed")
     E("() => { const b = B(); b.rows[2].debit = 1400; checkBalances(b.rows, {opening: 10000, closing: 7000}); curStmt().badRows = b.rows.filter(r => r.balOk === false).length; render(); }"); pg.wait_for_timeout(400)
     ok(E(STATE)["held"], "another count of held lines: the banner shows again")
+    print("N. Reconciliation names the difference of a line in Tally whose amount the statement reads otherwise")
+    E("""() => { const b = B(), st = curStmt(); b.rows.forEach(r => { r.balOk = true; }); b.rows[1].credit = 500; b.rows[2].debit = 1500;
+      b.rows[1].state = "sent"; b.rows[1].tallyDiff = {debit: 0, credit: 650, at: new Date().toISOString()};
+      S.recon = {sid: st.id, ledger: "ICICI Bank 4321", company: "Demo Traders Pvt Ltd", from: "2026-11-01", to: "2026-11-03", pairs: 3, at: new Date().toISOString(), unexplained: 0, sClose: 7000, tClose: 7000,
+        missing: [], extra: [], differ: [], T: [], dupOf: [], pick: new Set(), dEff: 0, openDiff: 0, tOpen: 10000, sOpen: 10000, deleteProblems: []}; S.nlBankTab = 'recon'; render(); }"""); pg.wait_for_timeout(600)
+    rc = E("() => ({sec: (document.querySelector('[data-recon-tallydiff]') || {}).innerText || '', rec: /Reconciled\./.test((document.querySelector('section.recon') || {}).innerText || '')})")
+    ok("In Tally with another amount" in rc["sec"] and "deposit ₹650.00" in rc["sec"] and "deposit ₹500.00" in rc["sec"] and "+₹150.00" in rc["sec"] and not rc["rec"], "said with both amounts and the difference, never 'Reconciled' (%s)" % rc["sec"].replace("\n", " | ")[:220])
+    E("() => { S.recon = null; S.nlBankTab = 'lines'; delete B().rows[1].tallyDiff; B().rows[1].state = 'attention'; render(); }")
     print("M. the bank from the statement's heading")
     mm = E("""() => ({narr: statementMeta(["Statement of account", "Account No. 123456781234", "Opening Balance 1,000.00", "NEFT-SBIN0001234-MADEUP PARTY-State Bank of India"]),
       head: statementMeta(["ICICI Bank Ltd", "Account No. 123456781234", "NEFT/SBIN0001234/DEMO SUPPLIER/State Bank of India", "IMPS paid to Punjab National Bank"]),

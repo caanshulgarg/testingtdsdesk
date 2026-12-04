@@ -417,8 +417,8 @@ async function uploadStatements(files, force, opts){
         const one = co.bankAccounts.length === 1 ? co.bankAccounts[0] : null, oneBank = one ? String(one.bank || "").trim() : "";
         acc = same.length === 1 ? same[0] : one && (!short || !oneBank || /^bank$/i.test(oneBank) || bankNameOf(oneBank) === meta.bank) ? one : null;
         // the bank read is another bank's, or one of several accounts: asked, never a new account made silently
-        // the bank read is another bank's, or one of several accounts: asked (bankAskAccount, src/js/22-bank-guards.js)
-        if (!acc && co.bankAccounts.length){ const pick = await bankAskAccount(co, meta, file, files); if (pick === false){ b.busy = ""; render(); toast(file.name + " was not added: no account was chosen."); continue; } acc = pick; }
+        // (bankAskAccount, src/js/96-bank-overlap.js)
+        if (!acc && co.bankAccounts.length){ await bankOv(); const pick = await bankAskAccount(co, meta, file, files); if (pick === false){ b.busy = ""; render(); toast(file.name + " was not added: no account was chosen."); continue; } acc = pick; }
       }
       let newAcc = false;
       if (!acc && last4){

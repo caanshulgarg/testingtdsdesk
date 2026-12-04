@@ -37,7 +37,7 @@ const tryIt = f => { try { return f(); } catch (e){ return {error: String(e && e
 
 /* ---------- made-up layouts ---------- */
 function inr(v){ const neg = v < 0; let [w, d] = Math.abs(v).toFixed(2).split("."); if (w.length > 3){ const t = w.slice(-3); let h = w.slice(0, -3); const p = []; while (h.length > 2){ p.unshift(h.slice(-2)); h = h.slice(0, -2); } if (h) p.unshift(h); w = p.join(",") + "," + t; } return (neg ? "-" : "") + w + "." + d; }
-const CW = 4.6, MONEY_RE = /^[\d,]+\.\d{2}$/;
+const CW = 4.6, MONEY_RE = /^[\d,]+\.\d{2}$/, DATE_RE = /^\d{2}\/\d{2}\/\d{4}$/;
 // JIT: when set, a right-aligned figure's right edge moves a little each line (a statement whose columns are not one fixed x)
 let JIT = null;
 const T = (str, x, y, right) => { const w = String(str).length * CW, j = right && JIT ? (JIT() - 0.5) * 6 : 0; return {s: String(str), x: right ? x - w + j : x, y, w, h: 8}; };
@@ -355,6 +355,22 @@ console.log("1c. review 3: the cases found");
     const r = await readApp(pages), d = diff(lg, r.rows).filter(x => op || !/^0:/.test(x));
     ok(!d.length && !r.chk.bad && !r.rows.some(x => x.fixedDir), "an empty cell's '-' against long amounts is no sign (" + (op ? "opening printed" : "no opening") + "): every line right, none turned round (" + sides(r.rows) + ")");
   }
+  // a charges (GST) column printed near the balances, and pages that start with a dated "BALANCE B/F" whose figure sits a
+  // little left of the balances: the B/F line's figure is its balance, never taken for an amount (a stray line: review 3)
+  {
+    const tx = ledger(OPEN, genList(44, 61, "2026-04-10", 22)), pages = render(tx, {meta, style: "vd", bf: true, perPage: 15});
+    pages.forEach(pg => pg.items.slice().forEach((it, k) => { if (DATE_RE.test(it.s) && it.x < 60 && k % 9 === 0 && !pg.items.some(x => /BALANCE/.test(x.s) && Math.abs(x.y - it.y) < 1)) pg.items.push(T("18.00", 535, it.y, true)); }));
+    pages.forEach(pg => pg.items.forEach(it => { if (it.s === "BALANCE B/F"){ const f = pg.items.find(x => Math.abs(x.y - it.y) < 1 && x.x > 450); if (f) f.x = 540 - f.w; } }));
+    const r = await readApp(pages), wrong = r.rows.filter((x, i) => x.balOk !== false && !(tx[i] && x.date === tx[i].date && Math.abs(x.debit - (tx[i].dr || 0)) < 0.01 && Math.abs(x.credit - (tx[i].cr || 0)) < 0.01));
+    ok(r.rows.length === tx.length && !wrong.length, "a charges column near the balances, dated 'BALANCE B/F' lines: " + tx.length + " lines, no stray line, none wrong unless held (" + r.rows.length + " read, " + wrong.length + " wrong, " + r.chk.bad + " held)");
+  }
+  // a "+500.00" printed as its own word in a long narration, right of 40% of the page: the narration's, never cut there
+  {
+    const t5 = ledger(OPEN, [{date: "2026-10-01", narr: "BY TRANSFER", cr: 2500}, {date: "2026-10-02", narr: "CHQ 12", dr: 400}, {date: "2026-10-03", narr: "UPI DEMO", cr: 75}]), pages = render(t5, {meta});
+    pages.forEach(pg => pg.items.slice().forEach(it => { if (it.s === "BY TRANSFER"){ it.s = "BY TRANSFER DEMO TRADERS PVT"; it.w = it.s.length * CW; pg.items.push(T("+500.00", 290, it.y), T("CASHBACK", 330, it.y)); } }));
+    const r = await readApp(pages);
+    ok(r.rows.length === 3 && /\+500\.00 CASHBACK/.test(r.rows[0].narr) && !diff(t5, r.rows).length && !r.chk.bad, "'+500.00 CASHBACK' in a narration: kept in it, the line read right (" + (r.rows[0] && r.rows[0].narr) + ")");
+  }
   // lines printed without a balance whose sides their columns state, when no way of reading them reaches the next printed
   // balance (a misprint): all held, never taken
   const nb2 = base.map((l, i) => i === 10 || i === 11 ? Object.assign({}, l, {noBal: true}) : l), pg2 = render(nb2, {meta});
@@ -364,4 +380,4 @@ console.log("1c. review 3: the cases found");
 }
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);
-})();
+})().catch(e => { console.log("  FAIL stopped: " + (e && (e.stack || e.code) || JSON.stringify(e))); process.exit(1); });
