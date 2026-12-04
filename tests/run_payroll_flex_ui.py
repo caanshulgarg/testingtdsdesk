@@ -95,8 +95,8 @@ SEED = """([data, role]) => { S.firm.firmName = "Sample & Co";
   window.Bridge = Object.assign(window.Bridge || {}, {post: async () => { window.__pr.posts++; return {ok: true, results: []}; }});
   const t0 = window.toast; window.toast = (m) => { window.__pr.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
   S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return true; }"""
-# the clock pinned to 20-Nov-2026 in India (the page starts on the month before, Oct 2026, as these checks were written
-# for); timers still run
+# the clock pinned (20-Nov-2026 in India unless FLEX_NOW says otherwise); the months typed in are set on the page, so the
+# checks hold at any FLEX_NOW from Dec 2026 on too (Oct 2026 over, the running month worked out from the page's clock)
 NOW = os.environ.get("FLEX_NOW", "2026-11-20T12:00:00+05:30")
 def pin(pg): pg.clock.set_fixed_time(NOW)
 def settle(pg, ms=450):
@@ -287,6 +287,7 @@ def hand_flow(br, w, kind, nl):
     if nl: ok(pg.evaluate("() => document.documentElement.classList.contains('nl')"), kind + " 11. New look on")
     pg.click("[data-pick=journal]"); settle(pg, 250)
     pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
+    pg.fill("[data-step=manual] input[type=month]", "2026-10"); settle(pg, 150)   # the month typed for, whatever the date (FLEX_NOW)
     f = lambda i, k, v: pg.fill("[data-entry-row='%d'] input[aria-label='%s row %d']" % (i, k, i + 1), v)
     f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     ok(pg.locator("[data-sheet-in]").count() == 1, kind + " 11. by hand: the salary sheet upload is still offered")
@@ -360,7 +361,7 @@ def now_flow(br, w, kind, nl):
         f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
         pg.click("[data-manual-done]"); settle(pg, 300); pg.click("[data-keep]"); settle(pg, 400)
     pg.click("[data-pick=journal]"); settle(pg, 250)
-    typed()
+    typed("2026-10")   # the month typed for, whatever the date (FLEX_NOW)
     mk = pg.locator("[data-make-now]")
     ok(mk.count() == 1 and "Make the journal now" in mk.inner_text(), kind + " 12. kept and over: Make the journal now")
     shot(pg, "14-make-now", kind)
@@ -411,7 +412,11 @@ def now_flow(br, w, kind, nl):
         f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     pg.click("[data-manual-done]"); settle(pg, 300); pg.click("[data-keep]"); settle(pg, 400)
     mk = pg.locator("[data-make-now]")
-    ok(mk.count() == 1 and "Make the Tally Payroll entry now" in mk.inner_text(), kind + " 12. Tally Payroll: Make the Tally Payroll entry now")
+    # (next-fix-payroll-clear, review 2) a Tally pay head still to pick: Make the entry now waits, with its reason; picked, it is offered
+    ok(mk.count() == 1 and "primary" not in (mk.get_attribute("class") or "") and "First pick the Tally pay head" in pg.inner_text("[data-make-now-card]"), kind + " 12. Tally Payroll, Basic not yet matched: Make the entry now offered, not primary, saying to pick the pay head first")
+    for sel in pg.locator("[data-preview=tally] select[aria-label^='Tally pay head']").all(): sel.select_option("Basic Pay")
+    settle(pg, 300)
+    ok(mk.count() == 1 and "Make the Tally Payroll entry now" in mk.inner_text() and "First update FinCom Bridge" in pg.inner_text("[data-make-now-card]"), kind + " 12. Tally Payroll: Make the Tally Payroll entry now (the bridge here too old: offered, saying to update it first)")
     if mk.count(): mk.click(); pg.wait_for_selector("[data-now-said]", timeout=10000); settle(pg, 800)
     said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
     ok("Made" in said and "Approve" in said and pg.locator("[data-no-entry]").count() == 0, kind + " 12. Tally Payroll made: Approve it on this page (the entry read again)")
