@@ -453,7 +453,9 @@ with sync_playwright() as p:
     ok(E("window.__pv") == 0 and E("window.__pb") is None and E("S.postRefused") is None, "C7. Cancel: no preview, nothing posted, no error row")
     E("() => { postAllToTally({kind: 'bill', id: 'r2'}); }"); pg.wait_for_timeout(500); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
     pb = E("window.__pb") or {}
-    ok(E("window.__pv") == 1 and pb.get("ids") == ["r2"] and pb.get("trialOk") is True and pg.locator("#confirmBox .cbx").count() == 0, "C7. Yes: the preview, then the posting, not asked again (%s)" % pb)
+    # (review 3, M5: posting flows) the bill is exact, so no preview popup on the press (it is under Preview / Preview all)
+    ok(E("window.__pv") == 0 and E("postAllExact(CO(), [{kind: 'bill', id: 'r2', e: D().entries.r2}])") and pb.get("ids") == ["r2"] and pb.get("trialOk") is True and pg.locator("#confirmBox .cbx").count() == 0,
+       "C7. Yes: the posting, not asked again, no preview popup for the exact bill (%s)" % pb)
     E("() => { window.postPreview = window.__pv0; window.postBillsToTally = window.__pb0; }")
     # the posting itself (from anywhere else: Post approved bills, Retry) asks too
     E("() => { window.__pbDone = false; postBillsToTally({ids: ['r2']}).then(() => { window.__pbDone = true; }); }"); pg.wait_for_timeout(1500)

@@ -251,7 +251,12 @@ with sync_playwright() as p:
        "6. the bridge's answers are read from their words too (an older cloud), 'Waiting for Tally' is not posted")
     # Retry: posted now
     E("() => { window.__answer = null; }")
-    pg.click('#app [data-bill-row="r1"] [data-retry-bill]'); pg.wait_for_timeout(500); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(1200)
+    pg.click('#app [data-bill-row="r1"] [data-retry-bill]'); pg.wait_for_timeout(500)
+    # (review 3, M5: posting flows) an exact bill goes on the press; the preview stays under Preview
+    pop = pg.locator("#confirmBox [data-post-preview]").count()
+    if pop: pg.click('#confirmBox [data-cbx="yes"]')
+    pg.wait_for_timeout(1200)
+    ok(pop == 0, "6. Retry of an exact bill: no preview popup on the press")
     ok(E("billInTally(D().entries.r1)") and not E("!!D().entries.r1.postCheckFailed"), "6. Retry: posted, in Tally")
     # ---- 2. nothing waiting
     go_tab("topost")
