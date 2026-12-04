@@ -555,7 +555,7 @@ export default function PayrollPage() {
     <Steps now={step} line={line} next={next} action={action} />
     {(!st || st.step === "read") && <section className="pr-card pr-start" data-pr-start="">
       {!rows && !manual && !kept0.length && <><p className="pr-line pr-empty" data-pr-empty="">No salaries saved for this client yet.</p>
-        <p className="pr-line pr-empty note" data-pr-what="">FinCom takes the month’s salary from your sheet, checks it adds up and posts it to Tally. It does not work out PF, ESI, PT or TDS, make payslips or pay salaries.</p></>}
+        <p className="pr-line pr-empty pr-what" data-pr-what="">FinCom takes the month’s salary from your sheet, checks it adds up and posts it to Tally. It does not work out PF, ESI, PT or TDS, make payslips or pay salaries.</p></>}
       <label className={"btn small pr-file" + (step === 1 && !manual && !action ? " primary" : "")}><Upload width={14} height={14} aria-hidden="true" />Upload salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
       {!manual && <button type="button" className="btn small" onClick={() => guard(month || ym, () => openManual(month || ym))} data-manual="">Type in salaries</button>}
       {!manual && <label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={((leave && leave.to) || month || ym).slice(0, 4) + "-" + ((leave && leave.to) || month || ym).slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label>}

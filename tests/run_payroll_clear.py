@@ -316,6 +316,7 @@ try:
         ok(pg.evaluate("() => Drafts.anyDirty()"), "16. (review 3 low e) salaries not saved: the app knows (its leave question, the browser's on reload)")
         pg.evaluate("() => Route.apply('#/c/c2/books/payroll')"); settle(pg, 1200)
         ask = pg.inner_text("[data-leave-ask]") if pg.locator("[data-leave-ask]").count() else ""
+        shot(pg, "40-leave-page-question")
         ok("Oct 2026 salaries" in ask, "16. (review 3 low e) leaving for another client asks first: " + ask.replace("\n", " ")[:120])
         if pg.locator("[data-leave-ask] [data-leave=drop]").count(): pg.click("[data-leave-ask] [data-leave=drop]"); settle(pg, 900)
         t = txt(pg)

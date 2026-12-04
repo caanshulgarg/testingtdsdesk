@@ -66,3 +66,4 @@
 .pr-from { font-weight: 400; color: var(--text-secondary); }
 .pr-empty { flex-basis: 100%; margin: 0 0 4px; color: var(--text-secondary); }
 @media (max-width: 600px) { .pr-step + .pr-step::before { width: 10px; } .pr-step-w { font-size: 12.5px; } }
+.pr-what { color: var(--text-secondary); font-size: 13px; }
