@@ -723,10 +723,19 @@ const VIEWS = [["all", "All clients", {}], ["need", "Needs attention", { chip: "
 const arr = (v) => (Array.isArray(v) ? v : []);
 const fOf = (ui) => ({ chip: ui.chip || "all", fma: arr(ui.fma), fen: arr(ui.fen), flast: ui.flast || "any", fopen: ui.fopen || "any", fpc: arr(ui.fpc), sort: ui.sort || "need", dir: ui.dir === -1 ? -1 : 1 });
 const viewSig = (f) => JSON.stringify([f.chip || "all", [...arr(f.fma)].sort(), [...arr(f.fen)].sort(), f.flast || "any", f.fopen || "any", [...arr(f.fpc)].sort(), f.sort || "need", f.dir === -1 ? -1 : 1]);
-// "open" | "away" (linked, its company open nowhere FinCom hears) | "" (not linked); the row's own test (pageOf)
-function inTally(r, p, seen) {
+// "open" | "away" | "" (not linked): the In Tally column, its chips "Open in Tally now" / "Not open in Tally", the filter,
+// their counts and the sort
+// next-open-own-login (the owner, 03-Dec-2026, again: "show only tally opened on the computer on which it is opened"; a
+// client said Open for him because two OTHER Windows logins had it open in their Tally, his own did not): "open" only when
+// the company is open in the Tally of the login this browser is on (row.o: this login's own bridge, localOpen "yes").
+// Open only in another login's Tally: "Not open" here (the State column's line may still say it is read from another
+// login's Tally: row.where, farLine). No bridge of this login reachable (a laptop, or a login without FinCom Bridge):
+// nothing is open in this person's Tally, so nothing is "Open"; the State line says where it is read from. Which
+// companies are read, the row's state and button, Check again's read and its words still go by any Tally of the firm
+// (openAnywhere: pageOf, mastersPage, Again, Again.why): behaviour, not this column. seen: kept for the callers
+function inTally(r, p, seen) {   // eslint-disable-line no-unused-vars
   // (Tally tell: the cloud says the company is not open where FinCom can read it: never "Open", in the cell or its chip)
-  if (isLinked(r)) { const t = r.cid ? tellRow(r.cid, r.company) : null; return !(t && t.away) && (r.o.w === YES || seen.has(coKey(r.company))) ? "open" : "away"; }
+  if (isLinked(r)) { const t = r.cid ? tellRow(r.cid, r.company) : null; return !(t && t.away) && r.o.w === YES ? "open" : "away"; }
   return p.kind === "open" || p.kind === "company" ? "open" : "";
 }
 // the computer's name only (never its Windows login): "NAME · DOMAIN\user" → "NAME"
