@@ -1996,14 +1996,12 @@ function doAct(act, t){
       // round 19, guard (a): the trial tools are an owner's only (staff never see them)
       if (typeof postOwner === "function" && !postOwner()){ toast("Only an owner of the firm runs the reading test."); break; }
       // (review of round 0, H3: the browser not let in to 127.0.0.1 is said as such, before "Open a company")
-      Bridge.cut().then(cut => {
-        if (cut){ S.readTest = {error: Bridge.BLOCKED, blocked: true}; toast(Bridge.BLOCKED); render(); return; }
-        const co = CO(), o = co && Bridge.openFor(co);
-        const name = o ? o.name : (Bridge.st.open[0] && Bridge.st.open[0].name);
-        if (!name){ toast("Open a company in Tally first."); return; }
-        S.readTest = {busy: true}; render();
-        Bridge.call("/readtest?company=" + encodeURIComponent(name) + Bridge.pinQ(), null, 180000).then(j => { S.readTest = Object.assign({at: Date.now()}, j, {tests: [].concat(j.tests || [])}); render(); }, err => { S.readTest = {error: err.message, blocked: err.code === "bridge_blocked"}; render(); });
-      });
+      if (typeof FCOwn === "object" && FCOwn.cannotLook && FCOwn.cannotLook()){ S.readTest = {error: Bridge.BLOCKED, blocked: true}; toast(Bridge.BLOCKED); render(); break; }
+      const co = CO(), o = co && Bridge.openFor(co);
+      const name = o ? o.name : (Bridge.st.open[0] && Bridge.st.open[0].name);
+      if (!name){ toast("Open a company in Tally first."); break; }
+      S.readTest = {busy: true}; render();
+      Bridge.call("/readtest?company=" + encodeURIComponent(name) + Bridge.pinQ(), null, 180000).then(j => { S.readTest = Object.assign({at: Date.now()}, j, {tests: [].concat(j.tests || [])}); render(); }, err => { S.readTest = {error: err.message, blocked: err.code === "bridge_blocked"}; render(); });
       break;
     }
     case "bridgeDiag": Bridge.diagnose().then(() => Bridge.refresh()).then(() => render()); break;
