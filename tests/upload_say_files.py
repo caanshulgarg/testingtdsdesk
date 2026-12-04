@@ -318,6 +318,55 @@ def make_review2(d):
     return out
 
 
+def make_review3(d):
+    """Made-up files for tests/run_upload_say4.py (the third review of next-fix-upload-say): ledgers and a cash book whose
+    heading has a bank's name or a common bank word (a Tally ledger of a bank account, a party ledger with a Narration
+    column, a debtor's ledger of 'All transactions', a cash book with Deposits / Withdrawals columns); savings statements
+    whose heading carries a credit card or loan promo worded a little differently."""
+    os.makedirs(d, exist_ok=True); out = {}
+    def put(name, data):
+        p = os.path.join(d, name); open(p, "wb").write(data); out[name] = p
+    def pdf(pages):
+        buf = io.BytesIO(); W, H = 842, 1190; c = canvas.Canvas(buf, pagesize=(W, H))
+        for head, cols, body in pages:
+            y = H - 50
+            for s in head: c.setFont("Helvetica", 11); c.drawString(40, y, s); y -= 18
+            y -= 8
+            if cols:
+                c.setFont("Helvetica-Bold", 10)
+                for x, s, al in cols: (c.drawRightString if al == "r" else c.drawString)(x, y, s)
+                y -= 20
+            c.setFont("Helvetica", 9)
+            for cells in body or []:
+                for (x, s, al), v in zip(cols, cells):
+                    if v: (c.drawRightString if al == "r" else c.drawString)(x, y, v)
+                y -= 16
+            c.showPage()
+        c.save(); return buf.getvalue()
+    R = stmt_rows(12, seed=5)
+    f = lambda r: r["date"].strftime("%d/%m/%Y")
+    I = lambda v: inr(v) if v else ""
+    WDB = [(40, "Date", "l"), (120, "Narration", "l"), (560, "Withdrawal Amt.", "r"), (670, "Deposit Amt.", "r"), (800, "Closing Balance", "r")]
+    wdb = lambda r: [f(r), r["narr"], I(r["dr"]), I(r["cr"]), inr(r["bal"])]
+    DCB = [(40, "Date", "l"), (120, "Particulars", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
+    ICICI = ["ICICI BANK LIMITED", "Statement of Transactions in Saving Account", "Customer Name : " + CLIENT, "Account No : 000401004321", "IFSC : ICIC0004321"]
+    # ledgers and a cash book with a bank's name or a bank word in the heading
+    put("tally-bank-ledger.xlsx", xlsx([["Made-up Traders"], ["ICICI Bank"], ["Ledger Account"], ["Date", "Particulars", "Vch Type", "Vch No.", "Debit", "Credit"]] +
+        [[f(r), r["narr"], "Payment" if r["dr"] else "Receipt", str(i + 1), r["dr"] or None, r["cr"] or None] for i, r in enumerate(R)]))
+    put("tally-bank-ledger-title.pdf", pdf([(["Made-up Traders", "ICICI Bank A/c - Ledger Account", "1-Oct-2026 to 31-Oct-2026"], DCB, [[f(r), r["narr"], I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for r in R])]))
+    put("bank-book-tally.pdf", pdf([(["Made-up Traders", "HDFC Bank Ledger Account", "Bank Book 1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (120, "Particulars", "l"), (380, "Vch Type", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")],
+        [[f(r), r["narr"][:28], "Payment", I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for r in R])]))
+    put("party-ledger-narration.pdf", pdf([(["Made-up Traders", "Alpha Supplies Ledger Account"], [(40, "Date", "l"), (120, "Narration", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")], [[f(r), r["narr"], I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for r in R])]))
+    put("debtors-ledger-transactions.pdf", pdf([(["Made-up Traders", "Beta Stores - Ledger Account", "All transactions 1-Apr-2026 to 30-Sep-2026"], DCB, [[f(r), r["narr"], I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for r in R])]))
+    put("cash-book-deposits.pdf", pdf([(["Made-up Traders", "CASH BOOK"], [(40, "Date", "l"), (120, "Particulars", "l"), (560, "Deposits", "r"), (670, "Withdrawals", "r"), (800, "Balance", "r")], [[f(r), r["narr"], I(r["cr"]), I(r["dr"]), inr(r["bal"])] for r in R])]))
+    # savings statements whose heading carries a credit card or loan promo
+    put("promo-cc-start.pdf", pdf([(ICICI + ["Credit Card statement now on WhatsApp - apply today"], WDB, [wdb(r) for r in R])]))
+    put("promo-home-loan.pdf", pdf([(ICICI + ["Home Loan Statement and interest certificate available in iMobile"], WDB, [wdb(r) for r in R])]))
+    put("promo-get-loan.pdf", pdf([(ICICI + ["Get loan statement on WhatsApp"], WDB, [wdb(r) for r in R])]))
+    put("cover-loan-summary.pdf", pdf([(ICICI + ["Your relationship summary", "Loan Account Statement available on request at the branch", "Thank you for banking with us"], None, []), (["Page 2"], WDB, [wdb(r) for r in R])]))
+    return out
+
+
 if __name__ == "__main__":
     import sys
     for k, v in make(sys.argv[1] if len(sys.argv) > 1 else "/tmp/upload-say-files").items(): print(k, os.path.getsize(v))
