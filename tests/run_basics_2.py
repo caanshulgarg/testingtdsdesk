@@ -1354,6 +1354,9 @@ with sync_playwright() as p:
     A.wait_for_timeout(9000)
     r6 = A.evaluate("() => ({rpc: window.__rpc6, rows: Object.values(window.__cp.rows).map(r => r.status), busy: PostRun.busy()})")
     ok("tally_post_cancel" in r6["rpc"] and r6["rows"][0] == "cancelled" and r6["rpc"].count("tally_post_enqueue") == 2, "Cancel that posting: the waiting posting cancelled (the Post page's own cancel), then the new press posted (%s)" % r6)
+    # (review 13, low 5) the press for the same client goes on with words of its own, never only the cancelled one's "not posted"
+    ts5 = A.evaluate("() => window.__toasts")
+    ok(any("Now posting again what you pressed Post for, for ZZ Basics Traders." in t for t in ts5), "review 13, low 5: the same client's press going on is said (%s)" % ts5[-4:])
     # the Tally computer has taken it and waits for the company: it cannot be cancelled from here; said so
     A.evaluate("() => { const r = window.__cp.rows[window.__cp.last]; r.status = 'taken'; r.message = 'Waiting for Tally: Open ZZ Basics Traders in Tally to post'; window.__toasts = []; }"); A.wait_for_timeout(3000)
     press(A, ms=800); ts = A.evaluate("() => window.__toasts")
@@ -1675,11 +1678,29 @@ with sync_playwright() as p:
     A.evaluate("() => { window.__tcRpc10 = TCloud.rpc; }")
     A.evaluate(RESET); A.evaluate("async () => { TCloud.rpc = async () => ({ok: false}); await postWaitCancel({id: 'job-l10', cid: S.coId, company: 'ZZ Basics Traders'}, () => { window.__again10 = 1; }); }")
     t10 = A.evaluate("() => window.__toasts")
-    ok(any("It has already started or finished" in t and "this Post was not sent" in t and "press Post again" in t for t in t10), "review 10, low 3: the cancel came too late: said that this Post was not sent (%s)" % t10)
+    # (review 13, low 6) ... and nothing posts in this tab any more (it had finished): this press goes on, said so, never
+    # "press Post again when it has ended"
+    ok(any("That posting had already finished" in t for t in t10) and not any("when it has ended" in t for t in t10) and A.evaluate("() => window.__again10") == 1, "review 13, low 6: the cancel came after it finished: the press goes on, said so (%s)" % t10)
+    A.evaluate(RESET); A.evaluate("async () => { window.__again10 = 0; PostRun.active++; try { await postWaitCancel({id: 'job-l10b', cid: S.coId, company: 'ZZ Basics Traders'}, () => { window.__again10 = 1; }); } finally { PostRun.active--; } }")
+    t10 = A.evaluate("() => window.__toasts")
+    ok(any("It has already started or finished" in t and "this Post was not sent" in t and "press Post again" in t for t in t10) and not A.evaluate("() => window.__again10"), "review 10, low 3: the cancel came too late while it still runs: said that this Post was not sent (%s)" % t10)
     A.evaluate("() => { TCloud.rpc = window.__tcRpc10; }")
     # (low 5) the Post page's words: a bill not confirmed by Tally is said so, not as failed
     w5 = A.evaluate("() => { const was = Smart.go; let w = ''; Smart.go = (f, words) => { w = words; return true; }; try { S.postTabs = {}; postRunShow('zz-low5', {ok: 2, failed: [{id: 'u1', msg: 'Not confirmed by Tally yet', unread: true}], checkFailed: 0}, 'post'); } finally { Smart.go = was; } return w; }")
     ok("1 not confirmed by Tally yet" in w5 and "not posted" not in w5 and "failed" not in w5, "review 10, low 5: the Post page says an unconfirmed bill as not confirmed by Tally yet (%r)" % w5)
+
+    print("43. review 13: one label for an account in the question's words and its options; two that would read the same told apart")
+    for title, leds, accts, printed, want in [
+        ("a1 full, a2 a stored head mask with no last 4", [["Zeta Bank", "Bank Accounts", "1122334455"], ["Omega Two", "Bank Accounts", ""]], [{"id": "a1", "bank": "Zeta Bank", "acct": "1122334455", "last4": "4455"}, {"id": "a2", "bank": "Omega Bank", "acct": "1122XXXXXX", "last4": ""}], "1122XXXX", ["Zeta Bank ··4455", "Omega Bank 1122XXXXXX"]),
+        ("a1 last 4 only, a2 full, the same bank and last 4", [["Zeta Bank", "Bank Accounts", ""], ["Omega Two", "Bank Accounts", "001122334455"]], [{"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": "4455"}, {"id": "a2", "bank": "Zeta Bank", "acct": "001122334455", "last4": "4455"}], "4X55", ["Zeta Bank ··4455", "Zeta Bank 001122334455"])]:
+        case(leds, accts, {"bank:a1": leds[0][0], "bank:a2": leds[1][0], "postTo": "ZZ Basics Traders"}, {"acct": printed, "k": "r13" + printed[:2]})
+        press(A, ms=1800)
+        av = A.evaluate(ASKV) or {"opts": []}
+        words = A.evaluate("() => { const a = document.querySelector('#app [data-post-ask]'); return a ? a.innerText.replace(/\\s+/g, ' ') : ''; }")
+        labels = [t for v, t in av["opts"] if v.startswith("acc:") or v == "this"]
+        ok(A.evaluate("() => window.__sent") == [] and all(w in words for w in want) and all(any(w in t for t in labels) for w in want) and "··?" not in words + " ".join(labels) and "··1122" not in words + " ".join(labels) and len(set(labels)) == len(labels),
+           "%s, '%s': asked; the words and the options say %s alike, never '··?' (%s | %s)" % (title, printed, want, words[:300], labels))
+        A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
     ctx.close()
     br.close()
 

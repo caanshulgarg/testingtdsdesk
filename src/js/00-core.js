@@ -219,18 +219,22 @@ const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pres
   },
   // ctx: {cid, b, sales, what}; gen: the run as a generator (yield where it waits)
   run(ctx, gen){
-    if (!this.cur && this.busy()) return Promise.resolve(this.refuse(() => { const c = this.fresh(ctx); return c ? this.run(c, gen) : {moved: true}; }));
+    if (!this.cur && this.busy()){ const again = () => { const c = this.fresh(ctx); return c ? this.run(c, gen) : {moved: true}; }; again.cid = ctx.cid; return Promise.resolve(this.refuse(again)); }
     this.handed = false; this.active++;
-    if (!this.cur){ this.now = ctx; this.starts++; }
+    const outer = !this.cur; if (outer){ this.now = ctx; this.starts++; }
     const end = (x) => { if (!--this.active) this.now = null; return x; };
-    return this.with(ctx, gen).then(end, (e) => { end(); throw e; });
+    // (review 13, low 6) a run that breaks off is said once, by its outermost run, and leaves no progress words behind
+    return this.with(ctx, gen).then(end, (e) => { end(); if (outer && !(e && e.said)){ [ctx.b, ctx.sales].forEach(x => { if (x) x.busy = ""; });
+      toast("Posting stopped: " + plainMsg((e && (e.message || e.code)) || String(e || "unknown error")) + ". Press Post again."); try { e.said = true; } catch (z){} render(); } throw e; });
   },
   // (review 12, finding 3) a refused run going on later (Cancel that posting) goes on with what is open NOW, never with the
   // bank data or sales list captured at the press (a line moved back to review meanwhile was posted): the same client, its
   // statement and its sales list open; else said, and nothing is posted (+ New's run, bound to its form, is checked by its press)
+  // (review 13, finding 7) the statement as a plain value kept at the press (ctx.sid, bank lines only): b is the open bank
+  // object itself, whose cur another statement opened changes
   fresh(ctx){
     const nm = id => (S.companies[id] || {}).name || "another client", b = S.bank, s = S.sales;
-    const same = (!("b" in ctx || "sales" in ctx) || S.coId === ctx.cid) && (!ctx.b || (b && b.cid === ctx.cid && b.cur === ctx.b.cur)) && (!ctx.sales || (s && s.cid === ctx.cid));
+    const same = (!("b" in ctx || "sales" in ctx) || S.coId === ctx.cid) && (!ctx.b || (b && b.cid === ctx.cid)) && (!ctx.sid || (b && b.cur === ctx.sid)) && (!ctx.sales || (s && s.cid === ctx.cid));
     if (!same){ toast("Post was pressed for " + nm(ctx.cid) + ", but " + (S.coId && S.coId !== ctx.cid ? nm(S.coId) : "something else") + " is open now, so nothing was posted. Press Post again."); return null; }
     const c = Object.assign({}, ctx);
     if ("b" in ctx) c.b = b && b.cid === ctx.cid ? b : null;

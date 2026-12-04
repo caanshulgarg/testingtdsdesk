@@ -1093,7 +1093,7 @@ function bankPostCarry(rows, into){
 // (next-fix-basics-2, the second review) the run is bound to the client, statement and bank data of the press
 // (PostRun, src/js/00-core.js): its checks, its sending and the marking and saving of each line are that client's to the
 // end, whatever is opened meanwhile
-function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b, what: "bank lines"}, postBankRun(ids)) : Promise.resolve(); }
+function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b, sid: b.cur, what: "bank lines"}, postBankRun(ids)) : Promise.resolve(); }
 function* postBankRun(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
   if (!st) return;

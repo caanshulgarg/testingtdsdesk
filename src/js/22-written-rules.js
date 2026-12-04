@@ -970,8 +970,9 @@ function bankExportProblems(rows){
   return (n ? [(n === 1 ? "1 entry is" : n + " entries are") + " marked Possible repeat — check: Keep it or It’s a repeat first"] : []).concat(probs);
 }
 // ids: only these lines (the ready ones a column filter shows, app/src/screens/Bank.jsx); none given: every ready line
-// (bound to the press's client and statement: PostRun, src/js/00-core.js)
-function exportBankXml(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b, what: "a Tally file"}, exportBankRun(ids)) : Promise.resolve(); }
+// (bound to the press's client and statement: PostRun.with, src/js/00-core.js; review 13, finding 8: never held by a
+// posting, as on staging: a file sends nothing to Tally)
+function exportBankXml(ids){ const b = B(); return b ? PostRun.with({cid: b.cid, b}, exportBankRun(ids)) : Promise.resolve(); }
 function* exportBankRun(ids){
   const b = B(), st = curStmt(), co = CO(b.cid);
   if (!st) return;

@@ -88,8 +88,18 @@ function bankNoCmp(a, n){
 function bankNoFits(a, n){ const c = bankNoCmp(a, n); return c === "yes" ? true : c == null ? null : false; }
 // (review 12) the rule's answer says the printed number is not this one as kept: a contradicting digit, or digits before it
 const bankNoNot = c => c === "no" || c === "prefix";
-// an account in words: its bank and last 4 ("Zeta Bank ··4455")
-function bankAccSay(a){ const t = bankKnow(a).tail; return (a && a.bank || "Bank") + " ··" + ((a && a.last4) || (t.length >= 4 ? t.slice(-4) : "") || "?"); }
+// an account in words: its bank and last 4 ("Zeta Bank ··4455"); (review 13, lows 1, 2, 9) ONE label for the words and the
+// options of the question: no last 4 known, the number as stored ("Zeta Bank 1122XXXXXX"), never "··?" nor its first
+// digits as its last; among: the accounts said with it, and when another of them would read the same, the number known
+// tells them apart ("Zeta Bank 001122334455")
+function bankAccNo(a){ const k = bankKnow(a), l4 = bankDigits(a && a.last4); const t = l4.length === 4 ? l4 : k.tail.length >= 4 ? k.tail.slice(-4) : "";
+  return t ? "··" + t : /\d/.test(k.p) ? String(a.acct).replace(/\s+/g, " ").trim() : ""; }
+function bankAccSay(a, among){
+  const nm = (a && a.bank) || "Bank", no = bankAccNo(a), say = nm + (no ? " " + no : " (no number saved)");
+  const twin = (among || []).some(o => o && o !== a && !(a && a.id && o.id === a.id) && ((o.bank || "Bank") === nm && bankAccNo(o) === no));
+  const k = bankKnow(a), whole = k.F || (/\d/.test(k.p) ? String(a.acct).replace(/\s+/g, " ").trim() : "");
+  return twin && whole && whole !== no ? nm + " " + whole : say;
+}
 // the statement's number in words: as printed; its last digits ("··4455") only for a plain number whose last 4 are not
 // vs4 (the last 4 it is said against)
 function bankNoSay(raw, vs4){ const n = bankStNo(raw), d = n.full || (n.pat ? "" : n.tail), p = String(raw || "").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -116,13 +126,18 @@ function bankStmtCheck(co, acc, raw, bank){
 function bankStmtDiffers(co, acc, stNo){ return bankStmtCheck(co, acc, stNo, ""); }
 // the words for "which account is it?" (why number), from what the rule found and nothing else
 function bankWhichSay(co, acc, raw, d){
-  const fits = (d && d.fits) || [], p = bankNoSay(raw), a4 = bankKnow(acc).tail.slice(-4) || "?", nm = (co && co.name) || "this client";
-  if (fits.length >= 2) return "This statement’s number (" + p + ") fits more than one of " + nm + "’s bank accounts: " + fits.map(bankAccSay).join(", ") + ".";
+  const fits = (d && d.fits) || [], p = bankNoSay(raw), a4 = bankKnow(acc).tail.slice(-4), nm = (co && co.name) || "this client";
+  const all = fits.concat([acc]), mine = bankAccNo(acc) || "no number saved", n = bankStNo(raw), k = bankKnow(acc);
+  if (fits.length >= 2) return "This statement’s number (" + p + ") fits more than one of " + nm + "’s bank accounts: " + fits.map(a => bankAccSay(a, all)).join(", ") + ".";
   // (review 12, low 1) its own account has no number to compare: said so, never "··?"
-  if (fits.length === 1 && d && d.cmp == null) return "This statement’s number (" + p + ") fits " + bankAccSay(fits[0]) + "; this bank account (" + ((acc && acc.bank) || "Bank") + ") has no number saved to compare.";
-  if (fits.length === 1) return "This statement’s number (" + p + ") fits " + bankAccSay(fits[0]) + ", not this bank account (" + bankAccSay(acc) + ").";
-  if (d && bankNoNot(d.cmp)) return bankStNo(raw).pat ? "The digits this statement shows of its account number (" + p + ") are not this bank account’s (··" + a4 + ")."
-    : "This statement’s account number (" + bankNoSay(raw, a4) + ") is not this bank account’s (··" + a4 + ").";
+  if (fits.length === 1 && d && d.cmp == null) return "This statement’s number (" + p + ") fits " + bankAccSay(fits[0], all) + "; this bank account (" + ((acc && acc.bank) || "Bank") + ") has no number saved to compare.";
+  if (fits.length === 1) return "This statement’s number (" + p + ") fits " + bankAccSay(fits[0], all) + ", not this bank account (" + bankAccSay(acc, all) + ").";
+  // (review 13, low 10) the account's whole number printed with other digits before it: said so
+  if (d && d.cmp === "prefix") return "This statement’s number (" + p + ") has extra digits before this bank account’s number (" + mine + ").";
+  // (review 13, low 4) a mask showing only first digits is said against the account's first digits, when they are known
+  const head = n.pat && n.head && !n.tail ? (k.F || k.head || "").slice(0, Math.max(n.head.length, 4)) : "";
+  if (d && bankNoNot(d.cmp)) return n.pat ? "The digits this statement shows of its account number (" + p + ") are not this bank account’s (" + (head ? "starts " + head + "…" : mine) + ")."
+    : "This statement’s account number (" + bankNoSay(raw, a4) + ") is not this bank account’s (" + mine + ").";
   return "This statement shows only a few digits of its account number (" + p + "), so FinCom cannot tell which account it is.";
 }
 // st (the statement, when there is one): its number and bank checked against the account unless a person said which
@@ -276,6 +291,7 @@ function postWaitSay(again){
   return false;
 }
 async function postWaitCancel(cp, again, starts){
+  const nm = c => (S.companies[c.cid] || {}).name || "this client";
   // (review 7, L1) the words of the cancel, never an object: a posting no longer waiting ({ok: false}: taken, finished, a
   // second click) said so; a refusal (only the firm's owner or staff may cancel) in the server's own words alone
   const said = e => String((e && typeof e === "object" ? (typeof e.message === "string" && e.message) || (typeof e.error === "string" && e.error) || "" : e) || "");
@@ -284,14 +300,18 @@ async function postWaitCancel(cp, again, starts){
   catch (e){ const m = said(e); toast(/only the firm|42501/i.test(m + " " + (e && e.code)) ? m : "It could not be cancelled (" + postCloudSay(m || "no answer came") + "): the Tally computer may have taken it. Open " + cp.company + " in Tally there and it finishes."); return; }
   // (review 10, low 3) a refused press is never dropped in silence
   const notSent = again && !again.going ? " So this Post was not sent: press Post again when it has ended." : "";
-  if (!r || r.ok === false){ toast("It has already started or finished." + notSent); return; }
+  // (review 13, low 6) it had already ended and nothing posts now: this press goes on, never "when it has ended"
+  if ((!r || r.ok === false) && (PostRun.busy() || !again || again.going || (starts != null && PostRun.starts !== starts))){ toast("It has already started or finished." + notSent); return; }
+  if (!r || r.ok === false){ again.going = true; toast("That posting had already finished, so nothing was cancelled. Now posting what you pressed Post for."); again(); return; }
   toast((r.warn && postCloudSay(r.warn)) || "Cancelled; nothing of it was sent to Tally.");
   if (again) again.going = true;      // (a second click of the same Cancel: this press goes on from the first)
   try { CloudJobs.load(true); } catch (e){}
   for (let i = 0; i < 40 && PostRun.busy(); i++) await new Promise(r => setTimeout(r, 500));
   // (review 7, L4) the press goes on only if no posting started since it was refused (a press made meanwhile is its own)
-  if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)) again();
+  // (review 13, low 5) a press for the same client goes on with words of its own: what it sends is said, never only the
+  // cancelled posting's "not posted"
+  if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)){ if (again.cid && again.cid === cp.cid) toast("Now posting again what you pressed Post for, for " + nm(cp) + "."); again(); }
   else if (PostRun.busy() && again) toast("That posting has not ended yet." + notSent);
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankKnow, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankKnow, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */

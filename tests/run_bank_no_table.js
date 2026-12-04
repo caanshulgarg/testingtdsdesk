@@ -282,6 +282,29 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
 // as every number with fewer than two digits FinCom can place
 { const r = dec([B], "Zeta Bank", [L("Zeta Bank", "")], "XXXXXXXXXXX5"); ok(r.k === "which:number", "(r12 low 4) one account, last 4 only, 'XXXXXXXXXXX5': asked, as before (" + r.k + ")"); }
 
+// (review 13, lows 1, 2, 9) ONE label for an account in the words and the options (bankAccSay): no last 4 known, the
+// number as stored, never '··?' nor its first digits as its last; two that would read the same told apart by the number
+{ const accs = [{acct: "1122334455", last4: "4455", bank: "Zeta Bank"}, {acct: "1122XXXXXX", last4: "", bank: "Zeta Bank"}], leds = [L("Zeta Bank", "1122334455"), L("Omega Two", "")];
+  const r = two(accs, 0, "1122XXXX", {a1: "Zeta Bank", a2: "Omega Two"}, leds);
+  ok(r.k === "which:number" && /fits more than one of .*: Zeta Bank ··4455, Zeta Bank 1122XXXXXX\./.test(r.words) && !/··\?|··1122/.test(r.words), "(r13 low 1/9) a stored head mask with no last 4 said as stored, never '··?' (" + r.words + ")");
+  ok(X.bankAccSay(accs[1], accs) === "Zeta Bank 1122XXXXXX" && X.bankAccSay(accs[0], accs) === "Zeta Bank ··4455", "(r13 low 9) the label the options use is the same (" + X.bankAccSay(accs[1], accs) + ")");
+  const m = dec([{acct: "0011XXXXXX", last4: ""}], "Zeta Bank", [L("Zeta Bank", "")], "9911XXXXXX");
+  ok(m.k === "which:number" && !/··\?/.test(m.words) && /\(starts 0011…\)/.test(m.words), "(r13 low 1) not this account: its first digits said, never '(··?)' (" + m.words + ")");
+  const n = dec([{acct: "", last4: ""}], "Zeta Bank", [L("Zeta Bank", "")], "XXXX9911"), n2 = X.bankAccSay({acct: "", last4: "", bank: "Zeta Bank"});
+  ok(!/··\?/.test(n.words) && n2 === "Zeta Bank (no number saved)", "(r13 low 1) an account with no number: never '··?' (" + n.words + " | " + n2 + ")"); }
+{ const accs = [{acct: "", last4: "4455", bank: "Zeta Bank"}, {acct: "001122334455", last4: "4455", bank: "Zeta Bank"}, {acct: "XXXXXX994455", last4: "4455", bank: "Zeta Bank"}];
+  const labels = accs.map(a => X.bankAccSay(a, accs));
+  ok(new Set(labels).size === 3 && labels[1] === "Zeta Bank 001122334455" && labels[2] === "Zeta Bank XXXXXX994455", "(r13 low 2) three accounts of one bank with the same last 4: three different labels (" + labels.join(" | ") + ")");
+  const r = two(accs.slice(0, 2), 0, "4X55", {a1: "Zeta Bank", a2: "Omega Two"}, OL);
+  ok(r.k === "which:number" && /Zeta Bank ··4455, Zeta Bank 001122334455/.test(r.words), "(r13 low 2) in the words too (" + r.words + ")");
+  ok(X.bankAccSay(accs[1], [accs[1], {acct: "", last4: "9955", bank: "Zeta Bank"}]) === "Zeta Bank ··4455", "(r13 low 2) no twin: the short label, as before"); }
+// (review 13, low 10) the account's whole number printed with digits before it: said so, never 'is not this account's'
+{ const r = dec([A], "Zeta Bank", ZL, "1234 0011 2233 4455");
+  ok(r.k === "which:number" && /has extra digits before this bank account’s number \(··4455\)/.test(r.words) && !/is not this bank account/.test(r.words), "(r13 low 10) a branch prefix said as extra digits before (" + r.words + ")"); }
+// (review 13, low 4) a mask of first digits only, against an account stored without its zeros: said against its first digits
+{ const r = dec([D], "Zeta Bank", ZL, "0011XXXX");
+  ok(r.k === "which:number" && /\(0011XXXX\) are not this bank account’s \(starts 1122…\)/.test(r.words), "(r13 low 4) first digits said against first digits (" + r.words + ")"); }
+
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");

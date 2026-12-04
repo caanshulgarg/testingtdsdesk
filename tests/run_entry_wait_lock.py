@@ -9,6 +9,9 @@ posted, said as a changed entry (section 5).
 (review 12, finding 3) a row's own Post and a sales invoice's Try again refused while A's posting waits, then client A
 opened (and B again, the line moved back to review / the invoice put right): Cancel that posting never posts what was
 captured at the press; it goes on only with what is open now for the same client, else says so (sections 6-9).
+(review 13) ... and on the same statement: another statement of the same client opened meanwhile is never posted (section
+10); Create Tally file is never held by another client's waiting posting, as on staging (section 11); a step that breaks
+off is said once in plain words (section 12).
 Run: cd tests && PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers TDSDESK_SITE=../app/dist-test python3 run_entry_wait_lock.py
 (ENTRYLOCK_PORT=<port> when the default is taken)"""
 import os, json, threading, functools, http.server
@@ -239,6 +242,41 @@ with sync_playwright() as p:
     g.evaluate("() => { window.__acts = window.__keep; }"); ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed on client A")
     g.wait_for_timeout(10000); r2 = g.evaluate(ST3)
     ok(r2["bpost"] == 0 and any("Post was pressed for ZZ Bee Traders, but ZZ Ay Traders is open now, so nothing was posted. Press Post again." in t for t in r2["toasts"]), "nothing of B sent, said for B (%s)" % r2)
+    b3.close()
+    # (review 13, finding 7) the statement is kept as a plain value at the press: a refused press of B's statement s1 never
+    # goes on on another statement of B opened meanwhile (openStatement changes the open bank's cur in place)
+    S2 = r"""async (same) => { const b = S.bank, mk = (i) => ({id: (same ? "s1-" : "s2-") + i, fp: "fp-oct-" + i, date: "2026-10-0" + (2 + i), debit: 0, credit: 700 + i, narr: "NEFT CR OCT " + i, dec: {name: "OCT " + i, mode: "NEFT"}, ledger: "B Receipts", state: "ready", balOk: true, userSet: true});
+      b.stmts.push({id: "s2", acctId: "b1", bank: "Omega Bank", acct: "998877665544", from: "2026-10-01", to: "2026-10-31", n: 2});
+      await BankDB.set("stmt:" + b.cid + ":s2", [mk(0), mk(1)]); saveBank({rows: true, stmts: true}); render(); }"""
+    OTHER = "Post was pressed for ZZ Bee Traders, but something else is open now, so nothing was posted. Press Post again."
+    for nm, start, same in [("the row's own Post", "() => { window.__acts = null; bankRowAct('post', 's1-0'); }", False), ("the row's own Post, the other statement holding a line of the same id", "() => { window.__acts = null; bankRowAct('post', 's1-0'); }", True), ("Post with no lines named (the bankPost act)", PRESSB, False)]:
+        print("10. review 13, finding 7: %s refused; B's other statement opened; Cancel that posting" % nm)
+        b3, g = a_waits("st" + str(len(nm)) + str(same))
+        g.evaluate(S2, same); g.wait_for_timeout(600)
+        g.evaluate(start); g.wait_for_timeout(1200)
+        g.evaluate("() => { window.__keep = window.__acts; }")
+        g.evaluate("async () => { await openStatement('s2'); render(); }"); g.wait_for_timeout(1200)
+        g.evaluate("() => { window.__acts = window.__keep; }"); ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed")
+        g.wait_for_timeout(10000); r2 = g.evaluate(ST3)
+        ok(r2["enqB"] == [] and r2["jobsA"] == ["cancelled"] and any(OTHER in t for t in r2["toasts"]) and all(x.endswith(":ready") for x in r2["rows"]) and not r2["busy"], "nothing of either statement sent; 'Post was pressed for ZZ Bee Traders, but something else is open now…' (%s)" % r2)
+        b3.close()
+    print("11. review 13, finding 8: Create Tally file on client B while A's posting waits: made at once, as on staging (a file sends nothing to Tally)")
+    b3, g = a_waits("file")
+    g.evaluate("() => { window.__file = null; window.__toasts = []; window.saveFile = async (n, blob) => { window.__file = {n, text: await blob.text()}; return true; }; window.__xr = 'pending'; Promise.resolve(exportBankXml(['s1-0', 's1-1'])).then(x => { window.__xr = JSON.stringify(x === undefined ? null : x); }, e => { window.__xr = 'threw ' + (e && e.message || e); }); }")
+    g.wait_for_timeout(2500)
+    r = g.evaluate("() => ({xr: window.__xr, file: window.__file ? (window.__file.text.match(/<VOUCHER /g) || []).length : null, rows: window.__bB.rows.map(r => r.id + ':' + r.state), toasts: window.__toasts.slice(-3), jobsA: Object.values(window.__rows).filter(r => r.client_id === window.__cid).map(r => r.status), busy: PostRun.busy(), enqB: window.__enq.filter(e => e.client === window.__cB).length})")
+    ok(r["xr"] == "null" and r["file"] == 2 and r["rows"] == ["s1-0:sent", "s1-1:sent"] and not any("Cancel that posting" in t for t in r["toasts"]) and r["enqB"] == 0, "B's 2 lines in the file and marked so, no hold, nothing sent to Tally (%s)" % r)
+    ok(r["jobsA"] == ["waiting"] and r["busy"], "A's posting still waits, untouched (%s)" % r)
+    b3.close()
+    print("12. review 13, low 6: a step of a posting that breaks off says so in plain words and leaves nothing busy")
+    b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768}); g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+    g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+    g.evaluate(STUBS); g.evaluate(SETUP, ["bank", "ZZ Ay Traders", "exc"]); g.wait_for_timeout(400)
+    g.evaluate("() => { window.bankGoneAsk = () => { throw new Error('boom in a step'); }; window.__toasts = []; window.__done = false; Promise.resolve(postBankToTally()).then(() => { window.__done = 'ended'; }, (e) => { window.__done = 'threw'; }); }")
+    g.wait_for_timeout(4000)
+    r = g.evaluate("() => ({done: window.__done, busy: PostRun.busy(), bbusy: window.__bA.busy || '', enq: window.__enq.length, toasts: window.__toasts.slice(-3), rows: window.__bA.rows.map(r => r.state)})")
+    ok(r["done"] and not r["busy"] and not r["bbusy"] and r["enq"] == 0 and sum("Posting stopped" in t and "Press Post again" in t for t in r["toasts"]) == 1 and r["rows"] == ["ready"] * 3, "said once ('Posting stopped… Press Post again'), nothing sent, the lines Ready, nothing busy (%s)" % r)
     b3.close()
 srv.shutdown()
 if errors: print("page errors:", errors[:5])

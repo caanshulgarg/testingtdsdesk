@@ -428,7 +428,7 @@ function postSalesToTally(cid){
   // (the second review) bound to this client's sales list, bank data and ledger list to the end (PostRun, src/js/00-core.js)
   return PostRun.run({cid: s.cid, sales: s, b: S.bank && S.bank.cid === s.cid ? S.bank : null, what: "sales invoices"}, postSalesRun()).catch(salesPostFailed);
 }
-function salesPostFailed(e){ const s = SL(); if (s) s.busy = ""; toast("Posting failed: " + plainMsg((e && (e.message || e.code)) || String(e || "unknown error"))); render(); }
+function salesPostFailed(e){ const s = SL(); if (s) s.busy = ""; if (e && e.said){ render(); return; } toast("Posting failed: " + plainMsg((e && (e.message || e.code)) || String(e || "unknown error"))); render(); }
 function* postSalesRun(){
   const s = SL(), co = CO(s.cid);
   if (!(yield* needPart("invoice", () => typeof salesAnswer === "function", t => { s.busy = t; render(); }))) return;
