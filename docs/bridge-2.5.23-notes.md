@@ -95,6 +95,25 @@ None of these asks Tally for anything more; the bridge's own 24-hour hold protec
 - Bridge (the second review's finding 2, fixed): a posted day the bridge is **not** holding is kept while the person
   types whenever its mark is not spent; the 10-minute gap applies only where a hold or the brake is being passed.
 
+## On staging (04-Dec-2026)
+
+The owner's approvals of 04-Dec-2026 ("Do it all": apply cloud fix, release Bridge 2.5.23).
+
+- **Migration 227** run on staging 04-Dec-2026 about 01:52 UTC. File md5 `0657c5749a0ed7e6502e37eca23fd819`, checked on the
+  text stored in `fincom_migration_text` (file `227-0657c574`) before running. Before: `tally_gap_front(p_book, p_max, p_idle)`
+  5c1e687c..., `tally_autoday_pickup` 93ce06d5..., `tally_period_day_stop` ba525d40... (the guard's own), no `posted_try_at`.
+  Read back after: 3fd525b6dc19ff0b116d490cb073a564, 36fccaf347f8df711c36707d46b8d71a, 9f6e138e9a3caa1cad4dc97b1b6f96a5; each
+  SECURITY DEFINER, search_path public, pg_temp, execute for service_role only; `tally_check_days.posted_try_at`
+  timestamptz, nullable.
+- **tally-ingest version 109** (verify_jwt off), 04-Dec-2026 about 01:57 UTC: the files of `server/tally-cloud` and
+  `server/_shared` at 15f80485b uploaded as they are (entry `tally-cloud/index.ts`). The repository is private since
+  04-Dec-2026, so the earlier one-line import from raw.githubusercontent.com no longer works. A call without a key
+  answered its own 401. Rollback: version 108 (pinned to db522fbe4).
+- Not seen with a live bridge at the time: no bridge had been heard since 00:13 UTC.
+- The independent review of 2.5.23 (docs/reviews/bridge-2.5.23-code-review.md, C1): a fresh posted mark passes the
+  company's hour brake for its day (at most one pass of a day's hold per 10 minutes). Told to the owner at release; a cap
+  per company is proposed for 2.5.24.
+
 ## Order
 
 Cloud first (227, then tally-ingest), then this bridge. With the cloud before the bridge, an older bridge refuses the
