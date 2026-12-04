@@ -57,15 +57,13 @@ export function removePc(d, ctx) {
 
 // Help & support's map: each computer's label with its real names (the one place they are shown), its logins with their
 // numbers, a removed key marked so: [{id, word, n, pcs, users: [{login, as}], removed, note}], one row a label (as the
-// tables and the filters say it: a key proven here is "This computer", the other keys of its computer's name keep their
-// number, with a note that they may be this computer under another Windows login)
+// tables and the filters say it: one machine one label, its keys proven here or not)
 export function pcMap(ctx) {
   const c = ctx || pcCtx(), P = typeof PcName === "object" ? PcName : null, m = core();
   if (!P || !m) return [];
   const by = new Map();
   P.all().forEach((d) => { const g = m.pc.get(d.id); if (!g) return; const u = m.unit(d.id), i = d.info || {}, bt = i.beat || {}, br = Object.values(i.bridges || {}), parts = String(d.name || "").split(" · ");
-    const x = by.get(u) || { id: d.id, ids: [], word: pcWord(d.id, c), n: g.n, here: m.H.has(d.id), pcs: [], users: [], removed: true,
-      note: !m.H.has(d.id) && g.keys.some((k) => m.H.has(k)) ? "The same computer name as this computer: it may be this computer, under another Windows login." : "" };
+    const x = by.get(u) || { id: d.id, ids: [], word: pcWord(d.id, c), n: g.n, here: m.H.has(d.id), pcs: [], users: [], removed: true, note: "" };
     x.ids.push(d.id); if (!d.revoked) { x.removed = false; x.id = d.id; }
     [i.computer, bt.computer].concat(br.map((b) => b && b.computer), parts.length > 1 ? [parts[0]] : []).forEach((h) => { h = String(h || "").trim(); if (h && !x.pcs.includes(h)) x.pcs.push(h); });
     P.users(d).forEach((u) => { if (!x.users.some((y) => y.login.toLowerCase() === u.toLowerCase())) x.users.push({ login: u, as: P.login(d.id, u), id: d.id }); });
@@ -106,16 +104,22 @@ export function pcWho(btn) {
   try { close.focus(); } catch (e) { /* no focus */ }
   setTimeout(() => document.addEventListener("click", off), 0);
 }
-// Help & support for a member of staff: their own computer key and their own login only (the owner: every one, as written).
-// A key is theirs when this browser's bridge is on it or it carries their login; other keys are said by their label, other
-// logins "another login", the bridge's log lines without names (PcName.scrub)
+// Help & support for a member of staff: labels (the owner: the names, as written). A computer by its label ("This
+// computer", "Computer 2"), another login of this computer by its number ("Windows login 2"), their own login (without
+// the computer's name),
+// the bridge's log lines as any bridge's words (PcName.scrub)
 const myLogin = () => { try { return (globalThis.FCOwn && (FCOwn.bridge() || {}).user) || (typeof Bridge === "object" && Bridge.st && Bridge.st.user) || ""; } catch (e) { return ""; } };
 const sh = (u) => String(u || "").split("\\").pop().split("@")[0].trim().toLowerCase();
 export function isMine(d) {
   if (!d) return false; const c = pcCtx(), me = sh(myLogin());
   return d.id === c.here || d.id === c.own || (!!me && typeof PcName === "object" && PcName.users(d).some((u) => sh(u) === me));
 }
-export const supportPc = (d, name) => (isOwner() || isMine(d) ? name : d ? pcWord(d.id) : "A computer");
-export const supportUser = (u, mine) => (isOwner() || mine ? u : "another login");
+export const supportPc = (d, name) => (isOwner() ? name : d ? pcWord(d.id) : "A computer");
+export function supportUser(u, mine) {
+  if (isOwner()) return u;
+  if (mine) return sh(u) || u;
+  const c = pcCtx(), id = c.here || c.own, w = id && typeof PcName === "object" ? PcName.login(id, u) : "";
+  return w && w !== "your login" ? w : "another login";
+}
 export const supportLog = (t) => (isOwner() ? t : scrubAll(t));
 if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, pcWho, heardWords, isMine, supportPc, supportUser, supportLog };

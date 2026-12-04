@@ -85,7 +85,8 @@ export function pcTell(d) {
   const w = d.device ? pcWho(d.device) : "a computer", t = PC_TELL[d.code], cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   if (t) return cap(t.replace("#", w));
   const c = String(d.computer || "").trim(), esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const o = c.length > 1 ? String(d.words).replace(new RegExp(esc(c), "gi"), w) : String(d.words);
+  // (the line's own computer field, exactly and whole: never inside a longer word)
+  const o = c.length > 1 ? String(d.words).replace(new RegExp("(?<![\\p{L}\\p{N}_.\\\\-])" + esc(c) + "(?![\\p{L}\\p{N}_\\\\-])(?![.][\\p{L}\\p{N}])", "giu"), w) : String(d.words);
   return typeof pcScrub === "function" ? pcScrub(o) : o;
 }
 export function device(id) { const v = view(); return (v && id && v.computers.find((d) => d && d.device === id)) || null; }

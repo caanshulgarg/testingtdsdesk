@@ -204,7 +204,7 @@ R4_TPL = ["Your TallyPrime's port 9000 is used by {u}'s Tally: set your own port
   "Tally\u2019s port 9000 is used by {u}\u2019s Tally", "Could not be brought in (error): open C:\\Users\\{u}\\TallyPrime\\data: access denied",
   "Could not be brought in (error): open \\\\{h}\\TallyData\\x.900", "Could not be brought in (error): C:\\ProgramData\\FinCom\\state\\{u}\\keys missing",
   "Could not be brought in (error): {h}\\{u} has no rights", "Could not be brought in (error): {h}\\{u}.", "Recorder: FinComRec-{u}.log is named for {u} but another Windows user owns it: not read",
-  "Recorder: FinComRec-{u}.log: lines of another Windows user ({u}) are not read by this bridge", "Refused a request from a program of another Windows user (/post): {u}",
+  "Recorder: TEST TRADERS: lines of another Windows user ({u}) are not read by this bridge", "Refused a request from a program of another Windows user (/post): {u}",
   "FinCom Bridge 2.5.22 (Go) started on 127.0.0.1:9005: main; working for {u}, Windows session 2; runs just for this user"]
 R4_LOGINS = ["Rohit Sharma", "rohit.sharma", "ROHIT-S", "r_sharma", "\u0930\u094b\u0939\u093f\u0924"]
 def round4(p):
@@ -266,8 +266,9 @@ def round4(p):
     ok(ex == "Could not be brought in (error): another login has no rights.", "a full login with a space, the sentence's stop kept: %s" % ex)
     ex = E("(t) => pcScrub(t)", "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by Rohit Sharma's Tally.")
     ok(ex.endswith("taken by another login's Tally."), "the bridge's port sentence: the whole holder, its apostrophe kept: %s" % ex)
+    # (server.go:224's tail is ownuser.go's words, said in fixed words: the table, fix round 3)
     ex = E("(t) => pcScrub(t)", "Refused a request from a program of another Windows user (/post): Rohit Sharma")
-    ok(ex == "Refused a request from a program of another Windows user (/post): another login", "server.go's refusal: the path kept, the login gone (%s)" % ex)
+    ok(ex == "Refused a request from a program of another Windows user (/post)", "server.go's refusal: the path kept, the login gone (%s)" % ex)
     ex = E("(t) => pcScrub(t)", "port 9000 is already taken by ROHIT-S\u2019S TALLY.")
     ok(ex == "port 9000 is already taken by another login\u2019s TALLY.", "the port sentence in capitals (%s)" % ex)
     ex = E("(t) => pcScrub(t)", "Paid QX-PC1\\qxme for the bill")
@@ -288,7 +289,8 @@ def round4(p):
         d.info.bridges = {'go-c1': Object.assign({}, Object.values(d.info.bridges)[0], {computer: 'QX-PC1', user: 'QX-PC1\\\\qxdelta'})}; d.main_bridge = 'go-c1'; d.created_at = '2026-11-01T00:00:00Z';
         window.__devs = window.__devs.concat([d]); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; PcName.memo = {k: null}; }""")
     lb = E("() => window.__devs.map(d => tallyPcLabel(d))")
-    ok(lb[0] == "this computer" and lb[-1] != "this computer", "the key this browser is paired with is 'this computer'; a key of the same name not proven here is not (%s / %s)" % (lb[0], lb[-1]))
+    # (fix round 3: one physical computer one label: a key of this computer's name is this computer's, never 'Computer N' beside it)
+    ok(lb[0] == "this computer" and lb[-1] == "this computer", "the key this browser is paired with is 'this computer'; a key of the same computer is too (%s / %s)" % (lb[0], lb[-1]))
     # (6) a number never moves: a computer renamed in Windows keeps its keys together on its number; a key before its first beat takes no number
     L0 = E("() => { PcName.memo = {k: null}; return window.__devs.map(d => tallyPcLabel(d)); }")
     E("() => { const d = window.__devs[7]; d.info.computer = 'FRONTDESK'; d.info.beat.computer = 'FRONTDESK'; Object.values(d.info.bridges).forEach(b => b.computer = 'FRONTDESK'); window.__devs = window.__devs.slice(); TCloud.pane.devices = window.__devs; TLight.st.all = window.__devs; TLight.st.devs = window.__devs; }")
@@ -389,9 +391,11 @@ def round5(p):
     E("""async (id) => { PcName.memo = {k: null}; const P = await loadPcs(); window.__P = P; }""", D[0])
     mp = E("() => __P.pcMap().map(x => x.word + ' = ' + x.pcs[0] + ' [' + x.users.map(u => u.as).join(', ') + ']' + (x.note ? ' *' : ''))")
     who = E("""(ids) => ids.map((id) => { const b = document.createElement('button'); b.setAttribute('data-pc-label', id); document.body.appendChild(b); __P.pcWho(b); const x = document.getElementById('pcWho'); const t = x ? x.innerText.replace(/\\s+/g, ' ') : ''; if (x) x.remove(); b.remove(); return [tallyPcLabel({id}), t]; })""", D[:2])
-    ok(any(x.startswith("This computer = ACCOUNTS") for x in mp) and any(x.startswith("Computer 1 = ACCOUNTS") and x.endswith("*") for x in mp)
-       and who[0][0] == "this computer" and who[0][1].startswith("This computer is ACCOUNTS") and who[1][1].startswith(who[1][0] + " is ACCOUNTS") and "may be this computer" in who[1][1],
-       "one server, this browser's key and another login's: the map has a row for each label, the box says the clicked label (%s | %s)" % (mp, who))
+    # (fix round 3: one machine one label: the other login's key on this server is "this computer" too, one row, one box)
+    acc = [x for x in mp if x.split(" = ")[1].startswith("ACCOUNTS")]
+    ok(len(acc) == 1 and acc[0].startswith("This computer = ACCOUNTS") and "Windows login" in acc[0] and "your login" in acc[0] and not acc[0].endswith("*")
+       and who[0][0] == "this computer" and who[1][0] == "this computer" and who[0][1].startswith("This computer is ACCOUNTS") and who[1][1] == who[0][1],
+       "one server, this browser's key and another login's: one label, one row in the map, the same box (%s | %s)" % (mp, who))
     br.close()
 
 def main():
@@ -654,7 +658,8 @@ def main():
         out = E("(ts) => ts.map((t) => pcScrub(t))", T_SCRUB)
         bad = [(a, b) for a, b in zip(T_SCRUB, out) if re.search(NAME_RE, b, re.I) or re.search(NAME_RE2, b)]
         ok(not bad, "%d bridge and cloud sentences through the scrub: no other login, no computer's name%s" % (len(T_SCRUB), "" if not bad else ": " + json.dumps(bad)[:700]))
-        ok("your own TallyPrime (qxalpha)" in out[4] and "your login" in out[-1], "this person's own login stays theirs (%s | %s)" % (out[4][-80:], out[-1]))
+        # (fix round 3: anyport.go's "(<this bridge's own login>)" is left out by the table: it says "your own TallyPrime")
+        ok("FinCom Bridge uses only your own TallyPrime: open TallyPrime in your own login" in out[4] and "your login" in out[-1], "this person's own login stays theirs (%s | %s)" % (out[4][-80:], out[-1]))
         print("    e.g. " + " | ".join(out[:3]))
         # migration 221's computer lines (tally_tell_device), made again from the code with the label; a code not known: its computer field
         rows = [[dD["id"], "ACCOUNTS", c, w.replace("#", "ACCOUNTS")] for c, w in [("bridge_off", "Start FinCom Bridge on #."), ("old_bridge", "Update FinCom Bridge on #."), ("tally_closed", "Open Tally on #."),
@@ -780,6 +785,12 @@ def main():
                     E("() => { const b = document.querySelector('[data-act=bridgeLog]'); if (b) b.click(); }"); settle(1200)
                     sup5 = [x for x in E(SCAN5, "qxbeta|qxgamma|Rohit|qxpc2|go-2\\)|go-3\\)") if x.startswith("SUPPORT")]
                     ok(not sup5, "staff, %s: Help & support shows only their own computer and login (Connection history, Check my Tally, the bridge log)%s" % (look, "" if not sup5 else ": " + json.dumps(sup5)[:500]))
+                    # (fix round 3: inside the fold staff see labels, the owner names: the history's computers by label, the
+                    # other logins of Check my Tally by their numbers)
+                    hs = E("() => [...document.querySelectorAll('[data-pane=tally-history] td')].map(e => e.textContent)")
+                    dg = E("() => { const t = [...document.querySelectorAll('table')].find(x => /^TallyPrime of/.test((x.querySelector('th') || {}).textContent || '')); return t ? [...t.querySelectorAll('tbody tr td:first-child')].map(e => e.textContent) : []; }")
+                    ok(not [x for x in hs if re.search("qx-?pc|qxdom|qxalpha", x, re.I)] and len(dg) == 3 and "qxalpha" in dg[0] and all(re.match("(Windows login \\d+|another login)$", x) for x in dg[1:]),
+                       "staff, %s: the history says computers by their labels, Check my Tally another login by its label (%s | %s)" % (look, sorted(set(hs))[:8], dg))
                     E("() => { S.tallyMore = {}; render(); }"); settle(400)
         E("() => { S.account.me.role = 'owner'; FCNewLook.set(true); render(); }"); settle(600)
         # (11) the refused bridge: the bell's headline says what its details say

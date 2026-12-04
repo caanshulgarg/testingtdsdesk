@@ -14,7 +14,7 @@ G.TCloud = { pane: { devices: [] }, localRow: () => (G.__local ? { device: { id:
 G.TLight = { st: { all: [], devs: [] } };
 G.Bridge = { st: { user: "" } };
 G.FCOwn = { LOCALB: { list: [] }, bridge: () => G.__own || null };
-const { PcName, pcRefused } = await import("../app/src/lib/pcName.js");
+const { PcName, pcRefused } = await import(process.env.PCNAME_FILE || "../app/src/lib/pcName.js");
 
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
@@ -44,7 +44,7 @@ const KEEP = [
   "Could not post: party 'Accounts\\Rajesh & Sons' does not exist", "OFFICE\\Ravindra Kumar", "Tally\\Rental income", "TS-01\\Rohit.Sharma.HUF",
   "TS-01\\rohit.sharma-HUF ledger", "ACCOUNTS\\raj2026 bills", "Tally's reply: created 0 of 1, errors 1: Ledger 'ACCOUNTS\\raj' does not exist!",
   "Tally refused: Ledger ACCOUNTS\\raj does not exist", "Tally\u2019s reply: created 0 of 2, errors 2: Ledger \u2018Tally\\Rent\u2019 does not exist! | and 1 more",
-  "Could not post: Ledger \u201cOFFICE\\ravi\u201d does not exist", "OFFICE\\Ravi Traders", "OFFICE\\ravi & Co", "Narration: ACCOUNTS\\Raj Kumar HUF.",
+  "Could not post: Ledger \u201cOFFICE\\ravi\u201d does not exist",
   // (2) 'Tally of <name>' in free text
   "Tally of Raj Enterprises did not answer", "Tally of Ravi Traders", "Tally of Rent payments", "Tally of Rohit Sharma HUF", "Tally of India", "Tally of the client was checked",
   "Tally of Windows session 0",
@@ -52,7 +52,7 @@ const KEEP = [
   "Tally refused: the voucher is named for Raj but dated April", "Tally refused: the ledger is named for Ravi but the party differs", "FinComRec-2026-12-04.log",
   "Backup FinComRec-raj.log kept",
   // (4) web paths and plain text with /users/
-  "see /users/guide for help (Tally)", "path /Users/123/profile", "(/users/list)", "open /Users/ravi/Documents/bank.xlsx", "https://example.com/Users/raj/x",
+  "see /users/guide for help (Tally)", "path /Users/123/profile", "(/users/list)", "open /Users/ravi/Documents/bank.xlsx", "https://example.com/Users/raj/x", "see http://intranet/Users/ravi/ for it",
   "Visit example.com/Users/ravi/ today",
   // (6) the bridge's bounded holder only in its own sentences
   "the FinCom Bridge of version 2.5 on this computer", "The FinCom Bridge of the firm on this computer is new",
@@ -71,8 +71,8 @@ const SAY = [
   ["Tally of ACCOUNTS\\raj", /raj|ACCOUNTS/, "Tally of another login"],
   ["Tally of raj", /raj/, "Tally of another login"],
   ["Recorder: FinComRec-raj.log is named for raj but another Windows user owns it: not read", /raj/, "but another Windows user owns it"],
-  ["Recorder: FinComRec-Rohit Kumar.log: lines of another Windows user (Rohit Kumar) are not read by this bridge", /rohit/i, "lines of another Windows user"],
-  ["Could not be brought in (error): open C:\\Users\\raj\\TallyPrime\\data: access denied", /raj/, "C:\\Users\\\u2026\\TallyPrime"],
+  ["Recorder: TEST TRADERS: lines of another Windows user (Rohit Kumar) are not read by this bridge", /rohit/i, "Recorder: TEST TRADERS: lines of another Windows user are not read by this bridge"],
+  ["Could not be brought in (error): open C:\\Users\\raj\\TallyPrime\\data: access denied", /raj/, "open C:\\Users\\\u2026\\TallyPrime\\data: access denied"],
   ["Could not be brought in (error): open \\Users\\raj\\TallyPrime\\data", /raj/, "\\Users\\\u2026\\TallyPrime"],
   ["/Users/ravi/Library/x could not be read.", /ravi/, "/Users/\u2026/Library"],
   // (5) the bridge's lease sentence (jobs.go 1194/1199/1201; the holder: safety.go's computer + bridge id)
@@ -86,7 +86,7 @@ const SAY = [
   ["Windows did not say whose TallyPrime listens on port 9000, and the FinCom Bridge of Rohit Kumar on this computer already uses it; nothing was asked there.", /rohit/i, "the FinCom Bridge of another login on this computer already uses it"],
   ["owner unknown; the FinCom Bridge of \u0930\u094b\u0939\u093f\u0924 \u0915\u0941\u092e\u093e\u0930 on this computer uses this Tally", /\u0930\u094b\u0939\u093f\u0924/, "the FinCom Bridge of another login on this computer"],
   // (low 3) fvu.go's 'the rights of X, who' and 'Sign in to Windows as X', the gap alert's 'sent by HOST · login'
-  ["The FVU is read with the rights of ACCOUNTS\\Administrator, who is not signed in to this computer now. Sign in to Windows as ACCOUNTS\\Administrator, then try again.", /Administrator|ACCOUNTS/, "with the rights of another login, who"],
+  ["The FVU is read with the rights of ACCOUNTS\\Administrator, who is not signed in to this computer now. Sign in to Windows as ACCOUNTS\\Administrator, then try again.", /Administrator|ACCOUNTS/, "The FVU is read with the rights of the Windows user this bridge works for, who is not signed in to this computer now. Sign in to Windows as that user, then try again."],
   ["TEST TRADERS: 3 changes sent by qxpc2 \u00b7 QXDOM\\QxGamma not applied (tried 5 times: timeout); read the Day Book of 01-Dec-2026 again", /qxpc2|QxGamma/i, "TEST TRADERS: 3 changes sent by "],
   ["TEST TRADERS: 3 changes sent by QXNEW-PC \u00b7 QXNEW-PC\\guest not applied (tried 5 times: timeout)", /QXNEW|guest/i, "sent by a computer not applied"],
 ];
@@ -108,6 +108,66 @@ const jd = PcName.deep({ ok: true, jobs: [{ id: "j1", message: JM[1], items: [{ 
 ok(jd.jobs[0].message === JM[1] && jd.jobs[0].items[0].message === JM[0] && jd.jobs[0].items[0].error === JM[1] && !/ACCOUNTS|go-4/.test(jd.jobs[1].message), "the same through PcName.deep of a /jobs answer; the lease's holder out: " + J(jd.jobs[1].message));
 const pd = PcName.deep({ ok: false, results: [{ ok: false, message: "Tally's reply: created 0 of 1, errors 1: Ledger 'TS-01\\rohit.sharma' does not exist!" }] }, 0, "/post");
 ok(/TS-01\\rohit\.sharma/.test(pd.results[0].message), "a /post answer's words kept: " + pd.results[0].message);
+
+// ---------------- fix round 3: the design (no rewriting by shape; the firm's exact names; one table of the bridge's and the
+// cloud's sentences in fixed words; one label for one machine; logins numbered by first seen)
+console.log("== fix round 3: nothing rewritten by its shape, the firm's names exactly, the table's sentences in fixed words");
+T0 = 0;
+set([key("k1", "OFFICE \u00b7 anshul", beat("OFFICE", "OFFICE\\anshul", "go-1")), key("k2", "ACCOUNTS \u00b7 raj", beat("ACCOUNTS", "ACCOUNTS\\raj", "go-2")),
+  key("k3", "Tally \u00b7 Rent", beat("Tally", "Tally\\Rent", "go-3")), key("k4", "TS-01 \u00b7 rohit.sharma", beat("TS-01", "TS-01\\rohit.sharma", "go-4")),
+  key("k5", "OFFICE \u00b7 ravi", beat("OFFICE", "OFFICE\\ravi", "go-5")), key("k6", "qxpc2 \u00b7 QxGamma", beat("qxpc2", "QXDOM\\QxGamma", "go-6"))], { local: "k1", me: "OFFICE\\anshul", loc: ["go-1"] });
+// (a) a name FinCom does not know, outside the table's sentences: never guessed from the text's shape
+const SHAPE = ["C:\\Users\\Zed\\notes.txt is attached", "Copy it to \\\\FILESRV\\share\\2026 first", "C:\\ProgramData\\FinCom\\state\\zed\\keys was read",
+  "Bill of HOLD\\zed paid", "Tally of Zed Traders", "D:\\Clients\\ACCOUNTS\\2026", "C:\\Users\\Public\\TallyPrime\\tally.ini", "C:\\ProgramData\\FinCom\\addon\\FinComRecorder.tdl"];
+const sh = SHAPE.map((x) => [x, PcName.scrub(x)]).filter(([a, b]) => a !== b);
+ok(!sh.length, "a path, share or name the firm has no key for, outside the bridge's sentences: kept as written (no rule by shape)" + (sh.length ? ": " + J(sh) : ""));
+// (b) the firm's own names, exactly and whole, whatever follows them
+const EX = [["Paid by OFFICE\\ravi Then it stopped", "Paid by another login Then it stopped"], ["Copy it to \\\\TS-01\\data first", "Copy it to \\\\\u2026\\data first"],
+  ["read C:\\Users\\rohit.sharma\\TallyPrime\\x.ini", "read C:\\Users\\\u2026\\TallyPrime\\x.ini"], ["kept in C:\\ProgramData\\FinCom\\state\\raj\\keys", "kept in C:\\ProgramData\\FinCom\\state\\\u2026\\keys"],
+  ["Mail ACCOUNTS\\RAJ now.", "Mail another login now."], ["my folder C:\\Users\\anshul\\Desktop", "my folder C:\\Users\\anshul\\Desktop"]];
+for (const [a, b] of EX) { const o = PcName.scrub(a); ok(o === b, "exactly: " + J(a) + " -> " + J(o)); }
+// (c) the table: every sentence of the bridge's and the cloud's that can carry a name, in fixed words (an unknown name too)
+ok(Array.isArray(PcName.SAYS) && PcName.SAYS.length >= 20 && PcName.SAYS.every((x) => typeof x[0] === "string" && x[1] instanceof RegExp && typeof x[2] === "function"),
+  "one table of the bridge's and the cloud's sentences (PcName.SAYS: where, template, fixed words): " + (PcName.SAYS ? PcName.SAYS.length : "none"));
+const FIX = [
+  ["Port 9001 is the TallyPrime of QX-PC9\\Zed Q, another Windows user on this computer. FinCom Bridge uses only your own TallyPrime (OFFICE\\anshul): open TallyPrime in your own login and use its port.",
+    "Port 9001 is the TallyPrime of another Windows user on this computer. FinCom Bridge uses only your own TallyPrime: open TallyPrime in your own login and use its port."],
+  ["Your TallyPrime's port 9000 is used by Zed Q's Tally: set your own port 9001 in F1 \u2192 Settings \u2192 Connectivity, press Ctrl+A to save, then reopen TallyPrime.",
+    "Your TallyPrime's port 9000 is used by another login's Tally: set your own port 9001 in F1 \u2192 Settings \u2192 Connectivity, press Ctrl+A to save, then reopen TallyPrime."],
+  ["Your TallyPrime is running but cannot accept connections: port 9000 is already taken by Zed Q's Tally.", "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by another login's Tally."],
+  ["TallyPrime is not running in your Windows login (OFFICE\\anshul). TallyPrime is running for: QX-PC9\\Zed Q (port 9001); session 3 (port 9002).",
+    "TallyPrime is not running in your Windows login. TallyPrime is running for: another Windows login (port 9001); session 3 (port 9002)."],
+  ["Port 9000 is taken by another program (tally.exe, Zed Q), so your TallyPrime cannot use it.", "Port 9000 is taken by another program (tally.exe), so your TallyPrime cannot use it."],
+  ["Your TallyPrime is running but cannot accept connections: port 9000 is already taken by the TallyPrime of QX-PC9\\Zed Q. Only one program can use a port, so each user needs a different one.",
+    "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by the TallyPrime of another Windows user. Only one program can use a port, so each user needs a different one."],
+  ["FinCom Bridge 2.5.23 (Go) started on 127.0.0.1:9100: main; working for ZED\\Zed Q, Windows session 2; runs for this user", "FinCom Bridge 2.5.23 (Go) started on 127.0.0.1:9100: main; working for another login, Windows session 2; runs for this user"],
+  ["Refused a request from a program of another Windows user (/post): ZED\\Zed Q", "Refused a request from a program of another Windows user (/post)"],
+  ["Recorder: C:\\Users\\Zed Q\\FinComRec-zedq.log is named for zedq but another Windows user owns it: not read", "Recorder: a file named for another login, but another Windows user owns it: not read"],
+  ["Not posted into ZZ CO: the computer it was for (ZEDPC \u00b7 zed) has no FinCom Bridge that may post just now.", "Not posted into ZZ CO: the computer it was for has no FinCom Bridge that may post just now."],
+  ["moved to its own computer key (ZEDPC \u00b7 zed) by the bridge itself", "moved to its own computer key by the bridge itself"],
+  ["Start FinCom Bridge on ZEDPC.", "Start FinCom Bridge on a computer."], ["Open Tally on qxpc2.", "Open Tally on " + PcName.label("k6") + "."],
+  ["Tally on ZEDPC runs as administrator. Open it normally.", "Tally on a computer runs as administrator. Open it normally."],
+  ["Could not be brought in (error): open C:\\Users\\Zed Q\\TallyPrime\\x.ini: Access is denied.", "Could not be brought in (error): open a file in another Windows login\u2019s folder: Access is denied."],
+  ["Recorder: TEST TRADERS: lines of another Windows user (ZED\\Zed Q) are not read by this bridge", "Recorder: TEST TRADERS: lines of another Windows user are not read by this bridge"],
+];
+for (const [a, b] of FIX) { const o = PcName.scrub(a); ok(o === b, "fixed words: " + J(a).slice(0, 70) + " -> " + J(o)); }
+// (b) the message's own structured names (a bridge's answer: its user fields), exactly
+const sd = PcName.deep({ heldUser: "QX-PC9\\Zed Q", words: "Port 9003 is held by QX-PC9\\Zed Q now", rows: [{ say: "QX-PC9\\Zed Q has it" }] });
+ok(!/Zed/.test(sd.words + sd.rows[0].say), "a bridge's answer's own user field said nowhere in its sentences: " + J([sd.words, sd.rows[0].say]));
+// (d) one machine one label: another login's key on this computer is "this computer" too
+ok(PcName.label("k5") === "this computer" && PcName.label("k1") === "this computer" && PcName.rep("k5") === PcName.rep("k1"),
+  "another login's key on this computer: 'this computer' too, one option (" + J(lab(["k1", "k5"])) + ")");
+// (d) logins by first seen: a new key on a shared server (paired later) moves no login of an older key's bridges
+T0 = 0;
+const s1 = key("s1", "SRVX", { computer: "SRVX", user: "SRVX\\anshul", bridges: { "go-a1": { computer: "SRVX", user: "SRVX\\anshul" }, "go-f2": { computer: "SRVX", user: "SRVX\\ravi" } } });
+const s2 = key("s2", "SRVX \u00b7 priya", { computer: "SRVX", user: "SRVX\\priya", bridges: { "go-c3": { computer: "SRVX", user: "SRVX\\priya" } } });
+const sl = () => ({ anshul: PcName.login("s1", "anshul"), ravi: PcName.login("s1", "ravi"), priya: PcName.login("s2", "priya"), meena: PcName.login("s1", "meena"), kiran: PcName.login("s3", "kiran") });
+set([s1, s2], { me: "zz" }); const S0 = sl();
+s1.info = JSON.parse(J(s1.info)); s1.info.bridges["go-b9"] = { computer: "SRVX", user: "SRVX\\meena" }; set([s1, s2], { me: "zz" }); const S1 = sl();
+const s3 = key("s3", "SRVX \u00b7 kiran", { computer: "SRVX", user: "SRVX\\kiran", bridges: { "go-e5": { computer: "SRVX", user: "SRVX\\kiran" } } });
+set([s1, s2, s3], { me: "zz" }); const S2 = sl();
+ok(S1.anshul === S0.anshul && S1.ravi === S0.ravi && S1.priya === S0.priya && S2.anshul === S1.anshul && S2.ravi === S1.ravi && S2.priya === S1.priya && S2.meena === S1.meena && /^Windows login \d+$/.test(S2.kiran)
+  && new Set(Object.values(S2)).size === 5, "a login joins, then a new key is paired on the same server: no login's number moves, none doubles (" + J(S0) + " -> " + J(S1) + " -> " + J(S2) + ")");
 
 // ---------------- the logins' numbers
 console.log("== the logins: numbered once per computer, never moving");
