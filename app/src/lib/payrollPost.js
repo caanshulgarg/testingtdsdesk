@@ -309,7 +309,8 @@ export function readVoucherXml(x) {
   return { type: one(/VCHTYPE="([^"]*)"/), payable: one(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/), category: one(/<CATEGORY>([^<]*)<\/CATEGORY>/), net: Number(one(/<ALLLEDGERENTRIES\.LIST>[\s\S]*?<AMOUNT>([^<]*)<\/AMOUNT>/)) || 0, employees };
 }
 const fpOf = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36) + ":" + s.length; };
-const rsx = (p) => "₹" + (Math.abs(p) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+// (review 6 low 10e) paise shown as two figures (₹19,999.50, never ₹19,999.5)
+const rsx = (p) => "₹" + (Math.abs(p) / 100).toLocaleString("en-IN", { minimumFractionDigits: Math.round(Math.abs(p)) % 100 ? 2 : 0, maximumFractionDigits: 2 });
 // (re-review 4) exactly what changed since the part went to Tally: the payable, the voucher type, an employee's pay heads
 // (a pay head picked again), cost category, amounts, or an employee no longer on the sheet
 export function partChanges(was, now, id) {
@@ -390,9 +391,12 @@ export async function readMonth(cid, ym, days, g = G) {
   } catch (x) { return null; }
 }
 // the same from the books and the payroll read here (no read time: never trusted to say a part is not in Tally)
-export function localMonth(ym, pay, b, cid) {
+// o.gone (review 6 #4, the Payroll page only): a part the books hold cancelled or optional is said ({found: false, deleted:
+// true}), as readMonth says it, so it never counts as in Tally
+export function localMonth(ym, pay, b, cid, o) {
   const re = tagRe(ym, cid), parts = {}, allocs = (pay && pay.allocs) || [];
-  ((b && b.vouchers) || []).forEach((v) => { const m = v && !v.cancel && !v.opt && String(v.narr || "").match(re); if (!m) return;
+  ((b && b.vouchers) || []).forEach((v) => { const m = v && String(v.narr || "").match(re); if (!m) return;
+    if (v.cancel || v.opt) { if (o && o.gone && !parts[m[1]]) parts[m[1]] = { found: false, deleted: true }; return; }
     parts[m[1]] = { found: true, no: String(v.no || ""), narr: String(v.narr || ""), employees: heads3(allocs.filter((a) => a && String(a.guid) === String(v.id)).map((a) => ({ centre: a.employee, ledger: a.head, amount: a.amt }))) }; });
   return { dayAt: {}, parts };
 }

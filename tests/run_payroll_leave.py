@@ -1,0 +1,161 @@
+"""python3 tests/run_payroll_leave.py - Payroll's salaries not saved, and the app's own leave question (next-fix-payroll-clear,
+review 6 #1/#2). The real books store, the real openBooks and saveBooks; made-up clients and employees only.
+The rule: the leave question's Save is offered, and saves, only into the open, fully opened books of the client the rows
+belong to; "saved" is said only once saveBooks has done it. In every other case (the books still opening, another client
+open) nothing is written anywhere: the rows stay kept for that client and month, and the question says so.
+  A. (#1) c1's store read slow (its books still opening), then left for c2: no Save offered, "Kept for <client>, <month>.
+     Open Payroll for <client> to save them.", "Leave, keep for later"; nothing written; c1 again: the rows there, Save
+     saves them, and a later save of c1 keeps them
+  B. (#2) a save of c1 still being written (slow write), then left for c2: no write over it (the newer change kept)
+  C. the same client, its books fully open (to another page of it): Save offered and saves, said after the save; this
+     client's books open from this browser's copy but still loading: nothing written, kept, said
+  D. a save that fails: kept for its client and month, never "saved"
+Run under flock /tmp/fincom-app.lock with the other screen tests. LEAVE_PORT (8743)."""
+import os, sys, json, subprocess, threading, functools, http.server, tempfile
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+HERE = os.path.dirname(os.path.abspath(__file__))
+from playwright.sync_api import sync_playwright
+SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
+PORT = int(os.environ.get("LEAVE_PORT") or 8743)
+fails, errors = [], []
+def ok(c, w):
+    print(("  ok   " if c else "  FAIL ") + w, flush=True)
+    if not c: fails.append(w)
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def end_headers(self): self.send_header("Cache-Control", "no-store"); super().end_headers()
+srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Q, directory=SITE)); srv.handle_error = lambda *a: None
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = "http://localhost:%d/" % PORT
+JS = """
+import { booksOf } from "../server/assistant-night/nightinput.js";
+import { gstRows } from "./daily2_books.mjs";
+const PL = { "Salary": "Indirect Expenses", "TDS on Salary 192": "Duties & Taxes", "Professional Tax Payable": "Duties & Taxes", "Salary Payable": "Provisions", "PF Payable": "Duties & Taxes", "ESI Payable": "Duties & Taxes" };
+process.stdout.write(JSON.stringify(booksOf(gstRows({ ym: "202610", filed: "", extraLedgers: PL }))));
+"""
+BOOKS = json.loads(subprocess.run(["node", "--input-type=module", "-e", JS], cwd=HERE, capture_output=True, text=True, check=True).stdout)
+SHEET = "\n".join([
+    "Emp Code,Employee Name,Days Paid,Basic,HRA,Gross Salary,PF (Employee),Prof Tax,TDS,Net Pay,Month",
+    "T01,Test Person One,31,20000,8000,28000,1800,200,1000,25000,Oct-2026",
+    "T02,Test Person Two,31,15000,6000,21000,1800,200,0,19000,Oct-2026",
+])
+tmp = tempfile.mkdtemp(prefix="payroll-leave-"); SF = os.path.join(tmp, "salary-oct.csv"); open(SF, "w").write(SHEET)
+NL_ON = "try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}"
+READY = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
+# two made-up clients, their books in this browser's store; the page opened on c1's Payroll by the real openBooks
+SEED = """async (books) => { S.firm.firmName = "Sample & Co";
+  const mk = (id, name) => { const co = newCompany({name}); co.id = id; co.stats = {}; S.companies[id] = co; S.data[id] = {parties: {}, entries: {}, loaded: true}; co.payrollMethod = {value: "journal", by: "Made-up Person", at: "2026-11-01T10:00:00Z"}; return co; };
+  mk("c1", "Sample Traders Pvt Ltd"); mk("c2", "Other Sample LLP");
+  S.account = {me: {role: "owner", name: "Made-up Person"}};
+  const b1 = JSON.parse(JSON.stringify(books)); b1.cid = "c1"; b1.salary = []; b1.meta = Object.assign({}, b1.meta, {note: "ORIGINAL"});
+  b1.vouchers = (b1.vouchers || []).concat([0, 1, 2, 3].map((i) => ({id: "a" + i, date: "2026100" + (i + 1), type: "Journal", no: "A" + i, narr: "Made-up entry " + i, ent: [{l: "Rent", a: -500 - i}, {l: "Cash", a: 500 + i}]})));
+  const b2 = JSON.parse(JSON.stringify(books)); b2.cid = "c2"; b2.salary = []; b2.vouchers = [];
+  await Books.save("c1", b1); await Books.save("c2", b2); Books.mem.clear();
+  window.loadRegisters = async () => {}; window.SheetAI = undefined; Cloud.on = () => false;
+  window.__toasts = []; const t = window.toast; window.toast = function(m) { window.__toasts.push(String(m)); return t.apply(this, arguments); };
+  S.books = null; S.coId = "c1"; await openBooks("c1");
+  S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return true; }"""
+STORED = """async (cid) => { const d = await Books.read(cid, 0); return d ? {n: (d.vouchers || []).length, note: (d.meta || {}).note || "", sal: (d.salary || []).map((r) => r.month + "/" + r.name)} : null; }"""
+MEMS = """(cid) => { const d = Books.mem.get(cid); return d ? {note: (d.meta || {}).note || "", sal: (d.salary || []).map((r) => r.month + "/" + r.name)} : null; }"""
+KEPT = "Kept for Sample Traders Pvt Ltd, Oct 2026. Open Payroll for Sample Traders Pvt Ltd to save them."
+def settle(pg, ms=400):
+    pg.wait_for_timeout(ms)
+    try: pg.wait_for_function("() => !document.querySelector('[data-loading-page], .react-loading')", timeout=6000)
+    except Exception: pass
+    pg.wait_for_timeout(150)
+def page(br):
+    ctx = br.new_context(viewport={"width": 1440, "height": 900}); ctx.add_init_script(NL_ON)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    pg.goto(URL); pg.wait_for_timeout(800); pg.evaluate(READY); pg.wait_for_timeout(300)
+    pg.evaluate(SEED, BOOKS); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg, 700)
+    return ctx, pg
+def upload(pg):
+    pg.set_input_files("[data-sheet-in]", SF); settle(pg, 600)
+    if pg.locator("[data-step=map] [data-save-rule]").count(): pg.click("[data-save-rule]"); settle(pg, 500)
+def route(pg, h, ms=900): pg.evaluate("(h) => Route.apply(h)", h); settle(pg, ms)
+def ask(pg): return pg.inner_text("[data-leave-ask]").replace("\n", " ") if pg.locator("[data-leave-ask]").count() else ""
+def press(pg, b):
+    if pg.locator("[data-leave-ask] [data-leave=%s]" % b).count(): pg.click("[data-leave-ask] [data-leave=%s]" % b); settle(pg, 700); return True
+    return False
+def toasts(pg): return pg.evaluate("() => window.__toasts.slice()")
+def saidSaved(ts): return [t for t in ts if " saved" in t and "not saved" not in t.lower()]
+SLOW_READ = """() => { const g = IDBStore.gets; window.__once = 1; IDBStore.gets = function(ks) { const p = g.apply(this, arguments); if (window.__once && String(ks[0]).endsWith(':c1')) { window.__once = 0; return p.then((v) => new Promise((ok) => setTimeout(() => ok(v), 2500))); } return p; }; Books.mem.clear(); }"""
+SLOW_WRITE = """() => { const r = Books.saveNow; Books.saveNow = function() { const self = this, a = arguments; return new Promise((ok) => setTimeout(ok, 2500)).then(() => r.apply(self, a)); }; }"""
+try:
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        print("== A. (#1) the books still opening, then another client: nothing saved, kept and said")
+        ctx, pg = page(br); upload(pg)
+        ok(pg.locator("[data-keep]").count() == 1 and "c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "A. Oct read, not saved: held for c1")
+        route(pg, "#/c/c2/books/payroll")
+        q = ask(pg)
+        ok(KEPT in q and pg.locator("[data-leave-ask] [data-leave=save]").count() == 0, "A. leaving for another client: no Save offered, said kept for the client and month: " + q)
+        ok(pg.locator("[data-leave-ask] [data-leave=drop]").count() == 1 and pg.inner_text("[data-leave-ask] [data-leave=drop]").strip() == "Leave, keep for later", "A. (low 10f) the way out says the salaries are kept: Leave, keep for later")
+        press(pg, "drop")
+        pg.evaluate(SLOW_READ)
+        route(pg, "#/c/c1/books/payroll", 300)
+        opening = pg.evaluate("() => !!(S.books && S.books.cid === 'c1' && S.books.loading)")
+        route(pg, "#/c/c2/books/payroll", 300)
+        q = ask(pg)
+        ok(pg.locator("[data-leave-ask] [data-leave=save]").count() == 0 and KEPT in q, "A. c1 still opening (%s), then left for c2: no Save offered, kept and said: %s" % (opening, q))
+        # (an old build offers Save here: pressed, as a person would, to show what it did)
+        press(pg, "save") or press(pg, "drop")
+        pg.wait_for_timeout(3500)
+        st, mem, ts = pg.evaluate(STORED, "c1"), pg.evaluate(MEMS, "c1"), toasts(pg)
+        ok(not saidSaved(ts) or any(x.startswith("202610/") for x in (mem or {}).get("sal", [])), "A. never 'saved' while c1's books in memory do not have them (toasts %s, memory %s)" % (ts[-3:], mem))
+        ok(not any(x.startswith("202610/") for x in st["sal"]) and st["note"] == "ORIGINAL" and st["n"] >= 4, "A. nothing written into c1's store while it opened (%s)" % st)
+        ok("c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "A. the rows still kept for c1")
+        route(pg, "#/c/c1/books/payroll", 1800)
+        ok(pg.locator("[data-keep]").count() == 1 and "Oct 2026 salaries" in pg.inner_text("[data-step=read]"), "A. c1 again: its Oct salaries there, to save")
+        if pg.locator("[data-keep]").count(): pg.click("[data-keep]"); settle(pg, 900)
+        ok(any("2 employees saved for Oct 2026" in t for t in toasts(pg)), "A. Save on c1's Payroll: saved, and said (%s)" % toasts(pg)[-2:])
+        pg.evaluate("async () => { S.books.meta = Object.assign({}, S.books.meta, {note: 'LATER-EDIT'}); await saveBooks(); }"); settle(pg, 700)
+        st = pg.evaluate(STORED, "c1")
+        ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and st["note"] == "LATER-EDIT" and st["n"] >= 4, "A. a later save of c1 keeps them, and every entry (%s)" % st)
+        ctx.close()
+        print("== B. (#2) a save of c1 still being written, then another client: never written over")
+        ctx, pg = page(br); upload(pg)
+        pg.evaluate(SLOW_WRITE)
+        pg.evaluate("() => { S.books.meta = Object.assign({}, S.books.meta, {note: 'NEWER-CHANGE'}); saveBooks(); }")
+        route(pg, "#/c/c2/books/payroll", 700)
+        q = ask(pg)
+        offered = pg.locator("[data-leave-ask] [data-leave=save]").count() == 1
+        ok(not offered and KEPT in q, "B. leaving for another client: no Save offered, kept and said: " + q)
+        press(pg, "save") or press(pg, "drop")
+        pg.wait_for_timeout(7000)
+        st, mem, ts = pg.evaluate(STORED, "c1"), pg.evaluate(MEMS, "c1"), toasts(pg)
+        ok(st["note"] == "NEWER-CHANGE" and (mem is None or mem["note"] == "NEWER-CHANGE"), "B. the newer change kept in the store and in memory (store %s, memory %s)" % (st, mem))
+        n = sum(1 for x in st["sal"] if x.startswith("202610/")); held = "c1" in pg.evaluate("() => window.FinComPayrollHeld()")
+        ok((n == 2 and not held and any("2 employees saved: Oct 2026 salaries for Sample Traders Pvt Ltd" in t for t in ts)) or (n == 0 and held and not saidSaved(ts) and (KEPT in q or any(KEPT in t for t in ts))), "B. leaving: the rows either saved into c1 (and said) or kept for c1 and said so (never silent, never said saved): store %s, kept %s, toasts %s" % (st["sal"], held, ts[-2:]))
+        ctx.close()
+        print("== C. the same client, its books fully open: Save saves, said after; still loading: kept")
+        ctx, pg = page(br); upload(pg)
+        pg.evaluate("() => goClient('bank')"); settle(pg, 900)
+        q = ask(pg)
+        ok(pg.locator("[data-leave-ask] [data-leave=save]").count() == 1 and "Oct 2026 salaries for Sample Traders Pvt Ltd" in q, "C. another page of the same client, books open: Save offered: " + q)
+        press(pg, "save"); settle(pg, 900)
+        st = pg.evaluate(STORED, "c1")
+        ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and st["n"] >= 4 and any("2 employees saved: Oct 2026 salaries for Sample Traders Pvt Ltd" in t for t in toasts(pg)), "C. saved into c1's books, and said (%s, %s)" % (st["sal"], toasts(pg)[-1:]))
+        ok("c1" not in pg.evaluate("() => window.FinComPayrollHeld()"), "C. nothing held any more")
+        ctx.close()
+        ctx, pg = page(br); upload(pg)
+        st0 = pg.evaluate(STORED, "c1")
+        pg.evaluate("async () => { Books.mem.delete('c1'); const m = await Books.load('c1'); window.__full = S.books; S.books = Object.assign({loading: true, cached: true}, m); }")
+        r = pg.evaluate("() => Drafts.save('payroll:c1')"); settle(pg, 700)
+        ok(r is False and pg.evaluate(STORED, "c1") == st0 and any(KEPT in t for t in toasts(pg)) and not saidSaved(toasts(pg)), "C. c1's books still loading from this browser's copy: nothing written, kept and said (%s, %s)" % (r, toasts(pg)[-1:]))
+        ok("c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "C. still loading: the rows kept for c1")
+        ctx.close()
+        print("== D. a save that fails: kept, never 'saved'")
+        ctx, pg = page(br); upload(pg)
+        pg.evaluate("() => { window.saveBooks = async () => ({ok: false, why: 'Made-up failure.'}); }")
+        pg.evaluate("() => goClient('bank')"); settle(pg, 900)
+        press(pg, "save"); settle(pg, 700)
+        ts = toasts(pg)
+        ok(not saidSaved(ts) and any(KEPT in t for t in ts) and "c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "D. failed: kept for its client and month, said (%s)" % ts[-2:])
+        ctx.close()
+        br.close()
+finally:
+    srv.shutdown()
+ok(not errors, "no page error (%s)" % errors[:3])
+print("\n%s: %d failed" % ("FAIL" if fails else "PASS", len(fails)))
+sys.exit(1 if fails else 0)

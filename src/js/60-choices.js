@@ -471,20 +471,29 @@ const Drafts = {
     return new Promise(done => {
       let box = document.getElementById("confirmBox");
       if (!box){ box = document.createElement("div"); box.id = "confirmBox"; document.body.appendChild(box); }
-      box.innerHTML = '<div class="cbx" role="dialog" aria-modal="true" aria-labelledby="cbxT" data-leave-ask=""><h2 id="cbxT">Save your changes?</h2>' +
-        '<div class="note" style="font-size:14px;line-height:1.5">Not saved yet: <b>' + list.map(s => esc(s.label)).join("</b>, <b>") + "</b>.</div>" +
-        '<div class="row" style="justify-content:flex-end;margin-top:16px;gap:8px"><button class="btn" data-leave="stay">Stay</button><button class="btn" data-leave="drop">Don’t save</button><button class="btn primary" data-leave="save">Save</button></div></div>';
+      // (next-fix-payroll-clear, review 6) a section that keeps what is not saved (Payroll's salaries, per client and month)
+      // and cannot save it truthfully now (its books still opening, another client open): no Save for it, its own words
+      // instead, and leaving keeps it ("Leave, keep for later")
+      const can = s => !(s.custom && typeof s.custom.canSave === "function") || !!s.custom.canSave();
+      const savable = list.filter(can), kept = list.filter(s => !can(s)), keepsAll = list.every(s => s.custom && s.custom.keeps);
+      const keptW = kept.map(s => { try { return s.custom.keptWords ? s.custom.keptWords() : ""; } catch (e){ return ""; } }).filter(Boolean);
+      box.innerHTML = '<div class="cbx" role="dialog" aria-modal="true" aria-labelledby="cbxT" data-leave-ask=""><h2 id="cbxT">' + (savable.length ? "Save your changes?" : "Not saved yet") + '</h2>' +
+        (savable.length ? '<div class="note" style="font-size:14px;line-height:1.5">Not saved yet: <b>' + savable.map(s => esc(s.label)).join("</b>, <b>") + "</b>.</div>" : "") +
+        keptW.map(w => '<div class="note" style="font-size:14px;line-height:1.5" data-leave-kept="">' + esc(w) + "</div>").join("") +
+        '<div class="row" style="justify-content:flex-end;margin-top:16px;gap:8px"><button class="btn" data-leave="stay">Stay</button><button class="btn' + (savable.length ? "" : " primary") + '" data-leave="drop">' + (keepsAll ? "Leave, keep for later" : "Don’t save") + '</button>' +
+        (savable.length ? '<button class="btn primary" data-leave="save">Save</button>' : "") + '</div></div>';
       box.style.display = "flex";
       const finish = v => {
         box.style.display = "none"; box.innerHTML = ""; document.removeEventListener("keydown", onKey, true); this.asking = false;
-        if (v === "save") list.forEach(s => this.save(s.id));
+        // offered Save: its own save says what it did (saved, or kept when it can no longer save truthfully); never silent
+        if (v === "save") list.forEach(s => { if (savable.indexOf(s) >= 0) this.save(s.id); else this.discard(s.id); });
         else if (v === "drop") list.forEach(s => this.discard(s.id));
         done(v);
       };
       const onKey = ev => { if (ev.key === "Escape"){ ev.preventDefault(); ev.stopPropagation(); finish("stay"); } };
       document.addEventListener("keydown", onKey, true);
       box.onclick = ev => { const bt = ev.target.closest("[data-leave]"); if (bt){ ev.stopPropagation(); finish(bt.dataset.leave); } };
-      const sv = box.querySelector('[data-leave="save"]'); if (sv) sv.focus();
+      const sv = box.querySelector('[data-leave="save"]') || box.querySelector('[data-leave="drop"]'); if (sv) sv.focus();
     });
   }
 };
