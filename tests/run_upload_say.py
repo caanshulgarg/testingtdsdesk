@@ -126,7 +126,9 @@ def case(br, label, names, words, kind=None, added=False, look="on", answer=None
     if kind: ok(c["kind"] == kind, tag + ": it is a %r answer (%r)" % (kind, c["kind"]))
     if added is False: ok(after == before, tag + ": nothing was added (accounts, statements, the other client's: %s)" % ("unchanged" if after == before else "%s -> %s" % (before, after)))
     if shot and SHOTS: pg.screenshot(path=os.path.join(SHOTS, shot + ".png"))
-    if check: check(pg, w, before, after, tag)
+    if check:
+        try: check(pg, w, before, after, tag)
+        except Exception as e: ok(False, tag + ": its buttons could not be used: " + str(e).splitlines()[0][:120])
     ctx.close()
     return w
 
@@ -222,11 +224,11 @@ with sync_playwright() as p:
     case(br, "another bank, another holder", ["sbi-5555-other-holder.pdf"], ["was not added"], "notadded", check=sbi_q,
          answer=lambda pg, t: (ok("in the name of Made-up Person Nine, not Sample Works Pvt Ltd" in pg.inner_text("#confirmBox"), "another bank, another holder: the question says the name"), pg.click("#confirmBox [data-cbx=no]")))
     def kind_q(word):
-        def ans(pg, t): ok(word in pg.inner_text("#confirmBox"), "the question says it is %s (%s)" % (word, pg.inner_text("#confirmBox").replace("\n", " ")[:120])); pg.click("#confirmBox [data-cbx=no]")
+        def ans(pg, t): ok(all(x in pg.inner_text("#confirmBox") for x in word), "the question says %s (%s)" % (word, pg.inner_text("#confirmBox").replace("\n", " ")[:160])); pg.click("#confirmBox [data-cbx=no]")
         return ans
-    case(br, "a credit card statement", ["credit-card-oct.pdf"], ["was not added"], "notadded", answer=kind_q("HDFC Bank ··9012. It looks like a credit card statement"))
+    case(br, "a credit card statement", ["credit-card-oct.pdf"], ["was not added"], "notadded", answer=kind_q(["HDFC Bank ··9012", "It looks like a credit card statement"]))
     case(br, "a credit card statement, added", ["credit-card-oct.pdf"], ["lines read", "credit card statement", "as it reads a bank account"], "ok", added=True, answer=pick("new"))
-    case(br, "a loan account statement", ["loan-account.pdf"], ["was not added"], "notadded", answer=kind_q("Axis Bank ··2345. It looks like a loan account statement"))
+    case(br, "a loan account statement", ["loan-account.pdf"], ["was not added"], "notadded", answer=kind_q(["Axis Bank ··2345", "It looks like a loan account statement"]))
     case(br, "a passbook photo", ["passbook-photo.jpg"], ["ICICI Bank ··4321", "6 lines read"], "ok", added=True)
 
     print("c. scanned files the free reader cannot read; readers failing; signed out; a program error")

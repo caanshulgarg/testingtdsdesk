@@ -123,7 +123,9 @@ with sync_playwright() as p:
     toasts = lambda: E("window.__toasts")
     def up(text, name, n_before):
         E("window.__toasts = []"); E(UPLOAD, [text, name]); wait(pg, "!B().busy && B().stmts.length > %d" % n_before); pg.wait_for_timeout(600)
-        return [t for t in toasts() if t.startswith(name + ":")]
+        # (next-fix-upload-say: the upload's words are in its answer card, which stays: src/js/96-bank-upload-say.js)
+        cards = E("[...document.querySelectorAll('[data-upsay-card]')].map(e => e.dataset.upsayFile + ': ' + (e.querySelector('.up-d') || {}).innerText)")
+        return [t for t in toasts() + cards if t.startswith(name + ":")]
     def st(i=-1): return E("(i) => { const s = B().stmts; return JSON.parse(JSON.stringify(s[i < 0 ? s.length + i : i])); }", i)
 
     print("== 1. April, then April and May")
