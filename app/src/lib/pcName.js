@@ -94,9 +94,13 @@ function seen(k, now) {
   if (!SEEN.m) { SEEN.m = {}; try { SEEN.m = JSON.parse(localStorage.getItem("fc-pc-logins") || "{}") || {}; } catch (e) { SEEN.m = {}; } }
   const f = (globalThis.S && S.firm && S.firm.id) || "", key = f + "|" + k, old = Array.isArray(SEEN.m[key]) ? SEEN.m[key] : [];
   const out = old.concat(now.filter((x) => !old.includes(x)));
-  if (out.length !== old.length) { SEEN.m[key] = out.slice(0, 200); const ks = Object.keys(SEEN.m); if (ks.length > 400) delete SEEN.m[ks[0]];
-    try { localStorage.setItem("fc-pc-logins", JSON.stringify(SEEN.m)); } catch (e) { /* kept for this page only */ } }
+  if (out.length !== old.length) { SEEN.m[key] = out.slice(0, 200); SEEN.dirty = true; }
   return out;
+}
+// (written once a working-out, not once a computer)
+function seenSave() {
+  if (!SEEN.dirty) return; SEEN.dirty = false; const ks = Object.keys(SEEN.m); for (let i = 0; i < ks.length - 400; i++) delete SEEN.m[ks[i]];
+  try { localStorage.setItem("fc-pc-logins", JSON.stringify(SEEN.m)); } catch (e) { /* kept for this page only */ }
 }
 
 const PcName = {
@@ -151,6 +155,7 @@ const PcName = {
     all.forEach((d) => { const g = pc.get(d.id); this.users(d).forEach((u) => addU(g, this.host(d), u)); });
     const byId = new Map(all.map((d) => [d.id, d]));
     groups.forEach((g) => { const f = byId.get(g.keys[0]); g.logins = seen(f ? f.id + "|" + lc(f.name) : g.root, g.logins); });
+    seenSave();
     // (this person's own login, with or without a key: "your login")
     if (me) { const s = short(me); known.set(lc(me), s); known.set(s, s); }
     const meS = short(me), go = pc.get(own), goHere = !!go && go.keys.some((x) => H.has(x));
