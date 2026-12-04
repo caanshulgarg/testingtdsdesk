@@ -14,7 +14,7 @@ and "while tally is open still system is not recognising the tally"). Made-up fi
      d. nothing answers at all (the browser may not let the page reach this computer): the same, and choose Allow;
      e. nothing answers, the bridge was found here before: its beat from FinCom's cloud, said so, the company still shown;
      f. a linked client whose Tally runs in another Windows login (the beat: "Tally of <user>", another user): "<client>’s
-        Tally is open in another Windows login (<user>), not in this login’s. …"; never a silent "Not open".
+        Tally is open in another Windows login, not in this login’s. …" (never whose: next-fix-no-names); never a silent "Not open".
   3. The hang reporter (src/hangWatch.js, in the Sentry chunk): a 2.5 s block sends one warning "Page blocked" (kind hang,
      where frame, the page's name, the build, the long frame's script); a second block within 10 minutes sends nothing;
      a page stuck 9 s is reported by the worker while it is stuck (where stall).
@@ -129,7 +129,7 @@ def main():
         ok(w["step5"].startswith("Step 5: “%s” is open in your Tally." % OPEN) and not w["strip"],
            "a. the steps opened: Connect Tally's step 5, “…” is open in your Tally, Link (%s | %s)" % (w["strip"], w["step5"]))
         ok(E("() => !!FCTallySimple.rememberedOwn()"), "a. this login's bridge remembered in this browser")
-        ok(w["eps"].startswith("No EPSILON X DESIGNS’s Tally is open in another Windows login (epsilonx), not in this login’s. Open it in this login, or install FinCom Bridge in the epsilonx login."),
+        ok(w["eps"].startswith("No EPSILON X DESIGNS’s Tally is open in another Windows login, not in this login’s. Open it in this login, or install FinCom Bridge in that login.") and "epsilonx" not in w["eps"],
            "f. a linked client whose Tally runs in another login: said so, by that login's name (%s)" % w["eps"][:160])
         E("() => { try { localStorage.removeItem(LocalOwner.P + 'ownbridge'); } catch (e) {} }")
         look([own251, other253]); f = folded(); w = words(); print("      b.", f, w)

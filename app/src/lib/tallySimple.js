@@ -352,7 +352,7 @@ const otherWords = (client, company, own) => { const u = otherLoginOf(client, co
   // next-tally-connectfix (finding 7): this login's own Tally's connection is off (its tally.ini could not be written, or
   // its own Tally's ports are closed): that is why the company is not seen here, not another login
   const off = ownConnOff(own);
-  return off || shown(client) + "’s Tally is open in another Windows login (" + u + "), not in this login’s. Open it in this login, or install FinCom Bridge in the " + u + " login."; };
+  return off || shown(client) + "’s Tally is open in another Windows login, not in this login’s. Open it in this login, or install FinCom Bridge in that login."; };
 export const CONN_OFF = "Your Tally’s connection is off, so FinCom can’t see the companies open in it. In TallyPrime: " + TALLY_CONN + " → Acts as Both, then restart Tally.";
 // this login's own bridge's beat says its Tally's connection is off: FinCom Bridge could not write tally.ini ("cannot
 // write"), or Tally runs in this login and none of its own ports answers (closed / not answering; another user's never

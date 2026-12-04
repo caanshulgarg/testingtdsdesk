@@ -49,8 +49,9 @@ export function portIssueOf(dev, company, same) {
   const free = freePort(used, user);
   return other.has(port) ? { kind: "clash", port, who: other.get(port), error: String(bad.error), free, user } : { kind: "unreachable", port, error: String(bad.error), free, user };
 }
-// the reason in words: "FinCom Bridge cannot reach Tally on port 9005 (ravi's Tally is on it)"
+// the reason in words: "FinCom Bridge cannot reach Tally on port 9005 (another login's Tally is on it)": never whose
+// (next-fix-no-names: no other person's Windows login on a page)
 export function portIssueWords(pi) {
   if (!pi) return "";
-  return "FinCom Bridge cannot reach Tally on port " + pi.port + (pi.kind === "clash" ? " (" + (pi.who && pi.who !== "another user" ? pi.who + "'s" : "another user's") + " Tally is on it)" : "");
+  return "FinCom Bridge cannot reach Tally on port " + pi.port + (pi.kind === "clash" ? " (another login’s Tally is on it)" : "");
 }

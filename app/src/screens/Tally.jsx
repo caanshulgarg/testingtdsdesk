@@ -30,7 +30,8 @@ import { useState, useEffect, Children } from "react";
 import { press, busyOf, Said, useSaid } from "../parts/TallyBtn.jsx";   // next-buttons: every click says what came of it
 import FastMeasure from "../parts/FastMeasure.jsx";   // next-fast-measure: the fast read measured on the company open in Tally (read only)
 import { pcCtx, pcLabel, removePc } from "../lib/pcLabels.js";
-import PcMap from "../parts/PcMap.jsx";   // next-fix-no-names: which label is which computer (Help & support only)   // next-fix-basics-1: computers named "Computer 2", one numbering
+import PcMap from "../parts/PcMap.jsx";
+import PcLabel from "../parts/PcLabel.jsx";   // next-fix-no-names: which label is which computer (Help & support only)   // next-fix-basics-1: computers named "Computer 2", one numbering
 
 const Act = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => doAct(act)}>{children}</button>;
 
@@ -830,7 +831,7 @@ function needsItems() {
   if (allStopped) items.push(<li key="all" data-need="stopped-all" data-stopped-all="">
     <span>{"Reading stopped on all computers" + (stopAll && stopAll.stopped_by ? " by " + who(stopAll.stopped_by) : "") + ": " + ((stopAll && stopAll.reason) || "no reason given")}</span>
     {owner ? <button className="btn small primary" data-read-resume-all="" onClick={() => TCloud.readResume(null)}>Resume</button> : <span className="note">An owner of the firm can resume it.</span>}</li>);
-  (p.devices || []).filter((d) => !d.revoked && d.info && d.info.idRefused && globalThis.FCOwn && FCOwn.sees(d.id)).forEach((d) => items.push(<li key={"refused-" + d.id} data-need="refused" data-id-refused={d.id}><span>{"A computer’s key: " + d.info.idRefused.words}</span></li>));
+  (p.devices || []).filter((d) => !d.revoked && d.info && d.info.idRefused && globalThis.FCOwn && FCOwn.sees(d.id)).forEach((d) => items.push(<li key={"refused-" + d.id} data-need="refused" data-id-refused={d.id}><span>{"A computer’s key: " + pcRefused(d.info.idRefused.bridge)}</span></li>));
   return items;
 }
 function NeedsYou({ sources = null }) {
@@ -1177,7 +1178,7 @@ export function CloudBooks() {
         empty="None yet. Open FinCom on the computer with Tally, signed in to the firm, and it connects by itself within a minute."
         cols={[
           { k: "at", role: "date", label: "Last heard from", v: (d) => d.last_seen || "", cell: (d) => when(d.last_seen) },
-          { k: "pc", role: "party", label: "Computer", v: pcWord, cell: pcWord },
+          { k: "pc", role: "party", label: "Computer", v: pcWord, cell: (d) => <PcLabel id={d.id}>{pcWord(d)}</PcLabel> },
           { k: "ver", label: "Bridge", v: (d) => d.version || "", cell: (d) => d.version || "—" },
           { k: "ac", role: "act", cls: "n", cell: (d) => <button className="btn small" data-pc-remove={d.id} onClick={() => removePc(d, pc)}>Remove</button> },
         ]} /></div>

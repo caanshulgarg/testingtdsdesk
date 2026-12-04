@@ -47,7 +47,9 @@ UA, UB, UC = "QX-PC1\\qxalpha", "qxbeta@qxdom.local", "QXDOM\\QxGamma"
 # (this person's OWN Windows login, zqalpha, may be said: the rule is about computers and other people's logins; its full
 # form "ZQHOST1\zqalpha" names the computer, so it may not)
 NAMES = [H1, H2, "qxbeta", "qxgamma"]
-NAME_RE = "qx-?pc[12]|qxbeta|qxgamma|qxold|qxrogue"
+NAME_RE = "qx-?pc[12]|qxbeta|qxgamma|qxold|qxrogue|rohitsharma"
+# (as written: a computer named like an ordinary word, ACCOUNTS, and its login zeeshan / ZEESHAN)
+NAME_RE2 = "\\bACCOUNTS\\b|zeeshan|ZEESHAN|Zeeshan"
 TT, BETA, GAMMA = "Test Traders Private Limited", "ZQ Beta Paper", "ZQ Gamma Tiles"
 TTC, BETAC, GAMMAC = "TEST TRADERS", "ZQ BETA PAPER", "ZQ GAMMA TILES"
 LATEST = {"setup": {"version": "2.5.22", "url": "https://x/assets/bridge-go/FinComBridge-Setup-2.5.22.exe", "sha256": "ef" * 32}}
@@ -55,8 +57,8 @@ LATEST = {"setup": {"version": "2.5.22", "url": "https://x/assets/bridge-go/FinC
 # the page's watcher, from its first line: every text, attribute and toast that names one of the computers or logins,
 # with where it was (inside Help & support or not) and the page's address then; and every file handed over to save
 WATCH = r"""(() => {
-  const RE = new RegExp('""" + NAME_RE + r"""', 'i'), ATTRS = ['title', 'aria-label', 'placeholder', 'value', 'alt', 'data-tip'];
-  const OK = '[data-for-support], #diagBox, [data-pc-map]';
+  const RE0 = new RegExp('""" + NAME_RE + r"""', 'i'), RE2 = new RegExp('""" + NAME_RE2 + r"""'), RE = {test: (t) => RE0.test(t) || RE2.test(t), source: RE0.source + '|' + RE2.source}, ATTRS = ['title', 'aria-label', 'placeholder', 'value', 'alt', 'data-tip'];
+  const OK = '[data-for-support], #diagBox, [data-pc-map], [data-pc-who]';
   window.__names = []; window.__namesOn = true;
   const where = () => { try { return location.hash + ' | ' + (typeof S === 'object' && S ? [S.view, S.tab, S.booksTab, S.homeTab, S.tallyTab].join('/') : ''); } catch (e) { return location.hash; } };
   const put = (el, text, how) => { if (!window.__namesOn || !text || !RE.test(text)) return; const e = el && el.nodeType === 1 ? el : el && el.parentElement;
@@ -119,12 +121,13 @@ ORDINARY = ["Posted 3 entries to OFFICE Rent.", "Posted 3 entries to Office Rent
   "Could not post Ravi Traders' bill: the amount is 0.", "Could not save the ledger OFFICE Rent.", "Failed to read the PC purchase bill.", "Error in voucher PC10/2026-27.",
   "Reading Tally on this computer.", "Admin, please confirm.", "Payment to ACCOUNTS Dept posted.", "The PC10 invoice is due.", "Sharma paid Rs 500.", "Party Anshul & Co created.",
   "Rent paid to Sharma-PC Traders.", "Transfer to RAVI KUMAR HUF done."]
-# a cloud's or a bridge's sentence that names a computer or a login: said with the labels (expected words in it, none of the names)
-NAMING = [("Tally is not open on NWS144.", "Tally is not open on "), ("nws144 is offline.", " is offline."), ("Start FinCom Bridge on acc-pc.corp.local.", "Start FinCom Bridge on "),
-  ("Open Tally on OFFICE for OFFICE\\ravi.", "another login"), ("Bridge of CORP\\Admin refused.", "another login"), ("Could not read C:\\Users\\ravi\\Documents\\TallyPrime.", "C:\\Users\\"),
-  ("Tally is not open on TALLY.", "Tally is not open on "), ("Start FinCom Bridge on PC.", "Start FinCom Bridge on "), ("Ask accounts@corp.local to open Tally.", "another login"),
-  ("\"PC10\" was removed.", " was removed."), ("Tally is not open on Sharma.", "Tally is not open on ")]
-NAMES_M = r"NWS144|nws144|acc-pc|OFFICE\\ravi|CORP\\Admin|Users\\ravi|on TALLY\.|on PC\.|accounts@corp|\"PC10\"|on Sharma\."
+# the reviewer's corruption cases (round 3): computers named ACCOUNT, HOLD, Tally, TS-01; every one must come through byte for byte
+ORDINARY += ["Payment on account.", "TDS on Account is deducted", "Put on Hold for review.", "Open the company on Tally.", "Bill TS-01 dated 04-Dec-2026", "Narration: paid TS-01 vendor",
+  "Payment on ACCOUNT of rent.", "HOLD the cheque.", "Posted to Tally.", "TS-01 is due."]
+# full forms in the cloud's and the bridge's words: always said without the name
+NAMING = [("Open Tally on OFFICE for OFFICE\\ravi.", "another login"), ("Bridge of CORP\\Admin refused.", "another login"), ("Could not read C:\\Users\\ravi\\Documents\\TallyPrime.", "C:\\Users\\\u2026\\Documents"),
+  ("Ask accounts@corp.local to open Tally.", "another login"), ("Read /Users/ravi/Library/x failed.", "/Users/\u2026/Library"), ("Share \\\\TS-01\\data is offline.", "\\\\\u2026\\data")]
+NAMES_M = r"OFFICE\\ravi|CORP\\Admin|Users\\ravi|accounts@corp|/Users/ravi|\\\\TS-01"
 def matrix(p):
     print("\n==== awkward names: ordinary sentences come through unchanged; the cloud's sentences lose the names")
     br = p.chromium.launch(); pg = br.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -139,7 +142,8 @@ def matrix(p):
     E("""() => { const dev = (n, host, user, x) => Object.assign({id: 'm' + n, name: host + ' \u00b7 ' + user, created_at: '2026-01-' + String(n).padStart(2, '0'), last_seen: new Date().toISOString(),
         info: {computer: host, user, beat: {computer: host, windowsUser: user}}}, x || {});
       const ds = [dev(1, 'OFFICE', 'OFFICE\\\\Anshul'), dev(2, 'OFFICE', 'OFFICE\\\\ravi'), dev(3, 'PC', 'CORP\\\\Admin'), dev(4, 'ACC-PC.corp.local', 'accounts@corp.local'), dev(5, 'PC10', 'PC10\\\\Tally', {revoked: true}),
-        dev(6, 'TALLY', 'TALLY\\\\Accounts'), dev(7, 'Sharma', 'SHARMA-PC\\\\Rent'), dev(8, 'NWS144', 'NWS144\\\\anshul')];
+        dev(6, 'TALLY', 'TALLY\\\\Accounts'), dev(7, 'Sharma', 'SHARMA-PC\\\\Rent'), dev(8, 'NWS144', 'NWS144\\\\anshul'),
+        dev(9, 'ACCOUNT', 'ACCOUNT\\\\clerk'), dev(10, 'HOLD', 'HOLD\\\\hold1'), dev(11, 'Tally', 'Tally\\\\t1'), dev(12, 'TS-01', 'TS-01\\\\ts')];
       TCloud.pane.devices = ds; TLight.st.all = ds; TLight.st.devs = ds.filter(d => !d.revoked);
       ['OFFICE Supplies Pvt Ltd', 'Ravi Traders', 'Sharma Traders'].forEach((n, i) => { const c = newCompany({name: n, gstin: ''}); S.companies[c.id] = c; });
       Cloud.st.members = [{name: 'Anshul Garg', email: 'anshul@firm.in'}]; Bridge.st = Object.assign({}, Bridge.st, {computer: 'OFFICE', user: 'OFFICE\\\\Anshul'}); (typeof PcName === 'object' && (PcName.memo.k = null)); }""")
@@ -157,7 +161,7 @@ def matrix(p):
     E("() => { const b = document.querySelector('#confirmBox [data-cbx=no]'); if (b) b.click(); }")
     gotn = E("(cs) => cs.map(c => pcScrub(c[0]))", NAMING)
     badn = [(a[0], b) for a, b in zip(NAMING, gotn) if re.search(NAMES_M, b) or a[1] not in b]
-    ok(not badn, "%d cloud sentences naming a computer or a login: the names gone, the sentence kept%s" % (len(NAMING), "" if not badn else ": " + json.dumps(badn)))
+    ok(not badn, "%d full forms in the cloud's words (HOST\\user, user@domain, a profile path, a share): the names gone, the sentence kept%s" % (len(NAMING), "" if not badn else ": " + json.dumps(badn)))
     print("    e.g. " + " | ".join(gotn[:5]))
     br.close()
 
@@ -224,16 +228,19 @@ def main():
                {"company": BETAC, "client_id": "NAME:" + BETA, "device_id": dB["id"], "gstin": "", "last_seen": "ago:0.5"},
                {"company": GAMMAC, "client_id": "NAME:" + GAMMA, "device_id": dA["id"], "gstin": "", "last_seen": "ago:0.5"}]
         # the recorder's lines from each computer, two held for minutes (the cloud's pc is the computer's name)
-        lines = [{"id": 1, "client_id": "NAME:" + TT, "company": TTC, "device_id": dC["id"], "pc": H2, "state": "held", "received_at": "ago:30", "vch_date": "2026-11-30", "held_why": "Tally is not open on QXPC2!", "object_guid": "g-1", "kind": "voucher"},
-                 {"id": 3, "client_id": "NAME:" + TT, "company": TTC, "device_id": dC["id"], "pc": "QXPC2", "state": "held", "received_at": "ago:25", "vch_date": "2026-11-29", "held_why": "Could not read C:\\Users\\qxgamma\\TallyPrime on (qx-pc1)!", "object_guid": "g-3", "kind": "voucher"},
-                 {"id": 4, "client_id": "NAME:" + TT, "company": TTC, "device_id": "d0000000-0000-4000-8000-000000000008", "pc": "QXOLD", "state": "held", "received_at": "ago:22", "vch_date": "2026-11-28", "held_why": "Start FinCom Bridge on QXOLD.", "object_guid": "g-4", "kind": "voucher"},
+        lines = [{"id": 1, "client_id": "NAME:" + TT, "company": TTC, "device_id": dC["id"], "pc": H2, "state": "held", "received_at": "ago:30", "vch_date": "2026-11-30", "held_why": "Could not be brought in (error): open \\\\qxpc2\\TallyData\\x.900: access denied", "object_guid": "g-1", "kind": "voucher"},
+                 {"id": 3, "client_id": "NAME:" + TT, "company": TTC, "device_id": dC["id"], "pc": "QXPC2", "state": "held", "received_at": "ago:25", "vch_date": "2026-11-29", "held_why": "Could not be brought in (error): open C:\\Users\\qxgamma\\TallyPrime\\data: access denied", "object_guid": "g-3", "kind": "voucher"},
+                 {"id": 4, "client_id": "NAME:" + TT, "company": TTC, "device_id": "d0000000-0000-4000-8000-000000000008", "pc": "QXOLD", "state": "held", "received_at": "ago:22", "vch_date": "2026-11-28", "held_why": "Could not be brought in (error): QXDOM\\QxGamma has no rights on C:\\ProgramData\\FinCom\\state\\qxgamma\\keys", "object_guid": "g-4", "kind": "voucher"},
                  {"id": 2, "client_id": "NAME:" + BETA, "company": BETAC, "device_id": dB["id"], "pc": H1, "state": "received", "received_at": "ago:20", "vch_date": "2026-12-01", "object_guid": "g-2", "kind": "voucher"}]
         bks = {k: T.book(k) for k in (TT, BETA, GAMMA)}
         dOld = T.dev(8, "QXOLD", "QXOLD\\qxold", at="ago:9000", tally="closed", opened=(), rec=()); dOld["revoked"] = True; dOld["created_at"] = "2026-01-01T05:00:00Z"
-        ids = E(T.SETUP, [[dA, dB, dC, dOld], cos, lines, "owner", [TT, BETA, GAMMA], True, bks])
+        # a computer named like an ordinary word (ACCOUNTS), its login zeeshan; a bridge id of its refused on this person's key
+        dD = T.dev(4, "ACCOUNTS", "ACCOUNTS\\zeeshan", tally="open", opened=(), version="2.5.22", rec=(), beat={"windowsUser": "ACCOUNTS\\zeeshan", "computer": "ACCOUNTS"}); dD["name"] = "ACCOUNTS · ACCOUNTS\\zeeshan"; dD["created_at"] = "2026-05-01T05:00:00Z"
+        dA["info"]["idRefused"] = {"bridge": "go-4", "words": "This computer key cannot use bridge go-4: it belongs to ACCOUNTS · ACCOUNTS\\zeeshan. Ask the firm's owner.", "at": "2026-12-04T05:00:00Z"}
+        ids = E(T.SETUP, [[dA, dB, dC, dOld, dD], cos, lines, "owner", [TT, BETA, GAMMA], True, bks])
         # (the light's own read: every key, the removed one too, with created_at: as TLight now reads them)
         E("() => { TLight.st.all = window.__devs; }")
-        E("""() => { const a0 = Cloud.api; Cloud.api = async (p, o) => /^tally_bridge_alerts/.test(p) ? [{id: 'al-1', bridge_id: 'go-2', device_id: window.__devs[1].id, tried_computer: 'QXROGUE', tried_user: 'QXROGUE\\\\qxrogue', words: 'Bridge go-2 was tried from QXROGUE (QXROGUE\\\\qxrogue); refused.', at: new Date().toISOString(), last_at: new Date().toISOString(), read_at: null}] : a0(p, o); TCloud.pane.bridgeAlertsAt = 0; }""")
+        E("""() => { const a0 = Cloud.api; Cloud.api = async (p, o) => /^tally_bridge_alerts/.test(p) ? [{id: 'al-1', bridge_id: 'go-2', device_id: window.__devs[2].id, owner_device_id: window.__devs[1].id, tried_computer: 'QXROGUE', tried_user: 'QXROGUE\\\\qxrogue', words: "This computer key cannot use bridge go-2: it belongs to QX-PC1.corp.local · qxbeta@qxdom.local. Ask the firm's owner.", at: new Date().toISOString(), last_at: new Date().toISOString(), read_at: null}] : a0(p, o); TCloud.pane.bridgeAlertsAt = 0; }""")
         E("() => { const r0 = Cloud.rpc; Cloud.rpc = async (fn, a) => /_list$/.test(fn) ? [] : r0(fn, a); }")
         E("() => { window.__linksApi = false; S.account = Object.assign(S.account || {}, {me: Object.assign((S.account || {}).me || {}, {role: 'owner', email: 'zz-owner@example.com', name: 'ZZ Owner'})}); }")
         E(TS.EXTRA, [[], [], [], {}, []])
@@ -244,9 +251,10 @@ def main():
         E("([pc]) => { Bridge.st.computer = pc; Bridge.st.beat = {computer: pc, windowsUser: Bridge.st.user}; Bridge.st.sessions = [{port: 9000, ok: true, skipped: false, mine: true, companies: [{name: 'ZQ GAMMA TILES'}]}]; render(); }", [H1])
         # the cloud's computers' lines (migration 221 writes the computer's name and its login in them)
         TELL = {"ok": True, "at": "2026-12-04T05:00:00Z", "books": [], "computers": [
-            {"device": dA["id"], "computer": H1, "code": "ok", "words": "Reading on %s (%s)." % (H1, UA), "fix": None, "mine": True},
-            {"device": dB["id"], "computer": H1, "code": "other_login", "words": "Open Tally on %s for %s." % (H1, UB), "fix": None, "mine": False},
-            {"device": dC["id"], "computer": H2, "code": "bridge_off", "words": "Start FinCom Bridge on %s." % H2, "fix": None, "mine": False}]}
+            {"device": dA["id"], "computer": "QX-PC1", "code": "paused", "words": "Reading is paused on QX-PC1. Click Resume in the tray icon.", "fix": None, "mine": True},
+            {"device": dB["id"], "computer": "QX-PC1", "code": "tally_closed", "words": "Open Tally on QX-PC1.", "fix": None, "mine": False},
+            {"device": dC["id"], "computer": H2, "code": "bridge_off", "words": "Start FinCom Bridge on %s." % H2, "fix": None, "mine": False},
+            {"device": dD["id"], "computer": "ACCOUNTS", "code": "run_as_admin", "words": "Tally on ACCOUNTS runs as administrator. Open it normally.", "fix": None, "mine": False}]}
         E("""(v) => { window.__tellV = v; const rpc = TCloud.rpc;
           TCloud.rpc = async (fn, a) => fn === 'tally_tell_view' ? JSON.parse(JSON.stringify(window.__tellV)) : rpc(fn, a);
           if (typeof FCTell === 'object') { FCTell.forget(); FCTell.load(true); } }""", TELL)
@@ -328,8 +336,8 @@ def main():
         words("the bridges' words (TCloud.bridgeWords: Post's target, the owner's boxes)", "() => { const o = {}; TCloud.bridgesHeard().forEach((r, i) => { o['b' + i] = TCloud.bridgeWords(r, 'ZQ CO'); }); return o; }")
 
         # a failure's raw words in a note (the bridge's, the cloud's): the names said as labels
-        for t in ["Could not save: ENOENT C:\\Users\\qxgamma\\AppData\\x.json", "Could not post: the bridge on QX-PC1 said the port is busy.", "Failed: Tally is closed on qxpc2.",
-                  "Could not reach FinCom Bridge on QXOLD.", "Could not post: QXBETA@QXDOM.LOCAL has no Tally open."]:
+        for t in ["Could not save: ENOENT C:\\Users\\qxgamma\\AppData\\x.json", "Failed: \\\\qxpc2\\TallyData not found.", "Could not read C:\\ProgramData\\FinCom\\state\\qxgamma\\x",
+                  "Could not post: QXBETA@QXDOM.LOCAL has no Tally open.", "Could not post: QXDOM\\QxGamma signed out."]:
             E("(t) => toast(t)", t); pg.wait_for_timeout(250)
             try: pg.locator("#toast .toast-details").first.click(timeout=500)
             except Exception: pass
@@ -370,6 +378,82 @@ def main():
         shot("help-support-map", "[data-pc-map]")
         leaks("Help & support (outside its fold)")
 
+        print("\n==== every sentence the cloud and the bridge write with a computer or a login (the template table), as shown")
+        T_SCRUB = [  # bridge-go and the cloud's raw words, through pcScrub (where a page shows them)
+            "Your TallyPrime's port 9000 is used by Rohitsharma's Tally: set your own port 9039 in F1 → Settings → Connectivity, press Ctrl+A to save, then reopen TallyPrime.",  # owntally2511.go:54 offWordsClash (a login with no FinCom key)
+            "Your TallyPrime's port 9000 is used by ZEESHAN's Tally",  # owntally2511.go:62 offAdminClash
+            "Your TallyPrime is running but cannot accept connections: port 9000 is already taken by Zeeshan's Tally.",  # owntally2511.go:507
+            "Tally of qxgamma",  # owntally253.go:50 a port's error
+            "Port 9005 is the TallyPrime of qxgamma, another Windows user on this computer. FinCom Bridge uses only your own TallyPrime (qxalpha): open TallyPrime in your own login and use its port.",  # anyport.go:269
+            "Windows did not say whose TallyPrime listens on port 9005, and the FinCom Bridge of qxbeta on this computer already uses it; nothing was asked there.",  # anyport.go:306
+            "FinCom Bridge cannot reach Tally on port 9005 (rohitsharma's Tally is on it)",  # the old app words, as kept
+            "Could not be brought in (error): open C:\\Users\\qxgamma\\TallyPrime\\data: access denied",  # migration-196:1463 held_why with a raw error
+            "Could not be brought in (error): open \\\\qxpc2\\TallyData\\x.900",
+            "Could not be brought in (error): C:\\ProgramData\\FinCom\\state\\qxgamma\\keys missing",
+            "Could not be brought in (error): QXDOM\\QxGamma has no rights", "Could not be brought in (error): qxbeta@qxdom.local signed out",
+            "Could not be brought in (error): QX-PC1\\qxalpha: busy"]
+        out = E("(ts) => ts.map((t) => pcScrub(t))", T_SCRUB)
+        bad = [(a, b) for a, b in zip(T_SCRUB, out) if re.search(NAME_RE, b, re.I) or re.search(NAME_RE2, b)]
+        ok(not bad, "%d bridge and cloud sentences through the scrub: no other login, no computer's name%s" % (len(T_SCRUB), "" if not bad else ": " + json.dumps(bad)[:700]))
+        ok("your own TallyPrime (qxalpha)" in out[4] and "your login" in out[-1], "this person's own login stays theirs (%s | %s)" % (out[4][-80:], out[-1]))
+        print("    e.g. " + " | ".join(out[:3]))
+        # migration 221's computer lines (tally_tell_device), made again from the code with the label; a code not known: its computer field
+        rows = [[dD["id"], "ACCOUNTS", c, w.replace("#", "ACCOUNTS")] for c, w in [("bridge_off", "Start FinCom Bridge on #."), ("old_bridge", "Update FinCom Bridge on #."), ("tally_closed", "Open Tally on #."),
+                ("run_as_admin", "Tally on # runs as administrator. Open it normally."), ("addon", "Load the FinCom add-on in Tally on # (F1 › TDLs & Add-ons)."), ("paused", "Reading is paused on #. Click Resume in the tray icon."),
+                ("newcode", "Something new on # today.")]] + [[dC["id"], H2, "tally_closed", "Open Tally on qxpc2."], [dB["id"], "QX-PC1", "newcode", "Tally on qx-pc1 asks for you."]]
+        E("() => { S.view = 'home'; S.tallyTab = 'computers'; navHome('tally'); }"); settle(1500)
+        until("typeof FCTell === 'object'", 10000)
+        tw = E("(v) => v.map(([device, computer, code, words]) => FCTell.pcTell({device, computer, code, words}))", rows)
+        ok(len(tw) == len(rows) and not any(re.search(NAME_RE, w, re.I) or re.search(NAME_RE2, w) for w in tw) and any("runs as administrator" in w for w in tw), "the computers' lines, every code: %s" % tw)
+        rf = E("([a, b]) => [pcRefused('go-4'), pcRefused('go-2', b), pcRefused('go-zzz')]", [dA["id"], dB["id"]])
+        ok(not any(re.search(NAME_RE, w, re.I) or re.search(NAME_RE2, w) for w in rf) and "belongs to Computer" in rf[0] and "another computer" in rf[2], "a refused bridge id (migration 54/140), made again with the owning key's label: %s" % rf)
+
+        print("\n==== numbering by computer: a re-paired computer and each login's key share the label; a login's number never moves")
+        lab = lambda i: E("(i) => tallyPcLabel({id: window.__devs[i].id})", i)
+        ok(lab(0) == lab(1), "two logins' keys on one computer: one label (%s, %s)" % (lab(0), lab(1)))
+        E("""() => { const d = JSON.parse(JSON.stringify(window.__devs[2])); d.id = 'd0000000-0000-4000-8000-000000000009'; d.created_at = '2026-11-01T05:00:00Z';
+          window.__devs[2].revoked = true; window.__devs.push(d); TCloud.pane.devices = window.__devs.slice(); TLight.st.all = window.__devs.slice(); TLight.st.devs = window.__devs.filter((x) => !x.revoked); PcName.memo.k = null; }""")
+        ok(lab(len(E("() => window.__devs")) - 1) == lab(2) and lab(2).startswith("Computer"), "a re-paired computer (its old key removed, a new one made): the same label (%s)" % lab(2))
+        lg = lambda: E("() => [PcName.login(window.__devs[1].id, window.__devs[1].info.user), PcName.login(window.__devs[0].id, 'QX-PC1\\\\zzlater')]")
+        before = lg()
+        E("""() => { const d = JSON.parse(JSON.stringify(window.__devs[1])); d.id = 'd0000000-0000-4000-8000-00000000000a'; d.created_at = '2026-12-01T05:00:00Z'; d.name = 'QX-PC1 · QX-PC1\\\\aaafirst';
+          d.info.user = 'QX-PC1\\\\aaafirst'; d.info.beat.windowsUser = 'QX-PC1\\\\aaafirst'; Object.values(d.info.bridges).forEach((b) => { b.user = 'QX-PC1\\\\aaafirst'; });
+          window.__devs.push(d); TCloud.pane.devices = window.__devs.slice(); TLight.st.all = window.__devs.slice(); PcName.memo.k = null; }""")
+        after = lg()
+        ok(before[0] == after[0] and before[0].startswith("Windows login"), "a login added later (named first in the alphabet): the others keep their numbers (%s -> %s)" % (before, after))
+
+        print("\n==== the map, as the owner and as staff; a label is a link that says which computer")
+        E("() => { S.view = 'home'; S.tallyTab = 'computers'; S.tallyMore = {support: true, pcmap: true}; navHome('tally'); }"); settle(2500)
+        until("document.querySelector('[data-pc-map] li')", 10000)
+        mo = txt("[data-pc-map]")
+        ok(re.search(r"Windows login \d+ = qxbeta@qxdom\.local", mo) and "(removed)" in mo, "owner: the map with each login's number and the removed key marked: %s" % mo[:300])
+        E("() => { S.account.me.role = 'staff'; render(); }"); settle(800)
+        ms = txt("[data-pc-map]")
+        ok("qxbeta" not in ms and "qxgamma" not in ms.lower() and "ACCOUNTS" not in ms, "staff: only their own computer and their own login: %s" % ms[:200])
+        E("() => { S.tallyMore = {}; render(); }"); settle(800)
+        if n("[data-pc-label]"):
+            pg.locator("[data-pc-label]").first.click(); pg.wait_for_timeout(800)
+            st = txt("[data-pc-who]")
+            ok("ask the firm" in st and not re.search(NAME_RE, st, re.I), "staff: a label clicked says who to ask, no name: %s" % st[:160])
+            E("() => { const b = document.getElementById('pcWho'); if (b) b.remove(); }")
+        E("() => { S.account.me.role = 'owner'; render(); }"); settle(800)
+        if n("[data-pc-label]"):
+            pg.locator("[data-pc-label]").first.click(); pg.wait_for_timeout(800)
+            ow = txt("[data-pc-who]")
+            ok(re.search(r" is (QX-PC1|qxpc2|ACCOUNTS)", ow, re.I), "owner: a label clicked says the computer's name and logins: %s" % ow[:200])
+            shot("label-who-owner", "[data-pc-who]")
+            E("() => { const b = document.getElementById('pcWho'); if (b) b.remove(); }")
+        else: ok(False, "a computer's label is a link on the Tally page")
+        leaks("the map and the label's box (allowed there only)")
+
+        print("\n==== an old saved Tally-table view holding a computer's name: every key of that computer")
+        fp = E("""(h) => { S.tsm = Object.assign({}, S.tsm || {}, {fpc: [h]}); return null; }""", "QX-PC1")
+        until("window.FCTsmViews", 8000)
+        ids_now = E("(h) => window.FCTsmViews ? window.FCTsmViews.fpcIds(h) : null", "QX-PC1")
+        if True:
+            ok(isinstance(ids_now, list) and dA["id"] in ids_now and dB["id"] in ids_now, "an old view's computer name: both logins' keys (%s)" % ids_now)
+        E("() => { S.tsm = Object.assign({}, S.tsm || {}, {fpc: []}); }")
+
         print("\n==== Help page: the same map, closed until opened")
         E("() => { S.view = 'home'; S.tallyMore = {pcmap: true}; navHome('help'); }"); settle(1500)
         hp = txt("[data-pc-map=help]")
@@ -384,10 +468,10 @@ def main():
         E("() => { window.__pane0 = TCloud.pane.devices; TCloud.pane.devices = null; (typeof PcName === 'object' && (PcName.memo.k = null)); }")
         on_client = num()
         ok(on_client == on_tally, "a client's page (the light's read only) numbers as the Tally page does (%s | %s)" % (on_client, on_tally))
-        E("() => { TCloud.pane.devices = window.__pane0; window.__devs[2].revoked = true; TLight.st.all = window.__devs.slice(); (typeof PcName === 'object' && (PcName.memo.k = null)); }")
+        E("() => { TCloud.pane.devices = window.__pane0; window.__keep = window.__devs.map((d) => d.revoked); window.__devs.forEach((d) => { if (d.info.computer === 'qxpc2') d.revoked = true; }); TLight.st.all = window.__devs.slice(); (typeof PcName === 'object' && (PcName.memo.k = null)); }")
         after = E("() => window.__devs.filter(d => !d.revoked).map(d => d.info.computer + '|' + d.info.user + '=' + tallyPcLabel(d))")
         ok(after == [x for x in on_tally if not x.startswith(H2)], "a computer removed: the others keep their numbers (%s -> %s)" % (on_tally, after))
-        E("() => { window.__devs[2].revoked = false; TLight.st.all = window.__devs.slice(); (typeof PcName === 'object' && (PcName.memo.k = null)); }")
+        E("() => { window.__devs.forEach((d, i) => { d.revoked = window.__keep[i]; }); TLight.st.all = window.__devs.slice(); (typeof PcName === 'object' && (PcName.memo.k = null)); }")
 
         print("\n==== the owner's picker: three logins' bridges on one server can be told apart")
         q = E("""() => { const now = new Date().toISOString(); const d = {id: 'e001', name: 'QXSRV9', revoked: false, created_at: '2026-01-01', last_seen: now, main_bridge: 'ba',

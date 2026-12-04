@@ -7,6 +7,7 @@ import Msg from "../parts/Msg.jsx";
 import ListTable from "../parts/ListTable.jsx";
 import { ClearBtn } from "../parts/Bell.jsx";
 import NeedAction from "../parts/NeedAction.jsx";
+import PcLabel from "../parts/PcLabel.jsx";
 import HeldBlock, { foldHeld } from "../parts/HeldBlock.jsx";
 
 const FILTERS = [["all", "All"], ["waiting", "Waiting"], ["held", "Held"], ["mismatch", "Mismatch"], ["today", "Today"]];
@@ -92,7 +93,7 @@ export default function SyncActivity() {
       cols={[
         { k: "saved", role: "date", label: "Saved in Tally", v: (r) => r.saved_at || "", cell: (r) => (r.saved_at ? tallyHm(r.saved_at) : "—") },
         { k: "entry", role: "number", label: "Entry", v: (r) => Rec.entry(r), cell: (r) => <>{Rec.entry(r)}{!S.syncClient && coName(r.client_id) && <div className="nr">{coName(r.client_id)}</div>}</> },
-        { k: "pc", role: "party", label: "Computer", v: pcOfLine, cell: (r) => pcOfLine(r) || "—" },
+        { k: "pc", role: "party", label: "Computer", v: pcOfLine, cell: (r) => (pcOfLine(r) ? <PcLabel id={r.device_id}>{pcOfLine(r)}</PcLabel> : "—") },
         { k: "state", role: "status", label: "State", v: (r) => Rec.stateWords(r), cell: (r) => <span className={"tag " + (STATE_CLS[r.state] || "warn")} data-sync-state={r.state} style={{ whiteSpace: "normal" }}>{Rec.stateWords(r)}</span> },
         { k: "act", label: "Action", v: (r) => Rec.actWords(r), cell: (r) => <span data-sync-act="">{Rec.actWords(r)}</span> },
         { k: "recv", label: "Reached FinCom", v: (r) => r.received_at || "", cell: (r) => (r.received_at ? tallyHm(r.received_at) : "—") },

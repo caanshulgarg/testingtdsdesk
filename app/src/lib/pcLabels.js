@@ -12,8 +12,8 @@ import { ownBridge } from "./ownBridge.js";
 
 /* global PcName, pcScrub */
 const core = () => (typeof PcName === "object" ? PcName.get() : null);
-// device id -> its number (1, 2, 3 …), the one numbering
-export function pcNumbers() { const m = core(); return m ? m.nums : new Map(); }
+// device id -> its computer's number (1, 2, 3 …), the one numbering (src/js/49 PcName: by computer, never moving)
+export function pcNumbers() { const m = core(); return m ? new Map([...m.pc].map(([id, g]) => [id, g.n])) : new Map(); }
 // the computer key this browser's bridge is on, when it was found here; "" otherwise
 export function hereDev() {
   try { const r = typeof TCloud === "object" && TCloud.localRow ? TCloud.localRow() : null; if (r && r.device && r.device.id) return r.device.id; } catch (e) { /* not paired */ }
@@ -26,10 +26,8 @@ export function ownDev() {
 }
 // the label of a computer key: {word, here, own, n}
 export function pcLabel(id, ctx) {
-  const c = ctx || pcCtx(), n = c.nums.get(id) || 0;
-  if (id && id === c.here) return { word: "This computer", here: true, own: true, n };
-  if (id && id === c.own) return { word: "Your Tally computer", here: false, own: true, n };
-  return { word: n ? "Computer " + n : "A computer", here: false, own: false, n };
+  const c = ctx || pcCtx(), n = c.nums.get(id) || 0, w = typeof PcName === "object" ? PcName.label(id) : "a computer";
+  return { word: w.charAt(0).toUpperCase() + w.slice(1), here: w === "this computer", own: w === "this computer" || w === "your Tally computer", n };
 }
 // what every label of one drawing needs, read once
 export const pcCtx = () => ({ nums: pcNumbers(), here: hereDev(), own: ownDev() });
@@ -57,14 +55,36 @@ export function removePc(d, ctx) {
   return TCloud.revoke(d.id, name, "Last heard " + heardWords(d.last_seen));
 }
 
-// Help & support's map: each computer's label with its real names (the one place they are shown): {id, word, n, pcs, users}
+// Help & support's map: each computer's label with its real names (the one place they are shown), its logins with their
+// numbers, a removed key marked so: [{id, word, n, pcs, users: [{login, as}], removed}], one row a computer
 export function pcMap(ctx) {
-  const c = ctx || pcCtx(), all = (typeof PcName === "object" ? PcName.all() : []).filter((d) => !d.revoked);
-  const uniq = (xs) => [...new Set(xs.map((x) => String(x || "").trim()).filter(Boolean))];
-  return all.map((d) => { const i = d.info || {}, bt = i.beat || {}, br = Object.values(i.bridges || {}), parts = String(d.name || "").split(" · ");
-    return { id: d.id, word: pcWord(d.id, c), n: c.nums.get(d.id) || 0,
-      pcs: uniq([i.computer, bt.computer].concat(br.map((b) => b && b.computer), parts.length > 1 ? [parts[0]] : [])),
-      users: uniq([i.user, bt.windowsUser].concat(br.map((b) => b && (b.user || b.windowsUser)), parts.slice(1))) }; })
-    .sort((a, b) => a.n - b.n);
+  const c = ctx || pcCtx(), P = typeof PcName === "object" ? PcName : null, m = core();
+  if (!P || !m) return [];
+  const by = new Map();
+  P.all().forEach((d) => { const g = m.pc.get(d.id); if (!g) return; const i = d.info || {}, bt = i.beat || {}, br = Object.values(i.bridges || {}), parts = String(d.name || "").split(" · ");
+    const x = by.get(g) || { id: d.id, ids: [], word: pcWord(d.id, c), n: g.n, pcs: [], users: [], removed: true };
+    x.ids.push(d.id); if (!d.revoked) { x.removed = false; x.id = d.id; }
+    [i.computer, bt.computer].concat(br.map((b) => b && b.computer), parts.length > 1 ? [parts[0]] : []).forEach((h) => { h = String(h || "").trim(); if (h && !x.pcs.includes(h)) x.pcs.push(h); });
+    P.users(d).forEach((u) => { if (!x.users.some((y) => y.login.toLowerCase() === u.toLowerCase())) x.users.push({ login: u, as: P.login(d.id, u), id: d.id }); });
+    by.set(g, x); });
+  return [...by.values()].map((x) => Object.assign(x, { users: x.users.some((u) => /[\\@]/.test(u.login)) ? x.users.filter((u) => /[\\@]/.test(u.login)) : x.users })).sort((a, b) => a.n - b.n);
 }
-if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, heardWords };
+// a label clicked ("Computer 2", "Which computer is this?"): a small box with what this person may know of it. The owner:
+// the computer's name and its logins (Help & support's map, for that one computer); a member of staff: who to ask
+const isOwner = () => !!(typeof S === "object" && S.account && S.account.me && S.account.me.role === "owner");
+export function pcWho(btn) {
+  const old = document.getElementById("pcWho"); if (old) old.remove();
+  const id = btn.getAttribute("data-pc-label") || "", row = id ? pcMap().find((x) => x.ids.includes(id)) : null;
+  const box = document.createElement("div"); box.id = "pcWho"; box.className = "pc-who"; box.setAttribute("data-pc-who", id); box.setAttribute("role", "dialog");
+  const p = (t) => { const e = document.createElement("p"); e.textContent = t; e.style.margin = "0 0 6px"; box.appendChild(e); };
+  if (row && isOwner()) { p(row.word + " is " + (row.pcs[0] || "a computer with no name") + (row.removed ? " (removed)" : "") + ".");
+    row.users.forEach((u) => p(u.as.charAt(0).toUpperCase() + u.as.slice(1) + " = " + u.login)); }
+  else p((row ? row.word : "This label") + " is how FinCom names a computer of the firm. Which one it is: ask the firm’s owner, or see Help & support on the Tally page.");
+  const close = document.createElement("button"); close.type = "button"; close.className = "linkbtn"; close.textContent = "Close"; close.onclick = () => box.remove(); box.appendChild(close);
+  const r = btn.getBoundingClientRect();
+  Object.assign(box.style, { position: "fixed", zIndex: 10000, left: Math.max(8, Math.min(r.left, innerWidth - 320)) + "px", top: Math.min(r.bottom + 6, innerHeight - 160) + "px", maxWidth: "300px",
+    background: "var(--bg, #fff)", color: "var(--ink, #111)", border: "1px solid var(--rule, #ccc)", borderRadius: "8px", padding: "10px 12px", boxShadow: "0 6px 24px rgba(0,0,0,.18)", fontSize: "13px" });
+  document.body.appendChild(box);
+  setTimeout(() => document.addEventListener("click", function off(e) { if (!box.contains(e.target)) { box.remove(); document.removeEventListener("click", off); } }), 0);
+}
+if (typeof globalThis === "object") globalThis.FCPcs = { pcNumbers, pcLabel, pcWord, pcSay, hereDev, ownDev, scrubPc, scrubAll, pcMap, pcWho, heardWords };

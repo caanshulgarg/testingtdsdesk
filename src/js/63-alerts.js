@@ -119,15 +119,6 @@ const AlertHub = {
     const a = istDay(t || Date.now()), b = istDay(Date.now()), dm = d => { const p = d.split("-"); return p[2] + "-" + MONTHS3[+p[1] - 1]; };
     return !a || a === b ? dm(b) : dm(a) + " to " + dm(b);
   },
-  // a refused bridge's words: the computer and the login that tried (not one of the firm's keys) said as "another computer"
-  // and "another login" (both forms of the login), the rest as any cloud's words
-  triedSay(x){
-    const esc = v => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    let w = String(x.words || "");
-    [x.tried_user, String(x.tried_user || "").split("\\").pop()].filter(v => v && v.length > 1).forEach(u => { w = w.replace(new RegExp(esc(u), "gi"), "another login"); });
-    if (x.tried_computer) w = w.replace(new RegExp(esc(x.tried_computer), "gi"), "another computer");
-    return pcScrub(w);
-  },
   pc(id, fallback){
     const d = typeof Rec === "object" && Rec.devOf ? Rec.devOf(id) : null;
     return d ? tallyPcLabel(d) : fallback ? PcName.ofHost(fallback) : "the Tally computer";
@@ -172,7 +163,7 @@ const AlertHub = {
         const det = [];
         if (b.gap){
           const base = [b.gap.start_point, b.gap.recorder_max, b.gap.day_max].map(x => x == null || x === "" ? NaN : Number(x)).filter(x => !Number.isNaN(x));
-          det.push("Tally's change number " + (b.gap.tally_altvchid != null ? b.gap.tally_altvchid : "?") + ", received up to " + (base.length ? Math.max(...base) : "?") + (b.gap.words ? " (" + b.gap.words + ")" : ""));
+          det.push("Tally's change number " + (b.gap.tally_altvchid != null ? b.gap.tally_altvchid : "?") + ", received up to " + (base.length ? Math.max(...base) : "?") + (b.gap.words ? " (" + pcScrub(b.gap.words) + ")" : ""));
         }
         b.ours.concat(b.other).slice(0, 5).forEach(l => det.push("Line " + (l.line_id || l.id) + ": " + [l.vch_type, l.vch_no].filter(Boolean).join(" ") + (l.held_why ? " — " + pcScrub(l.held_why) : " — " + l.state)));
         if (pcs.length) det.push("Computer" + (pcs.length > 1 ? "s" : "") + ": " + pcs.join(", "));
@@ -270,16 +261,16 @@ const AlertHub = {
         (tp.bridgeAlerts || []).filter(x => !x.read_at).forEach(x => out.push({key: "bridgeid:" + x.id, fp: AlertClear.fp(["bridgeid:" + x.id]), sev: "bad", cid: "", selfClear: false, at: x.last_at || x.at,
           text: "A FinCom Bridge on " + (x.tried_user ? "another login" : "another computer") + " tried to use bridge " + x.bridge_id + ", which belongs to another computer; FinCom refused it.",
           fix: "Ask that Windows user to install FinCom Bridge again (it makes an id of its own), or release this bridge's identity on the Tally page.",
-          details: AlertHub.triedSay(x), act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
+          details: pcRefused(x.bridge_id, x.owner_device_id), act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
       }
       // ---- many ledgers missing from one read of Tally (migration 131, 30-Oct-2026): nothing is marked until the owner
       // or staff answers (Confirm / Keep: app/src/parts/LedgerDrop.jsx). Asked: "bad", no Clear (never hidden quietly);
       // any other state unread: information, Mark read
       const drop = x => x.kind === "summary" && x.data && x.data.what === "ledger_drop";
       unread.filter(drop).forEach(x => { const ask = x.data.state === "pending"; out.push({key: "ledgers:" + x.id, fp: ask ? "" : AlertClear.fp(["ledgers:" + x.id + ":" + x.data.state]),
-        sev: ask ? "bad" : "info", cid: x.client_id || "", text: x.words, fix: "", at: x.at, selfClear: ask, alert: ask ? null : x, drop: ask ? x : null}); });
+        sev: ask ? "bad" : "info", cid: x.client_id || "", text: pcScrub(x.words), fix: "", at: x.at, selfClear: ask, alert: ask ? null : x, drop: ask ? x : null}); });
       // ---- what cannot clear itself: the daily summary, until read
-      unread.filter(x => x.kind === "summary" && !drop(x)).forEach(x => out.push({key: "alert:" + x.id, fp: AlertClear.fp(["alert:" + x.id]), sev: "info", cid: x.client_id || "", text: x.words || "The day's summary.", fix: "", details: x.at ? "At " + fmtDateTime(x.at) : "", at: x.at, selfClear: false, alert: x}));
+      unread.filter(x => x.kind === "summary" && !drop(x)).forEach(x => out.push({key: "alert:" + x.id, fp: AlertClear.fp(["alert:" + x.id]), sev: "info", cid: x.client_id || "", text: pcScrub(x.words) || "The day's summary.", fix: "", details: x.at ? "At " + fmtDateTime(x.at) : "", at: x.at, selfClear: false, alert: x}));
       // ---- Tally tell (migration 221): the open 'tell' rows (cleared_at null), the cloud's sentence (app/src/lib/tallyTell.js)
       if (typeof FCTell == "object") out.push(...FCTell.bell(unread));
     }

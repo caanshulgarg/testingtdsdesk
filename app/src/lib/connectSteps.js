@@ -126,8 +126,9 @@ export function heardOf() {
   });
   // next-fix-no-names (the owner: no other person's Windows login on a page): each login is "Windows login 1", "Windows
   // login 2" (in the order of their names, so the same login keeps its number), and a port held by one of them says which
-  // (the same numbers as everywhere, src/js/49 PcName.login: a computer's logins in the order of their names)
-  const said = (g) => { const who = new Map(g.lines.map((x, i) => [lc(x.user), typeof PcName === "object" ? PcName.login(g.pc, x.user, true) : "Windows login " + (i + 1)]));
+  // (the same numbers as everywhere, src/js/49 PcName.login: a computer's logins by when each was first seen; never "your")
+  const keyOf = (pc) => { const P = typeof PcName === "object" ? PcName : null, d = P && P.all().find((x) => P.host(x) === lc(pc).split(".")[0]); return d ? d.id : ""; };
+  const said = (g) => { const id = keyOf(g.pc), who = new Map(g.lines.map((x, i) => { const w = id ? PcName.login(id, x.user) : ""; return [lc(x.user), w && w !== "your login" && w !== "another login" ? w : "Windows login " + (i + 1)]; }));
     g.lines.forEach((x) => { x.who = who.get(lc(x.user)); x.say = heardSay(x.b, (u) => who.get(lc(short(u))) || "another login"); delete x.b; }); return g; };
   // (only a shared computer, two or more Windows logins heard: the case where this browser can't tell which is its own. A
   // computer of one login is the office's Tally, never told to a browser that has no bridge of its own: next-tally-own-status)
@@ -150,6 +151,13 @@ function heardSay(b, whoOf) {
   return "FinCom Bridge is running";
 }
 
+// the bridge's own words with the login that holds the port (its tallyOff.heldUser, whatever FinCom knows of it) said as
+// "another login", then as any bridge's words (src/js/49 pcScrub): next-fix-no-names
+function noWho(say, off) {
+  let w = String(say || ""); const u = off && typeof off === "object" ? String(off.heldUser || "").trim() : "";
+  [u, u.split("\\").pop().split("@")[0]].filter((x) => x.length > 1).forEach((x) => { w = w.replace(new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=['’]s Tally)", "gi"), "another login"); });
+  return typeof pcScrub === "function" ? pcScrub(w) : w;
+}
 // the six steps: {mode: login | laptop, login, steps: [{n, key, title, state: done | now | later, say, act, hook}], now, firm}
 // opts: {latest (the setup's version), rows, extra (the Tally page's rows and their extra: rowsFor)}
 export function connectSteps(opts) {
@@ -214,7 +222,7 @@ export function connectSteps(opts) {
       if (off) {
         const fr = r === "reopen" ? 0 : admin || r === "clash" || r === "program" ? Number(off.ownPort) || free : r === "lost" ? Number(off.lastPort) : Number(off.port) || 0;
         const both = (r === "clash" || r === "program") && off.shared === true && off.iniKind !== "virtualStore" && Number(off.want) > 0 && fr > 0;
-        put("connect", false, both ? WORDS.sharedClash(Number(off.want), off.heldBy && off.heldUser ? short(off.heldUser) : "", fr) : ((typeof pcScrub === "function" ? pcScrub(shown(say)) : shown(say)) || WORDS.mode(free)) + warn, fr > 0 ? { kind: "check", free: fr } : { kind: "check" }, OFF_HOOK[r] || "mode");
+        put("connect", false, both ? WORDS.sharedClash(Number(off.want), off.heldBy && off.heldUser ? short(off.heldUser) : "", fr) : (noWho(shown(say), off) || WORDS.mode(free)) + warn, fr > 0 ? { kind: "check", free: fr } : { kind: "check" }, OFF_HOOK[r] || "mode");
       } else if (held) put("connect", false, WORDS.clash(held, holderOf(devs, held, login), free) + warn, { kind: "check", free }, "clash");
       else if (/set but not on yet/i.test(say)) put("connect", false, WORDS.reopen, { kind: "check" }, "reopen");
       else put("connect", false, WORDS.mode(free) + warn, { kind: "check", free }, warn ? (warn === " " + WORDS.shared ? "shared" : "cantwrite") : "mode");
@@ -224,7 +232,7 @@ export function connectSteps(opts) {
     // "no Tally running in this login" meanwhile: its own words, as step 3 (2.5.4 tells a closed Tally apart, and an
     // "owner unknown" Tally is the administrator's words; the bridge keeps this say for a day)
     put("tally", true, "", null, "", "TallyPrime is running in this login");
-    put("connect", false, typeof pcScrub === "function" ? pcScrub(shown(say)) : shown(say), { kind: "check" }, "reopen");
+    put("connect", false, noWho(shown(say), src.tallyOff), { kind: "check" }, "reopen");
   } else {
     // (a bridge before 2.5.4 cannot tell a closed Tally from one whose connection is off: both, with the menu path)
     const pre254 = !!ver && vk(ver) < vk("2.5.4") && (!why || /^no tally running/.test(why) || why === "another user");

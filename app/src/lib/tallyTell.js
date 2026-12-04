@@ -70,6 +70,24 @@ function clean(b) {
   if (h && h.sig === sig && sig && h.k === sig.k) return h.out;
   const out = deep(b); CLEAN.set(b, { sig, k: sig && sig.k, out }); return out;
 }
+// the cloud's computer line (migration 221 tally_tell_device: "Open Tally on <computer>." and its kin) made again from its
+// code with the computer's label, and its login when that computer has several ("this computer (Windows login 2)"); a code
+// not known: the line's own computer field said as the label (next-fix-no-names)
+const PC_TELL = { bridge_off: "Start FinCom Bridge on #.", old_bridge: "Update FinCom Bridge on #.", tally_closed: "Open Tally on #.", run_as_admin: "Tally on # runs as administrator. Open it normally.",
+  addon: "Load the FinCom add-on in Tally on # (F1 › TDLs & Add-ons).", paused: "Reading is paused on #. Click Resume in the tray icon." };
+export function pcWho(id) {
+  const P = typeof PcName === "object" ? PcName : null; if (!P || !id) return "a computer";
+  const m = P.get(), g = m.pc.get(id), d = g && g.logins.length > 1 ? P.all().find((x) => x.id === id) : null, l = d ? P.login(id, P.users(d)[0]) : "";
+  return m.word(id) + (l && l !== "your login" ? " (" + l + ")" : "");
+}
+export function pcTell(d) {
+  if (!d || !d.words) return "";
+  const w = d.device ? pcWho(d.device) : "a computer", t = PC_TELL[d.code], cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  if (t) return cap(t.replace("#", w));
+  const c = String(d.computer || "").trim(), esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const o = c.length > 1 ? String(d.words).replace(new RegExp(esc(c), "gi"), w) : String(d.words);
+  return typeof pcScrub === "function" ? pcScrub(o) : o;
+}
 export function device(id) { const v = view(); return (v && id && v.computers.find((d) => d && d.device === id)) || null; }
 export const computers = () => { const v = view(); return v ? v.computers.filter(Boolean) : []; };
 
@@ -98,4 +116,4 @@ export function bell(unread) {
   });
 }
 
-if (typeof globalThis === "object") globalThis.FCTell = { load, view, book, device, computers, icon, chip, bell, forget, nextOpen };
+if (typeof globalThis === "object") globalThis.FCTell = { load, view, book, device, computers, icon, chip, bell, forget, nextOpen, pcTell };

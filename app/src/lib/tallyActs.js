@@ -131,8 +131,8 @@ const acts = {
   async makeMain(r){
     const others = this.bridgesHeard().filter(x => x.device.id === r.device.id && x.id !== r.id);
     const ok = await askConfirm({title: "Make this the main bridge?", ok: "Make it the main bridge",
-      body: "<p><b>FinCom Bridge " + esc(r.version) + "</b> on <b>" + esc(pcw(r.device)) + "</b>" + (r.user ? " (" + esc(this.isOwn(r) ? "your login" : PcName.login(r.computer, r.user)) + ")" : "") + " will read Tally <b>and post</b> to it. " + PC_MAP_LINK + "</p>" +
-        (others.length ? "<p>" + others.map(x => "Bridge " + esc(x.version || "?") + (x.user ? " of " + esc(this.isOwn(x) ? "your login" : PcName.login(x.computer, x.user)) : "")).join(", ") + " on that computer stops posting at once: FinCom gives postings to the main bridge only. " +
+      body: "<p><b>FinCom Bridge " + esc(r.version) + "</b> on <b>" + esc(pcw(r.device)) + "</b>" + (r.user ? " (" + esc(this.isOwn(r) ? "your login" : PcName.login(r.device.id, r.user)) + ")" : "") + " will read Tally <b>and post</b> to it. " + PC_MAP_LINK + "</p>" +
+        (others.length ? "<p>" + others.map(x => "Bridge " + esc(x.version || "?") + (x.user ? " of " + esc(this.isOwn(x) ? "your login" : PcName.login(x.device.id, x.user)) : "")).join(", ") + " on that computer stops posting at once: FinCom gives postings to the main bridge only. " +
           "Within a minute the new bridge also stops any older bridge for its Windows user and takes over its pairing, settings and copy of the books.</p>" : "") +
         "<p>Only one bridge may ever post to Tally.</p>"});
     if (!ok) return;
