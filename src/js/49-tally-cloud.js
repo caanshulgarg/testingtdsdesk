@@ -2363,7 +2363,7 @@ function tallySignNow(co, old){
     short: x ? x.computer : "No Tally"});
   const coName = co ? want : "the client's company";
   if (!pick){
-    if (localOn && !localUp) return off("bridge", "FinCom Bridge is not running on this computer.", "Start FinCom Bridge (its icon near the clock, or from the Start menu), then keep TallyPrime open.", {computer: "this computer"});
+    if (localOn && !localUp) return off("bridge", Bridge.say(null, "FinCom Bridge is not running on this computer."), Bridge.leaveOff() ? "" : "Start FinCom Bridge (its icon near the clock, or from the Start menu), then keep TallyPrime open.", {computer: "this computer"});
     if (here) return off("bridge", "This browser is not connected to FinCom Bridge on this computer.", "Press Connect this computer on the Tally page.", {computer: "this computer"});
     return off("bridge", "FinCom Bridge is not running on any computer of the firm.", "Start FinCom Bridge on the computer with TallyPrime, or install it from the Tally page.", null);
   }
@@ -2372,7 +2372,7 @@ function tallySignNow(co, old){
   if (!old && link && typeof tallyPlain == "function" && tallyPlain(link.device_id)) return off("nocompany", coName + " is not open in Tally now.", "Open " + coName + " in Tally.", null);
   if (!pick.recent){
     if (pick.local && pick.noNet) return off("internet", pick.computer + " has no internet: FinCom Bridge is running there but cannot reach FinCom since " + tallyIst(lst.beat.missedSince) + ".", "Check the internet connection on " + pick.computer + ". Nothing is lost: FinCom Bridge sends everything when it is back.", pick);
-    if (localOn && !localUp && localIsPick(pick)) return off("bridge", "FinCom Bridge is not running on " + pick.computer + " (this computer).", "Start FinCom Bridge on this computer (its icon near the clock, or from the Start menu).", pick);
+    if (localOn && !localUp && localIsPick(pick)) return off("bridge", Bridge.say(null, "FinCom Bridge is not running on " + pick.computer + " (this computer)."), Bridge.leaveOff() ? "" : "Start FinCom Bridge on this computer (its icon near the clock, or from the Start menu).", pick);
     return off("bridge", "FinCom Bridge on " + pick.computer + " is not running or cannot reach FinCom: no word from it since " + (pick.at ? tallyIst(pick.at) : "it was set up") + ".",
       "On " + pick.computer + ": start FinCom Bridge (its icon near the clock) and check that the computer is on and has internet.", pick);
   }

@@ -5,7 +5,7 @@
 // "local-network-access"): the labels of chromium's components/site_settings_strings.grdp, as lib/ownBridge.js BLOCKED.
 //   AllowSteps  the numbered steps (card: with "Come back here and press Check again", and a small picture)
 //   AllowOpt    one quiet optional line, with Show me how, for a browser whose own bridge FinCom's cloud hears anyway
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 // what the setting is called (review of round 0, L3: the name differs by browser version; nothing said of other browsers)
 export const allowLabel = () => "“Local network access” or “Apps on device” (the name differs by browser version)";
@@ -28,11 +28,14 @@ export function AllowSteps({ card = false }) {
 // (review of round 0, M2: what does not work until then, plainly; S.allowHow: "Show me how" of a message, src/js/24 BLOCKED)
 export const OPT = "Until you allow this site to reach apps on this computer, a few Tally actions from this browser will not work: removing an entry from Tally, the FVU check, reading ledgers straight from Tally. ";
 // (review of round 1: the browser not asked yet, "prompt": Allow asks it here too (onAllow); the steps by hand once it
-// showed no box (noBox))
+// showed no box (noBox)); review of round 2 (3): the person's Hide wins over noBox until the browser is asked again
 export function AllowOpt({ onAllow, busy = false, noBox = false }) {
   const [open, setOpen] = useState(() => { const v = typeof S === "object" && !!S.allowHow; if (v) S.allowHow = 0; return v; });
+  const [hid, setHid] = useState(false);
+  useEffect(() => { if (noBox) setHid(false); }, [noBox]);
+  const shown = open || (noBox && !hid);
   return <div className="tsm-note" data-tsm-allow-opt="">{OPT}
     {onAllow && <button type="button" className="btn tpt-btn" data-tsm-allow-go="" disabled={busy} onClick={onAllow}>{busy ? "Asking…" : "Allow"}</button>}{onAllow && " "}
-    <button type="button" className="linkbtn" data-tsm-allow-how="" aria-expanded={open || noBox ? "true" : "false"} onClick={() => setOpen(!(open || noBox))}>{open || noBox ? "Hide" : "Show me how"}</button>
-    {(open || noBox) && <AllowSteps />}</div>;
+    <button type="button" className="linkbtn" data-tsm-allow-how="" aria-expanded={shown ? "true" : "false"} onClick={() => { setOpen(!shown); setHid(shown); }}>{shown ? "Hide" : "Show me how"}</button>
+    {shown && <AllowSteps />}</div>;
 }

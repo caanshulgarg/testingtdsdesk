@@ -742,7 +742,7 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
   else if (!local && !me && tc.localOn && lnaDenied()) { word = "Blocked by Chrome"; lv = "bad"; kind = "lna"; need = LNA_SAY; }
   // (a computer with no bridge of this person's own, the firm's bridges heard elsewhere: grey, never another's state)
   else if (!local && !me) { const far = !tc.localOn && week.length > 0; word = far ? NO_TALLY : "Not connected"; lv = far ? "no" : "bad"; kind = "none";
-    need = tc.localOn ? "This browser is not connected to FinCom Bridge on this computer: " + ((Bridge.st && Bridge.st.error) || "it did not answer") + "." : week.length ? "FinCom is not open on a Tally computer here." : "FinCom Bridge is not connected on this computer yet: the steps below take a minute.";
+    need = Bridge.say(null, tc.localOn ? "This browser is not connected to FinCom Bridge on this computer: " + ((Bridge.st && Bridge.st.error) || "it did not answer") + "." : week.length ? "FinCom is not open on a Tally computer here." : "FinCom Bridge is not connected on this computer yet: the steps below take a minute.");
     act = tc.localOn || !week.length ? connectBtn() : null; }
   else if (local && OC.refused && !connectedNow) { word = "Not accepted"; lv = "bad"; kind = "refused";
     need = "FinCom Bridge here has a key FinCom does not accept any more (it was connected to a firm that is gone, or its key was removed), so Tally is not reaching FinCom. Connect this computer gets a new key for " + firm + " at once."; act = connectBtn(); }

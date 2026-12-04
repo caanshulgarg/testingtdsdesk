@@ -183,7 +183,7 @@ export function connectSteps(opts) {
     if (!b && ["blocked", "ask", "nothing", "notrunning", "none"].includes(steps[0].hook)) { let h = []; try { h = heardOf(); } catch (e) { h = []; } if (h.length) steps[0].heard = h; }
     // (the browser's leave to ask while FinCom's cloud hears the firm's bridges now: installed, so no Download meanwhile)
     // (L2: a kept bridge was installed here: no Download either, one cause and one action)
-    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = !!own.kept || bridgesOf().some((x) => fresh(x.at)); steps[0].kept = !!own.kept; }
+    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = !!own.kept || ["paired", "remembered"].includes((own.own || {}).how) || bridgesOf().some((x) => fresh(x.at)); steps[0].kept = !!own.kept; }
   }
   // 2 and 3: TallyPrime in this login and its connection, from this login's own bridge only
   const here = own.from === "here" && typeof Bridge === "object" ? Bridge.st || {} : null;

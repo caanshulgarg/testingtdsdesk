@@ -338,7 +338,9 @@ def run(br, look, width):
         r = E("() => { const co = %s; try { const r = tallySignNow(co); return [r.reason, r.fix].join(' '); } catch (e) { return 'THROW ' + e; } }" % TC)
         says("the client's Tally sign (tallySignNow), no bridge heard", r)
         if lazy("postLineFor"):
-            r = E("() => { const co = %s; try { return postLineFor(co).action; } catch (e) { return 'THROW ' + e; } }" % TC)
+            # (the client's Tally company chosen and confirmed, so the line's words are the bridge's, not the setup's)
+            r = E("() => { const co = Object.assign({}, %s); co.postTo = co.name; const cs = window.choiceState; window.choiceState = () => 'confirmed';"
+                  " try { return postLineFor(co).action; } catch (e) { return 'THROW ' + e; } finally { window.choiceState = cs; } }" % TC)
             says("the Post to Tally line (postLineFor), no bridge heard", r)
         else: ok(False, "R2-1. postLineFor is loaded")
         print("== R2-1. paired, permission denied, every bridge silent 30 minutes: the client's Tally sign")

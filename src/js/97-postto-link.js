@@ -25,7 +25,7 @@ function postLineFor(co){
   } else if (local){
     bridge = "FinCom Bridge " + (Bridge.st.version || ""); computer = Bridge.st.computer || "this computer"; tally = bridgeLive(co) ? "open" : "";
     if (!bridgeLive(co)){ state = ""; action = Bridge.st.tallyUp ? "Open " + company + " in Tally" : "Tally not open on " + (Bridge.st.computer || "this computer"); }
-  } else if (Bridge.on()){ bridge = "FinCom Bridge"; state = ""; action = "FinCom Bridge is not answering on this computer"; go = "tally"; }
+  } else if (Bridge.on()){ bridge = "FinCom Bridge"; state = ""; action = Bridge.say(null, "FinCom Bridge is not answering on this computer"); go = "tally"; }
   else { state = ""; action = "Install FinCom Bridge"; go = "tally"; }
   if (lp){ if (!lp.linked.length){ state = ""; action = "Link to Tally"; go = "tally"; } else if (!lp.allowed.length){ state = ""; action = "Allow posting"; go = "cotally"; } }
   else if (!co.postTo){ state = ""; action = "Choose the Tally company"; go = "cotally"; }

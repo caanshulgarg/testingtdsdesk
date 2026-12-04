@@ -186,9 +186,9 @@ const LinkRec = {
   async sendTo(co, name){
     const r = await this.guidTo(co, name, true);
     if (!r.guid) return r;
-    let j = null;
-    try { j = await Bridge.call("/status", null, 15000); } catch (e){}
-    if (!j) return {guid: "", why: "Nothing was sent to Tally: FinCom Bridge on this computer is not answering. Start it, then try again."};
+    let j = null, err = null;
+    try { j = await Bridge.call("/status", null, 15000); } catch (e){ err = e; }
+    if (!j) return {guid: "", why: "Nothing was sent to Tally: " + Bridge.say(err, "FinCom Bridge on this computer is not answering. Start it, then try again.")};
     return j.linkGuid === true ? r : {guid: "", why: "Nothing was sent to Tally: update FinCom Bridge on this computer to post or remove entries (this one does not check the linked company's ID)."};
   },
   // two names of one company: the same words, or one linked company's names (its record's and its name in Tally now)

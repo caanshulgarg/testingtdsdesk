@@ -969,9 +969,10 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   let stop = null, back = null;
   try { const dv = tallyDevs(); stop = bridgeStopped(dv); back = stop ? null : bridgeBack(dv); } catch (e) { stop = back = null; }
   // (review of round 0, L2: a bridge kept from before sign-out, the browser not let in: step 1 says it all, one action)
-  const kept = !!(cs.now && cs.now.kept);
-  if (kept) stop = back = null;
-  // (review of round 1, L2: step 1's Allow is the one action: no Check again beside it)
+  // (review of round 2, 2: the browser may not look, so it cannot tell "stopped" from "not allowed": step 1's leave only)
+  const kept = !!(cs.now && cs.now.kept), leave = down && ["blocked", "ask"].includes(cs.now.hook);
+  if (kept || leave) stop = back = null;
+  // (review of round 1, L2: step 1's Allow is the one action: no Check again beside it; round 2, L6: nor beside its own)
   const ask = down && cs.now.hook === "ask";
   if (!ready) { dot = "idle"; title = "Looking for your Tally…"; sub = ""; }
   else if (stop) { dot = "warn"; title = stop.title; sub = stop.todo; }
@@ -1008,7 +1009,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {/* next-tally-simple2: How to connect opens the six steps under this card */}
       {cs.mode === "laptop" && <button type="button" className="linkbtn" data-tsm-steps-link="laptop" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
       {login && !down && <button type="button" className="linkbtn" data-tsm-steps-link="" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
-      {!ask && <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}</span>
+      {!leave && <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}</span>
   </section>;
 }
 // not connected and no client in the table: the short card (the design's "Clients and Tally" under the steps)

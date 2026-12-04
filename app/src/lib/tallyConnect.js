@@ -37,7 +37,8 @@ export function within(p, ms, why) {
   ms *= (typeof window !== "undefined" && window.__ocMsScale) || 1;    // the tests: a shorter limit
   return Promise.race([Promise.resolve(p).finally(() => clearTimeout(t)), new Promise((_, no) => { t = setTimeout(() => no({ code: "timeout", message: why }), ms); })]);
 }
-const msg = (e) => String((e && e.message) || e || "no answer");
+// (next-fix-local-allow, review of round 2: a failure to reach the bridge worded in one place, Bridge.say)
+const msg = (e) => typeof Bridge === "object" && Bridge.say ? Bridge.say(e, String((e && e.message) || e || "no answer")) : String((e && e.message) || e || "no answer");
 const pcName = (st) => (st && st.computer ? st.computer + (st.user ? " (" + String(st.user).split("\\").pop() + ")" : "") : "this computer");
 const firmName = () => (typeof S === "object" && S.firm && S.firm.firmName) || "your firm";
 
@@ -256,7 +257,7 @@ export async function connectNow(opts) {
     // finding 2: this login's own bridge is known (installed here) and only another login's answers: start it, not install
     if (h.known) return { st: "stopped", say: START_SAY };
     if (h.other) return { st: "other", say: "The FinCom Bridge here belongs to another Windows user" + (h.other.windowsUser || h.other.user ? " (" + (h.other.windowsUser || h.other.user) + ")" : "") + ". Install FinCom Bridge while signed in to Windows as you (“Just for me”)." };
-    return { st: "none", say: "FinCom Bridge is not running on this computer. Download it below and open it; if it is installed, start it from the Start menu (FinCom Bridge)." };
+    return { st: "none", say: Bridge.say(null, "FinCom Bridge is not running on this computer. Download it below and open it; if it is installed, start it from the Start menu (FinCom Bridge).") };
   }
   // 2. the bridge's own status (no Tally request), its cloud link and the cloud's view of it
   try { await within(Bridge.refresh(false), STEP_MS, "FinCom Bridge did not answer in time."); } catch (e) { return { st: "error", say: msg(e) }; }

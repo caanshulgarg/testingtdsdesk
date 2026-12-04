@@ -90,7 +90,9 @@ function portsToTry() {
 // what the last look found (null: not looked yet); reads only, whoever calls it, as often as the page is drawn
 export const localBridges = () => LOCALB.list;
 const sigOf = (xs) => JSON.stringify(xs.map((x) => [Number(x.bridgePort || x.port) || 0, x.bridgeId || "", x.sameSession, x.windowsUser || "", x.version || ""]));
-function look() {
+// one: a person's Allow while the browser may not look yet: one address (the browser's box needs one request); the whole
+// range once it is allowed (onPerm)
+function look(one) {
   if (typeof Bridge !== "object" || !Bridge.probe || (Bridge.blocked && Bridge.blocked())) { LOCALB.blocked = true; if (LOCALB.list === null) LOCALB.list = []; return; }
   LOCALB.blocked = false;
   if (LOCALB.busy) return;            // an ask while asking is that same look
@@ -117,7 +119,8 @@ function look() {
     if (h && !h.stale && h.gen === HERE.gen) [].concat(h.asked || [], had.map((x) => Number(x.port) || 0)).forEach((p) => asked.add(p));
     if (sure(had)) return had;
     let hint = []; try { hint = ownHint().ports; } catch (e) { hint = []; }
-    const first = [...new Set([Bridge.urlPort ? Bridge.urlPort(cfgOf().url || "") : 0].concat(hint))].filter((p) => p >= 1 && !asked.has(p));
+    let first = [...new Set([Bridge.urlPort ? Bridge.urlPort(cfgOf().url || "") : 0].concat(hint))].filter((p) => p >= 1 && !asked.has(p));
+    if (one) first = (first.length ? first : [9100]).slice(0, 1);
     first.forEach((p) => asked.add(p));
     return ask(first).then((ys) => had.concat(ys.filter(Boolean)));
   });
@@ -125,12 +128,12 @@ function look() {
   const lp = HERE.lookP = stage1.then((xs) => { const m = (xs || []).find((x) => x && x.sameSession === true);
     if (m && HERE.gen === g) HERE.last = { at: Date.now(), gen: g, base: u0.replace(/\/+$/, ""), h: { mine: m, other: null, old: null, known: false, hint: { id: "", user: "", ports: [] }, all: xs, asked: [...asked], gen: g } }; }, () => {})
     .finally(() => { if (HERE.lookP === lp) HERE.lookP = null; });
-  stage1.then(async (xs) => (!xs ? null : sure(xs) ? xs : HERE.gen !== g || String(cfgOf().url || "") !== u0 ? null : xs.concat(await ask(ports.filter((p) => !asked.has(p))))))
+  stage1.then(async (xs) => (!xs ? null : sure(xs) || one ? xs : HERE.gen !== g || String(cfgOf().url || "") !== u0 ? null : xs.concat(await ask(ports.filter((p) => !asked.has(p))))))
     .then((xs) => xs && xs.filter((x) => x && (x.bridge || x.version)), () => [])
     .then((list) => {
       if (gen !== LOCALB.n) return;    // (a look started over meanwhile: its answer counts, not this one)
       if (!list) { LOCALB.busy = false; look(); return; }
-      fixRemembered(list, ports);
+      fixRemembered(list, one ? [...asked] : ports);
       const sig = sigOf(list), changed = LOCALB.list === null || sig !== LOCALB.sig;
       Object.assign(LOCALB, { list, sig, at: Date.now(), busy: false, cut: false });
       // (a later task: never inside the drawing that asked; only when it changes what the Tally page or a picker shows)
@@ -189,7 +192,7 @@ function onPerm() {
 // step 1 shows the steps to allow it by hand
 export function askAllow() {
   if (LOCALB.busy) return;
-  HERE.last = null; HERE.askAt = Date.now(); LOCALB.noBox = false; LOCALB.n++; look(); soonDraw();
+  HERE.last = null; HERE.askAt = Date.now(); LOCALB.noBox = false; LOCALB.n++; look(LOCALB.perm !== "granted"); soonDraw();
   setTimeout(() => { permOf().then((v) => { if (v) LOCALB.perm = v; if (v === "prompt") LOCALB.noBox = true; soonDraw(); }, () => {}); }, 1500);
 }
 // once for this tab at its start (below), and once more the first time the Tally page or the icon's popover asks (a bridge
