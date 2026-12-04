@@ -52,10 +52,14 @@ export function heardWords(at) {
 // "your login", "Windows login 2"; "" when its computer has only this key (nothing to tell apart). Every login's key of a
 // shared server is one computer, so the Computers table and the Remove box say which login's key a row is (fix round 2 of
 // check round 1, finding 6)
+// (fix round 2 of check round 1, finding 7: two keys of this computer that would still read the same, a login's old key
+// and its new one, add the key's own code: "this computer (your login, key K7R)", so two Remove boxes never read alike)
+const loginOf = (d) => { const u = String(d.name || "").split(" · ")[1] || PcName.users(d)[0] || ""; return u ? PcName.login(d.id, u) : ""; };
 export function keyLogin(d) {
   const m = core(), g = m && d ? m.pc.get(d.id) : null; if (!g || g.keys.length < 2 || typeof PcName !== "object") return "";
-  const u = String(d.name || "").split(" · ")[1] || PcName.users(d)[0] || "";
-  return u ? PcName.login(d.id, u) : "";
+  const l = loginOf(d); if (!l) return "";
+  const twin = g.keys.some((k) => { const x = k !== d.id && m.byId ? m.byId.get(k) : null; return !!x && loginOf(x) === l; });
+  return twin ? l + ", key " + g.code : l;
 }
 // Remove: the box says which computer and when it was last heard ("Remove Computer 2? Last heard today 14:05"); a key of a
 // computer with several logins' keys says whose ("Remove this computer (Windows login 2)?")
@@ -130,10 +134,10 @@ export function isMine(d) {
   return d.id === c.here || d.id === c.own || (!!me && typeof PcName === "object" && PcName.users(d).some((u) => sh(u) === me));
 }
 export const supportPc = (d, name) => (isOwner() ? name : d ? pcWord(d.id) : "A computer");
-export function supportUser(u, mine) {
+export function supportUser(u, mine, peers) {
   if (isOwner()) return u;
   if (mine) return sh(u) || u;
-  const c = pcCtx(), id = c.here || c.own, w = id && typeof PcName === "object" ? PcName.login(id, u) : "";
+  const c = pcCtx(), id = c.here || c.own, w = id && typeof PcName === "object" ? PcName.login(id, u, peers) : "";
   return w && w !== "your login" ? w : "another login";
 }
 export const supportLog = (t) => (isOwner() ? t : typeof PcName === "object" && PcName.logLine ? PcName.logLine(t) : "");

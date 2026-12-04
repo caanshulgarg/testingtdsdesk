@@ -587,6 +587,76 @@ def round7(p):
     ok(same and all(re.match(r"^Computer [A-Z0-9]{3,} \| Windows login [A-Z0-9]{3,}", x) for x in base) and len(set(x.split(" | ")[0] for x in base)) == 4,
        "finding 13: two fresh browsers and a member of staff, before and after a key removed and a computer renamed: the same labels (%s)" % json.dumps({"%s/%s" % k: v for k, v in seen.items()} if not same else base, ensure_ascii=False))
 
+# ======================= check round 1 of the re-check (fix round 2): a company named like one of the firm's full logins
+# ("PC\\Rent 2026", a key "PC · Rent") is never a reason to change words: the bell's "changes waiting" notice keeps the
+# bridge's words, and so does the beat as read; the cloud's tell sentences for that company as written (Tally page,
+# bell). Two keys proven on this computer that hold one login read differently (a re-paired login's old and new key)
+def round8(p):
+    print("\n==== the re-check: a company named like a firm login keeps its words; two keys of one login on this computer apart")
+    SA = open(os.path.join(HERE, "run_sync_activity.py")).read().split('SETUP = """', 1)[1].split('"""', 1)[0]
+    AL = open(os.path.join(HERE, "run_alerts.py")).read().split('SETUP = """', 1)[1].split('"""', 1)[0]
+    D = ["d0000000-0000-4000-8000-0000000008%02d" % i for i in range(1, 10)]
+    def dv(i, comp, user, created, bid):
+        b = {"at": "ago:0.3", "version": "2.5.22", "computer": comp, "user": user, "mode": "main", "runMode": "user", "tally": True, "tallyState": "open", "open": ["ZZ TEST"]}
+        bt = {"at": "ago:0.3", "every": 30, "tally": True, "tallyState": "open", "open": ["ZZ TEST"], "paused": False, "computer": comp, "windowsUser": user}
+        return {"id": i, "name": comp + " \u00b7 " + user.split("\\")[-1], "revoked": False, "last_seen": "ago:0.3", "version": "2.5.22", "main_bridge": bid,
+                "info": {"computer": comp, "user": user, "beat": bt, "bridges": {bid: b}}, "created_at": created}
+    def page(here, me, loc, setup):
+        br = p.chromium.launch(); c = br.new_context(viewport={"width": 1500, "height": 1000}); pg = c.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+        pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2000)
+        E = lambda js, *a: pg.evaluate(js, *a)
+        E("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(600)
+        E(setup[0], setup[1]); pg.wait_for_timeout(1200)
+        E("([id, me]) => { Bridge.st.user = me; TCloud.localRow = () => (id ? {device: {id}} : null); FCOwn.bridge = () => ({user: me, dev: {id}}); PcName.memo = {k: null}; if (window.FCNewLook) FCNewLook.set(true); S.account.me.role = 'owner'; }", [here, me])
+        E("() => navHome('tally')"); pg.wait_for_timeout(1500)
+        try: pg.wait_for_function("typeof FCTell === 'object' && typeof FCPcs === 'object'", timeout=20000)
+        except Exception: pass
+        E("(loc) => { if (window.FCOwn && FCOwn.LOCALB) FCOwn.LOCALB.list = loc.map(b => ({bridgeId: b, sameSession: true})); PcName.memo = {k: null}; }", loc)
+        return br, pg, E
+    # (A) finding 2: the own computer's "changes waiting" notice in the bell, its company named like a firm login
+    for co in ("PC\\Rent 2026", "Tally\\Accounts receivable"):
+        wait = "3 changes of " + co + " waiting to go to FinCom (oldest since 10:00)"
+        ad = [dv(D[0], "OFFICE", "OFFICE\\anshul", "2026-09-01T00:00:00Z", "go-81"), dv(D[1], "PC", "PC\\Rent", "2026-09-02T00:00:00Z", "go-82"),
+              dv(D[2], "ACCOUNTS", "ACCOUNTS\\Rent", "2026-09-03T00:00:00Z", "go-83"), dv(D[3], "Tally", "Tally\\Accounts", "2026-09-04T00:00:00Z", "go-84")]
+        ad[0]["info"]["beat"]["recorderWaitWords"] = wait; ad[0]["info"]["beat"]["recorderWaitSince"] = "ago:5"
+        br, pg, E = page(D[0], "OFFICE\\anshul", ["go-81"], (AL, ["owner", ad, [], "", ""]))
+        E("() => { TCloud.seeDevs(window.__devs); TLight.st.devs = window.__devs; TLight.st.all = window.__devs; TCloud.pane.devices = window.__devs; PcName.memo = {k: null}; if (typeof AlertHub === 'object') AlertHub.reset(); render(); }"); pg.wait_for_timeout(1500)
+        hub = E("() => AlertHub.all().filter(a => /^ownwait:/.test(a.key)).map(a => a.text)")
+        kept = E("() => window.__devs[0].info.beat.recorderWaitWords")
+        ok(hub == [wait + "."] and kept == wait, "finding 2: the bell's 'changes waiting' notice with %s as written, and the beat as read (%s | %s)" % (co, json.dumps(hub, ensure_ascii=False), json.dumps(kept, ensure_ascii=False)))
+        br.close()
+    # (B) finding 1: the cloud's tell sentences for a company named like a firm login: the Tally page's book and the bell
+    co = "PC\\Rent 2026"; t = "Tally is closed. Open %s in Tally." % co
+    ad = [dv(D[0], "OFFICE", "OFFICE\\anshul", "2026-09-01T00:00:00Z", "go-81"), dv(D[1], "PC", "PC\\Rent", "2026-09-02T00:00:00Z", "go-82")]
+    br, pg, E = page(D[0], "OFFICE\\anshul", ["go-81"], (AL, ["owner", ad, [], "", ""]))
+    E("() => { TLight.st.devs = window.__devs; TLight.st.all = window.__devs; TCloud.pane.devices = window.__devs; PcName.memo = {k: null}; }")
+    got = E("""async ([co, t]) => { const cid = Object.values(S.companies).find(x => x.tallyName === 'ZZ TEST').id;
+      const rpc = TCloud.rpc, api = Cloud.api;
+      TCloud.rpc = async (fn, a) => fn === 'tally_tell_view' ? {ok: true, at: new Date().toISOString(), computers: [], books: [{book: 'b1', client: cid, company: co, cause: {code: 'tally_closed', words: t, fix: null}, read: {code: 'tally_closed', words: t, fix: null}, post: {code: 'tally_closed', words: 'Entries go to Tally when ' + co + ' is open in Tally.', fix: null}, changes: {code: null, words: null, fix: null}, days: {n: 1, oldest: '2026-12-01'}, since: null, affected: true}]} : rpc(fn, a);
+      Cloud.api = async (p, o) => /^tally_alerts\?/.test(p) && /kind=eq\.tell/.test(p) ? [{id: 881, client_id: cid, book_id: 'b1', kind: 'tell', words: t, data: {code: 'tally_closed'}, at: new Date().toISOString(), read_at: null, cleared_at: null}] : api(p, o);
+      FCTell.forget(); FCTell.load(true); await new Promise(r => setTimeout(r, 400));
+      const b = FCTell.book(cid, co) || {};
+      return [b.cause && b.cause.words, b.post && b.post.words, (FCTell.bell([])[0] || {}).text, FCTell.chip({id: cid, tallyName: co})]; }""", [co, t])
+    ok(got == [t, "Entries go to Tally when %s is open in Tally." % co, t, t], "finding 1: the cloud's tell sentences with %s as written (the book, the bell, the chip) %s" % (co, json.dumps(got, ensure_ascii=False)))
+    br.close()
+    # (C) finding 7: a shared server SRV1: ravi (this browser) with an old key, priya re-paired (her old and new key both list her
+    # bridge, which answers here): each row and each Remove box reads differently
+    sd = [dv(D[4], "SRV1", "SRV1\\ravi", "2026-01-01T00:00:00Z", "go-85"), dv(D[5], "SRV1", "SRV1\\ravi", "2026-02-01T00:00:00Z", "go-85"),
+          dv(D[6], "SRV1", "SRV1\\priya", "2026-03-01T00:00:00Z", "go-86"), dv(D[7], "SRV1", "SRV1\\priya", "2026-04-01T00:00:00Z", "go-86")]
+    br, pg, E = page(D[5], "SRV1\\ravi", ["go-85", "go-86"], (SA, ["owner", sd, [], ""]))
+    E("(loc) => { if (window.FCOwn && FCOwn.LOCALB) FCOwn.LOCALB.list = loc.map(b => ({bridgeId: b, sameSession: true})); PcName.memo = {k: null}; S.tallyTab = 'settings'; render(); }", ["go-85", "go-86"]); pg.wait_for_timeout(2500)
+    E("() => { PcName.memo = {k: null}; render(); }"); pg.wait_for_timeout(1200)
+    rows = dict(E("() => [...document.querySelectorAll('[data-cloud-pc]')].map(r => [r.getAttribute('data-cloud-pc'), r.innerText.replace(/\\s+/g, ' ').trim()])"))
+    tit = []
+    for rid in D[4:8]:
+        E("(id) => { const b = document.querySelector('[data-pc-remove=\"' + id + '\"]'); b && b.click(); }", rid); pg.wait_for_timeout(700)
+        tit.append(E("() => { const b = document.getElementById('confirmBox'); return b ? b.innerText.replace(/\\s+/g, ' ').split('?')[0] : ''; }"))
+        E("() => { const n = document.querySelector('#confirmBox [data-cbx=no]'); n && n.click(); }"); pg.wait_for_timeout(400)
+    cells = [re.sub(r"\s*(Remove|Which computer is this\?).*$", "", rows.get(i, "")) for i in D[4:8]]
+    ok(all(tit) and len(set(tit)) == 4 and not re.search("SRV1|ravi|priya", " ".join(tit + list(rows.values()))), "finding 7: four keys of one server, two per login: four different Remove boxes, no name (%s)" % tit)
+    br.close()
+
 def main():
     books = json.load(open(CACHE))
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -596,6 +666,7 @@ def main():
       elif os.environ.get("NO_NAMES_PART") == "round5": round5(p)
       elif os.environ.get("NO_NAMES_PART") == "round6": round6(p)
       elif os.environ.get("NO_NAMES_PART") == "round7": round7(p)
+      elif os.environ.get("NO_NAMES_PART") == "round8": round8(p)
       else:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2 if SHOTS else 1, accept_downloads=True)
@@ -1030,6 +1101,7 @@ def main():
         round5(p)
         round6(p)
         round7(p)
+        round8(p)
     srv.shutdown()
     print("\nleaks: %d" % len(found))
     for w, x in found[:60]: print("  - %s | %s | %s | %s" % (w[:60], x["how"], x["at"][:50], x["text"][:200]))

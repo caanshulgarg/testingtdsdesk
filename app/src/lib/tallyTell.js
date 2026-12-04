@@ -51,24 +51,13 @@ export function book(cid, company) {
   const all = v.books.filter((b) => b && b.client === cid);
   if (!all.length) return null;
   const k = norm(company);
-  return clean((k && all.find((b) => norm(b.company) === k)) || all.find((b) => b.cause && b.cause.code) || all[0]);
+  return (k && all.find((b) => norm(b.company) === k)) || all.find((b) => b.cause && b.cause.code) || all[0];
 }
-// next-fix-no-names: the cloud's sentences can name a computer ("Start FinCom Bridge on NWS144."): said in fixed words with
-// the computer's label (lib/pcName.js PcName.scrub, its "tell" templates), kept a while for the same book and computers
+// next-fix-no-names (fix round 2 of check round 1, finding 1): the book's sentences (cause, read, post, changes, earlier) and
+// the bell's 'tell' rows are A.1's fixed words with only the company in them (migration 221: "no computer or user names"):
+// shown as written, never looked at, so a company named like a login ("PC\Rent 2026") is never changed. Only the computers'
+// lines name a computer: pcTell makes them again from their code
 const scrub = (t) => (typeof pcScrub === "function" ? pcScrub(t, "tell") : t);
-// (only the sentences, words / say / why, in the book and its parts; never a list or a name: a company, the days)
-const SENT = new Set(["words", "say", "why"]);
-const deep = (x) => (Array.isArray(x) || !x || typeof x !== "object" ? x
-  : Object.fromEntries(Object.entries(x).map(([k, y]) => [k, SENT.has(k) && typeof y === "string" ? scrub(y) : y && typeof y === "object" && !Array.isArray(y) ? deep(y) : y])));
-const CLEAN = new WeakMap();
-function clean(b) {
-  if (!b || typeof b !== "object") return b;
-  // (worked out again when the computers change: lib/pcName.js PcName's own memo)
-  const sig = typeof PcName === "object" ? PcName.get() : null;
-  const h = CLEAN.get(b);
-  if (h && h.sig === sig && sig && h.k === sig.k) return h.out;
-  const out = deep(b); CLEAN.set(b, { sig, k: sig && sig.k, out }); return out;
-}
 // the cloud's computer line (migration 221 tally_tell_device: "Open Tally on <computer>." and its kin) made again from its
 // code with the computer's label, and its login when that computer has several ("this computer (Windows login 2)"); a code
 // not known: the line's own computer field said as the label (next-fix-no-names)
@@ -114,7 +103,7 @@ export function bell(unread) {
   const read = new Map([].concat(unread || []).filter((x) => x && x.kind === "tell").map((x) => [x.id, x]));
   return [...open.values()].filter((x) => x.words && !(read.has(x.id) ? read.get(x.id).read_at : x.read_at)).map((x) => {
     const cid = x.client_id || "", code = (x.data && x.data.code) || "";
-    return { key: "tell:" + x.id, fp: typeof AlertClear === "object" ? AlertClear.fp(["tell:" + (x.book_id || cid) + ":" + code]) : "", sev: "warn", cid, text: scrub(x.words), fix: "", at: x.at, selfClear: true,
+    return { key: "tell:" + x.id, fp: typeof AlertClear === "object" ? AlertClear.fp(["tell:" + (x.book_id || cid) + ":" + code]) : "", sev: "warn", cid, text: x.words, fix: "", at: x.at, selfClear: true,
       act: cid ? { label: "Open on Tally page", run: () => { if (typeof openTallyFor === "function") openTallyFor(cid); } } : null };
   });
 }

@@ -28,10 +28,33 @@ const LET = "ACDEFHJKMNPRTUVWXY", DIG = "234679";
 const mix = (h) => { h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0; };
 const fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193); } return mix(h >>> 0); };
 function codeOf(seed, n) { let o = ""; for (let i = 0; i < n; i++) { const A = i % 2 ? DIG : LET; o += A[fnv(seed + "\u0001" + i) % A.length]; } return o; }
-// each seed its code, in the given order: an earlier one keeps 3 characters, a later one that would read the same takes more
+// a code tried again, longer, from a fresh seed (never the first code with a character added: "P4P" and "P4P4" would look
+// like one computer's)
+const codeAt = (s, n) => (n === 3 ? codeOf(s, 3) : codeOf(s + "#" + n, n));
+// each key its code, in the given order (by when it was made): an earlier one keeps 3 characters, a later one that would
+// read the same takes a longer one. (A key deleted outright, not removed, lets a later clashing key's code go back to 3
+// characters: accepted, a deleted key is shown nowhere any more.)
 function codes(seeds) {
   const out = new Map(), used = new Set();
-  seeds.forEach((s) => { if (out.has(s)) return; let n = 3, c = codeOf(s, n); while (used.has(c) && n < 12) c = codeOf(s, ++n); used.add(c); out.set(s, c); });
+  seeds.forEach((s) => { if (out.has(s)) return; let n = 3, c = codeAt(s, n); while (used.has(c) && n < 12) c = codeAt(s, ++n); used.add(c); out.set(s, c); });
+  return out;
+}
+// the logins' codes (fix round 2 of check round 1, findings 3, 5, 6): by the SET of logins, never by the order they were found
+// in: each login its 3 characters unless another login (or a code already taken) reads the same; then every login of that
+// clash takes a longer code from a fresh seed, together. So the result is the same in every browser whatever the order
+// of the keys and their bridges, and a code once shown is never given to another login (a login that joins with the same
+// code makes both longer; neither keeps it)
+function stable(seeds, taken) {
+  const out = new Map(), used = new Set(taken || []);
+  let todo = [...new Set(seeds)].filter(Boolean).sort();
+  for (let n = 3; todo.length; n++) {
+    const c = new Map(todo.map((s) => [s, codeAt(s, n)])), k = new Map();
+    c.forEach((v) => k.set(v, (k.get(v) || 0) + 1));
+    const next = todo.filter((s) => n < 12 && (k.get(c.get(s)) > 1 || used.has(c.get(s))));
+    todo.forEach((s) => { if (!next.includes(s)) out.set(s, c.get(s)); });
+    out.forEach((v) => used.add(v));
+    todo = next;
+  }
   return out;
 }
 
@@ -61,6 +84,11 @@ const SAYS = [
   ["migration-196 deleted in Tally (a ledger's name)", "bhjtg", /\b(?:deleted in Tally: [^\n]{1,300}? removed from FinCom|the copy holds [^\n]{1,300}? already)/g, null, true],
   ["Tally's LINEERROR (a master that does not exist)", "bhjtg", /\b(?:Ledger|Party|Group|Stock Item|Voucher Type|Cost Centre|Godown|Unit) [^\n]{1,200}? does not exist/gi, null, true],
   ["a narration", "bhjtg", /\bNarration: [^\n]*/g, null, true],
+  // the bridge's beat sentences that hold only a company (fix round 2 of check round 1, finding 2): put aside as written, a
+  // company's name never decides anything (recorder_live.go:3341/3343, inflight.go:232, recorder_owntally.go:340,
+  // retry.go:170, renumber.go:304, bankdate.go:906)
+  ["the beat's waiting words (a company only)", "bj", /\b\d{1,9} changes? of [^\n]{1,200}? waiting to go to FinCom \(oldest since \d{1,2}:\d{2}\)(?:; \d{1,9} held entr(?:y|ies) being asked of Tally again)?|\bTally is still finishing an earlier request \(sent at [\d:]{4,8}\); nothing else is sent to it until it answers, and a posting waits for it \([^()\n]{1,20}\)|\bTally took longer than 2 s to list its open companies \(limit 2 s\); this computer's changes are waiting until it answers in time \(Update now asks it without the limit\)|\bTally did not answer in time at \d{1,2}:\d{2}; trying again by itself at \d{1,2}:\d{2}/g, null, true],
+  ["renumber.go:304, bankdate.go:906 (a company only)", "bj", /\b(?:(?:more than )?\d{1,9} entr(?:y|ies) may have been renumbered in|\d{1,9} bank dates? set in Tally may not have reached FinCom for) [^\n]{1,200}?; FinCom brings the days from [^\n;]{1,40}? from Tally by itself(?: \(FinCom does not ask Tally for this company's entries: finding one took longer than 2 s\))?/g, null, true],
   ["migration-174 (still waiting)", "bj", /(Still waiting after 6 hours \(since [^)\n]{0,40}\) for )[^\n]{1,200}?(, which started it)/g, (P, x, a) => a + "the Tally computer that started it"],
   ["migration-174 (started on)", "bj", /(\bStarted on )[^\n]{1,200}?(, and that FinCom Bridge can no longer post)/g, (P, x, a, z) => a + "the computer that took it" + z],
   ["migration-174 (moved to)", "bj", /(\bMoved to )[^\n]{1,200}?( \(the same Windows user, the same computer\))/g, (P, x, a, z) => a + "another FinCom Bridge" + z],
@@ -92,7 +120,8 @@ const SAYS = [
   ["fvu_windows.go:78", "b", /Check with FVU runs only while [^\n]{1,80}? is signed in to this computer \(it runs as that Windows user\)\. Sign in to Windows as [^\n]{1,80}?, then try again\./g,
     () => "Check with FVU runs only while the Windows user this bridge works for is signed in to this computer. Sign in to Windows as that user, then try again."],
   ["jobs.go:1194/1199/1201, keep.go:943/949, safety.go:692 (the lease)", "bj", RX_LEASE, (P, x, a, w, a2, w2) => P.leaseBy(a || a2, w || w2)],
-  ["migration-47 (gap alert)", "bg", /( sent by )([^\n]{1,80}?)( not applied| for a company FinCom does not hold)/g, (P, x, a, h, z) => a + P.ofHost(h) + z],
+  // (its computer is the words between the LAST " sent by " and " not applied (tried <n>": a company "Goods sent by Ravi" kept)
+  ["migration-47 (gap alert)", "bg", /( sent by )((?:(?! sent by )[^\n]){1,80}?)( not applied \(tried \d| for a company FinCom does not hold any more not applied \(tried \d)/g, (P, x, a, h, z) => a + P.ofHost(h) + z],
   ["migration-54:406", "bj", /(the computer it was for) \([^()\n]{0,120}\)/g, (P, x, a) => a],
   ["migration-54:409", "bj", /(the FinCom Bridge it was for) \([^()\n]{0,160}\)/g, (P, x, a) => a],
   ["migration-54:829", "bj", /(moved to its own computer key) \([^()\n]{0,120}\)/g, (P, x, a) => a],
@@ -114,7 +143,8 @@ const FAST = /[\\/@]|tally|windows|fincom|working for|sent by|computer|another p
 // a held reason's raw error (migration-196:1463, migration-196:604): the bridge's or the database's own words
 const RX_ERRTAIL = /(Could not be brought in \(error\): |a try to apply it by itself met an error: )([^\n]*)/g;
 const USERS = ["user", "windowsUser", "heldUser", "owner", "who"];
-const SENT = /^(say|fix|text|words|error|message|why|tallyWhy|tallyConnectSay|recorderWaitWords|detail|hint|note)$/;
+// (the beat's recorderWaitWords are not among them: the bridge's fixed words with a company only, finding 2)
+const SENT = /^(say|fix|text|words|error|message|why|tallyWhy|tallyConnectSay|detail|hint|note)$/;
 // what names someone in a bridge's own words (never a bare word: "Tally", "OFFICE", "Rent" stay ordinary words)
 const RX_PROFILE = /(?:^|[\s"'(=[]|[A-Za-z]:)\\Users\\([^\\\n:"]{1,64})(?=\\|$|[\s"':)])|^\/Users\/([^/\n]{1,64})\//giu;
 const RX_UNC = /(?<![\p{L}\p{N}_\\])\\\\[^\\\s]+\\/u;
@@ -167,10 +197,11 @@ const PcName = {
     const hosts = new Set(); all.forEach((d) => [this.paired(d), this.now(d)].forEach((h) => h && hosts.add(h)));
     // each key its code (by when it was made: an older key keeps its 3 characters)
     const kc = codes(all.map((d) => "pc|" + d.id)), code = new Map(all.map((d) => [d.id, kc.get("pc|" + d.id)]));
-    // each login its code (by the firm and the login; by when the first key that holds it was made)
-    const ident = (d, u) => this.ident(d, u, hosts), lseeds = [];
-    all.forEach((d) => this.users(d).forEach((u) => { const i = ident(d, u); if (i) lseeds.push("lg|" + firm + "|" + i); }));
-    const lcodes = codes(lseeds);
+    // each login its code (by the firm and the login; the set of every key's logins, in no order: stable())
+    const ident = (d, u) => this.ident(d, u, hosts), lseeds = [], byShort = new Map();
+    all.forEach((d) => this.users(d).forEach((u) => { const i = ident(d, u); if (!i) return; lseeds.push("lg|" + firm + "|" + i);
+      const s = short(i); if (!byShort.has(s)) byShort.set(s, new Set()); byShort.get(s).add(i); }));
+    const lcodes = stable(lseeds), lused = new Set(lcodes.values());
     const pc = new Map(), ownKeys = new Set([own, here].filter(Boolean));
     all.forEach((d) => { const ls = []; this.users(d).forEach((u) => { const i = ident(d, u); if (i && !ls.includes(i)) ls.push(i); });
       pc.set(d.id, { n: code.get(d.id), code: code.get(d.id), keys: H.has(d.id) ? [...H] : [d.id], logins: ls, hosts: [this.paired(d), this.now(d)].filter(Boolean) }); });
@@ -185,7 +216,7 @@ const PcName = {
     const fs = new Set(); all.forEach((d) => { const h = this.host(d); this.users(d).forEach((u) => { if (/[\\@]/.test(u)) fs.add(lc(u)); if (h && short(u)) fs.add(h + "\\" + short(u)); }); });
     if (/[\\@]/.test(me)) fs.add(lc(me));
     const full = [...fs].sort((a, b) => b.length - a.length), rxFull = full.length ? fullRx(full) : null;
-    return Object.assign(m, { k, sig, said, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, lcodes, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
+    return Object.assign(m, { k, sig, said, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, lcodes, lused, byShort, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
   },
   // a login as FinCom tells it apart: its short form, with its domain when that is not a computer of the firm
   ident(d, user, hosts) {
@@ -196,6 +227,10 @@ const PcName = {
     const hs = hosts || this.get().hosts;
     return (dom && dom !== "." && !hs.has(dom) && !(d && (this.paired(d) === dom || this.now(d) === dom)) ? dom + "\\" : "") + s;
   },
+  // a login FinCom names (by a key, or by a place's or Tally's words with no key): with no key and no domain, the one keyed
+  // login of that short form when there is just one (a place's "ravi" is CORP\ravi's row)
+  lident(user, id) { const m = this.get(), d = id ? m.byId.get(id) : null, i = this.ident(d, user); if (!i || d || /[\\@]/.test(String(user))) return i;
+    const k = m.byShort.get(i); return k && k.size === 1 ? [...k][0] : i; },
   label(id) { const m = this.get(), l = m.lab || (m.lab = new Map()); let w = l.get(id); if (w === undefined) { w = m.word(id); l.set(id, w); } return w; },
   // the key a label stands for: the filters' one option a label ("this computer" is one option for all its keys)
   rep(id) { const m = this.get(); return m.rep.get(m.unit(id)) || id; },
@@ -205,9 +240,17 @@ const PcName = {
     const ids = [...m.pc].filter(([, g]) => g.hosts.includes(k)).map(([i]) => i), id = ids.length === 1 || (ids.length && ids.every((i) => m.H.has(i))) ? ids[0] : ""; oh.set(k, id); return id; },
   ofHost(h, mark) { const id = this.ofHostId(h), w = id ? this.get().word(id) : "a computer"; if (mark && id && this._marks) this._marks.push({ id, w }); return w; },
   // a login: "your login" only for this person's own key's own login; else "Windows login <code>" (never a number)
-  login(id, user) { const m = this.get(), u = short(user); if (!u) return ""; if (m.ownKeys.has(id) && (!m.meS || u === m.meS)) return "your login"; return this.loginCode(user, id); },
-  // the same, never "your login" (a computer's logins told apart; a place's login with no key)
-  loginCode(user, id) { const m = this.get(), d = id ? m.byId.get(id) : null, i = this.ident(d, user); if (!i) return ""; const s = "lg|" + m.firm + "|" + i; return "Windows login " + (m.lcodes.get(s) || codeOf(s, 3)); },
+  // (a key proven on this computer that holds this person's own login, an old key of theirs: "your login" too, finding 7)
+  login(id, user, peers) { const m = this.get(), u = short(user); if (!u) return ""; if (m.ownKeys.has(id) && (!m.meS || u === m.meS)) return "your login";
+    if (m.H.has(id) && m.meS && u === m.meS) { const d = m.byId.get(id); if (this.ident(d, user, m.hosts) === this.ident(d, m.me, m.hosts)) return "your login"; }
+    return this.loginCode(user, id, peers); },
+  // the same, never "your login" (a computer's logins told apart; a place's login with no key). A login no key holds is
+  // told apart from every keyed login's code and from the other logins shown with it (peers: the other places, the other
+  // Tallys of a server), never given a code a keyed login has (findings 3, 6)
+  loginCode(user, id, peers) { const m = this.get(), i = this.lident(user, id); if (!i) return ""; const sd = (x) => "lg|" + m.firm + "|" + x, s = sd(i), c = m.lcodes.get(s);
+    if (c) return "Windows login " + c;
+    const ps = [s].concat([].concat(peers || []).map((p) => { const j = typeof p === "string" ? this.lident(p) : ""; return j ? sd(j) : ""; }).filter((x) => x && !m.lcodes.has(x)));
+    return "Windows login " + stable(ps, m.lused).get(s); },
   // a holder a bridge's sentence bounds: "your login" for this person's own (its full form; its short form only in this
   // browser's own bridge's words), else "another login"
   who(x) { const m = this.get(), v = lc(x); if (!v || !m.meS) return "another login"; if (/[\\@]/.test(v)) return v === lc(m.me) ? "your login" : "another login"; return this._local && v === m.meS ? "your login" : "another login"; },
@@ -274,7 +317,7 @@ const PcName = {
   // a data folder (a company open in two places), never its path: "a data folder on Computer K7R (Windows login M3T),
   // folder Data"; two that would read the same get the folder's own short code ("folder #F4K")
   folder(x, list) {
-    const one = (p) => { const f = String(p.data_folder || "").replace(/[\\/]+$/, ""), last = f.split(/[\\/]/).pop() || "", pcw = p.computer ? this.ofHost(p.computer) : "a computer", lg = p.windows_user ? this.loginCode(p.windows_user) : "";
+    const one = (p) => { const f = String(p.data_folder || "").replace(/[\\/]+$/, ""), last = f.split(/[\\/]/).pop() || "", pcw = p.computer ? this.ofHost(p.computer) : "a computer", lg = p.windows_user ? this.loginCode(p.windows_user, "", (list || []).map((q) => q && q.windows_user)) : "";
       const bad = !last || /:$/.test(last) || short(last) === short(p.windows_user) || this.get().hosts.has(norm(last)) || NOT_PROFILE.test(last) || [...this.get().pc.values()].some((g) => g.logins.some((i) => short(i) === lc(last)));
       return "a data folder on " + pcw + (lg ? " (" + lg + ")" : "") + (bad ? "" : ", folder " + last); };
     const mine = one(x), same = (list || []).filter((p) => p !== x && one(p) === mine).length;

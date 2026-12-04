@@ -13,7 +13,8 @@ page). Checked, offline with FinCom's cloud made up (alerts_seed.SETUP):
   6. an earlier year: said once with "Add 2025-26", nothing asked until it is pressed; pressed, the existing Bring another
      year's call (tally_period_choose_lean, the year's 1-Apr) and what came of it;
   7. a cloud without migration 221: nothing new anywhere, no error;
-  8. "Upload the Day Book" is never asked for: Sync activity's Needs you and the Tally page say FinCom brings the day itself.
+  8. "Upload the Day Book" is never asked for: Sync activity's Needs you and the Tally page say FinCom brings the day itself;
+  9. a company named like one of the firm's full logins ("PC\\Rent 2026", a key "PC · Rent"): every sentence as written.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_tally_tell_ui.py"""
 import os, re, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -272,6 +273,36 @@ with sync_playwright() as p:
     ok(nt and all(x == CASES[15][1] for x in nt), "Needs you: the book's sentence instead (%s)" % nt)
     E("() => { navHome('tally'); }"); pg.wait_for_timeout(1300)
     ok(not re.search(r"upload (the|that day.s|one|this day.s) day ?book", pg.inner_text("body"), re.I) and pg.locator("button:has-text('Upload Day Book')").count() == 0, "the Tally page: no Day Book asked for")
+
+    print("9. a company named like one of the firm's full logins (a key PC · Rent; the company PC\\Rent 2026): every sentence as written")
+    # (fix round 2 of check round 1 of next-fix-no-names, finding 1: A.1's sentences hold only the company, never looked at)
+    CO9 = "PC\\Rent 2026"
+    d9 = json.loads(json.dumps(dev(name="PC \u00b7 Rent", pc="PC"))); d9["id"] = "d0000000-0000-4000-8000-000000000009"; d9["main_bridge"] = "go-9"
+    d9["info"]["bridges"] = {"go-9": d9["info"]["bridges"]["go-1"]}; d9["created_at"] = "2026-09-02T00:00:00Z"
+    E("(d) => { TCloud.pane.devices = TCloud.pane.devices.concat([d]); TLight.st.devs = TLight.st.devs.concat([d]); window.__w.devs.push(d); PcName.memo = {k: null}; }", d9)
+    E("() => { window.__w.alerts = []; S.tallyTab = ''; }")
+    bad9 = []
+    for code, words, fix, label in CASES:
+        if CO not in words: continue
+        w9 = words.replace(CO, CO9)
+        b9 = book(cid, code, w9, fix); b9["company"] = CO9
+        scene(view([b9]), summ=summ)
+        ls = TELL(pg, cid)
+        if not (len(ls) == 1 and ls[0]["text"].startswith(w9)): bad9.append((code, ls[0]["text"] if ls else None))
+    ok(not bad9, "the Tally page's row: each sentence with PC\\Rent 2026 as written (%s)" % bad9[:3])
+    t9 = "Tally is closed. Open %s in Tally." % CO9
+    b9 = book(cid, "tally_closed", t9, None); b9["company"] = CO9
+    rows9 = [{"id": 991, "firm_id": "f-1", "client_id": cid, "book_id": "b1", "device_id": None, "kind": "tell", "day": "2026-11-24", "words": t9, "data": {"code": "tally_closed"}, "at": "2026-11-24T09:00:00Z", "read_at": None, "cleared_at": None}]
+    E("(rs) => { window.__w.alerts = rs; }", rows9)
+    scene(view([b9]), alerts=rows9)
+    E("() => { Rec.alerts.at = 0; return Rec.alertsLoad(); }"); E("() => AlertHub.refresh(true)"); pg.wait_for_timeout(1200)
+    if not E("() => !!document.querySelector('[data-alerts-panel]')"): pg.click("[data-bell]"); pg.wait_for_timeout(600)
+    items = E("() => [...document.querySelectorAll('[data-alerts-panel] [data-alert-key^=\"tell:\"]')].map(e => e.querySelector('[data-alert-text]').innerText.trim())")
+    ok(items == [t9], "the bell's 'tell' row as written (%s)" % items)
+    E("() => { S.alertsOpen = false; render(); }")
+    scene(view([b9]), where="client"); at_client()
+    st = E("() => { const b = document.querySelector('header.top [data-tally-icon]'); return b ? b.getAttribute('title') : null; }")
+    ok(st and t9 in st, "the header's Tally sign says it as written (%s)" % st)
 
     ok(not errors, "no page errors " + str(errors[:2]))
     br.close()

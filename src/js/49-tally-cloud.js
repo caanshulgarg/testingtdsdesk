@@ -848,7 +848,7 @@ const TCloud = {
   // server can tell them apart. Never the computer's name, a Windows login or a data folder: next-fix-no-names
   bridgeWords(r, company, more){
     if (!r) return "";
-    const lg = r.user ? (this.isOwn(r) ? "your login" : PcName.login(r.device.id, r.user)) : "";
+    const lg = r.user ? PcName.login(r.device.id, r.user) : "";
     return [pcCap(tallyPcLabel(r.device)), lg, company || (r.open || []).join(", "), more && r.at ? "heard " + tallyHm(r.at) : "", more && r.version ? "Bridge " + r.version : ""].filter(Boolean).join(" \u00b7 ");
   },
   // the signed-in member
