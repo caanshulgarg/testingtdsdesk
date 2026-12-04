@@ -300,7 +300,8 @@ function postBucket(e, ctx){
   if (billInTally(e)) return "intally";
   if (e.exportedAt) return "attention";
   if (e.postUnconfirmed) return e.postUnconfirmed.pending ? "sending" : "attention";
-  if (e.postCheckFailed) return "attention";
+  if (e.postCheckFailed || e.postHold) return "attention";
+  if (e.postQueued) return "sending";
   const js = ctx && ctx.jobs ? ctx.jobs.get(String(e.id)) : null;
   // put in by the cloud's posting and not yet marked here (a bill once marked posted here and taken back out of Tally
   // keeps postedVia, and is waiting again)
@@ -647,13 +648,8 @@ function postReconcile(cid, quiet){
     if (!((r.state === "ready" && !postOld(r, j)) || (r.state === "sent" && !r.checking))) return;
     if (typeof bankPosted === "function"){ bankPosted(cid, r, x, j.company || "", at, {by, quiet: true, queuedAt: j.created_at || ""}); lines++; }
   });
-  // (review 4, M-C) an entry left queued ("posts by itself") whose posting has ended without Tally taking it: back with
-  // Tally's words (a bank line Ready, a bill Approved), never "posts by itself" for ever
-  let back = 0;
-  const ended = id => { const j = (CloudJobs.list || []).find(x => x && x.id === id); return j && ["done", "failed", "cancelled"].includes(j.status) && !j.checking ? j : null; };
-  const say = (j, id) => { const x = CloudJobs.idx(j).res.get(String(id)); return x && postTaken(x) ? "" : "Not posted: " + (plainMsg(x && x.message) || (j.message ? postCloudSay(plainMsg(j.message)) : "") || "the posting ended without Tally taking it") + (/[.!?]$/.test(plainMsg(x && x.message) || "") ? "" : "."); };
-  if (d && d.loaded) Object.values(d.entries || {}).forEach(e => { const j = e.postQueued && !e.exportedAt && ended(e.postQueued); if (!j) return; const w = say(j, e.id); if (!w) return; delete e.postQueued; e.postError = w; e.postFailedAt = new Date().toISOString(); Store.saveEntry(cid, e); back++; bills++; });
-  if (b) b.rows.forEach(r => { const j = r.postQueued && r.state === "ready" && ended(r.postQueued); if (!j) return; const w = say(j, r.id); if (!w) return; delete r.postQueued; r.postError = w; back++; lines++; });
+  // (review 5) the entries a posting left queued, once it has ended: the same answer as a live posting (src/js/96-bank-decide.js)
+  if (typeof postQueuedSettle === "function"){ const q = postQueuedSettle(cid, d, b, released); bills += q.bills; lines += q.lines; }
   const n = bills + lines;
   if (lines) saveBank({rows: true, posted: true});
   if (bills) refreshStats(cid);

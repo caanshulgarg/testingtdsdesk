@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { Send, Download, Trash2, Plus, X, AlertTriangle, Check, RotateCw, Loader2 } from "lucide-react";
 import Button from "./Button.jsx";
 import "./asst-entries.css";
+import { QueuedNote } from "./postPress.jsx";
 import { VTYPES, Drafts, clientLedgers, ledgersCached, ledgerIndex, ledKey, closest, voucherProblems, totals, postGate, postDraft, downloadXml, newDraftId, newVoucherId, me } from "../lib/asstEntries.js";
 /* global S, INR, fmtDate, fmtDateTime, toast */
 
@@ -141,6 +142,9 @@ export function EntriesCard({ co, d, compact }) {
 // one voucher's posting, live: Sent, then Posted with Tally's voucher id, or why not in plain words
 function Status({ r, live }) {
   if (!r || !r.state) return null;
+  // (review 5) queued in FinCom's cloud: posts by itself; Tally's answer lost or to look at: a check first, never sent again
+  if (r.state === "sent" && r.job) return <p className="note asst-ent-st" data-ent-status="queued"><QueuedNote co={typeof CO === "function" ? CO() : null} jobId={r.job} /></p>;
+  if (r.state === "check") return <p className="note bad asst-ent-st" data-ent-status="check"><AlertTriangle size={13} aria-hidden="true" /><span>{r.msg}</span></p>;
   if (r.state === "sent" && !live) return <p className="note asst-ent-st" data-ent-status="unknown">Sent to Tally earlier; its answer was not seen here. Retry: an entry already in Tally is never posted twice.</p>;
   if (r.state === "sent") return <p className="note asst-ent-st" data-ent-status="sent" role="status"><Loader2 size={13} className="asst-ent-spin" aria-hidden="true" /><span>Sent to Tally, waiting for its answer…</span></p>;
   if (r.state === "posted") return <p className="note ok asst-ent-st" data-ent-status="posted"><Check size={13} aria-hidden="true" /><span>Posted{r.tallyId ? <> · Tally voucher id <b data-ent-tally-id="">{r.tallyId}</b></> : " in Tally"}{r.checking ? " (Tally is checking it)" : ""}</span></p>;

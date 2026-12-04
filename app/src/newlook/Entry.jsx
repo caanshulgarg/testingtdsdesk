@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as A from "../lib/asstEntries.js";
-import { pressPost, PostAsk } from "../parts/postPress.jsx";
+import { pressPost, PostAsk, QueuedNote } from "../parts/postPress.jsx";
 import DateBox from "../parts/DateBox.jsx";
 
 // the keys that switch the voucher type here (next-fix-basics-1): Alt and the type's first letter. Tally's F7 / F5 / F6 / F4
@@ -121,7 +121,7 @@ export default function Entry() {
   const row = (i, p) => set({ rows: f.rows.map((r, j) => (j === i ? Object.assign({}, r, p) : r)) });
   const clients = Object.values(S.companies || {}).filter((c) => c && !c.deleted).sort((a, b) => a.name.localeCompare(b.name));
   const m = SIMPLE[type];
-  const done = res && res.ok, sent = res && !res.ok && res.state === "sent", failed = (res && res.state === "failed") || (draft && draft.error && !res);
+  const done = res && res.ok, sent = res && !res.ok && res.state === "sent", failed = (res && (res.state === "failed" || res.state === "check")) || (draft && draft.error && !res);
   return createPortal(<div className="nl-veil nle-veil" data-nl-entry-veil="" onPointerDown={(e) => { if (e.target === e.currentTarget) leave(); }}>
     <section ref={box} className="nle" role="dialog" aria-modal="true" aria-label={"New " + type.toLowerCase()} data-nl-entry={type}>
       <header className="nle-head"><b>New entry</b>
@@ -168,7 +168,8 @@ export default function Entry() {
           {co && !gate.ok && gate.why && <p className="nle-note" data-nle-gate="">{gate.why}</p>}
           <PostAsk where="entry" co={co} />
           {done && <p className="nle-res ok" data-nle-result="posted" role="status">{"Done · in Tally" + (res.tallyId ? " (voucher id " + res.tallyId + ")" : "")}</p>}
-          {sent && <p className="nle-res" data-nle-result="sent" role="status">{"Ready · sent to Tally" + (res.msg ? ": " + res.msg : "") + ". It is in Tally’s posting record (Tally › Sent to Tally)."}</p>}
+          {sent && res && res.job && <p className="nle-res" data-nle-result="queued" role="status"><QueuedNote co={co} jobId={res.job} /></p>}
+          {sent && !(res && res.job) && <p className="nle-res" data-nle-result="sent" role="status">{"Ready · sent to Tally" + (res.msg ? ": " + res.msg : "") + ". It is in Tally’s posting record (Tally › Sent to Tally)."}</p>}
           {failed && <p className="nle-res bad" data-nle-result="failed" role="status">{"Problem · " + ((res && res.msg) || draft.error || "not posted")}</p>}
         </aside>
       </div>
@@ -176,7 +177,7 @@ export default function Entry() {
         {done ? <><button type="button" className="btn small primary" data-nle-another="" onClick={() => { setDraft(null); setF({ date: f.date, narr: "", a: "", b: "", amt: "", rows: [{ ledger: "", dr: "", cr: "" }, { ledger: "", dr: "", cr: "" }] }); }}>New entry</button>
             <button type="button" className="btn small" onClick={close}>Close</button></>
           : <><button type="button" className="btn small" data-nle-xml="" disabled={!co || probs.length > 0 || !!busy} onClick={download}>{busy === "xml" ? "Making the file…" : "Download Tally file"}</button>
-            <button type="button" className="btn small primary" data-nle-post="" disabled={!co || probs.length > 0 || !gate.ok || !!busy || (draft && draft.state === "posting")} title={gate.ok ? "Ctrl+Enter" : gate.why}
+            <button type="button" className="btn small primary" data-nle-post="" disabled={!co || probs.length > 0 || !gate.ok || !!busy || (draft && draft.state === "posting") || (res && (res.state === "check" || (res.state === "sent" && !!res.job)))} title={gate.ok ? "Ctrl+Enter" : gate.why}
               onClick={() => pressPost({ co, where: "entry", company: true, at: () => live.current.at, run: () => live.current.post() })}>{busy === "post" || (draft && draft.state === "posting") ? (draft && draft.progress) || "Posting…" : failed ? "Post again" : "Post to Tally"}</button></>}
       </footer>
       <datalist id="nle-all">{(L.list || []).slice(0, 3000).map((l) => <option key={l.name} value={l.name}>{l.group}</option>)}</datalist>

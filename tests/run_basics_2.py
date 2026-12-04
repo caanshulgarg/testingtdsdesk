@@ -159,6 +159,7 @@ with sync_playwright() as p:
     ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2); A = ctx.new_page(); A.on("pageerror", lambda e: errors.append(str(e)[:300]))
     A.goto("http://localhost:%d/" % PORT); A.wait_for_timeout(2500); A.evaluate(READY); A.wait_for_timeout(800)
     G = A.evaluate(GST)
+    A.evaluate("async () => { if (window.loadPart) await window.loadPart('bankdecide'); }")   # (review 5: FinCom's posting decisions, a lazy part)
     A.evaluate(STUB, [G, LEDS])
     cid = A.evaluate(NEWCO, G); A.wait_for_timeout(600)
     A.evaluate(ROWS); A.wait_for_timeout(1500)
@@ -982,7 +983,7 @@ with sync_playwright() as p:
         ("H-B: the same, plain 4455", [Z1], "z1", S_("4455"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
         ("H-B: the same, tied by the person (their say on the statement, never on the account's own number)", [Z1], "z1", S_("XXXX4455", acctOk="4455"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
         ("H-B: account with last 4 only, confirmed ledger ··5544, masked statement ··4455", [dict(ZN, last4="4455")], "zn", S_("XXXX4455"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:zn": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
-        ("H-B: the person picked that ledger again for this statement (ledOk): their say", [Z1], "z1", S_("XXXX4455", ledOk="Omega Bank"), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "ready", None, None, ""),
+        ("H-B: the person picked that ledger again for this statement (ledOk): their say", [Z1], "z1", S_("XXXX4455", ledOk={"name": "Omega Bank", "no": "998877665544"}), [["Zeta Bank", BA, ""], ["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "ready", None, None, ""),
         # (review 4, low b) short or worded numbers are compared by their digits
         ("an unmasked 4-digit number 9900 for account ··4455: asked", [Z1], "z1", S_("9900"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "which", None, None, "number"),
         ("“XXXX9900 (SB)” for account ··4455: asked", [Z1], "z1", S_("XXXX9900 (SB)"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "which", None, None, "number"),
@@ -1123,9 +1124,11 @@ with sync_playwright() as p:
         [{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, {id: 'a2', bank: 'Zeta Bank', acct: '009988334455', last4: '4455'}],
         [{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, {id: 'a2', bank: 'Kappa Bank', acct: '001122334455', last4: '4455'}],
         [{id: 'a1', bank: 'Zeta Bank', acct: '', last4: '4455'}, {id: 'a2', bank: 'Zeta Bank', acct: '', last4: '4455'}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: '0012345678', last4: '5678'}, {id: 'a2', bank: 'Zeta Bank', acct: '12345678', last4: '5678'}],
+        [{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, {id: 'a2', bank: 'Zeta Bank', acct: '009988334455', last4: '4455'}],
       ];
       const stNos = ['001122334455', '1122334455', '0011 2233 4455', 'ZETA0001234 001122334455', 'XXXXXXXX4455', 'XXXX4455', '0011XXXXXX55', 'XXXXXXXX9900',
-        '22334455', '334455', '4455', '9900', 'XXXX9900 (SB)', 'XXXX4455 (SB)', '001122339900 Main Br', '', '9001122334455', '001122334456', '556677889900', 'XXXXXX334455', '00112233XXXX', 'XXXXXXXXXX99'];
+        '22334455', '334455', '4455', '9900', 'XXXX9900 (SB)', '1122XXXX4455', '0000XXXX4455', '0011XXXX4455', '0012345678', '12345678', 'XXXX5678', 'XXXX4455 (SB)', '001122339900 Main Br', '', '9001122334455', '001122334456', '556677889900', 'XXXXXX334455', '00112233XXXX', 'XXXXXXXXXX99'];
       const ledSets = [
         [L('Zeta Bank', 'Bank Accounts', '001122334455')], [L('Zeta Bank', 'Bank Accounts', '1122334455')],
         [L('Zeta Bank', 'Bank Accounts', '001122334455'), L('Zeta Bank Two', 'Bank Accounts', '001122334455')],
@@ -1157,6 +1160,9 @@ with sync_playwright() as p:
         if (use && ln && !n.full && n.head && !N0(ln).startsWith(N0(n.head))) out.viol.push(['ledger used vs the statement’s first digits', ctx, sig(r1)]);
         if (use && n.none) out.viol.push(['a statement with no number used', ctx, sig(r1)]);
         if (use && bankNoFits(acc, n) === false) out.viol.push(['the statement’s digits are not the account’s', ctx, sig(r1)]);
+        // (review 5) a masked number place by place against the account's full number of the same length, zeros kept
+        if (use && n.pat && aFull && n.pat.length === aFull.length && ![...n.pat].every((ch, i) => !/\d/.test(ch) || ch === aFull[i])) out.viol.push(['masked digits not in their places', ctx, sig(r1)]);
+        if (use && co.bankAccounts.filter(a => bankNoFits(a, n) === true).length > 1) out.viol.push(['used with two accounts fitting', ctx, sig(r1)]);
         if (r1.kind === 'auto'){
           if (!n.full) out.viol.push(['exact from a number not printed in full', ctx, sig(r1)]);
           if (co.bankAccounts.filter(a => bankNoFits(a, n) === true).length > 1) out.viol.push(['exact with two accounts fitting', ctx, sig(r1)]);
@@ -1249,6 +1255,115 @@ with sync_playwright() as p:
       const p = PostRun.keep(function* (){ const x = [SL().cid, CO().id]; yield new Promise(r => setTimeout(r, 300)); return x.concat([SL().cid, CO().id, SL() === sa]); })();
       S.sales = {cid: b, list: [], cfg: {}, hist: {}}; const was = S.coId; S.coId = b; const r = await p; S.coId = was; S.sales = null; return r; }""", [cid, cidB])
     ok(kp == [cid, cid, cid, cid, True], "PostRun.keep outside a run: the client and sales list of the call, after the wait too (%s)" % kp)
+    # ------------------------------------------------------------------------------------------------------------------
+    # The fifth review (review 5) of 04-Dec-2026, sections 32-34. Made-up data.
+    print("32. H1: ONE answer for an entry, live or after a posting that ended queued: lost, to look at or already in Tally is never Ready again; nothing sent twice")
+    QHELD = """(job) => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
+      return {ok: true, viaCloud: true, company: p.company, job: {id: job}, results: p.vouchers.map(v => ({id: v.id, ok: false, held: true, job, message: 'Waiting for ZZ Basics Traders to be opened in Tally on the Tally computer: it stays queued and posts by itself.'}))}; }; }"""
+    LIVE = """(res) => { Bridge.post = async (p) => { window.__log.push('post'); window.__sent.push({company: p.company, ids: p.vouchers.map(v => v.id)});
+      return {ok: true, viaCloud: true, company: p.company, job: {id: 'job-live-1'}, results: p.vouchers.map(v => Object.assign({}, res.find(x => x.id === v.id) || {id: v.id, ok: false, message: 'x'}))}; }; }"""
+    LATER = """([cid, job, status, res, items]) => { const now = new Date(Date.now() + 1000).toISOString(); CloudJobs.list = [{id: job, client_id: cid, company: 'ZZ Basics Traders', status, done: 0, n: res.length, message: status === 'failed' ? 'The Tally computer stopped' : '', created_by: '', created_at: now, updated_at: now,
+        entry_ids: res.map(x => x.id), results: res, items: items || []}]; CloudJobs.after(); }"""
+    RES = [{"id": "s1-0", "ok": False, "outcomeUnknown": True, "message": "Tally did not answer in time; checking whether it reached Tally"},
+           {"id": "s1-1", "ok": False, "needsReview": True, "accepted": True, "message": "Tally accepted the request; its reply needs a look"},
+           {"id": "s1-2", "ok": False, "message": "Already in Tally (voucher no. 12)"}]
+    BRES = lambda p: [{"id": p + "1", "ok": True, "verified": False, "message": "Posted; not read back"},
+                      {"id": p + "2", "ok": False, "alreadySent": True, "sentJob": "job-old-77", "message": "Already sent from this computer in job job-old-77"}]
+    LINES = "() => B().rows.slice(0, 3).map(r => [r.state, r.postQueued || '', !!r.postReview, bankSendWhy(r, B()), /posts by itself|^Not posted: Already/.test(r.postError || '')])"
+    BILLV = "([a, p]) => [p + '1', p + '2'].map(id => { const e = S.data[a].entries[id]; return [!!e.exportedAt, e.postQueued || '', billSendWhy(e, CO()), /posts by itself/.test(e.postError || ''), e.status, e.postHold || '', (e.postError || '').slice(0, 50)]; })"
+    outs = {}
+    for mode in ("live", "later"):
+        case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "q6" + mode})
+        bp = "q6" + mode[:2] + "A"
+        A.evaluate("(a) => { Object.keys(S.data[a].entries).forEach(k => delete S.data[a].entries[k]); }", cid); A.evaluate(BILLS, [cid, bp])
+        A.evaluate(LIVE, RES + BRES(bp)) if mode == "live" else A.evaluate(QHELD, "job-q6")
+        A.evaluate(RESET); press(A, ms=1500)
+        A.evaluate("async ([id, p]) => { await postBillsToTally({ids: [p + '1', p + '2'], cid: id}); }", [cid, bp]); A.wait_for_timeout(600)
+        if mode == "later": A.evaluate(LATER, [cid, "job-q6", "done", RES + BRES(bp)]); A.wait_for_timeout(600)
+        outs[mode] = {"lines": A.evaluate(LINES), "bills": A.evaluate(BILLV, [cid, bp])}
+        A.evaluate("() => { Bridge.post = window.__fakePost; CloudJobs.list = null; }"); A.evaluate(RESET)
+        A.evaluate("() => { postBankToTally(); }"); A.wait_for_timeout(1200)
+        A.evaluate("async ([id, p]) => { await postBillsToTally({ids: [p + '1', p + '2'], cid: id}); }", [cid, bp]); A.wait_for_timeout(600)
+        outs[mode]["again"] = A.evaluate("() => window.__sent")
+    for mode in ("live", "later"):
+        o = outs[mode]
+        ok(o["lines"][0][:4] == ["ready", "", True, "review"] and o["lines"][1][:4] == ["ready", "", True, "review"] and o["lines"][2][0] == "sent" and not any(x[4] for x in o["lines"]),
+           "%s: bank lines: lost answer and a reply to look at → Check with Tally; “Already in Tally” → posted; never “Not posted: Already…” (%s)" % (mode, o["lines"]))
+        ok(not o["bills"][0][0] and o["bills"][0][2] != "" and o["bills"][1][2] == "check" and not any(x[3] for x in o["bills"]), "%s: bills: not read back, and the resend guard → never sent as they are (%s)" % (mode, o["bills"]))
+        ok(o["again"] == [], "%s: a second press sends nothing of them (%s)" % (mode, o["again"]))
+    ok(outs["live"]["lines"] == outs["later"]["lines"] and [x[2] for x in outs["live"]["bills"]] == [x[2] for x in outs["later"]["bills"]], "the same answer live and later (%s | %s)" % (outs["live"], outs["later"]))
+    # (probe 2) the posting failed at the Tally computer; FinCom's cloud then found the line in Tally (its item in_tally)
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "q6it"})
+    A.evaluate(QHELD, "job-q6it"); A.evaluate(RESET); press(A, ms=1500)
+    A.evaluate(LATER, [cid, "job-q6it", "failed", [{"id": "s1-0", "ok": False, "message": "No answer from Tally"}, {"id": "s1-1", "ok": False, "message": "Ledger \"Sundry Receipts\" does not exist"}, {"id": "s1-2", "ok": False, "message": "Voucher date is missing"}],
+               [{"id": "s1-0", "state": "in_tally"}, {"id": "s1-1", "state": "failed"}, {"id": "s1-2", "state": "failed"}]]); A.wait_for_timeout(600)
+    li = A.evaluate("() => B().rows.slice(0, 3).map(r => [r.state, (r.postError || '').slice(0, 60)])")
+    A.evaluate("() => { Bridge.post = window.__fakePost; CloudJobs.list = null; }"); A.evaluate(RESET); A.evaluate("() => { postBankToTally(); }"); A.wait_for_timeout(1200)
+    ok(li[0][0] == "sent" and li[1][0] == "ready" and li[1][1].startswith("Not posted") and not any("s1-0" in s["ids"] for s in A.evaluate("() => window.__sent")), "in Tally by FinCom's cloud (failed posting): posted, never sent again; the refused ones back with Tally's words (%s)" % li)
+    # sales and + New: the same outcomes later
+    A.evaluate("""(cid) => { S.sales = {cid, list: ['u', 'a', 'k', 'i'].map(k => ({id: 'svq-' + k, status: 'ready', postJob: 'job-sq', customerLedger: 'Alpha Buyers', x: {date: '2026-09-10', number: 'INV-Q' + k, customerName: 'Alpha Buyers', total: 100}})), cfg: {}, sel: new Set(), sticky: new Set(), undo: null, filter: 'all', q: '', hist: {}};
+      window.__mi1 = window.mapInvoice; window.mapInvoice = (v) => { if (v.needsCheck) v.status = 'review'; return v; };
+      const now = new Date().toISOString(), res = [{id: 'svq-u', ok: false, outcomeUnknown: true, message: 'no answer'}, {id: 'svq-a', ok: false, needsReview: true, accepted: true, message: 'reply needs a look'}, {id: 'svq-k', ok: false, message: 'Already in Tally (voucher no. 9)'}, {id: 'svq-i', ok: false, message: 'No answer from Tally'}];
+      window.__sqRow = {id: 'job-sq', status: 'failed', done: 0, n: 4, message: 'stopped', results: res, company: 'ZZ Basics Traders', created_at: now};
+      window.__cpRow = CloudPost.row; CloudPost.row = async () => JSON.parse(JSON.stringify(window.__sqRow));
+      CloudJobs.list = [Object.assign({client_id: cid, updated_at: now, entry_ids: res.map(x => x.id), items: [{id: 'svq-i', state: 'in_tally'}]}, window.__sqRow)]; }""", cid)
+    A.evaluate("async () => { await salesQueuedSync(); }"); A.wait_for_timeout(300)
+    sq = A.evaluate("() => S.sales.list.map(v => [v.id, v.status, v.postJob || ''])")
+    ok(sq == [["svq-u", "review", ""], ["svq-a", "review", ""], ["svq-k", "intally", ""], ["svq-i", "posted", ""]], "sales later: lost and to look at → a check first (not Ready); already in Tally → In Tally; in Tally by FinCom's cloud → posted (%s)" % sq)
+    A.evaluate("() => { CloudPost.row = window.__cpRow; window.mapInvoice = window.__mi1; S.sales = null; }")
+    dq = A.evaluate("""(cid) => { const d = {id: 'dr-q6', cid, state: 'posting', vouchers: ['u', 'k', 'i', 'r'].map(k => ({id: 'vq-' + k})), log: []}; d.results = {}; d.vouchers.forEach(v => { d.results[v.id] = {ok: false, state: 'sent', job: 'job-dq', msg: ''}; });
+      (asstDrafts.by[cid] = asstDrafts.by[cid] || {})[d.id] = d; const now = new Date().toISOString();
+      CloudJobs.list = [{id: 'job-dq', client_id: cid, company: 'ZZ Basics Traders', status: 'failed', done: 0, n: 4, created_at: now, updated_at: now, entry_ids: d.vouchers.map(v => v.id),
+        results: [{id: 'vq-u', ok: false, outcomeUnknown: true, message: 'no answer'}, {id: 'vq-k', ok: false, message: 'Already in Tally (voucher no. 4)'}, {id: 'vq-i', ok: false, message: 'No answer from Tally'}, {id: 'vq-r', ok: false, message: 'Ledger "Ghost" does not exist'}],
+        items: [{id: 'vq-i', state: 'in_tally'}]}]; CloudJobs.after(); const r = d.vouchers.map(v => [v.id, d.results[v.id].state]); CloudJobs.list = null; return r; }""", cid)
+    ok(dq == [["vq-u", "check"], ["vq-k", "posted"], ["vq-i", "posted"], ["vq-r", "failed"]], "+ New later: lost → a check first; already in Tally and in Tally by FinCom's cloud → posted; refused → Post on again (%s)" % dq)
+
+    print("33. M2: a queued entry always comes out (any ending clears it), says so plainly with the way to its posting and Cancel; an earlier posting handed back is still on its way")
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"k": "q7"})
+    A.evaluate(QHELD, "job-q7"); A.evaluate(RESET); press(A, ms=1500)
+    A.evaluate("(cid) => { const now = new Date(Date.now() + 1000).toISOString(); CloudJobs.list = [{id: 'job-q7', client_id: cid, company: 'ZZ Basics Traders', status: 'waiting', done: 0, n: 3, created_at: now, updated_at: now, entry_ids: ['s1-0', 's1-1', 's1-2']}]; render(); }", cid); A.wait_for_timeout(600)
+    qn = A.evaluate("() => { const e = document.querySelector('#app [data-queued]'); return e ? {t: e.innerText, post: !!e.querySelector('[data-queued-post]'), cancel: !!e.querySelector('[data-queued-cancel]')} : null; }")
+    ok(qn and "to be opened in Tally — posts by itself" in qn["t"] and qn["post"] and qn["cancel"], "a queued line says so plainly, with See it on the Post page and Cancel (%s)" % qn)
+    A.evaluate("() => { window.__cx = []; window.__trpc = TCloud.rpc; TCloud.rpc = async (fn, a) => { window.__cx.push([fn, a.p_id]); const j = CloudJobs.list[0]; j.status = 'cancelled'; j.updated_at = new Date(Date.now() + 2000).toISOString(); return {ok: true}; }; window.__cjl2 = CloudJobs.load; CloudJobs.load = async () => { CloudJobs.after(); }; }")
+    A.locator("#app [data-queued-cancel]").first.click(); A.wait_for_timeout(800)
+    ca = A.evaluate("() => ({cx: window.__cx, lines: B().rows.slice(0, 3).map(r => [r.state, r.postQueued || '', (r.postError || '').slice(0, 70)])})")
+    ok(ca["cx"] and ca["cx"][0] == ["tally_post_cancel", "job-q7"] and all(x[0] == "ready" and not x[1] and "cancelled" in x[2] for x in ca["lines"]), "Cancel: the posting cancelled, the lines back to post with why (%s)" % ca)
+    A.evaluate("() => { TCloud.rpc = window.__trpc; CloudJobs.load = window.__cjl2; }")
+    # an ending of any kind clears the mark: a line marked posted meanwhile by another way
+    A.evaluate("(cid) => { const r = B().rows[0]; r.postQueued = 'job-q7b'; r.postQueuedAt = new Date().toISOString(); r.state = 'sent'; r.postVerified = true; const now = new Date(Date.now() + 1000).toISOString(); CloudJobs.list = [{id: 'job-q7b', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 1, n: 1, created_at: now, updated_at: now, entry_ids: ['s1-0'], results: [{id: 's1-0', ok: true, verified: true}]}]; CloudJobs.after(); }", cid)
+    ok(A.evaluate("() => B().rows[0].postQueued || ''") == "", "a posting that ended clears the queued mark even when the line was settled another way")
+    # an earlier posting handed back (dupes resend): its old ending is not this entry's; still on its way, never “Not posted”
+    A.evaluate("(cid) => { const r = B().rows[1]; r.postQueued = 'job-q7c'; r.postQueuedAt = new Date().toISOString(); r.postError = 'Already posted in an earlier posting (it stays queued there until its result is marked here); not sent twice.'; const old = new Date(Date.now() - 3600000).toISOString(); CloudJobs.list = [{id: 'job-q7c', client_id: cid, company: 'ZZ Basics Traders', status: 'done', done: 1, n: 1, created_at: old, updated_at: old, entry_ids: ['s1-1'], results: [{id: 's1-1', ok: false, message: 'refused long ago'}]}]; CloudJobs.after(); }", cid)
+    hb = A.evaluate("() => { const r = B().rows[1]; return [r.postQueued || '', r.postError || '']; }")
+    ok(hb[0] == "job-q7c" and "Not posted" not in hb[1], "an earlier posting handed back: still on its way, never “Not posted” (%s)" % hb)
+    A.evaluate("() => { CloudJobs.list = null; }")
+
+    print("34. M1, L2, L3, L4: a masked number compared place by place; the person's say tied to the ledger's number; plain words when the last digits agree; the toast without the full number")
+    HZ = r"""() => { const L = (name, group, acNo) => ({name, group, acNo}), out = {};
+      const mk = (accts, conf) => { const c = {id: 'zzhz', name: 'ZZ HZ', bankAccounts: accts, choices: {}}; Object.entries(conf || {}).forEach(([k, v]) => choiceConfirm(c, k, v, {nosave: true})); return c; };
+      const A = () => ({id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}), ZL = [L('Zeta Bank', 'Bank Accounts', '001122334455')];
+      const d = (k, c, st, leds) => { const r = bankLedgerDecide(c, c.bankAccounts[0], null, leds, st); out[k] = r.kind + (r.why ? ':' + r.why : '') + (r.mismatch ? ':ledger' : ''); out[k + ' words'] = bankStmtWhy(c, c.bankAccounts[0], st); };
+      d('1122XXXX4455', mk([A()], {'bank:a1': 'Zeta Bank'}), {acct: '1122XXXX4455', bank: 'Zeta Bank'}, ZL);
+      d('0000XXXX4455', mk([A()], {'bank:a1': 'Zeta Bank'}), {acct: '0000XXXX4455', bank: 'Zeta Bank'}, ZL);
+      d('0011XXXX4455', mk([A()], {'bank:a1': 'Zeta Bank'}), {acct: '0011XXXX4455', bank: 'Zeta Bank'}, ZL);
+      d('twins', mk([{id: 'a1', bank: 'Zeta Bank', acct: '0012345678', last4: '5678'}, {id: 'a2', bank: 'Zeta Bank', acct: '12345678', last4: '5678'}], {}), {acct: '0012345678', bank: 'Zeta Bank'}, [L('Zeta Bank', 'Bank Accounts', '12345678')]);
+      d('two share the last 4', mk([{id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}, {id: 'a2', bank: 'Zeta Bank', acct: '009988334455', last4: '4455'}], {'bank:a1': 'Zeta Bank'}), {acct: 'XXXXXXXX4455', bank: 'Zeta Bank'}, ZL);
+      const said = (no) => { const c = mk([A()], {'bank:a1': 'Omega Bank'}), st = {acct: 'XXXX4455', bank: 'Zeta Bank', ledOk: {name: 'Omega Bank', no: '998877665544'}};
+        return bankLedgerDecide(c, c.bankAccounts[0], null, [L('Zeta Bank', 'Bank Accounts', ''), L('Omega Bank', 'Bank Accounts', no)], st).kind; };
+      out.sayKept = said('998877665544'); out.sayChanged = said('998877660000');
+      return out; }"""
+    hz = A.evaluate(HZ)
+    ok(hz["1122XXXX4455"] == "which:number" and hz["0000XXXX4455"] == "which:number" and hz["0011XXXX4455"] == "ready", "masked heads compared place by place, zeros kept: 1122XXXX4455 and 0000XXXX4455 asked, 0011XXXX4455 ready (%s)" % {k: v for k, v in hz.items() if "words" not in k})
+    ok(hz["twins"] == "which:number" and hz["two share the last 4"] == "which:number", "two accounts both fitting (only leading zeros apart; sharing the last 4 under a mask): asked (%s, %s)" % (hz["twins"], hz["two share the last 4"]))
+    ok("different account that also ends in 4455" in hz["1122XXXX4455 words"] and "(··4455) is not this bank account’s (··4455)" not in hz["1122XXXX4455 words"], "L3: the same last digits said plainly (%r)" % hz["1122XXXX4455 words"])
+    ok(hz["sayKept"] == "ready" and hz["sayChanged"] != "ready", "L2: the person's say holds while that ledger's number is the one it had; asked again once it changes (%s, %s)" % (hz["sayKept"], hz["sayChanged"]))
+    A.evaluate("() => { B().showSettings = true; render(); }"); A.wait_for_timeout(600)
+    if A.locator("#app [data-accno-change]").count():
+        A.locator("#app [data-accno-change]").first.click(); A.wait_for_timeout(200)
+        A.fill("#app [data-accno-edit] input", "001122334455"); A.evaluate("() => { window.__toasts = []; }"); A.locator("#app [data-accno-save]").click(); A.wait_for_timeout(300)
+    ts = A.evaluate("() => window.__toasts")
+    ok(any("ending 4455" in t for t in ts) and not any("001122334455" in t for t in ts), "L4: the Save toast names only the last 4 digits (%s)" % ts)
+    A.evaluate("() => { B().showSettings = false; render(); }")
     ctx.close()
     br.close()
 

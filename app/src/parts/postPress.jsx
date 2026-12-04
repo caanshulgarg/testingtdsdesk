@@ -25,6 +25,7 @@
 // moment it runs (never values kept from the first click), checks again what can go, and a second press while a press
 // is going on, or its question is open, starts nothing.
 // Nothing here reads Tally: the ledger list is what the page holds (FinCom's cloud copy).
+import "../../../src/js/96-bank-decide.js";
 import "../../../src/js/98-link-record.js";
 import "../../../src/js/97-postto-link.js";
 import "../../../src/js/96-bank-sent-heal.js";
@@ -131,6 +132,7 @@ function whichAsk(co, acc, st, other, why) {
   const words = !acc ? "This statement is not tied to one of " + co.name + "’s bank accounts. Which account is it?"
     : why === "none" ? "This statement shows no account number. Which account is it?"
     : why === "bank" ? "This statement is of " + bank + ", not of " + (acc.bank || "this account’s bank") + " (" + accWords(acc) + "). Which account is it?"
+    : n4 && n4 === last4(acc) ? "This statement is of a different account that also ends in " + n4 + ". Which account is it?"
     : "This statement’s account number (··" + (n4 || "?") + ") is not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?";
   return { kind: "which", options: opts, pre: "", words, st, acc: acc ? { id: acc.id } : null };
 }
@@ -226,7 +228,8 @@ function answer(q, co, v) {
   if (q.kind === "ledger" && q.acc && q.acc.id) {
     const b = typeof B === "function" ? B() : null;
     // (the ledger whose number is not the statement's, picked again by the person: their say, for this statement)
-    if (q.mismatch && q.st && nmc(v) === nmc(q.mismatch)) { q.st.ledOk = v; saveBank({ stmts: true }); return true; }
+    // (review 5) with that ledger's number as it is now: asked again if it changes in Tally
+    if (q.mismatch && q.st && nmc(v) === nmc(q.mismatch)) { const l = (typeof Ledgers === "object" ? Ledgers.list(co.id) : []).find((x) => nmc(x.name) === nmc(v)); q.st.ledOk = { name: v, no: (l && bankFullNo(l.acNo)) || "" }; saveBank({ stmts: true }); return true; }
     if (b && b.cid === co.id && typeof bankConfirmAccLedger === "function") return bankConfirmAccLedger(q.acc.id, v) !== false;
     // (checked again as it is given: a ledger confirmed meanwhile for another account, in another tab, is refused)
     const used = bankLedUsedWhy(co, q.acc.id, v);
@@ -283,6 +286,19 @@ export function PostAsk({ where, co, okText }) {
     {q.options.length > 0 && !val && <span className="note" data-post-ask-choose="">{(q.options.find((o) => o.suggest) ? "Suggested: " + q.options.find((o) => o.suggest).value + " — pick it in the list to use it. " : "") + "Choose one first."}</span>}{" "}
     <button type="button" className="linkbtn" data-post-ask-cancel="" onClick={() => { setV(null); askClose(); }}>{q.options.length ? "Cancel" : "OK"}</button>
   </div>;
+}
+
+// ---------------------------------------------------------------- an entry queued in FinCom's cloud (review 5, M2)
+// in plain words, with the way to its posting on the Post page, and Cancel while nobody has taken it yet; a posting the
+// Tally computer took and holds is released by opening the company in Tally there (the cloud keeps it with that computer
+// while its FinCom Bridge reports on it, and gives it back to that same computer after 2 hours without a report)
+export function QueuedNote({ co, jobId }) {
+  const j = typeof CloudJobs === "object" ? (CloudJobs.list || []).find((x) => x && x.id === jobId) : null;
+  const name = (j && j.company) || (co && (co.postTo || co.name)) || "the company", taken = !!j && ["taken", "running"].includes(j.status);
+  const cancel = async () => { try { const r = await TCloud.rpc("tally_post_cancel", { p_id: jobId }); toast((r && r.warn && postCloudSay(r.warn)) || "Cancelled; nothing is sent to Tally."); } catch (e) { toast(postCloudSay(String((e && e.message) || e))); } CloudJobs.load(true); };
+  return <span className="note" data-queued={jobId}>{"Waiting for " + name + " to be opened in Tally — posts by itself" + (taken ? ". The Tally computer has it: open " + name + " in Tally there and it posts" : "") + ". "}
+    <button type="button" className="linkbtn" data-queued-post="" onClick={() => (typeof goClient === "function" ? goClient("post") : null)}>See it on the Post page</button>
+    {j && j.status === "waiting" && <>{" · "}<button type="button" className="linkbtn" data-queued-cancel="" onClick={cancel}>Cancel</button></>}</span>;
 }
 
 // ---------------------------------------------------------------- the bank lines a press sends

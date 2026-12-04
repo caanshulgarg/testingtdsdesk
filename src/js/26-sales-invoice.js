@@ -149,6 +149,45 @@ const salesCheckSafe = PostRun.keep(function* (list){
   const note = "Checked against FinCom's copy of Tally, last updated " + (at ? tallyHm(at) : "at a time not known") + ". Invoices entered in Tally after that were not checked.";
   list.filter(v => v.status !== "intally").forEach(v => { v.copyCheck = {at, note}; });
 });
+// next-fix-sales-upload (item 4): Tally's answer "created 0 of N" with exceptions and no line error (the bridge's words,
+// bridge-go/post.go replyLine; its own fallback "Tally reported an exception" is lost when the request held several):
+// a definite refusal of the whole request. Returns {n, exceptions} or null
+function salesRefusal(r){
+  if (!r || r.ok !== false || r.held || r.outcomeUnknown || r.notAllowed || r.pendingCheck) return null;
+  const said = String(r.message || ""), m = said.match(/created\s+0\s+of\s+(\d+)/i);
+  const has = k => r[k] != null && r[k] !== "";
+  const created = has("created") ? num(r.created) : m ? 0 : NaN;
+  if (created !== 0 || num(r.altered) > 0 || r.accepted === true) return null;
+  if ([].concat(r.lineError || []).filter(x => String(x || "").trim()).length) return null;
+  const exc = has("exceptions") ? num(r.exceptions) : num((said.match(/exceptions\s+(\d+)/i) || [])[1]);
+  if (!(exc > 0)) return null;
+  return {n: num(r.batchN) || (m ? num(m[1]) : 1), exceptions: exc};
+}
+function salesRefusalHint(no, single){
+  return single ? "Tally would not take this voucher and gave no reason (an exception, no line error). Open it in Tally\u2019s import (or check its customer and sales ledgers, the voucher type, the GST details and the date), put it right here, then post it again."
+    : "Tally created none of the " + no.n + " vouchers sent together and gave no reason (" + no.exceptions + " exception" + (no.exceptions === 1 ? "" : "s") + ", no line error). One voucher Tally will not take can stop all of them: post them one by one to find which.";
+}
+function salesMarkRefused(v, r, no, single, hint){
+  v.refused = {at: new Date().toISOString(), n: no.n, exceptions: no.exceptions, single: !!single, said: plainMsg(r && r.message) || "", hint: hint || salesRefusalHint(no, single)};
+  v.postError = "Refused by Tally: " + v.refused.hint + (v.refused.said ? " [" + v.refused.said + "]" : "");
+  delete v.postJob; v.status = "review"; mapInvoice(v);
+}
+// (review 5) ONE answer for an invoice's result from Tally, while the posting runs or later (a posting that ended queued,
+// salesQueuedSync): refused (Tally's definite refusal), intally (already in Tally), unconfirmed or review (a check with
+// Tally first: never sent again meanwhile), posted, held (queued, posts by itself), or error (Tally's words, post again)
+function salesAnswer(v, r, co, c){
+  const no = salesRefusal(r);
+  if (no){ salesMarkRefused(v, r, no); return "refused"; }
+  if (r && postAlready(r)){ delete v.postJob; v.matchedAt = new Date().toISOString(); v.status = "intally"; v.postNote = "Already in Tally"; v.postError = ""; v.tallyMatch = {number: String(r.vchNumber || r.vchNo || v.x.number || ""), date: String(r.vchDate || "")}; v.postedOptional = !!r.optional; return "intally"; }
+  if (r && r.ok && postTaken(r)){ delete v.postJob; v.status = "posted"; v.postedAt = c.now; v.postError = ""; v.postedInto = r.company || c.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, c.since); learnCustomer(v); return "posted"; }
+  if (r && r.held){ v.postError = plainMsg(r.message); v.postJob = r.job; return "held"; }
+  const said = plainMsg(r && r.message);
+  if (r && (r.ok || r.outcomeUnknown || postNeedsReview(r) || r.already || r.alreadySent || r.accepted === true)){
+    delete v.postJob; v.needsCheck = true; v.postError = r.ok ? salesUnconfirmed(r) : "Not confirmed: check Tally before posting again" + (said ? " [" + said + "]" : ""); mapInvoice(v);
+    return r.ok ? "unconfirmed" : "review";
+  }
+  v.postError = said || "Tally did not confirm this invoice."; return "error";
+}
 // "Post one by one to find the cause": each invoice Tally refused in a batch is sent again on its own, through the same
 // posting path (Bridge.post: the same voucher XML, one voucher a request). Allowed because "created 0" is a definite
 // refusal: Tally made nothing of the request (the bridge forgets such a request, the cloud's id is not live). Each one's
@@ -276,6 +315,7 @@ if (typeof salesBulkLine !== "undefined") globalThis.salesBulkLine = salesBulkLi
 if (typeof salesSetKind !== "undefined") globalThis.salesSetKind = salesSetKind;
 if (typeof salesPostOneByOne !== "undefined") globalThis.salesPostOneByOne = salesPostOneByOne;
 if (typeof salesCheckSafe !== "undefined") globalThis.salesCheckSafe = salesCheckSafe;
+if (typeof salesAnswer !== "undefined") Object.assign(globalThis, {salesAnswer, salesRefusal, salesRefusalHint, salesMarkRefused});
 if (typeof rereadSales !== "undefined") globalThis.rereadSales = rereadSales;
 if (typeof salesWhy !== "undefined") globalThis.salesWhy = salesWhy;
 /* ---------- reading an uploaded sales invoice (was in src/js/25; readSalesFile there loads this file first) ---------- */

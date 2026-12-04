@@ -110,6 +110,7 @@
  "90-autopost.js",
  "95-first-open.js",
  "96-bank-sent-heal.js",
+ "96-bank-decide.js",
  "96-bank-overlap.js",
  "96-bank-newled.js",
  "96-not-in-tally.js",

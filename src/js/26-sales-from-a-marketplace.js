@@ -376,23 +376,23 @@ function salesTallyKey(x){ return String(x.guid || x.masterId || [x.date, x.type
 // invoices held by a posting in FinCom's cloud (v.postJob): that posting's result marked on them once it has one
 async function salesQueuedSync(){
   const s = SL(), co = CO(s.cid); let n = 0;
+  if (!s.list.some(x => x.postJob)) return;
+  if (typeof salesAnswer !== "function" && window.loadPart) await window.loadPart("invoice", true);
   // (and one whose IRN was cancelled while it was queued: its result still recorded, review of b4ff11b10)
   for (const v of s.list.filter(x => x.postJob && (x.status === "ready" || x.x.irnCancelInTally))){
     let j = null; try { j = await CloudPost.row(v.postJob); } catch (e){ continue; }
-    const r = j && [].concat(j.results || []).find(x => x && x.id === v.id);
-    // (a posting or a result still checking: looked at again next time, its link kept, as bills wait in postReconcile)
-    if (j && (j.checking || (r && r.pendingCheck))) continue;
-    // (next-sales-followups) the same rule as a direct post: Tally's reply or a read back is posted, an answer not
-    // confirmed is not; one Tally already had is In Tally; an IRN cancelled keeps its mark while it may be in Tally
-    let maybeIn = false;
-    if (r && r.ok && postAlready(r)){ n++; delete v.postJob; v.matchedAt = new Date().toISOString(); v.status = "intally"; v.postNote = "Already in Tally"; v.postError = ""; v.tallyMatch = {number: String(r.vchNumber || r.vchNo || v.x.number || ""), date: String(r.vchDate || "")}; v.postedOptional = !!r.optional; maybeIn = true; }
-    else if (r && r.ok){ n++; delete v.postJob; if (postTaken(r)){ v.status = "posted"; v.postedAt = new Date().toISOString(); v.postError = ""; v.postedInto = j.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, (j && j.created_at) || (r && r.sentAt)); learnCustomer(v); } else { v.postError = salesUnconfirmed(r); maybeIn = true; } }
-    else if (r && salesRefusal(r)){ n++; delete v.postJob; salesMarkRefused(v, r, salesRefusal(r)); }
-    // (the bridge's "already" refusal: said on the invoice, as a direct post says it)
-    else if (r && r.already){ n++; delete v.postJob; v.postError = plainMsg(r.message) || "Tally did not confirm this invoice."; maybeIn = true; }
-    else if (j && ["failed", "cancelled"].includes(j.status)){ n++; v.postError = postCloudSay(plainMsg((r && r.message) || j.message)); delete v.postJob; }
+    if (!j) continue;
+    let r = [].concat(j.results || []).find(x => x && x.id === v.id);
+    // (a posting or a result still checking, or still going: looked at again next time, its link kept)
+    if (j.checking || (r && r.pendingCheck) || !["done", "failed", "cancelled"].includes(j.status)) continue;
+    // (review 5) FinCom's cloud's own view first (in Tally there: posted), then the ONE answer a live posting gets
+    const jj = (CloudJobs.list || []).find(x => x && x.id === j.id), it = jj ? CloudJobs.idx(jj).it.get(String(v.id)) : null;
+    if (it && ["in_tally", "posted"].includes(it.state) && !(r && (r.ok || postAlready(r)))) r = Object.assign({}, r || {}, {id: v.id, ok: true, verified: true, message: "In Tally (FinCom's copy)"});
+    if (!r) r = {id: v.id, ok: false, message: j.status === "cancelled" ? "The posting was cancelled before Tally took it" : postCloudSay(plainMsg(j.message || "")) || "Not posted."};
+    n++; delete v.postJob;
+    const k = salesAnswer(v, r, co, {now: new Date().toISOString(), since: (j && j.created_at) || r.sentAt, company: j.company || ""});
     // (not posted, its IRN cancelled: no sale any more, CGST Rules r.48(4), so set aside, nothing to cancel in Tally)
-    if (!v.postJob && !maybeIn && v.status !== "posted" && v.x.irnStatus === "cancelled"){ v.status = "ignored"; delete v.x.irnCancelInTally; }
+    if (!["intally", "unconfirmed", "review"].includes(k) && v.status !== "posted" && v.x.irnStatus === "cancelled"){ v.status = "ignored"; delete v.x.irnCancelInTally; }
   }
   if (n){ saveSales(); render(); }
 }
@@ -429,6 +429,7 @@ function postSalesToTally(cid){
 function salesPostFailed(e){ const s = SL(); if (s) s.busy = ""; toast("Posting failed: " + plainMsg((e && (e.message || e.code)) || String(e || "unknown error"))); render(); }
 function* postSalesRun(){
   const s = SL(), co = CO(s.cid);
+  if (typeof salesAnswer !== "function" && window.loadPart) yield window.loadPart("invoice");
   if (!(yield ensureTallyCompany(co))) return;
   yield syncLedgersFromTally(true, true);
 
@@ -457,13 +458,11 @@ function* postSalesRun(){
     let ok = 0, bad = 0, queued = 0, refusedN = 0;
     const early = [];
     let optionalN = 0;
-    list.forEach(v => { const r = by.get(v.id), no = salesRefusal(r);
-      // (item 4) "created 0 of N" with exceptions and no line error: a definite refusal of the request, said plainly;
-      // the invoice is Refused by Tally (not Ready, never sent again as it is) until it is posted one by one or changed
-      if (no){ refusedN++; salesMarkRefused(v, r, no); return; }
-      if (r && r.earlier){ early.push([v, r]); return; }   /* (24-Nov-2026) an earlier posting holds it: FinCom's copy of Tally decides (src/js/96-not-in-tally.js) */
-      if (r && r.ok && !postTaken(r)){ bad++; v.postError = salesUnconfirmed(r); return; } if (r && r.ok){ ok++; v.status = "posted"; v.postedAt = now; v.postError = ""; v.postedInto = r.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, pressAt); if (v.postedOptional) optionalN++; learnCustomer(v); } else if (r && r.held){ queued++; v.postError = plainMsg(r.message); v.postJob = r.job; }   /* held by a posting still going on in FinCom's cloud: queued, not failed */
-      else { bad++; v.postError = plainMsg(r && r.message) || "Tally did not confirm this invoice."; } });
+    // (review 5) each invoice by the ONE answer a later result gets too (salesAnswer, src/js/26-sales-invoice.js)
+    list.forEach(v => { const r = by.get(v.id);
+      if (r && r.earlier && !salesRefusal(r)){ early.push([v, r]); return; }   /* (24-Nov-2026) an earlier posting holds it: FinCom's copy of Tally decides (src/js/96-not-in-tally.js) */
+      const k = salesAnswer(v, r, co, {now, since: pressAt});
+      if (k === "refused") refusedN++; else if (k === "posted"){ ok++; if (v.postedOptional) optionalN++; } else if (k === "held") queued++; else if (k !== "intally") bad++; });
     const ew = early.length && typeof salesEarlier === "function" ? yield salesEarlier(early, co) : "";
     saveBank({newLed: true});
     s.busy = ""; saveSales();
@@ -475,29 +474,7 @@ function* postSalesRun(){
   } catch (e){ s.busy = ""; saveSales(); toast("Posting failed: " + e.message); }
   render();
 }
-// next-fix-sales-upload (item 4): Tally's answer "created 0 of N" with exceptions and no line error (the bridge's words,
-// bridge-go/post.go replyLine; its own fallback "Tally reported an exception" is lost when the request held several):
-// a definite refusal of the whole request. Returns {n, exceptions} or null
-function salesRefusal(r){
-  if (!r || r.ok !== false || r.held || r.outcomeUnknown || r.notAllowed || r.pendingCheck) return null;
-  const said = String(r.message || ""), m = said.match(/created\s+0\s+of\s+(\d+)/i);
-  const has = k => r[k] != null && r[k] !== "";
-  const created = has("created") ? num(r.created) : m ? 0 : NaN;
-  if (created !== 0 || num(r.altered) > 0 || r.accepted === true) return null;
-  if ([].concat(r.lineError || []).filter(x => String(x || "").trim()).length) return null;
-  const exc = has("exceptions") ? num(r.exceptions) : num((said.match(/exceptions\s+(\d+)/i) || [])[1]);
-  if (!(exc > 0)) return null;
-  return {n: num(r.batchN) || (m ? num(m[1]) : 1), exceptions: exc};
-}
-function salesRefusalHint(no, single){
-  return single ? "Tally would not take this voucher and gave no reason (an exception, no line error). Open it in Tally\u2019s import (or check its customer and sales ledgers, the voucher type, the GST details and the date), put it right here, then post it again."
-    : "Tally created none of the " + no.n + " vouchers sent together and gave no reason (" + no.exceptions + " exception" + (no.exceptions === 1 ? "" : "s") + ", no line error). One voucher Tally will not take can stop all of them: post them one by one to find which.";
-}
-function salesMarkRefused(v, r, no, single, hint){
-  v.refused = {at: new Date().toISOString(), n: no.n, exceptions: no.exceptions, single: !!single, said: plainMsg(r && r.message) || "", hint: hint || salesRefusalHint(no, single)};
-  v.postError = "Refused by Tally: " + v.refused.hint + (v.refused.said ? " [" + v.refused.said + "]" : "");
-  delete v.postJob; v.status = "review"; mapInvoice(v);
-}
+// (review 5) Tally's refusal of a whole request (salesRefusal, salesRefusalHint, salesMarkRefused): src/js/26-sales-invoice.js
 async function exportSalesXml(){
   const s = SL(), co = CO(s.cid);
   let list = salesPostScope(s.list.filter(v => v.status === "ready"));

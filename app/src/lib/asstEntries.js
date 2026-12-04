@@ -170,6 +170,16 @@ export const Drafts = {
   },
 };
 
+// (review 5) ONE answer for a voucher's result, live or later: posted (Tally took it, or it is already in Tally); queued
+// (posts by itself); a check with Tally first (its answer lost, or accepted with a reply to look at: never sent again
+// meanwhile); else Tally's words with Post on again
+export function draftAnswer(x, cid, at) {
+  const already = typeof postAlready === "function" && postAlready(x);
+  if (x && (x.ok || already)) return { ok: true, state: "posted", tallyId: tallyIdOf(x), checking: !!x.pendingCheck, msg: String(already ? "Already in Tally" : x.word || "In Tally").slice(0, 200), at };
+  if (x && x.held) return { ok: false, state: "sent", msg: String(x.message || "").slice(0, 300), job: x.job, at };
+  if (x && (x.outcomeUnknown || x.needsReview || x.accepted === true || x.alreadySent === true)) return { ok: false, state: "check", msg: "Not confirmed: check Tally before posting again (" + plainWhy(x.message || "no answer from Tally", cid).slice(0, 300) + ")", said: String(x.message || "").slice(0, 300), at };
+  return { ok: false, state: "failed", msg: plainWhy((x && (x.message || x.word)) || "Not posted", cid).slice(0, 400), said: String((x && x.message) || "").slice(0, 300), at };
+}
 // (review 4, M-C) a draft left queued in FinCom's cloud ("Waiting for Tally to be opened — posts by itself", Post off):
 // marked from its posting's outcome once FinCom's cloud has it: posted, or Tally's words with Post on again
 export function draftsFromJobs() {
@@ -180,9 +190,11 @@ export function draftsFromJobs() {
     d.vouchers.forEach((v) => {
       const r = d.results[v.id], j = r && r.state === "sent" && r.job ? jobs.find((x) => x && x.id === r.job) : null;
       if (!j || !["done", "failed", "cancelled"].includes(j.status) || j.checking) return;
-      const x = [].concat(j.results || []).find((y) => y && String(y.id) === String(v.id));
-      d.results[v.id] = x && x.ok ? { ok: true, state: "posted", tallyId: tallyIdOf(x), msg: String(x.word || "In Tally").slice(0, 200), at: new Date().toISOString() }
-        : { ok: false, state: "failed", msg: plainWhy((x && x.message) || j.message || "The posting ended without Tally taking it", cid).slice(0, 400), said: String((x && x.message) || j.message || "").slice(0, 300), at: new Date().toISOString() };
+      // (review 5) FinCom's cloud's own view first (in Tally there: posted), then the one answer a live posting gets
+      const x0 = [].concat(j.results || []).find((y) => y && String(y.id) === String(v.id)), it = [].concat(j.items || []).find((y) => y && String(y.id) === String(v.id));
+      const x = it && ["in_tally", "posted"].includes(it.state) && !(x0 && (x0.ok || (typeof postAlready === "function" && postAlready(x0)))) ? Object.assign({}, x0 || {}, { id: v.id, ok: true, verified: true, message: "In Tally (FinCom's copy)" })
+        : x0 || { id: v.id, ok: false, message: j.status === "cancelled" ? "The posting was cancelled before Tally took it" : j.message || "The posting ended without Tally taking it" };
+      d.results[v.id] = draftAnswer(x, cid, new Date().toISOString());
       changed = true;
     });
     if (!changed) return;
@@ -219,7 +231,8 @@ export function plainWhy(msg, cid) {
 // route; the card follows it live (draw): each voucher Sent, then Posted with Tally's voucher id, or why not
 export async function postDraft(co, d, list, draw = () => {}) {
   const company = postCompany(co), g = groupsOf(list), at = () => new Date().toISOString();
-  const todo = d.vouchers.filter((v) => !((d.results || {})[v.id] || {}).ok);
+  // (review 5) never one queued or waiting for a check with Tally
+  const todo = d.vouchers.filter((v) => { const r = (d.results || {})[v.id] || {}; return !r.ok && r.state !== "check" && !(r.state === "sent" && r.job); });
   if (!todo.length) return { ok: true, results: [] };
   d.results = d.results || {};
   todo.forEach((v) => { d.results[v.id] = { ok: false, state: "sent", msg: "", at: at() }; });
@@ -233,10 +246,7 @@ async function postNow(co, d, todo, company, g, at, draw) {
   const take = (rs) => {
     [].concat(rs || []).forEach((x) => {
       if (!x || !x.id || !todo.some((v) => v.id === x.id)) return;
-      d.results[x.id] = x.ok ? { ok: true, state: "posted", tallyId: tallyIdOf(x), checking: !!x.pendingCheck, msg: String(x.word || "In Tally").slice(0, 200), at: at() }
-        // held by a posting still going on in FinCom's cloud (waiting for Tally, or an earlier posting has it): sent, not failed
-        : x.held ? { ok: false, state: "sent", msg: String(x.message || "").slice(0, 300), job: x.job, at: at() }
-        : { ok: false, state: "failed", msg: plainWhy(x.message || x.word, co.id).slice(0, 400), said: String(x.message || "").slice(0, 300), at: at() };
+      d.results[x.id] = draftAnswer(x, co.id, at());
     });
     const okN = d.vouchers.filter((v) => (d.results[v.id] || {}).ok).length;
     d.state = okN === d.vouchers.length ? "posted" : okN ? "partly" : d.vouchers.some((v) => (d.results[v.id] || {}).job) && !d.vouchers.some((v) => (d.results[v.id] || {}).state === "failed") ? "posting" : "failed";

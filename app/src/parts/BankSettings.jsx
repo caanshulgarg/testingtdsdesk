@@ -53,7 +53,7 @@ function PanelBody({ b, co, std, pendingNew, nh }) {
 function AccNo({ co, a }) {
   const [ed, setEd] = useState(null), full = typeof bankFullNo === "function" ? bankFullNo(a.acct) : "";
   const save = (v) => { const d = String(v || "").replace(/\D/g, ""); if (d && (d.length < 6 || (a.last4 && !d.endsWith(a.last4)))) { toast("That number does not end in ··" + (a.last4 || "") + " or is too short. Nothing changed."); return; }
-    a.acct = d; Store.saveCompany(co); setEd(null); toast(d ? "Account number kept: " + d + "." : "Account number cleared."); render(); };
+    a.acct = d; Store.saveCompany(co); setEd(null); toast(d ? "Account number kept (ending " + d.slice(-4) + ")." : "Account number cleared."); render(); };
   if (ed !== null) return <span className="row" data-accno-edit={a.id} style={{ gap: 6, display: "inline-flex" }}><input aria-label="Account number" value={ed} onChange={(e) => setEd(e.target.value)} style={{ width: 160 }} />
     <button className="btn small" data-accno-save="" onClick={() => save(ed)}>Save</button><button className="linkbtn" onClick={() => setEd(null)}>Cancel</button></span>;
   return <span className="note" data-accno={a.id}>{full ? "A/c " + full + " " : "No account number kept "}

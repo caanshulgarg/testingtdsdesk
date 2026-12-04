@@ -380,6 +380,8 @@ function suggestAll(rows, onlyOpen){
 function isBankFile(f){ return /\.(xlsx|xls|xlsm|csv|txt|pdf|jpe?g|png|webp|heic)$/i.test(f.name) || /^image\//.test(f.type); }
 async function uploadStatements(files, force, opts){
   const b = B(); if (!b) return;
+  // (review 5) the statement-to-account decisions (src/js/96-bank-decide.js) here before any statement is tied
+  if (typeof bankSameBank !== "function" && window.loadPart) { try { await window.loadPart("bankdecide"); } catch (e){} }
   // one at a time per client: a second file dropped while one is read would add its lines twice (audit of 22-Nov-2026)
   // (by client, not by page: the client's page opened again while a file is read is a new page, not busy)
   const on = uploadStatements.on || (uploadStatements.on = new Set());
@@ -972,6 +974,7 @@ function exportBankXml(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, 
 function* exportBankRun(ids){
   const b = B(), st = curStmt(), co = CO(b.cid);
   if (!st) return;
+  if (typeof bankStmtWhy !== "function" && window.loadPart) yield window.loadPart("bankdecide");
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId), only = Array.isArray(ids) ? new Set(ids) : null;
   let rows = b.rows.filter(r => r.state === "ready" && (!only || only.has(r.id)));
   if (!rows.length && only){ const all = b.rows.filter(r => r.state === "ready").length; if (all){ toast("No Ready line shown: clear filters to include all " + all + "."); return; } }
