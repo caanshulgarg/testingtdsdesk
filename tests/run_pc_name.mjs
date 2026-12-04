@@ -284,6 +284,13 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
   ok(P.scrub(own2) === own2 && !/ravi/i.test(oth), "finding 2: own folder in any case kept; another login's 'ravi.OFFICE' not (" + oth + ")");
 }
 {
+  // low 10: before the computer keys are read, a held reason's raw error is not shown (never a login left in it)
+  const { PcName: P } = await fresh();
+  TCloud.pane.devices = []; TLight.st.all = []; TLight.st.devs = []; G.__local = ""; Bridge.st = { user: "" }; FCOwn.LOCALB = { list: [] }; P.memo = { k: null };
+  const e0 = P.scrub("Could not be brought in (error): OFFICE\\ravi has no rights", "held");
+  ok(e0 === "Could not be brought in (error)", "low 10: no keys read yet: the raw error held back (" + e0 + ")");
+}
+{
   // finding 4: computer numbers by first seen, never moving (an older key heard later; a renamed server's quiet login)
   let { PcName: P } = await fresh();
   const setP = (l, o) => { o = o || {}; TCloud.pane.devices = l.slice(); TLight.st.all = l.slice(); TLight.st.devs = l.filter((d) => !d.revoked); G.__local = o.local || ""; G.__own = null; Bridge.st = { user: o.me || "zz" }; FCOwn.LOCALB = { list: (o.loc || []).map((b) => ({ bridgeId: b })) }; P.memo = { k: null }; };

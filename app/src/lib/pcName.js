@@ -247,7 +247,8 @@ const PcName = {
     // around ledgers', parties' and vouchers' names: only the table's sentences, never the exact names over the whole text;
     // a held reason's raw error, "Could not be brought in (error): …", is the one place a bridge's or the database's own
     // words arrive there, and only it loses the firm's names)
-    o = !lite ? this.exact(o, m, extra) : held ? o.replace(RX_ERRTAIL, (x, a, b) => a + this.exact(b, m, extra)) : o;
+    o = !lite ? this.exact(o, m, extra) : held ? o.replace(RX_ERRTAIL, (x, a, b) => (m.pc.size ? a + this.exact(b, m, extra) : a.replace(/: $/, ""))) : o;
+    // (before the computer keys are read, low 10: the raw error is not shown at all, never a login unscrubbed)
     if (hold.length) for (let i = 0; i < 4 && /\uE000\d+\uE001/.test(o); i++) o = o.replace(/\uE000(\d+)\uE001/g, (x, i) => hold[+i]);
     if (!extra) { if (m.cache.size > 5000) m.cache.clear(); m.cache.set(ck, o); }
     return o;
