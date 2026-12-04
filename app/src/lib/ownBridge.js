@@ -280,6 +280,8 @@ export const BRIDGE = { latest: "2.5.4" };
 // "Apps on device", local-network is "Local network"; before Chrome 145 one "Local network access"). Allowing "Local network"
 // alone does not let the page reach FinCom Bridge on 127.0.0.1
 export const BLOCKED = "Allow this site to reach apps on this computer: click the icon left of the address › Site settings › Apps on device › Allow (not “Local network”; older Chrome calls it Local network access). Until then this browser cannot reach FinCom Bridge on this computer.";
+const pubPage = () => { try { return !/^(localhost|127\.|\[::1\]$)/.test(location.hostname); } catch (e) { return false; } };
+const askable = () => LOCALB.perm === "prompt" && (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage());
 export const ASK = "Let this browser reach FinCom Bridge on this computer: press Allow, then choose Allow in the box the browser shows.";
 export function bridgeSay(list0) {
   const list = list0 === undefined ? localBridges() : list0;
@@ -289,8 +291,9 @@ export function bridgeSay(list0) {
   const old = list.find((x) => !isNew(x) && x.yours !== false);
   if (old) return { kind: "old", version: String(old.version || ""), words: "Your FinCom Bridge is old (" + (old.version || "before " + NEED_V) + "). Install " + BRIDGE.latest + " to connect this login’s Tally." };
   if (!list.length && LOCALB.perm === "denied") return { kind: "blocked", words: BLOCKED };
-  // next-fix-local-allow: the browser has not asked the person yet (Chrome 142+ "prompt"): step 1's Allow asks it
-  if (!list.length && LOCALB.perm === "prompt") return { kind: "ask", words: ASK };
+  // next-fix-local-allow: the browser has not let the page in yet (Chrome 142+ "prompt", on a site that is not itself on
+  // this computer: Chrome asks before such a site reaches 127.0.0.1): step 1's Allow asks it (LOCALB.pubPage: tests)
+  if (!list.length && askable()) return { kind: "ask", words: ASK };
   return { kind: list.length ? "notrunning" : "nothing", words: "FinCom Bridge is not running in this Windows login: start it, or install it." +
     (list.length ? "" : " If it is running, choose Allow when the browser asks to let this site reach apps on this computer.") };
 }
@@ -355,8 +358,8 @@ export const upBeat = (b) => { const p = [].concat(b.ports || []).filter(Boolean
 // none), "unknown" (not looked yet, the look cut at 5 s, or the browser does not let the page reach this computer)
 export function placeOf() {
   if (cfgOf().key || (LOCALB.list || []).length || rememberedOwn()) return "pc";
-  // (next-fix-local-allow: "prompt": the browser has not let the look reach this computer yet either)
-  return LOCALB.list === null || LOCALB.cut || LOCALB.blocked || LOCALB.perm === "denied" || LOCALB.perm === "prompt" ? "unknown" : "laptop";
+  // (next-fix-local-allow: "prompt" on a public site: the browser has not let the look reach this computer yet either)
+  return LOCALB.list === null || LOCALB.cut || LOCALB.blocked || LOCALB.perm === "denied" || askable() ? "unknown" : "laptop";
 }
 export const onTallyPc = () => placeOf() === "pc";
 export function ownState() {

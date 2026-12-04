@@ -78,7 +78,6 @@ def run(br, look, width):
         m = re.match(r"http://127\.0\.0\.1:(\d+)/ping", u)
         j = LOOP["pings"].get(m.group(1)) if m else None
         if j: route.fulfill(status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(j))
-        elif LOOP.get("hold"): LOOP.setdefault("held", []).append(route)   # Chrome holds it while it asks the person ("prompt")
         else: route.abort("failed")
     pg.route(re.compile(r"^http://(127\.0\.0\.1|localhost):9[01]\d\d/"), loop)
     pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500)
@@ -162,18 +161,16 @@ def run(br, look, width):
     shot("2-unpaired-denied")
 
     print("== 2b. never paired, permission not asked yet: Allow asks the browser")
-    LOOP["hold"] = True
-    scene(devs, "prompt", ""); pg.wait_for_timeout(1500)
+    # (the app is served from localhost here, which Chrome never asks about: the page is told it is a public site, as FinCom is)
+    E("() => { FCTallySimple.LOCALB.pubPage = true; }")
+    scene(devs, "prompt", "")
     ok(attr(G, "data-tsm-hook") == "ask" and n(G + " [data-tsm-go=allow]") == 1, "2b. step 1 asks to allow, with Allow (%s)" % attr(G, "data-tsm-hook"))
     ok(dl_shown() == 0, "2b. no Download while the cloud hears the firm's bridges")
     LOOP["asked"].clear()
     if n(G + " [data-tsm-go=allow]"): pg.click(G + " [data-tsm-go=allow]"); pg.wait_for_timeout(1500)
     ok(any("/ping" in u for u in LOOP["asked"]), "2b. Allow sent a request to 127.0.0.1, which brings up the browser's own question (%d)" % len(LOOP["asked"]))
     shot("2b-unpaired-prompt")
-    LOOP["hold"] = False
-    for r in LOOP.pop("held", []):
-        try: r.abort("failed")
-        except Exception: pass
+    E("() => { FCTallySimple.LOCALB.pubPage = null; }")
 
     print("== 3. permission granted, zara's bridge answers: as before")
     scene(devs, "granted", "", {"9101": PING(9101, PC + "\\zara", "go-7")})
