@@ -41,6 +41,14 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
   xx.   the wiped copy of xv (live items: Live.catchUp, BookSync.tick; the older blob path: BookSync.tick): nothing removed
         on the server, the server's months come back; a removal the person makes afterwards is still sent
   xxi.  the empty books of xix: nothing removed on the server
+ check round 5 (the wiped-copy reset made before anything changes the copy, and kept where it lasts):
+  xxii. a wiped copy of a client not opened here, brought in by the prefetch (FinCom's cloud copy) before it is opened:
+        nothing removed on the server, its months come back
+  xxiii. a wiped copy opened with sync off, an entries list saved (a Tally read), the page reloaded (or another client
+        opened and this one again), then sync starts: nothing removed on the server (both sync paths)
+  xxiv. a wiped copy opened before sync is on, one month changed and another removed, then sync starts: the change and
+        the removal reach the server, the other months untouched, nothing said of someone else (both sync paths)
+BOOKSOPEN_ONLY=r5 runs the round 5 sections alone.
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
 import os, sys, json, tempfile, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -139,10 +147,110 @@ def opening_line(pg, sel):
     return pg.inner_text(sel) if pg.locator(sel).count() else ""
 LINE = "Opening " + NAME + "’s books…"
 BOOKSYNC_WAIT = 6500
+ONLY = os.environ.get("BOOKSOPEN_ONLY", "")     # "r5": only the check round 5 sections
+class _Only(Exception): pass
+
+# check round 5 (xxii-xxiv): the wiped-copy reset is made before anything changes the copy, and kept where it lasts
+SAL5 = [dict(KEPT, name="Made Up Emp %d" % m, month="2026%02d" % m) for m in (7, 8, 9)]
+WIPE5 = "async () => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', salary: [Object.assign({}, %s, {name: 'Made Up Emp 10', month: '202610'})]}); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }" % json.dumps(KEPT)
+LIVE5 = """(cid) => { const m = new Map(); (window.__rows[cid] || []).forEach((r) => m.set(r.key + '|' + r.item, r)); return [...m.values()].filter((r) => !r.deleted).map((r) => [r.key, r.item, r.data]); }"""
+FORGET = "() => { delete BookItems.st.c1; BookSync.st = {}; BookSync.checked = {}; BookSync.due = {}; Books.mem.clear(); }"
+# FinCom's cloud copy of one big book, stubbed (its status and ledgers; the entries are not brought in for a big book)
+TC5 = """() => { TCloud.on = () => true; TCloud.st = {};
+  TCloud.rpc = async (fn, args) => { window.__calls.push({path: 'tc/' + fn, body: args}); if (fn === 'tally_status') return [{book: 'bk-made-up', company: 'Made Up Co', from: '2026-04-01', entries: 70000, ledgersAt: 'L1'}]; return []; };
+  TCloud.restAll = async (path) => { window.__calls.push({path: 'tc/' + path}); return [{name: 'Rent', parent: 'Indirect Expenses', open: '0'}, {name: 'Cash', parent: 'Cash-in-Hand', open: '0'}]; };
+  TCloud.groupsInto = async () => {}; return true; }"""
+def srv_months(pg, items):
+    if items: return sorted(x[2]["month"] for x in pg.evaluate(LIVE5, "c1") if x[0] == "salary" and x[1].startswith("#"))
+    return sorted(x["month"] for x in pg.evaluate("() => (window.__blob.data.salary || [])"))
+def srv_has(pg, items):
+    if items:
+        cl = pg.evaluate(LIVE5, "c1"); return {"map": sorted(x[1] for x in cl if x[0] == "map" and x[1][:1] == "."), "ch": [x[1] for x in cl if x[0] == "challans" and x[1][:1] == "#"]}
+    d = pg.evaluate("() => window.__blob.data"); return {"map": sorted("." + k for k in (d.get("map") or {})), "ch": ["#" + c["id"] for c in (d.get("challans") or [])]}
+def dels_of(pg): return [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
+def bk_months(pg): return sorted(pg.evaluate("() => (S.books.salary || []).map((x) => x.month)"))
+def synced(pg, items):
+    pg.evaluate(CLOUD, items)
+    if items: pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+    else: pg.evaluate("async () => { TDS24Q.dedRows(); await saveBooks(); await BookSync.push('c1'); await new Promise((r) => setTimeout(r, 500)); }")
+def sync_starts(pg, items):
+    if items: pg.evaluate("async () => { Cloud.st.firm = 'f-made-up'; Live.catchUp(); await new Promise((r) => setTimeout(r, 3000)); await BookSync.tick(); await new Promise((r) => setTimeout(r, 3000)); await BookSync.tick(); await new Promise((r) => setTimeout(r, 3000)); }")
+    else: pg.evaluate("async () => { Cloud.st.firm = 'f-made-up'; await BookSync.tick(); await new Promise((r) => setTimeout(r, 4000)); await BookSync.tick(); await new Promise((r) => setTimeout(r, %d)); }" % BOOKSYNC_WAIT)
+
+def round5(br):
+    print("== xxii. a wiped copy of a client not opened here, brought in by the prefetch (FinCom's cloud copy) before it is opened")
+    ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+    synced(pg, True)
+    # a colleague's change comes in, so this browser's cursor moves on (the prefetch's item read is then passed over)
+    pg.evaluate("async () => { const q = ++window.__sq; window.__rows.c1.push({seq: q, key: 'pans', item: '.Other Made Up Vendor', ord: null, data: 'AAAPO1234Z', deleted: false, updated_at: new Date().toISOString(), updated_by: 'other-made-up'}); await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+    pg.evaluate("async () => { S.books = null; S.coId = 'c3'; await openBooks('c3'); await new Promise((r) => setTimeout(r, 800)); }")
+    pg.evaluate(WIPE5); pg.evaluate(FORGET); pg.evaluate("() => { window.__calls = []; }"); pg.evaluate(TC5)
+    r = pg.evaluate("""async () => { const m = await loadFirstOpen(); const P = m.Prefetch || window.Prefetch; P.input = 0; P.WAIT = 20; P.ok = () => true; P.slow = () => false;
+      await P.items('c1'); await P.books('c1', S.companies.c1); TCloud.on = () => false;
+      const b = await Books.read('c1'); return {cloud: !!(b && b.meta && b.meta.cloud), sal: ((b && b.salary) || []).map((x) => x.month)}; }""")
+    pg.evaluate("() => { S.books = null; S.coId = 'c1'; Books.mem.clear(); openBooks('c1'); }")
+    pg.wait_for_function("() => S.books && S.books.cid === 'c1' && !S.books.loading", timeout=15000)
+    pg.wait_for_timeout(5000)
+    d = dels_of(pg)
+    ok(not d, "xxii. nothing sent as removed (prefetched %s; %s)" % (r, d))
+    sm = srv_months(pg, True)
+    ok(sm[:3] == ["202607", "202608", "202609"], "xxii. the server keeps the other months (%s)" % sm)
+    m = bk_months(pg)
+    ok(m[:3] == ["202607", "202608", "202609"] and "202610" in m, "xxii. the books hold the server's months and the one kept here (%s)" % m)
+    ctx.close()
+
+    for items, reset in ((True, "reload"), (True, "switch"), (False, "reload")):
+        mode = ("live items" if items else "older blob path") + ", " + reset
+        print("== xxiii (%s). a wiped copy opened with sync off; an entries list saved (a Tally read); the page reloaded; then sync starts" % mode)
+        ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+        synced(pg, items)
+        pg.evaluate(WIPE5); pg.evaluate(FORGET)
+        pg.evaluate("async () => { window.__calls = []; Cloud.st.firm = null; S.books = null; S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500)); }")
+        st = pg.evaluate("""async () => { const b = S.books; b.vouchers = [{id: 'tv1', date: '20261015', type: 'Journal', no: '1', narr: 'Made-up entry from Tally', ent: [{l: 'Rent', a: -700}, {l: 'Cash', a: 700}]}];
+          b.meta = {from: '20260401', to: '20270331'}; await saveBooks(); await (Books.q.c1 || Promise.resolve()); const s = await Books.read('c1'); return Array.isArray(s && s.vouchers); }""")
+        if reset == "reload": pg.evaluate(FORGET); pg.evaluate("async () => { Cloud.st.firm = null; S.books = null; S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500)); }")
+        else: pg.evaluate("async () => { S.coId = 'c3'; await openBooks('c3'); await new Promise((r) => setTimeout(r, 800)); S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500)); }")
+        sync_starts(pg, items)
+        h = srv_has(pg, items); sm = srv_months(pg, items)
+        if items:
+            d = dels_of(pg)
+            ok(st and not d, "xxiii (%s). nothing sent as removed (%s)" % (mode, d))
+        ok(sm[:3] == ["202607", "202608", "202609"] and h["map"] == [".Cash", ".Rent"] and "#chMU0" in h["ch"], "xxiii (%s). the server keeps its months, map and challan (%s, %s)" % (mode, sm, h))
+        m = bk_months(pg)
+        ok(m[:3] == ["202607", "202608", "202609"] and "202610" in m, "xxiii (%s). the books hold the server's months and the one kept here (%s)" % (mode, m))
+        ctx.close()
+
+    for items in (True, False):
+        mode = "live items" if items else "older blob path"
+        print("== xxiv (%s). a wiped copy opened before sync is on; the person changes one month and removes another; then sync starts" % mode)
+        ctx, pg = page(br, {"salary": SAL5 + [dict(KEPT, name="Made Up Emp 10", month="202610"), dict(KEPT, name="Made Up Emp 11", month="202611")], "tab": "import"}); settle(pg, 300)
+        synced(pg, items)
+        pg.evaluate("""async () => { const keep = JSON.parse(JSON.stringify(S.books.salary.filter((r) => r.month >= '202610')));
+          const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', salary: keep}); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }""")
+        pg.evaluate(FORGET)
+        pg.evaluate("async () => { window.__calls = []; window.__toasts = []; Cloud.st.firm = ''; S.books = null; S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1200)); }")
+        r = pg.evaluate("""async () => { const x = S.books.salary.find((r) => r.month === '202610'); x.tds = 777; S.books.salary = S.books.salary.filter((r) => r.month !== '202611');
+          await saveBooks(); await (Books.q.c1 || Promise.resolve()); return S.books.salary.map((r) => r.month + ':' + r.tds); }""")
+        sync_starts(pg, items)
+        if items:
+            cl = pg.evaluate(LIVE5, "c1")
+            srv = sorted("%s:%s" % (x[2]["month"], x[2].get("tds")) for x in cl if x[0] == "salary" and x[1].startswith("#"))
+            d = dels_of(pg)
+            ok(len(d) == 1 and d[0][0] == "salary", "xxiv (%s). only the month removed is sent as removed (%s)" % (mode, d))
+        else:
+            srv = sorted("%s:%s" % (x["month"], x.get("tds")) for x in pg.evaluate("() => (window.__blob.data.salary || [])"))
+        ok(srv == ["202607:0", "202608:0", "202609:0", "202610:777"], "xxiv (%s). the server: the change kept, the removal made, the other months untouched (%s; edited %s)" % (mode, srv, r))
+        bk = sorted(pg.evaluate("() => (S.books.salary || []).map((r) => r.month + ':' + r.tds)"))
+        ok(bk == ["202607:0", "202608:0", "202609:0", "202610:777"], "xxiv (%s). the books the same (%s)" % (mode, bk))
+        t = [x for x in toasts(pg) if "someone else" in x or "changed the same" in x]
+        ok(not t, "xxiv (%s). nothing said of someone else (%s)" % (mode, t))
+        ctx.close()
+
 
 with sync_playwright() as p:
     br = p.chromium.launch()
     try:
+        if ONLY == "r5": round5(br); raise _Only()
         print("== i. Payroll: Keep with the books while the books open")
         ctx, pg = page(br, {})
         pg.wait_for_selector("[data-payroll]", timeout=15000)
@@ -592,6 +700,8 @@ with sync_playwright() as p:
         ok(not dels, "xxi. nothing sent as removed (%s)" % dels)
         ok(not r["failed"] and r["ch"] == ["chMU0"] and "Rent" in r["map"], "xxi. the books open with the server's items (%s)" % r)
         ctx.close()
+        round5(br)
+    except _Only: pass
     finally:
         br.close()
 print("page errors:", errors[:5])
