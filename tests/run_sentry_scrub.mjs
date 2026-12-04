@@ -261,6 +261,13 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   ["IFRAME[src=/review/client/c000115838/books].onload", "IFRAMEsrcreviewclientc000115838books.onload", "https://staging.fincom.live/review/legacy.js", "DIV#zz-ALPHA.onclick",
    "ALPHA TRADERS", "a.b", "TimerHandler:setTimeout:x:y:z", "Bill.c000115838"].forEach((v) => ok(!t({ invoker: v }).invoker, "invoker " + v.slice(0, 50) + ": dropped (" + JSON.stringify(t({ invoker: v }).invoker) + ")"));
   ok(!t({ render_ms: "12 ms", other_ms: "-1", script_ms: "1e3" }).render_ms && !t({ other_ms: "-1" }).other_ms && !t({ script_ms: "1e3" }).script_ms, "figures of another shape: dropped");
+  // next-fix-block2s: the synchronous waits, forced layout, the scripts listed, the longest's time and place, the app's own
+  // time, the verdict and the code names of what the app did not put on the page; anything of another shape dropped
+  const nb = t({ pause_ms: "2006", layout_ms: "3", scripts: "1", top_ms: "2047", pos: "243597", own_ms: "41", cause: "pause", foreign: "data-zz-helper-on,zz-made-up-integration" });
+  ok(nb.pause_ms === "2006" && nb.layout_ms === "3" && nb.scripts === "1" && nb.top_ms === "2047" && nb.pos === "243597" && nb.own_ms === "41" && nb.cause === "pause" && nb.foreign === "data-zz-helper-on,zz-made-up-integration", "the new frame figures kept (" + JSON.stringify(nb) + ")");
+  const nbad = t({ pause_ms: "2 s", scripts: "1000", cause: "ALPHA", foreign: "data-x=ALPHA TRADERS", own_ms: "-4", pos: "1e5" });
+  ok(Object.keys(nbad).length === 0, "the new figures of another shape: dropped (" + JSON.stringify(nbad) + ")");
+  ok(!t({ foreign: "a,b,c,d,e,f,g" }).foreign && !t({ foreign: "Data-X" }).foreign && !t({ foreign: "x".repeat(121) }).foreign, "foreign: more than 6 names, capitals, too long: dropped");
 }
 
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");

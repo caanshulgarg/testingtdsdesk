@@ -256,6 +256,17 @@ const TAGS = {
   script_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   other_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   invoker: (v) => (/^[A-Z][A-Za-z]*(?:[.:][A-Za-z]+){1,3}$/.test(v) ? v : undefined),   // a code name only, never an address
+  // next-fix-block2s (FINCOM-APP-STAGING-K): the frame's synchronous waits inside scripts (pauseDuration) and forced layout,
+  // in ms; how many scripts it listed; the longest one's own ms and character in its file; the app's own ms in it
+  // (FinComNav.go's callback); a verdict, one of four words; the code names of what the app did not put on <html>/<body>
+  pause_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  layout_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  scripts: (v) => (/^[0-9]{1,3}$/.test(v) ? v : undefined),
+  top_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  pos: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  own_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  cause: (v) => (/^(pause|unlisted|script|render)$/.test(v) ? v : undefined),
+  foreign: (v) => (v.length <= 120 && /^[a-z][a-z0-9-]{0,40}(?:,[a-z][a-z0-9-]{0,40}){0,5}$/.test(v) ? v : undefined),
   script: (v) => { const i = typeof v === "string" ? v.indexOf(":") : -1; return i > 0 && CHUNK_FILE(v.slice(0, i)) && /^[A-Za-z_$][A-Za-z0-9_$.:-]{0,60}$/.test(v.slice(i + 1)) ? v : undefined; },
   // FinCom Assistant's failed turn (Sentry FINCOM-CLOUD-STAGING-1): where in the turn, the API's HTTP status and error
   // type, the model asked for, the API's request id (for Anthropic's support), the database's error code (SQLSTATE or

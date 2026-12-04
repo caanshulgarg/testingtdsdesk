@@ -30,5 +30,15 @@ ok(t.script_ms === "2200" && t.render_ms === "300" && t.style_ms === "200" && t.
 const n = frameTags([{ startTime: 0, duration: 100, renderStart: 50, scripts: [{ startTime: 50, duration: 90 }] }]);
 ok(Object.values(n).every((v) => !/^-/.test(v)), "nothing negative (" + JSON.stringify(n) + ")");
 
+console.log("3. (next-fix-block2s) synchronous waits, unlisted time, the longest script, the app's own time");
+const p = frameTags([{ startTime: 0, duration: 2048, scripts: [{ startTime: 1, duration: 2047, pauseDuration: 2006, forcedStyleAndLayoutDuration: 3, sourceCharPosition: 243597, invoker: "TimerHandler:setTimeout", invokerType: "user-callback" }] }]);
+ok(p.pause_ms === "2006" && p.layout_ms === "3" && p.cause === "pause" && p.top_ms === "2047" && p.pos === "243597" && p.scripts === "1", "a 2 s synchronous wait inside the app's timer: cause pause (" + JSON.stringify(p) + ")");
+const u = frameTags([{ startTime: 0, duration: 2014, scripts: [] }]);
+ok(u.cause === "unlisted" && u.scripts === "0" && !("top_ms" in u) && u.other_ms === "2014", "no script named: cause unlisted (" + JSON.stringify(u) + ")");
+const w = frameTags([{ startTime: 0, duration: 2100, renderStart: 2000, scripts: [{ startTime: 0, duration: 1990, sourceCharPosition: -1 }] }]);
+ok(w.cause === "script" && w.pause_ms === "0" && !("pos" in w), "the scripts' own work: cause script, no place when the browser gives none (" + JSON.stringify(w) + ")");
+const { ownIn } = await import(path.join(HERE, "..", "app", "src", "hangWatch.js"));
+ok(ownIn({ startTime: 100, duration: 2000 }, [[50, 90], [120.4, 161.2]]) === "41" && ownIn({ startTime: 100, duration: 2000 }, [[50, 90]]) === "" && ownIn({ startTime: 0, duration: 10 }, null) === "", "own_ms: the runs of FinComNav.go's callback inside the frame only");
+
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);

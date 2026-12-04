@@ -36,19 +36,56 @@
 export const INVOKER = /^[A-Z][A-Za-z]*(?:[.:][A-Za-z]+){1,3}$/;
 export const invokerOf = (s) => { if (!s || /script$/.test(String(s.invokerType || ""))) return "";
   const v = String(s.invoker || "").split(/\[|#|:\/\//)[0]; return INVOKER.test(v) ? v : ""; };
+// next-fix-block2s (FINCOM-APP-STAGING-K, 42 reports since 05-Nov: every one 2,036 ms or more, most 2,036-2,110 ms, none
+// between the 2,000 ms threshold and 2,036, whatever was clicked, on every build): a constant 2 s wait plus the click's
+// own work, not the app's computation. The app has no synchronous wait; software in the browser (an extension's content
+// script, which shares the page's DOM and thread) making a synchronous request answered in 2 s gives exactly both shapes
+// seen (tests/run_hang_outside.py): its wait inside the microtasks of the app's own task (the frame names the app's script,
+// all of it "script") or in its own listener (no script named, all of it "other"). Each report now says, from the frame's
+// own figures: pause_ms (the scripts' pauseDuration: a synchronous request or a dialog inside a script), layout_ms (the
+// forced style and layout inside scripts), top_ms and pos (the longest script's own time and its character in its file),
+// scripts (how many the browser listed), and cause: "pause" (most of the frame a synchronous wait inside a script),
+// "unlisted" (most of it in no script the browser names: an extension's script, or the browser's own work), else
+// "script" or "render". Numbers and fixed words only
 export function frameTags(list) {
-  let render = 0, style = 0, script = 0, all = 0, top = null;
+  let render = 0, style = 0, script = 0, all = 0, top = null, pause = 0, layout = 0, n = 0;
   [].concat(list || []).forEach((e) => {
     if (!e) return;
     const end = (Number(e.startTime) || 0) + (Number(e.duration) || 0); all += Number(e.duration) || 0;
     let inRender = 0;
-    [].concat(e.scripts || []).forEach((x) => { if (!x) return; const d = Number(x.duration) || 0; script += d; if (e.renderStart > 0 && x.startTime >= e.renderStart) inRender += d; if (!top || d > top.duration) top = x; });
+    [].concat(e.scripts || []).forEach((x) => { if (!x) return; n++; const d = Number(x.duration) || 0; script += d; pause += Number(x.pauseDuration) || 0; layout += Number(x.forcedStyleAndLayoutDuration) || 0;
+      if (e.renderStart > 0 && x.startTime >= e.renderStart) inRender += d; if (!top || d > top.duration) top = x; });
     if (e.renderStart > 0) render += Math.max(0, end - e.renderStart - inRender);
     if (e.styleAndLayoutStart > 0) style += Math.max(0, end - e.styleAndLayoutStart);
   });
-  const t = { render_ms: String(Math.round(render)), style_ms: String(Math.round(style)), script_ms: String(Math.round(script)), other_ms: String(Math.round(Math.max(0, all - script - render))) };
+  const other = Math.max(0, all - script - render), most = (v) => all > 0 && v * 2 >= all;
+  const t = { render_ms: String(Math.round(render)), style_ms: String(Math.round(style)), script_ms: String(Math.round(script)), other_ms: String(Math.round(other)),
+    pause_ms: String(Math.round(pause)), layout_ms: String(Math.round(layout)), scripts: String(Math.min(n, 999)),
+    cause: most(pause) ? "pause" : most(other) ? "unlisted" : script >= render ? "script" : "render" };
+  if (top) { t.top_ms = String(Math.round(Number(top.duration) || 0)); const p = Math.round(Number(top.sourceCharPosition)); if (p >= 0) t.pos = String(Math.min(p, 99999999)); }
   const inv = invokerOf(top); if (inv) t.invoker = inv;
   return t;
+}
+// what is on the page's <html> and <body> that the app did not put there: extensions often mark the page so (an attribute
+// such as data-<name>-installed, an element of their own such as <name-integration>). Code names only (an attribute's or
+// a custom element's name, never a value or a word), at most 6, 120 characters. Tag "foreign"
+const OWN_ATTR = /^(lang|dir|class|style|id|data-boot(?:-[a-z]+)?|data-theme|data-guest|data-asst-place|aria-[a-z]+)$/;
+export function foreignOf(doc) {
+  try {
+    const out = [], add = (n) => { if (!out.includes(n)) out.push(n); };
+    [doc.documentElement, doc.body].forEach((el) => { if (el) [...el.attributes].forEach((a) => { if (/^[a-z][a-z0-9-]{0,40}$/.test(a.name) && !OWN_ATTR.test(a.name)) add(a.name); }); });
+    [doc.documentElement, doc.body].forEach((el) => { if (el) [...el.children].forEach((c) => { const n = String(c.tagName || "").toLowerCase(); if (/^[a-z][a-z0-9]*-[a-z0-9-]{1,40}$/.test(n)) add(n); }); });
+    let s = ""; for (const n of out.slice(0, 6)) { if ((s ? s.length + 1 : 0) + n.length > 120) break; s += (s ? "," : "") + n; }
+    return s;
+  } catch { return ""; }
+}
+// the app's own time in the frame: FinComNav.go's callback (app/src/nav.js keeps its last runs, performance.now()), the
+// part of a sidebar click that is the app's; the rest of that script's time ran after it (its microtasks: promise
+// callbacks and MutationObservers, an extension's among them). Tag "own_ms", only when such a run lies in the frame
+export function ownIn(e, runs) {
+  const a = Number(e && e.startTime) || 0, b = a + (Number(e && e.duration) || 0);
+  let own = -1; [].concat(runs || []).forEach((r) => { if (r && r[0] >= a - 1 && r[1] <= b + 1) own = Math.max(0, own) + (r[1] - r[0]); });
+  return own < 0 ? "" : String(Math.round(own));
 }
 const LONG_MS = 2000, LATE_MS = 3000, STALL_MS = 6000, EVERY_MS = 10 * 60000, SLEPT_MS = 60000, KEY = "fincom.hang.at";
 const build = () => (typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev");
@@ -135,7 +172,11 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
   try {
     new PerformanceObserver((l) => l.getEntries().forEach((e) => {
       if (e.duration > 150) { lf.push({ t: e.startTime, end: e.startTime + e.duration, scripts: [].concat(e.scripts || []), e }); while (lf.length > 30) lf.shift(); }
-      if (e.duration > LONG_MS && seenSince(e.startTime)) { lastFrame = Date.now(); send("frame", e.duration, e.scripts, frameTags([e])); }
+      if (e.duration > LONG_MS && seenSince(e.startTime)) {
+        lastFrame = Date.now(); const t = frameTags([e]), own = ownIn(e, window.FinComNav && window.FinComNav.runs), f = foreignOf(document);
+        if (own) t.own_ms = own; if (f) t.foreign = f;
+        send("frame", e.duration, e.scripts, t);
+      }
     })).observe({ type: "long-animation-frame", buffered: false });
   } catch { /* a browser without it: the heartbeat */ }
   // the computer slept: the worker says so (its own clock came late), or the wall clock moved on more than this page's
