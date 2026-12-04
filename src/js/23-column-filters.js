@@ -513,17 +513,19 @@ function askConfirm(o){
   });
 }
 /* ---------- deleting and clearing ---------- */
-async function deleteStatement(sid){
+// quiet: the reason, from an upload's "Remove this upload" (src/js/96-bank-upload-say.js): not asked, unless some of its
+// lines were sent to Tally. -> true once deleted
+async function deleteStatement(sid, quiet){
   const b = B(), st = b.stmts.find(x => x.id === sid);
-  if (!st) return;
+  if (!st) return false;
   const rows = sid === b.cur ? b.rows : ((await BankDB.get("stmt:" + b.cid + ":" + sid)) || []);
   const sent = rows.filter(r => r.state === "sent").length;
   const acc = (CO(b.cid).bankAccounts || []).find(a => a.id === st.acctId) || {};
-  const ans = await confirmTyped({title: "Delete this statement?", ok: "Delete statement",
+  const ans = quiet && !sent ? {reason: quiet} : await confirmTyped({title: "Delete this statement?", ok: "Delete statement",
     body: "<b>" + esc(acc.ledger || st.bank) + "</b>, " + fmtDate(st.from) + " to " + fmtDate(st.to) + " (" + esc(st.fileName) + ", " + st.n + " rows).<br>" +
       "It leaves the list with the ledger choices made on its rows; they are kept, and <b>More \u2192 Restore a deleted statement</b> puts it back. Saved rules and new ledgers stay." +
       (sent ? "<br><br><b>" + sent + " entries from it were already sent to Tally.</b> Tally is not changed: if you upload it again, those rows could be sent twice. Match with the Tally bank book first." : "")});
-  if (!ans) return;
+  if (!ans) return false;
   // a soft delete: the statement leaves the list, its rows stay kept here, and a copy of the statement with its rows is
   // kept on the server so any computer can put it back (More \u2192 Restore)
   const keys = Object.keys(b.keys).filter(k => b.keys[k] === sid);
@@ -535,8 +537,9 @@ async function deleteStatement(sid){
   b.stmtsTrash = null;
   saveBank({stmts: true, keys: true, hist: true});
   if (b.cur === sid){ clearTimeout(bankSaveTimer); bankSaveTimer = null; b.cur = null; b.rows = []; b.sel.clear(); b.sticky.clear(); b.undo = null; }
-  toast("Statement deleted. More \u2192 Restore a deleted statement puts it back.");
+  if (!quiet) toast("Statement deleted. More \u2192 Restore a deleted statement puts it back.");
   if (!b.cur && b.stmts.length) await openStatement(b.stmts[b.stmts.length - 1].id); else render();
+  return true;
 }
 // a deleted statement back in the list, as it was (from the server, so from any computer; or this browser's own copy)
 async function restoreStatement(i){

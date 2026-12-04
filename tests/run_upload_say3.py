@@ -14,7 +14,7 @@ client of the firm, Made-up Other Traders, owns Axis Bank ..7777.
  5. real statements are not called loan / credit card statements, nor asked as an FD advice, a salary sheet or an
     invoice for a word of their heading; a newest-first statement is not said to have no running balance; ledgers, a
     cash account with a running balance are added (fourth review: a title alone is no reason), a term deposit
-    confirmation is asked about; a GSTR-2B sheet is not called an invoice; bankLook's
+    confirmation is never asked about (sixth review: added with the remove line, or not added); a GSTR-2B sheet is not called an invoice; bankLook's
     kinds over 30+ made-up headings;
  6. ten uploads not added fold: the cards do not take the screen;
  7. a scanned "not a statement" card says a paid reader's cost before the press, and what would help when none is here;
@@ -119,7 +119,7 @@ def p4_charge(br):
 
 LOOK = r"""(docs) => { const r = {}; for (const [k, [h, t]] of Object.entries(docs)){
     const items = h.concat(t).map((s, i) => ({s, x: 40, y: 800 - i * 18, h: 10})), diag = {textChars: 500}, L = bankLook(diag, [{items}]);
-    r[k] = L ? {kind: L.kind, ask: !!L.ask, not: !!L.not} : null; } return r; }"""
+    r[k] = L ? {kind: L.kind, maybe: !!L.maybe, not: !!L.not} : null; } return r; }"""
 T3 = ["01/10/2026 NEFT CR MADEUP BUYER 1 5,000.00 1,05,000.00", "03/10/2026 UPI/DR/400001/MADEUP SHOP 2,000.00 1,03,000.00", "05/10/2026 ATM WDL 1,000.00 1,02,000.00"]
 T3N = list(reversed(T3))
 # dated lines with amounts and no running balance
@@ -152,16 +152,17 @@ def p5_kinds(br):
     ctx, pg = setup(br)
     pg.evaluate("() => bankOv()"); pg.wait_for_function("() => typeof bankLook === 'function'", timeout=30000)
     r = pg.evaluate(LOOK, dict([(k, [h, T3]) for k, h in STMTS.items()] + [(k + "-newest", [h, T3N]) for k, h in STMTS.items()]))
-    bad = {k: v for k, v in r.items() if v is None or v["ask"] or v["not"] or v["kind"] in ("card", "loan")}
-    ok(not bad, "real statements' headings (oldest or newest first): never asked, never not-a-statement, never called card or loan (%s)" % bad)
+    bad = {k: v for k, v in r.items() if v is None or v["maybe"] or v["not"] or v["kind"] in ("card", "loan")}
+    ok(not bad, "real statements' headings (oldest or newest first): no remove line, never not-a-statement, never called card or loan (%s)" % bad)
     r = pg.evaluate(LOOK, {"cc": [["CREDIT CARD STATEMENT", "Card No 4386 XXXX XXXX 9012", "Total Amount Due 9,000.00 Minimum Amount Due 450.00"], T3], "loan": [["LOAN ACCOUNT STATEMENT", "Loan A/c No 923060012345", "Principal Interest EMI"], T3]})
-    ok(r["cc"]["kind"] == "card" and r["loan"]["kind"] == "loan", "a credit card statement and a loan account statement by their own totals or columns (%s)" % r)
-    # (fourth review: a title is asked about only when the lines carry no consistent running balance; Tally's columns always)
+    ok(r["cc"]["kind"] == "" and r["loan"]["kind"] == "", "a credit card or loan account statement: no kind said (sixth review; before: card / loan) (%s)" % r)
+    # (fourth review: a title counts only when the lines carry no consistent running balance; Tally's columns always. Sixth
+    # review: it only gives the remove line on the card of the file added, never a question)
     r = pg.evaluate(LOOK, dict((k, [h, T3NB]) for k, h in NOTS.items()))
-    bad = {k: v for k, v in r.items() if v is None or not v["ask"]}
-    ok(not bad, "ledgers, cash books, registers, a 26AS, a GST return, a repayment schedule with no running balance: asked (%s)" % bad)
+    bad = {k: v for k, v in r.items() if v is None or not v["maybe"]}
+    ok(not bad, "ledgers, cash books, registers, a 26AS, a GST return, a repayment schedule with no running balance: the remove line (%s)" % bad)
     r = pg.evaluate(LOOK, {"ns-tally-ledger": [NOTS["ns-tally-ledger"], T3]})
-    ok(r["ns-tally-ledger"]["ask"], "a Tally ledger (Vch Type) with a running balance: asked (%s)" % r)
+    ok(r["ns-tally-ledger"]["maybe"], "a Tally ledger (Vch Type) with a running balance: the remove line (%s)" % r)
     ctx.close()
     for name in ["icici-linked-loan-nocolon.pdf", "icici-promo-credit-card.pdf", "icici-sweep-fd-line.pdf", "salary-account-export.xlsx", "current-account-invoice-date.pdf"]:
         ctx, pg = setup(br)
@@ -180,10 +181,13 @@ def p5_kinds(br):
         w = upload(pg, [name]); cs = mine(w, name)
         ok(not w["asked"] and cs and cs[0]["kind"] == "ok", "%s: a title alone, lines with a running balance: added, nothing asked (fourth review) (%s)" % (name, texts(cs)))
         ctx.close()
-    for name, words in [("term-deposit-confirmation.pdf", "deposit")]:
-        ctx, pg = setup(br); b0 = pg.evaluate(STATE)
+    # (sixth review: never asked; added with the one line and button when its lines are read, else not added. Before:
+    # asked before adding, Cancel added nothing)
+    for name, words in [("term-deposit-confirmation.pdf", "fixed deposit advice")]:
+        ctx, pg = setup(br)
         w = upload(pg, [name]); cs = mine(w, name)
-        ok(w["asked"] and words in w["asked"][0].lower() and pg.evaluate(STATE) == b0 and cs and "Nothing was added" in cs[0]["text"], "%s: asked before adding; Cancel adds nothing (%s; %s)" % (name, w["asked"][:1], texts(cs)))
+        ok(not [a for a in w["asked"] if "as a bank statement" in a] and cs and ((cs[0]["kind"] == "ok" and "(it looks like a " + words + "), remove it." in cs[0]["text"]) or (cs[0]["kind"] != "ok" and "Nothing was added" in cs[0]["text"])),
+           "%s: not asked; added with the remove line, or not added (%s; %s)" % (name, w["asked"][:1], texts(cs)))
         ctx.close()
     ctx, pg = setup(br)
     w = upload(pg, ["gstr2b.xlsx"]); cs = mine(w, "gstr2b.xlsx")

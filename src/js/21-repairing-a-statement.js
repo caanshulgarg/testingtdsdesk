@@ -219,9 +219,9 @@ async function readStatement(file, progress, force, opts){
   // bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent. An upload by hand does not: nothing goes to Claude
   // before the person presses Read it (the owner's rule; review of 04-Dec-2026)
   if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady() && !(diag.look && diag.look.not)){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
-  // a weak reading of a file plainly not a statement (an invoice, a ledger: no bank's words): said so (bankLook). A reading
-  // with good confidence is never thrown away for the look (a statement-like ledger is asked about: bankSayKind, src/js/96)
-  if (!best || (!force && diag.look && diag.look.hard && best.score < 3)) throw {code: "bank_unreadable", diag};
+  // dated lines with amounts read are never thrown away for what the file looks like (the lead's design, sixth review of
+  // 04-Dec-2026: real co-operative statements of 1-2 lines were refused as Tally ledgers): added, as before the branch
+  if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }
 async function pdfTextPages(file){

@@ -4,12 +4,14 @@ files only (tests/upload_say_files.py: never a real document). The same client a
 Other Traders, owns Axis Bank ..7777.
  1. the classify table (upload_say_files.make_review4: 51 made-up headings and column sets, each with what should happen):
     real statements of public, private and co-operative banks (titles such as 'Ledger Account', OD and cash-credit
-    accounts with loan or card promotions) are added with no question and no "looks like" line; a loan or a card is said
-    only with its own columns or totals; Tally's ledgers, day books and cash books (Vch Type / Vch No. columns) are asked
-    about whatever A/c No or IFSC their title has; not-statements with no running balance are never added unasked.
+    accounts with loan or card promotions), and loan and credit card statements, are added with no question and no
+    "looks like" line; Tally's ledgers, day books and cash books (Vch Type / Vch No. columns) and not-statements are
+    added with "If this is not a bank statement (it looks like ...), remove it." and its button, or (no dated lines with
+    amounts read) not added, never asked about (sixth review, the lead's design; before: loan / card were said, Tally's
+    ledgers and not-statements were asked about).
     It runs on any build (the base too): TDSDESK_SITE=<base dist-test> python3 run_upload_say5.py 1
  2. an account whose full number matches exactly wins over a remembered alias ("It is <account>");
- 3. files dropped while another file is being read each get their own answer (read next, in turn); a different file with
+ 3. files dropped while another file is being read each get their own answer (waits its turn, read in turn); a different file with
     the same name as the one being read is read too; the same file pressed again is not read twice; the waiting files
     are not counted in the running upload's summary;
  4. a fold line keeps the one next step (iPhone photos: save as JPG), cards with a different next step are never folded
@@ -60,14 +62,18 @@ def p1_table(br):
         drop(pg, [F[name]]); asked, toasts = settle(pg)
         n = pg.evaluate(LINES, name)
         said = " ".join(c["text"] for c in pg.evaluate(CARDS) if c["file"] == name) + " " + " ".join(toasts)
+        # (sixth review: add, rm (added with "If this is not a bank statement ... remove it." and its button), ask (its kind
+        # asked: never wanted now), label (a loan / card line: never wanted now), none (nothing added))
+        btn = pg.evaluate("(n) => [...document.querySelectorAll('[data-upsay-file]')].filter(e => e.dataset.upsayFile === n).some(e => [...e.querySelectorAll('button')].some(b => /Remove this upload/.test(b.innerText)))", name)
         kindq = any("as a bank statement?" in a for a in asked)
-        label = "loan" if "looks like a loan" in said else "card" if "looks like a credit card" in said else ""
-        r = ((label or "add") if n > 0 else "ask" if kindq else "none") + ("" if not asked or kindq else "+asked:" + asked[0][:60])
-        want = WANT[name]; good = r in ("ask", "none") if want == "notadd" else r == want
+        label = "looks like a loan account" in said or "looks like a credit card" in said
+        r = ("ask" if kindq else "none" if n <= 0 else "label" if label else "rm" if ("If this is not a bank statement" in said and btn) else "add") + ("" if not asked or kindq else "+asked:" + asked[0][:60])
+        # (notadd: an account question first, cancelled, is fine too: nothing added unasked)
+        want = WANT[name]; good = (r == "rm" or r.startswith("none")) if want == "notadd" else r == want
         got[name] = r
         ok(good, "%-36s want %-6s got %s, %d lines%s" % (name, want, r, max(n, 0), "" if good else " (" + said.strip()[:160] + ")"))
         ctx.close()
-    bad = [k for k in got if not (got[k] in ("ask", "none") if WANT[k] == "notadd" else got[k] == WANT[k])]
+    bad = [k for k in got if not ((got[k] == "rm" or got[k].startswith("none")) if WANT[k] == "notadd" else got[k] == WANT[k])]
     print("  table: %d of %d as wanted%s" % (len(got) - len(bad), len(got), "" if not bad else "; not: " + ", ".join(bad)))
 
 def pick(v):
@@ -108,7 +114,7 @@ def p3_busy(br):
         ok(sorted(c["file"] for c in waiting if c["kind"] == "wait") == ["notes.docx", "office-letter.pdf", "sale-deed.pdf"],
            "[%s] each dropped file gets its own card at once (%s)" % (look, [c["kind"] + ":" + c["file"] for c in waiting]))
         ok(not any("notes" in k or "letter" in k or "deed" in k for k in kinds0), "[%s] the waiting files are not in the running upload's summary (%s)" % (look, kinds0))
-        ok(all("read next" in c["text"] or "next" in c["text"] for c in waiting if c["kind"] == "wait"), "[%s] the waiting card says it is read next (%s)" % (look, [c["text"][:120] for c in waiting if c["kind"] == "wait"]))
+        ok(all("waits its turn" in c["text"] and "after" in c["text"] for c in waiting if c["kind"] == "wait"), "[%s] the waiting card says it waits its turn (sixth review; before: read next) (%s)" % (look, [c["text"][:120] for c in waiting if c["kind"] == "wait"]))
         settle(pg, 90)
         cs = pg.evaluate(CARDS); by = dict((c["file"], c["kind"]) for c in cs)
         ok(by.get("icici-4321-oct.pdf") == "ok" and by.get("notes.docx") == "type" and by.get("office-letter.pdf") == "not" and by.get("sale-deed.pdf") == "not" and len(cs) == 4,

@@ -7,13 +7,13 @@ file the page shows the reading's progress, then exactly one answer for that fil
 goes), with the expected words, and nothing half-saved where it says nothing was added (the client's accounts and
 statements, and the other client's statements, unchanged); its buttons do what they say:
  a. not a statement: a scanned registry copy (1 page, 12 pages with "page n of 12" shown), a photo of it, a sale deed with
-    dates and amounts, a letter with none, an invoice (-> Purchase), a GST return, a Form 26AS, a Tally ledger export and a
-    salary sheet (-> Payroll), never added; a locked PDF (wrong password said, the right one reads it); empty, damaged,
+    dates and amounts, a letter with none, an invoice (-> Purchase), a GST return, a Form 26AS and a salary sheet (-> Payroll),
+    never added; a Tally ledger export, whose lines are read, added with the remove line (sixth review); a locked PDF (wrong password said, the right one reads it); empty, damaged,
     101 MB, .docx, .zip and .heic files;
  b. a statement of another bank (asked: "Not this client's" adds nothing, "It is ICICI ..4321" adds it there, "Add this
     account" adds the account), of another client's account (named, nothing added; "Add it to <client>" files it there),
     the same file twice ("Already uploaded on"), an overlapping period, another holder's name (asked once), a credit card
-    and a loan statement (said what it is), a passbook photo (read);
+    and a loan statement (asked about as another account, nothing said about their kind: sixth review), a passbook photo;
  c. a scanned file the free reader cannot read: signed out, no reader (said why, nothing added); with Claude, "Read it"
     shows each page and adds it; Claude failing (network, no credit, timeout): said, nothing added, Try again works;
     a program error: the plain answer, and the error sent to Sentry's reporter;
@@ -156,7 +156,9 @@ with sync_playwright() as p:
     case(br, "an invoice", ["invoice-118.pdf"], NOT + ["looks like an invoice", "Bills go to Purchase"], "not", check=purchase)
     case(br, "a GST return", ["gstr3b-oct.pdf"], NOT + ["GST return"], "not")
     case(br, "Form 26AS", ["form-26as.pdf"], NOT + ["Form 26AS"], "not")
-    case(br, "a Tally ledger export (Excel)", ["ledger-export.xlsx"], NOT + ["ledger exported from Tally"], "not", progress=False)
+    # (sixth review, the lead's design: its dated lines are read, so it is added as before the branch, with the remove line
+    # and button; before: "does not look like a bank statement", nothing added)
+    case(br, "a Tally ledger export (Excel)", ["ledger-export.xlsx"], ["2 lines read", "If this is not a bank statement (it looks like a ledger exported from Tally), remove it.", "Remove this upload"], "ok", added=True, progress=False)
     case(br, "a salary sheet (Excel)", ["salary-sheet.xlsx"], NOT + ["salary sheet", "Payroll"], "not", progress=False)
     def password(pg, w, b, a, tag):
         pg.fill("[data-upsay-pw]", "wrong"); pg.click("[data-upsay-card] [data-upsay-act='0']"); pg.wait_for_function("() => /did not open/.test((document.querySelector('[data-upsay-card]') || {}).innerText || '')", timeout=20000)
@@ -226,9 +228,12 @@ with sync_playwright() as p:
     def kind_q(word):
         def ans(pg, t): ok(all(x in pg.inner_text("#confirmBox") for x in word), "the question says %s (%s)" % (word, pg.inner_text("#confirmBox").replace("\n", " ")[:160])); pg.click("#confirmBox [data-cbx=no]")
         return ans
-    case(br, "a credit card statement", ["credit-card-oct.pdf"], ["was not added"], "notadded", answer=kind_q(["HDFC Bank ··9012", "It looks like a credit card statement"]))
-    case(br, "a credit card statement, added", ["credit-card-oct.pdf"], ["lines read", "credit card statement", "as it reads a bank account"], "ok", added=True, answer=pick("new"))
-    case(br, "a loan account statement", ["loan-account.pdf"], ["was not added"], "notadded", answer=kind_q(["Axis Bank ··2345", "It looks like a loan account statement"]))
+    # (sixth review, the lead's design: the kind of statement is no longer said, in the question or on the card; before:
+    # "It looks like a credit card / loan account statement")
+    case(br, "a credit card statement", ["credit-card-oct.pdf"], ["was not added"], "notadded", answer=kind_q(["HDFC Bank ··9012"]))
+    def no_kind(pg, w, b, a, tag): ok("looks like" not in " ".join(c["text"] for c in w["cards"]), tag + ": nothing said about its kind (%s)" % [c["text"][:160] for c in w["cards"]])
+    case(br, "a credit card statement, added", ["credit-card-oct.pdf"], ["lines read"], "ok", added=True, answer=pick("new"), check=no_kind)
+    case(br, "a loan account statement", ["loan-account.pdf"], ["was not added"], "notadded", answer=kind_q(["Axis Bank ··2345"]))
     case(br, "a passbook photo", ["passbook-photo.jpg"], ["ICICI Bank ··4321", "6 lines read"], "ok", added=True)
 
     print("c. scanned files the free reader cannot read; readers failing; signed out; a program error")

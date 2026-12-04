@@ -8,7 +8,7 @@ table of tests/run_upload_say5.py part 1: upload_say_files.make_review4, rows q*
  2. a remembered alias with a masked number never decides a statement whose full number is another client's account:
     that client's card, nothing added here (with and without an IFSC on the alias);
  3. a card's own button pressed while other files of the same upload are read (Open with this password, Read it) is
-    answered at once ("read next") and read in its turn, the password and the reader kept for that one reading;
+    answered at once ("waits its turn") and read in its turn, the password and the reader kept for that one reading;
  4. "don't add" answered in the running upload does not refuse, unasked, a file dropped afterwards that waited its turn;
  5. a file added in this upload and dropped again while a waiting file is read is not read again (its card stays);
  6. a fold line of many waiting or not-read files speaks of them as "them".
@@ -73,7 +73,7 @@ def p3_press_busy(br):
     drop(pg, [F["locked-statement.pdf"], F["icici-4321-oct.pdf"]]); busy_with(pg, "icici-4321-oct.pdf")
     pg.fill("[data-upsay-card=password] input[type=password]", "4321"); pg.click("[data-upsay-card=password] [data-upsay-act='0']"); pg.wait_for_timeout(600)
     cs = pg.evaluate(CARDS); lk = [c for c in cs if c["file"] == "locked-statement.pdf"]
-    ok(len(lk) == 1 and lk[0]["kind"] == "wait" and "read next" in lk[0]["text"], "[on] Open with this password: its card says it is read next, at once (%s)" % texts(lk))
+    ok(len(lk) == 1 and lk[0]["kind"] == "wait" and "waits its turn" in lk[0]["text"], "[on] Open with this password: its card says it waits its turn, at once (sixth review; before: read next) (%s)" % texts(lk))
     settle(pg, 120); st = pg.evaluate(STATE); cs = pg.evaluate(CARDS)
     ok(any(s.endswith(":locked-statement.pdf") for s in st["stmts"]) and dict((c["file"], c["kind"]) for c in cs).get("locked-statement.pdf") == "ok",
        "[on] the locked file is read with that password in its turn (%s; %s)" % (st["stmts"], texts(cs)))
@@ -87,7 +87,7 @@ def p3_press_busy(br):
     if pg.query_selector(sel):
         pg.click(sel); pg.wait_for_timeout(600)
         fs = [c for c in pg.evaluate(CARDS) if c["file"] == "faint-scan.pdf"]
-        ok(len(fs) == 1 and fs[0]["kind"] == "wait" and "read next" in fs[0]["text"], "[off] Read it: its card says it is read next, at once (%s)" % texts(fs))
+        ok(len(fs) == 1 and fs[0]["kind"] == "wait" and "waits its turn" in fs[0]["text"], "[off] Read it: its card says it waits its turn, at once (sixth review; before: read next) (%s)" % texts(fs))
         ok(not any(x.startswith("claude:") for x in pg.evaluate("window.__paid")), "[off] nothing sent to Claude before its turn (%s)" % pg.evaluate("window.__paid"))
         settle(pg, 120, answer=pick(None))
         ok(any(x == "claude:faint-scan.pdf" for x in pg.evaluate("window.__paid")), "[off] then read with Claude in its turn (%s)" % pg.evaluate("window.__paid"))
@@ -127,9 +127,9 @@ def p6_plural(br):
     print("6. fold lines of many files say 'them'")
     ctx, pg = setup(br)
     pg.evaluate("() => bankOv()"); pg.wait_for_function("() => typeof bankSayGroupLine === 'function'", timeout=30000)
-    a = pg.evaluate("() => bankSayGroupLine({kind: 'wait', file: 'a.pdf', title: 'a.pdf is read next.', text: 'FinCom reads it as soon as the file being read now is done. Nothing was added yet.', acts: []}, 4)")
+    a = pg.evaluate("() => bankSayGroupLine({kind: 'wait', file: 'a.pdf', title: 'a.pdf waits its turn.', text: 'FinCom reads it after the 3 files before it. Nothing was added yet.', acts: []}, 4)")
     b = pg.evaluate("() => bankSayGroupLine({kind: 'notadded', file: 'a.pdf', title: 'a.pdf was not read.', text: 'Another client was opened before its turn. Upload it again on Sample Works Pvt Ltd’s Bank page.', acts: []}, 3)")
-    ok("reads them" in a and " it " not in a, "waiting files: 'reads them' (%r)" % a)
+    ok("reads them" in a and " it " not in a and " it." not in a, "waiting files: 'reads them' (%r)" % a)
     ok("Upload them again" in b and "its turn" not in b, "not read: 'Upload them again' (%r)" % b)
     ctx.close()
 

@@ -8,8 +8,9 @@ account (ICICI Bank ..4321) and its September statement; another client of the f
     found; a PDF: one plain card with the best reader, nothing sent before the press);
  3. a 35 MB text statement is read; a file over 100 MB is said too big;
  4. a savings statement whose heading says "Linked Loan Account : None" is not called a loan statement;
- 5. a Tally ledger with a running balance, a party ledger (Vch Type) and a fixed deposit advice are asked about once
-    before anything is added (Cancel adds nothing, said in a card);
+ 5. a Tally ledger with a running balance, a party ledger (Vch Type) and a fixed deposit advice are added as before the
+    branch, nothing asked; the card says "If this is not a bank statement (it looks like ...), remove it." with Remove this
+    upload (sixth review; before: asked once before adding);
  6. the account question by keyboard (Enter on "Not ...'s" adds nothing; on "It is ICICI ..4321" adds it there); "It is
     ICICI ..4321" is remembered for that account; two files of one new account, "don't add" asked once;
  7. "Add it to <other client>": pressed twice (a slow charge) files and charges once; no "Open <client>" before it is
@@ -139,13 +140,11 @@ def p1_real_statements(br):
 @part
 def p2_way_through(br):
     print("2. a file called not a bank statement always has a way through, at the person's press")
+    # (sixth review, the lead's design: a sheet whose dated lines the readers read is added as before the branch, with the
+    # remove line; before: called not a statement, read only at "It is a bank statement: read it")
     ctx, pg = setup(br)
     w = upload(pg, ["ledger-export.xlsx"]); cs = mine(w, "ledger-export.xlsx")
-    links = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-card=not] [data-upsay-act]')].map(b => b.innerText)")
-    ok(cs and cs[0]["kind"] == "not" and any(re.match(r"It is a bank statement: read it", x) for x in links), "a sheet called not a statement offers 'It is a bank statement: read it' (%s)" % links)
-    i = next((k for k, x in enumerate(links) if x.startswith("It is a bank statement")), 0)
-    press(pg, "ledger-export.xlsx", i); idle(pg); w = pg.evaluate(WATCH); cs = mine(w, "ledger-export.xlsx")
-    ok(len(cs) == 1 and cs[0]["kind"] == "ok" and "2 lines read" in cs[0]["text"], "pressed: the sheet is read as FinCom found it (%s)" % [c["kind"] + " | " + c["text"][:160] for c in cs])
+    ok(len(cs) == 1 and cs[0]["kind"] == "ok" and "2 lines read" in cs[0]["text"] and "remove it" in cs[0]["text"], "a sheet whose lines are read: added as FinCom found it, with the remove line (%s)" % [c["kind"] + " | " + c["text"][:160] for c in cs])
     ok(not paid(pg), "nothing sent to a paid reader (%s)" % paid(pg))
     ctx.close()
     ctx, pg = setup(br, spy="ok")
@@ -184,24 +183,23 @@ def p4_linked_loan(br):
       return [look(['HDFC BANK', 'Product : Invoice Discounting Current Account', 'Account No : 50100012344321', 'Date Narration Withdrawal Deposit Balance', '01/10/2026 NEFT CR ALPHA 1,000.00 11,000.00']),
               look(['SBI', 'Account Type : Salary Account', 'Gross interest : 120.00', 'Date Narration Withdrawal Deposit Balance', '01/10/2026 NEFT CR ALPHA 1,000.00 11,000.00']),
               look(['AXIS BANK', 'LOAN ACCOUNT STATEMENT', 'Loan A/c No : 912345672345', 'Date Particulars EMI Principal Interest Balance', '01/10/2026 EMI 1,000.00 11,000.00'])]; }""")
-    ok(r[0] == "" and r[1] == "" and r[2] == "loan", "a heading's 'Product : Invoice Discounting', 'Gross interest' name no kind; a loan account's own columns do (%s)" % r)
+    ok(r == ["", "", ""], "a heading's 'Product : Invoice Discounting', 'Gross interest' name no kind; nor a loan account's own columns (sixth review; before: loan) (%s)" % r)
     ctx.close()
 
 @part
 def p5_ask(br):
-    print("5. ledgers, cash books and an FD advice are asked about before anything is added")
-    # (a cash book not laid out as Tally prints it, whose lines carry a running balance, is added: fourth review)
-    for name, words in [("tally-ledger-running.xlsx", "ledger exported from Tally"), ("party-ledger.pdf", "ledger"), ("fd-advice.pdf", "fixed deposit")]:
+    print("5. ledgers and an FD advice: added as before the branch, nothing asked; the card offers to remove it")
+    # (sixth review, the lead's design: never asked. Before: asked once before adding, Cancel added nothing)
+    for name, words in [("tally-ledger-running.xlsx", "a ledger exported from Tally"), ("party-ledger.pdf", "a ledger exported from Tally"), ("fd-advice.pdf", "a fixed deposit advice")]:
         ctx, pg = setup(br)
         b0 = pg.evaluate(STATE)
-        w = upload(pg, [name], answer=(lambda pg, t: (shot(pg, "5-ledger-question"), pg.click("#confirmBox [data-cbx=no]"))) if name.startswith("tally") else None); cs = mine(w, name)
-        ok(w["asked"] and words in w["asked"][0] and "Add it as a bank statement anyway?" in w["asked"][0], "%s: asked once before adding (%s)" % (name, w["asked"][:1]))
-        ok(len(cs) == 1 and cs[0]["kind"] in ("not", "notadded") and "Nothing was added" in cs[0]["text"] and pg.evaluate(STATE) == b0, "%s: Cancel adds nothing, said in a card (%s)" % (name, [c["text"][:160] for c in cs]))
+        w = upload(pg, [name]); cs = mine(w, name)
+        if name.startswith("tally"): shot(pg, "5-ledger-remove-line")
+        ok(not [a for a in w["asked"] if "as a bank statement" in a], "%s: nothing asked about its kind (%s)" % (name, w["asked"][:1]))
+        okc = len(cs) == 1 and cs[0]["kind"] == "ok" and "If this is not a bank statement (it looks like " + words + "), remove it." in cs[0]["text"] and "Remove this upload" in cs[0]["text"]
+        nota = len(cs) == 1 and cs[0]["kind"] != "ok" and "Nothing was added" in cs[0]["text"] and pg.evaluate(STATE) == b0
+        ok(okc or (nota and name == "fd-advice.pdf"), "%s: added with the remove line and button (%s)" % (name, [c["text"][:200] for c in cs]))
         ctx.close()
-    ctx, pg = setup(br)
-    w = upload(pg, ["tally-ledger-running.xlsx"], answer=yes); cs = mine(w, "tally-ledger-running.xlsx")
-    ok(len(cs) == 1 and cs[0]["kind"] == "ok" and "12 lines read" in cs[0]["text"], "'Add it as a bank statement' adds it (%s)" % [c["text"][:160] for c in cs])
-    ctx.close()
 
 @part
 def p6_accounts(br):

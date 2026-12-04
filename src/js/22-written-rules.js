@@ -387,7 +387,9 @@ async function uploadStatements(files, force, opts){
   const on = uploadStatements.on || (uploadStatements.on = new Set());
   if (b.busy || on.has(b.cid)){
     // each file gets its own card, and from the Bank page is read in turn (bankSayBusy, src/js/96)
-    const how = on.has(b.cid) && typeof bankSayBusy === "function" && bankSayBusy(b, files, force, opts);
+    const how = on.has(b.cid) && typeof bankSayBusy === "function" && await bankSayBusy(b, files, force, opts);
+    // (the upload ended while the files were compared: read them now)
+    if (!how && !b.busy && !on.has(b.cid)) return uploadStatements(files, force, opts);
     if (!how) toast("Wait: " + (b.busy || "a statement is being read.") + " Then upload " + (files.length === 1 ? files[0].name : "these files") + " again.");
     return files.map(f => ({file: f.name, status: how || "busy"}));
   }
@@ -409,8 +411,6 @@ async function uploadStatements(files, force, opts){
       // (by hand: no paid reader is asked before the person presses Read it, src/js/21)
       const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force, {ask: !!(opts && opts.byHand), hash});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
-      // read, but its title says a ledger, a cash book, an FD advice: asked once before anything is added (src/js/96)
-      if (typeof bankSayKind === "function" && !(await bankSayKind(b, file, parsed))){ b.busy = ""; render(); continue; }
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
       const meta = parsed.meta;
@@ -432,8 +432,9 @@ async function uploadStatements(files, force, opts){
         const owners = Object.values(S.companies).filter(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4, 1)));
         if (owners.length === 1){
           await bankOv();
-          // another client's account: said, nothing added here (its card can add it there)
-          if (typeof bankSayOther === "function" && await bankSayOther(b, file, owners[0], meta, last4, hash, () => fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4))) continue; const moved = await fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4);
+          // another client's account: said, nothing added here (its card can add it there); already filed there: said, and
+          // the page stays on this client (review 6: it switched client in the middle of an upload)
+          if (typeof bankSayOther === "function" && await bankSayOther(b, file, owners[0], meta, last4, hash, () => fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4, true))) continue; const moved = await fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4);
           if (moved === null){ b.busy = ""; render(); continue; }
           if (moved) b.moved = {cid: owners[0].id, name: owners[0].name, file: file.name, last4};
           continue;

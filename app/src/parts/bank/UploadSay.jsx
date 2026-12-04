@@ -5,7 +5,8 @@
 // and their actions: src/js/96-bank-upload-say.js (bankSayCards, bankSayAct). The answers of earlier uploads fold into one
 // line ("9 earlier answers: show"), except those waiting for the person, which come first; when the answers would not fit
 // (8 or more), several answers of one kind with the same next step and nothing to press fold into one line that keeps
-// that next step ("10 files are empty (0 bytes). Download the statement again ...: show"); Dismiss all is above the cards. A card whose file no reader could
+// that next step ("10 files are empty (0 bytes). Download the statement again ...: show"; on a phone's width the "not a
+// bank statement" answers too, each with its own button once shown); Dismiss all is above the cards. A card whose file no reader could
 // follow offers the columns of a sheet (ColsChoose) or the best reader, and the details for support behind a small link.
 import { useState } from "react";
 import { ColsChoose } from "./ColsRead.jsx";
@@ -59,7 +60,9 @@ export default function UploadSay({ b }) {
   const more = () => { b.sayOld = true; render(); };
   // the cards that wait for the person first (review 3: a 24-file upload put them two screens down)
   const sorted = open.filter((c) => c.wait).concat(open.filter((c) => !c.wait));
-  const kindOf = (c) => typeof bankSayGroup === "function" ? bankSayGroup(c) : "", count = {}, first = {};
+  // (a phone's width: the "not a bank statement" answers fold too, review 6)
+  const narrow = typeof window === "object" && window.innerWidth <= 600;
+  const kindOf = (c) => typeof bankSayGroup === "function" ? bankSayGroup(c, narrow) : "", count = {}, first = {};
   sorted.forEach((c) => { const k = kindOf(c); if (k){ count[k] = (count[k] || 0) + 1; first[k] = first[k] || c; } });
   // (a few answers are never folded: review 4, three iPhone photos hid "save it as JPG" behind a fold)
   const shut = (k) => !!k && sorted.length >= 8 && count[k] >= 3 && !b.sayOld && !(b.sayGroup || {})[k];

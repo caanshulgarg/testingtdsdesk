@@ -387,13 +387,15 @@ def pages_pdf(pages):
     c.save(); return buf.getvalue()
 
 
-# The classify table of tests/run_upload_say5.py (the fourth review of next-fix-upload-say): made-up headings and column
-# sets, each with what FinCom should do with the file. add: added with no question and no "looks like" line; ask: "Add
-# <file> as a bank statement?" asked first (Cancel adds nothing); loan / card: added with "It looks like a loan account /
-# credit card statement"; notadd: not added unasked (asked, or said not to be a statement). The statements carry the
-# client's own made-up account number (000401004321) or none, so no account question comes first. Rule: a ledger is asked
-# only on Tally's own columns (Vch Type, Vch No.); a loan or a card is said only with its own columns or totals; the other
-# kinds are never asked of dated lines with a consistent running balance; when unsure, nothing extra.
+# The classify table of tests/run_upload_say5.py (the fourth review of next-fix-upload-say, changed by the sixth): made-up
+# headings and column sets, each with what FinCom should do with the file. add: added with no question, no line about its
+# kind and no "remove it" line; notadd: never added unasked as if it were a statement: added with the line "If this is not
+# a bank statement (it looks like ...), remove it." and its Remove button, or (no dated lines with amounts read) not added,
+# with no question about its kind. The statements carry the client's own made-up account number (000401004321) or none,
+# so no account question comes first. Sixth review (the lead's design): what kind of document a file is never decides
+# whether dated lines read from it are added (no question, no refusal, no "looks like a loan / credit card" label); a
+# Tally signal (Vch Type, Voucher Type, a voucher number with no Withdrawals / Deposits column) or another kind's title
+# only adds that one line and button. (Before: loan / card were labels, Tally ledgers were asked about.)
 def make_review4(d):
     os.makedirs(d, exist_ok=True); out, want = {}, {}
     def put(name, data, expect):
@@ -438,28 +440,28 @@ def make_review4(d):
     put("t26-yes-statement.xlsx", xlsx([["YES BANK"], ["Statement of Account"], ["Account No", AC], ["Date", "Description", "Debit", "Credit", "Balance"]] + [[f(r), r["narr"], r["dr"] or None, r["cr"] or None, r["bal"]] for r in R]), "add")
     put("t27-loan-title-only.pdf", st(["AXIS BANK", "LOAN ACCOUNT STATEMENT", "Loan A/c No : " + AC], DCB), "add")
     # a loan account's or a credit card's own columns or totals
-    put("t28-loan-totals.pdf", st(["HDFC BANK LTD", "Home Loan Account Statement", "Loan A/c No : " + AC, "Principal Outstanding 9,50,000.00   Interest Rate 9.10%   EMI 15,000.00"], DCB), "loan")
+    put("t28-loan-totals.pdf", st(["HDFC BANK LTD", "Home Loan Account Statement", "Loan A/c No : " + AC, "Principal Outstanding 9,50,000.00   Interest Rate 9.10%   EMI 15,000.00"], DCB), "add")
     # (review 5: a loan's columns are its own column heading, just above the first dated line, never a heading sentence)
     LC = [(40, "Date", "l"), (110, "Particulars", "l"), (300, "Principal", "r"), (390, "Interest", "r"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
-    put("t29-loan-columns.pdf", pages_pdf([(["AXIS BANK", "LOAN ACCOUNT STATEMENT - Home Loan", "Account No : " + AC], LC, [[f(r), r["narr"][:22], "", "", I(r["dr"]), I(r["cr"]), inr(r["bal"])] for r in R])]), "loan")
-    put("t30-credit-card.pdf", st(["HDFC BANK LTD", "CREDIT CARD STATEMENT", "Card No : " + AC, "Total Amount Due : 12,345.00", "Minimum Amount Due : 620.00"], DCB), "card")
+    put("t29-loan-columns.pdf", pages_pdf([(["AXIS BANK", "LOAN ACCOUNT STATEMENT - Home Loan", "Account No : " + AC], LC, [[f(r), r["narr"][:22], "", "", I(r["dr"]), I(r["cr"]), inr(r["bal"])] for r in R])]), "add")
+    put("t30-credit-card.pdf", st(["HDFC BANK LTD", "CREDIT CARD STATEMENT", "Card No : " + AC, "Total Amount Due : 12,345.00", "Minimum Amount Due : 620.00"], DCB), "add")
     # Tally's own ledgers, day books and cash books (Vch Type / Vch No. columns), with and without A/c No or IFSC
     VT = [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Vch Type", "l"), (420, "Vch No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
     vt = lambda r, i: [f(r, "%d-%m-%Y"), r["narr"][:24], "Payment" if r["dr"] else "Receipt", str(i + 1), I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"]
     tl = lambda head, cols=VT: pages_pdf([(head, cols, [vt(r, i) for i, r in enumerate(R)])])
     tx = lambda head: xlsx([[h] for h in head] + [["Date", "Particulars", "Vch Type", "Vch No.", "Debit", "Credit", "Balance"]] + [[f(r, "%d-%m-%Y"), r["narr"], "Payment" if r["dr"] else "Receipt", str(i + 1), r["dr"] or None, r["cr"] or None, r["bal"]] for i, r in enumerate(R)])
-    put("m01-tally-ledger-icici-acno.pdf", tl(["Made-up Traders", "Ledger: ICICI Bank A/c No " + AC, "1-Oct-2026 to 31-Oct-2026"]), "ask")
-    put("m02-tally-ledger-acno-title.xlsx", tx(["Made-up Traders", "ICICI Bank A/c No. " + AC, "Ledger Account"]), "ask")
-    put("m03-tally-ledger-hdfc-number.pdf", tl(["Made-up Traders", "HDFC Bank Current Account Number 50200012345678 Ledger Account", "1-Oct-2026 to 31-Oct-2026"]), "ask")
-    put("m04-tally-ledger-sbi-ifsc.pdf", tl(["Made-up Traders", "Ledger: SBI Current A/c (IFSC SBIN0001234)", "1-Oct-2026 to 31-Oct-2026"]), "ask")
-    put("m05-tally-ledger-plain.pdf", tl(["Made-up Traders", "Ledger: ICICI Bank", "1-Oct-2026 to 31-Oct-2026"]), "ask")
-    put("m06-tally-day-book-acno.xlsx", tx(["Made-up Traders", "Day Book", "Bank A/c No " + AC]), "ask")
-    put("m07-tally-cash-book-acno.pdf", tl(["Made-up Traders", "Cash Book", "Cash and ICICI Bank A/c No " + AC, "IFSC : ICIC0004321"]), "ask")
-    put("m08-tally-cash-book.pdf", tl(["Made-up Traders", "Cash Book", "1-Oct-2026 to 31-Oct-2026"]), "ask")
-    put("m09-tally-day-book-nobal.pdf", pages_pdf([(["Made-up Traders", "Day Book", "1-Oct-2026 to 31-Oct-2026"], VT[:6], [vt(r, i)[:6] for i, r in enumerate(R)])]), "ask")
-    put("m10-tally-bank-ledger-nobal.xlsx", xlsx([["Made-up Traders"], ["ICICI Bank"], ["Ledger Account"], ["Date", "Particulars", "Vch Type", "Vch No.", "Debit", "Credit"]] + [[f(r), r["narr"], "Payment" if r["dr"] else "Receipt", str(i + 1), r["dr"] or None, r["cr"] or None] for i, r in enumerate(R)]), "ask")
-    put("m11-tally-voucher-type.pdf", tl(["Made-up Traders", "State Bank of India A/c 30020045555 IFSC SBIN0005555", "Ledger Account"], [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Voucher Type", "l"), (420, "Voucher No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]), "ask")
-    put("m12-tally-ledger-bank-words.pdf", tl(["Made-up Traders", "ICICI Bank Savings Account - Statement of Transactions", "Withdrawals and Deposits 1-Oct-2026 to 31-Oct-2026"]), "ask")
+    put("m01-tally-ledger-icici-acno.pdf", tl(["Made-up Traders", "Ledger: ICICI Bank A/c No " + AC, "1-Oct-2026 to 31-Oct-2026"]), "notadd")
+    put("m02-tally-ledger-acno-title.xlsx", tx(["Made-up Traders", "ICICI Bank A/c No. " + AC, "Ledger Account"]), "notadd")
+    put("m03-tally-ledger-hdfc-number.pdf", tl(["Made-up Traders", "HDFC Bank Current Account Number 50200012345678 Ledger Account", "1-Oct-2026 to 31-Oct-2026"]), "notadd")
+    put("m04-tally-ledger-sbi-ifsc.pdf", tl(["Made-up Traders", "Ledger: SBI Current A/c (IFSC SBIN0001234)", "1-Oct-2026 to 31-Oct-2026"]), "notadd")
+    put("m05-tally-ledger-plain.pdf", tl(["Made-up Traders", "Ledger: ICICI Bank", "1-Oct-2026 to 31-Oct-2026"]), "notadd")
+    put("m06-tally-day-book-acno.xlsx", tx(["Made-up Traders", "Day Book", "Bank A/c No " + AC]), "notadd")
+    put("m07-tally-cash-book-acno.pdf", tl(["Made-up Traders", "Cash Book", "Cash and ICICI Bank A/c No " + AC, "IFSC : ICIC0004321"]), "notadd")
+    put("m08-tally-cash-book.pdf", tl(["Made-up Traders", "Cash Book", "1-Oct-2026 to 31-Oct-2026"]), "notadd")
+    put("m09-tally-day-book-nobal.pdf", pages_pdf([(["Made-up Traders", "Day Book", "1-Oct-2026 to 31-Oct-2026"], VT[:6], [vt(r, i)[:6] for i, r in enumerate(R)])]), "notadd")
+    put("m10-tally-bank-ledger-nobal.xlsx", xlsx([["Made-up Traders"], ["ICICI Bank"], ["Ledger Account"], ["Date", "Particulars", "Vch Type", "Vch No.", "Debit", "Credit"]] + [[f(r), r["narr"], "Payment" if r["dr"] else "Receipt", str(i + 1), r["dr"] or None, r["cr"] or None] for i, r in enumerate(R)]), "notadd")
+    put("m11-tally-voucher-type.pdf", tl(["Made-up Traders", "State Bank of India A/c 30020045555 IFSC SBIN0005555", "Ledger Account"], [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Voucher Type", "l"), (420, "Voucher No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]), "notadd")
+    put("m12-tally-ledger-bank-words.pdf", tl(["Made-up Traders", "ICICI Bank Savings Account - Statement of Transactions", "Withdrawals and Deposits 1-Oct-2026 to 31-Oct-2026"]), "notadd")
     # books not laid out as Tally prints them, with a consistent running balance: nothing extra (when unsure, say nothing)
     put("b01-cash-book-acno-wd.pdf", st(["Made-up Traders", "Cash Book", "Cash and ICICI Bank A/c No " + AC], WD), "add")
     put("b02-bank-book-receipts.pdf", st(["Made-up Traders", "Bank Book - ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], C5("Date", "Particulars", "Payments", "Receipts", "Balance")), "add")
@@ -499,8 +501,51 @@ def make_review4(d):
         it = round(sb * 0.0075, 2); pr = round(10600.0 - it, 2); sb = round(sb - pr, 2); sched.append(((datetime.date(2025, 11, 5) + datetime.timedelta(days=30 * i)).strftime("%d/%m/%Y"), pr, sb))
     put("n09-schedule-past-debit-credit.pdf", pages_pdf([(["HDFC BANK LTD", "Loan Repayment Schedule", "Loan A/c No : " + AC, "Borrower : " + CL, "EMI 10,600.00 = Principal + Interest"], DCB, [[d, "EMI %d principal" % (i + 1), "", inr(pr), inr(sb)] for i, (d, pr, sb) in enumerate(sched)])]), "notadd")
     # Tally with only a voucher number column, Busy's Vch/Bill No: asked
-    put("m13-tally-voucher-no-only.pdf", pages_pdf([(["Made-up Traders", "Ledger: ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Voucher No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")], [[f(r, "%d-%m-%Y"), r["narr"][:24], str(i + 1), I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]), "ask")
-    put("m14-busy-ledger-vch-bill.pdf", pages_pdf([(["Made-up Traders", "Ledger Account : ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (110, "Vch/Bill No", "l"), (220, "Particulars", "l"), (560, "Debit(Rs.)", "r"), (670, "Credit(Rs.)", "r"), (800, "Balance(Rs.)", "r")], [[f(r, "%d-%m-%Y"), str(i + 1), r["narr"][:24], I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]), "ask")
+    put("m13-tally-voucher-no-only.pdf", pages_pdf([(["Made-up Traders", "Ledger: ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Voucher No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")], [[f(r, "%d-%m-%Y"), r["narr"][:24], str(i + 1), I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]), "notadd")
+    put("m14-busy-ledger-vch-bill.pdf", pages_pdf([(["Made-up Traders", "Ledger Account : ICICI Bank", "1-Oct-2026 to 31-Oct-2026"], [(40, "Date", "l"), (110, "Vch/Bill No", "l"), (220, "Particulars", "l"), (560, "Debit(Rs.)", "r"), (670, "Credit(Rs.)", "r"), (800, "Balance(Rs.)", "r")], [[f(r, "%d-%m-%Y"), str(i + 1), r["narr"][:24], I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"] for i, r in enumerate(R)])]), "notadd")
+    return out, want
+
+
+# Review 6 (made-up): co-operative bank statements with a voucher number column beside Debit / Credit (added, as before
+# the branch: at most the "If this is not a bank statement ... remove it" line), savings and OD statements with a linked
+# loan or card summary box in the heading (added, nothing said about their kind), a co-op OD ledger whose heading has a
+# deposit receipt line (added), and Tally / Busy ledgers in edge layouts. want: add (added, no question, no remove line),
+# added (added, no question; the remove line may be there), rm (added with the remove line), notadd (never added unasked:
+# added with the remove line, or not added with no kind question)
+def make_review6(d):
+    os.makedirs(d, exist_ok=True); out, want = {}, {}
+    def put(name, data, expect):
+        p = os.path.join(d, name); open(p, "wb").write(data); out[name] = p; want[name] = expect
+    R = stmt_rows(12, seed=11); RN = list(reversed(R))
+    f = lambda r, fm="%d/%m/%Y": r["date"].strftime(fm)
+    I = lambda v: inr(v) if v else ""
+    AC, CL = "000401004321", CLIENT
+    VN = lambda lab: [(40, "Date", "l"), (110, lab, "l"), (190, "Particulars", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
+    vr = lambda r, i: [f(r), str(5100 + i), r["narr"][:30], I(r["dr"]), I(r["cr"]), inr(r["bal"])]
+    put("v01-coop-ledger-vchno-dc.pdf", pages_pdf([(["Sample Urban Co-operative Bank Ltd", "LEDGER ACCOUNT", "A/c No : " + AC, "IFSC : SUCB0000401"], VN("Vch No"), [vr(r, i) for i, r in enumerate(R)])]), "added")
+    put("v02-coop-sb-voucherno-dc.pdf", pages_pdf([(["Sample Nagari Sahakari Bank Ltd", "Statement of Account", "Account No : " + AC], VN("Voucher No."), [vr(r, i) for i, r in enumerate(R)])]), "added")
+    put("v03-coop-ledger-vchno-newest.pdf", pages_pdf([(["Sample District Central Co-op Bank Ltd", "Savings Ledger Account", "A/c No : " + AC], VN("Vch. No."), [vr(r, i) for i, r in enumerate(RN)])]), "added")
+    put("v04-coop-voucherno.xlsx", xlsx([["Sample Urban Co-operative Bank Ltd"], ["LEDGER ACCOUNT"], ["A/c No", AC], ["Date", "Voucher No", "Particulars", "Debit", "Credit", "Balance"]] + [[f(r), 5100 + i, r["narr"], r["dr"] or None, r["cr"] or None, r["bal"]] for i, r in enumerate(R)]), "added")
+    put("v05-coop-vchno-nobal.pdf", pages_pdf([(["Sample Urban Co-operative Bank Ltd", "LEDGER ACCOUNT", "A/c No : " + AC], [(40, "Tran Date", "l"), (110, "Vch No", "l"), (190, "Particulars", "l"), (600, "Debit", "r"), (760, "Credit", "r")], [[f(r, "%d-%m-%Y"), str(5100 + i), r["narr"][:30], I(r["dr"]), I(r["cr"])] for i, r in enumerate(R)])]), "added")
+    put("v12-coop-vchno-2lines.pdf", pages_pdf([(["Sample Urban Co-operative Bank Ltd", "Statement of Account", "A/c No : " + AC], VN("Vch No"), [vr(r, i) for i, r in enumerate(R[:2])])]), "added")
+    put("v13-coop-voucherno-1line.pdf", pages_pdf([(["Sample Nagari Sahakari Bank Ltd", "LEDGER ACCOUNT", "A/c No : " + AC], VN("Voucher No."), [vr(r, i) for i, r in enumerate(R[:1])])]), "added")
+    put("v14-coop-chqno-2lines.pdf", pages_pdf([(["Sample Urban Co-operative Bank Ltd", "Statement of Account", "A/c No : " + AC], VN("Chq No"), [vr(r, i) for i, r in enumerate(R[:2])])]), "add")
+    WDB = [(40, "Date", "l"), (120, "Narration", "l"), (560, "Withdrawal Amt.", "r"), (670, "Deposit Amt.", "r"), (800, "Closing Balance", "r")]
+    DCB = [(40, "Date", "l"), (120, "Particulars", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
+    wdb = lambda r: [f(r), r["narr"], I(r["dr"]), I(r["cr"]), inr(r["bal"])]
+    H = ["Sample Private Bank Ltd", "Consolidated Account Statement", "Customer Name : " + CL, "Savings Account No : " + AC, "IFSC : SPBL0000401"]
+    put("v07-savings-linked-card-box.pdf", pages_pdf([(H + ["Your Credit Card XXXX1234", "Total Amount Due : 12,345.00   Minimum Amount Due : 620.00   Due Date : 20/11/2026"], WDB, [wdb(r) for r in R])]), "add")
+    put("v08-savings-linked-loan-box.pdf", pages_pdf([(H + ["Your linked loans", "Loan A/c No : LN0012345   Principal Outstanding : 9,50,000.00   EMI : 15,000.00"], WDB, [wdb(r) for r in R])]), "add")
+    put("v15-savings-linked-card-nodate.pdf", pages_pdf([(H + ["Your Credit Card XXXX1234", "Total Amount Due : 12,345.00   Minimum Amount Due : 620.00"], WDB, [wdb(r) for r in R])]), "add")
+    put("v16-od-linked-loan-box.pdf", pages_pdf([(["Sample Private Bank Ltd", "Statement of Transactions in Overdraft Account", "Account No : " + AC, "Relationship summary", "Loan Account No : LN0099887   Principal Outstanding : 4,10,000.00   Next EMI Amount : 9,800.00"], WDB, [wdb(r) for r in R])]), "add")
+    put("v09-coop-od-fd-title.pdf", pages_pdf([(["Sample Urban Co-operative Bank Ltd", "Overdraft Ledger Account", "Term Deposit Receipt", "A/c No : " + AC], DCB, [[f(r), r["narr"], I(r["dr"]), I(r["cr"]), inr(r["bal"])] for r in R])]), "add")
+    VT = [(40, "Date", "l"), (110, "Particulars", "l"), (330, "Vch Type", "l"), (420, "Vch No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
+    vt = lambda r, i: [f(r, "%d-%m-%Y"), r["narr"][:24], "Payment" if r["dr"] else "Receipt", str(i + 1), I(r["dr"]), I(r["cr"]), inr(r["bal"]) + " Dr"]
+    put("w01-ledger-opening-above-cols.pdf", pages_pdf([(["Made-up Traders", "Ledger: ICICI Bank A/c No " + AC, "Opening Balance as on 01-10-2026 1,00,000.00 Dr"], VT, [vt(r, i) for i, r in enumerate(R)])]), "rm")
+    BZ = [(40, "Date", "l"), (110, "Vch/Bill No", "l"), (220, "Particulars", "l"), (560, "Debit(Rs.)", "r"), (670, "Credit(Rs.)", "r"), (800, "Balance", "r")]
+    put("w02-busy-ledger-fixed-deposits.pdf", pages_pdf([(["Made-up Traders", "Ledger Account of Fixed Deposits with SBI", "From 01-10-2026 to 31-10-2026"], BZ, [[f(r, "%d-%m-%Y"), str(i + 1), r["narr"][:30], I(r["dr"]), I(r["cr"]), inr(r["bal"])] for i, r in enumerate(R)])]), "rm")
+    VNo = [(40, "Date", "l"), (110, "Particulars", "l"), (420, "Vch No.", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")]
+    put("w03-tally-ledger-vchno-deposits.pdf", pages_pdf([(["Made-up Traders", "Ledger: Security Deposits - HDFC Bank", "1-Oct-2026 to 31-Oct-2026"], VNo, [[f(r, "%d-%m-%Y"), r["narr"][:30], str(i + 1), I(r["dr"]), I(r["cr"]), inr(r["bal"])] for i, r in enumerate(R)])]), "rm")
     return out, want
 
 

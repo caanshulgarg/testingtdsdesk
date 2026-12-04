@@ -150,10 +150,21 @@ function bankAccIs(a, meta, last4, noAlias){
   if (!noAlias && (a.aliases || []).some(x => bankAliasIs(x, meta, last4))) return true;
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
   if (x && y) return x === y;
-  return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc);
+  // a masked number (its last four digits) only of the same bank: review 6, another bank's account ending in the same four
+  // digits (another client's, or the client's own) overruled the person's own "It is <account>" answer
+  return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc) && !bankOther(a, meta);
 }
+// the bank's own short name: its IFSC's first four letters, else its name (BANK_NAMES: "State Bank of India", "SBI")
+const bankBk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");
+function bankCode(bank, ifsc){
+  if (/^[A-Z]{4}0/i.test(ifsc || "")) return String(ifsc).slice(0, 4).toUpperCase();
+  const k = bankBk(bank), n = typeof BANK_NAMES === "object" && BANK_NAMES.find(x => bankBk(x[1]) === k || x[0].toLowerCase() === k || (k === "sbi" && x[0] === "SBIN"));
+  return n ? n[0] : k;
+}
+// both banks known (by IFSC or name) and not the same
+function bankOther(a, meta){ const x = bankCode(a.bank, a.ifsc), y = bankCode(meta.bank, meta.ifsc); return !!x && !!y && x !== y; }
 function bankAliasIs(x, meta, last4){
-  const bk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");
+  const bk = bankBk;
   if (!bk(x.bank) || bk(x.bank) !== bk(meta.bank)) return false;
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", a = full(x.acct), b = full(meta.acct);
   if (a && b) return a === b;
