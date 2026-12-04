@@ -96,9 +96,10 @@ def p2_promo(br):
     ok(not bad, "bankLook gives no card or loan kind for a promo line (%s)" % bad)
     r = pg.evaluate(LOOK, {"cc": [["CREDIT CARD STATEMENT", "Card No 4386 XXXX XXXX 9012", "Total Amount Due 12,000.00", "Minimum Amount Due 600.00"], T3],
                            "loan": [["LOAN ACCOUNT STATEMENT", "Loan A/c No 923060012345"], T3], "home": [["Home Loan Statement", "Principal outstanding 12,00,000.00   Interest 9.10% p.a."], T3],
+                           "totals": [["Home Loan Statement", "Loan A/c No 923060012345", "Principal outstanding 12,00,000.00   EMI 15,000.00"], T3],
                            "cols": [["LOAN ACCOUNT STATEMENT", "Date Particulars EMI Principal Interest Balance"], T3]})
-    ok(r["cc"]["kind"] == "card" and r["loan"]["kind"] == "" and r["home"]["kind"] == "loan" and r["cols"]["kind"] == "loan",
-       "a card or loan statement by its own totals or columns only; a title alone says nothing extra (%s)" % r)
+    ok(r["cc"]["kind"] == "card" and r["loan"]["kind"] == "" and r["home"]["kind"] == "" and r["totals"]["kind"] == "loan" and r["cols"]["kind"] == "loan",
+       "a card or loan statement by its own totals (with amounts, a loan's with its Loan A/c No) or column heading only; a title, or a title with a summary line (fifth review), says nothing extra (%s)" % r)
     ctx.close()
     for name in ["promo-cc-start.pdf", "promo-home-loan.pdf", "promo-get-loan.pdf", "cover-loan-summary.pdf"]:
         ctx, pg = setup(br)
