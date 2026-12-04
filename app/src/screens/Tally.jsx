@@ -19,7 +19,7 @@ import CompaniesInTally, { companyRows, LinkedClients } from "../parts/TallyComp
 import ConnectThisComputer, { CodeBox } from "../parts/TallyFirstLink.jsx";
 import { OC, doConnect, doFind, doRefresh, useRefusedCheck, useHereProbe, useLocalRead, Line, Found } from "../parts/TallyOneClick.jsx";
 import { coKey } from "../lib/tallyState.js";
-import { beatFresh, lnaDenied, LNA_SAY } from "../lib/tallyConnect.js";
+import { beatFresh, lnaDenied } from "../lib/tallyConnect.js";
 // 30-Oct-2026 (the owner): what FinCom received from Tally today, per company, and the books being brought from Tally
 import { TodayStatus } from "../parts/TallyFetch.jsx";
 // 02-Nov-2026 (next-tally-simple): the owner's approved design, the simple page above For support
@@ -742,7 +742,9 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
   if (!local && !me && reading) { word = "Checking…"; lv = "warn"; kind = "checking"; need = ""; }
   // (review of round 4, 8: the browser's leave is said once on this page, with Show me how, by This computer below
   // (BridgeSettings' LeaveLine): here the word alone, no second wording and no Connect)
-  else if (!local && !me && ((tc.localOn && lnaDenied()) || Bridge.leaveOff())) { word = "Blocked by Chrome"; lv = "bad"; kind = "lna"; need = lnaDenied() && !Bridge.leaveOff() ? LNA_SAY : ""; }
+  // (review of round 5, causes 1: from Bridge.leaveOff alone, whatever FinCom's cloud lists for a remembered or linked
+  // bridge: never "Offline", "Turn it on" or "Connected" above the leave)
+  else if (!local && (Bridge.leaveOff() || (!me && tc.localOn && lnaDenied()))) { word = "Blocked by Chrome"; lv = "bad"; kind = "lna"; need = Bridge.leaveOff() ? "" : Bridge.BLOCKED; }
   // (a computer with no bridge of this person's own, the firm's bridges heard elsewhere: grey, never another's state)
   else if (!local && !me) { const far = !tc.localOn && week.length > 0; word = far ? NO_TALLY : "Not connected"; lv = far ? "no" : "bad"; kind = "none";
     need = Bridge.say(null, tc.localOn ? "This browser is not connected to FinCom Bridge on this computer: " + ((Bridge.st && Bridge.st.error) || "it did not answer") + "." : week.length ? "FinCom is not open on a Tally computer here." : "FinCom Bridge is not connected on this computer yet: the steps below take a minute.");
@@ -786,7 +788,7 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
       {/* the owner's port step (26-Oct-2026), here once a computer is connected: only while his Tally is not answering on a
           port of its own (not found, or the same port as another Windows user's) */}
       {TCloud.on() && setupOk && <TodayStatus />}
-      {s && s.update && !s.stopped && kind !== "version" && <p className="tsc-line note" data-tsc-update="">{"A newer FinCom Bridge is ready for this computer. "}<UpdateBtn m={m} /></p>}
+      {s && s.update && !s.stopped && kind !== "version" && kind !== "lna" && <p className="tsc-line note" data-tsc-update="">{"A newer FinCom Bridge is ready for this computer. "}<UpdateBtn m={m} /></p>}
     </>}
     {/* the clicks' answers, in plain words (each once; a line goes when the next click answers) */}
     <Line r={c} hook="connect" />

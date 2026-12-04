@@ -162,6 +162,9 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
     <div className="tsm-guide-top"><b>{"Connect Tally · " + who + " · all 6 steps done ✓"}</b>
       <span className="tsm-guide-links">{recheck}<button type="button" className="linkbtn" data-tsm-show="" onClick={() => set({ open: true })}>Show the steps</button></span></div>{notSaved}{here}</section>;
   const a = now && now.act;
+  // review of round 5 (causes low 1, states low 4): the browser's leave (step 1 blocked or ask) has one action, Allow or
+  // Check again; a Download only on its own line below, while this browser does not know its bridge is installed
+  const leave = !!now && now.n === 1 && (now.hook === "blocked" || now.hook === "ask");
   let btn = null;
   if (a && a.kind === "download") btn = download;
   else if (a && a.kind === "link" && canWrite()) btn = a.co ? <ConnectBtn r={a.r} co={a.co} label="Link" hook={{ "data-tsm-go": "connect", "data-tsm-go-client": a.co.id }} />
@@ -171,13 +174,14 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
   else if (a && a.kind === "rekey") btn = <button type="button" className="btn primary" data-tsm-go="rekey" disabled={OC.busy === "c"} onClick={() => { doConnect(true).finally(again); }}>{OC.busy === "c" ? "Connecting…" : "Connect this computer"}</button>;
   // next-fix-local-allow: the browser asks the person itself (one press); no Download while FinCom's cloud hears the firm's bridges
   // (review of round 0, M1: one look at a time; the steps by hand when the browser showed no box)
-  else if (a && a.kind === "allow") btn = <>{!now.noDl && download}<button type="button" className="btn primary" data-tsm-go="allow" disabled={!!LOCALB.busy} onClick={() => { askAllow(); render(); setTimeout(render, 1600); }}>{LOCALB.busy ? "Asking…" : "Allow"}</button></>;
-  else if (a && a.kind === "check") btn = <>{now.n === 1 && !now.noDl && download}<button type="button" className={"btn" + (now.n === 1 ? "" : " primary")} data-tsm-go="check" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></>;
+  else if (a && a.kind === "allow") btn = <><button type="button" className="btn primary" data-tsm-go="allow" disabled={!!LOCALB.busy} onClick={() => { askAllow(); render(); setTimeout(render, 1600); }}>{LOCALB.busy ? "Asking…" : "Allow"}</button></>;
+  else if (a && a.kind === "check") btn = <>{now.n === 1 && !leave && !now.noDl && download}<button type="button" className={"btn" + (now.n === 1 ? "" : " primary")} data-tsm-go="check" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></>;
   const copy = a && a.free ? <button type="button" className="linkbtn" data-tsm-port-copy={a.free} onClick={() => (navigator.clipboard ? navigator.clipboard.writeText(String(a.free)) : Promise.reject()).then(() => toast("Port " + a.free + " copied."), () => toast("Could not copy; type " + a.free + ".", {sticky: false}))}>{"Copy " + a.free}</button> : null;
   // (the step to do now says what to do inside its own row, as the approved design)
   const nowBlock = now && <div className="tsm-now">
       <div className="tsm-now-text" data-tsm-now={now.n} data-tsm-now-hook={now.hook || undefined}>{"Step " + now.n + ": " + now.say}{(now.hook === "blocked" || (now.hook === "ask" && LOCALB.noBox)) && <AllowSteps card />}</div>
       {(btn || copy) && <span className="tsm-now-act">{btn}{copy}</span>}
+      {leave && !now.noDl && <div className="tsm-note" data-tsm-dl-alt="">If FinCom Bridge is not installed on this computer: {download}</div>}
       {a && a.kind === "link" && a.co && canWrite() && !pick && <button type="button" className="linkbtn" data-tsm-go-choose="" onClick={() => setPick(true)}>Choose another client</button>}
       {/* next-fix-steps-exact: this browser reaches no bridge of its own; what each Windows login's bridge told FinCom's cloud */}
       {/* next-fix-local-allow: folded, for support */}

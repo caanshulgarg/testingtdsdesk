@@ -263,8 +263,9 @@ export function keptRec() {
 //   known()    this browser's own facts that FinCom Bridge is installed here: a key held, its own bridge found here before
 //              (rememberedOwn), a bridge kept from before sign-out (keptRec), or FinCom's cloud's own / kept bridge;
 //              whether or not FinCom's cloud lists it (step 1 then has no Download)
-//   blocked()  the browser may not look on 127.0.0.1 (denied, or "prompt" on a public site), nothing answers here, and
-//              either it refused or this browser knows its bridge is installed (known)
+//   blocked()  the browser may not look on 127.0.0.1 (denied, or "prompt" on a public site) and nothing answers here.
+//              Review of round 5 (states 2): whatever this browser knows; nothing can be known until Allow is pressed, so
+//              the page leads with Allow and every surface says that one cause (known() only drops step 1's Download)
 export function known() {
   try {
     if ((typeof Bridge === "object" && Bridge.on && Bridge.on()) || rememberedOwn() || keptRec()) return true;
@@ -272,7 +273,7 @@ export function known() {
   } catch (e) { return false; }
 }
 export function blocked() {
-  try { return cannotLook() && !(typeof Bridge === "object" && Bridge.up && Bridge.up()) && (LOCALB.perm === "denied" || known()); } catch (e) { return false; }
+  try { return cannotLook() && !(typeof Bridge === "object" && Bridge.up && Bridge.up()); } catch (e) { return false; }
 }
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayW = (t) => { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "-" + MON[d.getMonth()] + "-" + d.getFullYear(); };

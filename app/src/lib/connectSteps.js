@@ -186,7 +186,9 @@ export function connectSteps(opts) {
     // (review of round 3, 2 and 3: this browser's own facts too, whether or not FinCom's cloud lists the bridge: a key held,
     // a bridge found here before, a kept record of this FinCom user). Review of round 4: those facts are ownBridge.js known(),
     // the same that Bridge.leaveOff (blocked) asks, so the page and every other surface decide from one place
-    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = known() || bridgesOf().some((x) => fresh(x.at)); steps[0].kept = !!own.kept; }
+    // Review of round 5 (causes low 1, states 2 and low 4): known() alone (the firm's bridges heard elsewhere say nothing of
+    // this computer); otherwise the Download is a line of its own under "If FinCom Bridge is not installed", never a second action
+    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = known(); steps[0].kept = !!own.kept; }
   }
   // 2 and 3: TallyPrime in this login and its connection, from this login's own bridge only
   const here = own.from === "here" && typeof Bridge === "object" ? Bridge.st || {} : null;

@@ -249,7 +249,7 @@ const TallyRead = {
     return out;
   },
   async raw(path, ms){
-    if (!(await Bridge.ensureProven())) throw new Error(Bridge.say(null, "FinCom Bridge on this computer did not prove itself, so nothing was sent to it. Connect it again from the Tally page."));
+    if (!(await Bridge.ensureProven())) throw new Error(Bridge.noProof());
     const c = Bridge.cfg(), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms || 900000);
     try {
       const r = await fetch(c.url.replace(/\/+$/, "") + path, {headers: {"X-Bridge-Key": c.key}, signal: ctl.signal, cache: "no-store"}).catch(e => { throw new Error(Bridge.say(null, (e && e.message) || String(e))); });

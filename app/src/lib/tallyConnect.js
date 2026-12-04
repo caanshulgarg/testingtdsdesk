@@ -243,7 +243,8 @@ export async function connectNow(opts) {
   opts = opts || {};
   if (typeof Bridge !== "object" || Bridge.blocked()) return { st: "blocked", say: "Pages opened inside claude.ai cannot reach programs on this computer. Open FinCom in Chrome or Edge on the Tally computer." };
   if (typeof TCloud !== "object" || !TCloud.on()) return { st: "signin", say: "Sign in to the firm account first." };
-  if ((await within(checkLna(), 3000, "").catch(() => "")) === "denied") return { st: "lna", say: LNA_SAY };
+  // (review of round 5, causes low 2: the browser's leave in the one wording of every other surface, Bridge.BLOCKED)
+  if (Bridge.leaveOff() || (await within(checkLna(), 3000, "").catch(() => "")) === "denied") return { st: "lna", say: Bridge.BLOCKED };
   // 1. this browser's key for the bridge here, proven now
   let proven = false;
   if (Bridge.on()) {

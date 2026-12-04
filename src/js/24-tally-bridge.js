@@ -47,6 +47,8 @@ const Bridge = {
   // review of round 2 (1): the ONE wording of a press that could not reach this computer's bridge: the browser's leave when
   // that is the cause (Bridge.call's bridge_blocked, or leaveOff), else the caller's words (or the error's); no caller words
   // it itself (tests/run_bridge_sweep.js)
+  // review of round 5 (states 2): a press that found no proven bridge: "did not prove itself" only for a key held here
+  noProof(){ return this.say(null, this.cfg().key ? "FinCom Bridge on this computer did not prove itself, so nothing was sent to it. Connect it again from the Tally page." : "Connect FinCom Bridge first: see the Tally page."); },
   say(e, words){ return (e && e.code === "bridge_blocked") || this.leaveOff() ? this.BLOCKED : words != null ? words : String((e && e.message) || e || ""); },
   async hmac(secret, msg){
     const enc = new TextEncoder(), k = await crypto.subtle.importKey("raw", enc.encode(String(secret)), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
@@ -1612,7 +1614,7 @@ const BridgeSeed = {
   add(d, n){ return this.ymd(new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8) + n)); },
   company(){ const co = CO(); return (Bridge.openFor(co) || {}).name || co.tallyName || co.name; },
   async post(path, body, type){
-    if (!(await Bridge.ensureProven())) throw new Error(Bridge.say(null, "FinCom Bridge on this computer did not prove itself, so nothing was sent to it. Connect it again from the Tally page."));
+    if (!(await Bridge.ensureProven())) throw new Error(Bridge.noProof());
     const c = Bridge.cfg();
     const r = await fetch(c.url.replace(/\/+$/, "") + path + Bridge.pinQ(), {method: "POST", headers: {"X-Bridge-Key": c.key, "Content-Type": type}, body, cache: "no-store"}).catch(e => { throw new Error(Bridge.say(null, (e && e.message) || String(e))); });
     const j = await r.json().catch(() => ({}));
