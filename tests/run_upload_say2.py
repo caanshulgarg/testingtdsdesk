@@ -272,7 +272,11 @@ def p9_unread(br):
     ctx.close()
     ctx, pg = setup(br)
     upload(pg, ["odd-export-1.csv"]); w = upload(pg, ["odd-export-2.csv"])
-    ok(len(mine(w, "odd-export-1.csv")) == 1 and len(mine(w, "odd-export-2.csv")) == 1, "one after the other: the first card stays (%s)" % [c["file"] + ":" + c["kind"] for c in w["cards"]])
+    # (the first, which waits for nothing, folds under "1 earlier answer: show": review 2 of 04-Dec-2026, answers piled up)
+    more = pg.evaluate("() => (document.querySelector('[data-upsay-more]') || {}).innerText || ''")
+    pg.evaluate("() => { B().sayOld = true; render(); }"); pg.wait_for_timeout(200); w2 = pg.evaluate(WATCH)
+    ok(len(mine(w2, "odd-export-1.csv")) == 1 and len(mine(w, "odd-export-2.csv")) == 1 and "1 earlier answer" in more, "one after the other: the first card stays, folded (%s; %r)" % ([c["file"] + ":" + c["kind"] for c in w2["cards"]], more))
+    pg.evaluate("() => { B().sayOld = false; render(); }"); pg.wait_for_timeout(200)
     c = mine(w, "odd-export-2.csv")[0] if mine(w, "odd-export-2.csv") else {"text": ""}
     el = "[data-upsay-file='odd-export-2.csv']"
     info = pg.evaluate("(s) => { const e = document.querySelector(s); if (!e) return {}; return {role: e.getAttribute('role'), disabled: e.querySelectorAll('button[disabled]').length, dismiss: [...e.querySelectorAll('button')].filter(b => /dismiss/i.test(b.innerText + ' ' + (b.getAttribute('aria-label') || ''))).length, primary: e.querySelectorAll('.primary').length, why: /Why this file was not read/.test(e.innerText)}; }", el)
