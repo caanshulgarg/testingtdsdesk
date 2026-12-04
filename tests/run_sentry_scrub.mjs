@@ -275,6 +275,17 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   // only as the invoker tag is (a browser's name first): a page's own element name kept in its case never passes
   ok(!t({ script: "index-DZTJppTC.js:AlphaTraders.onclick" }).script && !t({ script: "legacy.js:ZzBillRow:onclick" }).script, "script: a page's own element name as Name.member dropped (" + JSON.stringify(t({ script: "index-DZTJppTC.js:AlphaTraders.onclick" })) + ")");
   ok(t({ script: "index-DZTJppTC.js:DIV.onclick" }).script === "index-DZTJppTC.js:DIV.onclick" && t({ script: "Tally-CGBcdhGo.js:clientRow" }).script === "Tally-CGBcdhGo.js:clientRow", "script: a browser's name or a function's name kept");
+  // review of 942e79edb (lows 3 and 4): the invoker's member from a fixed list of events and callbacks; in a hang event
+  // the script tag's and the stack's function name never a free CamelCase name (a person's or a firm's name)
+  ["DIV.onRaviKumar", "TimerHandler:RaviKumar", "IDBRequest.onZzAlpha", "Window.fetch.RaviKumar"].forEach((v) => ok(!t({ invoker: v }).invoker, "invoker " + v + ": dropped (member not a known event)"));
+  ["MessagePort.onmessage", "IDBOpenDBRequest.onupgradeneeded", "TimerHandler:setInterval", "Window.requestAnimationFrame"].forEach((v) => ok(t({ invoker: v }).invoker === v, "invoker " + v + " kept"));
+  ok(!t({ script: "index-DZTJppTC.js:DIV.onRaviKumar" }).script && !t({ script: "index-DZTJppTC.js:TimerHandler:RaviKumar" }).script && !t({ script: "index-DZTJppTC.js:RaviKumar" }).script && !t({ script: "legacy.js:AlphaTraders" }).script, "script: a made-up member or a free CamelCase name dropped (" + JSON.stringify(t({ script: "index-DZTJppTC.js:RaviKumar" })) + ")");
+  ok(t({ script: "index-DZTJppTC.js:clientRow" }).script === "index-DZTJppTC.js:clientRow" && t({ script: "index-DZTJppTC.js:r" }).script === "index-DZTJppTC.js:r" && t({ script: "index-DZTJppTC.js:?" }).script === "index-DZTJppTC.js:?", "script: code names, minified names and ? kept");
+  const hf = (fn, kind) => { const ev = S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: kind ? { kind } : {}, exception: { values: [{ type: "Error", value: "Page blocked", stacktrace: { frames: [{ filename: "https://staging.fincom.live/review/assets/index-DZTJppTC.js", function: fn, lineno: 1, colno: 5 }] } }] } });
+    return ev.exception.values[0].stacktrace.frames[0].function; };
+  ok(["RaviKumar", "DIV.onRaviKumar", "AlphaTraders.onclick", "Ravi.Kumar"].every((fn) => hf(fn, "hang") === "?"), "a hang event's stack: a free CamelCase name or a made-up member becomes ? (" + ["RaviKumar", "DIV.onRaviKumar"].map((fn) => hf(fn, "hang")).join(",") + ")");
+  ok(hf("clientRow", "hang") === "clientRow" && hf("DIV.onclick", "hang") === "DIV.onclick" && hf("r", "hang") === "r", "a hang event's stack: code names and browser invokers kept (" + [hf("clientRow", "hang"), hf("DIV.onclick", "hang")].join(",") + ")");
+  ok(hf("PostStep") === "PostStep", "other events' stacks keep component names as before (" + hf("PostStep") + ")");
   ok(t({ foreign_other: "12" }).foreign_other === "12" && !t({ foreign_other: "1000" }).foreign_other && !t({ foreign_other: "tds01" }).foreign_other, "foreign_other: a count only");
 }
 

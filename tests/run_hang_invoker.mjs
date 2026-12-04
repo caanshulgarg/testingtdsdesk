@@ -70,5 +70,23 @@ console.log("6. (review of 2c14ce5cf, low 5) a dialog's time inside the frame ta
 const dlg = frameTags([{ startTime: 0, duration: 3300, scripts: [{ startTime: 0, duration: 3290, pauseDuration: 800 }] }], 800);
 ok(dlg.script_ms === "2490" && dlg.pause_ms === "0" && dlg.cause === "script", "an 800 ms confirm() in a 3.3 s frame: script 2,490, pause 0, cause script (" + JSON.stringify(dlg) + ")");
 
+console.log("7. (review of 942e79edb, lows 3 and 4) the invoker's member from a fixed list; the function name filtered as the scrubber does");
+ok(inv("DIV.onRaviKumar") === "" && inv("TimerHandler:RaviKumar") === "" && inv("IDBRequest.onZzAlpha") === "" && inv("Window.fetch.RaviKumar") === "", "an invoker whose member is not a known event or callback: not sent (" + inv("DIV.onRaviKumar") + ")");
+ok(inv("DIV.onclick") === "DIV.onclick" && inv("TimerHandler:setInterval") === "TimerHandler:setInterval" && inv("IDBOpenDBRequest.onupgradeneeded") === "IDBOpenDBRequest.onupgradeneeded" && inv("Response.json.then") === "Response.json.then" && inv("MessagePort.onmessage") === "MessagePort.onmessage", "known members kept");
+const IX = "https://staging.fincom.live/review/assets/index-DZTJppTC.js";
+const mem = [{ sourceURL: IX, duration: 2100, invoker: "DIV.onRaviKumar", invokerType: "event-listener" }];
+ok(scriptTag(mem) === "index-DZTJppTC.js:?" && !/Ravi/.test(JSON.stringify(framesOf(mem))), "script tag and stack: no made-up name from the invoker's member (" + scriptTag(mem) + ", " + JSON.stringify(framesOf(mem)) + ")");
+const sfn = [{ sourceURL: IX, duration: 2100, sourceFunctionName: "RaviKumar", invoker: "BUTTON.onclick", invokerType: "event-listener" }];
+ok(scriptTag(sfn) === "index-DZTJppTC.js:BUTTON.onclick" && !/Ravi/.test(JSON.stringify(framesOf(sfn))), "a function name of the shape of a person's name (RaviKumar): not sent, the invoker instead (" + scriptTag(sfn) + ", " + JSON.stringify(framesOf(sfn)) + ")");
+const sfn2 = [{ sourceURL: IX, duration: 2100, sourceFunctionName: "AlphaTraders.onclick" }];
+ok(scriptTag(sfn2) === "index-DZTJppTC.js:?", "a function name of an invoker's shape is checked as an invoker (" + scriptTag(sfn2) + ")");
+const code = [{ sourceURL: IX, duration: 2100, sourceFunctionName: "clientRow" }, { sourceURL: IX, duration: 50, sourceFunctionName: "r" }];
+ok(scriptTag(code) === "index-DZTJppTC.js:clientRow" && JSON.stringify(framesOf(code)).includes('"function":"r"'), "code names (clientRow) and short minified names kept (" + scriptTag(code) + ")");
+
+console.log("8. (review of 942e79edb, lows 5 and 9) top_ms without the dialog's time when the dialog lies in that script");
+ok(dlg.top_ms === "2490", "an 800 ms confirm() in the longest script: top_ms 2,490 (" + dlg.top_ms + ")");
+const two = frameTags([{ startTime: 0, duration: 4500, scripts: [{ startTime: 0, duration: 2350, pauseDuration: 2300, sourceCharPosition: 111 }, { startTime: 2350, duration: 2100, sourceCharPosition: 222 }] }], 2300);
+ok(two.top_ms === "2100" && two.pos === "222", "a dialog in one script and long work in another: the long work is the top script (" + JSON.stringify(two) + ")");
+
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);

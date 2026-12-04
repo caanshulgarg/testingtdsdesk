@@ -35,7 +35,7 @@
 // The scripts run in the rendering step (requestAnimationFrame, from renderStart on) count as scripts, not rendering
 // Review of 07f485ee4 (low 1): and only when its first part is a browser's name (INVOKER_HEADS: an element's tag in
 // capitals, TimerHandler, IDBRequest, Window…), never a page's own element name kept in its case
-import { FOREIGN_MARKS, invokerOk } from "../../server/_shared/sentry-scrub.js";
+import { FOREIGN_MARKS, invokerOk, hangFuncOk } from "../../server/_shared/sentry-scrub.js";
 export const invokerOf = (s) => { if (!s || /script$/.test(String(s.invokerType || ""))) return "";
   const v = String(s.invoker || "").split(/\[|#|:\/\//)[0]; return invokerOk(v) ? v : ""; };
 // next-fix-block2s (FINCOM-APP-STAGING-K, 42 reports since 05-Nov: every one 2,036 ms or more, most 2,036-2,110 ms, none
@@ -51,13 +51,15 @@ export const invokerOf = (s) => { if (!s || /script$/.test(String(s.invokerType 
 // "script" or "render". Numbers and fixed words only
 // review of 2c14ce5cf (low 5): `less`, a dialog's time inside the frame (it counts in the script's time and its pause), taken off
 export function frameTags(list, less = 0) {
-  let render = 0, style = 0, script = 0, all = 0, top = null, pause = 0, layout = 0, n = 0;
+  let render = 0, style = 0, script = 0, all = 0, top = null, topOwn = 0, pause = 0, layout = 0, n = 0;
   [].concat(list || []).forEach((e) => {
     if (!e) return;
     const end = (Number(e.startTime) || 0) + (Number(e.duration) || 0); all += Number(e.duration) || 0;
     let inRender = 0;
     [].concat(e.scripts || []).forEach((x) => { if (!x) return; n++; const d = Number(x.duration) || 0; script += d; pause += Number(x.pauseDuration) || 0; layout += Number(x.forcedStyleAndLayoutDuration) || 0;
-      if (e.renderStart > 0 && x.startTime >= e.renderStart) inRender += d; if (!top || d > top.duration) top = x; });
+      // review of 942e79edb (lows 5, 9 and 10): a dialog's time (its script's pause, at most `less`) is not that script's work
+      const own = d - (less > 0 ? Math.min(less, Number(x.pauseDuration) || 0) : 0);
+      if (e.renderStart > 0 && x.startTime >= e.renderStart) inRender += d; if (!top || own > topOwn) { top = x; topOwn = own; } });
     if (e.renderStart > 0) render += Math.max(0, end - e.renderStart - inRender);
     if (e.styleAndLayoutStart > 0) style += Math.max(0, end - e.styleAndLayoutStart);
   });
@@ -66,7 +68,7 @@ export function frameTags(list, less = 0) {
   const t = { render_ms: String(Math.round(render)), style_ms: String(Math.round(style)), script_ms: String(Math.round(script)), other_ms: String(Math.round(other)),
     pause_ms: String(Math.round(pause)), layout_ms: String(Math.round(layout)), scripts: String(Math.min(n, 999)),
     cause: most(pause) ? "pause" : most(other) ? "unlisted" : script >= render ? "script" : "render" };
-  if (top) { t.top_ms = String(Math.round(Number(top.duration) || 0)); const p = Math.round(Number(top.sourceCharPosition)); if (p >= 0) t.pos = String(Math.min(p, 99999999));
+  if (top) { t.top_ms = String(Math.round(Math.max(0, topOwn))); const p = Math.round(Number(top.sourceCharPosition)); if (p >= 0) t.pos = String(Math.min(p, 99999999));
     // review low 4: a FinCom handler added after Sentry loaded runs inside Sentry's wrapper, so the browser names the
     // Sentry chunk: said so (top_in "sentry"), so the report is not read as Sentry's own time
     if (/\/sentry-[\w-]+\.js$/.test(String(top.sourceURL || "").split(/[?#]/)[0])) t.top_in = "sentry"; }
@@ -114,12 +116,14 @@ export const timersHeld = ({ frames, seen: s, focused }) => !frames && (!s || !f
 const inFrame = () => typeof document === "object" && !!document.activeElement && document.activeElement.tagName === "IFRAME";
 const focusedNow = () => typeof document !== "object" || typeof document.hasFocus !== "function" || document.hasFocus() || inFrame();
 // review of 2c14ce5cf (low 1): with no function name, the invoker as the invoker tag sends it (invokerOf), never the raw one
+// review of 942e79edb (low 4): the function name too only as the scrubber keeps it (hangFuncOk: never a free CamelCase name)
+const fnOf = (s, n) => (hangFuncOk(s.sourceFunctionName) ? s.sourceFunctionName : invokerOf(s).slice(0, n)) || "?";
 // the scripts of the long frames, as stack frames (Sentry maps them back with the build's source maps)
 export const framesOf = (scripts) => [].concat(scripts || []).filter((s) => s && s.sourceURL).sort((a, b) => b.duration - a.duration).slice(0, 5).reverse()
-  .map((s) => ({ filename: file(s.sourceURL), function: s.sourceFunctionName || invokerOf(s).slice(0, 60) || "?", lineno: 1, colno: Math.max(0, Number(s.sourceCharPosition) || 0), in_app: true }));
+  .map((s) => ({ filename: file(s.sourceURL), function: fnOf(s, 60), lineno: 1, colno: Math.max(0, Number(s.sourceCharPosition) || 0), in_app: true }));
 // "Tally-Ab12.js:clientRow" for the longest script of the frames
 export const scriptTag = (scripts) => { const s = [].concat(scripts || []).filter((x) => x && x.sourceURL).sort((a, b) => b.duration - a.duration)[0];
-  return s ? (file(s.sourceURL).split("/").pop() + ":" + (s.sourceFunctionName || invokerOf(s).slice(0, 40) || "?")).slice(0, 120) : ""; };
+  return s ? (file(s.sourceURL).split("/").pop() + ":" + fnOf(s, 40)).slice(0, 120) : ""; };
 export function actName(el) {
   const a = el && el.closest && el.closest("button,a,select,input,label,[role=button],[data-tab],[data-act]");
   if (!a) return "";
