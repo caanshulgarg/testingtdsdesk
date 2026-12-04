@@ -110,7 +110,7 @@ const fitKept = (name, fit) => { const own = colWidths(fit.key); return Object.k
 // their width) and the box scrolls sideways (.lt-scroll: the page keeps its last columns in view). The column dragged last
 // (kept._last) gives up its width only after every other one is at its floor. Hidden columns (display: none, e.g. beside
 // the line's details) count for nothing.
-export function fitWidths(cs, fit, kept, boxW, hidden) {
+export function fitWidths(cs, fit, kept, boxW, hidden, freeze) {
   const ks = cs.filter((c) => c.k !== fit.flex && !(hidden && hidden.has(c.k))), pin = kept._last;
   const plan = (floor, tight) => {
     const out = {}, low = {};
@@ -135,10 +135,22 @@ export function fitWidths(cs, fit, kept, boxW, hidden) {
     const r = plan(fl, tight);
     if (!r.over) return { w: r.out, tw: boxW, tight };
   }
-  // the floors, the columns worked in (fit.wide) at their width, and the box scrolls sideways
-  const r = plan(fmin, true), w = {};
-  ks.forEach((c) => { w[c.k] = (fit.wide || []).includes(c.k) ? Math.max(r.low[c.k], Math.round(kept[c.k] || (fit.cols[c.k] || [100])[0])) : r.low[c.k]; });
-  return { w, tw: ks.reduce((a, c) => a + w[c.k], 0) + fmin, tight: true, scroll: true };
+  // the floors, the columns worked in (fit.wide) at their width, and the box scrolls sideways. Third review (a Ledger dragged
+  // to 518 px in a wide window, then a window of 1,000 px: the Ledger kept at the right covered the tick box, the date,
+  // Particulars and the amounts): the columns kept at the right (fit.right) and the frozen ones at the left (the first
+  // `freeze`) leave at least 200 px of the box to scroll through; a wide column gives up its width above its floor for that
+  // (one with a tight width takes it here: its short form is drawn). Even their floors leave less: nothing is kept at the
+  // right (pin: false), the whole table scrolls
+  const r = plan(fmin, true), w = {}, wide = fit.wide || [], right = fit.right || [];
+  ks.forEach((c) => { const d = fit.cols[c.k] || [100]; w[c.k] = wide.includes(c.k) && !d[2] ? Math.max(r.low[c.k], Math.round(kept[c.k] || d[0])) : r.low[c.k]; });
+  const frozen = cs.slice(0, freeze || 0).map((c) => c.k).filter((k) => w[k] !== undefined), seen = (k) => w[k] !== undefined;
+  const fixed = frozen.reduce((a, k) => a + w[k], 0) + right.filter((k) => seen(k) && !wide.includes(k)).reduce((a, k) => a + w[k], 0);
+  const grow = right.filter((k) => seen(k) && wide.includes(k)), lowSum = grow.reduce((a, k) => a + r.low[k], 0), want = grow.reduce((a, k) => a + w[k], 0);
+  const room = boxW - fixed - 200;
+  let pinR = true;
+  if (room < lowSum) { pinR = false; grow.forEach((k) => { w[k] = r.low[k]; }); }
+  else if (want > room) { const f = (room - lowSum) / Math.max(1, want - lowSum); grow.forEach((k) => { w[k] = Math.floor(r.low[k] + (w[k] - r.low[k]) * f); }); }
+  return { w, tw: ks.reduce((a, c) => a + w[c.k], 0) + fmin, tight: true, scroll: true, pin: pinR };
 }
 // the new look's "Reset column widths": the fitted list's own widths back to none (the list's other kept widths, the classic
 // look's, are left as they are and no longer used by it)
@@ -350,12 +362,12 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
   useEffect(() => () => { if (ro.current) ro.current.o.disconnect(); }, []);
   // a phone draws the list as cards (src/js/53-phone.js): no widths at all there
   const cards = typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches;
-  const fitted = resize && fit && !cards ? fitWidths(cs, fit, fitKept(name, fit), boxW, hidden ? new Set(hidden.split(",")) : null) : null;
+  const fitted = resize && fit && !cards ? fitWidths(cs, fit, fitKept(name, fit), boxW, hidden ? new Set(hidden.split(",")) : null, freeze) : null;
   const w = fitted ? fitted.w : resize && !(fit && cards) ? colWidths(name) : null, tw = fitted ? fitted.tw && fitted.tw + "px" : w ? tableWidth(cs, w) : undefined;
-  const tcls = className + " lt" + (resize ? " lt-rsz" : "") + (freeze ? " lt-frozen" : "") + (fitted ? " lt-fit" + (fitted.tight ? " lt-tight" : "") + (fitted.scroll ? " lt-scroll" : "") : tw ? " lt-sized" : "");
+  const tcls = className + " lt" + (resize ? " lt-rsz" : "") + (freeze ? " lt-frozen" : "") + (fitted ? " lt-fit" + (fitted.tight ? " lt-tight" : "") + (fitted.scroll ? " lt-scroll" + (fitted.pin ? "" : " lt-nopin") : "") : tw ? " lt-sized" : "");
   // a fitted list that scrolls sideways: its last columns stay in view, each at the right by the widths after it (fit.right)
   const rightAt = {};
-  if (fitted && fitted.scroll && fit.right) { let x = 0; [...fit.right].reverse().forEach((k) => { rightAt["--lt-r-" + k] = x + "px"; x += fitted.w[k] || 0; }); }
+  if (fitted && fitted.scroll && fitted.pin && fit.right) { let x = 0; [...fit.right].reverse().forEach((k) => { rightAt["--lt-r-" + k] = x + "px"; x += fitted.w[k] || 0; }); }
   const tstyle = tw ? { ...(style || {}), ...rightAt, width: tw } : style;
   // next-ui-table-filters: the funnels (a list of 3 rows or more, or one filtered), and the rows they let through, from
   // ALL the rows, before the order and the cut (limit)

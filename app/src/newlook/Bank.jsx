@@ -133,6 +133,8 @@ export default function NLBank() {
   // never "Rules" over anything but the rules: with a statement open, the bank page's rules (b.filter "rules"); with none,
   // the rules list by itself (the review: Rules clicked with no statement open showed Statements)
   if (tab === "rules" && curStmt() && !rulesOn) tab = "lines";
+  // no statement at all: Statements (its upload) is the one tab with anything to show (third review L11)
+  if (tab === "lines" && !curStmt() && !(b.stmts || []).length) tab = "stmts";
   const pick = (k) => () => {
     S.nlBankTab = k;
     if (k === "rules" && curStmt()) return bankTabGo("rules");

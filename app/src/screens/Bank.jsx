@@ -141,7 +141,7 @@ function bankCols(b, rows, nSel) {
       cell: (r) => <input type="checkbox" aria-label="Select" checked={b.sel.has(r.id)} disabled={r.state === "sent"} onChange={() => {}} onClick={(ev) => bankToggleRow(r.id, ev.target.checked, ev.shiftKey)} /> },
     { k: "date", role: "date", label: "Date", cls: "dt", filter: <ColFunnel t="bank" k="date" label="Date" />, v: (r) => r.date || "", td: (r) => ({ title: fmtDate(r.date) }),
       // spacious layout: the date opens the line's details (the drawer), by keyboard too
-      cell: (r) => <button type="button" className="bs-dt" data-row-open={r.id} aria-label={"Details of the line of " + fmtDate(r.date)} onClick={(ev) => { if (dismissing(ev)) return; const b = B(); b.drawer = b.drawer === r.id ? null : r.id; render(); }}><span className="dt-f">{shortDate(r.date)}</span><span className="dt-s" aria-hidden="true">{shortDate(r.date).replace(/-(\d\d)(\d\d)$/, "-$2")}</span></button> },
+      cell: (r) => <button type="button" className="bs-dt" data-row-open={r.id} aria-label={"Details of the line of " + fmtDate(r.date)} onClick={(ev) => { if (dismissing(ev)) return; const b = B(); b.drawer = b.drawer === r.id ? null : r.id; render(); }}><span className="dt-f">{shortDate(r.date)}</span>{newLook() && <span className="dt-s" aria-hidden="true">{shortDate(r.date).replace(/-(\d\d)(\d\d)$/, "-$2")}</span>}</button> },
     // the whole narration, two lines at most (all of it on hover), the party read from it first and the mode and reference
     // in small letters (24-Oct-2026: one line of 60 letters and a second of the narration cut short, 69 px a row)
     // 25-Oct-2026 (the owner: "size has become too short"; party, mode, reference and narration ran together): the party in
@@ -163,7 +163,7 @@ function bankCols(b, rows, nSel) {
     { k: "dep", role: "amount", label: "Deposit", cls: "n", filter: <ColFunnel t="bank" k="dep" label="Deposit" />, v: (r) => num(r.credit) || null, sum: (r) => num(r.credit), cell: (r) => <>{bkAmt(r.credit)}{r.credit ? flag(r) : null}</> },
     { k: "bal", role: "amount", label: "Balance", cls: "n bal", sum: false, filter: <HeadFilter k="bal" label="Balance" />, v: (r) => (r.balance === null || r.balance === undefined || r.balance === "" ? null : num(r.balance)),
       cell: (r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance)))) },
-    { k: "st", role: "status", label: "Status", cls: "bs-st", filter: <HeadFilter k="st" label="Status" />, v: (r) => bstOf(r)[1], cell: (r) => { const w = bstOf(r); return <span className={"tag " + w[0]} title={newLook() ? w[1] : undefined}>{newLook() ? w[1].split(" · ")[0] : w[1]}</span>; } },
+    { k: "st", role: "status", label: "Status", cls: "bs-st", filter: <HeadFilter k="st" label="Status" />, v: (r) => bstOf(r)[1], cell: (r) => { const w = bstOf(r); return newLook() ? <span className={"tag " + w[0]} title={w[1]} data-words={w[1].split(" · ")[0]} aria-label={w[1]}>{w[1].split(" · ")[0]}</span> : <span className={"tag " + w[0]}>{w[1]}</span>; } },
     { k: "led", label: "Ledger", cls: "lg", filter: <ColFunnel t="bank" k="led" label="Ledger" />, v: (r) => r.ledger || "", cell: (r) => <RowLedger r={r} /> },
     // the voucher type the line goes to Tally as (set by the ledger: Contra for a bank or cash ledger); changeable while open
     { k: "vt", label: "Type", cls: "vt", filter: <HeadFilter k="vt" label="Type" />, v: (r) => vtypeOf(r), cell: (r) => ["attention", "suggested", "ready"].includes(r.state)
@@ -259,13 +259,15 @@ const VT_CODE = { Payment: "Pmt", Receipt: "Rct", Contra: "Ctr", Journal: "Jnl" 
 let pen = null;
 const textW = (t, bold) => { try { pen = pen || document.createElement("canvas").getContext("2d"); pen.font = (bold ? "700 " : "400 ") + "13.5px " + getComputedStyle(document.body).fontFamily; return pen.measureText(t.replace(/\d/g, "0")).width; } catch (e) { return t.length * 8; } };
 // the widest of these amounts (the longest few by letters measured) and its padding, between 104 (the heading) and 136 px
-function moneyW(texts, bold, extra) {
+function moneyW(texts, bold, extra, cap) {
   const n = Math.max(0, ...texts.map((t) => t.length)), long = [...new Set(texts.filter((t) => t.length >= n - 1))].slice(0, 6);
-  return Math.max(104, Math.min(136, Math.ceil(Math.max(0, ...long.map((t) => textW(t, bold))) + 16 + extra)));
+  return Math.max(104, Math.min(cap || 136, Math.ceil(Math.max(0, ...long.map((t) => textW(t, bold))) + 16 + extra)));
 }
 // worked out again only when the statement's lines change (a long statement: thousands of amounts)
-let fitMemo = null;
+let fitMemo = null, fontsSeen = false;
 function bankFit(rows) {
+  // measured again once the page's fonts are in (Safari can draw the first page with the fallback font)
+  if (!fontsSeen) { fontsSeen = true; try { document.fonts.ready.then(() => { fitMemo = null; render(); }); } catch (e) { /* no font loading API */ } }
   if (fitMemo && fitMemo.rows === rows && fitMemo.n === rows.length) return fitMemo.fit;
   fitMemo = { rows, n: rows.length, fit: bankFit0(rows) };
   return fitMemo.fit;
@@ -273,10 +275,11 @@ function bankFit(rows) {
 function bankFit0(rows) {
   const amt = (k) => rows.map((r) => (num(r[k]) ? INR.format(r2(num(r[k]))) : "")).filter(Boolean);
   const tot = (k) => money(r2(rows.reduce((a, r) => a + num(r[k]), 0)));
-  const m = (k, extra) => Math.max(moneyW(amt(k), false, extra), moneyW([tot(k)], true, 0));
+  // the total under the column read whole too, however large (third review: 136 px cut a total in the crores)
+  const m = (k, extra) => Math.max(moneyW(amt(k), false, extra), moneyW([tot(k)], true, 0, 220));
   const wd = m("debit", 18), dep = m("credit", 18), bal = moneyW(rows.map((r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance))))).filter(Boolean), false, 0);
   return { flex: "narr", key: BANK_FIT_KEY, floor: (bw) => (bw >= 1180 ? 200 : bw >= 1050 ? 160 : 120), min: 120, wide: ["led", "vt"], right: ["led", "vt", "ac"],
-    cols: { pick: [30, 30], date: [110, 104, 92], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 58], ac: [104, 104] } };
+    cols: { pick: [30, 30], date: [110, 106, 92], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 58], ac: [104, 104] } };
 }
 
 function Table({ tab, all }) {
@@ -314,7 +317,7 @@ function groupCols() {
     { k: "name", role: "party", label: "Party", cls: "pt", v: (g) => g.name, cell: (g) => <><div className="pn">{g.name}</div><div className="nr" title={g.sample}>{g.sample}</div></> },
     { k: "out", role: "amount", label: "Withdrawals", cls: "n", v: (g) => num(g.out) || null, sum: (g) => num(g.out), cell: (g) => bkAmt(g.out) },
     { k: "inn", role: "amount", label: "Deposits", cls: "n", v: (g) => num(g.inn) || null, sum: (g) => num(g.inn), cell: (g) => bkAmt(g.inn) },
-    { k: "n", label: "Entries", cls: "n", v: (g) => g.n, sum: (g) => g.n, fmt: (t) => String(t), cell: (g) => g.n },
+    { k: "n", label: "Entries", cls: "n gn", v: (g) => g.n, sum: (g) => g.n, fmt: (t) => String(t), cell: (g) => g.n },
     { k: "led", label: "Ledger for all its entries", cls: "lg", cell: (g) => { const sug = Object.entries(g.ledgers).sort((a, b) => b[1] - a[1])[0];
       return <><LedgerBox className={"lgbox" + (sug ? " sugg" : "")} value={sug ? sug[0] : ""} fk={"gkey:" + g.key} data-gkey={g.key} placeholder="Select ledger"
           aria-label={"Ledger for " + g.name} id={"g-" + g.key} />
@@ -327,7 +330,7 @@ function Groups() {
   const b = B(), q = b.q.trim().toLowerCase();
   const all = bankGroups().filter((g) => !q || (g.name + " " + g.sample).toLowerCase().includes(q));
   const more = <div className="bk-more"><button className="btn small" data-act="bankMore" onClick={() => bankAct("bankMore")}>Show more parties ({all.length - Math.min(all.length, b.limit)} left)</button></div>;
-  return <ListTable name="bankParties" className="bk-table gf-off" cols={groupCols()} rows={all} rowKey={(g) => g.key} unit={["party", "parties"]} limit={b.limit} more={more}
+  return <ListTable name="bankParties" className="bk-table gf-off bk-groups" cols={groupCols()} rows={all} rowKey={(g) => g.key} unit={["party", "parties"]} limit={b.limit} more={more}
     empty="Nothing to review: every entry has a ledger. Use the Post to Tally tab to send them." />;
 }
 
@@ -478,16 +481,19 @@ function saveNow() {
 // search or dates limit them (the column filters too), else every suggestion of the statement; it counts exactly what it
 // confirms (src/js/23 bankConfirmable)
 function confirmOf(b, shown, fOn) {
-  const limited = !!fOn || !!String(b.q || "").trim() || (typeof bankRangeOn === "function" && !!bankRangeOn());
+  // a focus view ("Show these N lines", bankFocus) shows only its lines: only those are confirmed (third review M5)
+  const focus = !!(b.focus && b.focus.ids);
+  const limited = focus || !!fOn || !!String(b.q || "").trim() || (typeof bankRangeOn === "function" && !!bankRangeOn());
   const bsh = fOn ? listShownSet("bank") : null;
-  return { limited, rows: bankConfirmable(limited ? shown.filter((r) => !bsh || bsh.has(r.id)) : null) };
+  return { limited, focus, rows: bankConfirmable(limited ? shown.filter((r) => !bsh || bsh.has(r.id)) : null) };
 }
 
 function ConfirmAll({ c }) {
   const n = c.rows.length;
   if (!n) return null;
-  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
-    onClick={() => bankAcceptRows(c.rows)}>{c.limited ? "Confirm " + n + " matching" : "Confirm all " + n + " suggestions"}</button>;
+  const words = c.focus ? "Confirm " + n + " shown" : c.limited ? "Confirm " + n + " matching" : n === 1 ? "Confirm 1 suggestion" : "Confirm all " + n + " suggestions";
+  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.focus ? "Confirm the suggested ledger of the lines shown" : c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
+    onClick={() => bankAcceptRows(c.rows)}>{words}</button>;
 }
 
 export function BankPage() {
@@ -690,12 +696,14 @@ export function BankBar() {
   }
   const u = !nsel && b.undo;
   // the new look: Confirm all suggestions is beside the tabs (SmartBar.jsx); a bar with nothing to say is not drawn
-  if (newLook() && !nsel && !u && !(tc.filed > 0 || tc.gone > 0 || noLed || (canPostTally(CO()) && postThroughWords(CO())))) return null;
+  // third review (merged with the bar's Post question, PostAsk where="bankbar"): such a bar is drawn but not seen
+  // (.nl-bankbar-quiet, newlook.css; not .bs-bankbar, which pages and tests read as the bar in view), so a question drawn in it (a [data-post-ask]) shows; never a press that ends in silence
+  const quiet = newLook() && !nsel && !u && !(tc.filed > 0 || tc.gone > 0 || noLed || (canPostTally(CO()) && postThroughWords(CO())));
   const said = u && (u.what === "set" || u.what === "bulk"
     ? <>{u.label} → <b>{u.ledger}</b>{u.others ? " · also " + entries(u.others) + " of this party" : ""}{u.ruleKeys && u.ruleKeys.length ? " · remembered" : ""}</>
     : u.what === "clear" && u.n > 1 ? "All decisions cleared" : entries(u.n) + " " + ({ accept: "confirmed", ignore: "ignored", restore: "restored", clear: "cleared", unready: "moved back to review", vtype: "given a voucher type", narr: "given a narration", split: "split changed" }[u.what] || "changed"));
   return (
-    <div ref={barRef} className="actionbar bk-actionbar bs-bankbar">
+    <div ref={barRef} className={"actionbar bk-actionbar " + (quiet ? "nl-bankbar-quiet" : "bs-bankbar")}>
       {u && <div className="bk-snack"><span>{said}</span><button className="linkbtn" onClick={() => bankAct("bankUndo")}>Undo</button>
         {u.ruleKeys && u.ruleKeys.length > 0 && <button className="linkbtn" onClick={() => bankAct("bankForget")}>Don’t remember</button>}
         <button className="icon" aria-label="Close" onClick={() => bankAct("bankUndoOk")}>✕</button></div>}

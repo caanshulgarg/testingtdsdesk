@@ -125,7 +125,7 @@
   .bk-actionbar .bk-stat + .bk-stat { display: none; }
   .bk-actionbar .ab-why > summary .ab-why-w { display: none; }
   .bk-actionbar .ab-why > .ab-why-pop { position: fixed; left: 12px; right: 12px; bottom: calc(var(--bottom-banner-h, 0px) + 120px); width: auto; }
-  body:has(.side:not(.hidden)):has(.actionbar) .mainwrap { padding-bottom: calc(120px + var(--bottom-banner-h, 0px)); }
+  body:has(.side:not(.hidden)):has(.actionbar:not(.nl-bankbar-quiet)) .mainwrap { padding-bottom: calc(120px + var(--bottom-banner-h, 0px)); }
   /* just over the bottom bar (64 px high), never on it */
   body:has(.side:not(.hidden)) .actionbar { bottom: calc(var(--bottom-banner-h, 0px) + 64px + env(safe-area-inset-bottom)); }   /* the testing strip, if any, is under the bottom bar */
 }

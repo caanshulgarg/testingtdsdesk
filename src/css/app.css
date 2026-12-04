@@ -1264,7 +1264,7 @@ header.top .topright{flex-wrap:wrap;justify-content:flex-end}
   .side + .mainwrap,.side:not(.hidden) + .mainwrap{margin-left:0}
   body:has(.side:not(.hidden)) .mainwrap{padding-bottom:calc(72px + var(--bottom-banner-h, 0px))}
   body:has(.side:not(.hidden)) .actionbar{bottom:calc(var(--bottom-banner-h, 0px) + 58px)}
-  body:has(.side:not(.hidden)):has(.actionbar) .mainwrap{padding-bottom:calc(150px + var(--bottom-banner-h, 0px))}
+  body:has(.side:not(.hidden)):has(.actionbar:not(.nl-bankbar-quiet)) .mainwrap{padding-bottom:calc(150px + var(--bottom-banner-h, 0px))}
   .side-brand,.side-sep,.side-label,.side-ver,.side-grow,.side-firm-label{display:none}
   .side .side-client{position:static;padding:0;flex-shrink:0;align-self:center}
   .side .side-co{max-width:110px;padding:4px 8px}

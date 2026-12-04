@@ -742,6 +742,8 @@ function undoBank(){
   if (u.histPrev) restoreHist(u.histPrev);
   // (Confirm all suggestions) the lines kept in view as they were before it
   if (u.stickyPrev) b.sticky = new Set(u.stickyPrev);
+  // and the lines that were ticked
+  if (u.selPrev) u.selPrev.forEach(id => { if (byId.has(id)) b.sel.add(id); });
   if (u.restoreAllRules) b.rules = u.restoreAllRules;
   else if (u.ruleKeys && u.ruleKeys.length){ b.rules = b.rules.filter(x => !u.ruleKeys.includes(x.key)).concat(u.oldRules || []); }
   b.undo = null;
@@ -773,7 +775,8 @@ function bulkAction(kind, ledger){
       if (kind === "restore"){ if (r.state === "ignored"){ r.state = r.ledger ? "ready" : "attention"; r.userSet = true; n++; } }
       b.sticky.add(r.id);
     });
-    b.undo = {what: kind, label: entries(rows.length), n, others: 0, snaps, ruleKeys: [], oldRules: []};
+    // (Undo ticks the lines again)
+    b.undo = {what: kind, label: entries(rows.length), n, others: 0, snaps, ruleKeys: [], oldRules: [], selPrev: [...b.sel]};
     if (kind === "accept") b.undo.histPrev = learnRows(rows.filter(r => r.state === "ready"), "accepted");
     if (kind === "ignore") b.undo.histPrev = unlearnRows(rows.filter(r => r.state === "ignored"));
     saveBank({rows: true});
