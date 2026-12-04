@@ -214,6 +214,10 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   /* (fourth review M2) the Status column a dot: its heading's word unseen (a screen reader still reads it, and its funnel
      says "Filter Status"), never cut under the funnel */
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.bs-st .gfl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* and Type's heading whole beside its funnel in its 58 px (any more would be Particulars') */
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.vt { padding-left: 0; padding-right: 2px; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.vt .lt-sort { padding-left: 2px; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.vt .colf { width: 16px; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt .vt-code { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 1px solid var(--border, var(--rule));
     border-radius: 6px; font-size: 12.5px; }
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt select.bs-vt { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

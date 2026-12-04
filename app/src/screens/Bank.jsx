@@ -280,9 +280,9 @@ function bankFit0(rows) {
   const wd = m("debit", 18), dep = m("credit", 18), bal = moneyW(rows.map((r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance))))).filter(Boolean), false, 0);
   // Particulars: 200 / 160 / 120 px by the box's width, falling to 120 px (fit.min) before anything is drawn short (with
   // amounts in the crores at 1,200 to 1,440 px it is 120 to 150 px: nothing cut). The tight widths (the third number):
-  // the Type heading and its funnel read whole at 68 px (fourth review M2); Status a dot, its heading's word unseen
+  // Type its letters (its heading kept whole by newlook.css, fourth review M2); Status a dot, its heading's word unseen
   return { flex: "narr", key: BANK_FIT_KEY, floor: (bw) => (bw >= 1180 ? 200 : bw >= 1050 ? 160 : 120), min: 120, wide: ["led", "vt"], right: ["led", "vt", "ac"],
-    cols: { pick: [30, 30], date: [110, 106, 92], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 68], ac: [104, 104] } };
+    cols: { pick: [30, 30], date: [110, 106, 92], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 58], ac: [104, 104] } };
 }
 
 function Table({ tab, all }) {

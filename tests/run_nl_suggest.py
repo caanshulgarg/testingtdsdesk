@@ -327,9 +327,10 @@ def check_review2(br):
     ctx = br.new_context(viewport={"width": 1440, "height": 900}); pg = ctx.new_page(); E = pg.evaluate
     pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2200); E(OPEN); pg.wait_for_timeout(600); E("() => window.FCNewLook.set(false)"); pg.wait_for_timeout(400); E(SETUP3); pg.wait_for_timeout(1200)
     E("() => { B().from = '2026-10-01'; B().to = '2026-10-05'; render(); }"); pg.wait_for_timeout(500)
-    b = pg.locator(".bs-bankbar button", has_text="Confirm all suggestions"); lbl = b.first.text_content(); n0 = E(SUG); b.first.click(); pg.wait_for_timeout(500)
-    m = re.search(r"\((\d+)\)", lbl or "")
-    ok(m and int(m.group(1)) == n0 - E(SUG), "classic, dates set: Confirm all suggestions (%s) confirms that many (%d)" % (lbl, n0 - E(SUG)))
+    # (fourth review L12: worded 'Confirm N in these dates' since)
+    b = pg.locator(".bs-bankbar button", has_text="in these dates"); lbl = b.first.text_content(); n0 = E(SUG); b.first.click(); pg.wait_for_timeout(500)
+    m = re.search(r"Confirm (\d+) in these dates", lbl or "")
+    ok(m and int(m.group(1)) == n0 - E(SUG), "classic, dates set: the bar's Confirm (%s) confirms that many (%d)" % (lbl, n0 - E(SUG)))
     ctx.close()
     # low: Rules with no statement open shows the rules; a phone's Rules shows the rules only; the ledger's Change whole
     ctx, pg = nl_page(br, 1500, 940); E = pg.evaluate
