@@ -150,19 +150,25 @@ function bankAccIs(a, meta, last4, noAlias){
   if (!noAlias && (a.aliases || []).some(x => bankAliasIs(x, meta, last4))) return true;
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
   if (x && y) return x === y;
-  // a masked number (its last four digits) only of the same bank, when both banks are known (by the IFSC's first four
-  // letters, else the name): review 6, another bank's account ending in the same four digits (another client's, or the
-  // client's own) overruled the person's own "It is <account>" answer
+  // a masked number (its last four digits) only of the same bank: review 6, another bank's account ending in the same four
+  // digits (another client's, or the client's own) overruled the person's own "It is <account>" answer. The banks are
+  // compared only when BOTH are sure (fix round 3): the account's by its IFSC or the name it was made with from a heading
+  // or an IFSC (acc.bankBy, src/js/22-written-rules.js); the statement's by its IFSC or its heading (statementMeta
+  // bankBy). An account saved before (base's list-order name) or named from a sheet's narration is never sure: matched by
+  // its last four as before the branch. The same bank in any common form (SBI, State Bank of India, SBIN) is one bank; a
+  // bank FinCom does not know is never another bank
   const bk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");
-  const code = (bank, ifsc) => {
-    if (/^[A-Z]{4}0/i.test(ifsc || "")) return String(ifsc).slice(0, 4).toUpperCase();
-    const k = bk(bank), n = typeof BANK_NAMES === "object" && BANK_NAMES.find(z => bk(z[1]) === k || z[0].toLowerCase() === k || (k === "sbi" && z[0] === "SBIN"));
-    return n ? n[0] : k;
-  };
-  // (the banks compared only when the statement's is sure: both IFSCs, or the name in its heading, statementMeta bankBy
-  // "head". A name guessed from a sheet's wrapped narration, "NEFT TO HDFC BANK LTD", never refuses: fix round 2)
-  const p = code(a.bank, a.ifsc), q = code(meta.bank, meta.ifsc), sure = meta.bankBy === "head" || (!!meta.ifsc && !!a.ifsc);
-  return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc) && !(sure && p && q && p !== q);
+  const SHORT = {SBIN: "sbi statebank state", HDFC: "hdfc", ICIC: "icici", UTIB: "axis", KKBK: "kotak kotakmahindra", PUNB: "pnb punjabnational",
+    BARB: "bob baroda", YESB: "yes", IDFB: "idfc idfcfirst", INDB: "indusind", CNRB: "canara", UBIN: "ubi union unionindia", BKID: "boi india",
+    CBIN: "cbi central centralindia", IDIB: "indian", UCBA: "uco", FDRL: "federal", RATN: "rbl ratnakar", AUBL: "au ausmallfinance ausmallfinancebank",
+    IOBA: "iob indianoverseas", MAHB: "bom mahabank maharashtra", PSIB: "psb punjabsind punjabandsind", SIBL: "sib southindian", IBKL: "idbi"};
+  const names = typeof BANK_NAMES === "object" ? BANK_NAMES : [];
+  const byName = v => { const k = bk(v); if (!k) return ""; const c = Object.keys(SHORT).find(c => c.toLowerCase() === k || SHORT[c].split(" ").includes(k) || names.some(z => z[0] === c && bk(z[1]) === k)); return c || ""; };
+  const byIfsc = v => { const c = /^[A-Z]{4}0/i.test(v || "") ? String(v).slice(0, 4).toUpperCase() : ""; return SHORT[c] ? c : ""; };
+  const sureOf = (bank, ifsc, by) => ifsc ? byIfsc(ifsc) : (by === "head" || by === "ifsc") ? byName(bank) : "";
+  const p = sureOf(a.bank, a.ifsc, a.bankBy), q = sureOf(meta.bank, meta.ifsc, meta.bankBy);
+  const other = !!(p && q && p !== q && bk(a.bank) !== bk(meta.bank));
+  return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc) && !other;
 }
 function bankAliasIs(x, meta, last4){
   const bk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");

@@ -283,20 +283,27 @@ function findHeader(grid){
 }
 const BANK_NAMES = [["HDFC","HDFC Bank"],["ICIC","ICICI Bank"],["SBIN","State Bank of India"],["UTIB","Axis Bank"],["KKBK","Kotak Mahindra Bank"],["PUNB","Punjab National Bank"],
   ["BARB","Bank of Baroda"],["YESB","Yes Bank"],["IDFB","IDFC First Bank"],["INDB","IndusInd Bank"],["CNRB","Canara Bank"],["UBIN","Union Bank of India"],["BKID","Bank of India"],
-  ["CBIN","Central Bank of India"],["IDIB","Indian Bank"],["UCBA","UCO Bank"],["FDRL","Federal Bank"],["RATN","RBL Bank"],["AUBL","AU Small Finance Bank"],["IOBA","Indian Overseas Bank"],["MAHB","Bank of Maharashtra"],["PSIB","Punjab & Sind Bank"]];
+  ["CBIN","Central Bank of India"],["IDIB","Indian Bank"],["UCBA","UCO Bank"],["FDRL","Federal Bank"],["RATN","RBL Bank"],["AUBL","AU Small Finance Bank"],["IOBA","Indian Overseas Bank"],["MAHB","Bank of Maharashtra"],["PSIB","Punjab & Sind Bank"],
+  ["SIBL","South Indian Bank"],["IBKL","IDBI Bank"]];
 // lines: the heading (above the column headings; a PDF's text outside the table). tail: a sheet's undated rows under the
 // headings (wrapped narrations, footers): read for the number and the balances, never for the bank's name while the
 // heading names one (fix round 2 of 04-Dec-2026: "NEFT TO HDFC BANK LTD" in a wrapped narration made an ICICI sheet HDFC's)
 // (bankNameIn inside: the source-loading tests take statementMeta alone)
 function statementMeta(lines, tail){
+  // every mention of a bank; a mention inside a longer one ("Bank of India" in "Central Bank of India", "Indian Bank" in
+  // "South Indian Bank"), the DICGC line's "Reserve Bank of India" and an address ("Near Bank of Baroda") are not the
+  // statement's bank; of the rest, the first in the list, as before the branch (fix round 3: the earliest mention named an
+  // address's bank, and a Kotak statement was asked as a new Bank of Baroda account)
   const bankNameIn = t => {
-    let best = null;
+    const all = [];
     for (const b of BANK_NAMES){
-      const m = new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").exec(t);
-      // the name that starts first, the longer at the same place: "Central Bank of India" holds "Bank of India"
-      if (m && (!best || m.index < best.at || (m.index === best.at && b[1].length > best.b[1].length))) best = {at: m.index, b};
+      const re = new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "gi");
+      let m;
+      while ((m = re.exec(t))) all.push({at: m.index, end: m.index + m[0].length, b});
     }
-    return best ? best.b : null;
+    const kept = all.filter(x => !all.some(y => y !== x && y.at <= x.at && y.end >= x.end && y.end - y.at > x.end - x.at) &&
+      !/(?:\breserve|\bnear|\bopp\.?|\bopposite|\bbehind|\bbeside|\bnext\s+to|\badjacent\s+to|\babove|\bbelow)\s*$/i.test(t.slice(Math.max(0, x.at - 20), x.at)));
+    return kept.length ? kept.reduce((a, x) => BANK_NAMES.indexOf(x.b) < BANK_NAMES.indexOf(a.b) ? x : a).b : null;
   };
   const head = lines.join("\n"), txt = tail && tail.length ? head + "\n" + tail.join("\n") : head;
   const meta = {};

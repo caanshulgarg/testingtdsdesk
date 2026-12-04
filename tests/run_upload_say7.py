@@ -22,6 +22,12 @@ a bank statement (it looks like ...), remove it." [Remove this upload].
  7. a file of the running upload dropped again before it is reached is said to be answered when it is read; a file
     dropped meanwhile is said to be read after the files of the upload (never "read next");
  8. at 390 px several "not a bank statement" cards fold into one line, and each keeps its own button once shown.
+ 9-10. fix round 2: bank names from a sheet's narration; Remove this upload forgets its answer.
+ 11. fix round 3: a masked statement of the client's own account goes there unasked when the account's bank was a guess
+    (made before the branch, or from a narration), or the heading also names another bank (DICGC's Reserve Bank of
+    India, South Indian Bank, an address near another bank); the same bank in its short and full names is one bank.
+ 12. fix round 3: a savings statement with a lone 'Term Deposit Receipt' line has no remove line; a file added to
+    another client from its card is said on the card only.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say7.py [number ...]"""
 import os, re, sys, time, shutil, datetime
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -283,6 +289,87 @@ def p10_remove_back(br):
     pg.evaluate("() => { S.nlBankTab = 'stmts'; render(); }"); pg.wait_for_timeout(1500)
     more = pg.evaluate("() => { const d = document.querySelector('[data-nl-stmts] [data-bank-empty-more]'); return d && d.offsetParent ? [...d.querySelectorAll('button')].map(b => b.textContent) : null; }")
     ok(more and "Restore a deleted statement" in more, "the new look's Statements tab (with the September statement in it) shows More › Restore a deleted statement (%s)" % more)
+    ctx.close()
+
+@part
+def p11_own_bank(br):
+    print("11. a masked statement of the client's own account is filed there unasked, as before the branch, when the account's bank was a guess or the heading names other banks too (fix round 3)")
+    DC = [(40, "Date", "l"), (120, "Narration", "l"), (560, "Withdrawal", "r"), (670, "Deposit", "r"), (800, "Balance", "r")]
+    rowp = lambda R: [[r["date"].strftime("%d/%m/%Y"), r["narr"][:34], U.inr(r["dr"]) if r["dr"] else "", U.inr(r["cr"]) if r["cr"] else "", U.inr(r["bal"])] for r in R]
+    pdf = lambda head, seed, m=10: U.pages_pdf([(head, DC, rowp(U.stmt_rows(8, start=datetime.date(2026, m, 1), seed=seed)))])
+    # (a) an account made before the branch as 'Bank of India ··5555' (base read a Central Bank heading so): the next Central Bank statement goes there
+    put("cb11-nov.pdf", pdf(["CENTRAL BANK OF INDIA", "Statement of Account", "Name : Sample Works Pvt Ltd", "Account No : XXXXXXXX5555", "Branch : Made-up Nagar"], 1101, 11))
+    ctx, pg = setup(br)
+    pg.evaluate("() => { S.companies.cMain.bankAccounts.push({id: 'boi', bank: 'Bank of India', acct: 'XXXXXXXX5555', last4: '5555', ifsc: '', ledger: ''}); }")
+    w = upload(pg, ["cb11-nov.pdf"]); st = pg.evaluate(STM, "cMain"); accs = pg.evaluate(ACC, "cMain")
+    ok(not w["asked"] and "boi:cb11-nov.pdf" in st and len(accs) == 2, "an account saved before as Bank of India ··5555 takes the Central Bank ··5555 statement, nothing asked (%s; %s; %s)" % ([a[:120] for a in w["asked"]], st, accs))
+    ctx.close()
+    # (b) an account the branch named from a sheet's narration (a guess: HDFC Bank ··6666): the next AXIS BANK statement goes there
+    R = U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=1102)
+    put("ax11-oct.xlsx", U.xlsx([["Statement of Account"], ["Name", "Sample Works Pvt Ltd"], ["Account No", "XXXXXXXX6666"], ["Date", "Particulars", "Withdrawals", "Deposits", "Balance"]]
+        + sum([[[r["date"].strftime("%d/%m/%Y"), r["narr"], r["dr"] or None, r["cr"] or None, r["bal"]]] + ([["", "NEFT TO HDFC BANK LTD", None, None, None]] if i == 2 else []) for i, r in enumerate(R)], [])))
+    put("ax11-nov.pdf", pdf(["AXIS BANK", "Statement of Account", "Name : Sample Works Pvt Ltd", "Account No : XXXXXXXX6666"], 1103, 11))
+    ctx, pg = setup(br)
+    upload(pg, ["ax11-oct.xlsx"], answer=pick(None)); accs = pg.evaluate(ACC, "cMain"); new = [x.split(":")[0] for x in accs if x.split(":")[0] != "a1"]
+    w = upload(pg, ["ax11-nov.pdf"]); st = pg.evaluate(STM, "cMain"); accs = pg.evaluate(ACC, "cMain")
+    ok(len(new) == 1 and not w["asked"] and (new[0] + ":ax11-nov.pdf") in st and len(accs) == 2, "the account made from the sheet takes the AXIS BANK ··6666 statement, nothing asked, no second account (%s; %s; %s)" % ([a[:120] for a in w["asked"]], st, accs))
+    ctx.close()
+    # (c) the heading names another bank too: the DICGC line (Reserve Bank of India), South Indian Bank, an address 'Near Bank of Baroda'
+    H = {"R": lambda a, i: ["IDBI BANK LTD - STATEMENT OF ACCOUNT", "Name : Sample Works Pvt Ltd", "Account No : " + a] + (["IFSC : " + i] if i else []) + ["Deposits are insured by DICGC, a wholly owned subsidiary of the Reserve Bank of India"],
+         "K": lambda a, i: ["Sample Works Pvt Ltd", "Shop 4, Near Bank of Baroda, MG Road, Pune 411001", "Kotak Mahindra Bank - Statement of Account", "Account No : " + a] + (["IFSC : " + i] if i else []),
+         "S": lambda a, i: ["THE SOUTH INDIAN BANK LTD", "Statement of Account", "Name : Sample Works Pvt Ltd", "Account No : " + a] + (["IFSC : " + i] if i else [])}
+    CF = {"R": ("0123104000002468", "IBKL0000123", "IDBI Bank"), "K": ("4512002468", "KKBK0000721", "Kotak Mahindra Bank"), "S": ("0123053000002468", "SIBL0000123", "South Indian Bank")}
+    for k, (full, ifsc, name) in CF.items():
+        put(k + "11-full.pdf", pdf(H[k](full, ifsc), 1110 + ord(k), 8)); put(k + "11-masked.pdf", pdf(H[k]("XXXXXXXX2468", ""), 1120 + ord(k), 10))
+        ctx, pg = setup(br)
+        upload(pg, [k + "11-full.pdf"], answer=pick(None)); accs = pg.evaluate(ACC, "cMain"); own = [x.split(":")[0] for x in accs if x.endswith(":" + full)]
+        w = upload(pg, [k + "11-masked.pdf"]); st = pg.evaluate(STM, "cMain")
+        ok(own and not w["asked"] and (own[0] + ":" + k + "11-masked.pdf") in st, "[%s] the masked statement of the client's own account is filed there, nothing asked (%s; %s; %s)" % (k, [a[:140] for a in w["asked"]], accs, st))
+        m = pg.evaluate("(l) => statementMeta(l).bank", H[k]("XXXXXXXX2468", ""))
+        ok(m == name and any((":" + name + ":" + full) in x for x in accs), "[%s] the bank is read as %s, never another bank the heading mentions (%s; %s)" % (k, name, m, accs))
+        ctx.close()
+    # (d) the same bank in its common forms (short name, full name, IFSC) is never another bank; two sure different banks still are
+    ctx, pg = setup(br)
+    r = pg.evaluate("""() => [
+      bankAccIs({bank: 'SBI', bankBy: 'head', last4: '1234', acct: 'XXXX1234'}, {bank: 'State Bank of India', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
+      bankAccIs({bank: 'State Bank of India', last4: '1234', acct: '30123451234', ifsc: 'SBIN0001234'}, {bank: 'SBI', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
+      bankAccIs({bank: 'Kotak Mahindra Bank', last4: '1234', acct: '4512001234', ifsc: 'KKBK0000721'}, {bank: 'Kotak Bank', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
+      bankAccIs({bank: 'BOB', bankBy: 'head', last4: '1234', acct: 'XXXX1234'}, {bank: 'Bank of Baroda', bankBy: 'ifsc', ifsc: 'BARB0MADEUP', acct: 'XXXXXXXX1234'}, '1234', 1),
+      bankAccIs({bank: 'Made-up Co-op Bank', last4: '1234', acct: '1001234', ifsc: 'MCOB0000001'}, {bank: 'Bank of India', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
+      bankAccIs({bank: 'HDFC Bank', last4: '1234', acct: '50100001234', ifsc: 'HDFC0001234'}, {bank: 'Axis Bank', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
+      bankAccIs({bank: 'HDFC Bank', bankBy: 'head', last4: '1234', acct: 'XXXX1234'}, {bank: 'ICICI Bank', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1)]""")
+    ok(r == [True, True, True, True, True, False, False], "same bank by short name / full name / IFSC: the same account; an unlisted bank's IFSC never refuses; HDFC (IFSC or heading) is not Axis or ICICI (%s)" % r)
+    ctx.close()
+    # (e) a sure other bank of the same last 4: asked, and the question names that account first (never "has no such account")
+    put("ax11-8888.pdf", U.statement_pdf("Axis Bank", "", "XXXXXXXX8888", rows=U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=1104)))
+    ctx, pg = setup(br)
+    pg.evaluate("() => { S.companies.cMain.bankAccounts.push({id: 'hd8', bank: 'HDFC Bank', acct: '50100099998888', last4: '8888', ifsc: 'HDFC0009999', ledger: ''}); }")
+    seen = []
+    def look(pg, t):
+        seen.append([pg.inner_text("#confirmBox").replace("\n", " "), pg.evaluate("() => [...document.querySelectorAll('#confirmBox [data-up-pick]')].map(b => b.dataset.upPick)")])
+        pg.click("#confirmBox [data-up-pick=no]")
+    upload(pg, ["ax11-8888.pdf"], answer=look)
+    ok(seen and "has HDFC Bank ··8888, of another bank" in seen[0][0] and "no such account" not in seen[0][0] and seen[0][1][:1] == ["hd8"], "a masked Axis ··8888 with the client's HDFC ··8888 (IFSC): asked, naming HDFC Bank ··8888 first (%s)" % (seen[:1],))
+    ctx.close()
+
+@part
+def p12_lows(br):
+    print("12. fix round 3, small ones: a savings statement with a lone 'Term Deposit Receipt' line gets no remove line; 'Add it to <client>' is said once")
+    DC = [(40, "Date", "l"), (120, "Narration", "l"), (560, "Withdrawal", "r"), (670, "Deposit", "r"), (800, "Balance", "r")]
+    R = U.stmt_rows(12, start=datetime.date(2026, 10, 1), seed=1201)
+    put("sb12-term-line.pdf", U.pages_pdf([(["Sample Private Bank Ltd", "Savings Account", "Account No : 000401004321", "Term Deposit Receipt", "available on request"],
+        [(40, "Txn Date", "l"), (120, "Description", "l"), (560, "Debit", "r"), (670, "Credit", "r"), (800, "Balance", "r")],
+        [[r["date"].strftime("%d/%m/%Y"), r["narr"], U.inr(r["dr"]) if r["dr"] else "", U.inr(r["cr"]) if r["cr"] else "", U.inr(r["bal"])] for r in R])]))
+    ctx, pg = setup(br)
+    w = upload(pg, ["sb12-term-line.pdf"], answer=pick("a1")); cs = mine(w, "sb12-term-line.pdf"); n = pg.evaluate(LINES, "sb12-term-line.pdf")
+    ok(n > 0 and cs and RM not in " ".join(c["text"] for c in cs), "a savings statement with 12 running-balance lines and a 'Term Deposit Receipt' line: added, no 'If this is not a bank statement' line (%d; %s)" % (n, texts(cs)))
+    ctx.close()
+    put("axis-7777-once.pdf", U.statement_pdf("Axis Bank", "UTIB0007777", "917020047777", rows=U.stmt_rows(8, start=datetime.date(2026, 11, 1), seed=1202)))
+    ctx, pg = setup(br); pg.evaluate(TOASTS)
+    upload(pg, ["axis-7777-once.pdf"]); press(pg, "axis-7777-once.pdf"); pg.wait_for_timeout(4000)
+    t = [x for x in pg.evaluate("() => window.__t || []") if "axis-7777-once.pdf" in x]
+    cs = [c for c in pg.evaluate(CARDS) if c["file"] == "axis-7777-once.pdf"]
+    ok(pg.evaluate(STM, "cOther") == ["ox:axis-7777-once.pdf"] and any("Added to Made-up Other Traders" in c["text"] for c in cs) and not t, "filed under Made-up Other Traders from its card: said on the card only, no toast as well (%s; %s)" % (texts(cs), t))
     ctx.close()
 
 with sync_playwright() as p:

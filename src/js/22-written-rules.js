@@ -450,7 +450,9 @@ async function uploadStatements(files, force, opts){
         const bankLeds = (b.ledgers.list || []).filter(l => BANK_GROUPS.test(l.group || ""));
         const short = String(meta.bank || "").split(" ")[0].toLowerCase();
         const guess = bankLeds.filter(l => last4 && l.name.includes(last4)).concat(bankLeds.filter(l => short && l.name.toLowerCase().includes(short)));
+        // (bankBy: where its bank came from, "head" or "ifsc" sure, "guess" not: bankAccIs compares banks only when sure)
         acc = {id: uid("ba"), bank: meta.bank || "Bank", last4, acct: meta.acct || "", ifsc: meta.ifsc || "", ledger: ""};
+        if (meta.bank && meta.bankBy) acc.bankBy = meta.bankBy;
         co.bankAccounts.push(acc); newAcc = true;
         // a guess only, shown to confirm (src/js/60): not used for posting until a person confirms it
         if (guess.length === 1 || (guess.length && last4 && guess[0].name.includes(last4))) choiceGuess(co, "bank:" + acc.id, guess[0].name, "its name in Tally fits the statement");

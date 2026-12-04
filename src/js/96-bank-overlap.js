@@ -290,7 +290,8 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4, sta
   if (again){ if (!stay) await bankOpenHeld(cid, again.id, owner.name); return false; }
   if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))) return null;
   await bankFileAway(cid, st, rows, x.nk, file);
-  toast(file.name + " is for " + owner.name + " (account \u00b7\u00b7" + last4 + "), so it was filed there.");
+  // (from an upload's card the card says it: said once, fix round 3)
+  if (!stay) toast(file.name + " is for " + owner.name + " (account \u00b7\u00b7" + last4 + "), so it was filed there.");
   return true;
 }
 /* ---------- Claude, the last reader of a statement (next-bank-none-left) ---------- */

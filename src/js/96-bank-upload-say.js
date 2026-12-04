@@ -388,7 +388,8 @@ function bankLook(diag, pages, sheet){
     L.hard = L.kind === "ledger" || (!!UPSAY_HARD[L.kind] && !L.bankish && (!good || (L.kind === "book" && /^\s*((petty\s*)?cash|day)\s*book\s*[.:]?\s*$/im.test(L.titles || ""))));
     // maybe: read and added, it may not be a statement: its card says so once and offers to remove it (bankSayOk). An FD
     // advice and a repayment schedule have a bank's words: only on their own title line, with none of a statement's marks
-    L.maybe = L.hard || ((L.kind === "fd" || L.kind === "schedule") && !L.stmt);
+    // (an FD advice has no run of balances: a savings statement with a lone "Term Deposit Receipt" line is not one, fix round 3)
+    L.maybe = L.hard || (((L.kind === "fd" && !(good && L.dl2 >= 4)) || L.kind === "schedule") && !L.stmt);
     L.not = L.hard || (!L.bankish && L.runs < 2) || !L.words;
     // a scanned file whose words the free reader could not read: not read yet (never called "not a statement")
     L.unread = L.scanned && L.words < 25;
@@ -507,10 +508,13 @@ async function bankSayAccount(b, co, file, meta, last4, parsed){
   // (the account said once: review 2)
   const no = (said, first) => upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: (said ? "You said " + what + " is not " + co.name + "’s" + (first ? " (for " + first + ")" : "") + "." : lead + "No account was chosen.") + " Nothing was added; upload it on the right client’s Bank page.", acts: []});
   if (b.upNo && b.upNo[key]){ no(true, b.upNo[key]); return null; }
-  const body = '<p class="up-q">' + esc(lead + (accs.length ? co.name + " has no such account in FinCom." : "It is the first bank account of " + co.name + " in FinCom.")) + "</p>" +
+  // an account of the client ending in the same four digits, of another bank: named, and offered first (fix round 3: "has no
+  // such account" while it had one of the same number)
+  const near = last4 ? accs.find(x => x.last4 === last4) : null, picks = near ? [near].concat(accs.filter(x => x !== near)) : accs;
+  const body = '<p class="up-q">' + esc(lead + (near ? co.name + " has " + upSayOf(near) + ", of another bank." : accs.length ? co.name + " has no such account in FinCom." : "It is the first bank account of " + co.name + " in FinCom.")) + "</p>" +
     (was ? "<p>" + esc("You were on " + was + "; this file is " + what + ".") + "</p>" : "") +
     (other ? "<p>" + esc("It is in the name of " + holder + ", not " + co.name + ". If you add it, FinCom will not ask again about statements in this name for " + co.name + ".") + "</p>" : "") +
-    '<div class="up-picks" role="group" aria-label="Whose account is it?">' + accs.map(a => '<button type="button" class="btn small" data-up-pick="' + esc(a.id) + '">' + esc("It is " + upSayOf(a)) + "</button>").join("") +
+    '<div class="up-picks" role="group" aria-label="Whose account is it?">' + picks.map(a => '<button type="button" class="btn small" data-up-pick="' + esc(a.id) + '">' + esc("It is " + upSayOf(a)) + "</button>").join("") +
     '<button type="button" class="btn small" data-up-pick="no">' + esc("Not " + co.name + "’s — don’t add") + "</button></div>";
   let pick = "new", onKey = null;
   const a = await askConfirm({title: "Add " + what + " to " + co.name + "?", ok: "Add this account", body,
