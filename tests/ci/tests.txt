@@ -646,6 +646,9 @@ run_bank_plus_newest.py               180  TDSDESK_SITE=../app/dist-test
 run_bank_banner_figures.py            180  TDSDESK_SITE=../app/dist-test
 # the review of next-fix-bank-plus: the reader over a matrix of made-up layouts, each line against the truth (node, site-test)
 run_bank_layouts.js                   120
+# review 3 of the same branch: Read again and the account question in the Bank screen's own file, waited for; the bank
+# lines' checks late on a reload into a Bank page (made-up data, both looks)
+run_bank_lazy_callers.py              240  TDSDESK_SITE=../app/dist-test
 # next-tally-simple (02-Nov-2026): the simple Tally page (the guided box, the strip, the one table, filters, no computer names,
 # For support) and migration 138 (opening balances: same / differ / do not balance; Use Tally's, Keep FinCom's)
 run_tally_simple.py                   420  TDSDESK_SITE=../app/dist-test
