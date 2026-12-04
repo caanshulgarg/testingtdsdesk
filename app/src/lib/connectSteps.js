@@ -126,7 +126,8 @@ export function heardOf() {
   });
   // next-fix-no-names (the owner: no other person's Windows login on a page): each login is "Windows login 1", "Windows
   // login 2" (in the order of their names, so the same login keeps its number), and a port held by one of them says which
-  const said = (g) => { const who = new Map(g.lines.map((x, i) => [lc(x.user), "Windows login " + (i + 1)]));
+  // (the same numbers as everywhere, src/js/49 PcName.login: a computer's logins in the order of their names)
+  const said = (g) => { const who = new Map(g.lines.map((x, i) => [lc(x.user), typeof PcName === "object" ? PcName.login(g.pc, x.user, true) : "Windows login " + (i + 1)]));
     g.lines.forEach((x) => { x.who = who.get(lc(x.user)); x.say = heardSay(x.b, (u) => who.get(lc(short(u))) || "another login"); delete x.b; }); return g; };
   // (only a shared computer, two or more Windows logins heard: the case where this browser can't tell which is its own. A
   // computer of one login is the office's Tally, never told to a browser that has no bridge of its own: next-tally-own-status)

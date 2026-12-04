@@ -6,9 +6,10 @@ each computer key was made), a login not this person's own is "another login". O
 "Advanced (for support)", and the diagnostic report) shows the real names, with which label each is ("Computer 2 = ...").
 
 A made-up firm (the stand-in cloud of run_tally_page_clean.py) with three made-up computer keys:
-  ZQHOST1 / ZQHOST1\\zqalpha   this person's own bridge (its Tally open with ZQ GAMMA TILES)
-  ZQHOST1 / ZQHOST1\\zqbeta    another Windows login on the same computer (its Tally open with ZQ BETA PAPER)
-  ZQHOST2 / ZQHOST2\\zqgamma   another computer, offline (keeps TEST TRADERS, the client with the made-up books)
+  QX-PC1.corp.local / QX-PC1\\qxalpha     this person's own bridge (its Tally open with ZQ GAMMA TILES)
+  QX-PC1.corp.local / qxbeta@qxdom.local  another Windows login on the same computer (its Tally open with ZQ BETA PAPER)
+  qxpc2 / QXDOM\\QxGamma                  another computer, offline (keeps TEST TRADERS, the client with the made-up books)
+  QXOLD / QXOLD\\qxold                    a removed computer; and a refused bridge from QXROGUE, a computer the firm never had
 Watched the whole time (a MutationObserver from the page's first line, the toasts, every file the page hands over to
 save): every text and title / aria-label / placeholder / value the page ever shows, in both looks (classic and new), on
 every screen of tests/run_every_screen.py's list, and with the Tally popups opened: the top bar's Tally icon and its
@@ -16,7 +17,12 @@ popover, the classic Tally panel, the Tally page's tabs, the owner's boxes (Make
 Stop reading), the post preview's "how", the link picker's line, the client's Tally line and the firm's sign
 (tallySignNow, tallyLine, postLineFor, Rec.flow/stuck, the bell's lines), the pairing toast (the payroll post's "where":
 tests/run_payroll_post.mjs).
-None of the computers' names nor another login (zqbeta, zqgamma) may appear (in any case) outside Help & support; inside it they must, with the labels' map.
+None of the computers' names nor another login (qxbeta, qxgamma) may appear (in any case) outside Help & support; inside it they must, with the labels' map.
+Then (the review of fcce57623): ~40 ordinary sentences whose client, ledger and person names equal the computers' names
+and logins (OFFICE, PC, PC10, TALLY, Sharma, ravi, Anshul, NWS144) come through the scrub, a note and a box unchanged, and
+the cloud's sentences that name them lose the names; one numbering on every page, never moving when a computer is
+removed; three logins' bridges of one server told apart in the owner's picker; the scrub costs at most 10% on 5,000 held
+lines; the labels are there from the page's first line.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_no_names.py   (SHOTS=<dir>: screenshots)"""
 import os, re, sys, json, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -34,12 +40,14 @@ def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
     if not c: fails.append(w)
 
-H1, H2 = "ZQHOST1", "ZQHOST2"
-UA, UB, UC = H1 + "\\zqalpha", H1 + "\\zqbeta", H2 + "\\zqgamma"
+# awkward made-up names (the review of fcce57623): a dotted name, a name in small letters, a login as user@domain, a login of
+# another domain in mixed case, a removed computer, a refused bridge from a computer the firm never had
+H1, H2 = "QX-PC1.corp.local", "qxpc2"
+UA, UB, UC = "QX-PC1\\qxalpha", "qxbeta@qxdom.local", "QXDOM\\QxGamma"
 # (this person's OWN Windows login, zqalpha, may be said: the rule is about computers and other people's logins; its full
 # form "ZQHOST1\zqalpha" names the computer, so it may not)
-NAMES = [H1, H2, "zqbeta", "zqgamma"]
-NAME_RE = "zqhost[12]|zqbeta|zqgamma"
+NAMES = [H1, H2, "qxbeta", "qxgamma"]
+NAME_RE = "qx-?pc[12]|qxbeta|qxgamma|qxold|qxrogue"
 TT, BETA, GAMMA = "Test Traders Private Limited", "ZQ Beta Paper", "ZQ Gamma Tiles"
 TTC, BETAC, GAMMAC = "TEST TRADERS", "ZQ BETA PAPER", "ZQ GAMMA TILES"
 LATEST = {"setup": {"version": "2.5.22", "url": "https://x/assets/bridge-go/FinComBridge-Setup-2.5.22.exe", "sha256": "ef" * 32}}
@@ -99,6 +107,59 @@ HOME = [["Today", "navHome('today')"], ["Compliance", "navHome('compliance')"], 
   ["Integrations", "navHome('integrations')"], ["Help", "navHome('help')"], ["Inbox (all clients)", "navHome('inbox')"], ["Settings", "goSettings(null)"],
   ["Settings account", "goSettings('account')"], ["Settings plan", "goSettings('plan')"], ["Settings closed", "goSettings('closed')"]]
 TALLY_TABS = ["computers", "sent", "activity", "settings"]
+
+# ordinary sentences that must come through the scrub, a note and a box unchanged, though the firm's computers and logins
+# are named like them (a computer OFFICE, a client "OFFICE Supplies Pvt Ltd", a login ravi, a client "Ravi Traders" ...)
+ORDINARY = ["Posted 3 entries to OFFICE Rent.", "Posted 3 entries to Office Rent.", "OFFICE Supplies Pvt Ltd: 12 bills posted.", "Ledger ADMIN Charges created.",
+  "Admin charges booked for the PC purchase.", "Bought a new PC for the office.", "Voucher PC10/2026-27 posted.", "Sales PC-10 posted.", "Ledger Tally Solutions Pvt Ltd linked.",
+  "Rent paid to Sharma Traders.", "Rent for December posted.", "Assigned to Ravi Kumar.", "Assigned to ravi kumar.", "Welcome, Anshul.", "Saved by anshul@firm.in.",
+  "See https://example.com/office/help and http://pc.example.com/x", "File OFFICE.xlsx and pc-list.csv uploaded.", "Bill from Ravi Traders posted to Tally.",
+  "Ravi Traders: 3 bills to Tally.", "Ledger RAVI created.", "Sent to ravi@firm.in.", "Assigned to Anshul Garg.", "Accounts ledger mapped.", "Sharma & Sons paid in full.",
+  "Nws144 Traders paid.", "NWS144 Traders Pvt Ltd: 4 bills.", "Office expenses for April.", "TALLY ERP 9 data imported.", "Open Tally and press Check again.",
+  "Could not post Ravi Traders' bill: the amount is 0.", "Could not save the ledger OFFICE Rent.", "Failed to read the PC purchase bill.", "Error in voucher PC10/2026-27.",
+  "Reading Tally on this computer.", "Admin, please confirm.", "Payment to ACCOUNTS Dept posted.", "The PC10 invoice is due.", "Sharma paid Rs 500.", "Party Anshul & Co created.",
+  "Rent paid to Sharma-PC Traders.", "Transfer to RAVI KUMAR HUF done."]
+# a cloud's or a bridge's sentence that names a computer or a login: said with the labels (expected words in it, none of the names)
+NAMING = [("Tally is not open on NWS144.", "Tally is not open on "), ("nws144 is offline.", " is offline."), ("Start FinCom Bridge on acc-pc.corp.local.", "Start FinCom Bridge on "),
+  ("Open Tally on OFFICE for OFFICE\\ravi.", "another login"), ("Bridge of CORP\\Admin refused.", "another login"), ("Could not read C:\\Users\\ravi\\Documents\\TallyPrime.", "C:\\Users\\"),
+  ("Tally is not open on TALLY.", "Tally is not open on "), ("Start FinCom Bridge on PC.", "Start FinCom Bridge on "), ("Ask accounts@corp.local to open Tally.", "another login"),
+  ("\"PC10\" was removed.", " was removed."), ("Tally is not open on Sharma.", "Tally is not open on ")]
+NAMES_M = r"NWS144|nws144|acc-pc|OFFICE\\ravi|CORP\\Admin|Users\\ravi|on TALLY\.|on PC\.|accounts@corp|\"PC10\"|on Sharma\."
+def matrix(p):
+    print("\n==== awkward names: ordinary sentences come through unchanged; the cloud's sentences lose the names")
+    br = p.chromium.launch(); pg = br.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+    pg.goto("http://localhost:%d/" % PORT)
+    # (at once, before anything Tally: the labels and the scrub are there from the first line)
+    pg.wait_for_function("() => typeof S === 'object' && S && S.firm", timeout=20000)
+    E = lambda js, *a: pg.evaluate(js, *a)
+    first = E("() => ({core: typeof PcName === 'object' && typeof pcScrub === 'function', labels: !!globalThis.FCPcs})")
+    ok(first["core"], "the labels and the scrub are there from the page's first line, before any file is fetched (%s)" % first)
+    E("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function') ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(500)
+    E("""() => { const dev = (n, host, user, x) => Object.assign({id: 'm' + n, name: host + ' \u00b7 ' + user, created_at: '2026-01-' + String(n).padStart(2, '0'), last_seen: new Date().toISOString(),
+        info: {computer: host, user, beat: {computer: host, windowsUser: user}}}, x || {});
+      const ds = [dev(1, 'OFFICE', 'OFFICE\\\\Anshul'), dev(2, 'OFFICE', 'OFFICE\\\\ravi'), dev(3, 'PC', 'CORP\\\\Admin'), dev(4, 'ACC-PC.corp.local', 'accounts@corp.local'), dev(5, 'PC10', 'PC10\\\\Tally', {revoked: true}),
+        dev(6, 'TALLY', 'TALLY\\\\Accounts'), dev(7, 'Sharma', 'SHARMA-PC\\\\Rent'), dev(8, 'NWS144', 'NWS144\\\\anshul')];
+      TCloud.pane.devices = ds; TLight.st.all = ds; TLight.st.devs = ds.filter(d => !d.revoked);
+      ['OFFICE Supplies Pvt Ltd', 'Ravi Traders', 'Sharma Traders'].forEach((n, i) => { const c = newCompany({name: n, gstin: ''}); S.companies[c.id] = c; });
+      Cloud.st.members = [{name: 'Anshul Garg', email: 'anshul@firm.in'}]; Bridge.st = Object.assign({}, Bridge.st, {computer: 'OFFICE', user: 'OFFICE\\\\Anshul'}); PcName.memo.k = null; }""")
+    got = E("(cs) => cs.map(c => pcScrub(c))", ORDINARY)
+    bad = [(a, b) for a, b in zip(ORDINARY, got) if a != b]
+    ok(not bad, "%d ordinary sentences through the scrub unchanged%s" % (len(ORDINARY), "" if not bad else ": " + json.dumps(bad[:6])))
+    shown = []
+    for t in ORDINARY:
+        E("(t) => toast(t)", t); shown.append(E("() => document.getElementById('toast').firstChild ? document.getElementById('toast').firstChild.textContent : ''"))
+    badt = [(a, b) for a, b in zip(ORDINARY, shown) if not b.startswith(a.split(":")[0])]
+    ok(not badt, "the same sentences in a note unchanged%s" % ("" if not badt else ": " + json.dumps(badt[:6])))
+    E("() => { askConfirm({title: 'Delete ledger ADMIN Charges?', body: '<p>The PC purchase entry of <b>OFFICE Supplies Pvt Ltd</b> and Ravi Traders goes too.</p>'}); }"); pg.wait_for_timeout(200)
+    cb = E("() => document.getElementById('confirmBox').innerText.replace(/\\s+/g, ' ')")
+    ok("Delete ledger ADMIN Charges?" in cb and "PC purchase" in cb and "OFFICE Supplies Pvt Ltd" in cb and "Ravi Traders" in cb, "a box's own words unchanged: %s" % cb[:160])
+    E("() => { const b = document.querySelector('#confirmBox [data-cbx=no]'); if (b) b.click(); }")
+    gotn = E("(cs) => cs.map(c => pcScrub(c[0]))", NAMING)
+    badn = [(a[0], b) for a, b in zip(NAMING, gotn) if re.search(NAMES_M, b) or a[1] not in b]
+    ok(not badn, "%d cloud sentences naming a computer or a login: the names gone, the sentence kept%s" % (len(NAMING), "" if not badn else ": " + json.dumps(badn)))
+    print("    e.g. " + " | ".join(gotn[:5]))
+    br.close()
 
 def main():
     books = json.load(open(CACHE))
@@ -163,10 +224,16 @@ def main():
                {"company": BETAC, "client_id": "NAME:" + BETA, "device_id": dB["id"], "gstin": "", "last_seen": "ago:0.5"},
                {"company": GAMMAC, "client_id": "NAME:" + GAMMA, "device_id": dA["id"], "gstin": "", "last_seen": "ago:0.5"}]
         # the recorder's lines from each computer, two held for minutes (the cloud's pc is the computer's name)
-        lines = [{"id": 1, "client_id": "NAME:" + TT, "company": TTC, "device_id": dC["id"], "pc": H2, "state": "held", "received_at": "ago:30", "vch_date": "2026-11-30", "held_why": "Tally is not open on " + H2, "object_guid": "g-1", "kind": "voucher"},
+        lines = [{"id": 1, "client_id": "NAME:" + TT, "company": TTC, "device_id": dC["id"], "pc": H2, "state": "held", "received_at": "ago:30", "vch_date": "2026-11-30", "held_why": "Tally is not open on QXPC2!", "object_guid": "g-1", "kind": "voucher"},
+                 {"id": 3, "client_id": "NAME:" + TT, "company": TTC, "device_id": dC["id"], "pc": "QXPC2", "state": "held", "received_at": "ago:25", "vch_date": "2026-11-29", "held_why": "Could not read C:\\Users\\qxgamma\\TallyPrime on (qx-pc1)!", "object_guid": "g-3", "kind": "voucher"},
+                 {"id": 4, "client_id": "NAME:" + TT, "company": TTC, "device_id": "d0000000-0000-4000-8000-000000000008", "pc": "QXOLD", "state": "held", "received_at": "ago:22", "vch_date": "2026-11-28", "held_why": "Start FinCom Bridge on QXOLD.", "object_guid": "g-4", "kind": "voucher"},
                  {"id": 2, "client_id": "NAME:" + BETA, "company": BETAC, "device_id": dB["id"], "pc": H1, "state": "received", "received_at": "ago:20", "vch_date": "2026-12-01", "object_guid": "g-2", "kind": "voucher"}]
         bks = {k: T.book(k) for k in (TT, BETA, GAMMA)}
-        ids = E(T.SETUP, [[dA, dB, dC], cos, lines, "owner", [TT, BETA, GAMMA], True, bks])
+        dOld = T.dev(8, "QXOLD", "QXOLD\\qxold", at="ago:9000", tally="closed", opened=(), rec=()); dOld["revoked"] = True; dOld["created_at"] = "2026-01-01T05:00:00Z"
+        ids = E(T.SETUP, [[dA, dB, dC, dOld], cos, lines, "owner", [TT, BETA, GAMMA], True, bks])
+        # (the light's own read: every key, the removed one too, with created_at: as TLight now reads them)
+        E("() => { TLight.st.all = window.__devs; }")
+        E("""() => { const a0 = Cloud.api; Cloud.api = async (p, o) => /^tally_bridge_alerts/.test(p) ? [{id: 'al-1', bridge_id: 'go-2', device_id: window.__devs[1].id, tried_computer: 'QXROGUE', tried_user: 'QXROGUE\\\\qxrogue', words: 'Bridge go-2 was tried from QXROGUE (QXROGUE\\\\qxrogue); refused.', at: new Date().toISOString(), last_at: new Date().toISOString(), read_at: null}] : a0(p, o); TCloud.pane.bridgeAlertsAt = 0; }""")
         E("() => { const r0 = Cloud.rpc; Cloud.rpc = async (fn, a) => /_list$/.test(fn) ? [] : r0(fn, a); }")
         E("() => { window.__linksApi = false; S.account = Object.assign(S.account || {}, {me: Object.assign((S.account || {}).me || {}, {role: 'owner', email: 'zz-owner@example.com', name: 'ZZ Owner'})}); }")
         E(TS.EXTRA, [[], [], [], {}, []])
@@ -260,9 +327,13 @@ def main():
             try { if (typeof postThroughWords === 'function') o.through = postThroughWords(S.companies[Object.keys(S.companies)[0]]); } catch (e) {} return o; }""")
         words("the bridges' words (TCloud.bridgeWords: Post's target, the owner's boxes)", "() => { const o = {}; TCloud.bridgesHeard().forEach((r, i) => { o['b' + i] = TCloud.bridgeWords(r, 'ZQ CO'); }); return o; }")
 
-        sc = E("() => [pcScrub('Saved by zqbeta@example.com; Start FinCom Bridge on ZQHOST2.'), pcScrub('Open Tally on ZQHOST1 for ZQHOST1\\\\zqbeta.'), pcScrub('C:\\\\Users\\\\zqgamma\\\\TallyPrime')]")
-        ok(sc[0] == "Saved by zqbeta@example.com; Start FinCom Bridge on Computer 3." and sc[1] in ("Open Tally on this computer for another login.", "Open Tally on your Tally computer for another login.")
-           and "zqgamma" not in sc[2], "pcScrub: names said as labels, a login as another login, an email left as it is: %s" % sc)
+        # a failure's raw words in a note (the bridge's, the cloud's): the names said as labels
+        for t in ["Could not save: ENOENT C:\\Users\\qxgamma\\AppData\\x.json", "Could not post: the bridge on QX-PC1 said the port is busy.", "Failed: Tally is closed on qxpc2.",
+                  "Could not reach FinCom Bridge on QXOLD.", "Could not post: QXBETA@QXDOM.LOCAL has no Tally open."]:
+            E("(t) => toast(t)", t); pg.wait_for_timeout(250)
+            try: pg.locator("#toast .toast-details").first.click(timeout=500)
+            except Exception: pass
+            pg.wait_for_timeout(150); leaks("an error note: " + t)
         print("\n==== the owner's boxes and toasts (Tally page)")
         E("() => { S.view = 'home'; S.coId = null; S.tallyMore = {}; S.tallyTab = 'computers'; navHome('tally'); }"); settle(2500)
         until("typeof TCloud.makeMain === 'function'", 8000)
@@ -287,7 +358,6 @@ def main():
         box("link a member toast", "const r = %s; if (r && TCloud.linkMember) TCloud.linkMember('zz-member', r);" % (R % dB["id"]))
         box("resume reading toast", "const r = %s; if (r) TCloud.readResume({device: r.device, computer: r.computer});" % (R % dB["id"]))
         E("() => { TCloud.control = window.__ctl0; }")
-        box("the pairing's toast", "toast('Connected to FinCom Bridge on ' + (Bridge.st.computer || 'this computer') + '.');")
 
         print("\n==== Help & support: the names are there, with each one's label")
         E("() => { S.view = 'home'; S.coId = null; S.tallyTab = 'computers'; S.tallyMore = {support: true, page: true, pcmap: true}; navHome('tally'); }"); settle(2500)
@@ -295,12 +365,56 @@ def main():
         sup = txt("[data-for-support]")
         ok(H1 in sup and H2 in sup, "Help & support shows the computers' names (%s)" % ("both" if H1 in sup and H2 in sup else sup[:200]))
         mp = txt("[data-pc-map]")
-        ok(bool(re.search(r"Computer \d+ = %s" % H2, mp)) and bool(re.search(r"(This computer|Your Tally computer|Computer \d+) = %s" % H1, mp)) and "zqbeta" in mp,
+        ok(bool(re.search(r"Computer \d+ = %s" % H2, mp)) and bool(re.search(r"(This computer|Your Tally computer|Computer \d+) = %s" % H1, mp)) and "qxbeta" in mp,
            "Help & support maps each label to its computer and logins: %s" % mp[:300])
         shot("help-support-map", "[data-pc-map]")
         leaks("Help & support (outside its fold)")
 
+        print("\n==== Help page: the same map, closed until opened")
+        E("() => { S.view = 'home'; S.tallyMore = {pcmap: true}; navHome('help'); }"); settle(1500)
+        hp = txt("[data-pc-map=help]")
+        ok(H1 in hp and re.search(r"Computer \d+ = " + H2, hp), "the Help page has the map too: %s" % hp[:200])
+        E("() => { S.tallyMore = {}; render(); }"); settle(500)
+        ok(not re.search(NAME_RE, txt("#app"), re.I), "closed: no name on the Help page")
+        leaks("Help page (outside the map)")
+
+        print("\n==== one numbering everywhere, never moving")
+        num = lambda: E("() => window.__devs.filter(d => !d.revoked).map(d => d.info.computer + '|' + d.info.user + '=' + tallyPcLabel(d))")
+        on_tally = num()
+        E("() => { window.__pane0 = TCloud.pane.devices; TCloud.pane.devices = null; PcName.memo.k = null; }")
+        on_client = num()
+        ok(on_client == on_tally, "a client's page (the light's read only) numbers as the Tally page does (%s | %s)" % (on_client, on_tally))
+        E("() => { TCloud.pane.devices = window.__pane0; window.__devs[2].revoked = true; TLight.st.all = window.__devs.slice(); PcName.memo.k = null; }")
+        after = E("() => window.__devs.filter(d => !d.revoked).map(d => d.info.computer + '|' + d.info.user + '=' + tallyPcLabel(d))")
+        ok(after == [x for x in on_tally if not x.startswith(H2)], "a computer removed: the others keep their numbers (%s -> %s)" % (on_tally, after))
+        E("() => { window.__devs[2].revoked = false; TLight.st.all = window.__devs.slice(); PcName.memo.k = null; }")
+
+        print("\n==== the owner's picker: three logins' bridges on one server can be told apart")
+        q = E("""() => { const now = new Date().toISOString(); const d = {id: 'e001', name: 'QXSRV9', revoked: false, created_at: '2026-01-01', last_seen: now, main_bridge: 'ba',
+             info: {computer: 'QXSRV9', user: 'QXSRV9\\\\asha', beat: {at: now, computer: 'QXSRV9', windowsUser: 'QXSRV9\\\\asha'}, bridges: {
+               ba: {at: now, computer: 'QXSRV9', user: 'QXSRV9\\\\asha', version: '2.5.22', mode: 'main', open: ['ZZ CO']},
+               bm: {at: now, computer: 'QXSRV9', user: 'QXSRV9\\\\meena', version: '2.5.21', mode: 'main', open: ['ZZ CO']},
+               br: {at: now, computer: 'QXSRV9', user: 'QXSRV9\\\\ravi', version: '2.5.22', mode: 'main', open: ['ZZ CO']}}}};
+           const keep = [TCloud.pane.devices, TLight.st.devs, TLight.st.all, TCloud.me]; TCloud.pane.devices = [d]; TLight.st.devs = [d]; TLight.st.all = [d]; TCloud.me = () => 'nobody'; PcName.memo.k = null;
+           const out = TCloud.bridgesHeard().map(r => TCloud.bridgeWords(r, 'ZZ CO', true));
+           [TCloud.pane.devices, TLight.st.devs, TLight.st.all, TCloud.me] = keep; PcName.memo.k = null; return out; }""")
+        ok(len(set(x.split(" · heard")[0] for x in q)) == 3 and not any(re.search("asha|meena|ravi|QXSRV9", x) for x in q), "each bridge its own words, no name: %s" % q)
+
+        print("\n==== speed: the recorder's lines with 5,000 held lines, the scrub costs at most 10%")
+        sp = E("""() => { const now = Date.now(), ago = (m) => new Date(now - m * 60000).toISOString(), ds = TCloud.pane.devices;
+          const rows = []; for (let i = 0; i < 5000; i++) rows.push({id: 10000 + i, device_id: ds[i % 3].id, pc: 'qxpc2', state: 'held', received_at: ago(30 + i % 100), vch_date: '2026-11-30', company: 'CO' + (i % 5),
+            held_why: 'Tally did not give this entry on QX-PC1.corp.local when asked again (' + (i % 7) + ')', object_guid: 'g' + i, kind: 'voucher', line_id: 'L' + i});
+          const keep = Rec.act; Rec.act = {rows, at: now};
+          const run = () => { const a = performance.now(); for (let k = 0; k < 3; k++) { Rec.waiting(); Rec.flow(); } return performance.now() - a; };
+          run(); const real = Math.min(run(), run(), run());
+          const s0 = PcName.scrub, l0 = PcName.label, o0 = PcName.ofHost; PcName.scrub = (t) => t == null ? '' : String(t); PcName.label = () => 'Computer 1'; PcName.ofHost = () => 'Computer 1';
+          run(); const bare = Math.min(run(), run(), run());
+          PcName.scrub = s0; PcName.label = l0; PcName.ofHost = o0; Rec.act = keep;
+          return {real: Math.round(real), bare: Math.round(bare)}; }""")
+        ok(sp["real"] <= sp["bare"] * 1.10 + 5, "Rec.waiting + Rec.flow x3: %d ms with the labels and the scrub, %d ms without (<= +10%%)" % (sp["real"], sp["bare"]))
+
         br.close()
+        matrix(p)
     srv.shutdown()
     print("\nleaks: %d" % len(found))
     for w, x in found[:60]: print("  - %s | %s | %s | %s" % (w[:60], x["how"], x["at"][:50], x["text"][:200]))

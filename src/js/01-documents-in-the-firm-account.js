@@ -525,8 +525,10 @@ function plainMessage(s){
 // their own span (data-toast-acts), so a check of the message's words is not changed by them
 function toast(msg, o){
   const t = document.getElementById("toast"); if (!t) return;
-  // next-fix-no-names: never a computer's name or another person's Windows login in a note (src/js/49 pcScrub)
-  let s = msg == null ? "" : pcScrub(String(msg));
+  let s = msg == null ? "" : String(msg);
+  // next-fix-no-names: a failure's raw words (the bridge's, the cloud's, the network's) never name a computer or another
+  // person's login (src/js/49 pcScrub); the app's own notes are made from the labels already and are shown as they are
+  if (toastTone(s) === "stop" || /error|fail|could not|cannot/i.test(s)) s = pcScrub(s);
   // books-speed: the quiet line is the sidebar's (React): drawn with the page's figures as they are (renderTop, memoKeep),
   // not by working out the open client's TDS figures again for each note
   if (o && o.background){ S.quiet = {text: s, at: Date.now()}; try { if (typeof renderTop === "function" && window.FinComReact) renderTop(); else if (typeof render === "function") render(); } catch (e){} return; }

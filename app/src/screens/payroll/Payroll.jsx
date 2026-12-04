@@ -268,7 +268,7 @@ function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated }) {
     {res && res.stuck && res.canAccept && canWrite() && <div className="pr-acts"><button type="button" className="btn small" disabled={!!busy} onClick={() => approve(true)} data-accept-part="">Accept what is in Tally and post the rest</button></div>}
     {!res && past.length > 0 && <Proof res={{ ok: true, proof: past }} />}
     {!res && past.length > 0 && <PostedSay total={rows.length} past={past} now={p.vouchers} label={PS.monLabel(ym)} />}
-    {!done && p.vouchers.length > 0 && (!brOk ? <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {TPost.OLD_BRIDGE}{br.version ? " (" + (br.where || "the posting computer") + " has " + br.version + ")" : ""}.{" "}
+    {!done && p.vouchers.length > 0 && (!brOk ? <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {TPost.OLD_BRIDGE}{br.version ? " (" + (TPost.whereSay(br) || "the posting computer") + " has " + br.version + ")" : ""}.{" "}
         {setup ? <a className="btn small primary" href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>
       : !cloud ? <p className="pr-line note" data-no-cloud="">Sign in to the firm account to approve.</p>
       : ent === undefined ? <p className="pr-line note">Reading…</p>

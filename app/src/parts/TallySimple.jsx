@@ -738,6 +738,11 @@ function inTally(r, p, seen) {   // eslint-disable-line no-unused-vars
   if (isLinked(r)) { const t = r.cid ? tellRow(r.cid, r.company) : null; return !(t && t.away) && r.o.w === YES ? "open" : "away"; }
   return p.kind === "open" || p.kind === "company" ? "open" : "";
 }
+// a view kept before next-fix-no-names holds the computer's name: the computer key of that name (its id), as the filter
+// keeps it now
+const fpcId = (y) => { let ds = []; try { ds = tallyDevs(); } catch (e) { ds = []; } if (ds.some((d) => d.id === y)) return y;
+  const k = String(y).trim().toLowerCase(), d = ds.find((x) => { const i = x.info || {}; return [i.computer, (i.beat || {}).computer, String(x.name || "").split(" · ")[0]].some((n) => String(n || "").trim().toLowerCase() === k); });
+  return d ? d.id : y; };
 // the Tally computer filter (next-fix-no-names): a computer key by its id, shown by its label ("Computer 2", "This computer"),
 // never its name or a Windows login
 const pcWordOf = (id, devs) => { const d = devs.get(id); if (!d) return ""; const w = typeof tallyPcLabel === "function" ? tallyPcLabel(d) : "the Tally computer"; return w.charAt(0).toUpperCase() + w.slice(1); };
@@ -792,7 +797,7 @@ const VKEY = () => (firmId() ? "fincom:tally-views:" + firmId() : "");
 const cleanView = (x) => { if (!x || typeof x.name !== "string" || !x.name.trim() || !x.f || typeof x.f !== "object") return null;
   const f = x.f, ks = (o) => o.map((y) => y[0]), only = (v, o) => arr(v).filter((y) => ks(o).includes(y));
   return { name: x.name.trim().slice(0, 40), f: { chip: ks(CHIPS).includes(f.chip) ? f.chip : "all", fma: only(f.fma, G_MA), fen: only(f.fen, G_EN), flast: ks(G_LAST).includes(f.flast) ? f.flast : "any",
-    fopen: ks(G_OPEN).includes(f.fopen) ? f.fopen : "any", fpc: arr(f.fpc).filter((y) => typeof y === "string" && y), sort: ks(SORTS).includes(f.sort) ? f.sort : "need", dir: f.dir === -1 ? -1 : 1 } }; };
+    fopen: ks(G_OPEN).includes(f.fopen) ? f.fopen : "any", fpc: arr(f.fpc).filter((y) => typeof y === "string" && y).map(fpcId), sort: ks(SORTS).includes(f.sort) ? f.sort : "need", dir: f.dir === -1 ? -1 : 1 } }; };
 function savedViews() {
   const ui = UI(), k = VKEY();
   if (ui.vk !== k) { ui.vk = k; ui.views = [];

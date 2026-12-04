@@ -445,7 +445,7 @@ const Rec = {
   },
   // a computer in words: its label ("Computer 2", "this computer"), never its name (next-fix-no-names); a line's own pc
   // (the cloud's) said with the label too
-  pcOf(dev, pc){ return dev ? tallyPcLabel(dev) : pc ? pcScrub(pc) : "the Tally computer"; },
+  pcOf(dev, pc){ return dev ? tallyPcLabel(dev) : pc ? PcName.ofHost(pc) : "the Tally computer"; },
   // (bridge 2.3.1, the owner's last change: nothing is switched off by the 2-second rule any more; the per-company
   // "switched off" lines and their "Changes come from" advice are gone. A request not answered in time is said on the
   // computer's line, TCloud.readState)

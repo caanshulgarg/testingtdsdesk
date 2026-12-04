@@ -29,9 +29,10 @@ const G = {
   get Bridge() { return typeof Bridge === "object" ? Bridge : undefined; }, get TCloud() { return typeof TCloud === "object" ? TCloud : undefined; },
   get Cloud() { return typeof Cloud === "object" ? Cloud : undefined; }, get Payroll() { return typeof Payroll === "object" ? Payroll : undefined; },
   get tallyVia() { return typeof tallyVia === "function" ? tallyVia : undefined; }, fetch: (...a) => fetch(...a),
-  get tallyPcLabel() { return typeof tallyPcLabel === "function" ? tallyPcLabel : undefined; }, get pcScrub() { return typeof pcScrub === "function" ? pcScrub : undefined; },
+  get PcName() { return typeof PcName === "object" ? PcName : undefined; },
 };
 const P = (x) => Math.round((Number(x) || 0) * 100);
+const cap1 = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);
 const vkey = (v) => String(v || "").split(".").map((x) => String(parseInt(x, 10) || 0).padStart(3, "0")).join(".");
 export const bridgeOk = (v) => !!String(v || "").trim() && vkey(v) >= vkey(NEED);
 const errWords = (x) => String((x && x.message) || x || "").replace(/^.*?ERROR:\s*/, "");
@@ -45,12 +46,21 @@ export const dedupeOf = (ym) => "payroll:" + ym;
 // through the cloud's queue when the client's books are in FinCom's cloud (TCloud.has), also with a bridge on this
 // computer, so the bridge asked is the one the queue hands it to (TCloud.postThrough); straight to the bridge here only
 // when the cloud is not there for this client
+// next-fix-no-names: where a part went, as a page says it: the bridge's computer by its label ("Computer 2", "this
+// computer"), found by the bridge's id kept with it; else the name kept ("PC · login", from before) said by its label too.
+// What is kept (where) stays as it always was
+export function whereSay(x, g = G) {
+  const w = String((x && x.where) || ""), id = String((x && (x.via || x.id)) || "").replace(/^bridge:/, ""), N = g.PcName;
+  if (!N) return w;
+  try { const r = id && g.TCloud && g.TCloud.bridgesHeard ? g.TCloud.bridgesHeard().find((b) => b.id === id) : null; if (r && r.device) return N.label(r.device.id); } catch (e) { /* not read yet */ }
+  return !w || w === "this computer" ? w : N.ofHost(w.split(" · ")[0]);
+}
 export function postingBridge(co, g = G) {
   try {
     const T = g.TCloud, viaCloud = !!(co && T && typeof T.has === "function" && (typeof T.on !== "function" || T.on()) && T.has(co.id));
     if (viaCloud && typeof T.postThrough === "function") {
       const t = T.postThrough(co);
-      return t ? { version: String(t.version || ""), where: t.device && g.tallyPcLabel ? g.tallyPcLabel(t.device) : "the Tally computer", id: t.id ? "bridge:" + String(t.id) : "", cloud: true } : { version: "", where: "", id: "", cloud: true };
+      return t ? { version: String(t.version || ""), where: [t.computer, t.user].filter(Boolean).join(" · "), id: t.id ? "bridge:" + String(t.id) : "", cloud: true } : { version: "", where: "", id: "", cloud: true };
     }
     // (sixth review) one key for the computer on both paths: the bridge's own id (go-<install id>, as the cloud hears it)
     const st = (g.Bridge && g.Bridge.st) || {}, c = g.Bridge && typeof g.Bridge.cfg === "function" ? g.Bridge.cfg() || {} : {}, bid = String(st.bridgeId || c.bridgeId || "");
@@ -209,7 +219,7 @@ async function postOne(co, company, e, v, A, g, progress, before) {
   // name (no id on record, or none now) waits; another computer only once its day was read from Tally after the send and
   // the id was not there (dayGone)
   if (prevSent && !(prevSent.answered === "gone" && prevSent.dayGone) && (!prevSent.via || !via.id || prevSent.via !== via.id))
-    return stop("Part " + v.part + " was sent through " + ((prevSent.where && (G.pcScrub ? G.pcScrub(prevSent.where) : prevSent.where)) || "another computer") + " and its answer never came; it goes again only through that computer. Open FinCom Bridge there, or wait for Tally’s copy of the books to show it.");
+    return stop("Part " + v.part + " was sent through " + (whereSay(prevSent, g) || "another computer") + " and its answer never came; it goes again only through that computer. Open FinCom Bridge there, or wait for Tally’s copy of the books to show it.");
   // (sixth to eighth reviews) a part proven not in Tally is never sent under its id again: Approve retires it and posts
   // its people under fresh part numbers (above), so nothing here needs releasing
   const d = draftOf(co, e, v, A, at);
@@ -238,7 +248,7 @@ async function postOne(co, company, e, v, A, g, progress, before) {
   if (!r.ok && r.state === "sent" && r.onWay !== undefined && x && x.alreadySent === true && !(prevSent && prevSent.xml === xml)) r = { ok: false, state: "failed", msg: "", existed: false, otherSend: true };
   else if (r.ok && r.unconfirmed && !(prevSent && prevSent.xml === xml)) r = { ok: false, state: "failed", msg: "", otherSend: true };
   if (r.otherSend) {
-    r = { ok: false, state: "failed", msg: (via.where ? via.where.charAt(0).toUpperCase() + via.where.slice(1) : "The posting computer") + " sent part " + v.part + " before with other contents than the part built now (its own record says so). Check that part in Tally (Day Book) before anything more is posted: FinCom sends nothing that could pay someone twice.", said: String((x && x.message) || "").slice(0, 300) };
+    r = { ok: false, state: "failed", msg: (via.where ? cap1(whereSay(via, g)) : "The posting computer") + " sent part " + v.part + " before with other contents than the part built now (its own record says so). Check that part in Tally (Day Book) before anything more is posted: FinCom sends nothing that could pay someone twice.", said: String((x && x.message) || "").slice(0, 300) };
     d.sent = { xml: prevSent ? prevSent.xml : null, at: prevSent ? prevSent.at : at(), via: via.id, where: via.where, unknown: true };
   } else if (r.ok && r.existed && !(prevSent && prevSent.xml === xml)) {
     r = { ok: false, state: "failed", msg: "Tally already has part " + v.part + " under FinCom’s id from an earlier send FinCom has no record of. Check that part in Tally (Day Book) before anything more is posted: FinCom sends nothing that could pay someone twice.", said: String((x && (x.message || x.word)) || "").slice(0, 300) };

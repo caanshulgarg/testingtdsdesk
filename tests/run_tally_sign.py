@@ -2,7 +2,7 @@
 (11-Oct-2026) the top bar says THIS computer only (tallyHere, run_tally_sign_stable.py); tallySign's words are the Tally
 panel's "The firm's Tally computers" and the hover's second line, "connected" now "ready", "through" now "on <computer>":
   - round 3 (05-Oct-2026, part 2): the sign says WHICH computer: "Tally connected on this computer" only when the bridge
-    here answers (127.0.0.1), "Tally connected through Office computer (NWS144)" (tally_devices' name, the beat's Windows
+    here answers (127.0.0.1), "Tally connected through Computer 1" (next-fix-no-names: its label; it was the tally_devices name and the beat's Windows
     name), "through 2 computers" (names on a click), "Tally not connected. Last seen on <computer> at <time IST>",
     "Tally is open on <computer> with a different company"; on a phone the dot and the computer's name, never
     "connected" alone;
@@ -121,7 +121,7 @@ with sync_playwright() as p:
     # none: last seen, the reason and the fix on a click
     s = pg.evaluate(two, [cid, [dict(d("d1", "Office computer", "NWS144", at=iso(900)), last_seen=iso(900))], None]); pg.wait_for_timeout(300)
     st, txt, title = top()
-    ok(re.match(r"Tally not connected\. Last seen on Computer 1 at \d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$", txt), "none: “Tally not connected. Last seen on Office computer (NWS144) at <time IST>” (%s)" % txt)
+    ok(re.match(r"Tally not connected\. Last seen on Computer 1 at \d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$", txt), "none: “Tally not connected. Last seen on Computer 1 at <time IST>” (%s)" % txt)
     pg.evaluate("() => { if (!S.tallyPanel) doAct('tallyPanel'); }"); pg.wait_for_timeout(300)
     # next-tally-own-status (the owner, 13-Nov-2026): the panel no longer lists the firm's Tally computers (each with its
     # company and last contact): a person sees only their own Tally there
@@ -130,7 +130,7 @@ with sync_playwright() as p:
     # another company open
     s = pg.evaluate(two, [cid, [d("d1", "Office computer", "NWS144", open=["MASTERCAD SOLUTIONS"])], None]); pg.wait_for_timeout(300)
     st, txt, title = top()
-    ok(txt == "Tally is open on Computer 1 with a different company" and st == "off", "a different company: “Tally is open on Office computer (NWS144) with a different company” (%s)" % txt)
+    ok(txt == "Tally is open on Computer 1 with a different company" and st == "off", "a different company: “Tally is open on Computer 1 with a different company” (%s)" % txt)
     # a phone: the firm's sign in short (the top bar itself says this computer only: run_tally_sign_stable.py)
     s = pg.evaluate(two, [cid, [d("d1", "Office computer", "NWS144")], None]); pg.wait_for_timeout(200)
     ok(short() == "Computer 1" and s["on"] is True, "short, connected: “Computer 1” (%s)" % short())

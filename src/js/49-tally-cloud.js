@@ -842,11 +842,13 @@ const TCloud = {
   // ---------- FinCom Bridge 2.3.0: one bridge for each Windows user on a shared server (migration 54)
   // the owner's "Changes only" for a bridge (tally_bridge_prefs): true / false, null when nothing is set
   isChangesOnly(devId, id){ const x = (this.pane.prefs || []).find(q => q.device_id === devId && q.bridge_id === id); return x ? x.changes_only === true : null; },
-  // a bridge in words: "Computer 2 · another login · <company>" (the company given, else those open there); never the
-  // computer's name, a Windows login or a data folder (it can hold the login): next-fix-no-names
-  bridgeWords(r, company){
+  // a bridge in words: "Computer 2 · Windows login 3 · <company>" (the company given, else those open there; this person's own
+  // login "your login"); more: with when it was last heard and its version, so an owner choosing between the bridges of one
+  // server can tell them apart. Never the computer's name, a Windows login or a data folder: next-fix-no-names
+  bridgeWords(r, company, more){
     if (!r) return "";
-    return [pcCap(tallyPcLabel(r.device)), r.user ? (this.isOwn(r) ? "your Windows login" : "another login") : "", company || (r.open || []).join(", ")].filter(Boolean).join(" \u00b7 ");
+    const lg = r.user ? (this.isOwn(r) ? "your login" : PcName.login(r.computer, r.user)) : "";
+    return [pcCap(tallyPcLabel(r.device)), lg, company || (r.open || []).join(", "), more && r.at ? "heard " + tallyHm(r.at) : "", more && r.version ? "Bridge " + r.version : ""].filter(Boolean).join(" \u00b7 ");
   },
   // the signed-in member
   me(){ return typeof Cloud === "object" && Cloud.sess ? ((Cloud.sess() || {}).user_id || "") : ""; },
@@ -1130,7 +1132,7 @@ const TCloud = {
   // heard: "Last heard today 14:05", so the person can tell which computer it is (next-fix-basics-1: computers are named
   // "Computer 2", never by their names: app/src/lib/pcLabels.js)
   async revoke(id, name, heard){
-    const r = await askConfirm({title: "Remove " + name + "?", ok: "Remove it", danger: true, body: (heard ? "<p data-revoke-heard>" + esc(heard) + ".</p>" : "") + "<p>That computer will not be able to send anything to the cloud any more. What it sent stays. To send again, connect it again.</p>"});
+    const r = await askConfirm({title: "Remove " + name + "?", ok: "Remove it", danger: true, body: (heard ? "<p data-revoke-heard>" + esc(heard) + ".</p>" : "") + "<p>That computer will not be able to send anything to the cloud any more. What it sent stays. To send again, connect it again.</p><p>" + PC_MAP_LINK + "</p>"});
     if (!r || !r.ok) return;
     try { await this.rpc("tally_device_revoke", {p_id: id}); toast(String(name).charAt(0).toUpperCase() + String(name).slice(1) + " removed."); } catch (e){ toast("Could not remove it: " + ((e && e.message) || e)); }
     await this.refreshPane();
@@ -1739,12 +1741,14 @@ const TLight = {
     const slow = !this.st.loaded || !this.st.at || Date.now() - (this.st.slowAt || 0) >= SLOW_MS;
     // round 4, item 25: the stops from FinCom still standing, with who and when (null when they cannot be read: before
     // migration-35; then the computer's info.readStop alone says it)
-    return this.st.p = Promise.all([slow ? TCloud.restAll("tally_companies?select=company,client_id,device_id,gstin,last_seen,linked_at,linked_by&order=company.asc") : this.st.cos, Cloud.api("tally_devices?select=id,name,last_seen,info,revoked"),
+    return this.st.p = Promise.all([slow ? TCloud.restAll("tally_companies?select=company,client_id,device_id,gstin,last_seen,linked_at,linked_by&order=company.asc") : this.st.cos, Cloud.api("tally_devices?select=id,name,created_at,last_seen,info,revoked"),
         slow ? Cloud.api("tally_read_stops?select=id,device_id,action,reason,stopped_at,stopped_by&action=eq.stop&cleared_at=is.null&order=id.desc").then(r => [].concat(r || []), () => null) : this.st.stops])
       .then(([cos, devs, stops]) => {
         if (slow) this.st.slowAt = Date.now();
         TCloud.paneDevs(devs);
-        this.st.devs = (devs || []).filter(d => !d.revoked); this.st.cos = cos || []; this.st.stops = stops; this.st.loaded = true;
+        // (next-fix-no-names: every key, removed ones too, for the one numbering and the names a page never shows; created_at
+        // for the numbering on every page alike)
+        this.st.all = devs || []; this.st.devs = this.st.all.filter(d => !d.revoked); this.st.cos = cos || []; this.st.stops = stops; this.st.loaded = true;
         TallyClock.see(this.st.devs, Date.now());
         this.st.by = this.work((cos || []).filter(c => c.client_id), devs || [], Date.now());
         linkByGstin(this.st.cos);
@@ -2263,7 +2267,7 @@ function tallyStatus(co){
   // books, so a book with one is never "in sync": "N received, not yet entered in the books", with the reasons
   const held = typeof AlertHub === "object" && AlertHub.heldFor ? AlertHub.heldFor(co ? [co.id] : cos.map(c => c.id)) : [];
   if (held.length) return out({state: "held", level: "warn", label: AlertHub.heldSay(held.map(l => ({held_why: ""})), true),
-    say: held.length === 1 ? "1 entry " + AlertHub.heldSay(held) + "." : held.length + " entries received from Tally are not yet entered in the books" + (co ? "" : " (all clients)") + ": " + [...new Set(held.map(l => l.held_why || "no reason given"))].slice(0, 3).join("; ") + ". See Tally \u2192 Sync activity."});
+    say: held.length === 1 ? "1 entry " + AlertHub.heldSay(held) + "." : held.length + " entries received from Tally are not yet entered in the books" + (co ? "" : " (all clients)") + ": " + [...new Set(held.map(l => pcScrub(l.held_why) || "no reason given"))].slice(0, 3).join("; ") + ". See Tally \u2192 Sync activity."});
   if (tally === "busy") return out({state: "busy", level: "warn", label: "Connected \u2013 Tally busy", say: "The bridge is connected. Tally is open but answering slowly" + (busySince ? " since " + fmtDateTime(Date.parse(busySince)) : "") + " (a long report, or a message box in Tally); the bridge asks again by itself and nothing is lost."});
   // (the client's computer's own words, TLight.by, only when it is this person's own bridge's: M1)
   const tl = co && mine ? tallyLine(co) : null, light = tl && !tl.far && typeof TLight === "object" ? TLight.st.by[co.id] : null, end = "othing waits to be sent." + (light ? " " + light.say : "");
@@ -2286,13 +2290,98 @@ function tallyIst(t){
   const ms = typeof t === "number" ? t : Date.parse(String(t || ""));
   return ms ? fmtDateTime(ms) : "";
 }
-// a computer as a page says it (next-fix-no-names, the owner: no computer's name and no other person's Windows login on any
-// page, toast or popup but Help & support): "this computer", "your Tally computer", "Computer 2" (app/src/lib/pcLabels.js,
-// FCPcs: one numbering, by when each computer key was made); "the Tally computer" until that file is in
-function tallyPcLabel(d){ const P = pcLabels(); return P && d && d.id ? P.pcSay(d.id) : "the Tally computer"; }
-// any words to be shown with the firm's computers' names and logins said as their labels (the cloud's words, a toast)
-function pcScrub(t){ const P = pcLabels(); return P ? P.scrubAll(t) : t == null ? "" : String(t); }
-function pcLabels(){ if (!globalThis.FCPcs && window.loadPcs && !pcLabels.p) pcLabels.p = loadPcs().then(() => soonRender(), () => { pcLabels.p = 0; }); return globalThis.FCPcs; }
+// next-fix-no-names (the owner: no computer's name and no other person's Windows login on any page, toast or box but Help
+// & support). Here, so every page has it from its first line (nothing can flash a name before a file comes):
+//   the labels   "this computer" (the bridge found here), "your Tally computer" (this person's own, known otherwise),
+//                "Computer N": ONE numbering, every computer key the firm ever made (removed ones too) by when it was made
+//                (created_at, then id), so a number never moves; a login of a computer is "Windows login N" (its logins
+//                in the order of their names), this person's own "your login"
+//   the scrub    only the cloud's and the bridge's own sentences (a held line's why, Tally tell's words, an alert's words,
+//                a raw error) where they are shown, and in them only: a full login ("PC7\ravi", "ravi@corp.local"); a
+//                login inside "\Users\<login>\"; a computer's name as a whole word of 4 letters or more that is no client,
+//                ledger, Tally company or member of the firm ("on <name>" only, for a shorter or such name). Never the
+//                app's own sentences (built from the labels), never a person's, client's or ledger's name, an email, a URL
+const PcName = {
+  memo: {k: null},
+  all(){ const m = new Map(); [TCloud.pane && TCloud.pane.devices, TLight.st.all, TLight.st.devs].forEach(l => (l || []).forEach(d => { if (d && d.id && (!m.has(d.id) || (!m.get(d.id).created_at && d.created_at))) m.set(d.id, d); })); return [...m.values()]; },
+  // what the labels and the scrub need, worked out again only when the computers, this browser's bridge or the second changes
+  get(){
+    const m = this.memo, B = typeof Bridge === "object" && Bridge.st || {}, sec = Date.now() / 2000 | 0, q = m.k;
+    // (the fast way, many times a drawing: the same lists, the same bridge, the same two seconds)
+    if (q && q[7] === sec && q[0] === (TCloud.pane && TCloud.pane.devices) && q[1] === TLight.st.all && q[2] === TLight.st.devs && q[3] === B.computer && q[4] === B.user && q[5] === S.companies && q[6] === S.books) return m;
+    const P = globalThis.FCPcs, N = 7;
+    const k = [TCloud.pane && TCloud.pane.devices, TLight.st.all, TLight.st.devs, B.computer, B.user, S.companies, S.books, sec];
+    let here = "", own = "", me = "";
+    try { here = P ? P.hereDev() : ((TCloud.localRow() || {}).device || {}).id || ""; } catch (e){}
+    try { const o = typeof FCOwn == "object" ? FCOwn.bridge() : null; own = (P ? P.ownDev() : o && o.dev && o.dev.id) || ""; me = (o && o.user) || B.user || ""; } catch (e){ me = B.user || ""; }
+    const sig = here + "|" + own + "|" + me;
+    if (m.k && m.sig === sig && k.slice(0, N).every((x, i) => x === m.k[i])) { m.k = k; return m; }
+    const all = this.all().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)));
+    const nums = new Map(all.map((d, i) => [d.id, i + 1])), lc = x => String(x || "").trim().toLowerCase(), short = u => String(u || "").split("\\").pop().split("@")[0].trim();
+    const word = id => id && id === here ? "this computer" : id && id === own ? "your Tally computer" : nums.has(id) ? "Computer " + nums.get(id) : "a computer";
+    const rank = id => id === here ? 0 : id === own ? 1 : 2 + (nums.get(id) || 1e6);
+    const hosts = new Map(), exact = new Map(), fulls = new Map(), logins = new Map(), byHost = new Map();
+    all.forEach(d => {
+      const i = d.info || {}, bt = i.beat || {}, br = Object.values(i.bridges || {}), parts = String(d.name || "").split(" · ");
+      const hs = [i.computer, bt.computer].concat(br.map(b => b && b.computer), parts.length > 1 || !/\s/.test(parts[0]) ? [parts[0]] : []);
+      const us = [i.user, bt.windowsUser].concat(br.map(b => b && (b.user || b.windowsUser)), parts.slice(1));
+      const put = (map, key, v) => { const h = map.get(key); if (!h || rank(v) < rank(h)) map.set(key, v); };
+      hs.forEach(h => { h = String(h || "").trim(); if (!h || /[\s\\@]/.test(h)) return; put(hosts, lc(h), d.id); put(exact, h, d.id); if (h.includes(".")) { put(hosts, lc(h.split(".")[0]), d.id); put(exact, h.split(".")[0], d.id); }
+        const hk = lc(h.split(".")[0]); if (!byHost.has(hk)) byHost.set(hk, new Set()); us.forEach(u => { if (short(u)) byHost.get(hk).add(lc(short(u))); }); });
+      us.forEach(u => { u = String(u || "").trim(); if (!u) return; if (/[\\@]/.test(u)) fulls.set(lc(u), short(u)); if (short(u).length > 1) logins.set(lc(short(u)), 1); });
+    });
+    // a computer's name that is also a client, a Tally company, a ledger or a member of the firm: only "on <name>"
+    const known = new Set(); try { Object.values(S.companies || {}).forEach(c => { known.add(lc(c.name)); known.add(lc(c.tallyName)); });
+      (TLight.st.cos || []).forEach(c => known.add(lc(c.company))); ((Cloud.st || {}).members || []).forEach(x => { known.add(lc(x.name)); known.add(lc(short(x.email))); });
+      ((S.books || {}).ledgers || []).forEach(l => known.add(lc(l && (l.name || l)))); } catch (e){}
+    const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), alt = xs => xs.sort((a, b) => b.length - a.length).map(esc).join("|");
+    // (a machine's name, with a digit, a hyphen or a dot, of 4 letters or more and no word of a known name: "NWS144", as
+    // written, in capitals or in small letters, whole, never after "the" / "a" ("the PC10 invoice") nor before a capitalised
+    // word ("NWS144 Traders"); any other
+    // name, "OFFICE", "Sharma", "PC", only in the cloud's "on <name>." / "on <name> for …")
+    const inKnown = h => known.has(lc(h)) || [...known].some(n => n && (" " + n + " ").includes(" " + lc(h) + " "));
+    const forms = new Map(); [...exact.keys()].forEach(h => [h, h.toUpperCase(), h.toLowerCase()].forEach(f => { if (!forms.has(f)) forms.set(f, exact.get(h)); }));
+    const big = [...forms.keys()].filter(h => /[\d.-]/.test(h) && h.length >= 4 && !inKnown(h)), small = [...forms.keys()].filter(h => !big.includes(h));
+    const meS = lc(short(me));
+    Object.assign(m, {k, sig, nums, word, hosts, forms, fulls, byHost, meS, cache: new Map(),
+      rxFull: fulls.size ? new RegExp("(?<![\\w.@\\\\-])(" + alt([...fulls.keys()]) + ")(?![\\w@\\\\-]|\\.\\w)", "gi") : null,
+      rxPath: logins.size ? new RegExp("(\\\\Users\\\\)(" + alt([...logins.keys()]) + ")(?=\\\\|$|[\\s\"'),;])", "gi") : null,
+      rxHost: big.length ? new RegExp("(?<![\\w.@/\\\\-])(?<!\\b(?:[Tt]he|[Aa]n?|[Tt]his|[Tt]hat|[Yy]our|[Oo]ur|[Nn]o) )(" + alt(big) + ")(?![\\w@/\\\\-]|\\.\\w| [A-Z][a-z])", "g") : null,
+      rxOn: small.length ? new RegExp("(\\bon )(" + alt(small) + ")(?=[.,;:!?)]|$| \\(| for | since | is | has )", "g") : null});
+    return m;
+  },
+  label(id){ return this.get().word(id); },
+  // a computer named only by its name (an old record's, a line's): its label, else "a computer"
+  ofHost(h){ const m = this.get(), id = m.hosts.get(String(h || "").trim().toLowerCase()) || m.hosts.get(String(h || "").trim().split(".")[0].toLowerCase()); return id ? m.word(id) : "a computer"; },
+  // a login of a computer: "your login", else "Windows login N" (its computer's logins in the order of their names)
+  login(host, user, noMe){ const m = this.get(), u = String(user || "").split("\\").pop().split("@")[0].trim().toLowerCase(); if (!u) return ""; if (u === m.meS && !noMe) return "your login";
+    const all = [...(m.byHost.get(String(host || "").trim().split(".")[0].toLowerCase()) || [])].sort(), i = all.indexOf(u); return i < 0 ? "another login" : "Windows login " + (i + 1); },
+  scrub(t){
+    if (t == null) return "";
+    t = String(t); if (!t) return t;
+    const m = this.get(), c = m.cache.get(t); if (c !== undefined) return c;
+    let o = t;
+    const cap = (s, at, w) => at === 0 || /[.!?]\s+$/.test(s.slice(0, at)) ? w[0].toUpperCase() + w.slice(1) : w;
+    if (m.rxFull) o = o.replace(m.rxFull, (x, f, at, s) => cap(s, at, m.fulls.get(f.toLowerCase()) && m.fulls.get(f.toLowerCase()).toLowerCase() === m.meS ? "your login" : "another login"));
+    if (m.rxPath) o = o.replace(m.rxPath, "$1…");
+    if (m.rxHost) o = o.replace(m.rxHost, (x, h, at, s) => cap(s, at, m.word(m.forms.get(h))));
+    if (m.rxOn) o = o.replace(m.rxOn, (x, on, h) => on + m.word(m.forms.get(h)));
+    if (m.cache.size > 5000) m.cache.clear();
+    m.cache.set(t, o); return o;
+  }
+};
+// "Which computer is this?": beside a label where it matters (Remove, the post-through picker, the owner's boxes), it opens
+// Help & support's map of labels to names (the Tally page's For support, the map open); a box it is in is closed first
+const PC_MAP_LINK = '<button type="button" class="linkbtn" data-pc-map-open="">Which computer is this?</button>';
+function pcMapOpen(){
+  const no = document.querySelector('#confirmBox [data-cbx="no"]'); if (no && document.getElementById("confirmBox").style.display === "flex") no.click();
+  S.view = "home"; S.coId = null; S.tallyTab = "computers"; S.tallyMore = Object.assign({}, S.tallyMore, {support: true, pcmap: true}); navHome("tally");
+}
+document.addEventListener("click", e => { const b = e.target && e.target.closest && e.target.closest("[data-pc-map-open]"); if (b){ e.preventDefault(); pcMapOpen(); } });
+// a computer as a page says it: "this computer", "your Tally computer", "Computer 2"
+function tallyPcLabel(d){ return d && d.id ? PcName.label(d.id) : "the Tally computer"; }
+// the cloud's or the bridge's own sentence, as a page shows it (PcName.scrub)
+function pcScrub(t){ return PcName.scrub(t); }
 const pcCap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 function tallyWinUser(u){ return String(u || "").split("\\").pop().trim(); }
 // old: the rule before next-tally-link-any-bridge (the poster's own bridge; posting asks it: 98's tallyPostSign)
@@ -2350,14 +2439,14 @@ function tallySignNow(co, old){
     // round 3 (05-Oct-2026): the sign says which computer: this one, the other one, or how many
     // 11-Oct-2026: "ready", and the computer with its Windows user: "Tally ready on NWS144 (anshul)" (the owner: never
     // "via" or "through")
-    if (good.local) return out({on: true, code: "ok", local: true, computer: "this computer", pc: good.pc, company, at: tallyIst(good.at), words: "Tally ready on this computer", short: "This computer", through: [good.computer]});
+    if (good.local) return out({on: true, code: "ok", local: true, computer: "this computer", pc: good.pc, company, at: tallyIst(good.at), words: "Tally ready on this computer", short: "This computer", through: [good.computer], ids: [good.id]});
     if (goods.length > 1) return out({on: true, code: "ok", computer: goods.map(x => x.computer).join(", "), pc: goods.map(x => x.pc).join(", "), company, at: goods.map(x => x.computer + ": " + tallyIst(x.at)).join(", "), words: "Tally ready on " + goods.length + " computers",
-      short: goods.length + " computers", through: goods.map(x => x.computer), many: goods.map(x => ({computer: x.computer, company: co ? x.open.find(same) : x.open.join(", "), at: tallyIst(x.at)}))});
-    return out({on: true, code: "ok", computer: good.computer, pc: good.pc, company, at: tallyIst(good.at), words: "Tally ready on " + good.pc, short: good.pc, through: [good.computer]});
+      short: goods.length + " computers", through: goods.map(x => x.computer), ids: goods.map(x => x.id), many: goods.map(x => ({computer: x.computer, company: co ? x.open.find(same) : x.open.join(", "), at: tallyIst(x.at)}))});
+    return out({on: true, code: "ok", computer: good.computer, pc: good.pc, company, at: tallyIst(good.at), words: "Tally ready on " + good.pc, short: good.pc, through: [good.computer], ids: [good.id]});
   }
   // the computer that matters: the one linked to this client, else the one heard from last
   const pick = (link && link.device_id && pcs.find(x => x.id === link.device_id)) || (localOn ? pcs.find(x => x.local) : here ? ownDev && pcs.find(x => x.id === ownDev) : pcs.slice().sort((a, b) => (b.recent - a.recent) || (b.at - a.at))[0]);
-  const off = (code, reason, fix, x) => out({on: false, code, computer: x ? x.computer : "", pc: x ? x.pc || x.computer : "", at: x && x.at ? tallyIst(x.at) : "", reason, fix,
+  const off = (code, reason, fix, x) => out({on: false, code, ids: x && x.id ? [x.id] : [], computer: x ? x.computer : "", pc: x ? x.pc || x.computer : "", at: x && x.at ? tallyIst(x.at) : "", reason, fix,
     words: code === "othercompany" && x ? "Tally is open on " + x.computer + " with a different company" : "Tally not connected" + (x && x.at ? ". Last seen on " + x.computer + " at " + tallyIst(x.at) : ""),
     short: x ? x.computer : "No Tally"});
   const coName = co ? want : "the client's company";
@@ -2390,7 +2479,7 @@ function tallyNoNet(lst){
 // held for a minute (TallySteady). For the words; posting asks tallySignNow() and the real checks, never this
 function tallySign(co){
   const raw = tallySignNow(co);
-  return TallySteady.step("sign:" + (co ? co.id : ""), raw, raw.on ? "on:" + (raw.through || []).join(",") : "off:" + raw.code + ":" + (raw.computer || ""), !!raw.on);
+  return TallySteady.step("sign:" + (co ? co.id : ""), raw, (raw.on ? "on:" : "off:" + raw.code + ":") + (raw.ids || []).join(","), !!raw.on);
 }
 function localIsPick(x){ return !!(x && (x.local || (typeof Bridge === "object" && Bridge.st && Bridge.st.computer && (norm(Bridge.st.computer) === norm(x.win || "") || norm(Bridge.st.computer) === norm(x.computer))))); }
 // the same, in words for the hover and the panel: "Tally connected · OFFICE-PC · TESTING AAD · last contact …"

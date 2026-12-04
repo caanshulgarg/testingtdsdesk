@@ -119,9 +119,18 @@ const AlertHub = {
     const a = istDay(t || Date.now()), b = istDay(Date.now()), dm = d => { const p = d.split("-"); return p[2] + "-" + MONTHS3[+p[1] - 1]; };
     return !a || a === b ? dm(b) : dm(a) + " to " + dm(b);
   },
+  // a refused bridge's words: the computer and the login that tried (not one of the firm's keys) said as "another computer"
+  // and "another login" (both forms of the login), the rest as any cloud's words
+  triedSay(x){
+    const esc = v => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let w = String(x.words || "");
+    [x.tried_user, String(x.tried_user || "").split("\\").pop()].filter(v => v && v.length > 1).forEach(u => { w = w.replace(new RegExp(esc(u), "gi"), "another login"); });
+    if (x.tried_computer) w = w.replace(new RegExp(esc(x.tried_computer), "gi"), "another computer");
+    return pcScrub(w);
+  },
   pc(id, fallback){
     const d = typeof Rec === "object" && Rec.devOf ? Rec.devOf(id) : null;
-    return d ? tallyPcLabel(d) : fallback ? pcScrub(fallback) : "the Tally computer";
+    return d ? tallyPcLabel(d) : fallback ? PcName.ofHost(fallback) : "the Tally computer";
   },
   // the line's part of a fingerprint (the table at AlertClear, below): the line, and whether a person must act on it
   // ("need": Sync activity's "Needs you", Rec.needKind) or not ("wait": FinCom or the bridge is still at it). The same
@@ -261,7 +270,7 @@ const AlertHub = {
         (tp.bridgeAlerts || []).filter(x => !x.read_at).forEach(x => out.push({key: "bridgeid:" + x.id, fp: AlertClear.fp(["bridgeid:" + x.id]), sev: "bad", cid: "", selfClear: false, at: x.last_at || x.at,
           text: "A FinCom Bridge on " + (x.tried_user ? "another login" : "another computer") + " tried to use bridge " + x.bridge_id + ", which belongs to another computer; FinCom refused it.",
           fix: "Ask that Windows user to install FinCom Bridge again (it makes an id of its own), or release this bridge's identity on the Tally page.",
-          details: pcScrub(x.words || ""), act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
+          details: AlertHub.triedSay(x), act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
       }
       // ---- many ledgers missing from one read of Tally (migration 131, 30-Oct-2026): nothing is marked until the owner
       // or staff answers (Confirm / Keep: app/src/parts/LedgerDrop.jsx). Asked: "bad", no Clear (never hidden quietly);

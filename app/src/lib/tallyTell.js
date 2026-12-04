@@ -57,14 +57,18 @@ export function book(cid, company) {
 // every page says them with the computer's label instead (src/js/49 pcScrub, app/src/lib/pcLabels.js scrubAll), kept a
 // while for the same book and the same computers
 const scrub = (t) => (typeof pcScrub === "function" ? pcScrub(t) : t);
-const deep = (x) => (typeof x === "string" ? scrub(x) : Array.isArray(x) ? x.map(deep) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, k === "words" || k === "say" || k === "why" || typeof y === "object" ? deep(y) : y])) : x);
+// (only the sentences, words / say / why, in the book and its parts; never a list or a name: a company, the days)
+const SENT = new Set(["words", "say", "why"]);
+const deep = (x) => (Array.isArray(x) || !x || typeof x !== "object" ? x
+  : Object.fromEntries(Object.entries(x).map(([k, y]) => [k, SENT.has(k) && typeof y === "string" ? scrub(y) : y && typeof y === "object" && !Array.isArray(y) ? deep(y) : y])));
 const CLEAN = new WeakMap();
 function clean(b) {
   if (!b || typeof b !== "object") return b;
-  const sig = (globalThis.FCPcs ? "1" : "0") + (typeof Bridge === "object" && Bridge.st ? Bridge.st.computer || "" : "") + "|" + ((typeof TLight === "object" && TLight.st.devs) || []).length + "|" + ((typeof TCloud === "object" && TCloud.pane && TCloud.pane.devices) || []).length;
+  // (worked out again when the computers change: src/js/49 PcName's own memo)
+  const sig = typeof PcName === "object" ? PcName.get() : null;
   const h = CLEAN.get(b);
-  if (h && h.sig === sig) return h.out;
-  const out = deep(b); CLEAN.set(b, { sig, out }); return out;
+  if (h && h.sig === sig && sig && h.k === sig.k) return h.out;
+  const out = deep(b); CLEAN.set(b, { sig, k: sig && sig.k, out }); return out;
 }
 export function device(id) { const v = view(); return (v && id && v.computers.find((d) => d && d.device === id)) || null; }
 export const computers = () => { const v = view(); return v ? v.computers.filter(Boolean) : []; };

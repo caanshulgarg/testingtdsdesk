@@ -399,7 +399,7 @@ function tallyPostSign(co){
   // 142 here: a posting goes to whichever bridge serves the company, so Post follows the reading sign
   if (tallyPost142()) return tallySign(co);
   const raw = tallySignNow(co, true);
-  return TallySteady.step("post:" + (co ? co.id : ""), raw, raw.on ? "on:" + (raw.through || []).join(",") : "off:" + raw.code + ":" + (raw.computer || ""), !!raw.on);
+  return TallySteady.step("post:" + (co ? co.id : ""), raw, (raw.on ? "on:" : "off:" + raw.code + ":") + (raw.ids || []).join(","), !!raw.on);
 }
 // the Clients page's Tally column (src/js/49 TLight.work): each company's state from the computer key serving it now
 (function hookServeWork(){

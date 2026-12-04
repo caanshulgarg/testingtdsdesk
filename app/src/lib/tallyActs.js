@@ -1,7 +1,7 @@
 // The Tally page's owner actions (were TCloud's in src/js/49-tally-cloud.js; moved here by next-fast-open, 20-Oct-2026,
 // to keep legacy.js within its 600 KB budget). Only the Tally page (app/src/screens/Tally.jsx) calls them; they are put on
 // TCloud when that page's code loads, and use legacy.js's globals (TCloud, Cloud, TCloudUp, askConfirm, esc, toast, render).
-/* global TCloud, Cloud, TCloudUp, askConfirm, esc, toast, render, num, tallyPcLabel */
+/* global TCloud, Cloud, TCloudUp, askConfirm, esc, toast, render, num, tallyPcLabel, PcName, PC_MAP_LINK */
 // next-fix-no-names: a computer in these boxes and notes is its label ("Computer 2", "this computer"), never its name, and
 // a Windows login not this person's is "another login"
 const pcw = (d) => (typeof tallyPcLabel === "function" ? tallyPcLabel(d) : "the computer");
@@ -11,8 +11,8 @@ const acts = {
   // an owner switches a bridge to changes only (it never takes a posting) or back -> tally_bridge_changes_only
   async changesOnly(r, on){
     if (on){
-      const a = await askConfirm({title: "Changes only for " + this.bridgeWords(r) + "?", ok: "Changes only",
-        body: "<p>This bridge keeps reading Tally\u2019s changes for FinCom but is never given a posting, and the Post screen never offers it. A posting it is running now finishes.</p>"});
+      const a = await askConfirm({title: "Changes only for " + this.bridgeWords(r, "", true) + "?", ok: "Changes only",
+        body: "<p>" + PC_MAP_LINK + "</p><p>This bridge keeps reading Tally\u2019s changes for FinCom but is never given a posting, and the Post screen never offers it. A posting it is running now finishes.</p>"});
       if (!a || !a.ok) return;
     }
     await this.control("tally_bridge_changes_only", {p_device: r.device.id, p_bridge: r.id, p_on: !!on},
@@ -20,8 +20,8 @@ const acts = {
   },
   // Fix 2b: an owner releases a bridge's identity: the next computer that reports the id gets it (kept with who, when, why)
   async releaseIdentity(r){
-    const a = await askConfirm({title: "Release the identity of " + this.bridgeWords(r) + "?", ok: "Release it",
-      body: "<p>FinCom keeps bridge " + esc(r.id) + " tied to the computer key that reported it first. Released, the next computer that reports this id gets it. Who released it, when and why are kept.</p>" +
+    const a = await askConfirm({title: "Release the identity of " + this.bridgeWords(r, "", true) + "?", ok: "Release it",
+      body: "<p>" + PC_MAP_LINK + "</p><p>FinCom keeps bridge " + esc(r.id) + " tied to the computer key that reported it first. Released, the next computer that reports this id gets it. Who released it, when and why are kept.</p>" +
         '<div class="bk-form one"><label><span>Why (kept with the release)</span><input id="releaseWhy" maxlength="300" placeholder="e.g. the computer was set up again"></label></div>',
       read: () => ({why: ((document.getElementById("releaseWhy") || {}).value || "").trim()}), validate: d => d && d.why ? "" : "Say why the identity is released."});
     if (!a || !a.ok) return;
@@ -131,8 +131,8 @@ const acts = {
   async makeMain(r){
     const others = this.bridgesHeard().filter(x => x.device.id === r.device.id && x.id !== r.id);
     const ok = await askConfirm({title: "Make this the main bridge?", ok: "Make it the main bridge",
-      body: "<p><b>FinCom Bridge " + esc(r.version) + "</b> on <b>" + esc(pcw(r.device)) + "</b>" + (r.user ? (this.isOwn(r) ? " (your Windows login)" : " (another login)") : "") + " will read Tally <b>and post</b> to it.</p>" +
-        (others.length ? "<p>" + others.map(x => "Bridge " + esc(x.version || "?") + (x.user ? (this.isOwn(x) ? " of your Windows login" : " of another login") : "")).join(", ") + " on that computer stops posting at once: FinCom gives postings to the main bridge only. " +
+      body: "<p><b>FinCom Bridge " + esc(r.version) + "</b> on <b>" + esc(pcw(r.device)) + "</b>" + (r.user ? " (" + esc(this.isOwn(r) ? "your login" : PcName.login(r.computer, r.user)) + ")" : "") + " will read Tally <b>and post</b> to it. " + PC_MAP_LINK + "</p>" +
+        (others.length ? "<p>" + others.map(x => "Bridge " + esc(x.version || "?") + (x.user ? " of " + esc(this.isOwn(x) ? "your login" : PcName.login(x.computer, x.user)) : "")).join(", ") + " on that computer stops posting at once: FinCom gives postings to the main bridge only. " +
           "Within a minute the new bridge also stops any older bridge for its Windows user and takes over its pairing, settings and copy of the books.</p>" : "") +
         "<p>Only one bridge may ever post to Tally.</p>"});
     if (!ok) return;
