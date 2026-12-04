@@ -15,9 +15,16 @@ const i0 = s.indexOf('<script id="app-main">') + '<script id="app-main">'.length
 const decl = []; { const re = /\n(?:async function|function|const|let|var|class) ([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(JS))) decl.push({name: m[1], at: m.index}); }
 const NAMES = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "MONTHS", "toDateObj", "fmtDate", "INR", "toIsoDate", "cellText", "bankAmount", "bankDate",
   "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "rowsFromCells", "MONEY_TOKEN", "DATE_TOKEN", "splitPiece", "joinWrappedDateItems", "mergeWrapped", "TIME_TOKEN", "fixOcrNumber",
-  "parseByLines", "sheetAsPages", "checkBalances", "stmtRefigure", "stmtMissing", "stmtMissingWords", "bankReconcile", "bankFixApply", "bankInTally", "bankAside", "bankUnlink"];
-const ctx = {console, Intl, Math, JSON, Date, Set, Map, WeakMap, Array, Object, String, Number, RegExp, Promise, Error, isFinite, parseFloat, setTimeout, clearTimeout, Float64Array,
-  window: {addEventListener(){}}, globalThis: null, toast(){}, render(){}};
+  "parseByLines", "sheetAsPages", "checkBalances", "stmtRefigure", "stmtMissing", "stmtMissingWords", "bankReconcile", "bankFixApply", "bankInTally", "bankAside", "bankUnlink",
+  // the app's entry for a statement file (readStatement): the headings reader of a text PDF, the line reader, the choice
+  "readStatement", "parsePdfStatement", "pdfTextPages", "isPdf", "isImage", "headerBand", "BANK_HDR", "classifyHeader", "assignColumn", "overlapOf", "NUMERIC_COLS", "joinCell", "joinDateYear",
+  "joinWrappedDates", "scoreParse", "turnedOf", "readsBetter"];
+// a text PDF made of the drawn pages (pdf.js's text items: str, transform [h, 0, 0, h, x, y], width); OCR and Claude off
+let PDF = null;
+const ctx = {console, Intl, Math, JSON, Date, Set, Map, WeakMap, Array, Object, String, Number, RegExp, Promise, Error, isFinite, parseFloat, setTimeout, clearTimeout, Float64Array, Uint8Array, ArrayBuffer,
+  window: {addEventListener(){}, pdfjsLib: {}}, globalThis: null, toast(){}, render(){}, ensurePdfJs: async () => {}, googleAvailable: () => false, claudeReady: () => false, bankErr: e => String(e && e.code || e),
+  parseScannedStatement: async () => { throw {code: "ocr_off"}; },
+  openPdfDoc: async () => ({numPages: PDF.length, getPage: async n => ({getTextContent: async () => ({items: PDF[n - 1].items.map(it => ({str: it.s, transform: [it.h || 8, 0, 0, it.h || 8, it.x, it.y], width: it.w}))})})})};
 ctx.globalThis = ctx; vm.createContext(ctx);
 const missing = [], parts = NAMES.map(n => { const k = decl.findIndex(d => d.name === n); if (k < 0){ missing.push(n); return ""; } return JS.slice(decl[k].at, k + 1 < decl.length ? decl[k + 1].at : JS.length); });
 vm.runInContext(parts.join("\n") + "\n;globalThis.__x = {" + NAMES.filter(n => !missing.includes(n)).join(",") + "};", ctx);
@@ -30,7 +37,7 @@ const tryIt = f => { try { return f(); } catch (e){ return {error: String(e && e
 
 /* ---------- made-up layouts ---------- */
 function inr(v){ const neg = v < 0; let [w, d] = Math.abs(v).toFixed(2).split("."); if (w.length > 3){ const t = w.slice(-3); let h = w.slice(0, -3); const p = []; while (h.length > 2){ p.unshift(h.slice(-2)); h = h.slice(0, -2); } if (h) p.unshift(h); w = p.join(",") + "," + t; } return (neg ? "-" : "") + w + "." + d; }
-const CW = 4.6;
+const CW = 4.6, MONEY_RE = /^[\d,]+\.\d{2}$/;
 // JIT: when set, a right-aligned figure's right edge moves a little each line (a statement whose columns are not one fixed x)
 let JIT = null;
 const T = (str, x, y, right) => { const w = String(str).length * CW, j = right && JIT ? (JIT() - 0.5) * 6 : 0; return {s: String(str), x: right ? x - w + j : x, y, w, h: 8}; };
@@ -54,6 +61,12 @@ function render(lines, opt){
   for (let p = 0; p < nPages; p++){
     const items = []; let y = 800;
     if (!p || o.repeatTop) (o.meta || []).forEach(m => { items.push(T(m, 30, y)); y -= 12; });
+    // the column headings (the headings reader's way in), on every page
+    if (o.head){
+      const H = o.style === "wdb" ? [["Date", 30], ["Narration", 100], ["Withdrawal", 400, 1], ["Deposit", 480, 1], ["Balance", 570, 1]] : o.style === "vd" ? [["Txn Date", 30], ["Value Date", 90], ["Particulars", 150], ["Withdrawals", 420, 1], ["Deposits", 495, 1], ["Balance", 570, 1]]
+        : o.style === "amt" ? [["Date", 30], ["Description", 100], ["Amount", 440, 1]].concat(o.suffix ? [] : [["Dr/Cr", 455]], [["Balance", 570, 1]]) : [["Date", 30], ["Remarks", 100], ["Ref No", 330], ["Amount", 470, 1], ["Balance", 570, 1]];
+      y -= 4; H.forEach(([t, x, r]) => items.push(T(t, x, y, !!r))); y -= 14;
+    }
     if (p && o.bf){ const l = L[p * o.perPage - 1]; items.push(T(o.dateFmt(l.date), 30, y)); items.push(T("BALANCE B/F", 100, y)); items.push(T(o.balFmt ? o.balFmt(l.bal) : inr(l.bal), 570, y, true)); y -= 12; }
     L.slice(p * o.perPage, (p + 1) * o.perPage).forEach((l, k) => {
       if (o.style === "wdb" || o.style === "vd"){
@@ -86,6 +99,14 @@ function render(lines, opt){
   return pages;
 }
 function read(pages){ const p = X.parseByLines(clone(pages)), rows = p.rows.map(r => Object.assign({}, r)), meta = Object.assign({}, p.meta), chk = X.checkBalances(rows, meta); return {rows, meta, chk}; }
+// as an upload of a text PDF reads it: readStatement, both readers, the better reading kept (review 3: the fuzz read the line
+// reader alone, and a "+" statement went through the headings reader with its sides wrong)
+async function readApp(pages){
+  PDF = clone(pages);
+  const p = await X.readStatement({name: "demo.pdf", size: 1000, type: "application/pdf", arrayBuffer: async () => new ArrayBuffer(8)});
+  const rows = p.rows.map(r => Object.assign({}, r)), meta = Object.assign({}, p.meta), chk = X.checkBalances(rows, meta);
+  return {rows, meta, chk, method: p.method};
+}
 const sideOf = r => (r.debit ? "W" + r.debit : "D" + r.credit);
 function diff(truth, rows){
   const bad = [];
@@ -110,67 +131,56 @@ const sd = ledger(50000, [{date: "2026-10-05", narr: "UPI A", dr: 500}, {date: "
 const sdMeta = ["Account No : 123456789012", "Opening Balance : 50,000.00"];
 const nb = base.map((l, i) => i === 10 ? Object.assign({}, l, {noBal: true}) : l);
 const vd = base.map((l, i) => Object.assign({}, l, {vdate: i % 5 ? l.date : "2026-09-30"}));
-const two = ledger(OPEN, genList(60, 5, "2026-09-01", 55)), desc = render(two, {meta, perPage: 20}).reverse().map((p, i) => ({items: p.items, page: i + 1}));
+const two = ledger(OPEN, genList(60, 5, "2026-09-01", 55));
 const day = ledger(OPEN, genList(12, 9, "2026-10-09", 1));
 const back = base.concat(ledger(base[base.length - 1].bal, [{date: "2026-09-30", narr: "INT PD BACK VALUED", cr: 123.45}]));
 const crdr = v => inr(Math.abs(v)) + (v < 0 ? " Dr" : " Cr");
+// each layout drawn when read (a thunk), so that it can be drawn again with its figures jittered
+const RM = (t, o) => () => render(t, o);
 const M = [
-  ["a", "withdrawal / deposit / balance, oldest first", base, render(base, {meta})],
-  ["a2", "the same, '-' in the empty column", base, render(base, {meta, dash: true})],
-  ["a3", "the same, no opening printed", base, render(base, {meta: meta.slice(0, 3)})],
-  ["b", "amount and a Dr/Cr column", base, render(base, {meta, style: "amt"})],
-  ["b2", "amount with Dr/Cr joined", base, render(base, {meta, style: "amt", suffix: "join"})],
-  ["c", "withdrawals with a trailing '-'", base, render(base, {meta, style: "amt", suffix: "trail"})],
-  ["c2", "withdrawals with a leading '-'", base, render(base, {meta, style: "amt", suffix: "lead"})],
-  ["d", "balances with Cr/Dr, going overdrawn", od, render(od, {meta: ["Account No : 123456789012", "Opening Balance : 20,000.00 Cr"], balFmt: crdr})],
-  ["d2", "balances with Cr/Dr joined, overdrawn", od, render(od, {meta: ["Account No : 123456789012", "Opening Balance : 20,000.00Cr"], balFmt: v => inr(Math.abs(v)) + (v < 0 ? "Dr" : "Cr")})],
-  ["e", "newest first, withdrawal / deposit / balance", base, render(base, {meta, newest: true})],
-  ["e2", "newest first, amount and Dr/Cr", base, render(base, {meta, newest: true, style: "amt"})],
-  ["e3", "newest first, one amount column, no sign", base, render(base, {meta, newest: true, style: "plus", plus: false})],
-  ["f", "newest first, deposits with '+'", base, render(base, {meta, newest: true, style: "plus"})],
-  ["f2", "oldest first, deposits with '+'", base, render(base, {meta, style: "plus"})],
-  ["f3", "newest first '+', no opening printed", base, render(base, {meta: meta.slice(0, 3), newest: true, style: "plus"})],
-  ["g", "wrapped narrations with numbers", g, render(g, {meta})],
-  ["g2", "wrapped narrations with numbers, '+' newest first", g, render(g, {meta, newest: true, style: "plus"})],
-  ["g3", "a narration ending 'Ref +1234.56'", g3, render(g3, {meta})],
-  ["g4", "the same, '+' newest first", g3, render(g3, {meta, style: "plus", newest: true})],
-  ["h", "pages with 'BALANCE B/F' and 'C/F'", big, render(big, {meta, bf: true, perPage: 30})],
-  ["h2", "the same, newest first", big, render(big, {meta, bf: true, perPage: 30, newest: true})],
-  ["h3", "the same, newest first '+'", big, render(big, {meta, bf: true, perPage: 30, newest: true, style: "plus"})],
-  ["i", "a day returning to the same balance", sd, render(sd, {meta: sdMeta})],
-  ["i2", "the same, newest first", sd, render(sd, {meta: sdMeta, newest: true})],
-  ["i3", "the same, newest first '+'", sd, render(sd, {meta: sdMeta, newest: true, style: "plus"})],
-  ["j", "one line printed without its balance", nb, render(nb, {meta})],
-  ["k", "transaction and value date columns", vd, render(vd, {meta, style: "vd"})],
-  ["k2", "the same, DD-Mon-YYYY", vd, render(vd, {meta, style: "vd", dateFmt: DM})],
-  ["m1", "pages last page first, each page oldest first", two, desc],
-  ["m2", "a statement of one day, oldest first", day, render(day, {meta})],
-  ["m3", "a statement of one day, newest first", day, render(day, {meta, newest: true})],
-  ["m4", "a statement of one day, newest first '+'", day, render(day, {meta, newest: true, style: "plus"})],
-  ["m5", "oldest first, the last line dated back", back, render(back, {meta})],
+  ["a", "withdrawal / deposit / balance, oldest first", base, RM(base, {meta})],
+  ["a2", "the same, '-' in the empty column", base, RM(base, {meta, dash: true})],
+  ["a3", "the same, no opening printed", base, RM(base, {meta: meta.slice(0, 3)})],
+  ["b", "amount and a Dr/Cr column", base, RM(base, {meta, style: "amt"})],
+  ["b2", "amount with Dr/Cr joined", base, RM(base, {meta, style: "amt", suffix: "join"})],
+  ["c", "withdrawals with a trailing '-'", base, RM(base, {meta, style: "amt", suffix: "trail"})],
+  ["c2", "withdrawals with a leading '-'", base, RM(base, {meta, style: "amt", suffix: "lead"})],
+  ["d", "balances with Cr/Dr, going overdrawn", od, RM(od, {meta: ["Account No : 123456789012", "Opening Balance : 20,000.00 Cr"], balFmt: crdr})],
+  ["d2", "balances with Cr/Dr joined, overdrawn", od, RM(od, {meta: ["Account No : 123456789012", "Opening Balance : 20,000.00Cr"], balFmt: v => inr(Math.abs(v)) + (v < 0 ? "Dr" : "Cr")})],
+  ["e", "newest first, withdrawal / deposit / balance", base, RM(base, {meta, newest: true})],
+  ["e2", "newest first, amount and Dr/Cr", base, RM(base, {meta, newest: true, style: "amt"})],
+  ["e3", "newest first, one amount column, no sign", base, RM(base, {meta, newest: true, style: "plus", plus: false})],
+  ["f", "newest first, deposits with '+'", base, RM(base, {meta, newest: true, style: "plus"})],
+  ["f2", "oldest first, deposits with '+'", base, RM(base, {meta, style: "plus"})],
+  ["f3", "newest first '+', no opening printed", base, RM(base, {meta: meta.slice(0, 3), newest: true, style: "plus"})],
+  ["g", "wrapped narrations with numbers", g, RM(g, {meta})],
+  ["g2", "wrapped narrations with numbers, '+' newest first", g, RM(g, {meta, newest: true, style: "plus"})],
+  ["g3", "a narration ending 'Ref +1234.56'", g3, RM(g3, {meta})],
+  ["g4", "the same, '+' newest first", g3, RM(g3, {meta, style: "plus", newest: true})],
+  ["h", "pages with 'BALANCE B/F' and 'C/F'", big, RM(big, {meta, bf: true, perPage: 30})],
+  ["h2", "the same, newest first", big, RM(big, {meta, bf: true, perPage: 30, newest: true})],
+  ["h3", "the same, newest first '+'", big, RM(big, {meta, bf: true, perPage: 30, newest: true, style: "plus"})],
+  ["i", "a day returning to the same balance", sd, RM(sd, {meta: sdMeta})],
+  ["i2", "the same, newest first", sd, RM(sd, {meta: sdMeta, newest: true})],
+  ["i3", "the same, newest first '+'", sd, RM(sd, {meta: sdMeta, newest: true, style: "plus"})],
+  ["j", "one line printed without its balance", nb, RM(nb, {meta})],
+  ["k", "transaction and value date columns", vd, RM(vd, {meta, style: "vd"})],
+  ["k2", "the same, DD-Mon-YYYY", vd, RM(vd, {meta, style: "vd", dateFmt: DM})],
+  ["m1", "pages last page first, each page oldest first", two, () => render(two, {meta, perPage: 20}).reverse().map((p, i) => ({items: p.items, page: i + 1}))],
+  ["m2", "a statement of one day, oldest first", day, RM(day, {meta})],
+  ["m3", "a statement of one day, newest first", day, RM(day, {meta, newest: true})],
+  ["m4", "a statement of one day, newest first '+'", day, RM(day, {meta, newest: true, style: "plus"})],
+  ["m5", "oldest first, the last line dated back", back, RM(back, {meta})],
 ];
-M.forEach(([k, name, truth, pages]) => {
-  const r = tryIt(() => read(pages));
-  if (r.error){ ok(false, k + " " + name + ": " + r.error); return; }
+const matrix = (tag) => M.forEach(([k, name, truth, draw]) => {
+  const r = tryIt(() => read(draw()));
+  if (r.error){ ok(false, k + " " + name + tag + ": " + r.error); return; }
   const bad = diff(truth, r.rows), held = r.rows.filter(x => x.balOk === false).length, approx = r.rows.filter(x => x.repaired).length;
-  ok(!bad.length && !held && !approx, k.padEnd(3) + " " + name + ": " + truth.length + " lines" + (bad.length ? " — " + bad.slice(0, 3).join("; ") : "") + (held ? ", " + held + " held" : "") + (approx ? ", " + approx + " ≈" : ""));
+  ok(!bad.length && !held && !approx, k.padEnd(3) + " " + name + tag + ": " + truth.length + " lines" + (bad.length ? " — " + bad.slice(0, 3).join("; ") : "") + (held ? ", " + held + " held" : "") + (approx ? ", " + approx + " ≈" : ""));
 });
-// the same matrix with the figures' right edges jittered
-JIT = rng(99);
-M.forEach(([k, name, truth, pages0]) => {
-  const r = tryIt(() => read(pages0.jit || pages0)); if (r.error){ ok(false, k + " jittered: " + r.error); return; }
-});
-{
-  let bad = 0; const which = [];
-  M.forEach(([k, name, truth]) => {
-    const opts = {a: {meta}, a2: {meta, dash: true}, a3: {meta: meta.slice(0, 3)}, b: {meta, style: "amt"}, b2: {meta, style: "amt", suffix: "join"}, c: {meta, style: "amt", suffix: "trail"}, c2: {meta, style: "amt", suffix: "lead"},
-      e: {meta, newest: true}, e2: {meta, newest: true, style: "amt"}, f: {meta, newest: true, style: "plus"}, f2: {meta, style: "plus"}, g: {meta}, i: {meta: sdMeta}, i2: {meta: sdMeta, newest: true}, j: {meta}, k: {meta, style: "vd"}, m2: {meta}, m3: {meta, newest: true}}[k];
-    if (!opts) return;
-    const r = read(render(truth, opts)), d = diff(truth, r.rows), held = r.rows.filter(x => x.balOk === false).length;
-    if (d.length || held){ bad++; which.push(k + ": " + (d[0] || held + " held")); }
-  });
-  ok(!bad, "the matrix again with each figure's right edge jittered: every line right, none held" + (bad ? " — " + which.slice(0, 4).join("; ") : ""));
-}
+matrix("");
+// the same matrix drawn again with each figure's right edge jittered (review 3: this loop read the unjittered pages again)
+JIT = rng(99); matrix(", jittered");
 JIT = null;
 // no opening printed, a deposit first: Dr/Cr joined, in a column, a trailing or leading minus, oldest and newest first
 {
@@ -183,39 +193,17 @@ JIT = null;
 }
 // no sign of an overdraft anywhere: read as the base read it (the balances as printed), none held, the totals agreeing
 const odAll = ledger(-20000, [{date: "2026-10-01", narr: "CHQ 000101", dr: 1000}, {date: "2026-10-02", narr: "CASH DEP", cr: 500}, {date: "2026-10-03", narr: "RTGS X", dr: 4000}]);
-[["d3", render(odAll, {meta: ["Account No : 123456789012", "Opening Balance : 20,000.00"], balFmt: v => inr(Math.abs(v))})], ["d4", render(odAll, {style: "amt", meta: ["Account No : 123456789012", "Opening Balance : 20,000.00"], balFmt: v => inr(Math.abs(v))})]].forEach(([k, pages]) => {
+[["d3", render(odAll, {meta: ["Account No : 123456789012", "Opening Balance : 20,000.00"], balFmt: v => inr(Math.abs(v))})]].forEach(([k, pages]) => {
   const r = read(pages), got = r.rows.map(x => sideOf(x) + "/" + x.balance).join(" ");
   ok(got === "D1000/21000 W500/20500 D4000/24500" && r.chk.bad === 0, k + "  a cash-credit account printed without any 'Dr': read as printed, as the base read it (" + got + ")");
 });
+// the same with every line's side printed (a Dr/Cr column): the balances as printed do not follow the sides, as minus they
+// do: an overdraft, read as the headings reader reads such a page (review 3: the line reader turned printed sides round)
+{ const r = read(render(odAll, {style: "amt", meta: ["Account No : 123456789012", "Opening Balance : 20,000.00"], balFmt: v => inr(Math.abs(v))})), got = r.rows.map(x => sideOf(x) + "/" + x.balance).join(" ");
+  ok(got === "W1000/-21000 D500/-20500 W4000/-24500" && r.chk.bad === 0 && !r.rows.some(x => x.fixedDir), "d4  the same with a Dr/Cr column: every printed side kept, the balances an overdraft (" + got + ")"); }
 // two lines, the second dated before the first: the order cannot be told: held, never read wrongly in silence
 { const t = ledger(OPEN, [{date: "2026-10-05", narr: "CHQ DEP 1", cr: 5000}, {date: "2026-10-03", narr: "CHQ RETURN", dr: 5000}]), r = read(render(t, {meta}));
   ok(r.rows.length === 2 && (r.chk.bad > 0 || !diff(t, r.rows).length), "m6  two lines, the second dated earlier: right, or held (" + r.chk.bad + " held)"); }
-
-console.log("1b. a seeded fuzz of made-up layouts: every family read right is read exactly right");
-{
-  const R = rng(4242), fam = {}, bad = [];
-  for (let k = 0; k < 400; k++){
-    const style = ["wdb", "amt", "plus", "vd"][k % 4], newest = R() < 0.5, n = 3 + Math.floor(R() * 60), days = 1 + Math.floor(R() * 40);
-    let list = genList(n, 1000 + k, "2026-10-01", days);
-    if (R() < 0.2) list = list.map(l => Object.assign({}, l, {dr: l.dr ? Math.round(l.dr) : 0, cr: l.cr ? Math.round(l.cr) : 0}));
-    if (R() < 0.15) list = list.map((l, i) => i % 3 ? l : Object.assign({}, l, {dr: l.dr ? 1000 : 0, cr: l.cr ? 1000 : 0}));
-    const open = R() < 0.15 ? 500 : Math.round(R() * 300000), t = ledger(open, list), withOpen = R() < 0.6;
-    const opt = {style, newest, perPage: 10 + Math.floor(R() * 30), meta: ["DEMO BANK", "Account No : 123456789012"].concat(withOpen ? ["Opening Balance : " + inr(open)] : []), bf: R() < 0.3, dash: R() < 0.3};
-    if (style === "amt") opt.suffix = [undefined, "join", "trail", "lead"][Math.floor(R() * 4)];
-    if (style === "plus") opt.plus = R() < 0.7;
-    if (t.some(x => x.bal < 0)) opt.balFmt = v => inr(Math.abs(v)) + (v < 0 ? " Dr" : " Cr");
-    JIT = R() < 0.5 ? rng(k) : null;
-    const pages = render(t, opt); JIT = null;
-    // a single amount column with no sign at all and no opening: the first line's side cannot be known (as the base)
-    const undecided = style === "plus" && !opt.plus && !withOpen;
-    const r = tryIt(() => read(pages)), d = r.error ? ["error " + r.error] : diff(t, r.rows).filter(x => !(undecided && /^0:/.test(x)));
-    const held = r.error ? 0 : r.rows.filter((x, i) => x.balOk === false && !(undecided && !i)).length;
-    const f = style + (style === "amt" ? ":" + (opt.suffix || "col") : style === "plus" ? (opt.plus ? ":+" : ":nosign") : "") + (newest ? " newest" : " oldest") + (withOpen ? "" : " no-opening");
-    fam[f] = (fam[f] || 0) + 1;
-    if (d.length || held) bad.push(k + " " + f + ": " + (d[0] || held + " held"));
-  }
-  ok(!bad.length, "400 layouts over " + Object.keys(fam).length + " families: every line right, none held" + (bad.length ? " — " + bad.length + " not: " + bad.slice(0, 4).join("; ") : ""));
-}
 
 console.log("2. signs and balances");
 {
@@ -309,5 +297,71 @@ console.log("5. Read again on a statement read wrongly before");
   ok(rows[0].state === "ready" && !rows[0].amtFix, "a line the statement reads the same keeps everything");
 }
 
+(async () => {
+console.log("1b. a seeded fuzz of made-up layouts read as an upload reads them (both readers): every family read exactly right");
+{
+  const R = rng(4242), fam = {}, bad = [];
+  for (let k = 0; k < 400; k++){
+    const style = ["wdb", "amt", "plus", "vd"][k % 4], newest = R() < 0.5, n = 3 + Math.floor(R() * 60), days = 1 + Math.floor(R() * 40);
+    let list = genList(n, 1000 + k, "2026-10-01", days);
+    if (R() < 0.2) list = list.map(l => Object.assign({}, l, {dr: l.dr ? Math.round(l.dr) : 0, cr: l.cr ? Math.round(l.cr) : 0}));
+    if (R() < 0.15) list = list.map((l, i) => i % 3 ? l : Object.assign({}, l, {dr: l.dr ? 1000 : 0, cr: l.cr ? 1000 : 0}));
+    const open = R() < 0.15 ? 500 : Math.round(R() * 300000), t = ledger(open, list), withOpen = R() < 0.6;
+    const head = R() < 0.5, opt = {style, newest, head, perPage: 10 + Math.floor(R() * 30), meta: ["DEMO BANK", "Account No : 123456789012"].concat(withOpen ? ["Opening Balance : " + inr(open)] : []), bf: R() < 0.3, dash: R() < 0.3};
+    // (a "BALANCE C/F" row under headings runs into the line above it in the headings reader, as in the base: drawn only without)
+    if (head) opt.bf = false;
+    if (style === "amt") opt.suffix = [undefined, "join", "trail", "lead"][Math.floor(R() * 4)];
+    if (style === "plus") opt.plus = R() < 0.7;
+    if (t.some(x => x.bal < 0)) opt.balFmt = v => inr(Math.abs(v)) + (v < 0 ? " Dr" : " Cr");
+    JIT = R() < 0.5 ? rng(k) : null;
+    const pages = render(t, opt); JIT = null;
+    // a single amount column with no sign at all and no opening: the first line's side cannot be known (as the base)
+    const undecided = style === "plus" && !opt.plus && !withOpen;
+    let r; try { r = await readApp(pages); } catch (e){ r = {error: String(e && (e.code || e.message) || e)}; }
+    const d = r.error ? ["error " + r.error] : diff(t, r.rows).filter(x => !(undecided && /^0:/.test(x)));
+    const held = r.error ? 0 : r.rows.filter((x, i) => x.balOk === false && !(undecided && !i)).length;
+    const f = style + (style === "amt" ? ":" + (opt.suffix || "col") : style === "plus" ? (opt.plus ? ":+" : ":nosign") : "") + (newest ? " newest" : " oldest") + (withOpen ? "" : " no-opening") + (head ? " headings" : "");
+    fam[f] = (fam[f] || 0) + 1;
+    if (d.length || held) bad.push(k + " " + f + ": " + (d[0] || held + " held"));
+  }
+  ok(!bad.length, "400 layouts over " + Object.keys(fam).length + " families: every line right, none held" + (bad.length ? " — " + bad.length + " not: " + bad.slice(0, 4).join("; ") : ""));
+}
+
+console.log("1c. review 3: the cases found");
+{
+  const mt = ["DEMO BANK", "Account No : 123456789012"], sides = rows => rows.map(x => sideOf(x) + (x.balOk === false ? "H" : "") + (x.fixedDir ? "T" : "")).join(" ");
+  // an overdraft printed without its sign in Withdrawal / Deposit columns, no opening: the first line a deposit, then the
+  // balance below zero for most lines. The columns were learnt the wrong way round and the first line read as a withdrawal
+  const od1 = ledger(3000, [{date: "2026-10-01", narr: "CASH DEPOSIT", cr: 0.11}, {date: "2026-10-01", narr: "RTGS DEMO", dr: 9000}].concat(genList(16, 31, "2026-10-02", 10).map((l, i) => Object.assign({}, l, i % 2 ? {dr: 0, cr: 150 + i * 7} : {dr: 210 + i * 5, cr: 0}))));
+  for (const nw of [false, true]){
+    const r = await readApp(render(od1, {meta: mt, balFmt: v => inr(Math.abs(v)), newest: nw})), d = diff(od1, r.rows);
+    ok(r.rows[0] && r.rows[0].credit === 0.11 && r.rows.every((x, i) => !d.some(b => b.startsWith(i + ":")) || x.balOk === false), "an overdraft printed without its sign, no opening, " + (nw ? "newest" : "oldest") + " first: the first line a deposit of 0.11, every line right or held (" + sides(r.rows.slice(0, 4)) + (d.length ? " — " + d[0] : "") + ")");
+  }
+  // "+" deposits in Date | Remarks | Ref | Amount | Balance with its headings, no opening, a withdrawal first: the headings
+  // reader took the plain amounts for deposits (the first line a deposit, lines turned round)
+  const pl = ledger(50000, [{date: "2026-10-01", narr: "CHQ 000101 DEMO", dr: 15000}, {date: "2026-10-02", narr: "NEFT SAMPLE", cr: 12000}, {date: "2026-10-03", narr: "UPI TEA", dr: 300},
+    {date: "2026-10-04", narr: "IMPS DEMO", cr: 2500}, {date: "2026-10-05", narr: "ACH DEMO", dr: 800}, {date: "2026-10-06", narr: "CASH", cr: 700}, {date: "2026-10-07", narr: "POS DEMO", dr: 1999}]);
+  for (const nw of [false, true]){
+    const r = await readApp(render(pl, {meta: mt, style: "plus", head: true, newest: nw})), d = diff(pl, r.rows);
+    ok(!d.length && !r.chk.bad && !r.rows.some(x => x.fixedDir), "'+' deposits with headings, no opening, " + (nw ? "newest" : "oldest") + " first: every line right, none turned round (" + sides(r.rows) + ", " + r.method + ")");
+  }
+  // one amount column without a sign and an empty cell's "-" printed tight against long amounts: no sign (the line reader
+  // took it for a withdrawal's minus and turned deposits round to fit)
+  const lg = ledger(5e8, [{date: "2026-10-01", narr: "RTGS DEMO", dr: 123456789}, {date: "2026-10-02", narr: "RTGS SAMPLE", cr: 234567891}, {date: "2026-10-03", narr: "UPI TEA", dr: 120},
+    {date: "2026-10-04", narr: "RTGS TEST", cr: 345678912}, {date: "2026-10-05", narr: "NEFT DEMO", dr: 45678912}, {date: "2026-10-06", narr: "CASH", cr: 800}]);
+  for (const op of [true, false]){
+    const pages = render(lg, {meta: op ? mt.concat(["Opening Balance : " + inr(5e8)]) : mt, style: "plus", plus: false});
+    pages.forEach(pg => pg.items.slice().forEach(it => { if (MONEY_RE.test(it.s) && it.x > 300 && it.x < 470 && it.s.length >= 12) pg.items.push(T("-", it.x + 3, it.y, true)); }));
+    const r = await readApp(pages), d = diff(lg, r.rows).filter(x => op || !/^0:/.test(x));
+    ok(!d.length && !r.chk.bad && !r.rows.some(x => x.fixedDir), "an empty cell's '-' against long amounts is no sign (" + (op ? "opening printed" : "no opening") + "): every line right, none turned round (" + sides(r.rows) + ")");
+  }
+  // lines printed without a balance whose sides their columns state, when no way of reading them reaches the next printed
+  // balance (a misprint): all held, never taken
+  const nb2 = base.map((l, i) => i === 10 || i === 11 ? Object.assign({}, l, {noBal: true}) : l), pg2 = render(nb2, {meta});
+  pg2.forEach(pg => pg.items.forEach(it => { if (it.s === inr(nb2[12].bal) && it.x > 500) it.s = inr(nb2[12].bal + 1000); }));
+  const q = await readApp(pg2);
+  ok(q.rows[10] && q.rows[10].balOk === false && q.rows[11].balOk === false, "two lines without a balance that no way of reading reaches the next balance: both held (" + sides(q.rows.slice(9, 14)) + ")");
+}
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);
+})();

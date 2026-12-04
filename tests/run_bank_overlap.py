@@ -381,6 +381,63 @@ with sync_playwright() as p:
     ok(day15(got) == [-2000, -500, 500, 2000] and len(oct(got)) == 6, "two adjoining periods sharing the end of a day: each line once (%s)" % oct(got))
     got = run7([("a.csv", csv7(pre7 + [X1, X2], f1)), ("b.csv", csv7(pre7 + [X1, X2, Y1, Y2], f2)), ("c.csv", csv7([Y1, Y2] + post7, f1))], "zzov4")
     ok(day15(got) == [-2000, -500, 500, 2000] and len(oct(got)) == 6, "the balance returning twice in a day over three uploads: each line once (%s)" % oct(got))
+    # (review 3) a line set aside as a repeat of a misread line while that line's own correct reading is added: the line
+    # set aside was lost. Paired only when exactly one new line and exactly one misread line share the date and balance.
+    # A concrete case, then a brute force of made-up uploads with known truth (BankOverlap.take, as an upload calls it)
+    print("== overlaps: a misread line and two lines of its date and balance; a brute force")
+    BF = """async ([n, seed]) => {
+      let x = seed >>> 0; const R = () => (x = (x * 1664525 + 1013904223) >>> 0) / 4294967296, pick = a => a[Math.floor(R() * a.length)];
+      const acc = {id: "bfacc", bank: "Demo Bank", acct: "001234567890"}, chk0 = {okRows: 0, gaps: 0, fixed: 0, totDr: 0, totCr: 0, summaryOk: null};
+      const run = async (uploads, cid) => {
+        const ctx = {cid, keys: {}, stmts: []}, got = [];
+        for (let u = 0; u < uploads.length; u++){
+          const sid = cid + "s" + u, rows = uploads[u].map(r => Object.assign({}, r));
+          const res = await BankOverlap.take({rows, meta: {}}, acc, ctx, sid, "Demo Co", Object.assign({bad: rows.filter(r => r.balOk === false).length}, chk0), {name: sid + ".pdf"}, sid);
+          await BankDB.set("stmt:" + cid + ":" + sid, res.rows); Object.assign(ctx.keys, res.nk); ctx.stmts.push(res.st); got.push(res.rows);
+        }
+        return got;
+      };
+      // books: every line not set aside, of every upload; lost: a true line the books lack, read right or (held) not; twin: a line set aside as a
+      // repeat of a line read with another amount whose own correct reading was added
+      const judge = (truth, got) => {
+        // (a line the books lack by name but hold by value, as often as the truth has it: two lines alike, either one kept)
+        const books = [].concat(...got).filter(r => !bankAside(r)), key = r => [r.date, r.debit, r.credit, r.balance].join("|"), cnt = (l, k) => l.filter(r => key(r) === k).length;
+        const lost = truth.filter(t => !books.some(r => r.t === t.t) && cnt(books, key(t)) < cnt(truth, key(t))).map(t => t.t);
+        const all = [].concat(...got), byId = new Map(all.map(r => [r.id, r])), last = got[got.length - 1];
+        const of = r => r.rep && r.rep.ofId && byId.get(r.rep.ofId);
+        const twin = last.filter(r => bankAside(r) && of(r) && of(r).t !== r.t && !(of(r).debit === r.debit && of(r).credit === r.credit) && last.some(q => !bankAside(q) && q.t === of(r).t));
+        return {lost, twin: twin.map(r => r.t + " as " + byId.get(r.rep.ofId).t)};
+      };
+      const out = {cases: 0, lost: [], twin: [], aside: 0};
+      // the concrete case: the earlier reading lacks L1 (left out, or its statement starts after it) and misread L3 (held)
+      const D = "2026-07-15", T0 = [{t: "L0", date: "2026-07-14", narr: "NEFT OPENING DEMO", debit: 0, credit: 1000, balance: 1000}, {t: "L1", date: D, narr: "CASH DEP BRANCH", debit: 0, credit: 700, balance: 1700},
+        {t: "L2", date: D, narr: "CHQ 104512 DEMO", debit: 200, credit: 0, balance: 1500}, {t: "L3", date: D, narr: "CASH DEP COUNTER", debit: 0, credit: 200, balance: 1700}, {t: "L4", date: "2026-07-16", narr: "NEFT DEMO TRADERS", debit: 300, credit: 0, balance: 1400}];
+      for (const v of [0, 1]){
+        const e = T0.filter(r => r.t !== "L1" && r.t !== "L4" && (v === 0 || r.t !== "L0")).map(r => Object.assign({}, r, r.t === "L3" ? {credit: 2000, balOk: false} : {balOk: true}));
+        const got = await run([e, T0.map(r => Object.assign({}, r, {narr: r.narr + " REF", balOk: true}))], "zzbfc" + v), j = judge(T0, got);
+        out["concrete" + v] = {lost: j.lost, twin: j.twin, l1: [].concat(...got).filter(r => !bankAside(r) && r.t === "L1").length};
+      }
+      // the brute force: a day or three, amounts from a few values (a day returns to a balance often), two or three uploads:
+      // earlier readings that leave lines out (a start mid-day, a line skipped) and misread some (another amount, held),
+      // then the whole statement read right
+      for (let k = 0; k < n; k++){
+        const nL = 3 + Math.floor(R() * 6), days = 1 + Math.floor(R() * 3), T = []; let b = 10000;
+        for (let i = 0; i < nL; i++){ const a = pick([200, 500, 700, 200, 500]), cr = R() < 0.5; b += cr ? a : -a;
+          T.push({t: "T" + i, date: "2026-08-" + String(10 + Math.floor(i * days / nL)).padStart(2, "0"), narr: pick(["CASH DEP", "UPI DEMO", "CHQ 1045", "NEFT SAMPLE", "IMPS TEST"]) + " " + i, debit: cr ? 0 : a, credit: cr ? a : 0, balance: b}); }
+        const reading = () => { const from = R() < 0.4 ? Math.floor(R() * nL) : 0, to = R() < 0.3 ? from + Math.floor(R() * (nL - from)) + 1 : nL;
+          return T.slice(from, to).filter(() => R() > 0.2).map(r => R() < 0.3 ? Object.assign({}, r, R() < 0.5 ? {debit: r.credit, credit: r.debit} : {debit: r.debit && r.debit * 10, credit: r.credit && r.credit * 10}, {balOk: false}) : Object.assign({}, r, {balOk: true})); };
+        const ups = [reading()]; if (R() < 0.4) ups.push(reading()); ups.push(T.map(r => Object.assign({}, r, {narr: r.narr + " REF", balOk: true})));
+        const got = await run(ups.filter(u => u.length), "zzbf" + k), j = judge(T, got);
+        out.cases++; out.aside += got[got.length - 1].filter(r => bankAside(r)).length;
+        if (j.lost.length) out.lost.push(k + ": " + j.lost.join(", ")); if (j.twin.length) out.twin.push(k + ": " + j.twin.join(", "));
+      }
+      return out; }"""
+    bf = E(BF, [600, 20261204])
+    for v, nm in [(0, "L1 left out of the earlier reading"), (1, "the earlier statement starts after L1")]:
+        c = bf["concrete%d" % v]
+        ok(c["l1"] == 1 and not c["lost"] and not c["twin"], "%s, L3 misread there, L1 and L3 of one date and balance: L1 kept in the books (%s)" % (nm, c))
+    ok(bf["cases"] >= 500 and not bf["lost"], "%d made-up uploads of two or three readings: no line ever missing from the books (%s lost: %s)" % (bf["cases"], len(bf["lost"]), bf["lost"][:3]))
+    ok(not bf["twin"], "never a line set aside as a repeat while the line it repeats is added again (%s: %s; %d set aside in all)" % (len(bf["twin"]), bf["twin"][:3], bf["aside"]))
     br.close()
 errors = [e for e in errors if "ResizeObserver" not in e]
 ok(not errors, "no page errors (%s)" % errors[:3])

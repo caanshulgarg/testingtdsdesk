@@ -101,7 +101,7 @@ async function readStatement(file, progress, force, opts){
   const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null; return best.p; };
   const note = (method, p, err) => diag.tried.push({method, rows: p && p.rows ? p.rows.length : 0, score: scoreParse(p), error: err ? bankErr(err) : ""});
   let best = null;
-  const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc, method}; };
+  const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score || (sc === best.score && readsBetter(p, best.p)))) best = {p, score: sc, method}; };
   if (force === "claude"){
     // (every reading of Claude's adds up, or is not taken: bankClaudeOk, src/js/96-bank-overlap.js)
     // (pages charged and nothing kept: said with the count, bankClaudeWords)

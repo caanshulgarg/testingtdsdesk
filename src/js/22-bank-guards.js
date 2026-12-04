@@ -254,7 +254,7 @@ async function readPagesAgain(file, pages, force, progress){
     const tp = await pdfTextPages(file, progress);
     if (tp.reduce((a, p) => a + p.items.reduce((c, it) => c + it.s.length, 0), 0) >= 50){
       const ps = [parseByLines(tp)]; try { ps.push(await parsePdfStatement(file)); } catch (e){}
-      const best = ps.filter(p => p && p.rows && p.rows.length).sort((a, c) => scoreParse(c) - scoreParse(a))[0];
+      const best = ps.filter(p => p && p.rows && p.rows.length).sort((a, c) => scoreParse(c) - scoreParse(a) || (readsBetter(c, a) ? 1 : readsBetter(a, c) ? -1 : 0))[0];
       if (best){ best.rows.meta = best.meta; best.rows.whole = true; return best.rows; }
     }
   } catch (e){}

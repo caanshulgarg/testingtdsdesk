@@ -125,10 +125,15 @@ const BankOverlap = (() => {
     // in its narration): the same line read otherwise, held for a person. In doubt the line is added (a possible repeat
     // the duplicate finder shows beats an entry missing in silence)
     const misread = e => e.balOk === false || e.gap || e.repaired || e.fixedDir || e.amtFix || /(^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/.test(e.narr || "");
+    // (review 3) only when this is the one new line of that date and balance and the misread line the one line here still
+    // unmatched of them: with two of either, which is which cannot be told (a line left out of the earlier reading, its
+    // balance the same as a misread one's, was set aside while the misread line's own reading was added): all added
+    const same = (a, e) => a.date === e.date && hasBal(a) && hasBal(e) && Math.abs(num(a.balance) - num(e.balance)) <= 0.01;
     x.rows.forEach((r, i) => {
       if (ms[i] || !hasBal(r)) return;
-      const e = pool.find(e => !used.has(e) && e.date === r.date && hasBal(e) && Math.abs(num(r.balance) - num(e.balance)) <= 0.01 && !sameAmt(r, e) && misread(e));
-      if (e){ used.add(e); ms[i] = {e, kind: "strong", why: "same date and balance after it as a line already here that was read with another amount: one of the two was misread"}; }
+      const es = pool.filter(e => !used.has(e) && same(r, e) && !sameAmt(r, e) && misread(e));
+      if (es.length !== 1 || x.rows.filter(q => same(q, r)).length !== 1 || pool.filter(e => !used.has(e) && same(r, e)).length !== 1) return;
+      const e = es[0]; used.add(e); ms[i] = {e, kind: "strong", why: "same date and balance after it as a line already here that was read with another amount: one of the two was misread"};
     });
     x.rows.forEach((r, i) => {
       const m = ms[i];
