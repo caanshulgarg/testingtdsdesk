@@ -44,7 +44,10 @@ async function readStatement(file, progress, force, opts){
   let best = null, held = null;
   // (no reading a third of whose lines or fewer are held: the one with fewest held, its lines held, when more than half of
   // them follow the balance, never refused whole: review 5, a statement the base read was refused)
-  const consider = (method, p) => { const sc = scoreParse(p), s1 = sc > 0 ? 0 : scoreParse(p, 2); note(method, p); if (sc > 0 && (!best || sc > best.score || (sc === best.score && readsBetter(p, best.p)))) best = {p, score: sc, method}; if (s1 > 0 && (!held || s1 > held.score)) held = {p, score: s1, method}; };
+  // (an opening the base could not read, printed without paise or as a B/F row, that would make the file unreadable: left
+  // out, the file read as before: review 5)
+  const consider = (method, p) => { if (p && p.meta && p.meta.openBare && scoreParse(p) <= 0){ const m = Object.assign({}, p.meta); delete m.opening; delete m.openBare; if (scoreParse(Object.assign({}, p, {meta: m})) > 0) p = Object.assign({}, p, {meta: m}); }
+    const sc = scoreParse(p), s1 = sc > 0 ? 0 : scoreParse(p, 2); note(method, p); if (sc > 0 && (!best || sc > best.score || (sc === best.score && readsBetter(p, best.p)))) best = {p, score: sc, method}; if (s1 > 0 && (!held || s1 > held.score)) held = {p, score: s1, method}; };
   if (force === "claude"){
     // (every reading of Claude's adds up, or is not taken: bankClaudeOk, src/js/96-bank-overlap.js)
     // (pages charged and nothing kept: said with the count, bankClaudeWords)
