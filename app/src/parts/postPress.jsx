@@ -126,22 +126,20 @@ const last4 = (a) => (a ? a.last4 || digits(a.acct).slice(-4) : "") || "";
 // of the account's confirmed Tally ledger is not the statement's)
 // (review 8) the statement's number said as bankStmtWhy says it: its last digits ("··4455"), or as printed when a mask shows
 // other digits ("XXXX XXXX 99XX"); a new account is never labelled with middle digits
-function whichAsk(co, acc, st, other, why) {
-  const sn = typeof bankStNo === "function" ? bankStNo(st.acct) : { full: "", tail: digits(st.acct) }, n4 = (sn.full || sn.tail || "").slice(-4);
-  const say = typeof bankNoSay === "function" ? bankNoSay(st.acct) : n4 ? "··" + n4 : "", cmp = acc && typeof bankNoCmp === "function" ? bankNoCmp(acc, sn) : null, bank = st.bank || (acc && acc.bank) || "Bank", all = (co.bankAccounts || []).filter((a) => a && a.id && (!acc || a.id !== acc.id));
-  const opts = (acc ? (other ? [other] : why === "none" || why === "bank" ? all : []) : all).map((a) => ({ value: "acc:" + a.id, label: accWords(a) + (other && a === other ? " (the account with this number)" : "") }));
-  if (acc) opts.push({ value: "this", label: "This account (" + accWords(acc) + ")" });
-  opts.push({ value: "new", label: "A new bank account (" + bank + (say && say.startsWith("··") ? " " + say : "") + ")" });
+// (review 11) why number: the accounts THE RULE finds the statement fits (d.fits), every one of them offered by name and
+// last 4, and the words from what the rule found (src/js/96-bank-decide.js bankWhichSay); a new account's label shows
+// the last 4 only when they are printed
+function whichAsk(co, acc, st, d) {
+  const why = d && d.why, fits = (d && d.fits) || [], bank = st.bank || (acc && acc.bank) || "Bank", all = (co.bankAccounts || []).filter((a) => a && a.id && (!acc || a.id !== acc.id));
+  const fitIds = fits.map((a) => a.id), list = !acc || why === "none" || why === "bank" ? all : all.filter((a) => fitIds.includes(a.id));
+  const opts = list.map((a) => ({ value: "acc:" + a.id, label: accWords(a) + (why === "number" ? " (fits this number)" : "") }));
+  if (acc) opts.push({ value: "this", label: "This account (" + accWords(acc) + ")" + (why === "number" && fitIds.includes(acc.id) ? " (fits this number)" : "") });
+  const n4 = typeof bankNoLabel === "function" ? bankNoLabel(st.acct) : "";
+  opts.push({ value: "new", label: "A new bank account (" + bank + (n4 ? " " + n4 : "") + ")" });
   const words = !acc ? "This statement is not tied to one of " + co.name + "’s bank accounts. Which account is it?"
     : why === "none" ? "This statement shows no account number. Which account is it?"
     : why === "bank" ? "This statement is of " + bank + ", not of " + (acc.bank || "this account’s bank") + " (" + accWords(acc) + "). Which account is it?"
-    : acc && typeof bankNoMid === "function" && bankNoMid(acc, sn) ? "This statement shows only a few digits from the middle of its account number, so FinCom cannot tell which account it is. Which account is it?"
-    : cmp === "yes" ? "This statement’s number fits more than one of " + co.name + "’s bank accounts. Which account is it?"
-    : cmp === "place" ? "This statement shows only a few digits of its account number, so FinCom cannot tell which account it is. Which account is it?"
-    : n4 && n4 === last4(acc) ? "This statement is of a different account that also ends in " + n4 + ". Which account is it?"
-    // (review 10, low 1) a mask that does not end in its digits: said as the line says it
-    : sn.pat && digits(sn.pat) !== sn.tail ? "The digits this statement shows of its account number (" + String(st.acct || "").trim().slice(0, 40) + ") are not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?"
-    : "This statement’s account number (" + (say || "?") + ") is not this bank account’s (··" + (last4(acc) || "?") + "). Which account is it?";
+    : bankWhichSay(co, acc, st.acct, d) + " Which account is it?";
   return { kind: "which", options: opts, pre: "", words, st, acc: acc ? { id: acc.id } : null };
 }
 // (review 3, M2; review 4) the statement's full number kept on an account that has none, once FinCom confirms from it:
@@ -158,7 +156,7 @@ function keepNo(co, acc, st) {
 export async function bankLedgerStep(co, acc, stNo, st) {
   if (!acc || !acc.id) return st ? { ask: whichAsk(co, null, st) } : { stop: "This statement is not tied to one of " + co.name + "’s bank accounts. Open it again from the bank page. Nothing was posted." };
   const d = st ? bankLedgerDecide(co, acc, null, undefined, st) : bankLedgerDecide(co, acc, stNo);
-  if (d.kind === "which" && st) return { ask: whichAsk(co, acc, st, d.other, d.why) };
+  if (d.kind === "which" && st) return { ask: whichAsk(co, acc, st, d) };
   if (d.kind === "which") return { stop: "This statement’s account number is not this bank account’s. Open it again from the bank page. Nothing was posted." };
   if (bankLedgerReady(co, acc) && !d.mismatch) return { ok: true };
   if (d.kind === "auto") {
@@ -172,7 +170,7 @@ export async function bankLedgerStep(co, acc, stNo, st) {
   const opts = bankLedsOf(co.id).filter((l) => !(d.suggest && nmc(l.name) === nmc(d.suggest))).map((l) => { const u = usedFor(co, acc, l.name); return { value: l.name, label: l.name + (u ? " (used for " + accWords(u) + ")" : ""), used: !!u }; });
   if (d.suggest) opts.unshift({ value: d.suggest, label: SUG(d.suggest), suggest: true });
   return { ask: { kind: "ledger", options: opts, pre: "", acc: { id: acc.id, bank: acc.bank, last4: last4(acc) }, st, mismatch: d.mismatch || "",
-    words: d.mismatch ? "This statement’s account number (" + ((st && typeof bankNoSay === "function" ? bankNoSay(st.acct) : "") || "··" + digits(st && st.acct).slice(-4)) + ") is not the number of " + d.mismatch + ", this bank account’s Tally ledger. Which Tally ledger is it?" : "" } };
+    words: d.mismatch ? "This statement’s account number (" + ((st && typeof bankNoSay === "function" ? bankNoSay(st.acct, digits(d.ledNo).slice(-4)) : "") || "··" + digits(st && st.acct).slice(-4)) + ") is not the number of " + d.mismatch + ", this bank account’s Tally ledger. Which Tally ledger is it?" : "" } };
 }
 
 // ---------------------------------------------------------------- the press
@@ -182,7 +180,13 @@ export const Ask = { now: null, busy: "" };
 function ask(where, key, p, q, go) { Ask.now = Object.assign({ where, key, cid: p.co.id, at: p.at, go, repress: p.repress }, q); redraw(); return { asked: true }; }
 export function askClose() { Ask.now = null; redraw(); }
 const keyOf = (p) => (p.at ? p.at() : p.co ? p.co.id : "");
-function moved(p) { toast("Post was pressed for " + p.co.name + ", but something else is open now, so nothing was posted. Press Post again."); return { moved: true }; }
+// (review 11, finding 6 and low 8) + New's own words: the form closed (discarded) before its press could go on, or changed
+function moved(p) {
+  toast(p.where === "entry" && p.gone && p.gone() ? "The new entry for " + p.co.name + " was closed before it could be posted, so nothing of it was posted."
+    : p.where === "entry" ? "The entry was changed after Post was pressed, so nothing was posted. Press Post again."
+    : "Post was pressed for " + p.co.name + ", but something else is open now, so nothing was posted. Press Post again.");
+  return { moved: true };
+}
 // p: {co, where, company: bool, bankSt: the statement (bank), acc: its bank account or null, stNo: the statement's number,
 //     busy(text), at(): the place now, count(): what can go now, run(): the posting itself (it reads the screen as it is
 //     when it runs, and is bound to its client to the end: src/js/00-core.js PostRun), repress(): the press again from

@@ -1056,7 +1056,8 @@ with sync_playwright() as p:
         ("a person's ledger whose own number is another: asked, the exact one suggested", [Z1], "z1", S_("001122334455"), ZL + [["Omega Bank", BA, "998877665544"]], {"bank:z1": ["Omega Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
         ("the statement prints the last 8 digits: that account, one question (review 10, 3: auto only for the number itself)", [Z1], "z1", S_("22334455"), ZL, {}, "suggest", None, "Zeta Bank", ""),
         ("the statement prints an IFSC beside the number: that account", [Z1], "z1", S_("ZETA0001234 001122334455"), ZL, {}, "auto", "Zeta Bank", None, ""),
-        ("the stored number with the branch's digits before it: that account, one question (review 10, 3)", [Z1], "z1", S_("1234001122334455"), ZL, {}, "suggest", None, "Zeta Bank", ""),
+        # (review 11) THE RULE: a digit printed before a full number's first place (other than a zero) contradicts it: asked which account
+        ("the stored number with the branch's digits before it: asked which account (review 11)", [Z1], "z1", S_("1234001122334455"), ZL, {}, "which", None, None, "number"),
         ("the last 8 digits fit two accounts: asked", [Z1, dict(Z1, id="z3", acct="991122334455")], "z1", S_("22334455"), ZL, {}, "which", None, None, "number"),
         ("the statement's number with spaces", [Z1], "z1", S_("0011 2233 4455"), ZL, {}, "auto", "Zeta Bank", None, ""),
         ("this account said by the person (acctOk), another number: their say", [Z1], "z1", S_("556677889900", acctOk="556677889900"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "ready", None, None, ""),
@@ -1162,6 +1163,19 @@ with sync_playwright() as p:
       const CONTRA4 = (P, l4) => { const n = RN(P); if (!n.d || !l4 || l4.length !== 4) return false; if (!n.m) return n.d.length >= 4 ? !n.d.endsWith(l4) : !l4.endsWith(n.d);
         const e = n.p.slice(-4); return [...e].some((c, i) => /\d/.test(c) && c !== l4[4 - e.length + i]); };
       const FITS = (P, F) => { const n = RN(P); return !!n.d && !CONTRA(P, F); };
+      // (review 11) THE RULE, one for every account however it is known, written again from its words (the oracle the
+      // checks below now use): an account fits when one alignment of the printed number on it has no contradicting known
+      // digit and at least two compared; from the end always; from the start (its first digits on the account's first
+      // places, the rest from the end) only for a full number and a mask showing a first digit; a full number's leading
+      // zeros dropped or kept; 'no' when every alignment contradicts
+      const ORC = (acct, last4, P) => { const n = bankStNo(P), S = n.full || n.pat || n.tail || '', Ln = S.length, H = n.pat ? n.head.length : 0, an = bankStNo(acct), F = an.full; const forms = [];
+        if (F){ let x = F; forms.push([x, 1]); while (x[0] === '0' && x.length > 1){ x = x.slice(1); forms.push([x, 1]); } for (let z = 1; F.length + z <= Ln; z++) forms.push(['0'.repeat(z) + F, 1]); }
+        else { let q = an.pat || an.tail; const l4 = String(last4 || ''); if (l4.length === 4){ if (!q) q = l4; else if (q.length >= 4) q = q.slice(0, -4) + [...q.slice(-4)].map((c, i) => c === 'X' ? l4[i] : c).join(''); } if (/\d/.test(q)) forms.push([q, 0]); }
+        if (!/\d/.test(S) || !forms.length) return null; let res = 'no';
+        for (const [q, closed] of forms) for (const st of closed && H ? [0, 1] : [0]){ let bad = 0, hit = 0;
+          [...S].forEach((c, i) => { if (!/\d/.test(c) || bad) return; const at = st && i < H ? i : q.length - Ln + i; if (at < 0 || at >= q.length){ if (closed) bad = 1; return; } if (/\d/.test(q[at])){ if (q[at] === c) hit++; else bad = 1; } });
+          if (!bad && hit >= 2) return 'yes'; if (!bad) res = 'place'; }
+        return res; };
       const mkco = (accts, conf, guess) => { const c = {id: 'zzbf', name: 'ZZ BF', bankAccounts: JSON.parse(JSON.stringify(accts)), choices: {}};
         Object.entries(conf || {}).forEach(([k, v]) => choiceConfirm(c, k, v, {nosave: true})); Object.entries(guess || {}).forEach(([k, v]) => choiceGuess(c, k, v, 'made-up')); return c; };
       const accSets = [
@@ -1206,28 +1220,21 @@ with sync_playwright() as p:
         if (ln && aFull && N0(ln) !== N0(aFull)) out.viol.push(['ledger used vs the account’s number', ctx, sig(r1)]);
         if (ln && !aFull && a4.length === 4 && !ln.endsWith(a4)) out.viol.push(['ledger used vs the account’s last 4', ctx, sig(r1)]);
         if (ao) continue;     // the person tied the statement: their say on the statement's own digits
-        if (use && ln && n.full && N0(ln) !== N0(n.full) && !(aFull && N0(aFull) === N0(ln))) out.viol.push(['ledger used vs the statement’s full number', ctx, sig(r1)]);
+        // (review 11) the ledger used against the statement by THE RULE: never one every alignment contradicts
+        if (use && ln && ORC(ln, '', sn) === 'no') out.viol.push(['ledger used although the statement contradicts its number (review 11)', ctx, sig(r1)]);
         if (use && ln && !n.full && n.tail && !ln.endsWith(n.tail)) out.viol.push(['ledger used vs the statement’s last digits', ctx, sig(r1)]);
-        if (use && ln && !n.full && n.head && !N0(ln).startsWith(N0(n.head))) out.viol.push(['ledger used vs the statement’s first digits', ctx, sig(r1)]);
         if (use && n.none) out.viol.push(['a statement with no number used', ctx, sig(r1)]);
         if (use && bankNoFits(acc, n) === false) out.viol.push(['the statement’s digits are not the account’s', ctx, sig(r1)]);
-        // (review 5) a masked number place by place against the account's full number of the same length, zeros kept
-        if (use && n.pat && aFull && n.pat.length === aFull.length && ![...n.pat].every((ch, i) => !/\d/.test(ch) || ch === aFull[i])) out.viol.push(['masked digits not in their places', ctx, sig(r1)]);
         if (use && co.bankAccounts.filter(a => bankNoFits(a, n) === true).length > 1) out.viol.push(['used with two accounts fitting', ctx, sig(r1)]);
-        // (review 7, H1) the reviewer's three invariants, by an oracle of their own: every digit a mask shows, wherever it sits
-        if (use && aFull && CONTRA(sn, aFull)) out.viol.push(['used although a digit it shows contradicts the account (review 7)', ctx, sig(r1)]);
-        if (r1.kind === 'ready' && ln && CONTRAF(sn, ln)) out.viol.push(['ready although a digit it shows contradicts the confirmed ledger\u2019s number (review 7)', ctx, sig(r1)]);
-        if (use && co.bankAccounts.slice(1).some(a => bankFullNo(a.acct) && FITS(sn, bankFullNo(a.acct)) && !(aFull && N0(aFull) === N0(bankFullNo(a.acct))))) out.viol.push(['used although another account fits too (review 7)', ctx, sig(r1)]);
-        // (review 8) an account known only by its last 4 (or a masked stored number), a ledger number that is only a last 4,
-        // another account known by its last 4 fitting too, and never exact from a mask
-        if (use && !aFull && CONTRA4(sn, a4)) out.viol.push(['used although a digit it shows in the last 4 places contradicts the account\u2019s last 4 (review 8)', ctx, sig(r1)]);
-        if (r1.kind === 'ready' && confLed && !bankFullNo(confLed.acNo) && D(confLed.acNo).length >= 4 && CONTRA4(sn, D(confLed.acNo).slice(-4))) out.viol.push(['ready although the confirmed ledger\u2019s last 4 contradicts the statement (review 8)', ctx, sig(r1)]);
-        if (use && co.bankAccounts.slice(1).some(a => !bankFullNo(a.acct) && D(a.last4).length === 4 && /\d/.test(RN(sn).p.slice(-4)) && !CONTRA4(sn, D(a.last4)))) out.viol.push(['used although another account known by its last 4 fits too (review 8)', ctx, sig(r1)]);
+        // (review 11) THE RULE's invariants, by the oracle above: used only for an account the statement fits (or one that
+        // shows no number), never while another account fits too, never against a confirmed ledger it contradicts
+        if (use && ORC(acc.acct, acc.last4, sn) !== null && ORC(acc.acct, acc.last4, sn) !== 'yes') out.viol.push(['used although the statement does not fit the account (review 11)', ctx, sig(r1)]);
+        if (r1.kind === 'ready' && confLed && ORC(confLed.acNo, '', sn) === 'no') out.viol.push(['ready although the statement contradicts the confirmed ledger\u2019s number (review 11)', ctx, sig(r1)]);
+        if (use && co.bankAccounts.slice(1).some(a => ORC(a.acct, a.last4, sn) === 'yes')) out.viol.push(['used although another account fits too (review 11)', ctx, sig(r1)]);
         if (r1.kind === 'auto' && (RN(sn).m || RN(sn).d.length < 6)) out.viol.push(['exact from a mask or a short number (review 8)', ctx, sig(r1)]);
         // (review 6) the digits a mask shows, read from the text with its spaces, dots and dashes taken out (an oracle of its own)
         { const pn = String(sn).replace(/[\s.-]/g, ''), mk = /[x*\u2022]/i.test(pn), et = mk ? (pn.match(/\d+$/) || [''])[0] : '', eh = mk ? (pn.match(/^\d+/) || [''])[0] : '';
           if (use && mk && aFull && et && !aFull.endsWith(et)) out.viol.push(['the masked number\u2019s last digits are not the account\u2019s', ctx, sig(r1)]);
-          if (use && mk && aFull && eh && pn.length !== aFull.length && !aFull.startsWith(eh)) out.viol.push(['the masked number\u2019s first digits are not the account\u2019s', ctx, sig(r1)]);
           if (use && mk && !aFull && et && a4.length === 4 && !(et.length >= 4 ? et.endsWith(a4) : a4.endsWith(et))) out.viol.push(['the masked number\u2019s last digits are not the account\u2019s last 4', ctx, sig(r1)]); }
         if (r1.kind === 'auto'){
           if (!n.full) out.viol.push(['exact from a number not printed in full', ctx, sig(r1)]);
@@ -1255,12 +1262,11 @@ with sync_playwright() as p:
         rn++; out.kinds['random ' + r1.kind] = (out.kinds['random ' + r1.kind] || 0) + 1;
         const ctx = [accs.map(a => a.acct).join(' + '), sn, leds.map(l => l.acNo).join(' + '), JSON.stringify(cf)], aF = bankFullNo(acc.acct);
         const use = r1.kind === 'ready' ? leds.find(l => l.name === cf['bank:a1']) : r1.kind === 'auto' ? leds.find(l => l.name === r1.pre) : null, ln = use ? bankFullNo(use.acNo) : '';
-        if (use && aF && CONTRA(sn, aF)) out.viol.push(['random: used although a digit it shows contradicts the account', ctx, sig(r1)]);
-        if (r1.kind === 'ready' && ln && CONTRAF(sn, ln)) out.viol.push(['random: ready although a digit it shows contradicts the confirmed ledger\u2019s number', ctx, sig(r1)]);
-        if (use && two && FITS(sn, G) && !(aF && N0(aF) === N0(G))) out.viol.push(['random: used although another account fits too', ctx, sig(r1)]);
+        // (review 11) by THE RULE's oracle
+        if (use && ORC(acc.acct, acc.last4, sn) !== 'yes') out.viol.push(['random: used although the statement does not fit the account', ctx, sig(r1)]);
+        if (r1.kind === 'ready' && ln && ORC(ln, '', sn) === 'no') out.viol.push(['random: ready although the statement contradicts the confirmed ledger\u2019s number', ctx, sig(r1)]);
+        if (use && two && ORC(accs[1].acct, accs[1].last4, sn) === 'yes') out.viol.push(['random: used although another account fits too', ctx, sig(r1)]);
         if (use && !RN(sn).d) out.viol.push(['random: used with no digit shown', ctx, sig(r1)]);
-        if (use && !aF && CONTRA4(sn, F.slice(-4))) out.viol.push(['random: used although a digit in the last 4 places contradicts the account\u2019s last 4 (review 8)', ctx, sig(r1)]);
-        if (use && two && !accs[1].acct && F.slice(-4) !== G.slice(-4) && /\d/.test(RN(sn).p.slice(-4)) && !CONTRA4(sn, G.slice(-4))) out.viol.push(['random: used although another account known by its last 4 fits too (review 8)', ctx, sig(r1)]);
       }
       out.random = rn;
       return out; }"""
@@ -1301,6 +1307,7 @@ with sync_playwright() as p:
       const A = () => ({id: 'a1', bank: 'Zeta Bank', acct: '001122334455', last4: '4455'}), ZL = [L('Zeta Bank', 'Bank Accounts', '001122334455')];
       const d = (k, c, st, leds) => { const r = bankLedgerDecide(c, c.bankAccounts[0], null, leds, st); out[k] = r.kind + (r.why ? ':' + r.why : '') + (r.mismatch ? ':ledger' : ''); out[k + ' words'] = bankStmtWhy(c, c.bankAccounts[0], st); };
       d('1122XXXX4455', mk([A()], {'bank:a1': 'Zeta Bank'}), {acct: '1122XXXX4455', bank: 'Zeta Bank'}, ZL);
+      d('9922XXXX4455', mk([A()], {'bank:a1': 'Zeta Bank'}), {acct: '9922XXXX4455', bank: 'Zeta Bank'}, ZL);
       d('0000XXXX4455', mk([A()], {'bank:a1': 'Zeta Bank'}), {acct: '0000XXXX4455', bank: 'Zeta Bank'}, ZL);
       d('0011XXXX4455', mk([A()], {'bank:a1': 'Zeta Bank'}), {acct: '0011XXXX4455', bank: 'Zeta Bank'}, ZL);
       d('twins', mk([{id: 'a1', bank: 'Zeta Bank', acct: '0012345678', last4: '5678'}, {id: 'a2', bank: 'Zeta Bank', acct: '12345678', last4: '5678'}], {}), {acct: '0012345678', bank: 'Zeta Bank'}, [L('Zeta Bank', 'Bank Accounts', '12345678')]);
@@ -1310,9 +1317,10 @@ with sync_playwright() as p:
       out.sayKept = said('998877665544'); out.sayChanged = said('998877660000');
       return out; }"""
     hz = A.evaluate(HZ)
-    ok(hz["1122XXXX4455"] == "which:number" and hz["0000XXXX4455"] == "which:number" and hz["0011XXXX4455"] == "ready", "masked heads compared place by place, zeros kept: 1122XXXX4455 and 0000XXXX4455 asked, 0011XXXX4455 ready (%s)" % {k: v for k, v in hz.items() if "words" not in k})
+    # (review 11) THE RULE: a full number's leading zeros dropped or kept, so 1122XXXX4455 is 001122334455 printed without its zeros
+    ok(hz["9922XXXX4455"] == "which:number" and hz["0000XXXX4455"] == "which:number" and hz["0011XXXX4455"] == "ready" and hz["1122XXXX4455"] == "ready", "masked heads compared, zeros dropped or kept: 9922XXXX4455 and 0000XXXX4455 asked, 0011XXXX4455 and 1122XXXX4455 ready (%s)" % {k: v for k, v in hz.items() if "words" not in k})
     ok(hz["twins"] == "which:number" and hz["two share the last 4"] == "which:number", "two accounts both fitting (only leading zeros apart; sharing the last 4 under a mask): asked (%s, %s)" % (hz["twins"], hz["two share the last 4"]))
-    ok("different account that also ends in 4455" in hz["1122XXXX4455 words"] and "(··4455) is not this bank account’s (··4455)" not in hz["1122XXXX4455 words"], "L3: the same last digits said plainly (%r)" % hz["1122XXXX4455 words"])
+    ok("(9922XXXX4455) are not this bank account’s (··4455)" in hz["9922XXXX4455 words"] and "(··4455) is not this bank account’s (··4455)" not in hz["9922XXXX4455 words"], "L3: the same last digits said plainly, the number as printed (%r)" % hz["9922XXXX4455 words"])
     ok(hz["sayKept"] == "ready" and hz["sayChanged"] != "ready", "L2: the person's say holds while that ledger's number is the one it had; asked again once it changes (%s, %s)" % (hz["sayKept"], hz["sayChanged"]))
     A.evaluate("() => { B().showSettings = true; render(); }"); A.wait_for_timeout(600)
     if A.locator("#app [data-accno-change]").count():
@@ -1402,7 +1410,8 @@ with sync_playwright() as p:
             "two fit: XXXXXX33XXXX": "which:number", "one fits: XXXXXXXX44XX": "ready"}
     ok(all(kinds.get(k) == v for k, v in want.items()), "every digit a mask shows is compared, wherever it sits: middle digits not the account's asked, the right ones ready, two accounts fitting asked (%s)" % {k: (kinds.get(k), v) for k, v in want.items() if kinds.get(k) != v})
     ok(inn["fitsNone"] is None and inn["fitsMid"] is False and inn["fitsMidOk"] is True, "nothing to compare only when no digit is shown (%s, %s, %s)" % (inn["fitsNone"], inn["fitsMid"], inn["fitsMidOk"]))
-    ok("only a few digits from the middle" in inn["XXX44XXX words"] and "Nothing was posted" in inn["XXX44XXX words"], "middle digits only, of another length: said plainly (%r)" % inn["XXX44XXX words"])
+    # (review 11) laid from the end, as every mask is: its 44 is not the account's there, said as printed
+    ok("(XXX44XXX) are not this bank account’s (··4455)" in inn["XXX44XXX words"] and "Nothing was posted" in inn["XXX44XXX words"], "middle digits of another length, laid from the end: said plainly (%r)" % inn["XXX44XXX words"])
     ok("(XXXX XXXX 99XX) are not this bank account\u2019s (\u00b7\u00b74455)" in inn["XXXX XXXX 99XX words"], "the digits a mask shows said as printed, not as its last digits (%r)" % inn["XXXX XXXX 99XX words"])
     ok(inn["l3fits"] is True and inn["l3"] == "which:number", "L3: 036189 is a part of 54189036189 (zeros kept): asked which account, never posted into the other (%s, %s)" % (inn["l3fits"], inn["l3"]))
     # the press itself (review 7's interior.py): XXXX XXXX 99XX against the ··4455 account with Zeta Bank confirmed
@@ -1636,6 +1645,24 @@ with sync_playwright() as p:
     press(A, ms=1500)
     ok(len(A.evaluate("() => window.__sent")) == 1 and A.locator("#app [data-post-ask]").count() == 0, "review 10: XXXX22XX4455 with a2 009988774455 ruled out by its middle digits: posted, not asked (%s)" % A.evaluate("() => window.__sent"))
     A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # (review 11, findings 1 and 2) one rule for every account: a short mask starting with a digit fits a1 (known by its last 4
+    # or a stored mask) and a2 (a full number): asked, and the question offers BOTH by name and last 4; nothing sent
+    for a1acct in ["", "XXXXXXXX4455"]:
+        for acct in ["4X55", "44XX", "34X55", "XX55"]:
+            case([["Zeta Bank", "Bank Accounts", ""], ["Omega Two", "Bank Accounts", "001122334455"]], [{"id": "a1", "bank": "Zeta Bank", "acct": a1acct, "last4": "4455"}, {"id": "a2", "bank": "Omega Bank", "acct": "001122334455", "last4": "4455"}],
+                 {"bank:a1": "Zeta Bank", "bank:a2": "Omega Two", "postTo": "ZZ Basics Traders"}, {"acct": acct, "k": "s11" + a1acct[-2:] + acct})
+            press(A, ms=1500)
+            sent = A.evaluate("() => window.__sent"); wv = A.evaluate(ASKV) or {}; opts = " | ".join(t for v, t in wv.get("opts", []))
+            qw = A.evaluate("() => { const q = document.querySelector('#app [data-post-ask=which]'); return q ? q.getAttribute('aria-label') || '' : ''; }")
+            ok(sent == [] and "Omega Bank ··4455" in opts and "Zeta Bank ··4455" in opts and "Zeta Bank ··4455" in qw and "Omega Bank ··4455" in qw,
+               "review 11: a1 %r, a2 001122334455, statement %r: asked, both accounts offered and named, nothing sent (%s | %s | %r)" % (a1acct or "last 4 only", acct, sent, opts, qw))
+            A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # (review 11, finding 10) the confirmed ledger's number is the account's own without (or with) its leading zeros: posted
+    for accd, led, acct in [(A1, "1122334455", "0011XXXX4455"), (A1, "1122334455", "00XXXXXXXX55"), ({"id": "a1", "bank": "Zeta Bank", "acct": "1122334455", "last4": "4455"}, "001122334455", "11XXXXXX55")]:
+        case([["Zeta Bank", "Bank Accounts", led]], [accd], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": acct, "k": "f11" + acct[:4]})
+        press(A, ms=1500)
+        ok(len(A.evaluate("() => window.__sent")) == 1 and A.locator("#app [data-post-ask]").count() == 0, "review 11: account %s, ledger %s, statement %r: posted, not asked (%s)" % (accd["acct"], led, acct, A.evaluate("() => window.__sent")))
+        A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
     # (low 1) the question says a middle-digit mask as the line does
     case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": "XXXX XXXX 99XX", "k": "w10"})
     press(A, ms=1500)

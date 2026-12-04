@@ -34,21 +34,21 @@ const FIT = [
   [A, "0011.2233.4455", true], [A, "XXXXXXXX4455", true], [A, "XXXX XXXX 4455", true], [A, "****4455", true],
   [A, "##########55", true], [A, "XXXX XXXX 99XX", false], [A, "XXXXX9XXXXXX", false], [A, "XXXX XXXX 44XX", true],
   [A, "XXXX 99XX XXXX 4455", false], [A, "##99##334455", false], [A, "####-99##-4455", false], [A, "9911/22/334455", false],
-  [A, "99/11/22/33/4455", false], [A, "XXXXXXXXX9X55", false], [A, "0011XXXXXX55", true], [A, "1122XXXX4455", false],
+  [A, "99/11/22/33/4455", false], [A, "XXXXXXXXX9X55", false], [A, "0011XXXXXX55", true], [A, "1122XXXX4455", true],
   [A, "0011XX4455", true], [A, "0011XXXX", true], [A, "1234....4455", false], [A, "0011....4455", true], [A, "2233....4455", false],
   [A, "A/c No. 0011 2233 4455 (SB)", true], [A, "XXXX1234 - Main Br", false], [A, "ZETA0001234 XXXXXXXX4455", true],
   [A, "XXXXXXXX4455 Br 0263", true], [A, "A/c # 001122334455", true], [A, "XXXXXXXXXXXX", null], [A, "4455", true],
   [A, "9955", false], [A, "55", true], [A, "22334455", true], [A, "1122334455", true], [A, "91122334455", false],
-  [A, "0263001122334455", true], [A, "XXXX001122334455", true], [A, "XX9X XXXX XXXX 4455", false], [A, "XXXX XX33 4455", true],
+  [A, "0263001122334455", false], [A, "XXXX001122334455", true], [A, "XX9X XXXX XXXX 4455", false], [A, "XXXX XX33 4455", true],
   [A, "•••• •••• 4455", true], [A, "●●●●●●●●9955", false],
   [A, "xxxxxxxx4455", true], [A, "0011 XXXX XXXX 4455", true], [A, "XX22XX4455", true], [A, "XX99XX4455", false],
-  [A, "XXXX22XXXXXX", true], [A, "XXXX33XXXX", false], [A, "XXXX.XXXX.4455", true], [A, "0011 2233 4456", false],
-  [A, "XXXX-XXXX-4X55", true], [A, "XXXX-XXXX-9X55", false], [A, "X0XXXXXXXXXX4455", false], [A, "1XXXXXXX4455", false],
+  [A, "XXXX22XXXXXX", true], [A, "XXXX33XXXX", true], [A, "XXXX.XXXX.4455", true], [A, "0011 2233 4456", false],
+  [A, "XXXX-XXXX-4X55", true], [A, "XXXX-XXXX-9X55", false], [A, "X0XXXXXXXXXX4455", true], [A, "1XXXXXXX4455", true],
   [B, "XXXX XXXX 99XX", false], [B, "XXXXXXXX9X55", false], [B, "XXXX XXXX 9955", false], [B, "XXXX XXXX 44XX", true],
   [B, "XXXXXXXX4455", true], [B, "001122334455", true], [B, "556677889900", false], [B, "99XXXXXXXXXX", false],
   [B, "XXXXXXXXXXXX", null], [B, "4455", true], [B, "9911/22/334455", true], [B, "1234....9455", false],
   [C, "XXXX XXXX 99XX", false], [C, "XXXXXXXX4455", true], [C, "0011XXXX4455", true], [C, "XXXXXXXX9X55", false], [C, "XXXX4455", true],
-  [D, "001122334455", true], [D, "XXXX XXXX 44XX", true], [D, "00XXXXXX4455", false], [D, "XXXXXX4455", true], [D, "XXXXXX9455", false],
+  [D, "001122334455", true], [D, "XXXX XXXX 44XX", true], [D, "00XXXXXX4455", true], [D, "XXXXXX4455", true], [D, "XXXXXX9455", false],
   [E, "036189", true], [E, "XXXXXXX6189", true], [E, "XXXXXXX6188", false],
   // (review 10, 1) first digits that reach into the last 4 places are laid on the last 4 too
   [B, "9988776633X5", false], [B, "9X55", false], [B, "99999999X5", false], [B, "998877664455", true], [B, "99887766X455", true],
@@ -158,13 +158,89 @@ const DEC = [
 ];
 for (const [what, accs, conf, leds, raw, want] of DEC){ const r = dec(accs, conf, leds, raw); ok(want(r.k) && r.same, what + ": '" + raw + "' (" + r.k + (r.same ? "" : ", not the same twice or inputs changed") + ")"); }
 // the words for the line, as printed and plain
-const w1 = dec([A], "Zeta Bank", ZL, "XXXX XXXX 99XX").words, w2 = dec([A], "Zeta Bank", ZL, "XXXX33XXXX").words;
+const w1 = dec([A], "Zeta Bank", ZL, "XXXX XXXX 99XX").words, w2 = dec([A], "Zeta Bank", ZL, "XXX44XXX").words;
 ok(/\(XXXX XXXX 99XX\)/.test(w1) && !/··99/.test(w1), "a mask said as printed, never as ··99 (" + w1 + ")");
-ok(/only a few digits from the middle/.test(w2), "middle digits only, another length: said so (" + w2 + ")");
+// (review 11) a mask of another length laid from the end, where its digits are not the account's: said as printed
+ok(/The digits this statement shows of its account number \(XXX44XXX\) are not this bank account’s \(··4455\)/.test(w2), "middle digits of another length, laid from the end: said as printed (" + w2 + ")");
 
 // (review 10, low 6) Bank settings and tying at upload (src/js/60-choices.js bankFullNo): a dotted mask is not a full number
-for (const [raw, want] of [["2233....4455", ""], ["0011 2233 4455", "001122334455"], ["1234\u20264455", ""], ["????22334455", ""], ["0011.2233.4455", "001122334455"]])
+for (const [raw, want] of [["2233....4455", ""], ["0011 2233 4455", "001122334455"], ["1234\u20264455", ""], ["????22334455", ""], ["0011.2233.4455", "001122334455"], ["\u03a7\u03a7\u03a7\u03a722334455", ""], ["\u03c7\u03c7\u03c7\u03c722334455", ""]])
   ok(X.bankFullNo(raw) === want, "bankFullNo('" + raw + "') is '" + want + "' (got '" + X.bankFullNo(raw) + "')");
+
+// 4. (review 11) ONE symmetric rule for every account (findings 1, 2, 4, 5 and 10 of review 10)
+const Z1 = {acct: "", last4: "4455", bank: "Zeta Bank"}, Z1m = {acct: "XXXXXXXX4455", last4: "4455", bank: "Zeta Bank"}, O2 = {acct: "001122334455", last4: "4455", bank: "Omega Bank"};
+const two = (accs, i, raw, confs, leds) => { const c = co(accs); Object.entries(confs).forEach(([k, v]) => { c.choices["bank:" + k] = {value: v, state: "confirmed"}; });
+  const acc = c.bankAccounts[i], st = {acct: raw, bank: acc.bank, acctId: acc.id}, d = X.bankLedgerDecide(c, acc, null, leds, st), chk = X.bankStmtCheck(c, acc, raw, "");
+  return {k: d.kind + (d.why ? ":" + d.why : "") + (d.mismatch ? ":ledger" : ""), fits: ((chk && chk.fits) || []).map(a => a.id).sort().join(","), words: X.bankStmtWhy(c, acc, st), d}; };
+const OL = [L("Zeta Bank", ""), L("Omega Two", "001122334455")];
+for (const z of [Z1, Z1m]) for (const raw of ["4X55", "44XX", "34X55", "4•55", "44X5", "XX55"]) for (const i of [0, 1]){
+  const r = two([z, O2], i, raw, {a1: "Zeta Bank", a2: "Omega Two"}, OL);
+  ok(r.k === "which:number" && r.fits === "a1,a2" && /Zeta Bank ··4455/.test(r.words) && /Omega Bank ··4455/.test(r.words) && /fits more than one/.test(r.words),
+    "(1, 2) a1 " + show(z) + " and a2 001122334455, statement '" + raw + "' tied to a" + (i + 1) + ": asked, both offered by name and last 4 (" + r.k + ", fits " + r.fits + ", " + r.words + ")");
+}
+{ const r = two([Z1, O2], 0, "24X52", {a1: "Zeta Bank", a2: "Omega Two"}, OL); ok(r.k === "which:number" && r.fits === "", "(1) '24X52' fits neither: asked (" + r.k + ", fits " + r.fits + ")"); }
+{ const r = two([Z1, O2], 0, "XXXX XXXX 9955", {a1: "Zeta Bank", a2: "Omega Two"}, OL); ok(r.k === "which:number" && r.fits === "" && !/fits/.test(r.words), "the words never say it fits when nothing fits (" + r.words + ")"); }
+{ const r = two([{acct: "", last4: "9900", bank: "Zeta Bank"}, O2], 0, "XXXX44X5", {a1: "Zeta Bank", a2: "Omega Two"}, OL);
+  ok(r.k === "which:number" && r.fits === "a2" && r.d.other && r.d.other.id === "a2" && /fits Omega Bank ··4455, not this bank account \(Zeta Bank ··9900\)/.test(r.words), "only another account fits: that one offered and named (" + r.k + ", " + r.words + ")"); }
+// (10) the ledger's number is the account's own with or without its leading zeros: the mask laid on it in either form
+for (const [acc, led, raw] of [[A, "1122334455", "0011XXXX4455"], [A, "1122334455", "00XXXXXXXX55"], [D, "001122334455", "11XXXXXX55"]]){
+  const conf = dec([acc], "Zeta Bank", [L("Zeta Bank", led)], raw), none = (() => { const c = co([acc]); return X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", led)], {acct: raw, bank: "Zeta Bank", acctId: "a1"}); })();
+  ok(conf.k === "ready" && none.kind === "suggest" && none.suggest === "Zeta Bank", "(10) account " + show(acc) + ", ledger " + led + ", statement '" + raw + "': ready when confirmed, suggested with no choice (" + conf.k + ", " + none.kind + " " + none.suggest + ")");
+}
+// (4) the mismatch words quote a full number as printed when its last 4 are the ledger's; (5) a new account's label only with 4 last digits
+ok(X.bankNoSay("0911 2233 4455", "4455") === "0911 2233 4455" && X.bankNoSay("556677889900", "4455") === "··9900", "(4) a number said as printed when its last 4 are the ledger's (" + X.bankNoSay("0911 2233 4455", "4455") + ")");
+{ const lz = [L("Zeta Bank", "1122334455")]; ctx.Ledgers.list = () => lz; const r = dec([B], "Zeta Bank", lz, "0911 2233 4455"); ctx.Ledgers.list = () => []; ok(r.k === "ask:ledger" && /this statement’s \(0911 2233 4455\)/.test(r.words), "(4) the ledger's number is not the statement's: the line quotes it as printed (" + r.k + ", " + r.words + ")"); }
+const nl = X.bankNoLabel || (() => "missing");
+ok(nl("XX55") === "" && nl("XXXXXXXX4455") === "··4455" && nl("001122334455") === "··4455", "(5) a new account's label shows digits only when its last 4 are printed");
+
+// 5. (review 11) brute force: every mask up to 14 places, over 3-account sets (one known only by its last 4, one by a
+// stored mask, one full number with leading zeros), against an oracle written from the rule's words: FinCom never goes
+// on (posts) for an account when another account also fits, and a question names every account that fits
+const oracle = (acc, raw) => {
+  const n = X.bankStNo(raw), P = n.full || n.pat || n.tail || "", L = P.length, H = n.pat ? n.head.length : 0, an = X.bankStNo(acc.acct), F = an.full;
+  let forms = [];
+  if (F){ let x = F; forms.push([x, 1]); while (x[0] === "0" && x.length > 1){ x = x.slice(1); forms.push([x, 1]); } for (let z = 1; F.length + z <= L; z++) forms.push(["0".repeat(z) + F, 1]); }
+  else { let s = an.pat || an.tail; const l4 = String(acc.last4 || ""); if (l4.length === 4){ if (!s) s = l4; else if (s.length >= 4) s = s.slice(0, -4) + s.slice(-4).split("").map((c, i) => c === "X" ? l4[i] : c).join(""); } if (/\d/.test(s)) forms.push([s, 0]); }
+  for (const [s, closed] of forms) for (const fromStart of closed && H ? [0, 1] : [0]){
+    let bad = 0, hit = 0;
+    P.split("").forEach((c, i) => { if (!/\d/.test(c) || bad) return; const at = fromStart && i < H ? i : s.length - L + i;
+      if (at < 0 || at >= s.length){ if (closed) bad = 1; return; } if (/\d/.test(s[at])){ if (s[at] === c) hit++; else bad = 1; } });
+    if (!bad && hit >= 2) return true;
+  }
+  return false;
+};
+const SETS = [
+  [{acct: "", last4: "4455", bank: "Zeta Bank"}, {acct: "XXXXXXXX4455", last4: "4455", bank: "Omega Bank"}, {acct: "001122334455", last4: "4455", bank: "Kappa Bank"}],
+  [{acct: "", last4: "3455", bank: "Zeta Bank"}, {acct: "XX99XXXX3455", last4: "3455", bank: "Omega Bank"}, {acct: "0000887734455", last4: "4455", bank: "Kappa Bank"}],
+];
+let cases = 0, bad = 0, badGo = 0;
+const t0 = Date.now();
+for (const set of SETS){
+  const c = co(set), accs = c.bankAccounts, F = set[2].acct, m = set[1].acct.replace(/X/g, "1");
+  for (let L = 2; L <= 14; L++){
+    const end = x => x.length >= L ? x.slice(-L) : "0".repeat(L - x.length) + x, fromS = x => x.length >= L ? x.slice(0, L) : x + "5".repeat(L - x.length);
+    const srcs = [end(F), fromS(F), fromS(F.replace(/^0+/, "")), end(m), end("99887766" + set[0].last4), end(F).slice(0, L - 2) + "9" + end(F).slice(-1)];
+    const seen = new Set();
+    for (const src of srcs) for (let bits = 1; bits < (1 << L); bits++){
+      let raw = ""; for (let i = 0; i < L; i++) raw += bits & (1 << (L - 1 - i)) ? src[i] : "X";
+      if (seen.has(raw)) continue; seen.add(raw);
+      const O = accs.filter(a => oracle(a, raw)).map(a => a.id);
+      for (const acc of accs){
+        cases++;
+        const r = X.bankStmtCheck(c, acc, raw, ""), offered = r ? (r.fits || []).map(a => a.id) : [acc.id];
+        const goesOn = !r, wrong = goesOn ? O.some(id => id !== acc.id) || !O.includes(acc.id) : (r.why === "number" && O.some(id => !offered.includes(id)));
+        if (wrong){ bad++; if (goesOn) badGo++; if (bad <= 8) console.log("  FAIL brute: set " + SETS.indexOf(set) + ", '" + raw + "' tied to " + acc.id + ": oracle fits " + O.join(",") + ", FinCom " + (goesOn ? "goes on" : "offers " + offered.join(","))); }
+      }
+    }
+  }
+  // the press itself on a sample: ready only when the account is the only one the oracle fits
+  for (const raw of ["4X55", "44XX", "XX55", "XXXX88773X55", "00XXXXXX4455", "XXXXXXXX3455", "0000887734455", "887734455", "99XXXXXX4455"]) for (const acc of accs){
+    const cc = co(set); cc.choices["bank:" + acc.id] = {value: "Zeta Bank", state: "confirmed"};
+    const d = X.bankLedgerDecide(cc, cc.bankAccounts[accs.indexOf(acc)], null, [L("Zeta Bank", "")], {acct: raw, bank: acc.bank, acctId: acc.id}), O = accs.filter(a => oracle(a, raw)).map(a => a.id);
+    ok(d.kind !== "ready" || (O.length === 1 && O[0] === acc.id), "the press: '" + raw + "' tied to " + acc.id + " is " + d.kind + " (oracle fits " + O.join(",") + ")");
+  }
+}
+ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");
 process.exit(fails ? 1 : 0);
