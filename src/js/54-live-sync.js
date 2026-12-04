@@ -59,6 +59,8 @@ Object.assign(BookItems, {
     });
     return out;
   },
+  // the list marker (the item "" of a list of things with ids: its rows are items of their own)
+  marker(d){ return !!(d && typeof d === "object" && !Array.isArray(d) && Object.keys(d).length === 1 && d.$t === "arr"); },
   // rows from the server into a books object: only the keys they touch are rebuilt
   put(b, rows){
     const by = {}, keys = BookSync.keys();
@@ -225,6 +227,9 @@ Object.assign(BookItems, {
     if (!row || !row.data) return;
     const sb = await BookSync.loadBase(cid), mine = (await BookSync.localWork(cid)) || {}, clash = [];
     const merged = sb.rev === 0 && !Object.keys(sb.base || {}).length && !Object.keys(mine).length ? row.data : BookSync.merge(sb.base || {}, mine, row.data, [], clash);
+    // (next-fix-books-opening, check round 7) the blob's salary months this copy lacks and the person did not take out are
+    // kept (a copy wiped by the old bug merged as this browser's change, and its one month went up as the client's items)
+    if (merged && Array.isArray(row.data.salary) && (await BookSync.salaryLost(cid, row.data.salary, merged.salary)).length) merged.salary = await BookSync.withMonths(cid, merged.salary, row.data.salary);
     if (BookSync.opening(cid)) return;        // (next-fix-books-opening) as take: read again once the books are open
     await BookSync.keepBase(cid, row.rev, row.data);
     await BookSync.apply(cid, merged);
@@ -278,7 +283,10 @@ Object.assign(BookItems, {
     Object.entries(out).forEach(([k, keys]) => {
       if (!present.has(k)) return;
       const left = had[k] - keys.length;
-      if (keys.length > 3 && keys.length > had[k] * 0.25 && !(this.allowMass && this.allowMass[cid + "|" + k])){
+      // (check round 7) the salary's rows superseded by one list sent whole: not kept on the server (sending the list
+      // marker again later brought them back, with months the person had removed)
+      const whole = k === "salary" && mine.has(this.ik(k, "")) && !this.marker(mine.get(this.ik(k, "")).d);
+      if (!whole && keys.length > 3 && keys.length > had[k] * 0.25 && !(this.allowMass && this.allowMass[cid + "|" + k])){
         s.held = Object.assign({}, s.held, {[k]: {n: keys.length, of: had[k], at: new Date().toISOString()}});
         held = true;
         console.warn("FinCom: " + keys.length + " of " + had[k] + " items of " + k + " missing here; not removed on the server" + (left ? "" : " (none left)"));
@@ -292,9 +300,20 @@ Object.assign(BookItems, {
     if (send.some(x => x[2].k === "salary" && (x[2].i === "" || x[2].del))){
       let lost;
       try {
-        const srv = {}; this.put(srv, (await this.fetch(cid, 0, "salary")).map(r => ({k: r.key, i: r.item, o: r.ord, d: r.data, del: r.deleted})));
+        const rows = await this.fetch(cid, 0, "salary"), srv = {}; this.put(srv, rows.map(r => ({k: r.key, i: r.item, o: r.ord, d: r.data, del: r.deleted})));
         lost = await BookSync.salaryLost(cid, srv.salary, work.salary);
-        if (lost.length && !again){ await BookSync.fillSalary(cid, work.salary, srv.salary); return this.pushNow(cid, true); }
+        if (lost.length && !again){
+          // (check round 7) not while the books open (nothing written then): again once they are open
+          if (!(await BookSync.fillSalary(cid, work.salary, srv.salary))){ setTimeout(() => this.schedule(cid), 2000); return 0; }
+          return this.pushNow(cid, true);
+        }
+        // (check round 7) the list marker sent while the server holds the salary as one list: the server's rows not in this
+        // copy are old ones (one list replaced them, and the server's list reads none of them); removed, else the marker
+        // brings them back (months the person removed, and the rest twice)
+        const last = new Map(); rows.forEach(r => last.set(r.item, r));
+        const top = last.get(""), mk = send.find(x => x[2].k === "salary" && x[2].i === "" && !x[2].del);
+        if (!lost.length && mk && this.marker(mk[2].d) && top && !top.deleted && !this.marker(top.data))
+          last.forEach((r, i) => { const key = this.ik("salary", i); if (i[0] === "#" && !r.deleted && !mine.has(key) && !send.some(x => x[0] === key)) send.push([key, "gone", {k: "salary", i, del: true}]); });
       } catch (e){ s.error = e.message; Live.fail(e); await this.keep(cid); return 0; }
       if (lost.length){ held = true; for (let n = send.length - 1; n >= 0; n--) if (send[n][2].k === "salary") send.splice(n, 1); }
     }

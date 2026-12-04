@@ -166,13 +166,29 @@ const BookSync = {
     const have = new Set((Array.isArray(mine) ? mine : []).map(r => this.monthOf(r))), g = await this.goneOf(cid);
     return [...new Set((Array.isArray(theirs) ? theirs : []).map(r => this.monthOf(r)))].filter(m => !have.has(m) && !g.has(m));
   },
-  // those months of the server's list put into this copy (its own months win) and kept here
-  async fillSalary(cid, mine, theirs){
+  // a list with the server's months it lacks (not taken out by the person) put in front; its own months win
+  async withMonths(cid, mine, theirs){
     const have = new Set((mine || []).map(r => this.monthOf(r))), g = await this.goneOf(cid);
-    const list = (Array.isArray(theirs) ? theirs : []).filter(r => !have.has(this.monthOf(r)) && !g.has(this.monthOf(r))).concat(mine || []);
-    if (S.books && S.books.cid === cid && !booksPlaceholder(S.books)){ S.books.salary = clone(list); await saveBooks({fromCloud: true}); try { render(); } catch (e){} }
-    else { const saved = await Books.load(cid, true); if (saved && saved.cid === cid){ saved.salary = list; await Books.save(cid, saved); } }
-    return list;
+    return (Array.isArray(theirs) ? theirs : []).filter(r => !have.has(this.monthOf(r)) && !g.has(this.monthOf(r))).map(r => clone(r)).concat(mine || []);
+  },
+  // those months of the server's list put into this copy and kept here; the list sent then, or null when not done
+  // (check round 7) put into the salary as it is when the server's answer came (a month kept meanwhile stays), never into
+  // books still opening (nothing is written then: the caller sends again once they are open)
+  async fillSalary(cid, mine, theirs){
+    await this.goneOf(cid);
+    if (this.opening(cid)) return null;
+    if (S.books && S.books.cid === cid){
+      const list = await this.withMonths(cid, S.books.salary, theirs);
+      if (this.opening(cid) || !S.books || S.books.cid !== cid) return null;
+      S.books.salary = list; await saveBooks({fromCloud: true}); try { render(); } catch (e){}
+      return clone(list);
+    }
+    const saved = await Books.load(cid, true);
+    if (!saved || saved.cid !== cid) return this.withMonths(cid, mine, theirs);
+    const list = await this.withMonths(cid, saved.salary, theirs);
+    if (S.books && S.books.cid === cid) return null;     // opened meanwhile: the open books are filled on the next pass
+    saved.salary = list; await Books.save(cid, saved);
+    return clone(list);
   },
   // the removals sent: their marks done with (those set since stay)
   async goneSent(cid, was){ if (!was.length) return; const g = await this.goneOf(cid); was.forEach(m => g.delete(m)); await this.keepGone(cid); },
@@ -234,8 +250,9 @@ const BookSync = {
         // (round 6) the salary list sent only with every month agreed with the server, or taken out by the person
         const was = [...(await this.goneOf(cid))];
         if (s.base && Array.isArray(s.base.salary) && !this.same(mine.salary, s.base.salary) && (await this.salaryLost(cid, s.base.salary, mine.salary)).length){
-          const row = await this.fetch(cid); mine.salary = await this.fillSalary(cid, mine.salary, row && row.data && row.data.salary);
-          if (this.opening(cid)){ s.again = true; break; }
+          const row = await this.fetch(cid), list = await this.fillSalary(cid, mine.salary, row && row.data && row.data.salary);
+          if (!list || this.opening(cid)){ s.again = true; break; }
+          mine.salary = list;
         }
         const res = await this.rpc("save_client_books", {p_client: cid, p_part: this.PART, p_base: s.rev, p_data: mine});
         if (res && res.ok){ await this.keepBase(cid, res.rev, mine); s.at = Date.now(); await this.goneSent(cid, was); break; }
