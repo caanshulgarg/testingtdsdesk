@@ -172,10 +172,10 @@ def run(br, w, kind):
     ok("employer’s PF and ESI are not in this voucher" in pg.inner_text("[data-employer-note]"), kind + " 6. the page says the employer's PF and ESI are booked separately")
     shot(pg, "6-tally-payroll-preview", kind)
     # (review 3) the salary payable ledger and the voucher type picked on the page, kept on the client
-    opts = pg.eval_on_selector_all("[data-pick-payable] option", "(os) => os.map((o) => o.value)")
-    ok("Salary Payable" in opts and pg.locator("[data-pick-vchtype] option").count() >= 1, kind + " 6. pickers: the salary payable ledger (" + str(len(opts) - 1) + " offered) and the voucher type")
     # (next-fix-payroll-clear) the payable FinCom found itself: the pickers wait behind "Ledger and voucher type"
     if pg.locator("[data-more=tp-settings] .pr-more-btn").count(): pg.click("[data-more=tp-settings] .pr-more-btn"); settle(pg, 150)
+    opts = pg.eval_on_selector_all("[data-pick-payable] option", "(os) => os.map((o) => o.value)")
+    ok("Salary Payable" in opts and pg.locator("[data-pick-vchtype] option").count() >= 1, kind + " 6. pickers: the salary payable ledger (" + str(len(opts) - 1) + " offered) and the voucher type")
     pg.select_option("[data-pick-payable]", "Salary Payable"); settle(pg, 250)
     ok(P()["co"].get("payrollPayable") == "Salary Payable" and "net ₹78,255.71 to Salary Payable" in pg.inner_text("[data-preview=tally]"), kind + " 6. the payable picked: kept on the client (co.payrollPayable)")
     # (review 9) the month of the sheet: on the start card, last month at first
