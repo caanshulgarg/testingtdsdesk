@@ -150,8 +150,8 @@ const Rec = {
   waiting(){
     const now = Date.now();
     return this.sorted().filter(r => (r.state === "received" || r.state === "held" || r.state === "fetching") && r.received_at && now - Date.parse(r.received_at) > 120000).map(r => {
-      const d = this.devOf(r.device_id), pc = this.pcOf(d, r.pc);
-      let why = pcScrub(r.held_why || "");
+      const d = this.devOf(r.device_id), x = this.rowWords(r, d), pc = x.pc;
+      let why = x.why;
       if (!why && d){ const ds = devState(d, now); why = ds.bridge === "offline" || ds.bridge === "none" ? pcCap(pc) + " is offline" : ds.tally === "closed" ? "Tally not open on " + pc : ""; }
       else if (d && r.state === "received"){ const ds = devState(d, now); if (ds.bridge === "offline" || ds.bridge === "none") why = pcCap(pc) + " is offline"; else if (ds.tally === "closed") why = "Tally not open on " + pc; }
       return {r, why: why || "not yet entered in the books"};
@@ -204,7 +204,7 @@ const Rec = {
       if (!kind){ fetching.push(w); return; }
       const company = r.company || (((S.companies || {})[r.client_id] || {}).name) || "a company";
       const day = /^\d{4}-\d{2}-\d{2}/.test(String(r.vch_date || "")) ? String(r.vch_date).slice(0, 10) : istDay(r.received_at) || "";
-      const dev = this.devOf(r.device_id), pc = this.pcOf(dev, r.pc);
+      const dev = this.devOf(r.device_id), pc = this.rowWords(r, dev).pc;
       const key = kind + "|" + company + "|" + (kind === "readstop" ? pc : kind === "masters" || kind === "baseline" ? "" : day) + (kind === "other" ? "|" + String(r.held_why || "") : "");
       if (!needs.has(key)) needs.set(key, {key, kind, cid: r.client_id || "", company, day: kind === "readstop" || kind === "masters" || kind === "baseline" ? "" : day, pc, deviceId: r.device_id || "", lines: []});
       needs.get(key).lines.push(r);
@@ -445,6 +445,14 @@ const Rec = {
   },
   // a computer in words: its label ("Computer 2", "this computer"), never its name (next-fix-no-names); a line's own pc
   // (the cloud's) said with the label too
+  // a line's computer and reason as shown (its label, the reason's names said as labels), kept with the line while the
+  // computers stay the same (next-fix-no-names: thousands of held lines, every drawing)
+  rowMemo: new WeakMap(),
+  rowWords(r, d){
+    const c = PcName.get().cache, h = this.rowMemo.get(r);
+    if (h && h.c === c && h.d === d && h.w === r.held_why) return h;
+    const x = {c, d, w: r.held_why, pc: this.pcOf(d, r.pc), why: pcScrub(r.held_why || "")}; this.rowMemo.set(r, x); return x;
+  },
   pcOf(dev, pc){ return dev ? tallyPcLabel(dev) : pc ? PcName.ofHost(pc) : "the Tally computer"; },
   // (bridge 2.3.1, the owner's last change: nothing is switched off by the 2-second rule any more; the per-company
   // "switched off" lines and their "Changes come from" advice are gone. A request not answered in time is said on the

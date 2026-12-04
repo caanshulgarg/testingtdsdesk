@@ -142,7 +142,7 @@ def matrix(p):
         dev(6, 'TALLY', 'TALLY\\\\Accounts'), dev(7, 'Sharma', 'SHARMA-PC\\\\Rent'), dev(8, 'NWS144', 'NWS144\\\\anshul')];
       TCloud.pane.devices = ds; TLight.st.all = ds; TLight.st.devs = ds.filter(d => !d.revoked);
       ['OFFICE Supplies Pvt Ltd', 'Ravi Traders', 'Sharma Traders'].forEach((n, i) => { const c = newCompany({name: n, gstin: ''}); S.companies[c.id] = c; });
-      Cloud.st.members = [{name: 'Anshul Garg', email: 'anshul@firm.in'}]; Bridge.st = Object.assign({}, Bridge.st, {computer: 'OFFICE', user: 'OFFICE\\\\Anshul'}); PcName.memo.k = null; }""")
+      Cloud.st.members = [{name: 'Anshul Garg', email: 'anshul@firm.in'}]; Bridge.st = Object.assign({}, Bridge.st, {computer: 'OFFICE', user: 'OFFICE\\\\Anshul'}); (typeof PcName === 'object' && (PcName.memo.k = null)); }""")
     got = E("(cs) => cs.map(c => pcScrub(c))", ORDINARY)
     bad = [(a, b) for a, b in zip(ORDINARY, got) if a != b]
     ok(not bad, "%d ordinary sentences through the scrub unchanged%s" % (len(ORDINARY), "" if not bad else ": " + json.dumps(bad[:6])))
@@ -381,13 +381,13 @@ def main():
         print("\n==== one numbering everywhere, never moving")
         num = lambda: E("() => window.__devs.filter(d => !d.revoked).map(d => d.info.computer + '|' + d.info.user + '=' + tallyPcLabel(d))")
         on_tally = num()
-        E("() => { window.__pane0 = TCloud.pane.devices; TCloud.pane.devices = null; PcName.memo.k = null; }")
+        E("() => { window.__pane0 = TCloud.pane.devices; TCloud.pane.devices = null; (typeof PcName === 'object' && (PcName.memo.k = null)); }")
         on_client = num()
         ok(on_client == on_tally, "a client's page (the light's read only) numbers as the Tally page does (%s | %s)" % (on_client, on_tally))
-        E("() => { TCloud.pane.devices = window.__pane0; window.__devs[2].revoked = true; TLight.st.all = window.__devs.slice(); PcName.memo.k = null; }")
+        E("() => { TCloud.pane.devices = window.__pane0; window.__devs[2].revoked = true; TLight.st.all = window.__devs.slice(); (typeof PcName === 'object' && (PcName.memo.k = null)); }")
         after = E("() => window.__devs.filter(d => !d.revoked).map(d => d.info.computer + '|' + d.info.user + '=' + tallyPcLabel(d))")
         ok(after == [x for x in on_tally if not x.startswith(H2)], "a computer removed: the others keep their numbers (%s -> %s)" % (on_tally, after))
-        E("() => { window.__devs[2].revoked = false; TLight.st.all = window.__devs.slice(); PcName.memo.k = null; }")
+        E("() => { window.__devs[2].revoked = false; TLight.st.all = window.__devs.slice(); (typeof PcName === 'object' && (PcName.memo.k = null)); }")
 
         print("\n==== the owner's picker: three logins' bridges on one server can be told apart")
         q = E("""() => { const now = new Date().toISOString(); const d = {id: 'e001', name: 'QXSRV9', revoked: false, created_at: '2026-01-01', last_seen: now, main_bridge: 'ba',
@@ -395,9 +395,9 @@ def main():
                ba: {at: now, computer: 'QXSRV9', user: 'QXSRV9\\\\asha', version: '2.5.22', mode: 'main', open: ['ZZ CO']},
                bm: {at: now, computer: 'QXSRV9', user: 'QXSRV9\\\\meena', version: '2.5.21', mode: 'main', open: ['ZZ CO']},
                br: {at: now, computer: 'QXSRV9', user: 'QXSRV9\\\\ravi', version: '2.5.22', mode: 'main', open: ['ZZ CO']}}}};
-           const keep = [TCloud.pane.devices, TLight.st.devs, TLight.st.all, TCloud.me]; TCloud.pane.devices = [d]; TLight.st.devs = [d]; TLight.st.all = [d]; TCloud.me = () => 'nobody'; PcName.memo.k = null;
+           const keep = [TCloud.pane.devices, TLight.st.devs, TLight.st.all, TCloud.me]; TCloud.pane.devices = [d]; TLight.st.devs = [d]; TLight.st.all = [d]; TCloud.me = () => 'nobody'; (typeof PcName === 'object' && (PcName.memo.k = null));
            const out = TCloud.bridgesHeard().map(r => TCloud.bridgeWords(r, 'ZZ CO', true));
-           [TCloud.pane.devices, TLight.st.devs, TLight.st.all, TCloud.me] = keep; PcName.memo.k = null; return out; }""")
+           [TCloud.pane.devices, TLight.st.devs, TLight.st.all, TCloud.me] = keep; (typeof PcName === 'object' && (PcName.memo.k = null)); return out; }""")
         ok(len(set(x.split(" · heard")[0] for x in q)) == 3 and not any(re.search("asha|meena|ravi|QXSRV9", x) for x in q), "each bridge its own words, no name: %s" % q)
 
         print("\n==== speed: the recorder's lines with 5,000 held lines, the scrub costs at most 10%")
@@ -407,9 +407,10 @@ def main():
           const keep = Rec.act; Rec.act = {rows, at: now};
           const run = () => { const a = performance.now(); for (let k = 0; k < 3; k++) { Rec.waiting(); Rec.flow(); } return performance.now() - a; };
           run(); const real = Math.min(run(), run(), run());
-          const s0 = PcName.scrub, l0 = PcName.label, o0 = PcName.ofHost; PcName.scrub = (t) => t == null ? '' : String(t); PcName.label = () => 'Computer 1'; PcName.ofHost = () => 'Computer 1';
+          const s0 = window.pcScrub, l0 = window.tallyPcLabel, P = typeof PcName === 'object' ? PcName : null, o0 = P && P.ofHost;
+          window.pcScrub = (t) => t == null ? '' : String(t); window.tallyPcLabel = () => 'Computer 1'; if (P) P.ofHost = () => 'Computer 1';
           run(); const bare = Math.min(run(), run(), run());
-          PcName.scrub = s0; PcName.label = l0; PcName.ofHost = o0; Rec.act = keep;
+          window.pcScrub = s0; window.tallyPcLabel = l0; if (P) P.ofHost = o0; Rec.act = keep;
           return {real: Math.round(real), bare: Math.round(bare)}; }""")
         ok(sp["real"] <= sp["bare"] * 1.10 + 5, "Rec.waiting + Rec.flow x3: %d ms with the labels and the scrub, %d ms without (<= +10%%)" % (sp["real"], sp["bare"]))
 

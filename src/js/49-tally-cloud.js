@@ -2302,11 +2302,11 @@ function tallyIst(t){
 //                ledger, Tally company or member of the firm ("on <name>" only, for a shorter or such name). Never the
 //                app's own sentences (built from the labels), never a person's, client's or ledger's name, an email, a URL
 const PcName = {
-  memo: {k: null},
+  memo: {k: null}, tick: 0,
   all(){ const m = new Map(); [TCloud.pane && TCloud.pane.devices, TLight.st.all, TLight.st.devs].forEach(l => (l || []).forEach(d => { if (d && d.id && (!m.has(d.id) || (!m.get(d.id).created_at && d.created_at))) m.set(d.id, d); })); return [...m.values()]; },
   // what the labels and the scrub need, worked out again only when the computers, this browser's bridge or the second changes
   get(){
-    const m = this.memo, B = typeof Bridge === "object" && Bridge.st || {}, sec = Date.now() / 2000 | 0, q = m.k;
+    const m = this.memo, B = typeof Bridge === "object" && Bridge.st || {}, sec = this.tick, q = m.k;
     // (the fast way, many times a drawing: the same lists, the same bridge, the same two seconds)
     if (q && q[7] === sec && q[0] === (TCloud.pane && TCloud.pane.devices) && q[1] === TLight.st.all && q[2] === TLight.st.devs && q[3] === B.computer && q[4] === B.user && q[5] === S.companies && q[6] === S.books) return m;
     const P = globalThis.FCPcs, N = 7;
@@ -2320,7 +2320,8 @@ const PcName = {
     const nums = new Map(all.map((d, i) => [d.id, i + 1])), lc = x => String(x || "").trim().toLowerCase(), short = u => String(u || "").split("\\").pop().split("@")[0].trim();
     const word = id => id && id === here ? "this computer" : id && id === own ? "your Tally computer" : nums.has(id) ? "Computer " + nums.get(id) : "a computer";
     const rank = id => id === here ? 0 : id === own ? 1 : 2 + (nums.get(id) || 1e6);
-    const hosts = new Map(), exact = new Map(), fulls = new Map(), logins = new Map(), byHost = new Map();
+    // (another person's login as written: "ravi", never "Ravi", a person's name in a sentence; this person's own is said)
+    const hosts = new Map(), exact = new Map(), fulls = new Map(), logins = new Map(), byHost = new Map(), asIs = new Set(), me0 = me;
     all.forEach(d => {
       const i = d.info || {}, bt = i.beat || {}, br = Object.values(i.bridges || {}), parts = String(d.name || "").split(" · ");
       const hs = [i.computer, bt.computer].concat(br.map(b => b && b.computer), parts.length > 1 || !/\s/.test(parts[0]) ? [parts[0]] : []);
@@ -2328,7 +2329,7 @@ const PcName = {
       const put = (map, key, v) => { const h = map.get(key); if (!h || rank(v) < rank(h)) map.set(key, v); };
       hs.forEach(h => { h = String(h || "").trim(); if (!h || /[\s\\@]/.test(h)) return; put(hosts, lc(h), d.id); put(exact, h, d.id); if (h.includes(".")) { put(hosts, lc(h.split(".")[0]), d.id); put(exact, h.split(".")[0], d.id); }
         const hk = lc(h.split(".")[0]); if (!byHost.has(hk)) byHost.set(hk, new Set()); us.forEach(u => { if (short(u)) byHost.get(hk).add(lc(short(u))); }); });
-      us.forEach(u => { u = String(u || "").trim(); if (!u) return; if (/[\\@]/.test(u)) fulls.set(lc(u), short(u)); if (short(u).length > 1) logins.set(lc(short(u)), 1); });
+      us.forEach(u => { u = String(u || "").trim(); if (!u) return; if (/[\\@]/.test(u)) fulls.set(lc(u), short(u)); if (short(u).length > 1) { logins.set(lc(short(u)), 1); if (lc(short(u)) !== lc(short(me0))) asIs.add(short(u)); } });
     });
     // a computer's name that is also a client, a Tally company, a ledger or a member of the firm: only "on <name>"
     const known = new Set(); try { Object.values(S.companies || {}).forEach(c => { known.add(lc(c.name)); known.add(lc(c.tallyName)); });
@@ -2346,6 +2347,8 @@ const PcName = {
     Object.assign(m, {k, sig, nums, word, hosts, forms, fulls, byHost, meS, cache: new Map(),
       rxFull: fulls.size ? new RegExp("(?<![\\w.@\\\\-])(" + alt([...fulls.keys()]) + ")(?![\\w@\\\\-]|\\.\\w)", "gi") : null,
       rxPath: logins.size ? new RegExp("(\\\\Users\\\\)(" + alt([...logins.keys()]) + ")(?=\\\\|$|[\\s\"'),;])", "gi") : null,
+      // (the bridge's own "<login>'s Tally" and "Tally of <login>")
+      rxOwn: asIs.size ? new RegExp("(?<![\\w@.\\\\-])(" + alt([...asIs]) + ")(?=['\u2019]s Tally\\b)|(\\bTally of )(" + alt([...asIs]) + ")(?![\\w@\\\\-])", "g") : null,
       rxHost: big.length ? new RegExp("(?<![\\w.@/\\\\-])(?<!\\b(?:[Tt]he|[Aa]n?|[Tt]his|[Tt]hat|[Yy]our|[Oo]ur|[Nn]o) )(" + alt(big) + ")(?![\\w@/\\\\-]|\\.\\w| [A-Z][a-z])", "g") : null,
       rxOn: small.length ? new RegExp("(\\bon )(" + alt(small) + ")(?=[.,;:!?)]|$| \\(| for | since | is | has )", "g") : null});
     return m;
@@ -2364,6 +2367,7 @@ const PcName = {
     const cap = (s, at, w) => at === 0 || /[.!?]\s+$/.test(s.slice(0, at)) ? w[0].toUpperCase() + w.slice(1) : w;
     if (m.rxFull) o = o.replace(m.rxFull, (x, f, at, s) => cap(s, at, m.fulls.get(f.toLowerCase()) && m.fulls.get(f.toLowerCase()).toLowerCase() === m.meS ? "your login" : "another login"));
     if (m.rxPath) o = o.replace(m.rxPath, "$1…");
+    if (m.rxOwn) o = o.replace(m.rxOwn, (x, a, of) => a ? "another login" : of + "another login");
     if (m.rxHost) o = o.replace(m.rxHost, (x, h, at, s) => cap(s, at, m.word(m.forms.get(h))));
     if (m.rxOn) o = o.replace(m.rxOn, (x, on, h) => on + m.word(m.forms.get(h)));
     if (m.cache.size > 5000) m.cache.clear();
@@ -2378,6 +2382,8 @@ function pcMapOpen(){
   S.view = "home"; S.coId = null; S.tallyTab = "computers"; S.tallyMore = Object.assign({}, S.tallyMore, {support: true, pcmap: true}); navHome("tally");
 }
 document.addEventListener("click", e => { const b = e.target && e.target.closest && e.target.closest("[data-pc-map-open]"); if (b){ e.preventDefault(); pcMapOpen(); } });
+// (this browser's bridge and this person's own are looked at again every two seconds at most)
+setInterval(() => { PcName.tick++; }, 2000);
 // a computer as a page says it: "this computer", "your Tally computer", "Computer 2"
 function tallyPcLabel(d){ return d && d.id ? PcName.label(d.id) : "the Tally computer"; }
 // the cloud's or the bridge's own sentence, as a page shows it (PcName.scrub)
