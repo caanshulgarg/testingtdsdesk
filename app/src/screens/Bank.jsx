@@ -481,15 +481,18 @@ function saveNow() {
 
 // the new look's Confirm button in the statement's row, beside Post (next-fix-nl-suggest review M1; beside the filters it
 // made their row run off the page): the lines shown when a filter,
-// search or dates limit them (the column filters too), else every suggestion of the statement; it counts exactly what it
+// search or dates limit them (the column filters too), else every suggestion of the statement its view shows; it counts exactly what it
 // confirms (src/js/23 bankConfirmable)
 function confirmOf(b, shown, fOn) {
   // a focus view ("Show these N lines", bankFocus) shows only its lines: only those are confirmed (third review M5)
   const focus = !!(b.focus && b.focus.ids);
   const limited = focus || !!fOn || !!String(b.q || "").trim() || (typeof bankRangeOn === "function" && !!bankRangeOn());
   const bsh = fOn ? listShownSet("bank") : null;
-  const rows = bankConfirmable(limited ? shown.filter((r) => !bsh || bsh.has(r.id)) : null);
-  // (sixth review M1) each line with the ledger it shows now: a press confirms only those still showing it
+  // (seventh review A3) with nothing limiting the view, the statement's suggestions the view lets through (bankInView: a
+  // held automatic line the 'Waiting for me' table leaves out is not counted), so the label counts what a press confirms
+  const rows = limited ? bankConfirmable(shown.filter((r) => !bsh || bsh.has(r.id))) : bankConfirmable(null).filter(window.bankInView());
+  // (sixth review M1) each line with the ledger it shows now: a press confirms only those still showing it (seventh review
+  // A1 / A2 / R1: with no filter on as well; a line suggested after the drawing is left for the next press)
   return { limited, focus, rows, seen: rows.map((r) => ({ id: r.id, ledger: r.ledger })) };
 }
 // (sixth review M1) the lines the page's view lets through at a press (the tab, search, dates, chips, column filters), from
@@ -512,7 +515,7 @@ function ConfirmAll({ c }) {
   const words = c.focus ? "Confirm " + n + " shown" : c.limited ? "Confirm " + n + " matching" : n === 1 ? "Confirm 1 suggestion" : "Confirm all " + n + " suggestions";
   return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.focus ? "Confirm the suggested ledger of the lines shown" : c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
     onPointerDown={() => { downUndo = { u: B().undo || null, t: Date.now() }; }} onPointerCancel={() => { downUndo = undefined; }} onBlur={() => { downUndo = undefined; }}
-    onClick={(ev) => { const d = downUndo, u = B().undo, prev = d && ev.detail > 0 && Date.now() - d.t < 1500 && u && u !== d.u ? u : null; downUndo = undefined; bankAcceptRows(c.limited ? c.seen : null, prev); }}>{words}</button>;
+    onClick={(ev) => { const d = downUndo, u = B().undo, prev = d && ev.detail > 0 && Date.now() - d.t < 1500 && u && u !== d.u ? u : null; downUndo = undefined; bankAcceptRows(c.seen, prev); }}>{words}</button>;
 }
 
 export function BankPage() {

@@ -779,11 +779,11 @@ def check_review7(br):
     # match the view at the press with the ledger shown, and the snack says the true count. By search, by the Ledger column
     # filter, and by dates (the line stays in the dates: its ledger is no longer the one shown)
     SETR = SETUP2.replace("render(); }", "S.bank.ledgers.list.push({name: 'Staff Welfare', group: 'Indirect Expenses'}); render(); }")
-    for how in ("search", "colfilter", "dates"):
+    for how in ("search", "colfilter", "dates", "none"):
         ctx, pg = nl_page(br, 1500, 940, setup=SETR); E = pg.evaluate
         if how == "search": E("() => { B().q = 'Office Rent'; render(); }")
         elif how == "colfilter": E("() => { B().f = Object.assign({}, B().f || {}, {leds: ['Office Rent']}); render(); }")
-        else: E("() => { const b = B(); b.from = '2026-10-01'; b.to = '2026-10-28'; render(); }")
+        elif how == "dates": E("() => { const b = B(); b.from = '2026-10-01'; b.to = '2026-10-28'; render(); }")
         pg.wait_for_timeout(800)
         lab = E(CONF)
         n0 = int(re.search(r"(\d+)", lab[0]).group(1)) if lab else 0
@@ -798,6 +798,30 @@ def check_review7(br):
         ok(n0 > 1 and res["r0"] == ["suggested", "Staff Welfare", False] and res["n"] == n0 - 1 and not res["learnt"] and bool(res["snack"]) and res["snack"].startswith("%d entr" % (n0 - 1)),
            "R7-1 %s: label '%s' (at the press '%s'), a line's ledger changed in place: the press leaves it suggested and confirms %d, the snack says so (%s)" % (how, lab and lab[0], at and at[0], n0 - 1, res))
         ctx.close()
+    # (seventh review A1 / L1 / R1) no filter on: a line with no ledger given a suggestion just before the press is left for
+    # the next press, and the press confirms exactly the count its label said
+    ctx, pg = nl_page(br, 1500, 940, setup=SETR); E = pg.evaluate; pg.wait_for_timeout(500)
+    lab = E(CONF); n0 = lab[1] if lab else 0
+    E("() => render()")
+    E("() => { const r = B().rows.find((x) => x.id === 'r1'); r.ledger = 'Staff Welfare'; r.state = 'suggested'; soonRender(); }")
+    pg.wait_for_timeout(100)
+    pg.locator("[data-nl-confirm-all]").first.click(); pg.wait_for_timeout(700)
+    res = E("""() => { const b = B(), r1 = b.rows.find((x) => x.id === 'r1'); return {r1: [r1.state, r1.ledger, !!r1.userSet], n: b.undo && b.undo.n,
+      snack: (document.querySelector('.bs-bankbar .bk-snack') || {}).textContent || null}; }""")
+    ok(n0 > 1 and "all" in lab[0] and res["r1"] == ["suggested", "Staff Welfare", False] and res["n"] == n0 and bool(res["snack"]) and res["snack"].startswith("%d entr" % n0),
+       "R7-3 none: label '%s', a line given a suggestion 100 ms before the press: left suggested, the press confirms %d, the snack says so (%s)" % (lab and lab[0], n0, res))
+    ctx.close()
+    # (seventh review A3) no filter on: a held automatic line (not drawn in 'Waiting for me') is neither counted nor confirmed
+    ctx, pg = nl_page(br, 1500, 940, setup=SETR); E = pg.evaluate; pg.wait_for_timeout(500)
+    E("() => { const r = B().rows.find((x) => x.id === 'r3'); r.autoHold = {until: new Date(Date.now() + 3600e3).toISOString(), ledger: 'Office Rent', chip: 'Auto', tip: 'made up'}; B().limit = 1000; render(); }"); pg.wait_for_timeout(700)
+    shown = E("() => !!document.querySelector('#app tr[data-rid=r3]')")
+    vis = E("() => [...document.querySelectorAll('#app tr[data-rid]')].filter((t) => { const r = B().rows.find((x) => x.id === t.dataset.rid); return r && r.state === 'suggested'; }).length")
+    lab = E(CONF)
+    pg.locator("[data-nl-confirm-all]").first.click(); pg.wait_for_timeout(700)
+    res = E("() => { const b = B(), r3 = b.rows.find((x) => x.id === 'r3'); return {r3: [r3.state, !!r3.userSet], n: b.undo && b.undo.n}; }")
+    ok(not shown and bool(lab) and lab[1] == vis and res["r3"] == ["suggested", False] and res["n"] == vis,
+       "R7-4 none: a held automatic line not in the table: label '%s' counts the %d suggested lines drawn, the press leaves it (%s)" % (lab and lab[0], vis, res))
+    ctx.close()
     # M8: the classic look's New-ledger hint as on the base: at 900 px scrolled to the right end (to reach the Ledger box)
     # and at 768 scrolled 300 px, at least 60 px of the name; the line's details open at 1366 and 1500, the whole name
     for w, sx, drawer in ((900, "end", 0), (768, 300, 0), (1366, 0, 1), (1500, 0, 1)):
@@ -825,7 +849,7 @@ with sync_playwright() as p:
         check_review7(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
     if os.environ.get("NLS_ONLY") == "5":   # the fourth review's checks alone
         check_review5(br); br.close(); srv.shutdown(); ok(not errors, "no page errors (%s)" % errors[:3]); print("\n%s: %d failure(s)" % ("FAIL" if fails else "PASS", len(fails))); raise SystemExit(1 if fails else 0)
-    only = os.environ.get("NLS_ONLY", "")   # "a": sections 1 to 4 and the classic look's end; "b": sections 5 to 8
+    only = os.environ.get("NLS_ONLY", "")   # "a": sections 1 to 4 and the classic look's end; "b": sections 5 to 7
     for (w, h) in (((1500, 940), (1440, 900), (1366, 768)) if only in ("", "main", "a") else ()):
         # no widths kept
         ctx, pg = start(br, w, h, True)
