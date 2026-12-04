@@ -52,8 +52,9 @@ NL_ON = "try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {
 READY = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
 SEED = """([books, o]) => { S.firm.firmName = "Sample & Co";
   const co = newCompany({name: "Sample Traders Pvt Ltd"}); co.id = "c1"; co.stats = {}; S.companies.c1 = co; S.data.c1 = {parties: {}, entries: {}, loaded: true};
-  S.coId = "c1"; S.account = {me: {role: "owner", name: "Made-up Person"}};
-  const b = books; b.cid = "c1"; b.salary = [];
+  S.coId = "c1"; S.account = {me: {role: o.role || "owner", name: "Made-up Person"}};
+  const b = books; b.cid = "c1"; b.salary = o.salary || [];
+  if (o.method) co.payrollMethod = {value: o.method, by: "Made-up Person", at: "2026-11-01T10:00:00Z"};
   if (o.tally) { co.payrollMethod = {value: "tally", by: "Made-up Person", at: "2026-11-01T10:00:00Z"};
     b.payroll = {book: "b1", at: "", employees: ["Test Person One", "Test Person Two", "Test Person Three"].map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
       heads: {"Basic Pay": {type: "Earnings for Employees", stat: "", it: ""}, "HRA": {type: "Earnings for Employees", stat: "", it: ""}, "Income Tax": {type: "Deductions from Employees", stat: "Income Tax", it: ""},
@@ -64,7 +65,7 @@ SEED = """([books, o]) => { S.firm.firmName = "Sample & Co";
   S.books = b; Cloud.on = () => false; window.saveBooks = async () => {}; window.loadRegisters = async () => {}; window.openBooks = async () => {};
   window.SheetAI = undefined;
   S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return true; }"""
-CLOUD = """() => { window.__now = []; Cloud.on = () => true; Cloud.api = async (p) => String(p).startsWith('night_entries') ? [] : [];
+CLOUD = """() => { window.__now = []; Cloud.on = () => true; Cloud.api = async (p) => String(p).startsWith('night_entries') ? (window.__ent ? [window.__ent] : []) : [];
   Cloud.fn = async (fn, body) => { window.__now.push(body); return {kind: 'made', id: 'n1', state: 'ready', words: ''}; }; render(); return true; }"""
 # the filled (primary) buttons a person sees on the page
 PRIMARY = """() => [...document.querySelectorAll('[data-payroll] .btn.primary')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map((e) => e.innerText.trim())"""
@@ -92,7 +93,8 @@ try:
         ok(pg.evaluate("() => document.documentElement.classList.contains('nl')"), "1. the new look is on")
         s = steps(pg)
         ok(s == ["1 Salaries:now", "2 Check:later", "3 Save:later", "4 Post to Tally:later"], "1. the path of a month, step 1 now (%s)" % s)
-        ok("Upload this month’s salary sheet, or type the salaries in." in now(pg), "1. one plain line: " + now(pg))
+        ok("Upload the month’s salary sheet, or type the salaries in." in now(pg), "1. one plain line: " + now(pg))
+        ok("does not work out PF, ESI, PT or TDS, make payslips or pay salaries" in (pg.inner_text("[data-pr-what]") if pg.locator("[data-pr-what]").count() else ""), "1. (review M7) what Payroll does, and does not, said in one line")
         ok(pg.locator("[data-pr-empty]").count() == 1 and "No salaries saved for this client yet." in txt(pg), "1. the empty state says no salaries are saved yet")
         pr = pg.evaluate(PRIMARY)
         ok(pr == ["Upload salary sheet"], "1. one primary button, Upload salary sheet (%s)" % pr)
@@ -165,14 +167,53 @@ try:
         tp = pg.inner_text("[data-preview=tally]")
         ok(pg.locator("[data-pick-first]").count() == 1 and "Pick the Tally pay head for Basic" in tp and not pg.locator("[data-need]").is_visible() if pg.locator("[data-need]").count() else pg.locator("[data-pick-first]").count() == 1, "7. a pay head to pick: one line; the per-employee list folded")
         ok(pg.locator("[data-pick-payable]").count() == 0 or not pg.locator("[data-pick-payable]").is_visible(), "7. the payable ledger FinCom found: its picker folded")
-        pg.select_option("[data-preview=tally] select[aria-label^='Tally pay head']", "Basic Pay"); settle(pg, 300)
         pg.click("[data-keep]"); settle(pg, 400)
-        ok(steps(pg)[3] == "4 Post to Tally:now" and "needs the newer FinCom Bridge" in now(pg), "7. step 4, the bridge to update: " + now(pg))
+        ok(steps(pg)[3] == "4 Post to Tally:now" and "Pick the Tally pay head for Basic below." in now(pg) and "Bridge" not in now(pg), "7. (review M2) saved, a pay head to pick: that is said first, not the bridge: " + now(pg))
+        pg.select_option("[data-preview=tally] select[aria-label^='Tally pay head']", "Basic Pay"); settle(pg, 300)
+        ok("Sign in to the firm account" in now(pg) and pg.evaluate(PRIMARY) == ["Sign in"], "7. signed out: sign in first, the one primary (%s): %s" % (pg.evaluate(PRIMARY), now(pg)))
         ins = pg.inner_text("[data-install]") if pg.locator("[data-install]").count() else ""
         ok("2.5.18 or newer" in ins and "2.5.17" in ins and "Download FinCom Bridge 2.5.22" in ins and "Install FinCom Bridge 2.5.18" not in ins, "7. one version said, the download beside it: " + ins)
         t = pg.inner_text("body")
         ok("MADEUP-PC-07" not in t and "madeup.login" not in t, "7. no computer name or Windows login on the page")
-        ok(pg.evaluate(PRIMARY) == ["Download FinCom Bridge 2.5.22"], "7. one primary: the download (%s)" % pg.evaluate(PRIMARY))
+        pg.evaluate(CLOUD); settle(pg, 700)
+        ok("needs the newer FinCom Bridge" in now(pg), "7. signed in, the bridge too old: " + now(pg))
+        ok(pg.evaluate(PRIMARY) == ["Download FinCom Bridge 2.5.22"], "7. (review M1) one primary: the download (%s)" % pg.evaluate(PRIMARY))
+        ok(pg.locator("[data-make-now][data-held]").count() == 1 and pg.locator("[data-make-now]").is_disabled() and "First update FinCom Bridge" in pg.inner_text("[data-make-now-card]"), "7. (review M1) Make the entry now held, with its reason")
+        ok(pg.locator("[data-method]").evaluate("(e) => e.compareDocumentPosition(document.querySelector('[data-make-now-card]')) & 4") > 0, "7. the posting question above the action that depends on it")
+        print("== 9. (review M3) posted, and made but not approved")
+        SAL = [{"name": "Test Person One", "code": "", "month": "202611", "days": 30, "earn": {"Basic": 20000, "HRA": 8000}, "gross": 28000, "tds": 0, "profTax": 0, "pf": 0, "esi": 0, "net": 28000, "src": "manual"},
+               {"name": "Test Person Two", "code": "", "month": "202610", "days": 31, "earn": {"Basic": 15000, "HRA": 6000}, "gross": 21000, "tds": 0, "profTax": 0, "pf": 0, "esi": 0, "net": 21000, "src": "manual"}]
+        ctx, pg = page(br, {"method": "journal", "salary": SAL})
+        pg.evaluate("() => { window.__ent = {id: 'n1', state: 'approved', updated_at: '2026-12-02T10:00:00Z'}; }"); pg.evaluate(CLOUD); settle(pg, 300)
+        pg.click("[data-kept-open='202611']"); settle(pg, 700)
+        s = steps(pg)
+        ok(all(x.endswith(":done") for x in s) and "Posted to Tally on 02-Dec-2026." in now(pg), "9. posted: all four steps ticked, 'Posted to Tally on 02-Dec-2026' (%s): %s" % (s, now(pg)))
+        rd = pg.inner_text("[data-step=read] .pr-title")
+        ok(rd.lower().count("saved") == 1, "9. (low) the title says saved once: " + rd)
+        pg.evaluate("() => { window.__ent = {id: 'n1', state: 'ready', updated_at: '2026-12-02T10:00:00Z'}; }")
+        pg.click("[data-kept-open='202610']"); settle(pg, 700)
+        ok(steps(pg)[3] == "4 Post to Tally:now" and "The journal is made. Approve it on Daily Check › Entries." in now(pg), "9. made, not approved: where to approve it: " + now(pg))
+        print("== 10. (review M5) the month picker while a saved month is open")
+        pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 500)
+        ok(pg.locator("[data-step=read]").count() == 0 and pg.locator("[data-keep]").count() == 0 and steps(pg)[0] == "1 Salaries:now" and pg.input_value("[data-sheet-month] input") == "2026-09", "10. a month with nothing saved: step 1 for Sep, nothing offered to save")
+        pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 500)
+        ok(pg.locator("[data-how=kept]").count() == 1 and "Nov 2026 salaries" in pg.inner_text("[data-step=read]") and pg.input_value("[data-sheet-month] input") == "2026-11", "10. a month saved: its salaries opened")
+        pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 500)
+        ok("Oct 2026 salaries" in pg.inner_text("[data-step=read]") and pg.locator("[data-keep]").count() == 0, "10. another saved month: opened, never 'Save' under the picker")
+        ctx.close()
+        print("== 11. (review M4) staff, the posting not chosen")
+        ctx, pg = page(br, {"role": "staff", "salary": SAL})
+        pg.click("[data-kept-open='202611']"); settle(pg, 500)
+        ok("Ask the owner to choose how salary goes into Tally." in now(pg) and pg.locator("[data-method] [data-pick]").first.is_disabled(), "11. staff: ask the owner: " + now(pg))
+        ctx.close()
+        print("== 12. (review M6) a read-only viewer")
+        ctx, pg = page(br, {"role": "viewer", "method": "journal", "salary": SAL})
+        pg.evaluate("() => { window.__ent = {id: 'n1', state: 'ready', updated_at: '2026-12-02T10:00:00Z'}; }"); pg.evaluate(CLOUD); settle(pg, 300)
+        pg.click("[data-kept-open='202611']"); settle(pg, 700)
+        ok("waits for the owner or staff to approve it" in now(pg) and "approve it here" not in now(pg).lower() and pg.locator("[data-make-now]").count() == 0, "12. viewer, entry made: waits for the owner or staff: " + now(pg))
+        pg.evaluate("() => { window.__ent = null; }"); pg.click("[data-kept-open='202610']"); settle(pg, 700)
+        ok("the owner or staff approve it" in now(pg) and "approve it tomorrow" not in now(pg), "12. viewer, nothing made yet: words that match: " + now(pg))
+        ctx.close()
         print("== 8. Employees, Form 16 and 24Q; a phone")
         ctx.close()
         ctx, pg = page(br, {})
