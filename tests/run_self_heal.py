@@ -560,9 +560,14 @@ with sync_playwright() as p:
             t0 = time.time(); g = False; said = ""
             while time.time() - t0 < secs and not g:
                 g = "/review-prev/" in pg.url and drawn(pg, 500)
-                said = said or (ev(pg, "(document.querySelector('[data-heal-line]') || {}).textContent || ''", "") or "")
+                x = ev(pg, "(document.querySelector('[data-heal-line]') || {}).textContent || ''", "") or ""
+                if x and x not in said: said += "|" + x
                 pg.wait_for_timeout(250)
-            said = said or (ev(pg, "(document.querySelector('[data-heal-line]') || {}).textContent || ''", "") or "")
+            for _i in range(8):   # the line on arrival (it stays 12 s)
+                x = ev(pg, "(document.querySelector('[data-heal-line]') || {}).textContent || ''", "") or ""
+                if x and x not in said: said += "|" + x
+                if "updated" in said: break
+                pg.wait_for_timeout(250)
             return g, round(time.time() - t0, 1), said
         def name_of(pg): return ev(pg, "window.name", "?")
 
