@@ -42,8 +42,8 @@ ledger box with its suggestion, its ✓ and the "New" tag went out of view, reac
      with the ledger shown (a line's ledger changed in place, the redraw not yet made); the classic look's New-ledger hint
      as on the base (scrolled sideways, the line's details open).
 TDSDESK_SHOTS=<dir> keeps screenshots. NLS_PORT (8647). NLS_ONLY=4 runs section 8 alone, NLS_ONLY=5 section 9, NLS_ONLY=6 section 10,
-NLS_ONLY=7 section 11, NLS_ONLY=main all but sections 9, 10 and 11 (in two parts: NLS_ONLY=a sections 1 to 4, NLS_ONLY=b
-sections 5 to 8; tests/ci/tests.txt runs a, b, 5, 6 and 7 apart, each inside its time limit)."""
+NLS_ONLY=7 section 11, NLS_ONLY=main all but sections 9, 10 and 11 (in three parts: NLS_ONLY=a sections 1 to 4, NLS_ONLY=b
+sections 5 to 7, NLS_ONLY=4; tests/ci/tests.txt runs a, b, 4, 5, 6 and 7 apart, each inside its time limit)."""
 import os, re, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
@@ -855,8 +855,8 @@ with sync_playwright() as p:
         check_slim(br)
         check_review2(br)
         check_review3(br)
-        check_review4(br)
-    if only == "":   # (a loaded machine: NLS_ONLY=main, then =5, =6 and =7, each under 10 minutes; CI runs a, b, 5, 6, 7)
+    if only in ("", "main"): check_review4(br)
+    if only == "":   # (a loaded machine: NLS_ONLY=main, then =5, =6 and =7, each under 10 minutes; CI runs a, b, 4, 5, 6, 7)
         check_review5(br)
         check_review6(br)
         check_review7(br)

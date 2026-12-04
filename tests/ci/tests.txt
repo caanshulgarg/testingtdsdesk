@@ -743,4 +743,10 @@ run_masters_bar.py                    600  TDSDESK_SITE=../app/dist-test
 run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
 # the new look's bank table as wide as its box: the suggested ledger, its ✓, the New tag and Create, the voucher type and
 # Split / Rule / ✕ in view at 1366-1500 px, also with column widths kept from the classic look (04-Dec-2026, the owner)
-run_nl_suggest.py                     420  TDSDESK_SITE=../app/dist-test
+# run_nl_suggest.py in its parts (the whole file takes about 640 s on a loaded machine): NLS_ONLY=a, b, 4, 5, 6, 7
+run_nl_suggest.py                     330  TDSDESK_SITE=../app/dist-test NLS_ONLY=a
+run_nl_suggest.py                     420  TDSDESK_SITE=../app/dist-test NLS_ONLY=b
+run_nl_suggest.py                     300  TDSDESK_SITE=../app/dist-test NLS_ONLY=4
+run_nl_suggest.py                     120  TDSDESK_SITE=../app/dist-test NLS_ONLY=5
+run_nl_suggest.py                     320  TDSDESK_SITE=../app/dist-test NLS_ONLY=6
+run_nl_suggest.py                     120  TDSDESK_SITE=../app/dist-test NLS_ONLY=7
