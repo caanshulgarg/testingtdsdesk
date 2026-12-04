@@ -229,7 +229,7 @@ with sync_playwright() as p:
     # (exact words: FinCom's sentence made again from the owning key, its login's number and where it is; the key that tried is
     # on the same computer as anshul's)
     # (the login's number: each key's paired login by when the key was made, never moving: anshul's key is NW144's first)
-    ok(re.fullmatch("A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login 1 on the same computer\\. Ask the firm\u2019s owner\\." % BA, txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]')) is not None,
+    ok(re.fullmatch("A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login 1 on Computer 1\\. Ask the firm\u2019s owner\\." % BA, txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]')) is not None,
        "4. the refused computer key's own line says FinCom's words, made again with the owning key's login and computer (next-fix-no-names) (%s)" % txt('#app [data-id-refused]')[:160])
     pg.click('#app [data-computer="%s"] [data-release-identity="%s"]' % (DA, BA)); pg.wait_for_timeout(300)
     pg.fill("#releaseWhy", "durgesh copied the settings"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
@@ -237,8 +237,14 @@ with sync_playwright() as p:
     ok(c and c[-1][1] == {"p_bridge": BA, "p_why": "durgesh copied the settings"}, "4. the owner releases the bridge's identity, with why (%s)" % c)
     E("render()"); pg.wait_for_timeout(300)
     bell = E("AlertHub.list().filter(x => x.key.startsWith('bridgeid:')).map(x => x.text)")
-    # (its headline says what its details say: the owning key is another login of the computer that tried; check round 1)
-    ok(bell == ["A FinCom Bridge of another login on the same computer tried to use bridge %s, which belongs to another login on the same computer; FinCom refused it." % BA], "4. ONE bell alert for the owner, never naming the computer or the Windows login that tried, its headline as its details (next-fix-no-names) (%s)" % bell)
+    # (its headline says what its details say, in the same words: the owning key's login and its computer's label, never
+    # "the same computer" with nothing before it; check round 1 of this run, finding 7)
+    ok(bell == ["A FinCom Bridge of another login on Computer 1 tried to use bridge %s, which belongs to Windows login 1 on Computer 1; FinCom refused it." % BA], "4. ONE bell alert for the owner, never naming the computer or the Windows login that tried, its headline as its details (next-fix-no-names) (%s)" % bell)
+    # (the owner's own bridge, his browser on that computer: "your login on this computer" in the headline and the details)
+    own = E("""([da, ba]) => { const l0 = TCloud.localRow, u0 = Bridge.st.user; TCloud.localRow = () => ({device: {id: da}}); Bridge.st.user = 'NW144\\\\anshul'; PcName.memo = {k: null};
+      const r = [(AlertHub.list().find(x => x.key.startsWith('bridgeid:')) || {}).text, pcRefused(ba, null, 'd0000000-0000-4000-8000-0000000000a9')]; TCloud.localRow = l0; Bridge.st.user = u0; PcName.memo = {k: null}; return r; }""", [DA, BA])
+    ok(own[0] == "A FinCom Bridge of another login on this computer tried to use bridge %s, which belongs to your login on this computer; FinCom refused it." % BA and "it belongs to your login on this computer" in own[1],
+       "4. the owner's own bridge, his browser on that computer: the headline and the details both say 'your login on this computer' (%s)" % own)
     E("AlertHub.list().find(x => x.key.startsWith('bridgeid:')).act.run()"); pg.wait_for_timeout(400)
     ok([x for x in E("window.__calls") if x[0] == "tally_bridge_alert_read"] == [["tally_bridge_alert_read", {"p_id": 7}]], "4. Mark read: tally_bridge_alert_read")
     tally_page([], [], "staff", RAVI, BAL, devs2)

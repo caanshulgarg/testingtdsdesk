@@ -888,7 +888,9 @@ def main():
         # (11) the refused bridge: the bell's headline says what its details say
         E("() => { TCloud.pane.bridgeAlertsAt = 0; render(); }"); settle(1200)
         al = E("() => { const x = AlertHub.all().find(a => /^bridgeid:/.test(a.key)); return x ? [x.text, x.details] : null; }")
-        okh = bool(al) and (("on the same computer" in al[1] or "on this computer" in al[1]) == bool(re.search("belongs to (another login on )?(this|the same) computer", al[0])))
+        # (check round 1 of this run, finding 7: in the very words of the details)
+        ow = re.search(r"it belongs to (.*?)\. Ask", al[1]) if al else None
+        okh = bool(al) and bool(ow) and (", which belongs to " + ow.group(1) + "; FinCom refused it.") in al[0] and "the same computer" not in al[0] + al[1]
         ok(okh and not re.search(NAME_RE, al[0] + al[1], re.I), "the refused bridge: the headline and its details name the same owner (%s)" % al)
         # (12) the owner's boxes: 'Which computer is this?' says the computer (never the staff's 'ask the firm's owner')
         r12 = E("""async () => { const r = TCloud.bridgesHeard().find(x => x.device && x.device.id === window.__devs[1].id) || TCloud.bridgesHeard()[0]; const out = {};

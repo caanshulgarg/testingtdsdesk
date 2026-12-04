@@ -300,7 +300,8 @@ function refusedOwner(bridge, owner, tried) {
   const P = PcName, m = P.get(), d = owner ? P.all().find((x) => x.id === owner) || { id: owner } : P.all().find((x) => x && x.info && x.info.bridges && x.info.bridges[bridge]);
   const t = tried || [...(m.H || [])][0], one = !!d && !!m.pc.get(d.id) && m.pc.get(d.id) === m.pc.get(t);
   // (the browser elsewhere: that computer by its label, "Computer 3", never "the same computer" with nothing before it)
-  return { d, t, one, at: one ? (m.H && m.H.has(t) ? "this computer" : P.label(t)) : d ? P.label(d.id) : "" };
+  const lab = (id) => (m.H && m.H.has(id) ? "this computer" : P.label(id));
+  return { d, t, one, at: d ? lab(d.id) : "" };
 }
 // the owning key's login on its computer, as the details and the headline both say it
 function refusedWho(bridge, r) {
