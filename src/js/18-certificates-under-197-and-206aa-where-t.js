@@ -191,13 +191,18 @@ async function openBooksNow(cid){
   // (check 3) only a copy that also lacks whole parts this browser's sync record holds items for (the old bug's {cid, salary}):
   // a copy brought in item by item (the prefetch) holds every part it knows, and its changes not sent yet stay. Books opened
   // empty (no copy here, or the store closed) take nothing from a record kept for an older copy either
-  // (round 4) whether sync is on yet or not: with sync off the check is made as sync starts (BookSync.ready), before anything is sent
+  // (round 5) whether sync is on yet or not, the reset is made here and kept in this browser's store: it lasts over a reload
+  // and later changes to the copy (an entries list read from Tally before sync starts). What the copy holds stays recorded
+  // as agreed (BookSync.distrust), so a change or a removal the person makes to it before sync starts is sent, not undone
   const wiped = typeof BookSync === "object" && held && !Array.isArray(saved.vouchers) && (await BookSync.lacking(cid, saved)).length > 0;
   if (S.books !== opening) return;
-  if (wiped){ try { S.books = saved; TDS24Q.dedRows(); } catch (e){} S.books = opening; }
+  // (round 5) salary rows without ids get theirs (stable: from the row) whenever the copy here has any, not only a copy found
+  // wiped: one filled from the cloud first (the prefetch) holds the old bug's row without one, and a list without ids is one
+  // item, which the server's months cannot be put into (and which was sent in their place)
+  if (held && Array.isArray(saved.salary) && saved.salary.some(r => r && typeof r === "object" && !r.id)){ try { S.books = saved; TDS24Q.dedRows(); } catch (e){} S.books = opening; }
   if (typeof BookSync === "object"){
-    BookSync.due[cid] = wiped || !held; delete BookSync.checked[cid];
-    if (BookSync.on()){ await BookSync.ready(cid); if (S.books !== opening) return; }
+    if (wiped || !held){ await BookSync.distrust(cid, wiped ? saved : null); if (S.books !== opening) return; }
+    BookSync.checked[cid] = true;
   }
   S.books = held ? Object.assign({loading: true, cached: true}, saved) : {cid, loading: true, vouchers: [], map: {}, challans: [], alloc: {}, pans: {}, noStore: noStore || undefined};
   // live sync: the server's latest first (only what changed since this computer last looked); this browser's copy is
@@ -260,6 +265,9 @@ async function saveBooks(opts, bb){
   if (booksPlaceholder(b)){ try { if (!(opts && opts.fromCloud)) toast(BOOKS_OPENING); } catch (e){} return {ok: false, why: BOOKS_OPENING}; }
   if (typeof BOOKS_REV === "number") BOOKS_REV++;      // the figures held for the top bar's redraws are worked out again (memoKeep, src/js/01)
   if (typeof Drafts === "object" && Drafts.hold("books:" + b.cid)) return;     // a settings section not saved yet (src/js/60)
+  // (next-fix-books-opening, round 5) books of a client not open here (the prefetch, a Tally read finished after another
+  // client was opened): its wiped-copy check is made before its copy is written (BookSync.ready)
+  if (b !== S.books && typeof BookSync === "object") await BookSync.ready(b.cid);
   const keep = {cid: b.cid}; BOOKS_KEYS.forEach(k => { keep[k] = b[k]; });
   try { await Books.save(b.cid, keep); }
   catch (e){ if (!b.noStore) throw e; if (!b.noStoreSaid){ b.noStoreSaid = true; try { toast(typeof BookSync === "object" && BookSync.on() ? "This browser cannot keep a copy of these books, so changes go straight to FinCom’s cloud." : "This browser cannot keep a copy of these books, so changes made here are lost when the page closes."); } catch (x){} } }

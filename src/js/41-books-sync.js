@@ -123,12 +123,28 @@ const BookSync = {
   opening(cid){ return !!(S.books && S.books.cid === cid && typeof booksPlaceholder === "function" && booksPlaceholder(S.books)); },
   // (next-fix-books-opening, check 2) this browser's copy looks wiped (src/js/18): what was recorded as agreed with the
   // server (both paths) is forgotten, so the next pull takes every server item missing here and nothing is removed there
-  async distrust(cid){
-    await this.keepBase(cid, 0, {});
+  // (check round 5) only for what the copy does not hold: an item it holds stays recorded as agreed, so a change or a
+  // removal made to it here before sync starts is sent, not undone by the server's older one (nor called someone else's)
+  async distrust(cid, saved){
+    const w = saved ? this.work(saved) : {}, sb = await this.loadBase(cid);
+    await this.keepBase(cid, 0, this.within(sb.base || {}, w));
     if (typeof BookItems !== "object") return;
-    const s = await BookItems.state(cid);
-    Object.assign(s, {seq: 0, base: {}, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
+    const s = await BookItems.state(cid), have = BookItems.split(w), base = {};
+    Object.keys(s.base || {}).forEach(x => { if (s.base[x] !== "gone" && have.has(x)) base[x] = s.base[x]; });
+    Object.assign(s, {seq: 0, base, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
     await BookItems.keep(cid);
+  },
+  // the older path's record cut to what the copy holds: its parts, their keys and listed ids (one level, as items are)
+  within(base, mine){
+    const out = {}, obj = v => v && typeof v === "object" && !Array.isArray(v), ids = v => Array.isArray(v) && v.every(x => x && typeof x.id === "string");
+    Object.keys(base).forEach(k => {
+      const b = base[k], m = mine[k];
+      if (m === undefined) return;
+      if (obj(b) && obj(m)){ out[k] = {}; Object.keys(b).forEach(x => { if (m[x] !== undefined) out[k][x] = b[x]; }); }
+      else if (ids(b) && ids(m)){ const has = new Set(m.map(x => x.id)); out[k] = b.filter(x => has.has(x.id)); }
+      else out[k] = b;
+    });
+    return out;
   },
   // (check 3) the work parts this copy lacks entirely that this browser's sync record (either path) holds items for
   async lacking(cid, saved){
@@ -137,29 +153,35 @@ const BookSync = {
     if (typeof BookItems === "object"){ const s = await BookItems.state(cid); Object.keys(s.base || {}).forEach(x => { const k = x.split("\u0001")[0]; if (s.base[x] !== "gone" && keys.indexOf(k) >= 0) out.add(k); }); }
     return [...out];
   },
-  // (round 4) that check made once with sync on, before anything of the client is fetched, taken or sent (both paths): books
-  // opened before sync was on (a reload opens the last client before the firm is known; a page started offline) are checked
-  // as it starts. due: what the opening found (a copy wiped, the empty books); a client not opened here: from its copy here
-  checked: {}, due: {},
+  // (round 4) that check made once, before anything of the client is fetched, taken, sent or written into its copy here
+  // (both paths, and the prefetch: Prefetch.books, saveBooks of a client not open). The books opened here are checked as
+  // they open (src/js/18, checked); a client not opened here, from its copy here
+  // (check round 5) whatever the sync state: the reset is this browser's own record, kept in its store, so it lasts over a
+  // reload and later changes to the copy (an entries list read from Tally), and is made before the prefetch fills the copy
+  checked: {},
   ready(cid){
     const c = this.checked[cid];
     if (c === true) return Promise.resolve(true);
-    if (!this.on()) return Promise.resolve(false);
     if (c) return c;
     const p = this.checked[cid] = (async () => {
       await null;
-      let need = this.due[cid];
-      if (need === undefined){
-        const sb = await this.loadBase(cid), s = typeof BookItems === "object" ? await BookItems.state(cid) : {};
-        if (Object.keys(sb.base || {}).length || Object.keys(s.base || {}).length){
-          const saved = Books.mem.has(cid) ? Books.mem.get(cid) : await Books.read(cid);
-          need = !(saved && saved.cid === cid) || (!Array.isArray(saved.vouchers) && (await this.lacking(cid, saved)).length > 0);
-        }
+      const sb = await this.loadBase(cid), s = typeof BookItems === "object" ? await BookItems.state(cid) : {};
+      if (Object.keys(sb.base || {}).length || Object.keys(s.base || {}).length){
+        const saved = Books.mem.has(cid) ? Books.mem.get(cid) : await Books.read(cid), held = !!(saved && saved.cid === cid);
+        if (!held) await this.distrust(cid, null);
+        else if (!Array.isArray(saved.vouchers) && (await this.lacking(cid, saved)).length) await this.distrust(cid, saved);
       }
-      if (need) await this.distrust(cid);
-      if (this.checked[cid] === p){ this.checked[cid] = true; delete this.due[cid]; }
+      if (this.checked[cid] === p) this.checked[cid] = true;
       return true;
-    })().catch(() => { if (this.checked[cid] === p) delete this.checked[cid]; return false; });
+    })().catch(() => {
+      if (this.checked[cid] === p) delete this.checked[cid];
+      // (round 5) said, and tried again (BookItems.flush, the next round)
+      const why = "this browser’s copy of the books could not be read";
+      this.of(cid).error = why;
+      if (typeof BookItems === "object") (BookItems.st[cid] || (BookItems.st[cid] = {seq: 0, base: {}, chain: Promise.resolve()})).error = why;
+      try { Live.fail(new Error(why)); } catch (e){}
+      return false;
+    });
     return p;
   },
   async push(cid){

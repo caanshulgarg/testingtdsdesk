@@ -126,6 +126,8 @@ const Prefetch = {
   },
   // the books from FinCom's cloud: TCloud.load on a books object of this client (not the open one), saved as it saves them
   async books(cid, co){
+    // (next-fix-books-opening, round 5) its wiped-copy check first, on the copy as it is: filled from the cloud it no longer looks wiped
+    if (typeof BookSync === "object" && !(await BookSync.ready(cid))) return false;
     // (next-fix-books-opening, check 3) a copy here that cannot be read is not taken for none (the cloud's copy was saved over it)
     let held = null; try { held = await Books.read(cid); } catch (e){ return false; }
     // books here already (brought in before, or a Day Book read here): the opening checks them for changes
