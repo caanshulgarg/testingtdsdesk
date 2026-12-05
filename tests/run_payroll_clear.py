@@ -536,7 +536,7 @@ try:
         D2 = [dict(D[0], results={"dc-tp-202610-c1-p1": {"ok": False, "state": "failed", "msg": "Tally said: pay head not found."}}), dict(D[1], results={"dc-tp-202610-c1-p2": {"ok": False, "state": "failed", "msg": "Tally said: pay head not found."}})]
         ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": D2}); settle(pg, 300); tally_oct(pg)
         pf = pg.inner_text("[data-proof]") if pg.locator("[data-proof]").count() else ""
-        ok("Posted to Tally" not in pf and "Not all in Tally yet" in pf, "25. both parts failed: never 'Posted to Tally' (%r)" % pf[:160])
+        ok("Posted to Tally" not in pf and pf.startswith("Not in Tally"), "25. both parts failed: never 'Posted to Tally'; (check 1 low 3) titled Not in Tally, as no part is (%r)" % pf[:160])
         ctx.close()
         print("== 26. (review 5 #6) Tally Payroll in Tally with other figures: what differs is said")
         ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": []}); settle(pg, 300); tally_oct(pg)
@@ -639,14 +639,14 @@ try:
                "results": {"dc-tp-202610-c1-p1": {"ok": True, "created": 1, "tallyId": "T1"}}}]
         AL = allocs_of(X, "tp1") if X else []
         NAR = "Salary for Oct 2026 as per the salary sheet (3 employees) TDSDesk:dc-tp-202610-c1-p1"
-        for name, how in (("proof only, the books not read since", ""), ("one more employee in Tally", "extra"), ("one amount 0.50 off in Tally", "paise"), ("cancelled in Tally", "cancel"), ("the same figures in Tally", "right")):
+        for name, how in (("proof only, the books not read since", ""), ("one more employee in Tally", "extra"), ("one amount 0.50 off in Tally", "paise"), ("cancelled in Tally", "cancel"), ("cancelled in Tally, no read time of the day (check 1 #5)", "cancel0"), ("the same figures in Tally", "right")):
             ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": DP}); settle(pg, 300); tally_oct(pg); settle(pg, 900)
             if not how: reopen(pg)
             if how:
                 al = [dict(a) for a in AL]
                 if how == "extra": al.append({"guid": "tp1", "employee": "Test Person Extra", "head": "Basic Pay", "amt": AL[0]["amt"]})
                 if how == "paise": al[0]["amt"] += 0.5
-                pg.evaluate("([n, al, c]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: [], cancel: c}); S.books.payroll.allocs = (S.books.payroll.allocs || []).concat(al); if (c) S.books.meta = Object.assign({}, S.books.meta, {cloud: {book: 'b1', days: {'20261031': '2026-12-03T10:00:00Z'}}}); }", [NAR, al, how == "cancel"])
+                pg.evaluate("([n, al, c]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: [], cancel: c}); S.books.payroll.allocs = (S.books.payroll.allocs || []).concat(al); if (c === 1) S.books.meta = Object.assign({}, S.books.meta, {cloud: {book: 'b1', days: {'20261031': '2026-12-03T10:00:00Z'}}}); }", [NAR, al, 1 if how == "cancel" else how == "cancel0"])
                 reopen(pg)
             n, s, pf = now(pg), steps(pg), card(pg, "[data-proof]")
             if how in ("", "right"):
@@ -656,6 +656,7 @@ try:
                 if how == "extra": ok("Test Person Extra" in n, "33. the extra employee named: " + n)
                 if how == "paise": ok(AL[0]["employee"] in n and re.search(r"₹[\d,]+\.50(?!\d)", n) and not re.search(r"₹[\d,]+\.\d(?!\d)", n), "33. (review 7 low 2) the employee named, the 50 paise shown, in two figures: " + n)
                 if how == "cancel": ok("cancelled" in n, "33. said cancelled in Tally (its day read from Tally after the approval): " + n)
+                if how == "cancel0": ok("cancelled" in n and "Posted to Tally" not in pf, "33. (check 1 #5) the books hold it cancelled, no read time of the day: said cancelled, the card not 'Posted to Tally' (line %r, card %r)" % (n, pf[:80]))
             ctx.close()
         print("== 34. (review 6 #5) Tally Payroll posted, then a changed sheet saved over it (Replace): what differs said at once")
         ctx, pg = page(br, {"tally": True}); pg.evaluate(TP_CLOUD, {"drafts": DP}); settle(pg, 300); tally_oct(pg); settle(pg, 300)
@@ -753,6 +754,7 @@ try:
             if nm.startswith("MG"): ok("Part 1 of 2 is in Tally" in n and "pay head not found" in n and "follow" not in n, "40. %s: Tally's reason; never 'follows': %r" % (nm, n))
             if nm.startswith("MF"): ok("Part 1 of 2 is in Tally" in n and "follows when the Tally computer is on" in n, "40. %s: only a part still to go follows: %r" % (nm, n))
             if nm.startswith("F1"): ok("pay head not found" in n and "goes to Tally when" not in n and not n.startswith("Posted"), "40. %s: Tally's reason, never 'it goes to Tally when the Tally computer is on': %r" % (nm, n))
+            if nm.startswith("F1"): pf = card(pg, "[data-proof]"); ok("Not all in Tally" not in pf and "Not in Tally" in pf, "40. (check 1 low 3) %s: the card titled Not in Tally, as the line says: %r" % (nm, pf[:80]))
             ctx.close()
         print("== 8. Employees, Form 16 and 24Q; a phone")
         ctx, pg = page(br, {})
