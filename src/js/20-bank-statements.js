@@ -616,7 +616,7 @@ async function parsePdfStatement(file){
   try { pdf = await openPdfDoc(new Uint8Array(await file.arrayBuffer())); }
   catch (e){ throw {code: /password/i.test(String(e && (e.name || e.message))) ? "pdf_password" : "pdf_broken"}; }
   let cols = null, textChars = 0, lastRow = null;
-  const allRows = [], metaLines = [];
+  const allRows = [], metaLines = [], sums = [];
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
     const page = await pdf.getPage(p);
     const tc = await page.getTextContent();
@@ -645,8 +645,11 @@ async function parsePdfStatement(file){
     // (and one below the last line, printed newest first: after that line, never run into it)
     const BF = /brought\s*f|\bb\s*\/\s*f\b|opening\s*bal/i, own = (list, after) => { if (!list.some(t => t.k === "balance") || !BF.test(list.map(t => t.s).join(" "))) return; const b = {y: Math.max(...list.map(t => t.y)), page: p, parts: {}, maxW}; list.forEach(t => { t.pre = true; (b.parts[t.k] = b.parts[t.k] || []).push(t); }); if (after) post = b; else allRows.push(b); };
     let post = null;
+    // (the bank's summary under the last line: never run into it, its figures the opening and closing: review 7)
+    const sm = typeof BankBase === "object" && BankBase.summary ? BankBase.summary(body, anchors.length ? anchors[anchors.length - 1].y : 1e9) : null;
+    if (sm){ tokens.forEach(t => { if (t.y <= sm.y + 2) t.pre = 1; }); if (sm.closing != null) sums.push(sm); }
     if (!lastRow && anchors.length) own(tokens.filter(t => t.y > anchors[0].y + 2 && t.y < anchors[0].y + 40));
-    if (anchors.length && !centred){ const z = anchors[anchors.length - 1].y, below = tokens.filter(t => t.y < z - 2); const i = below.findIndex(t => BF.test(t.s)); if (i >= 0) own(below.filter(t => Math.abs(t.y - below[i].y) <= 2), true); }
+    if (anchors.length && !centred){ const z = anchors[anchors.length - 1].y, below = tokens.filter(t => t.y < z - 2 && !t.pre); const i = below.findIndex(t => BF.test(t.s)); if (i >= 0) own(below.filter(t => Math.abs(t.y - below[i].y) <= 2), true); }
     tokens.forEach(t => {
       let r = null;
       if (t.pre) return;
@@ -683,6 +686,7 @@ async function parsePdfStatement(file){
   const colIdx = {};
   cols.forEach(c => { if (c.k) colIdx[c.k] = c.k; });
   const meta = statementMeta(metaLines);
+  if (sums.length){ if (meta.opening == null) meta.opening = sums[0].opening; if (meta.closing == null) meta.closing = sums[sums.length - 1].closing; }
   const rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true, meta});
   return {meta, rows, source: "pdf"};
 }

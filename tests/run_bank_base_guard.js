@@ -8,6 +8,8 @@
 //   A, A2: Debit/Credit headings, a balance once a day, an unsigned balance crossing zero (two lines the base read were left out)
 //   B, B2: a page with minus withdrawals, an unsigned balance crossing zero (a plain deposit turned round in silence)
 //   C, C2: a first line the base read right, held needlessly
+//   D: "+" deposits, a Charges column, the bank's summary printed under the last line (the last line run into it and left
+//      out, while a stray line the base held made up the count: review 7); and BankBase.keeps on that rule by itself
 // The base: BASE_HTML=<a built site-test/index.html of the base>, else assembled from git (BASE_REV, default 94e7e49ca).
 const fs = require("fs"), vm = require("vm"), path = require("path"), cp = require("child_process");
 const ROOT = path.join(__dirname, "..");
@@ -36,14 +38,14 @@ function load(JS){
   const missing = [], parts = NAMES.map(n => { const k = decl.findIndex(d => d.name === n); if (k < 0){ missing.push(n); return ""; } return JS.slice(decl[k].at, k + 1 < decl.length ? decl[k + 1].at : JS.length); });
   vm.runInContext(parts.join("\n") + "\n;globalThis.__x = {" + NAMES.filter(n => !missing.includes(n)).join(",") + "};", ctx);
   const X = ctx.__x;
-  return async pages => {
+  return Object.assign(async pages => {
     box.pdf = JSON.parse(JSON.stringify(pages));
     try {
       const p = await X.readStatement({name: "demo.pdf", size: 1000, type: "application/pdf", arrayBuffer: async () => new ArrayBuffer(8)});
       const rows = p.rows.map(r => Object.assign({}, r)); X.checkBalances(rows, Object.assign({}, p.meta));
       return {rows};
     } catch (e){ return {error: String(e && (e.code || e.message) || e)}; }
-  };
+  }, {X});
 }
 let readNew, readBase, baseNote = "";
 try { const s = fs.readFileSync(NEW_HTML, "utf8"), i0 = s.indexOf('<script id="app-main">') + 22; readNew = load(s.slice(i0, s.indexOf("</script>", i0))); }
@@ -76,6 +78,15 @@ const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fai
     const silent = b.map((x, i) => x === "held" && /wrong|missing|refused/.test(w[i]) ? i + ": " + x + " -> " + w[i] : null).filter(Boolean);
     ok(!lost.length, c.id + " " + c.name + ": every line the base read right is read right, none left out or held (" + (lost.join("; ") || b.filter(x => x === "right").length + " of " + b.length + " right") + ")");
     ok(!silent.length, c.id + " every line the base held is held or read right, never read wrong in silence (" + (silent.join("; ") || "none") + ")");
+    if (c.allRight) ok(w.every(x => x === "right"), c.id + " read whole by this build: every line right, none held (" + w.join(",") + ")");
   }
+  // BankBase.keeps itself (review 7): a line the base held is never left out while a stray line makes up the count; it may
+  // be read otherwise (the same day and the balance after it)
+  { const L = (date, debit, credit, balance) => ({date, debit, credit, balance, narr: "DEMO " + date, dirSure: true});
+    const q = {meta: {opening: 1000}, rows: [L("2026-06-01", 100, 0, 900), L("2026-06-03", 0, 50, 950), L("2026-06-04", 0, 20, 975)]};
+    const p = last => ({meta: {opening: 1000}, rows: [L("2026-06-01", 100, 0, 900), L("2026-06-03", 0, 50, 950), last]});
+    const K = readNew.X.BankBase.keeps, a = K(p(L("2026-06-05", 10, 0, 940)), q), b = K(p(L("2026-06-04", 0, 25, 975)), q);
+    ok(/left out 2026-06-04/.test(a), "keeps: a line the base held, left out by today's reading of the same count, keeps the base's reading (" + (a || "kept") + ")");
+    ok(b === "", "keeps: the same line read otherwise (its day and balance), today's reading is kept (" + (b || "kept") + ")"); }
   console.log(fails ? "\n" + fails + " FAILED" : "\nall passed"); process.exit(fails ? 1 : 0);
 })();

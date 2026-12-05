@@ -467,37 +467,61 @@ const BankBase = (() => {
   // does today's reading (p) prove better than the earlier one (q)? Each read and checked by its own reader, lines matched
   // by date, amount and balance. Every line q holds nothing against must be in p, not held, on the same side; another side only
   // where p's file states it (dirSure, sideSaid, colSide) or q had turned that line round itself, and never one p turned round to fit. A line
-  // q held may be read otherwise, but never turned round silently by p onto the other side.
+  // q held may be read otherwise, but never turned round silently by p onto the other side, and never left out (review 7:
+  // a line q held, right, lost while a stray line q held made up the count): every line of q is matched to its own line of p
+  // by date and amount (one q held: or read otherwise, by date and the balance after it, or a line p holds that day).
   // "" when it does; else why not (kept in the reading's report: diag.baseWhy)
   function keeps(p, q){
     const P = p.rows.map(r => Object.assign({}, r)), Q = q.rows.map(r => Object.assign({}, r));
     checkBalancesNow(P, Object.assign({}, p.meta)); checkBalances(Q, Object.assign({}, q.meta));
     // (lines matched by date, amount and the balance after them as printed, its sign aside: a misread line whose amount is
     // another real line's is never taken for it)
-    const key = r => r.date + "|" + r2(num(r.debit) + num(r.credit)) + "|" + (r.balance === null || r.balance === undefined ? "" : Math.abs(r2(num(r.balance)))), dr = r => num(r.debit) > 0, held = r => r.balOk === false || !!r.gap || !!r.repaired || !!r.unsure, pool = new Map();
+    const amt = r => r2(num(r.debit) + num(r.credit)), key = r => r.date + "|" + amt(r) + "|" + (r.balance === null || r.balance === undefined ? "" : Math.abs(r2(num(r.balance)))), dr = r => num(r.debit) > 0, held = r => r.balOk === false || !!r.gap || !!r.repaired || !!r.unsure, pool = new Map(), used = new Set();
     // (a side the file states: its sign, Dr/Cr or "+" on the line, its own Withdrawal or Deposit column, or the page's rule
     // for a plain amount)
     const said = r => !!(r.dirSure || r.sideSaid || r.colSide);
     P.forEach(r => { const k = key(r); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(r); });
-    if (P.filter(r => num(r.debit) + num(r.credit)).length < Q.filter(r => num(r.debit) + num(r.credit)).length) return "fewer lines";
     for (const r of Q){
-      if (!(num(r.debit) + num(r.credit))) continue;
-      const l = pool.get(key(r)) || [], at = r.date + " " + r2(num(r.debit) + num(r.credit));
-      // (a line q held takes no line of p from the others: only never turned round by p onto the other side)
-      if (held(r)){ if (l.some(x => !held(x) && x.fixedDir && dr(x) !== dr(r))) return "turned " + at; continue; }
-      const j = l.findIndex(x => dr(x) === dr(r)), x = l.splice(j >= 0 ? j : 0, 1)[0] || null;
+      if (!amt(r) || held(r)) continue;
+      const l = (pool.get(key(r)) || []).filter(x => !used.has(x)), at = r.date + " " + amt(r);
+      const x = l.find(x => dr(x) === dr(r)) || l[0] || null;
       if (!x) return "left out " + at;
+      used.add(x);
       if (held(x)) return "held " + at;
       if (dr(x) === dr(r)) continue;
       if (x.fixedDir) return "turned " + at;
       if (!(said(x) || r.fixedDir)) return "other side " + at;
       if (!said(x) && (num(x.balance) < 0) !== (num(r.balance) < 0)) return "other sign " + at;
     }
+    // (a line q held takes no line of p from the others: only never turned round by p onto the other side, nor left out)
+    for (const r of Q){
+      if (!amt(r) || !held(r)) continue;
+      const at = r.date + " " + amt(r), l = (pool.get(key(r)) || []).filter(x => !used.has(x));
+      if (l.some(x => !held(x) && x.fixedDir && dr(x) !== dr(r))) return "turned " + at;
+      const b = r.balance === null || r.balance === undefined ? null : Math.abs(r2(num(r.balance)));
+      const x = l[0] || P.find(x => !used.has(x) && x.date === r.date && amt(x) === amt(r)) || (b === null ? null : P.find(x => !used.has(x) && x.date === r.date && x.balance !== null && x.balance !== undefined && Math.abs(r2(num(x.balance))) === b)) || P.find(x => !used.has(x) && x.date === r.date && held(x));
+      if (!x) return "left out " + at;
+      used.add(x);
+    }
     return "";
+  }
+  // the bank's summary printed under the lines ("Opening Balance | Debits | Credits | Closing Balance", its figures on the
+  // line below it), for today's PDF reader (parsePdfStatement, src/js/20): {y} where it starts, nothing at or below it any
+  // line's (review 7: the last line run into it, its amount unread, left out), and the opening and closing it prints when
+  // its figures agree (opening - debits + credits = closing). null: none below the lines (below: the last date's height)
+  const SUM = /opening\s*bal.*\b(debits?|withdrawals?|dr)\b.*\b(credits?|deposits?|cr)\b.*closing\s*bal/i;
+  function summary(items, below){
+    const ls = [], txt = l => l.its.map(it => it.s).join(" ");
+    items.filter(it => it.y < below - 2).sort((a, b) => b.y - a.y || a.x - b.x).forEach(it => { const l = ls[ls.length - 1]; if (l && Math.abs(l.y - it.y) <= 2) l.its.push(it); else ls.push({y: it.y, its: [it]}); });
+    const i = ls.findIndex(l => SUM.test(txt(l)));
+    if (i < 0) return null;
+    const out = {y: ls[i].y}, f = ls[i + 1] ? txt(ls[i + 1]).split(/\s+/).filter(w => MONEY_TOKEN.test(w)).map(bankAmount) : [];
+    if (f.length === 4 && Math.abs(r2(f[0] - f[1] + f[2]) - f[3]) <= 0.011){ out.opening = f[0]; out.closing = f[3]; }
+    return out;
   }
   // (today's balance check, for today's reading: the one of src/js/22-bank-guards.js)
   const checkBalancesNow = (rows, meta) => globalThis.checkBalances(rows, meta);
-  return {read, keeps, checkBalances, scoreParse, pause};
+  return {read, keeps, checkBalances, scoreParse, pause, summary};
 })();
 if (typeof globalThis === "object") globalThis.BankBase = BankBase;
 /* @react-lazy: end */
