@@ -143,13 +143,13 @@ function markSalesReceived(r){
 /* ---------- which bank account a statement is ---------- */
 // The same account: the full account numbers agree when both are known (no X or * in them); otherwise the last four
 // digits and the IFSC, when both have one (audit of 22-Nov-2026: an IFSC read from a narration made a new account)
-function bankAccIs(a, meta, last4, noAlias){
+// why (optional, filled): {otherBank} both banks sure and different, {otherNumber} both full numbers and different,
+// {otherIfsc} both IFSCs and different: the question's words (bankSayAccount, src/js/96: "of another bank" only when it is)
+function bankAccIs(a, meta, last4, noAlias, why){
   // an account a person said a statement of another number is (acc.aliases: "It is <account>", src/js/96-bank-upload-say.js):
   // only a statement of the same bank, and of the same IFSC when the statement has one (review 2 of 04-Dec-2026: a masked
   // SBI ··9999 said to be ICICI ··4321 took a real HDFC ··9999 there unasked). Never for another client's account (noAlias)
   if (!noAlias && (a.aliases || []).some(x => bankAliasIs(x, meta, last4))) return true;
-  const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
-  if (x && y) return x === y;
   // a masked number (its last four digits) only of the same bank: review 6, another bank's account ending in the same four
   // digits (another client's, or the client's own) overruled the person's own "It is <account>" answer. The banks are
   // compared only when BOTH are sure (fix round 3): the account's by its IFSC or the name it was made with from a heading
@@ -168,6 +168,9 @@ function bankAccIs(a, meta, last4, noAlias){
   const sureOf = (bank, ifsc, by) => ifsc ? byIfsc(ifsc) : (by === "head" || by === "ifsc") ? byName(bank) : "";
   const p = sureOf(a.bank, a.ifsc, a.bankBy), q = sureOf(meta.bank, meta.ifsc, meta.bankBy);
   const other = !!(p && q && p !== q && bk(a.bank) !== bk(meta.bank));
+  const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
+  if (why && typeof why === "object") Object.assign(why, {otherBank: other, otherNumber: !!(x && y && x !== y), otherIfsc: !!(meta.ifsc && a.ifsc && a.ifsc !== meta.ifsc)});
+  if (x && y) return x === y;
   return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc) && !other;
 }
 function bankAliasIs(x, meta, last4){

@@ -26,6 +26,8 @@ a bank statement (it looks like ...), remove it." [Remove this upload].
  11. fix round 3: a masked statement of the client's own account goes there unasked when the account's bank was a guess
     (made before the branch, or from a narration), or the heading also names another bank (DICGC's Reserve Bank of
     India, South Indian Bank, an address near another bank); the same bank in its short and full names is one bank.
+    Check round 1: addresses the skips missed ('Opp to', 'Nr.', 'Near to', 'Opp:', '<bank> Colony / Layout / Building'),
+    a heading naming two banks is a guess; the same bank of the same last 4 is never called 'of another bank'.
  12. fix round 3: a savings statement with a lone 'Term Deposit Receipt' line has no remove line; a file added to
     another client from its card is said on the card only.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say7.py [number ...]"""
@@ -350,6 +352,60 @@ def p11_own_bank(br):
         pg.click("#confirmBox [data-up-pick=no]")
     upload(pg, ["ax11-8888.pdf"], answer=look)
     ok(seen and "has HDFC Bank ··8888, of another bank" in seen[0][0] and "no such account" not in seen[0][0] and seen[0][1][:1] == ["hd8"], "a masked Axis ··8888 with the client's HDFC ··8888 (IFSC): asked, naming HDFC Bank ··8888 first (%s)" % (seen[:1],))
+    ctx.close()
+    # (f) check round 1 of fix round 3: the customer's address names another bank in a form the skips missed ('Opp to',
+    # 'Nr.', 'Near to', 'Opp:', a locality named after a bank: 'Canara Bank Colony / Layout', 'State Bank of India Building')
+    A = {"C": ("Indian Bank", "IDIB0000123", "4012342468", "12, Canara Bank Colony, Chennai 600001"),
+         "O": ("Federal Bank", "FDRL0001234", "14320100012468", "Opp to HDFC Bank, MG Road, Kochi 682001"),
+         "N": ("Yes Bank", "YESB0000123", "012345602468", "Nr. ICICI Bank, Station Road, Pune 411001"),
+         "B": ("UCO Bank", "UCBA0001234", "01230100002468", "State Bank of India Building, Kolkata 700001"),
+         "T": ("IndusInd Bank", "INDB0000123", "201002342468", "Near to Axis Bank ATM, Indore 452001"),
+         "D": ("Federal Bank", "FDRL0004321", "14320100022468", "Nr. Bank of Baroda, Thrissur 680001"),
+         "L": ("Federal Bank", "FDRL0005555", "14320100032468", "Canara Bank Layout, Bengaluru 560001"),
+         "P": ("Yes Bank", "YESB0000456", "012345612468", "Opp: State Bank of India, Nashik 422001"),
+         "G": ("ICICI Bank", "ICIC0001234", "123401002468", "Near to HDFC Bank, Surat 395001"),
+         "Y": ("Yes Bank", "YESB0000789", "012345622468", "14, Bank of Baroda Colony, Vadodara 390001"),
+         "F": ("Federal Bank", "FDRL0006666", "14320100042468", "22, Canara Bank Layout, Bengaluru 560002")}
+    HA = lambda bank, addr, a, i: ["Sample Works Pvt Ltd", addr, bank + " - Statement of Account", "Account No : " + a] + (["IFSC : " + i] if i else [])
+    for k, (name, ifsc, full, addr) in A.items():
+        put(k + "11a-full.pdf", pdf(HA(name, addr, full, ifsc), 1130 + ord(k), 8)); put(k + "11a-masked.pdf", pdf(HA(name, addr, "XXXXXXXX2468", ""), 1140 + ord(k), 10))
+        ctx, pg = setup(br)
+        upload(pg, [k + "11a-full.pdf"], answer=pick(None)); accs = pg.evaluate(ACC, "cMain"); own = [x.split(":")[0] for x in accs if x.endswith(":" + full)]
+        w = upload(pg, [k + "11a-masked.pdf"]); st = pg.evaluate(STM, "cMain"); accs2 = pg.evaluate(ACC, "cMain")
+        ok(own and not w["asked"] and (own[0] + ":" + k + "11a-masked.pdf") in st and len(accs2) == len(accs), "[%s] address '%s': the masked %s statement is filed in the client's own account, nothing asked (%s; %s; %s)" % (k, addr, name, [a[:160] for a in w["asked"]], accs2, st))
+        m = pg.evaluate("(l) => statementMeta(l).bank", HA(name, addr, "XXXXXXXX2468", ""))
+        ok(m == name, "[%s] the heading's bank is %s, not the address's (%s)" % (k, name, m))
+        ctx.close()
+    # (f2) the heading names two banks that no skip explains: never 'sure' (bankBy guess, base's last-4 match); one bank: sure
+    ctx, pg = setup(br)
+    r = pg.evaluate("""() => [statementMeta(['Sample Works Pvt Ltd', 'Opposite to Bank of Baroda', 'Yes Bank - Statement of Account', 'Account No : XXXX2468']),
+      statementMeta(['Sample Works Pvt Ltd', 'B/h Punjab National Bank', 'Canara Bank - Statement of Account', 'Account No : XXXX2468']),
+      statementMeta(['Sample Works Pvt Ltd', '3, Punjab National Bank Chowk', 'Canara Bank - Statement of Account', 'Account No : XXXX2468']),
+      statementMeta(['Sample Works Pvt Ltd', 'Bank of Baroda Staff Quarters', 'Yes Bank - Statement of Account', 'Account No : XXXX2468']),
+      statementMeta(['YES BANK', 'Statement of Account', 'Account No : XXXX2468'])].map(m => m.bank + '/' + m.bankBy)""")
+    ok(r == ["Yes Bank/head", "Canara Bank/head", "Canara Bank/head", "Bank of Baroda/guess", "Yes Bank/head"], "'Opposite to' / 'B/h' / '<bank> Chowk' are skipped; two banks named with no skip: a guess; one bank: sure (%s)" % r)
+    ctx.close()
+    # (g) the same bank, the same last 4, another account number or another branch: never called 'of another bank'
+    G = [("g1", "HDFC Bank", "HDFC0005678", "50100099998888", {"id": "hg", "bank": "HDFC Bank", "acct": "50100012348888", "last4": "8888", "ifsc": "HDFC0001234"}, "another account number"),
+         ("g2", "HDFC Bank", "HDFC0005678", "XXXXXXXXXX8888", {"id": "hg", "bank": "HDFC Bank", "acct": "50100012348888", "last4": "8888", "ifsc": "HDFC0001234"}, "another branch"),
+         ("g3", "State Bank of India", "SBIN0002222", "XXXXXXXX8888", {"id": "hg", "bank": "State Bank of India", "acct": "XXXXXXX8888", "last4": "8888", "ifsc": "SBIN0001111"}, "another branch")]
+    for k, bank, ifsc, acct, acc, why in G:
+        put(k + "-8888.pdf", U.statement_pdf(bank, ifsc, acct, rows=U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=1150 + int(k[1]))))
+        ctx, pg = setup(br)
+        pg.evaluate("(a) => { a.ledger = ''; S.companies.cMain.bankAccounts.push(a); }", acc)
+        seen = []
+        def look2(pg, t):
+            seen.append([pg.inner_text("#confirmBox").replace("\n", " "), pg.evaluate("() => [...document.querySelectorAll('#confirmBox [data-up-pick]')].map(b => b.dataset.upPick)")])
+            pg.click("#confirmBox [data-up-pick=no]")
+        upload(pg, [k + "-8888.pdf"], answer=look2)
+        own = "has " + bank + " ··8888 (" + why + ")"
+        ok(seen and own in seen[0][0] and "of another bank" not in seen[0][0] and seen[0][1][:1] == ["hg"], "[%s] %s ··8888 of %s: asked as '%s', never 'of another bank', that account first (%s)" % (k, bank, why, own, seen[:1]))
+        ctx.close()
+    # (h) a Central Bank of India / South Indian Bank ledger is named so on cards and questions (never Bank of India / Indian Bank)
+    ctx, pg = setup(br)
+    upload(pg, ["ax11-8888.pdf"], answer=lambda pg, t: pg.click("#confirmBox [data-up-pick=no]"))
+    r = pg.evaluate("() => typeof bankNameOf0 === 'function' ? [bankNameOf0('Central Bank of India A/c 5555'), bankNameOf0('South Indian Bank CA'), bankNameOf0('HDFC Bank')] : 'not loaded'")
+    ok(r == ["Central Bank of India", "South Indian Bank", "HDFC Bank"], "a ledger's bank is its longest bank name (%s)" % (r,))
     ctx.close()
 
 @part

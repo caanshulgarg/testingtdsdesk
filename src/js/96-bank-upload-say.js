@@ -38,7 +38,8 @@ const UpSayActs = new Map(), UpSayRun = new Set(), UpSayKeep = new Map();
 let upSayN = 0, UpSayLast = {m: "", at: 0};
 const upSayAcc = (bank, last4) => (bank || "Bank") + (last4 ? " ··" + last4 : "");
 const upSayOf = acc => acc ? upSayAcc(bankNameOf0(acc.ledger) || acc.bank, acc.last4 || String(acc.acct || "").replace(/\D/g, "").slice(-4)) : "";
-function bankNameOf0(t){ const s = String(t || ""), b = BANK_NAMES.find(x => new RegExp("\\b" + x[1].replace(/ /g, "\\s*"), "i").test(s)); return b ? b[1] : ""; }
+// (the longest bank name in it: "Central Bank of India", never the "Bank of India" inside it)
+function bankNameOf0(t){ const s = String(t || ""), b = BANK_NAMES.filter(x => new RegExp("\\b" + x[1].replace(/ /g, "\\s*"), "i").test(s)).sort((x, y) => y[1].length - x[1].length)[0]; return b ? b[1] : ""; }
 function upSayDate(d){ return d ? fmtDate(String(d).slice(0, 10)) : ""; }
 const upSaySheet = name => /\.(xlsx|xls|xlsm|csv|txt)$/i.test(String(name || ""));
 // a file's own key: the same file read again (Try again, its password, Read it, picked again) keeps it; two different
@@ -508,11 +509,14 @@ async function bankSayAccount(b, co, file, meta, last4, parsed){
   // (the account said once: review 2)
   const no = (said, first) => upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: (said ? "You said " + what + " is not " + co.name + "’s" + (first ? " (for " + first + ")" : "") + "." : lead + "No account was chosen.") + " Nothing was added; upload it on the right client’s Bank page.", acts: []});
   if (b.upNo && b.upNo[key]){ no(true, b.upNo[key]); return null; }
-  // an account of the client ending in the same four digits, of another bank: named, and offered first (fix round 3: "has no
-  // such account" while it had one of the same number)
-  const near = last4 ? accs.find(x => x.last4 === last4) : null, picks = near ? [near].concat(accs.filter(x => x !== near)) : accs;
-  const body = '<p class="up-q">' + esc(lead + (near ? co.name + " has " + upSayOf(near) + ", of another bank." : accs.length ? co.name + " has no such account in FinCom." : "It is the first bank account of " + co.name + " in FinCom.")) + "</p>" +
-    (was ? "<p>" + esc("You were on " + was + "; this file is " + what + ".") + "</p>" : "") +
+  // an account of the client ending in the same four digits: named, and offered first (fix round 3: "has no such account"
+  // while it had one of the same number); "of another bank" only when both banks are sure and differ (bankAccIs why: check
+  // round 1, the same bank with another account number or IFSC was called another bank)
+  const near = last4 ? accs.find(x => x.last4 === last4) : null, picks = near ? [near].concat(accs.filter(x => x !== near)) : accs, why = {};
+  if (near) bankAccIs(near, meta, last4, 1, why);
+  const nearIs = why.otherBank ? ", of another bank." : why.otherNumber ? " (another account number)." : why.otherIfsc ? " (another branch)." : " (another account).";
+  const body = '<p class="up-q">' + esc(lead + (near ? co.name + " has " + upSayOf(near) + nearIs : accs.length ? co.name + " has no such account in FinCom." : "It is the first bank account of " + co.name + " in FinCom.")) + "</p>" +
+    (was && was !== what ? "<p>" + esc("You were on " + was + "; this file is " + what + ".") + "</p>" : "") +
     (other ? "<p>" + esc("It is in the name of " + holder + ", not " + co.name + ". If you add it, FinCom will not ask again about statements in this name for " + co.name + ".") + "</p>" : "") +
     '<div class="up-picks" role="group" aria-label="Whose account is it?">' + picks.map(a => '<button type="button" class="btn small" data-up-pick="' + esc(a.id) + '">' + esc("It is " + upSayOf(a)) + "</button>").join("") +
     '<button type="button" class="btn small" data-up-pick="no">' + esc("Not " + co.name + "’s — don’t add") + "</button></div>";
@@ -674,6 +678,6 @@ function bankSayGroupLine(c, n){
   if (/not added|their turn/.test(w)) t = t.replace(/\s*Nothing was added( yet)?\.\s*$/, "");
   return (n + " files " + w + ". " + t).trim();
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankSayGroup, bankSayGroupLine, bankSayBusy, bankSayNext, bankSayStart, bankSayPre, bankSayEnd, bankSayProgress, bankLook, bankSayOk, bankSayHeld, bankSayOther, bankSayAccount, bankSayHolder,
+if (typeof globalThis === "object") Object.assign(globalThis, {bankNameOf0, bankSayGroup, bankSayGroupLine, bankSayBusy, bankSayNext, bankSayStart, bankSayPre, bankSayEnd, bankSayProgress, bankLook, bankSayOk, bankSayHeld, bankSayOther, bankSayAccount, bankSayHolder,
   bankSayErr, bankSayAct, bankSayDismiss, bankSaySummary, bankSayCards, bankSayFileEnd, bankUploadWords, upSayHolder});
 /* @react-lazy: end */

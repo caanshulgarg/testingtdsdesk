@@ -291,9 +291,12 @@ const BANK_NAMES = [["HDFC","HDFC Bank"],["ICIC","ICICI Bank"],["SBIN","State Ba
 // (bankNameIn inside: the source-loading tests take statementMeta alone)
 function statementMeta(lines, tail){
   // every mention of a bank; a mention inside a longer one ("Bank of India" in "Central Bank of India", "Indian Bank" in
-  // "South Indian Bank"), the DICGC line's "Reserve Bank of India" and an address ("Near Bank of Baroda") are not the
-  // statement's bank; of the rest, the first in the list, as before the branch (fix round 3: the earliest mention named an
-  // address's bank, and a Kotak statement was asked as a new Bank of Baroda account)
+  // "South Indian Bank"), the DICGC line's "Reserve Bank of India" and an address ("Near Bank of Baroda", "Nr. / Opp: /
+  // Opposite to / B/h <bank>", a place named after a bank: "Canara Bank Layout", "<bank> Colony / Building / Chowk") are
+  // not the statement's bank; of the rest, the first in the list, as before the branch (fix round 3: the earliest mention
+  // named an address's bank, and a Kotak statement was asked as a new Bank of Baroda account). .n: how many banks are left:
+  // a heading naming two is never sure (check round 1 of fix round 3: an address the skips missed refused the client's own
+  // account as "of another bank")
   const bankNameIn = t => {
     const all = [];
     for (const b of BANK_NAMES){
@@ -302,8 +305,13 @@ function statementMeta(lines, tail){
       while ((m = re.exec(t))) all.push({at: m.index, end: m.index + m[0].length, b});
     }
     const kept = all.filter(x => !all.some(y => y !== x && y.at <= x.at && y.end >= x.end && y.end - y.at > x.end - x.at) &&
-      !/(?:\breserve|\bnear|\bopp\.?|\bopposite|\bbehind|\bbeside|\bnext\s+to|\badjacent\s+to|\babove|\bbelow)\s*$/i.test(t.slice(Math.max(0, x.at - 20), x.at)));
-    return kept.length ? kept.reduce((a, x) => BANK_NAMES.indexOf(x.b) < BANK_NAMES.indexOf(a.b) ? x : a).b : null;
+      !/(?:\breserve|\bnear|\bnr|\bopp|\bopposite|\bb\s*\/\s*h|\bbehind|\bbeside|\bnext|\badjacent|\babove|\bbelow)(?:\s*(?:to|of)\b)?[\s.:,\-]*$/i.test(t.slice(Math.max(0, x.at - 24), x.at)) &&
+      !/^[\s,]*(?:colony|layout|nagar|chowk|building|bldg|compound|lane|atm|circle|square|complex|marg|road|street|cross|quarters)\b/i.test(t.slice(x.end, x.end + 16)));
+    if (!kept.length) return null;
+    const b = kept.reduce((a, x) => BANK_NAMES.indexOf(x.b) < BANK_NAMES.indexOf(a.b) ? x : a).b;
+    // (named only on lines with a PIN code: an address, never sure either)
+    const line = x => t.slice(t.lastIndexOf("\n", x.at) + 1, (t.indexOf("\n", x.end) + 1 || t.length + 1) - 1);
+    return Object.assign(b.slice(), {n: kept.every(x => /\b[1-9]\d{2}\s?\d{3}\b/.test(line(x))) ? 0 : new Set(kept.map(x => x.b[0])).size});
   };
   const head = lines.join("\n"), txt = tail && tail.length ? head + "\n" + tail.join("\n") : head;
   const meta = {};
@@ -322,7 +330,7 @@ function statementMeta(lines, tail){
   if (ifsc && !(icici && ifsc[1].slice(0, 4) !== "ICIC")) meta.ifsc = ifsc[1];
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";
-  if (meta.bank) meta.bankBy = icici || byIfsc ? "ifsc" : inHead ? "head" : "guess";
+  if (meta.bank) meta.bankBy = icici || byIfsc ? "ifsc" : inHead && inHead.n === 1 ? "head" : "guess";
   const D = "(\\d{1,2}[\\s\\/.\\-][A-Za-z0-9]{2,9}[\\s\\/.\\-]\\d{2,4}|\\S+)", per = txt.match(new RegExp("(?:from|period)(?:\\s*date)?\\s*[:\\-]?\\s*" + D + "\\s*(?:to|-)(?:\\s*date)?\\s*[:\\-]?\\s*" + D, "i"));
   if (per){ meta.from = bankDate(per[1]); meta.to = bankDate(per[2]); }
   const ob = txt.match(/(?:opening\s*bal(?:ance)?|bal(?:ance)?\s*(?:brought|b\/)\s*f(?:or)?w?(?:ar)?d?|b\/f\s*bal(?:ance)?)[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/i);
