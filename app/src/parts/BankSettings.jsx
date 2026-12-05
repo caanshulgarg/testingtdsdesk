@@ -10,8 +10,9 @@ import LedgerSelect from "./LedgerSelect.jsx";
 import Confirm, { BankLedger, KeptLine } from "./Confirm.jsx";
 import Loading from "./Loading.jsx";
 import Button from "./Button.jsx";
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useDismiss } from "./dismiss.js";
+import { newLook } from "../newlook/flag.js";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;
 
@@ -71,6 +72,17 @@ export function BankSettings({ inline }) {
 function OverPanel() {
   const ref = useRef(null);
   useDismiss(true, ref, () => closeSettings(), { back: "always" });
+  // the new look, by keyboard (third review): the focus goes into the panel when it opens (its heading, else its first field), and back
+  // to where it was (the More menu) when it closes
+  useEffect(() => {
+    if (!newLook()) return undefined;
+    const was = document.activeElement, el = ref.current;
+    const to = el && (el.querySelector("h2, h3") || el.querySelector("input, select, textarea, button"));
+    if (to) { if (/^H\d$/.test(to.tagName) && !to.hasAttribute("tabindex")) to.setAttribute("tabindex", "-1"); try { to.focus({ preventScroll: true }); } catch (e) { /* gone */ } }
+    // (an item of a menu that has closed since: the menu's own button)
+    return () => { const menu = was && was.closest && was.closest(".bk-menu"), back = menu ? menu.querySelector(":scope > summary") : was && was.isConnected && was !== document.body ? was : document.querySelector("#app .bk-head .bk-menu > summary");
+      if (back) try { back.focus({ preventScroll: true }); } catch (e) { /* gone */ } };
+  }, []);
   return <div className="bk-overlay"><div ref={ref} style={{ display: "contents" }}><Panel /></div></div>;
 }
 

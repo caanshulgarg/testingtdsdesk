@@ -249,7 +249,10 @@ def sticky_checks(br, tag, newlook=False):
     focus_box(pg, "r4")
     sw = E("() => { const w = document.querySelector('#app .bk-tablewrap'); return [w.scrollLeft, w.scrollWidth > w.clientWidth]; }")
     c = E(COVERED, ["r4", "#app tr[data-rid=r4] td[data-frz], #app thead th[data-frz]"])
-    ok(c["shown"] and c["n"] > 0 and c["bad"] == 0, "%s: 768 px, scrolled sideways (%s): the frozen tick box and date stay over the hint (%s)" % (tag, sw, c))
+    # (next-fix-nl-suggest: the new look keeps the Ledger at the box's right while it scrolls, its hint with it, so the hint
+    # need not reach the frozen tick box and date at all; it must never be over them)
+    pinned = E("() => getComputedStyle(document.querySelector('#app tr[data-rid=r4] td.lg')).position === 'sticky'")
+    ok(c["shown"] and (c["n"] > 0 or pinned) and c["bad"] == 0, "%s: 768 px, scrolled sideways (%s): the frozen tick box and date stay over the hint (%s, Ledger kept at the right: %s)" % (tag, sw, c, pinned))
     ctx.close()
     # the keys' line, the list left: one click on its Status opens its details as before; a second never the review
     ctx, pg = start(br, newlook=newlook); E, W = pg.evaluate, pg.wait_for_timeout

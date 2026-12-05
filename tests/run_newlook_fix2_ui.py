@@ -115,9 +115,10 @@ with sync_playwright() as p:
             if w == 1000: ok(pk["cut"], "at 1000 px the long name is cut with … rather than pushing the figures away")
         sel = hd and hd["sel"]
         ok(sel is not None and sel["inHead"] and sel["inId"], "the list itself sits over the box, inside the header (%s)" % sel)
+        # next-fix-nl-suggest (04-Dec-2026, the owner: "too bulky"): the client's name is no longer repeated in the statement's
+        # row (it is in the menu and the page's line)
         cl = hd and hd["client"]
-        ok(cl is not None and cl["lines"] == 1 and cl["ellipsis"] and cl["inHead"] and cl["inId"] and cl["roomy"], "the client's name: one line with an ellipsis, not clipped (%s)" % cl)
-        if pk and cl: ok(abs(pk["mid"] - cl["mid"]) <= 2, "the client's name and the statement's box on one line, centred alike (%.1f vs %.1f)" % (cl["mid"], pk["mid"]))
+        ok(cl is not None and cl["h"] == 0, "the client's name not repeated in the statement's row (%s)" % cl)
         if w >= 1440:
             one = pg.evaluate("() => { const h = document.querySelector('#app [data-bank-head]'); const tops = [...h.children].filter((e) => e.offsetParent !== null && e.getBoundingClientRect().width > 0).map((e) => Math.round(e.getBoundingClientRect().top)); return Math.max(...tops) - Math.min(...tops); }")
             ok(one <= 12, "at %d px the header is one line (rows %d px apart)" % (w, one))

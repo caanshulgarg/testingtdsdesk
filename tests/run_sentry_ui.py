@@ -7,9 +7,11 @@ every envelope the page would send is caught and must carry none of the made-up 
 the allowed fields, environment "staging", the page's NAME only. Then: on any other host than staging (no force), or with
 the browser's switch off, nothing at all is sent. A failure here fails CI (tests/ci/tests.txt).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_sentry_ui.py"""
-import os, re, json, threading, functools, http.server
+import os, sys, re, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sentry_guard import NO_SENTRY_DNS, TEST_INGEST   # never the real Sentry (04-Dec-2026)
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 if not os.path.isabs(SITE): SITE = os.path.join(HERE, SITE)
@@ -20,7 +22,7 @@ H = functools.partial(Quiet, directory=SITE)
 srv = http.server.ThreadingHTTPServer(("localhost", PORT), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 FX = json.load(open(os.path.join(HERE, "fixtures", "sentry-sensitive.json")))
 SECRETS = FX["strings"] + FX["tokens"]
-INGEST = "https://o4512221111320576.ingest.us.sentry.io"
+INGEST = TEST_INGEST   # a test build reports here only (vite.config.js; run_sentry_noleak.py)
 fails = []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
@@ -72,7 +74,7 @@ GUARD = r"""(text) => { const m = window.money; window.money = function () { thr
   try { FinComReact.redraw(); } catch (e) {} window.money = m; FinComReact.redraw(); }"""
 
 with sync_playwright() as p:
-    br = p.chromium.launch()
+    br = p.chromium.launch(args=[NO_SENTRY_DNS])
     ctx, pg, got, other = page(br)
     pg.wait_for_function("typeof window.__fincomReport === 'function'", timeout=10000)
     ok(True, "Sentry started on the test build when forced (window.__fincomReport set)")

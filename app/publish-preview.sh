@@ -20,7 +20,14 @@ folder="${1:-react}"; banner="${2:-}"
 case "$folder" in ""|.|..|*/*|assets|src|app|docs|tests|status|welcome|cloudflare|connector|server|bridge|build|retired) echo "Not a preview folder: $folder"; exit 1;; esac
 if [ -z "${FINCOM_SKIP_BUILD:-}" ]; then
   ( cd .. && python3 build.py --react >/dev/null )
-  FINCOM_BANNER="$banner" npm run build:test >/dev/null
+  # next-fix-sentry-tests: the one build that reports to Sentry's real address (any other test build reports to a
+  # made-up one, so our own tests never reach Sentry: vite.config.js); FINCOM_SENTRY=off still leaves the reporting out
+  if [ "${FINCOM_SENTRY:-}" = off ]; then sentry=off; else sentry=staging; fi
+  FINCOM_BANNER="$banner" FINCOM_SENTRY="$sentry" npm run build:test >/dev/null
+fi
+# a build made for the tests (FINCOM_SKIP_BUILD=1 after a plain npm run build:test) would report nowhere: never published
+if grep -q "sentry-test.fincom.invalid" dist-test/index.html 2>/dev/null; then
+  echo "This build was made for the tests and would send FinCom's error reports nowhere: stopped (nothing published). Publish without FINCOM_SKIP_BUILD, or build with FINCOM_SENTRY=staging."; exit 1
 fi
 # FinCom Bridge's update list (FINCOM_SHIP_BRIDGE=1): the bridges take an update by themselves only with FinCom's
 # signature on the exact bytes of latest.json (bridge-go/update.go); the cloud's gate (migration 139) then lets them

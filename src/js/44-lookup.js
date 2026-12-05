@@ -352,7 +352,7 @@ const LK = {
   // the copy in FinCom's cloud: for a computer without the bridge, or a bridge that does not keep this company
   async cloudFresh(force, quiet){
     const f = this.fr();
-    if (!TCloud.on() || f.busy) return;
+    if (!TCloud.on() || f.busy || booksPlaceholder(S.books)) return;     // (next-fix-books-opening) books still opening: nothing put into them
     if (!force && Date.now() - (f.cat || 0) < 60000) return;
     f.cat = Date.now();
     const at = ((S.books || {}).meta || {}).at;
@@ -362,7 +362,7 @@ const LK = {
   // quiet: the once-a-minute look from any screen; the page is drawn again only when the books changed
   async autoFresh(force, quiet){
     const f = this.fr(), co = CO();
-    if (f.busy) return;
+    if (f.busy || booksPlaceholder(S.books)) return;     // (next-fix-books-opening) as cloudFresh
     if (!this.live()){ await this.cloudFresh(force, quiet); return; }
     const keep = f.man && f.man.keep;
     if (!force && Date.now() - f.at < (keep ? 60000 : 15 * 60000)) return;
@@ -374,6 +374,7 @@ const LK = {
       try { f.sch = await Bridge.call("/schedule", null, 30000); } catch (e){ f.sch = null; }
     }
     const b = S.books, m = f.man || {}, meta = (b && b.meta) || {};
+    if (booksPlaceholder(b)) return;     // (the books began opening meanwhile)
     if (!(b && b.cid === co.id && m.ok && !m.none && m.at && m.from)){ f.at = 0; await this.cloudFresh(force, quiet); if (!quiet) render(); return; }
     if (m.keep){
       // kept in step by the bridge: only the months that changed since FinCom last looked

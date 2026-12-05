@@ -43,9 +43,11 @@ export const FinComNav = {
     Promise.resolve(p).then(() => this.done(), () => this.done());
     return p;
   },
+  // (next-fix-block2s) the callback's own time, its last 4 runs [start, end] (performance.now()): the hang reporter's own_ms
+  runs: [],
   go(fn) {
     this.start();
-    requestAnimationFrame(() => setTimeout(() => { try { fn(); } finally { this.done(); } }, 0));
+    requestAnimationFrame(() => setTimeout(() => { const t0 = performance.now(); try { fn(); } finally { this.done(); this.runs.push([t0, performance.now()]); if (this.runs.length > 4) this.runs.shift(); } }, 0));
   },
   busy() { return busy > 0; },
 };

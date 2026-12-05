@@ -367,9 +367,10 @@ Object.assign(Books, {
     if (m) this.vk[cid] = {s: e.s, r: e.v, a: e.v && e.v.slice()};
     return Object.assign({cid: w.d.cid, vouchers: e.v}, w.d);
   },
-  async load(cid){
+  // strict (next-fix-books-opening: the opening): a store that could not be read is said (thrown), not taken for no copy here
+  async load(cid, strict){
     if (this.mem.has(cid)){ const d = this.mem.get(cid); this.remember(cid, d); return d; }
-    try { const d = await this.read(cid, 1); if (d && d.cid === cid) this.remember(cid, d); return d; } catch (e){ return null; }
+    try { const d = await this.read(cid, 1); if (d && d.cid === cid) this.remember(cid, d); return d; } catch (e){ if (strict) throw e; return null; }
   },
   // a client removed: its books leave this browser
   // (review of the full stack: in the client's turn, q, after the save on its way, which the worker is told to give up

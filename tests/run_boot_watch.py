@@ -10,9 +10,11 @@ the testing site reported the page as stuck, though it had opened.
   3. a page that really does not open (the program's script never comes): the note still comes, and says so.
 The note's 20 s are shortened to 2.5 s here.
   flock /tmp/fincom-app.lock python3 tests/run_boot_watch.py   (TDSDESK_SITE defaults to ../app/dist-test)"""
-import os, threading, functools, http.server
+import os, re, sys, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sentry_guard import NO_SENTRY_DNS, TEST_INGEST   # never the real Sentry (04-Dec-2026)
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 PORT = int(os.environ.get("BOOT_WATCH_PORT") or 8592)
@@ -30,12 +32,12 @@ LOOK = """() => ({parts: document.querySelectorAll('[data-boot-part]').length, s
   guest: !!document.getElementById('fincom-guest'), signin: !!document.querySelector('.signin:not(.boot-signin), [data-signin]'), stage: window.__fincomStage || '',
   note: (document.querySelector('[data-boot-stuck]') || {}).textContent || ''})"""
 with sync_playwright() as p:
-    br = p.chromium.launch()
+    br = p.chromium.launch(args=[NO_SENTRY_DNS])
     def open_(h, block_legacy=False):
         pg = br.new_page(); errs = []; sent = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.route("**/*.supabase.co/**", lambda r: r.fulfill(status=401, body="{}"))
-        pg.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+        pg.route(re.compile(r"^https://([^/]*\.sentry\.io|sentry-test\.fincom\.invalid)/"), lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
         if block_legacy: pg.route("**/legacy.js*", lambda r: r.abort())
         pg.add_init_script(SHORT)
         pg.goto("http://localhost:%d/%s" % (PORT, h)); pg.wait_for_timeout(4500)
