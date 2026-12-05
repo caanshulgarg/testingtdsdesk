@@ -70,6 +70,8 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
         and the books hold May-Oct; a month the person then removes is removed on the server
   xxxiv. a copy wiped by an ITR save (ITR only, or salary and ITR), both paths, sync late and on at opening: the server's
         ITR state keeps its fields, with the copy's own fields laid over them; the server's other ITR items stay
+  xxxv. the older blob path with a record from before salary rows had ids, a wiped copy whose opening is cut short by
+        opening another client, then a save of it and its opening: the copy's own month is kept with the server's
 BOOKSOPEN_ONLY=r5 (r6, r7, r8) runs the round 5 (6, 7, 8) sections alone; BOOKSOPEN_ONLY=main the sections before them (each part runs
 in under 10 minutes; the whole file takes longer).
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
@@ -580,6 +582,27 @@ def round8(br):
                 ok(sm == ["202607", "202608", "202609", "202610"], "xxxiv (%s). the server's salary keeps its months and the copy's (%s)" % (mode, sm))
             ctx.close()
 
+
+    print("== xxxv (older blob path). a record from before salary rows had ids; a wiped copy's opening cut short by another client's, then a save and its opening")
+    ctx, pg = page(br, {"tab": "import", "salary": SAL5}); settle(pg, 300)
+    pg.evaluate(CLOUD, False)
+    pg.evaluate("async () => { await BookSync.pull('c1'); await new Promise((r) => setTimeout(r, 2500)); }")
+    pg.evaluate("""async () => { const strip = (l) => (l || []).map((r) => { const x = Object.assign({}, r); delete x.id; return x; });
+      window.__blob.data.salary = strip(window.__blob.data.salary); const m = await IDBStore.get('booksync:c1'); m.base.salary = strip(m.base.salary); await IDBStore.write([['booksync:c1', m]]); }""")
+    pg.evaluate(WIPE5)
+    pg.evaluate("""async () => { window.__calls = []; S.books = null; Books.mem.clear(); BookItems.st = {}; BookSync.st = {}; BookSync.checked = {};
+      S.coId = 'c3'; await openBooks('c3'); await new Promise((r) => setTimeout(r, 600));
+      const real = BookSync.lacking; let rel; const gate = new Promise((ok) => { rel = ok; });
+      BookSync.lacking = async function (cid, saved) { const r = await real.call(this, cid, saved); await gate; return r; };
+      S.coId = 'c1'; const p1 = openBooks('c1'); await new Promise((r) => setTimeout(r, 300));
+      S.coId = 'c3'; const p3 = openBooks('c3'); rel(); await p1; await p3; BookSync.lacking = real; await new Promise((r) => setTimeout(r, 300));
+      const c1 = Object.assign({}, await Books.load('c1', true)); c1.meta = {from: '20260401', to: '20270331'}; await saveBooks({}, c1); await new Promise((r) => setTimeout(r, 500));
+      S.coId = 'c1'; S.books = null; Books.mem.clear(); await openBooks('c1'); await new Promise((r) => setTimeout(r, 3000));
+      await BookSync.tick(); await new Promise((r) => setTimeout(r, 3000)); }""")
+    sm = srv_months6(pg, False); bm = bk_months(pg)
+    ok(sm == ["202607", "202608", "202609", "202610"], "xxxv. the server keeps its months and gets the copy's own (%s)" % sm)
+    ok(bm == sm, "xxxv. the books the same (%s)" % bm)
+    ctx.close()
 
 with sync_playwright() as p:
     br = p.chromium.launch()

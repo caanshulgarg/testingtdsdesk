@@ -297,6 +297,9 @@ const BookSync = {
       else if (row.rev !== s.rev){
         const mine = (await this.localWork(cid)) || {}, clash = [];
         const merged = s.rev === 0 && !Object.keys(s.base || {}).length && !Object.keys(mine).length ? row.data : this.merge(s.base || {}, mine, row.data || {}, [], clash);
+        // (fix round 8) this copy's own salary months (not in what was agreed) kept when the merge took the server's list
+        const sb0 = (s.base || {}).salary, was = new Set((Array.isArray(sb0) ? sb0 : []).map(r => this.monthOf(r))), own = Array.isArray(mine.salary) ? mine.salary.filter(r => !was.has(this.monthOf(r))) : [];
+        if (merged && own.length && (merged.salary === undefined || Array.isArray(merged.salary))) merged.salary = await this.withMonths(cid, merged.salary, own);
         // (next-fix-books-opening, check 1) the books are being opened (the placeholder): their revision is not kept nor put
         // into the placeholder (lost when the books read replace it, then sent over the server's): read again once open
         if (this.opening(cid)) throw (later = true, new Error("opening"));
