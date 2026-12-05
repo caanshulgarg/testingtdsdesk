@@ -33,22 +33,74 @@
 // name is sent (not for a script file's own run: classic-script, module-script), cut at "[", "#" or "://", and only in
 // the shape Name.member or Name:member (the scrubber keeps that shape alone: INVOKER, server/_shared/sentry-scrub.js).
 // The scripts run in the rendering step (requestAnimationFrame, from renderStart on) count as scripts, not rendering
-export const INVOKER = /^[A-Z][A-Za-z]*(?:[.:][A-Za-z]+){1,3}$/;
+// Review of 07f485ee4 (low 1): and only when its first part is a browser's name (INVOKER_HEADS: an element's tag in
+// capitals, TimerHandler, IDBRequest, Window…), never a page's own element name kept in its case
+import { FOREIGN_MARKS, invokerOk, hangFuncOk } from "../../server/_shared/sentry-scrub.js";
 export const invokerOf = (s) => { if (!s || /script$/.test(String(s.invokerType || ""))) return "";
-  const v = String(s.invoker || "").split(/\[|#|:\/\//)[0]; return INVOKER.test(v) ? v : ""; };
-export function frameTags(list) {
-  let render = 0, style = 0, script = 0, all = 0, top = null;
+  const v = String(s.invoker || "").split(/\[|#|:\/\//)[0]; return invokerOk(v) ? v : ""; };
+// next-fix-block2s (FINCOM-APP-STAGING-K, 42 reports since 05-Nov: every one 2,036 ms or more, most 2,036-2,110 ms, none
+// between the 2,000 ms threshold and 2,036, whatever was clicked, on every build): a constant 2 s wait plus the click's
+// own work, not the app's computation. The app has no synchronous wait; software in the browser (an extension's content
+// script, which shares the page's DOM and thread) making a synchronous request answered in 2 s gives exactly both shapes
+// seen (tests/run_hang_outside.py): its wait inside the microtasks of the app's own task (the frame names the app's script,
+// all of it "script") or in its own listener (no script named, all of it "other"). Each report now says, from the frame's
+// own figures: pause_ms (the scripts' pauseDuration: a synchronous request or a dialog inside a script), layout_ms (the
+// forced style and layout inside scripts), top_ms and pos (the longest script's own time and its character in its file),
+// scripts (how many the browser listed), and cause: "pause" (most of the frame a synchronous wait inside a script),
+// "unlisted" (most of it in no script the browser names: an extension's script, or the browser's own work), else
+// "script" or "render". Numbers and fixed words only
+// review of 2c14ce5cf (low 5) and of 9cdb9ce10 (low 7): `dlg`, the page's own dialogs ([start, end] each). A dialog is
+// not in a script's pauseDuration (Chromium), but its time is in the script's and the frame's: each script's time and the
+// frame's are taken without the part a dialog covers; pause is the browser's own figure, as it is
+const over = (dlg, a, b) => [].concat(dlg || []).reduce((n, d) => n + (d ? Math.max(0, Math.min(b, Number(d[1]) || 0) - Math.max(a, Number(d[0]) || 0)) : 0), 0);
+export function frameTags(list, dlg = []) {
+  let render = 0, style = 0, script = 0, all = 0, top = null, topOwn = 0, pause = 0, layout = 0, n = 0;
   [].concat(list || []).forEach((e) => {
     if (!e) return;
-    const end = (Number(e.startTime) || 0) + (Number(e.duration) || 0); all += Number(e.duration) || 0;
+    const st = Number(e.startTime) || 0, end = st + (Number(e.duration) || 0); all += Math.max(0, (Number(e.duration) || 0) - over(dlg, st, end));
     let inRender = 0;
-    [].concat(e.scripts || []).forEach((x) => { if (!x) return; const d = Number(x.duration) || 0; script += d; if (e.renderStart > 0 && x.startTime >= e.renderStart) inRender += d; if (!top || d > top.duration) top = x; });
-    if (e.renderStart > 0) render += Math.max(0, end - e.renderStart - inRender);
+    [].concat(e.scripts || []).forEach((x) => { if (!x) return; n++; const d = Number(x.duration) || 0, xs = Number(x.startTime) || 0, own = Math.max(0, d - over(dlg, xs, xs + d));
+      script += own; pause += Number(x.pauseDuration) || 0; layout += Number(x.forcedStyleAndLayoutDuration) || 0;
+      if (e.renderStart > 0 && x.startTime >= e.renderStart) inRender += own; if (!top || own > topOwn) { top = x; topOwn = own; } });
+    if (e.renderStart > 0) render += Math.max(0, end - e.renderStart - inRender - over(dlg, e.renderStart, end));
     if (e.styleAndLayoutStart > 0) style += Math.max(0, end - e.styleAndLayoutStart);
   });
-  const t = { render_ms: String(Math.round(render)), style_ms: String(Math.round(style)), script_ms: String(Math.round(script)), other_ms: String(Math.round(Math.max(0, all - script - render))) };
+  const other = Math.max(0, all - script - render), most = (v) => all > 0 && v * 2 >= all;
+  const t = { render_ms: String(Math.round(render)), style_ms: String(Math.round(style)), script_ms: String(Math.round(script)), other_ms: String(Math.round(other)),
+    pause_ms: String(Math.round(pause)), layout_ms: String(Math.round(layout)), scripts: String(Math.min(n, 999)),
+    cause: most(pause) ? "pause" : most(other) ? "unlisted" : script >= render ? "script" : "render" };
+  if (top) { t.top_ms = String(Math.round(Math.max(0, topOwn))); const p = Math.round(Number(top.sourceCharPosition)); if (p >= 0) t.pos = String(Math.min(p, 99999999));
+    // review low 4: a FinCom handler added after Sentry loaded runs inside Sentry's wrapper, so the browser names the
+    // Sentry chunk: said so (top_in "sentry"), so the report is not read as Sentry's own time
+    if (/\/sentry-[\w-]+\.js$/.test(String(top.sourceURL || "").split(/[?#]/)[0])) t.top_in = "sentry"; }
   const inv = invokerOf(top); if (inv) t.invoker = inv;
   return t;
+}
+// what is on the page's <html> and <body> that the app did not put there: extensions often mark the page so (an attribute
+// such as data-<name>-installed, an element of their own such as <name-integration>). Code names only (an attribute's or
+// a custom element's name, never a value or a word). Review M1 (the owner's rule: no computer name or Windows login in
+// anything FinCom sends; an extension may write either into an attribute's name): only the entries of a fixed list of
+// well-known extensions' marks (FOREIGN_MARKS, server/_shared/sentry-scrub.js), the entry itself and never the name
+// found, as tag "foreign" (at most 6); everything else only counted, tag "foreign_other" (digits; no name, no hash)
+const OWN_ATTR = /^(lang|dir|class|style|id|data-boot(?:-[a-z]+)?|data-theme|data-guest|data-trial|data-asst-place|aria-[a-z]+)$/;
+export function foreignOf(doc) {
+  const marks = [], t = {}; let other = 0;
+  try {
+    const one = (n) => { const m = FOREIGN_MARKS.find((x) => n.startsWith(x)); if (!m) other++; else if (!marks.includes(m)) marks.push(m); };
+    [doc.documentElement, doc.body].forEach((el) => { if (el) [...el.attributes].forEach((a) => { const n = String(a.name || "").toLowerCase(); if (!OWN_ATTR.test(n)) one(n); }); });
+    [doc.documentElement, doc.body].forEach((el) => { if (el) [...el.children].forEach((c) => { const n = String(c.tagName || "").toLowerCase(); if (n.includes("-")) one(n); }); });
+  } catch { /* what was counted */ }
+  if (marks.length) t.foreign = marks.slice(0, 6).join(",");
+  if (other) t.foreign_other = String(Math.min(other, 999));
+  return t;
+}
+// the app's own time in the frame: FinComNav.go's callback (app/src/nav.js keeps its last runs, performance.now()), the
+// part of a sidebar click that is the app's; the rest of that script's time ran after it (its microtasks: promise
+// callbacks and MutationObservers, an extension's among them). Tag "own_ms", only when such a run lies in the frame
+export function ownIn(e, runs) {
+  const a = Number(e && e.startTime) || 0, b = a + (Number(e && e.duration) || 0);
+  let own = -1; [].concat(runs || []).forEach((r) => { if (r && r[0] >= a - 1 && r[1] <= b + 1) own = Math.max(0, own) + (r[1] - r[0]); });
+  return own < 0 ? "" : String(Math.round(own));
 }
 const LONG_MS = 2000, LATE_MS = 3000, STALL_MS = 6000, EVERY_MS = 10 * 60000, SLEPT_MS = 60000, KEY = "fincom.hang.at";
 const build = () => (typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev");
@@ -64,12 +116,15 @@ const file = (u) => String(u || "").split("?")[0].split("#")[0];
 export const timersHeld = ({ frames, seen: s, focused }) => !frames && (!s || !focused);
 const inFrame = () => typeof document === "object" && !!document.activeElement && document.activeElement.tagName === "IFRAME";
 const focusedNow = () => typeof document !== "object" || typeof document.hasFocus !== "function" || document.hasFocus() || inFrame();
+// review of 2c14ce5cf (low 1): with no function name, the invoker as the invoker tag sends it (invokerOf), never the raw one
+// review of 942e79edb (low 4): the function name too only as the scrubber keeps it (hangFuncOk: never a free CamelCase name)
+const fnOf = (s, n) => (hangFuncOk(s.sourceFunctionName) ? s.sourceFunctionName : invokerOf(s).slice(0, n)) || "?";
 // the scripts of the long frames, as stack frames (Sentry maps them back with the build's source maps)
-const framesOf = (scripts) => [].concat(scripts || []).filter((s) => s && s.sourceURL).sort((a, b) => b.duration - a.duration).slice(0, 5).reverse()
-  .map((s) => ({ filename: file(s.sourceURL), function: s.sourceFunctionName || String(s.invoker || "").slice(0, 60) || "?", lineno: 1, colno: Math.max(0, Number(s.sourceCharPosition) || 0), in_app: true }));
+export const framesOf = (scripts) => [].concat(scripts || []).filter((s) => s && s.sourceURL).sort((a, b) => b.duration - a.duration).slice(0, 5).reverse()
+  .map((s) => ({ filename: file(s.sourceURL), function: fnOf(s, 60), lineno: 1, colno: Math.max(0, Number(s.sourceCharPosition) || 0), in_app: true }));
 // "Tally-Ab12.js:clientRow" for the longest script of the frames
-const scriptTag = (scripts) => { const s = [].concat(scripts || []).filter((x) => x && x.sourceURL).sort((a, b) => b.duration - a.duration)[0];
-  return s ? (file(s.sourceURL).split("/").pop() + ":" + (s.sourceFunctionName || String(s.invoker || "").slice(0, 40) || "?")).slice(0, 120) : ""; };
+export const scriptTag = (scripts) => { const s = [].concat(scripts || []).filter((x) => x && x.sourceURL).sort((a, b) => b.duration - a.duration)[0];
+  return s ? (file(s.sourceURL).split("/").pop() + ":" + fnOf(s, 40)).slice(0, 120) : ""; };
 export function actName(el) {
   const a = el && el.closest && el.closest("button,a,select,input,label,[role=button],[data-tab],[data-act]");
   if (!a) return "";
@@ -118,6 +173,17 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
   });
   window.addEventListener("focus", () => { if (away) { away = false; focusAt = performance.now(); } });
   const focusedSince = (t0) => focusedNow() && blurAt < t0 && focusAt < t0;
+  // review low 5: a dialog of the page's own (window.confirm / alert / prompt: FinCom's fallbacks where askConfirm is not
+  // there) holds the page while the person reads it: that is no block. Their times kept; a frame or a gap with one in it
+  // is not reported
+  // Review of 2c14ce5cf: (low 4) the worker is told before the dialog opens (as a page not seen: it counts nothing while
+  // one is up) and again once it is closed; (low 5) a frame or a gap is judged on its time without the dialog's
+  const dialogs = []; let inDialog = 0, tellVis = null;
+  ["alert", "confirm", "prompt"].forEach((n) => { try { const f = window[n]; if (typeof f !== "function") return;
+    window[n] = function (...a) { const s0 = performance.now(); inDialog++; try { if (tellVis) tellVis(false); } catch { /* */ }
+      try { return f.apply(window, a); } finally { inDialog = Math.max(0, inDialog - 1); dialogs.push([s0, performance.now()]); while (dialogs.length > 10) dialogs.shift();
+        try { if (tellVis) tellVis(seen() && !inDialog); } catch { /* */ } } }; } catch { /* left as it is */ } });
+  const dialogMs = (a, b) => dialogs.reduce((n, d) => n + Math.max(0, Math.min(b, d[1]) - Math.max(a, d[0])), 0);
   // the long frames (over 150 ms) of the last minute, with their scripts: what ran during a late heartbeat
   const lf = [];
   let lastFrame = 0, follow = 0;
@@ -135,7 +201,12 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
   try {
     new PerformanceObserver((l) => l.getEntries().forEach((e) => {
       if (e.duration > 150) { lf.push({ t: e.startTime, end: e.startTime + e.duration, scripts: [].concat(e.scripts || []), e }); while (lf.length > 30) lf.shift(); }
-      if (e.duration > LONG_MS && seenSince(e.startTime)) { lastFrame = Date.now(); send("frame", e.duration, e.scripts, frameTags([e])); }
+      const dl = e.duration > LONG_MS ? dialogMs(e.startTime, e.startTime + e.duration) : 0;
+      if (e.duration - dl > LONG_MS && seenSince(e.startTime)) {
+        lastFrame = Date.now(); const t = Object.assign(frameTags([e], dialogs.slice()), foreignOf(document)), own = ownIn(e, window.FinComNav && window.FinComNav.runs);
+        if (own) t.own_ms = own;
+        send("frame", e.duration - dl, e.scripts, t);
+      } else if (e.duration > LONG_MS && dl) lastFrame = Date.now();
     })).observe({ type: "long-animation-frame", buffered: false });
   } catch { /* a browser without it: the heartbeat */ }
   // the computer slept: the worker says so (its own clock came late), or the wall clock moved on more than this page's
@@ -154,8 +225,10 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
       if (Date.now() - lastFrame <= 3000 || Date.now() - sleptAt < gap + 2500) return;
       const scripts = [], es = []; let n = 0;
       lf.forEach((f) => { if (f.end > from && f.t < now) { n++; scripts.push(...f.scripts); es.push(f.e); } });
-      if (timersHeld({ frames: n, seen: seenSince(from), focused: focusedSince(from) })) return;
-      send("heartbeat", gap, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es) : {}));
+      const dl = dialogMs(from, now);
+      if (timersHeld({ frames: n, seen: seenSince(from), focused: focusedSince(from) }) || gap - dl <= LATE_MS) return;
+      // review low 7: what is on the page that the app did not put there, as in a frame's report
+      send("heartbeat", gap - dl, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es, dialogs.slice()) : {}, foreignOf(document)));
     }, 300);
   }, 1000);
   // (during) the worker
@@ -176,9 +249,9 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
         tmpl = e && e.tags ? JSON.stringify(e) : "";
       }
       let sent = 0; try { sent = Number(sessionStorage.getItem(KEY)) || 0; } catch { /* */ }
-      w.postMessage({ ev: tmpl, url, sent, vis: seen() });
+      w.postMessage({ ev: tmpl, url, sent, vis: seen() && !inDialog });
     };
-    tellNow = tell;
+    tellNow = tell; tellVis = (v) => w.postMessage({ vis: v });
     // the worker says when it sent: this tab's incident (the page's report after it is the same one)
     w.onmessage = (m2) => { const d = m2.data || {}, t = Number(d.sentAt) || 0; if (d.slept) sleptAt = Number(d.slept) || Date.now(); if (t) { mark(t); follow = Date.now(); } };
     tell(); setInterval(tell, 1000);

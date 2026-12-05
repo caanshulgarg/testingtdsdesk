@@ -14,6 +14,52 @@
 // modules, attachments, replays, feedback, spans) is dropped.
 
 export const SENTRY_ENVIRONMENT = "staging";
+// next-fix-block2s (review M1): the marks well-known browser extensions put on a page's <html>/<body> (an attribute or an
+// element of their own), lower-case, each a prefix of the name: Grammarly (data-gr-, data-new-gr-, data-gramm, grammarly-),
+// LanguageTool (data-lt-), Dark Reader (data-darkreader-), ColorZilla (cz-shortcut-listen), LastPass (data-lastpass-),
+// Dashlane (data-dashlane-), 1Password (data-1p-), Bitwarden (data-bitwarden-, bitwarden-), UI.Vision (data-kantu),
+// QuillBot (data-qb-), Chrome on iOS (__gcrweb), Microsoft Editor (data-ms-editor), Keeper (data-keeper-), NordPass
+// (data-np-), Honey (data-honey-), ad blockers (data-adblock), Loom (loom-). The hang reporter sends only these entries
+// (the entry itself, never the name found: a name can carry a computer's or a login's name) and a count of the rest
+export const FOREIGN_MARKS = ["data-gr-", "data-new-gr-", "data-gramm", "grammarly-", "data-lt-", "data-darkreader-", "cz-shortcut-listen",
+  "data-lastpass-", "data-dashlane-", "data-1p-", "data-bitwarden-", "bitwarden-", "data-kantu", "data-qb-", "__gcrweb", "data-ms-editor",
+  "data-keeper-", "data-np-", "data-honey-", "data-adblock", "loom-"];
+// next-fix-block2s (review of 07f485ee4, low 1): what started a long script (Long Animation Frames' invoker, tag "invoker"):
+// kept only when its first part is one of these browser names (an element's tag in capitals, a timer, a request, a
+// window or document), so a page's own element name kept in its case ("AlphaTraders.onclick") can never pass
+export const INVOKER_HEADS = ["TimerHandler", "FrameRequestCallback", "IdleRequestCallback", "Window", "Document", "MessagePort", "IDBRequest",
+  "IDBOpenDBRequest", "IDBTransaction", "IDBDatabase", "XMLHttpRequest", "FileReader", "WebSocket", "Worker", "BroadcastChannel", "MediaQueryList",
+  "Response", "Promise", "ResizeObserver", "MutationObserver", "IntersectionObserver", "PerformanceObserver", "EventSource", "AbortSignal",
+  "FontFaceSet", "Notification", "ServiceWorkerContainer", "HTMLElement", "Element", "Image",
+  "A", "ABBR", "ARTICLE", "ASIDE", "AUDIO", "B", "BODY", "BUTTON", "CANVAS", "DD", "DETAILS", "DIALOG", "DIV", "DL", "DT", "EM", "FIELDSET", "FOOTER",
+  "FORM", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HTML", "I", "IFRAME", "IMG", "INPUT", "LABEL", "LI", "LINK", "MAIN", "MENU", "NAV", "OL",
+  "OPTION", "P", "PRE", "SCRIPT", "SECTION", "SELECT", "SMALL", "SPAN", "STRONG", "SUMMARY", "SVG", "TABLE", "TBODY", "TD", "TEXTAREA", "TH",
+  "THEAD", "TR", "UL", "VIDEO"];
+// review of 942e79edb (low 3): and each part after it one of these: "on" and a browser event's type, or a timer's, a
+// callback's or a promise's name, so a made-up member ("DIV.onRaviKumar", "TimerHandler:RaviKumar") never passes
+export const INVOKER_MEMBERS = new Set(("setTimeout setInterval requestAnimationFrame requestIdleCallback queueMicrotask callback then catch finally " +
+  "fetch json text blob arrayBuffer formData clone read decode play close open send postMessage resolve reject observe " +
+  ["click dblclick auxclick contextmenu mousedown mouseup mousemove mouseover mouseout mouseenter mouseleave wheel",
+   "pointerdown pointerup pointermove pointerover pointerout pointerenter pointerleave pointercancel gotpointercapture lostpointercapture",
+   "touchstart touchend touchmove touchcancel keydown keyup keypress input beforeinput change submit reset invalid select selectionchange",
+   "focus blur focusin focusout scroll scrollend resize load loadend loadstart error abort timeout progress readystatechange",
+   "success complete upgradeneeded blocked versionchange message messageerror open close cancel toggle",
+   "visibilitychange beforeunload unload pagehide pageshow popstate hashchange storage online offline",
+   "copy cut paste drag dragstart dragend dragover dragenter dragleave drop compositionstart compositionupdate compositionend",
+   "animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel",
+   "play pause ended canplay canplaythrough loadeddata loadedmetadata timeupdate volumechange seeking seeked waiting playing",
+   "slotchange loadingdone loadingerror controllerchange updatefound statechange DOMContentLoaded"].join(" ").split(" ").map((x) => "on" + x).join(" ")).split(" "));
+export const invokerOk = (v) => typeof v === "string" && /^[A-Z][A-Za-z0-9]*(?:[.:][A-Za-z]+){1,3}$/.test(v) && INVOKER_HEADS.includes(v.split(/[.:]/)[0])
+  && v.split(/[.:]/).slice(1).every((m) => INVOKER_MEMBERS.has(m));
+// review of 942e79edb (low 4): a long script's function name in a hang report (the browser's sourceFunctionName, tag
+// "script" and the stack): a name in an invoker's shape (Name.member) only as an invoker; else each dotted part a code
+// name (camelCase), a known word or a short minified name, never a free CamelCase name (a person's or a firm's name,
+// "RaviKumar"), which other events' stacks keep as a component's name
+export const hangFuncOk = (fn) => {
+  if (typeof fn !== "string" || !fn || fn.length > 60) return false;
+  if (/^[A-Z][A-Za-z0-9]*[.:]/.test(fn)) return invokerOk(fn);
+  return /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(fn) && fn.split(".").every((p) => /^[\w$]{1,3}$/.test(p) || safeWord(p));
+};
 
 // ---- the words of an error. Each word is kept only when it is a known word of error messages, a short number, a known
 // acronym or product name, an error class name, or a code name (camelCase, snake_case, a.b.c). Anything else - names,
@@ -255,8 +301,26 @@ const TAGS = {
   style_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   script_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   other_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
-  invoker: (v) => (/^[A-Z][A-Za-z]*(?:[.:][A-Za-z]+){1,3}$/.test(v) ? v : undefined),   // a code name only, never an address
-  script: (v) => { const i = typeof v === "string" ? v.indexOf(":") : -1; return i > 0 && CHUNK_FILE(v.slice(0, i)) && /^[A-Za-z_$][A-Za-z0-9_$.:-]{0,60}$/.test(v.slice(i + 1)) ? v : undefined; },
+  invoker: (v) => (invokerOk(v) ? v : undefined),   // a browser's code name only (INVOKER_HEADS), never an address or a page's own name
+  // next-fix-block2s (FINCOM-APP-STAGING-K): the frame's synchronous waits inside scripts (pauseDuration) and forced layout,
+  // in ms; how many scripts it listed; the longest one's own ms and character in its file; the app's own ms in it
+  // (FinComNav.go's callback); a verdict, one of four words; the code names of what the app did not put on <html>/<body>
+  pause_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  layout_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  scripts: (v) => (/^[0-9]{1,3}$/.test(v) ? v : undefined),
+  top_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  pos: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  own_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
+  cause: (v) => (/^(pause|unlisted|script|render)$/.test(v) ? v : undefined),
+  // (review low 4) the longest script was the Sentry chunk's wrapper round a handler added after it loaded (the time is
+  // the handler's, inside the wrapper): one fixed word
+  top_in: (v) => (v === "sentry" ? v : undefined),
+  // (review M1) entries of FOREIGN_MARKS only, at most 6; the rest only counted
+  foreign: (v) => { const l = v.split(","); return l.length <= 6 && l.every((x) => FOREIGN_MARKS.includes(x)) ? v : undefined; },
+  foreign_other: (v) => (/^[0-9]{1,3}$/.test(v) ? v : undefined),
+  // review of 2c14ce5cf (low 1): a part after the file name in an invoker's shape (Name.member) passes only as the invoker tag does
+  script: (v) => { const i = typeof v === "string" ? v.indexOf(":") : -1, f = i > 0 ? v.slice(i + 1) : "";
+    return i > 0 && CHUNK_FILE(v.slice(0, i)) && (f === "?" || hangFuncOk(f)) ? v : undefined; },
   // FinCom Assistant's failed turn (Sentry FINCOM-CLOUD-STAGING-1): where in the turn, the API's HTTP status and error
   // type, the model asked for, the API's request id (for Anthropic's support), the database's error code (SQLSTATE or
   // PostgREST's). Codes only, each its own shape
@@ -299,10 +363,13 @@ export function scrubEvent(e) {
   o.level = LEVELS.includes(e.level) ? e.level : "error";
   if (typeof e.release === "string" && RELEASE.test(e.release)) o.release = e.release;
   o.environment = SENTRY_ENVIRONMENT;
+  const hang = !!(e.tags && e.tags.kind === "hang");
   const vals = (e.exception && Array.isArray(e.exception.values) ? e.exception.values : []).slice(-5).map((v) => {
     const x = { type: scrubType(v && v.type), value: scrubText(v && v.value) };
     if (v && v.mechanism && typeof v.mechanism === "object") x.mechanism = { type: /^[a-z][a-zA-Z0-9_.]{0,40}$/.test(v.mechanism.type) ? v.mechanism.type : "generic", handled: v.mechanism.handled !== false };
-    const fr = v && v.stacktrace && Array.isArray(v.stacktrace.frames) ? v.stacktrace.frames.slice(-50).map(scrubFrame).filter(Boolean) : [];
+    // review of 942e79edb (low 4): a hang report's stack is its long scripts: their function names checked as the tag "script"'s
+    const fr = v && v.stacktrace && Array.isArray(v.stacktrace.frames) ? v.stacktrace.frames.slice(-50).map((f) => { const o = scrubFrame(f);
+      if (o && hang) o.function = f && hangFuncOk(f.function) ? f.function : "?"; return o; }).filter(Boolean) : [];
     if (fr.length) x.stacktrace = { frames: fr };
     return x;
   });

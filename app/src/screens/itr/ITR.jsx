@@ -101,6 +101,11 @@ export default function ITR() {
   // on a phone the steps scroll sideways: the one open is brought into view (every hook before any early return)
   useEffect(() => { try { const e = document.querySelector("[data-itr-tab][data-on='1']"); if (e && e.scrollIntoView) e.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (x) { /* only a nicety */ } }, [step]);
   const co = typeof CO === "function" ? CO() : null;
+  // (next-fix-books-opening) nothing of the return is saved until this client's books are fully open (saveBooks refuses the
+  // placeholder put up while they open): the controls wait, and the page says so
+  const bk = typeof S === "object" && S ? S.books : null, opening = !window.__itrDemo && co && !(bk && bk.cid === co.id && !bk.loading)
+    ? (bk && bk.cid === co.id && bk.openFailed ? "These books could not be opened on this page: " + bk.openFailed + ". Reload FinCom to try again." : "Opening " + (co.name || "the client") + "’s books…") : "";
+  useEffect(() => { if (opening && co && !(S.books && S.books.cid === co.id) && typeof openBooks === "function") Promise.resolve(openBooks(co.id)).then(refresh, () => {}); }, [co && co.id, !!opening]);
   if (!co && !window.__itrDemo) return null;
   const g = gate(X.checks, json ? (json.asks.length ? { ok: false, errors: json.asks.map((a) => ({ path: a.path, msg: "to answer" })) } : json.schema) : null);
   const open = X.checks.filter(isOpen);
@@ -117,6 +122,8 @@ export default function ITR() {
         {g.ok ? <span className="itr-chip" data-tone="ok" data-itr-ready="">JSON ready</span> : <span className="itr-chip" data-tone="warn" data-itr-open={open.length}>{open.length ? open.length + " to look at" : "Not ready"}</span>}
       </div>
     </header>
+    {opening && <p className="itr-note" data-itr-opening="" role="status">{opening}</p>}
+    <fieldset className="itr-fs" disabled={!!opening}>
     <FormPick X={X} refresh={refresh} />
     <nav className="itr-steps" role="tablist" aria-label="Return steps">
       {STEPS.map(([k, label], i) => {
@@ -130,6 +137,7 @@ export default function ITR() {
       : step === "itr-comp" ? <CompStep X={X} />
       : step === "itr-checks" ? <ChecksStep X={X} refresh={refresh} />
       : <JsonStep X={X} json={json} sch={sch} g={g} refresh={refresh} />}
+    </fieldset>
   </div>;
 }
 

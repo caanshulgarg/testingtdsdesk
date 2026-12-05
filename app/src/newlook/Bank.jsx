@@ -12,7 +12,7 @@
 //   - Rules: today's rules (b.filter "rules"); Reconciliation: the reconciliation with Tally (BankChecks Recon).
 import { BankPage, EmptyMore, hasTrash } from "../screens/Bank.jsx";
 import UploadSay from "../parts/bank/UploadSay.jsx";
-import { BankSettings } from "../parts/BankSettings.jsx";
+import { BankSettings, RulesPanel } from "../parts/BankSettings.jsx";
 import { Recon } from "../parts/BankChecks.jsx";
 import ListTable from "../parts/ListTable.jsx";
 import { NLSkel, Pill } from "./parts.jsx";
@@ -104,6 +104,15 @@ function ReconTab({ b }) {
   </div>;
 }
 
+// Lines to review with no statement open, while there are some (the review: it said "No bank statement yet")
+function ChooseStmt({ b }) {
+  return <div className="nl-card" data-nl-choose-stmt="">
+    <p><b>Choose a statement</b> to see its lines.</p>
+    <select className="bk-stmtsel" aria-label="Statement" value="" onChange={(ev) => ev.target.value && openStatement(ev.target.value)}>
+      <option value="">Choose…</option>{b.stmts.slice().reverse().map((s) => <option key={s.id} value={s.id}>{stmtLabel(s)}</option>)}</select>
+  </div>;
+}
+
 export default function NLBank() {
   const b = B(), co = CO();
   if (!b || b.cid !== co.id) { loadBank(co.id); return <NLSkel rows={14} cols={7} what="bank statements" />; }
@@ -112,10 +121,24 @@ export default function NLBank() {
   // not drawn; without them the top bar's Upload statement did nothing (next-fix-upload-say)
   ensureFileInputs();
   // Lines to review first when there is a statement open, Statements otherwise (decision D10)
+  // next-fix-nl-suggest (04-Dec-2026, the owner: "why it is showing in rules.. I can not understand"): the tab follows the
+  // page's own state. The tab picked was kept for the session (S.nlBankTab) while the lines' tab (b.filter) went back to
+  // To review elsewhere (another client or statement loaded, "← Back to the statement", a reload of the statement):
+  // "Rules" stayed underlined over the lines. Now a change of b.filter moves the tab with it: to Rules when the rules
+  // open, off Rules when they close
+  if (b._nlF !== b.filter) {
+    b._nlF = b.filter;
+    if (b.filter === "rules") { if (curStmt()) S.nlBankTab = "rules"; }
+    else if (S.nlBankTab === "rules") S.nlBankTab = curStmt() ? "lines" : "stmts";
+  }
   const rulesOn = typeof bankTab === "function" && curStmt() && bankTab() === "rules";
   let tab = S.nlBankTab || (curStmt() ? "lines" : "stmts");
   if (tab === "lines" && rulesOn) tab = "rules";
-  if (tab === "rules" && !curStmt()) tab = "stmts";
+  // never "Rules" over anything but the rules: with a statement open, the bank page's rules (b.filter "rules"); with none,
+  // the rules list by itself (the review: Rules clicked with no statement open showed Statements)
+  if (tab === "rules" && curStmt() && !rulesOn) tab = "lines";
+  // no statement at all: Statements (its upload) is the one tab with anything to show (third review L11)
+  if (tab === "lines" && !curStmt() && !(b.stmts || []).length) tab = "stmts";
   const pick = (k) => () => {
     S.nlBankTab = k;
     if (k === "rules" && curStmt()) return bankTabGo("rules");
@@ -127,12 +150,13 @@ export default function NLBank() {
   // (no box of its own: the bank page's layout, parts/bank/spacious.css, lays out the page's own boxes in #app's row)
   return <>
     <nav className="nl-tabs nl-banktabs" aria-label="Bank" data-nl-bank={tab}>
-      {TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-banktab={k} aria-current={k === tab ? "page" : undefined} disabled={(k === "rules" || k === "lines") && !curStmt() && (b.stmts || []).length === 0} onClick={pick(k)}>
+      {TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-banktab={k} aria-current={k === tab ? "page" : undefined} disabled={k === "lines" ? !curStmt() && (b.stmts || []).length === 0 : k === "rules" ? !curStmt() && (b.stmts || []).length === 0 && !n.rules : false} onClick={pick(k)}>
         {w}{n[k] != null && n[k] > 0 && <span className="nl-tab-n">{n[k]}</span>}</button>)}
     </nav>
-    {/* Upload statement's progress and answers on these tabs too (the lines' tabs show them in BankPage's own top) */}
-    {(tab === "stmts" || tab === "recon") && <UploadSay b={b} />}
-    {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : <BankPage />}
+    {/* Upload statement's progress and answers wherever BankPage (which shows them in its own top) is not drawn */}
+    {(tab === "stmts" || tab === "recon" || (!curStmt() && (tab === "rules" || (tab === "lines" && (b.stmts || []).length)))) && <UploadSay b={b} />}
+    {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : tab === "rules" && !curStmt() ? <div className="nl-rules-only" data-nl-rules-only=""><RulesPanel /></div>
+      : tab === "lines" && !curStmt() && (b.stmts || []).length ? <ChooseStmt b={b} /> : <BankPage />}
     {/* the bank's settings (BankPage draws them on its own tabs) */}
     {tab !== "lines" && tab !== "rules" && b.showSettings && <BankSettings />}
   </>;
