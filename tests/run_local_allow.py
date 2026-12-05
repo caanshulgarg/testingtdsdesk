@@ -12,7 +12,8 @@ local-network-access: denied). Run on the React build: TDSDESK_SITE=../app/dist-
       through FinCom's cloud;
    2. never paired here, permission denied: one step-1 card, its sentence once, numbered sub-steps, no Download while the
       cloud hears the firm's bridges; the other logins' list folded under "More (for support)";
-   2b. never paired here, permission not asked yet ("prompt"): step 1's Allow asks the browser (a request to 127.0.0.1);
+   2b. never paired here, permission not asked yet ("prompt"): the laptop page as on base (fix round 1 of the check run); a
+       bridge kept here from before sign-out: step 1's Allow asks the browser (a request to 127.0.0.1);
    3. permission granted and zara's bridge answers: step 1 done, as before;
    4. FinCom Bridge truly not running / not installed (permission granted, nothing answers, no bridge heard): today's step
       1 with Download FinCom Bridge.
@@ -375,10 +376,11 @@ def run(br, look, width):
         print("== R2-L8. never paired, permission denied, no bridge heard anywhere: the cloud's fact and the other way stay")
         scene([], "denied", ""); E(HOOK)
         E("async () => { const co = %s; S.coId = co.id; try { await ensureTallyCompany(co); } catch (e) { window.__toasts.push('THROW ' + e); } }" % TC)
-        m = " | ".join(E(TOASTS)); says("posting, no bridge heard (ensureTallyCompany)", m)
+        # (fix round 1 of the check run, causes 1: no fact of this browser's own of a bridge here: not the leave; base's words)
+        m = " | ".join(E(TOASTS)); ok("may not reach FinCom Bridge yet" not in m, "R2-L8. posting, nothing of its own: base's words, not the leave (%s)" % m[:300])
         ok("Made-up Client Two is not open on any computer" in m, "R2-L8. posting keeps the cloud's fact (%s)" % m[:300]); E(HOOK)
         E("() => { const co = %s; S.coId = co.id; S.books = S.books || {}; try { doAct('ledRead'); } catch (e) { window.__toasts.push('THROW ' + e); } }" % TC); pg.wait_for_timeout(600)
-        m = " | ".join(E(TOASTS)); says("Read ledgers, no bridge heard (ledRead)", m)
+        m = " | ".join(E(TOASTS)); ok("may not reach FinCom Bridge yet" not in m, "R2-L8. Read ledgers, nothing of its own: base's words, not the leave (%s)" % m[:300])
         ok("ledger masters XML" in m, "R2-L8. Read ledgers keeps the other way, the masters XML (%s)" % m[:300])
         E(UNHOOK); E("() => { S.coId = null; S.view = 'home'; navHome('tally'); }"); pg.wait_for_timeout(600)
 
@@ -439,7 +441,8 @@ def run(br, look, width):
         scene(devs, "denied", "")
         E(HOOK)
         r = E("async () => { const co = Object.values(S.companies).find((c) => c.name === 'Made-up Client Two'); S.coId = co.id; try { return 'name=' + await ensureTallyCompany(co); } catch (e) { return 'THROW ' + (e && e.message || e); } }")
-        leave("F5. unpaired: posting a client not linked through the cloud (ensureTallyCompany -> %s)" % r, E(TOASTS)); E(HOOK)
+        # (fix round 1 of the check run: never paired, nothing of its own here: FinCom's cloud's fact, as on base)
+        m = " | ".join(E(TOASTS)); ok("may not reach FinCom Bridge yet" not in m and "not open on any computer" in m, "F5. unpaired: posting keeps the cloud's fact, as on base (ensureTallyCompany -> %s: %s)" % (r, m[:260])); E(HOOK)
         m = E("() => Bridge.pair('123456').then(() => 'paired?', (e) => (e && ((e.code || '') + ': ' + e.message)) || String(e))")
         leave("F3. Bridge.pair (a typed code)", m)
         ok(m.startswith("bridge_blocked"), "F3. Bridge.pair: code bridge_blocked (%s)" % m[:80])
@@ -527,7 +530,7 @@ def run(br, look, width):
             ok(ck == 1, "R3-L4 %s. one Check again with the Allow line (step %s, %d)" % (how, attr(G, "data-tsm-guide"), ck))
         print("== R3-L3. an Allow the browser answers with no change event: the full look follows")
         E("() => { FCTallySimple.LOCALB.pubPage = true; }")
-        scene(devs, "prompt", "")
+        scene([], "prompt", "kept")   # (fix round 1 of the check run: step 1's Allow needs this browser's own fact, here a kept record)
         if n(G + " [data-tsm-go=allow]"):
             LOOP["asked"].clear(); pg.click(G + " [data-tsm-go=allow]")
             E("() => { window.__permState = 'granted'; }")   # (no change event: a new query reads it)
@@ -624,9 +627,16 @@ def run(br, look, width):
     print("== 2b. never paired, permission not asked yet: Allow asks the browser")
     # (the app is served from localhost here, which Chrome never asks about: the page is told it is a public site, as FinCom is)
     E("() => { FCTallySimple.LOCALB.pubPage = true; }")
+    # (fix round 1 of the check run, states 3 / regression 1: "prompt" with no fact of this browser's own of a bridge here is a
+    # laptop as on base: its page and its Download, never "press Allow. Nothing else is needed")
     scene(devs, "prompt", "")
+    b = body()
+    ok(attr(G, "data-tsm-hook") != "ask" and n(G + " [data-tsm-go=allow]") == 0 and "Nothing else is needed" not in b and dl_shown() >= 1,
+       "2b. never paired, nothing of its own: the laptop page as on base, with the Download (hook %s, dl %d)" % (attr(G, "data-tsm-hook"), dl_shown()))
+    # (the Allow step: a bridge kept here from before sign-out, which FinCom's cloud does not list: this browser's own fact)
+    scene([], "prompt", "kept")
     ok(attr(G, "data-tsm-hook") == "ask" and n(G + " [data-tsm-go=allow]") == 1, "2b. step 1 asks to allow, with Allow (%s)" % attr(G, "data-tsm-hook"))
-    ok(dl_shown() == 0, "2b. no Download while the cloud hears the firm's bridges")
+    ok(dl_shown() == 0, "2b. no Download while this browser knows its bridge")
     ok(n("#app [data-tsm-top-check]") == 0 and "Allow" in txt("#app [data-tsm-top-sub]") and "Check again" not in txt("#app [data-tsm-top-sub]"),
        "L2 (round 1). one action: the top points at Allow, no Check again beside it (%d, %s)" % (n("#app [data-tsm-top-check]"), txt("#app [data-tsm-top-sub]")))
     ok("only on the computer where TallyPrime runs" in txt(G + " [data-tsm-now]"), "L4 (round 1). the Allow words say it is only for the Tally computer (%s)" % txt(G + " [data-tsm-now]")[:300])

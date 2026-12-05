@@ -238,7 +238,7 @@ def run(br, look, extra):
           const c = e.cloneNode(true); c.querySelectorAll('[data-tally-pop-dl-alt]').forEach((x) => x.remove());
           return {text: c.textContent.replace(/\\s+/g, ' '), dl: e.querySelectorAll('[data-tally-pop-download]').length, alt: e.querySelectorAll('[data-tally-pop-dl-alt] [data-tally-pop-download]').length,
             link: e.querySelectorAll('[data-tally-pop-link]').length, icon: (e.querySelector('[data-tally-pop-word]') || {}).textContent === 'Linked' ? 'linked' : e.getAttribute('data-tally-pop'), allow: [...e.querySelectorAll('[data-tally-pop-act=leave-allow]')].filter(vis).length,
-            acts: [...e.querySelectorAll('button, a')].filter((x) => vis(x) && !x.closest('[data-tally-pop-dl-alt]') && !x.matches('[data-tally-pop-page]')).map((x) => x.textContent.replace(/\\s+/g, ' ').trim()),
+            acts: [...e.querySelectorAll('button, a')].filter((x) => vis(x) && !x.closest('[data-tally-pop-dl-alt]') && !x.matches('[data-tally-pop-page], [data-tally-pop-how-allow]')).map((x) => x.textContent.replace(/\\s+/g, ' ').trim()),
             known: FCOwn.known(), leave: Bridge.leaveOff()}; }""")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
         return r
@@ -251,6 +251,7 @@ def run(br, look, extra):
             r = pop(where)
             nm = "T7 %s/%s/%s %s" % (perm, rec, cv, where)
             if not r: ok(False, nm + ": the pop-up opens"); continue
+            # (fix round 1 of the check run: Show me how beside Check again opens the steps, not a second action)
             # (a client not linked, companies to link: the cloud's fact, its Link; a client Linked in FinCom's cloud: its
             # one action, Update from Tally, which goes through the cloud)
             acts = r["acts"] if not r["link"] else []
