@@ -469,7 +469,8 @@ const BankBase = (() => {
   // where p's file states it (dirSure, sideSaid, colSide) or q had turned that line round itself, and never one p turned round to fit. A line
   // q held may be read otherwise, but never turned round silently by p onto the other side, and never left out (review 7:
   // a line q held, right, lost while a stray line q held made up the count): every line of q is matched to its own line of p
-  // by date and amount (one q held: or read otherwise, by date and the balance after it, or a line p holds that day).
+  // by date and amount (one q held: or read otherwise, by date and the balance after it, or a line p holds that day; or a
+  // stray of q's own where p's balances would show a line left out, below), and p has as many lines with an amount.
   // "" when it does; else why not (kept in the reading's report: diag.baseWhy)
   function keeps(p, q){
     const P = p.rows.map(r => Object.assign({}, r)), Q = q.rows.map(r => Object.assign({}, r));
@@ -481,6 +482,7 @@ const BankBase = (() => {
     // for a plain amount)
     const said = r => !!(r.dirSure || r.sideSaid || r.colSide);
     P.forEach(r => { const k = key(r); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(r); });
+    if (P.filter(amt).length < Q.filter(amt).length) return "fewer lines";
     for (const r of Q){
       if (!amt(r) || held(r)) continue;
       const l = (pool.get(key(r)) || []).filter(x => !used.has(x)), at = r.date + " " + amt(r);
@@ -493,16 +495,20 @@ const BankBase = (() => {
       if (!(said(x) || r.fixedDir)) return "other side " + at;
       if (!said(x) && (num(x.balance) < 0) !== (num(r.balance) < 0)) return "other sign " + at;
     }
-    // (a line q held takes no line of p from the others: only never turned round by p onto the other side, nor left out)
-    for (const r of Q){
-      if (!amt(r) || !held(r)) continue;
-      const at = r.date + " " + amt(r), l = (pool.get(key(r)) || []).filter(x => !used.has(x));
-      if (l.some(x => !held(x) && x.fixedDir && dr(x) !== dr(r))) return "turned " + at;
-      const b = r.balance === null || r.balance === undefined ? null : Math.abs(r2(num(r.balance)));
-      const x = l[0] || P.find(x => !used.has(x) && x.date === r.date && amt(x) === amt(r)) || (b === null ? null : P.find(x => !used.has(x) && x.date === r.date && x.balance !== null && x.balance !== undefined && Math.abs(r2(num(x.balance))) === b)) || P.find(x => !used.has(x) && x.date === r.date && held(x));
-      if (!x) return "left out " + at;
-      used.add(x);
-    }
+    // (a line q held takes no line of p from the others: only never turned round by p onto the other side, nor left out;
+    // matched pass by pass, every held line by date, amount and balance first, then by date and balance, by date and amount,
+    // then to a line p holds that day)
+    const QH = Q.filter(r => amt(r) && held(r)), bal = r => r.balance === null || r.balance === undefined ? null : Math.abs(r2(num(r.balance))), left = new Set(QH);
+    for (const r of QH){ const l = (pool.get(key(r)) || []).filter(x => !used.has(x)); if (l.some(x => !held(x) && x.fixedDir && dr(x) !== dr(r))) return "turned " + r.date + " " + amt(r); }
+    for (const fit of [(x, r) => key(x) === key(r), (x, r) => bal(r) !== null && bal(x) === bal(r), (x, r) => amt(x) === amt(r), x => held(x)])
+      for (const r of QH){ if (!left.has(r)) continue; const x = P.find(x => !used.has(x) && amt(x) && x.date === r.date && fit(x, r)); if (x){ used.add(x); left.delete(r); } }
+    // (one left over is the earlier reading's own stray, where p's balances would show a line left out: between p's first
+    // and last dates, every line of p with its balance; at its first date, p's first line following the opening printed; at
+    // its last, p's last balance the closing printed. Else nothing shows it: today's reading lost it)
+    const ds = P.filter(amt).map(x => x.date).sort(), lo = ds[0], hi = ds[ds.length - 1], pm = p.meta || {}, B = P.filter(x => amt(x) && bal(x) !== null);
+    const chained = B.length === P.filter(amt).length, startOk = pm.opening != null && !!B[0] && B[0] === P.find(amt) && B[0].balOk === true;
+    const endOk = pm.closing != null && !!B.length && Math.abs(num(B[B.length - 1].balance) - num(pm.closing)) <= 0.011;
+    for (const r of left) if (!((r.date > lo || startOk) && (r.date < hi || endOk) && (r.date <= lo || r.date >= hi || chained))) return "left out " + r.date + " " + amt(r);
     return "";
   }
   // the bank's summary printed under the lines ("Opening Balance | Debits | Credits | Closing Balance", its figures on the

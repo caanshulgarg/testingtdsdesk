@@ -83,10 +83,10 @@ const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fai
   // BankBase.keeps itself (review 7): a line the base held is never left out while a stray line makes up the count; it may
   // be read otherwise (the same day and the balance after it)
   { const L = (date, debit, credit, balance) => ({date, debit, credit, balance, narr: "DEMO " + date, dirSure: true});
-    const q = {meta: {opening: 1000}, rows: [L("2026-06-01", 100, 0, 900), L("2026-06-03", 0, 50, 950), L("2026-06-04", 0, 20, 975)]};
+    const q = {meta: {opening: 1000}, rows: [L("2026-06-01", 100, 0, 900), L("2026-06-03", 0, 50, 950), L("2026-06-05", 0, 20, 975)]};
     const p = last => ({meta: {opening: 1000}, rows: [L("2026-06-01", 100, 0, 900), L("2026-06-03", 0, 50, 950), last]});
-    const K = readNew.X.BankBase.keeps, a = K(p(L("2026-06-05", 10, 0, 940)), q), b = K(p(L("2026-06-04", 0, 25, 975)), q);
-    ok(/left out 2026-06-04/.test(a), "keeps: a line the base held, left out by today's reading of the same count, keeps the base's reading (" + (a || "kept") + ")");
+    const K = readNew.X.BankBase.keeps, a = K(p(L("2026-06-04", 10, 0, 940)), q), b = K(p(L("2026-06-05", 0, 25, 975)), q);
+    ok(/left out 2026-06-05/.test(a), "keeps: a line the base held, left out by today's reading of the same count, keeps the base's reading (" + (a || "kept") + ")");
     ok(b === "", "keeps: the same line read otherwise (its day and balance), today's reading is kept (" + (b || "kept") + ")"); }
   console.log(fails ? "\n" + fails + " FAILED" : "\nall passed"); process.exit(fails ? 1 : 0);
 })();
