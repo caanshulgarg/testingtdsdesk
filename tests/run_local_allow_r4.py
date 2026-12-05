@@ -144,7 +144,8 @@ def run(br, look, extra):
                 # knows (nothing can be known until Allow is pressed): the page leads with Allow, so does every surface
                 # (fix round 2, finding 8: "prompt" is the leave only when this browser knows its own bridge: a laptop with
                 # no record of one keeps what FinCom's cloud knows of the firm's bridges elsewhere, as on base)
-                want = perm == "denied" or (perm == "prompt" and rec != "none")
+                # (fix round 1 of the check run, causes 1 / regression 2: "denied" too only with this browser's own fact)
+                want = perm in ("denied", "prompt") and rec != "none"
                 pgw = page(); o = E(SURF); pt = panel()
                 bad = []
                 ok(o["leave"] == want, "T1 %s: Bridge.leaveOff() is %s (%s)" % (name, want, o["leave"]))
@@ -191,7 +192,7 @@ def run(br, look, extra):
     for perm, pub in (("denied", False), ("prompt", True)):
         for rec in ("remembered", "kept", "none"):
             for cv, devs in (("heard", heard), ("silent30", lambda: silent(heard())), ("nocloud", lambda: [])):
-                if perm == "prompt" and rec == "none": continue   # (fix round 2, finding 8: not blocked; T1 covers it)
+                if rec == "none": continue   # (fix round 2, finding 8, and fix round 1 of the check run: not blocked; T1 and run_local_allow_r5 L1 cover it)
                 scene(devs(), perm, rec, pub)
                 t, how, conn = support()
                 card = txt("#app [data-status-card]")
@@ -207,7 +208,7 @@ def run(br, look, extra):
     print("== T5. the support page's connect look words the leave as every other surface (Bridge.BLOCKED)")
     for perm, pub in (("denied", False), ("prompt", True)):
         for rec in ("remembered", "none"):
-            if perm == "prompt" and rec == "none": continue   # (fix round 2, finding 8: not blocked: the press itself asks the browser)
+            if rec == "none": continue   # (fix round 2, finding 8, fix round 1 of the check run: not blocked: the press itself asks the browser)
             scene(heard(), perm, rec, pub)
             r = E("async () => { const r = await FCTallyConnect.connectNow(); return [r.st, r.say, Bridge.BLOCKED]; }")
             ok(r[1] == r[2], "T5 %s/%s: connectNow says Bridge.BLOCKED (%s)" % (perm, rec, r[:2]))
@@ -243,7 +244,6 @@ def run(br, look, extra):
         return r
     for perm, pub, rec, cv, devs in (("denied", False, "paired", "silent30", lambda: silent(heard())), ("denied", False, "paired", "nocloud", lambda: []),
                                      ("denied", False, "kept", "heard", heard), ("denied", False, "kept", "nocloud", lambda: []),
-                                     ("denied", False, "none", "heard", heard), ("denied", False, "none", "nocloud", lambda: []),
                                      ("prompt", True, "paired", "silent30", lambda: silent(heard())), ("prompt", True, "remembered", "nocloud", lambda: []),
                                      ("prompt", True, "kept", "heard", heard)):
         scene(devs(), perm, rec, pub)
