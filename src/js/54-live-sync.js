@@ -78,11 +78,11 @@ Object.assign(BookItems, {
     let s = this.st[cid];
     if (s && s.ready) return s;
     s = this.st[cid] = s || {seq: 0, base: {}, chain: Promise.resolve()};
-    try { const m = await IDBStore.get("bookitems:" + cid); if (m){ s.seq = m.seq || 0; s.base = m.base || {}; if (typeof m.healed === "string") s.healed = m.healed; if (Array.isArray(m.own)) s.own = new Set(m.own); if (Array.isArray(m.lay)) s.lay = new Set(m.lay); } } catch (e){}
+    try { const m = await IDBStore.get("bookitems:" + cid); if (m){ s.seq = m.seq || 0; s.base = m.base || {}; if (typeof m.healed === "string") s.healed = m.healed; if (Array.isArray(m.own)) s.own = new Set(m.own); if (Array.isArray(m.lay)) s.lay = new Set(m.lay); if (m.wiped) s.wiped = true; } } catch (e){}
     s.ready = true;
     return s;
   },
-  async keep(cid){ const s = this.st[cid]; try { await IDBStore.write([["bookitems:" + cid, {seq: s.seq, base: s.base, healed: typeof s.healed === "string" ? s.healed : undefined, own: s.own && s.own.size ? Array.from(s.own) : undefined, lay: s.lay && s.lay.size ? Array.from(s.lay) : undefined, at: new Date().toISOString()}]]); } catch (e){} },
+  async keep(cid){ const s = this.st[cid]; try { await IDBStore.write([["bookitems:" + cid, {seq: s.seq, base: s.base, healed: typeof s.healed === "string" ? s.healed : undefined, own: s.own && s.own.size ? Array.from(s.own) : undefined, lay: s.lay && s.lay.size ? Array.from(s.lay) : undefined, wiped: s.wiped || undefined, at: new Date().toISOString()}]]); } catch (e){} },
   // one thing at a time for a client: fetching, sending and live changes are not interleaved
   queue(cid, fn){ const s = this.st[cid] || (this.st[cid] = {seq: 0, base: {}, chain: Promise.resolve()}); const p = s.chain.then(fn, fn); s.chain = p.catch(() => {}); return p; },
   // ---------- from the server
@@ -177,7 +177,8 @@ Object.assign(BookItems, {
       s.base[key] = hNew; s.bv = (s.bv || 0) + 1;
       if (hLoc === hNew) return;
       // (fix round 8) an object of a copy found wiped (BookSync.distrust): the server's, with this copy's fields laid over it
-      if (s.lay && s.lay.has(key) && loc && !r.deleted && BookSync.isObj(r.data) && BookSync.isObj(loc.d)){ use.push({k: r.key, i: r.item, o: r.ord, d: Object.assign({}, r.data, loc.d)}); return; }
+      // (fix round 9) one level further: the server's accepted notes and versions kept with the copy's (BookSync.layOver)
+      if (s.lay && s.lay.has(key) && loc && !r.deleted && BookSync.isObj(r.data) && BookSync.isObj(loc.d)){ use.push({k: r.key, i: r.item, o: r.ord, d: BookSync.layOver(r.data, loc.d)}); return; }
       // changed here too and not sent yet: the later change stays (it is sent next)
       if (changedHere && s.editAt && s.editAt > Date.parse(r.updated_at || 0)) return;
       use.push({k: r.key, i: r.item, o: r.ord, d: r.data, del: !!r.deleted});
@@ -247,6 +248,19 @@ Object.assign(BookItems, {
     s.timer = setTimeout(() => { s.timer = null; this.push(cid).catch(() => {}); }, 300);
   },
   push(cid){ return this.queue(cid, () => this.pushNow(cid)); },
+  // (fix round 9) the months of the salary rows the server holds after a pass (its rows read, then what was sent) that this
+  // copy lacks: a row of its own not in this copy, or a month of its one list (not sent from here) this copy has none of
+  salaryHeld(last, send, mine, list){
+    const after = new Map(), out = new Set(), ids = new Set((list || []).map(r => r && r.id)), have = new Set((list || []).map(r => BookSync.monthOf(r)));
+    last.forEach((r, i) => after.set(i, r.deleted ? null : r.data));
+    send.forEach(x => { if (x[2].k === "salary") after.set(x[2].i, x[2].del ? null : (x[2].i === "" ? "sent" : x[2].d)); });
+    after.forEach((d, i) => {
+      if (!d) return;
+      if (i === "" && Array.isArray(d)) d.forEach(r => { const m = BookSync.monthOf(r); if (!have.has(m)) out.add(m); });
+      else if (i[0] === "#" && BookSync.isObj(d) && !mine.has(this.ik("salary", i)) && !ids.has(d.id)) out.add(BookSync.monthOf(d));
+    });
+    return out;
+  },
   async pushNow(cid, again){
     // (review 4) never from books still being opened (the bare placeholder): again once they are open
     if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
@@ -282,7 +296,9 @@ Object.assign(BookItems, {
     // (review of 02-Oct-2026: never infer a removal from absence)
     const out = {}, had = {};
     let held = !!(s.lay && s.lay.size);
-    Object.keys(s.base).forEach(key => { if (s.base[key] === "gone") return; const k = key.split("\u0001")[0]; if (same.has(k)) return; had[k] = (had[k] || 0) + 1; if (!mine.has(key)) (out[k] = out[k] || []).push(key); });
+    // (fix round 9) a salary row this copy holds in its one list (with its id) is not missing here: not looked at as removed
+    const sw = mine.get(this.ik("salary", "")), inList = new Set(sw && Array.isArray(sw.d) ? sw.d.map(r => r && r.id).filter(Boolean).map(id => this.ik("salary", "#" + id)) : []);
+    Object.keys(s.base).forEach(key => { if (s.base[key] === "gone") return; const k = key.split("\u0001")[0]; if (same.has(k)) return; had[k] = (had[k] || 0) + 1; if (!mine.has(key) && !inList.has(key)) (out[k] = out[k] || []).push(key); });
     Object.entries(out).forEach(([k, keys]) => {
       if (!present.has(k)) return;
       const left = had[k] - keys.length;
@@ -299,17 +315,21 @@ Object.assign(BookItems, {
     });
     // (round 6) a salary list sent whole, or salary rows sent as removed: only with every month of the server's list here or
     // taken out by the person (BookSync.salaryLost); else the server's months are put into this copy first, then it is sent
-    const was = [...(await BookSync.goneOf(cid))];
+    const g0 = await BookSync.goneOf(cid), was = [...new Set([...g0, ...g0.rep])];
+    let last = null, kept = false;
     if (send.some(x => x[2].k === "salary" && (x[2].i === "" || x[2].del))){
       let lost;
       try {
         const rows = await this.fetch(cid, 0, "salary"), srv = {}; this.put(srv, rows.map(r => ({k: r.key, i: r.item, o: r.ord, d: r.data, del: r.deleted})));
         // (fix round 8) the server's rows this copy lacks that its one list hides (an older build held their removal back)
         // count too: their months are put into this copy, never removed for being missing here
-        const last = new Map(); rows.forEach(r => last.set(r.item, r));
-        const sm = new Set((srv.salary || []).map(r => BookSync.monthOf(r))), hid = [...last.values()].filter(r => r.item[0] === "#" && !r.deleted && r.data && !mine.has(this.ik("salary", r.item)) && !sm.has(BookSync.monthOf(r.data))).map(r => r.data);
+        // (fix round 9) only into a copy found wiped (BookSync.distrust); any other copy takes the server's list as it is
+        // (a month taken out of it elsewhere stays out) and the rows stay on the server, as before
+        last = new Map(); rows.forEach(r => last.set(r.item, r));
+        const sm = new Set((srv.salary || []).map(r => BookSync.monthOf(r))), hid = !s.wiped ? [] : [...last.values()].filter(r => r.item[0] === "#" && !r.deleted && r.data && !mine.has(this.ik("salary", r.item)) && !sm.has(BookSync.monthOf(r.data))).map(r => r.data);
         const theirs = (Array.isArray(srv.salary) ? srv.salary : []).concat(hid);
         lost = await BookSync.salaryLost(cid, theirs, work.salary);
+        if (!lost.length && s.wiped){ s.wiped = undefined; kept = true; }
         if (lost.length && !again){
           // (check round 7) not while the books open (nothing written then): again once they are open
           if (!(await BookSync.fillSalary(cid, work.salary, theirs))){ setTimeout(() => this.schedule(cid), 2000); return 0; }
@@ -321,13 +341,17 @@ Object.assign(BookItems, {
         const top = last.get(""), mk = send.find(x => x[2].k === "salary" && x[2].i === "" && !x[2].del);
         if (!lost.length && mk && this.marker(mk[2].d) && top && !top.deleted && !this.marker(top.data))
           last.forEach((r, i) => { const key = this.ik("salary", i); if (i[0] === "#" && !r.deleted && !mine.has(key) && !send.some(x => x[0] === key)) send.push([key, "gone", {k: "salary", i, del: true}]); });
-        // (fix round 8) a salary row is removed on the server only when the person took its month out, or another row of
-        // this copy holds its month in its place; else it stays there (a row this copy holds in one list is not removed)
-        const g = await BookSync.goneOf(cid), have = new Set((work.salary || []).map(r => BookSync.monthOf(r))), ids = new Set((work.salary || []).map(r => r && r.id));
+        // (fix round 8) a salary row is removed on the server only when the person took its month out (a row this copy holds
+        // in one list is not removed)
+        // (fix round 9) or replaced that month's rows here (g.rep); another row of the copy in that month is no reason (another
+        // employee's row): else it stays there, held, as before
+        const g = await BookSync.goneOf(cid), ids = new Set((work.salary || []).map(r => r && r.id));
         for (let n = send.length - 1; n >= 0; n--){
           const x = send[n][2], r = x.k === "salary" && x.del && last.get(x.i), m = r && !r.deleted && r.data ? BookSync.monthOf(r.data) : null;
-          if (m !== null && !g.has(m) && (!have.has(m) || ids.has(r.data.id))){ send.splice(n, 1); held = true; }
+          if (m === null) continue;
+          if (ids.has(r.data.id) || (!g.has(m) && !g.rep.has(m))){ send.splice(n, 1); held = true; }
         }
+        if (kept) await this.keep(cid);       // (fix round 9) the copy no longer marked found wiped
       } catch (e){ s.error = e.message; Live.fail(e); await this.keep(cid); return 0; }
       if (lost.length){ held = true; for (let n = send.length - 1; n >= 0; n--) if (send[n][2].k === "salary") send.splice(n, 1); }
     }
@@ -346,7 +370,9 @@ Object.assign(BookItems, {
         (res.items || []).forEach(x => { const q = num(x && x.seq); if (q > s.seq) (s.own = s.own || new Set()).add(q); });
         at = end;
       }
-      if (send.some(x => x[2].k === "salary")) await BookSync.goneSent(cid, was);
+      // (fix round 9) the marks done with: those of months no row on the server holds now that this copy lacks (a removal held
+      // back, or not sent, keeps its mark: the next pass sends it)
+      if (last && was.length) await BookSync.goneDone(cid, was, this.salaryHeld(last, send, mine, work.salary));
       s.error = ""; clean(); await this.keep(cid); Live.saved();
       // next-cloud-gst: an item of the keys the 3B reads saved (gst3bprint.js GST3B_KEYS): the client's 3B queued to be worked out in the cloud (best effort, not waited on)
       if (send.some(x => /^(advFix|amendFix|assets|filed|filed1a|gone|groups|gst3b|gstAato|gstApi|gstCashLedger|gstContacts|gstFiled|gstOpen|gstPosFix|gstRegs|gstSet|gstVault|gstins|itcBasis|itcDec|itcTrack|ledCheck|ledInfo|ledInfoAt|map|outRej|pans|reco2b|rev|rule37On|states|twoBs|under)$/.test(x[2].k))) Cloud.api("rpc/gst_calc_poke", {method: "POST", body: {p_client: cid}}).catch(() => {});

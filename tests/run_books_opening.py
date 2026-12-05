@@ -67,7 +67,7 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
  fix round 8 (made-up rows):
   xxxiii. the server holds salary rows an older build held back (May-Sep) under one list ([Oct]); a browser with no copy, or
         with the one month, opens the client and sync starts, then a TDS page and a save: no row is removed, the server
-        and the books hold May-Oct; a month the person then removes is removed on the server
+        holds May-Oct; the books the server's list as it is (round 9: only a copy found wiped gets held-back rows, xxxvi)
   xxxiv. a copy wiped by an ITR save (ITR only, or salary and ITR), both paths, sync late and on at opening: the server's
         ITR state keeps its fields, with the copy's own fields laid over them; the server's other ITR items stay
   xxxv. the older blob path with a record from before salary rows had ids, a wiped copy whose opening is cut short by
@@ -561,10 +561,9 @@ def round8(br):
         want = ["202605", "202606", "202607", "202608", "202609", "202610"]
         ok(not dels and [m for m in hid if m < "202610"] == want[:5], "xxxiii (%s). no salary row removed on the server (removed %s; rows there %s)" % (who, dels, hid))
         ok(sm == want, "xxxiii (%s). the server's salary holds May-Oct (%s)" % (who, sm))
-        ok(bm == want, "xxxiii (%s). the books hold May-Oct (%s)" % (who, bm))
-        pg.evaluate("async () => { const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202606'); BookSync.dropMonths(b, was); window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
-        sm = pg.evaluate(SRV7)
-        ok(sm == [m for m in want if m != "202606"], "xxxiii (%s). a month the person removes (Jun) is removed on the server (%s)" % (who, sm))
+        # (fix round 9) a copy not found wiped takes the server's list as it is, as before (only a copy found wiped gets the
+        # held-back rows, and a month removed there is removed on the server: xxxvi)
+        ok(bm == ["202610"], "xxxiii (%s). the books hold the server's list as it is (%s)" % (who, bm))
         ctx.close()
 
     for shape in ("itr", "salary and itr"):
@@ -647,7 +646,8 @@ def round9(br):
         ok(not dels, "xxxvi (%s). no salary row removed on the server (removed %s)" % (who, dels))
         ok("202610:Made Up Emp B" in hid and len([h for h in hid if h < "202610"]) == 5, "xxxvi (%s). the server keeps Emp B's Oct row and May-Sep (%s)" % (who, hid))
         if who == "wiped":
-            ok(bm == ["202605", "202606", "202607", "202608", "202609", "202610"], "xxxvi (wiped). the copy found wiped gets the held-back months (%s)" % bm)
+            sm = pg.evaluate(SRV7)
+            ok(bm == sm and [m for m in bm if m < "202610"] == ["202605", "202606", "202607", "202608", "202609"], "xxxvi (wiped). the copy found wiped gets the held-back rows, as the server holds them (books %s, server %s)" % (bm, sm))
             pg.evaluate("async () => { const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202606'); BookSync.dropMonths(b, was); window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
             sm = pg.evaluate(SRV7); hid = pg.evaluate(HID9)
             ok("202606" not in sm and not [h for h in hid if h.startswith("202606")] and "202610:Made Up Emp B" in hid, "xxxvi (wiped). a month the person removes (Jun) is removed on the server, Emp B's Oct row stays (%s; rows %s)" % (sm, hid))
