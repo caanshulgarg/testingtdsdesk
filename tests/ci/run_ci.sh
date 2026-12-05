@@ -101,11 +101,13 @@ needs_root(){
 }
 
 declare -a R S
+declare -A NTH
 fails=0
 start_all=$(date +%s)
 cd "$TESTS"
 for i in "${!T[@]}"; do
-  t="${T[$i]}"; lim="${L[$i]}"; log="$LOGS/$t.log"
+  # a test listed more than once (in parts, by its settings): each part's log apart (<test>.2.log, ...)
+  t="${T[$i]}"; lim="${L[$i]}"; nth=$(( ${NTH[$t]:-0} + 1 )); NTH[$t]=$nth; log="$LOGS/$t.log"; [ $nth -gt 1 ] && log="$LOGS/$t.$nth.log"
   if [ ! -f "$TESTS/$t" ]; then R+=("MISSING"); S+=(0); fails=$((fails+1)); echo "MISSING $t"; continue; fi
   case "$t" in
     *.js|*.mjs) cmd=(node "$t") ;;

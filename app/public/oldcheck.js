@@ -70,7 +70,13 @@
       var key = "fincom:file-heal", name = src.split("#")[0].replace(/^.*\//, ""), done = true;
       window.__fincomLegacy = Promise.resolve(false);
       window.__fincomStage = "file not loaded: " + name.split("?")[0];
-      try { done = sessionStorage.getItem(key) === name; if (!done) sessionStorage.setItem(key, name); } catch (x) { done = true; }
+      // review of 942e79edb (finding 6): with site storage blocked (sessionStorage throws) nothing here can remember the
+      // file, so it is left to the page's own healer, which remembers its build for this tab across its own moves (the
+      // tab's name, index.html): one more heal back to the last good build, or the note when this build was healed already
+      var blocked = false;
+      try { done = sessionStorage.getItem(key) === name; if (!done) sessionStorage.setItem(key, name); } catch (x) { blocked = true; }
+      if (blocked) { var h = false; try { h = !!(window.__fincomHeal && window.__fincomHeal("file not loaded: " + name.split("?")[0])); } catch (x) { /* */ }
+        if (!h) stuck(false); return; }
       if (done) { stuck(false); return; }
       var go = false, next = function (how) {
         if (go) return; go = true;
