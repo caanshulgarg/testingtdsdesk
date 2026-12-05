@@ -16,6 +16,12 @@ asks it) and every surface worded from it. Made-up data (tests/run_local_allow.p
      only on its own line (causes low 1, states low 4), no "did not prove itself" without a key; T2 the This computer card
      from Bridge.leaveOff alone, denied and "prompt", remembered x heard/silent30/no record (causes 1); T5 connectNow says
      Bridge.BLOCKED (causes low 2); T6 the review bar's reason (causes low 3).
+  Fix round 2 of the check round (local-allow-findings-latest 1-2, 5, 8): T1 the Post preview's Through line (postTargetHtml)
+     says the leave when blocked, never "Install FinCom Bridge" (1); "prompt" is the leave only when this browser knows its
+     own bridge (a key, found here before, kept): a laptop with none keeps the cloud's facts as on base (8); T7 the top Tally
+     sign's pop-up in blocked states: one action (Allow on "prompt", else Check again), no Download while this browser knows
+     its bridge, a Download only on its own line (5); T8 the support page's This computer: no earlier press's Start-menu line
+     beside "Blocked by Chrome", and no leave words a few seconds after Allow (2).
 LA4_LOOKS=new (default; T2-T4 in the first look); the legacy look runs apart, tests/run_local_allow_r4_legacy.py (each run under 10 minutes). LA4_SCENES=<regex> narrows T1.
 TDSDESK_SITE=../app/dist-test python3 run_local_allow_r4.py"""
 import os, re, sys, json, threading, functools, http.server
@@ -34,6 +40,8 @@ LEAVE = re.compile(r"may not reach FinCom Bridge yet|reach apps on this computer
 BAD = re.compile(r"not running|not answering|Start it|Start menu|Start FinCom|Bridge stopped|Download FinCom|Install FinCom|install it|FinCom cannot reach|"
                  r"Tally is not connected|Connect FinCom Bridge|Connect this computer|not connected to FinCom Bridge|Bridge not connected|did not prove|6-digit|"
                  r"not set up|Offline since|is offline|No word from|Waiting for Tally", re.I)
+# the pop-up's words (its head may say "Waiting for Tally" above step 1's words: a state, not a cause)
+POPBAD = re.compile(BAD.pattern.replace("|Waiting for Tally", ""), re.I)
 # facts of FinCom's cloud that hold whatever the browser may reach (a client not linked, its company not open anywhere)
 FACT = re.compile(r"not open on any computer|different company is open|not linked|Link to Tally|Choose the Tally company|Confirm the Tally company|Allow posting", re.I)
 OKW = re.compile(r"^(Tally ready|Connected|Tally in sync|Nothing waits)", re.I)
@@ -51,6 +59,8 @@ SURF = """async () => {
   try { await ensureTallyCompany(TC); } catch (e) { t0.push('THROW ' + (e.message || e)); } finally { window.toast = tt; }
   o.ensure = t0.join(' | ');
   try { await TallyRead.raw('/daybook?x=1', 3000); o.raw = '(read)'; } catch (e) { o.raw = String(e.message || e); }
+  const strip = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  o.target = [strip(postTargetHtml(TC, TC.name)), strip(postTargetHtml(ZC, 'MADE-UP ZARA TRADERS'))].join(' | ');
   return o; }""" % (ZC, TC)
 
 def main():
@@ -132,7 +142,9 @@ def run(br, look, extra):
                 scene(devs(), perm, rec, pub)
                 # review of round 5 (states 2): "prompt" on a public site is the browser's leave whatever this browser
                 # knows (nothing can be known until Allow is pressed): the page leads with Allow, so does every surface
-                want = perm != "granted"
+                # (fix round 2, finding 8: "prompt" is the leave only when this browser knows its own bridge: a laptop with
+                # no record of one keeps what FinCom's cloud knows of the firm's bridges elsewhere, as on base)
+                want = perm == "denied" or (perm == "prompt" and rec != "none")
                 pgw = page(); o = E(SURF); pt = panel()
                 bad = []
                 ok(o["leave"] == want, "T1 %s: Bridge.leaveOff() is %s (%s)" % (name, want, o["leave"]))
@@ -146,6 +158,8 @@ def run(br, look, extra):
                     for lv, lab, say in o["status"]:
                         if BAD.search(lab + " / " + say): bad.append(("status", lab + " / " + say))
                     if BAD.search(o["post"]) or (o["post"] and not (LEAVE.search(o["post"]) or FACT.search(o["post"]))): bad.append(("post", o["post"]))
+                    # (fix round 2, finding 1: the Post preview's Through line: the leave, never Install FinCom Bridge)
+                    if BAD.search(o["target"]): bad.append(("post preview", o["target"][:300]))
                     for k in ("ensure", "raw"):
                         if BAD.search(o[k]) or (o[k] and o[k] != "(read)" and not LEAVE.search(o[k])): bad.append((k, o[k]))
                     if BAD.search(pt) or len(re.findall("may not reach FinCom Bridge yet", pt)) > 1: bad.append(("panel", sorted(set(x.lower() for x in BAD.findall(pt))), pt[:300]))
@@ -157,11 +171,13 @@ def run(br, look, extra):
                     elif not pgw["opt"]: bad.append(("page: no Allow line", pgw["hook"], pgw["text"][:200]))
                     if re.search(r"not running|not answering|Start FinCom|Bridge stopped|Install FinCom|Connect this computer|6-digit|Offline since|Chrome does not let FinCom reach", pgw["text"], re.I): bad.append(("page words", pgw["text"][:300]))
                 else:
-                    said = [k for k, v in (("sign", json.dumps(o["sign"])), ("here", json.dumps(o["here"])), ("status", json.dumps(o["status"])), ("post", o["post"]), ("ensure", o["ensure"]), ("raw", o["raw"]), ("panel", pt)) if "may not reach FinCom Bridge yet" in v]
+                    said = [k for k, v in (("sign", json.dumps(o["sign"])), ("here", json.dumps(o["here"])), ("status", json.dumps(o["status"])), ("post", o["post"]), ("ensure", o["ensure"]), ("raw", o["raw"]), ("target", o["target"]), ("panel", pt)) if "may not reach FinCom Bridge yet" in v]
                     if said: bad.append(("the leave's words while not blocked", said))
                     if perm == "granted" and pgw["opt"]: bad.append(("page: Allow line while granted",))
                 # (review of round 5, states 2: a browser that never held a key: nothing "did not prove itself")
                 if rec != "paired" and re.search("did not prove", o["raw"]): bad.append(("raw: a false cause for a browser with no key", o["raw"]))
+                # (fix round 2, finding 8: a laptop on "prompt", the firm's bridge silent 30 min: the cloud's cause, as on base)
+                if name == "prompt/none/silent30" and not re.search(r"not running or cannot reach FinCom", json.dumps(o["sign"])): bad.append(("sign: not the cloud's cause", o["sign"]))
                 ok(not bad, "T1 %s: every surface gives one cause, one action (%s)" % (name, bad))
     if not extra:
         pg.close(); return
@@ -175,6 +191,7 @@ def run(br, look, extra):
     for perm, pub in (("denied", False), ("prompt", True)):
         for rec in ("remembered", "kept", "none"):
             for cv, devs in (("heard", heard), ("silent30", lambda: silent(heard())), ("nocloud", lambda: [])):
+                if perm == "prompt" and rec == "none": continue   # (fix round 2, finding 8: not blocked; T1 covers it)
                 scene(devs(), perm, rec, pub)
                 t, how, conn = support()
                 card = txt("#app [data-status-card]")
@@ -209,6 +226,50 @@ def run(br, look, extra):
     LOOP["pings"] = {}; E("() => window.__permSet('denied')"); pg.wait_for_timeout(3000)
     after = (n("#app [data-tsm-allow-opt]"), pg.get_attribute(G, "data-tsm-hook") if n(G) else None)
     ok(before[0] == 0 and (after[0] >= 1 or after[1] == "blocked"), "T3 the Allow line within 3 s of the permission turned to denied (before %s, after %s)" % (before, after))
+    print("== T7. the top Tally sign's pop-up in blocked states: one action, no Download while this browser knows its bridge")
+    def pop(where):
+        if where == "home": E("() => { S.view = 'home'; S.coId = null; S.tallyPanel = 0; navHome('clients'); }")
+        else: E("() => { const co = %s; S.coId = co.id; S.view = 'company'; render(); }" % ZC)
+        pg.wait_for_timeout(1200)
+        pg.click("[data-tally-icon]"); pg.wait_for_timeout(1500)
+        r = E("""() => { const e = document.querySelector('.tally-pop'); if (!e) return null; const vis = (x) => x.offsetParent !== null;
+          const c = e.cloneNode(true); c.querySelectorAll('[data-tally-pop-dl-alt]').forEach((x) => x.remove());
+          return {text: c.textContent.replace(/\\s+/g, ' '), dl: e.querySelectorAll('[data-tally-pop-download]').length, alt: e.querySelectorAll('[data-tally-pop-dl-alt] [data-tally-pop-download]').length,
+            link: e.querySelectorAll('[data-tally-pop-link]').length, icon: e.getAttribute('data-tally-pop'), allow: [...e.querySelectorAll('[data-tally-pop-act=leave-allow]')].filter(vis).length,
+            acts: [...e.querySelectorAll('button, a')].filter((x) => vis(x) && !x.closest('[data-tally-pop-dl-alt]') && !x.matches('[data-tally-pop-page]')).map((x) => x.textContent.replace(/\\s+/g, ' ').trim()),
+            known: FCOwn.known(), leave: Bridge.leaveOff()}; }""")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+        return r
+    for perm, pub, rec, cv, devs in (("denied", False, "paired", "silent30", lambda: silent(heard())), ("denied", False, "paired", "nocloud", lambda: []),
+                                     ("denied", False, "kept", "heard", heard), ("denied", False, "kept", "nocloud", lambda: []),
+                                     ("denied", False, "none", "heard", heard), ("denied", False, "none", "nocloud", lambda: []),
+                                     ("prompt", True, "paired", "silent30", lambda: silent(heard())), ("prompt", True, "remembered", "nocloud", lambda: []),
+                                     ("prompt", True, "kept", "heard", heard)):
+        scene(devs(), perm, rec, pub)
+        for where in ("home", "client"):
+            r = pop(where)
+            nm = "T7 %s/%s/%s %s" % (perm, rec, cv, where)
+            if not r: ok(False, nm + ": the pop-up opens"); continue
+            # (a client not linked, companies to link: the cloud's fact, its Link; a client Linked in FinCom's cloud: its
+            # one action, Update from Tally, which goes through the cloud)
+            acts = r["acts"] if not r["link"] else []
+            good = r["leave"] and (r["link"] or (len(acts) == 1 and (r["icon"] == "linked" or (r["allow"] == 1) == (perm == "prompt")))) and not POPBAD.search(r["text"]) \
+                and r["dl"] == r["alt"] and not (r["known"] and r["dl"])
+            ok(good, nm + ": one action (%s), Allow on prompt (%d), Download %d (alone %d, known %s): %s" % (acts, r["allow"], r["dl"], r["alt"], r["known"], r["text"][:220]))
+    print("== T8. the support page's This computer: no earlier press's line beside the leave, none of the leave after Allow")
+    card = lambda: re.sub(r"\s+", " ", E("() => { const e = document.querySelector('#app [data-status-card]'); return e ? '[' + e.getAttribute('data-status-card') + '] ' + e.innerText : ''; }"))
+    for rec in ("paired", "remembered"):
+        scene(heard(), "granted", rec, False)
+        E("() => { S.tallyMore = {support: true, page: true}; render(); }"); pg.wait_for_timeout(1500)
+        # (an earlier press of Connect this computer, the bridge not answering then: its answer kept on the card)
+        E("() => { FCOneClick.OC.c = {st: 'stopped', say: FCTallyConnect.START_SAY}; render(); }"); pg.wait_for_timeout(600)
+        E("() => window.__permSet('denied')"); pg.wait_for_timeout(3500)
+        c1 = card()
+        ok("Blocked by Chrome" in c1 and not re.search("Start menu|not running", c1), "T8 %s: denied: the card says the leave alone (%s)" % (rec, c1[:300]))
+        E("() => window.__permSet('granted')"); pg.wait_for_timeout(4500)
+        c2 = card()
+        ok(not re.search("may not reach FinCom Bridge|Blocked by Chrome|Start menu", c2), "T8 %s: allowed again: no leave words 4 s later (%s)" % (rec, c2[:300]))
+        E("() => { S.tallyMore = {}; render(); }")
     print("== T4. 'prompt', the cloud hears the bridge: Allow is the one action")
     for rec in ("paired", "remembered"):
         scene(heard(), "prompt", rec, True)

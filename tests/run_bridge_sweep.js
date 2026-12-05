@@ -53,7 +53,7 @@ for (const [f, n] of Object.entries(seen)) {
 }
 for (const f of Object.keys(CENSUS)) if (!seen[f]) ok(false, "census " + f + ": listed but has no Bridge.call now: take it off");
 // 2. the wording
-const WORDS = /not answering\. Start it|FinCom Bridge is not running on |FinCom Bridge is not answering on this computer|Connect FinCom Bridge (?:first|to |and open)|"Tally is not connected\.|The bridge could not do it|FinCom Bridge did not answer \(|did not prove itself, so nothing was sent|"FinCom Bridge is not connected|"Bridge stopped"|Start FinCom Bridge: its icon|"Not answering"|FinCom Bridge is not set up on this computer\. Install|FinCom cannot reach FinCom Bridge on this computer|"Install FinCom Bridge"|Press Connect this computer on the Tally page|FinCom Bridge is not set up in this browser|FinCom Bridge is not on this computer, and no computer|" is not running"|is not running or cannot reach FinCom|No word from your FinCom Bridge|This browser is not connected to FinCom Bridge on this computer/;
+const WORDS = /not answering\. Start it|FinCom Bridge is not running on |FinCom Bridge is not answering on this computer|Connect FinCom Bridge (?:first|to |and open)|"Tally is not connected\.|The bridge could not do it|FinCom Bridge did not answer \(|did not prove itself, so nothing was sent|"FinCom Bridge is not connected|"Bridge stopped"|Start FinCom Bridge: its icon|"Not answering"|FinCom Bridge is not set up on this computer\. Install|FinCom cannot reach FinCom Bridge on this computer|"Install FinCom Bridge"|Press Connect this computer on the Tally page|FinCom Bridge is not set up in this browser|FinCom Bridge is not on this computer, and no computer|" is not running"|is not running or cannot reach FinCom|No word from your FinCom Bridge|This browser is not connected to FinCom Bridge on this computer|Install FinCom Bridge on the computer where you use Tally|with the bridge running/;
 // [file, a piece of the line, why it needs no Bridge.say, (optional) what the file must hold for that why to be true]
 const EXCEPT = [
   ["src/js/24-tally-bridge.js", "\"FinCom Bridge is not running on this computer (\" + this.cfg().url", "Bridge.call itself: thrown only after its leaveOff / cut test"],
@@ -65,6 +65,9 @@ const EXCEPT = [
   ["src/js/49-tally-cloud.js", "FinCom Bridge is not on this computer, and no computer of the firm", "tallyStatus: after the leaveOff line", null, 3],
   ["src/js/49-tally-cloud.js", "No word from your FinCom Bridge", "tallyStatus: after the leaveOff line", null, 4],
   ["src/js/49-tally-cloud.js", "hint: \"FinCom Bridge is not set up in this browser.\"", "tallyHereNow: after the leaveOff line", null, 4],
+  // (fix round 2 of the check round, causes 1: the Post preview's "Nobody can post ... Install FinCom Bridge" words, after
+  // noTargetWords' own leaveOff line, so the Through line and every other caller say the leave when it is the cause)
+  ["src/js/49-tally-cloud.js", "FinCom has not heard from a FinCom Bridge of yours. Install FinCom Bridge", "noTargetWords: after its leaveOff line", null, 4],
   ["app/src/lib/toastNext.js", "^Connect FinCom Bridge first", "the button for a message (a regular expression), not words"],
   // (review of round 3, 4: the Tally sign, the Tally panel and the support page's checklist: each drawn only when the
   // browser's leave is not the cause, and run_local_allow R3-1 / R3-4 drive them in the blocked state)
