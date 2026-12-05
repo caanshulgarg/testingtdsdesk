@@ -595,7 +595,9 @@ try:
           BookItems.st.c1 && (BookItems.st.c1.clean = null); await BookItems.queue("c1", () => BookItems.pushNow("c1"));
           Books.mem.delete("c1"); const st = await Books.load("c1");
           return {open: Object.keys(S.books.map || {}), store: Object.keys((st && st.map) || {}), dels: calls.filter((c) => c.indexOf('"del":true') >= 0)}; }""")
-        ok(any("Salary Paid" in k for k in r["open"]) and any("Salary Paid" in k for k in r["store"]) and not r["dels"], "30. the change in the books opened and in the store, no delete sent (%s)" % r)
+        # (merged with next-fix-books-opening, released on staging-next: an item arriving while the books open is not taken; the
+        # opening's own pull fetches it, tests/run_books_opening.py iv and viii): nothing removed, nothing sent as a delete
+        ok(any("Rent Paid" in k for k in r["open"]) and any("Rent Paid" in k for k in r["store"]) and not r["dels"], "30. nothing of the books lost and no delete sent (%s)" % r)
         ctx.close()
         print("== 31. (review 5 #12) another sheet uploaded over an unsaved one: the unsaved one kept for its month")
         SEP = os.path.join(tmp, "salary-sep.csv"); open(SEP, "w").write(SHEET.replace("Oct-2026", "Sep-2026"))
@@ -734,6 +736,24 @@ try:
         pg.evaluate("([n]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: [], cancel: true}); }", [NAR.replace("(3 employees)", "(3 employees, part 1 of 2)")]); reopen(pg)
         ok(now(pg).startswith("Part 1 of 2 is cancelled in Tally") and "payroll voucher cancelled" not in now(pg), "39. part 1 of 2 cancelled: said of that part, not of the whole month: " + now(pg))
         ctx.close()
+        print("== 40. (review 8 #6) Tally Payroll approved, a part not in Tally's books: said as what is known of it")
+        P1 = NAR.replace("(3 employees)", "(3 employees, part 1 of 2)")
+        def dp2(res2):
+            return [{"id": "dc-tp-202610-c1-p%d" % k, "dedupe": "payroll:202610", "part": k, "parts": 2, "kind": "tallyPayroll", "vouchers": [{"id": "dc-tp-202610-c1-p%d" % k, "xml": X, "employees": 3}],
+                     "results": {"dc-tp-202610-c1-p%d" % k: res2 if k == 2 else {"ok": True, "created": 1, "tallyId": "T1"}}} for k in (1, 2)]
+        REFUSED = {"ok": False, "state": "failed", "msg": "Tally said: pay head not found."}
+        for nm, drafts, books_part in (("MB part 2 in the proof, not in the books read since", dp2({"ok": True, "created": 1, "tallyId": "T2"}), True),
+                                       ("MG Tally refused part 2", dp2(REFUSED), True),
+                                       ("MF part 2 queued", dp2({"ok": False, "state": "sent", "msg": "Queued."}), True),
+                                       ("F1 one part, Tally refused it", [dict(DP[0], results={"dc-tp-202610-c1-p1": REFUSED})], False)):
+            ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": drafts}); settle(pg, 300); tally_oct(pg); settle(pg, 600)
+            if books_part: pg.evaluate("([n, al]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: []}); S.books.payroll.allocs = (S.books.payroll.allocs || []).concat(al); S.books.meta = Object.assign({}, S.books.meta, {cloud: {book: 'b1', days: {'20261031': '2026-12-03T10:00:00Z'}}}); }", [P1, AL])
+            reopen(pg); n = now(pg)
+            if nm.startswith("MB"): ok("Part 1 of 2 is in Tally" in n and "part 2 of 2" in n and "do not have it" in n and "follow" not in n, "40. %s: Tally does not have it, book it again; never 'follows': %r" % (nm, n))
+            if nm.startswith("MG"): ok("Part 1 of 2 is in Tally" in n and "pay head not found" in n and "follow" not in n, "40. %s: Tally's reason; never 'follows': %r" % (nm, n))
+            if nm.startswith("MF"): ok("Part 1 of 2 is in Tally" in n and "follows when the Tally computer is on" in n, "40. %s: only a part still to go follows: %r" % (nm, n))
+            if nm.startswith("F1"): ok("pay head not found" in n and "goes to Tally when" not in n and not n.startswith("Posted"), "40. %s: Tally's reason, never 'it goes to Tally when the Tally computer is on': %r" % (nm, n))
+            ctx.close()
         print("== 8. Employees, Form 16 and 24Q; a phone")
         ctx, pg = page(br, {})
         pg.click("[data-more=salary-tds] .pr-more-btn"); settle(pg, 150); pg.click("[data-open-24q]"); settle(pg, 1500)
