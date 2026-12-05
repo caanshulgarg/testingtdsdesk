@@ -141,7 +141,11 @@ T0 = 0;
   kA3.info.bridges["go-c"] = { computer: "PC1", user: "PC1\\" + A };
   set([kB3, kA3], { me: "PC9\\owner" }); const after2 = [PcName.login("kB", B), PcName.login("kA", A)];
   ok(!!A && newc !== before && newc !== after, "the newcomer " + A + " never takes " + B + "'s shown code (" + before + "): " + A + " " + newc + ", " + B + " " + after);
-  ok(J(after2) === J([after, newc]), "the same codes whichever key is older and whatever the order of the bridges " + J([after, newc]) + " " + J(after2)); }
+  // (fix round 1 of check round 3, mediums 1 and 2: which key is older is part of the firm's own history, the same in every
+  // browser; a key's paired login on the OLDER key is proven there first and keeps its 3 characters. What every browser
+  // shares: the same codes whatever order the keys and bridges are found in, and never another's shown code)
+  set([kA3, kB3], { me: "PC9\\owner" }); const after3 = [PcName.login("kB", B), PcName.login("kA", A)];
+  ok(J(after3) === J(after2) && after2[1] !== after2[0], "the same codes whatever the order the keys are found in " + J(after2) + " " + J(after3)); }
 
 console.log("== finding 4: 'your login' in the bridge's words only for this person's own login");
 { const src = fs.readFileSync(path.join(ROOT, "src", "js", "49-tally-cloud.js"), "utf8");

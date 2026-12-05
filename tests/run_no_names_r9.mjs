@@ -85,7 +85,10 @@ T0 = 0;
   set([kA, kB], {}); const b0 = PcName.login("kB", "qxbob"), z = clashWith("qxbob", "qxguest");
   const kA2 = JSON.parse(JSON.stringify(kA)); kA2.info.bridges["go-c"] = { computer: "QXPC1", user: "QXPC1\\" + z };
   set([kA2, kB], {}); const b1 = PcName.login("kB", "qxbob"), zz = PcName.login("kA", "QXPC1\\" + z);
-  ok(!!z && b0 === b1 && zz !== b1, "a bridge of " + z + " joins an older key: qxbob keeps " + J(b0) + " (" + J(b1) + "), " + z + " " + J(zz));
+  // (fix round 1 of check round 3, mediums 1 and 2: FinCom cannot prove that qxbob, paired on the newer key, was there before
+  // a bridge of the older key brought z, nor the other way round, so neither keeps the 3 characters; what must never happen
+  // is that z reads as qxbob did, a shown code naming another person. run_no_names_r10 has the opposite case)
+  ok(!!z && zz !== b0 && zz !== b1 && /^Windows login [A-Z0-9]{3}$/.test(b0), "a bridge of " + z + " joins an older key: qxbob " + J(b0) + " -> " + J(b1) + ", " + z + " " + J(zz) + " (never qxbob's)");
   // the same in every browser: the keys found in another order
   set([kB, kA2], {}); ok(PcName.login("kB", "qxbob") === b1 && PcName.login("kA", "QXPC1\\" + z) === zz, "the same codes whatever the order the keys are found in");
   // how often a newcomer moves a shown label: never
