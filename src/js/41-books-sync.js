@@ -129,18 +129,23 @@ const BookSync = {
     const w = saved ? this.work(saved) : {}, sb = await this.loadBase(cid);
     await this.keepBase(cid, 0, this.within(sb.base || {}, w));
     if (typeof BookItems !== "object") return;
-    const s = await BookItems.state(cid), have = BookItems.split(w), base = {};
-    Object.keys(s.base || {}).forEach(x => { if (s.base[x] !== "gone" && have.has(x)) base[x] = s.base[x]; });
-    Object.assign(s, {seq: 0, base, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
+    const s = await BookItems.state(cid), have = BookItems.split(w), base = {}, lay = new Set();
+    // (fix round 8) an object the copy holds (the ITR state a save built from nothing): not agreed either; the server's is laid
+    // under it when it comes (BookItems.take), and it is not sent before
+    Object.keys(s.base || {}).forEach(x => { if (s.base[x] === "gone" || !have.has(x)) return; const it = have.get(x); if (it.i[0] === "." && this.isObj(it.d)) lay.add(x); else base[x] = s.base[x]; });
+    Object.assign(s, {seq: 0, base, lay: lay.size ? lay : undefined, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
     await BookItems.keep(cid);
   },
   // the older path's record cut to what the copy holds: its parts, their keys and listed ids (one level, as items are)
+  isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); },
+  // (fix round 8) and an object in a part cut to the fields the copy holds, so the merge keeps the server's other fields
   within(base, mine){
-    const out = {}, obj = v => v && typeof v === "object" && !Array.isArray(v), ids = v => Array.isArray(v) && v.every(x => x && typeof x.id === "string");
+    const out = {}, obj = this.isObj, ids = v => Array.isArray(v) && v.every(x => x && typeof x.id === "string");
+    const cut = (b, m) => { const o = {}; Object.keys(b).forEach(f => { if (m[f] !== undefined) o[f] = b[f]; }); return o; };
     Object.keys(base).forEach(k => {
       const b = base[k], m = mine[k];
       if (m === undefined) return;
-      if (obj(b) && obj(m)){ out[k] = {}; Object.keys(b).forEach(x => { if (m[x] !== undefined) out[k][x] = b[x]; }); }
+      if (obj(b) && obj(m)){ out[k] = {}; Object.keys(b).forEach(x => { if (m[x] !== undefined) out[k][x] = obj(b[x]) && obj(m[x]) ? cut(b[x], m[x]) : b[x]; }); }
       else if (ids(b) && ids(m)){ const has = new Set(m.map(x => x.id)); out[k] = b.filter(x => has.has(x.id)); }
       else out[k] = b;
     });

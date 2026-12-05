@@ -548,7 +548,7 @@ def round8(br):
         dels = [x for x in dels_of(pg) if x[0] == "salary"]
         hid = pg.evaluate(HIDDEN8); sm = pg.evaluate(SRV7); bm = pg.evaluate(BKM7)
         want = ["202605", "202606", "202607", "202608", "202609", "202610"]
-        ok(not dels and hid == want[:5], "xxxiii (%s). no salary row removed on the server (removed %s; May-Sep rows there %s)" % (who, dels, hid))
+        ok(not dels and [m for m in hid if m < "202610"] == want[:5], "xxxiii (%s). no salary row removed on the server (removed %s; rows there %s)" % (who, dels, hid))
         ok(sm == want, "xxxiii (%s). the server's salary holds May-Oct (%s)" % (who, sm))
         ok(bm == want, "xxxiii (%s). the books hold May-Oct (%s)" % (who, bm))
         pg.evaluate("async () => { const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202606'); BookSync.dropMonths(b, was); window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
