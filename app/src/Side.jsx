@@ -2,7 +2,7 @@
 // S, CO, docType, ... are the business logic's globals (legacy.js); goClient/navHome/toggleSetup are its navigation.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FinComNav } from "./nav.js";
+import { FinComNav, afterPaint } from "./nav.js";
 import { useDismiss } from "./parts/dismiss.js";
 import { newLook, nlTree } from "./newlook/flag.js";
 // Arc UI (arc-ui, 09-Oct-2026): the sidebar in Arc's look (styles/arc-shell.css): a light surface, Lucide icons as
@@ -240,12 +240,18 @@ export default function Side() {
   const mode = S.view === "home" || !(CO() || (S.coId && S.companies[S.coId])) ? "firm" : "client";
   const focusName = useRef(null);
   focusName.current = (() => { const a = document.activeElement; return a && a.closest && a.closest("#side") ? (a.dataset.side || "") : null; })();
+  // next-fix-freezes-7 (FINCOM-APP-STAGING-1C: opening a client from the sidebar's card, 2,046 ms of forced layout in the
+  // page change's task): the card pressed is gone with the firm's menu, and focus() laid out the client's whole page just
+  // drawn, there and then. The focus moves once the browser has laid the page out and painted it itself
   useLayoutEffect(() => {
     const was = focusName.current;
-    if (was == null || (document.activeElement && document.activeElement !== document.body)) return;
-    const side = document.getElementById("side");
-    const el = (was && side.querySelector('.side-link[data-side="' + CSS.escape(was) + '"]')) || side.querySelector(".side-link");
-    if (el) el.focus();
+    if (was == null || (document.activeElement && document.activeElement !== document.body)) return undefined;
+    return afterPaint(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;   // focused elsewhere meanwhile
+      const side = document.getElementById("side");
+      const el = side && ((was && side.querySelector('.side-link[data-side="' + CSS.escape(was) + '"]')) || side.querySelector(".side-link"));
+      if (el) el.focus();
+    });
   }, [mode]);
   // the sheet closes when the page changes (a link, Back, a key)
   const where = S.view + ":" + S.homeTab + ":" + S.tab + ":" + S.booksTab + ":" + S.coId;

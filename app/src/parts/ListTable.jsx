@@ -31,6 +31,7 @@
 import { Children, Fragment, Suspense, cloneElement, isValidElement, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { filterable, filterRows, listF, fActive, anyOn, openListF, clearListF, register, pruneSel } from "./colFilter.js";
 import Loading from "./Loading.jsx";
+import { afterPaint } from "../nav.js";
 import EmptyNote from "./EmptyNote.jsx";
 import arc from "@/registry/components/sortable-data-table/sortable-data-table.module.css";
 // next-ui-table-filters: the box a funnel opens, loaded when first pressed (the first file has little room left)
@@ -337,13 +338,21 @@ function useGrow(len, name) {
   // another list, or another search (more than a few rows more or fewer): from the top again; a line posted or ignored
   // far down the list keeps the rows drawn
   if (a.name !== name || Math.abs(a.len - len) > Math.max(5, a.len / 50)) at.current = { n: GROW, len, name }; else a.len = len;
+  // next-fix-freezes-7 (FINCOM-APP-STAGING-K): measured once the browser has laid the rows out and painted them itself
+  // (afterPaint); a drawing done at once (flushSync: render()) runs this effect in its own task, where the first offsetTop
+  // laid out the whole list just drawn there and then
   useEffect(() => {
-    const el = ref.current; if (!el) return;
-    const f = el.parentElement.firstElementChild, n = +el.dataset.ltN;
-    el.firstChild.style.height = Math.round((el.offsetTop - f.offsetTop) / n * el.dataset.ltGrow) + "px";
-    let root = el.parentElement; while (root && !(root.scrollHeight > root.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(root).overflowY))) root = root.parentElement;
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { at.current.n += GROW; draw((x) => x + 1); } }, { root: root && root !== document.scrollingElement && root !== document.body ? root : null, rootMargin: "1500px 0px" });
-    io.observe(el); return () => io.disconnect();
+    const el = ref.current; if (!el) return undefined;
+    let io = null;
+    const stop = afterPaint(() => {
+      if (!el.isConnected) return;
+      const f = el.parentElement.firstElementChild, n = +el.dataset.ltN;
+      el.firstChild.style.height = Math.round((el.offsetTop - f.offsetTop) / n * el.dataset.ltGrow) + "px";
+      let root = el.parentElement; while (root && !(root.scrollHeight > root.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(root).overflowY))) root = root.parentElement;
+      io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { at.current.n += GROW; draw((x) => x + 1); } }, { root: root && root !== document.scrollingElement && root !== document.body ? root : null, rootMargin: "1500px 0px" });
+      io.observe(el);
+    });
+    return () => { stop(); if (io) io.disconnect(); };
   });
   return [at.current.n, ref];
 }

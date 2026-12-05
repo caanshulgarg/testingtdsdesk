@@ -330,6 +330,13 @@ const TAGS = {
   model: (v) => (/^claude-[a-z0-9-]{1,40}$/.test(v) ? v : undefined),
   request_id: (v) => (/^req_[A-Za-z0-9]{8,40}$/.test(v) ? v : undefined),
   db_code: (v) => (/^([0-9A-Z]{5}|PGRST[0-9]{3})$/.test(v) ? v : undefined),
+  // tally-ingest's failed computer-key lookup (server/tally-cloud/dbgateway.js lookupTags; Sentry FINCOM-CLOUD-STAGING-E,
+  // 04-Dec-2026): how many tries, whether this copy had answered a lookup before, how long it had run, its warm-up's state.
+  // Exactly these values, nothing else
+  tries: (v) => (/^[0-3]$/.test(v) ? v : undefined),
+  isolate: (v) => (v === "warm" || v === "fresh" ? v : undefined),
+  isolate_age: (v) => (v === "<10s" || v === "<60s" || v === ">=60s" ? v : undefined),
+  warm_up: (v) => (v === "done" || v === "pending" ? v : undefined),
 };
 const CONTEXT_VALUE = /^[A-Za-z0-9 ._()+\/-]{1,80}$/;
 const LEVELS = ["fatal", "error", "warning", "info", "debug"], PLATFORMS = ["javascript", "node", "go", "other"];
