@@ -110,7 +110,9 @@ function Computers({ own }) {
   // person's own known otherwise, the others "Computer 2", "Computer 3" (lib/pcLabels.js: one numbering, by when each
   // computer key was made, the same as Tally > Settings'), and a login not this browser's own is "another login"
   const pc = pcCtx(), pcWord = (r) => pcLabel(r.device.id, pc).word;
-  const userWord = (r) => (mine(r) ? short(r.user) : r.user ? (typeof PcName === "object" ? PcName.login(r.device.id, r.user) : "another login") : "");
+  // (fix round 2 of check round 2, findings 1, 5, 9: a login only through its label, "your login" only for the person's own;
+  // a bridge the person is only linked to is another person's, never shown by its raw login)
+  const userWord = (r) => (r.user ? (typeof PcName === "object" ? PcName.login(r.device.id, r.user) : "another login") : "");
   const cols = [
     { k: "at", role: "date", label: "Last heard", v: (r) => r.at || "", cell: (r) => (r.at ? fmtDateTime(Date.parse(r.at)) : "never") },
     { k: "pc", role: "party", label: "Computer", v: pcWord, cell: (r) => <><PcLabel id={r.device.id}>{pcWord(r)}</PcLabel>{mine(r) && <> <span className="tag ok">you</span></>}</> },

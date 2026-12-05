@@ -2,7 +2,7 @@
 //   1. the tell book's sentences and the bell's 'tell' rows (migration 221, a company only) are shown as written, even when
 //      the company's name starts with one of the firm's full logins ("PC\Rent 2026")
 //   2. the bridge's beat sentences with a company only (recorderWaitWords, renumbering, bank dates) are kept as written
-//   3, 6. a login no key holds never reads like a keyed login, nor like another keyless login shown beside it
+//   3, 6. a login no key holds never reads like a keyed login, and reads the same whoever is shown beside it
 //   4. "your login" in the bridge's words (the picker, Make main) only for this person's own login, never by "posts through"
 //   5. the logins' codes do not depend on the order the keys and their bridges were found in; a shown code is never given
 //      to another login
@@ -116,11 +116,13 @@ T0 = 0;
   // two keyless logins that clash with each other, shown together (two places; the other Tallys of a server)
   const y = "qxzed" + 1, z = clashWith(y, "qxzed", 2);
   const ps2 = [{ data_folder: "C:\\A", computer: "QXSRV", windows_user: "QXSRV\\" + y, data_loc: "a" }, { data_folder: "C:\\B", computer: "QXSRV", windows_user: "QXSRV\\" + z, data_loc: "b" }];
-  const f2 = ps2.map((p) => (/\((Windows login [A-Z0-9]+)\)/.exec(PcName.folder(p, ps2)) || [])[1]);
-  ok(!!z && f2[0] && f2[0] !== f2[1], "two keyless logins that clash, in one box: " + J(f2));
+  // (fix round 2 of check round 2, findings 4, 8, 11: a keyless login reads the same whoever is beside it, so two keyless
+  // logins whose codes clash may read alike, very rarely: the box's two lines still differ by their folders)
+  const b2 = ps2.map((p) => PcName.folder(p, ps2)), f2 = b2.map((s) => (/\((Windows login [A-Z0-9]+)\)/.exec(s) || [])[1]);
+  ok(!!z && f2[0] === PcName.loginCode("QXSRV\\" + y) && f2[1] === PcName.loginCode("QXSRV\\" + z) && b2[0] !== b2[1], "two keyless logins that clash, in one box: each as it reads alone, the lines apart " + J(b2));
   if (L.supportUser) { G.S.account.me.role = "staff"; const peers = ["QXPC4\\" + y, "QXPC4\\" + z, "QXPC4\\qxanil"];
-    const su = peers.slice(0, 2).map((u) => L.supportUser(u, false, peers)); G.S.account.me.role = "owner";
-    ok(su[0] !== su[1] && su.every((s) => /^Windows login /.test(s)), "Help & support's other Tallys of a server: two logins, two labels " + J(su)); }
+    const su = peers.slice(0, 2).map((u) => L.supportUser(u, false)); G.S.account.me.role = "owner";
+    ok(su.every((s, i) => s === PcName.loginCode(peers[i])), "Help & support's other Tallys of a server: each login as it reads alone " + J(su)); }
   // low 4: a place's login without its domain reads as its keyed login
   const keys2 = [key("d1", "QXSRV \u00b7 qxravi", beat("QXSRV", "QXCORP\\qxravi", ["go-1"])), key("d2", "QXPC4 \u00b7 qxanil", beat("QXPC4", "QXPC4\\qxanil", ["go-3"]))];
   set(keys2, { local: "d2", me: "QXPC4\\qxanil", loc: ["go-3"] });

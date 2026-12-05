@@ -134,10 +134,10 @@ export function isMine(d) {
   return d.id === c.here || d.id === c.own || (!!me && typeof PcName === "object" && PcName.users(d).some((u) => sh(u) === me));
 }
 export const supportPc = (d, name) => (isOwner() ? name : d ? pcWord(d.id) : "A computer");
-export function supportUser(u, mine, peers) {
+export function supportUser(u, mine) {
   if (isOwner()) return u;
   if (mine) return sh(u) || u;
-  const c = pcCtx(), id = c.here || c.own, w = id && typeof PcName === "object" ? PcName.login(id, u, peers) : "";
+  const c = pcCtx(), id = c.here || c.own, w = id && typeof PcName === "object" ? PcName.login(id, u) : "";
   return w && w !== "your login" ? w : "another login";
 }
 export const supportLog = (t) => (isOwner() ? t : typeof PcName === "object" && PcName.logLine ? PcName.logLine(t) : "");

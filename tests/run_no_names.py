@@ -657,6 +657,44 @@ def round8(p):
     ok(all(tit) and len(set(tit)) == 4 and not re.search("SRV1|ravi|priya", " ".join(tit + list(rows.values()))), "finding 7: four keys of one server, two per login: four different Remove boxes, no name (%s)" % tit)
     br.close()
 
+def round9(p):
+    print("\n==== fix round 2 of check round 2: a member linked to another person's bridge (no bridge of their own here)")
+    SA = open(os.path.join(HERE, "run_sync_activity.py")).read().split('SETUP = """', 1)[1].split('"""', 1)[0]
+    D1, D2 = "d0000000-0000-4000-8000-000000000901", "d0000000-0000-4000-8000-000000000902"
+    def dv(i, comp, user, created, bid):
+        b = {"at": "ago:0.3", "version": "2.5.22", "computer": comp, "user": user, "mode": "main", "runMode": "user", "tally": True, "tallyState": "open", "open": ["ZZ TEST"]}
+        bt = {"at": "ago:0.3", "every": 30, "tally": True, "tallyState": "open", "open": ["ZZ TEST"], "paused": False, "computer": comp, "windowsUser": user}
+        return {"id": i, "name": comp + " \u00b7 " + user.split("\\")[-1], "revoked": False, "last_seen": "ago:0.3", "version": "2.5.22", "main_bridge": bid, "created_by": "u-qxowner",
+                "info": {"computer": comp, "user": user, "beat": bt, "bridges": {bid: b}}, "created_at": created}
+    devs = [dv(D1, "QXOFFICE", "QXOFFICE\\qxanshul", "2026-01-01T00:00:00Z", "go-91"), dv(D2, "QXPC7", "QXPC7\\qxmeena", "2026-02-01T00:00:00Z", "go-92")]
+    why = "Could not be brought in (error): open C:\\Users\\qxanshul\\TallyPrime\\data\\10000\\Company.900: Access is denied."
+    line = {"id": 391, "client_id": "CID", "book_id": "b1", "device_id": D1, "pc": "QXOFFICE", "company": "ZZ TEST", "line_id": "L391", "event": "created", "object_guid": "g-391", "alter_id": 591,
+            "vch_type": "Sales", "vch_no": "391", "vch_date": "2026-11-03", "saved_at": "ago:10", "received_at": "ago:10", "applied_at": None, "state": "held", "held_why": why, "ledgers": []}
+    for role in ("staff", "owner"):
+        br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1500, "height": 1000}); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
+        pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500)
+        E = lambda js, *a: pg.evaluate(js, *a)
+        E("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
+        E(SA, [role, devs, [line], ""]); pg.wait_for_timeout(300)
+        # a laptop: no bridge answers here, nothing paired; the owner linked this member to qxanshul's bridge go-91
+        link = "TCloud.pane.links = [{user_id: 'u-qxpriya', bridge_id: 'go-91', device_id: '%s'}];" % D1
+        E("(role) => { Bridge.st.user = ''; Bridge.st.computer = ''; TCloud.localRow = () => null; TCloud.me = () => 'u-qxpriya'; " + link + """
+              if (window.FCOwn && FCOwn.LOCALB) { FCOwn.LOCALB.list = []; FCOwn.LOCALB.cut = false; FCOwn.LOCALB.blocked = false; }
+              S.account.me.role = role; PcName.memo = {k: null}; }""", role)
+        E("() => { FCNewLook.set(true); navHome('tally'); }"); pg.wait_for_timeout(1500)
+        E("() => { " + link + " TCloud.pane.devices = JSON.parse(JSON.stringify(window.__devs)); PcName.memo = {k: null}; S.tallyTab = 'computers'; render(); }"); pg.wait_for_timeout(2500)
+        rows = E("() => [...document.querySelectorAll('[data-nl-pc]')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
+        # (the page takes the linked bridge as this person's: its row is "Your Tally computer", marked "you")
+        how = "linked" if rows and "Your Tally computer" in rows[0] and " you " in rows[0] + " " else "not linked"
+        lg = E("(d) => PcName.login(d, 'QXOFFICE\\\\qxanshul')", D1)
+        sc = E("() => pcScrub('open C:\\\\Users\\\\qxanshul\\\\TallyPrime\\\\tally.ini: Access is denied.')")
+        bw = E("() => { try { " + link + " TCloud.pane.devices = JSON.parse(JSON.stringify(window.__devs)); PcName.memo = {k: null}; return TCloud.bridgesHeard().map(r => TCloud.bridgeWords(r, 'ZZ TEST', true)); } catch (e) { return [String(e)]; } }")
+        allw = " ".join(rows + [lg, sc] + list(bw))
+        ok(how == "linked" and rows and not re.search("qxanshul|qxoffice", allw, re.I) and lg != "your login" and not any("your login" in w for w in bw),
+           "%s linked to qxanshul's bridge: the new look's computers, the login, a profile path and the bridge's words name no one and never say 'your login' (how %s; %s)" % (role, how, json.dumps([rows, lg, sc, bw], ensure_ascii=False)[:700]))
+        br.close()
+
 def main():
     books = json.load(open(CACHE))
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -667,6 +705,7 @@ def main():
       elif os.environ.get("NO_NAMES_PART") == "round6": round6(p)
       elif os.environ.get("NO_NAMES_PART") == "round7": round7(p)
       elif os.environ.get("NO_NAMES_PART") == "round8": round8(p)
+      elif os.environ.get("NO_NAMES_PART") == "round9": round9(p)
       else:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2 if SHOTS else 1, accept_downloads=True)
@@ -1102,6 +1141,7 @@ def main():
         round6(p)
         round7(p)
         round8(p)
+        round9(p)
     srv.shutdown()
     print("\nleaks: %d" % len(found))
     for w, x in found[:60]: print("  - %s | %s | %s | %s" % (w[:60], x["how"], x["at"][:50], x["text"][:200]))
