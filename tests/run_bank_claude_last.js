@@ -18,7 +18,7 @@ const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test",
 const s = fs.readFileSync(HTML, "utf8");
 const i0 = s.indexOf('<script id="app-main">') + '<script id="app-main">'.length, JS = s.slice(i0, s.indexOf("</script>", i0));
 const decl = []; { const re = /\n(?:async function|function|const|let|var|class) ([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(JS))) decl.push({name: m[1], at: m.index}); }
-const SHARED = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "toDateObj", "fmtDate", "INR"];
+const SHARED = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "toDateObj", "fmtDate", "INR", "BankBase", "joinOcrWords", "sheetAsPages"];
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const NAMES = ["MONTHS", "toIsoDate", "cellText", "bankDate", "bankAmount", "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "checkBalances", "scoreParse", "claudeStatement", "readStatement",

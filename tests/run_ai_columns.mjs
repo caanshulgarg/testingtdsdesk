@@ -26,7 +26,7 @@ const tryOk = async (f, w) => { let v = false; try { v = await f(); } catch (e) 
 const PAGE = fs.readFileSync(HTML, "utf8"), has = (x) => new RegExp("\\n(?:const|let|(?:async )?function) " + x.replace(/\$/g, "\\$") + "\\b").test(PAGE);
 const want = ["num", "r2", "MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_HDR", "classifyHeader", "findHeader", "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "rowsFromCells",
   "xlsxBook", "xlsxRows", "gridsFromSheet", "parseSheetStatement", "MONEY_TOKEN", "DATE_TOKEN", "parseByLines", "sheetAsPages", "checkBalances", "scoreParse", "isPdf", "isImage", "readStatement",
-  "bankErr", "errText", "Market", "TDSCH", "TDS24Q", "registersLoad"].filter(has);
+  "bankErr", "errText", "Market", "TDSCH", "TDS24Q", "registersLoad", "BankBase", "joinOcrWords"].filter(has);
 const h = load(HTML, want), C = h.ctx;
 Object.keys(h.x).forEach((k) => { if (!(k in C)) C[k] = h.x[k]; });
 C.window = C; C.ensureXlsx = async () => {}; C.googleAvailable = () => false;

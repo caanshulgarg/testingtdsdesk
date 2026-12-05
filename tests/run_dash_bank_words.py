@@ -78,6 +78,11 @@ with sync_playwright() as p:
     E(BANK, {}); E("() => { S.bank.rows[1].balOk = false; S.bank.rows[2].balOk = false; S.bank.stmts[0].cut = [4, 5]; render(); }"); pg.wait_for_timeout(300)
     t = E(CARD) or ""
     ok("2 lines do not fit the running balance" in t and "Page 5 was not read" in t, "plural held lines, one unread page (%s)" % t.replace("\n", " ")[-140:])
+    # (review 6) a line held only because the statement does not show its side (sideAsk): said as the Bank banner says it,
+    # never "does not fit the running balance", nor the opening/closing words for it alone
+    E(BANK, {"bad": 1, "sum": 1}); E("() => { const r = S.bank.rows[1]; r.sideAsk = true; r.unsure = true; S.bank.stmts[0].askRows = 1; render(); }"); pg.wait_for_timeout(300)
+    t = E(CARD) or ""
+    ok("1 line: the statement does not show whether money was paid out or received" in t and "fit the running balance" not in t and WORDS["sum"] not in t, "a line held only to ask its side: the banner's words, nothing more (%s)" % t.replace("\n", " ")[-200:])
     # the repair (Read those pages again) with no line held: never "Every line fits" beside totals that disagree or pages not read
     for o in ({"sum": 1}, {"cut": 1}, {}):
         E(BANK, o); E("() => { window.__t = []; if (!window.__t0) { const t0 = window.__t0 = window.toast; window.toast = function (m) { window.__t.push(String(m)); return t0.apply(this, arguments); }; } }")
@@ -91,10 +96,13 @@ with sync_playwright() as p:
     p2.goto("http://localhost:%d/" % PORT); p2.wait_for_timeout(2500); p2.evaluate(SIGNIN); p2.wait_for_timeout(800)
     p2.evaluate(CLIENT); p2.evaluate("() => { S.tab = 'bank'; S.view = 'company'; }")
     if p2.evaluate("!!window.loadBankOverlap && !window.BankOverlap"): p2.evaluate("window.loadBankOverlap()")
-    for o, want in (({"gap": 1}, ["only some of the bank"]), ({"cut": 1}, ["ages were not read"]), ({"bad": 1, "cut": 1, "gap": 1}, ["1 line does not agree with the running balance", "ages were not read", "only some of the bank"])):
-        p2.evaluate(BANK, o); p2.evaluate("() => { S.nlBankTab = 'stmts'; render(); }"); p2.wait_for_timeout(1000)
+    for o, want in (({"gap": 1}, ["only some of the bank"]), ({"cut": 1}, ["ages were not read"]), ({"bad": 1, "cut": 1, "gap": 1}, ["1 line does not agree with the running balance", "ages were not read", "only some of the bank"]),
+                    ({"bad": 1, "sum": 1, "ask": 1}, ["1 line: the statement does not show whether money was paid out or received"])):
+        p2.evaluate(BANK, o)
+        if o.get("ask"): p2.evaluate("() => { const r = S.bank.rows[1]; r.sideAsk = true; r.unsure = true; S.bank.stmts[0].askRows = 1; }")
+        p2.evaluate("() => { S.nlBankTab = 'stmts'; render(); }"); p2.wait_for_timeout(1000)
         li = p2.evaluate("(document.querySelector('[data-nl-stmt=\"s1\"]') || {}).innerText || ''")
-        ok(li and all(w in li for w in want), "the list of statements, %s: says %s (%s)" % ("+".join(o), want, li.replace("\n", " ")[:200]))
+        ok(li and all(w in li for w in want) and not (o.get("ask") and ("agree with the running balance" in li or "opening and closing" in li)), "the list of statements, %s: says %s (%s)" % ("+".join(o), want, li.replace("\n", " ")[:200]))
     p2.close()
     ok(not errors, "no page errors %s" % errors[:2])
     br.close()

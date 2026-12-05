@@ -21,7 +21,9 @@ design, 08-Nov-2026). Made-up statements and names only. Checked:
     the same account is not held), never words ("TRANSFER TO <acct>") or a number on two lines; a cheque number is
     compared as a number (004512 = 4512); a held line is not charged.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_overlap.py   (BANK_SHOTS=<dir>: screenshots)"""
-import os, threading, functools, http.server
+import os, threading, functools, http.server, json
+# review 6: two made-up runs of uploads (the reviewer's brute force, seeds 147 and 372): an open repeat mark, a pairing with no evidence
+UPS6 = json.loads(r"""{"147":[[{"t":"T4","date":"2026-05-04","narr":"NEFT CR PAVO 215","debit":0,"credit":4120,"balance":2060,"balOk":true},{"t":"T5","date":"2026-05-04","narr":"UPI DR ORION 221","debit":4120,"credit":0,"balance":-2060,"balOk":true}],[{"t":"T2","date":"2026-05-04","narr":"TRF neft cr cetus 224","debit":0,"credit":4120,"balance":2060,"balOk":true},{"t":"T3","date":"2026-05-04","narr":"TRF upi dr orion 201","debit":4120,"credit":0,"balance":-2060,"balOk":true}],[{"t":"T5","date":"2026-05-04","narr":"TRF upi dr orion 221","debit":4120,"credit":0,"balance":-2060,"balOk":true},{"t":"T6","date":"2026-05-05","narr":"TRF neft cr orion 206","debit":0,"credit":4120,"balance":2060,"balOk":true},{"t":"T7","date":"2026-05-05","narr":"TRF upi dr hydra 226","debit":4120,"credit":0,"balance":-2060,"balOk":true},{"t":"T8","date":"2026-05-05","narr":"TRF neft cr norma 229","debit":0,"credit":4120,"balance":2060,"balOk":true}]],"372":[[{"t":"T5","date":"2026-05-05","narr":"NEFT CR NORMA 204","debit":0,"credit":281.2,"balance":1406,"balOk":false},{"t":"T4","date":"2026-05-05","narr":"UPI DR LYRA 214","debit":2812,"credit":0,"balance":-1406,"balOk":true}],[{"t":"T7","date":"2026-05-07","narr":"NEFT/CR/NORMA/219","debit":0,"credit":2812,"balance":1406,"balOk":true},{"t":"T6","date":"2026-05-06","narr":"UPI/DR/ORION/222","debit":2812,"credit":0,"balance":-1406,"balOk":true}],[{"t":"T4","date":"2026-05-05","narr":"TRF upi dr lyra 214","debit":2812,"credit":0,"balance":-1406,"balOk":true},{"t":"T3","date":"2026-05-05","narr":"TRF neft cr orion 227","debit":0,"credit":1500,"balance":1406,"balOk":true},{"t":"T2","date":"2026-05-05","narr":"TRF upi dr cetus 201","debit":188,"credit":0,"balance":-94,"balOk":true},{"t":"T1","date":"2026-05-04","narr":"TRF neft cr pavo 213","debit":0,"credit":188,"balance":94,"balOk":true}]]}""")
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -451,6 +453,46 @@ with sync_playwright() as p:
     ok(bf["cross"] >= 250 and not bf["crossLost"] and not bf["crossMarked"], "%d accounts crossing zero within a day (a balance the mirror of another's), two adjoining uploads: no line missing, none marked a repeat (%s lost: %s; %s marked)" % (bf["cross"], len(bf["crossLost"]), bf["crossLost"][:3], bf["crossMarked"]))
     ok(bf["cases"] >= 500 and not bf["lost"], "%d made-up uploads of two or three readings: no line ever missing from the books (%s lost: %s)" % (bf["cases"], len(bf["lost"]), bf["lost"][:3]))
     ok(not bf["twin"], "never a line set aside as a repeat while the line it repeats is added again (%s: %s; %d set aside in all)" % (len(bf["twin"]), bf["twin"][:3], bf["aside"]))
+    # review 6 (made-up): a line kept with "Keep it" is matched to its own reading again (it was added twice); a line marked
+    # a repeat whose mark is still open does not stop the line it repeats being matched exactly (the base held it aside); a
+    # "+" statement the base read (its deposit read with another amount, "+X" in the narration, its balance in credit)
+    # uploaded again and read as an overdraft is never added unmarked; a line read with another amount is paired with a new
+    # one only on evidence (else added, unmarked, as the base added it)
+    print("== review 6: Keep it, open marks, a '+' statement read again, pairing only on evidence")
+    R6 = """async () => {
+      const acc = {id: "r6acc", bank: "Demo Bank", acct: "009900112233"}, chk0 = {bad: 0, okRows: 0, gaps: 0, fixed: 0, totDr: 0, totCr: 0, summaryOk: null};
+      const run = async (uploads, cid, answer) => {
+        const ctx = {cid, keys: {}, stmts: []}, all = [];
+        for (let u = 0; u < uploads.length; u++){
+          const sid = cid + "s" + u, rows = uploads[u].map(r => Object.assign({}, r));
+          const res = await BankOverlap.take({rows, meta: {}}, acc, ctx, sid, "Demo Co", Object.assign({}, chk0), {name: sid + ".pdf"}, sid);
+          // the person answers each mark the true way: a real line kept (Keep it), a repeat put aside (It's a repeat)
+          if (answer){ const inBooks = new Set(all.filter(q => !bankAside(q)).map(q => q.t)); res.rows.forEach(x => { if (!x.rep) return; if (inBooks.has(x.t)){ x.rep = Object.assign({}, x.rep, {gone: "now"}); delete x.rep.ok; x.state = "ignored"; } else { x.rep = Object.assign({}, x.rep, {ok: true}); if (x.state === "ignored") x.state = "attention"; } }); }
+          await BankDB.set("stmt:" + cid + ":" + sid, res.rows); Object.assign(ctx.keys, res.nk); ctx.stmts.push(res.st); all.push(...res.rows);
+        }
+        return all;
+      };
+      const books = (all, t) => all.filter(r => !bankAside(r) && r.t === t).length, fmt = (rows, k) => rows.map(r => Object.assign({}, r, {narr: k ? "TRF " + r.narr.toLowerCase().replace(/ /g, "/") : r.narr, balOk: r.balOk === false ? false : true}));
+      const out = {};
+      // Keep it: one day's balance returns to the same figure; the second upload's real line T2 is held as a repeat of T0 and kept
+      const T = [{t: "T0", date: "2026-05-05", narr: "UPI DR ORION 201", debit: 500, credit: 0, balance: 1000}, {t: "T1", date: "2026-05-05", narr: "NEFT CR VEGA 202", debit: 0, credit: 500, balance: 1500},
+        {t: "T2", date: "2026-05-05", narr: "UPI DR LYRA 203", debit: 500, credit: 0, balance: 1000}, {t: "T3", date: "2026-05-05", narr: "NEFT CR CETUS 204", debit: 0, credit: 200, balance: 1200}];
+      { const all = await run([fmt([T[0]], 0), fmt([T[1], T[2], T[3]], 0), fmt(T, 1)], "r6keep", true); out.keep = T.map(x => books(all, x.t)); }
+      // an open mark: lines s2 held aside as repeats of s1's (not answered); then s3 holds s1's T5 again: matched to it, not added
+      const U = %s;
+      { const all = await run(U["147"], "r6open", false); out.open = ["T4", "T5", "T6", "T7", "T8"].map(t => books(all, t)); }
+      { const all = await run(U["372"], "r6ev", false); const t3 = all.filter(r => r.t === "T3"); out.ev = {n: t3.filter(r => !bankAside(r)).length, rep: t3.map(r => r.rep || null)}; }
+      // a "+" statement: the base read the deposit as 14,935.37 (another number on the line), "+14,161.66" left in the narration,
+      // the balance in credit, the line held; uploaded again, read right: a deposit of 14,161.66, the balance an overdraft
+      { const e = [{t: "P0", date: "2026-08-24", narr: "UPI DEMO SHOP 100", debit: 2000, credit: 0, balance: 127089.52, balOk: true}, {t: "P1", date: "2026-08-25", narr: "NEFT DEMO PARTY 101 +14,161.66", debit: 0, credit: 14935.37, balance: 112927.86, balOk: false}];
+        const n = [{t: "P0", date: "2026-08-24", narr: "UPI/DEMO/SHOP/100", debit: 2000, credit: 0, balance: -127089.52}, {t: "P1", date: "2026-08-25", narr: "NEFT/DEMO/PARTY/101", debit: 0, credit: 14161.66, balance: -112927.86}];
+        const all = await run([e, n], "r6plus", false), p1 = all.filter(r => r.t === "P1" && !bankAside(r) && !r.rep); out.plus = {unmarked: p1.length}; }
+      return out; }""" % json.dumps(UPS6)
+    r6 = E(R6)
+    ok(r6["keep"] == [1, 1, 1, 1], "a real line kept with Keep it, then the day uploaded again: every line once in the books, none added twice (%s)" % r6["keep"])
+    ok(r6["open"] == [1, 1, 1, 1, 1], "a line marked a repeat, not yet answered: the line it repeats, uploaded again, is matched to it, never added a second time (%s)" % r6["open"])
+    ok(r6["ev"]["n"] == 1 and not any(r6["ev"]["rep"]), "a line read with another amount and a new line of its date and balance, nothing showing they are the same: the new line added unmarked, as the base added it (%s)" % r6["ev"])
+    ok(r6["plus"]["unmarked"] == 1, "a '+' statement the base read, uploaded again and read as an overdraft: its misread deposit is held aside or marked, never added unmarked a second time (%s)" % r6["plus"])
     br.close()
 errors = [e for e in errors if "ResizeObserver" not in e]
 ok(not errors, "no page errors (%s)" % errors[:3])

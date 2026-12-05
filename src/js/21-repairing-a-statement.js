@@ -42,6 +42,8 @@ async function readStatement(file, progress, force, opts){
   const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null; return best.p; };
   const note = (method, p, err) => diag.tried.push({method, rows: p && p.rows ? p.rows.length : 0, score: scoreParse(p), error: err ? bankErr(err) : ""});
   let best = null, held = null;
+  // what was read, for the earlier reader's reading of the same file (BankBase, src/js/97): pages, sheets, OCR pages
+  const src = {ocr: []};
   // (no reading a third of whose lines or fewer are held: the one with fewest held, its lines held, when more than half of
   // them follow the balance, never refused whole: review 5, a statement the base read was refused)
   // (an opening the base could not read, printed without paise or as a B/F row, that would make the file unreadable: left
@@ -60,6 +62,7 @@ async function readStatement(file, progress, force, opts){
   if (isSheet){
     let grids = [];
     try { grids = await gridsFromSheet(file); } catch (e){ note("Excel/CSV", null, e); }
+    src.grids = grids;
     try { consider("Excel/CSV with headings", await parseSheetStatement(file)); } catch (e){ note("Excel/CSV with headings", null, e); }
     // headings not known by name: FinCom's AI reads the columns, once for this client and layout (app/src/lib/aiColumns.js)
     if (!best && grids.length) try { consider("Excel/CSV, columns read once by FinCom's AI", await registersLoad().then(() => AiCols.bank(grids))); } catch (e){ note("Excel/CSV, columns by AI", null, e); if (e && e.head) diag.head = e.head; }
@@ -71,7 +74,7 @@ async function readStatement(file, progress, force, opts){
       try { consider("PDF with headings", await parsePdfStatement(file)); }
       catch (e){ note("PDF with headings", null, e); if (e && (e.code === "pdf_password" || e.code === "pdf_broken")) { diag.fatal = e.code; throw Object.assign({diag}, e); } }
       try {
-        pages = await pdfTextPages(file);
+        pages = await pdfTextPages(file); src.pages = pages;
         diag.pages = pages.length; diag.textChars = pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0);
         diag.sample = pages[0] ? pages[0].items.slice(0, 40).map(it => it.s) : [];
         if (diag.textChars >= 50) consider("PDF without headings", parseByLines(pages));
@@ -80,7 +83,7 @@ async function readStatement(file, progress, force, opts){
     if (!best || best.score < 3){                 // no text, or text whose layout the readers could not follow
       try {
         const ocrPages = await parseScannedStatement(file, progress);
-        diag.ocrWords = ocrPages.reduce((a, p) => a + p.items.length, 0);
+        diag.ocrWords = ocrPages.reduce((a, p) => a + p.items.length, 0); src.ocr.push(ocrPages);
         diag.sample = diag.sample && diag.sample.length ? diag.sample : (ocrPages[0] ? ocrPages[0].items.slice(0, 40).map(it => it.s) : []);
         try { consider("OCR with headings", parseByHeadings(ocrPages)); } catch (e){ note("OCR with headings", null, e); }
         try { consider("OCR without headings", parseByLines(ocrPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("OCR without headings", null, e); }
@@ -89,7 +92,7 @@ async function readStatement(file, progress, force, opts){
     if (force === "google" || ((!best || best.score < 3) && googleAvailable())){
       try {
         const gPages = await parseScannedStatement(file, progress, "google");
-        diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0);
+        diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0); src.ocr.push(gPages);
         try { consider("Google OCR with headings", parseByHeadings(gPages)); } catch (e){ note("Google OCR with headings", null, e); }
         try { consider("Google OCR without headings", parseByLines(gPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("Google OCR without headings", null, e); }
       } catch (e){ note("Google OCR", null, e); }
@@ -99,6 +102,14 @@ async function readStatement(file, progress, force, opts){
   // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
   if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
   if (!best) best = held;
+  // a statement the earlier reader read: today's reading is kept only when it proves better (every line that reader did
+  // not hold, read the same, or on the side the file states); else the statement is read as that reader read it, with its
+  // own balance check (meta.baseRead: checkBalances). Not a reading of Claude's or of FinCom's AI: those are their own
+  if (!(best && /Claude|AI/.test(best.method)) && (src.pages || src.grids || src.ocr.length)){
+    const q = await BankBase.read(src, file);
+    const why = q && q.rows.length ? (best ? BankBase.keeps(best.p, q) : "unread") : "";
+    if (why){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); best = {p: q, score: BankBase.scoreParse(q), method: q.how}; diag.baseWhy = why; }
+  }
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }

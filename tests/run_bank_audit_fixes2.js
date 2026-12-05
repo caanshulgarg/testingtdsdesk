@@ -125,7 +125,8 @@ async function main(){
     ok(sheet.every(r => r.dirSure), "a sheet's own Withdrawal/Deposit columns still state it");
     const dc = x.rowsFromCells([{cells: {date: "01/05/2026", narr: "X", amount: "200.00", drcr: "DR", balance: "800.00"}}], {date: "date", narr: "narr", amount: "amount", drcr: "drcr", balance: "balance"}, (r, k) => r.cells[k] || "", null, {guess: true});
     ok(dc[0].dirSure && dc[0].debit === 200, "a printed Dr still states it, positional or not");
-    ok(JS.split("r => r.text, {guess: true").length - 1 === 2, "both positional readers (PDF text, OCR) say their columns are a guess");
+    // (the earlier reader kept to check today's against, BankBase in src/js/97, has its own two: not counted; review 6)
+    ok(JS.replace(/\nconst BankBase = \(\(\) => \{[\s\S]*?\n\}\)\(\);/, "").split("r => r.text, {guess: true").length - 1 === 2, "both positional readers (PDF text, OCR) say their columns are a guess");
     ok(x.MONEY_TOKEN && x.MONEY_TOKEN.test("500.00-") && x.MONEY_TOKEN.test("1,250.75-") && !x.MONEY_TOKEN.test("500-"), "“500.00-” is money in PDF text and OCR");
   }
 

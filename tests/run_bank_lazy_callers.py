@@ -41,7 +41,7 @@ SETUP = r"""async (held) => {
 STATE = "() => { const st = (typeof curStmt === 'function') && curStmt(); return {cur: (typeof B === 'function' && B()) ? B().cur : null, tab: S.tab, st: st ? {totDr: st.totDr, totCr: st.totCr, summaryOk: st.summaryOk} : null}; }"
 # the bank lines' checks taken away, a Bank page opened, the checks put back 0.4 s later (the app's first file arriving late)
 LATE = r"""async (cid) => {
-  const names = ["bankClaims", "stmtRefigure", "checkBalances", "bankLinks", "bankHidKey", "bankHidden", "stmtMissing", "stmtMissingWords", "bankAccIs", "bankLineProblem", "stmtTotals"];
+  const names = ["bankClaims", "stmtRefigure", "checkBalances", "bankLinks", "bankHidKey", "bankHidden", "stmtMissing", "stmtMissingWords", "bankAccIs", "bankLineProblem"];
   const kept = {}; names.forEach(n => { kept[n] = globalThis[n]; delete globalThis[n]; });
   S.bank = null; S.coId = cid; S.view = "company"; S.tab = "bank";
   const p = loadBank(cid).catch(e => { window.__lateErr = String(e && e.message || e); });

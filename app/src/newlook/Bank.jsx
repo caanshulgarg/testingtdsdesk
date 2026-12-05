@@ -51,14 +51,16 @@ export function stmtRows(b, co) {
       // (join says nothing when the two meet with no difference: the one before is then picked as join picks it)
       const prev = j ? j.prev : prevOf(all, st);
       const chain = j && j.diff ? false : prev && known(prev.closing) && known(st.opening) && Math.abs(Number(prev.closing) - Number(st.opening)) < 0.01 ? true : null;
-      const why = st.badRows ? st.badRows + (st.badRows === 1 ? " line does" : " lines do") + " not agree with the running balance" : chain === false ? "Opens at " + money(st.opening) + "; the statement before closed at " + money(prev.closing) : st.cut ? "Some pages were not read" : "";
+      // (review 6) lines held only to ask their side said as the banner says them, apart from those that do not agree
+      const ask = Math.min(st.askRows || 0, st.badRows || 0), off = (st.badRows || 0) - ask;
+      const why = st.badRows ? [off ? off + (off === 1 ? " line does" : " lines do") + " not agree with the running balance" : "", ask ? (ask === 1 ? "1 line" : ask + " lines") + ": the statement does not show whether money was paid out or received" : ""].filter(Boolean).join("; ") : chain === false ? "Opens at " + money(st.opening) + "; the statement before closed at " + money(prev.closing) : st.cut ? "Some pages were not read" : "";
       const word = why ? "Problem" : !c ? "New" : review ? "To review" : ready ? "Ready" : done >= n && n ? "Done" : "To review";
       // (next-bank-amount-checked) lines a person let through, and totals that do not agree: said under the word.
       // (next-dash-words-tests) pages not read when why says something else, and a filtered sheet holding only some of the
       // bank's lines (FixBanner's words), too
       // (04-Dec-2026) the opening and closing only with lines held; nothing more once a person closed the banner (bankHidden)
       const also = bankHidden(st) ? "" : [st.cut && !/pages were not read/.test(why) ? "some pages were not read" : "", st.okRows ? st.okRows + (st.okRows === 1 ? " entry was" : " entries were") + " checked by a person" : "",
-        st.badRows && st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", stmtMissing(st) ? "a " + stmtMissing(st).kind + " page may be missing" : "",
+        off && st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", stmtMissing(st) ? "a " + stmtMissing(st).kind + " page may be missing" : "",
         st.tallyDiff ? st.tallyDiff + (st.tallyDiff === 1 ? " line is" : " lines are") + " in Tally with a different amount" : "", st.gapRows ? "the file holds only some of the bank’s lines" : ""].filter(Boolean).join("; ");
       out.push({ id: st.id, st, acct: acctName(co, st), from: d10(st.from), to: d10(st.to), file: st.fileName || "", up: d10(st.uploadedAt), n, done, word, why: [why, also].filter(Boolean).join("; "), chain, open: b.cur === st.id });
     });

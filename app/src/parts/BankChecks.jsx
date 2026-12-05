@@ -197,7 +197,8 @@ export function FixBanner() {
   // (review 5) lines held only because the statement does not show their side (sideAsk): said once, in those words; reading
   // a page again cannot answer them (breakRows leaves them out). A statement whose every line reads two ways (a balance
   // printed without a sign that crosses zero: ambAsk) is answered once for all; else each line answers Paid out or Received
-  const ask = b.rows.filter((r) => r.balOk === false && r.sideAsk && r.unsure && r.state !== "ignored"), amb = ask.filter((r) => r.ambAsk).length > 1;
+  // (review 6: once answered and the balances alone cannot tell the rest, the first line is asked: st.ambStart)
+  const ask = b.rows.filter((r) => r.balOk === false && r.sideAsk && r.unsure && r.state !== "ignored"), amb = !st.ambStart && ask.filter((r) => r.ambAsk).length > 1;
   const askW = ask.length ? (ask.length === 1 ? "1 line" : ask.length + " lines") + ": the statement does not show whether money was paid out or received." : "";
   const answer = (over) => (typeof bankOv === "function" ? bankOv() : Promise.resolve()).then(() => bankAmbAnswer(over));
   const askRow = amb ? <><span className="note" data-bank-amb-q="">Was the account overdrawn at the start of this statement?</span>

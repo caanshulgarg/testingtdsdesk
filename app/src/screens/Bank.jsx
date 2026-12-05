@@ -567,9 +567,9 @@ export function BankPage() {
   // the account's Tally ledger, once confirmed, is a few words in the header line (24-Oct-2026: a line of its own)
   const accFull = acc.id ? acc : Object.assign({ id: st.acctId, bank: st.bank }, acc), accSure = !!accLedger && !accChoice.gone && accChoice.state === "confirmed";
   const repaired = b.rows.filter((r) => r.repaired).length, book = b.books[st.acctId];
-  // (04-Dec-2026) the statement's Withdrawals and Deposits, added up from its lines as they are now (stmtTotals,
+  // (04-Dec-2026) the statement's Withdrawals and Deposits, added up from its lines as they are now (stmtRefigure on a copy,
   // src/js/22-bank-guards.js), never a total kept from before a repair; the table's foot adds up the lines shown
-  const tot = stmtTotals(st, b.rows), sum = (k) => money(k === "debit" ? tot.totDr : tot.totCr);
+  const tot = Object.assign({}, st); stmtRefigure(tot, b.rows || []); const sum = (k) => money((k === "debit" ? tot.totDr : tot.totCr) || 0);
   // the lines the table lists: the tab, search, column filters and dates (bankVisibleRows, src/js/22), then the quick
   // chips and "suggestions only" (parts/bank/smart.js); the filter bar counts and adds them up (it replaces the ChipBar)
   const view = apView("bank") === "auto" ? b.rows.filter((r) => isAuto(r) && !bankOld(r)) : apRows("bank", bankVisibleRows()), shown = smartRows(b, view);

@@ -19,12 +19,14 @@
 // deposit confirmed: any change (read again, turned round, repaired) and the line is held again
 function bankAmtOkValid(r){ const a = r && r.amtOk; return !!a && a.date === r.date && num(a.debit) === num(r.debit) && num(a.credit) === num(r.credit); }
 function checkBalances(rows, meta){
+  // a statement read as the reader before next-fix-bank-plus read it (readStatement, BankBase): checked as it checked it
+  if (meta.baseRead) return BankBase.checkBalances(rows, meta);
   // newest-first statements: known by the running balance (the lines follow it read upwards, not downwards), the dates
   // only when the balance says nothing (a line dated back, a statement of one day: review of 04-Dec-2026)
   if (rows.length > 1){
     let fwd = 0, rev = 0;
-    const ok = (a, b, r) => { const m = r.debit || r.credit; return m && Math.abs(Math.abs(r2(b.balance - a.balance)) - m) <= 0.011; }, hb = r => r.balance !== null && r.balance !== undefined;
-    for (let i = 1; i < rows.length; i++){ const a = rows[i - 1], b = rows[i]; if (!hb(a) || !hb(b)) continue; if (ok(a, b, b)) fwd++; if (ok(a, b, a)) rev++; }
+    const ok = (a, b, r) => { const m = r.debit || r.credit; return m && Math.abs(Math.abs(r2(b.balance - a.balance)) - m) <= 0.011; };
+    for (let i = 1; i < rows.length; i++){ const a = rows[i - 1], b = rows[i]; if (a.balance == null || b.balance == null) continue; if (ok(a, b, b)) fwd++; if (ok(a, b, a)) rev++; }
     if (rev > fwd || (rev === fwd && rows[0].date > rows[rows.length - 1].date)) rows.reverse();
   }
   let bad = 0, fixed = 0, known = 0, od = null, gaps = 0;
@@ -152,8 +154,6 @@ function stmtRefigure(st, rows){
   st.summaryOk = has(st.opening) && has(st.closing) ? Math.abs(r2(num(st.opening) - st.totDr + st.totCr) - num(st.closing)) <= 0.011 : null;
   return JSON.stringify([st.opening, st.closing, st.totDr, st.totCr, st.summaryOk, st.printedOpening, st.printedClosing]) !== was;
 }
-// the live Withdrawals and Deposits of a statement (the header's figures): from its lines as they are now, never a stored total
-function stmtTotals(st, rows){ const x = Object.assign({}, st); stmtRefigure(x, rows || []); return {totDr: x.totDr || 0, totCr: x.totCr || 0}; }
 // The Bank banner closed by a person ("OK, hide"): for the statement as it was then. A new problem (other words, another
 // count of held lines) shows it again. Hiding never releases a held line.
 // (the kind of each problem with its count: held, checked by a person, totals, a page missing, gaps, pages not read,
@@ -245,6 +245,6 @@ function bankLineProblem(r){
    out of the app's first file; review 3) */
 // every name above on globalThis, for legacy.js in the React app (its own declaration: a test reading one name by
 // name, tests/harness.js, does not take this line with it)
-function bankGuardsOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {checkBalances, stmtRefigure, stmtTotals, bankHidKey, bankHidden, stmtMissing, bankAmtOkValid, bankLinks, bankClaims, bankUnlink, bankSalesOf, bankSalesAlloc, bankAccIs, bankLineProblem, markSalesReceived}); }
+function bankGuardsOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {checkBalances, stmtRefigure, bankHidKey, bankHidden, stmtMissing, bankAmtOkValid, bankLinks, bankClaims, bankUnlink, bankSalesOf, bankSalesAlloc, bankAccIs, bankLineProblem, markSalesReceived}); }
 bankGuardsOn();
 /* @react-lazy: end */

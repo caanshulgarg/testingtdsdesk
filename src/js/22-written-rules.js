@@ -489,7 +489,8 @@ function bankNewRows(list, acc, keys, stmts, sid, name){
   });
   return {rows, dupRows, nk, top: Object.keys(by).sort((x, y) => by[y] - by[x])[0]};
 }
-async function bankOv(){ return window.BankOverlap || (await loadBankOverlap()).BankOverlap; }
+// (a part that did not load, the connection dropped: said in plain words, never the file's address; review 6)
+async function bankOv(){ try { return window.BankOverlap || (await loadBankOverlap()).BankOverlap; } catch (e){ throw {code: "bank_load", message: bankErr({code: "bank_load"})}; } }
 async function bankTake(...a){ return (await bankOv()).take(...a); }
 // fileStatementFor: src/js/96-bank-overlap.js (loaded with BankOverlap: bankOv)
 function bankErr(err){
@@ -498,7 +499,7 @@ function bankErr(err){
   const cw = typeof bankClaudeWords === "function" ? bankClaudeWords(err || {}, (err && err.diag) || {}) : "";
   if (cw) return cw;
   return ({
-    xlsx_missing: "the Excel reader did not load. Reload the app.",
+    xlsx_missing: "the Excel reader did not load. Reload the app.", bank_load: "a part of FinCom did not load (the connection may have dropped). Reload the page and try again.",
     bank_no_header: "could not find the column headings (Date, Narration, Withdrawal/Deposit, Balance). Download the statement from net banking as Excel or CSV.",
     bank_no_rows: "no transactions found in this file.",
     bank_scanned: "this is a scanned PDF and the OCR could not read its table.",

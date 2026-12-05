@@ -1,0 +1,81 @@
+// node tests/run_bank_base_guard.js — the owner's rule for the bank reader (review of 05-Dec-2026): a statement the reader
+// before next-fix-bank-plus (origin/staging-next 94e7e49ca) read right is read the same way now. A line it read and did not
+// hold is never left out, turned round or held by this build; a line it held is never read wrong in silence. Where this
+// build's reading cannot prove better (BankBase.keeps, src/js/97-bank-base-reader.js), the statement is read entirely as the
+// base read it. MADE-UP statements only (tests/fixtures/bank_base_guard.json, drawn as a text PDF; their truth is the
+// generator's, never either reader's): the cases the reviewers found, each read through the app's own entry
+// (readStatement) by THIS build and by the BASE, every line compared with the truth.
+//   A, A2: Debit/Credit headings, a balance once a day, an unsigned balance crossing zero (two lines the base read were left out)
+//   B, B2: a page with minus withdrawals, an unsigned balance crossing zero (a plain deposit turned round in silence)
+//   C, C2: a first line the base read right, held needlessly
+// The base: BASE_HTML=<a built site-test/index.html of the base>, else assembled from git (BASE_REV, default 94e7e49ca).
+const fs = require("fs"), vm = require("vm"), path = require("path"), cp = require("child_process");
+const ROOT = path.join(__dirname, "..");
+const NEW_HTML = process.env.TDSDESK_HTML || path.join(ROOT, "site-test", "index.html"), BASE_REV = process.env.BASE_REV || "94e7e49ca";
+const NAMES = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "MONTHS", "toDateObj", "fmtDate", "INR", "toIsoDate", "cellText", "bankAmount", "bankDate",
+  "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "rowsFromCells", "MONEY_TOKEN", "DATE_TOKEN", "splitPiece", "joinWrappedDateItems", "mergeWrapped", "TIME_TOKEN", "fixOcrNumber",
+  "parseByLines", "checkBalances", "readStatement", "parsePdfStatement", "pdfTextPages", "isPdf", "isImage", "headerBand", "BANK_HDR", "classifyHeader", "assignColumn", "overlapOf", "NUMERIC_COLS",
+  "joinCell", "joinDateYear", "joinWrappedDates", "scoreParse", "turnedOf", "readsBetter", "bankAmtOkValid", "BankBase", "joinOcrWords", "sheetAsPages"];
+function baseJs(){
+  if (process.env.BASE_HTML){ const s = fs.readFileSync(process.env.BASE_HTML, "utf8"), i0 = s.indexOf('<script id="app-main">') + 22; return s.slice(i0, s.indexOf("</script>", i0)); }
+  const show = f => cp.execFileSync("git", ["show", BASE_REV + ":" + f], {cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20});
+  const order = JSON.parse(show("src/js/ORDER.json"));
+  // the shared files build.py puts first (SHARED_JS), without their export line, then src/js in ORDER.json's order
+  const sharedList = JSON.parse("[" + (/SHARED_JS = \[([^\]]*)\]/.exec(show("build.py").replace(/NAMES_JS/g, '"server/_shared/names.js"')) || [0, '"server/_shared/names.js"'])[1] + "]");
+  const shared = sharedList.map(f => show(f).replace(/^export \{[^}]*\};\s*$/m, ""));
+  return "\n" + shared.concat(order.map(f => show("src/js/" + f))).join("\n");
+}
+function load(JS){
+  const decl = []; { const re = /\n(?:async function|function|const|let|var|class) ([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(JS))) decl.push({name: m[1], at: m.index}); }
+  const box = {pdf: null};
+  const ctx = {console, Intl, Math, JSON, Date, Set, Map, WeakMap, Array, Object, String, Number, RegExp, Promise, Error, isFinite, parseFloat, setTimeout, clearTimeout, Float64Array, Uint8Array, ArrayBuffer,
+    window: {addEventListener(){}, pdfjsLib: {}}, globalThis: null, toast(){}, render(){}, ensurePdfJs: async () => {}, googleAvailable: () => false, claudeReady: () => false, bankErr: e => String(e && e.code || e),
+    parseScannedStatement: async () => { throw {code: "ocr_off"}; },
+    openPdfDoc: async () => ({numPages: box.pdf.length, getPage: async n => ({getTextContent: async () => ({items: box.pdf[n - 1].items.map(it => ({str: it.s, transform: [it.h || 8, 0, 0, it.h || 8, it.x, it.y], width: it.w}))})})})};
+  ctx.globalThis = ctx; vm.createContext(ctx);
+  const missing = [], parts = NAMES.map(n => { const k = decl.findIndex(d => d.name === n); if (k < 0){ missing.push(n); return ""; } return JS.slice(decl[k].at, k + 1 < decl.length ? decl[k + 1].at : JS.length); });
+  vm.runInContext(parts.join("\n") + "\n;globalThis.__x = {" + NAMES.filter(n => !missing.includes(n)).join(",") + "};", ctx);
+  const X = ctx.__x;
+  return async pages => {
+    box.pdf = JSON.parse(JSON.stringify(pages));
+    try {
+      const p = await X.readStatement({name: "demo.pdf", size: 1000, type: "application/pdf", arrayBuffer: async () => new ArrayBuffer(8)});
+      const rows = p.rows.map(r => Object.assign({}, r)); X.checkBalances(rows, Object.assign({}, p.meta));
+      return {rows};
+    } catch (e){ return {error: String(e && (e.code || e.message) || e)}; }
+  };
+}
+let readNew, readBase, baseNote = "";
+try { const s = fs.readFileSync(NEW_HTML, "utf8"), i0 = s.indexOf('<script id="app-main">') + 22; readNew = load(s.slice(i0, s.indexOf("</script>", i0))); }
+catch (e){ console.log("  FAIL this build could not be loaded (" + NEW_HTML + "): " + e.message); process.exit(1); }
+try { readBase = load(baseJs()); } catch (e){ baseNote = String(e.message || e).split("\n")[0]; }
+
+
+const CASES = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "bank_base_guard.json"), "utf8"));
+const held = r => r.balOk === false || !!r.repaired || !!r.gap;
+// each truth line: right, wrong (the other side, not held), held, or missing (matched by date and amount, in order)
+function status(T, res){
+  if (res.error) return T.map(() => "refused");
+  const Rw = res.rows, n = T.length, m = Rw.length, eq = (t, r) => t.date === r.date && Math.abs(t.a - ((+r.debit || 0) + (+r.credit || 0))) < 0.005;
+  const dp = Array.from({length: n + 1}, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = eq(T[i], Rw[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const st = T.map(() => "missing"); let i = 0, j = 0;
+  while (i < n && j < m){
+    if (eq(T[i], Rw[j]) && dp[i][j] === dp[i + 1][j + 1] + 1){ const r = Rw[j]; st[i] = held(r) ? "held" : (T[i].cr ? r.credit > 0 && !(r.debit > 0) : r.debit > 0 && !(r.credit > 0)) ? "right" : "wrong"; i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
+  }
+  return st;
+}
+let fails = 0;
+const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
+(async () => {
+  if (!readBase){ console.log("  FAIL the base could not be loaded: " + baseNote); process.exit(1); }
+  for (const c of CASES){
+    const b = status(c.truth, await readBase(c.pages)), w = status(c.truth, await readNew(c.pages));
+    const lost = b.map((x, i) => x === "right" && w[i] !== "right" ? i + ": " + x + " -> " + w[i] : null).filter(Boolean);
+    const silent = b.map((x, i) => x === "held" && /wrong|missing|refused/.test(w[i]) ? i + ": " + x + " -> " + w[i] : null).filter(Boolean);
+    ok(!lost.length, c.id + " " + c.name + ": every line the base read right is read right, none left out or held (" + (lost.join("; ") || b.filter(x => x === "right").length + " of " + b.length + " right") + ")");
+    ok(!silent.length, c.id + " every line the base held is held or read right, never read wrong in silence (" + (silent.join("; ") || "none") + ")");
+  }
+  console.log(fails ? "\n" + fails + " FAILED" : "\nall passed"); process.exit(fails ? 1 : 0);
+})();

@@ -8,8 +8,10 @@
 // printed oldest or newest first; headings or not; a statement starting mid-day; one line to 30 lines over pages.
 // The rules:
 //   1. a line the base read right (not held) is never read wrong, left out or refused by this build;
-//   2. no side read wrong in silence: every line right, or held for a person;
-//   3. a file the base could read, this build reads.
+//   2. no side read wrong in silence: every line right, or held for a person, or (review 6) read exactly as the base read
+//      it: where this build's reading cannot prove better, the statement is read as the base read it (BankBase, src/js/97);
+//   3. a file the base could read, this build reads;
+//   4. (review 6) no line the base read right is held now.
 // One kind of statement cannot be read by either: an overdraft whose balances are printed without any sign and that is
 // below zero from its first figure, with nothing on the page to say so (no Dr/Cr, no sign, no headings over the amounts,
 // no "+"): it reads exactly as the same figures in credit, every side the other way round. Those are counted apart and
@@ -22,7 +24,7 @@ const NEW_HTML = process.env.TDSDESK_HTML || path.join(ROOT, "site-test", "index
 const NAMES = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "MONTHS", "toDateObj", "fmtDate", "INR", "toIsoDate", "cellText", "bankAmount", "bankDate",
   "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "rowsFromCells", "MONEY_TOKEN", "DATE_TOKEN", "splitPiece", "joinWrappedDateItems", "mergeWrapped", "TIME_TOKEN", "fixOcrNumber",
   "parseByLines", "checkBalances", "readStatement", "parsePdfStatement", "pdfTextPages", "isPdf", "isImage", "headerBand", "BANK_HDR", "classifyHeader", "assignColumn", "overlapOf", "NUMERIC_COLS",
-  "joinCell", "joinDateYear", "joinWrappedDates", "scoreParse", "turnedOf", "readsBetter", "bankAmtOkValid"];
+  "joinCell", "joinDateYear", "joinWrappedDates", "scoreParse", "turnedOf", "readsBetter", "bankAmtOkValid", "BankBase", "joinOcrWords", "sheetAsPages"];
 function baseJs(){
   if (process.env.BASE_HTML){ const s = fs.readFileSync(process.env.BASE_HTML, "utf8"), i0 = s.indexOf('<script id="app-main">') + 22; return s.slice(i0, s.indexOf("</script>", i0)); }
   const show = f => cp.execFileSync("git", ["show", BASE_REV + ":" + f], {cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20});
@@ -137,7 +139,7 @@ function status(T, res){
 (async () => {
   console.log("made-up statements read by this build and by the base " + (process.env.BASE_HTML ? "(" + process.env.BASE_HTML + ")" : "(" + BASE_REV + ", from git)") + ", through readStatement");
   if (!readBase) console.log("  (the base could not be put together: " + baseNote + "; rules 1 and 3 not checked)");
-  const N = +(process.env.N || 240), fams = {}, r1 = [], r2_ = [], r3 = [], apartR1 = []; let apart = 0, lines = 0, tally = {}, btally = {};
+  const N = +(process.env.N || 240), fams = {}, r1 = [], r2_ = [], r3 = [], r4 = [], apartR1 = []; let apart = 0, lines = 0, tally = {}, btally = {};
   for (let seed = 1; seed <= N; seed++){
     const s = make(seed), o = s.o, T = s.lines;
     // (a "+" page with no deposit, a minus page with no withdrawal, prints no sign at all)
@@ -151,8 +153,9 @@ function status(T, res){
     if (process.env.SHOW && +process.env.SHOW === seed){ console.log(JSON.stringify(o), "open", s.open, "\n T", T.map(t => (t.dr ? "W" + t.dr : "D" + t.cr) + "/" + t.bal).join(" "), "\n N", nw.error || nw.rows.map(r => (r.debit ? "W" + r.debit : "D" + r.credit) + "/" + r.balance + (held(r) ? "H" : "")).join(" "), "\n B", !bs ? "-" : bs.error || bs.rows.map(r => (r.debit ? "W" + r.debit : "D" + r.credit) + "/" + r.balance + (held(r) ? "H" : "")).join(" ")); }
     if (undecidable){ apart++; if (sb && sb.filter(x => x === "right").length > 1 && sb.some((x, i) => x === "right" && /wrong|missing|refused/.test(sn[i]))) apartR1.push(seed + " " + fam); continue; }
     if (sb){ const bad = sb.map((x, i) => x === "right" && /wrong|missing|refused/.test(sn[i]) ? i : -1).filter(i => i >= 0); if (bad.length) r1.push(seed + " " + fam + ": line " + bad[0] + " base right, now " + sn[bad[0]]); }
-    const silent = sn.map((x, i) => x === "wrong" || x === "missing" ? i : -1).filter(i => i >= 0);
+    const silent = sn.map((x, i) => (x === "wrong" || x === "missing") && !(sb && sb[i] === x) ? i : -1).filter(i => i >= 0);
     if (silent.length) r2_.push(seed + " " + fam + ": line " + silent[0] + " " + sn[silent[0]]);
+    if (sb){ const h = sb.map((x, i) => x === "right" && sn[i] === "held" ? i : -1).filter(i => i >= 0); if (h.length) r4.push(seed + " " + fam + ": line " + h[0]); }
     if (bs && !bs.error && nw.error) r3.push(seed + " " + fam + ": " + nw.error);
   }
   let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
@@ -160,9 +163,10 @@ function status(T, res){
   if (readBase){
     ok(!r1.length, "1. no line the base read right is now wrong, left out or refused" + (r1.length ? " — " + r1.length + ": " + r1.slice(0, 3).join("; ") : ""));
     ok(!r3.length, "3. every file the base could read is read" + (r3.length ? " — " + r3.length + ": " + r3.slice(0, 3).join("; ") : ""));
+    ok(!r4.length, "4. no line the base read right is held now" + (r4.length ? " — " + r4.length + ": " + r4.slice(0, 3).join("; ") : ""));
     ok(!apartR1.length, "   (counted apart: none where the base read more than its first line right and a line is now wrong" + (apartR1.length ? " — " + apartR1.join("; ") : "") + ")");
   }
-  ok(!r2_.length, "2. no side read wrong in silence: every line right, or held" + (r2_.length ? " — " + r2_.length + ": " + r2_.slice(0, 3).join("; ") : ""));
+  ok(!r2_.length, "2. no side read wrong in silence: every line right, or held, or as the base read it" + (r2_.length ? " — " + r2_.length + ": " + r2_.slice(0, 3).join("; ") : ""));
   console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.log("  FAIL stopped: " + (e && (e.stack || e.code) || JSON.stringify(e))); process.exit(1); });

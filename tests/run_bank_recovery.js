@@ -20,8 +20,8 @@ const NAMES = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "n
   "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "rowsFromCells", "MONEY_TOKEN", "DATE_TOKEN", "splitPiece", "joinWrappedDateItems", "mergeWrapped", "TIME_TOKEN", "fixOcrNumber",
   "parseByLines", "checkBalances", "readStatement", "parsePdfStatement", "pdfTextPages", "isPdf", "isImage", "headerBand", "BANK_HDR", "classifyHeader", "assignColumn", "overlapOf", "NUMERIC_COLS",
   "joinCell", "joinDateYear", "joinWrappedDates", "scoreParse", "turnedOf", "readsBetter", "parseByHeadings", "joinOcrWords",
-  "BankOverlap", "fixBreaks", "breakRows", "pagesToFix", "readPagesAgain", "bankReconcile", "bankFixApply", "tallyLeft", "stmtStill", "bankInTally", "bankUnlink", "countStates", "bankAmtOkValid", "stmtMissing",
-  "stmtRefigure", "stmtTotals", "IFSC_RE", "decodeNarr", "NARR_STRIP", "bankNewRows", "bankAside", "bankRepOpen", "entries", "bankHidKey", "bankHidden"];
+  "BankOverlap", "bankSideAnswer", "bankAmbAnswer", "ambRows", "ambResolve", "has0", "bankSideSet", "bankSideDone", "fixBreaks", "breakRows", "pagesToFix", "readPagesAgain", "bankReconcile", "bankFixApply", "tallyLeft", "stmtStill", "bankInTally", "bankUnlink", "countStates", "bankAmtOkValid", "stmtMissing",
+  "stmtRefigure", "IFSC_RE", "decodeNarr", "NARR_STRIP", "bankNewRows", "bankAside", "bankRepOpen", "entries", "bankHidKey", "bankHidden", "BankBase", "sheetAsPages", "doubtWords", "askOf"];
 function load(env){
   const box = {pdf: null}, toasts = [];
   const ctx = Object.assign({console, Intl, Math, JSON, Date, Set, Map, WeakMap, Array, Object, String, Number, RegExp, Promise, Error, isFinite, parseFloat, setTimeout, clearTimeout, Float64Array, Uint8Array, ArrayBuffer,
@@ -68,6 +68,17 @@ async function readAgain(rows, pages, all, st0){
   await A.X.fixBreaks(undefined, all);
   return {rows: b.rows, said: A.toasts.join(" // "), st, A};
 }
+// (review 6) the reviewer's family of statements read only two ways: one plain Amount column, the balance without a sign
+function ambGen(seed){ let z = seed * 7919 + 13; const R = () => { z = (z * 1103515245 + 12345) % 2147483648; return z / 2147483648; };
+  let bal = -r2(1000 + Math.floor(R() * 5000000) / 100); const T = [], n = 4 + Math.floor(R() * 14), cross = R() < 0.6;
+  for (let i = 0; i < n; i++){ let s = (R() < (cross ? 0.55 : 0.4) ? 1 : -1) * r2(100 + Math.floor(R() * 3000000) / 100); if (bal + s === 0) s += 1; bal = r2(bal + s); T.push({date: "2026-09-" + String(1 + Math.floor(i * 27 / n)).padStart(2, "0"), s, narr: ["NEFT DEMO", "UPI DEMO", "IMPS DEMO", "CHG DEMO"][i % 4] + " " + (300 + i), bal}); }
+  return {T, nw: R() < 0.5}; }
+const indian = inr;
+function ambPages(T, nw){ const L = nw ? T.slice().reverse() : T, items = []; let y = 800;
+  ["DEMO BANK", "Account No : 000000005678"].forEach(m => { items.push(it(m, 30, y)); y -= 12; });
+  [["Date", 30], ["Transaction Details", 95]].forEach(([h, x]) => items.push(it(h, x, y))); items.push(it("Amount", 470, y, 1)); items.push(it("Balance", 568, y, 1)); y -= 14;
+  L.forEach(t => { const [yy, mm, dd] = t.date.split("-"); items.push(it(dd + "/" + mm + "/" + yy, 30, y)); items.push(it(t.narr, 95, y)); items.push(it(indian(t.s), 470, y, 1)); items.push(it(indian(t.bal), 568, y, 1)); y -= 12; });
+  return [{items, page: 1}]; }
 const sideOk = (r, t) => r && r.date === t.date && Math.abs((r.credit - r.debit) - t.s) < 0.005;
 
 (async () => {
@@ -145,7 +156,7 @@ console.log("9. the first line of a statement with no opening printed");
   ok(R.rows[0].credit === 15883.6 && R.rows[0].tallyDiff && R.rows[0].tallyDiff.debit === 15883.6 && /already in Tally/.test(R.said), "in Tally: left as it is, the statement's amount noted on it and said");
   // one amount column without a sign: nothing states the first line's side: left as it is and said
   R = await readAgain(old(T), pagesOf(T, false), true, {opening});
-  ok(R.rows[0].credit === 15883.6 && !/Every line now fits/.test(R.said) && /first line reads differently/.test(R.said), "no sign anywhere: left as it is, said, never 'Every line now fits' (" + R.said.slice(0, 140) + ")");
+  ok(R.rows[0].credit === 15883.6 && !/Every line now fits/.test(R.said) && /could be either way round/.test(R.said), "no sign anywhere: left as it is, said, never 'Every line now fits' (" + R.said.slice(0, 140) + ")");
 }
 console.log("10. review 5: a fresh download of a statement read before, one of its lines then read on the other side");
 {
@@ -214,6 +225,48 @@ console.log("13. review 5: Read this statement again with the first line right: 
   const rows = T.map((t, i) => stored(i === 2 ? Object.assign({}, t, {s: -t.s}) : t, i, i === 0 ? {state: "sent"} : {}));
   const R = await readAgain(JSON.parse(JSON.stringify(rows)), pagesOf(T), true, {opening: r2(T[0].bal + 17320.53)});
   ok(!/Nothing was changed/.test(R.said) && T.every((t, i) => sideOk(R.rows[i], t)), "Read this statement again corrects the third line (" + R.said.slice(0, 110) + ")");
+}
+console.log("14. review 6: the overdrawn-at-the-start answer; lines that could be either way said; a part that did not load");
+{
+  // made-up: one plain Amount column, the balance printed without a sign, no opening, overdrawn at the start, crossing zero
+  // (the reviewer's family): every line asked once ("Was the account overdrawn at the start?"), answered truly. A line is set
+  // only where one way from the start fits every balance; never the wrong side in silence (the first line's guessed side
+  // gave every line the wrong side)
+  for (const seed of [5, 16]){
+    const {T, nw} = ambGen(seed), pages = ambPages(T, nw);
+    let b = null, st = null; const A = load({B: () => b, curStmt: () => st, whoAmI: () => "demo"}); A.set(pages);
+    const p = await A.X.readStatement(FILE), rows = p.rows.map((r, i) => Object.assign({}, r, {id: "s-" + i, state: "attention"})); A.X.checkBalances(rows, Object.assign({}, p.meta));
+    b = {cid: "c1", rows}; st = {id: "s", opening: p.meta.opening, closing: p.meta.closing}; A.X.stmtRefigure(st, rows);
+    const asked = rows.filter(r => r.ambAsk && r.sideAsk && r.unsure).length;
+    A.X.bankAmbAnswer(true);
+    const tOf = r => T.find(t => t.date === r.date && Math.abs(Math.abs(t.bal) - Math.abs(r.balance)) < 0.006 && Math.abs(Math.abs(t.s) - (r.debit || r.credit)) < 0.006);
+    const wrongOf = () => b.rows.filter(r => { const t = tOf(r); return r.balOk !== false && (!t || r2(r.credit - r.debit) !== t.s); }), w1 = wrongOf().length, said1 = A.toasts.slice(-1)[0];
+    // then the first line still asked answered truly, until none is: the rest set from the answers once only one way fits
+    let answers = 0;
+    for (let k = 0; k < asked; k++){
+      const L = rows.length > 1 && rows[0].date > rows[rows.length - 1].date ? b.rows.slice().reverse() : b.rows, f = L.find(r => r.sideAsk && r.unsure); if (!f) break;
+      const t = T.find(x => x.date === f.date && Math.abs(Math.abs(x.s) - (f.debit || f.credit)) < 0.006); A.X.bankSideAnswer(f.id, t.s < 0 ? "dr" : "cr"); answers++;
+    }
+    const w2 = wrongOf().length, still = b.rows.filter(r => r.balOk === false).length;
+    ok(asked > 2 && !w1 && !w2 && still === 0 && answers <= 2, "seed " + seed + ": " + asked + " lines asked whether overdrawn at the start, answered 'Yes', then " + answers + " lines answered: every line set right, none held, none wrong in silence (" + w1 + "/" + w2 + " wrong, " + still + " held; " + said1 + " // " + A.toasts.slice(-1)[0] + ")");
+  }
+  // the same family read by the earlier reader (its sides as guessed, none held), then Read this statement again: the lines
+  // the statement does not show the side of are named, never "nothing new was found" beside them
+  { const {T, nw} = ambGen(1), pages = ambPages(T, nw), L0 = load(); L0.set(pages);
+    const q = await L0.X.BankBase.read({pages: JSON.parse(JSON.stringify(pages))}), rows = q.rows.map(r => Object.assign({}, r)); L0.X.BankBase.checkBalances(rows, Object.assign({}, q.meta));
+    const R = await readAgain(rows.map((r, i) => Object.assign(r, {id: "s1-" + i, fp: "acc|" + i, ledger: "Demo Ledger", userSet: true, state: "ready", vtype: r.debit ? "Payment" : "Receipt"})), pages, true, {opening: q.meta.opening, closing: q.meta.closing});
+    ok(/could be either way round/.test(R.said) && /\d{2}-[A-Z][a-z]{2}-\d{4}/.test(R.said) && !/nothing new was found/.test(R.said), "read again, lines whose side the statement does not show: named with their dates, never 'nothing new was found' (" + R.said.slice(0, 160) + ")"); }
+  // the Bank screen's own file did not load (the connection dropped): said in plain words, never the file's address
+  { const toasts = [], L = load({window: {addEventListener(){}}, loadBankOverlap: async () => { throw new Error("Failed to fetch dynamically imported module: http://localhost:1/assets/bankOverlap-x.js"); }});
+    const names = ["bankOv", "bankErr", "bankGuardsReady"], decl2 = n => { const k = decl.findIndex(d => d.name === n); return JS.slice(decl[k].at, k + 1 < decl.length ? decl[k + 1].at : JS.length); };
+    const c2 = {window: {addEventListener(){}}, toast: m => toasts.push(m), bankClaudeWords: () => "", loadBankOverlap: async () => { throw new Error("Failed to fetch dynamically imported module: http://localhost:1/assets/bankOverlap-x.js"); },
+      Date: Object.assign(function(){}, {now: (() => { let t = 0; return () => (t += 15000); })()}), setTimeout, Promise, Error, String, Object, JSON, Array};
+    c2.globalThis = c2; vm.createContext(c2); vm.runInContext(names.map(decl2).join("\n") + "\n;globalThis.__y = {" + names.join(",") + "};", c2);
+    let e1 = null; try { await c2.__y.bankOv(); } catch (e){ e1 = e; }
+    ok(e1 && e1.code === "bank_load" && /did not load/.test(e1.message) && !/http|\.js|import/.test(e1.message), "the Bank screen's file did not load: said plainly, no address (" + (e1 && e1.message) + ")");
+    // the bank lines' checks never arrived: after the wait, the statement is not opened, and that is said
+    const r = await c2.__y.bankGuardsReady();
+    ok(r === false && toasts.length === 1 && /did not load/.test(toasts[0]), "the bank lines' checks never arrived: not opened, said (" + r + ", " + toasts[0] + ")"); }
 }
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);

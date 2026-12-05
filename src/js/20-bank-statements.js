@@ -83,11 +83,10 @@ function ensureFileInputs(){
 // when the statement came (openStatement, loadBank, the caller), each a whole drawing of every bill
 // the bank lines' checks (src/js/22-bank-guards.js) come with the app's first file, which can arrive after this file on a
 // reload straight into a Bank page: waited for (never openStatement without them: its suggestions and its figures healed
-// on opening need them; review 3), at most 20 s
+// on opening need them; review 3), at most 20 s: then false, and the statement is not opened, said (review 6)
 function bankGuardsReady(){
-  if (typeof bankClaims === "function" && typeof stmtRefigure === "function") return Promise.resolve();
-  const t0 = Date.now();
-  return new Promise(ok => { const go = () => (typeof bankClaims === "function" && typeof stmtRefigure === "function") || Date.now() - t0 > 20000 ? ok() : setTimeout(go, 40); go(); });
+  const on = () => typeof bankClaims === "function" && typeof stmtRefigure === "function", t0 = Date.now();
+  return new Promise(ok => { const go = () => on() ? ok(true) : Date.now() - t0 > 20000 ? (toast("Bank: " + bankErr({code: "bank_load"})), ok(false)) : setTimeout(go, 40); go(); });
 }
 async function loadBank(cid, quiet){
   bankFlush();
@@ -98,7 +97,7 @@ async function loadBank(cid, quiet){
     BankDB.get("stmts:" + cid), BankDB.get("rules:" + cid), BankDB.get("ledgers:" + cid), BankDB.get("newled:" + cid), BankDB.get("keys:" + cid), BankDB.get("wrules:" + cid), BankDB.get("books:" + cid), BankDB.get("hist:" + cid), BankDB.get("sales:" + cid), BankDB.get("posted:" + cid)]);
   if (S.bank && S.bank.cid === cid) S.bank.salesRef = salesRef || [];
   if (!S.bank || S.bank.cid !== cid) return;
-  if (typeof bankClaims !== "function") await bankGuardsReady();
+  if (typeof bankClaims !== "function" && !(await bankGuardsReady())) return;
   if (!S.bank || S.bank.cid !== cid) return;
   if (await bankHeal(cid, stmts, keys)) return loadBank(cid, quiet);
   // the ledger list kept in this browser is only a copy: the client's one list (Ledgers) is what the bank uses, and a
@@ -113,7 +112,7 @@ async function loadBank(cid, quiet){
   else Ledgers.load(cid);
 }
 async function openStatement(sid, quiet){
-  if (typeof bankClaims !== "function") await bankGuardsReady();
+  if (typeof bankClaims !== "function" && !(await bankGuardsReady())) return;
   const b = B(); if (!b) return;
   bankFlush();
   b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
@@ -401,6 +400,8 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     const guessed = cols.amount !== undefined && !dirSure && !signPage && !(nMin && !nPlus) && bankAmount(g("amount")) !== null && !/(cr|dr)\.?\s*$/i.test(cellText(g("amount")));
     out.push(Object.assign({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure},
       guessed ? {sideAsk: true} : {},
+      // (a plain amount on a page that signs the other side: its side the page's rule states, sideSaid; BankBase.keeps)
+      !dirSure && cols.amount !== undefined && signPage && bankAmount(g("amount")) !== null ? {sideSaid: true} : {},
       // (a side its Withdrawal or Deposit column gives, placed by the words' position: colSide, checkBalances)
       !dirSure && cols.debit !== undefined && cols.credit !== undefined && cols.amount === undefined ? {colSide: true} : {}));
     if (opts && opts.mark) opts.mark(out[out.length - 1], raw, cut);
@@ -430,7 +431,10 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     if (o == null){ if (f.sideAsk) f.unsure = true; }
     else if (uns && o >= 0 && !f.dirSure && f.balance != null && !fit(o, f, f.balance) && (fit(-o, f, f.balance) || fit(o, f, -f.balance) || (meta.openBare && fit(o, {debit: f.credit, credit: f.debit}, f.balance)))){ f.sideAsk = true; f.unsure = true; }
     const chain = sg => { let p = o, z = o, n = 0; for (let i = 0; i < R.length; i++){ const r = R[i], v = r.balance == null ? null : sg * r.balance; if (v != null && p != null){ if (!fit(p, r, v)){ if (i || !fit(-p, r, v)) return null; z = -p; } n++; } p = v != null ? v : p != null && r.colSide ? r2(p - r.debit + r.credit) : null; } return {n, z}; };
-    if (uns && !(o < 0) && out.some(r => r.balance != null) && out.every(r => r.balance == null || r.colSide) && !chain(1)){ const m = chain(-1); if (m && m.n >= 2){ out.forEach(r => { if (r.balance != null) r.balance = -r.balance; }); if (o != null) meta.opening = m.z; } }
+    if (uns && !(o < 0) && out.some(r => r.balance != null) && out.every(r => r.balance == null || r.colSide) && !chain(1)){ const m = chain(-1); if (m && m.n >= 2){ out.forEach(r => { if (r.balance != null) r.balance = -r.balance; }); if (o != null) meta.opening = m.z;
+      // (the first line asked because the opening fitted it only as overdrawn: it fits the opening as now read, so it is
+      // not asked; review 6, a needless hold where the base read it right)
+      if (o != null && f.sideAsk && f.unsure && f.balance != null && fit(meta.opening, f, f.balance)){ delete f.sideAsk; delete f.unsure; } } }
   }
   return out;
 }
