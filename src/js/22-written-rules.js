@@ -420,7 +420,10 @@ async function uploadStatements(files, force, opts){
       co.bankAccounts = co.bankAccounts || [];
       // an account whose number matches exactly first, a remembered alias only after it (review 4)
       // (and never an alias when another client's account has this number: that client's card, review 5)
-      let acc = co.bankAccounts.find(a => bankAccIs(a, meta, last4, 1)) || (Object.values(S.companies).some(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4, 1))) ? null : co.bankAccounts.find(a => bankAccIs(a, meta, last4)));
+      // (check round 2 of fix round 3: a match on the last four digits alone, its bank not sure on both sides, comes after
+      // the person's own answer, here and on another client: base's bank-blind match never overrules "It is <account>")
+      const strong = a => { const w = {}; return bankAccIs(a, meta, last4, 1, w) && !w.weak; }, others = Object.values(S.companies).filter(c => c.id !== co.id);
+      let acc = co.bankAccounts.find(strong) || (others.some(c => (c.bankAccounts || []).some(strong)) ? null : co.bankAccounts.find(a => !bankAccIs(a, meta, last4, 1) && bankAccIs(a, meta, last4)) || co.bankAccounts.find(a => bankAccIs(a, meta, last4, 1)));
       // review 19: a statement whose account number could not be read is the same account when it can only be that one
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){
@@ -430,7 +433,10 @@ async function uploadStatements(files, force, opts){
       let newAcc = false;
       if (!acc && last4){
         const owners = Object.values(S.companies).filter(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4, 1)));
-        if (owners.length === 1){
+        // (never another client's by the last four digits while this client has an account of the same last four refused
+        // only on its bank's name: asked here, that account first, bankSayAccount; check round 2 of fix round 3)
+        const nearOwn = co.bankAccounts.some(a => { const w = {}; return a.last4 === last4 && !bankAccIs(a, meta, last4, 1, w) && w.otherBank && !w.otherNumber && !w.otherIfsc; });
+        if (owners.length === 1 && !(nearOwn && !owners[0].bankAccounts.some(strong))){
           await bankOv();
           // another client's account: said, nothing added here (its card can add it there); already filed there: said, and
           // the page stays on this client (review 6: it switched client in the middle of an upload)

@@ -28,6 +28,13 @@ a bank statement (it looks like ...), remove it." [Remove this upload].
     India, South Indian Bank, an address near another bank); the same bank in its short and full names is one bank.
     Check round 1: addresses the skips missed ('Opp to', 'Nr.', 'Near to', 'Opp:', '<bank> Colony / Layout / Building'),
     a heading naming two banks is a guess; the same bank of the same last 4 is never called 'of another bank'.
+ 13. check round 2 of fix round 3: the heading's bank is sure only when it is the one bank named at all and its full
+    name is on a title line; an address bank ('Staff Colony', 'In front of', 'Besides', 'Adj.', 'Apartments', a line
+    under the title starting 'Road' / 'Lane') never decides it, so the client's own masked statement is filed there as on
+    base, never asked as 'of another bank' nor sent to another client; an account made before the branch (no bankBy)
+    with an IFSC never refuses a masked statement; the title's bank is kept when the next line starts with Road / Lane.
+ 14. an earlier maybe-file's Remove this upload is kept (folded) after a 41-file upload.
+ 15. an IBKL IFSC under a co-operative bank's own title keeps that title as the bank's name.
  12. fix round 3: a savings statement with a lone 'Term Deposit Receipt' line has no remove line; a file added to
     another client from its card is said on the card only.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say7.py [number ...]"""
@@ -338,14 +345,14 @@ def p11_own_bank(br):
       bankAccIs({bank: 'Kotak Mahindra Bank', last4: '1234', acct: '4512001234', ifsc: 'KKBK0000721'}, {bank: 'Kotak Bank', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
       bankAccIs({bank: 'BOB', bankBy: 'head', last4: '1234', acct: 'XXXX1234'}, {bank: 'Bank of Baroda', bankBy: 'ifsc', ifsc: 'BARB0MADEUP', acct: 'XXXXXXXX1234'}, '1234', 1),
       bankAccIs({bank: 'Made-up Co-op Bank', last4: '1234', acct: '1001234', ifsc: 'MCOB0000001'}, {bank: 'Bank of India', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
-      bankAccIs({bank: 'HDFC Bank', last4: '1234', acct: '50100001234', ifsc: 'HDFC0001234'}, {bank: 'Axis Bank', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
+      bankAccIs({bank: 'HDFC Bank', last4: '1234', acct: '50100001234', ifsc: 'HDFC0001234', bankBy: 'ifsc'}, {bank: 'Axis Bank', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1),
       bankAccIs({bank: 'HDFC Bank', bankBy: 'head', last4: '1234', acct: 'XXXX1234'}, {bank: 'ICICI Bank', bankBy: 'head', acct: 'XXXXXXXX1234'}, '1234', 1)]""")
-    ok(r == [True, True, True, True, True, False, False], "same bank by short name / full name / IFSC: the same account; an unlisted bank's IFSC never refuses; HDFC (IFSC or heading) is not Axis or ICICI (%s)" % r)
+    ok(r == [True, True, True, True, True, False, False], "same bank by short name / full name / IFSC: the same account; an unlisted bank's IFSC never refuses; HDFC (IFSC or heading, made by the branch) is not Axis or ICICI (%s)" % r)
     ctx.close()
     # (e) a sure other bank of the same last 4: asked, and the question names that account first (never "has no such account")
     put("ax11-8888.pdf", U.statement_pdf("Axis Bank", "", "XXXXXXXX8888", rows=U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=1104)))
     ctx, pg = setup(br)
-    pg.evaluate("() => { S.companies.cMain.bankAccounts.push({id: 'hd8', bank: 'HDFC Bank', acct: '50100099998888', last4: '8888', ifsc: 'HDFC0009999', ledger: ''}); }")
+    pg.evaluate("() => { S.companies.cMain.bankAccounts.push({id: 'hd8', bank: 'HDFC Bank', acct: '50100099998888', last4: '8888', ifsc: 'HDFC0009999', bankBy: 'ifsc', ledger: ''}); }")
     seen = []
     def look(pg, t):
         seen.append([pg.inner_text("#confirmBox").replace("\n", " "), pg.evaluate("() => [...document.querySelectorAll('#confirmBox [data-up-pick]')].map(b => b.dataset.upPick)")])
@@ -383,7 +390,7 @@ def p11_own_bank(br):
       statementMeta(['Sample Works Pvt Ltd', '3, Punjab National Bank Chowk', 'Canara Bank - Statement of Account', 'Account No : XXXX2468']),
       statementMeta(['Sample Works Pvt Ltd', 'Bank of Baroda Staff Quarters', 'Yes Bank - Statement of Account', 'Account No : XXXX2468']),
       statementMeta(['YES BANK', 'Statement of Account', 'Account No : XXXX2468'])].map(m => m.bank + '/' + m.bankBy)""")
-    ok(r == ["Yes Bank/head", "Canara Bank/head", "Canara Bank/head", "Bank of Baroda/guess", "Yes Bank/head"], "'Opposite to' / 'B/h' / '<bank> Chowk' are skipped; two banks named with no skip: a guess; one bank: sure (%s)" % r)
+    ok(r == ["Yes Bank/guess", "Canara Bank/guess", "Canara Bank/guess", "Yes Bank/guess", "Yes Bank/head"], "'Opposite to' / 'B/h' / '<bank> Chowk' / 'Staff Quarters' never name the bank, the title line does; any second bank named: a guess (check round 2); one bank on its title line: sure (%s)" % r)
     ctx.close()
     # (g) the same bank, the same last 4, another account number or another branch: never called 'of another bank'
     G = [("g1", "HDFC Bank", "HDFC0005678", "50100099998888", {"id": "hg", "bank": "HDFC Bank", "acct": "50100012348888", "last4": "8888", "ifsc": "HDFC0001234"}, "another account number"),
@@ -426,6 +433,104 @@ def p12_lows(br):
     t = [x for x in pg.evaluate("() => window.__t || []") if "axis-7777-once.pdf" in x]
     cs = [c for c in pg.evaluate(CARDS) if c["file"] == "axis-7777-once.pdf"]
     ok(pg.evaluate(STM, "cOther") == ["ox:axis-7777-once.pdf"] and any("Added to Made-up Other Traders" in c["text"] for c in cs) and not t, "filed under Made-up Other Traders from its card: said on the card only, no toast as well (%s; %s)" % (texts(cs), t))
+    ctx.close()
+
+@part
+def p13_heading_bank(br):
+    print("13. check round 2 of fix round 3: an address's bank never refuses the client's own masked statement; the title line names the bank")
+    DC = [(40, "Date", "l"), (120, "Narration", "l"), (560, "Withdrawal", "r"), (670, "Deposit", "r"), (800, "Balance", "r")]
+    rowp = lambda R: [[r["date"].strftime("%d/%m/%Y"), r["narr"][:34], U.inr(r["dr"]) if r["dr"] else "", U.inr(r["cr"]) if r["cr"] else "", U.inr(r["bal"])] for r in R]
+    pdf = lambda head, seed, m=10: U.pages_pdf([(head, DC, rowp(U.stmt_rows(8, start=datetime.date(2026, m, 1), seed=seed)))])
+    N = "Name : Sample Works Pvt Ltd"
+    # (a) the reviewers' headings (made-up): the full number with its IFSC first (the account is made), then the same heading masked
+    C = {"S": (["SBI - Account Statement", N, "12, Canara Bank Staff Colony", "Bengaluru 560001"], "30123456782468", "SBIN0001234"),
+         "H": (["Account Statement", N, "Flat 3, Indian Bank Staff Colony", "Chennai 600040"], "50100012342468", "HDFC0001234"),
+         "K": (["Kotak Bank - Statement", N, "B-4, Union Bank of India Employees CHS", "Mumbai 400001"], "1234562468", "KKBK0000123"),
+         "S1": (["SBI - Statement of Account", N, "Address : Shop 4, In front of HDFC Bank, Station Road", "Pune 411001"], "30123456782468", "SBIN0001234"),
+         "S2": (["Statement of Account", N, "Address : Plot 7, Besides Axis Bank, MG Road", "Nashik 422001"], "30123456782468", "SBIN0001234"),
+         "S3": (["Account Statement", "Sample Works Pvt Ltd", "Gala 3, Adj. Bank of Baroda, Link Road", "Thane 400601"], "30123456782468", "SBIN0001234"),
+         "S4": (["SBI Account Statement", "Sample Works Pvt Ltd", "Near by HDFC Bank, Civil Lines", "Nagpur 440001"], "30123456782468", "SBIN0001234"),
+         "S5": (["Statement of Account", "Sample Works Pvt Ltd", "B-12, Bank of Baroda Apartments, Sector 5", "Vashi 400703"], "30123456782468", "SBIN0001234"),
+         "S7": (["STATE BANK OF INDIA, NAGAR ROAD BRANCH", "Sample Works Pvt Ltd", "Plot 7, In front of HDFC Bank, Viman Nagar", "Pune 411014"], "30123456782468", "SBIN0001234"),
+         "W2": (["STATE BANK OF INDIA", "Lane 3, Civil Lines Branch", N, "Address : 4 Bank of Baroda Apartments, Civil Lines"], "12345678902468", "SBIN0001234"),
+         "W3": (["STATE BANK OF INDIA", "Road No 12, Banjara Hills Branch", N, "Sweep linked to : Kotak Mahindra Bank"], "12345678902468", "SBIN0001234"),
+         "W4": (["Canara Bank", "Circle Office, Mangaluru", N, "Address : 5, Union Bank of India staff quarters"], "1234101002468", "CNRB0001234")}
+    only = os.environ.get("UPSAY7_13")
+    for k, (head, full, ifsc) in C.items():
+        if only and k not in only.split(","): continue
+        put(k + "13-full.pdf", pdf(head + ["Account No : " + full, "IFSC : " + ifsc], 1300 + len(k) * 7 + ord(k[0]), 8))
+        put(k + "13-masked.pdf", pdf(head + ["Account No : XXXXXXXX2468"], 1340 + len(k) * 7 + ord(k[0]), 10))
+        ctx, pg = setup(br)
+        upload(pg, [k + "13-full.pdf"], answer=pick(None)); accs = pg.evaluate(ACC, "cMain"); own = [x.split(":")[0] for x in accs if x.endswith(":" + full)]
+        w = upload(pg, [k + "13-masked.pdf"]); st = pg.evaluate(STM, "cMain"); accs2 = pg.evaluate(ACC, "cMain")
+        ok(own and not w["asked"] and (own[0] + ":" + k + "13-masked.pdf") in st and len(accs2) == len(accs),
+           "[%s] the masked statement of the client's own account is filed there, nothing asked, no new account (%s; %s; %s)" % (k, [a[:170] for a in w["asked"]], accs2, st))
+        ctx.close()
+    # (b) S1 with another client's HDFC ··2468: still the client's own SBI account, never the other client's card
+    put("S1X13-masked.pdf", pdf(C["S1"][0] + ["Account No : XXXXXXXX2468"], 1391, 10))
+    ctx, pg = setup(br)
+    upload(pg, ["S113-full.pdf"], answer=pick(None)); own = [x.split(":")[0] for x in pg.evaluate(ACC, "cMain") if x.endswith(":30123456782468")]
+    pg.evaluate("() => { S.companies.cOther.bankAccounts.push({id: 'oh', bank: 'HDFC Bank', acct: '50100099992468', last4: '2468', ifsc: 'HDFC0001234', bankBy: 'ifsc', ledger: 'HDFC Bank'}); }")
+    w = upload(pg, ["S1X13-masked.pdf"]); cs = mine(w, "S1X13-masked.pdf"); st = pg.evaluate(STM, "cMain")
+    ok(own and (own[0] + ":S1X13-masked.pdf") in st and not w["asked"] and not any(c["kind"] == "other" for c in cs) and "Made-up Other Traders" not in " ".join(c["text"] for c in cs),
+       "[S1X] another client's HDFC ··2468: the client's own masked SBI statement is filed in its own account, no other-client card (%s; %s)" % (texts(cs), st))
+    ctx.close()
+    # (c) a sure other bank (the title says HDFC BANK) while another client's ··2468 matches only by its last four: asked here, this client's account first
+    put("hd13-masked.pdf", pdf(["HDFC BANK LTD", "Statement of Account", N, "Account No : XXXXXXXX2468"], 1392, 10))
+    ctx, pg = setup(br)
+    upload(pg, ["S113-full.pdf"], answer=pick(None)); own = [x.split(":")[0] for x in pg.evaluate(ACC, "cMain") if x.endswith(":30123456782468")]
+    pg.evaluate("() => { S.companies.cOther.bankAccounts.push({id: 'oh', bank: 'HDFC Bank', acct: 'XXXXXXXX2468', last4: '2468', ifsc: '', ledger: 'HDFC Bank'}); }")
+    seen = []
+    def look(pg, t):
+        seen.append([pg.inner_text("#confirmBox").replace("\n", " "), pg.evaluate("() => [...document.querySelectorAll('#confirmBox [data-up-pick]')].map(b => b.dataset.upPick)")])
+        pg.click("#confirmBox [data-up-pick=no]")
+    w = upload(pg, ["hd13-masked.pdf"], answer=look); cs = mine(w, "hd13-masked.pdf")
+    ok(own and seen and "of another bank" in seen[0][0] and seen[0][1][:1] == own[:1] and not any(c["kind"] == "other" for c in cs),
+       "[c] a masked HDFC BANK statement, the client's SBI ··2468 and another client's HDFC ··2468 known by its last four only: asked here, SBI ··2468 first, no other-client card (%s; %s)" % (seen[:1], texts(cs)))
+    ctx.close()
+    # (d) an account made before the branch (no bankBy) whose IFSC base read from a narration: the next masked AXIS sheet goes there
+    ctx, pg = setup(br)
+    r = pg.evaluate("""() => { const m = statementMeta(['AXIS BANK', 'Statement of Account', 'Name : Sample Works Pvt Ltd', 'Account No : XXXXXXXX6666'], ['NEFT/MADE UP BUYER']);
+      return [m.bank + '/' + m.bankBy, bankAccIs({bank: 'HDFC Bank', acct: 'XXXXXXXX6666', last4: '6666', ifsc: 'HDFC0001234'}, m, '6666', 1),
+        bankAccIs({bank: 'HDFC Bank', acct: 'XXXXXXXX6666', last4: '6666', ifsc: 'HDFC0001234', bankBy: 'ifsc'}, m, '6666', 1)]; }""")
+    ok(r == ["Axis Bank/head", True, False], "an account saved before the branch with an IFSC (maybe a narration's) takes the next masked Axis statement as on base; one the branch made from its IFSC does not (%s)" % (r,))
+    put("ax13-6666.pdf", pdf(["AXIS BANK", "Statement of Account", N, "Account No : XXXXXXXX6666"], 1393, 11))
+    pg.evaluate("() => { S.companies.cMain.bankAccounts.push({id: 'up6', bank: 'HDFC Bank', acct: 'XXXXXXXX6666', last4: '6666', ifsc: 'HDFC0001234', ledger: ''}); }")
+    w = upload(pg, ["ax13-6666.pdf"]); st = pg.evaluate(STM, "cMain")
+    ok(not w["asked"] and "up6:ax13-6666.pdf" in st, "the masked Axis ··6666 statement is filed in the account saved before the branch, nothing asked, as on base (%s; %s)" % ([a[:150] for a in w["asked"]], st))
+    ctx.close()
+    # (e) the title line's bank: kept when the next line starts with Road / Lane / Cross / Circle / Street / Quarters (as on base), named
+    # from a short title ('SBI - Account Statement'); a second bank anywhere makes it a guess
+    ctx, pg = setup(br)
+    H = [["STATE BANK OF INDIA", "Road No 12, Banjara Hills Branch", N], ["STATE BANK OF INDIA", "Cross Road Branch, Kolkata"], ["STATE BANK OF INDIA", "Lane 4, Koregaon Park, Pune"],
+         ["Canara Bank", "Circle Office Mangaluru"], ["Punjab National Bank, Road No 3, Banjara Hills"], ["Kotak Mahindra Bank Square One Mall Branch"],
+         ["State Bank of India", "Street 5, Bhilai"], ["STATE BANK OF INDIA", "Quarters Road branch"], ["STATE BANK OF INDIA, NAGAR ROAD BRANCH", "Plot 7, In front of HDFC Bank, Viman Nagar", "Pune 411014"],
+         ["SBI - Account Statement", N, "12, Canara Bank Staff Colony", "Bengaluru 560001"], ["Account Statement", N, "Flat 3, Indian Bank Staff Colony", "Chennai 600040"]]
+    r = pg.evaluate("(H) => H.map(h => { const m = statementMeta(h.concat(['Account No : XXXXXXXX2468'])); return (m.bank || '') + '/' + (m.bankBy || ''); })", H)
+    want = ["State Bank of India/head", "State Bank of India/head", "State Bank of India/head", "Canara Bank/head", "Punjab National Bank/guess", "Kotak Mahindra Bank/head",
+            "State Bank of India/head", "State Bank of India/head", "State Bank of India/guess", "State Bank of India/guess", "/"]
+    ok(r == want, "the title line names the bank (never dropped for a Road / Lane line under it); an address bank never does; a second bank makes it a guess (%s)" % ([(a, b) for a, b in zip(r, want) if a != b] or r,))
+    ctx.close()
+
+@part
+def p14_remove_kept(br):
+    print("14. an earlier maybe-file's 'Remove this upload' is never dropped by a later many-file upload (kept folded, counted)")
+    M = "m01-tally-ledger-icici-acno.pdf"
+    ctx, pg = setup(br)
+    upload(pg, [M])
+    drop(pg, [F[x] for x in copies("notes.docx", 41, "r14n")]); settle(pg, 200)
+    has = [c for c in pg.evaluate(CARDS) if c["file"] == M]
+    ok(has and "Remove this upload" in pg.evaluate("(m) => (bankSayCards(B()).find(c => c.file === m) || {acts: []}).acts.map(a => a.label)", M),
+       "after a 41-file upload the earlier maybe-file's card and its Remove this upload stay (%s)" % (texts(has),))
+    ctx.close()
+
+@part
+def p15_coop_ifsc(br):
+    print("15. an IBKL IFSC under a co-operative bank's own title is not named IDBI Bank")
+    ctx, pg = setup(br)
+    r = pg.evaluate("""() => [['SAMPLE URBAN CO-OPERATIVE BANK LTD - Statement of Account', 'Name : Sample Works Pvt Ltd', 'Account No : 001234567892468', 'IFSC : IBKL0123SUC'],
+      ['IDBI BANK LTD - STATEMENT OF ACCOUNT', 'Account No : 0123104000002468', 'IFSC : IBKL0000123'], ['Statement of Account', 'Account No : 0123104000002468', 'IFSC : IBKL0000123']].map(h => statementMeta(h).bank)""")
+    ok(r == ["SAMPLE URBAN CO-OPERATIVE BANK LTD", "IDBI Bank", "IDBI Bank"], "a co-op title with an IBKL IFSC keeps its own name; IDBI's heading, or none, is IDBI Bank as on base (%s)" % (r,))
     ctx.close()
 
 with sync_playwright() as p:

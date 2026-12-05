@@ -144,7 +144,7 @@ function markSalesReceived(r){
 // The same account: the full account numbers agree when both are known (no X or * in them); otherwise the last four
 // digits and the IFSC, when both have one (audit of 22-Nov-2026: an IFSC read from a narration made a new account)
 // why (optional, filled): {otherBank} both banks sure and different, {otherNumber} both full numbers and different,
-// {otherIfsc} both IFSCs and different: the question's words (bankSayAccount, src/js/96: "of another bank" only when it is)
+// {otherIfsc} both IFSCs and different, {weak} only the last four digits to go on: the question's words (bankSayAccount, src/js/96: "of another bank" only when it is)
 function bankAccIs(a, meta, last4, noAlias, why){
   // an account a person said a statement of another number is (acc.aliases: "It is <account>", src/js/96-bank-upload-say.js):
   // only a statement of the same bank, and of the same IFSC when the statement has one (review 2 of 04-Dec-2026: a masked
@@ -165,11 +165,15 @@ function bankAccIs(a, meta, last4, noAlias, why){
   const names = typeof BANK_NAMES === "object" ? BANK_NAMES : [];
   const byName = v => { const k = bk(v); if (!k) return ""; const c = Object.keys(SHORT).find(c => c.toLowerCase() === k || SHORT[c].split(" ").includes(k) || names.some(z => z[0] === c && bk(z[1]) === k)); return c || ""; };
   const byIfsc = v => { const c = /^[A-Z]{4}0/i.test(v || "") ? String(v).slice(0, 4).toUpperCase() : ""; return SHORT[c] ? c : ""; };
+  // (an account made before the branch has no bankBy: its IFSC may be a narration's, base read any labelled one, so its
+  // bank is never sure: check round 2 of fix round 3, the next month's masked statement was refused as "of another bank")
   const sureOf = (bank, ifsc, by) => ifsc ? byIfsc(ifsc) : (by === "head" || by === "ifsc") ? byName(bank) : "";
-  const p = sureOf(a.bank, a.ifsc, a.bankBy), q = sureOf(meta.bank, meta.ifsc, meta.bankBy);
+  const p = a.bankBy === "head" || a.bankBy === "ifsc" ? sureOf(a.bank, a.ifsc, a.bankBy) : "", q = sureOf(meta.bank, meta.ifsc, meta.bankBy);
   const other = !!(p && q && p !== q && bk(a.bank) !== bk(meta.bank));
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
-  if (why && typeof why === "object") Object.assign(why, {otherBank: other, otherNumber: !!(x && y && x !== y), otherIfsc: !!(meta.ifsc && a.ifsc && a.ifsc !== meta.ifsc)});
+  // (why.weak: matched, if at all, by the last four digits alone, with no IFSC, full number or sure bank on both sides)
+  if (why && typeof why === "object") Object.assign(why, {otherBank: other, otherNumber: !!(x && y && x !== y), otherIfsc: !!(meta.ifsc && a.ifsc && a.ifsc !== meta.ifsc),
+    weak: !(x && y) && !(meta.ifsc && a.ifsc) && !(p && q)});
   if (x && y) return x === y;
   return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc) && !other;
 }

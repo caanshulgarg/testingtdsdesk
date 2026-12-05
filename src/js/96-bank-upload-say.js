@@ -82,7 +82,8 @@ function upSayAdd(b, file, o){
   let list = [card].concat(all.filter(c => c !== was && !(c.fid === card.fid && c.batch === card.batch)));
   // never a card that was not seen or that waits for the person: only folded answers of earlier uploads go, oldest first
   // (review 2: with 24 files the first answers, and an open "Add it to <client>", were dropped)
-  for (let i = list.length - 1; list.length > 40 && i >= 0; i--) if (list[i].old) list.splice(i, 1);
+  // (nor a folded card whose upload can still be removed: a maybe-file's Remove this upload, check round 2 of fix round 3)
+  for (let i = list.length - 1; list.length > 40 && i >= 0; i--) if (list[i].old && !(list[i].acts || []).some(a => a.label === "Remove this upload")) list.splice(i, 1);
   upSaySet(b, list);
   // what each file of this upload ended with, for the summary (bankSaySummary)
   if (card.batch && card.batch === b.upBatch) (b.upKinds = b.upKinds || {})[card.fid] = card.kind;
