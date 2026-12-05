@@ -106,7 +106,9 @@ T0 = 0;
   ok(a === b && b === c, "one login on two keys of different computers, and with no key: " + J([a, b, c]));
   // leaks r2 low: a data folder holding a computer's name inside a longer word
   const K3 = key("k3", "QXSRV", "qxowner"); set([K1, K2, K3]);
-  const f = ["D:\\TallyData\\QXSRV-rohit", "D:\\TallyData\\data_qxsrv_2026"].map((d) => PcName.folder({ data_folder: d, computer: "QXSRV", windows_user: "qxowner" }, []));
+  // (fix round 2 of this run, medium 1: a computer's name of letters only counts when what is left is nothing or a login:
+  // "data_qxsrv_2026" reads like "Tally Data 2025" on a computer named TALLY and is kept, an accepted limit)
+  const f = ["D:\\TallyData\\QXSRV-qxowner", "D:\\TallyData\\qxsrv", "D:\\TallyData\\qxowner_QXSRV"].map((d) => PcName.folder({ data_folder: d, computer: "QXSRV", windows_user: "qxowner" }, []));
   ok(f.every((s) => !/qxsrv/i.test(s.replace(/^a data folder on [^,(]*/, ""))), "the two-places box never names a folder holding a computer's name " + J(f));
   ok(/folder Books$/.test(PcName.folder({ data_folder: "D:\\TallyData\\Books", computer: "QXSRV", windows_user: "qxowner" }, [])), "an ordinary folder is still named");
   // corruption r2 low: ports.go:639 cut short, the person's own login
@@ -120,6 +122,39 @@ T0 = 0;
   ok(PcName.scrub(t1, "/jobs") === t1 && PcName.scrub(t2, "/jobs") === t2, "brackets inside brackets kept: " + J([PcName.scrub(t1, "/jobs"), PcName.scrub(t2, "/jobs")]));
   const t3 = "Sent to the computer it was for (QX-PC1.corp.local \u00b7 Priya (Accts)).";
   ok(!/Priya|QX-PC1/.test(PcName.scrub(t3, "/jobs")), "the computer · login shape with brackets still said without it: " + J(PcName.scrub(t3, "/jobs"))); }
+
+console.log("== fix round 2 of this run (check round 1)");
+T0 = 0;
+{ // M1 (corruption r1): ordinary data folder names on computers named like common words stay named in the two-places box
+  const ks = [key("w1", "TALLY", "qxravi"), key("w2", "ACCOUNTS", "qxanshul"), key("w3", "PC", "qxmeena"), key("w4", "OFFICE", "qxzee")]; set(ks);
+  const cases = [["TALLY", "qxravi", ["C:\\Users\\Public\\Tally Data", "D:\\Tally Data 2025", "D:\\Tally-Backup"]], ["ACCOUNTS", "qxanshul", ["D:\\Data\\Accounts 2026", "D:\\Data\\Accounts 2025"]],
+    ["PC", "qxmeena", ["E:\\Old PC data", "E:\\New PC data"]], ["OFFICE", "qxzee", ["D:\\Office Books"]]];
+  const lost = [];
+  cases.forEach(([c, u, fs]) => { const ps = fs.map((f) => ({ computer: c, windows_user: c + "\\" + u, data_folder: f }));
+    ps.forEach((p) => { const s = PcName.folder(p, ps), last = p.data_folder.split("\\").pop(); if (!s.endsWith(", folder " + last)) lost.push(last + " -> " + s); }); });
+  ok(lost.length === 0, "ordinary folder names kept on computers TALLY, ACCOUNTS, PC, OFFICE: lost " + J(lost));
+  // ... while a computer's name with a login, a computer with a digit inside a word, a bridge-only computer, or one word of
+  // a login with a space, is never named (leaks r1 low 5)
+  const k5 = key("w5", "QXSRV", "qxowner", ["Rohit Sharma"]), k6 = key("w6", "QX-PC1", "qxpriya"); k6.info.bridges["g-rogue"] = { computer: "QXROGUE", user: "QXROGUE\\ravi" };
+  set(ks.concat([k5, k6]));
+  const bad = ["D:\\TallyData\\QXSRV-rohit", "D:\\QX-PC1data", "D:\\TallyData\\QXROGUE-ravi", "D:\\Rohit", "D:\\TallyData\\Tally qxowner"].map((d) => PcName.folder({ data_folder: d, computer: "QXSRV", windows_user: "QXSRV\\qxowner" }, []));
+  ok(bad.every((s) => !/, folder /.test(s)), "a folder holding a computer with a login, or a login's word, is not named " + J(bad)); }
+T0 = 0;
+{ // M2 (labels-actions r1): FinCom's own key step, then the cloud's 60-day prune of the old entry, hands no code over
+  const b = "qxbina", a = clash("qxbina", "qxamit");
+  const k0 = key("k0", "QXSRV", "qxowner", [b]); const s0 = shown([k0]);
+  const k3 = key("k3", "QXPC3", a); const s1 = shown([k0, k3]);
+  const k5 = key("k5", "QXSRV", b); const s2 = shown([k0, k3, k5]);
+  const k0p = JSON.parse(JSON.stringify(k0)); delete k0p.info.bridges["g-k0-" + b]; const s3 = shown([k0p, k3, k5]);
+  const h = [s1, s2, s3].map((s, i) => handed(i ? [s0, s1, s2][i] : s0, s)).concat([handed(s0, s3), handed(s1, s3)]).flat();
+  ok(!!a && h.length === 0, "t0 bridge on the owner's key, t1 a clashing key, t2 her own key, t3 the old entry pruned: handed " + J(h) + " " + J([s0, s3])); }
+{ // lows 1 and 4 (corruption, leaks r1): a bracketed holder kept as written only when it names no computer and no login
+  const K = key("k9", "QX-PC1", "qxpriya"); K.info.bridges["g-np"] = { user: "Priya (Accts)" }; set([K]);
+  const t = ["Sent to the computer it was for (Priya (Accts)).", "Moved to the FinCom Bridge it was for (qxpriya (2)).", "Waits for a computer that may post (QX-PC1 (main))."];
+  const o = t.map((x) => PcName.scrub(x, "/jobs"));
+  ok(o.every((x) => !/Priya|qx-pc1/i.test(x)), "a bracketed holder naming a login or a computer is removed: " + J(o));
+  const k = "Waits for a computer that may post (see (1) and (2)).";
+  ok(PcName.scrub(k, "/jobs") === k, "an ordinary bracketed holder is kept: " + J(PcName.scrub(k, "/jobs"))); }
 
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);

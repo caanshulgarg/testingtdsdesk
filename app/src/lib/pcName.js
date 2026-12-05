@@ -21,6 +21,20 @@
 //       its refusal, a quoted ledger, a posting's words, the cloud's alert sentences) are never looked at. A bridge's own
 //       words that match no template but still name a profile folder, a share, a DOMAIN\login or one of the firm's full
 //       logins are said as ONE fixed sentence (GENERIC), never edited word by word.
+//   ACCEPTED LIMITS (fix round 2 of this run; FinCom keeps no first-seen time per login, so these cannot be done better here):
+//   (1) a login whose every trace has gone (its keys deleted outright, its bridges pruned) is forgotten: its short code may
+//       later go to another login; it is shown nowhere any more by then.
+//   (2) a login's short code may MOVE (never be handed to another person): a paired login on a newer key gives up its 3
+//       characters when a bridge of an older key, or of an older key of the same computer, brings a clashing login; and a
+//       new Windows user's bridge on an older key moves the code of a login paired on a newer key.
+//   (3) two logins that no key holds may very rarely read alike.
+//   (4) a raw error tail in a held reason that holds a company or ledger named exactly like a firm HOST\login is said in the
+//       generic words.
+//   (5) a data folder's name that holds a computer's name of letters only beside other ordinary words ("data_qxsrv_2026")
+//       is shown: it cannot be told from "Tally Data" on a computer named TALLY. One that holds a login's single word
+//       beside other words ("Rohit Books") is shown too.
+//   (6) a bracketed holder in the migration-54 sentences that holds a bracket pair of its own and names no computer and no
+//       login of the firm is kept as written ("(Mumbai (west))").
 const lc = (x) => String(x || "").trim().toLowerCase();
 const short = (u) => lc(String(u || "").split("\\").pop().split("@")[0]);
 const norm = (h) => String(h || "").trim().split(".")[0].toLowerCase();
@@ -88,7 +102,9 @@ const GENERIC_TAIL = "an error that names another computer or Windows login.";
 const cutEnd = (u, tail) => { for (let k = tail.length; k > 0; k--) if (u.endsWith(tail.slice(0, k))) return u.slice(0, -k); return u; };
 // (a holder's own inner bracket pair only in the "computer · login" shape or with a DOMAIN\login: "(see (1) and (2))" is
 // kept as written; fix round 1 of check round 3, low)
-const inner = (x, a) => (/\([^()\n]*\(/.test(x.slice(a.length)) && !/ \u00b7 |\\/.test(x) ? x : a);
+// (and only when no word of it is a computer of the firm or one of its logins, "(Priya (Accts))" a bridge's login: fix
+// round 2 of this run, lows 1 and 4)
+const inner = (P, x, a) => (/\([^()\n]*\(/.test(x.slice(a.length)) && !/ \u00b7 |\\/.test(x) && !P.namesWord(x.slice(a.length)) ? x : a);
 const SAYS = [
   ["migration-89:188 (a ledger's name)", "bhjtg", /[^\n]{1,200}?: that name is another ledger['’]s in FinCom; the name stays/g, null, true],
   ["migration-89:185 (a ledger's name)", "bhjtg", /\bno live ledger [^\n]{1,200}? with that Tally GUID/g, null, true],
@@ -139,11 +155,11 @@ const SAYS = [
   // (its computer is the words between the LAST " sent by " and " not applied (tried <n>": a company "Goods sent by Ravi" kept)
   ["migration-47 (gap alert)", "bg", /( sent by )((?:(?! sent by )[^\n]){1,80}?)( not applied \(tried \d| for a company FinCom does not hold any more not applied \(tried \d)/g, (P, x, a, h, z) => a + P.ofHost(h) + z],
   // (a holder may hold one pair of brackets of its own, "Priya (Accts)": fix round 2 of check round 2, low 5)
-  ["migration-54:406", "bj", /(the computer it was for) \((?:[^()\n]|\([^()\n]{0,60}\)){0,120}\)/g, (P, x, a) => inner(x, a)],
-  ["migration-54:409", "bj", /(the FinCom Bridge it was for) \((?:[^()\n]|\([^()\n]{0,60}\)){0,160}\)/g, (P, x, a) => inner(x, a)],
-  ["migration-54:829", "bj", /(moved to its own computer key) \((?:[^()\n]|\([^()\n]{0,60}\)){0,120}\)/g, (P, x, a) => inner(x, a)],
+  ["migration-54:406", "bj", /(the computer it was for) \((?:[^()\n]|\([^()\n]{0,60}\)){0,120}\)/g, (P, x, a) => inner(P, x, a)],
+  ["migration-54:409", "bj", /(the FinCom Bridge it was for) \((?:[^()\n]|\([^()\n]{0,60}\)){0,160}\)/g, (P, x, a) => inner(P, x, a)],
+  ["migration-54:829", "bj", /(moved to its own computer key) \((?:[^()\n]|\([^()\n]{0,60}\)){0,120}\)/g, (P, x, a) => inner(P, x, a)],
   ["migration-54:247, migration-140:57", "bj", /(This computer key cannot use bridge [^\s:]{1,40}: it belongs to )[^\n]{0,160}?(\. Ask the firm['’]s owner\.)/g, (P, x, a, z) => a + "another computer key" + z],
-  ["migration-54:379-382", "bj", /(the only computers? that ha(?:s|ve) it open|a computer that may post) \((?:[^()\n]|\([^()\n]{0,60}\)){0,400}\)/g, (P, x, a) => inner(x, a)],
+  ["migration-54:379-382", "bj", /(the only computers? that ha(?:s|ve) it open|a computer that may post) \((?:[^()\n]|\([^()\n]{0,60}\)){0,400}\)/g, (P, x, a) => inner(P, x, a)],
   ["migration-110:615", "bj", /(waits for (?:your|the) FinCom Bridge on )([^\n]{1,160}?)(?= \(not heard from since)/g, (P, x, a, h) => a + P.ofHost(h)],
   ["migration-185:73", "bj", /(Queued: posts by itself when [^\n]{1,200}? is opened in Tally on )([^\n]{1,160}?)( with FinCom Bridge)/g, (P, x, a, h, z) => a + (/^the computer it is linked on/.test(h) ? "the computer it is linked on" : P.ofHost(h)) + z],
   ["migration-44/196/225 (a line, from its computer)", "h", /(\bline \d+ \([a-z_]+, from )([^()\n]{1,60})(\))/g, (P, x, a, h, z) => a + P.ofHost(h) + z],
@@ -221,9 +237,13 @@ const PcName = {
     // keeps 3 characters). lo: the first key (by when it was made) a login is on in any way; hi: the first key it is the
     // paired login of. Every key counts, removed ones too
     const ident = (d, u) => this.ident(d, u, hosts), lo = new Map(), hi = new Map(), byShort = new Map();
-    all.forEach((d, at) => { const np = String(d.name || "").split(" \u00b7 ").slice(1).map((x) => x.trim()).filter(Boolean).length;
+    // (a key's paired login may have reported through an older key of the same computer first, a shared server, and that
+    // entry may be pruned later: its lo is that computer's first key, so a prune proves nothing; fix round 2 of this run,
+    // medium 2)
+    const hf = new Map(); all.forEach((d, at) => { const h = this.host(d); if (h && !hf.has(h)) hf.set(h, at); });
+    all.forEach((d, at) => { const np = String(d.name || "").split(" \u00b7 ").slice(1).map((x) => x.trim()).filter(Boolean).length, h0 = hf.has(this.host(d)) ? hf.get(this.host(d)) : at;
       this.users(d).forEach((u, j) => { const i = ident(d, u); if (!i) return; const s = "lg|" + firm + "|" + i;
-        if (!lo.has(s)) lo.set(s, at); if (j < np && !hi.has(s)) hi.set(s, at);
+        if (!lo.has(s)) lo.set(s, at); if (j < np) { lo.set(s, Math.min(lo.get(s), h0)); if (!hi.has(s)) hi.set(s, at); }
         const k = short(i); if (!byShort.has(k)) byShort.set(k, new Set()); byShort.get(k).add(i); }); });
     // (a login with no key never takes a code a keyed login has, nor the 3 characters two keyed logins gave up)
     const lc3 = lcodesOf([...lo.keys()], lo, hi), lcodes = lc3.out, lused = new Set([...lcodes.values(), ...lc3.by3.keys()]);
@@ -353,16 +373,34 @@ const PcName = {
     for (const k of Object.keys(x)) { const v = x[k]; if (typeof v === "string") { if (SENT.test(k) && !(pt && k === "error")) x[k] = this.scrub(v, path, local, ex); } else if (v && typeof v === "object") this.deep(v, (d || 0) + 1, path, local, ex); }
     return x;
   },
+  // every computer's name of the firm, its keys' bridges' computers too
+  allHosts() { const m = this.get(); if (!m.ah) { m.ah = new Set(m.hosts); m.byId.forEach((d) => Object.values((d.info || {}).bridges || {}).forEach((b) => b && norm(b.computer) && m.ah.add(norm(b.computer)))); } return m.ah; },
+  // a folder's name (lower case) that holds a computer's name: a name with a digit or a hyphen anywhere; a name of letters
+  // only as a whole word, when what is left is nothing or only words of the logins ls
+  hostIn(lw, ls) {
+    const lt = new Set(); ls.forEach((u) => u.split(/[^\p{L}\p{N}]+/u).forEach((w) => w && lt.add(w)));
+    return [...this.allHosts()].some((h) => { if (h.length < 2) return false;
+      if (/[\d_-]/.test(h)) return lw.includes(h);
+      const rx = new RegExp("(?<![\\p{L}\\p{N}])" + esc(h) + "(?![\\p{L}\\p{N}])", "gu"); if (!rx.test(lw)) return false;
+      return lw.replace(rx, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean).every((w) => lt.has(w)); });
+  },
+  // whether a holder's words name one of the firm's computers or logins (each a whole word)
+  namesWord(x) { const m = this.get(), v = lc(x), ws = new Set(this.allHosts()); m.pc.forEach((g) => g.logins.forEach((i) => { ws.add(short(i)); ws.add(lc(i)); }));
+    return [...ws].some((w) => w.length > 1 && new RegExp("(?<![\\p{L}\\p{N}_.-])" + esc(w) + "(?![\\p{L}\\p{N}_-])", "u").test(v)); },
   // a data folder (a company open in two places), never its path: "a data folder on Computer K7R (Windows login M3T),
   // folder Data"; two that would read the same get the folder's own short code ("folder #F4K")
   folder(x, list) {
     const one = (p) => { const f = String(p.data_folder || "").replace(/[\\/]+$/, ""), last = f.split(/[\\/]/).pop() || "", pcw = p.computer ? this.ofHost(p.computer) : "a computer", lg = p.windows_user ? this.loginCode(p.windows_user, "") : "";
       // (never a login or a computer: a profile folder itself, "C:\Users\<anyone>"; a share's computer or its share,
       // "\\QXNAS"; a login with ".<word>" after it, the "<login>.<COMPUTER>" profile form: fix round 2 of check round 2, low 6)
-      const lw = lc(last), kn = (x) => !!x && (lw === x || lw.startsWith(x + ".")), ls = [short(p.windows_user)].concat(...[...this.get().pc.values()].map((g) => g.logins.map(short)));
+      const lw = lc(last), kn = (x) => !!x && (lw === x || lw.startsWith(x + ".")), ls = [short(p.windows_user)].concat(...[...this.get().pc.values()].map((g) => g.logins.map(short))).filter(Boolean);
       // (a computer of the firm's name as a whole word inside it, "QXSRV-rohit": fix round 1 of check round 3, leaks low)
-      const hw = [...this.get().hosts].some((h) => h.length > 1 && new RegExp("(?<![\\p{L}\\p{N}])" + esc(h) + "(?![\\p{L}\\p{N}])", "u").test(lw));
-      const bad = !last || /:$/.test(last) || ls.some(kn) || hw || this.get().hosts.has(norm(last)) || NOT_PROFILE.test(last) || /(?:^|[\\/])Users[\\/][^\\/]+$/i.test(f) || /^[\\/]{2}[^\\/]+(?:[\\/][^\\/]+)?$/.test(f);
+      // (fix round 2 of this run, medium 1: only when what is left once the computer's name is taken out is nothing or a login,
+      // "QXSRV-rohit"; "Tally Data" on a computer named TALLY is an ordinary folder. A computer's name with a digit or a
+      // hyphen, "QX-PC1", is never an ordinary word: anywhere in it, "QX-PC1data". The computers of a key's bridges count, and
+      // a folder that is one word of a login with a space, "Rohit" for "Rohit Sharma": low 5)
+      const hw = this.hostIn(lw, ls);
+      const bad = !last || /:$/.test(last) || ls.some(kn) || ls.some((u) => /\s/.test(u) && u.split(/\s+/).includes(lw)) || hw || this.get().hosts.has(norm(last)) || NOT_PROFILE.test(last) || /(?:^|[\\/])Users[\\/][^\\/]+$/i.test(f) || /^[\\/]{2}[^\\/]+(?:[\\/][^\\/]+)?$/.test(f);
       return "a data folder on " + pcw + (lg ? " (" + lg + ")" : "") + (bad ? "" : ", folder " + last); };
     const mine = one(x), same = (list || []).filter((p) => p !== x && one(p) === mine).length;
     return same ? mine + " #" + codeOf("dir|" + lc(x.data_folder), 3) : mine;
