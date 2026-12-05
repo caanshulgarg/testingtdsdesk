@@ -435,15 +435,19 @@ const PostCheck = {
     if (v.number) e.tallyVchNo = v.number;
     Store.saveEntry(co.id, e);
   },
-  // Check now (and on its own, once, before the bill is shown)
-  async run(co, e, force){
+  // the checks the page starts by itself, one a bill sent and not confirmed (many): the page drawn and the bills counted
+  // once for all the checks started or come back in the same task, not once each (05-Dec-2026: 800 such bills of a
+  // made-up client were 1,600 drawings of a 1,200-row page and 800 counts of every bill in one task, 39 s blocked)
+  soon(cid){ later("postcheck:" + cid, () => { refreshStats(cid); render(); }, 0); },
+  // Check now (and on its own, once, before the bill is shown: many)
+  async run(co, e, force, many){
     const s = this.st[e.id];
     if (s && s.busy) return s;
-    this.st[e.id] = Object.assign({}, s || {}, {busy: true}); render();
+    this.st[e.id] = Object.assign({}, s || {}, {busy: true}); if (many) this.soon(co.id); else render();
     let r; try { r = await this.live(co, e, force); } catch (err){ r = {ok: false, why: plainMsg((err && err.message) || String(err))}; }
     const st = this.st[e.id] = {busy: false, at: Date.now(), ok: r.ok, found: r.ok ? r.found : null, readAt: r.readAt || "", why: r.why || "", via: r.via || ""};
     if (r.ok && r.found){ this.markIn(co, e, r.found); st.said = e.x.invoiceNo + " is in Tally (" + this.vchSay(r.found) + ")."; postNote(co.id, st.said); }
-    refreshStats(co.id); render();
+    if (many) this.soon(co.id); else { refreshStats(co.id); render(); }
     return st;
   },
   // what the page says of a bill sent and not confirmed: {state: checking | notchecked | notfound | unsure, text}
