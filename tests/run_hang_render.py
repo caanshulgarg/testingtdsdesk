@@ -13,6 +13,8 @@ The React test build (app/dist-test, or TDSDESK_SITE), Sentry forced on (window.
 import os, sys, json, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sentry_guard import NO_SENTRY_DNS, TEST_INGEST   # never the real Sentry (04-Dec-2026)
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import run_tally_page_clean as T
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
@@ -37,7 +39,7 @@ BUILD = """(n) => new Promise((done) => { const t = document.createElement('tabl
 def main():
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
     with sync_playwright() as p:
-        br = p.chromium.launch()
+        br = p.chromium.launch(args=[NO_SENTRY_DNS])
         pg = br.new_page(viewport={"width": 1440, "height": 900}); pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.add_init_script("(() => { window.__fincomSentryForce = true; })()")
         sent = []
@@ -45,7 +47,7 @@ def main():
             try: body = route.request.post_data or ""
             except Exception: body = ""
             sent.append(body); route.fulfill(status=200, body="{}", headers={"Access-Control-Allow-Origin": "*"})
-        pg.context.route("https://*.ingest.us.sentry.io/**", onsentry)
+        pg.context.route(TEST_INGEST + "/**", onsentry)
         pg.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
         pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500)
         pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })")

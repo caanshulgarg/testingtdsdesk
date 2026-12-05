@@ -48,6 +48,7 @@ from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cf_pages
+from sentry_guard import TEST_INGEST, NO_SENTRY_DNS, guard
 SITE = os.path.abspath(os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test")))
 OLD = os.environ.get("TDSDESK_OLD")          # a published older build (main's review/ of an earlier commit)
 PORT = int(os.environ.get("HEAL_PORT") or 8394)
@@ -59,11 +60,12 @@ def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
     if not c: fails.append(w)
 
+# main's headers for review/ (the tests' made-up Sentry address added to connect-src: a test build reports there only)
 RULES = cf_pages.parse("""
 /*
   X-Content-Type-Options: nosniff
 /review/*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co http://127.0.0.1:* http://localhost:* https://o4512221111320576.ingest.us.sentry.io; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co http://127.0.0.1:* http://localhost:* https://o4512221111320576.ingest.us.sentry.io https://sentry-test.fincom.invalid; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
 /review/assets/*
   Cache-Control: public, max-age=31536000, immutable
 /review/
@@ -224,9 +226,11 @@ def browser_on(ctx, which):
     return pg
 
 with sync_playwright() as p:
-    br = p.chromium.launch()
+    # next-fix-sentry-tests (04-Dec-2026: 17 heal reports from these runs reached the real staging project): this build
+    # reports to the made-up TEST_INGEST only; this browser cannot look up any Sentry address, and every context refuses one
+    br = p.chromium.launch(args=[NO_SENTRY_DNS]); LEAKS = []
     def ctx_new():
-        c = br.new_context(viewport={"width": 1280, "height": 760}); c.add_init_script(INIT)
+        c = br.new_context(viewport={"width": 1280, "height": 760}); c.add_init_script(INIT); guard(c, LEAKS)
         c.route("**/*.supabase.co/**", lambda r: r.fulfill(status=401, body="{}"))
         return c
     try:
@@ -258,7 +262,7 @@ with sync_playwright() as p:
 
         def healed(label, broken_dir, hold_css=False, expect_prev=True):
             ctx = ctx_new(); sent = []
-            ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+            ctx.route(TEST_INGEST + "/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
             pg = browser_on(ctx, NEW)
             MAP["review"] = broken_dir; HOLD["css"] = hold_css
             if hold_css:   # the kept styles gone too (the worker's and the browser's): the page's request goes to the line through the worker
@@ -318,7 +322,7 @@ with sync_playwright() as p:
             print("6. a slow opening (next-fix-hang-home, FINCOM-APP-STAGING-B/-F, 12-Nov-2026 06:52 UTC): the program still opening")
             print("   this browser's saved work 12 s after the page's files came: no healing; FinCom drawn when it is ready")
             ctx = ctx_new(); sent = []
-            ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+            ctx.route(TEST_INGEST + "/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
             pg = browser_on(ctx, NEW)
             # this browser's database answers 12 s late (a large firm's work read on a slow office PC), on the next opening only
             ctx.add_init_script(SLOW_IDB)
@@ -343,7 +347,7 @@ with sync_playwright() as p:
         if want("7"):
             print("7. an opening that throws after its first step: the last good build, as before")
             ctx = ctx_new(); sent = []
-            ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+            ctx.route(TEST_INGEST + "/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
             pg = browser_on(ctx, NEW)
             # on review/ only, once: start() throws as it leaves its first step, "owner" (as a fault in LocalOwner.boot would: the firm never loaded)
             ctx.add_init_script("""(() => { let on = false; try { on = /^\\/review\\//.test(location.pathname) && sessionStorage.getItem('zz-throw') === '1'; if (on) sessionStorage.removeItem('zz-throw'); } catch (e) {}
@@ -366,7 +370,7 @@ with sync_playwright() as p:
         if want("8"):
             print("8. a healthy opening drawn after the note's 20 s: no note, no healing")
             ctx = ctx_new(); sent = []
-            ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+            ctx.route(TEST_INGEST + "/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
             ctx.add_init_script("try{if(!sessionStorage.getItem('zz-slow-once')){sessionStorage.setItem('zz-slow-once','1');sessionStorage.setItem('zz-slow-idb','13000')}}catch(e){}")
             ctx.add_init_script(SLOW_IDB)
             MAP["review"] = NEW; HOLD["legacy"] = 9
@@ -386,7 +390,7 @@ with sync_playwright() as p:
         if want("9"):
             print("9. a fresh publish on a slow line (review M2): the new build's styles 6 s on the line, the previous build's worker in charge")
             ctx = ctx_new(); sent = []
-            ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+            ctx.route(TEST_INGEST + "/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
             pg = browser_on(ctx, OLDD)
             MAP["review"] = NEW; HOLD["css_ms"] = 6; t0 = time.time()
             try: pg.reload(wait_until="commit")
@@ -403,7 +407,7 @@ with sync_playwright() as p:
         if want("9b"):
             print("9b. a fresh publish whose styles come slowly but steadily (40 pieces over 18 s; review of 07f485ee4, finding 2)")
             ctx = ctx_new(); sent = []
-            ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+            ctx.route(TEST_INGEST + "/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
             pg = browser_on(ctx, OLDD)
             MAP["review"] = NEW; HOLD["trickle"] = 18; t0 = time.time(); prev = None
             try: pg.reload(wait_until="commit")
@@ -421,7 +425,7 @@ with sync_playwright() as p:
         if want("10"):
             print("10. a fresh publish and a dead line (the new styles never come): the last good build, as before")
             ctx = ctx_new(); sent = []
-            ctx.route("**/*.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
+            ctx.route(TEST_INGEST + "/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}")))
             pg = browser_on(ctx, OLDD)
             MAP["review"] = NEW; HOLD["css"] = True; t0 = time.time()
             try: pg.reload(wait_until="commit")
@@ -518,7 +522,7 @@ with sync_playwright() as p:
 
         if want("14"):
             print("14. site storage blocked (Chrome, all site data blocked; review of 2c14ce5cf, finding 1), a build that fails as it starts")
-            ctx = br.new_context(viewport={"width": 1280, "height": 760}); ctx.add_init_script(BLOCK)
+            ctx = br.new_context(viewport={"width": 1280, "height": 760}); ctx.add_init_script(BLOCK); guard(ctx, LEAKS)
             ctx.route("**/*.supabase.co/**", lambda r: r.fulfill(status=401, body="{}"))
             navs = []; MAP["review"] = NEW
             pg = ctx.new_page()
@@ -558,7 +562,7 @@ with sync_playwright() as p:
             ok(n1 == 2 and "/review-prev/" in pg.url, "review/ opened twice in all (the failing build, the one pressed): %d (%s)" % (n1, navs))
             ctx.close()
         def blocked_ctx(more=None):
-            c = br.new_context(viewport={"width": 1280, "height": 760}); c.add_init_script(BLOCK)
+            c = br.new_context(viewport={"width": 1280, "height": 760}); c.add_init_script(BLOCK); guard(c, LEAKS)
             if more: c.add_init_script(more)
             c.route("**/*.supabase.co/**", lambda r: r.fulfill(status=401, body="{}"))
             pg = c.new_page(); navs = []
@@ -696,4 +700,5 @@ with sync_playwright() as p:
             ctx.close()
     finally:
         br.close(); srv.shutdown(); shutil.rmtree(TMP, ignore_errors=True)
+ok(not LEAKS, "nothing sent to any Sentry address, only to the tests' made-up one (%s)" % LEAKS[:4])
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); sys.exit(1 if fails else 0)

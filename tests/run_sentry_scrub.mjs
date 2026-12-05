@@ -17,7 +17,7 @@ const ALLOWED = {
   top: ["event_id", "timestamp", "platform", "level", "release", "environment", "exception", "message", "breadcrumbs", "tags", "user", "request", "contexts", "sdk", "fingerprint", "extra"],
   exception: ["type", "value", "mechanism", "stacktrace"], mechanism: ["type", "handled"], frame: ["filename", "function", "module", "lineno", "colno", "in_app"],
   breadcrumb: ["type", "category", "level", "timestamp", "message", "data"], crumbData: ["from", "to", "size_mb", "kind", "ready", "pieces", "piece", "of", "state", "reason", "file"],
-  tags: ["route", "install", "where", "kind", "guard", "firm", "mode", "tool", "firm_id", "client_id", "step", "status", "api_error", "model", "request_id", "db_code", "chunk", "msg_code"], user: ["id"], request: ["url", "headers"], headers: ["User-Agent"],
+  tags: ["route", "install", "where", "kind", "guard", "firm", "mode", "tool", "firm_id", "client_id", "step", "status", "api_error", "model", "request_id", "db_code", "chunk", "msg_code", "tries", "isolate", "isolate_age", "warm_up"], user: ["id"], request: ["url", "headers"], headers: ["User-Agent"],
   contexts: ["os", "runtime", "browser"], context: ["name", "version"], sdk: ["name", "version", "settings"], settings: ["infer_ip"],
 };
 function shape(e) {
@@ -287,6 +287,35 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   ok(hf("clientRow", "hang") === "clientRow" && hf("DIV.onclick", "hang") === "DIV.onclick" && hf("r", "hang") === "r", "a hang event's stack: code names and browser invokers kept (" + [hf("clientRow", "hang"), hf("DIV.onclick", "hang")].join(",") + ")");
   ok(hf("PostStep") === "PostStep", "other events' stacks keep component names as before (" + hf("PostStep") + ")");
   ok(t({ foreign_other: "12" }).foreign_other === "12" && !t({ foreign_other: "1000" }).foreign_other && !t({ foreign_other: "tds01" }).foreign_other, "foreign_other: a count only");
+}
+
+// ---- tally-ingest's failed computer-key lookup (Sentry FINCOM-CLOUD-STAGING-E, 04-Dec-2026: a "Signal timed out." that
+// could not be told apart because the lookup's tags were dropped): the real lookupTags() result passes through scrubEvent
+// with all four tags kept, each only in its own exact shape (no free text, no other value)
+{
+  const G = await import(path.join(ROOT, "server", "tally-cloud", "dbgateway.js"));
+  const lt = (tags) => S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", level: "error", release: "tally-ingest-2.4.0",
+    exception: { values: [{ type: "TimeoutError", value: "Signal timed out." }] }, tags: { where: "device_lookup", ...tags } }).tags || {};
+  const cases = [
+    { tries: 2, served: 1, ageMs: 21000, warmDone: true },
+    { tries: 1, served: 0, ageMs: 4000, warmDone: false },
+    { tries: 0, served: 3, ageMs: 600000, warmDone: true },
+    { tries: 3, served: 0, ageMs: 59999, warmDone: false },
+  ];
+  for (const c of cases) {
+    const real = G.lookupTags(c), out = lt(real);
+    ok(["tries", "isolate", "isolate_age", "warm_up"].every((k) => out[k] === real[k]) && out.where === "device_lookup",
+      "a failed lookup's tags kept (" + JSON.stringify(real) + " -> " + JSON.stringify(out) + ")");
+  }
+  const bad = [
+    { tries: "4" }, { tries: "10" }, { tries: "02" }, { tries: "1 " }, { tries: "ALPHA" }, { tries: "-1" },
+    { isolate: "hot" }, { isolate: "Warm" }, { isolate: "warm fresh" }, { isolate: "Mehta Traders" },
+    { isolate_age: "<5s" }, { isolate_age: "12s" }, { isolate_age: ">=60s " }, { isolate_age: "60000" },
+    { warm_up: "yes" }, { warm_up: "Done" }, { warm_up: "pending: 27AAAPZ9999Z1Z5" }, { warm_up: "" },
+  ].filter((b) => Object.keys(lt(b)).some((k) => k !== "where"));
+  ok(bad.length === 0, "a lookup tag of any other value dropped" + (bad.length ? " (kept: " + JSON.stringify(bad) + ")" : ""));
+  const full = S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { where: "device_lookup", ...G.lookupTags({ tries: 2, served: 1, ageMs: 21000, warmDone: true }) } });
+  ok(shape(full).length === 0, "a failed lookup's event carries only allowed fields (" + JSON.stringify(shape(full)) + ")");
 }
 
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");

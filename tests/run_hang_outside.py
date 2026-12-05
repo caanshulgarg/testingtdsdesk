@@ -37,6 +37,7 @@ os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from playwright.sync_api import sync_playwright
 import tally_shapes as TS
+from sentry_guard import NO_SENTRY_DNS   # never the real Sentry (04-Dec-2026)
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 PORT = int(os.environ.get("OUTSIDE_PORT") or 8437)
 OWN_MS = int(os.environ.get("OWN_MS") or 200)
@@ -80,11 +81,11 @@ def tags(body):
 try:
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(os.path.join(tmp, "profile"), channel="chromium", headless=True, viewport={"width": 1440, "height": 900}, service_workers="block",
-                                                   args=["--disable-extensions-except=" + ext, "--load-extension=" + ext])
+                                                   args=["--disable-extensions-except=" + ext, "--load-extension=" + ext, NO_SENTRY_DNS])
         fx = TS.make(); cloud = TS.FakeCloud(fx); loop = []; sent = []
         ctx.add_init_script("(() => { window.__fincomSentryForce = true; })()"); ctx.add_init_script(TS.signin_script(fx))
         ctx.route("https://*.supabase.co/**", cloud.route)
-        ctx.route("https://*.ingest.us.sentry.io/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}", headers={"Access-Control-Allow-Origin": "*"})))
+        ctx.route("https://sentry-test.fincom.invalid/**", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, body="{}", headers={"Access-Control-Allow-Origin": "*"})))
         ctx.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(LATEST)))
         ctx.route("http://127.0.0.1:*/**", TS.bridges("own253", loop))
         def page(mode):
