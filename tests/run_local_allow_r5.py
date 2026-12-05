@@ -124,6 +124,7 @@ def run(br, look):
     for rec, nm, devs in (("paired", "silent30", lambda: zara("ago:31", "open")), ("remembered", "nocloud", lambda: [])):
         scene(devs(), "prompt", rec, True)
         for where in ("home", "Made-up Zara Traders"):
+            E("() => { FCTallySimple.LOCALB.noBox = false; }")   # (the browser not asked yet in this pop)
             openpop(where)
             sel = ".tally-pop [data-tally-pop-act=leave-allow]"
             if not pg.locator(sel).count(): ok(False, "P1 %s/%s %s: the pop offers Allow (%s)" % (rec, nm, where, popt()[:200])); pg.keyboard.press("Escape"); continue

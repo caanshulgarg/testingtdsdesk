@@ -34,8 +34,11 @@ const Bridge = {
   // next-fix-local-allow (review of round 0, H3): the browser may not reach 127.0.0.1 (Chrome 142+: "denied", or "prompt"
   // on a site not itself on this computer): that, never "not running", in plain words; "Show me how" (lib/toastNext.js)
   BLOCKED: "This browser may not reach FinCom Bridge yet. Allow this site to reach apps on this computer, then try again.",
-  async cut(){
+  // (fix round 1 of the check run, low: own: a press to this computer's bridge (Bridge.call) gives the leave only where
+  // FCOwn.blocked would, with this browser's own fact of a bridge here; a laptop with none: base's words)
+  async cut(own){
     try {
+      if (own && typeof FCOwn === "object" && FCOwn.ownKnown && !FCOwn.ownKnown()) return false;
       const q = n => navigator.permissions.query({name: n}).then(r => r.state, () => ""), v = (await q("loopback-network")) || (await q("local-network-access"));
       return v === "denied" || (v === "prompt" && (typeof FCOwn === "object" && FCOwn.pub ? FCOwn.pub() : !/^(localhost|127\.)/.test(location.hostname)));
     } catch (e){ return false; }
@@ -166,7 +169,7 @@ const Bridge = {
     // the owner's condition: no key, no posting, no computer key before the bridge at this address proved itself
     if (!(await this.ensureProven())){
       const other = this.lastProbe && this.lastProbe.yours === false;
-      if (!this.lastProbe && (this.leaveOff() || await this.cut())) throw {code: "bridge_blocked", message: this.BLOCKED};
+      if (!this.lastProbe && (this.leaveOff() || await this.cut(true))) throw {code: "bridge_blocked", message: this.BLOCKED};
       if (!again && await this.refind()) return this.call(path, body, ms, true);
       if (other) throw {code: "bridge_other_user", message: "The FinCom Bridge at " + this.cfg().url + " is another Windows user's on this computer, and FinCom did not find yours on ports 9100\u20139199. Install FinCom Bridge for your own Windows user (the setup, \u201cJust for me\u201d)."};
       throw {code: this.lastProbe ? "bridge_unproven" : "bridge_down", message: this.lastProbe
@@ -187,7 +190,7 @@ const Bridge = {
       r = await fetch(c.url.replace(/\/+$/, "") + path, {method: body ? "POST" : "GET", headers: Object.assign({"X-Bridge-Key": c.key}, body ? {"Content-Type": "application/json"} : {}), body: body ? JSON.stringify(body) : undefined, signal: ctl.signal, cache: "no-store"});
     } catch (e){
       delete this.proven[c.url.replace(/\/+$/, "")];
-      if (e && e.name !== "AbortError" && (this.leaveOff() || await this.cut())) throw {code: "bridge_blocked", message: this.BLOCKED};
+      if (e && e.name !== "AbortError" && (this.leaveOff() || await this.cut(true))) throw {code: "bridge_blocked", message: this.BLOCKED};
       if (!again && e && e.name !== "AbortError" && await this.refind()) return this.call(path, body, ms, true);
       throw {code: "bridge_down", message: e && e.name === "AbortError" ? "FinCom Bridge did not answer in time. Check the FinCom Bridge icon near the clock (right-click \u2192 Test connection)." : "FinCom Bridge is not running on this computer (" + c.url + "). Check the FinCom Bridge icon near the clock (right-click \u2192 Test connection)."};
     } finally { clearTimeout(timer); }

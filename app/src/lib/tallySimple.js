@@ -17,7 +17,7 @@ import { QUIET } from "./quietReads.js";
 // next-tally-own-status: this person's own bridge and own Tally (the look on this computer, ownBridge, ownState, placeOf)
 // are lib/ownBridge.js's, loaded at the app's start; the Tally page's tables and words here read them as before
 import { NOT_MINE, AWAY, NOT_SET, lc, sameUser, fresh, bridgesOf, cfgOf, LOCALB, lookOnce, rescanLocal, localPick, rememberedOwn, day, ownBridge, NEED_V, BLOCKED, bridgeSay,
-  NO_CO, NO_CO_HELP, NO_TALLY, placeOf, onTallyPc, ownState, localOpen, vk, cannotLook } from "./ownBridge.js";
+  NO_CO, NO_CO_HELP, NO_TALLY, placeOf, onTallyPc, ownState, localOpen, vk, cannotLook, blocked } from "./ownBridge.js";
 export * from "./ownBridge.js";
 // next-link-follow (migration 146): where a linked book is read from, and when nothing can answer
 import { readWhere, followFetch, reasked } from "./readFollow.js";
@@ -229,7 +229,7 @@ export function checkedSay(lead) {
       : why ? why : "your Tally is not open.";
     const office = mineB ? mineSay : "";
     // (next-fix-local-allow: the browser's leave is said once, by step 1 or its optional line: here only that it is still to do)
-    const me = LOCALB.busy ? "Still looking on this computer." : cannotLook() ? (o.state === "ok" ? "" : "This browser still may not reach FinCom Bridge: step 1.")
+    const me = LOCALB.busy ? "Still looking on this computer." : LOCALB.perm === "denied" || blocked() ? (o.state === "ok" ? "" : "This browser still may not reach FinCom Bridge: step 1.")
       : here ? (o.state === "ok" ? "This computer's FinCom Bridge is connected." : mineB ? "" : "This computer's FinCom Bridge is not answering.")
       : own.how === "linked" ? "This computer has no FinCom Bridge: your login uses the office's."
       : o.own ? "This computer's FinCom Bridge does not answer here." : NO_TALLY + ".";

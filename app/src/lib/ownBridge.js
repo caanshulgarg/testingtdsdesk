@@ -291,9 +291,14 @@ export function ownKnown() {
     const o = mineState(); return !!(o.own || o.kept);
   } catch (e) { return false; }
 }
+// fix round 1 of the check run (causes 1, regression 2): "denied" as "prompt": the leave only with this browser's own fact
+// of a bridge here; a laptop with none keeps FinCom's cloud's facts and actions, as on base (its Tally page's step 1 still
+// says the leave: base's step)
 export function blocked() {
-  try { return cannotLook() && !(typeof Bridge === "object" && Bridge.up && Bridge.up()) && (LOCALB.perm === "denied" || ownKnown()); } catch (e) { return false; }
+  try { return cannotLook() && !(typeof Bridge === "object" && Bridge.up && Bridge.up()) && ownKnown(); } catch (e) { return false; }
 }
+// (the same own facts without asking ownState: bridgeSay and placeOf run inside it)
+const ownFact = () => !!(cfgOf().key || rememberedOwn() || keptRec());
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayW = (t) => { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "-" + MON[d.getMonth()] + "-" + d.getFullYear(); };
 const timeW = (t) => { const d = new Date(t); return isNaN(d) ? "" : dayW(t) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
@@ -370,7 +375,9 @@ export function bridgeSay(list0) {
   if (!list.length && LOCALB.perm === "denied") return { kind: "blocked", words: BLOCKED };
   // next-fix-local-allow: the browser has not let the page in yet (Chrome 142+ "prompt", on a site that is not itself on
   // this computer: Chrome asks before such a site reaches 127.0.0.1): step 1's Allow asks it (LOCALB.pubPage: tests)
-  if (!list.length && askable()) return { kind: "ask", words: ASK };
+  // (fix round 1 of the check run, states 3 / regression 1: only with this browser's own fact of a bridge here; a laptop
+  // with none: base's words and its laptop page, with the Download)
+  if (!list.length && askable() && ownFact()) return { kind: "ask", words: ASK };
   return { kind: list.length ? "notrunning" : "nothing", words: "FinCom Bridge is not running in this Windows login: start it, or install it." +
     (list.length ? "" : " If it is running, choose Allow when the browser asks to let this site reach apps on this computer.") };
 }
@@ -436,7 +443,7 @@ export const upBeat = (b) => { const p = [].concat(b.ports || []).filter(Boolean
 export function placeOf() {
   if (cfgOf().key || (LOCALB.list || []).length || rememberedOwn()) return "pc";
   // (next-fix-local-allow: "prompt" on a public site: the browser has not let the look reach this computer yet either)
-  return LOCALB.list === null || LOCALB.cut || LOCALB.blocked || LOCALB.perm === "denied" || askable() ? "unknown" : "laptop";
+  return LOCALB.list === null || LOCALB.cut || LOCALB.blocked || LOCALB.perm === "denied" || (askable() && ownFact()) ? "unknown" : "laptop";
 }
 export const onTallyPc = () => placeOf() === "pc";
 // (words only: never names for "Open", never this login's)
@@ -542,7 +549,7 @@ export function icon() {
   if (o.state === "away") return { icon: "none", word: "Not connected", line: AWAY + "." };
   // (this computer not looked at yet: "Not connected on this computer", not "no Tally" yet; "Checking" only while it looks)
   // (review of round 1, L1: the browser not let in, or a bridge kept from before sign-out: not "No Tally", which step 1 belies)
-  return o.state === "checking" ? { icon: "none", word: "Checking", line: "Checking your Tally…" } : { icon: "none", word: LOCALB.list !== null && !o.kept && !cannotLook() ? NO_TALLY : NOT_HERE, line: "" };
+  return o.state === "checking" ? { icon: "none", word: "Checking", line: "Checking your Tally…" } : { icon: "none", word: LOCALB.list !== null && !o.kept && !blocked() ? NO_TALLY : NOT_HERE, line: "" };
 }
 // next-fix-local-allow: a client's Tally sign (src/js/49 tallyHereNow) when this browser does not reach its own bridge on
 // 127.0.0.1 but FinCom's cloud heard it in the last 3 minutes: the bridge's own beat, never "Bridge stopped"; null otherwise
