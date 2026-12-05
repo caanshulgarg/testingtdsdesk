@@ -137,6 +137,11 @@ def run(br, look, width):
     G = "#app [data-tsm-guide]"
     ok(E("() => !!(window.FCNewLook && window.FCNewLook.on())") == (look == "new"), "the %s look is on" % look)
     def scene(devs, perm, paired, pings=None):
+        # (check round 1, regression low 6: the bridges' answers set before the permission changes: a change to "granted"
+        # starts a look at once (onPerm), which must find what this scene says; and no look left busy from the last scene)
+        LOOP["pings"] = pings or {}; LOOP["asked"].clear()
+        try: pg.wait_for_function("() => !FCTallySimple.LOCALB.busy", timeout=8000)
+        except Exception: pass
         E("(v) => window.__permSet(v)", perm)
         E(T.SETUP, [devs, comps(devs[0]["id"]) if devs else [], [], "owner", CLIENTS, True, BOOKS])
         E("() => { window.__linksApi = false; }")
@@ -155,7 +160,7 @@ def run(br, look, width):
           if (paired === 'kept' || paired === 'keptother') localStorage.setItem(LocalOwner.P + 'keptbridge', JSON.stringify({id: 'go-7', url: 'http://127.0.0.1:9101', at: '2026-12-03T10:15:00.000Z', uid: paired === 'kept' ? uid : 'made-up-other-user'}));
           if (paired === 'remembered') localStorage.setItem(LocalOwner.P + 'ownbridge', JSON.stringify({id: 'go-7', port: 9101, user: 'SRV9\\zara'}));
           Bridge.st = {state: 'off', sessions: [], open: [], at: Date.now(), error: ''}; }""", paired)
-        E("() => { const L = FCTallySimple.LOCALB; Object.assign(L, {list: null, busy: false, at: 0, ports: '', sig: '', n: 1, perm: undefined}); FCTallySimple.rescanLocal(); }")
+        E("() => { const L = FCTallySimple.LOCALB; Object.assign(L, {list: null, busy: false, at: 0, ports: '', sig: '', n: 1, perm: undefined, noBox: false}); FCTallySimple.rescanLocal(); }")
         E("() => Bridge.on() ? Bridge.refresh(true).catch(() => {}) : null")
         E("() => { S.view = 'home'; S.coId = null; S.tallyMore = {}; S.tallyGuide = {}; S.tsm = null; S.tallyTab = 'computers'; navHome('tally'); }")
         pg.wait_for_timeout(4500)

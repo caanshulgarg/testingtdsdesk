@@ -9,8 +9,12 @@ as on base 94e7e49ca. Made-up data (tests/run_local_allow.py fixtures: SRV9, zar
   L2 a laptop, "prompt" on a public site, no bridge of its own (laptop_prompt_silent / _notopen): the Tally page as on
      base: no "press Allow", no "Nothing else is needed", the Download there; and Bridge.call says what base says
      (bridge_down), never bridge_blocked
-  P1 the top Tally sign's pop-up, "prompt" and blocked: Allow pressed, the browser shows no box (the permission stays
-     "prompt"): within 2.5 s a message and the steps to allow it by hand, and Allow is not offered again as it was
+  P1 the top Tally sign's pop-up, "prompt" and blocked: Allow pressed, the permission stays "prompt" (no box, or a box
+     the person is still reading: Chrome reports the same): within 2.5 s a message that holds either way ("If the browser
+     showed no box…", never "The browser showed no box") and the steps by hand, which Hide hides; a line saying "press
+     Allow" keeps the Allow button; then "granted" 3 s after the press: no word of "no box" is left (check round 1)
+  L1 also (check round 1, states 2, causes low 1, regression low 7): the Tally page keeps base's "stopped answering"
+     title (silent) and base's Download, never "Nothing else is needed" beside it
   P2 the pop-up at step 3 ("prompt", own bridge heard, Tally's connection off): the line is a Tally cause, so its action
      is base's Check again with See the 6 steps, never a bare Allow
   P3 a client not linked, blocked: the pop says the leave's sentence above its Allow / Check again
@@ -100,6 +104,12 @@ def run(br, look):
         r = words()
         said = [k for k in ("post", "sign", "here", "target", "panel") if LEAVE.search(r[k])]
         ok(r["leave"] is False and not said, "L1 laptop_denied_%s: not blocked, no leave words on the signs, panel or Post preview (leave %s, said in %s)" % (nm, r["leave"], said))
+        top = txt("#app [data-tsm-top]"); gd = txt("#app [data-tsm-guide]")
+        dl = E("() => [...document.querySelectorAll('#app a, #app button')].filter((e) => /Download FinCom Bridge/.test(e.textContent) && e.offsetParent !== null).length")
+        # (check round 1, states 2: base's "stopped answering" title kept above step 1; causes low 1 / regression low 7:
+        # base's Download kept, and never "Nothing else is needed" beside it)
+        if nm == "silent": ok("stopped answering" in top, "L1 laptop_denied_silent: the Tally page's title is base's 'stopped answering' (%s)" % top[:220])
+        ok(dl >= 1 and "Nothing else is needed" not in top + gd, "L1 laptop_denied_%s: the Tally page keeps base's Download, no 'Nothing else is needed' (dl %d: %s)" % (nm, dl, (top + " | " + gd)[:260]))
         if nm == "silent":
             ok("not running or cannot reach FinCom" in r["post"], "L1 laptop_denied_silent: the Post sign gives the cloud's cause (%s)" % r["post"][:200])
             ok("Update from Tally" in r["panel"] and "Upload Day Book or masters" in r["panel"], "L1 laptop_denied_silent: the panel keeps the cloud's actions (%s)" % r["panel"][:300])
@@ -129,9 +139,23 @@ def run(br, look):
             sel = ".tally-pop [data-tally-pop-act=leave-allow]"
             if not pg.locator(sel).count(): ok(False, "P1 %s/%s %s: the pop offers Allow (%s)" % (rec, nm, where, popt()[:200])); pg.keyboard.press("Escape"); continue
             before = popt(); pg.click(sel); pg.wait_for_timeout(2500)
-            after = popt(); msg = E("() => !!document.querySelector('.tally-pop [data-tally-pop-msg]')"); steps = E("() => !!document.querySelector('.tally-pop [data-tsm-allow-steps]')")
-            again = pg.locator(sel).count()
-            ok(msg and steps and not again, "P1 prompt/%s/%s %s: a message and the steps 2.5 s after Allow, no same Allow again (msg %s, steps %s, allow %d): %s" % (rec, nm, where, msg, steps, again, after[:260]))
+            after = popt(); mt = E("() => { const e = document.querySelector('.tally-pop [data-tally-pop-msg]'); return e ? e.textContent : ''; }"); steps = E("() => !!document.querySelector('.tally-pop [data-tsm-allow-steps]')")
+            again = pg.locator(sel).count(); line = E("() => { const e = document.querySelector('.tally-pop [data-tally-pop-line]'); return e ? e.textContent : ''; }")
+            # (check round 1, causes 1 / states 3 / regression 5: a box still open also reads "prompt": the message never
+            # claims there was none; states 4: the line's "press Allow" and the pop's action agree)
+            ok(mt and steps and "The browser showed no box" not in mt and re.search(r"If the browser showed no box", mt), "P1 prompt/%s/%s %s: 2.5 s after Allow a message that holds either way and the steps (msg %r, steps %s): %s" % (rec, nm, where, mt, steps, after[:260]))
+            ok(bool(again) or not re.search(r"press Allow", line), "P1 prompt/%s/%s %s: a line saying 'press Allow' has the Allow button (allow %d, line %r)" % (rec, nm, where, again, line[:160]))
+            # (states low 3: the steps shown after no box can be hidden)
+            hide = ".tally-pop [data-tally-pop-how-allow]"
+            hb = pg.locator(hide).count()
+            if hb: pg.click(hide); pg.wait_for_timeout(300)
+            ok(hb == 1 and not E("() => !!document.querySelector('.tally-pop [data-tsm-allow-steps]')"), "P1 prompt/%s/%s %s: Hide hides the steps after no box (%d)" % (rec, nm, where, hb))
+            if hb: pg.click(hide); pg.wait_for_timeout(300)
+            # (the person answers the box, or allows by hand, 3 s after the press: the message goes with the permission)
+            E("() => window.__permSet('granted')"); pg.wait_for_timeout(3000)
+            mt2 = E("() => { const e = document.querySelector('.tally-pop [data-tally-pop-msg]'); return e ? e.textContent : ''; }")
+            ok(not re.search(r"no box|by hand", mt2), "P1 prompt/%s/%s %s: granted 3 s after the press: no word of 'no box' is left (msg %r): %s" % (rec, nm, where, mt2, popt()[:260]))
+            E("() => window.__permSet('prompt')")
             pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
     print("== P2. the pop at step 3 (a Tally cause): Check again and See the 6 steps, never a bare Allow")
     for rec in ("paired", "remembered"):
