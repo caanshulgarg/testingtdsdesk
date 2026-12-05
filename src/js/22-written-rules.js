@@ -421,9 +421,10 @@ async function uploadStatements(files, force, opts){
       // an account whose number matches exactly first, a remembered alias only after it (review 4)
       // (and never an alias when another client's account has this number: that client's card, review 5)
       // (check round 2 of fix round 3: a match on the last four digits alone, its bank not sure on both sides, comes after
-      // the person's own answer, here and on another client: base's bank-blind match never overrules "It is <account>")
+      // the person's own answer: base's bank-blind match never overrules "It is <account>"; check round 1 of fix round 4:
+      // another client's account blocks only that alias, never this client's own account of the same last four, as on base)
       const strong = a => { const w = {}; return bankAccIs(a, meta, last4, 1, w) && !w.weak; }, others = Object.values(S.companies).filter(c => c.id !== co.id);
-      let acc = co.bankAccounts.find(strong) || (others.some(c => (c.bankAccounts || []).some(strong)) ? null : co.bankAccounts.find(a => !bankAccIs(a, meta, last4, 1) && bankAccIs(a, meta, last4)) || co.bankAccounts.find(a => bankAccIs(a, meta, last4, 1)));
+      let acc = co.bankAccounts.find(strong) || (others.some(c => (c.bankAccounts || []).some(strong)) ? null : co.bankAccounts.find(a => !bankAccIs(a, meta, last4, 1) && bankAccIs(a, meta, last4))) || co.bankAccounts.find(a => bankAccIs(a, meta, last4, 1));
       // review 19: a statement whose account number could not be read is the same account when it can only be that one
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){

@@ -414,6 +414,19 @@ def p11_own_bank(br):
     r = pg.evaluate("() => typeof bankNameOf0 === 'function' ? [bankNameOf0('Central Bank of India A/c 5555'), bankNameOf0('South Indian Bank CA'), bankNameOf0('HDFC Bank')] : 'not loaded'")
     ok(r == ["Central Bank of India", "South Indian Bank", "HDFC Bank"], "a ledger's bank is its longest bank name (%s)" % (r,))
     ctx.close()
+    # (i) check round 1 of fix round 4: the customer's address wraps so that another bank's name stands alone on a line, the
+    # statement's own bank only in its logo: never the sure bank (a guess), the client's own masked statement filed unasked as on base
+    AW = {"A1": ["Statement of Account", "Name : Sample Works Pvt Ltd", "Address : Flat 4, Building 2,", "Bank of Baroda", "Apartments, Sector 5, Vashi 400703", "Account No : XXXXXXXX2468"],
+          "A2": ["Account Statement", "Sample Works Pvt Ltd", "C-7, Second Floor,", "Canara Bank", "Staff Quarters, Jayanagar", "Bengaluru 560011", "Account No : XXXXXXXX2468"]}
+    for k, head in AW.items():
+        put(k + "11i.pdf", pdf(head, 1160 + int(k[1]), 10))
+        ctx, pg = setup(br)
+        pg.evaluate("() => { S.companies.cMain.bankAccounts.push({id: 'sb', bank: 'State Bank of India', acct: '30123456782468', last4: '2468', ifsc: 'SBIN0001234', bankBy: 'ifsc', ledger: 'SBI CA 2468'}); }")
+        m = pg.evaluate("(l) => statementMeta(l).bankBy || ''", head)
+        w = upload(pg, [k + "11i.pdf"]); st = pg.evaluate(STM, "cMain"); accs = pg.evaluate(ACC, "cMain")
+        ok(m != "head" and not w["asked"] and ("sb:" + k + "11i.pdf") in st and len(accs) == 2,
+           "[%s] an address bank alone on a wrapped line is no sure bank (%s): the masked statement is filed in the client's own SBI ··2468, nothing asked, no new account (%s; %s; %s)" % (k, m, [a[:170] for a in w["asked"]], accs, st))
+        ctx.close()
 
 @part
 def p12_lows(br):
@@ -511,6 +524,29 @@ def p13_heading_bank(br):
             "State Bank of India/head", "State Bank of India/head", "State Bank of India/guess", "State Bank of India/guess", "/"]
     ok(r == want, "the title line names the bank (never dropped for a Road / Lane line under it); an address bank never does; a second bank makes it a guess (%s)" % ([(a, b) for a, b in zip(r, want) if a != b] or r,))
     ctx.close()
+    # (f) check round 1 of fix round 4: this client's own account matched by its last four only (saved before the branch, no
+    # bankBy, or a guess) comes before another client's account of the same bank and last four that the branch made: the
+    # client's own masked statement is filed in its own account unasked, as on base, never sent to the other client
+    OWN = {"full": {"id": "sb", "bank": "State Bank of India", "acct": "30123456782468", "last4": "2468"},
+           "masked": {"id": "sb", "bank": "State Bank of India", "acct": "XXXXXXXX2468", "last4": "2468"},
+           "ifsc": {"id": "sb", "bank": "State Bank of India", "acct": "30012342468", "last4": "2468", "ifsc": "SBIN0001234"},
+           "guess": {"id": "sb", "bank": "State Bank of India", "acct": "XXXXXXXX2468", "last4": "2468", "bankBy": "guess"}}
+    OTH = {"ifsc": {"id": "os", "bank": "State Bank of India", "acct": "30999999992468", "last4": "2468", "ifsc": "SBIN0009999", "bankBy": "ifsc"},
+           "same": {"id": "os", "bank": "State Bank of India", "acct": "30999999992468", "last4": "2468", "ifsc": "SBIN0001234", "bankBy": "ifsc"},
+           "pre": {"id": "os", "bank": "State Bank of India", "acct": "30999999992468", "last4": "2468", "ifsc": "SBIN0001234"},
+           "head": {"id": "os", "bank": "State Bank of India", "acct": "XXXXXXXX2468", "last4": "2468", "bankBy": "head"}}
+    XC = [("X1", "", "full", "ifsc"), ("X2", "", "masked", "head"), ("X3", "SBIN0001234", "full", "same"), ("X4", "", "full", "head"),
+          ("C2", "SBIN0001234", "masked", "same"), ("C3", "", "guess", "head"), ("C5", "", "masked", "pre"), ("W1", "", "ifsc", "ifsc"), ("W2", "", "guess", "ifsc")]
+    for k, ifsc, own, oth in XC:
+        if only and k not in only.split(","): continue
+        put(k + "13x.pdf", pdf(["STATE BANK OF INDIA", "Statement of Account", N, "Account No : XXXXXXXX2468"] + (["IFSC : " + ifsc] if ifsc else []), 1400 + int(k[1]) + ord(k[0]), 10))
+        ctx, pg = setup(br)
+        pg.evaluate("([a, b]) => { S.companies.cMain.bankAccounts.push(Object.assign({ledger: 'SBI CA 2468'}, a)); S.companies.cOther.bankAccounts.push(Object.assign({ledger: 'SBI'}, b)); }", [OWN[own], OTH[oth]])
+        w = upload(pg, [k + "13x.pdf"]); cs = mine(w, k + "13x.pdf"); st = pg.evaluate(STM, "cMain")
+        so = pg.evaluate("async () => ((await BankDB.get('stmts:cOther')) || []).map(s => s.acctId + ':' + s.fileName)")
+        ok(("sb:" + k + "13x.pdf") in st and not so and not w["asked"] and not any(c["kind"] == "other" for c in cs) and "Made-up Other Traders" not in " ".join(c["text"] for c in cs),
+           "[%s] own %s account, other client's %s account: the masked SBI ··2468 is filed in the client's own account, nothing asked, no other-client card (%s; %s; %s)" % (k, own, oth, texts(cs), st, so))
+        ctx.close()
 
 @part
 def p14_remove_kept(br):
@@ -531,6 +567,16 @@ def p15_coop_ifsc(br):
     r = pg.evaluate("""() => [['SAMPLE URBAN CO-OPERATIVE BANK LTD - Statement of Account', 'Name : Sample Works Pvt Ltd', 'Account No : 001234567892468', 'IFSC : IBKL0123SUC'],
       ['IDBI BANK LTD - STATEMENT OF ACCOUNT', 'Account No : 0123104000002468', 'IFSC : IBKL0000123'], ['Statement of Account', 'Account No : 0123104000002468', 'IFSC : IBKL0000123']].map(h => statementMeta(h).bank)""")
     ok(r == ["SAMPLE URBAN CO-OPERATIVE BANK LTD", "IDBI Bank", "IDBI Bank"], "a co-op title with an IBKL IFSC keeps its own name; IDBI's heading, or none, is IDBI Bank as on base (%s)" % (r,))
+    # (check round 1 of fix round 4) an account type or a label with 'Bank' in it is no co-operative bank's title
+    r = pg.evaluate("""() => [['Account Statement', 'Account Type : Savings Bank', 'IFSC Code : IBKL0000123'], ['Bank Account Statement', 'IFSC Code : IBKL0000123'],
+      ['Statement of Account', 'Bank Branch : Andheri East', 'IFSC Code : IBKL0001234'], ['Customer Name : Sample Works Pvt Ltd', 'Bank : Andheri Branch', 'IFSC: IBKL0001234'],
+      ['Savings Bank Account', 'IFSC : IBKL0000123'], ['The Sample Nagrik Sahakari Bank Ltd', 'IFSC: IBKL0SNSB01'], ['Made-up Gramin Bank', 'IFSC: IBKL0MGB001']]
+      .map(h => statementMeta(h.concat(['Account No : XXXXXXXX2468'])).bank)""")
+    ok(r == ["IDBI Bank"] * 5 + ["The Sample Nagrik Sahakari Bank Ltd", "Made-up Gramin Bank"], "'Savings Bank', 'Bank Account', 'Bank Branch :', 'Bank :' are no bank's name: IDBI Bank; a co-op / sahakari / gramin title keeps its name (%s)" % (r,))
+    # a bank's title under a line that ends in an address word ('below', 'near', 'Above') keeps its name, as on base
+    r = pg.evaluate("""() => [['Your account details are given below', 'STATE BANK OF INDIA', 'Statement of Account'], ['Sample Works Pvt Ltd, 4 Main Road, near', 'HDFC BANK LTD', 'Statement of Account'],
+      ['12, Sample Road, Above', 'State Bank of India', 'Statement of Account']].map(h => statementMeta(h.concat(['Account No : XXXXXXXX2468'])).bank)""")
+    ok(r == ["State Bank of India", "HDFC Bank", "State Bank of India"], "a bank's title under a line ending 'below' / 'near' / 'Above' is named, as on base (%s)" % (r,))
     ctx.close()
 
 with sync_playwright() as p:

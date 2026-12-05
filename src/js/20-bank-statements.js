@@ -313,11 +313,16 @@ function statementMeta(lines, tail){
     const ment = all.filter(x => !all.some(y => y !== x && y.at <= x.at && y.end >= x.end && y.end - y.at > x.end - x.at) &&
       !/\breserve\s*$/i.test(t.slice(Math.max(0, x.at - 12), x.at)));
     if (!ment.length) return null;
-    const title = x => { const ls = t.lastIndexOf("\n", x.at) + 1, l = line(x); const rest = l.slice(0, x.at - ls) + " " + l.slice(x.end - ls); return !rest
+    // (check round 1 of fix round 4: a line is a title only above the customer's details, never below a Name / Address /
+    // Customer label or a line that ends with a comma, where it is the customer's address wrapped: "Flat 4, Building 2," / "Bank of Baroda")
+    const above = x => t.slice(0, t.lastIndexOf("\n", x.at) + 1), wrapped = x => /,[ \t]*\n[ \t]*$/.test(above(x));
+    const title = x => { const ls = t.lastIndexOf("\n", x.at) + 1, l = line(x); const rest = l.slice(0, x.at - ls) + " " + l.slice(x.end - ls);
+      if (wrapped(x) || /^[ \t]*(?:customer|name|address|addr)\b/im.test(above(x))) return false; return !rest
       .replace(/(?:[a-z.&'\-]+\s+){0,4}branch\b(?:\s*[:\-]\s*[a-z .&'\-]{0,30}$)?/gi, " ")
       .replace(/\b(?:the|ltd|limited|statements?|of|accounts?|a\/c|ac|acct|details|detailed|savings|current|overdraft|od|cc|cash|credit|e-?statement|customer|copy|transactions?|history|passbook|bank)\b/gi, " ")
       .replace(/[\s.,:;\-–|()]+/g, ""); };
-    const addr = x => /(?:\bnear|\bnr|\bopp|\bopposite|\bb\s*\/\s*h|\bbehind|\bbesides?|\bnext\s*to|\badj|\badjacent|\badjoining|\babove|\bbelow|\bin\s*front|\bfacing|\bclose\s*to)(?:\s*(?:to|of|by)\b)?[\s.:,\-]*$/i.test(t.slice(Math.max(0, x.at - 24), x.at)) ||
+    // (the place word before the name only on the name's own line, never on a title line: "... given below" / "STATE BANK OF INDIA")
+    const addr = x => wrapped(x) || !title(x) && /(?:\bnear|\bnr|\bopp|\bopposite|\bb\s*\/\s*h|\bbehind|\bbesides?|\bnext\s*to|\badj|\badjacent|\badjoining|\babove|\bbelow|\bin\s*front|\bfacing|\bclose\s*to)(?:[ \t]*(?:to|of|by)\b)?[ \t.:,\-]*$/i.test(t.slice(Math.max(t.lastIndexOf("\n", x.at) + 1, x.at - 24), x.at)) ||
       (!title(x) && /^[ \t]+(?:colony|layout|nagar|chowk|building|bldg|compound|lane|atm|circle|square|complex|marg|road|street|cross|quarters|apartments?|apts?|bhavan|bhawan|towers?|society|chs|staff|officers|employees|flats|enclave|residency|plaza|house)\b/i.test(t.slice(x.end, x.end + 16)));
     // (a short name names the bank only on a title line: "Axis Mall" in an address is no bank's name)
     const kept = ment.filter(x => !addr(x)), tl = kept.filter(title), from = tl.length ? tl : kept.filter(x => x.full);
@@ -344,8 +349,10 @@ function statementMeta(lines, tail){
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";
   // (an IBKL IFSC is also a co-operative bank's that clears through IDBI: named IDBI Bank only when the heading says IDBI,
-  // else by the heading's own bank title, "<name> Co-operative Bank Ltd", when it has one; check round 2 of fix round 3)
-  const coop = byIfsc && byIfsc[0] === "IBKL" && !/\bIDBI\b/i.test(head) && lines.map(l => String(l).split(/\s+[-–|]\s+|\s+statement\b/i)[0].trim()).find(l => /\bbank\b/i.test(l) && l.length <= 60 && !bankNameIn(l));
+  // else by the heading's own bank title, "<name> Co-operative Bank Ltd", when it has one; check round 2 of fix round 3;
+  // only a line that reads as a bank's own name, never "Account Type : Savings Bank" or "Bank Account": check round 1 of fix round 4)
+  const coop = byIfsc && byIfsc[0] === "IBKL" && !/\bIDBI\b/i.test(head) && lines.map(l => String(l).split(/\s+[-–|]\s+|\s+statement\b/i)[0].trim()).find(l => /\bbank\b/i.test(l) && l.length <= 60 && !bankNameIn(l) &&
+    /co-?op|sahakari|urban|nagrik|gramin|bank\s*(?:ltd|limited)\b/i.test(l) && !/:|\b(?:savings|current|account|branch)\b/i.test(l));
   if (coop) meta.bank = coop;
   if (meta.bank) meta.bankBy = icici || byIfsc ? "ifsc" : inHead && inHead.sure ? "head" : "guess";
   const D = "(\\d{1,2}[\\s\\/.\\-][A-Za-z0-9]{2,9}[\\s\\/.\\-]\\d{2,4}|\\S+)", per = txt.match(new RegExp("(?:from|period)(?:\\s*date)?\\s*[:\\-]?\\s*" + D + "\\s*(?:to|-)(?:\\s*date)?\\s*[:\\-]?\\s*" + D, "i"));
