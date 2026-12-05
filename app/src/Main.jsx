@@ -62,10 +62,13 @@ function Screen() {
   return t === "help" ? <Help /> : t === "today" ? <Today /> : t === "compliance" ? (newLook() ? <NLDue /> : <Compliance />) : t === "inbox" ? <InboxAll /> : t === "tally" ? (newLook() ? <NLTally /> : <TallyHome />) : t === "integrations" ? <Integrations /> : t === "meetings" ? <Meetings /> : t === "daily" ? <DailyCheck /> : t === "rules" ? <FirmSettings /> : <Clients />;
 }
 
+// the new look's bank: the bar is the lines' own (not under Statements, Rules or Reconciliation; an Undo waits in b.undo
+// for the return to the lines: next-fix-nl-suggest third review)
+const nlBankOff = () => S.nlBankTab === "stmts" || S.nlBankTab === "recon" || (typeof bankTab === "function" && bankTab() === "rules");
 // the bar at the foot of a client's bank, sales or bills
 function Bar() {
   if (S.view !== "company") return null;
-  if (S.tab === "bank") return B() && !B().loading && curStmt() && !(newLook() && S.nlBankTab === "stmts") ? <BankBar /> : null;
+  if (S.tab === "bank") return B() && !B().loading && curStmt() && !(newLook() && nlBankOff()) ? <BankBar /> : null;
   if (S.tab === "sales") return salesBarOn() ? <SalesBar /> : null;
   return S.tab === "invoices" ? <ActionBar /> : null;
 }
