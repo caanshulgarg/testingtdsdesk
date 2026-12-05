@@ -107,6 +107,7 @@ async function readStatement(file, progress, force, opts){
   // own balance check (meta.baseRead: checkBalances). Not a reading of Claude's or of FinCom's AI: those are their own
   if (!(best && /Claude|AI/.test(best.method)) && (src.pages || src.grids || src.ocr.length)){
     const q = await BankBase.read(src, file);
+    if (q && best) await BankBase.pause();
     const why = q && q.rows.length ? (best ? BankBase.keeps(best.p, q) : "unread") : "";
     if (why){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); best = {p: q, score: BankBase.scoreParse(q), method: q.how}; diag.baseWhy = why; }
   }

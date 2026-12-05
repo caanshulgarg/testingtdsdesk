@@ -454,11 +454,14 @@ const BankBase = (() => {
   // the earlier reader's own choice: of the readings it made, the first with the best score above nothing (null: none)
   function choose(list){ let best = null; list.forEach(p => { const sc = scoreParse(p); if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc}; }); return best && best.p; }
   // the earlier reader on what readStatement read: {pages} of a text PDF, {file, grids} of a sheet, {ocr: [pages]} read by OCR
+  // (each reading in its own turn of the page, a long statement never holding the page for all of them at once)
+  const pause = () => new Promise(ok => setTimeout(ok, 0));
   async function read(src, file){
-    const out = [], copy = pages => pages.map(p => Object.assign({}, p, {items: p.items.map(it => Object.assign({}, it))})), tryIt = (how, f) => { try { const p = f(); if (p){ p.how = how; out.push(p); } } catch (e){} };
-    if (src.grids){ try { const p = await parseSheetStatement(file); p.how = "Excel/CSV with headings"; out.push(p); } catch (e){} src.grids.forEach((g, i) => tryIt("Excel/CSV without headings (sheet " + (i + 1) + ")", () => parseByLines(sheetAsPages(g)))); }
-    if (src.pages){ tryIt("PDF with headings", () => parsePdfStatement(copy(src.pages))); if (src.pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0) >= 50) tryIt("PDF without headings", () => parseByLines(copy(src.pages))); }
-    (src.ocr || []).forEach(pg => { tryIt("OCR with headings", () => parseByHeadings(copy(pg))); tryIt("OCR without headings", () => parseByLines(copy(pg).map(p => ({items: joinOcrWords(p.items)})))); });
+    const out = [], copy = pages => pages.map(p => Object.assign({}, p, {items: p.items.map(it => Object.assign({}, it))})), tryIt = async (how, f) => { await pause(); try { const p = f(); if (p){ p.how = how; out.push(p); } } catch (e){} };
+    if (src.grids){ try { const p = await parseSheetStatement(file); p.how = "Excel/CSV with headings"; out.push(p); } catch (e){} for (let i = 0; i < src.grids.length; i++) await tryIt("Excel/CSV without headings (sheet " + (i + 1) + ")", () => parseByLines(sheetAsPages(src.grids[i]))); }
+    if (src.pages){ await tryIt("PDF with headings", () => parsePdfStatement(copy(src.pages))); if (src.pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0) >= 50) await tryIt("PDF without headings", () => parseByLines(copy(src.pages))); }
+    for (const pg of src.ocr || []){ await tryIt("OCR with headings", () => parseByHeadings(copy(pg))); await tryIt("OCR without headings", () => parseByLines(copy(pg).map(p => ({items: joinOcrWords(p.items)})))); }
+    await pause();
     return choose(out);
   }
   // does today's reading (p) prove better than the earlier one (q)? Each read and checked by its own reader, lines matched
@@ -494,7 +497,7 @@ const BankBase = (() => {
   }
   // (today's balance check, for today's reading: the one of src/js/22-bank-guards.js)
   const checkBalancesNow = (rows, meta) => globalThis.checkBalances(rows, meta);
-  return {read, keeps, checkBalances, scoreParse};
+  return {read, keeps, checkBalances, scoreParse, pause};
 })();
 if (typeof globalThis === "object") globalThis.BankBase = BankBase;
 /* @react-lazy: end */

@@ -29,7 +29,7 @@ const want = ["num", "r2", "MONTHS", "toIsoDate", "cellText", "bankAmount", "ban
   "bankErr", "errText", "Market", "TDSCH", "TDS24Q", "registersLoad", "BankBase", "joinOcrWords"].filter(has);
 const h = load(HTML, want), C = h.ctx;
 Object.keys(h.x).forEach((k) => { if (!(k in C)) C[k] = h.x[k]; });
-C.window = C; C.ensureXlsx = async () => {}; C.googleAvailable = () => false;
+C.window = C; C.ensureXlsx = async () => {}; C.googleAvailable = () => false; if (!C.setTimeout) C.setTimeout = setTimeout;   // (BankBase pauses between readings: review 6)
 vm.runInContext(fs.readFileSync(path.join(here, "..", "assets", "xlsx.js"), "utf8"), C);
 
 // the page's client store and the stubbed AI (SheetAI.map's place)
