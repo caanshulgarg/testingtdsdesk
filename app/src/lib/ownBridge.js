@@ -182,7 +182,14 @@ function onPerm() {
   if (v === was) return;
   // (allowed now: looked again as a person's ask; refused now: the page says so)
   // (review: only when allowed; a permission reset to "ask" never starts a look by itself: the browser would ask unasked)
-  if (v === "granted") { HERE.last = null; LOCALB.busy = false; LOCALB.n++; look(); }
+  // (fix round 2 of the check round, causes 2 / states 7: the answer of an earlier press (Connect this computer, Find
+  // Tally) was given before the change: it goes with it, never left beside the new state's words)
+  // (and the support card's own copy of the permission, lib/tallyConnect.js LNA, says the same at once)
+  try { const OC = typeof window === "object" && window.FCOneClick && window.FCOneClick.OC; if (OC) Object.assign(OC, { c: null, f: null, g: null });
+    const T = typeof window === "object" && window.FCTallyConnect; if (T && T.LNA && v) T.LNA.st = v; } catch (e) { /* none drawn */ }
+  if (v === "granted") { HERE.last = null; LOCALB.busy = false; LOCALB.n++; look();
+    // (and this browser's bridge asked again at once: its error from while it was blocked is not kept until the next poll)
+    try { if (typeof Bridge === "object" && Bridge.st) { if (Bridge.st.error === Bridge.BLOCKED) Bridge.st = Object.assign({}, Bridge.st, { error: "" }); if (Bridge.on() && Bridge.refresh) Promise.resolve(Bridge.refresh(true)).catch(() => {}).then(soonDraw); } } catch (e) { /* drawn below */ } }
   // (review of round 4, 9: refused now: what was found here before cannot be reached any more, so the page's step and its
   // Allow line follow at once, not at the next look; this browser's bridge is asked again, which ends in the leave)
   else if (cannotLook()) { HERE.last = null; LOCALB.list = []; try { if (typeof Bridge === "object" && Bridge.on() && Bridge.refresh) Promise.resolve(Bridge.refresh(true)).catch(() => {}).then(soonDraw); } catch (e) { /* drawn below */ } }
@@ -264,7 +271,8 @@ export function keptRec() {
 //              (rememberedOwn), a bridge kept from before sign-out (keptRec), or FinCom's cloud's own / kept bridge;
 //              whether or not FinCom's cloud lists it; or (review of round 5) a bridge of the firm heard now: installed,
 //              as step 1 said since round 0. It decides step 1's Download line alone, never blocked()
-//   blocked()  the browser may not look on 127.0.0.1 (denied, or "prompt" on a public site) and nothing answers here.
+//   blocked()  the browser may not look on 127.0.0.1 (denied, or "prompt" on a public site) and nothing answers here
+//              (fix round 2: on "prompt", only with this browser's own fact of a bridge here, ownKnown below).
 //              Review of round 5 (states 2): whatever this browser knows; nothing can be known until Allow is pressed, so
 //              the page leads with Allow and every surface says that one cause (known() only drops step 1's Download)
 export function known() {
@@ -273,8 +281,18 @@ export function known() {
     const o = mineState(); return !!(o.own || o.kept);
   } catch (e) { return false; }
 }
+// fix round 2 of the check round (regression 8): "prompt" is the leave only when this browser has its OWN fact of a bridge
+// here (a key, found here before, kept from before sign-out, FinCom's cloud's own one); a laptop with none keeps what
+// FinCom's cloud knows of the firm's bridges elsewhere (silent, Tally closed), as on base. A bridge of the firm heard now
+// is not this browser's fact (it decides step 1's Download line only, known above)
+export function ownKnown() {
+  try {
+    if ((typeof Bridge === "object" && Bridge.on && Bridge.on()) || rememberedOwn() || keptRec()) return true;
+    const o = mineState(); return !!(o.own || o.kept);
+  } catch (e) { return false; }
+}
 export function blocked() {
-  try { return cannotLook() && !(typeof Bridge === "object" && Bridge.up && Bridge.up()); } catch (e) { return false; }
+  try { return cannotLook() && !(typeof Bridge === "object" && Bridge.up && Bridge.up()) && (LOCALB.perm === "denied" || ownKnown()); } catch (e) { return false; }
 }
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayW = (t) => { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "-" + MON[d.getMonth()] + "-" + d.getFullYear(); };
@@ -548,7 +566,7 @@ export const sees = (devId) => { try { if (S.account && S.account.me && S.accoun
 // (k: the link as its asker already has it; tallyLine, src/js/49, gives its own: tallyLinkOf asks tallyLine)
 export const line = (co, k) => { try { return farLine(lastEntry(co, k || (typeof tallyLinkOf === "function" ? tallyLinkOf(co) : null))); } catch (e) { return farLine(""); } };
 if (typeof window === "object") {
-  window.FCOwn = { state: mineState, bridge: mineBridge, place: placeOf, has, icon, sees, line, LOCALB, refused: refusedNow, hereCloud, cannotLook, known, blocked, pub:() => (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage()) };
+  window.FCOwn = { state: mineState, bridge: mineBridge, place: placeOf, has, icon, sees, line, LOCALB, refused: refusedNow, hereCloud, cannotLook, known, ownKnown, blocked, pub:() => (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage()) };
   // the look on this computer, once for this tab: after the firm's computers are first read (their bridges' ports are
   // asked too), or 6 s; the page is drawn with the answer (look), and now with what is remembered
   let n = 0;

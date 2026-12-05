@@ -791,10 +791,13 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
       {s && s.update && !s.stopped && kind !== "version" && kind !== "lna" && <p className="tsc-line note" data-tsc-update="">{"A newer FinCom Bridge is ready for this computer. "}<UpdateBtn m={m} /></p>}
     </>}
     {/* the clicks' answers, in plain words (each once; a line goes when the next click answers) */}
+    {/* (fix round 2 of the check round, causes 2: while the browser's leave is the cause, no earlier press's answer beside it) */}
+    {kind !== "lna" && <>
     <Line r={c} hook="connect" />
     {c && c.st === "code" && (codeBelow ? <p className="note" data-oc-code-below="">Or type the 6 digits in Connect this computer below.</p> : <div className="oc-code"><CodeBox /></div>)}
     {c && (c.st === "none" || c.st === "old") && <div className="oc-dl"><DownloadBtn m={m} primary /></div>}
     {(kind === "tally" || (f && f.st !== "found")) && <Found f={f} />}
+    </>}
   </section>;
 }
 // the page's list: the companies OPEN in Tally right now (live: the beats every 30 s, this browser's bridge, and Refresh),

@@ -933,6 +933,8 @@ const TCloud = {
     // (audit 22-Nov-2026, tally-pages 10: no computer's name or Windows login in these words)
     const own = this.bridgesHeard().filter(r => r.go && !r.old && r.id && this.isOwn(r));
     const head = "Nobody can post into " + company + " from your sign-in just now: ";
+    // (fix round 2 of the check round, causes 1: the browser may not reach its own bridge: that one cause, never Install)
+    if (typeof Bridge === "object" && Bridge.leaveOff && Bridge.leaveOff()) return Bridge.say(null, "");
     if (!own.length) return head + "FinCom has not heard from a FinCom Bridge of yours. Install FinCom Bridge on the computer where you use Tally, as your own Windows user (\u201cJust for me\u201d), and connect it to FinCom; then open " + company + " in Tally there and post again.";
     const has = own.filter(r => this.hasOpen(r, company));
     if (has.length) return head + "your FinCom Bridge has it open but is set to Changes only or only reads Tally. Ask the firm\u2019s owner to switch Changes only off for it (Tally page), then post again.";

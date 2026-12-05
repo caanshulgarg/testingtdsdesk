@@ -1711,7 +1711,7 @@ function doAct(act, t){
       const b = S.books, t = Audit.today(), r = S.tallyRange || {from: Audit.iso(Audit.fyStart(t)), to: Audit.iso(t)};
       const from = Audit.ymd(r.from), to = Audit.ymd(r.to);
       if (!from || !to || from > to){ toast("Choose a period: from a date to a later one."); break; }
-      if (!bridgeLive(CO())){ toast("Open this company in Tally with the bridge running."); break; }
+      if (!bridgeLive(CO())){ toast(Bridge.say(null, "Open this company in Tally with the bridge running.")); break; }
       LK.keepSet({now: true}, "Updating from Tally now. The books here follow in a few minutes.");
       break;
     }

@@ -207,6 +207,7 @@ def run(br, look, extra):
     print("== T5. the support page's connect look words the leave as every other surface (Bridge.BLOCKED)")
     for perm, pub in (("denied", False), ("prompt", True)):
         for rec in ("remembered", "none"):
+            if perm == "prompt" and rec == "none": continue   # (fix round 2, finding 8: not blocked: the press itself asks the browser)
             scene(heard(), perm, rec, pub)
             r = E("async () => { const r = await FCTallyConnect.connectNow(); return [r.st, r.say, Bridge.BLOCKED]; }")
             ok(r[1] == r[2], "T5 %s/%s: connectNow says Bridge.BLOCKED (%s)" % (perm, rec, r[:2]))
@@ -235,7 +236,7 @@ def run(br, look, extra):
         r = E("""() => { const e = document.querySelector('.tally-pop'); if (!e) return null; const vis = (x) => x.offsetParent !== null;
           const c = e.cloneNode(true); c.querySelectorAll('[data-tally-pop-dl-alt]').forEach((x) => x.remove());
           return {text: c.textContent.replace(/\\s+/g, ' '), dl: e.querySelectorAll('[data-tally-pop-download]').length, alt: e.querySelectorAll('[data-tally-pop-dl-alt] [data-tally-pop-download]').length,
-            link: e.querySelectorAll('[data-tally-pop-link]').length, icon: e.getAttribute('data-tally-pop'), allow: [...e.querySelectorAll('[data-tally-pop-act=leave-allow]')].filter(vis).length,
+            link: e.querySelectorAll('[data-tally-pop-link]').length, icon: (e.querySelector('[data-tally-pop-word]') || {}).textContent === 'Linked' ? 'linked' : e.getAttribute('data-tally-pop'), allow: [...e.querySelectorAll('[data-tally-pop-act=leave-allow]')].filter(vis).length,
             acts: [...e.querySelectorAll('button, a')].filter((x) => vis(x) && !x.closest('[data-tally-pop-dl-alt]') && !x.matches('[data-tally-pop-page]')).map((x) => x.textContent.replace(/\\s+/g, ' ').trim()),
             known: FCOwn.known(), leave: Bridge.leaveOff()}; }""")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
