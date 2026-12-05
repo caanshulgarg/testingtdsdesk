@@ -64,7 +64,13 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
   xxxi. salary rows with ids, a Payroll keep (one list), a 24Q sheet with Jul and Aug, a plain reopen: the server and a
         second browser hold Jul and Aug only (the old rows not brought back)
   xxxii. a month kept while the refill's read is on its way: kept in the books, this browser's copy and the server
-BOOKSOPEN_ONLY=r5 (r6, r7) runs the round 5 (6, 7) sections alone; BOOKSOPEN_ONLY=main the sections before them (each part runs
+ fix round 8 (made-up rows):
+  xxxiii. the server holds salary rows an older build held back (May-Sep) under one list ([Oct]); a browser with no copy, or
+        with the one month, opens the client and sync starts, then a TDS page and a save: no row is removed, the server
+        and the books hold May-Oct; a month the person then removes is removed on the server
+  xxxiv. a copy wiped by an ITR save (ITR only, or salary and ITR), both paths, sync late and on at opening: the server's
+        ITR state keeps its fields, with the copy's own fields laid over them; the server's other ITR items stay
+BOOKSOPEN_ONLY=r5 (r6, r7, r8) runs the round 5 (6, 7, 8) sections alone; BOOKSOPEN_ONLY=main the sections before them (each part runs
 in under 10 minutes; the whole file takes longer).
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
 import os, sys, json, tempfile, threading, functools, http.server
@@ -516,12 +522,72 @@ def round7(br):
         ctx.close()
 
 
+# fix round 8 (xxxiii-xxxiv)
+def held8():
+    sal = [dict(emp7(m), id="sal:mu%02d-1" % m) for m in (5, 6, 7, 8, 9)]
+    out = [row(101, "salary", "", {"$t": "arr"})] + [row(102 + n, "salary", "#" + x["id"], x, n) for n, x in enumerate(sal)]
+    return out + [row(107, "salary", "", [emp7(10)])]
+HIDDEN8 = "() => { const m = new Map(); (window.__rows.c1 || []).forEach((r) => m.set(r.key + '|' + r.item, r)); return [...m.values()].filter((r) => r.key === 'salary' && r.item[0] === '#' && !r.deleted).map((r) => r.data.month).sort(); }"
+ITR8 = {"2026|state": {"form": "ITR-3", "resident": "RES", "regime": "new", "pfAdmin": 1200, "accepted": {"chk-made-up-1": {"note": "Made-up note", "at": "2026-11-20", "by": "made.up@example.com"}},
+        "versions": [{"n": 1, "at": "2026-11-21", "by": "made.up@example.com"}], "at": "2026-11-21T10:00:00Z", "by": "made.up@example.com"},
+        "2026|ais-made-up": {"kind": "ais", "label": "AIS", "key": "ais", "name": "ais-made-up.json", "size": 10, "sha": "abc", "at": "2026-11-20", "by": "made.up@example.com", "data": {"x": 1}}}
+PATCH8 = {"2026|state": {"esiCode": "MADEUP0001", "at": "2026-12-01T09:00:00Z", "by": "made.up@example.com"}}
+def srv_itr8(pg, items):
+    if items: return {x[1][1:]: x[2] for x in pg.evaluate(LIVE5, "c1") if x[0] == "itr" and x[1][:1] == "."}
+    return (pg.evaluate("() => window.__blob.data") or {}).get("itr") or {}
+
+def round8(br):
+    for who in ("fresh", "one month"):
+        print("== xxxiii (%s). salary rows an older build held back (May-Sep) under one list ([Oct]); the client opened, sync starts" % who)
+        ctx, pg = page(br, {"salary": [] if who == "fresh" else [emp7(10)], "tab": "import"}); settle(pg, 300)
+        if who == "fresh": pg.evaluate("async () => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', vouchers: [], meta: {from: '20260401', to: '20270331'}}); await (Books.q.c1 || Promise.resolve()); Cloud.on = on; }")
+        pg.evaluate("(r) => { window.__rows = {c1: r}; window.__sq = 200; }", held8())
+        pg.evaluate(FORGET); pg.evaluate(CLOUD, True); pg.evaluate(COMPACT6)
+        pg.evaluate(RELOAD7, "f-made-up"); sync_starts(pg, True)
+        pg.evaluate("async () => { TDS24Q.dedRows(); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
+        dels = [x for x in dels_of(pg) if x[0] == "salary"]
+        hid = pg.evaluate(HIDDEN8); sm = pg.evaluate(SRV7); bm = pg.evaluate(BKM7)
+        want = ["202605", "202606", "202607", "202608", "202609", "202610"]
+        ok(not dels and hid == want[:5], "xxxiii (%s). no salary row removed on the server (removed %s; May-Sep rows there %s)" % (who, dels, hid))
+        ok(sm == want, "xxxiii (%s). the server's salary holds May-Oct (%s)" % (who, sm))
+        ok(bm == want, "xxxiii (%s). the books hold May-Oct (%s)" % (who, bm))
+        pg.evaluate("async () => { const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202606'); BookSync.dropMonths(b, was); window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
+        sm = pg.evaluate(SRV7)
+        ok(sm == [m for m in want if m != "202606"], "xxxiii (%s). a month the person removes (Jun) is removed on the server (%s)" % (who, sm))
+        ctx.close()
+
+    for shape in ("itr", "salary and itr"):
+        for items, late in ((True, True), (True, False), (False, True), (False, False)):
+            mode = shape + ", " + ("live items" if items else "older blob path") + (", sync late" if late else ", sync on at opening")
+            print("== xxxiv (%s). a copy wiped by an ITR save; the server holds the client's ITR state" % mode)
+            ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+            pg.evaluate("async (it) => { S.books.itr = it; await saveBooks(); await (Books.q.c1 || Promise.resolve()); }", ITR8)
+            synced(pg, items)
+            if items: pg.evaluate(COMPACT6)
+            wiped = {"cid": "c1", "itr": PATCH8}
+            if shape != "itr": wiped["salary"] = [dict(KEPT, name="Made Up Emp 10", month="202610")]
+            pg.evaluate("async (w) => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', w); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }", wiped)
+            pg.evaluate(FORGET); pg.evaluate(OPEN6, late)
+            sync_starts(pg, items)
+            si = srv_itr8(pg, items); st = si.get("2026|state") or {}
+            lost = [k for k in ("form", "resident", "regime", "pfAdmin", "accepted", "versions") if st.get(k) != ITR8["2026|state"][k]]
+            ok(not lost and st.get("esiCode") == "MADEUP0001", "xxxiv (%s). the server's ITR state keeps its fields (lost %s) with the copy's own (esiCode %s)" % (mode, lost, st.get("esiCode")))
+            ok("2026|ais-made-up" in si, "xxxiv (%s). the server's other ITR item stays (%s)" % (mode, sorted(si)))
+            bi = (pg.evaluate("() => S.books.itr || {}") or {}).get("2026|state") or {}
+            ok(bi.get("form") == "ITR-3" and bi.get("esiCode") == "MADEUP0001", "xxxiv (%s). the books hold both (%s)" % (mode, sorted(bi)))
+            if shape != "itr":
+                sm = srv_months6(pg, items)
+                ok(sm == ["202607", "202608", "202609", "202610"], "xxxiv (%s). the server's salary keeps its months and the copy's (%s)" % (mode, sm))
+            ctx.close()
+
+
 with sync_playwright() as p:
     br = p.chromium.launch()
     try:
         if ONLY == "r5": round5(br); raise _Only()
         if ONLY == "r6": round6(br); raise _Only()
         if ONLY == "r7": round7(br); raise _Only()
+        if ONLY == "r8": round8(br); raise _Only()
         print("== i. Payroll: Keep with the books while the books open")
         ctx, pg = page(br, {})
         pg.wait_for_selector("[data-payroll]", timeout=15000)
@@ -975,6 +1041,7 @@ with sync_playwright() as p:
         round5(br)
         round6(br)
         round7(br)
+        round8(br)
     except _Only: pass
     finally:
         br.close()
