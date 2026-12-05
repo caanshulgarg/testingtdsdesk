@@ -76,7 +76,10 @@
      cleared and "gone back" written as the page really leaves (pagehide, within a minute of the press), not at the press;
      a page still here 3 s after the move (its leave was cancelled) gets its button and words back. Known and accepted:
      with storage blocked, a page of another site opened in the same tab could write such a name (build ids only; there
-     is no second store to check it against). -->
+     is no second store to check it against).
+     next-fix-sentry-tests (04-Dec-2026): the report is one Sentry issue per kind of heal ("FinCom healed itself: file not
+     loaded", the file in extra.file; fingerprint fincom-heal + kind), not one per build; sent from this computer
+     (localhost) it says environment "local". A test build reports to a made-up address only (vite.config.js). -->
 <script id="fincom-heal">(function(){var W=window,D=document,B="__FINCOM_BUILD__",R="__FINCOM_REPORT__",KEY="fincom:healed",NOTE="fincom:healed-note",done=false,loaded=0;
 try{performance.setResourceTimingBufferSize(1000)}catch(e){}
 var here=location.href.replace(/[?#].*$/,"").replace(/[^\/]*$/,""),path=here.replace(/^[a-z]+:\/\/[^\/]+/i,"");
@@ -91,7 +94,8 @@ function drawn(){return parsed()&&!D.querySelector("[data-boot-part]")}
 function opening(){var s=String(W.__fincomStage||"");return!!s&&s!=="drawn"&&!/^(healing|file not loaded|failed)/.test(s)&&(!W.performance||!performance.now||performance.now()<45000)}
 function line(t,id){try{var d=D.getElementById(id||"fincom-heal-line");if(!d){d=D.createElement("div");d.id=id||"fincom-heal-line";d.setAttribute("role","status");d.setAttribute("data-heal-line","");d.style.cssText="position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:10001;padding:8px 14px;border-radius:8px;background:#1E2A25;color:#fff;font:13px/1.4 -apple-system,Segoe UI,Arial,sans-serif;max-width:calc(100vw - 32px);box-sizing:border-box";(D.body||D.documentElement).appendChild(d)}d.textContent=t}catch(e){}}
 function report(reason,stage){try{var local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname),on=false;try{on=localStorage.getItem("fincom.report")==="on"}catch(e){}if(!R||(local&&!on))return;
-var body=JSON.stringify({message:"FinCom healed itself: "+reason,level:"warning",platform:"javascript",sdk:{name:"sentry.javascript.fincom",version:"0",settings:{infer_ip:"never"}},tags:{heal:reason.split(":")[0],build:B},extra:{ua:navigator.userAgent,url:path,sw:sw(),kept:D.documentElement.hasAttribute("data-boot-kept"),parsed:parsed(),loaded:!!loaded,stage:String(stage||"").split(":")[0].replace(/[^a-z -]/g,"").slice(0,24),ms:Math.round(W.performance&&performance.now?performance.now():0)}});
+var kind=reason.split(":")[0],file=reason.slice(kind.length+1).replace(/^\s+/,"").slice(0,80),ev={message:"FinCom healed itself: "+kind,fingerprint:["fincom-heal",kind],level:"warning",platform:"javascript",sdk:{name:"sentry.javascript.fincom",version:"0",settings:{infer_ip:"never"}},tags:{heal:kind,build:B},extra:{ua:navigator.userAgent,url:path,sw:sw(),kept:D.documentElement.hasAttribute("data-boot-kept"),parsed:parsed(),loaded:!!loaded,stage:String(stage||"").split(":")[0].replace(/[^a-z -]/g,"").slice(0,24),ms:Math.round(W.performance&&performance.now?performance.now():0)}};
+if(file)ev.extra.file=file;if(local)ev.environment="local";var body=JSON.stringify(ev);
 W.__fincomHealReport=body;fetch(R,{method:"POST",mode:"no-cors",keepalive:true,headers:{"Content-Type":"text/plain"},body:body}).catch(function(){})}catch(e){}}
 function clear(next){var left=0,over=false,end=function(){if(!over){over=true;next()}},one=function(){if(--left<=0)end()};setTimeout(end,2500);
 try{if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){left++;navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.filter(function(r){return r.scope===here}).map(function(r){return r.unregister()}))}).then(one,one)}}catch(e){}

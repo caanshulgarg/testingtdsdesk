@@ -20,8 +20,34 @@ const alias = [
 
 // Sentry (docs/sentry.md): error reports from the test build only, unless built with FINCOM_SENTRY=off; a live build never
 // carries src/sentry.js, and its page may not reach Sentry's address
-const SENTRY_INGEST = "https://o4512221111320576.ingest.us.sentry.io";
+// next-fix-sentry-tests (04-Dec-2026: our own Playwright runs sent 17 "FinCom healed itself" reports to the real staging
+// project): only the build that is published (publish-preview.sh: FINCOM_SENTRY=staging) carries Sentry's real address.
+// Any other test build (npm run build:test, the tests' and CI's) reports to a made-up address that only the tests answer
+// (.invalid is never looked up, so a report that slips past a test, a keepalive beacon after a reload say, goes nowhere),
+// and the build stops if the real address is left anywhere in the page's files (tests/run_sentry_noleak.py)
+const SENTRY_REAL = "o4512221111320576.ingest.us.sentry.io", SENTRY_MADE_UP = "sentry-test.fincom.invalid";
 const sentryOn = (mode) => mode === "test" && process.env.FINCOM_SENTRY !== "off";
+const sentryReal = (mode) => sentryOn(mode) && process.env.FINCOM_SENTRY === "staging";
+const SENTRY_INGEST_OF = (mode) => "https://" + (sentryReal(mode) ? SENTRY_REAL : SENTRY_MADE_UP);
+const sentryStore = (mode, amp) => SENTRY_INGEST_OF(mode) + "/api/4512221234724864/store/?sentry_version=7" + (amp ? "&amp;" : "&") + "sentry_key=7f2432ad2a6406244d931f4856c30933";
+function noRealSentry(mode) {
+  const off = sentryOn(mode) && !sentryReal(mode);
+  return {
+    name: "fincom-no-real-sentry",
+    // src/sentry.js's DSN: the made-up address in its place
+    renderChunk(code) { return off && code.includes(SENTRY_REAL) ? { code: code.split(SENTRY_REAL).join(SENTRY_MADE_UP), map: null } : null; },
+    writeBundle(o) {
+      if (!off) return;
+      const left = [], walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+        const f = d + "/" + e.name, rel = f.slice(o.dir.length + 1);
+        // FinCom Bridge's own program (assets/bridge-go) is not the page's: it runs on the firm's Windows computer
+        if (e.isDirectory()) { if (rel !== "assets/bridge-go") walk(f); } else if (fs.readFileSync(f).includes("o4512221111320576")) left.push(rel);
+      });
+      walk(o.dir);
+      if (left.length) throw new Error("Sentry's real address is still in this test build (" + left.join(", ") + "): only publish-preview.sh's build (FINCOM_SENTRY=staging) may carry it");
+    },
+  };
+}
 // stability batch 2: no font from Google (the IBM Plex link was never used), so neither its host is allowed
 // the bot check on the sign-in page (src/lib/bot.jsx, 26-Oct-2026): Cloudflare Turnstile's public site key, from
 // FINCOM_TURNSTILE_SITE_KEY or app/turnstile.json ({"test": "<key>", "live": "<key>"}). Empty: no widget, nothing of it in
@@ -39,7 +65,7 @@ const consoleUrl = (mode) => {
 };
 const csp = (mode, hashes = "") => "default-src 'self'; script-src 'self'" + hashes + (turnstileKey(mode) ? " " + TURNSTILE : "") + " 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
   "font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; " +
-  "connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co http://127.0.0.1:* http://localhost:*" + (sentryOn(mode) ? " " + SENTRY_INGEST : "") + "; " +
+  "connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co http://127.0.0.1:* http://localhost:*" + (sentryOn(mode) ? " " + SENTRY_INGEST_OF(mode) : "") + "; " +
   "worker-src 'self' blob:; frame-src 'self' blob:" + (turnstileKey(mode) ? " " + TURNSTILE : "") + "; object-src 'none'; base-uri 'self'; form-action 'self'";
 
 // 17-Oct-2026 (Mac Safari stuck on "Opening FinCom"): the code is written down to what Safari 14 and Chrome 87 read
@@ -121,7 +147,7 @@ function legacy(mode) {
       // storage prefix (the test build keeps its own, tdsdesk-test:) and id, and is allowed by its hash, the one inline script
       html = html.replace("__FINCOM_LS__", test ? "tdsdesk-test:" : "tdsdesk:").replaceAll("__FINCOM_BUILD__", BUILD_ID);
       // the page's own healer (index.html, fincom-heal) reports by its own beacon, on the testing site only
-      html = html.replace("__FINCOM_REPORT__", sentryOn(mode) ? SENTRY_INGEST + "/api/4512221234724864/store/?sentry_version=7&sentry_key=7f2432ad2a6406244d931f4856c30933" : "");
+      html = html.replace("__FINCOM_REPORT__", sentryOn(mode) ? sentryStore(mode) : "");
       // next-speed-2 (the speed plan, #7): guard.js (public/guard.js: the frame check and the helpers older Safari lacks) is
       // put inside the page, allowed by its hash below: the head no longer waits for a file of its own (served no-cache, a
       // round trip on every open without the service worker). The file is still published for older pages
@@ -132,7 +158,7 @@ function legacy(mode) {
         .map((m) => " 'sha256-" + crypto.createHash("sha256").update(m[1], "utf8").digest("base64") + "'").join("");
       html = html.replace("</head>", '<meta http-equiv="Content-Security-Policy" content="' + csp(mode, hashes) + '">\n</head>');
       // the "FinCom did not open" note (public/oldcheck.js) reports the browser on the testing site only
-      if (sentryOn(mode)) html = html.replace('<script src="./oldcheck.js"></script>', '<script src="./oldcheck.js" data-report="' + SENTRY_INGEST + '/api/4512221234724864/store/?sentry_version=7&amp;sentry_key=7f2432ad2a6406244d931f4856c30933"></script>');
+      if (sentryOn(mode)) html = html.replace('<script src="./oldcheck.js"></script>', '<script src="./oldcheck.js" data-report="' + sentryStore(mode, true) + '"></script>');
       if (test) html = html.replace("</head>", fs.readFileSync(new URL("./legacy/test-style.html", import.meta.url), "utf8") + "</head>").replace("<body>", '<body class="is-test">');
       // the testing site's words (the owner, 23-Nov-2026: "a long line is written [under FinCom] and below a purple line is
       // coming.. remove that also"): no bar at the foot and no words under the brand, in either look. The words, with a
@@ -234,7 +260,7 @@ export default defineConfig(({ mode }) => ({
   base: "./",
   define: { __REACT_BUILD__: JSON.stringify(stamp()), __BUILD_ID__: JSON.stringify(BUILD_ID),
     __FINCOM_SENTRY__: JSON.stringify(sentryOn(mode)), __TURNSTILE_KEY__: JSON.stringify(turnstileKey(mode)), __CONSOLE_URL__: JSON.stringify(consoleUrl(mode) || "https://console.fincom.live"), __SENTRY_RELEASE__: JSON.stringify("fincom-app-" + (sha() || BUILD_ID)) },
-  plugins: [react(), legacy(mode), fresh(), preloadFonts(), serviceWorker(mode)],
+  plugins: [react(), legacy(mode), fresh(), preloadFonts(), serviceWorker(mode), noRealSentry(mode)],
   resolve: { alias },
   build: { outDir: mode === "test" ? "dist-test" : "dist", emptyOutDir: true, target: TARGET },
 }));
