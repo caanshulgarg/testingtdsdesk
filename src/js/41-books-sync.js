@@ -188,17 +188,17 @@ const BookSync = {
   // was sent in place of the server's when the server held its salary as one list, as a Payroll keep sends it)
   monthOf(r){ return r && typeof r === "object" ? String(r.month || String(r.date || "").slice(0, 7).replace("-", "")) : ""; },
   gone: {},
-  // (fix round 9) g.rep: the months whose rows with ids the person replaced here (Payroll's Replace them, a new salary sheet):
-  // with the months taken out, the only ones whose rows the server holds and this copy lacks are removed there
+  // (fix round 9) g.rep: the ids of the rows the person replaced or took out here (Payroll's Replace them, a new salary sheet):
+  // with the months taken out, the only rows the server holds and this copy lacks that are removed there
   goneOf(cid){ const g = this.gone[cid] || (this.gone[cid] = new Set()); if (!g.rep) g.rep = new Set(); if (!g.at) g.at = IDBStore.get("salgone:" + cid).then(m => { ((m && m.months) || []).forEach(x => g.add(x)); ((m && m.rep) || []).forEach(x => g.rep.add(x)); }, () => {}); return g.at.then(() => g); },
   async keepGone(cid){ const g = await this.goneOf(cid); try { await IDBStore.write([["salgone:" + cid, {months: [...g], rep: [...g.rep]}]]); } catch (e){} },
   dropMonths(b, before){
     if (!b || !b.cid) return;
     const now = new Set((b.salary || []).map(r => this.monthOf(r))), out = [...new Set((before || []).map(r => this.monthOf(r)))].filter(m => !now.has(m)), g = this.gone[b.cid] || (this.gone[b.cid] = new Set());
-    const ids = new Set((b.salary || []).map(r => r && r.id).filter(Boolean)), rep = [...new Set((before || []).filter(r => r && r.id && !ids.has(r.id) && now.has(this.monthOf(r))).map(r => this.monthOf(r)))];
+    const ids = new Set((b.salary || []).map(r => r && r.id).filter(Boolean)), rep = (before || []).filter(r => r && r.id && !ids.has(r.id)).map(r => r.id);
     if (!out.length && !rep.length) return;
     if (!g.rep) g.rep = new Set();
-    out.forEach(m => g.add(m)); rep.forEach(m => g.rep.add(m));
+    out.forEach(m => g.add(m)); rep.forEach(id => g.rep.add(id));
     return this.keepGone(b.cid);
   },
   // the months of the server's list (or what was agreed with it) missing here that the person did not take out
@@ -231,9 +231,15 @@ const BookSync = {
     return clone(list);
   },
   // the removals sent: their marks done with (those set since stay)
-  // (fix round 9) live items: only the marks of months the server no longer holds rows of that this copy lacks
-  async goneDone(cid, was, held){ const g = await this.goneOf(cid), done = was.filter(m => !held.has(m)); if (!done.length) return; done.forEach(m => { g.delete(m); g.rep.delete(m); }); await this.keepGone(cid); },
-  async goneSent(cid, was){ if (!was.length) return; const g = await this.goneOf(cid); was.forEach(m => { g.delete(m); g.rep.delete(m); }); await this.keepGone(cid); },
+  // (fix round 9) live items: only the marks of months the server no longer holds rows of that this copy lacks, and of rows
+  // the server no longer holds
+  async goneDone(cid, was, wasRep, held){
+    const g = await this.goneOf(cid), done = was.filter(m => !held.months.has(m)), gone = wasRep.filter(id => !held.ids.has(id));
+    if (!done.length && !gone.length) return;
+    done.forEach(m => g.delete(m)); gone.forEach(id => g.rep.delete(id));
+    await this.keepGone(cid);
+  },
+  async goneSent(cid, was){ if (!was.length) return; const g = await this.goneOf(cid); was.forEach(m => g.delete(m)); g.rep.clear(); await this.keepGone(cid); },
   // (check 3) the work parts this copy lacks entirely that this browser's sync record (either path) holds items for
   async lacking(cid, saved){
     const keys = this.keys().filter(k => saved[k] === undefined), out = new Set(), sb = await this.loadBase(cid);

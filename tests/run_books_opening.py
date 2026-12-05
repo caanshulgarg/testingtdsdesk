@@ -661,6 +661,13 @@ def round9(br):
     serve9(pg, rows, True)
     dels = sal_dels9(pg); hid = pg.evaluate(HID9)
     ok(not dels and len([h for h in hid if h.startswith("202610")]) == 2 and len(hid) == 12, "xxxvi (two employees a month). nothing removed, the server keeps all 12 rows (removed %s; Oct rows %s)" % (dels, [h for h in hid if h.startswith("202610")]))
+    # the person then replaces Oct (as Payroll's Replace them does) on a copy whose Oct row has an id: only that row goes
+    pg.evaluate("""async (n) => { TDS24Q.dedRows(); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500));
+      const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202610').concat([n]); BookSync.dropMonths(b, was); window.__calls = [];
+      await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); TDS24Q.dedRows(); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); }""", dict(emp9("Made Up New Oct", 10), code="N1"))
+    dels = sal_dels9(pg); hid = pg.evaluate(HID9); bm = pg.evaluate("() => S.books.salary.map((x) => x.month + ':' + x.name).sort()")
+    ok(len([h for h in hid if h.startswith("202610:Made Up Emp T0")]) == 2 and not [d for d in dels if "-T0" in d[1]], "xxxvi (two employees a month). Oct replaced here: the held-back T01/T02 Oct rows stay (removed %s; rows %s)" % (dels, hid))
+    ok("202610:Made Up New Oct" in bm and "202610:Made Up Late Joiner" not in bm, "xxxvi (two employees a month). the books hold the new Oct row only (%s)" % bm)
     ctx.close()
 
     # xxxvii (finding 2): a month taken out under one list (elsewhere) stays out for a copy not found wiped
