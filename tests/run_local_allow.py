@@ -140,7 +140,7 @@ def run(br, look, width):
         # (check round 1, regression low 6: the bridges' answers set before the permission changes: a change to "granted"
         # starts a look at once (onPerm), which must find what this scene says; and no look left busy from the last scene)
         LOOP["pings"] = pings or {}; LOOP["asked"].clear()
-        try: pg.wait_for_function("() => !FCTallySimple.LOCALB.busy", timeout=8000)
+        try: pg.wait_for_function("() => typeof FCTallySimple !== 'object' || !FCTallySimple.LOCALB.busy", timeout=8000)
         except Exception: pass
         E("(v) => window.__permSet(v)", perm)
         E(T.SETUP, [devs, comps(devs[0]["id"]) if devs else [], [], "owner", CLIENTS, True, BOOKS])
@@ -618,7 +618,10 @@ def run(br, look, width):
     ok(len(SENT.findall(b)) == 1, "2. the sentence once on the page (%d): %s" % (len(SENT.findall(b)), b[:600]))
     subs = E("() => [...document.querySelectorAll('#app [data-tsm-guide] [data-tsm-allow-steps] li')].map((e) => e.textContent)")
     ok(len(subs) >= 4 and "Site settings" in " ".join(subs) and "Check again" in subs[-1], "2. numbered sub-steps (%s)" % subs)
-    ok(dl_shown() == 0, "2. no Download while FinCom's cloud hears the firm's bridges (%d)" % dl_shown())
+    # (check round 1, causes low 1 / regression low 7: a browser with no fact of its own of a bridge here keeps base's
+    # Download on "denied", whatever FinCom's cloud hears; only on its own line, never a second action beside Check again)
+    alt = E("() => [...document.querySelectorAll('#app [data-tsm-dl-alt] a, #app [data-tsm-dl-alt] button')].filter((e) => /Download FinCom Bridge/.test(e.textContent) && e.offsetParent !== null).length")
+    ok(dl_shown() >= 1 and dl_shown() == alt, "2. never paired here: base's Download, on its own line only (%d, alt %d)" % (dl_shown(), alt))
     ok(b.count("Not connected yet") <= 1, "2. 'Not connected yet' at most once (%d)" % b.count("Not connected yet"))
     ok(n(G + " details[data-tsm-more] [data-tsm-cloud-knows]") == 1 and attr(G + " details[data-tsm-more]", "open") is None, "2. the logins' list folded under More (for support)")
     ok("Tally’s port 2512 is used by" not in b, "2. nothing of another login said while folded")
