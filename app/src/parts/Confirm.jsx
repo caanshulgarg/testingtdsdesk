@@ -92,7 +92,7 @@ export function BankLedger({ co, acc, compact }) {
   const ask = !c.value || c.gone || c.state !== "confirmed" || changing;
   const where = (acc.bank || "Bank") + (acc.last4 ? " ··" + acc.last4 : "") + (acc.ifsc ? " · " + acc.ifsc : "");
   if (!ask) return <div className="bk-ledline" data-bank-ledger={acc.id} data-state="confirmed">
-    <span>Tally ledger: <b>{c.value}</b></span>{" · "}
+    <span title={"Tally ledger: " + c.value}>Tally ledger: <b>{c.value}</b></span>{" · "}
     {/* no question first (spec K9, round 2): nothing changes until the new ledger is confirmed, and Cancel keeps this one */}
     <button type="button" className="linkbtn" data-bank-ledger-change="" onClick={() => setChanging(true)}>Change</button>
     {!compact && c.by && <span className="note">{" · confirmed by " + c.by + (c.at ? " " + fmtDateTime(c.at) : "")}</span>}

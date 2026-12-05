@@ -259,8 +259,34 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   ok(fine.render_ms === "1238" && fine.style_ms === "0" && fine.script_ms === "12" && fine.other_ms === "11149" && fine.invoker === "TimerHandler:setTimeout", "the frame's figures and a code-name invoker kept (" + JSON.stringify(fine) + ")");
   ["DIV.onclick", "IDBRequest.onsuccess", "Response.json.then"].forEach((v) => ok(t({ invoker: v }).invoker === v, "invoker " + v + " kept"));
   ["IFRAME[src=/review/client/c000115838/books].onload", "IFRAMEsrcreviewclientc000115838books.onload", "https://staging.fincom.live/review/legacy.js", "DIV#zz-ALPHA.onclick",
-   "ALPHA TRADERS", "a.b", "TimerHandler:setTimeout:x:y:z", "Bill.c000115838"].forEach((v) => ok(!t({ invoker: v }).invoker, "invoker " + v.slice(0, 50) + ": dropped (" + JSON.stringify(t({ invoker: v }).invoker) + ")"));
+   "ALPHA TRADERS", "a.b", "TimerHandler:setTimeout:x:y:z", "Bill.c000115838", "AlphaTraders.onclick", "ZzBillRow.onclick"].forEach((v) => ok(!t({ invoker: v }).invoker, "invoker " + v.slice(0, 50) + ": dropped (" + JSON.stringify(t({ invoker: v }).invoker) + ")"));
   ok(!t({ render_ms: "12 ms", other_ms: "-1", script_ms: "1e3" }).render_ms && !t({ other_ms: "-1" }).other_ms && !t({ script_ms: "1e3" }).script_ms, "figures of another shape: dropped");
+  // next-fix-block2s: the synchronous waits, forced layout, the scripts listed, the longest's time and place, the app's own
+  // time, the verdict and the code names of what the app did not put on the page; anything of another shape dropped
+  ok(t({ top_in: "sentry" }).top_in === "sentry" && !t({ top_in: "index-DZTJppTC.js" }).top_in && !t({ top_in: "AlphaTraders" }).top_in, "top_in: the one word sentry only (review low 4)");
+  const nb = t({ pause_ms: "2006", layout_ms: "3", scripts: "1", top_ms: "2047", pos: "243597", own_ms: "41", cause: "pause", foreign: "data-lt-,grammarly-", foreign_other: "2" });
+  ok(nb.pause_ms === "2006" && nb.layout_ms === "3" && nb.scripts === "1" && nb.top_ms === "2047" && nb.pos === "243597" && nb.own_ms === "41" && nb.cause === "pause" && nb.foreign === "data-lt-,grammarly-" && nb.foreign_other === "2", "the new frame figures kept (" + JSON.stringify(nb) + ")");
+  const nbad = t({ pause_ms: "2 s", scripts: "1000", cause: "ALPHA", foreign: "data-x=ALPHA TRADERS", own_ms: "-4", pos: "1e5" });
+  ok(Object.keys(nbad).length === 0, "the new figures of another shape: dropped (" + JSON.stringify(nbad) + ")");
+  ok(!t({ foreign: "a,b,c,d,e,f,g" }).foreign && !t({ foreign: "Data-X" }).foreign && !t({ foreign: "x".repeat(121) }).foreign, "foreign: more than 6 names, capitals, too long: dropped");
+  // review M1: a name that is not one of the fixed marks never passes (it could be a computer's or a login's name)
+  ok(["data-srv-tds01", "data-user-rakesh", "data-lt-installed", "data-lt-,data-user-x", "srv-tds01-integration", "data-lt-,data-lt-,data-lt-,data-lt-,data-lt-,data-lt-,data-lt-"].every((v) => !t({ foreign: v }).foreign), "foreign: only entries of the fixed list of marks, at most 6: a computer's or a login's name dropped");
+  // review of 2c14ce5cf (low 1): the script tag's part after the file name in the shape Name.member is an invoker, kept
+  // only as the invoker tag is (a browser's name first): a page's own element name kept in its case never passes
+  ok(!t({ script: "index-DZTJppTC.js:AlphaTraders.onclick" }).script && !t({ script: "legacy.js:ZzBillRow:onclick" }).script, "script: a page's own element name as Name.member dropped (" + JSON.stringify(t({ script: "index-DZTJppTC.js:AlphaTraders.onclick" })) + ")");
+  ok(t({ script: "index-DZTJppTC.js:DIV.onclick" }).script === "index-DZTJppTC.js:DIV.onclick" && t({ script: "Tally-CGBcdhGo.js:clientRow" }).script === "Tally-CGBcdhGo.js:clientRow", "script: a browser's name or a function's name kept");
+  // review of 942e79edb (lows 3 and 4): the invoker's member from a fixed list of events and callbacks; in a hang event
+  // the script tag's and the stack's function name never a free CamelCase name (a person's or a firm's name)
+  ["DIV.onRaviKumar", "TimerHandler:RaviKumar", "IDBRequest.onZzAlpha", "Window.fetch.RaviKumar"].forEach((v) => ok(!t({ invoker: v }).invoker, "invoker " + v + ": dropped (member not a known event)"));
+  ["MessagePort.onmessage", "IDBOpenDBRequest.onupgradeneeded", "TimerHandler:setInterval", "Window.requestAnimationFrame"].forEach((v) => ok(t({ invoker: v }).invoker === v, "invoker " + v + " kept"));
+  ok(!t({ script: "index-DZTJppTC.js:DIV.onRaviKumar" }).script && !t({ script: "index-DZTJppTC.js:TimerHandler:RaviKumar" }).script && !t({ script: "index-DZTJppTC.js:RaviKumar" }).script && !t({ script: "legacy.js:AlphaTraders" }).script, "script: a made-up member or a free CamelCase name dropped (" + JSON.stringify(t({ script: "index-DZTJppTC.js:RaviKumar" })) + ")");
+  ok(t({ script: "index-DZTJppTC.js:clientRow" }).script === "index-DZTJppTC.js:clientRow" && t({ script: "index-DZTJppTC.js:r" }).script === "index-DZTJppTC.js:r" && t({ script: "index-DZTJppTC.js:?" }).script === "index-DZTJppTC.js:?", "script: code names, minified names and ? kept");
+  const hf = (fn, kind) => { const ev = S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: kind ? { kind } : {}, exception: { values: [{ type: "Error", value: "Page blocked", stacktrace: { frames: [{ filename: "https://staging.fincom.live/review/assets/index-DZTJppTC.js", function: fn, lineno: 1, colno: 5 }] } }] } });
+    return ev.exception.values[0].stacktrace.frames[0].function; };
+  ok(["RaviKumar", "DIV.onRaviKumar", "AlphaTraders.onclick", "Ravi.Kumar"].every((fn) => hf(fn, "hang") === "?"), "a hang event's stack: a free CamelCase name or a made-up member becomes ? (" + ["RaviKumar", "DIV.onRaviKumar"].map((fn) => hf(fn, "hang")).join(",") + ")");
+  ok(hf("clientRow", "hang") === "clientRow" && hf("DIV.onclick", "hang") === "DIV.onclick" && hf("r", "hang") === "r", "a hang event's stack: code names and browser invokers kept (" + [hf("clientRow", "hang"), hf("DIV.onclick", "hang")].join(",") + ")");
+  ok(hf("PostStep") === "PostStep", "other events' stacks keep component names as before (" + hf("PostStep") + ")");
+  ok(t({ foreign_other: "12" }).foreign_other === "12" && !t({ foreign_other: "1000" }).foreign_other && !t({ foreign_other: "tds01" }).foreign_other, "foreign_other: a count only");
 }
 
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");

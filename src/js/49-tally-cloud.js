@@ -411,6 +411,7 @@ const TCloud = {
   async loadNow(force, opening, p){
     const co = p ? p.co : CO(), b = p ? p.b : S.books, g = () => p && p.gate(), draw = () => { if (!p) render(); };
     if (!co || !b || b.cid !== co.id || !this.on()) return false;
+    if (!p && booksPlaceholder(b)) return false;     // (next-fix-books-opening) still opening: the opening loads them itself once open
     const books = p && p.bk ? [p.bk] : await this.status(co.id, force) || [];
     const sp = p && p.bk ? null : await this.splitLoad(co.id, force), early = sp && sp.book;
     const bk = books.find(x => x.from && x.book !== early);
@@ -641,6 +642,7 @@ const TCloud = {
   async openLoad(cid, o){ this.opens++; try { return await this.openLoad1(cid, o); } finally { this.opens--; } },
   async openLoad1(cid, o){
     if (!this.on() || S.coId !== cid) return false;
+    if (S.books && S.books.cid === cid && booksPlaceholder(S.books)) return false;     // (next-fix-books-opening) as loadNow
     const f = LK.fr();
     if (f.busy) return false;
     f.cat = Date.now();

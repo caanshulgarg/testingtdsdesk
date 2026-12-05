@@ -126,14 +126,17 @@ const Prefetch = {
   },
   // the books from FinCom's cloud: TCloud.load on a books object of this client (not the open one), saved as it saves them
   async books(cid, co){
-    let held = null; try { held = await Books.read(cid); } catch (e){ held = null; }
+    // (next-fix-books-opening, round 5) its wiped-copy check first, on the copy as it is: filled from the cloud it no longer looks wiped
+    if (typeof BookSync === "object" && !(await BookSync.ready(cid))) return false;
+    // (next-fix-books-opening, check 3) a copy here that cannot be read is not taken for none (the cloud's copy was saved over it)
+    let held = null; try { held = await Books.read(cid); } catch (e){ return false; }
     // books here already (brought in before, or a Day Book read here): the opening checks them for changes
     if (held && held.cid === cid && ((held.meta && held.meta.cloud) || (held.vouchers || []).length)) return false;
     await this.gate();
     const t = performance.now();
     await TCloud.status(cid, true);
     if (!TCloud.has(cid) || (S.books && S.books.cid === cid && this.rushing !== cid)) return false;
-    const saved = await Books.load(cid), b = saved && saved.cid === cid ? clone(saved) : {cid};
+    const saved = await Books.load(cid, true), b = saved && saved.cid === cid ? clone(saved) : {cid};
     this.p = {b, co, gate: () => this.gate(), stop: false, par: this.PAR, mark: (k, ms, x) => this.mark(k, ms, x)};
     const r = await TCloud.load(false, false, this.p);
     if (r === "big"){ await this.gate(); await saveBooks({fromCloud: true}, b); }
