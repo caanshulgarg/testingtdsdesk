@@ -692,7 +692,7 @@ function bankClearPosting(r, state){
   delete r.goneFromTally; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
   const b = B(); if (b && b.postedTags) delete b.postedTags[fpHash(r.fp || r.id)];
 }
-function rowSnapshot(r){ return {id: r.id, rep: r.rep ? Object.assign({}, r.rep) : r.rep, ledger: r.ledger, state: r.state, userSet: r.userSet, why: r.why, source: r.source, vtype: r.vtype, billId: r.billId, billRef: r.billRef, tdsAtPay: r.tdsAtPay, tdsLedger: r.tdsLedger || "", salesIds: r.salesIds || null, splits: (r.splits || []).slice()}; }
+function rowSnapshot(r){ return {id: r.id, rep: r.rep ? Object.assign({}, r.rep) : r.rep, ledger: r.ledger, state: r.state, userSet: r.userSet, why: r.why, source: r.source, vtype: r.vtype, billId: r.billId, billRef: r.billRef, tdsAtPay: r.tdsAtPay, tdsLedger: r.tdsLedger, salesIds: r.salesIds || null, splits: r.splits ? r.splits.slice() : r.splits, decidedAt: r.decidedAt, decidedBy: r.decidedBy}; }
 // Set a ledger on some rows; every other open row of the same party follows, and a rule is kept for next time
 function setLedgerFor(rows, ledger, how){
   const b = B(), co = CO(b.cid);
@@ -742,14 +742,21 @@ function setRowLedger(row, ledger){
   setLedgerFor([row], ledger);
 }
 function undoBank(){
-  const b = B(), u = b.undo; if (!u) return;
+  const b = B(); if (!b.undo) return;
   const byId = new Map(b.rows.map(r => [r.id, r]));
   // a line posted since (the bridge, the XML file, an automatic posting) keeps its posting
   let kept = 0;
+  // (u.prev: a change made in the same press, a ledger typed then Confirm; undone after it)
+  for (let u = b.undo; u; u = u.prev){
   (u.snaps || u.rows || []).forEach(sn => { const r = byId.get(sn.id); if (!r) return; if (bankInTally(r) && sn.state !== r.state){ kept++; return; } Object.assign(r, sn); });
   if (u.histPrev) restoreHist(u.histPrev);
+  // (Confirm all suggestions) the lines kept in view as they were before it
+  if (u.stickyPrev) b.sticky = new Set(u.stickyPrev);
+  // and the lines that were ticked
+  if (u.selPrev) u.selPrev.forEach(id => { if (byId.has(id)) b.sel.add(id); });
   if (u.restoreAllRules) b.rules = u.restoreAllRules;
   else if (u.ruleKeys && u.ruleKeys.length){ b.rules = b.rules.filter(x => !u.ruleKeys.includes(x.key)).concat(u.oldRules || []); }
+  }
   b.undo = null;
   saveBank({rows: true, rules: true});
   if (kept) postPart(P => toast("Undone. " + P.keptWords(kept))); else toast("Undone.");
@@ -779,7 +786,8 @@ function bulkAction(kind, ledger){
       if (kind === "restore"){ if (r.state === "ignored"){ r.state = r.ledger ? "ready" : "attention"; r.userSet = true; n++; } }
       b.sticky.add(r.id);
     });
-    b.undo = {what: kind, label: entries(rows.length), n, others: 0, snaps, ruleKeys: [], oldRules: []};
+    // (Undo ticks the lines again)
+    b.undo = {what: kind, label: entries(rows.length), n, others: 0, snaps, ruleKeys: [], oldRules: [], selPrev: [...b.sel]};
     if (kind === "accept") b.undo.histPrev = learnRows(rows.filter(r => r.state === "ready"), "accepted");
     if (kind === "ignore") b.undo.histPrev = unlearnRows(rows.filter(r => r.state === "ignored"));
     saveBank({rows: true});

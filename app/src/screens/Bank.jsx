@@ -25,7 +25,7 @@ import { Drawer, Density, ActiveChips, useSpacious, rowOpen, dismissing, drawerG
 import { BankSettings, RulesPanel } from "../parts/BankSettings.jsx";
 import { PostReport, ReviewCheck, FixBanner, BankBalance, Recon, Gone, DupFind, BankFocus } from "../parts/BankChecks.jsx";
 import { ColFunnel } from "../parts/ColHead.jsx";
-import ListTable from "../parts/ListTable.jsx";
+import ListTable, { resetFitWidths } from "../parts/ListTable.jsx";
 import OldPosted from "../parts/OldPosted.jsx";
 import Loading from "../parts/Loading.jsx";
 import LedgerBox from "../parts/LedgerBox.jsx";
@@ -145,7 +145,7 @@ function bankCols(b, rows, nSel) {
       cell: (r) => <input type="checkbox" aria-label="Select" checked={b.sel.has(r.id)} disabled={r.state === "sent"} onChange={() => {}} onClick={(ev) => bankToggleRow(r.id, ev.target.checked, ev.shiftKey)} /> },
     { k: "date", role: "date", label: "Date", cls: "dt", filter: <ColFunnel t="bank" k="date" label="Date" />, v: (r) => r.date || "", td: (r) => ({ title: fmtDate(r.date) }),
       // spacious layout: the date opens the line's details (the drawer), by keyboard too
-      cell: (r) => <button type="button" className="bs-dt" data-row-open={r.id} aria-label={"Details of the line of " + fmtDate(r.date)} onClick={(ev) => { if (dismissing(ev)) return; const b = B(); b.drawer = b.drawer === r.id ? null : r.id; render(); }}>{shortDate(r.date)}</button> },
+      cell: (r) => <button type="button" className="bs-dt" data-row-open={r.id} aria-label={"Details of the line of " + fmtDate(r.date)} onClick={(ev) => { if (dismissing(ev)) return; const b = B(); b.drawer = b.drawer === r.id ? null : r.id; render(); }}><span className="dt-f">{shortDate(r.date)}</span>{newLook() && <span className="dt-s" aria-hidden="true">{shortDate(r.date).replace(/-(\d\d)(\d\d)$/, "-$2")}</span>}</button> },
     // the whole narration, two lines at most (all of it on hover), the party read from it first and the mode and reference
     // in small letters (24-Oct-2026: one line of 60 letters and a second of the narration cut short, 69 px a row)
     // 25-Oct-2026 (the owner: "size has become too short"; party, mode, reference and narration ran together): the party in
@@ -167,11 +167,11 @@ function bankCols(b, rows, nSel) {
     { k: "dep", role: "amount", label: "Deposit", cls: "n", filter: <ColFunnel t="bank" k="dep" label="Deposit" />, v: (r) => num(r.credit) || null, sum: (r) => num(r.credit), cell: (r) => <>{bkAmt(r.credit)}{r.credit ? flag(r) : null}</> },
     { k: "bal", role: "amount", label: "Balance", cls: "n bal", sum: false, filter: <HeadFilter k="bal" label="Balance" />, v: (r) => (r.balance === null || r.balance === undefined || r.balance === "" ? null : num(r.balance)),
       cell: (r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance)))) },
-    { k: "st", role: "status", label: "Status", cls: "bs-st", filter: <HeadFilter k="st" label="Status" />, v: (r) => bstOf(r)[1], cell: (r) => { const w = bstOf(r); return <span className={"tag " + w[0]} title={newLook() ? w[1] : undefined}>{newLook() ? w[1].split(" · ")[0] : w[1]}</span>; } },
+    { k: "st", role: "status", label: "Status", cls: "bs-st", filter: <HeadFilter k="st" label="Status" />, v: (r) => bstOf(r)[1], cell: (r) => { const w = bstOf(r); return newLook() ? <span className={"tag " + w[0]} title={w[1]} data-words={w[1].split(" · ")[0]} role="img" aria-label={w[1]}>{w[1].split(" · ")[0]}</span> : <span className={"tag " + w[0]}>{w[1]}</span>; } },
     { k: "led", label: "Ledger", cls: "lg", filter: <ColFunnel t="bank" k="led" label="Ledger" />, v: (r) => r.ledger || "", cell: (r) => <RowLedger r={r} /> },
     // the voucher type the line goes to Tally as (set by the ledger: Contra for a bank or cash ledger); changeable while open
     { k: "vt", label: "Type", cls: "vt", filter: <HeadFilter k="vt" label="Type" />, v: (r) => vtypeOf(r), cell: (r) => ["attention", "suggested", "ready"].includes(r.state)
-      ? <select className="bs-vt" data-vt={r.id} aria-label="Voucher type" value={vtypeOf(r)} onChange={(ev) => setVtype(r.id, ev.target.value)}>{VTYPES.map((t) => <option key={t}>{t}</option>)}</select>
+      ? <>{newLook() && <span className="vt-code" aria-hidden="true" title={vtypeOf(r)}>{VT_CODE[vtypeOf(r)] || vtypeOf(r)}</span>}<select className="bs-vt" data-vt={r.id} aria-label="Voucher type" title={newLook() ? vtypeOf(r) : undefined} value={vtypeOf(r)} onChange={(ev) => setVtype(r.id, ev.target.value)}>{VTYPES.map((t) => <option key={t}>{t}</option>)}</select></>
       : <span className="muted">{vtypeOf(r)}</span> },
     { k: "ac", role: "act", cls: "ac", cell: (r) => <RowActions r={r} /> },
   ];
@@ -249,8 +249,44 @@ function FootNote({ b, all }) {
     <b>{n + " shown"}</b>{listed(b) !== n ? " of " + listed(b) + " entries" : ""}
     <span className="bsp-oc-f"> · Opening <b>{st.opening !== undefined ? money(st.opening) : "—"}</b> · Closing <b>{st.closing !== undefined ? money(st.closing) : "—"}</b></span>
     {pickable.length > 0 && <> · <button className="linkbtn" data-f-selall="" onClick={() => selectAll(pickable, !allPicked)}>{allPicked ? "Untick all" : "Select all " + pickable.length}</button></>}
-    <OldPosted kind="bank" foot />
+    {!newLook() && <OldPosted kind="bank" foot />}
   </span>;
+}
+
+// the new look (next-fix-nl-suggest): the table as wide as its box (ListTable fit). Particulars takes what is left, never
+// under 200 px in a box of 1,180 px or more, 160 from 1,050, else 120; each column [width, floor, tight] (tight: in a box
+// too narrow for the floors the date is short, the status a dot with its words on hover, the voucher type its first
+// letters, .lt-tight in newlook.css); the money columns as wide as the widest amount of the statement needs (104 to 136
+// px), even over a kept width; the new look's own drags kept apart from the classic look's
+export const BANK_FIT_KEY = "bank:nl";
+const VT_CODE = { Payment: "Pmt", Receipt: "Rct", Contra: "Ctr", Journal: "Jnl" };
+let pen = null;
+const textW = (t, bold) => { try { pen = pen || document.createElement("canvas").getContext("2d"); pen.font = (bold ? "700 " : "400 ") + "13.5px " + getComputedStyle(document.body).fontFamily; return pen.measureText(t.replace(/\d/g, "0")).width; } catch (e) { return t.length * 8; } };
+// the widest of these amounts (the longest few by letters measured) and its padding, between 104 (the heading) and 136 px
+function moneyW(texts, bold, extra, cap) {
+  const n = Math.max(0, ...texts.map((t) => t.length)), long = [...new Set(texts.filter((t) => t.length >= n - 1))].slice(0, 6);
+  return Math.max(104, Math.min(cap || 136, Math.ceil(Math.max(0, ...long.map((t) => textW(t, bold))) + 16 + extra)));
+}
+// worked out again only when the statement's lines change (a long statement: thousands of amounts)
+let fitMemo = null, fontsSeen = false;
+function bankFit(rows) {
+  // measured again once the page's fonts are in (Safari can draw the first page with the fallback font)
+  if (!fontsSeen) { fontsSeen = true; try { document.fonts.ready.then(() => { fitMemo = null; render(); }); } catch (e) { /* no font loading API */ } }
+  if (fitMemo && fitMemo.rows === rows && fitMemo.n === rows.length) return fitMemo.fit;
+  fitMemo = { rows, n: rows.length, fit: bankFit0(rows) };
+  return fitMemo.fit;
+}
+function bankFit0(rows) {
+  const amt = (k) => rows.map((r) => (num(r[k]) ? INR.format(r2(num(r[k]))) : "")).filter(Boolean);
+  const tot = (k) => money(r2(rows.reduce((a, r) => a + num(r[k]), 0)));
+  // the total under the column read whole too, however large (third review: 136 px cut a total in the crores)
+  const m = (k, extra) => Math.max(moneyW(amt(k), false, extra), moneyW([tot(k)], true, 0, 220));
+  const wd = m("debit", 18), dep = m("credit", 18), bal = moneyW(rows.map((r) => (r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance))))).filter(Boolean), false, 0);
+  // Particulars: 200 / 160 / 120 px by the box's width, falling to 120 px (fit.min) before anything is drawn short (with
+  // amounts in the crores at 1,200 to 1,440 px it is 120 to 150 px: nothing cut). The tight widths (the third number):
+  // Type its letters (its heading kept whole by newlook.css, fourth review M2); Status a dot, its heading's word unseen
+  return { flex: "narr", key: BANK_FIT_KEY, floor: (bw) => (bw >= 1180 ? 200 : bw >= 1050 ? 160 : 120), min: 120, wide: ["led", "vt"], right: ["led", "vt", "ac"],
+    cols: { pick: [30, 30], date: [110, 106, 92], wd: [wd, wd], dep: [dep, dep], bal: [bal, bal], st: [102, 78, 30], led: [200, 182], vt: [92, 92, 58], ac: [104, 104] } };
 }
 
 function Table({ tab, all }) {
@@ -274,7 +310,7 @@ function Table({ tab, all }) {
   // a long statement: more lines load as the end comes into view (the scroll listener in src/js/23 finds this button)
   const more = <div className="bk-more"><button className="btn small" data-act="bankMore" onClick={() => bankAct("bankMore")}>Show {Math.min(100, total - Math.min(total, b.limit))} more ({total - Math.min(total, b.limit)} left)</button></div>;
   return <div className="bs-grid" ref={grid} tabIndex={0} data-bank-grid="" aria-label="Bank statement lines: arrow keys move, Enter sets the ledger" onKeyDown={(ev) => kbKey(ev, grid.current)}>
-    <ListTable name="bank" className="bk-table gf-off" keepHead resize freeze={2} cols={bankCols(b, all, nSel)} rows={all} rowKey={(r) => r.id} selected={b.sel} unit={["entry", "entries"]} of={listed(b)} limit={b.limit} more={more} footNote={<FootNote b={b} all={all} />}
+    <ListTable name="bank" className="bk-table gf-off" keepHead resize freeze={2} fit={newLook() ? bankFit(b.rows) : undefined} footEnd={newLook() ? <OldPosted kind="bank" foot /> : undefined} cols={bankCols(b, all, nSel)} rows={all} rowKey={(r) => r.id} selected={b.sel} unit={["entry", "entries"]} of={listed(b)} limit={b.limit} more={more} footNote={<FootNote b={b} all={all} />}
       after={(r) => (b.splitOpen === r.id && ["attention", "suggested", "ready"].includes(r.state) ? <SplitEditor r={r} /> : null)}
       rowProps={(r) => ({ className: "st-" + r.state + (b.sel.has(r.id) ? " picked" : "") + (b.kbRow === r.id ? " kb-on" : "") + (b.drawer === r.id ? " dr-on" : ""), "data-rid": r.id,
         onClick: (ev) => rowOpen(ev, r.id) })}
@@ -288,7 +324,7 @@ function groupCols() {
     { k: "name", role: "party", label: "Party", cls: "pt", v: (g) => g.name, cell: (g) => <><div className="pn">{g.name}</div><div className="nr" title={g.sample}>{g.sample}</div></> },
     { k: "out", role: "amount", label: "Withdrawals", cls: "n", v: (g) => num(g.out) || null, sum: (g) => num(g.out), cell: (g) => bkAmt(g.out) },
     { k: "inn", role: "amount", label: "Deposits", cls: "n", v: (g) => num(g.inn) || null, sum: (g) => num(g.inn), cell: (g) => bkAmt(g.inn) },
-    { k: "n", label: "Entries", cls: "n", v: (g) => g.n, sum: (g) => g.n, fmt: (t) => String(t), cell: (g) => g.n },
+    { k: "n", label: "Entries", cls: "n gn", v: (g) => g.n, sum: (g) => g.n, fmt: (t) => String(t), cell: (g) => g.n },
     { k: "led", label: "Ledger for all its entries", cls: "lg", cell: (g) => { const sug = Object.entries(g.ledgers).sort((a, b) => b[1] - a[1])[0];
       return <><LedgerBox className={"lgbox" + (sug ? " sugg" : "")} value={sug ? sug[0] : ""} fk={"gkey:" + g.key} data-gkey={g.key} placeholder="Select ledger"
           aria-label={"Ledger for " + g.name} id={"g-" + g.key} />
@@ -301,7 +337,7 @@ function Groups() {
   const b = B(), q = b.q.trim().toLowerCase();
   const all = bankGroups().filter((g) => !q || (g.name + " " + g.sample).toLowerCase().includes(q));
   const more = <div className="bk-more"><button className="btn small" data-act="bankMore" onClick={() => bankAct("bankMore")}>Show more parties ({all.length - Math.min(all.length, b.limit)} left)</button></div>;
-  return <ListTable name="bankParties" className="bk-table gf-off" cols={groupCols()} rows={all} rowKey={(g) => g.key} unit={["party", "parties"]} limit={b.limit} more={more}
+  return <ListTable name="bankParties" className="bk-table gf-off bk-groups" cols={groupCols()} rows={all} rowKey={(g) => g.key} unit={["party", "parties"]} limit={b.limit} more={more}
     empty="Nothing to review: every entry has a ledger. Use the Post to Tally tab to send them." />;
 }
 
@@ -391,9 +427,13 @@ function RestoreMenu() {
 function MoreMenu({ tc }) {
   const b = B();
   trashOf(b);
+  const shut = (ev) => { const d = ev.currentTarget.closest("details"); if (d) d.open = false; };
   const M = ({ act, title, children, danger }) => <button className={danger ? "danger" : undefined} onClick={() => bankAct(act)}>{title}{children && <small>{children}</small>}</button>;
   return (
     <details className="bk-menu"><summary className="btn small">More</summary><div className="bk-menu-list">
+      {newLook() && <><button data-bank-save="" onClick={(ev) => { shut(ev); saveNow(); }}>Save now<small>The statement's changes are also kept by themselves</small></button>
+        <button data-bank-settings="" onClick={(ev) => { shut(ev); bankAct("bankSettings"); }}>Bank settings</button>
+        <button data-bank-colreset="" onClick={(ev) => { shut(ev); resetFitWidths(BANK_FIT_KEY); }}>Reset column widths<small>The table's columns as they first were</small></button></>}
       {live() ? <>
         <M act="reconRun" title="Reconcile with Tally">Every statement line against the bank ledger in Tally: what to post, what to delete</M>
         <M act="bankBalCheck" title="Check the balance with Tally">Tally’s bank balance against the statement’s closing</M>
@@ -442,6 +482,45 @@ function saveNow() {
   saveBank({ rows: true, hist: true, stmts: true });
   if (typeof cloudSoon === "function") setTimeout(cloudSoon, 950);
   toast(typeof Cloud === "object" && Cloud.on() ? "Saved on this computer; sending to the firm account." : "Saved on this computer.");
+}
+
+// the new look's Confirm button in the statement's row, beside Post (next-fix-nl-suggest review M1; beside the filters it
+// made their row run off the page): the lines shown when a filter,
+// search or dates limit them (the column filters too), else every suggestion of the statement its view shows; it counts exactly what it
+// confirms (src/js/23 bankConfirmable)
+function confirmOf(b, shown, fOn) {
+  // a focus view ("Show these N lines", bankFocus) shows only its lines: only those are confirmed (third review M5)
+  const focus = !!(b.focus && b.focus.ids);
+  const limited = focus || !!fOn || !!String(b.q || "").trim() || (typeof bankRangeOn === "function" && !!bankRangeOn());
+  const bsh = fOn ? listShownSet("bank") : null;
+  // (seventh review A3) with nothing limiting the view, the statement's suggestions the view lets through (bankInView: a
+  // held automatic line the 'Waiting for me' table leaves out is not counted), so the label counts what a press confirms
+  const rows = limited ? bankConfirmable(shown.filter((r) => !bsh || bsh.has(r.id))) : bankConfirmable(null).filter(window.bankInView());
+  // (sixth review M1) each line with the ledger it shows now: a press confirms only those still showing it (seventh review
+  // A1 / A2 / R1: with no filter on as well; a line suggested after the drawing is left for the next press)
+  return { limited, focus, rows, seen: rows.map((r) => ({ id: r.id, ledger: r.ledger })) };
+}
+// (sixth review M1) the lines the page's view lets through at a press (the tab, search, dates, chips, column filters), from
+// the lines as they are then; bankAcceptRows (src/js/23) keeps only those. The column filters' set is the last drawing's,
+// so each line is also tried against them as it is now (listPass)
+window.bankInView = () => {
+  const b = B(), view = apView("bank") === "auto" ? b.rows.filter((r) => isAuto(r) && !bankOld(r)) : apRows("bank", bankVisibleRows());
+  const ids = new Set(smartRows(b, view).map((r) => r.id)), lf = listFOn("bank"), sh = lf ? listShownSet("bank") : null;
+  return (r) => ids.has(r.id) && (!lf || ((!sh || sh.has(r.id)) && listPass("bank", r)));
+};
+
+// (fourth review M8) worked out again at the press, from the lines as they are then (a colleague's change may have come in
+// with the redraw held): only the lines still suggested are confirmed, and the snack says how many. (L9) a ledger typed in a
+// line's box is set as the press takes the focus from it: that change and the Confirm are undone together; (fifth review
+// L3, L4) only a click of that same press (a pointer's, within 1.5 s): a press that never became a click chains nothing
+let downUndo;
+function ConfirmAll({ c }) {
+  const n = c.rows.length;
+  if (!n) return null;
+  const words = c.focus ? "Confirm " + n + " shown" : c.limited ? "Confirm " + n + " matching" : n === 1 ? "Confirm 1 suggestion" : "Confirm all " + n + " suggestions";
+  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.focus ? "Confirm the suggested ledger of the lines shown" : c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
+    onPointerDown={() => { downUndo = { u: B().undo || null, t: Date.now() }; }} onPointerCancel={() => { downUndo = undefined; }} onBlur={() => { downUndo = undefined; }}
+    onClick={(ev) => { const d = downUndo, u = B().undo, prev = d && ev.detail > 0 && Date.now() - d.t < 1500 && u && u !== d.u ? u : null; downUndo = undefined; bankAcceptRows(c.seen, prev); }}>{words}</button>;
 }
 
 export function BankPage() {
@@ -541,14 +620,17 @@ export function BankPage() {
           <div className="bsp-oc"><dt>Closing</dt><dd>{st.closing !== undefined ? money(st.closing) : "—"}</dd></div>
         </dl>
         <div className="bk-actions">
-          <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>
+          {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Save and Settings under More, no Rules button (the
+              Rules tab is above), Post the one button */}
+          {newLook() && tab === "review" && !b.sel.size && <ConfirmAll c={confirmOf(b, shown, fOn)} />}
+          {!newLook() && <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>}
           {/* final review of the column filters: a filter on (smartOn, the column funnels), Post and Create Tally file take
               only the ready lines shown now; none shown: the button is off and says so; no filter: as before */}
           {canPostTally(CO()) ? <button className="btn small primary" data-bank-post="" data-post-shown={fOn ? pv.length : undefined} disabled={!tc.post || noLed || (fOn && !pv.length)} title={noLed ? whyLed : undefined}
             onClick={() => (fOn ? postBankToTally(pv.map((r) => r.id)) : bankAct("bankPost"))}>{!fOn ? "Post to Tally (" + tc.post + ")" : pv.length ? "Post " + pv.length + " shown to Tally" : "No Ready line shown: clear filters to post all " + tc.post}</button>
             : <button className="btn small primary" data-bank-post="" data-post-shown={fOn ? pv.length : undefined} disabled={!tc.post || noLed || (fOn && !pv.length)} title={noLed ? whyLed : undefined}
               onClick={() => (fOn ? exportBankXml(pv.map((r) => r.id)) : bankAct("bankXml"))}>{!fOn ? "Create Tally file (" + tc.post + ")" : pv.length ? "Create Tally file of " + pv.length + " shown" : "No Ready line shown: clear filters to export all " + tc.post}</button>}
-          <button className="btn small" data-bank-rules="" aria-pressed={tab === "rules"} onClick={() => bankTabGo("rules")}>Rules</button><button className="btn small" onClick={() => bankAct("bankSettings")}>Settings</button><MoreMenu tc={tc} /></div>
+          {!newLook() && <><button className="btn small" data-bank-rules="" aria-pressed={tab === "rules"} onClick={() => bankTabGo("rules")}>Rules</button><button className="btn small" onClick={() => bankAct("bankSettings")}>Settings</button></>}<MoreMenu tc={tc} /></div>
       </div>
       {/* what needs saying about the statement, between its header and the row of tabs and filters (spacious.css orders the
           page: header, these, the tabs and filters in one row, then the lines) */}
@@ -603,6 +685,8 @@ export function BankBar() {
   if (!b || b.loading || !curStmt()) return null;
   bankSelected();
   const tc = tabCounts(bankRangeRows()), nsel = b.sel.size;
+  // the lines Confirm all suggestions confirms, counted alike (src/js/23 bankConfirmable)
+  const nConf = bankConfirmable().length;
   // review of 02-Oct-2026: with no Tally ledger chosen for this bank account nothing can be posted, and nothing can be
   // said about which lines are in Tally ("184 no longer in Tally · post them again" was shown for lines of an account
   // with no ledger): posting waits, said in one line with the way to choose it
@@ -635,17 +719,21 @@ export function BankBar() {
       {tc.gone > 0 && !noLed && <span className="bk-stat" data-bank-gone=""><b>{tc.gone}</b> no longer in Tally <button className="linkbtn" onClick={() => bankRepostGone()}>post them again</button></span>}
       {noLed && <span className="bk-stat bad" data-bank-noledger="">{whyLed + " "}<button className="linkbtn" onClick={chooseLed}>{/guessed/.test(whyLed) ? "Confirm the ledger" : "Choose the ledger"}</button></span>}</>;
     right = <>
-      {tc.suggested > 0 && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>Confirm all suggestions ({tc.suggested})</button>}
+      {nConf > 0 && !newLook() && <button className="btn" onClick={() => bankAct("bankAcceptAll")}>{bankColFilterOn() ? "Confirm " + nConf + " matching" : b.from || b.to ? "Confirm " + nConf + " in these dates" : "Confirm all suggestions (" + nConf + ")"}</button>}
       {canPostTally(CO()) && postThroughWords(CO()) && <span className="note" data-post-through="">{postThroughWords(CO())}</span>}
       {/* Post to Tally / Create Tally file: in the page's header line (spacious layout, 01-Nov-2026) */}
     </>;
   }
   const u = !nsel && b.undo;
+  // the new look: Confirm all suggestions is beside the tabs (SmartBar.jsx); a bar with nothing to say is not drawn
+  // third review (merged with the bar's Post question, PostAsk where="bankbar"): such a bar is drawn but not seen
+  // (.nl-bankbar-quiet, newlook.css; not .bs-bankbar, which pages and tests read as the bar in view), so a question drawn in it (a [data-post-ask]) shows; never a press that ends in silence
+  const quiet = newLook() && !nsel && !u && !(tc.filed > 0 || tc.gone > 0 || noLed || (canPostTally(CO()) && postThroughWords(CO())));
   const said = u && (u.what === "set" || u.what === "bulk"
     ? <>{u.label} → <b>{u.ledger}</b>{u.others ? " · also " + entries(u.others) + " of this party" : ""}{u.ruleKeys && u.ruleKeys.length ? " · remembered" : ""}</>
     : u.what === "clear" && u.n > 1 ? "All decisions cleared" : entries(u.n) + " " + ({ accept: "confirmed", ignore: "ignored", restore: "restored", clear: "cleared", unready: "moved back to review", vtype: "given a voucher type", narr: "given a narration", split: "split changed" }[u.what] || "changed"));
   return (
-    <div ref={barRef} className="actionbar bk-actionbar bs-bankbar">
+    <div ref={barRef} className={"actionbar bk-actionbar " + (quiet ? "nl-bankbar-quiet" : "bs-bankbar")}>
       {u && <div className="bk-snack"><span>{said}</span><button className="linkbtn" onClick={() => bankAct("bankUndo")}>Undo</button>
         {u.ruleKeys && u.ruleKeys.length > 0 && <button className="linkbtn" onClick={() => bankAct("bankForget")}>Don’t remember</button>}
         <button className="icon" aria-label="Close" onClick={() => bankAct("bankUndoOk")}>✕</button></div>}

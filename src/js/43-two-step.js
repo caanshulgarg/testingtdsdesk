@@ -40,6 +40,16 @@ Cloud.on = function(){
   if (raw !== cloudOnText || cloudOnAnswer === undefined){ let s = null; try { s = JSON.parse(raw || "null"); } catch (e){} cloudOnText = raw; cloudOnAnswer = !!(s && s.access_token); }
   return cloudOnAnswer;
 };
+// next-fix-block2s (run_freeze_speed3 B2: 1,300-3,600 parses of the session a click on the sidebar's Tally): the new look's
+// switch (app/src/newlook/flag.js) asks whose it is, the sign-in's email, at every part drawn; the same answer from the
+// same text kept, parsed again only when it changed (another tab may sign in or out), as Cloud.on
+let cloudEmailText, cloudEmailAnswer;
+Cloud.email = function(){
+  if (this.sess !== cloudSessOwn){ const s = this.sess(); return String((s && s.email) || ""); }
+  const raw = sessText();
+  if (raw !== cloudEmailText || cloudEmailAnswer === undefined){ let s = null; try { s = JSON.parse(raw || "null"); } catch (e){} cloudEmailText = raw; cloudEmailAnswer = String((s && s.email) || ""); }
+  return cloudEmailAnswer;
+};
 Cloud.setSess = function(s){
   if (!s){ lsDel(SESS_KEY); try { sessionStorage.removeItem(SESS_KEY); } catch (e){} return; }
   const txt = JSON.stringify(s);

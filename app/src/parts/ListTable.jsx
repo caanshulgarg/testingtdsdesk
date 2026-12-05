@@ -97,6 +97,101 @@ function tableWidth(cs, w) {
   const sum = cs.reduce((a, c) => a + (w[c.k] || 0), 0) + auto * 160;
   return auto ? "max(100%, " + sum + "px)" : sum + "px";
 }
+// fit (next-fix-nl-suggest, the new look's bank table): the table is as wide as its box, one column (fit.flex) takes what
+// is left and never less than fit.floor; the others are as dragged (kept under fit.key, else the list's own kept widths,
+// read only), else fit.cols[k][0], never under fit.cols[k][1]. When they do not leave fit.floor, each gives up its part
+// above its own floor, all in proportion (at drawing; what is kept is never rewritten). Floors that do not fit even so:
+// nothing is given up, the table is wider than its box and scrolls inside it. Kept widths of the list itself (the classic look's) are never
+// written from here.
+const fitKept = (name, fit) => { const own = colWidths(fit.key); return Object.keys(own).length ? own : colWidths(name); };
+// fit.floor(boxW): Particulars' floor for a box that wide (a function: the box is measured at every drawing, so a window
+// made narrower gets the narrower floor at once). fit.cols[k] = [width, floor, tight]: tight, when given, is the width
+// the column takes in a box too narrow for the floors (the page draws it shorter then: .lt-tight). The steps, the first
+// that fits: Particulars' own floor; Particulars down to fit.min; the tight columns. None fits: the floors (fit.wide at
+// their width) and the box scrolls sideways (.lt-scroll: the page keeps its last columns in view). The column dragged last
+// (kept._last) gives up its width only after every other one is at its floor. Hidden columns (display: none, e.g. beside
+// the line's details) count for nothing.
+export function fitWidths(cs, fit, kept, boxW, hidden, freeze) {
+  const ks = cs.filter((c) => c.k !== fit.flex && !(hidden && hidden.has(c.k))), pin = kept._last;
+  const plan = (floor, tight) => {
+    const out = {}, low = {};
+    let sum = 0, floors = 0;
+    ks.forEach((c) => { const d = fit.cols[c.k] || [100, MIN_W], t = tight && d[2];
+      low[c.k] = t || d[1]; out[c.k] = t ? t : Math.max(d[1], Math.round(kept[c.k] || d[0])); sum += out[c.k]; floors += low[c.k]; });
+    const avail = boxW - floor;
+    if (floors > avail) return { out, low, sum, floors, over: true };
+    let excess = sum - avail;
+    if (excess > 0) {
+      const others = ks.filter((c) => c.k !== pin), room = others.reduce((a, c) => a + out[c.k] - low[c.k], 0);
+      const f = room > 0 ? Math.max(0, 1 - excess / room) : 0;
+      others.forEach((c) => { const v = Math.floor(low[c.k] + (out[c.k] - low[c.k]) * f); excess -= out[c.k] - v; out[c.k] = v; });
+      if (excess > 0 && out[pin] !== undefined) out[pin] = Math.max(low[pin], out[pin] - excess);
+    }
+    return { out, floor };
+  };
+  if (!boxW) return { w: plan(0, false).out };
+  const f0 = typeof fit.floor === "function" ? fit.floor(boxW) : fit.floor, fmin = fit.min || f0;
+  for (const [fl, tight] of [[f0, false], [fmin, false], [fmin, true]]) {
+    if (tight && !ks.some((c) => (fit.cols[c.k] || [])[2])) continue;
+    const r = plan(fl, tight);
+    if (!r.over) return { w: r.out, tw: boxW, tight };
+  }
+  // the floors, the columns worked in (fit.wide) at their width, and the box scrolls sideways. Third review (a Ledger dragged
+  // to 518 px in a wide window, then a window of 1,000 px: the Ledger kept at the right covered the tick box, the date,
+  // Particulars and the amounts): the columns kept at the right (fit.right) and the frozen ones at the left (the first
+  // `freeze`) leave at least 200 px of the box to scroll through; a wide column gives up its width above its floor for that
+  // (one with a tight width takes it here: its short form is drawn). Even their floors leave less: nothing is kept at the
+  // right (pin: false), the whole table scrolls
+  const r = plan(fmin, true), w = {}, wide = fit.wide || [], right = fit.right || [];
+  ks.forEach((c) => { const d = fit.cols[c.k] || [100]; w[c.k] = wide.includes(c.k) && !d[2] ? Math.max(r.low[c.k], Math.round(kept[c.k] || d[0])) : r.low[c.k]; });
+  const frozen = cs.slice(0, freeze || 0).map((c) => c.k).filter((k) => w[k] !== undefined), seen = (k) => w[k] !== undefined;
+  const fixed = frozen.reduce((a, k) => a + w[k], 0) + right.filter((k) => seen(k) && !wide.includes(k)).reduce((a, k) => a + w[k], 0);
+  const grow = right.filter((k) => seen(k) && wide.includes(k)), lowSum = grow.reduce((a, k) => a + r.low[k], 0), want = grow.reduce((a, k) => a + w[k], 0);
+  const room = boxW - fixed - 200;
+  let pinR = true;
+  if (room < lowSum) { pinR = false; grow.forEach((k) => { w[k] = r.low[k]; }); }
+  else if (want > room) { const f = (room - lowSum) / Math.max(1, want - lowSum); grow.forEach((k) => { w[k] = Math.floor(r.low[k] + (w[k] - r.low[k]) * f); }); }
+  return { w, tw: ks.reduce((a, c) => a + w[c.k], 0) + fmin, tight: true, scroll: true, pin: pinR };
+}
+// the new look's "Reset column widths": the fitted list's own widths back to none (the list's other kept widths, the classic
+// look's, are left as they are and no longer used by it)
+export function resetFitWidths(key) { keepWidths(key, { _: 1 }); render(); }
+// the drag in a fitted list: only the column dragged is kept (as dragged), under fit.key; the table keeps its width
+function startFitResize(ev, name, k, fit) {
+  if (ev.button !== 0) return;
+  ev.preventDefault(); ev.stopPropagation();
+  const th = ev.currentTarget.closest("th");
+  if (!th) return;
+  const x0 = ev.clientX, w0 = Math.round(th.getBoundingClientRect().width), thS0 = th.style.width;
+  // the room it can take: every other column's width above its floor, Particulars' above its own (what the person sees while
+  // dragging is what stays)
+  const table = th.closest("table"), boxW = table && table.parentElement ? table.parentElement.clientWidth : 0;
+  const fl = typeof fit.floor === "function" ? fit.floor(boxW) : fit.floor;
+  let free = 0;
+  if (table) table.querySelectorAll(":scope > thead > tr > th[data-k]").forEach((h) => { const hk = h.dataset.k, hw = h.getBoundingClientRect().width; if (!hw || hk === k) return;
+    free += Math.max(0, hw - (hk === fit.flex ? fl : (fit.cols[hk] || [0, MIN_W])[1])); });
+  const cap = w0 + Math.floor(free);
+  // (fourth review L6) while the drag goes on, the room Particulars cannot give is taken from the other columns above their
+  // floors (as the drawing after it does), so the table never runs past its box
+  const others = [];
+  let ptFree = 0;
+  if (table) table.querySelectorAll(":scope > thead > tr > th[data-k]").forEach((h) => { const hk = h.dataset.k, hw = h.getBoundingClientRect().width; if (!hw || hk === k) return;
+    if (hk === fit.flex) ptFree = Math.max(0, hw - fl); else others.push([h, Math.round(hw), Math.max(0, Math.round(hw - (fit.cols[hk] || [0, MIN_W])[1])), h.style.width]); });
+  const squeeze = (grow) => { let need = Math.max(0, grow - ptFree);
+    for (let i = others.length - 1; i >= 0; i--) { const [h, hw, can] = others[i], take = Math.min(can, need); need -= take; h.style.width = hw - take + "px"; } };
+  let moved = false, nw = w0;
+  const move = (e) => { if (!moved && Math.abs(e.clientX - x0) < 3) return; moved = true; nw = Math.min(cap, Math.max(MIN_W, (fit.cols[k] || [0, MIN_W])[1], Math.round(w0 + e.clientX - x0))); th.style.width = nw + "px"; squeeze(nw - w0); };
+  const up = () => {
+    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+    document.documentElement.classList.remove("lt-resizing");
+    // the widths as the page last drew them, so its next drawing sets every one it changes
+    // (fifth review L7) the one dragged too: in the compact table its kept width is not drawn, so the drawing would leave the drag's
+    others.forEach(([h, , , s0]) => { h.style.width = s0; }); th.style.width = thS0;
+    if (moved) { const kept = { ...fitKept(name, fit) }; delete kept[fit.flex]; kept[k] = nw; kept._ = 1; kept._last = k; keepWidths(fit.key, kept); render(); }
+  };
+  document.documentElement.classList.add("lt-resizing");
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+}
 // the drag: every column's width as drawn is taken first (so nothing jumps), then the one dragged follows the pointer
 function startResize(ev, name, k) {
   if (ev.button !== 0) return;
@@ -122,15 +217,16 @@ function startResize(ev, name, k) {
   document.documentElement.classList.add("lt-resizing");
   window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
 }
-function resetWidth(ev, name, k) {
+function resetWidth(ev, name, k, fit) {
   ev.preventDefault(); ev.stopPropagation();
+  if (fit) { const w = { ...fitKept(name, fit), _: 1 }; delete w[k]; delete w[fit.flex]; keepWidths(fit.key, w); render(); return; }
   const w = { ...colWidths(name) };
   delete w[k];
   keepWidths(name, w); render();
 }
-function Grip({ name, c }) {
+function Grip({ name, c, fit }) {
   return <span className="lt-rz" role="separator" aria-orientation="vertical" aria-label={"Drag to change the width of " + (c.label || "this column") + "; double-click to reset"}
-    title="Drag to widen · double-click to reset" onPointerDown={(ev) => startResize(ev, name, c.k)} onClick={(ev) => ev.stopPropagation()} onDoubleClick={(ev) => resetWidth(ev, name, c.k)} />;
+    title="Drag to widen · double-click to reset" onPointerDown={(ev) => (fit ? startFitResize(ev, name, c.k, fit) : startResize(ev, name, c.k))} onClick={(ev) => ev.stopPropagation()} onDoubleClick={(ev) => resetWidth(ev, name, c.k, fit)} />;
 }
 // a frozen column's cells: the first n columns stay put while the box scrolls sideways (the offsets are set on the table
 // as --lt-frz1, --lt-frz2 from the header's widths)
@@ -167,24 +263,24 @@ function PhoneFunnels({ name, cs }) {
   return <div className="lt-fphone" data-lt-fphone={name}>{cs.filter(filterable).map((c) => <button key={c.k} type="button" className={"cp-chip ltf-chip" + (fActive(f[c.k]) ? " on" : "")} data-ltf={c.k}
     aria-label={"Filter " + c.label} onClick={(ev) => { ev.stopPropagation(); openListF(name, c.k); }}>{c.label} ▾</button>)}</div>;
 }
-function Head({ name, c, s, via, rz, w, fz, lf }) {
+function Head({ name, c, s, via, rz, w, fz, lf, fit }) {
   const on = s && s.k === c.k, arrow = on ? (s.dir === "desc" ? "▼" : "▲") : "";
   const label = <span className="gfl">{c.label}</span>;
   const inner = c.head !== undefined ? c.head
     : sortable(c) ? <button type="button" className={"lt-sort " + arc.sortButton} title={"Sort by " + String(c.label || "").toLowerCase()} onClick={() => (via ? via(c.k) : setSort(name, c.k))}><span className={arc.sortInner}>{label}<span className="lt-ar" aria-hidden="true">{arrow}</span></span></button>
     : label;
-  const grip = rz && resizable(c);
+  const grip = rz && resizable(c) && !(fit && c.k === fit.flex);
   return <th className={[c.cls, c.thCls].filter(Boolean).join(" ") || undefined} data-role={c.role || ""} title={c.title} {...arcCell(c, on)}
     data-sortable={sortable(c) && c.head === undefined ? "" : undefined} data-k={rz ? c.k : undefined} data-rz={grip ? "" : undefined} {...(fz || {})}
     style={rz && w && w[c.k] ? { width: w[c.k] + "px" } : undefined}
     aria-sort={on ? (s.dir === "desc" ? "descending" : "ascending") : sortable(c) ? "none" : undefined}>
     {c.filter ? <span className="colh">{inner}{c.filter}</span> : lf && filterable(c) ? <span className="colh">{inner}<Funnel name={name} c={c} /></span> : inner}
-    {grip && <Grip name={name} c={c} />}
+    {grip && <Grip name={name} c={c} fit={fit} />}
   </th>;
 }
 
 // the foot: the count over the first columns, then each total under its column
-function Foot({ cols, rows, unit, of, note, counted }) {
+function Foot({ cols, rows, unit, of, note, counted, end, hidden }) {
   // counted(row): only such rows are counted (a page's extra rows, e.g. a missing month, are not one of the unit)
   const [one, many] = unit, n = counted ? rows.filter(counted).length : rows.length;
   // note (t70): a page's own words for the count (how many of how many, the total, Clear filters) in place of the plain count
@@ -202,6 +298,15 @@ function Foot({ cols, rows, unit, of, note, counted }) {
       let j = i + 1; while (j < cols.length && !sumOf(cols[j])) j++;
       cells.push(<td key={c.k} colSpan={j - i} className="lt-count">{count}</td>);
       placed = true; i = j - 1; continue;
+    }
+    // end (the new look's bank: "Posted entries older than … Transactions"): one cell over the columns after the last total
+    // (the columns the page hides are left to their own cells, so the one cell spans only columns that are drawn)
+    if (end && !cols.slice(i).some(sumOf)) {
+      const rest = cols.slice(i), hid = (x) => !!(hidden && hidden.has(x.k));
+      let a = 0; while (a < rest.length && hid(rest[a])) a++;
+      let z = a; while (z < rest.length && !hid(rest[z])) z++;
+      rest.forEach((x, j) => { if (j === a && z > a) cells.push(<td key={x.k} colSpan={z - a} className="lt-end">{end}</td>); else if (j < a || j >= z) cells.push(<td key={x.k} className={x.cls}></td>); });
+      break;
     }
     cells.push(<td key={c.k} className={c.cls}></td>);   // its column's class: a page can hide a column, foot and all
   }
@@ -245,15 +350,37 @@ function useGrow(len, name) {
 }
 
 export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, unit = ["entry", "entries"], of, empty, loading, limit, more,
-  className = "bk-table", wrap, style, foot = true, id, after, before, tail, sortVia, footNote, counted, keepHead, resize, freeze, filters = true, selected }) {
+  className = "bk-table", wrap, style, foot = true, id, after, before, tail, sortVia, footNote, footEnd, counted, keepHead, resize, freeze, filters = true, selected, fit }) {
   // sortVia: {state: {k, dir}, by(k)}: a list whose order is kept elsewhere (the rows come in sorted); the headers and
   // arrows are the same
   const cs = orderCols(cols), s = sortOf(name);
   const Wrap = wrap || ListWrap;
   const tref = useFreeze(freeze), [grown, gref] = useGrow(rows.length, name);
-  const w = resize ? colWidths(name) : null, tw = w ? tableWidth(cs, w) : undefined;
-  const tcls = className + " lt" + (resize ? " lt-rsz" : "") + (freeze ? " lt-frozen" : "") + (tw ? " lt-sized" : "");
-  const tstyle = tw ? { ...(style || {}), width: tw } : style;
+  // fit: the box's width, measured after each drawing and when it changes (a drawing again only when it changed)
+  const [boxW, setBoxW] = useState(0), [hidden, setHidden] = useState(""), ro = useRef(null);
+  useLayoutEffect(() => {
+    const box = fit && tref.current && tref.current.parentElement;
+    if (!box) { if (ro.current) { ro.current.o.disconnect(); ro.current = null; } return; }
+    const m = () => { const v = box.clientWidth; setBoxW((o) => (Math.abs(o - v) > 1 ? v : o));
+      // the columns not drawn (the line's details beside the table hide some): left out of the widths
+      const hid = [...tref.current.querySelectorAll(":scope > thead > tr > th[data-k]")].filter((h) => getComputedStyle(h).display === "none").map((h) => h.dataset.k).sort().join(",");
+      setHidden((o) => (o === hid ? o : hid)); };
+    m();
+    if (ro.current && ro.current.el === box) return;
+    if (ro.current) ro.current.o.disconnect();
+    ro.current = typeof ResizeObserver === "function" ? { el: box, o: new ResizeObserver(m) } : null;
+    if (ro.current) ro.current.o.observe(box);
+  });
+  useEffect(() => () => { if (ro.current) ro.current.o.disconnect(); }, []);
+  // a phone draws the list as cards (src/js/53-phone.js): no widths at all there
+  const cards = typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches;
+  const fitted = resize && fit && !cards ? fitWidths(cs, fit, fitKept(name, fit), boxW, hidden ? new Set(hidden.split(",")) : null, freeze) : null;
+  const w = fitted ? fitted.w : resize && !(fit && cards) ? colWidths(name) : null, tw = fitted ? fitted.tw && fitted.tw + "px" : w ? tableWidth(cs, w) : undefined;
+  const tcls = className + " lt" + (resize ? " lt-rsz" : "") + (freeze ? " lt-frozen" : "") + (fitted ? " lt-fit" + (fitted.tight ? " lt-tight" : "") + (fitted.scroll ? " lt-scroll" + (fitted.pin ? "" : " lt-nopin") : "") : tw ? " lt-sized" : "");
+  // a fitted list that scrolls sideways: its last columns stay in view, each at the right by the widths after it (fit.right)
+  const rightAt = {};
+  if (fitted && fitted.scroll && fitted.pin && fit.right) { let x = 0; [...fit.right].reverse().forEach((k) => { rightAt["--lt-r-" + k] = x + "px"; x += fitted.w[k] || 0; }); }
+  const tstyle = tw ? { ...(style || {}), ...rightAt, width: tw } : style;
   // next-ui-table-filters: the funnels (a list of 3 rows or more, or one filtered), and the rows they let through, from
   // ALL the rows, before the order and the cut (limit)
   const fOn = filters && anyOn(name), lf = filters && (rows.length >= 3 || fOn), all0 = rows;
@@ -273,7 +400,7 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
   const fbar = fOn || oldOn ? <div className="lt-fbar" data-lt-fbar={name} role="status">Showing <b>{rows.length}</b> of {tot} {tot === 1 ? unit[0] : unit[1]}
     <button type="button" className="linkbtn" data-lt-fclear="" onClick={clearAll}>Clear filters</button></div> : null;
   if (fOn && of == null) of = all0.length;
-  const heads = <thead><tr>{cs.map((c, i) => <Head key={c.k} name={name} c={c} s={sortVia ? sortVia.state : s} via={sortVia && sortVia.by} rz={resize} w={w} fz={frz(i, freeze)} lf={lf} />)}</tr></thead>;
+  const heads = <thead><tr>{cs.map((c, i) => <Head key={c.k} name={name} c={c} s={sortVia ? sortVia.state : s} via={sortVia && sortVia.by} rz={resize} w={w} fz={frz(i, freeze)} lf={lf} fit={fitted ? fit : null} />)}</tr></thead>;
   if (loading) return <Loading what={typeof loading === "string" ? loading : unit[1]} rows={4} cols={cs.length} />;
   if (!rows.length && fOn) return <><PhoneFunnels name={name} cs={cs} />{fbar}<Wrap><table className={tcls} data-list={name} style={tstyle} id={id} ref={tref}>
     {heads}
@@ -307,7 +434,7 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
           const rowsOut = open ? [tr, <tr key={k + ":open"} className="lt-open"><td colSpan={cs.length} style={{ background: "var(--paper)", padding: 0 }}>{open}</td></tr>] : [tr];
           return head ? [<tr key={k + ":head"} className="lt-grp"><td colSpan={cs.length}>{head}</td></tr>, ...rowsOut] : rowsOut.length === 1 ? tr : rowsOut;
         })}{grow && shown.length < all.length && <tr ref={gref} data-lt-grow={all.length - shown.length} data-lt-n={shown.length} aria-hidden="true"><td colSpan={cs.length} style={{ padding: 0, border: 0 }} /></tr>}{tail}</tbody>
-        {foot && <Foot cols={cs} rows={all} unit={unit} of={of} note={footNote} counted={counted} />}
+        {foot && <Foot cols={cs} rows={all} unit={unit} of={of} note={footNote} counted={counted} end={footEnd} hidden={hidden ? new Set(hidden.split(",")) : null} />}
       </table>
     </Wrap>
     {limit && all.length > shown.length ? more : null}

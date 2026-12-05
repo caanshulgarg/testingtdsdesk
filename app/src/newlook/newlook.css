@@ -195,6 +195,98 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   /* one line, kept inside its own cells: never over the totals under Withdrawal and Deposit */
   html.nl.bk-spacious #app .bk-space .bsp-foot { white-space: nowrap; display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
   html.nl.bk-spacious #app .bk-space table.bk-table.lt > tfoot td { font-size: 12px; white-space: nowrap; }
+  /* next-fix-nl-suggest (04-Dec-2026, the owner: "in new look, I can not see the suggested ledger"; his screenshot: the
+     last column cut to "Split R…"): the bank's table is as wide as its box (ListTable fit, screens/Bank.jsx bankFit: the
+     widths are set there, Particulars taking what is left, never under 200 px; the money columns never under what
+     ₹99,99,99,999.99 needs, even over a kept width). Here only what the widths need: Particulars has no width of its own
+     and no floor of spacious.css's 300 px (the table's widths keep it) */
+  html.nl #app .bk-smart table.bk-table.lt-fit:not(.cards) > thead th.pt { width: auto !important; min-width: 0 !important; }
+  /* its width is the box's (ListTable fit): none of the classic table's floors (1,060 px; 880 beside the line's details) */
+  html.nl #app .bk-smart table.bk-table.lt.lt.lt-fit:not(.cards) { min-width: 0 !important; }
+  html.nl #app .bk-smart table.bk-table:not(.cards) td.n { font-variant-numeric: tabular-nums; text-align: right; }
+  /* "Posted entries older than 24 hours are in Transactions": its own cell on the totals' line, over the columns after
+     the totals (ListTable footEnd) */
+  html.nl #app .bk-smart table.bk-table.lt > tfoot td.lt-end { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+  html.nl #app .bk-smart table.bk-table.lt > tfoot td.lt-end [data-old-posted] { margin: 0 !important; }
+  /* a box too narrow for the columns' floors (a small window, browser zoom): the date short, the status a dot (its words
+     on hover), the voucher type its first letters (the list over them, unseen) before anything scrolls */
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.dt .dt-f { display: none; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.dt .dt-s { display: inline; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.bs-st .tag { display: inline-block; width: 10px; height: 10px; min-width: 0; padding: 0; border-radius: 50%;
+    font-size: 0; background: currentColor; vertical-align: middle; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt { position: relative; }
+  /* (fourth review M2) the Status column a dot: its heading's word unseen (a screen reader still reads it, and its funnel
+     says "Filter Status"), never cut under the funnel */
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th.bs-st .gfl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* and Type's heading whole beside its funnel in its 58 px (any more would be Particulars') */
+  /* (fifth review L1, L9) and its sort arrow beside the word, not under the funnel; Status's arrow where its word was, its
+     sort button the whole heading but the funnel */
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th:is(.vt, .bs-st) { padding-left: 0; padding-right: 0; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th:is(.vt, .bs-st) .lt-sort { flex: 1 1 auto; min-width: 0; padding-left: 1px; padding-right: 1px; justify-content: center; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th:is(.vt, .bs-st) .lt-sort > span { gap: 1px; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) > thead th:is(.vt, .bs-st) .colf { width: 14px; flex: none; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt .vt-code { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 1px solid var(--border, var(--rule));
+    border-radius: 6px; font-size: 12.5px; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.vt select.bs-vt { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  /* when even so the box scrolls sideways: the Ledger, the voucher type and the actions stay at its right, in view */
+  html.nl #app .bk-smart table.bk-table.lt-scroll:not(.cards):not(.lt-nopin) :is(td, th):is(.lg, .vt, .ac) { position: sticky; z-index: 2; background: var(--surface, var(--sheet)); }
+  html.nl #app .bk-smart table.bk-table.lt-scroll:not(.cards):not(.lt-nopin) :is(td, th).lg { right: var(--lt-r-led, 0); box-shadow: inset 1px 0 0 var(--border, var(--rule)); }
+  html.nl #app .bk-smart table.bk-table.lt-scroll:not(.cards):not(.lt-nopin) :is(td, th).vt { right: var(--lt-r-vt, 0); }
+  html.nl #app .bk-smart table.bk-table.lt-scroll:not(.cards):not(.lt-nopin) :is(td, th).ac { right: var(--lt-r-ac, 0); }
+  html.nl #app .bk-smart table.bk-table.lt-scroll:not(.cards):not(.lt-nopin) > thead th:is(.lg, .vt, .ac) { z-index: 5; }
+  /* (fourth review M1) the New-ledger hint short of room: the group gives way first, then the name, never below about
+     ten letters of it */
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint b { min-width: 9.5ch; }
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint b + .nl-k { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* (fifth review M1, M2) still short of room (nlPlace.js .nl-short): the name only, then Create; the words stay in the hint's
+     title and aria-label */
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint.nl-short .nl-k { display: none; }
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint.nl-short b { min-width: 0; }
+
+  /* Group by party (third review: at 1,000 to 1,100 px its ledger boxes and Apply ran off the box's right, the classic
+     table's 1,060 px floor): as wide as its box down to 720 px, the party taking what is left (the entries' count narrower) */
+  html.nl #app .bk-smart table.bk-table.bk-groups.lt.lt:not(.cards) { min-width: 720px !important; }
+  html.nl #app .bk-smart table.bk-table.bk-groups:not(.cards) > thead th.gn { width: 76px; }
+  /* "too bulky" (the owner, 04-Dec-2026): the client's name is in the menu and the page's line already, not again in the
+     statement's row. The banners above the lines are left as they are (no rule here hides any of their words or buttons) */
+  html.nl.bk-spacious #app .bk-space .bs-head .bsp-client { display: none; }
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-check:empty { display: none; }
+  /* the ledger's "Change" never cut (the ledger's name gives way) */
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-ledline .linkbtn { flex: none; white-space: nowrap; }
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-id > .bk-ledline.bk-ledline { display: flex; align-items: baseline; min-width: 96px; }
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-ledline > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Confirm … suggestions in the statement's row, beside Post; the row of tabs and filters wraps to a second line when it
+     must (never a sideways scroll of the page) */
+  html.nl #app .bk-space .bk-actions [data-nl-confirm-all] { flex: none; white-space: nowrap; }
+  /* (fourth review L10) well apart from Post: a press aimed at Post never lands on it */
+  html.nl #app .bk-space .bk-actions [data-nl-confirm-all] + * { margin-left: 10px; }
+  /* the quick chips keep room for one or two of them (they scroll sideways in their own box beyond that) */
+  html.nl.bk-spacious #app .bk-space .bs-line > .bs-chips { min-width: 110px; }
+}
+
+/* the short date and the voucher type's letters (screens/Bank.jsx) are drawn only in a box too narrow for the columns
+   (.lt-tight above): never on a phone's cards, never beside the whole date (third review: "01-Oct-202601-Oct-26") */
+html.nl #app .bk-smart .bs-dt .dt-s, html.nl #app .bk-smart td.vt .vt-code { display: none; }
+/* the bank's bar with nothing to say (screens/Bank.jsx BankBar): not seen, unless a question is drawn in it */
+html.nl .bk-actionbar.nl-bankbar-quiet:not(:has([data-post-ask])) { display: none; }
+/* the status as a dot: its words by keyboard too (on the line holding the focus), not only on hover */
+@media (min-width: 601px) {
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.bs-st { position: relative; }
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) tr:has(:focus-visible) td.bs-st .tag::after { content: attr(data-words); position: absolute; z-index: 6; left: 50%; top: 100%;
+    transform: translateX(-50%); white-space: nowrap; font-size: 12px; line-height: 1.4; padding: 2px 6px; border-radius: 4px; color: var(--surface, #fff); background: var(--text, #222); }
+}
+/* the Rules tab shows the rules only, at every width: not the statement's row, its banners, the lines' tabs or "Back to
+   the statement" (the Lines to review tab is the way back) */
+html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bs-head,
+html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bsp-pre,
+html.nl #app:has(nav[data-nl-bank="rules"]) .bk-space > .bk-bar:has([data-bank-rules-back]),
+html.nl #app:has(nav[data-nl-bank="rules"]) .sbar-band { display: none; }
+/* a phone: Confirm … suggestions stays in reach above the bottom menu, wherever the list is scrolled */
+@media (max-width: 600px) {
+  html.nl #app .bk-space [data-nl-confirm-all] { position: fixed; z-index: 45; right: 12px; bottom: calc(var(--nl-phone-foot, 76px) + env(safe-area-inset-bottom, 0px)); min-height: 44px;
+    box-shadow: 0 2px 10px rgb(0 0 0 / .18); background: var(--surface, var(--sheet)); }
+  /* the last card can be scrolled up past it (its amounts are not under it at the end of the list) */
+  html.nl #app .bk-space:has([data-nl-confirm-all]) .bk-smart table.bk-table { margin-bottom: 64px; }
 }
 
 /* ---- a phone */
