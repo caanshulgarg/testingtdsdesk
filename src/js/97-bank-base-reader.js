@@ -462,14 +462,16 @@ const BankBase = (() => {
     return choose(out);
   }
   // does today's reading (p) prove better than the earlier one (q)? Each read and checked by its own reader, lines matched
-  // by date and amount. Every line q holds nothing against must be in p, not held, on the same side; another side only
+  // by date, amount and balance. Every line q holds nothing against must be in p, not held, on the same side; another side only
   // where p's file states it (dirSure, sideSaid, colSide) or q had turned that line round itself, and never one p turned round to fit. A line
   // q held may be read otherwise, but never turned round silently by p onto the other side.
   // "" when it does; else why not (kept in the reading's report: diag.baseWhy)
   function keeps(p, q){
     const P = p.rows.map(r => Object.assign({}, r)), Q = q.rows.map(r => Object.assign({}, r));
     checkBalancesNow(P, Object.assign({}, p.meta)); checkBalances(Q, Object.assign({}, q.meta));
-    const key = r => r.date + "|" + r2(num(r.debit) + num(r.credit)), dr = r => num(r.debit) > 0, held = r => r.balOk === false || !!r.gap || !!r.repaired || !!r.unsure, pool = new Map();
+    // (lines matched by date, amount and the balance after them as printed, its sign aside: a misread line whose amount is
+    // another real line's is never taken for it)
+    const key = r => r.date + "|" + r2(num(r.debit) + num(r.credit)) + "|" + (r.balance === null || r.balance === undefined ? "" : Math.abs(r2(num(r.balance)))), dr = r => num(r.debit) > 0, held = r => r.balOk === false || !!r.gap || !!r.repaired || !!r.unsure, pool = new Map();
     // (a side the file states: its sign, Dr/Cr or "+" on the line, its own Withdrawal or Deposit column, or the page's rule
     // for a plain amount)
     const said = r => !!(r.dirSure || r.sideSaid || r.colSide);

@@ -164,9 +164,16 @@ with sync_playwright() as p:
     E("() => { const b = B(), st = curStmt(); delete st.hid; delete st.opening; b.drawer = null; b.rows.forEach(r => Object.assign(r, {sideAsk: true, unsure: true, ambAsk: true, dirSure: false})); delete b.rows[0].sideLog; const c = checkBalances(b.rows, {}); st.badRows = c.bad; render(); }"); pg.wait_for_timeout(500)
     s = E(STATE)
     ok(s["held"] and "3 lines: the statement does not show whether money was paid out or received." in s["heldText"] and "Was the account overdrawn at the start of this statement?" in s["heldText"] and E("document.querySelectorAll('[data-bank-amb]').length") == 2, "one question for the statement, two answers (%s)" % s["heldText"][:200])
+    # (review 6) the balances alone fit two ways from "overdrawn at the start" here (from -6,000 or -10,000): nothing is set
+    # from a guess; the answer is kept and the first line asked, its side then setting the rest
     E("document.querySelector('[data-bank-amb=yes]').click()"); pg.wait_for_timeout(800)
     rr = E("() => B().rows.map(r => (r.debit ? 'W' + r.debit : 'D' + r.credit) + '/' + r.balance + (r.balOk === false ? 'H' : ''))")
-    ok(rr == ["D2000/-8000", "W500/-8500", "D1500/-7000"] and not E(STATE)["held"], "Yes, overdrawn: every line follows the balance from below zero, none held (%s)" % rr)
+    s = E(STATE)
+    ok(rr == ["W2000/8000H", "D500/8500H", "W1500/7000H"] and s["held"] and not E("document.querySelectorAll('[data-bank-amb]').length") and E("!!document.querySelector('[data-bank-ask-open]')"), "Yes, overdrawn, the balances fitting two ways: nothing set from a guess, the first line asked (%s; %s)" % (rr, s["heldText"][:120]))
+    E("document.querySelector('[data-bank-ask-open]').click()"); pg.wait_for_timeout(500)
+    E("document.querySelector('[data-bank-drawer] [data-drawer-act=sidein]').click()"); pg.wait_for_timeout(600)
+    rr = E("() => B().rows.map(r => (r.debit ? 'W' + r.debit : 'D' + r.credit) + '/' + r.balance + (r.balOk === false ? 'H' : ''))")
+    ok(rr == ["D2000/-8000", "W500/-8500", "D1500/-7000"] and not E(STATE)["held"], "then the first line Received: every line follows the balance from below zero, none held (%s)" % rr)
     print("M. the bank from the statement's heading")
     mm = E("""() => ({narr: statementMeta(["Statement of account", "Account No. 123456781234", "Opening Balance 1,000.00", "NEFT-SBIN0001234-MADEUP PARTY-State Bank of India"]),
       head: statementMeta(["ICICI Bank Ltd", "Account No. 123456781234", "NEFT/SBIN0001234/DEMO SUPPLIER/State Bank of India", "IMPS paid to Punjab National Bank"]),

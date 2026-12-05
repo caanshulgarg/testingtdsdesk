@@ -487,11 +487,17 @@ with sync_playwright() as p:
       { const e = [{t: "P0", date: "2026-08-24", narr: "UPI DEMO SHOP 100", debit: 2000, credit: 0, balance: 127089.52, balOk: true}, {t: "P1", date: "2026-08-25", narr: "NEFT DEMO PARTY 101 +14,161.66", debit: 0, credit: 14935.37, balance: 112927.86, balOk: false}];
         const n = [{t: "P0", date: "2026-08-24", narr: "UPI/DEMO/SHOP/100", debit: 2000, credit: 0, balance: -127089.52}, {t: "P1", date: "2026-08-25", narr: "NEFT/DEMO/PARTY/101", debit: 0, credit: 14161.66, balance: -112927.86}];
         const all = await run([e, n], "r6plus", false), p1 = all.filter(r => r.t === "P1" && !bankAside(r) && !r.rep); out.plus = {unmarked: p1.length}; }
+      // the same, the balance in credit both times: the base worked the amount out from the balances (601.46), the "+16,497.04"
+      // left in the narration; read right now: the same line, held aside, never added unmarked
+      { const e = [{t: "Q0", date: "2026-08-01", narr: "NEFT DEMO SUPPLIER 100 +16,497.04", debit: 0, credit: 601.46, balance: 166497.04, repaired: true, balOk: true}, {t: "Q1", date: "2026-08-01", narr: "UPI DEMO CUSTOMER 101", debit: 601.46, credit: 0, balance: 165895.58, balOk: true}];
+        const n = [{t: "Q0", date: "2026-08-01", narr: "NEFT/DEMO/SUPPLIER/100", debit: 0, credit: 16497.04, balance: 166497.04}, {t: "Q1", date: "2026-08-01", narr: "UPI/DEMO/CUSTOMER/101", debit: 601.46, credit: 0, balance: 165895.58}];
+        const all = await run([e, n], "r6same", false); out.same = all.filter(r => r.t === "Q0" && !bankAside(r) && !r.rep).length; }
       return out; }""" % json.dumps(UPS6)
     r6 = E(R6)
     ok(r6["keep"] == [1, 1, 1, 1], "a real line kept with Keep it, then the day uploaded again: every line once in the books, none added twice (%s)" % r6["keep"])
     ok(r6["open"] == [1, 1, 1, 1, 1], "a line marked a repeat, not yet answered: the line it repeats, uploaded again, is matched to it, never added a second time (%s)" % r6["open"])
     ok(r6["ev"]["n"] == 1 and not any(r6["ev"]["rep"]), "a line read with another amount and a new line of its date and balance, nothing showing they are the same: the new line added unmarked, as the base added it (%s)" % r6["ev"])
+    ok(r6["same"] == 1, "a line the base read with an amount worked out from the balances, its printed amount in the narration ('+X'), uploaded again and read right: held aside, never added unmarked (%s in the books unmarked)" % r6["same"])
     ok(r6["plus"]["unmarked"] == 1, "a '+' statement the base read, uploaded again and read as an overdraft: its misread deposit is held aside or marked, never added unmarked a second time (%s)" % r6["plus"])
     br.close()
 errors = [e for e in errors if "ResizeObserver" not in e]

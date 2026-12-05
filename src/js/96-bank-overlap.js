@@ -129,6 +129,11 @@ const BankOverlap = (() => {
     // unmatched that shows it was misread (held, a gap, worked out from the balances, turned round, corrected, a "+X"
     // in its narration): the same line read otherwise, held for a person. In doubt the line is added (a possible repeat
     // the duplicate finder shows beats an entry missing in silence)
+    // (the amount a "+" statement's line printed, kept in its narration by a reader that read another number as the amount)
+    const plusAmt = e => { const m = /(?:^|\s)\+\s?([\d,]+\.\d{2})(?=\s|$)/.exec(e.narr || ""); return m ? r2(num(m[1].replace(/,/g, ""))) : null; };
+    // (evidence only when the earlier line was read with another amount and its narration prints this line's: the same
+    // amount printed on both says nothing, two real lines can share it)
+    const plusIs = (e, r) => plusAmt(e) !== null && Math.abs(plusAmt(e) - amtOf(r)) <= 0.005 && Math.abs(amtOf(e) - amtOf(r)) > 0.005;
     const misread = e => e.balOk === false || e.gap || e.repaired || e.fixedDir || e.amtFix || /(^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/.test(e.narr || "");
     // (review 3) only when this is the one new line of that date and balance and the misread line the one line here still
     // unmatched of them: with two of either, which is which cannot be told (a line left out of the earlier reading, its
@@ -146,9 +151,9 @@ const BankOverlap = (() => {
       if (ms[i] || !hasBal(r)) return;
       const es = pool.filter(e => !used.has(e) && !paired.has(e.id) && same(r, e) && !sameAmt(r, e) && misread(e));
       if (es.length !== 1 || x.rows.filter(q => same(q, r)).length !== 1 || pool.filter(e => !used.has(e) && same(r, e)).length !== 1) return;
-      // (review 6: with no such evidence, nor the same reference, the line is added unmarked, as the base added it: a real
-      // line was marked a possible repeat and not posted until confirmed)
-      const e = es[0], rr = refsOf(r); if (!sameBefore(r, e) && !refsOf(e).some(y => rr.includes(y))) return;
+      // (review 6: with no such evidence, nor the same reference, nor this amount printed in its narration ("+X"), the line
+      // is added unmarked, as the base added it: a real line was marked a possible repeat and not posted until confirmed)
+      const e = es[0], rr = refsOf(r); if (!sameBefore(r, e) && !refsOf(e).some(y => rr.includes(y)) && !plusIs(e, r)) return;
       used.add(e); ms[i] = {e, kind: "strong", why: "same date and balance after it as a line already here that was read with another amount: one of the two was misread"};
     });
     // (review 4) the same date and amount as a line here, its balance the other way round (a balance printed without its
@@ -162,7 +167,6 @@ const BankOverlap = (() => {
     // added unmarked; the earlier statement is the one to read again
     // (review 6: and an earlier line read with another amount whose narration prints this one, "+14,161.66": the base read
     // a "+" statement's deposit so, its balance in credit; uploaded again, read right, it was added a second time)
-    const plusAmt = e => { const m = /(?:^|\s)\+\s?([\d,]+\.\d{2})(?=\s|$)/.exec(e.narr || ""); return m ? r2(num(m[1].replace(/,/g, ""))) : null; };
     const mirror = (a, e) => a.date === e.date && hasBal(a) && hasBal(e) && Math.abs(num(a.balance)) > 0.01 && Math.abs(num(a.balance) + num(e.balance)) <= 0.01 && (Math.abs(amtOf(a) - amtOf(e)) <= 0.005 || (misread(e) && plusAmt(e) !== null && Math.abs(plusAmt(e) - amtOf(a)) <= 0.005));
     const flip = (a, e) => same(a, e) && Math.abs(amtOf(a) - amtOf(e)) <= 0.005 && !!num(a.debit) !== !!num(e.debit);
     const AGAIN = ": one of the two was misread (More \u203a Read this statement again on the earlier statement puts it right)";
@@ -175,7 +179,8 @@ const BankOverlap = (() => {
       if (ms[i] || !hasBal(r)) return;
       const es = pool.filter(e => !used.has(e) && !paired.has(e.id) && rel(r, e) && (rel !== mirror || misread(e) || nMir > 1));
       if (es.length !== 1 || x.rows.filter((q, k) => !ms[k] && (mirror(q, es[0]) || flip(q, es[0]))).length !== 1) return;
-      const e = es[0], sure = sameBefore(r, e) && (rel === flip || misread(e) || (num(e.balance) > 0 && num(r.balance) < 0));
+      // (or the earlier line's narration prints this line's amount: the same line, its amount misread then)
+      const e = es[0], sure = (sameBefore(r, e) && (rel === flip || misread(e) || (num(e.balance) > 0 && num(r.balance) < 0))) || (rel === mirror && misread(e) && plusIs(e, r));
       used.add(e); ms[i] = {e, kind: sure ? "strong" : "weak", why: why + (sure ? AGAIN : ": check whether it is the same entry")};
     });
     x.rows.forEach((r, i) => {
