@@ -16,6 +16,9 @@ off is said once in plain words (section 12).
 (section 13); a refused press going on after Cancel says "now posting" only once something can go, from the press itself
 (sections 14-16); a late Cancel says what became of that posting by its state: being posted, or finished (section 17); a
 + New step that breaks off is said once, on the form (section 18).
+(fix round 2) "now posting" only once the press has passed its company and bank ledger steps, never before "posting
+is stopped" or a question (section 19); Sales, which has no count of its own, says nothing ahead: its run speaks (section
+20); a late Cancel of the same client's posting the Tally computer has never sends that client's press again (section 21).
 Run: cd tests && PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers TDSDESK_SITE=../app/dist-test python3 run_entry_wait_lock.py
 (ENTRYLOCK_PORT=<port> when the default is taken)"""
 import os, json, threading, functools, http.server
@@ -371,6 +374,57 @@ with sync_playwright() as p:
     g.wait_for_timeout(2500)
     r = g.evaluate("() => ({form: [...document.querySelectorAll('[data-nle-result]')].map(x => x.innerText), toasts: window.__toasts.slice(), busy: PostRun.busy()})")
     ok(any("made-up failure" in t for t in r["form"]) and not any("made-up failure" in t or "Posting stopped" in t for t in r["toasts"]) and not r["busy"], "the form's Problem line alone says it; no toast too; nothing busy (%s)" % r)
+    b3.close()
+    # (fix round 2, check round 1: M4 the rest) "Now posting…" only once the press has passed its company and bank
+    # ledger steps and something can go; never right before "posting is stopped" or a question; a press with no count of
+    # its own (Sales, + New) says nothing ahead and its run speaks
+    ST4 = "() => ({enqB: window.__enq.filter(e => e.client === window.__cB).map(e => e.ids), jobsA: Object.values(window.__rows).filter(r => r.client_id === window.__cid).map(r => r.status), busy: PostRun.busy(), toasts: window.__toasts.slice(), ask: (() => { const q = document.querySelector('#app [data-post-ask]'); return q ? q.getAttribute('data-post-ask') : null; })()})"
+    for var, swap, want, wantAsk in [("stopped", ("choiceConfirm(c, 'postTo', 'ZZ Bee Traders');", "choiceConfirm(c, 'postTo', '');"), "Posting to Tally is stopped for ZZ Bee Traders.", None),
+                                     ("which", ('acct: "998877665544", from', 'acct: "XXXXXXXX1234", from'), None, "which"),
+                                     ("nonumber", ('acct: "998877665544", from', 'acct: "", from'), None, "which")]:
+        print("19. B's real Post refused while A's posting waits, B's press then %s; Cancel: never 'Now posting' before it" % {"stopped": "stopped (posting to Tally stopped for B)", "which": "asks which account the statement is", "nonumber": "asks about a statement that shows no account number"}[var])
+        b3, g = a_waits_look("np" + var, "on", b=False)
+        ob = OPENB.replace("choiceConfirm(c, 'bank:b1', 'Omega Bank');", "") if var == "nonumber" else OPENB
+        ob = ob.replace(*swap); assert ob != OPENB
+        g.evaluate(ob); g.wait_for_timeout(300); g.evaluate("() => { saveBank({rows: true, stmts: true}); render(); }"); g.wait_for_timeout(1500)
+        g.evaluate("() => { window.__acts = null; window.__toasts = []; }")
+        g.locator("[data-bank-post]").first.click(); g.wait_for_timeout(1200)
+        ok(g.evaluate(CLICK) == "Cancel that posting", "%s: B's Post refused, Cancel that posting pressed" % var)
+        g.wait_for_timeout(9000); r = g.evaluate(ST4)
+        ok(r["jobsA"] == ["cancelled"] and r["enqB"] == [] and not any("Now posting" in t for t in r["toasts"]), "%s: A cancelled, nothing of B sent, and never 'Now posting…' (%s)" % (var, r["toasts"][-4:]))
+        ok((want is None or any(want in t for t in r["toasts"])) and (wantAsk is None or r["ask"] == wantAsk), "%s: only the press's own answer is said (%s, ask %s)" % (var, r["toasts"][-3:], r["ask"]))
+        b3.close()
+    for mode in ("gone", "keep"):
+        print("20. Sales' real Post refused while A's bank posting waits; invoices %s; Cancel: %s" % ("posted elsewhere meanwhile" if mode == "gone" else "still ready", "only 'No invoice is ready to post.'" if mode == "gone" else "they post, never 'Now posting' ahead"))
+        b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768}); c3.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
+        g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+        g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+        g.evaluate(STUBS); g.evaluate(SETUP, ["sales", "ZZ Ay Traders", "sa" + mode]); g.wait_for_timeout(400)
+        g.evaluate("() => { Promise.resolve(postBankToTally()).catch(() => {}); }"); g.wait_for_timeout(3500)
+        g.evaluate("() => { S.tab = 'sales'; S.sales = window.__sv; render(); window.__toasts = []; window.__acts = null; }"); g.wait_for_timeout(1500)
+        pressed = g.evaluate("() => { const b = [...document.querySelectorAll('button.btn.primary')].find(x => /^Post to Tally \\(/.test(x.textContent.trim())); if (!b) return null; b.click(); return b.textContent.trim(); }"); g.wait_for_timeout(1500)
+        ok(pressed == "Post to Tally (3)" and g.evaluate(CLICK) == "Cancel that posting", "%s: the real 'Post to Tally (3)' refused, Cancel that posting pressed (%r)" % (mode, pressed))
+        if mode == "gone": g.evaluate("() => { window.__sv.list.forEach(v => { v.status = 'posted'; }); render(); }")
+        g.wait_for_timeout(10000)
+        r = g.evaluate("() => ({enq: window.__enq.map(e => e.ids), toasts: window.__toasts.slice()})")
+        ok(not any("Now posting" in t for t in r["toasts"]), "%s: never 'Now posting…' ahead of the run's own words (%s)" % (mode, r["toasts"][-4:]))
+        if mode == "gone": ok(r["toasts"][-1:] == ["No invoice is ready to post."] and len(r["enq"]) == 1, "gone: one answer, 'No invoice is ready to post.', nothing sent (%s)" % r)
+        else: ok(len(r["enq"]) == 2 and sorted(r["enq"][1]) == ["s1-0", "s1-1", "s1-2"], "keep: the 3 invoices sent once (%s)" % r["enq"])
+        b3.close()
+    print("21. a late Cancel of a posting the Tally computer has: the same client's refused Post is not sent again; said once")
+    b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768}); g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+    g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+    g.evaluate(STUBS); g.evaluate(SETUP, ["bank", "ZZ Ay Traders", "late2"]); g.wait_for_timeout(400)
+    LATE2 = """async ([st, same]) => { window.__toasts = []; const id = 'job2-' + st + same; window.__rows[id] = {id, client_id: window.__cid, status: st, done: 0, n: 1, company: 'ZZ Ay Traders', message: '', ids: ['x']};
+      let went = 0; const again = () => { went++; return {}; }; again.cid = same ? window.__cid : 'other';
+      await postWaitCancel({id, cid: window.__cid, company: 'ZZ Ay Traders', status: 'waiting'}, again, PostRun.starts); return {went, toasts: window.__toasts.slice()}; }"""
+    for st in ("taken", "running"):
+        r = g.evaluate(LATE2, [st, True])
+        ok(r["went"] == 0 and len(r["toasts"]) == 1 and r["toasts"][0].startswith("That posting is being posted on the Tally computer now, so it could not be cancelled.") and "Post again" in r["toasts"][0], "%s, the same client: not sent again; said once, with press Post again (%s)" % (st, r))
+    r = g.evaluate(LATE2, ["done", True])
+    ok(r["went"] == 1, "done, the same client: the press goes on (%s)" % r)
     b3.close()
 srv.shutdown()
 if errors: print("page errors:", errors[:5])

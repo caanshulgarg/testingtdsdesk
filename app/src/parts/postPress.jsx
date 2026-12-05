@@ -204,14 +204,11 @@ export async function pressPost(p, again) {
   if (!p.file && (Ask.busy || (typeof PostRun === "object" && PostRun.busy()))) { if (typeof PostRun === "object") { const again = () => (keyOf(p) === key ? pressPost(p, true) : moved(p)); again.cid = p.co.id; PostRun.refuse(again); } else toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
   if (Ask.now && Ask.now.where === p.where && Ask.now.key === key) return { asked: true };   // its question is open
   if (p.count && !p.count()) { if (again) toast("Nothing ready to post now for " + p.co.name + ", so nothing was posted."); return { none: true }; }   // nothing can go
-  // (review 14) a refused press going on after Cancel that posting: said only now, when something can go (never before
-  // it is known; the cancel itself says only what became of that posting)
-  if (again) toast("Now posting what you pressed Post for, for " + p.co.name + ".");
-  if (p.file) { if (Ask.now && Ask.now.where === p.where) Ask.now = null; return await steps(p, key); }
+  if (p.file) { if (Ask.now && Ask.now.where === p.where) Ask.now = null; return await steps(p, key, again); }
   Ask.now = null;
   Ask.busy = key || "press";
   if (typeof PostRun === "object") { PostRun.press = Ask.busy; PostRun.pressCo = p.co.id; }
-  try { return await steps(p, key); } finally { Ask.busy = ""; if (typeof PostRun === "object") { PostRun.press = ""; PostRun.pressCo = ""; PostRun.handed = false; } }
+  try { return await steps(p, key, again); } finally { Ask.busy = ""; if (typeof PostRun === "object") { PostRun.press = ""; PostRun.pressCo = ""; PostRun.handed = false; } }
 }
 // the run handed over: its own start (PostRun.run, reached before it first waits) is let through, nothing else
 function hand(p) {
@@ -219,7 +216,11 @@ function hand(p) {
   PostRun.handed = true;
   try { return p.run(); } finally { PostRun.handed = false; }
 }
-async function steps(p, key) {
+// again: a refused press going on after Cancel that posting (pressPost): "now posting" said only once its company and bank
+// ledger steps have passed and its own count says something goes, right before the run (never ahead of "posting is
+// stopped", a question or "nothing ready"; the cancel itself says only what became of that posting). A press with no
+// count of its own (Sales, + New) says nothing ahead: its run says what it posts or why nothing (check round 1, M4)
+async function steps(p, key, again0) {
   const here = () => keyOf(p) === key;
   const again = () => (here() ? pressPost(p) : moved(p));
   if (p.company) {
@@ -236,7 +237,8 @@ async function steps(p, key) {
     if (r.ask) return ask(p.where, key, p, r.ask, again);
   }
   if (!here()) return moved(p);
-  if (p.count && !p.count()) { toast("Nothing ready to post now."); return { none: true }; }
+  if (p.count && !p.count()) { toast(again0 ? "Nothing ready to post now for " + p.co.name + ", so nothing was posted." : "Nothing ready to post now."); return { none: true }; }
+  if (again0 && p.count) toast("Now posting what you pressed Post for, for " + p.co.name + ".");
   return await hand(p);
 }
 // the answer to the question: a person's own confirmation, then the press goes on

@@ -320,10 +320,14 @@ async function postWaitCancel(cp, again, starts){
     again.going = true;
     let j = null; try { j = typeof CloudPost === "object" && CloudPost.row ? await CloudPost.row(cp.id) : null; } catch (e){}
     const st = j && j.status;
+    // (check round 1, low 2) the Tally computer has that posting and the refused press is the same client's: never sent
+    // again on top of it (it may hold the same lines); said once, with the one next step
+    const held = ["taken", "running"].includes(st) && !!again.cid && again.cid === cp.cid;
     toast(["done", "failed", "cancelled"].includes(st) ? "That posting had already finished, so nothing was cancelled."
-      : ["taken", "running"].includes(st) || (j && j.checking) ? "That posting is being posted on the Tally computer now, so it could not be cancelled."
+      : ["taken", "running"].includes(st) || (j && j.checking) ? "That posting is being posted on the Tally computer now, so it could not be cancelled." + (held ? " So this Post was not sent: press Post again when it has ended." : "")
       : "That posting had already started or finished, so it could not be cancelled.");
     try { CloudJobs.load(true); } catch (e){}
+    if (held) return;
     if (!PostRun.busy() && (starts == null || PostRun.starts === starts)) again();
     else toast("Another posting started meanwhile, so this Post was not sent: press Post again when it has ended.");
     return;
