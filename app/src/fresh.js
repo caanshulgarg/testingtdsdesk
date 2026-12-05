@@ -35,16 +35,28 @@ function note(build) {
 // Reload pressed: what is waiting to be saved is saved first (the same path as hiding the tab, src/js/27
 // flushBillSavesAndSend), and the page waits for those saves (a few seconds at most); a page with unsaved changes
 // (Drafts) still asks before it goes (its own beforeunload)
-async function reloadNow(d) {
-  if (going) return; going = true;
+async function saveFirst(t) {
   try { if (typeof flushBillSavesAndSend === "function") flushBillSavesAndSend(); } catch (e) { /* the page's own save on leaving still runs */ }
   const t0 = Date.now();
   if (unsavedWork()) {
-    const t = d && d.querySelector("[data-new-version-text]"); if (t) t.textContent = "Saving your work first…";
+    if (t) t.textContent = "Saving your work first…";
     while (Date.now() - t0 < 8000 && unsavedWork() && !(typeof Drafts === "object" && Drafts.anyDirty())) await new Promise((ok) => setTimeout(ok, 250));
   }
+}
+async function reloadNow(d) {
+  if (going) return; going = true;
+  await saveFirst(d && d.querySelector("[data-new-version-text]"));
   going = false;
   go(noted);
+}
+// next-fix-block2s (review of 07f485ee4, finding 4): the page's healer (index.html, fincom-heal) on review-prev/ offers the
+// new build at review/ ("A new version of FinCom is ready · Reload"); its Reload goes the same way as this bar's: saved
+// first, then the new address. `t` is the line's text, which says "Saving your work first…" while it waits
+async function goTo(url, t) {
+  if (going) return; going = true;
+  await saveFirst(t);
+  going = false;
+  location.replace(url);
 }
 function halfTyped() {
   try {
@@ -92,6 +104,7 @@ function checkSoon() {
   lastCheck = Date.now(); checkFresh(false);
 }
 export function watchFresh() {
+  window.__fincomGo = goTo;
   // the address the swap used (?v=this build) back to the plain one, so a bookmark or the next open asks as usual
   try {
     const u = new URL(location.href);

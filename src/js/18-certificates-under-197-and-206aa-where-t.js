@@ -169,17 +169,42 @@ function openBooks(cid){
 }
 async function openBooksNow(cid){
   const opening = S.books = {cid, loading: true};
+  BOOKS_PH.add(opening);        // (next-fix-books-opening, check 2) this object, whatever is put into it, is never saved
   render();
   // prefetch-books: these books being brought in behind the page (src/js/98) are finished first, at once, and opened from
   // this browser's store: nothing fetched twice
   if (typeof Prefetch === "object" && Prefetch.cur === cid) await Prefetch.rush(cid);
-  const t0 = Date.now(), saved = await Books.load(cid);
+  // (next-fix-books-opening, check 1) this browser's copy that cannot be read is not taken for none (the empty books, whose
+  // next save wrote over the copy): the books are not opened, and the page says so (openFailed)
+  // (check 2) a browser whose store cannot be opened at all (site storage blocked) has no copy to lose: opened from the
+  // cloud as before (noStore: a save says it is not kept here)
+  const t0 = Date.now(); let saved, noStore = false;
+  try { saved = await Books.load(cid, true); } catch (e){ if (await Promise.race([IDBStore.open(), new Promise(ok => setTimeout(() => ok(1), 0))]) !== null) throw new Error("this browser’s copy of them could not be read"); noStore = true; }
   // another client was opened meanwhile, or these books were put in meanwhile (an import, the cloud's copy; since
   // 25-Oct-2026 Ledgers.watch opens a client's books with the client, so this opening can still be reading this browser's
   // store when they come): never written over with the older copy kept here
   if (S.books !== opening) return;
   const held = !!(saved && saved.cid === cid);
-  S.books = held ? Object.assign({loading: true, cached: true}, saved) : {cid, loading: true, vouchers: [], map: {}, challans: [], alloc: {}, pans: {}};
+  // (check 2) a copy here with no entries list was left by the old placeholder save: what this browser recorded as agreed with the server is not trusted, so nothing is removed on the server for
+  // being missing here; the server's items come in (the opening's pull), and what is kept here is sent (its salary rows
+  // given their ids first, as the TDS pages give them: matched with the server's by id, not replaced as one part)
+  // (check 3) only a copy that also lacks whole parts this browser's sync record holds items for (the old bug's {cid, salary}):
+  // a copy brought in item by item (the prefetch) holds every part it knows, and its changes not sent yet stay. Books opened
+  // empty (no copy here, or the store closed) take nothing from a record kept for an older copy either
+  // (round 5) whether sync is on yet or not, the reset is made here and kept in this browser's store: it lasts over a reload
+  // and later changes to the copy (an entries list read from Tally before sync starts). What the copy holds stays recorded
+  // as agreed (BookSync.distrust), so a change or a removal the person makes to it before sync starts is sent, not undone
+  const wiped = typeof BookSync === "object" && held && !Array.isArray(saved.vouchers) && (await BookSync.lacking(cid, saved)).length > 0;
+  if (S.books !== opening) return;
+  // (round 5) salary rows without ids get theirs (stable: from the row) whenever the copy here has any, not only a copy found
+  // wiped: one filled from the cloud first (the prefetch) holds the old bug's row without one, and a list without ids is one
+  // item, which the server's months cannot be put into (and which was sent in their place)
+  if (held && Array.isArray(saved.salary) && saved.salary.some(r => r && typeof r === "object" && !r.id)){ try { S.books = saved; TDS24Q.dedRows(); } catch (e){} S.books = opening; }
+  if (typeof BookSync === "object"){
+    if (wiped || !held){ await BookSync.distrust(cid, wiped ? saved : null); if (S.books !== opening) return; }
+    BookSync.checked[cid] = true;
+  }
+  S.books = held ? Object.assign({loading: true, cached: true}, saved) : {cid, loading: true, vouchers: [], map: {}, challans: [], alloc: {}, pans: {}, noStore: noStore || undefined};
   // live sync: the server's latest first (only what changed since this computer last looked); this browser's copy is
   // a cache and is not shown in place of a newer one. Offline, or the server slow, the copy here is shown and said so.
   // next-fast-open (Leads, 20-Oct-2026: "taking long to open"): the books are shown once the server's changes are in
@@ -231,14 +256,21 @@ const BOOKS_KEYS = ["vouchers", "map", "meta", "gstPosFix", "challans", "alloc",
 // whole store (and the next sync would read that). Books opened from this browser's copy (cached) are the full copy, and a
 // client with no copy here has nothing to lose: both may be saved while the server's changes come in
 const BOOKS_OPENING = "The books are still opening. Try again in a moment.";
-function booksPlaceholder(b){ return !!(b && b.loading && !b.cached && !Array.isArray(b.vouchers)); }
+// (next-fix-books-opening, check 2) the placeholder is known by itself (BOOKS_PH), not by its shape: a load that put
+// entries into it (the cloud copy's) no longer made it look like books
+const BOOKS_PH = new WeakSet();
+function booksPlaceholder(b){ return !!(b && (BOOKS_PH.has(b) || b.loading && !b.cached && !Array.isArray(b.vouchers))); }
 async function saveBooks(opts, bb){
   const b = bb || S.books; if (!b || !b.cid) return;
   if (booksPlaceholder(b)){ try { if (!(opts && opts.fromCloud)) toast(BOOKS_OPENING); } catch (e){} return {ok: false, why: BOOKS_OPENING}; }
   if (typeof BOOKS_REV === "number") BOOKS_REV++;      // the figures held for the top bar's redraws are worked out again (memoKeep, src/js/01)
   if (typeof Drafts === "object" && Drafts.hold("books:" + b.cid)) return;     // a settings section not saved yet (src/js/60)
+  // (next-fix-books-opening, round 5) books of a client not open here (the prefetch, a Tally read finished after another
+  // client was opened): its wiped-copy check is made before its copy is written (BookSync.ready)
+  if (b !== S.books && typeof BookSync === "object") await BookSync.ready(b.cid);
   const keep = {cid: b.cid}; BOOKS_KEYS.forEach(k => { keep[k] = b[k]; });
-  await Books.save(b.cid, keep);
+  try { await Books.save(b.cid, keep); }
+  catch (e){ if (!b.noStore) throw e; if (!b.noStoreSaid){ b.noStoreSaid = true; try { toast(typeof BookSync === "object" && BookSync.on() ? "This browser cannot keep a copy of these books, so changes go straight to FinCom’s cloud." : "This browser cannot keep a copy of these books, so changes made here are lost when the page closes."); } catch (x){} } }
   if (!(opts && opts.fromCloud) && typeof BookSync === "object") BookSync.schedule(b.cid);
 }
 // filed GST returns whose documents changed in Tally since: on every Books tab until the amendments are reported

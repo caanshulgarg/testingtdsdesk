@@ -113,6 +113,7 @@ const BookSync = {
   /* ---------- sending ---------- */
   schedule(cid){
     if (!this.on() || !cid) return;
+    if (S.books && S.books.cid === cid && S.books.openFailed && this.opening(cid)) return;   // (next-fix-books-opening) never opened: not tried again
     if (typeof BookItems === "object" && BookItems.on()){ BookItems.schedule(cid); return; }     // live sync: item by item, at once (54-live-sync.js)
     const s = this.of(cid);
     clearTimeout(s.timer);
@@ -120,9 +121,73 @@ const BookSync = {
   },
   // (review 4) the open client's books still being opened (the bare placeholder): nothing is sent until they are open
   opening(cid){ return !!(S.books && S.books.cid === cid && typeof booksPlaceholder === "function" && booksPlaceholder(S.books)); },
+  // (next-fix-books-opening, check 2) this browser's copy looks wiped (src/js/18): what was recorded as agreed with the
+  // server (both paths) is forgotten, so the next pull takes every server item missing here and nothing is removed there
+  // (check round 5) only for what the copy does not hold: an item it holds stays recorded as agreed, so a change or a
+  // removal made to it here before sync starts is sent, not undone by the server's older one (nor called someone else's)
+  async distrust(cid, saved){
+    const w = saved ? this.work(saved) : {}, sb = await this.loadBase(cid);
+    await this.keepBase(cid, 0, this.within(sb.base || {}, w));
+    if (typeof BookItems !== "object") return;
+    const s = await BookItems.state(cid), have = BookItems.split(w), base = {};
+    Object.keys(s.base || {}).forEach(x => { if (s.base[x] !== "gone" && have.has(x)) base[x] = s.base[x]; });
+    Object.assign(s, {seq: 0, base, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
+    await BookItems.keep(cid);
+  },
+  // the older path's record cut to what the copy holds: its parts, their keys and listed ids (one level, as items are)
+  within(base, mine){
+    const out = {}, obj = v => v && typeof v === "object" && !Array.isArray(v), ids = v => Array.isArray(v) && v.every(x => x && typeof x.id === "string");
+    Object.keys(base).forEach(k => {
+      const b = base[k], m = mine[k];
+      if (m === undefined) return;
+      if (obj(b) && obj(m)){ out[k] = {}; Object.keys(b).forEach(x => { if (m[x] !== undefined) out[k][x] = b[x]; }); }
+      else if (ids(b) && ids(m)){ const has = new Set(m.map(x => x.id)); out[k] = b.filter(x => has.has(x.id)); }
+      else out[k] = b;
+    });
+    return out;
+  },
+  // (check 3) the work parts this copy lacks entirely that this browser's sync record (either path) holds items for
+  async lacking(cid, saved){
+    const keys = this.keys().filter(k => saved[k] === undefined), out = new Set(), sb = await this.loadBase(cid);
+    Object.keys(sb.base || {}).forEach(k => { if (keys.indexOf(k) >= 0) out.add(k); });
+    if (typeof BookItems === "object"){ const s = await BookItems.state(cid); Object.keys(s.base || {}).forEach(x => { const k = x.split("\u0001")[0]; if (s.base[x] !== "gone" && keys.indexOf(k) >= 0) out.add(k); }); }
+    return [...out];
+  },
+  // (round 4) that check made once, before anything of the client is fetched, taken, sent or written into its copy here
+  // (both paths, and the prefetch: Prefetch.books, saveBooks of a client not open). The books opened here are checked as
+  // they open (src/js/18, checked); a client not opened here, from its copy here
+  // (check round 5) whatever the sync state: the reset is this browser's own record, kept in its store, so it lasts over a
+  // reload and later changes to the copy (an entries list read from Tally), and is made before the prefetch fills the copy
+  checked: {},
+  ready(cid){
+    const c = this.checked[cid];
+    if (c === true) return Promise.resolve(true);
+    if (c) return c;
+    const p = this.checked[cid] = (async () => {
+      await null;
+      const sb = await this.loadBase(cid), s = typeof BookItems === "object" ? await BookItems.state(cid) : {};
+      if (Object.keys(sb.base || {}).length || Object.keys(s.base || {}).length){
+        const saved = Books.mem.has(cid) ? Books.mem.get(cid) : await Books.read(cid), held = !!(saved && saved.cid === cid);
+        if (!held) await this.distrust(cid, null);
+        else if (!Array.isArray(saved.vouchers) && (await this.lacking(cid, saved)).length) await this.distrust(cid, saved);
+      }
+      if (this.checked[cid] === p) this.checked[cid] = true;
+      return true;
+    })().catch(() => {
+      if (this.checked[cid] === p) delete this.checked[cid];
+      // (round 5) said, and tried again (BookItems.flush, the next round)
+      const why = "this browser’s copy of the books could not be read";
+      this.of(cid).error = why;
+      if (typeof BookItems === "object") (BookItems.st[cid] || (BookItems.st[cid] = {seq: 0, base: {}, chain: Promise.resolve()})).error = why;
+      try { Live.fail(new Error(why)); } catch (e){}
+      return false;
+    });
+    return p;
+  },
   async push(cid){
     if (!this.on()) return;
     if (this.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return; }
+    if (!(await this.ready(cid))) return;
     const s = this.of(cid);
     if (s.busy){ s.again = true; return; }
     if (s.readonly) return;
@@ -132,14 +197,22 @@ const BookSync = {
       for (let round = 0; round < 4; round++){
         const mine = await this.localWork(cid);
         if (!mine || (s.rev === 0 && !Object.keys(mine).length)) break;   // nothing to send yet
+        // (next-fix-books-opening, check 1) a part missing here (a copy wiped, storage cleared) is never sent as removed: as
+        // live sync (BookItems.pushNow), the server's part stays
+        Object.keys(s.base || {}).forEach(k => { if (mine[k] === undefined) mine[k] = s.base[k]; });
         if (s.rev > 0 && this.same(mine, s.base)) break;          // nothing new here
         const res = await this.rpc("save_client_books", {p_client: cid, p_part: this.PART, p_base: s.rev, p_data: mine});
         if (res && res.ok){ await this.keepBase(cid, res.rev, mine); s.at = Date.now(); break; }
         // someone saved first: merge with theirs and try again on top of their revision
         const theirs = (res && res.data) || {}, clash = [];
         const merged = this.merge(s.base || {}, mine, theirs, [], clash);
+        // (next-fix-books-opening, check 1) the books began opening meanwhile (the placeholder): nothing kept nor put in; sent
+        // again (and merged then) once they are open
+        if (this.opening(cid)){ s.again = true; break; }
         if (clash.length){ try { await this.rpc("keep_books_conflict", {p_client: cid, p_part: this.PART, p_rev: res.rev, p_data: mine}); } catch (e){} }
+        const r0 = s.rev, b0 = s.base;
         await this.keepBase(cid, res.rev, theirs);
+        if (this.opening(cid)){ await this.keepBase(cid, r0, b0); s.again = true; break; }
         await this.apply(cid, merged);
         this.tell(cid, clash, res.updated_by);
       }
@@ -153,12 +226,12 @@ const BookSync = {
   },
   /* ---------- receiving ---------- */
   async pull(cid, o){
-    if (!this.on() || !cid) return;
+    if (!this.on() || !cid || !(await this.ready(cid))) return;
     if (typeof BookItems === "object" && BookItems.on()){ try { if (await BookItems.pull(cid, o) !== "off") return; } catch (e){ this.of(cid).error = e.message; return; } }
     const s = this.of(cid);
     if (s.busy) return;
     s.busy = true;
-    let upload = false;
+    let upload = false, later = false;
     try {
       await this.loadBase(cid);
       const row = await this.fetch(cid);
@@ -166,8 +239,13 @@ const BookSync = {
       else if (row.rev !== s.rev){
         const mine = (await this.localWork(cid)) || {}, clash = [];
         const merged = s.rev === 0 && !Object.keys(s.base || {}).length && !Object.keys(mine).length ? row.data : this.merge(s.base || {}, mine, row.data || {}, [], clash);
+        // (next-fix-books-opening, check 1) the books are being opened (the placeholder): their revision is not kept nor put
+        // into the placeholder (lost when the books read replace it, then sent over the server's): read again once open
+        if (this.opening(cid)) throw (later = true, new Error("opening"));
         if (clash.length){ try { await this.rpc("keep_books_conflict", {p_client: cid, p_part: this.PART, p_rev: row.rev, p_data: mine}); } catch (e){} }
+        const r0 = s.rev, b0 = s.base;
         await this.keepBase(cid, row.rev, row.data || {});
+        if (this.opening(cid)){ await this.keepBase(cid, r0, b0); throw (later = true, new Error("opening")); }
         await this.apply(cid, merged);
         this.tell(cid, clash, row.updated_by);
         upload = !this.same(merged, row.data || {});               // this browser had changes of its own
@@ -177,9 +255,11 @@ const BookSync = {
       }
       s.by = row ? row.updated_by : null; s.at = Date.now(); s.error = "";
     } catch (e){
-      if (this.missing(e)) this.off = true; else s.error = e.message;
+      if (later) upload = false;
+      else if (this.missing(e)) this.off = true; else s.error = e.message;
     }
     s.busy = false;
+    if (later){ const again = () => { if (this.opening(cid)){ if (!S.books.openFailed) setTimeout(again, 300); return; } if (S.books && S.books.cid === cid) this.pull(cid).catch(() => {}); }; setTimeout(again, 300); return; }
     if (upload) await this.push(cid);
   },
   // called with every firm sync: send what is waiting, bring in what others saved for the client that is open

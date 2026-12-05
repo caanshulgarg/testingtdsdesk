@@ -21,7 +21,7 @@ and "while tally is open still system is not recognising the tally"). Made-up fi
   4. (next-tally-table) a hidden page stuck 9 s (a tab in the background: its timers held back) sends nothing; seen again,
      a 2.5 s block sends one warning with vis seen, the last click's code name and the seconds since.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_hang_watch.py"""
-import os, sys, json, time, threading, functools, http.server
+import os, re, sys, json, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -204,6 +204,40 @@ def main():
         print("      ", [b[-500:] for b in evs][:2])
         ok(len(evs) == 1 and '"vis":"seen"' in evs[0], "seen again, a 2.5 s block: one warning, vis seen (%d)" % len(evs))
         ok(evs and '"last_ui":"made-up-step"' in evs[0] and '"ui_s":"' in evs[0] and "ALPHA MADE-UP" not in evs[0], "the last click by its code name only, and the seconds since (never its words)")
+        pg.close()
+        # review of 07f485ee4 (low 5, low 7): a dialog of the page's own (FinCom's confirm() fallback) is no block; a heartbeat
+        # report (a browser without Long Animation Frames, as Safari) says what is on the page that the app did not put there
+        print("5. a dialog the person is reading is not a block; a heartbeat report names the foreign marks")
+        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg.on("dialog", lambda d: (time.sleep(2.6), d.accept()))
+        E("() => { setTimeout(() => { window.confirm('Discard what you typed?'); }, 10); }"); pg.wait_for_timeout(5000)
+        evs = [b for b in sent if '"kind":"hang"' in b]
+        ok(not evs, "a confirm() held open 2.6 s: nothing reported (%s)" % [b[-300:] for b in evs][:1])
+        pg.close()
+        # review of 2c14ce5cf (low 4): a dialog held 8 s (past the worker's 6 s): the worker is told, nothing at all reported
+        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg.on("dialog", lambda d: (time.sleep(8), d.accept()))
+        E("() => { setTimeout(() => { window.confirm('Discard what you typed?'); }, 10); }"); pg.wait_for_timeout(6000)
+        evs = [b for b in sent if '"kind":"hang"' in b]
+        ok(not evs, "a confirm() held open 8 s: nothing reported, not even by the worker (%s)" % [b[-300:] for b in evs][:1])
+        pg.close()
+        # review of 2c14ce5cf (low 5): a short confirm() and then 2.5 s of the page's own work in the same frame: reported,
+        # the dialog's time taken off
+        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg.on("dialog", lambda d: (time.sleep(0.8), d.accept()))
+        E("() => { function blockFor(ms){ const t = performance.now(); while (performance.now() - t < ms) {} } setTimeout(() => { window.confirm('Discard what you typed?'); blockFor(2500); }, 10); }"); pg.wait_for_timeout(6000)
+        evs = [b for b in sent if '"kind":"hang"' in b]
+        ms = [int(m) for b in evs for m in re.findall(r'"ms":"(\d+)"', b)]
+        print("      ", [b[-300:] for b in evs][:1])
+        ok(len(evs) == 1 and '"where":"frame"' in evs[0] and ms and 2000 < ms[0] < 3000, "a short confirm() and 2.5 s of work in one frame: one report, where frame, the dialog's time taken off (%d, ms %s)" % (len(evs), ms))
+        pg.close()
+        NO_LOAF = """(() => { const o = PerformanceObserver.prototype.observe; PerformanceObserver.prototype.observe = function (x) { if (x && x.type === 'long-animation-frame') throw new Error('none'); return o.call(this, x); }; })()"""
+        pg = page(INIT + ";" + NO_LOAF); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        E("() => { document.documentElement.setAttribute('data-lt-installed', 'true'); document.body.setAttribute('data-zz-made-up-helper', ''); }")
+        E("() => { function blockFor(ms){ const t = performance.now(); while (performance.now() - t < ms) {} } setTimeout(() => blockFor(4000), 10); }"); pg.wait_for_timeout(6000)
+        evs = [b for b in sent if '"kind":"hang"' in b and '"where":"heartbeat"' in b]
+        print("      ", [b[-400:] for b in evs][:1])
+        ok(len(evs) == 1 and '"foreign":"data-lt-"' in evs[0] and '"foreign_other":"1"' in evs[0] and "zz-made-up" not in evs[0], "a heartbeat report: foreign data-lt-, foreign_other 1, no other name (%d)" % len(evs))
         pg.close()
         br.close()
     print("errors", errors[:5])
