@@ -38,7 +38,7 @@ const me = () => { const w = typeof whoAmI === "function" ? whoAmI() : ""; retur
 const redraw = () => { if (typeof FinComReact === "object" && FinComReact.redraw) FinComReact.redraw(); if (typeof render === "function") render(); };
 const mayWrite = () => typeof postToMayWrite !== "function" || postToMayWrite();
 // (review 13, lows 1, 2, 9) the label the question's words use (bankAccSay, src/js/96-bank-decide.js), one for both
-const accWords = (a, among) => (!a ? "another account" : typeof bankAccSay === "function" ? bankAccSay(a, among) : (a.bank || "Bank") + (a.last4 ? " ··" + a.last4 : ""));
+const accWords = (a, among, co) => (!a ? "another account" : typeof bankAccSay === "function" ? bankAccSay(a, among, co) : (a.bank || "Bank") + (a.last4 ? " ··" + a.last4 : ""));
 
 // FinCom's confirmation of an exact match: the same record as a person's, by "FinCom", with who pressed and how it matched
 export function autoConfirm(co, key, value, how) {
@@ -134,13 +134,13 @@ function whichAsk(co, acc, st, d) {
   const why = d && d.why, fits = (d && d.fits) || [], bank = st.bank || (acc && acc.bank) || "Bank", all = (co.bankAccounts || []).filter((a) => a && a.id && (!acc || a.id !== acc.id));
   const fitIds = fits.map((a) => a.id), list = !acc || why === "none" || why === "bank" ? all : all.filter((a) => fitIds.includes(a.id));
   const shown = list.concat(acc ? [acc] : []).concat(why === "number" ? fits : []);
-  const opts = list.map((a) => ({ value: "acc:" + a.id, label: accWords(a, shown) + (why === "number" ? " (fits this number)" : "") }));
-  if (acc) opts.push({ value: "this", label: "This account (" + accWords(acc, shown) + ")" + (why === "number" && fitIds.includes(acc.id) ? " (fits this number)" : "") });
+  const opts = list.map((a) => ({ value: "acc:" + a.id, label: accWords(a, shown, co) + (why === "number" ? " (fits this number)" : "") }));
+  if (acc) opts.push({ value: "this", label: "This account (" + accWords(acc, shown, co) + ")" + (why === "number" && fitIds.includes(acc.id) ? " (fits this number)" : "") });
   const n4 = typeof bankNoLabel === "function" ? bankNoLabel(st.acct) : "";
   opts.push({ value: "new", label: "A new bank account (" + bank + (n4 ? " " + n4 : "") + ")" });
   const words = !acc ? "This statement is not tied to one of " + co.name + "’s bank accounts. Which account is it?"
     : why === "none" ? "This statement shows no account number. Which account is it?"
-    : why === "bank" ? "This statement is of " + bank + ", not of " + (acc.bank || "this account’s bank") + " (" + accWords(acc, shown) + "). Which account is it?"
+    : why === "bank" ? "This statement is of " + bank + ", not of " + (acc.bank || "this account’s bank") + " (" + accWords(acc, shown, co) + "). Which account is it?"
     : bankWhichSay(co, acc, st.acct, d) + " Which account is it?";
   return { kind: "which", options: opts, pre: "", words, st, acc: acc ? { id: acc.id } : null };
 }
@@ -196,12 +196,18 @@ function moved(p) {
 // One posting at a time, whatever starts it (PostRun: a press, a row's Post, More › Post, Post again, a repost)
 // again: a press refused while another posting ran, going on after it ended (Cancel that posting): only for the place it was
 // pressed for (review 8, M6: never on what is open by then), and never in silence
+// file: a press that only makes a Tally file (Create Tally file): nothing goes to Tally, so it is never held by a posting
+// going on and holds nothing itself (as on staging, where it was never locked; review 14, F8 through the real button)
 export async function pressPost(p, again) {
   if (!p || !p.co) return { none: true };
   const key = keyOf(p);
-  if (Ask.busy || (typeof PostRun === "object" && PostRun.busy())) { if (typeof PostRun === "object") { const again = () => (keyOf(p) === key ? pressPost(p, true) : moved(p)); again.cid = p.co.id; PostRun.refuse(again); } else toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
+  if (!p.file && (Ask.busy || (typeof PostRun === "object" && PostRun.busy()))) { if (typeof PostRun === "object") { const again = () => (keyOf(p) === key ? pressPost(p, true) : moved(p)); again.cid = p.co.id; PostRun.refuse(again); } else toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
   if (Ask.now && Ask.now.where === p.where && Ask.now.key === key) return { asked: true };   // its question is open
   if (p.count && !p.count()) { if (again) toast("Nothing ready to post now for " + p.co.name + ", so nothing was posted."); return { none: true }; }   // nothing can go
+  // (review 14) a refused press going on after Cancel that posting: said only now, when something can go (never before
+  // it is known; the cancel itself says only what became of that posting)
+  if (again) toast("Now posting what you pressed Post for, for " + p.co.name + ".");
+  if (p.file) { if (Ask.now && Ask.now.where === p.where) Ask.now = null; return await steps(p, key); }
   Ask.now = null;
   Ask.busy = key || "press";
   if (typeof PostRun === "object") { PostRun.press = Ask.busy; PostRun.pressCo = p.co.id; }
@@ -209,7 +215,7 @@ export async function pressPost(p, again) {
 }
 // the run handed over: its own start (PostRun.run, reached before it first waits) is let through, nothing else
 function hand(p) {
-  if (typeof PostRun !== "object") return p.run();
+  if (typeof PostRun !== "object" || p.file) return p.run();
   PostRun.handed = true;
   try { return p.run(); } finally { PostRun.handed = false; }
 }

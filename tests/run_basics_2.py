@@ -1356,7 +1356,8 @@ with sync_playwright() as p:
     ok("tally_post_cancel" in r6["rpc"] and r6["rows"][0] == "cancelled" and r6["rpc"].count("tally_post_enqueue") == 2, "Cancel that posting: the waiting posting cancelled (the Post page's own cancel), then the new press posted (%s)" % r6)
     # (review 13, low 5) the press for the same client goes on with words of its own, never only the cancelled one's "not posted"
     ts5 = A.evaluate("() => window.__toasts")
-    ok(any("Now posting again what you pressed Post for, for ZZ Basics Traders." in t for t in ts5), "review 13, low 5: the same client's press going on is said (%s)" % ts5[-4:])
+    # (review 14) said by the press itself once it is known something goes, never "again" before that is known
+    ok(any("Now posting what you pressed Post for, for ZZ Basics Traders." in t for t in ts5) and not any("Now posting again" in t for t in ts5), "review 13, low 5 / review 14: the same client's press going on is said, once it goes (%s)" % ts5[-4:])
     # the Tally computer has taken it and waits for the company: it cannot be cancelled from here; said so
     A.evaluate("() => { const r = window.__cp.rows[window.__cp.last]; r.status = 'taken'; r.message = 'Waiting for Tally: Open ZZ Basics Traders in Tally to post'; window.__toasts = []; }"); A.wait_for_timeout(3000)
     press(A, ms=800); ts = A.evaluate("() => window.__toasts")
@@ -1680,7 +1681,8 @@ with sync_playwright() as p:
     t10 = A.evaluate("() => window.__toasts")
     # (review 13, low 6) ... and nothing posts in this tab any more (it had finished): this press goes on, said so, never
     # "press Post again when it has ended"
-    ok(any("That posting had already finished" in t for t in t10) and not any("when it has ended" in t for t in t10) and A.evaluate("() => window.__again10") == 1, "review 13, low 6: the cancel came after it finished: the press goes on, said so (%s)" % t10)
+    # (review 14) the posting's state not known here (its row not read): never said to have finished, only what is known
+    ok(any("That posting had already started or finished, so it could not be cancelled." in t for t in t10) and not any("when it has ended" in t or "had already finished" in t for t in t10) and A.evaluate("() => window.__again10") == 1, "review 13, low 6 / review 14: the cancel came too late: the press goes on, said so, never a cause not known (%s)" % t10)
     A.evaluate(RESET); A.evaluate("async () => { window.__again10 = 0; PostRun.active++; try { await postWaitCancel({id: 'job-l10b', cid: S.coId, company: 'ZZ Basics Traders'}, () => { window.__again10 = 1; }); } finally { PostRun.active--; } }")
     t10 = A.evaluate("() => window.__toasts")
     ok(any("It has already started or finished" in t and "this Post was not sent" in t and "press Post again" in t for t in t10) and not A.evaluate("() => window.__again10"), "review 10, low 3: the cancel came too late while it still runs: said that this Post was not sent (%s)" % t10)

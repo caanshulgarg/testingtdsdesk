@@ -94,11 +94,20 @@ const bankNoNot = c => c === "no" || c === "prefix";
 // tells them apart ("Zeta Bank 001122334455")
 function bankAccNo(a){ const k = bankKnow(a), l4 = bankDigits(a && a.last4); const t = l4.length === 4 ? l4 : k.tail.length >= 4 ? k.tail.slice(-4) : "";
   return t ? "··" + t : /\d/.test(k.p) ? String(a.acct).replace(/\s+/g, " ").trim() : ""; }
-function bankAccSay(a, among){
+// (review 14, low) two that still read the same (the same bank and the same known number, or none): told apart by their
+// place in the client's bank accounts (co), as Bank settings lists them
+const bankAccOther = (o, a) => o && o !== a && !(a && a.id && o.id === a.id);
+function bankAccSay1(a, among){
   const nm = (a && a.bank) || "Bank", no = bankAccNo(a), say = nm + (no ? " " + no : " (no number saved)");
-  const twin = (among || []).some(o => o && o !== a && !(a && a.id && o.id === a.id) && ((o.bank || "Bank") === nm && bankAccNo(o) === no));
+  const twin = (among || []).some(o => bankAccOther(o, a) && ((o.bank || "Bank") === nm && bankAccNo(o) === no));
   const k = bankKnow(a), whole = k.F || (/\d/.test(k.p) ? String(a.acct).replace(/\s+/g, " ").trim() : "");
   return twin && whole && whole !== no ? nm + " " + whole : say;
+}
+function bankAccSay(a, among, co){
+  const s = bankAccSay1(a, among);
+  if (!co || !(among || []).some(o => bankAccOther(o, a) && bankAccSay1(o, among) === s)) return s;
+  const i = (co.bankAccounts || []).findIndex(x => x && a && (x === a || (a.id && x.id === a.id)));
+  return i < 0 ? s : s + " (account " + (i + 1) + " in Bank settings)";
 }
 // the statement's number in words: as printed; its last digits ("··4455") only for a plain number whose last 4 are not
 // vs4 (the last 4 it is said against)
@@ -118,7 +127,10 @@ function bankStmtCheck(co, acc, raw, bank){
   const n = bankStNo(raw), all = ((co && co.bankAccounts) || []).filter(a => a && a.id);
   if (n.none) return {other: null, why: "none", fits: []};
   // (review 12, 5) another account whose whole number is printed with digits before it may be the statement's too
-  const cmp = bankNoCmp(acc, n), fits = all.filter(a => { const r = a.id === acc.id ? cmp : bankNoCmp(a, n); return r === "yes" || (a.id !== acc.id && r === "prefix"); }), oth = fits.filter(a => a.id !== acc.id);
+  // (review 14, low) ... but not when the printed number is this account's own full number as kept (its zeros aside):
+  // the digits before the other's number are then this account's, not a branch code
+  const F = bankKnow(acc).F, own = !!(n.full && F && bankNo0(n.full) === bankNo0(F));
+  const cmp = bankNoCmp(acc, n), fits = all.filter(a => { const r = a.id === acc.id ? cmp : bankNoCmp(a, n); return r === "yes" || (a.id !== acc.id && r === "prefix" && !(own && cmp === "yes")); }), oth = fits.filter(a => a.id !== acc.id);
   if (oth.length || (cmp !== "yes" && cmp != null)) return {other: cmp !== "yes" && oth.length === 1 ? oth[0] : null, why: "number", fits, cmp};
   if (bank && acc.bank && !bankSameBank(bank, acc.bank)) return {other: null, why: "bank", fits};
   return null;
@@ -128,10 +140,10 @@ function bankStmtDiffers(co, acc, stNo){ return bankStmtCheck(co, acc, stNo, "")
 function bankWhichSay(co, acc, raw, d){
   const fits = (d && d.fits) || [], p = bankNoSay(raw), a4 = bankKnow(acc).tail.slice(-4), nm = (co && co.name) || "this client";
   const all = fits.concat([acc]), mine = bankAccNo(acc) || "no number saved", n = bankStNo(raw), k = bankKnow(acc);
-  if (fits.length >= 2) return "This statement’s number (" + p + ") fits more than one of " + nm + "’s bank accounts: " + fits.map(a => bankAccSay(a, all)).join(", ") + ".";
+  if (fits.length >= 2) return "This statement’s number (" + p + ") fits more than one of " + nm + "’s bank accounts: " + fits.map(a => bankAccSay(a, all, co)).join(", ") + ".";
   // (review 12, low 1) its own account has no number to compare: said so, never "··?"
-  if (fits.length === 1 && d && d.cmp == null) return "This statement’s number (" + p + ") fits " + bankAccSay(fits[0], all) + "; this bank account (" + ((acc && acc.bank) || "Bank") + ") has no number saved to compare.";
-  if (fits.length === 1) return "This statement’s number (" + p + ") fits " + bankAccSay(fits[0], all) + ", not this bank account (" + bankAccSay(acc, all) + ").";
+  if (fits.length === 1 && d && d.cmp == null) return "This statement’s number (" + p + ") fits " + bankAccSay(fits[0], all, co) + "; this bank account (" + ((acc && acc.bank) || "Bank") + ") has no number saved to compare.";
+  if (fits.length === 1) return "This statement’s number (" + p + ") fits " + bankAccSay(fits[0], all, co) + ", not this bank account (" + bankAccSay(acc, all, co) + ").";
   // (review 13, low 10) the account's whole number printed with other digits before it: said so
   if (d && d.cmp === "prefix") return "This statement’s number (" + p + ") has extra digits before this bank account’s number (" + mine + ").";
   // (review 13, low 4) a mask showing only first digits is said against the account's first digits, when they are known
@@ -291,7 +303,6 @@ function postWaitSay(again){
   return false;
 }
 async function postWaitCancel(cp, again, starts){
-  const nm = c => (S.companies[c.cid] || {}).name || "this client";
   // (review 7, L1) the words of the cancel, never an object: a posting no longer waiting ({ok: false}: taken, finished, a
   // second click) said so; a refusal (only the firm's owner or staff may cancel) in the server's own words alone
   const said = e => String((e && typeof e === "object" ? (typeof e.message === "string" && e.message) || (typeof e.error === "string" && e.error) || "" : e) || "");
@@ -302,15 +313,29 @@ async function postWaitCancel(cp, again, starts){
   const notSent = again && !again.going ? " So this Post was not sent: press Post again when it has ended." : "";
   // (review 13, low 6) it had already ended and nothing posts now: this press goes on, never "when it has ended"
   if ((!r || r.ok === false) && (PostRun.busy() || !again || again.going || (starts != null && PostRun.starts !== starts))){ toast("It has already started or finished." + notSent); return; }
-  if (!r || r.ok === false){ again.going = true; toast("That posting had already finished, so nothing was cancelled. Now posting what you pressed Post for."); again(); return; }
+  // (review 14) {ok: false} is taken, being posted or finished: the posting is looked at, and only a posting that ended is
+  // said to have finished (one the Tally computer has is said so: it cannot be stopped from here); the press goes on,
+  // and says itself what it posts (pressPost), or why nothing (never "now posting" before that is known)
+  if (!r || r.ok === false){
+    again.going = true;
+    let j = null; try { j = typeof CloudPost === "object" && CloudPost.row ? await CloudPost.row(cp.id) : null; } catch (e){}
+    const st = j && j.status;
+    toast(["done", "failed", "cancelled"].includes(st) ? "That posting had already finished, so nothing was cancelled."
+      : ["taken", "running"].includes(st) || (j && j.checking) ? "That posting is being posted on the Tally computer now, so it could not be cancelled."
+      : "That posting had already started or finished, so it could not be cancelled.");
+    try { CloudJobs.load(true); } catch (e){}
+    if (!PostRun.busy() && (starts == null || PostRun.starts === starts)) again();
+    else toast("Another posting started meanwhile, so this Post was not sent: press Post again when it has ended.");
+    return;
+  }
   toast((r.warn && postCloudSay(r.warn)) || "Cancelled; nothing of it was sent to Tally.");
   if (again) again.going = true;      // (a second click of the same Cancel: this press goes on from the first)
   try { CloudJobs.load(true); } catch (e){}
   for (let i = 0; i < 40 && PostRun.busy(); i++) await new Promise(r => setTimeout(r, 500));
   // (review 7, L4) the press goes on only if no posting started since it was refused (a press made meanwhile is its own)
-  // (review 13, low 5) a press for the same client goes on with words of its own: what it sends is said, never only the
-  // cancelled posting's "not posted"
-  if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)){ if (again.cid && again.cid === cp.cid) toast("Now posting again what you pressed Post for, for " + nm(cp) + "."); again(); }
+  // (review 13, low 5; review 14) the press goes on and says itself what it sends (pressPost, once it is known something
+  // can go), or why nothing was posted: never "now posting" before that is known
+  if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)) again();
   else if (PostRun.busy() && again) toast("That posting has not ended yet." + notSent);
 }
 if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankKnow, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});

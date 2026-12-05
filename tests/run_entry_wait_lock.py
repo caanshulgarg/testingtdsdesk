@@ -12,6 +12,10 @@ captured at the press; it goes on only with what is open now for the same client
 (review 13) ... and on the same statement: another statement of the same client opened meanwhile is never posted (section
 10); Create Tally file is never held by another client's waiting posting, as on staging (section 11); a step that breaks
 off is said once in plain words (section 12).
+(review 14) ... Create Tally file pressed through its real buttons (the page's and More's, both looks) is never held
+(section 13); a refused press going on after Cancel says "now posting" only once something can go, from the press itself
+(sections 14-16); a late Cancel says what became of that posting by its state: being posted, or finished (section 17); a
++ New step that breaks off is said once, on the form (section 18).
 Run: cd tests && PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers TDSDESK_SITE=../app/dist-test python3 run_entry_wait_lock.py
 (ENTRYLOCK_PORT=<port> when the default is taken)"""
 import os, json, threading, functools, http.server
@@ -277,6 +281,96 @@ with sync_playwright() as p:
     g.wait_for_timeout(4000)
     r = g.evaluate("() => ({done: window.__done, busy: PostRun.busy(), bbusy: window.__bA.busy || '', enq: window.__enq.length, toasts: window.__toasts.slice(-3), rows: window.__bA.rows.map(r => r.state)})")
     ok(r["done"] and not r["busy"] and not r["bbusy"] and r["enq"] == 0 and sum("Posting stopped" in t and "Press Post again" in t for t in r["toasts"]) == 1 and r["rows"] == ["ready"] * 3, "said once ('Posting stopped… Press Post again'), nothing sent, the lines Ready, nothing busy (%s)" % r)
+    b3.close()
+    # (review 14) the press itself, not exportBankXml: every Create Tally file button goes through pressPost (bankPress
+    # "xml"), which held it while another client's posting waited; a file sends nothing to Tally, so it is never held
+    def a_waits_look(tag, look, first="postBankToTally()", b=True):
+        b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768})
+        c3.add_init_script("try { localStorage.setItem('fincom:newlook:local', '%s'); } catch (e) {}" % look)
+        g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+        g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+        g.evaluate(STUBS); g.evaluate(SETUP, ["bank", "ZZ Ay Traders", "fb" + tag + look]); g.wait_for_timeout(400)
+        g.evaluate("() => { Promise.resolve(%s).catch(() => {}); }" % first); g.wait_for_timeout(3500)
+        if b: g.evaluate(OPENB); g.wait_for_timeout(300); g.evaluate("() => { saveBank({rows: true, stmts: true}); render(); }"); g.wait_for_timeout(1500)
+        return b3, g
+    FILE_ST = "() => ({file: window.__file ? (window.__file.text.match(/<VOUCHER /g) || []).length : null, rows: window.__bB.rows.map(r => r.id + ':' + r.state), toasts: window.__toasts.slice(-4), jobsA: Object.values(window.__rows).filter(r => r.client_id === window.__cid).map(r => r.status), busy: PostRun.busy(), enqB: window.__enq.filter(e => e.client === window.__cB).length})"
+    FILE_STUB = "() => { window.__file = null; window.__toasts = []; window.__acts = null; window.saveFile = async (n, blob) => { window.__file = {n, text: await blob.text()}; return true; }; }"
+    for look in ("on", "off"):
+        for how in ("main", "more"):
+            print("13. review 14, F8 through the real button (%s look, %s): Create Tally file on client B while A's posting waits" % ("new" if look == "on" else "classic", "the page's Create Tally file button" if how == "main" else "More > Create a Tally file instead"))
+            b3, g = a_waits_look(how, look)
+            g.evaluate(FILE_STUB)
+            if how == "main": g.evaluate("() => { window.canPostTally = () => false; render(); }"); g.wait_for_timeout(800)
+            pressed = g.evaluate("""([how]) => { if (how === 'more') { const d = [...document.querySelectorAll('details.bk-menu')].find(x => x.offsetParent !== null) || document.querySelector('details.bk-menu'); if (d) d.open = true; }
+              const bt = how === 'more' ? [...document.querySelectorAll('button')].find(x => /^Create a Tally file instead/.test(x.textContent || '')) : document.querySelector('[data-bank-post]');
+              if (!bt) return 'no button'; bt.click(); return bt.textContent.slice(0, 30); }""", [how])
+            g.wait_for_timeout(3000); r = g.evaluate(FILE_ST)
+            ok(pressed.startswith("Create"), "the real button pressed (%r)" % pressed)
+            ok(r["file"] == 2 and r["rows"] == ["s1-0:sent", "s1-1:sent"] and not any("Cancel that posting" in t or "is waiting for" in t for t in r["toasts"]) and r["enqB"] == 0, "B's 2 lines saved in the file and marked so, never held, nothing sent to Tally (%s)" % r)
+            ok(r["jobsA"] == ["waiting"] and r["busy"], "A's posting still waits, untouched, and its lock stays (%s)" % r)
+            b3.close()
+    # (review 14) a refused press going on after Cancel that posting says "now posting" only once something can go, from
+    # the press itself; the cancel says only what became of that posting
+    print("14. review 14: B's real Post button refused while A's posting waits; Cancel that posting: B posts, said once it goes")
+    b3, g = a_waits_look("go", "on")
+    g.evaluate("() => { window.__acts = null; window.__toasts = []; }")
+    g.locator("[data-bank-post]").first.click(); g.wait_for_timeout(1200)
+    r0 = g.evaluate(ST3)
+    ok(r0["enqB"] == [] and any("Cancel that posting" in t for t in r0["toasts"]), "B's Post is refused with Cancel that posting (%s)" % r0)
+    ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed")
+    g.wait_for_timeout(9000); r1 = g.evaluate(ST3)
+    ok(r1["jobsA"] == ["cancelled"] and len(r1["enqB"]) == 1, "A cancelled, B queued once (%s)" % r1)
+    ok(any(t == "Now posting what you pressed Post for, for ZZ Bee Traders." for t in r1["toasts"]) and not any("Now posting again" in t for t in r1["toasts"]), "said once it goes: 'Now posting what you pressed Post for, for ZZ Bee Traders.' (%s)" % r1["toasts"])
+    b3.close()
+    print("15. review 14: A's row Post refused on its own posting's statement, client B opened, Cancel: never 'now posting' with 'nothing was posted'")
+    b3, g = a_waits_look("sto", "on", "postBankToTally(['s1-0', 's1-1'])", False)
+    g.evaluate("() => { window.__acts = null; window.__toasts = []; bankRowAct('post', 's1-2'); }"); g.wait_for_timeout(1200)
+    g.evaluate("() => { window.__keep = window.__acts; }")
+    g.evaluate(OPENB); g.wait_for_timeout(1500)
+    g.evaluate("() => { window.__toasts = []; window.__acts = window.__keep; }"); ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed on client B")
+    g.wait_for_timeout(10000); r2 = g.evaluate(ST3)
+    ok(any("so nothing was posted" in t for t in r2["toasts"]) and not any("Now posting" in t for t in r2["toasts"]), "only 'Post was pressed for ZZ Ay Traders, but … nothing was posted', never 'Now posting…' before it (%s)" % r2["toasts"])
+    b3.close()
+    print("16. review 14: the same client's bills Post pressed twice while its posting waits; Cancel: never 'now posting' then 'No approved entries'")
+    b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768}); g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+    g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+    g.evaluate(STUBS); g.evaluate(SETUP, ["bill", "ZZ Ay Traders", "sabill"]); g.wait_for_timeout(400)
+    g.evaluate("() => { Promise.resolve(postBillsToTally({cid: window.__cid})).catch(() => {}); }"); g.wait_for_timeout(3500)
+    g.evaluate("() => { window.__acts = null; window.__toasts = []; Promise.resolve(postBillsToTally({cid: window.__cid})).catch(() => {}); }"); g.wait_for_timeout(1500)
+    ok(g.evaluate(CLICK) == "Cancel that posting", "the second press refused; Cancel that posting pressed")
+    g.wait_for_timeout(9000); r = g.evaluate(STK)
+    ok(r["jobsA"] == ["cancelled"] and any("Cancelled; nothing of it was sent to Tally." in t for t in r["toasts"]), "A's bills posting cancelled, said (%s)" % r["toasts"])
+    ok(not any("Now posting" in t for t in r["toasts"]), "never 'Now posting again…' for a press that then posts nothing (%s)" % r["toasts"])
+    b3.close()
+    print("17. review 14: a late Cancel (this tab no longer waits) says what became of that posting, by its state")
+    b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768}); g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+    g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+    g.evaluate(STUBS); g.evaluate(SETUP, ["bank", "ZZ Ay Traders", "late"]); g.wait_for_timeout(400)
+    LATE = """async ([st]) => { window.__toasts = []; const id = 'job-' + st; window.__rows[id] = {id, client_id: window.__cid, status: st, done: 0, n: 1, company: 'ZZ Ay Traders', message: st === 'running' ? 'Posting on the Tally computer' : '', ids: ['x']};
+      let went = 0; const again = () => { went++; return {}; }; again.cid = 'other';
+      await postWaitCancel({id, cid: window.__cid, company: 'ZZ Ay Traders', status: 'waiting'}, again, PostRun.starts); return {went, toasts: window.__toasts.slice()}; }"""
+    for st, want in [("running", "That posting is being posted on the Tally computer now, so it could not be cancelled."), ("taken", "That posting is being posted on the Tally computer now, so it could not be cancelled."), ("done", "That posting had already finished, so nothing was cancelled."), ("failed", "That posting had already finished, so nothing was cancelled.")]:
+        r = g.evaluate(LATE, [st])
+        ok(r["toasts"][:1] == [want] and r["went"] == 1 and not any("finished" in t for t in r["toasts"] if st in ("running", "taken")), "%s: %r, and the refused press goes on (%s)" % (st, want, r))
+    b3.close()
+    print("18. review 14: a + New entry whose step breaks off is said once, on the form (its Problem line), as on staging")
+    b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768}); c3.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
+    g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+    g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+    g.evaluate(STUBS); g.evaluate(SETUP, ["bank", "ZZ Ay Traders", "ethrow"]); g.wait_for_timeout(400)
+    g.evaluate(ENTRY_OPEN); g.wait_for_timeout(1800)
+    g.fill('[data-nle-in="a"]', "Zeta Bank"); g.fill('[data-nle-in="b"]', "Office Rent"); g.fill('[data-nle-amt]', "5000"); g.fill('[data-nle-narr]', "Made-up rent"); g.wait_for_timeout(400)
+    if g.locator("[data-nle-swap-yes]").count(): g.locator("[data-nle-swap-yes]").click(); g.wait_for_timeout(300)
+    g.evaluate("() => { window.__toasts = []; window.asstDrafts.save = async () => { throw new Error('FinCom could not keep the entry (made-up failure)'); }; }")
+    g.locator("[data-nle-post]").click(); g.wait_for_timeout(1500)
+    if g.locator("[data-nl-entry] [data-post-ask-go]").count(): g.locator("[data-nl-entry] [data-post-ask-go]").click(); g.wait_for_timeout(1500)
+    g.wait_for_timeout(2500)
+    r = g.evaluate("() => ({form: [...document.querySelectorAll('[data-nle-result]')].map(x => x.innerText), toasts: window.__toasts.slice(), busy: PostRun.busy()})")
+    ok(any("made-up failure" in t for t in r["form"]) and not any("made-up failure" in t or "Posting stopped" in t for t in r["toasts"]) and not r["busy"], "the form's Problem line alone says it; no toast too; nothing busy (%s)" % r)
     b3.close()
 srv.shutdown()
 if errors: print("page errors:", errors[:5])

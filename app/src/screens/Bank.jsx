@@ -761,6 +761,6 @@ function bankPress(kind, rows, where) {
   const busy = (t) => { const b = B(); if (b) { b.busy = t; render(); } };
   const count = () => { const b = B(); return b ? bankSendable(b.rows.filter((r) => ids.includes(r.id))).length : 0; };
   const repress = () => { const b = B(); return bankPress(kind, b ? b.rows.filter((r) => ids.includes(r.id)) : [], where); };
-  return pressPost({ co, where: where || "bank", company: kind === "post", bankSt: st, acc: acc && acc.id ? acc : null, stNo, busy, at, count, repress,
+  return pressPost({ co, where: where || "bank", company: kind === "post", file: kind === "xml", bankSt: st, acc: acc && acc.id ? acc : null, stNo, busy, at, count, repress,
     run: () => (kind === "post" ? postBankToTally(ids) : exportBankXml(ids)) });
 }

@@ -305,6 +305,20 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
 { const r = dec([D], "Zeta Bank", ZL, "0011XXXX");
   ok(r.k === "which:number" && /\(0011XXXX\) are not this bank account’s \(starts 1122…\)/.test(r.words), "(r13 low 4) first digits said against first digits (" + r.words + ")"); }
 
+// (review 14, low) the statement prints this account's own number exactly: another account that is the same number with
+// zeros in front ('prefix') does not make it a question; tied to that other account it is still asked
+{ const accs = [{acct: "0611223344", last4: "3344", bank: "Zeta Bank"}, {acct: "0011223344", last4: "3344", bank: "Zeta Bank"}], leds = [L("Zeta Bank", "0611223344"), L("Omega Two", "0011223344")];
+  const r = two(accs, 0, "0611223344", {a1: "Zeta Bank", a2: "Omega Two"}, leds), r2 = two(accs, 1, "0611223344", {a1: "Zeta Bank", a2: "Omega Two"}, leds);
+  ok(r.k === "ready" && r.fits === "" && !r.words, "(r14 low) own number printed exactly, the other is it with zeros in front: not asked (" + r.k + ", fits " + r.fits + ", " + r.words + ")");
+  ok(r2.k === "which:number" && r2.fits === "a1", "(r14 low) the same statement tied to the other account: still asked, a1 offered (" + r2.k + ", fits " + r2.fits + ")"); }
+// (review 14, low) two accounts that still read the same (the same bank, the same last 4 only): told apart by their place
+{ const c = co([{acct: "", last4: "4455", bank: "Kappa Bank"}, {acct: "", last4: "4455", bank: "Kappa Bank"}, {acct: "001122334455", last4: "4455", bank: "Zeta Bank"}]), accs = c.bankAccounts;
+  const labels = accs.map(a => X.bankAccSay(a, accs, c));
+  ok(new Set(labels).size === 3 && labels[0] === "Kappa Bank ··4455 (account 1 in Bank settings)" && labels[1] === "Kappa Bank ··4455 (account 2 in Bank settings)" && labels[2] === "Zeta Bank ··4455", "(r14 low) twins told apart by their place, the others as before (" + labels.join(" | ") + ")");
+  const m = co([{acct: "", last4: ""}, {acct: "", last4: ""}]);
+  ok(X.bankAccSay(m.bankAccounts[1], m.bankAccounts, m) === "Zeta Bank (no number saved) (account 2 in Bank settings)", "(r14 low) two with no number told apart too (" + X.bankAccSay(m.bankAccounts[1], m.bankAccounts, m) + ")");
+  const r = two(accs, 2, "XXXXXXXX4455", {a1: "Kappa Bank", a2: "Omega Two", a3: "Zeta Bank"}, [L("Zeta Bank", ""), L("Kappa Bank", ""), L("Omega Two", "")]);
+  ok(/Kappa Bank ··4455 \(account 1 in Bank settings\), Kappa Bank ··4455 \(account 2 in Bank settings\)/.test(r.words), "(r14 low) in the question's words too (" + r.words + ")"); }
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");

@@ -115,7 +115,10 @@ export default function Entry() {
     // (review 10, 4) a posting run of its own, bound to the form's client: while it waits in FinCom's cloud, another press
     // is told so with Cancel that posting (never held for 30 minutes with no way out)
     const go = async () => { await A.Drafts.save(co.id, d, "made by hand on + New: " + type + " of ₹" + fmt(t.dr)); await A.postDraft(co, d, L.list, () => tick((n) => n + 1), { inRun: true }); };
-    try { if (typeof PostRun === "object") await PostRun.run({ cid: co.id, what: "a new " + type.toLowerCase() }, (function* () { yield go(); })()); else await go(); }
+    try { if (typeof PostRun === "object") await PostRun.run({ cid: co.id, what: "a new " + type.toLowerCase() }, (function* () {
+      // (review 14) a broken step is said once, on the form (its Problem line, as on staging): never also as a toast
+      try { yield go(); } catch (e) { const x = e && typeof e === "object" ? e : new Error(String(e)); try { x.said = true; } catch (z) { /* frozen */ } throw x; }
+    })()); else await go(); }
     catch (e) { d.error = String((e && e.message) || e); }
     finally { setBusy(""); tick((n) => n + 1); }
   };
