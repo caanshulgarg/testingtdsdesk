@@ -20,6 +20,7 @@ design, 08-Nov-2026). Made-up statements and names only. Checked:
     (a kept line cannot be put aside by a stale screen); a reference names one entry only within 2 days (monthly rent to
     the same account is not held), never words ("TRANSFER TO <acct>") or a number on two lines; a cheque number is
     compared as a number (004512 = 4512); a held line is not charged.
+(8) review 7: uploads of the same days read two ways (one as the reader before this branch read it), marks only on evidence.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_overlap.py   (BANK_SHOTS=<dir>: screenshots)"""
 import os, threading, functools, http.server, json
 # review 6: two made-up runs of uploads (the reviewer's brute force, seeds 147 and 372): an open repeat mark, a pairing with no evidence
@@ -499,6 +500,32 @@ with sync_playwright() as p:
     ok(r6["ev"]["n"] == 1 and not any(r6["ev"]["rep"]), "a line read with another amount and a new line of its date and balance, nothing showing they are the same: the new line added unmarked, as the base added it (%s)" % r6["ev"])
     ok(r6["same"] == 1, "a line the base read with an amount worked out from the balances, its printed amount in the narration ('+X'), uploaded again and read right: held aside, never added unmarked (%s in the books unmarked)" % r6["same"])
     ok(r6["plus"]["unmarked"] == 1, "a '+' statement the base read, uploaded again and read as an overdraft: its misread deposit is held aside or marked, never added unmarked a second time (%s)" % r6["plus"])
+    # review 7 (made-up, the reviewer's brute force: tests/fixtures/bank_overlap_r7.json, each upload as read, meta.baseRead
+    # where it was read as the reader before this branch read it): two overlapping uploads, one read the earlier way and one
+    # this branch's way (seeds 372 and 1003): no line twice in the books, unmarked or marked to check; a real line the base
+    # added cleanly (seed 310) is not marked to check without evidence
+    print("== review 7: uploads read two ways over the same days, marks only on evidence")
+    R7 = """async () => {
+      const U = %s, acc = {id: "r7acc", bank: "Demo Bank", acct: "000000001234"}, chk0 = {bad: 0, okRows: 0, gaps: 0, fixed: 0, totDr: 0, totCr: 0, summaryOk: null}, out = {};
+      for (const k of Object.keys(U)){
+        const ctx = {cid: "r7" + k, keys: {}, stmts: []}, all = [], says = [];
+        for (let u = 0; u < U[k].length; u++){
+          const sid = ctx.cid + "s" + u, rows = U[k][u].rows.map(r => Object.assign({}, r));
+          const res = await BankOverlap.take({rows, meta: U[k][u].base ? {baseRead: true} : {}}, acc, ctx, sid, "Demo Co", Object.assign({}, chk0), {name: sid + ".pdf"}, sid);
+          await BankDB.set("stmt:" + ctx.cid + ":" + sid, res.rows); Object.assign(ctx.keys, res.nk); ctx.stmts.push(res.st); all.push(...res.rows); says.push(res.say);
+        }
+        const books = all.filter(r => !bankAside(r) && r.t), n = t => books.filter(r => r.t === t).length;
+        out[k] = {twiceUnmarked: [...new Set(books.filter(r => books.filter(q => q.t === r.t && !q.rep).length > 1).map(r => r.t))],
+          weakRepeats: books.filter(r => r.rep && r.rep.kind === "weak" && n(r.t) > 1).map(r => r.t), weak: books.filter(r => r.rep && r.rep.kind === "weak").map(r => r.t),
+          once: {T9: n("T9"), T38: n("T38"), T2: n("T2")}, says};
+      }
+      return out; }""" % json.dumps(json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r7.json"))))
+    r7 = E(R7)
+    ok(not r7["372"]["twiceUnmarked"] and r7["372"]["once"]["T9"] == 1, "seed 372: a line read right before, uploaded again read the earlier way ('+19,763.06' in its narration, another amount): never a second unmarked copy in the books (T9 %s times; twice unmarked: %s)" % (r7["372"]["once"]["T9"], r7["372"]["twiceUnmarked"]))
+    ok(not r7["1003"]["twiceUnmarked"] and r7["1003"]["once"]["T38"] == 1, "seed 1003: the first line of an upload read the earlier way, its '+X' the earlier line's amount: never a second unmarked copy (T38 %s times; twice unmarked: %s)" % (r7["1003"]["once"]["T38"], r7["1003"]["twiceUnmarked"]))
+    ok(not r7["372"]["weakRepeats"] and not r7["1003"]["weakRepeats"], "real repeats over the same days read two ways are set aside, never left in the books marked Possible repeat to confirm (372: %s; 1003: %s)" % (r7["372"]["weakRepeats"], r7["1003"]["weakRepeats"]))
+    ok(all("Possible repeat" not in x and "choose Keep it" not in x for x in r7["372"]["says"][2:]) and "not added again" in r7["372"]["says"][2], "the upload read the earlier way says once that its lines were already here and are set aside, nothing to choose (%s)" % r7["372"]["says"][2:])
+    ok(r7["310"]["once"]["T2"] == 1 and not r7["310"]["weak"], "seed 310: a real line the base added cleanly, mirrored by an earlier line with nothing to show they are one: added unmarked (T2 %s times; marked: %s)" % (r7["310"]["once"]["T2"], r7["310"]["weak"]))
     br.close()
 errors = [e for e in errors if "ResizeObserver" not in e]
 ok(not errors, "no page errors (%s)" % errors[:3])

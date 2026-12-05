@@ -109,12 +109,17 @@ async function readApp(pages){
   PDF = clone(pages);
   const p = await X.readStatement({name: "demo.pdf", size: 1000, type: "application/pdf", arrayBuffer: async () => new ArrayBuffer(8)});
   const rows = p.rows.map(r => Object.assign({}, r)), meta = Object.assign({}, p.meta), chk = X.checkBalances(rows, meta);
-  return {rows, meta, chk, method: p.method, base: !!(p.meta && p.meta.baseRead), why: (p.diag && p.diag.baseWhy) || ""};
+  // (review 7: a statement read as the earlier reader read it is that reader's own reading, line for line: BankBase.read
+  // on the same pages, checked by its own check; asBase passes only then)
+  let baseSame = false;
+  if (p.meta && p.meta.baseRead){ PDF = clone(pages); const q = await X.BankBase.read({pages: clone(pages), ocr: []}), Q = q ? q.rows.map(r => Object.assign({}, r)) : []; if (q) X.BankBase.checkBalances(Q, Object.assign({}, q.meta));
+    const k = l => l.map(r => [r.date, +r.debit || 0, +r.credit || 0, r.balance, r.balOk === false].join("|")).join(";"); baseSame = !!q && k(Q) === k(rows); }
+  return {rows, meta, chk, method: p.method, base: !!(p.meta && p.meta.baseRead), baseSame, why: (p.diag && p.diag.baseWhy) || ""};
 }
 // (review 6, the owner's rule: a statement the reader before this branch read right is read the same way. Where this build's
 // reading cannot prove better (BankBase.keeps, src/js/97), the statement is read entirely as that reader read it: a case
 // below whose own reading is not proved is right so, and says so; tests/run_bank_base_guard.js holds it to the base's lines)
-const asBase = r => !r.error && r.base, baseSaid = r => r.base ? " — read as the base read it: " + String(r.why).split(" ")[0] : "";
+const asBase = r => !r.error && r.base && r.baseSame, baseSaid = r => r.base ? " — read as the base reads it" + (r.baseSame ? "" : " (NOT line for line)") + ": " + String(r.why).split(" ")[0] : "";
 const sideOf = r => (r.debit ? "W" + r.debit : "D" + r.credit);
 function diff(truth, rows){
   const bad = [];

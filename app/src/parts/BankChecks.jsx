@@ -198,9 +198,10 @@ export function FixBanner() {
   // a page again cannot answer them (breakRows leaves them out). A statement whose every line reads two ways (a balance
   // printed without a sign that crosses zero: ambAsk) is answered once for all; else each line answers Paid out or Received
   // (review 6: once answered and the balances alone cannot tell the rest, the first line is asked: st.ambStart)
-  const ask = b.rows.filter((r) => r.balOk === false && r.sideAsk && r.unsure && r.state !== "ignored"), amb = !st.ambStart && ask.filter((r) => r.ambAsk).length > 1;
+  // (review 7: asked only when either answer alone sets every line, bankAmbWorth; else the first line is asked at once)
+  const ask = b.rows.filter((r) => r.balOk === false && r.sideAsk && r.unsure && r.state !== "ignored"), amb = !st.ambStart && ask.filter((r) => r.ambAsk).length > 1 && typeof bankAmbWorth === "function" && bankAmbWorth(b, st);
   const askW = ask.length ? (ask.length === 1 ? "1 line" : ask.length + " lines") + ": the statement does not show whether money was paid out or received." : "";
-  const answer = (over) => (typeof bankOv === "function" ? bankOv() : Promise.resolve()).then(() => bankAmbAnswer(over));
+  const answer = (over) => (typeof bankOv === "function" ? bankOv() : Promise.resolve()).then(() => bankAmbAnswer(over)).catch((e) => toast(bankErr(e)));
   const askRow = amb ? <><span className="note" data-bank-amb-q="">Was the account overdrawn at the start of this statement?</span>
       <button className="btn small primary" data-bank-amb="yes" disabled={!!b.busy} onClick={() => answer(true)}>Yes, overdrawn</button>
       <button className="btn small" data-bank-amb="no" disabled={!!b.busy} onClick={() => answer(false)}>No, in credit</button></>

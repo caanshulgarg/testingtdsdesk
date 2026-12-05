@@ -20,7 +20,7 @@ const NAMES = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "n
   "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "rowsFromCells", "MONEY_TOKEN", "DATE_TOKEN", "splitPiece", "joinWrappedDateItems", "mergeWrapped", "TIME_TOKEN", "fixOcrNumber",
   "parseByLines", "checkBalances", "readStatement", "parsePdfStatement", "pdfTextPages", "isPdf", "isImage", "headerBand", "BANK_HDR", "classifyHeader", "assignColumn", "overlapOf", "NUMERIC_COLS",
   "joinCell", "joinDateYear", "joinWrappedDates", "scoreParse", "turnedOf", "readsBetter", "parseByHeadings", "joinOcrWords",
-  "BankOverlap", "bankSideAnswer", "bankAmbAnswer", "ambRows", "ambResolve", "has0", "bankSideSet", "bankSideDone", "fixBreaks", "breakRows", "pagesToFix", "readPagesAgain", "bankReconcile", "bankFixApply", "tallyLeft", "stmtStill", "bankInTally", "bankUnlink", "countStates", "bankAmtOkValid", "stmtMissing",
+  "BankOverlap", "bankSideAnswer", "bankAmbAnswer", "bankAmbWorth", "ambRows", "ambResolve", "has0", "bankSideSet", "bankSideDone", "fixBreaks", "breakRows", "pagesToFix", "readPagesAgain", "bankReconcile", "bankFixApply", "tallyLeft", "stmtStill", "bankInTally", "bankUnlink", "countStates", "bankAmtOkValid", "stmtMissing",
   "stmtRefigure", "IFSC_RE", "decodeNarr", "NARR_STRIP", "bankNewRows", "bankAside", "bankRepOpen", "entries", "bankHidKey", "bankHidden", "BankBase", "sheetAsPages", "doubtWords", "askOf"];
 function load(env){
   const box = {pdf: null}, toasts = [];
@@ -238,6 +238,9 @@ console.log("14. review 6: the overdrawn-at-the-start answer; lines that could b
     const p = await A.X.readStatement(FILE), rows = p.rows.map((r, i) => Object.assign({}, r, {id: "s-" + i, state: "attention"})); A.X.checkBalances(rows, Object.assign({}, p.meta));
     b = {cid: "c1", rows}; st = {id: "s", opening: p.meta.opening, closing: p.meta.closing}; A.X.stmtRefigure(st, rows);
     const asked = rows.filter(r => r.ambAsk && r.sideAsk && r.unsure).length;
+    // (review 7: here no answer alone sets the lines, so the question is not put: the lines are asked straight away)
+    const snap = JSON.stringify([b.rows, st]), worth = !!(A.X.bankAmbWorth && A.X.bankAmbWorth(b, st)), same = JSON.stringify([b.rows, st]) === snap;
+    ok(A.X.bankAmbWorth && !worth && same, "seed " + seed + ": 'overdrawn at the start?' would set no line by itself: not asked (" + (A.X.bankAmbWorth ? worth : "no check") + "), nothing changed by the check");
     A.X.bankAmbAnswer(true);
     const tOf = r => T.find(t => t.date === r.date && Math.abs(Math.abs(t.bal) - Math.abs(r.balance)) < 0.006 && Math.abs(Math.abs(t.s) - (r.debit || r.credit)) < 0.006);
     const wrongOf = () => b.rows.filter(r => { const t = tOf(r); return r.balOk !== false && (!t || r2(r.credit - r.debit) !== t.s); }), w1 = wrongOf().length, said1 = A.toasts.slice(-1)[0];
@@ -267,6 +270,18 @@ console.log("14. review 6: the overdrawn-at-the-start answer; lines that could b
     // the bank lines' checks never arrived: after the wait, the statement is not opened, and that is said
     const r = await c2.__y.bankGuardsReady();
     ok(r === false && toasts.length === 1 && /did not load/.test(toasts[0]), "the bank lines' checks never arrived: not opened, said (" + r + ", " + toasts[0] + ")"); }
+}
+console.log("15. review 7: a line whose side the page states is never said to be 'either way round' after Read again");
+{
+  // made-up (tests/fixtures/bank_recovery_r7.json): withdrawals printed with a minus, a plain amount a deposit, newest first,
+  // the opening and a B/F row printed without their sign (overdrawn): uploaded (the app's own reading, its guard), each line
+  // decided, then More > Read this statement again
+  const {pages, truth: T} = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "bank_recovery_r7.json"), "utf8")).minusPage;
+  const U = load(); U.set(pages);
+  const p = await U.X.readStatement(FILE), rows = p.rows.map(r => Object.assign({}, r)); U.X.checkBalances(rows, Object.assign({}, p.meta));
+  const first = rows.find(r => r.date === T[0].date && Math.abs((r.debit || r.credit) - Math.abs(T[0].s)) < 0.006);
+  const R = await readAgain(rows.map((r, i) => Object.assign(r, {id: "s1-" + i, fp: "acc|" + i, ledger: "Demo Ledger", userSet: true, state: "ready", vtype: r.debit ? "Payment" : "Receipt"})), pages, true, {opening: p.meta.opening, closing: p.meta.closing});
+  ok(first && first.credit === Math.abs(T[0].s) && first.balOk !== false && !/either way round/.test(R.said), "the first line (a plain amount on a minus page, a deposit), read right and not held: Read again never says it could be either way round (" + (first ? (first.debit ? "W" : "D") + (first.debit || first.credit) : "missing") + "; " + R.said.slice(0, 200) + ")");
 }
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);

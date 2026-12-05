@@ -160,20 +160,31 @@ with sync_playwright() as p:
     s = E(STATE)
     ok(r0["debit"] == 2000 and not r0["credit"] and r0["balOk"] is not False and not r0["ask"] and not r0["amtOk"] and r0["vtype"] == "Payment", "Paid out: a withdrawal, a Payment, released (%s)" % r0)
     ok(not s["held"] and not E("/does not follow the running balance|checked by a person/.test(document.body.innerText)"), "no banner after, never 'does not follow the running balance' for it")
-    # every line reading two ways (a balance printed without a sign crossing zero): one question for the statement
-    E("() => { const b = B(), st = curStmt(); delete st.hid; delete st.opening; b.drawer = null; b.rows.forEach(r => Object.assign(r, {sideAsk: true, unsure: true, ambAsk: true, dirSure: false})); delete b.rows[0].sideLog; const c = checkBalances(b.rows, {}); st.badRows = c.bad; render(); }"); pg.wait_for_timeout(500)
+    # every line reading two ways (a balance printed without a sign crossing zero): no opening printed, so either answer to
+    # "overdrawn at the start?" still fits the balances two ways (from -6,000 or -10,000): the question would only lead to
+    # another (review 7), so the first line is asked straight away, its side then setting the rest
+    E("() => { const b = B(), st = curStmt(); delete st.hid; delete st.opening; delete st.printedOpening; b.drawer = null; b.rows.forEach(r => Object.assign(r, {sideAsk: true, unsure: true, ambAsk: true, dirSure: false})); delete b.rows[0].sideLog; const c = checkBalances(b.rows, {}); st.badRows = c.bad; render(); }"); pg.wait_for_timeout(500)
     s = E(STATE)
-    ok(s["held"] and "3 lines: the statement does not show whether money was paid out or received." in s["heldText"] and "Was the account overdrawn at the start of this statement?" in s["heldText"] and E("document.querySelectorAll('[data-bank-amb]').length") == 2, "one question for the statement, two answers (%s)" % s["heldText"][:200])
-    # (review 6) the balances alone fit two ways from "overdrawn at the start" here (from -6,000 or -10,000): nothing is set
-    # from a guess; the answer is kept and the first line asked, its side then setting the rest
-    E("document.querySelector('[data-bank-amb=yes]').click()"); pg.wait_for_timeout(800)
-    rr = E("() => B().rows.map(r => (r.debit ? 'W' + r.debit : 'D' + r.credit) + '/' + r.balance + (r.balOk === false ? 'H' : ''))")
-    s = E(STATE)
-    ok(rr == ["W2000/8000H", "D500/8500H", "W1500/7000H"] and s["held"] and not E("document.querySelectorAll('[data-bank-amb]').length") and E("!!document.querySelector('[data-bank-ask-open]')"), "Yes, overdrawn, the balances fitting two ways: nothing set from a guess, the first line asked (%s; %s)" % (rr, s["heldText"][:120]))
+    ok(s["held"] and "3 lines: the statement does not show whether money was paid out or received." in s["heldText"] and "overdrawn at the start" not in s["heldText"] and not E("document.querySelectorAll('[data-bank-amb]').length") and E("!!document.querySelector('[data-bank-ask-open]')"), "no answer to 'overdrawn at the start?' would set the lines: not asked, the first line asked at once (%s)" % s["heldText"][:200])
+    # (the first line Received still fits from 6,000 and from -10,000: one more answer sets the rest, the question for the
+    # statement now that either answer alone would, else the next line)
     E("document.querySelector('[data-bank-ask-open]').click()"); pg.wait_for_timeout(500)
     E("document.querySelector('[data-bank-drawer] [data-drawer-act=sidein]').click()"); pg.wait_for_timeout(600)
+    E("() => { B().drawer = null; render(); }"); pg.wait_for_timeout(300)
+    if E("!!document.querySelector('[data-bank-amb=yes]')"): E("document.querySelector('[data-bank-amb=yes]').click()")
+    else:
+        E("document.querySelector('[data-bank-ask-open]').click()"); pg.wait_for_timeout(500)
+        E("document.querySelector('[data-bank-drawer] [data-drawer-act=sideout]').click()")
+    pg.wait_for_timeout(600)
     rr = E("() => B().rows.map(r => (r.debit ? 'W' + r.debit : 'D' + r.credit) + '/' + r.balance + (r.balOk === false ? 'H' : ''))")
-    ok(rr == ["D2000/-8000", "W500/-8500", "D1500/-7000"] and not E(STATE)["held"], "then the first line Received: every line follows the balance from below zero, none held (%s)" % rr)
+    ok(rr == ["D2000/-8000", "W500/-8500", "D1500/-7000"] and not E(STATE)["held"], "two answers in all (the first line Received, then one more): every line follows the balance from below zero, none held (%s)" % rr)
+    # the opening printed without its sign (10,000): either answer alone sets every line: one question for the statement
+    E("() => { const b = B(), st = curStmt(); delete st.hid; delete st.ambStart; st.printedOpening = 10000; b.drawer = null; [[2000, 0], [0, 500], [1500, 0]].forEach(([d, c], i) => Object.assign(b.rows[i], {debit: d, credit: c, balance: [8000, 8500, 7000][i], sideAsk: true, unsure: true, ambAsk: true, dirSure: false})); b.rows.forEach(r => { delete r.sideLog; delete r.ambWas; }); const c = checkBalances(b.rows, {}); st.badRows = c.bad; render(); }"); pg.wait_for_timeout(500)
+    s = E(STATE)
+    ok(s["held"] and "Was the account overdrawn at the start of this statement?" in s["heldText"] and E("document.querySelectorAll('[data-bank-amb]').length") == 2, "the opening printed: one question for the statement, two answers (%s)" % s["heldText"][:200])
+    E("document.querySelector('[data-bank-amb=yes]').click()"); pg.wait_for_timeout(800)
+    rr = E("() => B().rows.map(r => (r.debit ? 'W' + r.debit : 'D' + r.credit) + '/' + r.balance + (r.balOk === false ? 'H' : ''))")
+    ok(rr == ["D2000/-8000", "W500/-8500", "D1500/-7000"] and not E(STATE)["held"], "Yes, overdrawn: every line set from it, none held, no second question (%s)" % rr)
     print("M. the bank from the statement's heading")
     mm = E("""() => ({narr: statementMeta(["Statement of account", "Account No. 123456781234", "Opening Balance 1,000.00", "NEFT-SBIN0001234-MADEUP PARTY-State Bank of India"]),
       head: statementMeta(["ICICI Bank Ltd", "Account No. 123456781234", "NEFT/SBIN0001234/DEMO SUPPLIER/State Bank of India", "IMPS paid to Punjab National Bank"]),
