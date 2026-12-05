@@ -17,7 +17,7 @@
 // beats and the rows already hold. Never another login's company, and never the firm's state shown as this login's.
 import { ownState, ownBridge, localBridges, LOCALB, placeOf, bridgeSay, ownConnOff, NEED_V, BRIDGE, NO_CO, NO_CO_HELP, YES, UNPAIRED, CLOUD_OFF, bridgesOf, upBeat } from "./tallySimple.js";
 import { tallyDevs } from "./tallyState.js";
-import { keptWords, known } from "./ownBridge.js";
+import { keptWords, known, ownKnown } from "./ownBridge.js";
 import { freePort, portHowWords } from "./tallyPort.js";
 
 const lc = (s) => String(s || "").trim().toLowerCase();
@@ -188,7 +188,9 @@ export function connectSteps(opts) {
     // the same that Bridge.leaveOff (blocked) asks, so the page and every other surface decide from one place
     // Review of round 5 (causes low 1, states 2 and low 4): known() alone, which also holds a bridge of the firm heard now;
     // otherwise the Download is a line of its own under "If FinCom Bridge is not installed", never a second action
-    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = known(); steps[0].kept = !!own.kept; }
+    // Check round 1 (causes low 1, regression low 7): on "denied" a browser with no fact of its own of a bridge here (a
+    // laptop, ownKnown) keeps base's Download line, whatever FinCom's cloud hears of the firm's bridges
+    if (["blocked", "ask"].includes(steps[0].hook)) { steps[0].noDl = known() && (steps[0].hook !== "blocked" || ownKnown()); steps[0].kept = !!own.kept; }
   }
   // 2 and 3: TallyPrime in this login and its connection, from this login's own bridge only
   const here = own.from === "here" && typeof Bridge === "object" ? Bridge.st || {} : null;

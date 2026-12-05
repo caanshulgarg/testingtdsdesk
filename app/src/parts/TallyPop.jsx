@@ -50,20 +50,26 @@ const leave = () => typeof Bridge === "object" && !!Bridge.leaveOff && Bridge.le
 // and "denied" has Show me how beside Check again
 const leaveLine = (s) => !s.step || s.step.n < 2;
 const SAYS = /may not reach FinCom Bridge|reach apps on this computer|press Allow/i;
+// check round 1 (causes 1, states 3-4, regression 5): "prompt" 1.5 s after the press is also what Chrome reports while its
+// box waits for an answer, so the message holds either way ("If the browser showed no box…"), never claims there was none,
+// and goes once the permission changes (TallyPop: msg.leave); Allow stays beside the steps while the browser can still ask
+// (the line says "press Allow"), and the steps shown after no box can be hidden (as the Tally page's AllowOpt)
+const NOBOX = "If the browser showed no box, allow this site by hand, with the steps above.";
 function LeaveAct({ co, run, busy, line }) {
-  const [how, setHow] = useState(false);
-  const noBox = LOCALB.perm === "prompt" && !!LOCALB.noBox, ask = LOCALB.perm === "prompt" && !noBox, steps = noBox || how;
+  const [how, setHow] = useState(false), [hid, setHid] = useState(false);
+  const noBox = LOCALB.perm === "prompt" && !!LOCALB.noBox, ask = LOCALB.perm === "prompt", steps = how || (noBox && !hid);
+  useEffect(() => { if (noBox) setHid(false); }, [noBox]);
   const allow = () => run(async () => {
     askAllow(); await new Promise((r) => setTimeout(r, 1800));
-    if (LOCALB.perm === "granted") return "Allowed. FinCom is looking for your bridge now.";
-    return LOCALB.noBox ? { bad: true, text: "The browser showed no box: allow this site by hand, with the steps above." } : "";
+    if (LOCALB.perm === "granted") return { text: "Allowed. FinCom is looking for your bridge now.", leave: true };
+    return LOCALB.perm === "prompt" && LOCALB.noBox ? { text: NOBOX, leave: true } : "";
   }, "Checking…");
   return <>
     {!SAYS.test(line || "") && <p className="note" data-tally-pop-leave="">{Bridge.BLOCKED}</p>}
     <p className="tally-pop-acts">{ask
       ? <button type="button" className="btn small primary" data-tally-pop-act="leave-allow" disabled={!!busy || LOCALB.busy} onClick={allow}>{busy || LOCALB.busy ? "Checking…" : "Allow"}</button>
       : <button type="button" className="btn small primary" data-tally-pop-act="check" disabled={!!busy} onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}
-      {!ask && !noBox && <button type="button" className="linkbtn" data-tally-pop-how-allow="" aria-expanded={how ? "true" : "false"} onClick={() => setHow(!how)}>{how ? "Hide" : "Show me how"}</button>}</p>
+      {(!ask || noBox) && <button type="button" className="linkbtn" data-tally-pop-how-allow="" aria-expanded={steps ? "true" : "false"} onClick={() => { setHow(!steps); setHid(steps); }}>{steps ? "Hide" : "Show me how"}</button>}</p>
     {steps && <AllowSteps />}
     {!known() && <div data-tally-pop-dl-alt=""><p className="note" style={{ margin: "6px 0 2px" }}>If FinCom Bridge is not installed on this computer:</p><Download alt /></div>}
   </>;
@@ -185,10 +191,14 @@ export default function TallyPop({ co, nOpen, close, back }) {
     if (on.current) return; on.current = true;
     setBusy(word || true); setMsg(null);
     const stop = slowClock(SLOW_MS, () => setBusy("Still waiting for FinCom…"));
-    try { const r = await fn(); setMsg(r && typeof r === "object" ? { ok: !r.bad, text: r.text } : r ? { ok: true, text: String(r) } : null); }
+    try { const r = await fn(); setMsg(r && typeof r === "object" ? { ok: !r.bad, text: r.text, leave: !!r.leave } : r ? { ok: true, text: String(r) } : null); }
     catch (e) { setMsg({ ok: false, text: errWords(e) }); }
     finally { stop(); on.current = false; setBusy(false); }
   };
+  // check round 1 (causes 1, states 3, regression 5): the leave's answer (Allow) goes when the permission or the pop's
+  // state changes, as onPerm drops the support card's answers: never left beside the new state's words
+  const leaveKey = String(LOCALB.perm) + "|" + s.word + "|" + (line || "");
+  useEffect(() => { setMsg((m) => (m && m.leave ? null : m)); }, [leaveKey]);
   // (next-fix-masters-bar: data-tally-now: FinCom's cloud's progress of the client's book read while this is open; its bar under the answer)
   return <div className="tally-pop" role="dialog" aria-label={"Tally: " + s.word} data-tally-pop={s.icon} ref={ref} data-tally-now={book || undefined} data-tally-pop-reading={cm ? "" : undefined}
     onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); if (back) back(); } }}>

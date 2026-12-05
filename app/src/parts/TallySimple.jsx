@@ -31,7 +31,7 @@ import { PostingWait } from "./StuckJobs.jsx";
 import { press, say, busyOf, saidOf, Said, useSaid, errWords, VIEW_ONLY } from "./TallyBtn.jsx";   // next-buttons: every click says what came of it
 import { ackSnap } from "../lib/pickAck.js";
 import { AllowSteps, AllowOpt } from "./LocalAllow.jsx";   // next-fix-local-allow: the browser's leave to reach this computer
-import { askAllow } from "../lib/ownBridge.js";   // bridge 2.5.10: what the bridge said of it
+import { askAllow, blocked } from "../lib/ownBridge.js";   // bridge 2.5.10: what the bridge said of it
 // each connected client's ledger count from FinCom's cloud (tally_ledgers, counted; kept a minute), asked once a minute at most
 function countLedgers(rows) {
   rows.forEach((r) => {
@@ -977,7 +977,9 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   // (review of round 0, L2: a bridge kept from before sign-out, the browser not let in: step 1 says it all, one action)
   // (review of round 2, 2: the browser may not look, so it cannot tell "stopped" from "not allowed": step 1's leave only)
   const kept = !!(cs.now && cs.now.kept), leave = down && ["blocked", "ask"].includes(cs.now.hook);
-  if (kept || leave) stop = back = null;
+  // (check round 1, states 2: only the browser's real leave (blocked: this browser's own fact of a bridge here); a laptop on
+  // "denied" keeps base's "stopped answering" title above step 1, as its signs say)
+  if (kept || (leave && blocked())) stop = back = null;
   // (review of round 1, L2: step 1's Allow is the one action: no Check again beside it; round 2, L6: nor beside its own)
   const ask = down && cs.now.hook === "ask";
   if (!ready) { dot = "idle"; title = "Looking for your Tally…"; sub = ""; }
@@ -988,7 +990,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   else if (cs.mode === "laptop") { dot = "idle"; title = NO_TALLY;
     sub = [nOfW(rows.filter((r) => r.kind === "client" && r.c.w === YES).length, "client linked", "clients linked"), lastAny ? "last entry " + lastWords(lastAny) : ""].filter(Boolean).join(" · "); }
   else if (cs.mode === "error" || !login) { dot = "idle"; title = "Tally"; sub = "The state could not be worked out just now."; }
-  else if (down) { dot = "warn"; title = (kept ? "Not confirmed yet: step " : "Not connected yet: step ") + cs.now.n + " of 6"; sub = ask ? "Do the step below: press Allow. Nothing else is needed." : "Do the step below, then press Check again. Nothing else is needed."; }
+  else if (down) { dot = "warn"; title = (kept ? "Not confirmed yet: step " : "Not connected yet: step ") + cs.now.n + " of 6"; sub = ask ? "Do the step below: press Allow. Nothing else is needed." : "Do the step below, then press Check again." + (leave && !cs.now.noDl ? "" : " Nothing else is needed."); }
   else { dot = "ok"; title = "Connected to Tally";
     sub = [ok.length === 1 ? "TallyPrime on port " + ok[0].port : ok.length > 1 ? ok.length + " Tallys (ports " + ok.map((t) => t.port).join(", ") + ")" : "TallyPrime",
       nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }
