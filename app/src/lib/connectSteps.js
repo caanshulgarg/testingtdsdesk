@@ -301,6 +301,16 @@ export function connectNow(latest) {
   if (s && placeOf() !== "pc" && (s.hook !== "first" || !((S.view === "home" && S.homeTab === "tally") || (S.view === "company" && S.tab === "cotally")))) return null;
   return s && s.hook !== "checking" ? { n: s.n, title: s.title, say: s.say, hook: s.hook, login: r.login } : null;
 }
+// next-fix-pop-match (06-Dec-2026; the owner: the Tally page said "Step 1: Allow this site to reach apps on this computer"
+// while the top Tally sign's pop-up said "No Tally on this computer / Download"): the Tally page's own step 1 when it is
+// the browser's leave refused ("blocked", from bridgeSay: the page's one decision) in a browser with no bridge of its own
+// (connectNow says nothing there, and Bridge.leaveOff stays false: the client's signs keep what FinCom's cloud knows).
+// The top Tally sign on the firm's pages says this step, so the two agree; null in every other state
+export function leaveStep(latest) {
+  let r; try { r = connectSteps({ latest }); } catch (e) { return null; }
+  const s = r.mode === "login" ? r.now : null;
+  return s && s.n === 1 && s.hook === "blocked" && !s.kept ? { n: s.n, title: s.title, say: s.say, hook: s.hook, login: r.login } : null;
+}
 // "Step 3 of 6 · Tally’s connection on…": the same words everywhere a box points to the checklist
 export const stepLine = (s) => s ? "Step " + s.n + " of 6: " + s.say : "";
 // the boxes outside the Tally page point here: the Tally page, its six steps at the top
@@ -321,4 +331,4 @@ export function ownOrNone(devId) {
   let o = null; try { o = ownBridge(); } catch (e) { o = null; }
   return !!(o && o.dev && o.dev.id === devId);
 }
-if (typeof globalThis === "object") Object.assign(globalThis, { FCConnectNow: connectNow, FCConnectSteps: connectSteps, FCWithStep: withStep, FCStepLine: stepLine, FCGoSteps: goSteps, FCOwnOrNone: ownOrNone });
+if (typeof globalThis === "object") Object.assign(globalThis, { FCConnectNow: connectNow, FCLeaveStep: leaveStep, FCConnectSteps: connectSteps, FCWithStep: withStep, FCStepLine: stepLine, FCGoSteps: goSteps, FCOwnOrNone: ownOrNone });
