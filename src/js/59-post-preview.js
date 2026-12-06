@@ -415,11 +415,11 @@ const PostCheck = {
         const j = await Bridge.call(this.vouchersUrl(co, tname, e), null, 120000);
         const vs = [].concat((j && j.vouchers) || []).filter(v => !/^yes$/i.test(v.cancelled || ""));
         return {ok: true, found: this.match(e, vs), readAt: new Date().toISOString(), via: "bridge"};
-      } catch (err){ return {ok: false, why: "FinCom Bridge did not answer (" + plainMsg((err && err.message) || String(err)) + ")"}; }
+      } catch (err){ return {ok: false, why: Bridge.say(err, "FinCom Bridge did not answer (" + plainMsg((err && err.message) || String(err)) + ")")}; }
     }
-    if (typeof TCloud !== "object" || !TCloud.on()) return {ok: false, why: Bridge.on() ? "FinCom Bridge here does not have " + tname + " open" : "FinCom Bridge is not running on this computer"};
+    if (typeof TCloud !== "object" || !TCloud.on()) return {ok: false, why: Bridge.say(null, Bridge.on() ? "FinCom Bridge here does not have " + tname + " open" : "FinCom Bridge is not running on this computer")};
     const r = await this.remoteRead(co, force);
-    if (!r.ok) return r;
+    if (!r.ok) return Object.assign({}, r, {why: Bridge.say(null, r.why)});   // (the browser's leave first: its own bridge may keep it)
     try {
       const j = await CloudTally.call(co, this.vouchersUrl(co, tname, e));
       const vs = [].concat((j && j.vouchers) || []).filter(v => !/^yes$/i.test(v.cancelled || ""));
@@ -435,15 +435,19 @@ const PostCheck = {
     if (v.number) e.tallyVchNo = v.number;
     Store.saveEntry(co.id, e);
   },
-  // Check now (and on its own, once, before the bill is shown)
-  async run(co, e, force){
+  // the checks the page starts by itself, one a bill sent and not confirmed (many): the page drawn and the bills counted
+  // once for all the checks started or come back in the same task, not once each (05-Dec-2026: 800 such bills of a
+  // made-up client were 1,600 drawings of a 1,200-row page and 800 counts of every bill in one task, 39 s blocked)
+  soon(cid){ later("postcheck:" + cid, () => { refreshStats(cid); render(); }, 0); },
+  // Check now (and on its own, once, before the bill is shown: many)
+  async run(co, e, force, many){
     const s = this.st[e.id];
     if (s && s.busy) return s;
-    this.st[e.id] = Object.assign({}, s || {}, {busy: true}); render();
+    this.st[e.id] = Object.assign({}, s || {}, {busy: true}); if (many) this.soon(co.id); else render();
     let r; try { r = await this.live(co, e, force); } catch (err){ r = {ok: false, why: plainMsg((err && err.message) || String(err))}; }
     const st = this.st[e.id] = {busy: false, at: Date.now(), ok: r.ok, found: r.ok ? r.found : null, readAt: r.readAt || "", why: r.why || "", via: r.via || ""};
     if (r.ok && r.found){ this.markIn(co, e, r.found); st.said = e.x.invoiceNo + " is in Tally (" + this.vchSay(r.found) + ")."; postNote(co.id, st.said); }
-    refreshStats(co.id); render();
+    if (many) this.soon(co.id); else { refreshStats(co.id); render(); }
     return st;
   },
   // what the page says of a bill sent and not confirmed: {state: checking | notchecked | notfound | unsure, text}

@@ -2,6 +2,7 @@
 // loaded the first time it opens (round 3, 14-Oct-2026: the first file stays within its budget, run_stability.py)
 import { useLayoutEffect, useRef } from "react";
 import { Sparkles } from "lucide-react";
+import { afterPaint } from "../nav.js";
 
 // The owner's report of 17-Oct-2026: "while in purchase field.. ask fincom is coming in approving.. I believe same thing is
 // happening everywhere". The launcher is fixed at the bottom right; the bars along the foot of pages (the review table's
@@ -94,22 +95,27 @@ function usePlacement(ref, on) {
   useLayoutEffect(() => {
     const btn = ref.current;
     if (!on || !btn) { document.documentElement.style.setProperty("--ask-fab-space", "0px"); return undefined; }
-    let timer = 0, frame = 0, last = 0;
-    const run = () => { frame = 0; last = Date.now(); try { place(btn); } catch (e) { btn.setAttribute("data-asst-place", "full"); } };
+    // next-fix-freezes-7 (FINCOM-APP-STAGING-K, -1C: 2.09 s "Page blocked" just after a client's page was drawn, nearly all
+    // of it layout forced by a script): placed once the browser has laid the new page out and painted it itself (afterPaint),
+    // never inside the drawing's task or the frame before its paint, where the first box measured laid out the whole page
+    // just drawn, there and then (it was placed in the drawing itself, at every drawing). A drawing that changes the page is
+    // seen by the MutationObserver, as before
+    let timer = 0, frame = null, last = 0;
+    const run = () => { frame = null; last = Date.now(); try { place(btn); } catch (e) { btn.setAttribute("data-asst-place", "full"); } };
     const soon = () => {
       if (frame || timer) return;
       const wait = Math.max(0, 120 - (Date.now() - last));
-      if (!wait) frame = requestAnimationFrame(run);
-      else timer = setTimeout(() => { timer = 0; frame = requestAnimationFrame(run); }, wait);
+      if (!wait) frame = afterPaint(run);
+      else timer = setTimeout(() => { timer = 0; frame = afterPaint(run); }, wait);
     };
-    run();
+    soon();
     // (not for the ledger list under a box being typed in, #acBox: fixed, and nothing in it is in PRESS; placing again went
     // over every one of a long page's 15,000 buttons and boxes at each key)
     const mo = new MutationObserver((recs) => { if (recs.some((m) => !btn.contains(m.target) && !m.target.closest?.("#acBox"))) soon(); });
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "open", "hidden", "aria-modal", "data-state", "disabled"] });
     addEventListener("scroll", soon, { capture: true, passive: true });
     addEventListener("resize", soon);
-    return () => { mo.disconnect(); removeEventListener("scroll", soon, { capture: true }); removeEventListener("resize", soon); clearTimeout(timer); cancelAnimationFrame(frame); };
+    return () => { mo.disconnect(); removeEventListener("scroll", soon, { capture: true }); removeEventListener("resize", soon); clearTimeout(timer); if (frame) frame(); };
   });
 }
 

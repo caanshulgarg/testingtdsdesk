@@ -255,6 +255,12 @@ function TopRight() {
 const TP_REF = { get current() { return document.querySelector('[data-overlay="tallypanel"]'); } };
 function TallyPanel({ open }) {
   const co = S.view === "company" ? CO() : null, live = bridgeLive(co), st = Bridge.st || {};
+  // next-fix-local-allow (review of round 3, 4): the browser may not reach this computer's bridge: the sign above says that
+  // one cause (tallyHereNow); no "Not answering", "not open in Tally" or "not set up ... Install" beside it
+  const leave = !live && !!(Bridge.leaveOff && Bridge.leaveOff()), h = tallyHere(co), say = tallyStatus(co).say;
+  // review of round 4 (6): and while the sign gives that cause (not a Tally FinCom's cloud hears ready), the panel is the
+  // sign's one cause and the Tally page alone: no link pill, status sentence, offline row or second action beside it
+  const one = leave && h.level !== "ok" && h.code === "none";
   const close = () => { if (S.tallyPanel) doAct("tallyPanelClose"); };
   // a click outside (the first click only closes), Esc and (a phone) Back (parts/dismiss.js); the Tally sign toggles it
   useDismiss(!!open, TP_REF, close, { also: () => Array.from(document.querySelectorAll(".tsign-wrap")) });
@@ -265,16 +271,18 @@ function TallyPanel({ open }) {
       onEscapeKeyDown={(ev) => ev.preventDefault()}>
       {open && <><div className="tp-body">
         {/* Task D (the owner, 28-Oct-2026: "No suggestion to add clients"): no offers of companies not linked here */}
-        <HereCard h={tallyHere(co)} link={co ? Object.assign({}, tallyLinkOf(co), { pill: clientTallyState(co) }) : null} />
+        <HereCard h={h} link={co && !one ? Object.assign({}, tallyLinkOf(co), { pill: clientTallyState(co) }) : null} />
+        {one ? null : <>
         <p><TallyPill co={co} /></p>{co && typeof tallyLine === "function" && tallyLine(co) && <p data-panel-tally-line=""><TallyLine co={co} update={!panelBooksShown(co.id)} /></p>}
         {/* round 3 A: the client's books, Books up to … · read …, Update from Tally; the rest under Details */}
-        {co && <PanelBooks cid={co.id} />}<PanelUpload co={co} /><p className="note">{tallyStatus(co).say}</p>
+        {co && <PanelBooks cid={co.id} />}<PanelUpload co={co} />{say && say !== h.hint && <p className="note">{say}</p>}
         <TallyStates co={co} />
-        {Bridge.on() ? <>
+        {leave ? null : Bridge.on() ? <>
           <p><span className={"dotled " + (live ? "live" : "off")} /><b>{live ? "Connected" : "Not answering"}</b>{st.version && <span className="note"> · FinCom Bridge {st.version}</span>}</p>
           {co && <p className="note">{(Bridge.openFor(co) || {}).name ? Bridge.openFor(co).name + " is open in Tally." : (co.tallyName || co.name) + " is not open in Tally."}</p>}
           {!live && <p className="note">Open TallyPrime on the computer where the bridge runs, and keep the company open.</p>}
         </> : <p className="note">FinCom Bridge is not set up on this computer. Install FinCom Bridge from the Tally page on the computer where TallyPrime runs, then come back here.</p>}
+        </>}
       </div>
       <div className="tp-foot">
         <Button className="btn small" onClick={() => doAct("tallyGuide")}>Connection guide</Button>

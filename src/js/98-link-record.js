@@ -186,9 +186,9 @@ const LinkRec = {
   async sendTo(co, name){
     const r = await this.guidTo(co, name, true);
     if (!r.guid) return r;
-    let j = null;
-    try { j = await Bridge.call("/status", null, 15000); } catch (e){}
-    if (!j) return {guid: "", why: "Nothing was sent to Tally: FinCom Bridge on this computer is not answering. Start it, then try again."};
+    let j = null, err = null;
+    try { j = await Bridge.call("/status", null, 15000); } catch (e){ err = e; }
+    if (!j) return {guid: "", why: "Nothing was sent to Tally: " + Bridge.say(err, "FinCom Bridge on this computer is not answering. Start it, then try again.")};
     return j.linkGuid === true ? r : {guid: "", why: "Nothing was sent to Tally: update FinCom Bridge on this computer to post or remove entries (this one does not check the linked company's ID)."};
   },
   // two names of one company: the same words, or one linked company's names (its record's and its name in Tally now)
@@ -284,7 +284,10 @@ function tallyServeDevs(){
 }
 function tallyServeOwn(){
   try { const b = typeof globalThis.tallyOwnBridge === "function" ? globalThis.tallyOwnBridge() : null; if (b && b.id) return b.id; } catch (e){}
-  try { return (typeof Bridge === "object" && Bridge.cfg && (Bridge.cfg() || {}).bridgeId) || ""; } catch (e){ return ""; }
+  // (next-fix-local-allow, review of round 0, L1: a bridge id left from before sign-out, with no key, is no one's own while
+  // the browser may not look; review of round 3, L8: a browser that may look keeps base's rule)
+  try { const c = (typeof Bridge === "object" && Bridge.cfg && Bridge.cfg()) || {}, blind = typeof FCOwn === "object" && FCOwn.cannotLook && FCOwn.cannotLook();
+    return ((c.key || !blind) && c.bridgeId) || ""; } catch (e){ return ""; }
 }
 // the plain words "Open <company> in Tally" (open in none) only where they are true: another computer key of the firm was
 // heard within 3 minutes, and the linked key (devId) is heard too (its Tally simply lacks the company) or that other key is

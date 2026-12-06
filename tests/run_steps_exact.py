@@ -100,6 +100,8 @@ def main():
         ok(g["now"] == "1" and g["hook"] == "blocked" and g["states"] == ["now"] + ["later"] * 5, "1. step 1 now, blocked, nothing else done (%s %s %s)" % (g["now"], g["hook"], g["states"]))
         ok("Apps on device" in g["say"] and "Local network access" in g["say"] and "Allow" in g["say"], "1. names what Chrome shows (Apps on device; older: Local network access): %s" % g["say"])
         ok(g["say"].startswith("Step 1: Allow"), "1. leads with what to do (%s)" % g["say"][:80])
+        # (next-fix-local-allow: the list is folded under More (for support))
+        if n(G + " details[data-tsm-more]"): pg.click(G + " details[data-tsm-more] > summary"); pg.wait_for_timeout(200)
         ck = txt(G + " [data-tsm-cloud-knows]")
         ok("PC7" not in g["all"] and "PC7" not in ck, "1. the computer's name is never shown (%s)" % ck)
         ok("asha: Tally’s port 9053 is used by ravi’s Tally (own port 9054)" in ck, "1. asha's exact problem with her own port (%s)" % ck)
