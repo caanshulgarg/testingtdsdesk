@@ -187,15 +187,36 @@ const BankOverlap = (() => {
     // a day whose balance came back was set aside as the repeat of another line; it is added, as the base added it)
     // (a reference: a number of five digits or more in its reference or narration, never part of an amount)
     const refNums = r => (" " + (r.ref || "") + " " + (r.narr || "")).replace(/[+-]?\d[\d,]*\.\d{2}(?!\d)/g, " ").match(/\d{5,}/g) || [];
-    const otherRef = (r, e) => { const a = refNums(r), b = refNums(e); return !!a.length && !!b.length && !a.some(y => b.includes(y)); };
+    // (and their narrations, the references and amounts aside, are not the same words: the same words with another
+    // reference are one line whose reference was read otherwise)
+    const words = r => (r.narr || "").toUpperCase().replace(/[+-]?\d[\d,]*\.\d{2}(?!\d)/g, " ").replace(/\S*\d{5,}\S*/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
+    const otherRef = (r, e) => { const a = refNums(r), b = refNums(e); return !!a.length && !!b.length && !a.some(y => b.includes(y)) && words(r) !== words(e); };
     // and never when the two files' own order says they are two lines: a line of that day and of this amount (the entry
     // that took it back) after this one here is, there, a line before the other one, or the other way round: the day's
     // balance came back to the same figure
     const crossed = (r, e) => { const k = fileRows.indexOf(r), w = listOf.get(e); if (k < 0 || !w) return false;
       for (const d of [1, -1]) for (let j = k + d; j >= 0 && j < fileRows.length && fileRows[j].date === r.date; j += d){ const m = Math.abs(amtOf(fileRows[j]) - amtOf(r)) <= 0.005 && matchOf(fileRows[j]), v = m && listOf.get(m); if (v && v.L === w.L && (d > 0 ? v.k < w.k : v.k > w.k)) return true; }
       return false; };
-    // (a line beside this one pairs with the line beside the other: T, a trial of the pairing; or matched already)
-    const beside = (r, e, T) => { const k = fileRows.indexOf(r), w = listOf.get(e); return !!w && [1, -1].some(d => { const t = fileRows[k + d], m = t && (T.get(t) || matchOf(t)); return !!m && m === w.L[w.k + d]; }); };
+    // (a neighbour of this line's date and amount, matched otherwise than as the very same reading: a day whose balance
+    // came back prints such a line twice, so it does not show the two files hold the same lines here)
+    const backAt = (r, t) => !!t && !!t.id && t.date === r.date && Math.abs(amtOf(t) - amtOf(r)) <= 0.005;
+    const nextTo = (r, e) => { const k = fileRows.indexOf(r); return (sameBefore(r, e) && !backAt(r, fileRows[k - 1])) || (sameAfter(r, e) && !backAt(r, fileRows[k + 1])); };
+    // (the earlier line's narration prints amounts, "+X", none of them this line's: its own amount is one of those, another line)
+    const plusNot = (e, r) => { const t = (e.narr || "").match(/(?:^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/g) || []; return t.length > 0 && !t.some(y => Math.abs(r2(num(y.replace(/[\s+,]/g, ""))) - amtOf(r)) <= 0.005)
+      // (unless another line there of that date and balance prints it: which of the two is which a match may have swapped)
+      && !pool.some(y => y !== e && absSame(y, e) && plusIs(y, r)); };
+    // (the two files do not run alike there: on a side where both have a line beside them, neither of those lines has its
+    // date and balance in the other file, and no line beside them pairs: one file ends where the other begins)
+    const place = (t, L) => L.some(y => absSame(y, t));
+    const apart = (r, e, T, between) => { const k = fileRows.indexOf(r), w = listOf.get(e); if (k < 0 || !w || beside(r, e, T)) return false;
+      // (or the line beside this one is there too, with lines between it and the other that this file does not have,
+      // or the other way round: this line is not in that place)
+      const gap = (A, i, B, j, d) => { const q = A[i + d]; if (!q) return false; let m = -1; for (let n = j + d; n >= 0 && n < B.length && m < 0 && Math.abs(n - j) <= 6; n += d) if (absSame(B[n], q)) m = n;
+        return m >= 0 && Math.abs(m - j) > 1 && B.slice(Math.min(m, j) + 1, Math.max(m, j)).every(y => !place(y, A)); };
+      return [1, -1].some(d => { const q = fileRows[k + d], y = w.L[w.k + d]; return (!between && !!q && !!y && !place(y, fileRows) && !place(q, w.L)) || gap(fileRows, k, w.L, w.k, d) || gap(w.L, w.k, fileRows, k, d); }); };
+    // (a line beside this one pairs with the line beside the other: T, a trial of the pairing; or matched already; or the
+    // two have the same date and balance, its sign aside)
+    const beside = (r, e, T) => { const k = fileRows.indexOf(r), w = listOf.get(e); return !!w && [1, -1].some(d => { const t = fileRows[k + d], y = w.L[w.k + d], m = t && (T.get(t) || matchOf(t)); return !!t && !!y && (m === y || absSame(t, y)); }); };
     // (review 7) the same date and balance after it, its sign aside, as a line here of a statement read the other way (one
     // as the earlier reader read it, meta.baseRead, the other not), or a line whose narration prints this one's amount
     // ("+X", either way round): the same line, one reading of it misread; held aside, never added a second time unmarked
@@ -211,22 +232,27 @@ const BankOverlap = (() => {
     // (check round 1 of 06-Dec-2026: first as a trial, to know which lines pair beside one another: two lines that print
     // different references are one line only where a line beside them pairs with the line beside the other, the two
     // files running alike there)
-    const twoWaysPass = T => x.rows.forEach((r, i) => {
-      const used = T ? T.used : used0;
+    // (and the lines read on the other side, their amount the same, before those paired by a "+X": on a day whose balance
+    // came back, the pair that the files' order then contradicts is the "+X" one)
+    const trial = {used: new Set(used), of: new Map()};
+    x.rows.forEach((r, i) => {
       if (ms[i] || !hasBal(r)) return;
       // (a line already paired with an open mark too, its amount this one's: its other reading set aside, this one with it)
-      const es = pool.filter(e => !used.has(e) && (!paired.has(e.id) || Math.abs(amtOf(r) - amtOf(e)) <= 0.005) && absSame(r, e) && (twoWays(r, e) || plusIs(e, r) || plusIs(r, e)));
-      if (es.length !== 1 || x.rows.filter(q => absSame(q, r)).length !== 1 || pool.filter(e => !used.has(e) && absSame(r, e)).length !== 1) return;
+      const es = pool.filter(e => !trial.used.has(e) && (!paired.has(e.id) || Math.abs(amtOf(r) - amtOf(e)) <= 0.005) && absSame(r, e) && (twoWays(r, e) || plusIs(e, r) || plusIs(r, e)));
+      if (es.length !== 1 || x.rows.filter(q => absSame(q, r)).length !== 1 || pool.filter(e => !trial.used.has(e) && absSame(r, e)).length !== 1) return;
+      trial.used.add(es[0]); trial.of.set(r, es[0]);
+    });
+    [false, true].forEach(plusOnly => trial.of.forEach((e, r) => {
       // (this statement the one read as before: the earlier line stands, this copy is set aside, nothing to choose; the
       // earlier one read so: Read again on it puts it right)
-      const e = es[0], amt = Math.abs(amtOf(r) - amtOf(e)) <= 0.005;
-      if (T){ used.add(e); T.of.set(r, e); return; }
-      if (crossed(r, e)) return;
-      // (another reference and no line beside them pairing: two entries, added; beside a line held there, marked to check)
-      if (otherRef(r, e) && !beside(r, e, trial.of)){ if (e.balOk === false){ used.add(e); ms[i] = {e, kind: "weak", why: WAY}; } return; }
+      const i = x.rows.indexOf(r), amt = Math.abs(amtOf(r) - amtOf(e)) <= 0.005;
+      if (amt === plusOnly || ms[i] || used.has(e) || crossed(r, e)) return;
+      // (another reference and other words, and no line beside them pairing: two entries, added as the base added them)
+      if (otherRef(r, e) && !beside(r, e, trial.of)) return;
+      // (paired by a "+X" only, another amount read: not where the two files do not run alike there)
+      if (!amt && apart(r, e, trial.of)) return;
       used.add(e); ms[i] = {e, kind: "strong", cross: !!meta.baseRead && other(e), why: "same date and balance after it as an entry already here, read " + (amt ? "on the other side" : "with another amount") + (other(e) && !meta.baseRead ? AGAIN : "")};
-    });
-    const used0 = used, trial = {used: new Set(used), of: new Map()}; twoWaysPass(trial); twoWaysPass(null);
+    }));
     x.rows.forEach((r, i) => {
       if (ms[i] || !hasBal(r)) return;
       const es = pool.filter(e => !used.has(e) && !paired.has(e.id) && same(r, e) && !sameAmt(r, e) && misread(e));
@@ -234,7 +260,8 @@ const BankOverlap = (() => {
       // (review 6: with no such evidence, nor the same reference, nor this amount printed in its narration ("+X"), the line
       // is added unmarked, as the base added it: a real line was marked a possible repeat and not posted until confirmed)
       const e = es[0], rr = refsOf(r); if (!sameBefore(r, e) && !refsOf(e).some(y => rr.includes(y)) && !plusIs(e, r)) return;
-      if (crossed(r, e) || (otherRef(r, e) && !sameBefore(r, e))) return;
+      // (nor on a "+X" alone where the two files do not run alike there)
+      if (crossed(r, e) || plusNot(e, r) || (!sameBefore(r, e) && (otherRef(r, e) || (!refsOf(e).some(y => rr.includes(y)) && apart(r, e, trial.of, true))))) return;
       used.add(e); ms[i] = {e, kind: "strong", why: "same date and balance after it as a line already here that was read with another amount: one of the two was misread"};
     });
     // (review 4) the same date and amount as a line here, its balance the other way round (a balance printed without its
@@ -255,7 +282,8 @@ const BankOverlap = (() => {
     // (check round 1 of 06-Dec-2026) the same date, amount and side as a line of a statement the earlier reader read, only
     // the balance's sign the other way: that reader read an overdraft printed without its sign in credit. Marked a
     // possible repeat to check, never added a second time unmarked
-    const signOnly = (r, e) => !meta.baseRead && readOf.get(e) !== false && sameAmt(r, e);
+    // (not two lines that print other references and other words: two entries of a day whose balance came back)
+    const signOnly = (r, e) => !meta.baseRead && readOf.get(e) !== false && sameAmt(r, e) && !otherRef(r, e);
     const nMir = x.rows.filter(q => hasBal(q) && pool.some(e => mirror(q, e))).length; let mirSure = 0;
     // (the mirrored balance first, its side the same, then the other side: a line left out of the earlier reading whose
     // balance is a misread line's is never taken for it while that line's own reading is in this file)
@@ -277,6 +305,7 @@ const BankOverlap = (() => {
       // reader do not differ. Added unmarked, as the base added it)
       const w0 = listOf.get(e), startsAt = fileRows.indexOf(r) === 0 && !!w0 && w0.k > 0 && readOf.get(e) === false;
       if (!sure && !(rel === mirror && signOnly(r, e)) && !(rel === mirror && mirSure && num(e.balance) > 0 && num(r.balance) < 0) && !(rel === flip && (sameBefore(r, e) || (!startsAt && sameAfter(r, e)))) && !refsOf(e).some(y => refsOf(r).includes(y)) && !plusIs(e, r)) return;
+      if (crossed(r, e)) return;
       if (sure && rel === mirror) mirSure++;
       used.add(e); ms[i] = {e, kind: sure ? "strong" : "weak", why: why + (sure ? AGAIN : ": check whether it is the same entry")};
     });
@@ -289,7 +318,7 @@ const BankOverlap = (() => {
     // that starts or ends mid-day beside it) it is added unmarked, as the base added it
     if (!meta.baseRead){
       const at = new Map(); fileRows.forEach((t, k) => { const m = matchOf(t); if (m && !at.has(m)) at.set(m, k); });
-      const around = (r, e) => { const k = fileRows.indexOf(r), w = listOf.get(e); if (!w) return false; const lo = w.L.slice(0, w.k).some(y => at.get(y) < k), hi = w.L.slice(w.k + 1).some(y => at.get(y) > k); return (lo || hi) && (lo || !k) && (hi || k === fileRows.length - 1); };
+      const around = (r, e) => { const k = fileRows.indexOf(r), w = listOf.get(e); if (!w) return false; const lo = w.L.slice(0, w.k).some(y => at.get(y) < k && !backAt(r, fileRows[at.get(y)])), hi = w.L.slice(w.k + 1).some(y => at.get(y) > k && !backAt(r, fileRows[at.get(y)])); return (lo || hi) && (lo || !k) && (hi || k === fileRows.length - 1); };
       const G = new Map(), gk = r => r.date + "|" + Math.abs(r2(num(r.balance))), g = r => G.get(gk(r)) || G.set(gk(r), {t: [], e: []}).get(gk(r));
       fileRows.forEach(r => { const i = r.id ? x.rows.indexOf(r) : -1; if (i >= 0 && !ms[i] && hasBal(r)) g(r).t.push(r); });
       lists.slice(1).forEach(l => inDate(l).forEach(e => { if (pool.includes(e) && !used.has(e) && !paired.has(e.id) && readOf.get(e) !== false && hasBal(e)) g(e).e.push(e); }));
@@ -303,8 +332,8 @@ const BankOverlap = (() => {
         // (or its twin there, the same date, amount and balance, shows it and was matched to another line here of them:
         // which of the two is which the match did not tell)
         const e = o.e[k], looks = misread(e) || pool.some(y => y !== e && used.has(y) && same(y, e) && sameAmt(y, e) && misread(y));
-        if (!firstOf(e) && !(looks && (sameBefore(r, e) || sameAfter(r, e) || around(r, e)))) return;
-        if (crossed(r, e)) return;
+        if (!firstOf(e) && !(looks && (nextTo(r, e) || around(r, e)))) return;
+        if (crossed(r, e) || plusNot(e, r)) return;
         used.add(e); ms[x.rows.indexOf(r)] = {e, kind: "weak", why: WAY};
       }); });
     }
