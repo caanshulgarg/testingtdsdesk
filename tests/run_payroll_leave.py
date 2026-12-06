@@ -31,12 +31,12 @@ says "saved" only once saveBooks has done it.
   X. (check 3 #2) page Save, another month picked while it is written, the write refused: never 'Saved', the rows back
   Y. (check 4) page Save still being written: said as being saved at once, no second Save; another month's Save waits
   Z. (check 4) typed salaries saved on the page, the page left while they are written: once stored, never said typed
-  c5a-c5f. (check 5) a Save that is written slowly and SUCCEEDS takes away only what it stored: (a) another month's rows whose
+  c5a-c5g. (check 5) a Save that is written slowly and SUCCEEDS takes away only what it stored: (a) another month's rows whose
      leave card 'Save them' was refused ('still saving') stay on the page, the month picked then never opened later; (b, c)
      salaries typed for the month while its sheet is written stay (the page left and opened again too); (d) another month's
      rows left with 'Leave, keep for later' during the write stay kept; (e) a corrected sheet of the same month set aside
      during the write stays kept and can be opened; (f) a refused Save never puts its rows over a sheet whose columns are
-     being checked
+     being checked; (g) a copy set aside before a Save of its month goes with that Save, as before
 Run under flock /tmp/fincom-app.lock with the other screen tests. LEAVE_PORT (8743)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -600,6 +600,20 @@ try:
             pg.wait_for_timeout(3200); settle(pg, 400)
             ok(pg.locator("[data-step=map]").count() == 1 and "Staff Member" in pg.inner_text("[data-payroll]"), "c5f. refused: the sheet being checked is still on the page")
             ok(any("Kept for Sample Traders Pvt Ltd, Oct 2026" in t for t in toasts(pg)) and not saidSaved(toasts(pg)) and "c1" in pg.evaluate(HELD), "c5f. Oct's rows kept and said, never 'saved' (%s)" % toasts(pg)[-1:])
+            ctx.close()
+        if want("c5g"):
+            print("== c5g. (check 5) a sheet set aside for Oct BEFORE another Oct sheet is saved goes with that save (as before): nothing said not saved after it")
+            octb = os.path.join(tmp, "salary-oct-b.csv"); open(octb, "w").write(SHEET.replace("T02,Test Person Two,31,15000,6000,21000,1800,200,0,19000", "T02,Test Person Two,31,16000,6000,22000,1800,200,0,20000"))
+            ctx, pg = page(br); upload(pg)
+            pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 400)
+            if pg.locator("[data-leave-go]").count(): pg.click("[data-leave-go]"); settle(pg, 400)
+            ok("c1" in pg.evaluate(HELD) and "Oct 2026’s salaries are not saved yet" in pg.inner_text("[data-pr-now]"), "c5g. Oct's first sheet set aside, said")
+            pg.set_input_files("[data-sheet-in]", octb); settle(pg, 500)
+            if pg.locator("[data-keep]").count(): pg.click("[data-keep]")
+            settle(pg, 900)
+            m = pg.evaluate("async () => { const d = await Books.read('c1', 0); return (d.salary || []).map((r) => r.gross); }")
+            n = pg.inner_text("[data-pr-now]").replace("\n", " | ")
+            ok(sorted(m) == [22000, 28000] and pg.evaluate(HELD) == [] and not pg.evaluate(BU) and "not saved yet" not in n and "did not save" not in n, "c5g. the corrected sheet saved: stored, nothing held, nothing said not saved (%s): %s" % (m, n))
             ctx.close()
         br.close()
 finally:

@@ -525,8 +525,9 @@ export default function PayrollPage() {
       return false;
     }
     // (check 5 #2/#3) d0: the month's typed draft as it is when Save is pressed; only that one goes when the save ends
-    // (salaries typed for the month while it is written stay)
-    const b = books(), st0 = st, d0 = drafts[month] || null, sv = { ym: month, st: st0 }; mem0.saving = sv; mem0.open = null; kick((x) => x + 1);
+    // (salaries typed for the month while it is written stay). k0: the month's copy set aside before this Save, which the
+    // person saved over (it goes, as before); one set aside while this is written stays
+    const b = books(), st0 = st, d0 = drafts[month] || null, k0 = (mem0.stash || {})[month] || null, sv = { ym: month, st: st0 }; mem0.saving = sv; mem0.open = null; kick((x) => x + 1);
     const before = b.salary, merged = PS.mergeSalary(b.salary, rows); b.salary = merged; BookSync.dropMonths(b, before);
     // (review 7 #2) a save that throws (the store refused the write) is not saved: the rows stay, the reason said
     let r = null; try { r = await saveBooks(null, b); } catch (e) { r = { ok: false, err: "Could not save " + PS.monLabel(month) + "’s salaries: " + String((e && e.message) || e || "").replace(/[.\s]+$/, "") + "." }; }
@@ -553,12 +554,13 @@ export default function PayrollPage() {
     // typed or not saved), on a page opened again meanwhile as well
     // (check 5) only what this save stored goes: the typed draft it was pressed with (d0), the copy set aside or left open
     // that is these very rows (st0). A sheet or typed salaries newer than them, of this month or another, stay kept
+    const mine = (x) => !!x && (x === st0 || x === k0);
     const dNow = (mem0.drafts || {})[month] || null, dGone = !!d0 && dNow === d0;
-    if (!alive.current) { if (dGone) { const d = Object.assign({}, mem0.drafts); delete d[month]; mem0.drafts = d; } if (mem0.stash[month] === st0) { const k = Object.assign({}, mem0.stash); delete k[month]; mem0.stash = k; } }
+    if (!alive.current) { if (dGone) { const d = Object.assign({}, mem0.drafts); delete d[month]; mem0.drafts = d; } if (mine(mem0.stash[month])) { const k = Object.assign({}, mem0.stash); delete k[month]; mem0.stash = k; } }
     wakePages(co.id, alive.current ? null : { ym: month, d: d0 });
     // (check 3 #2) "Saved" only on the page still showing these rows (another month picked meanwhile stays as it is)
     const here = (cur.current || {}).st === st0;
-    if (here) { setKept(true); setSaved(Date.now()); } setSure(false); setStash((o) => { if (o[month] !== st0) return o; const n = Object.assign({}, o); delete n[month]; return n; });
+    if (here) { setKept(true); setSaved(Date.now()); } setSure(false); setStash((o) => { if (!mine(o[month])) return o; const n = Object.assign({}, o); delete n[month]; return n; });
     if (mem0.open && mem0.open.st === st0) mem0.open = null;
     if (d0) setDrafts((o) => { if (o[month] !== d0) return o; const n = Object.assign({}, o); delete n[month]; return n; });
     const goneT = st0.how !== "manual" && dGone && typedHere(d0);
