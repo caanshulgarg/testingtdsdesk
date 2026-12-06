@@ -661,7 +661,16 @@ const BankBase = (() => {
   }
   // (today's balance check, for today's reading: the one of src/js/22-bank-guards.js)
   const checkBalancesNow = (rows, meta) => globalThis.checkBalances(rows, meta);
-  return {read, keeps, checkBalances, scoreParse, pause, summary};
+  // (review 9) a statement the earlier reader refused, read today by the heading-free reader with nothing on its pages
+  // stating a side or a sign (no Dr/Cr, minus or "+", no headings over the amounts: rows.noSign): an account overdrawn
+  // throughout reads exactly as its mirror in credit, so every line is held with that question (as a balance that
+  // crosses zero: ambAsk, asked once for the statement), never either way in silence
+  function askAll(p){
+    if (!p || !p.rows || !p.rows.noSign || p.rows.amb) return;
+    let n = 0; p.rows.forEach(r => { if (num(r.debit) || num(r.credit)){ r.unsure = true; r.sideAsk = true; r.ambAsk = true; n++; } });
+    if (n) p.rows.amb = n;
+  }
+  return {read, keeps, checkBalances, scoreParse, pause, summary, askAll};
 })();
 if (typeof globalThis === "object") globalThis.BankBase = BankBase;
 /* @react-lazy: end */

@@ -137,6 +137,24 @@ const BankOverlap = (() => {
     const held = [], rows = [];
     let weak = 0, crossN = 0;
     const ms = x.rows.map(r => { const m = nearOf(r, pool, used); if (m) used.add(m.e); return m; });
+    // (review 9) a line the earlier reader reads, in this very file, as a line already here (a statement uploaded before,
+    // read by that reader: the same fingerprint, or the same date, amount and balance or reference: nearOf, as the base
+    // matched it), which today's reading reads otherwise: the same line, already here. The base skipped it or held it
+    // aside; set aside here too, never added a second time unmarked. This file's lines and that reader's are paired by
+    // their date and the balance after them, in the file's order, only where both readings have as many of them (else
+    // the rules below, on their own evidence)
+    if (q && q !== parsed && !meta.baseRead){
+      const live = new Set(ctx.stmts.map(s => s.id)), cnt = {}, G = new Map(), gk = r => r.date + "|" + Math.abs(r2(num(r.balance))), uq = new Set(), was = new Map();
+      q.rows.forEach(b => { const f = [acc.id, b.date, b.debit, b.credit, b.balance === null ? "" : b.balance, normName(b.narr).slice(0, 30)].join("|"), k = cnt[f] = (cnt[f] || 0) + 1, fp = k > 1 ? f + "|" + k : f, e = live.has(ctx.keys[fp]) ? byFp.get(fp) : null; if (e){ was.set(b, e); uq.add(e); } });
+      q.rows.forEach(b => { if (was.has(b)) return; const m = nearOf(b, pool, uq); if (m){ uq.add(m.e); if (m.kind === "strong") was.set(b, m.e); } });
+      q.rows.forEach(b => { if (!hasBal(b)) return; if (!G.has(gk(b))) G.set(gk(b), {q: [], t: []}); G.get(gk(b)).q.push(was.get(b) || null); });
+      all.forEach(r => { const g = hasBal(r) && G.get(gk(r)); if (g) g.t.push(r); });
+      G.forEach(g => { if (g.q.length === g.t.length) g.t.forEach((r, k) => {
+        const e = g.q[k], i = r.id ? x.rows.indexOf(r) : -1;
+        if (i < 0 || ms[i] || !e || used.has(e) || !pool.includes(e)) return;
+        used.add(e); ms[i] = {e, kind: "strong", cross: true, why: "same date and balance after it as an entry already here, read " + (Math.abs(amtOf(r) - amtOf(e)) <= 0.005 ? "on the other side" : "with another amount")};
+      }); });
+    }
     // (review of 04-Dec-2026) then, only for a line still unmatched: the same date and balance after it as a line here still
     // unmatched that shows it was misread (held, a gap, worked out from the balances, turned round, corrected, a "+X"
     // in its narration): the same line read otherwise, held for a person. In doubt the line is added (a possible repeat
@@ -145,7 +163,8 @@ const BankOverlap = (() => {
     const plusAmt = e => { const m = /(?:^|\s)\+\s?([\d,]+\.\d{2})(?=\s|$)/.exec(e.narr || ""); return m ? r2(num(m[1].replace(/,/g, ""))) : null; };
     // (evidence only when the earlier line was read with another amount and its narration prints this line's: the same
     // amount printed on both says nothing, two real lines can share it)
-    const plusIs = (e, r) => plusAmt(e) !== null && Math.abs(plusAmt(e) - amtOf(r)) <= 0.005 && Math.abs(amtOf(e) - amtOf(r)) > 0.005;
+    // (review 9: any "+X" its narration prints, not only the first: a narration with a "+X" of its own before the amount's)
+    const plusIs = (e, r) => Math.abs(amtOf(e) - amtOf(r)) > 0.005 && ((e.narr || "").match(/(?:^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/g) || []).some(t => Math.abs(r2(num(t.replace(/[\s+,]/g, ""))) - amtOf(r)) <= 0.005);
     const misread = e => e.balOk === false || e.gap || e.repaired || e.fixedDir || e.amtFix || /(^|\s)\+\s?[\d,]+\.\d{2}(?=\s|$)/.test(e.narr || "");
     // (review 3) only when this is the one new line of that date and balance and the misread line the one line here still
     // unmatched of them: with two of either, which is which cannot be told (a line left out of the earlier reading, its
@@ -220,10 +239,34 @@ const BankOverlap = (() => {
       // (or this file already shown to read the earlier one's lines the other way round: a line here paired so for sure)
       // (review 8: for a balance read the other way round, the line before or after it matched is no evidence: a real line
       // was marked a possible repeat where the base added it; for a line on the other side, its balance the same, it is)
-      if (!sure && !(rel === mirror && mirSure) && !(rel === flip && (sameBefore(r, e) || sameAfter(r, e))) && !refsOf(e).some(y => refsOf(r).includes(y)) && !plusIs(e, r)) return;
+      // (review 9: a file shown to read the earlier lines the other way round counts only for a line read so too, in
+      // credit there and overdrawn here. And the line after it matched does not count where this file starts with the line,
+      // the earlier statement, read by today's reader as well, has lines before that one: a file that starts beside a line
+      // of the same amount and balance on the other side, the day crossing zero, holds another line; two readings by one
+      // reader do not differ. Added unmarked, as the base added it)
+      const w0 = listOf.get(e), startsAt = fileRows.indexOf(r) === 0 && !!w0 && w0.k > 0 && readOf.get(e) === false;
+      if (!sure && !(rel === mirror && mirSure && num(e.balance) > 0 && num(r.balance) < 0) && !(rel === flip && (sameBefore(r, e) || (!startsAt && sameAfter(r, e)))) && !refsOf(e).some(y => refsOf(r).includes(y)) && !plusIs(e, r)) return;
       if (sure && rel === mirror) mirSure++;
       used.add(e); ms[i] = {e, kind: sure ? "strong" : "weak", why: why + (sure ? AGAIN : ": check whether it is the same entry")};
     });
+    // (review 9) last, a line still unmatched with the same date and balance after it as a line here still unmatched, of a
+    // statement the earlier reader read (that reader misread it, held or in silence: its first line, a "+X" taken for the
+    // amount, an overdraft read in credit: the balance's sign aside), as many of each, taken in order, and this file shown to hold that line's place: the line before or
+    // after it here is the line before or after that one there, or lines matched on both sides of the two (on one side, the
+    // file starting or ending with this line). The same line:
+    // marked a possible repeat to check, never added unmarked beside the earlier reading. With no such evidence (a file
+    // that starts or ends mid-day beside it) it is added unmarked, as the base added it
+    if (!meta.baseRead){
+      const at = new Map(); fileRows.forEach((t, k) => { const m = matchOf(t); if (m && !at.has(m)) at.set(m, k); });
+      const around = (r, e) => { const k = fileRows.indexOf(r), w = listOf.get(e); if (!w) return false; const lo = w.L.slice(0, w.k).some(y => at.get(y) < k), hi = w.L.slice(w.k + 1).some(y => at.get(y) > k); return (lo || hi) && (lo || !k) && (hi || k === fileRows.length - 1); };
+      const G = new Map(), gk = r => r.date + "|" + Math.abs(r2(num(r.balance))), g = r => G.get(gk(r)) || G.set(gk(r), {t: [], e: []}).get(gk(r));
+      fileRows.forEach(r => { const i = r.id ? x.rows.indexOf(r) : -1; if (i >= 0 && !ms[i] && hasBal(r)) g(r).t.push(r); });
+      lists.slice(1).forEach(l => inDate(l).forEach(e => { if (pool.includes(e) && !used.has(e) && !paired.has(e.id) && readOf.get(e) !== false && hasBal(e)) g(e).e.push(e); }));
+      G.forEach(o => { if (o.t.length && o.t.length === o.e.length) o.t.forEach((r, k) => {
+        const e = o.e[k]; if (!sameBefore(r, e) && !sameAfter(r, e) && !around(r, e)) return;
+        used.add(e); ms[x.rows.indexOf(r)] = {e, kind: "weak", why: "same date and balance after it as a line already here read another way: check whether it is the same entry"};
+      }); });
+    }
     x.rows.forEach((r, i) => {
       const m = ms[i];
       if (m && m.kind === "strong"){ held.push(Object.assign(r, {state: "ignored", rep: {kind: "strong", of: m.e.date, ofId: m.e.id, why: m.why}})); if (m.cross) crossN++; return; }
@@ -733,7 +776,7 @@ function parseByLines(pages){
     const e = edge(r.money[0]), da = Math.min(...amtE.map(x => Math.abs(x - e)));
     if (two.length < 3 && !(da <= 3 && Math.abs(e - balE) > 20)) return;
     // (the side printed with the figure, its Cr or Dr joined or after it, a "+" or an attached minus, is the amount's: review 4)
-    if (da < Math.abs(e - balE)){ r.amts = r.money.slice(); r.balance = null; r.balSigned = false; r.noBal = true; if (!r.sg && r.fsg){ r.sg = r.fsg; r.minus = r.fsg === "dr" && r.fminus; } }
+    if (da < Math.abs(e - balE)){ r.amts = r.money.slice(); r.balance = null; r.balSigned = false; r.noBal = true; if (!r.sg && r.fsg){ r.sg = r.fsg; r.minus = r.fsg === "dr" && r.fminus; r.plusSign = /^\+/.test(r.money[0].t.s); } }
   });
   // a dated line with no amount that says it is a balance (opening, brought or carried forward, B/F, C/F, "balance"):
   // never a line, wherever it is printed (a page's "BALANCE B/F" read as a line: review of 04-Dec-2026)
@@ -774,7 +817,9 @@ function parseByLines(pages){
   }
   const M = statementMeta(meta);
   const has = v => v !== null && v !== undefined, amOf = r => r.amts[r.amts.length - 1], bs = [], rb = [];
-  const withAmt = rows.filter(r => r.amts.length).length, nPlus = rows.filter(r => r.sg === "cr").length;
+  // (review 9: only amounts printed with a "+": a Cr joined to an amount or in a Type column makes no "+" page; a deposit
+  // whose Type was the one letter "C" among "Cr" and "Dr" was read as a withdrawal by the page's rule, not held)
+  const withAmt = rows.filter(r => r.amts.length).length, nPlus = rows.filter(r => r.plusSign).length;
   const plus = nPlus >= 3 || (nPlus > 0 && nPlus * 3 >= withAmt);
   // its mirror: a statement that prints several withdrawals with a minus ("-500.00", "500.00-") prints its deposits plain
   const nMinus = rows.filter(r => r.minus).length, minusPage = !plus && (nMinus >= 3 || (nMinus > 0 && nMinus * 3 >= withAmt));
@@ -1021,6 +1066,8 @@ function parseByLines(pages){
   // (sides stated by the columns' headings: as a "+" page, a reading of its own; readsBetter)
   const nHd = rows.filter(r => r.hdDir).length; if (nHd) kept.hd = nHd;
   if (amb) kept.amb = rows.filter(r => r.unsure && r.sideAsk).length;
+  // (nothing on the page states a side or a sign: BankBase.askAll, a statement the earlier reader could not read; review 9)
+  if (noSign) kept.noSign = true;
   return {rows: kept, meta: M};
 }
 /* ---------- repairing a statement: read it again, match, correct (moved from src/js/21-repairing-a-statement.js, then src/js/22-bank-guards.js: callers load this file first, bankOv) ---------- */

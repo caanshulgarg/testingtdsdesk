@@ -112,6 +112,9 @@ async function readStatement(file, progress, force, opts){
     if (why){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); best = {p: q, score: BankBase.scoreParse(q), method: q.how}; diag.baseWhy = why; }
     // (review 8) the earlier reader's reading kept beside today's: an upload whose lines are here as that reader read them
     // (a statement uploaded before) is taken as it read them, every line found again (BankOverlap.take)
+    // (review 9) one the earlier reader could not read at all: today's reading is kept, but where nothing on its pages
+    // states a side or a sign, every line is asked (BankBase.askAll), never read as its mirror in silence
+    else if (!(q && q.rows.length)){ if (best) BankBase.askAll(best.p); }
     else if (q && q.rows.length && best){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); q.method = q.how; Object.defineProperty(best.p, "baseAlt", {value: q, configurable: true}); }
   }
   if (!best) throw {code: "bank_unreadable", diag};

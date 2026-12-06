@@ -22,6 +22,7 @@ design, 08-Nov-2026). Made-up statements and names only. Checked:
     compared as a number (004512 = 4512); a held line is not charged.
 (8) review 7: uploads of the same days read two ways (one as the reader before this branch read it), marks only on evidence.
 (9) review 8: a statement the earlier reader read, uploaded again; two uploads read two ways over a day whose balance came back.
+(10) review 9: an overlapping statement uploaded after one the earlier reader read; a real line beside its mirror, added unmarked.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_overlap.py   (BANK_SHOTS=<dir>: screenshots)"""
 import os, threading, functools, http.server, json
 # review 6: two made-up runs of uploads (the reviewer's brute force, seeds 147 and 372): an open repeat mark, a pairing with no evidence
@@ -550,14 +551,27 @@ with sync_playwright() as p:
         const books = all.filter(r => !bankAside(r)), n = t => books.filter(r => r.t === t).length;
         const tagged = books.filter(r => r.t);
         out[k] = {twiceUnmarked: [...new Set(tagged.filter(r => tagged.filter(q => q.t === r.t && !q.rep).length > 1).map(r => r.t))], once: {T14: n("T14"), T16: n("T16")},
-          marked: {T14: books.filter(r => r.t === "T14" && r.rep).length, T16: books.filter(r => r.t === "T16" && r.rep).length}, says};
+          marked: {T14: books.filter(r => r.t === "T14" && r.rep).length, T16: books.filter(r => r.t === "T16" && r.rep).length},
+          markedOnce: [...new Set(tagged.filter(r => r.rep && tagged.filter(q => q.t === r.t).length === 1).map(r => r.t))], says};
       }
-      return out; }""" % json.dumps(json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r8.json"))))
-    r8 = E(R8)
+      return out; }"""
+    r8 = E(R8 % json.dumps(json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r8.json")))))
     for k in ("reup7", "reup45", "reup6", "reup5"):
         ok(not r8[k]["twiceUnmarked"], "%s: a statement the earlier reader read, uploaded again after this branch: no line in the books twice unmarked (%s; said: %s)" % (k, r8[k]["twiceUnmarked"], r8[k]["says"][-1]))
     ok(r8["z230"]["once"]["T16"] == 1 and not r8["z230"]["marked"]["T16"], "seed 230: a real line of a day whose balance came back to the same figure, in the upload read this branch's way: added unmarked, as the base added it (T16 %s times, marked %s; said: %s)" % (r8["z230"]["once"]["T16"], r8["z230"]["marked"]["T16"], r8["z230"]["says"][-1]))
     ok(r8["z230r"]["once"]["T14"] == 1 and not r8["z230r"]["marked"]["T14"], "seed 230, the other order: the real line in the upload read the earlier way is added unmarked, never 'already here, read another way' (T14 %s times, marked %s; said: %s)" % (r8["z230r"]["once"]["T14"], r8["z230r"]["marked"]["T14"], r8["z230r"]["says"][-1]))
+    # review 9 (made-up: tests/fixtures/bank_overlap_r9.json, as review 8's): (a) a "+" statement read by the reader before
+    # this branch, then a statement over part of the same days uploaded after it (the whole month after a part of it, an
+    # earlier part, a later part): a line the earlier reader misread (its first line, a "+X" taken for the amount, a line it
+    # held) is never added a second time unmarked beside that reading; (b) a real line the base added cleanly, beside an
+    # earlier line of the same amount with the balance the other way round or on the other side (a day crossing zero), with
+    # nothing but a neighbouring line or another pair to show they are one: added unmarked, never marked Possible repeat
+    print("== review 9: an overlapping statement after one the earlier reader read; a real line beside its mirror")
+    r9 = E(R8 % json.dumps(json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r9.json")))))
+    for k, what in (("rb285sup", "the whole month after a part of it"), ("rb73earlier", "an earlier part"), ("rb58later", "a later part"), ("rb28earlier", "an earlier part, the line held")):
+        ok(not r9[k]["twiceUnmarked"], "%s (%s) after a statement the earlier reader read: no line in the books twice unmarked (%s; said: %s)" % (k, what, r9[k]["twiceUnmarked"], r9[k]["says"][-1]))
+    ok("T17" not in r9["ov38"]["markedOnce"] and not r9["ov38"]["twiceUnmarked"], "seed 38: a real line, an earlier line of its amount with the balance the other way round (the day crossed zero): added unmarked, as the base added it (marked: %s)" % r9["ov38"]["markedOnce"])
+    ok("T5" not in r9["ov1076"]["markedOnce"], "seed 1076: a real line the upload starts with, beside an earlier line of its amount and balance on the other side: added unmarked, as the base added it (marked: %s)" % r9["ov1076"]["markedOnce"])
     br.close()
 errors = [e for e in errors if "ResizeObserver" not in e]
 ok(not errors, "no page errors (%s)" % errors[:3])

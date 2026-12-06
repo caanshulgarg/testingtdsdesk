@@ -15,6 +15,10 @@
 //      two 0.00 lines under an unsigned overdraft, held lines made up beside a reading the base read exactly (E12), a footer read as a line (E13). Every case also holds this build's earlier reader (BankBase) to the base
 //      itself: the same lines as the base reads (it took today's money rules, '+X' read as money, and was not the base),
 //      and no line this build adds that the base's reading lacks, unheld, beyond the base's own
+//   F1, F2 (review 9): an Amount and a Type column, a deposit's Type printed as the one letter 'C' among 'Cr' and 'Dr': read as
+//      the base reads it, a deposit (a Cr on other lines made the page a "+" page, the plain line a withdrawal, not held)
+//   G1, G2 (review 9): no headings, an overdraft printed without its sign, a statement the base could not read: every line
+//      asked, never read as its mirror in silence
 // The base: BASE_HTML=<a built site-test/index.html of the base>, else assembled from git (BASE_REV, default 94e7e49ca).
 const fs = require("fs"), vm = require("vm"), path = require("path"), cp = require("child_process");
 const ROOT = path.join(__dirname, "..");
@@ -83,6 +87,10 @@ const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fai
     const silent = b.map((x, i) => x === "held" && /wrong|missing|refused/.test(w[i]) ? i + ": " + x + " -> " + w[i] : null).filter(Boolean);
     ok(!lost.length, c.id + " " + c.name + ": every line the base read right is read right, none left out or held (" + (lost.join("; ") || b.filter(x => x === "right").length + " of " + b.length + " right") + ")");
     ok(!silent.length, c.id + " every line the base held is held or read right, never read wrong in silence (" + (silent.join("; ") || "none") + ")");
+    // (review 9) a statement the base could not read at all, nothing on its pages stating a side or a sign: this build's
+    // reading is kept with every line asked (Paid out or received), never a line read wrong in silence
+    if (c.refused){ const res = await readNew(c.pages), asked = res.rows ? res.rows.filter(r => (+r.debit || 0) + (+r.credit || 0) > 0 && !(r.sideAsk && r.balOk === false)).length : -1;
+      ok(b.every(x => x === "refused") && !w.includes("wrong") && asked <= 0, c.id + " the base could not read it, nothing states a side: no line read wrong in silence, every line asked (base " + b[0] + "; this build " + w.join(",") + "; not asked " + asked + ")"); }
     if (c.allRight) ok(w.every(x => x === "right"), c.id + " read whole by this build: every line right, none held (" + w.join(",") + ")");
     // (review 8) lines this build reads that are no line of the statement, not held: never more than the base's own
     // (and, where the base read every line right, none made up even held; and no amount read past the paisa)
