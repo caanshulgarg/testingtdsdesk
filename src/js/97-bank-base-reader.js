@@ -638,9 +638,9 @@ const BankBase = (() => {
     const endOk = pm.closing != null && !!B.length && Math.abs(num(B[B.length - 1].balance) - num(pm.closing)) <= 0.011;
     for (const r of left) if (!((r.date > lo || startOk) && (r.date < hi || endOk) && (r.date <= lo || r.date >= hi || chained))) return "left out " + r.date + " " + amt(r);
     // (review 8) a line today's reading has that the earlier one lacks, where every line of the earlier one follows its
-    // balance, or one printed with 0.00 whose amount was worked out: the earlier reading stands (two 0.00 lines under a
-    // balance printed without its sign made a line of twice the balance)
-    const extra = P.find(x => amt(x) && !used.has(x) && (Qsure || x.zeroAmt || x.repaired));
+    // balance as read, or one printed with 0.00, or one today's reading holds where every earlier line follows its balance:
+    // the earlier reading stands (two 0.00 lines under a balance printed without its sign made a line of twice the balance)
+    const extra = P.find(x => amt(x) && !used.has(x) && (Qsure || x.zeroAmt || (Qok && held(x))));
     if (extra) return "extra " + extra.date + " " + amt(extra);
     return "";
   }
