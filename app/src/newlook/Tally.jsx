@@ -82,7 +82,7 @@ export function statusLine(own, rows, free) {
   if (own.state === "checking") return { w: "New", text: "Looking for FinCom Bridge on this computer…" };
   if (own.state === "away") return { w: "Problem", text: "Your FinCom Bridge is not connected now. Step 1 below says what to do." + tail };
   return placeOf() === "laptop" ? { w: "New", text: "Not connected on this computer. Connect Tally on the computer where TallyPrime runs: the 6 steps below, there." }
-    : { w: "New", text: "Not connected yet. Follow the 6 steps below; each ticks by itself." };
+    : { w: "New", text: "Follow the 6 steps below; each ticks by itself." };
 }
 
 function Ports({ rows }) {

@@ -19,6 +19,8 @@ const GO = [
   [/Tally ledger for this bank account first/i, ...bankSet],
   [/\(From Tally\)|books first \(|Books › Tally\)|Read the Tally bank book again first/i, ...fromTally],
   [/^Connect FinCom Bridge first|^Tally is not connected|^Open a company in Tally first/i, ...tallyPage],
+  // next-fix-local-allow (review of round 0, H3): the browser not let in to 127.0.0.1 (src/js/24 Bridge.BLOCKED): its steps
+  [/may not reach FinCom Bridge yet/i, "Show me how", () => { S.allowHow = 1; S.tallyFocus = ""; S.tallyGuide = {}; navHome("tally"); }],
   [/^Open (a|the) client first|open that client first/i, "Open Clients", () => navHome("clients")],
   [/^Add a client first/i, "Add client", () => doAct("addCo")],
 ];

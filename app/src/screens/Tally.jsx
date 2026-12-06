@@ -19,11 +19,12 @@ import CompaniesInTally, { companyRows, LinkedClients } from "../parts/TallyComp
 import ConnectThisComputer, { CodeBox } from "../parts/TallyFirstLink.jsx";
 import { OC, doConnect, doFind, doRefresh, useRefusedCheck, useHereProbe, useLocalRead, Line, Found } from "../parts/TallyOneClick.jsx";
 import { coKey } from "../lib/tallyState.js";
-import { beatFresh, lnaDenied, LNA_SAY } from "../lib/tallyConnect.js";
+import { beatFresh, lnaDenied } from "../lib/tallyConnect.js";
 // 30-Oct-2026 (the owner): what FinCom received from Tally today, per company, and the books being brought from Tally
 import { TodayStatus } from "../parts/TallyFetch.jsx";
 // 02-Nov-2026 (next-tally-simple): the owner's approved design, the simple page above For support
 import SimpleTally, { SupportTools } from "../parts/TallySimple.jsx";
+import { AllowSteps } from "../parts/LocalAllow.jsx";   // next-fix-local-allow: the browser's leave, its numbered steps
 import { ownBridge, ownOpen, NO_TALLY } from "../lib/tallySimple.js";
 import { connectNow, stepLine } from "../lib/connectSteps.js";
 import { useState, useEffect, Children } from "react";
@@ -741,10 +742,14 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
   const n0 = me ? needOf(me, latest, owner, allStopped) : null;
   const reading = tc.localOn && !local && (!Bridge.st || Bridge.st.state !== "down") && Date.now() - (OC.localAt || 0) < 30000 && !(Bridge.st && Bridge.st.error);
   if (!local && !me && reading) { word = "Checking…"; lv = "warn"; kind = "checking"; need = ""; }
-  else if (!local && !me && tc.localOn && lnaDenied()) { word = "Blocked by Chrome"; lv = "bad"; kind = "lna"; need = LNA_SAY; }
+  // (review of round 4, 8: the browser's leave is said once on this page, with Show me how, by This computer below
+  // (BridgeSettings' LeaveLine): here the word alone, no second wording and no Connect)
+  // (review of round 5, causes 1: from Bridge.leaveOff alone, whatever FinCom's cloud lists for a remembered or linked
+  // bridge: never "Offline", "Turn it on" or "Connected" above the leave)
+  else if (!local && (Bridge.leaveOff() || (!me && tc.localOn && lnaDenied()))) { word = "Blocked by Chrome"; lv = "bad"; kind = "lna"; need = Bridge.leaveOff() ? "" : Bridge.BLOCKED; }
   // (a computer with no bridge of this person's own, the firm's bridges heard elsewhere: grey, never another's state)
   else if (!local && !me) { const far = !tc.localOn && week.length > 0; word = far ? NO_TALLY : "Not connected"; lv = far ? "no" : "bad"; kind = "none";
-    need = tc.localOn ? "This browser is not connected to FinCom Bridge on this computer: " + ((Bridge.st && Bridge.st.error) || "it did not answer") + "." : week.length ? "FinCom is not open on a Tally computer here." : "FinCom Bridge is not connected on this computer yet: the steps below take a minute.";
+    need = Bridge.say(null, tc.localOn ? "This browser is not connected to FinCom Bridge on this computer: " + ((Bridge.st && Bridge.st.error) || "it did not answer") + "." : week.length ? "FinCom is not open on a Tally computer here." : "FinCom Bridge is not connected on this computer yet: the steps below take a minute.");
     act = tc.localOn || !week.length ? connectBtn() : null; }
   else if (local && OC.refused && !connectedNow) { word = "Not accepted"; lv = "bad"; kind = "refused";
     need = "FinCom Bridge here has a key FinCom does not accept any more (it was connected to a firm that is gone, or its key was removed), so Tally is not reaching FinCom. Connect this computer gets a new key for " + firm + " at once."; act = connectBtn(); }
@@ -773,7 +778,7 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
         {scope !== "all" && <span className={"tag " + lv} data-tsc-word="" data-connected-line="">{word}</span>}</div>
       <span className="tsc-right">
         {/* this browser not connected to a FinCom Bridge: the one click, quiet (the owner: "a simple click to connect") */}
-        {!local && kind !== "none" && OC.here === "mine" && <button className="linkbtn" data-oc-connect="" data-oc-here={OC.here} disabled={!!b} onClick={() => doConnect(false)}>{b === "c" ? "Connecting…" : "Connect this computer"}</button>}
+        {!local && kind !== "none" && kind !== "lna" && OC.here === "mine" && <button className="linkbtn" data-oc-connect="" data-oc-here={OC.here} disabled={!!b} onClick={() => doConnect(false)}>{b === "c" ? "Connecting…" : "Connect this computer"}</button>}
         {/* next-fix-tally-links (the owner: "the steps was hidden after connecting"): connected, the steps stay folded
             behind this small link (Connect another computer: step 1 asked again; Hide the steps folds them back) */}
         {setupOk && <button className="linkbtn" data-tsc-setup="" aria-expanded={gOpen} onClick={() => { if (gOpen) { S.tallyGuide = {}; render(); } else openConnectTally(1, ""); }}>Set up again / another computer</button>}
@@ -785,13 +790,16 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
       {/* the owner's port step (26-Oct-2026), here once a computer is connected: only while his Tally is not answering on a
           port of its own (not found, or the same port as another Windows user's) */}
       {TCloud.on() && setupOk && <TodayStatus />}
-      {s && s.update && !s.stopped && kind !== "version" && <p className="tsc-line note" data-tsc-update="">{"A newer FinCom Bridge is ready for this computer. "}<UpdateBtn m={m} /></p>}
+      {s && s.update && !s.stopped && kind !== "version" && kind !== "lna" && <p className="tsc-line note" data-tsc-update="">{"A newer FinCom Bridge is ready for this computer. "}<UpdateBtn m={m} /></p>}
     </>}
     {/* the clicks' answers, in plain words (each once; a line goes when the next click answers) */}
+    {/* (fix round 2 of the check round, causes 2: while the browser's leave is the cause, no earlier press's answer beside it) */}
+    {kind !== "lna" && <>
     <Line r={c} hook="connect" />
     {c && c.st === "code" && (codeBelow ? <p className="note" data-oc-code-below="">Or type the 6 digits in Connect this computer below.</p> : <div className="oc-code"><CodeBox /></div>)}
     {c && (c.st === "none" || c.st === "old") && <div className="oc-dl"><DownloadBtn m={m} primary /></div>}
     {(kind === "tally" || (f && f.st !== "found")) && <Found f={f} />}
+    </>}
   </section>;
 }
 // the page's list: the companies OPEN in Tally right now (live: the beats every 30 s, this browser's bridge, and Refresh),
@@ -1061,6 +1069,15 @@ function DownHelp({ c }) {
   </ol><div className="row" style={{ marginTop: 8 }}><Act act="bridgeTest" className="btn small primary">Retry</Act></div></div>;
 }
 
+// next-fix-local-allow (review of round 3, 1): a browser holding the bridge's key that may not reach it: the one cause, with
+// Show me how (the same numbered steps as the Tally page), never the checklist to start the bridge or the 6-digit code
+function LeaveLine() {
+  const [open, setOpen] = useState(false);
+  return <div className="bk-warn" data-bridge-leave="">{Bridge.say(null, "") + " "}
+    <button type="button" className="linkbtn" data-bridge-allow-how="" aria-expanded={open ? "true" : "false"} onClick={() => setOpen(!open)}>{open ? "Hide" : "Show me how"}</button>
+    {open && <AllowSteps />}</div>;
+}
+
 function SetupSteps() {
   const st = Bridge.st, connected = Bridge.on() && Bridge.up();
   const Step = ({ n, done, title, children }) => <li className={done ? "done" : ""}><b>{(done ? "✔ " : "") + title}</b>{children && <div>{children}</div>}</li>;
@@ -1127,6 +1144,9 @@ function BridgeLog() {
 export function BridgeSettings({ inDetails = false }) {
   const c = Bridge.cfg(), st = Bridge.st;
   if (Bridge.blocked()) return <div className="pane"><h2>FinCom Bridge on this computer</h2><p className="note" style={{ margin: 0 }}>Pages opened on claude.ai cannot reach programs on your computer. To connect to Tally, use the downloaded app (<b>Download standalone app</b>) on the computer where TallyPrime runs.</p></div>;
+  // (review of round 4, 3 and 7: a bridge found here before, kept, or none known, the browser refused: the same one decision,
+  // Bridge.leaveOff; the leave with Show me how in place of Connect and the 6-digit code, which cannot work yet)
+  const leave = st.state !== "ok" && (Bridge.leaveOff() || (!!c.key && (st.code === "bridge_blocked" || st.error === Bridge.BLOCKED)));
   const MODE = { auto: "The bridge finds the TallyPrime running in your Windows session" + (st.user ? " (" + st.user + ")" : "") + " and ignores other users’ Tally.", config: "The bridge uses the Tally ports listed in its settings file.", fallback: "Windows did not tell the bridge which Tally is yours: choose it below." };
   return <>
     <div className="pane" data-connect-section=""><h3 style={{ marginTop: 0 }}>FinCom Bridge on this computer</h3><p className="note" style={{ margin: "0 0 12px" }}>This browser and FinCom Bridge on the same computer: the company open in Tally is followed, ledgers load straight from Tally, and entries are posted without files. Other computers post through FinCom’s cloud.</p>
@@ -1134,9 +1154,9 @@ export function BridgeSettings({ inDetails = false }) {
         {/* audit 22-Nov-2026 (tally-pages 9): the key is a secret: shown masked, never typed over (Connect and Disconnect change it) */}
         <label className="f"><span>Bridge key (filled in by Connect)</span><input type="text" readOnly data-bridge="key" data-fk="bridgekey" aria-label="Bridge key" value={c.key ? "•••• " + String(c.key).slice(-4) : ""} autoComplete="off" placeholder="press Connect below" /></label></div>
       <label className="chk" style={{ marginTop: 8 }}><input type="checkbox" checked={!!c.follow} onChange={(ev) => bridgeSet("follow", ev.target.checked)} /> Follow the company open in Tally (switch FinCom to it automatically)</label>
-      <div className="row" style={{ marginTop: 10 }}><Act act={c.key ? "bridgeTest" : "bridgeConnect"} className="btn small primary">{c.key ? "Check connection" : "Connect"}</Act>{c.key && <Act act="bridgeOff">Disconnect</Act>}</div>
+      {!(leave && !c.key) && <div className="row" style={{ marginTop: 10 }}><Act act={c.key ? "bridgeTest" : "bridgeConnect"} className="btn small primary">{c.key ? "Check connection" : "Connect"}</Act>{c.key && <Act act="bridgeOff">Disconnect</Act>}</div>}
       <div style={{ margin: "12px 0 0" }}><TallyStates co={S.coId ? CO() : null} /></div>
-      {!(Bridge.on() && Bridge.up()) && <SetupSteps />}
+      {!(Bridge.on() && Bridge.up()) && (!leave ? <SetupSteps /> : !c.key && <LeaveLine />)}
       {c.key && <div style={{ marginTop: 12 }}>{st.state === "ok" ? <>
         <p className="note" style={{ margin: "0 0 6px" }}>{"FinCom Bridge " + (st.version || "") + " connected" + (st.allowImport === false ? " (posting switched off in the bridge)" : "") + ". Checked " + fmtTime(st.at) + "."}</p>
         <p className="note" style={{ margin: "0 0 6px" }}>{MODE[st.mode] || ""}</p>
@@ -1150,7 +1170,7 @@ export function BridgeSettings({ inDetails = false }) {
           <Diagnosis />
           <BridgeLog />
         </div>}
-      </> : <><p className="bk-warn">{st.error || "Not checked yet."}</p>{st.state === "down" && <DownHelp c={c} />}</>}</div>}
+      </> : leave ? <LeaveLine /> : <><p className="bk-warn">{st.error || "Not checked yet."}</p>{st.state === "down" && <DownHelp c={c} />}</>}</div>}
     </div>
     <TallyHistory />
   </>;

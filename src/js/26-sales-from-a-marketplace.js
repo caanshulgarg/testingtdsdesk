@@ -843,9 +843,10 @@ function canonicalizeBills(list){
 async function ensureTallyCompany(co){
   // build 199: Tally on another computer, the client's books in the cloud: posted through the queue there
   if (!bridgeLive(co) && typeof TCloud === "object" && TCloud.on()){ await TCloud.status(co.id); if (tallyVia(co) === "cloud") return tallyCoName(co); }
-  if (!Bridge.on()){ toast("Connect FinCom Bridge first." + (typeof TCloud === "object" && TCloud.on() ? " The Tally company of " + co.name + " is not open on any computer." : "")); return null; }
+  // (next-fix-local-allow: the browser's leave, never "not connected" (Bridge.say); review of round 2, L8: the cloud's fact kept)
+  if (!Bridge.on() || Bridge.leaveOff()){ toast(Bridge.say(null, "Connect FinCom Bridge first.") + (typeof TCloud === "object" && TCloud.on() ? " The Tally company of " + co.name + " is not open on any computer." : "")); return null; }
   if (!Bridge.up() || !Bridge.st.tallyUp) await Bridge.refresh();
-  if (!Bridge.up() || !Bridge.st.tallyUp){ toast("Tally is not connected."); return null; }
+  if (!Bridge.up() || !Bridge.st.tallyUp){ toast(Bridge.say(null, "Tally is not connected.")); return null; }
   let o = Bridge.openFor(co);
   if (o) return o.name;
   const open = Bridge.st.open;

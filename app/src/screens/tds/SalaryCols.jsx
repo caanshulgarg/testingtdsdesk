@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { keep, saidCols, SALARY_FIELDS } from "../../lib/aiColumns.js";
 import ColsPick, { salaryNeed } from "../../parts/ColsPick.jsx";
-/* global S, CO, Store, TDS24Q, saveBooks, toast, render, whoAmI */
+/* global S, CO, Store, TDS24Q, saveBooks, toast, render, whoAmI, BookSync */
 
 export default function SalaryCols() {
   const [open, setOpen] = useState(false);
@@ -19,7 +19,7 @@ export default function SalaryCols() {
     if (!f) { b.salaryCols = Object.assign({}, c, { map: m, how: "person" }); await saveBooks(); toast("Kept for this layout. Bring in the salary sheet again to read it with these columns."); render(); return; }
     const r = await TDS24Q.fromFile(f);
     if (r.error) { toast(r.error); return; }
-    b.salary = r.rows; b.salaryCols = r.cols || null; await saveBooks();
+    const was = b.salary; b.salary = r.rows; b.salaryCols = r.cols || null; BookSync.dropMonths(b, was); await saveBooks();
     toast(r.rows.length + " salary rows read again with these columns."); render();
   };
   return <div className="note tds-salcols" data-salary-cols={c.how}>{c.how === "person" ? "Columns read as you set them: " : "Columns read as: "}<b>{saidCols(c, SALARY_FIELDS)}</b>.{" "}

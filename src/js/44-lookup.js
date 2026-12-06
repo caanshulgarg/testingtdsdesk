@@ -181,6 +181,7 @@ const LK = {
       if (S.booksTab === "lookup") render();
       return;
     }
+    if (force && !this.live() && Bridge.leaveSay()) return;   // (next-fix-local-allow, review of round 1, F4)
     if (!force || !this.live() || !this.light()) return;
     this._namesBusy = true;
     try {
@@ -416,7 +417,7 @@ const LK = {
   },
   async keepOn(on){
     try { const f = this.fr(); f.keep = await Bridge.call("/keep?company=" + encodeURIComponent(this.tname()) + Bridge.pinQ(), {on: !!on}, 30000); toast(on ? "The bridge will keep this company in step whenever it is open in Tally." : "Keeping in step switched off."); f.at = 0; setTimeout(() => this.autoFresh(true), 3000); render(); }
-    catch (e){ toast(/Unknown address|No such/i.test(String(e && e.message)) ? "This needs FinCom Bridge 2.1. Install FinCom Bridge from the Tally page." : "The bridge could not do it: " + ((e && e.message) || e)); }
+    catch (e){ toast(Bridge.say(e, /Unknown address|No such/i.test(String(e && e.message)) ? "This needs FinCom Bridge 2.1. Install FinCom Bridge from the Tally page." : "The bridge could not do it: " + ((e && e.message) || e))); }
   },
   // the bridge's update from Tally: when it runs each day, or now (the bridge reads only changes, then stops)
   async keepSet(o, say){
@@ -424,7 +425,7 @@ const LK = {
       const j = await Bridge.call("/keep?company=" + encodeURIComponent(BridgeSeed.company()) + Bridge.pinQ(), o, 30000);
       (S.setupKeep = S.setupKeep || {})[S.coId] = {at: Date.now(), st: j}; toast(say);
       if (o.now){ [60, 180, 420].forEach(s => setTimeout(() => { try { this.autoFresh(true, true); (S.setupKeep || {})[S.coId] = null; render(); } catch (e){} }, s * 1000)); }
-    } catch (e){ toast(/Unknown address|No such/i.test(String(e && e.message)) ? "This needs FinCom Bridge 2.1. Install FinCom Bridge from the Tally page." : "The bridge could not do it: " + ((e && e.message) || e)); }
+    } catch (e){ toast(Bridge.say(e, /Unknown address|No such/i.test(String(e && e.message)) ? "This needs FinCom Bridge 2.1. Install FinCom Bridge from the Tally page." : "The bridge could not do it: " + ((e && e.message) || e))); }
     render();
   },
   async keepCheck(){
@@ -439,7 +440,7 @@ const LK = {
   // the days since the copy: one small day book read, merged in; balances follow from the entries
   async bringToday(){
     const f = this.fr(), b = S.books, meta = b.meta || {}, today = Audit.today();
-    if (!this.live()){ toast("Connect FinCom Bridge first."); return; }
+    if (!this.live()){ toast(Bridge.say(null, "Connect FinCom Bridge first.")); return; }
     if (!(b.vouchers || []).length || !meta.to){ toast("Bring in the books first (last night\u2019s copy, or From Tally)."); return; }
     const from = Audit.ymd(Audit.iso(meta.to) && FC.d8(addDays(Audit.iso(meta.to), 1))), to = today;
     const start = String(meta.to) >= today ? today : from;

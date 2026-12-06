@@ -66,6 +66,8 @@ export function tallyIconState(co, real) {
   const o = (icon, word, line) => ({ icon, word, line, cause: "", company: "", p: null, step: c });
   // (this login's own steps 1-3 first, on its own Tally computer only; step 4 after its own Tally's sign)
   if (c && c.n < 4) return o(c.n < 2 ? "none" : "waiting", c.n < 2 ? "Not connected" : "Waiting for Tally", stepSay(c));
+  // (fix round 2 of the check round, causes 5: no step known and the browser may not reach its bridge: that one cause)
+  if (!c && s.icon !== "linked" && typeof Bridge === "object" && Bridge.leaveOff && Bridge.leaveOff()) return o("none", "Not connected", Bridge.BLOCKED);
   if (c && s.icon !== "linked") return o("waiting", "Waiting for Tally", stepSay(c));
   if (h.level === "bad") return o("needs", "Needs you", "Tally is not answering.");
   return o(s.icon, s.word, s.line);

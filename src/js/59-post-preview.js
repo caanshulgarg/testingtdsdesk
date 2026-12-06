@@ -415,11 +415,11 @@ const PostCheck = {
         const j = await Bridge.call(this.vouchersUrl(co, tname, e), null, 120000);
         const vs = [].concat((j && j.vouchers) || []).filter(v => !/^yes$/i.test(v.cancelled || ""));
         return {ok: true, found: this.match(e, vs), readAt: new Date().toISOString(), via: "bridge"};
-      } catch (err){ return {ok: false, why: "FinCom Bridge did not answer (" + plainMsg((err && err.message) || String(err)) + ")"}; }
+      } catch (err){ return {ok: false, why: Bridge.say(err, "FinCom Bridge did not answer (" + plainMsg((err && err.message) || String(err)) + ")")}; }
     }
-    if (typeof TCloud !== "object" || !TCloud.on()) return {ok: false, why: Bridge.on() ? "FinCom Bridge here does not have " + tname + " open" : "FinCom Bridge is not running on this computer"};
+    if (typeof TCloud !== "object" || !TCloud.on()) return {ok: false, why: Bridge.say(null, Bridge.on() ? "FinCom Bridge here does not have " + tname + " open" : "FinCom Bridge is not running on this computer")};
     const r = await this.remoteRead(co, force);
-    if (!r.ok) return r;
+    if (!r.ok) return Object.assign({}, r, {why: Bridge.say(null, r.why)});   // (the browser's leave first: its own bridge may keep it)
     try {
       const j = await CloudTally.call(co, this.vouchersUrl(co, tname, e));
       const vs = [].concat((j && j.vouchers) || []).filter(v => !/^yes$/i.test(v.cancelled || ""));

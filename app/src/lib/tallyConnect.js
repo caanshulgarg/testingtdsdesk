@@ -37,7 +37,8 @@ export function within(p, ms, why) {
   ms *= (typeof window !== "undefined" && window.__ocMsScale) || 1;    // the tests: a shorter limit
   return Promise.race([Promise.resolve(p).finally(() => clearTimeout(t)), new Promise((_, no) => { t = setTimeout(() => no({ code: "timeout", message: why }), ms); })]);
 }
-const msg = (e) => String((e && e.message) || e || "no answer");
+// (next-fix-local-allow, review of round 2: a failure to reach the bridge worded in one place, Bridge.say)
+const msg = (e) => typeof Bridge === "object" && Bridge.say ? Bridge.say(e, String((e && e.message) || e || "no answer")) : String((e && e.message) || e || "no answer");
 // (next-fix-no-names: never the computer's name or the Windows login in what a page says; the bridge here is this computer)
 const pcName = () => "this computer";
 const firmName = () => (typeof S === "object" && S.firm && S.firm.firmName) || "your firm";
@@ -243,7 +244,8 @@ export async function connectNow(opts) {
   opts = opts || {};
   if (typeof Bridge !== "object" || Bridge.blocked()) return { st: "blocked", say: "Pages opened inside claude.ai cannot reach programs on this computer. Open FinCom in Chrome or Edge on the Tally computer." };
   if (typeof TCloud !== "object" || !TCloud.on()) return { st: "signin", say: "Sign in to the firm account first." };
-  if ((await within(checkLna(), 3000, "").catch(() => "")) === "denied") return { st: "lna", say: LNA_SAY };
+  // (review of round 5, causes low 2: the browser's leave in the one wording of every other surface, Bridge.BLOCKED)
+  if (Bridge.leaveOff() || (await within(checkLna(), 3000, "").catch(() => "")) === "denied") return { st: "lna", say: Bridge.BLOCKED };
   // 1. this browser's key for the bridge here, proven now
   let proven = false;
   if (Bridge.on()) {
@@ -257,7 +259,7 @@ export async function connectNow(opts) {
     // finding 2: this login's own bridge is known (installed here) and only another login's answers: start it, not install
     if (h.known) return { st: "stopped", say: START_SAY };
     if (h.other) return { st: "other", say: "The FinCom Bridge here belongs to another Windows user. Install FinCom Bridge while signed in to Windows as you (“Just for me”)." };
-    return { st: "none", say: "FinCom Bridge is not running on this computer. Download it below and open it; if it is installed, start it from the Start menu (FinCom Bridge)." };
+    return { st: "none", say: Bridge.say(null, "FinCom Bridge is not running on this computer. Download it below and open it; if it is installed, start it from the Start menu (FinCom Bridge).") };
   }
   // 2. the bridge's own status (no Tally request), its cloud link and the cloud's view of it
   try { await within(Bridge.refresh(false), STEP_MS, "FinCom Bridge did not answer in time."); } catch (e) { return { st: "error", say: msg(e) }; }

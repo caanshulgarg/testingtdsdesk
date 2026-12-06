@@ -24,7 +24,7 @@ import { payrollOne } from "../../../../server/_shared/dailyjournals.js";
 import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
 import "./payroll.css";
-/* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome */
+/* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, BookSync */
 
 const rs = PS.inr;
 const say = (m) => { try { toast(m); } catch (e) { /* no toast here */ } };
@@ -397,7 +397,7 @@ export default function PayrollPage() {
       if (cloudOn()) madeOf(co.id, month).then((x) => setSureMade(x && x.state !== "rejected" ? x : null), () => setSureMade(null));
       return;
     }
-    const b = books(), before = b.salary; b.salary = PS.mergeSalary(b.salary, rows);
+    const b = books(), before = b.salary; b.salary = PS.mergeSalary(b.salary, rows); BookSync.dropMonths(b, before);
     let r = null; try { r = await saveBooks(null, b); } catch (e) { /* kept here */ }
     if (r && r.ok === false) { b.salary = before; return; }   // (saveBooks said why)
     setKept(true); setSure(false); setSaved(Date.now()); if (st && st.how === "manual") putDraft(month, null); say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " kept for " + PS.monLabel(month) + ".");
