@@ -1344,9 +1344,11 @@ function booksChange(t){
 function bankChange(t){
   const b = B(); if (!b) return false;
   if (t.id === "bankIn"){
-    const files = Array.from(t.files || []); t.value = "";
+    const all = Array.from(t.files || []), files = all.filter(isBankFile); t.value = "";
     const bnk = B();
     if (bnk && bnk.fixWant && files.length && curStmt()){ const how = bnk.fixWant; bnk.fixWant = null; S.files["st:" + curStmt().id] = files[0]; fixBreaks(how === "free" ? null : how); return true; }
+    // (the files left out, never read: each gets a card that says so, src/js/96-bank-upload-say.js)
+    uploadStatements.left = all.filter(f => !isBankFile(f));
     const was = S.step; Promise.resolve(uploadStatements(files, null, {byHand: true})).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return true; }
   if (t.id === "ledIn"){ const f = t.files && t.files[0]; t.value = ""; if (f) importLedgerList(f); return true; }
   if (t.id === "bookIn"){ const f = t.files && t.files[0]; t.value = ""; if (f) importTallyBook(f); return true; }

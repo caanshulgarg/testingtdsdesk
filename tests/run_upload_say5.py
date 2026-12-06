@@ -11,9 +11,8 @@ Other Traders, owns Axis Bank ..7777.
     ledgers and not-statements were asked about).
     It runs on any build (the base too): TDSDESK_SITE=<base dist-test> python3 run_upload_say5.py 1
  2. (taken out, 06-Dec-2026: the remembered alias "It is <account>", run_upload_say8.py)
- 3. files dropped while another file is being read each get their own answer (waits its turn, read in turn); a different file with
-    the same name as the one being read is read too; the same file pressed again is not read twice; the waiting files
-    are not counted in the running upload's summary;
+ 3. a file dropped while another is being read is refused with the words of before the answers ("Wait: ... Then upload
+    <file> again."), never queued (06-Dec-2026);
  4. a fold line keeps the one next step (iPhone photos: save as JPG), cards with a different next step are never folded
     together, a few answers are not folded at all; many "read but not added" answers fold into one line that says why
     once; a fold line never says "Nothing was added" twice;
@@ -87,31 +86,14 @@ def busy_with(pg, name):
 
 @part
 def p3_busy(br):
-    print("3. files dropped while another file is being read")
-    for look in ["on", "off"]:
-        ctx, pg = setup(br, look=look); pg.evaluate(SLOW)
-        drop(pg, [F["icici-4321-oct.pdf"]]); busy_with(pg, "icici-4321-oct.pdf")
-        drop(pg, [F["notes.docx"], F["office-letter.pdf"], F["sale-deed.pdf"]]); pg.wait_for_timeout(400)
-        waiting = pg.evaluate(CARDS); kinds0 = pg.evaluate("() => Object.keys(B().upKinds || {})")
-        ok(sorted(c["file"] for c in waiting if c["kind"] == "wait") == ["notes.docx", "office-letter.pdf", "sale-deed.pdf"],
-           "[%s] each dropped file gets its own card at once (%s)" % (look, [c["kind"] + ":" + c["file"] for c in waiting]))
-        ok(not any("notes" in k or "letter" in k or "deed" in k for k in kinds0), "[%s] the waiting files are not in the running upload's summary (%s)" % (look, kinds0))
-        ok(all("waits its turn" in c["text"] and "after" in c["text"] for c in waiting if c["kind"] == "wait"), "[%s] the waiting card says it waits its turn (sixth review; before: read next) (%s)" % (look, [c["text"][:120] for c in waiting if c["kind"] == "wait"]))
-        settle(pg, 90)
-        cs = pg.evaluate(CARDS); by = dict((c["file"], c["kind"]) for c in cs)
-        ok(by.get("icici-4321-oct.pdf") == "ok" and by.get("notes.docx") == "type" and by.get("office-letter.pdf") == "not" and by.get("sale-deed.pdf") == "not" and len(cs) == 4,
-           "[%s] then each is read in turn and answered (%s)" % (look, [c["kind"] + ":" + c["file"] for c in cs]))
-        s = pg.evaluate("() => (document.querySelector('[data-upsay-sum]') || {}).innerText || ''")
-        ok("1 added" in s and "2 not a bank statement" in s and "1 not read" in s, "[%s] one summary for the files (%r)" % (look, s))
-        ctx.close()
-    ctx, pg = setup(br); pg.evaluate(SLOW)
-    p1 = same("icici-4321-oct.pdf", "b1"); drop(pg, [p1]); busy_with(pg, "Statement.pdf")
-    drop(pg, [same("sale-deed.pdf", "b2")]); pg.wait_for_timeout(300)
-    drop(pg, [p1]); pg.wait_for_timeout(300)
-    settle(pg, 90); cs = pg.evaluate(CARDS)
-    ok(sorted(c["kind"] for c in cs) == ["not", "ok"] and len(set(c["fid"] for c in cs)) == 2,
-       "a different Statement.pdf dropped while a Statement.pdf is read is read too; the same file pressed again is not read twice (%s)" % [c["kind"] + ":" + c["fid"] for c in cs])
-    ok(pg.evaluate(STATE)["stmts"].count("a1:Statement.pdf") == 1, "the statement is added once (%s)" % pg.evaluate(STATE)["stmts"])
+    print("3. a file dropped while another is being read: refused with the words of before the answers, never read")
+    ctx, pg = setup(br); pg.evaluate(SLOW); pg.evaluate("() => { window.__t = []; const t = window.toast; window.toast = function(m){ window.__t.push(String(m)); return t.apply(this, arguments); }; }")
+    drop(pg, [F["icici-4321-oct.pdf"]]); busy_with(pg, "icici-4321-oct.pdf")
+    drop(pg, [F["hdfc-1234-oct.pdf"]]); pg.wait_for_timeout(400)
+    t = pg.evaluate("window.__t")
+    settle(pg, 90); st = pg.evaluate(STATE)
+    ok(any(x.startswith("Wait: ") and "Then upload hdfc-1234-oct.pdf again." in x for x in t), "said: Wait ... Then upload hdfc-1234-oct.pdf again. (%s)" % t[-2:])
+    ok(st["stmts"] == ["a1:icici-sep.pdf", "a1:icici-4321-oct.pdf"] and len(st["accts"]) == 1, "only the file being read is added; the dropped one is not read later (%s)" % st)
     ctx.close()
 
 GROUPS = "() => [...document.querySelectorAll('[data-upsay-group]')].map(e => e.innerText.replace(/\\s+/g, ' ').trim())"
@@ -149,8 +131,8 @@ def p4_fold(br):
     ctx, pg = setup(br, w=1366, h=768)
     pg.evaluate("() => { window.charge = async () => { window.charge.why = 'low_balance'; return false; }; }")
     upload(pg, ms, limit=200); g = pg.evaluate(GROUPS)
-    ok(len(g) == 1 and g[0].startswith("9 files") and "credit" in g[0] and "Ask the administrator" in g[0] and g[0].count("Nothing was added") <= 1,
-       "9 statements read but not added for credit: one line that says why and what to do, once (%s)" % g)
+    ok(len(g) == 1 and g[0].startswith("8 files were not read") and "credit" in g[0] and "Ask the administrator" in g[0] and g[0].count("Nothing was added") <= 1,
+       "9 statements, the first read but not added for credit: the 8 after it are not read, one line that says why and what to do, once (%s)" % g)
     ctx.close()
     ctx, pg = setup(br)
     pg.evaluate("() => bankOv()"); pg.wait_for_function("() => typeof bankSayGroupLine === 'function'", timeout=30000)

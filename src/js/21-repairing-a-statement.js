@@ -175,11 +175,11 @@ async function readStatement(file, progress, force, opts){
   if (isSheet){
     let grids = [];
     try { grids = await gridsFromSheet(file); } catch (e){ note("Excel/CSV", null, e); }
-    // is it a statement at all (bankLook, src/js/96-bank-upload-say.js): a sheet that is not is never sent to the AI
+    // what the file looks like, for the words of its answer only (bankLook, src/js/96-bank-upload-say.js): never for what is read
     if (typeof bankLook === "function") bankLook(diag, [].concat(...grids.map(sheetAsPages)), true);
     try { consider("Excel/CSV with headings", await parseSheetStatement(file)); } catch (e){ note("Excel/CSV with headings", null, e); }
     // headings not known by name: FinCom's AI reads the columns, once for this client and layout (app/src/lib/aiColumns.js)
-    if (!best && grids.length && (force || !(diag.look && diag.look.not))) try { consider("Excel/CSV, columns read once by FinCom's AI", await registersLoad().then(() => AiCols.bank(grids))); } catch (e){ note("Excel/CSV, columns by AI", null, e); if (e && e.head) diag.head = e.head; }
+    if (!best && grids.length) try { consider("Excel/CSV, columns read once by FinCom's AI", await registersLoad().then(() => AiCols.bank(grids))); } catch (e){ note("Excel/CSV, columns by AI", null, e); if (e && e.head) diag.head = e.head; }
     grids.forEach((g, i) => { try { consider("Excel/CSV without headings (sheet " + (i + 1) + ")", parseByLines(sheetAsPages(g))); } catch (e){ note("Excel/CSV without headings", null, e); } });
     diag.sample = grids[0] ? grids[0].slice(0, 12).map(r => r.map(cellText).filter(Boolean).join(" | ")) : [];
   } else if (isPdf(file) || isImg){
@@ -205,8 +205,7 @@ async function readStatement(file, progress, force, opts){
         try { consider("OCR without headings", parseByLines(ocrPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("OCR without headings", null, e); }
       } catch (e){ note("OCR", null, e); }
     }
-    // a file uploaded by hand (opts.ask), or not a statement: Google OCR is not asked by itself ("Read it" asks it)
-    if (force === "google" || ((!best || best.score < 3) && googleAvailable() && !(opts && opts.ask) && !(!best && diag.look && diag.look.not))){
+    if (force === "google" || ((!best || best.score < 3) && googleAvailable())){
       try {
         const gPages = await parseScannedStatement(file, progress, "google");
         diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0);
@@ -215,12 +214,9 @@ async function readStatement(file, progress, force, opts){
       } catch (e){ note("Google OCR", null, e); }
     }
   } else throw {code: "bank_type", diag};
-  // no other reader gave a reading: Claude reads the pages, last, once a file, for a caller that asks it (opts.claudeLast;
-  // bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent. An upload by hand does not: nothing goes to Claude
-  // before the person presses Read it (the owner's rule; review of 04-Dec-2026)
-  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady() && !(diag.look && diag.look.not)){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
-  // dated lines with amounts read are never thrown away for what the file looks like (the lead's design, sixth review of
-  // 04-Dec-2026: real co-operative statements of 1-2 lines were refused as Tally ledgers): added, as before the branch
+  // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
+  // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
+  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }

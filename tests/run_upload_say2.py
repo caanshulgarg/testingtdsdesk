@@ -6,7 +6,7 @@ account (ICICI Bank ..4321) and its September statement; another client of the f
     "GSTR3B" or "salary ... net pay" (all read and added, as before the branch);
  2. a file called not a bank statement always has a way through: "It is a bank statement: read it" (a sheet: read as
     found; a PDF: one plain card with the best reader, nothing sent before the press);
- 3. a 35 MB text statement is read; a file over 100 MB is said too big;
+ 3. a 35 MB text statement is read;
  4. a savings statement whose heading says "Linked Loan Account : None" is not called a loan statement;
  5. a Tally ledger with a running balance, a party ledger (Vch Type) and a fixed deposit advice are added as before the
     branch, nothing asked; the card says "If this is not a bank statement (it looks like ...), remove it." with Remove this
@@ -18,7 +18,7 @@ account (ICICI Bank ..4321) and its September statement; another client of the f
  8. an upload that ends with a toast only still gets its card;
  9. two files no reader follows: one card each, at once and one after the other; the card is plain (one sentence,
     "Nothing was added", no greyed-out readers, one Dismiss) and announced;
-10. a scanned statement whose table the free reader cannot read: nothing sent to Google OCR or Claude before Read it;
+10. (taken out, 06-Dec-2026: which readers are asked, and when, is exactly as before the answers, run_upload_say8.py)
 11. ten uploads one after another: the earlier answers folded into one line, Dismiss all at the top;
 12. uploadStatements says per file what happened, for the assistant and the inbox (another client's account named).
 Screenshots (new look, 1500 x 940) to UPSAY_SHOTS when set.
@@ -147,20 +147,11 @@ def p2_way_through(br):
     ok(len(cs) == 1 and cs[0]["kind"] == "ok" and "2 lines read" in cs[0]["text"] and "remove it" in cs[0]["text"], "a sheet whose lines are read: added as FinCom found it, with the remove line (%s)" % [c["kind"] + " | " + c["text"][:160] for c in cs])
     ok(not paid(pg), "nothing sent to a paid reader (%s)" % paid(pg))
     ctx.close()
-    ctx, pg = setup(br, spy="ok")
+    ctx, pg = setup(br)
     w = upload(pg, ["sale-deed.pdf"]); cs = mine(w, "sale-deed.pdf")
     links = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-card=not] [data-upsay-act]')].map(b => b.innerText)")
     shot(pg, "6-not-a-statement-way-through")
     ok(cs and cs[0]["kind"] == "not" and any(x.startswith("It is a bank statement: read it") for x in links), "a text PDF called not a statement offers 'It is a bank statement: read it' (%s)" % links)
-    ok(not paid(pg), "nothing sent to a paid reader before a press (%s)" % paid(pg))
-    i = next((k for k, x in enumerate(links) if x.startswith("It is a bank statement")), 0)
-    press(pg, "sale-deed.pdf", i); idle(pg); w = pg.evaluate(WATCH); cs = mine(w, "sale-deed.pdf")
-    acts = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-file=\"sale-deed.pdf\"] button')].map(b => b.innerText)")
-    ok(len(cs) == 1 and cs[0]["kind"] == "unread" and any(re.match(r"Read it with Claude", x) for x in acts), "pressed: no free reader finds lines, one plain card offers 'Read it with Claude' (%s; %s)" % ([c["text"][:200] for c in cs], acts))
-    ok(pg.evaluate("window.__claude") == 0, "still nothing sent to Claude before that press")
-    j = next((k for k, x in enumerate(pg.evaluate("() => [...document.querySelectorAll('[data-upsay-file=\"sale-deed.pdf\"] [data-upsay-act]')].map(b => b.innerText)")) if x.startswith("Read it with Claude")), 0)
-    press(pg, "sale-deed.pdf", j); idle(pg); cs = mine(pg.evaluate(WATCH), "sale-deed.pdf")
-    ok(pg.evaluate("window.__claude") == 1 and cs and cs[0]["kind"] == "ok" and "3 lines read" in cs[0]["text"], "'Read it with Claude' reads it and adds it (%s)" % [c["text"][:120] for c in cs])
     ctx.close()
 
 @part
@@ -169,8 +160,6 @@ def p3_size(br):
     ctx, pg = setup(br)
     w = upload(pg, ["icici-35mb.pdf"], limit=240); cs = mine(w, "icici-35mb.pdf")
     ok(len(cs) == 1 and cs[0]["kind"] == "ok" and "12 lines read" in cs[0]["text"], "a 35 MB text statement is read (%s)" % [c["kind"] + " | " + c["text"][:160] for c in cs])
-    w = upload(pg, ["huge-scan.pdf"]); cs = mine(w, "huge-scan.pdf")
-    ok(len(cs) == 1 and cs[0]["kind"] == "big" and "101 MB" in cs[0]["text"] and "up to 100 MB" in cs[0]["text"], "a 101 MB file is said too big (%s)" % [c["text"][:200] for c in cs])
     ctx.close()
 
 @part
@@ -249,20 +238,6 @@ def p9_unread(br):
     ok(info.get("role") == "alert" and info.get("disabled") == 0 and info.get("dismiss") == 1 and not info.get("why"), "announced, no greyed-out readers, one Dismiss, no pointer to a report not on the screen (%s)" % info)
     ok("Copy details for support" in c["text"], "the details for support are still there, as a small link")
     shot(pg, "9-not-read")
-    ctx.close()
-
-@part
-def p10_paid(br):
-    print("10. nothing is sent to a paid reader before the press")
-    ctx, pg = setup(br, spy="timeout")
-    w = upload(pg, ["scan-blurred-table.pdf"]); cs = mine(w, "scan-blurred-table.pdf")
-    ok(not paid(pg), "a scanned statement the free reader cannot follow: nothing sent to Google OCR or Claude (%s)" % paid(pg))
-    acts = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-file=\"scan-blurred-table.pdf\"] [data-upsay-act]')].map(b => b.innerText)")
-    ok(len(cs) == 1 and cs[0]["kind"] == "scanned" and "Read it" in acts and "Nothing was added" in cs[0]["text"], "one card with Read it (%s; %s)" % ([c["text"][:200] for c in cs], acts))
-    shot(pg, "10-scanned-table-read-it")
-    pg.dblclick("[data-upsay-file='scan-blurred-table.pdf'] [data-upsay-act='0']"); pg.wait_for_timeout(300)
-    idle(pg); w = pg.evaluate(WATCH)
-    ok(paid(pg).count("claude:scan-blurred-table.pdf") == 1 and not any(c["kind"] == "wait" for c in w["cards"]), "Read it pressed twice: read once, no 'Another file is being read' about itself (%s; %s)" % (paid(pg), [c["kind"] for c in w["cards"]]))
     ctx.close()
 
 @part

@@ -8,20 +8,10 @@
 // that next step ("10 files are empty (0 bytes). Download the statement again ...: show"; on a phone's width the "not a
 // bank statement" answers too, each with its own button once shown); Dismiss all is above the cards. A card whose file no reader could
 // follow offers the columns of a sheet (ColsChoose) or the best reader, and the details for support behind a small link.
-import { useState } from "react";
 import { ColsChoose } from "./ColsRead.jsx";
 import "./uploadSay.css";
 
 const ICON = { ok: "✓", warn: "!", bad: "✕", info: "i" };
-
-function PwBox({ c, run }) {
-  const [v, setV] = useState("");
-  const go = (ev) => { ev.preventDefault(); run(v); };
-  return <form className="up-pw" onSubmit={go}>
-    <label>Password <input type="password" autoComplete="one-time-code" data-upsay-pw="" value={v} onChange={(e) => setV(e.target.value)} aria-label={"Password of " + c.file} /></label>
-    <button type="submit" className="btn small primary" data-upsay-act="0" disabled={!!c.busy}>{c.acts[0] ? c.acts[0].label : "Open"}</button>
-  </form>;
-}
 
 // after Dismiss, the focus goes to the next card's Dismiss, or to the page's Upload statement (never lost on the page)
 function focusAfter(id) {
@@ -42,8 +32,7 @@ function Card({ b, c, next }) {
       {c.title.indexOf(c.file) < 0 && <p className="up-f">{c.file}</p>}
       <p className="up-t">{c.title}</p>
       {c.text && <p className="up-d">{c.text}</p>}
-      {c.pw ? <PwBox c={c} run={(v) => bankSayAct(b, c.id, 0, v)} />
-        : c.acts && c.acts.length > 0 && <div className="up-acts">{c.acts.map((a, i) => a.cols && c.head
+      {c.acts && c.acts.length > 0 && <div className="up-acts">{c.acts.map((a, i) => a.cols && c.head
           ? <ColsChoose key={i} f={{ head: c.head }} read={act(i)} />
           : <button key={i} type="button" data-upsay-act={i} disabled={!!c.busy}
             className={a.link ? "linkbtn up-link" : "btn small" + (a.primary ? " primary" : "")} onClick={act(i)}>{c.busy === i + 1 ? "Working…" : a.label}</button>)}</div>}

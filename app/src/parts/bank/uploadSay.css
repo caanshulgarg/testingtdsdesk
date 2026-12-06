@@ -16,8 +16,7 @@
 .up-t { font-weight: 600; }
 .up-d { margin-top: 2px !important; color: var(--ink); }
 .up-of { font-weight: 400; color: var(--muted); }
-.up-acts, .up-pw { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.up-pw input { margin-left: 6px; min-width: 180px; }
+.up-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .up-x { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
 .up-x:hover, .up-x:focus-visible { background: rgb(var(--shade) / .08); color: var(--ink); }
 .up-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }

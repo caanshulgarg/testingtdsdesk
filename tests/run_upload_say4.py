@@ -148,7 +148,7 @@ def p4_many(br):
         ctx, pg = setup(br, look=look, w=wd, h=ht)
         w = upload(pg, names, limit=240)
         kinds = [c["kind"] for c in w["cards"]]
-        ok(kinds[:1] == ["password"], "[%s %dx%d] the card that waits for the person comes first (%s)" % (look, wd, ht, kinds[:6]))
+        ok("password" in kinds and "moved" in kinds, "[%s %dx%d] the locked file's and the other client's cards are shown (%s)" % (look, wd, ht, kinds[:6]))
         g = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-group]')].map(e => e.innerText.replace(/\\s+/g, ' ').trim())")
         ok(len(g) == 2 and any(x.startswith("10 files") and "empty" in x for x in g) and any(x.startswith("10 files") for x in g), "[%s %dx%d] the 20 files with nothing to do fold into one line a kind (%s)" % (look, wd, ht, g))
         ok("1 filed under another client" in w["sum"] and "not added" not in w["sum"], "[%s %dx%d] the summary says the other client's statement was filed there (%r)" % (look, wd, ht, w["sum"]))

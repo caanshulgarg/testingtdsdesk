@@ -16,10 +16,8 @@ a bank statement (it looks like ...), remove it." [Remove this upload].
  3, 4. (taken out, 06-Dec-2026: the bank compared for a masked number, the remembered "It is <account>", the "Already
     uploaded under <client>" card; which account or client a statement belongs to is decided as before the answers,
     run_upload_say8.py)
- 5. an earlier upload's card pressed while a later upload is read is not counted in the later upload's summary;
- 6. a different file with the same name, size and modified time as a file being read is read too (by its contents);
- 7. a file of the running upload dropped again before it is reached is said to be answered when it is read; a file
-    dropped meanwhile is said to be read after the files of the upload (never "read next");
+ 5-7. (taken out, 06-Dec-2026: files waiting their turn, the password box; a drop while a file is read is refused as
+    before the answers)
  8. at 390 px several "not a bank statement" cards fold into one line, and each keeps its own button once shown.
  10. after Remove this upload, the new look's Statements tab shows More > Restore a deleted statement.
  12. a savings statement with a lone 'Term Deposit Receipt' line has no remove line.
@@ -96,66 +94,6 @@ def p2_remove(br):
         ok([x for x in pg.evaluate("window.__paid") if x.startswith("charge:")] == paid0 == ["charge:bank:12"], "[%s] charged once, for the upload, nothing for the removal (%s)" % (look, pg.evaluate("window.__paid")))
         ok(len(cs) == 1 and cs[0]["kind"] == "removed" and "was removed" in cs[0]["text"] and "Restore" in cs[0]["text"], "[%s] its card says it was removed and how to put it back (%s)" % (look, texts(cs)))
         ctx.close()
-
-@part
-def p5_summary(br):
-    print("5. an earlier upload's card pressed during a later upload")
-    for look in ["on", "off"]:
-        ctx, pg = setup(br, look=look)
-        drop(pg, [F["locked-statement.pdf"]]); settle(pg, 60)
-        pg.evaluate(SLOWN(5000))
-        drop(pg, [F["icici-4321-oct.pdf"], F["icici-4321-m02.pdf"]])
-        pg.wait_for_function("() => !!(B() && B().upNow && B().upNow.file === 'icici-4321-oct.pdf')", timeout=60000)
-        pg.fill("[data-upsay-card=password] input[type=password]", "4321"); pg.click("[data-upsay-card=password] [data-upsay-act='0']")
-        settle(pg, 120)
-        s = pg.evaluate(SUM); cs = pg.evaluate(CARDS); by = dict((c["file"], c["kind"]) for c in cs)
-        ok("2 added" in s and "3 added" not in s, "[%s] the later upload of 2 files says 2 added (%r)" % (look, s))
-        ok(by.get("locked-statement.pdf") == "ok" and len(cs) == 3, "[%s] the password file is read and answered (%s)" % (look, texts(cs)))
-        ctx.close()
-
-def mk_same(folder, m):
-    d = os.path.join(D, folder); os.makedirs(d, exist_ok=True); q = os.path.join(d, "Statement.pdf")
-    open(q, "wb").write(U.statement_pdf("ICICI Bank", "ICIC0004321", "000401004321", rows=U.stmt_rows(8, start=datetime.date(2026, m, 1), seed=2)))
-    os.utime(q, (1764000000, 1764000000)); return q
-
-@part
-def p6_same_key(br):
-    print("6. a different file with the same name, size and modified time")
-    jan, feb = mk_same("sk-jan", 1), mk_same("sk-feb", 2)
-    ok(os.path.getsize(jan) == os.path.getsize(feb) and open(jan, "rb").read() != open(feb, "rb").read(), "(two different made-up files of one size)")
-    ctx, pg = setup(br); pg.evaluate(SLOWN(4000))
-    drop(pg, [jan]); busy_with(pg, "Statement.pdf"); drop(pg, [feb]); pg.wait_for_timeout(400)
-    settle(pg, 120); st = pg.evaluate(STATE)
-    ok(st["stmts"].count("a1:Statement.pdf") == 2, "dropped while the other is read: both months are added (%s)" % st["stmts"])
-    ctx.close()
-    ctx, pg = setup(br); pg.evaluate(SLOWN(4000))
-    drop(pg, [F["icici-4321-oct.pdf"]]); busy_with(pg, "icici-4321-oct.pdf"); drop(pg, [jan, feb]); pg.wait_for_timeout(400)
-    settle(pg, 120); st = pg.evaluate(STATE)
-    ok(st["stmts"].count("a1:Statement.pdf") == 2, "both dropped while another file is read: both are added (%s)" % st["stmts"])
-    ctx.close()
-    ctx, pg = setup(br); pg.evaluate(SLOWN(4000)); pg.evaluate(TOASTS)
-    drop(pg, [jan]); busy_with(pg, "Statement.pdf"); drop(pg, [same("icici-4321-oct.pdf", "sk-x", "x.pdf")]); drop(pg, [jan]); pg.wait_for_timeout(600)
-    settle(pg, 120); st = pg.evaluate(STATE)
-    ok(st["stmts"].count("a1:Statement.pdf") == 1 and any("being read now" in t for t in pg.evaluate("window.__t")), "the same file dropped again while it is read: read once, and said (%s; %s)" % (st["stmts"], pg.evaluate("window.__t")[-2:]))
-    ctx.close()
-
-@part
-def p7_words(br):
-    print("7. what a file dropped during an upload is told")
-    ctx, pg = setup(br); pg.evaluate(SLOWN(4000)); pg.evaluate(TOASTS)
-    drop(pg, [F["icici-4321-oct.pdf"], F["locked-statement.pdf"]]); busy_with(pg, "icici-4321-oct.pdf")
-    drop(pg, [F["locked-statement.pdf"]]); pg.wait_for_timeout(400)
-    t = pg.evaluate("window.__t")
-    ok(any("locked-statement.pdf" in x and "when it is read" in x for x in t) and not any("locked-statement.pdf" in x and "on the page" in x for x in t),
-       "a file of this upload not reached yet: its answer comes when it is read (%s)" % t[-2:])
-    drop(pg, [F["hdfc-1234-oct.pdf"]]); pg.wait_for_timeout(400)
-    cs = [c for c in pg.evaluate(CARDS) if c["file"] == "hdfc-1234-oct.pdf"]
-    ok(cs and cs[0]["kind"] == "wait" and "read next" not in cs[0]["text"] and "as soon as" not in cs[0]["text"] and "after" in cs[0]["text"],
-       "a file dropped meanwhile: read after the files of this upload (%s)" % texts(cs))
-    settle(pg, 120)
-    by = dict((c["file"], c["kind"]) for c in pg.evaluate(CARDS))
-    ok(by.get("icici-4321-oct.pdf") == "ok" and by.get("locked-statement.pdf") == "password" and "hdfc-1234-oct.pdf" in by, "each answered once (%s)" % by)
-    ctx.close()
 
 @part
 def p8_narrow(br):

@@ -8,13 +8,14 @@ goes), with the expected words, and nothing half-saved where it says nothing was
 statements, and the other client's statements, unchanged); its buttons do what they say:
  a. not a statement: a scanned registry copy (1 page, 12 pages with "page n of 12" shown), a photo of it, a sale deed with
     dates and amounts, a letter with none, an invoice (-> Purchase), a GST return, a Form 26AS and a salary sheet (-> Payroll),
-    never added; a Tally ledger export, whose lines are read, added with the remove line (sixth review); a locked PDF (wrong password said, the right one reads it); empty, damaged,
-    101 MB, .docx, .zip and .heic files;
+    never added; a Tally ledger export, whose lines are read, added with the remove line (sixth review); a locked PDF (said in the words of before the answers); empty, damaged,
+    .docx, .zip and .heic files;
  b. a statement of another bank (a new account, as before the answers, said on the card), of another client's account
     (filed under that client, as before, said on the card with "Open <client>"), the same file twice ("Already uploaded
     on"), an overlapping period, another holder's name, a credit card and a loan statement (added, nothing asked, nothing
     said about their kind), a passbook photo: which account or client a statement belongs to is never asked (06-Dec-2026);
- c. a scanned file the free reader cannot read: signed out, no reader (said why, nothing added); with Claude, "Read it"
+ c. a scanned file the free reader cannot read: signed out, no reader (said why, nothing added); with Claude, Claude reads
+    it by itself as before the answers, and the card says so (06-Dec-2026; before: "Read it"
     shows each page and adds it; Claude failing (network, no credit, timeout): said, nothing added, Try again works;
     a program error: the plain answer, and the error sent to Sentry's reporter;
  d. several files at once: one card each and the line "1 added, 2 not a bank statement, 1 not read"; the new look's top
@@ -160,18 +161,10 @@ with sync_playwright() as p:
     # and button; before: "does not look like a bank statement", nothing added)
     case(br, "a Tally ledger export (Excel)", ["ledger-export.xlsx"], ["2 lines read", "If this is not a bank statement (it looks like a ledger exported from Tally), remove it.", "Remove this upload"], "ok", added=True, progress=False)
     case(br, "a salary sheet (Excel)", ["salary-sheet.xlsx"], NOT + ["salary sheet", "Payroll"], "not", progress=False)
-    def password(pg, w, b, a, tag):
-        pg.fill("[data-upsay-pw]", "wrong"); pg.click("[data-upsay-card] [data-upsay-act='0']"); pg.wait_for_function("() => /did not open/.test((document.querySelector('[data-upsay-card]') || {}).innerText || '')", timeout=20000)
-        ok(len(pg.evaluate(WATCH)["cards"]) == 1, tag + ": a wrong password says so, in the same one answer: " + pg.evaluate(WATCH)["cards"][0]["text"][:90])
-        pg.fill("[data-upsay-pw]", "4321"); pg.click("[data-upsay-card] [data-upsay-act='0']")
-        pg.wait_for_function("() => (document.querySelector('[data-upsay-card]') || {}).dataset && document.querySelector('[data-upsay-card]').dataset.upsayCard === 'ok'", timeout=20000)
-        st = pg.evaluate(STATE)
-        ok(len(st["stmts"]) == 2 and st["accts"] == b["accts"], tag + ": the right password reads it, added to ICICI ..4321 (%s)" % st["stmts"])
-        ok("lines read" in pg.evaluate(WATCH)["cards"][0]["text"], tag + ": " + pg.evaluate(WATCH)["cards"][0]["text"][:100])
-    case(br, "a password-protected PDF", ["locked-statement.pdf"], ["locked with a password", "Type its password"], "password", check=password, progress=False)
+    # (06-Dec-2026: no password box; a locked PDF is said in the words of before the answers, nothing added)
+    case(br, "a password-protected PDF", ["locked-statement.pdf"], ["locked with a password", "password-protected", "save a copy without the password", "Nothing was added"], "password", progress=False)
     case(br, "an empty file", ["empty.pdf"], ["is empty", "Nothing was added"], "empty", progress=False)
     case(br, "a damaged PDF", ["broken.pdf"], ["could not be opened", "damaged", "Nothing was added"], "broken", progress=False)
-    case(br, "a 101 MB file", ["big-scan.pdf"], ["too big", "101 MB", "up to 100 MB"], "big", progress=False)
     for n in ["notes.docx", "statements.zip"]:
         case(br, "an unsupported file (%s)" % n, [n], ["not a kind of file FinCom reads", "Excel", "CSV", "PDF", "photo"], "type", progress=False, tab="stmts")
     case(br, "an iPhone photo (.heic)", ["photo.heic"], ["HEIC", "JPG"], "heic", progress=False)
@@ -210,34 +203,22 @@ with sync_playwright() as p:
 
     print("c. scanned files the free reader cannot read; readers failing; signed out; a program error")
     case(br, "a faint scan, signed out (no reader)", ["faint-scan.pdf"], ["scanned document", "could not read its words", "sign in", "Nothing was added"], "scanned", tab="stmts")
+    # (06-Dec-2026: the readers are asked by themselves exactly as before the answers: for a file uploaded by hand that no
+    # other reader could read, Claude reads the pages, once; the card says so)
     def read_it(pg, w, b, a, tag):
-        ok(pg.evaluate("window.__claudeCalls") == 0, tag + ": nothing was sent to Claude before Read it")
-        if SHOTS: pg.screenshot(path=os.path.join(SHOTS, "3-scanned-read-it.png"))
-        pg.click("[data-upsay-card] [data-upsay-act='0']")
-        prog = []
-        for _ in range(60):
-            for x in pg.evaluate(WATCH)["prog"]:
-                if x not in prog: prog.append(x)
-            if pg.evaluate("!B().busy && !!document.querySelector('[data-upsay-card=ok]')"): break
-            pg.wait_for_timeout(100)
-        ok(any("page 1 of 2" in x for x in prog) and any("page 2 of 2" in x for x in prog), tag + ": Read it shows each page (%s)" % prog[:3])
-        cs = pg.evaluate(WATCH)["cards"]
-        ok(len(cs) == 1 and cs[0]["kind"] == "ok" and "3 lines read" in cs[0]["text"], tag + ": then one answer in the same place: %s" % [c["text"][:100] for c in cs])
-        ok(len(pg.evaluate(STATE)["stmts"]) == 2, tag + ": added")
-    case(br, "a faint scan, Claude there", ["faint-scan.pdf"], ["scanned document", "Read it"], "scanned", prep=(CLAUDE, "ok"), check=read_it, tab="stmts")
+        ok(pg.evaluate("window.__claudeCalls") == 1, tag + ": Claude read it by itself, once, as before the answers (%s)" % pg.evaluate("window.__claudeCalls"))
+        ok(any("page 1 of 2" in x for x in w["prog_seen"]) and any("page 2 of 2" in x for x in w["prog_seen"]), tag + ": each page is shown as it is read (%s)" % w["prog_seen"][:3])
+        ok(len(a["stmts"]) == 2, tag + ": added")
+    case(br, "a faint scan, Claude there", ["faint-scan.pdf"], ["3 lines read", "No other reader could read it, so Claude read it"], "ok", added=True, prep=(CLAUDE, "ok"), check=read_it, tab="stmts", shot="3-scanned-claude-read-it")
     def fail_then(how):
         def chk(pg, w, b, a, tag):
-            pg.click("[data-upsay-card] [data-upsay-act='0']")
-            pg.wait_for_function("() => !B().busy && document.querySelector('[data-upsay-card]') && document.querySelector('[data-upsay-card]').dataset.upsayCard === 'reader'", timeout=30000)
-            c = pg.evaluate(WATCH)["cards"]
-            ok(len(c) == 1 and "was not read" in c[0]["text"] and "Nothing was added" in c[0]["text"] and "Try again" in c[0]["text"], tag + ": Claude failing (%s) is said, nothing added, Try again offered: %s" % (how, c[0]["text"][:180] if c else ""))
-            ok(pg.evaluate(STATE) == b, tag + ": nothing was added")
+            ok(a == b, tag + ": nothing was added")
             pg.evaluate(CLAUDE, "ok"); pg.click("[data-upsay-card] [data-upsay-act='0']")
             pg.wait_for_function("() => !B().busy && !!document.querySelector('[data-upsay-card=ok]')", timeout=30000)
             ok(len(pg.evaluate(STATE)["stmts"]) == 2, tag + ": Try again reads it")
         return chk
     for how in ["network", "credit", "timeout"]:
-        case(br, "a faint scan, Claude failing (%s)" % how, ["faint-scan.pdf"], ["Read it"], "scanned", prep=(CLAUDE, how), check=fail_then(how))
+        case(br, "a faint scan, Claude failing (%s)" % how, ["faint-scan.pdf"], ["was not read", "Nothing was added", "Try again"], "reader", added=None, prep=(CLAUDE, how), check=fail_then(how))
     def reported(pg, w, b, a, tag): ok(any("bank-upload" in r and "made-up failure" in r for r in pg.evaluate("window.__reports")), tag + ": the error went to Sentry's reporter (%s)" % pg.evaluate("window.__reports"))
     case(br, "a program error while adding", ["icici-4321-oct.pdf"], ["could not be read", "something went wrong", "Nothing was added"], "broke",
          prep=("() => { window.bankTake = async () => { throw new TypeError('made-up failure'); }; }",), check=reported)

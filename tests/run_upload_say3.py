@@ -6,17 +6,17 @@ client of the firm, Made-up Other Traders, owns Axis Bank ..7777.
     statement belongs to is never asked or remembered, run_upload_say8.py)
  3. 24 files at once: a card each, the summary counts 24; the card of a statement filed under another client is never
     dropped by 20 later files;
- 4. several files, the charge for the first refused: every file still gets its answer, the first "read but not added";
+ 4. several files, the charge for the first refused: the upload stops there as before the answers (nothing more read or
+    charged), every file still gets its answer, the first "read but not added", the rest "was not read: <why>";
  5. real statements are not called loan / credit card statements, nor asked as an FD advice, a salary sheet or an
     invoice for a word of their heading; a newest-first statement is not said to have no running balance; ledgers, a
     cash account with a running balance are added (fourth review: a title alone is no reason), a term deposit
     confirmation is never asked about (sixth review: added with the remove line, or not added); a GSTR-2B sheet is not called an invoice; bankLook's
     kinds over 30+ made-up headings;
  6. ten uploads not added fold: the cards do not take the screen;
- 7. a scanned "not a statement" card says a paid reader's cost before the press, and what would help when none is here;
- 8. after Read it, the card says which reader read it;
+ 7, 8, 10. (taken out, 06-Dec-2026: "Read it" before any paid reader, the password box; which readers are asked is exactly
+    as before the answers, run_upload_say8.py)
  9. (taken out, 06-Dec-2026: the account question's words)
-10. the PDF password box is not one a browser offers to save.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say3.py [number ...]"""
 import os, re, sys, shutil, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -55,15 +55,18 @@ def p3_many(br):
 
 @part
 def p4_charge(br):
-    print("4. several files, the charge refused for the first")
+    print("4. several files, the charge refused for the first: the upload stops there, as before the answers; every file is answered")
     for look in ["on", "off"]:
         ctx, pg = setup(br, look=look)
-        pg.evaluate("() => { window.charge = async () => false; }")
-        names = ["icici-4321-oct.pdf", "sale-deed.pdf", "notes.docx"]
+        pg.evaluate("() => { window.__n = 0; window.charge = async () => { window.__n++; return false; }; }")
+        names = ["icici-4321-oct.pdf", "hdfc-1234-oct.pdf", "notes.docx"]; b0 = pg.evaluate(STATE)
         w = upload(pg, names, limit=90)
         ok(all(len(mine(w, n)) == 1 for n in names), "[%s look] every file gets its answer (%s)" % (look, [c["file"] + ":" + c["kind"] for c in w["cards"]]))
         cs = mine(w, "icici-4321-oct.pdf")
         ok(cs and "read but not added" in cs[0]["text"] and "Nothing was added" in cs[0]["text"], "[%s look] the first: read but not added (%s)" % (look, texts(cs)))
+        cs = mine(w, "hdfc-1234-oct.pdf")
+        ok(cs and cs[0]["kind"] == "stopped" and "was not read" in cs[0]["text"] and pg.evaluate("window.__n") == 1 and pg.evaluate(STATE) == b0,
+           "[%s look] the file after it is not read and not charged for, and says why (%s; charges asked %s)" % (look, texts(cs), pg.evaluate("window.__n")))
         ctx.close()
 
 LOOK = r"""(docs) => { const r = {}; for (const [k, [h, t]] of Object.entries(docs)){
@@ -155,40 +158,8 @@ def p6_fold(br):
     ctx.close()
     # a card waiting for the person stays open
     ctx, pg = setup(br)
-    upload(pg, ["locked-statement.pdf"]); upload(pg, ["office-letter.pdf"])
-    ok([c["kind"] for c in pg.evaluate(WATCH)["cards"]].count("password") == 1, "an open password card is not folded (%s)" % [c["kind"] for c in pg.evaluate(WATCH)["cards"]])
-    ctx.close()
-
-@part
-def p7_scanned_not(br):
-    print("7. a scanned 'not a statement' card: the paid reader's cost said before the press")
-    ctx, pg = setup(br, spy="ok")
-    w = upload(pg, ["registry-copy.pdf"], limit=180); cs = mine(w, "registry-copy.pdf")
-    ok(cs and cs[0]["kind"] == "not" and "Claude" in cs[0]["text"] and "charged" in cs[0]["text"], "Claude is offered with its cost (%s)" % texts(cs))
-    ok(pg.evaluate("window.__claude") == 0, "nothing sent before the press")
-    ctx.close()
-    ctx, pg = setup(br)
-    pg.evaluate("() => { window.claudeReady = () => false; window.googleReady = () => false; }")
-    w = upload(pg, ["registry-copy.pdf"], limit=180); cs = mine(w, "registry-copy.pdf")
-    ok(cs and cs[0]["kind"] == "not" and re.search(r"sign in|not set up", cs[0]["text"]), "with no reader for scanned pages, the card says what would help (%s)" % texts(cs))
-    ctx.close()
-
-@part
-def p8_reader_said(br):
-    print("8. after Read it, which reader read it")
-    ctx, pg = setup(br, spy="ok")
-    upload(pg, ["scan-blurred-table.pdf"], limit=180)
-    press(pg, "scan-blurred-table.pdf"); idle(pg); cs = mine(pg.evaluate(WATCH), "scan-blurred-table.pdf")
-    ok(cs and cs[0]["kind"] == "ok" and "Claude read it" in cs[0]["text"], "the card says Claude read it (%s)" % texts(cs))
-    ctx.close()
-
-@part
-def p10_password(br):
-    print("10. the password box")
-    ctx, pg = setup(br)
-    upload(pg, ["locked-statement.pdf"])
-    ac = pg.evaluate("() => (document.querySelector('[data-upsay-pw]') || {}).autocomplete")
-    ok(ac and ac != "off", "the password box tells the browser not to save it (autocomplete=%r)" % ac)
+    upload(pg, ["faint-scan.pdf"]); upload(pg, ["office-letter.pdf"])
+    ok([c["kind"] for c in pg.evaluate(WATCH)["cards"]].count("scanned") == 1, "an open scanned-file card is not folded (%s)" % [c["kind"] for c in pg.evaluate(WATCH)["cards"]])
     ctx.close()
 
 with sync_playwright() as p:

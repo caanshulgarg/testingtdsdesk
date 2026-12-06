@@ -9,8 +9,7 @@
 //   5. (C4, M3) Claude's lines must add up; the opening of the first page and the closing of the last page are used
 //   6. (C1, M1) a page Claude fails on: the pages not read are said (cut); that page is not paid; "With Claude" too
 //   7. (C2, M2, M4) one automatic try per file, marked only after a reading that did not read; a cover page first is
-//      passed over (page 2 as the gate); an account number alone is not a statement; no upload asks Claude by itself
-//      (uploadStatements no longer passes claudeLast: a hand upload shows Read it, review of 04-Dec-2026)
+//      passed over (page 2 as the gate); an account number alone is not a statement; only an upload by hand asks Claude
 //   8. an Excel/CSV file, or another caller (no claudeLast): Claude is not asked
 //   9. a PDF over 60 pages: 60 read and paid, the cut said
 // In every case the pages charged are exactly the pages Claude read and FinCom kept.
@@ -151,8 +150,7 @@ const paidIs = (calls, k, w) => ok(calls.paid === k, w + ": " + k + " page" + (k
     ok(r.e && r.e.code === "bank_unreadable" && r.calls.claude === 1, "an invoice printing an account number and an amount, no running balance: not a statement, stopped after its first page (" + r.calls.claude + ")"); paidIs(r.calls, 1, "only that page"); }
   { const src = JS;
     const inbox = (src.match(/await uploadStatements\(\[x\.f\]\)/) || [])[0], byHand = (src.match(/uploadStatements\(files, null, \{byHand: true\}\)/g) || []).length;
-    ok(!!inbox && byHand >= 1 && /function uploadStatements\(files, force, opts\)/.test(src) && /\{ask: !!\(opts && opts\.byHand\), hash\}/.test(src) && !/readStatement\([^;]*claudeLast:/.test(src.slice(src.indexOf("function uploadStatements("), src.indexOf("function uploadStatements(") + 20000)),
-      "no upload asks Claude by itself (the owner's rule, review of 04-Dec-2026: an upload by hand shows Read it; the inbox's call: " + !!inbox + ", by hand: " + byHand + ")"); }
+    ok(!!inbox && byHand >= 1 && /function uploadStatements\(files, force, opts\)/.test(src) && /claudeLast: !!\(opts && opts\.byHand\)/.test(src), "only an upload by hand on the Bank page asks Claude (the inbox's call does not: " + !!inbox + ", by hand: " + byHand + ")"); }
   console.log("8. an Excel/CSV file, another caller");
   { const {e, calls} = await run({name: "statement.xlsx"}); ok(e && e.code === "bank_unreadable" && calls.claude === 0 && !calls.charge.length, "a sheet: not sent to Claude"); }
   { const {e, calls} = await run({noOpts: true}); ok(e && e.code === "bank_unreadable" && calls.claude === 0, "no claudeLast asked: Claude not asked"); }

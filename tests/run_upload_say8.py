@@ -139,7 +139,60 @@ STATE = r"""async () => { const seeded = ["a1", "sb", "hd", "ox", "oc"], id = x 
 WAIT = "() => ({modal: (document.querySelector('#confirmBox[style*=flex] h2') || {}).innerText || '', busy: !!(B() && B().busy)})"
 CARDS = "() => [...document.querySelectorAll('[data-upsay-card]')].map(e => ({kind: e.dataset.upsayCard, file: e.dataset.upsayFile, text: e.innerText.replace(/\\s+/g, ' ').trim()}))"
 
-def run(br, port, name, mine, theirs):
+# a stand-in for the readers of scanned pages (no reading service is called): the free reader's words, Google OCR's words,
+# whether Google OCR is there; each call is noted
+ROWS = U.stmt_rows(6, start=datetime.date(2026, 7, 1), seed=31)
+def ocr_pages(rows):
+    items, y = [], [1600]
+    def w(t, x): items.append({"s": t, "x": x, "y": y[0], "w": 9 * len(t), "h": 14})
+    for t, x in [("ICICI", 60), ("BANK", 130), ("PASSBOOK", 200), ("Account", 400), ("No", 480), ("000401004321", 520)]: w(t, x)
+    y[0] -= 40
+    for t, x in [("Date", 60), ("Particulars", 200), ("Withdrawal", 620), ("Deposit", 780), ("Balance", 940)]: w(t, x)
+    for r in rows:
+        y[0] -= 30; w(r["date"].strftime("%d/%m/%Y"), 60)
+        for i, t in enumerate(r["narr"][:22].split()): w(t, 200 + i * 90)
+        if r["dr"]: w(U.inr(r["dr"]), 630)
+        if r["cr"]: w(U.inr(r["cr"]), 790)
+        w(U.inr(r["bal"]), 950)
+    return [{"items": items, "ocr": True}]
+GARBLE = [{"items": [{"s": t, "x": 60 + (i % 8) * 120, "y": 1600 - (i // 8) * 30, "w": 50, "h": 14} for i, t in enumerate("Iorem ipsvm dolar slt amet canse ctetur adipi scing elit sed doe ius mod tempar incid idunt ut labore et dolore magna aliqua".split())], "ocr": True}]
+STUB = r"""([tess, goog, gAvail]) => { window.__calls = [];
+  window.parseScannedStatement = async (file, progress, engine) => { window.__calls.push(engine || 'free'); return engine === 'google' ? goog : tess; };
+  window.googleAvailable = () => gAvail; window.googleReady = () => gAvail; }"""
+# not from the Bank page's own box (as the inbox and the assistant call it): uploadStatements(files), no "by hand"
+DIRECT = "() => { const inp = document.getElementById('bankIn'); inp.addEventListener('change', e => { e.stopImmediatePropagation(); const fs = Array.from(inp.files); inp.value = ''; uploadStatements(fs); }, {capture: true, once: true}); }"
+REFUSE1 = "() => { window.__calls = []; window.charge = async (k, n, f) => { window.__calls.push('charge:' + f); return false; }; }"
+SLOWCHARGE = "() => { window.__calls = []; window.charge = async (k, n, f) => { window.__calls.push('charge:' + f); await new Promise(r => setTimeout(r, 4000)); return true; }; }"
+# (file(s), stub or None, a script run before the upload or None, file(s) dropped 1.5 s later, while the first is charged, or None)
+CASES2 = [("scan-weak-free-reader-google-there", ["passbook-photo.jpg"], [ocr_pages(ROWS[:2]), ocr_pages(ROWS), True], None, None),
+          ("scan-garbled-free-reader-google-there", ["passbook-photo.jpg"], [GARBLE, ocr_pages(ROWS), True], None, None),
+          ("scan-garbled-not-by-hand-google-there", ["passbook-photo.jpg"], [GARBLE, ocr_pages(ROWS), True], DIRECT, None),
+          ("charge-refused-for-the-first", ["hdfc-1234-oct.pdf", "icici-4321-oct.pdf"], None, REFUSE1, None),
+          ("charge-refused-another-clients", ["axis-7777-other-client.pdf", "icici-4321-oct.pdf"], None, REFUSE1, None),
+          ("dropped-while-another-is-read", ["hdfc-1234-oct.pdf"], None, SLOWCHARGE, ["icici-4321-oct.pdf"]),
+          ("locked-pdf", ["locked-statement.pdf"], None, "() => {}", None),
+          ("already-under-another-client", ["axis-7777-other-client.pdf"], None, "async () => { window.__pre = 1; }", "again")]
+# as WANT, with the readers and charges asked at the end
+WANT2 = {
+    'scan-weak-free-reader-google-there':
+        '0 | a1:ICICI Bank:000401004321:ICIC0004321 | a1:passbook-photo.jpg:6 |  | cMain | free,google | password box: 0',
+    'scan-garbled-free-reader-google-there':
+        '0 | a1:ICICI Bank:000401004321:ICIC0004321 | a1:passbook-photo.jpg:6 |  | cMain | free,google | password box: 0',
+    'scan-garbled-not-by-hand-google-there':
+        '0 | a1:ICICI Bank:000401004321:ICIC0004321 | a1:passbook-photo.jpg:6 |  | cMain | free,google | password box: 0',
+    'charge-refused-for-the-first':
+        '0 | a1:ICICI Bank:000401004321:ICIC0004321 |  |  | cMain | charge:hdfc-1234-oct.pdf | password box: 0',
+    'charge-refused-another-clients':
+        '0 | a1:ICICI Bank:000401004321:ICIC0004321 |  |  | cMain | charge:axis-7777-other-client.pdf | password box: 0',
+    'dropped-while-another-is-read':
+        '0 | a1:ICICI Bank:000401004321:ICIC0004321, new:HDFC Bank:50100012341234:HDFC0001234 | new:hdfc-1234-oct.pdf:12 |  | cMain | charge:hdfc-1234-oct.pdf | password box: 0',
+    'locked-pdf':
+        '0 | a1:ICICI Bank:000401004321:ICIC0004321 |  |  | cMain |  | password box: 0',
+    'already-under-another-client':
+        '0 | a1:ICICI Bank:000401004321:ICIC0004321 |  | ox:axis-7777-other-client.pdf:9 | cOther |  | password box: 0',
+}
+
+def run(br, port, name, mine, theirs, stub=None, pre=None, later=None):
     ctx = br.new_context(viewport={"width": 1500, "height": 940})
     ctx.route(re.compile(r"^https?://(?!localhost[:/])"), lambda r: r.abort("connectionrefused"))
     ctx.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
@@ -147,7 +200,17 @@ def run(br, port, name, mine, theirs):
     pg.goto("http://localhost:%d/" % port); pg.evaluate(OPEN)
     pg.wait_for_function("() => typeof S === 'object' && S && S.firm && document.querySelector('#app')", timeout=30000); pg.wait_for_timeout(400)
     pg.evaluate("([m, t]) => (0, eval)('(' + %r + ')')([m.map(x => (0, eval)('(' + x + ')')), t.map(x => (0, eval)('(' + x + ')'))])" % SEED, [mine, theirs]); pg.wait_for_timeout(500)
-    pg.evaluate("() => { if (!document.getElementById('bankIn')) ensureFileInputs(); }"); pg.set_input_files("#bankIn", [F[name]])
+    if stub: pg.evaluate(STUB, stub)
+    pg.evaluate("() => { if (!document.getElementById('bankIn')) ensureFileInputs(); }")
+    if pre: pg.evaluate(pre)
+    names = name if isinstance(name, list) else [name]
+    pg.set_input_files("#bankIn", [F[n] for n in names])
+    if later == "again":
+        # the same file once more, when the first upload is over
+        pg.wait_for_function("() => !(B() && B().busy)", timeout=60000); pg.wait_for_timeout(2500)
+        pg.evaluate("() => { if (!document.getElementById('bankIn')) ensureFileInputs(); }"); pg.set_input_files("#bankIn", [F[n] for n in names])
+    elif later:
+        pg.wait_for_timeout(1500); pg.set_input_files("#bankIn", [F[n] for n in later])
     t0, asked, quiet = time.time(), 0, 0
     while time.time() - t0 < 90:
         w = pg.evaluate(WAIT)
@@ -157,6 +220,7 @@ def run(br, port, name, mine, theirs):
         if quiet >= 15: break
         pg.wait_for_timeout(100)
     out = "%d | %s" % (asked, pg.evaluate(STATE)); cards = pg.evaluate(CARDS)
+    if stub or pre or later: out += " | " + ",".join(pg.evaluate("() => window.__calls || []")) + " | password box: %d" % pg.evaluate("() => document.querySelectorAll('input[type=password]').length")
     ctx.close()
     return out, cards
 
@@ -168,6 +232,8 @@ with sync_playwright() as p:
     pg.evaluate("() => typeof bankOv === 'function' ? bankOv() : null"); pg.wait_for_timeout(500)
     r = pg.evaluate("() => ['bankSayAccount', 'bankSayOther', 'bankSayHolder', 'bankAliasIs', 'bankNameOf0', 'upSayHolder'].filter(n => typeof window[n] !== 'undefined')")
     ok(r == [], "no function of the account question, the other-client card, the holder question or the remembered alias (%s)" % r)
+    r = pg.evaluate("() => ['bankSayBusy', 'bankSayNext'].filter(n => typeof window[n] !== 'undefined').concat([/\\.ask\\b|look\\.not/.test(String(readStatement)), /claudeLast:\\s*!!\\(\\w+\\s*&&\\s*\\w+\\.byHand\\)/.test(String(uploadStatements)), /bankSayNext|\\.pw\\b|\\.cont\\b/.test(String(uploadStatements))])")
+    ok(r == [False, True, False], "no queue of waiting files; readStatement has no 'ask' or 'not a statement' gate; uploadStatements asks Claude last for an upload by hand, as before (%s)" % r)
     r = pg.evaluate("() => [typeof bankSayCards, typeof bankSayOk, typeof bankSayErr, statementMeta.length, bankAccIs.length, fileStatementFor.length]")
     ok(r == ["function", "function", "function", 1, 3, 7], "the answers are still there; statementMeta(lines), bankAccIs(a, meta, last4) and fileStatementFor take what they took before (%s)" % r)
     r = pg.evaluate("""() => { const a = {bank: 'State Bank of India', acct: '30012342468', last4: '2468', ifsc: 'SBIN0001234', bankBy: 'ifsc', aliases: [{bank: 'HDFC Bank', acct: 'XXXX9999', last4: '9999', ifsc: ''}]};
@@ -176,7 +242,7 @@ with sync_playwright() as p:
     ok(r == ["HDFC Bank", False, True, False], "a masked number is matched by its last four digits whatever the heading's bank (no 'sure' bank), and a saved alias decides nothing (%s)" % r)
     ctx.close()
     js = "\n".join(open(f, encoding="utf8", errors="replace").read() for f in glob.glob(os.path.join(SITE, "**", "*.js"), recursive=True))
-    gone = ["of another bank", ", an account of ", "also go here (you said so", "don’t add", "has no such account in FinCom", "Add this account", "Whose account is it?", "FinCom will not ask again for this name", "up-picks"]
+    gone = ["Open with this password", "waits its turn", "of another bank", ", an account of ", "also go here (you said so", "don’t add", "has no such account in FinCom", "Add this account", "Whose account is it?", "FinCom will not ask again for this name", "up-picks"]
     left = [g for g in gone if g in js]
     ok(len(js) > 500000 and not left, "none of their words is in the built app (%d characters of JS read; left: %s)" % (len(js), left))
 
@@ -190,6 +256,20 @@ with sync_playwright() as p:
         if name == "axis-7777-other-client.pdf":
             ok(cs and cs[0]["kind"] == "moved" and "is a statement of Made-up Other Traders (account ··7777), so it was filed there" in cs[0]["text"] and "Open Made-up Other Traders" in cs[0]["text"],
                "[%s] the card says it was filed under the client that owns the account, with the way there (%s)" % (name, [c["text"][:200] for c in cs]))
+    print("2b. which readers are asked, what is charged, what a refused charge, a drop meanwhile and a locked PDF do: as before the answers")
+    got2 = {}
+    for name, files, stub, pre, later in CASES2:
+        if ONLY and not any(x in name for x in ONLY): continue
+        out, cards = run(br, PORT, files, [], [], stub, pre, later); got2[name] = out
+        ok(out == WANT2.get(name), "[%s] %s%s" % (name, out, "" if out == WANT2.get(name) else "  (before the answers: %s)" % WANT2.get(name)))
+        if name == "charge-refused-for-the-first":
+            ok(sorted(c["kind"] for c in cards) == ["nocharge", "stopped"], "[%s] the first says read but not added, the one after it 'was not read', neither read on (%s)" % (name, [c["kind"] + " | " + c["text"][:120] for c in cards]))
+    if BASE:
+        for name, files, stub, pre, later in CASES2:
+            if name not in got2: continue
+            out, _ = run(br, PORT + 1, files, [], [], stub, pre, later)
+            ok(out == got2[name], "[%s] the same on both builds%s" % (name, "" if out == got2[name] else ": before %s; now %s" % (out, got2[name])))
+            if out != WANT2.get(name): print("        WANT2[%r] = %r" % (name, out))
     if BASE:
         print("3. the same files on the build before the answers (%s)" % BASE)
         for name, mine, theirs in CASES:
