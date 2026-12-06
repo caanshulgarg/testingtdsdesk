@@ -87,6 +87,8 @@ with sync_playwright() as p:
     A, B2 = "zzheal1", "zzheal2"
     app = lambda: pg.inner_text("#app")
     toasts = lambda: pg.evaluate("window.__toasts")
+    # (next-fix-upload-say: an upload says it in a card that stays, not a toast: src/js/96-bank-upload-say.js)
+    said = lambda: toasts() + pg.evaluate("[...document.querySelectorAll('[data-upsay-card]')].map(e => e.innerText)")
     charges = lambda: pg.evaluate("window.__charges.length")
 
     print("== 0. the statement uploaded on this computer and sent to the firm account")
@@ -118,12 +120,12 @@ with sync_playwright() as p:
     pg.evaluate("window.__down = false"); c0 = charges()
     pg.evaluate(UPLOAD, [CSV1, "Its Bank 25-26.csv"]); wait(pg, "!B().busy && B().rows.length", 10000); pg.wait_for_timeout(500)
     ok(pg.evaluate("B().stmts.length") == 1 and pg.evaluate("B().cur") == sid and pg.evaluate("B().rows.length") == 441, "the statement is back and open, no empty one made (%s statements, %s lines)" % (pg.evaluate("B().stmts.map(s => s.n)"), pg.evaluate("B().rows.length")))
-    ok(any("This statement is already in FinCom" in t and "opened it" in t for t in toasts()), "said: This statement is already in FinCom - opened it (%s)" % toasts()[-2:])
+    ok(any(("This statement is already in FinCom" in t and "opened it" in t) or "Already uploaded on" in t for t in said()), "said: This statement is already in FinCom - opened it, or Already uploaded on (%s)" % said()[-2:])
     ok(charges() == c0, "nothing charged (%d -> %d)" % (c0, charges()))
     ok("No bank statement yet" not in app(), "the page is not left empty")
     pg.evaluate("window.__toasts = []"); c0 = charges()
     pg.evaluate(UPLOAD, [CSV1, "Its Bank 25-26.csv"]); pg.wait_for_timeout(1500)
-    ok(any("already in FinCom" in t for t in toasts()) and charges() == c0 and pg.evaluate("B().stmts.length") == 1, "the same file once more: opened, said so, nothing charged (%s)" % toasts()[-1:])
+    ok(any("already in FinCom" in t or "Already uploaded on" in t for t in said()) and charges() == c0 and pg.evaluate("B().stmts.length") == 1, "the same file once more: opened, said so, nothing charged (%s)" % said()[-1:])
 
     print("== 3. the same file on another client's page (the account is the first client's)")
     pg.evaluate("window.__toasts = []"); c0 = charges()
