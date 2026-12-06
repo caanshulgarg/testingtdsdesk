@@ -414,6 +414,7 @@ try:
             pg.wait_for_timeout(3800); settle(pg, 300)
             ts = toasts(pg)
             ok(any("Made-up write failure" in t for t in ts) and not any("They stay on this page" in t for t in ts) and any("Kept for Sample Traders Pvt Ltd, Oct 2026" in t for t in ts), "W. the failure said, and where the rows are kept (never 'They stay on this page' of a page gone): %s" % ts[-1:])
+            ok(not any("open Payroll for" in t for t in ts) and any("open them here to save them" in t for t in ts), "W. (check 4) Payroll open again when it failed: not told to open the Payroll that is open: %s" % ts[-1:])
             pg.evaluate("() => render()"); settle(pg, 400)
             body = pg.inner_text("[data-payroll]")
             ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "W. after the failure and a redraw: held for c1, the browser asks (%s)" % pg.evaluate(HELD))

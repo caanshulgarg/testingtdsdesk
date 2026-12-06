@@ -541,7 +541,7 @@ export default function PayrollPage() {
         if (!newer) mem0.stash = Object.assign({}, mem0.stash, { [month]: st0 });
         if (alive.current) setStash(Object.assign({}, mem0.stash));
         const n = co.name || "this client";
-        say((r.err || r.why || "Could not save " + PS.monLabel(month) + "’s salaries.") + (newer ? " The " + PS.monLabel(month) + " salaries uploaded after them are kept." : " Kept for " + n + ", " + PS.monLabel(month) + "; " + (alive.current ? "open them here to save them." : "open Payroll for " + n + " to save them.")));
+        say((r.err || r.why || "Could not save " + PS.monLabel(month) + "’s salaries.") + (newer ? " The " + PS.monLabel(month) + " salaries uploaded after them are kept." : " Kept for " + n + ", " + PS.monLabel(month) + "; " + (alive.current || mem0.pages.size ? "open them here to save them." : "open Payroll for " + n + " to save them.")));
       }
       wakePages(co.id); return false;
     }
