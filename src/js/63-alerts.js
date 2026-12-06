@@ -66,7 +66,7 @@ const AlertHub = {
   // the held lines in the owner's words: "received, not yet entered in the books: <held_why>" for one line (or lines
   // with one reason), "N received, not yet entered in the books" for more
   heldSay(lines, count){
-    const n = lines.length, whys = [...new Set(lines.map(l => String(l.held_why || "").trim()).filter(Boolean))];
+    const n = lines.length, whys = [...new Set([...new Set(lines.map(l => String(l.held_why || "").trim()))].map(t => pcScrub(t, "held")).filter(Boolean))];
     return (count || n > 1 ? n + " " : "") + "received, not yet entered in the books" + (whys.length === 1 ? ": " + whys[0] : "");
   },
   // the owner's finding of 05-Oct-2026 (Look up said "From the books (…), in step with Tally as of 05-Oct-2026 13:59 IST"
@@ -80,7 +80,7 @@ const AlertHub = {
     const n = lines.length, why = this.oneWhy(lines);
     return {n, lines, why, text: this.n(n) + " received from Tally " + (n === 1 ? "is" : "are") + " not yet in these books: " + (why || "see Sync activity")};
   },
-  oneWhy(lines){ const w = [...new Set(lines.map(l => String(l.held_why || "").trim()))]; return w.length === 1 ? w[0] : ""; },
+  oneWhy(lines){ const w = [...new Set([...new Set(lines.map(l => String(l.held_why || "").trim()))].map(t => pcScrub(t, "held")))]; return w.length === 1 ? w[0] : ""; },
   // the ledgers a line touches (tally_recorder_lines.ledgers: [{name, guid}]); none when the line came without its entry
   ledgersOf(l){ return [].concat((l && l.ledgers) || []).map(x => typeof x === "string" ? x : (x && (x.name || x.to || x.from)) || "").map(x => String(x).trim()).filter(Boolean); },
   // the entry's date (yyyymmdd): its voucher date, else the day it reached FinCom
@@ -121,7 +121,7 @@ const AlertHub = {
   },
   pc(id, fallback){
     const d = typeof Rec === "object" && Rec.devOf ? Rec.devOf(id) : null;
-    return d && typeof tallyPcLabel === "function" ? tallyPcLabel(d) : fallback || "the Tally computer";
+    return d ? tallyPcLabel(d) : fallback ? PcName.ofHost(fallback) : "the Tally computer";
   },
   // the line's part of a fingerprint (the table at AlertClear, below): the line, and whether a person must act on it
   // ("need": Sync activity's "Needs you", Rec.needKind) or not ("wait": FinCom or the bridge is still at it). The same
@@ -163,9 +163,9 @@ const AlertHub = {
         const det = [];
         if (b.gap){
           const base = [b.gap.start_point, b.gap.recorder_max, b.gap.day_max].map(x => x == null || x === "" ? NaN : Number(x)).filter(x => !Number.isNaN(x));
-          det.push("Tally's change number " + (b.gap.tally_altvchid != null ? b.gap.tally_altvchid : "?") + ", received up to " + (base.length ? Math.max(...base) : "?") + (b.gap.words ? " (" + b.gap.words + ")" : ""));
+          det.push("Tally's change number " + (b.gap.tally_altvchid != null ? b.gap.tally_altvchid : "?") + ", received up to " + (base.length ? Math.max(...base) : "?") + (b.gap.words ? " (" + pcScrub(b.gap.words, "gap") + ")" : ""));
         }
-        b.ours.concat(b.other).slice(0, 5).forEach(l => det.push("Line " + (l.line_id || l.id) + ": " + [l.vch_type, l.vch_no].filter(Boolean).join(" ") + (l.held_why ? " — " + l.held_why : " — " + l.state)));
+        b.ours.concat(b.other).slice(0, 5).forEach(l => det.push("Line " + (l.line_id || l.id) + ": " + [l.vch_type, l.vch_no].filter(Boolean).join(" ") + (l.held_why ? " — " + pcScrub(l.held_why, "held") : " — " + l.state)));
         if (pcs.length) det.push("Computer" + (pcs.length > 1 ? "s" : "") + ": " + pcs.join(", "));
         if (b.bookId) det.push("Book " + b.bookId);
         const at = [].concat(b.rows.map(x => x.at), b.gap ? [b.gap.at || ""] : [], b.ours.concat(b.other).map(l => l.received_at)).filter(Boolean).sort().pop() || "";
@@ -233,7 +233,7 @@ const AlertHub = {
       const devs = ((typeof TLight === "object" && TLight.st.devs) || []).filter(d => d && !d.revoked && d.id === mineD);
       const silent = Rec.silentOf();
       devs.forEach(d => {
-        const beat = ((d.info || {}).beat) || {}, label = typeof tallyPcLabel === "function" ? tallyPcLabel(d) : d.name, ds = devState(d);
+        const beat = ((d.info || {}).beat) || {}, label = pcCap(tallyPcLabel(d)), ds = devState(d);
         // bridge 2.3.1: a request not answered in time, tried again by itself (never a stop); a bridge before 2.3.1 that
         // stopped by itself is said the same way (2.3.1 clears that stop when it starts)
         const old = beat.readStopped && beat.readStopped.by === "self" ? beat.readStopped : null;
@@ -259,9 +259,9 @@ const AlertHub = {
         // (next-tally-table: never from a hidden tab, as every read of the page; tests/run_tally_poll.py)
         if ((!tp.bridgeAlertsAt || Date.now() - tp.bridgeAlertsAt > 300000) && pollOk()){ tp.bridgeAlertsAt = Date.now(); TCloud.loadBridgeAlerts().then(() => render()).catch(() => {}); }
         (tp.bridgeAlerts || []).filter(x => !x.read_at).forEach(x => out.push({key: "bridgeid:" + x.id, fp: AlertClear.fp(["bridgeid:" + x.id]), sev: "bad", cid: "", selfClear: false, at: x.last_at || x.at,
-          text: [x.tried_computer, x.tried_user].filter(Boolean).join(" \u00b7 ") + " tried to use bridge " + x.bridge_id + ", which belongs to another computer; FinCom refused it.",
+          text: PcName.refusedHead(x),
           fix: "Ask that Windows user to install FinCom Bridge again (it makes an id of its own), or release this bridge's identity on the Tally page.",
-          details: x.words || "", act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
+          details: pcRefused(x.bridge_id, x.owner_device_id, x.device_id), act: {label: "Mark read", run: () => TCloud.bridgeAlertRead(x)}}));
       }
       // ---- many ledgers missing from one read of Tally (migration 131, 30-Oct-2026): nothing is marked until the owner
       // or staff answers (Confirm / Keep: app/src/parts/LedgerDrop.jsx). Asked: "bad", no Clear (never hidden quietly);
@@ -499,7 +499,7 @@ function postThroughWords(co){
   // the owner's rule of 05-Oct-2026: the poster's own bridge, named with its Windows user (a shared computer has one a user)
   try {
     const r = typeof TCloud === "object" && TCloud.pane && TCloud.pane.devices && !TCloud.pane.noTarget && typeof TCloud.postThrough === "function" ? TCloud.postThrough(co) : null;
-    if (r) return "This will post through " + [r.computer, r.user].filter(Boolean).join(" \u00b7 ") + ".";
+    if (r) return "This will post through " + tallyPcLabel(r.device) + (r.user && !TCloud.isOwn(r) ? " (another login)" : "") + ".";
   } catch (e){}
   if (s.local) return "This will post through this computer.";
   return "This will post through " + (s.through && s.through.length === 1 ? s.through[0] : s.computer) + ".";

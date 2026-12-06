@@ -8,7 +8,7 @@ stands in one line, from the bridge's heartbeat, with one button, Update from Ta
     (tally-ingest, kind "wake", what "open"), and not again within five minutes;
   - "Books as of 15:34 · Update from Tally" where the client's books figures are shown (MIS).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_tally_events.py"""
-import os, threading, functools, http.server
+import os, re, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,7 +69,7 @@ with sync_playwright() as p:
       (s.reading ? ' · Reading now…' : s.read ? ' · read ' + tallyHm(s.read) : '') + (s.where ? ' · Update from Tally' : ''); }"""
     pline = lambda: E(PL)
     # the steady sign (11-Oct-2026): the connection in the sign's words
-    ok(pline() == "Posting into ZZ TEST on NWS144 (anshul) · Linked · read 15:34 IST · Update from Tally" and line() == "" and pg.locator("#app [data-post-line]").count() == 0, "Post page: the line's words, not on the page: %r" % pline())
+    ok(re.fullmatch(r"Posting into ZZ TEST on Computer [A-Z0-9]{3,} · Linked · read 15:34 IST · Update from Tally", pline()) is not None and line() == "" and pg.locator("#app [data-post-line]").count() == 0, "Post page: the line's words, not on the page: %r" % pline())
     pg.click("header.top [data-tally-icon]"); pg.wait_for_selector("header.top [data-tally-pop-act=update]", timeout=15000)
     ok(pg.locator("header.top [data-tally-pop-act=update]").count() == 1, "the header's Tally icon: one button, Update from Tally")
     pg.click("header.top [data-tally-pop-act=update]"); pg.wait_for_timeout(400); pg.keyboard.press("Escape")

@@ -10,6 +10,7 @@ import "../../../src/js/99-screen-parts.js";
 import Loading from "../parts/Loading.jsx";
 import ListTable from "../parts/ListTable.jsx";
 import { Calls } from "../calls/launch.js";
+import PcMap from "../parts/PcMap.jsx";   // next-fix-no-names: Help & support's map of the computers' labels to names
 
 const Pill = ({ kind, v }) => {
   const lab = kind === "st" ? (SUP.ST[v] || v) : kind === "pri" ? ((SUP.PRI.find((p) => p[0] === v) || [, v])[1]) : kind === "sla" ? ({ track: "on track", risk: "at risk", late: "late", met: "met" })[v] : v;
@@ -34,7 +35,8 @@ function Guide() {
 
     {groups.map(([a, xs]) => <div key={a} style={{ display: "contents" }}><h4 className="sp-area">{a}</h4>{xs.map((x) => <button key={x.k} className={"sp-art" + (x.k === s.art ? " on" : "")} onClick={() => supArt(x.k)}>{x.t}</button>)}</div>)}
   </div><div className="sp-gright">{none ? <p className="note" data-help-none="">{"No article matches “" + q + "”. Try another word, or clear the search to see every topic."}</p> : art ? <Article x={art} /> : <p className="note">Choose a topic on the left, or search.</p>}
-    {SUP.on() && <div className="sp-still"><b>Did not find the answer?</b> <Sup a="new">Raise a ticket</Sup>{(Cloud.st.role === "owner" || Cloud.st.role === "staff") && <> or <button className="btn small" onClick={() => Calls.start({ kind: "help", title: "Help call" })} data-help-call="">Start help call</button></>}</div>}</div></div>;
+    {SUP.on() && <div className="sp-still"><b>Did not find the answer?</b> <Sup a="new">Raise a ticket</Sup>{(Cloud.st.role === "owner" || Cloud.st.role === "staff") && <> or <button className="btn small" onClick={() => Calls.start({ kind: "help", title: "Help call" })} data-help-call="">Start help call</button></>}</div>}
+    {typeof TCloud === "object" && TCloud.on() && <div className="sp-still" data-help-pcmap=""><PcMap where="help" /></div>}</div></div>;
 }
 
 // the tickets: the one list table (spec K6): updated (date), ticket no., status, then the rest; a click on a row opens it

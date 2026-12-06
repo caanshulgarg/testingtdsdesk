@@ -22,6 +22,7 @@ import { connectSteps, TITLES } from "../lib/connectSteps.js";
 import { Pill } from "./parts.jsx";
 import { TellPcWords } from "../parts/TallyTell.jsx";   // Tally tell (migration 221): each computer's one line
 import { pcCtx, pcLabel } from "../lib/pcLabels.js";
+import PcLabel from "../parts/PcLabel.jsx";
 import "./newlook.css";
 
 const lc = (s) => String(s || "").trim().toLowerCase();
@@ -109,10 +110,12 @@ function Computers({ own }) {
   // person's own known otherwise, the others "Computer 2", "Computer 3" (lib/pcLabels.js: one numbering, by when each
   // computer key was made, the same as Tally > Settings'), and a login not this browser's own is "another login"
   const pc = pcCtx(), pcWord = (r) => pcLabel(r.device.id, pc).word;
-  const userWord = (r) => (mine(r) ? short(r.user) : r.user ? "another login" : "");
+  // (fix round 2 of check round 2, findings 1, 5, 9: a login only through its label, "your login" only for the person's own;
+  // a bridge the person is only linked to is another person's, never shown by its raw login)
+  const userWord = (r) => (r.user ? (typeof PcName === "object" ? PcName.login(r.device.id, r.user) : "another login") : "");
   const cols = [
     { k: "at", role: "date", label: "Last heard", v: (r) => r.at || "", cell: (r) => (r.at ? fmtDateTime(Date.parse(r.at)) : "never") },
-    { k: "pc", role: "party", label: "Computer", v: pcWord, cell: (r) => <>{pcWord(r)}{mine(r) && <> <span className="tag ok">you</span></>}</> },
+    { k: "pc", role: "party", label: "Computer", v: pcWord, cell: (r) => <><PcLabel id={r.device.id}>{pcWord(r)}</PcLabel>{mine(r) && <> <span className="tag ok">you</span></>}</> },
     { k: "user", label: "Windows user", v: userWord, cell: (r) => userWord(r) || "—" },
     { k: "ver", label: "FinCom Bridge", v: (r) => r.version || "", cell: (r) => r.version || "—" },
     { k: "tally", role: "status", label: "Tally", v: (r) => (r.tally === "open" ? "Open" : "Closed"), cell: (r) => (r.tally === "open" ? "Open" : "Closed") },

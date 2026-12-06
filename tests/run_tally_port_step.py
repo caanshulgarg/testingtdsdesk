@@ -114,7 +114,7 @@ def main():
             dA = adev(skipped([9000], "made-up-b") + skipped([1950, 2022, 2929]), why="connection off", say=CLASH % 9000)
             scene([dA, bdev(9000)])
             free = freeOf()
-            ok(attr(G, "data-tsm-hook") == "clash" and now().startswith("Step 3: Your Tally’s port 9000 is taken by the Tally of made-up-b, so your Tally takes no connection. Give it a port of its own, %d." % free),
+            ok(attr(G, "data-tsm-hook") == "clash" and now().startswith("Step 3: Your Tally’s port 9000 is taken by another login’s Tally, so your Tally takes no connection. Give it a port of its own, %d." % free),
                say + "clash: whose Tally, and a port of its own (%s)" % now()[:160])
             ok(free not in {9000, 1950, 2022, 2929, 9002} and free not in AVOID and (MENU % free) in now() and "administrator" not in txt(G).lower(), say + "clash: a free port, the menu with it, no administrator (%s)" % free)
 

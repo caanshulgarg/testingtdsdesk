@@ -770,6 +770,17 @@ run_migration227.py                   120
 run_masters_bar.py                    600  TDSDESK_SITE=../app/dist-test
 # a client "Open" in the Tally page only when open in the Tally of the login this browser is on (03-Dec-2026, the owner)
 run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
+run_no_names.py                       900  TDSDESK_SITE=../app/dist-test
+run_pc_name.mjs                       120
+run_no_names_r7.mjs                   120
+run_no_names_r8.mjs                   120
+run_no_names_r9.mjs                   120
+run_no_names_r10.mjs                  120
+run_no_names_r11.mjs                  120
+run_no_names_r12.mjs                  120
+run_no_names_r13.mjs                  120
+run_no_names_r14.mjs                  120
+run_no_names_signout.py               120  TDSDESK_SITE=../app/dist-test
 # next-fix-local-allow (04-Dec-2026): the browser may not reach 127.0.0.1 while FinCom's cloud hears this browser's own
 # bridge (paired, found before, or kept after sign-out): connected from the cloud, one optional line; never paired:
 # one step-1 card with numbered steps, Allow asks the browser, no Download while the firm's bridges are heard
@@ -802,3 +813,7 @@ run_nl_suggest.py                     120  TDSDESK_SITE=../app/dist-test NLS_ONL
 # next-fix-bank-plus (06-Dec-2026): a statement that prints its deposits with a leading plus ("+1,250.00") is read with them
 # where every line then follows the running balance; every other statement is read exactly as before (made-up statements)
 run_bank_plus_amounts.js              120
+# next-fix-payroll-clear (04-Dec-2026; the owner: "payroll is so confusing that I can not understand what to do"), cut down
+# 06-Dec-2026 to words only: the path of a month on the Payroll page (1 Salaries, 2 Check, 3 Save, 4 Post to Tally) and its one
+# line; what is saved, kept, said and shown in made-up flows is the same as before it (a record of the base build)
+run_payroll_same.py                   300  TDSDESK_SITE=../app/dist-test

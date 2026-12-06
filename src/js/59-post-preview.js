@@ -849,7 +849,7 @@ function postTargetHtml(co, company){
     : '<p data-post-target="" data-post-target-none="" class="bk-warn" style="margin:0 0 8px"><span data-post-target-words="">' + esc(TCloud.noTargetWords(company)) + "</span></p>";
   if (owner && !TCloud.pane.noTarget && list.length > 1)
     h += '<p style="margin:0 0 8px"><label class="note">Post through another bridge: <select data-post-target-pick="" aria-label="The bridge that posts">' +
-      list.map(x => '<option value="' + esc(x.id) + '"' + (r && x.id === r.id ? " selected" : "") + ">" + esc(TCloud.bridgeWords(x, company)) + "</option>").join("") + "</select></label></p>";
+      list.map(x => '<option value="' + esc(x.id) + '"' + (r && x.id === r.id ? " selected" : "") + ">" + esc(TCloud.bridgeWords(x, company, true)) + "</option>").join("") + "</select></label> " + PC_MAP_LINK + "</p>";
   return h;
 }
 function postTargetWire(box, co, company){

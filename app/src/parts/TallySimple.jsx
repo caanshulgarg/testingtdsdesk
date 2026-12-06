@@ -187,7 +187,7 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
       {/* next-fix-local-allow: folded, for support */}
       {/* (review of round 3, L6: folded only on the browser's-leave step 1; other steps as before) */}
       {now.heard && now.heard.length > 0 && (() => { const list = <div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
-        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.user + ": " + x.say}</li>))}</ul></div>;
+        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.who + ": " + x.say}</li>))}</ul></div>;
         return ["blocked", "ask"].includes(now.hook) ? <details className="tsm-more" data-tsm-more=""><summary className="linkbtn">More (for support)</summary>{list}</details> : list; })()}
     </div>;
   return <section className="tsm-card tsm-guide" aria-label="Connect Tally" data-tsm-guide={now ? now.n : "done"} data-tsm-hook={now ? now.hook || undefined : undefined} data-tsm-login={cs.login || undefined} data-tsm-forced={forced ? "" : undefined}>
@@ -733,7 +733,7 @@ const SORTS = [["need", "Needs attention first"], ["open", "Open in Tally first"
 const NO_F = { chip: "all", fma: [], fen: [], flast: "any", fopen: "any", fpc: [] };
 const VIEWS = [["all", "All clients", {}], ["need", "Needs attention", { chip: "need" }], ["books", "Bringing books", { fen: ["going"] }], ["upload", "Tally did not send", { fen: ["upload"] }]];
 const arr = (v) => (Array.isArray(v) ? v : []);
-const fOf = (ui) => ({ chip: ui.chip || "all", fma: arr(ui.fma), fen: arr(ui.fen), flast: ui.flast || "any", fopen: ui.fopen || "any", fpc: arr(ui.fpc), sort: ui.sort || "need", dir: ui.dir === -1 ? -1 : 1 });
+const fOf = (ui) => ({ chip: ui.chip || "all", fma: arr(ui.fma), fen: arr(ui.fen), flast: ui.flast || "any", fopen: ui.fopen || "any", fpc: [...new Set(arr(ui.fpc).flatMap(fpcIds).map(pcRep))], sort: ui.sort || "need", dir: ui.dir === -1 ? -1 : 1 });
 const viewSig = (f) => JSON.stringify([f.chip || "all", [...arr(f.fma)].sort(), [...arr(f.fen)].sort(), f.flast || "any", f.fopen || "any", [...arr(f.fpc)].sort(), f.sort || "need", f.dir === -1 ? -1 : 1]);
 // "open" | "away" | "" (not linked): the In Tally column, its chips "Open in Tally now" / "Not open in Tally", the filter,
 // their counts and the sort
@@ -750,8 +750,19 @@ function inTally(r, p, seen) {   // eslint-disable-line no-unused-vars
   if (isLinked(r)) { const t = r.cid ? tellRow(r.cid, r.company) : null; return !(t && t.away) && r.o.w === YES ? "open" : "away"; }
   return p.kind === "open" || p.kind === "company" ? "open" : "";
 }
-// the computer's name only (never its Windows login): "NAME · DOMAIN\user" → "NAME"
-const pcName = (d) => { const i = (d && d.info) || {}; return String(i.computer || (i.beat || {}).computer || (d && d.name) || "").split(/\s+·\s+/)[0].split("\\")[0].trim(); };
+// a view kept before next-fix-no-names holds the computer's name: the keys of that name (their ids), as the filter keeps
+// it now: EVERY key of that name (each login's key on a shared server), worked out again at each drawing, so a view
+// opened before the computers were read matches once they are
+const fpcIds = (y) => { let ds = []; try { ds = tallyDevs(); } catch (e) { ds = []; } if (ds.some((d) => d.id === y)) return [y];
+  const k = String(y).trim().toLowerCase(), m = ds.filter((x) => { const i = x.info || {}; return [i.computer, (i.beat || {}).computer, String(x.name || "").split(" · ")[0]].some((n) => { const v = String(n || "").trim().toLowerCase(); return !!v && (v === k || v.split(".")[0] === k); }); });
+  return m.length ? m.map((d) => d.id) : [y]; };
+if (typeof window === "object") window.FCTsmViews = { fpcIds };   // (the tests ask it: tests/run_no_names.py)
+// the Tally computer filter (next-fix-no-names): a computer key by its id, shown by its label ("Computer 2", "This computer"),
+// never its name or a Windows login
+// one option a computer (next-fix-no-names, the review's M3): each key stands for its label's first key, so two logins'
+// keys of one computer are one option, and a view keeping either matches both (src: app/src/lib/pcName.js PcName.rep)
+const pcRep = (id) => (id && typeof PcName === "object" && PcName.rep ? PcName.rep(id) : id);
+const pcWordOf = (id, devs) => { const d = devs.get(id); if (!d) return ""; const w = typeof tallyPcLabel === "function" ? tallyPcLabel(d) : "the Tally computer"; return w.charAt(0).toUpperCase() + w.slice(1); };
 // the companies FinCom keeps (tally_companies, as coRows reads them) by name, worked out once while they stay the same
 let CO_BY = { a: null, b: null, n: -1, m: new Map() };
 function coBy() {
@@ -765,7 +776,7 @@ function pcOfRow(r, devs, by) {
   if (!isLinked(r)) return "";
   const rs = by.get(coKey(r.company)) || [], l = rs.find((x) => String(x.client_id || "") === String(r.cid) && x.device_id) || rs.find((x) => x.device_id);
   const d = l && devs.get(l.device_id);
-  return d ? pcName(d) : "";
+  return d ? d.id : "";
 }
 // a row's place in each filter: {s: chips, m, e: [entries], l: [last entry], io, pc, days, lm, nm, i}
 function tagsOf(r, i, seen, devs, now, by) {
@@ -786,7 +797,7 @@ function tagsOf(r, i, seen, devs, now, by) {
   const l = !lm ? ["never"] : now - lm < 7 * 86400e3 ? (ISTD(lm) === ISTD(now) ? ["today", "week"] : ["week"]) : ["older"];
   let days = e && es === "behind" ? (typeof e.days === "number" ? e.days : parseInt(e.sub, 10) || 0) : 0;
   if (!days && r.act && r.act.kind === "bring") { try { days = daysOf(r.act.need).length; } catch (x) { days = 0; } }
-  return { r, i, s, m: m ? (m.st === "waiting" ? (m.idle ? "none" : "reading") : m.st) : "", e: en, l, io, pc: pcOfRow(r, devs, by), days, lm, nm: String(r.client || shown(r.company)).toLowerCase() };
+  return { r, i, s, m: m ? (m.st === "waiting" ? (m.idle ? "none" : "reading") : m.st) : "", e: en, l, io, pc: pcRep(pcOfRow(r, devs, by)), days, lm, nm: String(r.client || shown(r.company)).toLowerCase() };
 }
 // a row kept by the filters; skip: the one group its own counts leave out
 function keeps(t, f, skip) {
@@ -883,7 +894,7 @@ function Table({ rows, download, oneDl, cs, x, checkAgain }) {
   const cnt = (skip, key) => tg.reduce((n, t) => { if (keeps(t, f, skip)) { n.any = (n.any || 0) + 1; [].concat(t[key]).forEach((v) => { if (v) n[v] = (n[v] || 0) + 1; }); } return n; }, {});
   const nC = cnt("chip", "s"); nC.all = nC.any || 0;
   const nM = cnt("fma", "m"), nE = cnt("fen", "e"), nL = cnt("flast", "l"), nO = cnt("fopen", "io"), nP = cnt("fpc", "pc");
-  const pcs = [...new Set(tg.map((t) => t.pc).concat(f.fpc).filter(Boolean))].sort((a, b) => a.localeCompare(b, "en")).map((p) => [p, p]);
+  const pcs = [...new Set(tg.map((t) => t.pc).concat(f.fpc).filter((p) => p && devs.has(p)))].map((p) => [p, pcWordOf(p, devs)]).sort((a, b) => a[1].localeCompare(b[1], "en", { numeric: true }));
   const dir = f.dir, cmp = SORT_BY[f.sort] || SORT_BY.need;
   const kept = tg.filter((t) => keeps(t, f, "")).sort((a, b) => (f.sort === "need" ? dir * (a.i - b.i) : dir * cmp(a, b) || a.i - b.i));
   const list = kept.map((t) => t.r);
@@ -891,7 +902,7 @@ function Table({ rows, download, oneDl, cs, x, checkAgain }) {
   const tags = [f.chip !== "all" && ["chip", (CHIPS.find((c) => c[0] === f.chip) || [, f.chip])[1], { chip: "all" }],
     f.fma.length && ["fma", "Masters: " + lab(G_MA, f.fma), { fma: [] }], f.fen.length && ["fen", "Entries: " + lab(G_EN, f.fen), { fen: [] }],
     f.flast !== "any" && ["flast", "Last entry: " + lab(G_LAST, [f.flast]), { flast: "any" }], f.fopen !== "any" && ["fopen", lab(G_OPEN, [f.fopen]), { fopen: "any" }],
-    f.fpc.length && ["fpc", "Tally computer: " + f.fpc.join(", "), { fpc: [] }]].filter(Boolean);
+    f.fpc.length && ["fpc", "Tally computer: " + f.fpc.map((p) => pcWordOf(p, devs) || "a removed computer").join(", "), { fpc: [] }]].filter(Boolean);
   const nOn = tags.length, any = nOn > 0 || !!q;
   const clear = () => set(Object.assign({ q: "" }, NO_F));
   const w = headWords(rows), nc = rows.filter((r) => r.kind === "client").length, panel = !!ui.fpanel;

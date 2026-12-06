@@ -3,6 +3,9 @@
 // The parts come from tallyStatus() in src/js/49-tally-cloud.js; the history from tallyHistory() (24 hours, kept by the
 // cloud from each computer's heartbeats).
 import ListTable from "./ListTable.jsx";
+// (a member of staff: their own computer by its name, the others by their labels; lib/pcLabels.js, read from its global so
+// the top bar's first file does not carry it)
+const supportPc = (d, name) => (globalThis.FCPcs && FCPcs.supportPc ? FCPcs.supportPc(d, name) : S.account && S.account.me && S.account.me.role === "owner" ? name : d && typeof PcName === "object" ? PcName.label(d.id) : "A computer");
 const BRIDGE = { online: ["ok", "● Connected"], reconnecting: ["warn", "◐ Reconnecting…"], offline: ["bad", "○ Offline"], none: ["bad", "○ Not set up"] };
 const TALLY = { open: ["ok", "● Open"], busy: ["warn", "◐ Busy"], closed: ["bad", "○ Not open"] };
 const COMPANY = { linked: ["ok", "● Linked"], unlinked: ["warn", "○ Not linked"] };
@@ -39,7 +42,8 @@ function words(e) {
 
 // Settings → FinCom Bridge: the last 24 hours of each Tally computer's connection
 export function TallyHistory() {
-  const rows = typeof tallyHistory === "function" ? tallyHistory() : [];
+  const byName = new Map((TLight.st.devs || []).map((d) => [d.name, d]));
+  const rows = (typeof tallyHistory === "function" ? tallyHistory() : []).map((e) => Object.assign({}, e, { device: supportPc(byName.get(e.device), e.device) }));
   const devs = (TLight.st.devs || []).length;
   const offline = rows.filter((e) => e.kind === "bridge" && e.state === "offline");
   return <div className="pane" data-pane="tally-history"><h2>Connection history <span className="note" style={{ fontWeight: 400 }}>last 24 hours</span></h2>

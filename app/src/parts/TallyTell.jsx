@@ -10,10 +10,12 @@
 //             each person their own computer, owners every one (the cloud's own rule)
 // A cloud without 221: nothing at all, and no error.
 import { useEffect, useState } from "react";
-import { book as tellBook, computers, view, icon as tellIcon } from "../lib/tallyTell.js";
+import { book as tellBook, computers, view, icon as tellIcon, pcTell } from "../lib/tallyTell.js";
 import { TurnOn, bookSum, summary, askYear, fyLabel, partWords, pullWords } from "./TallyFetch.jsx";
 import { press, busyOf, lockOf, Said, useSaid, errWords } from "./TallyBtn.jsx";
-import { pcCtx, pcWord, scrubPc } from "../lib/pcLabels.js";
+import { pcCtx, pcWord } from "../lib/pcLabels.js";
+import PcLabel from "./PcLabel.jsx";
+import PcText from "./PcText.jsx";
 
 const isOwner = () => !!(typeof S === "object" && S.account && S.account.me && S.account.me.role === "owner");
 const mayWrite = () => (typeof S === "object" && S.account && S.account.me ? ["owner", "staff"].includes(S.account.me.role) : true);
@@ -98,7 +100,7 @@ export function TellLine({ cid, company = "", where = "row" }) {
   if (!ls.length && !e) return null;
   const Box = where === "tco" ? "div" : "span";
   return <Box className={where === "tco" ? "tco-under note tpt-tell" : "tpt-tell"} data-tell-of={cid} data-tell-where={where}>
-    {ls.map((x) => <span key={x.what} className="tpt-why tpt-tell-line" data-tell-line={x.code} data-tell-what={x.what}>{x.words}{x.fix && <>{" "}<TellFix fix={x.fix} cid={cid} b={b} /></>}</span>)}
+    {ls.map((x) => <span key={x.what} className="tpt-why tpt-tell-line" data-tell-line={x.code} data-tell-what={x.what}><PcText text={x.words} />{x.fix && <>{" "}<TellFix fix={x.fix} cid={cid} b={b} /></>}</span>)}
     {e && <span className="tpt-why tpt-tell-line" data-tell-line="earlier" data-tell-what="earlier">{e.words}{" "}<TellFix fix={e.fix || "add_year"} cid={cid} b={b} /></span>}
   </Box>;
 }
@@ -106,7 +108,7 @@ export function TellLine({ cid, company = "", where = "row" }) {
 // the computers' lines (A.2). The owner's standing rule (next-fix-basics-1): never a computer's name or another person's
 // Windows login on a page but Help & support: each computer is "This computer", "Your Tally computer" or "Computer 2"
 // (lib/pcLabels.js, the numbering every table shares), and the cloud's words, which name the computer ("Start FinCom
-// Bridge on <computer>."), say that label instead (scrubPc)
+// Bridge on <computer>."), are made again from the line's code with that label (lib/tallyTell.js pcTell)
 export function TellPcs({ title = "Computers that send Tally’s books" }) {
   if (!view()) return null;
   const pcs = computers();
@@ -121,11 +123,11 @@ export function TellPc({ d, ctx }) {
   if (!d || !d.words) return null;
   const c = ctx || pcCtx();
   return <li data-tell-pc={d.device} data-tell-pc-code={d.code} data-tell-pc-mine={d.mine ? "" : undefined}>
-    <span className="tpt-tell-pcname">{pcWord(d.device, c)}</span>{d.mine && <> <span className="tag ok">you</span></>}{": "}
-    <span data-tell-pc-words="">{scrubPc(d.words, d.device, d.computer, c)}</span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</li>;
+    <span className="tpt-tell-pcname"><PcLabel id={d.device}>{pcWord(d.device, c)}</PcLabel></span>{d.mine && <> <span className="tag ok">you</span></>}{": "}
+    <span data-tell-pc-words=""><PcText text={pcTell(d)} /></span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</li>;
 }
-export function TellPcWords({ id, ctx }) {
+export function TellPcWords({ id }) {
   if (!view()) return null;
   const d = computers().find((x) => x.device === id);
-  return d && d.words ? <span data-tell-pc={d.device} data-tell-pc-code={d.code}><span data-tell-pc-words="">{scrubPc(d.words, d.device, d.computer, ctx || pcCtx())}</span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</span> : null;
+  return d && d.words ? <span data-tell-pc={d.device} data-tell-pc-code={d.code}><span data-tell-pc-words=""><PcText text={pcTell(d)} /></span>{d.fix && <>{" "}<TellFix fix={d.fix} /></>}</span> : null;
 }

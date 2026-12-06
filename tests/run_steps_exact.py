@@ -104,9 +104,14 @@ def main():
         if n(G + " details[data-tsm-more]"): pg.click(G + " details[data-tsm-more] > summary"); pg.wait_for_timeout(200)
         ck = txt(G + " [data-tsm-cloud-knows]")
         ok("PC7" not in g["all"] and "PC7" not in ck, "1. the computer's name is never shown (%s)" % ck)
-        ok("asha: Tally’s port 9053 is used by ravi’s Tally (own port 9054)" in ck, "1. asha's exact problem with her own port (%s)" % ck)
-        ok("meena: Tally’s port 9053 is used by ravi’s Tally (own port 9056)" in ck, "1. meena's, with hers (%s)" % ck)
-        ok("ravi: connected" in ck, "1. ravi: connected (%s)" % ck)
+        # next-fix-no-names: no other person's Windows login: each is "Windows login <code>" (the seventh review: a code from
+        # the firm and the login, the same everywhere); the holder said by its own code, the same for both
+        L = lambda u: E("(u) => PcName.loginCode(u)", u)
+        la, lm, lr = L("PC7\\asha"), L("PC7\\meena"), L("PC7\\ravi")
+        ok(len({la, lm, lr}) == 3 and all(re.fullmatch(r"Windows login [A-Z0-9]{3,}", x) for x in (la, lm, lr)), "1. each login its own code (%s, %s, %s)" % (la, lm, lr))
+        ok(la + ": Tally’s port 9053 is used by " + lr + "’s Tally (own port 9054)" in ck, "1. asha's exact problem with her own port (%s)" % ck)
+        ok(lm + ": Tally’s port 9053 is used by " + lr + "’s Tally (own port 9056)" in ck, "1. meena's, with hers; the same holder (%s)" % ck)
+        ok(lr + ": connected" in ck and not any(u in ck for u in ("asha", "meena", "ravi")), "1. ravi: connected; no login named (%s)" % ck)
         ok(RAVI_CO not in g["all"] and "MADE-UP" not in txt("#app [data-tsm-head]"), "1. never ravi's company")
         ok(not g["login"] and "This Windows login: " not in g["all"] and "your" not in ck.lower(), "1. never says which login is this browser's (%s / %s)" % (g["login"], ck))
         shot("1-blocked")
@@ -123,7 +128,7 @@ def main():
         pg.wait_for_timeout(4000)
         g = guide()
         ok(g["now"] == "3" and g["hook"] == "clash" and g["states"][:2] == ["done", "done"], "2. the steps move on to step 3, the clash (%s %s %s)" % (g["now"], g["hook"], g["states"]))
-        ok("ravi’s Tally is using port 9053" in g["say"] and "Port 9054" in g["say"], "2. step 3: the clash with asha's own port (%s)" % g["say"])
+        ok("another login’s Tally is using port 9053" in g["say"] and "ravi" not in g["say"] and "Port 9054" in g["say"], "2. step 3: the clash with asha's own port (%s)" % g["say"])
         # the owner, 03-Dec-2026: the clear instruction, in order (why, what to do), said once and not the shared TallyPrime's port changed
         ok("Why:" in g["say"] and "What to do: 1. Ask the computer’s administrator to give your Windows login its own TallyPrime folder" in g["say"]
            and "Careful:" not in g["say"] and g["say"].count("own TallyPrime folder") == 1 and "PC7" not in g["say"],

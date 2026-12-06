@@ -17,7 +17,7 @@ anshul, ravi and meena each run their own Tally in their own Windows session; ea
      the company and what to do, never another person's bridge; staff link THEMSELVES to their own bridge ("Post through
      this bridge"); a bridge of theirs that stopped reading by itself is resumed by them (FinCom's own Stop: owners only).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bridge_per_user_ui.py"""
-import json, os, threading, functools, http.server
+import json, os, re, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +30,7 @@ def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
     if not c: fails.append(w)
 OWNER, RAVI, MEENA = "u-owner", "u-ravi", "u-meena"
+NOT_KNOWN = r"Computer [A-Z0-9]{3,} · Windows login [A-Z0-9]{5} · ZZ CO"
 def dev(i, user, tport, folder, bid, by=None):
     b = {"at": "ago:0.3", "version": "2.3.0", "computer": "NW144", "user": user, "mode": "main", "runMode": "user", "tally": True, "tallyState": "open", "open": ["ZZ CO"],
          "port": 9100 + tport - 9000, "tallyPort": tport, "dataFolder": folder}
@@ -63,6 +64,7 @@ SETUP = """([devs, prefs, links, members, role, me, balerts, local, stops]) => {
   // this browser's own bridge (paired here and proved within the last minutes), or none
   const lc = local ? {url: "http://127.0.0.1:" + local.port, key: "k", bridgeId: local.id, follow: true} : {url: "http://127.0.0.1:9100", key: "", bridgeId: "", follow: true};
   Bridge.cfg = () => Object.assign({}, lc); Bridge.proven = local ? {[lc.url]: Date.now()} : {};
+  if (local && local.user) Bridge.st = Object.assign(Bridge.st || {}, {state: "ok", user: local.user, computer: "NW144", bridgeId: local.id});
   TCloud.rpc = async (fn, a) => { window.__calls.push([fn, JSON.parse(JSON.stringify(a || {}))]); return fn.startsWith("tally_post_enqueue") ? {ok: true, id: a.p_id, company: "ZZ CO"} : {ok: true}; };
   S.account = Object.assign(S.account || {}, {me: Object.assign((S.account || {}).me || {}, {role})});
   TCloud.pane.devices = null; TCloud.pane.at = 0; TCloud.pane.err = ""; S.postTarget = {};
@@ -127,16 +129,19 @@ with sync_playwright() as p:
     # ---- 2. the Post confirm step, as the owner: names the bridge; another may be picked; changes only never offered
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "owner", OWNER)
     r = E(CONFIRM, [BR])
-    ok(r["words"] == "NW144 · anshul · ZZ CO · C:\\Users\\Public\\TallyPrime\\data", "2. the confirm step names computer · Windows user · company · data folder (%s)" % r["words"])
+    # next-fix-no-names: the computer by its label, the login by its code, no data folder (it can hold a login).
+    # "your login" is said only when this browser knows the person's own Windows login (its own bridge found here); in
+    # these cases the browser has no bridge of its own (local=None), so the person's bridge reads by its login's code
+    ok(re.fullmatch(NOT_KNOWN, r["words"] or ""), "2. the confirm step names computer · Windows user · company, by labels (%s)" % r["words"])
     ok(r["options"] is not None and BM not in r["options"] and set(r["options"]) == {BA, BR}, "3. the owner's picker offers the bridges that may post, never meena's (changes only) (%s)" % r["options"])
-    ok(r.get("after") == "NW144 · ravi · ZZ CO · D:\\TallyData\\Ravi" and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
+    ok(re.match(r"Computer [A-Z0-9]{3,} · Windows login [A-Z0-9]{3,} · ", r.get("after", "")) and "ravi" not in r.get("after", "") and r.get("after", "").endswith(" · ZZ CO") and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
     ok(r["posted"] is True and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "2. the posting is queued for ravi's bridge, named with its computer (%s %s %s)" % (r["enq"], r.get("dev"), r.get("err", "")))
     # as Ravi (staff, linked to his own bridge): his bridge named, no picker, queued for it
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", RAVI)
     ok(pg.locator("#app [data-changes-only-switch]").count() == 0 and pg.locator("#app [data-member-link-pick]").count() == 0 and pg.locator("#app [data-member-link-self]").count() == 0
        and "Changes only: never posts" in txt('#app [data-computer="%s"]' % DM), "1. staff see the states, no switch, no linking of others (Ravi is linked to his own already)")
     r = E(CONFIRM, [None])
-    ok(r["words"] == "NW144 · ravi · ZZ CO · D:\\TallyData\\Ravi" and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.fullmatch(NOT_KNOWN, r["words"] or "") and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
     # as Meena (staff, linked to her changes-only bridge): never offered it; the computer's main bridge as before (no target)
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", MEENA)
     r = E(CONFIRM, [None])
@@ -153,11 +158,11 @@ with sync_playwright() as p:
     ok(c and c[-1][1] == {"p_user": RAVI, "p_device": DR, "p_bridge": BR}, "#4. he links himself, no owner needed (%s)" % c)
     tally_page([], [], "staff", RAVI)
     r = E(CONFIRM, [None])
-    ok(r["words"] == "NW144 · ravi · ZZ CO · D:\\TallyData\\Ravi" and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.fullmatch(NOT_KNOWN, r["words"] or "") and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # the owner, not linked: his own bridge too (not the company's computer by chance)
     tally_page([], [], "owner", OWNER)
     r = E(CONFIRM, [None])
-    ok(r["words"].startswith("NW144 · anshul") and r["enq"] == [["tally_post_enqueue_to", BA]], "#3. the owner, not linked: his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.fullmatch(NOT_KNOWN, r["words"] or "") and r["enq"] == [["tally_post_enqueue_to", BA]], "#3. the owner, not linked: his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # Durgesh: his bridge runs on the old shared key (made by the owner); this browser proved it: self-linked first, then through it
     BD = "go-dddd000004"
     devs3 = [dict(d, info=dict(d["info"], bridges=dict(d["info"]["bridges"]))) for d in DEVS]
@@ -225,14 +230,26 @@ with sync_playwright() as p:
                   "info": {"idRefused": {"bridge": BA, "words": W, "at": "ago:0.2"}}})
     BAL = [{"id": 7, "bridge_id": BA, "device_id": "d0000000-0000-4000-8000-0000000000a9", "tried_computer": "NW144", "tried_user": "durgesh", "words": W, "at": "ago:0.2", "last_at": "ago:0.2", "read_at": None}]
     tally_page([], [], "owner", OWNER, BAL, devs2)
-    ok(W in txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]'), "4. the refused computer key's own line shows FinCom's words (%s)" % txt('#app [data-id-refused]')[:160])
+    # (exact words: FinCom's sentence made again from the owning key, its login's number and where it is; the key that tried is
+    # on the same computer as anshul's)
+    # (the login's number: each key's paired login by when the key was made, never moving: anshul's key is NW144's first)
+    ok(re.fullmatch("A computer\u2019s key: This computer key cannot use bridge %s: it belongs to Windows login [A-Z0-9]{3,} on Computer [A-Z0-9]{3,}\\. Ask the firm\u2019s owner\\." % BA, txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]')) is not None,
+       "4. the refused computer key's own line says FinCom's words, made again with the owning key's login and computer (next-fix-no-names) (%s)" % txt('#app [data-id-refused]')[:160])
     pg.click('#app [data-computer="%s"] [data-release-identity="%s"]' % (DA, BA)); pg.wait_for_timeout(300)
     pg.fill("#releaseWhy", "durgesh copied the settings"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
     c = [x for x in E("window.__calls") if x[0] == "tally_bridge_reset"]
     ok(c and c[-1][1] == {"p_bridge": BA, "p_why": "durgesh copied the settings"}, "4. the owner releases the bridge's identity, with why (%s)" % c)
     E("render()"); pg.wait_for_timeout(300)
     bell = E("AlertHub.list().filter(x => x.key.startsWith('bridgeid:')).map(x => x.text)")
-    ok(bell == ["NW144 · durgesh tried to use bridge %s, which belongs to another computer; FinCom refused it." % BA], "4. ONE bell alert for the owner naming the computer and Windows user that tried (%s)" % bell)
+    # (its headline says what its details say, in the same words: the owning key's login and its computer's label, never
+    # "the same computer" with nothing before it; check round 1 of this run, finding 7)
+    ok(len(bell) == 1 and re.fullmatch(r"A FinCom Bridge of another login on Computer [A-Z0-9]{3,} tried to use bridge %s, which belongs to Windows login [A-Z0-9]{3,} on Computer [A-Z0-9]{3,}; FinCom refused it\." % BA, bell[0]), "4. ONE bell alert for the owner, never naming the computer or the Windows login that tried, its headline as its details (next-fix-no-names) (%s)" % bell)
+    # (the owner's own bridge, his browser on that computer: "your login on this computer" in the headline and the details)
+    own = E("""([da, ba]) => { const l0 = TCloud.localRow, u0 = Bridge.st.user; TCloud.localRow = () => ({device: {id: da}}); Bridge.st.user = 'NW144\\\\anshul'; PcName.memo = {k: null};
+      const r = [(AlertHub.list().find(x => x.key.startsWith('bridgeid:')) || {}).text, pcRefused(ba, null, 'd0000000-0000-4000-8000-0000000000a9')]; TCloud.localRow = l0; Bridge.st.user = u0; PcName.memo = {k: null}; return r; }""", [DA, BA])
+    # (the seventh review: the key that tried is said by its own label; it is "this computer" only with proof)
+    ok(re.fullmatch(r"A FinCom Bridge of another login on Computer [A-Z0-9]{3,} tried to use bridge %s, which belongs to your login on this computer; FinCom refused it\." % BA, own[0] or "") is not None and "it belongs to your login on this computer" in own[1],
+       "4. the owner's own bridge, his browser on that computer: the headline and the details both say 'your login on this computer' (%s)" % own)
     E("AlertHub.list().find(x => x.key.startsWith('bridgeid:')).act.run()"); pg.wait_for_timeout(400)
     ok([x for x in E("window.__calls") if x[0] == "tally_bridge_alert_read"] == [["tally_bridge_alert_read", {"p_id": 7}]], "4. Mark read: tally_bridge_alert_read")
     tally_page([], [], "staff", RAVI, BAL, devs2)
@@ -245,6 +262,13 @@ with sync_playwright() as p:
     # person is shown; the rest of the cloud's words, the advice, reach them as they are
     WN2 = "Nobody can post into ZZ CO just now: the only computer that has it open is set to Changes only. Open the company in Tally on a computer that may post, or ask the owner to switch Changes only off for that bridge."
     ok(msg == WN2, "4. the nobody-can-post words reach the person posting as they are, computer names left out (%s)" % msg[:160])
+    # Ravi on the server, his own bridge found by this browser (so his Windows login is known): "your login", same bridge
+    # (last, its stand-ins stay: this browser's bridge answers and says whose it is)
+    E("""() => { Bridge.refresh = async () => Bridge.st; Bridge.on = () => true; Bridge.up = () => true; Bridge.blocked = () => false; }""")
+    tally_page([], [], "staff", RAVI, local={"id": BR, "port": 9101, "user": "ravi"})
+    r = E(CONFIRM, [None])
+    ok(re.fullmatch(r"This computer · your login · ZZ CO", r["words"] or "") and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR,
+       "#3. his own bridge found here: 'your login', queued for the same bridge (%s | %s)" % (r["words"], r["enq"]))
     ok(not errors, "no page errors" + ("" if not errors else ": " + errors[0][:300]))
     br.close()
 print("all passed" if not fails else str(len(fails)) + " FAILED")

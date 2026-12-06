@@ -270,7 +270,7 @@ def main():
            "4. connection off: the top line and step 3 say so (%s | %s)" % (txt("#app [data-tsm-top]")[:100], txt("#app [data-tsm-now]")[:100]))
         held = {"port": 9000, "ok": False, "skipped": True, "n": 0, "error": "Tally of made-up-b", "reason": "another user"}
         scene([adev([held], why="connection off", say=CLASH), bdev(port=9000)], cos, CL, A_PINGS)
-        ok(txt("#app [data-tsm-top-title]") == "Not connected yet: step 3 of 6" and attr("#app [data-tsm-guide]", "data-tsm-hook") == "clash" and "is taken by the Tally of made-up-b" in txt("#app [data-tsm-now]"),
+        ok(txt("#app [data-tsm-top-title]") == "Not connected yet: step 3 of 6" and attr("#app [data-tsm-guide]", "data-tsm-hook") == "clash" and "is taken by another login’s Tally" in txt("#app [data-tsm-now]"),
            "4. port taken: the top line and step 3 say so (%s)" % txt("#app [data-tsm-now]")[:140])
 
         print("== 5. this login's own port: the same number on every look, never B's")

@@ -53,6 +53,33 @@ export function book(cid, company) {
   const k = norm(company);
   return (k && all.find((b) => norm(b.company) === k)) || all.find((b) => b.cause && b.cause.code) || all[0];
 }
+// next-fix-no-names (fix round 2 of check round 1, finding 1): the book's sentences (cause, read, post, changes, earlier) and
+// the bell's 'tell' rows are A.1's fixed words with only the company in them (migration 221: "no computer or user names"):
+// shown as written, never looked at, so a company named like a login ("PC\Rent 2026") is never changed. Only the computers'
+// lines name a computer: pcTell makes them again from their code
+const scrub = (t) => (typeof pcScrub === "function" ? pcScrub(t, "tell") : t);
+// the cloud's computer line (migration 221 tally_tell_device: "Open Tally on <computer>." and its kin) made again from its
+// code with the computer's label, and its login when that computer has several ("this computer (Windows login 2)"); a code
+// not known: the line's own computer field said as the label (next-fix-no-names)
+const PC_TELL = { bridge_off: "Start FinCom Bridge on #.", old_bridge: "Update FinCom Bridge on #.", tally_closed: "Open Tally on #.", run_as_admin: "Tally on # runs as administrator. Open it normally.",
+  addon: "Load the FinCom add-on in Tally on # (F1 › TDLs & Add-ons).", paused: "Reading is paused on #. Click Resume in the tray icon." };
+export function pcWho(id) {
+  const P = typeof PcName === "object" ? PcName : null; if (!P || !id) return "a computer";
+  const m = P.get(), g = m.pc.get(id), d = g && g.logins.length > 1 ? P.all().find((x) => x.id === id) : null, l = d ? P.login(id, P.users(d)[0]) : "";
+  return m.word(id) + (l && l !== "your login" ? " (" + l + ")" : "");
+}
+// (fix round 1 of the seventh review, finding 16: the label it puts in is the sentence's one link, FCPcText.linked; a code
+// FinCom does not know is said in fixed words, never the cloud's sentence with a name taken out)
+export function pcTell(d) {
+  if (!d || !d.words) return "";
+  const P = typeof PcName === "object" ? PcName : null, w = d.device ? pcWho(d.device) : "a computer", cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  // (a code not known: its words as the cloud's tell words, unless they hold the line's own computer field: fixed words)
+  const c = String(d.computer || "").trim().toLowerCase(), named = c.length > 1 && String(d.words).toLowerCase().split(/[^\p{L}\p{N}_.-]+/u).some((x) => x.replace(/\.$/, "") === c);
+  if (!PC_TELL[d.code] && !named) return scrub(d.words);
+  const t = PC_TELL[d.code] || "Check FinCom Bridge on #.";
+  const o = cap(t.replace("#", w)), lw = d.device && P ? P.get().word(d.device) : "";
+  return lw && globalThis.FCPcText ? FCPcText.linked(o, [{ id: d.device, w: o.startsWith(cap(lw)) ? cap(lw) : lw }]) : o;
+}
 export function device(id) { const v = view(); return (v && id && v.computers.find((d) => d && d.device === id)) || null; }
 export const computers = () => { const v = view(); return v ? v.computers.filter(Boolean) : []; };
 
@@ -81,4 +108,4 @@ export function bell(unread) {
   });
 }
 
-if (typeof globalThis === "object") globalThis.FCTell = { load, view, book, device, computers, icon, chip, bell, forget, nextOpen };
+if (typeof globalThis === "object") globalThis.FCTell = { load, view, book, device, computers, icon, chip, bell, forget, nextOpen, pcTell };

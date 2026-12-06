@@ -7,6 +7,7 @@ import Msg from "../parts/Msg.jsx";
 import ListTable from "../parts/ListTable.jsx";
 import { ClearBtn } from "../parts/Bell.jsx";
 import NeedAction from "../parts/NeedAction.jsx";
+import PcLabel from "../parts/PcLabel.jsx";
 import HeldBlock, { foldHeld } from "../parts/HeldBlock.jsx";
 
 const FILTERS = [["all", "All"], ["waiting", "Waiting"], ["held", "Held"], ["mismatch", "Mismatch"], ["today", "Today"]];
@@ -21,6 +22,12 @@ const STATE_CLS = { applied: "ok", duplicate: "no", stale: "no", replaced: "no",
 //   Being fetched (quiet, grey): FinCom or the bridge is still at it; they enter the books by themselves;
 //   nothing at all when nothing waits.
 const n = (k) => k + (k === 1 ? " entry" : " entries");
+// next-fix-no-names: the computer a line came from is its label ("Computer 2", "this computer"), never its name
+// (worked out once a line while the computers stay the same: 5,000 held lines draw as fast as before)
+const PCL = { c: null, m: new WeakMap() };
+const pcOfLine = (r) => { const c = PcName.get().cache; if (PCL.c !== c) { PCL.c = c; PCL.m = new WeakMap(); }
+  let w = PCL.m.get(r); if (w === undefined) { w = r.device_id || r.pc ? Rec.pcOf(Rec.devOf(r.device_id), r.pc) : ""; PCL.m.set(r, w); } return w; };
+const from = (r) => { const w = pcOfLine(r); return w ? " from " + w : ""; };
 // Clear (08-Oct-2026): each "Needs you" group and the "being fetched" note has a Clear; cleared (by this person: their
 // lines, AlertClear in src/js/63-alerts.js) they are not shown again, until another line comes. The table below keeps
 // every line, with its Apply now: clearing hides the notification only, it never applies or releases a line.
@@ -43,13 +50,13 @@ function SyncFlow({ flow: all, canApply, busy }) {
         <NeedAction g={g} canApply={canApply} busy={busy} />
         {" "}<ClearBtn x={clr} />
         {g.lines.length > 0 && <details style={{ margin: "2px 0 0" }}><summary className="note" style={{ cursor: "pointer" }}>Which entries</summary>
-          {g.lines.map((r) => <div key={r.id} className="note" data-sync-needs-line={String(r.id)}>{Rec.entry(r) + (r.pc ? " from " + r.pc : "") + ", received " + tallyHm(r.received_at) + (r.held_why ? ": " + r.held_why : "")}</div>)}</details>}
+          {g.lines.map((r) => <div key={r.id} className="note" data-sync-needs-line={String(r.id)}>{Rec.entry(r) + from(r) + ", received " + tallyHm(r.received_at) + (r.held_why ? ": " + pcScrub(r.held_why, "held") : "")}</div>)}</details>}
       </div>)}
     </div>}
     {fetching.length > 0 && <div className="note" data-sync-fetching="" style={{ margin: "0 0 8px" }}>
       {n(fetching.length) + " being fetched from Tally; " + (fetching.length === 1 ? "it enters" : "they enter") + " the books by themselves" + (reasons.length ? " (now: " + reasons.join("; ") + ")" : "") + ". "}
       <details style={{ display: "inline" }}><summary style={{ cursor: "pointer", display: "inline" }}>Which entries</summary>
-        {fetching.map(({ r, why }) => <div key={r.id} data-sync-fetching-line={String(r.id)}>{Rec.entry(r) + (r.pc ? " from " + r.pc : "") + ", received " + tallyHm(r.received_at) + (r.state === "held" && r.held_why ? ", not yet entered in the books: " + r.held_why : ": " + why)}</div>)}</details>
+        {fetching.map(({ r, why }) => <div key={r.id} data-sync-fetching-line={String(r.id)}>{Rec.entry(r) + from(r) + ", received " + tallyHm(r.received_at) + (r.state === "held" && r.held_why ? ", not yet entered in the books: " + pcScrub(r.held_why, "held") : ": " + why)}</div>)}</details>
       {" "}<ClearBtn x={fclr} />
     </div>}
   </>;
@@ -89,7 +96,7 @@ export default function SyncActivity() {
       cols={[
         { k: "saved", role: "date", label: "Saved in Tally", v: (r) => r.saved_at || "", cell: (r) => (r.saved_at ? tallyHm(r.saved_at) : "—") },
         { k: "entry", role: "number", label: "Entry", v: (r) => Rec.entry(r), cell: (r) => <>{Rec.entry(r)}{!S.syncClient && coName(r.client_id) && <div className="nr">{coName(r.client_id)}</div>}</> },
-        { k: "pc", role: "party", label: "PC", v: (r) => r.pc || "", cell: (r) => r.pc || "—" },
+        { k: "pc", role: "party", label: "Computer", v: pcOfLine, cell: (r) => (pcOfLine(r) ? <PcLabel id={r.device_id}>{pcOfLine(r)}</PcLabel> : "—") },
         { k: "state", role: "status", label: "State", v: (r) => Rec.stateWords(r), cell: (r) => <span className={"tag " + (STATE_CLS[r.state] || "warn")} data-sync-state={r.state} style={{ whiteSpace: "normal" }}>{Rec.stateWords(r)}</span> },
         { k: "act", label: "Action", v: (r) => Rec.actWords(r), cell: (r) => <span data-sync-act="">{Rec.actWords(r)}</span> },
         { k: "recv", label: "Reached FinCom", v: (r) => r.received_at || "", cell: (r) => (r.received_at ? tallyHm(r.received_at) : "—") },

@@ -201,7 +201,10 @@ const Bridge = {
       if (!again && await this.refind()) return this.call(path, body, ms, true);
       throw {code: "bridge_other_user", message: "The FinCom Bridge at " + c.url + " is another Windows user's on this computer, and FinCom did not find yours on ports 9100\u20139199. Install FinCom Bridge for your own Windows user (the setup, \u201cJust for me\u201d)."};
     }
-    if (!r.ok || !j || j.ok === false) throw {code: r.status === 401 ? "bridge_key" : "bridge", message: (j && (j.error || j.message)) || ("The bridge answered with error " + r.status + ".")};
+    // next-fix-no-names: the bridge's own sentences lose another person's login and the computer's name where they enter
+    // the page (app/src/lib/pcName.js PcName.scrub / deep); the data it reads from Tally and Tally's words are left as they are
+    if (!r.ok || !j || j.ok === false) throw {code: r.status === 401 ? "bridge_key" : "bridge", message: PcName.scrub((j && (j.error || j.message)) || ("The bridge answered with error " + r.status + "."), path, true)};
+    if (!/^\/(ledger|vouchers|logtail|fvu)/.test(path)) PcName.deep(j, 0, path, true);
     return j;
   },
   // fresh: a person's action (opening FinCom, posting, connecting) may ask Tally which companies are open. The minute

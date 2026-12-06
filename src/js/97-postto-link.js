@@ -22,12 +22,12 @@ function postLineFor(co){
   // one decision): that is the line's cause, never "not running", "Install" or a computer's name)
   const leave = !local && Bridge.leaveOff();
   if (main){
-    bridge = "FinCom Bridge " + (main.version || ""); computer = main.computer || ""; tally = main.online ? main.tally : "";
-    if (!main.online){ state = ""; action = leave ? Bridge.say(null, "") : "FinCom Bridge on " + main.computer + " is not running"; go = "tally"; }
-    else if (main.tally !== "open" && main.tally !== "busy" && !(local && bridgeLive(co))){ state = ""; action = "Tally not open on " + main.computer; }
+    bridge = "FinCom Bridge " + (main.version || ""); computer = tallyPcLabel(main.device); tally = main.online ? main.tally : "";
+    if (!main.online){ state = ""; action = leave ? Bridge.say(null, "") : "FinCom Bridge on " + computer + " is not running"; go = "tally"; }
+    else if (main.tally !== "open" && main.tally !== "busy" && !(local && bridgeLive(co))){ state = ""; action = "Tally not open on " + computer; }
   } else if (local){
-    bridge = "FinCom Bridge " + (Bridge.st.version || ""); computer = Bridge.st.computer || "this computer"; tally = bridgeLive(co) ? "open" : "";
-    if (!bridgeLive(co)){ state = ""; action = Bridge.st.tallyUp ? "Open " + company + " in Tally" : "Tally not open on " + (Bridge.st.computer || "this computer"); }
+    bridge = "FinCom Bridge " + (Bridge.st.version || ""); computer = "this computer"; tally = bridgeLive(co) ? "open" : "";
+    if (!bridgeLive(co)){ state = ""; action = Bridge.st.tallyUp ? "Open " + company + " in Tally" : "Tally not open on this computer"; }
   } else if (Bridge.on()){ bridge = "FinCom Bridge"; state = ""; action = Bridge.say(null, "FinCom Bridge is not answering on this computer"); go = "tally"; }
   else { state = ""; action = leave ? Bridge.say(null, "") : "Install FinCom Bridge"; go = "tally"; }
   if (lp){ if (!lp.linked.length){ state = ""; action = "Link to Tally"; go = "tally"; } else if (!lp.allowed.length){ state = ""; action = "Allow posting"; go = "cotally"; } }

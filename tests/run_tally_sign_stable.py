@@ -170,7 +170,7 @@ with sync_playwright() as p:
     s = watch("two users")
     ok(s["code"] == "ready", "anshul's bridge here with Tally open, Ranjeet's closed on the same computer: “Tally ready” (%s)" % s["code"])
     raw = pg.evaluate("(cid) => { const s = tallySignNow(S.companies[cid]); return [s.on, s.local, s.pc]; }", cid)
-    ok(raw[0] is True and raw[1] is True and "anshul" in (raw[2] or ""), "the firm's sign: this computer, anshul's bridge, not Ranjeet's (%s)" % (raw,))
+    ok(raw[0] is True and raw[1] is True and raw[2] == "this computer", "the firm's sign: this computer, anshul's bridge, not Ranjeet's (said as this computer, never a name: next-fix-no-names) (%s)" % (raw,))
 
     # 8. the cloud's heartbeats: a stopped bridge's last beat seen late is not fresh; a missed beat does not flip
     pg.evaluate("TallySteady.reset()")
@@ -213,7 +213,7 @@ with sync_playwright() as p:
     pg.evaluate("() => { goStep('post', 'bills'); }"); pg.wait_for_timeout(500)
     ps = pg.evaluate("(cid) => { const s = postStatusFor(S.companies[cid]); return [s.where, s.problem && s.problem.text, tallySign(S.companies[cid]).words, s.on]; }", cid)
     # next-link-record (the owner's step 2): the Post line says the client's one word (Linked), from the same steady sign
-    ok(ps[0] == "Linked" and ps[3] == "NWS144 (anshul)" and ps[2] == "Tally ready on NWS144 (anshul)" and not ps[1], "Post line: the one word, “Linked”, on NWS144 (anshul), no problem (%s)" % (ps,))
+    ok(ps[0] == "Linked" and re.fullmatch(r"Computer [A-Z0-9]{3,}", ps[3]) is not None and ps[2] == "Tally ready on " + ps[3] and not ps[1], "Post line: the one word, “Linked”, on Computer 1 (its label: next-fix-no-names), no problem (%s)" % (ps,))
     pl = pg.evaluate("() => [document.querySelectorAll('#app [data-post-line]').length, document.getElementById('app').innerText.includes('Posting into')]")
     ok(pl == [0, False], "on the page: no status line (next-tally-icon) (%s)" % pl)
     put(None, [dev("d2", "Office computer", "NWS144", "NW144\\anshul", ago=5, tallyState="closed", tally=False, open=[])]); tick(1)

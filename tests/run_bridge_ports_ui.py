@@ -66,7 +66,7 @@ with sync_playwright() as p:
     pg.goto("http://localhost:8163/#pair=" + CODE); pg.wait_for_timeout(4000)
     cfg = pg.evaluate("Bridge.cfg()")
     ok(cfg.get("key") == KEY and cfg.get("url") == "http://127.0.0.1:9102" and cfg.get("bridgeId") == BID, "1. connected to this user's bridge on 9102 (proved with the code, then with its key), not the rogue on 9100: %r" % {k: cfg.get(k) for k in ("url", "bridgeId")})
-    ok("Connected to FinCom Bridge on NW144" in pg.inner_text("body"), "1. and says so")
+    ok("Connected to FinCom Bridge on this computer" in pg.inner_text("body") and "NW144" not in pg.inner_text("body"), "1. and says so (never the computer's name: next-fix-no-names)")
     rogue_clean("1")
     # 2. moved to 9105 (9102 now free): found again by its proof, the rogue (replaying) never picked
     route_all(pg, {9100: rogue, 9105: mine(9105, None)})

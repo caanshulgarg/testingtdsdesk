@@ -148,12 +148,12 @@ const Rec = {
   // the lines received or held more than 2 minutes ago, each with why it waits: the PC offline, Tally closed there, or
   // the cloud's own words (held_why)
   waiting(){
-    const now = Date.now();
+    const now = Date.now(), c = PcName.get().cache;
     return this.sorted().filter(r => (r.state === "received" || r.state === "held" || r.state === "fetching") && r.received_at && now - Date.parse(r.received_at) > 120000).map(r => {
-      const d = this.devOf(r.device_id), pc = r.pc || (d && ((d.info || {}).computer || d.name)) || "the Tally computer";
-      let why = r.held_why || "";
-      if (!why && d){ const ds = devState(d, now); why = ds.bridge === "offline" || ds.bridge === "none" ? pc + " is offline" : ds.tally === "closed" ? "Tally not open on " + pc : ""; }
-      else if (d && r.state === "received"){ const ds = devState(d, now); if (ds.bridge === "offline" || ds.bridge === "none") why = pc + " is offline"; else if (ds.tally === "closed") why = "Tally not open on " + pc; }
+      const d = this.devOf(r.device_id), x = this.rowWords(r, d, c), pc = x.pc;
+      let why = x.why;
+      if (!why && d){ const ds = devState(d, now); why = ds.bridge === "offline" || ds.bridge === "none" ? pcCap(pc) + " is offline" : ds.tally === "closed" ? "Tally not open on " + pc : ""; }
+      else if (d && r.state === "received"){ const ds = devState(d, now); if (ds.bridge === "offline" || ds.bridge === "none") why = pcCap(pc) + " is offline"; else if (ds.tally === "closed") why = "Tally not open on " + pc; }
       return {r, why: why || "not yet entered in the books"};
     });
   },
@@ -198,21 +198,21 @@ const Rec = {
   },
   // {needs: [{key, kind, cid, company, day (yyyy-mm-dd), lines, text}], fetching: [{r, why}]}
   flow(){
-    const needs = new Map(), fetching = [];
+    const needs = new Map(), fetching = [], c = PcName.get().cache;
     this.waiting().forEach(w => {
       const r = w.r, kind = this.needKind(r);
       if (!kind){ fetching.push(w); return; }
       const company = r.company || (((S.companies || {})[r.client_id] || {}).name) || "a company";
       const day = /^\d{4}-\d{2}-\d{2}/.test(String(r.vch_date || "")) ? String(r.vch_date).slice(0, 10) : istDay(r.received_at) || "";
-      const dev = this.devOf(r.device_id), pc = r.pc || (dev && ((dev.info || {}).computer || dev.name)) || "the Tally computer";
-      const key = kind + "|" + company + "|" + (kind === "readstop" ? pc : kind === "masters" || kind === "baseline" ? "" : day) + (kind === "other" ? "|" + String(r.held_why || "") : "");
+      const dev = this.devOf(r.device_id), pc = this.rowWords(r, dev, c).pc;
+      const key = kind + "|" + company + "|" + (kind === "readstop" ? pc : kind === "masters" || kind === "baseline" ? "" : day) + (kind === "other" ? "|" + (globalThis.pcHash || String)(r.held_why || "") : "");
       if (!needs.has(key)) needs.set(key, {key, kind, cid: r.client_id || "", company, day: kind === "readstop" || kind === "masters" || kind === "baseline" ? "" : day, pc, deviceId: r.device_id || "", lines: []});
       needs.get(key).lines.push(r);
     });
     const n = (k) => k + (k === 1 ? " entry" : " entries"), out = [...needs.values()].sort((a, b) => a.company.localeCompare(b.company) || b.day.localeCompare(a.day));
     out.forEach(g => {
       const k = g.lines.length, d = g.day ? fmtDate(g.day) : "", head = g.company + (d ? " · " + d : "") + ": ";
-      const w = String(g.lines[0].held_why || ""), m = /^FinCom id (\S+)/.exec(w);
+      const w = pcScrub(String(g.lines[0].held_why || ""), "held"), m = /^FinCom id (\S+)/.exec(w);
       g.text = head + (g.kind === "daybook" ? n(k) + " could not be read from Tally yet \u2014 FinCom brings " + (d || "that day") + " from Tally by itself"
         : g.kind === "dupid" ? n(k) + " carry FinCom id " + (m ? m[1] : "") + ", which is on another Tally entry already \u2014 check Tally for a double posting; FinCom then brings " + (d || "that day") + " by itself"
         : g.kind === "readstop" ? n(k) + " waiting: reading from Tally is stopped on " + g.pc + " \u2014 " + (this.role() === "owner" ? "Resume reading" : "an owner of the firm resumes it on the Tally page")
@@ -276,7 +276,7 @@ const Rec = {
       if (!d || d.revoked || seen.has(d.id)) return;
       seen.add(d.id);
       const info = d.info || {}, b = info.beat || {};
-      [].concat(b.recorderStuck || []).forEach(x => { if (x && x.company && num(x.n) > 0) out.push({company: String(x.company), n: num(x.n), since: x.since || "", day: x.day || "", pc: info.computer || d.name || "the Tally computer", deviceId: d.id}); });
+      [].concat(b.recorderStuck || []).forEach(x => { if (x && x.company && num(x.n) > 0) out.push({company: String(x.company), n: num(x.n), since: x.since || "", day: x.day || "", pc: this.pcOf(d), deviceId: d.id}); });
     });
     return out;
   },
@@ -443,7 +443,17 @@ const Rec = {
     Object.values(info.bridges || {}).forEach(b => [].concat((b && b.open) || []).forEach(n => s.add(n)));
     return [...s].filter(Boolean);
   },
-  pcOf(dev){ return ((dev && dev.info) || {}).computer || (dev && dev.name) || "the Tally computer"; },
+  // a computer in words: its label ("Computer 2", "this computer"), never its name (next-fix-no-names); a line's own pc
+  // (the cloud's) said with the label too
+  // a line's computer and reason as shown (its label, the reason's names said as labels), kept with the line while the
+  // computers stay the same (next-fix-no-names: thousands of held lines, every drawing)
+  rowMemo: new WeakMap(),
+  rowWords(r, d, c = PcName.get().cache){
+    const h = this.rowMemo.get(r);
+    if (h && h.c === c && h.d === d && h.w === r.held_why) return h;
+    const x = {c, d, w: r.held_why, pc: this.pcOf(d, r.pc), why: pcScrub(r.held_why || "", "held")}; this.rowMemo.set(r, x); return x;
+  },
+  pcOf(dev, pc){ return dev ? tallyPcLabel(dev) : pc ? PcName.ofHost(pc) : "the Tally computer"; },
   // (bridge 2.3.1, the owner's last change: nothing is switched off by the 2-second rule any more; the per-company
   // "switched off" lines and their "Changes come from" advice are gone. A request not answered in time is said on the
   // computer's line, TCloud.readState)

@@ -12,7 +12,7 @@
   - every posting goes through FinCom's cloud queue when the client is linked there, also with the bridge on this
     computer; straight to the bridge otherwise, and then recorded (tally_post_record; an older cloud without it: no error).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_post_page.py"""
-import os, threading, functools, http.server
+import os, re, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -87,7 +87,7 @@ with sync_playwright() as p:
     E("() => { S.account = window.__acct; S.view = 'company'; goStep('post', 'bills'); }"); pg.wait_for_timeout(500)
     E("() => { choiceConfirm(CO(), 'postTo', 'GARG SHEKHAR & COMPANY'); render(); }"); pg.wait_for_timeout(300)
     # C15: one line
-    ok(pg.locator("#app [data-post-line]").count() == 0 and line() == "into GARG SHEKHAR & COMPANY" and prob() == "" and word() == ["Linked", "NWS144 (anshul)"], "C15. no status line; 'into GARG SHEKHAR & COMPANY' at the Post button, nothing else: '%s' (%s)" % (line(), word()))
+    ok(pg.locator("#app [data-post-line]").count() == 0 and line() == "into GARG SHEKHAR & COMPANY" and prob() == "" and word()[0] == "Linked" and re.fullmatch(r"Computer [A-Z0-9]{3,}", word()[1] if len(word()) > 1 else "") is not None, "C15. (the computer by its label: next-fix-no-names) no status line; 'into GARG SHEKHAR & COMPANY' at the Post button, nothing else: '%s' (%s)" % (line(), word()))
     E("document.querySelector(\"#app details[data-more='post']\").open = true")
     ok(pg.inner_text("#app [data-post-bridge]") == "FinCom Bridge 2.1.1 · Ready", "C15. the bridge's version and Ready under More")
     E("document.querySelector(\"#app details[data-more='post']\").open = false")

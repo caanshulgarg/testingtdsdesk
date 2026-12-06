@@ -39,7 +39,8 @@ export function within(p, ms, why) {
 }
 // (next-fix-local-allow, review of round 2: a failure to reach the bridge worded in one place, Bridge.say)
 const msg = (e) => typeof Bridge === "object" && Bridge.say ? Bridge.say(e, String((e && e.message) || e || "no answer")) : String((e && e.message) || e || "no answer");
-const pcName = (st) => (st && st.computer ? st.computer + (st.user ? " (" + String(st.user).split("\\").pop() + ")" : "") : "this computer");
+// (next-fix-no-names: never the computer's name or the Windows login in what a page says; the bridge here is this computer)
+const pcName = () => "this computer";
 const firmName = () => (typeof S === "object" && S.firm && S.firm.firmName) || "your firm";
 
 // the bridge's own heartbeat, from its /status (beat: {on, last, missedSince}): fresh when FinCom answered it lately
@@ -257,7 +258,7 @@ export async function connectNow(opts) {
     if (h.old) return { st: "old", say: "An older FinCom Bridge" + (h.old.version ? " (" + h.old.version + ")" : "") + " is running here. Download the new one below and open it: it takes over by itself." };
     // finding 2: this login's own bridge is known (installed here) and only another login's answers: start it, not install
     if (h.known) return { st: "stopped", say: START_SAY };
-    if (h.other) return { st: "other", say: "The FinCom Bridge here belongs to another Windows user" + (h.other.windowsUser || h.other.user ? " (" + (h.other.windowsUser || h.other.user) + ")" : "") + ". Install FinCom Bridge while signed in to Windows as you (“Just for me”)." };
+    if (h.other) return { st: "other", say: "The FinCom Bridge here belongs to another Windows user. Install FinCom Bridge while signed in to Windows as you (“Just for me”)." };
     return { st: "none", say: Bridge.say(null, "FinCom Bridge is not running on this computer. Download it below and open it; if it is installed, start it from the Start menu (FinCom Bridge).") };
   }
   // 2. the bridge's own status (no Tally request), its cloud link and the cloud's view of it

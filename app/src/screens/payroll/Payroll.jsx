@@ -20,6 +20,7 @@ import * as PS from "../../lib/payrollSheet.js";
 import * as TP from "../../lib/tallyPayroll.js";
 import * as TPost from "../../lib/payrollPost.js";
 import PostedSay from "./PostedSay.jsx";
+import Steps from "./Steps.jsx";
 import { payrollOne } from "../../../../server/_shared/dailyjournals.js";
 import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
@@ -268,7 +269,7 @@ function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated }) {
     {res && res.stuck && res.canAccept && canWrite() && <div className="pr-acts"><button type="button" className="btn small" disabled={!!busy} onClick={() => approve(true)} data-accept-part="">Accept what is in Tally and post the rest</button></div>}
     {!res && past.length > 0 && <Proof res={{ ok: true, proof: past }} />}
     {!res && past.length > 0 && <PostedSay total={rows.length} past={past} now={p.vouchers} label={PS.monLabel(ym)} />}
-    {!done && p.vouchers.length > 0 && (!brOk ? <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {TPost.OLD_BRIDGE}{br.version ? " (" + (br.where || "the posting computer") + " has " + br.version + ")" : ""}.{" "}
+    {!done && p.vouchers.length > 0 && (!brOk ? <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {TPost.OLD_BRIDGE}{br.version ? " (" + (TPost.whereSay(br) || "the posting computer") + " has " + br.version + ")" : ""}.{" "}
         {setup ? <a className="btn small primary" href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>
       : !cloud ? <p className="pr-line note" data-no-cloud="">Sign in to the firm account to approve.</p>
       : ent === undefined ? <p className="pr-line note">Reading…</p>
@@ -435,10 +436,20 @@ export default function PayrollPage() {
   const once = month && (co.payrollJournal || {})[month];
   const opening = openFor(co.id) ? "" : books().cid === co.id && books().openFailed ? "These books could not be opened on this page: " + books().openFailed + ". Reload FinCom to try again." : "Opening " + (co.name || "the client") + "’s books…";
   const toggleOnce = () => { co.payrollJournal = Object.assign({}, co.payrollJournal); if (once) delete co.payrollJournal[month]; else co.payrollJournal[month] = { by: who(), at: new Date().toISOString() }; saveCo(co); kick((x) => x + 1); };
+  // (next-fix-payroll-clear) where this month stands and what to do now, in words only: read from the page's state above,
+  // it changes nothing (what is saved, and when, is exactly as before)
+  const mon = PS.monLabel(month) || "the month";
+  const [stepNow, lineNow] = st && st.step === "map" ? [1, st.busy ? "Reading the sheet’s columns…" : "Say which column is which, below, so FinCom can read this sheet."]
+    : manual ? [1, "Type each employee’s salary, then press Use these."]
+    : !rows ? [1, "Upload the month’s salary sheet, or press Enter by hand to type the salaries." + (kept0.length || opening ? "" : " No salaries are kept for this client yet.")]
+    : !chk.ok ? [2, (st.how === "kept" ? "The salaries kept for " + mon : "These salaries") + ((chk.bad || []).length || !chk.adds ? " do not add up (see below)." : " cannot be kept as they are (see below).") + " Upload a corrected sheet, or " + (st.how === "kept" ? "change them by hand." : "press Enter by hand to type them.")]
+    : !kept ? [3, sure && was.n > 0 ? mon + " already has salaries kept with the books. Press Replace them to keep these instead, or Cancel." : opening ? "Check the totals below." : "Check the totals below. Then press Keep with the books to save " + mon + "’s salaries."]
+    : [4, mon + "’s salaries are kept with the books. " + (method ? "The entry for Tally is below." : "Choose how this company books salary, above, to see the entry for Tally.")];
   return <div className="pr" data-payroll="">
+    <Steps now={stepNow} line={lineNow} />
     <Method co={co} onChange={() => kick((x) => x + 1)} />
     {(!st || st.step === "read") && <section className="pr-card pr-start">
-      <label className="btn small primary pr-file"><Upload width={14} height={14} aria-hidden="true" />Salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
+      <label className={"btn small pr-file" + (manual || (rows && chk.ok) ? "" : " primary")}><Upload width={14} height={14} aria-hidden="true" />Salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
       {!manual && <label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={ym.slice(0, 4) + "-" + ym.slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label>}
       {!manual && <button type="button" className="btn small" onClick={() => openManual()} data-manual="">Enter by hand</button>}
       <span className="note">{(co.payrollFormats || []).filter((r) => !r.deleted).length} saved layout{(co.payrollFormats || []).filter((r) => !r.deleted).length === 1 ? "" : "s"}</span>

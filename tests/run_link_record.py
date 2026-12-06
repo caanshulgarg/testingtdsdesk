@@ -357,7 +357,7 @@ def main():
         ravi = {"go-2": {"at": "ago:5", "version": "2.4.7", "computer": "NWS144", "user": "ravi", "mode": "main", "tallyState": "open", "open": ["RAVI CO"], "tallyPort": 9005}}
         st = scene([dev([], BEAT, tally="closed", port=9005, bridges=ravi, ports=[{"port": 9005, "ok": False, "skipped": False, "n": 0, "error": "taken", "state": "closed"}, {"port": 9005, "ok": False, "skipped": True, "n": 0, "error": "", "state": ""}])])
         real = pg.evaluate("(c) => LinkWord(CO(c)).line", CA)
-        ok("ravi" not in st["text"] and st["words"].startswith("Last entry from Tally received ") and "FinCom Bridge cannot reach Tally on port 9005 (ravi's Tally is on it)" in real, "a clash on another's bridge: not said here; the real words kept (%s)" % real)
+        ok("ravi" not in st["text"] and st["words"].startswith("Last entry from Tally received ") and "FinCom Bridge cannot reach Tally on port 9005 (another login’s Tally is on it)" in real, "a clash on another's bridge: not said here; the real words kept (%s)" % real)
         E(SETUP, [store(), "owner", ME, CLIENTS]); client_page(pg, CU)
         st = status(pg)
         ok(st["state"] == "unlinked" and st["buttons"] == ["link"] and chip(pg) == "unlinked" and word(pg) == "Not linked", "not linked: the icon says it, one button Link (%s)" % st)
