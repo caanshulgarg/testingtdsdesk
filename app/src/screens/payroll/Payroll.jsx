@@ -776,7 +776,7 @@ export default function PayrollPage() {
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d && Object.assign({}, d, { here: 1 }))} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ cid: co.id, step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
     {leave && unsaved && <section className="pr-card pr-warn" data-pr-leave=""><p className="pr-line"><b>{mon}’s salaries are not saved yet.</b></p>
-      <div className="pr-acts">{!failed && <button type="button" className="btn small primary" disabled={opening} onClick={async () => { const go = leave.go; setLeave(null); if (was.n) { after.current = { go, st }; keep(); return; } if (await keep()) go(); }} data-leave-save="">{opening ? "Opening the books…" : "Save them"}</button>}
+      <div className="pr-acts">{!failed && <button type="button" className="btn small primary" disabled={opening} onClick={async () => { const go = leave.go; setLeave(null); if (was.n) { after.current = { go, st }; keep(); return; } const st1 = st; if ((await keep()) && (cur.current || {}).st === st1) go(); }} data-leave-save="">{opening ? "Opening the books…" : "Save them"}</button>}
         <button type="button" className="btn small" onClick={() => { const go = leave.go; setLeave(null); stashNow(); go(); }} data-leave-go="">Leave without saving</button>
         <button type="button" className="linkbtn" onClick={() => setLeave(null)} data-leave-stay="">Stay</button></div></section>}
     {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={sure || leave || !canWrite() ? null : keep} kept={kept} skipped={st.skipped} wait={failed ? "failed" : opening ? "opening" : inFlight ? "saving" : ""} />}

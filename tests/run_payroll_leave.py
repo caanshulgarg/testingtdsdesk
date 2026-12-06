@@ -31,12 +31,13 @@ says "saved" only once saveBooks has done it.
   X. (check 3 #2) page Save, another month picked while it is written, the write refused: never 'Saved', the rows back
   Y. (check 4) page Save still being written: said as being saved at once, no second Save; another month's Save waits
   Z. (check 4) typed salaries saved on the page, the page left while they are written: once stored, never said typed
-  c5a-c5g. (check 5) a Save that is written slowly and SUCCEEDS takes away only what it stored: (a) another month's rows whose
+  c5a-c5h. (check 5) a Save that is written slowly and SUCCEEDS takes away only what it stored: (a) another month's rows whose
      leave card 'Save them' was refused ('still saving') stay on the page, the month picked then never opened later; (b, c)
      salaries typed for the month while its sheet is written stay (the page left and opened again too); (d) another month's
      rows left with 'Leave, keep for later' during the write stay kept; (e) a corrected sheet of the same month set aside
      during the write stays kept and can be opened; (f) a refused Save never puts its rows over a sheet whose columns are
-     being checked; (g) a copy set aside before a Save of its month goes with that Save, as before
+     being checked; (g) a copy set aside before a Save of its month goes with that Save, as before;
+     (h) a sheet read while the leave card's 'Save them' is written stays on the page
 Run under flock /tmp/fincom-app.lock with the other screen tests. LEAVE_PORT (8743)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -614,6 +615,21 @@ try:
             m = pg.evaluate("async () => { const d = await Books.read('c1', 0); return (d.salary || []).map((r) => r.gross); }")
             n = pg.inner_text("[data-pr-now]").replace("\n", " | ")
             ok(sorted(m) == [22000, 28000] and pg.evaluate(HELD) == [] and not pg.evaluate(BU) and "not saved yet" not in n and "did not save" not in n, "c5g. the corrected sheet saved: stored, nothing held, nothing said not saved (%s): %s" % (m, n))
+            ctx.close()
+        if want("c5h"):
+            print("== c5h. (check 5) the leave card's 'Save them' still being written; another sheet read meanwhile: not thrown away when the save ends (the month picked is not opened over it)")
+            ctx, pg = page(br); upload(pg)
+            pg.fill("[data-sheet-month] input", "2026-12"); settle(pg, 400)
+            pg.evaluate(SLOW_WRITE_MS, 3500)
+            ok(pg.locator("[data-leave-save]").count() == 1, "c5h. Dec picked over Oct's rows: the page asks")
+            if pg.locator("[data-leave-save]").count(): pg.click("[data-leave-save]")
+            pg.wait_for_timeout(300)
+            up5(pg, SF2)
+            ok(pg.locator("[data-keep]").count() == 1 and "Nov 2026 salaries" in pg.inner_text("[data-payroll]"), "c5h. Nov's sheet read during Oct's write")
+            pg.wait_for_timeout(3800); settle(pg, 500)
+            st = pg.evaluate(STORED, "c1")
+            ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and any("2 employees saved for Oct 2026." in t for t in toasts(pg)), "c5h. Oct stored and said (%s)" % st["sal"])
+            ok(pg.locator("[data-keep]").count() == 1 and "Nov 2026 salaries" in pg.inner_text("[data-payroll]") and "c1" in pg.evaluate(HELD), "c5h. Nov's rows still on the page with Save, held: " + pg.inner_text("[data-pr-now]").replace("\n", " | "))
             ctx.close()
         br.close()
 finally:
