@@ -1357,7 +1357,8 @@ with sync_playwright() as p:
     # (review 13, low 5) the press for the same client goes on with words of its own, never only the cancelled one's "not posted"
     ts5 = A.evaluate("() => window.__toasts")
     # (review 14) said by the press itself once it is known something goes, never "again" before that is known
-    ok(any("Now posting what you pressed Post for, for ZZ Basics Traders." in t for t in ts5) and not any("Now posting again" in t for t in ts5), "review 13, low 5 / review 14: the same client's press going on is said, once it goes (%s)" % ts5[-4:])
+    # (basics-2 fix round 1, M5) never "Now posting…" ahead of the run (its own checks may still ask); the run speaks, as on staging
+    ok(not any("Now posting" in t for t in ts5), "fix r1, M5: the same client's press going on says nothing ahead of its run (%s)" % ts5[-4:])
     # the Tally computer has taken it and waits for the company: it cannot be cancelled from here; said so
     A.evaluate("() => { const r = window.__cp.rows[window.__cp.last]; r.status = 'taken'; r.message = 'Waiting for Tally: Open ZZ Basics Traders in Tally to post'; window.__toasts = []; }"); A.wait_for_timeout(3000)
     press(A, ms=800); ts = A.evaluate("() => window.__toasts")
@@ -1703,6 +1704,30 @@ with sync_playwright() as p:
         ok(A.evaluate("() => window.__sent") == [] and all(w in words for w in want) and all(any(w in t for t in labels) for w in want) and "··?" not in words + " ".join(labels) and "··1122" not in words + " ".join(labels) and len(set(labels)) == len(labels),
            "%s, '%s': asked; the words and the options say %s alike, never '··?' (%s | %s)" % (title, printed, want, words[:300], labels))
         A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    print("44. fix round 1, high 1 and 2: 'This account' never turns off the ledger number check; a short printed number another bank ledger's full number ends with is never confirmed by FinCom")
+    ZC = [["Zeta Bank Cur", "Bank Accounts", "009988776655"], ["Zeta Bank Main", "Bank Accounts", "001122334455"]]
+    case(ZC, [{"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": ""}, {"id": "a2", "bank": "Zeta Bank", "acct": "001122334455", "last4": "4455"}],
+         {"bank:a1": "Zeta Bank Cur", "bank:a2": "Zeta Bank Main", "postTo": "ZZ Basics Traders"}, {"acct": "XXXXXXXX4455", "acctId": "a1", "k": "h1a"})
+    press(A, ms=1800)
+    ok(A.evaluate("() => window.__sent") == [] and A.locator("#app [data-post-ask=which]").count() == 1, "high 1: first asked which account it is, nothing sent")
+    if A.locator("#app [data-post-ask=which]").count():
+        A.select_option("#app [data-post-ask-pick]", "this"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
+    w = A.evaluate("() => { const a = document.querySelector('#app [data-post-ask]'); return a ? a.getAttribute('data-post-ask') + ': ' + a.innerText.replace(/\\s+/g, ' ') : ''; }")
+    ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "is not the number of Zeta Bank Cur" in w, "high 1: 'This account' answered: asked which ledger (the statement's number is not Zeta Bank Cur's), nothing sent (%s | %s)" % (A.evaluate("() => window.__sent"), w[:240]))
+    if w.startswith("ledger:"):
+        A.select_option("#app [data-post-ask-pick]", "Zeta Bank Cur"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
+        ok(A.evaluate("() => window.__sent") == [{"company": "ZZ Basics Traders", "ids": ["s1-0", "s1-1", "s1-2"]}], "high 1: the person picks that ledger for this statement: posted once (%s)" % A.evaluate("() => window.__sent"))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    case([["Omega Bank Cur", "Bank Accounts", "22334455"], ["Zeta Bank 4455", "Bank Accounts", "001122334455"]], [{"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": "4455"}],
+         {"postTo": "ZZ Basics Traders"}, {"acct": "22334455", "acctId": "a1", "k": "h2a"})
+    press(A, ms=1800)
+    x = A.evaluate(CH, "bank:a1") or {}
+    ok(A.evaluate("() => window.__sent") == [] and x.get("state") != "confirmed" and A.locator("#app [data-post-ask]").count() == 1, "high 2: printed 22334455, 'Zeta Bank 4455' is 001122334455: asked, nothing confirmed by FinCom, nothing sent (%s | %s)" % (A.evaluate("() => window.__sent"), x))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    case([["Zeta Bank", "Bank Accounts", "001122334455"], ["Zeta Two", "Bank Accounts", "009988776655"]], [A1], {"postTo": "ZZ Basics Traders"}, {"acct": "0011 2233 4455", "acctId": "a1", "k": "h2c"})
+    press(A, ms=1800)
+    x = A.evaluate(CH, "bank:a1") or {}
+    ok(len(A.evaluate("() => window.__sent")) == 1 and x.get("value") == "Zeta Bank" and x.get("by") == "FinCom", "high 2 control: the full number, one ledger fits: FinCom confirms it and posts at once (%s)" % x)
     ctx.close()
     br.close()
 

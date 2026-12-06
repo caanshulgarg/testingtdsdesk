@@ -319,6 +319,42 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
   ok(X.bankAccSay(m.bankAccounts[1], m.bankAccounts, m) === "Zeta Bank (no number saved) (account 2 in Bank settings)", "(r14 low) two with no number told apart too (" + X.bankAccSay(m.bankAccounts[1], m.bankAccounts, m) + ")");
   const r = two(accs, 2, "XXXXXXXX4455", {a1: "Kappa Bank", a2: "Omega Two", a3: "Zeta Bank"}, [L("Zeta Bank", ""), L("Kappa Bank", ""), L("Omega Two", "")]);
   ok(/Kappa Bank ··4455 \(account 1 in Bank settings\), Kappa Bank ··4455 \(account 2 in Bank settings\)/.test(r.words), "(r14 low) in the question's words too (" + r.words + ")"); }
+// (basics-2 fix round 1, high 1) a person's "This account" (st.acctOk) settles only WHICH ACCOUNT the statement is: the
+// statement's printed number is still laid on the confirmed ledger's Tally number, and only the person's pick of that
+// ledger for this statement (st.ledOk) lets a contradicting ledger number post
+{ const mk = () => { const c = co([{acct: "", last4: "", bank: "Zeta Bank"}, {acct: "001122334455", last4: "4455", bank: "Zeta Bank"}]);
+    c.choices["bank:a1"] = {value: "Zeta Bank Cur", state: "confirmed"}; c.choices["bank:a2"] = {value: "Zeta Bank Main", state: "confirmed"}; return c; };
+  const leds = [L("Zeta Bank Cur", "009988776655"), L("Zeta Bank Main", "001122334455")];
+  const run = (raw, extra, ls) => { const c = mk(), st = Object.assign({acct: raw, bank: "Zeta Bank", acctId: "a1", acctOk: X.bankDigits(raw) || "none"}, extra || {}); return X.bankLedgerDecide(c, c.bankAccounts[0], null, ls || leds, st); };
+  const a = run("XXXXXXXX4455");
+  ok(a.kind !== "ready" && a.kind !== "auto" && a.mismatch === "Zeta Bank Cur", "(fix r1, high 1) 'This account' answered, the statement's 4455 against the confirmed ledger's 009988776655: asked about the ledger, never ready (" + a.kind + ", mismatch " + a.mismatch + ")");
+  const b = run("XXXXXXXX4455", {ledOk: {name: "Zeta Bank Cur", no: "009988776655"}});
+  ok(b.kind === "ready", "(fix r1, high 1) ... and the person's pick of that ledger for this statement posts (" + b.kind + ")");
+  const c1 = run("XXXXXXXX6655");
+  ok(c1.kind === "ready", "(fix r1, high 1) 'This account' answered, a statement that fits the confirmed ledger's number: no second question (" + c1.kind + ")");
+  const d1 = run("XXXXXXXX4455", null, [L("Zeta Bank Cur", ""), L("Zeta Bank Main", "001122334455")]);
+  ok(d1.kind === "ready", "(fix r1, high 1) 'This account' answered, the confirmed ledger has no number in Tally: posts as before (" + d1.kind + ")");
+  const e1 = run("998877665544");
+  ok(e1.kind !== "ready" && e1.mismatch === "Zeta Bank Cur", "(fix r1, high 1) 'This account' answered, a full number that is not the ledger's: asked about the ledger (" + e1.kind + ")"); }
+// (basics-2 fix round 1, high 2) FinCom confirms a ledger itself only when no other bank ledger may be the same account:
+// another ledger's full number that ends with the printed number (or is its end), or a ledger name with another bank's
+// word, is a suggestion for a person to confirm (as on staging), never posted into
+{ const one = (acc, leds, raw) => { const c = co([acc]); return X.bankLedgerDecide(c, c.bankAccounts[0], null, leds, {acct: raw, bank: "Zeta Bank", acctId: "a1"}); };
+  const Z4 = {acct: "", last4: "4455", bank: "Zeta Bank"};
+  const r1 = one(Z4, [L("Omega Bank Cur", "22334455"), L("Zeta Bank 4455", "001122334455")], "22334455");
+  ok(r1.kind !== "auto" && r1.kind !== "ready", "(fix r1, high 2) printed 22334455, 'Omega Bank Cur' is 22334455 and 'Zeta Bank 4455' is 001122334455: never auto (" + r1.kind + " " + (r1.pre || r1.suggest || "") + ")");
+  const r2 = one(Z4, [L("Zeta Bank Cur", "22334455"), L("Zeta Bank 4455", "001122334455")], "22334455");
+  ok(r2.kind === "suggest", "(fix r1, high 2) the same with both ledgers of Zeta Bank: a suggestion, never auto (" + r2.kind + ")");
+  const r3 = one(Z4, [L("Omega Bank Cur", "22334455"), L("Zeta Bank 4455", "")], "22334455");
+  ok(r3.kind !== "auto" && r3.kind !== "ready", "(fix r1, high 2) the one ledger with the number carries another bank's name (Omega for a Zeta account): never auto (" + r3.kind + ")");
+  const r4 = one(A, [L("Zeta Bank", "001122334455"), L("Zeta Old", "334455")], "001122334455");
+  ok(r4.kind === "suggest", "(fix r1, high 2) another ledger's full number is the end of the printed one: a suggestion (" + r4.kind + ")");
+  const r5 = one(A, [L("Zeta Bank", "001122334455"), L("Zeta Two", "XXXXXXXX4455")], "001122334455");
+  ok(r5.kind === "suggest", "(fix r1, high 2) another ledger's masked number fits the printed one: a suggestion (" + r5.kind + ")");
+  const r6 = one(A, [L("Zeta Bank", "001122334455"), L("Zeta Two", "009988776655"), L("Omega Bank", "556677889900")], "001122334455");
+  ok(r6.kind === "auto" && r6.pre === "Zeta Bank", "(fix r1, high 2) control: the other ledgers' numbers do not fit: FinCom confirms Zeta Bank (" + r6.kind + " " + (r6.pre || "") + ")");
+  const r7 = one(A, [L("Zeta Bank", "001122334455"), L("Zeta Two", "1122334455")], "001122334455");
+  ok(r7.kind !== "auto", "(fix r1, high 2) control: two ledgers with the same number, zeros aside: never auto (" + r7.kind + ")"); }
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");

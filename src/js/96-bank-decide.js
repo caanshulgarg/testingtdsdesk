@@ -161,6 +161,9 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   const leds = bankLedsOf(co.id, list), has = n => leds.find(l => bankNmK(l.name) === bankNmK(n)), c = choiceGet(co, "bank:" + acc.id);
   const raw = st ? st.acct : stNo, chk = st ? !bankStmtOk(st) : stNo != null, n = bankStNo(chk ? raw : ""), noNum = !!st ? !bankDigits(st.acct) : chk && n.none;
   const diff = chk ? bankStmtCheck(co, acc, raw, st ? st.bank : "") : null;
+  // (fix round 1, high 1) a person's "this account" (acctOk) skips only the account check above: the statement's printed
+  // number (nl) is still laid on the confirmed ledger's Tally number below, and only st.ledOk overrides a contradiction
+  const nl = st ? bankStNo(raw) : n;
   if (diff) return out("which", diff);
   const aNo = bankNoFull(acc.acct), sNo = n.full ? (aNo && bankNoFits(acc, n) ? aNo : n.full) : "", a4 = bankDigits(acc.last4 || acc.acct).slice(-4);
   // (M2; review 4) the confirmed ledger's own full number against the account's number (always) and the statement's digits
@@ -174,7 +177,7 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   const lk = cl && !cn ? bankKnow({acct: cl.acNo}) : null, lk4 = lk && lk.tail.length >= 4 ? lk.tail.slice(-4) : "", lz = !!(cn && aNo && bankNo0(cn) === bankNo0(aNo));
   // (review 12, 2) the statement against a ledger's number: not it when THE RULE finds it is not; a ledger's full number
   // that is the account's own, zeros aside, is the account's number (the statement is laid on either form)
-  const con = x => { if (!bankNoNot(bankNoCmp({acct: x}, n))) return false; const xf = bankNoFull(x); return !(xf && aNo && xf !== aNo && bankNo0(xf) === bankNo0(aNo) && !bankNoNot(bankNoCmp({acct: aNo}, n))); };
+  const con = (x, m = n) => { if (!bankNoNot(bankNoCmp({acct: x}, m))) return false; const xf = bankNoFull(x); return !(xf && aNo && xf !== aNo && bankNo0(xf) === bankNo0(aNo) && !bankNoNot(bankNoCmp({acct: aNo}, m))); };
   const said = st && st.ledOk && (typeof st.ledOk === "string" ? {name: st.ledOk, no: ""} : st.ledOk);
   // (review 5) their say holds while that ledger's number in Tally is the one it had when they said it
   const vs = cn || (cl ? cl.acNo : "");
@@ -182,7 +185,7 @@ function bankLedgerDecide(co, acc, stNo, list, st){
     (cn && aNo && !lz) || (cn && !aNo && a4.length === 4 && !cn.endsWith(a4)) || (!cn && lk4 && a4.length === 4 && lk4 !== a4) ||
     // (review 11) the statement as printed against the ledger's own number by THE RULE (its leading zeros dropped or kept):
     // a digit the rule finds contradicting in every alignment is asked
-    (chk && !!vs && con(vs))));
+    (!!vs && con(vs, nl))));
   if (cl && !mism) return out("ready");
   const no = sNo && aNo ? (sNo === aNo ? aNo : "") : sNo || aNo, ref = sNo || aNo, mk = (k, o) => out(k, Object.assign(mism ? {mismatch: c.value, ledNo: vs} : {}, o));
   const others = (co.bankAccounts || []).filter(a => a && a.id !== acc.id), twin = no && others.some(a => bankNo0(bankNoFull(a.acct)) === bankNo0(no) && bankNoFull(a.acct));
@@ -197,7 +200,13 @@ function bankLedgerDecide(co, acc, stNo, list, st){
     if (by.length === 1 && !bankLedOwner(co, acc, by[0].name, false)){
       // (and never while another bank ledger carries the same digits, too short to be a full number: "9955" and "000009955")
       const twinLed = leds.some(l => l !== by[0] && !bankNoFull(l.acNo) && !new RegExp("[" + BANK_MK + "]|\\.{2,}", "i").test(String(l.acNo || "")) && bankDigits(l.acNo) && bankNo0(bankDigits(l.acNo)) === bankNo0(no));
-      if (!noNum && !twinLed && !(chk && !n.full) && !(chk && bankNo0(n.full) !== bankNo0(bankNoFull(by[0].acNo))) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
+      // (fix round 1, high 2) nor while another bank ledger's number (full, a mask or a last 4) may be this number too: one
+      // that ends with it or is its end (the rule's "yes" or "prefix"), nor into a ledger named for another bank: those
+      // are a suggestion for a person to confirm, as on staging
+      const nN = bankStNo(no), rival = leds.some(l => l !== by[0] && /\d/.test(String(l.acNo || "")) && ["yes", "prefix"].includes(bankNoCmp({acct: l.acNo}, nN)));
+      const bw0 = bankWords(acc.bank).split(" ").filter(Boolean), xb0 = (String(by[0].name).toLowerCase().match(/([a-z]+)\s+bank\b/) || [])[1], lw0 = " " + bankWords(by[0].name) + " ";
+      const elseBank = !!(xb0 && bw0.length && !bw0.includes(xb0)) || others.some(a => { const w = bankWords(a.bank); return w && w !== bankWords(acc.bank) && lw0.includes(" " + w + " ") && !(bankWords(acc.bank) && lw0.includes(" " + bankWords(acc.bank) + " ")); });
+      if (!noNum && !twinLed && !rival && !elseBank && !(chk && !n.full) && !(chk && bankNo0(n.full) !== bankNo0(bankNoFull(by[0].acNo))) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
       return mk("suggest", {suggest: by[0].name});
     }
   }
@@ -322,9 +331,11 @@ async function postWaitCancel(cp, again, starts){
     const st = j && j.status;
     // (check round 1, low 2) the Tally computer has that posting and the refused press is the same client's: never sent
     // again on top of it (it may hold the same lines); said once, with the one next step
-    const held = ["taken", "running"].includes(st) && !!again.cid && again.cid === cp.cid;
-    toast(["done", "failed", "cancelled"].includes(st) ? "That posting had already finished, so nothing was cancelled."
-      : ["taken", "running"].includes(st) || (j && j.checking) ? "That posting is being posted on the Tally computer now, so it could not be cancelled." + (held ? " So this Post was not sent: press Post again when it has ended." : "")
+    // (fix round 1, low 7) one held for its check with Tally is the Tally computer's too
+    const chkg = !!(j && j.checking), ended = ["done", "failed", "cancelled"].includes(st) && !chkg, onTally = !ended && (["taken", "running"].includes(st) || chkg);
+    const held = onTally && !!again.cid && again.cid === cp.cid;
+    toast(ended ? "That posting had already finished, so nothing was cancelled."
+      : onTally ? (chkg && !["taken", "running"].includes(st) ? "That posting is being checked with Tally now, so it could not be cancelled." : "That posting is being posted on the Tally computer now, so it could not be cancelled.") + (held ? " So this Post was not sent: press Post again when it has ended." : "")
       : "That posting had already started or finished, so it could not be cancelled.");
     try { CloudJobs.load(true); } catch (e){}
     if (held) return;

@@ -216,10 +216,10 @@ function hand(p) {
   PostRun.handed = true;
   try { return p.run(); } finally { PostRun.handed = false; }
 }
-// again: a refused press going on after Cancel that posting (pressPost): "now posting" said only once its company and bank
-// ledger steps have passed and its own count says something goes, right before the run (never ahead of "posting is
-// stopped", a question or "nothing ready"; the cancel itself says only what became of that posting). A press with no
-// count of its own (Sales, + New) says nothing ahead: its run says what it posts or why nothing (check round 1, M4)
+// again: a refused press going on after Cancel that posting (pressPost): nothing is said ahead of its run, as on staging
+// (basics-2 fix round 1, M5: the run's own checks, the Post page's Preview or test question, may still ask, so "now
+// posting" would be words ahead of what happens); its run's own progress and result speak, or a step's answer ("posting
+// is stopped", a question, "nothing ready"); the cancel itself says only what became of that posting
 async function steps(p, key, again0) {
   const here = () => keyOf(p) === key;
   const again = () => (here() ? pressPost(p) : moved(p));
@@ -238,7 +238,6 @@ async function steps(p, key, again0) {
   }
   if (!here()) return moved(p);
   if (p.count && !p.count()) { toast(again0 ? "Nothing ready to post now for " + p.co.name + ", so nothing was posted." : "Nothing ready to post now."); return { none: true }; }
-  if (again0 && p.count) toast("Now posting what you pressed Post for, for " + p.co.name + ".");
   return await hand(p);
 }
 // the answer to the question: a person's own confirmation, then the press goes on

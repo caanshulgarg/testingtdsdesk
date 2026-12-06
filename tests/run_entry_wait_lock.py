@@ -315,7 +315,7 @@ with sync_playwright() as p:
             b3.close()
     # (review 14) a refused press going on after Cancel that posting says "now posting" only once something can go, from
     # the press itself; the cancel says only what became of that posting
-    print("14. review 14: B's real Post button refused while A's posting waits; Cancel that posting: B posts, said once it goes")
+    print("14. review 14: B's real Post button refused while A's posting waits; Cancel that posting: B posts; its run speaks (fix r1: never 'Now posting' ahead)")
     b3, g = a_waits_look("go", "on")
     g.evaluate("() => { window.__acts = null; window.__toasts = []; }")
     g.locator("[data-bank-post]").first.click(); g.wait_for_timeout(1200)
@@ -324,7 +324,9 @@ with sync_playwright() as p:
     ok(g.evaluate(CLICK) == "Cancel that posting", "Cancel that posting pressed")
     g.wait_for_timeout(9000); r1 = g.evaluate(ST3)
     ok(r1["jobsA"] == ["cancelled"] and len(r1["enqB"]) == 1, "A cancelled, B queued once (%s)" % r1)
-    ok(any(t == "Now posting what you pressed Post for, for ZZ Bee Traders." for t in r1["toasts"]) and not any("Now posting again" in t for t in r1["toasts"]), "said once it goes: 'Now posting what you pressed Post for, for ZZ Bee Traders.' (%s)" % r1["toasts"])
+    # (basics-2 fix round 1, M5) "Now posting…" is never said ahead of the run (its own checks may still ask): as on staging,
+    # the run's own progress and result speak
+    ok(not any("Now posting" in t for t in r1["toasts"]), "never 'Now posting…' ahead of the run (%s)" % r1["toasts"])
     b3.close()
     print("15. review 14: A's row Post refused on its own posting's statement, client B opened, Cancel: never 'now posting' with 'nothing was posted'")
     b3, g = a_waits_look("sto", "on", "postBankToTally(['s1-0', 's1-1'])", False)
@@ -425,7 +427,42 @@ with sync_playwright() as p:
         ok(r["went"] == 0 and len(r["toasts"]) == 1 and r["toasts"][0].startswith("That posting is being posted on the Tally computer now, so it could not be cancelled.") and "Post again" in r["toasts"][0], "%s, the same client: not sent again; said once, with press Post again (%s)" % (st, r))
     r = g.evaluate(LATE2, ["done", True])
     ok(r["went"] == 1, "done, the same client: the press goes on (%s)" % r)
+    # (basics-2 fix round 1, low 7) a posting held for its check with Tally is the Tally computer's too: not sent again
+    r = g.evaluate("""async () => { window.__toasts = []; const id = 'job2-chk'; window.__rows[id] = {id, client_id: window.__cid, status: 'done', checking: true, done: 0, n: 1, company: 'ZZ Ay Traders', message: '', ids: ['x']};
+      let went = 0; const again = () => { went++; return {}; }; again.cid = window.__cid;
+      await postWaitCancel({id, cid: window.__cid, company: 'ZZ Ay Traders', status: 'waiting'}, again, PostRun.starts); return {went, toasts: window.__toasts.slice()}; }""")
+    ok(r["went"] == 0 and len(r["toasts"]) == 1 and r["toasts"][0].startswith("That posting is being checked with Tally now") and "Post again" in r["toasts"][0], "held for its check, the same client: not sent again; said once (%s)" % r)
     b3.close()
+    # (basics-2 fix round 1, M5) the Post page's press going on after Cancel: never 'Now posting…' ahead of its own Preview
+    # question; declined, nothing is sent; exact bills post once, with no word ahead
+    ST5 = "() => ({jobsA: Object.values(window.__rows).filter(r => r.client_id === window.__cA).map(r => r.status), enqB: window.__enq.filter(e => e.client === window.__cid).map(e => e.ids), toasts: window.__toasts.slice(), confirm: (() => { const b = document.getElementById('confirmBox'); return b && getComputedStyle(b).display !== 'none' ? b.innerText.replace(/\\s+/g, ' ').slice(0, 200) : null; })()})"
+    for var in ("income", "exact"):
+        print("22. fix round 1, M5: client B's Post page refused while A's bank posting waits; Cancel; bills %s" % ("not all exact (the Preview asks), declined" if var == "income" else "exact"))
+        b3 = p.chromium.launch(); c3 = b3.new_context(viewport={"width": 1366, "height": 768}); c3.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
+        g = c3.new_page(); g.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        g.goto("http://localhost:%d/" % PORT); g.wait_for_timeout(2500); g.evaluate(READY); g.wait_for_timeout(600)
+        g.evaluate("() => Promise.all(['bankdecide', 'invoice', 'notintally'].map(k => window.loadPart(k).catch(() => null)))")
+        g.evaluate(STUBS); g.evaluate(SETUP, ["bank", "ZZ Ay Traders", "m5a" + var]); g.wait_for_timeout(400)
+        g.evaluate("() => { window.__cA = window.__cid; Promise.resolve(postBankToTally()).catch(() => {}); }"); g.wait_for_timeout(3500)
+        g.evaluate(SETUP, ["bill", "ZZ Bee Traders", "m5b" + var]); g.wait_for_timeout(600)
+        if var == "income": g.evaluate("() => { const c = CO(); const L = Ledgers.st[c.id]; L.list = L.list.map(l => l.name === 'Office Rent' ? Object.assign({}, l, {group: 'Indirect Incomes'}) : l); Ledgers.ver++; }")
+        g.evaluate("() => { goStep('post', 'bills'); S.postStop = null; render(); }"); g.wait_for_timeout(1500)
+        if g.locator('#app [data-post-tab="topost"]').count(): g.locator('#app [data-post-tab="topost"]').click(); g.wait_for_timeout(500)
+        g.evaluate("() => { window.__toasts = []; window.__acts = null; }")
+        ok(g.locator("#app [data-post-main]").count() > 0, "%s: the Post page's Post button is there" % var)
+        if g.locator("#app [data-post-main]").count(): g.locator("#app [data-post-main]").first.click()
+        g.wait_for_timeout(1500)
+        ok(g.evaluate(CLICK) == "Cancel that posting", "%s: B's Post refused, Cancel that posting pressed" % var)
+        g.wait_for_timeout(10000); r = g.evaluate(ST5)
+        ok(r["jobsA"] == ["cancelled"] and not any("Now posting" in t for t in r["toasts"]), "%s: A cancelled, never 'Now posting…' (%s)" % (var, r["toasts"][-4:]))
+        if var == "income":
+            ok(bool(r["confirm"]) and r["enqB"] == [], "income: the Preview asks, nothing sent yet (%s)" % r["confirm"])
+            g.evaluate("() => { const b = document.querySelector('#confirmBox [data-cbx=\"no\"]') || [...document.querySelectorAll('#confirmBox button')].find(x => /cancel|no/i.test(x.textContent)); if (b) b.click(); }"); g.wait_for_timeout(4000)
+            r = g.evaluate(ST5)
+            ok(r["enqB"] == [] and not any("Now posting" in t for t in r["toasts"]), "income, declined: nothing sent, and nothing said ahead that did not happen (%s)" % r["toasts"][-4:])
+        else:
+            ok(len(r["enqB"]) == 1, "exact: B's bills sent once (%s)" % r["enqB"])
+        b3.close()
 srv.shutdown()
 if errors: print("page errors:", errors[:5])
 ok(not errors, "no page errors")
