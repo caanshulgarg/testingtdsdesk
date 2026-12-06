@@ -1718,15 +1718,32 @@ with sync_playwright() as p:
         A.select_option("#app [data-post-ask-pick]", "this"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
     w = A.evaluate("() => { const a = document.querySelector('#app [data-post-ask]'); return a ? a.getAttribute('data-post-ask') + ': ' + a.innerText.replace(/\\s+/g, ' ') : ''; }")
     ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "is not the number of Zeta Bank Cur" in w, "high 1: 'This account' answered: asked which ledger (the statement's number is not Zeta Bank Cur's), nothing sent (%s | %s)" % (A.evaluate("() => window.__sent"), w[:240]))
+    # (fix round 2) the question that names Zeta Bank Cur as not carrying the statement's number never offers it as 'Suggested'
+    sg = [t for v, t in (A.evaluate(ASKV) or {"opts": []})["opts"] if "Suggested" in t]
+    ok(w.startswith("ledger:") and not any("Zeta Bank Cur" in t for t in sg), "fix round 2: that question never suggests Zeta Bank Cur, the ledger it names (%s)" % sg)
     if w.startswith("ledger:"):
         A.select_option("#app [data-post-ask-pick]", "Zeta Bank Cur"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
         ok(A.evaluate("() => window.__sent") == [{"company": "ZZ Basics Traders", "ids": ["s1-0", "s1-1", "s1-2"]}], "high 1: the person picks that ledger for this statement: posted once (%s)" % A.evaluate("() => window.__sent"))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+    # (fix round 2) the same with no ledger confirmed yet: ONE ledger question, never suggesting the ledger whose number the
+    # statement contradicts
+    case(ZC, [{"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": ""}, {"id": "a2", "bank": "Zeta Bank", "acct": "001122334455", "last4": "4455"}],
+         {"bank:a2": "Zeta Bank Main", "postTo": "ZZ Basics Traders"}, {"acct": "XXXXXXXX4455", "acctId": "a1", "k": "h1n"})
+    press(A, ms=1800)
+    if A.locator("#app [data-post-ask=which]").count():
+        A.select_option("#app [data-post-ask-pick]", "this"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
+    w = A.evaluate("() => { const a = document.querySelector('#app [data-post-ask]'); return a ? a.getAttribute('data-post-ask') + ': ' + a.innerText.replace(/\\s+/g, ' ') : ''; }")
+    av = A.evaluate(ASKV) or {"value": "", "opts": []}
+    sg = [t for v, t in av["opts"] if "Suggested" in t]
+    ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and not any("Zeta Bank Cur" in t for t in sg) and av["value"] != "Zeta Bank Cur", "fix round 2: no ledger confirmed yet, 'This account' answered: the ledger is asked, never with Zeta Bank Cur (009988776655) suggested for a ··4455 statement (%s | %s)" % (w[:160], sg))
     A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
     case([["Omega Bank Cur", "Bank Accounts", "22334455"], ["Zeta Bank 4455", "Bank Accounts", "001122334455"]], [{"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": "4455"}],
          {"postTo": "ZZ Basics Traders"}, {"acct": "22334455", "acctId": "a1", "k": "h2a"})
     press(A, ms=1800)
     x = A.evaluate(CH, "bank:a1") or {}
     ok(A.evaluate("() => window.__sent") == [] and x.get("state") != "confirmed" and A.locator("#app [data-post-ask]").count() == 1, "high 2: printed 22334455, 'Zeta Bank 4455' is 001122334455: asked, nothing confirmed by FinCom, nothing sent (%s | %s)" % (A.evaluate("() => window.__sent"), x))
+    sg = [t for v, t in (A.evaluate(ASKV) or {"opts": []})["opts"] if "Suggested" in t]
+    ok(not any("Omega" in t for t in sg), "fix round 2: a Zeta account is never offered 'Suggested: Omega Bank Cur' (%s)" % sg)
     A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
     case([["Zeta Bank", "Bank Accounts", "001122334455"], ["Zeta Two", "Bank Accounts", "009988776655"]], [A1], {"postTo": "ZZ Basics Traders"}, {"acct": "0011 2233 4455", "acctId": "a1", "k": "h2c"})
     press(A, ms=1800)
@@ -1741,6 +1758,14 @@ with sync_playwright() as p:
         A.select_option("#app [data-post-ask-pick]", "this"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
     w = A.evaluate("() => { const a = document.querySelector('#app [data-post-ask]'); return a ? a.getAttribute('data-post-ask') + ': ' + a.innerText.replace(/\\s+/g, ' ') : ''; }")
     ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "is not the number of Zeta Bank" in w, "high 1 (account's own ledger): 'This account' answered: the ledger is asked, nothing sent (%s | %s)" % (A.evaluate("() => window.__sent"), w[:240]))
+    if w.startswith("ledger:"):
+        # (fix round 2) a line's own Post button here: its words never say the ledger's number is not this account's (it is)
+        A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
+        A.evaluate("() => { window.__toasts = []; const r = B().rows.find(x => x.state === 'ready'); bankRowAct('post', r.id); }"); A.wait_for_timeout(1500)
+        tz = A.evaluate("() => window.__toasts")
+        ok(A.evaluate("() => window.__sent") == [] and any("is not the number of Zeta Bank" in t and "choose the ledger" in t for t in tz) and not any("not this account" in t for t in tz), "fix round 2: a line's own Post: nothing sent, the words say only that the statement's number is not the ledger's (%s)" % tz)
+        press(A, ms=1800)
+        ok(A.locator("#app [data-post-ask=ledger]").count() == 1, "fix round 2: Post to Tally then asks the ledger again")
     if w.startswith("ledger:"):
         A.select_option("#app [data-post-ask-pick]", "Zeta Bank"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
         ok(A.evaluate("() => window.__sent") == [{"company": "ZZ Basics Traders", "ids": ["s1-0", "s1-1", "s1-2"]}], "high 1 (account's own ledger): the person picks it for this statement: posted once (%s)" % A.evaluate("() => window.__sent"))
