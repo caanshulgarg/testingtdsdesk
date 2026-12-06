@@ -23,7 +23,9 @@ export const FinComNav = {
     if (busy > 1) return;
     clearTimeout(offTimer);
     const b = bar();
-    b.removeAttribute("data-on"); void b.offsetWidth;   // the 300 ms count starts again
+    // the 300 ms count starts again. next-fix-freezes-7 (FINCOM-APP-STAGING-K, -1C): the bar's own style worked out, not
+    // the page's layout (offsetWidth laid out the whole page just drawn, inside the drawing's task: a Loading part's start)
+    b.removeAttribute("data-on"); try { void getComputedStyle(b).opacity; } catch (e) { /* the bar simply starts */ }
     b.setAttribute("data-on", "1");
     const a = app(); if (a) a.setAttribute("aria-busy", "true");
   },
@@ -52,3 +54,11 @@ export const FinComNav = {
   busy() { return busy > 0; },
 };
 window.FinComNav = FinComNav;
+// next-fix-freezes-7 (FINCOM-APP-STAGING-K, -1C: 2.09 s "Page blocked", nearly all of it layout forced by a script just
+// after a client's page was drawn): fn once the page just drawn has been laid out and painted by the browser itself (a
+// frame, then a task), where measuring it costs nothing more; not inside the drawing's own task, where the first look at a
+// size or a focus laid out the whole new page there and then. Returns a cancel
+export function afterPaint(fn) {
+  let t = 0, f = requestAnimationFrame(() => { f = 0; t = setTimeout(() => { t = 0; fn(); }, 0); });
+  return () => { if (f) cancelAnimationFrame(f); if (t) clearTimeout(t); f = t = 0; };
+}
