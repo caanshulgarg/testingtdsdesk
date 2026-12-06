@@ -261,19 +261,12 @@ function auditEvent(what, detail, cid){
 /* ---------- signing out: everywhere it happens, always with its reason ---------- */
 // msg: the reason, as written to the activity log; why: what the sign-in page says (empty when the person chose to
 // sign out); local: another tab already told the server (the storage listener above)
-// (next-fix-payroll-clear, review 4) what Payroll holds unsaved in this tab (its memory and its leave-question sections) goes
-// with the person: never shown to the next one signed in here, nor a "Leave site?" on the signed-out page
-function forgetUnsaved(){
-  try { if (typeof window.FinComPayrollForget === "function") window.FinComPayrollForget(); } catch (e){}
-  try { if (typeof Drafts === "object") Object.keys(Drafts.secs).forEach(k => { if (/^payroll:/.test(k)) delete Drafts.secs[k]; }); } catch (e){}
-}
 function signOutHere(msg, clearLocal, why, local){
   const s = Cloud.sess();
   if (!local) auditSignOut(msg || "Signed out.", s);
   // tell the server too, so the refresh token cannot be used again
   if (!local && s && s.access_token){ const c = Cloud.cfg(); fetch(c.url.replace(/\/+$/, "") + "/auth/v1/logout", {method: "POST", headers: {apikey: c.key, Authorization: "Bearer " + s.access_token}}).catch(() => {}); }
   if (!local) try { Bridge.forget(); } catch (e){}   // bridge 2.5.16: this browser's own key forgotten
-  forgetUnsaved();
   Cloud.signOut(); clearInterval(cloudTimer); S.account = null; S.backups = null; FirmGate.st = null; FirmGate.co = {}; S.settingsTab = null;
   Cloud.setCfg({gate: true});
   S.signedOutWhy = why || "";

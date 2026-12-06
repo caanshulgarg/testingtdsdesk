@@ -187,10 +187,6 @@ def toasts(pg): return pg.evaluate("() => window.__toasts.slice()")
 def opening_line(pg, sel):
     return pg.inner_text(sel) if pg.locator(sel).count() else ""
 LINE = "Opening " + NAME + "’s books…"
-# (merged with next-fix-payroll-clear) Payroll's Save while the books open is one disabled button with a spinner, and the
-# page's one instruction line says 'Opening <client>'s books…' (said once, not beside the button as well)
-PSAVE = "[data-keep], [data-step=read] button[data-opening]"
-PLINE = "[data-pr-now]"
 BOOKSYNC_WAIT = 6500
 ONLY = os.environ.get("BOOKSOPEN_ONLY", "")     # "r5": only the check round 5 sections
 class _Only(Exception): pass
@@ -815,9 +811,9 @@ with sync_playwright() as p:
         pg.evaluate(HOLD)
         ok(pg.evaluate(REOPEN, "c1"), "i. the books are the bare placeholder while the store is read")
         settle(pg, 300)
-        keep = pg.locator(PSAVE)
+        keep = pg.locator("[data-keep]")
         ok(keep.count() == 1 and keep.is_disabled(), "i. Keep with the books is disabled while the books open")
-        ok(LINE in opening_line(pg, PLINE), "i. 'Opening <client>'s books…' on the page's line (%r)" % opening_line(pg, PLINE))
+        ok(LINE in opening_line(pg, "[data-step=read] [data-opening]"), "i. 'Opening <client>'s books…' beside it (%r)" % opening_line(pg, "[data-step=read] [data-opening]"))
         pg.screenshot(path=os.path.join(OUT, "01-payroll-opening.png"))
         if keep.count() and not keep.is_disabled(): keep.click(); settle(pg, 600)
         ok(pg.evaluate(RAW, "c1") == s0, "i. nothing written: the stored books byte-identical")
@@ -843,7 +839,7 @@ with sync_playwright() as p:
         rep = pg.locator("[data-keep-sure]")
         # (the placeholder holds no salaries, so the question is not shown; held open from this browser's copy, it is, disabled: below)
         ok(rep.count() == 0, "i. Replace them is not there to press while the books open (the placeholder holds no salaries)")
-        ok(pg.locator("[data-keep]:not([disabled])").count() == 0 and LINE in opening_line(pg, PLINE), "i. nor a Save that can be pressed, 'Opening <client>'s books…' on the page's line (%r)" % opening_line(pg, PLINE))
+        ok(pg.locator("[data-keep]").count() == 1 and pg.locator("[data-keep]").is_disabled() and LINE in opening_line(pg, "[data-step=read] [data-opening]"), "i. nor Keep with the books (disabled), 'Opening <client>'s books…' beside it")
         if rep.count() and not rep.is_disabled(): rep.click(); settle(pg, 600)
         if pg.locator("[data-keep]").count() and not pg.locator("[data-keep]").is_disabled(): pg.click("[data-keep]"); settle(pg, 600)
         ok(pg.evaluate(RAW, "c1") == s0, "i. nothing written by Replace: the stored books byte-identical")
@@ -852,7 +848,7 @@ with sync_playwright() as p:
         pg.evaluate("() => { window.__realUsage = window.usageSoon; window.__urel = null; window.usageSoon = (b) => new Promise((ok) => { window.__urel = () => ok(window.__realUsage(b)); }); }")
         pg.evaluate(REOPEN, "c1"); pg.wait_for_function("() => S.books && S.books.cid === 'c1' && S.books.cached && S.books.loading", timeout=10000); pg.evaluate("() => render()"); settle(pg, 300)
         rep = pg.locator("[data-keep-sure]")
-        ok(rep.count() == 1 and rep.is_disabled() and (LINE in opening_line(pg, PLINE) or "Opening the books…" in rep.inner_text()), "i. books still loading from this browser's copy: Replace them disabled, said opening (%r, %r)" % (opening_line(pg, PLINE), rep.inner_text() if rep.count() else ""))
+        ok(rep.count() == 1 and rep.is_disabled() and LINE in opening_line(pg, "[data-replace-warn] [data-opening]"), "i. books still loading from this browser's copy: Replace them disabled, 'Opening <client>'s books…' beside it")
         pg.evaluate("() => { window.__urel && window.__urel(); window.usageSoon = window.__realUsage; }"); settle(pg, 600)
         ok(pg.locator("[data-keep-sure]").count() == 1 and not pg.locator("[data-keep-sure]").is_disabled(), "i. once open: Replace them can be pressed")
         ctx.close()

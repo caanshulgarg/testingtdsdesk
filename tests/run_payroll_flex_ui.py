@@ -95,10 +95,6 @@ SEED = """([data, role]) => { S.firm.firmName = "Sample & Co";
   window.Bridge = Object.assign(window.Bridge || {}, {post: async () => { window.__pr.posts++; return {ok: true, results: []}; }});
   const t0 = window.toast; window.toast = (m) => { window.__pr.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
   S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return true; }"""
-# the clock pinned (20-Nov-2026 in India unless FLEX_NOW says otherwise); the months typed in are set on the page, so the
-# checks hold at any FLEX_NOW from Dec 2026 on too (Oct 2026 over, the running month worked out from the page's clock)
-NOW = os.environ.get("FLEX_NOW", "2026-11-20T12:00:00+05:30")
-def pin(pg): pg.clock.set_fixed_time(NOW)
 def settle(pg, ms=450):
     pg.wait_for_timeout(ms)
     try: pg.wait_for_function("() => !document.querySelector('[data-loading-page], .react-loading')", timeout=8000)
@@ -115,7 +111,7 @@ def shot(pg, name, kind):
 def noside(pg): return pg.evaluate("() => document.scrollingElement.scrollWidth <= window.innerWidth + 1")
 def run(br, w, kind):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
-    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -136,14 +132,14 @@ def run(br, w, kind):
     ok(len(P()["co"]["payrollFormats"]) == 1, kind + " 3. saved as the client's rule")
     ok("Oct 2026" in pg.inner_text("[data-step=read]") and "₹85,838.71" in pg.inner_text("[data-step=read]") and "Adds up" in pg.inner_text("[data-step=read]"), kind + " 3. read: Oct 2026, gross ₹85,838.71, adds up")
     jp = pg.inner_text("[data-preview=journal]")
-    ok("Salary Payable" in jp and "₹78,255.71" in jp and "TDS on Salary 192" in jp and "PF Payable" in jp, kind + " 3. the payroll journal preview: the existing builder's lines")
+    ok("Salary Payable" in jp and "₹78,255.71" in jp and "TDS on Salary 192" in jp and "PF Payable" in jp and "Daily Check" in jp, kind + " 3. the payroll journal preview: the existing builder's lines")
     pg.click("[data-more=employees] .pr-more-btn"); settle(pg, 150)
     shot(pg, "5-journal-preview", kind)
     pg.click("[data-keep]"); settle(pg, 300)
     ok(P()["saved"] == 1, kind + " 3. kept with the books (b.salary, for Daily Check and 24Q)")
     # 4. the next upload of that layout: the rule
     pg.set_input_files("[data-sheet-in]", FILES["A_NOV"]); pg.wait_for_selector("[data-how=rule]", timeout=10000); settle(pg, 400)
-    ok(len(P()["ai"]) == 1 and "read the way FinCom remembers this sheet" in pg.inner_text("[data-how=rule]") and "Nov 2026" in pg.inner_text("[data-how=rule]"), kind + " 4. next upload: read by the saved layout, no AI call")
+    ok(len(P()["ai"]) == 1 and "Read by your saved layout" in pg.inner_text("[data-how=rule]") and "no AI" in pg.inner_text("[data-how=rule]") and "Nov 2026" in pg.inner_text("[data-how=rule]"), kind + " 4. next upload: read by the saved layout, no AI call")
     shot(pg, "3-rule-recognised", kind)
     # 5. manual entry
     pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
@@ -172,12 +168,10 @@ def run(br, w, kind):
     pg.click("[data-preview=tally] [data-more^=emp-] .pr-more-btn"); pg.click("[data-preview=tally] [data-more^=xml-] .pr-more-btn"); settle(pg, 200)
     x = pg.inner_text("[data-xml]")
     ok('OBJVIEW="PaySlip Voucher View"' in x and "<EMPLOYEENAME>Mehta, Sunil</EMPLOYEENAME>" in x and "REMOTEID" not in x and "Create only" in pg.inner_text("[data-preview=tally]"), kind + " 6. the XML on opening, the bridge's shape, no REMOTEID")
-    ok("FinCom Bridge 2.5.18 or newer" in pg.inner_text("[data-install]") and pg.locator("[data-install] [data-bridge-download]").count() == 1 and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in pg.inner_text("[data-install]"), kind + " 6. no 2.5.18 bridge here: the install line with the " + LATEST_V + " download (latest.json), no Approve")
+    ok("Install FinCom Bridge 2.5.18 to post Tally Payroll" in pg.inner_text("[data-install]") and pg.locator("[data-install] [data-bridge-download]").count() == 1 and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in pg.inner_text("[data-install]"), kind + " 6. no 2.5.18 bridge here: the install line with the " + LATEST_V + " download (latest.json), no Approve")
     ok("employer’s PF and ESI are not in this voucher" in pg.inner_text("[data-employer-note]"), kind + " 6. the page says the employer's PF and ESI are booked separately")
     shot(pg, "6-tally-payroll-preview", kind)
     # (review 3) the salary payable ledger and the voucher type picked on the page, kept on the client
-    # (next-fix-payroll-clear) the payable FinCom found itself: the pickers wait behind "Ledger and voucher type"
-    if pg.locator("[data-more=tp-settings] .pr-more-btn").count(): pg.click("[data-more=tp-settings] .pr-more-btn"); settle(pg, 150)
     opts = pg.eval_on_selector_all("[data-pick-payable] option", "(os) => os.map((o) => o.value)")
     ok("Salary Payable" in opts and pg.locator("[data-pick-vchtype] option").count() >= 1, kind + " 6. pickers: the salary payable ledger (" + str(len(opts) - 1) + " offered) and the voucher type")
     pg.select_option("[data-pick-payable]", "Salary Payable"); settle(pg, 250)
@@ -219,7 +213,7 @@ def remount(pg):
     pg.click("[data-pick=journal]"); settle(pg, 250); pg.click("[data-pick=tally]"); settle(pg, 600)
 def approve_flow(br, w, kind):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
-    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -270,7 +264,7 @@ def approve_flow(br, w, kind):
     pg.evaluate("() => { S.books.payroll.employees.push({guid: 'e9', name: 'Mehta, Sunil', parent: 'Staff', category: 'Primary Cost Category', group: false, pan: '', joined: '', left: '', designation: '', gone: false}); Bridge.st = Object.assign({}, Bridge.st, {version: '2.5.17'}); return true; }")
     remount(pg)
     ins = pg.inner_text("[data-install]") if pg.locator("[data-install]").count() else ""
-    ok("FinCom Bridge 2.5.18 or newer" in ins and "2.5.17" in ins and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in ins and pg.locator("[data-approve]").count() == 0, kind + " 8. bridge 2.5.17: the install line, the " + LATEST_V + " download (latest.json), no Approve")
+    ok("Install FinCom Bridge 2.5.18 to post Tally Payroll" in ins and "2.5.17" in ins and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in ins and pg.locator("[data-approve]").count() == 0, kind + " 8. bridge 2.5.17: the install line, the " + LATEST_V + " download (latest.json), no Approve")
     if w > 600: shot(pg, "9-tally-bridge-too-old", kind)
     ok(len(A()["posts"]) == 1, kind + " 8. nothing more posted")
     if w < 600: ok(noside(pg), kind + " 8. no sideways scroll")
@@ -279,7 +273,7 @@ NL_ON = "try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {
 def hand_flow(br, w, kind, nl):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
     if nl: ctx.add_init_script(NL_ON)
-    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -287,7 +281,6 @@ def hand_flow(br, w, kind, nl):
     if nl: ok(pg.evaluate("() => document.documentElement.classList.contains('nl')"), kind + " 11. New look on")
     pg.click("[data-pick=journal]"); settle(pg, 250)
     pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
-    pg.fill("[data-step=manual] input[type=month]", "2026-10"); settle(pg, 150)   # the month typed for, whatever the date (FLEX_NOW)
     f = lambda i, k, v: pg.fill("[data-entry-row='%d'] input[aria-label='%s row %d']" % (i, k, i + 1), v)
     f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     ok(pg.locator("[data-sheet-in]").count() == 1, kind + " 11. by hand: the salary sheet upload is still offered")
@@ -301,12 +294,11 @@ def hand_flow(br, w, kind, nl):
     if pg.input_value("input[aria-label='Employee row 1']") != "Ravi Kumar":
         f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     pg.click("[data-manual-done]"); settle(pg, 300)
-    ok(pg.locator("[data-keep]").count() == 1 and pg.inner_text("[data-keep]").startswith("Save "), kind + " 11. Use these: not saved yet, the Save button says so")
+    ok(pg.locator("[data-not-kept]").count() == 1, kind + " 11. Use these: said plainly it is not kept yet")
     pg.click("[data-keep]"); settle(pg, 300)
     sal = pg.evaluate("() => S.books.salary")
     ok(P()["saved"] == 1 and len(sal) == 1 and sal[0]["name"] == "Ravi Kumar" and sal[0]["month"] == "202610" and sal[0]["gross"] == 35000, kind + " 11. kept with the books: Oct 2026, Ravi Kumar, gross 35,000")
-    # (next-fix-payroll-clear) signed out, Daily Check cannot see the salary: the page says sign in, not "tonight"
-    ok(pg.locator("[data-pr-signin]").count() == 1 and pg.locator("[data-next]").count() == 0, kind + " 11. kept, signed out: says sign in (never tonight's Daily Check)")
+    ok("tonight" in (pg.inner_text("[data-next]") if pg.locator("[data-next]").count() else "").lower() and "Daily Check" in (pg.inner_text("[data-next]") if pg.locator("[data-next]").count() else ""), kind + " 11. kept: says Daily Check makes the journal tonight")
     shot(pg, "12-hand-kept", kind)
     # the page opened again (another tab and back): the month kept is listed
     pg.evaluate("() => { S.booksTab = 'ledgers'; render(); return true; }"); settle(pg, 300)
@@ -316,7 +308,7 @@ def hand_flow(br, w, kind, nl):
     shot(pg, "13-kept-months", kind)
     if pg.locator("[data-kept-open='202610']").count(): pg.click("[data-kept-open='202610']"); settle(pg, 300)
     rd = pg.inner_text("[data-step=read]") if pg.locator("[data-step=read]").count() else ""
-    ok("Oct 2026" in rd and "₹35,000" in rd and "Saved" in rd, kind + " 11. Open: the month kept shown (Oct 2026, gross ₹35,000, kept)")
+    ok("Oct 2026" in rd and "₹35,000" in rd and "Kept with the books" in rd, kind + " 11. Open: the month kept shown (Oct 2026, gross ₹35,000, kept)")
     ok(pg.locator("[data-preview=journal]").count() == 1, kind + " 11. Open: the payroll journal preview")
     if pg.locator("[data-kept-edit='202610']").count(): pg.click("[data-kept-edit='202610']"); settle(pg, 300)
     elif pg.locator("[data-manual]").count(): pg.click("[data-manual]"); settle(pg, 300)
@@ -348,7 +340,7 @@ NOWMOCK = """() => { window.__now = {calls: [], entries: {}};
 def now_flow(br, w, kind, nl):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
     if nl: ctx.add_init_script(NL_ON)
-    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -361,7 +353,7 @@ def now_flow(br, w, kind, nl):
         f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
         pg.click("[data-manual-done]"); settle(pg, 300); pg.click("[data-keep]"); settle(pg, 400)
     pg.click("[data-pick=journal]"); settle(pg, 250)
-    typed("2026-10")   # the month typed for, whatever the date (FLEX_NOW)
+    typed()
     mk = pg.locator("[data-make-now]")
     ok(mk.count() == 1 and "Make the journal now" in mk.inner_text(), kind + " 12. kept and over: Make the journal now")
     shot(pg, "14-make-now", kind)
@@ -369,37 +361,28 @@ def now_flow(br, w, kind, nl):
     c = N()["calls"]
     ok(len(c) == 1 and c[0][0] == "assistant-night" and c[0][1] == {"action": "payroll_now", "client_id": "c1", "ym": "202610", "press": True}, kind + " 12. one call: assistant-night payroll_now, this client, Oct 2026, a person's press")
     said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
-    # (next-fix-payroll-clear, review 6 #6/#7) where to approve it is said once, on the line at the top, with its one button
-    top = (pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else "")
-    ok("Made" in said and "Daily Check › Entries" not in said and "Approve it on Daily Check › Entries" in top and pg.locator("[data-make-now]").count() == 0 and pg.locator("[data-pr-open-entries]").count() == 1, kind + " 12. made: said; where to approve it on the line, with Open Daily Check › Entries; no button again: " + top[:160])
+    ok("Made" in said and "Daily Check › Entries" in said and pg.locator("[data-make-now]").count() == 0 and pg.locator("[data-now-open]").count() == 1, kind + " 12. made: said, Open it, no button again")
     shot(pg, "15-made-now", kind)
     # the page opened again: made already (the night or the button): said, no button
     pg.evaluate("() => { S.booksTab = 'ledgers'; render(); return true; }"); settle(pg, 300)
     pg.evaluate("() => { S.booksTab = 'payroll'; render(); return true; }"); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
     if pg.locator("[data-kept-open='202610']").count(): pg.click("[data-kept-open='202610']"); settle(pg, 500)
     said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
-    top = (pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else "")
-    ok("is made" in top and pg.locator("[data-make-now]").count() == 0 and len(N()["calls"]) == 1, kind + " 12. opened again: made already, said on the line; no button, no call: " + top[:160])
-    if pg.locator("[data-pr-open-entries]").count(): pg.click("[data-pr-open-entries]"); settle(pg, 500)
+    ok("already" in said.lower() and pg.locator("[data-make-now]").count() == 0 and len(N()["calls"]) == 1, kind + " 12. opened again: made already, said; no button, no call")
+    if pg.locator("[data-now-open]").count(): pg.click("[data-now-open]"); settle(pg, 500)
     pg.wait_for_timeout(600)
     ok(pg.evaluate("() => S.view === 'home' && S.homeTab === 'daily'") and (pg.locator("[data-tab=entries][aria-selected=true]").count() == 1 or pg.locator("[data-daily]").count() >= 1), kind + " 12. Open it: Daily Check, its Entries")
     # (review 6) approved or rejected: Daily Check › Entries lists neither, so no "Open it" that leads nowhere
-    for stt, words in (("approved", "already made and approved."), ("rejected", "was rejected on Daily Check, so nothing went to Tally.")):
+    for stt, words in (("approved", "already made and approved."), ("rejected", "already made, and rejected on Daily Check.")):
         pg.evaluate("(s) => { window.__now.entries['202610'].state = s; S.view = 'company'; S.tab = 'books'; S.booksTab = 'payroll'; render(); return true; }", stt); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
         if pg.locator("[data-kept-open='202610']").count(): pg.click("[data-kept-open='202610']"); settle(pg, 500)
         said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
-        if stt == "approved":
-            # (next-fix-payroll-clear, review 5 low) approved: said once, on the line at the top ("Approved on ..."), not again on a card
-            top = pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else ""
-            ok(top.startswith("Approved") and pg.locator("[data-make-now-card]").count() == 0 and pg.locator("[data-now-open]").count() == 0, kind + " 12. already approved: said once, on the line (no card, no Open it): " + top[:160])
-            continue
-        top = (pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else "")
-        ok(words in top and pg.locator("[data-now-open]").count() == 0 and pg.locator("[data-pr-open-entries]").count() == 0 and "Approve it" not in said + top, kind + " 12. already " + stt + ": said on the line, no Open it to a list without it: " + top[:160])
+        ok(words in said and pg.locator("[data-now-open]").count() == 0 and "Approve it" not in said, kind + " 12. already " + stt + ": said, no Open it to a list without it: " + said[:160])
     ctx.close()
     # the running month, and Tally Payroll
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
     if nl: ctx.add_init_script(NL_ON)
-    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -421,16 +404,10 @@ def now_flow(br, w, kind, nl):
         f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     pg.click("[data-manual-done]"); settle(pg, 300); pg.click("[data-keep]"); settle(pg, 400)
     mk = pg.locator("[data-make-now]")
-    # (next-fix-payroll-clear, review 2) a Tally pay head still to pick: Make the entry now waits, with its reason; picked, it is offered
-    ok(mk.count() == 1 and "primary" not in (mk.get_attribute("class") or "") and "First pick the Tally pay head" in pg.inner_text("[data-make-now-card]"), kind + " 12. Tally Payroll, Basic not yet matched: Make the entry now offered, not primary, saying to pick the pay head first")
-    for sel in pg.locator("[data-preview=tally] select[aria-label^='Tally pay head']").all(): sel.select_option("Basic Pay")
-    settle(pg, 300)
-    ok(mk.count() == 1 and "Make the Tally Payroll entry now" in mk.inner_text() and "First update FinCom Bridge" in pg.inner_text("[data-make-now-card]"), kind + " 12. Tally Payroll: Make the Tally Payroll entry now (the bridge here too old: offered, saying to update it first)")
+    ok(mk.count() == 1 and "Make the Tally Payroll entry now" in mk.inner_text(), kind + " 12. Tally Payroll: Make the Tally Payroll entry now")
     if mk.count(): mk.click(); pg.wait_for_selector("[data-now-said]", timeout=10000); settle(pg, 800)
     said = pg.inner_text("[data-now-said]") if pg.locator("[data-now-said]").count() else ""
-    # (review 5) the bridge here too old: no Approve on the page yet, so the bridge first, then approve
-    top = (pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() else "")
-    ok("Made" in said and "Update FinCom Bridge (below), then approve it here." in top and "approve it here" not in said and pg.locator("[data-no-entry]").count() == 0, kind + " 12. Tally Payroll made, the bridge too old: update it, then approve it here, said once on the line (the entry read again): " + top[:160])
+    ok("Made" in said and "Approve" in said and pg.locator("[data-no-entry]").count() == 0, kind + " 12. Tally Payroll made: Approve it on this page (the entry read again)")
     shot(pg, "17-tally-made-now", kind)
     ok(pg.evaluate("() => window.__pr.posts") == 0, kind + " 12. nothing posted to Tally by making it")
     if w < 600: ok(noside(pg), kind + " 12. no sideways scroll")
@@ -441,7 +418,7 @@ SEP = """() => { S.books.salary = [{name: "Asha Verma", code: "", pan: "", days:
 def draft_flow(br, w, kind, nl):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
     if nl: ctx.add_init_script(NL_ON)
-    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -535,7 +512,7 @@ NOWSRV = """() => { const A = window.__ap; A.fn = []; A.sent = 0;
   return true; }""".replace("@STATE@", STATE)
 def run_now_approve(br, w, kind, tally):
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
-    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.expose_function("__srvNow", lambda st, ym: json.dumps(srv(json.loads(st), ym)))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
@@ -719,7 +696,7 @@ def run_now_words(br, w, kind):
         sts = ((q.get("state") or ["in.()"])[0])[4:-1].split(",")
         return json.dumps([e for e in DB["night_entries"] if e.get("dedupe") == dd and e.get("state") in sts])
     ctx = br.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, device_scale_factor=2)
-    pg = ctx.new_page(); pin(pg); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.expose_function("__srvDb", srv_db); pg.expose_function("__dbEntries", db_entries)
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
