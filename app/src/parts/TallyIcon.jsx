@@ -68,6 +68,10 @@ export function tallyIconState(co, real) {
   if (c && c.n < 4) return o(c.n < 2 ? "none" : "waiting", c.n < 2 ? "Not connected" : "Waiting for Tally", stepSay(c));
   // (fix round 2 of the check round, causes 5: no step known and the browser may not reach its bridge: that one cause)
   if (!c && s.icon !== "linked" && typeof Bridge === "object" && Bridge.leaveOff && Bridge.leaveOff()) return o("none", "Not connected", Bridge.BLOCKED);
+  // next-fix-pop-match: no step said here (a browser with no bridge of its own) while the Tally page's step 1 is the
+  // browser's leave refused: that step's words, as the page (lib/connectSteps.js leaveStep), never "No Tally on this computer"
+  const lv = !c && s.icon !== "linked" && typeof FCLeaveStep === "function" ? FCLeaveStep() : null;
+  if (lv) return Object.assign(o("none", "Not connected", stepSay(lv)), { step: lv, leave: true });
   if (c && s.icon !== "linked") return o("waiting", "Waiting for Tally", stepSay(c));
   if (h.level === "bad") return o("needs", "Needs you", "Tally is not answering.");
   return o(s.icon, s.word, s.line);
