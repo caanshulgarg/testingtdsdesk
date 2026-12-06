@@ -185,7 +185,9 @@ function bankLedgerDecide(co, acc, stNo, list, st){
     (cn && aNo && !lz) || (cn && !aNo && a4.length === 4 && !cn.endsWith(a4)) || (!cn && lk4 && a4.length === 4 && lk4 !== a4) ||
     // (review 11) the statement as printed against the ledger's own number by THE RULE (its leading zeros dropped or kept):
     // a digit the rule finds contradicting in every alignment is asked
-    (!!vs && con(vs, nl))));
+    // (fix round 1, high 1) after a person's "this account" too, except when the ledger's number is the account's own (their
+    // say already covered that very number: asked once, not twice)
+    (!!vs && (chk || !lz) && con(vs, nl))));
   if (cl && !mism) return out("ready");
   const no = sNo && aNo ? (sNo === aNo ? aNo : "") : sNo || aNo, ref = sNo || aNo, mk = (k, o) => out(k, Object.assign(mism ? {mismatch: c.value, ledNo: vs} : {}, o));
   const others = (co.bankAccounts || []).filter(a => a && a.id !== acc.id), twin = no && others.some(a => bankNo0(bankNoFull(a.acct)) === bankNo0(no) && bankNoFull(a.acct));

@@ -334,6 +334,9 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
   ok(c1.kind === "ready", "(fix r1, high 1) 'This account' answered, a statement that fits the confirmed ledger's number: no second question (" + c1.kind + ")");
   const d1 = run("XXXXXXXX4455", null, [L("Zeta Bank Cur", ""), L("Zeta Bank Main", "001122334455")]);
   ok(d1.kind === "ready", "(fix r1, high 1) 'This account' answered, the confirmed ledger has no number in Tally: posts as before (" + d1.kind + ")");
+  { const c = co([{acct: "001122334455", last4: "4455", bank: "Zeta Bank"}]); c.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"};
+    const r = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", "001122334455")], {acct: "556677889900", bank: "Zeta Bank", acctId: "a1", acctOk: "556677889900"});
+    ok(r.kind === "ready", "(fix r1, high 1) 'This account' answered and the confirmed ledger's number is the account's own: their say covered it, not asked twice (" + r.kind + ")"); }
   const e1 = run("998877665544");
   ok(e1.kind !== "ready" && e1.mismatch === "Zeta Bank Cur", "(fix r1, high 1) 'This account' answered, a full number that is not the ledger's: asked about the ledger (" + e1.kind + ")"); }
 // (basics-2 fix round 1, high 2) FinCom confirms a ledger itself only when no other bank ledger may be the same account:
