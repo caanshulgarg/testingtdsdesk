@@ -528,8 +528,21 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
     ok(d.kind !== "ready" && d.kind !== "auto" && (d.kind === "which" || d.mismatch === "Zeta Bank"), "(fix r4, M1) control: account " + acc.acct + "/" + acc.last4 + " against a ledger ending 6655 is still asked (" + d.kind + ")"); }
   if (typeof X.bankLedWhy === "function") for (const acc of [{acct: "0011XXXXXXXX", last4: ""}, {acct: "1122XXXXXX44", last4: "2244"}, {acct: "", last4: ""}, {acct: "XXXXXXXXXX55", last4: ""}]) for (const q of [true, false]){
     const w = X.bankLedWhy(acc, "001122334455", {mismatch: "Zeta Bank", ledNo: "009988776655", acctNot: true, stNot: false}, q);
-    ok(!/\(··\d{0,3}\)/.test(w) && !/\(\)/.test(w) && !/··(0011|1122|2244)/.test(w) && /Zeta Bank in Tally \(··6655\) is not this bank account’s number\.$/.test(w), "(fix r4, M1) the words never show an empty or short number, nor a mask's first digits as its last (" + w + ")"); }
+    ok(!/\(··\d{0,3}\)/.test(w) && !/\(\)/.test(w) && !/··(0011|1122|2244)/.test(w) && w === "The number of Zeta Bank in Tally (··6655) is not this bank account’s number" + (acc.acct ? " (" + acc.acct + ")" : "") + ".", "(fix r4, M1; r5) the words never show an empty or short number, nor a mask's first digits as its last: the account is named by its mask as kept (" + w + ")"); }
   ok(X.bankLedWhy({acct: "", last4: "4455"}, "001122334455", {mismatch: "Zeta Bank", ledNo: "009988776655", acctNot: true, stNot: false}, true) === "The number of Zeta Bank in Tally (··6655) is not this bank account’s number (··4455).", "(fix r4, M1) control: a known last 4 is said as before"); }
+// (fix round 5) ... but the digits such a mask DOES show are still checked by the rule: a ledger whose full number
+// contradicts them is never suggested and, confirmed, is asked about (the account named by its kept mask); a fitting one
+// is ready as before (the cases above)
+{ const dec = (acc, leds, raw, conf) => { const c = co([acc]); if (conf) c.choices["bank:a1"] = {value: conf, state: "confirmed"}; const d = X.bankLedgerDecide(c, c.bankAccounts[0], null, leds, {acct: raw, bank: "Zeta Bank", acctId: "a1"}); d.w = d.mismatch ? X.bankLedWhy(c.bankAccounts[0], raw, d, true) : ""; return d; };
+  const AH = {acct: "0011XXXXXX55", last4: ""}, AH2 = {acct: "00112233XXXX", last4: "2233"}, Z9 = L("Zeta Bank", "998877664455"), ZO = L("Zeta Bank OD", "001122334455");
+  const s1 = dec(AH, [Z9], "4455"), s2 = dec(AH, [Z9, ZO], "XX4455"), s3 = dec(AH2, [L("Zeta Bank", "001199887766")], "0011XXXXXXXX");
+  ok(s1.kind === "ask" && !s1.suggest && !s1.pre, "(fix r5) S1: kept 0011XXXXXX55, the only ledger 998877664455: asked, not suggested (" + s1.kind + ", " + s1.suggest + ")");
+  ok(s2.suggest !== "Zeta Bank" && s2.pre !== "Zeta Bank", "(fix r5) S2: 998877664455 is not the suggestion beside 001122334455 (" + s2.kind + ", " + s2.suggest + ")");
+  ok(s3.kind === "ask" && !s3.suggest && !s3.pre, "(fix r5) S3: kept 00112233XXXX/2233, the only ledger 001199887766: asked, not suggested (" + s3.kind + ", " + s3.suggest + ")");
+  const p1 = dec(AH, [Z9, ZO], "XXXXXXXX4455", "Zeta Bank"), p2 = dec(AH2, [L("Zeta Bank", "001199887766"), ZO], "0011XXXXXXXX", "Zeta Bank");
+  ok(p1.mismatch === "Zeta Bank" && p1.acctNot && p1.w === "The number of Zeta Bank in Tally (··4455) is not this bank account’s number (0011XXXXXX55).", "(fix r5) P1: confirmed 998877664455 on 0011XXXXXX55: asked, the account named by its mask (" + p1.kind + " | " + p1.w + ")");
+  ok(p2.mismatch === "Zeta Bank" && p2.acctNot && /is not this bank account’s number \(00112233XXXX\)\.$/.test(p2.w), "(fix r5) P2: confirmed 001199887766 on 00112233XXXX: asked (" + p2.kind + " | " + p2.w + ")");
+  ok(dec(AH, [ZO], "XXXXXXXX4455", "Zeta Bank OD").kind === "ready" && dec(AH2, [ZO], "0011XXXXXXXX", "Zeta Bank OD").kind === "ready", "(fix r5) control: the fitting ledger 001122334455 confirmed on either mask is ready"); }
 // (fix round 4, M2) a ledger number in Tally with words, an IFSC or a branch code beside it: the person's say for the
 // statement, kept with the number as the decision reads it (bankStNo().full), holds: ready
 { for (const no of ["009988776655 (Axis br)", "ZETA0001234 009988776655", "009988776655 Br 0263", "009988776655"]){

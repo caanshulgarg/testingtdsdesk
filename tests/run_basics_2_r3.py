@@ -168,6 +168,22 @@ with sync_playwright() as p:
     press(A, ms=1800); this_account(); w = A.evaluate(QW)
     ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "(··9900) is not the number of Zeta Bank" in w, "the wrong-ledger block: a statement's full number that is not the ledger's still stops (%s)" % w[:200])
     close_ask()
+    # ---- fix round 5 (final check of 06-Dec-2026): an account kept as a mask whose END is not known still has digits; a
+    # ledger whose full number contradicts them by the rule (bankNoCmp "no") is never the suggestion, and is asked about
+    # when confirmed, with the account named by its kept mask
+    print("fix round 5: a ledger whose full number contradicts the digits kept of a mask with an unknown end is never suggested")
+    for tag, acc, led, stno in [
+            ["S1 kept 0011XXXXXX55, statement 4455, the only bank ledger 998877664455", {"acct": "0011XXXXXX55", "last4": ""}, "998877664455", "4455"],
+            ["S3 kept 00112233XXXX/2233, statement 0011XXXXXXXX, the only bank ledger 001199887766", {"acct": "00112233XXXX", "last4": "2233"}, "001199887766", "0011XXXXXXXX"]]:
+        case([["Zeta Bank", "Bank Accounts", led]], [dict({"id": "a1", "bank": "Zeta Bank"}, **acc)], PT, {"acct": stno, "acctId": "a1", "k": "r5" + tag[:2]})
+        press(A, ms=1800); this_account(); w = A.evaluate(QW); av = A.evaluate(ASKV) or {"value": "", "opts": []}
+        ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "Suggested" not in w and not any("Suggested" in t for v, t in av["opts"]) and av["value"] != "Zeta Bank" and (A.evaluate(CH, "bank:a1") or {}).get("state") != "confirmed",
+           "%s: asked with no suggestion, nothing sent, nothing confirmed (%s | %s)" % (tag, w[:200], av["opts"][:3]))
+        close_ask()
+    case([["Zeta Bank", "Bank Accounts", "998877664455"]], [{"id": "a1", "bank": "Zeta Bank", "acct": "0011XXXXXX55", "last4": ""}], dict(PT, **{"bank:a1": "Zeta Bank"}), {"acct": "XXXXXXXX4455", "acctId": "a1", "k": "r5p"})
+    press(A, ms=1800); this_account(); w = A.evaluate(QW)
+    ok(A.evaluate("() => window.__sent") == [] and "The number of Zeta Bank in Tally (··4455) is not this bank account’s number (0011XXXXXX55). Which Tally ledger is it?" in w, "P1: that ledger confirmed: asked, the account named by its kept mask (%s)" % w[:220])
+    close_ask()
     # (outcomes-lock low 6) a posting that was cancelled is said as cancelled when the page is opened again, never "finished"
     lo = A.evaluate("""async () => { const row = CloudPost.row, on = TCloud.on, K = (String(cloudPostLeftover).match(/lsGet\("([^"]+)"\)/) || [])[1] || 'tdsdesk:cloudpost', was = localStorage.getItem(K); window.__toasts = [];
       try { localStorage.setItem(K, JSON.stringify({id: 'job-r3', at: Date.now()})); TCloud.on = () => true;
