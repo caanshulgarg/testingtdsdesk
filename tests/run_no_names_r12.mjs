@@ -2,8 +2,8 @@
 //   M7 (corruption 1, leaks 2, labels-actions 3): a login's code is made from the firm and the login alone. A new login
 //      paired on the shared server (by hand, or by FinCom's own key step) never moves the code of a login already shown,
 //      a prune hands none over, and every login reads the same whatever other logins and keys the firm has
-//   L1 (corruption low 1): a Go file error naming the person's OWN profile folder stays as written while their login is
-//      not known for a moment (Bridge.st.user empty)
+//   L1 (corruption low 1): TAKEN OUT in the next round (it kept an earlier person's login on the page, run_no_names_r13 H1):
+//      a Go file error naming the person's OWN profile folder stays as written only while their login is known
 //   L2 (leaks low 2): a computer's name with a hyphen counts in a folder's name even with a letter before it ("OldLAP-7");
 //      one of letters and digits only still needs no letter before it ("Data1" kept)
 // Made-up names only. LIB=<another app/src/lib> runs it on another build's files (the red run). Exits 1 on a failure.
@@ -89,12 +89,13 @@ console.log("== M7: a login joining never moves a code already shown");
   const nk = clash(free, "qxlate"); fresh(); put([k0, key("k1", "QXPC5", nk)]); const b2 = PcName.folder(p, []);
   ok(b1 === b2, "a login no key holds: " + J(b1) + " then " + J(b2)); }
 
-console.log("== L1: the person's own folder in a file error while their login is not known");
+console.log("== L1: the person's own folder in a file error, their login known or not");
 { T0 = 0; fresh(); put([key("k1", "QXSRV", "qxowner"), key("k2", "QXSRV", "qxpriya")]);
   const e = "open C:\\Users\\qxowner\\AppData\\Local\\FinCom\\x.json: Access is denied.", o = "open C:\\Users\\qxpriya\\AppData\\x.json: Access is denied.";
   Bridge.st.user = "QXSRV\\qxowner"; const a = PcName.scrub(e, "", true);
   Bridge.st.user = ""; later(); const b = PcName.scrub(e, "", true), c = PcName.scrub(o, "", true);
-  ok(a === e && b === e, "own folder kept as written, login known " + J(a === e) + ", not known for a moment " + J(b));
+  // (the login not known: no earlier login is kept, so the folder is said in the generic words; run_no_names_r13 H1)
+  ok(a === e && !/qxowner/.test(b), "own folder kept as written while the login is known " + J(a === e) + "; not known: " + J(b));
   ok(!/qxpriya/.test(c), "another login's folder still not named: " + J(c)); Bridge.st.user = ""; }
 
 console.log("== L2: a computer's name with a hyphen after a letter in a folder's name");

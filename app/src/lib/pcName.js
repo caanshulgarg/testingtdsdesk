@@ -228,10 +228,6 @@ const PcName = {
     all.forEach((d) => { const ls = []; this.users(d).forEach((u) => { const i = ident(d, u); if (i && !ls.includes(i)) ls.push(i); });
       pc.set(d.id, { n: code.get(d.id), code: code.get(d.id), keys: H.has(d.id) ? [...H] : [d.id], logins: ls, hosts: [this.paired(d), this.now(d)].filter(Boolean) }); });
     const meS = short(me), meDom = me.includes("\\") ? norm(me.split("\\")[0]) : me.includes("@") ? norm(me.split("@")[1]) : "";
-    // (a profile folder's owner when this person's own login is not known just now, Bridge.st.user empty for a moment: the
-    // last own login this page knew, only to keep their OWN folder's file error as written; fix round 2, corruption low 1)
-    if (me) this._lastMe = me;
-    const mf = me || this._lastMe || "", meF = short(mf), meFDom = mf.includes("\\") ? norm(mf.split("\\")[0]) : mf.includes("@") ? norm(mf.split("@")[1]) : "";
     // this computer's own names (a profile folder "<login>.<COMPUTER>" is this person's own)
     const hereHosts = new Set([norm(B.computer)].filter(Boolean)); H.forEach((id) => (pc.get(id).hosts || []).forEach((h) => hereHosts.add(h)));
     const go = own && byId.has(own) ? own : "", goHere = !!go && H.has(go);
@@ -242,7 +238,7 @@ const PcName = {
     const fs = new Set(); all.forEach((d) => { const h = this.host(d); this.users(d).forEach((u) => { if (/[\\@]/.test(u)) fs.add(lc(u)); if (h && short(u)) fs.add(h + "\\" + short(u)); }); });
     if (/[\\@]/.test(me)) fs.add(lc(me));
     const full = [...fs].sort((a, b) => b.length - a.length), rxFull = full.length ? fullRx(full) : null;
-    return Object.assign(m, { k, sig, infs, said, ah, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, byShort, meF, meFDom, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
+    return Object.assign(m, { k, sig, infs, said, ah, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, byShort, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
   },
   // a login as FinCom tells it apart: its short form, with its domain when that is not a computer of the firm
   ident(d, user, hosts) {
@@ -284,15 +280,15 @@ const PcName = {
   // its code from the firm and the login alone, longer only where a keyed login has it: never from the other logins shown
   // beside it, so one login reads the same in every box (fix round 2 of check round 2, findings 4, 8, 11; two logins with
   // no key may very rarely read alike: accepted)
-  loginCode(user, id) { const m = this.get(), i = this.lident(user, id); if (!i) return ""; const s = "lg|" + m.firm + "|" + i, c = m.lc || (m.lcc = new Map());
+  loginCode(user, id) { const m = this.get(), i = this.lident(user, id); if (!i) return ""; const s = "lg|" + m.firm + "|" + i, c = m.lcc || (m.lcc = new Map());
     let k = c.get(s); if (k === undefined) { k = lcodeOf(s); c.set(s, k); } return "Windows login " + k; },
   // a holder a bridge's sentence bounds: "your login" for this person's own (its full form; its short form only in this
   // browser's own bridge's words), else "another login"
   who(x) { const m = this.get(), v = lc(x); if (!v || !m.meS) return "another login"; if (/[\\@]/.test(v)) return v === lc(m.me) ? "your login" : "another login"; return this._local && v === m.meS ? "your login" : "another login"; },
   // a profile folder of this person's own: their login, or their login and ".<their domain>", ".<this computer>" or a
   // Windows number (".000"): never any "<login>.<word>"
-  ownFolder(f) { const m = this.get(), me = m.meF, x = lc(f); if (!me) return false; if (x === me) return true; if (!x.startsWith(me + ".")) return false;
-    const r = x.slice(me.length + 1).split("."); return r.every((p, i) => /^\d{3}$/.test(p) || (i === 0 && (p === m.meFDom || m.hereHosts.has(p)))); },
+  ownFolder(f) { const m = this.get(), me = m.meS, x = lc(f); if (!me) return false; if (x === me) return true; if (!x.startsWith(me + ".")) return false;
+    const r = x.slice(me.length + 1).split("."); return r.every((p, i) => /^\d{3}$/.test(p) || (i === 0 && (p === m.meDom || m.hereHosts.has(p)))); },
   // whether a bridge's own words (Tally's put aside) still name someone
   names(o, extra) {
     const m = this.get(); let hit = false;
