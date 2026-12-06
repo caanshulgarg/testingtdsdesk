@@ -78,8 +78,9 @@ T0 = 0;
   set([k1, k2], {}); const before = PcName.login("k1", "QXSRV\\qxmeena");
   const k3 = key("k3", "QXPC7 \u00b7 QXPC7\\" + nu, beat("QXPC7", "QXPC7\\" + nu, ["go-3"]));
   set([k1, k2, k3], {}); const after = PcName.login("k1", "QXSRV\\qxmeena"), newc = PcName.login("k3", "QXPC7\\" + nu);
-  ok(!!nu && before === after && /^Windows login [A-Z0-9]{3}$/.test(after), "qxmeena before " + J(before) + " and after " + nu + " is paired " + J(after));
-  ok(newc !== after && /^Windows login [A-Z0-9]{4,}$/.test(newc), "the later login takes the longer code: " + J(newc));
+  ok(!!nu && before === after && /^Windows login [A-Z0-9]{5}$/.test(after), "qxmeena before " + J(before) + " and after " + nu + " is paired " + J(after));
+  // (fix round 2 of the run after check round 1: every login its own 5 characters from the firm and the login alone)
+  ok(newc !== after && /^Windows login [A-Z0-9]{5}$/.test(newc), "the later login its own code: " + J(newc));
   // a login that only a bridge brought, on an OLDER key, never takes the code of a key's paired login
   const kA = key("kA", "QXPC1 \u00b7 qxasha", beat("QXPC1", "QXPC1\\qxasha", ["go-a"])), kB = key("kB", "QXPC2 \u00b7 qxbob", beat("QXPC2", "QXPC2\\qxbob", ["go-b"]));
   set([kA, kB], {}); const b0 = PcName.login("kB", "qxbob"), z = clashWith("qxbob", "qxguest");
@@ -88,7 +89,7 @@ T0 = 0;
   // (fix round 1 of check round 3, mediums 1 and 2: FinCom cannot prove that qxbob, paired on the newer key, was there before
   // a bridge of the older key brought z, nor the other way round, so neither keeps the 3 characters; what must never happen
   // is that z reads as qxbob did, a shown code naming another person. run_no_names_r10 has the opposite case)
-  ok(!!z && zz !== b0 && zz !== b1 && /^Windows login [A-Z0-9]{3}$/.test(b0), "a bridge of " + z + " joins an older key: qxbob " + J(b0) + " -> " + J(b1) + ", " + z + " " + J(zz) + " (never qxbob's)");
+  ok(!!z && zz !== b0 && zz !== b1 && b0 === b1 && /^Windows login [A-Z0-9]{5}$/.test(b0), "a bridge of " + z + " joins an older key: qxbob " + J(b0) + " -> " + J(b1) + ", " + z + " " + J(zz) + " (never qxbob's)");
   // the same in every browser: the keys found in another order
   set([kB, kA2], {}); ok(PcName.login("kB", "qxbob") === b1 && PcName.login("kA", "QXPC1\\" + z) === zz, "the same codes whatever the order the keys are found in");
   // how often a newcomer moves a shown label: never

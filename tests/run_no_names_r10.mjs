@@ -82,7 +82,7 @@ T0 = 0;
   ok(handed(a1, b1).length === 0, "S1 " + y + " pairs a key: handed " + J(handed(a1, b1)) + " (qxravi " + J(a1["qxsrv\\qxravi"]) + " -> " + J(b1["qxsrv\\qxravi"]) + ")");
   // a key's paired login, provably there first, keeps its 3 characters (the common case: a new key paired later)
   T0 = 0; const w = clash("qxmeena", "qxstaff"); const p1 = key("k1", "QXSRV", "qxmeena"); const pa = shown([p1]); const pb = shown([p1, key("k2", "QXPC7", w)]);
-  ok(pa["qxsrv\\qxmeena"] === pb["qxsrv\\qxmeena"] && /^Windows login [A-Z0-9]{3}$/.test(pb["qxsrv\\qxmeena"]) && /^Windows login [A-Z0-9]{4,}$/.test(pb["qxpc7\\" + w]),
+  ok(pa["qxsrv\\qxmeena"] === pb["qxsrv\\qxmeena"] && /^Windows login [A-Z0-9]{5}$/.test(pb["qxsrv\\qxmeena"]) && /^Windows login [A-Z0-9]{5}$/.test(pb["qxpc7\\" + w]) && pb["qxsrv\\qxmeena"] !== pb["qxpc7\\" + w],
     "a key paired later by " + w + ": qxmeena keeps " + J(pb["qxsrv\\qxmeena"]) + ", " + w + " " + J(pb["qxpc7\\" + w]));
   // random firms: 8 computers x 3 logins (1 paired, 2 bridges), with clashing logins planted, one event each
   let ev = 0, hand = 0, mv = 0; const ex = [];

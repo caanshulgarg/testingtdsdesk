@@ -8,10 +8,9 @@
 //       whose code clashes with an older key's takes one more character), so every browser, phone and member of staff
 //       sees the same label for ever: a rename in Windows, a re-pair, a removed key, a login joining, cannot move it, and
 //       two keys (clones of one machine, two logins of one server) never share one. A Windows login is
-//       "Windows login " + a short code made from the firm's id and the login (its domain kept when it is not its key's
-//       own computer: CORP\ravi and SRV\ravi differ); where two logins would read alike, only the one proven there first
-//       (a key's paired login, its key made before the other could have joined) keeps the short code and the others take
-//       longer ones together, so a code once shown is never given to another login (lcodesOf). Only two words depend on who is looking, each from proof, never
+//       "Windows login " + a 5-character code made from the firm's id and the login alone (its domain kept when it is not its
+//       key's own computer: CORP\ravi and SRV\ravi differ), never from the other logins, so a login joining, a key paired by
+//       FinCom itself or a prune never moves a login's code and never hands it to another (lcodeOf). Only two words depend on who is looking, each from proof, never
 //       from a name: "this computer" for the key this browser is paired with or a key whose bridge answers here (and a
 //       key sharing a bridge id with one of them); "your login" only for the signed-in person's own login, when it is known (never by a bridge they are only
 //       linked to).
@@ -21,22 +20,17 @@
 //       its refusal, a quoted ledger, a posting's words, the cloud's alert sentences) are never looked at. A bridge's own
 //       words that match no template but still name a profile folder, a share, a DOMAIN\login or one of the firm's full
 //       logins are said as ONE fixed sentence (GENERIC), never edited word by word.
-//   ACCEPTED LIMITS (fix round 2 of this run; FinCom keeps no first-seen time per login, so these cannot be done better here):
-//   (1) a login whose every trace has gone (its keys deleted outright, its bridges pruned) is forgotten: its short code may
-//       later go to another login; it is shown nowhere any more by then.
-//   (2) a login's short code may MOVE (never be handed to another person): a paired login on a newer key gives up its 3
-//       characters when a bridge of an older key, or of an older key of the same computer, brings a clashing login; and a
-//       new Windows user's bridge on an older key moves the code of a login paired on a newer key. A new login paired on a
-//       computer that already had a key (FinCom's own key step on a shared server included) moves the code of any clashing
-//       login whose key is newer than that computer's first key (that computer's first key is taken as the earliest it
-//       may have been there, so that the cloud's 60-day prune of an old entry never hands a code over).
-//   (3) two logins that no key holds may very rarely read alike; and a login no key holds (shown only in the two-places
-//       box) gives its 3 characters to the login of a key paired later whose code clashes, and takes a longer one.
+//   ACCEPTED LIMITS (fix round 2 of this run, after check round 1):
+//   (1) (none: a login's code is made from the firm and the login alone, so it is never forgotten, moved or handed over)
+//   (2) (none: see 1)
+//   (3) two logins may by chance read alike (5 characters: about 1 in 210,000 for a pair, about 1 in 500 for a firm of 30
+//       logins); the two-places box and the Help map still tell them apart by their computers.
 //   (4) a raw error tail in a held reason that holds a company or ledger named exactly like a firm HOST\login is said in the
 //       generic words.
 //   (5) a data folder's name that holds a computer's name of letters only beside other ordinary words ("data_qxsrv_2026")
 //       is shown: it cannot be told from "Tally Data" on a computer named TALLY. One that holds a login's single word
-//       beside other words ("Rohit Books") is shown too.
+//       beside other words ("Rohit Books") is shown too, and so is one where a computer's name of letters and digits
+//       only comes straight after a letter ("MyPC10data" on a computer named PC10), as "Data1" on a computer named A1 must be.
 //   (6) a bracketed holder in the migration-54 sentences that holds a bracket pair of its own and names no computer and no
 //       login of the firm is kept as written ("(Mumbai (west))").
 const lc = (x) => String(x || "").trim().toLowerCase();
@@ -60,31 +54,14 @@ function codes(seeds) {
   seeds.forEach((s) => { if (out.has(s)) return; let n = 3, c = codeAt(s, n); while (used.has(c) && n < 12) c = codeAt(s, ++n); used.add(c); out.set(s, c); });
   return out;
 }
-// each login its code (fix round 1 of check round 3, mediums 1 and 2): its 3 characters from the firm and the login alone;
-// where two or more logins would read alike, only the one FinCom can PROVE was there first keeps them: a key's paired
-// login was there when its key was made (hi, the key's place by when it was made), a login a bridge or a hello brought
-// may have joined its key at any time after the key was made (lo); one is first only when it was there (hi) no later than
-// any other could have joined (lo). The rest, and all of them when none is proven first, take longer codes together, by
-// no order: so a code once shown is never given to another login (it may name nobody). A key's paired login counts as
-// there from its computer's first key (get(): a prune proves nothing), so a new login paired on a computer that already
-// had a key, FinCom's own key step included, may move a clashing login's code (limit 2)
-function lcodesOf(seeds, lo, hi) {
-  const out = new Map(), by3 = new Map(), lose = [], n = new Map();
-  seeds.forEach((s) => { const c = codeAt(s, 3); if (!by3.has(c)) by3.set(c, []); by3.get(c).push(s); });
-  by3.forEach((ss, c) => {
-    if (ss.length === 1) { out.set(ss[0], c); return; }
-    const w = ss.filter((a) => hi.has(a) && ss.every((b) => b === a || hi.get(a) <= lo.get(b))).sort()[0];
-    ss.forEach((s) => (s === w ? out.set(s, c) : lose.push(s)));
-  });
-  lose.forEach((s) => n.set(s, 4));
-  for (let k = 0; k < 9; k++) {
-    const g = new Map(); lose.forEach((s) => { const c = codeAt(s, n.get(s)); if (!g.has(c)) g.set(c, []); g.get(c).push(s); });
-    let again = false; g.forEach((ss) => { if (ss.length > 1) { again = true; ss.forEach((s) => n.set(s, Math.min(12, n.get(s) + 1))); } });
-    if (!again) break;
-  }
-  lose.forEach((s) => out.set(s, codeAt(s, n.get(s))));
-  return { out, by3 };
-}
+// each login its code (fix round 2 of this run's check round 1, mediums 1-3: the owner's rule "a joining login never
+// moves a code already shown"): 5 characters made from the firm's id and the login ALONE, never from the other logins, the
+// keys, their order or FinCom's own key step, so no login, key or prune can move it or hand it over. Two logins read alike
+// only by chance (about 1 in 210,000 for a pair; limit 3)
+const LCODE = 5;
+// (from a fresh seed: never the old 3-character code with characters added, so two logins whose 3 characters clashed are
+// as unlikely to read alike as any other two)
+const lcodeOf = (s) => codeOf(s + "#login", LCODE);
 // ---- (B) Tally's own words, never looked at: its reply and refusal to the end, and a quoted ledger, party or company
 // ('…', ‘…’, “…”, "…"; an apostrophe inside a word opens no quote). A quote that holds a profile path or a share is the
 // bridge's, not Tally's: it is looked at
@@ -244,24 +221,17 @@ const PcName = {
     const ah = new Set(hosts); all.forEach((d) => Object.values((d.info || {}).bridges || {}).forEach((b) => b && norm(b.computer) && ah.add(norm(b.computer))));
     // each key its code (by when it was made: an older key keeps its 3 characters)
     const kc = codes(all.map((d) => "pc|" + d.id)), code = new Map(all.map((d) => [d.id, kc.get("pc|" + d.id)]));
-    // each login its code (by the firm and the login; lcodesOf: where two would read alike, only the one proven there first
-    // keeps 3 characters). lo: the first key (by when it was made) a login is on in any way; hi: the first key it is the
-    // paired login of. Every key counts, removed ones too
-    const ident = (d, u) => this.ident(d, u, hosts), lo = new Map(), hi = new Map(), byShort = new Map();
-    // (a key's paired login may have reported through an older key of the same computer first, a shared server, and that
-    // entry may be pruned later: its lo is that computer's first key, so a prune proves nothing; fix round 2 of this run,
-    // medium 2)
-    const hf = new Map(); all.forEach((d, at) => { const h = this.host(d); if (h && !hf.has(h)) hf.set(h, at); });
-    all.forEach((d, at) => { const np = String(d.name || "").split(" \u00b7 ").slice(1).map((x) => x.trim()).filter(Boolean).length, h0 = hf.has(this.host(d)) ? hf.get(this.host(d)) : at;
-      this.users(d).forEach((u, j) => { const i = ident(d, u); if (!i) return; const s = "lg|" + firm + "|" + i;
-        if (!lo.has(s)) lo.set(s, at); if (j < np) { lo.set(s, Math.min(lo.get(s), h0)); if (!hi.has(s)) hi.set(s, at); }
-        const k = short(i); if (!byShort.has(k)) byShort.set(k, new Set()); byShort.get(k).add(i); }); });
-    // (a login with no key never takes a code a keyed login has, nor the 3 characters two keyed logins gave up)
-    const lc3 = lcodesOf([...lo.keys()], lo, hi), lcodes = lc3.out, lused = new Set([...lcodes.values(), ...lc3.by3.keys()]);
+    // each login its code: from the firm and the login alone (lcodeOf); byShort: the logins of each short form
+    const ident = (d, u) => this.ident(d, u, hosts), byShort = new Map();
+    all.forEach((d) => this.users(d).forEach((u) => { const i = ident(d, u); if (!i) return; const k = short(i); if (!byShort.has(k)) byShort.set(k, new Set()); byShort.get(k).add(i); }));
     const pc = new Map(), ownKeys = new Set([mine, here].filter(Boolean));
     all.forEach((d) => { const ls = []; this.users(d).forEach((u) => { const i = ident(d, u); if (i && !ls.includes(i)) ls.push(i); });
       pc.set(d.id, { n: code.get(d.id), code: code.get(d.id), keys: H.has(d.id) ? [...H] : [d.id], logins: ls, hosts: [this.paired(d), this.now(d)].filter(Boolean) }); });
     const meS = short(me), meDom = me.includes("\\") ? norm(me.split("\\")[0]) : me.includes("@") ? norm(me.split("@")[1]) : "";
+    // (a profile folder's owner when this person's own login is not known just now, Bridge.st.user empty for a moment: the
+    // last own login this page knew, only to keep their OWN folder's file error as written; fix round 2, corruption low 1)
+    if (me) this._lastMe = me;
+    const mf = me || this._lastMe || "", meF = short(mf), meFDom = mf.includes("\\") ? norm(mf.split("\\")[0]) : mf.includes("@") ? norm(mf.split("@")[1]) : "";
     // this computer's own names (a profile folder "<login>.<COMPUTER>" is this person's own)
     const hereHosts = new Set([norm(B.computer)].filter(Boolean)); H.forEach((id) => (pc.get(id).hosts || []).forEach((h) => hereHosts.add(h)));
     const go = own && byId.has(own) ? own : "", goHere = !!go && H.has(go);
@@ -272,7 +242,7 @@ const PcName = {
     const fs = new Set(); all.forEach((d) => { const h = this.host(d); this.users(d).forEach((u) => { if (/[\\@]/.test(u)) fs.add(lc(u)); if (h && short(u)) fs.add(h + "\\" + short(u)); }); });
     if (/[\\@]/.test(me)) fs.add(lc(me));
     const full = [...fs].sort((a, b) => b.length - a.length), rxFull = full.length ? fullRx(full) : null;
-    return Object.assign(m, { k, sig, infs, said, ah, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, lcodes, lused, byShort, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
+    return Object.assign(m, { k, sig, infs, said, ah, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, byShort, meF, meFDom, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
   },
   // a login as FinCom tells it apart: its short form, with its domain when that is not a computer of the firm
   ident(d, user, hosts) {
@@ -314,17 +284,15 @@ const PcName = {
   // its code from the firm and the login alone, longer only where a keyed login has it: never from the other logins shown
   // beside it, so one login reads the same in every box (fix round 2 of check round 2, findings 4, 8, 11; two logins with
   // no key may very rarely read alike: accepted)
-  loginCode(user, id) { const m = this.get(), i = this.lident(user, id); if (!i) return ""; const s = "lg|" + m.firm + "|" + i, c = m.lcodes.get(s);
-    if (c) return "Windows login " + c;
-    let n = 3, k = codeAt(s, n); while (m.lused.has(k) && n < 12) k = codeAt(s, ++n);
-    return "Windows login " + k; },
+  loginCode(user, id) { const m = this.get(), i = this.lident(user, id); if (!i) return ""; const s = "lg|" + m.firm + "|" + i, c = m.lc || (m.lcc = new Map());
+    let k = c.get(s); if (k === undefined) { k = lcodeOf(s); c.set(s, k); } return "Windows login " + k; },
   // a holder a bridge's sentence bounds: "your login" for this person's own (its full form; its short form only in this
   // browser's own bridge's words), else "another login"
   who(x) { const m = this.get(), v = lc(x); if (!v || !m.meS) return "another login"; if (/[\\@]/.test(v)) return v === lc(m.me) ? "your login" : "another login"; return this._local && v === m.meS ? "your login" : "another login"; },
   // a profile folder of this person's own: their login, or their login and ".<their domain>", ".<this computer>" or a
   // Windows number (".000"): never any "<login>.<word>"
-  ownFolder(f) { const m = this.get(), me = m.meS, x = lc(f); if (!me) return false; if (x === me) return true; if (!x.startsWith(me + ".")) return false;
-    const r = x.slice(me.length + 1).split("."); return r.every((p, i) => /^\d{3}$/.test(p) || (i === 0 && (p === m.meDom || m.hereHosts.has(p)))); },
+  ownFolder(f) { const m = this.get(), me = m.meF, x = lc(f); if (!me) return false; if (x === me) return true; if (!x.startsWith(me + ".")) return false;
+    const r = x.slice(me.length + 1).split("."); return r.every((p, i) => /^\d{3}$/.test(p) || (i === 0 && (p === m.meFDom || m.hereHosts.has(p)))); },
   // whether a bridge's own words (Tally's put aside) still name someone
   names(o, extra) {
     const m = this.get(); let hit = false;
@@ -392,7 +360,9 @@ const PcName = {
   hostIn(lw, ls) {
     const lt = new Set(); ls.forEach((u) => u.split(/[^\p{L}\p{N}]+/u).forEach((w) => w && lt.add(w)));
     return [...this.allHosts()].some((h) => { if (h.length < 2) return false;
-      if (/[\d_-]/.test(h)) return new RegExp("(?<![\\p{L}\\p{N}])" + esc(h) + "(?!\\p{N})", "u").test(lw);
+      // (a name with a hyphen, "LAP-7", "QX-PC1", counts whatever comes before it, "OldLAP-7"; one of letters and digits only,
+      // "A1", "PC10", only where no letter or digit comes before it: "Data1" kept; fix round 2 of this run, leaks low 2)
+      if (/[\d_-]/.test(h)) return new RegExp((h.includes("-") ? "" : "(?<![\\p{L}\\p{N}])") + esc(h) + "(?!\\p{N})", "u").test(lw);
       const rx = new RegExp("(?<![\\p{L}\\p{N}])" + esc(h) + "(?![\\p{L}\\p{N}])", "gu"); if (!rx.test(lw)) return false;
       return lw.replace(rx, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean).every((w) => lt.has(w)); });
   },

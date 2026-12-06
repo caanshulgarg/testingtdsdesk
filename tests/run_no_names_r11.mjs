@@ -3,9 +3,8 @@
 //      the two-places box's folder rule and the bracketed-holder rule) is made again whenever the computer keys change or a
 //      beat brings new words for a key, never kept from the first time it was asked: a key paired later, a list read after
 //      a first job line, a computer renamed in a beat, a bridge added on a key
-//   M7 (labels-actions r2 medium 7, corruption r2 low 1). Written down, not changed: a new login paired on a computer that
-//      already had a key may move the code of a clashing login whose key is newer than that computer's first key; such a
-//      move never hands a code to another person (the cases are checked here so the limit stays exactly that)
+//   M7 (labels-actions r2 medium 7, corruption r2 low 1). A new login paired on a computer that already had a key never
+//      hands a code to another person (fix round 2 after check round 1: it moves none either; run_no_names_r12 checks that)
 //   L2 (corruption r2 low 2). A computer's name with a digit or a hyphen counts inside a folder's name only where no letter
 //      or digit comes before it and no digit after it: "Data1", "PC100", "DELL-10 old" named; "QX-PC1data" not
 // Made-up names only. LIB=<another app/src/lib> runs it on another build's files (the red run). Exits 1 on a failure.
@@ -73,7 +72,7 @@ console.log("== H6/M4: the firm's computer names made again when the keys change
   ok(named(a) && !named(b), "a beat names the computer QX-REN7: its folder is no longer named " + J([a, b]));
   void ks; }
 
-console.log("== M7: a new login on a computer that had a key (written down: may move, never hands over)");
+console.log("== M7: a new login on a computer that had a key never hands a code over");
 const LET = "ACDEFHJKMNPRTUVWXY", DIG = "234679";
 const mix = (h) => { h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0; };
 const fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193); } return mix(h >>> 0); };

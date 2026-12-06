@@ -319,7 +319,7 @@ const fresh = async () => { LS.clear(); const M = await import((process.env.PCNA
   ({ PcName: P } = await fresh()); T0 = 0;
   const g1 = key("g1", "PC2 \u00b7 u1", beat("PC2", "PC2\\u1", "b-g1")), g2 = key("g2", "PC2 \u00b7 u2", beat("PC2", "PC2\\u2", "b-g2")), g3 = key("g3", "PC2 \u00b7 u3", beat("PC2", "PC2\\u3", "b-g3"));
   setP([g1, g2, g3]); const G0 = [P.login("g2", "u2"), P.login("g3", "u3")]; setP([g2, g3]); const G1 = [P.login("g2", "u2"), P.login("g3", "u3")];
-  ok(J(G0) === J(G1) && /^Windows login [A-Z0-9]{3}$/.test(G0[0]), "finding 4: a key gone from the list: the other logins keep their numbers (" + J(G0) + " -> " + J(G1) + ")");
+  ok(J(G0) === J(G1) && /^Windows login [A-Z0-9]{5}$/.test(G0[0]), "finding 4: a key gone from the list: the other logins keep their numbers (" + J(G0) + " -> " + J(G1) + ")");
   const st = [...LS.values()].join(" ");
   ok(st.length === 0, "low 11 / design A: the browser remembers nothing about the computers (" + st.slice(0, 120) + ")");
   // finding 5: a different machine with the same Windows name (a clone) is not "this computer"; two options in a filter
