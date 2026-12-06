@@ -240,6 +240,13 @@ with sync_playwright() as p:
       const m = statementMeta(['HDFC BANK LTD', 'Statement of Account', 'Account No: XXXXXXXX2468']);
       return [m.bank, 'bankBy' in m, bankAccIs(a, m, '2468'), bankAccIs(a, {bank: 'HDFC Bank', acct: 'XXXX9999'}, '9999')]; }""")
     ok(r == ["HDFC Bank", False, True, False], "a masked number is matched by its last four digits whatever the heading's bank (no 'sure' bank), and a saved alias decides nothing (%s)" % r)
+    # words: a paid reader's charge is said on the button that asks it again; an iPhone photo's card claims no cause
+    r = pg.evaluate("""() => { const b = {cid: 'zzwords'}, was = window.claudeReady; window.claudeReady = () => true;
+      bankSayErr(b, {name: 's.pdf', size: 10}, {code: 'bank_unreadable', diag: {claudeNo: 'error'}}); bankSayErr(b, {name: 'p.heic', size: 10}, {code: 'bank_unreadable', diag: {}});
+      window.claudeReady = was; return bankSayCards(b).map(c => c.kind + ' | ' + c.title + ' | ' + c.acts.map(a => a.label).join(',')); }""")
+    ok(r == ["heic | p.heic is an iPhone photo (HEIC), and FinCom could not read it. | ", "reader | s.pdf was not read: the reader stopped before it finished. | Try again with Claude (charged per page)"], "Claude stopped: its Try again says Claude and its charge; a HEIC card names no cause (%s)" % r)
+    r = pg.evaluate("() => { const t = String(bankChange), i = t.indexOf('uploadStatements.left'), j = t.indexOf('fixBreaks'), k = t.indexOf('uploadStatements(', i + 5); return [i > j && j > 0 && k > i && !/fixBreaks|\\bif\\b/.test(t.slice(i, k)), t.slice(i, k + 30)]; }")
+    ok(r[0], "the files left out are named only just before uploadStatements is called, after the fix-a-statement path has returned")
     ctx.close()
     js = "\n".join(open(f, encoding="utf8", errors="replace").read() for f in glob.glob(os.path.join(SITE, "**", "*.js"), recursive=True))
     gone = ["Open with this password", "waits its turn", "of another bank", ", an account of ", "also go here (you said so", "don’t add", "has no such account in FinCom", "Add this account", "Whose account is it?", "FinCom will not ask again for this name", "up-picks"]
@@ -262,6 +269,8 @@ with sync_playwright() as p:
         if ONLY and not any(x in name for x in ONLY): continue
         out, cards = run(br, PORT, files, [], [], stub, pre, later); got2[name] = out
         ok(out == WANT2.get(name), "[%s] %s%s" % (name, out, "" if out == WANT2.get(name) else "  (before the answers: %s)" % WANT2.get(name)))
+        if name == "locked-pdf":
+            ok([c["text"] for c in cards] == ["! locked-statement.pdf is locked with a password. Open it once, save a copy without the password (Print > Save as PDF), and upload that. Nothing was added. ×"], "[%s] said once (%s)" % (name, [c["text"] for c in cards]))
         if name == "charge-refused-for-the-first":
             ok(sorted(c["kind"] for c in cards) == ["nocharge", "stopped"], "[%s] the first says read but not added, the one after it 'was not read', neither read on (%s)" % (name, [c["kind"] + " | " + c["text"][:120] for c in cards]))
     if BASE:

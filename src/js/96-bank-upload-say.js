@@ -371,7 +371,8 @@ function upSayNoCharge(){
     : {w: "FinCom could not charge the firm’s credit for its lines", next: "", again: true};
 }
 // "Try again" with the reader of this upload: a paid reader's cost said before the press
-const upSayAgain = b => b.upForce === "claude" ? "Try again with Claude (charged per page)" : b.upForce === "google" ? "Try again with Google OCR" : "Try again";
+// (paid: Claude has read, or was refused for, this file by itself, and a hand upload that nothing else reads asks it again)
+const upSayAgain = (b, paid) => b.upForce === "claude" || paid ? "Try again with Claude (charged per page)" : b.upForce === "google" ? "Try again with Google OCR" : "Try again";
 // read again on this client's page (the page may be a new one: the client opened again)
 function upSayRetry(b, file, how){ return () => { if (!upSayHere(b)){ toast("Open " + (b.upWho || "the client") + "’s Bank page to try again."); return; } return uploadStatements([file], how || null, {byHand: true}); }; }
 // the one reader that reads scanned pages, the best available: Claude, else Google OCR; null when neither is here
@@ -389,9 +390,9 @@ function bankSayErr(b, file, err){
     if (code === "up_type" || code === "bank_type") return say({kind: "type", title: name + " is not a kind of file FinCom reads as a bank statement.", text: "Upload " + UPSAY_TYPES + "." + nothing});
     // (read as before these answers; when nothing came of it, the likely reason is said)
     if (!file.size && code !== "charge_refused") return say({kind: "empty", title: name + " is empty (0 bytes).", text: "Download the statement again from net banking and upload that copy." + nothing});
-    if (/\.hei[cf]$/i.test(name) && code !== "charge_refused") return say({kind: "heic", title: name + " is an iPhone photo (HEIC), which this browser cannot open.", text: "Save it as JPG (on the iPhone: Settings › Camera › Formats › Most Compatible), or download the statement from net banking as PDF or Excel." + nothing});
-    // a locked PDF: the same words as before these answers (bankErr)
-    if (code === "pdf_password") return say({kind: "password", tone: "warn", title: name + " is locked with a password.", text: bankErr(e).replace(/^./, c => c.toUpperCase()) + nothing});
+    if (/\.hei[cf]$/i.test(name) && code !== "charge_refused") return say({kind: "heic", title: name + " is an iPhone photo (HEIC), and FinCom could not read it.", text: "Save it as JPG (on the iPhone: Settings › Camera › Formats › Most Compatible), or download the statement from net banking as PDF or Excel." + nothing});
+    // a locked PDF: what to do, as before these answers (bankErr's words), said once
+    if (code === "pdf_password") return say({kind: "password", tone: "warn", title: name + " is locked with a password.", text: "Open it once, save a copy without the password (Print > Save as PDF), and upload that." + nothing});
     if (code === "pdf_broken" || code === "pdf_unavailable" || code === "xlsx_missing")
       return say({kind: "broken", title: code === "pdf_broken" ? name + " could not be opened: the file is damaged or is not really a PDF." : "FinCom’s reader for this kind of file did not load.", text: (code === "pdf_broken" ? "Download the statement again from net banking and upload that copy." : "Reload the page and upload it again.") + nothing, acts: code === "pdf_broken" ? [] : [{label: "Try again", primary: true, run: upSayRetry(b, file)}]});
     // read, but the charge for its lines refused: why, from the charge's own answer (review 3: "see the message about
@@ -403,7 +404,7 @@ function bankSayErr(b, file, err){
     }
     if (/^(no_credit|charge_off)$/.test(code) || d.claudeNo === "error" || readerFail || /^(ocr_not_working|network|timeout)$/.test(code) || (typeof navigator === "object" && navigator.onLine === false))
       return say({kind: "reader", title: name + (" was not read: " + (code === "no_credit" || code === "charge_off" ? bankErr(e).replace(/\.$/, "") : navigator.onLine === false ? "this computer is not connected to the internet" : code === "ocr_not_working" ? "FinCom’s own reader does not work in this browser" : (readerFail ? readerFail.method : "the reader") + " stopped before it finished")) + ".",
-        text: "Nothing was added.", acts: [{label: upSayAgain(b), primary: true, run: upSayRetry(b, file, b.upForce || null)}]});
+        text: "Nothing was added.", acts: [{label: upSayAgain(b, !!(d.claudeNo || (readerFail && readerFail.method === "Claude") || /^(no_credit|charge_off)$/.test(code)) && upSayReader() === "claude"), primary: true, run: upSayRetry(b, file, b.upForce || null)}]});
     // the readers asked by themselves are those asked before these answers (readStatement, src/js/21); tried: Claude or
     // Google OCR has read this file already and nothing came of it (the card then says so in the words of before, bankErr)
     const tried = !!(d.claudeNo || d.claudeTried || d.googleWords != null);
@@ -457,7 +458,7 @@ function bankSaySummary(b){
 // (UploadSay.jsx, when the answers would not fit: review 3, 20 such cards came before the ones that wait for the person;
 // review 4, iPhone photos lost "save it as JPG" in a fold with Word files). A card whose next step differs is never folded
 // with the others.
-const UPSAY_GROUP = {type: "are not a kind of file FinCom reads as a bank statement", heic: "are iPhone photos (HEIC), which this browser cannot open",
+const UPSAY_GROUP = {type: "are not a kind of file FinCom reads as a bank statement", heic: "are iPhone photos (HEIC), which FinCom could not read",
   empty: "are empty (0 bytes)", broken: "could not be opened", notadded: "were not added", nocharge: "", stopped: ""};
 // -> the fold's key (the kind and the words after the file's name), or "" for a card that is never folded. narrow (a
 // phone's width): the "not a bank statement" answers fold too, each keeping its own button once shown (review 6: six of

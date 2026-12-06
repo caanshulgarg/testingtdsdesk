@@ -162,7 +162,7 @@ with sync_playwright() as p:
     case(br, "a Tally ledger export (Excel)", ["ledger-export.xlsx"], ["2 lines read", "If this is not a bank statement (it looks like a ledger exported from Tally), remove it.", "Remove this upload"], "ok", added=True, progress=False)
     case(br, "a salary sheet (Excel)", ["salary-sheet.xlsx"], NOT + ["salary sheet", "Payroll"], "not", progress=False)
     # (06-Dec-2026: no password box; a locked PDF is said in the words of before the answers, nothing added)
-    case(br, "a password-protected PDF", ["locked-statement.pdf"], ["locked with a password", "password-protected", "save a copy without the password", "Nothing was added"], "password", progress=False)
+    case(br, "a password-protected PDF", ["locked-statement.pdf"], ["locked with a password", "save a copy without the password", "Nothing was added"], "password", progress=False)
     case(br, "an empty file", ["empty.pdf"], ["is empty", "Nothing was added"], "empty", progress=False)
     case(br, "a damaged PDF", ["broken.pdf"], ["could not be opened", "damaged", "Nothing was added"], "broken", progress=False)
     for n in ["notes.docx", "statements.zip"]:
