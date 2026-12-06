@@ -48,7 +48,7 @@ for k, n in (("A", "salary-oct.csv"), ("A_NOV", "salary-nov.csv")):
 CLOCK = """(() => { const D = Date, T0 = D.parse("2026-11-15T06:00:00Z"), r0 = D.now();
   class FD extends D { constructor(...a){ if (a.length) super(...a); else super(T0 + (D.now() - r0)); } static now(){ return T0 + (D.now() - r0); } }
   window.Date = FD; })();"""
-NL_ON = "try { localStorage.setItem('fincom.newlook', '1'); } catch (e) {}"
+NL_ON = "try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}"
 READY = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
 # saveBooks stands in for the store: it records exactly the salary rows it is given, and answers as the flow says
 SEED = """(data) => { S.firm.firmName = "Sample & Co";
