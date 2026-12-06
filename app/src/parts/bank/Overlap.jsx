@@ -27,11 +27,7 @@ export function RepMark({ r }) {
   if (!r.rep) return null;
   if (r.rep.ok) return <div className="bo-mark ok" data-rep-ok={r.id}>Checked: not a repeat of the entry of {fmtDate(r.rep.of)}</div>;
   if (!BankOverlap.isOpen(r)) return null;
-  // (check round 1 of 06-Dec-2026) "same amount as" only when the two amounts are the same: a line marked beside an
-  // earlier line of its date and balance read with another amount says that, with the amount (rep.ofAmt; a mark kept
-  // before it was: its reason says "read another way")
-  const other = r.rep.kind === "weak" && (!!r.rep.ofAmt || /read another way/.test(r.rep.why || ""));
-  return <div className="bo-mark" data-weak={r.id} title={r.rep.why}>⚠ Possible repeat — check: {r.rep.kind !== "weak" ? "looks like" : other ? "same date and balance as" : "same amount as"} the entry of {fmtDate(r.rep.of)}{r.rep.kind !== "weak" ? " (" + r.rep.why + ")" : other ? ", which was read " + (r.rep.ofAmt ? "with another amount (" + money(r.rep.ofAmt) + ")" : "another way") + ": check which is right" : ""}. Not posted until you choose.
+  return <div className="bo-mark" data-weak={r.id} title={r.rep.why}>⚠ Possible repeat — check: {r.rep.kind === "weak" ? "same amount as" : "looks like"} the entry of {fmtDate(r.rep.of)}{r.rep.kind === "weak" ? "" : " (" + r.rep.why + ")"}. Not posted until you choose.
     {BankOverlap.isOpen(r) && <> <button type="button" className="linkbtn" data-rep-keep={r.id} onClick={(ev) => { ev.stopPropagation(); BankOverlap.keep(r.id); }}>Keep it</button>
       {" · "}<button type="button" className="linkbtn" data-rep-repeat={r.id} onClick={(ev) => { ev.stopPropagation(); BankOverlap.repeat(r.id); }}>It’s a repeat</button></>}</div>;
 }

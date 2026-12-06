@@ -401,9 +401,6 @@ async function uploadStatements(files, force, opts){
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
       const meta = parsed.meta;
-      // no bank in the statement's heading: the file's name may say it ("ICICI 14921.pdf")
-      // (only a name that names one bank: never "sbi_to_icici_transfer")
-      if (!meta.bank){ const fb = bankNameOf(String(file.name || "").replace(/\.[a-z0-9]+$/i, ""), true); if (fb) meta.bank = fb; }
       const chk = checkBalances(parsed.rows, meta);
       // which bank account of this client
       const last4 = meta.acct ? meta.acct.replace(/\D/g, "").slice(-4) : "";
@@ -413,12 +410,7 @@ async function uploadStatements(files, force, opts){
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){
         const short = String(meta.bank || "").split(" ")[0].toLowerCase(), same = co.bankAccounts.filter(a => short && String(a.bank || "").toLowerCase().startsWith(short));
-        // (never another bank's account: an ICICI statement went to the client's one SBI account, 04-Dec-2026)
-        const one = co.bankAccounts.length === 1 ? co.bankAccounts[0] : null, oneBank = one ? String(one.bank || "").trim() : "";
-        acc = same.length === 1 ? same[0] : one && (!short || !oneBank || /^bank$/i.test(oneBank) || bankNameOf(oneBank) === meta.bank) ? one : null;
-        // the bank read is another bank's, or one of several accounts: asked, never a new account made silently
-        // (bankAskAccount, src/js/96-bank-overlap.js)
-        if (!acc && co.bankAccounts.length){ await bankOv(); const pick = await bankAskAccount(co, meta, file, files); if (pick === false){ b.busy = ""; render(); toast(file.name + " was not added: no account was chosen."); continue; } acc = pick; }
+        acc = same.length === 1 ? same[0] : co.bankAccounts.length === 1 ? co.bankAccounts[0] : null;
       }
       let newAcc = false;
       if (!acc && last4){
@@ -489,8 +481,7 @@ function bankNewRows(list, acc, keys, stmts, sid, name){
   });
   return {rows, dupRows, nk, top: Object.keys(by).sort((x, y) => by[y] - by[x])[0]};
 }
-// (a part that did not load, the connection dropped: said in plain words, never the file's address; review 6)
-async function bankOv(){ try { return window.BankOverlap || (await loadBankOverlap()).BankOverlap; } catch (e){ throw {code: "bank_load", message: bankErr({code: "bank_load"})}; } }
+async function bankOv(){ return window.BankOverlap || (await loadBankOverlap()).BankOverlap; }
 async function bankTake(...a){ return (await bankOv()).take(...a); }
 // fileStatementFor: src/js/96-bank-overlap.js (loaded with BankOverlap: bankOv)
 function bankErr(err){
@@ -499,7 +490,7 @@ function bankErr(err){
   const cw = typeof bankClaudeWords === "function" ? bankClaudeWords(err || {}, (err && err.diag) || {}) : "";
   if (cw) return cw;
   return ({
-    xlsx_missing: "the Excel reader did not load. Reload the app.", bank_load: "a part of FinCom did not load (the connection may have dropped). Reload the page and try again.",
+    xlsx_missing: "the Excel reader did not load. Reload the app.",
     bank_no_header: "could not find the column headings (Date, Narration, Withdrawal/Deposit, Balance). Download the statement from net banking as Excel or CSV.",
     bank_no_rows: "no transactions found in this file.",
     bank_scanned: "this is a scanned PDF and the OCR could not read its table.",

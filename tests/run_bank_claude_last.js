@@ -18,10 +18,10 @@ const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test",
 const s = fs.readFileSync(HTML, "utf8");
 const i0 = s.indexOf('<script id="app-main">') + '<script id="app-main">'.length, JS = s.slice(i0, s.indexOf("</script>", i0));
 const decl = []; { const re = /\n(?:async function|function|const|let|var|class) ([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(JS))) decl.push({name: m[1], at: m.index}); }
-const SHARED = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "toDateObj", "fmtDate", "INR", "BankBase", "joinOcrWords", "sheetAsPages"];
+const SHARED = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "toDateObj", "fmtDate", "INR"];
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
-const NAMES = ["MONTHS", "toIsoDate", "cellText", "bankDate", "bankAmount", "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "checkBalances", "scoreParse", "claudeStatement", "readStatement",
+const NAMES = ["MONTHS", "toIsoDate", "cellText", "bankDate", "bankAmount", "BANK_NAMES", "statementMeta", "checkBalances", "scoreParse", "claudeStatement", "readStatement",
   "bankClaudeOk", "bankClaudeLooks", "BankClaudeTried", "bankClaudeLast", "bankClaudeCovers", "bankChargeWhy", "bankClaudeWords", "bankErr"];
 // opening 1,000.00; each line agrees with its balance; 2 lines a page
 const GOOD = [{date: "2026-04-02", narration: "NEFT PARTY ONE", withdrawal: 100, deposit: 0, balance: 900},

@@ -19,16 +19,7 @@
 // deposit confirmed: any change (read again, turned round, repaired) and the line is held again
 function bankAmtOkValid(r){ const a = r && r.amtOk; return !!a && a.date === r.date && num(a.debit) === num(r.debit) && num(a.credit) === num(r.credit); }
 function checkBalances(rows, meta){
-  // a statement read as the reader before next-fix-bank-plus read it (readStatement, BankBase): checked as it checked it
-  if (meta.baseRead) return BankBase.checkBalances(rows, meta);
-  // newest-first statements: known by the running balance (the lines follow it read upwards, not downwards), the dates
-  // only when the balance says nothing (a line dated back, a statement of one day: review of 04-Dec-2026)
-  if (rows.length > 1){
-    let fwd = 0, rev = 0;
-    const ok = (a, b, r) => { const m = r.debit || r.credit; return m && Math.abs(Math.abs(r2(b.balance - a.balance)) - m) <= 0.011; };
-    for (let i = 1; i < rows.length; i++){ const a = rows[i - 1], b = rows[i]; if (a.balance == null || b.balance == null) continue; if (ok(a, b, b)) fwd++; if (ok(a, b, a)) rev++; }
-    if (rev > fwd || (rev === fwd && rows[0].date > rows[rows.length - 1].date)) rows.reverse();
-  }
+  if (rows.length > 1 && rows[0].date > rows[rows.length - 1].date) rows.reverse();    // newest-first statements
   let bad = 0, fixed = 0, known = 0, od = null, gaps = 0;
   const has = v => v !== null && v !== undefined, fits = (p, r, v) => Math.abs(r2(p - r.debit + r.credit) - v) <= 0.011;
   // every line fits with the balances times sg, none turned round: {o: the opening that fits, n: lines checked}
@@ -66,8 +57,6 @@ function checkBalances(rows, meta){
     const a = r.amtOk;
     if (a && a.date === r.date && +a.debit === +r.debit && +a.credit === +r.credit){ r.balOk = null; okRows++; return; }   // (bankAmtOkValid)
     if (a) delete r.amtOk;
-    // a line in Tally with another amount, noted by a person (TallyDiffs): its amount is Tally's to correct, it holds nothing
-    if (r.tallyDiff && r.tallyDiff.ack){ r.balOk = null; return; }
     r.balOk = false; bad++;
   };
   for (let i = 0; i < rows.length; i++){
@@ -75,13 +64,8 @@ function checkBalances(rows, meta){
     if (seen && i) seen.add(same(rows[i - 1]));
     // the balance after the line before: its own; for a line Claude read without one, the balance before it moved by its
     // amount (never "nothing before, so it fits": the next line is checked all the same); a sheet's empty cell, as before
-    if (i){ const q = rows[i - 1]; carry = has(q.balance) ? q.balance : (q.needBal || q.noBal) && has(carry) ? r2(carry - q.debit + q.credit) : null; }
-    // (noBal: a line printed without its balance, parseByLines: the next line is checked against the balance it leaves)
+    if (i){ const q = rows[i - 1]; carry = has(q.balance) ? q.balance : q.needBal && has(carry) ? r2(carry - q.debit + q.credit) : null; }
     r.balOk = null; if (r.gap) delete r.gap;
-    // a line read with its date and balance but no amount that could be worked out (parseByLines): held for a person
-    if (r.noAmt && !r.debit && !r.credit){ hold(r); continue; }
-    // lines printed without their balance whose sides could not be worked out (parseByLines: unsure): held, never guessed
-    if (r.unsure){ hold(r); continue; }
     // a line Claude read without its balance is held, never left unchecked (next-bank-none-left)
     if (!has(r.balance)){ if (r.needBal) hold(r); continue; }
     // after a line Claude read without its balance: never "nothing known, so it fits", never turned round to fit that
@@ -91,8 +75,7 @@ function checkBalances(rows, meta){
     known++;
     if (fits(prev, r, r.balance)){ r.balOk = true; delete r.amtOk; continue; }
     if (after || r.amtOk){ hold(r); continue; }
-    // (never a line already in Tally: it is held, never changed silently)
-    if (!r.dirSure && r.state !== "sent" && r.state !== "intally" && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; delete r.amtOk; continue; }
+    if (!r.dirSure && fits(prev, {debit: r.credit, credit: r.debit}, r.balance)){ const d = r.debit; r.debit = r.credit; r.credit = d; r.balOk = true; r.fixedDir = true; fixed++; delete r.amtOk; continue; }
     // a line read from a sheet's own cell (parseSheetStatement: r.cell) whose direction its columns state cannot have been
     // misread: lines of the bank's statement were left out of this file before it (a copy the user filtered). It is not
     // held: its balance is simply not checked (30-Nov-2026: a filtered HDFC sheet was refused whole)
@@ -104,78 +87,12 @@ function checkBalances(rows, meta){
       && !(seen = seen || new Set(rows.slice(0, i).map(same))).has(same(r))){ r.balOk = null; r.gap = true; gaps++; seen.add(same(r)); continue; }
     hold(r);
   }
-  // the opening and closing the statement prints, kept as printed (printedOpening/Closing: the statement keeps them).
-  // Every line follows its balance (none held, let through or a gap): the opening and closing are the lines' own (the
-  // first balance before its line, the last balance), unless a printed one differs: then the printed one stays and the
-  // totals do not agree with it (a first or last page missing from the file: said, never hidden; review of 04-Dec-2026)
-  if (has(meta.opening)) meta.printedOpening = meta.opening;
-  if (has(meta.closing)) meta.printedClosing = meta.closing;
-  if (!bad && !okRows && !gaps && rows.length && rows.every(r => has(r.balance))){
-    const o = r2(rows[0].balance + rows[0].debit - rows[0].credit), c = rows[rows.length - 1].balance;
-    if (!has(meta.opening) || Math.abs(meta.opening - o) <= 0.011) meta.opening = o;
-    // (a closing-like figure the statement prints that the last balance equals: the closing agrees; review 2)
-    const alt = (meta.closings || []).find(x => Math.abs(x.v - c) <= 0.011);
-    if (!has(meta.closing) || Math.abs(meta.closing - c) <= 0.011 || alt){ meta.closing = c; if (has(meta.printedClosing)) meta.printedClosing = c; }
-    else meta.printedClosingLabel = ((meta.closings || []).find(x => Math.abs(x.v - meta.closing) <= 0.011) || {label: "closing balance"}).label;
-  }
   if (meta.opening === undefined && rows.length && rows[0].balance !== null) meta.opening = r2(rows[0].balance + rows[0].debit - rows[0].credit);
   if (meta.closing === undefined && rows.length && rows[rows.length - 1].balance !== null) meta.closing = rows[rows.length - 1].balance;
   const totDr = r2(rows.reduce((a, r) => a + r.debit, 0)), totCr = r2(rows.reduce((a, r) => a + r.credit, 0));
   const summaryOk = meta.opening !== undefined && meta.closing !== undefined ? Math.abs(r2(meta.opening - totDr + totCr) - meta.closing) <= 0.011 : null;
   return {bad, fixed, known, totDr, totCr, summaryOk, od: !!od, odMaybe, gaps, okRows};
 }
-
-// A statement's figures again from its lines (after a repair adds or corrects lines, and once on opening a statement
-// whose lines all follow their balance: its totals were kept from before the repair, 04-Dec-2026). The figures are those
-// of its own lines: from its first to its last line not set aside (a repeat of an earlier statement at either end is
-// left out), a set-aside line between them still counted, as the running balance counts it. When every line follows its
-// balance, the opening and closing are the lines' own (a printed figure that differs kept as printedOpening/Closing).
-// Returns true when a figure changed.
-function stmtRefigure(st, rows){
-  if (!st || !rows || !rows.length) return false;
-  const has = v => v !== null && v !== undefined && v !== "", R = rows.length > 1 && rows[0].date > rows[rows.length - 1].date ? rows.slice().reverse() : rows;
-  const own = r => !(typeof bankAside === "function" && bankAside(r));
-  let a = R.findIndex(own), z = R.length - 1; while (z > 0 && !own(R[z])) z--;
-  if (a < 0){ a = 0; z = R.length - 1; }
-  const key = () => JSON.stringify([st.opening, st.closing, st.totDr, st.totCr, st.summaryOk, st.printedOpening, st.printedClosing, st.firstOpen, st.lastBal]);
-  const span = R.slice(a, z + 1), was = key();
-  st.totDr = r2(span.reduce((t, r) => t + num(r.debit), 0)); st.totCr = r2(span.reduce((t, r) => t + num(r.credit), 0));
-  // the balance the lines start from and end at (stmtMissing, for the list and dashboard, which have no lines)
-  // its period: the first and last dates of its own lines (after a reading again added lines too)
-  const ds = span.map(r => r.date).filter(Boolean).sort(); if (ds.length){ st.from = ds[0]; st.to = ds[ds.length - 1]; }
-  // (check round 1 of 06-Dec-2026: only what the lines themselves show. The start: worked back from the first line that
-  // prints a balance through every line before it (a balance printed once a day), none of them held or without an
-  // amount; the end: the last line's own balance. A line without a printed balance at either end says nothing: null.
-  // The same in stmtMissing, each on its own: tests load these by name)
-  Object.assign(st, (R => { const i = R.findIndex(r => has(r.balance)), l = R[R.length - 1], lead = i < 0 ? [] : R.slice(0, i + 1), sure = lead.length && lead.every(r => r.balOk !== false && !r.amtOk && !r.gap && (num(r.debit) || num(r.credit)));
-    return {firstOpen: sure ? r2(num(R[i].balance) + lead.reduce((t, r) => t + num(r.debit) - num(r.credit), 0)) : null, lastBal: l && has(l.balance) ? num(l.balance) : null}; })(span));
-  if (R.every(r => r.balOk !== false && !r.gap && !r.amtOk) && span.every(r => has(r.balance))){
-    // (only a figure read from the file counts as printed: printedOpening/Closing, set at an upload or a reading again;
-    // a figure kept before is never taken for one: review 2)
-    const f = span[0], o = r2(num(f.balance) + num(f.debit) - num(f.credit)), c = num(span[span.length - 1].balance);
-    st.opening = has(st.printedOpening) && Math.abs(num(st.printedOpening) - o) > 0.011 ? num(st.printedOpening) : o;
-    st.closing = has(st.printedClosing) && Math.abs(num(st.printedClosing) - c) > 0.011 ? num(st.printedClosing) : c;
-  }
-  st.summaryOk = has(st.opening) && has(st.closing) ? Math.abs(r2(num(st.opening) - st.totDr + st.totCr) - num(st.closing)) <= 0.011 : null;
-  return key() !== was;
-}
-// The Bank banner closed by a person ("OK, hide"): for the statement as it was then. A new problem (other words, another
-// count of held lines) shows it again. Hiding never releases a held line.
-// (the kind of each problem with its count: held, checked by a person, totals, a page missing, gaps, pages not read,
-// lines in Tally with another amount)
-function bankHidKey(st){ return st ? ["held" + (st.badRows || 0), "ok" + (st.okRows || 0), st.summaryOk === false ? "sum" : "", stmtMissing(st) ? "page:" + stmtMissing(st).kind : "", st.gapRows ? "gap" : "", st.cut ? "cut" : "", st.tallyDiff ? "tally" + st.tallyDiff : ""].join("|") : ""; }
-// a page missing from the file: the statement prints an opening or closing its lines do not reach although every line
-// follows its balance. {kind: "last" | "first", printed, read} or null; the words for it (stmtMissingWords)
-function stmtMissing(st, rows){
-  if (!st || st.badRows) return null;
-  const has = v => v !== null && v !== undefined && v !== "", R = rows && rows.length ? (rows.length > 1 && rows[0].date > rows[rows.length - 1].date ? rows.slice().reverse() : rows) : null;
-  const {firstOpen, lastBal} = R ? (R => { const i = R.findIndex(r => has(r.balance)), l = R[R.length - 1], lead = i < 0 ? [] : R.slice(0, i + 1), sure = lead.length && lead.every(r => r.balOk !== false && !r.amtOk && !r.gap && (num(r.debit) || num(r.credit)));
-    return {firstOpen: sure ? r2(num(R[i].balance) + lead.reduce((t, r) => t + num(r.debit) - num(r.credit), 0)) : null, lastBal: l && has(l.balance) ? num(l.balance) : null}; })(R) : st;
-  if (has(st.printedClosing) && has(lastBal) && Math.abs(num(st.printedClosing) - num(lastBal)) > 0.011) return {kind: "last", printed: num(st.printedClosing), read: num(lastBal), label: st.printedClosingLabel || ""};
-  if (has(st.printedOpening) && has(firstOpen) && Math.abs(num(st.printedOpening) - num(firstOpen)) > 0.011) return {kind: "first", printed: num(st.printedOpening), read: num(firstOpen)};
-  return null;
-}
-function bankHidden(st){ return !!(st && st.hid && st.hid.key === bankHidKey(st)); }
 
 /* ---------- a line's links to a bill or a sales invoice ---------- */
 // One purchase bill or sales invoice is matched to one line only (audit of 22-Nov-2026: a second payment of the same
@@ -245,11 +162,8 @@ function bankLineProblem(r){
   if (sp.length && Math.abs(r2(tot - (r.debit || r.credit))) > 0.005) return fmtDate(r.date) + ": its split adds up to " + INR.format(tot) + ", not the " + INR.format(r.debit || r.credit) + " on the statement — set the split again";
   return "";
 }
-/* stmtMissingWords, bankTallyDiffAck, stmtStill, readPagesAgain, bankReconcile, bankFixApply, tallyLeft, fixBreaks, bankAskAccount:
-   src/js/96-bank-overlap.js (needed only on the Bank page or an upload: loaded with the Bank screen and before an upload,
-   out of the app's first file; review 3) */
 // every name above on globalThis, for legacy.js in the React app (its own declaration: a test reading one name by
 // name, tests/harness.js, does not take this line with it)
-function bankGuardsOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {checkBalances, stmtRefigure, bankHidKey, bankHidden, stmtMissing, bankAmtOkValid, bankLinks, bankClaims, bankUnlink, bankSalesOf, bankSalesAlloc, bankAccIs, bankLineProblem, markSalesReceived}); }
+function bankGuardsOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {checkBalances, bankAmtOkValid, bankLinks, bankClaims, bankUnlink, bankSalesOf, bankSalesAlloc, bankAccIs, bankLineProblem, markSalesReceived}); }
 bankGuardsOn();
 /* @react-lazy: end */

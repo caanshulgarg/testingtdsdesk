@@ -28,7 +28,7 @@ function load(names, stubs){
   Object.assign(ctx, stubs || {});
   return {ctx, x: ctx.__x};
 }
-const NAMES = ["MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_HDR", "classifyHeader", "findHeader", "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta", "rowsFromCells", "parseSheetStatement", "checkBalances", "scoreParse"];
+const NAMES = ["MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_HDR", "classifyHeader", "findHeader", "BANK_NAMES", "statementMeta", "rowsFromCells", "parseSheetStatement", "checkBalances", "scoreParse"];
 const HEAD = [["NORTH TEST BANK Ltd."], ["Account No :000111222333"], ["Statement From : 01/04/26 To : 30/06/26"], [],
   ["Date", "Narration", "Chq./Ref.No.", "Value Dt", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance"]];
 // a full statement: opening 1,000.00

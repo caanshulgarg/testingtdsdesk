@@ -58,8 +58,8 @@ function StmtPick({ b, st }) {
   const sel = <select className="bk-stmtsel" aria-label="Statement" value={b.cur} onChange={(ev) => openStatement(ev.target.value)}>
     {b.stmts.slice().reverse().map((s) => <option key={s.id} value={s.id}>{stmtLabel(s)}</option>)}</select>;
   if (!newLook()) return sel;
-  const words = stmtLabel(st), l4 = stmtLast4(st);
-  return <span className="nl-stmtpick" data-nl-stmtpick="" title={words}><span className="nl-stmtlbl" data-nl-stmtlbl="" aria-hidden="true"><span>{stmtBank(st) + (l4 ? " ··" + l4 : "")}</span><small>{stmtPeriod(st)}</small></span>{sel}</span>;
+  const words = stmtLabel(st);
+  return <span className="nl-stmtpick" data-nl-stmtpick="" title={words}><span className="nl-stmtlbl" data-nl-stmtlbl="" aria-hidden="true">{words}</span>{sel}</span>;
 }
 export const bstOf = (r) => (!newLook() ? BST[r.state] : r.state === "ready" && r.postError ? ["bad", "Problem"] : NL_BST[r.state]) || ["no", r.state];
 
@@ -130,11 +130,7 @@ function RowActions({ r }) {
 // the statement's lines (spec K6: date, number, party, amount, status, then the rest, in ListTable.jsx's order)
 function bankCols(b, rows, nSel) {
   const pickable = rows.filter((r) => r.state !== "sent"), total = pickable.length;
-  // (review of 04-Dec-2026) a line in Tally whose amount the statement reads otherwise, and an amount Read again corrected:
-  // said on the line, in words, before anything else
-  const flag = (r) => r.tallyDiff ? <> <span className="flag bad" data-tally-diff="">In Tally with a different amount — correct it in Tally</span></>
-    : r.amtFix ? <> <span className="flag warn" data-amt-fix="">{"Amount corrected from " + money(r.amtFix.from) + " to " + money(r.amtFix.to)}</span></>
-    : r.balOk === false ? <> <span className="flag bad" title={r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked" : r.sideAsk ? "Paid out or received? The statement does not show it" : "This entry does not agree with the running balance"}>!</span></>
+  const flag = (r) => r.balOk === false ? <> <span className="flag bad" title={r.needBal && (r.balance === null || r.balance === undefined) ? "Claude read this line without its balance, so it could not be checked" : "This entry does not agree with the running balance"}>!</span></>
     : r.repaired ? <> <span className="flag warn" title="Amount read from the balance change: check it">≈</span></>
     // (next-bank-amount-checked) a line a person let through: marked, never as agreeing
     : r.amtOk && typeof bankAmtOkValid === "function" && bankAmtOkValid(r) ? <> <span className="flag" data-amt-ok="" title={"Amount checked by " + r.amtOk.by + ", " + fmtDateTime(r.amtOk.at) + ". It does not follow the running balance."}>✓</span></>
@@ -246,7 +242,7 @@ const listed = (b) => b.rows.filter((r) => !bankOld(r)).length;
 function FootNote({ b, all }) {
   const st = curStmt() || {}, n = all.length, pickable = all.filter((r) => r.state !== "sent"), allPicked = pickable.length > 0 && pickable.every((r) => b.sel.has(r.id));
   return <span className="bsp-foot" data-bank-totals="">
-    <b>{n + " shown"}</b>{listed(b) !== n ? " of " + listed(b) + " entries" : ""}
+    <b>{n + " " + (n === 1 ? "entry" : "entries")}</b>{listed(b) !== n ? " of " + listed(b) : ""}
     <span className="bsp-oc-f"> · Opening <b>{st.opening !== undefined ? money(st.opening) : "—"}</b> · Closing <b>{st.closing !== undefined ? money(st.closing) : "—"}</b></span>
     {pickable.length > 0 && <> · <button className="linkbtn" data-f-selall="" onClick={() => selectAll(pickable, !allPicked)}>{allPicked ? "Untick all" : "Select all " + pickable.length}</button></>}
     {!newLook() && <OldPosted kind="bank" foot />}
@@ -442,7 +438,6 @@ function MoreMenu({ tc }) {
         <M act="bankSync" title="Reload ledgers from Tally">After you create or rename a ledger in Tally</M>
         <M act="bankFile" title="Create a Tally file instead">Download an XML to import in Tally yourself</M>
       </> : <M act="bookPick" title="Match with Tally bank book" />}
-      <M act="fixAll" title="Read this statement again">Reads the statement file again and corrects lines left out or misread; what was decided goes back to review only where the amount changes</M>
       <M act="bankCsv" title="Download as CSV (opens in Excel)" />
       {S.engine && tc.attention > 0 && <M act="bankClaude" title="Ask Claude for the remaining entries" />}
       <M act="bankClearStmt" title="Clear all decisions" />
@@ -567,9 +562,7 @@ export function BankPage() {
   // the account's Tally ledger, once confirmed, is a few words in the header line (24-Oct-2026: a line of its own)
   const accFull = acc.id ? acc : Object.assign({ id: st.acctId, bank: st.bank }, acc), accSure = !!accLedger && !accChoice.gone && accChoice.state === "confirmed";
   const repaired = b.rows.filter((r) => r.repaired).length, book = b.books[st.acctId];
-  // (04-Dec-2026) the statement's Withdrawals and Deposits, added up from its lines as they are now (stmtRefigure on a copy,
-  // src/js/22-bank-guards.js), never a total kept from before a repair; the table's foot adds up the lines shown
-  const tot = Object.assign({}, st); stmtRefigure(tot, b.rows || []); const sum = (k) => money((k === "debit" ? tot.totDr : tot.totCr) || 0);
+  const sum = (k) => money(st[k === "debit" ? "totDr" : "totCr"] || b.rows.reduce((a, r) => a + (bankAside(r) ? 0 : num(r[k])), 0));
   // the lines the table lists: the tab, search, column filters and dates (bankVisibleRows, src/js/22), then the quick
   // chips and "suggestions only" (parts/bank/smart.js); the filter bar counts and adds them up (it replaces the ChipBar)
   const view = apView("bank") === "auto" ? b.rows.filter((r) => isAuto(r) && !bankOld(r)) : apRows("bank", bankVisibleRows()), shown = smartRows(b, view);
@@ -601,11 +594,10 @@ export function BankPage() {
           <span className="bsp-client" data-bank-client="" title={co.name}>{co.name}</span>
           {b.stmts.length > 1
             ? <StmtPick b={b} st={st} />
-            : <h2 className="bk-title">{stmtBank(st) + (stmtLast4(st) ? " ··" + stmtLast4(st) : "")}</h2>}
+            : <h2 className="bk-title">{accLedger || st.bank}</h2>}
           {accSure && <BankLedger co={CO()} acc={accFull} compact />}
-          {/* the statement named once: the picker's name holds its period (04-Dec-2026) */}
-          {b.stmts.length <= 1 && <span className="bsp-period" data-bank-period="">{stmtPeriod(st)}</span>}
-          <div className="bk-sub">{st.acct ? "A/c " + st.acct + " · " : ""}{b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
+          <span className="bsp-period" data-bank-period="">{fmtDate(st.from)} – {fmtDate(st.to)}</span>
+          <div className="bk-sub">{st.bank}{st.acct ? " · A/c " + st.acct : ""} · {fmtDate(st.from)} to {fmtDate(st.to)} · {b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
         </div>
         {/* the running-balance words are in FixBanner (parts/BankChecks.jsx), seen at every width: this row was 0 px wide */}
         <div className="bk-check">

@@ -192,7 +192,7 @@ console.log("5. a voucher that does not add up; the Tally file and the running b
 
 console.log("6. reading a statement");
 {
-  const {x} = load(["MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_NAMES", "BANK_SHORT", "bankNameOf", "statementMeta"]);
+  const {x} = load(["MONTHS", "toIsoDate", "cellText", "bankAmount", "bankDate", "BANK_NAMES", "statementMeta"]);
   let m = x.statementMeta(["STATE BANK OF INDIA", "Account No : 00000012345678901", "Statement From : 01/04/2026 To : 30/06/2026", "NEFT*UTIB0000123*SHARMA TRADERS"]);
   ok(m.ifsc !== "UTIB0000123" && m.bank === "State Bank of India", "an IFSC in a narration is not the account's (" + m.ifsc + ", " + m.bank + ")");
   ok(m.from === "2026-04-01" && m.to === "2026-06-30", "“Statement From : 01/04/2026 To : 30/06/2026” is read (" + m.from + " to " + m.to + ")");
@@ -233,7 +233,7 @@ function part7(){
   const take = {rows: parsed.rows.slice(31).map((r, i) => Object.assign({}, r, {id: "stN-" + i, state: "attention", dec: {}})), held: 0, nk: {k1: "stN"}, top: null, say: "May added."};
   take.st = {id: "stN", acctId: "a1"};
   const reads = [];
-  const {x} = load(["uploadStatements", "bankFileAway", "bankAccIs", "countStates", "bankAside", "BANK_NAMES", "BANK_SHORT", "bankNameOf"], {S, B: () => S.bank, CO: id => co, BankDB: db, toast: m => { reads.push("toast:" + m); }, render(){}, bankHeal: async () => false,
+  const {x} = load(["uploadStatements", "bankFileAway", "bankAccIs", "countStates", "bankAside"], {S, B: () => S.bank, CO: id => co, BankDB: db, toast: m => { reads.push("toast:" + m); }, render(){}, bankHeal: async () => false,
     fileHash: async () => "h1", readStatement: async f => { reads.push("read:" + f.name); await wait; return parsed; }, checkBalances: () => ({bad: 0, fixed: 0}), uid: p => p + "N",
     bankTake: async () => take, charge: async (k, n) => { charged.push(n); return true; }, FileStore: {put(){}}, CloudDocs: {add(){}}, suggestAll(){ reads.push("suggest"); }, matchTallyBook(){}, saveBank(){ reads.push("saveBank"); },
     bankLinks: () => ({b: [], s: []}), bankFlush(){}, bridgeLive: () => false, curStmt: () => null, bankErr: e => String(e && (e.message || e.code)), bankReport: () => "", choiceGuess(){}, Store: {saveCompany(){}}, bankOpenHeld: async () => {}});

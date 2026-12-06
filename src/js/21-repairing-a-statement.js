@@ -2,7 +2,33 @@
 /* Repairing a statement: read again only the pages whose lines do    */
 /* not fit the running balance, and merge without making duplicates.  */
 /* ================================================================== */
-// readPagesAgain, bankReconcile, bankFixApply, fixBreaks: src/js/96-bank-overlap.js (out of legacy.js and the first file: bankOv)
+function breakRows(){ const b = B(); return b ? b.rows.filter(r => r.balOk === false) : []; }
+function pagesToFix(rows){
+  const b = B(), out = new Set();
+  rows.forEach(r => {
+    const i = b.rows.indexOf(r);
+    [r, b.rows[i - 1], b.rows[i + 1]].forEach(x => { if (x && x.page) out.add(x.page); });
+  });
+  return Array.from(out).sort((a, c) => a - c);
+}
+async function readPagesAgain(file, pages, force, progress){
+  if (force === "claude") return (await claudeStatement(file, progress, pages)).rows;
+  const all = await statementImages(file);
+  const picked = pages.map(n => ({canvas: all[n - 1], page: n})).filter(x => x.canvas);
+  const out = [];
+  for (let i = 0; i < picked.length; i++){
+    if (progress) progress((force === "google" ? "Google OCR: page " : "Reading page ") + picked[i].page);
+    const src = cropCanvas(picked[i].canvas, 0, 0, picked[i].canvas.width, picked[i].canvas.height);
+    if (force !== "google") enhanceCanvas(src);
+    const words = (force === "google" ? await googleWords(src) : await ocrWords(src))
+      .filter(w => (w.conf == null || w.conf > 20) && String(w.s).trim())
+      .map(w => ({s: fixOcrNumber(String(w.s).trim()), x: w.x, y: src.height - w.y - w.h, w: w.w, h: w.h}));
+    out.push({items: words, page: picked[i].page});
+  }
+  const byHead = parseByHeadings(out), byLine = parseByLines(out.map(p => ({items: joinOcrWords(p.items), page: p.page})));
+  const pick = [byHead, byLine].filter(Boolean).sort((a, c) => (c.rows || []).length - (a.rows || []).length)[0];
+  return (pick && pick.rows) || [];
+}
 // Put back only what belongs in each gap: the re-read lines between the last balance that was right
 // and the next one, in the order they are printed. Nothing else is touched.
 function spliceMissing(rows, found, accId, keys, opening){
@@ -31,25 +57,112 @@ function spliceMissing(rows, found, accId, keys, opening){
   }
   return {rows: out, added};
 }
+// (next-dash-words-tests) what is still not right with a statement whose lines all fit: never "Every line fits" beside it
+function stmtStill(sumOk, cut){ return (sumOk === false ? " The statement\u2019s opening and closing do not agree with its lines." : "") + (cut ? " Some pages were not read." : ""); }
+async function fixBreaks(force){
+  const b = B(), st = curStmt();
+  if (!b || !st) return;
+  const bad = breakRows();
+  const okN = b.rows.filter(r => r.amtOk && r.balOk !== false).length;
+  if (!bad.length){ toast(okN ? "No line is held now: " + okN + (okN === 1 ? " line was" : " lines were") + " checked by a person and still do" + (okN === 1 ? "es" : "") + " not follow the running balance." + stmtStill(st.summaryOk, st.cut) : stmtStill(st.summaryOk, st.cut) ? "No line is held now." + stmtStill(st.summaryOk, st.cut) : "Every line already fits the running balance."); return; }
+  const file = S.files["st:" + st.id];
+  if (!file){ b.fixWant = force || "claude"; toast("Choose " + st.fileName + " again so those pages can be read."); const el = document.getElementById("bankIn"); if (el) el.click(); return; }
+  const pages = pagesToFix(bad);
+  if (!pages.length){ toast("These lines do not say which page they came from. Upload the statement again to repair it."); return; }
+  const was = bad.length;
+  b.busy = "Reading " + pages.length + " page" + (pages.length === 1 ? "" : "s") + " again (" + (force === "claude" ? "Claude" : force === "google" ? "Google OCR" : "free") + ")\u2026"; render();
+  try {
+    const found = await readPagesAgain(file, pages, force, m => { b.busy = m + "\u2026"; render(); });
+    const keys = (await BankDB.get("keys:" + b.cid)) || {};
+    const before = b.rows.slice();
+    const merged = spliceMissing(before, found, st.acctId, keys, st.opening);
+    if (!merged.added.length){ b.busy = ""; toast("Nothing new was found on " + (pages.length === 1 ? "that page" : "those pages") + ". The missing entries may not be printed there."); render(); return; }
+    merged.added.forEach((r, i) => Object.assign(r, {id: st.id + "-fix" + Date.now() + "-" + i, dec: decodeNarr(r.narr, CO(b.cid).name), state: "attention", ledger: "", userSet: false}));
+    const chkNew = checkBalances(merged.rows.map(r => r), {opening: st.opening, closing: st.closing});
+    if (chkNew.bad >= was){
+      b.busy = ""; render();
+      toast("Those pages were read again but the balances did not improve (" + chkNew.bad + " still do not fit). Nothing was changed.");
+      return;
+    }
+    b.rows = merged.rows;
+    merged.added.forEach(r => { keys[r.fp] = st.id; });
+    checkBalances(b.rows, {opening: st.opening, closing: st.closing});
+    st.n = b.rows.length; st.badRows = chkNew.bad; st.okRows = chkNew.okRows || 0; st.gapRows = chkNew.gaps || 0; st.fixedRows = chkNew.fixed;
+    st.counts = {attention: b.rows.filter(r => r.state === "attention").length};
+    await BankDB.set("stmt:" + b.cid + ":" + st.id, b.rows);
+    await BankDB.set("keys:" + b.cid, keys);
+    saveBank({rows: true, stmts: true});
+    b.busy = ""; render();
+    toast(merged.added.length + " line" + (merged.added.length === 1 ? "" : "s") + " added from " + pages.length + " page" + (pages.length === 1 ? "" : "s") + ". " +
+      (chkNew.bad ? chkNew.bad + " line" + (chkNew.bad === 1 ? "" : "s") + " still do not fit." : chkNew.okRows ? "No line is held now; " + chkNew.okRows + " checked by a person still do" + (chkNew.okRows === 1 ? "es" : "") + " not follow the running balance." : stmtStill(chkNew.summaryOk, st.cut) ? "No line is held now." : "Every line now fits the running balance.") + stmtStill(chkNew.summaryOk, st.cut));
+  } catch (e){
+    b.busy = ""; render();
+    toast("Could not read those pages: " + errCopy(e && e.code));
+  }
+}
+
 // Claude reads the pages as images and lists the transactions. Used when asked, or when nothing else could read the file.
-// breakRows, pagesToFix, claudeStatement: src/js/96-bank-overlap.js (the Bank screen's own file; every caller loads it first)
+// The owner's credit: checked before reading without charging (bankClaudeCovers); each page paid only once Claude has read
+// it and its lines are kept; a page Claude fails on, or credit running out, ends the reading with the pages not read said
+// (file.cut.img, as for the 60-page limit), keeping what was read. o.gate: the first page with lines (page 1, else page 2,
+// a cover page first) must be a statement's, or nothing more is read. Each line must carry its balance (needBal).
+async function claudeStatement(file, progress, onlyPages, o){
+  o = o || {};
+  if (!claudeReady()) throw {code: "no_engine"};
+  await bankOv();
+  const all = await statementImages(file);
+  const canvases = onlyPages && onlyPages.length ? onlyPages.map(n => all[n - 1]).filter(Boolean) : all, n = canvases.length;
+  if (bankClaudeCovers(n) === false) throw {code: "no_credit", pages: n};
+  const rows = [], meta = {}, total = file.cut && file.cut.img ? file.cut.img[1] : n;
+  const stop = (i, why) => { if (!onlyPages){ (file.cut = file.cut || {}).img = [i, total, why]; } };
+  // (the pages paid so far go with every way out, so a reading that kept nothing says what was charged)
+  let gateOk = !o.gate, paid = 0;
+  const out = (e, k) => Object.assign(e && typeof e === "object" ? e : {code: "error", message: String(e)}, {paid, page: k});
+  for (let i = 0; i < n; i++){
+    const pageNo = onlyPages && onlyPages.length ? onlyPages[i] : i + 1;
+    if (progress) progress("Claude is reading page " + (i + 1) + " of " + n + " (page " + pageNo + " of the statement)\u2026");
+    const img = await imgBlob(canvases[i], "page");
+    const prompt = "This is page " + (i + 1) + " of a bank statement. List every transaction row in the table, in the order printed.\n" +
+      "Reply with only JSON: {\"account\":\"\",\"opening\":null,\"closing\":null,\"rows\":[{\"date\":\"YYYY-MM-DD\",\"narration\":\"\",\"withdrawal\":0,\"deposit\":0,\"balance\":0}]}\n" +
+      "Rules: one entry per printed transaction; keep the narration on one line, joining text that wraps; withdrawal and deposit are numbers without commas, 0 when empty; balance is the running balance printed on that row; dates as YYYY-MM-DD; do not invent rows; opening and closing only if printed on this page.";
+    let j = {};
+    try { j = await claudeRead(prompt, [img], false) || {}; }
+    catch (e){ if (!rows.length) throw out(e, i + 1); stop(i, "claude"); break; }
+    // paid now that it is read; no credit: this page is not kept (nor paid), the reading ends with what was read
+    // (charge.why: the account's reason; only "low_balance" is credit running out)
+    if (!(await charge("bills", 1, file.name, "Statement page read by Claude"))){
+      const low = (charge.why || "low_balance") === "low_balance";
+      if (!rows.length) throw out(low ? {code: "no_credit", pages: n - i, after: i} : {code: "charge_off", why: charge.why}, i + 1);
+      stop(i, low ? "credit" : "off:" + charge.why); break;
+    }
+    paid++;
+    const got = [];
+    [].concat(j.rows || []).forEach(r => {
+      const d = bankDate(String(r.date || ""));
+      if (!d) return;
+      const deb = num(r.withdrawal), cre = num(r.deposit);
+      if (!deb && !cre) return;
+      got.push({date: d, page: pageNo, narr: String(r.narration || "").replace(/\s+/g, " ").trim(), debit: deb, credit: cre, balance: r.balance == null || r.balance === "" ? null : num(r.balance), needBal: true});
+    });
+    // the first page's opening (only when that page prints one: a later page's is a brought-forward balance), the last
+    // page's closing (a closing printed on every page is carried forward)
+    if (j.account && !meta.acct) meta.acct = String(j.account);
+    if (i === 0 && j.opening != null && j.opening !== "") meta.opening = num(j.opening);
+    if (j.closing != null && j.closing !== "") meta.closing = num(j.closing);
+    if (!gateOk){ if (o.gate(got)) gateOk = true; else if (i >= 1 || got.length) throw out({code: "not_statement"}, i + 1); }
+    rows.push(...got);
+  }
+  const m = statementMeta([meta.acct ? "Account number " + meta.acct : ""].concat(meta.opening != null ? ["Opening balance " + meta.opening.toFixed(2)] : [], meta.closing != null ? ["Closing balance " + meta.closing.toFixed(2)] : []));
+  return {rows, meta: m, cut: (file.cut || {}).img || null, paid};
+}
 async function readStatement(file, progress, force, opts){
-  // (the heading-free reader is in the Bank screen's own file: src/js/96-bank-overlap.js)
-  if (typeof parseByLines !== "function") await bankOv();
   const diag = {file: file.name, size: file.size, tried: []};
   // the pages left unread (statementImages: over 60 pages; pdfTextPages: over 400), for the reader chosen
   file.cut = null;
   const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null; return best.p; };
   const note = (method, p, err) => diag.tried.push({method, rows: p && p.rows ? p.rows.length : 0, score: scoreParse(p), error: err ? bankErr(err) : ""});
-  let best = null, held = null;
-  // what was read, for the earlier reader's reading of the same file (BankBase, src/js/97): pages, sheets, OCR pages
-  const src = {ocr: []};
-  // (no reading a third of whose lines or fewer are held: the one with fewest held, its lines held, when more than half of
-  // them follow the balance, never refused whole: review 5, a statement the base read was refused)
-  // (an opening the base could not read, printed without paise or as a B/F row, that would make the file unreadable: left
-  // out, the file read as before: review 5)
-  const consider = (method, p) => { if (p && p.meta && p.meta.openBare && scoreParse(p) <= 0){ const m = Object.assign({}, p.meta); delete m.opening; delete m.openBare; if (scoreParse(Object.assign({}, p, {meta: m})) > 0) p = Object.assign({}, p, {meta: m}); }
-    const sc = scoreParse(p), s1 = sc > 0 ? 0 : scoreParse(p, 2); note(method, p); if (sc > 0 && (!best || sc > best.score || (sc === best.score && readsBetter(p, best.p)))) best = {p, score: sc, method}; if (s1 > 0 && (!held || s1 > held.score)) held = {p, score: s1, method}; };
+  let best = null;
+  const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc, method}; };
   if (force === "claude"){
     // (every reading of Claude's adds up, or is not taken: bankClaudeOk, src/js/96-bank-overlap.js)
     // (pages charged and nothing kept: said with the count, bankClaudeWords)
@@ -62,7 +175,6 @@ async function readStatement(file, progress, force, opts){
   if (isSheet){
     let grids = [];
     try { grids = await gridsFromSheet(file); } catch (e){ note("Excel/CSV", null, e); }
-    src.grids = grids;
     try { consider("Excel/CSV with headings", await parseSheetStatement(file)); } catch (e){ note("Excel/CSV with headings", null, e); }
     // headings not known by name: FinCom's AI reads the columns, once for this client and layout (app/src/lib/aiColumns.js)
     if (!best && grids.length) try { consider("Excel/CSV, columns read once by FinCom's AI", await registersLoad().then(() => AiCols.bank(grids))); } catch (e){ note("Excel/CSV, columns by AI", null, e); if (e && e.head) diag.head = e.head; }
@@ -74,7 +186,7 @@ async function readStatement(file, progress, force, opts){
       try { consider("PDF with headings", await parsePdfStatement(file)); }
       catch (e){ note("PDF with headings", null, e); if (e && (e.code === "pdf_password" || e.code === "pdf_broken")) { diag.fatal = e.code; throw Object.assign({diag}, e); } }
       try {
-        pages = await pdfTextPages(file); src.pages = pages;
+        pages = await pdfTextPages(file);
         diag.pages = pages.length; diag.textChars = pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0);
         diag.sample = pages[0] ? pages[0].items.slice(0, 40).map(it => it.s) : [];
         if (diag.textChars >= 50) consider("PDF without headings", parseByLines(pages));
@@ -83,7 +195,7 @@ async function readStatement(file, progress, force, opts){
     if (!best || best.score < 3){                 // no text, or text whose layout the readers could not follow
       try {
         const ocrPages = await parseScannedStatement(file, progress);
-        diag.ocrWords = ocrPages.reduce((a, p) => a + p.items.length, 0); src.ocr.push(ocrPages);
+        diag.ocrWords = ocrPages.reduce((a, p) => a + p.items.length, 0);
         diag.sample = diag.sample && diag.sample.length ? diag.sample : (ocrPages[0] ? ocrPages[0].items.slice(0, 40).map(it => it.s) : []);
         try { consider("OCR with headings", parseByHeadings(ocrPages)); } catch (e){ note("OCR with headings", null, e); }
         try { consider("OCR without headings", parseByLines(ocrPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("OCR without headings", null, e); }
@@ -92,7 +204,7 @@ async function readStatement(file, progress, force, opts){
     if (force === "google" || ((!best || best.score < 3) && googleAvailable())){
       try {
         const gPages = await parseScannedStatement(file, progress, "google");
-        diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0); src.ocr.push(gPages);
+        diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0);
         try { consider("Google OCR with headings", parseByHeadings(gPages)); } catch (e){ note("Google OCR with headings", null, e); }
         try { consider("Google OCR without headings", parseByLines(gPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("Google OCR without headings", null, e); }
       } catch (e){ note("Google OCR", null, e); }
@@ -100,38 +212,16 @@ async function readStatement(file, progress, force, opts){
   } else throw {code: "bank_type", diag};
   // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
   // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
-  let lastDone = false;
-  const claudeLast = async () => { if (lastDone || best || !(opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady())) return; lastDone = true; await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; };
-  await claudeLast();
-  const fromHeld = !best && !!held;
-  if (!best) best = held;
-  // a statement the earlier reader read: today's reading is kept only when it proves better (every line that reader did
-  // not hold, read the same, or on the side the file states); else the statement is read as that reader read it, with its
-  // own balance check (meta.baseRead: checkBalances). Not a reading of Claude's or of FinCom's AI: those are their own
-  if (!(best && /Claude|AI/.test(best.method)) && (src.pages || src.grids || src.ocr.length)){
-    const q = await BankBase.read(src, file);
-    if (q && best) await BankBase.pause();
-    const why = q && q.rows.length ? (best ? BankBase.keeps(best.p, q) : "unread") : "";
-    if (why){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); best = {p: q, score: BankBase.scoreParse(q), method: q.how}; diag.baseWhy = why; }
-    // (review 8) the earlier reader's reading kept beside today's: an upload whose lines are here as that reader read them
-    // (a statement uploaded before) is taken as it read them, every line found again (BankOverlap.take)
-    // (review 9) one the earlier reader could not read at all: today's reading is kept, but where nothing on its pages
-    // states a side or a sign, every line is asked (BankBase.askAll), never read as its mirror in silence
-    // (check round 1 of 06-Dec-2026) and never a reading with a third of its lines held (the one kept above for a statement
-    // that reader read), nor one that cannot follow a fifth of its own lines (BankBase.doubt): refused, as before
-    else if (!(q && q.rows.length)){ if (best) BankBase.askAll(best.p); if (best && (fromHeld || BankBase.doubt(best.p))){ diag.baseWhy = "refused"; best = held = null; await claudeLast(); } }
-    else if (q && q.rows.length && best){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); q.method = q.how; Object.defineProperty(best.p, "baseAlt", {value: q, configurable: true}); }
-  }
+  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
 }
-async function pdfTextPages(file, progress){
+async function pdfTextPages(file){
   await ensurePdfJs();
   const pdf = await openPdfDoc(new Uint8Array(await file.arrayBuffer()));
   const pages = [];
   if (pdf.numPages > 400) (file.cut = file.cut || {}).txt = [400, pdf.numPages];
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
-    if (progress) progress("Reading page " + p + " of " + Math.min(pdf.numPages, 400));
     const tc = await (await pdf.getPage(p)).getTextContent();
     pages.push({items: (tc.items || []).filter(it => it.str && it.str.trim()).map(it => ({s: it.str.replace(/\s+/g, " ").trim(), x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8}))});
   }

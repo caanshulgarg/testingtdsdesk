@@ -108,13 +108,11 @@ with sync_playwright() as p:
         pk = hd and hd["pick"]
         ok(pk is not None, "the statement's box is drawn by the new look (%s)" % (hd and hd["sel"]))
         if pk:
-            # (next-fix-bank-plus, the owner 04-Dec-2026) the statement's name is never cut off: the bank, then its whole period
-            # beside it, or under it when the line has no room
-            ok(not pk["cut"] and "Demo Bank OD" in pk["text"] and "to 09-Nov-2026" in pk["text"], "the statement's name: never cut off (%s)" % pk)
+            ok(pk["lines"] == 1 and pk["ellipsis"], "the statement's name: one line, cut with an ellipsis (%s)" % pk)
             ok(pk["inHead"] and pk["inId"] and pk["textIn"], "the statement's box and its words wholly inside the header, not clipped (%s)" % pk)
             ok(pk["roomy"] and 26 <= pk["h"] <= 34, "the statement's box is a proper height, room for its words (%s)" % pk)
             ok("Demo Bank OD" in pk["text"] and "09-Nov-2026" in pk["text"], "it names the bank and the period (%r)" % pk["text"])
-            ok(pk["h"] <= 34, "the bank and its period in the height of one box (%s px)" % pk["h"])
+            if w == 1000: ok(pk["cut"], "at 1000 px the long name is cut with … rather than pushing the figures away")
         sel = hd and hd["sel"]
         ok(sel is not None and sel["inHead"] and sel["inId"], "the list itself sits over the box, inside the header (%s)" % sel)
         # next-fix-nl-suggest (04-Dec-2026, the owner: "too bulky"): the client's name is no longer repeated in the statement's
@@ -122,7 +120,7 @@ with sync_playwright() as p:
         cl = hd and hd["client"]
         ok(cl is not None and cl["h"] == 0, "the client's name not repeated in the statement's row (%s)" % cl)
         if w >= 1440:
-            one = pg.evaluate("() => { const h = document.querySelector('#app [data-bank-head]'); const tops = [...h.children].filter((e) => e.offsetParent !== null && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0).map((e) => Math.round(e.getBoundingClientRect().top)); return Math.max(...tops) - Math.min(...tops); }")
+            one = pg.evaluate("() => { const h = document.querySelector('#app [data-bank-head]'); const tops = [...h.children].filter((e) => e.offsetParent !== null && e.getBoundingClientRect().width > 0).map((e) => Math.round(e.getBoundingClientRect().top)); return Math.max(...tops) - Math.min(...tops); }")
             ok(one <= 12, "at %d px the header is one line (rows %d px apart)" % (w, one))
         ok(hd and hd["headRight"] <= hd["vw"] + 1 and pg.evaluate("document.scrollingElement.scrollWidth - innerWidth") <= 1, "no sideways scroll")
         tb = pg.evaluate(TOPBAR)
@@ -177,7 +175,7 @@ with sync_playwright() as p:
     ok(pg.evaluate("document.scrollingElement.scrollWidth - innerWidth") <= 1, "Bank: no sideways scroll")
     hd = pg.evaluate(HEAD)
     pk = hd and hd["pick"]
-    ok(pk is not None and not pk["cut"] and pk["h"] <= 34 and pk["inHead"] and pk["right"] <= 390, "the statement's box: one box, never cut off, inside the header and the screen (%s)" % pk)
+    ok(pk is not None and pk["lines"] == 1 and pk["inHead"] and pk["right"] <= 390, "the statement's box: one line, inside the header and the screen (%s)" % pk)
     shot(pg, "390-new-bank")
     ctx.close()
     ctx, pg = page(br, 390, 844, phone=True)

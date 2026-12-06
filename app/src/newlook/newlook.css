@@ -89,10 +89,6 @@ html.nl tr.nl-gap > td { border-top: 1px dashed var(--nl-rose) !important; borde
 html.nl .nl-gap-w { color: var(--nl-rose); font-weight: 600; }
 html.nl tr.nl-open > td { background: color-mix(in oklab, var(--accent) 6%, transparent); }
 html.nl .nl-stmts { margin-top: 4px; }
-/* (review 2 of next-fix-bank-plus) every column of the Statements list fits at 1366 px: the file name and the progress narrower */
-html.nl .nl-stmts .nl-cut { max-width: 120px; }
-html.nl .nl-stmts .nl-prog i { width: 32px; }
-html.nl .nl-stmts [data-nl-stmt-bank] { display: inline-block; min-width: 130px; word-break: normal; overflow-wrap: normal; }
 
 /* ---- the Tally page */
 html.nl .nl-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; font-size: 14.5px; font-weight: 500; }
@@ -337,18 +333,14 @@ html.nl .nl-needs > .linkbtn { font-size: 14px; text-align: left; min-height: 32
 /* ---- Bank: the header row's client and statement (the owner's screenshot of 23-Nov-2026, Safari at about 1000 px: the
    statement's list was cut at the top and the foot). The statement's name is drawn here, one line cut with …, at a
    control's height; the list (Bank.jsx StmtPick) lies over it unseen and takes the clicks and the keys */
-html.nl #app .bs-head .nl-stmtpick { position: relative; display: inline-flex; align-items: center; box-sizing: border-box; min-height: 28px; min-width: 0; max-width: 100%;
+html.nl #app .bs-head .nl-stmtpick { position: relative; display: inline-flex; align-items: center; box-sizing: border-box; height: 28px; min-width: 0; max-width: 100%;
   padding: 0 28px 0 10px; border: 1px solid var(--border-strong, var(--rule)); border-radius: var(--radius-control, 8px); background-color: var(--surface, var(--sheet));
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
   color: var(--foreground); vertical-align: middle; cursor: pointer; }
 html.nl #app .bs-head .nl-stmtpick:hover { border-color: var(--accent); }
 html.nl #app .bs-head .nl-stmtpick:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent); }
-/* the statement's name whole (04-Dec-2026: "ICICI Bank 14921 — 08-Oct-2026 t…" was cut off): the bank on one line, its whole
-   period under it, in the height of one box (never cut off) */
-html.nl #app .bs-head .nl-stmtlbl { display: flex; flex-direction: column; min-width: 0; white-space: nowrap; font-size: 12.5px; font-weight: 600; line-height: 14px; }
-html.nl #app .nl-period { white-space: nowrap; font-variant-numeric: tabular-nums; }
-html.nl #app .bs-head .nl-stmtlbl > small { font-size: 11.5px; line-height: 14px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+html.nl #app .bs-head .nl-stmtlbl { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 18px; }
 /* 16 px: a phone does not zoom in when the list opens */
 html.nl #app .bs-head .nl-stmtpick > select.bk-stmtsel { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0;
   opacity: 0; font-size: 16px; cursor: pointer; }
@@ -360,7 +352,7 @@ html.nl #app .bs-head .bsp-client { line-height: 20px; overflow: hidden; text-ov
   html.nl.bk-spacious #app .bk-space .bs-head { flex-wrap: wrap; row-gap: 4px; }
   html.nl.bk-spacious #app .bk-space .bs-head .bk-actions { margin-left: auto; }
   html.nl.bk-spacious #app .bk-space .bs-head .bk-id > .bsp-client { flex: 0 1 auto; min-width: 48px; max-width: 220px; }
-  html.nl.bk-spacious #app .bk-space .bs-head .bk-id > .nl-stmtpick { flex: 0 0 auto; min-width: 150px; max-width: none; }
+  html.nl.bk-spacious #app .bk-space .bs-head .bk-id > .nl-stmtpick { flex: 0 1 auto; min-width: 150px; max-width: 380px; }
   html.nl.bk-spacious #app .bk-space .bs-head .bk-id > .bk-ledline { flex: 0 1000 auto; min-width: 0; overflow: hidden; flex-wrap: nowrap; white-space: nowrap; }
   /* the period is in the statement's name */
   html.nl.bk-spacious #app .bk-space .bs-head .bk-id:has(> .nl-stmtpick) > .bsp-period { display: none; }

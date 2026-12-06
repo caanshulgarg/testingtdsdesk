@@ -175,7 +175,6 @@ function history(b, r) {
   if (r.auto && r.auto.at) out.push("Posted automatically " + fmtDateTime(r.auto.at));
   if (r.sentAt) out.push((r.state === "sent" ? "Posted " : "Was posted ") + fmtDateTime(r.sentAt) + (r.postedVia ? " (" + (r.postedVia === "bridge" ? "through FinCom Bridge" : r.postedVia) + ")" : ""));
   if (r.goneSent) out.push(goneLine(r));
-  [].concat(r.sideLog || []).forEach((x) => out.push((x.side === "dr" ? "Marked as paid out by " : "Marked as received by ") + x.by + ", " + fmtDateTime(x.at) + (x.start ? " (the balance " + x.start + " at the start)" : "")));
   [].concat(r.amtLog || []).forEach((x) => out.push((x.on ? "Amount checked by " : "Check taken back by ") + x.by + ", " + fmtDateTime(x.at) + " (" + fmtDate(x.date) + ", " + (x.debit ? "withdrawal " + money(x.debit) : "deposit " + money(x.credit)) + ")"));
   return out;
 }
@@ -184,10 +183,6 @@ function history(b, r) {
 function AmtCheck({ r }) {
   if (typeof bankAmtCheck !== "function") return null;
   const open = !["sent", "intally"].includes(r.state);
-  // (review 5) a line held only to ask its side: the person answers Paid out or Received, never asked to check a side the
-  // statement does not show (bankSideAnswer, src/js/96-bank-overlap.js)
-  if (r.balOk === false && r.sideAsk && r.unsure && typeof bankSideAnswer === "function") return <div className="bk-alert" data-side-ask="">{"The statement does not show whether this is money paid out or money received. Which is it?"}
-    {open && <>{" "}<button className="btn small" data-drawer-act="sideout" onClick={() => bankSideAnswer(r.id, "dr")}>Paid out</button>{" "}<button className="btn small" data-drawer-act="sidein" onClick={() => bankSideAnswer(r.id, "cr")}>Received</button></>}</div>;
   if (r.balOk === false) return <div className="bk-alert" data-amt-check="">{(r.needBal && (r.balance === null || r.balance === undefined)
       ? "Claude read this line without its balance, so it could not be checked against the running balance."
       : "This line does not follow the running balance. A line before it may be missing from this file, or this amount may be misread.")

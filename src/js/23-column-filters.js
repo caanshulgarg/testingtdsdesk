@@ -826,17 +826,9 @@ function bankClick(t){
       else postBankToTally();
       return true;
     }
-    // (fixBreaks: src/js/96-bank-overlap.js, loaded first: bankOv)
-    case "fixFree": bankOv().then(() => fixBreaks(null)); return true;
-    case "fixGoogle": bankOv().then(() => fixBreaks("google")); return true;
-    case "fixClaude": bankOv().then(() => fixBreaks("claude")); return true;
-    // (04-Dec-2026) one button: the best reader at hand: a statement read from a PDF's own text is read again from it (exact,
-    // free); else Claude, then Google OCR, then the free reader
-    case "fixBest": { const st = curStmt(), how = st && /^PDF/.test(st.method || "") ? null : claudeReady() ? "claude" : googleReady() ? "google" : null; bankOv().then(() => fixBreaks(how)); return true; }
-    // the whole statement read again, held lines or not (More, and the banner of a page missing): the same reader choice
-    case "fixAll": { const st = curStmt(), how = st && /^PDF/.test(st.method || "") ? null : claudeReady() ? "claude" : googleReady() ? "google" : null; bankOv().then(() => fixBreaks(how, true)); return true; }
-    // a Bank banner closed for the statement as it is now: a new problem shows it again; held lines stay held
-    case "bankHideBanner": { const st = curStmt(); if (st){ st.hid = {key: bankHidKey(st), at: new Date().toISOString()}; saveBank({stmts: true}); render(); } return true; }
+    case "fixFree": fixBreaks(null); return true;
+    case "fixGoogle": fixBreaks("google"); return true;
+    case "fixClaude": fixBreaks("claude"); return true;
     case "bankRetryFree": case "bankRetryGoogle": case "bankRetryClaude": {
       const b = B(), f = b && b.lastFile;
       if (!f){ toast("Upload the statement again: the file is not held on this computer."); return true; }
@@ -1351,7 +1343,7 @@ function bankChange(t){
   if (t.id === "bankIn"){
     const files = Array.from(t.files || []).filter(isBankFile); t.value = "";
     const bnk = B();
-    if (bnk && bnk.fixWant && files.length && curStmt()){ const how = bnk.fixWant; bnk.fixWant = null; S.files["st:" + curStmt().id] = files[0]; const whole = bnk.fixAll; bnk.fixAll = false; bankOv().then(() => fixBreaks(how === "free" ? null : how, whole)); return true; }
+    if (bnk && bnk.fixWant && files.length && curStmt()){ const how = bnk.fixWant; bnk.fixWant = null; S.files["st:" + curStmt().id] = files[0]; fixBreaks(how === "free" ? null : how); return true; }
     const was = S.step; Promise.resolve(uploadStatements(files, null, {byHand: true})).then(() => { if (was === "collect" && S.step === "collect") goStep("review", "bank"); }); return true; }
   if (t.id === "ledIn"){ const f = t.files && t.files[0]; t.value = ""; if (f) importLedgerList(f); return true; }
   if (t.id === "bookIn"){ const f = t.files && t.files[0]; t.value = ""; if (f) importTallyBook(f); return true; }

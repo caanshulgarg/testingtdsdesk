@@ -81,13 +81,6 @@ function ensureFileInputs(){
 // (renderNow: Purchase shows the bank's ledgers), whose caller draws the page once it is read. Not drawn here as well: the
 // page was drawn once more inside the drawing that asked (the whole of Purchase twice in the click), and three times more
 // when the statement came (openStatement, loadBank, the caller), each a whole drawing of every bill
-// the bank lines' checks (src/js/22-bank-guards.js) come with the app's first file, which can arrive after this file on a
-// reload straight into a Bank page: waited for (never openStatement without them: its suggestions and its figures healed
-// on opening need them; review 3), at most 20 s: then false, and the statement is not opened, said (review 6)
-function bankGuardsReady(){
-  const on = () => typeof bankClaims === "function" && typeof stmtRefigure === "function", t0 = Date.now();
-  return new Promise(ok => { const go = () => on() ? ok(true) : Date.now() - t0 > 20000 ? (toast("Bank: " + bankErr({code: "bank_load"})), ok(false)) : setTimeout(go, 40); go(); });
-}
 async function loadBank(cid, quiet){
   bankFlush();
   S.bank = {cid, loading: true, stmts: [], cur: null, rows: [], rules: [], ledgers: {list: [], importedAt: ""}, newLed: [], keys: {}, books: {},
@@ -96,8 +89,6 @@ async function loadBank(cid, quiet){
   const [stmts, rules, ledgers, newLed, keys, wrules, books, hist, salesRef, postedTags] = await Promise.all([
     BankDB.get("stmts:" + cid), BankDB.get("rules:" + cid), BankDB.get("ledgers:" + cid), BankDB.get("newled:" + cid), BankDB.get("keys:" + cid), BankDB.get("wrules:" + cid), BankDB.get("books:" + cid), BankDB.get("hist:" + cid), BankDB.get("sales:" + cid), BankDB.get("posted:" + cid)]);
   if (S.bank && S.bank.cid === cid) S.bank.salesRef = salesRef || [];
-  if (!S.bank || S.bank.cid !== cid) return;
-  if (typeof bankClaims !== "function" && !(await bankGuardsReady())) return;
   if (!S.bank || S.bank.cid !== cid) return;
   if (await bankHeal(cid, stmts, keys)) return loadBank(cid, quiet);
   // the ledger list kept in this browser is only a copy: the client's one list (Ledgers) is what the bank uses, and a
@@ -112,14 +103,11 @@ async function loadBank(cid, quiet){
   else Ledgers.load(cid);
 }
 async function openStatement(sid, quiet){
-  if (typeof bankClaims !== "function" && !(await bankGuardsReady())) return;
   const b = B(); if (!b) return;
   bankFlush();
   b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
   const st0 = b.stmts.find(s => s.id === sid);
   if (st0 && st0.n > b.rows.length && await bankHeal(b.cid, b.stmts, null, 1)) b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
-  // its figures again from its lines when none is held (a repair before 04-Dec-2026 kept the totals from before it): once, saved
-  if (st0 && b.rows.length && !b.rows.some(r => r.balOk === false) && typeof stmtRefigure === "function" && stmtRefigure(st0, b.rows)) saveBank({stmts: true});
   // rows still undecided pick up whatever was learnt since this statement was last open
   if (b.rows.some(r => r.state === "attention" || (r.state === "suggested" && r.source !== "history"))) suggestAll(b.rows, true); b.limit = 100; b.pendingRule = null; b.sel.clear(); b.sticky.clear(); b.undo = null;
   const n = b.rows.filter(r => r.state === "attention").length;
@@ -226,9 +214,7 @@ function bankAmount(v){
   // (a minus as U+2212 or a dash, as PDF-to-Excel copies write it; 1.234,50 is no Indian figure, never read as 1.2345:
   // next-fix-audit-imports)
   if (/\.\d{3},\d{1,2}$/.test(String(v).trim())) return null;
-  // a leading plus (a deposit, as some statements print it: "+12,000.00") on an amount of up to 9 digits, never on a phone
-  // number or a reference ("+91 98...")
-  let s = String(v).replace(/[₹,\s]/g, "").replace(/^(rs\.?|inr)/i, "").replace(/^[\u2212\u2013\u2014](?=\d)/, "-").replace(/^\+(?=\d{1,9}(\.\d{1,2})?$)/, "");
+  let s = String(v).replace(/[₹,\s]/g, "").replace(/^(rs\.?|inr)/i, "").replace(/^[\u2212\u2013\u2014](?=\d)/, "-");
   if (!s || /^[-–—]+$/.test(s)) return null;
   let neg = false;
   if (/^\(.*\)$/.test(s)){ neg = true; s = s.slice(1, -1); }
@@ -298,24 +284,8 @@ function findHeader(grid){
 const BANK_NAMES = [["HDFC","HDFC Bank"],["ICIC","ICICI Bank"],["SBIN","State Bank of India"],["UTIB","Axis Bank"],["KKBK","Kotak Mahindra Bank"],["PUNB","Punjab National Bank"],
   ["BARB","Bank of Baroda"],["YESB","Yes Bank"],["IDFB","IDFC First Bank"],["INDB","IndusInd Bank"],["CNRB","Canara Bank"],["UBIN","Union Bank of India"],["BKID","Bank of India"],
   ["CBIN","Central Bank of India"],["IDIB","Indian Bank"],["UCBA","UCO Bank"],["FDRL","Federal Bank"],["RATN","RBL Bank"],["AUBL","AU Small Finance Bank"],["IOBA","Indian Overseas Bank"],["MAHB","Bank of Maharashtra"],["PSIB","Punjab & Sind Bank"]];
-// the bank a text names ("ICICI 14921.pdf", a ledger "SBI CC A/c", a statement's heading): the name written earliest,
-// the longest at one place ("Central Bank of India", never "Bank of India"); "" when none
-const BANK_SHORT = {SBIN: "SBI", PUNB: "PNB", BARB: "BOB|Baroda", ICIC: "ICICI", HDFC: "HDFC", UTIB: "Axis", KKBK: "Kotak", IDFB: "IDFC", INDB: "IndusInd", CNRB: "Canara", FDRL: "Federal", RATN: "RBL", AUBL: "AU\\s*Small", IOBA: "IOB", UCBA: "UCO"};
-// only: "" when the text names more than one bank (a file name "sbi_to_icici_transfer")
-function bankNameOf(t, only){
-  const s = String(t || ""), hits = [];
-  BANK_NAMES.forEach(b => { const m = s.match(new RegExp("(?:^|[^A-Za-z])(" + b[1].replace(/ /g, "\\s*") + (BANK_SHORT[b[0]] ? "|" + BANK_SHORT[b[0]] : "") + ")(?![A-Za-z])", "i"));
-    if (m){ const at = m.index + m[0].length - m[1].length; hits.push({at, end: at + m[1].length, len: m[1].length, name: b[1]}); } });
-  // a name inside a longer one ("Bank of India" in "State Bank of India") is not another bank
-  const own = hits.filter(h => !hits.some(o => o !== h && o.at <= h.at && o.end >= h.end && o.len > h.len)).sort((a, b) => a.at - b.at || b.len - a.len);
-  return own.length && !(only && own.length > 1) ? own[0].name : "";
-}
 function statementMeta(lines){
   const txt = lines.join("\n");
-  // the bank and its IFSC from the statement's own heading and account block, never from a line that reads as a
-  // transaction's narration (a party's bank and IFSC: 04-Dec-2026, an ICICI statement named State Bank of India)
-  // (a line with an IFSC or account-number label is the statement's own, whatever else it says: "RTGS/NEFT IFSC : …")
-  const head = lines.filter(l => /\bIFS(C|\s*code)\b|\bMICR\b|\ba\/?c\.?\s*(no|number)|\baccount\s*(no|number|num)/i.test(l) || !/\b(UPI|NEFT|RTGS|IMPS|NACH|ECS|MMT|CHQ|CLG|TRF|INFT|BIL|ACH)\b|[\/\-][A-Z]{4}0[A-Z0-9]{6}\b|\b[A-Z]{4}0[A-Z0-9]{6}[\/\-]/i.test(l)).join("\n");
   const meta = {};
   const ac = txt.match(/(?:a\/?c|account)\s*(?:no|number|num)?\.?\s*[:\-]?\s*([0-9Xx*]{6,20})/i);
   if (ac) meta.acct = ac[1].toUpperCase();
@@ -324,24 +294,17 @@ function statementMeta(lines){
   if (icici) meta.acct = icici[1];
   // the IFSC: labelled ("IFSC", "IFS Code"), or one of the bank the statement names: never just any IFSC-shaped word, which
   // may be a party's in a narration (audit of 22-Nov-2026: SBI read as Axis Bank, a new account each statement)
-  const byName0 = bankNameOf(head), byName = byName0 && BANK_NAMES.find(b => b[1] === byName0), U = head.toUpperCase();
-  const ifsc = U.match(/IFS(?:C)?(?:\s*CODE)?(?:\s*\/\s*MICR)?(?:\s*(?:CODE|NO\.?))?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
+  const byName = BANK_NAMES.find(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").test(txt)), U = txt.toUpperCase();
+  const ifsc = U.match(/IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
   if (ifsc && !(icici && ifsc[1].slice(0, 4) !== "ICIC")) meta.ifsc = ifsc[1];
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";
   const D = "(\\d{1,2}[\\s\\/.\\-][A-Za-z0-9]{2,9}[\\s\\/.\\-]\\d{2,4}|\\S+)", per = txt.match(new RegExp("(?:from|period)(?:\\s*date)?\\s*[:\\-]?\\s*" + D + "\\s*(?:to|-)(?:\\s*date)?\\s*[:\\-]?\\s*" + D, "i"));
   if (per){ meta.from = bankDate(per[1]); meta.to = bankDate(per[2]); }
-  const OB = "(?:opening\\s*bal(?:ance)?|bal(?:ance)?\\s*(?:brought|b\\/)\\s*f(?:or)?w?(?:ar)?d?|b\\/f\\s*bal(?:ance)?)";
-  // (printed without paise too, "Opening Balance : 2,22,163": only right after its label, never a date's day or a number
-  // further on: review 5)
-  const ob = txt.match(new RegExp(OB + "[^0-9\\-]{0,20}(-?[\\d,]+\\.\\d{2})\\s*(dr|cr)?", "i")) || txt.match(new RegExp(OB + "\\s*[:=]?\\s*(?:rs\\.?|inr|\u20b9)?\\s*(-?\\d{1,3}(?:,\\d{2,3})+|-?\\d{1,9})(?![\\d\\/.:,\\-])\\s*(dr|cr)?", "i"));
-  if (ob){ meta.opening = bankAmount(ob[1] + (ob[2] || "")); if (!/\./.test(ob[1])) meta.openBare = true; }
-  // the closing: "Closing Balance", never a "Previous Closing Balance"; every closing-like figure printed is kept too
-  // (ledger, clear, available, effective balance: a bank may print its available balance as the closing; review 2)
-  let cb = null; txt.replace(/(previous\s*)?closing\s*balance[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/gi, (m0, prev, v, dc) => { if (!prev && !cb) cb = [m0, v, dc]; return m0; });
+  const ob = txt.match(/(?:opening\s*bal(?:ance)?|bal(?:ance)?\s*(?:brought|b\/)\s*f(?:or)?w?(?:ar)?d?|b\/f\s*bal(?:ance)?)[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/i);
+  if (ob) meta.opening = bankAmount(ob[1] + (ob[2] || ""));
+  const cb = txt.match(/closing\s*balance[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/i);
   if (cb) meta.closing = bankAmount(cb[1] + (cb[2] || ""));
-  const cl = []; txt.replace(/(previous\s*)?(closing|ledger|clear(?:ed)?|available|effective)\s*bal(?:ance)?[^0-9\-\n]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/gi, (m0, prev, k, v, dc) => { if (!prev){ const n = bankAmount(v + (dc || "")); if (n !== null) cl.push({label: k.toLowerCase().replace(/^cleared$/, "clear") + " balance", v: n}); } return m0; });
-  if (cl.length) meta.closings = cl;
   // a balance printed with Cr is in credit: never read as an overdraft (checkBalances)
   if ((ob && /cr/i.test(ob[2] || "")) || (cb && /cr/i.test(cb[2] || ""))) meta.crPrinted = true;
   return meta;
@@ -353,13 +316,6 @@ function statementMeta(lines){
 function rowsFromCells(list, cols, getCell, rowText, opts){
   const out = [];
   let lastWasTxn = false, totals = false, cut = false;          // cut: a dated row above was not taken as a line
-  // a statement that prints several deposits with a "+" (three or more, or a third of its amounts) prints its withdrawals
-  // plain: an amount without a sign is a withdrawal, its side stated (as parseByLines reads such a page; review 3)
-  const amtCells = cols.amount !== undefined ? list.map(r => cellText(getCell(r, cols.amount))).filter(x => bankAmount(x) !== null) : [];
-  const nPlus = amtCells.filter(x => /^\+/.test(x)).length, plusPage = nPlus >= 3 || (nPlus > 0 && nPlus * 3 >= amtCells.length);
-  // (and its mirror, several withdrawals printed with a minus: a plain amount is a deposit, as read below; neither page's
-  // plain amount is a guess: sideAsk)
-  const nMin = amtCells.filter(x => bankAmount(x) < 0).length, signPage = plusPage || nMin >= 3 || (nMin > 0 && nMin * 3 >= amtCells.length);
   for (const raw of list){
     const g = k => cols[k] === undefined ? "" : getCell(raw, cols[k]);
     // the statement's summary (HDFC: "Opening Balance | Debits | Credits | Closing Bal", its figures on the next row) is
@@ -368,24 +324,17 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     if (/opening\s*bal.*\b(debits?|withdrawals?|dr)\b.*\b(credits?|deposits?|cr)\b.*closing\s*bal/i.test(rowText ? rowText(raw) : "")){ totals = true; lastWasTxn = false; continue; }
     const date = bankDate(g("date"));
     let debit = bankAmount(g("debit")), credit = bankAmount(g("credit")), dirSure = !(opts && opts.guess) && cols.debit !== undefined && cols.credit !== undefined;
-    // (review 8: a Type cell holding two of Dr/Cr, "Cr Dr": the first is the amount's, the second the balance's, split off it)
-    let balSuf = "";
     if (cols.amount !== undefined){
-      const a = bankAmount(g("amount")), t2 = cellText(g("drcr")).toUpperCase().split(/\s+/), two = t2.length === 2 && t2.every(w => /^(CR|DR)\.?$/.test(w));
-      if (two) balSuf = t2[1];
-      const t = two ? t2[0] : t2.join(" ");
+      const a = bankAmount(g("amount")), t = cellText(g("drcr")).toUpperCase();
       if (a !== null){
-        // a printed sign states the direction: a minus a withdrawal, a plus a deposit
-        dirSure = plusPage || a < 0 || /^\+/.test(cellText(g("amount"))) || /(cr|dr)\.?\s*$/i.test(cellText(g("amount"))) || /^[DC]|DR|CR|DEBIT|CREDIT|WITHDRAW|DEPOSIT/.test(t);
-        if (/^D|DR|DEBIT|WITHDRAW/.test(t) || (a < 0 && !/CR/.test(t)) || (plusPage && !/^\+/.test(cellText(g("amount"))) && !/^C|CR|CREDIT|DEPOSIT/.test(t))){ debit = Math.abs(a); credit = null; }
+        dirSure = a < 0 || /^[DC]|DR|CR|DEBIT|CREDIT|WITHDRAW|DEPOSIT/.test(t);
+        if (/^D|DR|DEBIT|WITHDRAW/.test(t) || (a < 0 && !/CR/.test(t))){ debit = Math.abs(a); credit = null; }
         else { credit = Math.abs(a); debit = null; }
       }
     }
     const balRaw = g("balance");
-    let balance = bankAmount(balSuf && !/(cr|dr)\.?\s*$/i.test(cellText(balRaw)) ? cellText(balRaw) + balSuf : balRaw);
+    let balance = bankAmount(balRaw);
     const narr = cellText(g("narr")), ref = cellText(g("ref"));
-    // a "BALANCE B/F" (opening, brought forward) row, dated or not, no amount: its figure kept where it stands (bfOpen, below)
-    if (!debit && !credit && balance !== null && /brought\s*f|\bb\s*\/\s*f\b|opening\s*bal/i.test(rowText ? rowText(raw) : narr)) (out.bfs = out.bfs || []).push({at: out.length, v: balance});
     if (!date){
       const hasMoney = (debit || credit || balance !== null);
       const whole = rowText ? rowText(raw) : narr;
@@ -399,46 +348,9 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     if (debit && credit && cols.debit !== undefined && cols.credit !== undefined){ out.unread = (out.unread || 0) + 1; lastWasTxn = false; cut = true; continue; }
     lastWasTxn = true;
     // dirSure: the file states the direction (checkBalances never turns such a line round)
-    // sideAsk: a plain amount in one column, its side a guess (held when nothing before it can check it)
-    // (nor on a page with a few withdrawals printed with a minus and no "+": its plain amount a deposit, as read: review 5)
-    const guessed = cols.amount !== undefined && !dirSure && !signPage && !(nMin && !nPlus) && bankAmount(g("amount")) !== null && !/(cr|dr)\.?\s*$/i.test(cellText(g("amount")));
-    out.push(Object.assign({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure},
-      guessed ? {sideAsk: true} : {},
-      // (a plain amount on a page that signs the other side: its side the page's rule states, sideSaid; BankBase.keeps)
-      !dirSure && cols.amount !== undefined && signPage && bankAmount(g("amount")) !== null ? {sideSaid: true} : {},
-      // (a side its Withdrawal or Deposit column gives, placed by the words' position: colSide, checkBalances)
-      !dirSure && cols.debit !== undefined && cols.credit !== undefined && cols.amount === undefined ? {colSide: true} : {}));
+    out.push({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure});
     if (opts && opts.mark) opts.mark(out[out.length - 1], raw, cut);
     cut = false;
-  }
-  if (nPlus) out.plus = nPlus;
-  // the balance before the first line by date: a "BALANCE B/F" row before it (printed newest first: after it), as the line
-  // reader keeps one (review 5: the first line of a statement read by its headings was asked its side though the B/F row
-  // printed the balance before it)
-  const nf = out.length > 1 && out[0].date > out[out.length - 1].date, bf = (out.bfs || []).find(x => nf ? x.at === out.length : x.at === 0 || (out.length === 1 && x.at === 1));
-  if (bf) out.bfOpen = bf.v;
-  // The balance before the first line by date (opts.meta: the statement's): the opening printed, else a "BALANCE B/F" row's.
-  // None: the first line, its side a guess (sideAsk), is held with that question (checkBalances). One the base did not read
-  // (a B/F row, an opening without paise: openBare) that its side, as guessed or by its column, does not reach while the
-  // other side would, nothing on the page signed: held with that question too, never turned round to fit a figure that may
-  // be an overdraft printed without its sign (review 5)
-  // An opening printed without a sign (no Dr, Cr or minus) that the first line's balance as printed follows from only as
-  // overdrawn: whether the opening or every balance after it is the overdraft nothing tells: held with that question
-  // (sideAsk), never turned round nor taken either way (an opening read now refused the file: review 5)
-  // Every side its Withdrawal or Deposit column gives (colSide), no balance printed with a sign: the balances that follow
-  // the sides as an overdraft and not as printed, every line of them, are an overdraft's (the opening with them: review 5)
-  const meta = opts && opts.meta;
-  if (meta && out.length){
-    if (meta.opening == null && bf){ meta.opening = bf.v; meta.openBare = true; }
-    const f = nf ? out[out.length - 1] : out[0], o = meta.opening, fit = (p, r, v) => Math.abs(r2(p - r.debit + r.credit) - v) <= 0.011, R = nf ? out.slice().reverse() : out;
-    const uns = !meta.crPrinted && out.every(r => !(r.balance < 0));
-    if (o == null){ if (f.sideAsk) f.unsure = true; }
-    else if (uns && o >= 0 && !f.dirSure && f.balance != null && !fit(o, f, f.balance) && (fit(-o, f, f.balance) || fit(o, f, -f.balance) || (meta.openBare && fit(o, {debit: f.credit, credit: f.debit}, f.balance)))){ f.sideAsk = true; f.unsure = true; }
-    const chain = sg => { let p = o, z = o, n = 0; for (let i = 0; i < R.length; i++){ const r = R[i], v = r.balance == null ? null : sg * r.balance; if (v != null && p != null){ if (!fit(p, r, v)){ if (i || !fit(-p, r, v)) return null; z = -p; } n++; } p = v != null ? v : p != null && r.colSide ? r2(p - r.debit + r.credit) : null; } return {n, z}; };
-    if (uns && !(o < 0) && out.some(r => r.balance != null) && out.every(r => r.balance == null || r.colSide) && !chain(1)){ const m = chain(-1); if (m && m.n >= 2){ out.forEach(r => { if (r.balance != null) r.balance = -r.balance; }); if (o != null) meta.opening = m.z;
-      // (the first line asked because the opening fitted it only as overdrawn: it fits the opening as now read, so it is
-      // not asked; review 6, a needless hold where the base read it right)
-      if (o != null && f.sideAsk && f.unsure && f.balance != null && fit(meta.opening, f, f.balance)){ delete f.sideAsk; delete f.unsure; } } }
   }
   return out;
 }
@@ -486,14 +398,13 @@ async function parseSheetStatement(file){
     grid.slice(h.at + 1).forEach(r => { if (bankDate((r || [])[c.date])) n[last(r)] = (n[last(r)] || 0) + 1; });
     const usual = +Object.keys(n).sort((x, y) => n[y] - n[x])[0];
     const mark = (r, raw, cut) => { if (own && !cut && last(raw) === usual && !raw.slice(wide).some(x => cellText(x)) && (c.valueDate === undefined || c.valueDate === c.date || !cellText(raw[c.valueDate]) || bankDate(raw[c.valueDate]))) r.cell = true; };
-    const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c2) => r[c2], r => r.map(cellText).filter(Boolean).join(" "), {mark, meta});
-    // (the first line, its side a guess and no opening printed: held with that question, checkBalances: sideAsk, review 4)
+    const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c2) => r[c2], r => r.map(cellText).filter(Boolean).join(" "), {mark});
     return {meta, rows, source: "sheet"};
   }
   throw {code: "bank_no_header"};
 }
 /* ---------- PDF with text inside: rebuild the table from word positions ---------- */
-const MONEY_TOKEN = /^[-+]?[\d,]+\.\d{2}(cr|dr|-)?$/i;        // "500.00-": a trailing minus; "+500.00": a deposit (bankAmount)
+const MONEY_TOKEN = /^-?[\d,]+\.\d{2}(cr|dr|-)?$/i;        // "500.00-": a trailing minus (bankAmount)
 const DATE_TOKEN = /^(\d{1,2}[\/\-.](\d{1,2}|[a-z]{3,9})[\/\-.]\d{2,4}|\d{4}-\d{2}-\d{2})$/i;
 // Split a text piece that holds several dates/amounts ("0.00 59,400.00 159,400.00") into positioned tokens
 function splitPiece(it){
@@ -620,7 +531,7 @@ async function parsePdfStatement(file){
   try { pdf = await openPdfDoc(new Uint8Array(await file.arrayBuffer())); }
   catch (e){ throw {code: /password/i.test(String(e && (e.name || e.message))) ? "pdf_password" : "pdf_broken"}; }
   let cols = null, textChars = 0, lastRow = null;
-  const allRows = [], metaLines = [], sums = [];
+  const allRows = [], metaLines = [];
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
     const page = await pdf.getPage(p);
     const tc = await page.getTextContent();
@@ -644,19 +555,8 @@ async function parsePdfStatement(file){
     // centred cells (text above the date) or top-aligned cells (text runs down from the date)
     const centred = anchors.length && tokens.some(t => (t.k === "narr" || t.k === "ref") && t.y > anchors[0].y + 2 && anchors.length > 1 && t.y < anchors[0].y + (anchors[0].y - anchors[1].y) / 2);
     const rows = anchors.map(a => ({y: a.y, page: p, parts: {}}));
-    // an undated "BALANCE B/F" above the first line of the first page: a row of its own (its figure is the balance before
-    // that line: rowsFromCells bfOpen), never dropped with the words above the lines (review 5)
-    // (and one below the last line, printed newest first: after that line, never run into it)
-    const BF = /brought\s*f|\bb\s*\/\s*f\b|opening\s*bal/i, own = (list, after) => { if (!list.some(t => t.k === "balance") || !BF.test(list.map(t => t.s).join(" "))) return; const b = {y: Math.max(...list.map(t => t.y)), page: p, parts: {}, maxW}; list.forEach(t => { t.pre = true; (b.parts[t.k] = b.parts[t.k] || []).push(t); }); if (after) post = b; else allRows.push(b); };
-    let post = null;
-    // (the bank's summary under the last line: never run into it, its figures the opening and closing: review 7)
-    const sm = typeof BankBase === "object" && BankBase.summary ? BankBase.summary(body, anchors.length ? anchors[anchors.length - 1].y : 1e9) : null;
-    if (sm){ tokens.forEach(t => { if (t.y <= sm.y + 2) t.pre = 1; }); if (sm.closing != null) sums.push(sm); }
-    if (!lastRow && anchors.length) own(tokens.filter(t => t.y > anchors[0].y + 2 && t.y < anchors[0].y + 40));
-    if (anchors.length && !centred){ const z = anchors[anchors.length - 1].y, below = tokens.filter(t => t.y < z - 2 && !t.pre); const i = below.findIndex(t => BF.test(t.s)); if (i >= 0) own(below.filter(t => Math.abs(t.y - below[i].y) <= 2), true); }
     tokens.forEach(t => {
       let r = null;
-      if (t.pre) return;
       if (!rows.length){ if (lastRow && !centred) r = lastRow; }
       else if (centred){
         let bi = -1, bd = 1e9;
@@ -672,7 +572,6 @@ async function parsePdfStatement(file){
       if (r) (r.parts[t.k] = r.parts[t.k] || []).push(t);
     });
     rows.forEach(r => { r.maxW = maxW; allRows.push(r); });
-    if (post) allRows.push(post);
     if (rows.length) lastRow = rows[rows.length - 1];
   }
   if (textChars < 50) throw {code: "bank_scanned"};
@@ -690,8 +589,7 @@ async function parsePdfStatement(file){
   const colIdx = {};
   cols.forEach(c => { if (c.k) colIdx[c.k] = c.k; });
   const meta = statementMeta(metaLines);
-  if (sums.length){ if (meta.opening == null) meta.opening = sums[0].opening; if (meta.closing == null) meta.closing = sums[sums.length - 1].closing; }
-  const rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true, meta});
+  const rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true});
   return {meta, rows, source: "pdf"};
 }
 /* ---------- reading any statement: headings first, then a heading-free reader, then OCR ---------- */
@@ -714,9 +612,188 @@ function mergeWrapped(items){
   return out.filter((_, i) => !used.has(i));
 }
 const TIME_TOKEN = /^\d{1,2}:\d{2}(:\d{2})?$|^(am|pm)$/i;
-function fixOcrNumber(s){ return /^[+]?[\dOoIlS,.]+$/.test(s) && /\d/.test(s) && /[.,]/.test(s) ? s.replace(/[Oo]/g, "0").replace(/[Il]/g, "1").replace(/S/g, "5") : s; }
-// parseByLines, the heading-free reader: src/js/96-bank-overlap.js (needed only to read a statement: loaded with the Bank
-// screen and before an upload; readStatement waits for it. Out of legacy.js for its size: review 4)
+function fixOcrNumber(s){ return /^[\dOoIlS,.]+$/.test(s) && /\d/.test(s) && /[.,]/.test(s) ? s.replace(/[Oo]/g, "0").replace(/[Il]/g, "1").replace(/S/g, "5") : s; }
+// Heading-free reader: a transaction line has a date on the left and amounts on the right; the balance is the right-most amount.
+// Amounts printed with a leading plus ("+1,250.00") on lines that show no other amount (row.plus, parseByLines). They are
+// read as the lines' amounts only on a statement whose balances bear them out: at least half of them equal the change of
+// balance from the line above or to the line below (the statement may run newest first), and the reading with them
+// follows the running balance on every line (none held, no amount worked out from the balances), and better than the
+// reading without (parseByLines); else the statement is read as before. A "+" amount is a deposit: never read as a withdrawal, never turned round to fit a balance (dirSure).
+// A "+500.00" in the narration of a line with no amount is borne out by neither, and every statement with no such
+// amount is read exactly as before.
+// Returns the lines with those amounts taken (copies: the lines as read stay as they are), or nothing.
+const PLUS_TOKEN = /^\+[\d,]+\.\d{2}$/;
+function plusAmounts(rows){
+  const has = v => v !== null && v !== undefined, P = rows.filter(r => r.plus);
+  if (!P.length) return;
+  const borne = (r, q) => q && has(q.balance) && has(r.balance) && (Math.abs(Math.abs(r.balance - q.balance) - r.plus.v) <= 0.011 || Math.abs(Math.abs(r.balance + q.balance) - r.plus.v) <= 0.011);
+  let n = 0; rows.forEach((r, i) => { if (r.plus && (borne(r, rows[i - 1]) || borne(r, rows[i + 1]))) n++; });
+  if (!n || n * 2 < P.length) return;
+  return rows.map(r => r.plus ? Object.assign({}, r, {amts: [{t: r.plus.t, i: r.plus.i, v: r.plus.v}], narr: r.plus.narr, plusRead: true}) : Object.assign({}, r));
+}
+function parseByLines(pages){
+  const rows = [], meta = [];
+  let last = null, pageW = 600, curPage = 0;
+  pages.forEach((pg, pi) => {
+    curPage = pg.page || pi + 1;
+    const markPage = r => { if (r && !r.page) r.page = curPage; };
+    const items = mergeWrapped(joinWrappedDateItems(pg.items)).flatMap(it => splitPiece(it));
+    if (!items.length) return;
+    pageW = Math.max(...items.map(it => it.x + it.w), 200);
+    const minX = Math.min(...items.map(it => it.x));
+    const lines = [];
+    items.forEach(it => {
+      let ln = lines.find(l => Math.abs(l.y - it.y) <= Math.max(l.h, it.h) * 0.5);
+      if (!ln){ ln = {y: it.y, h: it.h, items: []}; lines.push(ln); }
+      ln.items.push(it);
+    });
+    lines.forEach(l => l.items.sort((a, b) => a.x - b.x));
+    lines.sort((a, b) => b.y - a.y);
+    const leftLimit = minX + (pageW - minX) * 0.45, rightStart = minX + (pageW - minX) * 0.4;
+    const isMoney = t => t.x > rightStart && MONEY_TOKEN.test(fixOcrNumber(t.s).replace(/\s/g, ""));
+    const dTok = s => DATE_TOKEN.test(s.replace(/\s+\d{1,2}:\d{2}(:\d{2})?(\s*[ap]m)?$/i, ""));
+    const dayMon = (toks, i) => /^\d{1,2}$/.test(toks[i].s) && toks[i + 1] && /^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?,?$/i.test(toks[i + 1].s) && !(toks[i + 2] && /^\d{2,4}$/.test(toks[i + 2].s));
+    // a date wrapped in its cell: "02 Sep" with "2026" on the line below
+    lines.forEach((l, li) => {
+      for (let i = 0; i < l.items.length && l.items[i].x < leftLimit; i++){
+        const joined = /^\d{1,2}[\s\/\-.]*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?[\/\-]?$/i.test(l.items[i].s) || /^\d{1,2}[\/\-.]\d{1,2}[\/\-.]?$/.test(l.items[i].s);
+        const splitMon = dayMon(l.items, i) || joined;
+        if (!splitMon) continue;
+        for (let k = li + 1; k < Math.min(lines.length, li + 3); k++){
+          if (l.y - lines[k].y > l.h * 2.2) break;
+          const yi = lines[k].items.findIndex(t => /^(19|20)\d{2}$/.test(t.s) && Math.abs(t.x - l.items[i].x) < Math.max(20, l.h * 2));
+          if (yi >= 0){
+            const y = lines[k].items.splice(yi, 1)[0];
+            if (joined){ const t = l.items[i]; t.s = t.s.replace(/[\/\-.]$/, "") + (/[\/\-.]/.test(t.s) && !/[a-z]/i.test(t.s) ? "/" : " ") + y.s; t.w = Math.max(t.w, y.x + y.w - t.x); }
+            else l.items.splice(i + 2, 0, Object.assign({}, y, {y: l.y}));
+            break;
+          }
+        }
+      }
+    });
+    // centred cells: a line with the date but no amounts, and a nearby line with amounts but no date, are one transaction
+    const hasDate = l => l.items.some(t => t.x < leftLimit && (DATE_TOKEN.test(t.s) || bankDate(t.s)));
+    const hasDate3 = l => hasDate(l) || l.items.some((t, i) => t.x < leftLimit && i + 2 < l.items.length && /^\d{1,2}$/.test(t.s) && bankDate(t.s + " " + l.items[i + 1].s + " " + l.items[i + 2].s));
+    lines.forEach((l, li) => {
+      if (!l.items.length || !hasDate3(l) || l.items.some(isMoney)) return;
+      let best = -1, bd = 1e9;
+      for (let k = Math.max(0, li - 2); k < Math.min(lines.length, li + 3); k++){
+        if (k === li || !lines[k].items.some(isMoney) || hasDate3(lines[k])) continue;
+        const d = Math.abs(lines[k].y - l.y);
+        if (d < bd && d <= Math.max(l.h, lines[k].h) * 1.8){ bd = d; best = k; }
+      }
+      if (best >= 0){ l.items = l.items.concat(lines[best].items.map(t => Object.assign({}, t, {y: l.y}))).sort((a, b) => a.x - b.x); lines[best].items = []; }
+    });
+    const txLines = [];
+    lines.forEach(l => {
+      if (!l.items.length) return;
+      const toks = l.items;
+      let date = "", dateEnd = -1;
+      for (let i = 0; i < toks.length && toks[i].x < leftLimit; i++){
+        const one = bankDate(toks[i].s);
+        const three = i + 2 < toks.length ? bankDate(toks[i].s + " " + toks[i + 1].s + " " + toks[i + 2].s) : "";
+        if (one && (dTok(toks[i].s) || /^\d{1,2}\s+[a-z]{3,9}\.?,?\s+\d{2,4}$/i.test(toks[i].s))){ date = one; dateEnd = i; break; }
+        if (three && /^\d{1,2}$/.test(toks[i].s) && /^\d{2,4}$/.test(toks[i + 2].s)){ date = three; dateEnd = i + 2; break; }
+      }
+      const money = toks.map((t, i) => ({t, i, v: isMoney(t) ? bankAmount(fixOcrNumber(t.s)) : null})).filter(m => m.v !== null);
+      if (date && money.length && money[money.length - 1].t.x > minX + (pageW - minX) * 0.6){
+        const firstMoney = money[0].i;
+        const narr = toks.filter((t, i) => i > dateEnd && i < firstMoney && !dTok(t.s) && !TIME_TOKEN.test(t.s) && !/^(-|cr|dr)$/i.test(t.s)).map(t => t.s).join(" ");
+        const bal = money[money.length - 1], cd = toks.find((t, i) => i > dateEnd && i < bal.i && /^(cr|dr)$/i.test(t.s));
+        const after = toks[bal.i + 1];
+        let balance = bal.v;
+        if (after && /^dr\.?$/i.test(after.s)) balance = -Math.abs(balance);
+        const amts = money.slice(0, -1).filter(m => Math.abs(m.v) > 0);
+        const row = {y: l.y, date, narr, amts, balance, cd: cd ? cd.s.toLowerCase() : "", pi, cont: []};
+        // an amount printed with a leading plus ("+1,250.00": a deposit, as some statements print it) on a line with no
+        // other amount: kept aside, and read only where the balances bear it out (plusAmounts, below)
+        if (!amts.length){ const pt = toks.map((t, i) => ({t, i})).filter(m => m.i > dateEnd && m.i < bal.i && m.t.x > rightStart && PLUS_TOKEN.test(m.t.s.replace(/\s/g, ""))).pop(), pv = pt ? bankAmount(pt.t.s.replace(/[+\s]/g, "")) : 0;
+          if (pv > 0) row.plus = {t: pt.t, i: pt.i, v: pv, narr: toks.filter((t, i) => i > dateEnd && i < pt.i && !dTok(t.s) && !TIME_TOKEN.test(t.s) && !/^(-|cr|dr)$/i.test(t.s)).map(t => t.s).join(" ")}; }
+        row.page = curPage; txLines.push(row); rows.push(row); last = row;
+      } else if (!date && !money.length){
+        const text = toks.filter(t => !TIME_TOKEN.test(t.s)).map(t => t.s).join(" ");
+        if (!rows.length && !txLines.length) meta.push(text);
+        l.contText = text;
+      } else {
+        if (!rows.length) meta.push(toks.map(t => t.s).join(" "));
+        if (date && !money.length){ l.dated = 1; l.contText = toks.filter((t, i) => i > dateEnd && !dTok(t.s) && !TIME_TOKEN.test(t.s)).map(t => t.s).join(" "); }
+      }
+    });
+    // attach narration lines: to the transaction at or above (top-aligned), or the nearest one (centred)
+    const conts = lines.filter(l => l.contText && txLines.length);
+    const centred = conts.some(l => l.y > txLines[0].y + 2 && txLines.length > 1 && l.y < txLines[0].y + (txLines[0].y - txLines[1].y) / 2);
+    lines.forEach(l => {
+      if (!l.contText || (l.dated && !centred) || /^page\s*\d+|statement\s*summary|end\s*of|opening\s*balance|closing\s*balance|^total|generated|this\s*is\s*a\s*(computer|system)/i.test(l.contText)) return;
+      let target = null;
+      if (centred){
+        let bd = 1e9; txLines.forEach(t => { const d = Math.abs(t.y - l.y); if (d < bd){ bd = d; target = t; } });
+        if (bd > Math.max(30, l.h * 2.2)) target = null;
+      } else {
+        for (const t of txLines){ if (t.y >= l.y - 2) target = t; else break; }
+        if (!target && pi > 0 && rows.length && rows[rows.length - 1 - txLines.length]) target = rows[rows.length - 1 - txLines.length];
+        if (target && target.y - l.y > 90 && target.page === pi) target = null;
+      }
+      if (target) target.cont.push({y: l.y, text: l.contText, page: pi});
+    });
+  });
+  rows.forEach(r => { r.cont.sort((a, b) => a.page - b.page || b.y - a.y); });
+  // (a statement with "+" amounts the balances bear out is read both ways, and the reading with them is kept only where
+  // every line of it follows the running balance, none held and no amount worked out from the balances, and it agrees
+  // better with the balances than the reading without, by the measure readStatement chooses a reader on: plusAmounts, above)
+  const plus = plusAmounts(rows), asRead = linesOut(rows, meta, curPage);
+  if (!plus) return asRead;
+  const withPlus = linesOut(plus, meta, curPage);
+  if (withPlus.rows.some(r => r.repaired) || checkBalances(withPlus.rows.map(r => Object.assign({}, r)), Object.assign({}, withPlus.meta)).bad) return asRead;
+  return scoreParse(withPlus) > scoreParse(asRead) ? withPlus : asRead;
+}
+// direction from the balance movement; unknown rows by the column their amount sits in
+function linesOut(rows, meta, curPage){
+  const out = [];
+  let prevBal = null;
+  const drEdges = [], crEdges = [];
+  rows.forEach(r => {
+    const amt = r.amts.length ? Math.abs(r.amts[r.amts.length - 1].v) : 0;
+    let dir = "";
+    if (prevBal !== null && amt && r.balance !== null && r.balance !== undefined){
+      // banks often print an overdrawn balance without its minus sign
+      for (const bal of [r.balance, -r.balance]){
+        if (!r.plusRead && Math.abs(r2(prevBal - amt) - bal) <= 0.011){ dir = "dr"; r.balance = bal; break; }
+        if (Math.abs(r2(prevBal + amt) - bal) <= 0.011){ dir = "cr"; r.balance = bal; break; }
+      }
+    }
+    if (!dir) dir = r.cd;
+    if (r.plusRead) dir = "cr";          // the printed plus states it: a deposit, never turned round to fit (dirSure, below)
+    r.dir = dir; r.amt = amt;
+    if (dir && r.amts.length && !r.plusRead){ const e = r.amts[r.amts.length - 1].t; (dir === "dr" ? drEdges : crEdges).push(e.x + e.w); }
+    prevBal = r.balance;
+  });
+  const med = a => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
+  const drE = med(drEdges), crE = med(crEdges);
+  rows.forEach(r => {
+    if (!r.dir && r.amts.length && drE !== null && crE !== null){
+      const e = r.amts[r.amts.length - 1].t, x = e.x + e.w;
+      r.dir = Math.abs(x - drE) <= Math.abs(x - crE) ? "dr" : "cr";
+    }
+    if (!r.dir && r.amts.length){ const t = r.amts[r.amts.length - 1].t.s; r.dir = /cr/i.test(t) ? "cr" : "dr"; }
+    const up = c => c.page === r.pi && c.y > r.y + 2, narr = r.cont.filter(up).map(c => c.text).concat(r.narr, r.cont.filter(c => !up(c)).map(c => c.text)).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    out.push({date: r.date, valueDate: "", narr, ref: "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt});
+    if (r.plusRead) out[out.length - 1].dirSure = true;
+  });
+  // a missing amount may be filled from the balance change; a printed amount is never replaced
+  for (let i = 1; i < out.length; i++){
+    const r = out[i], prev = out[i - 1].balance, amt = r.debit || r.credit;
+    const fits = amt && (Math.abs(r2(prev - r.debit + r.credit) - r.balance) <= 0.011);
+    if (fits) continue;
+    const next = out[i + 1];
+    const nextOk = !next || (next.debit || next.credit) && Math.abs(r2(r.balance - next.debit + next.credit) - next.balance) <= 0.011 || (!next.debit && !next.credit);
+    const diff = r2(r.balance - prev);
+    if (!amt && diff && nextOk){ r.debit = diff < 0 ? -diff : 0; r.credit = diff > 0 ? diff : 0; r.repaired = true; continue; }
+    // the printed amount disagrees with the balances: keep it, and make someone look
+    if (amt) r.balWarn = true;
+  }
+  const kept = out.filter(r => r.debit || r.credit);
+  return {rows: kept, meta: statementMeta(meta)};
+}
 // Excel/CSV without recognisable headings: each cell becomes a positioned piece
 function sheetAsPages(grid){
   const items = [];
@@ -783,12 +860,8 @@ function parseByHeadings(pages){
     joinWrappedDates(tokens);          // "01-Sep-" above "2026" (some ICICI statements) is one date
     const anchors = tokens.filter(t => t.k === "date" && bankDate(t.s)).sort((a, b) => b.y - a.y);
     const rows = anchors.map(a => ({y: a.y, page: pageNo, parts: {}}));
-    // (an undated "BALANCE B/F" above the first line: a row of its own, as parsePdfStatement)
-    const pre = !lastRow && anchors.length ? tokens.filter(t => t.y > anchors[0].y + t.h * 0.6 && t.y < anchors[0].y + 40) : [];
-    if (pre.some(t => t.k === "balance") && /brought\s*f|\bb\s*\/\s*f\b|opening\s*bal/i.test(pre.map(t => t.s).join(" "))){ const b = {y: Math.max(...pre.map(t => t.y)), page: pageNo, parts: {}}; pre.forEach(t => { t.pre = true; (b.parts[t.k] = b.parts[t.k] || []).push(t); }); allRows.push(b); }
     tokens.forEach(t => {
       let r = null;
-      if (t.pre) return;
       for (const x of rows){ if (x.y >= t.y - t.h * 0.6) r = x; else break; }
       if (!r && !rows.length) r = lastRow;
       if (r) (r.parts[t.k] = r.parts[t.k] || []).push(t);
@@ -806,8 +879,7 @@ function parseByHeadings(pages){
     r.text = Object.values(r.cells).join(" ");
   });
   const colIdx = {}; cols.forEach(c => { if (c.k) colIdx[c.k] = c.k; });
-  const meta = statementMeta(metaLines), rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true, meta});
-  return {rows, meta};
+  return {rows: rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true}), meta: statementMeta(metaLines)};
 }
 // OCR gives single words: join words on one line that sit close together into phrases
 function joinOcrWords(items){
@@ -830,24 +902,11 @@ function joinOcrWords(items){
   });
   return out;
 }
-function scoreParse(p, k){
+function scoreParse(p){
   if (!p || !p.rows || !p.rows.length) return -1;
   const rows = p.rows.map(r => Object.assign({}, r));
   const meta = Object.assign({}, p.meta);
   const chk = checkBalances(rows, meta);
-  // (a line held only to ask its side, nothing on the page stating it: no misreading; sideAsk, review 4. Nor a line printed
-  // without its balance held with the line whose balance it leads to: a statement the base read was refused, review 5)
-  return rows.length - (chk.bad - rows.filter(r => r.balOk === false && ((r.sideAsk && r.unsure) || (r.noBal && (r.balance === null || r.balance === undefined)))).length) * (k || 3);
+  return rows.length - chk.bad * 3;
 }
-// two readings of a statement that prints amounts with a "+" (rows.plus), or whose sides the line reader took from the
-// Withdrawal and Deposit headings (rows.hd), or whose unsigned balance reads two ways (rows.amb: held), that score alike: the one that turned fewer lines round to fit their balance
-// read more sides right (the headings reader took a "+" statement's plain amounts for deposits: review 3; turned an
-// overdraft's every line round: review 4); else, or alike again, the one kept first, as before
-function turnedOf(p){ return p && p.rows ? checkBalances(p.rows.map(r => Object.assign({}, r)), Object.assign({}, p.meta)).fixed : 0; }
-// (a reading whose every line is held because its unsigned balance reads two ways (rows.amb) against one that reads them all
-// with none held: the one that reads them, as the base did; against one that asks only its first line's side for an opening
-// printed without a sign: the one that asks them all, its other lines reading two ways as well)
-function readsBetter(p, q){
-  if (!!p.rows.amb !== !!q.rows.amb){ const o = p.rows.amb ? q : p, c = o.rows.map(r => Object.assign({}, r)); checkBalances(c, Object.assign({}, o.meta)); if (!c.some(r => r.balOk === false)) return !p.rows.amb; if (c.some(r => r.balOk === false && r.sideAsk && r.unsure)) return !!p.rows.amb; }
-  return !!(p.rows.plus || q.rows.plus || p.rows.hd || q.rows.hd || p.rows.amb || q.rows.amb) && turnedOf(p) < turnedOf(q); }
 // Try every reader and keep the one whose rows agree best with the running balance
