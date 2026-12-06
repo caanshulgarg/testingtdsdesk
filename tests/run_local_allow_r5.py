@@ -19,6 +19,10 @@ as on base 94e7e49ca. Made-up data (tests/run_local_allow.py fixtures: SRV9, zar
      is base's Check again with See the 6 steps, never a bare Allow
   P3 a client not linked, blocked: the pop says the leave's sentence above its Allow / Check again
   P4 "denied" and blocked: the pop's Check again has Show me how, which shows the steps
+  P5 (fix round 1 of this run, causes 1 / states 5) the person answers the browser's box fast: "granted" 0.4 s or 0.8 s
+     after the pop's Allow, the bridge answering or not: 4 s and 7 s later no "looking for your bridge" and no "no box"
+     message is left beside the new state's words
+  P1 also (causes 2 / states 6 / regression 10, low): after Hide the message never points to steps "above"
 LA5_LOOKS=new,old (default new). TDSDESK_SITE=../app/dist-test python3 run_local_allow_r5.py"""
 import os, re, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -67,7 +71,12 @@ def run(br, look):
     pg.add_init_script(LA.PERM)
     pg.add_init_script("try { localStorage.setItem('fincom:newlook:local', '%s'); } catch (e) {}" % ("on" if look == "new" else "off"))
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(LA.LATEST)))
-    pg.route(re.compile(r"^http://(127\.0\.0\.1|localhost):9[01]\d\d/"), lambda r: r.abort("failed"))
+    PINGS = {}
+    def loop(route):
+        m = re.match(r"http://127\.0\.0\.1:(\d+)/ping", route.request.url); j = PINGS.get(m.group(1)) if m else None
+        if j: route.fulfill(status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(j))
+        else: route.abort("failed")
+    pg.route(re.compile(r"^http://(127\.0\.0\.1|localhost):9[01]\d\d/"), loop)
     pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500)
     pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
     pg.set_default_timeout(8000)
@@ -150,6 +159,8 @@ def run(br, look):
             hb = pg.locator(hide).count()
             if hb: pg.click(hide); pg.wait_for_timeout(300)
             ok(hb == 1 and not E("() => !!document.querySelector('.tally-pop [data-tsm-allow-steps]')"), "P1 prompt/%s/%s %s: Hide hides the steps after no box (%d)" % (rec, nm, where, hb))
+            mh = E("() => { const e = document.querySelector('.tally-pop [data-tally-pop-msg]'); return e ? e.textContent : ''; }")
+            ok(not re.search(r"above", mh), "P1 prompt/%s/%s %s: after Hide the message points to no steps 'above' (msg %r)" % (rec, nm, where, mh))
             if hb: pg.click(hide); pg.wait_for_timeout(300)
             # (the person answers the box, or allows by hand, 3 s after the press: the message goes with the permission)
             E("() => window.__permSet('granted')"); pg.wait_for_timeout(3000)
@@ -157,6 +168,26 @@ def run(br, look):
             ok(not re.search(r"no box|by hand", mt2), "P1 prompt/%s/%s %s: granted 3 s after the press: no word of 'no box' is left (msg %r): %s" % (rec, nm, where, mt2, popt()[:260]))
             E("() => window.__permSet('prompt')")
             pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    print("== P5. the box answered fast: 'granted' soon after Allow leaves no 'looking for your bridge' or 'no box' message")
+    for rec, nm, devs in (("paired", "silent30", lambda: zara("ago:31", "open")), ("remembered", "nocloud", lambda: [])):
+        for up in (False, True):
+            for at in (400, 800):
+                for where in ("home", "Made-up Zara Traders"):
+                    PINGS.clear(); scene(devs(), "prompt", rec, True, wait=3000)
+                    E("() => { FCTallySimple.LOCALB.noBox = false; }")
+                    openpop(where)
+                    sel = ".tally-pop [data-tally-pop-act=leave-allow]"
+                    tag = "P5 prompt/%s/%s %s grant@%dms bridge %s" % (rec, nm, where, at, "up" if up else "down")
+                    if not pg.locator(sel).count(): ok(False, "%s: the pop offers Allow (%s)" % (tag, popt()[:200])); pg.keyboard.press("Escape"); continue
+                    pg.click(sel); pg.wait_for_timeout(at)
+                    if up: PINGS["9101"] = dict(LA.PING(9101, LA.PC + "\\zara", "go-7"), tallyPorts=[2512])
+                    E("() => window.__permSet('granted')")
+                    for w in (4000, 3000):
+                        pg.wait_for_timeout(w)
+                        mt = E("() => { const e = document.querySelector('.tally-pop [data-tally-pop-msg]'); return e ? e.textContent : ''; }")
+                        ok(not re.search(r"looking for your bridge|no box|by hand", mt), "%s: %d s after granted no stale Allow message (msg %r): %s" % (tag, 4 if w == 4000 else 7, mt, popt()[:200]))
+                    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    PINGS.clear()
     print("== P2. the pop at step 3 (a Tally cause): Check again and See the 6 steps, never a bare Allow")
     for rec in ("paired", "remembered"):
         scene(zara("ago:0.5", "closed"), "prompt", rec, True)
