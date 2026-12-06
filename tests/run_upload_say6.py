@@ -3,13 +3,12 @@ files only (tests/upload_say_files.py: never a real document). The same client a
 (whose page helpers this file uses, through tests/run_upload_say5.py): Sample Works Pvt Ltd has ICICI Bank ..4321;
 another client of the firm, Made-up Other Traders, owns Axis Bank ..7777. (The classify rows of this review are in the
 table of tests/run_upload_say5.py part 1: upload_say_files.make_review4, rows q*, s*, n07-n09, m13, m14.)
- 1. another client opened while a statement is read (no question; and while the account question is open, answered
-    "It is ICICI ..4321" or "Add this account"): that client's bank accounts are unchanged, the statement under its own;
- 2. a remembered alias with a masked number never decides a statement whose full number is another client's account:
-    that client's card, nothing added here (with and without an IFSC on the alias);
+ 1. another client opened while a statement is read (of a known account, and of a new one): that client's bank accounts
+    are unchanged, the statement under its own;
+ 2. (taken out, 06-Dec-2026: the remembered alias, run_upload_say8.py)
  3. a card's own button pressed while other files of the same upload are read (Open with this password, Read it) is
     answered at once ("waits its turn") and read in its turn, the password and the reader kept for that one reading;
- 4. "don't add" answered in the running upload does not refuse, unasked, a file dropped afterwards that waited its turn;
+ 4. (taken out, 06-Dec-2026: the account question's "don't add")
  5. a file added in this upload and dropped again while a waiting file is read is not read again (its card stays);
  6. a fold line of many waiting or not-read files speaks of them as "them".
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say6.py [number ...]"""
@@ -37,34 +36,14 @@ def p1_switch(br):
     ok(any(s.endswith(":icici-4321-oct.pdf") for s in pg.evaluate(STM, "cMain")), "the statement is under Sample Works (%s)" % pg.evaluate(STM, "cMain"))
     ctx.close()
     put("hdfc-5678-a.pdf", U.statement_pdf("HDFC Bank", "HDFC0005678", "50100055675678", rows=U.stmt_rows(6, start=datetime.date(2026, 7, 1), seed=71)))
-    for case, sel in [("It is ICICI ..4321", "#confirmBox [data-up-pick=a1]"), ("Add this account", "#confirmBox [data-cbx=yes]")]:
-        ctx, pg = setup(br)
-        drop(pg, [F["hdfc-5678-a.pdf"]]); pg.wait_for_selector("#confirmBox[style*=flex]", timeout=60000)
-        pg.evaluate(GO, "cOther"); pg.wait_for_timeout(1500)
-        if pg.query_selector("#confirmBox[style*=flex]"): pg.click(sel)
-        pg.wait_for_timeout(6000)
-        a = pg.evaluate(ACC, "cOther")
-        ok(a == ["ox:Axis Bank:917020047777"], "asked, answered '%s' on the other client's page: its accounts are unchanged (%s)" % (case, a))
-        ok(any(s.endswith(":hdfc-5678-a.pdf") for s in pg.evaluate(STM, "cMain")) and not pg.evaluate(STM, "cOther"), "the statement is under Sample Works only (%s; %s)" % (pg.evaluate(STM, "cMain"), pg.evaluate(STM, "cOther")))
-        ctx.close()
-
-@part
-def p2_alias_other(br):
-    print("2. a masked alias never decides a statement whose full number is another client's account")
-    put("axis-masked-7777.pdf", U.statement_pdf("Axis Bank", "UTIB0001111", "XXXXXXXX7777", rows=U.stmt_rows(8, start=datetime.date(2026, 8, 1), seed=91)))
-    put("axis-7777-full.pdf", U.statement_pdf("Axis Bank", "", "917020047777", rows=U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=92)))
-    put("axis-masked-8888.pdf", U.statement_pdf("Axis Bank", "", "XXXXXXXX8888", rows=U.stmt_rows(8, start=datetime.date(2026, 8, 1), seed=93)))
-    put("axis-8888-full-noifsc.pdf", U.statement_pdf("Axis Bank", "", "917020048888", rows=U.stmt_rows(8, start=datetime.date(2026, 11, 1), seed=94)))
-    for masked, full, extra in [("axis-masked-7777.pdf", "axis-7777-full.pdf", None),
-                                ("axis-masked-8888.pdf", "axis-8888-full-noifsc.pdf", "() => { S.companies.cOther.bankAccounts.push({id: 'oy', bank: 'Axis Bank', acct: '917020048888', last4: '8888', ifsc: '', ledger: 'Axis Bank 2'}); }")]:
-        ctx, pg = setup(br)
-        upload(pg, [masked], answer=pick("a1"))
-        al = pg.evaluate("() => (S.companies.cMain.bankAccounts.find(a => a.id === 'a1').aliases || []).map(x => x.acct)")
-        if extra: pg.evaluate(extra)
-        w = upload(pg, [full]); st = pg.evaluate(STATE); cs = mine(w, full)
-        ok(not any(s.endswith(":" + full) for s in st["stmts"]) and any(c["kind"] == "other" and "Made-up Other Traders" in c["text"] for c in cs),
-           "%s (alias %s on ICICI ..4321): the other client's card, nothing added here (%s; %s)" % (full, al, st["stmts"], texts(cs)))
-        ctx.close()
+    # a statement of an account the client does not have yet (a new account is made, as before the answers)
+    ctx, pg = setup(br); pg.evaluate("() => { window.__charging = 0; window.charge = async () => { window.__charging = 1; await new Promise(r => setTimeout(r, 4000)); return true; }; }")
+    drop(pg, [F["hdfc-5678-a.pdf"]]); pg.wait_for_function("() => !!window.__charging", timeout=60000)
+    pg.evaluate(GO, "cOther"); pg.wait_for_timeout(6000)
+    a = pg.evaluate(ACC, "cOther")
+    ok(a == ["ox:Axis Bank:917020047777"], "a new account's statement: the other client's accounts are unchanged (%s)" % a)
+    ok(any(s.endswith(":hdfc-5678-a.pdf") for s in pg.evaluate(STM, "cMain")) and not pg.evaluate(STM, "cOther"), "the statement is under Sample Works only (%s; %s)" % (pg.evaluate(STM, "cMain"), pg.evaluate(STM, "cOther")))
+    ctx.close()
 
 @part
 def p3_press_busy(br):
@@ -93,18 +72,6 @@ def p3_press_busy(br):
         ok(any(x == "claude:faint-scan.pdf" for x in pg.evaluate("window.__paid")), "[off] then read with Claude in its turn (%s)" % pg.evaluate("window.__paid"))
         s = pg.evaluate("() => (document.querySelector('[data-upsay-sum]') || {}).innerText || ''")
         ok("scanned" not in s, "[off] the summary does not still count it as scanned, not read yet (%r)" % s)
-    ctx.close()
-
-@part
-def p4_no_later(br):
-    print("4. 'don't add' in the running upload does not refuse a file dropped afterwards")
-    put("hdfc-1234-oct-copy3.pdf", U.statement_pdf("HDFC Bank", "HDFC0001234", "50100012341234", rows=U.stmt_rows(8, start=datetime.date(2026, 12, 1), seed=86)))
-    ctx, pg = setup(br)
-    drop(pg, [F["hdfc-1234-oct.pdf"]]); pg.wait_for_selector("#confirmBox[style*=flex]", timeout=60000)
-    drop(pg, [F["hdfc-1234-oct-copy3.pdf"]]); pg.wait_for_timeout(400)
-    asked, _ = settle(pg, 90, answer=lambda pg, t: pg.click("#confirmBox [data-up-pick=no]"))
-    cs = [c for c in pg.evaluate(CARDS) if c["file"] == "hdfc-1234-oct-copy3.pdf"]
-    ok(len([a for a in asked if "Add " in a]) == 2, "the file dropped afterwards is asked about too (%d questions; %s)" % (len(asked), texts(cs)))
     ctx.close()
 
 @part

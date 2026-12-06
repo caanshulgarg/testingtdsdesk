@@ -10,10 +10,10 @@ statements, and the other client's statements, unchanged); its buttons do what t
     dates and amounts, a letter with none, an invoice (-> Purchase), a GST return, a Form 26AS and a salary sheet (-> Payroll),
     never added; a Tally ledger export, whose lines are read, added with the remove line (sixth review); a locked PDF (wrong password said, the right one reads it); empty, damaged,
     101 MB, .docx, .zip and .heic files;
- b. a statement of another bank (asked: "Not this client's" adds nothing, "It is ICICI ..4321" adds it there, "Add this
-    account" adds the account), of another client's account (named, nothing added; "Add it to <client>" files it there),
-    the same file twice ("Already uploaded on"), an overlapping period, another holder's name (asked once), a credit card
-    and a loan statement (asked about as another account, nothing said about their kind: sixth review), a passbook photo;
+ b. a statement of another bank (a new account, as before the answers, said on the card), of another client's account
+    (filed under that client, as before, said on the card with "Open <client>"), the same file twice ("Already uploaded
+    on"), an overlapping period, another holder's name, a credit card and a loan statement (added, nothing asked, nothing
+    said about their kind), a passbook photo: which account or client a statement belongs to is never asked (06-Dec-2026);
  c. a scanned file the free reader cannot read: signed out, no reader (said why, nothing added); with Claude, "Read it"
     shows each page and adds it; Claude failing (network, no credit, timeout): said, nothing added, Try again works;
     a program error: the plain answer, and the error sent to Sentry's reporter;
@@ -177,30 +177,17 @@ with sync_playwright() as p:
     case(br, "an iPhone photo (.heic)", ["photo.heic"], ["HEIC", "JPG"], "heic", progress=False)
 
     print("b. bank statements of other accounts, banks, clients, holders")
-    def pick(which):
-        def ans(pg, title):
-            if which == "no": pg.click("#confirmBox [data-up-pick=no]")
-            elif which == "a1": pg.click("#confirmBox [data-up-pick=a1]")
-            else: pg.click("#confirmBox [data-cbx=yes]")
-        return ans
-    def asked_hdfc(pg, w, b, a, tag):
-        ok(w["asked"] and "HDFC Bank ··1234" in w["asked"][0], tag + ": asked, naming the account: %s" % (w["asked"][:1],))
-    def shot_q(pg, title):
-        if SHOTS: pg.screenshot(path=os.path.join(SHOTS, "2-another-account-question.png"))
-        body = pg.inner_text("#confirmBox")
-        ok("has no such account in FinCom" in body and "You were on ICICI Bank ··4321; this file is HDFC Bank ··1234." in body and "Not Sample Works Pvt Ltd’s" in body and "It is ICICI Bank ··4321" in body,
-           "another bank's statement: the question says whose and offers Add / It is ..4321 / Not this client's (%s)" % body.replace("\n", " ")[:260])
-        pick("no")(pg, title)
-    case(br, "another bank's statement, not this client's", ["hdfc-1234-oct.pdf"], ["was not added", "not Sample Works Pvt Ltd’s", "Nothing was added"], "notadded", answer=shot_q, tab="stmts", check=asked_hdfc, shot="2-another-account-not-added")
-    def to_a1(pg, w, b, a, tag): ok(a["accts"] == b["accts"] and a["stmts"][-1].startswith("a1:hdfc"), tag + ": added to ICICI ..4321 as chosen, no account made (%s)" % a["stmts"])
-    case(br, "another bank's statement, 'It is ICICI ..4321'", ["hdfc-1234-oct.pdf"], ["lines read"], "ok", added=True, answer=pick("a1"), check=to_a1)
-    def new_acc(pg, w, b, a, tag): ok(len(a["accts"]) == 2 and "50100012341234" in a["accts"] and len(a["stmts"]) == 2, tag + ": the account is added and the statement with it (%s)" % a)
-    case(br, "another bank's statement, 'Add this account'", ["hdfc-1234-oct.pdf"], ["HDFC Bank ··1234", "lines read", "A new account of Sample Works Pvt Ltd"], "ok", added=True, answer=pick("new"), check=new_acc)
+    # (06-Dec-2026, the owner: which bank, account or client a statement belongs to is decided exactly as before the
+    # answers, never asked: another bank's statement makes a new account, another client's is filed under that client;
+    # the card only says what was done. run_upload_say8.py compares each with the build before the answers)
+    def new_acc(pg, w, b, a, tag): ok(not w["asked"] and len(a["accts"]) == 2 and "50100012341234" in a["accts"] and len(a["stmts"]) == 2, tag + ": nothing asked; the account is added and the statement with it (%s; %s)" % (w["asked"], a))
+    case(br, "another bank's statement", ["hdfc-1234-oct.pdf"], ["HDFC Bank ··1234", "lines read", "A new account of Sample Works Pvt Ltd"], "ok", added=True, tab="stmts", check=new_acc, shot="2-another-account-added")
     def other(pg, w, b, a, tag):
-        pg.click("[data-upsay-card] [data-upsay-act='0']"); pg.wait_for_timeout(2500)
-        st = pg.evaluate(STATE)
-        ok(st["other"] == ["axis-7777-other-client.pdf"] and st["stmts"] == b["stmts"], tag + ": 'Add it to Made-up Other Traders' files it there only (%s)" % st)
-    case(br, "another client's account", ["axis-7777-other-client.pdf"], ["Axis Bank ··7777", "an account of Made-up Other Traders", "Nothing was added to Sample Works Pvt Ltd"], "other", tab="stmts", check=other)
+        ok(not w["asked"] and a["other"] == ["axis-7777-other-client.pdf"] and a["stmts"] == b["stmts"] and a["accts"] == b["accts"], tag + ": nothing asked; filed under Made-up Other Traders only (%s)" % a)
+        ok(pg.evaluate("S.coId") == "cMain", tag + ": the page stays on Sample Works Pvt Ltd")
+        pg.click("[data-upsay-card] [data-upsay-act='0']"); pg.wait_for_function("() => S.coId === 'cOther' && B() && B().cid === 'cOther' && !B().loading", timeout=10000)
+        ok(pg.evaluate("(B().stmts || []).map(s => s.fileName)") == ["axis-7777-other-client.pdf"], tag + ": 'Open Made-up Other Traders' opens that client's Bank page, the statement there")
+    case(br, "another client's account", ["axis-7777-other-client.pdf"], ["is a statement of Made-up Other Traders (account ··7777), so it was filed there", "Nothing was added to Sample Works Pvt Ltd", "Open Made-up Other Traders"], "moved", added=True, tab="stmts", check=other, shot="3-another-client-filed-there")
     def twice(pg, w, b, a, tag):
         n0 = len(pg.evaluate(STATE)["stmts"])
         w2 = upload(pg, ["icici-4321-oct.pdf"])
@@ -214,26 +201,11 @@ with sync_playwright() as p:
         w2 = upload(pg, ["icici-4321-overlap.pdf"]); cs = mine(w2, "icici-4321-overlap.pdf")
         ok(len(cs) == 1 and cs[0]["kind"] == "ok" and "already uploaded" in cs[0]["text"] and "6 lines read" in cs[0]["text"], tag + ": an overlapping period: the lines already here are said, only the new ones added (%s)" % [c["text"][:200] for c in cs])
     case(br, "then an overlapping period", ["icici-4321-oct.pdf"], ["lines read"], "ok", added=True, check=overlap)
-    def holder_q(pg, w, b, a, tag): ok(w["asked"] and "Made-up Person Nine" in w["asked"][0], tag + ": asked once about the name: %s" % w["asked"][:1])
-    case(br, "a known account in another holder's name", ["icici-4321-other-holder.pdf"], ["was not added", "Made-up Person Nine", "Nothing was added"], "notadded", check=holder_q)
-    def holder_yes(pg, w, b, a, tag):
-        ok(len(a["stmts"]) == 2, tag + ": yes adds it")
-        pg.evaluate("() => { B().say = []; render(); }")
-        w2 = upload(pg, ["icici-4321-other-holder.pdf"])
-        ok(not w2["asked"], tag + ": the name is not asked about again (%s)" % w2["asked"])
-    case(br, "another holder's name, yes", ["icici-4321-other-holder.pdf"], ["lines read"], "ok", added=True, answer=lambda pg, t: pg.click("#confirmBox [data-cbx=yes]"), check=holder_yes)
-    def sbi_q(pg, w, b, a, tag): ok(w["asked"] and "State Bank of India ··5555" in w["asked"][0], tag + ": " + str(w["asked"][:1]))
-    case(br, "another bank, another holder", ["sbi-5555-other-holder.pdf"], ["was not added"], "notadded", check=sbi_q,
-         answer=lambda pg, t: (ok("in the name of Made-up Person Nine, not Sample Works Pvt Ltd" in pg.inner_text("#confirmBox"), "another bank, another holder: the question says the name"), pg.click("#confirmBox [data-cbx=no]")))
-    def kind_q(word):
-        def ans(pg, t): ok(all(x in pg.inner_text("#confirmBox") for x in word), "the question says %s (%s)" % (word, pg.inner_text("#confirmBox").replace("\n", " ")[:160])); pg.click("#confirmBox [data-cbx=no]")
-        return ans
-    # (sixth review, the lead's design: the kind of statement is no longer said, in the question or on the card; before:
-    # "It looks like a credit card / loan account statement")
-    case(br, "a credit card statement", ["credit-card-oct.pdf"], ["was not added"], "notadded", answer=kind_q(["HDFC Bank ··9012"]))
-    def no_kind(pg, w, b, a, tag): ok("looks like" not in " ".join(c["text"] for c in w["cards"]), tag + ": nothing said about its kind (%s)" % [c["text"][:160] for c in w["cards"]])
-    case(br, "a credit card statement, added", ["credit-card-oct.pdf"], ["lines read"], "ok", added=True, answer=pick("new"), check=no_kind)
-    case(br, "a loan account statement", ["loan-account.pdf"], ["was not added"], "notadded", answer=kind_q(["Axis Bank ··2345"]))
+    def unasked(pg, w, b, a, tag): ok(not w["asked"] and len(a["stmts"]) == 2, tag + ": nothing asked, added (%s; %s)" % (w["asked"], a["stmts"]))
+    case(br, "a known account in another holder's name", ["icici-4321-other-holder.pdf"], ["ICICI Bank ··4321", "lines read"], "ok", added=True, check=unasked)
+    def no_kind(pg, w, b, a, tag): ok(not w["asked"] and "looks like" not in " ".join(c["text"] for c in w["cards"]), tag + ": nothing asked, nothing said about its kind (%s)" % [c["text"][:160] for c in w["cards"]])
+    case(br, "a credit card statement", ["credit-card-oct.pdf"], ["HDFC Bank ··9012", "lines read", "A new account of Sample Works Pvt Ltd"], "ok", added=True, check=no_kind)
+    case(br, "a loan account statement", ["loan-account.pdf"], ["Axis Bank ··2345", "lines read", "A new account of Sample Works Pvt Ltd"], "ok", added=True, check=no_kind)
     case(br, "a passbook photo", ["passbook-photo.jpg"], ["ICICI Bank ··4321", "6 lines read"], "ok", added=True)
 
     print("c. scanned files the free reader cannot read; readers failing; signed out; a program error")
@@ -284,7 +256,7 @@ with sync_playwright() as p:
         ok(pg.evaluate("document.querySelector('[data-upsay-x]').tabIndex") == 0, tag + ": Dismiss is reachable by keyboard")
     case(br, "keyboard", ["icici-4321-oct.pdf"], ["lines read"], "ok", added=True, tab="stmts", check=keys)
     case(br, "scanned registry copy", ["registry-copy.pdf"], NOT, "not", look="off", check=stays)
-    case(br, "another bank's statement", ["hdfc-1234-oct.pdf"], ["was not added"], "notadded", look="off", answer=pick("no"))
+    case(br, "another bank's statement", ["hdfc-1234-oct.pdf"], ["HDFC Bank ··1234", "lines read", "A new account of Sample Works Pvt Ltd"], "ok", added=True, look="off", check=new_acc)
     case(br, "a statement of the account", ["icici-4321-oct.pdf"], ["10 lines read"], "ok", added=True, look="off")
     case(br, "an unsupported file", ["notes.docx"], ["not a kind of file"], "type", look="off", progress=False)
     case(br, "a faint scan", ["faint-scan.pdf"], ["scanned document"], "scanned", look="off")

@@ -10,15 +10,14 @@ Other Traders, owns Axis Bank ..7777.
     amounts read) not added, never asked about (sixth review, the lead's design; before: loan / card were said, Tally's
     ledgers and not-statements were asked about).
     It runs on any build (the base too): TDSDESK_SITE=<base dist-test> python3 run_upload_say5.py 1
- 2. an account whose full number matches exactly wins over a remembered alias ("It is <account>");
+ 2. (taken out, 06-Dec-2026: the remembered alias "It is <account>", run_upload_say8.py)
  3. files dropped while another file is being read each get their own answer (waits its turn, read in turn); a different file with
     the same name as the one being read is read too; the same file pressed again is not read twice; the waiting files
     are not counted in the running upload's summary;
  4. a fold line keeps the one next step (iPhone photos: save as JPG), cards with a different next step are never folded
     together, a few answers are not folded at all; many "read but not added" answers fold into one line that says why
     once; a fold line never says "Nothing was added" twice;
- 5. the alias and the holder's name are remembered for the file that was added, not for another file of the same name;
-    "don't add" holds for the same account in the upload, not for another account with the same last four digits.
+ 5. (taken out, 06-Dec-2026: the alias, the holder's name and "don't add", run_upload_say8.py)
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say5.py [number ...]"""
 import os, re, sys, time, shutil, datetime
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -81,23 +80,6 @@ def pick(v):
         s = "#confirmBox [data-up-pick=%s]" % v if v else "#confirmBox [data-cbx=yes]"
         pg.click(s if pg.query_selector(s) else "#confirmBox [data-cbx=yes]")
     return f
-
-@part
-def p2_exact(br):
-    print("2. an exact full-number match wins over a remembered alias")
-    put("axis-masked-8888.pdf", U.statement_pdf("Axis Bank", "", "XXXXXXXX8888", rows=U.stmt_rows(8, start=datetime.date(2026, 8, 1), seed=81)))
-    put("axis-8888-ifsc.pdf", U.statement_pdf("Axis Bank", "UTIB0008888", "917020048888", rows=U.stmt_rows(8, start=datetime.date(2026, 9, 1), seed=82)))
-    put("axis-8888-noifsc.pdf", U.statement_pdf("Axis Bank", "", "917020048888", rows=U.stmt_rows(8, start=datetime.date(2026, 11, 1), seed=83)))
-    ctx, pg = setup(br)
-    upload(pg, ["axis-masked-8888.pdf"], answer=pick("a1"))
-    upload(pg, ["axis-8888-ifsc.pdf"], answer=pick(None))
-    accs = pg.evaluate("() => S.companies.cMain.bankAccounts.map(a => a.id + ':' + a.acct)")
-    a2 = [x.split(":")[0] for x in accs if x.endswith(":917020048888")]
-    w = upload(pg, ["axis-8888-noifsc.pdf"]); st = pg.evaluate(STATE)
-    ok(a2 and st["stmts"][-1] == a2[0] + ":axis-8888-noifsc.pdf" and not w["asked"],
-       "Axis 917020048888 goes to the Axis account with that number, not to ICICI ..4321 by the alias (%s; %s)" % (accs, st["stmts"]))
-    ok("ICICI" not in " ".join(c["text"] for c in mine(w, "axis-8888-noifsc.pdf")), "its card names the Axis account (%s)" % texts(mine(w, "axis-8888-noifsc.pdf")))
-    ctx.close()
 
 SLOW = "() => { window.charge = async (...a) => { window.__paid.push('charge:' + a[0] + ':' + a[1]); await new Promise(r => setTimeout(r, 5000)); return true; }; }"
 def busy_with(pg, name):
@@ -174,32 +156,6 @@ def p4_fold(br):
     pg.evaluate("() => bankOv()"); pg.wait_for_function("() => typeof bankSayGroupLine === 'function'", timeout=30000)
     line = pg.evaluate("() => bankSayGroupLine({kind: 'notadded', file: 'a.pdf', title: 'a.pdf was not added.', text: 'It looks like a ledger exported from Tally, and you chose not to add it as a bank statement. Nothing was added.', acts: []}, 3)")
     ok(line.count("not added") + line.count("Nothing was added") == 1, "a fold line of 'not added' says it once (%r)" % line)
-    ctx.close()
-
-@part
-def p5_remember(br):
-    print("5. what is remembered, for which file")
-    ctx, pg = setup(br)
-    pg.evaluate("() => { window.charge = async (k, n) => n <= 11; }")
-    w = upload_paths(pg, [same("hdfc-1234-oct.pdf", "r1"), same("icici-4321-oct.pdf", "r2")], answer=pick("a1"))
-    al = pg.evaluate("() => (S.companies.cMain.bankAccounts[0].aliases || []).map(x => x.bank + ' ' + x.acct)")
-    ok(al == [], "the 'It is ICICI ..4321' answer for a Statement.pdf that was not added is not remembered when another Statement.pdf is added (%s)" % al)
-    ctx.close()
-    ctx, pg = setup(br)
-    pg.evaluate("() => { window.charge = async (k, n) => n !== 7; }")
-    upload_paths(pg, [same("icici-4321-other-holder.pdf", "r3"), same("icici-4321-oct.pdf", "r4")], answer=yes)
-    hs = pg.evaluate("() => S.companies.cMain.holders || []")
-    ok(hs == [], "a holder's name answered for a Statement.pdf that was not added is not remembered (%s)" % hs)
-    ctx.close()
-    put("hdfc-other-1234.pdf", U.statement_pdf("HDFC Bank", "HDFC0005678", "50200099991234", rows=U.stmt_rows(8, start=datetime.date(2026, 11, 1), seed=84)))
-    ctx, pg = setup(br)
-    w = upload(pg, ["hdfc-1234-oct.pdf", "hdfc-other-1234.pdf"], answer=lambda pg, t: pg.click("#confirmBox [data-up-pick=no]"))
-    ok(len(w["asked"]) == 2, "'don't add' for HDFC 50100012341234 does not refuse HDFC 50200099991234 unasked (%d questions; %s)" % (len(w["asked"]), texts(mine(w, "hdfc-other-1234.pdf"))))
-    ctx.close()
-    put("hdfc-1234-oct-copy2.pdf", U.statement_pdf("HDFC Bank", "HDFC0001234", "50100012341234", rows=U.stmt_rows(8, start=datetime.date(2026, 12, 1), seed=85)))
-    ctx, pg = setup(br)
-    w = upload(pg, ["hdfc-1234-oct.pdf", "hdfc-1234-oct-copy2.pdf"], answer=lambda pg, t: pg.click("#confirmBox [data-up-pick=no]"))
-    ok(len(w["asked"]) == 1 and "You said" in " ".join(c["text"] for c in mine(w, "hdfc-1234-oct-copy2.pdf")), "the same account's next file in the upload is not asked again (%d)" % len(w["asked"]))
     ctx.close()
 
 def upload_paths(pg, paths, answer=None, limit=120):

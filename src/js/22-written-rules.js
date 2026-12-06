@@ -418,13 +418,7 @@ async function uploadStatements(files, force, opts){
       // which bank account of this client
       const last4 = meta.acct ? meta.acct.replace(/\D/g, "").slice(-4) : "";
       co.bankAccounts = co.bankAccounts || [];
-      // an account whose number matches exactly first, a remembered alias only after it (review 4)
-      // (and never an alias when another client's account has this number: that client's card, review 5)
-      // (check round 2 of fix round 3: a match on the last four digits alone, its bank not sure on both sides, comes after
-      // the person's own answer: base's bank-blind match never overrules "It is <account>"; check round 1 of fix round 4:
-      // another client's account blocks only that alias, never this client's own account of the same last four, as on base)
-      const strong = a => { const w = {}; return bankAccIs(a, meta, last4, 1, w) && !w.weak; }, others = Object.values(S.companies).filter(c => c.id !== co.id);
-      let acc = co.bankAccounts.find(strong) || (others.some(c => (c.bankAccounts || []).some(strong)) ? null : co.bankAccounts.find(a => !bankAccIs(a, meta, last4, 1) && bankAccIs(a, meta, last4))) || co.bankAccounts.find(a => bankAccIs(a, meta, last4, 1));
+      let acc = co.bankAccounts.find(a => bankAccIs(a, meta, last4));
       // review 19: a statement whose account number could not be read is the same account when it can only be that one
       // (the one account of this bank, or the client's only account): it was a new account, with no ledger, each time
       if (!acc && !last4){
@@ -433,39 +427,26 @@ async function uploadStatements(files, force, opts){
       }
       let newAcc = false;
       if (!acc && last4){
-        const owners = Object.values(S.companies).filter(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4, 1)));
-        // (never another client's by the last four digits while this client has an account of the same last four refused
-        // only on its bank's name: asked here, that account first, bankSayAccount; check round 2 of fix round 3)
-        const nearOwn = co.bankAccounts.some(a => { const w = {}; return a.last4 === last4 && !bankAccIs(a, meta, last4, 1, w) && w.otherBank && !w.otherNumber && !w.otherIfsc; });
-        if (owners.length === 1 && !(nearOwn && !owners[0].bankAccounts.some(strong))){
-          await bankOv();
-          // another client's account: said, nothing added here (its card can add it there); already filed there: said, and
-          // the page stays on this client (review 6: it switched client in the middle of an upload)
-          if (typeof bankSayOther === "function" && await bankSayOther(b, file, owners[0], meta, last4, hash, () => fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4, true))) continue; const moved = await fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4);
-          if (moved === null){ b.busy = ""; render(); continue; }
-          if (moved) b.moved = {cid: owners[0].id, name: owners[0].name, file: file.name, last4};
+        const owners = Object.values(S.companies).filter(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4)));
+        if (owners.length === 1){
+          await bankOv(); const moved = await fileStatementFor(owners[0], file, hash, parsed, chk, meta, last4);
+          // (the charge refused: said on the file's card, and the next file is read)
+          if (moved === null){ if (typeof bankSayErr === "function") bankSayErr(b, file, {code: "charge_refused"}); b.busy = ""; render(); continue; }
+          if (moved){ const m = {cid: owners[0].id, name: owners[0].name, file: file.name, last4}; if (!(typeof bankSayMoved === "function" && bankSayMoved(b, file, m))) b.moved = m; }
           continue;
         }
-      }
-      // an account this client does not have, or a statement in someone else's name: asked, never added silently
-      if (typeof bankSayAccount === "function" && (acc || last4)){
-        const ans = acc ? await bankSayHolder(b, co, file, acc, parsed) : await bankSayAccount(b, co, file, meta, last4, parsed);
-        if (ans === null || ans === false && acc){ b.busy = ""; render(); continue; }
-        if (!acc && ans) acc = ans;
       }
       if (!acc){
         const bankLeds = (b.ledgers.list || []).filter(l => BANK_GROUPS.test(l.group || ""));
         const short = String(meta.bank || "").split(" ")[0].toLowerCase();
         const guess = bankLeds.filter(l => last4 && l.name.includes(last4)).concat(bankLeds.filter(l => short && l.name.toLowerCase().includes(short)));
-        // (bankBy: where its bank came from, "head" or "ifsc" sure, "guess" not: bankAccIs compares banks only when sure)
         acc = {id: uid("ba"), bank: meta.bank || "Bank", last4, acct: meta.acct || "", ifsc: meta.ifsc || "", ledger: ""};
-        if (meta.bank && meta.bankBy) acc.bankBy = meta.bankBy;
         co.bankAccounts.push(acc); newAcc = true;
         // a guess only, shown to confirm (src/js/60): not used for posting until a person confirms it
         if (guess.length === 1 || (guess.length && last4 && guess[0].name.includes(last4))) choiceGuess(co, "bank:" + acc.id, guess[0].name, "its name in Tally fits the statement");
         Store.saveCompany(co);
       }
-      const other = Object.values(S.companies).find(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4, 1)));
+      const other = Object.values(S.companies).find(c => c.id !== co.id && (c.bankAccounts || []).some(a => bankAccIs(a, meta, last4)));
       // the lines not yet here, near-repeats held or marked, the statement's own dates and figures (src/js/96 BankOverlap)
       const sid = uid("st"), x = await bankTake(parsed, acc, b, sid, co.name, chk, file, hash), {rows, st} = x;
       // every line is already here, in a statement here: that statement is opened, nothing is charged or added

@@ -11,14 +11,15 @@ same client and seed as tests/run_upload_say2.py (whose page helpers this file u
  2. a savings statement whose heading has a credit card or loan promo, worded a little differently, is added with no
     "It looks like a loan account / credit card statement" line; since the sixth review no statement is called a loan
     account or a credit card statement at all (before: by its own totals or columns);
- 3. two different files with the same name (banks name their downloads Statement.pdf): an open "Add it to <other
-    client>" card, and a password card, stay when the other file is uploaded; two in one upload get a card each;
- 4. one upload of 24 files: the cards that wait for the person come first; same-kind answers with nothing to do fold into
-    one line each; the summary says the other client's statement waits for a press (not "not added"); the Statements
+ 3. two different files with the same name (banks name their downloads Statement.pdf): the card of one filed under
+    another client, and a password card, stay when the other file is uploaded; two in one upload get a card each;
+ 4. one upload of 24 files: the card that waits for the person comes first; same-kind answers with nothing to do fold
+    into one line each; the summary says the other client's statement was filed there (not "not added"); the Statements
     list is near;
  5. a charge refused: the card says why in plain words (no "see the message"), no Try again while the credit is
-    finished, and the summary counts it as read but not added; "Add it to <other client>" refused for credit says so on
-    the card and keeps its button; a holder's name is not remembered when the charge was then refused.
+    finished, and the summary counts it as read but not added; so too for a statement of another client's account, and
+    the next file is still answered.
+(06-Dec-2026: "Add it to <other client>" and the holder's name question were taken out, run_upload_say8.py.)
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say4.py [number ...]"""
 import os, re, sys, shutil
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -118,11 +119,8 @@ def p3_same_name(br):
         w = upload_paths(pg, [same("icici-4321-oct.pdf", "d2")])
         pg.evaluate("() => { B().sayOld = true; render(); }"); pg.wait_for_timeout(200)
         kinds = [c["kind"] for c in pg.evaluate(WATCH)["cards"]]
-        ok(kinds.count("other") == 1 and kinds.count("ok") == 1, "[%s look] the open 'Add it to Made-up Other Traders' card stays after another Statement.pdf (%s; %s)" % (look, kinds, pg.evaluate(ALL)))
-        ok("Add it to Made-up Other Traders" in " ".join(c["text"] for c in pg.evaluate(WATCH)["cards"] if c["kind"] == "other"), "[%s look] its Add button is there" % look)
-        if kinds.count("other"):
-            pg.click("[data-upsay-card=other] [data-upsay-act='0']"); pg.wait_for_timeout(4000)
-            ok(pg.evaluate(STATE)["other"] == ["Statement.pdf"], "[%s look] pressed: filed under Made-up Other Traders (%s)" % (look, pg.evaluate(STATE)["other"]))
+        ok(kinds.count("moved") == 1 and kinds.count("ok") == 1, "[%s look] the card of the Statement.pdf filed under Made-up Other Traders stays after another Statement.pdf (%s; %s)" % (look, kinds, pg.evaluate(ALL)))
+        ok("Open Made-up Other Traders" in " ".join(c["text"] for c in pg.evaluate(WATCH)["cards"] if c["kind"] == "moved") and pg.evaluate(STATE)["other"] == ["Statement.pdf"], "[%s look] its Open button is there; filed there once (%s)" % (look, pg.evaluate(STATE)["other"]))
         ctx.close()
     ctx, pg = setup(br)
     upload_paths(pg, [same("locked-statement.pdf", "d3")]); upload_paths(pg, [same("office-letter.pdf", "d4")])
@@ -133,7 +131,7 @@ def p3_same_name(br):
     ctx, pg = setup(br)
     w = upload_paths(pg, [same("axis-7777-other-client.pdf", "d5"), same("sale-deed.pdf", "d6")])
     kinds = sorted(c["kind"] for c in w["cards"])
-    ok(kinds == ["not", "other"] and w["sum"], "two different Statement.pdf in one upload: a card each and a summary (%s; %r)" % (kinds, w["sum"]))
+    ok(kinds == ["moved", "not"] and w["sum"], "two different Statement.pdf in one upload: a card each and a summary (%s; %r)" % (kinds, w["sum"]))
     ctx.close()
     # the same file again (read again) still replaces its own card
     ctx, pg = setup(br)
@@ -150,10 +148,10 @@ def p4_many(br):
         ctx, pg = setup(br, look=look, w=wd, h=ht)
         w = upload(pg, names, limit=240)
         kinds = [c["kind"] for c in w["cards"]]
-        ok(kinds[:2] and set(kinds[:2]) == {"other", "password"}, "[%s %dx%d] the cards that wait for the person come first (%s)" % (look, wd, ht, kinds[:6]))
+        ok(kinds[:1] == ["password"], "[%s %dx%d] the card that waits for the person comes first (%s)" % (look, wd, ht, kinds[:6]))
         g = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-group]')].map(e => e.innerText.replace(/\\s+/g, ' ').trim())")
         ok(len(g) == 2 and any(x.startswith("10 files") and "empty" in x for x in g) and any(x.startswith("10 files") for x in g), "[%s %dx%d] the 20 files with nothing to do fold into one line a kind (%s)" % (look, wd, ht, g))
-        ok("to add to another client" in w["sum"] and "not added" not in w["sum"], "[%s %dx%d] the summary says the other client's statement waits for a press (%r)" % (look, wd, ht, w["sum"]))
+        ok("1 filed under another client" in w["sum"] and "not added" not in w["sum"], "[%s %dx%d] the summary says the other client's statement was filed there (%r)" % (look, wd, ht, w["sum"]))
         h = pg.evaluate("() => Math.round(document.querySelector('[data-upsay]').getBoundingClientRect().height)")
         ok(h < (1000 if wd < 500 else 700), "[%s %dx%d] the answers take %d px" % (look, wd, ht, h))
         if g:
@@ -172,18 +170,10 @@ def p5_charge(br):
     ok("read but not added" in w["sum"] and "2 not read" not in w["sum"], "the summary counts it as read but not added (%r)" % w["sum"])
     ctx.close()
     ctx, pg = setup(br)
-    upload(pg, ["axis-7777-other-client.pdf"])
     pg.evaluate("() => { window.charge = async () => { window.charge.why = 'low_balance'; return false; }; }")
-    press(pg, "axis-7777-other-client.pdf"); pg.wait_for_timeout(4000)
-    cs = mine(pg.evaluate(WATCH), "axis-7777-other-client.pdf")
-    ok(len(cs) == 1 and cs[0]["kind"] == "other" and "credit" in cs[0]["text"] and "Add it to Made-up Other Traders" in cs[0]["text"] and pg.evaluate(STATE)["other"] == [],
-       "'Add it to' refused for credit: the card says so and keeps its button (%s)" % texts(cs))
-    ctx.close()
-    ctx, pg = setup(br)
-    pg.evaluate("() => { window.charge = async () => false; }")
-    upload(pg, ["icici-4321-other-holder.pdf"], answer=yes)
-    hs = pg.evaluate("() => S.companies.cMain.holders || []")
-    ok(hs == [], "a holder's name is not remembered when the charge was then refused (%s)" % hs)
+    w = upload(pg, ["axis-7777-other-client.pdf", "notes.docx"], limit=90); cs = mine(w, "axis-7777-other-client.pdf")
+    ok(len(cs) == 1 and cs[0]["kind"] == "nocharge" and "read but not added" in cs[0]["text"] and "credit" in cs[0]["text"] and pg.evaluate(STATE)["other"] == [] and len(mine(w, "notes.docx")) == 1,
+       "another client's statement, the charge refused: said on its card, nothing filed, the next file answered (%s)" % texts(cs))
     ctx.close()
 
 with sync_playwright() as p:

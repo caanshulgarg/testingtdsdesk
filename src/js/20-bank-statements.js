@@ -283,65 +283,9 @@ function findHeader(grid){
 }
 const BANK_NAMES = [["HDFC","HDFC Bank"],["ICIC","ICICI Bank"],["SBIN","State Bank of India"],["UTIB","Axis Bank"],["KKBK","Kotak Mahindra Bank"],["PUNB","Punjab National Bank"],
   ["BARB","Bank of Baroda"],["YESB","Yes Bank"],["IDFB","IDFC First Bank"],["INDB","IndusInd Bank"],["CNRB","Canara Bank"],["UBIN","Union Bank of India"],["BKID","Bank of India"],
-  ["CBIN","Central Bank of India"],["IDIB","Indian Bank"],["UCBA","UCO Bank"],["FDRL","Federal Bank"],["RATN","RBL Bank"],["AUBL","AU Small Finance Bank"],["IOBA","Indian Overseas Bank"],["MAHB","Bank of Maharashtra"],["PSIB","Punjab & Sind Bank"],
-  ["SIBL","South Indian Bank"],["IBKL","IDBI Bank"]];
-// lines: the heading (above the column headings; a PDF's text outside the table). tail: a sheet's undated rows under the
-// headings (wrapped narrations, footers): read for the number and the balances, never for the bank's name while the
-// heading names one (fix round 2 of 04-Dec-2026: "NEFT TO HDFC BANK LTD" in a wrapped narration made an ICICI sheet HDFC's)
-// (bankNameIn inside: the source-loading tests take statementMeta alone)
-function statementMeta(lines, tail){
-  // The bank by name (next-fix-upload-say, check round 2 of fix round 3: an address the skips missed still decided the
-  // bank and refused the client's own masked statement as "of another bank"). Every mention of a bank, by its full name
-  // or a common short one (SBI, PNB, Kotak Bank ...), counts, except a mention inside a longer one ("Bank of India" in
-  // "Central Bank of India", "Indian Bank" in "South Indian Bank") and the DICGC line's "Reserve Bank of India". The
-  // heading's bank is sure (.sure, statementMeta bankBy "head") only when it is the one bank mentioned at all and its full
-  // name stands on a title line (the name with only "Ltd", "Statement of Account", "<place> Branch" and the like beside
-  // it); anything else is a guess, matched by its last four digits as before the branch (src/js/22-bank-guards.js
-  // bankAccIs). The name: a title line's bank first; else a mention that is not an address ("Near / Opp. / In front of
-  // <bank>", "<bank> Colony / Layout / Apartments ..." on the same line, never across a line break); else none
-  const SHORT_RE = {SBIN: "SBI", PUNB: "PNB", BARB: "BOB", BKID: "BOI", KKBK: "Kotak(?:\\s*Bank)?", HDFC: "HDFC", ICIC: "ICICI", UTIB: "Axis",
-    CNRB: "Canara", UBIN: "Union\\s*Bank", IBKL: "IDBI", IDFB: "IDFC", INDB: "IndusInd", CBIN: "Central\\s*Bank", UCBA: "UCO", RATN: "RBL",
-    IOBA: "IOB", PSIB: "Punjab\\s*(?:and|&)\\s*Sind", MAHB: "Maharashtra\\s*Bank"};
-  const bankNameIn = (t, shorts) => {
-    const all = [];
-    for (const b of BANK_NAMES) for (const [re, full] of [[b[1].replace(/ /g, "\\s*"), 1]].concat(shorts && SHORT_RE[b[0]] ? [[SHORT_RE[b[0]], 0]] : [])){
-      const g = new RegExp("\\b" + re + "\\b", "gi");
-      let m;
-      while ((m = g.exec(t))) all.push({at: m.index, end: m.index + m[0].length, b, full});
-    }
-    const line = x => t.slice(t.lastIndexOf("\n", x.at) + 1, (t.indexOf("\n", x.end) + 1 || t.length + 1) - 1);
-    const ment = all.filter(x => !all.some(y => y !== x && y.at <= x.at && y.end >= x.end && y.end - y.at > x.end - x.at) &&
-      !/\breserve\s*$/i.test(t.slice(Math.max(0, x.at - 12), x.at)));
-    if (!ment.length) return null;
-    // (check round 1 of fix round 4: a line is a title only above the customer's details, never below a Name / Address /
-    // Customer label or a line that ends with a comma, where it is the customer's address wrapped: "Flat 4, Building 2," / "Bank of Baroda")
-    const above = x => t.slice(0, t.lastIndexOf("\n", x.at) + 1), wrapped = x => /,[ \t]*\n[ \t]*$/.test(above(x));
-    // (check round 1 of fix round 1 of 06-Dec: a landmark word anywhere before the name on its line is an address, never a
-    // title, even inside a "Branch : ..." line: "Branch : FC Road Opp. Bank of Baroda", "Behind <bank> Main Branch")
-    const LAND = /(?:\bnear|\bnr|\bopp|\bopposite|\bb\s*\/\s*h|\bbehind|\bbesides?|\bnext\s*to|\badj|\badjacent|\badjoining|\babove|\bbelow|\bin\s*front|\bfacing|\bclose\s*to)\b/i;
-    const title = x => { const ls = t.lastIndexOf("\n", x.at) + 1, l = line(x); const rest = l.slice(0, x.at - ls) + " " + l.slice(x.end - ls);
-      if (wrapped(x) || LAND.test(l.slice(0, x.at - ls)) || /^[ \t]*(?:customer|name|address|addr)\b/im.test(above(x))) return false; return !rest
-      .replace(/(?:[a-z.&'\-]+\s+){0,4}branch\b(?:\s*[:\-]\s*[a-z .&'\-]{0,30}$)?/gi, " ")
-      .replace(/\b(?:the|ltd|limited|statements?|of|accounts?|a\/c|ac|acct|details|detailed|savings|current|overdraft|od|cc|cash|credit|e-?statement|customer|copy|transactions?|history|passbook|bank)\b/gi, " ")
-      .replace(/[\s.,:;\-–|()]+/g, ""); };
-    // (the place word before the name only on the name's own line, never on a title line: "... given below" / "STATE BANK OF INDIA")
-    const addr = x => wrapped(x) || place(x), place = x => !title(x) && /(?:\bnear|\bnr|\bopp|\bopposite|\bb\s*\/\s*h|\bbehind|\bbesides?|\bnext\s*to|\badj|\badjacent|\badjoining|\babove|\bbelow|\bin\s*front|\bfacing|\bclose\s*to)(?:[ \t]*(?:to|of|by)\b)?[ \t.:,\-]*$/i.test(t.slice(Math.max(t.lastIndexOf("\n", x.at) + 1, x.at - 24), x.at)) ||
-      (!title(x) && /^[ \t]+(?:colony|layout|nagar|chowk|building|bldg|compound|lane|atm|circle|square|complex|marg|road|street|cross|quarters|apartments?|apts?|bhavan|bhawan|towers?|society|chs|staff|officers|employees|flats|enclave|residency|plaza|house)\b/i.test(t.slice(x.end, x.end + 16)));
-    // (a short name names the bank only on a title line: "Axis Mall" in an address is no bank's name)
-    const kept = ment.filter(x => !addr(x)), tl = kept.filter(title), from = tl.length ? tl : kept.filter(x => x.full);
-    const codes = new Set(ment.map(x => x.b[0]));
-    // (every mention dropped only for a line above ending with a comma: the bank as base named it, its first full name in
-    // the list, never sure; fix round 1 of 06-Dec: "Dear Customer," / "STATE BANK OF INDIA" was named "Bank". A place
-    // word or a locality word still names no bank: "Indian Bank Staff Colony")
-    if (!from.length){ const f = BANK_NAMES.find(b => ment.some(x => x.full && x.b === b && !place(x))); return f ? Object.assign(f.slice(), {sure: false, fb: true}) : null; }
-    const b = from.reduce((a, x) => BANK_NAMES.indexOf(x.b) < BANK_NAMES.indexOf(a.b) ? x : a).b;
-    // (sure only on the heading's first line, above every customer line: fix round 1 of 06-Dec, an unlabelled customer
-    // address that names another bank in any form ("Behind <bank> Main Branch", "Opp." / "<bank>", "C/o" / "<bank>") is
-    // never the statement's sure bank; anything below the first line is a guess, base's last-4 match)
-    const first = x => !/\S/.test(t.slice(0, t.lastIndexOf("\n", x.at) + 1));
-    return Object.assign(b.slice(), {sure: codes.size === 1 && tl.some(x => x.full && first(x))});
-  };
-  const head = lines.join("\n"), txt = tail && tail.length ? head + "\n" + tail.join("\n") : head;
+  ["CBIN","Central Bank of India"],["IDIB","Indian Bank"],["UCBA","UCO Bank"],["FDRL","Federal Bank"],["RATN","RBL Bank"],["AUBL","AU Small Finance Bank"],["IOBA","Indian Overseas Bank"],["MAHB","Bank of Maharashtra"],["PSIB","Punjab & Sind Bank"]];
+function statementMeta(lines){
+  const txt = lines.join("\n");
   const meta = {};
   const ac = txt.match(/(?:a\/?c|account)\s*(?:no|number|num)?\.?\s*[:\-]?\s*([0-9Xx*]{6,20})/i);
   if (ac) meta.acct = ac[1].toUpperCase();
@@ -350,33 +294,11 @@ function statementMeta(lines, tail){
   if (icici) meta.acct = icici[1];
   // the IFSC: labelled ("IFSC", "IFS Code"), or one of the bank the statement names: never just any IFSC-shaped word, which
   // may be a party's in a narration (audit of 22-Nov-2026: SBI read as Axis Bank, a new account each statement)
-  // the bank by name: the heading's, else (a guess, meta.bankBy "guess": never enough to refuse an account, bankAccIs) the tail's
-  // (check round 1 of fix round 1 of 06-Dec: a heading named only by the fallback keeps that name, as base named it from
-  // the heading; a narration's other bank in the tail never names the statement nor lends it an IFSC-shaped word)
-  const inHead = bankNameIn(head, 1), byName = inHead || bankNameIn(txt), U = txt.toUpperCase(), HU = head.toUpperCase();
-  const IFSC_RE = /IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/;
-  // (a labelled IFSC under the headings only of the bank the heading names: a narration's "IFSC HDFC0..." is the party's.
-  // Only when the heading's bank is sure. Not sure (fix round 2 of 06-Dec: a landmark, a wrapped address line, a name the
-  // fallback found, or no bank in the heading at all): the IFSC exactly as before the branch, a labelled one anywhere, else
-  // one of the first bank in the list that the whole text names; never a code picked by a narration's or an address's bank)
-  const keyed = b => b && U.match(new RegExp("\\b(" + b[0] + "0[A-Z0-9]{6})\\b")), tIfsc = U.match(IFSC_RE);
-  const ifsc = inHead && inHead.sure ? HU.match(IFSC_RE) || (tIfsc && tIfsc[1].slice(0, 4) === inHead[0] ? tIfsc : null) || keyed(inHead)
-    : tIfsc || keyed(BANK_NAMES.find(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").test(txt)));
+  const byName = BANK_NAMES.find(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").test(txt)), U = txt.toUpperCase();
+  const ifsc = U.match(/IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
   if (ifsc && !(icici && ifsc[1].slice(0, 4) !== "ICIC")) meta.ifsc = ifsc[1];
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";
-  // (an IBKL IFSC is also a co-operative bank's that clears through IDBI: named IDBI Bank only when the heading says IDBI,
-  // else by the heading's own bank title, "<name> Co-operative Bank Ltd", when it has one; check round 2 of fix round 3;
-  // only a line that reads as a bank's own name, never "Account Type : Savings Bank" or "Bank Account": check round 1 of fix round 4)
-  const coop = byIfsc && byIfsc[0] === "IBKL" && !/\bIDBI\b/i.test(head) && lines.map(l => String(l).split(/\s+[-–|]\s+|\s+statement\b/i)[0].trim()).find(l => /\bbank\b/i.test(l) && l.length <= 60 && !bankNameIn(l) &&
-    /co-?op|sahakari|urban|nagrik|gramin|bank\s*(?:ltd|limited)\b/i.test(l) && !/:|\b(?:savings|current|account|branch)\b/i.test(l));
-  if (coop) meta.bank = coop;
-  // (check round 1 of fix round 2 of 06-Dec: an IFSC read while the heading's bank is not sure names the statement as before
-  // the branch, but is sure only when it stands labelled in the heading itself; one from a row under the headings may be a
-  // party's in a narration: a guess, so the own account is matched by its last four as before the branch, never refused
-  // as "of another bank")
-  const hIfsc = HU.match(IFSC_RE), ifscSure = icici || (inHead && inHead.sure) || (hIfsc && hIfsc[1] === meta.ifsc);
-  if (meta.bank) meta.bankBy = icici || (byIfsc && ifscSure) ? "ifsc" : inHead && inHead.sure ? "head" : "guess";
   const D = "(\\d{1,2}[\\s\\/.\\-][A-Za-z0-9]{2,9}[\\s\\/.\\-]\\d{2,4}|\\S+)", per = txt.match(new RegExp("(?:from|period)(?:\\s*date)?\\s*[:\\-]?\\s*" + D + "\\s*(?:to|-)(?:\\s*date)?\\s*[:\\-]?\\s*" + D, "i"));
   if (per){ meta.from = bankDate(per[1]); meta.to = bankDate(per[2]); }
   const ob = txt.match(/(?:opening\s*bal(?:ance)?|bal(?:ance)?\s*(?:brought|b\/)\s*f(?:or)?w?(?:ar)?d?|b\/f\s*bal(?:ance)?)[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/i);
@@ -463,7 +385,7 @@ async function parseSheetStatement(file){
     if (!h) continue;
     const top = grid.slice(0, h.at).map(r => r.map(cellText).filter(Boolean).join(" "));
     const tail = grid.slice(h.at + 1).filter(r => !bankDate(r[h.cols.date])).map(r => r.map(cellText).filter(Boolean).join(" "));
-    const meta = statementMeta(top, tail);
+    const meta = statementMeta(top.concat(tail));
     // each amount is a cell's own value under its own Withdrawal or Deposit heading (r.cell; checkBalances: gaps). Not so:
     // one Amount column with a Dr/Cr or Type column beside it (that column may be the balance's, or name the instrument);
     // a sheet with a second heading row further down (another account's lines pasted under); a row with cells beyond the

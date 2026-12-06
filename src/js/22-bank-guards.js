@@ -143,50 +143,10 @@ function markSalesReceived(r){
 /* ---------- which bank account a statement is ---------- */
 // The same account: the full account numbers agree when both are known (no X or * in them); otherwise the last four
 // digits and the IFSC, when both have one (audit of 22-Nov-2026: an IFSC read from a narration made a new account)
-// why (optional, filled): {otherBank} both banks sure and different, {otherNumber} both full numbers and different,
-// {otherIfsc} both IFSCs and different, {weak} only the last four digits to go on: the question's words (bankSayAccount, src/js/96: "of another bank" only when it is)
-function bankAccIs(a, meta, last4, noAlias, why){
-  // an account a person said a statement of another number is (acc.aliases: "It is <account>", src/js/96-bank-upload-say.js):
-  // only a statement of the same bank, and of the same IFSC when the statement has one (review 2 of 04-Dec-2026: a masked
-  // SBI ··9999 said to be ICICI ··4321 took a real HDFC ··9999 there unasked). Never for another client's account (noAlias)
-  if (!noAlias && (a.aliases || []).some(x => bankAliasIs(x, meta, last4))) return true;
-  // a masked number (its last four digits) only of the same bank: review 6, another bank's account ending in the same four
-  // digits (another client's, or the client's own) overruled the person's own "It is <account>" answer. The banks are
-  // compared only when BOTH are sure (fix round 3): the account's by its IFSC or the name it was made with from a heading
-  // or an IFSC (acc.bankBy, src/js/22-written-rules.js); the statement's by its IFSC or its heading (statementMeta
-  // bankBy). An account saved before (base's list-order name) or named from a sheet's narration is never sure: matched by
-  // its last four as before the branch. The same bank in any common form (SBI, State Bank of India, SBIN) is one bank; a
-  // bank FinCom does not know is never another bank. A statement whose bank is a guess (bankBy "guess": also an IFSC read
-  // from a row under the headings, a party's in a narration) is never of another bank: the last four, and the IFSCs when
-  // both sides have one, as before the branch (check round 1 of fix round 2 of 06-Dec)
-  const bk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");
-  const SHORT = {SBIN: "sbi statebank state", HDFC: "hdfc", ICIC: "icici", UTIB: "axis", KKBK: "kotak kotakmahindra", PUNB: "pnb punjabnational",
-    BARB: "bob baroda", YESB: "yes", IDFB: "idfc idfcfirst", INDB: "indusind", CNRB: "canara", UBIN: "ubi union unionindia", BKID: "boi india",
-    CBIN: "cbi central centralindia", IDIB: "indian", UCBA: "uco", FDRL: "federal", RATN: "rbl ratnakar", AUBL: "au ausmallfinance ausmallfinancebank",
-    IOBA: "iob indianoverseas", MAHB: "bom mahabank maharashtra", PSIB: "psb punjabsind punjabandsind", SIBL: "sib southindian", IBKL: "idbi"};
-  const names = typeof BANK_NAMES === "object" ? BANK_NAMES : [];
-  const byName = v => { const k = bk(v); if (!k) return ""; const c = Object.keys(SHORT).find(c => c.toLowerCase() === k || SHORT[c].split(" ").includes(k) || names.some(z => z[0] === c && bk(z[1]) === k)); return c || ""; };
-  const byIfsc = v => { const c = /^[A-Z]{4}0/i.test(v || "") ? String(v).slice(0, 4).toUpperCase() : ""; return SHORT[c] ? c : ""; };
-  // (an account made before the branch has no bankBy: its IFSC may be a narration's, base read any labelled one, so its
-  // bank is never sure: check round 2 of fix round 3, the next month's masked statement was refused as "of another bank")
-  const sureOf = (bank, ifsc, by) => ifsc ? byIfsc(ifsc) : (by === "head" || by === "ifsc") ? byName(bank) : "";
-  const p = a.bankBy === "head" || a.bankBy === "ifsc" ? sureOf(a.bank, a.ifsc, a.bankBy) : "", q = meta.bankBy === "head" || meta.bankBy === "ifsc" ? sureOf(meta.bank, meta.ifsc, meta.bankBy) : "";
-  const other = !!(p && q && p !== q && bk(a.bank) !== bk(meta.bank));
+function bankAccIs(a, meta, last4){
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
-  // (why.weak: matched, if at all, by the last four digits alone, with no IFSC, full number or sure bank on both sides)
-  if (why && typeof why === "object") Object.assign(why, {otherBank: other, otherNumber: !!(x && y && x !== y), otherIfsc: !!(meta.ifsc && a.ifsc && a.ifsc !== meta.ifsc),
-    weak: !(x && y) && !(meta.ifsc && a.ifsc) && !(p && q)});
   if (x && y) return x === y;
-  return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc) && !other;
-}
-function bankAliasIs(x, meta, last4){
-  const bk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");
-  if (!bk(x.bank) || bk(x.bank) !== bk(meta.bank)) return false;
-  const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", a = full(x.acct), b = full(meta.acct);
-  if (a && b) return a === b;
-  // (a masked alias never for a statement that carries its full number: review 5, that number was another client's)
-  if (b) return false;
-  return !!last4 && x.last4 === last4 && (!meta.ifsc || x.ifsc === meta.ifsc);
+  return !!last4 && a.last4 === last4 && (!meta.ifsc || !a.ifsc || a.ifsc === meta.ifsc);
 }
 
 /* ---------- before a voucher goes to Tally ---------- */

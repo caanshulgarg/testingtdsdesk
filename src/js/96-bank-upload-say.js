@@ -15,9 +15,8 @@
 //   bankSayPre(b, file)               before reading: an empty, too big or unsupported file, said without reading it
 //   bankSayOk / bankSayHeld           added (with "If this is not a bank statement (it looks like a ledger ...), remove
 //                                     it." and Remove this upload, when it may not be one); already here
-//   bankSayAccount(...)               a statement of an account this client does not have: asked, never made silently
-//   bankSayOther(...)                 an account of another client of the firm: said, nothing added (already filed there:
-//                                     said, and the page stays on this client)
+//   bankSayMoved(b, file, m)          filed under the client that owns the account (uploadStatements decides which account
+//                                     and which client exactly as before these answers: this file only says what was done)
 //   bankSayErr(b, file, err)          every failure, in plain words (and a program error to Sentry)
 //   bankSayFileEnd(b, file)           a file is done: its result for the caller (the assistant, the inbox: bankUploadWords),
 //                                     and a card for a file that ended with a toast only (nothing ends in silence)
@@ -37,14 +36,12 @@ const UPSAY_TYPES = "Excel (.xlsx, .xls), CSV, PDF, or a photo (JPG, PNG)";
 const UpSayActs = new Map(), UpSayRun = new Set(), UpSayKeep = new Map();
 let upSayN = 0, UpSayLast = {m: "", at: 0};
 const upSayAcc = (bank, last4) => (bank || "Bank") + (last4 ? " ··" + last4 : "");
-const upSayOf = acc => acc ? upSayAcc(bankNameOf0(acc.ledger) || acc.bank, acc.last4 || String(acc.acct || "").replace(/\D/g, "").slice(-4)) : "";
-// (the longest bank name in it: "Central Bank of India", never the "Bank of India" inside it)
-function bankNameOf0(t){ const s = String(t || ""), b = BANK_NAMES.filter(x => new RegExp("\\b" + x[1].replace(/ /g, "\\s*"), "i").test(s)).sort((x, y) => y[1].length - x[1].length)[0]; return b ? b[1] : ""; }
+const upSayOf = acc => acc ? upSayAcc(acc.bank, acc.last4 || String(acc.acct || "").replace(/\D/g, "").slice(-4)) : "";
 function upSayDate(d){ return d ? fmtDate(String(d).slice(0, 10)) : ""; }
 const upSaySheet = name => /\.(xlsx|xls|xlsm|csv|txt)$/i.test(String(name || ""));
 // a file's own key: the same file read again (Try again, its password, Read it, picked again) keeps it; two different
 // files with the same name never share it (review 3: banks call their downloads Statement.pdf, and a later
-// Statement.pdf took away an open "Add it to <client>" card)
+// Statement.pdf took away an open card that waited for the person)
 const UpSayFid = new WeakMap();
 const upSayFid0 = f => [f.name, f.size, f.lastModified].join("|");
 function upSayFid(file){
@@ -53,8 +50,8 @@ function upSayFid(file){
   if (!k){ k = upSayFid0(file); UpSayFid.set(file, k); }
   return k;
 }
-// a card that waits for the person: another client's account to add, a password, a scanned file to read, columns to choose
-const upSayWaits = c => /^(other|password|scanned)$/.test(c.kind) || (c.kind === "unread" && (c.acts || []).some(a => a.primary));
+// a card that waits for the person: a password, a scanned file to read, columns to choose
+const upSayWaits = c => /^(password|scanned)$/.test(c.kind) || (c.kind === "unread" && (c.acts || []).some(a => a.primary));
 
 /* ---------- the cards ---------- */
 // the client's page open now, when it is this client's (a client opened again gets a new bank state: b is the old one)
@@ -70,7 +67,7 @@ function bankSayCards(b){
   return b.say || [];
 }
 // o.swap: the id of the card this answer replaces (a card's own button: it keeps that card's upload, review 2 of
-// 04-Dec-2026: "Add it to <client>" pressed after a later upload left the old button and was counted in the later upload)
+// 04-Dec-2026: a card's button pressed after a later upload left the old button and was counted in the later upload)
 function upSayAdd(b, file, o){
   if (!b) return false;
   const id = "us" + (++upSayN), name = (file && file.name) || String(file || ""), all = bankSayCards(b), was = o.swap && all.find(c => c.id === o.swap);
@@ -81,7 +78,7 @@ function upSayAdd(b, file, o){
   // one answer per file: a later answer for the same file in this upload replaces the earlier one
   let list = [card].concat(all.filter(c => c !== was && !(c.fid === card.fid && c.batch === card.batch)));
   // never a card that was not seen or that waits for the person: only folded answers of earlier uploads go, oldest first
-  // (review 2: with 24 files the first answers, and an open "Add it to <client>", were dropped)
+  // (review 2: with 24 files the first answers, and an open card that waited, were dropped)
   // (nor a folded card whose upload can still be removed: a maybe-file's Remove this upload, check round 2 of fix round 3)
   for (let i = list.length - 1; list.length > 40 && i >= 0; i--) if (list[i].old && !(list[i].acts || []).some(a => a.label === "Remove this upload")) list.splice(i, 1);
   upSaySet(b, list);
@@ -136,20 +133,15 @@ function bankSayStart(b, files, force, cont, pw){
   const fresh = !cont || !b.upBatch;
   if (fresh){ b.upBatch = "ub" + Date.now().toString(36) + (++upSayN); b.upKinds = {}; b.sayOld = false; b.sayGroup = {}; }
   b.upOwn = cont ? b.upOwnNext || {} : {}; b.upOwnNext = null;
-  // "don't add" holds for the files of the drop it was answered in (review 5: a file dropped afterwards was refused unasked)
-  b.upNo = {};
   if (pw){
     const was = globalThis.openPdfDoc;
     b.upPw = {was}; b.upPwFile = files[0] ? files[0].name : "";
     globalThis.openPdfDoc = bytes => window.pdfjsLib.getDocument({data: bytes, isEvalSupported: false, enableXfa: false, password: pw}).promise;
   }
-  const st = curStmt(), acc = st ? upSayAccOf(b, st) : null;
-  b.upFrom = acc && (acc.last4 || acc.acct) ? {id: st.acctId, words: upSayOf(acc) || upSayAcc(st.bank, acc.last4)} : null;
   b.upNow = {n: files.length, i: 0, file: files[0] ? files[0].name : "", at: Date.now()};
   b.upWho = (CO() || {}).name || "";
-  b.upAlias = null; b.upHolder = null;
-  // the cards of an earlier upload stay, folded into one line, except those waiting for the person (another client's
-  // account, a password, a scanned file to read, a file's columns to choose: review 2, ten answers took the screen); the
+  // the cards of an earlier upload stay, folded into one line, except those waiting for the person (a
+  // password, a scanned file to read, a file's columns to choose: review 2, ten answers took the screen); the
   // same file uploaded again replaces its own, and only its own (review 3: another file of the same name)
   const keys = new Set();
   files.forEach(f => { if (!f || typeof f !== "object") return; let k = UpSayFid.get(f) || upSayFid0(f); if (keys.has(k)) k += "#" + (++upSayN); UpSayFid.set(f, k); keys.add(k); });
@@ -199,7 +191,7 @@ async function bankSayBusy(b, files, force, opts){
     const why = k === now.cur ? f.name + " is being read now."
       : seen.has(k) ? f.name + " waits its turn already."
       : now.fids.has(k) && !done ? f.name + " is read in this upload: its answer comes when it is read."
-      : now.fids.has(k) && mine && /^(ok|moved|held|other|removed)$/.test(mine.kind) ? f.name + " is in this upload already: its answer is on the page." : "";
+      : now.fids.has(k) && mine && /^(ok|moved|held|removed)$/.test(mine.kind) ? f.name + " is in this upload already: its answer is on the page." : "";
     if (why){ skip.push(why); return; }
     seen.add(k); UpSayFid.set(f, k); add.push([f, cards.find(c => c.fid === k)]);
   });
@@ -253,16 +245,14 @@ function bankSayFileEnd(b, file){
   const c = mine() || {};
   // the person opened another client meanwhile: the answer is on this client's page, and said where they are (as before)
   if (!upSayHere(b) && c.title) toast((c.title.indexOf(name) < 0 ? name + ": " : "") + c.title + " (" + (b.upWho || "the client") + "’s Bank page)");
-  // an "It is <account>" or a holder's name answered for a file that was not added is not remembered (review 4)
-  if (c.kind !== "ok"){ if (b.upAlias && b.upAlias.fid === fid) b.upAlias = null; if (b.upHolder && b.upHolder.fid === fid) b.upHolder = null; }
-  return {file: name, status: c.kind === "ok" || c.kind === "moved" ? "added" : c.kind === "held" ? "held" : c.kind === "other" ? "other" : "notadded", owner: c.owner || "", words: [c.title, c.text].filter(Boolean).join(" ")};
+  return {file: name, status: c.kind === "ok" ? "added" : c.kind === "held" ? "held" : c.kind === "moved" ? "moved" : "notadded", owner: c.owner || "", words: [c.title, c.text].filter(Boolean).join(" ")};
 }
 // the words for a file's result, for a caller that is not the Bank page (the assistant, the inbox)
 function bankUploadWords(r){
   if (!r) return "The statement was not added.";
   if (r.status === "added") return "Added to Bank for review.";
   if (r.status === "held") return r.owner ? "It was uploaded before, under " + r.owner + "." : "It was uploaded before: it is on the Bank page.";
-  if (r.status === "other") return "This is " + r.owner + "’s account: open Bank to add it there.";
+  if (r.status === "moved") return "This is " + r.owner + "’s account, so it was filed there.";
   if (r.status === "busy") return "Another statement of this client is being read: add it again in a moment.";
   if (r.status === "queued") return "Another statement of this client is being read: this one is read in its turn, on the Bank page.";
   return r.words || "The statement was not added.";
@@ -399,23 +389,6 @@ function bankLook(diag, pages, sheet){
   } catch (e){ upSayReport(e); return null; }
 }
 const upSayKindWords = k => (UPSAY_KINDS.find(x => x[0] === k) || [])[2] || "";
-// the account holder's name as printed in the statement's heading ("Name : …", "Account holder …"), or ""
-function upSayHolder(diag){
-  const L = (diag && diag.look && diag.look.head ? diag.look.head.split("\n") : []).concat((diag && diag.sample) || []).map(s => String(s).trim());
-  for (let i = 0; i < L.length; i++){
-    const m = L[i].match(/^(?:account\s*holder(?:'s)?\s*name|account\s*holder|customer\s*name|a\/c\s*name|account\s*name|name)\s*[:\-]?\s*(.*)$/i);
-    if (!m) continue;
-    const v = (m[1] || L[i + 1] || "").replace(/\s{2,}.*$/, "").trim();
-    if (/[a-z]{2}/i.test(v) && v.length < 80 && !/\b(branch|bank|address|ifsc|account)\b/i.test(v)) return v;
-  }
-  return "";
-}
-function upSayOtherName(holder, co){
-  if (!holder || !co || !co.name) return false;
-  const a = normName(holder), c = normName(co.name);
-  if (!a || !c || a.includes(c) || c.includes(a)) return false;
-  return nameSim(holder, co.name) < 0.6 && !(co.holders || []).some(h => normName(h) === a);
-}
 
 /* ---------- the answers ---------- */
 // the statement's own account, of the statement's own client (never accountFor: it reads the client open now and makes
@@ -425,16 +398,6 @@ function upSayOpen(b, sid){
   return () => { const c = upSayHere(b); if (!c) return; S.nlBankTab = "lines"; return Promise.resolve(c.cur === sid ? null : openStatement(sid)).then(() => { if (typeof bankTab === "function" && bankTab() === "rules") bankTabGo("review"); render(); }); };
 }
 function bankSayOk(b, file, st, x, newAcc, parsed){
-  const fid = upSayFid(file), al = b.upAlias, co = al && al.fid === fid && S.companies[al.cid], to = co && (co.bankAccounts || []).find(a => a.id === al.acc);
-  // (made: the alias this upload taught, taken back by Remove this upload: fix round 2)
-  let made = null;
-  if (to){ if (!(to.aliases || []).some(y => y.acct === al.x.acct && y.bank === al.x.bank)) made = {cid: co.id, acc: to.id, x: al.x};
-    to.aliases = (to.aliases || []).filter(y => !(y.acct === al.x.acct && y.bank === al.x.bank)).concat(al.x).slice(-10); Store.saveCompany(co); }
-  if (al && al.fid === fid) b.upAlias = null;
-  // a holder's name answered "add it anyway": remembered once the statement is added (review 3, as the alias)
-  const hd = b.upHolder, hco = hd && hd.fid === fid && S.companies[hd.cid];
-  if (hco && !(hco.holders || []).includes(hd.name)){ hco.holders = (hco.holders || []).concat(hd.name).slice(-10); Store.saveCompany(hco); }
-  if (hd && hd.fid === fid) b.upHolder = null;
   const acc = upSayAccOf(b, st), n = (x && x.rows ? x.rows.length - (x.held || 0) : st.n) || 0, L = parsed && parsed.diag && parsed.diag.look;
   const head = upSayOf(acc) || upSayAcc(st.bank, acc.last4);
   // it may not be a bank statement (a Tally ledger's columns, an FD advice's title): added all the same, as before the
@@ -446,19 +409,16 @@ function bankSayOk(b, file, st, x, newAcc, parsed){
     maybe ? "If this is not a bank statement (it looks like " + maybe + "), remove it." : ""].filter(Boolean).join(" ");
   let me = "";
   me = upSayAdd(b, file, {kind: "ok", tone: "ok", title: head + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + " · " + n + (n === 1 ? " line" : " lines") + " read.", text: more,
-    acts: [{label: "Open", primary: true, run: upSayOpen(b, st.id)}].concat(maybe ? [{label: "Remove this upload", run: () => upSayRemove(b, file, st.id, me, made)}] : []), sid: st.id});
+    acts: [{label: "Open", primary: true, run: upSayOpen(b, st.id)}].concat(maybe ? [{label: "Remove this upload", run: () => upSayRemove(b, file, st.id, me)}] : []), sid: st.id});
   return me;
 }
 // Remove this upload: exactly that statement's lines and fingerprints leave (deleteStatement, src/js/23: More › Restore a
 // deleted statement puts it back), nothing asked unless some of its lines were sent to Tally, nothing charged
-async function upSayRemove(b, file, sid, id, made){
+async function upSayRemove(b, file, sid, id){
   const c = upSayHere(b);
   if (!c){ toast("Open " + (b.upWho || "the client") + "’s Bank page to remove it."); return; }
   const gone = !(c.stmts || []).some(s => s.id === sid) || await deleteStatement(sid, "Removed after upload: not a bank statement");
   if (!gone) return;
-  // the "It is <account>" answer this upload taught is forgotten with it (an account it made stays: Restore needs it)
-  const mco = made && S.companies[made.cid], macc = mco && (mco.bankAccounts || []).find(a => a.id === made.acc);
-  if (macc && (macc.aliases || []).length){ macc.aliases = macc.aliases.filter(y => !(y.acct === made.x.acct && y.bank === made.x.bank)); Store.saveCompany(mco); }
   upSayAdd(b, file, {swap: id, kind: "removed", tone: "info", title: file.name + " was removed.", text: "Its lines are no longer in " + (b.upWho || "the client") + "’s bank lines. More › Restore a deleted statement puts it back.", acts: []});
 }
 function bankSayHeld(b, file, sid){
@@ -471,89 +431,12 @@ function bankSayHeld(b, file, sid){
   return upSayAdd(b, file, {kind: "held", tone: "info", title: "Already uploaded" + (st.uploadedAt ? " on " + upSayDate(st.uploadedAt) : "") + " (" + n + (n === 1 ? " line" : " lines") + ").",
     text: upSayOf(upSayAccOf(b, st)) + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + ". Nothing was added again.", acts: [{label: "Open it", primary: true, run: upSayOpen(b, sid)}], sid});
 }
-// (already uploaded under that client: said, nothing charged, and the page stays on this client: review 6, opening that
-// client in the middle of an upload left the other files' answers on a page the person was not on)
-async function bankSayOther(b, file, owner, meta, last4, hash, fileThere){
-  const what = upSayAcc(meta.bank, last4), get = () => BankDB.get("stmts:" + owner.id);
-  let there = await get();
-  if (await bankHeal(owner.id, there, await BankDB.get("keys:" + owner.id)).catch(() => false)) there = await get();
-  const openThere = () => { b.moved = {cid: owner.id, name: owner.name, file: file.name, last4}; bankAct("bankOpenMoved"); };
-  if ((there || []).some(s => s.hash === hash)) return upSayAdd(b, file, {kind: "held", tone: "info", owner: owner.name, title: "Already uploaded under " + owner.name + " (" + what + ").", text: "Nothing was added again.", acts: [{label: "Open " + owner.name, run: openThere}]});
-  // one button: it is added there only at this press (its "Open" comes once it is added: opening the other client first
-  // left the statement nowhere); one press at a time, and one reading of that client's statements at a time
-  let me = "";
-  const card = note => me = upSayAdd(b, file, {swap: me || undefined, kind: "other", tone: "warn", owner: owner.name, title: "This is a statement of " + what + ", an account of " + owner.name + ".",
-    text: note || "Nothing was added to " + (b.upWho || "this client") + ".",
-    acts: [{label: "Add it to " + owner.name, primary: true, run: async () => {
-      const on = uploadStatements.on || (uploadStatements.on = new Set());
-      if (on.has(owner.id)){ toast("A statement of " + owner.name + " is being read now: press Add again in a moment."); return; }
-      on.add(owner.id);
-      let r; try { r = await fileThere(); } finally { on.delete(owner.id); }
-      if (r === true) upSayAdd(b, file, {swap: me, kind: "moved", tone: "ok", title: "Added to " + owner.name + " (" + what + ").", text: "", acts: [{label: "Open " + owner.name, run: openThere}]});
-      else if (r === false) upSayAdd(b, file, {swap: me, kind: "moved", tone: "info", title: "Already uploaded under " + owner.name + " (" + what + ").", text: "Nothing was added again.", acts: [{label: "Open " + owner.name, run: openThere}]});
-      // the charge refused (review 3: the card stayed as it was, with no word)
-      else if (r === null) { const why = upSayNoCharge(); card("It was not added to " + owner.name + ": " + why.w + ". " + why.next + "Nothing was added."); }
-    }}]});
-  return card();
-}
-// A statement of an account this client does not have in FinCom (its number read): asked, never made silently and never
-// put on another account unasked. Returns the account to use, false to add it as a new account, or null: not added (said).
-// "It is <account>" is remembered on that account (acc.aliases, matched by bankAccIs, src/js/22-bank-guards.js: its own
-// number and bank stay); "don't add" holds for the other files of this upload of the same bank and number (b.upNo)
-async function bankSayAccount(b, co, file, meta, last4, parsed){
-  const accs = co.bankAccounts || [], holder = upSayHolder(parsed && parsed.diag);
-  const other = upSayOtherName(holder, co);
-  // the client's first account, in the client's name: nothing to ask
-  if (!accs.length && !other) return false;
-  const what = upSayAcc(meta.bank, last4), was = b.upFrom && b.upFrom.words, full = String(meta.acct || "").replace(/^0+/, ""), key = /^\d{9,}$/.test(full) ? full : [meta.bank || "", last4, meta.ifsc || ""].join("|");
-  const lead = "This is a statement of " + what + (other ? " (" + holder + ")" : "") + ". ";
-  // (the account said once: review 2)
-  const no = (said, first) => upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: (said ? "You said " + what + " is not " + co.name + "’s" + (first ? " (for " + first + ")" : "") + "." : lead + "No account was chosen.") + " Nothing was added; upload it on the right client’s Bank page.", acts: []});
-  if (b.upNo && b.upNo[key]){ no(true, b.upNo[key]); return null; }
-  // an account of the client ending in the same four digits: named, and offered first (fix round 3: "has no such account"
-  // while it had one of the same number); "of another bank" only when both banks are sure and differ (bankAccIs why: check
-  // round 1, the same bank with another account number or IFSC was called another bank)
-  const near = last4 ? accs.find(x => x.last4 === last4) : null, picks = near ? [near].concat(accs.filter(x => x !== near)) : accs, why = {};
-  if (near) bankAccIs(near, meta, last4, 1, why);
-  const nearIs = why.otherBank ? ", of another bank." : why.otherNumber ? " (another account number)." : why.otherIfsc ? " (another branch)." : " (another account).";
-  const body = '<p class="up-q">' + esc(lead + (near ? co.name + " has " + upSayOf(near) + nearIs : accs.length ? co.name + " has no such account in FinCom." : "It is the first bank account of " + co.name + " in FinCom.")) + "</p>" +
-    (was && was !== what ? "<p>" + esc("You were on " + was + "; this file is " + what + ".") + "</p>" : "") +
-    (other ? "<p>" + esc("It is in the name of " + holder + ", not " + co.name + ". If you add it, FinCom will not ask again about statements in this name for " + co.name + ".") + "</p>" : "") +
-    '<div class="up-picks" role="group" aria-label="Whose account is it?">' + picks.map(a => '<button type="button" class="btn small" data-up-pick="' + esc(a.id) + '">' + esc("It is " + upSayOf(a)) + "</button>").join("") +
-    '<button type="button" class="btn small" data-up-pick="no">' + esc("Not " + co.name + "’s — don’t add") + "</button></div>";
-  let pick = "new", onKey = null;
-  const a = await askConfirm({title: "Add " + what + " to " + co.name + "?", ok: "Add this account", body,
-    onReady: box => {
-      const go = bt => { pick = bt.dataset.upPick; const y = box.querySelector('[data-cbx="yes"]'); if (y) y.click(); };
-      box.querySelectorAll("[data-up-pick]").forEach(bt => bt.addEventListener("click", () => go(bt)));
-      // Enter on a focused choice is that choice (the box's own Enter, heard on the document, is "Add this account": the
-      // window hears the key first)
-      onKey = ev => { const t = ev.target; if (ev.key === "Enter" && t && t.dataset && t.dataset.upPick !== undefined && box.contains(t)){ ev.preventDefault(); ev.stopPropagation(); go(t); } };
-      window.addEventListener("keydown", onKey, true);
-    }});
-  if (onKey) window.removeEventListener("keydown", onKey, true);
-  if (!a || pick === "no"){
-    if (pick === "no" && b.upNo) b.upNo[key] = file.name;
-    no(pick === "no");
-    return null;
-  }
-  if (other) b.upHolder = {fid: upSayFid(file), cid: co.id, name: holder};
-  if (pick === "new") return false;
-  const acc = accs.find(x => x.id === pick);
-  if (!acc) return false;
-  // remembered once the statement is added (bankSayOk: review 2, a charge refused still left it remembered)
-  if (meta.acct || last4) b.upAlias = {fid: upSayFid(file), cid: co.id, acc: acc.id, x: {bank: meta.bank || "", acct: meta.acct || "", last4, ifsc: meta.ifsc || ""}};
-  return acc;
-}
-// a known account's statement in the name of someone else than the client: asked once (a yes is kept with the client)
-async function bankSayHolder(b, co, file, acc, parsed){
-  const holder = upSayHolder(parsed && parsed.diag);
-  if (!upSayOtherName(holder, co)) return true;
-  const a = await askConfirm({title: "Add a statement in the name of " + holder + "?", ok: "Yes, add it to " + co.name,
-    body: "<p>" + esc(file.name + " is a statement of " + upSayOf(acc) + " in the name of " + holder + ", not " + co.name + ".") + "</p><p>" + esc("Add it to " + co.name + " anyway? FinCom will not ask again for this name.") + "</p>"});
-  if (!a){ upSayAdd(b, file, {kind: "notadded", tone: "info", title: file.name + " was not added.", text: "It is in the name of " + holder + ", and you chose not to add it to " + co.name + ". Nothing was added.", acts: []}); return false; }
-  b.upHolder = {fid: upSayFid(file), cid: co.id, name: holder};
-  return true;
+// The statement's account is another client's (one client only), so uploadStatements filed it under that client, as it
+// did before these answers (fileStatementFor, src/js/96-bank-overlap.js): said on the file's card, with the way there
+// m: {cid, name, file, last4}
+function bankSayMoved(b, file, m){
+  return upSayAdd(b, file, {kind: "moved", tone: "info", owner: m.name, title: file.name + " is a statement of " + m.name + " (account ··" + m.last4 + "), so it was filed there.",
+    text: "Nothing was added to " + (b.upWho || "this client") + ".", acts: [{label: "Open " + m.name, run: () => { const c = upSayHere(b); if (!c) return; c.moved = m; bankAct("bankOpenMoved"); }}]});
 }
 // why the last charge was refused (charge.why, src/js/27-firm-account.js), in plain words; again: a Try again can help
 function upSayNoCharge(){
@@ -651,8 +534,8 @@ function bankSaySummary(b){
   if (kinds.length < 2 || (b.upNow && b.upNow.i < b.upNow.n)) return "";
   const n = k => kinds.filter(c => k.includes(c)).length, parts = [];
   const add = (k, w) => { const v = n(k); if (v) parts.push(v + " " + w); };
-  add(["ok", "moved"], "added"); add(["removed"], "removed"); add(["held"], "already uploaded"); add(["not"], "not a bank statement"); add(["scanned"], "scanned, not read yet");
-  add(["other"], "to add to another client"); add(["password"], "locked with a password"); add(["nocharge"], "read but not added"); add(["notadded"], "not added");
+  add(["ok"], "added"); add(["moved"], "filed under another client"); add(["removed"], "removed"); add(["held"], "already uploaded"); add(["not"], "not a bank statement"); add(["scanned"], "scanned, not read yet");
+  add(["password"], "locked with a password"); add(["nocharge"], "read but not added"); add(["notadded"], "not added");
   add(["type", "heic", "empty", "big", "broken", "reader", "unread"], "not read");
   return parts.join(", ");
 }
@@ -679,6 +562,6 @@ function bankSayGroupLine(c, n){
   if (/not added|their turn/.test(w)) t = t.replace(/\s*Nothing was added( yet)?\.\s*$/, "");
   return (n + " files " + w + ". " + t).trim();
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankNameOf0, bankSayGroup, bankSayGroupLine, bankSayBusy, bankSayNext, bankSayStart, bankSayPre, bankSayEnd, bankSayProgress, bankLook, bankSayOk, bankSayHeld, bankSayOther, bankSayAccount, bankSayHolder,
-  bankSayErr, bankSayAct, bankSayDismiss, bankSaySummary, bankSayCards, bankSayFileEnd, bankUploadWords, upSayHolder});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankSayGroup, bankSayGroupLine, bankSayBusy, bankSayNext, bankSayStart, bankSayPre, bankSayEnd, bankSayProgress, bankLook, bankSayOk, bankSayHeld, bankSayMoved,
+  bankSayErr, bankSayAct, bankSayDismiss, bankSaySummary, bankSayCards, bankSayFileEnd, bankUploadWords});
 /* @react-lazy: end */

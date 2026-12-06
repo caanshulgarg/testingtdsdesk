@@ -270,12 +270,10 @@ async function bankFileAway(cid, st, rows, nk, file){
   }
 }
 
-// Keep a statement under the client that owns the bank account (it is matched when that client is opened). stay: from
-// an upload's card (src/js/96-bank-upload-say.js): already there is said on the card, the page stays on this client
-async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4, stay){
+// Keep a statement under the client that owns the bank account (it is matched when that client is opened)
+async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
   const cid = owner.id;
-  // (the owner was found by the exact number: never by a remembered alias, review 4)
-  const acc = (owner.bankAccounts || []).find(a => bankAccIs(a, meta, last4, 1));
+  const acc = (owner.bankAccounts || []).find(a => bankAccIs(a, meta, last4));
   const get = () => Promise.all([BankDB.get("stmts:" + cid), BankDB.get("keys:" + cid)]);
   let [stmts0, keys0] = await get();
   if (await bankHeal(cid, stmts0, keys0)) [stmts0, keys0] = await get();
@@ -283,15 +281,11 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4, sta
   // already there (26-Oct-2026: it was read and charged, then refused, and this client's empty page stayed): opened there
   const held = stmts.find(x => x.hash === hash), sid = uid("st");
   const x = await bankTake(parsed, acc, {cid, keys, stmts}, sid, owner.name, chk, file, hash), {rows, st} = x;
-  if (held || (!rows.length && x.top)){ if (!stay) await bankOpenHeld(cid, held ? held.id : x.top, owner.name); return false; }
+  if (held || (!rows.length && x.top)){ await bankOpenHeld(cid, held ? held.id : x.top, owner.name); return false; }
   const paid = x.rows.length - x.held;
-  // filed there meanwhile (a second press of "Add it to", review of 04-Dec-2026): opened there, not charged or filed again
-  const again = ((await BankDB.get("stmts:" + cid)) || []).find(s => s.hash === hash);
-  if (again){ if (!stay) await bankOpenHeld(cid, again.id, owner.name); return false; }
   if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))) return null;
   await bankFileAway(cid, st, rows, x.nk, file);
-  // (from an upload's card the card says it: said once, fix round 3)
-  if (!stay) toast(file.name + " is for " + owner.name + " (account \u00b7\u00b7" + last4 + "), so it was filed there.");
+  toast(file.name + " is for " + owner.name + " (account \u00b7\u00b7" + last4 + "), so it was filed there.");
   return true;
 }
 /* ---------- Claude, the last reader of a statement (next-bank-none-left) ---------- */

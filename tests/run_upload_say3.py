@@ -2,14 +2,10 @@
 files only (tests/upload_say_files.py make(), make_more(), make_review2(): never a real document). The same client and
 seed as tests/run_upload_say2.py (whose page helpers this file uses): Sample Works Pvt Ltd has ICICI Bank ..4321; another
 client of the firm, Made-up Other Traders, owns Axis Bank ..7777.
- 1. "It is <account>" is remembered only for the same bank (and the same IFSC or full number): a different bank's account
-    with the same last four digits is asked again; another client's own statement is never called this client's because
-    of it; nothing is remembered when the statement was then not added (the charge refused); the remembered numbers are
-    shown under the account in Bank settings, and can be forgotten;
- 2. "Add it to <other client>" pressed after a later upload: the card is swapped (no stale Add button), and the later
-    upload's summary is left alone;
- 3. 24 files at once: a card each, the summary counts 24; an open "Add it to <other client>" card is never dropped by
-    20 later files;
+ 1, 2. (taken out, 06-Dec-2026: "It is <account>" remembered, "Add it to <other client>"; which account or client a
+    statement belongs to is never asked or remembered, run_upload_say8.py)
+ 3. 24 files at once: a card each, the summary counts 24; the card of a statement filed under another client is never
+    dropped by 20 later files;
  4. several files, the charge for the first refused: every file still gets its answer, the first "read but not added";
  5. real statements are not called loan / credit card statements, nor asked as an FD advice, a salary sheet or an
     invoice for a word of their heading; a newest-first statement is not said to have no running balance; ledgers, a
@@ -19,7 +15,7 @@ client of the firm, Made-up Other Traders, owns Axis Bank ..7777.
  6. ten uploads not added fold: the cards do not take the screen;
  7. a scanned "not a statement" card says a paid reader's cost before the press, and what would help when none is here;
  8. after Read it, the card says which reader read it;
- 9. "don't add" says the account once; the account question says a name in it will be remembered;
+ 9. (taken out, 06-Dec-2026: the account question's words)
 10. the PDF password box is not one a browser offers to save.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say3.py [number ...]"""
 import os, re, sys, shutil, tempfile
@@ -31,59 +27,12 @@ exec(compile(_src, os.path.join(HERE, "run_upload_say2.py"), "exec"))
 F.update(upload_say_files.make_review2(D))
 PARTS.clear()
 
-ACC = "() => S.companies.cMain.bankAccounts.map(a => ({id: a.id, bank: a.bank, acct: a.acct, aliases: (a.aliases || []).map(x => x.bank + ':' + x.acct)}))"
-def pick(v): return lambda pg, t: pg.click("#confirmBox [data-up-pick=%s]" % v)
 def copies(name, n, stem):
     out = []
     for i in range(n):
         q = os.path.join(D, "%s-%02d%s" % (stem, i + 1, os.path.splitext(name)[1])); shutil.copy(F[name], q); F[os.path.basename(q)] = q; out.append(os.path.basename(q))
     return out
 def texts(cs): return [c["kind"] + " | " + c["text"][:200] for c in cs]
-
-@part
-def p1_aliases(br):
-    print("1. 'It is <account>' is remembered for the same bank only, and never decides another client")
-    ctx, pg = setup(br)
-    upload(pg, ["sbi-masked-9999.pdf"], answer=pick("a1"))
-    w = upload(pg, ["sbi-masked-9999-nov.pdf"], answer=pick("no")); a = pg.evaluate(STATE)
-    ok(not w["asked"] and a["stmts"][-1] == "a1:sbi-masked-9999-nov.pdf", "the same SBI ··9999 next month goes to ICICI ··4321 unasked, as answered (%s; %s)" % (w["asked"][:1], a["stmts"]))
-    w = upload(pg, ["hdfc-9999-real.pdf"], answer=pick("no")); a = pg.evaluate(STATE)
-    ok(len(w["asked"]) == 1 and not any(s.endswith("hdfc-9999-real.pdf") for s in a["stmts"]), "a real HDFC Bank ··9999 (another bank, same last four) is asked, not added to ICICI ··4321 (%s; %s)" % (w["asked"][:1], a["stmts"]))
-    # the remembered numbers under the account, in Bank settings: seen, and forgotten
-    pg.evaluate("() => { bankAct('bankSettings'); render(); }"); pg.wait_for_timeout(600)
-    al = pg.evaluate("() => [...document.querySelectorAll('[data-bank-alias]')].map(e => e.innerText.replace(/\\s+/g, ' '))")
-    ok(len(al) == 1 and "State Bank of India ··9999" in al[0] and "Forget" in al[0], "Bank settings shows what statements also go to ICICI ··4321, with Forget (%s)" % al)
-    if al:
-        pg.click("[data-bank-alias] button"); pg.wait_for_timeout(400)
-        ok(pg.evaluate(ACC)[0]["aliases"] == [] and not pg.evaluate("document.querySelectorAll('[data-bank-alias]').length"), "Forget takes it away (%s)" % pg.evaluate(ACC)[0]["aliases"])
-    ctx.close()
-    # another client's own statement is never called this client's because of an answer here
-    ctx, pg = setup(br)
-    upload(pg, ["hdfc-1234-oct.pdf"], answer=pick("a1"))
-    pg.evaluate("() => openCompany('cOther').then(() => { S.tab = 'bank'; render(); })"); pg.wait_for_timeout(2500)
-    w = upload(pg, ["hdfc-1234-dec-other.pdf"], answer=yes); cs = mine(w, "hdfc-1234-dec-other.pdf")
-    ok(cs and cs[0]["kind"] != "other" and "Sample Works" not in cs[0]["text"], "on the other client, its own HDFC ··1234 is not called Sample Works' account (%s)" % texts(cs))
-    w = upload(pg, ["hdfc-9999-other.pdf"], answer=yes); cs = mine(w, "hdfc-9999-other.pdf")
-    ok(cs and cs[0]["kind"] != "other" and "Sample Works" not in cs[0]["text"], "nor its own HDFC ··9999 (%s)" % texts(cs))
-    ctx.close()
-    # the charge refused: nothing remembered
-    ctx, pg = setup(br)
-    pg.evaluate("() => { window.charge = async () => false; }")
-    upload(pg, ["hdfc-1234-oct.pdf"], answer=pick("a1"))
-    ok(pg.evaluate(ACC)[0]["aliases"] == [], "'It is ICICI ··4321', then the charge refused: nothing remembered (%s)" % pg.evaluate(ACC)[0]["aliases"])
-    ctx.close()
-
-@part
-def p2_other_swap(br):
-    print("2. 'Add it to <other client>' after a later upload")
-    ctx, pg = setup(br)
-    upload(pg, ["axis-7777-other-client.pdf"]); upload(pg, ["icici-4321-oct.pdf"])
-    press(pg, "axis-7777-other-client.pdf"); pg.wait_for_timeout(4000); w = pg.evaluate(WATCH)
-    stale = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-card=other] [data-upsay-act]')].map(b => b.innerText)")
-    cs = mine(w, "axis-7777-other-client.pdf")
-    ok(pg.evaluate(STATE)["other"] == ["axis-7777-other-client.pdf"] and not stale and len(cs) == 1 and cs[0]["kind"] == "moved", "filed there once, the card swapped: no Add left (%s; %s)" % (stale, texts(cs)))
-    ok("2 added" not in w["sum"], "the later upload's summary is left alone (%r)" % w["sum"])
-    ctx.close()
 
 @part
 def p3_many(br):
@@ -101,7 +50,7 @@ def p3_many(br):
     names = copies("empty.pdf", 20, "later-empty"); upload(pg, names, limit=180)
     pg.evaluate("() => { B().sayOld = true; render(); }"); pg.wait_for_timeout(200)
     cs = mine(pg.evaluate(WATCH), "axis-7777-other-client.pdf")
-    ok(len(cs) == 1 and cs[0]["kind"] == "other", "the open 'Add it to Made-up Other Traders' card is kept after 20 more files (%s)" % texts(cs))
+    ok(len(cs) == 1 and cs[0]["kind"] == "moved", "the card of the statement filed under Made-up Other Traders is kept after 20 more files (%s)" % texts(cs))
     ctx.close()
 
 @part
@@ -206,8 +155,8 @@ def p6_fold(br):
     ctx.close()
     # a card waiting for the person stays open
     ctx, pg = setup(br)
-    upload(pg, ["axis-7777-other-client.pdf"]); upload(pg, ["office-letter.pdf"])
-    ok([c["kind"] for c in pg.evaluate(WATCH)["cards"]].count("other") == 1, "an open 'Add it to' card is not folded (%s)" % [c["kind"] for c in pg.evaluate(WATCH)["cards"]])
+    upload(pg, ["locked-statement.pdf"]); upload(pg, ["office-letter.pdf"])
+    ok([c["kind"] for c in pg.evaluate(WATCH)["cards"]].count("password") == 1, "an open password card is not folded (%s)" % [c["kind"] for c in pg.evaluate(WATCH)["cards"]])
     ctx.close()
 
 @part
@@ -231,16 +180,6 @@ def p8_reader_said(br):
     upload(pg, ["scan-blurred-table.pdf"], limit=180)
     press(pg, "scan-blurred-table.pdf"); idle(pg); cs = mine(pg.evaluate(WATCH), "scan-blurred-table.pdf")
     ok(cs and cs[0]["kind"] == "ok" and "Claude read it" in cs[0]["text"], "the card says Claude read it (%s)" % texts(cs))
-    ctx.close()
-
-@part
-def p9_words(br):
-    print("9. the account's answers in plain words, said once")
-    ctx, pg = setup(br)
-    w = upload(pg, ["hdfc-1234-oct.pdf"], answer=pick("no")); cs = mine(w, "hdfc-1234-oct.pdf")
-    ok(cs and cs[0]["text"].count("HDFC Bank ··1234") == 1 and "(Sample Works Pvt Ltd)" not in cs[0]["text"], "'don't add': the account said once, no client in brackets (%s)" % texts(cs))
-    w = upload(pg, ["sbi-5555-other-holder.pdf"])
-    ok(w["asked"] and "Made-up Person Nine" in w["asked"][0] and "will not ask again" in w["asked"][0], "a statement in another name: the question says the name will be remembered (%s)" % w["asked"][:1])
     ctx.close()
 
 @part

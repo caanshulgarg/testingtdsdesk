@@ -11,11 +11,11 @@ account (ICICI Bank ..4321) and its September statement; another client of the f
  5. a Tally ledger with a running balance, a party ledger (Vch Type) and a fixed deposit advice are added as before the
     branch, nothing asked; the card says "If this is not a bank statement (it looks like ...), remove it." with Remove this
     upload (sixth review; before: asked once before adding);
- 6. the account question by keyboard (Enter on "Not ...'s" adds nothing; on "It is ICICI ..4321" adds it there); "It is
-    ICICI ..4321" is remembered for that account; two files of one new account, "don't add" asked once;
- 7. "Add it to <other client>": pressed twice (a slow charge) files and charges once; no "Open <client>" before it is
-    added; the card stays when the person leaves Bank and comes back, and when the client is switched while asked;
- 8. an upload that ends with a toast only (a question cancelled elsewhere) still gets its card;
+ 6. (taken out, 06-Dec-2026: the account question; which account or client a statement belongs to is never asked,
+    run_upload_say8.py)
+ 7. a statement of another client's account is filed under that client as before the answers, nothing asked, charged
+    once; its card says so and stays when the person leaves Bank and comes back; its one button opens that client;
+ 8. an upload that ends with a toast only still gets its card;
  9. two files no reader follows: one card each, at once and one after the other; the card is plain (one sentence,
     "Nothing was added", no greyed-out readers, one Dismiss) and announced;
 10. a scanned statement whose table the free reader cannot read: nothing sent to Google OCR or Claude before Read it;
@@ -202,64 +202,30 @@ def p5_ask(br):
         ctx.close()
 
 @part
-def p6_accounts(br):
-    print("6. the account question: keyboard, remembered, asked once for two files")
-    for which in ["no", "a1"]:
-        ctx, pg = setup(br); b0 = pg.evaluate(STATE)
-        pg.evaluate("() => { if (!document.getElementById('bankIn')) ensureFileInputs(); }"); pg.set_input_files("#bankIn", [F["hdfc-1234-oct.pdf"]])
-        pg.wait_for_selector("#confirmBox[style*=flex] [data-up-pick=%s]" % which, timeout=60000)
-        pg.focus("#confirmBox [data-up-pick=%s]" % which); pg.keyboard.press("Enter"); idle(pg); a = pg.evaluate(STATE)
-        if which == "no": ok(a == b0, "Enter on the focused 'Not Sample Works Pvt Ltd’s - don’t add' adds nothing (%s)" % a)
-        else: ok(a["accts"] == b0["accts"] and len(a["stmts"]) == 2 and a["stmts"][-1].startswith("a1:"), "Enter on the focused 'It is ICICI Bank ··4321' adds it there, no new account (%s)" % a)
-        ctx.close()
-    ctx, pg = setup(br)
-    upload(pg, ["hdfc-1234-oct.pdf"], answer=lambda pg, t: pg.click("#confirmBox [data-up-pick=a1]"))
-    w = upload(pg, ["hdfc-1234-nov.pdf"], answer=lambda pg, t: pg.click("#confirmBox [data-cbx=no]")); a = pg.evaluate(STATE)
-    acc = pg.evaluate("() => S.companies.cMain.bankAccounts[0]")
-    ok(not w["asked"] and a["stmts"][-1] == "a1:hdfc-1234-nov.pdf", "'It is ICICI Bank ··4321' is remembered: the next month of HDFC ··1234 goes there unasked (%s; %s)" % (w["asked"][:1], a["stmts"]))
-    ok(acc["acct"] == "000401004321" and acc["bank"] == "ICICI Bank", "the account keeps its own number and bank (%s %s)" % (acc["acct"], acc["bank"]))
-    ctx.close()
-    ctx, pg = setup(br); b0 = pg.evaluate(STATE)
-    w = upload(pg, ["hdfc-1234-oct.pdf", "hdfc-1234-nov.pdf"], answer=lambda pg, t: pg.click("#confirmBox [data-up-pick=no]"))
-    ok(len(w["asked"]) == 1 and pg.evaluate(STATE) == b0 and all(len(mine(w, n)) == 1 and mine(w, n)[0]["kind"] == "notadded" for n in ["hdfc-1234-oct.pdf", "hdfc-1234-nov.pdf"]),
-       "two files of one new account, 'don't add': asked once, a card for each, nothing added (asked %d; %s)" % (len(w["asked"]), [c["file"] + ":" + c["kind"] for c in w["cards"]]))
-    ctx.close()
-
-@part
 def p7_other_client(br):
-    print("7. another client's account")
-    ctx, pg = setup(br)
-    w = upload(pg, ["axis-7777-other-client.pdf"]); cs = mine(w, "axis-7777-other-client.pdf")
-    acts = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-card=other] [data-upsay-act]')].map(b => b.innerText)")
+    print("7. another client's account: filed under that client as before the answers, said on a card that stays")
+    ctx, pg = setup(br); b0 = pg.evaluate(STATE)
+    w = upload(pg, ["axis-7777-other-client.pdf"]); cs = mine(w, "axis-7777-other-client.pdf"); a = pg.evaluate(STATE)
+    acts = pg.evaluate("() => [...document.querySelectorAll('[data-upsay-card=moved] [data-upsay-act]')].map(b => b.innerText)")
     shot(pg, "7-another-client")
-    ok(acts == ["Add it to Made-up Other Traders"], "before it is added, the card's one button adds it there (no 'Open <client>' that drops it): %s" % acts)
+    ok(not w["asked"] and a["other"] == ["axis-7777-other-client.pdf"] and a["stmts"] == b0["stmts"] and a["accts"] == b0["accts"] and pg.evaluate("window.__paid.length") == 1,
+       "nothing asked: filed under Made-up Other Traders, charged once, nothing added here (%s; %s; %s)" % (w["asked"], a, pg.evaluate("window.__paid")))
+    ok(len(cs) == 1 and cs[0]["kind"] == "moved" and "so it was filed there" in cs[0]["text"] and acts == ["Open Made-up Other Traders"], "one card says so, its one button opens that client (%s; %s)" % ([c["text"][:160] for c in cs], acts))
     pg.evaluate("() => { goClient('sales'); }"); pg.wait_for_timeout(800); pg.evaluate("() => { goClient('bank'); }"); pg.wait_for_timeout(1500)
-    ok(pg.evaluate(WATCH)["cards"][:1] and pg.evaluate(WATCH)["cards"][0]["kind"] == "other", "the card is still there after Sales and back (%s)" % [c["kind"] for c in pg.evaluate(WATCH)["cards"]])
-    pg.evaluate("() => { window.__paid = []; window.charge = async (...a) => { window.__paid.push('charge:' + a[0]); await new Promise(r => setTimeout(r, 1500)); return true; }; }")
-    press(pg, "axis-7777-other-client.pdf"); pg.wait_for_timeout(150)
-    try: press(pg, "axis-7777-other-client.pdf")
-    except Exception: pass
-    pg.wait_for_timeout(5000); a = pg.evaluate(STATE)
-    ok(a["other"] == ["axis-7777-other-client.pdf"] and pg.evaluate("window.__paid.length") == 1, "pressed twice while the charge is slow: filed once, charged once (%s; %s)" % (a["other"], pg.evaluate("window.__paid")))
-    ctx.close()
-    # the client switched while the account question is open: the answer's card is on the uploading client's page
-    ctx, pg = setup(br)
-    pg.evaluate("() => { if (!document.getElementById('bankIn')) ensureFileInputs(); }"); pg.set_input_files("#bankIn", [F["hdfc-1234-oct.pdf"]])
-    pg.wait_for_selector("#confirmBox[style*=flex] h2", timeout=60000)
-    pg.evaluate("() => openCompany('cOther').then(() => { S.tab = 'bank'; render(); })"); pg.wait_for_timeout(1500)
-    pg.click("#confirmBox [data-cbx=yes]"); pg.wait_for_timeout(4000)
-    pg.evaluate("() => openCompany('cMain').then(() => { S.tab = 'bank'; render(); })"); pg.wait_for_timeout(2500)
-    cs = mine(pg.evaluate(WATCH), "hdfc-1234-oct.pdf")
-    ok(len(cs) == 1 and cs[0]["kind"] == "ok", "client switched while asked: back on the uploading client, its answer is there (%s)" % [c["kind"] + " | " + c["text"][:120] for c in cs])
+    ok(pg.evaluate(WATCH)["cards"][:1] and pg.evaluate(WATCH)["cards"][0]["kind"] == "moved", "the card is still there after Sales and back (%s)" % [c["kind"] for c in pg.evaluate(WATCH)["cards"]])
+    # the same file once more: that client's copy is opened, as before the answers; nothing charged or filed again
+    w = upload(pg, ["axis-7777-other-client.pdf"]); pg.wait_for_timeout(1500); a = pg.evaluate(STATE)
+    ok(a["other"] == ["axis-7777-other-client.pdf"] and pg.evaluate("window.__paid.length") == 1 and pg.evaluate("S.coId") == "cOther", "uploaded again: not filed or charged twice; that client's statement is opened (%s; %s; %s)" % (a["other"], pg.evaluate("window.__paid"), pg.evaluate("S.coId")))
     ctx.close()
 
 @part
 def p8_safety(br):
     print("8. an upload that ends with a toast only still gets its card")
     ctx, pg = setup(br)
-    pg.evaluate("() => { window.bankSayAccount = async (b, co, file) => { toast(file.name + ' was not added: no account was chosen.'); return null; }; }")
-    w = upload(pg, ["hdfc-1234-oct.pdf"]); cs = mine(w, "hdfc-1234-oct.pdf")
-    ok(len(cs) == 1 and "No account was chosen" in cs[0]["text"] and "Nothing was added" in cs[0]["text"] and cs[0]["text"].count("hdfc-1234-oct.pdf") == 1, "a card with what the toast said, the file named once (%s)" % [c["kind"] + " | " + c["text"][:160] for c in cs])
+    # (a path that only toasts: the file is here already and its own card is not made)
+    upload(pg, ["icici-4321-oct.pdf"]); pg.evaluate("() => { window.bankSayHeld = () => false; }")
+    w = upload(pg, ["icici-4321-oct.pdf"]); cs = mine(w, "icici-4321-oct.pdf")
+    ok(len(cs) == 1 and cs[0]["kind"] == "notadded" and "already in FinCom" in cs[0]["text"] and "Nothing was added" in cs[0]["text"] and cs[0]["text"].count("icici-4321-oct.pdf") == 1, "a card with what the toast said, the file named once (%s)" % [c["kind"] + " | " + c["text"][:160] for c in cs])
     ctx.close()
 
 @part
@@ -326,8 +292,8 @@ def p12_results(br):
     pg.evaluate("() => { const i = document.createElement('input'); i.type = 'file'; i.id = 'pf'; i.multiple = true; document.body.appendChild(i); }")
     pg.set_input_files("#pf", [F["axis-7777-other-client.pdf"], F["icici-4321-oct.pdf"], F["registry-copy.pdf"]])
     r = pg.evaluate("async () => { const fs = [...document.getElementById('pf').files]; const res = await uploadStatements(fs); return {res: (res || []).map(x => x.file + ':' + x.status + (x.owner ? ':' + x.owner : '')), words: typeof bankUploadWords === 'function' ? fs.map((f, i) => bankUploadWords(res[i])) : []}; }")
-    ok(r["res"] == ["axis-7777-other-client.pdf:other:Made-up Other Traders", "icici-4321-oct.pdf:added", "registry-copy.pdf:notadded"], "the result per file: %s" % r["res"])
-    ok(r["words"] and "Made-up Other Traders" in r["words"][0] and "open Bank to add it there" in r["words"][0] and "uploaded before" not in r["words"][0], "said for another client's account: %r" % (r["words"][:1],))
+    ok(r["res"] == ["axis-7777-other-client.pdf:moved:Made-up Other Traders", "icici-4321-oct.pdf:added", "registry-copy.pdf:notadded"], "the result per file: %s" % r["res"])
+    ok(r["words"] and "Made-up Other Traders" in r["words"][0] and "so it was filed there" in r["words"][0] and "uploaded before" not in r["words"][0], "said for another client's account: %r" % (r["words"][:1],))
     src = open(os.path.join(HERE, "..", "app", "src", "parts", "asst-upload.js")).read() + open(os.path.join(HERE, "..", "src", "js", "19-document-inbox.js")).read()
     ok(src.count("bankUploadWords(") >= 2, "the assistant and the inbox word their message from it")
     ctx.close()
