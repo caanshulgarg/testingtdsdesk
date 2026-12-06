@@ -95,8 +95,8 @@ with sync_playwright() as p:
     case([["Zeta Bank OD", "Bank Accounts", "1585"], ["Zeta Bank Cur", "Bank Accounts", "1585"]], [{"id": "a1", "bank": "Zeta Bank", "acct": "", "last4": ""}], {"bank:a1": "Zeta Bank OD", "postTo": "ZZ Basics Traders"}, {"acct": "891601785", "acctId": "a1", "k": "r3e"})
     press(A, ms=1800); this_account()
     w = A.evaluate(QW); av = A.evaluate(ASKV) or {"value": "", "opts": []}
-    ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "is not the number of Zeta Bank OD" in w and not any("Suggested" in t for v, t in av["opts"]) and all("not this statement’s" in t for v, t in av["opts"] if v in ("Zeta Bank OD", "Zeta Bank Cur")),
-       "C8: asked about Zeta Bank OD with no suggestion; both 1585 ledgers said as not this statement's (%s | %s)" % (w[:200], av["opts"][:4]))
+    ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "is not the number of Zeta Bank OD" in w and not any("Suggested" in t for v, t in av["opts"]) and [t for v, t in av["opts"] if v in ("Zeta Bank OD", "Zeta Bank Cur")] == ["Zeta Bank OD", "Zeta Bank Cur (its number in Tally is not this statement’s)"],
+       "C8: asked about Zeta Bank OD with no suggestion; the other 1585 ledger said as not this statement's, the named one not said twice (%s | %s)" % (w[:200], av["opts"][:4]))
     if w.startswith("ledger:"):
         A.select_option("#app [data-post-ask-pick]", "Zeta Bank Cur"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
     ok(A.evaluate("() => window.__sent") == SENT1 and A.locator("#app [data-post-ask]").count() == 0 and (A.evaluate(CH, "bank:a1") or {}).get("value") == "Zeta Bank Cur", "C8: the person picks Zeta Bank Cur: posted once into it, no further question (%s | %s)" % (A.evaluate("() => window.__sent"), A.evaluate(QW)[:160]))

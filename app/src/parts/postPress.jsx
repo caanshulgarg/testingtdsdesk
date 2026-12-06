@@ -170,9 +170,10 @@ export async function bankLedgerStep(co, acc, stNo, st) {
   }
   // asked: every bank ledger; the one suggestion (if any) first, labelled, never preselected
   // (fix round 3) a ledger whose number in Tally the statement's printed number is not (d.not) is said so beside it: a
-  // person who picks it knows, and their pick is their say for this statement (answer: st.ledOk), never asked again
+  // person who picks it knows, and their pick is their say for this statement (answer: st.ledOk), never asked again;
+  // not beside the ledger the question itself names for that (said once)
   const not = (d.not || []).map(nmc);
-  const opts = bankLedsOf(co.id).filter((l) => !(d.suggest && nmc(l.name) === nmc(d.suggest))).map((l) => { const u = usedFor(co, acc, l.name); return { value: l.name, label: l.name + (u ? " (used for " + accWords(u) + ")" : "") + (st && not.includes(nmc(l.name)) ? " (its number in Tally is not this statement’s)" : ""), used: !!u }; });
+  const opts = bankLedsOf(co.id).filter((l) => !(d.suggest && nmc(l.name) === nmc(d.suggest))).map((l) => { const u = usedFor(co, acc, l.name); return { value: l.name, label: l.name + (u ? " (used for " + accWords(u) + ")" : "") + (st && not.includes(nmc(l.name)) && !(d.stNot && nmc(l.name) === nmc(d.mismatch)) ? " (its number in Tally is not this statement’s)" : ""), used: !!u }; });
   if (d.suggest) opts.unshift({ value: d.suggest, label: SUG(d.suggest), suggest: true });
   return { ask: { kind: "ledger", options: opts, pre: "", acc: { id: acc.id, bank: acc.bank, last4: last4(acc) }, st, mismatch: d.mismatch || "",
     words: d.mismatch ? bankLedWhy(acc, st ? st.acct : stNo, d, true) + " Which Tally ledger is it?" : "" } };
