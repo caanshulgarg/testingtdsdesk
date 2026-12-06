@@ -75,8 +75,9 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
  fix round 9 (made-up rows):
   xxxvi. held-back rows of another employee in a month the copy (or the server's one list) holds: Emp B's Oct row next to
         Emp A's May-Sep under [Oct, Emp A] (a browser with no copy, with the one month, a copy found wiped), and T01/T02
-        May-Oct under a list of a third person's Oct row: nothing removed on the server; every copy (round 10: a copy
-        found wiped too) takes the server's list as it is
+        May-Oct under a list of a third person's Oct row: nothing removed on the server; a copy not found wiped takes the
+        server's list as it is; a copy found wiped holds what the server shows once its list went up as rows (as on base),
+        and a month the person then removes there is removed on the server
   xxxvii. a month taken out under one list elsewhere (Jul): a healthy browser sends nothing at opening; Jul stays out
   xxxviii. a removal of 4 months held back (most of the part) in a save that adds 15 rows: later passes remove them
   xxxix. a copy wiped by an ITR accept() or addVersion() (both paths, sync late and on at opening): the server's accepted
@@ -653,8 +654,12 @@ def round9(br):
         ok("202610:Made Up Emp B" in hid and len([h for h in hid if h < "202610"]) == 5, "xxxvi (%s). the server keeps Emp B's Oct row and May-Sep (%s)" % (who, hid))
         if who == "wiped":
             sm = pg.evaluate(SRV7)
-            # (fix round 10) as base: a copy found wiped takes the server's list as it is (the held-back rows stay on the server)
-            ok(bm == ["202610"], "xxxvi (wiped). the copy found wiped takes the server's list as it is (books %s, server %s)" % (bm, sm))
+            # (fix round 10) the copy's list went up as rows (as on base, the server then shows the rows its list hid); the
+            # books hold what the server shows, and a month the person removes there is removed on the server
+            ok(bm == sm and [m for m in sm if m < "202610"] == ["202605", "202606", "202607", "202608", "202609"], "xxxvi (wiped). the books hold what the server shows (books %s, server %s)" % (bm, sm))
+            pg.evaluate("async () => { const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202606'); BookSync.dropMonths(b, was); window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
+            sm = pg.evaluate(SRV7); hid = pg.evaluate(HID9)
+            ok("202606" not in sm and not [h for h in hid if h.startswith("202606")] and "202610:Made Up Emp B" in hid, "xxxvi (wiped). a month the person removes (Jun) is removed on the server, Emp B's Oct row stays (%s; rows %s)" % (sm, hid))
         else:
             ok("202610" in bm and not [m for m in bm if m < "202610"], "xxxvi (%s). a copy not found wiped takes the server's list as it is (%s)" % (who, bm))
         ctx.close()
