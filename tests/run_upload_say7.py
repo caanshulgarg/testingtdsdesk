@@ -447,7 +447,14 @@ def p11_own_bank(br):
           "P5": ("sb", ["MADE-UP TRADERS", "Shop 4 Ground Floor", "Bank of Baroda", "Station Road Pune 411001"], ""),
           "P6": ("sb", ["MADE-UP TRADERS", "Flat 2 Sai Kripa", "Union Bank of India", "Staff Quarters, Pune"], ""),
           "P8": ("sb", ["MADE-UP TRADERS", "C/o", "Kotak Mahindra Bank Ltd"], ""),
-          "P1X": ("sb", ["MADE-UP TRADERS", "Shop 4, Station Road, Opp.", "Bank of Baroda", "Pune 411001"], "{id: 'ox2', bank: 'Bank of Baroda', acct: 'XXXXXXXX2468', last4: '2468', ifsc: 'BARB0001234', bankBy: 'ifsc', ledger: ''}")}
+          "P1X": ("sb", ["MADE-UP TRADERS", "Shop 4, Station Road, Opp.", "Bank of Baroda", "Pune 411001"], "{id: 'ox2', bank: 'Bank of Baroda', acct: 'XXXXXXXX2468', last4: '2468', ifsc: 'BARB0001234', bankBy: 'ifsc', ledger: ''}"),
+          # (check round 1 of fix round 1 of 06-Dec) the heading's FIRST line is the home-branch line naming another bank as a landmark
+          "G1": ("sb", ["Branch : FC Road Opp. Bank of Baroda", "MADE-UP TRADERS", "Shop 4, Station Road", "Pune 411001", "Statement of Account"], ""),
+          "G3": ("sb", ["Home Branch : Camp Behind Bank of Baroda", "MADE-UP TRADERS", "Shop 4, Station Road", "Pune 411001", "Statement of Account"], ""),
+          "G5": ("sb", ["Branch: Deccan Gymkhana - Opp. Bank of Baroda", "MADE-UP TRADERS", "Shop 4, Station Road", "Pune 411001", "Statement of Account"], ""),
+          "G6": ("sb", ["Behind Bank of Baroda Main Branch", "MADE-UP TRADERS", "Pune 411001", "Statement of Account"], ""),
+          "G7": ("hd", ["Branch : Opp. Canara Bank Main Branch", "MADE-UP TRADERS", "Pune 411001", "Statement of Account"], ""),
+          "G1X": ("sb", ["Branch : FC Road Opp. Bank of Baroda", "MADE-UP TRADERS", "Shop 4, Station Road", "Pune 411001", "Statement of Account"], "{id: 'ob', bank: 'Bank of Baroda', acct: 'XXXXXXXX2468', last4: '2468', ifsc: 'BARB0001234', bankBy: 'ifsc', ledger: ''}")}
     for i, (k, (own, head, oth)) in enumerate(AJ.items()):
         head = head + ["Account No : XXXXXXXX2468"]
         put(k + "11j.pdf", pdf(head, 1170 + i, 10))
@@ -467,6 +474,29 @@ def p11_own_bank(br):
       statementMeta(['Statement of Account', 'HDFC BANK LTD', 'Account No : XXXX2468']).bankBy]""")
     ok(r == ["State Bank of India", "HDFC Bank", "head", "guess"], "a title after 'Dear Customer,' or a period line ending in a comma is named; the heading's bank is sure only on its first line (%s)" % r)
     ctx.close()
+    # (k2, check round 1 of fix round 1 of 06-Dec) the client's own masked sheet under 'Dear Customer,' / 'HDFC BANK LTD' whose
+    # wrapped narration (a row with no date) names another bank with its IFSC: HDFC Bank as on base, filed in the own account unasked
+    ctx, pg = setup(br)
+    own = "{bank: 'HDFC Bank', ifsc: 'HDFC0001234', bankBy: 'ifsc', acct: '50100012342468', last4: '2468'}"
+    r = pg.evaluate("""() => [[['Dear Customer,', 'HDFC BANK LTD', 'Account Statement', 'Account No: XXXXXXXX2468'], ['NEFT TO STATE BANK OF INDIA SBIN0004321 MADE-UP SUPPLIER']],
+      [['Statement for the period 01-10-2026 to 15-10-2026,', 'HDFC BANK LTD', 'Account No: XXXXXXXX2468'], ['RTGS AXIS BANK UTIB0000123 MADE-UP VENDOR']],
+      [['Dear Customer,', 'HDFC BANK LTD', 'Account No: XXXXXXXX2468'], ['NEFT TO SBI IFSC: SBIN0004321 MADE-UP SUPPLIER']]]
+      .map(([h, t]) => { const m = statementMeta(h, t); return m.bank + '/' + (m.ifsc || '') + '/' + bankAccIs(%s, m, '2468', 1); })""" % own)
+    ok(r == ["HDFC Bank//true"] * 3, "a fallback-named heading keeps its bank; a narration's other bank and IFSC never name the statement (%s)" % (r,))
+    ctx.close()
+    for k, (pre, narr) in {"T1": (["Dear Customer,"], "NEFT TO STATE BANK OF INDIA SBIN0004321 MADE-UP SUPPLIER"),
+                           "T2": (["Statement for the period 01-10-2026 to 15-10-2026,"], "RTGS AXIS BANK UTIB0000123 MADE-UP VENDOR")}.items():
+        put(k + "11k-full.pdf", pdf(["HDFC BANK LTD", "Statement of account", "Name : Sample Works Pvt Ltd", "Account No : 50100012342468", "IFSC : HDFC0001234"], 1900 + ord(k[1]), 8))
+        R = U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=1950 + ord(k[1]))
+        put(k + "11k-masked.xlsx", U.xlsx([[x] for x in pre] + [["HDFC BANK LTD"], ["Account No", "XXXXXXXX2468"], ["Date", "Particulars", "Withdrawals", "Deposits", "Balance"]]
+            + sum([[[r["date"].strftime("%d/%m/%Y"), r["narr"], r["dr"] or None, r["cr"] or None, r["bal"]]] + ([["", narr, None, None, None]] if i == 2 else []) for i, r in enumerate(R)], [])))
+        ctx, pg = setup(br)
+        upload(pg, [k + "11k-full.pdf"], answer=pick(None)); a1 = pg.evaluate(ACC, "cMain")
+        w = upload(pg, [k + "11k-masked.xlsx"]); st = pg.evaluate(STM, "cMain"); a2 = pg.evaluate(ACC, "cMain")
+        hd = [x.split(":")[0] for x in a1 if ":HDFC Bank:" in x]
+        ok(not w["asked"] and a1 == a2 and hd and (hd[0] + ":" + k + "11k-masked.xlsx") in st,
+           "[%s] the client's own masked HDFC sheet whose narration names another bank and its IFSC is filed in its HDFC ··2468, nothing asked, no new account (%s; %s; %s)" % (k, [a[:170] for a in w["asked"]], a2, st))
+        ctx.close()
 
 @part
 def p12_lows(br):

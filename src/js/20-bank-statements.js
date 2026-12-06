@@ -316,8 +316,11 @@ function statementMeta(lines, tail){
     // (check round 1 of fix round 4: a line is a title only above the customer's details, never below a Name / Address /
     // Customer label or a line that ends with a comma, where it is the customer's address wrapped: "Flat 4, Building 2," / "Bank of Baroda")
     const above = x => t.slice(0, t.lastIndexOf("\n", x.at) + 1), wrapped = x => /,[ \t]*\n[ \t]*$/.test(above(x));
+    // (check round 1 of fix round 1 of 06-Dec: a landmark word anywhere before the name on its line is an address, never a
+    // title, even inside a "Branch : ..." line: "Branch : FC Road Opp. Bank of Baroda", "Behind <bank> Main Branch")
+    const LAND = /(?:\bnear|\bnr|\bopp|\bopposite|\bb\s*\/\s*h|\bbehind|\bbesides?|\bnext\s*to|\badj|\badjacent|\badjoining|\babove|\bbelow|\bin\s*front|\bfacing|\bclose\s*to)\b/i;
     const title = x => { const ls = t.lastIndexOf("\n", x.at) + 1, l = line(x); const rest = l.slice(0, x.at - ls) + " " + l.slice(x.end - ls);
-      if (wrapped(x) || /^[ \t]*(?:customer|name|address|addr)\b/im.test(above(x))) return false; return !rest
+      if (wrapped(x) || LAND.test(l.slice(0, x.at - ls)) || /^[ \t]*(?:customer|name|address|addr)\b/im.test(above(x))) return false; return !rest
       .replace(/(?:[a-z.&'\-]+\s+){0,4}branch\b(?:\s*[:\-]\s*[a-z .&'\-]{0,30}$)?/gi, " ")
       .replace(/\b(?:the|ltd|limited|statements?|of|accounts?|a\/c|ac|acct|details|detailed|savings|current|overdraft|od|cc|cash|credit|e-?statement|customer|copy|transactions?|history|passbook|bank)\b/gi, " ")
       .replace(/[\s.,:;\-–|()]+/g, ""); };
@@ -348,10 +351,12 @@ function statementMeta(lines, tail){
   // the IFSC: labelled ("IFSC", "IFS Code"), or one of the bank the statement names: never just any IFSC-shaped word, which
   // may be a party's in a narration (audit of 22-Nov-2026: SBI read as Axis Bank, a new account each statement)
   // the bank by name: the heading's, else (a guess, meta.bankBy "guess": never enough to refuse an account, bankAccIs) the tail's
-  const inHead = bankNameIn(head, 1), byName = (inHead && !inHead.fb ? inHead : null) || bankNameIn(txt), U = txt.toUpperCase(), HU = head.toUpperCase();
+  // (check round 1 of fix round 1 of 06-Dec: a heading named only by the fallback keeps that name, as base named it from
+  // the heading; a narration's other bank in the tail never names the statement nor lends it an IFSC-shaped word)
+  const inHead = bankNameIn(head, 1), byName = inHead || bankNameIn(txt), U = txt.toUpperCase(), HU = head.toUpperCase();
   const IFSC_RE = /IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/;
   // (a labelled IFSC under the headings only of the bank the heading names: a narration's "IFSC HDFC0..." is the party's)
-  const tIfsc = U.match(IFSC_RE), ifsc = HU.match(IFSC_RE) || (tIfsc && (!inHead || inHead.fb || tIfsc[1].slice(0, 4) === inHead[0]) ? tIfsc : null) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
+  const tIfsc = U.match(IFSC_RE), ifsc = HU.match(IFSC_RE) || (tIfsc && (!inHead || tIfsc[1].slice(0, 4) === inHead[0]) ? tIfsc : null) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
   if (ifsc && !(icici && ifsc[1].slice(0, 4) !== "ICIC")) meta.ifsc = ifsc[1];
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";
