@@ -39,7 +39,9 @@ const bankNoFull = s => bankStNo(s).full;
 function bankKnow(a){
   const n = bankStNo(a && a.acct), l4 = bankDigits(a && a.last4).slice(-4);
   if (n.full) return {F: n.full, p: "", head: "", tail: n.full};
-  return {F: "", p: n.pat, head: n.head, tail: n.tail.length >= 4 || l4.length !== 4 ? n.tail : l4};
+  // (fix round 6) a kept last 4 that is only the last digits of the mask's own digit run ("00112233XXXX" kept with
+  // "2233", as an upload keeps it) is not its end (bankEnd4): never laid on the mask's last places
+  return {F: "", p: n.pat, head: n.head, tail: n.tail.length >= 4 || l4.length !== 4 || (n.masked && l4 === bankDigits(a.acct).slice(-4)) ? n.tail : l4};
 }
 // (fix round 4) an account's last 4 digits, only when they are known to be its end: its full number's, the last places
 // of its stored mask, or a last 4 kept beside it; never the first digits of a mask whose end is unknown ("0011XXXXXXXX"),
@@ -106,7 +108,7 @@ const bankNoNot = c => c === "no" || c === "prefix";
 // options of the question: no last 4 known, the number as stored ("Zeta Bank 1122XXXXXX"), never "··?" nor its first
 // digits as its last; among: the accounts said with it, and when another of them would read the same, the number known
 // tells them apart ("Zeta Bank 001122334455")
-function bankAccNo(a){ const k = bankKnow(a), l4 = bankDigits(a && a.last4); const t = l4.length === 4 ? l4 : k.tail.length >= 4 ? k.tail.slice(-4) : "";
+function bankAccNo(a){ const k = bankKnow(a), t = bankEnd4(a);   // (fix round 6) its last 4 only when known to be its end
   return t ? "··" + t : /\d/.test(k.p) ? String(a.acct).replace(/\s+/g, " ").trim() : ""; }
 // (review 14, low) two that still read the same (the same bank and the same known number, or none): told apart by their
 // place in the client's bank accounts (co), as Bank settings lists them
@@ -202,9 +204,8 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   // a ledger's number in Tally against what is kept of the account: not it when both are full and differ (zeros aside),
   // or its last 4 are not the account's
   // (fix round 5) or, the account kept as a mask, THE RULE finds its full number against the digits the mask shows
-  // (a kept last 4 that is not known to be its end, bankEnd4 "", is left out of that)
   const accNot = l => { const f = bankNoFull(l.acNo), k = f ? null : bankKnow({acct: l.acNo}), k4 = k && k.tail.length >= 4 ? k.tail.slice(-4) : "";
-    return !!((f && aNo && bankNo0(f) !== bankNo0(aNo)) || (f && !aNo && a4.length === 4 && !f.endsWith(a4)) || (!f && k4 && a4.length === 4 && k4 !== a4) || (f && !aNo && /\d/.test(bankKnow(acc).p) && bankNoCmp(a4 ? acc : {acct: acc.acct, last4: ""}, bankStNo(f)) === "no")); };
+    return !!((f && aNo && bankNo0(f) !== bankNo0(aNo)) || (f && !aNo && a4.length === 4 && !f.endsWith(a4)) || (!f && k4 && a4.length === 4 && k4 !== a4) || (f && !aNo && /\d/.test(bankKnow(acc).p) && bankNoCmp(acc, bankStNo(f)) === "no")); };
   const acctNot = !!cl && accNot(cl), stNot = !!vs && con(vs, nl);
   const mism = !!((cn || (lk && /\d/.test(lk.p || lk.tail))) && !(said && bankNmK(said.name) === bankNmK(c.value) && (said.no || "") === (cn || "")) && (
     acctNot ||
