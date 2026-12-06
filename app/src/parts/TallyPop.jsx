@@ -70,7 +70,7 @@ function LeaveAct({ co, run, busy, line, dl = true }) {
     {!SAYS.test(line || "") && <p className="note" data-tally-pop-leave="">{Bridge.BLOCKED}</p>}
     <p className="tally-pop-acts">{ask
       ? <button type="button" className="btn small primary" data-tally-pop-act="leave-allow" disabled={!!busy || LOCALB.busy} onClick={allow}>{busy || LOCALB.busy ? "Checking…" : "Allow"}</button>
-      : <button type="button" className="btn small primary" data-tally-pop-act="check" disabled={!!busy} onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}
+      : <button type="button" className="btn small primary" data-tally-pop-act="check" disabled={!!busy} onClick={() => run(async () => { await checkAll(); return { text: checkedSay(tallyIconState(co).word), leave: true }; }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}
       {(!ask || noBox) && <button type="button" className="linkbtn" data-tally-pop-how-allow="" aria-expanded={steps ? "true" : "false"} onClick={() => { setHow(!steps); setHid(steps); }}>{steps ? "Hide" : "Show me how"}</button>}</p>
     {steps && <AllowSteps />}
     {dl && !known() && <div data-tally-pop-dl-alt=""><p className="note" style={{ margin: "6px 0 2px" }}>If FinCom Bridge is not installed on this computer:</p><Download alt /></div>}

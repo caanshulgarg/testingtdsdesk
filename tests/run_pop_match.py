@@ -126,7 +126,16 @@ def run(br, look, width):
     scene(R5.zara("ago:31", "open"), "denied", "paired", None)
     openpop(); t, a = popt(), acts()
     ok(E("() => Bridge.leaveOff()") is True and "Check again" in a and "Show me how" in a and not any("Download" in x for x in a) and "No Tally" not in t, "M4 denied/paired: Check again and Show me how (%s | %s)" % (a, t[:260]))
-    pg.keyboard.press("Escape")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    print("== M6. Check again's answer goes when the permission changes (no second cause left in the pop)")
+    for nm, devs, rec in (("no bridge of its own", lambda: R5.zara("ago:0.5", "open"), "none"), ("paired", lambda: R5.zara("ago:31", "open"), "paired")):
+        for to in ("granted", "prompt"):
+            scene(devs(), "denied", rec, None if rec == "paired" else True)
+            openpop(); pg.click(".tally-pop [data-tally-pop-act=check]"); pg.wait_for_timeout(1500); t0 = popt()
+            ok("Checked" in t0, "M6 %s: Check again says what it found (%s)" % (nm, t0[:200]))
+            E("(v) => window.__permSet(v)", to); pg.wait_for_timeout(2500); t = popt()
+            ok("Checked" not in t and "still may not reach" not in t, "M6 %s, denied -> %s: the answer of the earlier check is gone (%s)" % (nm, to, t[:240]))
+            pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
     pg.close()
 
 if __name__ == "__main__":
