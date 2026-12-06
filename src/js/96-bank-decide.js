@@ -201,8 +201,10 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   // its full number, else its last 4), the statement's printed number is not the ledger's (stNot)
   // a ledger's number in Tally against what is kept of the account: not it when both are full and differ (zeros aside),
   // or its last 4 are not the account's
+  // (fix round 5) or, the account kept as a mask, THE RULE finds its full number against the digits the mask shows
+  // (a kept last 4 that is not known to be its end, bankEnd4 "", is left out of that)
   const accNot = l => { const f = bankNoFull(l.acNo), k = f ? null : bankKnow({acct: l.acNo}), k4 = k && k.tail.length >= 4 ? k.tail.slice(-4) : "";
-    return !!((f && aNo && bankNo0(f) !== bankNo0(aNo)) || (f && !aNo && a4.length === 4 && !f.endsWith(a4)) || (!f && k4 && a4.length === 4 && k4 !== a4)); };
+    return !!((f && aNo && bankNo0(f) !== bankNo0(aNo)) || (f && !aNo && a4.length === 4 && !f.endsWith(a4)) || (!f && k4 && a4.length === 4 && k4 !== a4) || (f && !aNo && /\d/.test(bankKnow(acc).p) && bankNoCmp(a4 ? acc : {acct: acc.acct, last4: ""}, bankStNo(f)) === "no")); };
   const acctNot = !!cl && accNot(cl), stNot = !!vs && con(vs, nl);
   const mism = !!((cn || (lk && /\d/.test(lk.p || lk.tail))) && !(said && bankNmK(said.name) === bankNmK(c.value) && (said.no || "") === (cn || "")) && (
     acctNot ||
@@ -277,7 +279,9 @@ function bankLedWhy(acc, raw, d, q){
   // (fix round 4) a number is said only with 4 digits or more known to be its end: never "(··)" nor a mask's first digits
   const l = bankKnow({acct: d.ledNo}), a = bankKnow(acc), lt = l.F || l.tail, at = a.F || bankEnd4(acc), same = lt.slice(-4) === at.slice(-4), no = x => same ? x : "··" + x.slice(-4), br = x => x.length >= 4 ? " (" + no(x) + ")" : "";
   const s = bankNoSay(raw, lt.slice(-4)) || "··" + bankDigits(raw).slice(-4);
-  if (!d.stNot) return "The number of " + d.mismatch + " in Tally" + br(lt) + " is not this bank account’s number" + br(at) + ".";
+  // (fix round 5) the end not known: the account is named by its mask as kept ("0011XXXXXX55")
+  const am = at.length >= 4 ? br(at) : /\d/.test(a.p) ? " (" + String(acc.acct).replace(/\s+/g, " ").trim() + ")" : "";
+  if (!d.stNot) return "The number of " + d.mismatch + " in Tally" + br(lt) + " is not this bank account’s number" + am + ".";
   if (d.acctNot && !q) return "The number of " + d.mismatch + ", this bank account’s Tally ledger, is not this account’s or this statement’s (" + s + ").";
   return "This statement’s account number (" + s + ") is not the number of " + d.mismatch + ", this bank account’s Tally ledger.";
 }
