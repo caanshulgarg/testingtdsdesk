@@ -482,7 +482,7 @@ export default function PayrollPage() {
   useEffect(() => { if (mem0 && holding(gen)) mem0.stash = stash; }, [stash]);
   // (check 3 #1) mounted: a Save that ends after this page was left knows it is gone; a page opened again meanwhile is told
   const alive = useRef(false), cur = useRef(null);
-  useEffect(() => { alive.current = true; if (!mem0) return undefined; const f = (done) => { setStash(Object.assign({}, mem0.stash)); if (done) setDrafts((o) => { if (!o[done]) return o; const n = Object.assign({}, o); delete n[done]; return n; }); kick((x) => x + 1); }; mem0.pages.add(f); return () => { alive.current = false; mem0.pages.delete(f); }; }, [co && co.id]);
+  useEffect(() => { alive.current = true; if (!mem0) return undefined; const f = (done) => { setStash(Object.assign({}, mem0.stash)); if (done && done.d) setDrafts((o) => { if (o[done.ym] !== done.d) return o; const n = Object.assign({}, o); delete n[done.ym]; return n; }); kick((x) => x + 1); }; mem0.pages.add(f); return () => { alive.current = false; mem0.pages.delete(f); }; }, [co && co.id]);
   if (!co) return null;
   const method = PS.methodOf(co);
   // the ledgers: the cloud copy's list (as Approve checks them), else the books open here (ledger -> group)
@@ -511,18 +511,22 @@ export default function PayrollPage() {
     // (review 3 H1) rows read or typed for another client are never saved into this one
     if (!st || st.cid !== co.id) { say("These salaries were not read for " + (co.name || "this client") + ": nothing saved."); return; }
     // (review 4) only into this client's books once fully open (the placeholder while they open would be written over them)
-    if (!openFor(co.id)) { say("The books are still opening. Try again in a moment."); return false; }
+    // (check 5 #1) a Save refused here saves nothing, so the step that waited for it (the month picked on the leave card) is
+    // forgotten: it never runs later, after some other save, over rows still not saved
+    if (!openFor(co.id)) { after.current = null; say("The books are still opening. Try again in a moment."); return false; }
     // (review 7 #2) saveBooks writes nothing while a settings section of these books is not saved (Drafts.hold): never "saved" then
-    if (booksHeld(co.id)) { say("Other changes to " + (co.name || "this client") + "’s books are not saved yet. Save them first; your salaries stay on this page."); return false; }
+    if (booksHeld(co.id)) { after.current = null; say("Other changes to " + (co.name || "this client") + "’s books are not saved yet. Save them first; your salaries stay on this page."); return false; }
     // (check 4) one save of this client's salaries at a time: a month still being written is not saved yet, so nothing is
     // saved over it or beside it meanwhile (said; the rows stay on the page)
-    if (mem0.saving) { say("FinCom is still saving " + PS.monLabel(mem0.saving.ym) + "’s salaries. Try again in a moment."); return false; }
+    if (mem0.saving) { after.current = null; say("FinCom is still saving " + PS.monLabel(mem0.saving.ym) + "’s salaries. Try again in a moment."); return false; }
     if (was.n && !sure) {
       setSure(true); setSureMade(cloudOn() ? undefined : null);
       if (cloudOn()) madeOf(co.id, month).then((x) => setSureMade(x && x.state !== "rejected" ? x : null), () => setSureMade(null));
       return false;
     }
-    const b = books(), st0 = st, sv = { ym: month, st: st0 }; mem0.saving = sv; mem0.open = null; kick((x) => x + 1);
+    // (check 5 #2/#3) d0: the month's typed draft as it is when Save is pressed; only that one goes when the save ends
+    // (salaries typed for the month while it is written stay)
+    const b = books(), st0 = st, d0 = drafts[month] || null, sv = { ym: month, st: st0 }; mem0.saving = sv; mem0.open = null; kick((x) => x + 1);
     const before = b.salary, merged = PS.mergeSalary(b.salary, rows); b.salary = merged; BookSync.dropMonths(b, before);
     // (review 7 #2) a save that throws (the store refused the write) is not saved: the rows stay, the reason said
     let r = null; try { r = await saveBooks(null, b); } catch (e) { r = { ok: false, err: "Could not save " + PS.monLabel(month) + "’s salaries: " + String((e && e.message) || e || "").replace(/[.\s]+$/, "") + "." }; }
@@ -532,7 +536,7 @@ export default function PayrollPage() {
       // (check 3 #1/#2) back where the person can save them: on this page if it is still open and shows no other rows not saved
       // (its view put back to them), else kept for the client and month (shown on Payroll with Continue)
       const c = cur.current || {};
-      if (alive.current && (c.st === st0 || (!c.manual && !c.unsaved))) {
+      if (alive.current && (c.st === st0 || (!c.manual && !c.unsaved && !(c.st && c.st.step === "map")))) {
         mem0.open = { st: st0, ym: month };
         if (c.st !== st0) { setManual(false); setYm(month); setSaved(0); setSure(false); setKept(false); setSt(st0); }
         say(r.err ? r.err + " They stay on this page; try Save again." : r.why);
@@ -541,16 +545,26 @@ export default function PayrollPage() {
         if (!newer) mem0.stash = Object.assign({}, mem0.stash, { [month]: st0 });
         if (alive.current) setStash(Object.assign({}, mem0.stash));
         const n = co.name || "this client";
-        say((r.err || r.why || "Could not save " + PS.monLabel(month) + "’s salaries.") + (newer ? " The " + PS.monLabel(month) + " salaries uploaded after them are kept." : " Kept for " + n + ", " + PS.monLabel(month) + "; " + (alive.current || mem0.pages.size ? "open them here to save them." : "open Payroll for " + n + " to save them.")));
+        say((r.err || r.why || "Could not save " + PS.monLabel(month) + "’s salaries.") + (newer ? " The " + PS.monLabel(month) + " salaries " + (mem0.stash[month].how === "manual" ? "typed" : "uploaded") + " after them are kept." : " Kept for " + n + ", " + PS.monLabel(month) + "; " + (alive.current && c.manual ? "finish typing, then open them here to save them." : alive.current || mem0.pages.size ? "open them here to save them." : "open Payroll for " + n + " to save them.")));
       }
       wakePages(co.id); return false;
     }
     // (check 4) saved after this page was left: its typed draft and its copy set aside go too (a month stored is not said
     // typed or not saved), on a page opened again meanwhile as well
-    if (!alive.current) { const d = Object.assign({}, mem0.drafts); delete d[month]; mem0.drafts = d; if (mem0.stash[month] === st0) { const k = Object.assign({}, mem0.stash); delete k[month]; mem0.stash = k; } }
-    wakePages(co.id, alive.current ? "" : month);
+    // (check 5) only what this save stored goes: the typed draft it was pressed with (d0), the copy set aside or left open
+    // that is these very rows (st0). A sheet or typed salaries newer than them, of this month or another, stay kept
+    const dNow = (mem0.drafts || {})[month] || null, dGone = !!d0 && dNow === d0;
+    if (!alive.current) { if (dGone) { const d = Object.assign({}, mem0.drafts); delete d[month]; mem0.drafts = d; } if (mem0.stash[month] === st0) { const k = Object.assign({}, mem0.stash); delete k[month]; mem0.stash = k; } }
+    wakePages(co.id, alive.current ? null : { ym: month, d: d0 });
     // (check 3 #2) "Saved" only on the page still showing these rows (another month picked meanwhile stays as it is)
-    if ((cur.current || {}).st === st0) { setKept(true); setSaved(Date.now()); } setSure(false); setStash((o) => { const n = Object.assign({}, o); delete n[month]; return n; }); mem0.open = null; const goneT = st.how !== "manual" && typedHere(drafts[month]); putDraft(month, null); { const a = after.current; after.current = null; if (a) setTimeout(a, 0); } say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " saved for " + PS.monLabel(month) + "." + (goneT ? " The salaries you typed for " + PS.monLabel(month) + " are replaced by these." : ""));
+    const here = (cur.current || {}).st === st0;
+    if (here) { setKept(true); setSaved(Date.now()); } setSure(false); setStash((o) => { if (o[month] !== st0) return o; const n = Object.assign({}, o); delete n[month]; return n; });
+    if (mem0.open && mem0.open.st === st0) mem0.open = null;
+    if (d0) setDrafts((o) => { if (o[month] !== d0) return o; const n = Object.assign({}, o); delete n[month]; return n; });
+    const goneT = st0.how !== "manual" && dGone && typedHere(d0);
+    // the step that waited for this save (the leave card's month): only for these rows, and only while the page still shows them
+    { const a = after.current; after.current = null; if (a && a.st === st0 && here) setTimeout(a.go, 0); }
+    say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " saved for " + PS.monLabel(month) + "." + (goneT ? " The salaries you typed for " + PS.monLabel(month) + " are replaced by these." : ""));
     return true;
   };
   // by hand: a draft per month (review B1), so nothing typed is lost and nothing is asked: the month's own draft typed so
@@ -683,7 +697,7 @@ export default function PayrollPage() {
   // (review 8 #7) salaries kept and not saved, this month's or another's (else the browser would ask on a reload for rows the
   // page does not show): Continue, and for the owner or staff a way to drop them
   else if (step === 1 && !manual && !st && savingYm && savingYm === ym) line = "Saving " + PS.monLabel(ym) + "’s salaries…";
-  else if (step === 1 && !manual && !st && stash[ym]) { line = "You uploaded salaries for " + PS.monLabel(ym) + " and did not save them."; action = <><button type="button" className="btn small primary" onClick={() => goMonth(ym)} data-pr-continue="">Continue</button> {removeBtn(ym, () => dropMonth(ym))}</>; }
+  else if (step === 1 && !manual && !st && stash[ym]) { line = "You " + (stash[ym].how === "manual" ? "typed" : "uploaded") + " salaries for " + PS.monLabel(ym) + " and did not save them."; action = <><button type="button" className="btn small primary" onClick={() => goMonth(ym)} data-pr-continue="">Continue</button> {removeBtn(ym, () => dropMonth(ym))}</>; }
   else if (step === 1 && !manual && typedHere(drafts[ym])) { line = "You typed salaries for " + PS.monLabel(ym) + " and did not save them."; action = <><button type="button" className="btn small primary" onClick={() => openManual()} data-pr-continue="">Continue</button> {removeBtn(ym, () => dropMonth(ym))}</>; }
   // (check 1 #4) Upload stays the one primary beside this line only (its links are not buttons)
   else if (step === 1 && !manual && aside) { upPrimary = true; line = "Upload the month’s salary sheet, or type the salaries in. " + PS.monLabel(aside) + "’s salaries are not saved yet."; action = <><button type="button" className="linkbtn" onClick={() => asideOpen()} data-pr-aside={aside}>Open them</button> {removeBtn(aside, () => dropMonth(aside))}</>; }
@@ -760,7 +774,7 @@ export default function PayrollPage() {
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d && Object.assign({}, d, { here: 1 }))} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ cid: co.id, step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
     {leave && unsaved && <section className="pr-card pr-warn" data-pr-leave=""><p className="pr-line"><b>{mon}’s salaries are not saved yet.</b></p>
-      <div className="pr-acts">{!failed && <button type="button" className="btn small primary" disabled={opening} onClick={async () => { const go = leave.go; setLeave(null); if (was.n) { after.current = go; keep(); return; } if (await keep()) go(); }} data-leave-save="">{opening ? "Opening the books…" : "Save them"}</button>}
+      <div className="pr-acts">{!failed && <button type="button" className="btn small primary" disabled={opening} onClick={async () => { const go = leave.go; setLeave(null); if (was.n) { after.current = { go, st }; keep(); return; } if (await keep()) go(); }} data-leave-save="">{opening ? "Opening the books…" : "Save them"}</button>}
         <button type="button" className="btn small" onClick={() => { const go = leave.go; setLeave(null); stashNow(); go(); }} data-leave-go="">Leave without saving</button>
         <button type="button" className="linkbtn" onClick={() => setLeave(null)} data-leave-stay="">Stay</button></div></section>}
     {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={sure || leave || !canWrite() ? null : keep} kept={kept} skipped={st.skipped} wait={failed ? "failed" : opening ? "opening" : inFlight ? "saving" : ""} />}

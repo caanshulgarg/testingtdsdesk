@@ -31,6 +31,12 @@ says "saved" only once saveBooks has done it.
   X. (check 3 #2) page Save, another month picked while it is written, the write refused: never 'Saved', the rows back
   Y. (check 4) page Save still being written: said as being saved at once, no second Save; another month's Save waits
   Z. (check 4) typed salaries saved on the page, the page left while they are written: once stored, never said typed
+  c5a-c5f. (check 5) a Save that is written slowly and SUCCEEDS takes away only what it stored: (a) another month's rows whose
+     leave card 'Save them' was refused ('still saving') stay on the page, the month picked then never opened later; (b, c)
+     salaries typed for the month while its sheet is written stay (the page left and opened again too); (d) another month's
+     rows left with 'Leave, keep for later' during the write stay kept; (e) a corrected sheet of the same month set aside
+     during the write stays kept and can be opened; (f) a refused Save never puts its rows over a sheet whose columns are
+     being checked
 Run under flock /tmp/fincom-app.lock with the other screen tests. LEAVE_PORT (8743)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -493,6 +499,108 @@ try:
                 body = pg.inner_text("[data-payroll]")
                 ok("No salaries saved for this client yet." not in body and (pg.locator("[data-keep]").count() == 1 or pg.locator("[data-pr-continue]").count() == 1 or pg.locator("[data-pr-aside='202610']").count() == 1), "X. back on Payroll: Oct's rows or the way to them: " + body[:200].replace("\n", " | "))
                 ctx.close()
+        def sheet5(name, mon, people):
+            f = os.path.join(tmp, name); open(f, "w").write("\n".join(["Emp Code,Employee Name,Days Paid,Basic,HRA,Gross Salary,PF (Employee),Prof Tax,TDS,Net Pay,Month"] + ["%s,%s,30,%d,0,%d,0,0,0,%d,%s" % (c, n, a, a, a, mon) for c, n, a in people])); return f
+        def row1(pg): return pg.input_value("[aria-label='Employee row 1']") if pg.locator("[aria-label='Employee row 1']").count() else "(no table)"
+        def up5(pg, f):
+            pg.set_input_files("[data-sheet-in]", f); settle(pg, 600)
+            if pg.locator("[data-step=map] [data-save-rule]").count(): pg.click("[data-save-rule]"); settle(pg, 500)
+        if want("c5a"):
+            print("== c5a. (check 5 #1) Oct being written; a changed Nov sheet on the page, Dec picked, 'Save them' refused (still saving): when Oct is stored the Nov rows are still there")
+            nov = sheet5("nov-a.csv", "Nov-2026", [("T03", "Test Person Three", 30000), ("T04", "Test Person Four", 20000)])
+            nov2 = sheet5("nov-b.csv", "Nov-2026", [("T03", "Test Person Three", 31000), ("T04", "Test Person Four", 21000)])
+            ctx, pg = page(br); up5(pg, nov); pg.click("[data-keep]"); settle(pg, 900)
+            ok(kept_list(pg) == ["202611"], "c5a. Nov saved first (%s)" % kept_list(pg))
+            up5(pg, SF); pg.evaluate(SLOW_WRITE_MS, 3500); pg.click("[data-keep]"); pg.wait_for_timeout(300)
+            up5(pg, nov2)
+            pg.fill("[data-sheet-month] input", "2026-12"); settle(pg, 400)
+            ok(pg.locator("[data-leave-save]").count() == 1, "c5a. Dec picked over Nov's changed rows: the page asks")
+            if pg.locator("[data-leave-save]").count(): pg.click("[data-leave-save]"); settle(pg, 400)
+            ok(any("still saving Oct 2026’s salaries" in t for t in toasts(pg)) and pg.locator("[data-keep]").count() == 1, "c5a. 'Save them' during Oct's write: waits, said, Nov's rows stay (%s)" % toasts(pg)[-1:])
+            pg.wait_for_timeout(3800); settle(pg, 500)
+            st = pg.evaluate(STORED, "c1"); body = pg.inner_text("[data-payroll]")
+            ok(any("2 employees saved for Oct 2026." in t for t in toasts(pg)) and sum(1 for x in st["sal"] if x.startswith("202610/")) == 2, "c5a. Oct stored and said (%s)" % st["sal"])
+            ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "c5a. Nov's rows not saved are still held, the browser asks (%s)" % pg.evaluate(HELD))
+            ok(pg.locator("[data-keep]").count() == 1 and "Nov 2026 salaries" in body and "52,000" in body, "c5a. Nov's changed rows still on the page with Save, the page not moved to Dec: " + pg.inner_text("[data-pr-now]"))
+            if pg.locator("[data-keep]").count(): pg.click("[data-keep]"); settle(pg, 400)
+            if pg.locator("[data-keep-sure]").count(): pg.click("[data-keep-sure]")
+            pg.wait_for_timeout(3900); settle(pg, 500)
+            m = pg.evaluate("async () => { const d = await Books.read('c1', 0); return (d.salary || []).filter((r) => r.month === '202611').map((r) => r.gross); }")
+            ok(sorted(m) == [21000, 31000] and pg.evaluate(HELD) == [] and "Nov 2026" in pg.inner_text("[data-pr-now]") + pg.inner_text("[data-step=read]"), "c5a. Save, Replace them: the changed Nov stored, nothing held, the page still on Nov (%s)" % m)
+            ctx.close()
+        if want("c5b"):
+            print("== c5b. (check 5 #2/#3) Oct's sheet being written; salaries typed for Oct meanwhile stay when it is stored")
+            ctx, pg = page(br); upload(pg); pg.evaluate(SLOW_WRITE_MS, 3500); pg.click("[data-keep]"); pg.wait_for_timeout(300)
+            typein(pg)
+            ok(row1(pg) == "Test Person Five", "c5b. typed during the write")
+            pg.wait_for_timeout(3800); settle(pg, 500)
+            ok(any("2 employees saved for Oct 2026." in t for t in toasts(pg)), "c5b. Oct's sheet stored and said (%s)" % toasts(pg)[-1:])
+            ok(row1(pg) == "Test Person Five", "c5b. the row typed during the write is still in the table (%r)" % row1(pg))
+            ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU) and not any("you typed" in t for t in toasts(pg)), "c5b. still held, the browser asks, nothing said replaced (%s)" % pg.evaluate(HELD))
+            ctx.close()
+        if want("c5c"):
+            print("== c5c. (check 5 #3) the same, typed on the Payroll page opened again during the write")
+            ctx, pg = page(br); upload(pg); pg.evaluate(SLOW_WRITE_MS, 4500); pg.click("[data-keep]"); pg.wait_for_timeout(300)
+            pg.evaluate("() => goClient('bank')"); settle(pg, 400); press(pg, "drop")
+            route(pg, "#/c/c1/books/payroll", 500)
+            typein(pg)
+            ok(row1(pg) == "Test Person Five", "c5c. typed on the page opened again, during the write")
+            pg.wait_for_timeout(4600); settle(pg, 500)
+            st = pg.evaluate(STORED, "c1")
+            ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2, "c5c. Oct's sheet stored (%s)" % st["sal"])
+            ok(row1(pg) == "Test Person Five" and "c1" in pg.evaluate(HELD), "c5c. the typed row is still in the table, held (%r, %s)" % (row1(pg), pg.evaluate(HELD)))
+            ctx.close()
+        if want("c5d"):
+            print("== c5d. (check 5 #4) Oct being written; Nov's sheet read, the page left with 'Leave, keep for later': Nov still kept when Oct is stored")
+            ctx, pg = page(br); upload(pg); pg.evaluate(SLOW_WRITE_MS, 3500); pg.click("[data-keep]"); pg.wait_for_timeout(300)
+            up5(pg, SF2)
+            route(pg, "#/c/c1/books/bank", 500)
+            a = ask(pg)
+            ok("Kept for Sample Traders Pvt Ltd, Nov 2026" in a, "c5d. the leave question says Nov is kept: " + a)
+            press(pg, "drop")
+            ok("c1" in pg.evaluate(HELD), "c5d. held right after leaving")
+            pg.wait_for_timeout(3800); settle(pg, 400)
+            st = pg.evaluate(STORED, "c1")
+            ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and not any(x.startswith("202611/") for x in st["sal"]), "c5d. Oct stored, Nov not (%s)" % st["sal"])
+            ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "c5d. Oct's write done: Nov's rows still held, the browser asks (%s)" % pg.evaluate(HELD))
+            route(pg, "#/c/c1/books/payroll", 900)
+            body = pg.inner_text("[data-payroll]")
+            ok(pg.locator("[data-keep]").count() == 1 and "Nov 2026 salaries" in body, "c5d. back on Payroll: Nov's rows there with Save: " + pg.inner_text("[data-pr-now]"))
+            if pg.locator("[data-keep]").count(): pg.click("[data-keep]")
+            pg.wait_for_timeout(3900); settle(pg, 400)
+            st = pg.evaluate(STORED, "c1")
+            ok(len(st["sal"]) == 4 and pg.evaluate(HELD) == [] and not pg.evaluate(BU), "c5d. Save: both months stored, nothing held (%s)" % st["sal"])
+            ctx.close()
+        if want("c5e"):
+            print("== c5e. (check 5 #5) Oct's sheet being written; a corrected Oct sheet read and set aside (Leave without saving): still kept when the first is stored")
+            octb = os.path.join(tmp, "salary-oct-b.csv"); open(octb, "w").write(SHEET.replace("T02,Test Person Two,31,15000,6000,21000,1800,200,0,19000", "T02,Test Person Two,31,16000,6000,22000,1800,200,0,20000"))
+            ctx, pg = page(br); upload(pg); pg.evaluate(SLOW_WRITE_MS, 3500); pg.click("[data-keep]"); pg.wait_for_timeout(300)
+            pg.set_input_files("[data-sheet-in]", octb); settle(pg, 500)
+            ok("50,000" in pg.inner_text("[data-payroll]"), "c5e. the corrected sheet on the page during the write")
+            pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 400)
+            ok(pg.locator("[data-leave-go]").count() == 1, "c5e. Nov picked: the page asks")
+            if pg.locator("[data-leave-go]").count(): pg.click("[data-leave-go]"); settle(pg, 400)
+            ok("c1" in pg.evaluate(HELD) and "Oct 2026" in pg.inner_text("[data-pr-now]"), "c5e. set aside, said: " + pg.inner_text("[data-pr-now]").replace("\n", " | "))
+            pg.wait_for_timeout(3800); settle(pg, 400)
+            st = pg.evaluate(STORED, "c1"); n = pg.inner_text("[data-pr-now]").replace("\n", " | ")
+            ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and any("2 employees saved for Oct 2026." in t for t in toasts(pg)), "c5e. the first sheet stored and said (%s)" % st["sal"])
+            ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "c5e. the corrected sheet set aside is still held (%s)" % pg.evaluate(HELD))
+            ok("Oct 2026" in n and ("did not save" in n or "not saved yet" in n), "c5e. the page still says Oct's salaries are not saved: " + n)
+            w = "[data-pr-continue]" if pg.locator("[data-pr-continue]").count() else "[data-pr-aside='202610']"
+            if pg.locator(w).count(): pg.click(w); settle(pg, 500)
+            body = pg.inner_text("[data-payroll]")
+            ok("50,000" in body and pg.locator("[data-keep]").count() == 1, "c5e. the corrected figures opened again, with Save: " + pg.inner_text("[data-pr-now]").replace("\n", " | "))
+            ctx.close()
+        if want("c5f"):
+            print("== c5f. (check 5 low) a refused Save while another sheet's columns are being checked: that sheet stays, the rows kept for their month and said")
+            other = os.path.join(tmp, "salary-other-layout.csv"); open(other, "w").write("\n".join(["Staff No,Staff Member,Paid Days,Basic Pay,Total Earnings,Take Home,Pay Month", "T09,Test Person Nine,30,9000,9000,9000,Nov-2026"]))
+            ctx, pg = page(br); upload(pg); pg.evaluate(SLOWFAIL, 3000); pg.click("[data-keep]"); pg.wait_for_timeout(300)
+            pg.set_input_files("[data-sheet-in]", other); settle(pg, 700)
+            ok(pg.locator("[data-step=map]").count() == 1, "c5f. the other sheet's columns are being checked")
+            pg.wait_for_timeout(3200); settle(pg, 400)
+            ok(pg.locator("[data-step=map]").count() == 1 and "Staff Member" in pg.inner_text("[data-payroll]"), "c5f. refused: the sheet being checked is still on the page")
+            ok(any("Kept for Sample Traders Pvt Ltd, Oct 2026" in t for t in toasts(pg)) and not saidSaved(toasts(pg)) and "c1" in pg.evaluate(HELD), "c5f. Oct's rows kept and said, never 'saved' (%s)" % toasts(pg)[-1:])
+            ctx.close()
         br.close()
 finally:
     srv.shutdown()
