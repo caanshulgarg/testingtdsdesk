@@ -353,6 +353,8 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
   ok(r5.kind === "suggest", "(fix r1, high 2) another ledger's masked number fits the printed one: a suggestion (" + r5.kind + ")");
   const r6 = one(A, [L("Zeta Bank", "001122334455"), L("Zeta Two", "009988776655"), L("Omega Bank", "556677889900")], "001122334455");
   ok(r6.kind === "auto" && r6.pre === "Zeta Bank", "(fix r1, high 2) control: the other ledgers' numbers do not fit: FinCom confirms Zeta Bank (" + r6.kind + " " + (r6.pre || "") + ")");
+  const r8 = one(A, [L("Omega Bank OD", "001122334455")], "001122334455");
+  ok(r8.kind === "auto" && r8.pre === "Omega Bank OD", "(fix r1, high 2) control, no needless question: the account keeps its full number, the statement prints it and the one ledger has it (whatever its name): FinCom confirms it (" + r8.kind + ")");
   const r7 = one(A, [L("Zeta Bank", "001122334455"), L("Zeta Two", "1122334455")], "001122334455");
   ok(r7.kind !== "auto", "(fix r1, high 2) control: two ledgers with the same number, zeros aside: never auto (" + r7.kind + ")"); }
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");

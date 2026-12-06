@@ -201,11 +201,12 @@ function bankLedgerDecide(co, acc, stNo, list, st){
       // (and never while another bank ledger carries the same digits, too short to be a full number: "9955" and "000009955")
       const twinLed = leds.some(l => l !== by[0] && !bankNoFull(l.acNo) && !new RegExp("[" + BANK_MK + "]|\\.{2,}", "i").test(String(l.acNo || "")) && bankDigits(l.acNo) && bankNo0(bankDigits(l.acNo)) === bankNo0(no));
       // (fix round 1, high 2) nor while another bank ledger's number (full, a mask or a last 4) may be this number too: one
-      // that ends with it or is its end (the rule's "yes" or "prefix"), nor into a ledger named for another bank: those
-      // are a suggestion for a person to confirm, as on staging
+      // that ends with it or is its end (the rule's "yes" or "prefix"), nor, when the account keeps no full number of its
+      // own (the statement is the only witness), into a ledger named for another bank: those are a suggestion for a person
+      // to confirm, as on staging
       const nN = bankStNo(no), rival = leds.some(l => l !== by[0] && /\d/.test(String(l.acNo || "")) && ["yes", "prefix"].includes(bankNoCmp({acct: l.acNo}, nN)));
       const bw0 = bankWords(acc.bank).split(" ").filter(Boolean), xb0 = (String(by[0].name).toLowerCase().match(/([a-z]+)\s+bank\b/) || [])[1], lw0 = " " + bankWords(by[0].name) + " ";
-      const elseBank = !!(xb0 && bw0.length && !bw0.includes(xb0)) || others.some(a => { const w = bankWords(a.bank); return w && w !== bankWords(acc.bank) && lw0.includes(" " + w + " ") && !(bankWords(acc.bank) && lw0.includes(" " + bankWords(acc.bank) + " ")); });
+      const elseBank = !aNo && (!!(xb0 && bw0.length && !bw0.includes(xb0)) || others.some(a => { const w = bankWords(a.bank); return w && w !== bankWords(acc.bank) && lw0.includes(" " + w + " ") && !(bankWords(acc.bank) && lw0.includes(" " + bankWords(acc.bank) + " ")); }));
       if (!noNum && !twinLed && !rival && !elseBank && !(chk && !n.full) && !(chk && bankNo0(n.full) !== bankNo0(bankNoFull(by[0].acNo))) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
       return mk("suggest", {suggest: by[0].name});
     }
