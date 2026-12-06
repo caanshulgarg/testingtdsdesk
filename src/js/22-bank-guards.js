@@ -156,7 +156,9 @@ function bankAccIs(a, meta, last4, noAlias, why){
   // or an IFSC (acc.bankBy, src/js/22-written-rules.js); the statement's by its IFSC or its heading (statementMeta
   // bankBy). An account saved before (base's list-order name) or named from a sheet's narration is never sure: matched by
   // its last four as before the branch. The same bank in any common form (SBI, State Bank of India, SBIN) is one bank; a
-  // bank FinCom does not know is never another bank
+  // bank FinCom does not know is never another bank. A statement whose bank is a guess (bankBy "guess": also an IFSC read
+  // from a row under the headings, a party's in a narration) is never of another bank: the last four, and the IFSCs when
+  // both sides have one, as before the branch (check round 1 of fix round 2 of 06-Dec)
   const bk = v => String(v || "").toLowerCase().replace(/\b(bank|ltd|limited|of|the)\b|[^a-z]/g, "");
   const SHORT = {SBIN: "sbi statebank state", HDFC: "hdfc", ICIC: "icici", UTIB: "axis", KKBK: "kotak kotakmahindra", PUNB: "pnb punjabnational",
     BARB: "bob baroda", YESB: "yes", IDFB: "idfc idfcfirst", INDB: "indusind", CNRB: "canara", UBIN: "ubi union unionindia", BKID: "boi india",
@@ -168,7 +170,7 @@ function bankAccIs(a, meta, last4, noAlias, why){
   // (an account made before the branch has no bankBy: its IFSC may be a narration's, base read any labelled one, so its
   // bank is never sure: check round 2 of fix round 3, the next month's masked statement was refused as "of another bank")
   const sureOf = (bank, ifsc, by) => ifsc ? byIfsc(ifsc) : (by === "head" || by === "ifsc") ? byName(bank) : "";
-  const p = a.bankBy === "head" || a.bankBy === "ifsc" ? sureOf(a.bank, a.ifsc, a.bankBy) : "", q = sureOf(meta.bank, meta.ifsc, meta.bankBy);
+  const p = a.bankBy === "head" || a.bankBy === "ifsc" ? sureOf(a.bank, a.ifsc, a.bankBy) : "", q = meta.bankBy === "head" || meta.bankBy === "ifsc" ? sureOf(meta.bank, meta.ifsc, meta.bankBy) : "";
   const other = !!(p && q && p !== q && bk(a.bank) !== bk(meta.bank));
   const full = v => /^\d{9,}$/.test(String(v || "").replace(/^0+/, "")) ? String(v).replace(/^0+/, "") : "", x = full(a.acct), y = full(meta.acct);
   // (why.weak: matched, if at all, by the last four digits alone, with no IFSC, full number or sure bank on both sides)

@@ -371,7 +371,12 @@ function statementMeta(lines, tail){
   const coop = byIfsc && byIfsc[0] === "IBKL" && !/\bIDBI\b/i.test(head) && lines.map(l => String(l).split(/\s+[-–|]\s+|\s+statement\b/i)[0].trim()).find(l => /\bbank\b/i.test(l) && l.length <= 60 && !bankNameIn(l) &&
     /co-?op|sahakari|urban|nagrik|gramin|bank\s*(?:ltd|limited)\b/i.test(l) && !/:|\b(?:savings|current|account|branch)\b/i.test(l));
   if (coop) meta.bank = coop;
-  if (meta.bank) meta.bankBy = icici || byIfsc ? "ifsc" : inHead && inHead.sure ? "head" : "guess";
+  // (check round 1 of fix round 2 of 06-Dec: an IFSC read while the heading's bank is not sure names the statement as before
+  // the branch, but is sure only when it stands labelled in the heading itself; one from a row under the headings may be a
+  // party's in a narration: a guess, so the own account is matched by its last four as before the branch, never refused
+  // as "of another bank")
+  const hIfsc = HU.match(IFSC_RE), ifscSure = icici || (inHead && inHead.sure) || (hIfsc && hIfsc[1] === meta.ifsc);
+  if (meta.bank) meta.bankBy = icici || (byIfsc && ifscSure) ? "ifsc" : inHead && inHead.sure ? "head" : "guess";
   const D = "(\\d{1,2}[\\s\\/.\\-][A-Za-z0-9]{2,9}[\\s\\/.\\-]\\d{2,4}|\\S+)", per = txt.match(new RegExp("(?:from|period)(?:\\s*date)?\\s*[:\\-]?\\s*" + D + "\\s*(?:to|-)(?:\\s*date)?\\s*[:\\-]?\\s*" + D, "i"));
   if (per){ meta.from = bankDate(per[1]); meta.to = bankDate(per[2]); }
   const ob = txt.match(/(?:opening\s*bal(?:ance)?|bal(?:ance)?\s*(?:brought|b\/)\s*f(?:or)?w?(?:ar)?d?|b\/f\s*bal(?:ance)?)[^0-9\-]{0,20}(-?[\d,]+\.\d{2})\s*(dr|cr)?/i);
