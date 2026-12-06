@@ -19,7 +19,7 @@
 // Book upload); nothing new is asked of the bridge or of Tally. No computer's name anywhere here.
 import { Component, useEffect, useState } from "react";
 import { linkTo, Pick, ChangePick, booksLoad, firstSync, syncPoll, openFromTally } from "./TallyCompanies.jsx";
-import { checkAll, connSig, bridgesOf, NO_TALLY, rowsLast, placeOf, LEDN, ASKED_N, rowsFor, quickRows, openingsAll, openingsDecide, rupees, matches, headWords, ownState, localBridges, rescanLocal, lookOnce, aimLocal, LOCALB, YES, NO, NOTYET, BLOCKED } from "../lib/tallySimple.js";
+import { checkAll, connSig, bridgesOf, NO_TALLY, rowsLast, placeOf, LEDN, ASKED_N, rowsFor, quickRows, openingsAll, openingsDecide, rupees, matches, headWords, ownState, localBridges, rescanLocal, lookOnce, aimLocal, LOCALB, YES, NO, NOTYET } from "../lib/tallySimple.js";
 import { coKey, tallyDevs, pcRawOf, farLine } from "../lib/tallyState.js";
 import { bridgeStopped as stopped0, bridgeBack as back0, stoppedWhere } from "../lib/bridgeStop.js";   // bridge 2.5.10: a bridge stopped, or back by itself
 import { ledgersHeld, LED_N, ledBook, cloudLedgerCount, baseKey, stallWhy, companyRows, unlink, runPress, runWords, runSettle, runBusy, keepWaitWords, readOf } from "./TallyCompanies.jsx";
@@ -29,7 +29,9 @@ import OlderEntries, { TurnOn, owner, TURN_FROM } from "./TallyFetch.jsx";
 import { TellLine, TellPcs, tellRow } from "./TallyTell.jsx";   // Tally tell (migration 221): the one sentence a company, the computers' lines
 import { PostingWait } from "./StuckJobs.jsx";
 import { press, say, busyOf, saidOf, Said, useSaid, errWords, VIEW_ONLY } from "./TallyBtn.jsx";   // next-buttons: every click says what came of it
-import { ackSnap } from "../lib/pickAck.js";   // bridge 2.5.10: what the bridge said of it
+import { ackSnap } from "../lib/pickAck.js";
+import { AllowSteps, AllowOpt } from "./LocalAllow.jsx";   // next-fix-local-allow: the browser's leave to reach this computer
+import { askAllow, blocked } from "../lib/ownBridge.js";   // bridge 2.5.10: what the bridge said of it
 // each connected client's ledger count from FinCom's cloud (tally_ledgers, counted; kept a minute), asked once a minute at most
 function countLedgers(rows) {
   rows.forEach((r) => {
@@ -160,6 +162,9 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
     <div className="tsm-guide-top"><b>{"Connect Tally · " + who + " · all 6 steps done ✓"}</b>
       <span className="tsm-guide-links">{recheck}<button type="button" className="linkbtn" data-tsm-show="" onClick={() => set({ open: true })}>Show the steps</button></span></div>{notSaved}{here}</section>;
   const a = now && now.act;
+  // review of round 5 (causes low 1, states low 4): the browser's leave (step 1 blocked or ask) has one action, Allow or
+  // Check again; a Download only on its own line below, while this browser does not know its bridge is installed
+  const leave = !!now && now.n === 1 && (now.hook === "blocked" || now.hook === "ask");
   let btn = null;
   if (a && a.kind === "download") btn = download;
   else if (a && a.kind === "link" && canWrite()) btn = a.co ? <ConnectBtn r={a.r} co={a.co} label="Link" hook={{ "data-tsm-go": "connect", "data-tsm-go-client": a.co.id }} />
@@ -167,16 +172,23 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
   // (still looking for this login's bridge: the Download stays in reach meanwhile)
   else if (now && now.n === 1 && now.hook === "checking") btn = download;
   else if (a && a.kind === "rekey") btn = <button type="button" className="btn primary" data-tsm-go="rekey" disabled={OC.busy === "c"} onClick={() => { doConnect(true).finally(again); }}>{OC.busy === "c" ? "Connecting…" : "Connect this computer"}</button>;
-  else if (a && a.kind === "check") btn = <>{now.n === 1 && download}<button type="button" className={"btn" + (now.n === 1 ? "" : " primary")} data-tsm-go="check" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></>;
+  // next-fix-local-allow: the browser asks the person itself (one press); no Download while FinCom's cloud hears the firm's bridges
+  // (review of round 0, M1: one look at a time; the steps by hand when the browser showed no box)
+  else if (a && a.kind === "allow") btn = <><button type="button" className="btn primary" data-tsm-go="allow" disabled={!!LOCALB.busy} onClick={() => { askAllow(); render(); setTimeout(render, 1600); }}>{LOCALB.busy ? "Asking…" : "Allow"}</button></>;
+  else if (a && a.kind === "check") btn = <>{now.n === 1 && !leave && !now.noDl && download}<button type="button" className={"btn" + (now.n === 1 ? "" : " primary")} data-tsm-go="check" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></>;
   const copy = a && a.free ? <button type="button" className="linkbtn" data-tsm-port-copy={a.free} onClick={() => (navigator.clipboard ? navigator.clipboard.writeText(String(a.free)) : Promise.reject()).then(() => toast("Port " + a.free + " copied."), () => toast("Could not copy; type " + a.free + ".", {sticky: false}))}>{"Copy " + a.free}</button> : null;
   // (the step to do now says what to do inside its own row, as the approved design)
   const nowBlock = now && <div className="tsm-now">
-      <div className="tsm-now-text" data-tsm-now={now.n} data-tsm-now-hook={now.hook || undefined}>{"Step " + now.n + ": " + now.say}</div>
+      <div className="tsm-now-text" data-tsm-now={now.n} data-tsm-now-hook={now.hook || undefined}>{"Step " + now.n + ": " + now.say}{(now.hook === "blocked" || (now.hook === "ask" && LOCALB.noBox)) && <AllowSteps card />}</div>
       {(btn || copy) && <span className="tsm-now-act">{btn}{copy}</span>}
+      {leave && !now.noDl && <div className="tsm-note" data-tsm-dl-alt="">If FinCom Bridge is not installed on this computer: {download}</div>}
       {a && a.kind === "link" && a.co && canWrite() && !pick && <button type="button" className="linkbtn" data-tsm-go-choose="" onClick={() => setPick(true)}>Choose another client</button>}
       {/* next-fix-steps-exact: this browser reaches no bridge of its own; what each Windows login's bridge told FinCom's cloud */}
-      {now.heard && now.heard.length > 0 && <div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
-        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.user + ": " + x.say}</li>))}</ul></div>}
+      {/* next-fix-local-allow: folded, for support */}
+      {/* (review of round 3, L6: folded only on the browser's-leave step 1; other steps as before) */}
+      {now.heard && now.heard.length > 0 && (() => { const list = <div className="tsm-note" data-tsm-cloud-heard=""><div>What FinCom Bridge in each Windows login told FinCom in the last 3 minutes:</div>
+        <ul className="tsm-heard" data-tsm-cloud-knows="">{now.heard.map((g) => g.lines.map((x) => <li key={g.pc + "|" + x.user}>{x.user + ": " + x.say}</li>))}</ul></div>;
+        return ["blocked", "ask"].includes(now.hook) ? <details className="tsm-more" data-tsm-more=""><summary className="linkbtn">More (for support)</summary>{list}</details> : list; })()}
     </div>;
   return <section className="tsm-card tsm-guide" aria-label="Connect Tally" data-tsm-guide={now ? now.n : "done"} data-tsm-hook={now ? now.hook || undefined : undefined} data-tsm-login={cs.login || undefined} data-tsm-forced={forced ? "" : undefined}>
     <div className="tsm-guide-top"><b className="tsm-guide-title">Connect Tally</b><span className="tsm-note" data-tsm-who="">{who}</span>
@@ -195,7 +207,7 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
     {a && a.kind === "link" && canWrite() && pick && <div className="tsm-pick" data-tsm-guide-pick=""><Pick r={a.r} co={null} pre="" onClose={() => setPick(false)} /></div>}
     {/* Set up again / another computer (openConnectTally(1)): the one Download for that other login */}
     {forced && !(now && now.n === 1) && another}
-    {now && now.n === 1 && connectPanel && !["blocked", "refused", "nobeat"].includes(now.hook) && <div className="tsm-guide-panel" data-tsm-panel="">{connectPanel}</div>}
+    {now && now.n === 1 && connectPanel && !["blocked", "ask", "refused", "nobeat"].includes(now.hook) && <div className="tsm-guide-panel" data-tsm-panel="">{connectPanel}</div>}
     {notSaved}
     {here}
   </section>;
@@ -962,6 +974,14 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   // bridge 2.5.10: every bridge of the firm silent over 10 minutes (lib/bridgeStop.js): said first; one back by itself
   let stop = null, back = null;
   try { const dv = tallyDevs(); stop = bridgeStopped(dv); back = stop ? null : bridgeBack(dv); } catch (e) { stop = back = null; }
+  // (review of round 0, L2: a bridge kept from before sign-out, the browser not let in: step 1 says it all, one action)
+  // (review of round 2, 2: the browser may not look, so it cannot tell "stopped" from "not allowed": step 1's leave only)
+  const kept = !!(cs.now && cs.now.kept), leave = down && ["blocked", "ask"].includes(cs.now.hook);
+  // (check round 1, states 2: only the browser's real leave (blocked: this browser's own fact of a bridge here); a laptop on
+  // "denied" keeps base's "stopped answering" title above step 1, as its signs say)
+  if (kept || (leave && blocked())) stop = back = null;
+  // (review of round 1, L2: step 1's Allow is the one action: no Check again beside it; round 2, L6: nor beside its own)
+  const ask = down && cs.now.hook === "ask";
   if (!ready) { dot = "idle"; title = "Looking for your Tally…"; sub = ""; }
   else if (stop) { dot = "warn"; title = stop.title; sub = stop.todo; }
   // a computer with no bridge of its own (a laptop, a Mac): next-tally-own-status (the owner, 13-Nov-2026): grey, "No
@@ -970,17 +990,23 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   else if (cs.mode === "laptop") { dot = "idle"; title = NO_TALLY;
     sub = [nOfW(rows.filter((r) => r.kind === "client" && r.c.w === YES).length, "client linked", "clients linked"), lastAny ? "last entry " + lastWords(lastAny) : ""].filter(Boolean).join(" · "); }
   else if (cs.mode === "error" || !login) { dot = "idle"; title = "Tally"; sub = "The state could not be worked out just now."; }
-  else if (down) { dot = "warn"; title = "Not connected yet: step " + cs.now.n + " of 6"; sub = "Do the step below, then press Check again. Nothing else is needed."; }
+  else if (down) { dot = "warn"; title = (kept ? "Not confirmed yet: step " : "Not connected yet: step ") + cs.now.n + " of 6"; sub = ask ? "Do the step below: press Allow. Nothing else is needed." : "Do the step below, then press Check again." + (leave && !cs.now.noDl ? "" : " Nothing else is needed."); }
   else { dot = "ok"; title = "Connected to Tally";
     sub = [ok.length === 1 ? "TallyPrime on port " + ok[0].port : ok.length > 1 ? ok.length + " Tallys (ports " + ok.map((t) => t.port).join(", ") + ")" : "TallyPrime",
       nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }
+  // (review of round 3, L4: the Allow line shows and the step to do has its own Check again: that one only)
+  const dupCk = ready && far === "blocked" && down && !!cs.now.act && cs.now.act.kind === "check";
+  // (review of round 4, 11: the Allow line's own Allow is the one action: no Check again beside it)
+  const allowGo = ready && far === "blocked" && LOCALB.perm === "prompt";
   const many = !down && login && (T.tallys.length > 1 || T.unknown.length > 0 && ok.length > 1);
   return <section className="tsm-card tpt-top" aria-label="Your Tally" data-tsm-top={down ? "down" : login ? "up" : cs.mode} data-tsm-head="" data-tsm-stopped={stop ? "" : undefined}>
     <div className="tpt-top-main"><Dot k={dot} /><div className="tpt-top-words"><div className="tpt-top-title" data-tsm-top-title="">{title}</div>
       {sub && <div className="tsm-note" data-tsm-top-sub="">{sub}</div>}
       {many && T.tallys.map((t) => <div key={t.port} className="tsm-note" data-tsm-top-tally={t.port}>{"port " + t.port + " · " + t.state + (t.ok ? " · " + nOfW(t.names.length, "company", "companies") : cs.steps[2] && cs.steps[2].state !== "done" ? " · what to do: step 3" : "")}</div>)}
       {!many && off.length > 0 && !down && off.map((t) => <div key={t.port} className="tsm-note" data-tsm-top-tally={t.port}>{"port " + t.port + " · " + t.state}</div>)}
-      {ready && far && <div className="tsm-note" data-tsm-bridge-say="far">{"This browser does not reach FinCom Bridge in this Windows login now. Shown: what that bridge last sent to FinCom’s cloud." + (o.far === "blocked" ? " " + BLOCKED : "")}</div>}
+      {/* next-fix-local-allow: the browser may not reach this login's bridge, FinCom's cloud hears it: one optional line */}
+      {ready && far === "blocked" && <AllowOpt key={(o.own || {}).how || ""} onAllow={LOCALB.perm === "prompt" ? () => { askAllow(); render(); setTimeout(render, 1600); } : null} busy={!!LOCALB.busy} noBox={!!LOCALB.noBox} />}
+      {ready && far && far !== "blocked" && <div className="tsm-note" data-tsm-bridge-say="far">This browser does not reach FinCom Bridge in this Windows login now. Shown: what that bridge last sent to FinCom’s cloud.</div>}
       {ready && o.unsure && <div className="tsm-note" data-tsm-unsure="">Showing your bridge (not confirmed).</div>}
       {/* next-tally-progress (the owner's Mac): this computer's own check, never holding the page; the rest is the cloud's */}
       {cs.mode === "laptop" && <div className="tsm-note" data-tsm-nobridge="">{LOCALB.busy ? "Looking for a bridge on this computer…" : "No bridge on this computer"}</div>}
@@ -988,14 +1014,14 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {kw && <div className="tsm-note tpt-wait" data-tsm-top-wait="" role="status">{kw}</div>}
       {ready && stop && title !== stop.title && <div className="tsm-note bad" data-tsm-top-stopped="" role="status">{stop.title + ". " + stop.todo}</div>}
       {ready && back && <div className="tsm-note" data-tsm-top-back={back.why} role="status">{back.text}</div>}
-      {said && !ck && <div className="tsm-note" data-tsm-top-checked="" data-checked="" role="status">{said + (down ? " Not connected yet: step " + cs.now.n + " of 6." : "")}</div>}
+      {said && !ck && <div className="tsm-note" data-tsm-top-checked="" data-checked="" role="status">{said}</div>}
       {/* next-tally-simple2: a posting this computer's bridge holds (StuckJobs: Stop posting), one line in this card */}
       <PostingWait beat={beat} hook="panel" /></div></div>
     <span className="tpt-top-acts">
       {/* next-tally-simple2: How to connect opens the six steps under this card */}
       {cs.mode === "laptop" && <button type="button" className="linkbtn" data-tsm-steps-link="laptop" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
       {login && !down && <button type="button" className="linkbtn" data-tsm-steps-link="" aria-expanded={shown ? "true" : "false"} onClick={steps}>{shown ? "Hide how to connect" : "How to connect"}</button>}
-      <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button></span>
+      {!leave && !dupCk && !allowGo && <button type="button" className="btn tpt-btn" data-tsm-top-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}</span>
   </section>;
 }
 // not connected and no client in the table: the short card (the design's "Clients and Tally" under the steps)

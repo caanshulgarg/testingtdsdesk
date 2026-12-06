@@ -129,23 +129,116 @@ const BookSync = {
     const w = saved ? this.work(saved) : {}, sb = await this.loadBase(cid);
     await this.keepBase(cid, 0, this.within(sb.base || {}, w));
     if (typeof BookItems !== "object") return;
-    const s = await BookItems.state(cid), have = BookItems.split(w), base = {};
-    Object.keys(s.base || {}).forEach(x => { if (s.base[x] !== "gone" && have.has(x)) base[x] = s.base[x]; });
-    Object.assign(s, {seq: 0, base, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
+    const s = await BookItems.state(cid), have = BookItems.split(w), base = {}, lay = new Set();
+    // (fix round 8) an object the copy holds (the ITR state a save built from nothing): not agreed either; the server's is laid
+    // under it when it comes (BookItems.take), and it is not sent before
+    Object.keys(s.base || {}).forEach(x => { if (s.base[x] === "gone" || !have.has(x)) return; const it = have.get(x); if (it.i[0] === "." && this.isObj(it.d)) lay.add(x); else base[x] = s.base[x]; });
+    Object.assign(s, {seq: 0, base, lay: lay.size ? lay : undefined, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
     await BookItems.keep(cid);
   },
   // the older path's record cut to what the copy holds: its parts, their keys and listed ids (one level, as items are)
+  isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); },
+  // (fix round 8) and an object in a part cut to the fields the copy holds, so the merge keeps the server's other fields
   within(base, mine){
-    const out = {}, obj = v => v && typeof v === "object" && !Array.isArray(v), ids = v => Array.isArray(v) && v.every(x => x && typeof x.id === "string");
+    const out = {}, obj = this.isObj, ids = v => Array.isArray(v) && v.every(x => x && typeof x.id === "string");
+    // (fix round 9) a field that is an object in both cut to the copy's keys too (the ITR's accepted notes), so the merge keeps the server's others
+    const cut = (b, m) => { const o = {}; Object.keys(b).forEach(f => { if (m[f] !== undefined) o[f] = obj(b[f]) && obj(m[f]) ? cut(b[f], m[f]) : b[f]; }); return o; };
     Object.keys(base).forEach(k => {
       const b = base[k], m = mine[k];
       if (m === undefined) return;
-      if (obj(b) && obj(m)){ out[k] = {}; Object.keys(b).forEach(x => { if (m[x] !== undefined) out[k][x] = b[x]; }); }
+      if (obj(b) && obj(m)){ out[k] = {}; Object.keys(b).forEach(x => { if (m[x] !== undefined) out[k][x] = obj(b[x]) && obj(m[x]) ? cut(b[x], m[x]) : b[x]; }); }
       else if (ids(b) && ids(m)){ const has = new Set(m.map(x => x.id)); out[k] = b.filter(x => has.has(x.id)); }
       else out[k] = b;
     });
     return out;
   },
+  // (fix round 9) an object of a copy found wiped laid over the server's: the copy's fields win, a field that is an object in
+  // both keeps the server's keys too (the ITR's accepted notes), a list of entries in both keeps the server's the copy lacks
+  // (the ITR's versions, matched by number and time)
+  layOver(srv, mine){
+    const out = Object.assign({}, srv, mine), obj = this.isObj, rows = v => Array.isArray(v) && v.every(obj), key = x => x.n !== undefined || x.at !== undefined ? x.n + "|" + x.at : JSON.stringify(x);
+    Object.keys(mine).forEach(f => {
+      if (obj(srv[f]) && obj(mine[f])) out[f] = Object.assign({}, srv[f], mine[f]);
+      else if (rows(srv[f]) && rows(mine[f])){ const has = new Set(mine[f].map(key)); out[f] = srv[f].filter(x => !has.has(key(x))).concat(mine[f]); }
+    });
+    return out;
+  },
+  // the older path's merge with a record cut by distrust (revision 0): the copy's objects that differ from the server's laid
+  // over the server's lists of entries as above (the merge keeps one side of a list)
+  unite(merged, mine, theirs){
+    const obj = this.isObj, rows = v => Array.isArray(v) && v.every(obj);
+    if (!obj(merged) || !obj(mine) || !obj(theirs)) return merged;
+    merged = Object.assign({}, merged);
+    Object.keys(mine).forEach(k => {
+      if (!obj(mine[k]) || !obj(theirs[k]) || !obj(merged[k])) return;
+      Object.keys(mine[k]).forEach(x => {
+        const m = mine[k][x], t = theirs[k][x], g = merged[k][x];
+        if (!obj(m) || !obj(t) || !obj(g)) return;
+        const l = this.layOver(t, m), o = Object.assign({}, g);
+        Object.keys(m).forEach(f => { if (rows(m[f]) && rows(t[f])) o[f] = l[f]; });
+        merged[k] = Object.assign({}, merged[k], {[x]: o});
+      });
+    });
+    return merged;
+  },
+  // (round 6) a salary list is sent (an item of live sync, the blob) only when every month the server's list holds is in
+  // this copy or was taken out here by the person (dropMonths, by the pages that remove or replace salary). A month missing
+  // without that is the server's: put back into this copy first (the copy wiped by the old bug held one month, and its list
+  // was sent in place of the server's when the server held its salary as one list, as a Payroll keep sends it)
+  monthOf(r){ return r && typeof r === "object" ? String(r.month || String(r.date || "").slice(0, 7).replace("-", "")) : ""; },
+  gone: {},
+  // (fix round 9) g.rep: the ids of the rows the person replaced or took out here (Payroll's Replace them, a new salary sheet):
+  // with the months taken out, the only rows the server holds and this copy lacks that are removed there
+  goneOf(cid){ const g = this.gone[cid] || (this.gone[cid] = new Set()); if (!g.rep) g.rep = new Set(); if (!g.at) g.at = IDBStore.get("salgone:" + cid).then(m => { ((m && m.months) || []).forEach(x => g.add(x)); ((m && m.rep) || []).forEach(x => g.rep.add(x)); }, () => {}); return g.at.then(() => g); },
+  async keepGone(cid){ const g = await this.goneOf(cid); try { await IDBStore.write([["salgone:" + cid, {months: [...g], rep: [...g.rep]}]]); } catch (e){} },
+  dropMonths(b, before){
+    if (!b || !b.cid) return;
+    const now = new Set((b.salary || []).map(r => this.monthOf(r))), out = [...new Set((before || []).map(r => this.monthOf(r)))].filter(m => !now.has(m)), g = this.gone[b.cid] || (this.gone[b.cid] = new Set());
+    const ids = new Set((b.salary || []).map(r => r && r.id).filter(Boolean)), rep = (before || []).filter(r => r && r.id && !ids.has(r.id)).map(r => r.id);
+    if (!out.length && !rep.length) return;
+    if (!g.rep) g.rep = new Set();
+    out.forEach(m => g.add(m)); rep.forEach(id => g.rep.add(id));
+    return this.keepGone(b.cid);
+  },
+  // the months of the server's list (or what was agreed with it) missing here that the person did not take out
+  async salaryLost(cid, theirs, mine){
+    const have = new Set((Array.isArray(mine) ? mine : []).map(r => this.monthOf(r))), g = await this.goneOf(cid);
+    return [...new Set((Array.isArray(theirs) ? theirs : []).map(r => this.monthOf(r)))].filter(m => !have.has(m) && !g.has(m));
+  },
+  // a list with the server's months it lacks (not taken out by the person) put in front; its own months win
+  async withMonths(cid, mine, theirs){
+    const have = new Set((mine || []).map(r => this.monthOf(r))), g = await this.goneOf(cid);
+    return (Array.isArray(theirs) ? theirs : []).filter(r => !have.has(this.monthOf(r)) && !g.has(this.monthOf(r))).map(r => clone(r)).concat(mine || []);
+  },
+  // those months of the server's list put into this copy and kept here; the list sent then, or null when not done
+  // (check round 7) put into the salary as it is when the server's answer came (a month kept meanwhile stays), never into
+  // books still opening (nothing is written then: the caller sends again once they are open)
+  async fillSalary(cid, mine, theirs){
+    await this.goneOf(cid);
+    if (this.opening(cid)) return null;
+    if (S.books && S.books.cid === cid){
+      const list = await this.withMonths(cid, S.books.salary, theirs);
+      if (this.opening(cid) || !S.books || S.books.cid !== cid) return null;
+      S.books.salary = list; await saveBooks({fromCloud: true}); try { render(); } catch (e){}
+      return clone(list);
+    }
+    const saved = await Books.load(cid, true);
+    if (!saved || saved.cid !== cid) return this.withMonths(cid, mine, theirs);
+    const list = await this.withMonths(cid, saved.salary, theirs);
+    if (S.books && S.books.cid === cid) return null;     // opened meanwhile: the open books are filled on the next pass
+    saved.salary = list; await Books.save(cid, saved);
+    return clone(list);
+  },
+  // the removals sent: their marks done with (those set since stay)
+  // (fix round 9) live items: only the marks of months the server no longer holds rows of that this copy lacks, and of rows
+  // the server no longer holds
+  async goneDone(cid, was, wasRep, held){
+    const g = await this.goneOf(cid), done = was.filter(m => !held.months.has(m)), gone = wasRep.filter(id => !held.ids.has(id));
+    if (!done.length && !gone.length) return;
+    done.forEach(m => g.delete(m)); gone.forEach(id => g.rep.delete(id));
+    await this.keepGone(cid);
+  },
+  async goneSent(cid, was){ if (!was.length) return; const g = await this.goneOf(cid); was.forEach(m => g.delete(m)); g.rep.clear(); await this.keepGone(cid); },
   // (check 3) the work parts this copy lacks entirely that this browser's sync record (either path) holds items for
   async lacking(cid, saved){
     const keys = this.keys().filter(k => saved[k] === undefined), out = new Set(), sb = await this.loadBase(cid);
@@ -201,11 +294,19 @@ const BookSync = {
         // live sync (BookItems.pushNow), the server's part stays
         Object.keys(s.base || {}).forEach(k => { if (mine[k] === undefined) mine[k] = s.base[k]; });
         if (s.rev > 0 && this.same(mine, s.base)) break;          // nothing new here
+        // (round 6) the salary list sent only with every month agreed with the server, or taken out by the person
+        const was = [...(await this.goneOf(cid))];
+        if (s.base && Array.isArray(s.base.salary) && !this.same(mine.salary, s.base.salary) && (await this.salaryLost(cid, s.base.salary, mine.salary)).length){
+          const row = await this.fetch(cid), list = await this.fillSalary(cid, mine.salary, row && row.data && row.data.salary);
+          if (!list || this.opening(cid)){ s.again = true; break; }
+          mine.salary = list;
+        }
         const res = await this.rpc("save_client_books", {p_client: cid, p_part: this.PART, p_base: s.rev, p_data: mine});
-        if (res && res.ok){ await this.keepBase(cid, res.rev, mine); s.at = Date.now(); break; }
+        if (res && res.ok){ await this.keepBase(cid, res.rev, mine); s.at = Date.now(); await this.goneSent(cid, was); break; }
         // someone saved first: merge with theirs and try again on top of their revision
         const theirs = (res && res.data) || {}, clash = [];
-        const merged = this.merge(s.base || {}, mine, theirs, [], clash);
+        let merged = this.merge(s.base || {}, mine, theirs, [], clash);
+        if (s.rev === 0 && Object.keys(s.base || {}).length) merged = this.unite(merged, mine, theirs);    // (fix round 9) a record cut by distrust
         // (next-fix-books-opening, check 1) the books began opening meanwhile (the placeholder): nothing kept nor put in; sent
         // again (and merged then) once they are open
         if (this.opening(cid)){ s.again = true; break; }
@@ -238,7 +339,11 @@ const BookSync = {
       if (!row){ upload = true; }                                    // first time: this browser's work goes up
       else if (row.rev !== s.rev){
         const mine = (await this.localWork(cid)) || {}, clash = [];
-        const merged = s.rev === 0 && !Object.keys(s.base || {}).length && !Object.keys(mine).length ? row.data : this.merge(s.base || {}, mine, row.data || {}, [], clash);
+        let merged = s.rev === 0 && !Object.keys(s.base || {}).length && !Object.keys(mine).length ? row.data : this.merge(s.base || {}, mine, row.data || {}, [], clash);
+        if (s.rev === 0 && Object.keys(s.base || {}).length) merged = this.unite(merged, mine, row.data || {});    // (fix round 9) a record cut by distrust
+        // (fix round 8) this copy's own salary months (not in what was agreed) kept when the merge took the server's list
+        const sb0 = (s.base || {}).salary, was = new Set((Array.isArray(sb0) ? sb0 : []).map(r => this.monthOf(r))), own = Array.isArray(mine.salary) ? mine.salary.filter(r => !was.has(this.monthOf(r))) : [];
+        if (merged && own.length && (merged.salary === undefined || Array.isArray(merged.salary))) merged.salary = await this.withMonths(cid, merged.salary, own);
         // (next-fix-books-opening, check 1) the books are being opened (the placeholder): their revision is not kept nor put
         // into the placeholder (lost when the books read replace it, then sent over the server's): read again once open
         if (this.opening(cid)) throw (later = true, new Error("opening"));
