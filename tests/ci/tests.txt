@@ -334,6 +334,9 @@ run_books_opening.py                  600  TDSDESK_SITE=../app/dist-test BOOKSOP
 run_books_opening.py                  300  TDSDESK_SITE=../app/dist-test BOOKSOPEN_ONLY=r5
 run_books_opening.py                  600  TDSDESK_SITE=../app/dist-test BOOKSOPEN_ONLY=r6
 run_books_opening.py                  600  TDSDESK_SITE=../app/dist-test BOOKSOPEN_ONLY=r7
+run_books_opening.py                  600  TDSDESK_SITE=../app/dist-test BOOKSOPEN_ONLY=r8
+run_books_opening.py                  600  TDSDESK_SITE=../app/dist-test BOOKSOPEN_ONLY=r9
+run_books_opening.py                  600  TDSDESK_SITE=../app/dist-test BOOKSOPEN_ONLY=r10
 run_recorder_masters_server.py        180
 run_ledger_delete_guid.py             120
 run_tds_rate_words.py                 120  TDSDESK_SITE=../app/dist-test

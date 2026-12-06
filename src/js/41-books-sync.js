@@ -133,8 +133,7 @@ const BookSync = {
     // (fix round 8) an object the copy holds (the ITR state a save built from nothing): not agreed either; the server's is laid
     // under it when it comes (BookItems.take), and it is not sent before
     Object.keys(s.base || {}).forEach(x => { if (s.base[x] === "gone" || !have.has(x)) return; const it = have.get(x); if (it.i[0] === "." && this.isObj(it.d)) lay.add(x); else base[x] = s.base[x]; });
-    // (fix round 9) and marked found wiped: only such a copy gets the salary rows its server list hides (BookItems.pushNow)
-    Object.assign(s, {seq: 0, base, lay: lay.size ? lay : undefined, wiped: true, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
+    Object.assign(s, {seq: 0, base, lay: lay.size ? lay : undefined, clean: null, own: undefined, healed: undefined, held: undefined, bv: (s.bv || 0) + 1});
     await BookItems.keep(cid);
   },
   // the older path's record cut to what the copy holds: its parts, their keys and listed ids (one level, as items are)

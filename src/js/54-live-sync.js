@@ -78,11 +78,11 @@ Object.assign(BookItems, {
     let s = this.st[cid];
     if (s && s.ready) return s;
     s = this.st[cid] = s || {seq: 0, base: {}, chain: Promise.resolve()};
-    try { const m = await IDBStore.get("bookitems:" + cid); if (m){ s.seq = m.seq || 0; s.base = m.base || {}; if (typeof m.healed === "string") s.healed = m.healed; if (Array.isArray(m.own)) s.own = new Set(m.own); if (Array.isArray(m.lay)) s.lay = new Set(m.lay); if (m.wiped) s.wiped = true; } } catch (e){}
+    try { const m = await IDBStore.get("bookitems:" + cid); if (m){ s.seq = m.seq || 0; s.base = m.base || {}; if (typeof m.healed === "string") s.healed = m.healed; if (Array.isArray(m.own)) s.own = new Set(m.own); if (Array.isArray(m.lay)) s.lay = new Set(m.lay); } } catch (e){}
     s.ready = true;
     return s;
   },
-  async keep(cid){ const s = this.st[cid]; try { await IDBStore.write([["bookitems:" + cid, {seq: s.seq, base: s.base, healed: typeof s.healed === "string" ? s.healed : undefined, own: s.own && s.own.size ? Array.from(s.own) : undefined, lay: s.lay && s.lay.size ? Array.from(s.lay) : undefined, wiped: s.wiped || undefined, at: new Date().toISOString()}]]); } catch (e){} },
+  async keep(cid){ const s = this.st[cid]; try { await IDBStore.write([["bookitems:" + cid, {seq: s.seq, base: s.base, healed: typeof s.healed === "string" ? s.healed : undefined, own: s.own && s.own.size ? Array.from(s.own) : undefined, lay: s.lay && s.lay.size ? Array.from(s.lay) : undefined, at: new Date().toISOString()}]]); } catch (e){} },
   // one thing at a time for a client: fetching, sending and live changes are not interleaved
   queue(cid, fn){ const s = this.st[cid] || (this.st[cid] = {seq: 0, base: {}, chain: Promise.resolve()}); const p = s.chain.then(fn, fn); s.chain = p.catch(() => {}); return p; },
   // ---------- from the server
@@ -317,20 +317,16 @@ Object.assign(BookItems, {
     // (round 6) a salary list sent whole, or salary rows sent as removed: only with every month of the server's list here or
     // taken out by the person (BookSync.salaryLost); else the server's months are put into this copy first, then it is sent
     const g0 = await BookSync.goneOf(cid), was = [...g0], wasRep = [...g0.rep];
-    let last = null, kept = false;
+    let last = null;
     if (send.some(x => x[2].k === "salary" && (x[2].i === "" || x[2].del))){
       let lost;
       try {
         const rows = await this.fetch(cid, 0, "salary"), srv = {}; this.put(srv, rows.map(r => ({k: r.key, i: r.item, o: r.ord, d: r.data, del: r.deleted})));
-        // (fix round 8) the server's rows this copy lacks that its one list hides (an older build held their removal back)
-        // count too: their months are put into this copy, never removed for being missing here
-        // (fix round 9) only into a copy found wiped (BookSync.distrust); any other copy takes the server's list as it is
-        // (a month taken out of it elsewhere stays out) and the rows stay on the server, as before
+        // (fix round 10) every copy takes the server's list as it is (a month taken out of it elsewhere stays out); the rows
+        // its one list hides (an older build held their removal back) stay on the server, as on base
         last = new Map(); rows.forEach(r => last.set(r.item, r));
-        const sm = new Set((srv.salary || []).map(r => BookSync.monthOf(r))), hid = !s.wiped ? [] : [...last.values()].filter(r => r.item[0] === "#" && !r.deleted && r.data && !mine.has(this.ik("salary", r.item)) && !sm.has(BookSync.monthOf(r.data))).map(r => r.data);
-        const theirs = (Array.isArray(srv.salary) ? srv.salary : []).concat(hid);
+        const theirs = Array.isArray(srv.salary) ? srv.salary : [];
         lost = await BookSync.salaryLost(cid, theirs, work.salary);
-        if (!lost.length && s.wiped){ s.wiped = undefined; kept = true; }
         if (lost.length && !again){
           // (check round 7) not while the books open (nothing written then): again once they are open
           if (!(await BookSync.fillSalary(cid, work.salary, theirs))){ setTimeout(() => this.schedule(cid), 2000); return 0; }
@@ -352,7 +348,6 @@ Object.assign(BookItems, {
           if (m === null) continue;
           if (ids.has(r.data.id) || (!g.has(m) && !g.rep.has(r.data.id))){ send.splice(n, 1); held = true; }
         }
-        if (kept) await this.keep(cid);       // (fix round 9) the copy no longer marked found wiped
       } catch (e){ s.error = e.message; Live.fail(e); await this.keep(cid); return 0; }
       if (lost.length){ held = true; for (let n = send.length - 1; n >= 0; n--) if (send[n][2].k === "salary") send.splice(n, 1); }
     }
