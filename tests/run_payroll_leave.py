@@ -1,35 +1,32 @@
 """python3 tests/run_payroll_leave.py - Payroll's salaries not saved, and the app's own leave question (next-fix-payroll-clear,
 review 6 #1/#2). The real books store, the real openBooks and saveBooks; made-up clients and employees only.
-The rule: the leave question's Save is offered, and saves, only into the open, fully opened books of the client the rows
-belong to; "saved" is said only once saveBooks has done it. In every other case (the books still opening, another client
-open) nothing is written anywhere: the rows stay kept for that client and month, and the question says so.
+The rule (check 2): the leave question never offers Save for Payroll's salaries and writes nothing: the rows stay kept for
+their client and month, the question says so ("Leave, keep for later"), and they are saved on the Payroll page, whose Save
+says "saved" only once saveBooks has done it.
   A. (#1) c1's store read slow (its books still opening), then left for c2: no Save offered, "Kept for <client>, <month>.
      Open Payroll for <client> to save them.", "Leave, keep for later"; nothing written; c1 again: the rows there, Save
      saves them, and a later save of c1 keeps them
   B. (#2) a save of c1 still being written (slow write), then left for c2: no write over it (the newer change kept)
-  C. the same client, its books fully open (to another page of it): Save offered and saves, said after the save; this
-     client's books open from this browser's copy but still loading: nothing written, kept, said
-  D. a save that fails: kept for its client and month, never "saved"
+  C. the same client, its books fully open (to another page of it): no Save offered, kept and said; back on Payroll the
+     rows there and its Save stores them
+  D. the leave question writes nothing (saveBooks never called from it)
   E. (review 7 #1) left with "Leave, keep for later": the rows kept in memory only, so the browser asks before a reload or
      close (beforeunload prevented); signed out: nothing kept, nothing asked
   F. (review 7 #1) another month picked and "Leave without saving" (set aside for their month): the browser asks too
   G. (review 7 #2) the page's own Save, and the leave card's "Save them", when the store refuses the write: never "saved",
      the rows still on the page and kept, the reason said, the page not left
-  H. (review 7 low 3) the leave question's Save, its write still going on: not stamped "saved" yet and the browser still asks;
-     stamped once stored; a save whose write fails keeps the rows and the browser asks
-  I. (review 8 #1) a leave-question save that fails takes back only its own rows: a later save of the client said saved stays
-  J. (review 8 #2) that failure while the client's Payroll is open: the rows set aside there, kept and shown
   K. (review 8 #3/#7) salaries typed and not saved: the browser asks; the owner's "Remove these salaries" drops kept rows
   L. (review 8 #11) a refused Save, another client, back: never shown as saved (Books.mem), the browser asks
   M. (review 8 #7) a viewer's rows are shown only: never kept, nothing asked
-  N. (check 1 #1/#6, U1/T1) salaries typed in, Use these salaries, saved by the leave question: nothing held, the browser
-     does not ask, the page never says them typed or not saved
-  O. (check 1 #6, U2) typing started and cancelled, the month's sheet saved on the page: the typed draft dropped too
-  P. (check 1 #2, T3) a failed leave-question save handed to the open page never replaces newer rows set aside there
+  N. (check 1 #1/#6, U1/T1) salaries typed in, Use these salaries, the page left: kept, never saved; Save on the page: nothing
+     held, the browser does not ask, the page never says them typed or not saved
+  O. (check 1 #6, U2) typing started and cancelled, the month's sheet saved on the page: the typed draft dropped too, and said
   Q. (check 1 #3) a saved month opened with Edit and closed with Cancel: nothing said typed; the page and the browser agree
   R. (check 1 #4) the books could not be opened, another month set aside: one primary (Try again)
-  S. (check 1 lows 1/4) a month still being written by the leave question is not listed as saved; Remove says what it did;
-     a month set aside said on a saved month too
+  S. (check 1 low 4) Remove says what it did; a month set aside said on a saved month too
+  T. (check 2 #1/#7) salaries typed after leaving the page with others not saved: never removed by anything else ending
+  U. (check 2 #3) Oct left not saved, back and Oct picked: never said saved while the store does not have it
+  V. (check 2 #4/#6) Oct left not saved, back on that Payroll: the rows or the way to them shown with no forced redraw
 Run under flock /tmp/fincom-app.lock with the other screen tests. LEAVE_PORT (8743)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -111,6 +108,7 @@ HELD = "() => window.FinComPayrollHeld()"
 SLOWFAIL = """(ms) => { const r = Books.saveNow; window.__sf = 1; Books.saveNow = function() { const self = this, a = arguments;
   if (window.__sf) { window.__sf = 0; return new Promise((ok, no) => setTimeout(() => no(new Error('Made-up write failure')), ms)); }
   return r.apply(self, a); }; if (typeof Engine === 'object') Engine.canStore = () => false; }"""
+SLOW_WRITE_MS = """(ms) => { const r = Books.saveNow; Books.saveNow = function() { const self = this, a = arguments; return new Promise((ok) => setTimeout(ok, ms)).then(() => r.apply(self, a)); }; }"""
 SLOW_WRITE = """() => { const r = Books.saveNow; Books.saveNow = function() { const self = this, a = arguments; return new Promise((ok) => setTimeout(ok, 2500)).then(() => r.apply(self, a)); }; }"""
 try:
     with sync_playwright() as p:
@@ -159,15 +157,18 @@ try:
         n = sum(1 for x in st["sal"] if x.startswith("202610/")); held = "c1" in pg.evaluate("() => window.FinComPayrollHeld()")
         ok((n == 2 and not held and any("2 employees saved: Oct 2026 salaries for Sample Traders Pvt Ltd" in t for t in ts)) or (n == 0 and held and not saidSaved(ts) and (KEPT in q or any(KEPT in t for t in ts))), "B. leaving: the rows either saved into c1 (and said) or kept for c1 and said so (never silent, never said saved): store %s, kept %s, toasts %s" % (st["sal"], held, ts[-2:]))
         ctx.close()
-        print("== C. the same client, its books fully open: Save saves, said after; still loading: kept")
+        print("== C. (check 2) the same client, its books fully open: no Save offered, kept and said; saved on the page")
         ctx, pg = page(br); upload(pg)
         pg.evaluate("() => goClient('bank')"); settle(pg, 900)
         q = ask(pg)
-        ok(pg.locator("[data-leave-ask] [data-leave=save]").count() == 1 and "Oct 2026 salaries for Sample Traders Pvt Ltd" in q, "C. another page of the same client, books open: Save offered: " + q)
-        press(pg, "save"); settle(pg, 900)
+        ok(pg.locator("[data-leave-ask] [data-leave=save]").count() == 0 and KEPT in q and pg.inner_text("[data-leave-ask] [data-leave=drop]").strip() == "Leave, keep for later", "C. another page of the same client, books open: no Save offered, kept and said: " + q)
+        press(pg, "save") or press(pg, "drop")
         st = pg.evaluate(STORED, "c1")
-        ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and st["n"] >= 4 and any("2 employees saved: Oct 2026 salaries for Sample Traders Pvt Ltd" in t for t in toasts(pg)), "C. saved into c1's books, and said (%s, %s)" % (st["sal"], toasts(pg)[-1:]))
-        ok("c1" not in pg.evaluate("() => window.FinComPayrollHeld()"), "C. nothing held any more")
+        ok(not any(x.startswith("202610/") for x in st["sal"]) and not saidSaved(toasts(pg)) and "c1" in pg.evaluate(HELD), "C. nothing written, never said saved, kept for c1 (%s, %s)" % (st["sal"], toasts(pg)[-1:]))
+        route(pg, "#/c/c1/books/payroll", 900)
+        if pg.locator("[data-keep]").count(): pg.click("[data-keep]"); settle(pg, 900)
+        st = pg.evaluate(STORED, "c1")
+        ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and st["n"] >= 4 and any("2 employees saved for Oct 2026" in t for t in toasts(pg)) and not pg.evaluate(HELD), "C. back on Payroll, Save: stored, said, nothing held (%s, %s)" % (st["sal"], toasts(pg)[-1:]))
         ctx.close()
         ctx, pg = page(br); upload(pg)
         st0 = pg.evaluate(STORED, "c1")
@@ -176,13 +177,13 @@ try:
         ok(r is False and pg.evaluate(STORED, "c1") == st0 and any(KEPT in t for t in toasts(pg)) and not saidSaved(toasts(pg)), "C. c1's books still loading from this browser's copy: nothing written, kept and said (%s, %s)" % (r, toasts(pg)[-1:]))
         ok("c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "C. still loading: the rows kept for c1")
         ctx.close()
-        print("== D. a save that fails: kept, never 'saved'")
+        print("== D. (check 2) the leave question writes nothing")
         ctx, pg = page(br); upload(pg)
-        pg.evaluate("() => { window.saveBooks = async () => ({ok: false, why: 'Made-up failure.'}); }")
+        pg.evaluate("() => { const s = window.saveBooks; window.__sb = 0; window.saveBooks = function() { window.__sb++; return s.apply(this, arguments); }; }")
         pg.evaluate("() => goClient('bank')"); settle(pg, 900)
-        press(pg, "save"); settle(pg, 700)
+        press(pg, "save") or press(pg, "drop"); settle(pg, 700)
         ts = toasts(pg)
-        ok(not saidSaved(ts) and any(KEPT in t for t in ts) and "c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "D. failed: kept for its client and month, said (%s)" % ts[-2:])
+        ok(pg.evaluate("() => window.__sb") == 0 and not saidSaved(ts) and "c1" in pg.evaluate("() => window.FinComPayrollHeld()"), "D. nothing written (saveBooks called %d times), kept for c1 (%s)" % (pg.evaluate("() => window.__sb"), ts[-2:]))
         ctx.close()
         BU = "() => { const e = new Event('beforeunload', {cancelable: true}); window.dispatchEvent(e); return e.defaultPrevented; }"
         HELD = "() => window.FinComPayrollHeld()"
@@ -195,8 +196,8 @@ try:
         pg.evaluate("() => { window.saveBooks = async () => ({ok: false, why: 'Made-up failure.'}); }")
         route(pg, "#/c/c1/books/payroll", 1200)
         pg.evaluate("() => goClient('bank')"); settle(pg, 900)
-        press(pg, "save"); settle(pg, 700)
-        ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "E. the leave question's Save failed: kept for c1 (%s), the browser asks (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
+        press(pg, "save") or press(pg, "drop")
+        ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "E. left the same client's Payroll: kept for c1 (%s), the browser asks (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
         pg.evaluate("() => { if (typeof forgetUnsaved === 'function') forgetUnsaved(); else window.FinComPayrollForget(); }"); settle(pg, 300)
         ok(not pg.evaluate(HELD) and not pg.evaluate(BU), "E. signed out (forgetUnsaved): nothing kept, nothing asked (%s, %s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
         ctx.close()
@@ -231,64 +232,7 @@ try:
         ok(not (saidSaved(ts) and not stored), "G. the leave card's 'Save them': never 'saved' when the store refused it (said %s, store %s)" % (saidSaved(ts), st["sal"]))
         ok(stored or (pg.locator("[data-step=read]").count() == 1 and "Oct 2026 salaries" in pg.inner_text("[data-step=read]") and pg.locator("[data-keep]").count() == 1), "G. not stored: still on Oct, its salaries there to save (not moved on to Nov)")
         ctx.close()
-        print("== H. (review 7 low 3) the leave question's Save while its write goes on")
-        ctx, pg = page(br); upload(pg)
-        pg.evaluate(SLOW_WRITE)
-        pg.evaluate("() => goClient('bank')"); settle(pg, 300)
-        press(pg, "save"); pg.wait_for_timeout(300)
-        st0 = pg.evaluate("() => !!((S.companies.c1.saved || {})['payroll:c1'])")
-        ok(not st0 and pg.evaluate(BU), "H. still being written: not stamped saved (%s), the browser asks (%s)" % (st0, pg.evaluate(BU)))
-        pg.wait_for_timeout(3500)
-        st = pg.evaluate(STORED, "c1")
-        ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and pg.evaluate("() => !!((S.companies.c1.saved || {})['payroll:c1'])") and not pg.evaluate(BU) and not pg.evaluate(HELD), "H. once stored: stamped, nothing kept, nothing asked (%s)" % st["sal"])
-        ctx.close()
-        print("== I. (review 8 #1) a leave-question save that fails takes back only its own rows: a later save of the client stays")
-        SLOWFAIL = """(ms) => { const r = Books.saveNow; window.__sf = 1; Books.saveNow = function() { const self = this, a = arguments;
-          if (window.__sf) { window.__sf = 0; return new Promise((ok, no) => setTimeout(() => no(new Error('Made-up write failure')), ms)); }
-          return r.apply(self, a); }; if (typeof Engine === 'object') Engine.canStore = () => false; }"""
         SFN = os.path.join(tmp, "salary-nov.csv"); open(SFN, "w").write(SHEET.replace("Oct-2026", "Nov-2026").replace("T01,Test Person One", "N01,Test Person Three").replace("T02,Test Person Two", "N02,Test Person Four"))
-        ctx, pg = page(br)
-        pg.set_input_files("[data-sheet-in]", SFN); settle(pg, 600)
-        if pg.locator("[data-step=map] [data-save-rule]").count(): pg.click("[data-save-rule]"); settle(pg, 500)
-        pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 600)
-        if pg.locator("[data-leave-go]").count(): pg.click("[data-leave-go]"); settle(pg, 600)
-        upload(pg)
-        pg.evaluate(SLOWFAIL, 5000)
-        pg.evaluate("() => goClient('bank')"); pg.wait_for_timeout(500)
-        press(pg, "save"); pg.wait_for_timeout(300)
-        route(pg, "#/c/c1/books/payroll", 600)
-        if pg.locator("[data-pr-continue]").count(): pg.click("[data-pr-continue]"); settle(pg, 500)
-        ok(pg.locator("[data-keep]").count() == 1 and "Nov 2026" in pg.inner_text("[data-step=read]"), "I. Nov (set aside) open again, to save")
-        pg.click("[data-keep]"); pg.wait_for_timeout(7500)
-        ts = toasts(pg)
-        ok(any("2 employees saved for Nov 2026" in t for t in ts) and any("Made-up write failure" in t and "Kept for" in t for t in ts), "I. Nov said saved, Oct's failed save said kept (%s)" % ts[-3:])
-        mem = pg.evaluate("() => (S.books.salary || []).map((r) => r.month + '/' + r.name)")
-        ok(sum(1 for x in mem if x.startswith("202611/")) == 2 and not any(x.startswith("202610/") for x in mem), "I. memory: Nov still there, only Oct's rows taken out (%s)" % mem)
-        ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "I. Oct still kept for c1 (%s), the browser asks (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
-        pg.evaluate("async () => { S.books.meta = Object.assign({}, S.books.meta, {note: 'LATER-EDIT'}); await saveBooks(); }"); settle(pg, 800)
-        st = pg.evaluate(STORED, "c1")
-        ok(sum(1 for x in st["sal"] if x.startswith("202611/")) == 2 and st["note"] == "LATER-EDIT", "I. a later save of c1: Nov, said saved, still in the store (%s)" % st)
-        ctx.close()
-        print("== J. (review 8 #2) the leave question's save fails while that client's Payroll is open: the rows kept, shown there")
-        ctx, pg = page(br); upload(pg)
-        pg.evaluate(SLOWFAIL, 2500)
-        pg.evaluate("() => goClient('bank')"); pg.wait_for_timeout(500)
-        press(pg, "save"); pg.wait_for_timeout(200)
-        route(pg, "#/c/c1/books/payroll", 300)
-        pg.wait_for_timeout(3200)
-        ts = toasts(pg)
-        ok(any(KEPT in t for t in ts) and not saidSaved(ts), "J. the failure said: kept (%s)" % ts[-1:])
-        pg.evaluate("() => render()"); settle(pg, 500)
-        held = pg.evaluate(HELD)
-        body = pg.inner_text("[data-payroll]")
-        ok("c1" in held and pg.evaluate(BU), "J. after a redraw: still kept for c1 (%s), the browser asks" % held)
-        ok(("You uploaded salaries for Oct 2026 and did not save them." in body and pg.locator("[data-pr-continue]").count() == 1) or ("Oct 2026’s salaries are not saved yet." in body and pg.locator("[data-pr-aside='202610']").count() == 1), "J. the page says so, with the way to them: " + body[:200].replace("\n", " | "))
-        for sel in ("[data-pr-continue]", "[data-pr-aside]"):
-            if pg.locator(sel).count(): pg.click(sel); settle(pg, 500); break
-        if pg.locator("[data-keep]").count(): pg.click("[data-keep]"); settle(pg, 900)
-        st = pg.evaluate(STORED, "c1")
-        ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and not pg.evaluate(HELD), "J. Continue, Save: stored, nothing kept any more (%s)" % st["sal"])
-        ctx.close()
         print("== K. (review 8 #3/#7) salaries typed in and not saved: the browser asks; Remove these salaries drops them")
         ctx, pg = page(br)
         pg.click("[data-manual]"); settle(pg, 500)
@@ -336,15 +280,18 @@ try:
         ok(not pg.evaluate(HELD) and not pg.evaluate(BU), "M. viewer, another month, another page: nothing kept, nothing asked")
         ctx.close()
         if want("N"):
-            print("== N. (check 1 #1/#6) typed in, Use these salaries, saved by the leave question: nothing held, nothing asked")
+            print("== N. (check 1 #1/#6) typed in, Use these salaries, the page left: kept; saved on the page: nothing held, nothing asked")
             ctx, pg = page(br); typein(pg)
             pg.click("[data-manual-done]"); settle(pg, 500)
             pg.evaluate("() => goClient('bank')"); settle(pg, 900)
-            press(pg, "save"); settle(pg, 900)
+            press(pg, "save") or press(pg, "drop")
             st, ts = pg.evaluate(STORED, "c1"), toasts(pg)
-            ok(any(x.endswith("/Test Person Five") for x in st["sal"]) and any("1 employee saved: " in t for t in ts), "N. saved by the leave question, and said (%s, %s)" % (st["sal"], ts[-1:]))
-            ok(not pg.evaluate(HELD) and not pg.evaluate(BU), "N. nothing held (%s), the browser does not ask (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
+            ok(not any(x.endswith("/Test Person Five") for x in st["sal"]) and not saidSaved(ts) and "c1" in pg.evaluate(HELD) and pg.evaluate(BU), "N. left: not written, never said saved, kept, the browser asks (%s, %s)" % (st["sal"], ts[-1:]))
             route(pg, "#/c/c1/books/payroll", 900)
+            if pg.locator("[data-keep]").count(): pg.click("[data-keep]"); settle(pg, 900)
+            st, ts = pg.evaluate(STORED, "c1"), toasts(pg)
+            ok(any(x.endswith("/Test Person Five") for x in st["sal"]) and any("1 employee saved for " in t for t in ts), "N. back on Payroll, Save: stored, and said (%s, %s)" % (st["sal"], ts[-1:]))
+            ok(not pg.evaluate(HELD) and not pg.evaluate(BU), "N. nothing held (%s), the browser does not ask (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
             n = pg.inner_text("[data-pr-now]")
             ok("did not save them" not in n and "not saved yet" not in n and not pg.evaluate(HELD), "N. back on Payroll: never said typed and not saved: " + n.replace("\n", " | "))
             ctx.close()
@@ -355,34 +302,15 @@ try:
             pg.fill("[data-step=manual] input[type=month]", "2026-10"); settle(pg, 300)
             pg.fill("[aria-label='Employee row 1']", "Test Person One"); pg.fill("[aria-label='Basic row 1']", "20000"); pg.wait_for_timeout(300)
             pg.click("[data-manual-cancel]"); settle(pg, 300)
+            n0 = pg.inner_text("[data-pr-now]")
             upload(pg)
             pg.click("[data-keep]"); settle(pg, 900)
             ok(sum(1 for x in pg.evaluate(STORED, "c1")["sal"] if x.startswith("202610/")) == 2, "O. Oct's sheet saved on the page")
+            ok("You typed salaries for Oct 2026" in n0 and any("The salaries you typed for Oct 2026 are replaced by these." in t for t in toasts(pg)), "O. (check 2 low 2) the typed salaries replaced by the sheet: said (%r, %s)" % (n0, toasts(pg)[-1:]))
             ok(not pg.evaluate(HELD) and not pg.evaluate(BU), "O. nothing held (%s), the browser does not ask (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
             pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 600)
             n = pg.inner_text("[data-pr-now]")
             ok("not saved yet" not in n and "did not save them" not in n, "O. on Nov: Oct never said not saved: " + n.replace("\n", " | "))
-            ctx.close()
-        if want("P"):
-            print("== P. (check 1 #2) a failed leave-question save never replaces newer rows set aside for the same month")
-            SFB = os.path.join(tmp, "salary-oct-b.csv"); open(SFB, "w").write("\n".join(SHEET.split("\n")[:2]).replace("Test Person One", "Other Person Three"))
-            ctx, pg = page(br); upload(pg)
-            pg.evaluate(SLOWFAIL, 6000)
-            pg.evaluate("() => goClient('bank')"); settle(pg, 500)
-            press(pg, "save"); pg.wait_for_timeout(200)
-            route(pg, "#/c/c1/books/payroll", 600)
-            pg.set_input_files("[data-sheet-in]", SFB); settle(pg, 600)
-            if pg.locator("[data-step=map] [data-save-rule]").count(): pg.click("[data-save-rule]"); settle(pg, 500)
-            pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 500)
-            if pg.locator("[data-leave-go]").count(): pg.click("[data-leave-go]"); settle(pg, 500)
-            pg.wait_for_timeout(6500); settle(pg, 400)
-            ts = toasts(pg)
-            ok(any("Made-up write failure" in t for t in ts) and not saidSaved(ts), "P. the failure said, never 'saved' (%s)" % ts[-1:])
-            ok(any("not kept" in t for t in ts), "P. said that the failed save's salaries were not kept, the newer ones are (%s)" % ts[-1:])
-            if pg.locator("[data-pr-aside]").count(): pg.click("[data-pr-aside]"); settle(pg, 600)
-            body = pg.inner_text("[data-payroll]")
-            ok("1 employee · gross ₹28,000" in body and "49,000" not in body, "P. Oct's set-aside rows are still the newer sheet B (1 employee, gross 28,000; sheet A had 2, gross 49,000): " + body[:400].replace("\n", " | "))
-            ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "P. B still kept for c1, the browser asks")
             ctx.close()
         if want("Q"):
             print("== Q. (check 1 #3) a saved month opened with Edit and closed with Cancel: nothing said typed")
@@ -404,24 +332,7 @@ try:
                 ok(pr == ["Try again"], "R. %d: books failed, Oct set aside: one primary, Try again (%s)" % (w, pr))
                 ctx.close()
         if want("S"):
-            print("== S. (check 1 lows 1/4) still being written: not listed as saved; Remove says what it did; aside said on a saved month")
-            ctx, pg = page(br); upload(pg)
-            pg.evaluate(SLOWFAIL, 3000)
-            pg.evaluate("() => goClient('bank')"); settle(pg, 500)
-            press(pg, "save"); pg.wait_for_timeout(200)
-            route(pg, "#/c/c1/books/payroll", 500)
-            ok(pg.locator("[data-kept-open='202610']").count() == 0 and pg.locator("[data-kept-saving='202610']").count() == 1, "S. still being written: Oct not listed as saved, said as saving (%s)" % pg.evaluate("() => [...document.querySelectorAll('[data-kept]')].map((e) => e.innerText)"))
-            pg.wait_for_timeout(3500); settle(pg, 400)
-            ok(pg.locator("[data-kept='202610']").count() == 0, "S. the write failed: Oct not listed as saved")
-            ctx.close()
-            ctx, pg = page(br); upload(pg)
-            pg.evaluate(SLOW_WRITE)
-            pg.evaluate("() => goClient('bank')"); settle(pg, 300)
-            press(pg, "save"); pg.wait_for_timeout(200)
-            route(pg, "#/c/c1/books/payroll", 300)
-            pg.wait_for_timeout(3500); settle(pg, 400)
-            ok(pg.locator("[data-kept-open='202610']").count() == 1 and pg.locator("[data-kept-saving]").count() == 0, "S. once written: Oct listed as saved, with Open")
-            ctx.close()
+            print("== S. (check 1 low 4) Remove says what it did; aside said on a saved month")
             ctx, pg = page(br)
             SFN2 = os.path.join(tmp, "salary-nov2.csv"); open(SFN2, "w").write(SHEET.replace("Oct-2026", "Nov-2026"))
             upload(pg); pg.click("[data-keep]"); settle(pg, 900)
@@ -433,6 +344,55 @@ try:
             ok("Nov 2026’s salaries are not saved yet." in n and pg.locator("[data-pr-now] [data-pr-aside='202611']").count() == 1, "S. Oct saved shown, Nov set aside: said on the saved month too: " + n.replace("\n", " | "))
             if pg.locator("[data-pr-now] [data-pr-remove]").count(): pg.click("[data-pr-now] [data-pr-remove]"); settle(pg, 400)
             ok(any("Nov 2026" in t and "removed" in t for t in toasts(pg)) and not pg.evaluate(HELD), "S. Remove: said what it did (%s), nothing held" % toasts(pg)[-1:])
+            ctx.close()
+        if want("T"):
+            print("== T. (check 2 #1/#7) salaries typed after leaving the page with others not saved: never removed by anything else ending")
+            ctx, pg = page(br); upload(pg)
+            pg.evaluate(SLOW_WRITE_MS, 4000)
+            pg.evaluate("() => goClient('bank')"); settle(pg, 500)
+            press(pg, "save") or press(pg, "drop")
+            route(pg, "#/c/c1/books/payroll", 600)
+            pg.click("[data-manual]"); settle(pg, 500)
+            pg.fill("[data-step=manual] input[type=month]", "2026-10"); settle(pg, 300)
+            pg.fill("[aria-label='Employee row 1']", "Test Person Nine"); pg.fill("[aria-label='Basic row 1']", "9000"); pg.wait_for_timeout(300)
+            ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "T. typing Oct by hand: kept for c1, the browser asks")
+            pg.wait_for_timeout(5500); settle(pg, 300)
+            nm = pg.input_value("[aria-label='Employee row 1']") if pg.locator("[aria-label='Employee row 1']").count() else ""
+            ok(nm == "Test Person Nine", "T. 5 s later the typed row is still in the open table (%r)" % nm)
+            ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "T. still kept for c1 (%s), the browser still asks (%s)" % (pg.evaluate(HELD), pg.evaluate(BU)))
+            ctx.close()
+        if want("U"):
+            print("== U. (check 2 #3) Oct left not saved, back and Oct picked: never said saved while the store does not have it")
+            ctx, pg = page(br); upload(pg)
+            pg.evaluate(SLOWFAIL, 3000)
+            pg.evaluate("() => goClient('bank')"); settle(pg, 500)
+            press(pg, "save") or press(pg, "drop")
+            route(pg, "#/c/c1/books/payroll", 500)
+            pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 500)
+            if pg.locator("[data-leave-go]").count(): pg.click("[data-leave-go]"); settle(pg, 500)
+            for when in ("during", "after"):
+                if when == "after": pg.wait_for_timeout(3500); settle(pg, 300)
+                n, body = pg.inner_text("[data-pr-now]"), pg.inner_text("[data-payroll]")
+                st = pg.evaluate(STORED, "c1")
+                inStore = any(x.startswith("202610/") for x in st["sal"])
+                ok(inStore or (not n.startswith("Saved") and "replace the ones already saved" not in body and pg.locator("[data-kept='202610']").count() == 0), "U. %s: Oct not in the store, never said saved (%s): %s" % (when, st["sal"], n.replace("\n", " | ")))
+            ok(not any(x.startswith("202610/") for x in pg.evaluate(STORED, "c1")["sal"]) and "c1" in pg.evaluate(HELD), "U. nothing written; Oct still kept for c1 (%s)" % pg.evaluate(HELD))
+            ok(pg.locator("[data-keep]").count() == 1 and "Oct 2026 salaries" in pg.inner_text("[data-step=read]"), "U. Oct's rows on the page, to save")
+            ctx.close()
+        if want("V"):
+            print("== V. (check 2 #4/#6) Oct left not saved, back on that Payroll: the rows shown there without a forced redraw; no 'Open Payroll' toast on it")
+            ctx, pg = page(br); upload(pg)
+            pg.evaluate(SLOWFAIL, 2500)
+            pg.evaluate("() => goClient('bank')"); settle(pg, 500)
+            press(pg, "save") or press(pg, "drop")
+            route(pg, "#/c/c1/books/payroll", 300)
+            t0 = len(toasts(pg))
+            pg.wait_for_timeout(3500)
+            body = pg.inner_text("[data-payroll]")
+            ok(pg.locator("[data-kept-saving]").count() == 0 and "Saving Oct 2026" not in body, "V. nothing said as being saved: " + body[:200].replace("\n", " | "))
+            ok(("You uploaded salaries for Oct 2026 and did not save them." in body and pg.locator("[data-pr-continue]").count() == 1) or ("Oct 2026’s salaries are not saved yet." in body and pg.locator("[data-pr-aside='202610']").count() == 1) or (pg.locator("[data-keep]").count() == 1 and "Oct 2026 salaries" in pg.inner_text("[data-step=read]")), "V. Oct's rows there, or the way to them, with no forced redraw: " + body[:200].replace("\n", " | "))
+            ok(not any("Open Payroll for Sample Traders" in t for t in toasts(pg)[t0:]), "V. no toast telling to open the Payroll that is open (%s)" % toasts(pg)[t0:])
+            ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "V. kept for c1, the browser asks")
             ctx.close()
         br.close()
 finally:

@@ -746,7 +746,8 @@ try:
         for nm, drafts, books_part in (("MB part 2 in the proof, not in the books read since", dp2({"ok": True, "created": 1, "tallyId": "T2"}), True),
                                        ("MG Tally refused part 2", dp2(REFUSED), True),
                                        ("MF part 2 queued", dp2({"ok": False, "state": "sent", "msg": "Queued."}), True),
-                                       ("F1 one part, Tally refused it", [dict(DP[0], results={"dc-tp-202610-c1-p1": REFUSED})], False)):
+                                       ("F1 one part, Tally refused it", [dict(DP[0], results={"dc-tp-202610-c1-p1": REFUSED})], False),
+                                       ("F2 one part, sent before, Tally has not confirmed it", [dict(DP[0], results={"dc-tp-202610-c1-p1": {"ok": True, "state": "posted", "unconfirmed": True, "tallyId": "", "created": None, "msg": ""}})], False)):
             ctx, pg = page(br, {"tally": True}); pg.evaluate(APPROVED); pg.evaluate(TP_CLOUD, {"drafts": drafts}); settle(pg, 300); tally_oct(pg); settle(pg, 600)
             if books_part: pg.evaluate("([n, al]) => { S.books.vouchers.push({id: 'tp1', date: '20261031', type: 'Payroll', no: '9', narr: n, ent: []}); S.books.payroll.allocs = (S.books.payroll.allocs || []).concat(al); S.books.meta = Object.assign({}, S.books.meta, {cloud: {book: 'b1', days: {'20261031': '2026-12-03T10:00:00Z'}}}); }", [P1, AL])
             reopen(pg); n = now(pg)
@@ -754,6 +755,7 @@ try:
             if nm.startswith("MG"): ok("Part 1 of 2 is in Tally" in n and "pay head not found" in n and "follow" not in n, "40. %s: Tally's reason; never 'follows': %r" % (nm, n))
             if nm.startswith("MF"): ok("Part 1 of 2 is in Tally" in n and "follows when the Tally computer is on" in n, "40. %s: only a part still to go follows: %r" % (nm, n))
             if nm.startswith("F1"): ok("pay head not found" in n and "goes to Tally when" not in n and not n.startswith("Posted"), "40. %s: Tally's reason, never 'it goes to Tally when the Tally computer is on': %r" % (nm, n))
+            if nm.startswith("F2"): pf = card(pg, "[data-proof]"); ok(pf.startswith("Not confirmed in Tally yet") and "Not in Tally" not in pf, "40. (check 2 low 10) %s: the card titled Not confirmed in Tally yet, never Not in Tally: %r" % (nm, pf[:120]))
             if nm.startswith("F1"): pf = card(pg, "[data-proof]"); ok("Not all in Tally" not in pf and "Not in Tally" in pf, "40. (check 1 low 3) %s: the card titled Not in Tally, as the line says: %r" % (nm, pf[:80]))
             ctx.close()
         print("== 8. Employees, Form 16 and 24Q; a phone")
