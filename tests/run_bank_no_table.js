@@ -509,6 +509,36 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
 { const c = co([A]);
   const r = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Omega Bank OD", "001122334455"), L("Zeta Bank Two", "XXXXXXXX4455")], {acct: "001122334455", bank: "Zeta Bank", acctId: "a1"});
   ok(r.kind === "ask" && !r.suggest && !r.pre, "(fix r3, low 4) asked with no suggestion, never 'Zeta Bank Two' in place of the ledger with the exact number (" + r.kind + ", suggest " + r.suggest + ")"); }
+// (fix round 4, check round 2) an account kept as a mask that does not END in 4 known digits (a head-only mask, or a mask
+// kept with the last 4 digits of its digit run, as an upload makes it): its confirmed ledger whose number fits all the
+// account shows is posted into as on staging, never asked about with "not this bank account's number"; the words never
+// show an empty or shorter-than-4 number; the right ledger is still the suggestion when none is confirmed
+{ const dec = (acc, led, raw, conf) => { const c = co([acc]); if (conf) c.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"}; return X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", led)], {acct: raw, bank: "Zeta Bank", acctId: "a1"}); };
+  for (const [tag, acc, led, raw] of [["HM1", {acct: "0011XXXXXXXX", last4: ""}, "001122334455", "001122334455"], ["HM2", {acct: "0011XXXXXXXX", last4: ""}, "001122334455", "0011XXXXXXXX"],
+    ["K1", {acct: "1122XXXXXX44", last4: "2244"}, "112233445544", "1122XXXXXX44"], ["K1b", {acct: "1122XXXXXXXX", last4: ""}, "112233445566", "112233445566"]]){
+    const d = dec(acc, led, raw, true);
+    ok(d.kind === "ready" && !d.mismatch, "(fix r4, M1) " + tag + ": account " + acc.acct + "/" + acc.last4 + ", ledger " + led + ", statement " + raw + ": ready, no ledger question (" + d.kind + (d.mismatch ? ", mismatch, acctNot " + d.acctNot : "") + ")"); }
+  const g = dec({acct: "0011XXXXXXXX", last4: ""}, "001122334455", "0011XXXXXXXX", false);
+  ok(g.suggest === "Zeta Bank", "(fix r4, M1) nothing confirmed, a head-only mask: the ledger whose number fits it is the suggestion (" + g.kind + ", " + g.suggest + ")");
+  ok(typeof X.bankEnd4 === "function" && X.bankEnd4({acct: "0011XXXXXXXX", last4: ""}) === "" && X.bankEnd4({acct: "1122XXXXXX44", last4: "2244"}) === "" && X.bankEnd4({acct: "XXXXXXXX4455", last4: ""}) === "4455" && X.bankEnd4({acct: "", last4: "4455"}) === "4455"
+    && X.bankEnd4({acct: "001122334455", last4: "4455"}) === "4455" && X.bankEnd4({acct: "1122XXXXXXXX", last4: "4455"}) === "4455" && X.bankEnd4({acct: "", last4: ""}) === "", "(fix r4, M1) an account's last 4 only from digits known to be its end");
+  // the block stays where the end IS known: a last 4, a mask's last 4, a full number
+  for (const acc of [{acct: "", last4: "4455"}, {acct: "XXXXXXXX4455", last4: "4455"}, {acct: "0011XXXXXXXX", last4: "4455"}, {acct: "001122334455", last4: "4455"}]){
+    const d = dec(acc, "009988776655", "XXXXXXXX6655", true);
+    ok(d.kind !== "ready" && d.kind !== "auto" && (d.kind === "which" || d.mismatch === "Zeta Bank"), "(fix r4, M1) control: account " + acc.acct + "/" + acc.last4 + " against a ledger ending 6655 is still asked (" + d.kind + ")"); }
+  if (typeof X.bankLedWhy === "function") for (const acc of [{acct: "0011XXXXXXXX", last4: ""}, {acct: "1122XXXXXX44", last4: "2244"}, {acct: "", last4: ""}, {acct: "XXXXXXXXXX55", last4: ""}]) for (const q of [true, false]){
+    const w = X.bankLedWhy(acc, "001122334455", {mismatch: "Zeta Bank", ledNo: "009988776655", acctNot: true, stNot: false}, q);
+    ok(!/\(··\d{0,3}\)/.test(w) && !/\(\)/.test(w) && !/··(0011|1122|2244)/.test(w) && /Zeta Bank in Tally \(··6655\) is not this bank account’s number\.$/.test(w), "(fix r4, M1) the words never show an empty or short number, nor a mask's first digits as its last (" + w + ")"); }
+  ok(X.bankLedWhy({acct: "", last4: "4455"}, "001122334455", {mismatch: "Zeta Bank", ledNo: "009988776655", acctNot: true, stNot: false}, true) === "The number of Zeta Bank in Tally (··6655) is not this bank account’s number (··4455).", "(fix r4, M1) control: a known last 4 is said as before"); }
+// (fix round 4, M2) a ledger number in Tally with words, an IFSC or a branch code beside it: the person's say for the
+// statement, kept with the number as the decision reads it (bankStNo().full), holds: ready
+{ for (const no of ["009988776655 (Axis br)", "ZETA0001234 009988776655", "009988776655 Br 0263", "009988776655"]){
+    const c = co([A]); c.choices["bank:a1"] = {value: "Zeta Bank Cur", state: "confirmed"};
+    const st = {acct: "001122334455", bank: "Zeta Bank", acctId: "a1"}, ls = [L("Zeta Bank Cur", no)];
+    const d1 = X.bankLedgerDecide(c, c.bankAccounts[0], null, ls, st);
+    st.ledOk = {name: "Zeta Bank Cur", no: X.bankStNo(no).full};
+    const d2 = X.bankLedgerDecide(c, c.bankAccounts[0], null, ls, st);
+    ok(d1.mismatch === "Zeta Bank Cur" && d2.kind === "ready", "(fix r4, M2) ledger number '" + no + "': asked, and the say kept with the decision's reading of it holds (" + d1.kind + " -> " + d2.kind + ")"); } }
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");

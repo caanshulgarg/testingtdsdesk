@@ -116,6 +116,58 @@ with sync_playwright() as p:
     press(A, ms=1800)
     ok(A.evaluate("() => window.__sent") == SENT1, "case 18 control: '0011XXXX44' on 0011223344 posts at once (%s)" % A.evaluate("() => window.__sent"))
     close_ask()
+    # ---- fix round 4 (check round 2 of 06-Dec-2026)
+    print("fix round 4: an account kept as a mask whose end is not known posts as before; a ledger number with words or an IFSC beside it: the first pick posts")
+    def pick(v):
+        A.select_option("#app [data-post-ask-pick]", v); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
+    def rowpost():
+        A.evaluate("() => { window.__toasts = []; const r = B().rows.find(x => x.state === 'ready'); if (r) bankRowAct('post', r.id); }"); A.wait_for_timeout(1500)
+        return A.evaluate("() => window.__toasts")
+    PT = {"postTo": "ZZ Basics Traders"}
+    # (M1) the account is kept as a mask that does not end in 4 known digits; its confirmed ledger's number fits all it shows
+    for tag, acc, led, stno in [
+            ["HM1 head-only mask, the statement prints the whole number", {"acct": "0011XXXXXXXX", "last4": ""}, "001122334455", "001122334455"],
+            ["HM2 head-only mask, the statement prints the same mask", {"acct": "0011XXXXXXXX", "last4": ""}, "001122334455", "0011XXXXXXXX"],
+            ["K1 a mask as an upload keeps it (last 4 = the digits of the run)", {"acct": "1122XXXXXX44", "last4": "2244"}, "112233445544", "1122XXXXXX44"],
+            ["K1b head-only mask, another number", {"acct": "1122XXXXXXXX", "last4": ""}, "112233445566", "112233445566"]]:
+        case([["Zeta Bank", "Bank Accounts", led]], [dict({"id": "a1", "bank": "Zeta Bank"}, **acc)], dict(PT, **{"bank:a1": "Zeta Bank"}), {"acct": stno, "acctId": "a1", "k": "r4" + tag[:3]})
+        press(A, ms=2200); w = A.evaluate(QW)
+        ok(A.evaluate("() => window.__sent") == SENT1 and not w, "M1 %s: posted at once, no question (%s | %s)" % (tag, A.evaluate("() => window.__sent"), w[:200]))
+        close_ask()
+        case([["Zeta Bank", "Bank Accounts", led]], [dict({"id": "a1", "bank": "Zeta Bank"}, **acc)], dict(PT, **{"bank:a1": "Zeta Bank"}), {"acct": stno, "acctId": "a1", "k": "r4p" + tag[:3]})
+        tz = rowpost()
+        ok(len(A.evaluate("() => window.__sent")) == 1 and not any("is not" in t for t in tz), "M1 %s: a line's own Post posts, no false cause (%s | %s)" % (tag, A.evaluate("() => window.__sent"), tz))
+    # (M1) the question never labels a head-only mask's first digits as its last ('Zeta Bank ··0011'), and still suggests the ledger
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [{"id": "a1", "bank": "Zeta Bank", "acct": "0011XXXXXXXX", "last4": ""}], PT, {"acct": "0011XXXXXXXX", "acctId": "a1", "k": "r4l"})
+    press(A, ms=1800); w = A.evaluate(QW); av = A.evaluate(ASKV) or {"value": "", "opts": []}
+    ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "··0011" not in w and "(··)" not in w and "Which Tally ledger is this bank account (Zeta Bank" in w, "M1: the ledger question of a head-only mask account shows no '··0011' (%s)" % w[:200])
+    ok(any(v == "Zeta Bank" and "Suggested" in t for v, t in av["opts"]), "M1: with nothing confirmed, the ledger whose number fits the mask is the suggestion (%s)" % av["opts"][:3])
+    close_ask()
+    # (M1 control) an account whose last 4 are known and are not the ledger's: still asked, with both numbers said
+    case([["Zeta Bank", "Bank Accounts", "009988776655"]], [{"id": "a1", "bank": "Zeta Bank", "acct": "XXXXXXXX4455", "last4": "4455"}], dict(PT, **{"bank:a1": "Zeta Bank"}), {"acct": "XXXXXXXX4455", "acctId": "a1", "k": "r4c"})
+    press(A, ms=1800); w = A.evaluate(QW)
+    ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "(··)" not in w, "M1 control: a mask ending 4455 against a ledger ending 6655 is still asked (%s)" % w[:220])
+    close_ask()
+    # (M2) the confirmed ledger's number in Tally has words or an IFSC beside it and is not the statement's: the FIRST pick posts
+    for no, tag in [["009988776655 (Axis br)", "words beside"], ["ZETA0001234 009988776655", "an IFSC beside"], ["009988776655 Br 0263", "a branch code beside"], ["009988776655", "control: plain"]]:
+        case([["Zeta Bank Cur", "Bank Accounts", no]], [A1], dict(PT, **{"bank:a1": "Zeta Bank Cur"}), {"acct": "001122334455", "acctId": "a1", "k": "r4m" + tag[:5]})
+        press(A, ms=1800); w = A.evaluate(QW)
+        ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:"), "M2 %s: the ledger whose number is not the account's is asked first (%s)" % (tag, w[:160]))
+        if w.startswith("ledger:"): pick("Zeta Bank Cur")
+        ok(A.evaluate("() => window.__sent") == SENT1 and A.locator("#app [data-post-ask]").count() == 0, "M2 %s [%s]: the first pick posts once, the question does not come back (%s | %s)" % (tag, no, A.evaluate("() => window.__sent"), A.evaluate(QW)[:160]))
+        close_ask()
+    # (M2, K7) the account's own ledger with words beside its number, a statement the person says is this account
+    case([["Zeta Bank", "Bank Accounts", "001122334455 (Axis br)"]], [A1], PT, {"acct": "556677889900", "acctId": "a1", "k": "r4k7"})
+    press(A, ms=1800); this_account(); n = 0
+    while A.locator("#app [data-post-ask=ledger]").count() and n < 2:
+        pick("Zeta Bank"); n += 1
+    ok(A.evaluate("() => window.__sent") == SENT1 and A.locator("#app [data-post-ask]").count() == 0, "M2 K7: 'This account', then the ledger picked (at most twice: confirmed, then said for this statement): posted (%s | %s)" % (A.evaluate("() => window.__sent"), A.evaluate(QW)[:160]))
+    close_ask()
+    # (the wrong-ledger block stays) a statement's full number that is not the ledger's full number still stops
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], dict(PT, **{"bank:a1": "Zeta Bank"}), {"acct": "556677889900", "acctId": "a1", "k": "r4w"})
+    press(A, ms=1800); this_account(); w = A.evaluate(QW)
+    ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "(··9900) is not the number of Zeta Bank" in w, "the wrong-ledger block: a statement's full number that is not the ledger's still stops (%s)" % w[:200])
+    close_ask()
     # (outcomes-lock low 6) a posting that was cancelled is said as cancelled when the page is opened again, never "finished"
     lo = A.evaluate("""async () => { const row = CloudPost.row, on = TCloud.on, K = (String(cloudPostLeftover).match(/lsGet\("([^"]+)"\)/) || [])[1] || 'tdsdesk:cloudpost', was = localStorage.getItem(K); window.__toasts = [];
       try { localStorage.setItem(K, JSON.stringify({id: 'job-r3', at: Date.now()})); TCloud.on = () => true;
