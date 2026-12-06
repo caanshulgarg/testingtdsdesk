@@ -10,7 +10,8 @@
 //     the closing before it), how many are done, one status word; a month missing between two statements is a dashed
 //     row with Upload. A click opens that statement's lines;
 //   - Rules: today's rules (b.filter "rules"); Reconciliation: the reconciliation with Tally (BankChecks Recon).
-import { BankPage, EmptyMore } from "../screens/Bank.jsx";
+import { BankPage, EmptyMore, hasTrash } from "../screens/Bank.jsx";
+import UploadSay from "../parts/bank/UploadSay.jsx";
 import { BankSettings, RulesPanel } from "../parts/BankSettings.jsx";
 import { Recon } from "../parts/BankChecks.jsx";
 import ListTable from "../parts/ListTable.jsx";
@@ -85,8 +86,8 @@ function Statements({ b, co }) {
     <ListTable name="nlStmts" className="bk-table nl-table" cols={cols} rows={rows} rowKey={(r) => r.id} unit={["statement", "statements"]} counted={(r) => !r.gap}
       rowProps={(r) => ({ className: (r.gap ? "nl-gap" : "") + (r.open ? " nl-open" : ""), "data-nl-stmt": r.id, onDoubleClick: open(r) })}
       empty={<>No bank statement yet. <button type="button" className="linkbtn" onClick={() => doAct("uploadHere")}>Upload one</button>: Excel or CSV from net banking works best; PDFs are read too.</>} />
-    {/* none yet: the classic empty page's More (Bank settings; Restore a deleted statement when there is one) */}
-    {!(b.stmts || []).length && <EmptyMore />}
+    {/* none yet, or one deleted: the classic empty page's More (Bank settings; Restore a deleted statement when there is one) */}
+    {(!(b.stmts || []).length || hasTrash(b)) && <EmptyMore />}
   </div>;
 }
 
@@ -116,6 +117,9 @@ export default function NLBank() {
   const b = B(), co = CO();
   if (!b || b.cid !== co.id) { loadBank(co.id); return <NLSkel rows={14} cols={7} what="bank statements" />; }
   if (b.loading) return <NLSkel rows={14} cols={7} what="bank statements" />;
+  // the file boxes Upload statement clicks (#bankIn): on the Statements tab too, where the lines' page (which makes them) is
+  // not drawn; without them the top bar's Upload statement did nothing (next-fix-upload-say)
+  ensureFileInputs();
   // Lines to review first when there is a statement open, Statements otherwise (decision D10)
   // next-fix-nl-suggest (04-Dec-2026, the owner: "why it is showing in rules.. I can not understand"): the tab follows the
   // page's own state. The tab picked was kept for the session (S.nlBankTab) while the lines' tab (b.filter) went back to
@@ -149,6 +153,8 @@ export default function NLBank() {
       {TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-banktab={k} aria-current={k === tab ? "page" : undefined} disabled={k === "lines" ? !curStmt() && (b.stmts || []).length === 0 : k === "rules" ? !curStmt() && (b.stmts || []).length === 0 && !n.rules : false} onClick={pick(k)}>
         {w}{n[k] != null && n[k] > 0 && <span className="nl-tab-n">{n[k]}</span>}</button>)}
     </nav>
+    {/* Upload statement's progress and answers wherever BankPage (which shows them in its own top) is not drawn */}
+    {(tab === "stmts" || tab === "recon" || (!curStmt() && (tab === "rules" || (tab === "lines" && (b.stmts || []).length)))) && <UploadSay b={b} />}
     {tab === "stmts" ? <Statements b={b} co={co} /> : tab === "recon" ? <ReconTab b={b} /> : tab === "rules" && !curStmt() ? <div className="nl-rules-only" data-nl-rules-only=""><RulesPanel /></div>
       : tab === "lines" && !curStmt() && (b.stmts || []).length ? <ChooseStmt b={b} /> : <BankPage />}
     {/* the bank's settings (BankPage draws them on its own tabs) */}

@@ -1,0 +1,173 @@
+"""python3 run_upload_say3.py - Bank > Upload statement, the second review of next-fix-upload-say (04-Dec-2026). Made-up
+files only (tests/upload_say_files.py make(), make_more(), make_review2(): never a real document). The same client and
+seed as tests/run_upload_say2.py (whose page helpers this file uses): Sample Works Pvt Ltd has ICICI Bank ..4321; another
+client of the firm, Made-up Other Traders, owns Axis Bank ..7777.
+ 1, 2. (taken out, 06-Dec-2026: "It is <account>" remembered, "Add it to <other client>"; which account or client a
+    statement belongs to is never asked or remembered, run_upload_say8.py)
+ 3. 24 files at once: a card each, the summary counts 24; the card of a statement filed under another client is never
+    dropped by 20 later files;
+ 4. several files, the charge for the first refused: the upload stops there as before the answers (nothing more read or
+    charged), every file still gets its answer, the first "read but not added", the rest "was not read: <why>";
+ 5. real statements are not called loan / credit card statements, nor asked as an FD advice, a salary sheet or an
+    invoice for a word of their heading; a newest-first statement is not said to have no running balance; ledgers, a
+    cash account with a running balance are added (fourth review: a title alone is no reason), a term deposit
+    confirmation is never asked about (sixth review: added with the remove line, or not added); a GSTR-2B sheet is not called an invoice; bankLook's
+    kinds over 30+ made-up headings;
+ 6. ten uploads not added fold: the cards do not take the screen;
+ 7, 8, 10. (taken out, 06-Dec-2026: "Read it" before any paid reader, the password box; which readers are asked is exactly
+    as before the answers, run_upload_say8.py)
+ 9. (taken out, 06-Dec-2026: the account question's words)
+Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say3.py [number ...]"""
+import os, re, sys, shutil, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+os.environ["UPSAY2_PORT"] = os.environ.get("UPSAY3_PORT") or "8697"
+# the page helpers of run_upload_say2.py (its seed, upload, watch, the paid readers' spy), without running its parts
+_src = open(os.path.join(HERE, "run_upload_say2.py")).read(); _src = _src[:_src.rindex("with sync_playwright() as p:")]
+exec(compile(_src, os.path.join(HERE, "run_upload_say2.py"), "exec"))
+F.update(upload_say_files.make_review2(D))
+PARTS.clear()
+
+def copies(name, n, stem):
+    out = []
+    for i in range(n):
+        q = os.path.join(D, "%s-%02d%s" % (stem, i + 1, os.path.splitext(name)[1])); shutil.copy(F[name], q); F[os.path.basename(q)] = q; out.append(os.path.basename(q))
+    return out
+def texts(cs): return [c["kind"] + " | " + c["text"][:200] for c in cs]
+
+@part
+def p3_many(br):
+    print("3. many files: no answer is dropped")
+    ctx, pg = setup(br)
+    names = copies("empty.pdf", 12, "month-empty") + copies("notes.docx", 12, "month-notes")
+    w = upload(pg, names, limit=180); got = set(c["file"] for c in w["cards"])
+    if not all(n in got for n in names):
+        pg.evaluate("() => { B().sayOld = true; render(); }"); pg.wait_for_timeout(200); got = set(c["file"] for c in pg.evaluate(WATCH)["cards"])
+    ok(all(n in got for n in names), "24 files at once: a card each (missing %s)" % sorted(set(names) - got)[:5])
+    ok(w["sum"].startswith("24 not read"), "the summary counts 24 (%r)" % w["sum"])
+    ctx.close()
+    ctx, pg = setup(br)
+    upload(pg, ["axis-7777-other-client.pdf"])
+    names = copies("empty.pdf", 20, "later-empty"); upload(pg, names, limit=180)
+    pg.evaluate("() => { B().sayOld = true; render(); }"); pg.wait_for_timeout(200)
+    cs = mine(pg.evaluate(WATCH), "axis-7777-other-client.pdf")
+    ok(len(cs) == 1 and cs[0]["kind"] == "moved", "the card of the statement filed under Made-up Other Traders is kept after 20 more files (%s)" % texts(cs))
+    ctx.close()
+
+@part
+def p4_charge(br):
+    print("4. several files, the charge refused for the first: the upload stops there, as before the answers; every file is answered")
+    for look in ["on", "off"]:
+        ctx, pg = setup(br, look=look)
+        pg.evaluate("() => { window.__n = 0; window.charge = async () => { window.__n++; return false; }; }")
+        names = ["icici-4321-oct.pdf", "hdfc-1234-oct.pdf", "notes.docx"]; b0 = pg.evaluate(STATE)
+        w = upload(pg, names, limit=90)
+        ok(all(len(mine(w, n)) == 1 for n in names), "[%s look] every file gets its answer (%s)" % (look, [c["file"] + ":" + c["kind"] for c in w["cards"]]))
+        cs = mine(w, "icici-4321-oct.pdf")
+        ok(cs and "read but not added" in cs[0]["text"] and "Nothing was added" in cs[0]["text"], "[%s look] the first: read but not added (%s)" % (look, texts(cs)))
+        cs = mine(w, "hdfc-1234-oct.pdf")
+        ok(cs and cs[0]["kind"] == "stopped" and "was not read" in cs[0]["text"] and pg.evaluate("window.__n") == 1 and pg.evaluate(STATE) == b0,
+           "[%s look] the file after it is not read and not charged for, and says why (%s; charges asked %s)" % (look, texts(cs), pg.evaluate("window.__n")))
+        ctx.close()
+
+LOOK = r"""(docs) => { const r = {}; for (const [k, [h, t]] of Object.entries(docs)){
+    const items = h.concat(t).map((s, i) => ({s, x: 40, y: 800 - i * 18, h: 10})), diag = {textChars: 500}, L = bankLook(diag, [{items}]);
+    r[k] = L ? {kind: L.kind, maybe: !!L.maybe, not: !!L.not} : null; } return r; }"""
+T3 = ["01/10/2026 NEFT CR MADEUP BUYER 1 5,000.00 1,05,000.00", "03/10/2026 UPI/DR/400001/MADEUP SHOP 2,000.00 1,03,000.00", "05/10/2026 ATM WDL 1,000.00 1,02,000.00"]
+T3N = list(reversed(T3))
+# dated lines with amounts and no running balance
+T3NB = ["01/10/2026 NEFT CR MADEUP BUYER 1 5,000.00", "03/10/2026 UPI/DR/400001/MADEUP SHOP 2,000.00", "05/10/2026 ATM WDL 1,000.00"]
+STMTS = {"st-plain": ["ICICI BANK LIMITED", "Statement of Transactions in Saving Account", "Account No : 000401004321"],
+         "st-linked-loan": ["ICICI BANK LIMITED", "Account Number 000401004321", "Linked Loan Account NIL"],
+         "st-od-against-fd": ["STATE BANK OF INDIA", "Overdraft against Fixed Deposit Receipt No 1234", "Account Number 30020045555"],
+         "st-promo-cc": ["HDFC BANK", "Account No 50100012341234", "Pay your Credit Card bill from this account"],
+         "st-sweep-fd": ["ICICI BANK", "Account No 000401004321", "Sweep-in Fixed Deposit Advice sent by email"],
+         "st-salary-acct": ["SALARY ACCOUNT", "Gross interest earned 1,234.00"],
+         "st-nobank-salary": ["Salary Account", "Net Pay credits and other transactions"],
+         "st-registration": ["Registration of nominee Not registered"],
+         "st-gst-footer": ["GSTR-1 filed invoices are not shown here", "Current Account 1234"],
+         "st-tax-invoice-nobank": ["This statement is also a Tax Invoice under GST", "Current Account transactions"],
+         "st-ledger-balance": ["Ledger Balance 1,00,000.00", "Account details"],
+         "st-ledger-colon": ["Ledger : 1,00,000.00 Available : 98,000.00"],
+         "st-kisan": ["Kisan Credit Card Account Statement", "Bank of Baroda"],
+         "st-nohead": []}
+NOTS = {"ns-tally-ledger": ["Made-up Traders", "Alpha Supplies", "Ledger Account", "Date Particulars Vch Type Vch No. Debit Credit"],
+        "ns-cash-account": ["Made-up Traders", "Cash Account"],
+        "ns-cashbook": ["Made-up Traders", "Cash Book"],
+        "ns-26as": ["FORM 26AS", "Annual Tax Statement"],
+        "ns-sales-reg": ["Sales Register"],
+        "ns-amort": ["HDFC BANK", "Repayment Schedule", "Loan No 923060012345"],
+        "ns-gstr3b": ["FORM GSTR-3B"]}
+
+@part
+def p5_kinds(br):
+    print("5. what a file is: fewer, stronger signals")
+    ctx, pg = setup(br)
+    pg.evaluate("() => bankOv()"); pg.wait_for_function("() => typeof bankLook === 'function'", timeout=30000)
+    r = pg.evaluate(LOOK, dict([(k, [h, T3]) for k, h in STMTS.items()] + [(k + "-newest", [h, T3N]) for k, h in STMTS.items()]))
+    bad = {k: v for k, v in r.items() if v is None or v["maybe"] or v["not"] or v["kind"] in ("card", "loan")}
+    ok(not bad, "real statements' headings (oldest or newest first): no remove line, never not-a-statement, never called card or loan (%s)" % bad)
+    r = pg.evaluate(LOOK, {"cc": [["CREDIT CARD STATEMENT", "Card No 4386 XXXX XXXX 9012", "Total Amount Due 9,000.00 Minimum Amount Due 450.00"], T3], "loan": [["LOAN ACCOUNT STATEMENT", "Loan A/c No 923060012345", "Principal Interest EMI"], T3]})
+    ok(r["cc"]["kind"] == "" and r["loan"]["kind"] == "", "a credit card or loan account statement: no kind said (sixth review; before: card / loan) (%s)" % r)
+    # (fourth review: a title counts only when the lines carry no consistent running balance; Tally's columns always. Sixth
+    # review: it only gives the remove line on the card of the file added, never a question)
+    r = pg.evaluate(LOOK, dict((k, [h, T3NB]) for k, h in NOTS.items()))
+    bad = {k: v for k, v in r.items() if v is None or not v["maybe"]}
+    ok(not bad, "ledgers, cash books, registers, a 26AS, a GST return, a repayment schedule with no running balance: the remove line (%s)" % bad)
+    r = pg.evaluate(LOOK, {"ns-tally-ledger": [NOTS["ns-tally-ledger"], T3]})
+    ok(r["ns-tally-ledger"]["maybe"], "a Tally ledger (Vch Type) with a running balance: the remove line (%s)" % r)
+    ctx.close()
+    for name in ["icici-linked-loan-nocolon.pdf", "icici-promo-credit-card.pdf", "icici-sweep-fd-line.pdf", "salary-account-export.xlsx", "current-account-invoice-date.pdf"]:
+        ctx, pg = setup(br)
+        w = upload(pg, [name]); cs = mine(w, name)
+        asked = [x for x in w["asked"] if "as a bank statement" in x]
+        ok(not asked and len(cs) == 1 and cs[0]["kind"] == "ok" and "looks like" not in cs[0]["text"], "%s: a real statement, added, nothing asked or said about its kind (%s; %s)" % (name, asked[:1], texts(cs)))
+        ctx.close()
+    ctx, pg = setup(br)
+    w = upload(pg, ["newest-first-plusminus.pdf"]); cs = mine(w, "newest-first-plusminus.pdf")
+    ok(cs and "running balance" not in cs[0]["text"] and "no dated lines" not in cs[0]["text"], "a newest-first statement is not said to have no lines with a running balance (%s)" % texts(cs))
+    w = upload(pg, ["sale-deed.pdf"]); cs = mine(w, "sale-deed.pdf")
+    ok(cs and cs[0]["kind"] == "not" and "could not find a bank statement" in cs[0]["text"] and "found no" not in cs[0]["text"], "the not-a-statement card words it as what FinCom could not find (%s)" % texts(cs))
+    ctx.close()
+    for name in ["party-ledger-title-after.pdf", "cash-account.pdf"]:
+        ctx, pg = setup(br)
+        w = upload(pg, [name]); cs = mine(w, name)
+        ok(not w["asked"] and cs and cs[0]["kind"] == "ok", "%s: a title alone, lines with a running balance: added, nothing asked (fourth review) (%s)" % (name, texts(cs)))
+        ctx.close()
+    # (sixth review: never asked; added with the one line and button when its lines are read, else not added. Before:
+    # asked before adding, Cancel added nothing)
+    for name, words in [("term-deposit-confirmation.pdf", "fixed deposit advice")]:
+        ctx, pg = setup(br)
+        w = upload(pg, [name]); cs = mine(w, name)
+        ok(not [a for a in w["asked"] if "as a bank statement" in a] and cs and ((cs[0]["kind"] == "ok" and "(it looks like a " + words + "), remove it." in cs[0]["text"]) or (cs[0]["kind"] != "ok" and "Nothing was added" in cs[0]["text"])),
+           "%s: not asked; added with the remove line, or not added (%s; %s)" % (name, w["asked"][:1], texts(cs)))
+        ctx.close()
+    ctx, pg = setup(br)
+    w = upload(pg, ["gstr2b.xlsx"]); cs = mine(w, "gstr2b.xlsx")
+    ok(cs and "invoice" not in cs[0]["text"].lower() and "Purchase" not in cs[0]["text"], "a GSTR-2B sheet is not called an invoice (%s)" % texts(cs))
+    ctx.close()
+
+@part
+def p6_fold(br):
+    print("6. ten uploads not added: the cards fold")
+    ctx, pg = setup(br, w=1366, h=768)
+    for n in copies("office-letter.pdf", 10, "upload-letter"): upload(pg, [n])
+    m = pg.evaluate("() => { const s = document.querySelector('[data-upsay]'); return {h: s ? Math.round(s.getBoundingClientRect().height) : 0, cards: document.querySelectorAll('[data-upsay-card]').length, more: (document.querySelector('[data-upsay-more]') || {}).innerText || ''}; }")
+    ok(m["h"] < 768 * 0.5 and "9" in m["more"], "the answers take %d px of 768 (%d cards shown; %r)" % (m["h"], m["cards"], m["more"]))
+    pg.click("[data-upsay-more]"); pg.wait_for_timeout(300)
+    ok(len(pg.evaluate(WATCH)["cards"]) == 10, "'show' shows all ten (%d)" % len(pg.evaluate(WATCH)["cards"]))
+    ctx.close()
+    # a card waiting for the person stays open
+    ctx, pg = setup(br)
+    upload(pg, ["faint-scan.pdf"]); upload(pg, ["office-letter.pdf"])
+    ok([c["kind"] for c in pg.evaluate(WATCH)["cards"]].count("scanned") == 1, "an open scanned-file card is not folded (%s)" % [c["kind"] for c in pg.evaluate(WATCH)["cards"]])
+    ctx.close()
+
+with sync_playwright() as p:
+    br = p.chromium.launch()
+    for k in (sys.argv[1:] or sorted(PARTS, key=int)):
+        try: PARTS[k](br)
+        except Exception as e: ok(False, "part %s could not run: %s" % (k, str(e).splitlines()[0][:200]))
+    br.close()
+ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
+print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))
+raise SystemExit(1 if fails else 0)

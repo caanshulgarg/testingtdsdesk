@@ -33,6 +33,7 @@ import { BankLedger } from "../parts/Confirm.jsx";
 import { BusyCard } from "../parts/Reading.jsx";
 import { pressPost, PostAsk, bankSendable, bankNothingWords } from "../parts/postPress.jsx";
 import NoticeLine from "../parts/NoticeLine.jsx";
+import UploadSay from "../parts/bank/UploadSay.jsx";
 import { BankOverlap } from "../lib/bankOverlap.js";
 import { AutoChip, AutoWhy, AutoUndo, AutoFilter, apRows, apView, isAuto } from "../parts/AutoPost.jsx";
 import { loadAP } from "../lib/autopostBoot.js";
@@ -406,6 +407,10 @@ function trashOf(b) {
   return b.stmtsTrash || [];
 }
 
+// a deleted statement to put back (the new look's Statements shows EmptyMore then too: an upload removed from its card says
+// "More › Restore a deleted statement", fix round 2)
+export const hasTrash = (b) => trashOf(b).length > 0;
+
 // no statement yet: More with the bank's settings and, when one was deleted, Restore (also the new look's Statements, newlook/Bank.jsx)
 export function EmptyMore() {
   return <div className="row" style={{ justifyContent: "flex-end", marginTop: 10, gap: 8 }}><More label="More" data-bank-empty-more="" items={[["Bank settings", () => bankAct("bankSettings")],
@@ -535,13 +540,15 @@ export function BankPage() {
   const top = <>
     {(BankDB.mode === "memory only" || BankDB.lost) && <div className="bk-alert bad">This browser is not keeping bank statements{BankDB.lost ? " (storage is full)" : ""}. Create the Tally file before closing, or use Chrome.</div>}
     {/* what FinCom is doing floats in view wherever you are on the page */}
-    {b.busy && <div className="busy-float"><BusyCard title={/Tally/.test(b.busy) ? "Working with Tally…" : "Working on the statement…"} detail={b.busy} /></div>}
+    {/* Upload statement's progress and its answers, one per file, kept until dismissed (parts/bank/UploadSay.jsx) */}
+    <UploadSay b={b} />
+    {b.busy && !b.upNow && <div className="busy-float"><BusyCard title={/Tally/.test(b.busy) ? "Working with Tally…" : "Working on the statement…"} detail={b.busy} /></div>}
     {b.moved && <div className="bk-alert"><b>{b.moved.file}</b> is a statement of {b.moved.name} (account ··{b.moved.last4}), so it was filed there.{" "}
       <button className="linkbtn" onClick={() => bankAct("bankOpenMoved")}>Open {b.moved.name}</button> <button className="linkbtn" onClick={() => bankAct("bankDismissMoved")}>Dismiss</button></div>}
     <PostReport rep={b.postReport} />
     <ReviewCheck rc={b.reviewCheck} />
     <FixBanner />
-    {b.lastFail && <LastFail f={b.lastFail} />}
+    {b.lastFail && !(b.say || []).some((c) => c.file === b.lastFail.file) && <LastFail f={b.lastFail} />}
     <LedgerSetup co={co} />
   </>;
   if (!st) return <>
