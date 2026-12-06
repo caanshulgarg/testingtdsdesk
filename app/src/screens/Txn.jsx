@@ -78,15 +78,27 @@ export default function Txn() {
 // to the right is a fade at the right edge with an arrow, shown while there is more; the arrow scrolls along
 function SideScroll({ children }) {
   const ref = useRef(null), [more, setMore] = useState(false);
+  // next-fix-freezes-7 (FINCOM-APP-STAGING-K, staging 05-Dec-2026: 2,091 ms, 2,062 of it layout forced by a script, on
+  // Transactions opened from "Posted entries older than 24 hours are in Transactions →"): the box was measured inside the
+  // drawing, at every drawing, so the first look at its width laid out the whole list just drawn there and then. Now it is
+  // measured where the browser has laid it out itself: the ResizeObserver's own calls (the first once the list is laid
+  // out, then whenever the box or the table changes size: other rows, columns shown or hidden), a scroll, the window
+  // resized. A drawing only hands the observer a table that is new
+  const obs = useRef(null);
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return undefined;
     const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
-    check();
-    el.addEventListener("scroll", check, { passive: true });
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(check) : null;
-    if (ro) { ro.observe(el); if (el.firstElementChild) ro.observe(el.firstElementChild); }
+    if (ro) { ro.observe(el); obs.current = { ro, t: null }; } else check();
+    el.addEventListener("scroll", check, { passive: true });
     window.addEventListener("resize", check);
-    return () => { el.removeEventListener("scroll", check); if (ro) ro.disconnect(); window.removeEventListener("resize", check); };
+    return () => { el.removeEventListener("scroll", check); if (ro) ro.disconnect(); obs.current = null; window.removeEventListener("resize", check); };
+  }, []);
+  useLayoutEffect(() => {
+    const o = obs.current, t = ref.current && ref.current.firstElementChild;
+    if (!o || o.t === t) return;
+    if (o.t) o.ro.unobserve(o.t);
+    o.t = t; if (t) o.ro.observe(t);   // (its first call comes after the browser's own layout)
   });
   return <div className={"txnscroll" + (more ? " more" : "")}>
     <div className="bk-tablewrap txnwrap lt-wrap" ref={ref}>{children}</div>

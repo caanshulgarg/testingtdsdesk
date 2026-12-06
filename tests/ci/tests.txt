@@ -684,6 +684,9 @@ run_hang_sales_switch.py              300  TDSDESK_SITE=../app/dist-test
 # next-fix-dashstall (FINCOM-APP-STAGING-K, 19-Nov-2026): a client with 2,400 made-up bills posted through made-up postings opened from
 # Clients: the click's task and the drafts' counts after it within budget; Post to Tally's counts and rows once a drawing, as before
 run_hang_post_counts.py               300  TDSDESK_SITE=../app/dist-test
+# next-fix-post-freeze (05-Dec-2026): Post to Tally for a made-up client of 1,200 bills, 800 sent and not confirmed: each
+# bill's fresh check (PostCheck.run) draws the page and counts the bills once for the checks of a task, not once each (39 s blocked)
+run_hang_post_marks.py                300  TDSDESK_SITE=../app/dist-test
 # the purchase and TDS audit of 22-Nov-2026: credit notes and the year from Tally in the TDS limits, round off, a PDF's
 # pages kept on its bill, the drafts' checks in one pass, the client's other GSTINs, the inbox, 201(1A)(i), dated limits
 run_purchase_tds_audit.js             120
@@ -753,6 +756,9 @@ run_no_names_r9.mjs                   120
 # sidebar click is reported with what settles it (pause_ms, cause, own_ms, top_ms, pos, scripts, foreign); without it
 # the same clicks stay short and nothing is reported
 run_hang_outside.py                   300  TDSDESK_SITE=../app/dist-test
+# next-fix-freezes-7 (05-Dec-2026, FINCOM-APP-STAGING-K, -1C): opening a client from the sidebar's card and Transactions
+# from "Posted entries older than 24 hours are in Transactions": no script lays out the page just drawn in its own task
+run_hang_layout_open.py               300  TDSDESK_SITE=../app/dist-test
 # the new look's bank table as wide as its box: the suggested ledger, its ✓, the New tag and Create, the voucher type and
 # Split / Rule / ✕ in view at 1366-1500 px, also with column widths kept from the classic look (04-Dec-2026, the owner)
 # run_nl_suggest.py in its parts (the whole file takes about 640 s on a loaded machine): NLS_ONLY=a, b, 4, 5, 6, 7

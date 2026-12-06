@@ -24,6 +24,8 @@ Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_hang_watch.py"
 import os, re, sys, json, time, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sentry_guard import NO_SENTRY_DNS, TEST_INGEST   # never the real Sentry (04-Dec-2026)
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import run_tally_page_clean as T
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
@@ -47,7 +49,7 @@ LEDGERS = """(n) => {
 def main():
     srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(T.Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
     with sync_playwright() as p:
-        br = p.chromium.launch()
+        br = p.chromium.launch(args=[NO_SENTRY_DNS])
         def page(init=None):
             pg = br.new_page(viewport={"width": 1440, "height": 900}); pg.on("pageerror", lambda e: errors.append(str(e)))
             if init: pg.add_init_script(init)
@@ -158,7 +160,7 @@ def main():
             try: body = route.request.post_data or ""
             except Exception: body = ""
             sent.append(body); sentAt.append(time.time()); route.fulfill(status=200, body="{}", headers={"Access-Control-Allow-Origin": "*"})
-        pg.context.route("https://*.ingest.us.sentry.io/**", onsentry)
+        pg.context.route(TEST_INGEST + "/**", onsentry)
         pg.wait_for_timeout(5000)
         ok(pg.evaluate("() => !!window.__fincomHangWatch"), "the watch runs once Sentry is up")
         E("() => { navHome('clients'); }"); pg.wait_for_timeout(600)
@@ -180,7 +182,7 @@ def main():
         E("() => { function blockFor(ms){ const t = performance.now(); while (performance.now() - t < ms) {} } setTimeout(() => blockFor(2500), 10); }"); pg.wait_for_timeout(4000)
         ok(not [b for b in sent[n1:] if '"kind":"hang"' in b], "a second block within 10 minutes: nothing more")
         pg.close()
-        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route(TEST_INGEST + "/**", onsentry); pg.wait_for_timeout(5000)
         E("() => { function blockFor(ms){ const t = performance.now(); while (performance.now() - t < ms) {} } setTimeout(() => blockFor(9000), 10); }"); t0 = time.time()
         pg.wait_for_timeout(12000)
         during = [b for b, at in zip(sent, sentAt) if '"where":"stall"' in b and at - t0 < 9.0]
@@ -190,7 +192,7 @@ def main():
         # next-tally-table (04-Nov-2026; FINCOM-APP-STAGING-G's first 16 events: a tab in the background, a computer asleep):
         # a page not seen is never reported; a seen one says what was clicked last and that it was seen
         print("4. the hang reporter: a hidden page is not reported; a seen one says what ran and what was clicked last")
-        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route(TEST_INGEST + "/**", onsentry); pg.wait_for_timeout(5000)
         HIDE = """(h) => { Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => h ? 'hidden' : 'visible'});
           Object.defineProperty(document, 'hidden', {configurable: true, get: () => h}); document.dispatchEvent(new Event('visibilitychange')); }"""
         E(HIDE, True); pg.wait_for_timeout(1500)
@@ -208,14 +210,14 @@ def main():
         # review of 07f485ee4 (low 5, low 7): a dialog of the page's own (FinCom's confirm() fallback) is no block; a heartbeat
         # report (a browser without Long Animation Frames, as Safari) says what is on the page that the app did not put there
         print("5. a dialog the person is reading is not a block; a heartbeat report names the foreign marks")
-        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route(TEST_INGEST + "/**", onsentry); pg.wait_for_timeout(5000)
         pg.on("dialog", lambda d: (time.sleep(2.6), d.accept()))
         E("() => { setTimeout(() => { window.confirm('Discard what you typed?'); }, 10); }"); pg.wait_for_timeout(5000)
         evs = [b for b in sent if '"kind":"hang"' in b]
         ok(not evs, "a confirm() held open 2.6 s: nothing reported (%s)" % [b[-300:] for b in evs][:1])
         pg.close()
         # review of 2c14ce5cf (low 4): a dialog held 8 s (past the worker's 6 s): the worker is told, nothing at all reported
-        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route(TEST_INGEST + "/**", onsentry); pg.wait_for_timeout(5000)
         pg.on("dialog", lambda d: (time.sleep(8), d.accept()))
         E("() => { setTimeout(() => { window.confirm('Discard what you typed?'); }, 10); }"); pg.wait_for_timeout(6000)
         evs = [b for b in sent if '"kind":"hang"' in b]
@@ -223,7 +225,7 @@ def main():
         pg.close()
         # review of 2c14ce5cf (low 5): a short confirm() and then 2.5 s of the page's own work in the same frame: reported,
         # the dialog's time taken off
-        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg = page(INIT); sent.clear(); sentAt.clear(); pg.context.route(TEST_INGEST + "/**", onsentry); pg.wait_for_timeout(5000)
         pg.on("dialog", lambda d: (time.sleep(0.8), d.accept()))
         E("() => { function blockFor(ms){ const t = performance.now(); while (performance.now() - t < ms) {} } setTimeout(() => { window.confirm('Discard what you typed?'); blockFor(2500); }, 10); }"); pg.wait_for_timeout(6000)
         evs = [b for b in sent if '"kind":"hang"' in b]
@@ -232,7 +234,7 @@ def main():
         ok(len(evs) == 1 and '"where":"frame"' in evs[0] and ms and 2000 < ms[0] < 3000, "a short confirm() and 2.5 s of work in one frame: one report, where frame, the dialog's time taken off (%d, ms %s)" % (len(evs), ms))
         pg.close()
         NO_LOAF = """(() => { const o = PerformanceObserver.prototype.observe; PerformanceObserver.prototype.observe = function (x) { if (x && x.type === 'long-animation-frame') throw new Error('none'); return o.call(this, x); }; })()"""
-        pg = page(INIT + ";" + NO_LOAF); sent.clear(); sentAt.clear(); pg.context.route("https://*.ingest.us.sentry.io/**", onsentry); pg.wait_for_timeout(5000)
+        pg = page(INIT + ";" + NO_LOAF); sent.clear(); sentAt.clear(); pg.context.route(TEST_INGEST + "/**", onsentry); pg.wait_for_timeout(5000)
         E("() => { document.documentElement.setAttribute('data-lt-installed', 'true'); document.body.setAttribute('data-zz-made-up-helper', ''); }")
         E("() => { function blockFor(ms){ const t = performance.now(); while (performance.now() - t < ms) {} } setTimeout(() => blockFor(4000), 10); }"); pg.wait_for_timeout(6000)
         evs = [b for b in sent if '"kind":"hang"' in b and '"where":"heartbeat"' in b]
