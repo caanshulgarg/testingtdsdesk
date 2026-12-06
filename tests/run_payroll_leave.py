@@ -27,6 +27,10 @@ says "saved" only once saveBooks has done it.
   T. (check 2 #1/#7) salaries typed after leaving the page with others not saved: never removed by anything else ending
   U. (check 2 #3) Oct left not saved, back and Oct picked: never said saved while the store does not have it
   V. (check 2 #4/#6) Oct left not saved, back on that Payroll: the rows or the way to them shown with no forced redraw
+  W. (check 3 #1) page Save, the page left and opened again while it is written, the write refused: kept, said where
+  X. (check 3 #2) page Save, another month picked while it is written, the write refused: never 'Saved', the rows back
+  Y. (check 4) page Save still being written: said as being saved at once, no second Save; another month's Save waits
+  Z. (check 4) typed salaries saved on the page, the page left while they are written: once stored, never said typed
 Run under flock /tmp/fincom-app.lock with the other screen tests. LEAVE_PORT (8743)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -58,7 +62,7 @@ SHEET = "\n".join([
     "T01,Test Person One,31,20000,8000,28000,1800,200,1000,25000,Oct-2026",
     "T02,Test Person Two,31,15000,6000,21000,1800,200,0,19000,Oct-2026",
 ])
-tmp = tempfile.mkdtemp(prefix="payroll-leave-"); SF = os.path.join(tmp, "salary-oct.csv"); open(SF, "w").write(SHEET)
+tmp = tempfile.mkdtemp(prefix="payroll-leave-"); SF = os.path.join(tmp, "salary-oct.csv"); open(SF, "w").write(SHEET); SF2 = os.path.join(tmp, "salary-nov-y.csv"); open(SF2, "w").write(SHEET.replace("Oct-2026", "Nov-2026"))
 NL_ON = "try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}"
 READY = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
 # two made-up clients, their books in this browser's store; the page opened on c1's Payroll by the real openBooks
@@ -423,6 +427,46 @@ try:
             st = pg.evaluate(STORED, "c1")
             ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and pg.evaluate(HELD) == [], "W. Continue, Save: stored, nothing held (%s, %s)" % (st["sal"], pg.evaluate(HELD)))
             ctx.close()
+        if want("Y"):
+            print("== Y. (check 4) page Save still being written: said as being saved at once, no second Save, nothing asked of rows being saved; another month's Save waits for it")
+            ctx, pg = page(br); upload(pg)
+            pg.evaluate(SLOW_WRITE_MS, 3500)
+            pg.click("[data-keep]"); pg.wait_for_timeout(400)
+            ok(pg.locator("[data-saving]").count() == 1 and pg.locator("[data-keep]").count() == 0 and pg.inner_text("[data-pr-now]").startswith("Saving Oct 2026’s salaries…"), "Y. during the write: 'Saving Oct 2026’s salaries…', no Save to press again: " + pg.inner_text("[data-pr-now]"))
+            pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 400)
+            ok(pg.locator("[data-leave-save]").count() == 0 and "not saved yet" not in pg.inner_text("[data-payroll]"), "Y. another month picked during the write: nothing asked about rows being saved")
+            pg.set_input_files("[data-sheet-in]", SF2); settle(pg, 600)
+            ok(pg.locator("[data-keep]").count() == 1 and "Nov 2026 salaries" in pg.inner_text("[data-step=read]"), "Y. Nov's sheet read during the write, with Save")
+            pg.click("[data-keep]"); settle(pg, 400)
+            st = pg.evaluate(STORED, "c1")
+            ok(any("still saving Oct 2026’s salaries" in t for t in toasts(pg)) and not saidSaved(toasts(pg)) and pg.locator("[data-keep]").count() == 1, "Y. Save of Nov during Oct's write: waits, said, Nov's rows stay with Save (%s)" % toasts(pg)[-1:])
+            ok(st["sal"] == [] and kept_list(pg) == [] and "c1" in pg.evaluate(HELD), "Y. during the write: nothing in the store yet, no month listed as saved, held (%s, %s)" % (st["sal"], kept_list(pg)))
+            pg.wait_for_timeout(3600); settle(pg, 400)
+            st = pg.evaluate(STORED, "c1")
+            ok(sum(1 for x in st["sal"] if x.startswith("202610/")) == 2 and kept_list(pg) == ["202610"] and any("2 employees saved for Oct 2026." in t for t in toasts(pg)), "Y. Oct's write done: stored, listed, said (%s, %s)" % (st["sal"], kept_list(pg)))
+            ok(pg.locator("[data-keep]").count() == 1 and "Nov 2026 salaries" in pg.inner_text("[data-step=read]") and "c1" in pg.evaluate(HELD), "Y. Nov's rows still on the page, not saved, held")
+            pg.click("[data-keep]"); pg.wait_for_timeout(3900); settle(pg, 400)
+            st = pg.evaluate(STORED, "c1")
+            ok(len(st["sal"]) == 4 and sorted(kept_list(pg)) == ["202610", "202611"] and pg.evaluate(HELD) == [] and not pg.evaluate(BU), "Y. Save of Nov after it: both months stored, nothing held (%s)" % st["sal"])
+            ctx.close()
+        if want("Z"):
+            for back in (False, True):
+                print("== Z. (check 4) typed salaries saved on the page, the page left while they are written (opened again meanwhile: %s): once stored, never said typed or not saved" % back)
+                ctx, pg = page(br); typein(pg)
+                pg.click("[data-manual-done]"); settle(pg, 500)
+                pg.evaluate(SLOW_WRITE_MS, 3000)
+                pg.click("[data-keep]"); pg.wait_for_timeout(400)
+                pg.evaluate("() => goClient('bank')"); settle(pg, 500); press(pg, "drop")
+                if back: route(pg, "#/c/c1/books/payroll", 500)
+                ok("c1" in pg.evaluate(HELD) and pg.evaluate(BU), "Z. during the write: held, the browser asks")
+                pg.wait_for_timeout(3200); settle(pg, 400)
+                st = pg.evaluate(STORED, "c1")
+                ok(any(x.endswith("/Test Person Five") for x in st["sal"]) and pg.evaluate(HELD) == [] and not pg.evaluate(BU), "Z. written: stored, nothing held, the browser does not ask (%s, %s)" % (st["sal"], pg.evaluate(HELD)))
+                if not back: route(pg, "#/c/c1/books/payroll", 700)
+                pg.evaluate("() => render()"); settle(pg, 400)
+                n = pg.inner_text("[data-pr-now]")
+                ok("did not save them" not in n and "not saved yet" not in n and pg.locator("[data-pr-continue]").count() == 0 and len(kept_list(pg)) == 1 and pg.evaluate(HELD) == [], "Z. on Payroll: the month listed as saved, never said typed and not saved: " + n.replace("\n", " | "))
+                ctx.close()
         if want("X"):
             for cloud in (False, True):
                 print("== X. (check 3 #2) page Save, another month picked while it is written, the write refused (cloud %s): never 'Saved', the rows back on the page" % cloud)
