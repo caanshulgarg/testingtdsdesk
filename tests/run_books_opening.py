@@ -48,7 +48,48 @@ the REAL saveBooks, openBooks, Books store (IndexedDB) and BookItems; only the o
         opened and this one again), then sync starts: nothing removed on the server (both sync paths)
   xxiv. a wiped copy opened before sync is on, one month changed and another removed, then sync starts: the change and
         the removal reach the server, the other months untouched, nothing said of someone else (both sync paths)
-BOOKSOPEN_ONLY=r5 runs the round 5 sections alone.
+ check round 6 (the server's salary held as ONE list without row ids, what an ordinary Payroll keep sends; a salary list
+ is sent only when every month the server's list holds is in the copy or was taken out by the person):
+  xxv.  a wiped copy opened (sync late, or on at opening), then sync starts: the server keeps its months (both paths)
+  xxvi. a month added as Payroll adds it (a row without an id), then a wiped copy of another month: the server keeps all
+  xxvii. the older blob path: the wiped-copy check run before the client is opened (BookSync.ready, as the prefetch and a
+        save of a client not open run it): the server keeps its months once the client is opened
+  xxviii. the person's own changes still sync (both paths): Payroll's Replace them for a month kept, a new salary sheet
+        on the 24Q page with fewer months, and Remove the salary sheet
+ check round 7:
+  xxix. the older blob path (salary kept without ids), a wiped copy, then live item sync turned on with the client's items
+        empty (the first move to items, BookItems.fromBlob): the items get the blob's months and the one kept here
+  xxx.  the salary refill's read on its way while the client is opened again: nothing written to the store while the books
+        open (both paths); once open the months are filled and sent
+  xxxi. salary rows with ids, a Payroll keep (one list), a 24Q sheet with Jul and Aug, a plain reopen: the server and a
+        second browser hold Jul and Aug only (the old rows not brought back)
+  xxxii. a month kept while the refill's read is on its way: kept in the books, this browser's copy and the server
+ fix round 8 (made-up rows):
+  xxxiii. the server holds salary rows an older build held back (May-Sep) under one list ([Oct]); a browser with no copy, or
+        with the one month, opens the client and sync starts, then a TDS page and a save: no row is removed, the server
+        holds May-Oct; the books the server's list as it is
+  xxxiv. a copy wiped by an ITR save (ITR only, or salary and ITR), both paths, sync late and on at opening: the server's
+        ITR state keeps its fields, with the copy's own fields laid over them; the server's other ITR items stay
+  xxxv. the older blob path with a record from before salary rows had ids, a wiped copy whose opening is cut short by
+        opening another client, then a save of it and its opening: the copy's own month is kept with the server's
+ fix round 9 (made-up rows):
+  xxxvi. held-back rows of another employee in a month the copy (or the server's one list) holds: Emp B's Oct row next to
+        Emp A's May-Sep under [Oct, Emp A] (a browser with no copy, with the one month, a copy found wiped), and T01/T02
+        May-Oct under a list of a third person's Oct row: nothing removed on the server; a copy not found wiped takes the
+        server's list as it is; a copy found wiped holds what the server shows once its list went up as rows (as on base),
+        and a month the person then removes there is removed on the server
+  xxxvii. a month taken out under one list elsewhere (Jul): a healthy browser sends nothing at opening; Jul stays out
+  xxxviii. a removal of 4 months held back (most of the part) in a save that adds 15 rows: later passes remove them
+  xxxix. a copy wiped by an ITR accept() or addVersion() (both paths, sync late and on at opening): the server's accepted
+        notes and versions stay with the copy's new one
+ fix round 10 (made-up rows):
+  xl.   synced, Jul taken out elsewhere under one list, then this copy wiped (an ITR save, or the salary bug; sync late and
+        on at opening): Jul stays out of the server and the books; after a reload and an Oct edit nothing sent holds Jul,
+        nothing is removed
+  xli.  a browser with no copy of the client (xxxvii's and xxxvi's server rows): nothing sent at opening, Jul stays out,
+        the books hold the server's list as it is and the server keeps every row
+BOOKSOPEN_ONLY=r5 (r6, r7, r8, r9, r10) runs the round 5 (6, 7, 8, 9, 10) sections alone; BOOKSOPEN_ONLY=main the sections before them (each part runs
+in under 10 minutes; the whole file takes longer).
 Runs on the React build: TDSDESK_SITE=../app/dist-test (cd app && npm run build:test)."""
 import os, sys, json, tempfile, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -229,7 +270,7 @@ def round5(br):
           const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', salary: keep}); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }""")
         pg.evaluate(FORGET)
         pg.evaluate("async () => { window.__calls = []; window.__toasts = []; Cloud.st.firm = ''; S.books = null; S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1200)); }")
-        r = pg.evaluate("""async () => { const x = S.books.salary.find((r) => r.month === '202610'); x.tds = 777; S.books.salary = S.books.salary.filter((r) => r.month !== '202611');
+        r = pg.evaluate("""async () => { const x = S.books.salary.find((r) => r.month === '202610'); x.tds = 777; const was = S.books.salary; S.books.salary = S.books.salary.filter((r) => r.month !== '202611'); if (BookSync.dropMonths) BookSync.dropMonths(S.books, was);
           await saveBooks(); await (Books.q.c1 || Promise.resolve()); return S.books.salary.map((r) => r.month + ':' + r.tds); }""")
         sync_starts(pg, items)
         if items:
@@ -247,10 +288,520 @@ def round5(br):
         ctx.close()
 
 
+# check round 6 (xxv-xxviii): the server's salary held as one list item without row ids (an ordinary Payroll keep)
+# as the real table: one row per (key, item), the latest; history not replayed
+COMPACT6 = """() => { const c = () => { Object.keys(window.__rows || {}).forEach((cid) => { const m = new Map(); window.__rows[cid].slice().sort((a, b) => a.seq - b.seq).forEach((r) => { m.delete(r.key + '|' + r.item); m.set(r.key + '|' + r.item, r); }); window.__rows[cid] = [...m.values()]; }); };
+  c(); if (!window.__wrapped) { window.__wrapped = 1; const api = Cloud.api; Cloud.api = async function (path, o) { const r = await api.apply(this, arguments); if (/save_book_items/.test(String(path))) c(); return r; }; } }"""
+# the synced salary as Payroll keeps it: rows without ids (saved and sent: the server then holds one list)
+STRIP6 = """async () => { S.books.salary = S.books.salary.map((r) => { const x = Object.assign({}, r); delete x.id; return x; }); await saveBooks(); await (Books.q.c1 || Promise.resolve());
+  if (BookItems.on()) { await BookItems.push('c1'); } else { await BookSync.push('c1'); } await new Promise((r) => setTimeout(r, 1500)); }"""
+def wipe6(month): return WIPE5.replace("Made Up Emp 10', month: '202610'", "Made Up Emp %s', month: '%s'" % (month[-2:], month))
+def mo6(r): return r.get("month") or str(r.get("date") or "")[:7]
+def srv_months6(pg, items):
+    if not items: return sorted(mo6(r) for r in pg.evaluate("() => (window.__blob.data.salary || [])"))
+    cl = [x for x in pg.evaluate(LIVE5, "c1") if x[0] == "salary"]
+    whole = [x[2] for x in cl if x[1] == "" and isinstance(x[2], list)]
+    if whole: return sorted(mo6(r) for r in whole[0])
+    return sorted(mo6(x[2]) for x in cl if x[1].startswith("#"))
+OPEN6 = "async (late) => { window.__calls = []; window.__toasts = []; Cloud.st.firm = late ? '' : 'f-made-up'; S.books = null; S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500)); }"
+def wiped_shape(pg, items):
+    if items: return [(x[1], type(x[2]).__name__) for x in pg.evaluate(LIVE5, "c1") if x[0] == "salary"]
+    return [(r.get("month"), bool(r.get("id"))) for r in pg.evaluate("() => window.__blob.data.salary || []")]
+
+def round6(br):
+    for items, late in ((True, True), (True, False), (False, True), (False, False)):
+        mode = ("live items" if items else "older blob path") + (", sync late" if late else ", sync on at opening")
+        print("== xxv (%s). the server holds the salary as one list without ids; a wiped copy is opened, then sync starts" % mode)
+        ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+        synced(pg, items); pg.evaluate(COMPACT6); pg.evaluate(STRIP6)
+        shape = wiped_shape(pg, items)
+        pg.evaluate(WIPE5); pg.evaluate(FORGET); pg.evaluate(OPEN6, late)
+        sync_starts(pg, items)
+        sm = srv_months6(pg, items)
+        ok(sm == ["202607", "202608", "202609", "202610"], "xxv (%s). the server keeps its months and gets the one kept here (%s; held before %s)" % (mode, sm, shape))
+        m = bk_months(pg)
+        ok(m == ["202607", "202608", "202609", "202610"], "xxv (%s). the books hold the server's months and the one kept here (%s)" % (mode, m))
+        ctx.close()
+
+    print("== xxvi (live items). a month added as Payroll adds it (no id: one list on the server), then a wiped copy of another month, sync late")
+    ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+    synced(pg, True); pg.evaluate(COMPACT6)
+    pg.evaluate("""async (k) => { S.books.salary = S.books.salary.concat([Object.assign({}, k, {name: 'Made Up Emp 10', month: '202610'})]); await saveBooks(); await (Books.q.c1 || Promise.resolve());
+      await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 1500)); }""", KEPT)
+    shape = wiped_shape(pg, True)
+    pg.evaluate(wipe6("202611")); pg.evaluate(FORGET); pg.evaluate(OPEN6, True)
+    sync_starts(pg, True)
+    sm = srv_months6(pg, True)
+    ok(sm == ["202607", "202608", "202609", "202610", "202611"], "xxvi. the server keeps Jul-Oct and gets Nov (%s; held before %s)" % (sm, shape))
+    m = bk_months(pg)
+    ok(m == ["202607", "202608", "202609", "202610", "202611"], "xxvi. the books the same (%s)" % m)
+    ctx.close()
+
+    for how in ("ready", "save"):
+        print("== xxvii (older blob path, %s). the wiped-copy check run before the client is opened, then it is opened" % how)
+        ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+        synced(pg, False)
+        pg.evaluate(WIPE5); pg.evaluate(FORGET)
+        pg.evaluate("async () => { window.__calls = []; S.books = null; S.coId = 'c3'; await openBooks('c3'); await new Promise((r) => setTimeout(r, 800)); }")
+        if how == "ready": pg.evaluate("async () => { await BookSync.ready('c1'); }")
+        else: pg.evaluate("async () => { const b = await Books.read('c1'); b.salary[0].tds = 5; await saveBooks(null, b); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); }")
+        pg.evaluate("async () => { S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500)); }")
+        sync_starts(pg, False)
+        sm = srv_months6(pg, False)
+        ok(sm == ["202607", "202608", "202609", "202610"], "xxvii (%s). the server keeps its months and gets the one kept here (%s)" % (how, sm))
+        m = bk_months(pg)
+        ok(m == ["202607", "202608", "202609", "202610"], "xxvii (%s). the books the same (%s)" % (how, m))
+        ctx.close()
+
+    for items in (True, False):
+        mode = "live items" if items else "older blob path"
+        print("== xxviii (%s). the person's own changes to a salary list without ids still sync" % mode)
+        ctx, pg = page(br, {"salary": SAL5[1:] + [dict(KEPT, name="Made Up Emp 10", month="202610")]}); settle(pg, 300)
+        synced(pg, items); pg.evaluate(COMPACT6); pg.evaluate(STRIP6)
+        # Payroll: Replace them for October (kept already)
+        pg.wait_for_selector("[data-payroll]", timeout=15000)
+        upload(pg)
+        if pg.locator("[data-keep]").count(): pg.click("[data-keep]"); settle(pg, 600)
+        if pg.locator("[data-keep-sure]").count(): pg.click("[data-keep-sure]"); settle(pg, 600)
+        pg.wait_for_timeout(BOOKSYNC_WAIT if not items else 3000)
+        pg.evaluate("async () => { await BookSync.tick(); await new Promise((r) => setTimeout(r, %d)); }" % BOOKSYNC_WAIT)
+        sm = srv_months6(pg, items)
+        names = sorted(r.get("name") for r in pg.evaluate("() => (S.books.salary || []).filter((r) => r.month === '202610')"))
+        if items:
+            cl = [x for x in pg.evaluate(LIVE5, "c1") if x[0] == "salary"]
+            whole = [x[2] for x in cl if x[1] == "" and isinstance(x[2], list)]
+            srvn = sorted(r.get("name") for r in (whole[0] if whole else [x[2] for x in cl if x[1].startswith("#")]) if r.get("month") == "202610")
+        else:
+            srvn = sorted(r.get("name") for r in pg.evaluate("() => window.__blob.data.salary || []") if r.get("month") == "202610")
+        ok(sm == ["202608", "202609", "202610", "202610"] and srvn == ["Made Up Person One", "Made Up Person Two"] and srvn == names, "xxviii (%s). Payroll's Replace them reaches the server (%s, %s; books %s)" % (mode, sm, srvn, names))
+        # the 24Q page: a new salary sheet with August alone (July, September and October taken out by the person)
+        r = pg.evaluate("""async () => { const csv = 'Employee Name,PAN,Month,Gross Salary,TDS\\nMade Up New Person,AAAPN1234Q,Aug-2026,30000,900\\n';
+          const inp = document.createElement('input'); inp.type = 'file'; inp.id = 'salaryIn'; inp.style.display = 'none'; document.body.appendChild(inp);
+          const dt = new DataTransfer(); dt.items.add(new File([csv], 'salary-aug.csv', {type: 'text/csv'})); inp.files = dt.files;
+          inp.dispatchEvent(new Event('change', {bubbles: true})); const t0 = Date.now();
+          while (!(S.books.salary || []).some((x) => x.name === 'Made Up New Person') && Date.now() - t0 < 8000) await new Promise((r) => setTimeout(r, 100));
+          inp.remove(); return (S.books.salary || []).map((x) => x.name + ':' + (x.month || x.date)); }""")
+        pg.wait_for_timeout(3000)
+        pg.evaluate("async () => { await BookSync.tick(); await new Promise((r) => setTimeout(r, %d)); }" % BOOKSYNC_WAIT)
+        sm = srv_months6(pg, items)
+        ok(len(sm) == 1 and len(r) == 1, "xxviii (%s). a new salary sheet on the 24Q page with fewer months reaches the server (%s; books %s)" % (mode, sm, r))
+        # the 24Q page: Remove the salary sheet
+        pg.evaluate("() => { doAct('salaryClear'); }"); pg.wait_for_timeout(400)
+        if pg.locator("[data-cbx=yes]").count(): pg.click("[data-cbx=yes]")
+        pg.wait_for_timeout(3000)
+        pg.evaluate("async () => { await BookSync.tick(); await new Promise((r) => setTimeout(r, %d)); }" % BOOKSYNC_WAIT)
+        sm = srv_months6(pg, items); m = bk_months(pg)
+        ok(sm == [] and m == [], "xxviii (%s). Remove the salary sheet reaches the server (%s; books %s)" % (mode, sm, m))
+        ctx.close()
+
+
+# check round 7 (xxix-xxxii)
+# the salary months on the server, whatever its shape (rows, or one list), duplicates kept
+SRV7 = """() => { const m = new Map(); (window.__rows.c1 || []).forEach((r) => m.set(r.key + '|' + r.item, r)); const live = [...m.values()].filter((r) => !r.deleted && r.key === 'salary');
+  const w = live.find((r) => r.item === '' && Array.isArray(r.data)); const rows = w ? w.data : live.filter((r) => r.item[0] === '#').map((r) => r.data);
+  return rows.map((x) => x.month || String(x.date || '').slice(0, 7).replace('-', '')).sort(); }"""
+BKM7 = "() => (S.books.salary || []).map((x) => x.month || String(x.date || '').slice(0, 7).replace('-', '')).sort()"
+STORED7 = "async () => { await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); const b = await Books.read('c1'); return ((b && b.salary) || []).map((r) => r.month).sort(); }"
+# every write of c1 to this browser's store, with whether its books were still opening then
+WATCH7 = """() => { window.__w = []; if (window.__watch) return; window.__watch = 1; const sv = Books.save; Books.save = function (cid, d) { if (cid === 'c1') window.__w.push({opening: BookSync.opening('c1'), sal: ((d && d.salary) || []).map((x) => x.month).sort().join(',')}); return sv.apply(this, arguments); }; }"""
+SHEET7 = """async (csv) => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.id = 'salaryIn'; inp.style.display = 'none'; document.body.appendChild(inp);
+  const dt = new DataTransfer(); dt.items.add(new File([csv], 'salary.csv', {type: 'text/csv'})); inp.files = dt.files;
+  const n0 = JSON.stringify(S.books.salary || []);
+  inp.dispatchEvent(new Event('change', {bubbles: true})); const t0 = Date.now();
+  while (JSON.stringify(S.books.salary || []) === n0 && Date.now() - t0 < 8000) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 500)); inp.remove(); return (S.books.salary || []).map((x) => x.name + ':' + (x.month || x.date)); }"""
+RELOAD7 = "async (firm) => { delete BookItems.st.c1; BookSync.st = {}; BookSync.checked = {}; BookSync.due = {}; BookSync.gone = {}; Books.mem.clear(); window.__calls = []; Cloud.st.firm = firm; S.books = null; S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500)); }"
+# the refill's read of the server's salary (live: key=salary; blob: client_books) held 1.5 s; 300 ms into it the person
+# keeps Nov as Payroll keeps it (a row without an id, then saveBooks)
+EDIT7 = """(nov) => { const api = Cloud.api; window.__edits = 0; Cloud.api = async function (path, o) { const p = String(path);
+  const hit = window.__arm && (/client_book_items\\?.*&key=eq\\.salary/.test(p) || /^client_books\\?/.test(p));
+  if (hit && window.__skip > 0) { window.__skip--; return api.apply(this, arguments); }
+  if (hit) { window.__arm = false; const r = await api.apply(this, arguments);
+    await new Promise((ok) => setTimeout(ok, 300));
+    if (S.books && S.books.cid === 'c1' && !S.books.loading) { S.books.salary = (S.books.salary || []).concat([Object.assign({}, nov)]); window.__edits++; await saveBooks(); }
+    await new Promise((ok) => setTimeout(ok, 1200)); return r; }
+  return api.apply(this, arguments); }; }"""
+def emp7(m): return dict(KEPT, name="Made Up Emp %d" % m, month="2026%02d" % m)
+
+def round7(br):
+    for late in (True, False):
+        mode = "sync late" if late else "sync on at opening"
+        print("== xxix (%s). the older blob path (salary kept without ids), a wiped copy, then live item sync on with the client's items empty" % mode)
+        ctx, pg = page(br, {"tab": "import", "salary": []}); settle(pg, 300)
+        pg.evaluate(CLOUD, False)
+        pg.evaluate("async () => { await BookSync.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+        pg.evaluate("async (r) => { S.books.salary = r; await saveBooks(); await BookSync.push('c1'); await new Promise((ok) => setTimeout(ok, 1200)); }", SAL5)
+        blob = pg.evaluate("() => (window.__blob.data.salary || []).map((x) => x.month)")
+        pg.evaluate(WIPE5)
+        pg.evaluate("""async (late) => { window.__calls = []; window.__rows = {}; BookItems.off = false; await IDBStore.write([['bookitems:c1', null]]);
+          S.books = null; Books.mem.clear(); BookItems.st = {}; BookSync.st = {}; BookSync.checked = {}; if (late) Cloud.st.firm = '';
+          S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 2500)); }""", late)
+        pg.evaluate("async () => { Cloud.st.firm = 'f-made-up'; await BookSync.tick(); await new Promise((r) => setTimeout(r, 3000)); try { Live.catchUp(); } catch (e) {} await new Promise((r) => setTimeout(r, 3000)); }")
+        sm = pg.evaluate(SRV7); bm = pg.evaluate(BKM7)
+        ok(sm == ["202607", "202608", "202609", "202610"], "xxix (%s). the items keep the blob's months and get the one kept here (%s; blob %s)" % (mode, sm, blob))
+        ok(bm == ["202607", "202608", "202609", "202610"], "xxix (%s). the books the same (%s)" % (mode, bm))
+        ctx.close()
+
+    print("== xxx (live items). the salary refill's read on its way while the client is opened again (its store read held)")
+    ctx, pg = page(br, {"tab": "import", "salary": SAL5}); settle(pg, 300)
+    pg.evaluate(CLOUD, True); pg.evaluate(COMPACT6)
+    pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
+    pg.evaluate("async (r) => { S.books.salary = S.books.salary.concat([r]); await saveBooks(); await new Promise((ok) => setTimeout(ok, 1500)); }", emp7(10))
+    pg.evaluate(wipe6("202611"))
+    pg.evaluate("""async () => { window.__calls = []; S.books = null; Books.mem.clear(); BookItems.st = {}; BookSync.st = {}; BookSync.checked = {}; Cloud.st.firm = '';
+      S.coId = 'c1'; await openBooks('c1'); await new Promise((r) => setTimeout(r, 1500)); }""")
+    pg.evaluate(WATCH7)
+    pg.evaluate("""() => { const api = Cloud.api; window.__heldSal = null;
+      Cloud.api = (path, o) => { if (/client_book_items\\?.*&key=eq\\.salary/.test(String(path)) && !window.__heldSal) return new Promise((ok) => { window.__heldSal = () => ok(api(path, o)); }); return api(path, o); }; }""")
+    pg.evaluate("() => { Cloud.st.firm = 'f-made-up'; BookSync.tick(); }")
+    for _ in range(60):
+        pg.wait_for_timeout(200)
+        if pg.evaluate("() => !!window.__heldSal"): break
+    held = pg.evaluate("() => !!window.__heldSal")
+    pg.evaluate("() => { if (!window.__heldSal) window.__heldSal = () => {}; }")
+    pg.evaluate(HOLD)
+    pg.evaluate("() => { openBooks('c3'); }"); pg.wait_for_timeout(600)
+    pg.evaluate("() => { S.coId = 'c1'; openBooks('c1'); render(); }"); pg.wait_for_timeout(300)
+    opening = pg.evaluate("() => BookSync.opening('c1')")
+    pg.evaluate("() => { window.__w = []; window.__heldSal(); }"); pg.wait_for_timeout(2000)
+    w = pg.evaluate("() => window.__w")
+    ok(held and opening and not [x for x in w if x["opening"]], "xxx (live items). nothing written to the store while the books open (%s; read held %s, opening %s)" % (w, held, opening))
+    pg.evaluate(RELEASE, "c1"); pg.wait_for_timeout(500)
+    pg.evaluate("async () => { try { Live.catchUp(); } catch (e) {} await BookSync.tick(); await new Promise((r) => setTimeout(r, 5000)); }")
+    sm = pg.evaluate(SRV7); bm = pg.evaluate(BKM7)
+    ok(sm == ["202607", "202608", "202609", "202610", "202611"] and bm == sm, "xxx (live items). once open the months are filled and sent (server %s, books %s)" % (sm, bm))
+    ctx.close()
+
+    print("== xxx (older blob path). the salary refill's read on its way while the client is opened again (its store read held)")
+    ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+    synced(pg, False); pg.evaluate(COMPACT6); pg.evaluate(STRIP6)
+    pg.evaluate("(h) => { window.__holdNow = new Function('(' + h + ')()'); }", HOLD)
+    pg.evaluate(WATCH7)
+    pg.evaluate("""() => { const api = Cloud.api; Cloud.api = async function (path, o) { const p = String(path);
+      if (window.__arm && /^client_books\\?/.test(p)) { window.__arm = false; const r = await api.apply(this, arguments);
+        S.books = null; S.coId = 'c3'; await openBooks('c3'); await new Promise((ok) => setTimeout(ok, 300));
+        window.__holdNow(); S.books = null; S.coId = 'c1'; openBooks('c1'); window.__ph = BookSync.opening('c1');
+        await new Promise((ok) => setTimeout(ok, 200)); return r; }
+      return api.apply(this, arguments); }; }""")
+    pg.evaluate(WIPE5); pg.evaluate(FORGET); pg.evaluate(OPEN6, True)
+    pg.evaluate("() => { window.__arm = true; window.__w = []; }")
+    pg.evaluate("async () => { Cloud.st.firm = 'f-made-up'; await BookSync.push('c1'); }")
+    ph = pg.evaluate("() => window.__ph"); w = pg.evaluate("() => window.__w")
+    ok(ph and not [x for x in w if x["opening"]], "xxx (older blob path). nothing written to the store while the books open (%s; opening %s)" % (w, ph))
+    pg.evaluate(RELEASE, "c1"); pg.wait_for_timeout(6000)
+    pg.evaluate("async () => { await BookSync.tick(); await new Promise((r) => setTimeout(r, 7000)); }")
+    sm = srv_months6(pg, False); bm = bk_months(pg)
+    ok(sm == ["202607", "202608", "202609", "202610"] and bm == sm, "xxx (older blob path). once open the months are filled and sent (server %s, books %s)" % (sm, bm))
+    ctx.close()
+
+    print("== xxxi (live items). salary rows with ids, a Payroll keep (one list), a 24Q sheet with Jul and Aug, then a plain reopen")
+    cA, A = page(br, {"salary": [emp7(m) for m in (7, 8, 9, 10)], "tab": "import"}); settle(A, 300)
+    synced(A, True); A.evaluate(COMPACT6)
+    A.evaluate("""async (k) => { const b = S.books, before = b.salary; b.salary = b.salary.concat([k]); BookSync.dropMonths(b, before); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2000)); }""", emp7(11))
+    A.evaluate(SHEET7, "Employee Name,PAN,Month,Gross Salary,TDS\nMade Up New Jul,AAAPN1234Q,Jul-2026,30000,900\nMade Up New Aug,AAAPN1235Q,Aug-2026,30000,900\n")
+    A.evaluate("async () => { await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2000)); }")
+    A.evaluate(RELOAD7, "f-made-up")
+    sync_starts(A, True)
+    sm = A.evaluate(SRV7); bm = A.evaluate(BKM7)
+    ok(sm == ["202607", "202608"], "xxxi. the server holds Jul and Aug only (%s)" % sm)
+    ok(bm == ["202607", "202608"], "xxxi. the books Jul and Aug (%s)" % bm)
+    cB, B = page(br, {"salary": [], "tab": "import"}); settle(B, 300)
+    B.evaluate("async () => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', vouchers: [], meta: {from: '20260401', to: '20270331'}}); Cloud.on = on; }")
+    B.evaluate("(s) => { const o = JSON.parse(s); window.__rows = o.rows; window.__sq = o.sq; }", A.evaluate("() => JSON.stringify({rows: window.__rows || {}, sq: window.__sq || 100})"))
+    B.evaluate(FORGET); B.evaluate(CLOUD, True)
+    B.evaluate(RELOAD7, "f-made-up"); sync_starts(B, True)
+    bm = B.evaluate(BKM7)
+    ok(bm == ["202607", "202608"], "xxxi. a second browser's books Jul and Aug (%s)" % bm)
+    cA.close(); cB.close()
+
+    for items, how, skip in ((True, "wiped", 0), (True, "other", 0), (False, "wiped", 1)):
+        mode = ("live items" if items else "older blob path") + ", " + ("a wiped copy" if how == "wiped" else "another computer's month not pulled yet")
+        print("== xxxii (%s). a month kept while the salary refill's read is on its way" % mode)
+        ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+        synced(pg, items); pg.evaluate(COMPACT6); pg.evaluate(STRIP6)
+        pg.evaluate(EDIT7, emp7(11)); pg.evaluate("(n) => { window.__skip = n; }", skip)
+        want = ["202607", "202608", "202609", "202610", "202611"]
+        if how == "wiped":
+            pg.evaluate(WIPE5); pg.evaluate(FORGET); pg.evaluate(OPEN6, True)
+            pg.evaluate("() => { window.__arm = true; }")
+            sync_starts(pg, items)
+        else:
+            want = want + ["202612"]
+            pg.evaluate("""(k) => { const l = window.__rows.c1; const cur = l.filter((r) => r.key === 'salary' && r.item === '').pop(); const q = ++window.__sq;
+              l.push({seq: q, key: 'salary', item: '', ord: null, data: cur.data.concat([k]), deleted: false, updated_at: new Date().toISOString(), updated_by: 'other-made-up'}); }""", emp7(12))
+            pg.evaluate("() => { window.__arm = true; }")
+            pg.evaluate("""async (k) => { S.books.salary = S.books.salary.concat([k]); await saveBooks(); await (Books.q.c1 || Promise.resolve());
+              await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 4000)); await BookSync.tick(); await new Promise((r) => setTimeout(r, 7000)); await BookSync.tick(); await new Promise((r) => setTimeout(r, 7000)); }""", emp7(10))
+        edits = pg.evaluate("() => window.__edits")
+        sm = srv_months6(pg, items); bm = bk_months(pg); st = pg.evaluate(STORED7)
+        ok(edits == 1 and sm == want, "xxxii (%s). the server keeps the month kept meanwhile (%s; kept during the read %s)" % (mode, sm, edits))
+        ok(bm == want and st == want, "xxxii (%s). the books and this browser's copy the same (books %s, copy %s)" % (mode, bm, st))
+        ctx.close()
+
+
+# fix round 8 (xxxiii-xxxiv)
+def held8():
+    sal = [dict(emp7(m), id="sal:mu%02d-1" % m) for m in (5, 6, 7, 8, 9)]
+    out = [row(101, "salary", "", {"$t": "arr"})] + [row(102 + n, "salary", "#" + x["id"], x, n) for n, x in enumerate(sal)]
+    return out + [row(107, "salary", "", [emp7(10)])]
+HIDDEN8 = "() => { const m = new Map(); (window.__rows.c1 || []).forEach((r) => m.set(r.key + '|' + r.item, r)); return [...m.values()].filter((r) => r.key === 'salary' && r.item[0] === '#' && !r.deleted).map((r) => r.data.month).sort(); }"
+ITR8 = {"2026|state": {"form": "ITR-3", "resident": "RES", "regime": "new", "pfAdmin": 1200, "accepted": {"chk-made-up-1": {"note": "Made-up note", "at": "2026-11-20", "by": "made.up@example.com"}},
+        "versions": [{"n": 1, "at": "2026-11-21", "by": "made.up@example.com"}], "at": "2026-11-21T10:00:00Z", "by": "made.up@example.com"},
+        "2026|ais-made-up": {"kind": "ais", "label": "AIS", "key": "ais", "name": "ais-made-up.json", "size": 10, "sha": "abc", "at": "2026-11-20", "by": "made.up@example.com", "data": {"x": 1}}}
+PATCH8 = {"2026|state": {"esiCode": "MADEUP0001", "at": "2026-12-01T09:00:00Z", "by": "made.up@example.com"}}
+def srv_itr8(pg, items):
+    if items: return {x[1][1:]: x[2] for x in pg.evaluate(LIVE5, "c1") if x[0] == "itr" and x[1][:1] == "."}
+    return (pg.evaluate("() => window.__blob.data") or {}).get("itr") or {}
+
+def round8(br):
+    for who in ("fresh", "one month"):
+        print("== xxxiii (%s). salary rows an older build held back (May-Sep) under one list ([Oct]); the client opened, sync starts" % who)
+        ctx, pg = page(br, {"salary": [] if who == "fresh" else [emp7(10)], "tab": "import"}); settle(pg, 300)
+        if who == "fresh": pg.evaluate("async () => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', vouchers: [], meta: {from: '20260401', to: '20270331'}}); await (Books.q.c1 || Promise.resolve()); Cloud.on = on; }")
+        pg.evaluate("(r) => { window.__rows = {c1: r}; window.__sq = 200; }", held8())
+        pg.evaluate(FORGET); pg.evaluate(CLOUD, True); pg.evaluate(COMPACT6)
+        pg.evaluate(RELOAD7, "f-made-up"); sync_starts(pg, True)
+        pg.evaluate("async () => { TDS24Q.dedRows(); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
+        dels = [x for x in dels_of(pg) if x[0] == "salary"]
+        hid = pg.evaluate(HIDDEN8); sm = pg.evaluate(SRV7); bm = pg.evaluate(BKM7)
+        want = ["202605", "202606", "202607", "202608", "202609", "202610"]
+        ok(not dels and [m for m in hid if m < "202610"] == want[:5], "xxxiii (%s). no salary row removed on the server (removed %s; rows there %s)" % (who, dels, hid))
+        ok(sm == want, "xxxiii (%s). the server's salary holds May-Oct (%s)" % (who, sm))
+        # (fix round 9) a copy not found wiped takes the server's list as it is, as before (only a copy found wiped gets the
+        # held-back rows, and a month removed there is removed on the server: xxxvi)
+        ok(bm == ["202610"], "xxxiii (%s). the books hold the server's list as it is (%s)" % (who, bm))
+        ctx.close()
+
+    for shape in ("itr", "salary and itr"):
+        for items, late in ((True, True), (True, False), (False, True), (False, False)):
+            mode = shape + ", " + ("live items" if items else "older blob path") + (", sync late" if late else ", sync on at opening")
+            print("== xxxiv (%s). a copy wiped by an ITR save; the server holds the client's ITR state" % mode)
+            ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+            pg.evaluate("async (it) => { S.books.itr = it; await saveBooks(); await (Books.q.c1 || Promise.resolve()); }", ITR8)
+            synced(pg, items)
+            if items: pg.evaluate(COMPACT6)
+            wiped = {"cid": "c1", "itr": PATCH8}
+            if shape != "itr": wiped["salary"] = [dict(KEPT, name="Made Up Emp 10", month="202610")]
+            pg.evaluate("async (w) => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', w); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }", wiped)
+            pg.evaluate(FORGET); pg.evaluate(OPEN6, late)
+            sync_starts(pg, items)
+            si = srv_itr8(pg, items); st = si.get("2026|state") or {}
+            lost = [k for k in ("form", "resident", "regime", "pfAdmin", "accepted", "versions") if st.get(k) != ITR8["2026|state"][k]]
+            ok(not lost and st.get("esiCode") == "MADEUP0001", "xxxiv (%s). the server's ITR state keeps its fields (lost %s) with the copy's own (esiCode %s)" % (mode, lost, st.get("esiCode")))
+            ok("2026|ais-made-up" in si, "xxxiv (%s). the server's other ITR item stays (%s)" % (mode, sorted(si)))
+            bi = (pg.evaluate("() => S.books.itr || {}") or {}).get("2026|state") or {}
+            ok(bi.get("form") == "ITR-3" and bi.get("esiCode") == "MADEUP0001", "xxxiv (%s). the books hold both (%s)" % (mode, sorted(bi)))
+            if shape != "itr":
+                sm = srv_months6(pg, items)
+                ok(sm == ["202607", "202608", "202609", "202610"], "xxxiv (%s). the server's salary keeps its months and the copy's (%s)" % (mode, sm))
+            ctx.close()
+
+
+    print("== xxxv (older blob path). a record from before salary rows had ids; a wiped copy's opening cut short by another client's, then a save and its opening")
+    ctx, pg = page(br, {"tab": "import", "salary": SAL5}); settle(pg, 300)
+    pg.evaluate(CLOUD, False)
+    pg.evaluate("async () => { await BookSync.pull('c1'); await new Promise((r) => setTimeout(r, 2500)); }")
+    pg.evaluate("""async () => { const strip = (l) => (l || []).map((r) => { const x = Object.assign({}, r); delete x.id; return x; });
+      window.__blob.data.salary = strip(window.__blob.data.salary); const m = await IDBStore.get('booksync:c1'); m.base.salary = strip(m.base.salary); await IDBStore.write([['booksync:c1', m]]); }""")
+    pg.evaluate(WIPE5)
+    pg.evaluate("""async () => { window.__calls = []; S.books = null; Books.mem.clear(); BookItems.st = {}; BookSync.st = {}; BookSync.checked = {};
+      S.coId = 'c3'; await openBooks('c3'); await new Promise((r) => setTimeout(r, 600));
+      const real = BookSync.lacking; let rel; const gate = new Promise((ok) => { rel = ok; });
+      BookSync.lacking = async function (cid, saved) { const r = await real.call(this, cid, saved); await gate; return r; };
+      S.coId = 'c1'; const p1 = openBooks('c1'); await new Promise((r) => setTimeout(r, 300));
+      S.coId = 'c3'; const p3 = openBooks('c3'); rel(); await p1; await p3; BookSync.lacking = real; await new Promise((r) => setTimeout(r, 300));
+      const c1 = Object.assign({}, await Books.load('c1', true)); c1.meta = {from: '20260401', to: '20270331'}; await saveBooks({}, c1); await new Promise((r) => setTimeout(r, 500));
+      S.coId = 'c1'; S.books = null; Books.mem.clear(); await openBooks('c1'); await new Promise((r) => setTimeout(r, 3000));
+      await BookSync.tick(); await new Promise((r) => setTimeout(r, 3000)); }""")
+    sm = srv_months6(pg, False); bm = bk_months(pg)
+    ok(sm == ["202607", "202608", "202609", "202610"], "xxxv. the server keeps its months and gets the copy's own (%s)" % sm)
+    ok(bm == sm, "xxxv. the books the same (%s)" % bm)
+    ctx.close()
+
+# fix round 9 (xxxvi-xxxix; made-up rows)
+COMPACT9 = COMPACT6
+HID9 = "() => { const m = new Map(); (window.__rows.c1 || []).forEach((r) => m.set(r.key + '|' + r.item, r)); return [...m.values()].filter((r) => r.key === 'salary' && r.item[0] === '#' && !r.deleted).map((r) => r.data.month + ':' + r.data.name).sort(); }"
+def fresh9(pg): pg.evaluate("async () => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', vouchers: [], meta: {from: '20260401', to: '20270331'}}); await (Books.q.c1 || Promise.resolve()); Cloud.on = on; }")
+def serve9(pg, rows, fresh):
+    if fresh: fresh9(pg)
+    pg.evaluate("(r) => { window.__rows = {c1: r}; window.__sq = 300; }", rows)
+    pg.evaluate(FORGET); pg.evaluate(CLOUD, True); pg.evaluate(COMPACT9)
+    pg.evaluate(RELOAD7, "f-made-up"); sync_starts(pg, True)
+def sal_dels9(pg): return [x for x in dels_of(pg) if x[0] == "salary"]
+# the copy found wiped (BookSync.distrust): synced with the server's rows, then the copy saved as the old bug left it
+WIPED9 = """async (rows) => { window.__rows = {c1: rows}; window.__sq = 300; await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 300));
+  const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', {cid: 'c1', salary: [Object.assign({}, %s, {name: 'Made Up Emp 10', month: '202610'})]}); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }""" % json.dumps(KEPT)
+def emp9(name, m, eid=None):
+    r = dict(KEPT, name=name, month="2026%02d" % m)
+    if eid: r["id"] = eid
+    return r
+
+def round9(br):
+    # xxxvi (findings 1, 6): a held-back row of another employee in a month the copy (or the server's one list) also holds
+    for who in ("fresh", "one month", "wiped"):
+        print("== xxxvi (%s). held-back rows May-Sep of Emp A and Oct of Emp B under one list [Oct, Emp A]" % who)
+        sal = [dict(emp7(m), id="sal:mu%02d-1" % m) for m in (5, 6, 7, 8, 9)] + [emp9("Made Up Emp B", 10, "sal:mub10-1")]
+        rows = [row(101, "salary", "", {"$t": "arr"})] + [row(102 + n, "salary", "#" + x["id"], x, n) for n, x in enumerate(sal)] + [row(120, "salary", "", [emp7(10)])]
+        ctx, pg = page(br, {"salary": [] if who == "fresh" else [emp7(10)], "tab": "import"}); settle(pg, 300)
+        if who == "wiped":
+            pg.evaluate(CLOUD, True); pg.evaluate("() => { Cloud.st.firm = ''; }"); pg.evaluate(WIPED9, rows); pg.evaluate(FORGET); pg.evaluate(COMPACT9)
+            pg.evaluate(RELOAD7, "f-made-up"); sync_starts(pg, True)
+        else: serve9(pg, rows, who == "fresh")
+        pg.evaluate("async () => { TDS24Q.dedRows(); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
+        dels = sal_dels9(pg); hid = pg.evaluate(HID9); bm = pg.evaluate(BKM7)
+        ok(not dels, "xxxvi (%s). no salary row removed on the server (removed %s)" % (who, dels))
+        ok("202610:Made Up Emp B" in hid and len([h for h in hid if h < "202610"]) == 5, "xxxvi (%s). the server keeps Emp B's Oct row and May-Sep (%s)" % (who, hid))
+        if who == "wiped":
+            sm = pg.evaluate(SRV7)
+            # (fix round 10) the copy's list went up as rows (as on base, the server then shows the rows its list hid); the
+            # books hold what the server shows, and a month the person removes there is removed on the server
+            ok(bm == sm and [m for m in sm if m < "202610"] == ["202605", "202606", "202607", "202608", "202609"], "xxxvi (wiped). the books hold what the server shows (books %s, server %s)" % (bm, sm))
+            pg.evaluate("async () => { const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202606'); BookSync.dropMonths(b, was); window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 3000)); }")
+            sm = pg.evaluate(SRV7); hid = pg.evaluate(HID9)
+            ok("202606" not in sm and not [h for h in hid if h.startswith("202606")] and "202610:Made Up Emp B" in hid, "xxxvi (wiped). a month the person removes (Jun) is removed on the server, Emp B's Oct row stays (%s; rows %s)" % (sm, hid))
+        else:
+            ok("202610" in bm and not [m for m in bm if m < "202610"], "xxxvi (%s). a copy not found wiped takes the server's list as it is (%s)" % (who, bm))
+        ctx.close()
+    print("== xxxvi (two employees a month). rows of T01 and T02 May-Oct held back under one list holding a third person's Oct row")
+    sal = [dict(emp9("Made Up Emp %s" % e, m, "sal:mu%02d-%s" % (m, e)), code=e) for m in (5, 6, 7, 8, 9, 10) for e in ("T01", "T02")]
+    rows = [row(101, "salary", "", {"$t": "arr"})] + [row(102 + n, "salary", "#" + x["id"], x, n) for n, x in enumerate(sal)] + [row(130, "salary", "", [dict(emp9("Made Up Late Joiner", 10), code="Z9")])]
+    ctx, pg = page(br, {"salary": [], "tab": "import"}); settle(pg, 300)
+    serve9(pg, rows, True)
+    dels = sal_dels9(pg); hid = pg.evaluate(HID9)
+    ok(not dels and len([h for h in hid if h.startswith("202610")]) == 2 and len(hid) == 12, "xxxvi (two employees a month). nothing removed, the server keeps all 12 rows (removed %s; Oct rows %s)" % (dels, [h for h in hid if h.startswith("202610")]))
+    # the person then replaces Oct (as Payroll's Replace them does) on a copy whose Oct row has an id: only that row goes
+    pg.evaluate("""async (n) => { TDS24Q.dedRows(); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500));
+      const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202610').concat([n]); BookSync.dropMonths(b, was); window.__calls = [];
+      await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); TDS24Q.dedRows(); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); }""", dict(emp9("Made Up New Oct", 10), code="N1"))
+    dels = sal_dels9(pg); hid = pg.evaluate(HID9); bm = pg.evaluate("() => S.books.salary.map((x) => x.month + ':' + x.name).sort()")
+    ok(len([h for h in hid if h.startswith("202610:Made Up Emp T0")]) == 2 and not [d for d in dels if "-T0" in d[1]], "xxxvi (two employees a month). Oct replaced here: the held-back T01/T02 Oct rows stay (removed %s; rows %s)" % (dels, hid))
+    ok("202610:Made Up New Oct" in bm and "202610:Made Up Late Joiner" not in bm, "xxxvi (two employees a month). the books hold the new Oct row only (%s)" % bm)
+    ctx.close()
+
+    # xxxvii (finding 2): a month taken out under one list (elsewhere) stays out for a copy not found wiped
+    print("== xxxvii. held-back rows May-Sep, then one list [May, Jun, Aug, Sep, Oct] (Jul taken out elsewhere); a healthy browser opens the client")
+    sal = [dict(emp7(m), id="sal:mu%02d-1" % m) for m in (5, 6, 7, 8, 9)]
+    rows = [row(101, "salary", "", {"$t": "arr"})] + [row(102 + n, "salary", "#" + x["id"], x, n) for n, x in enumerate(sal)]
+    rows += [row(107, "salary", "", [emp7(m) for m in (5, 6, 7, 8, 9, 10)]), row(108, "salary", "", [emp7(m) for m in (5, 6, 8, 9, 10)])]
+    ctx, pg = page(br, {"salary": [], "tab": "import"}); settle(pg, 300)
+    serve9(pg, rows, True)
+    at_open = [(x["k"], x["i"], bool(x.get("del"))) for x in pg.evaluate(SENT) if x["k"] == "salary"]
+    pg.evaluate("async () => { window.__calls = []; const r = S.books.salary.find((x) => x.month === '202610'); r.net = 9999; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); }")
+    sm = pg.evaluate(SRV7); bm = pg.evaluate(BKM7)
+    ok(not at_open, "xxxvii. nothing of the salary sent at opening (%s)" % at_open)
+    ok(sm == ["202605", "202606", "202608", "202609", "202610"] and bm == sm, "xxxvii. Jul stays out of the server and the books after an Oct edit (server %s, books %s)" % (sm, bm))
+    ctx.close()
+
+    # xxxviii (finding 4): a removal held back for being most of the part, sent with new rows, then a later pass
+    print("== xxxviii. Apr-Jul removed in one save with 15 rows added (the removal held back), then later passes")
+    def r9(e, m): return dict(KEPT, name="Made Up Emp %s" % e, month=("2026%02d" % m) if m > 3 else ("2027%02d" % m), id="sal:mu%s%02d" % (e, m))
+    LIVEM = "() => { const m = new Map(); (window.__rows.c1 || []).forEach((r) => m.set(r.key + '|' + r.item, r)); return [...new Set([...m.values()].filter((r) => !r.deleted && r.key === 'salary' && r.item[0] === '#').map((r) => r.data.month))].sort(); }"
+    ctx, pg = page(br, {"salary": [r9("A", m) for m in (4, 5, 6, 7, 8, 9)], "tab": "import"}); settle(pg, 300)
+    synced(pg, True); pg.evaluate("async () => { await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 1500)); }")
+    before = pg.evaluate(LIVEM)
+    add9 = [r9(e, m) for e in "BC" for m in (8, 9, 10, 11, 12, 1, 2)] + [r9("A", 10)]
+    pg.evaluate("""async (add) => { const b = S.books, was = b.salary; b.salary = b.salary.filter((x) => !['202604','202605','202606','202607'].includes(x.month)).concat(add);
+      BookSync.dropMonths(b, was); window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); }""", add9)
+    for _ in range(2): pg.evaluate("async () => { await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); }")
+    sm = pg.evaluate(LIVEM); bm = sorted(set(bk_months(pg)))
+    gone = ["202604", "202605", "202606", "202607"]
+    ok(before[:4] == gone and not [m for m in gone if m in sm], "xxxviii. the months removed are removed on the server (before %s, after %s)" % (before, sm))
+    ok(not [m for m in gone if m in bm] and "202608" in bm, "xxxviii. and stay out of the books (%s)" % bm)
+    ctx.close()
+
+    # xxxix (findings 3, 5): a copy wiped by an ITR accept() or addVersion()
+    ACC = {"2026|state": {"accepted": {"chk-made-up-2": {"note": "Second made-up note", "at": "2026-12-01", "by": "made.up@example.com"}}, "at": "2026-12-01T09:00:00Z", "by": "made.up@example.com"}}
+    VER = {"2026|state": {"versions": [{"n": 9, "at": "2026-12-01", "by": "made.up@example.com"}], "at": "2026-12-01T09:00:00Z", "by": "made.up@example.com"}}
+    for kind, patch in (("accept", ACC), ("version", VER)):
+        for items, late in ((True, True), (True, False), (False, True), (False, False)):
+            mode = kind + ", " + ("live items" if items else "older blob path") + (", sync late" if late else ", sync on at opening")
+            print("== xxxix (%s). a copy wiped by an ITR %s; the server holds the client's ITR state" % (mode, kind))
+            ctx, pg = page(br, {"salary": SAL5, "tab": "import"}); settle(pg, 300)
+            pg.evaluate("async (it) => { S.books.itr = it; await saveBooks(); await (Books.q.c1 || Promise.resolve()); }", ITR8)
+            synced(pg, items)
+            if items: pg.evaluate(COMPACT6)
+            pg.evaluate("async (w) => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', w); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }", {"cid": "c1", "itr": patch})
+            pg.evaluate(FORGET); pg.evaluate(OPEN6, late)
+            sync_starts(pg, items)
+            st = (srv_itr8(pg, items).get("2026|state") or {}); bi = (pg.evaluate("() => S.books.itr || {}") or {}).get("2026|state") or {}
+            if kind == "accept":
+                a, b = sorted((st.get("accepted") or {}).keys()), sorted((bi.get("accepted") or {}).keys())
+                ok(a == ["chk-made-up-1", "chk-made-up-2"] and b == a, "xxxix (%s). the server's accepted note stays with the copy's new one (server %s, books %s)" % (mode, a, b))
+            else:
+                a, b = sorted(v.get("n") for v in (st.get("versions") or [])), sorted(v.get("n") for v in (bi.get("versions") or []))
+                ok(a == [1, 9] and b == a, "xxxix (%s). the server's version stays with the copy's new one (server %s, books %s)" % (mode, a, b))
+            ok(st.get("form") == "ITR-3" and st.get("regime") == "new", "xxxix (%s). the server's other fields stay (%s)" % (mode, sorted(st)))
+            ctx.close()
+
+# fix round 10 (xl-xli; made-up rows): a month taken out elsewhere never comes back, on a copy found wiped or a browser
+# with no copy of the client at all (a new computer, site data cleared)
+NOCOPY10 = """async () => { const on = Cloud.on; Cloud.on = () => false; await (Books.q.c1 || Promise.resolve()); S.books = null; Books.mem.clear();
+  await IDBStore.write(Books.K('c1').map((k) => [k, null]).concat([['bookitems:c1', null], ['booksync:c1', null], ['salgone:c1', null]])); Cloud.on = on; }"""
+def jul10():
+    sal = [dict(emp7(m), id="sal:mu%02d-1" % m) for m in (5, 6, 7, 8, 9)]
+    return [row(101, "salary", "", {"$t": "arr"})] + [row(102 + n, "salary", "#" + x["id"], x, n) for n, x in enumerate(sal)] + [row(107, "salary", "", [emp7(m) for m in (5, 6, 7, 8, 9, 10)])]
+def edit10(pg): pg.evaluate("async () => { window.__calls = []; const r = S.books.salary.find((x) => x.month === '202610'); r.net = 9999; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2000)); }")
+
+def round10(br):
+    # xl (wipe finding 1): synced, Jul taken out elsewhere, then this copy wiped (by an ITR save or by the salary bug)
+    for shape in ("itr", "salary"):
+        for late in (False, True):
+            mode = shape + (", sync late" if late else ", sync on at opening")
+            print("== xl (%s). a copy found wiped after Jul was taken out elsewhere under one list" % mode)
+            ctx, pg = page(br, {"salary": [], "tab": "import"}); settle(pg, 300)
+            pg.evaluate(CLOUD, True); pg.evaluate("() => { Cloud.st.firm = 'f-made-up'; }")
+            pg.evaluate("async (rows) => { window.__rows = {c1: rows}; window.__sq = 300; await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 500)); }", jul10() + [row(109, "itr", "", {"$t": "obj"}), row(110, "itr", ".2026|state", ITR8["2026|state"])])
+            pg.evaluate(COMPACT6)
+            pg.evaluate("(r) => { window.__rows.c1.push(r); }", row(150, "salary", "", [emp7(m) for m in (5, 6, 8, 9, 10)]))
+            pg.evaluate("async (w) => { const on = Cloud.on; Cloud.on = () => false; await Books.save('c1', w); await (Books.q.c1 || Promise.resolve()); Books.mem.clear(); Cloud.on = on; }",
+                        {"cid": "c1", "salary": [emp7(10)]} if shape == "salary" else {"cid": "c1", "itr": {"2026|state": {"accepted": {"chk-made-up-2": {"note": "Made-up note 2", "at": "2026-12-01", "by": "made.up@example.com"}}, "at": "2026-12-01T09:00:00Z", "by": "made.up@example.com"}}})
+            pg.evaluate(FORGET); pg.evaluate(RELOAD7, "" if late else "f-made-up"); sync_starts(pg, True)
+            pg.evaluate("async () => { await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2000)); }")
+            sent = pg.evaluate(SENT); sm = pg.evaluate(SRV7); bm = pg.evaluate(BKM7)
+            ok(sm == ["202605", "202606", "202608", "202609", "202610"] and bm == sm, "xl (%s). opened: Jul stays out of the server and the books (server %s, books %s)" % (mode, sm, bm))
+            pg.evaluate(FORGET); pg.evaluate(RELOAD7, "f-made-up"); sync_starts(pg, True)
+            sent += pg.evaluate(SENT); edit10(pg); sent += pg.evaluate(SENT)
+            sal = [x for x in sent if x["k"] == "salary"]
+            jul = [x["i"] for x in sal if not x.get("del") and ((x["i"] == "" and isinstance(x.get("d"), list) and [r for r in x["d"] if r.get("month") == "202607"]) or (x["i"][:1] == "#" and isinstance(x.get("d"), dict) and x["d"].get("month") == "202607"))]
+            bm = pg.evaluate(BKM7)
+            ok(not jul and "202607" not in bm, "xl (%s). after a reload and an Oct edit nothing sent holds Jul and the books lack it (Jul sent in %s; books %s)" % (mode, jul, bm))
+            ok(not [x for x in sal if x.get("del")] and len([h for h in pg.evaluate(HID9) if h < "202610"]) >= 5, "xl (%s). no salary row removed on the server" % mode)
+            ctx.close()
+
+    # xli (sync finding 2, regression finding 5): a browser with no copy of the client opens it
+    print("== xli (Jul). no copy here; held-back rows May-Sep, then one list [May, Jun, Aug, Sep, Oct] (Jul taken out elsewhere)")
+    ctx, pg = page(br, {"salary": [], "tab": "import"}); settle(pg, 300)
+    pg.evaluate(NOCOPY10)
+    serve9(pg, jul10() + [row(108, "salary", "", [emp7(m) for m in (5, 6, 8, 9, 10)])], False)
+    at_open = [(x["k"], x["i"], bool(x.get("del"))) for x in pg.evaluate(SENT) if x["k"] == "salary"]
+    edit10(pg)
+    sm = pg.evaluate(SRV7); bm = pg.evaluate(BKM7)
+    ok(not at_open, "xli (Jul). nothing of the salary sent at opening (%s)" % at_open)
+    ok(sm == ["202605", "202606", "202608", "202609", "202610"] and bm == sm, "xli (Jul). Jul stays out of the server and the books after an Oct edit (server %s, books %s)" % (sm, bm))
+    ctx.close()
+    print("== xli (held). no copy here; held-back rows May-Sep of Emp A and Oct of Emp B under one list [Oct, Emp A]")
+    sal = [dict(emp7(m), id="sal:mu%02d-1" % m) for m in (5, 6, 7, 8, 9)] + [emp9("Made Up Emp B", 10, "sal:mub10-1")]
+    rows = [row(101, "salary", "", {"$t": "arr"})] + [row(102 + n, "salary", "#" + x["id"], x, n) for n, x in enumerate(sal)] + [row(120, "salary", "", [emp7(10)])]
+    ctx, pg = page(br, {"salary": [], "tab": "import"}); settle(pg, 300)
+    pg.evaluate(NOCOPY10)
+    serve9(pg, rows, False)
+    at_open = [(x["k"], x["i"], bool(x.get("del"))) for x in pg.evaluate(SENT) if x["k"] == "salary"]
+    edit10(pg)
+    hid = pg.evaluate(HID9); bm = pg.evaluate(BKM7)
+    ok(not at_open and not sal_dels9(pg), "xli (held). nothing of the salary sent at opening, nothing removed (%s)" % at_open)
+    ok(bm == ["202610"] and len(hid) == 6, "xli (held). the books hold the server's list as it is and the server keeps every row (books %s, rows %s)" % (bm, hid))
+    ctx.close()
+
 with sync_playwright() as p:
     br = p.chromium.launch()
     try:
         if ONLY == "r5": round5(br); raise _Only()
+        if ONLY == "r6": round6(br); raise _Only()
+        if ONLY == "r7": round7(br); raise _Only()
+        if ONLY == "r8": round8(br); raise _Only()
+        if ONLY == "r9": round9(br); raise _Only()
+        if ONLY == "r10": round10(br); raise _Only()
         print("== i. Payroll: Keep with the books while the books open")
         ctx, pg = page(br, {})
         pg.wait_for_selector("[data-payroll]", timeout=15000)
@@ -557,7 +1108,7 @@ with sync_playwright() as p:
             ok(pg.evaluate("() => (S.books.challans || []).some((c) => c.id === 'chMU0') && !!(S.books.map || {}).Rent"), "xv (%s). the server's other parts back in the books" % mode)
             if items:
                 # a removal the person makes now is still sent
-                gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202607'); if (!x) return ''; S.books.salary = S.books.salary.filter((r) => r !== x); window.__calls = []; await saveBooks(); return x.id || ''; }")
+                gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202607'); if (!x) return ''; const was = S.books.salary; S.books.salary = S.books.salary.filter((r) => r !== x); if (BookSync.dropMonths) BookSync.dropMonths(S.books, was); window.__calls = []; await saveBooks(); return x.id || ''; }")
                 pg.wait_for_timeout(4000)
                 dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
                 ok(gone and ("salary", "#" + gone) in dels, "xv (wiped). a month the person removes afterwards is removed on the server (%s; %s)" % (gone, dels))
@@ -565,7 +1116,7 @@ with sync_playwright() as p:
         print("== xv (b). a removal on a copy never wiped is sent as before")
         ctx, pg = page(br, {"salary": SAL, "tab": "import"}); settle(pg, 300)
         pg.evaluate(CLOUD, True); pg.evaluate("async () => { await BookItems.pull('c1'); await new Promise((r) => setTimeout(r, 800)); }")
-        gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202608'); if (!x) return ''; S.books.salary = S.books.salary.filter((r) => r !== x); window.__calls = []; await saveBooks(); return x.id || ''; }")
+        gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202608'); if (!x) return ''; const was = S.books.salary; S.books.salary = S.books.salary.filter((r) => r !== x); if (BookSync.dropMonths) BookSync.dropMonths(S.books, was); window.__calls = []; await saveBooks(); return x.id || ''; }")
         pg.wait_for_timeout(4000)
         dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
         ok(gone and dels == [("salary", "#" + gone)], "xv (b). the month removed is removed on the server, nothing else (%s)" % dels)
@@ -681,7 +1232,7 @@ with sync_playwright() as p:
             m = months(pg)
             ok(m[:3] == ["202607", "202608", "202609"] and "202610" in m, "xx (%s). the books hold the server's months and the one kept here (%s)" % (mode, m))
             if items:
-                gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202607'); if (!x) return ''; S.books.salary = S.books.salary.filter((r) => r !== x); window.__calls = []; await saveBooks(); return x.id || ''; }")
+                gone = pg.evaluate("async () => { const x = (S.books.salary || []).find((r) => r.month === '202607'); if (!x) return ''; const was = S.books.salary; S.books.salary = S.books.salary.filter((r) => r !== x); if (BookSync.dropMonths) BookSync.dropMonths(S.books, was); window.__calls = []; await saveBooks(); return x.id || ''; }")
                 pg.wait_for_timeout(4000)
                 dels = [(x["k"], x["i"]) for x in pg.evaluate(SENT) if x.get("del")]
                 ok(gone and dels == [("salary", "#" + gone)], "xx (%s). a month the person removes afterwards is removed on the server, nothing else (%s; %s)" % (mode, gone, dels))
@@ -700,7 +1251,13 @@ with sync_playwright() as p:
         ok(not dels, "xxi. nothing sent as removed (%s)" % dels)
         ok(not r["failed"] and r["ch"] == ["chMU0"] and "Rent" in r["map"], "xxi. the books open with the server's items (%s)" % r)
         ctx.close()
+        if ONLY == "main": raise _Only()
         round5(br)
+        round6(br)
+        round7(br)
+        round8(br)
+        round9(br)
+        round10(br)
     except _Only: pass
     finally:
         br.close()
