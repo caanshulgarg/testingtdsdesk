@@ -34,6 +34,118 @@ const BankBase = (() => {
     return isFinite(n) ? (neg ? -Math.abs(n) : n) : null;
   }
   function fixOcrNumber(s){ return /^[\dOoIlS,.]+$/.test(s) && /\d/.test(s) && /[.,]/.test(s) ? s.replace(/[Oo]/g, "0").replace(/[Il]/g, "1").replace(/S/g, "5") : s; }
+  // (review 8) the earlier reader's own column helpers, word for word: today's ones read a '+' before a figure as money
+  // (MONEY_TOKEN, bankAmount), so the earlier reading taken through them was not the earlier reader's
+  function findHeader(grid){
+    for (let i = 0; i < Math.min(grid.length, 80); i++){
+      const row = grid[i] || [];
+      const next = grid[i + 1] || [];
+      const cols = {};
+      const width = Math.max(row.length, next.length);
+      for (let c = 0; c < width; c++){
+        let k = classifyHeader(row[c]);
+        // two-line headings: "Withdrawal" / "Amt."
+        if (!k && cellText(row[c]) && cellText(next[c]) && !bankDate(next[c]) && bankAmount(next[c]) === null) k = classifyHeader(cellText(row[c]) + " " + cellText(next[c]));
+        if (!k) continue;
+        if (k === "drcr" && cols.drcr !== undefined) continue;          // Kotak: a second Dr/Cr belongs to the balance
+        if (cols[k] === undefined) cols[k] = c;
+      }
+      if (cols.date === undefined && cols.valueDate !== undefined){ cols.date = cols.valueDate; }
+      const hasAmounts = (cols.debit !== undefined && cols.credit !== undefined) || cols.amount !== undefined;
+      if (cols.date !== undefined && cols.narr !== undefined && hasAmounts) return {at: i, cols};
+    }
+    return null;
+  }
+  function splitPiece(it){
+    const words = it.s.split(/\s+/).filter(Boolean);
+    const numeric = words.filter(w => MONEY_TOKEN.test(w) || DATE_TOKEN.test(w) || /^(cr|dr)\.?$/i.test(w)).length;
+    if (words.length < 2 || numeric < 2 || numeric < words.length - 1) return [it];
+    const total = it.s.length, out = [];
+    let pos = 0;
+    words.forEach(w => {
+      const at = it.s.indexOf(w, pos); pos = at + w.length;
+      out.push({s: w, x: it.x + it.w * at / total, w: it.w * w.length / total, y: it.y, h: it.h});
+    });
+    return out;
+  }
+  function headerBand(items){
+    // group into lines
+    const lines = [];
+    items.slice().sort((a, b) => b.y - a.y).forEach(it => {
+      let ln = lines.find(l => Math.abs(l.y - it.y) <= 1.5);
+      if (!ln){ ln = {y: it.y, items: []}; lines.push(ln); }
+      ln.items.push(it);
+    });
+    lines.sort((a, b) => b.y - a.y);
+    const dataLike = ln => ln.items.some(it => DATE_TOKEN.test(it.s) || MONEY_TOKEN.test(it.s.replace(/\s/g, "")) || /^[\d,]+\.\d{0,2}$/.test(it.s) || /\d{1,2}[\/\-][a-z]{3}[\/\-]\d{2}/i.test(it.s));
+    for (let li = 0; li < lines.length; li++){
+      if (!lines[li].items.some(it => /balance/i.test(it.s) && it.s.length < 30)) continue;
+      // the heading may span a few lines above and below the "Balance" line
+      let lo = li, hi = li;
+      while (lo > 0 && lines[lo - 1].y - lines[lo].y <= 14 && !dataLike(lines[lo - 1])) lo--;
+      while (hi < lines.length - 1 && lines[hi].y - lines[hi + 1].y <= 14 && !dataLike(lines[hi + 1])) hi++;
+      const band = [];
+      for (let i = lo; i <= hi; i++) lines[i].items.forEach(it => { if (it.s.length < 40) band.push(it); });
+      const clusters = [];
+      band.slice().sort((a, b) => a.x - b.x).forEach(it => {
+        const c = clusters.find(c => it.x < c.r + 3 && it.x + it.w > c.x - 3);
+        if (c){ c.items.push(it); c.x = Math.min(c.x, it.x); c.r = Math.max(c.r, it.x + it.w); }
+        else clusters.push({x: it.x, r: it.x + it.w, items: [it]});
+      });
+      clusters.sort((a, b) => a.x - b.x);
+      const cols = clusters.map(c => {
+        const text = c.items.sort((a, b) => b.y - a.y || a.x - b.x).map(i => i.s).join(" ");
+        return {k: classifyHeader(text), x: c.x, r: c.r, text};
+      });
+      const has = k => cols.some(c => c.k === k);
+      if ((has("date") || has("valueDate")) && has("narr") && ((has("debit") && has("credit")) || has("amount"))){
+        const seen = new Set();
+        cols.forEach(c => { if (c.k && seen.has(c.k)) c.k = ""; else if (c.k) seen.add(c.k); });
+        if (!has("date")) cols.forEach(c => { if (c.k === "valueDate") c.k = "date"; });
+        const top = Math.max(...band.map(i => i.y + i.h)), bottom = Math.min(...band.map(i => i.y));
+        return {cols, top, bottom};
+      }
+    }
+    return null;
+  }
+  function assignColumn(it, cols){
+    const s0 = it.s.replace(/\s/g, "");
+    const moneyish = MONEY_TOKEN.test(s0);
+    let best = null, bo = 0;
+    cols.forEach(c => { const ov = overlapOf(it, c); if (ov > bo){ bo = ov; best = c; } });
+    if (moneyish && (!best || !NUMERIC_COLS.includes(best.k))){
+      // amounts are right-aligned and may stick out of the heading: nearest right edge among amount columns
+      let nb = null, bd = 1e9;
+      cols.filter(c => NUMERIC_COLS.includes(c.k)).forEach(c => { const d = Math.abs((it.x + it.w) - c.r); if (d < bd){ bd = d; nb = c; } });
+      if (nb && (!best || bd < 40)) return nb.k;
+    }
+    if (/^(cr|dr)\.?$/i.test(it.s)){ const c = cols.find(c => c.k === "drcr"); if (c) return "drcr"; }
+    if (best) return best.k;
+    // outside every heading: nearest centre, but only for text columns
+    let nb = null, bd = 1e9;
+    cols.forEach(c => { const d = Math.abs((it.x + it.w / 2) - (c.x + c.r) / 2); if (d < bd){ bd = d; nb = c; } });
+    return nb && bd < 60 ? nb.k : "";
+  }
+  function joinOcrWords(items){
+    const lines = [];
+    items.slice().sort((a, b) => b.y - a.y || a.x - b.x).forEach(it => {
+      let ln = lines.find(l => Math.abs(l.y - it.y) <= Math.max(l.h, it.h) * 0.5);
+      if (!ln){ ln = {y: it.y, h: it.h, items: []}; lines.push(ln); }
+      ln.items.push(it);
+    });
+    const out = [];
+    lines.forEach(l => {
+      l.items.sort((a, b) => a.x - b.x);
+      let cur = null;
+      l.items = l.items.filter(it => !/^[|¦!\[\]_]+$/.test(it.s)).map(it => Object.assign({}, it, {s: it.s.replace(/^[|¦]+\s*|\s*[|¦]+$/g, "")})).filter(it => it.s);
+      l.items.forEach(it => {
+        const numeric = MONEY_TOKEN.test(it.s) || DATE_TOKEN.test(it.s) || /^\d{1,2}$/.test(it.s) || /^(19|20)\d{2}$/.test(it.s) || /^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?,?$/i.test(it.s);
+        if (cur && !numeric && !cur.numeric && it.x - (cur.x + cur.w) < Math.max(it.h, cur.h) * 0.9){ cur.s += " " + it.s; cur.w = it.x + it.w - cur.x; }
+        else { cur = Object.assign({}, it, {numeric}); out.push(cur); }
+      });
+    });
+    return out;
+  }
   function statementMeta(lines){
     const txt = lines.join("\n");
     const meta = {};
@@ -474,7 +586,7 @@ const BankBase = (() => {
   // "" when it does; else why not (kept in the reading's report: diag.baseWhy)
   function keeps(p, q){
     const P = p.rows.map(r => Object.assign({}, r)), Q = q.rows.map(r => Object.assign({}, r));
-    checkBalancesNow(P, Object.assign({}, p.meta)); checkBalances(Q, Object.assign({}, q.meta));
+    const pmc = Object.assign({}, p.meta); checkBalancesNow(P, pmc); checkBalances(Q, Object.assign({}, q.meta));
     // (lines matched by date, amount and the balance after them as printed, its sign aside: a misread line whose amount is
     // another real line's is never taken for it)
     const amt = r => r2(num(r.debit) + num(r.credit)), key = r => r.date + "|" + amt(r) + "|" + (r.balance === null || r.balance === undefined ? "" : Math.abs(r2(num(r.balance)))), dr = r => num(r.debit) > 0, held = r => r.balOk === false || !!r.gap || !!r.repaired || !!r.unsure, pool = new Map(), used = new Set();
@@ -483,17 +595,29 @@ const BankBase = (() => {
     const said = r => !!(r.dirSure || r.sideSaid || r.colSide);
     P.forEach(r => { const k = key(r); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(r); });
     if (P.filter(amt).length < Q.filter(amt).length) return "fewer lines";
+    // (every line of the earlier reading follows its balance, none held; Qsure: none turned round to fit either)
+    const Qok = Q.some(amt) && Q.every(r => !amt(r) || r.balOk === true), Qsure = Qok && !Q.some(r => r.fixedDir);
+    // (a line of a reading with its balance that no balance before it checks: the first, no opening read)
+    const hasB = v => v !== null && v !== undefined, unchecked = (x, L, m) => { const i = L.indexOf(x); return hasB(x.balance) && !hasB((m || {}).opening) && !L.slice(0, i).some(y => hasB(y.balance)); };
     for (const r of Q){
       if (!amt(r) || held(r)) continue;
       const l = (pool.get(key(r)) || []).filter(x => !used.has(x)), at = r.date + " " + amt(r);
       const x = l.find(x => dr(x) === dr(r)) || l[0] || null;
       if (!x) return "left out " + at;
       used.add(x);
+      // (review 8: to the paisa, as printed: a page's footer figure run into an amount, 44,274.89 read as 44,274.893)
+      if (Math.abs(num(x.debit) + num(x.credit) - num(r.debit) - num(r.credit)) > 0.001) return "amount " + at;
       if (held(x)) return "held " + at;
       if (dr(x) === dr(r)) continue;
       if (x.fixedDir) return "turned " + at;
       if (!(said(x) || r.fixedDir)) return "other side " + at;
       if (!said(x) && (num(x.balance) < 0) !== (num(r.balance) < 0)) return "other sign " + at;
+      // (review 8) nor where today's reading of the line on the other side is checked by no balance before it, and the
+      // earlier one, every line following its balance, is: a Dr printed with the balance taken for the amount's)
+      if (Qok && unchecked(x, P, p.meta) && !unchecked(r, Q, q.meta)) return "other side " + at;
+      // (review 8) nor, its side only the page's rule (sideSaid), where today's reading takes the opening printed with no sign below zero, and the
+      // earlier one follows it as printed: "52,197.20 -" (the Deposit column's dash) read as a deposit, the account overdrawn
+      if (Qok && x.sideSaid && !x.dirSure && q.meta && q.meta.opening != null && num(q.meta.opening) >= 0 && num(pmc.opening) < 0) return "opening " + at;
     }
     // (a line q held takes no line of p from the others: only never turned round by p onto the other side, nor left out;
     // matched pass by pass, every held line by date, amount and balance first, then by date and balance, by date and amount,
@@ -501,7 +625,11 @@ const BankBase = (() => {
     const QH = Q.filter(r => amt(r) && held(r)), bal = r => r.balance === null || r.balance === undefined ? null : Math.abs(r2(num(r.balance))), left = new Set(QH);
     for (const r of QH){ const l = (pool.get(key(r)) || []).filter(x => !used.has(x)); if (l.some(x => !held(x) && x.fixedDir && dr(x) !== dr(r))) return "turned " + r.date + " " + amt(r); }
     for (const fit of [(x, r) => key(x) === key(r), (x, r) => bal(r) !== null && bal(x) === bal(r), (x, r) => amt(x) === amt(r), x => held(x)])
-      for (const r of QH){ if (!left.has(r)) continue; const x = P.find(x => !used.has(x) && amt(x) && x.date === r.date && fit(x, r)); if (x){ used.add(x); left.delete(r); } }
+      for (const r of QH){ if (!left.has(r)) continue; const x = P.find(x => !used.has(x) && amt(x) && x.date === r.date && fit(x, r)); if (x){ used.add(x); left.delete(r);
+        // (review 8) a line the earlier reader held is let through only on a side the file states (its columns' headings
+        // too: p.rows.hd): a side only the balances give (no headings, a balance printed without its sign) turned a whole
+        // statement round with nothing held
+        if (!held(x) && !said(x) && !(p.rows && p.rows.hd)) return "held " + r.date + " " + amt(r); } }
     // (one left over is the earlier reading's own stray, where p's balances would show a line left out: between p's first
     // and last dates, every line of p with its balance; at its first date, p's first line following the opening printed; at
     // its last, p's last balance the closing printed. Else nothing shows it: today's reading lost it)
@@ -509,6 +637,11 @@ const BankBase = (() => {
     const chained = B.length === P.filter(amt).length, startOk = pm.opening != null && !!B[0] && B[0] === P.find(amt) && B[0].balOk === true;
     const endOk = pm.closing != null && !!B.length && Math.abs(num(B[B.length - 1].balance) - num(pm.closing)) <= 0.011;
     for (const r of left) if (!((r.date > lo || startOk) && (r.date < hi || endOk) && (r.date <= lo || r.date >= hi || chained))) return "left out " + r.date + " " + amt(r);
+    // (review 8) a line today's reading has that the earlier one lacks, where every line of the earlier one follows its
+    // balance, or one printed with 0.00 whose amount was worked out: the earlier reading stands (two 0.00 lines under a
+    // balance printed without its sign made a line of twice the balance)
+    const extra = P.find(x => amt(x) && !used.has(x) && (Qsure || x.zeroAmt || x.repaired));
+    if (extra) return "extra " + extra.date + " " + amt(extra);
     return "";
   }
   // the bank's summary printed under the lines ("Opening Balance | Debits | Credits | Closing Balance", its figures on the

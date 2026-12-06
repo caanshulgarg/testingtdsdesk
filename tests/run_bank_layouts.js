@@ -176,7 +176,9 @@ const M = [
   ["i", "a day returning to the same balance", sd, RM(sd, {meta: sdMeta})],
   ["i2", "the same, newest first", sd, RM(sd, {meta: sdMeta, newest: true})],
   ["i3", "the same, newest first '+'", sd, RM(sd, {meta: sdMeta, newest: true, style: "plus"})],
-  ["j", "one line printed without its balance", nb, RM(nb, {meta})],
+  // (review 8: with its columns' headings; with none, and no sign anywhere, which column is which only the balances give,
+  // as for an overdraft printed without its sign: the lines the base held stay as the base read them, run_bank_base_guard E6)
+  ["j", "one line printed without its balance", nb, RM(nb, {meta, head: true})],
   ["k", "transaction and value date columns", vd, RM(vd, {meta, style: "vd"})],
   ["k2", "the same, DD-Mon-YYYY", vd, RM(vd, {meta, style: "vd", dateFmt: DM})],
   ["m1", "pages last page first, each page oldest first", two, () => render(two, {meta, perPage: 20}).reverse().map((p, i) => ({items: p.items, page: i + 1}))],

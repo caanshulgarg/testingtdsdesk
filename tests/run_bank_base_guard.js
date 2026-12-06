@@ -10,6 +10,11 @@
 //   C, C2: a first line the base read right, held needlessly
 //   D: "+" deposits, a Charges column, the bank's summary printed under the last line (the last line run into it and left
 //      out, while a stray line the base held made up the count: review 7); and BankBase.keeps on that rule by itself
+//   E1-E11 (review 8): '+X' in narrations and wrapped 'date +X' lines, a Type column the balance's Dr was split into, a page
+//      footer's figure run into an amount, an overdraft printed without its sign on a page with no headings, '52,197.20 -',
+//      two 0.00 lines under an unsigned overdraft. Every case also holds this build's earlier reader (BankBase) to the base
+//      itself: the same lines as the base reads (it took today's money rules, '+X' read as money, and was not the base),
+//      and no line this build adds that the base's reading lacks, unheld, beyond the base's own
 // The base: BASE_HTML=<a built site-test/index.html of the base>, else assembled from git (BASE_REV, default 94e7e49ca).
 const fs = require("fs"), vm = require("vm"), path = require("path"), cp = require("child_process");
 const ROOT = path.join(__dirname, "..");
@@ -54,7 +59,7 @@ try { readBase = load(baseJs()); } catch (e){ baseNote = String(e.message || e).
 
 
 const CASES = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "bank_base_guard.json"), "utf8"));
-const held = r => r.balOk === false || !!r.repaired || !!r.gap;
+const held = r => r.balOk === false || !!r.repaired || !!r.gap, r2 = v => Math.round(v * 100) / 100;
 // each truth line: right, wrong (the other side, not held), held, or missing (matched by date and amount, in order)
 function status(T, res){
   if (res.error) return T.map(() => "refused");
@@ -79,6 +84,22 @@ const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fai
     ok(!lost.length, c.id + " " + c.name + ": every line the base read right is read right, none left out or held (" + (lost.join("; ") || b.filter(x => x === "right").length + " of " + b.length + " right") + ")");
     ok(!silent.length, c.id + " every line the base held is held or read right, never read wrong in silence (" + (silent.join("; ") || "none") + ")");
     if (c.allRight) ok(w.every(x => x === "right"), c.id + " read whole by this build: every line right, none held (" + w.join(",") + ")");
+    // (review 8) lines this build reads that are no line of the statement, not held: never more than the base's own
+    // (and, where the base read every line right, none made up even held; and no amount read past the paisa)
+    const xs = async (rd) => { const res = await rd(c.pages); if (res.error) return 0; const used = new Set(); c.truth.forEach(t => { const k = res.rows.findIndex((r, j) => !used.has(j) && r.date === t.date && Math.abs(t.a - ((+r.debit || 0) + (+r.credit || 0))) < 0.005); if (k >= 0) used.add(k); }); return res.rows.filter((r, j) => !used.has(j) && ((+r.debit || 0) + (+r.credit || 0)) > 0 && (c.allRight || !held(r))).length; };
+    const xb = await xs(readBase), xw = await xs(readNew);
+    ok(xw <= xb, c.id + " no line made up" + (c.allRight ? "" : " and not held") + " beyond the base's own (" + xw + " against " + xb + ")");
+    const sub = async (rd) => { const res = await rd(c.pages); return res.error ? 0 : res.rows.filter(r => [+r.debit || 0, +r.credit || 0].some(v => Math.abs(v * 100 - Math.round(v * 100)) > 1e-6)).length; };
+    const sb = await sub(readBase), sw = await sub(readNew);
+    ok(sw <= sb, c.id + " no amount read past the paisa beyond the base's own (" + sw + " against " + sb + ")");
+    if (/^E/.test(c.id)){
+      // (review 8) the earlier reader inside this build reads as the base: the same lines, amounts, sides and balances
+      const sig = rows => rows.map(r => [r.date, r2(+r.debit || 0), r2(+r.credit || 0), r.balance == null ? "" : r2(+r.balance)].join("|")).join(";");
+      const q = await readNew.X.BankBase.read({pages: JSON.parse(JSON.stringify(c.pages)), ocr: []}, {name: "demo.pdf"});
+      const qr = q ? q.rows.map(r => Object.assign({}, r)) : []; if (q) readNew.X.BankBase.checkBalances(qr, Object.assign({}, q.meta));
+      const br = await readBase(c.pages);
+      ok(!br.error && sig(qr) === sig(br.rows), c.id + " this build's earlier reader reads as the base itself (" + qr.length + " lines against " + (br.rows ? br.rows.length : br.error) + ")");
+    }
   }
   // BankBase.keeps itself (review 7): a line the base held is never left out while a stray line makes up the count; it may
   // be read otherwise (the same day and the balance after it)

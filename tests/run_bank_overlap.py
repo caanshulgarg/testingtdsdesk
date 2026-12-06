@@ -21,6 +21,7 @@ design, 08-Nov-2026). Made-up statements and names only. Checked:
     the same account is not held), never words ("TRANSFER TO <acct>") or a number on two lines; a cheque number is
     compared as a number (004512 = 4512); a held line is not charged.
 (8) review 7: uploads of the same days read two ways (one as the reader before this branch read it), marks only on evidence.
+(9) review 8: a statement the earlier reader read, uploaded again; two uploads read two ways over a day whose balance came back.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_overlap.py   (BANK_SHOTS=<dir>: screenshots)"""
 import os, threading, functools, http.server, json
 # review 6: two made-up runs of uploads (the reviewer's brute force, seeds 147 and 372): an open repeat mark, a pairing with no evidence
@@ -526,6 +527,37 @@ with sync_playwright() as p:
     ok(not r7["372"]["weakRepeats"] and not r7["1003"]["weakRepeats"], "real repeats over the same days read two ways are set aside, never left in the books marked Possible repeat to confirm (372: %s; 1003: %s)" % (r7["372"]["weakRepeats"], r7["1003"]["weakRepeats"]))
     ok(all("Possible repeat" not in x and "choose Keep it" not in x for x in r7["372"]["says"][2:]) and "not added again" in r7["372"]["says"][2], "the upload read the earlier way says once that its lines were already here and are set aside, nothing to choose (%s)" % r7["372"]["says"][2:])
     ok(r7["310"]["once"]["T2"] == 1 and not r7["310"]["weak"], "seed 310: a real line the base added cleanly, mirrored by an earlier line with nothing to show they are one: added unmarked (T2 %s times; marked: %s)" % (r7["310"]["once"]["T2"], r7["310"]["weak"]))
+    # review 8 (made-up: tests/fixtures/bank_overlap_r8.json, each upload as read, with the earlier reader's own reading of
+    # the same file beside it, baseAlt, as readStatement keeps it): (a) a '+' statement read by the reader before this branch,
+    # uploaded again after it (a fresh download, one of its lines then dropped and its balances read in credit): every line
+    # already here is found again, never added a second time unmarked (the base skipped them all); (b) a day whose balance
+    # came back to the same figure, split between two uploads read two ways (both orders): the real line is added as the
+    # base added it, never set aside as the other's repeat
+    print("== review 8: a statement read by the earlier reader uploaded again; two uploads read two ways over one day")
+    R8 = """async () => {
+      const U = %s, acc = {id: "r8acc", bank: "Demo Bank", acct: "000000001234"}, chk0 = {bad: 0, okRows: 0, gaps: 0, fixed: 0, totDr: 0, totCr: 0, summaryOk: null}, out = {};
+      for (const k of Object.keys(U)){
+        const ctx = {cid: "r8" + k, keys: {}, stmts: []}, all = [], says = [];
+        for (let u = 0; u < U[k].length; u++){
+          const sid = ctx.cid + "s" + u, rows = U[k][u].rows.map(r => Object.assign({}, r)), alt = U[k][u].baseAlt;
+          const parsed = {rows, meta: U[k][u].base ? {baseRead: true} : {}};
+          if (alt) parsed.baseAlt = {rows: alt.rows.map(r => Object.assign({}, r)), meta: Object.assign({}, alt.meta)};
+          const res = await BankOverlap.take(parsed, acc, ctx, sid, "Demo Co", Object.assign({}, chk0), {name: sid + ".pdf"}, sid);
+          // (old: a statement uploaded on the build before this branch, which kept no baseRead)
+          if (U[k][u].old) delete res.st.baseRead;
+          await BankDB.set("stmt:" + ctx.cid + ":" + sid, res.rows); Object.assign(ctx.keys, res.nk); ctx.stmts.push(res.st); all.push(...res.rows); says.push(res.say);
+        }
+        const books = all.filter(r => !bankAside(r)), n = t => books.filter(r => r.t === t).length;
+        const tagged = books.filter(r => r.t);
+        out[k] = {twiceUnmarked: [...new Set(tagged.filter(r => tagged.filter(q => q.t === r.t && !q.rep).length > 1).map(r => r.t))], once: {T14: n("T14"), T16: n("T16")},
+          marked: {T14: books.filter(r => r.t === "T14" && r.rep).length, T16: books.filter(r => r.t === "T16" && r.rep).length}, says};
+      }
+      return out; }""" % json.dumps(json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r8.json"))))
+    r8 = E(R8)
+    for k in ("reup7", "reup45", "reup6", "reup5"):
+        ok(not r8[k]["twiceUnmarked"], "%s: a statement the earlier reader read, uploaded again after this branch: no line in the books twice unmarked (%s; said: %s)" % (k, r8[k]["twiceUnmarked"], r8[k]["says"][-1]))
+    ok(r8["z230"]["once"]["T16"] == 1 and not r8["z230"]["marked"]["T16"], "seed 230: a real line of a day whose balance came back to the same figure, in the upload read this branch's way: added unmarked, as the base added it (T16 %s times, marked %s; said: %s)" % (r8["z230"]["once"]["T16"], r8["z230"]["marked"]["T16"], r8["z230"]["says"][-1]))
+    ok(r8["z230r"]["once"]["T14"] == 1 and not r8["z230r"]["marked"]["T14"], "seed 230, the other order: the real line in the upload read the earlier way is added unmarked, never 'already here, read another way' (T14 %s times, marked %s; said: %s)" % (r8["z230r"]["once"]["T14"], r8["z230r"]["marked"]["T14"], r8["z230r"]["says"][-1]))
     br.close()
 errors = [e for e in errors if "ResizeObserver" not in e]
 ok(not errors, "no page errors (%s)" % errors[:3])

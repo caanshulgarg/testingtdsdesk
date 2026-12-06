@@ -368,8 +368,12 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     if (/opening\s*bal.*\b(debits?|withdrawals?|dr)\b.*\b(credits?|deposits?|cr)\b.*closing\s*bal/i.test(rowText ? rowText(raw) : "")){ totals = true; lastWasTxn = false; continue; }
     const date = bankDate(g("date"));
     let debit = bankAmount(g("debit")), credit = bankAmount(g("credit")), dirSure = !(opts && opts.guess) && cols.debit !== undefined && cols.credit !== undefined;
+    // (review 8: a Type cell holding two of Dr/Cr, "Cr Dr": the first is the amount's, the second the balance's, split off it)
+    let balSuf = "";
     if (cols.amount !== undefined){
-      const a = bankAmount(g("amount")), t = cellText(g("drcr")).toUpperCase();
+      const a = bankAmount(g("amount")), t2 = cellText(g("drcr")).toUpperCase().split(/\s+/), two = t2.length === 2 && t2.every(w => /^(CR|DR)\.?$/.test(w));
+      if (two) balSuf = t2[1];
+      const t = two ? t2[0] : t2.join(" ");
       if (a !== null){
         // a printed sign states the direction: a minus a withdrawal, a plus a deposit
         dirSure = plusPage || a < 0 || /^\+/.test(cellText(g("amount"))) || /(cr|dr)\.?\s*$/i.test(cellText(g("amount"))) || /^[DC]|DR|CR|DEBIT|CREDIT|WITHDRAW|DEPOSIT/.test(t);
@@ -378,7 +382,7 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
       }
     }
     const balRaw = g("balance");
-    let balance = bankAmount(balRaw);
+    let balance = bankAmount(balSuf && !/(cr|dr)\.?\s*$/i.test(cellText(balRaw)) ? cellText(balRaw) + balSuf : balRaw);
     const narr = cellText(g("narr")), ref = cellText(g("ref"));
     // a "BALANCE B/F" (opening, brought forward) row, dated or not, no amount: its figure kept where it stands (bfOpen, below)
     if (!debit && !credit && balance !== null && /brought\s*f|\bb\s*\/\s*f\b|opening\s*bal/i.test(rowText ? rowText(raw) : narr)) (out.bfs = out.bfs || []).push({at: out.length, v: balance});

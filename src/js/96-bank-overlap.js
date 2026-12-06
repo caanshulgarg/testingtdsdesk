@@ -103,6 +103,17 @@ const BankOverlap = (() => {
   const lineOf = r => ({id: r.id, date: r.date, narr: r.narr, debit: r.debit, credit: r.credit, balance: r.balance});
   // an upload: the lines to add, the record of the statement and what to say. ctx: {cid, keys, stmts}
   async function take(parsed, acc, ctx, sid, name, chk, file, hash){
+    // (review 8) a file read by today's reader whose earlier reader's reading (readStatement: baseAlt) finds more of its
+    // lines already here, by their fingerprints (bankNewRows): a statement uploaded before, read by that reader, uploaded
+    // again or overlapping. It is taken as that reader reads it, every line already here skipped as before; read the other
+    // way, its lines were added a second time with no mark. Read this statement again puts the earlier one right
+    const q = parsed.baseAlt;
+    if (q && ctx.stmts.length){
+      const live = new Set(ctx.stmts.map(s => s.id)), here = rows => { const o = {}; let n = 0; rows.forEach(r => { const f = [acc.id, r.date, r.debit, r.credit, r.balance === null ? "" : r.balance, normName(r.narr).slice(0, 30)].join("|"), k = o[f] = (o[f] || 0) + 1; if (live.has(ctx.keys[k > 1 ? f + "|" + k : f])) n++; }); return n; };
+      if (!q.meta.bank) q.meta.bank = (parsed.meta || {}).bank;
+      const qc = checkBalances(q.rows, q.meta);
+      if (here(q.rows) > here(parsed.rows)){ q.cut = parsed.cut; q.claudeLast = parsed.claudeLast; parsed = q; chk = qc; }
+    }
     const all = parsed.rows, meta = parsed.meta || {};
     const x = bankNewRows(all, acc, ctx.keys, ctx.stmts, sid, name), skipped = all.filter(r => !r.id);
     const dates = all.map(r => r.date).filter(Boolean).sort(), lo = dates[0], hi = dates[dates.length - 1];
@@ -148,7 +159,7 @@ const BankOverlap = (() => {
     const fileRows = inDate(all), listOf = new Map(); lists.slice(1).forEach(l => { const L = inDate(l); L.forEach((e, k) => listOf.set(e, {L, k})); });
     const matchOf = q => { if (!q) return null; if (!q.id) return byFp.get(q.fp) || null; const k = x.rows.indexOf(q); return k >= 0 && ms[k] ? ms[k].e : null; };
     const sameBefore = (r, e) => { const k = fileRows.indexOf(r), w = listOf.get(e); if (k < 1 || !w || w.k < 1) return false; const m = matchOf(fileRows[k - 1]); return !!m && m === w.L[w.k - 1]; };
-    // (review 7: or the line after it, for the evidence a line read the other way round needs below)
+    // (review 7: or the line after it, for the evidence a line read on the other side needs below)
     const sameAfter = (r, e) => { const k = fileRows.indexOf(r), w = listOf.get(e); if (k < 0 || k + 1 >= fileRows.length || !w || w.k + 1 >= w.L.length) return false; const m = matchOf(fileRows[k + 1]); return !!m && m === w.L[w.k + 1]; };
     // (review 7) the same date and balance after it, its sign aside, as a line here of a statement read the other way (one
     // as the earlier reader read it, meta.baseRead, the other not), or a line whose narration prints this one's amount
@@ -156,11 +167,15 @@ const BankOverlap = (() => {
     // nor marked to check (one of each only)
     const AGAIN = ": one of the two was misread (More \u203a Read this statement again on the earlier statement puts it right)";
     const absSame = (a, e) => a.date === e.date && hasBal(a) && hasBal(e) && Math.abs(Math.abs(num(a.balance)) - Math.abs(num(e.balance))) <= 0.01;
-    const other = e => typeof readOf.get(e) === "boolean" && readOf.get(e) !== !!meta.baseRead;
+    // (review 8: a statement uploaded before baseRead was kept was read by the earlier reader; and read two ways is no
+    // evidence alone: the same amount too. A day whose balance came back to the same figure, split between two uploads,
+    // lost a real line set aside as the other's repeat; another amount is for the rules below, on their evidence)
+    const other = e => (readOf.get(e) !== false) !== !!meta.baseRead;
+    const twoWays = (r, e) => other(e) && Math.abs(amtOf(r) - amtOf(e)) <= 0.005;
     x.rows.forEach((r, i) => {
       if (ms[i] || !hasBal(r)) return;
       // (a line already paired with an open mark too, its amount this one's: its other reading set aside, this one with it)
-      const es = pool.filter(e => !used.has(e) && (!paired.has(e.id) || Math.abs(amtOf(r) - amtOf(e)) <= 0.005) && absSame(r, e) && (other(e) || plusIs(e, r) || plusIs(r, e)));
+      const es = pool.filter(e => !used.has(e) && (!paired.has(e.id) || Math.abs(amtOf(r) - amtOf(e)) <= 0.005) && absSame(r, e) && (twoWays(r, e) || plusIs(e, r) || plusIs(r, e)));
       if (es.length !== 1 || x.rows.filter(q => absSame(q, r)).length !== 1 || pool.filter(e => !used.has(e) && absSame(r, e)).length !== 1) return;
       // (this statement the one read as before: the earlier line stands, this copy is set aside, nothing to choose; the
       // earlier one read so: Read again on it puts it right)
@@ -203,7 +218,9 @@ const BankOverlap = (() => {
       // (review 7: with no evidence, the line before or after it matched, the same reference or "+X", it is added unmarked, as the base
       // added it, as for a line read with another amount above)
       // (or this file already shown to read the earlier one's lines the other way round: a line here paired so for sure)
-      if (!sure && !(rel === mirror && mirSure) && !sameBefore(r, e) && !sameAfter(r, e) && !refsOf(e).some(y => refsOf(r).includes(y)) && !plusIs(e, r)) return;
+      // (review 8: for a balance read the other way round, the line before or after it matched is no evidence: a real line
+      // was marked a possible repeat where the base added it; for a line on the other side, its balance the same, it is)
+      if (!sure && !(rel === mirror && mirSure) && !(rel === flip && (sameBefore(r, e) || sameAfter(r, e))) && !refsOf(e).some(y => refsOf(r).includes(y)) && !plusIs(e, r)) return;
       if (sure && rel === mirror) mirSure++;
       used.add(e); ms[i] = {e, kind: sure ? "strong" : "weak", why: why + (sure ? AGAIN : ": check whether it is the same entry")};
     });
@@ -240,7 +257,7 @@ const BankOverlap = (() => {
       say = w[0] + " already uploaded (" + entries(x.dupRows) + (x.dupRows === 1 ? " kept as it is). " : " kept as they are). ") + (rows.length ? "Only " + w[1] + " added (" + entries(rows.length) + ")." : "Nothing new added.");
     } else say = rows.length + " transactions" + (chk.bad ? ", " + chk.bad + " failing the balance check" : "") + ".";
     const ask = held.length - crossN;
-    if (crossN) say += " " + (crossN === 1 ? "1 entry was" : crossN + " entries were") + " already here, read another way: set aside, not added again.";
+    if (crossN) say += " " + (crossN === 1 ? "1 entry was" : crossN + " entries were") + " already here, read another way: set aside, not added again (Keep it in the list adds one back if it is not the same).";
     if (ask) say += " " + (ask === 1 ? "1 entry is" : ask + " entries are") + " held aside as a repeat of an earlier entry: choose Keep it or It’s a repeat.";
     if (weak) say += " " + (weak === 1 ? "1 entry is" : weak + " entries are") + " marked Possible repeat — check: not posted until you confirm.";
     if (x.dupRows && chk.bad) say += " " + chk.bad + " failing the balance check.";

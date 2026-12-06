@@ -110,6 +110,9 @@ async function readStatement(file, progress, force, opts){
     if (q && best) await BankBase.pause();
     const why = q && q.rows.length ? (best ? BankBase.keeps(best.p, q) : "unread") : "";
     if (why){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); best = {p: q, score: BankBase.scoreParse(q), method: q.how}; diag.baseWhy = why; }
+    // (review 8) the earlier reader's reading kept beside today's: an upload whose lines are here as that reader read them
+    // (a statement uploaded before) is taken as it read them, every line found again (BankOverlap.take)
+    else if (q && q.rows.length && best){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); q.method = q.how; Object.defineProperty(best.p, "baseAlt", {value: q, configurable: true}); }
   }
   if (!best) throw {code: "bank_unreadable", diag};
   return done();
