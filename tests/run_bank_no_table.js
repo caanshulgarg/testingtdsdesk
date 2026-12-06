@@ -376,6 +376,45 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
   ok(r8.kind === "auto" && r8.pre === "Omega Bank OD", "(fix r1, high 2) control, no needless question: the account keeps its full number, the statement prints it and the one ledger has it (whatever its name): FinCom confirms it (" + r8.kind + ")");
   const r7 = one(A, [L("Zeta Bank", "001122334455"), L("Zeta Two", "1122334455")], "001122334455");
   ok(r7.kind !== "auto", "(fix r1, high 2) control: two ledgers with the same number, zeros aside: never auto (" + r7.kind + ")"); }
+// (basics-2 fix round 2, check round 1: decision high 1, regression high 6) after 'This account', a confirmed ledger whose
+// Tally number IS the account's own (zeros aside) that the statement contradicts: the words never say the number is "not
+// this account's"; only that it is not this statement's
+{ for (const lno of ["001122334455", "1122334455"]){
+    const c = co([{acct: "001122334455", last4: "4455", bank: "Zeta Bank"}, {acct: "009988776655", last4: "6655", bank: "Zeta Bank"}]);
+    c.choices["bank:a1"] = {value: "Zeta Bank Main", state: "confirmed"};
+    const leds = [L("Zeta Bank Main", lno)], st = {acct: "556677889900", bank: "Zeta Bank", acctId: "a1", acctOk: "556677889900"};
+    const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds}; let w; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); } finally { X.Ledgers = was; }
+    ok(!/this account’s or/.test(w) && /9900/.test(w) && /Zeta Bank Main/.test(w) && /statement/.test(w) && /choose the ledger/.test(w), "(fix r2, high 1/6) ledger " + lno + " is the account's own: the words say only that it is not this statement's number (" + w + ")"); }
+  // control: a ledger number that is not the account's keeps both reasons
+  const c = co([{acct: "001122334455", last4: "4455", bank: "Zeta Bank"}]); c.choices["bank:a1"] = {value: "Zeta Bank Main", state: "confirmed"};
+  const leds = [L("Zeta Bank Main", "007788990011")], st = {acct: "556677889900", bank: "Zeta Bank", acctId: "a1", acctOk: "556677889900"};
+  const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds}; let w; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); } finally { X.Ledgers = was; }
+  ok(/this account’s or this statement’s/.test(w), "(fix r2, high 1/6) control: a ledger number that is neither: both said (" + w + ")"); }
+// (fix round 2: decision medium 2, outcomes-lock medium 4 and 5) after 'This account', FinCom never suggests the ledger the
+// question names as not carrying the statement's number, nor any ledger whose full number the printed number contradicts
+{ const mk = (conf) => { const c = co([{acct: "", last4: "", bank: "Zeta Bank"}, {acct: "001122334455", last4: "4455", bank: "Zeta Bank"}]);
+    if (conf) c.choices["bank:a1"] = {value: "Zeta Bank Cur", state: "confirmed"}; c.choices["bank:a2"] = {value: "Zeta Bank Main", state: "confirmed"}; return c; };
+  const leds = [L("Zeta Bank Cur", "009988776655"), L("Zeta Bank Main", "001122334455")];
+  const a = (() => { const c = mk(true); return X.bankLedgerDecide(c, c.bankAccounts[0], null, leds, {acct: "XXXXXXXX4455", bank: "Zeta Bank", acctId: "a1", acctOk: "4455"}); })();
+  ok(a.mismatch === "Zeta Bank Cur" && a.suggest !== "Zeta Bank Cur", "(fix r2, medium 2/4) the ledger question after 'This account' never suggests the ledger it names as not matching (" + a.kind + ", suggest " + a.suggest + ")");
+  const b = (() => { const c = mk(false); return X.bankLedgerDecide(c, c.bankAccounts[0], null, leds, {acct: "XXXXXXXX4455", bank: "Zeta Bank", acctId: "a1", acctOk: "4455"}); })();
+  ok(b.suggest !== "Zeta Bank Cur" && b.pre !== "Zeta Bank Cur", "(fix r2, medium 5) no ledger confirmed yet: never suggests the ledger whose number the statement contradicts (" + b.kind + ", suggest " + b.suggest + ")");
+  // a sweep: after 'This account', no suggestion whose full number the printed one contradicts, and never the named mismatch
+  let bad = 0, n = 0; const nos = ["009988776655", "001122334455", "1122334455", "556677889900", "XXXXXXXX4455", "4455", ""], raws = ["XXXXXXXX4455", "001122334455", "556677889900", "XXXXXXXX9900", "22334455"];
+  for (const n1 of nos) for (const n2 of nos) for (const raw of raws) for (const conf of [true, false]) for (const own of ["", "001122334455"]){
+    const c = co([{acct: own, last4: own ? "4455" : "", bank: "Zeta Bank"}, {acct: "009988776611", last4: "6611", bank: "Zeta Bank"}]);
+    if (conf) c.choices["bank:a1"] = {value: "Zeta Bank Cur", state: "confirmed"};
+    const ls = [L("Zeta Bank Cur", n1), L("Zeta Bank Two", n2)], d = X.bankLedgerDecide(c, c.bankAccounts[0], null, ls, {acct: raw, bank: "Zeta Bank", acctId: "a1", acctOk: X.bankDigits(raw)});
+    n++; const s = d.suggest && ls.find(l => l.name === d.suggest), sf = s && X.bankStNo(s.acNo).full;
+    if (d.suggest && (d.suggest === d.mismatch || (sf && X.bankNoNot(X.bankNoCmp({acct: sf}, X.bankStNo(raw)))))){ if (bad++ < 3) console.log("    case " + JSON.stringify({n1, n2, raw, conf, own, d})); } }
+  ok(bad === 0, "(fix r2, medium 2/4/5) sweep after 'This account': " + n + " cases, " + bad + " suggest a contradicted ledger"); }
+// (fix round 2: decision medium 3, regression medium 7) when another bank's ledger keeps FinCom from confirming, it is never
+// the suggestion: 'Omega Bank Cur' is not offered for a Zeta account
+{ const c = co([{acct: "", last4: "4455", bank: "Zeta Bank"}]);
+  const r = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Omega Bank Cur", "22334455"), L("Zeta Bank 4455", "001122334455")], {acct: "22334455", bank: "Zeta Bank", acctId: "a1"});
+  ok(r.kind !== "auto" && r.kind !== "ready" && r.suggest !== "Omega Bank Cur", "(fix r2, medium 3/7) printed 22334455: never 'Omega Bank Cur' suggested for a Zeta account (" + r.kind + ", suggest " + r.suggest + ")");
+  const r2 = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Omega Bank Cur", "22334455"), L("Zeta Bank 4455", "")], {acct: "22334455", bank: "Zeta Bank", acctId: "a1"});
+  ok(r2.suggest !== "Omega Bank Cur", "(fix r2, medium 3/7) the only ledger with the number named for another bank: not suggested (" + r2.kind + ", suggest " + r2.suggest + ")"); }
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");

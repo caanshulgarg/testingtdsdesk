@@ -189,15 +189,33 @@ function bankLedgerDecide(co, acc, stNo, list, st){
     // account, never the ledger
     (!!vs && con(vs, nl))));
   if (cl && !mism) return out("ready");
-  const no = sNo && aNo ? (sNo === aNo ? aNo : "") : sNo || aNo, ref = sNo || aNo, mk = (k, o) => out(k, Object.assign(mism ? {mismatch: c.value, ledNo: vs} : {}, o));
+  const no = sNo && aNo ? (sNo === aNo ? aNo : "") : sNo || aNo, ref = sNo || aNo, mk = (k, o) => out(k, Object.assign(mism ? {mismatch: c.value, ledNo: vs, ledIsAcct: lz} : {}, o));
   const others = (co.bankAccounts || []).filter(a => a && a.id !== acc.id), twin = no && others.some(a => bankNo0(bankNoFull(a.acct)) === bankNo0(no) && bankNoFull(a.acct));
   // a person's earlier value for this account (saved before, unconfirmed, or confirmed and gone): never replaced quietly
   const person = c && c.value && (c.state === "confirmed" || c.old || c.unok || (c.by && c.by !== "FinCom")) ? c.value : "";
+  const bank = bankWords(acc.bank), bw = bank.split(" ").filter(Boolean), l4 = bankDigits(acc.last4 || acc.acct).slice(-4);
+  const otherBanks = others.map(a => bankWords(a.bank)).filter(w => w && w !== bank);
+  const ok = l => {
+    if (bankLedOwner(co, acc, l.name, true)) return false;
+    const ln = bankNoFull(l.acNo), lm = bankDigits(l.acNo), nm = (String(l.name).match(/(\d{4,})\s*$/) || [])[1] || "", lw = " " + bankWords(l.name) + " ";
+    if (ln && ref && bankNo0(ln) !== bankNo0(ref)) return false;
+    // (fix round 2) the statement's printed number (nl) after a person's 'This account' too: a ledger it contradicts is never
+    // suggested; nor the confirmed ledger the question names as not matching (mism)
+    if (ln && con(ln, nl)) return false;
+    if (mism && bankNmK(l.name) === bankNmK(c.value)) return false;
+    if (ln && others.some(a => bankNoFull(a.acct) && bankNo0(bankNoFull(a.acct)) === bankNo0(ln)) && !(ref && bankNo0(ref) === bankNo0(ln))) return false;
+    if (l4.length === 4 && ((!ln && lm.length >= 4 && !lm.endsWith(l4)) || (nm && !nm.endsWith(l4)))) return false;
+    const xb = (String(l.name).toLowerCase().match(/([a-z]+)\s+bank\b/) || [])[1];
+    if (xb && bw.length && !bw.includes(xb)) return false;
+    if (otherBanks.some(w => lw.includes(" " + w + " ")) && !(bank && lw.includes(" " + bank + " "))) return false;
+    return true;
+  };
   if (no && !twin){
     // (review 4) the same number with its leading zeros dropped is the same number; nothing else is
     // (review 10, 6) never a ledger whose own number the statement as printed contradicts
     // (fix round 1, high 1) after a person's "this account" too: the statement as printed (nl) against each ledger's number
-    const by = leds.filter(l => bankNoFull(l.acNo) && bankNo0(bankNoFull(l.acNo)) === bankNo0(no) && !con(bankNoFull(l.acNo), nl));
+    // (fix round 2) never the confirmed ledger the question names as not matching (mism)
+    const by = leds.filter(l => bankNoFull(l.acNo) && bankNo0(bankNoFull(l.acNo)) === bankNo0(no) && !con(bankNoFull(l.acNo), nl) && !(mism && bankNmK(l.name) === bankNmK(c.value)));
     // FinCom confirms only from a statement printing its full number (or, a statement a person tied, the account's own);
     // (review 10, 3) that number exactly, its leading zeros aside (a number that is only the end of it is asked)
     if (by.length === 1 && !bankLedOwner(co, acc, by[0].name, false)){
@@ -212,23 +230,11 @@ function bankLedgerDecide(co, acc, stNo, list, st){
       const elseBank = !aNo && (!!(xb0 && bw0.length && !bw0.includes(xb0)) || others.some(a => { const w = bankWords(a.bank); return w && w !== bankWords(acc.bank) && lw0.includes(" " + w + " ") && !(bankWords(acc.bank) && lw0.includes(" " + bankWords(acc.bank) + " ")); }));
       // (fix round 1, high 1) never over a confirmed ledger whose number the statement contradicts (mism): asked
       if (!mism && !noNum && !twinLed && !rival && !elseBank && !(chk && !n.full) && !(chk && bankNo0(n.full) !== bankNo0(bankNoFull(by[0].acNo))) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
-      return mk("suggest", {suggest: by[0].name});
+      // (fix round 2) when another ledger may be this account (rival) or the one ledger is named for another bank (elseBank),
+      // it is the suggestion only if it passes ok() (never another bank's ledger); else the named candidates below decide
+      if ((!rival && !elseBank) || ok(by[0])) return mk("suggest", {suggest: by[0].name});
     }
   }
-  const bank = bankWords(acc.bank), bw = bank.split(" ").filter(Boolean), l4 = bankDigits(acc.last4 || acc.acct).slice(-4);
-  const otherBanks = others.map(a => bankWords(a.bank)).filter(w => w && w !== bank);
-  const ok = l => {
-    if (bankLedOwner(co, acc, l.name, true)) return false;
-    const ln = bankNoFull(l.acNo), lm = bankDigits(l.acNo), nm = (String(l.name).match(/(\d{4,})\s*$/) || [])[1] || "", lw = " " + bankWords(l.name) + " ";
-    if (ln && ref && bankNo0(ln) !== bankNo0(ref)) return false;
-    if (ln && chk && con(ln)) return false;
-    if (ln && others.some(a => bankNoFull(a.acct) && bankNo0(bankNoFull(a.acct)) === bankNo0(ln)) && !(ref && bankNo0(ref) === bankNo0(ln))) return false;
-    if (l4.length === 4 && ((!ln && lm.length >= 4 && !lm.endsWith(l4)) || (nm && !nm.endsWith(l4)))) return false;
-    const xb = (String(l.name).toLowerCase().match(/([a-z]+)\s+bank\b/) || [])[1];
-    if (xb && bw.length && !bw.includes(xb)) return false;
-    if (otherBanks.some(w => lw.includes(" " + w + " ")) && !(bank && lw.includes(" " + bank + " "))) return false;
-    return true;
-  };
   const named = l => (bank && (" " + bankWords(l.name) + " ").includes(" " + bank + " ")) || (l4.length === 4 && bankDigits(l.name).endsWith(l4)) || (ref && bankNoFull(l.acNo) && bankNo0(bankNoFull(l.acNo)) === bankNo0(ref));
   const cand = new Map();
   leds.forEach(l => { if (named(l) && ok(l)) cand.set(bankNmK(l.name), l.name); });
@@ -240,6 +246,8 @@ function bankLedgerDecide(co, acc, stNo, list, st){
 function bankStmtWhy(co, acc, st){
   if (!st || !acc) return "";
   const d = bankLedgerDecide(co, acc, null, null, st), a4 = (acc.last4 || bankDigits(acc.acct).slice(-4)) || "?", tail = " Press Post to Tally to say which account it is. Nothing was posted.";
+  // (fix round 2) the ledger's number is the account's own (zeros aside): only the statement's number is not it
+  if (d.mismatch && d.ledIsAcct) return "This statement’s number (" + (bankNoSay(st.acct, bankKnow({acct: d.ledNo}).tail.slice(-4)) || "··" + a4) + ") is not the number of " + d.mismatch + ", this bank account’s Tally ledger. Press Post to Tally to choose the ledger. Nothing was posted.";
   if (d.mismatch) return "The number of " + d.mismatch + ", this bank account’s Tally ledger, is not this account’s or this statement’s (" + (bankNoSay(st.acct, bankKnow({acct: d.ledNo}).tail.slice(-4)) || "··" + a4) + "). Press Post to Tally to choose the ledger. Nothing was posted.";
   if (d.kind !== "which" || bankStmtOk(st)) return "";
   if (d.why === "none") return "This statement shows no account number." + tail;
