@@ -614,22 +614,21 @@ function mergeWrapped(items){
 const TIME_TOKEN = /^\d{1,2}:\d{2}(:\d{2})?$|^(am|pm)$/i;
 function fixOcrNumber(s){ return /^[\dOoIlS,.]+$/.test(s) && /\d/.test(s) && /[.,]/.test(s) ? s.replace(/[Oo]/g, "0").replace(/[Il]/g, "1").replace(/S/g, "5") : s; }
 // Heading-free reader: a transaction line has a date on the left and amounts on the right; the balance is the right-most amount.
-// Amounts printed with a leading plus ("+1,250.00") on lines that show no other amount (row.plus, parseByLines). They are
-// read as the lines' amounts only on a statement whose balances bear them out: at least half of them equal the change of
-// balance from the line above or to the line below (the statement may run newest first), and the reading with them
-// follows the running balance on every line (none held, no amount worked out from the balances), and better than the
-// reading without (parseByLines); else the statement is read as before. A "+" amount is a deposit: never read as a withdrawal, never turned round to fit a balance (dirSure).
-// A "+500.00" in the narration of a line with no amount is borne out by neither, and every statement with no such
-// amount is read exactly as before.
+// Amounts printed with a leading plus ("+1,250.00") on lines that show no other amount (row.plus, parseByLines). Such an
+// amount is read as its line's deposit only where the balance BEFORE the line bears it out: the balance printed on the
+// line before it in time (the statement may run newest first), or the opening balance printed for the oldest line, plus
+// the amount is the line's own balance, as printed. A line not borne out (the oldest line of a statement that prints no
+// opening, a "+500.00" in a narration, a brought-forward row) is left as it was read before. The reading with these
+// amounts is then kept only under the rules in parseByLines; every statement with no such amount is read exactly as
+// before. A "+" amount is a deposit: never read as a withdrawal, never turned round to fit a balance (dirSure).
 // Returns the lines with those amounts taken (copies: the lines as read stay as they are), or nothing.
 const PLUS_TOKEN = /^\+[\d,]+\.\d{2}$/;
-function plusAmounts(rows){
-  const has = v => v !== null && v !== undefined, P = rows.filter(r => r.plus);
-  if (!P.length) return;
-  const borne = (r, q) => q && has(q.balance) && has(r.balance) && (Math.abs(Math.abs(r.balance - q.balance) - r.plus.v) <= 0.011 || Math.abs(Math.abs(r.balance + q.balance) - r.plus.v) <= 0.011);
-  let n = 0; rows.forEach((r, i) => { if (r.plus && (borne(r, rows[i - 1]) || borne(r, rows[i + 1]))) n++; });
-  if (!n || n * 2 < P.length) return;
-  return rows.map(r => r.plus ? Object.assign({}, r, {amts: [{t: r.plus.t, i: r.plus.i, v: r.plus.v}], narr: r.plus.narr, plusRead: true}) : Object.assign({}, r));
+function plusAmounts(rows, opening){
+  if (!rows.some(r => r.plus)) return;
+  const has = v => v !== null && v !== undefined, T = rows.length > 1 && rows[0].date > rows[rows.length - 1].date ? rows.slice().reverse() : rows, ok = new Set();
+  T.forEach((r, i) => { const p = i ? T[i - 1].balance : opening; if (r.plus && has(p) && has(r.balance) && Math.abs(r2(p + r.plus.v) - r.balance) <= 0.011) ok.add(r); });
+  if (!ok.size) return;
+  return rows.map(r => ok.has(r) ? Object.assign({}, r, {amts: [{t: r.plus.t, i: r.plus.i, v: r.plus.v}], narr: r.plus.narr, plusRead: true}) : Object.assign({}, r));
 }
 function parseByLines(pages){
   const rows = [], meta = [];
@@ -737,14 +736,21 @@ function parseByLines(pages){
     });
   });
   rows.forEach(r => { r.cont.sort((a, b) => a.page - b.page || b.y - a.y); });
-  // (a statement with "+" amounts the balances bear out is read both ways, and the reading with them is kept only where
-  // every line of it follows the running balance, none held and no amount worked out from the balances, and it agrees
-  // better with the balances than the reading without, by the measure readStatement chooses a reader on: plusAmounts, above)
-  const plus = plusAmounts(rows), asRead = linesOut(rows, meta, curPage);
+  // A statement with "+" amounts that the balances before them bear out (plusAmounts) is read both ways. The reading
+  // with them is kept only where: no balance or opening changes its sign from what is printed and the statement is not
+  // taken for an overdraft printed without its sign; no amount is worked out from the balances; every line follows the
+  // running balance, none held; it agrees better with the balances than the reading without (the measure readStatement
+  // chooses a reader on); and, where the reading without would be refused, an opening balance is printed, so that every
+  // line of it, the oldest too, is checked by a balance before it. Otherwise the statement is read as before.
+  const opening = statementMeta(meta).opening, plus = plusAmounts(rows, opening), printed = plus && plus.map(r => r.balance), asRead = linesOut(rows, meta, curPage);
   if (!plus) return asRead;
-  const withPlus = linesOut(plus, meta, curPage);
-  if (withPlus.rows.some(r => r.repaired) || checkBalances(withPlus.rows.map(r => Object.assign({}, r)), Object.assign({}, withPlus.meta)).bad) return asRead;
-  return scoreParse(withPlus) > scoreParse(asRead) ? withPlus : asRead;
+  const withPlus = linesOut(plus, meta, curPage), has = v => v !== null && v !== undefined;
+  if (plus.some((r, i) => r.balance !== printed[i]) || withPlus.rows.some(r => r.repaired)) return asRead;
+  const m = Object.assign({}, withPlus.meta), chk = checkBalances(withPlus.rows.map(r => Object.assign({}, r)), m);
+  if (chk.bad || chk.od || (has(opening) && m.opening !== opening)) return asRead;
+  const was = scoreParse(asRead);
+  if (was <= 0 && !has(opening)) return asRead;
+  return scoreParse(withPlus) > was ? withPlus : asRead;
 }
 // direction from the balance movement; unknown rows by the column their amount sits in
 function linesOut(rows, meta, curPage){

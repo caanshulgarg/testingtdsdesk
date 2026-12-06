@@ -107,13 +107,20 @@ const ser = res => res.error ? "ERR:" + res.error : JSON.stringify([res.rows, re
 
   console.log("1. newest first, deposits with a plus, withdrawals with a minus");
   for (const head of [true, false]){
-    const g = make(11, {n: 75, newest: true, lay: "sign", head, open: head}), w = await NEW.read(g.pages), b = await OFF.read(g.pages), gw = grade(g.lines, w), gb = grade(g.lines, b);
+    const g = make(11, {n: 75, newest: true, lay: "sign", head, open: true}), w = await NEW.read(g.pages), b = await OFF.read(g.pages), gw = grade(g.lines, w), gb = grade(g.lines, b);
     ok(!w.error && w.rows.length === g.lines.length, (head ? "with headings" : "no headings") + ": every line read (" + (w.rows ? w.rows.length : w.error) + " of " + g.lines.length + ")");
     ok(gw.right === g.lines.length && !gw.held && !gw.wrongSide, "each on its side, none held (right " + gw.right + ", held " + gw.held + ", wrong " + gw.wrongSide + ")");
     ok(!w.error && !w.rows.some(r => r.repaired), "no amount worked out from the balances");
     ok(!w.error && w.rows.filter(r => r.credit > 0).every(r => r.dirSure === true), "a line printed with a plus is marked as stated by the file");
     ok(!w.error && Math.abs(w.rows[w.rows.length - 1].balance - g.close) < 0.006 && w.rows[0].date <= w.rows[w.rows.length - 1].date, "oldest first after the check, the last balance the closing");
     ok(gb.right < gw.right, "with the plus reading off (as before): fewer lines right (" + gb.right + " of " + g.lines.length + (b.rows ? ", " + b.rows.length + " lines" : ", " + b.error) + ")");
+  }
+
+  {
+    // no opening balance printed and the reader of before refuses the statement: its oldest line has no balance before
+    // it to check it, so the statement stays refused, exactly as before
+    const g = make(11, {n: 75, newest: true, lay: "sign", head: false, open: false}), w = await NEW.read(g.pages), b = await OFF.read(g.pages);
+    ok(!!b.error && ser(w) === ser(b), "no opening printed, refused before: refused still (" + (w.error || w.rows.length + " lines") + ")");
   }
 
   console.log("2. oldest first, deposits with a plus, withdrawals plain");
@@ -176,19 +183,48 @@ const ser = res => res.error ? "ERR:" + res.error : JSON.stringify([res.rows, re
 
   console.log("6. plus statements: never worse than before");
   {
-    let n = 0, better = 0, same = 0, worse = 0, wrong = 0, all = 0, heldNew = 0; const first = [];
+    let n = 0, better = 0, same = 0, worse = 0, wrong = 0, all = 0, heldNew = 0, refNoOpen = 0, refSame = 0, withOpen = 0, allOpen = 0; const first = [];
     for (let seed = 1; seed <= 200; seed++){
-      const g = make(2000 + seed, {n: seed % 13 === 0 ? 2 : 3 + (seed * 5) % 80, newest: seed % 2 === 0, lay: seed % 3 ? "sign" : "plusPlain", head: seed % 4 > 0, open: seed % 3 === 0, stray: seed % 5 === 0 ? 0.2 : 0, strayRight: true, per: 15 + seed % 25}), w = await NEW.read(g.pages), b = await OFF.read(g.pages);
+      const o6 = {n: seed % 13 === 0 ? 2 : 3 + (seed * 5) % 80, newest: seed % 2 === 0, lay: seed % 3 ? "sign" : "plusPlain", head: seed % 4 > 0, open: seed % 3 > 0, stray: seed % 5 === 0 ? 0.2 : 0, strayRight: true, per: 15 + seed % 25};
+      const g = make(2000 + seed, o6), w = await NEW.read(g.pages), b = await OFF.read(g.pages);
       const gw = grade(g.lines, w), gb = grade(g.lines, b);
       n++; if (gw.right > gb.right) better++; else if (gw.right === gb.right) same++; else { worse++; if (first.length < 5) first.push(2000 + seed); }
-      if (w.rows) wrong += w.rows.filter(r => r.dirSure && r.debit > 0).length;
+      if (w.rows && ser(w) !== ser(b)) wrong += w.rows.filter(r => r.dirSure && r.debit > 0).length;
+      if (b.error && !o6.open){ refNoOpen++; if (ser(w) === ser(b)) refSame++; }
+      if (o6.open){ withOpen++; if (gw.right === g.lines.length && !gw.held) allOpen++; }
       if (ser(w) !== ser(b) && (gw.held || gw.wrongSide)) heldNew++;
       if (gw.right === g.lines.length && !gw.held) all++;
     }
     ok(worse === 0, n + " statements: more lines right on " + better + ", the same on " + same + ", fewer on " + worse + (worse ? " (first seeds: " + first.join(", ") + ")" : ""));
     ok(wrong === 0, "no '+' amount read as a withdrawal");
     ok(heldNew === 0, "a statement read with its '+' amounts has no line held and none on the wrong side");
-    ok(all >= n * 0.9, "every line right and none held on " + all + " of " + n);
+    ok(allOpen >= withOpen * 0.95 && withOpen > 100, "with the opening balance printed: every line right and none held on " + allOpen + " of " + withOpen);
+    ok(refSame === refNoOpen && refNoOpen > 5, "no opening printed and refused before: refused still, " + refSame + " of " + refNoOpen + " (every line right on " + all + " of all " + n + ")");
+  }
+
+  console.log("7. a plus the balance before it does not bear out; all lines with a plus (review of 06-Dec-2026)");
+  {
+    const stmt = (lines, o) => { o = o || {}; const items = [it("MADEUP BANK OF NOWHERE", 30, 800), it("Account No : 000012345678", 30, 788)]; let y = 760;
+      if (o.open) items.push(it("Opening Balance : " + o.open, 30, 776));
+      if (o.head){ items.push(it("Date", 30, y), it("Particulars", 95, y), it("Amount", 470, y, 1), it("Balance", 568, y, 1)); y -= 14; }
+      (o.newest ? lines.slice().reverse() : lines).forEach(([d, n, a, b]) => { items.push(it(d, 30, y), it(n, 95, y)); if (a) items.push(it(a, 470, y, 1)); items.push(it(b, 568, y, 1)); y -= 12; });
+      return [{items, page: 1}]; };
+    const rest = [["02-04-2026", "NEFT/100201/ALPHA MADEUP TRADERS", "+1,250.00", "11,250.00"], ["03-04-2026", "UPI/100202/BETA FAKE STORES", "400.00", "10,850.00"], ["04-04-2026", "IMPS/100203/GAMMA INVENTED CO", "+2,000.00", "12,850.00"]];
+    const firsts = {"a note line 'REWARD POINTS EARNED +50.00', the balance unchanged": ["01-04-2026", "REWARD POINTS EARNED", "+50.00", "10,000.00"],
+      "a dated 'BALANCE B/F +10,000.00 10,000.00'": ["01-04-2026", "BALANCE B/F", "+10,000.00", "10,000.00"], "a deposit '+500.00' with no balance before it": ["01-04-2026", "CASH DEP/ALPHA", "+500.00", "10,000.00"]};
+    for (const k of Object.keys(firsts)){ let same = 0, n = 0, dep = 0;
+      for (const o of [{}, {newest: true}, {head: true}, {open: "10,000.00"}, {newest: true, open: "10,000.00"}]){ const pg = stmt([firsts[k]].concat(rest), o), w = await NEW.read(pg), b = await OFF.read(pg); n++; if (ser(w) === ser(b)) same++; if (w.rows) dep += w.rows.filter(r => r.date === "2026-04-01").length; }
+      ok(same === n && dep === 0, "the oldest line " + k + ": read as before in " + same + " of " + n + " layouts, never made a line"); }
+    // the oldest line a deposit the printed opening bears out: read
+    { const pg = stmt([["01-04-2026", "CASH DEP/ALPHA", "+500.00", "10,500.00"], ["02-04-2026", "NEFT/1/ALPHA", "+1,250.00", "11,750.00"], ["03-04-2026", "UPI/2/BETA", "400.00", "11,350.00"]], {newest: true, open: "10,000.00"}), w = await NEW.read(pg);
+      ok(!w.error && w.rows.length === 3 && w.rows[0].credit === 500 && w.rows[0].dirSure === true && w.rows[1].credit === 1250 && w.rows[2].debit === 400 && !w.chk.bad, "newest first, the oldest line '+500.00' borne out by the opening printed: read as a deposit"); }
+    const flips = {"every line a plus, the balance falling": [["01-04-2026", "EMI", "+5,000.00", "95,000.00"], ["02-05-2026", "EMI", "+5,000.00", "90,000.00"], ["02-06-2026", "EMI", "+5,000.00", "85,000.00"]],
+      "a card: plus raises what is owed": [["01-04-2026", "POS/ALPHA", "+1,200.00", "1,200.00"], ["03-04-2026", "POS/BETA", "+800.00", "2,000.00"], ["05-04-2026", "PAYMENT RECEIVED", "-1,500.00", "500.00"], ["07-04-2026", "POS/GAMMA", "+300.00", "800.00"]],
+      "an overdraft without its sign crossing zero": [["01-04-2026", "TRF", "1,000.00", "1,000.00"], ["02-04-2026", "DEP", "+1,500.00", "500.00"], ["03-04-2026", "DEP", "+700.00", "1,200.00"]],
+      "two lines": [["01-04-2026", "DEP", "+300.00", "1,300.00"], ["02-04-2026", "DEP", "+300.00", "1,600.00"]], "one line": [["01-04-2026", "DEP", "+300.00", "1,300.00"]]};
+    for (const k of Object.keys(flips)){ let same = 0, n = 0, neg = 0;
+      for (const o of [{}, {open: "100,000.00"}, {newest: true}, {newest: true, open: "100,000.00"}]){ const pg = stmt(flips[k], o), w = await NEW.read(pg), b = await OFF.read(pg); n++; if (ser(w) === ser(b)) same++; if (w.rows && ser(w) !== ser(b) && (w.chk.od || w.rows.some(r => r.balance < 0) || w.meta.opening < 0)) neg++; }
+      ok(neg === 0, k + ": no balance or opening turned negative, not taken for an overdraft (read as before in " + same + " of " + n + ")"); }
   }
 
   console.log(fails ? "\n" + fails + " FAILED" : "\nrun_bank_plus_amounts: all passed");
