@@ -137,13 +137,18 @@ function stmtRefigure(st, rows){
   const own = r => !(typeof bankAside === "function" && bankAside(r));
   let a = R.findIndex(own), z = R.length - 1; while (z > 0 && !own(R[z])) z--;
   if (a < 0){ a = 0; z = R.length - 1; }
-  const span = R.slice(a, z + 1), was = JSON.stringify([st.opening, st.closing, st.totDr, st.totCr, st.summaryOk, st.printedOpening, st.printedClosing]);
+  const key = () => JSON.stringify([st.opening, st.closing, st.totDr, st.totCr, st.summaryOk, st.printedOpening, st.printedClosing, st.firstOpen, st.lastBal]);
+  const span = R.slice(a, z + 1), was = key();
   st.totDr = r2(span.reduce((t, r) => t + num(r.debit), 0)); st.totCr = r2(span.reduce((t, r) => t + num(r.credit), 0));
   // the balance the lines start from and end at (stmtMissing, for the list and dashboard, which have no lines)
-  const fb = span.find(r => has(r.balance)), lb = span.slice().reverse().find(r => has(r.balance));
   // its period: the first and last dates of its own lines (after a reading again added lines too)
   const ds = span.map(r => r.date).filter(Boolean).sort(); if (ds.length){ st.from = ds[0]; st.to = ds[ds.length - 1]; }
-  if (fb) st.firstOpen = r2(num(fb.balance) + num(fb.debit) - num(fb.credit)); if (lb) st.lastBal = num(lb.balance);
+  // (check round 1 of 06-Dec-2026: only what the lines themselves show. The start: worked back from the first line that
+  // prints a balance through every line before it (a balance printed once a day), none of them held or without an
+  // amount; the end: the last line's own balance. A line without a printed balance at either end says nothing: null.
+  // The same in stmtMissing, each on its own: tests load these by name)
+  Object.assign(st, (R => { const i = R.findIndex(r => has(r.balance)), l = R[R.length - 1], lead = i < 0 ? [] : R.slice(0, i + 1), sure = lead.length && lead.every(r => r.balOk !== false && !r.amtOk && !r.gap && (num(r.debit) || num(r.credit)));
+    return {firstOpen: sure ? r2(num(R[i].balance) + lead.reduce((t, r) => t + num(r.debit) - num(r.credit), 0)) : null, lastBal: l && has(l.balance) ? num(l.balance) : null}; })(span));
   if (R.every(r => r.balOk !== false && !r.gap && !r.amtOk) && span.every(r => has(r.balance))){
     // (only a figure read from the file counts as printed: printedOpening/Closing, set at an upload or a reading again;
     // a figure kept before is never taken for one: review 2)
@@ -152,7 +157,7 @@ function stmtRefigure(st, rows){
     st.closing = has(st.printedClosing) && Math.abs(num(st.printedClosing) - c) > 0.011 ? num(st.printedClosing) : c;
   }
   st.summaryOk = has(st.opening) && has(st.closing) ? Math.abs(r2(num(st.opening) - st.totDr + st.totCr) - num(st.closing)) <= 0.011 : null;
-  return JSON.stringify([st.opening, st.closing, st.totDr, st.totCr, st.summaryOk, st.printedOpening, st.printedClosing]) !== was;
+  return key() !== was;
 }
 // The Bank banner closed by a person ("OK, hide"): for the statement as it was then. A new problem (other words, another
 // count of held lines) shows it again. Hiding never releases a held line.
@@ -164,8 +169,8 @@ function bankHidKey(st){ return st ? ["held" + (st.badRows || 0), "ok" + (st.okR
 function stmtMissing(st, rows){
   if (!st || st.badRows) return null;
   const has = v => v !== null && v !== undefined && v !== "", R = rows && rows.length ? (rows.length > 1 && rows[0].date > rows[rows.length - 1].date ? rows.slice().reverse() : rows) : null;
-  const lastBal = R ? (R.slice().reverse().find(r => has(r.balance)) || {}).balance : st.lastBal, first = R && R.find(r => has(r.balance));
-  const firstOpen = first ? r2(num(first.balance) + num(first.debit) - num(first.credit)) : st.firstOpen;
+  const {firstOpen, lastBal} = R ? (R => { const i = R.findIndex(r => has(r.balance)), l = R[R.length - 1], lead = i < 0 ? [] : R.slice(0, i + 1), sure = lead.length && lead.every(r => r.balOk !== false && !r.amtOk && !r.gap && (num(r.debit) || num(r.credit)));
+    return {firstOpen: sure ? r2(num(R[i].balance) + lead.reduce((t, r) => t + num(r.debit) - num(r.credit), 0)) : null, lastBal: l && has(l.balance) ? num(l.balance) : null}; })(R) : st;
   if (has(st.printedClosing) && has(lastBal) && Math.abs(num(st.printedClosing) - num(lastBal)) > 0.011) return {kind: "last", printed: num(st.printedClosing), read: num(lastBal), label: st.printedClosingLabel || ""};
   if (has(st.printedOpening) && has(firstOpen) && Math.abs(num(st.printedOpening) - num(firstOpen)) > 0.011) return {kind: "first", printed: num(st.printedOpening), read: num(firstOpen)};
   return null;

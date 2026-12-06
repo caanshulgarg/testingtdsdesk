@@ -670,7 +670,16 @@ const BankBase = (() => {
     let n = 0; p.rows.forEach(r => { if (num(r.debit) || num(r.credit)){ r.unsure = true; r.sideAsk = true; r.ambAsk = true; n++; } });
     if (n) p.rows.amb = n;
   }
-  return {read, keeps, checkBalances, scoreParse, pause, summary, askAll};
+  // (check round 1 of 06-Dec-2026) a statement the earlier reader refused is read today only where today's reading follows
+  // its own lines: with more than a fifth of them held by the balance check (not asked: askAll) or their amount not read
+  // (worked out from the balances), it is no reading; refused as before (lines carrying a minus, brackets or a Type mark
+  // under an overdraft printed without its sign were read on the wrong side beside the held ones, with no question)
+  function doubt(p){
+    if (!p || !p.rows || !p.rows.length) return false;
+    const rows = p.rows.map(r => Object.assign({}, r)); checkBalancesNow(rows, Object.assign({}, p.meta));
+    return rows.filter(r => (r.balOk === false && !r.sideAsk) || r.repaired || r.noAmt).length * 5 > rows.length;
+  }
+  return {read, keeps, checkBalances, scoreParse, pause, summary, askAll, doubt};
 })();
 if (typeof globalThis === "object") globalThis.BankBase = BankBase;
 /* @react-lazy: end */

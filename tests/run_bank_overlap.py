@@ -23,6 +23,8 @@ design, 08-Nov-2026). Made-up statements and names only. Checked:
 (8) review 7: uploads of the same days read two ways (one as the reader before this branch read it), marks only on evidence.
 (9) review 8: a statement the earlier reader read, uploaded again; two uploads read two ways over a day whose balance came back.
 (10) review 9: an overlapping statement uploaded after one the earlier reader read; a real line beside its mirror, added unmarked.
+(11) check round 1 of 06-Dec-2026: a first line misread in silence is never added twice unmarked; a real line of a day whose
+     balance came back is added as the base added it; a marked line's words say "same amount" only for the same amount.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_overlap.py   (BANK_SHOTS=<dir>: screenshots)"""
 import os, threading, functools, http.server, json
 # review 6: two made-up runs of uploads (the reviewer's brute force, seeds 147 and 372): an open repeat mark, a pairing with no evidence
@@ -552,7 +554,9 @@ with sync_playwright() as p:
         const tagged = books.filter(r => r.t);
         out[k] = {twiceUnmarked: [...new Set(tagged.filter(r => tagged.filter(q => q.t === r.t && !q.rep).length > 1).map(r => r.t))], once: {T14: n("T14"), T16: n("T16")},
           marked: {T14: books.filter(r => r.t === "T14" && r.rep).length, T16: books.filter(r => r.t === "T16" && r.rep).length},
-          markedOnce: [...new Set(tagged.filter(r => r.rep && tagged.filter(q => q.t === r.t).length === 1).map(r => r.t))], says};
+          markedOnce: [...new Set(tagged.filter(r => r.rep && tagged.filter(q => q.t === r.t).length === 1).map(r => r.t))], says,
+          // (review 10) a line of the uploads that is not in the books at all (set aside as another line's repeat)
+          lost: [...new Set(all.filter(r => r.t && !tagged.some(q => q.t === r.t)).map(r => r.t))]};
       }
       return out; }"""
     r8 = E(R8 % json.dumps(json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r8.json")))))
@@ -572,6 +576,43 @@ with sync_playwright() as p:
         ok(not r9[k]["twiceUnmarked"], "%s (%s) after a statement the earlier reader read: no line in the books twice unmarked (%s; said: %s)" % (k, what, r9[k]["twiceUnmarked"], r9[k]["says"][-1]))
     ok("T17" not in r9["ov38"]["markedOnce"] and not r9["ov38"]["twiceUnmarked"], "seed 38: a real line, an earlier line of its amount with the balance the other way round (the day crossed zero): added unmarked, as the base added it (marked: %s)" % r9["ov38"]["markedOnce"])
     ok("T5" not in r9["ov1076"]["markedOnce"], "seed 1076: a real line the upload starts with, beside an earlier line of its amount and balance on the other side: added unmarked, as the base added it (marked: %s)" % r9["ov1076"]["markedOnce"])
+    # check round 1 of 06-Dec-2026 (made-up: tests/fixtures/bank_overlap_r10.json, as review 8's; the reviewers' generators):
+    # (a) a line the earlier reader misread in silence (the first line of its statement; an overdraft read in credit, only
+    # the balance's sign differing; a held line whose narration prints the amount, beside another line of the day's
+    # balance) is never added a second time unmarked; (b) a real line of a day whose balance came back, beside another
+    # earlier line of its amount or its balance (the two files' order, or their references, say they are two lines), is
+    # added as the base added it: never set aside, never marked; (c) the words on a marked line say what is the same
+    print("== check round 1: a first line misread in silence; a real line of a day whose balance came back; the words")
+    r10 = E(R8 % json.dumps(json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r10.json")))))
+    for k, what in (("rb2632earlier", "date, amount and side the same, only the balance's sign differs"), ("rb4862earlier", "the same"), ("rb3553earlier", "the first line of the earlier statement, misread in silence"), ("rb2508later", "a held line whose narration prints this amount, two lines here of its balance")):
+        ok(not r10[k]["twiceUnmarked"], "%s (%s): no line in the books twice unmarked (%s)" % (k, what, r10[k]["twiceUnmarked"]))
+    ok("T44" not in r10["r3_6fmtearlier"]["lost"] and "T44" not in r10["r3_6fmtearlier"]["markedOnce"], "rb3 seed 6: a real deposit, the day's balance back at the same figure, beside a later line whose narration prints its amount: added as the base added it, never set aside (lost: %s; marked: %s)" % (r10["r3_6fmtearlier"]["lost"], r10["r3_6fmtearlier"]["markedOnce"]))
+    ok("T26" not in r10["r3_1003midadjoin"]["lost"] and "T26" not in r10["r3_1003midadjoin"]["markedOnce"], "rb3 seed 1003: a real line a file starts with, beside an earlier line of its amount and balance with another reference: added as the base added it (lost: %s; marked: %s)" % (r10["r3_1003midadjoin"]["lost"], r10["r3_1003midadjoin"]["markedOnce"]))
+    ok("T41" not in r10["r3_471midadjoin"]["markedOnce"] and "T41" not in r10["r3_471midadjoin"]["lost"], "rb3 seed 471: a real deposit a file starts with, beside an earlier line of its balance read right: added unmarked, as the base added it (marked: %s)" % r10["r3_471midadjoin"]["markedOnce"])
+    WORDS = """async ([U, k]) => {
+      const c = newCompany({name: "Demo Words " + k, gstin: "09AAKFD1234C1Z5"}), acc = {id: "r10acc", bank: "Demo Bank", acct: "000000001234", last4: "1234"}; c.bankAccounts = [acc];
+      S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {}; Store.saveCompany(c);
+      const chk0 = {bad: 0, okRows: 0, gaps: 0, fixed: 0, totDr: 0, totCr: 0, summaryOk: null}, ctx = {cid: c.id, keys: {}, stmts: []}, all = [];
+      for (let u = 0; u < U.length; u++){
+        const sid = "s" + u, parsed = {rows: U[u].rows.map(r => Object.assign({}, r)), meta: {}}, alt = U[u].baseAlt;
+        if (alt) parsed.baseAlt = {rows: alt.rows.map(r => Object.assign({}, r)), meta: Object.assign({}, alt.meta)};
+        const res = await BankOverlap.take(parsed, acc, ctx, sid, "Demo Co", Object.assign({}, chk0), {name: sid + ".pdf"}, sid);
+        if (U[u].old) delete res.st.baseRead;
+        await BankDB.set("stmt:" + c.id + ":" + sid, res.rows); Object.assign(ctx.keys, res.nk); ctx.stmts.push(res.st); all.push(...res.rows);
+      }
+      await BankDB.set("stmts:" + c.id, ctx.stmts); await BankDB.set("keys:" + c.id, ctx.keys);
+      S.coId = c.id; S.view = "company"; S.tab = "bank"; await loadBank(c.id); await openStatement(ctx.stmts[ctx.stmts.length - 1].id); render();
+      const out = [];
+      for (const r of all.filter(r => r.rep && r.rep.kind === "weak")){ const e = all.find(q => q.id === r.rep.ofId) || {};
+        B().drawer = r.id; render(); await new Promise(z => setTimeout(z, 400));
+        out.push({amt: r.debit || r.credit, of: e.debit || e.credit, text: Array.from(document.querySelectorAll('[data-weak="' + r.id + '"]')).map(x => x.innerText.replace(/\\s+/g, " ")).join(" | ")}); }
+      B().drawer = null; render(); return out; }"""
+    FX10 = json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r10.json")))
+    FX9 = json.load(open(os.path.join(HERE, "fixtures", "bank_overlap_r9.json")))
+    w = E(WORDS, [FX10["rb3553earlier"], "a"]) + E(WORDS, [FX10["rb2632earlier"], "b"]) + E(WORDS, [FX9["rb58later"], "c"]) + E(WORDS, [FX9["rb28earlier"], "d"])
+    diff, eq = [x for x in w if x["amt"] != x["of"]], [x for x in w if x["amt"] == x["of"]]
+    ok(diff and all(x["text"] and "same amount as" not in x["text"] and "same date and balance as the entry of" in x["text"] and "which was read with another amount (" in x["text"] and "check which is right" in x["text"] for x in diff), "a line marked beside an earlier line read with another amount never says 'same amount': it says the date and balance are the same, and the other amount (%s)" % [x["text"][:200] for x in diff][:2])
+    ok(eq and all("same amount as the entry of" in x["text"] for x in eq), "a line marked beside an earlier line of its amount still says 'same amount as' (%s)" % [x["text"][:120] for x in eq][:1])
     br.close()
 errors = [e for e in errors if "ResizeObserver" not in e]
 ok(not errors, "no page errors (%s)" % errors[:3])

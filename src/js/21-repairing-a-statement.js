@@ -100,7 +100,10 @@ async function readStatement(file, progress, force, opts){
   } else throw {code: "bank_type", diag};
   // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
   // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
-  if (!best && opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady()){ await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; }
+  let lastDone = false;
+  const claudeLast = async () => { if (lastDone || best || !(opts && opts.claudeLast && force !== "claude" && !isSheet && claudeReady())) return; lastDone = true; await bankOv(); await bankClaudeLast(file, progress, opts.hash, consider, note, diag); if (best) best.p.claudeLast = true; };
+  await claudeLast();
+  const fromHeld = !best && !!held;
   if (!best) best = held;
   // a statement the earlier reader read: today's reading is kept only when it proves better (every line that reader did
   // not hold, read the same, or on the side the file states); else the statement is read as that reader read it, with its
@@ -114,7 +117,9 @@ async function readStatement(file, progress, force, opts){
     // (a statement uploaded before) is taken as it read them, every line found again (BankOverlap.take)
     // (review 9) one the earlier reader could not read at all: today's reading is kept, but where nothing on its pages
     // states a side or a sign, every line is asked (BankBase.askAll), never read as its mirror in silence
-    else if (!(q && q.rows.length)){ if (best) BankBase.askAll(best.p); }
+    // (check round 1 of 06-Dec-2026) and never a reading with a third of its lines held (the one kept above for a statement
+    // that reader read), nor one that cannot follow a fifth of its own lines (BankBase.doubt): refused, as before
+    else if (!(q && q.rows.length)){ if (best) BankBase.askAll(best.p); if (best && (fromHeld || BankBase.doubt(best.p))){ diag.baseWhy = "refused"; best = held = null; await claudeLast(); } }
     else if (q && q.rows.length && best){ q.meta = Object.assign(q.meta || {}, {baseRead: true}); q.method = q.how; Object.defineProperty(best.p, "baseAlt", {value: q, configurable: true}); }
   }
   if (!best) throw {code: "bank_unreadable", diag};

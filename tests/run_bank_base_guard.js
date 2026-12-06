@@ -19,6 +19,10 @@
 //      the base reads it, a deposit (a Cr on other lines made the page a "+" page, the plain line a withdrawal, not held)
 //   G1, G2 (review 9): no headings, an overdraft printed without its sign, a statement the base could not read: every line
 //      asked, never read as its mirror in silence
+//   H1, H2 (check round 1 of 06-Dec-2026): the same family, one empty cell's dash printed touching a balance or an amount: still
+//      every line asked (one stray mark is not the page stating its sides), also read as a scan's words
+//   I1-I3: a statement the base could not read, a minus, a Type or columns on its lines under an overdraft printed without
+//      its sign: never a line on the wrong side with no hold (not read, as the base did not read it)
 // The base: BASE_HTML=<a built site-test/index.html of the base>, else assembled from git (BASE_REV, default 94e7e49ca).
 const fs = require("fs"), vm = require("vm"), path = require("path"), cp = require("child_process");
 const ROOT = path.join(__dirname, "..");
@@ -91,6 +95,15 @@ const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fai
     // reading is kept with every line asked (Paid out or received), never a line read wrong in silence
     if (c.refused){ const res = await readNew(c.pages), asked = res.rows ? res.rows.filter(r => (+r.debit || 0) + (+r.credit || 0) > 0 && !(r.sideAsk && r.balOk === false)).length : -1;
       ok(b.every(x => x === "refused") && !w.includes("wrong") && asked <= 0, c.id + " the base could not read it, nothing states a side: no line read wrong in silence, every line asked (base " + b[0] + "; this build " + w.join(",") + "; not asked " + asked + ")"); }
+    // (check round 1 of 06-Dec-2026) one stray dash touching an amount or a balance does not switch the question off: every
+    // line is asked; the same through the scan reader's path (its words joined, read without headings)
+    if (c.askedAll){ const res = await readNew(c.pages); ok(!!res.rows && res.rows.length === c.truth.length && res.rows.every(r => r.sideAsk && r.balOk === false), c.id + " read with every line asked, none in silence (" + (res.error || res.rows.filter(r => r.sideAsk && r.balOk === false).length + " of " + res.rows.length + " asked") + ")"); }
+    if (c.ocrToo){ const X = readNew.X, p = X.parseByLines(JSON.parse(JSON.stringify(c.pages)).map(pg => ({items: X.joinOcrWords(pg.items.map(it => Object.assign({h: 8}, it)))})));
+      X.BankBase.askAll(p); const rows = p.rows.map(r => Object.assign({}, r)); X.checkBalances(rows, Object.assign({}, p.meta));
+      ok(rows.length > 0 && rows.every(r => !((+r.debit || 0) + (+r.credit || 0)) || (r.sideAsk && r.balOk === false)), c.id + " as a scan's words (read without headings after the base refused): every line asked (" + rows.filter(r => r.sideAsk && r.balOk === false).length + " of " + rows.length + ")"); }
+    // a statement the base could not read, marks on its lines (a minus, a Type, columns) under an overdraft printed without
+    // its sign: never a line read on the wrong side with no hold (refused as the base refused it, or every such line held)
+    if (c.noWrong) ok(b.every(x => x === "refused") && !w.includes("wrong"), c.id + " the base could not read it: no line read wrong in silence (base " + b[0] + "; this build: " + (w.every(x => x === "refused") ? "not read either" : w.filter(x => x === "wrong").length + " wrong, " + w.filter(x => x === "held").length + " held, " + w.filter(x => x === "right").length + " right") + ")");
     if (c.allRight) ok(w.every(x => x === "right"), c.id + " read whole by this build: every line right, none held (" + w.join(",") + ")");
     // (review 8) lines this build reads that are no line of the statement, not held: never more than the base's own
     // (and, where the base read every line right, none made up even held; and no amount read past the paisa)

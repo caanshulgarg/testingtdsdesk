@@ -14,6 +14,12 @@ with its lines" forever, Withdrawals/Deposits from before a repair, and was name
   M. the bank of a statement is read from its heading, never from a narration's party bank or IFSC; a file name may say it;
   O. (review 5) a line held because the statement does not show its side: said once in those words, no Read page again,
      the line answers Paid out or Received; a statement whose every line reads two ways answers one question.
+  Q. (check round 1 of 06-Dec-2026) every line asked and the balance printed once a day: one question (the opening
+     printed) or the first line and one more answer set every line, those without a balance of their own too.
+  P. (check round 1 of 06-Dec-2026) a complete statement whose first or last line prints no balance of its own shows no
+     "page may be missing": a 'Closing Balance' row under the last line; a balance printed once a day with two lines on
+     the first day, or two lines every day (made-up PDFs through the app's own upload). A statement whose lines really
+     start from another figure than its printed opening still says so.
 Screenshots: BANK_SHOTS=<dir> (new look). Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_banner_figures.py"""
 import os, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -29,6 +35,50 @@ fails, errors = [], []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
     if not c: fails.append(w)
+
+# (P) made-up one-page text PDFs, drawn by hand (Helvetica widths for the right-aligned figures)
+import base64
+_W = {".": 278, ",": 278, "+": 584, "-": 333, " ": 278}
+def _width(t, size): return sum(_W.get(ch, 556) for ch in t) * size / 1000.0
+def _pdf(items):
+    esc = lambda t: t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    st = "\n".join("BT /F1 %d Tf %.2f %.2f Td (%s) Tj ET" % (sz, x, y, esc(t)) for (t, x, y, sz) in items).encode("latin-1")
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [5 0 R] /Count 1 >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            b"<< /Length %d >>\nstream\n" % len(st) + st + b"\nendstream", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>"]
+    out, offs = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs): offs.append(len(out)); out += b"%d 0 obj\n" % (i + 1) + (o if isinstance(o, bytes) else o.encode()) + b"\nendobj\n"
+    x = len(out); out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x); return base64.b64encode(bytes(out)).decode()
+def _inr(v):
+    w, d = ("%.2f" % abs(v)).split(".")
+    if len(w) > 3:
+        t, h, q = w[-3:], w[:-3], []
+        while len(h) > 2: q.insert(0, h[-2:]); h = h[:-2]
+        if h: q.insert(0, h)
+        w = ",".join(q) + "," + t
+    return w + "." + d
+def made_up_statement(kind, acct, mon):
+    """A: opening and closing at the top, a 'Closing Balance' row under the last line. B: the balance once a day, two lines
+    on the first day. C: the balance once a day, two lines every day. All complete; the opening printed at the top."""
+    it = []; T = lambda t, x, y, sz=8: it.append((t, x, y, sz)); R = lambda t, e, y, sz=8: it.append((t, e - _width(t, sz), y, sz))
+    days = {"A": ["01", "02", "02", "05", "07", "09"], "B": ["01", "01", "02", "05", "07", "09"], "C": ["01", "01", "03", "03", "06", "06"]}[kind]
+    L = [[days[i], w, c] for i, (w, c) in enumerate([(2500, 0), (0, 12000), (310.5, 0), (0, 780), (4999, 0), (0, 150.25)])]; bal = op = 45210.4
+    y = 800; T("Sample Made-up Bank Ltd - Account Statement", 40, y, 9); y -= 14; T("Account No. " + acct, 40, y, 9); y -= 14; T("Statement from 01/%s/2026 to 30/%s/2026" % (mon, mon), 40, y, 9); y -= 14
+    T("Opening Balance : " + _inr(op), 40, y, 9); y -= 14
+    rows = []
+    for d, w, c in L: bal = round(bal - w + c, 2); rows.append((d, w, c, bal))
+    if kind != "B": T("Closing Balance : " + _inr(bal), 40, y, 9); y -= 14
+    y -= 12; T("Date", 40, y); T("Particulars", 110, y); R("Withdrawal", 400, y); R("Deposit", 480, y); R("Balance", 560, y); y -= 16
+    for i, (d, w, c, b) in enumerate(rows):
+        T("%s/%s/2026" % (d, mon), 40, y); T("UPI/MADEUP PARTY %d/x@ok" % (i + 1), 110, y)
+        R(_inr(w), 400, y) if w else R(_inr(c), 480, y)
+        if kind == "A" or i == len(rows) - 1 or rows[i + 1][0] != d: R(_inr(b), 560, y)
+        y -= 14
+    if kind == "A": T("Closing Balance", 110, y); R(_inr(bal), 560, y); y -= 14
+    T("Page 1 of 1", 270, 30, 7)
+    return _pdf(it), [("W" if w else "D") + ("%g" % (w or c)) for d, w, c, b in rows]
+P_SETUP = """([id, acct]) => { const c = newCompany({name: "Made-up Demo Works " + id, gstin: ""}); c.id = id; c.bankAccounts = [{id: "ba" + id, bank: "Sample Made-up Bank", acct, last4: acct.slice(-4), ledger: "Demo Bank A/c"}];
+  S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; Store.saveCompany(c); S.coId = id; S.view = "company"; S.tab = "bank"; S.bank = null; render(); }"""
 
 SETUP = r"""async () => {
   window.__toasts = []; if (!window.__hooked){ window.__hooked = 1; const t0 = window.toast; window.toast = function (m){ window.__toasts.push(String(m)); return t0.apply(this, arguments); }; }
@@ -185,6 +235,58 @@ with sync_playwright() as p:
     E("document.querySelector('[data-bank-amb=yes]').click()"); pg.wait_for_timeout(800)
     rr = E("() => B().rows.map(r => (r.debit ? 'W' + r.debit : 'D' + r.credit) + '/' + r.balance + (r.balOk === false ? 'H' : ''))")
     ok(rr == ["D2000/-8000", "W500/-8500", "D1500/-7000"] and not E(STATE)["held"], "Yes, overdrawn: every line set from it, none held, no second question (%s)" % rr)
+    # (check round 1 of 06-Dec-2026) every line asked, the balance printed once a day (two lines a day): the answers set the
+    # lines without a balance of their own too. Opening printed: one question, one press. No opening: the first line,
+    # then at most one more answer. Never one answer a line (31, 32 and 97 answers were needed)
+    print("Q. every line asked, a balance once a day: one question sets them all")
+    Q_ROWS = """(open) => { const b = B(), st = curStmt(); delete st.hid; delete st.ambStart; delete st.opening; delete st.printedOpening; if (open !== null) st.printedOpening = open; b.drawer = null;
+      const L = [["2026-11-01", 2000, 0, null], ["2026-11-01", 0, 500, 8500], ["2026-11-02", 1500, 0, null], ["2026-11-02", 1000, 0, 6000], ["2026-11-03", 0, 300, null], ["2026-11-03", 100, 0, 6200]];
+      const r0 = b.rows[0]; b.rows = L.map(([date, debit, credit, balance], i) => Object.assign({}, r0, {id: "q" + i, fp: "q" + i, date, debit, credit, balance, narr: "UPI/MADEUP PARTY " + i + "/x@ok", state: "attention", sideAsk: true, unsure: true, ambAsk: true, dirSure: false, balOk: true}));
+      b.rows.forEach(r => { delete r.sideLog; delete r.ambWas; delete r.vtype; }); const c = checkBalances(b.rows, {}); st.badRows = c.bad; render(); return c.bad; }"""
+    LINES = "() => B().rows.map(r => (r.debit ? 'W' + r.debit : 'D' + r.credit) + '/' + r.balance + (r.balOk === false ? 'H' : ''))"
+    E(Q_ROWS, 10000); pg.wait_for_timeout(500)
+    s = E(STATE)
+    ok(s["held"] and "Was the account overdrawn at the start of this statement?" in s["heldText"] and E("document.querySelectorAll('[data-bank-amb]').length") == 2, "the opening printed, 6 lines asked, 3 without a balance: one question for the statement (%s)" % s["heldText"][:200])
+    if E("!!document.querySelector('[data-bank-amb=no]')"): E("document.querySelector('[data-bank-amb=no]').click()"); pg.wait_for_timeout(800)
+    rr = E(LINES)
+    ok(rr == ["W2000/null", "D500/8500", "W1500/null", "W1000/6000", "D300/null", "W100/6200"] and not E(STATE)["held"], "No, in credit: one press, every line as read, none held (%s)" % rr)
+    E(Q_ROWS, 10000); pg.wait_for_timeout(500)
+    if E("!!document.querySelector('[data-bank-amb=yes]')"): E("document.querySelector('[data-bank-amb=yes]').click()"); pg.wait_for_timeout(800)
+    rr = E(LINES)
+    ok(rr == ["D2000/null", "W500/-8500", "D1500/null", "D1000/-6000", "W300/null", "D100/-6200"] and not E(STATE)["held"], "Yes, overdrawn: one press, every line the other way round, the balances below zero, none held (%s)" % rr)
+    E(Q_ROWS, None); pg.wait_for_timeout(500)
+    n = 0
+    for _ in range(6):
+        if not E(STATE)["held"]: break
+        n += 1
+        if E("!!document.querySelector('[data-bank-amb=no]')"): E("document.querySelector('[data-bank-amb=no]').click()")
+        else:
+            E("document.querySelector('[data-bank-ask-open]').click()"); pg.wait_for_timeout(500)
+            E("document.querySelector('[data-bank-drawer] [data-drawer-act=sideout]').click()"); pg.wait_for_timeout(500)
+            E("() => { B().drawer = null; render(); }")
+        pg.wait_for_timeout(700)
+    rr = E(LINES)
+    ok(n <= 2 and rr == ["W2000/null", "D500/8500", "W1500/null", "W1000/6000", "D300/null", "W100/6200"] and not E(STATE)["held"], "no opening printed: the first line answered, then at most one more answer sets every line (%s answers; %s)" % (n, rr))
+    print("P. a complete statement, its first or last line without a balance of its own: no 'page may be missing'")
+    for kind, pid, acct, mon, what in (("A", "zzbanA", "9876501234", "11", "a 'Closing Balance' row under the last line"), ("B", "zzbanB", "9876505678", "10", "the balance once a day, two lines on the first day"), ("C", "zzbanC", "9876509012", "09", "the balance once a day, two lines every day")):
+        b64, want = made_up_statement(kind, acct, mon)
+        E(P_SETUP, [pid, acct])
+        pg.wait_for_function("(cid) => { try { return B() && B().cid === cid && !B().loading; } catch (e) { return false; } }", arg=pid, timeout=15000)
+        E("([b64, name]) => { const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); return uploadStatements([new File([bytes], name, {type: 'application/pdf'})]); }", [b64, "made-up-%s.pdf" % kind])
+        try: pg.wait_for_function("() => { try { return !B().busy && B().stmts.length > 0 && B().rows && B().rows.length; } catch (e) { return false; } }", timeout=30000)
+        except Exception as e: print("  wait failed", str(e)[:100])
+        pg.wait_for_timeout(1200)
+        o = E("""() => { const st = curStmt() || {}, b = B();
+          return {rows: (b.rows || []).map(r => (r.debit ? "W" + r.debit : "D" + r.credit)), held: (b.rows || []).filter(r => r.balOk === false).length, summaryOk: st.summaryOk,
+            missing: (document.querySelector('[data-bank-missing]') || {}).innerText || "", says: /may be missing/i.test(document.body.innerText), list: stmtMissing(st), withRows: stmtMissing(st, b.rows)}; }""")
+        ok(o["rows"] == want and not o["held"], "%s: every line read, none held (%s)" % (kind, o["rows"]))
+        ok(not o["missing"] and not o["says"] and not o["list"] and not o["withRows"], "%s (%s): no 'page may be missing', on the page or for the list (%s)" % (kind, what, o["missing"][:120] or o["list"] or o["withRows"]))
+    mm = E("""() => { const row = (date, debit, credit, balance) => ({date, debit, credit, balance, balOk: true});
+      const R = [row("2026-11-01", 100, 0, null), row("2026-11-01", 0, 300, 10200), row("2026-11-02", 50, 0, 10150)], st = {printedOpening: 9000, printedClosing: 10150};
+      const a = stmtMissing(st, R), held = stmtMissing(st, R.map((r, i) => i ? r : Object.assign({}, r, {balOk: false}))); stmtRefigure(st, R);
+      return {a, list: stmtMissing(st), held, end: stmtMissing({printedClosing: 9999}, R), noEnd: stmtMissing({printedClosing: 9999}, R.concat([row("2026-11-03", 10, 0, null)]))}; }""")
+    ok(mm["a"] and mm["a"]["kind"] == "first" and mm["a"]["read"] == 10000 and mm["list"] and mm["list"]["read"] == 10000, "lines that really start from another figure than the printed opening (worked back through the day's lines): still said (%s)" % mm["a"])
+    ok(mm["held"] is None and mm["end"] and mm["end"]["kind"] == "last" and mm["noEnd"] is None, "a held line before the first balance, or a last line with no balance, says nothing; a last line's own balance that differs is said (%s)" % mm)
     print("M. the bank from the statement's heading")
     mm = E("""() => ({narr: statementMeta(["Statement of account", "Account No. 123456781234", "Opening Balance 1,000.00", "NEFT-SBIN0001234-MADEUP PARTY-State Bank of India"]),
       head: statementMeta(["ICICI Bank Ltd", "Account No. 123456781234", "NEFT/SBIN0001234/DEMO SUPPLIER/State Bank of India", "IMPS paid to Punjab National Bank"]),
