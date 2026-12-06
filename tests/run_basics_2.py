@@ -1062,7 +1062,8 @@ with sync_playwright() as p:
         ("the statement's number with spaces", [Z1], "z1", S_("0011 2233 4455"), ZL, {}, "auto", "Zeta Bank", None, ""),
         # (basics-2 fix round 1, high 1) their say settles which account, never the ledger: the confirmed ledger's Tally number
         # (001122334455) against the printed 556677889900 is asked; their pick of that ledger for this statement (ledOk) posts
-        ("this account said by the person (acctOk), another number: the ledger's number is still checked, asked", [Z1], "z1", S_("556677889900", acctOk="556677889900"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
+        # (fix round 2) never with that same ledger as the suggestion: the question names it as not carrying this number
+        ("this account said by the person (acctOk), another number: the ledger's number is still checked, asked", [Z1], "z1", S_("556677889900", acctOk="556677889900"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "ask", None, None, "ledger"),
         ("... and the person's pick of that ledger for this statement (ledOk): their say", [Z1], "z1", S_("556677889900", acctOk="556677889900", ledOk={"name": "Zeta Bank", "no": "001122334455"}), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "ready", None, None, ""),
     ]
     for (nm, accs, aid, st, leds, chs, kind, pre, sug, why) in T2:
