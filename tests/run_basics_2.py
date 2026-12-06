@@ -1060,7 +1060,10 @@ with sync_playwright() as p:
         ("the stored number with the branch's digits before it: asked which account (review 11)", [Z1], "z1", S_("1234001122334455"), ZL, {}, "which", None, None, "number"),
         ("the last 8 digits fit two accounts: asked", [Z1, dict(Z1, id="z3", acct="991122334455")], "z1", S_("22334455"), ZL, {}, "which", None, None, "number"),
         ("the statement's number with spaces", [Z1], "z1", S_("0011 2233 4455"), ZL, {}, "auto", "Zeta Bank", None, ""),
-        ("this account said by the person (acctOk), another number: their say", [Z1], "z1", S_("556677889900", acctOk="556677889900"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "ready", None, None, ""),
+        # (basics-2 fix round 1, high 1) their say settles which account, never the ledger: the confirmed ledger's Tally number
+        # (001122334455) against the printed 556677889900 is asked; their pick of that ledger for this statement (ledOk) posts
+        ("this account said by the person (acctOk), another number: the ledger's number is still checked, asked", [Z1], "z1", S_("556677889900", acctOk="556677889900"), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "suggest", None, "Zeta Bank", "ledger"),
+        ("... and the person's pick of that ledger for this statement (ledOk): their say", [Z1], "z1", S_("556677889900", acctOk="556677889900", ledOk={"name": "Zeta Bank", "no": "001122334455"}), ZL, {"bank:z1": ["Zeta Bank", "confirmed"]}, "ready", None, None, ""),
     ]
     for (nm, accs, aid, st, leds, chs, kind, pre, sug, why) in T2:
         d = A.evaluate(DEC2, [accs, aid, st, leds, chs])
@@ -1728,6 +1731,19 @@ with sync_playwright() as p:
     press(A, ms=1800)
     x = A.evaluate(CH, "bank:a1") or {}
     ok(len(A.evaluate("() => window.__sent")) == 1 and x.get("value") == "Zeta Bank" and x.get("by") == "FinCom", "high 2 control: the full number, one ledger fits: FinCom confirms it and posts at once (%s)" % x)
+    # (fix round 1, high 1, strict) 'This account' for a statement whose number is not the account's: the confirmed ledger's
+    # Tally number (the account's own) is still laid on the printed one, so the ledger is asked; the person's pick posts once
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [A1], {"bank:a1": "Zeta Bank", "postTo": "ZZ Basics Traders"}, {"acct": "556677889900", "acctId": "a1", "k": "h1z"})
+    press(A, ms=1800)
+    ok(A.evaluate("() => window.__sent") == [] and A.locator("#app [data-post-ask=which]").count() == 1, "high 1 (account's own ledger): first asked which account it is, nothing sent")
+    if A.locator("#app [data-post-ask=which]").count():
+        A.select_option("#app [data-post-ask-pick]", "this"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
+    w = A.evaluate("() => { const a = document.querySelector('#app [data-post-ask]'); return a ? a.getAttribute('data-post-ask') + ': ' + a.innerText.replace(/\\s+/g, ' ') : ''; }")
+    ok(A.evaluate("() => window.__sent") == [] and w.startswith("ledger:") and "is not the number of Zeta Bank" in w, "high 1 (account's own ledger): 'This account' answered: the ledger is asked, nothing sent (%s | %s)" % (A.evaluate("() => window.__sent"), w[:240]))
+    if w.startswith("ledger:"):
+        A.select_option("#app [data-post-ask-pick]", "Zeta Bank"); A.locator("#app [data-post-ask-go]").click(); A.wait_for_timeout(2200)
+        ok(A.evaluate("() => window.__sent") == [{"company": "ZZ Basics Traders", "ids": ["s1-0", "s1-1", "s1-2"]}], "high 1 (account's own ledger): the person picks it for this statement: posted once (%s)" % A.evaluate("() => window.__sent"))
+    A.evaluate("() => { const c = document.querySelector('#app [data-post-ask-cancel]'); if (c) c.click(); }"); A.wait_for_timeout(300)
     ctx.close()
     br.close()
 

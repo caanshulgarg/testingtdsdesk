@@ -336,9 +336,25 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
   ok(d1.kind === "ready", "(fix r1, high 1) 'This account' answered, the confirmed ledger has no number in Tally: posts as before (" + d1.kind + ")");
   { const c = co([{acct: "001122334455", last4: "4455", bank: "Zeta Bank"}]); c.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"};
     const r = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", "001122334455")], {acct: "556677889900", bank: "Zeta Bank", acctId: "a1", acctOk: "556677889900"});
-    ok(r.kind === "ready", "(fix r1, high 1) 'This account' answered and the confirmed ledger's number is the account's own: their say covered it, not asked twice (" + r.kind + ")"); }
+    // (fix round 1, high 1, strict) even when that ledger's number is the account's own: 'This account' never turns the
+    // ledger check off; the ledger is asked (never auto-confirmed over the contradiction), and the person's pick of it posts
+    ok(r.kind !== "ready" && r.kind !== "auto" && r.mismatch === "Zeta Bank", "(fix r1, high 1) 'This account' answered, the statement's 556677889900 against the confirmed ledger's 001122334455 (the account's own): the ledger is asked, never ready or auto (" + r.kind + ", mismatch " + r.mismatch + ")");
+    const r2 = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", "001122334455")], {acct: "556677889900", bank: "Zeta Bank", acctId: "a1", acctOk: "556677889900", ledOk: {name: "Zeta Bank", no: "001122334455"}});
+    ok(r2.kind === "ready", "(fix r1, high 1) ... and the person's pick of that ledger for this statement posts (" + r2.kind + ")"); }
+  // (fix round 1, high 1) FinCom never confirms a ledger itself while the confirmed ledger's number contradicts the statement
+  { const c = co([{acct: "001122334455", last4: "4455", bank: "Zeta Bank"}]); c.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"};
+    for (const raw of ["XXXXXXXX9900", "556677889900", "99XXXXXXXXXX"]){
+      const r = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", "001122334455"), L("Zeta Other", "556677889900")], {acct: raw, bank: "Zeta Bank", acctId: "a1", acctOk: X.bankDigits(raw) || "none"});
+      ok(r.kind !== "auto" && r.kind !== "ready", "(fix r1, high 1) 'This account' for '" + raw + "', the ledger's number contradicts it: never auto or ready (" + r.kind + " " + (r.pre || r.suggest || "") + ")"); } }
   const e1 = run("998877665544");
   ok(e1.kind !== "ready" && e1.mismatch === "Zeta Bank Cur", "(fix r1, high 1) 'This account' answered, a full number that is not the ledger's: asked about the ledger (" + e1.kind + ")"); }
+// (fix round 1, high 1) nor does FinCom confirm a ledger itself, after "This account", whose number the printed one
+// contradicts (the reviewers' 520k case 511825: 101323 against an account and a ledger ending 3022031032)
+{ const c = co([{acct: "000323022031032", last4: "1032", bank: "Zeta Bank"}]);
+  const r = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank OD", "323022031032")], {acct: "101323", bank: "Zeta Bank", acctId: "a1", acctOk: "101323"});
+  ok(r.kind !== "auto" && r.kind !== "ready", "(fix r1, high 1) 'This account' for 101323, the one ledger's number 323022031032 contradicts it: never confirmed by FinCom (" + r.kind + " " + (r.pre || "") + ")");
+  const r2 = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank OD", "323022031032")], {acct: "XXXXXXXX1032", bank: "Zeta Bank", acctId: "a1", acctOk: "1032"});
+  ok(r2.kind === "auto" && r2.pre === "Zeta Bank OD", "(fix r1, high 1) control: 'This account' for XXXXXXXX1032, which fits the one ledger with the account's own number: confirmed as before (" + r2.kind + ")"); }
 // (basics-2 fix round 1, high 2) FinCom confirms a ledger itself only when no other bank ledger may be the same account:
 // another ledger's full number that ends with the printed number (or is its end), or a ledger name with another bank's
 // word, is a suggestion for a person to confirm (as on staging), never posted into

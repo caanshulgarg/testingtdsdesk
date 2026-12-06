@@ -185,9 +185,9 @@ function bankLedgerDecide(co, acc, stNo, list, st){
     (cn && aNo && !lz) || (cn && !aNo && a4.length === 4 && !cn.endsWith(a4)) || (!cn && lk4 && a4.length === 4 && lk4 !== a4) ||
     // (review 11) the statement as printed against the ledger's own number by THE RULE (its leading zeros dropped or kept):
     // a digit the rule finds contradicting in every alignment is asked
-    // (fix round 1, high 1) after a person's "this account" too, except when the ledger's number is the account's own (their
-    // say already covered that very number: asked once, not twice)
-    (!!vs && (chk || !lz) && con(vs, nl))));
+    // (fix round 1, high 1) after a person's "this account" too, whatever that ledger's number is: their say settles which
+    // account, never the ledger
+    (!!vs && con(vs, nl))));
   if (cl && !mism) return out("ready");
   const no = sNo && aNo ? (sNo === aNo ? aNo : "") : sNo || aNo, ref = sNo || aNo, mk = (k, o) => out(k, Object.assign(mism ? {mismatch: c.value, ledNo: vs} : {}, o));
   const others = (co.bankAccounts || []).filter(a => a && a.id !== acc.id), twin = no && others.some(a => bankNo0(bankNoFull(a.acct)) === bankNo0(no) && bankNoFull(a.acct));
@@ -196,7 +196,8 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   if (no && !twin){
     // (review 4) the same number with its leading zeros dropped is the same number; nothing else is
     // (review 10, 6) never a ledger whose own number the statement as printed contradicts
-    const by = leds.filter(l => bankNoFull(l.acNo) && bankNo0(bankNoFull(l.acNo)) === bankNo0(no) && !(chk && con(bankNoFull(l.acNo))));
+    // (fix round 1, high 1) after a person's "this account" too: the statement as printed (nl) against each ledger's number
+    const by = leds.filter(l => bankNoFull(l.acNo) && bankNo0(bankNoFull(l.acNo)) === bankNo0(no) && !con(bankNoFull(l.acNo), nl));
     // FinCom confirms only from a statement printing its full number (or, a statement a person tied, the account's own);
     // (review 10, 3) that number exactly, its leading zeros aside (a number that is only the end of it is asked)
     if (by.length === 1 && !bankLedOwner(co, acc, by[0].name, false)){
@@ -209,7 +210,8 @@ function bankLedgerDecide(co, acc, stNo, list, st){
       const nN = bankStNo(no), rival = leds.some(l => l !== by[0] && /\d/.test(String(l.acNo || "")) && ["yes", "prefix"].includes(bankNoCmp({acct: l.acNo}, nN)));
       const bw0 = bankWords(acc.bank).split(" ").filter(Boolean), xb0 = (String(by[0].name).toLowerCase().match(/([a-z]+)\s+bank\b/) || [])[1], lw0 = " " + bankWords(by[0].name) + " ";
       const elseBank = !aNo && (!!(xb0 && bw0.length && !bw0.includes(xb0)) || others.some(a => { const w = bankWords(a.bank); return w && w !== bankWords(acc.bank) && lw0.includes(" " + w + " ") && !(bankWords(acc.bank) && lw0.includes(" " + bankWords(acc.bank) + " ")); }));
-      if (!noNum && !twinLed && !rival && !elseBank && !(chk && !n.full) && !(chk && bankNo0(n.full) !== bankNo0(bankNoFull(by[0].acNo))) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
+      // (fix round 1, high 1) never over a confirmed ledger whose number the statement contradicts (mism): asked
+      if (!mism && !noNum && !twinLed && !rival && !elseBank && !(chk && !n.full) && !(chk && bankNo0(n.full) !== bankNo0(bankNoFull(by[0].acNo))) && (!person || bankNmK(person) === bankNmK(by[0].name))) return mk("auto", {pre: by[0].name, how: "the only bank ledger with account number " + no});
       return mk("suggest", {suggest: by[0].name});
     }
   }
