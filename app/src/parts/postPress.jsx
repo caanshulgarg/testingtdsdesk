@@ -169,10 +169,13 @@ export async function bankLedgerStep(co, acc, stNo, st) {
     return { ok: true, name: d.pre, auto: true };
   }
   // asked: every bank ledger; the one suggestion (if any) first, labelled, never preselected
-  const opts = bankLedsOf(co.id).filter((l) => !(d.suggest && nmc(l.name) === nmc(d.suggest))).map((l) => { const u = usedFor(co, acc, l.name); return { value: l.name, label: l.name + (u ? " (used for " + accWords(u) + ")" : ""), used: !!u }; });
+  // (fix round 3) a ledger whose number in Tally the statement's printed number is not (d.not) is said so beside it: a
+  // person who picks it knows, and their pick is their say for this statement (answer: st.ledOk), never asked again
+  const not = (d.not || []).map(nmc);
+  const opts = bankLedsOf(co.id).filter((l) => !(d.suggest && nmc(l.name) === nmc(d.suggest))).map((l) => { const u = usedFor(co, acc, l.name); return { value: l.name, label: l.name + (u ? " (used for " + accWords(u) + ")" : "") + (st && not.includes(nmc(l.name)) ? " (its number in Tally is not this statement’s)" : ""), used: !!u }; });
   if (d.suggest) opts.unshift({ value: d.suggest, label: SUG(d.suggest), suggest: true });
   return { ask: { kind: "ledger", options: opts, pre: "", acc: { id: acc.id, bank: acc.bank, last4: last4(acc) }, st, mismatch: d.mismatch || "",
-    words: d.mismatch ? "This statement’s account number (" + ((st && typeof bankNoSay === "function" ? bankNoSay(st.acct, digits(d.ledNo).slice(-4)) : "") || "··" + digits(st && st.acct).slice(-4)) + ") is not the number of " + d.mismatch + ", this bank account’s Tally ledger. Which Tally ledger is it?" : "" } };
+    words: d.mismatch ? bankLedWhy(acc, st ? st.acct : stNo, d, true) + " Which Tally ledger is it?" : "" } };
 }
 
 // ---------------------------------------------------------------- the press
@@ -252,12 +255,15 @@ function answer(q, co, v) {
     const b = typeof B === "function" ? B() : null;
     // (the ledger whose number is not the statement's, picked again by the person: their say, for this statement)
     // (review 5) with that ledger's number as it is now: asked again if it changes in Tally
-    if (q.mismatch && q.st && nmc(v) === nmc(q.mismatch)) { const l = (typeof Ledgers === "object" ? Ledgers.list(co.id) : []).find((x) => nmc(x.name) === nmc(v)); q.st.ledOk = { name: v, no: (l && bankFullNo(l.acNo)) || "" }; saveBank({ stmts: true }); return true; }
-    if (b && b.cid === co.id && typeof bankConfirmAccLedger === "function") return bankConfirmAccLedger(q.acc.id, v) !== false;
+    // (fix round 3) any ledger a person picks in the question asked for this statement is their say for it: the pick
+    // posts, the same press never asks about that ledger again
+    const say = () => { if (!q.st) return true; const l = (typeof Ledgers === "object" ? Ledgers.list(co.id) : []).find((x) => nmc(x.name) === nmc(v)); q.st.ledOk = { name: v, no: (l && bankFullNo(l.acNo)) || "" }; saveBank({ stmts: true }); return true; };
+    if (q.mismatch && q.st && nmc(v) === nmc(q.mismatch)) return say();
+    if (b && b.cid === co.id && typeof bankConfirmAccLedger === "function") return bankConfirmAccLedger(q.acc.id, v) !== false && say();
     // (checked again as it is given: a ledger confirmed meanwhile for another account, in another tab, is refused)
     const used = bankLedUsedWhy(co, q.acc.id, v);
     if (used) { toast(used); return false; }
-    choiceConfirm(co, "bank:" + q.acc.id, v); return true;
+    choiceConfirm(co, "bank:" + q.acc.id, v); return say();
   }
   if (q.kind === "which" && q.st) {
     // which account the statement is: one of the client's, this one in spite of its number, or a new one (made only now)

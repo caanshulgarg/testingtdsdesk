@@ -479,7 +479,17 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
     const ls = [L("Zeta Bank Cur", n1), L("Zeta Bank Two", n2)], d = dec1([own, {acct: "009988776611", last4: "6611"}], conf ? "Zeta Bank Cur" : "", ls, raw, okd);
     n++; const s = d.suggest && ls.find(l => l.name === d.suggest), aF = X.bankStNo(own.acct).full, sF = s && X.bankStNo(s.acNo).full;
     if (s && /\d/.test(s.acNo) && X.bankNoNot(X.bankNoCmp({acct: s.acNo}, X.bankStNo(raw))) && !(aF && sF && X.bankNo0(aF) === X.bankNo0(sF) && !X.bankNoNot(X.bankNoCmp({acct: aF}, X.bankStNo(raw))))){ if (bad++ < 3) console.log("    case " + JSON.stringify({n1, n2, raw, conf, okd, own, kind: d.kind, suggest: d.suggest})); } }
-  ok(bad === 0, "(fix r3, medium 4/6/8) sweep: " + n + " cases, " + bad + " suggest a ledger whose Tally number the printed number contradicts"); }
+  ok(bad === 0, "(fix r3, medium 4/6/8) sweep: " + n + " cases, " + bad + " suggest a ledger whose Tally number the printed number contradicts");
+  // ... and FinCom's suggestion, once taken, is never the ledger the next question names as not matching (no back-and-forth)
+  let pp = 0, sg = 0; const nos2 = nos.concat(["55454555554", "XXXX5554"]);
+  for (const n1 of nos2) for (const n2 of nos2) for (const raw of raws.concat(["••••••••••••", "XXXX.XXXX.44XX"])) for (const conf of ["", "Zeta Bank Cur"]) for (const okd of [true, false]) for (const own of [{acct: "", last4: ""}, {acct: "", last4: "4455"}, {acct: "001122334455", last4: "4455"}]){
+    const ls = [L("Zeta Bank Cur", n1), L("Zeta Bank Two", n2)], accs = [own, {acct: "009988776611", last4: "6611"}], st = Object.assign({acct: raw, bank: "Zeta Bank", acctId: "a1"}, okd ? {acctOk: X.bankDigits(raw) || "none"} : {});
+    const c = co(accs); if (conf) c.choices["bank:a1"] = {value: conf, state: "confirmed"};
+    const d = X.bankLedgerDecide(c, c.bankAccounts[0], null, ls, st); if (!d.suggest) continue; sg++;
+    c.choices["bank:a1"] = {value: d.suggest, state: "confirmed"};
+    const d2 = X.bankLedgerDecide(c, c.bankAccounts[0], null, ls, st);
+    if (d2.mismatch === d.suggest){ if (pp++ < 3) console.log("    case " + JSON.stringify({n1, n2, raw, conf, okd, own, suggest: d.suggest, d2: d2.kind})); } }
+  ok(pp === 0 && sg > 100, "(fix r3, medium 8) sweep: " + sg + " suggestions taken, " + pp + " are at once named as not matching"); }
 // (fix round 3, decision high 3) a mask with as many places as the number kept is laid on it place by place: a first
 // digit it shows that is not the number's at that place is asked; the number with only SOME of its leading zeros dropped
 // is never a form of it (all of them dropped still is: review 11)
@@ -494,11 +504,11 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
   const c2 = co([{acct: "", last4: "3344", bank: "Zeta Bank"}]); c2.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"};
   const d20 = X.bankLedgerDecide(c2, c2.bankAccounts[0], null, [L("Zeta Bank", "0011223344")], {acct: "01XXXXXX44", bank: "Zeta Bank", acctId: "a1"});
   ok(d20.kind !== "ready" && d20.kind !== "auto" && d20.mismatch === "Zeta Bank", "(fix r3, high 3) case 20: account by its last 4, the ledger 0011223344: the ledger is asked, never posted (" + d20.kind + ")"); }
-// (fix round 3, outcomes-lock low 4) the one ledger carrying the account's own full number stays the suggestion (as on
-// staging) when another ledger may be the account too: FinCom never switches to the other one
+// (fix round 3, outcomes-lock low 4) the one ledger carrying the account's and the statement's exact full number is named
+// for another bank while another ledger may be the account too: FinCom never switches its suggestion to that other one
 { const c = co([A]);
   const r = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Omega Bank OD", "001122334455"), L("Zeta Bank Two", "XXXXXXXX4455")], {acct: "001122334455", bank: "Zeta Bank", acctId: "a1"});
-  ok(r.kind === "suggest" && r.suggest === "Omega Bank OD", "(fix r3, low 4) the ledger with the account's and the statement's exact number is the suggestion, not 'Zeta Bank Two' (" + r.kind + ", suggest " + r.suggest + ")"); }
+  ok(r.kind === "ask" && !r.suggest && !r.pre, "(fix r3, low 4) asked with no suggestion, never 'Zeta Bank Two' in place of the ledger with the exact number (" + r.kind + ", suggest " + r.suggest + ")"); }
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");

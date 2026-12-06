@@ -117,13 +117,13 @@ with sync_playwright() as p:
     ok(A.evaluate("() => window.__sent") == SENT1, "case 18 control: '0011XXXX44' on 0011223344 posts at once (%s)" % A.evaluate("() => window.__sent"))
     close_ask()
     # (outcomes-lock low 6) a posting that was cancelled is said as cancelled when the page is opened again, never "finished"
-    lo = A.evaluate("""async () => { const row = CloudPost.row, on = TCloud.on, was = localStorage.getItem('tdsdesk:cloudpost'); window.__toasts = [];
-      try { localStorage.setItem('tdsdesk:cloudpost', JSON.stringify({id: 'job-r3', at: Date.now()})); TCloud.on = () => true;
+    lo = A.evaluate("""async () => { const row = CloudPost.row, on = TCloud.on, K = (String(cloudPostLeftover).match(/lsGet\("([^"]+)"\)/) || [])[1] || 'tdsdesk:cloudpost', was = localStorage.getItem(K); window.__toasts = [];
+      try { localStorage.setItem(K, JSON.stringify({id: 'job-r3', at: Date.now()})); TCloud.on = () => true;
         CloudPost.row = async () => ({id: 'job-r3', status: 'cancelled', company: 'ZZ Ay Traders', n: 3, results: []}); await cloudPostLeftover();
-        const a = window.__toasts.slice(); window.__toasts = []; localStorage.setItem('tdsdesk:cloudpost', JSON.stringify({id: 'job-r3', at: Date.now()}));
+        const a = window.__toasts.slice(); window.__toasts = []; localStorage.setItem(K, JSON.stringify({id: 'job-r3', at: Date.now()}));
         CloudPost.row = async () => ({id: 'job-r3', status: 'done', company: 'ZZ Ay Traders', n: 3, results: [{ok: true}, {ok: true}, {ok: false}]}); await cloudPostLeftover();
         return [a, window.__toasts.slice()]; }
-      finally { CloudPost.row = row; TCloud.on = on; if (was == null) localStorage.removeItem('tdsdesk:cloudpost'); else localStorage.setItem('tdsdesk:cloudpost', was); window.__toasts = []; } }""")
+      finally { CloudPost.row = row; TCloud.on = on; if (was == null) localStorage.removeItem(K); else localStorage.setItem(K, was); window.__toasts = []; } }""")
     ok(any("The earlier posting to ZZ Ay Traders was cancelled: 0 of 3 in Tally." in t for t in lo[0]) and not any("finished" in t for t in lo[0]) and any("finished: 2 of 3 in Tally" in t for t in lo[1]),
        "low 6: a cancelled earlier posting is said as cancelled, a finished one as finished (%s)" % lo)
     ctx.close()

@@ -164,7 +164,7 @@ async function cloudPostLeftover(){
     if (["waiting", "taken", "running"].includes(j.status) || j.checking){ toast("An earlier posting to " + j.company + " is " + (j.status === "waiting" ? "still queued for the Tally computer" : "going on at the Tally computer: " + (j.done || 0) + " of " + j.n + " done") + "."); return; }
     lsDel("tdsdesk:cloudpost");
     const ok = [].concat(j.results || []).filter(r => r.ok).length;
-    toast("The earlier posting to " + j.company + " finished: " + ok + " of " + j.n + " in Tally. Post again for any left; entries already in Tally are not sent twice.");
+    toast("The earlier posting to " + j.company + (j.status === "cancelled" ? " was cancelled: " : " finished: ") + ok + " of " + j.n + " in Tally. Post again for any left; entries already in Tally are not sent twice.");
   } catch (e){}
 }
 setTimeout(() => { try { cloudPostLeftover(); } catch (e){} }, 9000);
