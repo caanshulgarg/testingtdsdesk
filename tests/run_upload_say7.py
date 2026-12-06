@@ -35,6 +35,8 @@ a bank statement (it looks like ...), remove it." [Remove this upload].
     with an IFSC never refuses a masked statement; the title's bank is kept when the next line starts with Road / Lane.
  14. an earlier maybe-file's Remove this upload is kept (folded) after a 41-file upload.
  15. an IBKL IFSC under a co-operative bank's own title keeps that title as the bank's name.
+    11 (j)-(k), fix round 1 of 06-Dec: the heading's bank is sure only on its first line (an unlabelled customer address
+    naming another bank never refuses the client's own masked statement); a title after a comma line is named as on base.
  12. fix round 3: a savings statement with a lone 'Term Deposit Receipt' line has no remove line; a file added to
     another client from its card is said on the card only.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say7.py [number ...]"""
@@ -427,6 +429,44 @@ def p11_own_bank(br):
         ok(m != "head" and not w["asked"] and ("sb:" + k + "11i.pdf") in st and len(accs) == 2,
            "[%s] an address bank alone on a wrapped line is no sure bank (%s): the masked statement is filed in the client's own SBI ··2468, nothing asked, no new account (%s; %s; %s)" % (k, m, [a[:170] for a in w["asked"]], accs, st))
         ctx.close()
+    # (j) fix round 1 of 06-Dec: the statement's own bank only in its logo, the unlabelled customer address names another bank
+    # in any form ('Behind <bank> Main Branch', 'Opp.' / '<bank>' on the next line, '<bank>' alone after a line with no comma,
+    # 'C/o' / '<bank>'): the heading's bank is sure only on the heading's first line, so the client's own masked statement is
+    # filed in its own account unasked, as on base, and never sent to another client that has the address bank's ··2468
+    OWN = {"sb": "{id: 'sb', bank: 'State Bank of India', acct: '30123456782468', last4: '2468', ifsc: 'SBIN0001234', bankBy: 'ifsc', ledger: 'SBI CA 2468'}",
+           "hd": "{id: 'hd', bank: 'HDFC Bank', acct: '50100012342468', last4: '2468', ifsc: 'HDFC0001234', bankBy: 'ifsc', ledger: 'HDFC CA 2468'}"}
+    SW = ["Statement of account", "Sample Works Pvt Ltd"]
+    AJ = {"B1": ("hd", SW + ["Behind State Bank of India Main Branch", "Pune 411001"], ""),
+          "B2": ("hd", SW + ["Shop 4, Opp.", "Canara Bank", "Pune 411001"], ""),
+          "B3": ("hd", SW + ["Plot 4", "Union Bank of India", "Pune 411001"], ""),
+          "B1X": ("hd", SW + ["Behind State Bank of India Main Branch", "Pune 411001"], "{id: 'ox2', bank: 'State Bank of India', acct: 'XXXXXXXX2468', last4: '2468', ifsc: 'SBIN0009999', bankBy: 'ifsc', ledger: ''}"),
+          "P1": ("sb", ["MADE-UP TRADERS", "Shop 4, Station Road, Opp.", "Bank of Baroda", "Pune 411001"], ""),
+          "P2": ("sb", ["MADE-UP TRADERS", "Plot 7, Lane 3, Near", "HDFC Bank Viman Nagar Branch"], ""),
+          "P3": ("sb", ["MADE-UP TRADERS", "Gala 3, Behind", "Axis Bank Ltd"], ""),
+          "P4": ("sb", ["MADE-UP TRADERS", "Flat 9 Above", "Canara Bank"], ""),
+          "P5": ("sb", ["MADE-UP TRADERS", "Shop 4 Ground Floor", "Bank of Baroda", "Station Road Pune 411001"], ""),
+          "P6": ("sb", ["MADE-UP TRADERS", "Flat 2 Sai Kripa", "Union Bank of India", "Staff Quarters, Pune"], ""),
+          "P8": ("sb", ["MADE-UP TRADERS", "C/o", "Kotak Mahindra Bank Ltd"], ""),
+          "P1X": ("sb", ["MADE-UP TRADERS", "Shop 4, Station Road, Opp.", "Bank of Baroda", "Pune 411001"], "{id: 'ox2', bank: 'Bank of Baroda', acct: 'XXXXXXXX2468', last4: '2468', ifsc: 'BARB0001234', bankBy: 'ifsc', ledger: ''}")}
+    for i, (k, (own, head, oth)) in enumerate(AJ.items()):
+        head = head + ["Account No : XXXXXXXX2468"]
+        put(k + "11j.pdf", pdf(head, 1170 + i, 10))
+        ctx, pg = setup(br)
+        pg.evaluate("() => { S.companies.cMain.bankAccounts.push(%s); %s }" % (OWN[own], ("S.companies.cOther.bankAccounts.push(%s);" % oth) if oth else ""))
+        m = pg.evaluate("(l) => statementMeta(l).bankBy || ''", head)
+        w = upload(pg, [k + "11j.pdf"]); st = pg.evaluate(STM, "cMain"); accs = pg.evaluate(ACC, "cMain"); cs = mine(w, k + "11j.pdf")
+        so = pg.evaluate(STM, "cOther")
+        ok(m != "head" and not w["asked"] and (own + ":" + k + "11j.pdf") in st and len(accs) == 2 and not any(c["kind"] == "other" for c in cs) and not any(k + "11j" in x for x in so),
+           "[%s] logo-only masked statement, address bank in the heading (%s): filed in the client's own %s ··2468, nothing asked, no new account, no other-client card (%s; %s; %s; %s)" % (k, m, own, [a[:170] for a in w["asked"]], accs, st, texts(cs)))
+        ctx.close()
+    # (k) a bank title after a line ending with a comma ('Dear Customer,', a period line) is named as on base, never 'Bank'
+    ctx, pg = setup(br)
+    r = pg.evaluate("""() => [statementMeta(['Dear Customer,', 'STATE BANK OF INDIA', 'Account Statement', 'Account No : 30123456782468']).bank,
+      statementMeta(['Statement for the period 01-10-2026 to 15-10-2026,', 'HDFC BANK LTD', 'Account No : 50100012342468']).bank,
+      statementMeta(['HDFC BANK LTD', 'Statement of Account', 'Account No : XXXX2468']).bankBy,
+      statementMeta(['Statement of Account', 'HDFC BANK LTD', 'Account No : XXXX2468']).bankBy]""")
+    ok(r == ["State Bank of India", "HDFC Bank", "head", "guess"], "a title after 'Dear Customer,' or a period line ending in a comma is named; the heading's bank is sure only on its first line (%s)" % r)
+    ctx.close()
 
 @part
 def p12_lows(br):

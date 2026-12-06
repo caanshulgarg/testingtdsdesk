@@ -322,14 +322,21 @@ function statementMeta(lines, tail){
       .replace(/\b(?:the|ltd|limited|statements?|of|accounts?|a\/c|ac|acct|details|detailed|savings|current|overdraft|od|cc|cash|credit|e-?statement|customer|copy|transactions?|history|passbook|bank)\b/gi, " ")
       .replace(/[\s.,:;\-–|()]+/g, ""); };
     // (the place word before the name only on the name's own line, never on a title line: "... given below" / "STATE BANK OF INDIA")
-    const addr = x => wrapped(x) || !title(x) && /(?:\bnear|\bnr|\bopp|\bopposite|\bb\s*\/\s*h|\bbehind|\bbesides?|\bnext\s*to|\badj|\badjacent|\badjoining|\babove|\bbelow|\bin\s*front|\bfacing|\bclose\s*to)(?:[ \t]*(?:to|of|by)\b)?[ \t.:,\-]*$/i.test(t.slice(Math.max(t.lastIndexOf("\n", x.at) + 1, x.at - 24), x.at)) ||
+    const addr = x => wrapped(x) || place(x), place = x => !title(x) && /(?:\bnear|\bnr|\bopp|\bopposite|\bb\s*\/\s*h|\bbehind|\bbesides?|\bnext\s*to|\badj|\badjacent|\badjoining|\babove|\bbelow|\bin\s*front|\bfacing|\bclose\s*to)(?:[ \t]*(?:to|of|by)\b)?[ \t.:,\-]*$/i.test(t.slice(Math.max(t.lastIndexOf("\n", x.at) + 1, x.at - 24), x.at)) ||
       (!title(x) && /^[ \t]+(?:colony|layout|nagar|chowk|building|bldg|compound|lane|atm|circle|square|complex|marg|road|street|cross|quarters|apartments?|apts?|bhavan|bhawan|towers?|society|chs|staff|officers|employees|flats|enclave|residency|plaza|house)\b/i.test(t.slice(x.end, x.end + 16)));
     // (a short name names the bank only on a title line: "Axis Mall" in an address is no bank's name)
     const kept = ment.filter(x => !addr(x)), tl = kept.filter(title), from = tl.length ? tl : kept.filter(x => x.full);
     const codes = new Set(ment.map(x => x.b[0]));
-    if (!from.length) return null;
+    // (every mention dropped only for a line above ending with a comma: the bank as base named it, its first full name in
+    // the list, never sure; fix round 1 of 06-Dec: "Dear Customer," / "STATE BANK OF INDIA" was named "Bank". A place
+    // word or a locality word still names no bank: "Indian Bank Staff Colony")
+    if (!from.length){ const f = BANK_NAMES.find(b => ment.some(x => x.full && x.b === b && !place(x))); return f ? Object.assign(f.slice(), {sure: false, fb: true}) : null; }
     const b = from.reduce((a, x) => BANK_NAMES.indexOf(x.b) < BANK_NAMES.indexOf(a.b) ? x : a).b;
-    return Object.assign(b.slice(), {sure: codes.size === 1 && tl.some(x => x.full)});
+    // (sure only on the heading's first line, above every customer line: fix round 1 of 06-Dec, an unlabelled customer
+    // address that names another bank in any form ("Behind <bank> Main Branch", "Opp." / "<bank>", "C/o" / "<bank>") is
+    // never the statement's sure bank; anything below the first line is a guess, base's last-4 match)
+    const first = x => !/\S/.test(t.slice(0, t.lastIndexOf("\n", x.at) + 1));
+    return Object.assign(b.slice(), {sure: codes.size === 1 && tl.some(x => x.full && first(x))});
   };
   const head = lines.join("\n"), txt = tail && tail.length ? head + "\n" + tail.join("\n") : head;
   const meta = {};
@@ -341,10 +348,10 @@ function statementMeta(lines, tail){
   // the IFSC: labelled ("IFSC", "IFS Code"), or one of the bank the statement names: never just any IFSC-shaped word, which
   // may be a party's in a narration (audit of 22-Nov-2026: SBI read as Axis Bank, a new account each statement)
   // the bank by name: the heading's, else (a guess, meta.bankBy "guess": never enough to refuse an account, bankAccIs) the tail's
-  const inHead = bankNameIn(head, 1), byName = inHead || bankNameIn(txt), U = txt.toUpperCase(), HU = head.toUpperCase();
+  const inHead = bankNameIn(head, 1), byName = (inHead && !inHead.fb ? inHead : null) || bankNameIn(txt), U = txt.toUpperCase(), HU = head.toUpperCase();
   const IFSC_RE = /IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/;
   // (a labelled IFSC under the headings only of the bank the heading names: a narration's "IFSC HDFC0..." is the party's)
-  const tIfsc = U.match(IFSC_RE), ifsc = HU.match(IFSC_RE) || (tIfsc && (!inHead || tIfsc[1].slice(0, 4) === inHead[0]) ? tIfsc : null) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
+  const tIfsc = U.match(IFSC_RE), ifsc = HU.match(IFSC_RE) || (tIfsc && (!inHead || inHead.fb || tIfsc[1].slice(0, 4) === inHead[0]) ? tIfsc : null) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
   if (ifsc && !(icici && ifsc[1].slice(0, 4) !== "ICIC")) meta.ifsc = ifsc[1];
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";
