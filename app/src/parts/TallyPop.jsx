@@ -56,7 +56,7 @@ const SAYS = /may not reach FinCom Bridge|reach apps on this computer|press Allo
 // (the line says "press Allow"), and the steps shown after no box can be hidden (as the Tally page's AllowOpt)
 // fix round 1 of this run (causes 2, states 6, regression 10, low): its words hold whether the steps are shown or hidden
 const NOBOX = "If the browser showed no box, allow this site by hand in the browser's settings.";
-function LeaveAct({ co, run, busy, line }) {
+function LeaveAct({ co, run, busy, line, dl = true }) {
   const [how, setHow] = useState(false), [hid, setHid] = useState(false);
   const noBox = LOCALB.perm === "prompt" && !!LOCALB.noBox, ask = LOCALB.perm === "prompt", steps = how || (noBox && !hid);
   useEffect(() => { if (noBox) setHid(false); }, [noBox]);
@@ -70,10 +70,10 @@ function LeaveAct({ co, run, busy, line }) {
     {!SAYS.test(line || "") && <p className="note" data-tally-pop-leave="">{Bridge.BLOCKED}</p>}
     <p className="tally-pop-acts">{ask
       ? <button type="button" className="btn small primary" data-tally-pop-act="leave-allow" disabled={!!busy || LOCALB.busy} onClick={allow}>{busy || LOCALB.busy ? "Checking…" : "Allow"}</button>
-      : <button type="button" className="btn small primary" data-tally-pop-act="check" disabled={!!busy} onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}
+      : <button type="button" className="btn small primary" data-tally-pop-act="check" disabled={!!busy} onClick={() => run(async () => { await checkAll(); return { text: checkedSay(tallyIconState(co).word), leave: true }; }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}
       {(!ask || noBox) && <button type="button" className="linkbtn" data-tally-pop-how-allow="" aria-expanded={steps ? "true" : "false"} onClick={() => { setHow(!steps); setHid(steps); }}>{steps ? "Hide" : "Show me how"}</button>}</p>
     {steps && <AllowSteps />}
-    {!known() && <div data-tally-pop-dl-alt=""><p className="note" style={{ margin: "6px 0 2px" }}>If FinCom Bridge is not installed on this computer:</p><Download alt /></div>}
+    {dl && !known() && <div data-tally-pop-dl-alt=""><p className="note" style={{ margin: "6px 0 2px" }}>If FinCom Bridge is not installed on this computer:</p><Download alt /></div>}
   </>;
 }
 function Download({ alt }) {
@@ -154,7 +154,9 @@ function Actions({ co, s, run, busy }) {
     const rw = co && s.company ? readWhere(s.company) : null, na = rw && !rw.reader ? noAnswer(s.company) : "";
     return na ? { bad: true, text: "Asked at " + now() + ", but " + na.charAt(0).toLowerCase() + na.slice(1) } : "Asked Tally for its new entries at " + now() + ". They come within a few minutes."; }, true);
   const unl = s.p && (s.p.kind === "unlinked" || s.p.state === "unlinked");
-  if (leave() && leaveLine(s) && (s.icon === "none" || s.icon === "waiting") && !s.far && !(co && unl)) return <LeaveAct co={co} run={run} busy={busy} line={s.line} />;
+  // next-fix-pop-match: s.leave: the Tally page's step 1 (the browser's leave refused) in a browser with no bridge of its
+  // own: its one next step (Check again, the steps by hand under Show me how); the Download is on the Tally page
+  if ((leave() || s.leave) && leaveLine(s) && (s.icon === "none" || s.icon === "waiting") && !s.far && !(co && unl)) return <LeaveAct co={co} run={run} busy={busy} line={s.line} dl={!s.leave} />;
   if (!co) return s.icon === "none" ? <Download /> : s.icon === "linked" ? null : row(check(true));
   // Tally tell: the cloud's sentence (the line above) and its one button; Check again when it waits for Tally
   if (s.cause === "tell") { const f = s.tell && s.tell.cause && s.tell.cause.fix;
@@ -216,7 +218,7 @@ export default function TallyPop({ co, nOpen, close, back }) {
     <Actions co={co} s={s} run={run} busy={busy} />
     {/* next-tally-connect-steps: this login's step not done: its words above, and the way to the six steps */}
     {/* next-tally-basics: the steps' Check again here too, where the actions above have none (the manual "Tally is open, check now") */}
-    {s.step && !(leave() && leaveLine(s)) && <p className="tally-pop-acts"><button type="button" className="btn small" data-tally-pop-steps={s.step.n} onClick={() => { close(); goTallyPage(); }}>See the 6 steps</button>
+    {s.step && !((leave() || s.leave) && leaveLine(s)) && <p className="tally-pop-acts"><button type="button" className="btn small" data-tally-pop-steps={s.step.n} onClick={() => { close(); goTallyPage(); }}>See the 6 steps</button>
       {!(s.icon === "waiting" || s.cause === "port" || s.cause === "notanswering" || (!co && s.icon !== "none" && s.icon !== "linked")) && <button type="button" className="btn small" data-tally-pop-recheck="" disabled={busy}
         onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}</p>}
     {busy && <p className="note" data-tally-pop-busy="">{busy === true ? "Working…" : busy}</p>}
