@@ -614,6 +614,22 @@ function mergeWrapped(items){
 const TIME_TOKEN = /^\d{1,2}:\d{2}(:\d{2})?$|^(am|pm)$/i;
 function fixOcrNumber(s){ return /^[\dOoIlS,.]+$/.test(s) && /\d/.test(s) && /[.,]/.test(s) ? s.replace(/[Oo]/g, "0").replace(/[Il]/g, "1").replace(/S/g, "5") : s; }
 // Heading-free reader: a transaction line has a date on the left and amounts on the right; the balance is the right-most amount.
+// Amounts printed with a leading plus ("+1,250.00") on lines that show no other amount (row.plus, parseByLines). Such an
+// amount is read as its line's deposit only where the balance BEFORE the line bears it out: the balance printed on the
+// line before it in time (the statement may run newest first), or the opening balance printed for the oldest line, plus
+// the amount is the line's own balance, as printed. A line not borne out (the oldest line of a statement that prints no
+// opening, a "+500.00" in a narration, a brought-forward row) is left as it was read before. The reading with these
+// amounts is then kept only under the rules in parseByLines; every statement with no such amount is read exactly as
+// before. A "+" amount is a deposit: never read as a withdrawal, never turned round to fit a balance (dirSure).
+// Returns the lines with those amounts taken (copies: the lines as read stay as they are), or nothing.
+const PLUS_TOKEN = /^\+[\d,]+\.\d{2}$/;
+function plusAmounts(rows, opening){
+  if (!rows.some(r => r.plus)) return;
+  const has = v => v !== null && v !== undefined, T = rows.length > 1 && rows[0].date > rows[rows.length - 1].date ? rows.slice().reverse() : rows, ok = new Set();
+  T.forEach((r, i) => { const p = i ? T[i - 1].balance : opening; if (r.plus && has(p) && has(r.balance) && Math.abs(r2(p + r.plus.v) - r.balance) <= 0.011) ok.add(r); });
+  if (!ok.size) return;
+  return rows.map(r => ok.has(r) ? Object.assign({}, r, {amts: [{t: r.plus.t, i: r.plus.i, v: r.plus.v}], narr: r.plus.narr, plusRead: true}) : Object.assign({}, r));
+}
 function parseByLines(pages){
   const rows = [], meta = [];
   let last = null, pageW = 600, curPage = 0;
@@ -688,6 +704,10 @@ function parseByLines(pages){
         if (after && /^dr\.?$/i.test(after.s)) balance = -Math.abs(balance);
         const amts = money.slice(0, -1).filter(m => Math.abs(m.v) > 0);
         const row = {y: l.y, date, narr, amts, balance, cd: cd ? cd.s.toLowerCase() : "", pi, cont: []};
+        // an amount printed with a leading plus ("+1,250.00": a deposit, as some statements print it) on a line with no
+        // other amount: kept aside, and read only where the balances bear it out (plusAmounts, below)
+        if (!amts.length){ const pt = toks.map((t, i) => ({t, i})).filter(m => m.i > dateEnd && m.i < bal.i && m.t.x > rightStart && PLUS_TOKEN.test(m.t.s.replace(/\s/g, ""))).pop(), pv = pt ? bankAmount(pt.t.s.replace(/[+\s]/g, "")) : 0;
+          if (pv > 0) row.plus = {t: pt.t, i: pt.i, v: pv, narr: toks.filter((t, i) => i > dateEnd && i < pt.i && !dTok(t.s) && !TIME_TOKEN.test(t.s) && !/^(-|cr|dr)$/i.test(t.s)).map(t => t.s).join(" ")}; }
         row.page = curPage; txLines.push(row); rows.push(row); last = row;
       } else if (!date && !money.length){
         const text = toks.filter(t => !TIME_TOKEN.test(t.s)).map(t => t.s).join(" ");
@@ -715,9 +735,26 @@ function parseByLines(pages){
       if (target) target.cont.push({y: l.y, text: l.contText, page: pi});
     });
   });
-  // direction from the balance movement; unknown rows by the column their amount sits in
-  const out = [];
   rows.forEach(r => { r.cont.sort((a, b) => a.page - b.page || b.y - a.y); });
+  // A statement with "+" amounts that the balances before them bear out (plusAmounts) is read both ways. The reading
+  // with them is kept only where: no balance or opening changes its sign from what is printed and the statement is not
+  // taken for an overdraft printed without its sign; no amount is worked out from the balances; every line follows the
+  // running balance, none held; it agrees better with the balances than the reading without (the measure readStatement
+  // chooses a reader on); and, where the reading without would be refused, an opening balance is printed, so that every
+  // line of it, the oldest too, is checked by a balance before it. Otherwise the statement is read as before.
+  const opening = statementMeta(meta).opening, plus = plusAmounts(rows, opening), printed = plus && plus.map(r => r.balance), asRead = linesOut(rows, meta, curPage);
+  if (!plus) return asRead;
+  const withPlus = linesOut(plus, meta, curPage), has = v => v !== null && v !== undefined;
+  if (plus.some((r, i) => r.balance !== printed[i]) || withPlus.rows.some(r => r.repaired)) return asRead;
+  const m = Object.assign({}, withPlus.meta), chk = checkBalances(withPlus.rows.map(r => Object.assign({}, r)), m);
+  if (chk.bad || chk.od || (has(opening) && m.opening !== opening)) return asRead;
+  const was = scoreParse(asRead);
+  if (was <= 0 && !has(opening)) return asRead;
+  return scoreParse(withPlus) > was ? withPlus : asRead;
+}
+// direction from the balance movement; unknown rows by the column their amount sits in
+function linesOut(rows, meta, curPage){
+  const out = [];
   let prevBal = null;
   const drEdges = [], crEdges = [];
   rows.forEach(r => {
@@ -726,13 +763,14 @@ function parseByLines(pages){
     if (prevBal !== null && amt && r.balance !== null && r.balance !== undefined){
       // banks often print an overdrawn balance without its minus sign
       for (const bal of [r.balance, -r.balance]){
-        if (Math.abs(r2(prevBal - amt) - bal) <= 0.011){ dir = "dr"; r.balance = bal; break; }
+        if (!r.plusRead && Math.abs(r2(prevBal - amt) - bal) <= 0.011){ dir = "dr"; r.balance = bal; break; }
         if (Math.abs(r2(prevBal + amt) - bal) <= 0.011){ dir = "cr"; r.balance = bal; break; }
       }
     }
     if (!dir) dir = r.cd;
+    if (r.plusRead) dir = "cr";          // the printed plus states it: a deposit, never turned round to fit (dirSure, below)
     r.dir = dir; r.amt = amt;
-    if (dir && r.amts.length){ const e = r.amts[r.amts.length - 1].t; (dir === "dr" ? drEdges : crEdges).push(e.x + e.w); }
+    if (dir && r.amts.length && !r.plusRead){ const e = r.amts[r.amts.length - 1].t; (dir === "dr" ? drEdges : crEdges).push(e.x + e.w); }
     prevBal = r.balance;
   });
   const med = a => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
@@ -745,6 +783,7 @@ function parseByLines(pages){
     if (!r.dir && r.amts.length){ const t = r.amts[r.amts.length - 1].t.s; r.dir = /cr/i.test(t) ? "cr" : "dr"; }
     const up = c => c.page === r.pi && c.y > r.y + 2, narr = r.cont.filter(up).map(c => c.text).concat(r.narr, r.cont.filter(c => !up(c)).map(c => c.text)).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
     out.push({date: r.date, valueDate: "", narr, ref: "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt});
+    if (r.plusRead) out[out.length - 1].dirSure = true;
   });
   // a missing amount may be filled from the balance change; a printed amount is never replaced
   for (let i = 1; i < out.length; i++){

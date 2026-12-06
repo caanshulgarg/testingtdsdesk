@@ -1,3 +1,4 @@
+# (no slash: also a worktree's node_modules that is a symlink to another checkout's)
 node_modules
 dist/
 dist-test/

@@ -175,6 +175,8 @@ async function readStatement(file, progress, force, opts){
   if (isSheet){
     let grids = [];
     try { grids = await gridsFromSheet(file); } catch (e){ note("Excel/CSV", null, e); }
+    // what the file looks like, for the words of its answer only (bankLook, src/js/96-bank-upload-say.js): never for what is read
+    if (typeof bankLook === "function") bankLook(diag, [].concat(...grids.map(sheetAsPages)), true);
     try { consider("Excel/CSV with headings", await parseSheetStatement(file)); } catch (e){ note("Excel/CSV with headings", null, e); }
     // headings not known by name: FinCom's AI reads the columns, once for this client and layout (app/src/lib/aiColumns.js)
     if (!best && grids.length) try { consider("Excel/CSV, columns read once by FinCom's AI", await registersLoad().then(() => AiCols.bank(grids))); } catch (e){ note("Excel/CSV, columns by AI", null, e); if (e && e.head) diag.head = e.head; }
@@ -189,6 +191,7 @@ async function readStatement(file, progress, force, opts){
         pages = await pdfTextPages(file);
         diag.pages = pages.length; diag.textChars = pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0);
         diag.sample = pages[0] ? pages[0].items.slice(0, 40).map(it => it.s) : [];
+        if (typeof bankLook === "function" && diag.textChars >= 50) bankLook(diag, pages);
         if (diag.textChars >= 50) consider("PDF without headings", parseByLines(pages));
       } catch (e){ note("PDF without headings", null, e); }
     }
@@ -196,6 +199,7 @@ async function readStatement(file, progress, force, opts){
       try {
         const ocrPages = await parseScannedStatement(file, progress);
         diag.ocrWords = ocrPages.reduce((a, p) => a + p.items.length, 0);
+        if (typeof bankLook === "function") bankLook(diag, ocrPages);
         diag.sample = diag.sample && diag.sample.length ? diag.sample : (ocrPages[0] ? ocrPages[0].items.slice(0, 40).map(it => it.s) : []);
         try { consider("OCR with headings", parseByHeadings(ocrPages)); } catch (e){ note("OCR with headings", null, e); }
         try { consider("OCR without headings", parseByLines(ocrPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("OCR without headings", null, e); }

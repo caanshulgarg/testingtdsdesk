@@ -1,0 +1,154 @@
+"""python3 run_upload_say5.py - Bank > Upload statement, the fourth review of next-fix-upload-say (04-Dec-2026). Made-up
+files only (tests/upload_say_files.py: never a real document). The same client and seed as tests/run_upload_say2.py
+(whose page helpers this file uses): Sample Works Pvt Ltd has ICICI Bank ..4321; another client of the firm, Made-up
+Other Traders, owns Axis Bank ..7777.
+ 1. the classify table (upload_say_files.make_review4: 51 made-up headings and column sets, each with what should happen):
+    real statements of public, private and co-operative banks (titles such as 'Ledger Account', OD and cash-credit
+    accounts with loan or card promotions), and loan and credit card statements, are added with no question and no
+    "looks like" line; Tally's ledgers, day books and cash books (Vch Type / Vch No. columns) and not-statements are
+    added with "If this is not a bank statement (it looks like ...), remove it." and its button, or (no dated lines with
+    amounts read) not added, never asked about (sixth review, the lead's design; before: loan / card were said, Tally's
+    ledgers and not-statements were asked about).
+    It runs on any build (the base too): TDSDESK_SITE=<base dist-test> python3 run_upload_say5.py 1
+ 2. (taken out, 06-Dec-2026: the remembered alias "It is <account>", run_upload_say8.py)
+ 3. a file dropped while another is being read is refused with the words of before the answers ("Wait: ... Then upload
+    <file> again."), never queued (06-Dec-2026);
+ 4. a fold line keeps the one next step (iPhone photos: save as JPG), cards with a different next step are never folded
+    together, a few answers are not folded at all; many "read but not added" answers fold into one line that says why
+    once; a fold line never says "Nothing was added" twice;
+ 5. (taken out, 06-Dec-2026: the alias, the holder's name and "don't add", run_upload_say8.py)
+Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say5.py [number ...]"""
+import os, re, sys, time, shutil, datetime
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+os.environ["UPSAY2_PORT"] = os.environ.get("UPSAY5_PORT") or "8697"
+# the page helpers of run_upload_say2.py (its seed, upload, watch), without running its parts
+_src = open(os.path.join(HERE, "run_upload_say2.py")).read(); _src = _src[:_src.rindex("with sync_playwright() as p:")]
+exec(compile(_src, os.path.join(HERE, "run_upload_say2.py"), "exec"))
+U = upload_say_files
+T4, WANT = U.make_review4(os.path.join(D, "r4")); F.update(T4)
+PARTS.clear()
+
+def texts(cs): return [c["kind"] + " | " + c["text"][:200] for c in cs]
+def put(n, data): q = os.path.join(D, n); open(q, "wb").write(data); F[n] = q; return q
+def same(name, folder, as_name="Statement.pdf"):
+    d = os.path.join(D, folder); os.makedirs(d, exist_ok=True); q = os.path.join(d, as_name); shutil.copy(F[name], q); return q
+def drop(pg, paths):
+    pg.evaluate("() => { if (!document.getElementById('bankIn')) ensureFileInputs(); }"); pg.set_input_files("#bankIn", paths)
+def settle(pg, limit=120, answer=None):
+    """Wait until nothing is read for 1.5 s (any build: no answer cards needed); answer(pg, text) each question, else Cancel."""
+    t0, asked, toasts, quiet = time.time(), [], [], 0
+    while time.time() - t0 < limit:
+        w = pg.evaluate("() => ({modal: (document.querySelector('#confirmBox[style*=flex] h2') || {}).innerText || '', busy: !!(B() && B().busy), toast: (t => t && !t.classList.contains('hidden') ? t.innerText : '')(document.getElementById('toast'))})")
+        if w["toast"] and w["toast"] not in toasts: toasts.append(w["toast"])
+        if w["modal"]:
+            t = pg.inner_text("#confirmBox").replace("\n", " "); asked.append(t)
+            if answer: answer(pg, t)
+            else: pg.click("#confirmBox [data-cbx=no]")
+            pg.wait_for_timeout(300); quiet = 0; continue
+        quiet = quiet + 1 if (not w["busy"] and time.time() - t0 > 2) else 0
+        if quiet >= 15: break
+        pg.wait_for_timeout(100)
+    return asked, toasts
+CARDS = "() => (typeof bankSayCards === 'function' && B() ? bankSayCards(B()) : []).map(c => ({kind: c.kind, file: c.file, fid: c.fid, text: c.title + ' ' + c.text}))"
+
+@part
+def p1_table(br):
+    print("1. the classify table: %d made-up headings and column sets" % len(T4))
+    got = {}
+    for name in sorted(T4):
+        ctx, pg = setup(br)
+        drop(pg, [F[name]]); asked, toasts = settle(pg)
+        n = pg.evaluate(LINES, name)
+        said = " ".join(c["text"] for c in pg.evaluate(CARDS) if c["file"] == name) + " " + " ".join(toasts)
+        # (sixth review: add, rm (added with "If this is not a bank statement ... remove it." and its button), ask (its kind
+        # asked: never wanted now), label (a loan / card line: never wanted now), none (nothing added))
+        btn = pg.evaluate("(n) => [...document.querySelectorAll('[data-upsay-file]')].filter(e => e.dataset.upsayFile === n).some(e => [...e.querySelectorAll('button')].some(b => /Remove this upload/.test(b.innerText)))", name)
+        kindq = any("as a bank statement?" in a for a in asked)
+        label = "looks like a loan account" in said or "looks like a credit card" in said
+        r = ("ask" if kindq else "none" if n <= 0 else "label" if label else "rm" if ("If this is not a bank statement" in said and btn) else "add") + ("" if not asked or kindq else "+asked:" + asked[0][:60])
+        # (notadd: an account question first, cancelled, is fine too: nothing added unasked)
+        want = WANT[name]; good = (r == "rm" or r.startswith("none")) if want == "notadd" else r == want
+        got[name] = r
+        ok(good, "%-36s want %-6s got %s, %d lines%s" % (name, want, r, max(n, 0), "" if good else " (" + said.strip()[:160] + ")"))
+        ctx.close()
+    bad = [k for k in got if not ((got[k] == "rm" or got[k].startswith("none")) if WANT[k] == "notadd" else got[k] == WANT[k])]
+    print("  table: %d of %d as wanted%s" % (len(got) - len(bad), len(got), "" if not bad else "; not: " + ", ".join(bad)))
+
+def pick(v):
+    def f(pg, t):
+        s = "#confirmBox [data-up-pick=%s]" % v if v else "#confirmBox [data-cbx=yes]"
+        pg.click(s if pg.query_selector(s) else "#confirmBox [data-cbx=yes]")
+    return f
+
+SLOW = "() => { window.charge = async (...a) => { window.__paid.push('charge:' + a[0] + ':' + a[1]); await new Promise(r => setTimeout(r, 5000)); return true; }; }"
+def busy_with(pg, name):
+    pg.wait_for_function("(n) => !!(B() && B().busy && B().upNow && B().upNow.file === n && window.__paid.some(x => x.startsWith('charge:')))", arg=name, timeout=60000)
+
+@part
+def p3_busy(br):
+    print("3. a file dropped while another is being read: refused with the words of before the answers, never read")
+    ctx, pg = setup(br); pg.evaluate(SLOW); pg.evaluate("() => { window.__t = []; const t = window.toast; window.toast = function(m){ window.__t.push(String(m)); return t.apply(this, arguments); }; }")
+    drop(pg, [F["icici-4321-oct.pdf"]]); busy_with(pg, "icici-4321-oct.pdf")
+    drop(pg, [F["hdfc-1234-oct.pdf"]]); pg.wait_for_timeout(400)
+    t = pg.evaluate("window.__t")
+    settle(pg, 90); st = pg.evaluate(STATE)
+    ok(any(x.startswith("Wait: ") and "Then upload hdfc-1234-oct.pdf again." in x for x in t), "said: Wait ... Then upload hdfc-1234-oct.pdf again. (%s)" % t[-2:])
+    ok(st["stmts"] == ["a1:icici-sep.pdf", "a1:icici-4321-oct.pdf"] and len(st["accts"]) == 1, "only the file being read is added; the dropped one is not read later (%s)" % st)
+    ctx.close()
+
+GROUPS = "() => [...document.querySelectorAll('[data-upsay-group]')].map(e => e.innerText.replace(/\\s+/g, ' ').trim())"
+def heics(n, stem="IMG_40"):
+    out = []
+    for i in range(n):
+        q = put("%s%02d.HEIC" % (stem, i), b"\x00\x00\x00\x18ftypheic" + bytes([i]) * 2000); out.append(os.path.basename(q))
+    return out
+def copies(name, n, stem):
+    out = []
+    for i in range(n):
+        q = os.path.join(D, "%s-%02d%s" % (stem, i + 1, os.path.splitext(name)[1])); shutil.copy(F[name], q); F[os.path.basename(q)] = q; out.append(os.path.basename(q))
+    return out
+
+@part
+def p4_fold(br):
+    print("4. fold lines keep the one next step")
+    hs = heics(3)
+    for look in ["on", "off"]:
+        ctx, pg = setup(br, look=look, w=1366, h=768)
+        w = upload(pg, ["icici-4321-oct.pdf"] + hs)
+        vis = " ".join(c["text"] for c in w["cards"]) + " " + " ".join(pg.evaluate(GROUPS))
+        ok(not pg.evaluate(GROUPS) and "JPG" in vis, "[%s] a statement and 3 iPhone photos: no fold, 'save it as JPG' on screen (%s)" % (look, pg.evaluate(GROUPS)))
+        ctx.close()
+    hs10 = heics(10, "IMG_50"); docs = copies("notes.docx", 10, "fold-notes")
+    for look in ["on", "off"]:
+        ctx, pg = setup(br, look=look, w=1366, h=768)
+        upload(pg, ["icici-4321-oct.pdf"] + hs10 + docs, limit=200)
+        g = pg.evaluate(GROUPS)
+        ok(len(g) == 2 and any(x.startswith("10 files") and "JPG" in x for x in g) and any(x.startswith("10 files") and "Excel" in x and "iPhone" not in x for x in g),
+           "[%s] 10 iPhone photos and 10 Word files: a fold line each, each with its own next step (%s)" % (look, g))
+        ok(all(x.count("Nothing was added") <= 1 for x in g), "[%s] said once (%s)" % (look, g))
+        ctx.close()
+    ms = ["icici-4321-m%02d.pdf" % m for m in range(1, 10)]
+    ctx, pg = setup(br, w=1366, h=768)
+    pg.evaluate("() => { window.charge = async () => { window.charge.why = 'low_balance'; return false; }; }")
+    upload(pg, ms, limit=200); g = pg.evaluate(GROUPS)
+    ok(len(g) == 1 and g[0].startswith("8 files were not read") and "credit" in g[0] and "Ask the administrator" in g[0] and g[0].count("Nothing was added") <= 1,
+       "9 statements, the first read but not added for credit: the 8 after it are not read, one line that says why and what to do, once (%s)" % g)
+    ctx.close()
+    ctx, pg = setup(br)
+    pg.evaluate("() => bankOv()"); pg.wait_for_function("() => typeof bankSayGroupLine === 'function'", timeout=30000)
+    line = pg.evaluate("() => bankSayGroupLine({kind: 'notadded', file: 'a.pdf', title: 'a.pdf was not added.', text: 'It looks like a ledger exported from Tally, and you chose not to add it as a bank statement. Nothing was added.', acts: []}, 3)")
+    ok(line.count("not added") + line.count("Nothing was added") == 1, "a fold line of 'not added' says it once (%r)" % line)
+    ctx.close()
+
+def upload_paths(pg, paths, answer=None, limit=120):
+    drop(pg, paths); return watch(pg, sorted(set(os.path.basename(p) for p in paths)), answer, limit)
+
+with sync_playwright() as p:
+    br = p.chromium.launch()
+    for k in (sys.argv[1:] or sorted(PARTS, key=int)):
+        try: PARTS[k](br)
+        except Exception as e: ok(False, "part %s could not run: %s" % (k, str(e).splitlines()[0][:200]))
+    br.close()
+ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
+print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))
+raise SystemExit(1 if fails else 0)

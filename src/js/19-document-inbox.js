@@ -72,9 +72,9 @@ async function readDocq(ids, cid, opts){
     if (S.coId !== c2) await openCompany(c2);
     S.tab = "bank"; await loadBank(c2);
     const before = (S.bank.stmts || []).length;
-    try { await uploadStatements([x.f]); } catch (e){}
-    if ((S.bank.stmts || []).length > before){ localSet(x.d.id, ""); await docqSave(x.d, {status: "read", entryId: S.bank.stmts[S.bank.stmts.length - 1].id}).catch(() => {}); }
-    else localSet(x.d.id, "failed", "The statement could not be read, or it was uploaded before.");
+    let r = null; try { r = ((await uploadStatements([x.f])) || [])[0]; } catch (e){}
+    if (r ? r.status === "added" : (S.bank.stmts || []).length > before){ localSet(x.d.id, ""); await docqSave(x.d, {status: "read", entryId: S.bank.stmts[S.bank.stmts.length - 1].id}).catch(() => {}); }
+    else localSet(x.d.id, "failed", r && typeof bankUploadWords === "function" ? bankUploadWords(r) : "The statement could not be read, or it was uploaded before.");
   }
   render();
 }
