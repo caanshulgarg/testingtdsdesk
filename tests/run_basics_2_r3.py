@@ -184,6 +184,21 @@ with sync_playwright() as p:
     press(A, ms=1800); this_account(); w = A.evaluate(QW)
     ok(A.evaluate("() => window.__sent") == [] and "The number of Zeta Bank in Tally (··4455) is not this bank account’s number (0011XXXXXX55). Which Tally ledger is it?" in w, "P1: that ledger confirmed: asked, the account named by its kept mask (%s)" % w[:220])
     close_ask()
+    # ---- fix round 6 (M5): an account kept as a first-digits mask with the last 4 an upload keeps beside it (the last digits
+    # of the mask's digit run: '00112233XXXX' / '2233'): a statement printed in full that fits the mask posts at once as on
+    # staging; a statement that shows only end digits may be asked about, and the account is named by its mask, never by
+    # its first digits as "··2233"
+    print("fix round 6: a full statement number that fits a first-digits mask posts at once; the account is never named by first digits as its last 4")
+    K1N = {"id": "a1", "bank": "Zeta Bank", "acct": "00112233XXXX", "last4": "2233"}
+    for stno in ["001122334455", "0011 2233 4455"]:
+        case([["Zeta Bank", "Bank Accounts", "001122334455"]], [K1N], dict(PT, **{"bank:a1": "Zeta Bank"}), {"acct": stno, "acctId": "a1", "k": "r6" + stno[:5]})
+        press(A, ms=2200); w = A.evaluate(QW)
+        ok(A.evaluate("() => window.__sent") == SENT1 and not w, "K1n: statement '%s' on 00112233XXXX/2233: posted at once, no 'which account' (%s | %s)" % (stno, A.evaluate("() => window.__sent"), w[:220]))
+        close_ask()
+    case([["Zeta Bank", "Bank Accounts", "001122334455"]], [K1N], dict(PT, **{"bank:a1": "Zeta Bank"}), {"acct": "XXXXXXXX4455", "acctId": "a1", "k": "r6e"})
+    press(A, ms=1800); w = A.evaluate(QW); av = A.evaluate(ASKV) or {"value": "", "opts": []}; al = " | ".join(t for v, t in av["opts"])
+    ok("··2233" not in w and "··2233" not in al and (not w or (w.startswith("which:") and "00112233XXXX" in w + al)), "K1n: an end-digits-only statement: if asked, the account is named by its mask, never '··2233' (%s | %s)" % (w[:240], al[:200]))
+    close_ask()
     # (outcomes-lock low 6) a posting that was cancelled is said as cancelled when the page is opened again, never "finished"
     lo = A.evaluate("""async () => { const row = CloudPost.row, on = TCloud.on, K = (String(cloudPostLeftover).match(/lsGet\("([^"]+)"\)/) || [])[1] || 'tdsdesk:cloudpost', was = localStorage.getItem(K); window.__toasts = [];
       try { localStorage.setItem(K, JSON.stringify({id: 'job-r3', at: Date.now()})); TCloud.on = () => true;
