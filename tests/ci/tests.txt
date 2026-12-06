@@ -758,6 +758,12 @@ run_pc_name.mjs                       120
 run_no_names_r7.mjs                   120
 run_no_names_r8.mjs                   120
 run_no_names_r9.mjs                   120
+run_no_names_r10.mjs                  120
+run_no_names_r11.mjs                  120
+run_no_names_r12.mjs                  120
+run_no_names_r13.mjs                  120
+run_no_names_r14.mjs                  120
+run_no_names_signout.py               120  TDSDESK_SITE=../app/dist-test
 # next-fix-local-allow (04-Dec-2026): the browser may not reach 127.0.0.1 while FinCom's cloud hears this browser's own
 # bridge (paired, found before, or kept after sign-out): connected from the cloud, one optional line; never paired:
 # one step-1 card with numbered steps, Allow asks the browser, no Download while the firm's bridges are heard

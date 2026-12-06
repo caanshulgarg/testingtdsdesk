@@ -30,6 +30,7 @@ def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
     if not c: fails.append(w)
 OWNER, RAVI, MEENA = "u-owner", "u-ravi", "u-meena"
+NOT_KNOWN = r"Computer [A-Z0-9]{3,} · Windows login [A-Z0-9]{5} · ZZ CO"
 def dev(i, user, tport, folder, bid, by=None):
     b = {"at": "ago:0.3", "version": "2.3.0", "computer": "NW144", "user": user, "mode": "main", "runMode": "user", "tally": True, "tallyState": "open", "open": ["ZZ CO"],
          "port": 9100 + tport - 9000, "tallyPort": tport, "dataFolder": folder}
@@ -63,6 +64,7 @@ SETUP = """([devs, prefs, links, members, role, me, balerts, local, stops]) => {
   // this browser's own bridge (paired here and proved within the last minutes), or none
   const lc = local ? {url: "http://127.0.0.1:" + local.port, key: "k", bridgeId: local.id, follow: true} : {url: "http://127.0.0.1:9100", key: "", bridgeId: "", follow: true};
   Bridge.cfg = () => Object.assign({}, lc); Bridge.proven = local ? {[lc.url]: Date.now()} : {};
+  if (local && local.user) Bridge.st = Object.assign(Bridge.st || {}, {state: "ok", user: local.user, computer: "NW144", bridgeId: local.id});
   TCloud.rpc = async (fn, a) => { window.__calls.push([fn, JSON.parse(JSON.stringify(a || {}))]); return fn.startsWith("tally_post_enqueue") ? {ok: true, id: a.p_id, company: "ZZ CO"} : {ok: true}; };
   S.account = Object.assign(S.account || {}, {me: Object.assign((S.account || {}).me || {}, {role})});
   TCloud.pane.devices = null; TCloud.pane.at = 0; TCloud.pane.err = ""; S.postTarget = {};
@@ -127,8 +129,10 @@ with sync_playwright() as p:
     # ---- 2. the Post confirm step, as the owner: names the bridge; another may be picked; changes only never offered
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "owner", OWNER)
     r = E(CONFIRM, [BR])
-    # next-fix-no-names: the computer by its label, the login as yours / another login, no data folder (it can hold a login)
-    ok(re.fullmatch(r"Computer [A-Z0-9]{3,} · your login · ZZ CO", r["words"] or ""), "2. the confirm step names computer · Windows user · company, by labels (%s)" % r["words"])
+    # next-fix-no-names: the computer by its label, the login by its code, no data folder (it can hold a login).
+    # "your login" is said only when this browser knows the person's own Windows login (its own bridge found here); in
+    # these cases the browser has no bridge of its own (local=None), so the person's bridge reads by its login's code
+    ok(re.fullmatch(NOT_KNOWN, r["words"] or ""), "2. the confirm step names computer · Windows user · company, by labels (%s)" % r["words"])
     ok(r["options"] is not None and BM not in r["options"] and set(r["options"]) == {BA, BR}, "3. the owner's picker offers the bridges that may post, never meena's (changes only) (%s)" % r["options"])
     ok(re.match(r"Computer [A-Z0-9]{3,} · Windows login [A-Z0-9]{3,} · ", r.get("after", "")) and "ravi" not in r.get("after", "") and r.get("after", "").endswith(" · ZZ CO") and r.get("targetAfter") == BR, "2. picking ravi's bridge names it (%s)" % r.get("after"))
     ok(r["posted"] is True and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "2. the posting is queued for ravi's bridge, named with its computer (%s %s %s)" % (r["enq"], r.get("dev"), r.get("err", "")))
@@ -137,7 +141,7 @@ with sync_playwright() as p:
     ok(pg.locator("#app [data-changes-only-switch]").count() == 0 and pg.locator("#app [data-member-link-pick]").count() == 0 and pg.locator("#app [data-member-link-self]").count() == 0
        and "Changes only: never posts" in txt('#app [data-computer="%s"]' % DM), "1. staff see the states, no switch, no linking of others (Ravi is linked to his own already)")
     r = E(CONFIRM, [None])
-    ok(re.fullmatch(r"Computer [A-Z0-9]{3,} · your login · ZZ CO", r["words"] or "") and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.fullmatch(NOT_KNOWN, r["words"] or "") and r["options"] is None and r["enq"] == [["tally_post_enqueue_to", BR]], "2. Ravi's posting goes through his own bridge, named; no picker (%s | %s)" % (r["words"], r["enq"]))
     # as Meena (staff, linked to her changes-only bridge): never offered it; the computer's main bridge as before (no target)
     tally_page([{"device_id": DM, "bridge_id": BM, "changes_only": True}], [{"user_id": RAVI, "device_id": DR, "bridge_id": BR}, {"user_id": MEENA, "device_id": DM, "bridge_id": BM}], "staff", MEENA)
     r = E(CONFIRM, [None])
@@ -154,11 +158,11 @@ with sync_playwright() as p:
     ok(c and c[-1][1] == {"p_user": RAVI, "p_device": DR, "p_bridge": BR}, "#4. he links himself, no owner needed (%s)" % c)
     tally_page([], [], "staff", RAVI)
     r = E(CONFIRM, [None])
-    ok(re.fullmatch(r"Computer [A-Z0-9]{3,} · your login · ZZ CO", r["words"] or "") and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.fullmatch(NOT_KNOWN, r["words"] or "") and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR, "#3. not linked, Ravi's posting goes through his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # the owner, not linked: his own bridge too (not the company's computer by chance)
     tally_page([], [], "owner", OWNER)
     r = E(CONFIRM, [None])
-    ok(re.match(r"Computer [A-Z0-9]{3,} · your login", r["words"]) and r["enq"] == [["tally_post_enqueue_to", BA]], "#3. the owner, not linked: his own bridge (%s | %s)" % (r["words"], r["enq"]))
+    ok(re.fullmatch(NOT_KNOWN, r["words"] or "") and r["enq"] == [["tally_post_enqueue_to", BA]], "#3. the owner, not linked: his own bridge (%s | %s)" % (r["words"], r["enq"]))
     # Durgesh: his bridge runs on the old shared key (made by the owner); this browser proved it: self-linked first, then through it
     BD = "go-dddd000004"
     devs3 = [dict(d, info=dict(d["info"], bridges=dict(d["info"]["bridges"]))) for d in DEVS]
@@ -258,6 +262,13 @@ with sync_playwright() as p:
     # person is shown; the rest of the cloud's words, the advice, reach them as they are
     WN2 = "Nobody can post into ZZ CO just now: the only computer that has it open is set to Changes only. Open the company in Tally on a computer that may post, or ask the owner to switch Changes only off for that bridge."
     ok(msg == WN2, "4. the nobody-can-post words reach the person posting as they are, computer names left out (%s)" % msg[:160])
+    # Ravi on the server, his own bridge found by this browser (so his Windows login is known): "your login", same bridge
+    # (last, its stand-ins stay: this browser's bridge answers and says whose it is)
+    E("""() => { Bridge.refresh = async () => Bridge.st; Bridge.on = () => true; Bridge.up = () => true; Bridge.blocked = () => false; }""")
+    tally_page([], [], "staff", RAVI, local={"id": BR, "port": 9101, "user": "ravi"})
+    r = E(CONFIRM, [None])
+    ok(re.fullmatch(r"This computer · your login · ZZ CO", r["words"] or "") and r["enq"] == [["tally_post_enqueue_to", BR]] and r.get("dev") == DR,
+       "#3. his own bridge found here: 'your login', queued for the same bridge (%s | %s)" % (r["words"], r["enq"]))
     ok(not errors, "no page errors" + ("" if not errors else ": " + errors[0][:300]))
     br.close()
 print("all passed" if not fails else str(len(fails)) + " FAILED")

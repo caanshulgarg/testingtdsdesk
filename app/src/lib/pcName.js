@@ -33,6 +33,14 @@
 //       only comes straight after a letter ("MyPC10data" on a computer named PC10), as "Data1" on a computer named A1 must be.
 //   (6) a bracketed holder in the migration-54 sentences that holds a bracket pair of its own and names no computer and no
 //       login of the firm is kept as written ("(Mumbai (west))").
+//   (7) while this person's own login is not known (no bridge of their own found yet, or none here) a file error that names
+//       a profile folder, their own included, reads "a file in a Windows login's folder" (the path is not shown; with
+//       the login known their own folder is kept as written and any other reads "another Windows login's folder").
+//   (8) a login with no key (shown only in the two-places box and Help's other Tallys) is matched to a keyed login of the
+//       same short form when there is just one, and loses a domain that is a computer of the firm: its code can change
+//       once when a key is paired or the key list arrives (made-up shapes only: a real place's login has a key).
+//   (9) the computers' beat sentences are worded when read, for whoever is signed in; signing out drops the lists read
+//       (Cloud.signOut), so the next person's page reads and words them again.
 const lc = (x) => String(x || "").trim().toLowerCase();
 const short = (u) => lc(String(u || "").split("\\").pop().split("@")[0]);
 const norm = (h) => String(h || "").trim().split(".")[0].toLowerCase();
@@ -148,8 +156,9 @@ const SAYS = [
   ["migration-221 (tell words, the whole line)", "bt", /^(Start FinCom Bridge on |Update FinCom Bridge on |Open Tally on |Reading is paused on )([^\s()]{1,63}?)(\.(?: Click Resume in the tray icon\.)?)$|^(Tally on )([^\s()]{1,63}) (runs as administrator\. Open it normally\.)$|^(Load the FinCom add-on in Tally on )([^\s()]{1,63}) (\(F1 › TDLs & Add-ons\)\.)$/g,
     (P, x, a, h, z, a2, h2, z2, a3, h3, z3) => (a || a2 || a3) + P.ofHost(h || h2 || h3, true) + (a ? z : " " + (z2 || z3))],
   // (Go's file errors, "<op> <path>: …", any op word: a path in another Windows login's profile, or on a share)
+  // (while this person's own login is not known the folder may be their own: "a Windows login's folder", true either way)
   ["Go file errors", "b", /\b([A-Za-z]{2,24}) ((?:[A-Za-z]:)?\\Users\\([^\\\n:"]{1,64})\\[^:\n"]*|\\\\[^\\\s]+\\[^:\n"]*)(?=: )/g,
-    (P, x, v, p, u) => (u && (NOT_PROFILE.test(u) || P.ownFolder(u)) ? x : v + " " + (u ? "a file in another Windows login\u2019s folder" : "a file on a shared folder"))],
+    (P, x, v, p, u) => (u && (NOT_PROFILE.test(u) || P.ownFolder(u)) ? x : v + " " + (u ? "a file in " + (P.get().meS ? "another" : "a") + " Windows login\u2019s folder" : "a file on a shared folder"))],
 ];
 const WHERE = (path) => (path === "held" ? "h" : path === "tell" ? "t" : path === "gap" ? "g" : path && JOBS.test(path) ? "j" : "b");
 const JOBS = /^\/(jobs|post|unpost|import)\b/;
@@ -238,7 +247,7 @@ const PcName = {
     const fs = new Set(); all.forEach((d) => { const h = this.host(d); this.users(d).forEach((u) => { if (/[\\@]/.test(u)) fs.add(lc(u)); if (h && short(u)) fs.add(h + "\\" + short(u)); }); });
     if (/[\\@]/.test(me)) fs.add(lc(me));
     const full = [...fs].sort((a, b) => b.length - a.length), rxFull = full.length ? fullRx(full) : null;
-    return Object.assign(m, { k, sig, infs, said, ah, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, byShort, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
+    return Object.assign(m, { k, sig, infs, said, ah, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, byShort, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map(), lcc: new Map() });
   },
   // a login as FinCom tells it apart: its short form, with its domain when that is not a computer of the firm
   ident(d, user, hosts) {
