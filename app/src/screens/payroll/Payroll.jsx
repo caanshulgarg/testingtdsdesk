@@ -441,8 +441,8 @@ export default function PayrollPage() {
   const mon = PS.monLabel(month) || "the month";
   const [stepNow, lineNow] = st && st.step === "map" ? [1, st.busy ? "Reading the sheet’s columns…" : "Say which column is which, below, so FinCom can read this sheet."]
     : manual ? [1, "Type each employee’s salary, then press Use these."]
-    : !rows ? [1, "Upload the month’s salary sheet, or press Enter by hand to type the salaries." + (kept0.length ? "" : " No salaries are kept for this client yet.")]
-    : !chk.ok ? [2, (kept ? "The salaries kept for " + mon : "These salaries") + " do not add up (see below). Upload a corrected sheet, or change them by hand."]
+    : !rows ? [1, "Upload the month’s salary sheet, or press Enter by hand to type the salaries." + (kept0.length || opening ? "" : " No salaries are kept for this client yet.")]
+    : !chk.ok ? [2, (st.how === "kept" ? "The salaries kept for " + mon : "These salaries") + ((chk.bad || []).length || !chk.adds ? " do not add up (see below)." : " cannot be kept as they are (see below).") + " Upload a corrected sheet, or " + (st.how === "kept" ? "change them by hand." : "press Enter by hand to type them.")]
     : !kept ? [3, sure && was.n > 0 ? mon + " already has salaries kept with the books. Press Replace them to keep these instead, or Cancel." : opening ? "Check the totals below." : "Check the totals below. Then press Keep with the books to save " + mon + "’s salaries."]
     : [4, mon + "’s salaries are kept with the books. " + (method ? "The entry for Tally is below." : "Choose how this company books salary, above, to see the entry for Tally.")];
   return <div className="pr" data-payroll="">
