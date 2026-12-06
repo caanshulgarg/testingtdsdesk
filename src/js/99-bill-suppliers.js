@@ -10,6 +10,7 @@
 // credits to the supplier's ledger in Tally for the year, without GST
 async function fetchPartyYtd(party, fy, ledger, opts){
   const co = CO(), cid = S.coId;
+  if (!bridgeLive(co) && ledger && Bridge.leaveOff()) throw {code: "bridge_blocked", message: Bridge.BLOCKED};   // (review of round 1, F4)
   if (!bridgeLive(co) || !ledger) return null;
   const span = fyStartEnd(fy);
   const today = new Date().toISOString().slice(0, 10);

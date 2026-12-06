@@ -15,7 +15,9 @@ import QueueDone from "../parts/QueueDone.jsx";
 import "../../../src/js/99-bill-suppliers.js";
 
 const needsLook = (r) => notReadYet(r.e) || (r.c.missing || []).length || r.c.flags.some((f) => f.lvl === "hi") || r.e.confirmType;
-const NO_TALLY = "Needs Tally open with this client's company and FinCom Bridge running (see the Tally sign at the top)";
+const NO_TALLY0 = "Needs Tally open with this client's company and FinCom Bridge running (see the Tally sign at the top)";
+// review of round 5 (causes low 3): only the browser's leave missing: that one cause (Bridge.say), never "FinCom Bridge running"
+const noTally = () => String(typeof Bridge === "object" && Bridge.say ? Bridge.say(null, NO_TALLY0) : NO_TALLY0).replace(/\.$/, "");
 // "Not covered by TDS" said short in the narrow box ("Not covered by 1" was all it showed); its full words are its title
 const RuleOptions = () => rules().map((r) => <option key={r.id} value={r.id} title={r.label}>{r.id === "none" ? "No TDS" : r.label}</option>);
 
@@ -118,8 +120,8 @@ export function ReviewTable() {
 function Why({ none, tally }) {
   if (!none && !tally) return null;
   return <details className="ab-why" data-why="" data-ab-why="">
-    <summary title={[none, tally && NO_TALLY].filter(Boolean).join(". ")}><i className="ab-i" aria-hidden="true">i</i><span className="ab-why-w">{none ? "Why nothing is ready" : "Why the check waits"}</span></summary>
-    <div className="ab-why-pop" role="note">{none && <div className="none-ready" data-none-ready="">{none}</div>}{tally && <div className="note">{NO_TALLY}.</div>}</div>
+    <summary title={[none, tally && noTally()].filter(Boolean).join(". ")}><i className="ab-i" aria-hidden="true">i</i><span className="ab-why-w">{none ? "Why nothing is ready" : "Why the check waits"}</span></summary>
+    <div className="ab-why-pop" role="note">{none && <div className="none-ready" data-none-ready="">{none}</div>}{tally && <div className="note" data-ab-why-tally="">{noTally()}.</div>}</div>
   </details>;
 }
 
@@ -146,7 +148,7 @@ function ReviewBar() {
         <button className="btn" onClick={() => doAct("revTdsOff")}>Do not book TDS</button>
         {/* the destructive one away from the primary (spec K2) */}
         <button className="btn danger" style={{ marginRight: 18 }} onClick={() => doAct("revDelete")}>Delete {picked.length}</button>
-        <button className="btn" disabled={!live} title={!live ? NO_TALLY : undefined} onClick={() => doAct("revCheckTally")}>Check year in Tally</button>
+        <button className="btn" disabled={!live} title={!live ? noTally() : undefined} onClick={() => doAct("revCheckTally")}>Check year in Tally</button>
         <button className="btn primary" data-approve-n={approvable} onClick={() => doAct("revApprove")}>Approve {approvable}</button>
       </div>
     </div>
@@ -156,7 +158,7 @@ function ReviewBar() {
       {/* upload-pages: the count of bills to review is the state bar's; the Approve button counts the ones ready */}
       <div className="ab-left"><Why none={!ready.length && noneReady(rows)} tally={!live} /></div>
       <div className="ab-right">
-        <button className="btn" disabled={!live} title={!live ? NO_TALLY : undefined} onClick={() => doAct("revCheckTallyAll")}>Check the year in Tally for all</button>
+        <button className="btn" disabled={!live} title={!live ? noTally() : undefined} onClick={() => doAct("revCheckTallyAll")}>Check the year in Tally for all</button>
         <button className="btn primary" disabled={!ready.length} title={!ready.length ? (noneReady(rows) || "No bill is ready to approve yet") : undefined} data-approve-shown={scoped ? ready.length : undefined} onClick={() => { if (!scoped) return doAct("revApproveAll"); S.revSel = new Set(ready.map((r) => r.e.id)); doAct("revApprove"); }}>{!scoped ? "Approve all that are ready (" + ready.length + ")" : ready.length ? "Approve " + ready.length + " shown that " + (ready.length === 1 ? "is" : "are") + " ready" : ready0.length ? "No ready bill shown: clear filters to approve all " + ready0.length : "Approve all that are ready (0)"}</button>
       </div>
     </div>

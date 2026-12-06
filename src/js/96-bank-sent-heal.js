@@ -321,7 +321,7 @@ async function reconDelete(which){
       "<br><br>" + (which === "replace" ? "Each Tally entry is deleted and the statement line is posted again with the statement’s amount." : "Total " + INR.format(total) + ".") + " This cannot be undone from FinCom: take a Tally backup first if you have not.</p>"});
   if (!a || which === "replace" && !(await postClearReady())) return;
   { const again = await linkGuid(CO(b.cid), R.company); if (again.guid !== lg.guid){ toast(again.why || LINK_CHANGED); return; } lg = lg.guid; }   // (asked again right before)
-  let ok = 0, bad = 0;
+  let ok = 0, bad = 0, cut = "";
   const why = [], gone = new Set();
   for (let k = 0; k < list.length; k++){
     const t = list[k];
@@ -330,10 +330,10 @@ async function reconDelete(which){
       const j = await Bridge.call("/unpost", {company: R.company, companyGuid: lg, guid: t.guid, masterId: t.masterId, vchType: t.type, vchDate: t.vdate, vchNumber: t.number}, 60000);
       if (j && j.ok !== false){ ok++; gone.add(t.i); logPosting({what: "bank", id: t.guid, action: "removed", co: b.cid, ref: "reconciliation " + [t.type, t.number].join(" "), party: t.party, amount: Math.abs(t.eff), tally: {guid: t.guid, vchType: t.type, vchDate: t.vdate, company: R.company}, by: (Cloud.st && Cloud.st.email) || ""}); }
       else { bad++; why.push(fmtDate(t.date) + " " + [t.type, t.number].filter(Boolean).join(" ") + ": " + ((j && (j.message || j.error)) || "Tally did not delete it")); }
-    } catch (e){ bad++; why.push(fmtDate(t.date) + " " + [t.type, t.number].filter(Boolean).join(" ") + ": " + (e.message || e)); }
+    } catch (e){ bad++; if (e && e.code === "bridge_blocked") cut = Bridge.say(e); why.push(fmtDate(t.date) + " " + [t.type, t.number].filter(Boolean).join(" ") + ": " + (e.message || e)); }
   }
   b.busy = ""; b.tallyLook = null;
-  toast(ok + (which === "replace" ? " removed from Tally" : " deleted from Tally") + (bad ? "; " + bad + " not deleted \u2014 Tally\u2019s reason is shown in the reconciliation" : "") + ".");
+  toast(ok + (which === "replace" ? " removed from Tally" : " deleted from Tally") + (bad ? "; " + bad + " not deleted \u2014 " + (cut || "Tally\u2019s reason is shown in the reconciliation") : "") + ".");
   if (which === "replace"){
     // the statement lines go in again with their own amount, only where the old entry really went
     const ids = R.differ.filter(d => gone.has(d.ti)).map(d => d.rowId);
@@ -373,7 +373,7 @@ async function removeTallyDuplicates(which){
     body: '<p class="note">' + (which === "wrong" ? "Only the copies under the wrong date are removed. The lines then show as not posted, and Post puts them in with the right date." : "Only the later copy of each double entry is removed; the first stays.") + " This cannot be undone from FinCom, so take a Tally backup first if you have not.</p>"});
   if (!a || which === "wrong" && !(await postClearReady())) return;
   { const again = await linkGuid(CO(cid), d.company); if (again.guid !== lg.guid){ toast(again.why || LINK_CHANGED); return; } lg = lg.guid; }   // (asked again right before)
-  let ok = 0, bad = 0;
+  let ok = 0, bad = 0, cut = "";
   const gone = new Set();
   for (let i = 0; i < list.length; i++){
     const v = list[i];
@@ -384,7 +384,7 @@ async function removeTallyDuplicates(which){
         ok++; if (v.rowId) gone.add(v.rowId);
         logPosting({what: "bank", id: v.guid, action: "removed", co: b.cid, ref: (which === "wrong" ? "wrong date " : "double entry ") + (v.number || ""), party: v.party, amount: d.amountOf(v), tally: {guid: v.guid, vchType: v.type, vchDate: v.date, company: d.company}, by: (Cloud.st && Cloud.st.email) || ""});
       } else bad++;
-    } catch (e){ bad++; }
+    } catch (e){ bad++; if (e && e.code === "bridge_blocked") cut = Bridge.say(e); }
   }
   // a line whose only copy in Tally was under a wrong date is not posted any more: back to ready, so Post sends it
   if (which === "wrong") b.rows.forEach(r => {
@@ -395,7 +395,7 @@ async function removeTallyDuplicates(which){
   });
   saveBank({rows: true, posted: true});
   b.busy = "";
-  toast(ok + " removed from Tally" + (bad ? ", " + bad + " could not be removed — delete those in Tally" : "") + "." + (which === "wrong" && ok ? " Post the lines again to put them in with the right date." : ""));
+  toast(ok + " removed from Tally" + (bad ? ", " + bad + " could not be removed" + (cut ? ". " + cut.replace(/\.$/, "") : " — delete those in Tally") : "") + "." + (which === "wrong" && ok ? " Post the lines again to put them in with the right date." : ""));
   S.dupFind = null;
   lsDel(wideCheckKey());
   render();

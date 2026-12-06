@@ -131,8 +131,8 @@ const NewLed = {
   count(rows){ return rows.filter(r => this.guess(r)).length; },
   // why nothing can be sent now (as posting says it: src/js/26 ensureTallyCompany), after it said no
   whyNot(co){
-    if (!Bridge.on()) return "FinCom Bridge is not connected" + (typeof TCloud === "object" && TCloud.on() ? ", and the Tally company of " + co.name + " is not open on any computer" : "") + ".";
-    if (!Bridge.up() || !Bridge.st.tallyUp) return "Tally is not connected.";
+    if (!Bridge.on() || Bridge.leaveOff()) return Bridge.say(null, "FinCom Bridge is not connected" + (typeof TCloud === "object" && TCloud.on() ? ", and the Tally company of " + co.name + " is not open on any computer" : "") + ".");
+    if (!Bridge.up() || !Bridge.st.tallyUp) return Bridge.say(null, "Tally is not connected.");
     return "The Tally company of " + co.name + " is not open in Tally.";
   },
   // Create: lines [{name, group, rows: [ids], bank}] -> {results: [{name, group, kind, word}], why, rows}

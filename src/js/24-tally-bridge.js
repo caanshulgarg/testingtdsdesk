@@ -26,7 +26,33 @@ const Bridge = {
   nonce(){ const a = new Uint8Array(24); crypto.getRandomValues(a); return Array.from(a, x => x.toString(16).padStart(2, "0")).join(""); },
   async sha256(t){ return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(t)))), x => x.toString(16).padStart(2, "0")).join(""); },
   // 2.5.16: on sign-out this browser's key is forgotten by the bridge and here
-  forget(){ const c = this.cfg(); if (!c.key) return; this.call("/forget", {}, 3000).catch(() => {}).then(() => this.setCfg({key: ""})); },
+  // next-fix-local-allow: which bridge it was is kept for this FinCom user only (a firm key: put aside with the copy for
+  // another sign-in; Settings › bridgeOff clears it); words only, never this login's own bridge (app/src/lib/ownBridge.js keptOwn)
+  forget(){ const c = this.cfg(); if (!c.key) return;
+    if (c.bridgeId) lsSet(LocalOwner.P + "keptbridge", JSON.stringify({id: c.bridgeId, url: c.url, at: new Date(this.okAt || Date.now()).toISOString(), uid: LocalOwner.sessUid() || LocalOwner.cur().uid || ""}));
+    this.call("/forget", {}, 3000).catch(() => {}).then(() => this.setCfg({key: ""})); },
+  // next-fix-local-allow (review of round 0, H3): the browser may not reach 127.0.0.1 (Chrome 142+: "denied", or "prompt"
+  // on a site not itself on this computer): that, never "not running", in plain words; "Show me how" (lib/toastNext.js)
+  BLOCKED: "This browser may not reach FinCom Bridge yet. Allow this site to reach apps on this computer, then try again.",
+  // (fix round 1 of the check run, low: own: a press to this computer's bridge (Bridge.call) gives the leave only where
+  // FCOwn.blocked would, with this browser's own fact of a bridge here; a laptop with none: base's words)
+  async cut(own){
+    try {
+      if (own && typeof FCOwn === "object" && FCOwn.ownKnown && !FCOwn.ownKnown()) return false;
+      const q = n => navigator.permissions.query({name: n}).then(r => r.state, () => ""), v = (await q("loopback-network")) || (await q("local-network-access"));
+      return v === "denied" || (v === "prompt" && (typeof FCOwn === "object" && FCOwn.pub ? FCOwn.pub() : !/^(localhost|127\.)/.test(location.hostname)));
+    } catch (e){ return false; }
+  },
+  // review of round 1 (F4, F5): one test where a press gives up for want of this computer's bridge. Review of round 4: it
+  // is FCOwn.blocked alone (app/src/lib/ownBridge.js: also this browser's own facts, whether or not the cloud lists it)
+  leaveOff(){ try { const F = window.FCOwn; return !!F && !!F.blocked && F.blocked(); } catch (e){ return false; } },
+  leaveSay(){ const v = this.leaveOff(); if (v) toast(this.BLOCKED); return v; },
+  // review of round 2 (1): the ONE wording of a press that could not reach this computer's bridge: the browser's leave when
+  // that is the cause (Bridge.call's bridge_blocked, or leaveOff), else the caller's words (or the error's); no caller words
+  // it itself (tests/run_bridge_sweep.js)
+  // review of round 5 (states 2): a press that found no proven bridge: "did not prove itself" only for a key held here
+  noProof(){ return this.say(null, this.cfg().key ? "FinCom Bridge on this computer did not prove itself, so nothing was sent to it. Connect it again from the Tally page." : "Connect FinCom Bridge first: see the Tally page."); },
+  say(e, words){ return (e && e.code === "bridge_blocked") || this.leaveOff() ? this.BLOCKED : words != null ? words : String((e && e.message) || e || ""); },
   async hmac(secret, msg){
     const enc = new TextEncoder(), k = await crypto.subtle.importKey("raw", enc.encode(String(secret)), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
     return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(msg))), x => x.toString(16).padStart(2, "0")).join("");
@@ -143,6 +169,7 @@ const Bridge = {
     // the owner's condition: no key, no posting, no computer key before the bridge at this address proved itself
     if (!(await this.ensureProven())){
       const other = this.lastProbe && this.lastProbe.yours === false;
+      if (!this.lastProbe && (this.leaveOff() || await this.cut(true))) throw {code: "bridge_blocked", message: this.BLOCKED};
       if (!again && await this.refind()) return this.call(path, body, ms, true);
       if (other) throw {code: "bridge_other_user", message: "The FinCom Bridge at " + this.cfg().url + " is another Windows user's on this computer, and FinCom did not find yours on ports 9100\u20139199. Install FinCom Bridge for your own Windows user (the setup, \u201cJust for me\u201d)."};
       throw {code: this.lastProbe ? "bridge_unproven" : "bridge_down", message: this.lastProbe
@@ -163,6 +190,7 @@ const Bridge = {
       r = await fetch(c.url.replace(/\/+$/, "") + path, {method: body ? "POST" : "GET", headers: Object.assign({"X-Bridge-Key": c.key}, body ? {"Content-Type": "application/json"} : {}), body: body ? JSON.stringify(body) : undefined, signal: ctl.signal, cache: "no-store"});
     } catch (e){
       delete this.proven[c.url.replace(/\/+$/, "")];
+      if (e && e.name !== "AbortError" && (this.leaveOff() || await this.cut(true))) throw {code: "bridge_blocked", message: this.BLOCKED};
       if (!again && e && e.name !== "AbortError" && await this.refind()) return this.call(path, body, ms, true);
       throw {code: "bridge_down", message: e && e.name === "AbortError" ? "FinCom Bridge did not answer in time. Check the FinCom Bridge icon near the clock (right-click \u2192 Test connection)." : "FinCom Bridge is not running on this computer (" + c.url + "). Check the FinCom Bridge icon near the clock (right-click \u2192 Test connection)."};
     } finally { clearTimeout(timer); }
@@ -323,7 +351,7 @@ const Bridge = {
     // hand it over; a request lost on the way is sent again with the same job number, so it can never start twice
     for (let a = 0; !j; a++){
       try { j = await this.call("/jobs", Object.assign({jobId}, payload), 20000); }
-      catch (e){ if (a >= 5 || e.code === "bridge_key" || (e.code === "bridge" && !/in time|not running/.test(e.message))) { this.posting = null; throw e; } tell(null, {message: "Handing the entries to the bridge\u2026 (try " + (a + 2) + ")"}); await sleep(1500 * (a + 1)); }
+      catch (e){ if (a >= 5 || e.code === "bridge_key" || e.code === "bridge_blocked" || (e.code === "bridge" && !/in time|not running/.test(e.message))) { this.posting = null; throw e; } tell(null, {message: "Handing the entries to the bridge\u2026 (try " + (a + 2) + ")"}); await sleep(1500 * (a + 1)); }
     }
     let quietSince = 0, resumed = 0, lost = 0;
     while (!["done", "failed", "cancelled"].includes(j.status)){
@@ -345,7 +373,7 @@ const Bridge = {
         }
         quietSince = quietSince || Date.now();
         const s = Math.round((Date.now() - quietSince) / 1000);
-        tell(j, {message: "The bridge is not answering (" + s + "s); the posting carries on there. Waiting\u2026"});
+        tell(j, {message: this.say(e, "The bridge is not answering (" + s + "s); the posting carries on there. Waiting\u2026")});
         if (Date.now() - quietSince > 15 * 60000){ j = Object.assign({}, j, {status: "failed", message: "The bridge did not answer for 15 minutes. The posting may have finished: press Post again. Entries already in Tally are recognised and not sent twice."}); break; }
       }
     }
@@ -397,6 +425,8 @@ const Bridge = {
     cands = proven ? [proven] : cands.slice(0, 1);
     if (!cands.length){
       const any = (this.lastFound || []).length || hit;
+      // (review of round 1, F3: nothing answered because the browser may not reach this computer: that, never "not running")
+      if (!any && await this.cut()) throw {code: "bridge_blocked", message: this.BLOCKED};
       // a 2.4.7 bridge in its window that does not prove the address's secret: the link ran out (older bridges: as before)
       if (auto && [hit].concat(this.lastFound || []).some(b => b && b.pairV === 2)) throw {code: "pair", closed: true, message: "This link from FinCom Bridge has run out (a newer one was opened, or the bridge started again). Right-click the FinCom icon near the clock \u203a Connect FinCom on this computer\u2026 again."};
       throw {code: any ? "pair" : "bridge_down", message: any
@@ -412,7 +442,7 @@ const Bridge = {
       spake = true;
       const st = await PairSpake.start(digits, b.bridgeId + b.port + "|" + b.pairSalt);
       const r1 = await fetch(base + "/pair2?X=" + st.X, {cache: "no-store"}).catch(() => null);
-      if (!r1){ last = {code: "bridge_down", message: "FinCom Bridge stopped answering while connecting. Try again."}; continue; }
+      if (!r1){ last = await this.cut() ? {code: "bridge_blocked", message: this.BLOCKED} : {code: "bridge_down", message: "FinCom Bridge stopped answering while connecting. Try again."}; continue; }
       const j1 = await r1.json().catch(() => null);
       if (r1.status === 403 && j1 && j1.notYours){ last = {code: "pair", message: "That FinCom Bridge is another Windows user's on this computer. Install FinCom Bridge for your own Windows user (the setup, \u201cJust for me\u201d), then connect again."}; continue; }
       if (!j1 || !j1.ok){ last = {code: "pair", spake: true, closed: !!(j1 && j1.closed), message: (j1 && j1.error) || "The bridge would not check the code."}; continue; }
@@ -423,7 +453,7 @@ const Bridge = {
     }
     if (!q) throw last || {code: "pair", spake: true, message: "That is not the code shown by FinCom Bridge on this computer."};
     const r = await fetch(base + "/pair?" + q, {cache: "no-store"}).catch(() => null);
-    if (!r) throw {code: "bridge_down", message: "FinCom Bridge stopped answering while connecting. Try again."};
+    if (!r) throw await this.cut() ? {code: "bridge_blocked", message: this.BLOCKED} : {code: "bridge_down", message: "FinCom Bridge stopped answering while connecting. Try again."};
     const j = await r.json().catch(() => null);
     if (r.status === 403 && j && j.notYours) throw {code: "pair", message: "That FinCom Bridge is another Windows user's on this computer. Install FinCom Bridge for your own Windows user (the setup, \u201cJust for me\u201d), then connect again."};
     if (!j || !j.ok) throw {code: "pair", spake, closed: !!(j && j.closed), message: (j && j.error) || "The bridge would not hand over its key."};
@@ -1631,9 +1661,9 @@ const BridgeSeed = {
   add(d, n){ return this.ymd(new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8) + n)); },
   company(){ const co = CO(); return (Bridge.openFor(co) || {}).name || co.tallyName || co.name; },
   async post(path, body, type){
-    if (!(await Bridge.ensureProven())) throw new Error("FinCom Bridge on this computer did not prove itself, so nothing was sent to it. Connect it again from the Tally page.");
+    if (!(await Bridge.ensureProven())) throw new Error(Bridge.noProof());
     const c = Bridge.cfg();
-    const r = await fetch(c.url.replace(/\/+$/, "") + path + Bridge.pinQ(), {method: "POST", headers: {"X-Bridge-Key": c.key, "Content-Type": type}, body, cache: "no-store"});
+    const r = await fetch(c.url.replace(/\/+$/, "") + path + Bridge.pinQ(), {method: "POST", headers: {"X-Bridge-Key": c.key, "Content-Type": type}, body, cache: "no-store"}).catch(e => { throw new Error(Bridge.say(null, (e && e.message) || String(e))); });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.error || ("The bridge answered with error " + r.status));
     return j;
@@ -1661,7 +1691,7 @@ const BridgeSeed = {
     return out;
   },
   async send(file, onStep, range, name0){
-    if (!Bridge.on()) return {skipped: "FinCom Bridge is not connected"};
+    if (!Bridge.on()) return {skipped: Bridge.say(null, "FinCom Bridge is not connected")};
     const name = name0 || this.company();
     if (!name) return {skipped: "no Tally company name"};
     const pieces = this.pieces(await Books.text(file), range || {});   // UTF-16 too (file.text() is UTF-8 only)
@@ -1678,7 +1708,7 @@ const BridgeSeed = {
   },
   // opening balances from a trial balance file, for the bridge's copy
   async opening(asOn, led){
-    if (!Bridge.on()) return {skipped: "FinCom Bridge is not connected"};
+    if (!Bridge.on()) return {skipped: Bridge.say(null, "FinCom Bridge is not connected")};
     return this.post("/seedbal?company=" + encodeURIComponent(this.company()), JSON.stringify({openAsOn: asOn, ledgers: Object.entries(led).map(([name, x]) => ({name, parent: x.parent || "", open: String(x.open)}))}), "application/json");
   }
 };

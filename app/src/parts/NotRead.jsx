@@ -9,6 +9,6 @@ export default function NotRead({ end, what, read, show, onShow, bridge = true }
     <span>{what ? <><b>{what}</b>{" not read yet · "}</> : null}{"Books in FinCom end " + fmtDate(tallyDate(end))}</span>
     <button className="linkbtn strong" data-not-read-go="" onClick={() => FC.go("import")}>{"Read " + (read ? read + " " : "") + "from Tally →"}</button>
     {show && onShow && <button className="linkbtn" data-not-read-show="" onClick={onShow}>{"Show " + show}</button>}
-    {!bridge && <span className="note" data-not-read-bridge="">Connect FinCom Bridge to keep this up to date.</span>}
+    {!bridge && <span className="note" data-not-read-bridge="">{typeof Bridge === "object" && Bridge.say ? Bridge.say(null, "Connect FinCom Bridge to keep this up to date.") : "Connect FinCom Bridge to keep this up to date."}</span>}
   </p>;
 }
