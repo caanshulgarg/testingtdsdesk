@@ -288,10 +288,10 @@ const TallyRead = {
     return out;
   },
   async raw(path, ms){
-    if (!(await Bridge.ensureProven())) throw new Error("FinCom Bridge on this computer did not prove itself, so nothing was sent to it. Connect it again from the Tally page.");
+    if (!(await Bridge.ensureProven())) throw new Error(Bridge.noProof());
     const c = Bridge.cfg(), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms || 900000);
     try {
-      const r = await fetch(c.url.replace(/\/+$/, "") + path, {headers: {"X-Bridge-Key": c.key}, signal: ctl.signal, cache: "no-store"});
+      const r = await fetch(c.url.replace(/\/+$/, "") + path, {headers: {"X-Bridge-Key": c.key}, signal: ctl.signal, cache: "no-store"}).catch(e => { throw new Error(Bridge.say(null, (e && e.message) || String(e))); });
       const t = await r.text();
       if (!r.ok){ let e = t; try { e = JSON.parse(t).error; } catch (x){} throw new Error(e || ("The bridge answered with error " + r.status)); }
       return t;
@@ -694,15 +694,15 @@ function revSet(e, on){
 }
 async function reviewCheckTally(list){
   const fy = f => fyOf(f.e.x.invoiceDate);
-  let done = 0, failed = 0;
+  let done = 0, failed = 0, cut = null;
   S.revBusy = true; render();
   for (const r of list){
     const led = partyLedgerName(r.c.party, r.e);
     if (!led) continue;
     if (tallyYtdFor(r.c.party, fy(r), r.e)) continue;
-    try { await fetchPartyYtd(r.c.party, fy(r), led); done++; } catch (e){ failed++; }
+    try { await fetchPartyYtd(r.c.party, fy(r), led); done++; } catch (e){ failed++; if (e && e.code === "bridge_blocked") cut = e; }
   }
   S.revBusy = false;
-  toast(done ? "Checked " + done + " supplier" + (done === 1 ? "" : "s") + " in Tally." + (failed ? " " + failed + " could not be read." : "") : "Nothing to check: the suppliers need a Tally ledger and a saved PAN.");
+  toast(cut && !done ? Bridge.say(cut) : done ? "Checked " + done + " supplier" + (done === 1 ? "" : "s") + " in Tally." + (failed ? " " + failed + " could not be read." : "") : "Nothing to check: the suppliers need a Tally ledger and a saved PAN.");
   render();
 }

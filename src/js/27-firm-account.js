@@ -1686,7 +1686,7 @@ function doAct(act, t){
       });
       break;
     }
-    case "bridgeOff": Bridge.setCfg({key: ""}); clearInterval(bridgeTimer); Bridge.st = {state: "off", sessions: [], open: [], at: Date.now(), error: ""}; render(); break;
+    case "bridgeOff": Bridge.setCfg({key: ""}); lsDel(LocalOwner.P + "keptbridge"); clearInterval(bridgeTimer); Bridge.st = {state: "off", sessions: [], open: [], at: Date.now(), error: ""}; render(); break;
     case "billPost": postBillsToTally(); break;
     case "postAll": postAllToTally(); break;
     case "marketPick": { const i = document.getElementById("marketIn"); if (i){ i.value = ""; i.click(); } break; }
@@ -1701,7 +1701,7 @@ function doAct(act, t){
       break; }
     case "setupModeBridge": case "setupModeFiles":
       Bridge.call("/keepmode" + (Bridge.pinQ() ? "?" + Bridge.pinQ().slice(1) : ""), {company: BridgeSeed.company(), mode: act === "setupModeBridge" ? "bridge" : "files"}, 20000)
-        .then(j => { (S.setupKeep = S.setupKeep || {})[S.coId] = {at: Date.now(), st: j}; toast(act === "setupModeBridge" ? "The bridge will copy the year from Tally in the evening, or when nobody is at the computer." : "The bridge waits for the day book files."); render(); }, e => toast("The bridge could not do it: " + ((e && e.message) || e) + (/Unknown|No such/i.test(String(e && e.message)) ? " (it needs FinCom Bridge 2.1: install it from the Tally page)" : "")));
+        .then(j => { (S.setupKeep = S.setupKeep || {})[S.coId] = {at: Date.now(), st: j}; toast(act === "setupModeBridge" ? "The bridge will copy the year from Tally in the evening, or when nobody is at the computer." : "The bridge waits for the day book files."); render(); }, e => toast(Bridge.say(e, "The bridge could not do it: " + ((e && e.message) || e) + (/Unknown|No such/i.test(String(e && e.message)) ? " (it needs FinCom Bridge 2.1: install it from the Tally page)" : ""))));
       break;
     case "multiPick": { const i = document.getElementById("multiBooksIn"); if (i){ i.value = ""; i.click(); } break; }
     case "multiClose": S.multiUp = null; render(); break;
@@ -1711,7 +1711,7 @@ function doAct(act, t){
       const b = S.books, t = Audit.today(), r = S.tallyRange || {from: Audit.iso(Audit.fyStart(t)), to: Audit.iso(t)};
       const from = Audit.ymd(r.from), to = Audit.ymd(r.to);
       if (!from || !to || from > to){ toast("Choose a period: from a date to a later one."); break; }
-      if (!bridgeLive(CO())){ toast("Open this company in Tally with the bridge running."); break; }
+      if (!bridgeLive(CO())){ toast(Bridge.say(null, "Open this company in Tally with the bridge running.")); break; }
       LK.keepSet({now: true}, "Updating from Tally now. The books here follow in a few minutes.");
       break;
     }
@@ -1803,7 +1803,7 @@ function doAct(act, t){
     }
     case "ledRead": {
       const co = CO(), b = S.books;
-      if (!bridgeLive(co)){ toast("Connect FinCom Bridge and open this company in Tally, or bring in the ledger masters XML under \u201cFrom Tally\u201d."); break; }
+      if (!bridgeLive(co)){ toast(Bridge.leaveOff() ? Bridge.say() + " Or bring in the ledger masters XML under \u201cFrom Tally\u201d." : "Connect FinCom Bridge and open this company in Tally, or bring in the ledger masters XML under \u201cFrom Tally\u201d."); break; }
       b.busy = "Reading the ledgers from Tally\u2026"; render();
       Bridge.call("/ledgers?company=" + encodeURIComponent(Bridge.openFor(co).name) + Bridge.pinQ(), null, 180000).then(async j => {
         const info = {}, groups = {};
@@ -1872,7 +1872,7 @@ function doAct(act, t){
     case "yearExcelAll": TDSYear.toExcel(S.tdsFy || "", "").then(() => toast("Downloaded."), e => toast("Could not build it: " + (e && e.message))); break;
     case "salaryPick": { const i = document.getElementById("salaryIn"); if (i){ i.value = ""; i.click(); } break; }
     case "salaryClear": askConfirm({title: "Remove the salary sheet?", ok: "Remove", danger: true, body: '<p class="note">The salary sheet of ' + ((S.books && S.books.salary) || []).length + ' employee' + (((S.books && S.books.salary) || []).length === 1 ? "" : "s") + ' is removed; this cannot be undone (upload it again to bring it back). The challans and everything else stay.</p>'}).then(ok => {
-      if (!ok) return; S.books.salary = []; saveBooks(); toast("Removed."); render(); }); break;
+      if (!ok) return; const was = S.books.salary; S.books.salary = []; BookSync.dropMonths(S.books, was); saveBooks(); toast("Removed."); render(); }); break;
     case "tdsTxt": { if (!ledgersReady("tds")) break; LedMaster.snap(S.books, (S.tdsForm || "26Q") + " " + (S.tdsQ || "") + " " + (S.tdsFy || "")); saveBooks();
       const q = S.tdsQ || "", fy = S.tdsFy || "";
       if (!q || !fy){ toast("Choose the year and the quarter first."); break; }
@@ -1995,11 +1995,14 @@ function doAct(act, t){
     case "bridgeReadTest": {
       // round 19, guard (a): the trial tools are an owner's only (staff never see them)
       if (typeof postOwner === "function" && !postOwner()){ toast("Only an owner of the firm runs the reading test."); break; }
+      // (review of round 0, H3: the browser not let in to 127.0.0.1 is said as such, before "Open a company")
+      // (review of round 1, L3: not while the bridge answers: Bridge.leaveSay)
+      if (Bridge.leaveSay()){ S.readTest = {error: Bridge.BLOCKED, blocked: true}; render(); break; }
       const co = CO(), o = co && Bridge.openFor(co);
       const name = o ? o.name : (Bridge.st.open[0] && Bridge.st.open[0].name);
       if (!name){ toast("Open a company in Tally first."); break; }
       S.readTest = {busy: true}; render();
-      Bridge.call("/readtest?company=" + encodeURIComponent(name) + Bridge.pinQ(), null, 180000).then(j => { S.readTest = Object.assign({at: Date.now()}, j, {tests: [].concat(j.tests || [])}); render(); }, err => { S.readTest = {error: err.message}; render(); });
+      Bridge.call("/readtest?company=" + encodeURIComponent(name) + Bridge.pinQ(), null, 180000).then(j => { S.readTest = Object.assign({at: Date.now()}, j, {tests: [].concat(j.tests || [])}); render(); }, err => { S.readTest = {error: err.message, blocked: err.code === "bridge_blocked"}; render(); });
       break;
     }
     case "bridgeDiag": Bridge.diagnose().then(() => Bridge.refresh()).then(() => render()); break;
@@ -2251,7 +2254,7 @@ document.addEventListener("change", ev => {
       b.busy = "";
       if (r.error){ toast(r.error); render(); return; }
       // (cols: the columns FinCom's AI read for this layout, said and changed on the 24Q page: screens/tds/SalaryCols.jsx)
-      b.salary = r.rows; b.salaryCols = r.cols || null; S.files["salary:" + b.cid] = f; await saveBooks();
+      const was = b.salary; b.salary = r.rows; b.salaryCols = r.cols || null; S.files["salary:" + b.cid] = f; BookSync.dropMonths(b, was); await saveBooks();
       const noPan = r.rows.filter(x => !/^[A-Z]{5}\d{4}[A-Z]$/.test(x.pan)).length;
       toast(r.rows.length + " salary rows read" + (noPan ? ", " + noPan + " without a valid PAN" : "") + (r.undated ? ", " + r.undated + " without a date (in no quarter): give a Month or Date column" : "") + ".");
       render();

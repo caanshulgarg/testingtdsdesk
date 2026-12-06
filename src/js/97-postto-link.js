@@ -18,15 +18,18 @@ function postLineFor(co){
   let heard = []; try { heard = cloud ? TCloud.bridgesHeard() : []; } catch (e){}
   const main = heard.find(r => r.main && r.go) || heard.find(r => r.main) || null;
   const local = Bridge.on() && Bridge.up();
+  // (next-fix-local-allow, review of round 4, 2 and 4: the browser may not reach this computer's bridge (Bridge.leaveOff, the
+  // one decision): that is the line's cause, never "not running", "Install" or a computer's name)
+  const leave = !local && Bridge.leaveOff();
   if (main){
     bridge = "FinCom Bridge " + (main.version || ""); computer = main.computer || ""; tally = main.online ? main.tally : "";
-    if (!main.online){ state = ""; action = "FinCom Bridge on " + main.computer + " is not running"; go = "tally"; }
+    if (!main.online){ state = ""; action = leave ? Bridge.say(null, "") : "FinCom Bridge on " + main.computer + " is not running"; go = "tally"; }
     else if (main.tally !== "open" && main.tally !== "busy" && !(local && bridgeLive(co))){ state = ""; action = "Tally not open on " + main.computer; }
   } else if (local){
     bridge = "FinCom Bridge " + (Bridge.st.version || ""); computer = Bridge.st.computer || "this computer"; tally = bridgeLive(co) ? "open" : "";
     if (!bridgeLive(co)){ state = ""; action = Bridge.st.tallyUp ? "Open " + company + " in Tally" : "Tally not open on " + (Bridge.st.computer || "this computer"); }
-  } else if (Bridge.on()){ bridge = "FinCom Bridge"; state = ""; action = "FinCom Bridge is not answering on this computer"; go = "tally"; }
-  else { state = ""; action = "Install FinCom Bridge"; go = "tally"; }
+  } else if (Bridge.on()){ bridge = "FinCom Bridge"; state = ""; action = Bridge.say(null, "FinCom Bridge is not answering on this computer"); go = "tally"; }
+  else { state = ""; action = leave ? Bridge.say(null, "") : "Install FinCom Bridge"; go = "tally"; }
   if (lp){ if (!lp.linked.length){ state = ""; action = "Link to Tally"; go = "tally"; } else if (!lp.allowed.length){ state = ""; action = "Allow posting"; go = "cotally"; } }
   else if (!co.postTo){ state = ""; action = "Choose the Tally company"; go = "cotally"; }
   else if (typeof choiceState === "function" && choiceState(co, "postTo") !== "confirmed"){ state = ""; action = "Confirm the Tally company"; go = "cotally"; }

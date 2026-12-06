@@ -87,7 +87,7 @@ def item1(br):
         for root, _, fs in os.walk(os.path.join(HERE, "..", d)):
             for f in fs:
                 if f.endswith((".js", ".jsx")): src += open(os.path.join(root, f), encoding="utf8").read() + "\n"
-    msgs = sorted(set(m for m in re.findall(r'toast\("([^"\\]*\bfirst\b[^"\\]*)"\)', src) if not re.search(r"sign(ed)? in", m, re.I)))
+    msgs = sorted(set(m for m in re.findall(r'toast\((?:Bridge\.say\(null, )?"([^"\\]*\bfirst\b[^"\\]*)"\)', src) if not re.search(r"sign(ed)? in", m, re.I)))
     ok(len(msgs) >= 20, "%d plain refusals ending in 'first' found in the source (sign-in ones left out)" % len(msgs))
     # on a client's page (its Overview): the ones that lead to another page each have its button
     E("() => goClient('dash')"); settle(pg)

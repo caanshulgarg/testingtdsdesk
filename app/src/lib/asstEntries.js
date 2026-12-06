@@ -131,6 +131,8 @@ export function postGate(co) {
   // next-tally-read-any: Post by the posting's rule (the poster's own bridge), not the reading sign's any login
   const sg = typeof tallyPostSign === "function" ? tallyPostSign(co) : typeof tallySign === "function" ? tallySign(co) : null;
   const can = typeof canPostTally === "function" ? canPostTally(co) : false;
+  // (next-fix-local-allow, review of round 2: the browser's leave is the cause: said as Bridge.say says it)
+  if (!(sg && sg.on) && typeof Bridge === "object" && Bridge.leaveOff()) return { ok: false, why: Bridge.say() + " Or download XML and import it in Tally instead." };
   if (!sg || !sg.on || !can) return { ok: false, why: "Tally is not connected for " + co.name + (sg && sg.reason ? ": " + sg.reason + (sg.fix ? " " + sg.fix : "") : " (no FinCom Bridge online with " + postCompany(co) + ").") + " Download XML and import it in Tally instead." };
   return { ok: true, why: "", company: postCompany(co) };
 }

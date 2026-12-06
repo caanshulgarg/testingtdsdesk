@@ -27,7 +27,7 @@ import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
 import { beingApproved } from "../daily/data.js";
 import "./payroll.css";
-/* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, goSettings, goClient, Drafts, LocalOwner, booksPlaceholder, booksAsOf */
+/* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, goSettings, goClient, Drafts, LocalOwner, booksPlaceholder, booksAsOf, BookSync */
 
 const rs = PS.inr;
 const say = (m) => { try { toast(m); } catch (e) { /* no toast here */ } };
@@ -523,7 +523,7 @@ export default function PayrollPage() {
       return false;
     }
     const b = books(), st0 = st, sv = { ym: month, st: st0 }; mem0.saving = sv; mem0.open = null; kick((x) => x + 1);
-    const before = b.salary, merged = PS.mergeSalary(b.salary, rows); b.salary = merged;
+    const before = b.salary, merged = PS.mergeSalary(b.salary, rows); b.salary = merged; BookSync.dropMonths(b, before);
     // (review 7 #2) a save that throws (the store refused the write) is not saved: the rows stay, the reason said
     let r = null; try { r = await saveBooks(null, b); } catch (e) { r = { ok: false, err: "Could not save " + PS.monLabel(month) + "’s salaries: " + String((e && e.message) || e || "").replace(/[.\s]+$/, "") + "." }; }
     if (mem0.saving === sv) mem0.saving = null;
