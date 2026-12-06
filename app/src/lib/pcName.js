@@ -26,8 +26,12 @@
 //       later go to another login; it is shown nowhere any more by then.
 //   (2) a login's short code may MOVE (never be handed to another person): a paired login on a newer key gives up its 3
 //       characters when a bridge of an older key, or of an older key of the same computer, brings a clashing login; and a
-//       new Windows user's bridge on an older key moves the code of a login paired on a newer key.
-//   (3) two logins that no key holds may very rarely read alike.
+//       new Windows user's bridge on an older key moves the code of a login paired on a newer key. A new login paired on a
+//       computer that already had a key (FinCom's own key step on a shared server included) moves the code of any clashing
+//       login whose key is newer than that computer's first key (that computer's first key is taken as the earliest it
+//       may have been there, so that the cloud's 60-day prune of an old entry never hands a code over).
+//   (3) two logins that no key holds may very rarely read alike; and a login no key holds (shown only in the two-places
+//       box) gives its 3 characters to the login of a key paired later whose code clashes, and takes a longer one.
 //   (4) a raw error tail in a held reason that holds a company or ledger named exactly like a firm HOST\login is said in the
 //       generic words.
 //   (5) a data folder's name that holds a computer's name of letters only beside other ordinary words ("data_qxsrv_2026")
@@ -61,8 +65,9 @@ function codes(seeds) {
 // login was there when its key was made (hi, the key's place by when it was made), a login a bridge or a hello brought
 // may have joined its key at any time after the key was made (lo); one is first only when it was there (hi) no later than
 // any other could have joined (lo). The rest, and all of them when none is proven first, take longer codes together, by
-// no order: so a code once shown is never given to another login (it may name nobody), and a member's move to a key of
-// their own (FinCom's own key step on a shared server) moves no code
+// no order: so a code once shown is never given to another login (it may name nobody). A key's paired login counts as
+// there from its computer's first key (get(): a prune proves nothing), so a new login paired on a computer that already
+// had a key, FinCom's own key step included, may move a clashing login's code (limit 2)
 function lcodesOf(seeds, lo, hi) {
   const out = new Map(), by3 = new Map(), lose = [], n = new Map();
   seeds.forEach((s) => { const c = codeAt(s, 3); if (!by3.has(c)) by3.set(c, []); by3.get(c).push(s); });
@@ -217,12 +222,16 @@ const PcName = {
     let mine = "";
     try { const o = O ? O.bridge() : null, lk = !!o && o.how === "linked"; own = (P ? P.ownDev() : o && o.dev && o.dev.id) || ""; me = (!lk && o && o.user) || B.user || ""; mine = (!lk && o && o.dev && o.dev.id) || ""; } catch (e) { me = B.user || ""; }
     const loc = new Set([].concat(L || []).map((x) => x && String(x.bridgeId || "")).filter(Boolean)), firm = this.firm();
+    // (a beat merged into the same list, TLight.beatIn, gives a key a new info: looked at again; fix round 1 after check
+    // round 2 of this run, high 6 / medium 4)
+    const infs = []; k.slice(0, 3).forEach((l) => (l || []).forEach((d) => infs.push(d && d.info)));
+    const sameInf = !!m.infs && m.infs.length === infs.length && infs.every((x, i) => x === m.infs[i]);
     const sig = here + "|" + own + "|" + mine + "|" + me + "|" + [...loc].join(",") + "|" + firm + "|" + (B.computer || "");
     m.at = t;
-    if (q && m.sig === sig && k.every((x, i) => x === q[i])) return m;
+    if (q && m.sig === sig && sameInf && k.every((x, i) => x === q[i])) return m;
     const all = this.all().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)));
-    const said = sig + "\u0001" + all.map((d) => [d.id, d.name, d.created_at, d.revoked ? 1 : 0, this.now(d), this.bids(d).join(","), this.users(d).join(",")].join("\u0002")).join("\u0001");
-    if (m.said === said && m.pc) { m.k = k; m.sig = sig; return m; }
+    const said = sig + "\u0001" + all.map((d) => [d.id, d.name, d.created_at, d.revoked ? 1 : 0, this.now(d), this.bids(d).join(","), this.users(d).join(","), Object.values((d.info || {}).bridges || {}).map((b) => (b && norm(b.computer)) || "").join(",")].join("\u0002")).join("\u0001");
+    if (m.said === said && m.pc) { m.k = k; m.sig = sig; m.infs = infs; return m; }
     const byId = new Map(all.map((d) => [d.id, d]));
     // "this computer": proof only (the key this browser is paired with, a key whose bridge answers here, a key sharing a
     // bridge id with one of them); never by a name
@@ -231,6 +240,8 @@ const PcName = {
     all.forEach((d) => { if (!H.has(d.id) && this.bids(d).some((b) => hb.has(b))) H.add(d.id); });
     // every computer of the firm's names (a login's domain that is one of them is a local account: no domain kept)
     const hosts = new Set(); all.forEach((d) => [this.paired(d), this.now(d)].forEach((h) => h && hosts.add(h)));
+    // ... and its keys' bridges' computers too (allHosts), made again with everything else, never kept from a first call
+    const ah = new Set(hosts); all.forEach((d) => Object.values((d.info || {}).bridges || {}).forEach((b) => b && norm(b.computer) && ah.add(norm(b.computer))));
     // each key its code (by when it was made: an older key keeps its 3 characters)
     const kc = codes(all.map((d) => "pc|" + d.id)), code = new Map(all.map((d) => [d.id, kc.get("pc|" + d.id)]));
     // each login its code (by the firm and the login; lcodesOf: where two would read alike, only the one proven there first
@@ -261,7 +272,7 @@ const PcName = {
     const fs = new Set(); all.forEach((d) => { const h = this.host(d); this.users(d).forEach((u) => { if (/[\\@]/.test(u)) fs.add(lc(u)); if (h && short(u)) fs.add(h + "\\" + short(u)); }); });
     if (/[\\@]/.test(me)) fs.add(lc(me));
     const full = [...fs].sort((a, b) => b.length - a.length), rxFull = full.length ? fullRx(full) : null;
-    return Object.assign(m, { k, sig, said, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, lcodes, lused, byShort, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
+    return Object.assign(m, { k, sig, infs, said, ah, word, pc, H, meS, meDom, me, ownKeys, hosts, hereHosts, firm, lcodes, lused, byShort, unit, rep, rxFull, byId, cache: new Map(), oh: new Map(), lab: new Map() });
   },
   // a login as FinCom tells it apart: its short form, with its domain when that is not a computer of the firm
   ident(d, user, hosts) {
@@ -374,13 +385,14 @@ const PcName = {
     return x;
   },
   // every computer's name of the firm, its keys' bridges' computers too
-  allHosts() { const m = this.get(); if (!m.ah) { m.ah = new Set(m.hosts); m.byId.forEach((d) => Object.values((d.info || {}).bridges || {}).forEach((b) => b && norm(b.computer) && m.ah.add(norm(b.computer)))); } return m.ah; },
-  // a folder's name (lower case) that holds a computer's name: a name with a digit or a hyphen anywhere; a name of letters
-  // only as a whole word, when what is left is nothing or only words of the logins ls
+  allHosts() { return this.get().ah; },
+  // a folder's name (lower case) that holds a computer's name: a name with a digit or a hyphen where no letter or digit
+  // comes before it and no digit after it ("QX-PC1data"; never "Data1" on A1, "PC100" on PC10: corruption r2 low 2); a name
+  // of letters only as a whole word, when what is left is nothing or only words of the logins ls
   hostIn(lw, ls) {
     const lt = new Set(); ls.forEach((u) => u.split(/[^\p{L}\p{N}]+/u).forEach((w) => w && lt.add(w)));
     return [...this.allHosts()].some((h) => { if (h.length < 2) return false;
-      if (/[\d_-]/.test(h)) return lw.includes(h);
+      if (/[\d_-]/.test(h)) return new RegExp("(?<![\\p{L}\\p{N}])" + esc(h) + "(?!\\p{N})", "u").test(lw);
       const rx = new RegExp("(?<![\\p{L}\\p{N}])" + esc(h) + "(?![\\p{L}\\p{N}])", "gu"); if (!rx.test(lw)) return false;
       return lw.replace(rx, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean).every((w) => lt.has(w)); });
   },

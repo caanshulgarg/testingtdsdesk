@@ -134,7 +134,8 @@ T0 = 0;
     ps.forEach((p) => { const s = PcName.folder(p, ps), last = p.data_folder.split("\\").pop(); if (!s.endsWith(", folder " + last)) lost.push(last + " -> " + s); }); });
   ok(lost.length === 0, "ordinary folder names kept on computers TALLY, ACCOUNTS, PC, OFFICE: lost " + J(lost));
   // ... while a computer's name with a login, a computer with a digit inside a word, a bridge-only computer, or one word of
-  // a login with a space, is never named (leaks r1 low 5)
+  // a login with a space, is never named (leaks r1 low 5). (A letters-only computer's name with another word: hidden only
+  // when that word is a login of the firm, "QXROGUE-ravi" here because ravi is the rogue bridge's login; limit 5)
   const k5 = key("w5", "QXSRV", "qxowner", ["Rohit Sharma"]), k6 = key("w6", "QX-PC1", "qxpriya"); k6.info.bridges["g-rogue"] = { computer: "QXROGUE", user: "QXROGUE\\ravi" };
   set(ks.concat([k5, k6]));
   const bad = ["D:\\TallyData\\QXSRV-rohit", "D:\\QX-PC1data", "D:\\TallyData\\QXROGUE-ravi", "D:\\Rohit", "D:\\TallyData\\Tally qxowner"].map((d) => PcName.folder({ data_folder: d, computer: "QXSRV", windows_user: "QXSRV\\qxowner" }, []));
