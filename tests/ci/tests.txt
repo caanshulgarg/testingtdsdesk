@@ -766,6 +766,8 @@ run_local_allow_r4.py                 600  TDSDESK_SITE=../app/dist-test
 run_local_allow_r4_legacy.py          600  TDSDESK_SITE=../app/dist-test
 # fix round 1 of the check run (05-Dec-2026): "denied" is the leave only with this browser's own fact of a bridge; the pop's Allow never silent
 run_local_allow_r5.py                 420  TDSDESK_SITE=../app/dist-test
+# next-fix-pop-match (06-Dec-2026): "denied" with no bridge of its own: the top Tally sign's pop-up says the Tally page's step 1, never "No Tally on this computer"
+run_pop_match.py                      420  TDSDESK_SITE=../app/dist-test
 # review of round 2: every Bridge.call site reviewed, and a missing bridge worded only through Bridge.say (one place)
 run_bridge_sweep.js                   60
 # next-fix-block2s (04-Dec-2026, FINCOM-APP-STAGING-K): a 2 s synchronous wait by a made-up browser extension after a
