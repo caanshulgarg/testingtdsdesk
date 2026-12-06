@@ -189,7 +189,7 @@ for (const [acc, led, raw] of [[A, "1122334455", "0011XXXX4455"], [A, "112233445
 }
 // (4) the mismatch words quote a full number as printed when its last 4 are the ledger's; (5) a new account's label only with 4 last digits
 ok(X.bankNoSay("0911 2233 4455", "4455") === "0911 2233 4455" && X.bankNoSay("556677889900", "4455") === "··9900", "(4) a number said as printed when its last 4 are the ledger's (" + X.bankNoSay("0911 2233 4455", "4455") + ")");
-{ const lz = [L("Zeta Bank", "1122334455")]; ctx.Ledgers.list = () => lz; const r = dec([B], "Zeta Bank", lz, "0911 2233 4455"); ctx.Ledgers.list = () => []; ok(r.k === "ask:ledger" && /this statement’s \(0911 2233 4455\)/.test(r.words), "(4) the ledger's number is not the statement's: the line quotes it as printed (" + r.k + ", " + r.words + ")"); }
+{ const lz = [L("Zeta Bank", "1122334455")]; ctx.Ledgers.list = () => lz; const r = dec([B], "Zeta Bank", lz, "0911 2233 4455"); ctx.Ledgers.list = () => []; ok(r.k === "ask:ledger" && /statement’s account number \(0911 2233 4455\) is not the number of Zeta Bank/.test(r.words) && !/this account’s/.test(r.words), "(4; fix r3: the ledger's number ends with the account's 4455, so only the statement is named) the ledger's number is not the statement's: the line quotes it as printed (" + r.k + ", " + r.words + ")"); }
 const nl = X.bankNoLabel || (() => "missing");
 ok(nl("XX55") === "" && nl("XXXXXXXX4455") === "··4455" && nl("001122334455") === "··4455", "(5) a new account's label shows digits only when its last 4 are printed");
 
@@ -415,6 +415,90 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
   ok(r.kind !== "auto" && r.kind !== "ready" && r.suggest !== "Omega Bank Cur", "(fix r2, medium 3/7) printed 22334455: never 'Omega Bank Cur' suggested for a Zeta account (" + r.kind + ", suggest " + r.suggest + ")");
   const r2 = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Omega Bank Cur", "22334455"), L("Zeta Bank 4455", "")], {acct: "22334455", bank: "Zeta Bank", acctId: "a1"});
   ok(r2.suggest !== "Omega Bank Cur", "(fix r2, medium 3/7) the only ledger with the number named for another bank: not suggested (" + r2.kind + ", suggest " + r2.suggest + ")"); }
+// (basics-2 fix round 3, check round 1) THE WORDS of a ledger whose number does not fit say the true cause: "not this
+// bank account's number" only when the ledger's number differs from what FinCom keeps of the account (its full number,
+// else its last 4); "not this statement's number" only when the printed number contradicts the ledger's (stNot)
+{ const why = (acc, lno, raw, okd, lname) => { const c = co([acc]); lname = lname || "Zeta Bank Main"; c.choices["bank:a1"] = {value: lname, state: "confirmed"};
+    const leds = [L(lname, lno)], st = Object.assign({acct: raw, bank: "Zeta Bank", acctId: "a1"}, okd ? {acctOk: X.bankDigits(raw) || "none"} : {});
+    const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds}; let w, d, q; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); d = X.bankLedgerDecide(c, c.bankAccounts[0], null, leds, st); q = d.mismatch && typeof X.bankLedWhy === "function" ? X.bankLedWhy(c.bankAccounts[0], raw, d, true) : ""; } finally { X.Ledgers = was; }
+    return {w, d, q}; };
+  const F = {acct: "001122334455", last4: "4455", bank: "Zeta Bank"}, B4 = {acct: "", last4: "4455", bank: "Zeta Bank"};
+  // (decision high 1, regression medium 9) the ledger's number fits all that is kept of the account: only the statement is not it
+  for (const [t, acc, lno, raw, okd] of [["case 13: account by its last 4 (4455), ledger 001122334455, statement 556677889900 after 'This account'", B4, "001122334455", "556677889900", true],
+      ["case 14: the same, statement 001122354455, no 'This account'", B4, "001122334455", "001122354455", false], ["C7: account by its last 4, statement 9911XXXX4455", B4, "001122334455", "9911XXXX4455", false],
+      ["C4: account 001122334455, ledger XXXXXXXX4455, statement 556677889900 after 'This account'", F, "XXXXXXXX4455", "556677889900", true]]){
+    const r = why(acc, lno, raw, okd);
+    ok(r.d.mismatch && r.d.stNot === true && r.d.acctNot === false && !/this account’s|this bank account’s number/.test(r.w) && /statement’s (account )?number \(.*\) is not the number of Zeta Bank Main/.test(r.w) && /choose the ledger\. Nothing was posted\./.test(r.w),
+      "(fix r3, high 1/9) " + t + ": a line's Post says only that the statement's number is not the ledger's (" + r.w + ")");
+    ok(/^This statement’s account number \(.*\) is not the number of Zeta Bank Main, this bank account’s Tally ledger\.$/.test(r.q), "(fix r3, high 1/9) ... and the question says the same (" + r.q + ")"); }
+  // (decision high 2, outcomes-lock high 5, regression high 7) the statement fits the ledger's number: the cause is the account's number
+  for (const [t, acc, lno, raw, okd, want] of [["N1/C1: account 001122334455, ledger 009988776655, statement 009988776655 after 'This account'", F, "009988776655", "009988776655", true, "(··6655) is not this bank account’s number (··4455)"],
+      ["N3: account by its last 4, the same ledger and statement", B4, "009988776655", "009988776655", true, "(··6655) is not this bank account’s number (··4455)"],
+      ["N2: account 001122334455, ledger 009988774455, statement XXXXXXXX4455", F, "009988774455", "XXXXXXXX4455", false, "(009988774455) is not this bank account’s number (001122334455)"],
+      ["case 15: ledger 001122354455 (one digit off the account), statement XXXXXXXX4455", F, "001122354455", "XXXXXXXX4455", false, "(001122354455) is not this bank account’s number (001122334455)"],
+      ["C2: ledger 991122334455, statement XXXXXXXX4455", F, "991122334455", "XXXXXXXX4455", false, "(991122334455) is not this bank account’s number (001122334455)"],
+      ["a ledger kept by its last 4 (9911), account ··4455, statement XXXX9911", B4, "9911", "XXXX9911", true, "(··9911) is not this bank account’s number (··4455)"]]){
+    const r = why(acc, lno, raw, okd), say = "The number of Zeta Bank Main in Tally " + want + ".";
+    ok(r.d.mismatch === "Zeta Bank Main" && r.d.kind !== "ready" && r.d.kind !== "auto" && r.d.stNot === false && r.d.acctNot === true, "(fix r3, high 2/5/7) " + t + ": still asked, and the decision says the statement fits the ledger (" + r.d.kind + ", stNot " + r.d.stNot + ", acctNot " + r.d.acctNot + ")");
+    ok(r.w === say + " Press Post to Tally to choose the ledger. Nothing was posted." && !/statement/.test(r.w), "(fix r3, high 2/5/7) " + t + ": a line's Post says the true cause, never the statement (" + r.w + ")");
+    ok(r.q === say, "(fix r3, high 2/5/7) ... and the question too (" + r.q + ")"); }
+  // both: the ledger's number is neither the account's nor the statement's
+  { const r = why(F, "007788990011", "556677889900", true);
+    ok(r.d.stNot === true && r.d.acctNot === true && /is not this account’s or this statement’s \(··9900\)/.test(r.w) && /^This statement’s account number \(··9900\) is not the number of Zeta Bank Main/.test(r.q), "(fix r3) control, neither: both said by a line's Post, the question names the statement (" + r.w + " | " + r.q + ")"); }
+  // a sweep: the words blame the account only when the ledger's number is not what is kept of it, the statement only when
+  // the printed number contradicts the ledger's number
+  let bad = 0, n = 0, mm = 0;
+  for (const acc of [F, B4, {acct: "", last4: "", bank: "Zeta Bank"}, {acct: "XXXXXXXX4455", last4: "4455", bank: "Zeta Bank"}]) for (const lno of ["001122334455", "1122334455", "009988776655", "009988774455", "001122354455", "4455", "9911", "XXXXXXXX4455", "XXXXXXXX9911"])
+    for (const raw of ["001122334455", "009988776655", "556677889900", "XXXXXXXX4455", "XXXXXXXX9911", "9911XXXX4455", "4455", "6655", "001122354455"]) for (const okd of [true, false]){
+      const r = why(acc, lno, raw, okd); n++; if (!r.d.mismatch) continue; mm++;
+      const lf = X.bankStNo(lno).full, af = X.bankStNo(acc.acct).full, a4 = X.bankDigits(acc.last4 || acc.acct).slice(-4), l4 = X.bankDigits(lno).slice(-4);
+      const accDiff = lf && af ? X.bankNo0(lf) !== X.bankNo0(af) : a4.length === 4 && l4.length === 4 && l4 !== a4, stDiff = X.bankNoNot(X.bankNoCmp({acct: lno}, X.bankStNo(raw))) && !(lf && af && X.bankNo0(lf) === X.bankNo0(af) && !X.bankNoNot(X.bankNoCmp({acct: af}, X.bankStNo(raw))));
+      const sayAcc = /this account’s|this bank account’s number/, sayAccW = sayAcc.test(r.w), sayAccQ = sayAcc.test(r.q), saySt = /statement/.test(r.w), sayStQ = /statement/.test(r.q);
+      if (sayAccW !== accDiff || saySt !== stDiff || sayStQ !== stDiff || (sayAccQ && !accDiff) || !r.q || (!accDiff && !stDiff)){ if (bad++ < 4) console.log("    case " + JSON.stringify({acc, lno, raw, okd, accDiff, stDiff, w: r.w, q: r.q})); } }
+  ok(bad === 0 && mm > 50, "(fix r3) sweep of the words: " + n + " cases, " + mm + " with a ledger number that does not fit, " + bad + " blame the account or the statement falsely"); }
+// (fix round 3: decision medium 4, outcomes-lock medium 6, regression medium 8) FinCom never suggests a ledger whose number
+// in Tally, full, short or masked, the statement's printed number contradicts; (regression medium 10) the decision lists
+// those ledgers (not) so the question can say so beside each and the person's pick is their say for this statement
+{ const dec1 = (accs, conf, leds, raw, okd) => { const c = co(accs); if (conf) c.choices["bank:a1"] = {value: conf, state: "confirmed"}; return X.bankLedgerDecide(c, c.bankAccounts[0], null, leds, Object.assign({acct: raw, bank: "Zeta Bank", acctId: "a1"}, okd ? {acctOk: X.bankDigits(raw) || "none"} : {})); };
+  const r16 = dec1([{acct: "", last4: "4455"}], "Zeta Bank", [L("Zeta Bank", "5697714455"), L("Zeta Bank 4455", "4455")], "556677889900", true);
+  ok(r16.mismatch === "Zeta Bank" && !r16.suggest, "(fix r3, medium 4) case 16: 'Zeta Bank 4455' (Tally number 4455) is not suggested for a ··9900 statement (" + r16.kind + ", suggest " + r16.suggest + ")");
+  const r17 = dec1([{acct: "", last4: ""}], "", [L("Zeta Bank", "4455")], "XXXXXXXX9900", false);
+  ok(r17.kind === "ask" && !r17.suggest && (r17.not || []).includes("Zeta Bank"), "(fix r3, medium 4) case 17: the one ledger numbered 4455 is not suggested for XXXXXXXX9900, and is listed as not this statement's (" + r17.kind + ", suggest " + r17.suggest + ", not " + r17.not + ")");
+  const m1 = dec1([{acct: "", last4: ""}], "Zeta Bank Cur", [L("Zeta Bank Cur", "009988776655"), L("Zeta Bank Two", "9911")], "XXXXXXXX4455", true);
+  ok(m1.mismatch === "Zeta Bank Cur" && !m1.suggest, "(fix r3, medium 6) M1: 'Zeta Bank Two' (9911) is not suggested for XXXXXXXX4455 (" + m1.kind + ", suggest " + m1.suggest + ")");
+  const m2 = dec1([{acct: "", last4: ""}], "", [L("Zeta Bank Cur", "009988776655"), L("Zeta Bank Two", "XXXXXXXX9911")], "XXXXXXXX4455", true);
+  ok(!m2.suggest, "(fix r3, medium 6) M2: no ledger confirmed, 'Zeta Bank Two' (XXXXXXXX9911) is not suggested (" + m2.kind + ", suggest " + m2.suggest + ")");
+  const c8 = dec1([{acct: "", last4: ""}], "Zeta Bank OD", [L("Zeta Bank OD", "1585"), L("Zeta Bank Cur", "1585")], "891601785", false);
+  ok(c8.mismatch === "Zeta Bank OD" && !c8.suggest && ["Zeta Bank OD", "Zeta Bank Cur"].every(x => (c8.not || []).includes(x)), "(fix r3, medium 8) C8: neither 1585 ledger is suggested for 891601785 (" + c8.kind + ", suggest " + c8.suggest + ", not " + c8.not + ")");
+  const c10 = dec1([{acct: "0007867655088", last4: "5088"}], "", [L("Zeta Bank Cur", "0007867655088"), L("Zeta Bank 5088", "XXXX5088")], "556677889900", true);
+  ok(!c10.suggest, "(fix r3, medium 8) C10: 'Zeta Bank 5088' (XXXX5088) is not suggested for 556677889900 (" + c10.kind + ", suggest " + c10.suggest + ")");
+  const c3 = dec1([{acct: "001122334455", last4: "4455"}], "", [L("Zeta Bank", "001122334455"), L("Zeta Other", "")], "556677889900", true);
+  ok(c3.kind !== "auto" && c3.kind !== "ready" && c3.suggest !== "Zeta Bank" && JSON.stringify(c3.not) === JSON.stringify(["Zeta Bank"]), "(fix r3, medium 10) C3: the account's own ledger is listed as not carrying this statement's number, the ledger with no number is not (" + c3.kind + ", not " + JSON.stringify(c3.not) + ")");
+  let bad = 0, n = 0; const nos = ["009988776655", "001122334455", "556677889900", "XXXXXXXX4455", "XXXXXXXX9911", "4455", "9911", "1585", ""], raws = ["XXXXXXXX4455", "001122334455", "556677889900", "XXXXXXXX9900", "22334455", "891601785", "9911"];
+  for (const n1 of nos) for (const n2 of nos) for (const raw of raws) for (const conf of [true, false]) for (const okd of [true, false]) for (const own of [{acct: "", last4: ""}, {acct: "", last4: "4455"}, {acct: "001122334455", last4: "4455"}]){
+    const ls = [L("Zeta Bank Cur", n1), L("Zeta Bank Two", n2)], d = dec1([own, {acct: "009988776611", last4: "6611"}], conf ? "Zeta Bank Cur" : "", ls, raw, okd);
+    n++; const s = d.suggest && ls.find(l => l.name === d.suggest), aF = X.bankStNo(own.acct).full, sF = s && X.bankStNo(s.acNo).full;
+    if (s && /\d/.test(s.acNo) && X.bankNoNot(X.bankNoCmp({acct: s.acNo}, X.bankStNo(raw))) && !(aF && sF && X.bankNo0(aF) === X.bankNo0(sF) && !X.bankNoNot(X.bankNoCmp({acct: aF}, X.bankStNo(raw))))){ if (bad++ < 3) console.log("    case " + JSON.stringify({n1, n2, raw, conf, okd, own, kind: d.kind, suggest: d.suggest})); } }
+  ok(bad === 0, "(fix r3, medium 4/6/8) sweep: " + n + " cases, " + bad + " suggest a ledger whose Tally number the printed number contradicts"); }
+// (fix round 3, decision high 3) a mask with as many places as the number kept is laid on it place by place: a first
+// digit it shows that is not the number's at that place is asked; the number with only SOME of its leading zeros dropped
+// is never a form of it (all of them dropped still is: review 11)
+{ const Z = {acct: "0011223344", last4: "3344", bank: "Zeta Bank"};
+  ok(X.bankNoFits(Z, X.bankStNo("01XXXXXX44")) === false, "(fix r3, high 3) case 18: '01XXXXXX44' is not 0011223344 (place 2 shows 1, the account has 0)");
+  ok(X.bankNoFits(Z, X.bankStNo("0011XXXX44")) === true && X.bankNoFits(Z, X.bankStNo("00XXXXXX44")) === true && X.bankNoFits(Z, X.bankStNo("11XXXXXX44")) === true && X.bankNoFits(A, X.bankStNo("1122XXXX4455")) === true && X.bankNoFits(A, X.bankStNo("1XXXXXXX4455")) === true,
+    "(fix r3, high 3) controls: '0011XXXX44', '00XXXXXX44' fit; the number printed without its zeros ('11XXXXXX44', '1122XXXX4455') still fits (review 11)");
+  ok(X.bankNoFits({acct: "000123456789"}, X.bankStNo("01XXXXXXX789")) === false && X.bankNoFits({acct: "000123456789"}, X.bankStNo("00XXXXXXX789")) === true, "(fix r3, high 3) '01XXXXXXX789' is not 000123456789 at its place");
+  const c = co([Z]); c.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"};
+  const d18 = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", "0011223344")], {acct: "01XXXXXX44", bank: "Zeta Bank", acctId: "a1"});
+  ok(d18.kind === "which", "(fix r3, high 3) case 18: asked which account, never posted (" + d18.kind + ")");
+  const c2 = co([{acct: "", last4: "3344", bank: "Zeta Bank"}]); c2.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"};
+  const d20 = X.bankLedgerDecide(c2, c2.bankAccounts[0], null, [L("Zeta Bank", "0011223344")], {acct: "01XXXXXX44", bank: "Zeta Bank", acctId: "a1"});
+  ok(d20.kind !== "ready" && d20.kind !== "auto" && d20.mismatch === "Zeta Bank", "(fix r3, high 3) case 20: account by its last 4, the ledger 0011223344: the ledger is asked, never posted (" + d20.kind + ")"); }
+// (fix round 3, outcomes-lock low 4) the one ledger carrying the account's own full number stays the suggestion (as on
+// staging) when another ledger may be the account too: FinCom never switches to the other one
+{ const c = co([A]);
+  const r = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Omega Bank OD", "001122334455"), L("Zeta Bank Two", "XXXXXXXX4455")], {acct: "001122334455", bank: "Zeta Bank", acctId: "a1"});
+  ok(r.kind === "suggest" && r.suggest === "Omega Bank OD", "(fix r3, low 4) the ledger with the account's and the statement's exact number is the suggestion, not 'Zeta Bank Two' (" + r.kind + ", suggest " + r.suggest + ")"); }
 ok(bad === 0, "brute force: " + cases + " cases, " + bad + " wrong: " + badGo + " where FinCom goes on (posts) while another account fits or its own does not, " + (bad - badGo) + " where a question leaves out an account that fits (" + Math.round((Date.now() - t0) / 1000) + " s)");
 
 console.log((fails ? fails + " FAILED, " : "all passed, ") + oks + " ok (" + FIT.length + " numbers, " + RD.length + " readings, " + CHK.length + " account sets, " + DEC.length + " decisions)");
