@@ -54,14 +54,16 @@ const SAYS = /may not reach FinCom Bridge|reach apps on this computer|press Allo
 // box waits for an answer, so the message holds either way ("If the browser showed no box…"), never claims there was none,
 // and goes once the permission changes (TallyPop: msg.leave); Allow stays beside the steps while the browser can still ask
 // (the line says "press Allow"), and the steps shown after no box can be hidden (as the Tally page's AllowOpt)
-const NOBOX = "If the browser showed no box, allow this site by hand, with the steps above.";
+// fix round 1 of this run (causes 2, states 6, regression 10, low): its words hold whether the steps are shown or hidden
+const NOBOX = "If the browser showed no box, allow this site by hand in the browser's settings.";
 function LeaveAct({ co, run, busy, line }) {
   const [how, setHow] = useState(false), [hid, setHid] = useState(false);
   const noBox = LOCALB.perm === "prompt" && !!LOCALB.noBox, ask = LOCALB.perm === "prompt", steps = how || (noBox && !hid);
   useEffect(() => { if (noBox) setHid(false); }, [noBox]);
   const allow = () => run(async () => {
     askAllow(); await new Promise((r) => setTimeout(r, 1800));
-    if (LOCALB.perm === "granted") return { text: "Allowed. FinCom is looking for your bridge now.", leave: true };
+    // (fix round 1 of this run, causes 1 / states 5: "granted" is said by the pop's own word and line, never by a
+    // message that could stay beside a later state)
     return LOCALB.perm === "prompt" && LOCALB.noBox ? { text: NOBOX, leave: true } : "";
   }, "Checking…");
   return <>
@@ -189,16 +191,19 @@ export default function TallyPop({ co, nOpen, close, back }) {
   // a failure in plain words; a cloud slow to answer: "Still waiting for FinCom…", the time on a question aside)
   const run = async (fn, word) => {
     if (on.current) return; on.current = true;
-    setBusy(word || true); setMsg(null);
+    setBusy(word || true); setMsg(null); pressKey.current = leaveKey;
     const stop = slowClock(SLOW_MS, () => setBusy("Still waiting for FinCom…"));
-    try { const r = await fn(); setMsg(r && typeof r === "object" ? { ok: !r.bad, text: r.text, leave: !!r.leave } : r ? { ok: true, text: String(r) } : null); }
+    try { const r = await fn(); setMsg(r && typeof r === "object" ? { ok: !r.bad, text: r.text, leave: !!r.leave, key: pressKey.current } : r ? { ok: true, text: String(r) } : null); }
     catch (e) { setMsg({ ok: false, text: errWords(e) }); }
     finally { stop(); on.current = false; setBusy(false); }
   };
   // check round 1 (causes 1, states 3, regression 5): the leave's answer (Allow) goes when the permission or the pop's
   // state changes, as onPerm drops the support card's answers: never left beside the new state's words
-  const leaveKey = String(LOCALB.perm) + "|" + s.word + "|" + (line || "");
+  // (fix round 1 of this run, causes 1 / states 5: also when the state changed while the press waited: a leave answer is
+  // shown only while the permission, word and line are still those of the press)
+  const leaveKey = String(LOCALB.perm) + "|" + s.word + "|" + (line || ""), pressKey = useRef("");
   useEffect(() => { setMsg((m) => (m && m.leave ? null : m)); }, [leaveKey]);
+  const shown = msg && !(msg.leave && msg.key !== leaveKey) ? msg : null;
   // (next-fix-masters-bar: data-tally-now: FinCom's cloud's progress of the client's book read while this is open; its bar under the answer)
   return <div className="tally-pop" role="dialog" aria-label={"Tally: " + s.word} data-tally-pop={s.icon} ref={ref} data-tally-now={book || undefined} data-tally-pop-reading={cm ? "" : undefined}
     onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); if (back) back(); } }}>
@@ -215,7 +220,7 @@ export default function TallyPop({ co, nOpen, close, back }) {
       {!(s.icon === "waiting" || s.cause === "port" || s.cause === "notanswering" || (!co && s.icon !== "none" && s.icon !== "linked")) && <button type="button" className="btn small" data-tally-pop-recheck="" disabled={busy}
         onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}</p>}
     {busy && <p className="note" data-tally-pop-busy="">{busy === true ? "Working…" : busy}</p>}
-    {msg && <p className={"note tally-pop-msg" + (msg.ok ? "" : " bad")} data-tally-pop-msg="" role="status">{msg.text}</p>}
+    {shown && <p className={"note tally-pop-msg" + (shown.ok ? "" : " bad")} data-tally-pop-msg="" role="status">{shown.text}</p>}
     {/* next-fix-masters-bar: the client's masters being read (asked here, elsewhere, or by the bridge itself): the bar and what is read now */}
     {co && <NowBar cid={co.id} where="pop" name={co.name} />}
     {stale && <p className="note books-stale" data-books-stale="">{stale}</p>}
