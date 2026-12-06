@@ -355,8 +355,13 @@ function statementMeta(lines, tail){
   // the heading; a narration's other bank in the tail never names the statement nor lends it an IFSC-shaped word)
   const inHead = bankNameIn(head, 1), byName = inHead || bankNameIn(txt), U = txt.toUpperCase(), HU = head.toUpperCase();
   const IFSC_RE = /IFS(?:C)?(?:\s*CODE)?\s*[:\-]?\s*([A-Z]{4}0[A-Z0-9]{6})\b/;
-  // (a labelled IFSC under the headings only of the bank the heading names: a narration's "IFSC HDFC0..." is the party's)
-  const tIfsc = U.match(IFSC_RE), ifsc = HU.match(IFSC_RE) || (tIfsc && (!inHead || tIfsc[1].slice(0, 4) === inHead[0]) ? tIfsc : null) || (byName && U.match(new RegExp("\\b(" + byName[0] + "0[A-Z0-9]{6})\\b")));
+  // (a labelled IFSC under the headings only of the bank the heading names: a narration's "IFSC HDFC0..." is the party's.
+  // Only when the heading's bank is sure. Not sure (fix round 2 of 06-Dec: a landmark, a wrapped address line, a name the
+  // fallback found, or no bank in the heading at all): the IFSC exactly as before the branch, a labelled one anywhere, else
+  // one of the first bank in the list that the whole text names; never a code picked by a narration's or an address's bank)
+  const keyed = b => b && U.match(new RegExp("\\b(" + b[0] + "0[A-Z0-9]{6})\\b")), tIfsc = U.match(IFSC_RE);
+  const ifsc = inHead && inHead.sure ? HU.match(IFSC_RE) || (tIfsc && tIfsc[1].slice(0, 4) === inHead[0] ? tIfsc : null) || keyed(inHead)
+    : tIfsc || keyed(BANK_NAMES.find(b => new RegExp("\\b" + b[1].replace(/ /g, "\\s*"), "i").test(txt)));
   if (ifsc && !(icici && ifsc[1].slice(0, 4) !== "ICIC")) meta.ifsc = ifsc[1];
   const byIfsc = meta.ifsc && BANK_NAMES.find(b => b[0] === meta.ifsc.slice(0, 4));
   meta.bank = icici ? "ICICI Bank" : byIfsc ? byIfsc[1] : byName ? byName[1] : "";

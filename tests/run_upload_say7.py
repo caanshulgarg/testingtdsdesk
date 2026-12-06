@@ -37,6 +37,8 @@ a bank statement (it looks like ...), remove it." [Remove this upload].
  15. an IBKL IFSC under a co-operative bank's own title keeps that title as the bank's name.
     11 (j)-(k), fix round 1 of 06-Dec: the heading's bank is sure only on its first line (an unlabelled customer address
     naming another bank never refuses the client's own masked statement); a title after a comma line is named as on base.
+ 16. fix round 2 of 06-Dec: a heading whose bank is not sure (a landmark, an address line) reads the bank and the IFSC
+    exactly as before the branch: a narration's bank or IFSC never refuses the client's own masked sheet.
  12. fix round 3: a savings statement with a lone 'Term Deposit Receipt' line has no remove line; a file added to
     another client from its card is said on the card only.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_upload_say7.py [number ...]"""
@@ -482,7 +484,9 @@ def p11_own_bank(br):
       [['Statement for the period 01-10-2026 to 15-10-2026,', 'HDFC BANK LTD', 'Account No: XXXXXXXX2468'], ['RTGS AXIS BANK UTIB0000123 MADE-UP VENDOR']],
       [['Dear Customer,', 'HDFC BANK LTD', 'Account No: XXXXXXXX2468'], ['NEFT TO SBI IFSC: SBIN0004321 MADE-UP SUPPLIER']]]
       .map(([h, t]) => { const m = statementMeta(h, t); return m.bank + '/' + (m.ifsc || '') + '/' + bankAccIs(%s, m, '2468', 1); })""" % own)
-    ok(r == ["HDFC Bank//true"] * 3, "a fallback-named heading keeps its bank; a narration's other bank and IFSC never name the statement (%s)" % (r,))
+    # (fix round 2 of 06-Dec: a labelled IFSC under the table is read as before the branch when the heading's bank is not sure,
+    # so the third, 'IFSC: SBIN...' in a narration under a comma-wrapped title, is the IFSC's bank again, as on base; part 16)
+    ok(r == ["HDFC Bank//true"] * 2 + ["State Bank of India/SBIN0004321/false"], "a fallback-named heading keeps its bank against a narration's other bank and its unlabelled IFSC; a labelled IFSC under the table is read as before the branch (%s)" % (r,))
     ctx.close()
     for k, (pre, narr) in {"T1": (["Dear Customer,"], "NEFT TO STATE BANK OF INDIA SBIN0004321 MADE-UP SUPPLIER"),
                            "T2": (["Statement for the period 01-10-2026 to 15-10-2026,"], "RTGS AXIS BANK UTIB0000123 MADE-UP VENDOR")}.items():
@@ -648,6 +652,57 @@ def p15_coop_ifsc(br):
       ['12, Sample Road, Above', 'State Bank of India', 'Statement of Account']].map(h => statementMeta(h.concat(['Account No : XXXXXXXX2468'])).bank)""")
     ok(r == ["State Bank of India", "HDFC Bank", "State Bank of India"], "a bank's title under a line ending 'below' / 'near' / 'Above' is named, as on base (%s)" % (r,))
     ctx.close()
+
+@part
+def p16_unsure_as_base(br):
+    print("16. fix round 2 of 06-Dec: when the heading's bank is not sure (an address or landmark names another bank, a wrapped address line), the bank and the IFSC are read exactly as before the branch")
+    # (a) the function: the reviewers' sheets (heading, rows with no date under the headings). Own: State Bank of India ··2468, SBIN0001234
+    own = "{bank: 'State Bank of India', ifsc: 'SBIN0001234', bankBy: 'ifsc', acct: '30012342468', last4: '2468'}"
+    SA, SW, M = "Statement of Account", "Sample Works Pvt Ltd", "Account No XXXXXXXX2468"
+    Q = {"Q1": ([SA, SW, "Shop 4, Station Road, Near Bank of Baroda", "Pune 411001"], ["NEFT/CNRB0004321/CANARA BANK/MADE-UP SUPPLIER"]),
+         "Q6": ([SA, SW, "Near Bank of Baroda ATM", "Pune 411001"], ["NEFT/CNRB0004321/CANARA BANK/MADE-UP SUPPLIER"]),
+         "Q7": ([SA, SW, "Behind Bank of Baroda, Camp", "Pune 411001"], ["NEFT UNION BANK OF INDIA UBIN0531234 MADE-UP VENDOR"]),
+         "Q3": ([SA, SW, "Flat 4, Sai Kripa,", "Bank of Baroda", "Pune 411001"], ["NEFT BARB0004321 MADE-UP SUPPLIER", "IFSC : SBIN0001234"]),
+         "Q4": ([SA, SW, "Flat 4, Sai Kripa,", "Bank of Baroda", "Pune 411001"], ["IFSC : SBIN0001234"]),
+         "Q5": ([SA, SW, "Shop 4 Ground Floor", "Bank of Baroda", "Pune 411001"], ["IFSC Code : SBIN0001234"]),
+         "Q8": ([SA, SW, "C/o Bank of Baroda", "Pune 411001"], ["IFSC Code : SBIN0001234"])}
+    ctx, pg = setup(br)
+    r = pg.evaluate("""(Q) => Object.keys(Q).map(k => { const m = statementMeta(Q[k][0].concat(['%s']), Q[k][1]); return k + ':' + (m.ifsc || '-') + ':' + m.bankBy + ':' + bankAccIs(%s, m, '2468', 1); })""" % (M, own), Q)
+    ok(r == ["Q1:-:guess:true", "Q6:-:guess:true", "Q7:-:guess:true", "Q3:SBIN0001234:ifsc:true", "Q4:SBIN0001234:ifsc:true", "Q5:SBIN0001234:ifsc:true", "Q8:SBIN0001234:ifsc:true"],
+       "a landmark or wrapped-address bank in the heading: a narration's bank and its IFSC never name the statement, the labelled IFSC under the table is read, as before the branch (%s)" % (r,))
+    # a sure heading (its bank's title on the first line) keeps its bank against a narration's labelled IFSC
+    r = pg.evaluate("""() => { const m = statementMeta(['HDFC BANK LTD', 'Statement of Account', 'Account No: XXXXXXXX2468'], ['NEFT TO SBI IFSC: SBIN0004321 MADE-UP SUPPLIER']); return m.bank + '/' + (m.ifsc || '') + '/' + m.bankBy; }""")
+    ok(r == "HDFC Bank//head", "a title on the heading's first line keeps its bank against a narration's labelled IFSC (%s)" % r)
+    ctx.close()
+    # (b) uploads: the client's own masked sheet is filed in its own account, nothing asked, never offered to another client
+    OWNSB = "{id: 'sb', bank: 'State Bank of India', acct: '30012342468', last4: '2468', ifsc: 'SBIN0001234', ledger: 'SBI CA 2468', bankBy: 'ifsc'}"
+    OC = "{id: 'oc', bank: 'Canara Bank', acct: 'XXXXXXXX2468', last4: '2468', ifsc: 'CNRB0004321', bankBy: 'ifsc', ledger: ''}"
+    def sheet(name, head, narr, acct, seed):
+        R = U.stmt_rows(8, start=datetime.date(2026, 10, 1), seed=seed); rows = []
+        for j, x in enumerate(R):
+            rows.append([x["date"].strftime("%d/%m/%Y"), x["narr"], x["dr"] or None, x["cr"] or None, x["bal"]])
+            if j == 2 and narr and not narr[0].startswith("IFSC"): rows.append(["", narr[0], None, None, None])
+        rows += [[x] for x in narr if x.startswith("IFSC")]
+        put(name, U.xlsx([[x] for x in head] + [["Account No", acct], ["Date", "Particulars", "Withdrawals", "Deposits", "Balance"]] + rows))
+    only = os.environ.get("UPSAY7_16")
+    for i, (k, oth) in enumerate([("Q1", ""), ("Q7", ""), ("Q3", ""), ("Q4", ""), ("Q1", OC)]):
+        n = k + ("X" if oth else "") + "16.xlsx"
+        if only and n[:-7] not in only.split(","): continue
+        sheet(n, Q[k][0], Q[k][1], "XXXXXXXX2468", 1600 + i)
+        ctx, pg = setup(br)
+        pg.evaluate("() => { S.companies.cMain.bankAccounts.push(%s); %s }" % (OWNSB, ("S.companies.cOther.bankAccounts.push(%s);" % oth) if oth else ""))
+        w = upload(pg, [n]); st = pg.evaluate(STM, "cMain"); so = pg.evaluate(STM, "cOther"); accs = pg.evaluate(ACC, "cMain"); cs = mine(w, n)
+        ok(not w["asked"] and ("sb:" + n) in st and not so and len(accs) == 2 and not any(c["kind"] == "other" for c in cs),
+           "[%s] the client's own masked SBI sheet is filed in its SBI ··2468, nothing asked, no new account, no other-client card (%s; %s; %s; %s)" % (n, [a[:170] for a in w["asked"]], accs, st, texts(cs)))
+        ctx.close()
+    # (c) a full-number sheet, the address wrapped onto a line naming another bank, the labelled IFSC under the table: the new account is the IFSC's bank
+    if not only:
+        sheet("F16-full.xlsx", [SW, "Flat 4, Building 2,", "Bank of Baroda", "Pune 411001"], ["IFSC Code : SBIN0001234"], "30123456782468", 1650)
+        ctx, pg = setup(br)
+        upload(pg, ["F16-full.xlsx"], answer=pick(None))
+        a = pg.evaluate("(cid) => (S.companies[cid].bankAccounts || []).map(a => a.bank + ':' + a.acct + ':' + (a.ifsc || '-'))", "cMain")
+        ok("State Bank of India:30123456782468:SBIN0001234" in a and not any("Baroda" in x for x in a), "a labelled IFSC under the table names the new account's bank, not the address line's bank (%s)" % a)
+        ctx.close()
 
 with sync_playwright() as p:
     br = p.chromium.launch()
