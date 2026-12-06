@@ -121,7 +121,8 @@ export async function companyStep(co, busy) {
 // ---------------------------------------------------------------- the bank account's Tally ledger
 // the other bank account of the client this ledger is confirmed for, or null
 const usedFor = (co, acc, name) => bankLedOwner(co, acc, name, false);
-const last4 = (a) => (a ? a.last4 || digits(a.acct).slice(-4) : "") || "";
+// (fix round 4) only digits known to be the account's end (bankEnd4): never a mask's first digits said as its last 4
+const last4 = (a) => (a ? (typeof bankEnd4 === "function" ? bankEnd4(a) : a.last4 || digits(a.acct).slice(-4)) : "") || "";
 // "which account is it?": the statement's number is not this account's (acc), or the statement has no account (acc null)
 // (review 3, M1) why: number (another number), none (no number printed), bank (another bank's name), ledger (the number
 // of the account's confirmed Tally ledger is not the statement's)
@@ -258,7 +259,8 @@ function answer(q, co, v) {
     // (review 5) with that ledger's number as it is now: asked again if it changes in Tally
     // (fix round 3) any ledger a person picks in the question asked for this statement is their say for it: the pick
     // posts, the same press never asks about that ledger again
-    const say = () => { if (!q.st) return true; const l = (typeof Ledgers === "object" ? Ledgers.list(co.id) : []).find((x) => nmc(x.name) === nmc(v)); q.st.ledOk = { name: v, no: (l && bankFullNo(l.acNo)) || "" }; saveBank({ stmts: true }); return true; };
+    // (fix round 4) its number kept as the decision reads it (bankStNo: words, an IFSC or a branch code beside it left out)
+    const say = () => { if (!q.st) return true; const l = (typeof Ledgers === "object" ? Ledgers.list(co.id) : []).find((x) => nmc(x.name) === nmc(v)); q.st.ledOk = { name: v, no: (l && (typeof bankStNo === "function" ? bankStNo(l.acNo).full : bankFullNo(l.acNo))) || "" }; saveBank({ stmts: true }); return true; };
     if (q.mismatch && q.st && nmc(v) === nmc(q.mismatch)) return say();
     if (b && b.cid === co.id && typeof bankConfirmAccLedger === "function") return bankConfirmAccLedger(q.acc.id, v) !== false && say();
     // (checked again as it is given: a ledger confirmed meanwhile for another account, in another tab, is refused)

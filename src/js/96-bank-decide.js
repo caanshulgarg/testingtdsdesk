@@ -41,6 +41,16 @@ function bankKnow(a){
   if (n.full) return {F: n.full, p: "", head: "", tail: n.full};
   return {F: "", p: n.pat, head: n.head, tail: n.tail.length >= 4 || l4.length !== 4 ? n.tail : l4};
 }
+// (fix round 4) an account's last 4 digits, only when they are known to be its end: its full number's, the last places
+// of its stored mask, or a last 4 kept beside it; never the first digits of a mask whose end is unknown ("0011XXXXXXXX"),
+// nor a kept last 4 that is only the last digits of such a mask's digit run ("1122XXXXXX44" kept with "2244", as an
+// upload makes it). "" when the end is not known
+function bankEnd4(a){
+  const n = bankStNo(a && a.acct), l4 = bankDigits(a && a.last4).slice(-4);
+  if (n.masked && n.tail.length >= 4) return n.tail.slice(-4);
+  if (l4.length === 4 && !(n.masked && l4 === bankDigits(a.acct).slice(-4))) return l4;
+  return n.full ? n.full.slice(-4) : !n.masked && n.tail.length >= 4 ? n.tail.slice(-4) : "";
+}
 // (review 11) THE RULE, one for every account, however it is known. The account's number in the forms it may be printed
 // in: a full number as kept, with its leading zeros dropped (one by one) and with zeros before it up to the printed
 // length (closed: no place before or after it); else what is known of it, a stored mask (its last 4 laid on its last
@@ -169,7 +179,9 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   // number (nl) is still laid on the confirmed ledger's Tally number below, and only st.ledOk overrides a contradiction
   const nl = st ? bankStNo(raw) : n;
   if (diff) return out("which", diff);
-  const aNo = bankNoFull(acc.acct), sNo = n.full ? (aNo && bankNoFits(acc, n) ? aNo : n.full) : "", a4 = bankDigits(acc.last4 || acc.acct).slice(-4);
+  const aNo = bankNoFull(acc.acct), sNo = n.full ? (aNo && bankNoFits(acc, n) ? aNo : n.full) : "", a4 = bankEnd4(acc);
+  // (fix round 4) a4: the account's last 4 only when they are known to be its end (bankEnd4); when they are not, a ledger's
+  // number is never said to be "not this account's" and the posting goes on, as on staging
   // (M2; review 4) the confirmed ledger's own full number against the account's number (always) and the statement's digits
   // (full, or the start and end a masked or short one shows): any contradiction is asked, never posted into; unless a
   // person picked that ledger again for this very statement (st.ledOk)
@@ -204,7 +216,7 @@ function bankLedgerDecide(co, acc, stNo, list, st){
   const others = (co.bankAccounts || []).filter(a => a && a.id !== acc.id), twin = no && others.some(a => bankNo0(bankNoFull(a.acct)) === bankNo0(no) && bankNoFull(a.acct));
   // a person's earlier value for this account (saved before, unconfirmed, or confirmed and gone): never replaced quietly
   const person = c && c.value && (c.state === "confirmed" || c.old || c.unok || (c.by && c.by !== "FinCom")) ? c.value : "";
-  const bank = bankWords(acc.bank), bw = bank.split(" ").filter(Boolean), l4 = bankDigits(acc.last4 || acc.acct).slice(-4);
+  const bank = bankWords(acc.bank), bw = bank.split(" ").filter(Boolean), l4 = a4;
   const otherBanks = others.map(a => bankWords(a.bank)).filter(w => w && w !== bank);
   const ok = l => {
     if (bankLedOwner(co, acc, l.name, true)) return false;
@@ -262,9 +274,10 @@ function bankLedgerDecide(co, acc, stNo, list, st){
 // number is not the ledger's (the ledger's fits the account: never "not this account's"), or neither (q: the question
 // names the statement; a line's own Post says both)
 function bankLedWhy(acc, raw, d, q){
-  const l = bankKnow({acct: d.ledNo}), a = bankKnow(acc), lt = l.F || l.tail, at = a.F || a.tail, same = lt.slice(-4) === at.slice(-4), no = x => same ? x : "··" + x.slice(-4);
+  // (fix round 4) a number is said only with 4 digits or more known to be its end: never "(··)" nor a mask's first digits
+  const l = bankKnow({acct: d.ledNo}), a = bankKnow(acc), lt = l.F || l.tail, at = a.F || bankEnd4(acc), same = lt.slice(-4) === at.slice(-4), no = x => same ? x : "··" + x.slice(-4), br = x => x.length >= 4 ? " (" + no(x) + ")" : "";
   const s = bankNoSay(raw, lt.slice(-4)) || "··" + bankDigits(raw).slice(-4);
-  if (!d.stNot) return "The number of " + d.mismatch + " in Tally (" + no(lt) + ") is not this bank account’s number (" + no(at) + ").";
+  if (!d.stNot) return "The number of " + d.mismatch + " in Tally" + br(lt) + " is not this bank account’s number" + br(at) + ".";
   if (d.acctNot && !q) return "The number of " + d.mismatch + ", this bank account’s Tally ledger, is not this account’s or this statement’s (" + s + ").";
   return "This statement’s account number (" + s + ") is not the number of " + d.mismatch + ", this bank account’s Tally ledger.";
 }
@@ -391,5 +404,5 @@ async function postWaitCancel(cp, again, starts){
   if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)) again();
   else if (PostRun.busy() && again) toast("That posting has not ended yet." + notSent);
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankKnow, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankLedWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankKnow, bankEnd4, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankLedWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */
