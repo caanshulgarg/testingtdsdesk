@@ -919,7 +919,7 @@ Object.assign(Audit, {
   status(id){ const st = ((S.books.audit || {}).st || {})[id]; return st || {s: "open"}; },
   // the journal entries marked to pass, as a file Tally imports
   jeXml(list){
-    const co = (S.books.meta || {}).company || CO().name;
+    const co = (S.books.meta || {}).company || (CO(S.books.cid) || {}).name || "";   // (the books' own client: next-fix-mis-noco)
     let x = '<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>' + xesc(co) + "</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA>\n";
     list.forEach(j => {
       x += '<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="Journal" ACTION="Create" OBJVIEW="Accounting Voucher View"><DATE>' + this.ymd(j.date) + "</DATE><EFFECTIVEDATE>" + this.ymd(j.date) + "</EFFECTIVEDATE><VOUCHERTYPENAME>Journal</VOUCHERTYPENAME><NARRATION>" + xesc(j.narr) + "</NARRATION>\n";

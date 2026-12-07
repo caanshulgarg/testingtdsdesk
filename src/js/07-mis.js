@@ -519,9 +519,11 @@ const MIS = {
   // (next-speed-worker: in two parts, the same run: madeCalc's figures, in the engine's worker for a run on its own,
   // Audit.autoEngine; madeKeep, always on the page, writes them into the books' MIS)
   *madeIn(from, to, how, bal, balTo, w){ return this.madeKeep(yield* this.madeCalc(from, to, how, bal, balTo, w), w.prog); },
+  // (next-fix-mis-noco: the name is of the client the books belong to, blank if not known: never of whoever is open, and
+  // with none open, a run on its own from Home, no error)
   *madeCalc(from, to, how, bal, balTo, w){
     const b = S.books, days = Audit.days(from, to) + 1, s = w.sales, pr = w.purchases, pl = w.pl;
-    const r = {at: new Date().toISOString(), how: how || "run now", from, to, company: (b.meta || {}).company || CO().name,
+    const r = {at: new Date().toISOString(), how: how || "run now", from, to, company: (b.meta || {}).company || (CO(b.cid) || {}).name || "",
       sales: s, purchases: pr, pl, prev: w.prev, ly: w.ly, prevRange: w.prevRange, lyRange: w.lyRange, mtd: w.mtd, ytd: w.ytd,
       cash: w.cash, recv: w.recv, pay: w.pay, comp: w.comp, dues: this.dues(),
       balances: bal.ok ? {src: bal.src, cash: Object.keys(balTo).filter(l => Audit.isCash(l)).sort().map(l => [l, r2(-balTo[l])]), bank: Object.keys(balTo).filter(l => Audit.isBankL(l)).sort().map(l => [l, r2(-balTo[l])])} : {why: bal.why}};
