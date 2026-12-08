@@ -4,7 +4,7 @@
 import DetailDrawer from "./DetailDrawer.jsx";
 import ListTable from "./ListTable.jsx";
 import Button from "./Button.jsx";
-import { BusyCard } from "./Reading.jsx";
+import UpProgress from "./UpProgress.jsx";
 import LedgerBox from "./LedgerBox.jsx";
 import Loading from "./Loading.jsx";
 import { useEffect, useState } from "react";
@@ -122,14 +122,31 @@ function PartyStep({ st }) {
   </section>;
 }
 
+// the reading's steps (UpProgress, the owner's look B) from where SheetImport.start is (st.upStep: open, read, lines,
+// make, match); over: all ticked (end.ok) or stopped where it was with the reason (end.why)
+const DOC = { sales: "invoices", purchase: "bills", vendor: "lines", customer: "lines" };
+function sheetSteps(st, end) {
+  const labels = ["File opened", "Reading " + (DOC[st.side] || "lines")].concat(st.side === "sales" || st.side === "purchase" ? ["Checking against Tally"] : []);
+  const at = Math.min(labels.length - 1, { open: 0, match: 2 }[st.upStep] ?? 1), lines = st.upLines ? st.upLines + " line" + (st.upLines === 1 ? "" : "s") : "";
+  const count = st.upStep === "make" ? lines + " · making the " + (DOC[st.side] || "lines") : lines;
+  return labels.map((label, i) => {
+    if ((end && end.ok) || i < at) return { label, state: "done", count: i === 1 ? lines : "" };
+    if (i > at) return { label, state: "wait" };
+    return end ? { label, state: "stop", why: end.why } : { label, state: "now", count: i === 1 ? count : "" };
+  });
+}
 export default function SheetPanel() {
   const st = typeof SheetImport === "object" ? SheetImport.st() : null;
   if (!st) return null;
   const side = { sales: "Sales register", purchase: "Purchase register", vendor: "A vendor's statement", customer: "A customer's statement" }[st.side] || "Register";
   return <DetailDrawer kind="sheet" wide title={st.name} description={side}>
     <div className="sheet-panel" data-sheet-panel={st.side}>
-      {st.busy && <BusyCard title={st.busy} />}
-      {st.step === "error" && <><p className="bk-alert bad" data-sheet-err="">{st.err}</p><Button className="btn" onClick={() => SheetImport.close()}>Close</Button></>}
+      {/* the reading, in the one progress panel (UpProgress); a failure said in it, in plain words, with Close */}
+      {st.busy && <UpProgress p={{ file: st.name, steps: sheetSteps(st), t0: st.t0 }} />}
+      {st.step === "error" && <UpProgress p={{ file: st.name, steps: sheetSteps(st, { why: <span data-sheet-err="">{st.err}</span> }) }}>
+        <div><Button className="btn" onClick={() => SheetImport.close()}>Close</Button></div></UpProgress>}
+      {st.step === "check" && st.t0 && <UpProgress p={{ file: st.name, steps: sheetSteps(st, { ok: true }),
+        result: [(st.docs || []).length + " " + DOC[st.side] + " read", (st.questions || []).length ? (st.questions || []).length + " to answer below" : "nothing to answer"].join(" · ") }} />}
       {st.step === "map" && <MapStep st={st} />}
       {st.step === "check" && <CheckStep st={st} />}
       {st.step === "party" && <PartyStep st={st} />}

@@ -535,6 +535,7 @@ async function parsePdfStatement(file){
   let cols = null, textChars = 0, lastRow = null;
   const allRows = [], metaLines = [];
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
+    if (typeof upStep == "function") await upStep("page", p, Math.min(pdf.numPages, 400), allRows.length);     // (said on the page: app/src/lib/upProgress.js)
     const page = await pdf.getPage(p);
     const tc = await page.getTextContent();
     let raw = (tc.items || []).filter(it => it.str && it.str.trim()).map(it => ({s: it.str.replace(/\s+/g, " ").trim(), x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8}));

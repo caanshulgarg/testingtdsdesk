@@ -226,6 +226,7 @@ async function pdfTextPages(file){
   const pages = [];
   if (pdf.numPages > 400) (file.cut = file.cut || {}).txt = [400, pdf.numPages];
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
+    if (typeof upStep == "function") await upStep("check", p, Math.min(pdf.numPages, 400));
     const tc = await (await pdf.getPage(p)).getTextContent();
     pages.push({items: (tc.items || []).filter(it => it.str && it.str.trim()).map(it => ({s: it.str.replace(/\s+/g, " ").trim(), x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8}))});
   }
