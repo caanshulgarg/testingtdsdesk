@@ -88,6 +88,7 @@
   html.bk-spacious #app .bk-dense .bs-led .lgbox, html.bk-spacious #app .bk-dense .bs-vt, html.bk-spacious #app .bk-dense .bs-led .bs-ok, html.bk-spacious #app .bk-dense td.ac .btn { height: 24px; }
   html.bk-spacious #app .bk-dense td.lg .src { display: none; }
   html.bk-spacious #app .bk-dense td.lg .bs-led + .src.bad { display: block; }
+  html.bk-spacious #app .bk-dense td.lg .src.bad[data-reg] { display: block; }   /* next-fix-posted-marks: the posting register's words (needs review, refused) */
 }
 /* the date: a button that opens the line's details */
 #app .bk-space .bs-dt { border: 0; padding: 0; margin: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; white-space: nowrap; }

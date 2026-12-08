@@ -227,7 +227,8 @@ export function Drawer({ rows }) {
   }, [id]);
   useEffect(() => { if (r && box.current) box.current.focus({ preventScroll: true }); }, [id]);
   if (!r) return null;
-  const amt = r.debit ? "Withdrawal " + money(r.debit) : "Deposit " + money(r.credit), w = BST[r.state] || ["no", r.state];
+  const rg = typeof postRegShow === "function" ? postRegShow(b.cid, r) : null;   // (next-fix-posted-marks: the posting register's word for an open line)
+  const amt = r.debit ? "Withdrawal " + money(r.debit) : "Deposit " + money(r.credit), w = (rg && rg.old) || BST[r.state] || ["no", r.state];
   const rule = r.ruleId && (allRules().find((x) => x.id === r.ruleId) || { name: "gone" });
   const isOpen = ["attention", "suggested", "ready"].includes(r.state);
   const t = isOpen ? null : rowTally(r);
@@ -255,7 +256,7 @@ export function Drawer({ rows }) {
         : <b>{r.ledger || "—"}</b>}</dd>
       <dt>Voucher type</dt><dd>{isOpen ? <select className="bs-vt" data-drawer-vt="" aria-label="Voucher type" value={vtypeOf(r)} onChange={(ev) => setVtype(r.id, ev.target.value)}>{VTYPES.map((x) => <option key={x}>{x}</option>)}</select> : vtypeOf(r)}</dd>
       <dt>Rule used</dt><dd data-drawer-rule="">{rule ? <span data-legacy=""><button type="button" className="linkbtn" data-redit={r.ruleId}>{ruleLabel(rule)}</button></span> : r.srcLabel || (r.state === "attention" ? "None yet" : "—")}{why && <div className="note">{why}</div>}</dd>
-      <dt>Tally voucher</dt><dd data-drawer-tally="">{t ? t.status : r.postError ? "Tally: " + r.postError : r.state === "ready" ? "Ready to post" : "Not posted yet"}
+      <dt>Tally voucher</dt><dd data-drawer-tally="">{t ? t.status : rg ? rg.line : r.postError ? "Tally: " + r.postError : r.state === "ready" ? "Ready to post" : "Not posted yet"}
         {r.tally && r.tally.number && !/voucher/.test(t ? t.status : "") ? " · voucher " + r.tally.number : ""}{t && t.matched ? " · Matched with Tally" : ""}</dd>
       {r.tdsAtPay > 0 && <><dt>TDS</dt><dd>{money(r.tdsAtPay)} deducted at payment</dd></>}
       {(r.splits || []).length > 0 && <><dt>Split</dt><dd>{r.splits.map((sp) => sp.ledger + " " + money(sp.amt)).join(", ")}</dd></>}

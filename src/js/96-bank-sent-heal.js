@@ -45,6 +45,10 @@ function bankSentHeal(cid, rows, tname, ids){ return PostRun.with(PostRun.cur, b
 function* bankSentHealRun(cid, rows, tname, ids){
   const out = {n: 0, at: "", batchEnd: "", rows: [], refused: [], review: []};
   const b = B();
+  // next-fix-posted-marks: first, the lines FinCom's posting register already has in Tally (its copy as read: nothing
+  // is asked of the cloud or of Tally for it, and with no register read nothing is marked): never sent again
+  // (review M2: in the first moments after a page is opened, the register's first read is waited for, 2 seconds at most)
+  if (b && b.cid === cid && typeof postRegReady === "function") try { yield postRegReady(cid, b); } catch (e){ console.error(e); }
   if (!b || b.cid !== cid || typeof Bridge !== "object" || !Bridge.on() || !Bridge.up()) return out;
   const todo = [].concat(rows || []).filter(r => r.state === "ready" && (!ids || ids.has(r.id)) && bankJobOf(r));
   if (!todo.length) return out;
@@ -55,7 +59,7 @@ function* bankSentHealRun(cid, rows, tname, ids){
   if (typeof PostReg === "object"){ yield PostReg.load(cid, true); }
   for (const r of todo){
     const rg = typeof postRegOf === "function" ? postRegOf(cid, r.id) : undefined;
-    if (rg){
+    if (rg && (typeof postRegMine !== "function" || postRegMine(cid, rg))){   // (never from a record of another Tally company)
       if (rg.state === "in_tally"){ const x = postRegResult(rg); bankPosted(cid, r, Object.assign({}, x, {jobId: rg.job_id}), rg.company || tname, x.sentAt, {by: postMyName(), queuedAt: rg.queued_at || ""}); out.n++; out.rows.push(r); if (!out.at || x.sentAt > out.at) out.at = x.sentAt; }
       else if (rg.state === "refused"){ r.postError = "Not in Tally: Tally refused this line (" + (postReasonText(rg.tally_words) || "no words") + ")."; delete r.postJob; out.refused.push(r); }
       continue;
@@ -148,6 +152,11 @@ function bankSendWhy(r, b){
   if (r.balOk === false || (r.amtOk && typeof bankAmtOkValid === "function" && !bankAmtOkValid(r))) return "misread";
   const tag = b && b.postedTags ? b.postedTags[fpHash(r.fp || r.id)] : "";
   if (tag && !/^optional:/.test(tag)) return "posted";
+  // next-fix-posted-marks: what FinCom's posting register says of the line (by its id, or its fingerprint when the
+  // statement was uploaded again; src/js/98 postRegShow): in Tally, waiting or with the Tally computer, or its outcome
+  // to be settled: not sent again. A line Tally refused goes again; the register not read: as before, nothing held
+  const rg = b && typeof postRegShow === "function" ? postRegShow(b.cid, r) : null;
+  if (rg && rg.k !== "refused") return rg.k === "sending" ? "sending" : rg.k === "posted" ? "posted" : "review";
   if (isOwnBank(r, r.ledger)) return "own";
   if (r.postReview && !r.release && !bankNoneIs(r)) return "review";
   const co = b ? CO(b.cid) : null, need = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || (co ? bankLedgers(co).tds : "")] : []);

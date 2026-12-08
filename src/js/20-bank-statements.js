@@ -110,8 +110,9 @@ async function openStatement(sid, quiet){
   if (st0 && st0.n > b.rows.length && await bankHeal(b.cid, b.stmts, null, 1)) b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
   // rows still undecided pick up whatever was learnt since this statement was last open
   if (b.rows.some(r => r.state === "attention" || (r.state === "suggested" && r.source !== "history"))) suggestAll(b.rows, true); b.limit = 100; b.pendingRule = null; b.sel.clear(); b.sticky.clear(); b.undo = null;
-  const n = b.rows.filter(r => r.state === "attention").length;
-  b.filter = n || b.rows.some(r => r.state === "suggested") ? "review" : "ready";
+  // (next-fix-posted-marks) its lines FinCom's posting register already has in Tally, marked before it is drawn (src/js/98)
+  if (typeof postRegStep === "function") postRegStep(b.cid, {noDraw: 1}).catch(() => {});
+  b.filter = b.rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
   if (!quiet) render();
   if (bridgeLive()) bankAutoSync(false);
   // 26-Oct-2026: its lines a posting of this computer already put in Tally show as posted (src/js/24 bankHealOpen)

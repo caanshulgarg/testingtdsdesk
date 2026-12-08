@@ -63,7 +63,10 @@ function StmtPick({ b, st }) {
   const words = stmtLabel(st);
   return <span className="nl-stmtpick" data-nl-stmtpick="" title={words}><span className="nl-stmtlbl" data-nl-stmtlbl="" aria-hidden="true">{words}</span>{sel}</span>;
 }
-export const bstOf = (r) => (!newLook() ? BST[r.state] : r.state === "ready" && r.postError ? ["bad", "Problem"] : NL_BST[r.state]) || ["no", r.state];
+// next-fix-posted-marks: a line still open here that FinCom's posting register already knows (waiting, with the Tally
+// computer, in Tally, needs review, refused: src/js/98 postRegShow) says that, never plain "Ready to post"
+export const regOf = (r) => (typeof postRegShow === "function" && B() ? postRegShow(B().cid, r) : null);
+export const bstOf = (r) => { const g = regOf(r); return (g ? (newLook() ? g.nl : g.old) : !newLook() ? BST[r.state] : r.state === "ready" && r.postError ? ["bad", "Problem"] : NL_BST[r.state]) || ["no", r.state]; };
 
 // an empty tab says what to do next (spec K6, round 2)
 const EMPTY = { review: "Nothing to do: every line has its ledger, and waits under Ready to post.", ready: "Nothing ready to post. Give each line under To do its ledger; it then waits here.",
@@ -87,10 +90,12 @@ function RowLedger({ r }) {
   const rule = r.ruleId && (allRules().find((x) => x.id === r.ruleId) || { name: "gone" });
   const said = r.state === "suggested" ? "Suggested · " + (r.srcLabel || "Match") : r.state === "ready" ? (r.source === "you" || r.userSet ? "Set by you" : r.srcLabel || "Confirmed")
     : hasLedgerList() ? "No match found" : "Import the ledger list";
-  const nl = r.state === "attention" ? NewLed.guess(r) : null;
+  const nl = r.state === "attention" ? NewLed.guess(r) : null, rg = regOf(r);
   return <>
     {r.state === "ready" && r.postError && <span className="src bad" title={r.postError}>{/^Tally made none of /.test(r.postError) ? "Tally made none \u2014 not posted" : "Tally: " + r.postError}
       {held && <> <button className="linkbtn" onClick={() => bankRowAct("notintally", r.id)}>I checked — it is not in Tally</button></>}</span>}
+    {/* next-fix-posted-marks: the posting register's words for the line (the new look shows the red ones with the ledger; the others are its status word's and the drawer's) */}
+    {rg && <span className={"src " + (rg.bad ? "bad" : "muted")} data-reg="line" data-reg-state={rg.k} title={rg.line}>{rg.line}{rg.other && <> <button className="linkbtn" data-reg-other={r.id} onClick={() => postRegOtherOk("bank", r.id)}>Post it here</button></>}</span>}
     <div className="bs-led">
       <LedgerBox className={"lgbox" + (r.state === "suggested" ? " sugg" : r.state === "ready" ? " done" : "") + (nl ? " has-nl" : "")} value={r.ledger || ""}
         fk={"bled:" + r.id} data-bled={r.id} placeholder="Choose ledger" aria-label={"Ledger for " + (r.dec.name || r.narr.slice(0, 30))}

@@ -836,3 +836,7 @@ run_mis_no_client_open.js             120
 # code points unchanged; an NFD-typed name is matched in NFC to Tally's own spelling, which is written; a standard XML parser and FinCom's readers get the names back; the
 # bridge's own code passes the body through unchanged (made-up ledgers)
 run_tally_accents.js                  300
+# next-fix-posted-marks (08-Dec-2026): every bank line, bill and invoice in step with FinCom's posting register: in Tally
+# marked for everyone, a statement uploaded again "Already in Tally" and never sent twice, needs review and refused said
+# with Tally's words, and the marking fast (made-up data, the cloud stubbed in the page)
+run_posted_marks.py                   300  TDSDESK_SITE=../app/dist-test
