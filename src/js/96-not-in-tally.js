@@ -216,13 +216,13 @@ const GoneSure = {
     const st = (bk && bk.state) || {}, done = this.d8(st.doneTo), d = this.d8(day);
     return !!d && !!done && done >= d && ![].concat(st.skipped || []).some(x => this.d8(x) === d) && (Date.parse((bk && bk.daysAt) || "") || 0) > at;
   },
-  // (c) the copy's company is the one the line was posted into (the client's Tally company when the line has none)
-  sameCo(bk, co, r){ const p = this.nm((r.tally && r.tally.company) || (co && co.tallyName)), c = this.nm(bk && bk.company); return !p || !c || p === c; },
+  // (c) the copy's company is the one the line was posted into (unknown on either side counts as the same)
+  sameCo(bk, co, r){ const p = this.nm(r.tally && r.tally.company), c = this.nm(bk && bk.company); return !p || !c || p === c; },
   day(r){ return (r.tally && r.tally.vchDate) || r.date; },
   at(r){ return Date.parse(r.sentAt || (r.tally && r.tally.at) || r.matchedAt || "") || 0; },
   guid(r){ return String((r.tally && r.tally.guid) || "").replace(/["(),]/g, ""); },
   // (a) and (c): sure that a line its copy has as deleted is not in that Tally company
-  sure(bk, co, r){ return this.read(bk, this.day(r), this.at(r)) && this.sameCo(bk, co, r); },
+  sure(bk, co, r){ const at = this.at(r); return at > 0 && this.read(bk, this.day(r), at) && this.sameCo(bk, co, r); },
   // the copy read by FinCom's tags and Tally's ids at once: one read, as by the tags alone before
   q(fids, guids){
     const f = fids.map(x => '"' + x + '"').join(","), g = guids.map(x => '"' + x + '"').join(",");
