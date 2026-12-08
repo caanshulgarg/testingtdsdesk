@@ -820,3 +820,7 @@ run_payroll_same.py                   300  TDSDESK_SITE=../app/dist-test
 # next-fix-mis-noco (07-Dec-2026): the MIS on its own for a client's books while no client is open (Home), or another is:
 # no error, and the pack names the client the books belong to, never the one open (made-up books)
 run_mis_no_client_open.js             120
+# next-fix-posted-marks (08-Dec-2026): every bank line, bill and invoice in step with FinCom's posting register: in Tally
+# marked for everyone, a statement uploaded again "Already in Tally" and never sent twice, needs review and refused said
+# with Tally's words, and the marking fast (made-up data, the cloud stubbed in the page)
+run_posted_marks.py                   300  TDSDESK_SITE=../app/dist-test

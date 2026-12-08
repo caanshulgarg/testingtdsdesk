@@ -333,7 +333,7 @@ export function bankNothingWords(rows) {
   if (!ready.length || bankSendable(ready).length) return "";
   const n = {}; ready.forEach((r) => { const k = bankSendWhy(r); n[k] = (n[k] || 0) + 1; });
   const say = { ledger: ["needs a ledger", "need a ledger"], misread: ["may have been misread (check its amount)", "may have been misread (check their amounts)"], own: ["is the bank account itself", "are the bank account itself"],
-    review: ["needs a check with Tally", "need a check with Tally"], posted: ["is already posted", "are already posted"], vch: ["does not add up", "do not add up"], repeat: ["is marked Possible repeat", "are marked Possible repeat"], notTally: ["is not the Tally entry it was matched to", "are not the Tally entries they were matched to"],
+    review: ["needs a check with Tally", "need a check with Tally"], posted: ["is already posted", "are already posted"], sending: ["is already on its way to Tally", "are already on their way to Tally"], vch: ["does not add up", "do not add up"], repeat: ["is marked Possible repeat", "are marked Possible repeat"], notTally: ["is not the Tally entry it was matched to", "are not the Tally entries they were matched to"],
     date: ["has no proper date", "have no proper date"], nolist: ["waits for the client’s ledger list (More › Reload ledgers from Tally)", "wait for the client’s ledger list (More › Reload ledgers from Tally)"] };
   return "Nothing ready to post: " + Object.entries(n).map(([k, c]) => c + " " + ((say[k] || ["cannot go", "cannot go"])[c === 1 ? 0 : 1])).join(", ") + ".";
 }

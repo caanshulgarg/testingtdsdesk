@@ -1212,6 +1212,7 @@ function* postBankRun(ids){
   let answered = null;          // Tally's answers, once the request came back (an error after that is not "Not sent")
   // (next-fix-basics-2, F5) each line by the ONE answer the number on the button was counted with (bankSendWhy, src/js/96)
   const sendWhy = r => (typeof bankSendWhy === "function" ? bankSendWhy(r, b) : "");
+  const regSay = r => (typeof postRegLine === "function" && postRegLine(b.cid, r)) || "";   // (the posting register's words: src/js/98)
   rows = rows.filter(r => {
     const why0 = sendWhy(r), what = fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit);
     // 26-Oct-2026: a line whose ledger is this bank account's own is never posted (a Contra to and from itself)
@@ -1219,7 +1220,7 @@ function* postBankRun(ids){
     // 30-Oct-2026: a line of a batch Tally made only partly waits for Check with Tally (src/js/96); it is listed with
     // Tally's words, and goes again only once released (not found in Tally, or "post again" with the bridge looking first)
     // 19-Nov-2026: a line stored in review from a request Tally made none of (src/js/96 bankNoneHeal) goes again
-    if (why0 === "review"){ failed.push({id: r.id, what, msg: r.postError || "Needs a check with Tally", review: true}); return false; }
+    if (why0 === "review"){ failed.push({id: r.id, what, msg: r.postError || regSay(r) || "Needs a check with Tally", review: true}); return false; }
     if (r.postReview && !r.release && typeof bankNoneHeal === "function") bankNoneHeal([r]);
     if (why0 === "ledger"){
       const miss = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || bankLedgers(co).tds] : []).find(n => !exactLedger(n));
@@ -1228,7 +1229,7 @@ function* postBankRun(ids){
       failed.push({id: r.id, what, msg: r.postError, needLedger: true});
       return false;
     }
-    if (why0 && why0 !== "vch"){ failed.push({id: r.id, what, msg: why0 === "nolist" ? "FinCom has no ledger list for this client yet (More \u203a Reload ledgers from Tally)" : r.postError || "Not ready to post", needLedger: why0 === "nolist"}); return false; }
+    if (why0 && why0 !== "vch"){ failed.push({id: r.id, what, msg: why0 === "nolist" ? "FinCom has no ledger list for this client yet (More \u203a Reload ledgers from Tally)" : r.postError || regSay(r) || "Not ready to post", needLedger: why0 === "nolist"}); return false; }
     r.ledger = exactLedger(r.ledger);
     if (r.tdsAtPay) r.tdsLedger = exactLedger(r.tdsLedger || bankLedgers(co).tds);
     // re-review of the bank audit: a voucher that does not add up (a split with TDS at payment, a split other than the

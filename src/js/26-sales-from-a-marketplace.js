@@ -435,7 +435,8 @@ function* postSalesRun(){
   if (!(yield ensureTallyCompany(co))) return;
   yield syncLedgersFromTally(true, true);
 
-  let list = salesPostScope(s.list.filter(v => v.status === "ready" && !(typeof salesJobLive === "function" && salesJobLive(v))));
+  // (next-fix-posted-marks: nor one FinCom's posting register has waiting, with the Tally computer, in Tally or in review, src/js/98)
+  let list = salesPostScope(s.list.filter(v => v.status === "ready" && !(typeof salesJobLive === "function" && salesJobLive(v)) && !(typeof postRegHeld === "function" && postRegHeld(s.cid, v))));
   if (!list.length) return withPart("invoice", "salesWhy", () => toast("No invoice is ready to post" + (salesWhy() ? ": " + salesWhy().text : "") + "."));   // never silent
   s.busy = "Checking FinCom\u2019s copy of Tally for invoices already booked\u2026"; render();
   try {
