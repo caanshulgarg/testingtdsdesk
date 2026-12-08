@@ -39,7 +39,9 @@ export default function Invoices() {
   // them comes near (as the long tables do, parts/ListTable.jsx): each click on a bill drew every bill of the list again,
   // each with its TDS worked out (Tag: compute), 0.5-0.6 s at 4x with 1,500 bills to review
   const [grown, gref] = useGrow(shown.length, "bills:" + S.filter + ":" + apView("bills"), 300);
-  const many = shown.length > 500 && typeof IntersectionObserver === "function", drawn = many ? shown.slice(0, grown) : shown;
+  // the chosen bill is always drawn (Next bill, a bill opened from the table): the list is drawn down to it
+  const many = shown.length > 500 && typeof IntersectionObserver === "function", at = many ? shown.findIndex((e) => e.id === S.selected) : -1;
+  const drawn = many ? shown.slice(0, Math.max(grown, at + 1)) : shown;
   const pick = (id) => {
     S.selected = id; render();
     if (window.innerWidth < 860) { const el = document.querySelector(".detail"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
