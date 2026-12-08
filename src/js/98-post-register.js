@@ -99,7 +99,7 @@ function postRegStates(cid){
     // let it go here (regOther), has no state from it
     if (!postRegMine(cid, r)){
       const x = postRegEntry(cid, id);
-      if (r.state !== "refused" && r.state !== "released" && !(x && x.regOther === r.fincom_id)) out.set(id, {st: "review", job: postRegJob(cid, r), reason: (r.state === "in_tally" ? "In Tally in " : "Sent to Tally in ") + String(r.company).trim() + ", not this client\u2019s Tally company"});
+      if (r.state !== "refused" && r.state !== "released" && !(x && x.regOther === r.fincom_id)) out.set(id, {st: "review", job: postRegJob(cid, r), reason: (r.state === "in_tally" ? "In Tally in " : "Sent to Tally in ") + String(r.company).trim() + ", not this client\u2019s Tally company", reg: r, other: true});
       return;
     }
     out.set(id, {st: POST_REG_ST[r.state] || "", job: postRegJob(cid, r), reason: r.tally_words || "", reg: r});
@@ -111,6 +111,7 @@ function postRegStates(cid){
 // postBucket (src/js/59) from the register; null: decided as before (a refusal older than the bill's approval, a release)
 function postRegBucket(e, js){
   const r = js.reg;
+  if (js.other) return "review";   // (in another Tally company: under Errors with its words and Post it here)
   if (r.state === "in_tally") return "intally";
   if (r.state === "queued" || r.state === "sent") return "sending";
   if (r.state === "needs_review") return "review";
@@ -154,6 +155,10 @@ function postRegStatus(r, e, job, mk, tid, ctx){
   const words = typeof postReasonText === "function" ? postReasonText(r.tally_words) : String(r.tally_words || "");
   const again = {kind: "postAgain", label: "Post again"};
   const more = {id, posted: at, reg: r};
+  // (fourth re-check) a record in a Tally company that is not this client's: said as that, with Post it here (never
+  // "Tally refused it" or "No answer from Tally", which were not true of it)
+  if (!postRegMine(job.client_id || S.coId, r)) return Object.assign(mk(6, (r.state === "in_tally" ? "In Tally in " : "Sent to Tally in ") + String(r.company).trim() + " by FinCom\u2019s posting record, not this client\u2019s Tally company. Post it here too only if it belongs in both.",
+    {kind: "postHere", label: "Post it here"}, {id: {ids: []}, posted: at, reg: r, other: true}), {words: "In another Tally company"});
   switch (r.state){
     case "queued": return mk(4, "In the queue: waiting for the Tally computer to take it.", job.status === "waiting" && !job.stub ? {kind: "cancel", label: "Cancel"} : null, more);
     case "sent": return mk(5, "Tally is taking it now. Nothing to do.", null, more);
@@ -295,19 +300,30 @@ function postRegShown(cid, x, g){
 // {k: sending | posted | review | refused, old / nl: the status [class, words] of each look, line: its words, bad, reg}
 // (re-check 3, N2: asked of each line several times in a drawing, by its status, its tab, the tabs' counts and the Post
 // button: worked out once a line while one drawing or one run of code lasts, postRegMemo)
-function postRegMemo(){ const P = PostStep; if (!P.memo){ P.memo = new WeakMap(); Promise.resolve().then(() => { P.memo = null; }); } return P.memo; }
+// (fourth re-check: kept from one drawing to the next, not for one run of code only: while the register's read, the saves
+// of the bank lines, invoices and bills (BANK_REV, SALES_REV, ENTRY_REV: every setter of a line's marks saves) and the
+// list of postings are the same; and each line's answer only while its own state and marks are as they were, so a
+// mark set and drawn before any save is never answered from before)
+function postRegMemo(cid){
+  const P = PostStep, s = PostReg.by[cid] || null, br = typeof BANK_REV === "number" ? BANK_REV : 0, sr = typeof SALES_REV === "number" ? SALES_REV : 0, er = typeof ENTRY_REV === "number" ? ENTRY_REV : 0, jl = (typeof CloudJobs === "object" && CloudJobs.list) || null, k = P.mk;
+  if (!P.memo || !k || k.s !== s || k.br !== br || k.sr !== sr || k.er !== er || k.jl !== jl || k.cid !== cid || k.rd !== PostReg.readable){ P.memo = new WeakMap(); P.mk = {s, br, sr, er, jl, cid, rd: PostReg.readable}; }
+  return P.memo;
+}
+function postRegSame(c, x){ return c.st === (x.state || x.status) && c.a === x.release && c.b === x.copyGone && c.c === x.notTally && c.d === x.goneSent && c.e === x.goneFromTally && c.f === x.regOther && c.g === x.regBack && c.h === x.postClearedMark && c.i === x.postedVia && c.j === x.postJob && c.k === x.exportedAt; }
+function postRegKeep(M, x, v){ M.set(x, {v, st: x.state || x.status, a: x.release, b: x.copyGone, c: x.notTally, d: x.goneSent, e: x.goneFromTally, f: x.regOther, g: x.regBack, h: x.postClearedMark, i: x.postedVia, j: x.postJob, k: x.exportedAt}); return v; }
 function postRegShow(cid, r){
   if (!r || !REG_OPEN[r.state]) return null;
-  const M = postRegMemo(), c = M.get(r); if (c && c.st === r.state) return c.v;
-  const v = postRegShown(cid, r, postRegBank(cid, r)); M.set(r, {st: r.state, v}); return v;
+  postRegHere(cid);
+  const M = postRegMemo(cid), c = M.get(r); if (c && postRegSame(c, r)) return c.v;
+  return postRegKeep(M, r, postRegShown(cid, r, postRegBank(cid, r)));
 }
 // the same for a sales invoice to review or ready (its own record only)
 function postRegSales(cid, v){
   if (!v || (v.status !== "ready" && v.status !== "review") || (v.refused && v.status === "review")) return null;
   const s = postRegHere(cid);
   if (!s) return null;
-  const M = postRegMemo(), c = M.get(v); if (c && c.st === v.status) return c.v;
-  const out = postRegSalesNow(cid, s, v); M.set(v, {st: v.status, v: out}); return out;
+  const M = postRegMemo(cid), c = M.get(v); if (c && postRegSame(c, v)) return c.v;
+  return postRegKeep(M, v, postRegSalesNow(cid, s, v));
 }
 function postRegSalesNow(cid, s, v){
   const own = postRegGet(cid, s, v.id), tw = own ? null : postRegSalesTwins(cid), a = tw && tw.amb && tw.amb.get(String(v.id));
@@ -328,13 +344,14 @@ async function postRegNotThis(id){
 // a line or invoice held because its record is in another Tally company: a person lets it go in this client's company
 async function postRegOtherOk(kind, id){
   const b = typeof B === "function" ? B() : null, s = typeof SL === "function" ? SL() : null;
-  const x = kind === "bank" ? b && b.rows.find(r => String(r.id) === String(id)) : s && s.list.find(v => String(v.id) === String(id));
-  const g = x && (kind === "bank" ? postRegShow(b.cid, x) : postRegSales(s.cid, x));
+  const d = S.data[S.coId], bill = kind === "bill" && d && d.entries ? d.entries[id] : null;
+  const x = bill || (kind === "bank" ? b && b.rows.find(r => String(r.id) === String(id)) : kind === "sales" ? s && s.list.find(v => String(v.id) === String(id)) : null);
+  const g = x && (bill ? postRegBill(S.coId, x) : kind === "bank" ? postRegShow(b.cid, x) : postRegSales(s.cid, x));
   if (!g || !g.other) return;
   const a = await askConfirm({title: "Post it in this company too?", ok: "Post it here", body: '<p class="note">' + esc("FinCom’s posting record has this entry in " + String(g.reg.company).trim() + ", which is not this client’s Tally company. If that is the same books under another name, posting it here puts it in Tally twice.") + "</p>"});
   if (!a || a.ok === false) return;
   x.regOther = g.reg.fincom_id; PostStep.memo = null;
-  if (kind === "bank") saveBank({rows: true}, b); else saveSales();
+  if (bill){ Store.saveEntry(S.coId, x); refreshStats(S.coId); } else if (kind === "bank") saveBank({rows: true}, b); else saveSales();
   render();
 }
 // (review H1, M1) invoices uploaded again: an invoice to review or ready with no record of its own, the same number,
@@ -567,5 +584,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegNotThis, postRegOtherOk, PostStep});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep});
 /* @react-lazy: end */

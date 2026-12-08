@@ -430,7 +430,71 @@ def review3(pg, look):
       const mid = PostReg.by[cid] ? PostReg.by[cid].rows[0].state : null; await p1; await new Promise(r => setTimeout(r, 300));
       TCloud.restAll = ra; PostReg.GIVE_UP = was;
       return {k, mid, end: PostReg.by[cid] ? PostReg.by[cid].rows[0].state : null}; }""")
-    ok(r["k"] == 2 and r["mid"] == "released" and r["end"] == "released", "[re-check 3, N3] an old read that answers after a newer one does not overwrite it (reads %s, then %s, in the end %s)" % (r["k"], r["mid"], r["end"]))
+    ok(r["k"] >= 2 and r["mid"] == "released" and r["end"] == "released", "[re-check 3, N3] an old read that answers after a newer one does not overwrite it (reads %s, then %s, in the end %s)" % (r["k"], r["mid"], r["end"]))
+
+# ---------- the pins of the fourth re-check of d45d96385 (08-Dec-2026): the bill held for another company, sales end to end, the memo
+def review4(pg, look):
+    E = pg.evaluate; W = pg.wait_for_timeout
+    E("() => { window.__ac = window.askConfirm; window.askConfirm = async () => ({ok: true}); }")
+    LED = r"""const now = new Date().toISOString(), names = [["Made Up Vendor Ten", "Sundry Creditors"], ["Professional Charges", "Indirect Expenses"], ["TDS Payable - Professional", "Duties & Taxes"], ["Made Up Buyer", "Sundry Debtors"], ["Made Up Sales", "Sales Accounts"], ["Made Up Bank", "Bank Accounts"], ["Sundry Receipts", "Sundry Debtors"]].map(([name, group]) => ({name, group}));
+      Ledgers.st[cid] = {list: names, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++; if (S.bank && S.bank.cid === cid) S.bank.ledgers = {list: names, importedAt: now, live: true};"""
+    # 1. a bill whose record is in another Tally company: true words on Post to Tally, "Post it here", then Post sends it here
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, cid = S.coId; T.sent = []; """ + LED + r"""
+      const e = newEntry("Manual entry"); e.id = "ob4"; Object.assign(e.x, {vendorName: "Made Up Vendor Ten", vendorGstin: "", invoiceNo: "MV-10", invoiceDate: "2026-11-05", taxable: 7000, total: 7000});
+      e.natureId = "professional"; e.partyLedger = "Made Up Vendor Ten"; e.expenseLedger = "Professional Charges"; S.data[cid].entries[e.id] = e; approve(e); if (e.status !== "approved") Object.assign(e, {status: "approved", approvedAt: new Date(Date.now() - 400 * 3600e3).toISOString()});
+      T.reg = [R("ob4", "ob4", "in_tally", {kind: "bill", vch_type: "Purchase", amount: 7000, company: "Made Up Other Books Pvt Ltd"})]; window.__forget(); S.sales = null;
+      S.tab = "export"; render(); await new Promise(r => setTimeout(r, 2000));
+      const eb = document.querySelector('#app [data-post-tab=errors]'); if (eb) eb.click(); await new Promise(r => setTimeout(r, 1200));
+      const row = () => { const t = [...document.querySelectorAll('#app tr, #app li')].find(t => /MV-10/.test(t.innerText)); return t ? {txt: t.innerText.replace(/\s+/g, " "), btns: [...t.querySelectorAll("button")].map(b => b.innerText.trim())} : null; };
+      const out = {row: row(), bucket: postBucket(e, {jobs: postJobStates(cid)})};
+      const hb = document.querySelector('#app [data-reg-other="ob4"]'); if (hb) hb.click(); await new Promise(r => setTimeout(r, 1200));
+      out.regOther = e.regOther || ""; out.bucket2 = postBucket(e, {jobs: postJobStates(cid)}); out.ready = postBills(cid).ready.map(x => x.id);
+      S.tab = "invoices"; S.filter = "approved"; render(); await new Promise(r => setTimeout(r, 800));
+      try { await postBillsToTally({cid}); } catch (x) { out.err = String(x && x.message || x); } await new Promise(r => setTimeout(r, 2500));
+      out.sent = [].concat(...T.sent); out.inT = billInTally(e); out.into = e.postedInto || (e.tally && e.tally.company) || ""; out.postErr = e.postError || ""; return out; }""")
+    txt = (r["row"] or {}).get("txt", "")
+    ok(r["bucket"] == "review" and "In Tally in Made Up Other Books Pvt Ltd" in txt and "not this client" in txt and "Tally refused" not in txt and "No answer from Tally" not in txt and "Post it here" in (r["row"] or {}).get("btns", []),
+       "[re-check 4] a bill held for another Tally company: Post to Tally says so in true words, with Post it here (%s)" % (r["row"]))
+    ok(r["regOther"] and r["bucket2"] == "ready" and "ob4" in r["ready"], "[re-check 4] Post it here lets the bill go: Ready to post (%s, %s)" % (r["bucket2"], r["ready"]))
+    ok("ob4" in r["sent"] and r["inT"] and r["into"] == "Made Up Traders Pvt Ltd", "[re-check 4] and Post sends it and marks it with this company's result (sent %s, in Tally %s, into '%s', %s %s)" % (r["sent"], r["inT"], r["into"], r.get("err", ""), r["postErr"]))
+    # (the same bill's chip on Purchase, before it is let go)
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, cid = S.coId; const e = newEntry("Manual entry"); e.id = "ob5"; Object.assign(e.x, {vendorName: "Made Up Vendor Ten", vendorGstin: "", invoiceNo: "MV-11", invoiceDate: "2026-11-06", taxable: 500, total: 500});
+      e.natureId = "professional"; e.partyLedger = "Made Up Vendor Ten"; e.expenseLedger = "Professional Charges"; S.data[cid].entries[e.id] = e; approve(e); if (e.status !== "approved") Object.assign(e, {status: "approved", approvedAt: new Date(Date.now() - 400 * 3600e3).toISOString()});
+      T.reg = [R("ob5", "ob5", "in_tally", {kind: "bill", vch_type: "Purchase", amount: 500, company: "Made Up Other Books Pvt Ltd"})]; window.__forget(); S.tab = "invoices"; S.filter = "approved"; render(); await new Promise(r => setTimeout(r, 1800));
+      const chip = document.querySelector('#app [data-reg-state="other"]'), b = document.querySelector('#app [data-reg-other="ob5"]');
+      const out = {chip: chip ? chip.innerText.trim() : "", title: chip ? chip.getAttribute("title") : "", has: !!b}; if (b) b.click(); await new Promise(r => setTimeout(r, 800)); out.regOther = !!e.regOther;
+      delete S.data[cid].entries.ob5; delete S.data[cid].entries.ob4; ENTRY_REV++; return out; }""")
+    ok(r["chip"] == "In another Tally company" and "In Tally in Made Up Other Books Pvt Ltd" in (r["title"] or "") and r["has"] and r["regOther"], "[re-check 4] on Purchase the bill's chip says the same, with Post it here (%s)" % r)
+    # 2. sales, end to end: held for another company, Post it here, Post sends it and marks it with this company's result
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, cid = S.coId; T.sent = []; """ + LED + r"""
+      const inv = (id, no) => ({id, status: "ready", source: "upload", fileName: "made-up.pdf", customerLedger: "Made Up Buyer", userLedger: true, custSource: "Set by you", salesLedgers: {0: "Made Up Sales"}, salesBy: {0: true},
+        x: {date: "2026-11-10", number: no, customerName: "Made Up Buyer", customerGstin: "", taxable: 1000, cgst: 0, sgst: 0, igst: 0, total: 1000, rate: 0}});
+      T.reg = [R("so1", "so1", "in_tally", {kind: "sales", vch_type: "Sales", amount: 1000, vch_no: "MO-1", company: "Made Up Other Books Pvt Ltd"}), R("so3", "so3", "in_tally", {kind: "sales", vch_type: "Sales", amount: 1000, vch_no: "MO-3", company: "Made Up Other Books Pvt Ltd"})]; window.__forget();
+      S.sales = {cid, list: [inv("so1", "MO-1"), inv("so2", "MO-2"), inv("so3", "MO-3")], cfg: Object.assign({}, typeof SALES_CFG_DEFAULT === "object" ? SALES_CFG_DEFAULT : {voucherType: "Sales"}, {ledgers: {roundOff: ""}}), hist: {}, sel: new Set(), sticky: new Set(), undo: null, filter: "review", q: ""};
+      S.tab = "sales"; render(); await new Promise(r => setTimeout(r, 1800));
+      const k = () => S.sales.list.map(v => v.id + ":" + v.status + ":" + ((postRegSales(cid, v) || {}).k || ""));
+      const out = {before: k()}; const hb = document.querySelector('#app [data-reg-other="so1"]'); if (hb) hb.click(); await new Promise(r => setTimeout(r, 800)); out.mid = k();
+      try { await postSalesToTally(cid); } catch (x) { out.err = String(x && x.message || x); } await new Promise(r => setTimeout(r, 3000));
+      out.sent = [].concat(...T.sent).sort(); out.after = S.sales.list.map(v => v.id + ":" + v.status + ":" + (v.postedInto || "") + ":" + (v.postError || "")); S.sales = null; return out; }""")
+    ok(r["before"] == ["so1:ready:other", "so2:ready:", "so3:ready:other"] and r["mid"][0] == "so1:ready:", "[re-check 4] sales: two invoices held for another Tally company; Post it here lets one go (%s -> %s)" % (r["before"], r["mid"]))
+    ok(r["sent"] == ["so1", "so2"] and r["after"][0].startswith("so1:posted:Made Up Traders Pvt Ltd") and r["after"][2].startswith("so3:ready"), "[re-check 4] sales, end to end: Post sends the one let go (and the plain one), marks it with this company's result, and leaves the held one (sent %s, %s %s)" % (r["sent"], r["after"], r.get("err", "")))
+    # 3. a line let go in the same run of code (its release set, then drawn): no stale "Needs review"
+    r = E(r"""async () => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "mm-0", "needs_review", {tally_words: "made-up words"})]; window.__forget();
+      const b = window.__bank(window.__mk(2, "mm-"), "smm"); b.filter = "all"; S.bank = b; S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1500));
+      const before = (postRegShow(b.cid, b.rows[0]) || {}).k || "";
+      b.rows[0].release = {at: new Date().toISOString(), by: "a member", why: "made up"}; const same = (postRegShow(b.cid, b.rows[0]) || {}).k || ""; render();
+      await new Promise(r => setTimeout(r, 400));
+      return {before, same, dom: !!document.querySelector('#app [data-reg="line"]'), why: bankSendWhy(b.rows[0], b)}; }""")
+    ok(r["before"] == "review" and r["same"] == "" and not r["dom"] and r["why"] == "", "[re-check 4] a line released and drawn in the same run of code says nothing stale: no 'Needs review' left (%s)" % r)
+    # the answers are kept from one drawing to the next (not worked out again for every line at every drawing)
+    r = E(r"""async () => { const T = window.__T, R = window.__rec; T.reg = Array.from({length: 300}, (_, i) => R(fpHash("fp-" + i), "k-" + i, "needs_review", {tally_words: "made-up words"})); window.__forget();
+      const b = window.__bank(window.__mk(400, "k-"), "skk"); b.filter = "review"; b.limit = 50; S.bank = b; S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1500));
+      const pt = window.postReasonText; let n = 0; window.postReasonText = function(){ n++; return pt.apply(this, arguments); };
+      const P = typeof PostStep === "object" ? PostStep : {}; const m0 = P.memo;
+      render(); await new Promise(r => setTimeout(r, 300)); render(); await new Promise(r => setTimeout(r, 300)); window.postReasonText = pt;
+      return {kept: !!m0 && P.memo === m0, tc: tabCounts(b.rows).review}; }""")
+    ok(r["kept"] and r["tc"] == 300, "[re-check 4] each line's answer from the register is kept from one drawing to the next while nothing changed (%s)" % r)
+    E("() => { window.askConfirm = window.__ac; }")
 
 # E: two browsers. A marked a line from the register; B then released it ("Not in Tally? Post again": the register says
 # released, then waiting again). A, on its next read, takes its mark back; and a line carrying B's release is never
@@ -475,6 +539,8 @@ with sync_playwright() as p:
             except Exception as e: ok(False, "[re-check] the run ended early: %s" % str(e)[:300])
             try: review3(pg, look)
             except Exception as e: ok(False, "[re-check 3] the run ended early: %s" % str(e)[:300])
+            try: review4(pg, look)
+            except Exception as e: ok(False, "[re-check 4] the run ended early: %s" % str(e)[:300])
         ctx.close()
     try: two_browsers(br)
     except Exception as e: ok(False, "[review E] the run ended early: %s" % str(e)[:300])

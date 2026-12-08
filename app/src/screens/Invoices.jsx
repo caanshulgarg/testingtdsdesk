@@ -13,7 +13,8 @@ function Tag({ e }) {
   if (S.reading[e.id]) return <span className="tag no">Reading…</span>;
   // next-fix-posted-marks: what FinCom's posting register says of an approved bill not marked posted (src/js/98)
   const rg = typeof postRegBill === "function" ? postRegBill(S.coId, e) : null;
-  if (rg) return <span className={"tag " + rg.old[0]} data-reg-state={rg.k} title={rg.line}>{rg.old[1]}</span>;
+  if (rg) return <><span className={"tag " + rg.old[0]} data-reg-state={rg.k} title={rg.line}>{rg.old[1]}</span>
+    {rg.other && <> <button className="linkbtn" data-reg-other={e.id} onClick={(ev) => { ev.stopPropagation(); postRegOtherOk("bill", e.id); }}>Post it here</button></>}</>;
   if (e.status === "approved") return e.exportedAt ? <span className="tag stamp">Sent</span> : <span className="tag ok">TDS {money0(e.snapshot ? e.snapshot.tds : 0)}</span>;
   if (e.status === "rejected") return <span className="tag no">No entry</span>;
   if (e.status === "duplicate") return <span className="tag warn">Duplicate</span>;
