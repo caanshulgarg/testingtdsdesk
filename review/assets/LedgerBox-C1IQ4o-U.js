@@ -1,0 +1,1 @@
+import{j as r}from"./index-u3Q4DrIl.js";import{C as m}from"./CommitBox-Br6z2BtZ.js";function f({fk:o,className:t="lgbox",...a}){return r.jsx(m,{className:t,"data-ac":"1","data-fk":o,autoComplete:"off",...a})}export{f as L};
