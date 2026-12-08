@@ -189,7 +189,9 @@ const ser = res => res.error ? "ERR:" + res.error : JSON.stringify([res.rows, re
       const g = make(2000 + seed, o6), w = await NEW.read(g.pages), b = await OFF.read(g.pages);
       const gw = grade(g.lines, w), gb = grade(g.lines, b);
       n++; if (gw.right > gb.right) better++; else if (gw.right === gb.right) same++; else { worse++; if (first.length < 5) first.push(2000 + seed); }
-      if (w.rows && ser(w) !== ser(b)) wrong += w.rows.filter(r => r.dirSure && r.debit > 0).length;
+      // (a signed column's "-" lines are withdrawals as printed, dirSure too: run_bank_kotak_signed.js; a "+" line never one)
+      const wd = new Set(g.lines.filter(t => !t.cr).map(t => t.date + "|" + Math.round(t.a * 100)));
+      if (w.rows && ser(w) !== ser(b)) wrong += w.rows.filter(r => r.dirSure && r.debit > 0 && !wd.has(r.date + "|" + Math.round(r.debit * 100))).length;
       if (b.error && !o6.open){ refNoOpen++; if (ser(w) === ser(b)) refSame++; }
       if (o6.open){ withOpen++; if (gw.right === g.lines.length && !gw.held) allOpen++; }
       if (ser(w) !== ser(b) && (gw.held || gw.wrongSide)) heldNew++;

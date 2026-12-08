@@ -629,8 +629,15 @@ function plusAmounts(rows, opening){
   if (!rows.some(r => r.plus)) return;
   const has = v => v !== null && v !== undefined, T = rows.length > 1 && rows[0].date > rows[rows.length - 1].date ? rows.slice().reverse() : rows, ok = new Set();
   T.forEach((r, i) => { const p = i ? T[i - 1].balance : opening; if (r.plus && has(p) && has(r.balance) && Math.abs(r2(p + r.plus.v) - r.balance) <= 0.011) ok.add(r); });
-  if (!ok.size) return;
-  return rows.map(r => ok.has(r) ? Object.assign({}, r, {amts: [{t: r.plus.t, i: r.plus.i, v: r.plus.v}], narr: r.plus.narr, plusRead: true}) : Object.assign({}, r));
+  // a signed column (Kotak's DEBIT/CREDIT: "+1.00", "-4,335.00"): every line's one amount printed with its sign, minus too,
+  // and each line after the oldest taken by it from the balance before to its own: the signs are the sides, the oldest's too
+  // (not an oldest line whose amount is its balance: a brought-forward line repeating the opening)
+  const sg = r => r.plus ? r.plus.v : r.amts.length === 1 && /^-/.test(r.amts[0].t.s) ? r.amts[0].v : null;
+  const signedCol = T.length > 2 && T.some(r => !r.plus) && T.every((r, i) => has(sg(r)) && has(r.balance) && (i ? Math.abs(r2(T[i - 1].balance + sg(r)) - r.balance) <= 0.011 : Math.abs(Math.abs(sg(r)) - Math.abs(r.balance)) > 0.011));
+  if (!ok.size && !signedCol) return;
+  const out = rows.map(r => ok.has(r) || signedCol && r.plus ? Object.assign({}, r, {amts: [{t: r.plus.t, i: r.plus.i, v: r.plus.v}], narr: r.plus.narr, plusRead: true}) : Object.assign({}, r, signedCol ? {plusRead: "dr"} : {}));
+  out.signedCol = signedCol;
+  return out;
 }
 function parseByLines(pages){
   const rows = [], meta = [];
@@ -742,8 +749,9 @@ function parseByLines(pages){
   // with them is kept only where: no balance or opening changes its sign from what is printed and the statement is not
   // taken for an overdraft printed without its sign; no amount is worked out from the balances; every line follows the
   // running balance, none held; it agrees better with the balances than the reading without (the measure readStatement
-  // chooses a reader on); and, where the reading without would be refused, an opening balance is printed, so that every
-  // line of it, the oldest too, is checked by a balance before it. Otherwise the statement is read as before.
+  // chooses a reader on; a signed column, plusAmounts: as well); and, where the reading without would be refused, an
+  // opening balance is printed, so that every line of it, the oldest too, is checked by a balance before it. Otherwise the
+  // statement is read as before.
   const opening = statementMeta(meta).opening, plus = plusAmounts(rows, opening), printed = plus && plus.map(r => r.balance), asRead = linesOut(rows, meta, curPage);
   if (!plus) return asRead;
   const withPlus = linesOut(plus, meta, curPage), has = v => v !== null && v !== undefined;
@@ -752,7 +760,8 @@ function parseByLines(pages){
   if (chk.bad || chk.od || (has(opening) && m.opening !== opening)) return asRead;
   const was = scoreParse(asRead);
   if (was <= 0 && !has(opening)) return asRead;
-  return scoreParse(withPlus) > was ? withPlus : asRead;
+  const sc = scoreParse(withPlus);
+  return sc > was || plus.signedCol && sc === was ? withPlus : asRead;
 }
 // direction from the balance movement; unknown rows by the column their amount sits in
 function linesOut(rows, meta, curPage){
@@ -770,7 +779,7 @@ function linesOut(rows, meta, curPage){
       }
     }
     if (!dir) dir = r.cd;
-    if (r.plusRead) dir = "cr";          // the printed plus states it: a deposit, never turned round to fit (dirSure, below)
+    if (r.plusRead) dir = r.plusRead === "dr" ? "dr" : "cr";          // the printed plus (or a signed column's minus) states it: never turned round to fit (dirSure, below)
     r.dir = dir; r.amt = amt;
     if (dir && r.amts.length && !r.plusRead){ const e = r.amts[r.amts.length - 1].t; (dir === "dr" ? drEdges : crEdges).push(e.x + e.w); }
     prevBal = r.balance;
