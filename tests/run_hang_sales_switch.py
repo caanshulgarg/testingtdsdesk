@@ -11,7 +11,8 @@ this one: the steps are measured with the CPU slowed SLOW times (default 3, Chro
   1. Sales open on the large list (rows drawn under To review);
   2. the sidebar's client card: no frame with over LONG_MS (default 200) of script from the click until the switcher is
      shown;
-     the switcher open, its search box focused, every client listed; the arrow keys move the choice, kept in view;
+     the switcher open, its search box focused, every client in its list (only those in view drawn, all announced:
+     next-fix-open-layout); the arrow keys move the choice, kept in view;
   3. typing in the switcher's box: no frame with over LONG_MS of script, the list narrowed to the client typed;
   4. Esc: no frame with over LONG_MS of script, the switcher shut, Sales still shown with the same rows;
   5. the switcher still opens a client: F3, then a click on the client, opens it (the page drawn as before).
@@ -60,7 +61,7 @@ MAKE = """(n) => { const s = SL(), list = [];
 INSTR = """() => { window.__lt = [];
   new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__lt.push([Math.round((e.scripts || []).reduce((a, x) => a + x.duration, 0)), Math.round(e.duration)]))).observe({type: 'long-animation-frame'}); }"""
 def worst(lt): return max([x[0] for x in lt] or [0])
-WHERE = "() => ({open: S.view + '/' + S.tab, co: S.coId, n: SL() ? SL().list.length : -1, sw: !!S.switcher, shown: !!document.querySelector('#modal .sw'), items: document.querySelectorAll('#modal .swlist li[role=option]').length, focus: !!document.activeElement && !!document.activeElement.closest('#modal .sw')})"
+WHERE = "() => ({open: S.view + '/' + S.tab, co: S.coId, n: SL() ? SL().list.length : -1, sw: !!S.switcher, shown: !!document.querySelector('#modal .sw'), items: document.querySelectorAll('#modal .swlist li[role=option]').length, all: (() => { const o = document.querySelector('#modal .swlist li[role=option]'); return o ? +o.getAttribute('aria-setsize') : 0; })(), focus: !!document.activeElement && !!document.activeElement.closest('#modal .sw')})"
 ROWS = "() => document.querySelectorAll('#app table.bk-table tbody tr').length"
 
 def step(pg, cdp, act):
@@ -100,13 +101,14 @@ try:
         lt = step(pg, cdp, lambda: pg.click('#side [data-side-client="change"]'))
         now = pg.evaluate(WHERE)
         ok(worst(lt) <= LONG_MS, "2. the client card on Sales (CPU %gx slower): no frame with over %d ms of script ([script, frame] ms: %s)" % (SLOW, LONG_MS, lt[:8]))
-        ok(now["sw"] and now["shown"] and now["focus"] and now["items"] == len(others) + 1, "   the switcher open, its box focused, every client listed (%s)" % now)
+        # (next-fix-open-layout: only the clients in view are drawn, every one in its list: all announced, aria-setsize)
+        ok(now["sw"] and now["shown"] and now["focus"] and now["all"] == len(others) + 1 and 0 < now["items"] < 80, "   the switcher open, its box focused, every client in its list (%s)" % now)
         # the arrow keys still move the choice and keep it in view (the list scrolled to it)
         for _ in range(40): pg.keyboard.press("ArrowDown")
         pg.wait_for_timeout(400)
         a = pg.evaluate("""() => { const li = [...document.querySelectorAll('#modal .swlist li[role=option]')], i = li.findIndex((x) => x.getAttribute('aria-selected') === 'true'),
           ul = document.querySelector('#modal .swlist').getBoundingClientRect(), r = li[i] ? li[i].getBoundingClientRect() : null;
-          return {i, idx: S.switcher.idx, seen: !!r && r.top >= ul.top - 1 && r.bottom <= ul.bottom + 1}; }""")
+          return {i: li[i] ? +li[i].getAttribute('aria-posinset') - 1 : -1, idx: S.switcher.idx, seen: !!r && r.top >= ul.top - 1 && r.bottom <= ul.bottom + 1}; }""")
         for _ in range(40): pg.keyboard.press("ArrowUp")
         pg.wait_for_timeout(400)
         ok(a["i"] == 40 and a["idx"] == 40 and a["seen"] and pg.evaluate("S.switcher.idx") == 0, "   ↓ 40 times: the 41st client chosen and in view of the list; ↑ back to the first (%s)" % a)
