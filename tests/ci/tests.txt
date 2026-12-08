@@ -799,7 +799,9 @@ run_bridge_sweep.js                   60
 # the same clicks stay short and nothing is reported
 run_hang_outside.py                   300  TDSDESK_SITE=../app/dist-test
 # next-fix-freezes-7 (05-Dec-2026, FINCOM-APP-STAGING-K, -1C): opening a client from the sidebar's card and Transactions
-# from "Posted entries older than 24 hours are in Transactions": no script lays out the page just drawn in its own task
+# from "Posted entries older than 24 hours are in Transactions": no script lays out the page just drawn in its own task;
+# next-fix-open-layout (08-Dec-2026, K): in a client, the sidebar's card opening the switcher of 301 made-up clients: its focus
+# after the browser's own layout and paint, not in the click's task; a letter typed at once still goes into its box
 run_hang_layout_open.py               300  TDSDESK_SITE=../app/dist-test
 # the new look's bank table as wide as its box: the suggested ledger, its ✓, the New tag and Create, the voucher type and
 # Split / Rule / ✕ in view at 1366-1500 px, also with column widths kept from the classic look (04-Dec-2026, the owner)

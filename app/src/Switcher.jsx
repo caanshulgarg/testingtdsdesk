@@ -5,11 +5,14 @@ import { subscribeSw, swSnapshot } from "./store.js";
 import { createPortal } from "react-dom";
 import Button from "./parts/Button.jsx";
 import { useDismiss } from "./parts/dismiss.js";
+import { afterPaint } from "./nav.js";
 
 // Ctrl+K, then a question: the switcher's last line asks FinCom Assistant (src/js/75-assistant.js)
 // the last line asks FinCom Assistant: only while the firm has it on (off by default)
 const askOn = () => !!(S.switcher && S.switcher.q) && typeof ASST === "object" && ASST.on();
 function askFromSwitcher() { const q = S.switcher && S.switcher.q; closeSwitcher(); if (q && typeof ASST === "object") { ASST.open(q); ASST.ask(q); } }
+
+const k1 = (ev) => ev.key && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey;
 
 export default function Switcher() {
   // drawn by itself when only the switcher changed (renderSwitcher: FinComReact.sw, store.js), with the page otherwise
@@ -20,7 +23,10 @@ export default function Switcher() {
   useDismiss(!!sw, box, () => closeSwitcher());
   useLayoutEffect(() => { modal.classList.toggle("hidden", !sw); });
   const open = !!sw;
-  useEffect(() => { if (open && input.current) input.current.focus(); }, [open]);
+  // the focus in the box once the browser has laid out and painted the switcher itself (afterPaint, nav.js). In the click's
+  // own task (FINCOM-APP-STAGING-K, staging 08-Dec-2026: 2,043 ms, 2,037 of it layout forced by React's click handler, the
+  // sidebar's client card in a client) the focus laid the whole page out there and then, with every client listed
+  useEffect(() => { if (!open) return undefined; return afterPaint(() => { if (S.switcher && input.current && document.activeElement !== input.current) input.current.focus(); }); }, [open]);
   // a click on the dark area around the box closes it
   useEffect(() => {
     const out = (e) => { if (e.target === modal) closeSwitcher(); };
@@ -36,6 +42,8 @@ export default function Switcher() {
     if (!open) return;
     const keys = (ev) => {
       if (!S.switcher) return;   // taken away by a page change (closeSwitcher(true)) that has not drawn yet
+      // a letter typed before the box has the focus (the frame after the click) still goes into the box
+      if (input.current && k1(ev) && !(box.current && box.current.contains(document.activeElement))) input.current.focus();
       const list = switcherList(), k = ev.key;
       if (k === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeSwitcher(); }   // Esc closes the switcher only, not the client too
       else if (k === "ArrowDown") { ev.preventDefault(); S.switcher.idx = Math.min(list.length - (askOn() ? 0 : 1), S.switcher.idx + 1); renderSwitcher(); }

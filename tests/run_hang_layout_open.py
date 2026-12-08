@@ -23,6 +23,13 @@ Checks, each traced with Chrome's timeline:
      the launcher placed (its place and --ask-fab-space set);
   2. Purchase, then "Transactions →": the same; the list's first 300 rows drawn, the row standing for the rest as tall as
      they would be; the "more columns" arrow shown exactly when the box scrolls sideways.
+  3. (next-fix-open-layout: FINCOM-APP-STAGING-K, staging 08-Dec-2026 11:43 IST, build mxe7uex7-39ce1b = 00a80a23c, 2,043 ms,
+     layout_ms 2,037, pos 247092 = React's dispatchDiscreteEvent: the click on the sidebar's client card in a client) the
+     card in the client with CLIENTS (default 300) more made-up clients: the switcher's focus() on its box, an effect run
+     inside the click's task, laid out the page and the switcher with every client there and then (3,207 objects here).
+     Now the focus waits for afterPaint; checked: no layout forced over DIRTY objects in that click, every client listed,
+     the focus in the box, Esc closes, letters typed at once after the click still go into the box, F3 the same. Each
+     read of a size or focus after a write in the same task is printed with its stack (a MutationObserver trap).
 The long frames (Long Animation Frames, as the reporter reads them) are printed for each step, with CPU slowed SLOW
 times (default 4).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_hang_layout_open.py"""
@@ -36,6 +43,7 @@ PORT = int(os.environ.get("HANG_LAYOUT_PORT") or 8774)
 ROWS = int(os.environ.get("ROWS") or 1200)
 DIRTY = int(os.environ.get("DIRTY") or 150)
 SLOW = float(os.environ.get("SLOW") or 4)
+CLIENTS = int(os.environ.get("CLIENTS") or 300)
 fails, errors = [], []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
@@ -70,6 +78,19 @@ SETUP = """(N) => {
 LOAF = """() => { window.__loaf = []; if (window.__loafO) return; window.__loafO = new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (e.duration > 100) window.__loaf.push({ms: Math.round(e.duration),
   scripts: e.scripts.map((s) => ({inv: s.invoker, file: (s.sourceURL || '').split('/').pop().split('?')[0], pos: s.sourceCharPosition, ms: Math.round(s.duration), layout_ms: Math.round(s.forcedStyleAndLayoutDuration)}))}); }));
   window.__loafO.observe({type: 'long-animation-frame'}); }"""
+# more made-up clients for the switcher (step 3)
+MORE = """(n) => { for (let i = 0; i < n; i++) { const c = newCompany({name: "ZZ Made-up Client " + i, gstin: ""}); S.companies[c.id] = c; c.stats = {drafts: i % 7}; } render(); }"""
+# each read that lays the page out (a size, a place, a focus) once the page was written to in the same task, with its stack
+# (the MutationObserver's records taken at the read: any record means a write since the task began)
+TRAP = """() => { window.__reads = []; window.__trapOff = false; if (window.__trap) return; window.__trap = true;
+  const mo = new MutationObserver(() => {}); mo.observe(document, {subtree: true, childList: true, attributes: true, characterData: true});
+  let dirty = false;
+  const hit = (name) => { if (window.__trapOff) return; if (mo.takeRecords().length && !dirty) { dirty = true; setTimeout(() => { dirty = false; }, 0); }
+    if (dirty) window.__reads.push(name + ' < ' + (new Error().stack || '').split('\\n').slice(2, 6).map((s) => s.trim()).join(' < ')); };
+  const E = Element.prototype, H = HTMLElement.prototype;
+  [[H, 'focus'], [E, 'scrollIntoView'], [E, 'getBoundingClientRect'], [E, 'getClientRects']].forEach(([o, k]) => { const f = o[k]; o[k] = function () { hit(k); return f.apply(this, arguments); }; });
+  [[H, 'offsetWidth'], [H, 'offsetHeight'], [H, 'offsetTop'], [H, 'offsetLeft'], [H, 'offsetParent'], [E, 'scrollHeight'], [E, 'scrollWidth'], [E, 'clientWidth'], [E, 'clientHeight'], [H, 'innerText']].forEach(([o, k]) => {
+    const d = Object.getOwnPropertyDescriptor(o, k); if (!d || !d.get) return; Object.defineProperty(o, k, Object.assign({}, d, {get() { hit(k); return d.get.call(this); }})); }); }"""
 
 def traced(ctx, pg, act, settle, arg=None):
     """Chrome's Layout events from act() until settle() holds and 1.5 s more: [(ms, dirty objects, the script's frames)]
@@ -139,6 +160,29 @@ try:
         pg.evaluate("() => { const w = document.querySelector('.txnwrap'); w.scrollLeft = w.scrollWidth; }"); pg.wait_for_timeout(600)
         r2 = pg.evaluate("() => { const w = document.querySelector('.txnwrap'); return [w.scrollLeft + w.clientWidth < w.scrollWidth - 2, !!document.querySelector('.txnscroll.more .txn-more')]; }")
         ok(r2[0] == r2[1], "scrolled to the right end: the arrow follows (%s)" % r2)
+
+        print("\n3. In the client, the sidebar's client card (change client): the switcher with %d clients" % (CLIENTS + 1))
+        pg.evaluate("() => { S.tab = 'dash'; render(); }"); pg.evaluate(MORE, CLIENTS); pg.wait_for_timeout(2000)
+        ok(pg.locator("[data-side-client=change]").count() == 1, "the card says change client")
+        pg.evaluate(LOAF); pg.evaluate(TRAP)
+        forced = traced(ctx, pg, lambda: pg.click("[data-side-client=change]"),
+                        "() => !!S.switcher && !!document.querySelector('#modal:not(.hidden) .sw') && document.activeElement === document.querySelector('#modal .sw input')")
+        reads = pg.evaluate("() => { window.__trapOff = true; return window.__reads || []; }")
+        for x in reads[:4]: print("       read after a write in the same task: %s" % x[:300])
+        report("the switcher opened from the card", forced, pg)
+        r = pg.evaluate("() => [document.querySelectorAll('#modal .sw .swlist li').length, document.activeElement === document.querySelector('#modal .sw input')]")
+        ok(r[0] == CLIENTS + 1 and r[1], "the switcher lists every client, the focus in its box, as before (%s)" % r)
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(800)
+        ok(pg.evaluate("() => !S.switcher && document.getElementById('modal').classList.contains('hidden')"), "Esc closes it")
+        # typed at once after the click (before the next frame): the letters still go to the box
+        pg.click("[data-side-client=change]"); pg.keyboard.type("Client 12", delay=0); pg.wait_for_timeout(800)
+        r = pg.evaluate("() => [S.switcher && S.switcher.q, (document.querySelector('#modal .sw input') || {}).value, document.querySelectorAll('#modal .sw .swlist li').length]")
+        ok(r[0] == "Client 12" and r[1] == "Client 12" and 1 <= r[2] < 20, "typed right after the click: the box has it, the list found by it (%s)" % r)
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
+        # F3 opens it the same way
+        pg.keyboard.press("F3"); pg.wait_for_timeout(800)
+        ok(pg.evaluate("() => !!S.switcher && document.activeElement === document.querySelector('#modal .sw input')"), "F3 opens it with the focus in its box")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
         br.close()
 finally:
     srv.shutdown()
