@@ -121,6 +121,11 @@ nav.sbar button[role="tab"] .sbar-n { margin-left: 6px; }
 [role="dialog"].firmsetup-scrim { display: block; padding: 0; width: min(calc(100vw - 32px), 480px); }
 .sw { border: 1px solid var(--border); border-radius: var(--radius-surface); box-shadow: var(--shadow-floating); background: var(--surface-raised);
   animation: arc-fade var(--duration-fast) var(--ease-enter); }
+/* next-fix-open-layout: the dark area the switcher sits in (#modal) laid out, styled and painted by itself: opening the
+   switcher leaves the page under it as it is (no restyle, no reflow). #modal is fixed over the whole window, so its size
+   is the window's whatever it holds. (Not on .sw itself: layout or paint containment there moved its lines by a part of a
+   pixel, and #modal already holds it) */
+#modal:not(.hidden) { contain: strict; }
 /* The confirm box (askConfirm in src/js/23, and "Save your changes?" in src/js/60) in Arc's Dialog
    (src/arc/registry/components/dialog/dialog.module.css): its overlay, a panel in the middle, a header with the title over
    a rule, the body, and the buttons in a footer. Styles only: the box keeps its markup, ids (#confirmBox, #cbxT, #cbxCheck,

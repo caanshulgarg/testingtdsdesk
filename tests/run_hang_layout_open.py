@@ -30,6 +30,13 @@ Checks, each traced with Chrome's timeline:
      Now the focus waits for afterPaint; checked: no layout forced over DIRTY objects in that click, every client listed,
      the focus in the box, Esc closes, letters typed at once after the click still go into the box, F3 the same. Each
      read of a size or focus after a write in the same task is printed with its stack (a MutationObserver trap).
+     Then (the same K, the click's frame itself: the switcher drew every client of the firm at once, and the browser laid
+     out and painted every line in the click's frame) with CLIENTS + 1 and BIG_CLIENTS + 1 (default 2,001) clients: the
+     click's Long Animation Frame, median of TIMES (5) at CPU SLOW, within BUDGET (50 ms: none reported) and BUDGET_BIG
+     (120 ms) [a99a9a671: 82 and 380 ms; now none over 50 ms]; fewer than 80 lines drawn while all are announced
+     (aria-setsize, aria-posinset); every client reached: the list scrolled to its end shows the last, the mouse wheel,
+     End, Home, PageDown/PageUp, ArrowDown/ArrowUp (the line chosen in view), "Client 1999" typed finds it, Enter opens it;
+     Esc, letters typed at once and F3 as before.
 The long frames (Long Animation Frames, as the reporter reads them) are printed for each step, with CPU slowed SLOW
 times (default 4).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_hang_layout_open.py"""
@@ -44,6 +51,10 @@ ROWS = int(os.environ.get("ROWS") or 1200)
 DIRTY = int(os.environ.get("DIRTY") or 150)
 SLOW = float(os.environ.get("SLOW") or 4)
 CLIENTS = int(os.environ.get("CLIENTS") or 300)
+BIG = int(os.environ.get("BIG_CLIENTS") or 2000)
+TIMES = int(os.environ.get("TIMES") or 5)
+BUDGET = int(os.environ.get("BUDGET") or 50)
+BUDGET_BIG = int(os.environ.get("BUDGET_BIG") or 120)
 fails, errors = [], []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
@@ -79,7 +90,7 @@ LOAF = """() => { window.__loaf = []; if (window.__loafO) return; window.__loafO
   scripts: e.scripts.map((s) => ({inv: s.invoker, file: (s.sourceURL || '').split('/').pop().split('?')[0], pos: s.sourceCharPosition, ms: Math.round(s.duration), layout_ms: Math.round(s.forcedStyleAndLayoutDuration)}))}); }));
   window.__loafO.observe({type: 'long-animation-frame'}); }"""
 # more made-up clients for the switcher (step 3)
-MORE = """(n) => { for (let i = 0; i < n; i++) { const c = newCompany({name: "ZZ Made-up Client " + i, gstin: ""}); S.companies[c.id] = c; c.stats = {drafts: i % 7}; } render(); }"""
+MORE = """([a, n]) => { for (let i = a; i < n; i++) { const c = newCompany({name: "ZZ Made-up Client " + i, gstin: ""}); S.companies[c.id] = c; c.stats = {drafts: i % 7}; } render(); }"""
 # each read that lays the page out (a size, a place, a focus) once the page was written to in the same task, with its stack
 # (the MutationObserver's records taken at the read: any record means a write since the task began)
 TRAP = """() => { window.__reads = []; window.__trapOff = false; if (window.__trap) return; window.__trap = true;
@@ -117,6 +128,78 @@ def traced(ctx, pg, act, settle, arg=None):
         st = b.get("stackTrace") or []
         if st: out.append((round(e.get("dur", 0) / 1000), int(b.get("dirtyObjects") or 0), " < ".join("%s %s:%s:%s" % (f.get("functionName") or "?", (f.get("url") or "").split("/")[-1].split("?")[0], f.get("lineNumber"), f.get("columnNumber")) for f in st[:4])))
     return sorted(out, key=lambda x: -x[1])
+
+# the click's own frame: the Long Animation Frame the click's task is in (0 when under 50 ms, none reported), and the click's
+# Event Timing duration (from the click to the next paint)
+FRAME_ON = """() => { window.__lo = []; window.__ev = []; if (window.__frameO) return; window.__frameO = true;
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__lo.push({t: e.startTime, ms: e.duration}))).observe({type: 'long-animation-frame'});
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (e.name === 'click') window.__ev.push({t: e.startTime, ms: e.duration}); })).observe({type: 'event', durationThreshold: 16});
+  document.addEventListener('click', (e) => { window.__tc = e.timeStamp; }, true); }"""
+FRAME = """() => { const t = window.__tc, lo = window.__lo.filter((e) => e.t <= t + 1 && t <= e.t + e.ms), ev = window.__ev.filter((e) => Math.abs(e.t - t) < 2);
+  return [Math.round(Math.max(0, ...lo.map((e) => e.ms))), Math.round(Math.max(0, ...ev.map((e) => e.ms)))]; }"""
+# the switcher's list as drawn: options drawn, the full count announced, the active one, the first and last drawn
+SWL = """() => { const ul = document.querySelector('#modal .sw .swlist'), li = [...document.querySelectorAll('#modal .sw .swlist li[role=option]:not([data-sw-ask])')], nm = (x) => x.querySelector('b').textContent, a = li.find((x) => x.getAttribute('aria-selected') === 'true');
+  const r = ul ? ul.getBoundingClientRect() : null, ar = a ? a.getBoundingClientRect() : null, L = S.switcher ? switcherList() : [];
+  return {drawn: li.length, setsize: li.length ? +li[0].getAttribute('aria-setsize') : 0, total: L.length, idx: S.switcher ? S.switcher.idx : -1,
+    first: li.length ? nm(li[0]) : '', lastPos: li.length ? +li[li.length - 1].getAttribute('aria-posinset') : 0,
+    last: li.length ? nm(li[li.length - 1]) : '', active: a ? nm(a) : '', activePos: a ? +a.getAttribute('aria-posinset') : 0,
+    inView: !!(r && ar && ar.top >= r.top - 1 && ar.bottom <= r.bottom + 1), listFirst: L.length ? L[0].name : '', listLast: L.length ? L[L.length - 1].name : '',
+    scroll: ul ? [Math.round(ul.scrollTop), ul.scrollHeight, ul.clientHeight] : null, focus: document.activeElement === document.querySelector('#modal .sw input')}; }"""
+SW_READY = "() => !!S.switcher && !!document.querySelector('#modal:not(.hidden) .sw') && document.activeElement === document.querySelector('#modal .sw input')"
+
+def switcher_case(ctx, pg, n, frames):
+    """the switcher with n clients: the click's frame (median of TIMES at SLOW), every client reachable, the keys, Esc, F3"""
+    pg.evaluate(FRAME_ON)
+    cdp = ctx.new_cdp_session(pg); cdp.send("Emulation.setCPUThrottlingRate", {"rate": SLOW})
+    lo, ev = [], []
+    for _ in range(TIMES):
+        pg.click("[data-side-client=change]"); pg.wait_for_function(SW_READY, timeout=30000); pg.wait_for_timeout(700)
+        a, b = pg.evaluate(FRAME); lo.append(a); ev.append(b)
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(700)
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1}); cdp.detach()
+    m = sorted(lo)[TIMES // 2]; frames[n] = {"loaf_ms": m, "loaf": lo, "event_ms": sorted(ev)[TIMES // 2], "event": ev}
+    budget = BUDGET if n < 1000 else BUDGET_BIG
+    ok(m <= budget, "%d clients: the click's long animation frame, median of %d at CPU %gx, %d ms <= %d ms (each: %s; the click's Event Timing: %s)" % (n, TIMES, SLOW, m, budget, lo, ev))
+    pg.click("[data-side-client=change]"); pg.wait_for_function(SW_READY, timeout=30000); pg.wait_for_timeout(500)
+    s = pg.evaluate(SWL)
+    ok(s["total"] == n and s["setsize"] == n and 0 < s["drawn"] < 80 and s["first"] == s["listFirst"] and s["focus"],
+       "%d clients: opened with the focus in its box, %d options drawn (< 80), all %d announced (aria-setsize %d), the first as before (%s)" % (n, s["drawn"], n, s["setsize"], s["first"]))
+    # the scrollbar dragged to the end: the last client shown (and its place in the list announced)
+    pg.evaluate("() => { const ul = document.querySelector('#modal .sw .swlist'); ul.scrollTop = ul.scrollHeight; }"); pg.wait_for_timeout(500)
+    s = pg.evaluate(SWL)
+    ok(s["last"] == s["listLast"] and s["lastPos"] == n and s["drawn"] < 80, "%d clients: scrolled to the end, the last client shown (%s, %d of %d), %d drawn" % (n, s["last"], s["lastPos"], n, s["drawn"]))
+    # the mouse wheel back up a little: other rows drawn
+    box = pg.locator("#modal .sw .swlist").bounding_box(); pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    pg.mouse.wheel(0, -1500); pg.wait_for_timeout(600)
+    s2 = pg.evaluate(SWL)
+    ok(s2["scroll"][0] < s["scroll"][0] and s2["lastPos"] < n and s2["drawn"] < 80, "%d clients: the mouse wheel scrolls back up, the rows there drawn (%s .. %s)" % (n, s2["first"], s2["last"]))
+    # the keys: End to the last, Home to the first, PageDown, ArrowDown, ArrowUp
+    pg.keyboard.press("End"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
+    ok(s["idx"] == n - 1 and s["active"] == s["listLast"] and s["activePos"] == n and s["inView"], "%d clients: End goes to the last client, in view (%s)" % (n, s["active"]))
+    pg.keyboard.press("Home"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
+    ok(s["idx"] == 0 and s["active"] == s["listFirst"] and s["inView"], "%d clients: Home back to the first (%s)" % (n, s["active"]))
+    pg.keyboard.press("PageDown"); pg.wait_for_timeout(300); pg.keyboard.press("PageDown"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
+    ok(s["idx"] > 4 and s["inView"] and s["activePos"] == s["idx"] + 1, "%d clients: PageDown twice moves down a page each (now %d, in view)" % (n, s["idx"]))
+    k = s["idx"]; pg.keyboard.press("PageUp"); pg.wait_for_timeout(300); pg.keyboard.press("ArrowDown"); pg.wait_for_timeout(300); pg.keyboard.press("ArrowUp"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
+    ok(0 < s["idx"] < k and s["inView"], "%d clients: PageUp, ArrowDown, ArrowUp (now %d, in view)" % (n, s["idx"]))
+    # typed: the filter runs on all the clients
+    want = "ZZ Made-up Client %d" % (n - 2)
+    pg.keyboard.type("Client %d" % (n - 2)); pg.wait_for_timeout(600); s = pg.evaluate(SWL)
+    ok(s["drawn"] == 1 and s["active"] == want, "%d clients: typing \"Client %d\" finds it (%d shown: %s)" % (n, n - 2, s["drawn"], s["active"]))
+    cid = pg.evaluate("(w) => Object.values(S.companies).find((c) => c.name === w).id", want)
+    pg.keyboard.press("Enter"); pg.wait_for_timeout(2500)
+    ok(pg.evaluate("(cid) => !S.switcher && S.view === 'company' && S.coId === cid", cid), "%d clients: Enter opens that client" % n)
+    pg.wait_for_function("() => !!document.querySelector('[data-side-client=change]')", timeout=30000); pg.wait_for_timeout(800)
+    # Esc closes; letters typed at once after the click go into the box; F3 opens it with the focus in its box
+    pg.click("[data-side-client=change]"); pg.wait_for_function(SW_READY, timeout=30000); pg.keyboard.press("Escape"); pg.wait_for_timeout(600)
+    ok(pg.evaluate("() => !S.switcher && document.getElementById('modal').classList.contains('hidden')"), "%d clients: Esc closes it" % n)
+    pg.click("[data-side-client=change]"); pg.keyboard.type("Client 12", delay=0); pg.wait_for_timeout(800)
+    r = pg.evaluate("() => [S.switcher && S.switcher.q, (document.querySelector('#modal .sw input') || {}).value, document.querySelectorAll('#modal .sw .swlist li[role=option]:not([data-sw-ask])').length, S.switcher ? switcherList().length : -1]")
+    ok(r[0] == "Client 12" and r[1] == "Client 12" and (r[2] == r[3] if r[3] < 20 else 20 <= r[2] < 80), "%d clients: typed right after the click, the box has it, the list found by it (%s)" % (n, r))
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
+    pg.keyboard.press("F3"); pg.wait_for_timeout(800)
+    ok(pg.evaluate("() => !!S.switcher && document.activeElement === document.querySelector('#modal .sw input')"), "%d clients: F3 opens it with the focus in its box" % n)
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
 
 def report(name, forced, pg):
     worst = forced[0] if forced else (0, 0, "")
@@ -162,7 +245,7 @@ try:
         ok(r2[0] == r2[1], "scrolled to the right end: the arrow follows (%s)" % r2)
 
         print("\n3. In the client, the sidebar's client card (change client): the switcher with %d clients" % (CLIENTS + 1))
-        pg.evaluate("() => { S.tab = 'dash'; render(); }"); pg.evaluate(MORE, CLIENTS); pg.wait_for_timeout(2000)
+        pg.evaluate("() => { S.tab = 'dash'; render(); }"); pg.evaluate(MORE, [0, CLIENTS]); pg.wait_for_timeout(2000)
         ok(pg.locator("[data-side-client=change]").count() == 1, "the card says change client")
         pg.evaluate(LOAF); pg.evaluate(TRAP)
         forced = traced(ctx, pg, lambda: pg.click("[data-side-client=change]"),
@@ -170,19 +253,14 @@ try:
         reads = pg.evaluate("() => { window.__trapOff = true; return window.__reads || []; }")
         for x in reads[:4]: print("       read after a write in the same task: %s" % x[:300])
         report("the switcher opened from the card", forced, pg)
-        r = pg.evaluate("() => [document.querySelectorAll('#modal .sw .swlist li').length, document.activeElement === document.querySelector('#modal .sw input')]")
-        ok(r[0] == CLIENTS + 1 and r[1], "the switcher lists every client, the focus in its box, as before (%s)" % r)
         pg.keyboard.press("Escape"); pg.wait_for_timeout(800)
-        ok(pg.evaluate("() => !S.switcher && document.getElementById('modal').classList.contains('hidden')"), "Esc closes it")
-        # typed at once after the click (before the next frame): the letters still go to the box
-        pg.click("[data-side-client=change]"); pg.keyboard.type("Client 12", delay=0); pg.wait_for_timeout(800)
-        r = pg.evaluate("() => [S.switcher && S.switcher.q, (document.querySelector('#modal .sw input') || {}).value, document.querySelectorAll('#modal .sw .swlist li').length]")
-        ok(r[0] == "Client 12" and r[1] == "Client 12" and 1 <= r[2] < 20, "typed right after the click: the box has it, the list found by it (%s)" % r)
-        pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
-        # F3 opens it the same way
-        pg.keyboard.press("F3"); pg.wait_for_timeout(800)
-        ok(pg.evaluate("() => !!S.switcher && document.activeElement === document.querySelector('#modal .sw input')"), "F3 opens it with the focus in its box")
-        pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
+        frames = {}
+        for total in (CLIENTS, BIG):
+            if total > CLIENTS:
+                print("\n3b. The same with %d clients" % (total + 1))
+                pg.evaluate(MORE, [CLIENTS, total]); pg.wait_for_timeout(2500)
+            switcher_case(ctx, pg, total + 1, frames)
+        print("       the click's frame (median of %d, CPU %gx): %s" % (TIMES, SLOW, json.dumps(frames)))
         br.close()
 finally:
     srv.shutdown()
