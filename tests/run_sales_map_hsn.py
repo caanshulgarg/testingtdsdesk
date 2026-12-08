@@ -10,6 +10,10 @@ Location/Centre, Bill For), with a "SAC Code" column and invoices of two and thr
      (the party), and with Enter (the sales ledger): the panel stays open, each answer is kept, nothing is left open;
   4. added to To review: each invoice keeps one item line a SAC code (two and three lines), its HSN shown on the invoice;
      the Sales voucher sent to Tally is byte for byte the voucher of the same invoice without those lines;
+  4b. (review of ae13365c2) a ledger picked from the list under a box is committed once: Undo on the invoice puts the old
+     ledger back; an HSN in Excel's E-notation is written out only when every digit is there; a row with no HSN keeps
+     none; an invoice put right takes the sheet's codes;
+  4c. the bank drawer's ledger box commits once;
   5. no page error, the panel never closed by itself.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_sales_map_hsn.py
 MAPHSN_SHOTS=<dir>: screenshots (new look, 1366 wide, scale 2) of the question and of the invoices after mapping."""
@@ -143,6 +147,46 @@ with sync_playwright() as p:
     cells = E("[...document.querySelectorAll('.bk-panel table[data-statement] tbody tr td:nth-child(2)')].map(t => t.innerText)") or []
     ok(all(h in cells for h in SALES["ZB/26-27/102"]), "the invoice shows its three SAC codes (%s)" % cells)
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, "3-invoice-sac-lines.png"))
+
+    print("4b. a ledger picked from the list is taken once: Undo puts the old one back")
+    E("() => { window.__lp = 0; const f = window.salesLinePick; window.salesLinePick = (...a) => { window.__lp++; return f(...a); }; }")
+    led = lambda: E("() => { const v = SL().list.find(v => v.x.number === 'ZB/26-27/102'); return v ? JSON.stringify(v.salesLedgers || {}) : ''; }")
+    sb = pg.locator('.bk-panel [data-svline-box="sales:18"]')
+    if sb.count():
+        sb.click(); sb.fill(""); sb.type("Service", delay=40); W(400)
+        it = pg.locator("#acBox [data-aci]", has_text="Service Charges Income")
+        if it.count(): it.first.click(); W(500)
+        pg.click(".bk-panel h3 >> nth=0"); W(500)
+    ok(E("window.__lp") == 1 and "Service Charges Income" in led(), "the sales line's ledger picked from the list: set once (%s calls, %s)" % (E("window.__lp"), led()))
+    E("() => salesAct('salesUndo')"); W(500)
+    ok("Commission Income" in led() and "Service" not in led(), "Undo puts Commission Income back (%s)" % led())
+    ok(E("SheetFmt.hsnOf('9.97E+05')") == "9.97E+05" and E("SheetFmt.hsnOf('9.97132E+5')") == "997132" and E("SheetFmt.hsnOf('0402')") == "0402",
+       "an HSN in Excel's E-notation is written out only when every digit is there (9.97E+05 kept as given)")
+    l4 = E("""() => { const g = [["Invoice No", "Invoice Date", "Taxable Value", "IGST", "Invoice Value", "HSN/SAC"], ["Q-1", "01/11/2026", "100", "18", "118", "997161"],
+        ["Q-1", "01/11/2026", "200", "36", "236", ""], ["Q-1", "01/11/2026", "300", "54", "354", "997162"]];
+      const d = SheetFmt.apply({map: SheetFmt.byName(g[0], "sales"), transforms: {date: "dmy", groupByNo: true}}, g, 0, CO(), "sales")[0];
+      const x = {hsn: "old", hsns: ["a", "b"]}; SheetPost.hsnTo(x, {hsn: "997161"});
+      return {its: SheetPost.items(d, Math.abs).map(i => i.hsn), x}; }""")
+    ok(l4["its"] == ["997161", "", "997162"], "a row with no HSN keeps none, never the invoice's first code (%s)" % l4["its"])
+    ok(l4["x"] == {"hsn": "997161"}, "an invoice put right takes the sheet's codes, the old ones gone (%s)" % l4["x"])
+
+    print("4c. the bank drawer's ledger box commits once")
+    E("""() => { const c = CO(); c.bankAccounts = [{id: "a1", bank: "DEMO BANK", acct: "0001", ledger: "HDFC Bank"}];
+      const rows = [0, 1].map(i => ({id: "r" + i, fp: "fp" + i, date: "2026-11-0" + (i + 1), debit: 1000 + i, credit: 0, balance: 5000 - i, narr: "NEFT DR-MADE UP VENDOR " + i, dec: {name: "MADE UP VENDOR", mode: "NEFT", utr: "REF" + i},
+        ledger: "", state: "attention", balOk: true, why: [], srcLabel: ""}));
+      Object.assign(S.bank, {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "a1", bank: "DEMO BANK", acct: "0001", from: "2026-11-01", to: "2026-11-30", opening: 6000, closing: 4999, totDr: 0, totCr: 0}], cur: "s1", rows,
+        filter: "all", q: "", limit: 300, sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: [], drawer: "r0"});
+      window.__bs = 0; const f = window.bankSetLedger; window.bankSetLedger = (...a) => { window.__bs++; return f(...a); };
+      if (SL()) SL().openId = null; goClient('bank'); render(); }"""); W(1200)
+    db = pg.locator('[data-drawer-led="r0"]')
+    if not db.count():
+        if pg.locator('#app tr[data-rid="r0"] td.pt .pn').count(): pg.click('#app tr[data-rid="r0"] td.pt .pn'); W(500)
+    if db.count():
+        db.click(); db.type("HDFC", delay=40); W(400)
+        it = pg.locator("#acBox [data-aci]", has_text="HDFC Bank")
+        if it.count(): it.first.click(); W(500)
+        pg.keyboard.press("Tab"); W(500)
+    ok(db.count() == 1 and E("window.__bs") == 1, "the drawer's ledger picked from the list: set once (%s calls)" % E("window.__bs"))
 
     print("5. nothing in silence")
     ok(not errors, "no page error (%s)" % errors[:3])

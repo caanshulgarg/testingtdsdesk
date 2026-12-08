@@ -17,14 +17,19 @@ export default function CommitBox(props) {
 }
 
 function TextBox({ value = "", onCommit, as: Tag = "input", type = "text", className, ...rest }) {
-  const el = useRef(null), commit = useRef(onCommit);
+  const el = useRef(null), commit = useRef(onCommit), last = useRef(null);
   commit.current = onCommit;
   const shown = value == null ? "" : String(value);
   useEffect(() => {
     const box = el.current;
-    const changed = () => { if (commit.current && commit.current(box.value) === false) box.value = shown; };
-    box.addEventListener("change", changed);
-    return () => box.removeEventListener("change", changed);
+    // (next-fix-sales-map-hsn) a value committed once is not committed again: a ledger picked from the list under the box
+    // is committed at once (src/js/23 acPick), and the browser's own change when the box is left would run it twice (an
+    // Undo then restored nothing); entering the box again starts afresh
+    const changed = () => { if (box.value === last.current) return; last.current = box.value;
+      if (commit.current && commit.current(box.value) === false){ box.value = shown; last.current = null; } };
+    const fresh = () => { last.current = null; };
+    box.addEventListener("change", changed); box.addEventListener("focus", fresh);
+    return () => { box.removeEventListener("change", changed); box.removeEventListener("focus", fresh); };
   }, [shown]);
   // a new value from outside (a rule, undo, another person) replaces what is shown, unless the box is being typed in
   useEffect(() => { if (el.current && document.activeElement !== el.current) el.current.value = shown; }, [shown]);

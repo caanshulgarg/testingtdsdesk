@@ -510,7 +510,8 @@ const SheetFmt = {
     return d;
   },
   // an HSN / SAC code as the sheet gives it: Excel's 9.97132E+5 written out, a number's ".0" dropped
-  hsnOf(v){ let s = String(v == null ? "" : v).trim(); if (/^\d+(\.\d+)?e\+?\d+$/i.test(s)) s = String(Math.round(Number(s))); return s.replace(/^(\d+)\.0+$/, "$1"); },
+  // (only when the mantissa carries every digit: 9.97E+05 stays as given, never 997000)
+  hsnOf(v){ let s = String(v == null ? "" : v).trim(); const e = s.match(/^(\d)(?:\.(\d+))?e\+?(\d+)$/i); if (e && 1 + (e[2] || "").length >= +e[3] + 1 && +e[3] <= 15) s = String(Math.round(Number(s))); return s.replace(/^(\d+)\.0+$/, "$1"); },
   // a row's GST rate from its figures: the standard rate it is at (to within 0.05%), else its own to two places
   rateOf(taxable, tax){
     if (!taxable || !tax) return 0;
@@ -1052,7 +1053,7 @@ const SheetPost = {
       const cnMine = cnNo.get(d), rev = cnRev.get(d);
       if (cnOld.has(d)){ res.again++; return; }   // an older figure of a note already here
       // a return's amount revised in a later report: its note, still waiting, put right in place
-      if (rev){ rev.x.cnSeen = (rev.x.cnSeen || [num(rev.x.total)]).concat([Math.abs(num(d.total))]); Object.assign(rev.x, {taxable: Math.abs(d.taxable), cgst: Math.abs(d.cgst), sgst: Math.abs(d.sgst), igst: Math.abs(d.igst), cess: Math.abs(d.cess), total: Math.abs(d.total), rate: d.rate, items: this.items(d, Math.abs)});
+      if (rev){ rev.x.cnSeen = (rev.x.cnSeen || [num(rev.x.total)]).concat([Math.abs(num(d.total))]); Object.assign(rev.x, {taxable: Math.abs(d.taxable), cgst: Math.abs(d.cgst), sgst: Math.abs(d.sgst), igst: Math.abs(d.igst), cess: Math.abs(d.cess), total: Math.abs(d.total), rate: d.rate, items: this.items(d, Math.abs)}); this.hsnTo(rev.x, d);
         if (rev.status === "ready") rev.status = "review"; mapInvoice(rev); res.fixed++; res.ids.push(rev.id); return; }
       // (the registration the invoice is issued from is never the customer's; the client's other registration, a supply
       // between its own branches, is: reviews of 2b565f7e7 and a61ffbb12)
@@ -1097,7 +1098,7 @@ const SheetPost = {
       const heldV = !d.hold && ofNo(d.no).find(v => v.hold && v.status === "review" && v.x.irnStatus !== "active" && (!v.x.date || !d.date || v.x.date === d.date) && same(v)
         && Math.abs(Math.abs(num(v.x.total)) - Math.abs(d.total)) < 0.005);
       if (heldV){
-        Object.assign(heldV.x, {number: no, taxable: Math.abs(d.taxable), cgst: Math.abs(d.cgst), sgst: Math.abs(d.sgst), igst: Math.abs(d.igst), cess: Math.abs(d.cess), total: Math.abs(d.total), rate: d.rate, noteKind: d.note || "", items: this.items(d, Math.abs)});
+        Object.assign(heldV.x, {number: no, taxable: Math.abs(d.taxable), cgst: Math.abs(d.cgst), sgst: Math.abs(d.sgst), igst: Math.abs(d.igst), cess: Math.abs(d.cess), total: Math.abs(d.total), rate: d.rate, noteKind: d.note || "", items: this.items(d, Math.abs)}); this.hsnTo(heldV.x, d);
         delete heldV.hold; if (heldV.x.ecommerce) heldV.source = "market"; this.ledgersTo(heldV, d, true); this.fillParty(heldV, d, own); mapInvoice(heldV); res.fixed++; res.ids.push(heldV.id); return;
       }
       // a marketplace's report (Amazon, Flipkart, Shopify): its invoices are kept as a marketplace's (source "market",
@@ -1173,10 +1174,12 @@ const SheetPost = {
     if (/unregistered|consumer|\bb2c\b|\burp\b/i.test(String(d.regType || ""))) return false;
     return !!d.party;
   },
+  // (next-fix-sales-map-hsn) an invoice's HSN / SAC codes in step with its item lines, when its figures are put right
+  hsnTo(x, d){ x.hsn = d.hsn || ""; if ((d.hsns || []).length > 1) x.hsns = d.hsns.slice(); else delete x.hsns; },
   // an invoice's rate-wise item lines (rows of the sheet at more than one rate): taxable, rate and tax a line, as the
   // sheet has them; none for an invoice of one rate
   items(d, ab){
-    return (d.items || []).map(p => ({desc: "Rows at " + String(p.rate).replace(/\.0+$/, "") + "%", hsn: p.hsn || d.hsn || "", qty: 0, unit: "", rate: 0, disc: 0,
+    return (d.items || []).map(p => ({desc: "Rows at " + String(p.rate).replace(/\.0+$/, "") + "%", hsn: ("hsn" in p ? p.hsn : d.hsn) || "", qty: 0, unit: "", rate: 0, disc: 0,
       taxable: ab(p.taxable), gstRate: p.rate, igst: ab(p.igst), cgst: ab(p.cgst), sgst: ab(p.sgst), tax: ab(p.tax)}));
   },
   // an invoice's ledgers from its row of the sheet: the customer (answered, found, or to create), the sheet's own sales
