@@ -42,7 +42,10 @@ export function bankSteps(r, end) {
   });
 }
 // the browser's turn: a frame drawn (or 80 ms, in a tab not shown), then the next task
+// (a tab not shown: no pause at all; the browser would stretch each one to about a second)
+const hidden = () => typeof document === "object" && document.visibilityState === "hidden";
 export function paintTurn() {
+  if (hidden()) { last = performance.now(); return Promise.resolve(); }
   return new Promise((ok) => {
     let done = false; const go = () => { if (!done) { done = true; setTimeout(ok, 0); } };
     try { requestAnimationFrame(go); } catch (e) { /* no frames */ }
@@ -50,7 +53,7 @@ export function paintTurn() {
   }).then(() => { last = performance.now(); });
 }
 function turn() {
-  if (performance.now() - last < 40) return Promise.resolve();
+  if (performance.now() - last < 40 || hidden()) return Promise.resolve();
   return new Promise((ok) => setTimeout(ok, 0)).then(() => { last = performance.now(); });
 }
 const of = (a, n) => Math.max(0, Math.min(1, n ? a / n : 0));
