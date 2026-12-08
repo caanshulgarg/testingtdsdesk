@@ -16,6 +16,7 @@ const HOW = {
   drift: "A format saved earlier; its columns have moved or one was added: read by their names, no AI.",
   saved: "Saved now: the next sheet of this format is read without AI.",
 };
+const hsnsOf = (d) => ((d.hsns && d.hsns.length ? d.hsns : [d.hsn]).filter(Boolean)).join(", ");
 const money2 = (n) => (num(n) < 0 ? "−" : "") + money(Math.abs(num(n)));
 
 function MapStep({ st }) {
@@ -82,6 +83,8 @@ function CheckStep({ st }) {
             <select aria-label={"Edit type of " + d.no} data-edit-type={d.no} value="" onChange={(ev) => SheetPost.setKind(d, ev.target.value)}><option value="">Edit type…</option>
               <option value="invoice">{st.side === "sales" ? "Invoice" : "Bill"}</option><option value="credit">{st.side === "sales" ? "Credit Note" : "Debit Note (a return)"}</option>{st.side === "sales" && <option value="debit">Debit Note</option>}</select></> : <span data-sheet-vt={d.no}>{SheetPost.vchName(d, st.side)}</span> },
         { k: "party", role: "party", label: "Party", v: (d) => d.party || d.gstin, cell: (d) => <>{d.party || "—"}<div className="nr">{d.gstin || ""}</div></> },
+        // (next-fix-sales-map-hsn) every HSN / SAC of the document, all its rows', when the sheet gives them
+        ...(docs.some((d) => d.hsn) ? [{ k: "hsn", label: "HSN / SAC", v: (d) => hsnsOf(d), cell: (d) => <span data-sheet-hsn={d.no}>{hsnsOf(d) || "—"}</span> }] : []),
         { k: "taxable", role: "amount", label: "Taxable", cls: "n", v: (d) => num(d.taxable), cell: (d) => money2(d.taxable) },
         { k: "tax", label: "Tax", cls: "n", v: tax, sum: tax, cell: (d) => money2(tax(d)) },
         { k: "total", role: "amount", label: "Total", cls: "n", v: (d) => num(d.total), cell: (d) => money2(d.total) },

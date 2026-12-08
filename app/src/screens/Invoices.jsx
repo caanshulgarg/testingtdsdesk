@@ -1,5 +1,6 @@
 // The purchase bills of the open client: the filters (to review, approved, no entry, duplicates), the list, and the
 // chosen bill beside it. Was viewInvoices() in src/js/19; the bill itself is Bill.jsx.
+import { useEffect } from "react";
 import DocqPanel from "../parts/Docq.jsx";
 import DropZone from "../parts/DropZone.jsx";
 import ReadBadge from "../parts/ReadBadge.jsx";
@@ -11,6 +12,10 @@ import { useGrow } from "../parts/ListTable.jsx";
 
 function Tag({ e }) {
   if (S.reading[e.id]) return <span className="tag no">Reading…</span>;
+  // next-fix-posted-marks: what FinCom's posting register says of an approved bill not marked posted (src/js/98)
+  const rg = typeof postRegBill === "function" ? postRegBill(S.coId, e) : null;
+  if (rg) return <><span className={"tag " + rg.old[0]} data-reg-state={rg.k} title={rg.line}>{rg.old[1]}</span>
+    {rg.other && <> <button className="linkbtn" data-reg-other={e.id} onClick={(ev) => { ev.stopPropagation(); postRegOtherOk("bill", e.id); }}>Post it here</button></>}</>;
   if (e.status === "approved") return e.exportedAt ? <span className="tag stamp">Sent</span> : <span className="tag ok">TDS {money0(e.snapshot ? e.snapshot.tds : 0)}</span>;
   if (e.status === "rejected") return <span className="tag no">No entry</span>;
   if (e.status === "duplicate") return <span className="tag warn">Duplicate</span>;
@@ -28,6 +33,8 @@ const EMPTY = { draft: () => "No bills to review.",
   rejected: () => "Nothing marked as no entry. Use No entry needed on a bill that should not go to Tally." };
 
 export default function Invoices() {
+  // next-fix-posted-marks: the posting register, fetched after the page is drawn (it marks the bills already in Tally)
+  useEffect(() => { import("../../../src/js/98-post-register.js").then(() => postRegOn(S.coId), () => 0); }, [S.coId]);
   const d = D(), co = CO(), all = Object.values(d.entries);
   // Post automatically: "Posted automatically" shows the bills that went by themselves, whatever their state; "Waiting for
   // me" (the default) the tab as before, less those on their way by themselves (parts/AutoPost.jsx)

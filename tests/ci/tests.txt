@@ -733,6 +733,9 @@ run_post_wait_words_ingest.py         300
 # a save waiting, the list loaded again, the file's link on every invoice
 run_sales_zoho_pdf.py                 300  TDSDESK_SITE=../app/dist-test
 run_sales_upload_race.py              600  TDSDESK_SITE=../app/dist-test
+# next-fix-sales-map-hsn (08-Dec-2026): a made-up insurance broker's sales register: "Map to a ledger…" answered by picking
+# from the list under the box keeps the panel open and the answer; every HSN / SAC of an invoice's rows kept and shown
+run_sales_map_hsn.py                  300  TDSDESK_SITE=../app/dist-test
 # next-fix-freezes-3 (01-Dec-2026): reading a bill with the built-in OCR never blocks Purchase (the engine in a worker, the
 # same readings), and the Tally page's drawing parses the session kept once, not tens of thousands of times
 run_freeze_speed3.py                  900  TDSDESK_SITE=../app/dist-test
@@ -832,3 +835,12 @@ run_payroll_same.py                   300  TDSDESK_SITE=../app/dist-test
 # next-fix-mis-noco (07-Dec-2026): the MIS on its own for a client's books while no client is open (Home), or another is:
 # no error, and the pack names the client the books belong to, never the one open (made-up books)
 run_mis_no_client_open.js             120
+# next-fix-tally-accents (08-Dec-2026; staging 04-Dec-2026: "Ledger 'PLY & DÉCOR' does not exist!"): every character above
+# U+007E in FinCom's Tally XML goes as a numeric reference (pure ASCII; Tally reads a UTF-8 body in its Windows code page),
+# code points unchanged; an NFD-typed name is matched in NFC to Tally's own spelling, which is written; a standard XML parser and FinCom's readers get the names back; the
+# bridge's own code passes the body through unchanged (made-up ledgers)
+run_tally_accents.js                  300
+# next-fix-posted-marks (08-Dec-2026): every bank line, bill and invoice in step with FinCom's posting register: in Tally
+# marked for everyone, a statement uploaded again "Already in Tally" and never sent twice, needs review and refused said
+# with Tally's words, and the marking fast (made-up data, the cloud stubbed in the page)
+run_posted_marks.py                   300  TDSDESK_SITE=../app/dist-test

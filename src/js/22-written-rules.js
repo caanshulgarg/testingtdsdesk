@@ -1067,6 +1067,7 @@ function bankRepOpen(r){ return !!(r && r.rep && !r.rep.ok && !["ignored", "sent
 function bankAside(r){ return !!(r && r.rep && r.state === "ignored" && (r.rep.gone || (r.rep.kind === "strong" && !r.rep.ok))); }
 function bankTabOf(r){
   if (bankAside(r)) return "aside";
+  { const g = typeof postRegTab === "function" && postRegTab(r); if (g) return g; }   // (a line the posting register holds: src/js/98)
   if (r.state === "attention" || r.state === "suggested") return "review";
   if (r.state === "ready" || ((r.state === "sent" || r.state === "intally") && !bankMatched(r))) return "ready";
   return r.state === "ignored" ? "ignored" : bankOld(r) ? "old" : "done";

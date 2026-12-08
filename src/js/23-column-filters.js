@@ -387,6 +387,8 @@ function acPick(i){
   else if (input.dataset.svcust || input.hasAttribute("data-sdcust")) input.dispatchEvent(new Event("change", {bubbles: true}));
   else if (input.dataset.e || input.dataset.tl){ input.dispatchEvent(new Event("input", {bubbles: true})); input.dispatchEvent(new Event("change", {bubbles: true})); }
   else if (input.hasAttribute("data-svbulk")){ const l = exactLedger(input.value); if (l) salesBulk("ledger", l); }
+  // (next-fix-sales-map-hsn) any other React ledger box (LedgerBox): picked is chosen, as when the box is left
+  else if (input.dataset.arc === "input") input.dispatchEvent(new Event("change", {bubbles: true}));
 }
 function acAfterRender(){
   if (!AC.fk) return;
@@ -531,7 +533,9 @@ async function deleteStatement(sid, quiet){
   const keys = Object.keys(b.keys).filter(k => b.keys[k] === sid);
   await Trash.put(b.cid, "statement", (acc.ledger || st.bank) + " " + fmtDate(st.from) + " to " + fmtDate(st.to) + " (" + st.n + " rows)", {st, keys, rows}, ans.reason);
   keys.forEach(k => { delete b.keys[k]; });
-  rows.forEach(r => { if (r.state === "sent" && r.fp) (b.hist.gone = b.hist.gone || {})[r.fp] = r.sentAt || "?"; });
+  rows.forEach(r => { if (r.state === "sent" && r.fp) (b.hist.gone = b.hist.gone || {})[r.fp] = r.sentAt || "?";
+    // (next-fix-posted-marks, M3) a line FinCom knew gone from Tally: uploaded again, the posting register's old record does not mark it (src/js/98)
+    if ((r.copyGone || r.goneFromTally) && r.fp) (b.hist.notIn = b.hist.notIn || {})[r.fp] = new Date().toISOString(); });
   b.stmts = b.stmts.filter(x => x.id !== sid);
   if (typeof Cloud === "object") Cloud.delete("bank_stmt", b.cid, b.cid + ":" + sid, ans.reason || "statement deleted");
   b.stmtsTrash = null;
@@ -598,7 +602,7 @@ async function deleteAllStatements(){
   clearTimeout(bankSaveTimer); bankSaveTimer = null;
   for (const st of b.stmts) await BankDB.del("stmt:" + b.cid + ":" + st.id);
   b.stmts = []; b.keys = {}; b.cur = null; b.rows = []; b.sel.clear(); b.sticky.clear(); b.undo = null; b.lastFail = null;
-  if (ans.check){ b.rules = []; b.newLed = b.newLed.filter(l => l.sent); b.books = {}; b.hist = {rows: {}, gone: b.hist.gone}; b.histVer++; }
+  if (ans.check){ b.rules = []; b.newLed = b.newLed.filter(l => l.sent); b.books = {}; b.hist = {rows: {}, gone: b.hist.gone, notIn: b.hist.notIn}; b.histVer++; }
   saveBank({stmts: true, keys: true, rules: true, newLed: true, books: true, hist: true});
   toast("All bank statements deleted" + (ans.check ? ", with rules and bank books" : "") + ".");
   render();
@@ -609,7 +613,7 @@ async function clearHistory(){
   const ans = await askConfirm({title: "Forget the learnt history?", danger: true, ok: "Forget history",
     body: n + " past decisions are forgotten. Rows already filled keep their ledgers; saved rules stay."});
   if (!ans) return;
-  b.hist = {rows: {}, gone: b.hist.gone}; b.histVer++;
+  b.hist = {rows: {}, gone: b.hist.gone, notIn: b.hist.notIn}; b.histVer++;
   saveBank({hist: true});
   toast("History forgotten.");
   render();

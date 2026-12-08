@@ -28,7 +28,8 @@ export const KEY = "asstEntries";
 const BANKISH = /bank|cash-?in-?hand|\bcash\b/i;
 
 const n2 = (v) => { const x = typeof num === "function" ? num(v) : Number(v) || 0; return Math.round(parseFloat((x * 100).toFixed(6))) / 100; };
-export const ledKey = (s) => String(typeof ledNm === "function" ? ledNm(s) : s || "").replace(/\s+/g, " ").trim().toLowerCase();
+// (next-fix-tally-accents) NFC for matching only: a name typed in NFD meets Tally's own spelling, which is what is written
+export const ledKey = (s) => String(typeof ledNm === "function" ? ledNm(s) : s || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
 const rand = (n) => { try { const b = crypto.getRandomValues(new Uint8Array(n)); return Array.from(b, (x) => (x % 36).toString(36)).join(""); } catch (e) { return Math.random().toString(36).slice(2, 2 + n); } };
 export const newVoucherId = () => "asst-" + rand(10);
 export const newDraftId = () => "ad" + Date.now().toString(36) + rand(4);
@@ -95,10 +96,10 @@ function partyOf(v, groupOf) {
 // v: {id, type, date, narration, lines: [{ledger, dr, cr}]}; groupOf(ledger): its Tally group (bank lines of a payment,
 // receipt or contra carry the bank allocation Tally asks for, as a bank line's voucher does)
 export function draftVoucherXml(v, co, groupOf = () => "") {
-  const vt = xesc(v.type), d = toTallyDate(v.date);
+  const vt = xesc(v.type), d = toTallyDate(v.date), tn = groupOf.nameOf || ((n) => n);
   const ridVal = typeof remoteIdFor === "function" ? remoteIdFor({ id: v.id }, co) : "";
   const rid = ridVal ? ' REMOTEID="' + xesc(ridVal) + '"' : "";
-  const party = partyOf(v, groupOf), banky = ["Payment", "Receipt", "Contra"].includes(v.type);
+  const party = tn(partyOf(v, groupOf)), banky = ["Payment", "Receipt", "Contra"].includes(v.type);
   let x = '<VOUCHER VCHTYPE="' + vt + '" ACTION="Create" OBJVIEW="Accounting Voucher View"' + rid + ">\n";
   x += "<DATE>" + d + "</DATE>\n<EFFECTIVEDATE>" + d + "</EFFECTIVEDATE>\n<VOUCHERTYPENAME>" + vt + "</VOUCHERTYPENAME>\n";
   x += "<PARTYLEDGERNAME>" + xesc(party) + "</PARTYLEDGERNAME>\n";
@@ -108,7 +109,7 @@ export function draftVoucherXml(v, co, groupOf = () => "") {
     const dr = n2(l.dr) > 0, a = (dr ? n2(l.dr) : n2(l.cr)).toFixed(2), sign = dr ? "-" : "";
     const bank = banky && /bank/i.test(groupOf(l.ledger) || "") ? "<BANKALLOCATIONS.LIST>\n<DATE>" + d + "</DATE>\n<INSTRUMENTDATE>" + d + "</INSTRUMENTDATE>\n<TRANSACTIONTYPE>Others</TRANSACTIONTYPE>\n" +
       "<PAYMENTFAVOURING>" + xesc(party) + "</PAYMENTFAVOURING>\n<BANKERSDATE>" + d + "</BANKERSDATE>\n<AMOUNT>" + sign + a + "</AMOUNT>\n</BANKALLOCATIONS.LIST>\n" : "";
-    x += "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>" + xesc(l.ledger) + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>" + (dr ? "Yes" : "No") + "</ISDEEMEDPOSITIVE>\n<AMOUNT>" + sign + a + "</AMOUNT>\n" + bank + "</ALLLEDGERENTRIES.LIST>\n";
+    x += "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>" + xesc(tn(l.ledger)) + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>" + (dr ? "Yes" : "No") + "</ISDEEMEDPOSITIVE>\n<AMOUNT>" + sign + a + "</AMOUNT>\n" + bank + "</ALLLEDGERENTRIES.LIST>\n";
   });
   return x + "</VOUCHER>\n";
 }
@@ -183,7 +184,8 @@ export function draftAnswer(x, cid, at) {
 if (typeof globalThis === "object") Object.assign(globalThis, { asstPostDraft: postDraft, asstDrafts: Drafts });
 
 // ---------------------------------------------------------------- Post (the person's click) and Download
-export function groupsOf(list) { const idx = ledgerIndex(list); return (name) => ((idx.get(ledKey(name)) || {}).group || ""); }
+// (next-fix-tally-accents) and nameOf: the Tally ledger's own spelling of a name typed or uploaded (NFD, another case)
+export function groupsOf(list) { const idx = ledgerIndex(list), g = (name) => ((idx.get(ledKey(name)) || {}).group || ""); g.nameOf = (name) => (idx.get(ledKey(name)) || {}).name || name; return g; }
 export function xmlsOf(d, co, list) { const g = groupsOf(list); return d.vouchers.map((v) => draftVoucherXml(v, co, g)); }
 export async function downloadXml(co, d, list) {
   const xml = draftEnvelope(xmlsOf(d, co, list), postCompany(co));

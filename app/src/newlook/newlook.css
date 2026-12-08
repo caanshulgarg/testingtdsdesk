@@ -168,6 +168,7 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   html.nl.bk-spacious #app .bk-space .bs-narr .bs-narr-more { display: none; }
   html.nl.bk-spacious #app .bk-space td.lg .src { display: none; }
   html.nl.bk-spacious #app .bk-space td.lg .bs-led + .src.bad { display: block; }
+  html.nl.bk-spacious #app .bk-space td.lg .src.bad[data-reg] { display: block; }   /* next-fix-posted-marks: the posting register's words (needs review, refused) */
   html.nl.bk-spacious #app .bk-space .bs-led .lgbox, html.nl.bk-spacious #app .bk-space .bs-vt, html.nl.bk-spacious #app .bk-space .bs-led .bs-ok, html.nl.bk-spacious #app .bk-space td.ac .btn { height: 24px; }
   html.nl.bk-spacious #app .bk-space table.bk-table.lt.lt:not(.cards) > thead th { height: 30px; padding-top: 0; padding-bottom: 0; }
   /* what needs saying about the statement: one slim line each (all of it on hover) */

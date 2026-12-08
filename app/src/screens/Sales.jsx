@@ -32,6 +32,10 @@ import "../../../src/js/98-link-record.js";
 import "../../../src/js/97-postto-link.js";
 // next-fix-reupload-posted: "Not in Tally? Check and post again" (NotInTally, salesNotInTally)
 import "../../../src/js/96-not-in-tally.js";
+// next-fix-posted-marks: FinCom's posting register (src/js/98): an invoice it has in Tally is marked, one waiting, in
+// review or refused there says so
+import "../../../src/js/98-post-register.js";
+const regOf = (v) => (typeof postRegSales === "function" && SL() ? postRegSales(SL().cid, v) : null);
 
 const live = () => Bridge.on() && Bridge.up();
 const STATUS = { ready: ["ok", "Post to Tally"], review: ["warn", "To review"], posted: ["ok", "Posted"], intally: ["no", "In Tally"], ignored: ["no", "Ignored"] };
@@ -69,7 +73,7 @@ function salesCols(s, list, nSel) {
     { k: "cust", role: "party", label: "Customer", cls: "pt", filter: <ColFunnel hideIdle t="sales" k="cust" label="Customer" />, v: (v) => v.x.customerName || "",
       cell: (v) => { const x = v.x; return <><div className="pn">{x.customerName || "—"}</div><div className="nr">{x.customerGstin || "Unregistered"}{x.pos ? " · " + (GST_STATES[x.pos] || x.pos) : ""}{gstinFromLedger(v) && <> <span className="src" data-gstin-from={v.id}>GSTIN from Tally ledger</span></>}</div></>; } },
     { k: "val", role: "amount", label: "Total", cls: "n", filter: <ColFunnel hideIdle t="sales" k="val" label="Total" />, v: (v) => num(v.x.total), cell: (v) => <b>{money(num(v.x.total))}</b> },
-    { k: "st", role: "status", label: "Status", v: (v) => (ST_WORDS[v.refused && v.status === "review" ? "refused" : v.status] || ["", v.status])[1], cell: (v) => { const w = ST_WORDS[v.refused && v.status === "review" ? "refused" : v.status] || ["no", v.status]; return <><span className={"tag " + w[0]} data-sales-st={v.id}>{w[1]}</span>{salesOptShown(v) && <div className="nr" data-sales-opt={v.id}>Optional voucher</div>}</>; } },
+    { k: "st", role: "status", label: "Status", v: (v) => { const g = regOf(v); return ((g && g.old) || ST_WORDS[v.refused && v.status === "review" ? "refused" : v.status] || ["", v.status])[1]; }, cell: (v) => { const g = regOf(v), w = (g && g.old) || ST_WORDS[v.refused && v.status === "review" ? "refused" : v.status] || ["no", v.status]; return <><span className={"tag " + w[0]} data-sales-st={v.id} data-reg-state={g ? g.k : undefined}>{w[1]}</span>{g && <div className="nr" data-reg="line" style={{ whiteSpace: "normal" }}>{g.line}{g.amb && <> <button className="linkbtn" data-reg-notthis={v.id} onClick={() => postRegNotThis(v.id)}>Not this Tally entry</button></>}{g.other && <> <button className="linkbtn" data-reg-other={v.id} onClick={() => postRegOtherOk("sales", v.id)}>Post it here</button></>}</div>}{salesOptShown(v) && <div className="nr" data-sales-opt={v.id}>Optional voucher</div>}</>; } },
     { k: "tx", label: "Taxable", cls: "n", v: (v) => num(v.x.taxable), sum: true, cell: (v) => money(num(v.x.taxable)) },
     { k: "gst", label: "GST", cls: "n", v: (v) => gstOf(v.x), sum: true, cell: (v) => <>{money(gstOf(v.x))}
       {(v.taxPicks || []).map((t, i) => <div key={i} className="nr" data-tax-led={t.kind} title={t.why ? t.ledger + ": " + t.why : t.ledger}>{t.ledger}</div>)}</> },
@@ -200,6 +204,8 @@ function Detail({ v }) {
           <Field x={x} ro={fro} label="Cess" k="cess" type="number" /><Field x={x} ro={fro} label="Invoice total" k="total" type="number" />
           <label><span>Supply</span><select data-sv-supply="" value={x.supply || ""} disabled={fro} onChange={(ev) => salesSetField("supply", ev.target.value)}><Supplies /></select></label>
         </div>
+        {/* (next-fix-sales-map-hsn) a sheet's HSN / SAC codes on an invoice with no item lines of its own */}
+        {!(x.items || []).length && (x.hsns || [x.hsn]).filter(Boolean).length > 0 && <p className="note" data-sv-hsn={v.id}>HSN / SAC: {(x.hsns || [x.hsn]).filter(Boolean).join(", ")}</p>}
         {(x.items || []).length > 0 && <div className="bk-tablewrap" style={{ marginTop: 10 }}><table className="bk-table" data-statement="">
           <thead><tr><th>Item</th><th>HSN</th><th className="n">Qty</th><th className="n">Rate</th><th className="n">Taxable</th><th className="n">GST %</th></tr></thead>
           <tbody>{x.items.map((it, i) => <tr key={i}><td>{it.desc}</td><td>{it.hsn || ""}</td><td className="n">{it.qty} {it.unit || ""}</td><td className="n">{money(num(it.rate))}</td><td className="n">{money(num(it.taxable))}</td><td className="n">{num(it.gstRate)}%</td></tr>)}</tbody>
@@ -517,7 +523,8 @@ export function SalesBar() {
     left = null;
     // (the output GST ledgers to choose are offered whatever else is ready: next-fix-igst-pick)
     const why0 = typeof salesWhy === "function" && salesWhy(), why = !tc.ready && why0;
-    const post = salesPostScope(s.list.filter((v) => v.status === "ready")), fOn = !!post.shown, nPost = fOn ? post.length : tc.ready;
+    const held = (v) => { const g = regOf(v); return !!g && g.k !== "refused"; };   // (next-fix-posted-marks: what the press leaves out is not counted)
+    const post = salesPostScope(s.list.filter((v) => v.status === "ready" && !held(v))), fOn = !!post.shown, nPost = fOn ? post.length : Math.max(0, tc.ready - (typeof postRegSending === "function" ? postRegSending("sales") : 0));   // (tc: salesCounts; less those already on their way)
     right = <>
       {why && <span className="note" data-post-why="">{why.text} <button className="linkbtn" onClick={why.act}>{why.btn}</button></span>}
       {why0 && (why0.choices || []).map((c) => <TaxChoice key={c.ck} a={c} n={c.n} />)}
