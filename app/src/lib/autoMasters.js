@@ -71,14 +71,17 @@ async function prog(book) {
 const same = (a, b) => !!a && !!b && a.round === b.round && String(a.at) === String(b.at) && Number(a.read) === Number(b.read) && !!a.done === !!b.done;
 function fail(cid, x, why) {
   x.ph = "failed"; x.why = String(why || "FinCom Bridge did not answer").replace(/[.\s]+$/, ""); x.next = Date.now() + GAP;
-  keep(cid, { at: x.at, ok: 0 }); busy = false; draw();
+  keep(cid, { at: Date.now(), ok: 0 }); busy = false; draw();
 }
 export async function ask(cid, src) {
   const h = here(cid); if (!h || busy) return false;
   busy = true;
   const x = ST[cid] = { ph: "asking", at: Date.now(), src: src || "age", read: 0, of: 0 };
-  keep(cid, { at: x.at, ok: 0 }); draw();
+  draw();
   const la0 = String(h.bk.ledgersAt || ""), lp0 = await prog(h.bk.book);
+  // (a posting started meanwhile: not asked, nothing kept; asked again once the gate opens)
+  if (shut()) { delete ST[cid]; busy = false; draw(); return false; }
+  keep(cid, { at: x.at, ok: 0 });
   let a;
   try { a = await Bridge.call("/ledgers/refresh", { company: tallyCoName(h.co) }, 2000); }
   catch (e) { fail(cid, x, Bridge.say ? Bridge.say(e) : (e && e.message) || String(e)); return false; }
@@ -95,7 +98,8 @@ async function watch(cid, h, x, la0, lp0) {
     await sleep(T.POLL);
     try { await TCloud.status(cid, true); } catch (e) { /* the next look */ }
     const bk = TCloud.book(cid) || {}, lp = await prog(bk.book || h.bk.book), mv = !!bk.ledgersAt && String(bk.ledgersAt) !== la0;
-    if (mv || (lp && lp.done && !same(lp, lp0))) {
+    // (the cloud's progress unknown before the ask: only the list's own time moving counts)
+    if (mv || (lp0 && lp && lp.done && !same(lp, lp0))) {
       return end(cid, x, Date.now());
     }
     if (lp && !same(lp, lp0) && (Number(lp.read) !== x.read || Number(lp.of) !== x.of)) { x.read = Number(lp.read) || 0; x.of = Number(lp.of) || 0; draw(); }
