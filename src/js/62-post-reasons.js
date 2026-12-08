@@ -251,7 +251,7 @@ function postFyNow(now){ const d = new Date(now || Date.now()); return postFyOf(
 //   (lastVchId) and called suspect: "Correct the Tally id".
 // {vch} | {batchEnd, batchN} | {} with typed, suspect, ids (every Tally id named, for an entry Tally may have twice)
 function postTallyIdOf(e, r, ids, marks, job){
-  const digits = s => /^\d+$/.test(String(s == null ? "" : s).trim());
+  const digits = s => /^0*[1-9]\d*$/.test(String(s == null ? "" : s).trim());
   const s = v => String(v == null ? "" : v).trim();
   const billNo = s(e && e.x && e.x.invoiceNo);
   const posted = [].concat(marks || []).filter(m => m && m.action === "posted");

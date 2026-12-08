@@ -196,7 +196,7 @@ export async function downloadXml(co, d, list) {
 }
 // the Tally voucher id a result names (the bridge's exact id, else the one voucher of its batch, else its number)
 export function tallyIdOf(x) {
-  const dig = (v) => (/\d/.test(String(v == null ? "" : v)) ? String(v) : "");
+  const dig = (v) => (/[1-9]/.test(String(v == null ? "" : v)) ? String(v) : "");
   return dig(x && x.vchId) || (x && Number(x.batchN || 1) <= 1 ? dig(x.batchEnd) : "") || dig(x && x.masterId) || dig(x && x.vchNumber) || "";
 }
 // Tally's refusal in plain words (the Post page's own table of reasons, postReasonFor), else Tally's words as they came
