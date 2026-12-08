@@ -59,8 +59,10 @@ type vchKey struct {
 	optional, cancelled                    bool
 }
 
+// 2.5.24 (fix 3, fix 4): the same rule as a company's name (nameFold: entities decoded, NFC, case-folded, spaces
+// collapsed), upper-cased as it always was
 func foldName(s string) string {
-	return strings.ToUpper(strings.Join(strings.Fields(html.UnescapeString(s)), " "))
+	return strings.ToUpper(nameFold(s))
 }
 
 var reAmt = re(`-?\d[\d,]*(?:\.\d+)?`)
@@ -139,7 +141,7 @@ func sameVoucher(p, e vchKey) bool {
 		return false
 	}
 	// the party: Tally's party ledger, or (a voucher Tally keeps without one) one of its ledger lines
-	if p.party != "" && e.party != p.party && (e.party != "" || !e.ledger[p.party]) {
+	if !sameParty(p, e) {
 		return false
 	}
 	if !sameAmount(p, e) {
@@ -167,6 +169,32 @@ func sameVoucher(p, e vchKey) bool {
 		}
 	}
 	return false
+}
+
+// 2.5.24 (fix 4, the owner's approval): the fallback match (no FinCom tag found) always takes the party into account,
+// each name by one rule (foldName: entities decoded, NFC, case-folded, spaces collapsed), so two parties' entries of the
+// same amount and date are never one entry, and one party's double is not missed for a different spelling of its name:
+//   - both name a party ledger: the same party;
+//   - only one names it: that party is among the other's ledger lines;
+//   - neither names one (a bank entry FinCom sends without PARTYLEDGERNAME): the same ledgers on both
+func sameParty(p, e vchKey) bool {
+	switch {
+	case p.party != "" && e.party != "":
+		return p.party == e.party
+	case p.party != "":
+		return e.ledger[p.party]
+	case e.party != "":
+		return p.ledger[e.party]
+	}
+	if len(p.ledger) == 0 || len(p.ledger) != len(e.ledger) {
+		return len(p.ledger) == 0 && len(e.ledger) == 0
+	}
+	for l := range p.ledger {
+		if !e.ledger[l] {
+			return false
+		}
+	}
+	return true
 }
 
 // the amount to the paisa: the party's line(s) on both sides; else the voucher's total. An amount Tally did not give is

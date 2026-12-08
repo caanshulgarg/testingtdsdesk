@@ -13,8 +13,10 @@ import (
 )
 
 // --- the company
+// 2.5.24 (fix 3): entities and numeric references decoded, NFC, case-folded, spaces collapsed (nameFold, names2524.go),
+// so a company with accents, "&", extra spaces or another Unicode form is the one open in Tally; never sent to Tally
 func companyKey(s string) string {
-	return strings.ToLower(strings.Join(strings.Fields(coClean(s)), " "))
+	return nameFold(coClean(s))
 }
 
 // 2.5.14 (the owner's decision of 11-Nov-2026, as the independent review of 9d546dcb1 narrowed it): a company's name as
