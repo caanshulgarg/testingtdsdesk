@@ -305,16 +305,19 @@ function knownLedgers(){ return Ledgers.memo("K", () => {
   const norm = new Map();
   set.forEach(l => { const k = ledgerKey(l.name); if (k && !norm.has(k)) norm.set(k, l); });
   set.norm = norm;
+  // (next-fix-tally-accents) each name in NFC, any case: a typed NFD name finds Tally's own spelling
+  set.nfc = new Map(); set.forEach(l => { const k = ledCmp(l.name); if (!set.nfc.has(k)) set.nfc.set(k, l); });
   knownLedgersCache = {key: ck, map: set};
   return set; });
 }
-function ledgerKey(s){ return String(s || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, ""); }
+// (next-fix-tally-accents) NFC first: a name typed with "E" + a combining accent meets Tally's "É"
+function ledgerKey(s){ return String(s || "").normalize("NFC").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, ""); }
 function hasLedgerList(){ return Ledgers.list().length > 0; }
 // The exact Tally spelling of a ledger, or null when Tally has no such ledger
 function exactLedger(name){
   if (!name) return null;
   const k = knownLedgers();
-  const hit = k.get(String(name).trim().toLowerCase()) || k.norm.get(ledgerKey(name));
+  const t = String(name).trim(), hit = k.get(t.toLowerCase()) || (k.nfc && k.nfc.get(ledCmp(t))) || k.norm.get(ledgerKey(name));
   return hit ? hit.name : null;
 }
 function ledgerInfo(name){ const n = exactLedger(name); return n ? knownLedgers().get(n.toLowerCase()) : null; }

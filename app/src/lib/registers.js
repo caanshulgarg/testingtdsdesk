@@ -237,7 +237,7 @@ const SheetFmt = {
     party: ["customername", "partyname", "suppliername", "vendorname", "buyername"], pos: ["placeofsupply", "pos"],
     taxable: ["taxablevalue", "taxableamount", "taxableamt", "taxable", "assessablevalue", "itemtotal"], igst: ["igst", "igstamount", "igstamt", "integratedtax"],
     cgst: ["cgst", "cgstamount", "cgstamt", "centraltax"], sgst: ["sgst", "sgstamount", "sgstamt", "sgstutgst", "statetax", "stateuttax"], cess: ["cess", "cessamount"],
-    total: ["invoicevalue", "invoiceamount", "invoicetotal", "totalinvoicevalue", "billamount", "grandtotal", "total"], hsn: ["hsnsac", "hsn", "hsncode"], qty: ["quantity", "qty"],
+    total: ["invoicevalue", "invoiceamount", "invoicetotal", "totalinvoicevalue", "billamount", "grandtotal", "total"], hsn: ["hsnsac", "hsn", "hsncode", "hsnsaccode", "hsncodesac", "hsnorsac", "saccode", "sac", "sachsn"], qty: ["quantity", "qty"],
     status: ["invoicestatus"]},
   byName(head, side){
     const h = (head || []).map(x => this.norm(x)), sure = this.SURE[side === "purchase" ? "purchase" : "sales"], map = {}, used = new Set();
@@ -386,7 +386,7 @@ const SheetFmt = {
         if (rowDate && had.date && rowDate !== had.date) had.hold = had.hold || "Rows of " + no + " carry different dates (" + had.date + ", " + rowDate + "): check the sheet";
       } else (byBase[base] = byBase[base] || []).push(key);
       const d = had || {no, date: rowDate, party: String(get(r, "party") || "").trim(), gstin: String(get(r, "gstin") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
-        pos: this.pos(get(r, "pos")), hsn: String(get(r, "hsn") || "").trim(), ledger: String(get(r, "ledger") || "").trim(), against: String(get(r, "against") || "").trim(),
+        pos: this.pos(get(r, "pos")), hsn: "", ledger: String(get(r, "ledger") || "").trim(), against: String(get(r, "against") || "").trim(),
         sledger: String(get(r, "sledger") || "").trim(), vch: String(get(r, "vchtype") || "").trim(), regType: String(get(r, "regtype") || "").trim(),
         own: /^\d{2}[A-Z0-9]{13}$/.test(String(get(r, "owngstin") || "").toUpperCase().replace(/[^A-Z0-9]/g, "")) ? String(get(r, "owngstin")).toUpperCase().replace(/[^A-Z0-9]/g, "") : "", branch: String(get(r, "branch") || "").trim(),
         note: kind === "C" ? "credit" : kind === "D" ? "debit" : "", hold: kind === "?" ? "“" + String(get(r, "doctype")).trim() + "” on a sales sheet: is this a credit note or a debit note? Set it in the Type column" : "", taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0, total: 0, rates: [], lines: 0, rows: [], lineTotals: []};
@@ -438,6 +438,11 @@ const SheetFmt = {
         pt.gross = r2((pt.gross || 0) + gross);
         pt.taxable = r2(pt.taxable + taxable); pt.igst = r2(pt.igst + igst); pt.cgst = r2(pt.cgst + cgst); pt.sgst = r2(pt.sgst + sgst); pt.cess = r2(pt.cess + cess);
       }
+      // next-fix-sales-map-hsn: every row's HSN / SAC, not the first row's only (an insurance broker's invoice of two or three
+      // SAC lines): the codes kept in their order, and each row's figures by its code, made item lines in finish
+      const rh = this.hsnOf(get(r, "hsn"));
+      if (rh){ if (!d.hsn) d.hsn = rh; if (!(d.hsns = d.hsns || []).includes(rh)) d.hsns.push(rh); }
+      if (!t.zoho && !t.docTaxable && (taxable || igst || cgst || sgst)) (d.hrows = d.hrows || []).push({hsn: rh, rate: rr, taxable, igst, cgst, sgst, cess});
       d.lines++; d.rows.push(hi + 2 + n);
       docs.set(key, d);
     });
@@ -504,6 +509,9 @@ const SheetFmt = {
     if (z.adj) d.adjust = z.adj;
     return d;
   },
+  // an HSN / SAC code as the sheet gives it: Excel's 9.97132E+5 written out, a number's ".0" dropped
+  // (only when the mantissa carries every digit: 9.97E+05 stays as given, never 997000)
+  hsnOf(v){ let s = String(v == null ? "" : v).trim(); const e = s.match(/^(\d)(?:\.(\d+))?e\+?(\d+)$/i); if (e && 1 + (e[2] || "").length >= +e[3] + 1 && +e[3] <= 15) s = String(Math.round(Number(s))); return s.replace(/^(\d+)\.0+$/, "$1"); },
   // a row's GST rate from its figures: the standard rate it is at (to within 0.05%), else its own to two places
   rateOf(taxable, tax){
     if (!taxable || !tax) return 0;
@@ -563,15 +571,28 @@ const SheetFmt = {
     // voucher of several rates: a sales ledger and its tax a rate, src/js/25 salesLines)
     let parts = Object.values(d.parts || {}).filter(p => p.taxable || p.igst || p.cgst || p.sgst);
     delete d.parts; parts.forEach(p => { delete p.known; delete p.gross; });
+    const hrows = d.hrows, rk = new Map(); delete d.hrows;
     // (after 0c6f35677) each rate as the GST rate it is at (salesRateSnap, src/js/25: 18.46% to the paisa 18% on a line of
     // 1.30), rates that are then one put together
     if (typeof salesRateSnap === "function"){
       const m = {};
-      parts.forEach(p => { const R = salesRateSnap({gstRate: p.rate, taxable: p.taxable, igst: p.igst, cgst: p.cgst, sgst: p.sgst}), k = R !== null ? R : p.rate, q = m[k];
+      parts.forEach(p => { const R = salesRateSnap({gstRate: p.rate, taxable: p.taxable, igst: p.igst, cgst: p.cgst, sgst: p.sgst}), k = R !== null ? R : p.rate, q = m[k]; rk.set(p.rate, k);
         if (!q) m[k] = Object.assign(p, {rate: k}); else ["taxable", "igst", "cgst", "sgst", "cess"].forEach(f => { q[f] = r2(q[f] + p[f]); }); });
       parts = Object.values(m);
     }
     if (parts.length > 1) d.items = parts.sort((a, b) => a.rate - b.rate).map(p => Object.assign(p, {tax: r2(p.igst + p.cgst + p.sgst)}));
+    // next-fix-sales-map-hsn: rows of more than one HSN / SAC: one item line a code and rate, with the rows' own figures, so
+    // every code is kept and shown (the voucher is the same: its sales and tax lines are by rate). Only when the lines add
+    // up to the invoice and each is at its rate; else as before (one line a rate), the codes kept in d.hsns
+    if (hrows && (d.hsns || []).length > 1){
+      const by = new Map(), F = ["taxable", "igst", "cgst", "sgst", "cess"];
+      hrows.forEach(h => { const k = rk.has(h.rate) ? rk.get(h.rate) : h.rate, key = k + "|" + h.hsn, q = by.get(key) || {rate: k, hsn: h.hsn, taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0};
+        F.forEach(f => { q[f] = r2(q[f] + num(h[f])); }); by.set(key, q); });
+      const its = Array.from(by.values()).filter(q => q.taxable || q.igst || q.cgst || q.sgst).sort((a, b) => a.rate - b.rate).map(q => Object.assign(q, {tax: r2(q.igst + q.cgst + q.sgst)}));
+      const adds = F.every(f => Math.abs(r2(its.reduce((a, q) => a + q[f], 0)) - num(d[f])) < 0.005);
+      const atRate = q => typeof salesRateClash !== "function" || (!salesRateClash({gstRate: q.rate, taxable: q.taxable, igst: q.igst, cgst: q.cgst, sgst: q.sgst, tax: q.tax}) && salesRateSnap({gstRate: q.rate, taxable: q.taxable, igst: q.igst, cgst: q.cgst, sgst: q.sgst, tax: q.tax}) !== null);
+      if (its.length > 1 && adds && its.every(atRate)) d.items = its;
+    }
     d.rate = d.taxable ? Math.round((d.igst + d.cgst + d.sgst) / d.taxable * 10000) / 100 : (d.rates[0] || 0);
     const diff = r2(d.total - d.taxable - tax);
     // (next-zoho-sheet-followups, the owner 24-Nov-2026: Zoho's Adjustment goes to Round Off and posts, as on a PDF: kept
@@ -1032,7 +1053,7 @@ const SheetPost = {
       const cnMine = cnNo.get(d), rev = cnRev.get(d);
       if (cnOld.has(d)){ res.again++; return; }   // an older figure of a note already here
       // a return's amount revised in a later report: its note, still waiting, put right in place
-      if (rev){ rev.x.cnSeen = (rev.x.cnSeen || [num(rev.x.total)]).concat([Math.abs(num(d.total))]); Object.assign(rev.x, {taxable: Math.abs(d.taxable), cgst: Math.abs(d.cgst), sgst: Math.abs(d.sgst), igst: Math.abs(d.igst), cess: Math.abs(d.cess), total: Math.abs(d.total), rate: d.rate, items: this.items(d, Math.abs)});
+      if (rev){ rev.x.cnSeen = (rev.x.cnSeen || [num(rev.x.total)]).concat([Math.abs(num(d.total))]); Object.assign(rev.x, {taxable: Math.abs(d.taxable), cgst: Math.abs(d.cgst), sgst: Math.abs(d.sgst), igst: Math.abs(d.igst), cess: Math.abs(d.cess), total: Math.abs(d.total), rate: d.rate, items: this.items(d, Math.abs)}); this.hsnTo(rev.x, d);
         if (rev.status === "ready") rev.status = "review"; mapInvoice(rev); res.fixed++; res.ids.push(rev.id); return; }
       // (the registration the invoice is issued from is never the customer's; the client's other registration, a supply
       // between its own branches, is: reviews of 2b565f7e7 and a61ffbb12)
@@ -1077,7 +1098,7 @@ const SheetPost = {
       const heldV = !d.hold && ofNo(d.no).find(v => v.hold && v.status === "review" && v.x.irnStatus !== "active" && (!v.x.date || !d.date || v.x.date === d.date) && same(v)
         && Math.abs(Math.abs(num(v.x.total)) - Math.abs(d.total)) < 0.005);
       if (heldV){
-        Object.assign(heldV.x, {number: no, taxable: Math.abs(d.taxable), cgst: Math.abs(d.cgst), sgst: Math.abs(d.sgst), igst: Math.abs(d.igst), cess: Math.abs(d.cess), total: Math.abs(d.total), rate: d.rate, noteKind: d.note || "", items: this.items(d, Math.abs)});
+        Object.assign(heldV.x, {number: no, taxable: Math.abs(d.taxable), cgst: Math.abs(d.cgst), sgst: Math.abs(d.sgst), igst: Math.abs(d.igst), cess: Math.abs(d.cess), total: Math.abs(d.total), rate: d.rate, noteKind: d.note || "", items: this.items(d, Math.abs)}); this.hsnTo(heldV.x, d);
         delete heldV.hold; if (heldV.x.ecommerce) heldV.source = "market"; this.ledgersTo(heldV, d, true); this.fillParty(heldV, d, own); mapInvoice(heldV); res.fixed++; res.ids.push(heldV.id); return;
       }
       // a marketplace's report (Amazon, Flipkart, Shopify): its invoices are kept as a marketplace's (source "market",
@@ -1090,7 +1111,7 @@ const SheetPost = {
       // is put right (heldV, above), so it is never counted with the report's own signs
       const mk = ["amazon", "flipkart", "shopify"].includes(d.market) ? d.market : "";
       const v = newInvoice(Object.assign({number: no, date: d.date, customerName: d.party || (d.gstin ? "" : "Retail customer"), customerGstin: GSTIN_RE.test(d.gstin) ? d.gstin : "", pos: d.pos,
-        hsn: d.hsn, taxable: ab(d.taxable), cgst: ab(d.cgst), sgst: ab(d.sgst), igst: ab(d.igst), cess: ab(d.cess), total: ab(d.total),
+        hsn: d.hsn, ...((d.hsns || []).length > 1 ? {hsns: d.hsns.slice()} : {}), taxable: ab(d.taxable), cgst: ab(d.cgst), sgst: ab(d.sgst), igst: ab(d.igst), cess: ab(d.cess), total: ab(d.total),
         rate: d.rate, noteKind: d.note || "", againstInvoice: d.against || "", ...(cnMine && cnMine !== d.no ? {cnOf: d.no} : {}), sellerGstin: d.own || "", branch: d.branch || "", items: this.items(d, ab),
         ...(d.roundOff && !d.note ? {roundOff: d.roundOff} : {})},
         mk ? {ecommerce: mk, tcs: Math.abs(num(d.tcs)), placeOfSupply: (d.pos && typeof GST_STATES === "object" && GST_STATES[d.pos]) || d.pos || ""} : null), mk && !d.hold ? "market" : "sheet", {fileName, market: mk || undefined, sheet: {rows: d.rows, check: d.check, sec: d.sec || ""},
@@ -1153,10 +1174,12 @@ const SheetPost = {
     if (/unregistered|consumer|\bb2c\b|\burp\b/i.test(String(d.regType || ""))) return false;
     return !!d.party;
   },
+  // (next-fix-sales-map-hsn) an invoice's HSN / SAC codes in step with its item lines, when its figures are put right
+  hsnTo(x, d){ x.hsn = d.hsn || ""; if ((d.hsns || []).length > 1) x.hsns = d.hsns.slice(); else delete x.hsns; },
   // an invoice's rate-wise item lines (rows of the sheet at more than one rate): taxable, rate and tax a line, as the
   // sheet has them; none for an invoice of one rate
   items(d, ab){
-    return (d.items || []).map(p => ({desc: "Rows at " + String(p.rate).replace(/\.0+$/, "") + "%", hsn: d.hsn || "", qty: 0, unit: "", rate: 0, disc: 0,
+    return (d.items || []).map(p => ({desc: "Rows at " + String(p.rate).replace(/\.0+$/, "") + "%", hsn: ("hsn" in p ? p.hsn : d.hsn) || "", qty: 0, unit: "", rate: 0, disc: 0,
       taxable: ab(p.taxable), gstRate: p.rate, igst: ab(p.igst), cgst: ab(p.cgst), sgst: ab(p.sgst), tax: ab(p.tax)}));
   },
   // an invoice's ledgers from its row of the sheet: the customer (answered, found, or to create), the sheet's own sales

@@ -12,7 +12,8 @@
 //  - a posting made straight to a bridge is recorded in FinCom's cloud afterwards (tally_post_record, migration-27).
 
 // Tally's own text out of the XML being sent
-function pvText(s){ return String(s == null ? "" : s).replace(/&#13;|&#10;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim(); }
+// (next-fix-tally-accents: xesc writes &#201;, &#34;: each reference read as its character)
+function pvText(s){ return String(s == null ? "" : s).replace(/&#13;|&#10;/g, " ").replace(/&#(x[0-9a-f]+|\d+);/gi, (m, n) => { const c = /^x/i.test(n) ? parseInt(n.slice(1), 16) : +n; return c > 31 && c < 0x110000 && (c < 0xD800 || c > 0xDFFF) ? String.fromCodePoint(c) : m; }).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim(); }
 // one voucher, read from the XML that goes to Tally: {type, date (yyyy-mm-dd), number, ref, party, narration, optional,
 // lines: [{ledger, dr, amount}], dr, cr}
 function voucherPreview(xml){
@@ -57,7 +58,7 @@ function ledgerInTally(name, cid){
   if (!n || !pvListFor(cid) || typeof exactLedger !== "function") return null;
   let hit = null;
   try { hit = exactLedger(n); } catch (e){ return null; }
-  if (!hit || ledNm(hit).toLowerCase() !== n.toLowerCase()) return null;
+  if (!hit || ledCmp(hit) !== ledCmp(n)) return null;
   const info = typeof ledgerInfo === "function" ? ledgerInfo(hit) : null;
   return info && info.pending ? null : (info || {name: hit});
 }
@@ -66,7 +67,7 @@ function ledgerLike(name, cid){
   if (!pvListFor(cid) || typeof exactLedger !== "function") return "";
   let hit = null; try { hit = exactLedger(ledNm(name)); } catch (e){}
   const info = hit && typeof ledgerInfo === "function" ? ledgerInfo(hit) : null;
-  return hit && !(info && info.pending) && ledNm(hit).toLowerCase() !== ledNm(name).toLowerCase() ? hit : "";
+  return hit && !(info && info.pending) && ledCmp(hit) !== ledCmp(name) ? hit : "";
 }
 const INCOME_GROUPS = /^(sales accounts|direct incomes?|indirect incomes?)$/i;
 function incomeLedger(name, cid){
@@ -115,10 +116,10 @@ function postWord(x){
 
 const PostGate = {
   ok: null,                 // the new ledgers confirmed in the preview: {names: Set, company, until}
-  approve(names, company){ this.ok = {names: new Set(names.map(n => ledNm(n).toLowerCase())), company: ledNm(company).toLowerCase(), until: Date.now() + 15 * 60000}; },
+  approve(names, company){ this.ok = {names: new Set(names.map(n => ledCmp(n))), company: ledCmp(company), until: Date.now() + 15 * 60000}; },
   approved(names, company){
     const a = this.ok;
-    return !!a && Date.now() < a.until && (!company || !a.company || a.company === ledNm(company).toLowerCase()) && names.every(n => a.names.has(ledNm(n).toLowerCase()));
+    return !!a && Date.now() < a.until && (!company || !a.company || a.company === ledCmp(company)) && names.every(n => a.names.has(ledCmp(n)));
   },
   createLine(m, company){ return "This will create ledger <b>" + esc(m.name) + "</b> under group <b>" + esc(m.group || "(no group)") + "</b> in <b>" + esc(company) + "</b>."; },
   // the masters of a posting: those Tally has are dropped (answered here); new ones asked about first.
@@ -146,7 +147,7 @@ const PostGate = {
     if (!listed) w.push("Tally’s ledger list is not loaded here, so the ledgers were not checked.");
     else v.lines.forEach(l => {
       if (ledgerInTally(l.ledger, cid)) return;
-      const pend = ((S.bank && S.bank.cid === cid && S.bank.newLed) || []).find(n => ledNm(n.name).toLowerCase() === ledNm(l.ledger).toLowerCase() && !n.sent);
+      const pend = ((S.bank && S.bank.cid === cid && S.bank.newLed) || []).find(n => ledCmp(n.name) === ledCmp(l.ledger) && !n.sent);
       w.push("New ledger: " + l.ledger + (pend ? " will be created under " + (pend.group || "(no group)") : " is not in Tally’s ledger list") + ".");
     });
     if (it.kind === "bill"){
@@ -808,8 +809,8 @@ function postRowXml(co, row){
 function postNewMasters(co, rows){
   if (!S.bank || S.bank.cid !== co.id) return [];
   const used = new Set();
-  rows.forEach(r => { const xml = r.xml || postRowXml(co, r); voucherPreview(xml).lines.forEach(l => used.add(ledNm(l.ledger).toLowerCase())); });
-  return (S.bank.newLed || []).filter(l => !l.sent && used.has(ledNm(l.name).toLowerCase()) && !ledgerInTally(l.name, co.id)).map(l => ({name: ledNm(l.name), group: l.group || ""}));
+  rows.forEach(r => { const xml = r.xml || postRowXml(co, r); voucherPreview(xml).lines.forEach(l => used.add(ledCmp(l.ledger))); });
+  return (S.bank.newLed || []).filter(l => !l.sent && used.has(ledCmp(l.name)) && !ledgerInTally(l.name, co.id)).map(l => ({name: ledNm(l.name), group: l.group || ""}));
 }
 function postCompanyName(co){ if (co.postTo) return co.postTo; try { return tallyCoName(co); } catch (e){ return co.tallyName || co.name; } }
 // the posting stopped by the company check: kept for the page (nothing was sent; the entries stay waiting)
