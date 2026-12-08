@@ -944,8 +944,10 @@ function bankVoucherXml(row, acc, co){
   const sundry = co.billwise && /sundry/i.test((knownLedgers().get(party.toLowerCase()) || {group: "Sundry Creditors"}).group || "Sundry Creditors");
   const allocOf = (ref, value, d1) => "<BILLALLOCATIONS.LIST>\n<NAME>" + xesc(ref) + "</NAME>\n<BILLTYPE>Agst Ref</BILLTYPE>\n<AMOUNT>" + (d1 ? "-" : "") + amt2(value) + "</AMOUNT>\n</BILLALLOCATIONS.LIST>\n";
   const billAlloc = (d1, value) => sundry && row.billRef ? allocOf(row.billRef, value, d1) : "";
-  let x = '<VOUCHER VCHTYPE="' + vt + '" ACTION="Create" OBJVIEW="Accounting Voucher View">\n<DATE>' + d + "</DATE>\n<EFFECTIVEDATE>" + d + "</EFFECTIVEDATE>\n<VOUCHERTYPENAME>" + vt + "</VOUCHERTYPENAME>\n" +
-    "<NARRATION>" + xesc(narr) + "</NARRATION>\n<PARTYLEDGERNAME>" + xesc(party) + "</PARTYLEDGERNAME>\n<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>\n<ISOPTIONAL>" + (co.bankOptional ? "Yes" : "No") + "</ISOPTIONAL>\n";
+  // (next-fix-remoteid) REMOTEID: the tag's id and a second hash of the fingerprint (src/js/01 remoteIdFor)
+  const rid = typeof remoteIdFor === "function" ? remoteIdFor({id: fpHash(row.fp || row.id)}, null, row.fp || row.id) : "";
+  let x = '<VOUCHER VCHTYPE="' + vt + '" ACTION="Create" OBJVIEW="Accounting Voucher View"' + (rid ? ' REMOTEID="' + xesc(rid) + '"' : "") + '>\n<DATE>' + d + "</DATE>\n<EFFECTIVEDATE>" + d + "</EFFECTIVEDATE>\n<VOUCHERTYPENAME>" + vt + "</VOUCHERTYPENAME>\n" +
+    "<NARRATION>" + xesc(narr) + "</NARRATION>\n<PARTYLEDGERNAME>" + xesc(party) + "</PARTYLEDGERNAME>\n<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>\n<ISOPTIONAL>" + (co.bankOptional ? "Yes" : "No") + "</ISOPTIONAL>\n<ISCANCELLED>No</ISCANCELLED>\n";
   const splits = (row.splits || []).filter(sp => sp.ledger && exactLedger(sp.ledger) && num(sp.amt) > 0);
   if (out && splits.length){
     splits.forEach(sp => { x += line(sp.ledger, true, num(sp.amt)); });

@@ -852,3 +852,4 @@ run_gone_sure.py                      150  TDSDESK_SITE=../app/dist-test
 # ledger, asked of the bridge again by itself (POST /ledgers/refresh, one at a time, never during a posting or typing),
 # with "Ledgers from Tally: updating…" then "updated HH:MM" (made-up data, the bridge and the cloud stubbed in the page)
 run_auto_masters.py                   180  TDSDESK_SITE=../app/dist-test
+run_remoteid.js                       300

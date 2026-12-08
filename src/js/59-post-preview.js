@@ -575,7 +575,7 @@ function postReply(results){
 function postTallyMark(x, more){
   if (!x) return null;
   more = more || {};
-  const has = v => v != null && v !== "";
+  const has = v => v != null && v !== "" && String(v) !== "0";   // (no id: an altered voucher's reply may say 0)
   if (!has(x.vchId) && !has(x.batchEnd)) return null;
   const m = {company: x.company || more.company || "", at: x.sentAt || more.at || "", by: more.by || ""};
   if (has(x.vchId)) m.vch = x.vchId; else { m.batchEnd = x.batchEnd; m.batchN = num(x.batchN) || 0; }

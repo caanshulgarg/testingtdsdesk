@@ -160,21 +160,21 @@ function postWhyBlocked(co, canPost) {
   // next-fix-basics-2: the Tally company is no reason to hold the button: the press settles it (parts/postPress.jsx)
   return null;
 }
-// round 14c (C7, owner item 4, a test): "Send a FinCom reference id (REMOTEID) with each voucher (test)", owners only,
-// off by default, kept on the client (co.postRemoteId; voucherXml, src/js/01 puts REMOTEID="<the entry's FinCom id>")
+// round 14c (C7, owner item 4, a test), next-fix-remoteid: every voucher carries REMOTEID="FinCom-<its FinCom id>"
+// (src/js/01 remoteIdFor); this owners' box (off by default, co.postRemoteId) only lets a typed REMOTEID go in its place
+// (round 19's second-send test), for a client whose posting company is confirmed
 function RemoteIdBox({ co }) {
   if (!(typeof postOwner === "function" && postOwner())) return null;
   return <><label className="chk note" data-remoteid-test="" style={{ display: "inline-flex", gap: 6, alignItems: "center", marginTop: 8 }}>
     <input type="checkbox" checked={co.postRemoteId === true} onChange={(ev) => { co.postRemoteId = !!ev.target.checked; Store.saveCompany(co); render(); }} />
-    {"Send a FinCom reference id (REMOTEID) with each voucher (test)"}
+    {"REMOTEID second-send test (each voucher already carries FinCom-<its FinCom id>)"}
   </label>
   {co.postRemoteId === true && <span className="note" data-remoteid-note="" style={{ display: "block", marginTop: 4 }}>
-    {"Works once the client's posting company is confirmed (Client setup → Tally). "}
-    {typeof remoteIdFor === "function" && remoteIdFor({ id: "x" }, co) === "" ? "The posting company is not confirmed yet: no REMOTEID is sent." : ""}
+    {"Works once the client's posting company is confirmed (Client setup → Tally)."}
   </span>}
   {co.postRemoteId === true && <label className="note" data-remoteid-fixed="" style={{ display: "block", marginTop: 4 }}>
     {"REMOTEID to send instead of the FinCom id (the second-send test: type the first bill's id here, post its Duplicate; Post asks first, and the narration starts TRIAL): "}
-    <input type="text" value={co.postRemoteIdFixed || ""} placeholder="empty = each bill's own id" style={{ width: 220 }}
+    <input type="text" value={co.postRemoteIdFixed || ""} placeholder="empty = each entry's own FinCom id" style={{ width: 220 }}
       onChange={(ev) => { co.postRemoteIdFixed = ev.target.value.trim().slice(0, 80); Store.saveCompany(co); render(); }} />
   </label>}
   </>;

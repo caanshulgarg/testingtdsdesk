@@ -13,7 +13,7 @@
 function bankBatchGuesses(results){
   const out = new Map(), groups = new Map();
   [].concat(results || []).forEach(x => {
-    if (!x || !postTaken(x) || x.vchId || !/^\d+$/.test(String(x.batchEnd || "")) || !(num(x.batchN) > 1)) return;
+    if (!x || !postTaken(x) || x.vchId || num(x.altered) > 0 || !/^\d+$/.test(String(x.batchEnd || "")) || !(num(x.batchN) > 1)) return;   // (an altered one: ids not in order)
     const k = x.batchEnd + "|" + (x.sentAt || "");
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(x);

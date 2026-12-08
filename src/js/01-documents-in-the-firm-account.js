@@ -3389,21 +3389,22 @@ function vchNoFor(e, co){
   return String(e.vchNo || e.x.invoiceNo || "").trim().slice(0, 60);
 }
 function initialsOf(name){ return String(name || "").replace(/[^A-Za-z ]/g, " ").split(/\s+/).filter(w => w.length > 2 && !/^(pvt|ltd|private|limited|and|the|co|llp)$/i.test(w)).map(w => w[0].toUpperCase()).join("").slice(0, 4) || "X"; }
-// the REMOTEID a voucher carries ("" = none): the test box on, the client's posting company confirmed (any company
-// linked in FinCom: round 19, the owner's decision of 04-Oct, no company-name check), the typed value or the entry's
-// FinCom id
-function remoteIdFor(e, co){
-  if (!co || co.postRemoteId !== true || !e || !e.id) return "";
-  const ch = typeof choiceGet === "function" ? choiceGet(co, "postTo") : {value: co.postTo, state: "confirmed"};
-  const to = String((ch && ch.value) || "").trim();
-  if (!to || (ch && ch.state && ch.state !== "confirmed")) return "";
-  return String(co.postRemoteIdFixed || "").trim().slice(0, 80) || String(e.id);
+// next-fix-remoteid (the owner's approval, 08-Dec-2026): every voucher FinCom sends carries REMOTEID="FinCom-<id>", the id
+// of its TDSDesk tag (letters and digits; a bank line's with a second hash of its fingerprint k), so Tally alters that
+// voucher on a resend, never makes a second; nothing asked of Tally. "" with no id. Round 19's second-send test (the
+// owner's box, the posting company confirmed) sends the typed value in its place; t: the typed value alone
+function remoteIdFor(e, co, k, t){
+  const ch = co && co.postRemoteId === true ? (typeof choiceGet === "function" ? choiceGet(co, "postTo") : {value: co.postTo, state: "confirmed"}) : null;
+  const typed = ch && String(ch.value || "").trim() && !(ch.state && ch.state !== "confirmed") ? String(co.postRemoteIdFixed || "").trim().slice(0, 80) : "";
+  if (t) return typed;
+  let id = String((typed ? typed.replace(/^FinCom-/i, "") : e && e.id) || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 60), h = 0x811c9dc5;
+  if (!id) return "";
+  if (k != null && !typed){ for (const c of String(k)) h = Math.imul(h ^ c.codePointAt(0), 16777619); id += "-" + (h >>> 0).toString(36); }
+  return "FinCom-" + id;
 }
 // round 19: the second-send test (a typed REMOTEID in place of each bill's own id) adds a test entry: the posting asks
 // first (postTrialConfirm, src/js/59) and the voucher's narration starts "TRIAL | "
-function remoteIdTrial(co){
-  return !!(co && String(co.postRemoteIdFixed || "").trim() && remoteIdFor({id: "x"}, co));
-}
+function remoteIdTrial(co){ return !!(co && remoteIdFor(null, co, null, true)); }
 // (the owner's approval of 23-Nov-2026, docs/multi-gstin-voucher-registration-for-owner.md) one Tally company with several
 // GSTINs (Client setup's tick): the entry names the GST registration it is for (its name in Tally: Client setup, else
 // "<State> Registration", TallyPrime's own); a company of one GSTIN gets exactly the entry it got before
@@ -3415,11 +3416,7 @@ function vchGstReg(co, g){
 function voucherXml(e, co){
   const note = e.noteKind === "credit";                 // a supplier's credit note: a Debit Note in Tally, every line reversed
   const s = e.snapshot, vt = xesc(note ? (co.debitNoteType || "Debit Note") : vchTypeOf(e, co)), d = toTallyDate(e.x.invoiceDate);
-  // round 14c (owner item 4, a test): "Send a FinCom reference id (REMOTEID) with each voucher" on the Post page puts the
-  // entry's FinCom id (the same as the TDSDesk:<id> tag) as REMOTEID on the voucher; off (the default), nothing changes
-  // entry's FinCom id as REMOTEID, or the value typed in "REMOTEID to send instead" (the second-send test: the first
-  // bill's id typed on a Duplicate of it; then the narration starts "TRIAL | "); only for a client whose posting company
-  // is confirmed
+  // (next-fix-remoteid) REMOTEID="FinCom-<the entry's FinCom id>" (remoteIdFor), or the second-send test's typed value
   const ridVal = remoteIdFor(e, co);
   const rid = ridVal ? ' REMOTEID="' + xesc(ridVal) + '"' : "";
   let x = '<VOUCHER VCHTYPE="' + vt + '" ACTION="Create" OBJVIEW="Accounting Voucher View"' + rid + '>\n';
@@ -3433,7 +3430,7 @@ function voucherXml(e, co){
   if (co.multiGstin){ const g = billReg(e, co) || String(co.gstin || "").toUpperCase(); if (g) x += "<CMPGSTIN>" + xesc(g) + "</CMPGSTIN>\n" + vchGstReg(co, g); }
   x += "<NARRATION>" + xesc(nar + " | TDSDesk:" + e.id) + "</NARRATION>\n";
   x += "<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>\n<ISINVOICE>No</ISINVOICE>\n";
-  x += "<ISOPTIONAL>" + (co.createOptional ? "Yes" : "No") + "</ISOPTIONAL>\n";
+  x += "<ISOPTIONAL>" + (co.createOptional ? "Yes" : "No") + "</ISOPTIONAL>\n<ISCANCELLED>No</ISCANCELLED>\n";
   s.lines.forEach(l => {
     const dr = note ? l.side !== "Dr" : l.side === "Dr", a = dr ? "-" + amt(l.amt) : amt(l.amt);
     x += "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>" + xesc(tallyLedgerName(l.ledger)) + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>" + (dr ? "Yes" : "No") + "</ISDEEMEDPOSITIVE>\n<AMOUNT>" + a + "</AMOUNT>\n";

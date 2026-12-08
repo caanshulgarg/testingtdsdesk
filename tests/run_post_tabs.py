@@ -420,27 +420,27 @@ with sync_playwright() as p:
        "C5a. a deleted bill's failed posting: no Retry, '%s' (%s)" % (want, jd[-200:]))
     E("() => CloudJobs.retry(window.__jobs.find(j => j.id === 'jDel'))"); pg.wait_for_timeout(600)
     ok(not [c for c in E("window.__rpc") if c[0] == "tally_post_enqueue"], "C5a. CloudJobs.retry on it makes no tally_post_enqueue call")
-    # ---- round 14c (C7, owner item 4): "Send a FinCom reference id (REMOTEID) with each voucher (test)", owner only, off
-    # by default, kept on the client; on, the voucher XML carries REMOTEID="<the entry's FinCom id>"; nothing else changes
+    # ---- round 14c (C7, owner item 4), next-fix-remoteid: every voucher carries REMOTEID="FinCom-<the entry's FinCom id>";
+    # the owner's box (off by default, kept on the client) only lets a typed REMOTEID go in its place (the second-send test)
     RB = '#app [data-remoteid-test] input[type="checkbox"]'
     # clean-up batch 2: the REMOTEID test is under Post to Tally's More
     more = lambda: (E("() => { const d = document.querySelector('#app [data-more=post]'); if (d) d.open = true; }"), pg.wait_for_timeout(200))
     tab("topost"); more()
-    ok(pg.locator(RB).count() == 1 and not pg.is_checked(RB) and "Send a FinCom reference id (REMOTEID) with each voucher (test)" in txt("#app [data-remoteid-test]"),
+    ok(pg.locator(RB).count() == 1 and not pg.is_checked(RB) and "REMOTEID second-send test" in txt("#app [data-remoteid-test]"),
        "C7. an owner sees the tick box, off by default (%s)" % txt("#app [data-remoteid-test]"))
     xml_off = E("voucherXml(D().entries['r2'], CO())")
-    ok("REMOTEID" not in xml_off and "TDSDesk:r2" in xml_off, "C7. off: no REMOTEID in the voucher XML (the TDSDesk tag as before)")
+    ok(re.search(r'<VOUCHER [^>]*REMOTEID="FinCom-r2"[^>]*>', xml_off) is not None and "TDSDesk:r2" in xml_off, "C7. off: REMOTEID=\"FinCom-r2\" all the same (next-fix-remoteid), the TDSDesk tag as before")
     pg.click(RB); pg.wait_for_timeout(400)
     # round 19 (the owner's decision, 04-Oct): any company linked in FinCom; the client here posts to GARG SHEKHAR & COMPANY
     xml_on = E("voucherXml(D().entries['r2'], CO())")
-    ok(pg.is_checked(RB) and E("CO().postRemoteId === true") and re.search(r'<VOUCHER [^>]*REMOTEID="r2"[^>]*>', xml_on) is not None and xml_on.replace(' REMOTEID="r2"', "") == xml_off,
-       "C7. on, posting to GARG SHEKHAR & COMPANY: the VOUCHER tag carries REMOTEID=\"r2\" and nothing else changes (%s)" % xml_on[:100])
+    ok(pg.is_checked(RB) and E("CO().postRemoteId === true") and xml_on == xml_off,
+       "C7. on, no typed value: the same voucher, REMOTEID=\"FinCom-r2\" (%s)" % xml_on[:100])
     nt = txt("#app [data-remoteid-note]")
     ok("ZZ TEST" not in nt and "does not post" not in nt, "C7. the note names no company rule (%s)" % nt)
     pg.fill('#app [data-remoteid-fixed] input', "r1"); pg.wait_for_timeout(400)
     xml_fx = E("voucherXml(D().entries['r2'], CO())")
     nar = lambda x: x[x.find("<NARRATION>") + 11:x.find("</NARRATION>")]
-    ok(E("CO().postRemoteIdFixed === 'r1'") and ' REMOTEID="r1"' in xml_fx and nar(xml_fx).endswith(" | TDSDesk:r2"), "C7. a typed REMOTEID (the second-send test) replaces the id; the TDSDesk tag stays the bill's own (%s)" % nar(xml_fx))
+    ok(E("CO().postRemoteIdFixed === 'r1'") and ' REMOTEID="FinCom-r1"' in xml_fx and nar(xml_fx).endswith(" | TDSDesk:r2"), "C7. a typed REMOTEID (the second-send test) replaces the id; the TDSDesk tag stays the bill's own (%s)" % nar(xml_fx))
     ok(nar(xml_fx).startswith("TRIAL | ") and nar(xml_fx) == "TRIAL | " + nar(xml_off), "C7. the second send's narration starts 'TRIAL | ' (%s)" % nar(xml_fx))
     ok(not nar(xml_on).startswith("TRIAL"), "C7. without the typed value no TRIAL in the narration (%s)" % nar(xml_on)[:60])
     # the second send asks once, naming the company, before the posting (Post: before the preview; postAllToTally)

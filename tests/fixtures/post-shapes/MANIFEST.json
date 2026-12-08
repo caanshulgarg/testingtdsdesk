@@ -32,7 +32,7 @@
     "billReg",
     "vchGstReg"
   ],
-  "sha256": "d0899abd8f93f374185dda8859dca6f3d5802f4afcac07545193f8777e6d7228",
+  "sha256": "56d37158a8a6ce0ba779011440460ec7586f6018958a54c5aa9468df81013a1c",
   "files": [
     "purchase-bill.xml",
     "journal.xml",

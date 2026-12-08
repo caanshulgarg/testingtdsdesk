@@ -9,7 +9,7 @@
 //     (the bridge online: tallySign, canPostTally); else why not;
 //   - posting through the EXISTING route only: Bridge.post (closed periods, dates, the confirmed company, the cloud's
 //     queue tally_post_enqueue, the bridge's own Import request and its duplicate check by FinCom's id). Each voucher
-//     carries FinCom's id as "TDSDesk:<id>" in its narration (and as REMOTEID when that test is on), as a bill does;
+//     carries FinCom's id as "TDSDesk:<id>" in its narration (and REMOTEID="FinCom-<id>": src/js/01 remoteIdFor), as a bill does;
 //   - everything happens in the chat card (the owner, 22-Oct-2026: "post to Tally should happen in the chatbot only"):
 //     the posting's progress and each voucher's result (Posted with Tally's voucher id, or why not, with Retry) show
 //     there live; the person is never sent to the Post page (the postings are kept there as a record, as every one is);
@@ -104,7 +104,7 @@ export function draftVoucherXml(v, co, groupOf = () => "") {
   x += "<DATE>" + d + "</DATE>\n<EFFECTIVEDATE>" + d + "</EFFECTIVEDATE>\n<VOUCHERTYPENAME>" + vt + "</VOUCHERTYPENAME>\n";
   x += "<PARTYLEDGERNAME>" + xesc(party) + "</PARTYLEDGERNAME>\n";
   x += "<NARRATION>" + xesc((String(v.narration || "").trim() ? String(v.narration).trim() + " | " : "") + "TDSDesk:" + v.id) + "</NARRATION>\n";
-  x += "<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>\n<ISINVOICE>No</ISINVOICE>\n<ISOPTIONAL>" + (co.createOptional ? "Yes" : "No") + "</ISOPTIONAL>\n";
+  x += "<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>\n<ISINVOICE>No</ISINVOICE>\n<ISOPTIONAL>" + (co.createOptional ? "Yes" : "No") + "</ISOPTIONAL>\n<ISCANCELLED>No</ISCANCELLED>\n";
   (v.lines || []).forEach((l) => {
     const dr = n2(l.dr) > 0, a = (dr ? n2(l.dr) : n2(l.cr)).toFixed(2), sign = dr ? "-" : "";
     const bank = banky && /bank/i.test(groupOf(l.ledger) || "") ? "<BANKALLOCATIONS.LIST>\n<DATE>" + d + "</DATE>\n<INSTRUMENTDATE>" + d + "</INSTRUMENTDATE>\n<TRANSACTIONTYPE>Others</TRANSACTIONTYPE>\n" +
