@@ -13,6 +13,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"html"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -231,7 +234,7 @@ func noteSent(key, company, jobID, lv string, batchN int, batchEnd, vchID string
 
 // the same for every voucher of one request, written to posted-ids.json ONCE (fix review of 2.1.8); an error when the
 // file could not be written: nothing may then be sent
-func noteSentMany(keys []string, company, jobID, lv string, batchN int, batchEnd, vchID string) error {
+func noteSentMany(keys []string, company, jobID, lv string, batchN int, batchEnd, vchID string, remote ...map[string]string) error {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -253,6 +256,11 @@ func noteSentMany(keys []string, company, jobID, lv string, batchN int, batchEnd
 		}
 		e["sent"], e["sentAt"], e["company"], e["job"], e["batchN"] = true, now, company, or(jobID, str(e["job"])), batchN
 		e["lastVchId"], e["batchEnd"], e["vchId"] = lv, batchEnd, vchID
+		for _, rm := range remote { // 2.5.24 (fix 1): the REMOTEID sent with it
+			if rid := rm[key]; rid != "" {
+				e["remoteId"] = rid
+			}
+		}
 		delete(e, "held")
 		if e["verified"] != true {
 			e["verified"] = false
@@ -260,6 +268,53 @@ func noteSentMany(keys []string, company, jobID, lv string, batchN int, batchEnd
 		all[key] = e
 	}
 	return acceptedWriteOrLog(fmt.Sprintf("sent %d entr%s", len(keys), map[bool]string{true: "y", false: "ies"}[len(keys) == 1]))
+}
+
+// 2.5.24 (fix 1, extra Tally reads): each voucher's REMOTEID as this bridge sends it ("FinCom-<id>", which Tally keeps
+// as the voucher's GUID), by record key, for noteSentMany to keep on the note (remoteId) before the request goes, so the
+// recorder knows a voucher that comes back with that GUID is this bridge's own posting (sentRemoteIs). No request to Tally
+func sentRemotes(items []M) map[string]string {
+	o := map[string]string{}
+	for _, it := range items {
+		x := str(it["xml"])
+		if rid := sentRemoteOf(x); rid != "" {
+			o[acceptedKey(str(it["id"]), x)] = rid
+		}
+	}
+	return o
+}
+
+// the REMOTEID on a voucher's opening tag as sent, decoded; "" when it carries none or not FinCom's ("FinCom-...")
+func sentRemoteOf(x string) string {
+	m := reSentVchOpen.FindString(x)
+	if m == "" {
+		return ""
+	}
+	rid := strings.TrimSpace(html.UnescapeString(group(`\sREMOTEID="([^"]*)"`, m, 1)))
+	if !strings.HasPrefix(rid, "FinCom-") || len(rid) > 120 {
+		return ""
+	}
+	return rid
+}
+
+var reSentVchOpen = regexp.MustCompile(`<VOUCHER\b[^>]*>`)
+
+// whether this bridge itself sent the voucher with this GUID: its note (by its FinCom id) holds exactly that REMOTEID,
+// for the same company. Only a note already in memory is looked at (no file read here); a GUID "FinCom-..." that this
+// bridge did not send (another computer's, or typed by someone) is not its own
+func sentRemoteIs(fid, company, guid string) bool {
+	guid = strings.TrimSpace(guid)
+	key := acceptedKey(fid, "")
+	if key == "" || !strings.HasPrefix(guid, "FinCom-") {
+		return false
+	}
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
+	if acceptedNotes == nil || acceptedLoaded != acceptedFile() {
+		return false
+	}
+	e := obj(acceptedNotes[key])
+	return e != nil && e["sent"] == true && str(e["remoteId"]) == guid && sameCompany(str(e["company"]), company)
 }
 
 // the notes of a request that never reached Tally go, in one write

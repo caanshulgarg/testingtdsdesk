@@ -1,0 +1,24 @@
+FINCOM BRIDGE 2.5.24 - TEST SHEET (2.5.23's sheet, docs/bridge-2.5.23-test-sheet.txt, still applies; 2.5.24's changes here)
+
+File:        FinComBridge-Setup-2.5.24.exe (not built yet: the fingerprint goes here when it is)
+             The paper: docs/bridge-2.5.24-notes.md. Branch next-fix-bridge4.
+
+2.5.24 makes no new request of Tally. The same rules as before: each request stopped at 2 s, one request at a time,
+postings first, never while someone is typing in Tally. Use the test company ZZ TEST with made-up entries and made-up
+names only.
+
+ 1. FinCom's own posting is not read back.
+    Check: post one made-up bill from FinCom to ZZ TEST. You should see in the bridge's log: "not asked: FinCom's own
+    posting coming back (matched by FinCom id)" for it, and no FinComVoucherObject request for it; posted-ids.json holds
+    its "remoteId" (FinCom-...). Then in Tally create by hand (or import from another computer) a made-up voucher whose
+    REMOTEID / GUID starts "FinCom-" but that this bridge did not send: it is asked of Tally as before.
+ 2. Special letters in payroll and ledger names.
+    Check: in ZZ TEST create a made-up employee "Ramésh Kumar" and a ledger "Décor & Co."; post a made-up payroll month
+    naming the employee and a made-up bill naming the ledger. You should see: both accepted by Tally, the names in Tally
+    exactly as created (no "Ã©"). The bridge's log shows each such letter as &# in the request only.
+ 3. A company name with special letters.
+    Check: a made-up company "Ñandú Traders" open in Tally, linked in FinCom; FinCom's name for it with different case or
+    spacing. You should see: postings and reads go ("not open" is not shown while it is open).
+ 4. Two parties, the same amount and date.
+    Check: two made-up bills of 1,500.00 on one date for two made-up parties: both are posted (neither "Already in Tally").
+ 5. No new request: with Tally open and idle, the bridge's log shows the same requests as 2.5.23; each under its 2 s stop.

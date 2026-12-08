@@ -325,7 +325,7 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	// not written (F1): nothing is sent (a "not reached" error: the job waits and tries later)
 	keys := r.keys()
 	if r.kind == "voucher" {
-		if err := noteSentMany(keys, company, job, "", len(r.items), "", ""); err != nil {
+		if err := noteSentMany(keys, company, job, "", len(r.items), "", "", sentRemotes(r.items)); err != nil {
 			return importOutcome{err: errRecordNotWritten}
 		}
 	}

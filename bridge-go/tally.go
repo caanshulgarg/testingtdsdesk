@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -529,9 +530,15 @@ func requestDated(x string) bool {
 
 // round 18 (item 89, evaluation only): the request body as Tally gets it. TallyRequestUTF16 (default off): UTF-16LE
 // with its BOM, Content-Type text/xml;charset=utf-16; else UTF-8 as before
+// 2.5.24 (fix 2, names with special letters): Tally reads a UTF-8 body in its Windows code page, so "É" (C3 89) arrived
+// as "Ã‰" and a payroll voucher naming such an employee, pay head or ledger was refused. In UTF-8 every character above
+// U+007E goes as an XML numeric character reference (&#201;): plain ASCII on the wire, Tally's exact spelling (no NFC or
+// other change), the page's own rule (xesc, src/js/01-documents-in-the-firm-account.js). A body already ASCII (FinCom's
+// vouchers, every plain name) is sent byte for byte as before. The request's text is checked (the allow-list, its pins)
+// before this, unchanged
 func tallyBody(x string, wide bool) ([]byte, string) {
 	if !wide {
-		return []byte(x), "text/xml;charset=utf-8"
+		return []byte(tallyASCII(x)), "text/xml;charset=utf-8"
 	}
 	u := utf16.Encode([]rune(x))
 	b := make([]byte, 2, 2+2*len(u))
@@ -540,6 +547,30 @@ func tallyBody(x string, wide bool) ([]byte, string) {
 		b = append(b, byte(c), byte(c>>8))
 	}
 	return b, "text/xml;charset=utf-16"
+}
+
+// every character above U+007E as &#N; (its code point; invalid UTF-8 as U+FFFD, 65533, as the page does with half of a
+// UTF-16 pair). A character reference is decoded by Tally's XML reader in a text or an attribute's value alike, the only
+// places such a character can be in a request
+func tallyASCII(x string) string {
+	i := 0
+	for i < len(x) && x[i] <= 0x7e {
+		i++
+	}
+	if i == len(x) {
+		return x
+	}
+	var b strings.Builder
+	b.Grow(len(x) + 16)
+	b.WriteString(x[:i])
+	for _, r := range x[i:] {
+		if r <= 0x7e {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteString("&#" + strconv.Itoa(int(r)) + ";")
+	}
+	return b.String()
 }
 
 type encKey struct{}

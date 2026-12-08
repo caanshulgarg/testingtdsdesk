@@ -1500,7 +1500,9 @@ func liveEmitFrom(l recLine, ev, file string, gen int, startFile string, start, 
 			c.idsMismatch, c.lineGuid = true, strings.TrimSpace(l.PreGUID) // review L4: the pre carried another entry's GUID
 		}
 		c.lineGuid = cut(cleanGUID(c.lineGuid), 80)
-		c.exempt = c.event == "imported" && c.fid != "" && !c.idsMismatch && liveOwnGUID(c.guid, c.companyGuid, c.masterId)
+		// 2.5.24 (fix 1): or a GUID "FinCom-..." that is the REMOTEID this bridge itself sent with that FinCom id to this
+		// company (its record, posted-ids.json); such a GUID it did not send is read from Tally as before
+		c.exempt = c.event == "imported" && c.fid != "" && !c.idsMismatch && (liveOwnGUID(c.guid, c.companyGuid, c.masterId) || sentRemoteIs(c.fid, c.company, c.guid))
 		if c.fetchesIds() || c.idsMismatch {
 			c.guid, c.alterId = "", ""
 		}

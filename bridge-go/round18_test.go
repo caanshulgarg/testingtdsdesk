@@ -377,7 +377,9 @@ func TestUTF16Option(t *testing.T) {
 	if len(b) < 2 || b[0] != 0xFF || b[1] != 0xFE || ct != "text/xml;charset=utf-16" || textFromBytes(b) != "<A>Rent — किराया ₹</A>" {
 		t.Fatalf("UTF-16 body: % x %q", b[:minI(8, len(b))], ct)
 	}
-	if b, ct := tallyBody("<A>₹</A>", false); string(b) != "<A>₹</A>" || ct != "text/xml;charset=utf-8" {
+	// 2.5.24 (fix 2, r2524_test.go): in UTF-8 a character above U+007E goes as its numeric reference (Tally reads the body
+	// in its Windows code page); the stand decodes it, so the round trip below holds in both encodings
+	if b, ct := tallyBody("<A>₹</A>", false); string(b) != "<A>&#8377;</A>" || ct != "text/xml;charset=utf-8" {
 		t.Fatalf("UTF-8 body: %q %q", b, ct)
 	}
 	td := today()
@@ -605,7 +607,7 @@ func TestInstallerRecorderAndAddonFolders(t *testing.T) {
 	if es, _ := addonFiles.ReadDir("addon"); len(es) == 0 {
 		t.Error("no .tdl built into the exe")
 	}
-	if BridgeVersion != "2.5.23" { // 2.5.23 (r2523version_test.go); 2.5.22 (r2522version_test.go); 2.5.21 (r2521version_test.go); 2.5.20 (r2520version_test.go); 2.5.19 (r2519_test.go); 2.5.18 (r2518_test.go); 2.5.17 (r2517_test.go); 2.5.16 (r2516_test.go); 2.5.15 (r2515_test.go); 2.5.14 (r2514_test.go); 2.5.13 (r2513_test.go); 2.5.12 (r2512_test.go); 2.5.11 (r2511_test.go); 2.5.10 (r2510pick_test.go); 2.5.9 (fastmeasure_test.go); 2.5.8 (nocompany258_test.go); 2.5.7 (fastentries_test.go); 2.5.6 (firstread_test.go); 2.5.5 (ledgers255_test.go, loginport255_test.go); 2.5.4 (r254_test.go); 2.5.3 (r253owntally_test.go); 2.5.2 (stock251_test.go); 2.5.1 (r251openings_test.go); 2.5.0 (r250dated_test.go); 2.4.9 (r249batch_test.go); 2.4.8 (r248anyport_test.go); 2.4.7 (r247pair_test.go); 2.4.6 (r246pair_test.go); 2.4.5 (r245_test.go); 2.3.1: the entry request also fetches the ledger lines under an invoice's items
+	if BridgeVersion != "2.5.24" { // 2.5.24 (r2524version_test.go); 2.5.23 (r2523version_test.go); 2.5.22 (r2522version_test.go); 2.5.21 (r2521version_test.go); 2.5.20 (r2520version_test.go); 2.5.19 (r2519_test.go); 2.5.18 (r2518_test.go); 2.5.17 (r2517_test.go); 2.5.16 (r2516_test.go); 2.5.15 (r2515_test.go); 2.5.14 (r2514_test.go); 2.5.13 (r2513_test.go); 2.5.12 (r2512_test.go); 2.5.11 (r2511_test.go); 2.5.10 (r2510pick_test.go); 2.5.9 (fastmeasure_test.go); 2.5.8 (nocompany258_test.go); 2.5.7 (fastentries_test.go); 2.5.6 (firstread_test.go); 2.5.5 (ledgers255_test.go, loginport255_test.go); 2.5.4 (r254_test.go); 2.5.3 (r253owntally_test.go); 2.5.2 (stock251_test.go); 2.5.1 (r251openings_test.go); 2.5.0 (r250dated_test.go); 2.4.9 (r249batch_test.go); 2.4.8 (r248anyport_test.go); 2.4.7 (r247pair_test.go); 2.4.6 (r246pair_test.go); 2.4.5 (r245_test.go); 2.3.1: the entry request also fetches the ledger lines under an invoice's items
 		t.Fatalf("BridgeVersion %s", BridgeVersion)
 	}
 }
