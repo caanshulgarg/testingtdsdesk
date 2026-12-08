@@ -395,16 +395,20 @@ const TallyProof = {
     const readAt = Date.parse(bk.daysAt || 0) || 0, doneTo = String(st.doneTo || ""), skipped = new Set([].concat(st.skipped || []));
     const list = Object.values(d.entries).filter(e => e.exportedAt && e.tally && e.tally.guid && (billInTally(e) || e.goneFromTally));
     if (!list.length) return 0;
-    let found = new Set();
+    // (as bank lines, GoneSure) a bill is gone only when missing by Tally's id AND by FinCom's tag (TDSDesk:<id>, the
+    // copy's fincom_id), in the Tally company it was posted into; both asked in the one read. Without GoneSure: by id, as before
+    const G = typeof GoneSure === "object" ? GoneSure : null, found = new Set(), tags = new Set(), co = CO(cid);
+    const gid = e => String(e.tally.guid).replace(/["(),]/g, "");
     for (let i = 0; i < list.length; i += 80){
-      const g = list.slice(i, i + 80).map(e => '"' + String(e.tally.guid).replace(/"/g, "") + '"').join(",");
-      const rows = await this.live("tally_vouchers?select=guid,cancelled&book_id=eq." + encodeURIComponent(bk.book) + "&guid=in.(" + encodeURIComponent(g) + ")");
-      (rows || []).forEach(r => { if (!r.cancelled) found.add(r.guid); });
+      const p = list.slice(i, i + 80), gs = p.map(gid);
+      const q = G ? G.q(p.map(e => String(e.id).replace(/["(),]/g, "")), gs) : "&guid=in.(" + encodeURIComponent(gs.map(x => '"' + x + '"').join(",")) + ")";
+      const rows = await this.live("tally_vouchers?select=guid,cancelled" + (G ? ",fincom_id" : "") + "&book_id=eq." + encodeURIComponent(bk.book) + q);
+      (rows || []).forEach(r => { if (!r.cancelled){ found.add(r.guid); if (r.fincom_id) tags.add(String(r.fincom_id)); } });
     }
     let n = 0;
     list.forEach(e => {
       const day = String(e.tally.vchDate || "").replace(/-/g, ""), read = day && doneTo >= day && !skipped.has(day) && readAt > (Date.parse(e.tally.at || e.exportedAt) || 0);
-      const gone = !found.has(e.tally.guid) && !!read;
+      const gone = !found.has(e.tally.guid) && !found.has(gid(e)) && !tags.has(String(e.id)) && !!read && (!G || G.sameCo(bk, co, e));
       if (gone !== !!e.goneFromTally){ e.goneFromTally = gone ? new Date().toISOString() : null; if (!gone) delete e.goneFromTally; Store.saveEntry(cid, e); n++; }
     });
     if (n){ refreshStats(cid); render(); }

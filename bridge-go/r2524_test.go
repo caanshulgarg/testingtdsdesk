@@ -29,9 +29,14 @@ func TestR2524OwnRemoteIDNotReadAgain(t *testing.T) {
 	if err := noteSentMany(importReq{items: sent}.keys(), nwsCo, "job1", "", 2, "", "", sentRemotes(sent)); err != nil {
 		t.Fatal(err)
 	}
-	if !sentRemoteIs("fp501", nwsCo, "FinCom-fp501") || sentRemoteIs("fp501", "ANOTHER COMPANY", "FinCom-fp501") || sentRemoteIs("fp502", nwsCo, "FinCom-fp502") ||
-		sentRemoteIs("fp503", nwsCo, "FinCom-zz999") || sentRemoteIs("fp501", nwsCo, r222GUID(26500)) {
+	noteCompanyGUID(nwsCo, nwsGUID)
+	if !sentRemoteIs("fp501", nwsCo, nwsGUID, "FinCom-fp501") || sentRemoteIs("fp501", "ANOTHER COMPANY", nwsGUID, "FinCom-fp501") || sentRemoteIs("fp502", nwsCo, nwsGUID, "FinCom-fp502") ||
+		sentRemoteIs("fp503", nwsCo, nwsGUID, "FinCom-zz999") || sentRemoteIs("fp501", nwsCo, nwsGUID, r222GUID(26500)) {
 		t.Fatal("sentRemoteIs: only the REMOTEID this bridge sent with that FinCom id, to that company")
+	}
+	// review of 2.5.24: a same-named copy of the company (another Tally GUID) is not this bridge's posting
+	if sentRemoteIs("fp501", nwsCo, "00000000-0000-0000-0000-00000000c0py", "FinCom-fp501") || sentRemoteIs("fp501", nwsCo, "", "FinCom-fp501") {
+		t.Fatal("sentRemoteIs: another company GUID under the same name must be read from Tally")
 	}
 	line := func(v *tVch, tm string) []string {
 		return []string{r222Line("import_object", tm, v.guid, v.master, fmt.Sprint(v.alter), v.typ, v.no, "5-Oct-2026", v.narr),
@@ -262,7 +267,28 @@ func TestR2524RemoteIDOnRecord(t *testing.T) {
 	if e := acceptedInfo(acceptedKey("rid7", x)); e == nil || str(e["remoteId"]) != "FinCom-rid7" || e["sent"] != true {
 		t.Fatalf("the record: %v", e)
 	}
-	if !sentRemoteIs("rid7", zz, "FinCom-rid7") || sentRemoteIs("rid7", zz, "FinCom-rid8") {
+	if g := heldGUID(zz); g == "" || !sentRemoteIs("rid7", zz, g, "FinCom-rid7") || sentRemoteIs("rid7", zz, g, "FinCom-rid8") {
 		t.Fatal("sentRemoteIs after a real posting")
+	}
+}
+
+// review of 2.5.24: a company GUID held under the key before 2.5.24 is still found, and moved to the new key
+func TestR2524HeldGUIDOldKey(t *testing.T) {
+	standBridge(t, newStandTally(t), "")
+	co := "Straße Décor Traders" // ß: the new key folds it to "ss", the old one kept it
+	if companyKey(co) == companyKeyOld(co) {
+		t.Fatal("the test name must have a different key under the two rules")
+	}
+	all := M{companyKeyOld(co): M{"name": co, "guid": "aaaa-old", "at": nowS()}}
+	if err := saveFile(guidFile(), jsonText(all)); err != nil {
+		t.Fatal(err)
+	}
+	if g := heldGUID(co); g != "aaaa-old" {
+		t.Fatalf("held GUID under the old key not found: %q", g)
+	}
+	noteCompanyGUID(co, "bbbb-other") // another GUID: noted, never taken
+	got := readObjFile(guidFile())
+	if obj(got[companyKeyOld(co)]) != nil || str(obj(got[companyKey(co)])["guid"]) != "aaaa-old" || str(obj(got[companyKey(co)])["seen"]) != "bbbb-other" {
+		t.Fatalf("the old entry was not moved, or the other GUID was taken: %v", got)
 	}
 }

@@ -99,6 +99,23 @@ with sync_playwright() as p:
     E("""() => { window.__q = []; Cloud.api = async (u) => { window.__q.push(u); return /tally_vouchers/.test(u) ? [{guid: 'g-66b7', cancelled: false}] : []; }; TallyProof.hasDel = null; TallyProof.at = {}; }""")
     E("TallyProof.check(S.coId, true)"); pg.wait_for_timeout(500)
     ok(E("!!S.data[S.coId].entries.orig.goneFromTally"), "C3. an entry deleted in Tally (not answered) stays gone")
+    # (bills GoneSure) found by FinCom's tag under another Tally id (the voucher re-made in Tally): in Tally, not gone; the
+    # tag and the id asked in the one read; a copy of another Tally company does not call it gone
+    E("""() => { const e = S.data[S.coId].entries.orig; window.__q = []; TallyProof.at = {};
+      Cloud.api = async (u) => { window.__q.push(u); return /tally_vouchers/.test(u) ? [{guid: 'g-66b7', cancelled: false}, {guid: 'g-new', fincom_id: e.id, cancelled: false}] : []; }; }""")
+    E("TallyProof.check(S.coId, true)"); pg.wait_for_timeout(500)
+    qs = [u for u in E("window.__q") if "tally_vouchers" in u]
+    ok(not E("!!S.data[S.coId].entries.orig.goneFromTally") and len(qs) == 1 and "fincom_id.in.(" in qs[0] and "guid.in.(" in qs[0], "G. a bill found by its FinCom tag is in Tally; one read by tags and ids (%s)" % [u[:100] for u in qs])
+    E("""() => { const e = S.data[S.coId].entries.orig; e.tally.company = 'Other Co Pvt Ltd'; TallyProof.at = {};
+      TCloud.book = () => ({book: 'b-1', company: 'Testing Co', daysAt: '2026-10-02T03:30:00Z', state: {doneTo: '20261001', skipped: []}});
+      Cloud.api = async (u) => /tally_vouchers/.test(u) ? [{guid: 'g-66b7', cancelled: false}] : []; }""")
+    E("TallyProof.check(S.coId, true)"); pg.wait_for_timeout(500)
+    ok(not E("!!S.data[S.coId].entries.orig.goneFromTally"), "G. the copy of another Tally company does not call a bill gone")
+    E("""() => { const e = S.data[S.coId].entries.orig; delete e.tally.company; TallyProof.at = {};
+      TCloud.book = () => ({book: 'b-1', daysAt: '2026-10-02T03:30:00Z', state: {doneTo: '20261001', skipped: []}});
+      Cloud.api = async (u) => /tally_vouchers/.test(u) ? [{guid: 'g-66b7', cancelled: false}] : []; }""")
+    E("TallyProof.check(S.coId, true)"); pg.wait_for_timeout(500)
+    ok(E("!!S.data[S.coId].entries.orig.goneFromTally"), "G. missing by id and tag, same company: gone again")
     # the bank lines' check (checkBank) reads the same way: vouchers by id without deleted entries, and the day's lines
     # without those of a deleted entry
     E("""() => { S.bank = {cid: S.coId, rows: [{id: "s1-1", state: "sent", date: "2026-07-01", debit: 100, tally: {guid: "g-b1", at: "2026-07-02T00:00:00Z"}, sentAt: "2026-07-02T00:00:00Z"}], stmts: [{id: "s1"}], ledgers: {list: []}};

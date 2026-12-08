@@ -19,6 +19,12 @@ func companyKey(s string) string {
 	return nameFold(coClean(s))
 }
 
+// the key before 2.5.24, to find what was saved under it (review of 2.5.24: company-guids.json held under the old key
+// is found and moved, so a held company GUID is never lost by the new rule)
+func companyKeyOld(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(coClean(s)), " "))
+}
+
 // 2.5.14 (the owner's decision of 11-Nov-2026, as the independent review of 9d546dcb1 narrowed it): a company's name as
 // the cloud keeps it, for the bridge's own matching (companyKey) and for every name sent to FinCom's cloud (cloudNames).
 // NEVER for what is sent to Tally: Tally is asked with the name exactly as its own company list gave it (an edge

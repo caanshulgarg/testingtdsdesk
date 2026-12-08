@@ -301,11 +301,16 @@ var reSentVchOpen = regexp.MustCompile(`<VOUCHER\b[^>]*>`)
 
 // whether this bridge itself sent the voucher with this GUID: its note (by its FinCom id) holds exactly that REMOTEID,
 // for the same company. Only a note already in memory is looked at (no file read here); a GUID "FinCom-..." that this
-// bridge did not send (another computer's, or typed by someone) is not its own
-func sentRemoteIs(fid, company, guid string) bool {
+// bridge did not send (another computer's, or typed by someone) is not its own. Review of 2.5.24: the company is
+// matched by its Tally GUID too (the one held on this computer), so a same-named copy of the company (a test or
+// restored one) is read from Tally as before; a request that never reached Tally has no note (acceptedForgetMany)
+func sentRemoteIs(fid, company, cguid, guid string) bool {
 	guid = strings.TrimSpace(guid)
 	key := acceptedKey(fid, "")
 	if key == "" || !strings.HasPrefix(guid, "FinCom-") {
+		return false
+	}
+	if held := normGUID(heldGUID(company)); held == "" || held != normGUID(cguid) {
 		return false
 	}
 	acceptedMu.Lock()

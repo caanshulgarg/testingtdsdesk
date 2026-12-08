@@ -37,7 +37,11 @@ func guidFile() string { return sp("company-guids.json") }
 func heldGUID(company string) string {
 	guidMu.Lock()
 	defer guidMu.Unlock()
-	return str(obj(readObjFile(guidFile())[companyKey(company)])["guid"])
+	all := readObjFile(guidFile())
+	if e := obj(all[companyKey(company)]); e != nil {
+		return str(e["guid"])
+	}
+	return str(obj(all[companyKeyOld(company)])["guid"])
 }
 
 // a GUID Tally gave for a company: held when none is held yet; a different one is noted (never taken by itself)
@@ -54,6 +58,11 @@ func noteCompanyGUID(company, guid string) {
 	}
 	k := companyKey(company)
 	e := obj(all[k])
+	if ko := companyKeyOld(company); e == nil && ko != k && obj(all[ko]) != nil {
+		e = obj(all[ko]) // saved before 2.5.24 under the old key: moved to the new one
+		all[k] = e
+		delete(all, ko)
+	}
 	switch {
 	case e == nil || str(e["guid"]) == "":
 		all[k] = M{"name": company, "guid": guid, "at": nowS()}
@@ -79,6 +88,10 @@ func acceptCompanyGUID(company string) (M, error) {
 	all := readObjFile(guidFile())
 	k := companyKey(company)
 	e := obj(all[k])
+	if ko := companyKeyOld(company); e == nil && ko != k && obj(all[ko]) != nil {
+		e = obj(all[ko]) // saved before 2.5.24 under the old key
+		delete(all, ko)
+	}
 	if e == nil || str(e["seen"]) == "" {
 		return M{"ok": true, "guid": str(e["guid"]), "same": true}, nil
 	}

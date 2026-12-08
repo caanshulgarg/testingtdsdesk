@@ -176,7 +176,7 @@ func sameVoucher(p, e vchKey) bool {
 // same amount and date are never one entry, and one party's double is not missed for a different spelling of its name:
 //   - both name a party ledger: the same party;
 //   - only one names it: that party is among the other's ledger lines;
-//   - neither names one (a bank entry FinCom sends without PARTYLEDGERNAME): the same ledgers on both
+//   - neither names one (a bank entry FinCom sends without PARTYLEDGERNAME): one side's ledgers among the other's
 func sameParty(p, e vchKey) bool {
 	switch {
 	case p.party != "" && e.party != "":
@@ -186,15 +186,17 @@ func sameParty(p, e vchKey) bool {
 	case e.party != "":
 		return p.ledger[e.party]
 	}
-	if len(p.ledger) == 0 || len(p.ledger) != len(e.ledger) {
-		return len(p.ledger) == 0 && len(e.ledger) == 0
-	}
-	for l := range p.ledger {
-		if !e.ledger[l] {
-			return false
+	// neither: one side's ledgers all among the other's (review of 2.5.24: a subset, so a line Tally adds or one side
+	// without ledgers does not hide a double; two parties' ledgers are still two entries)
+	sub := func(a, b map[string]bool) bool {
+		for l := range a {
+			if !b[l] {
+				return false
+			}
 		}
+		return true
 	}
-	return true
+	return sub(p.ledger, e.ledger) || sub(e.ledger, p.ledger)
 }
 
 // the amount to the paisa: the party's line(s) on both sides; else the voucher's total. An amount Tally did not give is
