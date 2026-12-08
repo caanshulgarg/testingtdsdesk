@@ -34,8 +34,8 @@ function draw() {
 }
 const typing = () => { const a = typeof document === "object" && document.activeElement; return !!a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== "checkbox"; };
 // the gate: postings first, nobody typing, the tab seen, one ask at a time
-const shut = () => busy || typing() || (typeof document === "object" && document.hidden) ||
-  (typeof PostRun === "object" && !!(PostRun.cur || (PostRun.busy && PostRun.busy()))) || (typeof Bridge === "object" && !!Bridge.posting);
+const posting = () => (typeof PostRun === "object" && !!(PostRun.cur || (PostRun.busy && PostRun.busy()))) || (typeof Bridge === "object" && !!Bridge.posting);
+const shut = () => busy || typing() || (typeof document === "object" && document.hidden) || posting();
 // the client's company open in the bridge here, and its book in FinCom's cloud known
 function here(cid) {
   const co = S.companies && S.companies[cid];
@@ -80,7 +80,7 @@ export async function ask(cid, src) {
   draw();
   const la0 = String(h.bk.ledgersAt || ""), lp0 = await prog(h.bk.book);
   // (a posting started meanwhile: not asked, nothing kept; asked again once the gate opens)
-  if (shut()) { delete ST[cid]; busy = false; draw(); return false; }
+  if (posting()) { delete ST[cid]; busy = false; draw(); return false; }
   keep(cid, { at: x.at, ok: 0 });
   let a;
   try { a = await Bridge.call("/ledgers/refresh", { company: tallyCoName(h.co) }, 2000); }
@@ -98,8 +98,8 @@ async function watch(cid, h, x, la0, lp0) {
     await sleep(T.POLL);
     try { await TCloud.status(cid, true); } catch (e) { /* the next look */ }
     const bk = TCloud.book(cid) || {}, lp = await prog(bk.book || h.bk.book), mv = !!bk.ledgersAt && String(bk.ledgersAt) !== la0;
-    // (the cloud's progress unknown before the ask: only the list's own time moving counts)
-    if (mv || (lp0 && lp && lp.done && !same(lp, lp0))) {
+    // (the cloud's progress unknown before the ask: a read done after the ask, or the list's own time moving)
+    if (mv || (lp && lp.done && (lp0 ? !same(lp, lp0) : (Date.parse(lp.at) || 0) >= x.at - 5000))) {
       return end(cid, x, Date.now());
     }
     if (lp && !same(lp, lp0) && (Number(lp.read) !== x.read || Number(lp.of) !== x.of)) { x.read = Number(lp.read) || 0; x.of = Number(lp.of) || 0; draw(); }
