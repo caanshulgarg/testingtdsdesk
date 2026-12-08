@@ -276,7 +276,7 @@ const AuditWP = {
     const ranked = checks.slice().sort((a, c) => c.score - a.score || c.weight - a.weight || a.id.localeCompare(c.id));
     ranked.forEach((c, i) => { c.rank = c.status === "flag" ? i + 1 : null; });
     const code = this.hash(JSON.stringify(checks.map(c => [c.id, c.status, c.count, c.amount, c.entries.map(e => (e.vid || e.party) + "=" + e.amount)])));
-    return {v: this.V, cid: b.cid || S.coId || "", client: ((typeof CO === "function" && CO()) || {}).name || "", from, to, at: new Date().toISOString(), entries: V.length, code,
+    return {v: this.V, cid: b.cid || S.coId || "", client: ((typeof CO === "function" && CO(b.cid || S.coId)) || {}).name || "", from, to, at: new Date().toISOString(), entries: V.length, code,
       checks, ranked: ranked.map(c => c.id), flagged: checks.filter(c => c.status === "flag").length, ms: Date.now() - t0};
   },
   // one check's detail (the Assistant's audit_check)
