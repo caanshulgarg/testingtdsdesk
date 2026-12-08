@@ -848,3 +848,7 @@ run_posted_marks.py                   300  TDSDESK_SITE=../app/dist-test
 # since it was posted, has it gone by FinCom's tag and by Tally's id, in the company it was posted into; else "Checking
 # with Tally - not posted again yet" (made-up data, the cloud stubbed in the page)
 run_gone_sure.py                      150  TDSDESK_SITE=../app/dist-test
+# next-fix-auto-masters (08-Dec-2026): a client's Tally ledger list older than 24 h, or a posting refused for a missing
+# ledger, asked of the bridge again by itself (POST /ledgers/refresh, one at a time, never during a posting or typing),
+# with "Ledgers from Tally: updating…" then "updated HH:MM" (made-up data, the bridge and the cloud stubbed in the page)
+run_auto_masters.py                   180  TDSDESK_SITE=../app/dist-test

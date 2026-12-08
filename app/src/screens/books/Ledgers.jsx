@@ -23,6 +23,7 @@ import CommitBox from "../../parts/CommitBox.jsx";
 import NeedAction from "../../parts/NeedAction.jsx";
 import { UnknownBody, unknownGroup } from "../../parts/UnknownLedgers.jsx";
 import { lazy, Suspense } from "react";
+import AutoMastersWords from "../../parts/AutoMastersWords.jsx";
 // 26-Oct-2026: the ledgers' one bar, loaded with the Tally screen's own code (the app's first file stays within budget)
 const LedgerBar = lazy(() => import("../../parts/TallyCompanies.jsx").then((m) => ({ default: m.LedgerBar })));
 const plural = (k, one, many) => k + " " + (k === 1 ? one : many);
@@ -167,6 +168,7 @@ export function Status({ b }) {
       {x.label}{"Ledgers from Tally: "}<b>{Number(x.n || 0).toLocaleString("en-IN")}</b>{x.at ? " · updated " + LedPage.ago(x.at) : ""}{x.file ? " (from the ledger masters file)" : ""}
     </div>) : inEntries ? <div className="led-status-line" data-led-status-line="entries">{"Ledgers in the books’ entries: "}<b>{inEntries.toLocaleString("en-IN")}</b>{" · the full ledger list from Tally is not in yet"}</div>
       : <div className="led-status-line" data-led-status-line="none">No ledgers from Tally yet</div>}
+    <AutoMastersWords cid={cid} block />
     {again}
     {cloud && <Suspense fallback={null}><LedgerBar cid={cid} where="ledgers" /></Suspense>}
     {!live && !cloud && <div className="led-upload" data-led-upload="">

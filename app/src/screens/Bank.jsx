@@ -53,6 +53,7 @@ import { NewLedHint, NewLedTag, NewLedBulk, NewLedReview } from "../parts/bank/N
 // the new look (newlook/flag.js): the five status words on each line
 import { newLook } from "../newlook/flag.js";
 import { NL_BST } from "../newlook/words.js";
+import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 // the statement's list in the header row. The new look draws the chosen statement's name itself, one line cut with …,
 // with the list laid over it unseen (Safari cut a list's own words at the top and the foot, and puts no … on them:
 // the owner's screenshot of 23-Nov-2026); off: the list as before
@@ -619,6 +620,7 @@ export function BankPage() {
           <DupWords st={st} />
           {st.cut && <> <span className="bad" data-bank-cut="">· ✖ {BankOverlap.cutWords(st.cut)}</span></>}
           {book && <> <span className="muted">· {book.live ? "Checked against Tally " + fmtDateTime(book.importedAt) : "Matched with the Tally bank book"}</span></>}
+          <AutoMastersWords cid={co.id} lead=" · " />
         </div>
         <dl className="bk-figs">
           <div className="bsp-oc"><dt>Opening</dt><dd>{st.opening !== undefined ? money(st.opening) : "—"}</dd></div>

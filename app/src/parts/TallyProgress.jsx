@@ -22,6 +22,7 @@ import { ackSnap } from "../lib/pickAck.js";   // bridge 2.5.10: what the bridge
 import { localOpen, mineState, ownState, untoldWords } from "../lib/ownBridge.js";   // next-fix-mastersread: open in this user's own Tally
 import { troubleOf } from "../lib/tallySimple.js";   // next-fix-mastersread: the book's trouble, said one way
 import { nowOf, nowOn, nowWatch, mastersNow, entriesNow } from "../lib/tallyNow.js";   // next-tally-progress-always: the cloud's one progress (224)
+import { autoMastersText } from "./AutoMastersWords.jsx";   // next-fix-auto-masters: the quiet refresh's words
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ist = (ms) => new Date(ms + 5.5 * 3600e3);
@@ -293,6 +294,8 @@ export function MastersCell({ row }) {
   // (0 only when FinCom's book for it is known and says no ledger ever came; else "—")
   else { const bk = ledBook(row.cid); head = "Not brought yet"; cls = " bad"; sub = (m.n != null ? nf(m.n) : bk && !bk.ledgersAt ? "0" : "—") + " ledgers in FinCom"; sub2 = "TDS and GST need these"; }
   let as; [head, cls, as] = known(head, cls, ["light", "prog:" + mBook]); if (as) sub2 = as;
+  // next-fix-auto-masters: the list asked of the bridge by itself (lib/autoMasters.js), said where its date is
+  const aw = autoMastersText(row.cid); if (aw) sub2 = aw.text;
   return <div className="tpg-cell" data-tpg-masters={m.st} data-tpg-stale={as ? "" : undefined}>
     <span className={"tpg-words" + cls} data-tpg-mw="">{head}</span>
     {live && <Bar pct={m.st === "reading" && !(m.of > 0) ? null : m.pct} kind="read" label={"Ledgers of " + row.client} />}

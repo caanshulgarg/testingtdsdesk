@@ -109,6 +109,8 @@ window.render = function render() {
     giveFocus(f);
     // what the page needs once drawn: the ledger list's box, keeping in step with Tally (afterRender, src/js/01)
     if (typeof afterRender === "function") afterRender();
+    // a client's ledger list older than 24 h, or a posting refused for a ledger: asked of the bridge quietly (lib/autoMasters.js)
+    if (window.FCAutoMasters) window.FCAutoMasters.tick();
     // the column filter pop-up sits under its funnel button, which may be in a React table
     if (typeof placeColPop === "function") placeColPop();
     // the funnels on the tables that are still old pieces

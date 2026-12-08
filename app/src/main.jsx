@@ -81,6 +81,8 @@ window.loadPart = (k, q) => (k === "gst9" ? import("./screens/gst/Annual.jsx") :
 // (review 5) FinCom's posting decisions (src/js/96-bank-decide.js), out of legacy.js: fetched quietly once the page is up
 // (every caller still waits for it: loadPart("bankdecide"))
 setTimeout(() => { try { window.loadPart("bankdecide", true).catch(() => {}); } catch (e) { /* asked for again when needed */ } }, 0);
+// next-fix-auto-masters: the client's ledger list asked of the bridge again by itself (lib/autoMasters.js), once the page is up
+setTimeout(() => { import("./lib/autoMasters.js").catch(() => {}); }, 0);
 window.loadRegisters = () => import("./lib/registers.js").catch((e) => { staleReload(e, true); throw e; });
 // next-legacy-room: the bill reader (src/js/01-reading-bills.js), loaded the first time a bill is read (readerLoad, src/js/82).
 // Not refreshed by itself when it cannot come: bills waiting in the reading queue would be lost; the bill says why instead

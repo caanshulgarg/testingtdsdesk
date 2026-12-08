@@ -35,6 +35,7 @@ import "../../../src/js/59-post-owner.js";
 // why a posting waits (Tally closed, the company not open, the Tally computer off): postWaitWhy for 62's words
 import "../lib/postWait.js";
 import { pressPost, PostAsk } from "../parts/postPress.jsx";
+import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 const OPTIONAL_HELP = "Tally does not show these in the Day Book: Display More Reports → Exception Reports → Optional Vouchers. Open one and press Ctrl+L to make it a regular entry.";
@@ -137,6 +138,7 @@ function Ready({ co, bills, canPost, more, into }) {
       {n > 0 && <button className="linkbtn" data-preview-all="" onClick={() => { const all = postRows(co); postPreview(co, bills.ready.filter((e) => !sw(e)).map((e) => all.find((r) => r.kind === "bill" && r.id === e.id) || { kind: "bill", id: e.id, no: e.x.invoiceNo, party: e.x.vendorName, e }), { view: true }); }}>Preview all</button>}
       {needIds.size > 0 && <span className="note" data-post-needled={needIds.size}>{needIds.size + (needIds.size === 1 ? " needs a ledger FinCom has not read yet " : " need a ledger FinCom has not read yet ")}
         <button className="linkbtn" data-post-update="" onClick={() => billLedgersUpdate(cid)}>Update from Tally</button></span>}
+      <AutoMastersWords cid={cid} />
       {/* (the second review) no ledger list held: no bill goes, as bank lines; said, with the person's own Update from Tally */}
       {nolist > 0 && <span className="note" data-post-nolist={nolist}>{"FinCom has no ledger list for " + co.name + " yet, so no bill goes (" + nolist + " waiting). "}
         <button className="linkbtn" data-post-update="" onClick={() => billLedgersUpdate(cid)}>Update from Tally</button></span>}

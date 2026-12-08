@@ -9,6 +9,7 @@ import DateBox from "../parts/DateBox.jsx";
 import More from "../parts/More.jsx";
 import { AutoChip, AutoWhy, AutoUndo } from "../parts/AutoPost.jsx";
 import { Info } from "../parts/Answer.jsx";
+import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 // the bill desk's suppliers: waiting bills' new suppliers, the year read from Tally (src/js/99, kept out of legacy.js)
 import "../../../src/js/99-bill-suppliers.js";
 
@@ -235,7 +236,7 @@ function LedStatus() {
   return <div className="ledstat" data-led-status="">
     {st.busy ? "Reading the ledgers… " : ""}{st.n ? st.n.toLocaleString("en-IN") + " ledgers from Tally" + (st.at ? " · " + Ledgers.when(st.at) : "") : "No ledger list from Tally yet"}
     {" · "}<button className="linkbtn" disabled={st.busy} onClick={() => Ledgers.refresh(S.coId)}>Refresh</button>
-    {st.err && !st.busy ? <span className="bad"> · <Msg text={st.err} /></span> : null}</div>;
+    {st.err && !st.busy ? <span className="bad"> · <Msg text={st.err} /></span> : null}<AutoMastersWords cid={S.coId} lead=" · " /></div>;
 }
 const TAX_ROLES = ["gst", "rcm-in", "rcm-out", "tds"];
 // a ledger on the draft entry: typed or searched (the client's Tally ledgers, data-ac), checked against Tally, with why
