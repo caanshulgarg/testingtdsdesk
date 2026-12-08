@@ -423,11 +423,13 @@ const TallyProof = {
     const read = (r, at) => { const day = d8(r.date); return day && doneTo >= day && !skipped.has(day) && readAt > (Date.parse(at || 0) || 0); };
     const rows = b.rows.filter(r => r.state === "sent" || r.state === "intally");
     if (!rows.length) return 0;
-    const withId = rows.filter(r => r.tally && r.tally.guid), found = new Set();
+    // (next-fix-gone-sure: src/js/96 GoneSure) a voucher gone by its id is gone only when gone by FinCom's tag too, in the
+    // company it was posted into: both asked in the one read; without GoneSure (its file not loaded) never called gone
+    const G = typeof GoneSure === "object" ? GoneSure : null, fidOf = r => fpHash(r.fp || r.id), withId = rows.filter(r => r.tally && r.tally.guid), found = new Set(), tags = new Set();
     for (let i = 0; i < withId.length; i += 80){
-      const g = withId.slice(i, i + 80).map(r => '"' + String(r.tally.guid).replace(/"/g, "") + '"').join(",");
-      const got = await this.live("tally_vouchers?select=guid,cancelled&book_id=eq." + encodeURIComponent(bk.book) + "&guid=in.(" + encodeURIComponent(g) + ")");
-      (got || []).forEach(x => { if (!x.cancelled) found.add(x.guid); });
+      const p = withId.slice(i, i + 80), g = p.map(r => String(r.tally.guid).replace(/["(),]/g, ""));
+      const got = G ? await this.live("tally_vouchers?select=guid,cancelled,fincom_id&book_id=eq." + encodeURIComponent(bk.book) + G.q(p.map(fidOf), g)) : [];
+      (got || []).forEach(x => { if (!x.cancelled){ found.add(x.guid); if (x.fincom_id) tags.add(String(x.fincom_id)); } });
     }
     // no voucher id: the account's ledger on that day, for that amount
     const noId = rows.filter(r => !(r.tally && r.tally.guid)), lines = {};
@@ -446,11 +448,11 @@ const TallyProof = {
     let n = 0;
     rows.forEach(r => {
       let gone;
-      if (r.tally && r.tally.guid) gone = !found.has(r.tally.guid) && read(r, r.tally.at || r.sentAt);
+      if (r.tally && r.tally.guid) gone = !!G && !found.has(r.tally.guid) && !tags.has(fidOf(r)) && read(r, r.tally.at || r.sentAt) && G.sameCo(bk, CO(cid), r);
       else { const amt = r2(num(r.debit) || num(r.credit)), l = ledOf(r);
         // without the account's Tally ledger chosen there is nothing to look for: not called gone (review of 02-Oct-2026)
         gone = !!l && read(r, 0) && !(lines[d8(r.date)] || []).some(x => Math.abs(Math.abs(num(x.amount)) - amt) < 0.01 && ledNm(x.ledger).toLowerCase() === l); }
-      if (!!gone !== !!r.goneFromTally){ if (gone) r.goneFromTally = new Date().toISOString(); else delete r.goneFromTally; n++; }
+      if (!!gone !== !!r.goneFromTally){ if (gone){ r.goneFromTally = new Date().toISOString(); delete r.goneCheck; } else delete r.goneFromTally; n++; }
     });
     if (n){ saveBank({rows: true}); render(); }
     return n;

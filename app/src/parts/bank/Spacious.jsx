@@ -22,14 +22,20 @@ export const MODE_NAME = { ATM: "ATM cash withdrawal", CASH: "Cash deposit", CHA
 export const bankParty = (r) => MODE_NAME[r.dec.mode] || r.dec.name || r.dec.upi || "";
 export const BST = { attention: ["warn", "No ledger"], suggested: ["warn", "Suggested"], ready: ["ok", "Ready to post"], sent: ["ok", "In Tally"], intally: ["no", "Already in Tally"], ignored: ["no", "Ignored"] };
 
+// next-fix-gone-sure: a posted line waiting for FinCom's copy to be sure it was deleted in Tally (its status word)
+export const goneChecking = (r) => !!(r && r.goneCheck && !r.goneFromTally && (r.state === "sent" || r.state === "intally") && typeof GoneSure === "object");
 // a line that is closed (in Tally, already in Tally, ignored): what Tally says of it, in words (was inside RowLedger)
 export function rowTally(r) {
   const b = B();
   const noLed = !bankLedgerReady(CO(), accountFor(curStmt() || {}));
-  const rg = typeof postRegMark === "function" && !r.goneFromTally ? postRegMark(b.cid, r.id) : undefined, regLine = typeof postRegLine === "function" ? postRegLine(b.cid, r.id) : "";
-  const mark = rg !== undefined ? rg : r.state === "sent" && !r.goneFromTally && typeof postMarkOf === "function" ? postMarkOf(r) : null, words = mark ? postMarkWords(mark) : "";
+  // next-fix-gone-sure (src/js/96 GoneSure): a posted line FinCom's copy has as deleted, not yet sure, says only that (never
+  // the posting register's "In Tally" as well)
+  const chk = goneChecking(r);
+  const rg = typeof postRegMark === "function" && !r.goneFromTally && !chk ? postRegMark(b.cid, r.id) : undefined, regLine = typeof postRegLine === "function" && !chk ? postRegLine(b.cid, r.id) : "";
+  const mark = rg !== undefined ? rg : r.state === "sent" && !r.goneFromTally && !chk && typeof postMarkOf === "function" ? postMarkOf(r) : null, words = mark ? postMarkWords(mark) : "";
   const matched = r.state === "sent" && typeof postMatched === "function" ? postMatched(r.id, b.cid) : null;
   const status = r.goneFromTally && noLed ? "Not found in Tally · choose this account’s Tally ledger to check and post"
+    : chk ? GoneSure.WORDS
     : r.goneFromTally ? "Not in Tally any more (deleted there?) · " + (r.state === "intally" ? "was found when reconciling" : "posted " + (r.sentAt ? shortDate(r.sentAt.slice(0, 10)) : ""))
     : words ? words + (r.checking ? " · checking in Tally…" : "")
     : regLine ? regLine
@@ -228,7 +234,7 @@ export function Drawer({ rows }) {
   useEffect(() => { if (r && box.current) box.current.focus({ preventScroll: true }); }, [id]);
   if (!r) return null;
   const rg = typeof postRegShow === "function" ? postRegShow(b.cid, r) : null;   // (next-fix-posted-marks: the posting register's word for an open line)
-  const amt = r.debit ? "Withdrawal " + money(r.debit) : "Deposit " + money(r.credit), w = (rg && rg.old) || BST[r.state] || ["no", r.state];
+  const amt = r.debit ? "Withdrawal " + money(r.debit) : "Deposit " + money(r.credit), w = (rg && rg.old) || (goneChecking(r) && GoneSure.TAG) || BST[r.state] || ["no", r.state];
   const rule = r.ruleId && (allRules().find((x) => x.id === r.ruleId) || { name: "gone" });
   const isOpen = ["attention", "suggested", "ready"].includes(r.state);
   const t = isOpen ? null : rowTally(r);

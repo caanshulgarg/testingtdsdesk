@@ -840,3 +840,7 @@ run_tally_accents.js                  300
 # marked for everyone, a statement uploaded again "Already in Tally" and never sent twice, needs review and refused said
 # with Tally's words, and the marking fast (made-up data, the cloud stubbed in the page)
 run_posted_marks.py                   300  TDSDESK_SITE=../app/dist-test
+# next-fix-gone-sure (08-Dec-2026): a posted bank line goes back to Ready only when FinCom's copy has read its day again
+# since it was posted, has it gone by FinCom's tag and by Tally's id, in the company it was posted into; else "Checking
+# with Tally - not posted again yet" (made-up data, the cloud stubbed in the page)
+run_gone_sure.py                      150  TDSDESK_SITE=../app/dist-test

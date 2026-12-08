@@ -40,7 +40,7 @@ STUB = """(co) => { window.__toasts = []; const t0 = window.toast; window.toast 
   Bridge.on = () => true; Bridge.up = () => true; Bridge.openFor = () => ({name: co, port: 9000});
   Bridge.call = async (url) => { window.__bcalls.push(String(url)); return {ok: true, vouchers: []}; };
   TCloud.on = () => true; TCloud.has = () => true; TCloud.postTargetFor = () => "";
-  TCloud.book = () => ({book: "bk-gone", from: "2026-04-01", to: "2026-11-30", company: co, daysAt: new Date().toISOString(), state: {seen: new Date().toISOString()}});
+  TCloud.book = () => ({book: "bk-gone", from: "2026-04-01", to: "2026-11-30", company: co, daysAt: new Date().toISOString(), state: {seen: new Date().toISOString(), doneTo: "20261130"}});
   CloudTally.call = async () => ({ok: true, via: "cloud", vouchers: []});
   TallyProof.checkBank = async () => 0;
   Cloud.api = async (path) => { window.__api.push(path); const m = /^tally_vouchers\\?.*fincom_id=in\\.\\(([^)]*)\\)/.exec(decodeURIComponent(path));
@@ -74,7 +74,8 @@ with sync_playwright() as p:
     P.evaluate(STUB, CONAME); cid = P.evaluate(BANK, CONAME); P.wait_for_timeout(400)
 
     print("1. by itself, when the Bank screen opens")
-    P.evaluate("""([SENT, DEL, HELD]) => { const b = B(), sent = {state: "sent", sentAt: SENT, postedVia: "bridge", postByReply: true, tally: {company: "x"}};
+    # (next-fix-gone-sure) the copy has read September again since and is of the company the lines were posted into
+    P.evaluate("""([SENT, DEL, HELD, CO]) => { const b = B(), sent = {state: "sent", sentAt: SENT, postedVia: "bridge", postByReply: true, tally: {company: CO}};
       b.rows = [window.__line("s1-1", "fp-g1", 1, sent), window.__line("s1-2", "fp-g2", 2, sent), window.__line("s1-3", "fp-g3", 3, {state: "intally", matchedAt: "2026-11-27T11:41:00.000Z", tallyHow: "posted by FinCom earlier"}),
         window.__line("s1-4", "fp-g4", 4, Object.assign({}, sent, {sentAt: "2026-11-28T09:00:00.000Z"})), window.__line("s1-5", "fp-g5", 5, sent),
         window.__line("s1-6", "fp-g6", 6, {postError: HELD, goneSent: {at: SENT, ok: true}}), window.__line("s1-7", "fp-g7", 7, {state: "intally", matchedAt: SENT, tallyHow: "same amount and date"}),
@@ -82,7 +83,7 @@ with sync_playwright() as p:
       b.postedTags[fpHash("fp-g3")] = SENT; b.postedTags[fpHash("fp-g7")] = "tally:" + SENT;
       const row = (fp, del) => ({fincom_id: fpHash(fp), deleted_at: del || null});
       window.__copyRows = [row("fp-g1", DEL), row("fp-g2"), row("fp-g3", DEL), row("fp-g4", DEL), row("fp-g6", DEL), row("fp-g7", DEL), row("fp-g8", DEL)];
-      if (typeof BankCopyGone === "object") BankCopyGone.at = {}; window.__toasts = []; window.__rpc = []; window.__api = []; S.tab = "bank"; render(); }""", [SENT, DEL, HELD])
+      if (typeof BankCopyGone === "object") BankCopyGone.at = {}; window.__toasts = []; window.__rpc = []; window.__api = []; S.tab = "bank"; render(); }""", [SENT, DEL, HELD, CONAME])
     P.wait_for_timeout(1500)
     R = P.evaluate("() => Object.fromEntries(B().rows.map(r => [r.id, {st: r.state, err: r.postError || '', gone: !!r.goneSent, sent: r.sentAt || ''}]))")
     ok(R["s1-1"]["st"] == "ready" and R["s1-3"]["st"] == "ready" and "Deleted in Tally" in R["s1-1"]["err"] and "Deleted in Tally" in R["s1-3"]["err"] and not R["s1-1"]["sent"],

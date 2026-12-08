@@ -119,9 +119,9 @@ function txnRowsBank(){
   return b.rows.map(r => {
     const st = stName[(r.id || "").split("-")[0]] || curStmt() || {};
     // (a line sent, or in a Tally file, that Tally has not shown: Not found in Tally; one deleted there since: Gone from Tally)
-    const lost = bankInTally(r) && !bankMatched(r), gone = lost && r.goneFromTally;
-    const cls = gone ? "bad" : lost ? "warn" : r.state === "sent" || r.state === "intally" ? "ok" : r.state === "ready" ? "warn" : "no";
-    const label = gone ? "Gone from Tally" : lost ? "Not found in Tally" : r.state === "sent" ? "In Tally" : r.state === "intally" ? "Already in Tally" : r.state === "ready" ? "Post to Tally" : r.state === "ignored" ? "Left out" : "To review";
+    const lost = bankInTally(r) && !bankMatched(r), gone = lost && r.goneFromTally, chk = !r.goneFromTally && r.goneCheck && bankInTally(r);
+    const cls = gone ? "bad" : lost || chk ? "warn" : r.state === "sent" || r.state === "intally" ? "ok" : r.state === "ready" ? "warn" : "no";
+    const label = gone ? "Gone from Tally" : chk ? "Checking with Tally" : lost ? "Not found in Tally" : r.state === "sent" ? "In Tally" : r.state === "intally" ? "Already in Tally" : r.state === "ready" ? "Post to Tally" : r.state === "ignored" ? "Left out" : "To review";
     return {id: r.id, kind: "bank", date: r.date, up: (st.uploadedAt || "").slice(0, 10), vch: r.credit ? (CO().receiptType || "Receipt") : (CO().paymentType || "Payment"),
       no: (r.dec && (r.dec.utr || r.dec.chq)) || "", party: (r.dec && r.dec.name) || r.narr.slice(0, 40), taxable: 0, gst: 0,
       total: num(r.debit) || num(r.credit), dr: num(r.debit), cr: num(r.credit), cls, label, file: st.fileName || "", docPath: st.docPath || "", hasFile: !!(S.files["st:" + st.id] || st.docPath || (S.fileIndex && S.fileIndex.has("st:" + st.id))), stId: st.id, r};

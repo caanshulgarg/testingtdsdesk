@@ -21,7 +21,7 @@ import HeadFilter from "../parts/bank/HeadFilter.jsx";
 import { markGone, goneOpen, goneLine, goneCount, goneToast } from "../parts/bank/goneSent.js";
 import "../parts/bank/bankSmart.css";
 import Rail from "../parts/bank/Rail.jsx";
-import { Drawer, Density, ActiveChips, useSpacious, rowOpen, dismissing, drawerGone, rowTally, denseOn, bankParty, BST, fill, fillSoon } from "../parts/bank/Spacious.jsx";
+import { Drawer, Density, ActiveChips, useSpacious, rowOpen, dismissing, drawerGone, rowTally, denseOn, bankParty, BST, fill, fillSoon, goneChecking } from "../parts/bank/Spacious.jsx";
 import { BankSettings, RulesPanel } from "../parts/BankSettings.jsx";
 import { PostReport, ReviewCheck, FixBanner, BankBalance, Recon, Gone, DupFind, BankFocus } from "../parts/BankChecks.jsx";
 import { ColFunnel } from "../parts/ColHead.jsx";
@@ -66,7 +66,7 @@ function StmtPick({ b, st }) {
 // next-fix-posted-marks: a line still open here that FinCom's posting register already knows (waiting, with the Tally
 // computer, in Tally, needs review, refused: src/js/98 postRegShow) says that, never plain "Ready to post"
 export const regOf = (r) => (typeof postRegShow === "function" && B() ? postRegShow(B().cid, r) : null);
-export const bstOf = (r) => { const g = regOf(r); return (g ? (newLook() ? g.nl : g.old) : !newLook() ? BST[r.state] : r.state === "ready" && r.postError ? ["bad", "Problem"] : NL_BST[r.state]) || ["no", r.state]; };
+export const bstOf = (r) => { const g = regOf(r); return goneChecking(r) ? GoneSure.TAG : (g ? (newLook() ? g.nl : g.old) : !newLook() ? BST[r.state] : r.state === "ready" && r.postError ? ["bad", "Problem"] : NL_BST[r.state]) || ["no", r.state]; };
 
 // an empty tab says what to do next (spec K6, round 2)
 const EMPTY = { review: "Nothing to do: every line has its ledger, and waits under Ready to post.", ready: "Nothing ready to post. Give each line under To do its ledger; it then waits here.",

@@ -200,6 +200,35 @@ async function bankNotInTally(id){
 // earlier posting (postEarlier). Never a line found in Tally by its amount (not FinCom's posting), never one FinCom
 // posted as an Optional voucher (that voucher is its posting), nothing asked of Tally. A ready line still saying an earlier
 // posting holds it, or "posted before from a deleted statement", gets the copy's words instead.
+// next-fix-gone-sure (the owner, 08-Dec-2026: "flip only when sure"; staging that morning: 144 lines of one client went
+// back to ready by FinCom's tag alone, 19 of them still in Tally). A posted line goes back to ready ONLY when (a) FinCom's
+// copy has read the voucher's day for that book after the line was posted (the day read through, not skipped, the
+// book's read time newer than the posting), (b) the voucher is missing by FinCom's tag AND by Tally's own id recorded at
+// posting (one read, both asked at once), and (c) the copy is of the Tally company the line was posted into. Otherwise
+// it stays posted, saying "Checking with Tally — not posted again yet" (goneCheck: not Ready, not counted by Post), and
+// is asked again on the next read. The "no longer in Tally" banner (TallyProof.checkBank) asks the same.
+const GoneSure = {
+  WORDS: "Checking with Tally — not posted again yet", TAG: ["warn", "Checking with Tally"],
+  d8(x){ return String(x || "").replace(/-/g, "").slice(0, 8); },
+  nm(x){ return String(x || "").trim().replace(/\s+/g, " ").toLowerCase(); },
+  // (a) the copy has read the line's day for this book since `at` (ms)
+  read(bk, day, at){
+    const st = (bk && bk.state) || {}, done = this.d8(st.doneTo), d = this.d8(day);
+    return !!d && !!done && done >= d && ![].concat(st.skipped || []).some(x => this.d8(x) === d) && (Date.parse((bk && bk.daysAt) || "") || 0) > at;
+  },
+  // (c) the copy's company is the one the line was posted into (the client's Tally company when the line has none)
+  sameCo(bk, co, r){ const p = this.nm((r.tally && r.tally.company) || (co && co.tallyName)), c = this.nm(bk && bk.company); return !p || !c || p === c; },
+  day(r){ return (r.tally && r.tally.vchDate) || r.date; },
+  at(r){ return Date.parse(r.sentAt || (r.tally && r.tally.at) || r.matchedAt || "") || 0; },
+  guid(r){ return String((r.tally && r.tally.guid) || "").replace(/["(),]/g, ""); },
+  // (a) and (c): sure that a line its copy has as deleted is not in that Tally company
+  sure(bk, co, r){ return this.read(bk, this.day(r), this.at(r)) && this.sameCo(bk, co, r); },
+  // the copy read by FinCom's tags and Tally's ids at once: one read, as by the tags alone before
+  q(fids, guids){
+    const f = fids.map(x => '"' + x + '"').join(","), g = guids.map(x => '"' + x + '"').join(",");
+    return guids.length ? "&or=" + encodeURIComponent("(fincom_id.in.(" + f + "),guid.in.(" + g + "))") : "&fincom_id=in.(" + encodeURIComponent(f) + ")";
+  }
+};
 const BankCopyGone = {at: {}, NOTE: "Deleted in Tally (FinCom's copy of Tally): ready to post again."};
 async function bankCopyGone(cid, force){
   const b = B();
@@ -213,30 +242,41 @@ async function bankCopyGone(cid, force){
   const fidOf = r => fpHash(r.fp || r.id), when = r => Date.parse(r.sentAt || "") || 0;
   const posted = r => (r.state === "sent" || (r.state === "intally" && bankOwnPost(r))) && !NotInTally.optional(co, "bank", r);
   const held = r => r.state === "ready" && (r.goneSent || /^Already posted in an earlier posting/.test(r.postError || ""));
-  const rows = b.rows.filter(r => posted(r) || held(r));
+  const rows = b.rows.filter(r => posted(r) || held(r) || r.goneCheck);
   if (!rows.length) return 0;
-  const fids = Array.from(new Set(rows.map(fidOf))), got = new Map();
+  const got = new Map(), live = new Set();
   try {
-    for (let i = 0; i < fids.length; i += 80){
-      const part = fids.slice(i, i + 80).map(f => '"' + f + '"').join(",");
-      const vs = await Cloud.api("tally_vouchers?select=fincom_id,deleted_at&book_id=eq." + encodeURIComponent(bk.book) + "&fincom_id=in.(" + encodeURIComponent(part) + ")");
-      [].concat(vs || []).forEach(v => { const k = String(v.fincom_id || ""), g = got.get(k) || {live: false, del: 0}; if (!v.deleted_at) g.live = true; else g.del = Math.max(g.del, Date.parse(v.deleted_at) || 0); got.set(k, g); });
+    for (let i = 0; i < rows.length; i += 80){
+      const part = rows.slice(i, i + 80), fids = Array.from(new Set(part.map(fidOf))), guids = Array.from(new Set(part.map(r => GoneSure.guid(r)).filter(Boolean)));
+      const vs = await Cloud.api("tally_vouchers?select=fincom_id,guid,deleted_at&book_id=eq." + encodeURIComponent(bk.book) + GoneSure.q(fids, guids));
+      [].concat(vs || []).forEach(v => {
+        if (v.guid && !v.deleted_at) live.add(String(v.guid));
+        const k = String(v.fincom_id || ""); if (!k) return;
+        const g = got.get(k) || {live: false, del: 0}; if (!v.deleted_at) g.live = true; else g.del = Math.max(g.del, Date.parse(v.deleted_at) || 0); got.set(k, g);
+      });
     }
   } catch (e){ return 0; }
   if (B() !== b || b.busy) return 0;          // a posting begun while the copy was read is left alone
-  let n = 0, said = 0;
+  let n = 0, said = 0, ch = 0;
+  const unCheck = r => { if (r.goneCheck){ delete r.goneCheck; ch++; } };
   rows.forEach(r => {
-    const g = got.get(fidOf(r));
-    if (!g || g.live || !g.del) return;
-    if (posted(r)){ if (g.del <= when(r)) return; bankClearPosting(r); n++; }
+    const g = got.get(fidOf(r)), id = GoneSure.guid(r);
+    if (!posted(r) && !held(r)){ unCheck(r); return; }                       // taken back or released since: no longer asked
+    // (b) live by its tag or by Tally's own id (the tag edited away in Tally): in Tally
+    if (!g || g.live || !g.del || (id && live.has(id))){ unCheck(r); return; }
+    if (posted(r)){
+      if (g.del <= when(r)){ unCheck(r); return; }
+      if (!GoneSure.sure(bk, co, r)){ if (!r.goneCheck){ r.goneCheck = new Date().toISOString(); ch++; } return; }
+      unCheck(r); bankClearPosting(r); n++;
+    }
     // (copyGone: FinCom's copy has answered for this line, so the deleted statement's mark is not put back: markGone)
     delete r.goneSent; r.copyGone = true; r.postError = BankCopyGone.NOTE; said++;
   });
-  if (!said) return 0;
+  if (!said && !ch) return 0;
   saveBank({rows: true, posted: true});
   if (n) toast(n + (n === 1 ? " bank line was" : " bank lines were") + " deleted in Tally: " + (n === 1 ? "it is" : "they are") + " ready to post again.");
   render();
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {NotInTally, salesEarlier, salesJobLive, postEarlier, salesNotInTally, billNotInTally, bankNotInTally, BankCopyGone, bankCopyGone});
+if (typeof globalThis === "object") Object.assign(globalThis, {NotInTally, salesEarlier, salesJobLive, postEarlier, salesNotInTally, billNotInTally, bankNotInTally, BankCopyGone, bankCopyGone, GoneSure});
 /* @react-lazy: end */
