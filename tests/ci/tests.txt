@@ -828,3 +828,8 @@ run_payroll_same.py                   300  TDSDESK_SITE=../app/dist-test
 # next-fix-mis-noco (07-Dec-2026): the MIS on its own for a client's books while no client is open (Home), or another is:
 # no error, and the pack names the client the books belong to, never the one open (made-up books)
 run_mis_no_client_open.js             120
+# next-fix-tally-accents (08-Dec-2026; staging 04-Dec-2026: "Ledger 'PLY & DÉCOR' does not exist!"): every character above
+# U+007E in FinCom's Tally XML goes as a numeric reference (pure ASCII; Tally reads a UTF-8 body in its Windows code page),
+# in NFC; an NFD-typed name is Tally's precomposed one; a standard XML parser and FinCom's readers get the names back; the
+# bridge's own code passes the body through unchanged (made-up ledgers)
+run_tally_accents.js                  300

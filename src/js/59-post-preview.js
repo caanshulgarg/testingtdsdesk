@@ -12,7 +12,8 @@
 //  - a posting made straight to a bridge is recorded in FinCom's cloud afterwards (tally_post_record, migration-27).
 
 // Tally's own text out of the XML being sent
-function pvText(s){ return String(s == null ? "" : s).replace(/&#13;|&#10;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim(); }
+// (next-fix-tally-accents: xesc writes &#201;, &#34;: each reference read as its character)
+function pvText(s){ return String(s == null ? "" : s).replace(/&#13;|&#10;/g, " ").replace(/&#(x[0-9a-f]+|\d+);/gi, (m, n) => { const c = /^x/i.test(n) ? parseInt(n.slice(1), 16) : +n; return c > 31 && c < 0x110000 && (c < 0xD800 || c > 0xDFFF) ? String.fromCodePoint(c) : m; }).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim(); }
 // one voucher, read from the XML that goes to Tally: {type, date (yyyy-mm-dd), number, ref, party, narration, optional,
 // lines: [{ledger, dr, amount}], dr, cr}
 function voucherPreview(xml){

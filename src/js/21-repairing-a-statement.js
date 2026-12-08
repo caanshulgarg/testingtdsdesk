@@ -308,13 +308,14 @@ function knownLedgers(){ return Ledgers.memo("K", () => {
   knownLedgersCache = {key: ck, map: set};
   return set; });
 }
-function ledgerKey(s){ return String(s || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, ""); }
+// (next-fix-tally-accents) NFC first: a name typed with "E" + a combining accent meets Tally's "É"
+function ledgerKey(s){ return String(s || "").normalize("NFC").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, ""); }
 function hasLedgerList(){ return Ledgers.list().length > 0; }
 // The exact Tally spelling of a ledger, or null when Tally has no such ledger
 function exactLedger(name){
   if (!name) return null;
   const k = knownLedgers();
-  const hit = k.get(String(name).trim().toLowerCase()) || k.norm.get(ledgerKey(name));
+  const t = String(name).trim(), hit = k.get(t.toLowerCase()) || k.get(t.normalize("NFC").toLowerCase()) || k.norm.get(ledgerKey(name));
   return hit ? hit.name : null;
 }
 function ledgerInfo(name){ const n = exactLedger(name); return n ? knownLedgers().get(n.toLowerCase()) : null; }
