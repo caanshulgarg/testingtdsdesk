@@ -853,3 +853,12 @@ run_gone_sure.py                      150  TDSDESK_SITE=../app/dist-test
 # with "Ledgers from Tally: updating…" then "updated HH:MM" (made-up data, the bridge and the cloud stubbed in the page)
 run_auto_masters.py                   180  TDSDESK_SITE=../app/dist-test
 run_remoteid.js                       300
+# next-fix-cloud3 (08-Dec-2026), migrations 228-230 written, not run: an old posting (waiting 12 h, never handed out) is
+# not taken until a person says Post now or Cancel, newer ones keep going; a person's "Post again" always sends (229, 219's
+# checks without its copy decision); a reply created 0 + altered 1 with no error counts as in Tally (230)
+run_migration228.py                   300
+# the Post page's line for such a posting, "Waiting since 23-Nov 14:10 — post it now?" (made-up data, the cloud stubbed)
+run_old_post_ask.py                   120  TDSDESK_SITE=../app/dist-test
+# "Not in Tally? Post again" when FinCom's copy says there / none / unsure: 229 asked, "FinCom's copy of Tally still shows
+# this posted on 05-Dec. Posting it again." (made-up data, the cloud stubbed)
+run_post_again_always.py              120  TDSDESK_SITE=../app/dist-test

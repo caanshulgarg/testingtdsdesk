@@ -36,6 +36,8 @@ import "../../../src/js/59-post-owner.js";
 import "../lib/postWait.js";
 import { pressPost, PostAsk } from "../parts/postPress.jsx";
 import AutoMastersWords from "../parts/AutoMastersWords.jsx";
+// next-fix-cloud3 (migration 228): a posting waiting 12 hours asks a person, "Post now" or "Cancel"
+import OldPostAsk from "../parts/OldPostAsk.jsx";
 
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 const OPTIONAL_HELP = "Tally does not show these in the Day Book: Display More Reports → Exception Reports → Optional Vouchers. Open one and press Ctrl+L to make it a regular entry.";
@@ -585,6 +587,7 @@ export function PostStep() {
       {/* under In Tally, what stops a posting is not said (it is said on Ready to post and Errors) */}
       <StatusLine co={co} noProblem={tab === "posted"} />
       <RunLine co={co} />
+      <OldPostAsk co={co} />
       {tab === "topost" && <div data-post-panel="topost" role="tabpanel">
         <Ready co={co} bills={bills} canPost={canPost} more={more} into={status.company} />
         <TestCopies co={co} bills={bills} />

@@ -73,6 +73,17 @@ const NotInTally = {
     else words = plainMsg(r.error) || "Nothing was sent.";
     return Object.assign({}, r, {state: st, words});
   },
+  // next-fix-cloud3 (the owner: "Post again" always sends on a person's press): FinCom's copy still shows it posted, has
+  // nothing of it, or is not up to date: sent all the same (migration 229, 219's checks without its decision), said in one
+  // line with the copy's date; 'busy', a refusal, or a cloud without 229: what 219 said (r), as before
+  async again(job, id, r){
+    let a;
+    try { a = await TCloud.rpc("tally_post_person_resend", {p_job: job, p_id: String(id)}); } catch (e){ return r; }
+    if (!a || !a.resent) return a && a.released && a.error ? Object.assign({}, a, {words: plainMsg(a.error)}) : r;
+    const t = Date.parse(a.posted_at || ""), d = a.day ? String(a.day).slice(0, 10) : t ? new Date(t + 19800000).toISOString().slice(0, 10) : "", m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d);
+    const on = m ? " on " + m[3] + "-" + "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[+m[2] - 1] : "";
+    return Object.assign({}, a, {state: "resent", words: "FinCom's copy of Tally still shows this posted" + on + ". Posting it again."});
+  },
   // one entry marked posted (a button): the posting that holds it, then the cloud's decision; o: {co, id, fid, kind, what,
   // entry (its sentOptional), when (when FinCom posted it), sent(r), there(r)}
   async run(o){
@@ -87,7 +98,9 @@ const NotInTally = {
       if (!job){ toast("No posting of FinCom holds " + o.what + " now, so there is nothing to release. Nothing was sent."); return null; }
       // (next-fix-gone-repost) the cloud is asked by the entry's FinCom id when it has one: a bank line of a statement
       // uploaded again has a new id here, its posting knows the old one
-      const r = await this.resend(job, o.fid || o.id, o.kind, o.when);
+      let r = await this.resend(job, o.fid || o.id, o.kind, o.when);
+      // next-fix-cloud3 (migration 229): a person's press always sends; the copy's word is said, not obeyed
+      if (["there", "none", "unsure"].includes(r.state)) r = await this.again(job, o.fid || o.id, r);
       if (r.resent && o.sent) o.sent(r, job);
       if (r.state === "there" && o.there) o.there(r);
       toast(o.what.charAt(0).toUpperCase() + o.what.slice(1) + ": " + r.words);
