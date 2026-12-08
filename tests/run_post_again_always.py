@@ -2,8 +2,10 @@
 229). Until now the button asked FinCom's cloud to decide by its copy of Tally (219's tally_post_copy_resend), and when the
 copy still showed the entry posted, had nothing of it, or was not up to date ("there", "none", "unsure"), nothing was sent
 though a person had looked in Tally. Now the page then asks 229's tally_post_person_resend (219's checks without its
-decision) and says one plain line: "FinCom's copy of Tally still shows this posted on 05-Dec. Posting it again."
-(src/js/96-not-in-tally.js NotInTally.again). Made-up data only; FinCom's cloud stubbed in the page. Checked:
+decision) and says one plain line: "FinCom's copy of Tally still shows this posted on 05-Dec. Posting it again." ("Not found
+in FinCom's copy of Tally. Posting it again." when the copy has nothing). Live in the copy and sent without FinCom's REMOTEID,
+229 answers there_ask: "FinCom's copy of Tally shows this posted on 05-Dec as voucher 123. Post it again anyway?" with Post
+again (p_force) and Keep it (src/js/96-not-in-tally.js NotInTally.again). Made-up data only; FinCom's cloud stubbed. Checked:
   1. there / none / unsure from 219: 229 asked for the posting that holds it; the bill sent again (its posted mark undone);
      the line with the copy's day, else the day FinCom posted it (India time)
   2. 'busy' from 219: 229 never asked, today's words; 229 answering busy, or a cloud without 229: today's behaviour
@@ -26,9 +28,10 @@ def ok(c, w):
 
 READY = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
 CO = "ZZ Test Again Traders"
-LINE = "FinCom's copy of Tally still shows this posted on 05-Dec. Posting it again."
+LINES = {"there": "FinCom's copy of Tally still shows this posted on 05-Dec. Posting it again.", "none": "Not found in FinCom's copy of Tally. Posting it again.",
+         "unsure": "FinCom's copy of Tally shows it deleted in Tally. Posting it again."}
 # FinCom's cloud: 219 answers window.__copy, 229 window.__person (a function, or "missing": no such function), every call kept
-STUB = """(co) => { window.__toasts = []; const t0 = window.toast; window.toast = (m) => { window.__toasts.push(String(m)); return t0 && t0(m); };
+STUB = """(co) => { window.__toasts = []; const t0 = window.toast; window.toast = (m, o) => { window.__toasts.push(String(m)); return t0 && t0(m, o); };
   window.__rpc = []; window.__bcalls = []; window.__ids = [];
   Bridge.on = () => true; Bridge.up = () => false; Bridge.call = async (url) => { window.__bcalls.push(String(url)); throw {message: "not stubbed"}; };
   window.ensureTallyCompany = async () => co; window.syncLedgersFromTally = async () => true; window.postReconcile = () => 0; window.autoPostTo = async () => {};
@@ -69,8 +72,28 @@ with sync_playwright() as p:
         r = A.evaluate(PRESS, bid)
         pr = [a for f, a in A.evaluate("() => window.__rpc") if f == "tally_post_person_resend"]
         ok(r["rpc"] == ["tally_post_copy_resend", "tally_post_person_resend"] and pr == [{"p_job": "j-" + bid, "p_id": bid}], "%s: 219 asked, then 229 for the posting that holds it (%s)" % (k, r["rpc"]))
-        ok(r["exp"] is None and r["undo"] == LINE, "%s: the bill sent again, its posted mark undone with the line (%s)" % (k, r["undo"]))
-        ok(r["toast"].endswith(": " + LINE), "%s: said in one plain line (%s)" % (k, r["toast"]))
+        ok(r["exp"] is None and r["undo"] == LINES[k], "%s: the bill sent again, its posted mark undone with the line (%s)" % (k, r["undo"]))
+        ok(r["toast"].endswith(": " + LINES[k]), "%s: said in one plain line (%s)" % (k, r["toast"]))
+
+    print("1b. live in the copy, sent without FinCom's REMOTEID (229: there_ask): asked, sent only on Post again")
+    ASK = """(a) => a.p_force === true ? ({ok: true, state: "resent", job: a.p_job, id: a.p_id, released: true, resent: true, copy: "there", vtype: "Purchase", vno: "123", day: "2026-12-05"})
+                                : ({ok: false, state: "there_ask", job: a.p_job, id: a.p_id, copy: "there", vtype: "Purchase", vno: "123", day: "2026-12-05", posted_at: "2026-12-05T06:00:00+00:00"})"""
+    QUESTION = "FinCom's copy of Tally shows this posted on 05-Dec as voucher 123. Post it again anyway?"
+    for keep in (True, False):
+        bid = A.evaluate(BILL, "b-ask-%s" % keep)
+        A.evaluate("([c, s]) => { window.__copy = eval(c); window.__person = eval(s); }", [COPY["there"], ASK])
+        r = A.evaluate(PRESS, bid)
+        tt = A.locator("#toast").inner_text() if A.locator("#toast").count() else ""
+        ok(r["exp"] == "2026-12-04T20:00:00.000Z" and r["toast"].endswith(": " + QUESTION), "asked in one plain question, nothing sent yet (%s)" % r["toast"])
+        ok(A.locator("#toast [data-toast-act]").all_inner_texts() == ["Post again", "Keep it"], "two buttons: Post again, Keep it (%s)" % A.locator("#toast [data-toast-act]").all_inner_texts())
+        A.locator("#toast [data-toast-act='%s']" % ("Keep it" if keep else "Post again")).click(); A.wait_for_timeout(600)
+        pr = [a for f, a in A.evaluate("() => window.__rpc") if f == "tally_post_person_resend"]
+        st = A.evaluate("(id) => ({exp: D().entries[id].exportedAt || null, toast: window.__toasts.slice(-1)[0] || ''})", bid)
+        if keep:
+            ok(pr == [{"p_job": "j-" + bid, "p_id": bid}] and st["exp"] == "2026-12-04T20:00:00.000Z", "Keep it: nothing more asked, nothing sent (%s)" % pr)
+        else:
+            ok(pr == [{"p_job": "j-" + bid, "p_id": bid}, {"p_job": "j-" + bid, "p_id": bid, "p_force": True}], "Post again: asked again with p_force true (%s)" % pr)
+            ok(st["exp"] is None and st["toast"].endswith(": " + LINES["there"]), "sent, said in the line (%s)" % st)
 
     print("2. busy, or 229 refusing or missing: today's behaviour")
     bid = A.evaluate(BILL, "b-busy"); A.evaluate("(c) => { window.__copy = eval(c); window.__person = () => ({ok: true, resent: true, day: '2026-12-05'}); }", COPY["busy"])

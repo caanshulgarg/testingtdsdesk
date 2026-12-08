@@ -11,14 +11,17 @@
 --      taken_by, taken_at, first_taken_at, no attempts: a Retry, a hand-back or a put-back counts as a person's or the
 --      queue's own act and is never held) and not confirmed, is skipped: the look goes on to the next posting, so a held
 --      one never blocks the queue behind it. Its signature, grants and every other rule are unchanged.
+--  2b. 203's tally_post_count_for (the beat's "posts"), changed the same way in its three counts (one line added, two
+--      lines with the rule appended): a held posting is not counted, so the beat does not report work for it (no empty
+--      posts_take each beat, and tally-ingest's gatedRelease does not hold the bridge's own update back for it).
 --   3. tally_post_confirm_old(p_job, p_go), for a member who may post (can_write()), under enqueue's advisory lock for the
 --      firm and client (184's and 219's order: the lock, then the posting's row): p_go true: "Post now" (confirmed_at,
 --      confirmed_by stamped; it goes in its turn, by created_at as before); p_go false: "Cancel", by 174's
 --      tally_post_cancel itself (cancelled; a posting never taken frees its ids, tally_post_ids_sync, and the register
 --      judges its entries released: they are ready to post again).
--- Add-only: two nullable columns, one function changed (the line above, three times), one function made; nothing dropped
--- or deleted. Granted: tally_post_confirm_old to authenticated (not public, anon); tally_post_take_for as 203 (service
--- role only). Stops at the start, changing nothing, when a helper it needs is missing. One transaction, lock_timeout 5 s;
+-- Add-only: two nullable columns, two functions changed (the rule above, three times each), one function made; nothing dropped
+-- or deleted. Granted: tally_post_confirm_old to authenticated (not public, anon); tally_post_take_for and tally_post_count_for
+-- as 203 (service role only). Stops at the start, changing nothing, when a helper it needs is missing. One transaction, lock_timeout 5 s;
 -- safe twice. Tested by tests/run_migration228.py (pg_stand).
 begin;
 set local lock_timeout = '5s';
@@ -30,7 +33,8 @@ begin
   foreach h in array array['public.my_firm()', 'public.can_write()', 'public.tally_post_cancel(uuid)', 'public.tally_member_name(uuid, uuid)',
                            'public.tally_post_job_blocked(uuid)', 'public.tally_post_mine_ok(uuid, uuid, text, boolean)', 'public.tally_post_pickable_ok(uuid, uuid, text)',
                            'public.tally_post_unrouted_ok(uuid, uuid, text)', 'public.tally_post_linked_open(uuid, uuid, text)', 'public.tally_post_link_guid(uuid, text, text)',
-                           'public.tally_post_hold_job(uuid)'] loop
+                           'public.tally_post_hold_job(uuid)', 'public.tally_post_linked_ok(uuid, text, text, uuid, text)',
+                           'public.tally_post_linked_why_for(uuid, text, text, uuid, text)', 'public.tally_bridge_may_post(uuid, text)'] loop
     if to_regprocedure(h) is null then bad := bad || ('function ' || h || ' is missing'); end if;
   end loop;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'tally_post_jobs' and column_name = 'company_guid') then
@@ -125,6 +129,60 @@ begin
 end $function$;
 revoke all on function public.tally_post_take_for(uuid, text, boolean) from public, anon, authenticated;
 grant execute on function public.tally_post_take_for(uuid, text, boolean) to service_role;
+
+-- ---------------------------------------------------------------- 2b. the beat's count (203's tally_post_count_for)
+-- 203's text; changed: the same rule in each of its three counts (marked 228), so a held posting is not counted: the beat
+-- does not say "posts" for it (no empty posts_take each beat, the bridge's own update not held back by it)
+create or replace function public.tally_post_count_for(p_device uuid, p_bridge text, p_main boolean)
+returns integer language plpgsql volatile security definer set search_path = public, pg_temp as $function$
+declare n integer; w jsonb; go boolean := coalesce(p_bridge, '') ~ '^go-[0-9a-f]{6,32}$'; r record;
+begin
+  with mine as materialized (
+    select j.id, j.firm_id, j.client_id, j.company, j.message, j.stop_reason, j.created_at from tally_post_jobs j
+     where j.device_id = p_device and j.status = 'waiting' and tally_post_mine_ok(j.id, p_device, p_bridge, p_main)
+       and (j.confirmed_at is not null or j.created_at > now() - interval '12 hours' or j.taken_by is not null or j.taken_at is not null or j.first_taken_at is not null or coalesce(j.attempts, 0) > 0)   -- 228: an old posting never handed out waits for a person
+       and not (j.message like 'Put back for the same FinCom Bridge%' and j.updated_at > now() - interval '30 seconds')),   -- (the put-back's pause, as the hand-out)
+  gk as materialized (
+    select g.firm_id, g.client_id, g.company, tally_post_linked_ok(g.firm_id, g.client_id, g.company, p_device, p_bridge) as ok
+      from (select distinct m.firm_id, m.client_id, m.company from mine m) g),
+  gw as materialized (select gk.*, case when not gk.ok then left(tally_post_linked_why_for(gk.firm_id, gk.client_id, gk.company, p_device, p_bridge), 300) end as why from gk)
+  select (select count(*)::int from mine m join gw on gw.firm_id = m.firm_id and gw.client_id is not distinct from m.client_id and gw.company is not distinct from m.company where gw.ok),
+         -- the words: refused, the gate's words (empty over its own once open: never another writer's)
+         (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'why', x.why)), '[]'::jsonb) from (
+            select m.id, coalesce(gw.why, '') as why from mine m join gw on gw.firm_id = m.firm_id and gw.client_id is not distinct from m.client_id and gw.company is not distinct from m.company
+             where m.stop_reason is null and ((not gw.ok and gw.why is not null and m.message is distinct from gw.why and (coalesce(m.message, '') = '' or m.message like 'Not posted yet: %'))
+                                              or (gw.ok and m.message like 'Not posted yet: %'))
+             order by m.created_at limit 20) x)
+    into n, w;
+  if go then
+    n := n + (with pk as materialized (
+                select j.firm_id, j.client_id, j.company from tally_post_jobs j join tally_devices me on me.id = p_device
+                 where j.firm_id = me.firm_id and j.status = 'waiting' and j.taken_by is null and tally_post_pickable_ok(j.id, p_device, p_bridge) and (j.confirmed_at is not null or j.created_at > now() - interval '12 hours' or j.taken_by is not null or j.taken_at is not null or j.first_taken_at is not null or coalesce(j.attempts, 0) > 0)),   -- 228
+              pg as materialized (select g.*, tally_post_linked_ok(g.firm_id, g.client_id, g.company, p_device, p_bridge) as ok from (select distinct * from pk) g)
+              select count(*)::int from pk join pg on pg.firm_id = pk.firm_id and pg.client_id is not distinct from pk.client_id and pg.company is not distinct from pk.company where pg.ok)
+           + (with uk as materialized (select j.firm_id, j.client_id, j.company from tally_post_jobs j join tally_devices me on me.id = p_device
+                                          where j.firm_id = me.firm_id and j.status = 'waiting' and j.device_id is null and tally_post_unrouted_ok(j.id, p_device, p_bridge) and (j.confirmed_at is not null or j.created_at > now() - interval '12 hours' or j.taken_by is not null or j.taken_at is not null or j.first_taken_at is not null or coalesce(j.attempts, 0) > 0)),   -- 228
+                   ug as materialized (select g.*, tally_post_linked_ok(g.firm_id, g.client_id, g.company, p_device, p_bridge) as ok from (select distinct * from uk) g)
+              select count(*)::int from uk join ug on ug.firm_id = uk.firm_id and ug.client_id is not distinct from uk.client_id and ug.company is not distinct from uk.company where ug.ok);
+  end if;
+  if jsonb_array_length(w) > 0 then
+    begin
+      if tally_bridge_may_post(p_device, p_bridge) then   -- (cleared too only by a bridge that may post: its gate is the one judged)
+        for r in select (x->>'id')::uuid as id, x->>'why' as why from jsonb_array_elements(w) x loop
+          perform 1 from tally_post_jobs j where j.id = r.id for update skip locked;
+          if found then
+            update tally_post_jobs set message = r.why
+             where id = r.id and status = 'waiting' and stop_reason is null and (coalesce(message, '') = '' or message like 'Not posted yet: %') and message is distinct from r.why;
+          end if;
+        end loop;
+      end if;
+    exception when others then null;   -- (the words are a courtesy; the count stands)
+    end;
+  end if;
+  return n;
+end $function$;
+revoke all on function public.tally_post_count_for(uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.tally_post_count_for(uuid, text, boolean) to service_role;
 
 -- ---------------------------------------------------------------- 3. Post now / Cancel
 create or replace function public.tally_post_confirm_old(p_job uuid, p_go boolean) returns jsonb

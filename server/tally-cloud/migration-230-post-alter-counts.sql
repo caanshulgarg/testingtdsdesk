@@ -3,11 +3,13 @@
 -- Why: since next-fix-remoteid every voucher FinCom sends carries Tally's REMOTEID, so a voucher sent again that is still
 -- in Tally is ALTERED by Tally, not made twice. Tally's reply then says created 0, altered 1, and the register judged any
 -- altered > 0 "needs_review" (201: "the proof's rule: never in_tally"), so a clean resend asked a person to settle it.
--- What 230 does. 201's tally_post_register_judged_part, changed in two lines only:
+-- What 230 does. 201's tally_post_register_judged_part, changed in three lines only:
 --   1. one line added before "when c.has_reply then 'needs_review'": a reply with no errors, no exceptions, no line error,
 --      at least one altered and created + altered = the vouchers sent (batchN) is 'in_tally';
 --   2. the batch's guessed Tally ids (the last id minus the place in the batch) are not guessed when the batch had alters
 --      (an altered voucher keeps its own older id, so the ids are not consecutive): no id is written for them then.
+--   3. a single voucher's Tally id from the reply is never '0' (Tally's LASTVCHID for an alter): no id then, so the
+--      register keeps the real id it had (201's apply keeps r.master_id when the new one is null).
 -- Everything else of the function, its signature and grants (service role only) unchanged. A reply with an error, an
 -- exception or a line error, or whose counts do not add up, is judged exactly as before.
 -- Add-only: one function changed (CREATE OR REPLACE, same signature); nothing dropped, deleted or altered. One transaction,
@@ -22,7 +24,7 @@ begin
   end if;
 end $need$;
 
--- 201's text; changed: the two lines marked 230 (the second: "and f.altered = 0" in the batch's guessed ids)
+-- 201's text; changed: the three lines marked 230
 create or replace function public.tally_post_register_judged_part(j public.tally_post_jobs, p_v jsonb, p_rm jsonb, p_im jsonb, p_mm jsonb)
 returns table (fincom_id text, entry_id text, ord integer, state text, source text, master_id text, id_inferred boolean, words text,
                by_user uuid, at timestamptz, vch_type text, vch_no text, vch_date date, amount numeric)
@@ -129,7 +131,7 @@ select f.fid, f.eid, f.ord, f.st,
        case when f.st <> 'in_tally' then null
             when f.src0 = 'owner' then coalesce(nullif(btrim(f.mk_vch), ''), nullif(f.r->>'vchNumber', ''))
             when f.matched_at is not null and nullif(f.matched_mid, '') is not null then f.matched_mid
-            when f.has_reply and f.n = 1 then coalesce(nullif(f.r->>'vchId', ''), f.lv)
+            when f.has_reply and f.n = 1 then nullif(coalesce(nullif(f.r->>'vchId', ''), f.lv), '0')   -- 230: never an id of 0 (an alter's reply)
             when f.has_reply and f.n > 1 and f.gn = f.n and f.altered = 0 and coalesce(f.lv, '') ~ '^\d{1,18}$' then (f.lv::bigint - (f.n - 1 - f.pos))::text   -- 230: not guessed past an alter
             when f.has_reply then null
             else coalesce(nullif(f.r->>'masterId', ''), nullif(f.matched_mid, '')) end,

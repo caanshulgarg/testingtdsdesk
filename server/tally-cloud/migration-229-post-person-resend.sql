@@ -4,7 +4,8 @@
 -- only when FinCom's copy of Tally shows it deleted, Optional or cancelled, and freshly so. When the copy still shows it
 -- posted, or has nothing of it, or is not up to date ("there", "none", "unsure"), nothing was sent, though a person had
 -- looked in Tally and pressed the button. The owner's rule now: a person's press always sends.
--- What 229 does. One new function, tally_post_person_resend(p_job, p_id), for a member who may post (can_write()). It is
+-- What 229 does. One new function, tally_post_person_resend(p_job, p_id, p_force default false), for a member who may post
+-- (can_write()). It is
 -- 219's tally_post_copy_resend with 219's checks and locks unchanged:
 --   enqueue_core's advisory lock for the firm and client, then the posting's row lock (184's order);
 --   a cancelled or failed posting refused with its own words; 'busy' while the posting is waiting, taken or running (or
@@ -18,8 +19,11 @@
 -- does: the id released (36b's tally_post_release_core, released_by 'owner', reason 'Posted again by <member> (Not in
 -- Tally? Post again)') and the posting handed back to send that entry alone (resend_only, status waiting), unless 36b's
 -- guard (tally_post_job_accepted: another entry Tally accepted that nobody settled) holds it.
--- Nothing is asked of Tally. The bridges send it with Tally's REMOTEID (next-fix-remoteid): if it IS still in Tally, Tally
--- alters that voucher, it does not make a second one.
+-- One exception, against doubles: when the copy has a LIVE regular voucher of it ('there') and the voucher as stored in the
+-- posting carries no REMOTEID="FinCom-..." (postings queued before next-fix-remoteid, payroll), sending it again would make
+-- a second voucher in Tally. Then nothing changes and 'there_ask' is answered (with the copy's no., type and day): the page
+-- asks the person, and sends only on p_force true. With the REMOTEID, Tally alters that voucher, so it is sent at once.
+-- Nothing is asked of Tally.
 -- Add-only: one function made (no table, column, index, row or policy changed; nothing dropped or deleted); granted to
 -- authenticated (not public, anon). Stops at the start, changing nothing, when the name is taken by another function or a
 -- helper it needs is missing. One transaction, lock_timeout 5 s; safe twice. Tested by tests/run_migration228.py (pg_stand).
@@ -32,7 +36,7 @@ declare bad text[] := '{}'; h text;
 begin
   if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_post_person_resend'
                and (coalesce(obj_description(p.oid, 'pg_proc'), '') <> 'tally post person resend (migration 229)'
-                    or pg_get_function_identity_arguments(p.oid) <> 'p_job uuid, p_id text')) then
+                    or pg_get_function_identity_arguments(p.oid) <> 'p_job uuid, p_id text, p_force boolean')) then
     bad := bad || 'a function named tally_post_person_resend exists that is not 229''s'::text;
   end if;
   foreach h in array array['public.my_firm()', 'public.can_write()', 'public.tally_fincom_id(jsonb)', 'public.tally_post_id_match(text, text, text)',
@@ -54,7 +58,7 @@ begin
 end $names$;
 
 -- ---------------------------------------------------------------- 1. a person's "Post again": always sent
-create or replace function public.tally_post_person_resend(p_job uuid, p_id text) returns jsonb
+create or replace function public.tally_post_person_resend(p_job uuid, p_id text, p_force boolean default false) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $function$
 declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; eid text; fid text; bk uuid; n_all int; n_del int; n_opt int;
   r record; st text; why text; held text; acc timestamptz; copy jsonb;
@@ -109,6 +113,11 @@ begin
     copy := jsonb_build_object('copy', case when coalesce(n_all, 0) = 0 then 'none' when n_del > 0 then 'deleted' when n_opt > 0 then 'optional' else 'cancelled' end);
   end if;
   copy := copy || jsonb_build_object('posted_at', coalesce(acc, j.first_taken_at, j.taken_at, j.created_at));
+  -- live in the copy and no REMOTEID of FinCom's in the stored voucher: a resend would double it; the person decides
+  if copy->>'copy' = 'there' and strpos(coalesce(v->>'xml', ''), ' REMOTEID="FinCom-') = 0 and not coalesce(p_force, false) then
+    return jsonb_build_object('ok', false, 'state', 'there_ask', 'job', p_job, 'id', eid,
+      'error', 'FinCom''s copy of Tally shows this posted, and it was sent without the mark that lets Tally alter it: sent again it would be in Tally twice. Nothing was changed.') || copy;
+  end if;
   -- then exactly what 219 does
   why := 'Posted again by ' || coalesce(nullif(tally_member_name(f, auth.uid()), ''), 'a member') || ' (Not in Tally? Post again)';
   perform tally_post_release_core(f, auth.uid(), p_job, p_id, why);
@@ -123,8 +132,8 @@ begin
    where id = p_job;
   return jsonb_build_object('ok', true, 'state', 'resent', 'job', p_job, 'id', eid, 'released', true, 'resent', true, 'why', why) || copy;
 end $function$;
-comment on function public.tally_post_person_resend(uuid, text) is 'tally post person resend (migration 229)';
-revoke all on function public.tally_post_person_resend(uuid, text) from public, anon;
-grant execute on function public.tally_post_person_resend(uuid, text) to authenticated;
+comment on function public.tally_post_person_resend(uuid, text, boolean) is 'tally post person resend (migration 229)';
+revoke all on function public.tally_post_person_resend(uuid, text, boolean) from public, anon;
+grant execute on function public.tally_post_person_resend(uuid, text, boolean) to authenticated;
 
 commit;

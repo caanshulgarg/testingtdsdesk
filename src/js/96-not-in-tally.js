@@ -75,14 +75,19 @@ const NotInTally = {
   },
   // next-fix-cloud3 (the owner: "Post again" always sends on a person's press): FinCom's copy still shows it posted, has
   // nothing of it, or is not up to date: sent all the same (migration 229, 219's checks without its decision), said in one
-  // line with the copy's date; 'busy', a refusal, or a cloud without 229: what 219 said (r), as before
-  async again(job, id, r){
+  // line with the copy's date. Live in the copy and sent without FinCom's REMOTEID (a resend would double it): 229 answers
+  // there_ask and the person is asked (force: "Post again" pressed). 'busy', a refusal, or a cloud without 229: what 219
+  // said (r), as before
+  async again(job, id, r, force){
     let a;
-    try { a = await TCloud.rpc("tally_post_person_resend", {p_job: job, p_id: String(id)}); } catch (e){ return r; }
-    if (!a || !a.resent) return a && a.released && a.error ? Object.assign({}, a, {words: plainMsg(a.error)}) : r;
-    const t = Date.parse(a.posted_at || ""), d = a.day ? String(a.day).slice(0, 10) : t ? new Date(t + 19800000).toISOString().slice(0, 10) : "", m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d);
+    try { a = await TCloud.rpc("tally_post_person_resend", Object.assign({p_job: job, p_id: String(id)}, force ? {p_force: true} : {})); } catch (e){ return r; }
+    const t = Date.parse((a && a.posted_at) || ""), d = a && a.day ? String(a.day).slice(0, 10) : t ? new Date(t + 19800000).toISOString().slice(0, 10) : "", m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d);
     const on = m ? " on " + m[3] + "-" + "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[+m[2] - 1] : "";
-    return Object.assign({}, a, {state: "resent", words: "FinCom's copy of Tally still shows this posted" + on + ". Posting it again."});
+    if (a && a.state === "there_ask") return Object.assign({}, a, {words: "FinCom's copy of Tally shows this posted" + on + (a.vno ? " as voucher " + a.vno : "") + ". Post it again anyway?"});
+    if (!a || !a.resent) return a && a.released && a.error ? Object.assign({}, a, {words: plainMsg(a.error)}) : r;
+    const says = {none: "Not found in FinCom's copy of Tally", deleted: "FinCom's copy of Tally shows it deleted in Tally", optional: "FinCom's copy of Tally has it only as an Optional voucher",
+      cancelled: "FinCom's copy of Tally has it only as a cancelled voucher"}[a.copy] || "FinCom's copy of Tally still shows this posted" + on;
+    return Object.assign({}, a, {state: "resent", words: says + ". Posting it again."});
   },
   // one entry marked posted (a button): the posting that holds it, then the cloud's decision; o: {co, id, fid, kind, what,
   // entry (its sentOptional), when (when FinCom posted it), sent(r), there(r)}
@@ -101,11 +106,24 @@ const NotInTally = {
       let r = await this.resend(job, o.fid || o.id, o.kind, o.when);
       // next-fix-cloud3 (migration 229): a person's press always sends; the copy's word is said, not obeyed
       if (["there", "none", "unsure"].includes(r.state)) r = await this.again(job, o.fid || o.id, r);
-      if (r.resent && o.sent) o.sent(r, job);
-      if (r.state === "there" && o.there) o.there(r);
-      toast(o.what.charAt(0).toUpperCase() + o.what.slice(1) + ": " + r.words);
+      this.done(o, job, r);
       return r;
     } finally { delete this.busy[k]; render(); }
+  },
+  // the answer said; there_ask: one plain question, "Post again" sends it (p_force), "Keep it" leaves it as it is
+  done(o, job, r){
+    const what = o.what.charAt(0).toUpperCase() + o.what.slice(1) + ": ";
+    if (r.resent && o.sent) o.sent(r, job);
+    if (r.state === "there" && o.there) o.there(r);
+    if (r.state !== "there_ask") return toast(what + r.words);
+    toast(what + r.words, {stay: true, actions: [{label: "Post again", run: () => this.force(o, job, r)}, {label: "Keep it", run(){}}]});
+  },
+  async force(o, job, r0){
+    const k = String(o.id);
+    if (this.busy[k]) return null;
+    this.busy[k] = true; render();
+    try { const r = await this.again(job, o.fid || o.id, r0, true); this.done(o, job, r.state === "there_ask" ? Object.assign({}, r, {state: "unable", words: "Nothing was sent."}) : r); return r; }
+    finally { delete this.busy[k]; render(); }
   }
 };
 const salesWhen = (r) => { const t = Date.parse((r && r.sentAt) || ""); return t ? new Date(t).toISOString() : ""; };
