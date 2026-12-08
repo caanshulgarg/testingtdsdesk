@@ -181,6 +181,9 @@
 /* its two-word headings may take two lines rather than widen the list */
 #app table.lt.revtbl thead th, #app table.lt.revtbl thead th .lt-sort, #app table.lt.revtbl thead th .colh { white-space: normal; }
 #app .revfilter .colpick { margin-left: auto; }
-#app .revtbl select { min-width: 140px; }
+/* next-fix-purchase-click: a width of its own, the one it took (100% of its narrow cell, so its least: 140px), so the
+   browser does not measure every payment type of every row to lay the table out (half the layout of 300 rows at 4x:
+   FINCOM-APP-STAGING-K) */
+#app .revtbl select { min-width: 140px; width: 140px; }
 /* a phone: a figure with ₹ fits its box (two to a row) */
 @media (max-width: 600px) { #app .dash-tiles .dtile b { font-size: clamp(14px, 4.3vw, 22px); white-space: nowrap; } }

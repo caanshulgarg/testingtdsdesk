@@ -703,6 +703,10 @@ run_hang_sales_switch.py              300  TDSDESK_SITE=../app/dist-test
 # next-fix-dashstall (FINCOM-APP-STAGING-K, 19-Nov-2026): a client with 2,400 made-up bills posted through made-up postings opened from
 # Clients: the click's task and the drafts' counts after it within budget; Post to Tally's counts and rows once a drawing, as before
 run_hang_post_counts.py               300  TDSDESK_SITE=../app/dist-test
+# next-fix-purchase-click (FINCOM-APP-STAGING-K, 08-Dec-2026): Purchase with 1,500 made-up bills to review among 4,800, the CPU 4x
+# slower: a bill in the list, "Review them in a table", the table sorted by Bill no., a bill opened from it, "One at a time" each
+# within its frame budget; every bill still reached by scrolling, in the same order
+run_hang_purchase_click.py            300  TDSDESK_SITE=../app/dist-test
 # next-fix-post-freeze (05-Dec-2026): Post to Tally for a made-up client of 1,200 bills, 800 sent and not confirmed: each
 # bill's fresh check (PostCheck.run) draws the page and counts the bills once for the checks of a task, not once each (39 s blocked)
 run_hang_post_marks.py                300  TDSDESK_SITE=../app/dist-test
