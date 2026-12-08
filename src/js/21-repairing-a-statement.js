@@ -305,6 +305,8 @@ function knownLedgers(){ return Ledgers.memo("K", () => {
   const norm = new Map();
   set.forEach(l => { const k = ledgerKey(l.name); if (k && !norm.has(k)) norm.set(k, l); });
   set.norm = norm;
+  // (next-fix-tally-accents) each name in NFC, any case: a typed NFD name finds Tally's own spelling
+  set.nfc = new Map(); set.forEach(l => { const k = ledCmp(l.name); if (!set.nfc.has(k)) set.nfc.set(k, l); });
   knownLedgersCache = {key: ck, map: set};
   return set; });
 }
@@ -315,7 +317,7 @@ function hasLedgerList(){ return Ledgers.list().length > 0; }
 function exactLedger(name){
   if (!name) return null;
   const k = knownLedgers();
-  const t = String(name).trim(), hit = k.get(t.toLowerCase()) || k.get(t.normalize("NFC").toLowerCase()) || k.norm.get(ledgerKey(name));
+  const t = String(name).trim(), hit = k.get(t.toLowerCase()) || (k.nfc && k.nfc.get(ledCmp(t))) || k.norm.get(ledgerKey(name));
   return hit ? hit.name : null;
 }
 function ledgerInfo(name){ const n = exactLedger(name); return n ? knownLedgers().get(n.toLowerCase()) : null; }

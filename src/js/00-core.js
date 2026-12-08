@@ -118,8 +118,10 @@ const S = {
 // the master, is the same ledger without them
 // only the line breaks go (Tally keeps names such as "Arktos  Control & Instruments" with two spaces, and a posting must
 // use Tally's exact name); the same rule as tally_nm on the server
-// (next-fix-tally-accents) in NFC: "E" + a combining accent, typed or uploaded, is Tally's "É"
-function ledNm(n){ return namesBreaks(n).normalize("NFC"); }
+function ledNm(n){ return namesBreaks(n); }
+// (next-fix-tally-accents) a name for comparing only: NFC, any case ("E" + a combining accent meets Tally's "É"); what is
+// written is always Tally's own spelling, never this (NFC would rewrite U+095B or the ohm sign that Tally may hold)
+function ledCmp(n){ return namesBreaks(n).normalize("NFC").toLowerCase(); }
 // ledEnt, ledClean, ledKey, LED_IDX, ledIdx, ledLook, ledUnder, ledGroupPath: server/_shared/gst3b.js (shared with the gst-run function)
 function newCompany(f){
   // Optional vouchers: off for every new client (owner, 23-Nov-2026); on only when ticked in Client setup

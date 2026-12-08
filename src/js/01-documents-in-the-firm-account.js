@@ -365,8 +365,9 @@ function clone(o){ return JSON.parse(JSON.stringify(o === undefined ? null : o))
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 // Tally's XML (every builder): next-fix-tally-accents (staging 04-Dec-2026, "Ledger 'PLY & DÉCOR' does not exist!"): Tally
 // reads a UTF-8 body in its Windows code page, so each character above U+007E goes as a reference (&#201;), plain ASCII,
-// in NFC (Tally's own "É", never "E" + an accent); half of a UTF-16 pair as U+FFFD
-function xesc(s){ return String(s == null ? "" : s).normalize("NFC").replace(/[&<>"']|[^\x00-\x7e]/gu, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&#34;","'":"&#39;"}[c] || "&#" + (/[\ud800-\udfff]/.test(c) && c.length < 2 ? 65533 : c.codePointAt(0)) + ";")); }
+// its code point unchanged (a name is Tally's own spelling: matched in NFC, written as Tally holds it); half of a UTF-16
+// pair as U+FFFD
+function xesc(s){ return String(s == null ? "" : s).replace(/[&<>"']|[^\x00-\x7e]/gu, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&#34;","'":"&#39;"}[c] || "&#" + (/[\ud800-\udfff]/.test(c) && c.length < 2 ? 65533 : c.codePointAt(0)) + ";")); }
 // security review 26-Oct-2026: a stored file's type is its uploader's; a blob: address is FinCom's own origin, so only a
 // PDF or an image keeps its type (anything else opens as a PDF, by its name, or downloads; never as a page)
 function blobUrl(f){ return URL.createObjectURL(/^(application\/pdf|image\/(png|jpe?g|gif|webp))$/i.test(f.type || "") ? f : new Blob([f], {type: /\.pdf$/i.test(f.name || "") ? "application/pdf" : "application/octet-stream"})); }
