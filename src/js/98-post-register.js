@@ -200,7 +200,30 @@ function postRegHere(cid){
   return (PostReg.readable === true && PostReg.by[cid]) || null;
 }
 // a bank line's record: by the line's id, else by its fingerprint's tag; null (none), undefined (no register here)
-function postRegBank(cid, r){ const s = r && postRegHere(cid); if (!s) return undefined; return s.m.get(String(r.id)) || s.m.get(postRegTag(r)) || null; }
+function postRegBank(cid, r){ const s = r && postRegHere(cid); if (!s) return undefined; return postRegRow(cid, s, typeof B === "function" ? B() : null, r, true) || null; }
+// (the review of 08-Dec-2026, L1) a record of another Tally company never speaks for this client's entry: the record's
+// company is one the client posts to or is linked to (its Tally name, its posting company, the books linked to it); a
+// record with no company, or a client with none known, as before
+function postRegMine(cid, g){
+  if (!g || !g.company) return !!g;
+  const P = PostStep;
+  if (!P.cos || P.cosFor !== cid){
+    const co = S.companies[cid] || {}, lc = t => String(t || "").trim().toLowerCase(), set = new Set([co.tallyName, co.postTo].map(lc).filter(Boolean));
+    (((typeof TCloud === "object" && TCloud.st && TCloud.st[cid]) || {}).books || []).forEach(k => { if (k && k.company) set.add(lc(k.company)); });
+    P.cos = set; P.cosFor = cid; Promise.resolve().then(() => { P.cos = null; });
+  }
+  return !P.cos.size || P.cos.has(String(g.company).trim().toLowerCase());
+}
+function postRegGet(cid, s, id){ const g = s.m.get(String(id)); return g && postRegMine(cid, g) ? g : undefined; }
+// a bank line's record in a read s: its own (by id), else (tag) the one its fingerprint's tag names, unless FinCom knew the
+// voucher deleted in Tally when the line's first statement was deleted (M3: hist.notIn, src/js/23 deleteStatement) and
+// the record has not changed since
+function postRegRow(cid, s, b, r, tag){
+  const own = postRegGet(cid, s, r.id); if (own || !tag) return own;
+  const g = postRegGet(cid, s, postRegTag(r)); if (!g) return undefined;
+  const ni = b && b.hist && b.hist.notIn && r.fp ? b.hist.notIn[r.fp] : "";
+  return ni && !(String(g.changed_at || "") > String(ni)) ? undefined : g;
+}
 // made ready again on purpose: the register's "in Tally" is not laid on it
 function postRegKept(r){ return !!(r.goneFromTally || r.copyGone || r.release || r.notTally || (r.goneSent && r.goneSent.ok)); }
 const REG_SHOW = {
@@ -227,7 +250,46 @@ function postRegShow(cid, r){ return r && REG_OPEN[r.state] ? postRegShown(cid, 
 function postRegSales(cid, v){
   if (!v || (v.status !== "ready" && v.status !== "review") || (v.refused && v.status === "review")) return null;
   const s = postRegHere(cid);
-  return s ? postRegShown(cid, v, s.m.get(String(v.id))) : null;
+  return s ? postRegShown(cid, v, postRegGet(cid, s, v.id) || postRegSalesTwins(cid).get(String(v.id))) : null;
+}
+// (review H1, M1) invoices uploaded again: an invoice to review or ready with no record of its own, the same number,
+// financial year, voucher type and amount (within 1) as a record in Tally, waiting or with the Tally computer whose own
+// invoice is no longer here: id -> that record. A record speaks for ONE invoice: when two or more invoices here fit it
+// (the same number to two customers), it speaks for none, and they stay as they are. Once a read and a save of the invoices
+function postRegSalesTwins(cid){
+  const s = PostReg.readable === true && PostReg.by[cid], sl = S.sales && S.sales.cid === cid && !S.sales.loading ? S.sales : null, P = PostStep;
+  if (!s || !sl || !sl.list) return P.none;
+  const key = revOf(sl.list) + ":" + sl.list.length + ":" + (typeof SALES_REV === "number" ? SALES_REV : 0);
+  if (s.st && s.stKey === key) return s.st;
+  const out = new Map(), here = new Set(sl.list.map(v => String(v.id))), byNo = new Map(), fits = new Map(), lc = t => String(t || "").trim().toLowerCase();
+  s.rows.forEach(g => { if ((g.state !== "in_tally" && g.state !== "queued" && g.state !== "sent") || !g.vch_no || !g.vch_date || here.has(String(g.entry_id || g.fincom_id)) || !postRegMine(cid, g)) return;
+    const k = normInvNo(g.vch_no); if (!k) return; const a = byNo.get(k); if (a) a.push(g); else byNo.set(k, [g]); });
+  if (byNo.size) sl.list.forEach(v => {
+    if ((v.status !== "ready" && v.status !== "review") || v.postJob || !v.x || !v.x.number || !v.x.date || s.m.has(String(v.id))) return;
+    const c = byNo.get(normInvNo(v.x.number)); if (!c) return;
+    const not = typeof salesNotOf === "function" ? salesNotOf(v) : [], vt = lc(salesVt(v.x)), fy = fyLabel(v.x.date), tot = Math.abs(num(v.x.total));
+    const g = c.find(q => fyLabel(String(q.vch_date).slice(0, 10)) === fy && lc(q.vch_type) === vt && Math.abs(Math.abs(num(q.amount)) - tot) <= 1 && !not.includes("reg:" + q.fincom_id));
+    if (g){ const a = fits.get(g); if (a) a.push(v); else fits.set(g, [v]); }
+  });
+  fits.forEach((vs, g) => { if (vs.length === 1) out.set(String(vs[0].id), g); });
+  s.st = out; s.stKey = key;
+  return out;
+}
+// (review M4) the tab a line held by the register is listed and counted under, so the Ready tab and the Post button
+// agree: in review -> To review; waiting, with the Tally computer or in Tally -> Done; else "" (its own state's tab)
+function postRegTab(r){ const b = typeof B === "function" ? B() : null, g = b && r.state === "ready" ? postRegShow(b.cid, r) : null; return !g || g.k === "refused" ? "" : g.k === "review" ? "review" : "done"; }
+function postRegSt(v){ const s = typeof SL === "function" ? SL() : null, g = s && v.status === "ready" ? postRegSales(s.cid, v) : null; return !g || g.k === "refused" ? "" : g.k === "review" ? "review" : "posted"; }
+// (review M2) asked by a Post press before it chooses what to send: the lines brought in step with the register. Only
+// when FinCom's cloud is on and the register has never been read for this client (the first moments after a page is
+// opened) it waits for that read, 2 seconds at most; read already, nothing is waited for; not come in time, or no
+// register: the press goes on as before
+async function postRegReady(cid, b){
+  if (!cid || typeof TCloud !== "object" || !TCloud.on()) return;
+  if (!PostReg.by[cid] && PostReg.readable !== false){
+    PostReg.load(cid);
+    for (const t0 = Date.now(); !PostReg.by[cid] && PostReg.busy[cid] && Date.now() - t0 < 2000;) await new Promise(r => setTimeout(r, 40));
+  }
+  if (PostReg.readable === true && PostReg.by[cid]) await postRegStep(cid, {quiet: true, run: true, b: b || (typeof B === "function" ? B() : null)});
 }
 // an invoice the Post press leaves out: the register has it waiting, with the Tally computer, in Tally or in review
 function postRegHeld(cid, v){ const g = postRegSales(cid, v); return !!g && g.k !== "refused"; }
@@ -235,7 +297,7 @@ function postRegHeld(cid, v){ const g = postRegSales(cid, v); return !!g && g.k 
 function postRegBill(cid, e){
   if (!e || e.status !== "approved" || e.exportedAt) return null;
   const s = postRegHere(cid);
-  return s ? postRegShown(cid, e, s.m.get(String(e.id)) || postRegTwins(cid).get(String(e.id))) : null;
+  return s ? postRegShown(cid, e, postRegGet(cid, s, e.id) || postRegTwins(cid).get(String(e.id))) : null;
 }
 // bills uploaded again: a bill here that is the same bill (sameBill: number, supplier, financial year) as one deleted in
 // FinCom whose record the register holds (in Tally, waiting or with the Tally computer) and that has no record of its
@@ -246,20 +308,24 @@ function postRegTwins(cid){
   const key = cid + "|" + ENTRY_REV;
   if (s.tw && s.twKey === key) return s.tw;
   const out = new Map(), gone = [];
-  s.rows.forEach(g => { if (g.state !== "in_tally" && g.state !== "sent" && g.state !== "queued") return; const e = d.entries[String(g.entry_id || g.fincom_id)]; if (e && e.status === "deleted" && e.x && s.m.get(String(e.id)) === g) gone.push([e, g]); });
+  s.rows.forEach(g => { if (g.state !== "in_tally" && g.state !== "sent" && g.state !== "queued") return; const e = d.entries[String(g.entry_id || g.fincom_id)]; if (e && e.status === "deleted" && e.x && s.m.get(String(e.id)) === g && postRegMine(cid, g) &&
+      // (review H2) never a copy FinCom knew gone from Tally, or released: its record says nothing of the bill uploaded since
+      !(e.goneFromTally || e.copyGone || e.release || e.ownerRelease || e.notTally || e.deletedInTally || e.postUndo)) gone.push([e, g]); });
   if (gone.length){
     const by = new Map();
     Object.values(d.entries).forEach(o => { if (!o || !o.x || o.status === "deleted" || o.status === "duplicate") return; const k = invKey(o.x); if (!k || s.m.has(String(o.id))) return; const a = by.get(k); if (a) a.push(o); else by.set(k, [o]); });
-    gone.forEach(([e, g]) => { (by.get(invKey(e.x)) || []).forEach(o => { if (!out.has(String(o.id)) && sameBill(e.x, o.x)) out.set(String(o.id), g); }); });
+    // (review H2) the same bill AND the same total (within 1: a corrected bill is a new entry); a record speaks for one
+    // bill: two or more bills here fitting it, it speaks for none
+    gone.forEach(([e, g]) => { const f = (by.get(invKey(e.x)) || []).filter(o => !out.has(String(o.id)) && sameBill(e.x, o.x) && Math.abs(num(o.x.total) - num(e.x.total)) <= 1); if (f.length === 1) out.set(String(f[0].id), g); });
   }
   s.tw = out; s.twKey = key;
   return out;
 }
-const PostStep = {sig: {}, busy: false, t: 0, asked: "", none: new Map(), fresh: {}, last: null};
+const PostStep = {sig: {}, busy: false, t: 0, asked: "", none: new Map(), fresh: {}, last: null, cos: null, cosFor: ""};
 function postRegSig(cid){
   const s = PostReg.readable === true && PostReg.by[cid]; if (!s) return "";
   const b = S.bank && S.bank.cid === cid && !S.bank.loading && !S.bank.busy ? S.bank : null, sl = S.sales && S.sales.cid === cid && !S.sales.loading ? S.sales : null, d = S.data[cid];
-  return [revOf(s), b ? b.cur + ":" + revOf(b.rows) + ":" + b.rows.length : "-", sl ? revOf(sl.list) + ":" + sl.list.length : "-", d && d.loaded ? "e" + postRegTwins(cid).size : "-"].join("|");
+  return [revOf(s), b ? b.cur + ":" + revOf(b.rows) + ":" + b.rows.length : "-", sl ? revOf(sl.list) + ":" + sl.list.length + ":" + postRegSalesTwins(cid).size : "-", d && d.loaded ? "e" + postRegTwins(cid).size : "-"].join("|");
 }
 // asked at every drawing that reads the register and at each read of it: the marking, once, after the drawing, only when
 // the register, the open statement's lines, the invoices or the bills are not the ones it last went over
@@ -273,7 +339,7 @@ function postRegStepSoon(cid){
 // the marking itself. Returns {bank, bills, sales: marked posted from their own record; again: uploaded again, marked
 // Already in Tally}; o.quiet: no message
 async function postRegStep(cid, o){
-  const P = PostStep, n = {bank: 0, again: 0, bills: 0, sales: 0}, s = PostReg.readable === true && PostReg.by[cid];
+  const P = PostStep, n = {bank: 0, again: 0, bills: 0, sales: 0, back: 0}, s = PostReg.readable === true && PostReg.by[cid];
   if (!cid || !s || P.busy) return n;
   // a posting running on this page marks its own lines: looked at again when it ends (the drawing after it)
   // (o.run: asked by that posting itself, before it sends: src/js/96 bankSentHealRun, with its own bank data o.b)
@@ -296,15 +362,25 @@ async function postRegStep(cid, o){
     for (let i = 0; i < rows.length; i++){
       if (due(i)){ await turn(); if (!bankOk()) break; }
       const r = rows[i], open = REG_OPEN[r.state] === 1;
+      // (review E) a line this marking put in Tally that the register no longer has there (released by a person in
+      // another browser, sent again): its mark is taken back, and the line says where it stands; never kept over that
+      if (r.byReg && !open){
+        const q = postRegRow(cid, s, b, r, true);
+        if (q && q.state !== "in_tally" && String(q.changed_at || "") > String(r.byReg)){
+          const tg = postRegTag(r); if (b.postedTags) delete b.postedTags[tg];
+          Object.assign(r, {state: REG_OPEN[r.prevState] === 1 && r.state === "intally" ? r.prevState : r.ledger ? "ready" : "attention", sentAt: "", matchedAt: "", postVerified: false, postByReply: false, tally: null, tallyRef: "", tallyHow: "", checking: false, postedOptional: false});
+          delete r.sentOptional; delete r.byReg; n.back++; continue;
+        }
+      }
       if (!open && !(r.state === "sent" && !r.checking && r.postVerified !== true && r.postByReply !== true)) continue;
-      const own = m.get(String(r.id)), g = own || (open ? m.get(postRegTag(r)) : null);
+      const own = postRegGet(cid, s, r.id), g = own || (open ? postRegRow(cid, s, b, r, true) : null);
       if (!g || g.state !== "in_tally" || postRegKept(r)) continue;
       if ((open && postOld(r, jobOf(g))) || released(String(r.id)) || released(String(g.fincom_id))) continue;
       const x = postRegResult(g), at = x.sentAt || now, by = who(g);
       if (own && r.state !== "attention" && r.state !== "suggested"){
         bankPosted(cid, r, Object.assign(x, {id: String(r.id), jobId: g.job_id || ""}), g.company || "", at, {by, quiet: true, queuedAt: g.queued_at || "", b});
         if (!by && r.tally) r.tally.by = "";
-        n.bank++;
+        r.byReg = String(g.changed_at || ""); n.bank++;
       } else {
         // its first posting is under another line's id (the statement uploaded again), or the line was taken back to
         // review after it was posted: Already in Tally, as FinCom's own record of lines posted marks one (postedTags)
@@ -312,10 +388,10 @@ async function postRegStep(cid, o){
         r.prevState = r.state; r.state = "intally"; r.matchedAt = now; r.postError = ""; delete r.postJob;
         r.tallyHow = "posted by FinCom on " + fmtDate(String(at).slice(0, 10)); r.tallyRef = [g.vch_type, g.vch_no].filter(Boolean).join(" · ");
         if (!tags[tag] || /^(tally|optional|unconfirmed):/.test(String(tags[tag]))) tags[tag] = at;
-        n.again++;
+        r.byReg = String(g.changed_at || ""); n.again++;
       }
     }
-    if ((n.bank || n.again) && b.rows === rows) saveBank({rows: true, posted: true}, b);
+    if ((n.bank || n.again || n.back) && b.rows === rows) saveBank({rows: true, posted: true}, b);
     // ---- the bills: each record in Tally, and a bill uploaded again after its first copy was deleted here
     const d = S.data[cid], again0 = n.again;
     if (same() && d && d.loaded && d.entries){
@@ -332,7 +408,7 @@ async function postRegStep(cid, o){
         if (due(i)){ await turn(); if (!same()) break; }
         const g = s.rows[i], id = String(g.entry_id || g.fincom_id);
         if (seen.has(id)) continue; seen.add(id);
-        if (g.state === "in_tally") mark(d.entries[id], g, false);
+        if (g.state === "in_tally" && postRegMine(cid, g)) mark(d.entries[id], g, false);
       }
       if (same()) postRegTwins(cid).forEach((g, id) => { if (g.state === "in_tally") mark(d.entries[id], g, true); });
       if (n.bills || n.again > again0) refreshStats(cid);
@@ -341,15 +417,13 @@ async function postRegStep(cid, o){
     // voucher type and amount as a record in Tally whose invoice is no longer here): Already in Tally
     const sl = S.sales && S.sales.cid === cid && !S.sales.loading ? S.sales : null, list = sl ? sl.list : [];
     if (same() && sl && list.length){
-      const co = S.companies[cid], here = new Set(list.map(v => String(v.id))), byNo = new Map();
-      s.rows.forEach(g => { if (g.state !== "in_tally" || !g.vch_no || !g.vch_date || here.has(String(g.entry_id || g.fincom_id))) return; const k = normInvNo(g.vch_no); if (!k) return; const a = byNo.get(k); if (a) a.push(g); else byNo.set(k, [g]); });
-      const lc = t => String(t || "").trim().toLowerCase(), stale = Date.now() - (s.got || 0) > 15000;
+      const co = S.companies[cid], twins = postRegSalesTwins(cid), stale = Date.now() - (s.got || 0) > 15000;
       let wait = 0, sv = 0;
       for (let i = 0; i < list.length; i++){
         if (due(i)){ await turn(); if (!(same() && S.sales === sl && sl.list === list)) break; }
         const v = list[i];
         if (v.status !== "ready" && v.status !== "review") continue;
-        const own = m.get(String(v.id));
+        const own = postRegGet(cid, s, v.id);
         if (own){
           if (own.state !== "in_tally" || v.status !== "ready") continue;
           // sent again on purpose a moment ago (Not in Tally? Post again): only a read of the register made since says so
@@ -359,10 +433,9 @@ async function postRegStep(cid, o){
           if (typeof learnCustomer === "function") learnCustomer(v);
           n.sales++; sv++; continue;
         }
-        if (v.postJob || !v.x || !v.x.number || !v.x.date) continue;
-        const no = normInvNo(v.x.number), not = typeof salesNotOf === "function" ? salesNotOf(v) : [], vt = lc(salesVt(v.x)), fy = fyLabel(v.x.date), tot = Math.abs(num(v.x.total));
-        const g = (byNo.get(no) || []).find(q => fyLabel(String(q.vch_date).slice(0, 10)) === fy && lc(q.vch_type) === vt && Math.abs(Math.abs(num(q.amount)) - tot) <= 1 && !not.includes("reg:" + q.fincom_id));
-        if (!g) continue;
+        // (uploaded again: postRegSalesTwins; one waiting or with the Tally computer is only shown and held, never marked)
+        const g = twins.get(String(v.id));
+        if (!g || g.state !== "in_tally") continue;
         const at = g.sent_at || g.settled_at || g.changed_at || now;
         v.status = "intally"; v.matchedAt = now; v.postError = ""; v.postNote = "Already in Tally (posted by FinCom on " + fmtDate(String(at).slice(0, 10)) + ")";
         v.tallyMatch = {number: String(g.vch_no), date: String(g.vch_date).slice(0, 10), type: String(g.vch_type || ""), amount: Math.abs(num(g.amount)), key: "reg:" + g.fincom_id};
@@ -376,12 +449,13 @@ async function postRegStep(cid, o){
   } finally { P.busy = false; }
   const dt = performance.now() - t0; if (dt > longest) longest = dt;
   P.last = {cid, n, longest: Math.round(longest * 10) / 10, tasks, at: Date.now()};
-  if (n.bank || n.again || n.bills || n.sales){
+  if (n.bank || n.again || n.bills || n.sales || n.back){
     if (!(o && o.quiet)){
       const c = (k, one, many) => k ? k + " " + (k === 1 ? one : many) : "";
       const bits = [c(n.bank, "bank line", "bank lines"), c(n.bills, "bill", "bills"), c(n.sales, "invoice", "invoices")].filter(Boolean).join(", ");
       const alr = c(n.again, "entry", "entries");
-      toast([bits ? bits + " marked as in Tally from FinCom\u2019s posting record" : "", alr ? alr + " uploaded again " + (n.again === 1 ? "is" : "are") + " already in Tally: not sent again" : ""].filter(Boolean).join("; ") +
+      toast([bits ? bits + " marked as in Tally from FinCom\u2019s posting record" : "", alr ? alr + " uploaded again " + (n.again === 1 ? "is" : "are") + " already in Tally: not sent again" : "",
+        n.back ? c(n.back, "bank line is", "bank lines are") + " no longer in Tally by FinCom\u2019s posting record: " + (n.back === 1 ? "it says" : "each says") + " where it stands" : ""].filter(Boolean).join("; ") +
         (cid !== S.coId && S.companies[cid] ? " (" + S.companies[cid].name + ")" : "") + ".");
     }
     // (noDraw: the caller draws the page itself, right after; a marking that took several tasks draws when it ends)
@@ -389,5 +463,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, PostStep});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, PostStep});
 /* @react-lazy: end */

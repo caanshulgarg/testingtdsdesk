@@ -1444,6 +1444,7 @@ function* postBillsRun(opts){
     S.billPost = null;
   }
   // round 17a: a bill a finished posting of FinCom's cloud already put in Tally is marked first, so it is not sent again
+  if (typeof postRegReady === "function") yield postRegReady(co.id);   // (the bills in step with the posting register first: src/js/98)
   if (typeof postReconcile === "function") postReconcile(co.id);
   // (next-fix-basics-2, F5) the ledger list FinCom holds, the one the Post page counted with: nothing read before posting
   autoMapCompanyLedgers(co);

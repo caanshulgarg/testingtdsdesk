@@ -196,8 +196,11 @@ def run(pg, look):
     ok(SV[0]["st"] == "posted" and SV[0]["at"] == "2026-12-05T08:00:00Z", "[%s] (6) the invoice the register has in Tally is Posted, with when it was sent (%s)" % (look, SV[0]))
     ok([v["st"] for v in SV[1:4]] == ["ready"] * 3 and SV[5]["st"] == "ready", "[%s] (6) the others keep their state (%s)" % (look, [v["st"] for v in SV]))
     ok(SV[4]["st"] == "intally" and SV[4]["note"] == "Already in Tally (posted by FinCom on 23-Nov-2026)", "[%s] (6) an invoice uploaded again (same number, year, type, amount as a record in Tally) is Already in Tally (%s)" % (look, SV[4]))
-    cell = lambda i: E("(id) => { const t = document.querySelector('#app [data-sales-st=\"' + id + '\"]'); if (!t) return null; const l = t.parentElement.querySelector('[data-reg=line]'); return {st: t.innerText.trim(), line: l ? l.innerText.trim() : ''}; }", i)
-    c2, c3, c4 = cell("sv2"), cell("sv3"), cell("sv4")
+    # (the review, M4: an invoice in review is listed under To review, one with the Tally computer under Done; Ready lists what Post sends)
+    def cell(i, tab):
+        E("(tab) => { S.sales.filter = tab; render(); }", tab); W(400)
+        return E("(id) => { const t = document.querySelector('#app [data-sales-st=\"' + id + '\"]'); if (!t) return null; const l = t.parentElement.querySelector('[data-reg=line]'); return {st: t.innerText.trim(), line: l ? l.innerText.trim() : ''}; }", i)
+    c2, c3, c4 = cell("sv2", "review"), cell("sv3", "done"), cell("sv4", "ready")
     ok(bool(c2) and c2["st"] == "Needs review" and c2["line"] == "Needs review: Tally's reply: created 1 of 20, exceptions 19 \u00b7 settle it on Post to Tally", "[%s] (6) the invoice in review says Needs review with Tally's words (%s)" % (look, c2))
     ok(bool(c3) and c3["st"] == "Sent to Tally" and c3["line"] == "With the Tally computer now", "[%s] (6) the invoice with the Tally computer says Sent to Tally (%s)" % (look, c3))
     ok(bool(c4) and c4["st"] == "Ready to post" and not c4["line"], "[%s] (6) an invoice the register has never heard of is Ready to post (%s)" % (look, c4))
@@ -225,6 +228,122 @@ def run(pg, look):
     tag2 = E("(() => { const t = document.querySelector('#app [data-reg-state=\"review\"]'); return t ? {w: t.innerText.trim(), title: t.getAttribute('title')} : null; })()")
     ok(bool(tag2) and tag2["w"] == "Needs review" and "created 9 of 10, exceptions 1" in tag2["title"], "[%s] (7) on Purchase the bill in review says Needs review, with Tally's words (%s)" % (look, tag2))
 
+# ---------- the pins of the review of 5835fc445 (08-Dec-2026): H1, H2, M1-M4, L1, E
+def review(pg, look):
+    E = pg.evaluate; W = pg.wait_for_timeout
+    BILL = r"""const mk = (id, n, no, amt) => { const e = newEntry("Manual entry"); e.id = id; Object.assign(e.x, {vendorName: n, vendorGstin: "", invoiceNo: no, invoiceDate: "2026-11-05", taxable: amt, total: amt});
+        e.natureId = "professional"; e.partyLedger = n; e.expenseLedger = "Professional Charges"; S.data[cid].entries[e.id] = e; approve(e); if (e.status !== "approved") Object.assign(e, {status: "approved", approvedAt: new Date(Date.now() - 400 * 3600e3).toISOString()}); return e; };"""
+    # H2: a corrected bill after its first copy was deleted in Tally and in FinCom; and one whose amount differs
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, cid = S.coId; """ + BILL + r"""
+      const old = mk("bOld", "Made Up Vendor Five", "MV-5", 8000);
+      Object.assign(old, {exportedAt: "2026-11-23T06:30:00Z", postByReply: true, tally: {guid: "g-made-up-1", vch: "8105"}, goneFromTally: "2026-11-25T06:30:00Z"});
+      old.status = "deleted"; old.deleted = {at: "2026-11-26T09:30:00Z", by: "a member", reason: "made up", status: "approved"};
+      const nw = mk("bNew", "Made Up Vendor Five", "MV-5", 8000); nw.notDuplicate = true; nw.status = "approved";
+      const old2 = mk("cOld", "Made Up Vendor Six", "MV-6", 8000); old2.status = "deleted"; old2.deleted = {at: "2026-11-26T09:30:00Z", by: "a member", reason: "made up", status: "approved"};
+      const nw2 = mk("cNew", "Made Up Vendor Six", "MV-6", 8800); nw2.notDuplicate = true; nw2.status = "approved";
+      // (two copies uploaded again for one record: neither is taken)
+      const old3 = mk("dOld", "Made Up Vendor Seven", "MV-7", 500); old3.status = "deleted"; old3.deleted = {at: "2026-11-26T09:30:00Z", by: "a member", reason: "made up", status: "approved"};
+      const d1 = mk("dNew1", "Made Up Vendor Seven", "MV-7", 500), d2 = mk("dNew2", "Made Up Vendor Seven", "MV-7", 500); [d1, d2].forEach(e => { e.notDuplicate = true; e.status = "approved"; });
+      const B1 = (id, amt, mid) => R(id, id, "in_tally", {kind: "bill", vch_type: "Purchase", amount: amt, master_id: mid});
+      T.reg = [B1("bOld", 8000, "8105"), B1("cOld", 8000, "8106"), B1("dOld", 500, "8107")];
+      window.__forget(); S.sales = null; S.tab = "invoices"; S.filter = "approved"; render(); await new Promise(r => setTimeout(r, 2500));
+      const pb = postBills(cid).ready.map(x => x.id), D0 = D().entries;
+      return {ready: pb, inT: ["bNew", "cNew", "dNew1", "dNew2"].filter(id => billInTally(D0[id]))}; }""")
+    ok("bNew" in r["ready"] and "bNew" not in r["inT"], "[review H2] a bill uploaded again after its first copy was deleted in Tally (and in FinCom) is offered to Post, not marked (%s)" % r)
+    ok("cNew" in r["ready"] and "cNew" not in r["inT"], "[review H2] a corrected bill (8,800, the deleted copy 8,000) is offered to Post, not marked (%s)" % r)
+    ok("dNew1" in r["ready"] and "dNew2" in r["ready"], "[review H2] two bills fitting one record: neither is taken for it (%s)" % r)
+    E("() => { const d = D().entries; Object.keys(d).forEach(k => delete d[k]); ENTRY_REV++; }")
+    # H1 / M1: sales
+    r = E(r"""async () => { const T = window.__T, R = window.__rec;
+      const inv = (id, no, cust, tot) => ({id, status: "ready", source: "upload", fileName: "made-up.pdf", customerLedger: cust, x: {date: "2026-11-10", number: no, customerName: cust, customerGstin: "", taxable: tot / 1.18, cgst: 0, sgst: 0, igst: 0, total: tot, rate: 18}});
+      const S1 = (id, st, o) => R(id, id, st, Object.assign({kind: "sales", vch_type: "Sales", amount: 1180, vch_date: "2026-11-10"}, o || {}));
+      T.reg = [S1("q1", "queued", {vch_no: "MU-21"}), S1("q2", "sent", {vch_no: "MU-22"}), S1("t3", "in_tally", {vch_no: "MU-23", sent_at: "2026-11-23T06:30:00Z"}), S1("t5", "in_tally", {vch_no: "MU-25", sent_at: "2026-11-23T06:30:00Z"}),
+        S1("r6", "needs_review", {vch_no: "MU-26", tally_words: "made-up words"})];
+      window.__forget();
+      S.sales = {cid: S.coId, list: [inv("n1", "MU-21", "Made Up Buyer", 1180), inv("n2", "MU-22", "Made Up Buyer", 1180), inv("n3", "MU-23", "Another Made Up Party", 1180), inv("n4", "MU-23", "Made Up Buyer", 1180), inv("n5", "MU-25", "Made Up Buyer", 1180), inv("n9", "MU-29", "Made Up Buyer", 1180), inv("r6", "MU-26", "Made Up Buyer", 1180)],
+        cfg: Object.assign({}, typeof SALES_CFG_DEFAULT === "object" ? SALES_CFG_DEFAULT : {voucherType: "Sales"}), hist: {}, sel: new Set(), sticky: new Set(), undo: null, filter: "ready", q: ""};
+      S.tab = "sales"; render(); await new Promise(r => setTimeout(r, 2500));
+      const b = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \(/.test(x.innerText.trim()));
+      S.sales.filter = "done"; render(); await new Promise(r => setTimeout(r, 400));
+      const cell = id => { const t = document.querySelector('#app [data-sales-st="' + id + '"]'); return t ? t.innerText.trim() : null; }, c1 = cell("n1"), c2 = cell("n2");
+      S.sales.filter = "ready"; render(); await new Promise(r => setTimeout(r, 400));
+      const tab = [...document.querySelectorAll('#app [role=tab]')].map(x => x.innerText.trim().replace(/\s+/g, " ")).find(x => /^Ready/.test(x)) || "";
+      return {st: Object.fromEntries(S.sales.list.map(v => [v.id, v.status])), btn: b ? b.innerText.trim() : "", go: S.sales.list.filter(v => v.status === "ready" && !(typeof postRegHeld === "function" && postRegHeld(S.coId, v))).map(v => v.id),
+        n1: c1, n2: c2, counts: salesCounts(), tab, shown: salesVisible().map(v => v.id).sort()}; }""")
+    ok(r["st"]["n3"] == "ready" and r["st"]["n4"] == "ready", "[review H1] two invoices of one number (two customers) and one record in Tally: neither is marked Already in Tally (%s)" % r["st"])
+    ok(r["st"]["n5"] == "intally", "[review H1] one invoice fitting one record is still Already in Tally (%s)" % r["st"]["n5"])
+    ok("n1" not in r["go"] and "n2" not in r["go"] and r["n1"] == "In the queue" and r["n2"] == "Sent to Tally", "[review M1] an invoice uploaded again while its first copy waits or is with the Tally computer is held, and says so (%s, %s; Post takes %s)" % (r["n1"], r["n2"], r["go"]))
+    ok(sorted(r["go"]) == ["n3", "n4", "n9"] and r["btn"] == "Post to Tally (3)" and r["counts"]["ready"] == 3 and r["shown"] == ["n3", "n4", "n9"], "[review M4] Sales: the Ready tab, its list and the Post button agree: 3 (%s, tab '%s', counts %s, listed %s)" % (r["btn"], r["tab"], r["counts"], r["shown"]))
+    E("() => { S.sales = null; }")
+    # L1: a record of another Tally company
+    r = E(r"""async () => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "c5-0", "in_tally", {company: "Made Up Old Company 2025"}), R(fpHash("fp-1"), "c5-1", "in_tally")];
+      window.__forget(); S.bank = window.__bank(window.__mk(3, "c5-"), "s55"); S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1500));
+      return B().rows.map(r => r.state); }""")
+    ok(r == ["ready", "sent", "ready"], "[review L1] a record of another Tally company does not mark this client's line; the client's own does (%s)" % r)
+    # M3: a line FinCom's copy showed deleted in Tally (ready again), its statement deleted, the same file uploaded
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, old = o => ({changed_at: "2026-11-23T06:31:00Z", sent_at: "2026-11-23T06:30:00Z", settled_at: "2026-11-23T06:31:00Z", queued_at: "2026-11-23T06:00:00Z"});
+      T.reg = [R(fpHash("fp-0"), "gone-0", "in_tally", old()), R(fpHash("fp-1"), "gone-1", "in_tally", old()), R(fpHash("fp-2"), "gone-2", "in_tally", old())];
+      window.__forget(); Trash.put = async () => true; if (typeof Cloud === "object") Cloud.delete = () => {};
+      const rows = window.__mk(3, "gone-"); Object.assign(rows[0], {copyGone: true, postError: "Deleted in Tally (FinCom's copy of Tally): ready to post again."}); rows[1].goneFromTally = true; rows[1].state = "intally";
+      const b = window.__bank(rows, "s66"); b.keys = {}; S.bank = b; S.tab = "bank";
+      const done = await deleteStatement("s66", "made up");
+      const nb = window.__bank(window.__mk(3, "re-"), "s67"); nb.hist = b.hist; nb.postedTags = {}; S.bank = nb; window.__toasts = []; const t0 = window.toast; window.toast = m => { window.__toasts.push(String(m)); return t0(m); };
+      PostStep.sig = {}; render(); await new Promise(r => setTimeout(r, 1500)); window.toast = t0;
+      return {done, st: nb.rows.map(r => r.state), toasts: window.__toasts, btn: (() => { const x = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \(/.test(x.innerText.trim())); return x ? x.innerText.trim() : ''; })()}; }""")
+    ok(r["done"] is not False and r["st"] == ["ready", "ready", "intally"] and r["btn"] == "Post to Tally (2)", "[review M3] uploaded again: the lines whose vouchers were deleted in Tally before the statement was deleted are Ready, not 'Already in Tally'; the third is (%s, %s)" % (r["st"], r["btn"]))
+    ok(not any("already in Tally" in x and x.startswith("3") or x.startswith("2 entries") for x in r["toasts"]), "[review M3] and no message calls them already in Tally (%s)" % r["toasts"])
+    # M4: Bank: the Ready tab, its list and the Post button agree
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, tag = i => fpHash("fp-" + i);
+      T.reg = [R(tag(0), "c-0", "queued"), R(tag(1), "c-1", "sent"), R(tag(2), "c-2", "needs_review", {tally_words: "made-up words"})];
+      window.__forget(); const b = window.__bank(window.__mk(6, "c-"), "sc"); b.filter = "ready"; S.bank = b; S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1500));
+      const btn = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \(/.test(x.innerText.trim())), tc = tabCounts(b.rows);
+      return {tc: {review: tc.review, ready: tc.ready, done: tc.done}, btn: btn ? btn.innerText.trim() : "", rows: [...document.querySelectorAll('#app table.bk-table tbody tr')].length, all: tc.review + tc.ready + tc.done}; }""")
+    ok(r["tc"]["ready"] == 3 and r["btn"] == "Post to Tally (3)" and r["rows"] == 3 and r["all"] == 6, "[review M4] Bank: the Ready tab (3), its 3 lines and 'Post to Tally (3)' agree; the 3 held lines are under To review / Done, none lost (%s)" % r)
+    # M2: Post pressed before the register's first read has come (the read takes 800 ms)
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, tag = i => fpHash("fp-" + i);
+      T.reg = [0, 1, 2].map(i => R(tag(i), "old-" + i, "in_tally")); T.sent = []; window.__forget();
+      const ra = TCloud.restAll; TCloud.restAll = async (u) => { if (/^tally_post_register/.test(u)) await new Promise(r => setTimeout(r, 800)); return ra(u); };
+      S.bank = window.__bank(window.__mk(5, "f-"), "sf"); S.tab = "bank"; render();
+      const t0 = performance.now(); await postBankToTally(); const first = Math.round(performance.now() - t0); await new Promise(r => setTimeout(r, 1500)); TCloud.restAll = ra;
+      const sent = [].concat(...T.sent).sort();
+      // the register already read: what the wait adds to a press (nothing to wait for)
+      let add = null; if (typeof postRegReady === "function"){ const a = performance.now(); await postRegReady(S.coId); add = Math.round((performance.now() - a) * 10) / 10; }
+      // the register never answering: the press goes on after about 2 s, as before
+      T.sent = []; window.__forget(); TCloud.restAll = async (u) => { if (/^tally_post_register/.test(u)) await new Promise(r => setTimeout(r, 6000)); return ra(u); };
+      S.bank = window.__bank(window.__mk(2, "g-"), "sg"); render(); const t1 = performance.now(); await postBankToTally(); const slow = Math.round(performance.now() - t1); TCloud.restAll = ra;
+      return {sent, first, add, slow, sentSlow: [].concat(...T.sent).sort()}; }""")
+    ok(r["sent"] == ["f-3", "f-4"], "[review M2] Post pressed before the register's first read: it waits for it (%s ms in all), and the 3 lines in Tally are not sent (%s)" % (r["first"], r["sent"]))
+    ok(r["add"] is not None and r["add"] < 30, "[review M2] with the register already read the wait adds nothing to a press (%s ms)" % r["add"])
+    ok(r["sentSlow"] == ["g-0", "g-1"] and r["slow"] < 4500, "[review M2] a register that does not answer holds the press about 2 s at most, then it posts as before (%s ms, sent %s)" % (r["slow"], r["sentSlow"]))
+    W(4500)
+
+# E: two browsers. A marked a line from the register; B then released it ("Not in Tally? Post again": the register says
+# released, then waiting again). A, on its next read, takes its mark back; and a line carrying B's release is never
+# marked in Tally again from a read made before the release
+def two_browsers(br):
+    mk = lambda: br.new_context(viewport={"width": 1440, "height": 950})
+    A, Bc = mk(), mk(); pa, pb = A.new_page(), Bc.new_page()
+    for pg in (pa, pb):
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500); pg.evaluate(OPEN); pg.wait_for_timeout(300); pg.evaluate(SETUP); pg.wait_for_timeout(300)
+        pg.evaluate("(() => { S.tab = 'bank'; S.bank = window.__bank(window.__mk(1, 'w-')); render(); return 1; })()"); pg.wait_for_timeout(600)
+    REG = r"""(st) => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "e-0", st, st === "in_tally" ? {} : {changed_at: new Date().toISOString(), settled_at: null})]; }"""
+    # A: opens the statement, the register has the line in Tally: marked
+    pa.evaluate(REG, "in_tally"); pa.evaluate("() => { window.__forget(); S.bank = window.__bank(window.__mk(2, 'e-'), 'se'); render(); }"); pa.wait_for_timeout(1200)
+    a1 = pa.evaluate("B().rows[0].state")
+    # B: the same line posted, released there by a person (its release mark, cleared posting), its copy of the register still the old read
+    pb.evaluate(REG, "in_tally"); pb.evaluate("""async () => { window.__forget(); await PostReg.load(S.coId, true); const rows = window.__mk(2, 'e-');
+      Object.assign(rows[0], {postClearedJobs: [], postClearedMark: new Date().toISOString(), postJob: "0a0a0a0a-1111-4222-8333-000000000000", postError: "FinCom's copy of Tally shows it deleted in Tally: sent again. It posts by itself; FinCom marks it when Tally answers."});
+      S.bank = window.__bank(rows, 'se'); if (typeof PostStep === "object") PostStep.sig = {}; render(); }"""); pb.wait_for_timeout(1200)
+    b1 = pb.evaluate("B().rows[0].state")
+    ok(a1 == "sent" and b1 == "ready", "[review E] browser A marks the line from the register; in browser B, where a person released it, a read made before the release does not mark it again (A %s, B %s)" % (a1, b1))
+    # the cloud now says released, then waiting again: A reads the register anew
+    pa.evaluate(REG, "queued"); pa.evaluate("async () => { await PostReg.load(S.coId, true); }"); pa.wait_for_timeout(1200)
+    a2 = pa.evaluate("(() => { const r = B().rows[0]; return {st: r.state, show: typeof postRegShow === 'function' && postRegShow(B().cid, r) ? postRegShow(B().cid, r).line : '', kept: null}; })()")
+    kept = pa.evaluate("(async () => { await new Promise(r => setTimeout(r, 1200)); const rows = await BankDB.get('stmt:' + B().cid + ':se'); return rows ? rows[0].state : null; })()")
+    ok(a2["st"] == "ready" and a2["show"] == "Waiting to be sent to Tally", "[review E] once the register says it was released and waits again, browser A takes its mark back: the line says where it stands, and A never saves it as in Tally over B's release (%s, kept %s)" % (a2, kept))
+    A.close(); Bc.close()
+
 with sync_playwright() as p:
     br = p.chromium.launch()
     for look in ["classic", "new"]:
@@ -234,7 +353,12 @@ with sync_playwright() as p:
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
         try: run(pg, look)
         except Exception as e: ok(False, "[%s] the run ended early: %s" % (look, str(e)[:300]))
+        if look == "classic":
+            try: review(pg, look)
+            except Exception as e: ok(False, "[review] the run ended early: %s" % str(e)[:300])
         ctx.close()
+    try: two_browsers(br)
+    except Exception as e: ok(False, "[review E] the run ended early: %s" % str(e)[:300])
     br.close()
 ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
 print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))

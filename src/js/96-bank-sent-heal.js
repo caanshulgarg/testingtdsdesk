@@ -47,7 +47,8 @@ function* bankSentHealRun(cid, rows, tname, ids){
   const b = B();
   // next-fix-posted-marks: first, the lines FinCom's posting register already has in Tally (its copy as read: nothing
   // is asked of the cloud or of Tally for it, and with no register read nothing is marked): never sent again
-  if (b && b.cid === cid && typeof postRegStep === "function") try { yield postRegStep(cid, {quiet: true, run: true, b}); } catch (e){ console.error(e); }
+  // (review M2: in the first moments after a page is opened, the register's first read is waited for, 2 seconds at most)
+  if (b && b.cid === cid && typeof postRegReady === "function") try { yield postRegReady(cid, b); } catch (e){ console.error(e); }
   if (!b || b.cid !== cid || typeof Bridge !== "object" || !Bridge.on() || !Bridge.up()) return out;
   const todo = [].concat(rows || []).filter(r => r.state === "ready" && (!ids || ids.has(r.id)) && bankJobOf(r));
   if (!todo.length) return out;

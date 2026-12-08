@@ -522,7 +522,7 @@ export function SalesBar() {
     // (the output GST ledgers to choose are offered whatever else is ready: next-fix-igst-pick)
     const why0 = typeof salesWhy === "function" && salesWhy(), why = !tc.ready && why0;
     const held = (v) => { const g = regOf(v); return !!g && g.k !== "refused"; };   // (next-fix-posted-marks: what the press leaves out is not counted)
-    const post = salesPostScope(s.list.filter((v) => v.status === "ready" && !held(v))), fOn = !!post.shown, nPost = fOn ? post.length : Math.max(0, tc.ready - s.list.filter((v) => v.status === "ready" && held(v)).length);
+    const post = salesPostScope(s.list.filter((v) => v.status === "ready" && !held(v))), fOn = !!post.shown, nPost = fOn ? post.length : tc.ready;   // (tc: salesCounts, which leaves out what the register holds)
     right = <>
       {why && <span className="note" data-post-why="">{why.text} <button className="linkbtn" onClick={why.act}>{why.btn}</button></span>}
       {why0 && (why0.choices || []).map((c) => <TaxChoice key={c.ck} a={c} n={c.n} />)}
