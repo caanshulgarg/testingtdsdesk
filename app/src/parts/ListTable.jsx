@@ -47,11 +47,14 @@ export function orderCols(cols) {
 }
 
 const blank = (v) => v === null || v === undefined || v === "" || (typeof v === "number" && isNaN(v));
-// numbers as numbers, words and numbers in words naturally (INV-9 before INV-12), dates as yyyy-mm-dd; blanks last
+// numbers as numbers, words and numbers in words naturally (INV-9 before INV-12), dates as yyyy-mm-dd; blanks last.
+// next-fix-purchase-click (FINCOM-APP-STAGING-K): one collator for every comparison, the order localeCompare gives with
+// these options (it made a collator of its own each time: 16,000 to sort 1,500 bills, 130-165 ms at 4x)
+let words;
 export function cmp(a, b) {
   if (blank(a) || blank(b)) return blank(a) ? (blank(b) ? 0 : 1) : -1;
   if (typeof a === "number" && typeof b === "number") return a - b;
-  return String(a).localeCompare(String(b), "en", { numeric: true, sensitivity: "base" });
+  return (words = words || new Intl.Collator("en", { numeric: true, sensitivity: "base" })).compare(String(a), String(b));
 }
 
 export const sortOf = (name) => (S.listSort && S.listSort[name]) || null;
@@ -323,6 +326,8 @@ export function ListWrap({ children, className }) {
 // as they would be, so the page is as long as before; the foot counts and adds up every row, as before.
 // Printed (the browser's Print, or printTable: src/js/27), every list is drawn whole first, and in parts again after; a
 // list with an id (printTable prints one by its id) is never drawn in parts.
+// step (next-fix-purchase-click): a list of heavy rows draws fewer at a time (the review table of bills: a box to choose the
+// payment type on each row, 1,500 bills to sort took 2.3 s at 4x drawing 300 of them; FINCOM-APP-STAGING-K)
 const GROW = 300;
 let ALL = 0;
 const drawAll = (on) => { if (ALL !== on) { ALL = on; try { window.render(); } catch (e) { /* drawn at the next drawing */ } } };
@@ -333,11 +338,11 @@ function hookPrint() {
   const pt = window.printTable;
   if (typeof pt === "function" && !pt.all) (window.printTable = function () { drawAll(1); try { return pt.apply(this, arguments); } finally { drawAll(0); } }).all = 1;
 }
-function useGrow(len, name) {
-  const [, draw] = useState(0), ref = useRef(null), at = useRef({ n: GROW, len, name }), a = at.current;
+export function useGrow(len, name, step) {
+  const [, draw] = useState(0), ref = useRef(null), at = useRef({ n: step, len, name }), a = at.current;
   // another list, or another search (more than a few rows more or fewer): from the top again; a line posted or ignored
   // far down the list keeps the rows drawn
-  if (a.name !== name || Math.abs(a.len - len) > Math.max(5, a.len / 50)) at.current = { n: GROW, len, name }; else a.len = len;
+  if (a.name !== name || Math.abs(a.len - len) > Math.max(5, a.len / 50)) at.current = { n: step, len, name }; else a.len = len;
   // next-fix-freezes-7 (FINCOM-APP-STAGING-K): measured once the browser has laid the rows out and painted them itself
   // (afterPaint); a drawing done at once (flushSync: render()) runs this effect in its own task, where the first offsetTop
   // laid out the whole list just drawn there and then
@@ -349,7 +354,7 @@ function useGrow(len, name) {
       const f = el.parentElement.firstElementChild, n = +el.dataset.ltN;
       el.firstChild.style.height = Math.round((el.offsetTop - f.offsetTop) / n * el.dataset.ltGrow) + "px";
       let root = el.parentElement; while (root && !(root.scrollHeight > root.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(root).overflowY))) root = root.parentElement;
-      io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { at.current.n += GROW; draw((x) => x + 1); } }, { root: root && root !== document.scrollingElement && root !== document.body ? root : null, rootMargin: "1500px 0px" });
+      io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { at.current.n += step; draw((x) => x + 1); } }, { root: root && root !== document.scrollingElement && root !== document.body ? root : null, rootMargin: "1500px 0px" });
       io.observe(el);
     });
     return () => { stop(); if (io) io.disconnect(); };
@@ -358,12 +363,12 @@ function useGrow(len, name) {
 }
 
 export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, unit = ["entry", "entries"], of, empty, loading, limit, more,
-  className = "bk-table", wrap, style, foot = true, id, after, before, tail, sortVia, footNote, footEnd, counted, keepHead, resize, freeze, filters = true, selected, fit }) {
+  className = "bk-table", wrap, style, foot = true, id, after, before, tail, sortVia, footNote, footEnd, counted, keepHead, resize, freeze, filters = true, selected, fit, step = GROW }) {
   // sortVia: {state: {k, dir}, by(k)}: a list whose order is kept elsewhere (the rows come in sorted); the headers and
   // arrows are the same
   const cs = orderCols(cols), s = sortOf(name);
   const Wrap = wrap || ListWrap;
-  const tref = useFreeze(freeze), [grown, gref] = useGrow(rows.length, name);
+  const tref = useFreeze(freeze), [grown, gref] = useGrow(rows.length, name, step);
   // fit: the box's width, measured after each drawing and when it changes (a drawing again only when it changed)
   const [boxW, setBoxW] = useState(0), [hidden, setHidden] = useState(""), ro = useRef(null);
   useLayoutEffect(() => {
@@ -419,7 +424,7 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
     <tbody><tr className="lt-none"><td colSpan={cs.length}><EmptyNote className="bk-none lt-empty" data-list-empty="" what={empty || "Nothing here yet."} />{keepHead !== true ? keepHead : null}</td></tr></tbody></table></Wrap>;
   if (!rows.length) return empty === null ? null : <EmptyNote className="bk-none lt-empty" data-list-empty="" what={empty || "Nothing here yet."} />;
   const sorted = sortVia ? sortVia.state : s;
-  const all = sortVia ? rows : sortRows(name, cs, rows), grow = !limit && !id && !ALL && all.length > GROW + 200 && typeof IntersectionObserver === "function",
+  const all = sortVia ? rows : sortRows(name, cs, rows), grow = !limit && !id && !ALL && all.length > step + 200 && typeof IntersectionObserver === "function",
     shown = limit ? all.slice(0, limit) : grow ? all.slice(0, grown) : all;
   if (grow) hookPrint();
   return <>

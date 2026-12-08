@@ -7,6 +7,7 @@ import BillDetail from "./Bill.jsx";
 import { EmptyNext } from "../parts/StateBar.jsx";
 import QueueDone from "../parts/QueueDone.jsx";
 import { AutoChip, AutoWhy, AutoFilter, apRows, apView } from "../parts/AutoPost.jsx";
+import { useGrow } from "../parts/ListTable.jsx";
 
 function Tag({ e }) {
   if (S.reading[e.id]) return <span className="tag no">Reading…</span>;
@@ -34,6 +35,11 @@ export default function Invoices() {
   // the first bill in the list is chosen when none is (as before)
   if (!S.selected || !d.entries[S.selected]) S.selected = shown[0] ? shown[0].id : null;
   const cnt = (st) => all.filter((e) => e.status === st && !billOld(e)).length, drafts = cnt("draft");
+  // next-fix-purchase-click (FINCOM-APP-STAGING-K): a list of more than 500 bills draws 300, and 300 more as the row under
+  // them comes near (as the long tables do, parts/ListTable.jsx): each click on a bill drew every bill of the list again,
+  // each with its TDS worked out (Tag: compute), 0.5-0.6 s at 4x with 1,500 bills to review
+  const [grown, gref] = useGrow(shown.length, "bills:" + S.filter + ":" + apView("bills"), 300);
+  const many = shown.length > 500 && typeof IntersectionObserver === "function", drawn = many ? shown.slice(0, grown) : shown;
   const pick = (id) => {
     S.selected = id; render();
     if (window.innerWidth < 860) { const el = document.querySelector(".detail"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
@@ -52,7 +58,7 @@ export default function Invoices() {
         {/* which bills: the one row of tabs at the top (To review · Post to Tally · In Tally · Duplicates · Deleted) */}
         {shown.length ? (
           <ul className="queue">
-            {shown.map((e) => (
+            {drawn.map((e) => (
               <li key={e.id}>
                 <button aria-current={S.selected === e.id} onClick={() => pick(e.id)}>
                   <span className="v">{e.x.vendorName || e.fileName}</span>
@@ -63,6 +69,7 @@ export default function Invoices() {
                 </button>
               </li>
             ))}
+            {many && drawn.length < shown.length && <li ref={gref} data-lt-grow={shown.length - drawn.length} data-lt-n={drawn.length} aria-hidden="true" style={{ padding: 0, border: 0 }}><div /></li>}
           </ul>
         ) : S.filter === "draft" && !all.length ? (
           <DropZone mode="company" className="drop-empty" label={"Upload invoices for " + co.name}>

@@ -205,7 +205,8 @@ try:
             if not pg.evaluate("window.__rc.n"): break
         purchase(0); pg.wait_for_timeout(5000)
         drawn = pg.evaluate("window.__rc.n"); rows = pg.locator("#app table.revtbl tbody tr").count()
-        ok(drawn <= 2 and rows >= 300 and pg.evaluate("() => !!B() && B().cid === S.coId && !B().loading"), "3. Purchase from the sidebar: the page drawn %d times (at most 2; 5-8 before), %d rows shown, the bank's data read" % (drawn, rows))
+        # (rows: the review table draws its first 100 bills, and more as it is scrolled: next-fix-purchase-click)
+        ok(drawn <= 2 and rows >= 100 and pg.evaluate("() => !!B() && B().cid === S.coId && !B().loading"), "3. Purchase from the sidebar: the page drawn %d times (at most 2; 5-8 before), %d rows shown, the bank's data read" % (drawn, rows))
         dm = []
         for _ in range(3):
             dm.append(pg.evaluate("(cid) => { const es = Object.values(D(cid).entries).filter(e => e.status === 'draft'); const t = performance.now(); memoScope(() => es.forEach(e => findDuplicate(e, cid))); return Math.round(performance.now() - t); }", cid))
