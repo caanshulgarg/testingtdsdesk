@@ -35,8 +35,10 @@ Checks, each traced with Chrome's timeline:
      click's Long Animation Frame, median of TIMES (5) at CPU SLOW, within BUDGET (50 ms: none reported) and BUDGET_BIG
      (120 ms) [a99a9a671: 82 and 380 ms; now none over 50 ms]; fewer than 80 lines drawn while all are announced
      (aria-setsize, aria-posinset); every client reached: the list scrolled to its end shows the last, the mouse wheel,
-     End, Home, PageDown/PageUp, ArrowDown/ArrowUp (the line chosen in view), "Client 1999" typed finds it, Enter opens it;
-     Esc, letters typed at once and F3 as before.
+     Ctrl+End, Ctrl+Home, PageDown/PageUp, ArrowDown/ArrowUp (the line chosen in view), Home and End alone still move the
+     cursor in the box, "Client 1999" typed finds it, Enter opens it; Esc, letters typed at once and F3 as before; and
+     (review of 93d2f1358, M1) the window made larger while the switcher is open (910x360 to 1600x2400): the rows fill
+     the list wherever it is scrolled, PageDown moves a page of the larger list.
 The long frames (Long Animation Frames, as the reporter reads them) are printed for each step, with CPU slowed SLOW
 times (default 4).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_hang_layout_open.py"""
@@ -145,6 +147,11 @@ SWL = """() => { const ul = document.querySelector('#modal .sw .swlist'), li = [
     last: li.length ? nm(li[li.length - 1]) : '', active: a ? nm(a) : '', activePos: a ? +a.getAttribute('aria-posinset') : 0,
     inView: !!(r && ar && ar.top >= r.top - 1 && ar.bottom <= r.bottom + 1), listFirst: L.length ? L[0].name : '', listLast: L.length ? L[L.length - 1].name : '',
     scroll: ul ? [Math.round(ul.scrollTop), ul.scrollHeight, ul.clientHeight] : null, focus: document.activeElement === document.querySelector('#modal .sw input')}; }"""
+# the switcher's list as seen: px of its height covered by drawn lines, its height, the lines drawn, the lines in view
+COVER = """() => { const u = document.querySelector('#modal .sw .swlist'), r = u.getBoundingClientRect(), top = r.top + u.clientTop, bot = top + u.clientHeight;
+  let cov = 0, h = 0; const li = [...u.querySelectorAll('li[role=option]')];
+  li.forEach((x) => { const q = x.getBoundingClientRect(); h = q.height; cov += Math.max(0, Math.min(bot, q.bottom) - Math.max(top, q.top)); });
+  return [Math.round(cov), u.clientHeight, li.length, h ? Math.floor(u.clientHeight / h) : 0]; }"""
 SW_READY = "() => !!S.switcher && !!document.querySelector('#modal:not(.hidden) .sw') && document.activeElement === document.querySelector('#modal .sw input')"
 
 def switcher_case(ctx, pg, n, frames):
@@ -173,11 +180,20 @@ def switcher_case(ctx, pg, n, frames):
     pg.mouse.wheel(0, -1500); pg.wait_for_timeout(600)
     s2 = pg.evaluate(SWL)
     ok(s2["scroll"][0] < s["scroll"][0] and s2["lastPos"] < n and s2["drawn"] < 80, "%d clients: the mouse wheel scrolls back up, the rows there drawn (%s .. %s)" % (n, s2["first"], s2["last"]))
-    # the keys: End to the last, Home to the first, PageDown, ArrowDown, ArrowUp
-    pg.keyboard.press("End"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
-    ok(s["idx"] == n - 1 and s["active"] == s["listLast"] and s["activePos"] == n and s["inView"], "%d clients: End goes to the last client, in view (%s)" % (n, s["active"]))
-    pg.keyboard.press("Home"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
-    ok(s["idx"] == 0 and s["active"] == s["listFirst"] and s["inView"], "%d clients: Home back to the first (%s)" % (n, s["active"]))
+    # the keys: Ctrl+End to the last, Ctrl+Home to the first, PageDown, ArrowDown, ArrowUp
+    pg.keyboard.press("Control+End"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
+    ok(s["idx"] == n - 1 and s["active"] == s["listLast"] and s["activePos"] == n and s["inView"], "%d clients: Ctrl+End goes to the last client, in view (%s)" % (n, s["active"]))
+    pg.keyboard.press("Control+Home"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
+    ok(s["idx"] == 0 and s["active"] == s["listFirst"] and s["inView"], "%d clients: Ctrl+Home back to the first (%s)" % (n, s["active"]))
+    # Home and End alone move the cursor in the box, as before (the choice stays)
+    pg.keyboard.type("Made"); pg.wait_for_timeout(300); pg.keyboard.press("ArrowDown"); pg.wait_for_timeout(200)
+    pg.keyboard.press("Home"); pg.wait_for_timeout(200)
+    c1 = pg.evaluate("() => { const i = document.querySelector('#modal .sw input'); return [i.selectionStart, i.selectionEnd, S.switcher.idx]; }")
+    pg.keyboard.press("End"); pg.wait_for_timeout(200)
+    c2 = pg.evaluate("() => { const i = document.querySelector('#modal .sw input'); return [i.selectionStart, i.selectionEnd, S.switcher.idx]; }")
+    ok(c1 == [0, 0, 1] and c2 == [4, 4, 1], "%d clients: Home and End move the cursor in the box, the choice stays (Home %s, End %s)" % (n, c1, c2))
+    for _ in range(4): pg.keyboard.press("Backspace")
+    pg.wait_for_timeout(400)
     pg.keyboard.press("PageDown"); pg.wait_for_timeout(300); pg.keyboard.press("PageDown"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
     ok(s["idx"] > 4 and s["inView"] and s["activePos"] == s["idx"] + 1, "%d clients: PageDown twice moves down a page each (now %d, in view)" % (n, s["idx"]))
     k = s["idx"]; pg.keyboard.press("PageUp"); pg.wait_for_timeout(300); pg.keyboard.press("ArrowDown"); pg.wait_for_timeout(300); pg.keyboard.press("ArrowUp"); pg.wait_for_timeout(400); s = pg.evaluate(SWL)
@@ -200,6 +216,23 @@ def switcher_case(ctx, pg, n, frames):
     pg.keyboard.press("F3"); pg.wait_for_timeout(800)
     ok(pg.evaluate("() => !!S.switcher && document.activeElement === document.querySelector('#modal .sw input')"), "%d clients: F3 opens it with the focus in its box" % n)
     pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
+    if n >= 1000: grown(pg, n)
+
+def grown(pg, n):
+    """the window made larger while the switcher is open (910x360, then 1600x2400): the rows fill the list wherever it is
+    scrolled, and PageDown moves a page of the larger list"""
+    pg.set_viewport_size({"width": 910, "height": 360}); pg.wait_for_timeout(600)
+    pg.keyboard.press("F3"); pg.wait_for_function(SW_READY, timeout=30000); pg.wait_for_timeout(500)
+    pg.set_viewport_size({"width": 1600, "height": 2400}); pg.wait_for_timeout(700)
+    for f in (0.0, 0.3, 0.6, 0.999):
+        pg.evaluate("(f) => { const u = document.querySelector('#modal .sw .swlist'); u.scrollTop = f * (u.scrollHeight - u.clientHeight); }", f); pg.wait_for_timeout(400)
+        c = pg.evaluate(COVER)
+        ok(c[0] >= c[1] - 2 and c[2] < 140, "%d clients, the window made larger while open, scrolled to %g: the rows fill the list (%d of %d px, %d drawn)" % (n, f, c[0], c[1], c[2]))
+    pg.keyboard.press("Control+Home"); pg.wait_for_timeout(300); pg.keyboard.press("PageDown"); pg.wait_for_timeout(400)
+    s = pg.evaluate(SWL); c = pg.evaluate(COVER)
+    ok(s["idx"] >= c[3] - 2 and s["inView"], "%d clients, the larger window: PageDown moves a page (now %d; %d lines in view)" % (n, s["idx"], c[3]))
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
+    pg.set_viewport_size({"width": 1366, "height": 768}); pg.wait_for_timeout(600)
 
 def report(name, forced, pg):
     worst = forced[0] if forced else (0, 0, "")

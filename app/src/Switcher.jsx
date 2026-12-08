@@ -34,14 +34,21 @@ export default function Switcher() {
   // the focus in the box once the browser has laid out and painted the switcher itself (afterPaint, nav.js). In the click's
   // own task (FINCOM-APP-STAGING-K, staging 08-Dec-2026: 2,043 ms, 2,037 of it layout forced by React's click handler, the
   // sidebar's client card in a client) the focus laid the whole page out there and then, with every client listed
-  // The lines' height measured there too (the browser has laid them out: nothing forced)
-  useEffect(() => { if (!open) return undefined; return afterPaint(() => {
-    if (S.switcher && input.current && document.activeElement !== input.current) input.current.focus();
-    const u = ul.current, v = view.current, li = u ? u.querySelectorAll("li[role=option]:not([data-sw-ask])") : [];
-    if (!u) return;
-    const h = li.length > 1 ? (li[li.length - 1].getBoundingClientRect().bottom - li[0].getBoundingClientRect().top) / li.length : v.h, vh = u.clientHeight;
-    if ((h > 0 && Math.abs(h - v.h) > 0.5) || vh !== v.vh) { v.h = h > 0 ? h : v.h; v.vh = vh; redraw(); }
-  }); }, [open]);
+  useEffect(() => { if (!open) return undefined; return afterPaint(() => { if (S.switcher && input.current && document.activeElement !== input.current) input.current.focus(); }); }, [open]);
+  // The list's height and a line's measured by a ResizeObserver (its call comes once the browser has laid the list out:
+  // nothing forced), at the first frame and again whenever the list's height changes (the window made larger or smaller
+  // while the switcher is open: more or fewer lines in view, a page for PageDown as tall as the list)
+  useEffect(() => {
+    const u = ul.current;
+    if (!open || !u || typeof ResizeObserver !== "function") return undefined;
+    const ro = new ResizeObserver(() => {
+      const v = view.current, li = u.querySelectorAll("li[role=option]:not([data-sw-ask])");
+      const h = li.length > 1 ? (li[li.length - 1].getBoundingClientRect().bottom - li[0].getBoundingClientRect().top) / li.length : v.h, vh = u.clientHeight;
+      if ((h > 0 && Math.abs(h - v.h) > 0.5) || vh !== v.vh) { v.h = h > 0 ? h : v.h; v.vh = vh; redraw(); }
+    });
+    ro.observe(u);
+    return () => ro.disconnect();
+  }, [open]);
   // a click on the dark area around the box closes it
   useEffect(() => {
     const out = (e) => { if (e.target === modal) closeSwitcher(); };
@@ -64,8 +71,8 @@ export default function Switcher() {
       if (k === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeSwitcher(); }   // Esc closes the switcher only, not the client too
       else if (k === "ArrowDown") { ev.preventDefault(); S.switcher.idx = Math.min(list.length - (askOn() ? 0 : 1), S.switcher.idx + 1); renderSwitcher(); }
       else if (k === "ArrowUp") { ev.preventDefault(); S.switcher.idx = Math.max(0, S.switcher.idx - 1); renderSwitcher(); }
-      // a page of lines down or up, or the first or last client (Shift+Home/End still select in the box)
-      else if (k === "PageDown" || k === "PageUp" || ((k === "Home" || k === "End") && !ev.shiftKey)) {
+      // a page of lines down or up, or (Ctrl+Home, Ctrl+End) the first or last client; Home and End alone move in the box
+      else if (k === "PageDown" || k === "PageUp" || ((k === "Home" || k === "End") && (ev.ctrlKey || ev.metaKey) && !ev.shiftKey)) {
         ev.preventDefault();
         const v = view.current, page = Math.max(1, Math.floor((v.vh || VH) / (v.h || H)) - 1), last = list.length - (askOn() ? 0 : 1);
         S.switcher.idx = k === "Home" ? 0 : k === "End" ? last : Math.max(0, Math.min(last, S.switcher.idx + (k === "PageDown" ? page : -page)));
@@ -90,7 +97,7 @@ export default function Switcher() {
   v.a = a; v.b = b;
   // scrolled: drawn again (at once, before this frame is painted) once the lines in view come near either end of those drawn
   const onScroll = (e) => {
-    const u = e.currentTarget; v.top = u.scrollTop; if (!v.vh) v.vh = u.clientHeight;
+    const u = e.currentTarget; v.top = u.scrollTop; v.vh = u.clientHeight;
     const f = Math.floor(v.top / (v.h || H)), s = Math.ceil((v.vh || VH) / (v.h || H));
     if ((v.a > 0 && f - OVER / 2 < v.a) || (v.b < n && f + s + OVER / 2 > v.b)) flushSync(redraw);
   };
