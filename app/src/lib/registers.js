@@ -6,6 +6,7 @@
 // (VR.refs, the document numbers in a narration: the vendor reconciliation, loaded with it)
 import "../../../src/js/99-screen-parts.js";
 import "./vendorRecon.js";
+import { paintTurn } from "./upProgress.js";
 // the one-time AI column reading of a bank statement sheet and a 24Q salary sheet, on SheetAI below (aiColumns.js)
 import { forPage as aiColsFor } from "./aiColumns.js";
 /* ================================================================== */
@@ -1232,9 +1233,14 @@ const SheetImport = {
     const f = [].concat(files)[0];
     if (!f) return;
     const rest = [].concat(files).slice(1);
-    const st = S.sheetImp = {side, name: f.name, step: "read", busy: "Reading " + f.name + "…", err: "", rest, asTable: !!(opts && opts.asTable), cid: S.coId, file: f};
+    // (the one progress panel, UpProgress in SheetPanel: st.busy its words, st.pct its bar, st.t0 its clock; each step
+    // drawn before the work that follows, so the panel never stands still with old words: the owner, 08-Dec-2026)
+    const st = S.sheetImp = {side, name: f.name, step: "read", busy: "Opening the file…", pct: 3, t0: Date.now(), upStep: "open", err: "", rest, asTable: !!(opts && opts.asTable), cid: S.coId, file: f};
+    const say = async (w, pct, step) => { if (S.sheetImp !== st) return; st.busy = w; st.pct = pct; st.upStep = step; render(); await paintTurn(); };
     if (typeof openDetail === "function") openDetail("sheet", fpHash(f.name + Date.now())); else render();
     try {
+      await paintTurn();
+      st.busy = "Reading the file…"; st.pct = null; st.upStep = "read"; render();
       st.read = await SheetFmt.read(f);
       if (st.read.kind !== "grid" && this.recon(side)) throw new Error("A statement of account is a sheet, a CSV or a PDF table.");
       if (st.read.kind === "gstr2b"){
@@ -1251,6 +1257,7 @@ const SheetImport = {
       const g = st.read.grid || [];
       st.hi = SheetFmt.head(g); st.head = (g[st.hi] || []).map(h => String(h == null ? "" : h));
       if (st.head.filter(Boolean).length < 2) throw new Error("No header row was found in " + f.name + ".");
+      { const n = g.slice(st.hi + 1).filter(r => r && r.some(c => String(c == null ? "" : c).trim())).length; st.upLines = n; await say("Read " + n + " line" + (n === 1 ? "" : "s"), 40, "lines"); }
       const found = SheetFmt.find(st.head, st.read.sheet, S.coId, side);
       if (found){
         st.how = found.how; st.fmt = found.fmt; st.fmtName = found.fmt.name;
@@ -1275,10 +1282,13 @@ const SheetImport = {
           fmt = Object.assign({}, found.fmt, {map: gr.map});
           st.grown = {added: Object.entries(gr.added).map(([field, n]) => ({field, col: label(n), label: (FL.find(x => x[0] === field) || [field, field])[1]})), other: gr.other.map(label)};
         }
+        await say("Making the " + (side === "sales" ? "invoices" : "bills") + "…", 55, "make");
         st.docs = SheetFmt.apply(fmt, g, st.hi, CO(), side);
         // GSTR-2B's other sheet (B2B-CDNR), by its own built-in format
         (st.read.more || []).forEach(x => { const h2 = SheetFmt.head(x.grid), b2 = SheetFmt.builtin((x.grid[h2] || []).map(c => String(c == null ? "" : c)), side);
           if (b2){ const more = SheetFmt.apply(b2, x.grid, h2, CO(), side); st.docs = st.docs.concat(more); } });
+        await say("Checking against Tally…", 80, "match");
+        if (S.sheetImp !== st) return;
         return this.check();
       }
       // a format FinCom has not seen: the AI proposes a mapping, once; the person confirms or changes it

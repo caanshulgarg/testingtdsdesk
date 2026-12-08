@@ -26,8 +26,13 @@
 .up-group { margin: 0; padding: 6px 12px; border-radius: 8px; background: var(--sheet); border: 1px solid var(--rule); font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
 .up-link { font-size: 13px; }
 .up-acts .bk-colschoose { flex-basis: 100%; }
-.up-spin { flex: none; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--rule); border-top-color: var(--brand); animation: up-spin .8s linear infinite; }
+.up-spin { flex: none; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--rule); border-top-color: var(--brand); animation: up-spin 1.6s ease-in-out infinite; }
 @keyframes up-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .up-spin { animation: none; border-top-color: var(--brand); } }
+@media (prefers-reduced-motion: reduce) { .up-spin { animation: up-pulse 2s ease-in-out infinite; } }
+@keyframes up-pulse { 50% { opacity: .45; } }
 /* the account question (askConfirm, src/js/96-bank-upload-say.js) */
 #confirmBox .up-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* an answer that is the reading's own card (UpProgress, the owner's look B): plain, no colour of its own */
+.up-card.up-steps { display: block; padding: 0; border: 0; background: transparent; }
+.up-card.up-steps .upp { padding-right: 44px; animation-duration: 180ms; }
+.up-card.up-steps .up-d { margin: 0; color: var(--ink); }

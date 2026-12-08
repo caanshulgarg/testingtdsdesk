@@ -19,6 +19,7 @@ import LedgerBox from "../parts/LedgerBox.jsx";
 import LedgerSelect from "../parts/LedgerSelect.jsx";
 import Confirm, { KeptLine } from "../parts/Confirm.jsx";
 import { BusyCard } from "../parts/Reading.jsx";
+import UpProgress from "../parts/UpProgress.jsx";
 import { pressPost, PostAsk } from "../parts/postPress.jsx";
 import { ChipBar, NoMatch } from "../parts/ChipBar.jsx";
 import NoticeLine from "../parts/NoticeLine.jsx";
@@ -422,6 +423,18 @@ function SalesRefused({ s }) {
   </div>;
 }
 
+// invoices being read (uploadSales, src/js/26: "Reading <file> (invoice 2 of 5)…", "<file>: <the reader's words>…"): the one
+// progress panel of an upload (UpProgress), as on Bank; posting and the rest keep their own line
+const UP_WORDS = /^Reading |^[^:]+\.(pdf|jpe?g|png|webp|heic)\b/i;
+function SalesReading({ s }) {
+  if (!s.upT0) s.upT0 = Date.now();
+  const w = String(s.busy).replace(/[….\s]+$/, ""), m = w.match(/\(invoice (\d+) of (\d+)\)/), f = (w.match(/^(?:Reading )?(.+?\.\w{3,4})\b/i) || [])[1];
+  const words = w.replace(/^Reading /, "").replace(f || "\u0000", "").replace(/^[\s:(]+|invoice \d+ of \d+\)?:?\s*/gi, "").trim().replace(/^./, (x) => x.toLowerCase());
+  // (the owner's look B: the file opened, then the invoices read, with the count and the reader's own words)
+  const count = [m ? "invoice " + m[1] + " of " + m[2] : "", words].filter(Boolean).join(" · ");
+  return <UpProgress p={{ file: f || "The invoices", t0: s.upT0,
+    steps: [{ label: "File opened", state: "done" }, { label: "Reading invoices", state: "now", count }] }} />;
+}
 export default function Sales() {
   const co = CO(), s = SL();
   if (!s || s.cid !== co.id) { loadSales(co.id); return <Loading what="sales invoices" page="table" />; }
@@ -432,8 +445,9 @@ export default function Sales() {
   const all = s.list.filter((v) => v.status !== "ignored"), dates = all.map((v) => v.x.date).filter(Boolean).sort();
   const sum = (k) => r2(all.reduce((a, v) => a + num(v.x[k]), 0));
   // upload-pages (14-Oct-2026): the states are the page's one row of states (parts/StateBar.jsx), as on Purchase and Bank
+  if (!s.busy) s.upT0 = 0;
   const head = <>
-    {s.busy && <BusyCard title="Working on sales…" detail={s.busy} />}
+    {s.busy && (UP_WORDS.test(s.busy) ? <SalesReading s={s} /> : <BusyCard title="Working on sales…" detail={s.busy} />)}
     {/* next-fix-sales-upload (item 4): invoices Tally refused in a batch with no reason given, and each one's own answer
         once posted one by one (src/js/26 salesPostOneByOne) */}
     <SalesVt s={s} />

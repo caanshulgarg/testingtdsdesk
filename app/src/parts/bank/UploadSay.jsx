@@ -10,6 +10,9 @@
 // follow offers the columns of a sheet (ColsChoose) or the best reader, and the details for support behind a small link.
 import { ColsChoose } from "./ColsRead.jsx";
 import "./uploadSay.css";
+import { useSyncExternalStore } from "react";
+import UpProgress from "../UpProgress.jsx";
+import { UpProg, bankSteps } from "../../lib/upProgress.js";
 
 const ICON = { ok: "✓", warn: "!", bad: "✕", info: "i" };
 
@@ -23,9 +26,28 @@ function focusAfter(id) {
   }, 0);
 }
 
+// the reading's steps as they ended, for the answer of a file read in this upload: all ticked (added), or stopped at the
+// step it reached with the reason under it (not added); none for a file only found already here or filed elsewhere
+function endSteps(b, c) {
+  const r = UpProg.ended[c.file];
+  if (!r || c.batch !== b.upBatch || c.old || r.cid !== b.cid || /^(held|moved)$/.test(c.kind)) return null;
+  return c.kind === "ok" ? bankSteps(r, { ok: true }) : bankSteps(r, { why: c.title.replace(c.file + " ", "").replace(/^./, (x) => x.toUpperCase()) });
+}
 function Card({ b, c, next }) {
   const act = (i, arg) => () => bankSayAct(b, c.id, i, arg);
   const shut = <button type="button" className="up-x" data-upsay-x="" aria-label={"Dismiss the message about " + c.file} title="Dismiss" onClick={() => { bankSayDismiss(b, c.id); focusAfter(next); }}>×</button>;
+  const acts = c.acts && c.acts.length > 0 && <div className="up-acts">{c.acts.map((a, i) => a.cols && c.head
+    ? <ColsChoose key={i} f={{ head: c.head }} read={act(i)} />
+    : <button key={i} type="button" data-upsay-act={i} disabled={!!c.busy}
+      className={a.link ? "linkbtn up-link" : "btn small" + (a.primary ? " primary" : "")} onClick={act(i)}>{c.busy === i + 1 ? "Working…" : a.label}</button>)}</div>;
+  // (the owner's look B: the same card as while it was read, its steps ticked or stopped, then the result and the next step)
+  const steps = endSteps(b, c);
+  if (steps) return <div className="up-card up-steps" data-upsay-card={c.kind} data-upsay-file={c.file} data-upsay-id={c.id}>
+    <UpProgress p={{ file: c.file, steps, result: c.kind === "ok" ? c.title.replace(c.file, "").replace(/^[\s:·.-]+/, "") : "" }}>
+      {c.text && <p className="up-d">{c.text}</p>}{acts}
+    </UpProgress>
+    {shut}
+  </div>;
   return <div className={"up-card up-" + c.tone} data-upsay-card={c.kind} data-upsay-file={c.file} data-upsay-id={c.id} role={c.tone === "ok" ? undefined : "alert"}>
     <span className="up-ic" aria-hidden="true">{ICON[c.tone] || "i"}</span>
     <div className="up-body">
@@ -41,9 +63,23 @@ function Card({ b, c, next }) {
   </div>;
 }
 
+// the reading going on, in the one progress panel (UpProgress; lib/upProgress.js): from the moment the file is chosen
+// (before the answers' part is loaded) to its answer, which takes its place; never beside the answer of the same file
+function Reading({ b, run, p }) {
+  const n = run ? run.n : 0, i = run ? run.i : 0;
+  const steps = run ? bankSteps(run) : bankSteps({ step: "say", words: (p && p.detail) || "" });
+  return <UpProgress p={{ file: (run && run.file) || (b.upNow && b.upNow.file) || "The statement", steps,
+    of: n > 1 ? "File " + i + " of " + n : p && p.of, t0: (run && run.t0) || (b.upNow && b.upNow.at) }} />;
+}
 export default function UploadSay({ b }) {
-  if (!b || typeof bankSayProgress !== "function") return null;
-  const p = bankSayProgress(b), all = bankSayCards(b), sum = bankSaySummary(b);
+  const run0 = useSyncExternalStore(UpProg.sub, UpProg.get);
+  if (!b) return null;
+  const run = run0 && run0.cid === b.cid ? run0 : null;
+  if (typeof bankSayProgress !== "function") return run ? <section className="up-say" data-upsay="" aria-label="Upload statement"><Reading b={b} run={run} /></section> : null;
+  const p0 = bankSayProgress(b), all = bankSayCards(b), sum = bankSaySummary(b);
+  // (the file's answer is up: the panel gives way to it at once, in the same place)
+  const answered = run && all.some((c) => c.batch === b.upBatch && c.file === run.file && !c.old);
+  const p = (run || p0) && !answered ? (p0 || {}) : null;
   const old = all.filter((c) => c.old), open = b.sayOld ? all : all.filter((c) => !c.old);
   if (!p && !all.length) return null;
   const more = () => { b.sayOld = true; render(); };
@@ -58,10 +94,7 @@ export default function UploadSay({ b }) {
   const cards = sorted.filter((c) => !shut(kindOf(c))), groups = Object.keys(count).filter(shut);
   const show = (k) => () => { b.sayGroup = Object.assign({}, b.sayGroup, { [k]: true }); render(); };
   return <section className="up-say" data-upsay="" aria-label="Upload statement" aria-live="polite">
-    {p && <div className="up-card up-prog" data-upsay-prog="" role="status">
-      <span className="up-spin" aria-hidden="true" />
-      <div className="up-body"><p className="up-t">{p.title}{p.of && <span className="up-of"> · {p.of}</span>}</p>{p.detail && <p className="up-d" data-upsay-step="">{p.detail}</p>}</div>
-    </div>}
+    {p && <div data-upsay-prog=""><Reading b={b} run={run} p={p0} /></div>}
     {(sum || (all.length > 1 && !p)) && <div className="up-top">
       {sum && <p className="up-sum" data-upsay-sum="">{sum}.</p>}
       {all.length > 1 && !p && <button type="button" className="linkbtn up-all" data-upsay-all="" onClick={() => bankSayDismiss(b, "")}>Dismiss all</button>}

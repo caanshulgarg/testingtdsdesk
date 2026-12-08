@@ -548,7 +548,8 @@ export function BankPage() {
     {/* what FinCom is doing floats in view wherever you are on the page */}
     {/* Upload statement's progress and its answers, one per file, kept until dismissed (parts/bank/UploadSay.jsx) */}
     <UploadSay b={b} />
-    {b.busy && !b.upNow && <div className="busy-float"><BusyCard title={/Tally/.test(b.busy) ? "Working with Tally…" : "Working on the statement…"} detail={b.busy} /></div>}
+    {/* (an upload's reading is said in UploadSay's one panel, never also here) */}
+    {b.busy && !b.upNow && !(typeof uploadStatements === "function" && uploadStatements.on && uploadStatements.on.has(b.cid)) && <div className="busy-float"><BusyCard title={/Tally/.test(b.busy) ? "Working with Tally…" : "Working on the statement…"} detail={b.busy} /></div>}
     {b.moved && <div className="bk-alert"><b>{b.moved.file}</b> is a statement of {b.moved.name} (account ··{b.moved.last4}), so it was filed there.{" "}
       <button className="linkbtn" onClick={() => bankAct("bankOpenMoved")}>Open {b.moved.name}</button> <button className="linkbtn" onClick={() => bankAct("bankDismissMoved")}>Dismiss</button></div>}
     <PostReport rep={b.postReport} />

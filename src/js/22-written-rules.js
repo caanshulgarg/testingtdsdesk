@@ -392,6 +392,8 @@ async function uploadStatements(files, force, opts){
   const on = uploadStatements.on || (uploadStatements.on = new Set());
   if (b.busy || on.has(b.cid)){ toast("Wait: " + (b.busy || "a statement is being read.") + " Then upload " + (files.length === 1 ? files[0].name : "these files") + " again."); return; }
   b.busy = "Reading\u2026"; on.add(b.cid);
+  // (the one progress panel, from now: app/src/lib/upProgress.js)
+  if (typeof upStep == "function" && files[0]) upStep("file", files[0].name, files.length, 1);
   try {
   // every file ends with one plain answer that stays (src/js/96-bank-upload-say.js, loaded with BankOverlap)
   if (typeof bankOv === "function") await bankOv().catch(() => {}); if (typeof bankSayStart === "function") bankSayStart(b, files, force, left);
@@ -400,14 +402,15 @@ async function uploadStatements(files, force, opts){
   if (await bankHeal(b.cid, b.stmts, b.keys).catch(() => false)){ const [s1, k1] = await Promise.all([BankDB.get("stmts:" + b.cid), BankDB.get("keys:" + b.cid)]); b.stmts = s1 || b.stmts; b.keys = k1 || b.keys; }
   for (const file of files){
     b.lastFile = file;
-    b.busy = "Reading " + file.name + "…"; render();
+    b.busy = "Reading " + file.name + "…"; if (typeof upStep == "function") upStep("file", file.name, files.length, files.indexOf(file) + 1); render();
     try { try {
       const pre = typeof bankSayPre === "function" && bankSayPre(b, file); if (pre) throw pre;
       const hash = await fileHash(file);
       const held = b.stmts.find(s => s.hash === hash);
       if (held){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, held.id))) await bankOpenHeld(b.cid, held.id); continue; }
-      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; render(); }, force, {claudeLast: !!(opts && opts.byHand), hash});
+      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; if (typeof upStep == "function") upStep("say", msg); render(); }, force, {claudeLast: !!(opts && opts.byHand), hash});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
+      if (typeof upStep == "function") await upStep("lines", parsed.rows.length);
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
       const meta = parsed.meta;
@@ -453,6 +456,7 @@ async function uploadStatements(files, force, opts){
       const paid = x.rows.length - x.held;
       if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))){ if (typeof bankSayStop === "function") bankSayStop(b, file, files, res); if (newAcc){ co.bankAccounts = co.bankAccounts.filter(a => a !== acc); Store.saveCompany(co); } b.busy = ""; render(); return res; }
       st.otherClient = other ? other.name : "";
+      if (typeof upStep == "function") await upStep("match");
       // another client (or this one afresh) opened while the file was read: the statement is kept under its own client,
       // written there, never on the page open now (audit of 22-Nov-2026), and suggested when its page is opened
       if (B() !== b){ const here = await bankFileAway(b.cid, st, rows, x.nk, file) === "open"; if (!(typeof bankSayOk === "function" && bankSayOk(b, file, st, x, newAcc, parsed))) toast(file.name + (here ? " was added: choose it in the list of statements to see its lines." : " was kept under " + co.name + ": open that client to see it.")); if (here) render(); continue; }
@@ -475,7 +479,7 @@ async function uploadStatements(files, force, opts){
     // every file ends with its answer (a card even for a path that only toasted) and its result for the caller
     } finally { res.push(typeof bankSayFileEnd === "function" ? bankSayFileEnd(b, file) : {file: file.name, status: ""}); }
   }
-  } finally { on.delete(b.cid); if (typeof bankSayEnd === "function") bankSayEnd(b); }
+  } finally { on.delete(b.cid); if (typeof bankSayEnd === "function") bankSayEnd(b); if (typeof upStep == "function") upStep("end"); }
   b.busy = ""; render();
   if (B() === b && bridgeLive() && curStmt()) bankAutoSync(true);
   return res;
