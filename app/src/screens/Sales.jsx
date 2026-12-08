@@ -200,6 +200,8 @@ function Detail({ v }) {
           <Field x={x} ro={fro} label="Cess" k="cess" type="number" /><Field x={x} ro={fro} label="Invoice total" k="total" type="number" />
           <label><span>Supply</span><select data-sv-supply="" value={x.supply || ""} disabled={fro} onChange={(ev) => salesSetField("supply", ev.target.value)}><Supplies /></select></label>
         </div>
+        {/* (next-fix-sales-map-hsn) a sheet's HSN / SAC codes on an invoice with no item lines of its own */}
+        {!(x.items || []).length && (x.hsns || [x.hsn]).filter(Boolean).length > 0 && <p className="note" data-sv-hsn={v.id}>HSN / SAC: {(x.hsns || [x.hsn]).filter(Boolean).join(", ")}</p>}
         {(x.items || []).length > 0 && <div className="bk-tablewrap" style={{ marginTop: 10 }}><table className="bk-table" data-statement="">
           <thead><tr><th>Item</th><th>HSN</th><th className="n">Qty</th><th className="n">Rate</th><th className="n">Taxable</th><th className="n">GST %</th></tr></thead>
           <tbody>{x.items.map((it, i) => <tr key={i}><td>{it.desc}</td><td>{it.hsn || ""}</td><td className="n">{it.qty} {it.unit || ""}</td><td className="n">{money(num(it.rate))}</td><td className="n">{money(num(it.taxable))}</td><td className="n">{num(it.gstRate)}%</td></tr>)}</tbody>

@@ -22,7 +22,9 @@ const openMenus = () => Array.from(document.querySelectorAll(MENUS)).filter((d) 
 function swallowNextClick() { swallowUntil = Date.now() + 700; }
 function inside(el, t) { return !!(el && t && (el === t || (el.contains && el.contains(t)))); }
 // something above every overlay (the legacy confirm box, the toast) or inside a portal the overlay owns
-function above(t) { return !!(t && t.closest && t.closest("#confirmBox, #toast, [data-overlay-keep], [data-cf-pop], .datebox-pop")); }
+// (next-fix-sales-map-hsn: and the ledger list under a ledger box, #acBox, put on the page's body: a ledger picked from
+// it in a side panel closed the panel, "the sheet disappears" when a register's "Map to a ledger…" was answered)
+function above(t) { return !!(t && t.closest && t.closest("#confirmBox, #toast, [data-overlay-keep], [data-cf-pop], .datebox-pop, #acBox")); }
 function confirmOpen() { const c = typeof document !== "undefined" && document.getElementById("confirmBox"); return !!(c && c.style && c.style.display === "flex"); }
 
 async function ask(top) {

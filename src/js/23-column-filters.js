@@ -387,6 +387,8 @@ function acPick(i){
   else if (input.dataset.svcust || input.hasAttribute("data-sdcust")) input.dispatchEvent(new Event("change", {bubbles: true}));
   else if (input.dataset.e || input.dataset.tl){ input.dispatchEvent(new Event("input", {bubbles: true})); input.dispatchEvent(new Event("change", {bubbles: true})); }
   else if (input.hasAttribute("data-svbulk")){ const l = exactLedger(input.value); if (l) salesBulk("ledger", l); }
+  // (next-fix-sales-map-hsn) any other React ledger box (LedgerBox): picked is chosen, as when the box is left
+  else if (input.dataset.arc === "input") input.dispatchEvent(new Event("change", {bubbles: true}));
 }
 function acAfterRender(){
   if (!AC.fk) return;
