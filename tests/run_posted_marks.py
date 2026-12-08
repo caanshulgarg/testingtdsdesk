@@ -391,6 +391,47 @@ def review2(pg, look):
     ok(r["readAgain"], "[re-check Low] and a read that never came back does not stop the register being read later")
     W(4500)
 
+# ---------- the pins of the third re-check of b7ba74d94 (08-Dec-2026): N1, N3 (N2 is speed: the perf figures in the report)
+def review3(pg, look):
+    E = pg.evaluate; W = pg.wait_for_timeout
+    # N1: a record in another Tally company: never marked from (Post's own marking too); "Post it here" then Post SENDS it
+    r = E(r"""async () => { const ac = window.askConfirm; window.askConfirm = async () => ({ok: true}); const T = window.__T, R = window.__rec, G = window.__G;
+      T.reg = [R(fpHash("fp-0"), "o-0", "in_tally", {company: "Made Up Other Books Pvt Ltd"}), R(fpHash("fp-1"), "o-1", "in_tally", {company: "Made Up Other Books Pvt Ltd"})]; T.sent = []; window.__forget();
+      const b = window.__bank(window.__mk(3, "o-"), "so6"); b.filter = "all"; S.bank = b; S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1500));
+      const n0 = typeof postReconcile === "function" ? postReconcile(S.coId, true) : 0, st0 = b.rows.map(r => r.state);
+      if (typeof postRegOtherOk === "function") await postRegOtherOk("bank", "o-0");
+      await postBankToTally(); await new Promise(r => setTimeout(r, 1500)); window.askConfirm = ac;
+      return {n0, st0, sent: [].concat(...T.sent).sort(), after: b.rows.map(r => r.state), company: b.rows[0].tally && b.rows[0].tally.company, mine: G,
+        mark: typeof postRegMark === "function" ? (postRegMark(S.coId, "o-1") || {}).company || "" : "?", held: bankSendWhy(b.rows[1], b)}; }""")
+    ok(r["n0"] == 0 and r["st0"] == ["ready"] * 3, "[re-check 3, N1] a record in another Tally company marks nothing, by the Post page's own marking either (postReconcile marked %s; %s)" % (r["n0"], r["st0"]))
+    ok(r["sent"] == ["o-0", "o-2"] and r["after"] == ["sent", "ready", "sent"] and r["company"] == r["mine"], "[re-check 3, N1] after 'Post it here' and Post the line is SENT and ends marked in this client's company; the one not let go stays held (sent %s, %s, in %s)" % (r["sent"], r["after"], r["company"]))
+    ok(r["mark"] == "" and r["held"] == "review", "[re-check 3, N1] and no line carries the other company's voucher as its own (%s, %s)" % (r["mark"], r["held"]))
+    # (sales and bills by the same rule)
+    r = E(r"""async () => { const ac = window.askConfirm; window.askConfirm = async () => ({ok: true}); const T = window.__T, R = window.__rec, cid = S.coId;
+      const inv = (id, no) => ({id, status: "ready", source: "upload", fileName: "made-up.pdf", customerLedger: "Made Up Buyer", x: {date: "2026-11-10", number: no, customerName: "Made Up Buyer", customerGstin: "", taxable: 1000, cgst: 90, sgst: 90, igst: 0, total: 1180, rate: 18}});
+      const e = newEntry("Manual entry"); e.id = "ob1"; Object.assign(e.x, {vendorName: "Made Up Vendor Nine", vendorGstin: "", invoiceNo: "MV-9", invoiceDate: "2026-11-05", taxable: 900, total: 900});
+      e.natureId = "professional"; e.partyLedger = "Made Up Vendor Nine"; e.expenseLedger = "Professional Charges"; S.data[cid].entries[e.id] = e; approve(e); if (e.status !== "approved") Object.assign(e, {status: "approved", approvedAt: new Date(Date.now() - 400 * 3600e3).toISOString()});
+      const O = {company: "Made Up Other Books Pvt Ltd"};
+      T.reg = [R("os1", "os1", "in_tally", Object.assign({kind: "sales", vch_type: "Sales", amount: 1180, vch_no: "MU-31"}, O)), R("ob1", "ob1", "in_tally", Object.assign({kind: "bill", vch_type: "Purchase", amount: 900, master_id: "8109"}, O))]; window.__forget();
+      S.sales = {cid, list: [inv("os1", "MU-31")], cfg: Object.assign({}, typeof SALES_CFG_DEFAULT === "object" ? SALES_CFG_DEFAULT : {voucherType: "Sales"}), hist: {}, sel: new Set(), sticky: new Set(), undo: null, filter: "review", q: ""};
+      S.tab = "sales"; render(); await new Promise(r => setTimeout(r, 1500));
+      const n = typeof postReconcile === "function" ? postReconcile(cid, true) : 0, v = S.sales.list[0];
+      const out = {n, sales: v.status, held: typeof postRegHeld === "function" && postRegHeld(cid, v), bill: billInTally(e), bucket: postBucket(e, {jobs: postJobStates(cid)})};
+      if (typeof postRegOtherOk === "function") await postRegOtherOk("sales", "os1"); await new Promise(r => setTimeout(r, 600)); window.askConfirm = ac;
+      out.held2 = typeof postRegHeld === "function" && postRegHeld(cid, v); out.sales2 = v.status; delete S.data[cid].entries.ob1; ENTRY_REV++; S.sales = null; return out; }""")
+    ok(r["n"] == 0 and r["sales"] == "ready" and r["held"] is True and r["held2"] is False and r["sales2"] == "ready", "[re-check 3, N1] an invoice whose record is in another Tally company: held, never marked; 'Post it here' lets Post take it (%s)" % r)
+    ok(r["bill"] is False and r["bucket"] == "review", "[re-check 3, N1] a bill whose record is in another Tally company: never marked posted, and not offered as Ready (it waits under Errors with its words) (%s, %s)" % (r["bill"], r["bucket"]))
+    # N3: a read given up as never coming back, answered late, never overwrites the read made after it
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, cid = S.coId; window.__forget(); const ra = TCloud.restAll, was = PostReg.GIVE_UP; PostReg.GIVE_UP = 200; let k = 0;
+      TCloud.restAll = async (u) => { if (!/^tally_post_register/.test(u)) return ra(u); const mine = ++k;
+        if (mine === 1){ await new Promise(r => setTimeout(r, 900)); return [R(fpHash("fp-0"), "t-0", "in_tally")]; }
+        return [R(fpHash("fp-0"), "t-0", "released", {changed_at: new Date().toISOString()})]; };
+      const p1 = PostReg.load(cid, true); await new Promise(r => setTimeout(r, 350)); await PostReg.load(cid, true);
+      const mid = PostReg.by[cid] ? PostReg.by[cid].rows[0].state : null; await p1; await new Promise(r => setTimeout(r, 300));
+      TCloud.restAll = ra; PostReg.GIVE_UP = was;
+      return {k, mid, end: PostReg.by[cid] ? PostReg.by[cid].rows[0].state : null}; }""")
+    ok(r["k"] == 2 and r["mid"] == "released" and r["end"] == "released", "[re-check 3, N3] an old read that answers after a newer one does not overwrite it (reads %s, then %s, in the end %s)" % (r["k"], r["mid"], r["end"]))
+
 # E: two browsers. A marked a line from the register; B then released it ("Not in Tally? Post again": the register says
 # released, then waiting again). A, on its next read, takes its mark back; and a line carrying B's release is never
 # marked in Tally again from a read made before the release
@@ -432,6 +473,8 @@ with sync_playwright() as p:
             except Exception as e: ok(False, "[review] the run ended early: %s" % str(e)[:300])
             try: review2(pg, look)
             except Exception as e: ok(False, "[re-check] the run ended early: %s" % str(e)[:300])
+            try: review3(pg, look)
+            except Exception as e: ok(False, "[re-check 3] the run ended early: %s" % str(e)[:300])
         ctx.close()
     try: two_browsers(br)
     except Exception as e: ok(False, "[review E] the run ended early: %s" % str(e)[:300])

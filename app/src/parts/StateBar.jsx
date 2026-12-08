@@ -36,12 +36,12 @@ export function StateBar() {
   const now = pageState(page), bills = page === "bills", nl = newLook();
   return <div className="sbar-band"><nav className="sbar statebar" aria-label="Status" data-states={page} data-post-tabs={bills ? "" : undefined} data-bill-filters={bills ? "" : undefined}>
     <Tabs value={now || ""} onValueChange={() => {}} activationMode="manual"><TabsPrimitive.List aria-label="Status" className={tabs.list}>
-      {states.map(([id, words, n]) => <TabsPrimitive.Trigger key={id} value={id} className={tabs.trigger + (id === "errors" ? " st-errors" : "")} data-state={id}
+      {states.map(([id, words, n]) => { const sn = sendingOf(id, page); return <TabsPrimitive.Trigger key={id} value={id} className={tabs.trigger + (id === "errors" ? " st-errors" : "")} data-state={id}
         data-step={STEP[id]} data-post-tab={bills ? POST[id] : undefined} onClick={() => FinComNav.go(() => goState(id, page))}>
-        {(nl && NL_STATE[id]) || words} <span className={"sbar-n" + (id === "errors" ? " attn" : "")} data-state-n="" data-step-n={STEP[id] ? "" : undefined} data-tab-n={bills && POST[id] ? "" : undefined}>{n - sendingOf(id, page)}</span>
+        {(nl && NL_STATE[id]) || words} <span className={"sbar-n" + (id === "errors" ? " attn" : "")} data-state-n="" data-step-n={STEP[id] ? "" : undefined} data-tab-n={bills && POST[id] ? "" : undefined}>{n - sn}</span>
         {/* next-fix-posted-marks: the Ready lines already on their way to Tally (src/js/98 postRegSending): listed here, not counted to post */}
-        {sendingOf(id, page) > 0 && <span className="sbar-n" data-state-sending=""> · {sendingOf(id, page)} sending</span>}
-      </TabsPrimitive.Trigger>)}
+        {sn > 0 && <span className="sbar-n" data-state-sending=""> · {sn} sending</span>}
+      </TabsPrimitive.Trigger>; })}
     </TabsPrimitive.List></Tabs>
     {help}
   </nav></div>;

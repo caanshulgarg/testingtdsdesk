@@ -11,14 +11,14 @@
 // without it (an older cloud, the table not readable) every one of them works as before. Kept out of legacy.js (its size
 // budget, tests/run_stability.py): callers in src/js/59, 62 and 96 check that these names exist.
 const PostReg = {
-  by: {}, readable: null, busy: {}, missingAt: 0,
+  by: {}, readable: null, busy: {}, missingAt: 0, GIVE_UP: 30000,
   COLS: "fincom_id,entry_id,kind,company,state,master_id,id_inferred,vch_type,vch_no,vch_date,amount,tally_words,job_id,source,changed_by,changed_at,queued_at,sent_at,settled_at",
   // the client's postings as this page knows them: a new posting, or a posting's change, reads the register again
   key(cid){ return (typeof CloudJobs === "object" ? CloudJobs.forClient(cid) : []).map(j => j.id + ":" + j.status + ":" + (j.updated_at || "")).join(","); },
   missing(m){ return /\b(42P01|PGRST205|PGRST202|404)\b|does not exist|schema cache/i.test(String(m || "")); },
   async load(cid, force){
     // (a read that never comes back is given up after 30 seconds, so the register can be read again)
-    if (!cid || typeof TCloud !== "object" || !TCloud.on() || (this.busy[cid] && Date.now() - this.busy[cid] < 30000)) return;
+    if (!cid || typeof TCloud !== "object" || !TCloud.on() || (this.busy[cid] && Date.now() - this.busy[cid] < this.GIVE_UP)) return;
     if (this.readable === false && Date.now() - this.missingAt < 600000 && !force) return;
     const s = this.by[cid], key = this.key(cid);
     // speed round (27-Oct-2026): a posting's change (CloudJobs, live) reads it at once; else every 5 minutes while seen
@@ -26,6 +26,8 @@ const PostReg = {
     const mine = this.busy[cid] = Date.now();
     try {
       const rows = [].concat(await TCloud.restAll("tally_post_register?select=" + this.COLS + "&client_id=eq." + encodeURIComponent(cid) + "&order=changed_at.desc") || []);
+      // (re-check 3, N3) a read given up and answered late never writes over the read made after it
+      if (this.busy[cid] !== mine) return;
       const m = new Map();
       rows.forEach(r => { [r.entry_id, r.fincom_id].filter(Boolean).forEach(k => { if (!m.has(String(k))) m.set(String(k), r); }); });
       const sg = JSON.stringify(rows.map(r => [r.fincom_id, r.state, r.master_id, r.id_inferred, r.source, r.changed_at, r.job_id]));
@@ -34,6 +36,7 @@ const PostReg = {
       // (next-fix-posted-marks) the lines brought in step with what was read, then the one drawing a new read always had
       if (changed){ postRegStep(cid, {noDraw: true}).catch(e => console.error(e)); if (typeof render === "function") render(); }
     } catch (e){
+      if (this.busy[cid] !== mine) return;
       if (this.missing((e && e.message) || e)){ this.readable = false; this.missingAt = Date.now(); delete this.by[cid]; }
       else if (s) s.at = Date.now();
     } finally { if (this.busy[cid] === mine) delete this.busy[cid]; }
@@ -91,6 +94,14 @@ function postRegStates(cid){
   PostReg.by[cid].rows.forEach(r => {
     const id = String(r.entry_id || r.fincom_id);
     if (out.has(id)) return;
+    // (re-check 3, N1) a record in a Tally company that is not this client's is never "posted" here (postReconcile would
+    // mark the entry with the other company's voucher): the entry waits under Errors with those words, or, once a person
+    // let it go here (regOther), has no state from it
+    if (!postRegMine(cid, r)){
+      const x = postRegEntry(cid, id);
+      if (r.state !== "refused" && r.state !== "released" && !(x && x.regOther === r.fincom_id)) out.set(id, {st: "review", job: postRegJob(cid, r), reason: (r.state === "in_tally" ? "In Tally in " : "Sent to Tally in ") + String(r.company).trim() + ", not this client\u2019s Tally company"});
+      return;
+    }
     out.set(id, {st: POST_REG_ST[r.state] || "", job: postRegJob(cid, r), reason: r.tally_words || "", reg: r});
   });
   // (next-fix-posted-marks) a bill uploaded again after its first copy was deleted in FinCom: that copy's record
@@ -117,7 +128,7 @@ function postRegResult(r){
 function postRegMark(cid, id){
   const r = postRegOf(cid, id);
   if (r === undefined) return undefined;
-  if (!r) return undefined;
+  if (!r || !postRegMine(cid, r)) return undefined;   // (never another Tally company's voucher as this entry's own)
   if (r.state !== "in_tally") return null;
   const by = r.source === "owner" && r.changed_by && typeof memberName === "function" ? memberName(r.changed_by) : "";
   const vch = r.master_id ? r.master_id + (r.id_inferred ? " (inferred from the batch)" : "") : r.vch_no ? "not given (voucher no. " + r.vch_no + ")" : "not given";
@@ -211,15 +222,25 @@ function postRegMine(cid, g){
   if (!P.cos || P.cosFor !== cid){
     const co = S.companies[cid] || {}, lc = postRegCoKey, set = new Set([co.tallyName, co.postTo].map(lc).filter(Boolean));
     (((typeof TCloud === "object" && TCloud.st && TCloud.st[cid]) || {}).books || []).forEach(k => { if (k && k.company) set.add(lc(k.company)); });
-    P.cos = set; P.cosFor = cid; Promise.resolve().then(() => { P.cos = null; });
+    P.cos = set; P.cosFor = cid; P.cosOk = new Map(); Promise.resolve().then(() => { P.cos = null; });
   }
-  return !P.cos.size || P.cos.has(postRegCoKey(g.company));
+  // (N2: each company's answer once, not the name worked out again for every line)
+  let v = P.cosOk.get(g.company);
+  if (v === undefined) P.cosOk.set(g.company, v = !P.cos.size || P.cos.has(postRegCoKey(g.company)));
+  return v;
 }
 // (re-check M-c) a Tally company's name as compared: lower case, every kind of space as one, no punctuation, and no
 // financial year at its end ("... (2025-26)", "... 2025-26", "... 25-26", "... 2025")
 function postRegCoKey(t){
   return String(t || "").toLowerCase().replace(/[\s\u00a0\u2000-\u200b\u202f\u3000]+/g, " ").replace(/[\s(\[-]*(?:fy\s*)?(?:19|20)?\d{2}\s*[-\u2013\/]\s*(?:(?:19|20)?\d{2})\s*[)\]]?\s*$/, "").replace(/[\s(\[-]*(?:19|20)\d{2}\s*[)\]]?\s*$/, "")
     .replace(/[^a-z0-9 ]+/g, "").replace(/ +/g, " ").trim();
+}
+// the entry an id names for this client: its bill, its open statement's line, its invoice (looked for only for a record of
+// another Tally company, which is rare)
+function postRegEntry(cid, id){
+  const d = S.data[cid], e = d && d.entries && d.entries[id]; if (e) return e;
+  const b = S.bank && S.bank.cid === cid ? S.bank : null, r = b && b.rows.find(q => String(q.id) === id); if (r) return r;
+  const s = S.sales && S.sales.cid === cid ? S.sales : null; return (s && s.list && s.list.find(v => String(v.id) === id)) || null;
 }
 // (a record of another company is still returned: it is never marked from, and the line is held with its words: postRegShown)
 function postRegGet(cid, s, id){ return s.m.get(String(id)); }
@@ -246,6 +267,13 @@ function postRegWords(r){
   return {queued: "Waiting to be sent to Tally", sent: "With the Tally computer now", in_tally: "In Tally by FinCom’s posting record",
     needs_review: "Needs review: " + (w || "the outcome in Tally is not known") + " · settle it on Post to Tally", refused: "Refused by Tally: " + (w || "Tally did not take it")}[r.state] || "";
 }
+const REG_WORDS = new WeakMap(), REG_JOB = new WeakMap();
+// the posting a record names, looked for once a record and a list of postings (postRegJob looks through the list)
+function postRegJobOnce(cid, g){
+  const l = (typeof CloudJobs === "object" && CloudJobs.list) || null, c = REG_JOB.get(g);
+  if (c && c.l === l) return c.j;
+  const j = postRegJob(cid, g); REG_JOB.set(g, {l, j}); return j;
+}
 function postRegShown(cid, x, g){
   const d = g && REG_SHOW[g.state]; if (!d) return null;
   // (re-check M-c) in Tally, or on its way, in a Tally company that is not this client's: never marked, never plain Ready:
@@ -257,17 +285,31 @@ function postRegShown(cid, x, g){
   }
   // (re-check H-d) a mark taken back since (the register said released): only a record changed after that speaks again
   if (g.state === "in_tally" && x.regBack && !(String(g.changed_at || "") > String(x.regBack))) return null;
-  if ((g.state === "in_tally" || g.state === "needs_review") && (postRegKept(x) || postOld(x, postRegJob(cid, g)))) return null;
-  return {k: d[0], old: d[1], nl: d[2], line: postRegWords(g), bad: g.state === "refused" || g.state === "needs_review", reg: g};
+  if ((g.state === "in_tally" || g.state === "needs_review") && (postRegKept(x) || postOld(x, postRegJobOnce(cid, g)))) return null;
+  // (N2: a record's words and its status once a record, shared by every drawing while the read stands)
+  let w = REG_WORDS.get(g);
+  if (!w) REG_WORDS.set(g, w = {k: d[0], old: d[1], nl: d[2], line: postRegWords(g), bad: g.state === "refused" || g.state === "needs_review", reg: g});
+  return w;
 }
 // what the register says of a bank line still open here (no ledger, suggested, ready): null when it says nothing, else
 // {k: sending | posted | review | refused, old / nl: the status [class, words] of each look, line: its words, bad, reg}
-function postRegShow(cid, r){ return r && REG_OPEN[r.state] ? postRegShown(cid, r, postRegBank(cid, r)) : null; }
+// (re-check 3, N2: asked of each line several times in a drawing, by its status, its tab, the tabs' counts and the Post
+// button: worked out once a line while one drawing or one run of code lasts, postRegMemo)
+function postRegMemo(){ const P = PostStep; if (!P.memo){ P.memo = new WeakMap(); Promise.resolve().then(() => { P.memo = null; }); } return P.memo; }
+function postRegShow(cid, r){
+  if (!r || !REG_OPEN[r.state]) return null;
+  const M = postRegMemo(), c = M.get(r); if (c && c.st === r.state) return c.v;
+  const v = postRegShown(cid, r, postRegBank(cid, r)); M.set(r, {st: r.state, v}); return v;
+}
 // the same for a sales invoice to review or ready (its own record only)
 function postRegSales(cid, v){
   if (!v || (v.status !== "ready" && v.status !== "review") || (v.refused && v.status === "review")) return null;
   const s = postRegHere(cid);
   if (!s) return null;
+  const M = postRegMemo(), c = M.get(v); if (c && c.st === v.status) return c.v;
+  const out = postRegSalesNow(cid, s, v); M.set(v, {st: v.status, v: out}); return out;
+}
+function postRegSalesNow(cid, s, v){
   const own = postRegGet(cid, s, v.id), tw = own ? null : postRegSalesTwins(cid), a = tw && tw.amb && tw.amb.get(String(v.id));
   // (re-check M-a) two or more invoices here fit ONE record: none is marked, all are held until a person says which is not it
   if (a){ const g = a.g, at = g.sent_at || g.settled_at || g.changed_at || "", inT = g.state === "in_tally";
@@ -281,7 +323,7 @@ async function postRegNotThis(id){
   if (!g || !g.amb) return;
   const a = await askConfirm({title: "Not this Tally entry?", ok: "Not that entry", body: '<p class="note">' + esc("Invoice " + (v.x.number || "") + " of " + (v.x.customerName || v.customerLedger || "this customer") + " is NOT the " + [g.reg.vch_type, g.reg.vch_no].filter(Boolean).join(" ") + " FinCom already posted? If it really is that entry, posting it puts it in Tally twice.") + "</p>"});
   if (!a || a.ok === false) return;
-  v.notTally = (v.notTally || []).concat("reg:" + g.reg.fincom_id); saveSales(); render();
+  v.notTally = (v.notTally || []).concat("reg:" + g.reg.fincom_id); PostStep.memo = null; saveSales(); render();
 }
 // a line or invoice held because its record is in another Tally company: a person lets it go in this client's company
 async function postRegOtherOk(kind, id){
@@ -291,7 +333,7 @@ async function postRegOtherOk(kind, id){
   if (!g || !g.other) return;
   const a = await askConfirm({title: "Post it in this company too?", ok: "Post it here", body: '<p class="note">' + esc("FinCom’s posting record has this entry in " + String(g.reg.company).trim() + ", which is not this client’s Tally company. If that is the same books under another name, posting it here puts it in Tally twice.") + "</p>"});
   if (!a || a.ok === false) return;
-  x.regOther = g.reg.fincom_id;
+  x.regOther = g.reg.fincom_id; PostStep.memo = null;
   if (kind === "bank") saveBank({rows: true}, b); else saveSales();
   render();
 }
@@ -327,7 +369,8 @@ function postRegTab(r){ const b = typeof B === "function" ? B() : null, g = b &&
 function postRegSt(v){ const s = typeof SL === "function" ? SL() : null, g = s && v.status === "ready" ? postRegSales(s.cid, v) : null; return g && (g.k === "review" || g.k === "other") ? "review" : ""; }
 // the Ready lines of the page (bank | sales) that are on their way to Tally (waiting, with the Tally computer, or in
 // Tally and about to be marked): listed under Ready, not sent by Post
-function postRegSending(page){
+function postRegSending(page){ return typeof perRender === "function" ? perRender(postRegSending, page + "|" + (typeof BANK_REV === "number" ? BANK_REV : 0) + "|" + (typeof SALES_REV === "number" ? SALES_REV : 0), () => postRegSendingNow(page)) : postRegSendingNow(page); }
+function postRegSendingNow(page){
   const held = g => !!g && (g.k === "sending" || g.k === "posted");
   if (page === "bank"){ const b = typeof B === "function" ? B() : null; return b && !b.loading ? bankRangeRows().filter(r => r.state === "ready" && !bankAside(r) && held(postRegShow(b.cid, r))).length : 0; }
   if (page === "sales"){ const s = typeof SL === "function" ? SL() : null; return s && !s.loading ? s.list.filter(v => v.status === "ready" && held(postRegSales(s.cid, v))).length : 0; }
@@ -401,7 +444,7 @@ async function postRegStep(cid, o){
   // (o.run: asked by that posting itself, before it sends: src/js/96 bankSentHealRun, with its own bank data o.b)
   if (!(o && o.run) && ((S.billPost && S.billPost.busy) || (typeof PostRun === "object" && PostRun.cur))) return n;
   const sig = postRegSig(cid);
-  P.busy = true;
+  P.busy = true; P.memo = null;
   let t0 = performance.now(), longest = 0, tasks = 1;
   // never a long task: after about 12 ms of it the page gets its turn (a statement of thousands of lines)
   // (due: asked without waiting, so a marking that needs no turn ends before its caller goes on, and draws once)
@@ -507,6 +550,7 @@ async function postRegStep(cid, o){
     P.sig[cid] = postRegSig(cid) === sig ? sig : "";
   } finally { P.busy = false; }
   const dt = performance.now() - t0; if (dt > longest) longest = dt;
+  P.memo = null;
   P.last = {cid, n, longest: Math.round(longest * 10) / 10, tasks, at: Date.now()};
   if (n.bank || n.again || n.bills || n.sales || n.back){
     if (!(o && o.quiet)){
@@ -518,7 +562,8 @@ async function postRegStep(cid, o){
         (cid !== S.coId && S.companies[cid] ? " (" + S.companies[cid].name + ")" : "") + ".");
     }
     // (noDraw: the caller draws the page itself, right after; a marking that took several tasks draws when it ends)
-    if (typeof render === "function" && !(o && o.noDraw && tasks === 1)) render();
+    // (N2: a marking of thousands of lines and the drawing after it are never one long task)
+    if (typeof render === "function" && !(o && o.noDraw && tasks === 1)){ if (performance.now() - t0 > 6) await new Promise(r => setTimeout(r, 0)); render(); }
   }
   return n;
 }

@@ -59,7 +59,7 @@ function* bankSentHealRun(cid, rows, tname, ids){
   if (typeof PostReg === "object"){ yield PostReg.load(cid, true); }
   for (const r of todo){
     const rg = typeof postRegOf === "function" ? postRegOf(cid, r.id) : undefined;
-    if (rg){
+    if (rg && (typeof postRegMine !== "function" || postRegMine(cid, rg))){   // (never from a record of another Tally company)
       if (rg.state === "in_tally"){ const x = postRegResult(rg); bankPosted(cid, r, Object.assign({}, x, {jobId: rg.job_id}), rg.company || tname, x.sentAt, {by: postMyName(), queuedAt: rg.queued_at || ""}); out.n++; out.rows.push(r); if (!out.at || x.sentAt > out.at) out.at = x.sentAt; }
       else if (rg.state === "refused"){ r.postError = "Not in Tally: Tally refused this line (" + (postReasonText(rg.tally_words) || "no words") + ")."; delete r.postJob; out.refused.push(r); }
       continue;
