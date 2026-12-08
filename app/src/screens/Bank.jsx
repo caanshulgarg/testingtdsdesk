@@ -95,7 +95,7 @@ function RowLedger({ r }) {
     {r.state === "ready" && r.postError && <span className="src bad" title={r.postError}>{/^Tally made none of /.test(r.postError) ? "Tally made none \u2014 not posted" : "Tally: " + r.postError}
       {held && <> <button className="linkbtn" onClick={() => bankRowAct("notintally", r.id)}>I checked — it is not in Tally</button></>}</span>}
     {/* next-fix-posted-marks: the posting register's words for the line (the new look shows the red ones with the ledger; the others are its status word's and the drawer's) */}
-    {rg && <span className={"src " + (rg.bad ? "bad" : "muted")} data-reg="line" data-reg-state={rg.k} title={rg.line}>{rg.line}</span>}
+    {rg && <span className={"src " + (rg.bad ? "bad" : "muted")} data-reg="line" data-reg-state={rg.k} title={rg.line}>{rg.line}{rg.other && <> <button className="linkbtn" data-reg-other={r.id} onClick={() => postRegOtherOk("bank", r.id)}>Post it here</button></>}</span>}
     <div className="bs-led">
       <LedgerBox className={"lgbox" + (r.state === "suggested" ? " sugg" : r.state === "ready" ? " done" : "") + (nl ? " has-nl" : "")} value={r.ledger || ""}
         fk={"bled:" + r.id} data-bled={r.id} placeholder="Choose ledger" aria-label={"Ledger for " + (r.dec.name || r.narr.slice(0, 30))}

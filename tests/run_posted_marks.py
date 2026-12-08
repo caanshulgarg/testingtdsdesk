@@ -114,7 +114,7 @@ def run(pg, look):
         ok(all(s["k"] == "review" and s["reg"] == "Needs review: Tally's reply: created 9 of 10, exceptions 1 \u00b7 settle it on Post to Tally" for s in sh[6:8]), "[%s] (1) the lines in review say Needs review with Tally's words (%s)" % (look, sh[6]["reg"]))
         ok(all(s["seen"] for s in sh[6:9]) and (look == "new" or all(s["seen"] for s in sh[4:6])), "[%s] (1) the words are in view under the ledger (the new look: the red ones; the others are the status word's)" % look)
         ok(sh[8]["k"] == "refused" and sh[8]["reg"] == "Refused by Tally: Ledger 'Made Up Sundry' does not exist!", "[%s] (1) the refused line says Refused by Tally with the reason (%s)" % (look, sh[8]["reg"]))
-        want = ["Sent \u00b7 waiting for the Tally computer", "Sent \u00b7 with the Tally computer now", "To review \u00b7 Tally\u2019s reply needs a look", "To review \u00b7 Tally\u2019s reply needs a look", "Problem \u00b7 refused by Tally"] if look == "new" else ["In the queue", "Sent to Tally", "Needs review", "Needs review", "Refused by Tally"]
+        want = ["Sending \u00b7 in the queue", "Sending \u00b7 with the Tally computer now"] + (["To review \u00b7 Tally\u2019s reply needs a look", "To review \u00b7 Tally\u2019s reply needs a look", "Problem \u00b7 refused by Tally"] if look == "new" else ["Needs review", "Needs review", "Refused by Tally"])
         ok([s["st"] for s in sh[4:9]] == want, "[%s] (1) their status words (%s)" % (look, [s["st"] for s in sh[4:9]]))
         ok(not any(re.match(r"^Ready( to post)?$", s["st"]) for s in sh[:9]) and re.match(r"^Ready( to post)?$", sh[9]["st"]), "[%s] (1) none of the 9 says plain Ready; the line the register has never heard of does (%s)" % (look, sh[9]["st"]))
     ok(E(BTN) == "Post to Tally (2)", "[%s] (1) Post counts what may go: the refused line and the new one (%s)" % (look, E(BTN)))
@@ -200,9 +200,9 @@ def run(pg, look):
     def cell(i, tab):
         E("(tab) => { S.sales.filter = tab; render(); }", tab); W(400)
         return E("(id) => { const t = document.querySelector('#app [data-sales-st=\"' + id + '\"]'); if (!t) return null; const l = t.parentElement.querySelector('[data-reg=line]'); return {st: t.innerText.trim(), line: l ? l.innerText.trim() : ''}; }", i)
-    c2, c3, c4 = cell("sv2", "review"), cell("sv3", "done"), cell("sv4", "ready")
+    c2, c3, c4 = cell("sv2", "review"), cell("sv3", "ready"), cell("sv4", "ready")
     ok(bool(c2) and c2["st"] == "Needs review" and c2["line"] == "Needs review: Tally's reply: created 1 of 20, exceptions 19 \u00b7 settle it on Post to Tally", "[%s] (6) the invoice in review says Needs review with Tally's words (%s)" % (look, c2))
-    ok(bool(c3) and c3["st"] == "Sent to Tally" and c3["line"] == "With the Tally computer now", "[%s] (6) the invoice with the Tally computer says Sent to Tally (%s)" % (look, c3))
+    ok(bool(c3) and c3["st"] == "Sending \u00b7 with the Tally computer now" and c3["line"] == "With the Tally computer now", "[%s] (6) the invoice with the Tally computer says Sending (%s)" % (look, c3))
     ok(bool(c4) and c4["st"] == "Ready to post" and not c4["line"], "[%s] (6) an invoice the register has never heard of is Ready to post (%s)" % (look, c4))
 
     sb = E("(() => { const b = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \\(/.test(x.innerText.trim())); return b ? b.innerText.trim() : ''; })()")
@@ -264,16 +264,14 @@ def review(pg, look):
         cfg: Object.assign({}, typeof SALES_CFG_DEFAULT === "object" ? SALES_CFG_DEFAULT : {voucherType: "Sales"}), hist: {}, sel: new Set(), sticky: new Set(), undo: null, filter: "ready", q: ""};
       S.tab = "sales"; render(); await new Promise(r => setTimeout(r, 2500));
       const b = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \(/.test(x.innerText.trim()));
-      S.sales.filter = "done"; render(); await new Promise(r => setTimeout(r, 400));
       const cell = id => { const t = document.querySelector('#app [data-sales-st="' + id + '"]'); return t ? t.innerText.trim() : null; }, c1 = cell("n1"), c2 = cell("n2");
-      S.sales.filter = "ready"; render(); await new Promise(r => setTimeout(r, 400));
-      const tab = [...document.querySelectorAll('#app [role=tab]')].map(x => x.innerText.trim().replace(/\s+/g, " ")).find(x => /^Ready/.test(x)) || "";
+      const tab = (document.querySelector('#app [data-states="sales"] [data-state="ready"]') || {innerText: ""}).innerText.trim().replace(/\s+/g, " ");
       return {st: Object.fromEntries(S.sales.list.map(v => [v.id, v.status])), btn: b ? b.innerText.trim() : "", go: S.sales.list.filter(v => v.status === "ready" && !(typeof postRegHeld === "function" && postRegHeld(S.coId, v))).map(v => v.id),
         n1: c1, n2: c2, counts: salesCounts(), tab, shown: salesVisible().map(v => v.id).sort()}; }""")
-    ok(r["st"]["n3"] == "ready" and r["st"]["n4"] == "ready", "[review H1] two invoices of one number (two customers) and one record in Tally: neither is marked Already in Tally (%s)" % r["st"])
+    ok(r["st"]["n3"] == "ready" and r["st"]["n4"] == "ready" and "n3" not in r["go"] and "n4" not in r["go"], "[review H1] two invoices of one number (two customers) and one record in Tally: neither is marked Already in Tally (the re-check, M-a: and both are held) (%s)" % r["st"])
     ok(r["st"]["n5"] == "intally", "[review H1] one invoice fitting one record is still Already in Tally (%s)" % r["st"]["n5"])
-    ok("n1" not in r["go"] and "n2" not in r["go"] and r["n1"] == "In the queue" and r["n2"] == "Sent to Tally", "[review M1] an invoice uploaded again while its first copy waits or is with the Tally computer is held, and says so (%s, %s; Post takes %s)" % (r["n1"], r["n2"], r["go"]))
-    ok(sorted(r["go"]) == ["n3", "n4", "n9"] and r["btn"] == "Post to Tally (3)" and r["counts"]["ready"] == 3 and r["shown"] == ["n3", "n4", "n9"], "[review M4] Sales: the Ready tab, its list and the Post button agree: 3 (%s, tab '%s', counts %s, listed %s)" % (r["btn"], r["tab"], r["counts"], r["shown"]))
+    ok("n1" not in r["go"] and "n2" not in r["go"] and r["n1"] == "Sending \u00b7 in the queue" and r["n2"] == "Sending \u00b7 with the Tally computer now", "[review M1] an invoice uploaded again while its first copy waits or is with the Tally computer is held, and says so (%s, %s; Post takes %s)" % (r["n1"], r["n2"], r["go"]))
+    ok(r["go"] == ["n9"] and r["btn"] == "Post to Tally (1)" and re.search(r"1 · 2 sending$", r["tab"]) is not None and r["shown"] == ["n1", "n2", "n9"] and r["counts"]["review"] == 3, "[review M4, re-check M-b] Sales: the Ready tab says '1 · 2 sending', lists those 3, and the button says Post to Tally (1); the 3 held for a person are under To review (%s, tab '%s', counts %s, listed %s)" % (r["btn"], r["tab"], r["counts"], r["shown"]))
     E("() => { S.sales = null; }")
     # L1: a record of another Tally company
     r = E(r"""async () => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "c5-0", "in_tally", {company: "Made Up Old Company 2025"}), R(fpHash("fp-1"), "c5-1", "in_tally")];
@@ -297,8 +295,9 @@ def review(pg, look):
       T.reg = [R(tag(0), "c-0", "queued"), R(tag(1), "c-1", "sent"), R(tag(2), "c-2", "needs_review", {tally_words: "made-up words"})];
       window.__forget(); const b = window.__bank(window.__mk(6, "c-"), "sc"); b.filter = "ready"; S.bank = b; S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1500));
       const btn = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \(/.test(x.innerText.trim())), tc = tabCounts(b.rows);
-      return {tc: {review: tc.review, ready: tc.ready, done: tc.done}, btn: btn ? btn.innerText.trim() : "", rows: [...document.querySelectorAll('#app table.bk-table tbody tr')].length, all: tc.review + tc.ready + tc.done}; }""")
-    ok(r["tc"]["ready"] == 3 and r["btn"] == "Post to Tally (3)" and r["rows"] == 3 and r["all"] == 6, "[review M4] Bank: the Ready tab (3), its 3 lines and 'Post to Tally (3)' agree; the 3 held lines are under To review / Done, none lost (%s)" % r)
+      const tab = (document.querySelector('#app [data-states="bank"] [data-state="ready"]') || {innerText: ""}).innerText.trim().replace(/\s+/g, " ");
+      return {tc: {review: tc.review, ready: tc.ready, done: tc.done}, tab, btn: btn ? btn.innerText.trim() : "", rows: [...document.querySelectorAll('#app table.bk-table tbody tr')].length, all: tc.review + tc.ready + tc.done}; }""")
+    ok(re.search(r"3 · 2 sending$", r["tab"]) is not None and r["btn"] == "Post to Tally (3)" and r["rows"] == 5 and r["tc"] == {"review": 1, "ready": 5, "done": 0}, "[review M4, re-check M-b] Bank: the Ready tab says '3 · 2 sending', lists those 5, and the button says Post to Tally (3); the line in review is under To review, none under Posted (%s)" % r)
     # M2: Post pressed before the register's first read has come (the read takes 800 ms)
     r = E(r"""async () => { const T = window.__T, R = window.__rec, tag = i => fpHash("fp-" + i);
       T.reg = [0, 1, 2].map(i => R(tag(i), "old-" + i, "in_tally")); T.sent = []; window.__forget();
@@ -315,6 +314,81 @@ def review(pg, look):
     ok(r["sent"] == ["f-3", "f-4"], "[review M2] Post pressed before the register's first read: it waits for it (%s ms in all), and the 3 lines in Tally are not sent (%s)" % (r["first"], r["sent"]))
     ok(r["add"] is not None and r["add"] < 30, "[review M2] with the register already read the wait adds nothing to a press (%s ms)" % r["add"])
     ok(r["sentSlow"] == ["g-0", "g-1"] and r["slow"] < 4500, "[review M2] a register that does not answer holds the press about 2 s at most, then it posts as before (%s ms, sent %s)" % (r["slow"], r["sentSlow"]))
+    W(4500)
+
+# ---------- the pins of the re-check of 1b2136d31 (08-Dec-2026): H-d, M-a, M-b, M-c, Low
+def review2(pg, look):
+    E = pg.evaluate; W = pg.wait_for_timeout
+    PB = "(() => { const x = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \\(/.test(x.innerText.trim())); return x ? x.innerText.trim() : ''; })()"
+    # H-d: marked from the register, released in another browser, then in Tally again (or waiting) under a new posting
+    for end in ["in_tally", "queued"]:
+        r = E(r"""async (end) => { const T = window.__T, R = window.__rec, tag = fpHash("fp-0"), cid = S.coId;
+          const recA = R(tag, "h-0", "in_tally", {changed_at: "2026-12-08T05:00:00Z"}); T.reg = [recA]; window.__forget();
+          const b = window.__bank(window.__mk(2, "h-"), "sh" + end); S.bank = b; S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1200));
+          const first = b.rows[0].state;
+          T.reg = [Object.assign({}, recA, {state: "released", changed_at: "2026-12-08T06:00:00Z", master_id: null})]; await PostReg.load(cid, true); await new Promise(r => setTimeout(r, 800));
+          const mid = b.rows[0].state;
+          // (a read made before the release, come late: never marks it again)
+          T.reg = [recA]; await PostReg.load(cid, true); await new Promise(r => setTimeout(r, 600)); const stale = b.rows[0].state;
+          T.reg = [Object.assign({}, recA, {state: end, changed_at: "2026-12-08T07:00:00Z", job_id: "0a0a0a0a-1111-4222-8333-0000000000ee", queued_at: "2026-12-08T06:30:00Z", sent_at: end === "queued" ? null : "2026-12-08T06:40:00Z"})];
+          await PostReg.load(cid, true); await new Promise(r => setTimeout(r, 800));
+          return {first, mid, stale, end: b.rows[0].state, why: bankSendWhy(b.rows[0], b)}; }""", end)
+        ok(r["first"] == "sent" and r["mid"] == "ready" and r["stale"] == "ready" and r["why"] != "" and (r["end"] == "sent" if end == "in_tally" else r["why"] == "sending") and E(PB) == "Post to Tally (1)",
+           "[re-check H-d] in Tally, released elsewhere, then %s under a new posting: the line ends %s, never plain Ready, never sent again (%s, %s)" % (end, "marked" if end == "in_tally" else "held", r, E(PB)))
+    # M-a: two invoices uploaded again both fit one record in Tally: neither marked, both held with words, settled by a person
+    r = E(r"""async () => { const T = window.__T, R = window.__rec;
+      const inv = (id, no, cust) => ({id, status: "ready", source: "upload", fileName: "made-up.pdf", customerLedger: cust, x: {date: "2026-11-10", number: no, customerName: cust, customerGstin: "", taxable: 1000, cgst: 90, sgst: 90, igst: 0, total: 1180, rate: 18}});
+      T.reg = [R("g8", "g8", "in_tally", {kind: "sales", vch_type: "Sales", amount: 1180, vch_no: "MU-8", vch_date: "2026-11-10", sent_at: "2026-11-23T06:30:00Z"})]; window.__forget();
+      S.sales = {cid: S.coId, list: [inv("a8", "MU-8", "Made Up Buyer"), inv("z1", "MU-1", "Made Up Buyer"), inv("b8", "MU-8", "Other Made Up Party")], cfg: Object.assign({}, typeof SALES_CFG_DEFAULT === "object" ? SALES_CFG_DEFAULT : {voucherType: "Sales"}), hist: {}, sel: new Set(), sticky: new Set(), undo: null, filter: "review", q: ""};
+      S.tab = "sales"; render(); await new Promise(r => setTimeout(r, 1500));
+      const btn = () => { const x = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \(/.test(x.innerText.trim())); return x ? x.innerText.trim() : ''; };
+      const line = id => { const t = document.querySelector('#app [data-sales-st="' + id + '"]'); const l = t && t.parentElement.querySelector('[data-reg=line]'); return l ? l.innerText.trim() : ''; };
+      const out = {st: S.sales.list.map(v => v.status), btn: btn(), a8: line("a8"), b8: line("b8"), go: S.sales.list.filter(v => v.status === "ready" && !(typeof postRegHeld === "function" && postRegHeld(S.coId, v))).map(v => v.id), counts: salesCounts(),
+        has: !!document.querySelector('#app [data-reg-notthis="b8"]')};
+      // the person says the second is not that entry
+      if (out.has){ const ac = window.askConfirm; window.askConfirm = async () => ({ok: true}); document.querySelector('#app [data-reg-notthis="b8"]').click(); await new Promise(r => setTimeout(r, 1500)); window.askConfirm = ac; }
+      out.after = S.sales.list.map(v => v.id + ":" + v.status); out.btn2 = btn(); return out; }""")
+    ok(r["st"] == ["ready"] * 3 and r["go"] == ["z1"] and r["btn"] == "Post to Tally (1)" and r["counts"]["ready"] == 1, "[re-check M-a] two invoices fitting one record in Tally: neither is marked, both are held: Post takes only the third (%s, %s, takes %s)" % (r["st"], r["btn"], r["go"]))
+    ok(r["a8"] == r["b8"] and r["a8"].startswith("One of these 2 invoices is already in Tally (Sales MU-8, posted by FinCom on 23-Nov-2026)") and "Not this Tally entry" in r["a8"], "[re-check M-a] each says why (%s)" % r["a8"])
+    ok(r["has"] and r["after"] == ["a8:intally", "z1:ready", "b8:ready"] and r["btn2"] == "Post to Tally (2)", "[re-check M-a] 'Not this Tally entry' on one settles it: the other is Already in Tally, this one goes (%s, %s)" % (r.get("after"), r.get("btn2")))
+    E("() => { S.sales = null; }")
+    # M-b: lines waiting or with the Tally computer stay under Ready, labelled Sending, not counted by Post; the tab says so
+    r = E(r"""async () => { const T = window.__T, R = window.__rec, tag = i => fpHash("fp-" + i);
+      T.reg = [R(tag(0), "d-0", "queued"), R(tag(1), "d-1", "sent"), R(tag(2), "d-2", "needs_review", {tally_words: "made-up words"})];
+      window.__forget(); const b = window.__bank(window.__mk(5, "d-"), "sd"); b.filter = "ready"; S.bank = b; S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1500));
+      const tab = (document.querySelector('#app [data-states="bank"] [data-state="ready"]') || {innerText: ""}).innerText.trim().replace(/\s+/g, " ");
+      const done = (document.querySelector('#app [data-states="bank"] [data-state="intally"]') || {innerText: ""}).innerText.trim().replace(/\s+/g, " ");
+      const chips = [...document.querySelectorAll('#app table.bk-table tbody tr td.bs-st .tag')].map(t => (t.getAttribute("title") || t.innerText).trim());
+      const btn = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \(/.test(x.innerText.trim()));
+      return {tabOf: b.rows.map(r => bankTabOf(r)), tab, done, chips, btn: btn ? btn.innerText.trim() : ""}; }""")
+    ok(r["tabOf"] == ["ready", "ready", "review", "ready", "ready"] and re.search(r"\b0$", r["done"]) is not None, "[re-check M-b] lines waiting or with the Tally computer are under Ready, never counted as posted (%s, '%s')" % (r["tabOf"], r["done"]))
+    ok(re.search(r"2 · 2 sending$", r["tab"]) is not None and r["btn"] == "Post to Tally (2)" and sorted(c.split(" \u00b7 ")[0] for c in r["chips"]).count("Sending") == 2, "[re-check M-b] the tab says '2 · 2 sending', the button Post to Tally (2), the two lines 'Sending' ('%s', %s, %s)" % (r["tab"], r["btn"], r["chips"]))
+    # M-c: the record's company written another way is still this client's; a company that is not: held with words, never Ready
+    out = []
+    for comp in ["MADE UP TRADERS PVT LTD ", "Made Up Traders  Pvt Ltd", "Made Up Traders Pvt. Ltd.", "Made Up\u00a0Traders Pvt Ltd", "Made Up Traders Pvt Ltd (2025-26)", "Made Up Traders Pvt Ltd 2025-26"]:
+        out.append(E(r"""async (comp) => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "k-0", "in_tally", {company: comp}), R(fpHash("fp-1"), "old-k1", "in_tally", {company: comp})];
+          window.__forget(); S.bank = window.__bank(window.__mk(3, "k-"), "sk" + comp.length + comp.charCodeAt(7)); S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1000));
+          return B().rows.map(r => r.state).join(","); }""", comp))
+    ok(out == ["sent,intally,ready"] * 6, "[re-check M-c] the company's name written another way (case, spaces, a dot, a year at its end) is still the client's: the lines are marked (%s)" % out)
+    r = E(r"""async () => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "o-0", "in_tally", {company: "Made Up Other Company"}), R(fpHash("fp-1"), "old-o1", "in_tally", {company: "Made Up Other Company"})];
+      window.__forget(); const b = window.__bank(window.__mk(3, "o-"), "so"); b.filter = "review"; S.bank = b; S.tab = "bank"; render(); await new Promise(r => setTimeout(r, 1200));
+      const btn = () => { const x = [...document.querySelectorAll('#app button')].find(x => /^Post to Tally \(/.test(x.innerText.trim())); return x ? x.innerText.trim() : ''; };
+      const out = {st: b.rows.map(r => r.state), btn: btn(), why: b.rows.map(r => bankSendWhy(r, b)), line: (document.querySelector('#app [data-reg="line"]') || {textContent: ""}).textContent.trim(), has: !!document.querySelector('#app [data-reg-other="o-0"]')};
+      if (out.has){ const ac = window.askConfirm; window.askConfirm = async () => ({ok: true}); document.querySelector('#app [data-reg-other="o-0"]').click(); await new Promise(r => setTimeout(r, 800)); window.askConfirm = ac; }
+      out.btn2 = btn(); out.why2 = bankSendWhy(b.rows[0], b); return out; }""")
+    ok(r["st"] == ["ready"] * 3 and r["btn"] == "Post to Tally (1)" and r["why"][:2] == ["review", "review"], "[re-check M-c] a record of another Tally company: the lines are not marked, and not Ready either: held, Post (1) (%s, %s)" % (r["st"], r["btn"]))
+    ok(r["line"].startswith("In Tally in Made Up Other Company") and r["has"] and r["btn2"] == "Post to Tally (2)" and r["why2"] == "", "[re-check M-c] it says 'In Tally in Made Up Other Company ...', and a person can let it go here (%s; then %s)" % (r["line"], r["btn2"]))
+    # Low: a register that never answers is waited for once in a page session; and it is asked again later
+    r = E(r"""async () => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "old-n0", "in_tally")]; T.sent = []; window.__forget(); if (typeof PostStep === "object") PostStep.waited = {};
+      const ra = TCloud.restAll; let asked = 0; TCloud.restAll = async (u) => { if (/^tally_post_register/.test(u)){ asked++; return new Promise(() => {}); } return ra(u); };
+      S.bank = window.__bank(window.__mk(2, "n-"), "sn"); S.tab = "bank"; render();
+      const t1 = performance.now(); await postBankToTally(); const first = Math.round(performance.now() - t1);
+      S.bank = window.__bank(window.__mk(2, "n2-", "fq-"), "sn2"); render(); const t2 = performance.now(); await postBankToTally(); const second = Math.round(performance.now() - t2);
+      // the stuck read is given up after a while: the register is asked again
+      const a0 = asked; Object.keys(PostReg.busy).forEach(k => { if (typeof PostReg.busy[k] === "number") PostReg.busy[k] -= 60000; }); TCloud.restAll = ra; await PostReg.load(S.coId, true);
+      return {first, second, readAgain: !!PostReg.by[S.coId], asked: a0}; }""")
+    ok(r["first"] >= 1900 and r["second"] < r["first"] - 1500, "[re-check Low] a register that never answers is waited for once (%s ms); the next press does not wait again (%s ms)" % (r["first"], r["second"]))
+    ok(r["readAgain"], "[re-check Low] and a read that never came back does not stop the register being read later")
     W(4500)
 
 # E: two browsers. A marked a line from the register; B then released it ("Not in Tally? Post again": the register says
@@ -356,6 +430,8 @@ with sync_playwright() as p:
         if look == "classic":
             try: review(pg, look)
             except Exception as e: ok(False, "[review] the run ended early: %s" % str(e)[:300])
+            try: review2(pg, look)
+            except Exception as e: ok(False, "[re-check] the run ended early: %s" % str(e)[:300])
         ctx.close()
     try: two_browsers(br)
     except Exception as e: ok(False, "[review E] the run ended early: %s" % str(e)[:300])
