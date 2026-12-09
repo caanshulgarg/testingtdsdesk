@@ -104,7 +104,8 @@ const POST_REASONS = [
   // next-fix-payroll-flow (the owner, 09-Dec-2026): a reply that created nothing and carries Tally's exception text is
   // Tally's refusal in its own words, never "reply incomplete"
   {id: "tallyrefused", kind: "refused", again: true,
-    re: /^Tally's reply: created 0 of \d+[^:]*?\bexceptions [1-9]\d*: (.+)$/i,
+    // (review) errors as well as exceptions; never with altered or created above nought (those are not refusals)
+    re: /^Tally's reply: created 0 of \d+(?=, (?:errors|exceptions) [1-9])(?:, errors \d+)?(?:, exceptions \d+)?(?:, ignored \d+)?: (.+)$/i,
     seen: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'X' does not exist!",
     reason: m => "Tally refused it: " + m[1].trim(),
     fix: "Put right what Tally says (in Tally, or in the entry), then post again."},

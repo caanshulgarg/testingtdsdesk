@@ -64,7 +64,7 @@ export function postingBridge(co, g = G) {
     }
     // (sixth review) one key for the computer on both paths: the bridge's own id (go-<install id>, as the cloud hears it)
     const st = (g.Bridge && g.Bridge.st) || {}, c = g.Bridge && typeof g.Bridge.cfg === "function" ? g.Bridge.cfg() || {} : {}, bid = String(st.bridgeId || c.bridgeId || "");
-    return { version: String(st.version || ""), where: "this computer", id: bid ? "bridge:" + bid : "", caps: [].concat(st.caps || []) };
+    return { version: String(st.version || ""), where: "this computer", id: bid ? "bridge:" + bid : "", caps: [].concat(st.caps || []), up: st.state === "ok" };
   } catch (e) { return { version: "", where: "" }; }
 }
 // (next-fix-payroll-flow, the owner 09-Dec-2026: "asked to update the bridge" with 2.5.24 posting) what FinCom knows of the
@@ -75,6 +75,9 @@ export const CHECKING = "Checking which computer will post…";
 export function bridgeState(co, g = G) {
   const br = postingBridge(co, g), v = String(br.version || "").trim();
   if (v) return Object.assign({}, br, bridgeOk(v) ? { state: "ok", words: "" } : { state: "old", words: OLD_BRIDGE + " (" + (whereSay(br, g) || "the posting computer") + " has " + v + ", " + NEED + " is needed)" });
+  // (review 7) a bridge that is there (the cloud's posting target, or this computer's bridge answering) but names no
+  // version: one from before versions were said, so older than NEED; never left on "Checking…"
+  if ((br.cloud && br.id) || (!br.cloud && br.up)) return Object.assign({}, br, { state: "old", words: OLD_BRIDGE + " (" + (whereSay(br, g) || "the posting computer") + " has an older bridge, " + NEED + " is needed)" });
   try {
     const T = g.TCloud, pane = T && T.pane;
     if (br.cloud && pane && pane.devices && !br.id) {
@@ -192,7 +195,7 @@ export const empMissingWords = (n) => "Employee “" + n + "” is not in Tally'
 export const empsMissingWords = (ns) => ns.length === 1 ? empMissingWords(ns[0]) : "Employees " + ns.slice(0, 8).map((n) => "“" + n + "”").join(", ") + (ns.length > 8 ? " and " + (ns.length - 8) + " more" : "") + " are not in Tally's payroll. In Tally create each employee (Gateway of Tally › Create › Payroll Masters: Employee), then press Post again.";
 const unent = (s) => String(s || "").replace(/&apos;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 export function refusedCentres(msg) {
-  const out = [], re = /Cost\s*Cent(?:re|er)\s*['"‘“]([^'"’”]{1,200})['"’”]\s*does\s*not\s*exist/gi; let m;
+  const out = [], re = /Cost\s*Cent(?:re|er)\s*['"‘“](.{1,200}?)['"’”]\s*does\s*not\s*exist/gi; let m;      // (review) lazy: "D'Souza" whole
   const s = unent(msg);
   while ((m = re.exec(s))) if (!out.includes(m[1].trim())) out.push(m[1].trim());
   return out;
@@ -231,12 +234,16 @@ export function centreWords(names, ctx) {
     return g ? gapWords(g, pay) : n + " is an employee in Tally, but Tally did not take them: check their salary details in Tally (Alter › Employee › Payroll Info) have every pay head on the sheet, then press Post again."; }));
   return w.filter(Boolean).join(" ");
 }
+// (review 3) a refusal only when Tally created and altered nothing and counted errors or exceptions (the bridge's
+// replyLine: "created C of N[, altered A][, errors E][, exceptions X][, ignored I]: <LINEERROR> | ...")
 export function refusalWords(msg, x, ctx) {
   const s = unent(msg).replace(/^Failed:\s*/i, "").trim();
-  const m = s.match(/created\s+(\d+)\s+of\s+\d+[^:]*?\bexceptions\s+([1-9]\d*)\s*:\s*([\s\S]+)$/i);
+  const m = s.match(/created\s+(\d+)\s+of\s+\d+((?:,\s*(?:altered|errors|exceptions|ignored)\s+\d+)*)\s*:\s*([\s\S]+)$/i);
+  const cnt = (k) => { const a = m && m[2].match(new RegExp(k + "\\s+(\\d+)", "i")); return a ? Number(a[1]) : x && x[k] != null && x[k] !== "" ? Number(x[k]) || 0 : 0; };
   const created = m ? Number(m[1]) : x && x.created != null && x.created !== "" ? Number(x.created) : NaN;
-  const said = m ? m[3].trim() : x && Number(x.exceptions) > 0 ? s.replace(/^Tally's reply:[^:]*:\s*/i, "").trim() : "";
-  if (!said || created !== 0) return "";
+  if (created !== 0 || cnt("altered") > 0 || !(cnt("errors") > 0 || cnt("exceptions") > 0)) return "";
+  const said = m ? m[3].trim() : s.replace(/^Tally's reply:[^:]*:\s*/i, "").trim();
+  if (!said || /^Tally's reply:/i.test(said)) return "";
   const cc = refusedCentres(said);
   if (cc.length) return "Tally refused it. " + centreWords(cc, ctx);
   return "Tally refused it: " + said;
@@ -247,7 +254,7 @@ export function plainPayrollWhy(msg, plainWhy, ctx) {
   if (/not one payroll voucher|FinComPayrollImport/i.test(m)) return "FinCom Bridge refused it: the voucher was not exactly the payroll shape it takes. Nothing was sent to Tally.";
   if (/does not exist|not found|could not find|no such|missing/i.test(m)) {
     for (const [re, what, fix] of MASTER) if (re.test(m)) {
-      const n = (m.match(/['"“‘]([^'"”’]{1,200})['"”’]/) || [])[1];
+      const n = (m.match(/['"“‘](.{1,200}?)['"”’]\s*(?:does not exist|not found|is missing|could not be found)/i) || m.match(/['"“‘]([^'"”’]{1,200})['"”’]/) || [])[1];
       return "Tally has no " + what + (n ? " “" + n + "”" : " named in the voucher") + ". " + fix + ", then Approve again.";
     }
   }
@@ -288,7 +295,7 @@ export function resultOf(x, out, A, why) {
     return job ? { ok: false, state: "sent", onWay: true, msg, job } : { ok: true, state: "posted", unconfirmed: true, tallyId: "", created: null, msg };
   }
   const said = String(x.message || x.reason || x.word || "");
-  return { ok: false, state: "failed", msg: why(said).slice(0, 400), said: said.slice(0, 300), refused: refusedCentres(said) };
+  return { ok: false, state: "failed", msg: why(said).slice(0, 400), said: said.slice(0, 300), refused: refusalWords(said, x) ? refusedCentres(said) : [] };
 }
 // the draft of a part (dc-tp-<yyyymm>-<n>), kept with the client's books: the voucher exactly as built (its XML, the proof
 // of what each part holds: review B2) and how many parts the month has (the night counts the month done only with all)
@@ -579,6 +586,12 @@ export async function priorOf(cid, g = G) {
 // progress, jobs, accept (the owner accepts the parts in Tally as they are)}. Returns {ok, words, proof, queued} or
 // {ok: false, why, install?, problems?, proof?, stuck?, canAccept?}
 export async function approveTallyPayroll(e, env = {}) {
+  // (review 4) never while employees are being created (and the other way round: createEmployees)
+  if (flight.what) return { ok: false, why: FLIGHT_WORDS[flight.what], busy: true };
+  flight.what = "approve";
+  try { return await approveTallyPayroll0(e, env); } finally { flight.what = ""; }
+}
+async function approveTallyPayroll0(e, env = {}) {
   const g = env.g || G, cid = e.client_id, ym = String((e.voucher || {}).period || ""), ev = e.voucher || {};
   const no = (why, extra) => Object.assign({ ok: false, why }, extra || {});
   if (!/^\d{6}$/.test(ym)) return no("This payroll entry names no month. Run again.");
@@ -838,35 +851,66 @@ export function employeeHome(rows, pay) {
   return { parent, category: category || TP.CATEGORY };
 }
 export const canCreateEmployees = (co, g = G) => { const b = bridgeState(co, g); return b.state === "ok" && (b.caps || []).includes(EMP_CAP); };
-let empBusy = false;
-// -> {ok, created: [names], refused: [{name, why}], words}
+// (review 4) one thing at a time on Payroll: an Approve and a Create never run together ("" | "approve" | "create")
+export const flight = { what: "" };
+export const FLIGHT_WORDS = { approve: "Posting to Tally now: wait for it to finish.", create: "Creating employees in Tally now: wait for it to finish." };
+// the employees sent to be created whose request is still waiting for the posting computer (never sent again meanwhile)
+const heldEmp = new Map();
+export const heldEmployees = (cid) => Array.from(heldEmp.entries()).filter(([k]) => k.startsWith(cid + ":")).map(([, v]) => v.name);
+// (review 6) Tally's employees read again (the books' payroll read from FinCom's cloud): the books' copy replaced only by
+// a read that has employees. -> {ok, employees: [names]} | {ok: false}
+export async function rereadEmployees(g = G) {
+  try {
+    const b = g.S && g.S.books, P = g.Payroll;
+    if (!(b && P && typeof P.into === "function" && b.payroll && b.payroll.book)) return { ok: false };
+    const x = {}; await P.into(x, b.payroll.book);
+    if (!(x.payroll && (x.payroll.employees || []).length)) return { ok: false };
+    b.payroll = x.payroll;
+    return { ok: true, employees: x.payroll.employees.filter((e) => e && !e.group && !e.gone).map((e) => e.name) };
+  } catch (e) { return { ok: false }; }
+}
+// -> {ok, created: [names], there: [names already payroll employees], refused: [{name, why}], waiting: [names], words}
 export async function createEmployees(co, names, env = {}) {
-  const g = env.g || G, A = env.A || await import("./asstEntries.js"), list = Array.from(new Set((names || []).map((n) => String(n || "").trim()).filter(Boolean)));
-  const no = (words) => ({ ok: false, created: [], refused: [], words });
+  const g = env.g || G, A = env.A || await import("./asstEntries.js");
+  // (review 5) one a name, by the same key the check uses (case, spaces, punctuation folded)
+  const seenK = new Set(), list = [];
+  (names || []).forEach((n0) => { const n = String(n0 || "").trim(), k = nkey(n); if (n && k && !seenK.has(k)) { seenK.add(k); list.push(n); } });
+  const no = (words) => ({ ok: false, created: [], refused: [], waiting: [], words });
   if (!list.length) return no("No employee to create.");
-  if (empBusy) return no("FinCom is already creating employees in Tally: wait for it to finish.");
+  if (flight.what) return no(FLIGHT_WORDS[flight.what]);
   const gate = A.postGate(co);
   if (!gate.ok) return no(gate.why);
   if (!canCreateEmployees(co, g)) return no(EMP_NO_BRIDGE);
-  const home = env.home || employeeHome(env.rows, env.pay || payData(g)), masters = [], refused = [];
-  list.forEach((n) => { const x = TP.employeeMasterXml(n, home); if (x.why) refused.push({ name: n, why: x.why }); else masters.push({ id: "dc-te-" + (tpClient(co.id) || "none") + "-" + nkey(n).slice(0, 60), name: n, xml: x.xml }); });
-  const created = [];
+  const home = env.home || employeeHome(env.rows, env.pay || payData(g)), masters = [], refused = [], waiting = [], created = [], there = [];
+  const idOf = (n) => "dc-te-" + (tpClient(co.id) || "none") + "-" + nkey(n).slice(0, 60);
+  list.forEach((n) => {
+    if (heldEmp.has(co.id + ":" + idOf(n))) { waiting.push(n); return; }      // (review 4) sent already, waiting: not again
+    const x = TP.employeeMasterXml(n, home); if (x.why) refused.push({ name: n, why: x.why }); else masters.push({ id: idOf(n), name: n, xml: x.xml });
+  });
+  const exists = [];
   if (masters.length) {
-    empBusy = true;
+    flight.what = "create";
     let out = null;
     try { out = await g.Bridge.post({ company: A.postCompany(co), client: co.id, masters: masters.map((m) => ({ id: m.id, xml: m.xml })), vouchers: [] }); }
     catch (e) { out = { results: masters.map((m) => ({ id: m.id, ok: false, message: errWords(e) || "The request did not go through." })) }; }
-    finally { empBusy = false; }
+    finally { flight.what = ""; }
     masters.forEach((m) => {
       const x = [].concat((out && out.results) || []).find((r) => r && r.id === m.id);
       const said = String((x && (x.message || x.reason || x.word)) || "");
-      if (x && (x.ok || /already exists/i.test(said))) created.push(m.name);
-      else refused.push({ name: m.name, why: !x ? "Tally did not answer for this employee." : x.held ? "Queued for the Tally computer; not created yet. " + said : (refusalWords(said, x) || said || "Tally did not create it.").replace(/^Tally refused it[:.]\s*/, "") });
+      if (x && x.held) { heldEmp.set(co.id + ":" + m.id, { name: m.name, at: Date.now() }); waiting.push(m.name); }
+      else if (x && x.ok && !x.existed && !x.already && !/already exists/i.test(said)) created.push(m.name);
+      else if (x && (x.ok || /already exists/i.test(said))) exists.push(m.name);       // (review 5) decided by the read below
+      else refused.push({ name: m.name, why: !x ? "Tally did not answer for this employee." : (refusalWords(said, x) || said || "Tally did not create it.").replace(/^Tally refused it[:.]\s*/, "") });
     });
   }
-  // Tally's employees read again (the books' payroll read), so the check above the button is Tally's own list
-  if (created.length) { try { const b = g.S && g.S.books, P = g.Payroll; if (b && P && typeof P.into === "function" && b.payroll && b.payroll.book) { const x = {}; await P.into(x, b.payroll.book); if (x.payroll && (x.payroll.employees || []).length) b.payroll = x.payroll; } } catch (e) { /* read again with the books */ } }
+  // Tally's employees read again, so the check above the button is Tally's own list
+  const rr = created.length || exists.length || heldEmp.size ? await rereadEmployees(g) : { ok: false };
+  if (rr.ok) { const have = new Set(rr.employees.map(nkey)); Array.from(heldEmp.entries()).forEach(([k, v]) => { if (have.has(nkey(v.name))) heldEmp.delete(k); });
+    exists.forEach((n) => (have.has(nkey(n)) ? there : refused).push(have.has(nkey(n)) ? n : { name: n, why: "Tally already has “" + n + "”, but not as a payroll employee (a cost centre of another kind). Rename one of them in Tally, or make it an employee there" })); }
+  else exists.forEach((n) => refused.push({ name: n, why: "Tally says “" + n + "” already exists; FinCom could not read Tally’s employees again to tell whether it is a payroll employee. Read Tally’s employees again" }));
   const words = [created.length ? "Created " + created.length + " employee" + (created.length === 1 ? "" : "s") + " in Tally (" + created.join(", ") + ")." : "",
-    refused.length ? "Not created: " + refused.map((r) => r.name + " (" + String(r.why).replace(/[.\s]+$/, "") + ")").join("; ") + "." : ""].filter(Boolean).join(" ");
-  return { ok: !refused.length, created, refused, words };
+    there.length ? "Already in Tally’s payroll: " + there.join(", ") + "." : "",
+    waiting.length ? "Sent to Tally, waiting for the posting computer: " + waiting.join(", ") + " (not sent again)." : "",
+    refused.length ? "Not created: " + refused.map((r) => r.name + " (" + String(r.why).replace(/[.!\s]+$/, "") + ")").join("; ") + "." : ""].filter(Boolean).join(" ");
+  return { ok: !refused.length && !waiting.length, created, there, refused, waiting, words };
 }

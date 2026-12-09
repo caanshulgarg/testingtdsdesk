@@ -55,7 +55,36 @@ const out = {
   check: T.employeesCheck([{ name: "ravi  KUMAR." }, { name: "Zed Madeup" }], pay),
   unknown: T.employeesCheck([{ name: "Zed Madeup" }], { employees: [] }),
   xml: (await import("../app/src/lib/tallyPayroll.js")).employeeMasterXml("Zed & Co Madeup", { parent: "Staff", category: "Primary Cost Category" }),
+  // (review 1) a straight apostrophe inside the name
+  dsouza: T.refusedCentres(R("Ravi D'Souza Madeup")),
+  dsouzaWords: T.refusalWords(R("Ravi D'Souza Madeup"), null, { pay }),
+  // (review 3) errors as well as exceptions; never with altered or created above nought
+  errors: T.refusalWords("Tally's reply: created 0 of 1, errors 1: Ledger 'Rent Madeup' does not exist!"),
+  altered: T.refusalWords("Tally's reply: created 0 of 2, altered 1, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"),
+  createdSome: T.refusalWords("Tally's reply: created 1 of 2, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"),
+  alteredX: T.refusalWords("Tally's reply", { created: 0, altered: 1, exceptions: 1 }),
 };
+// (review 4, 5, 7) the create path with the bridge, the books and Tally faked
+const posts = [], A = { postGate: () => ({ ok: true }), postCompany: () => "Made-up Co" };
+let answer = "exists", reread = ["Ravi Kumar"];
+const g = { Bridge: { st: { version: "2.5.24", state: "ok", caps: ["payrollEmployees"] }, cfg: () => ({}),
+    post: async (pl) => { posts.push(pl); return { ok: true, results: pl.masters.map((m) => answer === "held" ? { id: m.id, ok: false, held: true, message: "Waiting for the Tally computer" }
+      : { id: m.id, ok: false, created: 0, exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre '" + (m.xml.match(/NAME="([^"]*)"/) || [])[1] + "' already exists!" }) }; } },
+  S: { books: { payroll: { book: "b1", employees: [{ name: "Ravi Kumar" }] } } },
+  Payroll: { into: async (x) => { x.payroll = { book: "b1", employees: reread.map((name) => ({ name })) }; } } };
+const co = { id: "c1" };
+out.dedupe = await T.createEmployees(co, ["Zed Madeup", "zed  MADEUP.", "Ravi Kumar"], { g, A, home: { parent: "", category: "Primary Cost Category" } });
+out.dedupePosts = posts.length ? posts[0].masters.length : 0;
+reread = ["Ravi Kumar", "Zed Madeup"]; out.existsEmp = await T.createEmployees(co, ["Zed Madeup"], { g, A, home: {} });
+answer = "held"; reread = ["Ravi Kumar"]; const n0 = posts.length;
+out.held1 = await T.createEmployees(co, ["Held Madeup"], { g, A, home: {} });
+out.held2 = await T.createEmployees(co, ["Held Madeup"], { g, A, home: {} });
+out.heldPosts = posts.length - n0;
+T.flight.what = "create"; out.approveBusy = await T.approveTallyPayroll({}, {}); T.flight.what = "approve";
+out.createBusy = await T.createEmployees(co, ["Zed Madeup"], { g, A, home: {} }); T.flight.what = "";
+out.noVersion = T.bridgeState({ id: "c1" }, { TCloud: { on: () => true, has: () => true, postThrough: () => ({ version: "", id: "go-abc", computer: "MADEUP-PC" }), pane: { devices: [] } } });
+out.noVersionLocal = T.bridgeState({ id: "c1" }, { Bridge: { st: { version: "", state: "ok" }, cfg: () => ({}) } });
+out.notHeard = T.bridgeState({ id: "c1" }, { Bridge: { st: { version: "", state: "off" }, cfg: () => ({}) } });
 process.stdout.write(JSON.stringify(out));
 """
 W = json.loads(subprocess.run(["node", "--input-type=module", "-e", WORDS], cwd=HERE, capture_output=True, text=True, check=True).stdout)
@@ -67,6 +96,15 @@ ok(W["other"] == "Tally refused it: Voucher Type 'Pay Slip' does not exist!", "o
 ok(W["none"] == "" and W["created"] == "", "no exception text: not called a refusal (the genuinely unknown case keeps its words)")
 ok(W["why"].startswith("Tally refused it.") and W["part"].startswith("Tally refused it.") and "incomplete" not in W["part"], "the part's words (proof) from what Tally said, also for a part saved with the old words")
 ok(W["check"] == {"known": True, "missing": ["Zed Madeup"]} and W["unknown"] == {"known": False, "missing": []}, "the pre-check: names compared without case, spaces or punctuation; unknown list: nothing held")
+ok(W["dsouza"] == ["Ravi D'Souza Madeup"] and "“Ravi D'Souza Madeup”" in W["dsouzaWords"] and "“Souza" not in W["dsouzaWords"], "a name with an apostrophe (D'Souza) caught whole (%s)" % W["dsouza"])
+ok(W["errors"] == "Tally refused it: Ledger 'Rent Madeup' does not exist!", "“errors 1:” is a refusal too (%s)" % W["errors"])
+ok(W["altered"] == "" and W["createdSome"] == "" and W["alteredX"] == "", "altered or created above nought: never called a refusal")
+ok(W["dedupePosts"] == 2 and "Zed Madeup" in json.dumps(W["dedupe"]), "the same employee twice (case, spaces, punctuation): one master (%d sent)" % W["dedupePosts"])
+ok(W["dedupe"]["created"] == [] and "not as a payroll employee" in W["dedupe"]["words"] and "Already in Tally’s payroll: Ravi Kumar" in W["dedupe"]["words"], "“already exists” is not counted created: decided by Tally's employees read again (%s)" % W["dedupe"]["words"])
+ok(W["existsEmp"]["created"] == [] and W["existsEmp"]["there"] == ["Zed Madeup"] and "Already in Tally’s payroll: Zed Madeup" in W["existsEmp"]["words"] and "Created" not in W["existsEmp"]["words"], "already exists and is an employee now: said so, not “Created”")
+ok("Sent to Tally, waiting for the posting computer: Held Madeup" in W["held1"]["words"] and "waiting for the posting computer" in W["held2"]["words"] and W["heldPosts"] == 1, "held by the queue: “Sent to Tally, waiting for the posting computer”; a second press sends nothing (%d sent)" % W["heldPosts"])
+ok(W["approveBusy"].get("busy") and "Creating employees" in W["approveBusy"]["why"] and "Posting to Tally now" in W["createBusy"]["words"], "one in flight: Approve waits while employees are created, Create while posting")
+ok(W["noVersion"]["state"] == "old" and "an older bridge" in W["noVersion"]["words"] and W["noVersionLocal"]["state"] == "old" and W["notHeard"]["state"] == "unknown", "a bridge that is there with no version: old (“an older bridge”), never left on Checking; none answering: unknown")
 x = W["xml"].get("xml", "")
 ok(x.startswith('<COSTCENTRE NAME="Zed &amp; Co Madeup" ACTION="Create">') and "<PARENT>Staff</PARENT>" in x and "<CATEGORY>Primary Cost Category</CATEGORY>" in x and "<FORPAYROLL>Yes</FORPAYROLL>" in x and "PAN" not in x and "BANK" not in x and x.count("<") == 12,
    "the employee master: a COSTCENTRE with its name, parent, category and FORPAYROLL only")
@@ -119,7 +157,7 @@ SEED = """([data]) => { S.firm.firmName = "Sample & Co";
   CloudTally.call = async () => ({ok: true, via: "cloud", ledgers: LED.map((n) => ({name: n, group: ""}))});
   window.tallyVia = () => "bridge";
   Bridge.post = async (pl) => { const F = window.__f; F.posts.push(JSON.parse(JSON.stringify(pl))); await new Promise((r) => setTimeout(r, 200));
-    const ms = (pl.masters || []).map((m) => F.masterAnswer === "ok" ? {id: m.id, ok: true, created: 1, word: "Created in Tally"} : {id: m.id, ok: false, created: 0, exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1: Category 'Made-up Branch' does not exist!"});
+    const ms = (pl.masters || []).map((m) => F.masterAnswer === "ok" ? {id: m.id, ok: true, created: 1, word: "Created in Tally"} : F.masterAnswer === "held" ? {id: m.id, ok: false, held: true, message: "Waiting for the Tally computer"} : {id: m.id, ok: false, created: 0, exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1: Category 'Made-up Branch' does not exist!"});
     const vs = (pl.vouchers || []).map((v) => F.voucherAnswer === "ok" ? {id: v.id, ok: true, created: 1, vchId: "101", word: "In Tally (verified)"}
       : {id: v.id, ok: false, state: "unknown", created: 0, exceptions: 1, reason: F.voucherAnswer, message: F.voucherAnswer});
     return {ok: true, company: pl.company, results: ms.concat(vs)}; };
@@ -165,6 +203,14 @@ try:
         pg.click("[data-keep]"); settle(pg, 500)
         ok(step(pg) == "3" and prims(pg) == ["save-settings"], "step 3 Settings: Save settings the one primary (%s)" % prims(pg))
         ok(pg.locator("[data-save-settings]").is_disabled() and "Pick the Tally pay head for Basic" in txt(pg, "[data-settings-need]"), "Save settings off until the pay head is picked, saying so (%s)" % txt(pg, "[data-settings-need]"))
+        # (review 2) "Post as a journal this month": the journal's needs, Save settings can be pressed
+        pg.click("[data-journal-once]"); settle(pg, 300)
+        ok(not pg.locator("[data-save-settings]").is_disabled() and pg.locator("[data-preview=journal]").count() == 1, "as a journal this month: Save settings on (the journal's needs, not the pay heads)")
+        pg.click("text=Post as Tally Payroll instead"); settle(pg, 300)
+        # (review 6) a member who may not save: the reason shown
+        pg.evaluate("() => { S.account.me.role = 'viewer'; render(); return true; }"); settle(pg, 500)
+        ok(pg.locator("[data-save-settings]").is_disabled() and "Only the owner or staff can save these settings" in txt(pg, "[data-settings-need]"), "may not save: Save settings off, saying why")
+        pg.evaluate("() => { S.account.me.role = 'owner'; render(); return true; }"); settle(pg, 500)
         pg.select_option("[data-preview=tally] select[aria-label^='Tally pay head']", "Basic Pay"); settle(pg, 300)
         pg.select_option("[data-pick-payable]", "Salary Payable"); settle(pg, 300)
         ok(not pg.locator("[data-save-settings]").is_disabled() and pg.locator("[data-settings-unsaved]").count() == 1, "picked: Save settings on, “Not saved yet”")
@@ -188,6 +234,7 @@ try:
         pr = txt(pg, "[data-proof]")
         ok("Tally refused it" in pr and "Ravi Kumar has PF Employee 12%" in pr and "incomplete" not in pr and "Day Book" not in pr and pg.locator("[data-create-emps]").count() == 0, "the proof: Tally refused it, the pay-head words, never “reply incomplete” (%s)" % pr[:200])
         print("== 2. an employee Tally's payroll lacks")
+        # (review 6) the reason for one employee: "Create this employee in Tally"
         pg.evaluate("() => { window.__f.voucherAnswer = 'ok'; window.__f.entry = Object.assign({}, window.__f.entry, {state: 'ready'}); S.books.payroll.employees = S.books.payroll.employees.filter((e) => e.name !== 'Mehta, Sunil'); return true; }")
         remount(pg)
         em = txt(pg, "[data-emp-missing]")
@@ -198,7 +245,10 @@ try:
         ok(not pg.locator("[data-create-emps]").is_disabled() and "Create this employee in Tally" in txt(pg, "[data-create-emps]"), "a bridge that takes it: “Create this employee in Tally”")
         shot(pg, "create-employees", "[data-post=tally]")
         n0 = len(pg.evaluate("() => window.__f.posts"))
-        pg.click("[data-create-emps]"); pg.wait_for_selector("[data-emp-created]", timeout=10000); settle(pg, 300)
+        ok("Create this employee in Tally, then post." in txt(pg, "[data-approve-why]") and pg.locator("[data-reread-emps]").count() == 1, "one employee: “Create this employee in Tally”; “Read Tally’s employees again” offered")
+        pg.click("[data-reread-emps]"); settle(pg, 500)
+        ok("Could not read Tally’s employees again" in txt(pg, "[data-emp-created]") or "Read Tally’s employees again:" in txt(pg, "[data-emp-created]"), "Read again: said what came of it (%s)" % txt(pg, "[data-emp-created]"))
+        pg.click("[data-create-emps]"); pg.wait_for_function("() => /Not created/.test((document.querySelector('[data-emp-created]') || {}).textContent || '')", timeout=10000); settle(pg, 300)
         ec = txt(pg, "[data-emp-created]")
         ok(pg.get_attribute("[data-emp-created]", "data-emp-created") == "bad" and "Not created: Mehta, Sunil (Tally's reply" not in ec and "Mehta, Sunil" in ec and "Made-up Branch" in ec and pg.locator("[data-emp-missing]").count() == 1, "refused by Tally: the name and Tally's reason, still listed (%s)" % ec)
         pg.evaluate("() => { window.__f.masterAnswer = 'ok'; return true; }")
@@ -226,6 +276,15 @@ try:
         ok("Install FinCom Bridge 2.5.18 to post Tally Payroll" in ins and "has 2.5.17, 2.5.18 is needed" in ins and pg.locator("[data-approve]").count() == 0, "known 2.5.17: the install line naming the version found and the one needed (%s)" % ins[:120])
         pg.evaluate("() => { window.__f.bridge = {version: '2.5.24', caps: []}; return true; }"); remount(pg)
         ok(pg.locator("[data-install]").count() == 0 and pg.locator("[data-bridge-checking]").count() == 0 and pg.locator("[data-approve]").count() == 1, "known 2.5.24: nothing asked, Approve offered")
+        pg.evaluate("() => { window.__f.bridge = {version: '', caps: []}; return true; }"); remount(pg)
+        ok("an older bridge, 2.5.18 is needed" in txt(pg, "[data-install]") and pg.locator("[data-bridge-checking]").count() == 0, "a posting bridge with no version: the install line (“an older bridge”), never Checking forever")
+        pg.evaluate("() => { window.__f.bridge = {version: '2.5.24', caps: []}; return true; }")
+        print("== 7. the shared reasons (Post to Tally page, bills and bank)")
+        rr = pg.evaluate("""() => { const R = (m) => (postReasonFor(m) || {}).id; return {exc: R("Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), err: R("Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed Madeup' does not exist!"),
+          alt: R("Tally's reply: created 0 of 2, altered 1, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), cr: R("Tally's reply: created 1 of 2, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), led: R("Tally's reply: created 0 of 1, exceptions 1: Ledger 'Rent Madeup' does not exist!"), none: R("Tally's reply: created 0 of 1"),
+          words: (postReasonFor("Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed Madeup' does not exist!") || {}).reason}; }""")
+        ok(rr["exc"] == "tallyrefused" and rr["err"] == "tallyrefused" and rr["words"] == "Tally refused it: Cost Centre 'Zed Madeup' does not exist!" and rr["led"] == "ledger", "exceptions or errors, nothing created: “Tally refused it” in Tally's words (%s)" % rr)
+        ok(rr["alt"] == "incomplete" and rr["cr"] == "incomplete" and rr["none"] == "incomplete", "altered, created, or no exception text: as before; a missing ledger keeps its own reason (%s)" % rr)
         ok(len([x for x in prims(pg) if x]) <= 1, "never two primary buttons (%s)" % prims(pg))
         ctx.close(); br.close()
 finally:
