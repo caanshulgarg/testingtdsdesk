@@ -265,14 +265,17 @@ function postTallyIdOf(e, r, ids, marks, job){
   String((job && job.message) || "").replace(/(?:voucher(?: id)?|Tally id|LASTVCHID>?)\s*(\d{3,})/gi, (a, n) => { if (!known.includes(n)) known.push(n); return a; });
   out.ids = known.sort((a, b) => +a - +b);
   const pick = (o) => Object.assign(out, o);
+  // (as 96-bank-sent-heal) a batch Tally answered with some entries altered (FinCom's REMOTEID sent again) is not a run of
+  // new ids one after another: its last id and count say nothing of this entry's id, so they are not shown as one
+  const mixed = num(r && r.altered) > 0 || num(ids && ids.altered) > 0 || num(t.altered) > 0;
   if (last && digits(last.vch) && s(last.vch) !== billNo) return pick({vch: s(last.vch), how: "mark"});
   if (r && digits(r.vchId)) return pick({vch: s(r.vchId)});
-  if (r && digits(r.batchEnd)) return num(r.batchN) > 1 ? pick({batchEnd: s(r.batchEnd), batchN: num(r.batchN)}) : pick({vch: s(r.batchEnd)});
+  if (!mixed && r && digits(r.batchEnd)) return num(r.batchN) > 1 ? pick({batchEnd: s(r.batchEnd), batchN: num(r.batchN)}) : pick({vch: s(r.batchEnd)});
   if (ids && digits(ids.reply_vch)) return pick({vch: s(ids.reply_vch)});
-  if (ids && digits(ids.batch_end)) return num(ids.batch_n) > 1 ? pick({batchEnd: s(ids.batch_end), batchN: num(ids.batch_n)}) : pick({vch: s(ids.batch_end)});
+  if (!mixed && ids && digits(ids.batch_end)) return num(ids.batch_n) > 1 ? pick({batchEnd: s(ids.batch_end), batchN: num(ids.batch_n)}) : pick({vch: s(ids.batch_end)});
   if (r && digits(r.masterId) && r.ok) return pick({vch: s(r.masterId)});
   if (digits(t.vch)) return pick({vch: s(t.vch)});
-  if (digits(t.batchEnd)) return num(t.batchN) > 1 ? pick({batchEnd: s(t.batchEnd), batchN: num(t.batchN)}) : pick({vch: s(t.batchEnd)});
+  if (!mixed && digits(t.batchEnd)) return num(t.batchN) > 1 ? pick({batchEnd: s(t.batchEnd), batchN: num(t.batchN)}) : pick({vch: s(t.batchEnd)});
   if (digits(t.masterId)) return pick({vch: s(t.masterId)});
   if (typed && (!digits(typed) || typed === billNo)){
     if (r && digits(r.lastVchId)) return pick({vch: s(r.lastVchId), suspect: true});

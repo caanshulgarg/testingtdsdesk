@@ -194,10 +194,11 @@ export async function downloadXml(co, d, list) {
   if (ok) await Drafts.save(co.id, d, "downloaded the Tally XML (" + d.vouchers.length + " voucher" + (d.vouchers.length === 1 ? "" : "s") + ")");
   return ok;
 }
-// the Tally voucher id a result names (the bridge's exact id, else the one voucher of its batch, else its number)
+// the Tally voucher id a result names (the bridge's exact id, else the one voucher of its batch, else its number); a batch
+// with an entry altered (its REMOTEID sent again) is not read as one new id
 export function tallyIdOf(x) {
   const dig = (v) => (/[1-9]/.test(String(v == null ? "" : v)) ? String(v) : "");
-  return dig(x && x.vchId) || (x && Number(x.batchN || 1) <= 1 ? dig(x.batchEnd) : "") || dig(x && x.masterId) || dig(x && x.vchNumber) || "";
+  return dig(x && x.vchId) || (x && Number(x.batchN || 1) <= 1 && !(Number(x.altered) > 0) ? dig(x.batchEnd) : "") || dig(x && x.masterId) || dig(x && x.vchNumber) || "";
 }
 // Tally's refusal in plain words (the Post page's own table of reasons, postReasonFor), else Tally's words as they came
 export function plainWhy(msg, cid) {

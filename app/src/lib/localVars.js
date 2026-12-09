@@ -10,9 +10,10 @@ const USERS = {
   "--bk-dr-h": ".bsp-drawer",
   "--toast-lift": "#toast",
 };
-let sheet = null;
-const rules = {};
+let sheet = null, rules = {};
 function rule(k) {
+  // (review) its <style> taken out of the page: made again
+  if (sheet && !(sheet.ownerNode && sheet.ownerNode.isConnected)) { sheet = null; rules = {}; }
   if (rules[k]) return rules[k];
   if (!sheet) { const el = document.createElement("style"); el.setAttribute("data-local-vars", ""); document.head.appendChild(el); sheet = el.sheet; }
   sheet.insertRule(USERS[k] + " {}", sheet.cssRules.length);
@@ -21,8 +22,8 @@ function rule(k) {
 // v "" or null: taken away
 export function setLocalVar(k, v) {
   const hs = document.documentElement.style, x = v == null ? "" : String(v);
-  if (hs.getPropertyValue(k) === x) return;
-  if (x) hs.setProperty(k, x); else hs.removeProperty(k);
+  if (hs.getPropertyValue(k) !== x) { if (x) hs.setProperty(k, x); else hs.removeProperty(k); }
   if (!USERS[k]) return;
-  try { const r = rule(k); if (x) r.style.setProperty(k, x); else r.style.removeProperty(k); } catch (e) { /* the root's value stays */ }
+  // (review) the rule's own value compared, so a write that once failed is made the next time
+  try { const r = rule(k); if (r.style.getPropertyValue(k) !== x) { if (x) r.style.setProperty(k, x); else r.style.removeProperty(k); } } catch (e) { /* the root's value stays */ }
 }
