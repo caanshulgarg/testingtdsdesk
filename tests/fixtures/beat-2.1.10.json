@@ -1,13 +1,16 @@
 {
   "addonSilent": [],
   "allowlist": {
-    "hash": "86bfeef4aa62999854852cee4177f293b88d8d81d428fb376f2e566472dd63b0",
+    "hash": "96f8ad8e626d4f95d5d2c5b1cb0c9b1d80379ec1b5a9c314c4560d051a756c97",
     "measured": false
   },
   "autoUpdate": true,
   "bankAlerts": [],
   "bridgePort": 9100,
   "busySince": "",
+  "caps": [
+    "payrollEmployees"
+  ],
   "changeNumbers": {
     "GARG SHEKHAR & COMPANY": {
       "altmstid": 3,
@@ -146,6 +149,6 @@
     "offered": ""
   },
   "updating": false,
-  "version": "2.5.24",
+  "version": "2.5.25",
   "windowsUser": ""
 }

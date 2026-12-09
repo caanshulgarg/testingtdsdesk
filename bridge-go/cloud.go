@@ -1380,6 +1380,7 @@ func beatBody(tally bool, tstate, tsince string, open, ports, cos []any) M {
 		"updating": keepRunning(), "dailyAt": keepDailyAt(), "nightlyAt": keepDailyAt(), "lastRun": keepLastRun(), "paused": paused(), "notAnsweringSince": notAnsweringSince(),
 		"lastRead": lastReadAt(), "events": true, "computer": computerName(), "allowlist": allowListBeat(),
 		"postOnly": toAny(postOnlyList()), // round 11: the companies this computer may post to (empty: any)
+		"caps":     bridgeCaps(),          // 2.5.25: what this bridge takes beyond the usual ("payrollEmployees", employees2525.go)
 		// round 15: the batch sizes applied (the file's, or FinCom's), and when FinCom last set them
 		"postBatchBills": postBatchBills(), "postBatchBank": postBatchBank(), "settingsAt": cfgS("SettingsAt"),
 		// round 18 (prospective only): each company's starting point, and its latest FinComCompany numbers; whether old

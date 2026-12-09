@@ -1,0 +1,28 @@
+FINCOM BRIDGE 2.5.25 - TEST SHEET (2.5.24's sheet, docs/bridge-2.5.24-test-sheet.txt, still applies; 2.5.25's changes here)
+
+File:        FinComBridge-Setup-2.5.25.exe (not built yet: the fingerprint goes here when it is)
+             The paper: docs/bridge-2.5.25-notes.md. Branch next-fix-bridge-emp.
+
+2.5.25 adds ONE request to Tally, FinComEmployeeMaster: a payroll employee created as one Cost Centre master, Create
+only. It is "not yet measured" on the allow-list until item 1 is done. The same rules as before: each request stopped
+at 2 s, one request at a time, postings first, never while someone is typing in Tally, only this user's own Tally,
+tally.ini never written. Use the test company ZZ TEST with made-up names only.
+
+ 1. Time the new request (FinComEmployeeMaster) against the 2 s rule.
+    Check: in FinCom's Payroll page for ZZ TEST, with a made-up employee on the sheet that Tally does not have, press
+    "Create this employee in Tally". You should see in the bridge's log one FinComEmployeeMaster request, answered well
+    under 2 s, and the employee in Tally under Payroll Info > Employees with the group and category FinCom showed.
+    Put the worst time seen on the allow-list (allowlist.go and docs/tally-allowlist.md) before release.
+ 2. Several employees at once.
+    Check: three made-up missing employees, Create pressed once. You should see three FinComEmployeeMaster requests, one
+    after another (never two at once), each reported on its own (created), and a posting already going finishes first.
+ 3. An employee Tally already has.
+    Check: create the same made-up name again from FinCom (or one that exists as a cost centre of another kind). You should
+    see Tally's own words ("... already exists") for that employee, nothing altered in Tally.
+ 4. Never an Alter or a Delete.
+    Check (support only, with the bridge's local /import): send a COSTCENTRE with ACTION="Alter" or "Delete", or with any
+    other field (PAN, date of joining). You should see it refused by the bridge in plain words and no request in Tally.
+ 5. The button.
+    Check: with 2.5.25 running, FinCom's Payroll page shows Create switched on (the bridge says payrollEmployees in its
+    heartbeat and status); with 2.5.24 it stays off.
+ 6. While someone is typing in Tally: press Create. You should see it wait until the typing stops, then go.

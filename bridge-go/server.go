@@ -474,7 +474,9 @@ func route(w http.ResponseWriter, r *http.Request, path string, qs url.Values, b
 			"tallyOff": tallyOffBeat(why253),
 			// linkguid.go: this bridge posts and deletes only by the linked company's GUID; FinCom sends a posting or a
 			// deletion straight to a bridge only when it says so (an older one ignores the GUID)
-			"linkGuid": true}, nil // 2.5.3; 2.5.11: tallyOff
+			"linkGuid": true,
+			// 2.5.25: what this bridge takes beyond the usual ("payrollEmployees": a payroll employee created; employees2525.go)
+			"caps": bridgeCaps()}, nil // 2.5.3; 2.5.11: tallyOff
 	case "/companies":
 		list := []any{}
 		for _, s := range openCompanies(false) {

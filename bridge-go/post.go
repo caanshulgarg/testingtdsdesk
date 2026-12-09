@@ -129,7 +129,8 @@ func isBankItem(it M) bool {
 }
 
 // why an entry cannot be sent at all ("" when it can): no valid date, or not a VOUCHER, LEDGER or GROUP (a voucher type
-// may only have its numbering changed: no other field, and only an Alter)
+// may only have its numbering changed: no other field, and only an Alter; 2.5.25: a COSTCENTRE only as a new payroll
+// employee exactly as FinCom builds it, employees2525.go)
 func cannotSend(x string) string {
 	// fix in place (decision 7 of 23-Nov-2026): an existing voucher, ledger or group is never altered by a posting; the
 	// two approved fix forms (fixalter.go) are the only way
@@ -156,8 +157,14 @@ func cannotSend(x string) string {
 	if re(`^\s*<VOUCHER\b`).MatchString(x) && !re(tagOpenRe("DATE")+`(19|20)\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])</DATE\s*>`).MatchString(x) {
 		return "The entry has no valid date, so it was not sent to Tally."
 	}
+	// 2.5.25 (the owner's approval of 09-Dec-2026; employees2525.go): a payroll employee created, ONE COSTCENTRE exactly as
+	// FinCom builds it (Create only; its name, an optional employee group, the cost category, For payroll Yes); any other
+	// cost centre, an Alter or a Delete of one, or one with another field, is refused in plain words
+	if re(`(?i)^\s*<\s*COSTCENTRE\b`).MatchString(x) {
+		return employeeMasterShape(x)
+	}
 	if !re(`^\s*<(VOUCHER|LEDGER|GROUP)\b`).MatchString(x) && !vtOnly {
-		return "Only VOUCHER, LEDGER or GROUP objects can be posted, or a voucher type's numbering changed."
+		return "Only VOUCHER, LEDGER or GROUP objects or a new payroll employee can be posted, or a voucher type's numbering changed."
 	}
 	return ""
 }

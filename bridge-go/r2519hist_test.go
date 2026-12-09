@@ -42,7 +42,7 @@ func allowListRows2518() string {
 	for _, id := range added2519 {
 		delete(list, id)
 	}
-	for _, id := range []string{fixVoucherID, fixLedgerID} { // fix in place (fixalter.go): added after 2.5.19
+	for _, id := range []string{fixVoucherID, fixLedgerID, employeeImportID} { // fix in place (fixalter.go), 2.5.25's employee master: added after 2.5.19
 		delete(list, id)
 	}
 	for id, add := range allowChanged2519 {

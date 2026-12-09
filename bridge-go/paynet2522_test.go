@@ -306,7 +306,7 @@ func TestPayNet2522NoRequestChange(t *testing.T) {
 			t.Errorf("%s added to the entry request or the generic kept list", f)
 		}
 	}
-	if len(tallyAllowList) != r2521Requests || allowListHash(allowListRows()) != r2522TableHash || r2522TableHash[:8] != "86bfeef4" {
+	if requestsBefore2525() != r2521Requests || allowListHash(allowListRows2524()) != r2522TableHash || r2522TableHash[:8] != "86bfeef4" {
 		t.Fatal("the allow-list changed")
 	}
 	if recorderLimitMs() > 2000 || payrollLimitMs() != 3000 {

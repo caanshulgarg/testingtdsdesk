@@ -374,6 +374,7 @@ var requestClass = map[string]string{
 	"TDSDeskKeepList":  "keepAbove",
 	"Import":           "import",
 	payrollImportID:    "import",
+	employeeImportID:   "import",
 	fixVoucherID:       "import",
 	fixLedgerID:        "import",
 	"TDSDeskCompanies": "undated", "TDSDeskCompanyInfo": "undated", "FinComCompany": "undated", "FinComFree": "undated",
