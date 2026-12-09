@@ -9,6 +9,8 @@ import "./vendorRecon.js";
 import { paintTurn } from "./upProgress.js";
 // the one-time AI column reading of a bank statement sheet and a 24Q salary sheet, on SheetAI below (aiColumns.js)
 import { forPage as aiColsFor } from "./aiColumns.js";
+// what makes two sheets the same layout: the tab's name without its month, the heading names shared (layoutKeys.js)
+import { tabKey, headSet, overlap, FIRM_NEAR, CLOSEST } from "./layoutKeys.js";
 /* ================================================================== */
 /* A register uploaded as a sheet or JSON becomes entries to review   */
 /* ================================================================== */
@@ -32,8 +34,9 @@ import { forPage as aiColsFor } from "./aiColumns.js";
 //                                    a guess the user confirms or changes, then saves (who, when)
 //   SheetFmt.apply(fmt, grid, hi)  → documents: FinCom's own rules work out every figure (the AI never decides one)
 //   SheetImport.*                  → the panel: the mapping, the questions, the documents made
-// Formats are kept on the client (co.sheetFormats, riding the client's sync) or for the firm (S.firm.sheetFormats);
-// a deleted one is kept with who, when and why (soft).
+// Formats are kept for the firm (S.firm.sheetFormats, the firm's record: every client and user; the default since
+// 09-Dec-2026) or for one client (co.sheetFormats, riding the client's sync); the client's own come first. A deleted one is
+// kept with who, when and why (soft).
 
 const SHEET_FIELDS = [["date", "Invoice date"], ["no", "Invoice no."], ["party", "Party name"], ["gstin", "Party GSTIN"], ["pos", "Place of supply"],
   ["taxable", "Taxable value"], ["rate", "GST rate %"], ["igst", "IGST"], ["cgst", "CGST"], ["sgst", "SGST / UTGST"], ["cess", "Cess"],
@@ -106,15 +109,32 @@ const SheetFmt = {
     }
     return 0;
   },
+  // (the owner, 09-Dec-2026: next month's sheet is the same layout) the tab's name without its month or figures
+  // ("Register Nov 2026" and "Register Dec 2026" alike); fingerprintWas: the key formats were saved under before
   fingerprint(head, sheet){
+    const names = (head || []).map(h => this.norm(h));
+    return "f" + fpHash(names.join("|") + "#" + names.length + "#" + tabKey(sheet));
+  },
+  fingerprintWas(head, sheet){
     const names = (head || []).map(h => this.norm(h));
     const sh = String(sheet || "").toLowerCase().replace(/\d+/g, "#").replace(/[^a-z#]+/g, "");
     return "f" + fpHash(names.join("|") + "#" + names.length + "#" + sh);
   },
-  // the client's and the firm's saved formats (not deleted), newest first
+  // the client's saved formats (not deleted), newest first, then the firm's: a client's own format comes before the firm's
   saved(cid){
-    const co = CO(cid) || {}, firm = (S.firm && S.firm.sheetFormats) || [];
-    return [].concat(co.sheetFormats || [], firm).filter(f => f && !f.deleted).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+    const co = CO(cid) || {}, firm = (S.firm && S.firm.sheetFormats) || [], live = l => l.filter(f => f && !f.deleted).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+    return live(co.sheetFormats || []).concat(live(firm));
+  },
+  // how many heading names a sheet shares with a saved format (its headers), of the larger of the two
+  likeness(fmt, head){ return Array.isArray(fmt && fmt.headers) ? overlap(headSet(head, h => this.norm(h)), headSet(fmt.headers)) : {same: 0, of: 0, pct: 0}; },
+  // the saved formats nearest this sheet that FinCom does not read by itself, best first (85% of the heading
+  // names the same, and of the columns the saved mapping reads): the closest is chosen to start from, on the mapping (no AI
+  // asked; the person may choose FinCom's AI instead)
+  closest(head, cid, side){
+    const names = headSet(head, h => this.norm(h));
+    const mapped = f => { const used = Object.values(f.map || {}).filter(Boolean); return used.length ? used.filter(n => names.has(n)).length / used.length : 0; };
+    return this.saved(cid).filter(f => (!side || !f.side || f.side === side) && Array.isArray(f.headers))
+      .map(f => Object.assign({fmt: f}, this.likeness(f, head))).filter(x => x.pct >= CLOSEST && mapped(x.fmt) >= CLOSEST).sort((a, b) => b.pct - a.pct).slice(0, 5);
   },
   // the official and marketplace formats FinCom knows by its own rules (no AI, no saving)
   builtin(head, side){
@@ -161,7 +181,7 @@ const SheetFmt = {
     const b = this.builtin(head, side), fp = this.fingerprint(head, sheet);
     // (next-zoho-sheet-followups) a Zoho export the client saved its own mapping for, this very header: that mapping
     // first (made before FinCom knew Zoho's layout, or put right by a person); a layout only near it is Zoho's rule
-    const mine = b && b.builtin === "zoho-invoice" && ((CO(cid) || {}).sheetFormats || []).find(f => f && !f.deleted && f.fp === fp && (!side || !f.side || f.side === side));
+    const mine = b && b.builtin === "zoho-invoice" && ((CO(cid) || {}).sheetFormats || []).find(f => f && !f.deleted && (f.fp === fp || f.fp === this.fingerprintWas(head, sheet)) && (!side || !f.side || f.side === side));
     // (review of 4bd26c5e9: one saved before FinCom read Zoho's status brought back Draft and Void invoices, and one with
     // SubTotal as the taxable value took it once a line.) The rule's essentials are laid on top: the status column, one
     // invoice a number, its Total (and SubTotal) once, its own figures; the saved mapping keeps only its other column
@@ -185,13 +205,22 @@ const SheetFmt = {
       return {fmt: Object.assign({}, mine, {map, transforms: Object.assign({}, mine.transforms, {groupByNo: true, docTotal: true, docTaxable, zoho: tx.zoho})}), how: "known"};
     }
     if (b) return {fmt: b, how: "builtin"};
-    const list = this.saved(cid).filter(f => !side || !f.side || f.side === side);
-    const same = list.find(f => f.fp === fp);
-    if (same) return {fmt: same, how: "known"};
+    // (the owner, 09-Dec-2026) the client's own formats first, then the firm's (learnt once, for every client): the very
+    // layout (this key, or the key it was saved under before), then a near one. drift: every column the saved mapping reads
+    // is still here by name, and at most three columns more or fewer; for the firm's formats (saved from another client)
+    // also 90% of the heading names the same, so two different layouts with like headings are never taken for each other
+    // (closest: asked, SheetImport.start)
+    const was = this.fingerprintWas(head, sheet), co = CO(cid) || {}, one = f => f && !f.deleted && (!side || !f.side || f.side === side);
+    // (a firm's format saved from this very client reads this client's sheets as its own did: the 90% is for the others)
+    const all = this.saved(cid).filter(one), ownL = all.filter(f => (co.sheetFormats || []).includes(f)), fromHere = all.filter(f => !ownL.includes(f) && f.cid && f.cid === (co.id || cid));
+    const mineL = ownL.concat(fromHere), firmL = all.filter(f => !mineL.includes(f));
     const names = new Set(head.map(h => this.norm(h)));
-    // drift: every column the saved mapping reads is still here by name, and at most three columns more or fewer
-    const near = list.find(f => { const used = Object.values(f.map || {}).filter(Boolean); return used.length >= 3 && used.every(n => names.has(n)) && Math.abs((f.cols || 0) - head.length) <= 3; });
-    return near ? {fmt: near, how: "drift"} : null;
+    const near = f => { const used = Object.values(f.map || {}).filter(Boolean); return used.length >= 3 && used.every(n => names.has(n)) && Math.abs((f.cols || 0) - head.length) <= 3; };
+    for (const l of [mineL, firmL]){ const same = l.find(f => f.fp === fp || f.fp === was); if (same) return {fmt: same, how: "known"}; }
+    const mineNear = mineL.find(near);
+    if (mineNear) return {fmt: mineNear, how: "drift"};
+    const firmNear = firmL.filter(f => near(f) && this.likeness(f, head).pct >= FIRM_NEAR).sort((a, c) => this.likeness(c, head).pct - this.likeness(a, head).pct)[0];
+    return firmNear ? {fmt: firmNear, how: "drift"} : null;
   },
   // next-fix-sheetgst (17-Nov-2026): a saved layout made before the sheet had a GSTIN column, read by it as "drift", dropped
   // the column without a word. The columns a field is known by, sure enough to read with no question (the party's GSTIN only)
@@ -1242,12 +1271,33 @@ const SheetImport = {
   st(){ return S.sheetImp || null; },
   // which worksheet: each sheet with rows, the likeliest chosen to start with (or the one chosen last time for a workbook
   // with the same sheets); Cancel stops the upload. -> {n, grid} or null
-  async pickSheet(read, fileName, side){
-    const list = read.sheets, key = "fincom:sheetpick:" + fpHash(list.map(x => x.n).join("\u0001"));
+  // (the owner, 09-Dec-2026) the choice is kept for the firm (S.firm.sheetPicks, the firm's record in FinCom's cloud: every
+  // computer and user), by the worksheets' names without their months, so next month's workbook is chosen the same; the
+  // key this browser kept before (fincom:sheetpick:…) is read too. When the sheet chosen before has headings FinCom reads by
+  // a saved format (o.known), it is used without the question, and the panel says so, with Choose another sheet (o.force
+  // asks). -> {n, grid, remembered} or null
+  pickKey(list){ return "k" + fpHash(list.map(x => tabKey(x.n)).join("\u0001")); },
+  pickLast(list){
+    const firm = (S.firm && S.firm.sheetPicks || {})[this.pickKey(list)];
+    if (firm){ const x = list.find(y => y.n === firm.n) || (list.filter(y => tabKey(y.n) === firm.tab).length === 1 ? list.find(y => tabKey(y.n) === firm.tab) : null); if (x) return x; }
+    const key = "fincom:sheetpick:" + fpHash(list.map(x => x.n).join("\u0001"));
     let last = ""; try { last = (typeof lsGet === "function" ? lsGet(key) : localStorage.getItem(key)) || ""; } catch (e){ last = ""; }
-    const pre = list.some(x => x.n === last) ? last : read.sheet;
+    return list.find(x => x.n === last) || null;
+  },
+  pickKeep(list, pick){
+    try { const key = "fincom:sheetpick:" + fpHash(list.map(x => x.n).join("\u0001")); if (typeof lsSet === "function") lsSet(key, pick.n); else localStorage.setItem(key, pick.n); } catch (e){ /* the firm's copy below */ }
+    if (!S.firm) return;
+    const all = Object.assign({}, S.firm.sheetPicks, {[this.pickKey(list)]: {n: pick.n, tab: tabKey(pick.n), at: new Date().toISOString()}});
+    const ks = Object.keys(all).sort((a, b) => String(all[b].at || "").localeCompare(String(all[a].at || "")));
+    ks.slice(200).forEach(k => { delete all[k]; });
+    S.firm.sheetPicks = all; if (typeof Store === "object" && Store.saveFirm) Store.saveFirm();
+  },
+  async pickSheet(read, fileName, side, o){
+    const list = read.sheets, last = this.pickLast(list);
+    if (last && !(o && o.force) && o && typeof o.known === "function"){ let k = false; try { k = !!o.known(last); } catch (e){ k = false; } if (k) return Object.assign({}, last, {remembered: true}); }
+    const pre = last ? last.n : read.sheet;
     const rows = x => { const h = SheetFmt.head(x.grid); return x.grid.slice(h + 1).filter(r => r && r.some(c => String(c == null ? "" : c).trim())).length; };
-    const what = side === "sales" ? "sales" : side === "purchase" ? "purchases" : "entries";
+    const what = side === "sales" ? "sales" : side === "purchase" ? "purchases" : side === "payroll" ? "salaries" : "entries";
     const body = "<p>" + esc(fileName) + " has " + list.length + " worksheets. Which one has the " + what + "?</p>" +
       '<div role="radiogroup" aria-label="Worksheet" data-sheet-pick="" style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' +
       list.map((x, i) => '<label class="chk"><input type="radio" name="sheetPick" value="' + i + '"' + (x.n === pre ? " checked" : "") + "> <b>" + esc(x.n) + "</b> · " + rows(x) + " row" + (rows(x) === 1 ? "" : "s") + "</label>").join("") + "</div>";
@@ -1256,9 +1306,11 @@ const SheetImport = {
       validate: v => v >= 0 ? "" : "Choose a worksheet."});
     if (!ans || !ans.ok) return null;
     const pick = list[ans.data];
-    try { if (typeof lsSet === "function") lsSet(key, pick.n); else localStorage.setItem(key, pick.n); } catch (e){ /* chosen again next time */ }
+    this.pickKeep(list, pick);
     return pick;
   },
+  // Choose another sheet (the panel's line under a workbook read by the sheet chosen before): the file read again, asked
+  repick(){ const st = this.st(); if (!st || !st.file) return; this.start([st.file].concat(st.rest || []), st.side, {asTable: st.asTable, force: true}); },
   close(){ S.sheetImp = null; if (typeof closeDetail === "function" && detailOpen("sheet") != null) closeDetail(); else render(); },
   async start(files, side, opts){
     const f = [].concat(files)[0];
@@ -1275,9 +1327,11 @@ const SheetImport = {
       st.read = await SheetFmt.read(f);
       // a workbook with more than one sheet holding rows: which one to use is asked (the owner, 09-Dec-2026)
       if (st.read.kind === "grid" && st.read.sheets && st.read.sheets.length > 1){
-        const pick = await this.pickSheet(st.read, f.name, side);
+        const known = x => { const h = SheetFmt.head(x.grid), hd = (x.grid[h] || []).map(c => String(c == null ? "" : c)); return hd.filter(Boolean).length >= 2 && !!SheetFmt.find(hd, x.n, S.coId, side); };
+        const pick = await this.pickSheet(st.read, f.name, side, {known, force: !!(opts && opts.force)});
         if (S.sheetImp !== st) return;
         if (!pick){ this.close(); return; }
+        st.sheetNote = {n: pick.n, of: st.read.sheets.length, remembered: !!pick.remembered};
         st.read = Object.assign({}, st.read, {grid: pick.grid, sheet: pick.n, sheets: null});
       }
       if (st.read.kind !== "grid" && this.recon(side)) throw new Error("A statement of account is a sheet, a CSV or a PDF table.");
@@ -1320,6 +1374,7 @@ const SheetImport = {
           fmt = Object.assign({}, found.fmt, {map: gr.map});
           st.grown = {added: Object.entries(gr.added).map(([field, n]) => ({field, col: label(n), label: (FL.find(x => x[0] === field) || [field, field])[1]})), other: gr.other.map(label)};
         }
+        st.usedMap = Object.assign({}, fmt.map);
         await say("Making the " + (side === "sales" ? "invoices" : "bills") + "…", 55, "make");
         st.docs = SheetFmt.apply(fmt, g, st.hi, CO(), side);
         // GSTR-2B's other sheet (B2B-CDNR), by its own built-in format
@@ -1338,15 +1393,50 @@ const SheetImport = {
         Object.assign(st, {map: Object.assign({}, kept.map), transforms: Object.assign({}, kept.transforms), why: kept.why || {}, aiCost: null, fmtName: kept.fmtName || this.suggestName(f.name), pendingAgain: true});
         st.step = "map"; st.busy = ""; return render();
       }
+      // (the owner, 09-Dec-2026) a saved format near this one (half its heading names or more the same, but not enough to
+      // read it without a question): the closest is chosen to start from, its columns filled in, the others offered; the AI
+      // is asked only when the person chooses it
+      const near = this.recon(side) ? [] : SheetFmt.closest(st.head, S.coId, side);
+      if (near.length){
+        st.near = near.map(x => ({id: x.fmt.id, name: x.fmt.name, scope: x.fmt.scope, same: x.same, of: x.of}));
+        this.fromFmt(near[0].fmt); st.fmtName = this.suggestName(f.name); st.step = "map"; st.busy = ""; return render();
+      }
+      return this.askAi(st);
+    } catch (e){ st.busy = ""; st.err = (e && e.message) || String(e); st.step = "error"; render(); }
+  },
+  // a saved format's columns as this sheet's mapping (the columns it still has), to check and save
+  fromFmt(fmt){
+    const st = this.st(); if (!st || !fmt) return;
+    const names = new Set(st.head.map(h => SheetFmt.norm(h))), map = {};
+    Object.entries(fmt.map || {}).forEach(([k, n]) => { if (n && names.has(n)) map[k] = n; });
+    Object.assign(st, {map, transforms: Object.assign({date: "dmy", groupByNo: true}, fmt.transforms || {}), why: {}, aiCost: null, aiErr: "", nearPick: fmt.id});
+  },
+  // the mapping started from another saved format, or from FinCom's AI ("ai")
+  startFrom(v){
+    const st = this.st(); if (!st) return;
+    if (v === "ai"){ st.nearPick = "ai"; st.step = "read"; return this.askAi(st); }
+    const f = this.fmtById(v); if (f){ this.fromFmt(f); render(); }
+  },
+  async askAi(st){
+    const f = st.file, g = st.read.grid || [], side = st.side;
+    try {
       st.busy = "A new format: FinCom's AI is reading its columns…"; render();
       let p = null;
       try { p = await SheetFmt.propose(st.head, g.slice(st.hi + 1, st.hi + 11), side); }
       catch (e){ st.aiErr = (e && e.message) || String(e); const why = {}; p = {map: SheetFmt.fill({}, why, st.head, side), transforms: {date: "dmy", groupByNo: true}, why}; }
       st.map = p.map; st.transforms = p.transforms; st.why = p.why || {}; st.aiCost = p.cost || null;
-      st.fmtName = this.suggestName(f.name); st.step = "map"; st.busy = "";
+      st.fmtName = st.fmtName || this.suggestName(f.name); st.step = "map"; st.busy = "";
       if (!st.aiErr) this.keepPending(st);
       render();
     } catch (e){ st.busy = ""; st.err = (e && e.message) || String(e); st.step = "error"; render(); }
+  },
+  // Change columns, on a sheet read by a saved format: its mapping shown on this sheet, to change and save; it replaces
+  // the saved format (kept, marked "mapped again") when saved for the same clients
+  changeCols(){
+    const st = this.st(); if (!st || !st.fmt || st.fmt.builtin) return;
+    st.remap = {id: st.fmt.id, scope: st.fmt.scope, change: true, why: ""};
+    st.map = Object.assign({}, st.usedMap || st.fmt.map); st.transforms = Object.assign({}, st.fmt.transforms); st.why = {}; st.fmtName = st.fmt.name;
+    st.step = "map"; st.busy = ""; render();
   },
   // the mappings waiting to be saved, by client, side and the file's layout (its fingerprint): kept in memory and for
   // this browser tab (sessionStorage, when it can be used), dropped when the format is saved or the mapping cancelled
@@ -1400,16 +1490,19 @@ const SheetImport = {
     const rest = st.rest || [];
     if (rest.length) setTimeout(() => this.start(rest, st.side), 300);
   },
-  // Save: the format is kept for the client, named, with who and when; then the sheet is read by it
+  // Save: the format is kept, named, with who and when, for every client of the firm (S.firm.sheetFormats: what a column
+  // means is learnt once; the owner, 09-Dec-2026), or for this client only ("client"); then the sheet is read by it
+  allFmts(){ const co = CO() || {}; return (co.sheetFormats || []).concat((S.firm && S.firm.sheetFormats) || []); },
   saveFormat(scope){
     const st = this.st(), co = CO(st.cid); if (!st || !co) return;
     if (this.mapProblems().length) { toast("Choose the column for: " + this.mapProblems().join(", ") + "."); return; }
     const head = st.head, fmt = {id: uid("sf"), name: String(st.fmtName || "Register").slice(0, 60), side: st.side, fp: SheetFmt.fingerprint(head, st.read.sheet), cols: head.length,
-      headers: head.map(h => SheetFmt.norm(h)), map: st.map, transforms: st.transforms, by: whoAmI(), at: new Date().toISOString(), ai: !st.aiErr, scope: scope === "firm" ? "firm" : "client", v: 2};
-    if (st.remap){ const old = this.fmtById(st.remap.id); if (old){ old.deleted = {at: fmt.at, by: fmt.by, why: "mapped again"}; if (old.scope === "firm") Store.saveFirm(); else Store.saveCompany(co); } fmt.ai = false; }
+      headers: head.map(h => SheetFmt.norm(h)), map: st.map, transforms: st.transforms, by: whoAmI(), at: new Date().toISOString(), ai: !st.aiErr && !(st.nearPick && st.nearPick !== "ai"), scope: scope === "client" ? "client" : "firm", cid: co.id || st.cid || "", v: 2};
+    // (a format changed for this client only leaves the firm's as it is: the other clients still read by it)
+    if (st.remap){ const old = this.fmtById(st.remap.id); if (old && !(st.remap.change && (old.scope === "firm") !== (fmt.scope === "firm"))){ old.deleted = {at: fmt.at, by: fmt.by, why: "mapped again"}; if (old.scope === "firm") Store.saveFirm(); else Store.saveCompany(co); } fmt.ai = false; }
     if (fmt.scope === "firm"){ S.firm.sheetFormats = (S.firm.sheetFormats || []).concat([fmt]); Store.saveFirm(); }
     else { co.sheetFormats = (co.sheetFormats || []).concat([fmt]); Store.saveCompany(co); }
-    st.fmt = fmt; st.how = "saved"; this.dropPending(st.pendKey);
+    st.fmt = fmt; st.how = "saved"; st.usedMap = Object.assign({}, fmt.map); this.dropPending(st.pendKey);
     if (this.recon(st.side)) return this.reconStep();
     st.docs = SheetFmt.apply(fmt, st.read.grid, st.hi, co, st.side);
     this.check();

@@ -2,8 +2,10 @@
 // the company books salary. A lazy chunk of its own (Books.jsx, books:payroll).
 //   1. How does this company book salary? Journal or Tally Payroll (the owner's choice; unset: FinCom's reading of the
 //      books, to confirm)
-//   2. The sheet: a layout seen before is read by its saved rule (no AI); a new or changed one is studied once by FinCom's
-//      AI (the header and at most 3 masked rows), the owner confirms the mapping, it is saved as the client's rule
+//   2. The sheet: a layout seen before is read by its saved rule (no AI; a column added is named, Map again changes it);
+//      a new or changed one is studied once by FinCom's AI (the header and at most 3 masked rows), the owner confirms the
+//      mapping, it is saved for the client and the firm (every client reads that layout by it; the pay heads stay each
+//      client's). A workbook of several sheets: which one is asked (SheetImport.pickSheet)
 //   3. Or typed in, employee by employee, with running totals and each row checked
 //   4. The preview: the payroll journal (Daily Check's own builder; approved on Daily Check › Entries), or the Tally
 //      Payroll voucher (bridge 2.5.18, FinComPayrollImport): Approve here posts it (lib/payrollPost.js: the second check,
@@ -25,7 +27,7 @@ import { payrollOne } from "../../../../server/_shared/dailyjournals.js";
 import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
 import "./payroll.css";
-/* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, BookSync */
+/* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, BookSync, SheetImport, SheetFmt, registersLoad, askConfirm, esc */
 
 const rs = PS.inr;
 const say = (m) => { try { toast(m); } catch (e) { /* no toast here */ } };
@@ -38,6 +40,18 @@ const saveCo = (co) => { try { Store.saveCompany(co); } catch (e) { /* kept on t
 const nowYm = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7).replace("-", "");
 const curYm = () => { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCMonth(d.getUTCMonth() - 1); return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, "0"); };
 const books = () => (typeof S === "object" && S.books) || {};
+// (the owner, 09-Dec-2026) what a column of a salary sheet means is learnt once for the firm: a layout saved here is kept for
+// the client and for the firm (S.firm.payrollFormats, the firm's record in FinCom's cloud); the client's own first. The pay
+// heads in Tally and the ledgers stay the client's (co.payHeadPlan, co.payrollPayable…): never in a layout
+const firmRules = () => (typeof S === "object" && S.firm && S.firm.payrollFormats) || [];
+const saveFirm = () => { try { Store.saveFirm(); } catch (e) { /* kept on this page */ } };
+const liveRules = (co) => (co.payrollFormats || []).filter((r) => !r.deleted).concat(firmRules().filter((r) => !r.deleted && !(co.payrollFormats || []).some((c) => !c.deleted && c.fp === r.fp)));
+// a layout put aside (Map again, Delete): the client's and the firm's copies of it (the same key)
+function putAside(co, rule, why) {
+  const at = new Date().toISOString(), mark = (r) => { if (r && !r.deleted && (r.id === rule.id || r.fp === rule.fp)) r.deleted = { at, by: who(), why }; };
+  (co.payrollFormats || []).forEach(mark); firmRules().forEach(mark); saveCo(co); saveFirm();
+}
+const savedDay = (at) => (at ? String(at).slice(8, 10) + "-" + String(at).slice(5, 7) + "-" + String(at).slice(0, 4) : "");
 const payData = () => { try { return typeof Payroll === "object" ? Payroll.data() : {}; } catch (e) { return {}; } };
 // FinCom's AI for a new layout: the firm's assistant (registers.js SheetAI.map, "sheet_map"), loaded when first needed
 const ai = async (req) => {
@@ -140,12 +154,15 @@ function MapStep({ st, setSt, co }) {
   const m = st.mapping, probs = PS.mappingProblems(m, { month: st.month });
   const save = () => {
     if (probs.length) { say(probs[0]); return; }
-    const rule = PS.makeRule(head, st.sheet, m, { by: who(), name: st.file });
+    if (st.remapOf) putAside(co, st.remapOf, "mapped again");
+    const rule = PS.makeRule(head, st.sheet, m, { by: who(), name: st.remapOf ? st.remapOf.name : st.file });
     co.payrollFormats = (co.payrollFormats || []).concat([rule]); saveCo(co);
+    if (typeof S === "object" && S.firm) { S.firm.payrollFormats = firmRules().concat([Object.assign({}, rule)]); saveFirm(); }
     setSt(Object.assign({}, st, PS.apply(rule, st.grid, st.hi, { month: st.month }), { step: "read", rule, how: "saved" }));
   };
   return <section className="pr-card" data-step="map">
-    <div className="pr-title"><Num n={1} /><Sparkles width={15} height={15} aria-hidden="true" />New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</div>
+    {st.sheetNote && <SheetNote n={st.sheetNote} onRepick={st.onRepick} />}
+    <div className="pr-title"><Num n={1} /><Sparkles width={15} height={15} aria-hidden="true" />{st.remapOf ? "Map again · the saved layout “" + st.remapOf.name + "”, on this sheet. Change any column and save." : <>New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</>}</div>
     {st.aiErr && <p className="pr-line bad">{st.aiErr}</p>}
     <div className="pr-maptab" role="table" aria-label="The sheet's columns">
       {head.map((h, i) => names[i] ? <div className="pr-mrow" role="row" key={i} data-col={names[i]}>
@@ -182,11 +199,34 @@ function Employees({ rows, chk }) {
 // (the owner, 23-Nov-2026) what happens to a month once kept: Daily Check makes its entry at night, after the month ends
 const nextWords = (ym, method) => ym > curYm() ? "Kept. Daily Check makes its " + (method === "tally" ? "Tally Payroll entry" : "journal") + " after " + PS.monLabel(ym) + " ends."
   : method === "tally" ? "Kept. Tonight’s Daily Check checks it; then Approve it here." : "Kept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.";
-function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening }) {
+// the saved layouts (the client's, then the firm's), each with Map again and Delete (asked first)
+function Rules({ co, remapId, onRemap, onDone }) {
+  const list = liveRules(co);
+  const del = async (r) => {
+    const a = await askConfirm({ title: "Delete the saved layout “" + r.name + "”?", danger: true, ok: "Delete",
+      body: "<p>Salary sheets of this layout are not read by it any more, for this client or the firm's other clients: the next one asks for its columns again. The pay heads chosen for each client stay as they are.</p>" });
+    if (!a || !a.ok) return;
+    putAside(co, r, "deleted"); say("The saved layout “" + r.name + "” is deleted."); onDone && onDone();
+  };
+  if (!list.length) return <p className="pr-line note" data-rules="">No saved layouts yet: the first salary sheet uploaded is read once by FinCom’s AI and saved.</p>;
+  return <ul className="pr-rules" data-rules="">{list.map((r) => <li key={r.id} data-rule={r.id} className="pr-line">
+    <b>{r.name}</b>{" · " + ((co.payrollFormats || []).includes(r) ? (firmRules().some((f) => !f.deleted && f.fp === r.fp) ? "every client" : "this client") : "learnt for the firm") + (r.at ? ", saved " + savedDay(r.at) : "") + " · " + PS.ruleCols(r).length + " columns read "}
+    {canWrite() && <><button type="button" className="linkbtn" data-rule-remap={r.id} onClick={() => onRemap(r)}>{remapId === r.id ? "Map again: upload a sheet" : "Map again"}</button>{" · "}
+      <button type="button" className="linkbtn danger" data-rule-delete={r.id} onClick={() => del(r)}>Delete</button></>}</li>)}</ul>;
+}
+// the worksheet read from a workbook of several, with Choose another sheet
+function SheetNote({ n, onRepick }) {
+  return <p className="pr-line note" data-sheet-which={n.remembered ? "remembered" : "asked"}>{"Worksheet “" + n.n + "” of " + n.of + (n.remembered ? ", as chosen before. " : ". ")}
+    {onRepick && <button type="button" className="linkbtn" data-sheet-repick="" onClick={onRepick}>Choose another sheet</button>}</p>;
+}
+function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening, from, added, onRemap, sheetNote, onRepick }) {
   const ym = chk.months[0] || "", left = PS.skippedWords(skipped);
   return <section className="pr-card" data-step="read" data-how={how}>
+    {sheetNote && <SheetNote n={sheetNote} onRepick={onRepick} />}
     <div className="pr-title"><Num n={2} />{how === "rule" ? <ScrollText width={15} height={15} aria-hidden="true" /> : <Check width={15} height={15} aria-hidden="true" />}
-      {how === "rule" ? "Read by your saved layout" : how === "manual" ? "Typed in" : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? " · no AI" : ""}</div>
+      {how === "rule" ? "Read by your saved layout" : how === "manual" ? "Typed in" : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? (from === "firm" ? " (learnt for the firm)" : "") + (rule && rule.at ? ", saved " + savedDay(rule.at) : "") + " · no AI" : ""}
+      {rule && onRemap && (how === "rule" || how === "saved") && <button type="button" className="linkbtn" data-remap-rule={rule.id} onClick={onRemap}>Map again</button>}</div>
+    {added && added.length > 0 && <p className="pr-line note" data-rule-added="">{"Not read (not in the saved layout): " + added.map((x) => "“" + x + "”").join(", ") + ". To read " + (added.length === 1 ? "it" : "them") + ", press Map again."}</p>}
     <p className="pr-line"><b>{PS.monLabel(ym) || "No month"}</b> · {rows.length} employee{rows.length === 1 ? "" : "s"} · gross <b>{rs(chk.tot.gross)}</b> · net <b>{rs(chk.tot.net)}</b> <Ok ok={chk.ok}>{chk.ok ? "Adds up" : chk.bad.length ? chk.bad.length + " to check" : chk.months.length > 1 ? "More than one month" : "Does not add up"}</Ok></p>
     {chk.bad.slice(0, 3).map((b, i) => <p key={i} className="pr-line bad">{b.name}: {b.why.join("; ")}</p>)}
     {chk.bad.length > 3 && <p className="pr-line bad">and {chk.bad.length - 3} more to check (Employees, below).</p>}
@@ -494,27 +534,42 @@ function KeptMonths({ list, onOpen, onEdit }) {
 const openFor = (cid) => { const b = books(); return !!(b && b.cid === cid && !b.loading); };
 // ---------------------------------------------------------------- the page
 export default function PayrollPage() {
-  const co = CO(), [st, setSt] = useState(null), [manual, setManual] = useState(false), [ym, setYm] = useState(curYm()), [ledgers, setLedgers] = useState([]), [kept, setKept] = useState(false), [sure, setSure] = useState(false), [drafts, setDrafts] = useState({}), [sureMade, setSureMade] = useState(null), [, kick] = useState(0), [made, setMade] = useState(false), [tick, setTick] = useState(0), [saved, setSaved] = useState(0);
+  const co = CO(), [st, setSt] = useState(null), [manual, setManual] = useState(false), [ym, setYm] = useState(curYm()), [ledgers, setLedgers] = useState([]), [kept, setKept] = useState(false), [sure, setSure] = useState(false), [drafts, setDrafts] = useState({}), [sureMade, setSureMade] = useState(null), [, kick] = useState(0), [made, setMade] = useState(false), [tick, setTick] = useState(0), [saved, setSaved] = useState(0), [remapId, setRemapId] = useState(""), [showRules, setShowRules] = useState(false);
   useEffect(() => { let on = true; import("../../lib/asstEntries.js").then((A) => A.clientLedgers(co)).then((l) => { if (on && l) setLedgers(l.map((x) => x.name)); }).catch(() => {}); return () => { on = false; }; }, [co && co.id]);
   useEffect(() => { if (co && !(S.books && S.books.cid === co.id) && typeof openBooks === "function") Promise.resolve(openBooks(co.id)).then(() => kick((x) => x + 1), () => {}); }, [co && co.id]);
   if (!co) return null;
   const method = PS.methodOf(co);
   // the ledgers: the cloud copy's list (as Approve checks them), else the books open here (ledger -> group)
   const led = ledgers.length ? ledgers : Object.keys(books().under || {});
-  const take = async (f) => {
+  const take = async (f, o) => {
     if (!f) return;
     setManual(false); setKept(false); setSaved(0);
     try {
-      const { grid, sheet } = await PS.readGrid(f), hi = PS.headRow(grid), head = PS.uniqHead(grid[hi] || []).map((h) => String(h == null ? "" : h));
+      // (the owner, 09-Dec-2026) a workbook of several sheets: which one, as on Purchase and Sales (SheetImport.pickSheet:
+      // the likeliest chosen to start with, never a "Read Me"; the one chosen before used without asking when its layout is saved)
+      const book = await PS.readBook(f);
+      let pick = book.sheets[0], sheetNote = null;
+      if (book.sheets.length > 1) {
+        if (typeof SheetImport !== "object" && typeof registersLoad === "function") await registersLoad();
+        const best = book.sheets.slice().sort((a, b) => SheetFmt.sheetScore(b) - SheetFmt.sheetScore(a))[0];
+        const known = (x) => { const h = PS.uniqHead(x.grid[PS.headRow(x.grid)] || []).map((c) => String(c == null ? "" : c)); return !!PS.matchRule(h, x.n, co.payrollFormats, firmRules()); };
+        pick = await SheetImport.pickSheet({ sheets: book.sheets, sheet: best.n }, f.name || "The workbook", "payroll", { known, force: !!(o && o.force) });
+        if (!pick) { say("No worksheet chosen: nothing was read."); return; }
+        sheetNote = { n: pick.n, of: book.sheets.length, remembered: !!pick.remembered };
+      }
+      const grid = pick.grid, sheet = pick.n || "", hi = PS.headRow(grid), head = PS.uniqHead(grid[hi] || []).map((h) => String(h == null ? "" : h));
       // the month, when no column says it: from the file's name ("Nov-2026") or a date above the headings
       // (review) a month word as a word of its own, then its year; or 2026-11, 11-2026 (never "Mar" out of "Marketing")
       const MW = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
       const nm = String(f.name || "").replace(/\.[a-z0-9]+$/i, ""), m0 = (nm.match(new RegExp("(?:^|[^a-z])(?:" + MW + ")[-_ ']*(?:\\d{4}|\\d{2}(?![\\s\\-_.]*\\d))|(?:^|\\D)\\d{4}[-_.]\\d{1,2}(?!\\d)|(?:^|\\D)\\d{1,2}[-_.]\\d{4}(?!\\d)", "gi")) || [])
         .map((t) => PS.monthOf(t.replace(/^[^a-z0-9]+/i, "").replace(/[_ ']+/g, "-").replace(/--+/g, "-"))).find(Boolean)
         || grid.slice(0, hi).flat().map((c) => (c instanceof Date ? PS.monthOf(c) : "")).find(Boolean) || "";
-      const base = { file: String(f.name || "Salary sheet").replace(/\.[a-z]+$/i, ""), grid, sheet, hi, head, month: m0 };
-      const rule = PS.findRule(head, sheet, co.payrollFormats);
-      if (rule) { setSt(Object.assign(base, PS.apply(rule, grid, hi, { month: ym }), { step: "read", rule, how: "rule" })); return; }
+      const base = { file: String(f.name || "Salary sheet").replace(/\.[a-z]+$/i, ""), grid, sheet, hi, head, month: m0, sheetNote, onRepick: sheetNote ? () => take(f, { force: true }) : null };
+      // the client's saved layout, then the firm's: the very layout, or one whose every mapped column is still here (the
+      // columns it does not read named); Map again (from the list) shows the saved layout's columns on this sheet instead
+      const found = PS.matchRule(head, sheet, co.payrollFormats, firmRules());
+      if (found && remapId && found.rule.id === remapId) { setRemapId(""); setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(found.rule, head), remapOf: found.rule })); return; }
+      if (found) { const rule = found.rule; setSt(Object.assign(base, PS.apply(rule, grid, hi, { month: ym }), { step: "read", rule, how: "rule", from: found.from, added: found.added })); return; }
       setSt(Object.assign({}, base, { step: "map", busy: true, mapping: PS.guess(head) }));
       const sent = PS.samples(head, grid.slice(hi + 1));
       try { const m = await PS.propose(head, grid.slice(hi + 1), ai), g = PS.guess(head);
@@ -592,12 +647,13 @@ export default function PayrollPage() {
       <label className={"btn small pr-file" + (manual || (rows && chk.ok) ? "" : " primary")}><Upload width={14} height={14} aria-hidden="true" />Salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
       {!manual && <label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={ym.slice(0, 4) + "-" + ym.slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label>}
       {!manual && <button type="button" className="btn small" onClick={() => openManual()} data-manual="">Enter by hand</button>}
-      <span className="note">{(co.payrollFormats || []).filter((r) => !r.deleted).length} saved layout{(co.payrollFormats || []).filter((r) => !r.deleted).length === 1 ? "" : "s"}</span>
+      <button type="button" className="linkbtn" data-rules-open="" aria-expanded={showRules} onClick={() => setShowRules(!showRules)}>{liveRules(co).length} saved layout{liveRules(co).length === 1 ? "" : "s"}</button>
+      {showRules && <Rules co={co} remapId={remapId} onRemap={(r) => { setRemapId(r.id); say("Upload a salary sheet of the layout “" + r.name + "”: its saved columns are shown on it to change and save."); }} onDone={() => kick((x) => x + 1)} />}
     </section>}
     {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} />)}
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
-    {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
+    {rows && <Summary from={st.from} added={st.added} sheetNote={st.sheetNote} onRepick={st.onRepick} onRemap={st.rule && st.grid && (st.how === "rule" || st.how === "saved") ? () => setSt(Object.assign({}, st, { step: "map", mapping: PS.ruleMapping(st.rule, st.head), remapOf: st.rule })) : null} rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
     {rows && sure && was.n > 0 && <p className="pr-line pr-warn" data-replace-warn="">{PS.monLabel(was.months[0] || month)} already has {was.n} employee{was.n === 1 ? "" : "s"} kept with the books{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}. Keeping this sheet replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""} <button type="button" className="btn small" disabled={sureMade === undefined || !!opening} onClick={keep} data-keep-sure="">Replace them</button>{opening && <span className="note" data-opening="" role="status"> {opening}</span>} <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></p>}
     {/* steps 3 and 4: the settings for posting (always: the method is chosen here) and the entry for Tally */}
     <div className="pr-flow" data-preview={rows && chk.ok && method ? (method === "tally" && !once ? "tally" : "journal") : undefined}>

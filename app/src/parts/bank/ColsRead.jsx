@@ -6,7 +6,7 @@
 //   (the choice itself: parts/ColsPick.jsx)
 // The mapping lives in app/src/lib/aiColumns.js (one module with registers.js's SheetAI).
 import { useState } from "react";
-import { keep, saidCols, carry, touched, extraLines } from "../../lib/aiColumns.js";
+import { keepBoth, saidCols, carry, touched, extraLines } from "../../lib/aiColumns.js";
 import ColsPick from "../ColsPick.jsx";
 /* global S, B, CO, Store, whoAmI, toast, render, uploadStatements, readStatement, checkBalances, bankTake, bankAside, bankErr, charge, uid, suggestAll, matchTallyBook,
    countStates, bankLinks, CloudDocs, BankDB, postJobOf, postReconcile, Trash, Cloud, saveBank, FileStore, fmtDate, bankSaveTimer */
@@ -77,12 +77,16 @@ export function ColsLine({ st }) {
   if (!c || !c.map) return null;
   const save = async (m) => {
     const b = B(), co = CO(b.cid);
-    keep(co, "bank", c.head, m, "person", who()); Store.saveCompany(co);
+    keepBoth(co, S.firm, "bank", c.head, m, "person", who()); Store.saveCompany(co); Store.saveFirm();
     setOpen(false);
     await readAgain(b, st);
   };
-  return <div className="bk-found bk-colsread" data-cols-read={c.how}>
-    <span>{c.how === "person" ? "Columns read as you set them: " : "Columns read as: "}<b>{saidCols(c)}</b>.</span>
+  // (the owner, 09-Dec-2026) a mapping kept before, for this client or the firm, is said so with the day it was saved
+  // (never who or which computer); a column it does not read is named
+  const k = c.kept, day = k && k.at ? (typeof fmtDate === "function" ? fmtDate(String(k.at).slice(0, 10)) : String(k.at).slice(0, 10)) : "";
+  const lead = k ? (c.how === "person" ? "Columns as you set them for this layout" : "Columns as kept for this layout") + (day ? " (saved " + day + ")" : "") + ": " : c.how === "person" ? "Columns read as you set them: " : "Columns read as: ";
+  return <div className="bk-found bk-colsread" data-cols-read={c.how} data-cols-kept={k ? (k.near ? "near" : k.from) : undefined}>
+    <span>{lead}<b>{saidCols(c)}</b>.{k && (k.added || []).length > 0 && <span data-cols-added="">{" Not read (new in this statement): " + k.added.map((x) => "“" + x + "”").join(", ") + "."}</span>}</span>
     {!open && <button type="button" className="linkbtn" data-cols-change="" onClick={() => setOpen(true)}>Change</button>}
     {open && <ColsPick head={c.head} map={c.map} onSave={save} onCancel={() => setOpen(false)} saveWords="Save and read again" />}
   </div>;
@@ -94,7 +98,7 @@ export function ColsChoose({ f, read }) {
   if (!f || !Array.isArray(f.head) || !f.head.length) return null;
   const save = (m) => {
     const b = B(), co = CO(b.cid), file = b.lastFile;
-    keep(co, "bank", f.head, m, "person", who()); Store.saveCompany(co);
+    keepBoth(co, S.firm, "bank", f.head, m, "person", who()); Store.saveCompany(co); Store.saveFirm();
     b.lastFail = null; render();
     if (read) read(); else if (file) uploadStatements([file]); else toast("Kept for this layout. Upload the statement again.");
   };

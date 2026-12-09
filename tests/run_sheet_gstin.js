@@ -15,7 +15,7 @@ const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fai
 const NAMES = ["num", "r2", "fpHash", "GST_STATES", "SALES_RATES", "stateOfGstin", "GSTIN_RE", "NORM_CACHE", "normNameRaw", "normName", "normInv", "money", "INR", "MONTHS", "toIsoDate", "Market", "GST2B", "GSTAmend", "VR", "isSheetFile", "GST_CHARS", "gstinCheckChar", "gstinValid"];
 const h = load(HTML, NAMES), C = h.ctx;
 C.window = C;
-vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "app", "src", "lib", "registers.js"), "utf8").replace(/^import .*$/gm, ""), C);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "app", "src", "lib", "layoutKeys.js"), "utf8").replace(/^export default .*$/gm, "").replace(/^export /gm, ""), C); vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "app", "src", "lib", "registers.js"), "utf8").replace(/^import .*$/gm, ""), C);
 const F = C.SheetFmt, P = C.SheetPost, I = C.SheetImport;
 // made-up GSTINs with a good check character (state, a made-up PAN, 1Z)
 const G = (st, n) => { const b = st + "ZZQP" + "ABCDEFGH"[n] + String(4000 + n) + "K1Z"; return b + C.gstinCheckChar(b + "0"); };

@@ -13,7 +13,9 @@ PAYROLL_SAME_WRITE=1 (run on a BASE build only): records the fixture. Flows:
 Also checked on this build: the path (4 steps, the one now marked, one line) and one primary button at most a state.
 next-fix-payroll-flow (09-Dec-2026): the steps are 1 Upload sheet, 2 Check (Keep with the books), 3 Settings (Save
 settings), 4 Post; the record was made again on that build: only the page's words and buttons differ (the numbered cards
-and the Settings card with its Save settings), never what is saved, kept or said.
+and the Settings card with its Save settings), never what is saved, kept or said. next-fix-remember (09-Dec-2026): recorded
+again on that build: only the buttons and words differ (the saved layouts' button on the start card, Map again and the day
+the layout was saved on the read), never what is saved, kept or said.
 SAME_PORT (8493)."""
 import os, sys, re, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")

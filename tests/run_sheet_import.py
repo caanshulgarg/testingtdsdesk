@@ -80,7 +80,7 @@ with sync_playwright() as p:
     pg.select_option('#app select[data-sheet-field="remarks"]', ""); W(200)
     pg.fill('#app input[data-sheet-name]', "Our CA's purchase register"); W(100)
     pg.click("#app [data-sheet-save]"); W(800)
-    fmts = E("(CO().sheetFormats || []).map(f => [f.name, f.by, !!f.at, f.side])")
+    fmts = E("SheetImport.allFmts().map(f => [f.name, f.by, !!f.at, f.side])")
     ok(step() == "check" and len(fmts) == 1 and fmts[0][0] == "Our CA's purchase register" and fmts[0][2] and fmts[0][3] == "purchase", "saved: the format, named, with who and when (%s)" % fmts)
     docs = E("SheetImport.st().docs.map(d => [d.no, d.taxable, d.total, d.check.ok])")
     ok(docs == [["KIT/101", 10000, 11800, True], ["DL/77", 30000, 35400, True], ["KIT/CN/4", -1000, -1180, True], ["NEW/9", 2500.5, 2950.6, True]],
@@ -155,11 +155,11 @@ with sync_playwright() as p:
     E("SheetImport.close()"); W(300)
     E("() => goTab('cosheets')"); W(600)
     pg.fill('#app [data-sheet-rename]', "CA register"); pg.locator('#app [data-sheet-rename]').blur(); W(300)
-    ok(E("CO().sheetFormats[0].name") == "CA register", "renamed")
-    fid = E("CO().sheetFormats[0].id")
+    ok(E("SheetImport.allFmts()[0].name") == "CA register", "renamed")
+    fid = E("SheetImport.allFmts()[0].id")
     pg.click('#app [data-sheet-delete="%s"]' % fid); W(400)
     pg.fill("#confirmBox #sfWhy", "the CA changed his software"); pg.click('#confirmBox [data-cbx="yes"]'); W(500)
-    d = E("CO().sheetFormats[0].deleted")
+    d = E("SheetImport.allFmts()[0].deleted")
     ok(d and d["why"] == "the CA changed his software" and d["by"] and pg.locator("#app [data-sheet-deleted]").count() == 1, "deleted with a reason: kept, marked, with who and why (%s)" % d)
 
     # ---- 5. GSTR-2B JSON on a Zoho Books client: by rules, ITC asked, posted to Zoho (faked) by Bridge.post

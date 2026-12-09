@@ -149,7 +149,7 @@ with sync_playwright() as p:
     opts = pg.locator('#app select[data-sheet-field="salesledger"] option').all_inner_texts() if pg.locator('#app select[data-sheet-field="salesledger"]').count() else []
     ok(any("Sales ledger" in o for o in opts) and any("Party" in o and "ledger" in o for o in opts) and any("Voucher type" in o for o in opts), "the fields offered: the sales ledger, the party's ledger and the voucher type, each its own (%s)" % [o for o in opts if "edger" in o or "oucher" in o])
     if step() == "map": pg.click("#app [data-sheet-save]"); W(800)
-    fm = E("(CO().sheetFormats || []).filter(f => !f.deleted).map(f => f.map)")
+    fm = E("SheetImport.allFmts().filter(f => !f.deleted).map(f => f.map)")
     ok(len(fm) == 1 and fm[0].get("sledger") == "salesledger" and fm[0].get("doctype") == "vouchertype" and "ledger" not in fm[0], "saved so (%s)" % fm)
 
     print("2. the check step: found in sub-groups; what is not in Tally is asked; Create it and Map work")
@@ -236,7 +236,7 @@ with sync_playwright() as p:
     E("() => { SL().list = SL().list.filter(v => !/^W\\//.test(v.x.number)); saveSales(); render(); }")
 
     print("6. a layout saved with the old columns: shown again, corrected, with no AI")
-    E("""() => { const co = CO(), f = co.sheetFormats.find(x => !x.deleted); f.map = Object.assign({}, f.map, {ledger: f.map.sledger}); delete f.map.sledger; delete f.v;   // (as saved before 13-Nov-2026: not yet checked by a person since)
+    E("""() => { const f = SheetImport.allFmts().find(x => !x.deleted); f.map = Object.assign({}, f.map, {ledger: f.map.sledger}); delete f.map.sledger; delete f.v;   // (as saved before 13-Nov-2026: not yet checked by a person since)
       window.__old = f.id; SL().list = []; saveSales(); render(); }"""); W(300)
     upload("sales_owner_shape.xlsx", "#salesIn")
     ok(step() == "map" and len(E("window.__ai")) == 1, "the mapping is shown again by itself, without the AI (%s, %d calls)" % (step(), len(E("window.__ai"))))
@@ -244,7 +244,7 @@ with sync_playwright() as p:
     ok("Sales Ledger" in note and "not" in note and "customer" in note.lower(), "and says why: the Sales Ledger column was read as the customer's ledger (%s)" % note)
     ok(field("salesledger") == "sledger" and field("vouchertype") == "doctype", "corrected: the sales ledger")
     if step() == "map": pg.click("#app [data-sheet-save]"); W(800)
-    fs = E("CO().sheetFormats.map(f => [f.id === window.__old, !!f.deleted, f.deleted ? f.deleted.why : '', f.map.sledger || ''])")
+    fs = E("SheetImport.allFmts().map(f => [f.id === window.__old, !!f.deleted, f.deleted ? f.deleted.why : '', f.map.sledger || ''])")
     ok(len(fs) == 2 and [True, True, "mapped again", ""] in fs and [False, False, "", "salesledger"] in fs, "saved: the old layout put aside (kept), the corrected one in its place (%s)" % fs)
     ok(step() == "check" and len(qids()) == 0, "and the sheet read by it")
     if pg.locator("#app [data-sheet-add]:not([disabled])").count(): pg.click("#app [data-sheet-add]"); W(800)
@@ -252,13 +252,13 @@ with sync_playwright() as p:
     ok(len(st) == 4 and all(x == ["ready", 0, "Sales"] for x in st), "the four invoices Ready to post again (%s)" % st)
     E("SheetImport.close()"); W(300)
     # a layout that maps the column as a voucher type (saved so for a while) still reads, and still posts as Sales
-    E("""() => { const f = CO().sheetFormats.find(x => !x.deleted); f.map = Object.assign({}, f.map, {vchtype: f.map.doctype}); delete f.map.doctype; SL().list = []; saveSales(); render(); }"""); W(300)
+    E("""() => { const f = SheetImport.allFmts().find(x => !x.deleted); f.map = Object.assign({}, f.map, {vchtype: f.map.doctype}); delete f.map.doctype; SL().list = []; saveSales(); render(); }"""); W(300)
     upload("sales_owner_shape.xlsx", "#salesIn")
     ok(step() == "check" and E("SheetImport.st() && SheetImport.st().how") == "known" and len(E("window.__ai")) == 1, "a layout that maps a voucher-type column still reads, with no AI and nothing asked again (%s)" % step())
     if pg.locator("#app [data-sheet-add]:not([disabled])").count(): pg.click("#app [data-sheet-add]"); W(800)
     st = E("SL().list.map(v => (salesVoucherXml(v, CO()).match(/VCHTYPE=\"([^\"]*)\"/) || [])[1])")
     ok(st == ["Sales"] * 4, "and its invoices post as Sales (%s)" % st)
-    E("() => { const f = CO().sheetFormats.find(x => !x.deleted); f.map = Object.assign({}, f.map, {doctype: f.map.vchtype}); delete f.map.vchtype; SheetImport.close(); }"); W(300)
+    E("() => { const f = SheetImport.allFmts().find(x => !x.deleted); f.map = Object.assign({}, f.map, {doctype: f.map.vchtype}); delete f.map.vchtype; SheetImport.close(); }"); W(300)
 
     print("7. Purchase: the purchase ledger, the supplier in a sub-group; posted as Purchase")
     n0 = len(E("window.__ai"))

@@ -7,6 +7,10 @@
 //   headRow(grid)                -> the header row's index (it may sit a few rows down, under a title)
 //   fingerprint(head, sheet)     -> "p…": the layout's key (the normalised header names, their count, the sheet's name)
 //   findRule(head, sheet, rules) -> the client's saved rule for this exact layout, or null (a new or changed layout)
+//   matchRule(head, sheet, mine, firm) -> {rule, how, from, added}: the client's rule first, then the firm's; the very
+//                                   layout ("rule"), or one whose every mapped column is still there by name ("near",
+//                                   the new columns named in added); null when none fits
+//   readBook(file)               -> {sheets: [{n, grid}], sheet}: every worksheet with rows (the chooser picks one)
 //   samples(head, rows)          -> what the AI is shown: the header and AT MOST 3 rows, names, PANs, codes, e-mails,
 //                                   phones and account numbers masked (figures and dates kept, to tell days from amounts)
 //   propose(head, rows, ai)      -> the AI's mapping (ai = SheetAI.map, the firm's assistant "sheet_map", side "payroll"),
@@ -21,6 +25,8 @@
 //   detectMethod(b)              -> "tally" | "journal" | "" from the books (payroll entries, employees, salary journals),
 //                                   for the owner to confirm
 // The AI never decides a figure: it says which column is which; FinCom's own rules read the figures.
+
+import { tabKey, headSet, overlap } from "./layoutKeys.js";
 
 export const FIELDS = [
   ["name", "Employee name"], ["code", "Employee code"], ["pan", "PAN"], ["days", "Days paid"], ["month", "Month"], ["date", "Pay date"],
@@ -120,8 +126,8 @@ export function headRow(grid) {
 }
 // (review 8) the tab's name without its month ("Oct 2026", "Salary_October", "NOV-26", any case): a monthly tab is the
 // same layout every month, so its saved rule is used again
-const MONTH_WORDS = /(january|february|march|april|june|july|august|september|october|november|december|sept|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/g;
-export const tabKey = (sheet) => String(sheet || "").toLowerCase().replace(MONTH_WORDS, "").replace(/\d+/g, "#").replace(/[^a-z#]+/g, "").replace(/#+/g, "#");
+// (tabKey: layoutKeys.js, shared with the registers' and the bank's layout memory)
+export { tabKey };
 export function fingerprint(head, sheet) {
   const names = (head || []).map(norm);
   return "p" + hash(names.join("|") + "#" + names.length + "#" + tabKey(sheet));
@@ -133,6 +139,49 @@ const fingerprintWas = (head, sheet) => { const names = (head || []).map(norm), 
 export function findRule(head, sheet, rules) {
   const fp = fingerprint(head, sheet), was = fingerprintWas(head, sheet);
   return (rules || []).find((r) => r && !r.deleted && r.fp === fp) || (rules || []).find((r) => r && !r.deleted && r.fp === was) || null;
+}
+
+// (the owner, 09-Dec-2026: "if one salary sheet has been uploaded, next time FinCom should take the same fields") a column
+// added or one not used moved is no new layout: a rule whose every mapped column (its fields, earnings and deductions) is
+// still in the sheet by name reads it, and the columns it does not read are named. The client's own rules first, then the
+// firm's (what a column means is learnt once for the firm; the pay heads in Tally stay the client's: co.payHeadPlan)
+export const ruleCols = (r) => Object.values((r && r.map) || {}).concat((r && r.earn) || [], (r && r.ded) || []).filter(Boolean);
+export function matchRule(head, sheet, mine, firm) {
+  const live = (l) => (l || []).filter((r) => r && !r.deleted);
+  const names = (head || []).map(norm), has = headSet(names);
+  const labels = (head || []).map((h) => String(h == null ? "" : h).trim());
+  const added = (r) => names.map((n, i) => (n && !(r.headers || []).includes(n) ? labels[i] : "")).filter(Boolean);
+  for (const [from, l] of [["client", live(mine)], ["firm", live(firm)]]) {
+    const r = findRule(head, sheet, l);
+    if (r) return { rule: r, how: "rule", from, added: [] };
+  }
+  for (const [from, l] of [["client", live(mine)], ["firm", live(firm)]]) {
+    const ok = l.filter((r) => { const c = ruleCols(r); return c.length >= 2 && c.every((n) => has.has(n)); })
+      .map((r) => ({ r, o: overlap(has, headSet(r.headers)).pct })).sort((a, b) => b.o - a.o || String(b.r.at || "").localeCompare(String(a.r.at || "")));
+    if (ok.length) return { rule: ok[0].r, how: "near", from, added: added(ok[0].r) };
+  }
+  return null;
+}
+// a rule's mapping, as the mapping step shows it, on this sheet's columns (those it still has)
+export function ruleMapping(rule, head) {
+  const has = headSet((head || []).map(norm)), keep = (n) => n && has.has(n);
+  const map = {}; Object.entries(rule.map || {}).forEach(([f, n]) => { if (keep(n)) map[f] = n; });
+  const earn = (rule.earn || []).filter(keep), earnAs = {};
+  earn.forEach((n) => { if ((rule.earnAs || {})[n]) earnAs[n] = rule.earnAs[n]; });
+  return { map, earn, ded: (rule.ded || []).filter(keep), earnAs, why: {}, ai: false };
+}
+// every worksheet of an Excel with rows (a CSV: its one grid); the likeliest first is chosen by the page (SheetImport.pickSheet)
+export async function readBook(file, xlsx) {
+  if (typeof file !== "string" && /\.(xlsx|xls)$/i.test(file.name || "")) {
+    const X = xlsx || (typeof globalThis.ensureXlsx === "function" ? (await globalThis.ensureXlsx(), globalThis.XLSX) : globalThis.XLSX);
+    if (!X) throw new Error("Excel files cannot be read here. Save the sheet as CSV.");
+    const wb = X.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+    const sheets = wb.SheetNames.map((n) => ({ n, grid: X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }) }))
+      .filter((x) => x.grid.filter((r) => (r || []).some((c) => String(c == null ? "" : c).trim() !== "")).length > 1);
+    return { sheets: sheets.length ? sheets : [{ n: wb.SheetNames[0], grid: X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }) }] };
+  }
+  const g = await readGrid(file, xlsx);
+  return { sheets: [{ n: g.sheet, grid: g.grid }] };
 }
 
 // ---------------------------------------------------------------- what the AI is shown, and its answer checked

@@ -24,7 +24,7 @@ const h = load(HTML, want), C = h.ctx;
 Object.keys(h.x).forEach(k => { if (!(k in C)) C[k] = h.x[k]; });
 C.window = C; C.ensureXlsx = async () => {};
 vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "assets", "xlsx.js"), "utf8"), C);
-vm.runInContext(fs.readFileSync(path.join(ROOT, "app", "src", "lib", "registers.js"), "utf8").replace(/^import .*$/gm, ""), C);
+vm.runInContext(fs.readFileSync(path.join(ROOT, "app", "src", "lib", "layoutKeys.js"), "utf8").replace(/^export default .*$/gm, "").replace(/^export /gm, ""), C); vm.runInContext(fs.readFileSync(path.join(ROOT, "app", "src", "lib", "registers.js"), "utf8").replace(/^import .*$/gm, ""), C);
 const F = C.SheetFmt;
 const CO = {name: "ZZ Test Client", gstin: "09AAAAA0000A1Z5"};
 C.CO = () => CO;
