@@ -648,7 +648,7 @@ const SheetFmt = {
   // how much a sheet looks like a register: its header's words for a date, a number, a party, an amount, tax (each once),
   // nothing for a sheet named as instructions or help; then its rows, as a tie-break
   sheetScore(x){
-    if (/read\s*me|instruction|help|guide|how to|list of fields|notes?$/i.test(String(x.n))) return 0;
+    if (/read\s*me|instruction|how to use|list of fields/i.test(String(x.n))) return 0;
     const h = (x.grid[this.head(x.grid)] || []).map(c => String(c == null ? "" : c).toLowerCase()).join(" | ");
     const words = [/date/, /invoice|voucher|bill|no\b|number/, /party|customer|buyer|name/, /amount|value|total/, /gstin|gst|igst|cgst|tax/, /hsn|item|rate/];
     return 1 + words.filter(w => w.test(h)).length * 1e6 + Math.min(x.grid.length, 999999);
@@ -1278,7 +1278,7 @@ const SheetImport = {
         const pick = await this.pickSheet(st.read, f.name, side);
         if (S.sheetImp !== st) return;
         if (!pick){ this.close(); return; }
-        st.read = Object.assign({}, st.read, {grid: pick.grid, sheet: pick.n});
+        st.read = Object.assign({}, st.read, {grid: pick.grid, sheet: pick.n, sheets: null});
       }
       if (st.read.kind !== "grid" && this.recon(side)) throw new Error("A statement of account is a sheet, a CSV or a PDF table.");
       if (st.read.kind === "gstr2b"){
