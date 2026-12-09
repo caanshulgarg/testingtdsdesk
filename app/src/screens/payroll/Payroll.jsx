@@ -76,12 +76,19 @@ function Method({ co, onChange }) {
 }
 
 // ---------------------------------------------------------------- 2. the mapping to confirm (a new layout)
-const OPTS = [["", "Not used"]].concat(PS.FIELDS, [["earn", "Earning head"], ["ded", "Other deduction"]]);
-function fieldOf(m, n) { if (m.earn.includes(n)) return "earn"; if (m.ded.includes(n)) return "ded"; return Object.keys(m.map).find((f) => m.map[f] === n) || ""; }
+// (the owner, 09-Dec-2026: "i can not see to choose basic, da or other allowance") an earning is named as its pay head:
+// Basic, DA, HRA..., or kept under its own heading
+const EARN_AS = ["Basic", "DA", "HRA", "Conveyance", "Special allowance", "Other allowance", "Bonus", "Overtime"];
+const OPTS = [["", "Not used"]].concat(PS.FIELDS, EARN_AS.map((h) => ["earn:" + h, "Earning: " + h]), [["earn", "Earning (its own heading)"], ["ded", "Other deduction"]]);
+function fieldOf(m, n) {
+  if (m.earn.includes(n)) { const a = (m.earnAs || {})[n]; return a && EARN_AS.includes(a) ? "earn:" + a : "earn"; }
+  if (m.ded.includes(n)) return "ded"; return Object.keys(m.map).find((f) => m.map[f] === n) || "";
+}
 function setField(m, n, f) {
-  const x = { map: Object.assign({}, m.map), earn: m.earn.filter((c) => c !== n), ded: m.ded.filter((c) => c !== n), why: m.why || {}, ai: m.ai };
+  const x = { map: Object.assign({}, m.map), earn: m.earn.filter((c) => c !== n), ded: m.ded.filter((c) => c !== n), earnAs: Object.assign({}, m.earnAs || {}), why: m.why || {}, ai: m.ai };
+  delete x.earnAs[n];
   Object.keys(x.map).forEach((k) => { if (x.map[k] === n || k === f) delete x.map[k]; });
-  if (f === "earn") x.earn.push(n); else if (f === "ded") x.ded.push(n); else if (f) x.map[f] = n;
+  if (f === "earn" || /^earn:/.test(f)) { x.earn.push(n); if (/^earn:/.test(f)) x.earnAs[n] = f.slice(5); } else if (f === "ded") x.ded.push(n); else if (f) x.map[f] = n;
   return x;
 }
 function MapStep({ st, setSt, co }) {
@@ -107,8 +114,9 @@ function MapStep({ st, setSt, co }) {
     </div>
     {!m.map.month && !m.map.date && <label className="pr-month">Month of this sheet <input type="month" value={st.month ? st.month.slice(0, 4) + "-" + st.month.slice(4) : ""} onChange={(ev) => setSt(Object.assign({}, st, { month: ev.target.value.replace("-", "") }))} /></label>}
     {probs.length > 0 && <p className="pr-line note">{probs.join(" ")}</p>}
-    <div className="pr-acts"><button type="button" className="btn small primary" disabled={probs.length > 0} onClick={save} data-save-rule="">Save this layout</button>
-      <button type="button" className="linkbtn" onClick={() => setSt(null)}>Cancel</button></div>
+    {/* (09-Dec-2026) always in view at the foot of the window while the columns are chosen, with what is still missing */}
+    <div className="pr-acts pr-acts-stick" data-map-acts=""><button type="button" className="btn small primary" disabled={probs.length > 0} onClick={save} data-save-rule="">Save this layout</button>
+      <button type="button" className="linkbtn" onClick={() => setSt(null)}>Cancel</button>{probs.length > 0 && <span className="pr-line note" data-map-missing="">{probs[0]}</span>}</div>
     <More label="What the AI saw" id="ai-saw"><p className="note">The header and {st.sent ? st.sent.rows.length : 0} rows, names, PANs and codes masked. Saved as a rule, this layout is read without AI next time.</p>
       {st.sent && <pre className="pr-pre">{JSON.stringify(st.sent.head) + "\n" + st.sent.rows.map((r) => JSON.stringify(r)).join("\n")}</pre>}</More>
   </section>;
@@ -376,13 +384,18 @@ export default function PayrollPage() {
     if (!f) return;
     setManual(false); setKept(false); setSaved(0);
     try {
-      const { grid, sheet } = await PS.readGrid(f), hi = PS.headRow(grid), head = (grid[hi] || []).map((h) => String(h == null ? "" : h));
-      const base = { file: String(f.name || "Salary sheet").replace(/\.[a-z]+$/i, ""), grid, sheet, hi, head };
+      const { grid, sheet } = await PS.readGrid(f), hi = PS.headRow(grid), head = PS.uniqHead(grid[hi] || []).map((h) => String(h == null ? "" : h));
+      // the month, when no column says it: from the file's name ("Nov-2026") or a date above the headings
+      const nm = String(f.name || ""), m0 = (nm.match(/[a-z]{3,9}[-_ ']*\d{2,4}|\d{1,2}[-_]\d{4}|\d{4}[-_]\d{1,2}/gi) || []).map((t) => PS.monthOf(t.replace(/_/g, "-"))).find(Boolean)
+        || grid.slice(0, hi).flat().map((c) => (c instanceof Date ? PS.monthOf(c) : "")).find(Boolean) || "";
+      const base = { file: String(f.name || "Salary sheet").replace(/\.[a-z]+$/i, ""), grid, sheet, hi, head, month: m0 };
       const rule = PS.findRule(head, sheet, co.payrollFormats);
       if (rule) { setSt(Object.assign(base, PS.apply(rule, grid, hi, { month: ym }), { step: "read", rule, how: "rule" })); return; }
       setSt(Object.assign({}, base, { step: "map", busy: true, mapping: PS.guess(head) }));
       const sent = PS.samples(head, grid.slice(hi + 1));
-      try { const m = await PS.propose(head, grid.slice(hi + 1), ai); setSt(Object.assign({}, base, { step: "map", mapping: m, sent })); }
+      try { const m = await PS.propose(head, grid.slice(hi + 1), ai), g = PS.guess(head);
+        m.earnAs = Object.fromEntries(Object.entries(g.earnAs || {}).filter(([k]) => (m.earn || []).includes(k)));   // Basic, HRA... as their headings say
+        setSt(Object.assign({}, base, { step: "map", mapping: m, sent })); }
       catch (e) { setSt(Object.assign({}, base, { step: "map", mapping: PS.guess(head), aiErr: String((e && e.message) || e), sent: null })); }
     } catch (e) { say("Could not read that sheet: " + ((e && e.message) || e)); }
   };

@@ -98,6 +98,18 @@ export function amountOk(v) {
   const s = String(v).trim();
   return !s || /^(-+|nil|na|n\/a)$/i.test(s) || amount(s) !== 0 || /^[(]?\s*(rs\.?|inr|₹)?\s*[0.,\s]+[)]?(\/-|-)?$/i.test(s);
 }
+// (the owner, 09-Dec-2026: a sheet with Basic, Special Allowance, HRA and Total twice, the monthly rate and then what was
+// earned for the days paid) a heading that comes again is told apart: "Basic", then "Basic (2)", so each column is its
+// own, for the person, the AI and the saved layout alike (one name for two columns had them read and chosen as one)
+export function uniqHead(row) {
+  const seen = {};
+  return (row || []).map((h) => {
+    const t = String(h == null ? "" : h).trim(), k = norm(t);
+    if (!k) return h == null ? "" : h;
+    seen[k] = (seen[k] || 0) + 1;
+    return seen[k] > 1 ? t + " (" + seen[k] + ")" : h;
+  });
+}
 // the header row: the first of the first 15 rows with three or more words, most of its cells not figures
 export function headRow(grid) {
   for (let i = 0; i < Math.min(15, grid.length); i++) {
@@ -204,24 +216,31 @@ const NAMES = {
   date: [/^(paydate|paymentdate|dateofpayment|creditdate|paidon)$/],
   gross: [/^(gross|grosssalary|grosspay|grossearnings|totalearnings|grosstotal|totalgross)$/],
   tds: [/^(tds|incometax|it|tdsdeducted|tax|taxdeducted|tds192)$/], pt: [/^(pt|ptax|proftax|professionaltax)$/],
-  pfEmp: [/^(pf|epf|pfemployee|employeepf|epfemployee|pfee|providentfund)$/, /^pf.*(employee|ee|12%)$/],
+  pfEmp: [/^(pf|epf|pfemployee|employeepf|epfemployee|pfee|providentfund)$/, /^pf.*(employee|ee|12%)$/, /^(e?pf)employee(cont|contribution|share)?$/],
   pfEr: [/^(pfemployer|employerpf|epfemployer|pfer)$/, /employer.*pf|pf.*employer/],
-  esiEmp: [/^(esi|esic|esiemployee|employeeesi|esiee)$/], esiEr: [/^(esiemployer|employeresi|esier)$/, /employer.*esi|esi.*employer/],
-  net: [/^(net|netpay|netsalary|netpayable|takehome|nettransfer|amountpaid|netamount)$/],
+  esiEmp: [/^(esi|esic|esiemployee|employeeesi|esiee)$/, /^esic?employee(cont|contribution|share)?$/], esiEr: [/^(esiemployer|employeresi|esier)$/, /employer.*esi|esi.*employer/],
+  net: [/^(net|netpay|netsalary|netpayable|takehome|nettransfer|amountpaid|netamount|totalpayable|totalpayableamount|netpayableamount)$/],
 };
 const EARN = /^(basic|da|hra|conveyance|special|medical|lta|bonus|overtime|ot|incentive|arrears?|allowance|.*allowance|.*allow)$/;
-const DED = /^(advance|loan|canteen|lwf|labourwelfare|recovery|.*recovery|otherdeductions?|deduction|insurance|mediclaim)$/;
+const DED = /^(advance|loan|canteen|lwf|labourwelfare|recovery|.*recovery|otherdeductions?|deduction|insurance|mediclaim|gmc|groupmedical.*|medicalinsurance|advance.*deductions?|advance.*|otherdeduction.*)$/;
 const NEVER = /birth|dob|joining|doj|leaving|dol|bank|account|ifsc|uan|esino|pfno|aadhaar|designation|department|location|remarks/;
+// an earning whose heading already says which pay head it is starts as that one (the person can change it)
+const AS_HEAD = [[/^basic(salary|pay)?$/, "Basic"], [/^(da|dearnessallowance)$/, "DA"], [/^(hra|houserentallowance)$/, "HRA"], [/^conveyance(allowance)?$/, "Conveyance"],
+  [/^special(allowance)?$/, "Special allowance"], [/^(otherallowances?|allowances?)$/, "Other allowance"], [/^bonus$/, "Bonus"], [/^(overtime|ot)$/, "Overtime"]];
 export function guess(head) {
-  const m = { map: {}, earn: [], ded: [], why: {} }, used = new Set();
+  const m = { map: {}, earn: [], ded: [], earnAs: {}, why: {} }, used = new Set();
   const names = head.map(norm);
   Object.entries(NAMES).forEach(([f, pats]) => { const n = names.find((x) => x && !used.has(x) && !NEVER.test(x) && pats.some((p) => p.test(x))); if (n) { m.map[f] = n; used.add(n); } });
-  names.forEach((x) => { if (!x || used.has(x) || NEVER.test(x) || /total|gross|net/.test(x)) return; if (EARN.test(x)) { m.earn.push(x); used.add(x); } else if (DED.test(x)) { m.ded.push(x); used.add(x); } });
+  // a heading that comes again (uniqHead: "basic", "basic2"): its last one, what was earned for the days paid, not the rate
+  const base = (x) => x.replace(/\d+$/, ""), last = {};
+  names.forEach((x) => { if (x) last[base(x)] = x; });
+  names.forEach((x) => { if (!x || used.has(x) || NEVER.test(x) || /total|gross|net/.test(x)) return; const b = base(x);
+    if (EARN.test(b)) { if (last[b] === x) { m.earn.push(x); used.add(x); const as = AS_HEAD.find(([re]) => re.test(b)); if (as) m.earnAs[x] = as[1]; } } else if (DED.test(b)) { if (last[b] === x) { m.ded.push(x); used.add(x); } } });
   return m;
 }
 export function makeRule(head, sheet, m, o = {}) {
   return { id: "pf" + hash(fingerprint(head, sheet) + (o.at || "")), kind: "payroll", name: String(o.name || "Salary sheet").slice(0, 60), fp: fingerprint(head, sheet), cols: head.length,
-    headers: head.map(norm), labels: head.map((h) => String(h == null ? "" : h).trim()), map: Object.assign({}, m.map), earn: (m.earn || []).slice(), ded: (m.ded || []).slice(),
+    headers: head.map(norm), labels: head.map((h) => String(h == null ? "" : h).trim()), map: Object.assign({}, m.map), earn: (m.earn || []).slice(), ded: (m.ded || []).slice(), earnAs: Object.assign({}, m.earnAs || {}),
     month: o.month || "", by: o.by || "", at: o.at || new Date().toISOString(), ai: !!m.ai, v: 1 };
 }
 // a mapping that can read a month: an employee, and either gross or the earnings heads, and a month from somewhere
@@ -251,15 +270,19 @@ export function monthOf(v) {
 }
 const TOTAL = /^(grand\s*)?total\b|^sub\s*total|^net\s*total|^totals?$|^total\s+(for|of)\b/i;
 export function apply(rule, grid, hi, o = {}) {
-  const head = (grid[hi] || []).map(norm), map = rule.map || {}, at = (n) => (n ? head.indexOf(n) : -1);
+  const head = uniqHead(grid[hi] || []).map(norm), map = rule.map || {}, at = (n) => (n ? head.indexOf(n) : -1);
   const ix = Object.fromEntries(SINGLE.map((f) => [f, at(map[f])]));
-  const lab = (n) => (rule.labels || [])[(rule.headers || []).indexOf(n)] || n;
-  const earnIx = (rule.earn || []).map((n) => [lab(n), at(n)]).filter((x) => x[1] >= 0), dedIx = (rule.ded || []).map((n) => [lab(n), at(n)]).filter((x) => x[1] >= 0);
+  const lab = (n) => String((rule.labels || [])[(rule.headers || []).indexOf(n)] || n).replace(/ \(\d+\)$/, "");   // "Basic (2)" is Basic
+  // (09-Dec-2026) an earning the person named (Basic, DA, HRA...: earnAs) is that pay head; two columns named alike add up
+  // (a name that is the sheet's own heading but for capitals and spaces keeps the sheet's spelling, as before: the pay head
+  // in Tally is named as the sheet has it)
+  const asName = (n) => { const a = (rule.earnAs || {})[n], l = lab(n); return a && norm(a) !== norm(l) ? a : l; };
+  const earnIx = (rule.earn || []).map((n) => [asName(n), at(n)]).filter((x) => x[1] >= 0), dedIx = (rule.ded || []).map((n) => [lab(n), at(n)]).filter((x) => x[1] >= 0);
   const get = (r, f) => (ix[f] >= 0 ? r[ix[f]] : ""), a = (r, f) => r2(amount(get(r, f)));
   const rows = [], skipped = [], months = new Set();
   // the totals a sheet carries with no word "Total" on them: paise of gross of the employees since the last total, of all
   // the employees, and of the subtotals taken; and how many rows were read above
-  let since = 0, sinceN = 0, all = 0, subs = 0, subsN = 0, above = 0;
+  let since = 0, sinceN = 0, all = 0, subs = 0, subsN = 0, above = 0; const colSum = {};
   const AMT = ["gross", "tds", "pt", "pfEmp", "esiEmp", "net", "pfEr", "esiEr"];
   grid.slice(hi + 1).forEach((r, k) => {
     const line = hi + 2 + k;
@@ -268,7 +291,13 @@ export function apply(rule, grid, hi, o = {}) {
     if (TOTAL.test(name) || TOTAL.test(first)) { skipped.push({ line, why: "a total row" }); since = 0; sinceN = 0; above++; return; }
     const ym = monthOf(get(r, "month")) || monthOf(get(r, "date")) || o.month || rule.month || "";
     const earn = {}, ded = {};
-    earnIx.forEach(([l, i]) => { const v = r2(amount(r[i])); if (v) earn[l] = v; });
+    // (09-Dec-2026) a sheet that keeps fractions of a paisa (11,186.875): the heads rounded add up to the rounded total of
+    // what the sheet has, the paisa or two of rounding on the largest head (Basic 35,158.75 + 11,186.875 + 17,579.375 is
+    // 63,925.00, not 63,925.01)
+    let rawEarn = 0;
+    earnIx.forEach(([l, i]) => { const x = amount(r[i]); rawEarn += Number(x) || 0; const v = r2(x); if (v) earn[l] = R(P(earn[l] || 0) + P(v)); });
+    { const ks = Object.keys(earn), d = P(r2(rawEarn)) - ks.reduce((t, k) => t + P(earn[k]), 0);
+      if (ks.length && d && Math.abs(d) <= ks.length) { const big = ks.reduce((b, k) => (Math.abs(earn[k]) > Math.abs(earn[b]) ? k : b), ks[0]); earn[big] = R(P(earn[big]) + d); } }
     dedIx.forEach(([l, i]) => { const v = r2(amount(r[i])); if (v) ded[l] = v; });
     const earnSum = R(Object.values(earn).reduce((s, v) => s + P(v), 0)), otherDed = R(Object.values(ded).reduce((s, v) => s + P(v), 0));
     const gross = ix.gross >= 0 ? a(r, "gross") : earnSum;
@@ -284,12 +313,19 @@ export function apply(rule, grid, hi, o = {}) {
     // (review) a nameless row is the sheet's own total only with no employee code or PAN, at least two rows above it, and
     // its gross the employees' since the last total (a subtotal), all the employees' (the grand total), or the subtotals'
     const code = String(get(r, "code") == null ? "" : get(r, "code")).trim(), pan0 = String(get(r, "pan") || "").trim(), g0 = P(gross);
+    // (the owner's sheet, 09-Dec-2026: a last row with only the total of "Total Payable Amount") a nameless row with no code
+    // or PAN whose every figure is the employees' total of its column above is the sheet's own total, whatever it carries
+    const figs = AMT.filter((f) => ix[f] >= 0).map((f) => [f, P(a(r, f))]).filter((x) => x[1]);
+    if (!name && !code && !pan0 && g0 === 0 && above >= 2 && figs.length && !Object.keys(earn).length && !Object.keys(ded).length && figs.every(([f, v]) => Math.abs(v - (colSum[f] || 0)) <= above)) {
+      skipped.push({ line, why: "a total row" }); above++; return;
+    }
     if (!name && !code && !pan0 && g0 > 0 && above >= 2 && ((sinceN && g0 === since) || g0 === all || (subsN >= 2 && g0 === subs))) {
       skipped.push({ line, why: "a total row" }); above++;
       if (sinceN && g0 === since) { subs += g0; subsN++; }
       since = 0; sinceN = 0; return;
     }
     since += g0; sinceN++; all += g0; above++;
+    AMT.forEach((f) => { if (ix[f] >= 0) colSum[f] = (colSum[f] || 0) + P(a(r, f)); });
     if (ym) months.add(ym);
     rows.push(Object.assign({ name, code: String(get(r, "code") == null ? "" : get(r, "code")).trim(), pan: String(get(r, "pan") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
       days: ix.days >= 0 ? amount(get(r, "days")) : null, month: ym, date: ym ? lastDay(ym) : "", gross, tds, profTax: pt, pf, esi, net, pfEr: a(r, "pfEr"), esiEr: a(r, "esiEr"),
