@@ -207,7 +207,7 @@ function JournalPreview({ co, rows, ledgers, asOnce }) {
   const br = PS.builderRows(rows), ym = (rows[0] || {}).month || "", [tick, kick] = useState(0);
   // (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") the ledger each other deduction (GMC, an advance...)
   // is credited to in the journal, kept on the client as its other payroll settings are
-  const dedHeads = Array.from(new Set(rows.flatMap((r) => Object.keys(r.ded || {}))));
+  const dedHeads = Array.from(new Set(rows.flatMap((r) => Object.keys(r.ded || {}).filter((h) => Number((r.ded || {})[h])))));
   const dl = co.payrollDedLedgers || {}, setDed = (h, v) => { const x = Object.assign({}, co.payrollDedLedgers || {}); if (v) x[h] = v; else delete x[h]; co.payrollDedLedgers = x; saveCo(co); kick((n) => n + 1); };
   const res = useMemo(() => br.rows ? payrollOne(ym, br.rows, inputFor(co, ledgers)) : null, [rows, ledgers, tick]);
   const e = res && res.entry, why = br.why || (res ? (res.finding.facts.title || "").replace(/^Payroll [A-Za-z]+ \d{4}: /, "") : "Already in the books or approved.");
@@ -216,8 +216,8 @@ function JournalPreview({ co, rows, ledgers, asOnce }) {
   const after = inT ? TPost.journalAfterWords(inT, rows.reduce((s, r) => s + (Number(r.gross) || 0), 0), rows.length, PS.monLabel(ym)) : "";
   return <section className="pr-card" data-preview="journal">
     <div className="pr-title">Payroll journal · {e ? e.voucher.date.slice(6) + "-" + PS.monLabel(ym).slice(0, 3) : PS.monLabel(ym)} {e && <b className="pr-amt">{rs(e.voucher.lines.reduce((s, l) => s + (l.dr || 0), 0))}</b>} {asOnce && <span className="pr-chip warn">As a journal this month</span>}</div>
-    {dedHeads.length > 0 && <div className="pr-heads" data-ded-ledgers="">{dedHeads.map((h) => <label className="pr-hp" key={h}>{h} (deduction) to <select value={dl[h] && ledgers.includes(dl[h]) ? dl[h] : ""} disabled={!canWrite()} onChange={(ev) => setDed(h, ev.target.value)} aria-label={"Ledger for " + h} data-ded-ledger={h}>
-      <option value="">Pick the ledger</option>{ledgers.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>)}</div>}
+    {dedHeads.length > 0 && <div className="pr-heads" data-ded-ledgers="">{dedHeads.map((h) => <label className="pr-hp" key={h}>{h} (deduction) to <select value={dl[h] || ""} disabled={!canWrite()} onChange={(ev) => setDed(h, ev.target.value)} aria-label={"Ledger for " + h} data-ded-ledger={h}>
+      <option value="">Pick the ledger</option>{dl[h] && !ledgers.includes(dl[h]) && <option value={dl[h]}>{dl[h]} (not in Tally's list)</option>}{ledgers.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>)}</div>}
     {e ? <><Lines lines={e.voucher.lines} /><p className="pr-line note">Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.</p>
       <More label={"✓ " + e.checks.filter((c) => c.ok).length + " checks"} id="checks"><p className="note">{e.checks.map((c) => c.k).join(" · ")}</p><p className="note">{e.voucher.narration}</p></More></>
       : <p className="pr-line bad" data-why="">{inT ? "Posted to Tally (" + PS.monLabel(ym) + ", " + rows.length + " employee" + (rows.length === 1 ? "" : "s") + " on the sheet)." : why}</p>}

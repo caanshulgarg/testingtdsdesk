@@ -400,13 +400,12 @@ export function payrollOne(ym, rows, inp) {
   // (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") other deductions (GMC, an advance recovered, canteen,
   // LWF: r.ded, the sheet's own heads) are credited each to the ledger chosen for it on the Payroll page (dedLedgers);
   // one not chosen yet is asked for, by name, and the journal waits for it (exact or nothing)
-  const other = rows.filter((r) => P(r.otherDed)), dl = tp.dedLedgers || {};
-  const dedHeads = Array.from(new Set(other.flatMap((r) => Object.keys(r.ded || {}))));
+  // (review) every row's heads add up to its other deductions; a head is one with an amount on some row
+  const dl = tp.dedLedgers || {};
   const dedSum = (h) => r2(rows.reduce((s, r) => s + num((r.ded || {})[h]), 0));
-  { const unsplit = other.find((r) => P(r.otherDed) !== Object.values(r.ded || {}).reduce((s, v) => s + P(v), 0));
-    if (unsplit) return you("Payroll " + label + ": " + unsplit.name + "'s other deductions are not split by head. Book it by hand, or post it through Tally Payroll."); }
-  const noLed = dedHeads.filter((h) => !String(dl[h] || "").trim());
-  if (noLed.length) return you("Payroll " + label + ": choose the ledger for " + noLed.join(", ") + " (other deduction" + (noLed.length > 1 ? "s" : "") + ") on the Payroll page.", { waits: true });
+  const dedHeads = Array.from(new Set(rows.flatMap((r) => Object.keys(r.ded || {}).filter((h) => P((r.ded || {})[h])))));
+  const unsplit = rows.find((r) => P(r.otherDed) !== Object.values(r.ded || {}).reduce((s, v) => s + P(v), 0));
+  const negHead = dedHeads.find((h) => dedSum(h) < 0);
   // the builder: each employee's net, then the totals by ledger (rupees with paise, as the sheet keeps them)
   // (review L2) each employee's net by the one net function (nightchecks sheetNet: TDS, PT, PF and ESI)
   const per = rows.map((r) => { const gross = r2(num(r.gross)), ded = r2(num(r.tds) + num(r.profTax) + num(r.pf) + num(r.esi) + num(r.otherDed)); return { name: r.name, gross, tds: r2(num(r.tds)), pt: r2(num(r.profTax)), pf: r2(num(r.pf)), esi: r2(num(r.esi)), net: sheetNet(r), ded }; });
@@ -428,6 +427,11 @@ export function payrollOne(ym, rows, inp) {
     if (Math.abs(amt - tot.gross) <= 1) return null;
     return you("Payroll " + label + ": salary booked " + inr(amt) + ", the sheet says " + inr(tot.gross) + ".", { amt: tot.gross });
   }
+  // (review) the deductions' ledgers asked for only for a month not booked already (the books first, step 2)
+  if (unsplit) return you("Payroll " + label + ": " + unsplit.name + "'s other deductions are not split by head. Book it by hand, or post it through Tally Payroll.");
+  if (negHead) return you("Payroll " + label + ": " + negHead + " (other deduction) comes to less than nil for the month. Book it by hand, or post it through Tally Payroll.");
+  { const noLed = dedHeads.filter((h) => !String(dl[h] || "").trim());
+    if (noLed.length) return you("Payroll " + label + ": choose the ledger for " + noLed.join(", ") + " (other deduction" + (noLed.length > 1 ? "s" : "") + ") on the Payroll page.", { waits: true }); }
   // 3. the ledgers, certainly
   const roles = [["salaryExpense", true], ["tds", tot.tds > 0], ["profTax", tot.pt > 0], ["pf", tot.pf > 0], ["esi", tot.esi > 0], ["salaryPayable", tot.net > 0]].filter((x) => x[1]).map((x) => x[0]);
   const got = Object.fromEntries(roles.map((r) => [r, pickLedger(r, inp)]));
