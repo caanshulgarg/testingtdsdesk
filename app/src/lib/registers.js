@@ -634,12 +634,24 @@ const SheetFmt = {
         const notRead = sheets.filter(x => /^(impg|impgsez|isd|eco)$/i.test(String(x.n).trim()) && filled(x)).map(x => x.n);
         return {kind: "grid", grid: main.grid, sheet: main.n, more, amend, notRead};
       }
-      // the sheet with the most rows that has a header
-      const best = sheets.filter(s => s.grid.length > 1).sort((a, b) => b.grid.length - a.grid.length)[0] || sheets[0];
-      return {kind: "grid", grid: best.grid, sheet: best.n};
+      // (the owner, 09-Dec-2026: Tally's own import template, a sales sheet of 76 rows and its "Read Me" of 467, was read
+      // as the Read Me) the likeliest sheet first: one whose header names what a register has (a date, a number, a party,
+      // an amount, tax), not a sheet of instructions, then the most rows. With more than one sheet holding rows the
+      // person is asked which to use (SheetImport.pickSheet), this one chosen to start with
+      const data = sheets.filter(s => s.grid.length > 1);
+      const best = data.slice().sort((a, b) => this.sheetScore(b) - this.sheetScore(a))[0] || sheets[0];
+      return {kind: "grid", grid: best.grid, sheet: best.n, sheets: data.length > 1 ? data.map(x => ({n: x.n, grid: x.grid})) : null};
     }
     if (/\.pdf$/.test(name)) return {kind: "grid", grid: await this.pdfGrid(file), sheet: "pdf"};
     return {kind: "grid", grid: this.csv(await file.text()), sheet: ""};
+  },
+  // how much a sheet looks like a register: its header's words for a date, a number, a party, an amount, tax (each once),
+  // nothing for a sheet named as instructions or help; then its rows, as a tie-break
+  sheetScore(x){
+    if (/read\s*me|instruction|help|guide|how to|list of fields|notes?$/i.test(String(x.n))) return 0;
+    const h = (x.grid[this.head(x.grid)] || []).map(c => String(c == null ? "" : c).toLowerCase()).join(" | ");
+    const words = [/date/, /invoice|voucher|bill|no\b|number/, /party|customer|buyer|name/, /amount|value|total/, /gstin|gst|igst|cgst|tax/, /hsn|item|rate/];
+    return 1 + words.filter(w => w.test(h)).length * 1e6 + Math.min(x.grid.length, 999999);
   },
   csv(text){
     const first = String(text).split(/\r?\n/)[0] || "", sep = (first.match(/\t/g) || []).length > 1 ? "\t" : (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ";" : ",";
@@ -1228,6 +1240,25 @@ const SheetAI = {
 const SheetImport = {
   isSheet(f){ return isSheetFile(f); },
   st(){ return S.sheetImp || null; },
+  // which worksheet: each sheet with rows, the likeliest chosen to start with (or the one chosen last time for a workbook
+  // with the same sheets); Cancel stops the upload. -> {n, grid} or null
+  async pickSheet(read, fileName, side){
+    const list = read.sheets, key = "fincom:sheetpick:" + fpHash(list.map(x => x.n).join("\u0001"));
+    let last = ""; try { last = (typeof lsGet === "function" ? lsGet(key) : localStorage.getItem(key)) || ""; } catch (e){ last = ""; }
+    const pre = list.some(x => x.n === last) ? last : read.sheet;
+    const rows = x => { const h = SheetFmt.head(x.grid); return x.grid.slice(h + 1).filter(r => r && r.some(c => String(c == null ? "" : c).trim())).length; };
+    const what = side === "sales" ? "sales" : side === "purchase" ? "purchases" : "entries";
+    const body = "<p>" + esc(fileName) + " has " + list.length + " worksheets. Which one has the " + what + "?</p>" +
+      '<div role="radiogroup" aria-label="Worksheet" data-sheet-pick="" style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' +
+      list.map((x, i) => '<label class="chk"><input type="radio" name="sheetPick" value="' + i + '"' + (x.n === pre ? " checked" : "") + "> <b>" + esc(x.n) + "</b> · " + rows(x) + " row" + (rows(x) === 1 ? "" : "s") + "</label>").join("") + "</div>";
+    const ans = await askConfirm({title: "Which worksheet?", ok: "Use this sheet", body,
+      read: () => { const r = document.querySelector("#confirmBox input[name=sheetPick]:checked"); return r ? +r.value : -1; },
+      validate: v => v >= 0 ? "" : "Choose a worksheet."});
+    if (!ans || !ans.ok) return null;
+    const pick = list[ans.data];
+    try { if (typeof lsSet === "function") lsSet(key, pick.n); else localStorage.setItem(key, pick.n); } catch (e){ /* chosen again next time */ }
+    return pick;
+  },
   close(){ S.sheetImp = null; if (typeof closeDetail === "function" && detailOpen("sheet") != null) closeDetail(); else render(); },
   async start(files, side, opts){
     const f = [].concat(files)[0];
@@ -1242,6 +1273,13 @@ const SheetImport = {
       await paintTurn();
       st.busy = "Reading the file…"; st.pct = null; st.upStep = "read"; render();
       st.read = await SheetFmt.read(f);
+      // a workbook with more than one sheet holding rows: which one to use is asked (the owner, 09-Dec-2026)
+      if (st.read.kind === "grid" && st.read.sheets && st.read.sheets.length > 1){
+        const pick = await this.pickSheet(st.read, f.name, side);
+        if (S.sheetImp !== st) return;
+        if (!pick){ this.close(); return; }
+        st.read = Object.assign({}, st.read, {grid: pick.grid, sheet: pick.n});
+      }
       if (st.read.kind !== "grid" && this.recon(side)) throw new Error("A statement of account is a sheet, a CSV or a PDF table.");
       if (st.read.kind === "gstr2b"){
         if (side !== "purchase") throw new Error("This is a GSTR-2B: upload it on Purchase.");
