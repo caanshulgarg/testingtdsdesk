@@ -67,9 +67,17 @@ export function keptFor(co, firm, kind, head, o = {}) {
   const had = new Set(best.v.head.map(norm));
   return { v: best.v, from: "client", near: true, added: (head || []).filter((h, i) => names[i] && !had.has(names[i])).map(text) };
 }
+// the firm's record keeps the 300 layouts used last (its record travels whole to every computer)
+export const KEPT_MAX = 300;
+export function capKept(all) {
+  const ks = Object.keys(all || {});
+  if (ks.length <= KEPT_MAX) return all;
+  const out = {}; ks.sort((a, b) => String((all[b] || {}).at || "").localeCompare(String((all[a] || {}).at || ""))).slice(0, KEPT_MAX).forEach((k) => { out[k] = all[k]; });
+  return out;
+}
 export function keepBoth(co, firm, kind, head, map, how, who, more) {
   const v = keep(co, kind, head, map, how, who, more);
-  if (firm) firm.aiColumns = Object.assign({}, firm.aiColumns, { [kind + ":" + layoutKey(head)]: Object.assign({}, v) });
+  if (firm) firm.aiColumns = capKept(Object.assign({}, firm.aiColumns, { [kind + ":" + layoutKey(head)]: Object.assign({}, v) }));
   return v;
 }
 // a mapping by header text -> column indexes of this header
@@ -225,7 +233,7 @@ export async function bankFromGrids(grids, o) {
       if (c.map) { got = Object.assign({}, got, { map: c.map }); rows = c.rows; } else got = null;
     } else if (got && found.from === "client" && o.firm && !kept(o.firm, "bank", head) && (got.checked || got.how !== "ai")) {
       // learnt for this client before the firm kept layouts: kept for the firm now
-      o.firm.aiColumns = Object.assign({}, o.firm.aiColumns, { ["bank:" + layoutKey(head)]: Object.assign({}, got) });
+      o.firm.aiColumns = capKept(Object.assign({}, o.firm.aiColumns, { ["bank:" + layoutKey(head)]: Object.assign({}, got) }));
       if (o.saveFirm) try { o.saveFirm(); } catch (e) { /* kept on this page */ }
     }
     if (got) reuse = { at: got.at || "", from: found.from, near: found.near, added: found.added };
@@ -310,13 +318,16 @@ export async function salaryCols(grid, o) {
   const ok = (m) => m.name && m.tds;
   const from = (m) => { const out = {}; Object.entries(m || {}).forEach(([f, h]) => { const k = FROM_PAY[f]; const i = (head.map(norm)).indexOf(norm(h)); if (k && i >= 0 && !out[k]) out[k] = head[i]; }); return out; };
   let map = null, how = "";
-  // (a person's own choice here first, then the confirmed Payroll layout, then the AI's kept answer)
-  const wasF = keptFor(co, o.firm, "salary", head), was = wasF ? wasF.v : null;
-  if (was && was.how === "person" && ok(was.map)) { map = was.map; how = "person"; }
-  // (the client's confirmed Payroll layout, then the firm's: what a column means is learnt once for the firm)
-  const firmRules = (o.firm && o.firm.payrollFormats) || [];
-  const rule = !map && (PS.findRule(head, "", co.payrollFormats) || PS.findRule(head, o.sheet || "", co.payrollFormats) || PS.findRule(head, "", firmRules) || PS.findRule(head, o.sheet || "", firmRules));
-  if (rule && ok(from(rule.map))) { map = from(rule.map); how = "saved"; }
+  // (the client's own first, then the firm's, each: a person's choice here, then the confirmed Payroll layout; then the AI's
+  // kept answer, the client's or the firm's, for this very header: what a column means is learnt once for the firm)
+  const firm = o.firm || null, rules = (l) => PS.findRule(head, "", l) || PS.findRule(head, o.sheet || "", l);
+  const mine = kept(co, "salary", head), theirs = firm ? kept(firm, "salary", head) : null;
+  for (const [k, l] of [[mine, co.payrollFormats], [theirs, firm && firm.payrollFormats]]) {
+    if (k && k.how === "person" && ok(k.map)) { map = k.map; how = "person"; break; }
+    const rule = rules(l || []);
+    if (rule && ok(from(rule.map))) { map = from(rule.map); how = "saved"; break; }
+  }
+  const was = mine || (theirs && (theirs.checked || theirs.how !== "ai") ? theirs : null);
   if (!map && was && ok(was.map)) { map = was.map; how = was.how; }
   if (!map) {
     if (typeof ai !== "function") return null;
@@ -326,7 +337,7 @@ export async function salaryCols(grid, o) {
     if (got.date && /birth|join|leav|dob|doj/i.test(norm(got.date))) delete got.date;
     if (!ok(got) || !tdsSane(got, head, grid.slice(hi + 1), PS)) return null;
     map = got; how = "ai";
-    keepBoth(co, o.firm, "salary", head, map, "ai", o.who);
+    keepBoth(co, o.firm, "salary", head, map, "ai", o.who, { checked: 1 });   // (checked: a name and TDS, TDS never above the gross)
     if (o.save) try { o.save(co); } catch (e) { /* kept on this page */ }
     if (o.saveFirm) try { o.saveFirm(); } catch (e) { /* kept on this page */ }
   }
@@ -335,7 +346,7 @@ export async function salaryCols(grid, o) {
   return { hi, idx, cols: { kind: "salary", key: layoutKey(head), how, head, map } };
 }
 
-export const AiCols = { layoutKey, kept, keep, keptFor, keepBoth, indexes, saidCols, bankHead, bankSample, bankMap, bankCheck, balanceFit, bankFromGrids, touched, extraLines, carry, salaryCols, BANK_FIELDS, SALARY_FIELDS };
+export const AiCols = { layoutKey, kept, keep, keptFor, keepBoth, capKept, indexes, saidCols, bankHead, bankSample, bankMap, bankCheck, balanceFit, bankFromGrids, touched, extraLines, carry, salaryCols, BANK_FIELDS, SALARY_FIELDS };
 
 // what the page calls (registers.js: window.AiCols = forPage(window)), on its own globals: the open client, its store,
 // who is signed in, the firm's AI (SheetAI.map) and the bank reader's functions (src/js/20-bank-statements.js)

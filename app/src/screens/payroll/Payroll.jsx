@@ -149,7 +149,7 @@ function setField(m, n, f) {
   if (f === "earn" || /^earn:/.test(f)) { x.earn.push(n); if (/^earn:/.test(f)) x.earnAs[n] = f.slice(5); } else if (f === "ded") x.ded.push(n); else if (f) x.map[f] = n;
   return x;
 }
-function MapStep({ st, setSt, co }) {
+function MapStep({ st, setSt, co, onAi }) {
   const head = st.head, names = head.map(PS.norm), first = st.grid.slice(st.hi + 1).find((r) => (r || []).some((c) => String(c).trim())) || [];
   const m = st.mapping, probs = PS.mappingProblems(m, { month: st.month });
   const save = () => {
@@ -157,11 +157,15 @@ function MapStep({ st, setSt, co }) {
     if (st.remapOf) putAside(co, st.remapOf, "mapped again");
     const rule = PS.makeRule(head, st.sheet, m, { by: who(), name: st.remapOf ? st.remapOf.name : st.file });
     co.payrollFormats = (co.payrollFormats || []).concat([rule]); saveCo(co);
-    if (typeof S === "object" && S.firm) { S.firm.payrollFormats = firmRules().concat([Object.assign({}, rule)]); saveFirm(); }
+    // the firm's copy: a copy of its own (nothing shared with the client's), named by its headings, never by the file or the tab (either
+    // name may carry the client's)
+    if (typeof S === "object" && S.firm) { S.firm.payrollFormats = firmRules().concat([Object.assign(JSON.parse(JSON.stringify(rule)), { name: PS.layoutName(head) })]); saveFirm(); }
     setSt(Object.assign({}, st, PS.apply(rule, st.grid, st.hi, { month: st.month }), { step: "read", rule, how: "saved" }));
   };
   return <section className="pr-card" data-step="map">
     {st.sheetNote && <SheetNote n={st.sheetNote} onRepick={st.onRepick} />}
+    {st.near && !st.remapOf && <p className="pr-line note" data-rule-near="">{"Like the saved layout “" + st.near.name + "” (" + st.near.same + " of its " + st.near.of + " headings the same), but not the same: its columns are filled in below (no AI). Check them and save. "}
+      {onAi && <button type="button" className="linkbtn" data-rule-near-ai="" onClick={onAi}>Ask FinCom’s AI instead</button>}</p>}
     <div className="pr-title"><Num n={1} /><Sparkles width={15} height={15} aria-hidden="true" />{st.remapOf ? "Map again · the saved layout “" + st.remapOf.name + "”, on this sheet. Change any column and save." : <>New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</>}</div>
     {st.aiErr && <p className="pr-line bad">{st.aiErr}</p>}
     <div className="pr-maptab" role="table" aria-label="The sheet's columns">
@@ -570,13 +574,22 @@ export default function PayrollPage() {
       const found = PS.matchRule(head, sheet, co.payrollFormats, firmRules());
       if (found && remapId && found.rule.id === remapId) { setRemapId(""); setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(found.rule, head), remapOf: found.rule })); return; }
       if (found) { const rule = found.rule; setSt(Object.assign(base, PS.apply(rule, grid, hi, { month: ym }), { step: "read", rule, how: "rule", from: found.from, added: found.added })); return; }
-      setSt(Object.assign({}, base, { step: "map", busy: true, mapping: PS.guess(head) }));
-      const sent = PS.samples(head, grid.slice(hi + 1));
-      try { const m = await PS.propose(head, grid.slice(hi + 1), ai), g = PS.guess(head);
-        m.earnAs = Object.fromEntries(Object.entries(g.earnAs || {}).filter(([k]) => (m.earn || []).includes(k)));   // Basic, HRA... as their headings say
-        setSt(Object.assign({}, base, { step: "map", mapping: m, sent })); }
-      catch (e) { setSt(Object.assign({}, base, { step: "map", mapping: PS.guess(head), aiErr: String((e && e.message) || e), sent: null })); }
+      // (review of d2663d70e) not read by a saved layout, but like one (85% of its headings): its columns filled in, to
+      // check and save, FinCom's AI asked only if chosen
+      const close = PS.closestRule(head, co.payrollFormats, firmRules());
+      if (close) { setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(close.rule, head), near: { name: close.rule.name, same: close.same, of: close.of } })); return; }
+      await askAi(base);
     } catch (e) { say("Could not read that sheet: " + ((e && e.message) || e)); }
+  };
+  // a new layout: FinCom's AI reads its columns once (the header and at most 3 masked rows), the owner confirms them
+  const askAi = async (base) => {
+    const { grid, hi, head } = base;
+    setSt(Object.assign({}, base, { step: "map", busy: true, mapping: PS.guess(head), near: null }));
+    const sent = PS.samples(head, grid.slice(hi + 1));
+    try { const m = await PS.propose(head, grid.slice(hi + 1), ai), g = PS.guess(head);
+      m.earnAs = Object.fromEntries(Object.entries(g.earnAs || {}).filter(([k]) => (m.earn || []).includes(k)));   // Basic, HRA... as their headings say
+      setSt(Object.assign({}, base, { step: "map", mapping: m, sent, near: null })); }
+    catch (e) { setSt(Object.assign({}, base, { step: "map", mapping: PS.guess(head), aiErr: String((e && e.message) || e), sent: null, near: null })); }
   };
   const rows = st && st.step === "read" ? st.rows : null, chk = rows ? PS.check(rows) : null, month = chk ? chk.months[0] || "" : "";
   // (review 7) a month kept before (for 24Q too) is replaced only once the person has seen it said
@@ -650,7 +663,7 @@ export default function PayrollPage() {
       <button type="button" className="linkbtn" data-rules-open="" aria-expanded={showRules} onClick={() => setShowRules(!showRules)}>{liveRules(co).length} saved layout{liveRules(co).length === 1 ? "" : "s"}</button>
       {showRules && <Rules co={co} remapId={remapId} onRemap={(r) => { setRemapId(r.id); say("Upload a salary sheet of the layout “" + r.name + "”: its saved columns are shown on it to change and save."); }} onDone={() => kick((x) => x + 1)} />}
     </section>}
-    {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} />)}
+    {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} onAi={() => askAi(st)} />)}
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
     {rows && <Summary from={st.from} added={st.added} sheetNote={st.sheetNote} onRepick={st.onRepick} onRemap={st.rule && st.grid && (st.how === "rule" || st.how === "saved") ? () => setSt(Object.assign({}, st, { step: "map", mapping: PS.ruleMapping(st.rule, st.head), remapOf: st.rule })) : null} rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}

@@ -346,7 +346,7 @@ function merge3(base, mine, theirs){
   if (base === NOBASE){
     if (plainObj(mine) && plainObj(theirs)){
       const out = Object.assign({}, theirs);
-      Object.keys(mine).forEach(k => { if (mine[k] !== undefined) out[k] = k in theirs ? merge3(NOBASE, mine[k], theirs[k]) : mine[k]; });
+      Object.keys(mine).forEach(k => { if (mine[k] !== undefined) out[k] = merge3.is(k, mine[k], theirs[k]) ? merge3.list(mine[k], theirs[k]) : k in theirs ? merge3(NOBASE, mine[k], theirs[k]) : mine[k]; });
       return out;
     }
     return theirs === undefined ? mine : theirs;
@@ -355,11 +355,25 @@ function merge3(base, mine, theirs){
   if (sameVal(theirs, base) || sameVal(mine, theirs)) return mine;  // changed here only
   if (plainObj(mine) && plainObj(theirs)){                       // changed in both places: setting by setting
     const b = plainObj(base) ? base : {}, out = {};
-    new Set([...Object.keys(theirs), ...Object.keys(mine)]).forEach(k => { const v = merge3(b[k], mine[k], theirs[k]); if (v !== undefined) out[k] = v; });
+    new Set([...Object.keys(theirs), ...Object.keys(mine)]).forEach(k => { const v = merge3.is(k, mine[k], theirs[k]) ? merge3.list(mine[k], theirs[k]) : merge3(b[k], mine[k], theirs[k]); if (v !== undefined) out[k] = v; });
     return out;
   }
   return mine;
 }
+// (next-fix-remember) the learnt layouts (sheetFormats, payrollFormats: on the firm and on a client) are lists of their own
+// items: two users each saving one keep both. Merged by id, the later save (at, or deleted.at) winning an item; keep: what
+// is here (no copy both had to merge against), its layout lists joined with theirs
+merge3.LISTS = ["sheetFormats", "payrollFormats"];
+merge3.is = (k, m, t) => merge3.LISTS.includes(k) && Array.isArray(m) && Array.isArray(t);
+merge3.list = (mine, theirs) => {
+  const t = x => String((x.deleted && x.deleted.at) || "") > String(x.at || "") ? x.deleted.at : String(x.at || ""), by = new Map(), out = [];
+  [].concat(theirs || [], mine || []).forEach(x => { if (!x || !x.id) { if (x && (mine || []).includes(x)) out.push(x); return; } const o = by.get(x.id); if (!o || t(x) > t(o)) by.set(x.id, x); });
+  return Array.from(by.values()).concat(out);
+};
+merge3.keep = (here, theirs) => {
+  const out = Object.assign({}, here); merge3.LISTS.forEach(k => { if (merge3.is(k, here[k], theirs[k])) out[k] = merge3.list(here[k], theirs[k]); else if (!(k in here) && Array.isArray(theirs[k])) out[k] = theirs[k]; });
+  return out;
+};
 // Audit 22-Nov-2026 (tally-sync 1): a statement's lines go as parts of 300 (bank_rows, {rows: [...]}); merge3 kept the
 // whole list of this computer, so a line another computer posted (its state, its Tally voucher) or classified came back
 // as ready here and was sent back. Now line by line on the id: each line merged as the client setup is (merge3 against
@@ -602,7 +616,7 @@ async function cloudApplyNow(rows){
       if (unsent){
         const base = baseGet(k);
         // no base kept (a change made before this page was opened): what is here is kept whole
-        let data = base !== undefined && plainObj(here) && plainObj(r.data) ? merge3(JSON.parse(base), here, r.data) : here;
+        let data = base !== undefined && plainObj(here) && plainObj(r.data) ? merge3(JSON.parse(base), here, r.data) : plainObj(here) && plainObj(r.data) ? merge3.keep(here, r.data) : here;
         if (r.kind === "bank_rows" && plainObj(here) && plainObj(r.data)) data = Object.assign({}, here, {rows: bankRowsMerge(base !== undefined ? JSON.parse(base) : NOBASE, here, r.data)});
         // (next-fix-sales-sync) Sales settings: their copy as it came, merged setting by setting with the times
         // (cloudApplySales), not by which push was later

@@ -3,7 +3,7 @@
 // the columns put right are kept for this client and layout (co.aiColumns, how "person") and the sheet read again
 // with them when it is still held on this page; otherwise it is read with them the next time it is brought in.
 import { useState } from "react";
-import { keep, saidCols, SALARY_FIELDS } from "../../lib/aiColumns.js";
+import { keepBoth, saidCols, SALARY_FIELDS } from "../../lib/aiColumns.js";
 import ColsPick, { salaryNeed } from "../../parts/ColsPick.jsx";
 /* global S, CO, Store, TDS24Q, saveBooks, toast, render, whoAmI, BookSync */
 
@@ -13,7 +13,7 @@ export default function SalaryCols() {
   if (!c || !c.map || !(b.salary || []).length) return null;
   const save = async (m) => {
     const co = CO(b.cid);
-    keep(co, "salary", c.head, m, "person", (() => { try { return whoAmI(); } catch (e) { return ""; } })()); Store.saveCompany(co);
+    keepBoth(co, S.firm, "salary", c.head, m, "person", (() => { try { return whoAmI(); } catch (e) { return ""; } })()); Store.saveCompany(co); if (S.firm) Store.saveFirm();
     setOpen(false);
     const f = S.files["salary:" + b.cid];
     if (!f) { b.salaryCols = Object.assign({}, c, { map: m, how: "person" }); await saveBooks(); toast("Kept for this layout. Bring in the salary sheet again to read it with these columns."); render(); return; }

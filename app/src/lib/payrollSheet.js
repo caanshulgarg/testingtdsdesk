@@ -26,7 +26,7 @@
 //                                   for the owner to confirm
 // The AI never decides a figure: it says which column is which; FinCom's own rules read the figures.
 
-import { tabKey, headSet, overlap } from "./layoutKeys.js";
+import { tabKey, tabKeyWas, headSet, overlap, FIRM_NEAR, CLOSEST } from "./layoutKeys.js";
 
 export const FIELDS = [
   ["name", "Employee name"], ["code", "Employee code"], ["pan", "PAN"], ["days", "Days paid"], ["month", "Month"], ["date", "Pay date"],
@@ -136,9 +136,12 @@ export function fingerprint(head, sheet) {
 const fingerprintWas = (head, sheet) => { const names = (head || []).map(norm), sh = String(sheet || "").toLowerCase().replace(/\d+/g, "#").replace(/[^a-z#]+/g, ""); return "p" + hash(names.join("|") + "#" + names.length + "#" + sh); };
 // a known layout: the very same fingerprint, nothing less. A moved, added, renamed or removed column is a new layout,
 // and the AI studies it again (the owner's rule)
+// (and the key of 24-Nov-2026 to 09-Dec-2026: a month taken out of the tab's name wherever its letters stood)
+const fingerprintMid = (head, sheet) => { const names = (head || []).map(norm); return "p" + hash(names.join("|") + "#" + names.length + "#" + tabKeyWas(sheet)); };
 export function findRule(head, sheet, rules) {
-  const fp = fingerprint(head, sheet), was = fingerprintWas(head, sheet);
-  return (rules || []).find((r) => r && !r.deleted && r.fp === fp) || (rules || []).find((r) => r && !r.deleted && r.fp === was) || null;
+  const live = (rules || []).filter((r) => r && !r.deleted);
+  for (const fp of [fingerprint(head, sheet), fingerprintMid(head, sheet), fingerprintWas(head, sheet)]) { const r = live.find((x) => x.fp === fp); if (r) return r; }
+  return null;
 }
 
 // (the owner, 09-Dec-2026: "if one salary sheet has been uploaded, next time FinCom should take the same fields") a column
@@ -146,21 +149,39 @@ export function findRule(head, sheet, rules) {
 // still in the sheet by name reads it, and the columns it does not read are named. The client's own rules first, then the
 // firm's (what a column means is learnt once for the firm; the pay heads in Tally stay the client's: co.payHeadPlan)
 export const ruleCols = (r) => Object.values((r && r.map) || {}).concat((r && r.earn) || [], (r && r.ded) || []).filter(Boolean);
+// a rule that can read a sheet: the employee's name and a pay column (gross, net or an earning), every one still here
+const payable = (r) => !!(r && r.map && r.map.name && (r.map.gross || r.map.net || (r.earn || []).length));
 export function matchRule(head, sheet, mine, firm) {
   const live = (l) => (l || []).filter((r) => r && !r.deleted);
   const names = (head || []).map(norm), has = headSet(names);
   const labels = (head || []).map((h) => String(h == null ? "" : h).trim());
   const added = (r) => names.map((n, i) => (n && !(r.headers || []).includes(n) ? labels[i] : "")).filter(Boolean);
-  for (const [from, l] of [["client", live(mine)], ["firm", live(firm)]]) {
-    const r = findRule(head, sheet, l);
+  const like = (r) => overlap(has, headSet(r.headers)).pct;
+  // (review of d2663d70e) the client's own first, then the firm's: the very layout, then a near one. A near rule needs the
+  // name and a pay column, every mapped column still here by name; the firm's (saved from other clients) also 90% of the
+  // heading names the same, so two layouts with like headings are never taken for each other
+  const near = (l, firmWide) => live(l).filter((r) => payable(r) && ruleCols(r).every((n) => has.has(n)) && (!firmWide || like(r) >= FIRM_NEAR))
+    .sort((a, b) => like(b) - like(a) || String(b.at || "").localeCompare(String(a.at || "")))[0];
+  for (const [from, l, firmWide] of [["client", mine, false], ["firm", firm, true]]) {
+    const r = findRule(head, sheet, live(l));
     if (r) return { rule: r, how: "rule", from, added: [] };
-  }
-  for (const [from, l] of [["client", live(mine)], ["firm", live(firm)]]) {
-    const ok = l.filter((r) => { const c = ruleCols(r); return c.length >= 2 && c.every((n) => has.has(n)); })
-      .map((r) => ({ r, o: overlap(has, headSet(r.headers)).pct })).sort((a, b) => b.o - a.o || String(b.r.at || "").localeCompare(String(a.r.at || "")));
-    if (ok.length) return { rule: ok[0].r, how: "near", from, added: added(ok[0].r) };
+    const n = near(l, firmWide);
+    if (n) return { rule: n, how: "near", from, added: added(n) };
   }
   return null;
+}
+// no saved rule reads this sheet: the closest one (85% of the heading names the same, the client's or the firm's), to start
+// the mapping from instead of asking the AI -> {rule, same, of} or null
+export function closestRule(head, mine, firm) {
+  const has = headSet((head || []).map(norm));
+  return (mine || []).concat(firm || []).filter((r) => r && !r.deleted && Array.isArray(r.headers))
+    .map((r) => Object.assign({ rule: r }, overlap(has, headSet(r.headers)))).filter((x) => x.pct >= CLOSEST).sort((a, b) => b.pct - a.pct)[0] || null;
+}
+// the firm's name for a layout: its first headings and how many columns, never the uploaded file's or the tab's name (either
+// may carry a client's name)
+export function layoutName(head) {
+  const l = (head || []).map((h) => String(h == null ? "" : h).trim()).filter((h) => norm(h));
+  return "Salary sheet: " + l.slice(0, 3).join(", ") + (l.length > 3 ? "…" : "") + " (" + l.length + " columns)";
 }
 // a rule's mapping, as the mapping step shows it, on this sheet's columns (those it still has)
 export function ruleMapping(rule, head) {

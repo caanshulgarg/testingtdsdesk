@@ -77,7 +77,7 @@ export function ColsLine({ st }) {
   if (!c || !c.map) return null;
   const save = async (m) => {
     const b = B(), co = CO(b.cid);
-    keepBoth(co, S.firm, "bank", c.head, m, "person", who()); Store.saveCompany(co); Store.saveFirm();
+    keepBoth(co, S.firm, "bank", c.head, m, "person", who()); Store.saveCompany(co); if (S.firm) Store.saveFirm();
     setOpen(false);
     await readAgain(b, st);
   };
@@ -98,7 +98,7 @@ export function ColsChoose({ f, read }) {
   if (!f || !Array.isArray(f.head) || !f.head.length) return null;
   const save = (m) => {
     const b = B(), co = CO(b.cid), file = b.lastFile;
-    keepBoth(co, S.firm, "bank", f.head, m, "person", who()); Store.saveCompany(co); Store.saveFirm();
+    keepBoth(co, S.firm, "bank", f.head, m, "person", who()); Store.saveCompany(co); if (S.firm) Store.saveFirm();
     b.lastFail = null; render();
     if (read) read(); else if (file) uploadStatements([file]); else toast("Kept for this layout. Upload the statement again.");
   };

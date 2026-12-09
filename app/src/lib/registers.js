@@ -1290,6 +1290,8 @@ const SheetImport = {
     const all = Object.assign({}, S.firm.sheetPicks, {[this.pickKey(list)]: {n: pick.n, tab: tabKey(pick.n), at: new Date().toISOString()}});
     const ks = Object.keys(all).sort((a, b) => String(all[b].at || "").localeCompare(String(all[a].at || "")));
     ks.slice(200).forEach(k => { delete all[k]; });
+    const was = (S.firm.sheetPicks || {})[this.pickKey(list)];
+    if (was && was.n === pick.n) return;                       // the same choice: nothing to save
     S.firm.sheetPicks = all; if (typeof Store === "object" && Store.saveFirm) Store.saveFirm();
   },
   async pickSheet(read, fileName, side, o){
@@ -1498,8 +1500,9 @@ const SheetImport = {
     if (this.mapProblems().length) { toast("Choose the column for: " + this.mapProblems().join(", ") + "."); return; }
     const head = st.head, fmt = {id: uid("sf"), name: String(st.fmtName || "Register").slice(0, 60), side: st.side, fp: SheetFmt.fingerprint(head, st.read.sheet), cols: head.length,
       headers: head.map(h => SheetFmt.norm(h)), map: st.map, transforms: st.transforms, by: whoAmI(), at: new Date().toISOString(), ai: !st.aiErr && !(st.nearPick && st.nearPick !== "ai"), scope: scope === "client" ? "client" : "firm", cid: co.id || st.cid || "", v: 2};
-    // (a format changed for this client only leaves the firm's as it is: the other clients still read by it)
-    if (st.remap){ const old = this.fmtById(st.remap.id); if (old && !(st.remap.change && (old.scope === "firm") !== (fmt.scope === "firm"))){ old.deleted = {at: fmt.at, by: fmt.by, why: "mapped again"}; if (old.scope === "firm") Store.saveFirm(); else Store.saveCompany(co); } fmt.ai = false; }
+    // (a format changed for this client only leaves the firm's as it is: the other clients still read by it; changed for
+    // every client, the client's own old one is put aside too, or this client would go on reading by it)
+    if (st.remap){ const old = this.fmtById(st.remap.id); if (old && !(st.remap.change && old.scope === "firm" && fmt.scope !== "firm")){ old.deleted = {at: fmt.at, by: fmt.by, why: "mapped again"}; if (old.scope === "firm") Store.saveFirm(); else Store.saveCompany(co); } fmt.ai = false; }
     if (fmt.scope === "firm"){ S.firm.sheetFormats = (S.firm.sheetFormats || []).concat([fmt]); Store.saveFirm(); }
     else { co.sheetFormats = (co.sheetFormats || []).concat([fmt]); Store.saveCompany(co); }
     st.fmt = fmt; st.how = "saved"; st.usedMap = Object.assign({}, fmt.map); this.dropPending(st.pendKey);
@@ -1591,14 +1594,23 @@ const SheetImport = {
   async remove(id){
     const f = this.fmtById(id); if (!f) return;
     const r = await askConfirm({title: "Delete the format “" + f.name + "”?", danger: true, ok: "Delete",
-      body: '<p>It is kept, marked deleted, with who and why. The next sheet of this format asks for its columns again.</p><label class="f"><span>Why</span><input type="text" id="sfWhy"></label>',
+      body: (f.scope === "firm" ? "<p><b>This removes it for every client</b> of the firm: their next sheet of this format asks for its columns again.</p>" : "") +
+        '<p>It is kept, marked deleted, with who and why. The next sheet of this format asks for its columns again.</p><label class="f"><span>Why</span><input type="text" id="sfWhy"></label>',
       read: () => (document.getElementById("sfWhy") || {}).value || "", validate: (v) => String(v || "").trim() ? "" : "Say why."});
     const why = r && r.data;
     if (!why) return;
     f.deleted = {at: new Date().toISOString(), by: whoAmI(), why: String(why).slice(0, 200)}; this.saveFmt(f);
   },
   // map again: the next sheet of this format is asked about once more (its mapping is put aside, kept)
-  remap(id){ const f = this.fmtById(id); if (!f) return; f.deleted = {at: new Date().toISOString(), by: whoAmI(), why: "mapped again"}; this.saveFmt(f); toast("The next upload of this format asks for its columns again."); },
+  // (a format kept for every client: asked first, as it changes every client's next sheet)
+  async remap(id){
+    const f = this.fmtById(id); if (!f) return;
+    if (f.scope === "firm"){
+      const r = await askConfirm({title: "Map “" + f.name + "” again?", ok: "Map again", body: "<p>This format is kept for every client of the firm. Mapped again, the next sheet of this format, for any client, asks for its columns again.</p>"});
+      if (!r || !r.ok) return;
+    }
+    f.deleted = {at: new Date().toISOString(), by: whoAmI(), why: "mapped again"}; this.saveFmt(f); toast("The next upload of this format asks for its columns again.");
+  },
   fmtById(id){ const co = CO() || {}; return (co.sheetFormats || []).concat((S.firm && S.firm.sheetFormats) || []).find(f => f.id === id) || null; },
   saveFmt(f){ if (f.scope === "firm"){ Store.saveFirm(); } else Store.saveCompany(CO()); render(); }
 };
