@@ -230,12 +230,17 @@ const AS_HEAD = [[/^basic(salary|pay)?$/, "Basic"], [/^(da|dearnessallowance)$/,
 export function guess(head) {
   const m = { map: {}, earn: [], ded: [], earnAs: {}, why: {} }, used = new Set();
   const names = head.map(norm);
-  Object.entries(NAMES).forEach(([f, pats]) => { const n = names.find((x) => x && !used.has(x) && !NEVER.test(x) && pats.some((p) => p.test(x))); if (n) { m.map[f] = n; used.add(n); } });
-  // a heading that comes again (uniqHead: "basic", "basic2"): its last one, what was earned for the days paid, not the rate
-  const base = (x) => x.replace(/\d+$/, ""), last = {};
-  names.forEach((x) => { if (x) last[base(x)] = x; });
-  names.forEach((x) => { if (!x || used.has(x) || NEVER.test(x) || /total|gross|net/.test(x)) return; const b = base(x);
-    if (EARN.test(b)) { if (last[b] === x) { m.earn.push(x); used.add(x); const as = AS_HEAD.find(([re]) => re.test(b)); if (as) m.earnAs[x] = as[1]; } } else if (DED.test(b)) { if (last[b] === x) { m.ded.push(x); used.add(x); } } });
+  // (review) a repeat is only what uniqHead marked "(n)": its base is the heading's own name ("Allowance 1", "Allowance 2"
+  // are two columns, never one repeated); of a repeated heading the last is taken, what was paid, not the rate
+  const baseOf = head.map((h) => { const t = String(h == null ? "" : h).trim(); return / \(\d+\)$/.test(t) ? norm(t.replace(/ \(\d+\)$/, "")) : norm(t); });
+  const lastIx = {}; baseOf.forEach((b, i) => { if (b) lastIx[b] = i; });
+  const isLast = (i) => lastIx[baseOf[i]] === i;
+  Object.entries(NAMES).forEach(([f, pats]) => {
+    const i = baseOf.findIndex((b, k) => b && !used.has(names[k]) && !NEVER.test(b) && pats.some((p) => p.test(b)));
+    if (i < 0) return; const n = names[lastIx[baseOf[i]]]; if (n && !used.has(n)) { m.map[f] = n; used.add(n); }
+  });
+  names.forEach((x, i) => { if (!x || used.has(x) || NEVER.test(x) || /total|gross|net/.test(x)) return; const b = baseOf[i].replace(/\d+$/, "");   // "Allowance 1" reads as an allowance
+    if (EARN.test(b)) { if (isLast(i)) { m.earn.push(x); used.add(x); const as = AS_HEAD.find(([re]) => re.test(b)); if (as) m.earnAs[x] = as[1]; } } else if (DED.test(b)) { if (isLast(i)) { m.ded.push(x); used.add(x); } } });
   return m;
 }
 export function makeRule(head, sheet, m, o = {}) {
@@ -384,12 +389,9 @@ export function inr(v) {
 export function builderRows(rows) {
   const c = check(rows);
   if (!c.ok) return { why: c.bad.length ? c.bad[0].name + ": " + c.bad[0].why.join("; ") : c.months.length !== 1 ? "The sheet must be one month" : "The sheet does not add up" };
-  const other = (rows || []).filter((r) => P(r.otherDed));
-  if (other.length) {
-    const heads = Array.from(new Set(other.flatMap((r) => Object.keys(r.ded || {}))));
-    return { why: "Other deductions (" + heads.join(", ") + ") have no ledger in the payroll journal. Book this month by hand, or post it through Tally Payroll." };
-  }
-  return { rows: rows.map((r) => ({ name: r.name, code: r.code || "", pan: r.pan || "", date: r.date, gross: r.gross, tds: r.tds, profTax: r.profTax, pf: r.pf, esi: r.esi, net: r.net, surcharge: 0, cess: 0 })) };
+  // (09-Dec-2026) other deductions go with their heads: the journal credits each to the ledger chosen for it (dedLedgers)
+  return { rows: rows.map((r) => ({ name: r.name, code: r.code || "", pan: r.pan || "", date: r.date, gross: r.gross, tds: r.tds, profTax: r.profTax, pf: r.pf, esi: r.esi, net: r.net,
+    otherDed: r.otherDed || 0, ded: Object.assign({}, r.ded || {}), surcharge: 0, cess: 0 })) };
 }
 // the salary sheet kept with the books (b.salary, as TDS24Q keeps it for 24Q): this month's rows replace the same month's.
 // (review 7) what 24Q read for an employee that a pay sheet does not carry (the exemptions, the standard deduction,

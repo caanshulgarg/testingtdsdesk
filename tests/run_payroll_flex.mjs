@@ -134,7 +134,9 @@ console.log("5. the journal: the existing builder's, on the same figures");
   const bb = PS.builderRows(PS.apply(rules.find((r) => r.labels.includes("Name of Employee")), PS.parseCsv(B), 0).rows), eb = night(bb.rows);
   ok(eb && eb.ready && eb.voucher.lines.find((l) => /TDS/.test(l.ledger)).cr === 1200, "layout B: a ready journal, TDS ₹1,200");
   const bc = PS.builderRows(PS.apply(rules.find((r) => r.labels.includes("Staff")), PS.parseCsv(C), 0, { month: "202610" }).rows);
-  ok(!bc.rows && /Advance Recovery/.test(bc.why), "layout C (an advance recovered): no journal, said why (book by hand, or Tally Payroll)");
+  // (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") the advance goes to the journal with its head; the
+  // builder asks for its ledger by name until one is chosen on the Payroll page
+  ok(bc.rows && bc.rows.some((r) => (r.ded || {})["Advance Recovery"] > 0), "layout C (an advance recovered): the rows go to the journal with the advance's head");
 }
 
 console.log("6. the Tally Payroll voucher, against the spec");

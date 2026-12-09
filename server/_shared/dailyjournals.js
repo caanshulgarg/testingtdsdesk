@@ -352,7 +352,10 @@ export function payrollSettings(co, heads) {
   const c = co || {}, m = (c.payrollMethod || {}).value, earn = new Set(), not = new Set(), typed = new Set();
   (heads || []).forEach((h) => { const name = String(typeof h === "string" ? h : (h && h.name) || ""), type = typeof h === "string" ? "" : (h && (h.type || h.pay_type)) || ""; if (!name) return; (earningHead(name, type) ? earn : not).add(name); if (String(type).trim()) typed.add(name); });
   return { method: m === "tally" || m === "journal" ? m : "", journal: Object.assign({}, c.payrollJournal || {}), payable: String(c.payrollPayable || ""),
-    vchType: String(c.payrollVchType || ""), heads: Array.from(earn).sort(), notEarn: Array.from(not).sort(), typed: Array.from(typed).sort() };
+    vchType: String(c.payrollVchType || ""), heads: Array.from(earn).sort(), notEarn: Array.from(not).sort(), typed: Array.from(typed).sort(),
+    // (the owner, 09-Dec-2026) the ledger of each other deduction (GMC, an advance recovered...) in the payroll journal,
+    // chosen on the Payroll page: {deduction's name on the sheet: ledger}
+    dedLedgers: Object.assign({}, c.payrollDedLedgers || {}) };
 }
 export const TP_ID = (ym) => "dc-tp-" + ym;                // the Tally Payroll vouchers' ids: dc-tp-<yyyymm>-<client>-<part> (tpparts.js)
 // (fifth, sixth reviews) a Tally Payroll part holds a journal back while it may be in Tally: its FinCom id in the books, or
@@ -394,13 +397,19 @@ export function payrollOne(ym, rows, inp) {
   if (rows.some((r) => P(r.surcharge) || P(r.cess))) return you("Payroll " + label + ": the sheet has surcharge or cess on TDS. Book it by hand.");
   const seen = new Set(), twice = rows.find((r) => { const k = ledgerKey(r.name) + "|" + String(r.code || r.pan || ""); if (seen.has(k)) return true; seen.add(k); return false; });
   if (twice) return you("Payroll " + label + ": " + twice.name + " is on the sheet twice.");
-  // (review) other deductions (an advance recovered, canteen, LWF) have no ledger in the payroll journal: said so (a month
-  // posted through Tally Payroll takes them, each to its own pay head)
-  const other = rows.filter((r) => P(r.otherDed));
-  if (other.length) return you("Payroll " + label + ": other deductions (" + Array.from(new Set(other.flatMap((r) => Object.keys(r.ded || {})))).join(", ") + ") have no ledger in the payroll journal. Book this month by hand, or post it through Tally Payroll.");
+  // (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") other deductions (GMC, an advance recovered, canteen,
+  // LWF: r.ded, the sheet's own heads) are credited each to the ledger chosen for it on the Payroll page (dedLedgers);
+  // one not chosen yet is asked for, by name, and the journal waits for it (exact or nothing)
+  const other = rows.filter((r) => P(r.otherDed)), dl = tp.dedLedgers || {};
+  const dedHeads = Array.from(new Set(other.flatMap((r) => Object.keys(r.ded || {}))));
+  const dedSum = (h) => r2(rows.reduce((s, r) => s + num((r.ded || {})[h]), 0));
+  { const unsplit = other.find((r) => P(r.otherDed) !== Object.values(r.ded || {}).reduce((s, v) => s + P(v), 0));
+    if (unsplit) return you("Payroll " + label + ": " + unsplit.name + "'s other deductions are not split by head. Book it by hand, or post it through Tally Payroll."); }
+  const noLed = dedHeads.filter((h) => !String(dl[h] || "").trim());
+  if (noLed.length) return you("Payroll " + label + ": choose the ledger for " + noLed.join(", ") + " (other deduction" + (noLed.length > 1 ? "s" : "") + ") on the Payroll page.", { waits: true });
   // the builder: each employee's net, then the totals by ledger (rupees with paise, as the sheet keeps them)
   // (review L2) each employee's net by the one net function (nightchecks sheetNet: TDS, PT, PF and ESI)
-  const per = rows.map((r) => { const gross = r2(num(r.gross)), ded = r2(num(r.tds) + num(r.profTax) + num(r.pf) + num(r.esi)); return { name: r.name, gross, tds: r2(num(r.tds)), pt: r2(num(r.profTax)), pf: r2(num(r.pf)), esi: r2(num(r.esi)), net: sheetNet(r), ded }; });
+  const per = rows.map((r) => { const gross = r2(num(r.gross)), ded = r2(num(r.tds) + num(r.profTax) + num(r.pf) + num(r.esi) + num(r.otherDed)); return { name: r.name, gross, tds: r2(num(r.tds)), pt: r2(num(r.profTax)), pf: r2(num(r.pf)), esi: r2(num(r.esi)), net: sheetNet(r), ded }; });
   const wrong = per.find((p) => Math.abs(r2(p.net + p.ded) - p.gross) >= 0.005 || p.net < 0 || p.gross <= 0);
   if (wrong) return you("Payroll " + label + ": " + wrong.name + "'s gross " + inr(wrong.gross) + " is not net " + inr(wrong.net) + " plus deductions " + inr(wrong.ded) + ".");
   const sum = (k) => r2(per.reduce((s, p) => s + p[k], 0));
@@ -426,19 +435,23 @@ export function payrollOne(ym, rows, inp) {
   if (miss.length) return { finding: you("Payroll " + label + ": pick the " + miss.map(([r]) => ROLES[r].what).join(", ") + " ledger" + (miss.length > 1 ? "s" : ""), { amt: tot.gross, waits: true }).finding, picks: picksNeeded(miss) };
   const L = (r) => got[r].ledger;
   const lines = merge([{ ledger: L("salaryExpense"), dr: tot.gross }, tot.tds ? { ledger: L("tds"), cr: tot.tds } : null, tot.pt ? { ledger: L("profTax"), cr: tot.pt } : null,
-    tot.pf ? { ledger: L("pf"), cr: tot.pf } : null, tot.esi ? { ledger: L("esi"), cr: tot.esi } : null, tot.net ? { ledger: L("salaryPayable"), cr: tot.net } : null].filter(Boolean));
+    tot.pf ? { ledger: L("pf"), cr: tot.pf } : null, tot.esi ? { ledger: L("esi"), cr: tot.esi } : null, tot.net ? { ledger: L("salaryPayable"), cr: tot.net } : null]
+    .concat(dedHeads.map((h) => (dedSum(h) ? { ledger: dl[h], cr: dedSum(h) } : null))).filter(Boolean));
   // 4. two ways: the plain sums in paise straight from the sheet's rows
   const plain = payrollPlain(rows);
   const agree = !plain.bad && plain.adds && P(plain.gross) === P(tot.gross) && P(plain.tds) === P(tot.tds) && P(plain.profTax) === P(tot.pt) && P(plain.pf) === P(tot.pf) && P(plain.esi) === P(tot.esi) && P(plain.net) === P(tot.net)
-    && P(totalDr(lines)) === P(plain.gross) && P(lines.reduce((s, l) => s + P(l.cr), 0) / 100) === P(plain.tds + plain.profTax + plain.pf + plain.esi + plain.net);
+    && P(totalDr(lines)) === P(plain.gross) && P(lines.reduce((s, l) => s + P(l.cr), 0) / 100) === P(plain.tds + plain.profTax + plain.pf + plain.esi + plain.net + plain.other);
   const voucher = { type: "Journal", kind: "payroll", date, no: "", party: L(tot.net ? "salaryPayable" : "salaryExpense"), period: ym, book: inp.bookId || "", lines,
     narration: "Salary for " + label + " as per the salary sheet (" + rows.length + " employee" + (rows.length === 1 ? "" : "s") + ")" };
   const checks = baseChecks(voucher, inp, [[L("salaryExpense"), isExp, "an expense", "salaryExpense"]].concat(roles.filter((r) => r !== "salaryExpense").map((r) => [L(r), r === "salaryPayable" ? (A2, x) => A2.under(x, G.curLiab) : isLiab, r === "salaryPayable" ? "current liabilities" : "Duties & Taxes or current liabilities", r])));
   checks.push({ k: "duplicate", ok: true, why: "" });
   checks.push({ k: "adds", ok: plain.adds && !plain.bad, why: plain.bad ? plain.bad + " does not add up" : "" });
   checks.push({ k: "twoways", ok: agree, why: agree ? "" : "The plain sums and the journal differ" });
+  // (09-Dec-2026) each deduction's ledger is one of Tally's ledgers
+  { const have = new Set(Object.keys((inp.books || {}).under || {}).concat(Array.isArray(inp.ledgers) ? inp.ledgers : Object.keys(inp.ledgers || {}))), gone = dedHeads.map((h) => dl[h]).filter((l) => l && have.size && !have.has(l));
+    checks.push({ k: "dedledgers", ok: !gone.length, why: gone.length ? "Not in Tally's ledgers: " + Array.from(new Set(gone)).join(", ") : "" }); }
   const ev = [{ t: "salary", ref: "sheet:" + ym, label: "Salary sheet " + label + " · " + rows.length + " employee" + (rows.length === 1 ? "" : "s") },
-    { t: "salary", ref: "sheet:" + ym + ":tot", label: "Gross " + inr(tot.gross) + " = net " + inr(tot.net) + (tot.tds ? " + TDS " + inr(tot.tds) : "") + (tot.pt ? " + PT " + inr(tot.pt) : "") + (tot.pf ? " + PF " + inr(tot.pf) : "") + (tot.esi ? " + ESI " + inr(tot.esi) : "") }]
+    { t: "salary", ref: "sheet:" + ym + ":tot", label: "Gross " + inr(tot.gross) + " = net " + inr(tot.net) + (tot.tds ? " + TDS " + inr(tot.tds) : "") + (tot.pt ? " + PT " + inr(tot.pt) : "") + (tot.pf ? " + PF " + inr(tot.pf) : "") + (tot.esi ? " + ESI " + inr(tot.esi) : "") + dedHeads.map((h) => (dedSum(h) ? " + " + h + " " + inr(dedSum(h)) : "")).join("") }]
     .concat(per.slice(0, 4).map((p, i) => ({ t: "salary", ref: "sheet:" + ym + ":" + i, label: p.name + ": " + inr(p.gross) + (p.ded ? " − " + inr(p.ded) : "") + " = " + inr(p.net) })))
     .concat(per.length > 4 ? [{ t: "salary", ref: "sheet:" + ym + ":more", label: "and " + (per.length - 4) + " more on the sheet" }] : []);
   const f = finding("payroll_due", key, "resolved", Object.assign({}, base, { amt: tot.gross, short: "Payroll " + label }), ev);

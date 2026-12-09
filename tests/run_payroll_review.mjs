@@ -118,7 +118,16 @@ console.log("the owner's decision: Night prepares every month (a Tally Payroll c
   const nov = night(rowsOf({ sheet: SHEET.concat(SHEET.map((r) => Object.assign({}, r, { month: "202609", date: "2026-09-30" }))) }));
   ok(journals(nov.inp).entries.filter((e) => e.source === "payroll").length === 2, "every month kept with the books: September and October both prepared");
   const j = night(rowsOf({ co: { payrollMethod: { value: "journal" } } }));
-  ok(!j.entry && /other deductions \(Advance Recovery\) have no ledger in the payroll journal/.test(j.finding.facts.title), "a journal company with an advance: no journal; said plainly (book it by hand, or Tally Payroll)");
+  // (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") the advance's ledger not chosen yet: asked for by name;
+  // chosen: the journal credits it with the advance, and adds up
+  ok(!j.entry && /choose the ledger for Advance Recovery \(other deduction\) on the Payroll page/.test(j.finding.facts.title), "a journal company with an advance, its ledger not chosen: no journal; the ledger asked for by name (" + j.finding.facts.title + ")");
+  const jl0 = night(rowsOf({ co: { payrollMethod: { value: "journal" }, payrollDedLedgers: { "Advance Recovery": "Advance Recovery" } } }));
+  ok(!/Advance Recovery|other deduction/.test((jl0.finding && jl0.finding.facts.title) || ""), "its ledger chosen: no longer asked for (" + ((jl0.finding && jl0.finding.facts.title) || "") + ")");
+  const jli = Object.assign({}, jl0.inp, { picks: Object.assign({}, jl0.inp.picks, { tds: "Income Tax", pf: "PF Payable", profTax: "Professional Tax", esi: "ESI Employee" }), picksOut: Object.assign({}, jl0.inp.picksOut, { tds: 1, pf: 1, profTax: 1, esi: 1 }) });
+  const jl = { entry: payrollOne(YM, SHEET, jli).entry };
+  const adv = jl.entry && jl.entry.voucher.lines.reduce((s, l) => s + (l.ledger === "Advance Recovery" ? Math.round((l.cr || 0) * 100) : 0), 0);
+  const drs = jl.entry && jl.entry.voucher.lines.reduce((s, l) => s + Math.round((l.dr || 0) * 100), 0), crs = jl.entry && jl.entry.voucher.lines.reduce((s, l) => s + Math.round((l.cr || 0) * 100), 0);
+  ok(jl.entry && jl.entry.ready && drs === crs && adv > 0, "its ledger chosen: the journal is made, the advance credited, debits = credits (" + (jl.entry ? JSON.stringify(jl.entry.voucher.lines) : jl.finding && jl.finding.facts.title) + ")");
   const once = night(rowsOf({ co: { payrollJournal: { [YM]: { by: "x" } } } }));
   ok(!once.entry, "a Tally Payroll company that chose a journal this month: the journal path (and its rules) instead");
   const z = night(rowsOf({ sheet: [SHEET[0], Object.assign({}, SHEET[2], { pf: 0, esi: 0, earn: { Basic: 0, HRA: 0 }, gross: 500, tds: 0, profTax: 500, net: 0 })] }));

@@ -45,5 +45,9 @@ const m2 = Object.assign({}, m, { earnAs: Object.assign({}, m.earnAs, { [n("Spec
 const r2 = PS.apply(PS.makeRule(head, "Sheet-01", m2, { month: "202611" }), grid, hi, { month: "202611" }).rows[0];
 ok(Object.keys(r2.earn).length === 2 && Math.abs(r2.earn.Basic - (35158.75 + 11186.875)) < 0.02 && r2.gross === 63925, "3. two columns named Basic add up (" + JSON.stringify(r2.earn) + ")");
 ok(PS.findRule(head, "Sheet-01", [rule]) === rule, "4. the saved layout is found for the same sheet next month");
+// (review) numbered columns are two columns, never one repeated; a repeated Gross / Net takes the last (what was paid)
+const g2 = PS.guess(PS.uniqHead(["Employee Name", "Allowance 1", "Allowance 2", "Advance 1", "Advance 2", "Gross", "Net", "Gross", "Net"]));
+ok(g2.earn.includes(n("Allowance 1")) && g2.earn.includes(n("Allowance 2")) && g2.ded.includes(n("Advance 1")) && g2.ded.includes(n("Advance 2")), "numbered columns (Allowance 1, 2; Advance 1, 2) each kept (" + g2.earn + " / " + g2.ded + ")");
+ok(g2.map.gross === n("Gross (2)") && g2.map.net === n("Net (2)"), "a repeated Gross and Net: the last of each (" + g2.map.gross + ", " + g2.map.net + ")");
 console.log(fails ? "\nFAILED: " + fails : "\nall passed");
 process.exit(fails ? 1 : 0);

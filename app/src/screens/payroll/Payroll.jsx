@@ -204,14 +204,20 @@ function inputFor(co, ledgers) {
   try { return inputOf(co.id, { ledgers }); } catch (e) { return { books: books(), ledgers, picks: {}, picksOut: {}, drafts: [], closed: [] }; }
 }
 function JournalPreview({ co, rows, ledgers, asOnce }) {
-  const br = PS.builderRows(rows), ym = (rows[0] || {}).month || "";
-  const res = useMemo(() => br.rows ? payrollOne(ym, br.rows, inputFor(co, ledgers)) : null, [rows, ledgers]);
+  const br = PS.builderRows(rows), ym = (rows[0] || {}).month || "", [tick, kick] = useState(0);
+  // (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") the ledger each other deduction (GMC, an advance...)
+  // is credited to in the journal, kept on the client as its other payroll settings are
+  const dedHeads = Array.from(new Set(rows.flatMap((r) => Object.keys(r.ded || {}))));
+  const dl = co.payrollDedLedgers || {}, setDed = (h, v) => { const x = Object.assign({}, co.payrollDedLedgers || {}); if (v) x[h] = v; else delete x[h]; co.payrollDedLedgers = x; saveCo(co); kick((n) => n + 1); };
+  const res = useMemo(() => br.rows ? payrollOne(ym, br.rows, inputFor(co, ledgers)) : null, [rows, ledgers, tick]);
   const e = res && res.entry, why = br.why || (res ? (res.finding.facts.title || "").replace(/^Payroll [A-Za-z]+ \d{4}: /, "") : "Already in the books or approved.");
   // (30-Nov-2026) the month's journal in Tally (FinCom's id in it), then the salary kept changed: the difference said
   const inT = !res && ym ? ((books().vouchers || []).find((v) => v && !v.cancel && !v.opt && String(v.narr || "").includes("TDSDesk:" + voucherId("payroll:" + ym))) || null) : null;
   const after = inT ? TPost.journalAfterWords(inT, rows.reduce((s, r) => s + (Number(r.gross) || 0), 0), rows.length, PS.monLabel(ym)) : "";
   return <section className="pr-card" data-preview="journal">
     <div className="pr-title">Payroll journal · {e ? e.voucher.date.slice(6) + "-" + PS.monLabel(ym).slice(0, 3) : PS.monLabel(ym)} {e && <b className="pr-amt">{rs(e.voucher.lines.reduce((s, l) => s + (l.dr || 0), 0))}</b>} {asOnce && <span className="pr-chip warn">As a journal this month</span>}</div>
+    {dedHeads.length > 0 && <div className="pr-heads" data-ded-ledgers="">{dedHeads.map((h) => <label className="pr-hp" key={h}>{h} (deduction) to <select value={dl[h] && ledgers.includes(dl[h]) ? dl[h] : ""} disabled={!canWrite()} onChange={(ev) => setDed(h, ev.target.value)} aria-label={"Ledger for " + h} data-ded-ledger={h}>
+      <option value="">Pick the ledger</option>{ledgers.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>)}</div>}
     {e ? <><Lines lines={e.voucher.lines} /><p className="pr-line note">Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.</p>
       <More label={"✓ " + e.checks.filter((c) => c.ok).length + " checks"} id="checks"><p className="note">{e.checks.map((c) => c.k).join(" · ")}</p><p className="note">{e.voucher.narration}</p></More></>
       : <p className="pr-line bad" data-why="">{inT ? "Posted to Tally (" + PS.monLabel(ym) + ", " + rows.length + " employee" + (rows.length === 1 ? "" : "s") + " on the sheet)." : why}</p>}
@@ -386,7 +392,10 @@ export default function PayrollPage() {
     try {
       const { grid, sheet } = await PS.readGrid(f), hi = PS.headRow(grid), head = PS.uniqHead(grid[hi] || []).map((h) => String(h == null ? "" : h));
       // the month, when no column says it: from the file's name ("Nov-2026") or a date above the headings
-      const nm = String(f.name || ""), m0 = (nm.match(/[a-z]{3,9}[-_ ']*\d{2,4}|\d{1,2}[-_]\d{4}|\d{4}[-_]\d{1,2}/gi) || []).map((t) => PS.monthOf(t.replace(/_/g, "-"))).find(Boolean)
+      // (review) a month word as a word of its own, then its year; or 2026-11, 11-2026 (never "Mar" out of "Marketing")
+      const MW = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+      const nm = String(f.name || "").replace(/\.[a-z0-9]+$/i, ""), m0 = (nm.match(new RegExp("(?:^|[^a-z])(?:" + MW + ")[-_ ']*(?:\\d{4}|\\d{2}(?![\\s\\-_.]*\\d))|(?:^|\\D)\\d{4}[-_.]\\d{1,2}(?!\\d)|(?:^|\\D)\\d{1,2}[-_.]\\d{4}(?!\\d)", "gi")) || [])
+        .map((t) => PS.monthOf(t.replace(/^[^a-z0-9]+/i, "").replace(/[_ ']+/g, "-").replace(/--+/g, "-"))).find(Boolean)
         || grid.slice(0, hi).flat().map((c) => (c instanceof Date ? PS.monthOf(c) : "")).find(Boolean) || "";
       const base = { file: String(f.name || "Salary sheet").replace(/\.[a-z]+$/i, ""), grid, sheet, hi, head, month: m0 };
       const rule = PS.findRule(head, sheet, co.payrollFormats);
