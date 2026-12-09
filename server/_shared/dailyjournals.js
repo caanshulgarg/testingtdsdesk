@@ -452,7 +452,7 @@ export function payrollOne(ym, rows, inp) {
   checks.push({ k: "adds", ok: plain.adds && !plain.bad, why: plain.bad ? plain.bad + " does not add up" : "" });
   checks.push({ k: "twoways", ok: agree, why: agree ? "" : "The plain sums and the journal differ" });
   // (09-Dec-2026) each deduction's ledger is one of Tally's ledgers
-  { const have = new Set(Object.keys((inp.books || {}).under || {}).concat(Array.isArray(inp.ledgers) ? inp.ledgers : Object.keys(inp.ledgers || {}))), gone = dedHeads.map((h) => dl[h]).filter((l) => l && have.size && !have.has(l));
+  if (dedHeads.length) { const have = new Set(Object.keys((inp.books || {}).under || {}).concat(Array.isArray(inp.ledgers) ? inp.ledgers : Object.keys(inp.ledgers || {}))), gone = dedHeads.map((h) => dl[h]).filter((l) => l && have.size && !have.has(l));
     checks.push({ k: "dedledgers", ok: !gone.length, why: gone.length ? "Not in Tally's ledgers: " + Array.from(new Set(gone)).join(", ") : "" }); }
   const ev = [{ t: "salary", ref: "sheet:" + ym, label: "Salary sheet " + label + " · " + rows.length + " employee" + (rows.length === 1 ? "" : "s") },
     { t: "salary", ref: "sheet:" + ym + ":tot", label: "Gross " + inr(tot.gross) + " = net " + inr(tot.net) + (tot.tds ? " + TDS " + inr(tot.tds) : "") + (tot.pt ? " + PT " + inr(tot.pt) : "") + (tot.pf ? " + PF " + inr(tot.pf) : "") + (tot.esi ? " + ESI " + inr(tot.esi) : "") + dedHeads.map((h) => (dedSum(h) ? " + " + h + " " + inr(dedSum(h)) : "")).join("") }]
