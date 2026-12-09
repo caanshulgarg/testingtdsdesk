@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/geist";
 import "./styles/index.css";
+import "./lib/localVars.css";
 import "./parts/dismiss.js";
 import App from "./App.jsx";
 import { adopt } from "./store.js";

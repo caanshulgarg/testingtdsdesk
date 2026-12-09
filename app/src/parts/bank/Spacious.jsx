@@ -5,6 +5,7 @@
 // Loaded with the bank page's chunk (Bank.jsx). The layout itself is spacious.css, under html.bk-spacious (set here while
 // a statement is open on the Bank page).
 import "../../../../src/js/99-screen-parts.js";
+import { setLocalVar } from "../../lib/localVars.js";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import LedgerBox from "../LedgerBox.jsx";
 import { goneOpen, goneLine } from "./goneSent.js";
@@ -82,7 +83,7 @@ export function useSpacious() {
   useLayoutEffect(() => {
     const h = document.documentElement;
     h.classList.add("bk-spacious");
-    return () => { h.classList.remove("bk-spacious"); h.style.removeProperty("--bk-fill"); h.style.removeProperty("--bk-top"); h.style.removeProperty("--bk-dr-h"); };
+    return () => { h.classList.remove("bk-spacious"); setLocalVar("--bk-fill", ""); setLocalVar("--bk-top", ""); setLocalVar("--bk-dr-h", ""); };
   }, []);
   // next-fix-freezes-4 (the Bank page opened: 2.2 s at a 4x slower CPU, the page's whole style worked out five times): the
   // table's box is measured and set at the frame's start (fillSoon), before it is painted, not in the drawing itself, where
@@ -127,7 +128,7 @@ export function fill() {
   const box = document.querySelector("#app .bk-space .bk-tablewrap"), hs = document.documentElement.style;
   const bar = document.querySelector(".bs-bankbar"), ban = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bottom-banner-h")) || 0;
   const se = document.scrollingElement || document.documentElement, under = (bar ? bar.getBoundingClientRect().height : 0) + ban + 6;
-  const set = (k, v) => { if (hs.getPropertyValue(k) !== v) hs.setProperty(k, v); };
+  const set = (k, v) => setLocalVar(k, v);   // (lib/localVars.js: never restyles the whole page)
   // the panel over the table (601-1099 px, and any width with no lines beside it) never above the header nor the filters,
   // and its foot inside the window
   const hd = document.querySelector("header.top"), hp = hd ? getComputedStyle(hd).position : "";
@@ -140,7 +141,7 @@ export function fill() {
   if (!box) {
     // no table on the page (one line per party with none to show): the panel starts under the filters, or the header
     const f = document.querySelector("#app [data-bank-filters]");
-    hs.removeProperty("--bk-fill");
+    setLocalVar("--bk-fill", "");
     if (dr) place(f ? f.getBoundingClientRect().bottom + 6 : 0, window.innerHeight);
     return;
   }

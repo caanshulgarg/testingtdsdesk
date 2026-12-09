@@ -239,9 +239,12 @@ function useFreeze(freeze) {
   useLayoutEffect(() => {
     const t = ref.current;
     if (!t || !freeze) return;
-    const hs = [...t.querySelectorAll(":scope > thead > tr > th")];
+    // (speed, 6,000-line statements) every width read first, then only a changed offset written: a write between two
+    // reads had the browser lay out the whole table again for each frozen column (about 0.4 s for 500 lines)
+    const hs = [...t.querySelectorAll(":scope > thead > tr > th")], put = [];
     let left = 0;
-    for (let i = 1; i < freeze && i < hs.length; i++) { left += hs[i - 1].getBoundingClientRect().width; t.style.setProperty("--lt-frz" + i, Math.round(left) + "px"); }
+    for (let i = 1; i < freeze && i < hs.length; i++) { left += hs[i - 1].getBoundingClientRect().width; put.push(["--lt-frz" + i, Math.round(left) + "px"]); }
+    put.forEach(([k, v]) => { if (t.style.getPropertyValue(k) !== v) t.style.setProperty(k, v); });
   });
   return ref;
 }

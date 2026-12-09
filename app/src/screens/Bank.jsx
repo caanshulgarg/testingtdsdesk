@@ -10,6 +10,7 @@
 // The filter bar (search, quick chips UPI / IMPS / NEFT ... with counts, In / Out, unassigned, more filters, select all
 // shown, a rule from the filter), the bulk voucher type and narration and the keys are parts/bank/ (24-Oct-2026).
 import "../../../src/js/99-screen-parts.js";
+import { setLocalVar } from "../lib/localVars.js";
 // next-fix-reupload-posted: "Not in Tally? Check and post again" (bankNotInTally)
 import "../../../src/js/96-not-in-tally.js";
 import More from "../parts/More.jsx";
@@ -683,18 +684,20 @@ export function BankBar() {
   // next-fix-page-blocked (FINCOM-APP-STAGING-17): taken away when the bar goes, not at each drawing. A value on <html> is
   // inherited by every element: each change has the browser work out the whole page's style again (0.8 s with 1,750 lines
   // shown), and it was removed and set again at every drawing, so at every key typed (the same value set again changes nothing)
+  // (speed, 6,000-line statements) watched from when the bar shows until it goes, not set up again at each drawing: reading
+  // its height at each drawing had the browser lay out every line drawn again (0.16 s with 3,100 lines); the watcher's
+  // own first answer, and each change of size, come after the browser's layout, with nothing more to lay out
+  const barOn = !!(b && !b.loading && curStmt());
   useEffect(() => {
     const el = barRef.current, h = document.documentElement;
-    // (next-fix-freezes-4: set only when it changed; the bar's height read now, with the drawing's other measures, and set
-    // at the frame's start)
-    const put = (v) => { const x = v ? v + "px" : ""; if (h.style.getPropertyValue("--toast-lift") !== x) { if (x) h.style.setProperty("--toast-lift", x); else h.style.removeProperty("--toast-lift"); } };
-    const lift = () => put(el ? el.offsetHeight : 0);
-    const v = el ? el.offsetHeight : 0, raf = requestAnimationFrame(() => put(v));
-    if (!el || typeof ResizeObserver !== "function") return () => cancelAnimationFrame(raf);
+    // (next-fix-freezes-4: set only when it changed)
+    const put = (v) => setLocalVar("--toast-lift", v ? v + "px" : "");   // (lib/localVars.js: never restyles the whole page)
+    const lift = () => put(el && el.isConnected ? el.offsetHeight : 0);
+    if (!el || typeof ResizeObserver !== "function") { const raf = requestAnimationFrame(lift); return () => cancelAnimationFrame(raf); }
     const o = new ResizeObserver(() => { fillSoon(); lift(); }); o.observe(el);   // the next frame (fillSoon: FINCOM-APP-STAGING-E)
-    return () => { cancelAnimationFrame(raf); o.disconnect(); };
-  });
-  useEffect(() => () => document.documentElement.style.removeProperty("--toast-lift"), []);
+    return () => o.disconnect();
+  }, [barOn]);
+  useEffect(() => () => setLocalVar("--toast-lift", ""), []);
   if (!b || b.loading || !curStmt()) return null;
   bankSelected();
   const tc = tabCounts(bankRangeRows()), nsel = b.sel.size;

@@ -1,0 +1,5 @@
+/* (speed, 6,000-line statements) not inherited: set on <html> and on their users only (lib/localVars.js) */
+@property --bk-fill { syntax: "*"; inherits: false; }
+@property --bk-top { syntax: "*"; inherits: false; }
+@property --bk-dr-h { syntax: "*"; inherits: false; }
+@property --toast-lift { syntax: "*"; inherits: false; }

@@ -3535,7 +3535,9 @@ function padForBars(){
   let top = window.innerHeight - bottomBannerH();
   // (next-fix-freezes-2: not a list's options, which have no box of their own and were most of what was looked at on
   // Purchase, a choice of payment type on each of its 300 rows: 5,400 of them, 30 ms a frame)
-  document.querySelectorAll("body *:not(option, optgroup)").forEach(el => {
+  // (speed, 6,000-line statements: 3,100 lines drawn were 60,000 elements, 0.8 s of every change) nor a table's lines: a bar
+  // across the bottom of the window is never inside one
+  document.querySelectorAll("body *:not(option, optgroup, tbody, tbody *)").forEach(el => {
     if (el.offsetParent) return;
     const cs = getComputedStyle(el);
     if (cs.position !== "fixed" || cs.display === "none" || cs.visibility === "hidden") return;
