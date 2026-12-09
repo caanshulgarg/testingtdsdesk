@@ -124,7 +124,7 @@ func prTextOK(raw string, max int) bool {
 
 // a request id that is a posting: the plain Import or the payroll import
 func isImportID(id string) bool {
-	return id == "Import" || id == payrollImportID || id == fixVoucherID || id == fixLedgerID
+	return id == "Import" || id == payrollImportID || id == fixVoucherID || id == fixLedgerID || id == employeeImportID
 }
 
 // paise of an amount the spec allows (two decimals)

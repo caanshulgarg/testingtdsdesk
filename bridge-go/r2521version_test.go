@@ -11,7 +11,7 @@ import (
 )
 
 func TestR2521Version(t *testing.T) {
-	if BridgeVersion != "2.5.24" /* 2.5.24 (r2524version_test.go); 2.5.23 (r2523version_test.go); 2.5.22 (r2522version_test.go) */ || !newerVersion("2.5.21", "2.5.20") || newerVersion("2.5.20", "2.5.21") {
+	if BridgeVersion != "2.5.25" /* 2.5.25 (r2525version_test.go); 2.5.24 (r2524version_test.go); 2.5.23 (r2523version_test.go); 2.5.22 (r2522version_test.go) */ || !newerVersion("2.5.21", "2.5.20") || newerVersion("2.5.20", "2.5.21") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.21-test-sheet.txt", "../docs/bridge-2.5.21-notes.md"} {
@@ -21,8 +21,8 @@ func TestR2521Version(t *testing.T) {
 	}
 	al := readText("../docs/tally-allowlist.md")
 	// no request added: the same requests as 2.5.20 (its table differs only by the stock row's version word)
-	if len(tallyAllowList) != r2521Requests {
-		t.Errorf("2.5.21 adds no request: %d on the allow-list, 2.5.20 had %d", len(tallyAllowList), r2521Requests)
+	if requestsBefore2525() != r2521Requests { // 2.5.25 adds FinComEmployeeMaster (r2525version_test.go)
+		t.Errorf("2.5.21 adds no request: %d on the allow-list, 2.5.20 had %d", requestsBefore2525(), r2521Requests)
 	}
 	if !strings.Contains(al, "(re-measured on 2026-11-24 for 2.5.21: nothing new to measure, no request added or changed") || strings.Contains(al, "allowed for 2.5.21 by") {
 		t.Error("no dated line for 2.5.21")

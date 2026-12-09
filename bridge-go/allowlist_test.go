@@ -67,6 +67,10 @@ func driveEveryRequest(t *testing.T) *standTally {
 	if r := postOne(t, "everypr", payrollFixture(t)); r["ok"] != true {
 		t.Fatalf("payroll posting: %v", r)
 	}
+	// 2.5.25: a payroll employee created (one COSTCENTRE master, Create only; employees2525.go)
+	if res, err := invokeImport(M{"company": zz, "guid": "co-guid-1", "masters": []any{M{"id": "everyemp", "xml": empJS[2]}}}); err != nil || obj(arr(res["results"])[0])["ok"] != true {
+		t.Fatalf("employee master: %v %v", res, err)
+	}
 	_, err = vouchersOnDate(f.port, zz, td, fgParty)
 	must("dup check", err)
 	_, err = tagsOnDate(f.port, zz, td)

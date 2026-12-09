@@ -75,6 +75,7 @@ var tallyAllowList = map[string]allowedReq{
 	masterCheckID:       {purpose: "the posting read-back by Tally's voucher id (LASTVCHID): one month's entries filtered to that one MasterID, heads and narration only"},
 	"Import":            {purpose: "a posting or a deletion (Import Data)"},
 	payrollImportID:     {purpose: "a month's salary as one Tally payroll voucher (Import Data; owner approved 22-Nov-2026)"},
+	employeeImportID:    {purpose: "a payroll employee created: ONE Cost Centre master, Create only, with only its name, employee group, cost category and For payroll Yes (Import Data, All Masters; owner approved 09-Dec-2026)"},
 	// fix in place (the owner's approval of 23-Nov-2026, findings/fix-in-place-plan.md section 2.3; fixalter.go)
 	fixVoucherID:   {purpose: "fix in place: ONE existing voucher altered by its GUID, its date and type as read, only its number, place of supply or party GSTIN (Import Data; owner approved 23-Nov-2026)"},
 	fixLedgerID:    {purpose: "fix in place: ONE existing ledger altered by its name, only its GST registration (GSTIN and its state) or its PAN (Import Data; owner approved 23-Nov-2026)"},
@@ -148,6 +149,9 @@ func tallyRequestID(x string) string {
 		if isPayrollImport(x) { // 2.5.18: a payroll voucher's Import is held to its own exact shape
 			return payrollImportID
 		}
+		if isEmployeeImport(x) { // 2.5.25: a cost centre master is held to the one employee shape (employees2525.go)
+			return employeeImportID
+		}
 		if id := fixImportID(x); id != "" { // fix in place: an Alter is never the plain Import's (fixalter.go)
 			return id
 		}
@@ -219,6 +223,8 @@ func (e *pinRefusedError) Error() string {
 	why := "the " + or(e.id, "request") + " request differs from what the bridge builds"
 	if e.id == fixVoucherID || e.id == fixLedgerID {
 		why = "the change of an existing entry or ledger is not one of the two forms the owner approved"
+	} else if e.id == employeeImportID {
+		why = "the employee master is not one new payroll employee (Create only; its name, group, category and For payroll) as FinCom builds it"
 	} else if e.id == payrollImportID {
 		why = "the payroll posting is not one payroll voucher exactly as FinCom builds it"
 	} else if e.id == "Import" {
@@ -263,6 +269,7 @@ func allowListSamples() map[string]string {
 		editLogProbeID:       editLogProbeRequest(c, "1"),
 		"Import":             importEnvelope("Vouchers", c, ""),
 		payrollImportID:      payrollImportSample(c),
+		employeeImportID:     employeeImportSample(c),
 		fixVoucherID:         fixVoucherSample(c),
 		fixLedgerID:          fixLedgerSample(c),
 		"FinComMeasureB":     measureReqB(c, a, z, 1),

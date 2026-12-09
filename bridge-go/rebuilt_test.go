@@ -624,9 +624,29 @@ func newStandTally(t *testing.T) *standTally {
 				create, delay = imp(id, body)
 			}
 			made, errs := 0, 0
+			lineErrs := ""
 			if create {
 				for _, m := range regexp.MustCompile(`<LEDGER NAME="([^"]+)"[^>]*>[\s\S]*?<PARENT>([^<]*)</PARENT>`).FindAllStringSubmatch(body, -1) {
 					f.addLedLocked(html.UnescapeString(m[1]), html.UnescapeString(m[2]), "0.00")
+					made++
+				}
+				// 2.5.25: a payroll employee (a cost centre master) made, or Tally's line error when the name is taken
+				for _, m := range regexp.MustCompile(`<COSTCENTRE NAME="([^"]+)"[^>]*>([\s\S]*?)</COSTCENTRE>`).FindAllStringSubmatch(body, -1) {
+					n, taken := html.UnescapeString(m[1]), false
+					for _, e := range f.emp {
+						if strings.EqualFold(e.name, n) {
+							taken = true
+						}
+					}
+					if taken {
+						errs++
+						lineErrs += "<LINEERROR>Cost Centre &apos;" + esc(n) + "&apos; already exists!</LINEERROR>"
+						continue
+					}
+					f.mid++
+					f.alter++
+					f.emp = append(f.emp, &tEmp{guid: fmt.Sprint("e-", f.mid), name: n, parent: html.UnescapeString(group(`<PARENT>([^<]*)</PARENT>`, m[2], 1)),
+						category: html.UnescapeString(group(`<CATEGORY>([^<]*)</CATEGORY>`, m[2], 1)), payroll: strings.Contains(m[2], "<FORPAYROLL>Yes</FORPAYROLL>"), mid: f.mid, alter: f.alter})
 					made++
 				}
 				for _, x := range regexp.MustCompile(`<VOUCHER\b[\s\S]*?</VOUCHER>`).FindAllString(body, -1) {
@@ -662,7 +682,7 @@ func newStandTally(t *testing.T) *standTally {
 			if f.importAltered {
 				created, altered = 0, made
 			}
-			_, _ = w.Write([]byte(fmt.Sprintf("<ENVELOPE><BODY><DATA><IMPORTRESULT><CREATED>%d</CREATED><ALTERED>%d</ALTERED><ERRORS>%d</ERRORS><EXCEPTIONS>0</EXCEPTIONS>%s</IMPORTRESULT></DATA></BODY></ENVELOPE>", created, altered, errs, lv)))
+			_, _ = w.Write([]byte(fmt.Sprintf("<ENVELOPE><BODY><DATA><IMPORTRESULT><CREATED>%d</CREATED><ALTERED>%d</ALTERED><ERRORS>%d</ERRORS><EXCEPTIONS>0</EXCEPTIONS>%s</IMPORTRESULT>%s</DATA></BODY></ENVELOPE>", created, altered, errs, lv, lineErrs)))
 			return
 		}
 		ansi := f.ansi
