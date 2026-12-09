@@ -113,6 +113,7 @@
  "96-bank-decide.js",
  "96-bank-overlap.js",
  "96-bank-upload-say.js",
+ "96-bank-neardup.js",
  "96-bank-newled.js",
  "96-not-in-tally.js",
  "97-postto-link.js",

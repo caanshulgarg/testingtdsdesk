@@ -251,6 +251,7 @@ export function Drawer({ rows }) {
       <button type="button" className="icon" aria-label="Close details" data-drawer-close="" onClick={close}>✕</button>
     </div>
     {goneOpen(r) && <div className="bk-alert bsp-gone" data-drawer-gone="">⚠ {goneLine(r)}. Posting it asks you first.</div>}
+    {typeof BankNear === "object" && BankNear.open(r) && <div className="bk-alert bsp-gone" data-drawer-neardup="">⚠ {BankNear.line(r)}. Posting it asks you first.</div>}
     <RepMark r={r} />
     <AmtCheck r={r} />
     <div className="bsp-party">{bankParty(r) || "—"}</div>

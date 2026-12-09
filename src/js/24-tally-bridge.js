@@ -1139,6 +1139,8 @@ function* postBankRun(ids){
     if (!ids.length) return;
   }
   if (typeof bankGoneAsk == "function" && (ids = yield bankGoneAsk(b, ids)) === false) return;
+  // a line FinCom's copy has on a day beside it (src/js/96-bank-neardup.js): asked once, never held
+  if (typeof bankNearAsk == "function" && (ids = yield bankNearAsk(b, ids)) === false) return;
   // (next-bank-none-left) the lines of this press, each counted once at the end with what became of it (bankPostSay,
   // src/js/96-bank-sent-heal.js): every count adds up to the lines pressed, on every way out
   const pressed = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id))), healed = new Set();

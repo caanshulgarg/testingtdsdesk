@@ -13,6 +13,7 @@ import "../../../src/js/99-screen-parts.js";
 import { setLocalVar } from "../lib/localVars.js";
 // next-fix-reupload-posted: "Not in Tally? Check and post again" (bankNotInTally)
 import "../../../src/js/96-not-in-tally.js";
+import "../../../src/js/96-bank-neardup.js";
 import More from "../parts/More.jsx";
 import Msg from "../parts/Msg.jsx";
 import { useRef, useEffect, useLayoutEffect, useState } from "react";
@@ -165,6 +166,7 @@ function bankCols(b, rows, nSel) {
         <div className={"pn" + (party ? "" : " solo")}>{party || r.narr}</div>
         <div className="l2">{sub && <span className="md">{sub}</span>}{sub && party && <span className="sep" aria-hidden="true"> · </span>}{party && <span className="nr">{r.narr}</span>}</div>
         {goneOpen(r) && <div className="bs-gone" data-gone={r.id}>⚠ {goneLine(r)}</div>}
+        {BankNear.open(r) && <div className="bs-gone" data-neardup={r.id}>⚠ {BankNear.line(r)}</div>}
         <RepMark r={r} />
         <button type="button" className="linkbtn bs-narr-more" data-narr-more="" aria-expanded={open ? "true" : "false"} title={open ? "Show less" : "Show all of the narration"}
           onClick={(ev) => { ev.stopPropagation(); b.narrOpen = { ...(b.narrOpen || {}), [r.id]: !open }; render(); }}>{open ? "Less" : "More"}</button></div>; } },
@@ -542,6 +544,8 @@ export function BankPage() {
   setTimeout(() => TallyProof.checkBank(co.id).catch(() => {}), 0);
   // next-fix-gone-repost: lines FinCom posted that its copy of Tally shows deleted go back to ready by themselves (src/js/96-not-in-tally.js)
   setTimeout(() => { if (typeof bankCopyGone === "function") bankCopyGone(co.id).catch(() => {}); }, 0);
+  // next-fix-bank-neardup: lines FinCom's copy of Tally has on a day beside the statement's date, warned (src/js/96-bank-neardup.js)
+  setTimeout(() => { if (typeof bankNearDup === "function") bankNearDup(co.id).catch(() => {}); }, 0);
   ensureFileInputs();
   const st = curStmt();
   const top = <>
