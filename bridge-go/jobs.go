@@ -913,7 +913,12 @@ func jobWorker(dir string) {
 	var masters, vouchers []M
 	for _, it := range todo {
 		x := str(it["xml"])
-		if why := cannotSend(x); why != "" {
+		why := cannotSend(x)
+		if why == "" && str(it["kind"]) != "master" && reEmpMark.MatchString(x) {
+			// an employee master filed among the vouchers would refuse the whole batch it joins: kept apart, said now
+			why = "A payroll employee is sent to Tally on its own, as a master, never among vouchers."
+		}
+		if why != "" {
 			results = append(results, M{"id": it["id"], "kind": it["kind"], "ok": false, "message": why})
 			continue
 		}

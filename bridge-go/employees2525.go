@@ -29,15 +29,22 @@ const (
 )
 
 // what this bridge takes beyond the usual, as FinCom's cloud and page read it (body.caps / body.bridge.caps, status.caps)
-func bridgeCaps() []any { return []any{capPayrollEmployees} }
+// (only while this bridge may post: posting on and not read-only, so the page never offers what the bridge would refuse)
+func bridgeCaps() []any {
+	if !cfgB("AllowImport") || readOnlyWhy() != "" {
+		return []any{}
+	}
+	return []any{capPayrollEmployees}
+}
 
 var (
 	// an Import that carries a cost centre master (its id is employeeImportID; never the plain Import's). The tag only:
 	// a voucher's COSTCENTREALLOCATIONS.LIST is not it (the name runs on), nor the words in a text (no "<" before them)
 	reEmpMark = regexp.MustCompile(`(?i)<\s*/?\s*COSTCENTRE[\s/>]`)
 	empText   = `((?:[^<>&"]|&(?:amp|lt|gt|quot|apos);)*)`
+	empText1  = `((?:[^<>&"]|&(?:amp|lt|gt|quot|apos);)*?(?:[^<>&"\s]|&(?:amp|lt|gt|quot|apos);)(?:[^<>&"]|&(?:amp|lt|gt|quot|apos);)*)` // the same, with something in it
 	reEmp     = regexp.MustCompile(`^<COSTCENTRE NAME="` + empText + `" ACTION="Create">\s*<NAME\.LIST>\s*<NAME>` + empText + `</NAME>\s*</NAME\.LIST>\s*` +
-		`(?:<PARENT>` + empText + `</PARENT>\s*)?<CATEGORY>` + empText + `</CATEGORY>\s*<FORPAYROLL>Yes</FORPAYROLL>\s*</COSTCENTRE>\s*$`)
+		`(?:<PARENT>` + empText1 + `</PARENT>\s*)?<CATEGORY>` + empText + `</CATEGORY>\s*<FORPAYROLL>Yes</FORPAYROLL>\s*</COSTCENTRE>\s*$`)
 )
 
 // an Import Data request that carries a cost centre master
