@@ -3,15 +3,16 @@
  "A drop back": {
   "ask": false,
   "buttons": [
+   "Salary sheet",
+   "Enter by hand",
    "Journal",
    "Tally Payroll",
    "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
-   "Salary sheet",
-   "Enter by hand"
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand0 saved layouts",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand0 saved layouts3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -19,19 +20,20 @@
  "A drop back, by hand": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Add employee",
    "Earning (off)",
    "Deduction (off)",
    "Use these (off)",
-   "Cancel"
+   "Cancel",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheet0 saved layoutsEnter by hand · Month EmployeeDaysBasicHRATDSPTPFESINetTotal · 0₹0₹0₹0₹0₹0₹0₹0Gross ₹0 = net ₹0 + deductions ₹0 Add employeeEarningDeductionUse theseCancel",
+  "page": "1Upload sheetSalary sheet0 saved layouts1Enter by hand · Month EmployeeDaysBasicHRATDSPTPFESINetTotal · 0₹0₹0₹0₹0₹0₹0₹0Gross ₹0 = net ₹0 + deductions ₹0 Add employeeEarningDeductionUse theseCancel3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -39,18 +41,19 @@
  "A drop used": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand0 saved layoutsTyped inOct 2026 · 1 employee · gross ₹35,000 · net ₹33,500 Adds upEmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹35,000 LedgerDrCrSalary₹35,000TDS on Salary 192₹1,500Salary Payable₹33,500Total₹35,000₹35,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand0 saved layouts2Typed inOct 2026 · 1 employee · gross ₹35,000 · net ₹33,500 Adds upEmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹35,000 LedgerDrCrSalary₹35,000TDS on Salary 192₹1,500Salary Payable₹33,500Total₹35,000₹35,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -59,15 +62,16 @@
  "A save back": {
   "ask": false,
   "buttons": [
+   "Salary sheet",
+   "Enter by hand",
    "Journal",
    "Tally Payroll",
    "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
-   "Salary sheet",
-   "Enter by hand"
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand0 saved layouts",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand0 saved layouts3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -75,19 +79,20 @@
  "A save back, by hand": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Add employee",
    "Earning (off)",
    "Deduction (off)",
    "Use these (off)",
-   "Cancel"
+   "Cancel",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheet0 saved layoutsEnter by hand · Month EmployeeDaysBasicHRATDSPTPFESINetTotal · 0₹0₹0₹0₹0₹0₹0₹0Gross ₹0 = net ₹0 + deductions ₹0 Add employeeEarningDeductionUse theseCancel",
+  "page": "1Upload sheetSalary sheet0 saved layouts1Enter by hand · Month EmployeeDaysBasicHRATDSPTPFESINetTotal · 0₹0₹0₹0₹0₹0₹0₹0Gross ₹0 = net ₹0 + deductions ₹0 Add employeeEarningDeductionUse theseCancel3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -95,18 +100,19 @@
  "A save used": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand0 saved layoutsTyped inOct 2026 · 1 employee · gross ₹35,000 · net ₹33,500 Adds upEmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹35,000 LedgerDrCrSalary₹35,000TDS on Salary 192₹1,500Salary Payable₹33,500Total₹35,000₹35,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand0 saved layouts2Typed inOct 2026 · 1 employee · gross ₹35,000 · net ₹33,500 Adds upEmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹35,000 LedgerDrCrSalary₹35,000TDS on Salary 192₹1,500Salary Payable₹33,500Total₹35,000₹35,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -114,15 +120,16 @@
  "A start": {
   "ask": false,
   "buttons": [
+   "Salary sheet",
+   "Enter by hand",
    "Journal",
    "Tally Payroll",
    "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
-   "Salary sheet",
-   "Enter by hand"
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand0 saved layouts",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand0 saved layouts3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -131,15 +138,16 @@
  "A stay back": {
   "ask": false,
   "buttons": [
+   "Salary sheet",
+   "Enter by hand",
    "Journal",
    "Tally Payroll",
    "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
-   "Salary sheet",
-   "Enter by hand"
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand0 saved layouts",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand0 saved layouts3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -147,19 +155,20 @@
  "A stay back, by hand": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Add employee",
    "Earning (off)",
    "Deduction (off)",
    "Use these (off)",
-   "Cancel"
+   "Cancel",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheet0 saved layoutsEnter by hand · Month EmployeeDaysBasicHRATDSPTPFESINetTotal · 0₹0₹0₹0₹0₹0₹0₹0Gross ₹0 = net ₹0 + deductions ₹0 Add employeeEarningDeductionUse theseCancel",
+  "page": "1Upload sheetSalary sheet0 saved layouts1Enter by hand · Month EmployeeDaysBasicHRATDSPTPFESINetTotal · 0₹0₹0₹0₹0₹0₹0₹0Gross ₹0 = net ₹0 + deductions ₹0 Add employeeEarningDeductionUse theseCancel3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -167,18 +176,19 @@
  "A stay used": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand0 saved layoutsTyped inOct 2026 · 1 employee · gross ₹35,000 · net ₹33,500 Adds upEmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹35,000 LedgerDrCrSalary₹35,000TDS on Salary 192₹1,500Salary Payable₹33,500Total₹35,000₹35,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand0 saved layouts2Typed inOct 2026 · 1 employee · gross ₹35,000 · net ₹33,500 Adds upEmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹35,000 LedgerDrCrSalary₹35,000TDS on Salary 192₹1,500Salary Payable₹33,500Total₹35,000₹35,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -186,19 +196,20 @@
  "A typing": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Add employee",
    "Earning (off)",
    "Deduction (off)",
    "Use these",
-   "Cancel"
+   "Cancel",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheet0 saved layoutsEnter by hand · Month EmployeeDaysBasicHRATDSPTPFESINetTotal · 1₹25,000₹10,000₹1,500₹0₹0₹0₹33,500Gross ₹35,000 = net ₹33,500 + deductions ₹1,500 Adds upAdd employeeEarningDeductionUse theseCancel",
+  "page": "1Upload sheetSalary sheet0 saved layouts1Enter by hand · Month EmployeeDaysBasicHRATDSPTPFESINetTotal · 1₹25,000₹10,000₹1,500₹0₹0₹0₹33,500Gross ₹35,000 = net ₹33,500 + deductions ₹1,500 Adds upAdd employeeEarningDeductionUse theseCancel3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -206,20 +217,21 @@
  "B kept": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutLayout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Layout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -547,18 +559,19 @@
  "B read": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutLayout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Layout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -566,18 +579,19 @@
  "B refused": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutLayout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Layout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
   "salary": [],
   "saves": [
    {
@@ -693,20 +707,21 @@
  "B threw": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutLayout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Layout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -927,20 +942,21 @@
  "C after": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKept with the booksKept. Daily Check makes its journal after Nov 2026 ends.Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKept with the booksKept. Daily Check makes its journal after Nov 2026 ends.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -1161,20 +1177,21 @@
  "C nov read while oct is written": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -1393,20 +1410,21 @@
  "C oct refused while nov is on the page": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [],
   "saves": [
    {
@@ -1522,20 +1540,21 @@
  "C oct written": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKept with the booksKept. Daily Check makes its journal after Nov 2026 ends.Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKept with the booksKept. Daily Check makes its journal after Nov 2026 ends.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -1756,20 +1775,21 @@
  "C refused, after": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKept with the booksKept. Daily Check makes its journal after Nov 2026 ends.Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksNov 2026 · 2 employees · gross ₹75,000 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AINov 2026 · 2 employees · gross ₹75,000 · net ₹68,312 Adds upLeft out, 1 total row (row 5, the sheet’s own totals).EmployeesKept with the booksKept. Daily Check makes its journal after Nov 2026 ends.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 30-Nov ₹75,000 LedgerDrCrSalary₹75,000TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹3,600ESI Payable₹188Salary Payable₹68,312Total₹75,000₹75,000Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksNov 2026 · 2 employees · gross ₹75,000 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -2029,20 +2049,21 @@
  "D kept": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutLayout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Layout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -2263,20 +2284,21 @@
  "D month box changed": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-09",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -2605,22 +2627,23 @@
  "D replace asked": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
    "Replace them",
    "Cancel",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Oct 2026 already has 3 employees kept with the books. Keeping this sheet replaces them. Replace them CancelPayroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Oct 2026 already has 3 employees kept with the books. Keeping this sheet replaces them. Replace them Cancel3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -2841,20 +2864,21 @@
  "D replace cancelled": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -3075,20 +3099,21 @@
  "D replaced": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -3417,20 +3442,21 @@
  "D same month read": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutRead by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Read by your saved layout “salary-oct” · no AIOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -3651,19 +3677,20 @@
  "E by hand again (the figure typed before Cancel)": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Add employee",
    "Earning (off)",
    "Deduction (off)",
    "Use these (off)",
-   "Cancel"
+   "Cancel",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheet1 saved layoutEnter by hand · Month EmployeeDaysBasicHRASpecial AllowanceTDSPTPFESINetTotal · 3₹46,774.19₹18,709.68₹20,354.84₹9,999₹400₹4,413₹270₹78,255.71Gross ₹85,838.71 = net ₹78,255.71 + deductions ₹7,583 1 to checkAdd employeeEarningDeductionUse theseCancel",
+  "page": "1Upload sheetSalary sheet1 saved layout1Enter by hand · Month EmployeeDaysBasicHRASpecial AllowanceTDSPTPFESINetTotal · 3₹46,774.19₹18,709.68₹20,354.84₹9,999₹400₹4,413₹270₹78,255.71Gross ₹85,838.71 = net ₹78,255.71 + deductions ₹7,583 1 to checkAdd employeeEarningDeductionUse theseCancel3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [
    {
     "cess": 0,
@@ -3992,17 +4019,18 @@
  "E cancelled": {
   "ask": false,
   "buttons": [
+   "Salary sheet",
+   "Enter by hand",
    "Journal",
    "Tally Payroll",
    "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
-   "Salary sheet",
-   "Enter by hand",
+   "Save settings",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.Kept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -4331,19 +4359,20 @@
  "E change by hand": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Add employee",
    "Earning (off)",
    "Deduction (off)",
    "Use these",
-   "Cancel"
+   "Cancel",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheet1 saved layoutEnter by hand · Month EmployeeDaysBasicHRASpecial AllowanceTDSPTPFESINetTotal · 3₹46,774.19₹18,709.68₹20,354.84₹2,500₹400₹4,413₹270₹78,255.71Gross ₹85,838.71 = net ₹78,255.71 + deductions ₹7,583 Adds upAdd employeeEarningDeductionUse theseCancel",
+  "page": "1Upload sheetSalary sheet1 saved layout1Enter by hand · Month EmployeeDaysBasicHRASpecial AllowanceTDSPTPFESINetTotal · 3₹46,774.19₹18,709.68₹20,354.84₹2,500₹400₹4,413₹270₹78,255.71Gross ₹85,838.71 = net ₹78,255.71 + deductions ₹7,583 Adds upAdd employeeEarningDeductionUse theseCancel3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [
    {
     "cess": 0,
@@ -4672,20 +4701,21 @@
  "E opened": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upEmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Kept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upEmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -5014,20 +5044,21 @@
  "F classic kept": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Kept with the books (off)",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks",
    "Open",
    "Change by hand"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutLayout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Layout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKept with the booksKept. Tonight’s Daily Check makes this journal; approve it tomorrow on Daily Check › Entries.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checksKept with the booksOct 2026 · 3 employees · gross ₹85,838.71 · from a sheet Open Change by hand",
   "salary": [
    {
     "cess": 0,
@@ -5248,18 +5279,19 @@
  "F classic read": {
   "ask": false,
   "buttons": [
-   "Journal",
-   "Tally Payroll",
-   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
    "Salary sheet",
    "Enter by hand",
    "Employees",
    "Keep with the books",
+   "Journal",
+   "Tally Payroll",
+   "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
+   "Save settings",
    "✓ 7 checks"
   ],
   "dirty": false,
   "month": "2026-10",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary sheetMonth Enter by hand1 saved layoutLayout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
+  "page": "1Upload sheetSalary sheetMonth Enter by hand1 saved layout2Layout saved “salary-oct”Oct 2026 · 3 employees · gross ₹85,838.71 · net ₹78,255.71 Adds upLeft out, 1 total row (row 6, the sheet’s own totals).EmployeesKeep with the booksNot kept yet: press Keep with the books to save it.3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSalary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).Save settingsNot saved yet: press Save settings.4Payroll journal · 31-Oct ₹85,838.71 LedgerDrCrSalary₹85,838.71TDS on Salary 192₹2,500Professional Tax Payable₹400PF Payable₹4,413ESI Payable₹270Salary Payable₹78,255.71Total₹85,838.71₹85,838.71Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.✓ 7 checks",
   "salary": [],
   "saves": [],
   "toasts": []
@@ -5267,16 +5299,17 @@
  "map": {
   "ask": false,
   "buttons": [
+   "Save this layout",
+   "Cancel",
+   "What the AI saw",
    "Journal",
    "Tally Payroll",
    "Dr Salary; Cr TDS, PT, PF, ESI and Salary payable",
-   "Save this layout",
-   "Cancel",
-   "What the AI saw"
+   "Save settings"
   ],
   "dirty": false,
   "month": "",
-  "page": "How does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableNew layout · FinCom’s AI read the columns. Check them once.Emp CodeE001Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionEmployee NameRavi KumarNot usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionPANABCPK1234FNot usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionDays Paid31Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionBasic25,000.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionHRA10,000.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionSpecial Allowance15,000.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionGross Salary50,000.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionPF (Employee)1,800.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionPF (Employer)1,800.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionESI (Employee)0Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionESI (Employer)0Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionProf Tax200Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionTDS2,500.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionNet Pay45,500.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionMonthOct-2026Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionSave this layoutCancelWhat the AI saw",
+  "page": "1New layout · FinCom’s AI read the columns. Check them once.Emp CodeE001Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionEmployee NameRavi KumarNot usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionPANABCPK1234FNot usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionDays Paid31Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionBasic25,000.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionHRA10,000.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionSpecial Allowance15,000.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionGross Salary50,000.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionPF (Employee)1,800.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionPF (Employer)1,800.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionESI (Employee)0Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionESI (Employer)0Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionProf Tax200Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionTDS2,500.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionNet Pay45,500.00Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionMonthOct-2026Not usedEmployee nameEmployee codePANDays paidMonthPay dateGross payTDS (income tax)Professional taxPF (employee)PF (employer)ESI (employee)ESI (employer)Net payEarning: BasicEarning: DAEarning: HRAEarning: ConveyanceEarning: Special allowanceEarning: Other allowanceEarning: BonusEarning: OvertimeEarning (its own heading)Other deductionSave this layoutCancelWhat the AI saw3Settings for postingHow does this company book salary?JournalTally PayrollDr Salary; Cr TDS, PT, PF, ESI and Salary payableSave settingsNot saved yet: press Save settings.",
   "salary": [],
   "saves": [],
   "toasts": []

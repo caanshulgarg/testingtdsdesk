@@ -60,12 +60,29 @@ export function postingBridge(co, g = G) {
     const T = g.TCloud, viaCloud = !!(co && T && typeof T.has === "function" && (typeof T.on !== "function" || T.on()) && T.has(co.id));
     if (viaCloud && typeof T.postThrough === "function") {
       const t = T.postThrough(co);
-      return t ? { version: String(t.version || ""), where: [t.computer, t.user].filter(Boolean).join(" · "), id: t.id ? "bridge:" + String(t.id) : "", cloud: true } : { version: "", where: "", id: "", cloud: true };
+      return t ? { version: String(t.version || ""), where: [t.computer, t.user].filter(Boolean).join(" · "), id: t.id ? "bridge:" + String(t.id) : "", cloud: true, caps: [].concat(t.caps || []) } : { version: "", where: "", id: "", cloud: true, caps: [] };
     }
     // (sixth review) one key for the computer on both paths: the bridge's own id (go-<install id>, as the cloud hears it)
     const st = (g.Bridge && g.Bridge.st) || {}, c = g.Bridge && typeof g.Bridge.cfg === "function" ? g.Bridge.cfg() || {} : {}, bid = String(st.bridgeId || c.bridgeId || "");
-    return { version: String(st.version || ""), where: "this computer", id: bid ? "bridge:" + bid : "" };
+    return { version: String(st.version || ""), where: "this computer", id: bid ? "bridge:" + bid : "", caps: [].concat(st.caps || []) };
   } catch (e) { return { version: "", where: "" }; }
+}
+// (next-fix-payroll-flow, the owner 09-Dec-2026: "asked to update the bridge" with 2.5.24 posting) what FinCom knows of the
+// bridge that will post: {state: "ok" | "old" | "unknown" | "none", version, where, words}. "old" only when that bridge is
+// known and older than NEED; not heard yet (the computers not read, or no version given): "unknown", never "update"; the
+// cloud's queue with no bridge to take it: "none", in the cloud's own no-target words
+export const CHECKING = "Checking which computer will post…";
+export function bridgeState(co, g = G) {
+  const br = postingBridge(co, g), v = String(br.version || "").trim();
+  if (v) return Object.assign({}, br, bridgeOk(v) ? { state: "ok", words: "" } : { state: "old", words: OLD_BRIDGE + " (" + (whereSay(br, g) || "the posting computer") + " has " + v + ", " + NEED + " is needed)" });
+  try {
+    const T = g.TCloud, pane = T && T.pane;
+    if (br.cloud && pane && pane.devices && !br.id) {
+      const company = T.companyOf ? T.companyOf(co.id) : "";
+      if (typeof T.noTargetWords === "function") return Object.assign({}, br, { state: "none", words: T.noTargetWords(company || (co && co.name) || "this company") });
+    }
+  } catch (e) { /* not read yet */ }
+  return Object.assign({}, br, { state: "unknown", words: CHECKING });
 }
 // the FinCom Bridge setup this site hands out (assets/bridge-go/latest.json, as the Tally page reads it)
 export async function setupLink(fetchFn = G.fetch) {
@@ -117,17 +134,32 @@ export function payrollInTally(ym, pay, b) {
 }
 const dmy = (d) => (/^\d{8}$/.test(d) ? d.slice(6, 8) + "-" + d.slice(4, 6) + "-" + d.slice(0, 4) : d);
 const named = (xs) => xs.slice(0, 2).map((x) => [x.type, x.no ? "no. " + x.no : "", dmy(x.day)].filter(Boolean).join(" ")).join("; ") + (xs.length > 2 ? "; and " + (xs.length - 2) + " more" : "");
+// (next-fix-payroll-flow) the sheet's employees that are not employees in Tally's payroll, as FinCom read them (names
+// compared without case, spaces or punctuation: tallyPayroll's own key). {known: false} when FinCom has no list of Tally's
+// employees yet: nothing is held back for it (Tally answers). No saved sheet-to-Tally employee mapping exists to consult
+const nkey = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+export function employeesCheck(rows, pay) {
+  const emps = ((pay && pay.employees) || []).filter((e) => e && e.name && !e.group && !e.gone), have = new Set(emps.map((e) => nkey(e.name)));
+  if (!emps.length) return { known: false, missing: [] };
+  const missing = [];
+  (rows || []).forEach((r) => { const n = String((r && r.name) || "").trim(); if (n && !have.has(nkey(n)) && !missing.includes(n)) missing.push(n); });
+  return { known: true, missing };
+}
 // o: {co, ym, rows, date, pay (Payroll.data()), ledgers (the client's Tally ledger names), books (S.books), payable (the
 // night entry's party, when it names one), skip (employees already in Tally in parts accepted as they are), partNo,
 // parts (the numbering of the rest)} -> {vouchers, missing (sheet heads with no pay head picked), problems (plain words:
 // what Tally lacks, what the bridge could not take), payable}
 export function prepare(o) {
   const co = o.co || {}, pay = o.pay || {}, heads = pay.heads || {};
-  const emps = (pay.employees || []).filter((e) => e && e.name && !e.group && !e.gone);
+  const emps0 = (pay.employees || []).filter((e) => e && e.name && !e.group && !e.gone);
+  // (next-fix-payroll-flow) Tally's employees not read yet (its pay heads are): the sheet's names go as they are, and
+  // Tally answers for any it lacks (said plainly: refusalWords)
+  const empUnknown = !emps0.length && Object.keys(heads).length > 0;
+  const emps = empUnknown ? Array.from(new Set((o.rows || []).map((r) => String((r && r.name) || "").trim()).filter(Boolean))).map((name) => ({ name })) : emps0;
   const { plan, missing } = TP.payHeadPlan(o.rows || [], heads, co.payHeadPlan || {});
   // the ledger picked on Payroll; else the one the night's entry names; else one named like salary payable
   const L = o.ledgers || [], payable = co.payrollPayable && L.includes(co.payrollPayable) ? co.payrollPayable : o.payable && L.includes(o.payable) ? o.payable : payableOf(co, L);
-  const read = emps.length > 0 || Object.keys(heads).length > 0;
+  const read = emps0.length > 0 || Object.keys(heads).length > 0;
   const no = o.partNo || ((i) => i + 1);
   // (212's approval) a client whose FinCom id has no letter or digit has no mark of its own: never the shared one; said
   // first, and nothing is posted
@@ -141,15 +173,77 @@ export function prepare(o) {
   if (there.unknown.length) problems = ["FinCom’s copy of the books does not have the payroll entr" + (there.unknown.length === 1 ? "y" : "ies") + " of " + monLabel(o.ym) + " Tally has (" + named(there.unknown) + ") yet. Read the books again, so FinCom can tell whether it posted " + (there.unknown.length === 1 ? "it" : "them")].concat(problems);
   if (there.length) problems = ["Tally already has a payroll entry for " + monLabel(o.ym) + " that FinCom did not post (" + named(there) + "). Check it in Tally: FinCom does not post the month twice"].concat(problems);
   if (noMark) problems = ["This client’s FinCom id has no letter or digit, so FinCom cannot mark its payroll in Tally. Ask FinCom support"].concat(problems);
-  return { vouchers: missing.length || problems.length ? [] : out.vouchers, missing, problems, payable, plan };
+  return { vouchers: missing.length || problems.length ? [] : out.vouchers, missing, problems, payable, plan,
+    // (next-fix-payroll-flow) the pre-check: employees Tally's payroll lacks, and (a warning only) pay heads never set up for
+    // an employee Tally has
+    employees: Object.assign(employeesCheck(o.rows, pay), { gaps: emps0.length ? payHeadGaps(out.vouchers.flatMap((v) => v.employees), pay) : [] }) };
 }
 
 // ---------------------------------------------------------------- Tally's answer, in plain words
 const MASTER = [[/employee/i, "employee", "Create it in Tally (Payroll › Employee)"], [/pay\s*head/i, "pay head", "Create it in Tally (Payroll › Pay Head)"],
   [/voucher\s*type/i, "voucher type", "Create a Payroll voucher type in Tally, or pick the one this company uses"], [/cost\s*category/i, "cost category", "Create it in Tally"],
   [/ledger/i, "ledger", "Create it in Tally"]];
-export function plainPayrollWhy(msg, plainWhy) {
+// (next-fix-payroll-flow, the owner 09-Dec-2026) Tally's refusal, said as one: a reply that created nothing and carries
+// Tally's exception text ("Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'X' does not exist!") is "Tally
+// refused", never "reply incomplete". A cost centre missing on a payroll voucher is an employee Tally's payroll lacks.
+// -> "" when the message is no such refusal
+export const EMP_FIX = "In Tally create the employee (Gateway of Tally › Create › Payroll Masters: Employee), then press Post again.";
+export const empMissingWords = (n) => "Employee “" + n + "” is not in Tally's payroll. " + EMP_FIX;
+export const empsMissingWords = (ns) => ns.length === 1 ? empMissingWords(ns[0]) : "Employees " + ns.slice(0, 8).map((n) => "“" + n + "”").join(", ") + (ns.length > 8 ? " and " + (ns.length - 8) + " more" : "") + " are not in Tally's payroll. In Tally create each employee (Gateway of Tally › Create › Payroll Masters: Employee), then press Post again.";
+const unent = (s) => String(s || "").replace(/&apos;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+export function refusedCentres(msg) {
+  const out = [], re = /Cost\s*Cent(?:re|er)\s*['"‘“]([^'"’”]{1,200})['"’”]\s*does\s*not\s*exist/gi; let m;
+  const s = unent(msg);
+  while ((m = re.exec(s))) if (!out.includes(m[1].trim())) out.push(m[1].trim());
+  return out;
+}
+// (the coordinator's finding on a real refusal, 09-Dec-2026) Tally says "Cost Centre 'X' does not exist!" also for an
+// employee it HAS when a pay head in the voucher was never set up for them (their salary details): so a cost centre named
+// is an employee missing only when FinCom's read of Tally's employees does not have it. ctx: {pay (Payroll.data()),
+// employees ([{name, heads: [{head, amount}]}]: the voucher's)}
+const SHORT = (h, pay) => { const t = String((((pay && pay.heads) || {})[h] || {}).stat || "") + " " + h;
+  return /provident|\bpf\b|pf account/i.test(t) ? "PF" : /state insurance|\besic?\b/i.test(t) ? "ESI" : /professional/i.test(t) ? "professional tax" : /income\s*tax|\btds\b/i.test(t) ? "TDS" : h; };
+const rsP = (a) => "₹" + Math.abs(Number(a) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+// each employee of the voucher in Tally whose pay heads include one Tally never allocated to them (tally_cost_allocs: centre
+// = employee, ledger = pay head): [{name, heads: [{head, amount}], history}] (history: any payroll entry of theirs at all)
+export function payHeadGaps(employees, pay) {
+  const al = (pay && pay.allocs) || [], by = new Map();
+  al.forEach((a) => { const k = nkey(a && a.employee); if (!k) return; if (!by.has(k)) by.set(k, new Set()); by.get(k).add(String(a.head || "").toUpperCase().trim()); });
+  const out = [];
+  (employees || []).forEach((e) => { const had = by.get(nkey(e.name)), heads = (e.heads || []).filter((h) => !(had && had.has(String(h.head || "").toUpperCase().trim())));
+    if (heads.length) out.push({ name: e.name, heads: heads.map((h) => ({ head: h.head, amount: h.amount })), history: !!had }); });
+  return out;
+}
+export function gapWords(g, pay) {
+  if (!g.history) return g.name + " has no payroll entry in Tally yet. Check that their salary details in Tally (Alter › Employee › Payroll Info) have " + g.heads.map((h) => SHORT(h.head, pay)).filter((x, i, a) => a.indexOf(x) === i).join(", ") + ", or Tally may refuse them.";
+  const one = g.heads.map((h) => h.head + " " + rsP(h.amount)).join(", "), short = g.heads.map((h) => SHORT(h.head, pay)).filter((x, i, a) => a.indexOf(x) === i), sh = short.join(" and ");
+  const pf = short.includes("PF") ? " / PF details" : "";
+  return g.name + " has " + one + " on the sheet, but in Tally they aren't set up for " + sh + ". Add " + sh + " to their salary details in Tally (Alter › Employee › Payroll Info" + pf + "), or remove it from the sheet.";
+}
+// a cost centre Tally named: an employee it lacks, or one not set up for a pay head of the voucher
+export function centreWords(names, ctx) {
+  const pay = ctx && ctx.pay, emps = ((pay && pay.employees) || []).filter((e) => e && e.name && !e.group && !e.gone), have = new Set(emps.map((e) => nkey(e.name)));
+  if (!emps.length) return "Tally says " + names.map((n) => "“" + n + "”").join(", ") + (names.length === 1 ? " is" : " are") + " not a cost centre it has: either not an employee in Tally's payroll, or not set up in Tally for a pay head on the sheet (their salary details). Check in Tally (Alter › Employee › Payroll Info), then press Post again.";
+  const missing = names.filter((n) => !have.has(nkey(n))), there = names.filter((n) => have.has(nkey(n)));
+  const ve = new Map(((ctx && ctx.employees) || []).map((e) => [nkey(e.name), e]));
+  const gaps = payHeadGaps(there.map((n) => ve.get(nkey(n)) || { name: n, heads: [] }), pay);
+  const w = [missing.length ? empsMissingWords(missing) : ""].concat(there.map((n) => { const g = gaps.find((x) => nkey(x.name) === nkey(n));
+    return g ? gapWords(g, pay) : n + " is an employee in Tally, but Tally did not take them: check their salary details in Tally (Alter › Employee › Payroll Info) have every pay head on the sheet, then press Post again."; }));
+  return w.filter(Boolean).join(" ");
+}
+export function refusalWords(msg, x, ctx) {
+  const s = unent(msg).replace(/^Failed:\s*/i, "").trim();
+  const m = s.match(/created\s+(\d+)\s+of\s+\d+[^:]*?\bexceptions\s+([1-9]\d*)\s*:\s*([\s\S]+)$/i);
+  const created = m ? Number(m[1]) : x && x.created != null && x.created !== "" ? Number(x.created) : NaN;
+  const said = m ? m[3].trim() : x && Number(x.exceptions) > 0 ? s.replace(/^Tally's reply:[^:]*:\s*/i, "").trim() : "";
+  if (!said || created !== 0) return "";
+  const cc = refusedCentres(said);
+  if (cc.length) return "Tally refused it. " + centreWords(cc, ctx);
+  return "Tally refused it: " + said;
+}
+export function plainPayrollWhy(msg, plainWhy, ctx) {
   const m = String(msg || "");
+  { const r = refusalWords(m, undefined, ctx); if (r) return r; }
   if (/not one payroll voucher|FinComPayrollImport/i.test(m)) return "FinCom Bridge refused it: the voucher was not exactly the payroll shape it takes. Nothing was sent to Tally.";
   if (/does not exist|not found|could not find|no such|missing/i.test(m)) {
     for (const [re, what, fix] of MASTER) if (re.test(m)) {
@@ -159,19 +253,22 @@ export function plainPayrollWhy(msg, plainWhy) {
   }
   return typeof plainWhy === "function" ? plainWhy(m) : m.replace(/^Failed:\s*/i, "") || "Not posted.";
 }
-export function partWords(r) {
-  const w = partWords0(r);
+export function partWords(r, ctx) {
+  const w = partWords0(r, ctx);
   // (ninth review) a part numbered after a retired one: its FinCom id in Tally's Day Book is not "part i"
   return r.id && r.part && partNoOf(r.id) !== Number(r.part) ? w.replace(/\s*$/, "") + " (in Tally’s Day Book: TDSDesk:" + r.id + ")" : w;
 }
-function partWords0(r) {
+function partWords0(r, ctx) {
   const of = r.parts > 1 ? "Part " + r.part + " of " + r.parts + ": " : "";
   if (r.ok && r.existed) return of + "already in Tally (not sent again).";
   if (r.ok && r.unconfirmed) return of + "sent before as exactly this from that computer (not sent again); Tally has not confirmed it yet. FinCom checks it in Tally’s copy of the books once they are read again.";
   if (r.ok) { const n = Number(r.created) || 0; return of + (n ? "Tally created " + n + " payroll voucher" + (n === 1 ? "" : "s") : String(r.msg || "In Tally")) + (r.tallyId ? " (voucher id " + r.tallyId + ")" : "") + "."; }
   if (r.state === "sent" && r.onWay) return of + "on its way to Tally (sent before; not sent again). " + String(r.msg || "");
   if (r.state === "sent") return of + "queued for the Tally computer. " + String(r.msg || "It posts by itself.");
-  return of ? of + "not posted. " + String(r.msg || "") : String(r.msg || "Not posted.");
+  // (next-fix-payroll-flow) a part saved earlier with the "reply incomplete" words while Tally had refused it: Tally's words
+  const ref = refusalWords(r.said || "", r, ctx);
+  const msg = ref || String(r.msg || "");
+  return of ? of + "not posted. " + msg : msg || "Not posted.";
 }
 
 // ---------------------------------------------------------------- one voucher, in a posting of its own
@@ -185,12 +282,13 @@ export function resultOf(x, out, A, why) {
   if (!x) return { ok: false, state: "failed", msg: out && out.notAllowed ? "Not allowed." : "Tally did not answer for this voucher." };
   if (alreadyIn(x)) return { ok: true, state: "posted", existed: true, created: 0, tallyId: A.tallyIdOf(x) || String(x.vchNumber || x.vchNo || "") || ((String(x.message || "").match(/voucher no\.\s*([^)\s]+)/i) || [])[1] || ""), msg: String(x.message || x.word || "Already in Tally").slice(0, 200) };
   if (x.ok) return { ok: true, state: "posted", existed: false, created: x.created == null ? null : Number(x.created), tallyId: A.tallyIdOf(x), msg: String(x.word || "In Tally").slice(0, 200) };
-  if (x.held) return { ok: false, state: "sent", msg: String(x.message || "").slice(0, 300), job: x.job || (out && out.job && out.job.id) || "" };
+  if (x.held && !refusalWords(String(x.message || x.reason || ""), x)) return { ok: false, state: "sent", msg: String(x.message || "").slice(0, 300), job: x.job || (out && out.job && out.job.id) || "" };
   if (x.alreadySent === true || (x.notAnswered === true && x.jobId)) {
     const job = String((x.notAnswered ? x.jobId : x.sentJob) || x.jobId || (out && out.job && out.job.id) || ""), msg = String(x.message || "").replace(/^Failed:\s*/i, "").slice(0, 300);
     return job ? { ok: false, state: "sent", onWay: true, msg, job } : { ok: true, state: "posted", unconfirmed: true, tallyId: "", created: null, msg };
   }
-  return { ok: false, state: "failed", msg: why(x.message || x.word).slice(0, 400), said: String(x.message || "").slice(0, 300) };
+  const said = String(x.message || x.reason || x.word || "");
+  return { ok: false, state: "failed", msg: why(said).slice(0, 400), said: said.slice(0, 300), refused: refusedCentres(said) };
 }
 // the draft of a part (dc-tp-<yyyymm>-<n>), kept with the client's books: the voucher exactly as built (its XML, the proof
 // of what each part holds: review B2) and how many parts the month has (the night counts the month done only with all)
@@ -208,7 +306,8 @@ function draftOf(co, e, v, A, at) {
 // is the XML being sent: else Tally holds a part FinCom cannot vouch for, and nothing more is sent
 export const sentXmlOf = (d) => String((d && d.sent && d.sent.answered === "ok" && d.sent.xml) || ((((d || {}).vouchers || [])[0]) || {}).xml || "");
 export const unanswered = (d) => !!(d && d.sent && !d.sent.answered);
-async function postOne(co, company, e, v, A, g, progress, before) {
+async function postOne(co, company, e, v, A, g, progress, before, pay) {
+  const ctx = { pay: pay || payData(g), employees: v.employees };
   const at = () => new Date().toISOString(), xml = TP.payrollVoucherXml(v), via = postingBridge(co, g);
   // the earlier send FinCom has on record: unanswered, or settled as not in Tally's copy (a copy behind Tally: the bridge's
   // own check by FinCom's id then says it is there, and it is this very XML only when the record says so)
@@ -242,7 +341,7 @@ async function postOne(co, company, e, v, A, g, progress, before) {
   }
   if (kept) await kept;
   if (out && out.job && out.job.id) d.job = out.job.id;
-  let r = resultOf(x, out, A, (m) => plainPayrollWhy(m, (s) => A.plainWhy(s, co.id)));
+  let r = resultOf(x, out, A, (m) => plainPayrollWhy(m, (s) => A.plainWhy(s, co.id), ctx));
   // (fifth review) the posting computer's own record (alreadySent) counts only for a byte-identical resend: else that
   // computer sent other contents under this id, and nothing more is sent
   if (!r.ok && r.state === "sent" && r.onWay !== undefined && x && x.alreadySent === true && !(prevSent && prevSent.xml === xml)) r = { ok: false, state: "failed", msg: "", existed: false, otherSend: true };
@@ -258,7 +357,7 @@ async function postOne(co, company, e, v, A, g, progress, before) {
   r.at = at();
   d.results[v.id] = r; d.state = r.ok ? "posted" : r.state === "sent" ? "posting" : "failed";
   const res = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, r);
-  res.words = partWords(res);
+  res.words = partWords(res, ctx);
   await A.Drafts.save(co.id, d, "Tally Payroll: " + res.words);
   return res;
 }
@@ -490,8 +589,10 @@ export async function approveTallyPayroll(e, env = {}) {
   // 1. may it be posted, and by a bridge that knows the payroll voucher
   const gate = A.postGate(co);
   if (!gate.ok) return no(gate.why);
-  const br = postingBridge(co, g);
-  if (!bridgeOk(br.version)) return no(OLD_BRIDGE + ".", { install: true, version: br.version, where: br.where });
+  const br = bridgeState(co, g);
+  if (br.state === "old") return no(OLD_BRIDGE + ".", { install: true, version: br.version, where: br.where });
+  // (next-fix-payroll-flow) a bridge FinCom has not heard from yet is not called old: nothing is sent until it is known
+  if (br.state !== "ok") return no(br.state === "none" ? br.words : CHECKING + " FinCom has not heard yet from the FinCom Bridge that posts for this company. Open FinCom Bridge on the Tally computer, wait a minute, then press Approve again.", { unknown: true, where: br.where });
   const company = A.postCompany(co);
   { const why = TP.companyProblem(company); if (why) return no(why + "."); }
   // 2. the second check: the night's builder again on the books here (again.js recheck), the month's own parts left out
@@ -643,7 +744,7 @@ export async function approveTallyPayroll(e, env = {}) {
   for (const v of plan) {
     if (done.has(v.id)) { const r = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, done.get(v.id)); r.words = partWords(r); proof.push(r); continue; }
     const after = todo.filter((x) => x.part > v.part), last = after[after.length - 1], hold = last ? () => holdNext(co, e, last, A) : null;
-    const res = await postOne(co, company, e, v, A, g, env.progress, hold);
+    const res = await postOne(co, company, e, v, A, g, env.progress, hold, pay);
     proof.push(res);
     if (res.state === "failed") break;
     if (hold) await hold();
@@ -712,10 +813,60 @@ export async function loadEntry(cid, ym, g = G) {
   } catch (e) { return null; }
 }
 // what the month's drafts say Tally answered (the proof of an earlier Approve), part by part
-export async function proofOf(cid, ym, A) {
+export async function proofOf(cid, ym, A, pay) {
   try {
     const ds = ((await A.Drafts.load(cid)) || []).filter((d) => d && !d.removed && d.dedupe === dedupeOf(ym) && /^dc-tp-/.test(String(d.id || "")));
     return ds.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true })).map((d, i) => { const x = sentXmlOf(d), emp = x ? readVoucherXml(x).employees : [];
-      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, employeesIn: emp }, (d.results || {})[d.id] || {}); r.words = partWords(r); return r; });
+      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, employeesIn: emp }, (d.results || {})[d.id] || {}); r.words = partWords(r, { pay: pay || payData(), employees: emp }); return r; });
   } catch (e) { return []; }
+}
+
+// ---------------------------------------------------------------- employees Tally's payroll lacks, created (next-fix-payroll-flow)
+// The owner's OK of 09-Dec-2026: FinCom may create a missing payroll employee in Tally (that one master kind only). Each
+// goes as one Import Masters request (a COSTCENTRE: name, parent, category, FORPAYROLL; tallyPayroll employeeMasterXml)
+// through the same posting route as every master (Bridge.post: the poster's own bridge, the cloud's queue, one request in
+// flight there), only by a bridge that says it takes them (EMP_CAP in its caps: bridge 2.5.18 refuses any object but a
+// VOUCHER, LEDGER or GROUP, post.go cannotSend). Then Tally's employees are read again.
+export const EMP_CAP = "payrollEmployees";
+export const EMP_NO_BRIDGE = "FinCom Bridge cannot create employees in Tally yet (a bridge update brings it). Meanwhile create them in Tally: Gateway of Tally › Create › Payroll Masters: Employee.";
+// the employee group and cost category the sheet's other employees have in Tally (the most common), else none and Primary
+export function employeeHome(rows, pay) {
+  const by = new Map(((pay && pay.employees) || []).filter((e) => e && e.name && !e.group && !e.gone).map((e) => [nkey(e.name), e])), cnt = new Map();
+  (rows || []).forEach((r) => { const e = by.get(nkey(r && r.name)); if (!e) return; const k = JSON.stringify([String(e.parent || ""), String(e.category || "")]); cnt.set(k, (cnt.get(k) || 0) + 1); });
+  const top = Array.from(cnt.entries()).sort((a, b) => b[1] - a[1])[0];
+  const [parent, category] = top ? JSON.parse(top[0]) : ["", ""];
+  return { parent, category: category || TP.CATEGORY };
+}
+export const canCreateEmployees = (co, g = G) => { const b = bridgeState(co, g); return b.state === "ok" && (b.caps || []).includes(EMP_CAP); };
+let empBusy = false;
+// -> {ok, created: [names], refused: [{name, why}], words}
+export async function createEmployees(co, names, env = {}) {
+  const g = env.g || G, A = env.A || await import("./asstEntries.js"), list = Array.from(new Set((names || []).map((n) => String(n || "").trim()).filter(Boolean)));
+  const no = (words) => ({ ok: false, created: [], refused: [], words });
+  if (!list.length) return no("No employee to create.");
+  if (empBusy) return no("FinCom is already creating employees in Tally: wait for it to finish.");
+  const gate = A.postGate(co);
+  if (!gate.ok) return no(gate.why);
+  if (!canCreateEmployees(co, g)) return no(EMP_NO_BRIDGE);
+  const home = env.home || employeeHome(env.rows, env.pay || payData(g)), masters = [], refused = [];
+  list.forEach((n) => { const x = TP.employeeMasterXml(n, home); if (x.why) refused.push({ name: n, why: x.why }); else masters.push({ id: "dc-te-" + (tpClient(co.id) || "none") + "-" + nkey(n).slice(0, 60), name: n, xml: x.xml }); });
+  const created = [];
+  if (masters.length) {
+    empBusy = true;
+    let out = null;
+    try { out = await g.Bridge.post({ company: A.postCompany(co), client: co.id, masters: masters.map((m) => ({ id: m.id, xml: m.xml })), vouchers: [] }); }
+    catch (e) { out = { results: masters.map((m) => ({ id: m.id, ok: false, message: errWords(e) || "The request did not go through." })) }; }
+    finally { empBusy = false; }
+    masters.forEach((m) => {
+      const x = [].concat((out && out.results) || []).find((r) => r && r.id === m.id);
+      const said = String((x && (x.message || x.reason || x.word)) || "");
+      if (x && (x.ok || /already exists/i.test(said))) created.push(m.name);
+      else refused.push({ name: m.name, why: !x ? "Tally did not answer for this employee." : x.held ? "Queued for the Tally computer; not created yet. " + said : (refusalWords(said, x) || said || "Tally did not create it.").replace(/^Tally refused it[:.]\s*/, "") });
+    });
+  }
+  // Tally's employees read again (the books' payroll read), so the check above the button is Tally's own list
+  if (created.length) { try { const b = g.S && g.S.books, P = g.Payroll; if (b && P && typeof P.into === "function" && b.payroll && b.payroll.book) { const x = {}; await P.into(x, b.payroll.book); if (x.payroll && (x.payroll.employees || []).length) b.payroll = x.payroll; } } catch (e) { /* read again with the books */ } }
+  const words = [created.length ? "Created " + created.length + " employee" + (created.length === 1 ? "" : "s") + " in Tally (" + created.join(", ") + ")." : "",
+    refused.length ? "Not created: " + refused.map((r) => r.name + " (" + String(r.why).replace(/[.\s]+$/, "") + ")").join("; ") + "." : ""].filter(Boolean).join(" ");
+  return { ok: !refused.length, created, refused, words };
 }

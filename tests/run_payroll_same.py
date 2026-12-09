@@ -11,6 +11,9 @@ PAYROLL_SAME_WRITE=1 (run on a BASE build only): records the fixture. Flows:
   E a month kept: Change by hand, a figure changed, Cancel; Open
   F no control removes a month (the buttons of the page are part of what is compared)
 Also checked on this build: the path (4 steps, the one now marked, one line) and one primary button at most a state.
+next-fix-payroll-flow (09-Dec-2026): the steps are 1 Upload sheet, 2 Check (Keep with the books), 3 Settings (Save
+settings), 4 Post; the record was made again on that build: only the page's words and buttons differ (the numbered cards
+and the Settings card with its Save settings), never what is saved, kept or said.
 SAME_PORT (8493)."""
 import os, sys, re, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -117,7 +120,7 @@ def flows(br, url, path):
         if ans == "save": rec(pg, "A start", 1, "Upload")
         typed(pg)
         if ans == "save": rec(pg, "A typing", 1, "Use these")
-        pg.click("[data-manual-done]"); settle(pg, 250); rec(pg, "A %s used" % ans, 3, "Keep with the books")
+        pg.click("[data-manual-done]"); settle(pg, 250); rec(pg, "A %s used" % ans, 2, "Keep with the books")
         pg.evaluate("() => navHome('daily')"); settle(pg, 400)
         asked = pg.locator("[data-leave-ask]").count() > 0
         out["A %s asked" % ans] = asked
@@ -127,9 +130,9 @@ def flows(br, url, path):
         ctx.close()
     # B. Keep refused, throwing, allowed
     ctx, pg = page(); first(pg)
-    rec(pg, "B read", 3, "Oct 2026")
+    rec(pg, "B read", 2, "Oct 2026")
     mode(pg, "refuse"); pg.click("[data-keep]"); settle(pg, 400); rec(pg, "B refused")
-    mode(pg, "ok"); pg.click("[data-keep]"); settle(pg, 400); rec(pg, "B kept", 4, "Oct 2026")
+    mode(pg, "ok"); pg.click("[data-keep]"); settle(pg, 400); rec(pg, "B kept", 3, "Oct 2026")
     ctx.close()
     ctx, pg = page(); first(pg); mode(pg, "throw"); pg.click("[data-keep]"); settle(pg, 400); rec(pg, "B threw"); ctx.close()
     # C. Keep being written while another month's sheet is read and kept
@@ -145,22 +148,22 @@ def flows(br, url, path):
     if pg.locator("[data-keep]:not([disabled])").count(): pg.click("[data-keep]"); settle(pg, 400)
     rec(pg, "C refused, after"); ctx.close()
     # D. upload and Keep; the same month again: Replace asked, Cancel, Replace them
-    ctx, pg = page(); first(pg); pg.click("[data-keep]"); settle(pg, 400); rec(pg, "D kept", 4)
-    again(pg, "A"); rec(pg, "D same month read", 3)
-    pg.click("[data-keep]"); settle(pg, 300); rec(pg, "D replace asked", 3, "Replace them")
-    pg.click("[data-replace-warn] .linkbtn"); settle(pg, 250); rec(pg, "D replace cancelled", 3)
-    pg.click("[data-keep]"); settle(pg, 300); pg.click("[data-keep-sure]"); settle(pg, 400); rec(pg, "D replaced", 4)
+    ctx, pg = page(); first(pg); pg.click("[data-keep]"); settle(pg, 400); rec(pg, "D kept", 3)
+    again(pg, "A"); rec(pg, "D same month read", 2)
+    pg.click("[data-keep]"); settle(pg, 300); rec(pg, "D replace asked", 2, "Replace them")
+    pg.click("[data-replace-warn] .linkbtn"); settle(pg, 250); rec(pg, "D replace cancelled", 2)
+    pg.click("[data-keep]"); settle(pg, 300); pg.click("[data-keep-sure]"); settle(pg, 400); rec(pg, "D replaced", 3)
     # the month box changed with a kept month on the page
     pg.fill("[data-sheet-month] input", "2026-09"); settle(pg, 250); rec(pg, "D month box changed")
     # E. a month kept: Change by hand, a figure changed, Cancel; Open
     pg.click("[data-kept-edit='202610']"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200); rec(pg, "E change by hand", 1)
     pg.fill("[data-entry-row='0'] input[aria-label='TDS row 1']", "9,999"); settle(pg, 150)
     pg.click("[data-manual-cancel]"); settle(pg, 250); rec(pg, "E cancelled")
-    pg.click("[data-kept-open='202610']"); settle(pg, 300); rec(pg, "E opened", 4)
+    pg.click("[data-kept-open='202610']"); settle(pg, 300); rec(pg, "E opened", 3)
     pg.click("[data-kept-edit='202610']"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200); rec(pg, "E by hand again (the figure typed before Cancel)")
     ctx.close()
     # F. classic look: the same page
-    ctx, pg = page(nl=False); first(pg); rec(pg, "F classic read", 3); pg.click("[data-keep]"); settle(pg, 400); rec(pg, "F classic kept", 4); ctx.close()
+    ctx, pg = page(nl=False); first(pg); rec(pg, "F classic read", 2); pg.click("[data-keep]"); settle(pg, 400); rec(pg, "F classic kept", 3); ctx.close()
     return out
 def same(a, b, wa, wb):
     keys = sorted(set(a) | set(b)); bad = 0

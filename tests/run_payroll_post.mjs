@@ -234,7 +234,8 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   let w = world({ version: "2.5.17" }), r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && r.install && r.why === "Install FinCom Bridge 2.5.18 to post Tally Payroll." && !w.log.length, "a bridge older than 2.5.18: “Install FinCom Bridge 2.5.18 to post Tally Payroll”; nothing claimed or sent");
   w = world({ version: "" }); r = await TPost.approveTallyPayroll(E(), w.env);
-  ok(!r.ok && r.install && !w.posts.length, "a bridge whose version FinCom can't tell: the same, nothing sent");
+  // next-fix-payroll-flow: a bridge FinCom has not heard from is never called old (no "install"); nothing is sent until known
+  ok(!r.ok && !r.install && r.unknown && /^Checking which computer will post/.test(r.why) && !w.posts.length, "a bridge whose version FinCom can't tell: not called old, “Checking which computer will post…”, nothing sent");
   w = world({ via: "cloud", through: { version: "2.5.16", computer: "MADEUP-PC" } }); r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && r.install && r.where === "MADEUP-PC" && !w.posts.length, "through the cloud's queue: the bridge it goes to is asked (2.5.16 there: install)");
   w = world({ via: "cloud" }); r = await TPost.approveTallyPayroll(E(), w.env);

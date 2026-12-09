@@ -274,3 +274,17 @@ export function validatePayrollXml(x) {
 }
 // the Tally company's name, as the bridge's pin checks the envelope ("" when it can be sent)
 export const companyProblem = (co) => nameProblem(co, "Tally company");
+
+// ---------------------------------------------------------------- an employee Tally's payroll lacks (next-fix-payroll-flow)
+// The owner's OK of 09-Dec-2026 ("fincom should create missing employees in tally"): one Import Masters request a
+// COSTCENTRE, Create only, with exactly its name, its parent (the employee group the sheet's other employees have in
+// Tally; none: Primary) and its cost category (theirs; none: Primary Cost Category), and FORPAYROLL Yes (the flag the
+// bridge reads an employee by, payroll.go empRowsOf). No PAN, bank or any other field. -> {xml} | {why}
+export function employeeMasterXml(name, o = {}) {
+  const n = String(name == null ? "" : name).trim(), why = nameProblem(n, "employee");
+  if (why) return { why };
+  const parent = String(o.parent || "").trim(), cat = String(o.category || "").trim() || CATEGORY;
+  for (const [x, w] of [[parent, "employee group"], [cat, "cost category"]]) { if (x) { const y = nameProblem(x, w); if (y) return { why: y }; } }
+  return { xml: '<COSTCENTRE NAME="' + xesc(n) + '" ACTION="Create">\n<NAME.LIST>\n<NAME>' + xesc(n) + "</NAME>\n</NAME.LIST>\n" + (parent ? "<PARENT>" + xesc(parent) + "</PARENT>\n" : "") +
+    "<CATEGORY>" + xesc(cat) + "</CATEGORY>\n<FORPAYROLL>Yes</FORPAYROLL>\n</COSTCENTRE>\n" };
+}

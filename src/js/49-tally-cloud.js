@@ -833,7 +833,10 @@ const TCloud = {
           tallyRetry: mine("tallyRetry") || null,
           // bridge 2.3.2: the companies whose entries it no longer asks Tally for (over 2 s to find one), as tally-ingest keeps
           // them on its own entry ({bodies: {company: {off, seconds, at, why}}}); shown only for a 2.3.2 bridge or later
-          recorderOff: b.recorderOff || null}); });
+          recorderOff: b.recorderOff || null,
+          // next-fix-payroll-flow: what this bridge says it takes beyond the usual (e.g. "payrollEmployees": a payroll
+          // employee created in Tally), as its heartbeat names them; none before
+          caps: Array.isArray(b.caps) ? b.caps.map(String) : []}); });
       if (!br.v1 && info.beat) rows.push({device: d, id: "v1", computer: info.computer || d.name, user: info.user || "", version: info.beat.version || d.version || "",
         main: !main, at: info.beat.at, tally: info.beat.tallyState || (info.beat.tally ? "open" : "closed"), open: info.beat.open || [], go: false});
       if (info.shadow && !Object.keys(br).some(id => id !== "v1")) rows.push({device: d, id: "", computer: info.computer || d.name, user: info.user || "", version: info.shadow.version || "",

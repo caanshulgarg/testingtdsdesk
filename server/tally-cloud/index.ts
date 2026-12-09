@@ -435,7 +435,15 @@ function bridgeOf(dev: any, body: any, shadow: boolean) {
     // the owner's decision of 24-Nov-2026 (bridge 2.5.22; migration 221's tally_tell_of reads it): why this bridge reads
     // nothing of a company (skip, numbersWhy: codes only) and the add-on's silence (addonSilent), and the companies the cloud
     // hands no day of for want of a starting point (unstarted, with since); absent when there is nothing to say
-    ...cleanTell(body, dev?.info?.bridges?.[id]?.tell, Date.now()) } };
+    ...cleanTell(body, dev?.info?.bridges?.[id]?.tell, Date.now()),
+    // next-fix-payroll-flow: what the bridge says it takes beyond the usual, from a fixed list ("payrollEmployees": a
+    // payroll employee created in Tally); absent on a bridge that does not say
+    ...capsOf(body) } };
+}
+const BRIDGE_CAPS = ["payrollEmployees"];
+function capsOf(body: any): { caps?: string[] } {
+  const c = Array.isArray(body?.caps) ? body.caps : Array.isArray(body?.bridge?.caps) ? body.bridge.caps : null;
+  return c ? { caps: BRIDGE_CAPS.filter((k) => c.includes(k)) } : {};
 }
 function cosOf(body: any): { cos?: string[][] } {
   if (!Array.isArray(body?.companies)) return {};

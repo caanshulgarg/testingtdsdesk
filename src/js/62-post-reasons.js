@@ -101,6 +101,13 @@ const POST_REASONS = [
     seen: "Sent to Tally, but no answer came · not known whether Tally got it · Checking whether it reached Tally · Tally did not answer",
     reason: "No answer from Tally: it may or may not be in Tally",
     fix: "Look in Tally's Day Book for the bill's date before anything else. If it is there: mark posted with its Tally id. If not: press Not in Tally – post again (the FinCom Bridge looks in Tally first)."},
+  // next-fix-payroll-flow (the owner, 09-Dec-2026): a reply that created nothing and carries Tally's exception text is
+  // Tally's refusal in its own words, never "reply incomplete"
+  {id: "tallyrefused", kind: "refused", again: true,
+    re: /^Tally's reply: created 0 of \d+[^:]*?\bexceptions [1-9]\d*: (.+)$/i,
+    seen: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'X' does not exist!",
+    reason: m => "Tally refused it: " + m[1].trim(),
+    fix: "Put right what Tally says (in Tally, or in the entry), then post again."},
   {id: "incomplete", kind: "review", again: false,
     re: /replied 'created'|cannot be found in|not found yet in|reply needs a look|^Tally's reply: |<RESPONSE>|Tally did not confirm|Tally took it; not read back|not yet read back|not confirmed by Tally yet|accepted it.*being checked/i,
     seen: "Tally replied 'created', but the entry cannot be found … · Tally's reply: … · Tally did not confirm it · not yet read back",

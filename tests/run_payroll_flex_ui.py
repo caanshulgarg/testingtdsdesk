@@ -168,7 +168,8 @@ def run(br, w, kind):
     pg.click("[data-preview=tally] [data-more^=emp-] .pr-more-btn"); pg.click("[data-preview=tally] [data-more^=xml-] .pr-more-btn"); settle(pg, 200)
     x = pg.inner_text("[data-xml]")
     ok('OBJVIEW="PaySlip Voucher View"' in x and "<EMPLOYEENAME>Mehta, Sunil</EMPLOYEENAME>" in x and "REMOTEID" not in x and "Create only" in pg.inner_text("[data-preview=tally]"), kind + " 6. the XML on opening, the bridge's shape, no REMOTEID")
-    ok("Install FinCom Bridge 2.5.18 to post Tally Payroll" in pg.inner_text("[data-install]") and pg.locator("[data-install] [data-bridge-download]").count() == 1 and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in pg.inner_text("[data-install]"), kind + " 6. no 2.5.18 bridge here: the install line with the " + LATEST_V + " download (latest.json), no Approve")
+    # next-fix-payroll-flow: no bridge heard here (its version unknown) is never asked to update; signed out: said so
+    ok(pg.locator("[data-install]").count() == 0 and "Install FinCom Bridge" not in pg.inner_text("[data-preview=tally]") and pg.locator("[data-no-cloud]").count() == 1 and pg.locator("[data-approve]").count() == 0, kind + " 6. no bridge heard here: no update asked, no Approve (sign in first)")
     ok("employer’s PF and ESI are not in this voucher" in pg.inner_text("[data-employer-note]"), kind + " 6. the page says the employer's PF and ESI are booked separately")
     shot(pg, "6-tally-payroll-preview", kind)
     # (review 3) the salary payable ledger and the voucher type picked on the page, kept on the client
@@ -259,7 +260,8 @@ def approve_flow(br, w, kind):
     pg.evaluate("() => { window.__ap.entry = Object.assign({}, window.__ap.entry, {state: 'ready'}); S.books.payroll.employees = S.books.payroll.employees.filter((e) => e.name !== 'Mehta, Sunil'); return true; }")
     remount(pg)
     nd = pg.inner_text("[data-need]") if pg.locator("[data-need]").count() else ""
-    ok("Create the employee “Mehta, Sunil” in Tally" in nd and pg.locator("[data-approve]").count() == 0 and "Check first" in pg.inner_text("[data-preview=tally]"), kind + " 8. an employee Tally lacks: listed in plain words, no Approve")
+    em = pg.inner_text("[data-emp-missing]") if pg.locator("[data-emp-missing]").count() else ""
+    ok("Employee “Mehta, Sunil” is not in Tally's payroll" in em and pg.locator("[data-approve]").count() == 0 and pg.locator("[data-approve-off]").count() == 1 and "not in Tally’s payroll" in pg.inner_text("[data-approve-why]") and "Check first" in pg.inner_text("[data-preview=tally]"), kind + " 8. an employee Tally lacks: listed in plain words, Approve off with its reason")
     # a bridge older than 2.5.18
     pg.evaluate("() => { S.books.payroll.employees.push({guid: 'e9', name: 'Mehta, Sunil', parent: 'Staff', category: 'Primary Cost Category', group: false, pan: '', joined: '', left: '', designation: '', gone: false}); Bridge.st = Object.assign({}, Bridge.st, {version: '2.5.17'}); return true; }")
     remount(pg)

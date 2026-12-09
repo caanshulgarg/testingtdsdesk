@@ -58,7 +58,7 @@ const Ok = ({ ok, children }) => <span className={"pr-chip " + (ok ? "ok" : "bad
 function Method({ co, onChange }) {
   const set = PS.methodOf(co), det = useMemo(() => PS.detectMethod(books()), [co.id]), [, kick] = useState(0);
   const pick = (value, from) => { if (!owner()) return; co.payrollMethod = { value, by: who(), at: new Date().toISOString(), from }; saveCo(co); kick((x) => x + 1); onChange && onChange(); };
-  return <section className="pr-card" data-method={set || "unset"}>
+  return <div className="pr-method" data-method={set || "unset"}>
     <div className="pr-q">How does this company book salary?</div>
     <div className="pr-seg" role="radiogroup" aria-label="How this company books salary">
       {["journal", "tally"].map((v) => <button key={v} type="button" role="radio" aria-checked={set === v} disabled={!owner()} className={"pr-segb" + (set === v ? " on" : "")} onClick={() => pick(v, "set")} data-pick={v}>{PS.METHOD_WORDS[v]}</button>)}
@@ -72,6 +72,47 @@ function Method({ co, onChange }) {
         {co.payrollMethod.by ? " Set by " + co.payrollMethod.by + (co.payrollMethod.from === "detected" ? " (as FinCom read the books)" : "") + "." : ""}</p>
       {!owner() && <p className="note">Only the owner changes this.</p>}
     </More>}
+  </div>;
+}
+// the step's number beside a card's title (next-fix-payroll-flow: one path, 1 Upload sheet, 2 Check, 3 Settings, 4 Post)
+const Num = ({ n }) => <span className="pr-num" aria-hidden="true">{n}</span>;
+// ---------------------------------------------------------------- 3. the settings for posting, with their own Save
+// (the owner, 09-Dec-2026: "no save button.. every step should have clear submit button") every pick is kept on the
+// client as it is made (as before); Save settings confirms them for posting: the settings as saved are remembered
+// (co.payrollSettings: who, when, and what they were), and a change after it asks for Save again
+export function settingsSig(co) {
+  return JSON.stringify([PS.methodOf(co) || "", co.payrollPayable || "", co.payrollVchType || "", co.payHeadPlan || {}, co.payrollDedLedgers || {}]);
+}
+export function settingsNeed(co, rows, ledgers) {
+  const m = PS.methodOf(co), need = [];
+  if (!m) return ["Choose Journal or Tally Payroll"];
+  if (!rows || !rows.length) return need;
+  if (m === "journal") {
+    const dl = co.payrollDedLedgers || {}, ded = Array.from(new Set(rows.flatMap((r) => Object.keys(r.ded || {}).filter((h) => Number((r.ded || {})[h])))));
+    ded.filter((h) => !dl[h]).forEach((h) => need.push("Pick the ledger for " + h));
+  } else {
+    const pd = payData(), { missing } = TP.payHeadPlan(rows, pd.heads || {}, co.payHeadPlan || {});
+    if (Object.keys(pd.heads || {}).length) missing.forEach((k) => need.push("Pick the Tally pay head for " + TP.keyWords(k)));
+    if (!TPost.payableOf(co, ledgers || []) && (ledgers || []).length) need.push("Pick the salary payable ledger");
+  }
+  return need;
+}
+export const settingsSaved = (co) => !!(co.payrollSettings && co.payrollSettings.sig === settingsSig(co));
+function Settings({ co, rows, ledgers, now, onChange, children }) {
+  const [said, setSaid] = useState(""), need = settingsNeed(co, rows, ledgers), saved = settingsSaved(co);
+  const save = () => {
+    if (need.length || !canWrite()) return;
+    co.payrollSettings = { sig: settingsSig(co), by: who(), at: new Date().toISOString() }; saveCo(co);
+    setSaid("Saved"); say("Settings saved for posting."); onChange && onChange();
+  };
+  return <section className="pr-card" data-step="settings" data-settings-state={saved ? "saved" : need.length ? "need" : "unsaved"}>
+    <div className="pr-title"><Num n={3} />Settings for posting</div>
+    <Method co={co} onChange={() => { setSaid(""); onChange && onChange(); }} />
+    {children}
+    <div className="pr-acts"><button type="button" className={"btn small" + (now === 3 ? " primary" : "")} disabled={need.length > 0 || !canWrite()} onClick={save} data-save-settings="">Save settings</button>
+      {need.length > 0 ? <span className="note" data-settings-need="">{need[0]}{need.length > 1 ? " (and " + (need.length - 1) + " more)" : ""}.</span>
+        : saved ? <span className="pr-chip ok" data-settings-saved=""><Check width={13} height={13} aria-hidden="true" />{said || "Saved"}{!said && co.payrollSettings.at ? " on " + String(co.payrollSettings.at).slice(8, 10) + "-" + String(co.payrollSettings.at).slice(5, 7) + "-" + String(co.payrollSettings.at).slice(0, 4) : ""}</span>
+        : <span className="note" data-settings-unsaved="">Not saved yet: press Save settings.</span>}</div>
   </section>;
 }
 
@@ -101,7 +142,7 @@ function MapStep({ st, setSt, co }) {
     setSt(Object.assign({}, st, PS.apply(rule, st.grid, st.hi, { month: st.month }), { step: "read", rule, how: "saved" }));
   };
   return <section className="pr-card" data-step="map">
-    <div className="pr-title"><Sparkles width={15} height={15} aria-hidden="true" />New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</div>
+    <div className="pr-title"><Num n={1} /><Sparkles width={15} height={15} aria-hidden="true" />New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</div>
     {st.aiErr && <p className="pr-line bad">{st.aiErr}</p>}
     <div className="pr-maptab" role="table" aria-label="The sheet's columns">
       {head.map((h, i) => names[i] ? <div className="pr-mrow" role="row" key={i} data-col={names[i]}>
@@ -141,7 +182,7 @@ const nextWords = (ym, method) => ym > curYm() ? "Kept. Daily Check makes its " 
 function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening }) {
   const ym = chk.months[0] || "", left = PS.skippedWords(skipped);
   return <section className="pr-card" data-step="read" data-how={how}>
-    <div className="pr-title">{how === "rule" ? <ScrollText width={15} height={15} aria-hidden="true" /> : <Check width={15} height={15} aria-hidden="true" />}
+    <div className="pr-title"><Num n={2} />{how === "rule" ? <ScrollText width={15} height={15} aria-hidden="true" /> : <Check width={15} height={15} aria-hidden="true" />}
       {how === "rule" ? "Read by your saved layout" : how === "manual" ? "Typed in" : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? " · no AI" : ""}</div>
     <p className="pr-line"><b>{PS.monLabel(ym) || "No month"}</b> · {rows.length} employee{rows.length === 1 ? "" : "s"} · gross <b>{rs(chk.tot.gross)}</b> · net <b>{rs(chk.tot.net)}</b> <Ok ok={chk.ok}>{chk.ok ? "Adds up" : chk.bad.length ? chk.bad.length + " to check" : chk.months.length > 1 ? "More than one month" : "Does not add up"}</Ok></p>
     {chk.bad.slice(0, 3).map((b, i) => <p key={i} className="pr-line bad">{b.name}: {b.why.join("; ")}</p>)}
@@ -172,7 +213,7 @@ function Manual({ ym, setYm, onDone, draft, setDraft, onCancel }) {
   const upd = (i, k, v, sub) => setT(t.map((x, j) => j !== i ? x : sub ? Object.assign({}, x, { [sub]: Object.assign({}, x[sub], { [k]: v }) }) : Object.assign({}, x, { [k]: v })));
   const cell = (i, k, sub, w) => <input inputMode={k === "name" ? "text" : "decimal"} aria-label={(w || k) + " row " + (i + 1)} value={(sub ? (t[i][sub] || {})[k] : t[i][k]) || ""} onChange={(ev) => upd(i, k, ev.target.value, sub)} />;
   return <section className="pr-card" data-step="manual">
-    <div className="pr-title"><PencilLine width={15} height={15} aria-hidden="true" />Enter by hand · <label className="pr-inline">Month <input type="month" value={ym.slice(0, 4) + "-" + ym.slice(4)} onChange={(ev) => setYm(ev.target.value.replace("-", ""))} /></label></div>
+    <div className="pr-title"><Num n={1} /><PencilLine width={15} height={15} aria-hidden="true" />Enter by hand · <label className="pr-inline">Month <input type="month" value={ym.slice(0, 4) + "-" + ym.slice(4)} onChange={(ev) => setYm(ev.target.value.replace("-", ""))} /></label></div>
     <div className="pr-scroll"><table className="pr-tab pr-entry">
       <thead><tr><th>Employee</th><th>Days</th>{heads.earn.map((h) => <th key={h} className="n">{h}</th>)}<th className="n">TDS</th><th className="n">PT</th><th className="n">PF</th><th className="n">ESI</th>{heads.ded.map((h) => <th key={h} className="n">{h}</th>)}<th className="n">Net</th><th></th></tr></thead>
       <tbody>{t.map((x, i) => { const r = PS.typedRow(x, ym, heads), p = r.name || r.gross || r.net ? PS.check([r]).per[0] : null; return <tr key={i} data-entry-row={i}>
@@ -203,21 +244,26 @@ function Lines({ lines }) {
 function inputFor(co, ledgers) {
   try { return inputOf(co.id, { ledgers }); } catch (e) { return { books: books(), ledgers, picks: {}, picksOut: {}, drafts: [], closed: [] }; }
 }
-function JournalPreview({ co, rows, ledgers, asOnce }) {
-  const br = PS.builderRows(rows), ym = (rows[0] || {}).month || "", [tick, kick] = useState(0);
-  // (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") the ledger each other deduction (GMC, an advance...)
-  // is credited to in the journal, kept on the client as its other payroll settings are
+// (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") the ledger each other deduction (GMC, an advance...)
+// is credited to in the journal, kept on the client as its other payroll settings are (now in step 3, Settings)
+function JournalSettings({ co, rows, ledgers, onChange }) {
   const dedHeads = Array.from(new Set(rows.flatMap((r) => Object.keys(r.ded || {}).filter((h) => Number((r.ded || {})[h])))));
-  const dl = co.payrollDedLedgers || {}, setDed = (h, v) => { const x = Object.assign({}, co.payrollDedLedgers || {}); if (v) x[h] = v; else delete x[h]; co.payrollDedLedgers = x; saveCo(co); kick((n) => n + 1); };
-  const res = useMemo(() => br.rows ? payrollOne(ym, br.rows, inputFor(co, ledgers)) : null, [rows, ledgers, tick]);
+  const dl = co.payrollDedLedgers || {}, setDed = (h, v) => { const x = Object.assign({}, co.payrollDedLedgers || {}); if (v) x[h] = v; else delete x[h]; co.payrollDedLedgers = x; saveCo(co); onChange && onChange(); };
+  return <>
+    <p className="pr-line note" data-journal-payable="">Salary payable, TDS, PT, PF and ESI: the ledgers Daily Check picks for this client (change them on Daily Check).</p>
+    {dedHeads.length > 0 && <div className="pr-heads" data-ded-ledgers="">{dedHeads.map((h) => <label className="pr-hp" key={h}>{h} (deduction) to <select value={dl[h] || ""} disabled={!canWrite()} onChange={(ev) => setDed(h, ev.target.value)} aria-label={"Ledger for " + h} data-ded-ledger={h}>
+      <option value="">Pick the ledger</option>{dl[h] && !ledgers.includes(dl[h]) && <option value={dl[h]}>{dl[h]} (not in Tally's list)</option>}{ledgers.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>)}</div>}
+  </>;
+}
+function JournalPreview({ co, rows, ledgers, asOnce }) {
+  const br = PS.builderRows(rows), ym = (rows[0] || {}).month || "", dlKey = JSON.stringify(co.payrollDedLedgers || {});
+  const res = useMemo(() => br.rows ? payrollOne(ym, br.rows, inputFor(co, ledgers)) : null, [rows, ledgers, dlKey]);
   const e = res && res.entry, why = br.why || (res ? (res.finding.facts.title || "").replace(/^Payroll [A-Za-z]+ \d{4}: /, "") : "Already in the books or approved.");
   // (30-Nov-2026) the month's journal in Tally (FinCom's id in it), then the salary kept changed: the difference said
   const inT = !res && ym ? ((books().vouchers || []).find((v) => v && !v.cancel && !v.opt && String(v.narr || "").includes("TDSDesk:" + voucherId("payroll:" + ym))) || null) : null;
   const after = inT ? TPost.journalAfterWords(inT, rows.reduce((s, r) => s + (Number(r.gross) || 0), 0), rows.length, PS.monLabel(ym)) : "";
-  return <section className="pr-card" data-preview="journal">
-    <div className="pr-title">Payroll journal · {e ? e.voucher.date.slice(6) + "-" + PS.monLabel(ym).slice(0, 3) : PS.monLabel(ym)} {e && <b className="pr-amt">{rs(e.voucher.lines.reduce((s, l) => s + (l.dr || 0), 0))}</b>} {asOnce && <span className="pr-chip warn">As a journal this month</span>}</div>
-    {dedHeads.length > 0 && <div className="pr-heads" data-ded-ledgers="">{dedHeads.map((h) => <label className="pr-hp" key={h}>{h} (deduction) to <select value={dl[h] || ""} disabled={!canWrite()} onChange={(ev) => setDed(h, ev.target.value)} aria-label={"Ledger for " + h} data-ded-ledger={h}>
-      <option value="">Pick the ledger</option>{dl[h] && !ledgers.includes(dl[h]) && <option value={dl[h]}>{dl[h]} (not in Tally's list)</option>}{ledgers.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>)}</div>}
+  return <section className="pr-card" data-post="journal">
+    <div className="pr-title"><Num n={4} />Payroll journal · {e ? e.voucher.date.slice(6) + "-" + PS.monLabel(ym).slice(0, 3) : PS.monLabel(ym)} {e && <b className="pr-amt">{rs(e.voucher.lines.reduce((s, l) => s + (l.dr || 0), 0))}</b>} {asOnce && <span className="pr-chip warn">As a journal this month</span>}</div>
     {e ? <><Lines lines={e.voucher.lines} /><p className="pr-line note">Keep the sheet with the books: Daily Check prepares this journal; Approve it on Daily Check › Entries.</p>
       <More label={"✓ " + e.checks.filter((c) => c.ok).length + " checks"} id="checks"><p className="note">{e.checks.map((c) => c.k).join(" · ")}</p><p className="note">{e.voucher.narration}</p></More></>
       : <p className="pr-line bad" data-why="">{inT ? "Posted to Tally (" + PS.monLabel(ym) + ", " + rows.length + " employee" + (rows.length === 1 ? "" : "s") + " on the sheet)." : why}</p>}
@@ -233,8 +279,58 @@ function Proof({ res }) {
     {(res.problems || []).length > 1 && <ul className="pr-list">{res.problems.map((w, i) => <li key={i}>{w}.</li>)}</ul>}
   </div>;
 }
-function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated }) {
-  const pd = payData(), heads = pd.heads || {}, [, kick] = useState(0);
+// the Tally Payroll settings (step 3): the salary payable ledger, the voucher type and each sheet head's Tally pay head,
+// kept on the client as they are picked (review 3), confirmed by Save settings
+function TallySettings({ co, rows, ledgers, onChange }) {
+  const pd = payData(), heads = pd.heads || {}, ym = (rows[0] || {}).month || "";
+  const { plan, missing } = TP.payHeadPlan(rows, heads, co.payHeadPlan || {}), found = TPost.payableOf(co, ledgers);
+  const pick = (k, v) => { co.payHeadPlan = Object.assign({}, co.payHeadPlan, { [k]: v }); saveCo(co); onChange && onChange(); };
+  const setCo = (k, v) => { if (v) co[k] = v; else delete co[k]; saveCo(co); onChange && onChange(); };
+  const types = TPost.vchTypesOf(pd, books()), payables = ledgers.filter((l) => /payable|salar|outstanding|due/i.test(l));
+  return <>
+    <div className="pr-heads" data-tp-settings="">
+      <label className="pr-hp">Salary payable ledger <select value={co.payrollPayable && ledgers.includes(co.payrollPayable) ? co.payrollPayable : ""} disabled={!canWrite()} onChange={(ev2) => setCo("payrollPayable", ev2.target.value)} aria-label="Salary payable ledger" data-pick-payable="">
+        <option value="">{found ? "As FinCom finds it (" + found + ")" : "Pick the ledger"}</option>{(payables.length ? payables : ledgers).map((l) => <option key={l} value={l}>{l}</option>)}</select></label>
+      <label className="pr-hp">Voucher type <select value={co.payrollVchType || ""} disabled={!canWrite()} onChange={(ev2) => setCo("payrollVchType", ev2.target.value === "Payroll" ? "" : ev2.target.value)} aria-label="Payroll voucher type" data-pick-vchtype="">
+        {types.map((t) => <option key={t} value={t === "Payroll" ? "" : t}>{t}</option>)}</select></label>
+    </div>
+    {missing.length > 0 && Object.keys(heads).length > 0 && <div className="pr-heads" data-pick-heads="">{missing.map((k) => <label key={k} className="pr-hp">{TP.keyWords(k)} → <select value={plan[k] || ""} onChange={(ev) => pick(k, ev.target.value)} aria-label={"Tally pay head for " + TP.keyWords(k)}>
+      <option value="">Pick the pay head</option>{Object.keys(heads).map((h) => <option key={h} value={h}>{h}</option>)}</select></label>)}</div>}
+    {ym && Object.keys(co.payHeadPlan || {}).length > 0 && !missing.length && <More label={"Pay heads picked (" + Object.keys(co.payHeadPlan).length + ")"} id="heads-picked"><div className="pr-heads">{Object.keys(co.payHeadPlan).filter((k) => plan[k]).map((k) => <label key={k} className="pr-hp">{TP.keyWords(k)} → <select value={plan[k] || ""} disabled={!canWrite()} onChange={(ev) => pick(k, ev.target.value)} aria-label={"Tally pay head picked for " + TP.keyWords(k)}>
+      {Object.keys(heads).map((h) => <option key={h} value={h}>{h}</option>)}</select></label>)}</div></More>}
+  </>;
+}
+const isEmpLine = (w) => /^Create the employee “/.test(w);
+// the employees on the sheet that Tally's payroll does not have (before posting, and from Tally's refusal), with one
+// button to create them in Tally (the owner's OK of 09-Dec-2026; only a bridge that takes it), and the pay heads never
+// set up for an employee Tally has (a warning: posting is not held back for it)
+function EmpCheck({ co, rows, emp, refusedMissing, onCreated }) {
+  const [busy, setBusy] = useState(false), [said, setSaid] = useState(null);
+  const missing = Array.from(new Set((emp.missing || []).concat(refusedMissing || []))), able = TPost.canCreateEmployees(co);
+  const create = async () => {
+    setBusy(true); setSaid(null);
+    let r; try { r = await TPost.createEmployees(co, missing, { rows, pay: payData() }); } catch (x) { r = { ok: false, created: [], refused: [], words: String((x && x.message) || x) }; }
+    // a created employee the read above does not show yet: on this page's copy until the books are read again
+    try { const pd = books().payroll; if (pd && Array.isArray(pd.employees) && r.created.length) { const home = TPost.employeeHome(rows, pd);
+      r.created.forEach((n) => { if (!pd.employees.some((e) => e && !e.group && String(e.name).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === n.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""))) pd.employees.push({ guid: "new:" + n, name: n, parent: home.parent, category: home.category, group: false, pan: "", joined: "", left: "", designation: "", gone: false, fresh: true }); }); } } catch (x) { /* read again with the books */ }
+    setBusy(false); setSaid(r); say(r.words); onCreated && onCreated();
+  };
+  if (!emp.known) return <p className="pr-line note" data-emp-unknown="">Employees not checked yet: FinCom has not read this company’s employees from Tally. You can still post; Tally says if it lacks anyone.</p>;
+  return <>
+    {missing.length > 0 && <div className="pr-need" data-emp-missing={missing.length}>
+      <p className="pr-line bad"><b>{missing.length === 1 ? "1 employee is" : missing.length + " employees are"} not in Tally’s payroll</b></p>
+      <ul className="pr-list">{missing.map((n) => <li key={n} data-emp-missing-name={n}>{TPost.empMissingWords(n).replace(/, then press Post again\.$/, ", or correct the name on the sheet.")}</li>)}</ul>
+      <div className="pr-acts"><button type="button" className="btn small" disabled={busy || !able || !canWrite()} onClick={create} data-create-emps="">{busy ? "Creating…" : "Create " + (missing.length === 1 ? "this employee" : "these " + missing.length + " employees") + " in Tally"}</button>
+        {!able && <span className="note" data-create-off="">{TPost.EMP_NO_BRIDGE}</span>}</div>
+    </div>}
+    {said && <p className={"pr-line " + (said.ok ? "" : "bad")} data-emp-created={said.ok ? "ok" : "bad"} role="status">{said.words}</p>}
+    {!missing.length && <p className="pr-line note" data-emp-ok="">Every employee on the sheet is in Tally’s payroll.</p>}
+    {(emp.gaps || []).length > 0 && <div className="pr-warn" data-emp-gaps={emp.gaps.length}><p className="pr-line"><b>Check in Tally before posting</b> (you can still post):</p>
+      <ul className="pr-list">{emp.gaps.map((g) => <li key={g.name} data-emp-gap={g.name}>{TPost.gapWords(g, payData())}</li>)}</ul></div>}
+  </>;
+}
+function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated, now, onChange }) {
+  const pd = payData(), [, kick] = useState(0);
   const ym = (rows[0] || {}).month || "";
   const [ent, setEnt] = useState(undefined), [busy, setBusy] = useState(""), [res, setRes] = useState(null), [setup, setSetup] = useState(undefined), [past, setPast] = useState([]);
   useEffect(() => { let on = true; setEnt(undefined); TPost.loadEntry(co.id, ym).then((x) => on && setEnt(x)); return () => { on = false; }; }, [co.id, ym, res, tick]);
@@ -242,11 +338,14 @@ function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated }) {
   useEffect(() => { let on = true; if (ent && ent.state === "approved") import("../../lib/asstEntries.js").then((A) => TPost.proofOf(co.id, ym, A)).then((x) => on && setPast(x || [])).catch(() => {}); return () => { on = false; }; }, [ent && ent.state]);
   const ev = (ent && ent.voucher) || {};
   const p = TPost.prepare({ co, ym, rows, date: TPost.lastDay(ym), pay: pd, ledgers, books: books(), payable: ev.kind === "tallyPayroll" ? ev.party : "" });
-  const pick = (k, v) => { co.payHeadPlan = Object.assign({}, co.payHeadPlan, { [k]: v }); saveCo(co); kick((x) => x + 1); };
-  // (review 3) the salary payable ledger and the payroll voucher type, kept on the client as its other settings are
-  const setCo = (k, v) => { if (v) co[k] = v; else delete co[k]; saveCo(co); kick((x) => x + 1); };
-  const types = TPost.vchTypesOf(pd, books()), payables = ledgers.filter((l) => /payable|salar|outstanding|due/i.test(l));
-  const br = TPost.postingBridge(co), brOk = TPost.bridgeOk(br.version), cloud = cloudOn();
+  // (next-fix-payroll-flow) the bridge that will post, as known: an update is asked only of one known to be older
+  const br = TPost.bridgeState(co), cloud = cloudOn();
+  // not heard yet: the computers read again (once), and this looked at again until it is known
+  useEffect(() => {
+    if (br.state !== "unknown") return undefined;
+    try { if (typeof TCloud === "object" && TCloud.pane && TCloud.pane.devices == null && TCloud.on && TCloud.on() && TCloud.refreshPane) Promise.resolve(TCloud.refreshPane()).then(() => kick((x) => x + 1), () => {}); } catch (e) { /* asked again below */ }
+    const t = setInterval(() => kick((x) => x + 1), 4000); return () => clearInterval(t);
+  }, [br.state]);
   const going = ent && ent.state === "approving" && Date.now() - Date.parse(ent.updated_at || 0) < 30 * 60000;
   // (re-review 3) the night's findings are read by Approve itself (the owner's ledger picks), as Daily Check passes them;
   // (re-review 4) accept: the parts in Tally taken as they are, the rest posted
@@ -260,22 +359,25 @@ function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated }) {
     if (!r.ok && r.why === UPDATED && onUpdated) onUpdated(ym);
   };
   const net = p.vouchers.reduce((s, v) => s + v.net, 0), done = (ent && ent.state === "approved") || (res && res.ok);
-  return <section className="pr-card" data-preview="tally">
-    <div className="pr-title">Tally Payroll voucher · {PS.monLabel(ym)} {p.vouchers.length > 0 && <b className="pr-amt">{rs(net)}</b>} <span className={"pr-chip " + (done ? "ok" : p.problems.length || p.missing.length ? "bad" : "warn")} data-state="">{done ? "Approved" : p.problems.length || p.missing.length ? "Check first" : "To approve"}</span></div>
-    <div className="pr-heads" data-tp-settings="">
-      <label className="pr-hp">Salary payable ledger <select value={co.payrollPayable && ledgers.includes(co.payrollPayable) ? co.payrollPayable : ""} disabled={!canWrite()} onChange={(ev2) => setCo("payrollPayable", ev2.target.value)} aria-label="Salary payable ledger" data-pick-payable="">
-        <option value="">{p.payable ? "As FinCom finds it (" + p.payable + ")" : "Pick the ledger"}</option>{(payables.length ? payables : ledgers).map((l) => <option key={l} value={l}>{l}</option>)}</select></label>
-      <label className="pr-hp">Voucher type <select value={co.payrollVchType || ""} disabled={!canWrite()} onChange={(ev2) => setCo("payrollVchType", ev2.target.value === "Payroll" ? "" : ev2.target.value)} aria-label="Payroll voucher type" data-pick-vchtype="">
-        {types.map((t) => <option key={t} value={t === "Payroll" ? "" : t}>{t}</option>)}</select></label>
-    </div>
-    {p.missing.length > 0 && <div className="pr-heads">{p.missing.map((k) => <label key={k} className="pr-hp">{TP.keyWords(k)} → <select value={p.plan[k] || ""} onChange={(ev) => pick(k, ev.target.value)} aria-label={"Tally pay head for " + TP.keyWords(k)}>
-      <option value="">Pick the pay head</option>{Object.keys(heads).map((h) => <option key={h} value={h}>{h}</option>)}</select></label>)}</div>}
-    {p.problems.length > 0 && <div className="pr-need" data-need=""><p className="pr-line bad"><b>Before posting</b>, Tally needs:</p><ul className="pr-list">{p.problems.map((w, i) => <li key={i}>{w}.</li>)}</ul></div>}
+  // the employees Tally named in its refusal that its payroll truly lacks (one it has is a pay head not set up: EmpCheck)
+  const have = new Set(((pd.employees || []).filter((e) => e && !e.group && !e.gone)).map((e) => String(e.name).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")));
+  const refusedMissing = have.size ? [].concat(...((res && res.proof) || []).map((r) => r.refused || [])).filter((n) => !have.has(String(n).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""))) : [];
+  const emp = p.employees || { known: false, missing: [] }, showEmp = !done && (emp.missing.length > 0 || refusedMissing.length > 0 || !emp.known || (emp.gaps || []).length > 0 || p.vouchers.length > 0);
+  const problems = p.problems.filter((w) => !(emp.known && isEmpLine(w)));
+  // why Approve waits (said on the button's line), when it cannot be pressed
+  const wait = p.missing.length ? "Pick the Tally pay head for " + p.missing.map(TP.keyWords).join(", ") + " in step 3, Settings."
+    : emp.known && emp.missing.length ? (emp.missing.length === 1 ? "1 employee is" : emp.missing.length + " employees are") + " not in Tally’s payroll (above). Create " + (emp.missing.length === 1 ? "them" : "them") + " in Tally, then post."
+    : problems.length ? "Not ready: " + problems[0] + "." : "";
+  const prim = now === 4 ? " primary" : "";
+  return <section className="pr-card" data-post="tally">
+    <div className="pr-title"><Num n={4} />Tally Payroll voucher · {PS.monLabel(ym)} {p.vouchers.length > 0 && <b className="pr-amt">{rs(net)}</b>} <span className={"pr-chip " + (done ? "ok" : p.problems.length || p.missing.length ? "bad" : "warn")} data-state="">{done ? "Approved" : p.problems.length || p.missing.length ? "Check first" : "To approve"}</span></div>
+    {showEmp && <EmpCheck co={co} rows={rows} emp={emp} refusedMissing={refusedMissing} onCreated={() => { kick((x) => x + 1); onChange && onChange(); }} />}
+    {problems.length > 0 && <div className="pr-need" data-need=""><p className="pr-line bad"><b>Before posting</b>, Tally needs:</p><ul className="pr-list">{problems.map((w, i) => <li key={i}>{w}.</li>)}</ul></div>}
     {p.vouchers.map((v) => <div key={v.id} className="pr-vch" data-voucher={v.id}>
       <p className="pr-line">{v.parts > 1 ? "Part " + v.part + " of " + v.parts + " · " : ""}{v.employees.length} employee{v.employees.length === 1 ? "" : "s"} · net {rs(v.net)} to <b>{v.payable}</b></p>
       <More label="Employees and pay heads" id={"emp-" + v.id}>{v.employees.map((e) => <div key={e.name} className="pr-emp"><b>{e.name}</b> <span className="note">{e.heads.map((h) => h.head + " " + rs(Math.abs(h.amount)) + (h.earn ? "" : " (ded.)")).join(" · ")}</span> <span className="pr-amt">{rs(-e.amount)}</span></div>)}</More>
       <More label="Tally XML" id={"xml-" + v.id}><pre className="pr-pre" data-xml="">{TP.payrollVoucherXml(v)}</pre>
-        <p className="note">One payroll voucher, Create only, in a posting of its own. FinCom creates no employee or pay head.</p></More>
+        <p className="note">One payroll voucher, Create only, in a posting of its own. FinCom creates no pay head; a missing employee only when you press Create.</p></More>
     </div>)}
     <p className="pr-line note" data-employer-note="">The employer’s PF and ESI are not in this voucher: book them in Tally separately, as now.</p>
     {res && (!res.ok && res.why === UPDATED ? <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p> : <Proof res={res} />)}
@@ -283,14 +385,16 @@ function TallyPreview({ co, rows, ledgers, onJournal, kept, tick, onUpdated }) {
     {res && res.stuck && res.canAccept && canWrite() && <div className="pr-acts"><button type="button" className="btn small" disabled={!!busy} onClick={() => approve(true)} data-accept-part="">Accept what is in Tally and post the rest</button></div>}
     {!res && past.length > 0 && <Proof res={{ ok: true, proof: past }} />}
     {!res && past.length > 0 && <PostedSay total={rows.length} past={past} now={p.vouchers} label={PS.monLabel(ym)} />}
-    {!done && p.vouchers.length > 0 && (!brOk ? <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {TPost.OLD_BRIDGE}{br.version ? " (" + (TPost.whereSay(br) || "the posting computer") + " has " + br.version + ")" : ""}.{" "}
-        {setup ? <a className="btn small primary" href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>
+    {!done && (br.state === "old" ? <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {br.words}.{" "}
+        {setup ? <a className={"btn small" + prim} href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>
       : !cloud ? <p className="pr-line note" data-no-cloud="">Sign in to the firm account to approve.</p>
+      : br.state !== "ok" ? <p className="pr-line note" data-bridge-checking={br.state}>{br.words}</p>
       : ent === undefined ? <p className="pr-line note">Reading…</p>
       : !ent ? <p className="pr-line note" data-no-entry="">{kept ? "Kept with the books. Tonight’s Daily Check checks it; then Approve it here." : "Keep this sheet with the books first. Tonight’s Daily Check checks it; then Approve it here."}</p>
       : going && !busy ? <p className="pr-line note" data-going="">Someone is approving it now.</p>
-      : <div className="pr-acts"><button type="button" className="btn small primary" disabled={!!busy || !canWrite()} onClick={() => approve(false)} data-approve="">{busy ? "Posting…" : "Approve and post to Tally"}</button>
-        {busy ? <span className="note" data-busy="">{busy}</span> : <span className="note">FinCom checks it again first.</span>}</div>)}
+      : p.vouchers.length > 0 ? <div className="pr-acts"><button type="button" className={"btn small" + prim} disabled={!!busy || !canWrite()} onClick={() => approve(false)} data-approve="">{busy ? "Posting…" : "Approve and post to Tally"}</button>
+        {busy ? <span className="note" data-busy="">{busy}</span> : <span className="note">FinCom checks it again first.</span>}</div>
+      : <div className="pr-acts"><button type="button" className="btn small" disabled data-approve-off="">Approve and post to Tally</button><span className="note" data-approve-why="">{wait || "Nothing to post."}</span></div>)}
     {owner() && !done && <div className="pr-acts"><button type="button" className="linkbtn" onClick={onJournal} data-journal-once="">Post as a journal this month</button></div>}
   </section>;
 }
@@ -302,7 +406,7 @@ async function madeOf(cid, ym) {
   catch (e) { return undefined; }
 }
 const openDaily = (tab, id) => { try { S.dcTab = tab; S.dcOpen = id || ""; if (typeof navHome === "function") navHome("daily"); } catch (e) { /* stays here */ } };
-function MakeNow({ co, ym, tally, onState, saved }) {
+function MakeNow({ co, ym, tally, onState, saved, now }) {
   const [ex, setEx] = useState(undefined), [busy, setBusy] = useState(false), [said, setSaid] = useState(null), [auto, setAuto] = useState(false);
   const what = tally ? "Tally Payroll entry" : "journal", label = PS.monLabel(ym), running = ym === nowYm();
   const make = async (by) => {
@@ -342,7 +446,7 @@ function MakeNow({ co, ym, tally, onState, saved }) {
       : k === "kept" && said.client ? <p className="pr-line" data-now-said="">{said.words || "Waiting for the client’s answer for " + label + " on Daily Check › From clients."} <button type="button" className="linkbtn" onClick={() => openDaily("clients")} data-now-clients="">Open From clients</button></p>
       : k === "kept" ? <p className="pr-line" data-now-said="">{said.words || "Daily Check needs you for " + label + "."} {youLink}</p>
       : <>
-        <div className="pr-acts"><button type="button" className="btn small primary" disabled={busy || !canWrite()} onClick={make} data-make-now="">{busy ? "Making…" : "Make the " + what + " now"}</button>
+        <div className="pr-acts"><button type="button" className={"btn small" + (now === 4 || now == null ? " primary" : "")} disabled={busy || !canWrite()} onClick={make} data-make-now="">{busy ? "Making…" : "Make the " + what + " now"}</button>
           <span className="note">{running ? label + " isn’t over yet. The " + what + " is made from the salary kept now." : "Daily Check would make it tonight. Make it now to approve it today."}</span></div>
         {said && <p className="pr-line note" data-now-said="">{said.words}</p>}
       </>}
@@ -461,16 +565,19 @@ export default function PayrollPage() {
   // (next-fix-payroll-clear) where this month stands and what to do now, in words only: read from the page's state above,
   // it changes nothing (what is saved, and when, is exactly as before)
   const mon = PS.monLabel(month) || "the month";
-  const [stepNow, lineNow] = st && st.step === "map" ? [1, st.busy ? "Reading the sheet’s columns…" : "Say which column is which, below, so FinCom can read this sheet."]
+  // (next-fix-payroll-flow) 1 Upload sheet, 2 Check (Keep with the books), 3 Settings (Save settings), 4 Post
+  const setOk = settingsSaved(co) && !settingsNeed(co, rows, led).length;
+  const [stepNow, lineNow] = st && st.step === "map" ? [1, st.busy ? "Reading the sheet’s columns…" : "Say which column is which, below, then press Save this layout."]
     : manual ? [1, "Type each employee’s salary, then press Use these."]
     : !rows ? [1, "Upload the month’s salary sheet, or press Enter by hand to type the salaries." + (kept0.length || opening ? "" : " No salaries are kept for this client yet.")]
     : !chk.ok ? [2, (st.how === "kept" ? "The salaries kept for " + mon : "These salaries") + ((chk.bad || []).length || !chk.adds ? " do not add up (see below)." : " cannot be kept as they are (see below).") + " Upload a corrected sheet, or " + (st.how === "kept" ? "change them by hand." : "press Enter by hand to type them.")]
-    : !kept ? [3, sure && was.n > 0 ? mon + " already has salaries kept with the books. Press Replace them to keep these instead, or Cancel." : opening ? "Check the totals below." : "Check the totals below. Then press Keep with the books to save " + mon + "’s salaries."]
-    : [4, mon + "’s salaries are kept with the books. " + (method ? "The entry for Tally is below." : "Choose how this company books salary, above, to see the entry for Tally.")];
+    : !kept ? [2, sure && was.n > 0 ? mon + " already has salaries kept with the books. Press Replace them to keep these instead, or Cancel." : opening ? "Check the totals below." : "Check the totals below. Then press Keep with the books to save " + mon + "’s salaries."]
+    : !setOk ? [3, mon + "’s salaries are kept with the books. " + (method ? "Check the settings for posting below, then press Save settings." : "Choose how this company books salary below, then press Save settings.")]
+    : [4, mon + "’s salaries are kept and the settings saved. " + (method === "tally" && !once ? "Press Approve and post to Tally below." : "Make the journal below; it goes to Tally when approved.")];
   return <div className="pr" data-payroll="">
     <Steps now={stepNow} line={lineNow} />
-    <Method co={co} onChange={() => kick((x) => x + 1)} />
-    {(!st || st.step === "read") && <section className="pr-card pr-start">
+    {(!st || st.step === "read") && <section className="pr-card pr-start" data-step-upload="">
+      <span className="pr-title pr-title-in"><Num n={1} />Upload sheet</span>
       <label className={"btn small pr-file" + (manual || (rows && chk.ok) ? "" : " primary")}><Upload width={14} height={14} aria-hidden="true" />Salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
       {!manual && <label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={ym.slice(0, 4) + "-" + ym.slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label>}
       {!manual && <button type="button" className="btn small" onClick={() => openManual()} data-manual="">Enter by hand</button>}
@@ -480,12 +587,19 @@ export default function PayrollPage() {
     {manual && <Manual ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} onCancel={() => setManual(false)}
       onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: "manual", rule: null }); }} />}
     {rows && <Summary rows={rows} chk={chk} how={st.how} rule={st.rule} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
-    {rows && kept && chk.ok && method && month && cloudOn() && canWrite() && <MakeNow co={co} ym={month} tally={method === "tally" && !once} saved={saved} onState={(m, fresh) => { setMade(m); if (fresh) setTick((x) => x + 1); }} />}
     {rows && sure && was.n > 0 && <p className="pr-line pr-warn" data-replace-warn="">{PS.monLabel(was.months[0] || month)} already has {was.n} employee{was.n === 1 ? "" : "s"} kept with the books{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}. Keeping this sheet replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""} <button type="button" className="btn small" disabled={sureMade === undefined || !!opening} onClick={keep} data-keep-sure="">Replace them</button>{opening && <span className="note" data-opening="" role="status"> {opening}</span>} <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></p>}
-    {rows && chk.ok && (method === "tally" && !once ? <TallyPreview co={co} rows={rows} ledgers={led} onJournal={toggleOnce} kept={kept} tick={tick} onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />
-      : <JournalPreview co={co} rows={rows} ledgers={led} asOnce={method === "tally" && !!once} />)}
-    {rows && chk.ok && method === "tally" && once && owner() && <p className="pr-line"><button type="button" className="linkbtn" onClick={toggleOnce}>Post as Tally Payroll instead</button></p>}
-    {rows && chk.ok && !method && <p className="pr-line note">Set how this company books salary to see the entry.</p>}
+    {/* steps 3 and 4: the settings for posting (always: the method is chosen here) and the entry for Tally */}
+    <div className="pr-flow" data-preview={rows && chk.ok && method ? (method === "tally" && !once ? "tally" : "journal") : undefined}>
+      <Settings co={co} rows={rows && chk.ok ? rows : null} ledgers={led} now={stepNow} onChange={() => kick((x) => x + 1)}>
+        {rows && chk.ok && method === "tally" && !once && <TallySettings co={co} rows={rows} ledgers={led} onChange={() => kick((x) => x + 1)} />}
+        {rows && chk.ok && method && (method === "journal" || once) && <JournalSettings co={co} rows={rows} ledgers={led} onChange={() => kick((x) => x + 1)} />}
+      </Settings>
+      {rows && kept && chk.ok && method && month && cloudOn() && canWrite() && <MakeNow co={co} ym={month} tally={method === "tally" && !once} saved={saved} now={stepNow} onState={(m, fresh) => { setMade(m); if (fresh) setTick((x) => x + 1); }} />}
+      {rows && chk.ok && method && (method === "tally" && !once ? <TallyPreview co={co} rows={rows} ledgers={led} onJournal={toggleOnce} kept={kept} tick={tick} now={stepNow} onChange={() => kick((x) => x + 1)} onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />
+        : <JournalPreview co={co} rows={rows} ledgers={led} asOnce={method === "tally" && !!once} />)}
+      {rows && chk.ok && method === "tally" && once && owner() && <p className="pr-line"><button type="button" className="linkbtn" onClick={toggleOnce}>Post as Tally Payroll instead</button></p>}
+      {rows && chk.ok && !method && <p className="pr-line note">Choose how this company books salary (step 3) to see the entry.</p>}
+    </div>
     {kept0.length > 0 && !manual && !(st && st.step === "map") && <KeptMonths list={kept0} onOpen={openKept} onEdit={(m, r) => openManual(m, r)} />}
   </div>;
 }
