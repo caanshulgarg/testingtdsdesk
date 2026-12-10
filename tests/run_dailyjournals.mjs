@@ -488,6 +488,9 @@ console.log("9. next-fix-payroll-redesign: the journal head by head, from the Pa
   ok(e4 && e4.ready && line(e4, "Basic Salary").dr === 67000, "two earnings the person put on one ledger: allowed, added together");
   const r5 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "er:pf:dr": "Employer PF Contribution", "er:pf:cr": "PF Payable" }), { employer: true })), e5 = entry(r5, "payroll")[0];
   ok(e5 && e5.ready && line(e5, "Employer PF Contribution").dr === 3600 && line(e5, "PF Payable").cr === 7200 && drcr(e5), "the employer's PF added to the entry: Dr its expense, Cr the PF payable (with the employee's PF)");
+  const r5b = night(withLines(pay({ ledgers: L3, sheet: sh }), lines, { employer: true })), e5b = entry(r5b, "payroll")[0];
+  ok(e5b && e5b.ready && !line(e5b, "Employer PF Contribution").dr && line(e5b, "PF Payable").cr === 3600, "the employer's lines asked for, no ledger saved for them: left out, never a journal waiting on them " + (e5b ? "" : title(r5b)));
+  ok(J.payrollSettings({ payrollLines: lines, payrollLinesInfo: { employer: true } }, []).employer === false, "payrollSettings: employer off with no employer ledger saved");
   const r6 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "er:pf:dr": "Employer PF Contribution", "er:pf:cr": "PF Payable" }), { employer: false })), e6 = entry(r6, "payroll")[0];
   ok(e6 && !line(e6, "Employer PF Contribution").dr && line(e6, "PF Payable").cr === 3600, "not added (the default): the employer's PF stays out");
   const r7 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "earn:Basic": "Salary Payable", net: "Salary Payable" })));

@@ -149,3 +149,5 @@
 }
 .pr-entry input { width: 74px; } .pr-entry td:first-child input { width: 132px; } .pr-entry td.d input { width: 40px; }
 .pr-entry th, .pr-entry td { padding: 4px 5px; }
+.pr-entry td:not(:first-child) { text-align: right; } .pr-entry td.pr-net input { width: 112px; }
+.pr-entry th { white-space: normal; vertical-align: bottom; max-width: 86px; } .pr-entry th:first-child { max-width: none; }

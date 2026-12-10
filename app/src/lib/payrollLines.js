@@ -97,7 +97,8 @@ export function saveLines(co, heads, lines, o = {}) {
   Object.keys(old).forEach((k) => { if (!(k in next) && !(k.startsWith("er:") && !o.employer)) next[k] = old[k]; });
   const out = heads.filter((h) => next[h.key] && o.outside && o.outside(h, next[h.key])).map((h) => h.key).concat([].concat(info0.out || []).filter((k) => next[k] && !heads.some((h) => h.key === k)));
   co.payrollLines = next;
-  co.payrollLinesInfo = { method: o.method || "", employer: !!o.employer, out, by: o.by || "", at: o.at || new Date().toISOString() };
+  // (review of 1eca3c7b2) the employer's lines only for a journal: a payroll voucher has none
+  co.payrollLinesInfo = { method: o.method || "", employer: !!o.employer && (o.method === "journal" || !!o.journalNow), out, by: o.by || "", at: o.at || new Date().toISOString() };
   return co;
 }
 export function inr2(v) {
@@ -146,4 +147,13 @@ export function lastMonthOf(salary, ym, pay, monthOf) {
   const rows = Array.from(emps.values()).map((r) => { const gross = r2(Object.values(r.earn).reduce((s, v) => s + v, 0)), other = r2(Object.values(r.ded).reduce((s, v) => s + v, 0));
     return Object.assign(r, { gross, otherDed: other, net: r2(gross - r.tds - r.profTax - r.pf - r.esi - other) }); }).filter((r) => r.gross > 0);
   return rows.length ? { from: "tally", ym: best.day.slice(0, 6), no: String((V[best.g] || {}).no || ""), rows } : null;
+}
+
+// the by-hand table's draft from month rows (a month kept, or copied): a column per earning and other deduction; a month with
+// only a gross keeps it as the gross (never an earning called "Gross"), so its step 2 line stays the "gross" line
+export function draftOfRows(rows) {
+  const earn = Array.from(new Set((rows || []).flatMap((r) => Object.keys(r.earn || {})))), ded = Array.from(new Set((rows || []).flatMap((r) => Object.keys(r.ded || {}))));
+  const s = (v) => (v == null || v === 0 || v === "" ? "" : String(v)), heads = { earn, ded };
+  return { heads, t: (rows || []).length ? rows.map((r) => ({ name: r.name || "", code: r.code || "", days: s(r.days), earn: Object.fromEntries(earn.map((h) => [h, s((r.earn || {})[h])])), gross: earn.length ? "" : s(r.gross),
+    ded: Object.fromEntries(ded.map((h) => [h, s((r.ded || {})[h])])), tds: s(r.tds), pt: s(r.profTax), pf: s(r.pf), esi: s(r.esi), net: s(r.net), pfEr: s(r.pfEr), esiEr: s(r.esiEr) })) : [{}] };
 }

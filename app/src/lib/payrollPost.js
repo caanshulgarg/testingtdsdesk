@@ -711,6 +711,8 @@ async function approveTallyPayroll0(e, env = {}) {
   const retired = mine.filter((d) => !(((d.results || {})[d.id]) || {}).ok && (d.retiredBy || (d.sent && d.sent.answered === "gone" && d.sent.dayGone)));
   const usedIds = new Set(retired.concat(inTally).map((d) => partNoOf(d.id)));
   const reuse = p.vouchers.some((v) => !done.has(v.id) && usedIds.has(partNoOf(v.id)) && !inTally.some((d) => d.id === v.id));
+  // (review of 1eca3c7b2) "Post these N" posts only the employees held back: never the whole month when nothing of it is in Tally
+  if (env.rest && !(differs.length || reuse)) return no("Nothing of " + monLabel(ym) + " is in Tally yet, so FinCom does not post only these employees. Nothing was sent: post the month as it stands.");
   if (differs.length || reuse) {
     const kept = inTally.map((d) => ({ d, x: readVoucherXml(sentXmlOf(d)), no: nPart(d) }));
     const skip = kept.flatMap((k) => k.x.employees.map((x) => x.name)), used = new Set(kept.map((k) => k.no));
@@ -738,6 +740,7 @@ async function approveTallyPayroll0(e, env = {}) {
     // (next-fix-payroll-redesign) "Post these N": accepted when what is left is exactly the employees held back for Tally
     const restOk = !!(env.rest && rest && rest.length) && sameNames(rest.flatMap((v) => v.employees.map((x) => x.name)), env.rest);
     const accepted = env.accept || restOk || differs.every((d) => d.accepted && d.accepted.fp === fp);
+    if (env.rest && !restOk) return no("What is left to post for " + monLabel(ym) + " is not exactly the employees waiting (" + env.rest.join(", ") + "). Nothing was sent.");
     if (!differs.length && !rest) return no("FinCom cannot post the rest of " + monLabel(ym) + " in new parts (" + canWhy + "). Nothing was sent.");
     if (!accepted || !rest) {
       const label = differs.length === 1 ? "Part " + nPart(differs[0]) : "Parts " + differs.map(nPart).join(" and ");
@@ -782,7 +785,6 @@ async function approveTallyPayroll0(e, env = {}) {
   // 3. the claim (a part already in Tally is not left the latest draft: the last part to go saved "waiting" first)
   if (done.size && todo.length) await holdNext(co, e, todo[todo.length - 1], A);
   const holdRest = waitRest && waitRest.length ? () => holdNext(co, e, waitRest[waitRest.length - 1], A, { heldBack: { by: A.me ? A.me() : "", at: new Date().toISOString(), names: waitRest.flatMap((v) => v.employees.map((x) => x.name)) } }) : null;
-  if (holdRest) { for (const v of waitRest.slice(0, -1)) await holdNext(co, e, v, A, { heldBack: { at: new Date().toISOString() } }); await holdRest(); }
   try { const c = await rpc("entry_claim", { p_id: e.id }); if (c && c.ok === false) return no(c.why || "This entry is not ready."); }
   catch (x) { return no(errWords(x) || "This entry is not ready."); }
   // (review 4) the entry read again after the claim: made again meanwhile (the running month's update after a save), it
@@ -793,22 +795,30 @@ async function approveTallyPayroll0(e, env = {}) {
     if (moved) { await rpc("entry_release", { p_id: e.id, p_why: moved.slice(0, 200) }).catch(() => null); return no(moved); }
   }
   // 4. each voucher alone, in order; a refusal stops the rest; each answer saved straight away (above)
-  const proof = [];
-  for (const v of plan) {
-    if (done.has(v.id)) { const r = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, done.get(v.id)); r.words = partWords(r); proof.push(r); continue; }
-    const after = todo.filter((x) => x.part > v.part), last = after[after.length - 1], hold = last ? () => holdNext(co, e, last, A) : null;
-    const res = await postOne(co, company, e, v, A, g, env.progress, hold || holdRest, pay);
-    proof.push(res);
-    if (res.state === "failed") break;
-    if (hold) await hold(); else if (holdRest) await holdRest();
+  // (review of 1eca3c7b2) the employees held back are written "waiting for Tally" only once the entry is claimed, and taken
+  // away again on every path where no voucher of part 1 went (a refusal, an error, a throw); kept, with their part id, as soon
+  // as any part-1 voucher is in Tally or on its way
+  const proof = [], sent1 = () => proof.some((r) => r && !done.has(r.id) && (r.ok || r.state === "sent"));
+  const dropHeld = async () => { if (!waitRest) return; for (const v of waitRest) { const d = A.Drafts.get(co.id, v.id); if (d && !d.removed && !d.sent && !(((d.results || {})[d.id]) || {}).ok) { d.removed = true; await A.Drafts.save(co.id, d, "Tally Payroll: the split was not posted"); } } };
+  try {
+    if (holdRest) { for (const v of waitRest.slice(0, -1)) await holdNext(co, e, v, A, { heldBack: { at: new Date().toISOString() } }); await holdRest(); }
+    for (const v of plan) {
+      if (done.has(v.id)) { const r = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, done.get(v.id)); r.words = partWords(r); proof.push(r); continue; }
+      const after = todo.filter((x) => x.part > v.part), last = after[after.length - 1], hold = last ? () => holdNext(co, e, last, A) : null;
+      const res = await postOne(co, company, e, v, A, g, env.progress, hold || holdRest, pay);
+      proof.push(res);
+      if (res.state === "failed") break;
+      if (hold) await hold(); else if (holdRest) await holdRest();
+    }
+  } finally {
+    if (waitRest && !sent1()) await dropHeld().catch(() => null);
   }
   // 5. the proof, and the decision
   const failed = proof.find((r) => r.state === "failed") || (proof.length < plan.length ? { words: "Not all parts were sent." } : null);
   if (failed) {
-    // a split refused: the part held back is not "waiting for Tally" (nothing of the month went)
-    if (waitRest) for (const v of waitRest) { const d = A.Drafts.get(co.id, v.id); if (d && !d.sent && !(((d.results || {})[d.id]) || {}).ok) { d.removed = true; await A.Drafts.save(co.id, d, "Tally Payroll: the split was not posted"); } }
     await rpc("entry_release", { p_id: e.id, p_why: String(failed.words || "").slice(0, 200) }).catch(() => null);
-    return no(failed.words, { proof });
+    // part of part 1 went: the employees held back stay "waiting for Tally" under their own part
+    return no(failed.words, Object.assign({ proof }, waitRest && sent1() ? { partial: true, waiting: waitRest.flatMap((v) => v.employees.map((x) => x.name)) } : {}));
   }
   if (waitRest) {
     // the month is not done: its entry is ready again, for the employees held back

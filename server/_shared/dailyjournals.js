@@ -371,7 +371,9 @@ export function payrollSettings(co, heads) {
     Object.keys(lines).filter((k) => k.startsWith("ded:")).forEach((k) => { dedLed[k.slice(4)] = lines[k]; });
   }
   return { method: m === "tally" || m === "journal" ? m : "", journal: Object.assign({}, c.payrollJournal || {}), payable: String((has && lines.net) || c.payrollPayable || ""),
-    lines, linesOut: [].concat(info.out || []).filter((k) => lines[k]), employer: has && !!info.employer,
+    lines, linesOut: [].concat(info.out || []).filter((k) => lines[k]),
+    // (review of 1eca3c7b2) the employer's contributions only with a ledger saved for them: never a journal waiting on one
+    employer: has && !!info.employer && Object.keys(lines).some((k) => /^er:/.test(k)),
     vchType: String(c.payrollVchType || ""), heads: Array.from(earn).sort(), notEarn: Array.from(not).sort(), typed: Array.from(typed).sort(),
     // (the owner, 09-Dec-2026) the ledger of each other deduction (GMC, an advance recovered...) in the payroll journal,
     // chosen on the Payroll page: {deduction's name on the sheet: ledger}
@@ -581,7 +583,8 @@ export function payrollOne(ym, rows, inp) {
 // is Needs you, by name; then the same checks as the journal before (Dr = Cr, ledgers in Tally and in their groups, two ways)
 function linesJournal(ym, rows, inp, c) {
   const { key, dedupe, label, base, you, tot, per, date } = c, tp = inp.payroll || {}, lines = tp.lines || {}, out = new Set(tp.linesOut || []);
-  const heads = payrollHeads(rows, { employer: !!tp.employer });
+  // an employer's contribution (PF or ESIC) goes in only with both its ledgers saved (Dr its expense, Cr its payable)
+  const heads = payrollHeads(rows, { employer: !!tp.employer }).filter((h) => h.kind !== "er" || (lines[h.key.replace(/:(dr|cr)$/, ":dr")] && lines[h.key.replace(/:(dr|cr)$/, ":cr")]));
   const miss = heads.filter((h) => !String(lines[h.key] || "").trim());
   if (miss.length) return you("Payroll " + label + ": choose the ledger for " + miss.map((h) => h.label).join(", ") + " on the Payroll page (step 2).", { amt: tot.gross, waits: true });
   const neg = heads.find((h) => h.amount < 0);

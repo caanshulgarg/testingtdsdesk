@@ -110,6 +110,11 @@ const tpay = { heads, vouchers: { pv9: { day: "2026-10-31", no: "45" } }, allocs
   { guid: "pv9", day: "2026-10-31", head: "PF Employee 12%", employee: "Ravi Kumar", amt: 1800 }, { guid: "pv9", day: "2026-10-31", head: "GMC", employee: "Ravi Kumar", amt: 500 }] };
 out.lastTally = PL.lastMonthOf([], "202611", tpay, mo);
 out.hand = PL.handHeads({ payrollLines: lines }, { heads }); out.handTally = PL.handHeads({}, { heads });
+const c3 = {}; PL.saveLines(c3, H, lines, { method: "tally", employer: true }); out.erTally = c3.payrollLinesInfo.employer;
+const c4 = {}; PL.saveLines(c4, H, lines, { method: "journal", employer: true }); out.erJournal = c4.payrollLinesInfo.employer;
+const PS = await import("../app/src/lib/payrollSheet.js");
+const gd = PL.draftOfRows([{ name: "Kiran Rao", gross: 40000, tds: 1200, profTax: 200, net: 38600, earn: {}, ded: {} }]);
+out.grossKeys = PL.headsOf(PS.typedLive(gd.t, "202612", gd.heads), {}).map((h) => h.key);
 process.stdout.write(JSON.stringify(out));
 """
 r = subprocess.run(["node", "--input-type=module", "-e", NODE, json.dumps([ROWS, HEADS, LEDGERS, MAPPED, NOPF])], cwd=HERE, capture_output=True, text=True)
@@ -147,6 +152,8 @@ ok(N["lastKept"]["from"] == "kept" and N["lastKept"]["ym"] == "202611" and len(N
 lt = N["lastTally"]
 ok(lt and lt["from"] == "tally" and lt["ym"] == "202610" and lt["no"] == "45" and lt["rows"][0]["earn"] == {"Basic Pay": 30000, "House Rent Allowance": 15000} and lt["rows"][0]["pf"] == 1800 and lt["rows"][0]["ded"] == {"GMC": 500} and lt["rows"][0]["net"] == 42700,
    "none kept: the last payroll voucher in FinCom's copy of Tally (voucher 45), by employee and pay head (%s)" % (lt and lt["rows"][0]))
+ok(N["erTally"] is False and N["erJournal"] is True, "the employer's lines saved only for a journal (a payroll voucher has none)")
+ok(N["grossKeys"] == ["gross", "tds", "pt", "net"], "a gross-only month copied by hand keeps its line as the gross (%s)" % N["grossKeys"])
 ok(N["hand"] == {"earn": ["Basic", "Special Allowance", "HRA"], "ded": ["GMC"]} and N["handTally"]["earn"] == ["Basic Pay", "House Rent Allowance", "Special Allowance"], "the by-hand columns: the step 2 table's heads, else Tally's earning pay heads (%s)" % N["hand"])
 
 # ---------------------------------------------------------------- the browser
@@ -179,15 +186,19 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
   b.payroll = {book: "b1", at: "", employees: data.emps.map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
     heads: Object.fromEntries(H.map((h) => [h, {type: data.heads[h][0], stat: data.heads[h][1], it: ""}])), allocs: al, pays: [], vouchers: {pv1: {alter: 1, day: "2026-10-31", type: "Payroll", no: "45"}}};
   S.books = b;
-  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.25", caps: ["payrollEmployees"]}, answer: "ok", vno: 100, journal: null, co: null};
+  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.25", caps: ["payrollEmployees"]}, answer: "ok", vno: 100, journal: null, co: null,
+    cloudCo: null, cloudDown: false, claimNo: false, failIds: [], forceTp: false, pushes: 0};
+  // the firm account's push of the client's record to FinCom's cloud, and the cloud's copy read back (down: nothing arrives)
+  window.cloudPushNow = async () => { const F = window.__f; F.pushes++; if (!F.cloudDown) F.cloudCo = JSON.parse(JSON.stringify(S.companies.c1)); };
   const LED = Object.keys(b.under || {});
   Cloud.on = () => true;
   Cloud.api = async (path, o) => { path = String(path); const F = window.__f;
     if (path.startsWith("night_entries")) return F.entry ? [F.entry] : [];
+    if (path.startsWith("clients?")) return F.cloudCo ? [{data: JSON.parse(JSON.stringify(F.cloudCo))}] : [];
     if (path.startsWith("client_book_items")) return Object.values(F.items).map((d) => ({item: "#" + d.id, data: JSON.parse(JSON.stringify(d)), updated_at: new Date().toISOString(), deleted: false}));
     if (path.startsWith("rpc/")) { const fn = path.slice(4); F.rpc.push(fn);
       if (fn === "save_book_items") { ((o && o.body && o.body.p_items) || []).forEach((it) => { if (it.k === "asstEntries") F.items[it.d.id] = JSON.parse(JSON.stringify(it.d)); }); return {ok: true, items: []}; }
-      if (fn === "entry_claim") F.entry = Object.assign({}, F.entry, {state: "approving", updated_at: new Date().toISOString()});
+      if (fn === "entry_claim") { if (F.claimNo) return {ok: false, why: "Someone else is posting this entry now."}; F.entry = Object.assign({}, F.entry, {state: "approving", updated_at: new Date().toISOString()}); }
       if (fn === "entry_release") F.entry = Object.assign({}, F.entry, {state: "ready"});
       if (fn === "entry_approved") F.entry = Object.assign({}, F.entry, {state: "approved"});
       return {ok: true}; }
@@ -195,7 +206,7 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
   Cloud.fn = async (name, body) => { const F = window.__f; F.fn.push(JSON.parse(JSON.stringify(body || {})));
     if (name === "assistant-night" && body.action === "payroll_now") {
       const rs = S.books.salary.filter((r) => r.month === body.ym), R = (x) => Math.round(x * 100) / 100, sum = (k) => R(rs.reduce((s, r) => s + R(Number(r[k]) || 0), 0));
-      const c = S.companies.c1, jm = (c.payrollMethod || {}).value === "journal" || (c.payrollJournal || {})[body.ym];
+      const c = F.cloudCo || {}, jm = !F.forceTp && ((c.payrollMethod || {}).value === "journal" || (c.payrollJournal || {})[body.ym]);   // the cloud reads ITS copy of the client
       F.entry = {id: "00000000-0000-4000-8000-000000000911", client_id: "c1", source: "payroll", dedupe: "payroll:" + body.ym, work_ref: "", state: "ready", updated_at: new Date().toISOString(), why: "Payroll Nov 2026", reason: "Payroll", evidence: [], checks: [],
         voucher: jm ? F.journal : {type: "Payroll", kind: "tallyPayroll", date: "20261130", no: "", party: "Salary Payable", period: body.ym, book: "", lines: [], n: rs.length, gross: sum("gross"), net: sum("net"),
           ded: {tds: sum("tds"), pt: sum("profTax"), pf: sum("pf"), esi: sum("esi"), other: sum("otherDed")}, narration: "Salary for Nov 2026 as per the salary sheet (" + rs.length + " employees)"}};
@@ -210,8 +221,8 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
   CloudTally.call = async () => ({ok: true, via: "cloud", ledgers: LED.map((n) => ({name: n, group: (b.under || {})[n] || ""}))});
   window.tallyVia = () => "bridge";
   Bridge.post = async (pl) => { const F = window.__f; F.posts.push(JSON.parse(JSON.stringify(pl))); await new Promise((r) => setTimeout(r, 150));
-    const vs = (pl.vouchers || []).map((v) => F.answer === "ok" ? {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"}
-      : {id: v.id, ok: false, state: "unknown", created: 0, exceptions: 1, reason: F.answer, message: F.answer});
+    const vs = (pl.vouchers || []).map((v) => F.answer === "ok" && !F.failIds.some((x) => v.id.endsWith(x)) ? {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"}
+      : {id: v.id, ok: false, state: "unknown", created: 0, exceptions: 1, reason: F.answer === "ok" ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Vikram Das' does not exist!" : F.answer, message: F.answer === "ok" ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Vikram Das' does not exist!" : F.answer});
     return {ok: true, company: pl.company, results: vs}; };
   const t0 = window.toast; window.toast = (m) => { window.__f.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
   window.postToProblem = () => ""; window.tallyPostSign = () => ({on: true}); window.canPostTally = () => true;
@@ -306,7 +317,7 @@ try:
         ok(not any("MADEUP" in c[2] for c in ck) and "MADEUP" not in txt(pg, "[data-step=post]"), "no computer names on the page")
         ok(txt(pg, "[data-approve]") == "Post November salary to Tally" and prims(pg) == ["Post November salary to Tally"], "ONE primary button: “Post November salary to Tally” (%s)" % prims(pg))
         un = txt(pg, "[data-post-under]")
-        ok("FinCom makes Nov 2026’s entry first" in un and "One payroll voucher, 8 employees, ₹" + inr2(SUM("net")) + " to Salary Payable" in un and "voucher number" in un, "no entry yet: said it is made first; one voucher, 8 employees, the net to Salary Payable (%s)" % un)
+        ok("FinCom makes November’s entry, checks it again, then posts." in un and "Daily Check’s own builder" not in un and "One payroll voucher, 8 employees, ₹" + inr2(SUM("net")) + " to Salary Payable" in un and "voucher number" in un, "no entry yet: said it is made first; one voucher, 8 employees, the net to Salary Payable (%s)" % un)
         ok(states(pg) == ["done", "done", "now"] and "Ready" in txt(pg, "[data-pr-step='3']"), "the stepper: 1 and 2 done, 3 Ready")
         shot(pg, "ready", "[data-pr-steps]")
         pg.evaluate("() => { const p = S.books.payroll; p.allocs = p.allocs.filter((a) => !a.tmp); render(); return true; }"); settle(pg, 500)
@@ -335,10 +346,17 @@ try:
         fn = F(pg, "fn")
         if not (len(fn) == 1 and "entry_claim" in F(pg, "rpc")): print("   (debug) fn=%s rpc=%s toasts=%s post=%s" % (fn, F(pg, "rpc"), F(pg, "toasts")[-3:], txt(pg, "[data-step=post]")[:900]))
         ok(len(fn) == 1 and fn[0].get("action") == "payroll_now" and fn[0].get("press") is True and "entry_claim" in F(pg, "rpc"), "no entry yet: the one button made it (payroll_now) and then posted (claimed)")
+        ok(F(pg, "pushes") >= 1 and F(pg, "cloudCo") and F(pg, "cloudCo").get("payrollLines") == MAPPED, "the matching sent to FinCom's cloud and read back there before the entry was made")
         ok(pg.locator("[data-fix-title]").count() == 1 and "Tally refused" in txt(pg, "[data-fix-tally]") and "Ravi Kumar" in txt(pg, "[data-fix-tally]"), "refused: the Fix screen again, with Tally's words (%s)" % txt(pg, "[data-fix-tally]")[:120])
         ok(F(pg, "entry")["state"] == "ready", "the entry released, ready again")
-        print("   b) the other 5 now, these 3 later")
-        pg.evaluate("() => { window.__f.answer = 'ok'; window.__f.posts = []; return true; }")
+        print("   b) the other 5 now, these 3 later; first the claim refused (someone else posting)")
+        pg.evaluate("() => { window.__f.answer = 'ok'; window.__f.posts = []; window.__f.claimNo = true; return true; }")
+        pg.click("[data-fix-choice=part]"); settle(pg, 200)
+        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=20000); settle(pg, 600)
+        held0 = [d for d in F(pg, "items").values() if d.get("heldBack") and not d.get("removed")]
+        ok(not F(pg, "posts") and not held0 and pg.locator("[data-waiting]").count() == 0 and pg.locator("[data-fix-title]").count() == 1 and "Someone else is posting" in txt(pg, "[data-step=post]"),
+           "claim refused: nothing posted, nobody left “waiting for Tally”, the Fix screen as it was, the reason said (%d held)" % len(held0))
+        pg.evaluate("() => { window.__f.claimNo = false; return true; }")
         pg.click("[data-fix-choice=part]"); settle(pg, 200)
         pg.evaluate(GATE); pg.click("[data-approve]")
         try: pg.wait_for_selector("[data-waiting]", timeout=20000)
@@ -378,8 +396,23 @@ try:
         pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 800)
         ok(pg.locator("[data-step-done='1']").count() == 1 and pg.locator("[data-step-done='2']").count() == 1 and "Kept with the books" in txt(pg, "[data-step-done='1']"), "the month picked: kept with the books, steps 1 and 2 folded (%s)" % txt(pg, "[data-step-done='1']")[:80])
         pg.wait_for_selector("[data-fix-title]", timeout=10000); settle(pg, 300)
-        pg.click("[data-fix-choice=journal]"); settle(pg, 200)
-        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=20000); settle(pg, 800)
+        def press():
+            pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
+        # FinCom's cloud does not take the client's record: nothing made, nothing posted; the month's switch shown with its undo
+        pg.evaluate("() => { window.__f.cloudDown = true; return true; }")
+        pg.click("[data-fix-choice=journal]"); settle(pg, 200); press()
+        ok(not F(pg, "fn") and not F(pg, "posts") and "could not save this client’s payroll settings to its cloud" in txt(pg, "[data-step=post]") and F(pg, "pushes") >= 1,
+           "the cloud's copy not updated: no entry made, nothing posted, said plainly")
+        ok(pg.locator("[data-once-undo] [data-once-off]").count() == 1 and "as a journal this month only" in txt(pg, "[data-once-undo]"), "the month's journal switch left on, shown with a one-click undo")
+        pg.click("[data-once-undo] [data-once-off]"); settle(pg, 500)
+        ok(not (F(pg, "co")["payrollJournal"] or {}).get("202611") and pg.locator("[data-fix-title]").count() == 1, "undone: November back to a payroll voucher, the Fix screen again")
+        # the cloud's entry comes back as a payroll voucher though a journal was chosen: never sent as a voucher, made again on a press
+        pg.evaluate("() => { window.__f.cloudDown = false; window.__f.forceTp = true; return true; }")
+        pg.click("[data-fix-choice=journal]"); settle(pg, 200); press()
+        ok(not F(pg, "posts") and "still a payroll voucher, not a journal, so nothing was sent" in txt(pg, "[data-step=post]") and pg.locator("[data-remake]").count() == 1 and "entry_claim" not in F(pg, "rpc"),
+           "the entry made is still a payroll voucher: refused, nothing claimed or sent, “Make it again as a journal” offered")
+        pg.evaluate("() => { window.__f.forceTp = false; return true; }")
+        pg.evaluate(GATE); pg.click("[data-remake]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
         co = F(pg, "co"); posts = F(pg, "posts"); jx = (posts[-1]["vouchers"][0].get("xml", "") if posts and posts[-1].get("vouchers") else "")
         ok(co["payrollJournal"] and "202611" in co["payrollJournal"] and F(pg, "fn") and F(pg, "fn")[-1].get("action") == "payroll_now", "November set as a journal (this month only), its entry made first")
         drl = re.findall(r"<LEDGERNAME>([^<]*)</LEDGERNAME>\s*<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>", jx)
@@ -407,6 +440,8 @@ try:
         pg.fill("[aria-label='Employee row 1']", "Asha Verma"); pg.fill("[aria-label='Basic row 1']", "20000"); pg.fill("[aria-label='Special Allowance row 1']", "5000"); pg.fill("[aria-label='HRA row 1']", "8000")
         pg.fill("[aria-label='PF row 1']", "1800"); pg.fill("[aria-label='PT row 1']", "200"); settle(pg, 200)
         ok(pg.get_attribute("[aria-label='Net row 1']", "data-net-live") == "31,000.00" and "₹31,000" in txt(pg, "[data-net-total]"), "the net worked out as typed (31,000.00)")
+        fits = pg.evaluate("() => { const i = document.querySelector('[aria-label=\"Net row 1\"]'), c = document.createElement('canvas').getContext('2d'), st = getComputedStyle(i); c.font = st.font; return c.measureText(i.placeholder).width + parseFloat(st.paddingLeft) + parseFloat(st.paddingRight) <= i.clientWidth + 1; }")
+        ok(fits, "the Net box shows the whole figure (31,000.00 not cut)")
         pg.click("[data-add-row]"); pg.fill("[aria-label='Employee row 2']", "Meera Iyer"); pg.fill("[aria-label='Basic row 2']", "15000"); settle(pg, 200)
         ok(pg.locator("[data-entry-row]").count() == 2 and "₹46,000" in txt(pg, "[data-net-total]"), "a row added, the totals add up")
         shot(pg, "by-hand", "[data-step=manual]")
@@ -420,7 +455,17 @@ try:
         # same as last month, for December: November's kept month copied
         pg.fill("[data-sheet-month] input", "2026-12"); settle(pg, 400)
         ok("copies November 2026, kept with the books" in txt(pg, "[data-same-from]"), "December: Same as last month copies November 2026 (%s)" % txt(pg, "[data-same-from]"))
-        pg.click("[data-same-last]"); pg.wait_for_selector("[data-step=manual]", timeout=8000); settle(pg, 300)
+        # something typed for December first: the copy asks before replacing it
+        pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]", timeout=8000); pg.fill("[aria-label='Employee row 1']", "Karan Joshi"); settle(pg, 200)
+        pg.click("[data-manual-cancel]"); settle(pg, 300)
+        pg.click("[data-same-last]"); pg.wait_for_selector("#confirmBox [data-cbx=no]", timeout=8000)
+        ok("Replace what you typed for December 2026?" in txt(pg, "#confirmBox"), "typed rows for December: asked first (%s)" % txt(pg, "#confirmBox")[:90])
+        pg.click("#confirmBox [data-cbx=no]"); settle(pg, 300)
+        pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]", timeout=8000); settle(pg, 200)
+        ok(pg.input_value("[aria-label='Employee row 1']") == "Karan Joshi" and pg.locator("[data-copied]").count() == 0, "Cancel: what was typed is kept")
+        pg.click("[data-manual-cancel]"); settle(pg, 300)
+        pg.click("[data-same-last]"); pg.wait_for_selector("#confirmBox [data-cbx=yes]", timeout=8000); pg.click("#confirmBox [data-cbx=yes]")
+        pg.wait_for_selector("[data-step=manual]", timeout=8000); settle(pg, 300)
         ok(txt(pg, "[data-copied]") == "Copied from November 2026 (kept with the books). Change any figure." and pg.locator("[data-entry-row]").count() == 8, "said plainly where it came from; the 8 employees ready to change (%s)" % txt(pg, "[data-copied]"))
         pg.fill("[aria-label='Basic row 1']", "31000"); settle(pg, 200)
         pg.click("[data-manual-done]"); pg.wait_for_selector("[data-step=read] [data-keep]", timeout=8000); settle(pg, 300)
@@ -430,6 +475,38 @@ try:
         dec = pg.evaluate("() => S.books.salary.filter((r) => r.month === '202612').map((r) => [r.name, r.earn.Basic || 0])")
         ok(len(dec) == 8 and dec[0][1] == 31000, "December kept with the figure changed (%s)" % dec[:1])
         ok(len([x for x in prims(pg) if x]) <= 1, "never two primary buttons (%s)" % prims(pg))
+
+        print("== 5. a client set up before the table; part 1 in two vouchers, the second refused")
+        pg.close(); pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.25.exe", "version": "2.5.25", "sha256": "ab" * 32}})))
+        pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
+        old = {"payrollMethod": {"value": "tally", "by": "Made-up Person", "at": "2026-11-01T10:00:00Z", "from": "set"}, "payrollPayable": "Salary Payable",
+               "payHeadPlan": {"earn:Basic": "Basic Pay", "earn:Special Allowance": "Special Allowance", "earn:HRA": "House Rent Allowance", "pfEmp": "PF Employee 12%", "tds": "Income Tax", "pt": "Professional Tax", "ded:GMC": "GMC"}, "payrollFormats": []}
+        pg.evaluate(SEED, [DATA, {"salary": kept, "co": old}]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
+        # Vikram Das is in a cost category of his own in Tally: the 5 posted now go as two vouchers
+        pg.evaluate("() => { const e = S.books.payroll.employees.find((x) => x.name === 'Vikram Das'); e.category = 'Branch B'; render(); return true; }")
+        pg.wait_for_selector("[data-step-done='2']", timeout=10000); settle(pg, 600)
+        co = F(pg, "co")
+        ok("Matching taken from your earlier settings" in txt(pg, "[data-step-done='2']") and co and co["payrollLines"] == MAPPED and co["payrollLinesInfo"]["from"] == "earlier" and step(pg) == "3",
+           "earlier settings (method and pay head picks, no table saved): the table taken from them and saved, said; straight to Post (%s)" % txt(pg, "[data-step-done='2']")[:120])
+        pg.wait_for_selector("[data-fix-title]", timeout=10000); settle(pg, 300)
+        pg.evaluate("() => { window.__f.failIds = ['-p2']; return true; }")
+        pg.click("[data-fix-choice=part]"); settle(pg, 200)
+        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 900)
+        posts = F(pg, "posts"); vp = [v for x in posts for v in x.get("vouchers", [])]
+        held = [d for d in F(pg, "items").values() if d.get("heldBack") and not d.get("removed")]
+        ok(len(vp) == 2 and vp[0]["id"].endswith("-p1") and vp[1]["id"].endswith("-p2") and "part 1 of 3" in vp[0]["xml"] and emps_of({"vouchers": [vp[1]]}) == ["Vikram Das"], "part 1 went as two vouchers (p1, p2 for Branch B); p2 refused")
+        ok(len(held) == 1 and held[0]["id"].endswith("-p3") and sorted(held[0]["heldBack"].get("names") or []) == sorted(NOPF), "a part-1 voucher posted: the 3 held back kept, with their part id (p3)")
+        wt = txt(pg, "[data-waiting]")
+        ok("3 employees waiting for Tally" in wt and "Not posted yet (Tally refused their voucher): Vikram Das" in wt and txt(pg, "[data-approve]") == "Post these 4 employees", "said: 3 waiting, Vikram's voucher refused; “Post these 4 employees” (%s)" % wt[:200])
+        pg.evaluate("() => { window.__f.failIds = []; return true; }")
+        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 900)
+        posts = F(pg, "posts"); okv = [v for x in posts for v in x.get("vouchers", []) if not (v is vp[1])]
+        got = [n for v in [x for x in posts] for n in emps_of(v)]
+        okn = emps_of({"vouchers": [vp[0]]}) + [n for x in posts[2:] for n in emps_of(x)]
+        ok(len(posts) == 4 and sorted(okn) == sorted(e[1] for e in EMP) and len(set(okn)) == 8, "the 4 posted later, only them: every employee in Tally once (%s)" % okn)
+        ok(F(pg, "entry")["state"] == "approved" and pg.locator("[data-posted]").count() == 1, "the month approved, posted")
+        ok(len([x for x in prims(pg) if x]) <= 1, "never two primary buttons")
         ctx.close(); br.close()
 finally:
     srv.shutdown()
