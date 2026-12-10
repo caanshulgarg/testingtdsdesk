@@ -11,15 +11,14 @@ figure anywhere); FinCom's cloud, the bridge and Tally faked:
      pivot: the worksheet asked, the layout saved as the owner saved it (the first group as the earnings); one employee
      paid for fewer days does not add up: the page says why and offers to read "Basic (2) ..." instead; pressed, every
      employee adds up and Keep with the books is open
-  2. Settings (Tally Payroll): TDS, PF, ESI and GMC are on their pay heads without a pick; "Advance /OtherDeduction" with
-     no pay head of its name: a real dropdown, deductions first (Other Deduction among them, Salary Payable not), Save
-     settings off with the reason until it is picked, then Saved. Nothing asks for a journal ledger
-  3. Approve and post to Tally reached (no dead end): the voucher's XML has every employee and pay head, the net to Salary
-     Payable equal to the sheet's Total Payable, TDS on TDS Payable U/S 192B, PF on PF Employee Contribution, GMC, ESIC,
-     no employer's PF or ESI; two employees whose PF Tally never allocated: a warning, posting not held back
-  4. "Post as a journal this month": the journal's ledgers FinCom is not sure of (the salary expense: two ledgers of that
-     name) and the deduction's ledger asked with dropdowns of ledgers; picked, a balanced journal with TDS to
-     TDS Payable U/S 192B
+  2. (next-fix-payroll-redesign) step 2's one table (Payroll voucher): TDS, PF, ESI and GMC on their pay heads without a
+     pick; "Advance /OtherDeduction" with no pay head of its name: a real dropdown, deductions first (Other Deduction among
+     them, Salary Payable not), Save matching off with the reason until it is picked, then saved
+  3. the one Post button reached (no dead end): the two employees whose PF Tally never allocated on "Tally needs something
+     first"; posting all: the voucher's XML has every employee and pay head, the net to Salary Payable equal to the sheet's
+     Total Payable, TDS on TDS Payable U/S 192B, PF on PF Employee Contribution, GMC, ESIC, no employer's PF or ESI
+  4. Post as Journal: the same table, a balanced journal with each earning Dr to its own ledger, TDS to TDS Payable U/S
+     192B; the salary payable picked for an earning or a deduction refused, said plainly
 Screenshots (1440x900, scale 2) into SHOTS (default: none) as lnt-*.png. LNT_PORT (8493)."""
 import os, sys, json, re, subprocess, threading, functools, http.server, tempfile, datetime
 from decimal import Decimal, ROUND_HALF_UP
@@ -187,7 +186,7 @@ def shot(pg, name, sel=None):
     if sel and pg.locator(sel).count(): pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'start'})", sel); pg.evaluate("() => window.scrollBy(0, -100)")
     pg.wait_for_timeout(250); pg.screenshot(path=os.path.join(SHOTS, "lnt-%s.png" % name))
 def txt(pg, sel="[data-payroll]"): return pg.inner_text(sel) if pg.locator(sel).count() else ""
-def remount(pg): pg.click("[data-pick=journal]"); settle(pg, 250); pg.click("[data-pick=tally]"); settle(pg, 800)
+def remount(pg): pg.fill("[data-sheet-month] input", "2026-10"); settle(pg, 250); pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 900)
 DEAD = re.compile(r"TDS on salary|pick the ledger|Pick the ledger|choose the ledger|Daily Check picks", re.I)
 try:
     with sync_playwright() as p:
@@ -217,32 +216,30 @@ try:
         pg.click("[data-twin-use]"); settle(pg, 500)
         ok("Adds up" in txt(pg, "[data-step=read]") and pg.locator("[data-keep]:not([disabled])").count() == 1, "the earned columns read: every employee adds up, Keep with the books open")
         pg.click("[data-keep]"); settle(pg, 900)
-        print("== 2. settings (Tally Payroll): the one pick, a real dropdown")
-        pg.evaluate(GATE); remount(pg)
-        need = txt(pg, "[data-settings-need]")
-        ok("Pick the Tally pay head for Advance /OtherDeduction" in need and pg.locator("[data-save-settings][disabled]").count() == 1, "Save settings off with its reason (%s)" % need)
-        sel = "[data-pick-head='ded:Advance /OtherDeduction']"
+        print("== 2. step 2, Match to Tally (Payroll voucher): the one pick, a real dropdown")
+        need = txt(pg, "[data-match-why]")
+        ok("Pick the Tally ledger for Advance /OtherDeduction" in need and pg.locator("[data-save-match][disabled]").count() == 1, "Save matching off with its reason (%s)" % need)
+        v = pg.evaluate("() => Object.fromEntries(Array.from(document.querySelectorAll('[data-line-pick]')).map((s) => [s.getAttribute('data-line-pick'), s.value]))")
+        ok(v.get("tds") == "TDS Payable U/S 192B" and v.get("pfEmp") == "PF Employee Contribution" and v.get("esiEmp") == "ESIC Employee Contribution" and v.get("ded:GMC") == "GMC" and v.get("earn:Basic") == "Basic Salary" and v.get("earn:HRA") == "House Rent Allowance" and v.get("net") == "Salary Payable",
+           "TDS, PF, ESI and GMC on their pay heads, Basic and HRA as picked before, the net to Salary Payable: no pick (%s)" % v)
+        sel = "[data-line-pick='ded:Advance /OtherDeduction']"
         grp = pg.evaluate("(s) => Array.from(document.querySelectorAll(s + ' optgroup')).map((g) => [g.label, Array.from(g.children).map((o) => o.value)])", sel)
-        ok(grp and grp[0][0] == "Deductions" and "Other Deduction" in grp[0][1] and "TDS Payable U/S 192B" in grp[0][1] and not any("Salary Payable" in g[1] for g in grp) and not any("Employer EPF @3.67%" in g[1] for g in [grp[0]]),
-           "the dropdown: Tally's deduction pay heads first, no Salary Payable (%s)" % [g[0] for g in grp])
-        ok(not DEAD.search(txt(pg, "[data-step=settings]")) and pg.locator("[data-journal-ledgers], [data-ded-ledgers]").count() == 0, "nothing asks for a journal ledger in Tally Payroll mode")
-        shot(pg, "3-settings-pick", "[data-step=settings]")
+        ok(grp and grp[0][0] == "Deduction pay heads and liability ledgers" and "Other Deduction" in grp[0][1] and "TDS Payable U/S 192B" in grp[0][1] and "Salary Payable" not in grp[0][1] and "Employer EPF @3.67%" not in grp[0][1],
+           "the dropdown: Tally's deduction pay heads and liabilities first, no Salary Payable among them (%s)" % [g[0] for g in grp])
+        ok(pg.locator("[data-journal-ledgers], [data-ded-ledgers]").count() == 0, "no separate journal ledger picks: the one table")
+        shot(pg, "3-settings-pick", "[data-step=match]")
         pg.select_option(sel, "Other Deduction"); settle(pg, 300)
-        ok(pg.locator("[data-save-settings]:not([disabled])").count() == 1, "picked: Save settings open")
-        pg.click("[data-save-settings]"); settle(pg, 300)
-        ok(pg.locator("[data-settings-saved]").count() == 1, "Saved")
-        used = txt(pg, "[data-more=heads-picked]")
-        ok("TDS → TDS Payable U/S 192B" in used and "PF (employee) → PF Employee Contribution" in used and "GMC → GMC" in used, "the pay heads used, TDS among them, said (%s)" % used[:200])
-        print("== 3. Approve and post to Tally")
-        pg.evaluate(ENTRY); remount(pg)
-        if pg.locator("[data-save-settings]:not([disabled])").count(): pg.click("[data-save-settings]"); settle(pg, 300)
-        post = txt(pg, "[data-post=tally]")
-        ok(pg.locator("[data-approve]:not([disabled])").count() == 1 and pg.locator("[data-need]").count() == 0, "Approve and post to Tally offered, nothing “Before posting” (%s)" % post[:200])
-        gaps = pg.evaluate("() => Array.from(document.querySelectorAll('[data-emp-gap]')).map((e) => e.getAttribute('data-emp-gap'))")
-        ok(sorted(gaps) == sorted(NO_PF), "PF never allocated in Tally: a warning for those two only, posting not held back (%s)" % gaps)
+        ok(pg.locator("[data-save-match]:not([disabled])").count() == 1 and "Debit equals credit" in txt(pg, "[data-match-totals]"), "picked: Save matching open, Dr = Cr")
+        pg.click("[data-save-match]"); settle(pg, 400)
+        ok(pg.locator("[data-step-done='2']").count() == 1, "Saved: step 2 folded")
+        print("== 3. the one Post button")
+        pg.evaluate(ENTRY); pg.evaluate(GATE); remount(pg)
+        fl = pg.evaluate("() => Array.from(document.querySelectorAll('[data-fix-emp]')).map((e) => e.getAttribute('data-fix-emp'))")
+        ok(sorted(fl) == sorted(NO_PF) and "PF is not set up for them" in txt(pg, "[data-fix-title]"), "PF never allocated in Tally: Tally needs something first, for those two only (%s)" % fl)
+        ok(pg.locator("[data-approve]:not([disabled])").count() == 1 and pg.locator("[data-need]").count() == 0, "posting all offered (Tally's reply decides), nothing “Before posting”")
         shot(pg, "4-approve", "[data-post]")
-        pg.click("[data-approve]"); pg.wait_for_function("() => window.__f.posts.length > 0", timeout=15000); settle(pg, 1500)
-        ok("Posted to Tally" in txt(pg, "[data-post=tally]"), "posted (the bridge faked): Tally's answer shown")
+        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => window.__f.posts.length > 0", timeout=15000); settle(pg, 1500)
+        ok("salary is in Tally" in txt(pg, "[data-posted]"), "posted (the bridge faked): Tally's answer shown (%s)" % txt(pg, "[data-step=post]")[:200])
         shot(pg, "5-posted", "[data-post]")
         vx = [v["xml"] for pl in pg.evaluate("() => window.__f.posts") for v in (pl.get("vouchers") or [])]
         ok(len(vx) == 1, "one voucher (%d)" % len(vx))
@@ -259,39 +256,27 @@ try:
               "GMC": e["gmc"], "TDS Payable U/S 192B": e["tds"], "Other Deduction": e["adv"]}
             want = {k: v for k, v in want.items() if v}
             if {k: v[1] for k, v in h.items()} != want: good = False; print("    ", e["name"], {k: str(v[1]) for k, v in h.items()}, {k: str(v) for k, v in want.items()})
-        ok(good, "each employee's pay heads as the sheet: earnings (Basic (2)...), TDS on TDS Payable U/S 192B, PF on PF Employee Contribution, ESIC, GMC, the advance on Other Deduction")
+        ok(good, "each employee's pay heads as the step 2 table: earnings (Basic (2)...), TDS on TDS Payable U/S 192B, PF on PF Employee Contribution, ESIC, GMC, the advance on Other Deduction")
         led = re.findall(r"<LEDGERNAME>(.*?)</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>(.*?)</AMOUNT>", x)
         ok(led == [("Salary Payable", str(sum(e["net"] for e in EXP)))], "the net to Salary Payable, the sheet's Total Payable (%s)" % led)
         ok("Employer" not in x and "ADMIN" not in x and "EDIL" not in x, "no employer's PF or ESI in the voucher")
-        print("== 4. Post as a journal this month: ledgers asked with dropdowns, a balanced journal")
-        # a second plain ledger named like salary expense (with Salary), so the journal's salary expense is truly asked
-        pg.evaluate("() => { window.__f.entry = null; window.__f.posts = []; return true; }"); remount(pg)
-        pg.click("[data-journal-once]"); settle(pg, 900)
-        js = txt(pg, "[data-step=settings]")
-        has = pg.evaluate("() => Array.from(document.querySelectorAll('[data-pick-ledger], [data-ded-ledger]')).map((s) => [s.getAttribute('data-pick-ledger') || s.getAttribute('data-ded-ledger'), s.options.length])")
-        names = [h[0] for h in has]
-        ok("salaryExpense" in names and pg.locator("[data-journal-ledgers] [data-pick-ledger=salaryExpense]").count() == 1, "the salary expense is a real pick (Basic Salary is a Tally pay head, Salary not certain alone): asked in step 3 (%s)" % names)
-        outs = pg.evaluate("() => Array.from(document.querySelectorAll('[data-pick-ledger=salaryExpense] option[data-outside]')).map((o) => o.textContent)")
-        ok(any(o.startswith("Use “Salary Payable” anyway (under ") for o in outs), "a ledger outside the expense groups offered as “Use … anyway (under …)” (%s)" % outs[:2])
-        pg.select_option("[data-pick-ledger=salaryExpense]", "Salary Payable"); settle(pg, 300)
-        cl = txt(pg, "[data-journal-clash]")
-        ok("is picked for both salary expense and salary payable" in cl and pg.evaluate("() => !(CO().payrollLedgers || {}).salaryExpense"), "the salary payable ledger picked as the salary expense too: refused, said plainly (%s)" % cl)
-        pg.select_option("[data-ded-ledger='Advance /OtherDeduction']", "Salary Payable"); settle(pg, 300)
-        cl = txt(pg, "[data-journal-clash]")
-        ok("can’t go to “Salary Payable”" in cl and pg.evaluate("() => !(CO().payrollDedLedgers || {})['Advance /OtherDeduction']"), "a deduction to the salary payable ledger: refused (%s)" % cl)
-        ok("Advance /OtherDeduction" in names and all(n >= 10 for _, n in has), "the deduction's ledger asked with a dropdown of ledgers (%s)" % has)
-        ok("TDS on salary" not in js or "Ledgers used" in js, "TDS on salary not asked: TDS Payable U/S 192B found by its section")
-        shot(pg, "6-journal-pick", "[data-step=settings]")
-        for s, v in [("[data-ded-ledger='Advance /OtherDeduction']", "Other Deduction")] + [("[data-pick-ledger='%s']" % r, {"salaryExpense": "Salary", "pf": "EPFO Payable", "tds": "TDS Payable U/S 192B", "salaryPayable": "Salary Payable", "esi": "ESIC Employee Contribution"}[r]) for r in names if r in ("salaryExpense", "pf", "tds", "salaryPayable", "esi") and pg.locator("[data-journal-ledgers] [data-pick-ledger='%s']" % r).count()]:
-            pg.select_option(s, v); settle(pg, 300)
-        if pg.locator("[data-save-settings]:not([disabled])").count(): pg.click("[data-save-settings]"); settle(pg, 300)
-        jl = pg.evaluate("() => Array.from(document.querySelectorAll('[data-post=journal] .pr-drcr tbody tr')).map((r) => Array.from(r.children).map((c) => c.textContent))")
+        print("== 4. Post as Journal: the same table, each earning its own Dr line, refusals said plainly")
+        pg.click("[data-change='2']"); settle(pg, 400); pg.click("[data-post-as=journal]"); settle(pg, 400)
+        rows = pg.evaluate("() => Array.from(document.querySelectorAll('[data-line]')).map((r) => [r.getAttribute('data-line'), r.getAttribute('data-side'), r.querySelector('select').value, r.lastElementChild.textContent])")
         rup = lambda s: Decimal(re.sub(r"[^\d.]", "", s) or "0")
-        dr, cr = sum(rup(r[1]) for r in jl), sum(rup(r[2]) for r in jl)
-        ok(jl and dr == cr and dr == sum(sum(e["earn"]) for e in EXP), "a balanced journal for the gross (Dr %s, Cr %s)" % (dr, cr))
-        ok(any(r[0] == "TDS Payable U/S 192B" and rup(r[2]) == sum(e["tds"] for e in EXP) for r in jl) and any(r[0] == "Other Deduction" for r in jl) and any(r[0] == "Salary Payable" for r in jl), "TDS to TDS Payable U/S 192B, the advance to its ledger, the net to Salary Payable (%s)" % [r[0] for r in jl])
-        ok(pg.locator("[data-settings-saved]").count() == 1, "the journal's settings saved")
-        shot(pg, "7-journal", "[data-post]")
+        dr = sum(rup(r[3]) for r in rows if r[1] == "dr"); cr = sum(rup(r[3]) for r in rows if r[1] == "cr")
+        ok(rows and dr == cr and dr == sum(sum(e["earn"]) for e in EXP) and [r[2] for r in rows if r[1] == "dr"] == ["Basic Salary", "Special Allowance", "House Rent Allowance"], "a balanced journal for the gross, each earning Dr to its own ledger (Dr %s, Cr %s)" % (dr, cr))
+        ok(any(r[0] == "tds" and r[2] == "TDS Payable U/S 192B" and rup(r[3]) == sum(e["tds"] for e in EXP) for r in rows) and any(r[2] == "Other Deduction" for r in rows) and any(r[0] == "net" and r[2] == "Salary Payable" for r in rows), "TDS to TDS Payable U/S 192B, the advance to its ledger, the net to Salary Payable")
+        outs = pg.evaluate("() => Array.from(document.querySelectorAll('[data-line-pick=\"earn:Basic\"] option[data-outside]')).map((o) => o.textContent)")
+        ok(any(o.startswith("Use “Salary Payable” anyway (under ") for o in outs), "a ledger outside the expense groups offered as “Use … anyway (under …)” (%s)" % outs[:2])
+        pg.select_option("[data-line-pick='earn:Basic']", "Salary Payable"); settle(pg, 300)
+        cl = txt(pg, "[data-match-why]")
+        ok("“Salary Payable” is picked for both Basic and Net pay" in cl and pg.locator("[data-save-match][disabled]").count() == 1, "the salary payable picked for an earning too: refused, said plainly (%s)" % cl)
+        pg.select_option("[data-line-pick='earn:Basic']", "Basic Salary"); pg.select_option(sel, "Salary Payable"); settle(pg, 300)
+        cl = txt(pg, "[data-match-why]")
+        ok("“Salary Payable” is picked for both Advance /OtherDeduction and Net pay" in cl, "a deduction to the salary payable ledger: refused (%s)" % cl)
+        pg.select_option(sel, "Other Deduction"); settle(pg, 300)
+        shot(pg, "7-journal", "[data-step=match]")
         br.close()
 except Exception as e:
     import traceback; traceback.print_exc(); fails.append("crash: %s" % e)

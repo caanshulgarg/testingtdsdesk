@@ -17,6 +17,7 @@ import * as TP from "./tallyPayroll.js";
 import { monLabel, inr } from "./payrollSheet.js";
 import { sheetMonth, earningHead, notSalaryHeadName } from "../../../server/_shared/nightchecks.js";
 import { partsIn, tpPrefix, tpIdRe, tpClient, tpPartNo, tpOld } from "../../../server/_shared/tpparts.js";
+import { linesOf } from "../../../server/_shared/dailyjournals.js";
 
 export const NEED = "2.5.18";
 export const OLD_BRIDGE = "Install FinCom Bridge " + NEED + " to post Tally Payroll";
@@ -159,9 +160,14 @@ export function prepare(o) {
   // Tally answers for any it lacks (said plainly: refusalWords)
   const empUnknown = !emps0.length && Object.keys(heads).length > 0;
   const emps = empUnknown ? Array.from(new Set((o.rows || []).map((r) => String((r && r.name) || "").trim()).filter(Boolean))).map((name) => ({ name })) : emps0;
-  const { plan, missing } = TP.payHeadPlan(o.rows || [], heads, co.payHeadPlan || {});
-  // the ledger picked on Payroll; else the one the night's entry names; else one named like salary payable
-  const L = o.ledgers || [], payable = co.payrollPayable && L.includes(co.payrollPayable) ? co.payrollPayable : o.payable && L.includes(o.payable) ? o.payable : payableOf(co, L);
+  // (next-fix-payroll-redesign) the pay heads of the Payroll page's step 2 table (co.payrollLines: in Tally a pay head is a
+  // ledger, so the one table serves the voucher and the journal), before the earlier picks (co.payHeadPlan)
+  const lines = linesOf(co), { plan, missing } = TP.payHeadPlan(o.rows || [], heads, Object.assign({}, co.payHeadPlan || {}, lines));
+  // a head the table puts on a ledger that is no pay head of Tally's: asked for (never quietly another pay head instead)
+  Object.keys(plan).forEach((k) => { if (lines[k] && !(lines[k] in heads)) { delete plan[k]; missing.push(k); } });
+  // the ledger picked on Payroll (the table's net line, else the earlier pick); else the one the night's entry names; else one
+  // named like salary payable
+  const L = o.ledgers || [], payable = lines.net && L.includes(lines.net) ? lines.net : co.payrollPayable && L.includes(co.payrollPayable) ? co.payrollPayable : o.payable && L.includes(o.payable) ? o.payable : payableOf(co, L);
   const read = emps0.length > 0 || Object.keys(heads).length > 0;
   const no = o.partNo || ((i) => i + 1);
   // (212's approval) a client whose FinCom id has no letter or digit has no mark of its own: never the shared one; said
@@ -206,6 +212,7 @@ export function refusedCentres(msg) {
 // employees ([{name, heads: [{head, amount}]}]: the voucher's)}
 const SHORT = (h, pay) => { const t = String((((pay && pay.heads) || {})[h] || {}).stat || "") + " " + h;
   return /provident|\bpf\b|pf account/i.test(t) ? "PF" : /state insurance|\besic?\b/i.test(t) ? "ESI" : /professional/i.test(t) ? "professional tax" : /income\s*tax|\btds\b/i.test(t) ? "TDS" : h; };
+export const shortHead = (h, pay) => SHORT(h, pay);   // "PF", "ESI", "professional tax", "TDS", else the pay head
 const rsP = (a) => "₹" + Math.abs(Number(a) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 // each employee of the voucher in Tally whose pay heads include one Tally never allocated to them (tally_cost_allocs: centre
 // = employee, ledger = pay head): [{name, heads: [{head, amount}], history}] (history: any payroll entry of theirs at all)
@@ -402,10 +409,10 @@ export async function partJob(g, cid, id, company, known) {
     return j ? { id: String(j.id), status: String(j.status || ""), takenBy: String(j.taken_by || ""), answered: !![].concat(j.results || []).find((x) => x && x.id === id && !x.byOwner && !x.withdrawn) } : null;
   } catch (x) { return null; }
 }
-async function holdNext(co, e, v, A) {
+async function holdNext(co, e, v, A, extra) {
   const was = A.Drafts.get(co.id, v.id);
   if (was && ((((was.results || {})[v.id]) || {}).ok || unanswered(was))) return;      // in Tally, or its send not answered: as it is
-  const at = () => new Date().toISOString(), d = draftOf(co, e, v, A, at);
+  const at = () => new Date().toISOString(), d = Object.assign(draftOf(co, e, v, A, at), extra || {});
   d.state = "waiting"; d.results = Object.assign({}, d.results, { [v.id]: { ok: false, state: "waiting", msg: "", at: at() } });
   await A.Drafts.save(co.id, d, "Tally Payroll: part " + v.part + " of " + v.parts + " to post next");
 }
@@ -582,6 +589,24 @@ export async function priorOf(cid, g = G) {
     return (Array.isArray(r) ? r : []).map((f) => ({ cid: f.client_id, kind: f.kind, key: f.key, state: f.state, evidence: f.evidence || [], undone: !!f.undone_at }));
   } catch (e) { return []; }
 }
+// (next-fix-payroll-redesign) the month in two: the employees to post now (part 1..k) and those held back for Tally (parts
+// k+1..), each its own voucher and part id, numbered "part i of n" across both, so the night counts the month done only with
+// all of them. base: prepare's input; full: prepare(base); names: Tally's names held back. -> {part, rest, why}
+const sameNames = (a, b) => { const x = Array.from(new Set((a || []).map(fold))).sort(), y = Array.from(new Set((b || []).map(fold))).sort(); return x.length === y.length && x.every((n, i) => n === y[i]); };
+export function splitMonth(base, full, names) {
+  const all = (full.vouchers || []).flatMap((v) => v.employees.map((x) => x.name)), ex = new Set((names || []).map(fold));
+  const held = all.filter((n) => ex.has(fold(n))), keep = all.filter((n) => !ex.has(fold(n)));
+  if (!held.length) return { why: "None of these employees is in this month's voucher. Nothing was sent." };
+  if (!keep.length) return { why: "Every employee is held back: nobody is left to post now." };
+  const a0 = prepare(Object.assign({}, base, { skip: held })), b0 = prepare(Object.assign({}, base, { skip: keep }));
+  if (a0.problems.length || b0.problems.length || a0.missing.length) return { why: "Not posted: " + (a0.problems[0] || b0.problems[0] || "a pay head to pick") + "." };
+  const k = a0.vouchers.length, n = k + b0.vouchers.length;
+  const part = prepare(Object.assign({}, base, { skip: held, parts: n })).vouchers;
+  const rest = prepare(Object.assign({}, base, { skip: keep, parts: n, partNo: (i) => k + i + 1 })).vouchers;
+  const sum = (vs, f) => vs.reduce((s, v) => s + P(v[f]), 0);
+  if (sum(part, "net") + sum(rest, "net") !== sum(full.vouchers, "net") || sum(part, "gross") + sum(rest, "gross") !== sum(full.vouchers, "gross")) return { why: "The two parts do not add up to the month. Nothing was sent." };
+  return { part, rest, held, keep };
+}
 // e: the night's payroll entry (night_entries row); env (tests, the page): {g, A, recheck, rpc, books, pay, prior, seen,
 // progress, jobs, accept (the owner accepts the parts in Tally as they are)}. Returns {ok, words, proof, queued} or
 // {ok: false, why, install?, problems?, proof?, stuck?, canAccept?}
@@ -621,11 +646,10 @@ async function approveTallyPayroll0(e, env = {}) {
   // (review 3) the payable ledger is the one the night's entry names (the Payroll page's pick, else the one certain by
   // name); a night entry naming none takes the one found now
   const base = { co, ym, rows: monthRows(b, ym), date: iso(ev.date), pay, ledgers, books: b, payable: ev.kind === "tallyPayroll" ? ev.party : "" };
-  const p = prepare(base);
+  let p = prepare(base);
   if (p.missing.length) return no("Pick the Tally pay head for " + p.missing.map(TP.keyWords).join(", ") + " on Payroll first.", { problems: p.problems });
   if (p.problems.length) return no("Not posted: " + p.problems[0] + (p.problems.length > 1 ? " (and " + (p.problems.length - 1) + " more on Payroll)" : "") + ".", { problems: p.problems });
-  const xmls = p.vouchers.map(TP.payrollVoucherXml);
-  if (env.seen && env.seen.join("") !== xmls.join("")) return no("The salary kept with the books is not the sheet shown here. Keep this sheet with the books; Daily Check checks it again tonight.");
+  let xmls = p.vouchers.map(TP.payrollVoucherXml);
   const gross = p.vouchers.reduce((s, v) => s + P(v.gross), 0), net = p.vouchers.reduce((s, v) => s + P(v.net), 0);
   if (ev.kind === "tallyPayroll") {
     if (P(ev.gross) !== gross || P(ev.net) !== net || (ev.party && ev.party !== p.payable) || p.vouchers.some((v) => v.payable !== p.payable)) return no(CHANGED);
@@ -633,6 +657,18 @@ async function approveTallyPayroll0(e, env = {}) {
     const lines = ev.lines || [], dr = lines.reduce((s, l) => s + P(l.dr), 0), cr = lines.filter((l) => l.ledger === ev.party).reduce((s, l) => s + P(l.cr), 0);
     if (dr !== gross || cr !== net) return no(CHANGED);
   }
+  // (next-fix-payroll-redesign, the Payroll page's "Post the other M employees now, these N later") the employees Tally will
+  // refuse (env.exclude, Tally's names) left out of a voucher of its own, part 1; they are the month's last part, kept as a
+  // draft "waiting for Tally" (heldBack) before anything is sent, so the month is never counted done without them, and posted
+  // later as their own voucher under their own part id (env.rest). Only while no part of the month is in Tally or on its way
+  let waitRest = null;
+  if (env.exclude && env.exclude.length) {
+    if (mine.some((d) => { const r = ((d.results || {})[d.id]) || {}; return r.ok || r.state === "sent" || unanswered(d); })) return no("Part of " + monLabel(ym) + " is already in Tally or on its way, so FinCom does not split it now. Post the rest as it stands.");
+    const sp = splitMonth(base, p, env.exclude);
+    if (sp.why) return no(sp.why);
+    p = Object.assign({}, p, { vouchers: sp.part }); xmls = p.vouchers.map(TP.payrollVoucherXml); waitRest = sp.rest;
+  }
+  if (env.seen && env.seen.join("") !== xmls.join("")) return no("The salary kept with the books is not the sheet shown here. Keep this sheet with the books; Daily Check checks it again tonight.");
   // (fourth, fifth reviews) the month's parts settled from Tally itself first (above): every part in Tally by its FinCom
   // id, with or without a draft; a send never answered only from a copy read after it
   {
@@ -699,7 +735,9 @@ async function approveTallyPayroll0(e, env = {}) {
     // among them): anything else differing since is asked again
     const changes = !differs.length ? [] : differs.map((d) => (differs.length > 1 || inTally.length > 1 || p.vouchers.length > 1 ? "part " + nPart(d) + ": " : "") + partChanges(readVoucherXml(sentXmlOf(d)), p.vouchers, cmpId(d)).join("; ") + oldNote(d));
     const fp = fpOf(changes.join("|") + "#" + (rest || []).map(TP.payrollVoucherXml).join(""));
-    const accepted = env.accept || differs.every((d) => d.accepted && d.accepted.fp === fp);
+    // (next-fix-payroll-redesign) "Post these N": accepted when what is left is exactly the employees held back for Tally
+    const restOk = !!(env.rest && rest && rest.length) && sameNames(rest.flatMap((v) => v.employees.map((x) => x.name)), env.rest);
+    const accepted = env.accept || restOk || differs.every((d) => d.accepted && d.accepted.fp === fp);
     if (!differs.length && !rest) return no("FinCom cannot post the rest of " + monLabel(ym) + " in new parts (" + canWhy + "). Nothing was sent.");
     if (!accepted || !rest) {
       const label = differs.length === 1 ? "Part " + nPart(differs[0]) : "Parts " + differs.map(nPart).join(" and ");
@@ -743,6 +781,8 @@ async function approveTallyPayroll0(e, env = {}) {
   }
   // 3. the claim (a part already in Tally is not left the latest draft: the last part to go saved "waiting" first)
   if (done.size && todo.length) await holdNext(co, e, todo[todo.length - 1], A);
+  const holdRest = waitRest && waitRest.length ? () => holdNext(co, e, waitRest[waitRest.length - 1], A, { heldBack: { by: A.me ? A.me() : "", at: new Date().toISOString(), names: waitRest.flatMap((v) => v.employees.map((x) => x.name)) } }) : null;
+  if (holdRest) { for (const v of waitRest.slice(0, -1)) await holdNext(co, e, v, A, { heldBack: { at: new Date().toISOString() } }); await holdRest(); }
   try { const c = await rpc("entry_claim", { p_id: e.id }); if (c && c.ok === false) return no(c.why || "This entry is not ready."); }
   catch (x) { return no(errWords(x) || "This entry is not ready."); }
   // (review 4) the entry read again after the claim: made again meanwhile (the running month's update after a save), it
@@ -757,16 +797,24 @@ async function approveTallyPayroll0(e, env = {}) {
   for (const v of plan) {
     if (done.has(v.id)) { const r = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, done.get(v.id)); r.words = partWords(r); proof.push(r); continue; }
     const after = todo.filter((x) => x.part > v.part), last = after[after.length - 1], hold = last ? () => holdNext(co, e, last, A) : null;
-    const res = await postOne(co, company, e, v, A, g, env.progress, hold, pay);
+    const res = await postOne(co, company, e, v, A, g, env.progress, hold || holdRest, pay);
     proof.push(res);
     if (res.state === "failed") break;
-    if (hold) await hold();
+    if (hold) await hold(); else if (holdRest) await holdRest();
   }
   // 5. the proof, and the decision
   const failed = proof.find((r) => r.state === "failed") || (proof.length < plan.length ? { words: "Not all parts were sent." } : null);
   if (failed) {
+    // a split refused: the part held back is not "waiting for Tally" (nothing of the month went)
+    if (waitRest) for (const v of waitRest) { const d = A.Drafts.get(co.id, v.id); if (d && !d.sent && !(((d.results || {})[d.id]) || {}).ok) { d.removed = true; await A.Drafts.save(co.id, d, "Tally Payroll: the split was not posted"); } }
     await rpc("entry_release", { p_id: e.id, p_why: String(failed.words || "").slice(0, 200) }).catch(() => null);
     return no(failed.words, { proof });
+  }
+  if (waitRest) {
+    // the month is not done: its entry is ready again, for the employees held back
+    const names = waitRest.flatMap((v) => v.employees.map((x) => x.name));
+    await rpc("entry_release", { p_id: e.id, p_why: ("Posted all but " + names.length + " employee" + (names.length === 1 ? "" : "s") + ", waiting for Tally: " + names.join(", ")).slice(0, 200) }).catch(() => null);
+    return { ok: true, partial: true, waiting: names, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") };
   }
   await rpc("entry_approved", { p_id: e.id, p_work_ref: plan[0].id });
   return { ok: true, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") };
@@ -830,7 +878,7 @@ export async function proofOf(cid, ym, A, pay) {
   try {
     const ds = ((await A.Drafts.load(cid)) || []).filter((d) => d && !d.removed && d.dedupe === dedupeOf(ym) && /^dc-tp-/.test(String(d.id || "")));
     return ds.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true })).map((d, i) => { const x = sentXmlOf(d), emp = x ? readVoucherXml(x).employees : [];
-      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, employeesIn: emp }, (d.results || {})[d.id] || {}); r.words = partWords(r, { pay: pay || payData(), employees: emp }); return r; });
+      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, employeesIn: emp, heldBack: !!d.heldBack }, (d.results || {})[d.id] || {}); r.words = partWords(r, { pay: pay || payData(), employees: emp }); return r; });
   } catch (e) { return []; }
 }
 

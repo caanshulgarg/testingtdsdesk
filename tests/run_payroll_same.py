@@ -18,6 +18,9 @@ again on that build: only the buttons and words differ (the saved layouts' butto
 the layout was saved on the read), never what is saved, kept or said.
 next-fix-payroll-tds (10-Dec-2026): recorded again on that build: only the page's words and buttons differ (the journal's
 ledgers used, said under Settings with their dropdowns, in place of "the ledgers Daily Check picks"), never what is saved, kept or said.
+next-fix-payroll-redesign (10-Dec-2026): three steps (1 Salary sheet, 2 Match to Tally, 3 Post); recorded again on that build
+after a run against the base build showed only the page's words and buttons differ (the folded steps, the matching table
+in place of Settings, Done in place of Use these), never what is saved, kept or said.
 SAME_PORT (8493)."""
 import os, sys, re, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -97,7 +100,7 @@ def flows(br, url, path):
         pg.route("**/*sentry*/**", lambda r: r.abort())
         pg.goto(url); pg.wait_for_timeout(900); pg.evaluate(READY); pg.wait_for_timeout(250)
         pg.evaluate(SEED, DATA); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
-        pg.click("[data-pick=journal]"); settle(pg, 200)
+        if pg.locator("[data-pick=journal]").count(): pg.click("[data-pick=journal]"); settle(pg, 200)   # (builds before the redesign)
         return ctx, pg
     def rec(pg, name, step=None, has=None):
         out[name] = norm(pg.evaluate(REC))
@@ -106,7 +109,9 @@ def flows(br, url, path):
         line = pg.inner_text("[data-pr-now]") if pg.locator("[data-pr-now]").count() == 1 else ""
         prim = pg.evaluate("() => Array.from(document.querySelectorAll('[data-payroll] .btn.primary')).filter((b) => b.offsetParent && !b.disabled).map((b) => b.textContent.trim())")
         if step is not None:
-            ok(n == str(step) and pg.locator("[data-pr-step]").count() == 4 and pg.locator("[data-pr-step][data-state=now]").count() == 1 and (has or "") in line and len(line) > 10, "%s: the path is at step %s, one line (%r, step %r)" % (name, step, line, n))
+            # (next-fix-payroll-redesign) three steps: 1 Salary sheet (upload, check, keep), 2 Match to Tally, 3 Post
+            st3 = {1: 1, 2: 1, 3: 2, 4: 3}[step]
+            ok(n == str(st3) and pg.locator("[data-pr-step]").count() == 3 and pg.locator("[data-pr-step][aria-current=step]").count() == 1, "%s: the path is at step %s of 3 (step %r)" % (name, st3, n))
             ok(len(prim) <= 1, "%s: one primary button at most (%r)" % (name, prim))
     def first(pg, k="A"):
         pg.set_input_files("[data-sheet-in]", FILES[k]); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 250)
@@ -193,7 +198,7 @@ try:
             n = sum(len(v["saves"]) for v in got.values() if isinstance(v, dict))
             ok(n > 20 and got["B kept"]["salary"] and not got["B refused"]["salary"] and got["D replaced"]["saves"][-1]["salary"], "the flows saved for real (%d saveBooks calls seen; refused: nothing kept; kept: rows in the books)" % n)
             ok(not any(v for v in got.values() if isinstance(v, bool)) and all(not v["ask"] for v in got.values() if isinstance(v, dict)), "no leave question on Payroll, as before")
-            ok(not any(re.search(r"remove|delete|clear", b, re.I) for v in got.values() if isinstance(v, dict) for b in v["buttons"]), "no control removes a month, as before")
+            ok(not any(re.search(r"remove|delete|clear", b, re.I) for v in got.values() if isinstance(v, dict) for b in v["buttons"] if b != "Remove"), "no control removes a month, as before (the by-hand table's Remove takes out a row being typed)")
             print("== the same as the base (the fixture recorded from a base build)")
             ok(os.path.exists(FX), "the fixture is there")
             if os.path.exists(FX): same(got, json.load(open(FX)), "this build", "the base's record")

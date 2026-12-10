@@ -135,16 +135,19 @@ export function tallyPayrollFor(e, co) {
 // changed since the night, and nothing is approved), then the EXISTING path for a hand-made voucher
 // (app/src/lib/asstEntries.js: its checks, the post gate, the one XML builder and Bridge.post: the bridge here or the
 // cloud's queue, Tally checked for FinCom's id first). The decision is recorded only once Tally took it or it is queued.
-export async function approveJournal(e) {
-  const cid = e.client_id;
+// (next-fix-payroll-redesign) o (the Payroll page's one Post button): {prior (the client's findings, read there), out (filled with
+// {why} or {res}: Tally's answer, its voucher id)}
+export async function approveJournal(e, o = {}) {
+  const cid = e.client_id, out = o.out || {}, tell = (m) => { out.why = String(m || ""); toast(m); };
+  const prior0 = o.prior || lastPrior.filter((p) => p.cid === cid);
   await openCompany(cid);
   const { recheck, stillAsChecked } = await import("./again.js");
   // next-payroll: a Tally Payroll company's month goes as Tally payroll vouchers (lib/payrollPost.js: the same second check,
   // claim, one posting a voucher and the proof)
   if (tallyPayrollFor(e, CO(cid))) {
     const T = await import("../../lib/payrollPost.js");
-    const r = await T.approveTallyPayroll(e, { prior: lastPrior.filter((p) => p.cid === cid) });
-    toast(r.ok ? r.words : r.why + (r.install ? " Download it on Payroll or the Tally page." : ""));
+    const r = await T.approveTallyPayroll(e, { prior: prior0 });
+    tell(r.ok ? r.words : r.why + (r.install ? " Download it on Payroll or the Tally page." : ""));
     return r.ok ? (r.queued ? "queued" : true) : false;
   }
   // (fourth, fifth reviews) a month posted as a journal after Tally Payroll parts were sent: each such part settled from
@@ -153,24 +156,24 @@ export async function approveJournal(e) {
   if (e.source === "payroll") {
     const A0 = await import("../../lib/asstEntries.js"), ds = ((await A0.Drafts.load(cid, true)) || []).filter((d) => d && /^dc-tp-/.test(String(d.id || "")) && d.dedupe === e.dedupe && !d.removed && ((d.results || {})[d.id] || {}).state !== "failed");
     const T = await import("../../lib/payrollPost.js"), bk = typeof S === "object" && S.coId === cid ? S.books : null;
-    const st = await T.settleParts(CO(cid), e, ds, {}, A0, undefined, { forJournal: true, books: bk, pay: bk && bk.payroll, prior: lastPrior.filter((p) => p.cid === cid) });
-    if (st.waits.length) { toast(st.waits[0]); return false; }
+    const st = await T.settleParts(CO(cid), e, ds, {}, A0, undefined, { forJournal: true, books: bk, pay: bk && bk.payroll, prior: prior0 });
+    if (st.waits.length) { tell(st.waits[0]); return false; }
   }
-  const why = await recheck(e, { prior: lastPrior.filter((p) => p.cid === cid) });
-  if (why) { toast(why); return false; }
+  const why = await recheck(e, { prior: prior0 });
+  if (why) { tell(why); return false; }
   const A = await import("../../lib/asstEntries.js");
   const co = CO(cid), gate = A.postGate(co);
-  if (!gate.ok) { toast(gate.why); return false; }
+  if (!gate.ok) { tell(gate.why); return false; }
   const list = await A.clientLedgers(co, true), v0 = e.voucher || {}, d8_ = d8(v0.date);
   const v = { id: voucherId(e.dedupe), type: "Journal", date: d8_.slice(0, 4) + "-" + d8_.slice(4, 6) + "-" + d8_.slice(6, 8), narration: v0.narration || "",
     lines: (v0.lines || []).map((l) => ({ ledger: l.ledger, dr: l.dr || "", cr: l.cr || "" })) };
   const probs = A.voucherProblems(v, A.ledgerIndex(list), null);
-  if (probs.length) { toast(probs[0]); return false; }
+  if (probs.length) { tell(probs[0]); return false; }
   // (review M3) claimed on the server first (ready -> approving, one person at a time); refused: nothing posted
-  try { const c = await rpc("entry_claim", { p_id: e.id }); if (c && c.ok === false) { toast(c.why || "This entry is not ready."); return false; } }
-  catch (x) { toast(String((x && x.message) || x).replace(/^.*?ERROR:\s*/, "") || "This entry is not ready."); return false; }
+  try { const c = await rpc("entry_claim", { p_id: e.id }); if (c && c.ok === false) { tell(c.why || "This entry is not ready."); return false; } }
+  catch (x) { tell(String((x && x.message) || x).replace(/^.*?ERROR:\s*/, "") || "This entry is not ready."); return false; }
   // (review 4) made again meanwhile (the running month's update after a save): not what was checked; released, said
-  { const moved = await stillAsChecked(e); if (moved) { await rpc("entry_release", { p_id: e.id, p_why: moved.slice(0, 200) }).catch(() => null); toast(moved); return false; } }
+  { const moved = await stillAsChecked(e); if (moved) { await rpc("entry_release", { p_id: e.id, p_why: moved.slice(0, 200) }).catch(() => null); tell(moved); return false; } }
   const d = { id: v.id, from: "daily", dedupe: e.dedupe, night_entry: e.id, title: e.why || e.reason, vouchers: [v], created: new Date().toISOString(), by: A.me() };
   let r = null, res = {};
   try { r = await A.postDraft(co, d, list); res = (d.results || {})[v.id] || {}; }
@@ -178,9 +181,10 @@ export async function approveJournal(e) {
   if (!r || !r.ok || res.state === "failed") {
     if (r && r.ok) await A.Drafts.save(cid, Object.assign(d, { state: "failed" }), "Tally did not take it");
     await rpc("entry_release", { p_id: e.id, p_why: String((res && res.msg) || (r && r.error) || "").slice(0, 200) }).catch(() => null);
-    toast((res && res.msg) || (r && r.error) || "Not posted."); return false;
+    tell((res && res.msg) || (r && r.error) || "Not posted."); return false;
   }
   await rpc("entry_approved", { p_id: e.id, p_work_ref: d.id });
+  out.res = res;
   return res.state === "sent" ? "queued" : true;     // queued in the cloud for the Tally computer: said so, not "sent"
 }
 // Edit: the entry opened where it is made (the bill in Purchase, the line in Bank)

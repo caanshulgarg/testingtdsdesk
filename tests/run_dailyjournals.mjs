@@ -462,5 +462,51 @@ console.log("8. next-fix-payroll-tds: the Payroll page's journal ledgers (co.pay
   ok(pf(["EPFO Payable", "PF Late Payment Charges", "PF Damages", "EPF Admin Charges", "EDLI Payable", "PF Interest"]) === "EPFO Payable", "PF payable: not the late payment, damages, interest, admin or EDLI ledgers");
 }
 
+console.log("9. next-fix-payroll-redesign: the journal head by head, from the Payroll page's step 2 lines (co.payrollLines)");
+{
+  const L3 = { "Basic Salary": "Indirect Expenses", "House Rent Allowance": "Indirect Expenses", "Special Allowance": "Indirect Expenses", "GMC Recovery": "Provisions", "Employer PF Contribution": "Indirect Expenses" };
+  const sh = [
+    { name: "Ravi Kumar", date: "2026-10-31", gross: 50000, earn: { Basic: 30000, HRA: 12000, "Special Allowance": 8000 }, tds: 2500, profTax: 200, pf: 1800, esi: 0, otherDed: 0, ded: {}, net: 45500, pfEr: 1800 },
+    { name: "Asha Verma", date: "2026-10-31", gross: 30000, earn: { Basic: 18000, HRA: 7000, "Special Allowance": 5000 }, tds: 0, profTax: 200, pf: 1800, esi: 0, otherDed: 500, ded: { GMC: 500 }, net: 27500, pfEr: 1800 },
+  ];
+  const lines = { "earn:Basic": "Basic Salary", "earn:HRA": "House Rent Allowance", "earn:Special Allowance": "Special Allowance", pfEmp: "PF Payable", tds: "TDS on Salary 192", pt: "Professional Tax Payable", "ded:GMC": "GMC Recovery", net: "Salary Payable" };
+  const withLines = (rw, l, info) => { Object.assign(rw.co, { payrollMethod: { value: "journal" }, payrollLines: l, payrollLinesInfo: info || {} }); return rw; };
+  const title = (r) => ((one(r, "payroll_due")[0] || { facts: {} }).facts.title || "");
+  const heads = J.payrollHeads(sh);
+  ok(heads.map((h) => h.key + ":" + h.side).join(",") === "earn:Basic:dr,earn:HRA:dr,earn:Special Allowance:dr,pfEmp:cr,tds:cr,pt:cr,ded:GMC:cr,net:cr", "the month's heads: each earning Dr, then PF, TDS, PT, the other deductions and the net Cr (" + heads.map((h) => h.key).join(", ") + ")");
+  const r = night(withLines(pay({ ledgers: L3, sheet: sh }), lines)), e = entry(r, "payroll")[0];
+  ok(e && e.ready, "lines saved for every head: a ready journal " + (e ? "" : title(r)));
+  ok(e && line(e, "Basic Salary").dr === 48000 && line(e, "House Rent Allowance").dr === 19000 && line(e, "Special Allowance").dr === 13000 && !line(e, "Salary").dr, "each earning debited to its own ledger (Basic, HRA, Special Allowance), never one salary expense");
+  ok(e && line(e, "PF Payable").cr === 3600 && line(e, "TDS on Salary 192").cr === 2500 && line(e, "Professional Tax Payable").cr === 400 && line(e, "GMC Recovery").cr === 500 && line(e, "Salary Payable").cr === 73000, "each deduction and the net credited to its saved ledger");
+  ok(e && drcr(e) && e.voucher.lines.length === 8 && e.voucher.party === "Salary Payable" && e.checks.every((c) => c.ok), "Dr = Cr (₹80,000), 8 lines, every check passed");
+  ok(e && e.voucher.lines.map((l) => l.ledger).join("|") === "Basic Salary|House Rent Allowance|Special Allowance|PF Payable|TDS on Salary 192|Professional Tax Payable|GMC Recovery|Salary Payable", "the lines in the table's order");
+  const r2 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "earn:HRA": "" })));
+  ok(!entry(r2, "payroll").length && /choose the ledger for HRA on the Payroll page \(step 2\)/.test(title(r2)), "a head with no ledger: Needs you, by name (" + title(r2) + ")");
+  const r3 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { pt: "TDS on Salary 192" })));
+  ok(!entry(r3, "payroll").length && /“TDS on Salary 192” is picked for both TDS and Professional tax/.test(title(r3)), "one ledger for TDS and PT: refused, said plainly");
+  const r4 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "earn:HRA": "Basic Salary" }))), e4 = entry(r4, "payroll")[0];
+  ok(e4 && e4.ready && line(e4, "Basic Salary").dr === 67000, "two earnings the person put on one ledger: allowed, added together");
+  const r5 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "er:pf:dr": "Employer PF Contribution", "er:pf:cr": "PF Payable" }), { employer: true })), e5 = entry(r5, "payroll")[0];
+  ok(e5 && e5.ready && line(e5, "Employer PF Contribution").dr === 3600 && line(e5, "PF Payable").cr === 7200 && drcr(e5), "the employer's PF added to the entry: Dr its expense, Cr the PF payable (with the employee's PF)");
+  const r6 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "er:pf:dr": "Employer PF Contribution", "er:pf:cr": "PF Payable" }), { employer: false })), e6 = entry(r6, "payroll")[0];
+  ok(e6 && !line(e6, "Employer PF Contribution").dr && line(e6, "PF Payable").cr === 3600, "not added (the default): the employer's PF stays out");
+  const r7 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "earn:Basic": "Salary Payable", net: "Salary Payable" })));
+  ok(!entry(r7, "payroll").length, "an earning to the salary payable: refused (" + title(r7).slice(0, 80) + ")");
+  const r8 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "earn:Basic": "GMC Recovery", "ded:GMC": "Basic Salary" })));
+  ok(!entry(r8, "payroll").length && /Not in the right group/.test(title(r8)), "an earning to a liability, not chosen outside its group: not ready (" + title(r8).slice(0, 90) + ")");
+  const r9 = night(withLines(pay({ ledgers: L3, sheet: sh }), Object.assign({}, lines, { "ded:GMC": "Employer PF Contribution" }), { out: ["ded:GMC"] })), e9 = entry(r9, "payroll")[0];
+  ok(e9 && e9.ready && line(e9, "Employer PF Contribution").cr === 500, "a ledger the person chose outside its group (“Use X anyway”): passes as chosen");
+  // no lines saved: the journal as before (one salary expense)
+  const r10 = night(pay({ sheet: sh.map((x) => Object.assign({}, x, { ded: {}, otherDed: 0, net: x.gross - x.tds - x.profTax - x.pf })) })), e10 = entry(r10, "payroll")[0];
+  ok(!Object.keys(J.payrollSettings({}, []).lines).length && e10 && e10.ready && line(e10, "Salary").dr === 80000 && !line(e10, "Basic Salary").dr, "no lines saved: today's journal (Dr Salary) " + (e10 ? "" : title(r10).slice(0, 80)));
+  // the page and the night: the same settings, the same lines (payrollNow, Make the entry now, is the night's own builder)
+  const nowR = J.payrollNow("202610", r.inp);
+  ok(nowR.kind === "made" && J.sameLines(nowR.entry.voucher.lines, e.voucher.lines), "Make the entry now builds the very lines the night does");
+  const s = J.payrollSettings({ payrollLines: Object.assign({ junk: "x", "earn:Bonus": "" }, lines), payrollLedgers: { salaryPayable: "Old Payable", tds: "Old TDS" }, payrollPayable: "Old Payable" }, []);
+  ok(!s.lines.junk && !("earn:Bonus" in s.lines) && s.payable === "Salary Payable" && s.ledgers.salaryPayable === "Salary Payable" && s.ledgers.tds === "TDS on Salary 192" && s.dedLedgers.GMC === "GMC Recovery" && !s.ledgers.salaryExpense,
+    "payrollSettings: only real keys; the saved lines are the client's payable, TDS and deduction ledgers from then on; no single salary expense with three earning ledgers");
+  ok(J.lineClash(heads, { pfEmp: "PF Payable", "er:pf:cr": "PF Payable" }) === "" && /picked for both/.test(J.lineClash(heads, { tds: "X", net: "X" })) && J.lineClash(heads, { "earn:Basic": "S", "earn:HRA": "S" }) === "", "lineClash: earnings together and a contribution's two halves allowed; anything else said");
+}
+
 console.log(fails ? "\n" + fails + " of " + n + " FAILED" : "\nall " + n + " passed");
 process.exit(fails ? 1 : 0);

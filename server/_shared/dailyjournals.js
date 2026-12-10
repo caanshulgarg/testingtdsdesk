@@ -357,16 +357,80 @@ export function payrollPlain(rows) {
 export function payrollSettings(co, heads) {
   const c = co || {}, m = (c.payrollMethod || {}).value, earn = new Set(), not = new Set(), typed = new Set();
   (heads || []).forEach((h) => { const name = String(typeof h === "string" ? h : (h && h.name) || ""), type = typeof h === "string" ? "" : (h && (h.type || h.pay_type)) || ""; if (!name) return; (earningHead(name, type) ? earn : not).add(name); if (String(type).trim()) typed.add(name); });
-  return { method: m === "tally" || m === "journal" ? m : "", journal: Object.assign({}, c.payrollJournal || {}), payable: String(c.payrollPayable || ""),
+  // (next-fix-payroll-redesign) the Payroll page's step 2 table, saved: {head key: ledger} (co.payrollLines) and how it was
+  // saved (co.payrollLinesInfo: {method, employer, out: [keys picked outside their kind's groups], by, at}). Saved lines are
+  // the client's ledgers from then on: the journal's roles and the Tally payable read from them too, so every caller (the
+  // journal, the voucher, the bank's salary match, "salary already booked") uses the same ledgers
+  const lines = linesOf(c), info = c.payrollLinesInfo || {}, has = Object.keys(lines).length > 0;
+  const roleLed = Object.fromEntries(Object.entries(c.payrollLedgers || {}).filter(([k, v]) => PAY_ROLES.includes(k) && String(v || "").trim()));
+  const dedLed = Object.assign({}, c.payrollDedLedgers || {});
+  if (has) {
+    [["tds", "tds"], ["pt", "profTax"], ["pfEmp", "pf"], ["esiEmp", "esi"], ["net", "salaryPayable"]].forEach(([k, r]) => { if (lines[k]) roleLed[r] = lines[k]; });
+    const earnL = Array.from(new Set(Object.keys(lines).filter((k) => k === "gross" || k.startsWith("earn:")).map((k) => lines[k])));
+    if (earnL.length === 1) roleLed.salaryExpense = earnL[0];
+    Object.keys(lines).filter((k) => k.startsWith("ded:")).forEach((k) => { dedLed[k.slice(4)] = lines[k]; });
+  }
+  return { method: m === "tally" || m === "journal" ? m : "", journal: Object.assign({}, c.payrollJournal || {}), payable: String((has && lines.net) || c.payrollPayable || ""),
+    lines, linesOut: [].concat(info.out || []).filter((k) => lines[k]), employer: has && !!info.employer,
     vchType: String(c.payrollVchType || ""), heads: Array.from(earn).sort(), notEarn: Array.from(not).sort(), typed: Array.from(typed).sort(),
     // (the owner, 09-Dec-2026) the ledger of each other deduction (GMC, an advance recovered...) in the payroll journal,
     // chosen on the Payroll page: {deduction's name on the sheet: ledger}
-    dedLedgers: Object.assign({}, c.payrollDedLedgers || {}),
+    dedLedgers: dedLed,
     // (next-fix-payroll-tds) the journal's ledgers picked on the Payroll page (salary expense, TDS on salary, PT, PF, ESI,
     // salary payable): {role: ledger}, used before FinCom's own match and Daily Check's earlier picks
-    ledgers: Object.fromEntries(Object.entries(c.payrollLedgers || {}).filter(([k, v]) => PAY_ROLES.includes(k) && String(v || "").trim())) };
+    ledgers: roleLed };
 }
 export const PAY_ROLES = ["salaryExpense", "tds", "profTax", "pf", "esi", "salaryPayable"];
+
+// ---------------------------------------------------------------- the month's lines, head by head (next-fix-payroll-redesign)
+// (the owner, 10-Dec-2026: "basic dr, allowance dr and so on") one line per head of the sheet, as the Payroll page's step 2
+// table shows it and the journal posts it: each earning Dr to its own ledger, each deduction and the net Cr. The keys are
+// tallyPayroll's (earn:<head> | gross, tds, pt, pfEmp, esiEmp, ded:<head>), "net", and the employer's contributions when
+// added to the entry (er:pf:dr / er:pf:cr, er:esi:dr / er:esi:cr). In Tally a pay head is a ledger, so the one table serves
+// the payroll voucher (its pay heads and payable) and the journal alike
+export const LINE_WORDS = { gross: "Gross pay", tds: "TDS", pt: "Professional tax", pfEmp: "PF (employee)", esiEmp: "ESI (employee)", net: "Net pay",
+  "er:pf:dr": "Employer PF", "er:pf:cr": "Employer PF payable", "er:esi:dr": "Employer ESIC", "er:esi:cr": "Employer ESIC payable" };
+export const lineWords = (k) => LINE_WORDS[k] || String(k || "").replace(/^(earn|ded):/, "");
+export const LINE_KEY = /^(gross|tds|pt|pfEmp|esiEmp|net|earn:.+|ded:.+|er:(pf|esi):(dr|cr))$/;
+// {key: ledger} as saved on the client: only real keys with a ledger, in the order saved
+export function linesOf(co) {
+  const l = (co && co.payrollLines) || {}, o = {};
+  if (l && typeof l === "object" && !Array.isArray(l)) Object.keys(l).forEach((k) => { const v = String(l[k] == null ? "" : l[k]).trim(); if (LINE_KEY.test(k) && v) o[k] = v; });
+  return o;
+}
+// the month's heads with their amounts (sums in paise): earnings in the sheet's order, then PF, ESI, TDS, PT, the other
+// deductions in the sheet's order, the net, and the employer's contributions when o.employer -> [{key, label, side, kind, amount}]
+export function payrollHeads(rows, o = {}) {
+  const earn = new Map(), ded = new Map(), st = { pfEmp: 0, esiEmp: 0, tds: 0, pt: 0 }, add = (m, k, p) => m.set(k, (m.get(k) || 0) + p);
+  let net = 0, pfEr = 0, esiEr = 0;
+  (rows || []).forEach((r) => {
+    const e = Object.entries(r.earn || {}).filter(([, a]) => P(a));
+    if (e.length) e.forEach(([h, a]) => add(earn, "earn:" + h, P(a))); else if (P(r.gross)) add(earn, "gross", P(r.gross));
+    st.pfEmp += P(r.pf); st.esiEmp += P(r.esi); st.tds += P(r.tds); st.pt += P(r.profTax);
+    Object.entries(r.ded || {}).forEach(([h, a]) => { if (P(a)) add(ded, "ded:" + h, P(a)); });
+    net += P(sheetNet(r)); pfEr += P(r.pfEr); esiEr += P(r.esiEr);
+  });
+  const out = [], put = (key, side, kind, p) => { if (p) out.push({ key, label: lineWords(key), side, kind, amount: R(p) }); };
+  earn.forEach((p, k) => put(k, "dr", "earn", p));
+  Object.entries(st).forEach(([k, p]) => put(k, "cr", "ded", p));
+  ded.forEach((p, k) => put(k, "cr", "ded", p));
+  put("net", "cr", "net", net);
+  if (o.employer) { put("er:pf:dr", "dr", "er", pfEr); put("er:pf:cr", "cr", "er", pfEr); put("er:esi:dr", "dr", "er", esiEr); put("er:esi:cr", "cr", "er", esiEr); }
+  return out;
+}
+// the groups a head's ledger belongs in: an earning or the employer's cost an expense, a deduction Duties & Taxes or a current
+// liability, the net a current liability (the salary payable)
+export const LINE_GROUPS = { earn: [G.expense], ded: [G.duties, G.curLiab], net: [G.curLiab], "er:dr": [G.expense], "er:cr": [G.duties, G.curLiab] };
+export const lineGroups = (h) => LINE_GROUPS[h.kind === "er" ? "er:" + h.side : h.kind] || [];
+// one ledger for two heads: only two earnings (Basic and DA both to "Salary", as the person chose), or a contribution's two
+// halves to its one payable (PF employee and employer to "PF Payable"); anything else is said plainly ("" when none)
+const SHARE = [new Set(["pfEmp", "er:pf:cr"]), new Set(["esiEmp", "er:esi:cr"])];
+export function lineClash(heads, lines) {
+  const by = new Map(), w = [];
+  (heads || []).forEach((h) => { const l = String((lines || {})[h.key] || "").trim(); if (!l) return; if (!by.has(l)) by.set(l, []); by.get(l).push(h); });
+  by.forEach((hs, l) => { if (hs.length > 1 && !hs.every((h) => h.kind === "earn") && !SHARE.some((s) => hs.every((h) => s.has(h.key)))) w.push("“" + l + "” is picked for both " + hs.map((h) => h.label).join(" and ") + ". Pick a different ledger for one of them"); });
+  return w.join(". ");
+}
 // (next-fix-payroll-tds) the payroll journal's ledgers for the month's totals: each role the totals need, with the ledger
 // used (the Payroll page's pick, a Daily Check pick, or the one certain by name and group) or the choices to pick from.
 // inp: Daily Check's input (inp.payroll.ledgers: the Payroll page's picks). -> {inp (the picks merged in), needs: [{role,
@@ -410,9 +474,11 @@ const ownTp = (v, ym, cid) => tpIdRe(ym, cid).test(String(v.narr || ""));   // (
 // (salaryClass), a pay head of Tally's payroll (an earning: an expense ledger for payroll, "Basic", "HRA"), or any ledger
 // a payroll-type voucher debits; FinCom's own Tally Payroll vouchers of the month left out when skipOwn (a split month
 // half posted is finished, not taken for salary booked by hand)
+// (next-fix-payroll-redesign) the earnings' ledgers saved on the Payroll page are salary too ("Basic Salary", "HRA")
+const earnLines = (inp) => { const l = ((inp.payroll || {}).lines) || {}; return Object.keys(l).filter((k) => k === "gross" || k.startsWith("earn:")).map((k) => l[k]); };
 function bookedFor(ym, inp0, skipOwn) {
   const inp = withPayrollPins(inp0);
-  const A = groupsOf(inp.books || {}), sbase = (pickLedger("salaryExpense", inp).ledger) || "", ph = new Set(((inp.payroll || {}).heads) || []), ne = new Set(((inp.payroll || {}).notEarn) || []), ty = new Set(((inp.payroll || {}).typed) || []);
+  const A = groupsOf(inp.books || {}), sbase = (pickLedger("salaryExpense", inp).ledger) || "", ph = new Set([].concat(((inp.payroll || {}).heads) || [], earnLines(inp))), ne = new Set(((inp.payroll || {}).notEarn) || []), ty = new Set(((inp.payroll || {}).typed) || []);
   // (third review) a pay head Tally gives a type to goes by its type alone; the name only for one with none
   const not = (l) => ne.has(l) || (!ty.has(l) && !ph.has(l) && notSalaryHeadName(l));
   const V = live(inp.books).filter((v) => !(skipOwn && ownTp(v, ym, inp.clientId)));
@@ -472,6 +538,9 @@ export function payrollOne(ym, rows, inp) {
   // (review) the deductions' ledgers asked for only for a month not booked already (the books first, step 2)
   if (unsplit) return you("Payroll " + label + ": " + unsplit.name + "'s other deductions are not split by head. Book it by hand, or post it through Tally Payroll.");
   if (negHead) return you("Payroll " + label + ": " + negHead + " (other deduction) comes to less than nil for the month. Book it by hand, or post it through Tally Payroll.");
+  // (next-fix-payroll-redesign) the lines saved on the Payroll page (step 2): one Dr line per earning to its own ledger, one Cr
+  // line per deduction and the net; none saved: the journal as before (one salary expense)
+  if (Object.keys(tp.lines || {}).length) return linesJournal(ym, rows, inp, { key, dedupe, label, date, base, you, tot, per });
   { const noLed = dedHeads.filter((h) => !String(dl[h] || "").trim());
     if (noLed.length) return you("Payroll " + label + ": choose the ledger for " + noLed.join(", ") + " (other deduction" + (noLed.length > 1 ? "s" : "") + ") on the Payroll page.", { waits: true }); }
   // 3. the ledgers, certainly
@@ -503,6 +572,45 @@ export function payrollOne(ym, rows, inp) {
   const f = finding("payroll_due", key, "resolved", Object.assign({}, base, { amt: tot.gross, short: "Payroll " + label }), ev);
   const e = entryOf(f, "payroll", dedupe, voucher, "Payroll", ev, checks);
   if (!e.ready) return you("Payroll " + label + ": " + checks.filter((c) => !c.ok).map((c) => c.why || CHECK_WORDS[c.k]).join("; "), { amt: tot.gross });
+  return { finding: f, entry: e };
+}
+
+// (next-fix-payroll-redesign) the payroll journal from the lines saved on the Payroll page: each head of the month (payrollHeads)
+// to its saved ledger, earnings Dr, deductions and the net Cr, the employer's contributions when added (Dr expense, Cr
+// payable). Exact or nothing: a head with no ledger, one ledger on two heads, a head below nil, or the earnings not the gross
+// is Needs you, by name; then the same checks as the journal before (Dr = Cr, ledgers in Tally and in their groups, two ways)
+function linesJournal(ym, rows, inp, c) {
+  const { key, dedupe, label, base, you, tot, per, date } = c, tp = inp.payroll || {}, lines = tp.lines || {}, out = new Set(tp.linesOut || []);
+  const heads = payrollHeads(rows, { employer: !!tp.employer });
+  const miss = heads.filter((h) => !String(lines[h.key] || "").trim());
+  if (miss.length) return you("Payroll " + label + ": choose the ledger for " + miss.map((h) => h.label).join(", ") + " on the Payroll page (step 2).", { amt: tot.gross, waits: true });
+  const neg = heads.find((h) => h.amount < 0);
+  if (neg) return you("Payroll " + label + ": " + neg.label + " comes to less than nil for the month. Book it by hand.", { amt: tot.gross });
+  const clash = lineClash(heads, lines);
+  if (clash) return you("Payroll " + label + ": " + clash + " (on the Payroll page, step 2).", { amt: tot.gross, waits: true });
+  const earnP = heads.filter((h) => h.kind === "earn").reduce((s, h) => s + P(h.amount), 0);
+  if (earnP !== P(tot.gross)) return you("Payroll " + label + ": the earnings come to " + inr(R(earnP)) + ", the gross is " + inr(tot.gross) + ".", { amt: tot.gross });
+  const lines0 = heads.map((h) => (h.side === "dr" ? { ledger: lines[h.key], dr: h.amount } : { ledger: lines[h.key], cr: h.amount }));
+  const L = merge(lines0), A = groupsOf(inp.books || {});
+  // two ways: the plain sums from the sheet's rows against the lines (the employer's lines, outside the employee's pay, apart)
+  const plain = payrollPlain(rows), emp = heads.filter((h) => h.kind !== "er");
+  const drP = emp.filter((h) => h.side === "dr").reduce((s, h) => s + P(h.amount), 0), crP = emp.filter((h) => h.side === "cr").reduce((s, h) => s + P(h.amount), 0);
+  const agree = !plain.bad && plain.adds && P(plain.gross) === P(tot.gross) && P(plain.net) === P(tot.net) && drP === P(plain.gross) && crP === P(plain.tds) + P(plain.profTax) + P(plain.pf) + P(plain.esi) + P(plain.net) + P(plain.other);
+  const voucher = { type: "Journal", kind: "payroll", date, no: "", party: lines.net || lines[heads[0].key], period: ym, book: inp.bookId || "", lines: L,
+    narration: "Salary for " + label + " as per the salary sheet (" + rows.length + " employee" + (rows.length === 1 ? "" : "s") + ")" };
+  // each ledger in its kind's groups (an expense, Duties & Taxes or a current liability), unless the person chose it there anyway
+  const roles = heads.filter((h) => !out.has(h.key)).map((h) => { const gs = lineGroups(h); return [lines[h.key], (A2, x) => gs.some((g) => A2.under(x, g)), h.kind === "earn" || (h.kind === "er" && h.side === "dr") ? "an expense" : h.kind === "net" ? "current liabilities" : "Duties & Taxes or current liabilities"]; });
+  const checks = baseChecks(voucher, inp, roles);
+  checks.push({ k: "duplicate", ok: true, why: "" });
+  checks.push({ k: "adds", ok: plain.adds && !plain.bad, why: plain.bad ? plain.bad + " does not add up" : "" });
+  checks.push({ k: "twoways", ok: agree, why: agree ? "" : "The plain sums and the journal differ" });
+  const ev = [{ t: "salary", ref: "sheet:" + ym, label: "Salary sheet " + label + " · " + rows.length + " employee" + (rows.length === 1 ? "" : "s") },
+    { t: "salary", ref: "sheet:" + ym + ":tot", label: heads.map((h) => (h.side === "dr" ? "Dr " : "Cr ") + h.label + " " + inr(h.amount) + " → " + lines[h.key]).join(" · ") }]
+    .concat(per.slice(0, 4).map((p, i) => ({ t: "salary", ref: "sheet:" + ym + ":" + i, label: p.name + ": " + inr(p.gross) + (p.ded ? " − " + inr(p.ded) : "") + " = " + inr(p.net) })))
+    .concat(per.length > 4 ? [{ t: "salary", ref: "sheet:" + ym + ":more", label: "and " + (per.length - 4) + " more on the sheet" }] : []);
+  const f = finding("payroll_due", key, "resolved", Object.assign({}, base, { amt: tot.gross, short: "Payroll " + label }), ev);
+  const e = entryOf(f, "payroll", dedupe, voucher, "Payroll", ev, checks);
+  if (!e.ready) return you("Payroll " + label + ": " + checks.filter((x) => !x.ok).map((x) => x.why || CHECK_WORDS[x.k]).join("; "), { amt: tot.gross });
   return { finding: f, entry: e };
 }
 

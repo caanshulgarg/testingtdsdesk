@@ -461,7 +461,9 @@ export function builderRows(rows) {
   if (!c.ok) return { why: c.bad.length ? c.bad[0].name + ": " + c.bad[0].why.join("; ") : c.months.length !== 1 ? "The sheet must be one month" : "The sheet does not add up" };
   // (09-Dec-2026) other deductions go with their heads: the journal credits each to the ledger chosen for it (dedLedgers)
   return { rows: rows.map((r) => ({ name: r.name, code: r.code || "", pan: r.pan || "", date: r.date, gross: r.gross, tds: r.tds, profTax: r.profTax, pf: r.pf, esi: r.esi, net: r.net,
-    otherDed: r.otherDed || 0, ded: Object.assign({}, r.ded || {}), surcharge: 0, cess: 0 })) };
+    otherDed: r.otherDed || 0, ded: Object.assign({}, r.ded || {}), surcharge: 0, cess: 0,
+    // (next-fix-payroll-redesign) each earning head, and the employer's contributions, for the journal head by head
+    earn: Object.assign({}, r.earn || {}), pfEr: r.pfEr || 0, esiEr: r.esiEr || 0 })) };
 }
 // the salary sheet kept with the books (b.salary, as TDS24Q keeps it for 24Q): this month's rows replace the same month's.
 // (review 7) what 24Q read for an employee that a pay sheet does not carry (the exemptions, the standard deduction,
