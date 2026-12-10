@@ -23,7 +23,8 @@ import * as TP from "../../lib/tallyPayroll.js";
 import * as TPost from "../../lib/payrollPost.js";
 import PostedSay from "./PostedSay.jsx";
 import Steps from "./Steps.jsx";
-import { payrollOne, payrollLedgers } from "../../../../server/_shared/dailyjournals.js";
+import { payrollOne, payrollLedgers, payrollSettings, ROLES } from "../../../../server/_shared/dailyjournals.js";
+import { groupsOf } from "../../../../server/_shared/nightchecks.js";
 import { twinFix } from "../../lib/payrollTwins.js";
 import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
@@ -48,8 +49,9 @@ const firmRules = () => (typeof S === "object" && S.firm && S.firm.payrollFormat
 const saveFirm = () => { try { Store.saveFirm(); } catch (e) { /* kept on this page */ } };
 const liveRules = (co) => (co.payrollFormats || []).filter((r) => !r.deleted).concat(firmRules().filter((r) => !r.deleted && !(co.payrollFormats || []).some((c) => !c.deleted && c.fp === r.fp)));
 // a layout put aside (Map again, Delete): the client's and the firm's copies of it (the same key)
-function putAside(co, rule, why) {
-  const at = new Date().toISOString(), mark = (r) => { if (r && !r.deleted && (r.id === rule.id || r.fp === rule.fp)) r.deleted = { at, by: who(), why }; };
+// (review) exact: only the copies of that very layout (its fp), never one that merely shares an id
+function putAside(co, rule, why, exact) {
+  const at = new Date().toISOString(), mark = (r) => { if (r && !r.deleted && (exact ? r.fp === rule.fp : r.id === rule.id || r.fp === rule.fp)) r.deleted = { at, by: who(), why }; };
   (co.payrollFormats || []).forEach(mark); firmRules().forEach(mark); saveCo(co); saveFirm();
 }
 const savedDay = (at) => (at ? String(at).slice(8, 10) + "-" + String(at).slice(5, 7) + "-" + String(at).slice(0, 4) : "");
@@ -110,7 +112,10 @@ export function settingsNeed(co, rows, ledgers, once) {
     const dl = co.payrollDedLedgers || {}, ded = Array.from(new Set(rows.flatMap((r) => Object.keys(r.ded || {}).filter((h) => Number((r.ded || {})[h])))));
     ded.filter((h) => !dl[h]).forEach((h) => need.push("Pick the ledger for " + h));
     // (next-fix-payroll-tds) the journal's own ledgers (TDS on salary, PF payable...) FinCom cannot be sure of: picked here
-    journalNeeds(co, rows, ledgers).filter((n) => !n.ledger).forEach((n) => need.push("Pick the " + n.what + " ledger"));
+    const jn = journalNeeds(co, rows, ledgers);
+    if (jn.error) need.push("FinCom couldn’t check the ledgers: " + jn.error);
+    jn.needs.filter((n) => !n.ledger).forEach((n) => need.push("Pick the " + n.what + " ledger"));
+    if (jn.clash) need.push(jn.clash);
   } else {
     const pd = payData(), { missing } = TP.payHeadPlan(rows, pd.heads || {}, co.payHeadPlan || {});
     if (Object.keys(pd.heads || {}).length) missing.forEach((k) => need.push("Pick the Tally pay head for " + TP.keyWords(k)));
@@ -241,7 +246,8 @@ function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, op
     {chk.bad.slice(0, 3).map((b, i) => <p key={i} className="pr-line bad">{b.name}: {b.why.join("; ")}</p>)}
     {chk.bad.length > 3 && <p className="pr-line bad">and {chk.bad.length - 3} more to check (Employees, below).</p>}
     {twin && <div className="pr-warn" data-twin=""><p className="pr-line">{"The sheet has " + twin.from.join(", ") + " twice. The saved layout reads the first " + (twin.from.length === 1 ? "column" : "group") + " (the monthly rate), so " + chk.bad.slice(0, 3).map((b) => b.name).join(", ") + (chk.bad.length > 3 ? " and " + (chk.bad.length - 3) + " more" : "") + (chk.bad.length === 1 ? " does" : " do") + " not add up. With " + twin.to.join(", ") + " (what was earned for the days paid) every employee adds up."}</p>
-      {canWrite() && <div className="pr-acts"><button type="button" className="btn small" onClick={onTwin} data-twin-use="">{"Read " + twin.to.join(", ") + " instead"}</button><span className="note">The layout is saved again this way, for the next sheets too.</span></div>}</div>}
+      {canWrite() ? <div className="pr-acts"><button type="button" className="btn small" onClick={onTwin} data-twin-use="">{"Read " + twin.to.join(", ") + " instead"}</button><span className="note">The layout is saved again this way for every client that uses it.</span></div>
+        : <p className="pr-line note" data-twin-off="">Only the owner or staff can change the saved layout: ask them to press “Read {twin.to.join(", ")} instead” here.</p>}</div>}
     {left && <p className="pr-line note" data-left-out="">{left}</p>}
     <More label="Employees" id="employees"><Employees rows={rows} chk={chk} />
       {chk.tot.pfEr || chk.tot.esiEr ? <p className="note">Employer’s PF {rs(chk.tot.pfEr)} and ESI {rs(chk.tot.esiEr)}: not in the employee’s pay.</p> : null}</More>
@@ -297,33 +303,48 @@ function Lines({ lines }) {
     <tfoot><tr><td>Total</td><td className="n">{rs(dr)}</td><td className="n">{rs(cr)}</td></tr></tfoot></table>;
 }
 function inputFor(co, ledgers) {
-  try { return inputOf(co.id, { ledgers }); } catch (e) { return { books: books(), ledgers, picks: {}, picksOut: {}, drafts: [], closed: [] }; }
+  let i; try { i = inputOf(co.id, { ledgers }); } catch (e) { i = { books: books(), ledgers, picks: {}, picksOut: {}, drafts: [], closed: [] }; }
+  // (review) the settings of THIS co (a pick being tried is checked before it is kept), not the stored client's
+  const s = payrollSettings(co, []);
+  i.payroll = Object.assign({}, i.payroll || {}, { method: s.method, journal: s.journal, payable: s.payable, vchType: s.vchType, dedLedgers: s.dedLedgers, ledgers: s.ledgers });
+  return i;
 }
 // (the owner, 09-Dec-2026: "yes for adding a ledger of deduction") the ledger each other deduction (GMC, an advance...)
 // is credited to in the journal, kept on the client as its other payroll settings are (now in step 3, Settings)
 // (next-fix-payroll-tds, the owner 10-Dec-2026: "asks to choose TDS ledger with no way to go ahead") the journal's own
 // ledgers (salary expense, TDS on salary, PT, PF, ESI, salary payable) for this month's totals: the one FinCom is sure of,
 // or the one picked here (co.payrollLedgers, read by Daily Check's builder the same way), or the choices to pick from
+// -> {needs, dropped (picks whose ledger is no longer in Tally), clash (plain words, or ""), error (why the check failed, or "")}
 export function journalNeeds(co, rows, ledgers) {
   try {
-    const br = PS.builderRows(rows || []); if (!br.rows || !br.rows.length) return [];
+    const br = PS.builderRows(rows || []); if (!br.rows || !br.rows.length) return { needs: [], dropped: [], clash: "", error: "" };
     const sum = (k) => br.rows.reduce((s, r) => s + Math.round((Number(r[k]) || 0) * 100), 0) / 100;
-    return payrollLedgers({ tds: sum("tds"), pt: sum("profTax"), pf: sum("pf"), esi: sum("esi"), net: sum("net") }, inputFor(co, ledgers)).needs;
-  } catch (e) { return []; }
+    const r = payrollLedgers({ tds: sum("tds"), pt: sum("profTax"), pf: sum("pf"), esi: sum("esi"), net: sum("net") }, inputFor(co, ledgers));
+    return { needs: r.needs, dropped: r.dropped, clash: r.clash, error: "" };
+  } catch (e) { return { needs: [], dropped: [], clash: "", error: String((e && e.message) || e) }; }
 }
+// a ledger outside the role's usual groups is offered as Daily Check offers it: "Use X anyway (under Y)"
 function LedgerPick({ n, co, ledgers, onPick }) {
   const v = (co.payrollLedgers || {})[n.role] || "", cands = (n.cands || []).map((c) => c.ledger).filter((l) => ledgers.includes(l));
+  const A = groupsOf(books()), R0 = ROLES[n.role] || { groups: [] }, inGroup = (l) => R0.groups.some((g) => A.under(l, g));
+  const word = (l) => (inGroup(l) ? l : "Use “" + l + "” anyway (under " + ((A.path(l) || [])[0] || "another group") + ")");
   return <label className="pr-hp" data-journal-ledger={n.role}>{n.what.replace(/^./, (c) => c.toUpperCase())} ledger <select value={ledgers.includes(v) ? v : ""} disabled={!canWrite()} onChange={(ev) => onPick(n.role, ev.target.value)} aria-label={"Ledger for " + n.what} data-pick-ledger={n.role}>
     <option value="">{n.ledger && !v ? "As FinCom finds it (" + n.ledger + ")" : "Pick the ledger"}</option>
-    {cands.length > 0 && <optgroup label="Likely">{cands.map((l) => <option key={"c" + l} value={l}>{l}</option>)}</optgroup>}
-    <optgroup label="All ledgers">{ledgers.filter((l) => !cands.includes(l)).map((l) => <option key={l} value={l}>{l}</option>)}</optgroup></select></label>;
+    {cands.length > 0 && <optgroup label="Likely">{cands.map((l) => <option key={"c" + l} value={l} data-outside={inGroup(l) ? undefined : ""}>{word(l)}</option>)}</optgroup>}
+    <optgroup label="All ledgers">{ledgers.filter((l) => !cands.includes(l)).map((l) => <option key={l} value={l} data-outside={inGroup(l) ? undefined : ""}>{word(l)}</option>)}</optgroup></select></label>;
 }
 function JournalSettings({ co, rows, ledgers, onChange }) {
   const dedHeads = Array.from(new Set(rows.flatMap((r) => Object.keys(r.ded || {}).filter((h) => Number((r.ded || {})[h])))));
-  const dl = co.payrollDedLedgers || {}, setDed = (h, v) => { const x = Object.assign({}, co.payrollDedLedgers || {}); if (v) x[h] = v; else delete x[h]; co.payrollDedLedgers = x; saveCo(co); onChange && onChange(); };
-  const needs = journalNeeds(co, rows, ledgers), open = needs.filter((n) => !n.ledger), sure = needs.filter((n) => n.ledger);
-  const setLed = (r, v) => { const x = Object.assign({}, co.payrollLedgers || {}); if (v) x[r] = v; else delete x[r]; co.payrollLedgers = x; saveCo(co); onChange && onChange(); };
+  const [said, setSaid] = useState("");
+  // (review) a pick that would put one ledger on two roles, or a deduction on the salary payable or expense ledger, is refused
+  const tryPut = (k, x) => { const c = journalNeeds(Object.assign({}, co, { [k]: x }), rows, ledgers).clash; if (c) { setSaid(c + "."); say(c + "."); return; } setSaid(""); co[k] = x; saveCo(co); onChange && onChange(); };
+  const dl = co.payrollDedLedgers || {}, setDed = (h, v) => { const x = Object.assign({}, co.payrollDedLedgers || {}); if (v) x[h] = v; else delete x[h]; tryPut("payrollDedLedgers", x); };
+  const jn = journalNeeds(co, rows, ledgers), needs = jn.needs, open = needs.filter((n) => !n.ledger), sure = needs.filter((n) => n.ledger);
+  const setLed = (r, v) => { const x = Object.assign({}, co.payrollLedgers || {}); if (v) x[r] = v; else delete x[r]; tryPut("payrollLedgers", x); };
   return <>
+    {jn.error && <p className="pr-line bad" data-journal-error="">{"FinCom couldn’t check the ledgers: " + jn.error + ". Read the books again, then try once more."}</p>}
+    {jn.dropped.length > 0 && <p className="pr-line bad" data-journal-dropped="">{jn.dropped.map((d) => "Your pick “" + d.ledger + "” for the " + d.what + " ledger is no longer in Tally").join(". ") + ". Pick it again below."}</p>}
+    {(said || jn.clash) && <p className="pr-line bad" data-journal-clash="" role="status">{said || jn.clash + "."}</p>}
     {open.length > 0 && <div className="pr-heads" data-journal-ledgers="">{open.map((n) => <LedgerPick key={n.role} n={n} co={co} ledgers={ledgers} onPick={setLed} />)}
       <p className="pr-line note" data-journal-ledgers-why="">{open.map((n) => (n.why || "") + (n.cands && n.cands.length ? "" : ": pick it from the list, or create it in Tally and read the books again")).filter(Boolean).join(". ") + "."}</p></div>}
     {sure.length > 0 && <More label={"Ledgers used (" + sure.length + "): " + sure.map((n) => n.ledger).join(", ")} id="journal-ledgers"><div className="pr-heads">{sure.map((n) => <LedgerPick key={n.role} n={n} co={co} ledgers={ledgers} onPick={setLed} />)}</div></More>}
@@ -364,6 +385,8 @@ function TallySettings({ co, rows, ledgers, onChange }) {
   const { plan, missing } = TP.payHeadPlan(rows, heads, co.payHeadPlan || {}), found = TPost.payableOf(co, ledgers);
   const pick = (k, v) => { co.payHeadPlan = Object.assign({}, co.payHeadPlan, { [k]: v }); saveCo(co); onChange && onChange(); };
   const setCo = (k, v) => { if (v) co[k] = v; else delete co[k]; saveCo(co); onChange && onChange(); };
+  // (review) "create it in Tally" only when Tally has no pay head at all to offer
+  const hopt = { payable: co.payrollPayable || found }, noHead = (k) => { const h = TP.headsFor(k, heads, hopt); return !h.fit.length && !h.rest.length; };
   const types = TPost.vchTypesOf(pd, books()), payables = ledgers.filter((l) => /payable|salar|outstanding|due/i.test(l));
   return <>
     <div className="pr-heads" data-tp-settings="">
@@ -373,16 +396,16 @@ function TallySettings({ co, rows, ledgers, onChange }) {
         {types.map((t) => <option key={t} value={t === "Payroll" ? "" : t}>{t}</option>)}</select></label>
     </div>
     {missing.length > 0 && Object.keys(heads).length > 0 && <div className="pr-heads" data-pick-heads="">{missing.map((k) => <label key={k} className="pr-hp">{TP.keyWords(k)} → <select value={plan[k] || ""} disabled={!canWrite()} onChange={(ev) => pick(k, ev.target.value)} aria-label={"Tally pay head for " + TP.keyWords(k)} data-pick-head={k}>
-      <option value="">Pick the pay head</option><HeadOpts k={k} heads={heads} /></select></label>)}
-      {missing.some((k) => !TP.headsFor(k, heads).fit.length) && <p className="pr-line note" data-no-fit="">{missing.filter((k) => !TP.headsFor(k, heads).fit.length).map((k) => "Tally has no " + (k.startsWith("earn:") || k === "gross" ? "earning" : "deduction") + " pay head for " + TP.keyWords(k) + ": create it in Tally (Gateway of Tally › Create › Payroll Masters: Pay Head), then read the books again").join(". ") + "."}</p>}</div>}
+      <option value="">Pick the pay head</option><HeadOpts k={k} heads={heads} o={hopt} /></select></label>)}
+      {missing.some(noHead) && <p className="pr-line note" data-no-fit="">{missing.filter(noHead).map((k) => "Tally has no " + (k.startsWith("earn:") || k === "gross" ? "earning" : "deduction") + " pay head for " + TP.keyWords(k) + ": create it in Tally (Gateway of Tally › Create › Payroll Masters: Pay Head), then read the books again").join(". ") + "."}</p>}</div>}
     {ym && Object.keys(plan).length > 0 && !missing.length && <More label={"Pay heads used (" + Object.keys(plan).length + "): " + Object.keys(plan).map((k) => TP.keyWords(k) + " → " + plan[k]).join(", ")} id="heads-picked"><div className="pr-heads">{Object.keys(plan).map((k) => <label key={k} className="pr-hp">{TP.keyWords(k)} → <select value={plan[k] || ""} disabled={!canWrite()} onChange={(ev) => pick(k, ev.target.value)} aria-label={"Tally pay head picked for " + TP.keyWords(k)} data-pick-head={k}>
-      <HeadOpts k={k} heads={heads} cur={plan[k]} /></select></label>)}</div></More>}
+      <HeadOpts k={k} heads={heads} o={hopt} cur={plan[k]} /></select></label>)}</div></More>}
   </>;
 }
 // (next-fix-payroll-tds) a sheet head's choices: Tally's pay heads of its kind first (a deduction: its deduction pay heads),
 // then the other pay heads; never a ledger with no pay type
-function HeadOpts({ k, heads, cur }) {
-  const { fit, rest } = TP.headsFor(k, heads);
+function HeadOpts({ k, heads, cur, o }) {
+  const { fit, rest } = TP.headsFor(k, heads, o);
   return <>{cur && !fit.includes(cur) && !rest.includes(cur) && <option value={cur}>{cur}</option>}{fit.length > 0 && <optgroup label={k.startsWith("earn:") || k === "gross" ? "Earnings" : "Deductions"}>{fit.map((h) => <option key={h} value={h}>{h}</option>)}</optgroup>}
     {rest.length > 0 && <optgroup label="Other pay heads">{rest.map((h) => <option key={h} value={h}>{h}</option>)}</optgroup>}</>;
 }
@@ -576,6 +599,9 @@ function KeptMonths({ list, onOpen, onEdit }) {
 // the books a save may go into: this client's, fully open (never the placeholder put up while they open)
 const openFor = (cid) => { const b = books(); return !!(b && b.cid === cid && !b.loading); };
 // ---------------------------------------------------------------- the page
+// twinFix once a sheet read and month (it reads every row twice)
+const twins = new WeakMap();
+function twinOf(st, m) { const c = twins.get(st); if (c && c.m === m) return c.v; const v = twinFix(st.rule, st.grid, st.hi, { month: m }); twins.set(st, { m, v }); return v; }
 export default function PayrollPage() {
   const co = CO(), [st, setSt] = useState(null), [manual, setManual] = useState(false), [ym, setYm] = useState(curYm()), [ledgers, setLedgers] = useState([]), [kept, setKept] = useState(false), [sure, setSure] = useState(false), [drafts, setDrafts] = useState({}), [sureMade, setSureMade] = useState(null), [, kick] = useState(0), [made, setMade] = useState(false), [tick, setTick] = useState(0), [saved, setSaved] = useState(0), [remapId, setRemapId] = useState(""), [showRules, setShowRules] = useState(false);
   useEffect(() => { let on = true; import("../../lib/asstEntries.js").then((A) => A.clientLedgers(co)).then((l) => { if (on && l) setLedgers(l.map((x) => x.name)); }).catch(() => {}); return () => { on = false; }; }, [co && co.id]);
@@ -632,10 +658,10 @@ export default function PayrollPage() {
   };
   const rows = st && st.step === "read" ? st.rows : null, chk = rows ? PS.check(rows) : null, month = chk ? chk.months[0] || "" : "";
   // (next-fix-payroll-tds) a layout reading the monthly rate where the sheet also has what was earned: offered the twins
-  const twin = rows && !chk.ok && st.rule && st.grid && !kept ? twinFix(st.rule, st.grid, st.hi, { month: st.month || ym }) : null;
+  const twin = rows && !chk.ok && st.rule && st.grid && !kept ? twinOf(st, st.month || ym) : null;
   const useTwin = () => {
     if (!twin || !canWrite()) return;
-    putAside(co, st.rule, "mapped again");
+    putAside(co, st.rule, "mapped again", true);
     const rule = PS.makeRule(st.head, st.sheet, twin.mapping, { by: who(), name: st.rule.name });
     co.payrollFormats = (co.payrollFormats || []).concat([rule]); saveCo(co);
     if (typeof S === "object" && S.firm) { S.firm.payrollFormats = firmRules().concat([Object.assign(JSON.parse(JSON.stringify(rule)), { name: PS.layoutName(st.head) })]); saveFirm(); }

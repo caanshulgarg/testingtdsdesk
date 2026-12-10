@@ -12,7 +12,7 @@
 import * as E from "../_shared/gst3b.js";
 import { books as engineBooks } from "../gst-run/engine.js";
 import { ymd, num, r2 } from "../_shared/nightchecks.js";
-import { gstMonths, pickLedger, picksOf, excludedOf, draftState, retriedOf, LOOKBACK, payrollSettings } from "../_shared/dailyjournals.js";
+import { gstMonths, pickLedger, withPayrollPins, picksOf, excludedOf, draftState, retriedOf, LOOKBACK, payrollSettings } from "../_shared/dailyjournals.js";
 
 const G = globalThis;
 // the app's globals the engine reads (S, CO) for the length of one call, then put back
@@ -153,6 +153,8 @@ export function nightInput(rows, b, x) {
     // may be in Tally until its day was read after it was sent
     daysAt: Object.fromEntries((rows.days || []).filter((r) => r && r.day).map((r) => [String(r.day).slice(0, 10), String(r.at || "")])),
   };
+  // (next-fix-payroll-tds review) the Payroll page's journal ledgers count as the person's picks for every check of the night
+  Object.assign(out, withPayrollPins(out));
   // (phase 2) a salary line is paid against the salary payable ledger only when that ledger is certain
   out.ledgersFor.salaryPayable = pickLedger("salaryPayable", out).ledger || "";
   // (review H2) the client's salary ledger: its group says what else is salary

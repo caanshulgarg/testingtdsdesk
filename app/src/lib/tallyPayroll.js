@@ -96,11 +96,14 @@ const dedType = (t) => /deduction|statutory|loan|advance/i.test(t || "") && !/em
 const earnType = (t) => /earning|reimburse|bonus|gratuity/i.test(t || "") || !String(t || "").trim();
 // (next-fix-payroll-tds) the pay heads to offer for a sheet head ("tds", "ded:GMC", "earn:Basic"...): {fit: the pay heads of
 // its kind (a deduction: Tally's employee deductions and statutory deductions; an earning: the earnings), the likeliest
-// first; rest: the other pay heads (never a ledger with no pay type, such as Salary Payable)}
-export function headsFor(k, heads) {
-  const H = heads || {}, names = Object.keys(H).filter((n) => String((H[n] || {}).type || "").trim()), ded = String(k).startsWith("ded:") || !!STAT[k];
+// first, and one with no type (books read before bridge 2.4.4, or a pay head Tally gave no type) that is named like it;
+// rest: every other pay head, typed or not. Left out only what is no pay head: the salary payable ledger (o.payable) and a
+// ledger with no type whose name ends in Payable ("Salary Payable", "EPFO Payable"), unless named like the head itself
+export function headsFor(k, heads, o = {}) {
+  const H = heads || {}, ty = (n) => String((H[n] || {}).type || "").trim(), ded = String(k).startsWith("ded:") || !!STAT[k];
   const label = nk(String(k).replace(/^(earn|ded):/, "")), likely = (n) => ((STAT[k] ? STAT[k](n, H[n] || {}) : nk(n) === label || (label && (nk(n).includes(label) || label.includes(nk(n))))) ? 0 : 1);
-  const fit = names.filter((n) => (ded ? dedType(H[n].type) : earnType(H[n].type) && !/employer/i.test(H[n].type))).sort((a, b) => likely(a) - likely(b) || a.localeCompare(b));
+  const names = Object.keys(H).filter((n) => n !== o.payable && !(!ty(n) && /\b(payable|outstanding)\s*$/i.test(n) && likely(n)));
+  const fit = names.filter((n) => (ty(n) ? (ded ? dedType(ty(n)) : earnType(ty(n)) && !/employer/i.test(ty(n))) : likely(n) === 0)).sort((a, b) => likely(a) - likely(b) || a.localeCompare(b));
   return { fit, rest: names.filter((n) => !fit.includes(n)).sort((a, b) => a.localeCompare(b)) };
 }
 export function payHeadPlan(rows, heads, saved) {

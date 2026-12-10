@@ -44,7 +44,8 @@ HEADS = {"Basic Salary": ["Earnings for Employees", "Fixed"], "Special Allowance
 LEDGERS = {"Salary Payable": "Provisions", "EPFO Payable": "Duties & Taxes", "TDS 194J": "Duties & Taxes", "TDS 194C": "Duties & Taxes", "Tds 194-I(A)": "Duties & Taxes", "194J TDS 2023-24": "Duties & Taxes",
   "Basic Salary": "Indirect Expenses", "Special Allowance": "Indirect Expenses", "House Rent Allowance": "Indirect Expenses", "Dearness Allowance": "Indirect Expenses", "Arrear": "Indirect Expenses", "Varriable": "Indirect Expenses",
   "Reimburesement Pay Head": "Indirect Expenses", "Employer EPF @3.67%": "Indirect Expenses", "Employer EPS @8.33%": "Indirect Expenses", "ADMIN Charges @.50%": "Indirect Expenses", "EDIL @.50%": "Indirect Expenses",
-  "PF Employee Contribution": "Duties & Taxes", "ESIC Employee Contribution": "Duties & Taxes", "GMC": "Current Liabilities", "TDS Payable U/S 192B": "Duties & Taxes", "Other Deduction": "Current Liabilities", "Advance Salary": "Current Assets"}
+  "PF Employee Contribution": "Duties & Taxes", "ESIC Employee Contribution": "Duties & Taxes", "GMC": "Current Liabilities", "TDS Payable U/S 192B": "Duties & Taxes", "Other Deduction": "Current Liabilities", "Advance Salary": "Current Assets",
+  "Staff Salary": "Indirect Expenses"}   # with Salary: two plain salary expense ledgers, so the journal's is truly asked
 
 # ---------------------------------------------------------------- the made-up sheet of the owner's shape
 # name, code, monthly salary, days paid (of 30), PF, ESIC, GMC (fractions of a paisa, as the owner's sheet keeps them), TDS, advance
@@ -106,6 +107,8 @@ const inp2 = { books: b2, ledgers: Object.keys(b2.under || {}), picks: {}, picks
 const co = { payrollMethod: { value: "journal" } }, waits = payrollOne("202611", sheet, Object.assign({}, inp2, { payroll: payrollSettings(co, []) }));
 const pinned = payrollOne("202611", sheet, Object.assign({}, inp2, { payroll: payrollSettings(Object.assign({}, co, { payrollLedgers: { salaryExpense: "Basic Salary", junk: "x" } }), []) }));
 process.stdout.write(JSON.stringify({ plan: plan.plan, missing: plan.missing, fitDed: TP.headsFor("ded:Advance /OtherDeduction", heads), fitTds: TP.headsFor("tds", heads).fit[0],
+  old: TP.headsFor("ded:Advance /OtherDeduction", Object.fromEntries(Object.keys(heads).map((n) => [n, { type: "", stat: "", it: "" }])), { payable: "Salary Payable" }),
+  oldTds: TP.headsFor("tds", Object.fromEntries(Object.keys(heads).map((n) => [n, { type: "", stat: "", it: "" }]))).fit,
   tds: pickLedger("tds", inp), pf: pickLedger("pf", inp), waits: waits && waits.finding.facts.title, waitsPicks: ((waits && waits.picks) || []).map((p) => p.facts.role),
   pinned: pinned && pinned.entry ? pinned.entry.voucher.lines : null }));
 """
@@ -115,6 +118,8 @@ ok(N["plan"].get("tds") == "TDS Payable U/S 192B" and N["plan"].get("pfEmp") == 
 ok(N["missing"] == ["ded:Advance /OtherDeduction"], "only the deduction with no pay head of its name is asked (%s)" % N["missing"])
 ok("Other Deduction" in N["fitDed"]["fit"] and "Salary Payable" not in N["fitDed"]["fit"] + N["fitDed"]["rest"] and "Basic Salary" not in N["fitDed"]["fit"] and N["fitTds"] == "TDS Payable U/S 192B",
    "a deduction's choices: Tally's deduction pay heads first, never a ledger with no pay type (%s)" % N["fitDed"]["fit"])
+ok(len(N["old"]["fit"]) + len(N["old"]["rest"]) >= 15 and "Other Deduction" in N["old"]["fit"] + N["old"]["rest"] and "Salary Payable" not in N["old"]["fit"] + N["old"]["rest"] and "EPFO Payable" not in N["old"]["rest"] and N["oldTds"] == ["TDS Payable U/S 192B"],
+   "pay heads read before bridge 2.4.4 (no types): still offered, TDS's first; never the payable ledgers (%d)" % (len(N["old"]["fit"]) + len(N["old"]["rest"])))
 ok(N["tds"].get("ledger") == "TDS Payable U/S 192B" and N["pf"].get("ledger") == "EPFO Payable", "the journal's TDS on salary ledger: TDS Payable U/S 192B among the 194J/194C ledgers; PF payable: EPFO Payable (%s, %s)" % (N["tds"], N["pf"]))
 ok("pick the salary expense ledger" in (N["waits"] or "") and N["waitsPicks"] == ["salaryExpense"] and N["pinned"] and any(l["ledger"] == "Basic Salary" and l.get("dr") for l in N["pinned"]),
    "two salary expense ledgers: asked; picked on the Payroll page (co.payrollLedgers): the night's builder uses it (%s)" % N["waits"])
@@ -205,6 +210,10 @@ try:
         tw = txt(pg, "[data-twin]")
         ok("Basic (2), Special Allowance (2), HRA (2)" in tw and "Kiran Madeup does not add up" in tw and pg.locator("[data-twin-use]").count() == 1, "the page says why and offers the earned columns (%s)" % tw[:160])
         shot(pg, "2-twin", "[data-step=read]")
+        ok("for every client that uses it" in tw, "the button says the layout is saved again for every client that uses it")
+        pg.evaluate("() => { S.account.me.role = 'viewer'; render(); return true; }"); settle(pg, 300)
+        ok(pg.locator("[data-twin-use]").count() == 0 and "Only the owner or staff" in txt(pg, "[data-twin-off]"), "a read-only member: told why, not a dead button")
+        pg.evaluate("() => { S.account.me.role = 'owner'; render(); return true; }"); settle(pg, 300)
         pg.click("[data-twin-use]"); settle(pg, 500)
         ok("Adds up" in txt(pg, "[data-step=read]") and pg.locator("[data-keep]:not([disabled])").count() == 1, "the earned columns read: every employee adds up, Keep with the books open")
         pg.click("[data-keep]"); settle(pg, 900)
@@ -255,13 +264,21 @@ try:
         ok(led == [("Salary Payable", str(sum(e["net"] for e in EXP)))], "the net to Salary Payable, the sheet's Total Payable (%s)" % led)
         ok("Employer" not in x and "ADMIN" not in x and "EDIL" not in x, "no employer's PF or ESI in the voucher")
         print("== 4. Post as a journal this month: ledgers asked with dropdowns, a balanced journal")
-        # a second ledger named like salary expense, so the journal's salary expense is truly asked
-        pg.evaluate("() => { S.books.under = Object.assign({}, S.books.under); S.books.under['Salary'] = (S.books.under['Basic Salary'] || []); const c0 = CloudTally.call; CloudTally.call = async () => ({ok: true, via: 'cloud', ledgers: Object.keys(S.books.under).map((n) => ({name: n, group: ''}))}); return true; }")
+        # a second plain ledger named like salary expense (with Salary), so the journal's salary expense is truly asked
         pg.evaluate("() => { window.__f.entry = null; window.__f.posts = []; return true; }"); remount(pg)
         pg.click("[data-journal-once]"); settle(pg, 900)
         js = txt(pg, "[data-step=settings]")
         has = pg.evaluate("() => Array.from(document.querySelectorAll('[data-pick-ledger], [data-ded-ledger]')).map((s) => [s.getAttribute('data-pick-ledger') || s.getAttribute('data-ded-ledger'), s.options.length])")
         names = [h[0] for h in has]
+        ok("salaryExpense" in names and pg.locator("[data-journal-ledgers] [data-pick-ledger=salaryExpense]").count() == 1, "the salary expense is a real pick (Basic Salary is a Tally pay head, Salary not certain alone): asked in step 3 (%s)" % names)
+        outs = pg.evaluate("() => Array.from(document.querySelectorAll('[data-pick-ledger=salaryExpense] option[data-outside]')).map((o) => o.textContent)")
+        ok(any(o.startswith("Use “Salary Payable” anyway (under ") for o in outs), "a ledger outside the expense groups offered as “Use … anyway (under …)” (%s)" % outs[:2])
+        pg.select_option("[data-pick-ledger=salaryExpense]", "Salary Payable"); settle(pg, 300)
+        cl = txt(pg, "[data-journal-clash]")
+        ok("is picked for both salary expense and salary payable" in cl and pg.evaluate("() => !(CO().payrollLedgers || {}).salaryExpense"), "the salary payable ledger picked as the salary expense too: refused, said plainly (%s)" % cl)
+        pg.select_option("[data-ded-ledger='Advance /OtherDeduction']", "Salary Payable"); settle(pg, 300)
+        cl = txt(pg, "[data-journal-clash]")
+        ok("can’t go to “Salary Payable”" in cl and pg.evaluate("() => !(CO().payrollDedLedgers || {})['Advance /OtherDeduction']"), "a deduction to the salary payable ledger: refused (%s)" % cl)
         ok("Advance /OtherDeduction" in names and all(n >= 10 for _, n in has), "the deduction's ledger asked with a dropdown of ledgers (%s)" % has)
         ok("TDS on salary" not in js or "Ledgers used" in js, "TDS on salary not asked: TDS Payable U/S 192B found by its section")
         shot(pg, "6-journal-pick", "[data-step=settings]")

@@ -427,5 +427,40 @@ console.log("7. the trust levels");
   ok(J.AUTO_POSTING === false, "posting by itself is off in this phase");
 }
 
+console.log("8. next-fix-payroll-tds: the Payroll page's journal ledgers (co.payrollLedgers) and the salary expense");
+{
+  // the salary expense picked on the Payroll page is "Employee Cost" (no "salary" in its name); a salary journal booked by hand
+  // for the month to it is found ("already booked"), by the journal and by the night's own input alike
+  const L2 = { "Employee Cost": "Indirect Expenses" }, drop = ["Salary"];
+  const withCo = (rw, o) => { Object.assign(rw.co, { payrollMethod: { value: "journal" }, payrollLedgers: o.ledgers || {}, payrollDedLedgers: o.ded || {} }); return rw; };
+  const booked = { date: "2026-10-31", lines: [["Employee Cost", -92903.23], ["TDS on Salary 192", 2500], ["Professional Tax Payable", 400], ["Salary Payable", 90003.23]] };
+  const r1 = night(withCo(pay({ ledgers: L2, drop, more: [booked] }), { ledgers: { salaryExpense: "Employee Cost" } }));
+  ok(!entry(r1, "payroll").length && !one(r1, "payroll_due").length && r1.inp.ledgersFor.salaryExpense === "Employee Cost",
+    "the salary expense picked on Payroll (Employee Cost): the month booked by hand to it is found, no second journal; the night's ledgersFor has it");
+  // the Payroll page's own input (picks not merged yet: inputOf): the same
+  const raw = Object.assign({}, r1.inp, { pinned: null, pinDropped: null, picks: {}, picksOut: {} });
+  ok(J.payrollOne("202610", sheet, raw) === null, "the page's input (picks not merged yet): the booked month found too");
+  const r0 = night(withCo(pay({ ledgers: L2, drop }), { ledgers: { salaryExpense: "Employee Cost" } })), e0 = entry(r0, "payroll")[0];
+  ok(e0 && e0.ready && line(e0, "Employee Cost").dr === 92903.23, "not booked: the journal debits the picked Employee Cost");
+  // one ledger for two roles, and a deduction to the salary payable ledger: never posted, said plainly
+  const r2 = night(withCo(pay({ ledgers: L2, drop }), { ledgers: { salaryExpense: "Employee Cost", profTax: "TDS on Salary 192" } }));
+  ok(!entry(r2, "payroll").length && /is picked for both TDS on salary and professional tax payable/.test((one(r2, "payroll_due")[0] || { facts: {} }).facts.title || ""), "one ledger picked for TDS and PT: refused, said plainly");
+  const sh = sheet.map((x, i) => (i ? x : Object.assign({}, x, { otherDed: 100, ded: { Canteen: 100 }, net: 47200 })));
+  const r3 = night(withCo(pay({ ledgers: L2, drop, sheet: sh }), { ledgers: { salaryExpense: "Employee Cost" }, ded: { Canteen: "Salary Payable" } }));
+  ok(!entry(r3, "payroll").length && /Canteen \(a deduction\) can’t go to “Salary Payable”/.test((one(r3, "payroll_due")[0] || { facts: {} }).facts.title || ""), "a deduction to the salary payable ledger: refused, said plainly");
+  // a pick outside its role's groups is confirmed as outside; one inside is not; one gone from Tally is dropped and named
+  const base = night(withCo(pay({ ledgers: L2, drop }), {})).inp;
+  const pin = (lg) => J.withPayrollPins(Object.assign({}, base, { pinned: null, payroll: Object.assign({}, base.payroll, { ledgers: lg }) }));
+  ok(pin({ tds: "Employee Cost" }).picksOut.tds === true && !pin({ tds: "TDS on Salary 192" }).picksOut.tds, "outside only when the ledger really is outside the role's groups");
+  ok(pin({ tds: "Gone Ledger" }).pinDropped[0].ledger === "Gone Ledger" && !pin({ tds: "Gone Ledger" }).picks.tds, "a pick no longer in Tally: dropped and named");
+  // the salary expense by name: a Tally pay head never; arrears, a director's, bonus not certain
+  const pk = (names, heads) => { const b = booksOf(gstRows({ ym: "202610", filed: "", extraLedgers: Object.fromEntries(names.map((x) => [x, "Indirect Expenses"])), drop: names.includes("Salary") ? [] : drop })); return J.pickLedger("salaryExpense", { books: b, ledgers: Object.keys(b.under || {}), picks: {}, picksOut: {}, payroll: { heads: heads || [], notEarn: [] } }); };
+  ok(pk(["Basic Salary"], ["Basic Salary"]).ledger === undefined && pk(["Salary", "Salary Arrear", "Director Salary", "Bonus to Staff Salary"]).ledger === "Salary" && pk(["Salary Arrear", "Director Salary"]).ledger === undefined && pk(["Salary", "Wages"]).ledger === undefined,
+    "salary expense: a pay head never; the one plain salary ledger among arrears/director/bonus; otherwise asked");
+  // PF payable: not the late payment, damages, admin or EDLI charges
+  const pf = (names) => { const b = booksOf(gstRows({ ym: "202610", filed: "", extraLedgers: Object.fromEntries(names.map((x) => [x, "Duties & Taxes"])) })); return J.pickLedger("pf", { books: b, ledgers: Object.keys(b.under || {}), picks: {}, picksOut: {} }).ledger; };
+  ok(pf(["EPFO Payable", "PF Late Payment Charges", "PF Damages", "EPF Admin Charges", "EDLI Payable", "PF Interest"]) === "EPFO Payable", "PF payable: not the late payment, damages, interest, admin or EDLI ledgers");
+}
+
 console.log(fails ? "\n" + fails + " of " + n + " FAILED" : "\nall " + n + " passed");
 process.exit(fails ? 1 : 0);

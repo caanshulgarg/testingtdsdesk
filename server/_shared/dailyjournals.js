@@ -52,11 +52,14 @@ const G = {
   curAsset: /^(current assets|loans & advances \(asset\)|duties & taxes)$/i,
 };
 export const ROLES = {
-  salaryExpense: { what: "salary expense", name: /SALAR|WAGES/i, not: /PAYABLE|OUTSTANDING|ADVANCE|DUE\b/i, groups: [G.expense] },
+  // (next-fix-payroll-tds review) a Tally pay head ("Basic Salary") is never the journal's salary expense; one named for a part
+  // of pay only (arrears, a director's, bonus...) is not certain: asked unless exactly one plain salary ledger is left
+  salaryExpense: { what: "salary expense", name: /SALAR|WAGES/i, not: /PAYABLE|OUTSTANDING|ADVANCE|DUE\b/i, groups: [G.expense], noHeads: true,
+    unclean: /ARREAR|DIRECTOR|BONUS|INCENTIVE|COMMISSION|GRATUITY|LEAVE|EX[\s.-]*GRATIA|REIMBURSE|STIPEND|PARTNER|OVERTIME|PERQ|ADVANCE/i },
   // (next-fix-payroll-tds) "TDS Payable U/S 192B" is salary's TDS ledger too (192B: the section with its letter)
   tds: { what: "TDS on salary", name: /\bTDS\b|TAX DEDUCTED|\b192B?\b/i, groups: [G.duties, G.curLiab], kind: (m) => m.kind === "tds_payable", prefer: (l, m) => /^192B?$/i.test(String(m.section || "")) || /SALAR|\b192B?\b|24Q/i.test(l) },
   profTax: { what: "professional tax payable", name: /PROF(ESSION(AL)?)?\.?\s*TAX|\bP\.?\s?TAX\b|\bPT PAYABLE\b/i, groups: [G.duties, G.curLiab] },
-  pf: { what: "PF payable", name: /\bE?PFO?\b|PROVIDENT/i, not: /CONTRIBUTION|EMPLOYER|EXPENSE/i, groups: [G.duties, G.curLiab] },
+  pf: { what: "PF payable", name: /\bE?PFO?\b|PROVIDENT/i, not: /CONTRIBUTION|EMPLOYER|EXPENSE|LATE|PENALT|DAMAGE|INTEREST|ADMIN|EDLI|CHARGE/i, groups: [G.duties, G.curLiab] },
   esi: { what: "ESI payable", name: /\bESIC?\b|E\.S\.I/i, not: /CONTRIBUTION|EMPLOYER|EXPENSE/i, groups: [G.duties, G.curLiab] },
   salaryPayable: { what: "salary payable", name: /SALAR(Y|IES)?\b.*\b(PAYABLE|OUTSTANDING|DUE)\b|\b(PAYABLE|OUTSTANDING)\b.*SALAR/i, groups: [G.curLiab] },
   gstInterest: { what: "interest on GST", name: /INTEREST/i, also: /\bGST\b|GOODS AND SERVICE/i, groups: [G.expense] },
@@ -65,7 +68,8 @@ export const ROLES = {
 export function pickLedger(role, inp) {
   const R0 = ROLES[role], A = groupsOf(inp.books || {}), map = (inp.books || {}).map || {}, all = Array.from(new Set(inp.ledgers || []));
   const inGroup = (l) => R0.groups.some((g) => A.under(l, g));
-  const named = all.filter((l) => (R0.name.test(l) || (R0.kind && R0.kind(map[l] || {}))) && !(R0.not && R0.not.test(l)) && (!R0.also || R0.also.test(l)));
+  const heads = R0.noHeads ? new Set([].concat(((inp.payroll || {}).heads) || [], ((inp.payroll || {}).notEarn) || [])) : null;
+  const named = all.filter((l) => (R0.name.test(l) || (R0.kind && R0.kind(map[l] || {}))) && !(R0.not && R0.not.test(l)) && (!R0.also || R0.also.test(l)) && !(heads && heads.has(l)));
   const ok = named.filter(inGroup);
   const chosen = (inp.picks || {})[role], out = !!(inp.picksOut || {})[role];
   // (review L8) none of that name in the right group: the ones of that name elsewhere, each to be confirmed as used anyway,
@@ -81,8 +85,9 @@ export function pickLedger(role, inp) {
   let one = ok;
   if (R0.prefer && ok.length > 1) { const p = ok.filter((l) => R0.prefer(l, map[l] || {})); if (p.length) one = p; }
   if (R0.prefer && ok.length === 1 && !R0.prefer(ok[0], map[ok[0]] || {})) one = [];   // one TDS ledger, not said to be salary's
+  if (R0.unclean) { const c = ok.filter((l) => !R0.unclean.test(l)); one = c.length === 1 ? c : []; }
   if (one.length === 1) return { ledger: one[0], by: "name" };
-  return { cands: offer((one.length ? one : ok).slice(0, 6)), why: one.length > 1 ? one.length + " ledgers could be the " + R0.what + " ledger" : "No " + R0.what + " ledger found" + (named.length && !ok.length ? " in a " + groupWords(R0) + " group" : "") };
+  return { cands: offer((one.length ? one : ok).slice(0, 6)), why: one.length > 1 || ok.length > 1 ? Math.max(one.length, ok.length) + " ledgers could be the " + R0.what + " ledger" : "No " + R0.what + " ledger found" + (named.length && !ok.length ? " in a " + groupWords(R0) + " group" : "") };
 }
 const groupWords = (R0) => R0.groups === ROLES.salaryExpense.groups ? "expenses" : R0.groups.includes(G.duties) ? "Duties & Taxes or current liabilities" : "current liabilities";
 
@@ -366,12 +371,31 @@ export const PAY_ROLES = ["salaryExpense", "tds", "profTax", "pf", "esi", "salar
 // used (the Payroll page's pick, a Daily Check pick, or the one certain by name and group) or the choices to pick from.
 // inp: Daily Check's input (inp.payroll.ledgers: the Payroll page's picks). -> {inp (the picks merged in), needs: [{role,
 // what, ledger, by, cands, why}]}
-export function payrollLedgers(tot, inp) {
-  const pin = ((inp.payroll || {}).ledgers) || {}, all = new Set(inp.ledgers || []), use = {};
-  Object.keys(pin).forEach((k) => { if (all.has(pin[k])) use[k] = pin[k]; });
-  const inp2 = Object.keys(use).length ? Object.assign({}, inp, { picks: Object.assign({}, inp.picks || {}, use), picksOut: Object.assign({}, inp.picksOut || {}, Object.fromEntries(Object.keys(use).map((k) => [k, true]))) }) : inp;
+export function payrollLedgers(tot, inp0) {
+  const inp = withPayrollPins(inp0), use = inp.pinned || {};
   const roles = [["salaryExpense", true], ["tds", tot.tds > 0], ["profTax", tot.pt > 0], ["pf", tot.pf > 0], ["esi", tot.esi > 0], ["salaryPayable", tot.net > 0]].filter((x) => x[1]).map((x) => x[0]);
-  return { inp: inp2, needs: roles.map((r) => Object.assign({ role: r, what: ROLES[r].what }, pickLedger(r, inp2), use[r] ? { by: "Payroll page" } : {})) };
+  const needs = roles.map((r) => Object.assign({ role: r, what: ROLES[r].what }, pickLedger(r, inp), use[r] ? { by: "Payroll page", outside: !!(inp.picksOut || {})[r] } : {}));
+  return { inp, needs, dropped: inp.pinDropped || [], clash: ledgerClash(needs, ((inp.payroll || {}).dedLedgers) || {}) };
+}
+// (review) the Payroll page's journal ledgers (inp.payroll.ledgers) merged into Daily Check's picks ONCE, so every caller (the
+// journal, "salary already booked", the night's ledgersFor) reads the same ledgers. A pick still in Tally is used; one
+// outside its role's groups is confirmed as such (picksOut) only then; one gone from Tally is dropped and named (pinDropped)
+export function withPayrollPins(inp) {
+  if (!inp || inp.pinned) return inp;
+  const pin = ((inp.payroll || {}).ledgers) || {}, all = new Set(inp.ledgers || []), A = groupsOf(inp.books || {}), use = {}, out = {}, dropped = [];
+  Object.keys(pin).forEach((k) => { if (!ROLES[k]) return; if (!all.has(pin[k])) { dropped.push({ role: k, what: ROLES[k].what, ledger: pin[k] }); return; } use[k] = pin[k]; if (!ROLES[k].groups.some((g) => A.under(pin[k], g))) out[k] = true; });
+  const po = Object.assign({}, inp.picksOut || {}); Object.keys(use).forEach((k) => { if (out[k]) po[k] = true; else delete po[k]; });
+  return Object.assign({}, inp, { picks: Object.assign({}, inp.picks || {}, use), picksOut: po, pinned: use, pinDropped: dropped });
+}
+// (review) one ledger for two of the journal's roles, or a deduction credited to the salary payable or expense ledger: never
+// posted, said plainly ("" when none)
+export function ledgerClash(needs, dedLedgers) {
+  const by = {}, w = [];
+  (needs || []).filter((n) => n.ledger).forEach((n) => { (by[n.ledger] = by[n.ledger] || []).push(n.what); });
+  Object.entries(by).filter(([, ws]) => ws.length > 1).forEach(([l, ws]) => w.push("“" + l + "” is picked for both " + ws.join(" and ") + ". Pick a different ledger for one of them"));
+  const pay = (needs || []).find((n) => n.role === "salaryPayable" && n.ledger), exp = (needs || []).find((n) => n.role === "salaryExpense" && n.ledger);
+  Object.entries(dedLedgers || {}).forEach(([h, l]) => { [pay, exp].forEach((n) => { if (n && l === n.ledger) w.push(h + " (a deduction) can’t go to “" + l + "”, the " + n.what + " ledger. Pick the ledger the deduction is owed to"); }); });
+  return w.join(". ");
 }
 export const TP_ID = (ym) => "dc-tp-" + ym;                // the Tally Payroll vouchers' ids: dc-tp-<yyyymm>-<client>-<part> (tpparts.js)
 // (fifth, sixth reviews) a Tally Payroll part holds a journal back while it may be in Tally: its FinCom id in the books, or
@@ -386,7 +410,8 @@ const ownTp = (v, ym, cid) => tpIdRe(ym, cid).test(String(v.narr || ""));   // (
 // (salaryClass), a pay head of Tally's payroll (an earning: an expense ledger for payroll, "Basic", "HRA"), or any ledger
 // a payroll-type voucher debits; FinCom's own Tally Payroll vouchers of the month left out when skipOwn (a split month
 // half posted is finished, not taken for salary booked by hand)
-function bookedFor(ym, inp, skipOwn) {
+function bookedFor(ym, inp0, skipOwn) {
+  const inp = withPayrollPins(inp0);
   const A = groupsOf(inp.books || {}), sbase = (pickLedger("salaryExpense", inp).ledger) || "", ph = new Set(((inp.payroll || {}).heads) || []), ne = new Set(((inp.payroll || {}).notEarn) || []), ty = new Set(((inp.payroll || {}).typed) || []);
   // (third review) a pay head Tally gives a type to goes by its type alone; the name only for one with none
   const not = (l) => ne.has(l) || (!ty.has(l) && !ph.has(l) && notSalaryHeadName(l));
@@ -401,6 +426,7 @@ export function payrollOne(ym, rows, inp) {
   const key = "payroll:" + ym, dedupe = key, vid = voucherId(dedupe), label = monYear(ym), date = lastDay(ym);
   const base = { party: "Payroll " + label.split(" ")[0], ym, date, n: rows.length };
   const you = (title, extra) => ({ finding: finding("payroll_due", key, "you", Object.assign({}, base, { short: "Payroll " + label + ": check", title }, extra || {})) });
+  inp = withPayrollPins(inp);
   const tp = inp.payroll || {};
   if (tp.method === "tally" && !(tp.journal || {})[ym]) return tallyOne(ym, rows, inp, { key, dedupe, vid, label, date, base, you });
   if (posted(inp, vid)) return null;
@@ -452,6 +478,7 @@ export function payrollOne(ym, rows, inp) {
   const pl = payrollLedgers(tot, inp), roles = pl.needs.map((n) => n.role), got = Object.fromEntries(pl.needs.map((n) => [n.role, n]));
   const miss = roles.filter((r) => !got[r].ledger).map((r) => [r, got[r]]);
   if (miss.length) return { finding: you("Payroll " + label + ": pick the " + miss.map(([r]) => ROLES[r].what).join(", ") + " ledger" + (miss.length > 1 ? "s" : "") + " (on the Payroll page, step 3, or on Daily Check)", { amt: tot.gross, waits: true }).finding, picks: picksNeeded(miss) };
+  if (pl.clash) return you("Payroll " + label + ": " + pl.clash + " (on the Payroll page, step 3).", { amt: tot.gross, waits: true });
   const L = (r) => got[r].ledger;
   const lines = merge([{ ledger: L("salaryExpense"), dr: tot.gross }, tot.tds ? { ledger: L("tds"), cr: tot.tds } : null, tot.pt ? { ledger: L("profTax"), cr: tot.pt } : null,
     tot.pf ? { ledger: L("pf"), cr: tot.pf } : null, tot.esi ? { ledger: L("esi"), cr: tot.esi } : null, tot.net ? { ledger: L("salaryPayable"), cr: tot.net } : null]
