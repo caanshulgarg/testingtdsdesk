@@ -53,9 +53,10 @@ const G = {
 };
 export const ROLES = {
   salaryExpense: { what: "salary expense", name: /SALAR|WAGES/i, not: /PAYABLE|OUTSTANDING|ADVANCE|DUE\b/i, groups: [G.expense] },
-  tds: { what: "TDS on salary", name: /\bTDS\b|TAX DEDUCTED|\b192\b/i, groups: [G.duties, G.curLiab], kind: (m) => m.kind === "tds_payable", prefer: (l, m) => String(m.section || "") === "192" || /SALAR|\b192\b|24Q/i.test(l) },
+  // (next-fix-payroll-tds) "TDS Payable U/S 192B" is salary's TDS ledger too (192B: the section with its letter)
+  tds: { what: "TDS on salary", name: /\bTDS\b|TAX DEDUCTED|\b192B?\b/i, groups: [G.duties, G.curLiab], kind: (m) => m.kind === "tds_payable", prefer: (l, m) => /^192B?$/i.test(String(m.section || "")) || /SALAR|\b192B?\b|24Q/i.test(l) },
   profTax: { what: "professional tax payable", name: /PROF(ESSION(AL)?)?\.?\s*TAX|\bP\.?\s?TAX\b|\bPT PAYABLE\b/i, groups: [G.duties, G.curLiab] },
-  pf: { what: "PF payable", name: /\bE?PF\b|PROVIDENT/i, not: /CONTRIBUTION|EMPLOYER|EXPENSE/i, groups: [G.duties, G.curLiab] },
+  pf: { what: "PF payable", name: /\bE?PFO?\b|PROVIDENT/i, not: /CONTRIBUTION|EMPLOYER|EXPENSE/i, groups: [G.duties, G.curLiab] },
   esi: { what: "ESI payable", name: /\bESIC?\b|E\.S\.I/i, not: /CONTRIBUTION|EMPLOYER|EXPENSE/i, groups: [G.duties, G.curLiab] },
   salaryPayable: { what: "salary payable", name: /SALAR(Y|IES)?\b.*\b(PAYABLE|OUTSTANDING|DUE)\b|\b(PAYABLE|OUTSTANDING)\b.*SALAR/i, groups: [G.curLiab] },
   gstInterest: { what: "interest on GST", name: /INTEREST/i, also: /\bGST\b|GOODS AND SERVICE/i, groups: [G.expense] },
@@ -355,7 +356,22 @@ export function payrollSettings(co, heads) {
     vchType: String(c.payrollVchType || ""), heads: Array.from(earn).sort(), notEarn: Array.from(not).sort(), typed: Array.from(typed).sort(),
     // (the owner, 09-Dec-2026) the ledger of each other deduction (GMC, an advance recovered...) in the payroll journal,
     // chosen on the Payroll page: {deduction's name on the sheet: ledger}
-    dedLedgers: Object.assign({}, c.payrollDedLedgers || {}) };
+    dedLedgers: Object.assign({}, c.payrollDedLedgers || {}),
+    // (next-fix-payroll-tds) the journal's ledgers picked on the Payroll page (salary expense, TDS on salary, PT, PF, ESI,
+    // salary payable): {role: ledger}, used before FinCom's own match and Daily Check's earlier picks
+    ledgers: Object.fromEntries(Object.entries(c.payrollLedgers || {}).filter(([k, v]) => PAY_ROLES.includes(k) && String(v || "").trim())) };
+}
+export const PAY_ROLES = ["salaryExpense", "tds", "profTax", "pf", "esi", "salaryPayable"];
+// (next-fix-payroll-tds) the payroll journal's ledgers for the month's totals: each role the totals need, with the ledger
+// used (the Payroll page's pick, a Daily Check pick, or the one certain by name and group) or the choices to pick from.
+// inp: Daily Check's input (inp.payroll.ledgers: the Payroll page's picks). -> {inp (the picks merged in), needs: [{role,
+// what, ledger, by, cands, why}]}
+export function payrollLedgers(tot, inp) {
+  const pin = ((inp.payroll || {}).ledgers) || {}, all = new Set(inp.ledgers || []), use = {};
+  Object.keys(pin).forEach((k) => { if (all.has(pin[k])) use[k] = pin[k]; });
+  const inp2 = Object.keys(use).length ? Object.assign({}, inp, { picks: Object.assign({}, inp.picks || {}, use), picksOut: Object.assign({}, inp.picksOut || {}, Object.fromEntries(Object.keys(use).map((k) => [k, true]))) }) : inp;
+  const roles = [["salaryExpense", true], ["tds", tot.tds > 0], ["profTax", tot.pt > 0], ["pf", tot.pf > 0], ["esi", tot.esi > 0], ["salaryPayable", tot.net > 0]].filter((x) => x[1]).map((x) => x[0]);
+  return { inp: inp2, needs: roles.map((r) => Object.assign({ role: r, what: ROLES[r].what }, pickLedger(r, inp2), use[r] ? { by: "Payroll page" } : {})) };
 }
 export const TP_ID = (ym) => "dc-tp-" + ym;                // the Tally Payroll vouchers' ids: dc-tp-<yyyymm>-<client>-<part> (tpparts.js)
 // (fifth, sixth reviews) a Tally Payroll part holds a journal back while it may be in Tally: its FinCom id in the books, or
@@ -433,10 +449,9 @@ export function payrollOne(ym, rows, inp) {
   { const noLed = dedHeads.filter((h) => !String(dl[h] || "").trim());
     if (noLed.length) return you("Payroll " + label + ": choose the ledger for " + noLed.join(", ") + " (other deduction" + (noLed.length > 1 ? "s" : "") + ") on the Payroll page.", { waits: true }); }
   // 3. the ledgers, certainly
-  const roles = [["salaryExpense", true], ["tds", tot.tds > 0], ["profTax", tot.pt > 0], ["pf", tot.pf > 0], ["esi", tot.esi > 0], ["salaryPayable", tot.net > 0]].filter((x) => x[1]).map((x) => x[0]);
-  const got = Object.fromEntries(roles.map((r) => [r, pickLedger(r, inp)]));
+  const pl = payrollLedgers(tot, inp), roles = pl.needs.map((n) => n.role), got = Object.fromEntries(pl.needs.map((n) => [n.role, n]));
   const miss = roles.filter((r) => !got[r].ledger).map((r) => [r, got[r]]);
-  if (miss.length) return { finding: you("Payroll " + label + ": pick the " + miss.map(([r]) => ROLES[r].what).join(", ") + " ledger" + (miss.length > 1 ? "s" : ""), { amt: tot.gross, waits: true }).finding, picks: picksNeeded(miss) };
+  if (miss.length) return { finding: you("Payroll " + label + ": pick the " + miss.map(([r]) => ROLES[r].what).join(", ") + " ledger" + (miss.length > 1 ? "s" : "") + " (on the Payroll page, step 3, or on Daily Check)", { amt: tot.gross, waits: true }).finding, picks: picksNeeded(miss) };
   const L = (r) => got[r].ledger;
   const lines = merge([{ ledger: L("salaryExpense"), dr: tot.gross }, tot.tds ? { ledger: L("tds"), cr: tot.tds } : null, tot.pt ? { ledger: L("profTax"), cr: tot.pt } : null,
     tot.pf ? { ledger: L("pf"), cr: tot.pf } : null, tot.esi ? { ledger: L("esi"), cr: tot.esi } : null, tot.net ? { ledger: L("salaryPayable"), cr: tot.net } : null]
@@ -447,7 +462,7 @@ export function payrollOne(ym, rows, inp) {
     && P(totalDr(lines)) === P(plain.gross) && P(lines.reduce((s, l) => s + P(l.cr), 0) / 100) === P(plain.tds + plain.profTax + plain.pf + plain.esi + plain.net + plain.other);
   const voucher = { type: "Journal", kind: "payroll", date, no: "", party: L(tot.net ? "salaryPayable" : "salaryExpense"), period: ym, book: inp.bookId || "", lines,
     narration: "Salary for " + label + " as per the salary sheet (" + rows.length + " employee" + (rows.length === 1 ? "" : "s") + ")" };
-  const checks = baseChecks(voucher, inp, [[L("salaryExpense"), isExp, "an expense", "salaryExpense"]].concat(roles.filter((r) => r !== "salaryExpense").map((r) => [L(r), r === "salaryPayable" ? (A2, x) => A2.under(x, G.curLiab) : isLiab, r === "salaryPayable" ? "current liabilities" : "Duties & Taxes or current liabilities", r])));
+  const checks = baseChecks(voucher, pl.inp, [[L("salaryExpense"), isExp, "an expense", "salaryExpense"]].concat(roles.filter((r) => r !== "salaryExpense").map((r) => [L(r), r === "salaryPayable" ? (A2, x) => A2.under(x, G.curLiab) : isLiab, r === "salaryPayable" ? "current liabilities" : "Duties & Taxes or current liabilities", r])));
   checks.push({ k: "duplicate", ok: true, why: "" });
   checks.push({ k: "adds", ok: plain.adds && !plain.bad, why: plain.bad ? plain.bad + " does not add up" : "" });
   checks.push({ k: "twoways", ok: agree, why: agree ? "" : "The plain sums and the journal differ" });

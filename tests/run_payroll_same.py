@@ -16,6 +16,8 @@ settings), 4 Post; the record was made again on that build: only the page's word
 and the Settings card with its Save settings), never what is saved, kept or said. next-fix-remember (09-Dec-2026): recorded
 again on that build: only the buttons and words differ (the saved layouts' button on the start card, Map again and the day
 the layout was saved on the read), never what is saved, kept or said.
+next-fix-payroll-tds (10-Dec-2026): recorded again on that build: only the page's words and buttons differ (the journal's
+ledgers used, said under Settings with their dropdowns, in place of "the ledgers Daily Check picks"), never what is saved, kept or said.
 SAME_PORT (8493)."""
 import os, sys, re, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
