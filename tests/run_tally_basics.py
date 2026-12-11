@@ -207,7 +207,7 @@ def main():
         ids8 = scene([dA8, bdev()], c8, CL, A_PINGS)
         E("(c) => { location.hash = '#/c/' + encodeURIComponent(c) + '/from-tally'; if (typeof Route === 'object' && Route.apply) Route.apply(location.hash); else openCompany(c).then(() => { S.tab = 'books'; S.booksTab = 'import'; render(); }); }", ids8[ORBIT]); pg.wait_for_timeout(4000)
         pt = txt("#app [data-upload-page]")
-        ok(n("#app [data-upload-page] [data-masters-step='3']") == 1 and "Step 3 of 6: Tally lets FinCom connect" in pt, "8b. step 3's title, with Check again (%s)" % txt("#app [data-masters-step]"))
+        ok(n("#app [data-upload-page] [data-masters-step='3']") == 1 and "Tally not connected yet: Tally lets FinCom connect" in pt, "8b. step 3's title, with Check again (%s)" % txt("#app [data-masters-step]"))
         ok("made-up" not in pt and "SRV01" not in pt and not re.search(r"\b9\d{3}\b", pt), "8b. no login name and no port on From Tally (%s)" % (re.findall(r"made-up[\w-]*|\b9\d{3}\b", pt)[:5]))
         dC = T.dev(9, "PC9", "made-up-c", tally="open", opened=(), version="2.5.4", rec=(), beat={"bridgePort": 9100, "windowsUser": "PC9\\made-up-c"})
         c8c = cos + [{"company": ORB, "client_id": "NAME:" + ORBIT, "device_id": dC["id"], "gstin": "", "last_seen": "ago:30"}]

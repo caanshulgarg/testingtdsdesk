@@ -10,7 +10,9 @@
 // the group a new ledger goes under, from its name alone; "" when FinCom cannot tell
 export function groupGuess(name) {
   const n = " " + String(name || "").toLowerCase().replace(/[^a-z0-9&%]+/g, " ") + " ";
-  if (/ (bank|cash|loan|capital|drawings?|suspense) /.test(n)) return "";
+  // (review) money owed TO the client, or paid ahead: never guessed ("Rent Receivable", "Salary Advance", "TDS Receivable",
+  // "Prepaid Insurance", "Interest on TDS"): listed, the person creates it
+  if (/ (bank|cash|loan|capital|drawings?|suspense|receivables?|received|advances?|prepaid|deposits?|claims?|refund|interest on|income) /.test(n)) return "";
   if (/ (pf|epf|esi|esic|provident|state insurance|salary|salaries|wages|bonus|rent|audit fees?|professional fees?) (payable|outstanding|due) /.test(n)) return "Current Liabilities";
   if (/ (tds|tcs|gst|cgst|sgst|igst|utgst|cess|professional tax|pt) /.test(n)) return "Duties & Taxes";
   if (/ (payable|outstanding|provision) /.test(n)) return "Current Liabilities";

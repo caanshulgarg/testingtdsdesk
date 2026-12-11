@@ -964,7 +964,7 @@ export function MastersLine({ cid }) {
   const again = () => { setCk(true); setSaid(""); checkAll().then(setSaid).finally(() => setCk(false)); };
   return <div className="tco-masters-line" data-masters="" data-masters-n={n || 0} data-masters-g={g == null ? "" : g} data-tally-now={bk.book || undefined}>
     {/* the client's Tally section: this login's Connect Tally step not done, with the steps' Check again (nothing to do next time: it reconnects by itself) */}
-    {step && <p className="note bad" data-masters-step={step.n} style={{ margin: "0 0 4px" }}>{"Step " + step.n + " of 6: " + step.title + " — not done. "}
+    {step && <p className="note bad" data-masters-step={step.n} style={{ margin: "0 0 4px" }}>{"Tally not connected yet: " + step.title + " — not done. "}
       <button type="button" className="linkbtn" data-masters-recheck="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>{" · "}
       <button type="button" className="linkbtn" data-masters-steps={step.n} onClick={() => globalThis.FCGoSteps && globalThis.FCGoSteps()}>{globalThis.FCStepsLabel ? globalThis.FCStepsLabel() : "See the 6 steps"}</button></p>}
     {/* (the step line may go while it checks: "Checking…" and the words stay here) */}

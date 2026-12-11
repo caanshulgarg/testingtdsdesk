@@ -12,7 +12,8 @@
 import { ledgersLacking, groupGuess, lacksAsk, lacksWords } from "./tallyLacks.js";
 /* global TCloud, Bridge, PcName, askConfirm, esc, bridgeLive, CloudJobs, fmtDateTime */
 export const OFF_MS = 3 * 60000;
-const said = {};   // cid -> {yes, at}
+const said = {};
+const pending = {};   // cid -> {yes, at}
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 // the bridge that will post this client's entries, when it has not been heard for over 3 minutes: {label, at} | null
 export function bridgeOffFor(co, now = Date.now()) {
@@ -34,12 +35,17 @@ export async function offAsk(co) {
   if (!x || typeof askConfirm !== "function") return true;
   const k = co.id, s = said[k];
   if (s && Date.now() - s.at < (s.yes ? 10 * 60000 : 15000)) return s.yes;
+  // (review) one question per client at a time: a second posting at the same moment waits for the same answer (two
+  // questions in the one confirm box would leave the first unanswered for ever)
+  if (pending[k]) return pending[k];
   const e = typeof esc === "function" ? esc : (t) => String(t);
   const heard = x.at && typeof fmtDateTime === "function" ? " It was last heard " + fmtDateTime(x.at) + "." : "";
-  const yes = await askConfirm({ title: cap(offWords(x)), ok: "Post anyway (they'll wait)",
+  const p = pending[k] = askConfirm({ title: cap(offWords(x)), ok: "Post anyway (they'll wait)",
     body: '<p data-bridge-off="">' + e(heard.trim()) + " Turn that computer on and start FinCom Bridge there. Or post now: the entries go to Tally by themselves once it is back.</p>" });
-  said[k] = { yes: !!yes, at: Date.now() };
-  return !!yes;
+  let yes = false;
+  try { yes = !!(await p); } finally { delete pending[k]; }
+  said[k] = { yes, at: Date.now() };
+  return yes;
 }
 if (typeof globalThis === "object") Object.assign(globalThis, { FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
 

@@ -28,7 +28,9 @@ export function autoAccept(b, kind) {
   if (!ns.length) return 0;
   ns.forEach((n) => was.add(n)); DONE.set(b, was);
   const undo = S.ledUndo;
-  let n = 0; try { n = TaxLed.confirm(b, ns, "auto"); } catch (e) { n = 0; }
+  // (review) recorded as FinCom's, never as the person's: who confirmed it is "FinCom", in the ledger's history too
+  const who = TaxLed.who;
+  let n = 0; try { TaxLed.who = () => "FinCom"; n = TaxLed.confirm(b, ns, "auto"); } catch (e) { n = 0; } finally { TaxLed.who = who; }
   S.ledUndo = undo;     // (not a person's click: no "N ledgers confirmed" line with Undo)
   return n;
 }
