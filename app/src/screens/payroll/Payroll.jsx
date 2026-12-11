@@ -72,7 +72,10 @@ const Ok = ({ ok, children }) => <span className={"pr-chip " + (ok ? "ok" : "bad
 // (review of 1eca3c7b2) the client's payroll settings as kept here, in FinCom's cloud before the cloud makes the month's entry
 // from them (the night and Make now read the client's record there): the record sent now (the firm account's own push, not
 // its debounced round) and read back until the cloud's copy has them; else nothing is made or posted, said plainly
-const sameSettings = (d, co, ym) => JSON.stringify(PL.linesOf(d)) === JSON.stringify(PL.linesOf(co)) && ((d.payrollMethod || {}).value || "") === ((co.payrollMethod || {}).value || "")
+// (11-Dec-2026, the owner: "payroll is not posted", "could not save … to its cloud" every time) the cloud's database keeps
+// an object's keys in its own order (jsonb: shorter keys first), so the lines are compared key by key, never as text
+const sortedLines = (x) => { const l = PL.linesOf(x); return JSON.stringify(Object.keys(l).sort().map((k) => [k, l[k]])); };
+const sameSettings = (d, co, ym) => sortedLines(d) === sortedLines(co) && ((d.payrollMethod || {}).value || "") === ((co.payrollMethod || {}).value || "")
   && !!(d.payrollJournal || {})[ym] === !!(co.payrollJournal || {})[ym];
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function coToCloud(co, ym) {
