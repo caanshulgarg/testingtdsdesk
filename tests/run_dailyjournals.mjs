@@ -516,5 +516,45 @@ console.log("9. next-fix-payroll-redesign: the journal head by head, from the Pa
 { const has = (h, g) => J.lineGroups(h).includes(g), GX = J.LINE_GROUPS.earn[0];
   ok(has({ kind: "ded", key: "ded:GMC" }, GX), "a sheet's own deduction (GMC) may be credited to an expense ledger (a recovery)");
   ok(["pfEmp", "esiEmp", "tds", "pt"].every((k) => !has({ kind: "ded", key: k }, GX)), "PF, ESI, TDS and PT never to an expense ledger"); }
+// (next-fix-payroll-xml, 11-Dec-2026: Tally refused the payroll journal, "created 0 of 1, exceptions 1", every ledger in it a
+// pay head) each line to a ledger of Tally's payroll split by employee (cost centres), the shares from the sheet's rows,
+// adding up to the line to the paisa; a ledger that is not Tally's payroll's: no split
+console.log("10. next-fix-payroll-xml: the payroll journal's lines to Tally's payroll ledgers split by employee");
+{
+  const L3 = { "Basic Salary": "Indirect Expenses", "House Rent Allowance": "Indirect Expenses", "Special Allowance": "Indirect Expenses", "GMC Recovery": "Provisions", "Employer PF Contribution": "Indirect Expenses" };
+  const sh = [
+    { name: "Made Up One", date: "2026-10-31", gross: 50000, earn: { Basic: 30000, HRA: 12000, "Special Allowance": 8000 }, tds: 2500, profTax: 200, pf: 1800, esi: 0, otherDed: 0, ded: {}, net: 45500, pfEr: 1800 },
+    { name: "Made Up Two", date: "2026-10-31", gross: 30000.33, earn: { Basic: 18000.11, HRA: 7000.11, "Special Allowance": 5000.11 }, tds: 0, profTax: 200, pf: 1800, esi: 0, otherDed: 500, ded: { GMC: 500 }, net: 27500.33, pfEr: 1800 },
+  ];
+  const lines = { "earn:Basic": "Basic Salary", "earn:HRA": "House Rent Allowance", "earn:Special Allowance": "Special Allowance", pfEmp: "PF Payable", tds: "TDS on Salary 192", pt: "Professional Tax Payable", "ded:GMC": "GMC Recovery", net: "Salary Payable" };
+  const heads = ["Basic Salary", "House Rent Allowance", "Special Allowance", "PF Payable", "Professional Tax Payable", "TDS on Salary 192", "Salary Payable"].map((name) => ({ name, type: /Payable$|192$/.test(name) && name !== "Salary Payable" ? "Employees' Statutory Deductions" : name === "Salary Payable" ? "" : "Earnings for Employees" }));
+  const withLines = (rw) => { Object.assign(rw.co, { payrollMethod: { value: "journal" }, payrollLines: lines, payrollLinesInfo: {} }); return rw; };
+  const r = night(withLines(pay({ ledgers: L3, sheet: sh })), "20261122", { payHeads: heads }), e = entry(r, "payroll")[0];
+  const cc = (l) => (line(e, l).cc || []).map((c) => c.name + ":" + c.amt).join(",");
+  ok(e && e.ready && drcr(e), "a ready journal, Dr = Cr " + (e ? "" : JSON.stringify(one(r, "payroll_due")[0] && one(r, "payroll_due")[0].facts.title)));
+  ok(e && cc("Basic Salary") === "Made Up One:30000,Made Up Two:18000.11" && cc("House Rent Allowance") === "Made Up One:12000,Made Up Two:7000.11", "each earning's line split by employee, the sheet's figures, in the sheet's order");
+  ok(e && cc("TDS on Salary 192") === "Made Up One:2500" && cc("PF Payable") === "Made Up One:1800,Made Up Two:1800" && cc("Professional Tax Payable") === "Made Up One:200,Made Up Two:200", "each deduction's line split by employee; an employee with none of it left out (TDS)");
+  ok(e && cc("Salary Payable") === "Made Up One:45500,Made Up Two:27500.33", "the salary payable (used in payroll) split by each employee's net");
+  ok(e && !line(e, "GMC Recovery").cc, "a ledger that is not Tally's payroll's (GMC Recovery): no split");
+  ok(e && e.voucher.lines.filter((l) => l.cc).every((l) => l.cc.reduce((t, c) => t + P(c.amt), 0) === P(l.dr || l.cr)), "every split adds up to its line to the paisa");
+  // the same journal with no pay heads known: as before (no split)
+  const r0 = night(withLines(pay({ ledgers: L3, sheet: sh }))), e0 = entry(r0, "payroll")[0];
+  ok(e0 && e0.ready && !e0.voucher.lines.some((l) => l.cc), "Tally's pay heads not known: no split (as before)");
+  // two earnings on one ledger: the employee's shares added together
+  const rw3 = pay({ ledgers: L3, sheet: sh }); Object.assign(rw3.co, { payrollMethod: { value: "journal" }, payrollLines: Object.assign({}, lines, { "earn:HRA": "Basic Salary" }), payrollLinesInfo: {} });
+  const e3 = entry(night(rw3, "20261122", { payHeads: heads }), "payroll")[0];
+  ok(e3 && (line(e3, "Basic Salary").cc || []).map((c) => c.name + ":" + c.amt).join(",") === "Made Up One:42000,Made Up Two:25000.22", "two earnings on one ledger: each employee's shares added (Basic + HRA)");
+  // the old journal (no lines saved): its lines to Tally's payroll ledgers split the same way
+  const sh0 = sh.map((x) => Object.assign({}, x, { ded: {}, otherDed: 0, net: Math.round((x.gross - x.tds - x.profTax - x.pf) * 100) / 100 }));
+  const PH = [{ name: "Salary Payable", type: "" }, { name: "PF Payable", type: "Employees' Statutory Deductions" }];
+  const e4 = entry(night(pay({ sheet: sh0 }), "20261122", { payHeads: PH }), "payroll")[0];
+  ok(e4 && e4.ready && (line(e4, "Salary Payable").cc || []).map((c) => c.name + ":" + c.amt).join(",") === "Made Up One:45500,Made Up Two:28000.33" && (line(e4, "PF Payable").cc || []).length === 2 && !line(e4, "Salary").cc && !line(e4, "TDS on Salary 192").cc,
+    "no lines saved: the payable split by each net, PF by each employee's PF; Salary and TDS (not Tally's payroll's here) not split " + (e4 ? "" : ""));
+  // a share below nil is never sent: said
+  const w = J.withCentres([{ ledger: "Basic Salary", dr: 100 }], [{ name: "A", earn: { Basic: 150 } }, { name: "B", earn: { Basic: -50 } }], [{ ledger: "Basic Salary", dr: true, key: "earn:Basic" }], new Set(["Basic Salary"]));
+  ok(/B's share of Basic Salary is below nil/.test(w.why || ""), "an employee's share below nil: not made, said (" + w.why + ")");
+  const w2 = J.withCentres([{ ledger: "Basic Salary", dr: 101 }], [{ name: "A", earn: { Basic: 100 } }], [{ ledger: "Basic Salary", dr: true, key: "earn:Basic" }], new Set(["Basic Salary"]));
+  ok(/do not add up/.test(w2.why || ""), "shares that do not add up to the line: not made, said");
+}
 console.log(fails ? "\n" + fails + " of " + n + " FAILED" : "\nall " + n + " passed");
 process.exit(fails ? 1 : 0);

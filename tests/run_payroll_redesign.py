@@ -140,7 +140,7 @@ ok(any("not a pay head in Tally" in w for w in N["needNotHead"]) and N["needNotH
 ok(N["savedKeys"][:8] == list(MAPPED.keys()) and N["savedKeys"][8:] == ["earn:Bonus"] and N["savedInfo"]["method"] == "tally" and N["savedInfo"]["out"] == [] and N["savedAs"], "Save matching: the table's order kept, a head of another month kept after it, the method and who (%s)" % N["savedKeys"])
 x = N["xml"]
 ok(N["vMissing"] == [] and N["vProblems"] == [] and N["vPayable"] == "Salary Payable", "the voucher from the table: nothing missing, the payable the table's net line (%s %s)" % (N["vMissing"], N["vProblems"][:1]))
-ok(x.count("<PAYHEADNAME>Basic Pay</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>House Rent Allowance</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>GMC</PAYHEADNAME>") == 5 and "<LEDGERNAME>Salary Payable</LEDGERNAME>" in x,
+ok(x.count("<PAYHEADNAME>Basic Pay</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>House Rent Allowance</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>GMC</PAYHEADNAME>") == 5 and "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>" in x and "<LEDGERNAME>" not in x,
    "the voucher XML uses the table's pay heads (Basic Pay, House Rent Allowance, GMC), the net to Salary Payable")
 ok(N["v2Missing"] == ["earn:HRA"], "a head the table puts on a ledger that is no pay head: asked for, never another pay head quietly (%s)" % N["v2Missing"])
 sp = N["split"]
@@ -382,7 +382,8 @@ try:
         ok(len(vp) == 2 and sorted(e2) == sorted(NOPF) and vp[1]["id"].endswith("-p2") and "part 2 of 2" in vp[1]["xml"], "the 3 posted later as their own voucher (p2, part 2 of 2)")
         allp = e1 + e2
         ok(len(allp) == 8 and len(set(allp)) == 8, "nobody posted twice: 8 employees in the two vouchers, each once")
-        nets = [float(re.findall(r"<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>([\d.]+)</AMOUNT>", v["xml"])[0]) for v in vp]
+        # (next-fix-payroll-xml) the payable is the voucher's party, no ledger line: each voucher's net is minus its employees' sum
+        nets = [round(-sum(float(a) for a in re.findall(r"<EMPLOYEESORTORDER>\d+</EMPLOYEESORTORDER>\n<AMOUNT>(-?[\d.]+)</AMOUNT>", v["xml"])), 2) for v in vp if "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>" in v["xml"]]
         ok(round(sum(nets), 2) == SUM("net") and nets[0] == partNet, "the two nets add up to the month's (%s = %s)" % (nets, SUM("net")))
         ok(F(pg, "entry")["state"] == "approved" and "voucher 101, 102" in txt(pg, "[data-posted]"), "posted: the month approved; Tally's voucher numbers said (%s)" % txt(pg, "[data-posted]")[:100])
         ok(states(pg) == ["done", "done", "done"], "the stepper: all done (%s)" % states(pg))

@@ -16,7 +16,7 @@ made-up sheet A (tests/payroll_sheets.mjs); FinCom's cloud, the bridge and Tally
   4. Tally's employees not read: "Employees not checked yet", Approve not held back
   5. the bridge: not heard yet -> "Checking which computer will post…", no update asked; known 2.5.17 -> the install line
      naming 2.5.17 and 2.5.18; known 2.5.24 -> nothing said, Approve offered
-  6. Approve, Tally refusing a cost centre of an employee it has: "Tally refused it", the pay-head words, not "incomplete"
+  6. Approve, Tally refusing a cost centre of an employee it has: "Tally refused it", Tally's own words (no pay head it did not name), not "incomplete"
 Screenshots (1440x900, deviceScaleFactor 2) into SHOTS (default: none) as payflow-*.png. FLOW_PORT (8481)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -50,6 +50,7 @@ const out = {
   other: T.refusalWords("Tally's reply: created 0 of 1, exceptions 1: Voucher Type 'Pay Slip' does not exist!"),
   none: T.refusalWords("Tally's reply: created 0 of 1"),
   created: T.refusalWords("Tally's reply: created 1 of 1"),
+  noreason: T.refusalWords("Tally's reply: created 0 of 1, exceptions 1"),
   why: T.plainPayrollWhy(R("Zed Madeup"), () => "INCOMPLETE", { pay }),
   part: T.partWords({ ok: false, state: "failed", msg: "Tally's reply was incomplete: it said it took the entry, but FinCom could not find it in Tally", said: R("Zed Madeup"), part: 1, parts: 1 }, { pay }),
   check: T.employeesCheck([{ name: "ravi  KUMAR." }, { name: "Zed Madeup" }], pay),
@@ -91,7 +92,9 @@ W = json.loads(subprocess.run(["node", "--input-type=module", "-e", WORDS], cwd=
 ok(W["missing"].startswith("Tally refused it. Employee “Zed Madeup” is not in Tally's payroll. In Tally create the employee (Gateway of Tally › Create › Payroll Masters: Employee), then press Post again.") and "incomplete" not in W["missing"],
    "a cost centre Tally's payroll lacks: “Employee … is not in Tally's payroll”, never “reply incomplete” (%s)" % W["missing"][:90])
 ok(W["noctx"].startswith("Tally refused it.") and "incomplete" not in W["noctx"], "without FinCom's read of the employees: still Tally refused (%s)" % W["noctx"][:80])
-ok("Ravi Kumar has PF Employee 12% ₹3,000 on the sheet, but in Tally they aren't set up for PF" in W["gap"] and "PF details" in W["gap"] and "not in Tally's payroll" not in W["gap"], "an employee Tally HAS, PF never set up for them: the pay-head words, not “missing” (%s)" % W["gap"][:110])
+# (next-fix-payroll-xml) Tally's "Cost Centre 'X' does not exist!" for an employee Tally HAS names no pay head: Tally's words, never "PF"
+ok(W["gap"].startswith("Tally refused it. Tally said: Cost Centre 'Ravi Kumar' does not exist.") and "PF" not in W["gap"] and "not in Tally's payroll" not in W["gap"] and "as an employee in Tally’s payroll" in W["gap"], "an employee Tally HAS: Tally's own words, no pay head claimed (%s)" % W["gap"][:160])
+ok(W["noreason"] == "Tally refused it: it created nothing (exceptions 1) and gave no reason.", "created 0 of 1, exceptions 1 with no reason: a refusal, said so (%s)" % W["noreason"])
 ok(W["other"] == "Tally refused it: Voucher Type 'Pay Slip' does not exist!", "other exception text: Tally's own words (%s)" % W["other"])
 ok(W["none"] == "" and W["created"] == "", "no exception text: not called a refusal (the genuinely unknown case keeps its words)")
 ok(W["why"].startswith("Tally refused it.") and W["part"].startswith("Tally refused it.") and "incomplete" not in W["part"], "the part's words (proof) from what Tally said, also for a part saved with the old words")
@@ -232,7 +235,9 @@ try:
         pg.evaluate("() => { window.__f.voucherAnswer = \"Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Ravi Kumar' does not exist!\"; return true; }")
         pg.click("[data-approve]"); pg.wait_for_selector("[data-fix-tally]", timeout=20000); settle(pg, 500)
         pr = txt(pg, "[data-fix-tally]")
-        ok("Tally refused it" in pr and "Ravi Kumar has PF Employee 12%" in pr and "incomplete" not in pr and "Day Book" not in pr and pg.locator("[data-create-emps]").count() == 0, "back on the Fix screen with Tally's words: Tally refused it, the pay-head words, never “reply incomplete” (%s)" % pr[:200])
+        ok("Tally refused it" in pr and "Cost Centre 'Ravi Kumar' does not exist" in pr and "PF" not in pr and "incomplete" not in pr and "Day Book" not in pr and pg.locator("[data-create-emps]").count() == 0, "back on the Fix screen with Tally's words: Tally refused it, Tally's own words, never “reply incomplete” or a pay head Tally did not name (%s)" % pr[:200])
+        ft = txt(pg, "[data-fix-title]"); fl = txt(pg, "[data-fix-list]")
+        ok(ft == "Tally refused the voucher" and "No PF" not in fl and "Refused by Tally" in fl, "the Fix screen after Tally's refusal: no “PF is missing” / “No PF” Tally never said (%s | %s)" % (ft, fl[:120]))
         print("== 2. an employee Tally's payroll lacks")
         # (review 6) the reason for one employee: "Create this employee in Tally"
         pg.evaluate("() => { window.__f.voucherAnswer = 'ok'; window.__f.entry = Object.assign({}, window.__f.entry, {state: 'ready'}); S.books.payroll.employees = S.books.payroll.employees.filter((e) => e.name !== 'Mehta, Sunil'); return true; }")
@@ -284,7 +289,9 @@ try:
         print("== 7. the shared reasons (Post to Tally page, bills and bank)")
         rr = pg.evaluate("""() => { const R = (m) => (postReasonFor(m) || {}).id; return {exc: R("Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), err: R("Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed Madeup' does not exist!"),
           alt: R("Tally's reply: created 0 of 2, altered 1, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), cr: R("Tally's reply: created 1 of 2, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), led: R("Tally's reply: created 0 of 1, exceptions 1: Ledger 'Rent Madeup' does not exist!"), none: R("Tally's reply: created 0 of 1"),
-          words: (postReasonFor("Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed Madeup' does not exist!") || {}).reason}; }""")
+          words: (postReasonFor("Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed Madeup' does not exist!") || {}).reason,
+          bare: postReasonFor("Tally's reply: created 0 of 1, exceptions 1") || {}}; }""")
+        ok(rr["bare"].get("id") == "tallyrefused" and rr["bare"].get("reason") == "Tally refused it: it created nothing and gave no reason" and "incomplete" not in json.dumps(rr["bare"]), "created 0 of 1, exceptions 1 with no reason: Tally refused it, never “reply was incomplete” (%s)" % rr["bare"])
         ok(rr["exc"] == "tallyrefused" and rr["err"] == "tallyrefused" and rr["words"] == "Tally refused it: Cost Centre 'Zed Madeup' does not exist!" and rr["led"] == "ledger", "exceptions or errors, nothing created: “Tally refused it” in Tally's words (%s)" % rr)
         ok(rr["alt"] == "incomplete" and rr["cr"] == "incomplete" and rr["none"] == "incomplete", "altered, created, or no exception text: as before; a missing ledger keeps its own reason (%s)" % rr)
         ok(len([x for x in prims(pg) if x]) <= 1, "never two primary buttons (%s)" % prims(pg))

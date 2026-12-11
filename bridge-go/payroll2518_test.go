@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,7 +38,18 @@ func TestPayrollVoucherShape(t *testing.T) {
 	}
 	emp := x[strings.Index(x, "<EMPLOYEEENTRIES.LIST>") : strings.Index(x, "</EMPLOYEEENTRIES.LIST>")+len("</EMPLOYEEENTRIES.LIST>\n")]
 	bad := map[string]string{
-		"payable not the net":            strings.Replace(x, "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>", "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>1", 1),
+		"a ledger line (2.5.26: none)":   strings.Replace(x, "</CATEGORYENTRY.LIST>\n", "</CATEGORYENTRY.LIST>\n<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>78255.71</AMOUNT>\n</ALLLEDGERENTRIES.LIST>\n", 1),
+		"no payable ledger (party)":      strings.Replace(x, "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>\n", "", 1),
+		"a blank payable ledger":         strings.Replace(x, "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>", "<PARTYLEDGERNAME> </PARTYLEDGERNAME>", 1),
+		"not a pay slip (ASPAYSLIP No)":  strings.Replace(x, "<ASPAYSLIP>Yes</ASPAYSLIP>", "<ASPAYSLIP>No</ASPAYSLIP>", 1),
+		"another entry mode":             strings.Replace(x, "<VCHENTRYMODE>Payslip</VCHENTRYMODE>", "<VCHENTRYMODE>Accounting</VCHENTRYMODE>", 1),
+		"as cost centres (ISCOSTCENTRE)": strings.Replace(x, "<ISCOSTCENTRE>No</ISCOSTCENTRE>", "<ISCOSTCENTRE>Yes</ISCOSTCENTRE>", 1),
+		"no pay slip flags":              strings.Replace(x, "<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n", "", 1),
+		"an employee's sort order wrong": strings.Replace(x, "<EMPLOYEESORTORDER>2</EMPLOYEESORTORDER>", "<EMPLOYEESORTORDER>3</EMPLOYEESORTORDER>", 1),
+		"an employee's sort order gone":  strings.Replace(x, "<EMPLOYEESORTORDER>1</EMPLOYEESORTORDER>\n", "", 1),
+		"a pay head's sort order wrong":  strings.Replace(x, "<PAYHEADSORTORDER>2</PAYHEADSORTORDER>", "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", 1),
+		"a pay head's sort order 0":      strings.Replace(x, "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", "<PAYHEADSORTORDER>0</PAYHEADSORTORDER>", 1),
+		"a sort order with a space":      strings.Replace(x, "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", "<PAYHEADSORTORDER> 1</PAYHEADSORTORDER>", 1),
 		"alter, not create":              strings.Replace(x, `ACTION="Create"`, `ACTION="Alter"`, 1),
 		"a REMOTEID":                     strings.Replace(x, `OBJVIEW="PaySlip Voucher View">`, `OBJVIEW="PaySlip Voucher View" REMOTEID="abcd-1234">`, 1),
 		"an extra element":               strings.Replace(x, "</NARRATION>", "</NARRATION>\n<ISOPTIONAL>Yes</ISOPTIONAL>", 1),
@@ -59,19 +69,16 @@ func TestPayrollVoucherShape(t *testing.T) {
 			t.Errorf("%s: accepted by the allow-list", why)
 		}
 	}
-	// 101 employees refused, 100 accepted (each employee renamed)
-	var many strings.Builder
+	// 101 employees refused, 100 accepted (each employee renamed, numbered in order)
+	var many []string
 	for i := 0; i < 101; i++ {
-		many.WriteString(strings.Replace(emp, "Ravi Kumar", "Employee "+strconv.Itoa(i), 1))
+		y := strings.Replace(emp, "Ravi Kumar", "Employee "+strconv.Itoa(i), 1)
+		many = append(many, strings.Replace(y, "<EMPLOYEESORTORDER>1</EMPLOYEESORTORDER>", "<EMPLOYEESORTORDER>"+strconv.Itoa(i+1)+"</EMPLOYEESORTORDER>", 1))
 	}
-	empAmt := prPaise(group(`<AMOUNT>(-?\d+\.\d{2})</AMOUNT>`, emp, 1))
 	mk := func(n int) string {
-		parts := strings.SplitAfter(many.String(), "</EMPLOYEEENTRIES.LIST>\n")[:n]
 		head := x[:strings.Index(x, "<EMPLOYEEENTRIES.LIST>")]
 		tail := x[strings.LastIndex(x, "</EMPLOYEEENTRIES.LIST>\n")+len("</EMPLOYEEENTRIES.LIST>\n"):]
-		net := -empAmt * int64(n)
-		tail = regexp.MustCompile(`(</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>)[0-9.]+`).ReplaceAllString(tail, "${1}"+fmt.Sprintf("%d.%02d", net/100, net%100))
-		return head + strings.Join(parts, "") + tail
+		return head + strings.Join(many[:n], "") + tail
 	}
 	if why := payrollVoucherShape(mk(100)); why != "" {
 		t.Fatalf("100 employees refused: %s", why)
@@ -254,13 +261,12 @@ func payrollBuild(t *testing.T, n, k int, name func(i, j int) string) string {
 	tail := x[strings.LastIndex(x, "</EMPLOYEEENTRIES.LIST>\n")+len("</EMPLOYEEENTRIES.LIST>\n"):]
 	var b strings.Builder
 	for i := 0; i < n; i++ {
-		fmt.Fprintf(&b, "<EMPLOYEEENTRIES.LIST>\n<EMPLOYEENAME>Employee %d</EMPLOYEENAME>\n<AMOUNT>-%d.00</AMOUNT>\n", i, k)
+		fmt.Fprintf(&b, "<EMPLOYEEENTRIES.LIST>\n<EMPLOYEENAME>Employee %d</EMPLOYEENAME>\n<EMPLOYEESORTORDER>%d</EMPLOYEESORTORDER>\n<AMOUNT>-%d.00</AMOUNT>\n", i, i+1, k)
 		for j := 0; j < k; j++ {
-			fmt.Fprintf(&b, "<PAYHEADALLOCATIONS.LIST>\n<PAYHEADNAME>%s</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-1.00</AMOUNT>\n</PAYHEADALLOCATIONS.LIST>\n", name(i, j))
+			fmt.Fprintf(&b, "<PAYHEADALLOCATIONS.LIST>\n<PAYHEADNAME>%s</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>%d</PAYHEADSORTORDER>\n<AMOUNT>-1.00</AMOUNT>\n</PAYHEADALLOCATIONS.LIST>\n", name(i, j), j+1)
 		}
 		b.WriteString("</EMPLOYEEENTRIES.LIST>\n")
 	}
-	tail = regexp.MustCompile(`(</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>)[0-9.]+`).ReplaceAllString(tail, "${1}"+strconv.Itoa(n*k)+".00")
 	return head + b.String() + tail
 }
 

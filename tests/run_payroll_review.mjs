@@ -329,7 +329,7 @@ console.log("re-review 3: Approve reads last night's findings (the owner's ledge
   ok(t.entry && t.entry.voucher.party === "Staff Dues", "the night: the payable as the owner picked it in Daily Check");
   let w = world(rows, { noPrior: true, findings: pick.map((p) => ({ client_id: "c1", kind: p.kind, key: p.key, state: p.state, evidence: p.evidence, undone_at: null })) });
   let r = await w.run(t.entry);
-  ok(r.ok && w.posts.length === 1 && /<LEDGERNAME>Staff Dues<\/LEDGERNAME>/.test(w.posts[0].vouchers[0].xml), "Approve from the Payroll page (no findings handed in): reads them itself, posts to Staff Dues");
+  ok(r.ok && w.posts.length === 1 && /<PARTYLEDGERNAME>Staff Dues<\/PARTYLEDGERNAME>/.test(w.posts[0].vouchers[0].xml), "Approve from the Payroll page (no findings handed in): reads them itself, posts to Staff Dues");
   w = world(rows, { noPrior: true, findings: [] });
   r = await w.run(t.entry);
   ok(!r.ok && r.why === TPost.CHANGED, "  (without them the second check would refuse: what it did before)");
