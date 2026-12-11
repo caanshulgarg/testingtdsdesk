@@ -54,6 +54,10 @@ import { Answer } from "../parts/Answer.jsx";
 import BrowserHelper from "./gst/BrowserHelper.jsx";
 // next-gstr1-excel: GSTR-1 as an Excel to download, change (add, delete, modify) and bring back
 import R1ExcelBar from "./gst/R1Excel.jsx";
+import { status } from "./gst/gstStatus.js";
+// ux wave 3: the new look's GST page opens on the month to work on (gst/MonthFirst.jsx); the classic look as before
+import { newLook } from "../newlook/flag.js";
+import MonthFirst, { monthToWork, cardOf, booksHave, monthName, NlGstBar } from "./gst/MonthFirst.jsx";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const dmy = (s) => (s ? GSTAmend.dmy(String(s).replace(/-/g, "")) : "");
@@ -109,21 +113,10 @@ function Cell({ c, ym, part, label }) {
     {(c.lines || []).map((w, i) => <span key={i} className="nr">{w}</span>)}</button></td>;
 }
 
-// the status of a return for a period: filed (the date kept: typed, or the ARN date of the portal's PDF), a mismatch
-// (the return as filed, fetched from the portal, differs from FinCom's working), ready (the books have the month)
-function status(reg, form, ym, inBooks, cmp) {
-  const on = GSTV.filedOn(reg, form, ym) || ((GSTV.copies(reg, form, ym)[0] || {}).arnDate) || "";
-  const part = cmp && (form === "r3b" ? cmp.r3b : cmp.r1);
-  const n = part && part.any ? part.rows.filter((r) => r.any).length : 0;
-  if (n) return { st: "bad", n, lines: on ? ["filed " + dmy(on)] : [] };
-  if (on) return { st: "filed", on: dmy(on), lines: part ? ["matches the books"] : [] };
-  if (!inBooks) return { st: "none" };
-  // G-E1 (10-Oct-2026): before filing, the month's errors to fix (GSTR.checks) show as "Errors N", as TDS's grid does
-  const e = GSTR.errorsFor(ym, reg)[form === "r3b" ? "r3b" : "r1"];
-  return e ? { st: "bad", errors: true, n: e, lines: ["to fix before filing"] } : { st: "ready" };
-}
-
-function Grid({ months, reg }) {
+function Grid({ months, reg, strict }) {
+  // ux wave 3 (strict, the new look): never "Ready" while a figure is a guess: a ledger still to confirm, or 3B's 2B not here
+  const ledN = strict ? TaxLed.pending(S.books, "gst").length : 0, by2b = (((S.books.itcBasis || {})[reg]) || "2b") === "2b";
+  const chk = (part, m, c) => { if (strict && c && c.st === "ready" && (part === "r1" || part === "r3b") && (ledN || (part === "r3b" && by2b && !b2.has(m)))) { c.ready = "To check"; c.chk = true; } return c; };
   const fy = GSTF.fyOf(S.gstYm || ""), cols = fyMonths(fy), have = new Set(months), b2 = new Set(GST2B.all2b(reg).map((z) => z.ym));
   const last = (S.books.meta || {}).to ? String(S.books.meta.to).slice(0, 6) : "";
   const inBooks = (m) => (S.books.vouchers || []).length > 0 && have.has(m) && (!last || m <= last);
@@ -138,23 +131,23 @@ function Grid({ months, reg }) {
       if (iff) c.lines = ["IFF"].concat(c.lines || []);
       else if (t === "qrmp") c.lines = ["GSTR-1, " + GSTSet.qLabel(m).split(" ")[0]].concat(c.lines || []);
       if (inBooks(m) && c.st !== "none") { const n = GSTR.docCount(m, reg); c.lines = (c.lines || []).concat([n ? n + " document" + (n === 1 ? "" : "s") : "nil: no documents"]); }
-      return c;
+      return chk(part, m, c);
     }
     if (t === "qrmp" && !GSTSet.isQEnd(m)) return null;
     const c = status(reg, "r3b", m, inBooks(m), cmp);
     if (t === "qrmp") c.lines = ["for " + GSTSet.qLabel(m).split(" ")[0]].concat(c.lines || []);
-    return c;
+    return chk(part, m, c);
   };
   const g9 = (() => { const on = (GSTV.copies(reg, "gstr9", fy)[0] || {}).arnDate || ((GSTV.copies(reg, "gstr9", fy)[0] || {}).at ? "on file" : "");
     if (on) return { st: "filed", on: on === "on file" ? "" : dmy(on), lines: ["copy on file"] };
-    return cols.every((m) => inBooks(m)) ? { st: "ready", lines: ["the year is in the books"] } : { st: "none", lines: [cols.filter((m) => inBooks(m)).length + " of 12 months in the books"] }; })();
+    return cols.every((m) => inBooks(m)) ? { st: "ready", ready: strict ? "Can be prepared" : undefined, lines: ["the year is in the books"] } : { st: "none", lines: [cols.filter((m) => inBooks(m)).length + " of 12 months in the books"] }; })();
   // ui-tidy (13-Oct-2026): the answer first: each return's months by status, as the grid's cells below say them
-  const tally = (part) => { const n = { filed: 0, bad: 0, ready: 0, none: 0 }; cols.forEach((m) => { const c = cell(part, m); if (c && n[c.st] != null) n[c.st]++; }); return n; };
+  const tally = (part) => { const n = { filed: 0, bad: 0, ready: 0, none: 0, check: 0 }; cols.forEach((m) => { const c = cell(part, m); const k = c && c.chk ? "check" : c && c.st; if (c && n[k] != null) n[k]++; }); return n; };
   const fig = (part, label) => { const n = tally(part), done = part === "r2b" ? n.ready : n.filed, of = done + n.bad + n.ready + (part === "r2b" ? n.none : n.none);
-    return [label, part === "r2b" ? n.ready + " of 12 fetched" : n.filed + " filed", [n.bad && n.bad + " to fix", part !== "r2b" && n.ready && n.ready + " ready", part !== "r2b" && n.none && n.none + " not started"].filter(Boolean).join(" · ") || (of ? "" : "nothing yet"), n.bad ? "warn" : ""]; };
+    return [label, part === "r2b" ? n.ready + " of 12 fetched" : n.filed + " filed", [n.bad && n.bad + " to fix", part !== "r2b" && n.ready && n.ready + " ready", n.check && n.check + " to check", part !== "r2b" && n.none && n.none + " not started"].filter(Boolean).join(" · ") || (of ? "" : "nothing yet"), n.bad ? "warn" : ""]; };
   return <>
   <Answer label={"GST " + fy + " key figures"} data-gst-answer={fy} figs={[fig("r1", "GSTR-1 / IFF"), fig("r3b", "GSTR-3B"), fig("r2b", "GSTR-2B"),
-    ["GSTR-9", g9.st === "filed" ? "Filed" : g9.st === "ready" ? "Ready" : "Not yet", (g9.lines || []).join(" · ")]]} />
+    ["GSTR-9", g9.st === "filed" ? "Filed" : g9.st === "ready" ? (strict ? "Can be prepared" : "Ready") : "Not yet", (g9.lines || []).join(" · ")]]} />
   <section className="dash-card" data-gst-grid={fy}>
     <div className="rp-title"><h3>{fy}</h3><span className="note">{GSTR.gstins(S.books).find((g) => g.slice(0, 2) === reg)} · open a return from its cell.</span></div>
     <div className="bk-tablewrap"><table className="rp-grid gf-off" style={{ minWidth: 1100 }}>
@@ -187,10 +180,10 @@ function cardStatus(part, months, ftype) {
   return status(reg, part === "r3b" ? "r3b" : iff ? "iff" : "r1", ym, inBooks, GSTCMP.month(ym, reg));
 }
 
-function GstCard({ part, c, gNow, ftype, noReturn, sub, prefile, ctx, ledger, retPick, oneGstin }) {
+function GstCard({ part, c, gNow, ftype, noReturn, sub, prefile, ctx, ledger, retPick, oneGstin, nl, left }) {
   const reg = S.gstReg || "", ym = S.gstYm || "";
   const iff = part === "r1" && ftype === "qrmp" && !GSTSet.isQEnd(ym);
-  const words = c.st === "none" ? "Not started" : c.st === "bad" ? (c.errors ? c.n + " to fix" : "Differs from the books: " + c.n) : c.st === "filed" ? "Filed " + c.on : "Ready to file";
+  const words = c.st === "none" ? "Not started" : c.st === "bad" ? (c.errors ? c.n + " to fix" : "Differs from the books: " + c.n) : c.st === "filed" ? "Filed " + c.on : nl && left && left.length ? "Figures from your books — check them: " + left.join(", ") : "Ready to file";
   const name = part === "r1" ? (iff ? "IFF" : "GSTR-1") : "GSTR-3B", forWhat = ftype === "qrmp" ? " for the quarter" : "";
   const primary = noReturn || c.st === "filed" || sub === "file" ? null : part === "r1" ? ["Download GSTR-1 JSON" + forWhat, () => doAct("gstJson")] : ["Download GSTR-3B JSON" + forWhat, () => doAct("gst3bJson")];
   // t70 (16-Oct-2026; the owner: "TDS and GST pages take too much space"): one header row: the way back, the return, its
@@ -213,10 +206,10 @@ function GstCard({ part, c, gNow, ftype, noReturn, sub, prefile, ctx, ledger, re
     </div>
     <div className="ret-sub ret-line2">
       {/* the owner, 11-Nov-2026: the way back to the year's grid, in words, first on the card's second line */}
-      <button className="linkbtn ret-back ret-back-y" data-back-year="" onClick={() => gstViewGo("year")} title={"Back to GST " + GSTF.fyOf(ym) + ", the year's grid"}>← Back to the year</button>
+      <button className="linkbtn ret-back ret-back-y" data-back-year="" onClick={() => gstViewGo("year")} title={nl ? "Back to " + monthName(ym) : "Back to GST " + GSTF.fyOf(ym) + ", the year's grid"}>{nl ? "← Back to " + monthName(ym) : "← Back to the year"}</button>
       <span>{oneGstin ? gNow + " · " : ""}{GSTRegs.state(gNow)} · {GSTSet.typeLabel(ftype)}{GSTSet.peek(reg).portalUser ? " · portal user " + GSTSet.peek(reg).portalUser : ""}
       {ftype === "qrmp" && (GSTSet.isQEnd(ym) ? " · the downloads cover the whole of " + GSTSet.qLabel(ym) : " · for reference: this month has no GSTR-1 or 3B, see “This quarter”")}</span>
-      <span className={"tag " + (c.st === "filed" ? "ok" : c.st === "bad" ? "bad" : c.st === "none" ? "no" : "info")} data-status-tag="">{words}</span>
+      <span className={"tag " + (c.st === "filed" ? "ok" : c.st === "bad" ? "bad" : c.st === "none" ? "no" : nl && left && left.length ? "warn" : "info")} data-status-tag="">{words}</span>
       {ledger}
     </div>
   </section>;
@@ -269,15 +262,20 @@ export default function Gst() {
   if (!regs.some((g) => g.slice(0, 2) === S.gstReg)) { const own = String((CO() || {}).gstin || "").slice(0, 2); S.gstReg = (regs.find((g) => g.slice(0, 2) === own) || regs[0]).slice(0, 2); }
   // smart moves round 1 (the owner's choice of 09-Oct-2026, "due now"): opened afresh, the return due now (monthly: last
   // month's 3B; QRMP: the quarter just ended), or the oldest one not marked filed, or the person's last choice here
+  // ux wave 3: the new look opens on the month to work on (the earliest not filed that has fallen due, gst/MonthFirst.jsx)
+  const nl = newLook();
+  if (!S.gstYm && nl) S.gstYm = monthToWork(S.gstReg || "");
   if (!S.gstYm) { const k = Smart.recall("gst"); S.gstYm = k && /^\d{6}$/.test(k.ym || "") ? k.ym : Smart.gstDue(S.gstReg); }
+  // the new look's month-first page: the overview of a GSTIN with a day book, filing monthly or quarterly
+  const monthMode = nl && (S.gstView || (S.gstPart ? "return" : "year")) === "year" && (b.vouchers || []).length > 0 && GSTSet.typeOf(S.gstYm || "", S.gstReg || "") !== "comp";
   const lastYm = months[months.length - 1] || "";
   // the books in FinCom do not reach that period yet: one line with Read from Tally, not an empty return
   // (the year's grid only: a return or part asked for by name, such as notices, opens on the last month read, as before)
-  if (S.gstYm && lastYm && S.gstYm > lastYm && !months.includes(S.gstYm) && (S.gstView || (S.gstPart ? "return" : "year")) === "year") {
+  if (!monthMode && S.gstYm && lastYm && S.gstYm > lastYm && !months.includes(S.gstYm) && (S.gstView || (S.gstPart ? "return" : "year")) === "year") {
     const end = String((b.meta || {}).to || "") || lastYm + "01";
     return <><LedgerBanner b={b} which="gst" /><NotRead end={end} what={"GST " + (GSTSet.typeOf(S.gstYm, S.gstReg || "") === "qrmp" ? GSTSet.qLabel(S.gstYm) : GSTR.label(S.gstYm))} read={GSTF.fyOf(S.gstYm)} show={GSTR.label(lastYm)} onShow={() => gstSetYm(lastYm)} /></>;
   }
-  if (!S.gstYm || !months.includes(S.gstYm)) S.gstYm = lastYm;
+  if (!S.gstYm || (!monthMode && !months.includes(S.gstYm))) S.gstYm = lastYm;
   // the year's grid first; a part already chosen (a link to it, an alert's button) opens that part
   if (!S.gstView) S.gstView = S.gstPart ? "return" : "year";
   // the parts follow the filing type of this month and GSTIN, so both are settled first
@@ -287,6 +285,8 @@ export default function Gst() {
   const seen = (S.gstReg || "") + "|" + ftype;
   if (!S.gstPart || !parts.some((x) => x[0] === S.gstPart) || (S.gstSeen && S.gstSeen !== seen)) S.gstPart = parts[0][0];
   S.gstSeen = seen;
+  if (monthMode && !noBooks && ftype !== "comp") return <div data-phone-scroll="" data-gst-page="" data-gst-nl="month">
+    <MonthFirst b={b} months={months} regs={regs} parts={parts} grid={<Grid months={months} reg={S.gstReg || ""} strict />} /></div>;
   // without a day book there is no grid: the year opens on the first part (2B)
   if (noBooks && S.gstView === "year") S.gstView = "return";
   const part = S.gstPart, noReturn = ftype === "qrmp" && !GSTSet.isQEnd(S.gstYm || ""), iffNow = noReturn && part === "r1", gNow = regs.find((g) => g.slice(0, 2) === S.gstReg) || "";
@@ -319,17 +319,17 @@ export default function Gst() {
     {/* the ledgers still to confirm: said once, on Returns (round 46) */}
     {sec === "returns" && !cardOn && <LedgerBanner b={b} which="gst" />}
     <div className="tg-head">
-      <nav className="sbar" aria-label="GST sections">{shownSecs.map(([k, l]) => <button key={k} data-gst-sec={k} aria-selected={sec === k} onClick={() => secGo(k)}>{l}{k === "ledgers" && ledN > 0 && <> <span className="sbar-n" data-gst-led-n="">{ledN + " to confirm"}</span></>}</button>)}</nav>
-      <div className="tg-tools"><HelpButton /></div>
+      {nl ? <NlGstBar parts={parts} noBooks={noBooks} monthView={!noBooks && ftype !== "comp" && !cardOn} moreLabel={cardOn ? "Other GST pages" : "More"} /> : <><nav className="sbar" aria-label="GST sections">{shownSecs.map(([k, l]) => <button key={k} data-gst-sec={k} aria-selected={sec === k} onClick={() => secGo(k)}>{l}{k === "ledgers" && ledN > 0 && <> <span className="sbar-n" data-gst-led-n="">{ledN + " to confirm"}</span></>}</button>)}</nav>
+      <div className="tg-tools"><HelpButton /></div></>}
     </div>
     {sec === "ledgers" ? <TaxLedgers b={b} kind="gst" /> : <>
     {!cardOn && bar}
-    {!cardOn && partNav}
+    {!cardOn && !nl && partNav}
     {waitGst ? <p className="note" data-working="" data-gst-working="" role="status" style={{ margin: "12px 2px" }}>{"Working out GSTR-3B for " + periodLabel(S.gstYm || "", S.gstReg || "") + "…"}</p>
-      : S.gstView === "year" ? <Grid months={months} reg={S.gstReg || ""} /> : <>
-    {subs && <GstCard part={part} c={cardSt} gNow={gNow} ftype={ftype} noReturn={noReturn} sub={sub} prefile={!noBooks && S.gstYm ? <PreFileButton kind="gst" reg={S.gstReg || ""} ym={S.gstYm} /> : null}
+      : S.gstView === "year" ? <Grid months={months} reg={S.gstReg || ""} strict={nl} /> : <>
+    {subs && <GstCard nl={nl} left={nl && cardSt && (part === "r1" || part === "r3b") ? cardOf(part, S.gstYm || "", S.gstReg || "", booksHave(months), ledN, (m) => GST2B.all2b(S.gstReg || "").some((z) => z.ym === m)).left : null} part={part} c={cardSt} gNow={gNow} ftype={ftype} noReturn={noReturn} sub={sub} prefile={!noBooks && S.gstYm ? <PreFileButton kind="gst" reg={S.gstReg || ""} ym={S.gstYm} /> : null}
       oneGstin={regs.length <= 1} retPick={<select className="ret-pick" aria-label="Return" data-gst-return-pick="" value={part} onChange={(ev) => (ev.target.value === "year" ? gstViewGo("year") : gstPartGo(ev.target.value))}>
-        {sec === "returns" && !noBooks && <option value="year">The year's grid</option>}
+        {sec === "returns" && !noBooks && <option value="year">{nl ? monthName(S.gstYm || "") : "The year's grid"}</option>}
         {subParts.map(([id, l]) => <option key={id} value={id} data-part={id}>{l}</option>)}</select>}
       ctx={bar} ledger={sec === "returns" ? <LedgerPill b={b} /> : null} />}
     {!subs && !noBooks && S.gstYm && <div className="revfilter" data-prefile-bar=""><PreFileButton kind="gst" reg={S.gstReg || ""} ym={S.gstYm} /></div>}
