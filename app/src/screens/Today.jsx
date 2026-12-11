@@ -34,7 +34,7 @@ function OffFailed() {
   const ls = offFailedNow().filter((g) => typeof CO === "function" && CO(g.cid));
   if (!ls.length) return null;
   return <>{ls.slice(0, 3).map((g) => <p key={g.cid} className="bk-alert bad" data-home-off-failed={g.cid} role="status" style={{ margin: "0 0 12px" }}>
-    {(g.n === 1 ? "1 entry for " : g.n + " entries for ") + CO(g.cid).name + (g.n === 1 ? " was" : " were") + " not posted: FinCom Bridge was off for over 6 hours. "}
+    {(g.n === 1 ? "1 entry for " : g.n + " entries for ") + CO(g.cid).name + (g.n === 1 ? " was" : " were") + " not posted: Tally could not be reached for over 6 hours. "}
     <button type="button" className="linkbtn" data-home-off-failed-go="" onClick={() => openCompany(g.cid).then(() => { S.postTabs = Object.assign({}, S.postTabs, { [g.cid]: "errors" }); goStep("post", "bills"); })}>See them and send again</button></p>)}
     {ls.length > 3 && <p className="note" data-home-off-failed-more="" style={{ margin: "0 0 12px" }}>{"And " + (ls.length - 3) + " more " + (ls.length - 3 === 1 ? "client" : "clients") + " with entries not posted: see each client’s Post to Tally."}</p>}</>;
 }

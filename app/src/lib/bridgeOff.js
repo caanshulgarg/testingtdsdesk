@@ -53,15 +53,15 @@ export async function offAsk(co) {
   return yes;
 }
 // ---------- 3. failed by the postings sweep: the words and Send again
-export const OFF_FAILED = /^FinCom Bridge was off for over 6 hours/;
+export const OFF_FAILED = /^(FinCom Bridge was off|Tally could not be reached) for over 6 hours/;
 export const offFailed = (j) => !!j && j.status === "failed" && OFF_FAILED.test(String(j.message || ""));
 // the reason Post to Tally gives (src/js/62's table, POST_REASONS: a message it does not know reads "Tally said: …" with no
 // button); "stopped", again: the entries go again with Send again
 export function offReason() {
   try {
     if (typeof POST_REASONS === "undefined" || !Array.isArray(POST_REASONS) || POST_REASONS.some((r) => r && r.id === "bridgeoff")) return;
-    POST_REASONS.unshift({ id: "bridgeoff", kind: "stopped", again: true, re: OFF_FAILED, seen: "FinCom Bridge was off for over 6 hours, so this was not posted. …",
-      reason: "FinCom Bridge was off for over 6 hours, so this was not posted", fix: "Send it again when the bridge is on." });
+    POST_REASONS.unshift({ id: "bridgeoff", kind: "stopped", again: true, re: OFF_FAILED, seen: "Tally could not be reached for over 6 hours (FinCom Bridge off, or the company not open in Tally), so this was not posted. …",
+      reason: "Tally could not be reached for over 6 hours (FinCom Bridge off, or the company not open in Tally), so this was not posted", fix: "Send it again once both are on." });
   } catch (e) { /* the reasons come later: Post asks again */ }
 }
 offReason();

@@ -1,7 +1,7 @@
 // next-fix-stuck-postings (UX wave 2, the last part; the audit: tally_post_jobs rows "waiting" for 10 to 17 days while the
 // client's FinCom Bridge was off, never failed, nobody told). The sweep: a posting still waiting for Tally more than 6 hours
 // that no FinCom Bridge ever took is failed in plain words, and the firm gets ONE line in the bell per client and sweep
-// ("N entries for <client> were not posted: FinCom Bridge was off since …"). The page shows the posting under Post to
+// ("N entries for <client> were not posted: Tally could not be reached since …"). The page shows the posting under Post to
 // Tally › Errors with Send again (the existing Retry: tally_post_enqueue with the posting's id, the same posting again).
 // Runs in assistant-night (handler.ts): before the daily "remind" timer (the whole cloud), in each client's night run (that
 // client), and as the timer-only action "post_sweep". Plain JavaScript, shared with the Node tests. No new column, status
@@ -20,7 +20,7 @@
 //     The bell line's key (device_id: a hash of the postings failed, as tally-ingest's book-start line) makes the same
 //     line once even if it is written again.
 export const SWEEP_MS = 6 * 3600000;
-export const JOB_WORDS = "FinCom Bridge was off for over 6 hours, so this was not posted. Send it again when the bridge is on.";
+export const JOB_WORDS = "Tally could not be reached for over 6 hours (FinCom Bridge off, or the company not open in Tally), so this was not posted. Send it again once both are on.";
 const COLS = "id,firm_id,client_id,company,device_id,status,n,created_at,updated_at,taken_by,taken_at,first_taken_at,seq,stop_reason,checking,message";
 const enc = encodeURIComponent;
 const t = (x) => { const v = Date.parse(x || ""); return Number.isFinite(v) ? v : null; };
@@ -58,7 +58,7 @@ export function noticesOf(failed, beats = {}) {
 export function noticeWords(g, client) {
   const who = client || "this client";
   return (g.n === 1 ? "1 entry for " + who + " was not posted" : g.n + " entries for " + who + " were not posted") +
-    ": FinCom Bridge was off since " + (g.since ? istWhen(g.since) : "more than 6 hours ago") + ". Send " + (g.n === 1 ? "it" : "them") + " again on Post to Tally once the bridge is on.";
+    ": Tally could not be reached since " + (g.since ? istWhen(g.since) : "more than 6 hours ago") + ". Send " + (g.n === 1 ? "it" : "them") + " again on Post to Tally once FinCom Bridge is on and the company is open in Tally.";
 }
 async function hex(s) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));

@@ -41,9 +41,9 @@ Deno.test("post_sweep: fails the posting in plain words, one line in the bell", 
   const r = await call(handler({ env, fetch: s.fetch, now: () => NOW }), { action: "post_sweep" });
   eq([r.status, r.j.failed, r.j.notices], [200, 1, 1], "one failed, one line");
   eq(s.patched[0].body.status, "failed", "status failed");
-  eq(s.patched[0].body.message, "FinCom Bridge was off for over 6 hours, so this was not posted. Send it again when the bridge is on.", "the words");
+  eq(s.patched[0].body.message, "Tally could not be reached for over 6 hours (FinCom Bridge off, or the company not open in Tally), so this was not posted. Send it again once both are on.", "the words");
   if (!/status=eq\.waiting/.test(s.patched[0].u) || !/taken_by=is\.null/.test(s.patched[0].u) || !/first_taken_at=is\.null/.test(s.patched[0].u)) throw new Error("the update carries the conditions: " + s.patched[0].u);
-  eq(s.alerts[0].words, "2 entries for Sample Traders were not posted: FinCom Bridge was off since 01-Dec-2026 12:00 IST. Send them again on Post to Tally once the bridge is on.", "the line");
+  eq(s.alerts[0].words, "2 entries for Sample Traders were not posted: Tally could not be reached since 01-Dec-2026 12:00 IST. Send them again on Post to Tally once FinCom Bridge is on and the company is open in Tally.", "the line");
 });
 
 Deno.test("remind: the sweep first, and a sweep that fails never stops the reminders", async () => {

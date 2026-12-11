@@ -5,7 +5,7 @@
 //   1. waiting over 6 hours, never taken: failed, with the words; under 6 hours: left waiting
 //   2. once in a bridge's hands (taken_by, taken_at, first_taken_at, seq), taken or running, stopped, held for checking,
 //      or a held posting's words: left as they are
-//   3. one bell line per client (not per posting), "N entries for <client> were not posted: FinCom Bridge was off since …"
+//   3. one bell line per client (not per posting), "N entries for <client> were not posted: Tally could not be reached since …"
 //   4. twice: nothing more changes, no second line
 //   5. a bridge that takes a posting between the sweep's read and its update wins: that posting is not failed
 //   6. a Retry or "Post now" (migration 228) since: the wait starts again, left waiting
@@ -108,8 +108,8 @@ for (const [w, j] of [["taken", TAKEN], ["running", RUN], ["put back for the sam
   ok(JSON.stringify(st(s1.db, j.id)) === JSON.stringify(j), w + ": not touched");
 const L1 = s1.db.alerts.find((a) => a.client_id === "c-sample"), L2 = s1.db.alerts.find((a) => a.client_id === "c-other");
 ok(s1.db.alerts.length === 2 && L1 && L2, "one line per client, not per posting");
-ok(L1.words === "5 entries for Sample Traders were not posted: FinCom Bridge was off since 01-Dec-2026 12:00 IST. Send them again on Post to Tally once the bridge is on.", "the line: " + (L1 && L1.words));
-ok(L2.words === "1 entry for Other Sample Co was not posted: FinCom Bridge was off since 11-Dec-2026 04:00 IST. Send it again on Post to Tally once the bridge is on.", "one entry, no bridge known (since its wait): " + (L2 && L2.words));
+ok(L1.words === "5 entries for Sample Traders were not posted: Tally could not be reached since 01-Dec-2026 12:00 IST. Send them again on Post to Tally once FinCom Bridge is on and the company is open in Tally.", "the line: " + (L1 && L1.words));
+ok(L2.words === "1 entry for Other Sample Co was not posted: Tally could not be reached since 11-Dec-2026 04:00 IST. Send it again on Post to Tally once FinCom Bridge is on and the company is open in Tally.", "one entry, no bridge known (since its wait): " + (L2 && L2.words));
 ok(L1.kind === "summary" && L1.firm_id === F1 && L1.book_id === null && L1.day === "2026-12-11" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(L1.device_id), "the bell's own row (kind summary, India's day, a key of its own)");
 ok(JSON.stringify(L1.data.jobs) === JSON.stringify([A1.id, A2.id].sort()) && L1.data.what === "post_bridge_off" && L1.data.n === 5, "the line names its postings");
 ok(!/\\|DESKTOP-|go-abc/i.test(s1.db.alerts.map((a) => a.words).join(" ")), "no computer, login or bridge id in the words");
@@ -150,7 +150,7 @@ ok(r6.failed === 1 && st(s6.db, G1.id).status === "failed" && st(s6.db, G2.id).s
 
 // ---- the words, by themselves
 const g = noticesOf([job({ n: 1, created_at: iso(NOW - 7 * H), updated_at: iso(NOW - 7 * H) })], {})[0];
-ok(noticeWords(g, "") .startsWith("1 entry for this client was not posted: FinCom Bridge was off since "), "no name read: \"this client\"");
+ok(noticeWords(g, "") .startsWith("1 entry for this client was not posted: Tally could not be reached since "), "no name read: \"this client\"");
 
 console.log(fails ? fails + " of " + n + " FAILED" : "all " + n + " passed");
 process.exit(fails ? 1 : 0);

@@ -5,7 +5,7 @@ was off (assistant-night's postings sweep, server/assistant-night/postsweep.js; 
   2. its button is Send again, and it queues the same posting again (tally_post_enqueue with the posting's id, no
      payload: the existing Retry); the row then waits for Tally;
   3. a posting failed for another reason keeps Post again;
-  4. Home names the client: "N entries for <client> were not posted: FinCom Bridge was off for over 6 hours." and its
+  4. Home names the client: "N entries for <client> were not posted: Tally could not be reached for over 6 hours." and its
      link opens that client's Post to Tally › Errors; a dismissed posting is not counted;
   5. no computer or Windows user on either page.
 Offline, made-up company and postings. Run on the React build:
@@ -23,7 +23,7 @@ def ok(c, w):
     if not c: fails.append(w)
 OPEN = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
 CO = "Demo Traders Pvt Ltd"
-WORDS = "FinCom Bridge was off for over 6 hours, so this was not posted. Send it again when the bridge is on."
+WORDS = "Tally could not be reached for over 6 hours (FinCom Bridge off, or the company not open in Tally), so this was not posted. Send it again once both are on."
 J1, J2, J3 = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"
 SETUP = """([co, words, j1, j2, j3]) => {
   const a = newCompany({name: co, gstin: "07AAACD1234E1Z5"}); S.companies[a.id] = a;
@@ -55,7 +55,7 @@ with sync_playwright() as p:
     home = pg.locator("[data-home-off-failed]")
     ht = home.first.inner_text() if home.count() else ""
     ok(home.count() == 1, "one line for the client (%d)" % home.count())
-    ok(ht.startswith("3 entries for " + CO + " were not posted: FinCom Bridge was off for over 6 hours."), "the line: %r" % ht)
+    ok(ht.startswith("3 entries for " + CO + " were not posted: Tally could not be reached for over 6 hours."), "the line: %r" % ht)
     ok("See them and send again" in ht, "its link: %r" % ht)
     ok(not named(pg.evaluate(TXT)), "no computer or login on Home (%s)" % named(pg.evaluate(TXT)))
     pg.locator("[data-home-off-failed-go]").first.click(); pg.wait_for_timeout(1800); pg.evaluate("render()"); pg.wait_for_timeout(600)
