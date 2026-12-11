@@ -195,7 +195,9 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
   Cloud.on = () => true;
   Cloud.api = async (path, o) => { path = String(path); const F = window.__f;
     if (path.startsWith("night_entries")) return F.entry ? [F.entry] : [];
-    if (path.startsWith("clients?")) return F.cloudCo ? [{data: JSON.parse(JSON.stringify(F.cloudCo))}] : [];
+    // (11-Dec-2026) as the cloud's database gives it back: every object's keys in jsonb's order (shorter first, then by bytes)
+    const jsonb = (v) => Array.isArray(v) ? v.map(jsonb) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)).map((k) => [k, jsonb(v[k])])) : v;
+    if (path.startsWith("clients?")) return F.cloudCo ? [{data: jsonb(JSON.parse(JSON.stringify(F.cloudCo)))}] : [];
     if (path.startsWith("client_book_items")) return Object.values(F.items).map((d) => ({item: "#" + d.id, data: JSON.parse(JSON.stringify(d)), updated_at: new Date().toISOString(), deleted: false}));
     if (path.startsWith("rpc/")) { const fn = path.slice(4); F.rpc.push(fn);
       if (fn === "save_book_items") { ((o && o.body && o.body.p_items) || []).forEach((it) => { if (it.k === "asstEntries") F.items[it.d.id] = JSON.parse(JSON.stringify(it.d)); }); return {ok: true, items: []}; }

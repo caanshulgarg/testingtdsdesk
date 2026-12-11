@@ -640,7 +640,19 @@ function plusAmounts(rows, opening){
   out.signedCol = signedCol;
   return out;
 }
-function parseByLines(pages){
+// Heading-free reading, the text grouped into lines a few ways (tighter and looser; from the top, or from the amounts and
+// dates first: an amount or balance set a little above or below its row line, ICICI's DETAILED STATEMENT). Kept: the
+// grouping whose running balance ties on the most rows, then with the fewest amounts worked out, the first on a tie (the
+// balance is the judge: a wrong grouping never wins over one that ties)
+function parseByLines(pages, tol){
+  if (!tol){
+    let b;
+    for (const t of [.5, 1.2, -1.2]){
+      const p = parseByLines(pages.map(g => Object.assign({}, g, {items: g.items.map(i => Object.assign({}, i))})), t), s = p.rows.filter(r => !r.repaired && !r.balWarn).length - p.rows.filter(r => r.repaired).length / 1e5;
+      if (!b || s > b.s) b = {p, s};
+    }
+    return b.p;
+  }
   const rows = [], meta = [];
   let last = null, pageW = 600, curPage = 0;
   pages.forEach((pg, pi) => {
@@ -650,13 +662,13 @@ function parseByLines(pages){
     if (!items.length) return;
     pageW = Math.max(...items.map(it => it.x + it.w), 200);
     const minX = Math.min(...items.map(it => it.x));
-    const lines = [];
-    items.forEach(it => {
-      let ln = lines.find(l => Math.abs(l.y - it.y) <= Math.max(l.h, it.h) * 0.5);
+    const lines = [], num = t => +(MONEY_TOKEN.test(t.s) || DATE_TOKEN.test(t.s));
+    (tol < 0 ? items.slice().sort((a, b) => num(b) - num(a)) : items).forEach(it => {      // (tol < 0: amounts and dates first)
+      let ln = lines.find(l => Math.abs(l.y - it.y) <= Math.max(l.h, it.h) * Math.abs(tol));
       if (!ln){ ln = {y: it.y, h: it.h, items: []}; lines.push(ln); }
       ln.items.push(it);
     });
-    lines.forEach(l => l.items.sort((a, b) => a.x - b.x));
+    lines.forEach(l => l.items.sort((a, b) => a.x - b.x || b.y - a.y));
     lines.sort((a, b) => b.y - a.y);
     const leftLimit = minX + (pageW - minX) * 0.45, rightStart = minX + (pageW - minX) * 0.4;
     const isMoney = t => t.x > rightStart && MONEY_TOKEN.test(fixOcrNumber(t.s).replace(/\s/g, ""));

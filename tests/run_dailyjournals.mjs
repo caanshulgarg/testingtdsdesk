@@ -511,5 +511,10 @@ console.log("9. next-fix-payroll-redesign: the journal head by head, from the Pa
   ok(J.lineClash(heads, { pfEmp: "PF Payable", "er:pf:cr": "PF Payable" }) === "" && /picked for both/.test(J.lineClash(heads, { tds: "X", net: "X" })) && J.lineClash(heads, { "earn:Basic": "S", "earn:HRA": "S" }) === "", "lineClash: earnings together and a contribution's two halves allowed; anything else said");
 }
 
+// (11-Dec-2026, the owner: "Not in the right group: GMC") a sheet's own deduction may go to an expense ledger it recovers;
+// PF, ESI, TDS and PT stay owed
+{ const has = (h, g) => J.lineGroups(h).includes(g), GX = J.LINE_GROUPS.earn[0];
+  ok(has({ kind: "ded", key: "ded:GMC" }, GX), "a sheet's own deduction (GMC) may be credited to an expense ledger (a recovery)");
+  ok(["pfEmp", "esiEmp", "tds", "pt"].every((k) => !has({ kind: "ded", key: k }, GX)), "PF, ESI, TDS and PT never to an expense ledger"); }
 console.log(fails ? "\n" + fails + " of " + n + " FAILED" : "\nall " + n + " passed");
 process.exit(fails ? 1 : 0);

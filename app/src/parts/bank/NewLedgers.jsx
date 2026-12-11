@@ -38,7 +38,8 @@ export function NewLedHint({ r, g = NewLed.guess(r) }) {
 export function NewLedTag({ r, g = NewLed.guess(r) }) {
   if (!g) return null;
   const say = g.similar ? "Similar: " + g.similar : "New ledger: " + g.name + " · " + g.group;
-  return <span className="nl-tag" data-nl-tag={r.id} role="note" aria-label={say} title={say}>{g.similar ? "Similar" : "New"}</span>;
+  // (11-Dec-2026: a button: one press opens this line's review; on the press itself, as the line taking the press hides the tag before a click)
+  return <button type="button" className="nl-tag" data-nl-tag={r.id} aria-label={say + " — review and create"} title={say + " — press to review and create"} onMouseDown={(ev) => { ev.preventDefault(); ev.stopPropagation(); newLedOpen([r.id]); }} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); newLedOpen([r.id]); } }}>{g.similar ? "Similar" : "New"}</button>;
 }
 
 // in the bar, with lines ticked

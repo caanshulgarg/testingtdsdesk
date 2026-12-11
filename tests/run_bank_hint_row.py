@@ -275,7 +275,17 @@ with sync_playwright() as p:
     print("1. idle, Comfortable")
     idle_checks(pg, "Comfortable", 45)
     ok(E("document.querySelector('[data-nl-tag=r0]').innerText.trim()") == "New", "the tag says New")
-    ok(E("document.querySelector('[data-nl-tag=r0]').getAttribute('aria-label')") == "New ledger: Ramesh Kumar · Sundry Creditors", "the tag carries the whole suggestion for a screen reader")
+    ok(E("document.querySelector('[data-nl-tag=r0]').getAttribute('aria-label')").startswith("New ledger: Ramesh Kumar · Sundry Creditors"), "the tag carries the whole suggestion for a screen reader")
+    # the owner, 11-Dec-2026 ("I cannot see the add a master in a bank statement page"): with nothing ticked, the bar has
+    # Create new ledgers (N); the New tag is a button that opens that line's review
+    nall = E("(() => { const x = document.querySelector('#app [data-nl-all]'); return x && x.offsetParent ? +x.dataset.n : 0; })()")
+    ok(nall > 0, "nothing ticked: the bar shows Create new ledgers (%s)" % nall)
+    pg.click('#app [data-nl-tag="r0"]'); W(300)
+    ok(E("!!document.querySelector('[data-nl-review]')"), "pressing the New tag opens the review")
+    pg.keyboard.press("Escape"); W(200)
+    pg.click('#app [data-nl-all]'); W(300)
+    ok(E("!!document.querySelector('[data-nl-review]')"), "Create new ledgers opens the review")
+    pg.keyboard.press("Escape"); W(200)
 
     print("2. the ledger box focused")
     h0 = heights(pg)

@@ -423,7 +423,11 @@ export function payrollHeads(rows, o = {}) {
 // the groups a head's ledger belongs in: an earning or the employer's cost an expense, a deduction Duties & Taxes or a current
 // liability, the net a current liability (the salary payable)
 export const LINE_GROUPS = { earn: [G.expense], ded: [G.duties, G.curLiab], net: [G.curLiab], "er:dr": [G.expense], "er:cr": [G.duties, G.curLiab] };
-export const lineGroups = (h) => LINE_GROUPS[h.kind === "er" ? "er:" + h.side : h.kind] || [];
+// (11-Dec-2026, the owner: "Not in the right group: GMC" refused the journal) a deduction of the sheet's own (ded:<head>)
+// may also be credited to an expense ledger: a recovery from the pay (the staff's share of a group medical cover, canteen)
+// reduces that cost. PF, ESI, TDS and PT stay owed: Duties & Taxes or current liabilities only
+export const otherDed = (h) => h.kind === "ded" && /^ded:/.test(h.key || "");
+export const lineGroups = (h) => otherDed(h) ? [G.duties, G.curLiab, G.expense] : LINE_GROUPS[h.kind === "er" ? "er:" + h.side : h.kind] || [];
 // one ledger for two heads: only two earnings (Basic and DA both to "Salary", as the person chose), or a contribution's two
 // halves to its one payable (PF employee and employer to "PF Payable"); anything else is said plainly ("" when none)
 const SHARE = [new Set(["pfEmp", "er:pf:cr"]), new Set(["esiEmp", "er:esi:cr"])];
@@ -602,7 +606,7 @@ function linesJournal(ym, rows, inp, c) {
   const voucher = { type: "Journal", kind: "payroll", date, no: "", party: lines.net || lines[heads[0].key], period: ym, book: inp.bookId || "", lines: L,
     narration: "Salary for " + label + " as per the salary sheet (" + rows.length + " employee" + (rows.length === 1 ? "" : "s") + ")" };
   // each ledger in its kind's groups (an expense, Duties & Taxes or a current liability), unless the person chose it there anyway
-  const roles = heads.filter((h) => !out.has(h.key)).map((h) => { const gs = lineGroups(h); return [lines[h.key], (A2, x) => gs.some((g) => A2.under(x, g)), h.kind === "earn" || (h.kind === "er" && h.side === "dr") ? "an expense" : h.kind === "net" ? "current liabilities" : "Duties & Taxes or current liabilities"]; });
+  const roles = heads.filter((h) => !out.has(h.key)).map((h) => { const gs = lineGroups(h); return [lines[h.key], (A2, x) => gs.some((g) => A2.under(x, g)), h.kind === "earn" || (h.kind === "er" && h.side === "dr") ? "an expense" : h.kind === "net" ? "current liabilities" : otherDed(h) ? "Duties & Taxes, current liabilities or an expense it recovers" : "Duties & Taxes or current liabilities"]; });
   const checks = baseChecks(voucher, inp, roles);
   checks.push({ k: "duplicate", ok: true, why: "" });
   checks.push({ k: "adds", ok: plain.adds && !plain.bad, why: plain.bad ? plain.bad + " does not add up" : "" });
