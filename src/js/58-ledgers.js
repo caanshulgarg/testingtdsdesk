@@ -59,8 +59,9 @@ const Ledgers = {
     const l = Array.from(new Set(Object.keys(info).concat(Object.keys(under).filter(n => !g[n])))).filter(Boolean).sort()
       .map(n => { const i = info[n] || {}; return {name: n, group: i.group || under[n] || "", gstin: String(i.gstin || (b.gstins || {})[n] || "").toUpperCase(), pan: String(i.pan || (b.pans || {})[n] || "").toUpperCase(), taxType: i.taxType || "", dutyHead: i.dutyHead || "", tdsNature: i.tdsNature || ""}; });
     Object.defineProperty(b, "_led", {value: {k, l}, configurable: true, writable: true});
-    // (next-fix-freezes-5: the drafts a part a task, ledgersChanged's soon)
-    if (l.length){ this.ver++; setTimeout(() => { if (typeof ledgersChanged === "function") ledgersChanged(cid, true); render(); }, 0); }
+    // (next-fix-freezes-5: the drafts a part a task, ledgersChanged's soon; ux wave 3: the page drawn in a task of its own,
+    // after the matching: the two were one task of 0.5 s at a 4x slower CPU opening 18,485 made-up entries)
+    if (l.length){ this.ver++; setTimeout(() => { if (typeof ledgersChanged === "function") ledgersChanged(cid, true); setTimeout(() => render(), 0); }, 0); }
     return l;
   },
   t(x){ return new Date((x && (x.srcAt || x.importedAt || x.at)) || 0).getTime() || 0; },

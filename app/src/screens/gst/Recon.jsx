@@ -18,7 +18,9 @@ const tax = (x) => r2(num(x.igst) + num(x.cgst) + num(x.sgst));
 const kindOf = (x) => num(x.igst) ? "IGST" : (num(x.cgst) || num(x.sgst)) ? "CGST + SGST" : "—";
 // every list here is the one list table (spec K6): a heading "Label|role" says what the column is (date, number, party,
 // amount, status; "sum" adds it up at the foot); the columns follow the one order, the rows sort on a click
-const Table = ({ head, children, id, unit, empty }) => <ListRows name={id} id={id} className="bk-table compact" unit={unit || ["document", "documents"]} empty={empty || "Nothing here for this year. Choose another year above, or another tab."}
+// (grow, ux wave 3: the 2B vs books lists, a year's 2B lines, drawn 100 rows at a time as the page is scrolled: ListRows;
+// 300 rows of ten columns were 0.3 s of drawing and laying out at a 4x slower CPU)
+const Table = ({ head, children, id, unit, empty, grow }) => <ListRows name={id} id={id} grow={grow} className="bk-table compact" unit={unit || ["document", "documents"]} empty={empty || "Nothing here for this year. Choose another year above, or another tab."}
   head={head.map((h) => { const [label, role] = h.split("|"); return { label, role: role === "sum" ? undefined : role || undefined, sum: role === "sum" || undefined, cls: role === "amount" || role === "sum" ? "n" : undefined }; })}>{children}</ListRows>;
 const None = ({ children }) => <p className="note" style={{ margin: "8px 0" }}>{children}</p>;
 
@@ -71,18 +73,18 @@ function TwoB({ reg, fy }) {
   const t = GSTX.twoBYear(reg, fy);
   // (review of aba40df57, L2: with no 2B for the year, the input tax with no supplier GSTIN is still listed: it is the books')
   const taxOnly = t.taxOnly.length > 0 && <><h4 style={{ marginTop: 14 }}>Input tax with no supplier GSTIN ({t.taxOnly.length}): counted in the books, never in 2B</h4>
-      <Table id="reconTaxOnly" head={["Date|date", "Type", "Number|number", "Ledger|party", "IGST|sum", "CGST|sum", "SGST|sum"]}>
+      <Table id="reconTaxOnly" grow={100} head={["Date|date", "Type", "Number|number", "Ledger|party", "IGST|sum", "CGST|sum", "SGST|sum"]}>
         {t.taxOnly.map((x, i) => <tr key={i}><td>{d(x.date)}</td><td>{x.type}</td><td>{x.voucher}</td><td>{x.party}</td><td className="n">{m(x.igst)}</td><td className="n">{m(x.cgst)}</td><td className="n">{m(x.sgst)}</td></tr>)}
       </Table></>;
   if (!t.loaded) return <><None>No 2B here for {fy}. Bring it in on the 2B page, or connect the GST API.</None>{taxOnly}</>;
   return <>
     <h4>In 2B, no entry in the books ({t.only2b.length}) · IGST {m(t.tot.only2b.igst)} · CGST {m(t.tot.only2b.cgst)} · SGST {m(t.tot.only2b.sgst)}</h4>
-    <Table id="recon2b" head={["2B period", "Supplier|party", "GSTIN", "Number|number", "Date|date", "Taxable value|amount", "IGST|sum", "CGST|sum", "SGST|sum", "In the books|status"]}>
+    <Table id="recon2b" grow={100} head={["2B period", "Supplier|party", "GSTIN", "Number|number", "Date|date", "Taxable value|amount", "IGST|sum", "CGST|sum", "SGST|sum", "In the books|status"]}>
       {t.only2b.map((x, i) => <tr key={i} data-no={x.no}><td>{GSTR.label(x.ym)}</td><td>{x.party}</td><td>{x.gstin}</td><td>{x.no}</td><td>{d(x.date)}</td><td className="n">{m(x.taxable)}</td><td className="n">{m(num(x.igst) * (x.dir || 1))}</td><td className="n">{m(num(x.cgst) * (x.dir || 1))}</td><td className="n">{m(num(x.sgst) * (x.dir || 1))}</td>
         <td className={x.claimed ? "bad" : "nr"}>{x.say}</td></tr>)}
     </Table>
     <h4 style={{ marginTop: 14 }}>Input tax in the books, not in 2B ({t.onlyBooks.length}) · IGST {m(t.tot.onlyBooks.igst)} · CGST {m(t.tot.onlyBooks.cgst)} · SGST {m(t.tot.onlyBooks.sgst)}</h4>
-    <Table id="reconBooks" head={["Month", "Supplier|party", "GSTIN", "Bill number|number", "Date|date", "Taxable value|amount", "IGST|sum", "CGST|sum", "SGST|sum"]}>
+    <Table id="reconBooks" grow={100} head={["Month", "Supplier|party", "GSTIN", "Bill number|number", "Date|date", "Taxable value|amount", "IGST|sum", "CGST|sum", "SGST|sum"]}>
       {t.onlyBooks.map((x, i) => <tr key={i}><td>{GSTR.label(x.ym)}</td><td>{x.party}</td><td>{x.gstin}</td><td>{x.no}</td><td>{d(x.date)}</td><td className="n">{m(x.taxable)}</td><td className="n">{m(x.igst)}</td><td className="n">{m(x.cgst)}</td><td className="n">{m(x.sgst)}</td></tr>)}
     </Table>
     {taxOnly}

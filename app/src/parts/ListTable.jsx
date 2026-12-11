@@ -484,7 +484,11 @@ export function cellValue(t) {
   if (m) return (m[1] || m[3] === "Cr" ? -1 : 1) * Number(m[2]);
   return s.toLowerCase();
 }
-export function ListRows({ name, head, children, unit = ["entry", "entries"], of, empty, className = "bk-table", id, limit, more, skipSum }) {
+// grow (ux wave 3, speed: GST › Filed vs books › 2B vs books drew every 2B line of the year and every bill not in 2B, a
+// table of thousands of rows in one task): a long list drawn GROW rows at a time as ListTable's, the foot counting and
+// adding up every row as before; printed, drawn whole (drawAll). grow: true (GROW rows a part), or the rows of a part
+export function ListRows({ name, head, children, unit = ["entry", "entries"], of, empty, className = "bk-table", id, limit, more, skipSum, grow: growOn }) {
+  const step = typeof growOn === "number" ? growOn : GROW, [grown, gref] = useGrow(growOn ? Children.count(children) : 0, name, step);
   const hs = head.filter(Boolean).map((h, i) => ({ k: "c" + i, i, ...h, v: true }));
   const order = orderCols(hs), s = sortOf(name);
   // the rows, each with the detail rows drawn under it
@@ -502,7 +506,9 @@ export function ListRows({ name, head, children, unit = ["entry", "entries"], of
   const data = rows.filter((r) => r.cells), loose = rows.filter((r) => !r.cells);
   if (!data.length && !loose.length) return empty === null ? null : <EmptyNote className="bk-none lt-empty" data-list-empty="" what={empty || "Nothing here yet."} />;
   const sorted = s ? sortRows(name, order.map((c) => ({ ...c, v: (r) => r.vals[c.i] })), data) : data;
-  const shown = limit ? sorted.slice(0, limit) : sorted;
+  const grow = !!growOn && !limit && !ALL && sorted.length > step + 200 && typeof IntersectionObserver === "function";
+  const shown = limit ? sorted.slice(0, limit) : grow ? sorted.slice(0, grown) : sorted;
+  if (grow) hookPrint();
   const sumCols = order.filter((c) => c.sum !== false && (c.sum || c.role === "amount"));
   return <>
     <ListWrap>
@@ -516,6 +522,7 @@ export function ListRows({ name, head, children, unit = ["entry", "entries"], of
             return [cloneElement(r.tr, { key: k }, ...order.map((c) => cloneElement(r.cells[c.i], { key: c.k, ...arcCell(c, s && s.k === c.k), "data-sort": typeof r.vals[c.i] === "number" ? String(r.vals[c.i]) : r.vals[c.i] || undefined }))),
               ...r.under.map((u, j) => cloneElement(u, { key: k + ":u" + j }))];
           })}
+          {grow && shown.length < sorted.length && <tr ref={gref} data-lt-grow={sorted.length - shown.length} data-lt-n={shown.length} aria-hidden="true"><td colSpan={order.length} style={{ padding: 0, border: 0 }} /></tr>}
           {tail.map((t, i) => cloneElement(t, { key: "tail" + i }))}
         </tbody>
         <tfoot data-list-foot=""><tr>{(() => {
