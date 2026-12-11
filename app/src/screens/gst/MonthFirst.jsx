@@ -37,55 +37,101 @@ export function booksHave(months) {
   return (m) => (S.books.vouchers || []).length > 0 && have.has(m) && (!last || m <= last);
 }
 
-// THE month to work on for a GSTIN ("" when its filing type has no monthly or quarterly GSTR-1 and 3B: composition)
-export function monthToWork(reg, today) {
+// worked out once a drawing (perRender: a new drawing or other books start afresh): the strip, the cards, the year grid
+// and the return's tag all ask the same months
+const memo = {};
+const pr = (key, fn) => (typeof perRender === "function" ? perRender(memo, key, fn) : fn());
+
+// THE month to work on for a GSTIN, and what to say beside it:
+//   ym: the earliest month not filed whose returns have fallen due or fall due within a week, in the year of the latest
+//       such month (the year before too once FinCom keeps its filings, as Smart.gstDue: in April and May its March is
+//       still due), from the first month FinCom knows of (DueList.gstStart) and the client's "Track returns from" month;
+//       everything due filed: the latest month filed (allFiled, nextDue: when the next return falls due)
+//   older: months not filed and fallen due that were not looked at (before the 15 months looked at, or a year whose
+//       filings FinCom does not keep), said in one line, never skipped silently
+// ("" for composition: CMP-08 is quarterly, the page opens as before.) No registration date is kept for a GSTIN, so the
+// first month FinCom knows of stands in for it.
+export function workInfo(reg, today) { return pr("work|" + reg + "|" + (today || todayIso()), () => workNow(reg, today)); }
+export const monthToWork = (reg, today) => workInfo(reg, today).ym;
+function workNow(reg, today) {
   const t = today || todayIso(), near = addDays(t, 7), cands = [];
+  const dueOf = (m) => [GSTF.due(m, "r1", reg), GSTF.due(m, "r3b", reg)].filter(Boolean).sort()[0];
   for (let i = 0, m = prevYm(t.slice(0, 4) + t.slice(5, 7)); i < 15; i++, m = prevYm(m)) {
     if (!GSTF.files(m, reg)) continue;
-    const d = [GSTF.due(m, "r1", reg), GSTF.due(m, "r3b", reg)].filter(Boolean).sort()[0];
+    const d = dueOf(m);
     if (d && d <= near) cands.push(m);
   }
-  if (!cands.length) return "";
+  if (!cands.length) return { ym: "", older: [] };
   cands.sort();
   const last = cands[cands.length - 1], fy = GSTF.fyOf(last);
   const from = String((typeof CO === "function" && CO() || {}).trackFrom || ""), start = typeof DueList === "object" ? DueList.gstStart(S.books, reg) : "";
-  // the year before too once FinCom keeps its filings (as Smart.gstDue): in April and May its March is still due
+  const floorOk = (m) => (!start || m >= start) && (!from || nextYm(m) >= from);
+  const open = (m) => !(isFiled(reg, "r1", m) && isFiled(reg, "r3b", m));
   const kept = {}, tracked = (f) => (f in kept ? kept[f] : (kept[f] = fyMonths(f).some((m) => isFiled(reg, "r1", m) || isFiled(reg, "r3b", m))));
-  const list = cands.filter((m) => (GSTF.fyOf(m) === fy || tracked(GSTF.fyOf(m))) && (!start || m >= start) && (!from || nextYm(m) >= from));
-  const open = list.find((m) => !(isFiled(reg, "r1", m) && isFiled(reg, "r3b", m)));
-  if (open) return open;
-  if (!list.length) return last;
-  // all filed up to now: the next month that files
+  const list = cands.filter((m) => (GSTF.fyOf(m) === fy || tracked(GSTF.fyOf(m))) && floorOk(m));
+  // the older ones: the months looked at but left out, and (with a first month known) up to 4 years before them
+  const older = cands.filter((m) => !list.includes(m) && floorOk(m) && open(m));
+  if (start || from) for (let i = 0, x = prevYm(cands[0]); i < 48 && floorOk(x); i++, x = prevYm(x)) if (GSTF.files(x, reg) && open(x)) older.push(x);
+  older.sort();
+  const pick = list.find(open);
+  if (pick) return { ym: pick, older };
+  if (!list.length) return { ym: last, older };
   let n = nextYm(last);
   for (let i = 0; i < 3 && !GSTF.files(n, reg); i++) n = nextYm(n);
-  return n;
+  return { ym: last, allFiled: true, nextDue: dueOf(n), older };
+}
+
+// what is left before a GSTR-1 (or IFF) or 3B worked out from the books can be filed: the one rule of the cards and of
+// the year grid's "To check" (Gst.jsx). c: the return's status (gstStatus.js); has2b(m): 2B of that month is here.
+export function leftOf(part, ym, reg, c, ledN, has2b) {
+  const left = [];
+  if (c && c.errors) left.push(plural(c.n, "thing") + " to fix");
+  if (ledN) left.push(plural(ledN, "ledger") + " to confirm");
+  if (part === "r3b" && (((S.books.itcBasis || {})[reg]) || "2b") === "2b") {
+    // a quarter's 3B takes the credit of its three months: each month's 2B is needed
+    const qm = GSTSet.typeOf(ym, reg) === "qrmp" ? GSTR.expand(GSTSet.qStart(ym) + "-" + ym) : [ym], miss = qm.filter((m) => !has2b(m));
+    if (miss.length) left.push("2B not fetched" + (qm.length > 1 ? " for " + plural(miss.length, "month") : ""));
+  }
+  return left;
 }
 
 // what one return of a month needs, in plain words. part: r1 | r3b. ledN: the GST ledgers still to confirm.
 export function cardOf(part, ym, reg, inB, ledN, has2b) {
+  return pr("card|" + part + "|" + ym + "|" + reg + "|" + ledN + "|" + (inB(ym) ? 1 : 0), () => cardNow(part, ym, reg, inB, ledN, has2b));
+}
+function cardNow(part, ym, reg, inB, ledN, has2b) {
   const quarterly = GSTSet.typeOf(ym, reg) === "qrmp", qEnd = GSTSet.isQEnd(ym);
   const form = part === "r1" ? (quarterly && !qEnd ? "iff" : "r1") : "r3b";
   const name = { r1: "GSTR-1", iff: "IFF", r3b: "GSTR-3B" }[form];
   if (part === "r3b" && quarterly && !qEnd) return { part, form, name, skip: true, qEnd: GSTSet.qEnd(ym) };
   const c = status(reg, form, ym, inB(ym), GSTCMP.month(ym, reg));
-  const due = GSTF.due(ym, form, reg), left = [];
+  const due = GSTF.due(ym, form, reg);
   const on = GSTV.filedOn(reg, form, ym) || ((GSTV.copies(reg, form, ym)[0] || {}).arnDate) || "";
-  let st;
+  let st, left = [];
   if (c.st === "filed") st = "filed";
   else if (c.st === "bad" && !c.errors) st = "differs";
   else if (c.st === "none") st = "none";
-  else {
-    if (c.errors) left.push(plural(c.n, "thing") + " to fix");
-    if (ledN) left.push(plural(ledN, "ledger") + " to confirm");
-    if (form === "r3b" && (((S.books.itcBasis || {})[reg]) || "2b") === "2b") {
-      const qm = quarterly ? [prevYm(prevYm(ym)), prevYm(ym), ym] : [ym], miss = qm.filter((m) => !has2b(m));
-      if (miss.length) left.push("2B not fetched" + (qm.length > 1 ? " for " + plural(miss.length, "month") : ""));
-    }
-    st = left.length ? "check" : "ready";
-  }
+  else { left = leftOf(part, ym, reg, c, ledN, has2b); st = left.length ? "check" : "ready"; }
   const words = st === "filed" ? "Filed on " + onDay(on) : st === "differs" ? (on ? "Filed on " + onDay(on) : "Filed") + " — differs from your books"
     : st === "none" ? "Not started" : st === "check" ? "Figures from your books — check them" : "Ready to file";
   return { part, form, name, st, words, c, due, left, errors: c.errors ? c.n : 0, optional: form === "iff", overdue: st !== "filed" && st !== "differs" && form !== "iff" && !!due && due < todayIso() };
+}
+
+// composition: the quarter's CMP-08 and the year's GSTR-4 as the month's two cards (Periodic.jsx's figures, GSTQ)
+export function compCards(ym, reg, inB, ledN) {
+  return pr("comp|" + ym + "|" + reg + "|" + ledN, () => {
+    const qEnd = GSTSet.qEnd(ym), fy = GSTF.fyOf(ym), qIn = GSTR.expand(GSTSet.qStart(qEnd) + "-" + qEnd).some((m) => inB(m));
+    const c = GSTQ.cmp08(qEnd, reg), fyIn = fyMonths(fy).every((m) => inB(m));
+    const on4 = GSTV.filedOn(reg, "gstr4", fy) || ((GSTV.copies(reg, "gstr4", fy)[0] || {}).arnDate) || "";
+    const one = (part, name, sub, on, inBooks, due, figs, open) => {
+      const st = on ? "filed" : !inBooks ? "none" : ledN ? "check" : "ready", left = st === "check" ? [plural(ledN, "ledger") + " to confirm"] : [];
+      return { part, form: part, name, sub, st, left, due, errors: 0, comp: true, open, figs: inBooks ? figs : null,
+        words: st === "filed" ? "Filed on " + onDay(on) : st === "none" ? "Not started" : st === "check" ? "Figures from your books — check them" : "Ready to file",
+        overdue: st !== "filed" && !!due && due < todayIso() };
+    };
+    return [one("cmp08", "CMP-08", GSTSet.qLabel(qEnd), c.filed, qIn, c.due, () => [["Sales in the quarter", money(c.turnover), "taxable"], ["Tax", money(c.tax), "tax"], ["To pay in cash", money(c.payable), "cash"]], () => gstOpen(qEnd, "cmp08", reg)),
+      one("gstr4", "GSTR-4", fy, on4, fyIn, (+fy.slice(0, 4) + 1) + "-06-30", () => { const g = GSTQ.gstr4(fy, reg); return [["Sales in the year", money(g.turnover), "taxable"], ["Tax", money(g.tax), "tax"]]; }, () => gstOpen(ym, "gstr4", reg))];
+  });
 }
 
 // a month's dot: filed, differs (red), to check (amber), ready (blue), not started (grey)
@@ -137,19 +183,32 @@ function Card({ k, ym, reg, inB }) {
     <p className="note">A quarterly filer: {k.name} for {GSTSet.qLabel(ym)} is filed once the quarter ends, with {monthName(k.qEnd)}.</p>
     <div className="gm-acts"><button className="btn small primary" data-card-primary="" onClick={() => gstSetYm(k.qEnd)}>{"Go to " + monthName(k.qEnd)}</button></div>
   </section>;
+  // the figures of what will be filed: a monthly GSTR-1 the month's (GSTR.one, as GSTR-1's page); a QRMP filer's IFF the
+  // month's invoices and notes to registered customers (GSTQ.iff) and the quarter's GSTR-1 what the IFFs did not carry
+  // (GSTQ.quarter's m3, as "This quarter" shows it); 3B the return's own, a quarter's cash after the PMT-06 deposits
+  // (t.payable, as the filing page and "This quarter" say it)
   let figs = null;
-  if (inB(ym)) try {
-    if (k.part === "r1") {
+  if (k.comp) { try { figs = k.figs ? k.figs() : null; } catch (e) { figs = null; } }
+  else if (inB(ym)) try {
+    if (k.form === "iff") {
+      const f = GSTQ.iff(ym, reg);
+      figs = [["Sales to registered customers", money(f.taxable), "taxable"], ["Tax on them", money(f.tax), "tax"], ["Invoices and notes", String(num(f.n) + num(f.notes)), "docs"]];
+    } else if (k.part === "r1" && GSTSet.typeOf(ym, reg) === "qrmp") {
+      const q = GSTQ.quarter(ym, reg).m3;
+      figs = [["Sales in this GSTR-1 (the quarter, less the IFFs)", money(q.taxable), "taxable"], ["Tax on them", money(q.tax), "tax"], ["Invoices and notes to registered customers", String(num(q.n) + num(q.notes)), "docs"]];
+    } else if (k.part === "r1") {
       const g = GSTR.one(ym, reg), x = g.total;
       figs = [["Sales (taxable value)", money(x.taxable), "taxable"], ["Tax on sales", money(x.igst + x.cgst + x.sgst + num(x.cess)), "tax"], ["Bills and notes", String(x.n), "docs"]];
     } else if (!GSTR.workReady(ym, reg)) figs = "wait";
     else {
       const t = GSTR.threeBShown(ym, reg), H = ["igst", "cgst", "sgst", "cess"], sum = (o) => H.reduce((a, h) => a + num((o || {})[h]), 0);
-      figs = [["Sales (taxable value)", money(t.net.taxable), "taxable"], ["Tax on sales", money(sum(t.net)), "tax"], ["Tax credit on purchases (ITC)", money(sum(t.netItc)), "itc"], ["To pay in cash", money(sum(t.pay.cash)), "cash"]];
+      figs = [["Sales (taxable value)", money(t.net.taxable), "taxable"], ["Tax on sales", money(sum(t.net)), "tax"], ["Tax credit on purchases (ITC)", money(sum(t.netItc)), "itc"],
+        t.quarter ? ["To pay in cash, after PMT-06", money(t.payable), "cash"] : ["To pay in cash", money(sum(t.pay.cash)), "cash"]];
     }
   } catch (e) { figs = null; }
   const name = k.name, ledN = k.left.find((w) => /ledger/.test(w)), no2b = k.left.some((w) => /^2B/.test(w));
   const primary = k.st === "none" ? ["Bring " + monthName(ym).split(" ")[0] + " in from Tally", () => FC.go("import")]
+    : k.comp ? (k.st === "check" ? ["Confirm " + ledN.replace(" to confirm", ""), () => TaxLed.go("gst")] : [(k.st === "filed" ? "See " : "File ") + name, k.open])
     : k.st === "filed" ? ["See " + name + " as filed", () => open(k.part, "summary")]
     : k.st === "differs" ? ["See the differences", () => open("filedcmp")]
     : k.errors ? ["Fix " + plural(k.errors, "thing"), () => open(k.part, "fix")]
@@ -157,14 +216,17 @@ function Card({ k, ym, reg, inB }) {
     : no2b ? ["Get 2B", () => open("r2b")]
     : ["File " + name, () => open(k.part, "file")];
   return <section className={"gm-card st-" + k.st} data-month-card={k.part} data-card-state={k.st}>
-    <div className="gm-card-head"><h3>{name}{k.optional && <small> optional</small>}</h3>
-      {k.due && <span className="gm-due" data-card-due={k.due}>{"Due " + day(k.due)}{k.overdue && <span className="nl-pill gm-over" data-card-overdue="">Overdue</span>}</span>}</div>
+    <div className="gm-card-head"><h3>{name}{k.optional && <small> optional</small>}{k.sub && <small>{" " + k.sub}</small>}</h3>
+      {/* overdue said calmly; the red pill only once the figures are there to act on */}
+      {k.due && <span className="gm-due" data-card-due={k.due}>{"Due " + day(k.due)}{k.overdue && (k.st === "ready" || k.st === "check"
+        ? <span className="nl-pill gm-over" data-card-overdue="pill">Overdue</span> : <span data-card-overdue="calm">{" · overdue"}</span>)}</span>}</div>
     <p className="gm-status" data-card-status="">{k.words}</p>
     {k.left.length > 0 && <ul className="gm-left" data-card-left="">{k.left.map((w) => <li key={w}>{w}</li>)}</ul>}
     {figs === "wait" ? <p className="note" data-working="" role="status">{"Working out " + name + "…"}</p> : figs ? <Figs rows={figs} /> : null}
     <div className="gm-acts">
       <button className="btn small primary" data-card-primary="" onClick={primary[1]}>{primary[0]}</button>
-      {inB(ym) && <button className="linkbtn" data-card-open="" onClick={() => open(k.part, "summary")}>{"Open " + name}</button>}
+      {k.comp && k.st !== "none" && k.st !== "filed" && <button className="linkbtn" data-card-open="" onClick={k.open}>{"Open " + name}</button>}
+      {!k.comp && inB(ym) && <button className="linkbtn" data-card-open="" onClick={() => open(k.part, "summary")}>{"Open " + name}</button>}
       {inB(ym) && k.part === "r1" && <button className="linkbtn" data-card-link="details" onClick={() => open("r1", "details")}>Bills</button>}
       {inB(ym) && k.part === "r3b" && <button className="linkbtn" data-card-link="diff" onClick={() => open("r3b", "diff")}>2B match</button>}
       {inB(ym) && k.part === "r3b" && <button className="linkbtn" data-card-link="r2b" onClick={() => open("r2b")}>2B bill by bill</button>}
@@ -177,7 +239,9 @@ export default function MonthFirst({ b, months, regs, parts, grid }) {
   useEffect(() => { autoAccept(b, "gst"); });
   const reg = S.gstReg || "", ym = S.gstYm || "", fy = GSTF.fyOf(ym), inB = booksHave(months);
   const ledN = TaxLed.pending(b, "gst").length, b2 = new Set(GST2B.all2b(reg).map((z) => z.ym)), has2b = (m) => b2.has(m);
-  const cards = [cardOf("r1", ym, reg, inB, ledN, has2b), cardOf("r3b", ym, reg, inB, ledN, has2b)];
+  const info = workInfo(reg);
+  const cardsOf = (m) => (GSTSet.typeOf(m, reg) === "comp" ? compCards(m, reg, inB, ledN) : [cardOf("r1", m, reg, inB, ledN, has2b), cardOf("r3b", m, reg, inB, ledN, has2b)]);
+  const cards = cardsOf(ym), older = (info.older || []).filter((m) => m !== ym);
   const fys = Array.from(new Set(months.map((m) => GSTF.fyOf(m)).concat([fy]))).sort().reverse();
   const g = regs.find((x) => x.slice(0, 2) === reg) || "";
   const last = (S.books.meta || {}).to ? String(S.books.meta.to).slice(0, 8) : "";
@@ -193,12 +257,14 @@ export default function MonthFirst({ b, months, regs, parts, grid }) {
       <GstMore parts={parts} />
     </div>
     <div role="group" className="gm-strip" aria-label="Months" data-month-strip={fy}>
-      {fyMonths(fy).map((m) => { const s = monthState([cardOf("r1", m, reg, inB, ledN, has2b), cardOf("r3b", m, reg, inB, ledN, has2b)]);
+      {fyMonths(fy).map((m) => { const s = monthState(cardsOf(m));
         return <button key={m} type="button" className={"gm-m dot-" + s} data-month={m} data-month-state={s} aria-current={m === ym ? "true" : undefined}
           aria-label={monthName(m) + ": " + DOT_WORDS[s]} title={monthName(m) + ": " + DOT_WORDS[s]} onClick={() => gstSetYm(m)}>
           <span className="gm-dot" aria-hidden="true" />{MON[+m.slice(4, 6) - 1].slice(0, 3)}</button>; })}
     </div>
     {!inB(ym) && last && <p className="note gm-notread" data-not-read="">{"Your books in FinCom end on " + fmtDate(tallyDate(last)) + ": bring " + monthName(ym) + " in from Tally to work out its returns."}</p>}
+    {info.allFiled && ym === info.ym && <p className="note gm-calm" data-all-filed="">{"All filed — next due " + day(info.nextDue) + "."}</p>}
+    {older.length > 0 && <p className="note gm-older" data-older-unfiled="">{"Also unfiled: "}{older.slice(0, 3).map((m, i) => <span key={m}>{i ? ", " : ""}<button className="linkbtn" data-older={m} onClick={() => gstSetYm(m)}>{MON[+m.slice(4, 6) - 1].slice(0, 3) + " " + m.slice(0, 4)}</button></span>)}{older.length > 3 ? " and " + (older.length - 3) + " more" : ""}</p>}
     <div className="gm-cards">{cards.map((k) => <Card key={k.part} k={k} ym={ym} reg={reg} inB={inB} />)}</div>
     <div className="gm-key" aria-label="Colours">{["filed", "ready", "check", "bad", "none"].map((s) => <span key={s} className={"dot-" + s}><span className="gm-dot" aria-hidden="true" />{DOT_WORDS[s]}</span>)}</div>
     <details className="gm-year" data-gst-whole="" open={!!S.gstWhole} onToggle={(ev) => { const o = ev.currentTarget.open; if (o !== !!S.gstWhole) { S.gstWhole = o; render(); } }}>

@@ -194,6 +194,68 @@ def main():
             pg.set_viewport_size({"width": 1366, "height": 768}); month("202607")
         tryit("6", s6)
 
+        def s8():
+            print("== 8. the review's points")
+            r1, r3 = "#app [data-month-card='r1']", "#app [data-month-card='r3b']"
+            MONEY = "(v) => '₹' + INR.format(r2(v || 0))"
+            # no portal login on the page (GST settings only)
+            E("() => { S.books.gstSet = S.books.gstSet || {}; S.books.gstSet['07'] = Object.assign({}, S.books.gstSet['07'], {portalUser: 'zzmadeuplogin'}); saveBooks(); }")
+            month("202607")
+            ok("zzmadeuplogin" not in E(SEEN), "no portal login on the month page")
+            pg.click(r3 + " [data-card-open]"); W(1500)
+            ok("zzmadeuplogin" not in E(SEEN), "nor on GSTR-3B opened")
+            E("() => { delete S.books.gstSet['07'].portalUser; saveBooks(); }")
+            # older months not filed are said, not skipped
+            month("202607")
+            older = E("() => [...document.querySelectorAll('#app [data-older]')].map((b) => b.dataset.older)")
+            ok(len(older) > 0 and all(m < "202604" for m in older), "older months not filed are said in a line (%s)" % txt("#app [data-older-unfiled]"))
+            # overdue said calmly while nothing is worked out: Aug with the books ending in July
+            E("() => { window.__to = S.books.meta.to; S.books.meta.to = '20260731'; }"); month("202608")
+            ok(E("(s) => document.querySelector(s).dataset.cardState", r3) == "none" and n(r3 + " [data-card-overdue='calm']") == 1 and n("#app .gm-over") == 0
+               and "· overdue" in txt(r3 + " [data-card-due]"), "Not started and overdue: calm words, no red pill (%s)" % txt(r3 + " [data-card-due]"))
+            E("() => { S.books.meta.to = window.__to; }")
+            # everything due filed: the latest month filed, and when the next return falls due
+            E("() => { const r = S.books.gstFiled['07']; ['202607', '202608', '202609'].forEach((m) => { r[m] = {r1: m.slice(0, 4) + '-' + String(+m.slice(4) + 1).padStart(2, '0') + '-10', r3b: m.slice(0, 4) + '-' + String(+m.slice(4) + 1).padStart(2, '0') + '-19'}; }); saveBooks(); }")
+            E(OPEN); W(2000)
+            ok(E("S.gstYm") == "202609" and "All filed — next due 11-Nov-2026" in txt("#app [data-all-filed]"), "all filed: Sep 2026, All filed — next due 11-Nov-2026 (%s; %s)" % (E("S.gstYm"), txt("#app [data-all-filed]")))
+            E("() => { const r = S.books.gstFiled['07']; delete r['202608']; delete r['202609']; r['202607'] = {r1: '2026-08-10'}; saveBooks(); }")
+            # a QRMP filer, with PMT-06 paid in October (Q3: cash to pay before it, made-up books): the cards' figures are what will be filed
+            E("() => { S.books.gstSet['07'] = Object.assign({}, S.books.gstSet['07'], {filing: [{from: '202604', type: 'qrmp'}]}); GSTF.rec('202610', '07').pmt06 = {igst: 0, cgst: 1500, sgst: 1500, cess: 0}; saveBooks(); }")
+            month("202612"); W(1500)
+            want = E("(m) => { const t = GSTR.threeB('202612', '07'); return [(" + MONEY + ")(t.payable), t.quarter ? 1 : 0, (" + MONEY + ")(['igst','cgst','sgst','cess'].reduce((a, h) => a + num(t.pay.cash[h]), 0)), (" + MONEY + ")(GSTQ.quarter('202612', '07').m3.taxable)]; }")
+            cash = E("(s) => { const d = document.querySelector(s + ' [data-fig=cash]'); return d ? [d.querySelector('dt').innerText, d.querySelector('dd').innerText] : null; }", r3)
+            print("   (QRMP Q3: to pay after PMT-06 %s, before %s)" % (want[0], want[2]))
+            ok(want[1] == 1 and want[0] != want[2] and cash and cash[1] == want[0] and "PMT-06" in cash[0], "QRMP 3B card: cash to pay after PMT-06 (%s; the quarter's %s)" % (cash, want[0]))
+            r1tax = E("(s) => { const d = document.querySelector(s + ' [data-fig=taxable] dd'); return d ? d.innerText : ''; }", r1)
+            ok(r1tax == want[3], "QRMP GSTR-1 card: the quarter's GSTR-1 less the IFFs (%s, %s)" % (r1tax, want[3]))
+            E("() => gstOpen('202612', 'qtr', '07')"); W(1800)
+            page = E(SEEN); qt = txt("#app [data-qtaxable='202612']")
+            ok(("still to pay " + want[0]) in page, "the same cash on This quarter (still to pay %s)" % want[0])
+            ok(qt == r1tax, "the same GSTR-1 sales on This quarter (%s)" % qt)
+            qa = txt("#app [data-qtaxable='202611']")
+            month("202611")
+            ok(txt(r1 + " h3").startswith("IFF") and txt(r1 + " [data-fig=taxable] dd") == qa, "Nov: the IFF card, its sales as This quarter shows (%s, %s)" % (txt(r1 + " [data-fig=taxable] dd"), qa))
+            # one rule for the card and the year grid: 2B of the quarter's last month only, ledgers confirmed
+            E("() => { window.__a2 = GST2B.all2b; window.__tlp = TaxLed.pending; GST2B.all2b = (r) => (r === '07' ? [{ym: '202612', rows: [], gstin: '07'}] : window.__a2.call(GST2B, r)); TaxLed.pending = () => []; }")
+            month("202612"); W(1200)
+            st3, left3 = E("(s) => document.querySelector(s).dataset.cardState", r3), txt(r3 + " [data-card-left]")
+            pg.click("#app [data-gst-whole] > summary"); W(1200)
+            cell = E("() => { const c = [...document.querySelectorAll('#app [data-gst-grid] [data-cell]')].find((b) => /3B/.test(b.dataset.cell) && b.dataset.cell.endsWith('|202612')); return c ? c.innerText.replace(/\s+/g, ' ') : ''; }")
+            ok(st3 in ("check", "differs", "filed") or "Ready" not in st3, "Dec quarter 3B card: %s (%s)" % (st3, left3))
+            ok(not (st3 == "check" and cell.startswith("Ready")), "the year grid agrees with the card: no Ready while the card says check (%s)" % cell)
+            ok("2B not fetched for 2 months" in left3 or st3 != "check", "the card: 2B of the other two months is missing (%s)" % left3)
+            pg.click("#app [data-gst-whole] > summary"); W(300)
+            E("() => { GST2B.all2b = window.__a2; TaxLed.pending = window.__tlp; }")
+            # composition: CMP-08 and GSTR-4 in the month-first layout
+            E("() => { S.books.gstSet['07'] = Object.assign({}, S.books.gstSet['07'], {filing: [{from: '202604', type: 'comp'}]}); saveBooks(); }")
+            month("202609"); W(1200)
+            ok(n("#app [data-gst-month='202609']") == 1 and n("#app [data-month-card='cmp08']") == 1 and n("#app [data-month-card='gstr4']") == 1, "composition: the month page with CMP-08 and GSTR-4 cards")
+            ok(n("#app [data-month-card='cmp08'] .btn.primary") == 1 and n("#app [data-gst-more]") == 1, "CMP-08: one next step (%s), More still there" % txt("#app [data-month-card='cmp08'] .btn.primary"))
+            shot("comp-laptop")
+            E("() => { S.books.gstSet['07'].filing = []; delete GSTF.rec('202610', '07').pmt06; saveBooks(); }")
+            month("202607")
+        tryit("8", s8)
+
         def s7():
             print("== 7. the classic look as it was")
             E("() => { window.FCNewLook.set(false); }"); W(500); E(OPEN); W(2000)

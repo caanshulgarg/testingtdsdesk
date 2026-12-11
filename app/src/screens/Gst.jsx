@@ -57,7 +57,7 @@ import R1ExcelBar from "./gst/R1Excel.jsx";
 import { status } from "./gst/gstStatus.js";
 // ux wave 3: the new look's GST page opens on the month to work on (gst/MonthFirst.jsx); the classic look as before
 import { newLook } from "../newlook/flag.js";
-import MonthFirst, { monthToWork, cardOf, booksHave, monthName, NlGstBar } from "./gst/MonthFirst.jsx";
+import MonthFirst, { monthToWork, cardOf, leftOf, booksHave, monthName, NlGstBar } from "./gst/MonthFirst.jsx";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const dmy = (s) => (s ? GSTAmend.dmy(String(s).replace(/-/g, "")) : "");
@@ -97,7 +97,7 @@ function Bar({ months, regs, gNow, ftype, noDownload, inCard }) {
         <select aria-label="Month" value={S.gstYm} onChange={(ev) => gstSetYm(ev.target.value)}>{inFy.map((m) => <option key={m} value={m}>{periodLabel(m, S.gstReg || "")}</option>)}</select></Field>
     </>}
     client={regs.length > 1 ? <Field label="GSTIN"><select aria-label="GSTIN" value={S.gstReg} onChange={(ev) => gstSetReg(ev.target.value)}>{regs.map((g) => <option key={g} value={g.slice(0, 2)}>{g}</option>)}</select></Field> : null}
-    count={inCard ? "" : gNow ? (regs.length > 1 ? "" : gNow + " · ") + GSTSet.typeLabel(ftype) + (GSTSet.peek(S.gstReg).portalUser ? " · portal user " + GSTSet.peek(S.gstReg).portalUser : "") : ""}
+    count={inCard ? "" : gNow ? (regs.length > 1 ? "" : gNow + " · ") + GSTSet.typeLabel(ftype) + (!newLook() && GSTSet.peek(S.gstReg).portalUser ? " · portal user " + GSTSet.peek(S.gstReg).portalUser : "") : ""}
     tools={inCard ? null : <><button className="linkbtn" onClick={() => goGstSettings()}>GST settings</button>
       {/* next-excel-buttons: the month's GSTR-1 and 3B working at the right end of the bar (it was under More) */}
       {!noDownload && <ExcelTools down={[workXl()]} />}</>} />;
@@ -114,9 +114,10 @@ function Cell({ c, ym, part, label }) {
 }
 
 function Grid({ months, reg, strict }) {
-  // ux wave 3 (strict, the new look): never "Ready" while a figure is a guess: a ledger still to confirm, or 3B's 2B not here
-  const ledN = strict ? TaxLed.pending(S.books, "gst").length : 0, by2b = (((S.books.itcBasis || {})[reg]) || "2b") === "2b";
-  const chk = (part, m, c) => { if (strict && c && c.st === "ready" && (part === "r1" || part === "r3b") && (ledN || (part === "r3b" && by2b && !b2.has(m)))) { c.ready = "To check"; c.chk = true; } return c; };
+  // ux wave 3 (strict, the new look): never "Ready" while a figure is a guess: what is left is the month cards' own rule
+  // (MonthFirst.jsx leftOf: a ledger still to confirm; for 3B a month's 2B not here, each of a quarter's three)
+  const ledN = strict ? TaxLed.pending(S.books, "gst").length : 0;
+  const chk = (part, m, c) => { if (strict && c && c.st === "ready" && (part === "r1" || part === "r3b") && leftOf(part, m, reg, c, ledN, (x) => b2.has(x)).length) { c.ready = "To check"; c.chk = true; } return c; };
   const fy = GSTF.fyOf(S.gstYm || ""), cols = fyMonths(fy), have = new Set(months), b2 = new Set(GST2B.all2b(reg).map((z) => z.ym));
   const last = (S.books.meta || {}).to ? String(S.books.meta.to).slice(0, 6) : "";
   const inBooks = (m) => (S.books.vouchers || []).length > 0 && have.has(m) && (!last || m <= last);
@@ -207,7 +208,7 @@ function GstCard({ part, c, gNow, ftype, noReturn, sub, prefile, ctx, ledger, re
     <div className="ret-sub ret-line2">
       {/* the owner, 11-Nov-2026: the way back to the year's grid, in words, first on the card's second line */}
       <button className="linkbtn ret-back ret-back-y" data-back-year="" onClick={() => gstViewGo("year")} title={nl ? "Back to " + monthName(ym) : "Back to GST " + GSTF.fyOf(ym) + ", the year's grid"}>{nl ? "← Back to " + monthName(ym) : "← Back to the year"}</button>
-      <span>{oneGstin ? gNow + " · " : ""}{GSTRegs.state(gNow)} · {GSTSet.typeLabel(ftype)}{GSTSet.peek(reg).portalUser ? " · portal user " + GSTSet.peek(reg).portalUser : ""}
+      <span>{oneGstin ? gNow + " · " : ""}{GSTRegs.state(gNow)} · {GSTSet.typeLabel(ftype)}{!nl && GSTSet.peek(reg).portalUser ? " · portal user " + GSTSet.peek(reg).portalUser : ""}
       {ftype === "qrmp" && (GSTSet.isQEnd(ym) ? " · the downloads cover the whole of " + GSTSet.qLabel(ym) : " · for reference: this month has no GSTR-1 or 3B, see “This quarter”")}</span>
       <span className={"tag " + (c.st === "filed" ? "ok" : c.st === "bad" ? "bad" : c.st === "none" ? "no" : nl && left && left.length ? "warn" : "info")} data-status-tag="">{words}</span>
       {ledger}
@@ -267,7 +268,8 @@ export default function Gst() {
   if (!S.gstYm && nl) S.gstYm = monthToWork(S.gstReg || "");
   if (!S.gstYm) { const k = Smart.recall("gst"); S.gstYm = k && /^\d{6}$/.test(k.ym || "") ? k.ym : Smart.gstDue(S.gstReg); }
   // the new look's month-first page: the overview of a GSTIN with a day book, filing monthly or quarterly
-  const monthMode = nl && (S.gstView || (S.gstPart ? "return" : "year")) === "year" && (b.vouchers || []).length > 0 && GSTSet.typeOf(S.gstYm || "", S.gstReg || "") !== "comp";
+  // (composition too: its CMP-08 and GSTR-4 are the month's cards)
+  const monthMode = nl && (S.gstView || (S.gstPart ? "return" : "year")) === "year" && (b.vouchers || []).length > 0;
   const lastYm = months[months.length - 1] || "";
   // the books in FinCom do not reach that period yet: one line with Read from Tally, not an empty return
   // (the year's grid only: a return or part asked for by name, such as notices, opens on the last month read, as before)
@@ -285,7 +287,7 @@ export default function Gst() {
   const seen = (S.gstReg || "") + "|" + ftype;
   if (!S.gstPart || !parts.some((x) => x[0] === S.gstPart) || (S.gstSeen && S.gstSeen !== seen)) S.gstPart = parts[0][0];
   S.gstSeen = seen;
-  if (monthMode && !noBooks && ftype !== "comp") return <div data-phone-scroll="" data-gst-page="" data-gst-nl="month">
+  if (monthMode && !noBooks) return <div data-phone-scroll="" data-gst-page="" data-gst-nl="month">
     <MonthFirst b={b} months={months} regs={regs} parts={parts} grid={<Grid months={months} reg={S.gstReg || ""} strict />} /></div>;
   // without a day book there is no grid: the year opens on the first part (2B)
   if (noBooks && S.gstView === "year") S.gstView = "return";
@@ -319,7 +321,7 @@ export default function Gst() {
     {/* the ledgers still to confirm: said once, on Returns (round 46) */}
     {sec === "returns" && !cardOn && <LedgerBanner b={b} which="gst" />}
     <div className="tg-head">
-      {nl ? <NlGstBar parts={parts} noBooks={noBooks} monthView={!noBooks && ftype !== "comp" && !cardOn} moreLabel={cardOn ? "Other GST pages" : "More"} /> : <><nav className="sbar" aria-label="GST sections">{shownSecs.map(([k, l]) => <button key={k} data-gst-sec={k} aria-selected={sec === k} onClick={() => secGo(k)}>{l}{k === "ledgers" && ledN > 0 && <> <span className="sbar-n" data-gst-led-n="">{ledN + " to confirm"}</span></>}</button>)}</nav>
+      {nl ? <NlGstBar parts={parts} noBooks={noBooks} monthView={!noBooks && !cardOn} moreLabel={cardOn ? "Other GST pages" : "More"} /> : <><nav className="sbar" aria-label="GST sections">{shownSecs.map(([k, l]) => <button key={k} data-gst-sec={k} aria-selected={sec === k} onClick={() => secGo(k)}>{l}{k === "ledgers" && ledN > 0 && <> <span className="sbar-n" data-gst-led-n="">{ledN + " to confirm"}</span></>}</button>)}</nav>
       <div className="tg-tools"><HelpButton /></div></>}
     </div>
     {sec === "ledgers" ? <TaxLedgers b={b} kind="gst" /> : <>
