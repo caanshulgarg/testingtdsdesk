@@ -10,13 +10,14 @@
    table's sticky header, totals and frozen columns (hidden while its line is partly under the header or totals), and showing or hiding
    it moves nothing. Only its button takes clicks; the name gives way (…) before the button. The other lines carry the
    quiet tag inside the box, by its arrow, the box as wide as ever. A phone's card keeps the hint in its flow. */
-.nl-tag{font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;background:var(--rule-soft);color:var(--muted);white-space:nowrap;cursor:default}
+.nl-tag{font:inherit;font-size:11px;line-height:16px;padding:0 6px;border:0;border-radius:8px;background:var(--rule-soft);color:var(--muted);white-space:nowrap;cursor:pointer;min-height:0;height:auto}
+.nl-tag:hover{color:var(--ink)}
 @media (min-width:601px){
   /* the ledger cell its own layer at the bottom (z-index 1): the hint in it paints over its line's Balance and Status but
      under the table's sticky header (4), totals (3) and frozen columns (2) (the third review) */
   #app table.bk-table:not(.cards) td.lg{position:relative;z-index:1}
   #app table.bk-table:not(.cards) td.lg .bs-led{position:relative}
-  #app table.bk-table:not(.cards) td.lg .nl-tag{position:absolute;right:24px;top:50%;transform:translateY(-50%);pointer-events:none}
+  #app table.bk-table:not(.cards) td.lg .nl-tag{position:absolute;right:24px;top:50%;transform:translateY(-50%)}
   #app table.bk-table:not(.cards) td.lg .bs-led .lgbox.has-nl{box-sizing:border-box}
   #app table.bk-table:not(.cards) td.lg .bs-led .lgbox.has-nl:not(:focus){padding-right:66px}
   #app table.bk-table:not(.cards) td.lg .nl-hint{display:none;position:absolute;z-index:6;right:calc(100% + 4px);top:50%;transform:translateY(-50%);margin:0;

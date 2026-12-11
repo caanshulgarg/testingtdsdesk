@@ -51,7 +51,7 @@ import { DupWords, OverlapPanel, RepMark } from "../parts/bank/Overlap.jsx";
 import { ColsLine, ColsChoose } from "../parts/bank/ColsRead.jsx";
 // a new Tally ledger suggested for a line with none, made from a review (next-bank-newled: src/js/96-bank-newled.js)
 import "../../../src/js/96-bank-newled.js";
-import { NewLedHint, NewLedTag, NewLedBulk, NewLedReview } from "../parts/bank/NewLedgers.jsx";
+import { NewLedHint, NewLedTag, NewLedBulk, NewLedReview, newLedOpen } from "../parts/bank/NewLedgers.jsx";
 // the new look (newlook/flag.js): the five status words on each line
 import { newLook } from "../newlook/flag.js";
 import { NL_BST } from "../newlook/words.js";
@@ -523,6 +523,13 @@ window.bankInView = () => {
 // with the redraw held): only the lines still suggested are confirmed, and the snack says how many. (L9) a ledger typed in a
 // line's box is set as the press takes the focus from it: that change and the Confirm are undone together; (fifth review
 // L3, L4) only a click of that same press (a pointer's, within 1.5 s): a press that never became a click chains nothing
+// the owner (11-Dec-2026, "I cannot see the add a master in a bank statement page … one master and the multiple master by
+// clicking only"): every line shown with a new ledger suggested, one press opens their review
+function NewLedAll({ rows }) {
+  const ids = rows.filter((r) => r.state === "attention" && NewLed.guess(r)).map((r) => r.id);
+  if (!ids.length) return null;
+  return <button type="button" className="btn small" data-nl-all="" data-n={ids.length} title="Make a new Tally ledger for each party with no ledger: you check names and groups first" onClick={() => newLedOpen(ids)}>Create new ledgers ({ids.length})</button>;
+}
 let downUndo;
 function ConfirmAll({ c }) {
   const n = c.rows.length;
@@ -637,6 +644,8 @@ export function BankPage() {
           {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Save and Settings under More, no Rules button (the
               Rules tab is above), Post the one button */}
           {newLook() && tab === "review" && !b.sel.size && <ConfirmAll c={confirmOf(b, shown, fOn)} />}
+          {/* the owner, 11-Dec-2026: the new ledgers FinCom suggests for the lines shown, one press, nothing ticked first */}
+          {!b.sel.size && <NewLedAll rows={shown} />}
           {!newLook() && <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>}
           {/* final review of the column filters: a filter on (smartOn, the column funnels), Post and Create Tally file take
               only the ready lines shown now; none shown: the button is off and says so; no filter: as before */}
