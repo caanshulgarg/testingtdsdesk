@@ -18,7 +18,7 @@ function NotLinkedLine() {
 import { Inbox, ReceiptText, Send, TriangleAlert } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { newLook } from "../newlook/flag.js";
-import { waitingLine } from "../lib/bridgeOff.js";
+import { waitingLine, offFailedNow } from "../lib/bridgeOff.js";
 // ux wave 2: postings waiting for Tally more than an hour, one line on Home (they waited for days with nothing said)
 function WaitingTally() {
   const w = waitingLine();
@@ -27,6 +27,16 @@ function WaitingTally() {
   return <p className="bk-alert warn" data-home-waiting={w.n} role="status" style={{ margin: "0 0 12px" }}>
     {(w.n === 1 ? "1 entry" : w.n + " entries") + " waiting for Tally since " + since + ". They post by themselves once FinCom Bridge and Tally are on. "}
     <button type="button" className="linkbtn" data-home-waiting-go="" onClick={() => { S.tallyTab = "sent"; navHome("tally"); }}>See them</button></p>;
+}
+// next-fix-stuck-postings: postings FinCom's cloud failed after waiting over 6 hours for a FinCom Bridge that was off: one
+// line a client (at most three), opening its Post to Tally › Errors, where each has Send again
+function OffFailed() {
+  const ls = offFailedNow().filter((g) => typeof CO === "function" && CO(g.cid));
+  if (!ls.length) return null;
+  return <>{ls.slice(0, 3).map((g) => <p key={g.cid} className="bk-alert bad" data-home-off-failed={g.cid} role="status" style={{ margin: "0 0 12px" }}>
+    {(g.n === 1 ? "1 entry for " : g.n + " entries for ") + CO(g.cid).name + (g.n === 1 ? " was" : " were") + " not posted: FinCom Bridge was off for over 6 hours. "}
+    <button type="button" className="linkbtn" data-home-off-failed-go="" onClick={() => openCompany(g.cid).then(() => { S.postTabs = Object.assign({}, S.postTabs, { [g.cid]: "errors" }); goStep("post", "bills"); })}>See them and send again</button></p>)}
+    {ls.length > 3 && <p className="note" data-home-off-failed-more="" style={{ margin: "0 0 12px" }}>{"And " + (ls.length - 3) + " more " + (ls.length - 3 === 1 ? "client" : "clients") + " with entries not posted: see each client’s Post to Tally."}</p>}</>;
 }
 // the new look: Needs you (the GST API warnings that were in Settings' Needs you)
 const HomeNeeds = lazy(() => import("../newlook/HomeNeeds.jsx"));
@@ -79,6 +89,7 @@ export default function Today() {
         <Metric label="Needs you" n={sum("look") + (newLook() && window.__nlFirmNeeds ? window.__nlFirmNeeds() : 0)} onClick={go("look", "check", "review")} warn tone="rose" Icon={TriangleAlert} />
       </div>
       <WaitingTally />
+      <OffFailed />
       <AutoToday />
       <MeetToday />
       {<>

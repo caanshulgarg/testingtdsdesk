@@ -8,9 +8,14 @@
 //      The answer is kept for the client a little while, so one press that sends several postings asks once;
 //   2. Home's line for postings still waiting for Tally after an hour (CloudJobs, the Post page's own list):
 //      "N entries waiting for Tally since …" (waitingLine).
+//   3. (next-fix-stuck-postings) a posting FinCom's cloud failed after waiting over 6 hours for a bridge that never took it
+//      (assistant-night's postings sweep, server/assistant-night/postsweep.js: "FinCom Bridge was off for over 6 hours, so
+//      this was not posted. Send it again when the bridge is on."): its reason on Post to Tally is those words, never
+//      "Tally said", and its button is Send again (the existing Retry, CloudJobs.retry: the same posting queued again
+//      under its id, FinCom's own checks first); Home names the clients with such postings (offFailedLines).
 // Nothing new is asked of the bridge, of Tally or of FinCom's cloud.
 import { ledgersLacking, groupGuess, lacksAsk, lacksWords } from "./tallyLacks.js";
-/* global TCloud, Bridge, PcName, askConfirm, esc, bridgeLive, CloudJobs, fmtDateTime */
+/* global TCloud, Bridge, PcName, askConfirm, esc, bridgeLive, CloudJobs, fmtDateTime, POST_REASONS */
 export const OFF_MS = 3 * 60000;
 const said = {};
 const pending = {};   // cid -> {yes, at}
@@ -47,6 +52,34 @@ export async function offAsk(co) {
   said[k] = { yes, at: Date.now() };
   return yes;
 }
+// ---------- 3. failed by the postings sweep: the words and Send again
+export const OFF_FAILED = /^FinCom Bridge was off for over 6 hours/;
+export const offFailed = (j) => !!j && j.status === "failed" && OFF_FAILED.test(String(j.message || ""));
+// the reason Post to Tally gives (src/js/62's table, POST_REASONS: a message it does not know reads "Tally said: …" with no
+// button); "stopped", again: the entries go again with Send again
+export function offReason() {
+  try {
+    if (typeof POST_REASONS === "undefined" || !Array.isArray(POST_REASONS) || POST_REASONS.some((r) => r && r.id === "bridgeoff")) return;
+    POST_REASONS.unshift({ id: "bridgeoff", kind: "stopped", again: true, re: OFF_FAILED, seen: "FinCom Bridge was off for over 6 hours, so this was not posted. …",
+      reason: "FinCom Bridge was off for over 6 hours, so this was not posted", fix: "Send it again when the bridge is on." });
+  } catch (e) { /* the reasons come later: Post asks again */ }
+}
+offReason();
+// Home: one line a client with such postings, newest client first: [{cid, n, jobs}] (a posting dismissed, or finished by a
+// later posting, is not counted)
+export function offFailedLines(list) {
+  const by = new Map();
+  for (const j of [].concat(list || [])) {
+    if (!offFailed(j) || j.dismissed_at) continue;
+    try { if (typeof CloudJobs === "object" && CloudJobs.absorber && CloudJobs.absorber(j)) continue; } catch (e) { /* counted */ }
+    const g = by.get(j.client_id) || { cid: j.client_id, n: 0, jobs: 0, at: "" };
+    g.n += Math.max(1, (Number(j.n) || 0) - (Number(j.done) || 0)); g.jobs++; if (String(j.updated_at || "") > g.at) g.at = String(j.updated_at || "");
+    by.set(j.client_id, g);
+  }
+  return [...by.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
+export function offFailedNow() { try { return typeof CloudJobs === "object" ? offFailedLines(CloudJobs.list) : []; } catch (e) { return []; } }
+if (typeof globalThis === "object") Object.assign(globalThis, { FCOffFailed: offFailed });
 if (typeof globalThis === "object") Object.assign(globalThis, { FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
 
 // ---------- Home: postings waiting for Tally for more than an hour

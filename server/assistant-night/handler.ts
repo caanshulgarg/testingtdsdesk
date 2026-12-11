@@ -2,7 +2,11 @@
 // timer (migration-206-cron.sql: x-cron-key, checked with gst_cron_ok as gst-run does) or the service role, never by a
 // browser. verify_jwt off: this handler checks the caller itself.
 //   POST {action: "client", firm_id, client_id}
-//   POST {action: "remind"}   (phase 2) the reminders the owners turned on ("Remind by itself"): see remind() below
+//   POST {action: "remind"}   (phase 2) the reminders the owners turned on ("Remind by itself"): see remind() below; first
+//     the postings sweep of the whole cloud (postsweep.js: a posting waiting for Tally over 6 hours that no FinCom Bridge
+//     took is failed in plain words, one bell line a client)
+//   POST {action: "post_sweep"}   that sweep alone (the timer only)
+//   (each client's night run sweeps that client's postings first, the same way)
 //   POST {action: "payroll_now", client_id, ym}   "Make the journal now" on the Payroll page (the owner, 23-Nov-2026): the
 //     one exception to "never by a browser": a signed-in owner or staff of the client's firm (their own token); the books
 //     read as the night reads them, the month made by the night's own builder (dailyjournals.js payrollNow) and kept as
@@ -19,6 +23,8 @@ import { booksOf, twobOnly, nightInput, gstOf, draftsOf, jobOf, monthEndsIST, da
 import { journals, payrollNow, payrollMonths } from "../_shared/dailyjournals.js";
 // @ts-ignore plain JavaScript, shared with the Node tests
 import { existingNow, applyNow, keepNow, withdrawNow } from "./paynow.js";
+// @ts-ignore plain JavaScript, shared with the Node tests
+import { sweep } from "./postsweep.js";
 // @ts-ignore plain JavaScript, shared with the Node tests
 import { monYear } from "../_shared/nightchecks.js";
 import { corsFor } from "../_shared/cors.ts";
@@ -77,6 +83,9 @@ export function handler(deps: Deps) {
   async function client(firm: string, cid: string, req: { ctx: { spent: number }; rest: any; rpc: any }, pay?: { ym: string }) {
     const { rest, rpc } = req;
     const night = istDay(now()), ym = night.slice(0, 7).replace("-", "");
+    // the client's postings waiting for Tally over 6 hours that no bridge took: failed in plain words, the firm told
+    // (postsweep.js); whatever the console's switches for Daily Check say, and never stopping the night
+    if (!pay) await sweep({ rest: (p: string, init?: RequestInit) => rest(p, SERVICE, init || {}), now: now().getTime(), scope: { firm, client: cid } }).catch(() => null);
     const fail = (status: string, why: string) => pay ? Promise.resolve(null) : rpc("night_fail", { p_firm: firm, p_client: cid, p_night: night, p_status: status, p_why: why }).catch(() => null);
     // the console's switches: when they cannot be read, nothing is checked (closed, not open); the next tick tries again
     // (firmGate itself lets a failed read through, for the pages; here a read that failed for any reason but a column this
@@ -268,7 +277,11 @@ export function handler(deps: Deps) {
     const b0 = Date.now();
     try { body = await req.json(); } catch { return reply(400, { ok: false, error: "Bad request" }); }
     one.ctx.spent += Date.now() - b0;
-    if (body.action === "remind") { try { return reply(200, await remind(one)); } catch (e) { return reply(500, { ok: false, error: String((e as Error)?.message || e).slice(0, 300) }); } }
+    // the postings sweep of the whole cloud (postsweep.js): its own answer, never stopping the reminders
+    const swept = () => sweep({ rest: (p: string, init?: RequestInit) => one.rest(p, SERVICE, init || {}), now: now().getTime() })
+      .catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message || e).slice(0, 300) }));
+    if (body.action === "post_sweep") { const s = await swept(); return reply(s.ok ? 200 : 500, s); }
+    if (body.action === "remind") { const postSweep = await swept(); try { return reply(200, Object.assign(await remind(one), { postSweep })); } catch (e) { return reply(500, { ok: false, error: String((e as Error)?.message || e).slice(0, 300), postSweep }); } }
     if (body.action !== "client" || !UUID.test(String(body.firm_id || "")) || !/^[\w.:-]{1,80}$/.test(String(body.client_id || ""))) return reply(400, { ok: false, error: "Say which client." });
     try { return reply(200, await client(String(body.firm_id), String(body.client_id), one)); }
     catch (e) {

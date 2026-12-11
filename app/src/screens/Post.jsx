@@ -38,6 +38,9 @@ import { pressPost, PostAsk } from "../parts/postPress.jsx";
 import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 // next-fix-cloud3 (migration 228): a posting waiting 12 hours asks a person, "Post now" or "Cancel"
 import OldPostAsk from "../parts/OldPostAsk.jsx";
+// next-fix-stuck-postings: a posting the cloud failed after 6 hours waiting for a bridge: its words, and Send again
+import { offFailed, offReason } from "../lib/bridgeOff.js";
+offReason();
 
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 const OPTIONAL_HELP = "Tally does not show these in the Day Book: Display More Reports → Exception Reports → Optional Vouchers. Open one and press Ctrl+L to make it a regular entry.";
@@ -323,7 +326,7 @@ function RowActs({ co, x, canPost }) {
   const localOnly = !job && bill;
   if (a && a.kind === "postAgain" && canPost) {
     if (x.kind === "bank") out.push(<button key="b" className="btn small" data-open-bank="" onClick={() => txnGo("bank", x.id)}>Post again from Bank</button>);
-    else if (job && job.status === "failed") out.push(typeof postJobHeld === "function" && postJobHeld(job) ? <Wait key="w" /> : (typeof postRetryRefusal === "function" && postRetryRefusal(job)) ? null : <button key="r" className="btn small" data-retry="" onClick={() => CloudJobs.retry(job)}>Post again</button>);
+    else if (job && job.status === "failed") out.push(typeof postJobHeld === "function" && postJobHeld(job) ? <Wait key="w" /> : (typeof postRetryRefusal === "function" && postRetryRefusal(job)) ? null : <button key="r" className="btn small" data-retry="" data-send-again={offFailed(job) ? "" : undefined} onClick={() => CloudJobs.retry(job)}>{offFailed(job) ? "Send again" : "Post again"}</button>);
     else if (bill && !e.exportedAt) out.push(held(e.id, co.id) ? <Wait key="w" /> : <button key="p" className="btn small" data-post-again="" data-retry-bill={localOnly && e.postCheckFailed ? "" : undefined} onClick={() => postAllToTally({ kind: "bill", id: e.id })}>Post again</button>);
     // marked as sent here once (a released entry, a Tally file): Tally is read live first, then posted (PostCheck.repost)
     else if (bill && e.status === "approved") out.push(held(e.id, co.id) ? <Wait key="w" /> : <button key="p" className="btn small" data-post-again="" onClick={() => PostCheck.repost(co, e)}>Post again</button>);
