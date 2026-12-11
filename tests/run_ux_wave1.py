@@ -162,8 +162,12 @@ def main():
             ok(not bad, "10. signed in, no computer heard: no jargon on the main view (%s)" % bad)
             shot("tally-page-signedin", full=True)
             ok(E("() => typeof Bridge.everSeen === 'function' && !Bridge.everSeen()"), "nothing has ever answered in this browser")
-            # two minutes after the open, the last look just now: the watch rests
+            # a person's ask 3 minutes ago (Download pressed: installing): still looked for, up to 10 minutes after it
             E("() => { const F = window.FCFirstLink.FL, H = window.FCTallyConnect.HERE, t = Date.now(); F.watchAt = t - 200000; H.askAt = t - 200000; F.scanAt = t; H.lastAny = null; return true; }")
+            pg.wait_for_timeout(1500); PINGS.clear(); pg.wait_for_timeout(12000)
+            ok(len(PINGS) > 0, "3 minutes after a person's ask: still looked for (%d requests)" % len(PINGS))
+            # past both windows, the last look just now: the watch rests
+            E("() => { const F = window.FCFirstLink.FL, H = window.FCTallyConnect.HERE, t = Date.now(); F.watchAt = t - 700000; H.askAt = t - 700000; F.scanAt = t; H.lastAny = null; return true; }")
             pg.wait_for_timeout(1500); PINGS.clear(); pg.wait_for_timeout(12000)
             ok(len(PINGS) == 0, "for 12 s after the open window: no request to this computer (%d)" % len(PINGS))
             ck = pg.locator("#app button:has-text('Check again')")

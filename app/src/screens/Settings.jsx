@@ -675,7 +675,8 @@ function clientNeeds(co, sig) {
 // known here (as the Home waits for them: Dash.jsx booksUnknown), and it opens the Home, where each step has its button
 function ClientHead({ co, sig, more }) {
   const b = S.books, ready = !!b && b.cid === co.id && !(b.loading && !b.vouchers);
-  if (!ready && typeof openBooks === "function" && S.view === "company") setTimeout(() => { if (S.view === "company" && S.coId === co.id && (!S.books || S.books.cid !== co.id)) openBooks(co.id); }, 0);
+  // (review: once per client opened, not on every render)
+  useEffect(() => { if (!ready && typeof openBooks === "function" && S.view === "company" && S.coId === co.id && (!S.books || S.books.cid !== co.id)) openBooks(co.id); }, [co.id]);
   const st = ready && typeof ONB === "object" ? ONB.steps(co) : [], done = st.filter((x) => x.done).length;
   const books = sig.zoho ? "Zoho Books" : "Tally: " + sig.ts.word + (sig.ts.company ? " · " + sig.ts.company : "");
   return <div className="set-client" data-set-client="">

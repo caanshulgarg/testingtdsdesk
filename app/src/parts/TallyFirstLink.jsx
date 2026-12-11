@@ -61,7 +61,9 @@ async function scan() {
   // (ux wave 1: no bridge ever answered in this browser: looked for at the page's open and a person's ask, then every 5
   // minutes: lib/ownBridge.js quietSkip)
   const from = Math.max(FL.watchAt || 0, HERE.askAt || 0), never = neverSeen();
-  if (never && quietSkip(Date.now(), from, FL.scanAt)) return;
+  // (review: Download FinCom Bridge pressed: the installer and Windows' "protected your PC" take minutes, so the 5 s
+  // light look goes on for 10 minutes after that ask, not 2)
+  if (never && quietSkip(Date.now(), Math.max(from, HERE.askAt ? HERE.askAt + 480000 : 0), FL.scanAt)) return;
   const A = HERE.lastAny, recent = A && A.gen === HERE.gen && Date.now() - A.at < SCAN_MS ? A.h : null;
   const all = [].concat(((recent || await lookHere({ full: never ? quietFull(Date.now(), from, HERE.fullAt) : fullDue(Date.now(), from, HERE.fullAt) })) || {}).all || []).filter(Boolean);
   FL.scanAt = Date.now();

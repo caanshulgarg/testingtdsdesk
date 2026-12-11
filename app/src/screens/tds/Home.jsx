@@ -14,6 +14,7 @@ import { checkReturn } from "./Validate.jsx";
 import { openAllChallans } from "./AllChallans.jsx";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
+const qEnd = (fy, q) => { const y = num(String(fy).slice(0, 4)); return { Q1: y + "0630", Q2: y + "0930", Q3: y + "1231", Q4: (y + 1) + "0331" }[q]; };
 const QS = ["Q1", "Q2", "Q3", "Q4"], FORMS = ["26Q", "24Q", "27Q", "27EQ"];
 const todayIst = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10).replace(/-/g, "");
 
@@ -36,13 +37,14 @@ export function homeCells(fy, x) {
 
 // the return due now (ux wave 1, the first-time audit: "Due now: 26Q Q1 · due 31 Jul" of a year long past): from today's
 // date. A return not filed whose due date has passed is overdue (the oldest first, with how many more); else the next
-// due date still to come of a return with entries not filed; a filed one is never due
+// due date still to come of a return with entries not filed, of a quarter that has ended (review: not a running quarter);
+// a filed one is never due
 const dueFull = (fy, q, form) => TDS.dueWords(fy, q, form) + " " + TDS.returnDue(fy, q, form).slice(0, 4);
 function dueNow(fy, all) {
   const t = todayIst(), late = [], next = [];
   QS.forEach((q, i) => FORMS.forEach((f) => { const c = all[i][f]; if (!c.has || ["filed", "processed"].includes(c.st)) return;
     const d = TDS.returnDue(fy, q, f), x = { q, form: f, c, d };
-    if (d < t) late.push(x); else next.push(x); }));
+    if (d < t) late.push(x); else if (qEnd(fy, q) < t) next.push(x); }));
   // the earliest first; on one date, one with something to fix before one ready
   const ord = (a, b) => a.d.localeCompare(b.d) || (b.c.n > 0) - (a.c.n > 0) || FORMS.indexOf(a.form) - FORMS.indexOf(b.form);
   late.sort(ord); next.sort(ord);
