@@ -161,7 +161,9 @@ try:
         # From Tally and the Overview none
         go(CL("S.step = null; S.tab = 'cotally'; render();"))
         ok(pg.locator("#app .tlink").count() == 0 and pg.locator("#app [data-tally-one]").count() == 1, "Client setup → Tally: one Tally line, no card")
-        pg.click("#app [data-tally-one-go]"); W(1000)
+        if pg.locator("#app [data-tally-one-go]").count(): pg.click("#app [data-tally-one-go]")
+        else: E("() => { S.tallyPanel = false; openConnectTally(4, CO().id); }")   # (ux wave 1: not linked, the line's one way is Choose Tally company…)
+        W(1000)
         ok(E("S.homeTab") == "tally" and pg.locator("#app [data-tco-list=firm], #app [data-tpg-dl-head]").count() == 1, "  … its Choose on Tally page opens Companies in Tally")
         go(CL("goClient('books:import');"))
         ok(pg.locator("#app .tlink, #app [data-tally-link-line], #app [data-tally-one]").count() == 0, "From Tally: no Tally link line")

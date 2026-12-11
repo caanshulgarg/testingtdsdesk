@@ -85,7 +85,7 @@ function Statements({ b, co }) {
   return <div className="nl-stmts" data-nl-stmts="">
     <ListTable name="nlStmts" className="bk-table nl-table" cols={cols} rows={rows} rowKey={(r) => r.id} unit={["statement", "statements"]} counted={(r) => !r.gap}
       rowProps={(r) => ({ className: (r.gap ? "nl-gap" : "") + (r.open ? " nl-open" : ""), "data-nl-stmt": r.id, onDoubleClick: open(r) })}
-      empty={<>No bank statement yet. <button type="button" className="linkbtn" onClick={() => doAct("uploadHere")}>Upload one</button>: Excel or CSV from net banking works best; PDFs are read too.</>} />
+      empty={<>No bank statement yet: Excel or CSV from net banking works best; PDFs are read too. <button type="button" className="btn small primary" data-nl-bank-upload="" onClick={() => doAct("uploadHere")}>Upload statement</button></>} />
     {/* none yet, or one deleted: the classic empty page's More (Bank settings; Restore a deleted statement when there is one) */}
     {(!(b.stmts || []).length || hasTrash(b)) && <EmptyMore />}
   </div>;

@@ -235,7 +235,7 @@ try:
         print("== 3. the one Post button")
         pg.evaluate(ENTRY); pg.evaluate(GATE); remount(pg)
         fl = pg.evaluate("() => Array.from(document.querySelectorAll('[data-fix-emp]')).map((e) => e.getAttribute('data-fix-emp'))")
-        ok(sorted(fl) == sorted(NO_PF) and "PF is not set up for them" in txt(pg, "[data-fix-title]"), "PF never allocated in Tally: Tally needs something first, for those two only (%s)" % fl)
+        ok(sorted(fl) == sorted(NO_PF) and "PF isn’t in their past payroll entries" in txt(pg, "[data-fix-title]"), "PF never allocated in Tally: Tally needs something first, for those two only (%s)" % fl)
         ok(pg.locator("[data-approve]:not([disabled])").count() == 1 and pg.locator("[data-need]").count() == 0, "posting all offered (Tally's reply decides), nothing “Before posting”")
         shot(pg, "4-approve", "[data-post]")
         pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => window.__f.posts.length > 0", timeout=15000); settle(pg, 1500)

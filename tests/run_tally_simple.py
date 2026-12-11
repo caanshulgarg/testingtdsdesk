@@ -143,7 +143,7 @@ def ping(port, same, user, version="2.5.3", **kw):
     if same is not None: r["sameSession"] = same
     r.update(kw); return r
 NOT_MINE, AWAY, NOT_SET = "Not open in your Tally", "Your FinCom Bridge is not connected now", "Your FinCom Bridge is not set up."
-NOTRUN = "FinCom Bridge is not running in this Windows login: start it, or install it."
+NOTRUN = "FinCom Bridge is not running on this computer: start it, or install it."
 FORGET = "() => { try { localStorage.removeItem(LocalOwner.P + 'ownbridge'); } catch (e) {} }"
 
 def main():
@@ -294,7 +294,7 @@ def main():
         heads = E("() => [...document.querySelectorAll('#app [data-tsm-table] thead th')].map(e => (e.firstChild && e.firstChild.nodeType === 3 ? e.firstChild.textContent : e.textContent).trim())")
         # next-tally-filters2: Client · Tally company | State | In Tally | Masters | Entries | Last entry | Action (the six
         # questions' answers in More ▾ › Answers)
-        ok(heads == ["Client · Tally company", "State", "In Tally", "Masters", "Entries", "Last entry", "Action"], "3. the seven columns (the six questions in the answers) (%s)" % heads)
+        ok(heads == ["Client · Tally company", "State", "In Tally", "Ledgers", "Entries", "Last entry", "Action"], "3. the seven columns (the six questions in the answers) (%s)" % heads)
         ok(all(txt(row(c) + " .tpt-co-line") == c for c in (ACME, BRIGHT, CORAL, GAMMA, HAZEL, IRIS)) and txt(row(DELTA) + " .tpt-co-line") == "Not linked",
            "3. every linked row: its Tally company under the client; not linked: 'Not linked' (%s)" % [txt(row(c) + " .tpt-co-line") for c in (ACME, DELTA)])
         ok([word(ACME, k) for k in "cole"] == ["Yes"] * 4 and txt(cell(ACME, "c") + " [data-tsm-note]") == "Tally company: " + ACME and txt(cell(ACME, "do")) == "Nothing.", "3. %s: Yes Yes Yes Yes, Nothing. (%s)" % (ACME, txt(row(ACME))))

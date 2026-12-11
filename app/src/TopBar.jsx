@@ -88,7 +88,8 @@ function MainAction() {
   const bt = S.tab === "books" ? booksTab() : "", up = uploadKind();
   // one primary a page (spec K2): the review table's own Approve is its primary, so Upload is a plain button there;
   // clean-up batch 2: so is Post to Tally's "Post N to Tally"
-  const own = pageOwnsPrimary();
+  // (ux wave 1: From Tally's own primary is Connect Tally / Update from Tally; the file upload there is the fallback)
+  const own = pageOwnsPrimary() || up === "daybook";
   if (up) { const [label, title, go] = UPLOADS[up]; return <Button className={"btn small" + (own ? "" : " primary")} data-upload={up} title={title} onClick={go}>{label}</Button>; }
   if (bt === "letters") return <Button className="btn small" onClick={() => ltrMode("confirm")}>New confirmation</Button>;   // the letters' own Print is the page's primary
   // while the copy of the books is empty, "Read the books from Tally" on the page is its one primary (one primary in every state)

@@ -16,7 +16,6 @@ function NotLinkedLine() {
   </div>;
 }
 import { Inbox, ReceiptText, Send, TriangleAlert } from "lucide-react";
-import { FirstRunTally } from "../parts/TallyFirstRun.jsx";
 import { lazy, Suspense } from "react";
 import { newLook } from "../newlook/flag.js";
 // the new look: Needs you (the GST API warnings that were in Settings' Needs you)
@@ -43,6 +42,19 @@ export default function Today() {
   const cell = (r, key, step) => r[key]
     ? <button className="linkbtn tcell" onClick={() => openAt(r.c.id, step)}>{r[key]}</button>
     : <span className="muted">—</span>;
+  // ux wave 1 (first-time audit): a firm with no client sees one start, not four 0s: the one primary button and the three
+  // steps from a new client to its books (the words under it name the same button)
+  if (!rows.length) return <section className="today" data-first-home="">
+    <h2 style={{ margin: "0 0 6px" }}>Welcome to FinCom</h2>
+    <p className="note" style={{ margin: "0 0 16px" }}>Three steps, and a client’s books come in from Tally by themselves.</p>
+    <ol className="first-steps" data-first-steps="" style={{ display: "flex", flexWrap: "wrap", gap: 12, listStyle: "none", padding: 0, margin: "0 0 20px" }}>
+      {[["Add client", "Its name and GSTIN."], ["Connect Tally", "Once, on the computer where TallyPrime runs."], ["Books come in", "FinCom reads them from Tally by itself."]].map(([t, d], i) =>
+        <li key={t} data-first-step={i + 1} style={{ flex: "1 1 200px", padding: "12px 14px", border: "1px solid var(--border)", borderRadius: "var(--radius-panel, 10px)", background: "var(--surface, #fff)" }}>
+          <b>{i + 1 + ". " + t}</b><div className="note">{d}</div></li>)}
+    </ol>
+    <button className="btn primary" data-first-add="" onClick={() => doAct("addCo")}>Add your first client</button>
+    <p className="note" data-list-empty="" style={{ margin: "10px 0 0" }}>No clients yet. Press Add your first client to start.</p>
+  </section>;
   return (
     <section className="today">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -58,7 +70,7 @@ export default function Today() {
       </div>
       <AutoToday />
       <MeetToday />
-      {!rows.length ? <><p className="note lt-empty" data-list-empty="">No clients yet. Use <button className="linkbtn" onClick={() => navHome("clients")}>Add your first client</button> to start.</p><FirstRunTally /></> : <>
+      {<>
         {/* the one list table (spec K6) */}
         <ListTable name="today" className="data" rows={rows} rowKey={(r) => r.c.id} unit={["client", "clients"]}
           cols={[

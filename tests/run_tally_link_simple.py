@@ -127,7 +127,9 @@ def main():
             return re.sub(r"\s+", " ", txt(one))
         def to_row():
             linked = txt("#app [data-tally-one-go]").strip() == "Open in Tally page"
-            pg.click("#app [data-tally-one-go]"); pg.wait_for_timeout(1300)
+            if pg.locator("#app [data-tally-one-go]").count(): pg.click("#app [data-tally-one-go]")
+            else: E("() => { S.tallyPanel = false; openConnectTally(4, CO().id); }")  # (ux wave 1: not linked, the line's one way is Choose Tally company…; the Tally page's list for it as goTallyRow opens it)
+            pg.wait_for_timeout(1300)
             # next-bell-tally (the owner, 11-Nov-2026: "it should go to the basic Tally page"): a linked client's row on the
             # basic page, Advanced closed; its Companies in Tally (the ⋯ of each company) are under Advanced: opened here
             if linked:
@@ -155,7 +157,7 @@ def main():
         scene(SEEN); pg.wait_for_timeout(600)
         line = one_line("Not linked", "1. not linked")
         # 31-Oct-2026: "Choose Tally company…" opens the Tally page's picker on Client setup (closed until clicked)
-        ok(line == "Tally: ◐ Not linked · Choose Tally company… · Choose on Tally page" and pg.locator("#app [data-tally-one] select, #app [data-tally-one] input, #app [data-tlk-pick]").count() == 0,
+        ok(line == "Tally: ◐ Not linked · Choose Tally company…" and pg.locator("#app [data-tally-one] select, #app [data-tally-one] input, #app [data-tlk-pick]").count() == 0,
            "1. not linked: said; no box to type or pick in until Choose Tally company… (%s)" % line)
         ok(pg.locator("#app [data-tally-link-post], #app [data-tco-post-here]").count() == 0, "1. no posting choice before the client is linked")
         no_port("1. Client setup, not linked")

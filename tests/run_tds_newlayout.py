@@ -86,7 +86,7 @@ try:
         head = pg.locator('[data-tds-bar]')
         ok(head.count() == 1 and "TDS" in head.inner_text() and pg.locator('[data-tds-bar] select[aria-label="Year"]').count() == 1, "1. the home's header: TDS, the year, ⋯")
         due = pg.locator('[data-due-now]')
-        ok(due.count() == 1 and ("Due now" in due.inner_text() or "Nothing due now" in due.inner_text()), "1. one Due now line (%r)" % (due.inner_text()[:80] if due.count() else ""))
+        ok(due.count() == 1 and ("Due now" in due.inner_text() or "Overdue" in due.inner_text() or "Nothing due now" in due.inner_text()), "1. one Due now (or Overdue, ux wave 1) line (%r)" % (due.inner_text()[:80] if due.count() else ""))
         prim = pg.evaluate("[...document.querySelectorAll('#app .btn.primary')].filter(e => e.offsetParent).map(e => e.textContent.trim())")
         ok(len(prim) <= 1 and (not prim or prim[0] == "Continue →"), "1. at most one primary button, Continue (%s)" % prim)
         cl = pg.evaluate("""() => [...document.querySelectorAll('[data-tds-grid] [data-cell]')].map(c => ({k: c.dataset.cell, st: c.dataset.status, tag: c.tagName, word: (c.querySelector('.tag') || {}).textContent || '',

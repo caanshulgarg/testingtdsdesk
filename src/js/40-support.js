@@ -32,13 +32,14 @@ const SUP = {
   async load(quiet){
     const s = this.st();
     if (!this.on()) return;
-    try { s.list = await Cloud.rpc("support_list"); s.err = ""; s.loadedAt = Date.now(); }
+    // ux wave 1: an answer that is not a list (an error object, an older server) is no tickets, never a crash of Help
+    try { const l = await Cloud.rpc("support_list"); s.list = Array.isArray(l) ? l : []; s.err = ""; s.loadedAt = Date.now(); }
     catch (e){ s.err = e.message; if (!quiet) toast("Tickets: " + e.message); }
     // next-speed-redraw: the quiet re-read (the Help count, a timer) with the background's drawing (soonRender, src/js/01)
     if (quiet) soonRender(); else render();
   },
   counts(){
-    const l = (this.st().list || []);
+    const l = Array.isArray(this.st().list) ? this.st().list : [];
     return this.admin() ? l.filter(t => t.status === "new" || (t.status === "open" && t.last_by === "firm")).length : l.filter(t => t.status === "waiting").length;
   }
 };
@@ -47,7 +48,7 @@ const SUP = {
 const GUIDE = {
   A: {
     "start": {area: "Getting started", t: "Getting started with FinCom", what: "FinCom reads purchase bills, bank statements and sales, checks them, and posts them to Tally; it also works out TDS and GST returns from the Tally books.",
-      steps: ["Add a client under All clients, with its GSTIN and PAN.", "Connect Tally on this computer (Tally chip at the top) so entries can be posted and the day book read.", "Bring in documents: Purchase, Bank and Sales on the left.", "Review what was read, then post to Tally.", "For returns, bring in the books from Tally (From Tally), then open TDS or GST."],
+      steps: ["On Home or Clients, press Add client: its name, GSTIN and PAN. The client opens on its own Home, with a short getting-ready list.", "Open Tally in the menu on the left and press Connect Tally, on the computer where TallyPrime runs. Then choose each client's Tally company: its books come in by themselves.", "Bring in documents from the client's menu: Bank, Purchase and Sales.", "Review what was read, then post it to Tally.", "For returns, open GST · TDS · ITR in the client's menu."],
       watch: ["Work is saved in this browser unless you sign in to the firm account, which keeps it in the cloud for everyone in the firm."]},
     "bills": {area: "Documents", t: "Purchase bills", what: "Bills are read from PDFs and photos, checked against the supplier's ledger and GST, and posted to Tally as purchase or journal vouchers with TDS where it applies.",
       steps: ["Drop the bills, or send them to the client's inbox address.", "Check each bill: supplier, number, date, ledger, GST, TDS section.", "Approve, then post the approved bills to Tally from the Post step."],
@@ -60,7 +61,7 @@ const GUIDE = {
     "inbox": {area: "Documents", t: "Inbox", what: "Each client has an address and a drop link; documents sent there wait in the Inbox until you sort them.",
       steps: ["Share the client's drop link or address.", "Open Inbox, check each document's client and kind, and send it on to Purchase, Bank or Sales."]},
     "tally": {area: "Tally", t: "Connecting Tally", what: "FinCom talks to Tally through FinCom Bridge, a small Windows program on the computer with TallyPrime. It uses Tally's own port (9000 by default).",
-      steps: ["On the computer with TallyPrime, open FinCom's Tally page and press Download FinCom Bridge.", "Run the downloaded FinComBridge-Setup file. If Windows says “Windows protected your PC”, press More info → Run anyway. It installs just for you, without an administrator; it replaces any older bridge, keeps the pairing, and becomes the main bridge.", "The FinCom icon near the clock shows the bridge's status. Right-click it for Open FinCom, Test connection and Show log.", "In Tally: F1 → Settings → Connectivity → TallyPrime acts as: Both, port 9000.", "Open the company in Tally.", "Click the Tally chip at the top of FinCom and check it says connected.", "Post one entry first and check it in Tally."],
+      steps: ["On the computer with TallyPrime, open FinCom's Tally page and press Download FinCom Bridge.", "Run the downloaded FinComBridge-Setup file. If Windows says “Windows protected your PC”, press More info → Run anyway. It installs just for you, without an administrator; it replaces any older bridge, keeps the pairing, and becomes the main bridge.", "The FinCom icon near the clock shows the bridge's status. Right-click it for Open FinCom, Test connection and Show log.", "In Tally: F1 → Settings → Connectivity → TallyPrime acts as: Both, port 9000.", "Open the company in Tally.", "Open Tally in the menu on the left and check it says connected.", "Post one entry first and check it in Tally."],
       watch: ["Tally must be open with the right company when posting.", "If FinCom says the bridge is not answering, check the FinCom Bridge icon near the clock (right-click → Test connection).", "Everything sent to Tally is listed under Tally: everything sent."]},
     "gstapi": {area: "GST", t: "Fetching from the GST portal (GST API)", what: "With the firm account, 2B can be fetched straight from the GST portal after an OTP sent to the taxpayer.",
       steps: ["On gst.gov.in the taxpayer allows API access: My Profile → Manage API Access.", "Client setup → GST: type the GST portal username for the GSTIN.", "GST → 2B: Send OTP, type the OTP, Connect, then Fetch 2B."],

@@ -11,7 +11,8 @@ night's payroll_now, the bridge and Tally faked. Every name and figure is invent
      Employees / Gross / Net, See employees, Upload another sheet
   2. Step 2: one table, 8 lines, each earning Dr to its own pay head, Dr = Cr; the clash said and Save off with its reason;
      "Post as" Journal keeps every line; Save matching kept on the client in the table's order, with the method
-  3. Step 3, Fix: 3 employees with no PF in Tally's history: "Tally will refuse 3 employees: PF is not set up for them";
+  3. Step 3, Fix: 3 employees with no PF in Tally's history: "Tally may refuse 3 employees: PF isn’t in their past payroll entries" (ux wave 1: FinCom reads only past
+     payroll entries, never Tally's salary details, so the title does not claim certainty);
      a) post all, Tally refuses: back with Tally's words (the month's entry made first by the one button: Make now, then
      post); b) the other 5 now: one voucher of 5 (part 1 of 2), the 3 "waiting for Tally", then "Post these 3": their own
      voucher (part 2 of 2), nobody posted twice, the two nets the month's; c) as a journal: the month's journal made from the
@@ -323,7 +324,9 @@ try:
         pg.evaluate("() => { const p = S.books.payroll; p.allocs = p.allocs.filter((a) => !a.tmp); render(); return true; }"); settle(pg, 500)
         print("== 3. Step 3: Tally needs something first")
         pg.wait_for_selector("[data-fix-title]", timeout=10000); settle(pg, 300)
-        ok(txt(pg, "[data-fix-title]") == "Tally will refuse 3 employees: PF is not set up for them", "the Fix screen's title (%s)" % txt(pg, "[data-fix-title]"))
+        ok(txt(pg, "[data-fix-title]") == "Tally may refuse 3 employees: PF isn’t in their past payroll entries", "the Fix screen's title: no claim of certainty (%s)" % txt(pg, "[data-fix-title]"))
+        ok("past payroll entries" in txt(pg, ".pr-fix-intro .pr-lead") and "salary details have no" not in txt(pg, ".pr-fix-intro .pr-lead"), "the words under it: what FinCom read (past payroll entries), not Tally's salary details (%s)" % txt(pg, ".pr-fix-intro .pr-lead")[:160])
+        ok(pg.locator("[data-fix-choice=added] input").is_checked() and txt(pg, "[data-fix-choice=added] b") == "I’ve added PF for them in Tally: post all 8", "the first choice chosen: “I’ve added PF for them in Tally: post all 8” (%s)" % txt(pg, "[data-fix-choice=added] b"))
         fl = txt(pg, "[data-fix-list]")
         ok(all(n in fl for n in NOPF) and "PF ₹1,800.00" in fl and "No PF" in fl and "Arjun" not in fl, "the 3 employees, PF on the sheet, “No PF” in Tally")
         ok(states(pg)[2] == "attention" and "Tally needs something first" in txt(pg, "[data-pr-step='3']"), "the stepper: step 3 needs attention")
@@ -382,6 +385,9 @@ try:
         ok(F(pg, "entry")["state"] == "approved" and "voucher 101, 102" in txt(pg, "[data-posted]"), "posted: the month approved; Tally's voucher numbers said (%s)" % txt(pg, "[data-posted]")[:100])
         ok(states(pg) == ["done", "done", "done"], "the stepper: all done (%s)" % states(pg))
         shot(pg, "success", "[data-step=post]")
+        # ux wave 1: posted with PF for the 3: the books read after the post have their PF; the Fix box never comes back
+        pg.evaluate("(n) => { const al = S.books.payroll.allocs; n.forEach((e) => al.push({guid: 'pv-nov', day: '2026-11-30', head: 'PF Employee 12%', employee: e, amt: 1800})); render(); return true; }", NOPF); settle(pg, 800)
+        ok(pg.locator("[data-fix-title]").count() == 0 and pg.locator("[data-posted]").count() == 1, "after the post (the books read again with the 3's PF): no “Tally may refuse” box, still posted")
         print("   c) as a journal instead: the same lines, one Dr line per earning")
         J = [{"ledger": "Basic Pay", "dr": SUM("basic")}, {"ledger": "Special Allowance", "dr": SUM("sa")}, {"ledger": "House Rent Allowance", "dr": SUM("hra")},
              {"ledger": "PF Employee 12%", "cr": SUM("pf")}, {"ledger": "Income Tax", "cr": SUM("tds")}, {"ledger": "Professional Tax", "cr": SUM("pt")}, {"ledger": "GMC", "cr": SUM("gmc")}, {"ledger": "Salary Payable", "cr": SUM("net")}]

@@ -54,15 +54,22 @@ function Status({ b, days }) {
   if (n && (m.parts || []).length && !(b.tb && Object.keys(b.tb.led || {}).length)) bits.push("opening balances not uploaded");
   const k = days.reduce((a, x) => a + x.days, 0);
   if (k) bits.push(k + (k === 1 ? " day" : " days") + " not in FinCom yet: FinCom brings them from Tally");
-  // Update from Tally (24-Oct-2026: the link line that carried it is gone; the Tally page's row has Sync now too)
-  const linked = typeof tallyLinkOf === "function" && tallyLinkOf(CO()).state !== "unlinked";
-  const can = n > 0 && (linked || (typeof Bridge === "object" && Bridge.on() && Bridge.up()) || (typeof TCloud === "object" && S.coId && TCloud.has(S.coId)));
-  return <p className="up-status" style={{ margin: "10px 0 12px" }}><b data-up-status="">{bits.join(" · ")}</b>
-    {can && <>{" "}<UpdateNow /></>}</p>;
+  return <p className="up-status" style={{ margin: "10px 0 12px" }}><b data-up-status="">{bits.join(" · ")}</b></p>;
+}
+// ux wave 1 (first-time audit): FinCom Bridge is the way in, the file upload the fallback (folded below). Connected (the
+// client linked, the bridge here, or its books in FinCom's cloud): Update from Tally, the one primary button (24-Oct-2026:
+// the Tally page's row has Sync now too); not yet: Connect Tally, to the Tally page on this client's row
+const bridgeWay = () => (typeof tallyLinkOf === "function" && tallyLinkOf(CO()).state !== "unlinked") || (typeof Bridge === "object" && Bridge.on() && Bridge.up()) || (typeof TCloud === "object" && !!S.coId && TCloud.has(S.coId));
+function BridgeWay() {
+  if (bridgeWay()) return <section className="dash-card" data-up-bridge="on" style={{ marginBottom: 12 }}><h3>Books from Tally</h3>
+    <p className="note" style={{ margin: "0 0 8px" }}>FinCom reads this client’s books from Tally by itself. To read the latest now:</p><UpdateNow primary /></section>;
+  return <section className="dash-card" data-up-bridge="off" style={{ marginBottom: 12 }}><h3>Bring the books in from Tally</h3>
+    <p className="note" style={{ margin: "0 0 8px" }}>Connect Tally once and choose this client’s company: its books come in by themselves and stay up to date.</p>
+    <button className="btn primary" data-up-connect="" onClick={() => { S.tallyFocus = S.coId || ""; S.tallyTab = "computers"; navHome("tally"); }}>Connect Tally</button></section>;
 }
 // next-buttons (the owner: every Tally button does something visible): Update from Tally's result beside it, not only a toast.
 // The same asks as before (doAct keepNow: the bridge here, else tally_want_update through FinCom's cloud), its answer said
-function UpdateNow() {
+function UpdateNow({ primary }) {
   const [said, setSaid] = useState(null), [busy, setBusy] = useState(false), cid = S.coId;
   const go = async () => {
     if (busy) return;
@@ -83,7 +90,7 @@ function UpdateNow() {
     catch (e) { const m = String((e && e.message) || e || ""); setSaid({ bad: true, text: /not allowed|42501/i.test(m) ? "Only an owner or staff of the firm can do this." : /PGRST202|schema cache|does not exist/i.test(m) ? "FinCom’s cloud is not ready for this yet. Try again later." : "Couldn’t reach FinCom. Check the internet and try again." }); }
     finally { setBusy(false); }
   };
-  return <><button className="linkbtn" data-update-now="" disabled={busy} onClick={go}>{busy ? "Asking…" : "Update from Tally"}</button>
+  return <><button className={primary ? "btn primary" : "linkbtn"} data-update-now="" disabled={busy} onClick={go}>{busy ? "Asking…" : "Update from Tally"}</button>
     {said && <span className={"note" + (said.bad ? " bad" : "")} data-update-said={said.bad ? "bad" : "ok"} role="status" style={{ display: "block", fontWeight: 400 }}>{said.text}</span>}</>;
 }
 
@@ -227,6 +234,8 @@ function MoreMenu({ b, n }) {
 export default function FromTally({ b }) {
   const n = (b.vouchers || []).length, m = b.meta || {}, other = m.gstins ? notThisClient(m.gstins) : [];
   const days = needDays(b, S.coId);
+  const parts = m.parts || [], fold = S.upFocus === "opening" || !!b.busy || !!(S.tallyUp && S.tallyUp.cid === S.coId) || !!(S.tbAsk && S.tbAsk.cid === S.coId) || !!(S.dbFrom || S.dbTo)
+    || parts.some((p) => /^(waiting|not sent)/.test(String(p.cloud || "")));
   return <div className="up-page" data-upload-page="">
     {/* 24-Oct-2026 (next-tally-one-page): only the upload of Tally's files here; the link and its status are the Tally
         page's (the client's title chip opens its row) */}
@@ -236,10 +245,17 @@ export default function FromTally({ b }) {
     {other.length > 0 && <p className="bk-warn">The books here are for {other.join(", ")}, not this client’s PAN ({clientPan()}). Remove them with More → “Remove Tally data and all GST work”.</p>}
     {typeof TCloud === "object" && TCloud.on() && hasLedBook(S.coId) && <Suspense fallback={null}><OlderEntries cid={S.coId} /></Suspense>}
     {typeof TCloud === "object" && TCloud.on() && hasLedBook(S.coId) && <Suspense fallback={null}><CheckChanges cid={S.coId} /></Suspense>}
-    <Upload b={b} />
+    <BridgeWay />
+    {/* ux wave 1: the upload of a file exported from Tally (Day Book, Alt+F2, XML or JSON) under one fold, open while a
+        file is on its way or asked about, or when Getting ready's "Read the opening balances" sent the person here */}
+    <details className="up-fold" data-up-fold="" open={fold || undefined} style={{ margin: "0 0 12px" }}>
+      <summary style={{ cursor: "pointer", fontWeight: 600, margin: "0 0 8px" }}>No Bridge? Upload a file exported from Tally</summary>
+      <Upload b={b} />
+      <HowTo />
+    </details>
+    {/* (an upload's check against Tally: its result, outside the fold) */}
     {typeof TCloud === "object" && TCloud.on() && hasLedBook(S.coId) && <Suspense fallback={null}><UploadCheck cid={S.coId} /></Suspense>}
     <Days days={days} />
-    <HowTo />
     <Tieout b={b} />
     <MoreMenu b={b} n={n} />
   </div>;

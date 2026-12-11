@@ -328,7 +328,7 @@ def main():
         pg.wait_for_timeout(600)
         # next-tally-connect-steps: said once, as Connect Tally's step 2 (an older bridge cannot tell closed from connection off)
         lt = txt("#app [data-tsm-now]")
-        ok(lt.startswith("Step 2: Open TallyPrime in this Windows login") and "F1 → Settings → Connectivity" in lt and "Acts as Both" in lt, "9. Tally not answering on this computer: open TallyPrime; F1 → Settings → Connectivity, Both (%s)" % lt)
+        ok(lt.startswith("Step 2: Open TallyPrime on this computer") and "F1 → Settings → Connectivity" in lt and "Acts as Both" in lt, "9. Tally not answering on this computer: open TallyPrime; F1 → Settings → Connectivity, Both (%s)" % lt)
         ok(pg.locator("#app [data-fl-local]").count() == 0, "9. said once (no second line under the connect panel)")
         shot("09-tally-not-open"); check_narrow("tally not open")
         # ---- 12. migration 104: each state once per change to tally_connect_step; never the code or a key

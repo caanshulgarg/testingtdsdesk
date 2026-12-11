@@ -202,7 +202,7 @@ function mastersNow0(cid, company) {
   const tr = held ? "" : troubleOf(bk);
   if (tr) return Object.assign(base, { st: "why", empty: false, words: "Not read: " + tr });
   if (lp && lp.st === "empty" && !held) return Object.assign(base, { st: "why", empty: true, words: "Not read: " + EMPTY_WORDS });
-  if (held && lp && lp.st === "done" && lp.read > 0) base.readLine = "Masters read: " + nf(lp.read) + (lp.read === 1 ? " ledger, " : " ledgers, ") + hhmm(lp.at);
+  if (held && lp && lp.st === "done" && lp.read > 0) base.readLine = "Ledgers read: " + nf(lp.read) + (lp.read === 1 ? " ledger, " : " ledgers, ") + hhmm(lp.at);
   // (the cloud's count not read yet, or not read: "—", never a made-up 0)
   if (held) {
     // next-fix-mastersread (item 8): checked today (the last full read: the beats' lastRead, FinCom's ledger time, the
@@ -365,9 +365,9 @@ export function BringMasters({ row, primary = true, link = false }) {
   const go = () => { if (running) return; setBusy(true); runPress(row.cid, row.company).catch(() => {}).finally(() => setBusy(false)); };
   const why = undefined;
   if (link) return <button type="button" className="linkbtn" data-tpt-masters-more={row.cid} disabled={running} title={why}
-    onClick={go}>{running ? "Reading masters…" : "Bring masters"}</button>;
+    onClick={go}>{running ? "Reading ledgers…" : "Read ledgers"}</button>;
   return <button type="button" className={"btn tpt-btn" + (primary ? " primary" : "")} data-tpt-main="masters" data-tpg-bring={row.cid} disabled={running} title={why}
-    onClick={go}>{running ? "Reading…" : "Bring masters"}</button>;
+    onClick={go}>{running ? "Reading…" : "Read ledgers"}</button>;
 }
 // Pause / Resume / Stop of Bring books, the same RPCs as Books › From Tally's (tally_period_pause / cancel). only: the
 // buttons to draw ("pause", "resume", "stop"); main: the row's one main button (its look and data-tpt-main)

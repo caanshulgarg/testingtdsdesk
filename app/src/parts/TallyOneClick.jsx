@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { connectNow, findTally, getCompanies, typePort, bridgeTakesPort, keyRefused, lookHere, HERE } from "../lib/tallyConnect.js";
 import { FL } from "./TallyFirstLink.jsx";
+import { neverSeen, QUIET_MS } from "../lib/ownBridge.js";
 import "./tallyOneClick.css";
 import { soonDraw } from "../lib/soonDraw.js";
 import { TALLY_CONN } from "../lib/tallyPort.js";
@@ -72,7 +73,7 @@ export function useHereProbe(on) {
     // next-tally-connectfix (finding 4): the light look (the remembered address and this login's own bridge's port; the
     // whole range once a tab, lib/tallyConnect.js lookHere); a person's "I have opened it" asks the whole range again now
     const again = !!HERE.again;
-    if (!on || typeof Bridge !== "object" || Bridge.blocked() || (!again && Date.now() - OC.hereAt < 120000)) return;
+    if (!on || typeof Bridge !== "object" || Bridge.blocked() || (!again && Date.now() - OC.hereAt < (neverSeen() ? QUIET_MS : 120000))) return;
     OC.hereAt = Date.now(); HERE.again = false;
     // (by itself: another caller's look in the last 5 s is its answer, nothing asked again)
     const A = HERE.lastAny, recent = !again && A && A.gen === HERE.gen && Date.now() - A.at < 5000 ? A.h : null;

@@ -237,7 +237,9 @@ export default function Side() {
   const [more, setMore] = useState(false);
   useLayoutEffect(() => { const el = document.getElementById("side"); el.classList.toggle("hidden", hide); el.classList.toggle("side-folded", folded); });
   // the menu swapped under a keyboard user (firm ↔ client): the focus goes to the item of the same name, or the first item
-  const mode = S.view === "home" || !(CO() || (S.coId && S.companies[S.coId])) ? "firm" : "client";
+  // (ux wave 1: the Tally page opened from a client's menu keeps the client's menu, newlook/Shell.jsx tallyInCo)
+  const tin = !!nlTree() && !!window.__nlTallyInCo && window.__nlTallyInCo();
+  const mode = (S.view === "home" && !tin) || !(CO() || (S.coId && S.companies[S.coId])) ? "firm" : "client";
   const focusName = useRef(null);
   focusName.current = (() => { const a = document.activeElement; return a && a.closest && a.closest("#side") ? (a.dataset.side || "") : null; })();
   // next-fix-freezes-7 (FINCOM-APP-STAGING-1C: opening a client from the sidebar's card, 2,046 ms of forced layout in the
@@ -260,7 +262,7 @@ export default function Side() {
   if (hide) return null;
 
   const co = CO(), open = co || (S.coId && S.companies[S.coId]);
-  const home = S.view === "home" || !open;
+  const home = (S.view === "home" && !tin) || !open;
   const groups = nlTree() || tree();
   const all = groups.flatMap(([, items]) => items), barOn = all.some((x) => x.bar && x.on);
   // stability batch 1: the firm's menu and a client's are two different trees; each is drawn whole (keyed by which one),

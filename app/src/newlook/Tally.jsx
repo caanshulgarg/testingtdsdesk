@@ -76,11 +76,11 @@ export function portRows() {
 
 // the status line, as a sentence
 export function statusLine(own, rows, free) {
-  const you = rows.filter((r) => r.who === "you" && r.what === "TallyPrime"), others = rows.filter((r) => r.who === "other").length;
-  const tail = (others ? " " + others + (others === 1 ? " port is" : " ports are") + " in use by other users." : "") + (free ? " Port " + free + " is free." : "");
-  if (own.state === "ok") return { w: "Done", text: "Connected." + (you.length ? " Your Tally is on port " + you.map((r) => r.port).join(", ") + "." : " Open TallyPrime in this Windows login.") + tail };
+  const you = rows.filter((r) => r.who === "you" && r.what === "TallyPrime");
+  // (ux wave 1: plain words on the page; the ports and who uses them are under Advanced (for support), ThisComputer)
+  if (own.state === "ok") return { w: "Done", text: "Connected." + (you.length ? " Tally is open." : " Open TallyPrime on this computer.") };
   if (own.state === "checking") return { w: "New", text: "Looking for FinCom Bridge on this computer…" };
-  if (own.state === "away") return { w: "Problem", text: "Your FinCom Bridge is not connected now. Step 1 below says what to do." + tail };
+  if (own.state === "away") return { w: "Problem", text: "Your FinCom Bridge is not connected now. Step 1 below says what to do." };
   return placeOf() === "laptop" ? { w: "New", text: "Not connected on this computer. Connect Tally on the computer where TallyPrime runs: the 6 steps below, there." }
     : { w: "New", text: "Follow the 6 steps below; each ticks by itself." };
 }
@@ -94,7 +94,7 @@ function Ports({ rows }) {
     { k: "ac", role: "act", cls: "n", cell: (r) => (r.who === "free" ? <button type="button" className="linkbtn" data-nl-port-copy={r.port} onClick={() => (navigator.clipboard ? navigator.clipboard.writeText(String(r.port)) : Promise.reject()).then(() => toast("Port " + r.port + " copied."), () => toast("Could not copy; type " + r.port + "."))}>Copy port</button> : null) },
   ];
   return <ListTable name="nlPorts" className="bk-table nl-table" cols={cols} rows={rows} rowKey={(r) => String(r.port)} unit={["port", "ports"]}
-    rowProps={(r) => ({ "data-nl-port": r.port })} empty="FinCom Bridge has not reported this computer’s ports yet: they show here after step 1." />;
+    rowProps={(r) => ({ "data-nl-port": r.port })} empty="Tally not found on this computer yet: it shows here after step 1." />;
 }
 
 const isOwner = () => !!(S.account && S.account.me && S.account.me.role === "owner");
@@ -143,9 +143,11 @@ function Steps() {
   </section>;
 }
 
+// ux wave 1 (first-time audit): the ports, the Windows users and the computers are for support: under Advanced (for
+// support) (screens/Tally.jsx ForSupport, closed); the six steps stay on the page (signed out: Steps)
 function ThisComputer() {
   const { own, rows } = portRows();
-  return <>{typeof TCloud === "object" && !TCloud.on() && <Steps />}<section className="nl-card nl-this" data-nl-this="">
+  return <><section className="nl-card nl-this" data-nl-this="">
     <h3 className="nl-h">This computer</h3>
     <Ports rows={rows} />
     {typeof TCloud === "object" && TCloud.on() && <><h3 className="nl-h">Computers that send Tally’s books</h3>
@@ -165,7 +167,7 @@ export default function NLTally() {
     <nav className="nl-tabs" aria-label="Tally">{TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-tallytab={k} aria-current={k === tab ? "page" : undefined} onClick={go(k)}>{w}</button>)}</nav>
     {tab === "computers" && <>
       <p className="nl-status" data-nl-tally-status={own.state} role="status"><Pill w={line.w === "Done" ? "Done · connected" : line.w === "Problem" ? "Problem" : "New · not connected"} /> <span>{line.text}</span></p>
-      <TallyHome afterSimple={<ThisComputer />} />
+      <TallyHome afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />
     </>}
     {tab === "sent" && <PostLog />}
     {tab === "activity" && <SyncActivity />}

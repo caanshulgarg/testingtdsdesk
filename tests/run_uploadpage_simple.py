@@ -49,8 +49,11 @@ with sync_playwright() as p:
     st = txt("#app [data-up-status]")
     ok(st.startswith("Books from Tally: FY 2025-26 · entries 01-Apr-2025 to 31-Mar-2026 · ") and re.search(r"· 33 days not in FinCom yet: FinCom brings them from Tally$", st), "1. one status line (%s)" % st)
     ok(pg.locator("#app [data-up-status]").count() == 1, "1. exactly one status line")
+    # ux wave 1: FinCom Bridge first (Connect Tally), the file upload folded under "No Bridge? Upload a file exported from Tally"
+    ok(E("() => !document.querySelector('#app details[data-up-fold]').open") and pg.locator("#app [data-up-bridge]").count() == 1, "the Bridge first; the file upload folded")
+    E("() => { document.querySelector('#app details[data-up-fold]').open = true; }"); pg.wait_for_timeout(200)
     heads = E("() => [...document.querySelectorAll('#app [data-upload-page] h3')].map(h => h.innerText.trim())")
-    ok(heads[:2] == ["Bring in from Tally", "Days FinCom is bringing from Tally"], "the parts in order: Upload Tally data, Days FinCom is bringing from Tally (Tally tell, 24-Nov-2026: never asked for) (%s)" % heads)
+    ok(heads[:3] == ["Bring the books in from Tally", "Bring in from Tally", "Days FinCom is bringing from Tally"], "the parts in order: the Bridge, Upload Tally data (folded), Days FinCom is bringing from Tally (Tally tell, 24-Nov-2026: never asked for) (%s)" % heads)
     ok(txt("#app details[data-howto] summary") == "How to export from Tally" and pg.locator("#app details[data-howto] li").count() == 3
        and not E("document.querySelector('#app details[data-howto]').open"), "How to export from Tally: folded, three steps")
     t = txt("#app")

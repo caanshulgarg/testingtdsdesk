@@ -17,7 +17,7 @@
 import { useEffect, useState } from "react";
 import "./tallyFirstLink.css";
 import { ownHint, sameUser, START_SAY, lnaDenied, lookHere, HERE } from "../lib/tallyConnect.js";
-import { fullDue } from "../lib/ownBridge.js";
+import { fullDue, neverSeen, quietSkip, quietFull } from "../lib/ownBridge.js";
 import { soonDraw } from "../lib/soonDraw.js";
 
 const SCAN_MS = 5000, LINK_MS = 5000, SLOW_LINK_MS = 120000, STICKY_MS = 60000;
@@ -58,8 +58,12 @@ async function scan() {
   // address and this login's own port first, the whole range only when neither answers as this login's
   // (the whole range at most every 30 s; between, the light look)
   // (another caller's look in the last 5 s: its answer, nothing asked again)
+  // (ux wave 1: no bridge ever answered in this browser: looked for at the page's open and a person's ask, then every 5
+  // minutes: lib/ownBridge.js quietSkip)
+  const from = Math.max(FL.watchAt || 0, HERE.askAt || 0), never = neverSeen();
+  if (never && quietSkip(Date.now(), from, FL.scanAt)) return;
   const A = HERE.lastAny, recent = A && A.gen === HERE.gen && Date.now() - A.at < SCAN_MS ? A.h : null;
-  const all = [].concat(((recent || await lookHere({ full: fullDue(Date.now(), Math.max(FL.watchAt || 0, HERE.askAt || 0), HERE.fullAt) })) || {}).all || []).filter(Boolean);
+  const all = [].concat(((recent || await lookHere({ full: never ? quietFull(Date.now(), from, HERE.fullAt) : fullDue(Date.now(), from, HERE.fullAt) })) || {}).all || []).filter(Boolean);
   FL.scanAt = Date.now();
   const mine = all.find((b) => b.yours !== false && b.bridgeId), other = all.find((b) => b.yours === false), old = all.find((b) => b.yours !== false && !b.bridgeId);
   if (FL.st === "pairing") return;

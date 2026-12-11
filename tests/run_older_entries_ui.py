@@ -104,6 +104,7 @@ def main():
         ok(calls("tally_period_choose_lean")[-1:] == [{"p_book": "bk-zz", "p_fy_start": "%d-04-01" % (FYN - 1), "p_part": "year"}], "1. Start asks for last year (%s)" % calls("tally_period_choose_lean")[-1:])
         E("() => { window.__rpc = []; }"); state(sb()); pg.select_option(card + " [data-older-fy]", str(FYN)); pg.wait_for_timeout(300)
         ok(E("() => { const s = document.querySelector('#app [data-older-entries] [data-older-fy]'), b = document.querySelector('#app [data-older-entries] [data-older-start]'); return !!s && !!b && Math.abs(s.getBoundingClientRect().top - b.getBoundingClientRect().top) < 12; }") and n(card + " [data-older-start]") == 1 and n(card + " [data-older-pause]") == 0, "1. '[FY ▾] Start'")
+        E("() => { const d = document.querySelector('#app details[data-up-fold]'); if (d) d.open = true; }")   # (ux wave 1: the upload folded)
         ok(txt("#app [data-up-older]") == LINE, "1. the plain upload line stays (%s)" % txt("#app [data-up-older]"))
         pg.click(card + " [data-older-start]"); pg.wait_for_timeout(500)
         # 30-Oct-2026, 16:30 (the owner): Start walks only the days FinCom lacks (migration 135's tally_period_choose_lean)

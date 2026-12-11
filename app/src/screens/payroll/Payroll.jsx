@@ -427,8 +427,11 @@ function FixStep({ list, total, mon, refusal, choice, setChoice, split, canJourn
     <input type="radio" name="pr-fix" checked={choice === v} disabled={!!off} onChange={() => setChoice(v)} />
     <span className="pr-choice-w"><b>{title}</b><span>{body}</span>{off && <span className="note" data-fix-off={v}>{off}</span>}</span></label>;
   return <>
-    <div className="pr-fix-intro"><h2 className="pr-h2 pr-fix-title" data-fix-title="">Tally will refuse {plural(n, "employee")}: {what} {shorts.length > 1 ? "are" : "is"} not set up for them</h2>
-      <p className="pr-lead">{refusal ? <>Tally refused the voucher: <span data-fix-tally="">{refusal}</span></> : <>The sheet has {what} for {n === 1 ? "this employee" : "these employees"}, but in Tally their salary details have no {what} pay head. Tally refuses the whole voucher when even one employee is missing a pay head, so FinCom found this before sending.</>}</p></div>
+    {/* ux wave 1: FinCom reads only Tally's past payroll entries, never its salary details, so the title says what it
+        knows ("may refuse"); once Tally has refused, Tally's own words */}
+    <div className="pr-fix-intro"><h2 className="pr-h2 pr-fix-title" data-fix-title="">{refusal ? "Tally refused " + plural(n, "employee") + ": " + what + " is missing for them"
+      : "Tally may refuse " + plural(n, "employee") + ": " + what + " isn’t in their past payroll entries"}</h2>
+      <p className="pr-lead">{refusal ? <>Tally refused the voucher: <span data-fix-tally="">{refusal}</span></> : <>The sheet has {what} for {n === 1 ? "this employee" : "these employees"}, but none of their past payroll entries in Tally has {what}. If their salary details in Tally have no {what} pay head, Tally refuses the whole voucher. FinCom can’t see the salary details, so this is a check before sending, not Tally’s answer.</>}</p></div>
     <div className="pr-scroll"><table className="pr-tab pr-fix-tab nocards" data-fix-list={n}>
       <thead><tr><th>Employee</th><th>On the sheet</th><th>In Tally</th></tr></thead>
       <tbody>{list.map((g) => <tr key={g.name} data-fix-emp={g.name}><td>{g.name}</td><td>{g.heads.length ? g.heads.map((h) => h.short + " " + rs2(Math.abs(h.amount))).join(", ") : "—"}</td><td className="pr-bad">{g.shorts.length ? g.shorts.map((x) => "No " + x).join(", ") : "Refused by Tally"}</td></tr>)}</tbody>
@@ -845,8 +848,8 @@ function PayrollFor({ co }) {
             <button type="button" className="btn pr-way" disabled={!last} onClick={copyLast} data-same-last=""><Copy width={16} height={16} aria-hidden="true" />Same as last month</button>
           </div>
           <p className="pr-line note" data-same-from="">{last ? "Same as last month copies " + monFull(last.ym) + (last.from === "tally" ? " from Tally’s payroll voucher" + (last.no ? " " + last.no : "") : ", kept with the books") + " into a table to change. Nothing is posted until you press Post."
-            : "Same as last month: nothing kept before " + monFull(ymTo) + ", and no payroll voucher in FinCom’s copy of Tally to copy."}</p>
-          <button type="button" className="linkbtn" data-rules-open="" aria-expanded={showRules} onClick={() => setShowRules(!showRules)}>{liveRules(co).length} saved layout{liveRules(co).length === 1 ? "" : "s"}</button>
+            : "Nothing to copy yet: no earlier month is kept here or posted in Tally. Upload the salary sheet or enter it by hand; from next month, Same as last month copies this one."}</p>
+          {liveRules(co).length > 0 && <button type="button" className="linkbtn" data-rules-open="" aria-expanded={showRules} onClick={() => setShowRules(!showRules)}>{liveRules(co).length} saved layout{liveRules(co).length === 1 ? "" : "s"}</button>}
           {showRules && <Rules co={co} remapId={remapId} onRemap={(r) => { setRemapId(r.id); say("Upload a salary sheet of the layout “" + r.name + "”: its saved columns are shown on it to change and save."); }} onDone={() => kick((x) => x + 1)} />}
         </section>}
         {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} onAi={() => askAi(st)} />)}

@@ -120,7 +120,8 @@ def main():
 
         print("== 9a. Client setup: N of M set up and To finish count the same sections")
         E("() => { S.tab = 'settings'; render(); }"); wait("document.querySelector('[data-set-progress]')", 10000)
-        prog = E("() => (document.querySelector('[data-set-progress]') || {}).getAttribute ? document.querySelector('[data-set-progress]').getAttribute('data-set-progress') : ''")
+        # (ux wave 1: the header counts the getting-ready list; the sections' own ticks are counted for To finish)
+        prog = E("() => { const xs = [...document.querySelectorAll('#app .setnav [data-done]')]; return xs.filter(x => x.dataset.done === 'true').length + '/' + xs.length; }")
         fin = txt("[data-set-needs] > b")
         m1, m2 = re.match(r"(\d+)/(\d+)", prog or ""), re.search(r"\((\d+)\)", fin)
         ok(bool(m1 and m2) and int(m1.group(2)) - int(m1.group(1)) == int(m2.group(1)), "9a. %s set up, %s" % (prog, fin))
@@ -330,6 +331,8 @@ def main():
             return a, b
         E("() => { S.view = 'home'; S.tallyTab = 'computers'; FCNewLook.set(true); navHome('tally'); }")
         pg.wait_for_timeout(2500)
+        # (ux wave 1: the ports and computers are under Advanced (for support), closed at first)
+        if not E("() => !!document.querySelector('#app [data-support-body]')"): pg.click("#app [data-support-toggle]"); pg.wait_for_timeout(1200)
         wait("document.querySelectorAll('[data-nl-this] [data-tell-pc-words]').length >= 2", 10000)
         pcs = txt("[data-nl-this]")
         now_w = E("() => [...document.querySelectorAll('[data-nl-this] [data-tell-pc-words]')].map(e => e.innerText.trim())")

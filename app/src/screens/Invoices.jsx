@@ -84,7 +84,7 @@ export default function Invoices() {
           <DropZone mode="company" className="drop-empty" label={"Upload invoices for " + co.name}>
             <strong>No bills yet for {co.name}</strong><div className="note">Drop PDFs or photos here, or click to choose. Several at once is fine.</div>
           </DropZone>
-        ) : S.filter === "draft" ? <EmptyNext what="No bills to review" act={() => doAct("uploadHere")} label="Upload bills" />
+        ) : S.filter === "draft" ? <EmptyNext what="No bills to review" act={() => doAct("uploadHere")} label="Upload bills" primary />
           : <p className="empty lt-empty" data-list-empty="">{(EMPTY[S.filter] || EMPTY.rejected)(co)}</p>}
       </div>
       <div>

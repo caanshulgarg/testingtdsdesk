@@ -151,7 +151,8 @@ with sync_playwright() as p:
     ok(pg.locator('[data-nl-tabs="books"] [data-nl-tab="txn"]').count() == 1, "Books holds Transactions, MIS, Look up … in its row")
     shot(pg, "desktop-02-menu-books")
     go(pg, "navHome('today')"); side = pg.evaluate(SIDE)
-    ok(side == ["Home", "Clients", "Due dates", "Daily Check", "Tally", "Settings", "Help"], "the firm's 5 items, then Settings and Help (%s)" % side)
+    # (ux wave 1: Daily Check once a client has books)
+    ok(side in (["Home", "Clients", "Due dates", "Daily Check", "Tally", "Settings", "Help"], ["Home", "Clients", "Due dates", "Tally", "Settings", "Help"]), "the firm's items, then Settings and Help (%s)" % side)
     shot(pg, "desktop-03-firm-home")
 
     print("3. + New and search")
@@ -267,7 +268,8 @@ with sync_playwright() as p:
       navHome('tally'); }""")
     pg.wait_for_timeout(2500)
     line = pg.locator("[data-nl-tally-status]").inner_text() if pg.locator("[data-nl-tally-status]").count() else ""
-    ok("Connected." in line and "port 9034" in line and "in use by other users" in line and re.search(r"Port \d+ is free", line), "the status line (%s)" % line)
+    ok("Connected." in line and "Tally is open" in line and "port" not in line.lower(), "the status line in plain words, the ports under Advanced (ux wave 1) (%s)" % line)
+    if not pg.locator("#app [data-support-body]").count(): pg.click("#app [data-support-toggle]"); pg.wait_for_timeout(1500)
     ok(pg.locator("[data-tsm-step]").count() == 6, "the six steps shown (%d)" % pg.locator("[data-tsm-step]").count())
     who = pg.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-nl-port]')].map((r) => [r.dataset.nlPort, r.querySelector('[data-nl-port-who]').dataset.nlPortWho]))")
     ok(who.get("9105") == "you" and who.get("9034") == "you", "your bridge and your Tally: In use by you (%s)" % who)
@@ -452,6 +454,7 @@ with sync_playwright() as p:
         beat: {at: now, windowsUser: 'OFFICE-SERVER\\\\usera', computer: 'OFFICE-SERVER', bridgePort: 9105, tallyPort: 9034, ports: [{port: 9034, ok: true}, {port: 9050, ok: true, owner: 'unknown'}, {port: 9000, skipped: true}]}}, main_bridge: 'b1'}];
       navHome('tally'); }""")
     pg.wait_for_timeout(2500)
+    if not pg.locator("#app [data-support-body]").count(): pg.click("#app [data-support-toggle]"); pg.wait_for_timeout(1500)
     who = pg.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-nl-port]')].map((r) => [r.dataset.nlPort, r.querySelector('[data-nl-port-who]').dataset.nlPortWho]))")
     ok(who.get("9034") == "you" and who.get("9050") not in (None, "you"), "a Tally of an owner Windows cannot tell is not 'In use by you' (%s)" % who)
     ctx.close()

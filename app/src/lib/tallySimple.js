@@ -327,7 +327,7 @@ export const BRING_WHY = "Open this company in Tally first";
 // Windows did not say): "Waiting for FinCom Bridge in the linked Windows login to update to 2.5.3"; else "FinCom Bridge
 // in the linked Windows login can't see this Tally". No computer or login named on this page (the owner's rule; For
 // support names them). "" when nothing says so (or not known)
-export const WAIT_OLD = "Waiting for FinCom Bridge in the linked Windows login to update to ", WAIT_BLIND = "FinCom Bridge in the linked Windows login can’t see this Tally";
+export const WAIT_OLD = "Waiting for FinCom Bridge on the linked Tally computer to update to ", WAIT_BLIND = "FinCom Bridge on the linked Tally computer can’t see this Tally";
 export function firstLinkWait(company, all) {
   const k = coKey(company), r = [].concat(all || []).find((x) => x && coKey(x.company) === k);
   const dev = r && r.device ? tallyDevs().find((d) => d.id === r.device) : null;
@@ -475,7 +475,7 @@ function clientRow(co, all, opts) {
   if (!row.act && !again) {
     // next-fix-mastersread (staging: "Nothing. It is coming in by itself." over masters that never came): no masters in
     // FinCom and no read of them going: the reason when one failed, and what the person does
-    const bringMasters = "Open “" + shown(company) + "” in your own Tally and press Bring masters.";
+    const bringMasters = "Open “" + shown(company) + "” in your own Tally and press Read ledgers.";
     if (wait && row.l.w !== YES) { row.todo = wait + "."; row.upload = true; }
     else if (row.l.failed) { row.todo = row.l.note.replace(/[.\s]+$/, "") + ". " + bringMasters; row.need = true; row.upload = true; }
     // (review S7: masters being read, or waiting for a reason known: what the person does, never "press Bring masters";

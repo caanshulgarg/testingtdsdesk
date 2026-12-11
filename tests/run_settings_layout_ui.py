@@ -136,7 +136,9 @@ with sync_playwright() as p:
     # N of M: the sections whose state is known, done or not
     st = E("() => { const xs = [...document.querySelectorAll('#app .setnav [data-done]')]; return [xs.filter(x => x.dataset.done === 'true').length, xs.length]; }")
     prog = E("() => { const p = document.querySelector('#app [data-set-progress]'); return p ? [p.dataset.setProgress, p.innerText, p.querySelector('[role=progressbar]').getAttribute('aria-valuenow')] : null; }")
-    ok(prog and prog[0] == "%d/%d" % tuple(st) and ("%d of %d" % tuple(st)) in prog[1] and prog[2] == str(st[0]), "the header: “%d of %d set up”, with its bar (%s)" % (st[0], st[1], prog))
+    # ux wave 1: the header counts the client's ONE getting-ready list (its Home's: ONB.steps), not the sections
+    onb = E("() => { const s = ONB.steps(CO()); return [s.filter((x) => x.done).length, s.length]; }")
+    ok(prog and prog[0] == "%d/%d" % tuple(onb) and ("%d of %d done" % tuple(onb)) in prog[1] and prog[2] == str(onb[0]), "the header: “%d of %d done”, the Home's getting-ready count, with its bar (%s)" % (onb[0], onb[1], prog))
     nd = needs()
     texts = [x[1] for x in nd]
     ok(pg.inner_text("#app [data-set-needs] > b") == "To finish (%d)" % len(nd), "To finish (N): the count of its links")

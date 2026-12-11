@@ -66,6 +66,7 @@ const Bridge = {
       const r = await fetch(base.replace(/\/+$/, "") + "/ping?n=" + n, {cache: "no-store", signal: ctl.signal});
       const j = await r.json().catch(() => null);
       if (!j || j.ok === false) return null;
+      if (!this.everSeen()) lsSet("tdsdesk:bridgeseen", "1");
       const o = Object.assign({port, url: base.replace(/\/+$/, "")}, j, {proven: false, pairProven: false});
       if (key && typeof j.proof === "string" && typeof j.bridgeId === "string" && Number(j.port) === port) o.proven = j.proof === await this.hmac(key, n + j.bridgeId + port);
       // FinCom Bridge 2.5.16: one key per browser; the bridge proves itself over this key's SHA-256
@@ -81,6 +82,9 @@ const Bridge = {
       return o;
     } catch (e){ if (slow && ctl.signal.aborted) slow(); return null; } finally { clearTimeout(t); }
   },
+  // ux wave 1: has a FinCom Bridge ever answered in this browser (or been paired here)? Until one has, the Tally page's
+  // watch looks rarely (app/src/lib/ownBridge.js quietLook)
+  everSeen(){ return !!this.cfg().key || lsGet("tdsdesk:bridgeseen") === "1"; },
   async probe(port, ms, key, code, slow){ return this.probeUrl("http://127.0.0.1:" + port, ms, key, code, slow); },
   // this user's bridge among 9100..9199: only one that proves itself (with the key held, or with the pairing code given);
   // among those the one paired with (its id), else the bridge linked to the signed-in member, else the first

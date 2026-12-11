@@ -191,10 +191,12 @@ with sync_playwright() as p:
     ok(pg.evaluate(LIT) == ["Books"] and pg.locator("[data-nl-tab=fb][aria-current=page]").count() == 1, "Books lit, FinCom Books the page shown (%s)" % pg.evaluate(LIT))
     pg.evaluate("() => { Cloud.on = () => true; navHome('clients'); }"); pg.wait_for_timeout(900)
     side = pg.evaluate(SIDE)
-    ok("Integrations" in side, "signed in: the firm menu has Integrations (%s)" % side)
-    if "Integrations" in side:
-        pg.click("#side .side-link[data-side='Integrations']"); pg.wait_for_timeout(1200)
-        ok(pg.evaluate("() => S.homeTab") == "integrations" and "Integrations" in pg.evaluate(LIT), "Integrations opens, lit (%s)" % pg.evaluate(LIT))
+    # ux wave 1: no Integrations item in the menu (its Tally card only led to the Tally page); its page is reached from Settings
+    ok("Integrations" not in side, "signed in: the firm menu has no Integrations item (%s)" % side)
+    pg.evaluate("() => goSettings(null)"); pg.wait_for_timeout(900)
+    if pg.locator("#app [data-set-integrations]").count():
+        pg.click("#app [data-set-integrations]"); pg.wait_for_timeout(1200)
+    ok(pg.evaluate("() => S.homeTab") == "integrations" and "Tally" in pg.evaluate(LIT), "Settings › Integrations opens its page, Tally lit (%s)" % pg.evaluate(LIT))
     ctx.close()
     ctx, pg = page(br)
     old = payroll(pg, "classic")

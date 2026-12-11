@@ -265,8 +265,8 @@ def main():
         s1 = E("window.__ids.S1")
         E("(c) => { openCompany(c); S.view = 'company'; S.tab = 'cotally'; render(); }", s1); pg.wait_for_timeout(1500)
         t6 = re.sub(r"\s+", " ", txt("#app [data-tally-one]"))
-        ok(t6 == "Tally: ◐ Not linked · Choose Tally company… · Choose on Tally page", "6. not linked: 'Choose on Tally page' (%s)" % t6)
-        pg.click("#app [data-tally-one-go]"); pg.wait_for_timeout(1400)
+        ok(t6 == "Tally: ◐ Not linked · Choose Tally company…", "6. not linked: 'Choose Tally company…' (%s)" % t6)
+        E("() => { S.tallyPanel = false; openConnectTally(4, CO().id); }"); pg.wait_for_timeout(1400)  # (ux wave 1: not linked, the line's one way is Choose Tally company…; the Tally page's list for it as goTallyRow opens it)
         cr = [[r["co"], r["act"]] for r in rows()]
         ok([SAL, "Link to Salesify Marketing LLP"] in cr and all(a.startswith("Link to Salesify") or l == GSC for l, a in cr), "6. the Tally page's list for it: each company 'Link to Salesify Marketing LLP' (%s)" % cr)
         shot("client-card-not-linked-desktop-light", full=False)

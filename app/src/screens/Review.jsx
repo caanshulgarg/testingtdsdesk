@@ -96,7 +96,7 @@ export function ReviewTable() {
     <div className="bk" data-review-list="">
       <QueueDone />
       {!all.length ? <EmptyNext what="No bills to review" note={Object.keys(D().entries).length ? "Every bill uploaded has been reviewed." : "Upload the client’s purchase bills: PDFs or photos, several at once."}
-        act={() => doAct("uploadHere")} label="Upload bills" /> : <>
+        act={() => doAct("uploadHere")} label="Upload bills" primary /> : <>
         <p className="note rev-how" data-rev-how="">Tick <b>Book TDS</b> on the bills to deduct TDS on, then approve them together.</p>
         <div className="revfilter">
           <input type="search" value={S.revQuery || ""} placeholder="Filter by supplier, bill no., GSTIN, ledger, payment type or amount" aria-label="Filter the bills"

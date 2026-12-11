@@ -88,7 +88,7 @@ def main():
         ok(txt("#app [data-tpf-chips]") == "All 4 Needs attention 1 Reading now 0 Up to date 2 Open in Tally now 2 Not open in Tally 1 Not linked 1", "1. each chip with its count (%s)" % txt("#app [data-tpf-chips]"))
         ok(ch["reading"][1] and not ch["need"][1] and ch["all"][2] == "true", "1. a chip with none is off; All is on (%s)" % ch)
         heads = E("() => [...document.querySelectorAll('#app [data-tsm-table] thead th')].map(t => t.innerText.trim().toLowerCase())")
-        ok(heads == ["client · tally company", "state", "in tally", "masters", "entries", "last entry", "action"], "1. the seven columns (%s)" % heads)
+        ok(heads == ["client · tally company", "state", "in tally", "ledgers", "entries", "last entry", "action"], "1. the seven columns (%s)" % heads)
         ok(aria() == {"name": "none", "need": "ascending", "open": "none", "last": "none"}, "1. Client, State, In Tally and Last entry sort; State (needs attention first) on (%s)" % aria())
         ok(n("#app [data-tpf-tags]") == 0 and n("#app [data-tpf-showing]") == 0 and count() == 0, "1. nothing filtered: no tags, no Showing line, no count")
         LR = '#app [data-tsm-table] tr[data-tsm-row="%s"]' % LARK
@@ -119,7 +119,7 @@ def main():
         ok(n("#app [data-tpf-panel]") == 1 and pg.get_attribute("#app [data-tpf-toggle]", "aria-expanded") == "true", "3. Filters opens it")
         ok(pg.get_attribute("#app [data-tpf-panel]", "role") == "region" and pg.get_attribute("#app [data-tpf-panel]", "aria-modal") is None, "3. a wide screen: a region of the card, not a dialog")
         groups = E("() => [...document.querySelectorAll('#app [data-tpf-group]')].map(g => g.querySelector('legend').textContent)")
-        ok(groups == ["Masters", "Entries", "Last entry received", "In Tally", "Tally computer"], "3. its five groups (%s)" % groups)
+        ok(groups == ["Ledgers", "Entries", "Last entry received", "In Tally", "Tally computer"], "3. its five groups (%s)" % groups)
         o = opts()
         ok([k for k in o if k.startswith("fma:")] == ["fma:done", "fma:reading", "fma:none", "fma:why"] and [k for k in o if k.startswith("fen:")] == ["fen:up", "fen:going", "fen:behind", "fen:upload", "fen:held", "fen:none"],
            "3. the masters and entries choices")

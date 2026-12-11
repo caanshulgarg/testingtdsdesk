@@ -436,7 +436,7 @@ export function ChangePick({ co, cur = "", onClose }) {
       {rest.length > 0 && <optgroup label="Seen earlier">{rest.map(opt)}</optgroup>}</select>
     <button className="btn small primary" data-tlk-go="" disabled={!pick || busy} title={!pick ? "Choose a Tally company first" : undefined} onClick={go}>{busy ? (SENDING[coKey(pick)] ? "Sending to FinCom…" : "Linking…") : "Link"}</button>
     <button className="linkbtn" data-tlk-cancel="" onClick={onClose}>Cancel</button>
-    {!rows.length && <span className="note" data-tlk-pick-none="">No other company seen yet: open it in TallyPrime and it shows here within a minute.</span>}
+    {!rows.length && <span className="note" data-tlk-pick-none="">{cur ? "No other company seen yet: open it in TallyPrime and it shows here within a minute." : <>No Tally company seen yet. <button type="button" className="linkbtn" data-tlk-pick-connect="" onClick={() => { S.tallyFocus = co.id; S.tallyTab = "computers"; navHome("tally"); }}>Connect Tally</button>, then open the company in TallyPrime: it shows here within a minute.</>}</span>}
     {own.noCo && <span className="note" data-tlk-pick-noco="">{NO_CO}</span>}
     {err && <span className="note bad" data-tlk-err="" role="status">{err}</span>}</div>;
 }

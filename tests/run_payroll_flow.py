@@ -225,7 +225,7 @@ try:
         ok(step(pg) == "3" and prims(pg) == ["approve"], "step 3 Post: the one button the one primary (%s)" % prims(pg))
         print("== 3. a pay head never set up for an employee Tally has: Tally needs something first")
         ft = txt(pg, "[data-fix-title]"); fl = txt(pg, "[data-fix-list]")
-        ok(ft == "Tally will refuse 1 employee: PF is not set up for them" and "Ravi Kumar" in fl and "No PF" in fl and "Asha" not in fl and pg.locator("[data-create-emps]").count() == 0 and not pg.locator("[data-approve]").is_disabled(),
+        ok(ft == "Tally may refuse 1 employee: PF isn’t in their past payroll entries" and "Ravi Kumar" in fl and "No PF" in fl and "Asha" not in fl and pg.locator("[data-create-emps]").count() == 0 and not pg.locator("[data-approve]").is_disabled(),
            "Ravi's PF never set up in Tally: the Fix screen names him, nothing offered to create, posting not held back (%s)" % ft)
         shot(pg, "4-post", "[data-post=tally]")
         print("== 6. Post; Tally refuses a cost centre of an employee it has")

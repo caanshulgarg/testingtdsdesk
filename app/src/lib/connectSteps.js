@@ -27,21 +27,22 @@ const vk = (v) => String(v || "").split(".").map((n) => String(Number(n) || 0).p
 const nOf = (n, one, many) => n + " " + (n === 1 ? one : many);
 const fresh = (at) => !!at && Date.now() - Date.parse(at) < 3 * 60000;
 
-export const TITLES = ["FinCom Bridge running in this Windows login", "TallyPrime running in this login", "Tally’s connection on, with this login’s own port",
+// ux wave 1 (first-time audit): plain words on the page; ports and Windows logins are said only where a step needs the fix
+export const TITLES = ["FinCom Bridge running on this computer", "Tally is open", "Tally lets FinCom connect",
   "A company open in your Tally", "Company linked to a client", "Reading from Tally"];
-export const LAPTOP = "Do these steps on the computer or server where TallyPrime runs: open FinCom there, in the Windows login that runs TallyPrime.";
+export const LAPTOP = "Do these steps on the computer or server where TallyPrime runs: open FinCom there, signed in to Windows as the person who uses TallyPrime.";
 // (no bridge answered here: this may still be the Tally computer, with the bridge stopped or the browser not let in)
-export const LAPTOP_HERE = "If TallyPrime runs on this computer, FinCom Bridge is not running in this Windows login: start it, or install it; if the browser asks to let this site reach apps on this computer, choose Allow.";
+export const LAPTOP_HERE = "If TallyPrime runs on this computer, FinCom Bridge is not running here: start it, or install it; if the browser asks to let this site reach apps on this computer, choose Allow.";
 export const ALLOW_HEAD = "Allow this site to reach apps on this computer, so this browser can reach FinCom Bridge.";
 export const WORDS = {
-  checking: "Looking for FinCom Bridge in this Windows login…",
-  none: "Download FinCom Bridge and run it while signed in to this Windows login. It installs just for you: no administrator is needed.",
-  first: "On the computer or server where TallyPrime runs, download FinCom Bridge and run it in the Windows login that runs TallyPrime. It installs just for you: no administrator is needed.",
-  away: "FinCom Bridge is installed in this Windows login but is not running now. Start it from the Start menu (FinCom Bridge); if it is not there, download it and run it again: it keeps its settings.",
+  checking: "Looking for FinCom Bridge on this computer…",
+  none: "Download FinCom Bridge and run it on this computer. It installs just for you: no administrator is needed.",
+  first: "On the computer or server where TallyPrime runs, download FinCom Bridge and run it, signed in to Windows as the person who uses TallyPrime. It installs just for you: no administrator is needed.",
+  away: "FinCom Bridge is installed on this computer but is not running now. Start it from the Start menu (FinCom Bridge); if it is not there, download it and run it again: it keeps its settings.",
   // (the old and not-running words are bridgeSay's, lib/tallySimple.js, as the table's rows say them; the step adds the how)
-  update: "Download it and run it in this login: it updates in place and keeps its settings.",
+  update: "Download it and run it: it updates in place and keeps its settings.",
   install: "Download installs it just for you: no administrator is needed.",
-  tally: (login, other) => "Open TallyPrime in this Windows login" + (login ? " (" + login + ")" : "") + "." + (other ? " The Tally FinCom sees on this computer is another login’s, not yours." : "") + " This step ticks by itself.",
+  tally: (login, other) => "Open TallyPrime on this computer." + (other ? " The Tally FinCom sees on this computer is another Windows user’s, not yours." : "") + " This step ticks by itself.",
   admin: "TallyPrime seems to run as administrator, so FinCom Bridge can’t tell it is yours. Close TallyPrime and open it again normally (not “Run as administrator”).",
   mode: (free) => "Your Tally’s connection is off. " + portHowWords(free),
   clash: (port, who, free) => "Your Tally’s port " + port + " is taken by " + (who ? "another login’s Tally" : "another program (on a shared server, usually another login’s Tally)") +
@@ -58,7 +59,7 @@ export const WORDS = {
   shared: "Careful: every Windows login that runs this TallyPrime shares these settings, so changing the port here changes it for all of them. If another login’s Tally then stops connecting, give each login its own TallyPrime folder.",
   cantWrite: "If TallyPrime does not keep the change, this Windows login may not change TallyPrime’s settings: make the change once as a user who may.",
   reopen: "Your Tally’s connection is set but not on yet. Close TallyPrime and open it again once.",
-  notanswering: "TallyPrime is open in this login but does not answer FinCom. Close any message or report open in Tally; if it stays, close TallyPrime and open it again once.",
+  notanswering: "TallyPrime is open but does not answer FinCom. Close any message or report open in Tally; if it stays, close TallyPrime and open it again once.",
   // bridge 2.5.8: its port's last answer (askedAt, list "empty"): "Tally answered at 07:16 with no company; checking again…"
   // (review 5: "checking again…" only while the bridge asks again: list "empty"; "emptyHeld": held, backed off or long ago)
   noco: (at, again) => NO_CO + (at ? " Tally answered at " + at + " with no company" + (again ? "; checking again…" : ".") : "") + " " + NO_CO_HELP,
@@ -178,7 +179,7 @@ export function connectSteps(opts) {
   // cannot tell whose Tally it reads on a shared computer is never taken as this login's, ownBridge)
   // (audit 22-Nov-2026: running here but FinCom's cloud refuses its key or does not hear it: step 1 with Connect this computer)
   if (own.state === "ok" && own.cloud) put("bridge", false, CLOUD_OFF[own.cloud], { kind: "rekey" }, own.cloud);
-  else if (own.state === "ok") put("bridge", true, "", null, ver && o0.latest && vk(ver) < vk(o0.latest) ? "older" : "", "FinCom Bridge" + (ver ? " " + ver : "") + " is running in this login" + (ver && o0.latest && vk(ver) < vk(o0.latest) ? " (" + o0.latest + " is ready: Download it to update)" : ""));
+  else if (own.state === "ok") put("bridge", true, "", null, ver && o0.latest && vk(ver) < vk(o0.latest) ? "older" : "", "FinCom Bridge" + (ver ? " " + ver : "") + " is running on this computer" + (ver && o0.latest && vk(ver) < vk(o0.latest) ? " (" + o0.latest + " is ready: Download it to update)" : ""));
   else if (own.state === "checking" || (localBridges() === null && !LOCALB.cut)) put("bridge", false, WORDS.checking, null, "checking");
   else {
     const s = own.say || bridgeSay() || { kind: "nothing" };
@@ -216,9 +217,9 @@ export function connectSteps(opts) {
   const nsx = (b && b.beat && b.beat.tallyPortNotSaved) || src.tallyPortNotSaved, notSaved = up && nsx && typeof nsx === "object" && Number(nsx.port) > 0 ? { port: Number(nsx.port), words: String(nsx.words || "") } : null;
   const ok1 = steps[0].done;
   if (!ok1) { put("tally", false); put("connect", false); }
-  else if (up) { put("tally", true, "", null, "", "TallyPrime is running in this login"); put("connect", true, "", null, "", "Tally’s connection is on" + (okP && okP.port ? " (port " + okP.port + ")" + (holderOf(onThisPc(b), Number(okP.port), login) ? ": another login’s Tally uses it too" : ": this login’s own") : "") + (notSaved ? ", but the port is not saved in Tally" : "")); }
+  else if (up) { put("tally", true, "", null, "", "Tally is open"); put("connect", true, "", null, "", "Tally lets FinCom connect" + (okP && okP.port && holderOf(onThisPc(b), Number(okP.port), login) ? ", but another Windows user’s Tally uses the same setting" : "") + (notSaved ? ", until Tally is closed (the setting is not saved in Tally)" : "")); }
   else if (connOff || why === "not answering") {
-    put("tally", true, "", null, "", "TallyPrime is running in this login");
+    put("tally", true, "", null, "", "Tally is open");
     if (why === "not answering") put("connect", false, WORDS.notanswering, { kind: "check" }, "notanswering");
     else {
       // bridge 2.5.11: what the bridge read (tallyOff: why, tally.ini's mode and port, who holds the port): its own words
@@ -245,7 +246,7 @@ export function connectSteps(opts) {
     // bridge 2.5.3 only: it switched Tally's connection on (its tally.ini) and Tally runs without it until reopened; it says
     // "no Tally running in this login" meanwhile: its own words, as step 3 (2.5.4 tells a closed Tally apart, and an
     // "owner unknown" Tally is the administrator's words; the bridge keeps this say for a day)
-    put("tally", true, "", null, "", "TallyPrime is running in this login");
+    put("tally", true, "", null, "", "Tally is open");
     put("connect", false, noWho(shown(say), src.tallyOff), { kind: "check" }, "reopen");
   } else {
     // (a bridge before 2.5.4 cannot tell a closed Tally from one whose connection is off: both, with the menu path)

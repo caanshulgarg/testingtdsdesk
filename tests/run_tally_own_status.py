@@ -99,7 +99,7 @@ def main():
         ok(o["state"] == "ok" and o["id"] == "go-o" and o["n"] == 0 and o["place"] == "pc", "the owner's own bridge is the remembered one, its Tally with no company; this is a Tally computer (%s)" % o)
         i = icon(pg)
         ok(i and i["state"] in ("waiting", "none") and not BAD.search(i["label"]) and not green(i["dot"]), "1. Dashboard: the icon is not green, nothing of Connected (%s)" % i)
-        ok(i and i["state"] == "waiting" and re.search(r"Open your Tally|Open TallyPrime in this Windows login", i["label"]), "1. it says to open the owner's own Tally (%s)" % (i or {}).get("label"))
+        ok(i and i["state"] == "waiting" and re.search(r"Open your Tally|Open TallyPrime in this Windows login|Open TallyPrime on this computer", i["label"]), "1. it says to open the owner's own Tally (%s)" % (i or {}).get("label"))
         t = E("() => { const t = tallyStatus(null); return {state: t.state, label: t.label, say: t.say, parts: t.parts}; }")
         ok(t["state"] == "closed" and t["label"] == "Tally not open" and t["parts"]["tally"] == "closed" and t["parts"]["bridge"] == "online" and not BAD.search(t["label"] + t["say"]),
            "1. tallyStatus: the owner's own bridge online, own Tally closed, never A's (%s)" % t)

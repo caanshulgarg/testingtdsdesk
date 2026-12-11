@@ -2,7 +2,7 @@
 owner: "please make sure the reconnect button is in that table... currently it's very cluttered... can you redesign"; the
 approved design: tallydesign Main / NotConnected / Phone). Made-up firm, logins, clients and companies only (the stand-in
 cloud of run_tally_simple.py). Login A (made-up-a) on the shared server SRV01; login B's Tally holds Kestrel (never A's).
-   1. the top line: "Connected to Tally", "TallyPrime on port 9041 · 3 companies open · last entry …", Check again.
+   1. the top line: "Connected to Tally", "Tally is open · 3 companies open · last entry …" (ux wave 1: no port), Check again.
    2. ONE table "Clients · N" (next-tally-simple2): Client · Tally company | Masters | Entries | Action, one button and
       More ▾. Each row type its one button: linked and open: Update from Tally; linked, its company open nowhere: Check again
       ("Open it in Tally first"; the reason; a close name to link to), Connect again when no bridge is heard; a client whose
@@ -101,7 +101,7 @@ def main():
         top = txt("#app [data-tsm-top]")
         ok(attr("#app [data-tsm-top]", "data-tsm-top") == "up" and txt("#app [data-tsm-top-title]") == "Connected to Tally", "1. 'Connected to Tally' (%s)" % top[:160])
         sub = txt("#app [data-tsm-top-sub]")
-        ok(sub.startswith("TallyPrime on port 9041 · 3 companies open"), "1. 'TallyPrime on port 9041 · 3 companies open …' (%s)" % sub)
+        ok(sub.startswith("Tally is open · 3 companies open") and "port" not in sub, "1. 'Tally is open · 3 companies open …', no port (ux wave 1) (%s)" % sub)
         ok(n("#app [data-tsm-top] [data-tsm-top-check]") == 1 and "Kestrel" not in top and "made-up" not in top, "1. Check again; nothing of B's, no login name")
         ok(n("#app [data-tsm-guide]") == 0 or attr("#app [data-tsm-guide]", "data-tsm-guide") not in ("1", "2", "3", "4"), "1. connected: the six steps are not on the page")
 
@@ -109,7 +109,7 @@ def main():
         ok(n(TB) == 1 and txt(TB + " .tpt-title").startswith("Clients · ") and n("#app [data-tsm-filter]") == 0, "2. one table, 'Clients · N', no filter chips (%s)" % txt(TB + " .tpt-title"))
         heads = E("() => [...document.querySelectorAll('#app [data-tsm-table] thead th')].map(t => (t.firstChild && t.firstChild.nodeType === 3 ? t.firstChild.textContent : t.textContent).trim())")
         # next-tally-filters2: Client · Tally company | State | In Tally | Masters | Entries | Last entry | Action
-        ok(heads == ["Client · Tally company", "State", "In Tally", "Masters", "Entries", "Last entry", "Action"], "2. the columns (%s)" % heads)
+        ok(heads == ["Client · Tally company", "State", "In Tally", "Ledgers", "Entries", "Last entry", "Action"], "2. the columns (%s)" % heads)
         for name, want in ((ORBIT, ("update", "reading")), (ACME, ("again",)), (NOVA_C, ("connect",)), (ZETA, ("link",)), (LARK, ("link",))):
             m = mains(name)
             # (next-fix-mastersread: masters being read: no button, More only)

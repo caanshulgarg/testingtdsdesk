@@ -9,7 +9,7 @@ exactly one of four plain states:
 and for the failed first read (staging, a shared Windows server: Masters "Not brought yet", Entries "Bringing now ·
 counting the year in Tally" with a 0 bar, "Nothing. It is coming in by itself."): Entries "Next, after masters · Starts
 once the masters are in" with no bar, the row's button Bring masters, and what to do: the reason and "Open <company> in
-your own Tally and press Bring masters."
+your own Tally and press Read ledgers."
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_masters_states.py"""
 import os, re, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -138,9 +138,9 @@ def main():
         ok(ef == "Next, after masters Starts once the masters are in" and n(R(FAL) + " [data-tpg-entries] [role=progressbar]") == 0 and "Bringing now" not in ef,
            "4 (item 5). Entries: Next, after masters, no bar, never 'Bringing now' (%s)" % ef)
         todo = txt(R(FAL) + " .tpt-why")
-        ok("Nothing. It is coming in by itself." not in txt(R(FAL)) and SAID in todo and "Open “" + FALC + "” in your own Tally and press Bring masters." in todo,
+        ok("Nothing. It is coming in by itself." not in txt(R(FAL)) and SAID in todo and "Open “" + FALC + "” in your own Tally and press Read ledgers." in todo,
            "4 (item 4). what to do: the reason and Open <company> in your own Tally and press Bring masters (%s)" % todo)
-        ok(txt(R(FAL) + " [data-tpt-main]") == "Bring masters", "4. the row's button: Bring masters (%s)" % txt(R(FAL) + " [data-tpt-main]"))
+        ok(txt(R(FAL) + " [data-tpt-main]") == "Read ledgers", "4. the row's button: Bring masters (%s)" % txt(R(FAL) + " [data-tpt-main]"))
         ok(all(st(nm) in ("done", "reading", "waiting", "why") for nm in clients), "every linked client: one of the four states (%s)" % [st(nm) for nm in clients])
 
         print("== 5. the State column and the row's button follow the same four states")
@@ -159,7 +159,7 @@ def main():
         ok(chips.get("need") == "2" and chips.get("reading") == "1", "5 (review S6). chips: Needs attention 2 (Falcon, Acme not open), Reading now 1 (Kestrel; never a row waiting) (%s)" % chips)
         todos = E("() => Object.fromEntries(FCTallySimple.tableRows().filter(r => r.kind === 'client').map(r => [r.client, r.todo]))")
         ok(todos.get(KES) == "Nothing. FinCom is reading the masters from Tally now." and todos.get(LOTUS) == "Open “" + LOC + "” in your own Tally."
-           and todos.get(NIMB) == "Nothing. Tally is busy, it reads when typing stops." and "press Bring masters" in (todos.get(FAL) or "") and todos.get(HERON) == UNTOLD + ".",
+           and todos.get(NIMB) == "Nothing. Tally is busy, it reads when typing stops." and "press Read ledgers" in (todos.get(FAL) or "") and todos.get(HERON) == UNTOLD + ".",
            "5 (review S7). what to do follows the Masters state; only the failed read says press Bring masters (%s)" % todos)
 
         print("== 6 (review S1). a done 0 of 0 over masters FinCom holds: still Up to date")

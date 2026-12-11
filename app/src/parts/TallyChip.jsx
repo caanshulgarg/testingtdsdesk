@@ -43,7 +43,9 @@ export function TallyOne({ co }) {
     <span className={"tag " + p.level} title={p.text}>{MARK[p.level] + p.word}</span>
     {linked && p.state !== "connected" && <span className="note">{" " + (p.line ? "— " + p.line : p.text.replace(/^Disconnected/, "").replace(/^ — /, "— "))}</span>}
     {!linked && may && <>{" · "}<button className="linkbtn" data-tally-one-pick="" onClick={() => setPick(!pick)}>Choose Tally company…</button></>}
-    {" · "}<button className="linkbtn" data-tally-one-go="" onClick={() => goTallyRow(co.id)}>{linked ? "Open in Tally page" : "Choose on Tally page"}</button>
+    {/* ux wave 1: not linked, one way to choose (Choose Tally company… and Choose on Tally page did the same): the picker
+        here; one who may not link is sent to the Tally page */}
+    {(linked || !may) && <>{" · "}<button className="linkbtn" data-tally-one-go="" onClick={() => goTallyRow(co.id)}>{linked ? "Open in Tally page" : "Choose on Tally page"}</button></>}
     {/* next-fix-tally-links: Change and Unlink (asked first), as on the Tally page; 31-Oct-2026: Change opens the picker here */}
     {linked && may && <>{" · "}<button className="linkbtn" data-tally-one-change="" onClick={() => setPick(!pick)}>Change Tally company…</button>
       {" · "}<button className="linkbtn" data-tally-one-unlink="" onClick={() => import("./TallyCompanies.jsx").then((m) => m.unlink({ company: (tallyLinkOf(co) || {}).company || p.company, client: co.id }))}>Unlink</button></>}</p>

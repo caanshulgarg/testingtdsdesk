@@ -505,7 +505,11 @@ def main():
         # the client's Tally card (Client setup -> Tally): the rows with Link, nothing else to link with
         at_client(); pg.wait_for_timeout(600)
         ok(n("#app [data-tally-link]") == 0 and n("#app [data-tally-one]") == 1 and n("#app " + LINKERS.replace(", ", ", #app ")) == 0, "Client setup → Tally: one line, nothing to link with (%s)" % txt("#app [data-tally-one]")[:120])
-        pg.click("#app [data-tally-one-go]"); pg.wait_for_timeout(1200); card("Client setup's Tally line")
+        # (ux wave 1: not linked, the line's one way is Choose Tally company… (its picker); the Tally page's list for the
+        # client is what the old "Choose on Tally page" opened: openConnectTally(4, client))
+        if n("#app [data-tally-one-go]"): pg.click("#app [data-tally-one-go]")
+        else: ok(n("#app [data-tally-one-pick]") == 1, "Client setup → Tally: Choose Tally company…"); E("(c) => { S.tallyPanel = false; openConnectTally(4, c); }", G)
+        pg.wait_for_timeout(1200); card("Client setup's Tally line")
         # next-tally-icon (27-Oct-2026): no chip on the title line; the header's one Tally icon. Its popover's "Open Tally page"
         # lands on Companies in Tally for the client
         at_client("dash")
@@ -561,8 +565,8 @@ def main():
         pg.wait_for_timeout(1500)
         if E("Object.values(S.companies).some(c => c.name === 'NEW CLIENT')"):
             nc = E("Object.values(S.companies).find(c => c.name === 'NEW CLIENT').id")
-            ok(E("[S.view, S.tab, S.coId]") == ["company", "cotally", nc] and [c for c in E("window.__calls") if c[0] == "tally_company_link"] == [["tally_company_link", {"p_company": "VMS EVENTS", "p_client": nc}]],
-               "Add client with a Tally company picked: linked to it at once, its Tally card opens (%s %s)" % (E("[S.view, S.tab]"), E("window.__calls")))
+            ok(E("[S.view, S.tab, S.coId]") == ["company", "dash", nc] and [c for c in E("window.__calls") if c[0] == "tally_company_link"] == [["tally_company_link", {"p_company": "VMS EVENTS", "p_client": nc}]],
+               "Add client with a Tally company picked: linked to it at once, the client's Home opens (ux wave 1) (%s %s)" % (E("[S.view, S.tab]"), E("window.__calls")))
         # ---- 3. staff: no owner button, fold open or not
         scene([PAUSED, OLD], companies(), DAYBOOK, role="staff")
         found = [h for h in OWNER_HOOKS if n("#app [%s]" % h)]

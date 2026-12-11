@@ -10,7 +10,7 @@ left open as a person's last client) and 300 more made-up clients. Checks:
   1. from GST › Year of the large client, then the Clients page: Add client, a made-up name, "Add and open": the page is
      drawn on the Tally card and once more as the books start to open, never on the dashboard (it was dash, dash, Tally
      card), the click's longest frame within ADD_MS (default 200 at full speed);
-  2. the new client is open on its Tally card (client/cotally, its address), saved with its name, the toast says it was
+  2. (ux wave 1) the new client is open on its Home (client/dash, its address; it was its Tally card), saved with its name, the toast says it was
      added, the Clients list has it; the Tally card drawn is the one a fresh drawing draws;
   3. a second client added the same way from the Today page's Clients: the same.
 Runs on the React build: app/dist-test (cd app && npm run legacy && npm run build:test), or TDSDESK_SITE.
@@ -61,11 +61,12 @@ def add(pg, name, start_js, label):
     longest = max(m["lf"] or [0])
     st = pg.evaluate("""(n) => { const c = Object.values(S.companies).find(x => x.name === n); return {id: c && c.id, open: S.view + '/' + S.tab, co: S.coId, hash: location.hash,
       toast: (document.getElementById('toast') || {}).innerText || '', listed: sortedCompanies().some(x => x.name === n)}; }""", name)
-    ok(m["dr"] == ["company/cotally", "company/cotally"] and longest <= ADD_MS,
-       "%s: drawn in the click %s (on the Tally card, then once more as its books start to open: Ledgers.watch), never its dashboard, the longest frame %d ms (at most %d)" % (label, m["dr"][:4], longest, ADD_MS))
+    # ux wave 1: the new client opens on its Home (client/dash: its getting-ready list), drawn as on the Tally card before
+    ok(m["dr"] == ["company/dash", "company/dash"] and longest <= ADD_MS,
+       "%s: drawn in the click %s (on its Home, then once more as its books start to open: Ledgers.watch), the longest frame %d ms (at most %d)" % (label, m["dr"][:4], longest, ADD_MS))
     card = pg.evaluate(CARD); pg.evaluate("() => render()"); pg.wait_for_timeout(400)
-    ok(st["id"] and st["co"] == st["id"] and st["open"] == "company/cotally" and st["id"] in st["hash"] and "cotally" in st["hash"] and (name + " added") in st["toast"] and st["listed"] and card == pg.evaluate(CARD),
-       "   the new client open on its Tally card (%s, %s), the toast %r, in the list, the card as a fresh drawing" % (st["open"], st["hash"], st["toast"][:60]))
+    ok(st["id"] and st["co"] == st["id"] and st["open"] == "company/dash" and st["id"] in st["hash"] and st["hash"].endswith("/dash") and (name + " added") in st["toast"] and st["listed"] and card == pg.evaluate(CARD),
+       "   the new client open on its Home (%s, %s), the toast %r, in the list, the card as a fresh drawing" % (st["open"], st["hash"], st["toast"][:60]))
 
 try:
     with sync_playwright() as p:

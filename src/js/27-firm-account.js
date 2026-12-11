@@ -2096,12 +2096,10 @@ function saveNewCompany(v){
   Store.saveCompany(co);
   S.addingCo = false;
   toast(name + " added." + (co.postTo ? " Entries go only into " + co.postTo + "." : ""));
-  // round 39: the new client opens on its Tally card (Client setup → Tally). 23-Oct-2026: a Tally company the person
-  // picked here (Pick from Tally) is linked at once: it is the person's own choice (tally_company_link, linked_by them);
-  // the card then says what is next (open it in Tally, the ledgers, the entries)
-  // next-fix-hang-books (FINCOM-APP-STAGING-K, 2,134 ms in this click on staging): opened on the card in one drawing; the
-  // client's dashboard was drawn first (the whole page, twice) and never seen (tests/run_hang_add_client.py)
-  openCompany(co.id, "cotally");
+  // ux wave 1 (first-time audit): the new client opens on its Home, where its getting-ready checklist says what is next
+  // (it opened on Client settings › Tally). 23-Oct-2026: a Tally company the person picked here (Pick from Tally) is
+  // linked at once: it is the person's own choice (tally_company_link, linked_by them). One drawing (tests/run_hang_add_client.py)
+  openCompany(co.id, "dash");
   if (tco && typeof tallyLinkClient === "function") tallyLinkClient(tco, co.id).then(ok => { if (!ok) toast(name + " was added; link it to " + tco + " on its Tally card."); });
   return true;
 }

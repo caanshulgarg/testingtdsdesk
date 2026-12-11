@@ -91,7 +91,7 @@ def main():
         c1 = cos + [{"company": c, "client_id": None, "device_id": dA1["id"], "gstin": "", "last_seen": "ago:0.5"} for c in (ORB, NOVA, ZETA)]
         ids = scene([dA1, bdev()], c1, CL, A_PINGS)
         t = txt(TOP)
-        ok(txt("#app [data-tsm-top-title]") == "Connected to Tally" and txt("#app [data-tsm-top-sub]").startswith("TallyPrime on port 9041 · 3 companies open"), "1. the top line: connected, port 9041, 3 companies open (%s)" % t[:160])
+        ok(txt("#app [data-tsm-top-title]") == "Connected to Tally" and txt("#app [data-tsm-top-sub]").startswith("Tally is open · 3 companies open"), "1. the top line: connected, port 9041, 3 companies open (%s)" % t[:160])
         ok("Kestrel" not in t and "Kestrel" not in txt(TB), "1. never B's company")
         ok(n("#app [data-tsm-strip]") == 0, "1. the one-company strip is not drawn beside the table")
         # (step 5 links a company: when connected the steps are not on the page, so its Link is only the table's)
@@ -139,16 +139,16 @@ def main():
            "1c (2.5.11 review 10). a stale beat adds no row; the local status wins over the beat (%s)" % r)
         up45 = {"port": 9045, "ok": True, "skipped": False, "n": 1, "error": "", "reason": "open"}
         scene([adev([up, up45], opened=(ORB,)), bdev()], c1, CL, A_PINGS)
-        ok(txt("#app [data-tsm-top-sub]").startswith("2 Tallys (ports 9041, 9045) · 1 company open") and "port ?" not in txt(TOP) and "No company open" not in txt(TOP),
+        ok(txt("#app [data-tsm-top-sub]").startswith("2 Tallys open · 1 company open") and "port ?" not in txt(TOP) and "No company open" not in txt(TOP),
            "1b. two answering, the company's port not named: no phantom Tally, no false 'No company open' (%s)" % txt(TOP)[:220])
         scene([adev([], opened=(ORB,)), bdev()], c1, CL, A_PINGS)
-        ok(txt("#app [data-tsm-top-sub]").startswith("TallyPrime · 1 company open") and "port" not in txt("#app [data-tsm-top-sub]"), "1b. a bridge that names no port: the company counted, no port claimed (%s)" % txt(TOP)[:200])
+        ok(txt("#app [data-tsm-top-sub]").startswith("Tally is open · 1 company open") and "port" not in txt("#app [data-tsm-top-sub]"), "1b. a bridge that names no port: the company counted, no port claimed (%s)" % txt(TOP)[:200])
 
         print("== 1c (review 9). another login's bridge record from before, on A's port: not a holder")
         bOld = bdev(port=9041); bOld["info"]["bridges"]["go-8"]["at"] = "ago:600"
         scene([adev([up], opened=(ORB,)), bOld], c1, CL, A_PINGS)
         E("() => { S.tsm = Object.assign(S.tsm || {}, {open: true}); render(); }"); pg.wait_for_timeout(600)   # (See the 6 steps)
-        ok("(port 9041): this login’s own" in guide()["all"], "1c. step 3 done: this login's own port (%s)" % re.findall(r"connection is on[^✓]*", guide()["all"])[:1])
+        ok("Tally lets FinCom connect" in guide()["all"] and "port 9041" not in guide()["all"], "1c. step 3 done, no port on the page (ux wave 1) (%s)" % re.findall(r"connection is on[^✓]*", guide()["all"])[:1])
 
         print("== 2. a company linked: the client, its state, Update from Tally")
         dA = adev([up], opened=(ORB, NOVA))
@@ -207,7 +207,7 @@ def main():
         ids8 = scene([dA8, bdev()], c8, CL, A_PINGS)
         E("(c) => { location.hash = '#/c/' + encodeURIComponent(c) + '/from-tally'; if (typeof Route === 'object' && Route.apply) Route.apply(location.hash); else openCompany(c).then(() => { S.tab = 'books'; S.booksTab = 'import'; render(); }); }", ids8[ORBIT]); pg.wait_for_timeout(4000)
         pt = txt("#app [data-upload-page]")
-        ok(n("#app [data-upload-page] [data-masters-step='3']") == 1 and "Step 3 of 6: Tally’s connection on, with this login’s own port" in pt, "8b. step 3's title, with Check again (%s)" % txt("#app [data-masters-step]"))
+        ok(n("#app [data-upload-page] [data-masters-step='3']") == 1 and "Step 3 of 6: Tally lets FinCom connect" in pt, "8b. step 3's title, with Check again (%s)" % txt("#app [data-masters-step]"))
         ok("made-up" not in pt and "SRV01" not in pt and not re.search(r"\b9\d{3}\b", pt), "8b. no login name and no port on From Tally (%s)" % (re.findall(r"made-up[\w-]*|\b9\d{3}\b", pt)[:5]))
         dC = T.dev(9, "PC9", "made-up-c", tally="open", opened=(), version="2.5.4", rec=(), beat={"bridgePort": 9100, "windowsUser": "PC9\\made-up-c"})
         c8c = cos + [{"company": ORB, "client_id": "NAME:" + ORBIT, "device_id": dC["id"], "gstin": "", "last_seen": "ago:30"}]
@@ -229,7 +229,7 @@ def main():
         pg.wait_for_timeout(2000); later30(idsd[ORBIT])
         w1 = txt(PG + " [data-tco-sync-why]"); p1 = txt(PG)
         ok(bool(w1) and not leak(p1), "8d. after 30 s: the bar's reason without a login name or port (%s | leaks %s)" % (w1[:140], leak(p1)[:4]))
-        ok(not w1.startswith("Step ") or (w1.startswith("Step 2 of 6 is not done: TallyPrime running in this login") and n(PG + " [data-tco-sync-steps]") == 1), "8d. a step: its title only, with See the 6 steps (%s)" % w1[:140])
+        ok(not w1.startswith("Step ") or (w1.startswith("Step 2 of 6 is not done: Tally is open") and n(PG + " [data-tco-sync-steps]") == 1), "8d. a step: its title only, with See the 6 steps (%s)" % w1[:140])
         if n(PG + " [data-tco-sync-again]"):
             pg.click(PG + " [data-tco-sync-again]"); pg.wait_for_timeout(2000); later30(idsd[ORBIT])
             w2 = txt(PG + " [data-tco-sync-why]"); p2 = txt(PG)

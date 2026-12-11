@@ -48,10 +48,11 @@ export function StateBar() {
 }
 
 // an empty list's one next step: "No bills to review · Upload bills"
-export function EmptyNext({ what, act, label, note }) {
+// (ux wave 1: primary, the page's one next step: Purchase's Upload bills, as Sales' and Payroll's uploads)
+export function EmptyNext({ what, act, label, note, primary }) {
   return <div className="empty-next" data-list-empty="" data-empty-next="">
     <b>{what}</b>{note && <span className="note">{note}</span>}
-    {act && <Button className="btn small" data-empty-act="" onClick={act}>{label}</Button>}
+    {act && <Button className={"btn small" + (primary ? " primary" : "")} data-empty-act="" onClick={act}>{label}</Button>}
   </div>;
 }
 

@@ -35,21 +35,29 @@ const isBooks = (b) => S.tab === "txn" || ["reports", "mis", "mymis", "fs", "aud
 const openPage = (to) => { if (to === "books:fs") S.fsTab = ""; goClient(to); };
 const tallyGo = (cid) => () => { S.tallyFocus = cid || ""; S.tallyTab = "computers"; navHome("tally"); };
 
+// ux wave 1 (first-time audit): the Tally page opened from a client's menu keeps the client's menu (it switched the sidebar
+// to the firm's without a word): the page is on the client's row (S.tallyFocus), the client still open (Side.jsx reads it too)
+export const tallyInCo = () => S.view === "home" && S.homeTab === "tally" && !!S.tallyFocus && S.tallyFocus === S.coId && !!(S.companies || {})[S.coId];
+if (typeof window === "object") window.__nlTallyInCo = tallyInCo;
+// a client with books here (its getting-ready list's "books" step, or its cloud copy of Tally's books): Daily Check and
+// Meetings wait for one (a new firm's menu is its five first things)
+const anyBooks = () => { try { return sortedCompanies().some((c) => (S.books && S.books.cid === c.id && (S.books.vouchers || []).length) || (typeof TCloud === "object" && TCloud.book && !!TCloud.book(c.id))); } catch (e) { return true; } };
 function tree() {
-  const co = typeof CO === "function" ? CO() : null, inCo = S.view === "company" && !!co, open = coOpen(), home = S.view === "home";
+  const co = typeof CO === "function" ? CO() : null, inCo = S.view === "company" && !!co, open = coOpen(), tin = tallyInCo(), home = S.view === "home" && !tin;
   const help = { icon: "help", label: "Help", on: home && S.homeTab === "help", go: () => navHome("help") };
   if (home || !open) {
-    const t = S.homeTab, cloud = typeof Cloud === "object" && Cloud.on();
+    const t = S.homeTab, cloud = typeof Cloud === "object" && Cloud.on(), books = anyBooks();
+    // ux wave 1: no Integrations item (its Tally card only led to the Tally page; Zoho Books is reached from Settings and a
+    // client's Books source); its page and address stay
     return [[null, [
       { icon: "today", label: "Home", on: t === "today" || t === "inbox", go: () => navHome("today"), bar: true, title: "What needs doing, every client" },
       { icon: "clients", label: "Clients", on: t === "clients", go: () => navHome("clients"), bar: true },
       { icon: "compliance", label: "Due dates", on: t === "compliance", go: () => { S.nlDueTab = "due"; navHome("compliance"); }, bar: true, title: "Returns and payments due, every client" },
-      { icon: "daily", label: "Daily Check", on: t === "daily", go: () => navHome("daily"), title: "What last night's checks found" },
-      { icon: "integrations", label: "Tally", on: t === "tally" || (t === "integrations" && !cloud), go: tallyGo(""), bar: true, title: "Connect Tally, its companies and ports" },
+      ...(books || t === "daily" ? [{ icon: "daily", label: "Daily Check", on: t === "daily", go: () => navHome("daily"), title: "What last night's checks found" }] : []),
+      { icon: "integrations", label: "Tally", on: t === "tally" || t === "integrations", go: tallyGo(""), bar: true, title: "Connect Tally and choose each client's company" },
     ]], ["sep", [
       { icon: "settings", label: "Settings", on: t === "rules", go: () => goSettings(null) },
-      ...(cloud ? [{ icon: "integrations", label: "Integrations", on: t === "integrations", go: () => goIntegrations(""), title: "Tally, Zoho Books and other books" }] : []),
-      ...(typeof Cloud === "object" && Cloud.on() && ["owner", "staff"].includes(String((Cloud.st && Cloud.st.role) || "")) ? [{ icon: "meetings", label: "Meetings", on: t === "meetings", go: () => navHome("meetings") }] : []),
+      ...((books || t === "meetings") && cloud && ["owner", "staff"].includes(String((Cloud.st && Cloud.st.role) || "")) ? [{ icon: "meetings", label: "Meetings", on: t === "meetings", go: () => navHome("meetings") }] : []),
       help]]];
   }
   const st = open.stats || {}, mod = inCo ? docType() : "", setup = inCo && isSetupTab(S.tab), b = bt();
@@ -62,7 +70,7 @@ function tree() {
     { icon: "payroll", label: "Payroll", on: b === "payroll", go: () => goClient("books:payroll"), title: "Salary: any sheet, or typed in" },
     { icon: "gst", label: "GST · TDS · ITR", on: isReturns(b), go: () => goClient("books:gst"), bar: true, title: "GST, TDS, income tax return and 26AS" },
     { icon: "books", label: "Books", on: inCo && isBooks(b), go: () => goClient("books:reports"), title: "Reports, MIS, statements, audit, look up, letters" },
-    { icon: "integrations", label: "Tally", on: false, go: tallyGo(open.id), title: "This client's Tally company, and connecting Tally" },
+    { icon: "integrations", label: "Tally", on: tin, go: tallyGo(open.id), title: "This client's Tally company, and connecting Tally" },
   ]], ["sep", [
     { icon: "setup", label: "Client settings", on: setup, go: () => { if (!setup) { S.setupList = Date.now(); toggleSetup(); } } },
     { icon: "clients", label: "All clients", on: false, go: () => navHome("clients") },

@@ -54,7 +54,7 @@ const TicketTable = ({ rows, adm, now }) => <ListTable name={adm ? "deskTickets"
   ]} />;
 
 function Mine() {
-  const s = SUP.st(), l = s.list || [], d30 = Date.now() - 30 * 864e5;
+  const s = SUP.st(), l = Array.isArray(s.list) ? s.list : [], d30 = Date.now() - 30 * 864e5;
   const mine = l.filter((t) => SUP.active(t)), wait = l.filter((t) => t.status === "waiting"), done = l.filter((t) => !SUP.active(t) && Date.parse(t.resolved_at || t.updated_at) > d30);
   const f = s.filter || "open", q = String(s.q || "").toLowerCase();
   const shown = l.filter((t) => (f === "all" || (f === "open" ? SUP.active(t) : f === "waiting" ? t.status === "waiting" : !SUP.active(t))) && (!q || (SUP.code(t) + " " + t.subject + " " + t.module).toLowerCase().includes(q)));
@@ -72,7 +72,7 @@ function Mine() {
 }
 
 function Desk() {
-  const s = SUP.st(), l = s.list || [], now = Date.now(), d30 = now - 30 * 864e5;
+  const s = SUP.st(), l = Array.isArray(s.list) ? s.list : [], now = Date.now(), d30 = now - 30 * 864e5;
   const open = l.filter(SUP.active), sla = { met: 0, risk: 0, late: 0, track: 0 };
   open.forEach((t) => sla[SUP.sla(t, now)]++);
   l.filter((t) => !SUP.active(t) && Date.parse(t.resolved_at || t.updated_at) > d30).forEach((t) => sla[SUP.sla(t, now)]++);
@@ -164,10 +164,10 @@ function Ticket() {
           <label className="sp-f"><span>Owner</span><CommitOwner value={t.assignee || ""} /></label></div>
           : <div>{SUP.active(t) ? <Sup a="resolve">Mark resolved</Sup> : <Sup a="reopen">Open it again</Sup>}</div>}</div></div>
     {Object.keys(c).length > 0 && <details className="sp-ctx" open={adm}><summary>Screen details sent with the ticket</summary><Ctx c={c} /></details>}
-    <div className="sp-thread">{(t.thread || []).map((m, i) => <div key={i} className={"sp-msg" + (m.from_support ? " sup" : "") + (m.internal ? " int" : "")}>
+    <div className="sp-thread">{(Array.isArray(t.thread) ? t.thread : []).map((m, i) => <div key={i} className={"sp-msg" + (m.from_support ? " sup" : "") + (m.internal ? " int" : "")}>
       <div className="sp-mhead"><b>{m.author_name || (m.from_support ? "FinCom support" : "Firm")}</b>{m.from_support && <> <span className="note">FinCom support</span></>}{m.internal && <> <span className="sp-pill sp-int">internal note — the firm does not see it</span></>}<span className="note" style={{ marginLeft: "auto" }}>{SUP.when(m.created_at)}</span></div>
       <div className="sp-body">{String(m.body || "").split("\n").map((ln, j) => <span key={j}>{j > 0 && <br />}{ln}</span>)}</div>
-      {(m.files || []).length > 0 && <div className="sp-mfiles">{m.files.map((f, j) => <button key={j} className="sp-file" onClick={() => supDl(f.path, f.name)}>{"\u{1F4CE} " + f.name + " "}<small>{Math.max(1, Math.round((f.size || 0) / 1024)) + " KB"}</small></button>)}</div>}</div>)}</div>
+      {Array.isArray(m.files) && m.files.length > 0 && <div className="sp-mfiles">{m.files.map((f, j) => <button key={j} className="sp-file" onClick={() => supDl(f.path, f.name)}>{"\u{1F4CE} " + f.name + " "}<small>{Math.max(1, Math.round((f.size || 0) / 1024)) + " KB"}</small></button>)}</div>}</div>)}</div>
     <div className="sp-card"><label className="sp-f"><span>{adm ? "Reply to the firm" : "Reply"}</span><textarea data-fk="supr" aria-label="Reply" rows={4} value={s.rtext || ""} placeholder={adm ? "Your answer" : "Add details, answer support’s question"} onChange={(ev) => supType("rtext", ev.target.value)} /></label>
       <div className="sp-files"><Files list={s.rfiles} which="rfiles" /><Attach which="rfiles" label="Attach" /></div>
       <div className="row" style={{ justifyContent: "flex-end", gap: 10, marginTop: 8, alignItems: "center" }}>{adm && <label className="chk"><input type="checkbox" checked={!!s.rint} onChange={(ev) => supType("rint", ev.target.checked, true)} /> Internal note (the firm does not see it)</label>}

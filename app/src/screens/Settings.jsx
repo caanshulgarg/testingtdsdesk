@@ -325,7 +325,9 @@ export function FirmSettings() {
   // the one place for the build stamp (owner's spec K1): a small About line at the foot of Settings
   return <><Layout label="Settings" groups={groups} current={cur} pick={pick} scope="firm" cid="" foot={<AdminConsoleLink />}
       list={list} back={back} top={<NeedsStrip title="Needs you" items={firmNeeds(sig, ids)} pick={pick} />}>{body()}</Layout>
-    {nl && <p className="note" data-set-tally-note="">Tally is set up on the Tally page only. <button type="button" className="linkbtn" onClick={() => goTallyPage("computers")}>Open the Tally page</button></p>}
+    {nl && <p className="note" data-set-tally-note="">Tally is set up on the Tally page only. <button type="button" className="linkbtn" onClick={() => goTallyPage("computers")}>Open the Tally page</button>
+      {/* ux wave 1: Integrations is no longer in the menu; its page (Zoho Books and other books) is reached from here */}
+      {Cloud.on() && <>{" · Zoho Books and other books: "}<button type="button" className="linkbtn" data-set-integrations="" onClick={() => goIntegrations("")}>Integrations</button></>}</p>}
     <p className="note about-line" data-about="">{"About FinCom: this version was built on " + String(__REACT_BUILD__).replace(/^React · /, "").replace(/(\d{2}:\d{2})(?! IST)/, "$1 IST") + (siteWords() ? " · " + siteWords() : "")}</p></>;
 }
 
@@ -668,15 +670,20 @@ function clientNeeds(co, sig) {
 }
 
 // the client at the top: name, GSTIN, PAN, its Tally (or Zoho Books), and how many of the sections with a known state are done
-function ClientHead({ co, sig, items, more }) {
-  const known = items.filter((x) => x.done !== undefined), done = known.filter((x) => x.done).length;
+// ux wave 1 (first-time audit: "2 of 6 set up" here, "1 of 6 done" on the client's Home): ONE checklist, the client's
+// getting-ready steps (ONB.steps, src/js/48: the Home's card), counted the same here; read once the client's books are
+// known here (as the Home waits for them: Dash.jsx booksUnknown), and it opens the Home, where each step has its button
+function ClientHead({ co, sig, more }) {
+  const b = S.books, ready = !!b && b.cid === co.id && !(b.loading && !b.vouchers);
+  if (!ready && typeof openBooks === "function" && S.view === "company") setTimeout(() => { if (S.view === "company" && S.coId === co.id && (!S.books || S.books.cid !== co.id)) openBooks(co.id); }, 0);
+  const st = ready && typeof ONB === "object" ? ONB.steps(co) : [], done = st.filter((x) => x.done).length;
   const books = sig.zoho ? "Zoho Books" : "Tally: " + sig.ts.word + (sig.ts.company ? " · " + sig.ts.company : "");
   return <div className="set-client" data-set-client="">
     <div className="set-client-id"><b className="set-client-name">{co.name}</b>
       <span className="note">{"GSTIN " + (co.gstin || "none") + " · PAN " + (sig.pan || "not set") + " · " + books}</span></div>
-    {known.length > 0 && <div className="set-client-prog" data-set-progress={done + "/" + known.length}>
-      <span><b>{done + " of " + known.length}</b> set up</span>
-      <div className="set-bar" role="progressbar" aria-label="Sections set up" aria-valuemin={0} aria-valuemax={known.length} aria-valuenow={done}><i style={{ width: Math.round((100 * done) / known.length) + "%" }} /></div></div>}
+    {st.length > 0 && <div className="set-client-prog" data-set-progress={done + "/" + st.length}>
+      <span><b>{done + " of " + st.length}</b> done · <button type="button" className="linkbtn" data-set-progress-go="" onClick={() => goClient("dash")}>{done === st.length ? "ready" : "getting ready"}</button></span>
+      <div className="set-bar" role="progressbar" aria-label="Getting ready" aria-valuemin={0} aria-valuemax={st.length} aria-valuenow={done}><i style={{ width: Math.round((100 * done) / st.length) + "%" }} /></div></div>}
     {more}
   </div>;
 }
@@ -716,6 +723,6 @@ export function ClientSetup() {
     <button className="danger" onClick={() => doAct("delCo")}>Remove this client<small>Asks for the client’s name. The firm account keeps its data, marked removed.</small></button>
   </div></details>;
   return <Layout label={newLook() ? "Client settings" : "Client setup"} groups={groups} current={cur} pick={pick} scope="setup" cid={co.id} list={list} back={back}
-    top={<><ClientHead co={co} sig={sig} items={groups.flatMap((g) => g.items)} more={more} />
+    top={<><ClientHead co={co} sig={sig} more={more} />
       <NeedsStrip title="To finish" items={clientNeeds(co, sig)} pick={(id, x) => { if (x && x.reg) { S.gsetReg = x.reg; S.gsetTab = "regs"; } pick(id); }} /></>}>{body()}</Layout>;
 }

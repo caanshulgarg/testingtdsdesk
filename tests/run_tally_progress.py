@@ -98,7 +98,7 @@ def main():
         print("== 2. the table (next-tally-simple2: Client · Tally company | Masters | Entries | Action)")
         heads = E("() => [...document.querySelectorAll('#app [data-tsm-table] thead th')].map(e => (e.firstChild && e.firstChild.nodeType === 3 ? e.firstChild.textContent : e.textContent).trim())")
         # (next-tally-filters2: the state, In Tally and Last entry their own columns)
-        ok(heads == ["Client · Tally company", "State", "In Tally", "Masters", "Entries", "Last entry", "Action"], "2. the columns (%s)" % heads)
+        ok(heads == ["Client · Tally company", "State", "In Tally", "Ledgers", "Entries", "Last entry", "Action"], "2. the columns (%s)" % heads)
         ok(txt("#app [data-tsm-table] [data-tpt-title]") == "Clients · 4" and n("#app [data-tsm-table] [data-tpt-say]") == 0,
            "2. 'Clients · 4', masters always come first (%s | %s)" % (txt("#app [data-tsm-table] [data-tpt-title]"), txt("#app [data-tsm-table] [data-tpt-say]")))
         cos_ = {KES: KESC, ORBIT: ORB, ACME: ACO, NIMB: NIC}
@@ -120,7 +120,7 @@ def main():
         ok(pg.get_attribute(R(NIMB) + " [data-tpg-masters]", "data-tpg-masters") == "waiting" and mn == "Waiting: FinCom reads them at the next quiet moment in Tally" and "warn" in (pg.get_attribute(R(NIMB) + " [data-tpg-mw]", "class") or ""),
            "2. Masters, never read (next-fix-mastersread: one of four states): Waiting: FinCom reads them at the next quiet moment in Tally (%s)" % mn)
         ok(txt(R(NIMB) + " [data-tpg-entries]") == "Not brought yet Comes after masters", "2. Entries before masters: Not brought yet · Comes after masters (%s)" % txt(R(NIMB) + " [data-tpg-entries]"))
-        ok(mains(NIMB) == ["masters"] and txt(R(NIMB) + ' [data-tpt-main="masters"]') == "Bring masters", "2. Nimbus: Bring masters (the old Bring ledgers & groups) (%s)" % txt(R(NIMB) + " .tpt-act"))
+        ok(mains(NIMB) == ["masters"] and txt(R(NIMB) + ' [data-tpt-main="masters"]') == "Read ledgers", "2. Nimbus: Bring masters (the old Bring ledgers & groups) (%s)" % txt(R(NIMB) + " .tpt-act"))
         ok(all(len(mains(nm)) == 1 for nm in (KES, ORBIT, ACME, NIMB)), "2. one main button a row (%s)" % [mains(nm) for nm in (KES, ORBIT, ACME, NIMB)])
         ok(all(txt(R(nm) + " [data-tpt-open]") == "More ▾" for nm in (KES, ORBIT, ACME, NIMB)) and n(TB + " tr[data-tpt-light]") == 0, "2. each row its More ▾, all closed")
         pg.click(R(NIMB) + ' [data-tpt-main="masters"]'); pg.wait_for_timeout(800)
@@ -216,7 +216,7 @@ def main():
         ok(n(L(ORBIT) + " [data-tpt-unlink]") == 1, "3. Unlink there")
         # (review 2) Bring masters under More: the masters alone read again (runPress without the entries' Update from Tally)
         E("(c) => { window.__upd = []; window.__updWas = window.tallyUpdateNow; window.tallyUpdateNow = (x) => { window.__upd.push(x); }; if (window.FCRunState) delete window.FCRunState[c]; S.tcoSync = S.tcoSync || {}; delete S.tcoSync[c]; render(); }", cid(ORBIT)); pg.wait_for_timeout(300)
-        ok(txt(L(ORBIT) + " [data-tpt-masters-more]") == "Bring masters" and mains(ORBIT) == ["update"], "3 (review 2). More: Bring masters (the row's button Update from Tally)")
+        ok(txt(L(ORBIT) + " [data-tpt-masters-more]") == "Read ledgers" and mains(ORBIT) == ["update"], "3 (review 2). More: Bring masters (the row's button Update from Tally)")
         pg.click(L(ORBIT) + " [data-tpt-masters-more]"); pg.wait_for_timeout(800)
         ok(E("(c) => !!(window.FCRunState && window.FCRunState[c])", cid(ORBIT)) and E("() => window.__upd") == [], "3 (review 2). Bring masters: the masters' read asked, no entries asked (%s)" % E("() => window.__upd"))
         E("(c) => { window.tallyUpdateNow = window.__updWas; if (window.FCRunState) delete window.FCRunState[c]; delete S.tcoSync[c]; render(); }", cid(ORBIT)); pg.wait_for_timeout(300)

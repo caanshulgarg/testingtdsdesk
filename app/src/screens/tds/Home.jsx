@@ -15,7 +15,6 @@ import { openAllChallans } from "./AllChallans.jsx";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const QS = ["Q1", "Q2", "Q3", "Q4"], FORMS = ["26Q", "24Q", "27Q", "27EQ"];
-const qEnd = (fy, q) => { const y = num(String(fy).slice(0, 4)); return { Q1: y + "0630", Q2: y + "0930", Q3: y + "1231", Q4: (y + 1) + "0331" }[q]; };
 const todayIst = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10).replace(/-/g, "");
 
 // each form's cell in a quarter: {has, amount, st, n}
@@ -35,14 +34,19 @@ export function homeCells(fy, x) {
   return out;
 }
 
-// the return due now: the oldest quarter of the year that has ended and is not filed, with entries; else the quarter due
-// now (Smart.tdsDue) if it is this year's
+// the return due now (ux wave 1, the first-time audit: "Due now: 26Q Q1 · due 31 Jul" of a year long past): from today's
+// date. A return not filed whose due date has passed is overdue (the oldest first, with how many more); else the next
+// due date still to come of a return with entries not filed; a filed one is never due
+const dueFull = (fy, q, form) => TDS.dueWords(fy, q, form) + " " + TDS.returnDue(fy, q, form).slice(0, 4);
 function dueNow(fy, all) {
-  const t = todayIst(), cand = [];
-  QS.forEach((q, i) => FORMS.forEach((f) => { const c = all[i][f]; if (c.has && !["filed", "processed"].includes(c.st) && qEnd(fy, q) < t) cand.push({ q, form: f, c }); }));
-  // the oldest quarter first; in a quarter, one with something to fix before one ready
-  cand.sort((a, b) => QS.indexOf(a.q) - QS.indexOf(b.q) || (b.c.n > 0) - (a.c.n > 0) || FORMS.indexOf(a.form) - FORMS.indexOf(b.form));
-  return cand[0] || null;
+  const t = todayIst(), late = [], next = [];
+  QS.forEach((q, i) => FORMS.forEach((f) => { const c = all[i][f]; if (!c.has || ["filed", "processed"].includes(c.st)) return;
+    const d = TDS.returnDue(fy, q, f), x = { q, form: f, c, d };
+    if (d < t) late.push(x); else next.push(x); }));
+  // the earliest first; on one date, one with something to fix before one ready
+  const ord = (a, b) => a.d.localeCompare(b.d) || (b.c.n > 0) - (a.c.n > 0) || FORMS.indexOf(a.form) - FORMS.indexOf(b.form);
+  late.sort(ord); next.sort(ord);
+  return late.length ? Object.assign(late[0], { late: true, more: late.length - 1 }) : next[0] || null;
 }
 
 function LedgerLine({ b }) {
@@ -92,10 +96,10 @@ export default function Home({ fys, b }) {
   return <div className="hc" data-tds-home={fy}>
     <HomeHead fys={fys} b={b} />
     <LedgerLine b={b} />
-    <div className="hc-due" data-due-now={due ? due.form + "|" + due.q : ""}>
-      {due ? <><span><b>Due now:</b> {TDS.formShort(due.form, fy)} {due.q} · due {TDS.dueWords(fy, due.q, due.form)} · <StatusChip st={due.c.st} />{due.c.n ? <span className={due.c.errors ? " bad" : " warn"} data-due-problems={due.c.n}> {due.c.n} to fix</span> : null}</span>
+    <div className="hc-due" data-due-now={due ? due.form + "|" + due.q : ""} data-due-late={due && due.late ? due.more + 1 : undefined}>
+      {due ? <><span>{due.late ? <b className="bad">Overdue:</b> : <b>Due now:</b>} {TDS.formShort(due.form, fy)} {due.q} · {due.late ? "was due " : "due "}{dueFull(fy, due.q, due.form)} · <StatusChip st={due.c.st} />{due.c.n ? <span className={due.c.errors ? " bad" : " warn"} data-due-problems={due.c.n}> {due.c.n} to fix</span> : null}{due.late && due.more > 0 ? <span className="note" data-due-more={due.more}>{" · " + due.more + " more overdue"}</span> : null}</span>
         <span className="rt-sp" /><button className="btn small primary" data-due-continue="" onClick={() => tdsGo(fy, due.q, due.form)}>Continue →</button></>
-        : <span className="note">Nothing due now for {fy}: every quarter that has ended is filed or has no entries.</span>}
+        : <span className="note">Nothing due now for {fy}: every return with entries is filed.</span>}
     </div>
     <section className="hc-gridcard" data-tds-grid={fy}>
       <div className="bk-tablewrap"><table className="rp-grid hc-grid gf-off">

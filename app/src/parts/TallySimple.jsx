@@ -134,7 +134,7 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
   // check found either way
   const saidNote = said && !ck ? <span className="tsm-note" data-checked="" role="status">{said}</span> : null;
   const recheck = cs.mode === "login" ? saidNote : <><button type="button" className="linkbtn" data-tsm-recheck="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>{saidNote}</>;
-  const another = <div className="tsm-now" data-tsm-another=""><div className="tsm-now-text">On another computer or Windows login: download FinCom Bridge there and run it in the login that runs TallyPrime. Its own six steps show there.</div>
+  const another = <div className="tsm-now" data-tsm-another=""><div className="tsm-now-text">On another computer: download FinCom Bridge there and run it where TallyPrime runs. Its own six steps show there.</div>
     <span className="tsm-now-act">{download}</span></div>;
   if (cs.mode === "laptop") return <section className="tsm-card tsm-guide tsm-guide-small" aria-label="Connect Tally" data-tsm-guide="laptop" data-tsm-forced={forced ? "" : undefined}>
     <div className="tsm-guide-top"><b className="tsm-guide-title">Connect Tally</b><span className="tsm-guide-links">{recheck}
@@ -152,7 +152,7 @@ function Guide({ cs, collapsed, forced, asked, connectPanel, download, checkAgai
   // (the steps could not be worked out this time: a neutral line, never "all done"; the next drawing tries again)
   if (cs.mode === "error") return <section className="tsm-card tsm-guide tsm-guide-small" aria-label="Connect Tally" data-tsm-guide="error">
     <div className="tsm-guide-top"><b>Connect Tally</b><span className="tsm-note">The steps could not be worked out just now.</span><span className="tsm-guide-links">{recheck}</span></div></section>;
-  const now = cs.now, who = cs.login ? "This Windows login: " + cs.login : "This Windows login";
+  const now = cs.now, who = "This computer";   // (ux wave 1: never a Windows login on the page)
   // bridge 2.5.16: "Tally port not saved": the port, the way to keep it in Tally, Copy port and Check it works
   const ns = cs.notSaved, notSaved = ns ? <div className="tsm-note warn" data-tsm-notsaved={ns.port} role="status">
     {"Tally port not saved: port " + ns.port + " works until Tally restarts. To keep it: " + portHowWords(ns.port)}
@@ -517,7 +517,7 @@ Again.why = (row, cs) => {
   const step = cs && cs.now && cs.now.n <= 4 ? cs.now : null;
   const sw = stallWhy(row.cid, row.company), shut = /^Open .+ in Tally|is not open in Tally|^No computer with FinCom Bridge holds /.test(sw);
   const open = typeof openAnywhere === "function" && openAnywhere().has(coKey(row.company));
-  const where = placeOf() === "pc" ? "in this Windows login" : "on the Tally computer";
+  const where = placeOf() === "pc" ? "on this computer" : "on the Tally computer";
   const notOpen = "“" + shown(row.company) + "” is not open in Tally. Open it in TallyPrime " + where + ": it connects by itself within a minute.";
   // (a stuck read of a company that IS open: the read's own reason, never "not open")
   return { step, text: step ? "Step " + step.n + " of 6 is not done: " + step.title + "." : sw && !shut ? sw : open ? (row.l && row.l.note) || sw || "Nothing came from Tally: press Connect again." : notOpen };
@@ -680,7 +680,7 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
       </span>
     </td>
     <td className="tpt-td tpt-io-td" data-label="In Tally">{io ? <span className={"tpt-io " + io} data-tpt-intally={io}>{io === "open" ? "Open" : "Not open"}<span className="tpt-io-x">{" in Tally"}</span></span> : null}</td>
-    <td className="tpt-td tpt-masters" data-label="Masters">{linked ? <MastersCell row={row} /> : <span className="tpg-sub">—</span>}</td>
+    <td className="tpt-td tpt-masters" data-label="Ledgers">{linked ? <MastersCell row={row} /> : <span className="tpg-sub">—</span>}</td>
     <td className="tpt-td tpt-entries" data-label="Entries">{linked ? <EntriesCell row={row} /> : <span className="tpg-sub">—</span>}</td>
     <td className="tpt-td tpt-last" data-label="Last entry" data-tpt-last={row.last || ""}>{linked ? (row.last ? lastWords(row.last) : e && e.st !== "none" ? <span title="Entries are in FinCom; when the last one came is not known">—</span> : "Never") : "—"}</td>
     <td className="tpt-td tpt-act" data-label="">
@@ -900,7 +900,7 @@ function Table({ rows, download, oneDl, cs, x, checkAgain }) {
   const list = kept.map((t) => t.r);
   const lab = (opts, ks) => ks.map((k) => (opts.find((o) => o[0] === k) || [k, k])[1]).join(", ");
   const tags = [f.chip !== "all" && ["chip", (CHIPS.find((c) => c[0] === f.chip) || [, f.chip])[1], { chip: "all" }],
-    f.fma.length && ["fma", "Masters: " + lab(G_MA, f.fma), { fma: [] }], f.fen.length && ["fen", "Entries: " + lab(G_EN, f.fen), { fen: [] }],
+    f.fma.length && ["fma", "Ledgers: " + lab(G_MA, f.fma), { fma: [] }], f.fen.length && ["fen", "Entries: " + lab(G_EN, f.fen), { fen: [] }],
     f.flast !== "any" && ["flast", "Last entry: " + lab(G_LAST, [f.flast]), { flast: "any" }], f.fopen !== "any" && ["fopen", lab(G_OPEN, [f.fopen]), { fopen: "any" }],
     f.fpc.length && ["fpc", "Tally computer: " + f.fpc.map((p) => pcWordOf(p, devs) || "a removed computer").join(", "), { fpc: [] }]].filter(Boolean);
   const nOn = tags.length, any = nOn > 0 || !!q;
@@ -936,7 +936,7 @@ function Table({ rows, download, oneDl, cs, x, checkAgain }) {
         <div className="tpf-sheet-head"><b className="tpf-sheet-title" tabIndex={-1} data-tpf-sheet-title="">Filters</b><button type="button" className="linkbtn" data-tpf-clear="sheet" onClick={clear}>Clear all</button></div>
         <div className="tpf-sheet-sort"><span className="tpf-legend">Sort</span><SortSel f={f} where="sheet" /></div>
         <div className="tpf-groups">
-          <Group k="fma" legend="Masters" opts={G_MA} n={nM} f={f} multi />
+          <Group k="fma" legend="Ledgers" opts={G_MA} n={nM} f={f} multi />
           <Group k="fen" legend="Entries" opts={G_EN} n={nE} f={f} multi />
           <Group k="flast" legend="Last entry received" opts={G_LAST} n={Object.assign({}, nL, { any: nL.any || 0 })} f={f} />
           <Group k="fopen" legend="In Tally" opts={G_OPEN} n={Object.assign({}, nO, { any: nO.any || 0 })} f={f} />
@@ -955,7 +955,7 @@ function Table({ rows, download, oneDl, cs, x, checkAgain }) {
         {rows.length > 0 && <button type="button" className="linkbtn" data-tsm-showall="" onClick={clear}>Show all</button>}</div>}
       {list.length > 0 && <div className="tsm-scroll"><table className="tpt-grid nocards">
         <thead><tr><SortTh k="name" f={f}>Client · Tally company</SortTh><SortTh k="need" f={f}>State</SortTh><SortTh k="open" f={f}>In Tally</SortTh>
-          <th>Masters</th><th>Entries</th><SortTh k="last" f={f}>Last entry</SortTh><th className="tpt-th-act">Action</th></tr></thead>
+          <th>Ledgers</th><th>Entries</th><SortTh k="last" f={f}>Last entry</SortTh><th className="tpt-th-act">Action</th></tr></thead>
         <tbody>{list.map((r) => <Row key={r.key} row={r} download={download} oneDl={oneDl} seen={seen} cs={cs} x={x} checkAgain={checkAgain} />)}</tbody></table></div>}
     </div>
   </section>;
@@ -1003,7 +1003,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   else if (cs.mode === "error" || !login) { dot = "idle"; title = "Tally"; sub = "The state could not be worked out just now."; }
   else if (down) { dot = "warn"; title = (kept ? "Not confirmed yet: step " : "Not connected yet: step ") + cs.now.n + " of 6"; sub = ask ? "Do the step below: press Allow. Nothing else is needed." : "Do the step below, then press Check again." + (leave && !cs.now.noDl ? "" : " Nothing else is needed."); }
   else { dot = "ok"; title = "Connected to Tally";
-    sub = [ok.length === 1 ? "TallyPrime on port " + ok[0].port : ok.length > 1 ? ok.length + " Tallys (ports " + ok.map((t) => t.port).join(", ") + ")" : "TallyPrime",
+    sub = [ok.length > 1 ? ok.length + " Tallys open" : "Tally is open",
       nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }
   // (review of round 3, L4: the Allow line shows and the step to do has its own Check again: that one only)
   const dupCk = ready && far === "blocked" && down && !!cs.now.act && cs.now.act.kind === "check";
@@ -1017,7 +1017,7 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
       {!many && off.length > 0 && !down && off.map((t) => <div key={t.port} className="tsm-note" data-tsm-top-tally={t.port}>{"port " + t.port + " · " + t.state}</div>)}
       {/* next-fix-local-allow: the browser may not reach this login's bridge, FinCom's cloud hears it: one optional line */}
       {ready && far === "blocked" && <AllowOpt key={(o.own || {}).how || ""} onAllow={LOCALB.perm === "prompt" ? () => { askAllow(); render(); setTimeout(render, 1600); } : null} busy={!!LOCALB.busy} noBox={!!LOCALB.noBox} />}
-      {ready && far && far !== "blocked" && <div className="tsm-note" data-tsm-bridge-say="far">This browser does not reach FinCom Bridge in this Windows login now. Shown: what that bridge last sent to FinCom’s cloud.</div>}
+      {ready && far && far !== "blocked" && <div className="tsm-note" data-tsm-bridge-say="far">This browser does not reach FinCom Bridge on this computer now. Shown: what that bridge last sent to FinCom’s cloud.</div>}
       {ready && o.unsure && <div className="tsm-note" data-tsm-unsure="">Showing your bridge (not confirmed).</div>}
       {/* next-tally-progress (the owner's Mac): this computer's own check, never holding the page; the rest is the cloud's */}
       {cs.mode === "laptop" && <div className="tsm-note" data-tsm-nobridge="">{LOCALB.busy ? "Looking for a bridge on this computer…" : "No bridge on this computer"}</div>}

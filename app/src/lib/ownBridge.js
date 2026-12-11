@@ -378,7 +378,7 @@ export function bridgeSay(list0) {
   // (fix round 1 of the check run, states 3 / regression 1: only with this browser's own fact of a bridge here; a laptop
   // with none: base's words and its laptop page, with the Download)
   if (!list.length && askable() && ownFact()) return { kind: "ask", words: ASK };
-  return { kind: list.length ? "notrunning" : "nothing", words: "FinCom Bridge is not running in this Windows login: start it, or install it." +
+  return { kind: list.length ? "notrunning" : "nothing", words: "FinCom Bridge is not running on this computer: start it, or install it." +
     (list.length ? "" : " If it is running, choose Allow when the browser asks to let this site reach apps on this computer.") };
 }
 // (c) the bridge answering this browser, when it is the own bridge (else null)
@@ -484,6 +484,19 @@ export function fullDue(now, from, fullAt) {
   const age = now - (from || now), gap = now - (fullAt || 0);
   return age < 120000 ? gap > 30000 : age < 600000 ? gap > 120000 : false;
 }
+// ux wave 1 (the first-time audit: failed requests to 127.0.0.1:9100-9199 every few seconds on a computer where no FinCom
+// Bridge was ever installed): until a bridge has answered once in this browser (Bridge.everSeen, src/js/24: kept in this
+// browser, or a key held), the watch looks when the Tally page opens and for 2 minutes after it, or after a person's ask
+// (Check again, Connect, Download FinCom Bridge: HERE.askAt), the whole range only once at each of those; then at most
+// every 5 minutes. Once a bridge has answered here: as before (fullDue)
+export const QUIET_MS = 300000, QUIET_WINDOW = 120000;
+export const neverSeen = () => typeof Bridge === "object" && typeof Bridge.everSeen === "function" && !Bridge.everSeen();
+// skip this look? from: when the page opened or a person asked; last: the last look
+export function quietSkip(now, from, last) { return neverSeen() && now - (from || now) > QUIET_WINDOW && now - (last || 0) < QUIET_MS; }
+// the whole range now? (never seen: once at each start, then with the 5-minute look)
+export function quietFull(now, from, fullAt) { return (fullAt || 0) < (from || 0) || now - (fullAt || 0) >= QUIET_MS; }
+// Download FinCom Bridge pressed anywhere: a person's ask (they are installing it now)
+if (typeof document === "object") document.addEventListener("click", (e) => { try { const a = e.target && e.target.closest && e.target.closest("a[download], [data-tsm-download], [data-tpg-download], [data-bridge-download]"); if (a && /bridge/i.test((a.getAttribute("download") || "") + (a.getAttribute("href") || "") + a.textContent)) HERE.askAt = Date.now(); } catch (x) { /* only a hint */ } }, true);
 // FinCom's cloud and this browser's bridge: "refused" (its key not known: keyRefused), "nobeat" (its heartbeat not heard
 // for over 3 minutes, by the bridge's own /status beat), else ""
 export function cloudOff(beat, now, heard) {
@@ -535,7 +548,7 @@ export const has = (company) => { try { return localOpen(company, mineState()) =
 //   green  Connected: a company is open in their own Tally        amber  their bridge answers, Tally closed or no company
 //   grey   their bridge is not connected now · No Tally on this computer (no bridge of theirs: never another's) · Checking
 export const NO_TALLY = "No Tally on this computer", NOT_HERE = "Not connected on this computer";
-export const UNPAIRED = "FinCom Bridge is running in this Windows login. Connect this browser to it: type the 6-digit code it shows (right-click the FinCom icon near the clock → Connect FinCom on this computer…).";
+export const UNPAIRED = "FinCom Bridge is running on this computer. Connect this browser to it: type the 6-digit code it shows (right-click the FinCom icon near the clock → Connect FinCom on this computer…).";
 export const CLOUD_OFF = {
   refused: "FinCom Bridge runs here, but FinCom’s cloud does not accept its computer key any more (for example after the firm’s data was reset), so nothing it reads reaches FinCom. Press Connect this computer: FinCom gives it a new key.",
   nobeat: "FinCom Bridge runs here, but FinCom’s cloud has not heard from it for over 3 minutes, so what it reads does not reach FinCom and postings from other computers do not come to it. Check this computer’s internet; if it stays, press Connect this computer.",

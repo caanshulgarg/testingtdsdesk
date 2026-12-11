@@ -1225,7 +1225,7 @@ const TALLY_TABS = [["computers", "Tally"], ["activity", "Sync activity"], ["sen
 const goTab = (id) => { S.tallyTab = id; if (id === "activity") Rec.act.at = 0; render(); window.scrollTo(0, 0); };
 // sourcesSlot: the mount point for 2.4.1's two-data-locations card (SourceCards on next-241), drawn inside Needs you
 // afterSimple: the new look's "This computer" (its ports) and computers, drawn under the steps and the companies
-export default function TallyHome({ connectStep = null, sourcesSlot = null, afterSimple = null }) {
+export default function TallyHome({ connectStep = null, sourcesSlot = null, afterSimple = null, advanced = null }) {
   const m = useSetup();
   // the page is named in the top bar (one heading, spec I)
   if (S.tallyOld) return <OldBridge />;
@@ -1239,7 +1239,7 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
   // signed out: Connect Tally needs the firm account (the link is kept in FinCom’s cloud), so it is not shown and nothing
   // asks to sign in (stay signed in, the owner, 13-Nov-2026); this browser's own bridge connect is under Advanced
   if (!TCloud.on()) return <><DownloadHead set={setupOf(m)} m={m} />{afterSimple}
-    <ForSupport><InstallAgain m={m} rows={rows} /><PageMore rows={rows} latest={latest} m={m} cards={[]} connectStep={connectStep} /></ForSupport></>;
+    <ForSupport>{advanced}<InstallAgain m={m} rows={rows} /><PageMore rows={rows} latest={latest} m={m} cards={[]} connectStep={connectStep} /></ForSupport></>;
   // next-tally-own-status: a member of staff finds only their own bridge's card under Advanced (heard in the last 7
   // days), never another's. The owner still has each bridge's card there: its settings are the owner's alone (resume
   // reading, posting settings, the main bridge, the member's link) and have no other place yet
@@ -1264,6 +1264,7 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
     {ctl.ok && <p className="note" data-control-ok="" style={{ margin: "6px 0 0" }}>{ctl.ok}</p>}
     <NeedsYou sources={sourcesSlot} />
     <ForSupport>
+      {advanced}
       <SupportTools checkAgain={checkAgain} />
       <InstallAgain m={m} rows={rows} />
       {!Bridge.blocked() && <ThisComputer rows={rows} latest={latest} m={m} allStopped={allStopped} codeBelow={false} />}

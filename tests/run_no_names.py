@@ -683,6 +683,7 @@ def round9(p):
               if (window.FCOwn && FCOwn.LOCALB) { FCOwn.LOCALB.list = []; FCOwn.LOCALB.cut = false; FCOwn.LOCALB.blocked = false; }
               S.account.me.role = role; PcName.memo = {k: null}; }""", role)
         E("() => { FCNewLook.set(true); navHome('tally'); }"); pg.wait_for_timeout(1500)
+        if not pg.locator("#app [data-support-body]").count(): pg.click("#app [data-support-toggle]"); pg.wait_for_timeout(1500)   # (ux wave 1: the computers under Advanced)
         E("() => { " + link + " TCloud.pane.devices = JSON.parse(JSON.stringify(window.__devs)); PcName.memo = {k: null}; S.tallyTab = 'computers'; render(); }"); pg.wait_for_timeout(2500)
         rows = E("() => [...document.querySelectorAll('[data-nl-pc]')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())")
         # (the page takes the linked bridge as this person's: its row is "Your Tally computer", marked "you")

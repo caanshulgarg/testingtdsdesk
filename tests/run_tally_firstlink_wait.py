@@ -4,7 +4,7 @@ itself" for 34 hours; a company of this login read "Tally of another user" when 
 off. Signed in to a stand-in of FinCom's cloud with the made-up firm of tally_shapes.py (its company name with a trailing
 CR/LF CR/LF too), on the Tally page; the computers' beats made up in the page:
   6. the linked computer's bridge 2.5.1, heard now, skipping every Tally it sees, no ledgers yet: the row says "Waiting for
-     FinCom Bridge in the linked Windows login to update to 2.5.3" (not "Coming in now"; no login named on this page), its
+     FinCom Bridge on the linked Tally computer to update to 2.5.3" (not "Coming in now"; no login named on this page), its
      Bring ledgers button is not offered, what to do says the same; 2.5.1 with the company open: nothing said;
      2.5.3 skipping every Tally and the company not open there: "... can't see this Tally";
      2.5.3 seeing its Tally: nothing said (the bar as before); a computer not heard now: nothing said.
@@ -64,11 +64,11 @@ def main():
         print("== 6. the first link's ledgers: the true reason")
         SKIP = [{"port": 601, "ok": False, "skipped": True, "error": "Tally of Windows session 0"}, {"port": 9000, "ok": False, "skipped": True, "owner": "unknown"}]
         r = E(SCENE, {"cid": cid, "company": co, "v": "2.5.1", "open": [], "ports": SKIP})
-        ok(r["w"] == "Waiting for FinCom Bridge in the linked Windows login to update to 2.5.3", "6. bridge 2.5.1 skipping every Tally: waiting for it to update (%r)" % r["w"])
+        ok(r["w"] == "Waiting for FinCom Bridge on the linked Tally computer to update to 2.5.3", "6. bridge 2.5.1 skipping every Tally: waiting for it to update (%r)" % r["w"])
         r = E(SCENE, {"cid": cid, "company": co, "v": "2.5.1", "open": [co], "ports": [{"port": 9000, "ok": True, "n": 1}]})
         ok(r["w"] == "", "6. bridge 2.5.1 that has the company open: nothing said (it brings ledgers) (%r)" % r["w"])
         r = E(SCENE, {"cid": cid, "company": co, "v": "2.5.3", "open": [], "ports": [{"port": 601, "ok": False, "skipped": True, "error": "Tally of Windows session 0"}, {"port": 9000, "ok": False, "skipped": True}]})
-        ok(r["w"] == "FinCom Bridge in the linked Windows login can’t see this Tally", "6. 2.5.3 skipping every Tally: can't see this Tally (%r)" % r["w"])
+        ok(r["w"] == "FinCom Bridge on the linked Tally computer can’t see this Tally", "6. 2.5.3 skipping every Tally: can't see this Tally (%r)" % r["w"])
         r = E(SCENE, {"cid": cid, "company": co, "v": "2.5.3", "open": [co], "ports": [{"port": 9000, "ok": True, "n": 1}]})
         ok(r["w"] == "", "6. 2.5.3 seeing its Tally: nothing said (%r)" % r["w"])
         r = E(SCENE, {"cid": cid, "company": co, "v": "2.5.1", "open": [co], "ports": [], "ageMin": 600})
@@ -83,7 +83,7 @@ def main():
             got = E("""(o) => { if (FCTallySimple.forget) FCTallySimple.forget(); const r = FCTallySimple.tableRows({}).find((x) => x.kind === 'client' && x.cid === o.cid); return r ? { n: r.l.note, w: r.l.w, can: r.l.can, todo: r.todo, held: r.l.w === 'Yes' } : null; }""", row)
             if got and got["held"]: ok(True, "6. (the first linked client already has its ledgers: the row check is not asked)")
             else:
-                ok(got and "Waiting for FinCom Bridge in the linked Windows login to update to 2.5.3" in (got["n"] + got["todo"]) and "userfour" not in (got["n"] + got["todo"]) and "Coming in now" not in got["n"], "6. the row says the true reason, not Coming in now (%s)" % got)
+                ok(got and "Waiting for FinCom Bridge on the linked Tally computer to update to 2.5.3" in (got["n"] + got["todo"]) and "userfour" not in (got["n"] + got["todo"]) and "Coming in now" not in got["n"], "6. the row says the true reason, not Coming in now (%s)" % got)
                 ok(got and got["can"] is not True, "6. no Bring ledgers button that cannot work (%s)" % (got and got["can"]))
                 ok(got and "coming in by itself" not in got["todo"], "6. what to do is not 'It is coming in by itself' (%s)" % (got and got["todo"]))
         else: ok(False, "6. a linked client's row is on the page")

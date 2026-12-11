@@ -82,7 +82,7 @@ def main():
         scene([adev([]), bdev()], cos, CL, B_ONLY)
         g = guide()
         ok(g["now"] == "1" and g["states"] == ["now", "later", "later", "later", "later", "later"], "1. step 1 now, the rest later (%s %s)" % (g["now"], g["states"]))
-        ok(g["say"] == "Step 1: FinCom Bridge is not running in this Windows login: start it, or install it. Download installs it just for you: no administrator is needed.", "1. the words: %s" % g["say"])
+        ok(g["say"] == "Step 1: FinCom Bridge is not running on this computer: start it, or install it. Download installs it just for you: no administrator is needed.", "1. the words: %s" % g["say"])
         ok(n(G + " .tsm-now-act [data-tsm-download]") == 1 and n("#app [data-tsm-top-check]") == 1 and n("#app [data-tsm-recheck]") == 0 and not pg.locator("#app [data-tpg-download]").is_visible(), "1. one Download in the step (the page's big one not shown), and one Check again (the top card's)")
         ok(n("#app [data-tsm-head] [data-tsm-bridge-say]") == 0, "1. the header does not say it a second time")
         never_b("1", g)
@@ -93,15 +93,15 @@ def main():
         OLD_P = {"9101": TS.ping(9101, None, UA, version="2.5.1", yours=True, bridgeId="go-7"), "9150": TS.ping(9150, False, UB, version="2.5.4")}
         scene([adev([], version="2.5.1"), bdev()], cos, CL, OLD_P, ("linked", "go-7", "d0000000-0000-4000-8000-000000000007"))
         g = guide()
-        ok(g["now"] == "1" and g["hook"] == "old" and g["say"] == "Step 1: Your FinCom Bridge is old (2.5.1). Install 2.5.4 to connect this login’s Tally. Download it and run it in this login: it updates in place and keeps its settings." and n(G + " .tsm-now-act [data-tsm-download]") == 1, "2. update: %s" % g["say"])
+        ok(g["now"] == "1" and g["hook"] == "old" and g["say"] == "Step 1: Your FinCom Bridge is old (2.5.1). Install 2.5.4 to connect this login’s Tally. Download it and run it: it updates in place and keeps its settings." and n(G + " .tsm-now-act [data-tsm-download]") == 1, "2. update: %s" % g["say"])
         never_b("2", g)
 
         print("== 3. TallyPrime not running in this login")
         skipped_b = {"port": 9070, "ok": False, "skipped": True, "n": 0, "error": "Tally of made-up-b", "reason": "another user"}
         scene([adev([skipped_b], why="no tally running in this login", tally="closed"), bdev()], cos, CL, A_PINGS)
         g = guide()
-        ok(g["login"] == "made-up-a" and "This Windows login: made-up-a" in g["all"], "3. which login: %s" % g["login"])
-        ok(g["now"] == "2" and g["states"][:2] == ["done", "now"] and g["say"].startswith("Step 2: Open TallyPrime in this Windows login (made-up-a).") and "is another login’s, not yours" in g["say"] and "made-up-b" not in g["say"], "3. step 2 (never whose Tally: next-fix-no-names): %s" % g["say"])
+        ok(g["login"] == "made-up-a" and "made-up-a" not in g["all"] and "This computer" in g["all"], "3. which login: known (%s), never on the page (ux wave 1: no Windows login on a page)" % g["login"])
+        ok(g["now"] == "2" and g["states"][:2] == ["done", "now"] and g["say"].startswith("Step 2: Open TallyPrime on this computer.") and "is another Windows user’s, not yours" in g["say"] and "made-up-b" not in g["say"], "3. step 2 (never whose Tally: next-fix-no-names): %s" % g["say"])
         never_b("3", g)
 
         print("== 4. Tally's connection mode off")
@@ -168,7 +168,7 @@ def main():
         g = guide()
         ok(g["say"] == "Step 4: Tally is open, but no company is open in it. Open your company in TallyPrime: it shows here within a minute. Tally answered at 07:16 with no company. " + TS.NO_CO_HELP,
            "7. step 4 while the bridge does not ask again: no 'checking again' (%s)" % g["say"])
-        ok("port 9041" in g["all"], "7. step 3 done says the port (%s)" % g["all"][:300])
+        ok("Tally lets FinCom connect" in g["all"] and "port 9041" not in g["all"], "7. step 3 done, said without the port (ux wave 1) (%s)" % g["all"][:300])
         never_b("7", g)
         probes = E("() => { window.__probed = []; return 0; }"); pg.wait_for_timeout(4000)
         ok(E("() => window.__probed.length") == 0, "11. the page asks nothing of 127.0.0.1 by itself while drawn (%s)" % E("() => window.__probed"))
@@ -214,7 +214,7 @@ def main():
         print("== 12b. the same words from 2.5.4 (kept a day), or with Tally as administrator: never 'reopen' in their place")
         scene([adev([skipped_b], why="no tally running in this login", say=SAY253, tally="closed", version="2.5.4"), bdev()], cos, CL, A_PINGS)
         g = guide()
-        ok(g["now"] == "2" and g["say"].startswith("Step 2: Open TallyPrime in this Windows login (made-up-a).") and "reopen" not in g["say"].lower(), "12b. 2.5.4, Tally closed since: step 2, open TallyPrime (%s)" % g["say"][:140])
+        ok(g["now"] == "2" and g["say"].startswith("Step 2: Open TallyPrime on this computer.") and "reopen" not in g["say"].lower(), "12b. 2.5.4, Tally closed since: step 2, open TallyPrime (%s)" % g["say"][:140])
         unk = {"port": 9070, "ok": False, "skipped": False, "n": 0, "state": "closed", "reason": "owner unknown", "owner": "unknown", "error": "owner unknown (Tally may be running as administrator)"}
         for ver, pings in (("2.5.4", A_PINGS), ("2.5.3", P253)):
             scene([adev([unk], why="owner unknown", say=SAY253, tally="closed", version=ver), bdev()], cos, CL, pings)
@@ -225,7 +225,7 @@ def main():
         for why in ("no tally running in this login", "another user"):
             scene([adev([skipped_b], why=why, tally="closed", version="2.5.3"), bdev()], cos, CL, P253)
             g = guide(); m = re.search(r"Port (\d+), ODBC", g["say"])
-            ok(g["now"] == "2" and g["say"].startswith("Step 2: Open TallyPrime in this Windows login (made-up-a).") and "If TallyPrime is already open here, its connection may be off: " + MENU in g["say"]
+            ok(g["now"] == "2" and g["say"].startswith("Step 2: Open TallyPrime on this computer.") and "If TallyPrime is already open here, its connection may be off: " + MENU in g["say"]
                and m and int(m.group(1)) not in (9070, 9002), "13. %s: open TallyPrime, or the menu path with a free port (%s)" % (why, g["say"][:220]))
 
         print("== 14. connection off on a computer every login shares (tally.ini not changed by FinCom): the menu, and the warning")
