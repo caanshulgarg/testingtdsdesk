@@ -64,6 +64,9 @@ window.usageSoon = async (b) => {
   try { for (let i = 0; i < V.length; i += 8000) { await new Promise((ok) => setTimeout(ok, 0)); if (S.books !== b) return 0; LedMaster.usage(b, u, i, i + 8000); } } catch (e) { return 0; }
   return b.vouchers === V && b.map === m && u;
 };
+// ux wave 3, speed: a client's books read from this browser's store in parts by a small worker (lib/booksRead.js)
+import { installBooksRead } from "./lib/booksRead.js";
+try { installBooksRead(); } catch (e) { /* read here as before */ }
 // next-split-years: a client's earlier-years company joined into its books (TCloud.load, src/js/49), only for such a client
 window.loadSplit = () => import("./lib/splitBooks.js");
 // next-bank-overlap: an upload's overlap with the statements already here (src/js/96, with the Bank screen too)

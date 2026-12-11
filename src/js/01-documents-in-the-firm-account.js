@@ -3618,7 +3618,9 @@ function renderNow(){
   if (!(S.view === "company" && co)){ S.view = "home"; return; }
   // the bills screen shows the bank's ledgers too: the client's bank data is loaded for it
   if (!S.loadingCo && S.tab === "invoices" && S.step !== "collect" && (!S.bank || S.bank.cid !== co.id) && !S.bankCtxLoading){
-    S.bankCtxLoading = true; loadBank(co.id, true).then(() => { S.bankCtxLoading = false; autoMapCompanyLedgers(CO()); render(); });
+    // (ux wave 3: the page drawn in a task of its own, after the statement's read and the matching: one task of 0.4-0.7 s at
+    // a 4x slower CPU on Purchase with 1,500 bills and 1,000 bank lines)
+    S.bankCtxLoading = true; loadBank(co.id, true).then(() => { S.bankCtxLoading = false; autoMapCompanyLedgers(CO()); setTimeout(() => render(), 0); });
   }
 }
 function afterRender(){
