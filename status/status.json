@@ -1,5 +1,5 @@
 {
- "checked": "2026-12-10T22:55:58Z",
+ "checked": "2026-12-11T15:15:52Z",
  "every_minutes": 5,
  "watch_since": "2026-10-12T07:03:37Z",
  "site": "https://staging.fincom.live",
@@ -12,9 +12,9 @@
   },
   "cloud": {
    "name": "Cloud (database)",
-   "ok": true,
-   "note": "",
-   "since": "2026-10-12T07:03:37Z"
+   "ok": false,
+   "note": "the database's health check answered 522",
+   "since": "2026-12-11T15:15:52Z"
   },
   "bridge": {
    "name": "Tally connection service",
@@ -23,6 +23,12 @@
    "since": "2026-11-02T06:16:24Z"
   }
  },
- "incidents": [],
- "fail_streak": 0
+ "incidents": [
+  {
+   "service": "cloud",
+   "start": "2026-12-11T15:15:52Z",
+   "end": null
+  }
+ ],
+ "fail_streak": 1
 }
