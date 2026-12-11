@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "sa62d1c5865cfcc8f";
+const GST3B_SRC = "s08bd45407c694c40";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -713,6 +713,14 @@ const GST2B = {
     const byG = new Map();
     books.forEach(d => { const k = d.gstin || "?"; (byG.get(k) || byG.set(k, []).get(k)).push(d); });
     const free = d => !taken.has(d.id);
+    // ux wave 3, speed (2B vs books, 3,600 made-up lines of 2B against 18,485 entries: one task of 48-61 s at a 4x slower
+    // CPU): tiers 5, 6 and 7 went through every document for each 2B line (6 worked out the line's own number again for
+    // each). Now each looks only at the documents that can pass (the same PAN; the same number or its core; a taxable
+    // value within the tolerance), in the books' order, with the very same test: the same matches as before
+    const grp = (l, key) => { const m = new Map(); l.forEach(d => { const k = key(d); (m.get(k) || m.set(k, []).get(k)).push(d); }); return m; };
+    const NG = byG.get("?") || [], at = new Map(NG.map((d, i) => [d, i])), ngNo = grp(NG, d => d.noN), ngCore = grp(NG, d => d.core);
+    const amt = x => Math.floor(num(x) / tol), ngAmt = grp(NG, d => amt(d.taxable)), byPan = grp(books.filter(d => d.gstin), d => pan(d.gstin));
+    const ng = (...ls) => [...new Set([].concat(...ls.map(l => l || [])))].sort((x, y) => at.get(x) - at.get(y));
     const pair = (p, list, tier, how) => {
       list.forEach(d => taken.add(d.id)); used2b.add(p.key);
       const s = sumOf(list);
@@ -780,13 +788,13 @@ const GST2B = {
       p => { const c = (byG.get(p.gstin) || []).filter(d => free(d) && d.dir === p.dir && near(d.taxable, p.taxable) && near(taxOf(d), taxOf(p)) && (!p.date || !d.date || days(p.date, d.date) <= 31));
         return c.length ? [[c.sort((a, x) => days(a.date, p.date) - days(x.date, p.date))[0]], 4, "probable"] : null; },
       // 5. another registration of the same supplier (same PAN)
-      p => { const c = books.filter(d => free(d) && d.dir === p.dir && d.gstin && d.gstin !== p.gstin && pan(d.gstin) === pan(p.gstin) && (d.noN === p.noN || d.core === this.coreNo(p.no)));
+      p => { const core = this.coreNo(p.no), c = (byPan.get(pan(p.gstin)) || []).filter(d => free(d) && d.dir === p.dir && d.gstin && d.gstin !== p.gstin && pan(d.gstin) === pan(p.gstin) && (d.noN === p.noN || d.core === core));
         return c.length ? [[c[0]], 5, "probable"] : null; },
       // 6. no GSTIN in Tally: the same number and tax
-      p => { const c = (byG.get("?") || []).filter(d => free(d) && d.dir === p.dir && (d.noN === p.noN || (d.core === this.coreNo(p.no) && this.lastDigits(d.no) === this.lastDigits(p.no))) && near(taxOf(d), taxOf(p)));
+      p => { const core = this.coreNo(p.no), ld = this.lastDigits(p.no), c = ng(ngNo.get(p.noN), ngCore.get(core)).filter(d => free(d) && d.dir === p.dir && (d.noN === p.noN || (d.core === core && this.lastDigits(d.no) === ld)) && near(taxOf(d), taxOf(p)));
         return c.length ? [[c[0]], 6, "probable"] : null; },
       // 7. no GSTIN in Tally and no invoice number: a similar name, the same tax, near in date
-      p => { const c = (byG.get("?") || []).filter(d => free(d) && d.dir === p.dir && near(taxOf(d), taxOf(p)) && near(d.taxable, p.taxable) && (!p.date || !d.date || days(p.date, d.date) <= 31) && nameSim(d.party, p.party) >= 0.6);
+      p => { const k = amt(p.taxable), c = (tol > 0 ? ng(...[-2, -1, 0, 1, 2].map(i => ngAmt.get(k + i))) : NG).filter(d => free(d) && d.dir === p.dir && near(taxOf(d), taxOf(p)) && near(d.taxable, p.taxable) && (!p.date || !d.date || days(p.date, d.date) <= 31) && nameSim(d.party, p.party) >= 0.6);
         return c.length ? [[c.sort((a, x) => nameSim(x.party, p.party) - nameSim(a.party, p.party))[0]], 7, "probable"] : null; }
     ];
     tiers.forEach(tier => portal.forEach(p => {

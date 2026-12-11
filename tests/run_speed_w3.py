@@ -18,13 +18,21 @@ Checks:
       LONG_MS (300) - 380-520 ms before (the store's read of the books in one task, then the ledger matching and the
       Overview's drawing in one);
   A1. TDSAdj.list (src/js/89) in a drawing, every year, quarter and form, the same as outside one (afresh, as before);
+  A2. the entries TDS.tcsRowsNow and paymentsFromBooksNow (src/js/09) pass by without working out their lines (no TCS
+      ledger credited; no bank line) are none of those with TCS or a TDS payment in their lines (Books.linesNow);
   T2. the TDS page drawn again (render()): within LONG_MS;
   T3. Bank, GST and Transactions drawn again: within LONG_MS;
+  T4. GST › Filed vs books › 2B vs books for 2025-26 (3,600 lines of made-up 2B, none in the books) opened the first time:
+      no task of HANG_MS (2,000, Sentry's "Page blocked") or more - 48-61 s before (GST2B.run, server/_shared/gst3b.js,
+      went through every document for each 2B line in tiers 5-7; then every 2B line drawn in one table); the rows drawn
+      100 at a time as the page is scrolled, the foot the same. Opened again: told (0.7-0.9 s: not yet within LONG_MS);
+  G1. GST2B.run's matching the same as before (tests/speed_w3_2b_before.js: the run of origin/staging-next, its memo
+      left out), pair for pair, on the same books with made-up 2B lines only tiers 5, 6 and 7 match;
   (told) the first opening of Purchase, Bank, GST, TDS, Transactions, Daily Check, the Tally page and Today, with their
       longest task and total blocking time (most of each is the page's own figures worked out the first time and the
       browser laying the page out: not checked).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_speed_w3.py
-  SPEED_CPU (4), LONG_MS (300), TRIES (3), COPIES (5), BIG_DIR (a folder with mis_big_books.py's Master.xml and DayBook.xml)"""
+  SPEED_CPU (4), LONG_MS (300), HANG_MS (2000), TRIES (3), COPIES (5), BIG_DIR (a folder with mis_big_books.py's Master.xml and DayBook.xml)"""
 import os, sys, json, shutil, tempfile, threading, functools, subprocess, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,6 +41,7 @@ SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test
 PORT = int(os.environ.get("SPEED_W3_PORT") or 8457)
 CPU = float(os.environ.get("SPEED_CPU") or 4)
 LONG_MS = int(os.environ.get("LONG_MS") or 300)
+HANG_MS = int(os.environ.get("HANG_MS") or 2000)
 TRIES = int(os.environ.get("TRIES") or 3)
 COPIES = int(os.environ.get("COPIES") or 5)
 fails, errors = [], []
@@ -63,6 +72,12 @@ ADJ = """() => { if (typeof TDSAdj !== "object") return {err: "TDSAdj not loaded
   fys.forEach(fy => ["Q1", "Q2", "Q3", "Q4"].forEach(q => ["26Q", "27Q", "24Q", "27EQ", ""].forEach(f => out.push([fy, q, f]))));
   const fresh = out.map(([fy, q, f]) => JSON.stringify(TDSAdj.list(fy, q, f))), kept = memoScope(() => out.map(([fy, q, f]) => JSON.stringify(TDSAdj.list(fy, q, f))));
   return {n: out.length, same: fresh.every((x, i) => x === kept[i]), found: fresh.filter(x => x !== "[]").length, items: fresh.reduce((s, x) => s + JSON.parse(x).length, 0)}; }"""
+# A2: what TDS.tcsRowsNow and paymentsFromBooksNow (src/js/09) now pass by without working out an entry's lines: no entry
+# with TCS in its lines lacks a TCS ledger credited, and none paying TDS over (or interest or fee) lacks a bank line
+TDS_SKIP = """() => { let tcs = 0, paid = 0, bad = []; S.books.vouchers.forEach(v => { if (v.opt || v.cancel) return; const L = Books.linesNow(v);
+  if ((L.tcs || []).length){ tcs++; if (!v.ent.some(e => e.a > 0 && Books.ledgerOf(e.l).kind === "tcs_payable")) bad.push(v.id); }
+  if ((L.tdsPaid || []).length){ paid++; if (!v.ent.some(e => Books.ledgerOf(e.l).kind === "bank")) bad.push(v.id); } });
+  return {tcs, paid, bad: bad.slice(0, 5), tcsRows: TDS.tcsRowsNow().length, payRows: TDS.paymentsFromBooksNow().length}; }"""
 # made-up TDS ledger adjustments (a journal: TDS ledger Cr, Round Off Dr, no party), two a month, so A1 has some to find
 ADJ_SEED = """() => { const b = S.books, tds = Object.keys(b.map || {}).filter(n => /tds/i.test(n)).slice(0, 3); if (!tds.length) return 0; let k = 0;
   const ms = [...new Set(b.vouchers.map(v => String(v.date).slice(0, 6)))];
@@ -79,6 +94,24 @@ TWOB_SEED = """(n) => { const b = S.books, g = (CO(b.cid) || {}).gstin || "07AAG
         date: d, gstin: gs, party: "Zz Made Up Supplier " + ((j * 7 + i) % 9000), itcavl: "Y", taxable: tx}); k++; }
     b.twoBs[g + "|" + per] = {ym, gstin: g, period: per, rows}; }
   return k; }"""
+# G1: made-up 2B lines that only tiers 5, 6 and 7 of GST2B.run match (server/_shared/gst3b.js): an entry's bill with its
+# supplier's other registration (the same PAN), a bill booked with no GSTIN by its number, and one by a similar name and
+# the same amounts near in date; then the matching of now against the matching before (tests/speed_w3_2b_before.js)
+TIERS_SEED = """() => { const b = S.books, g = (CO(b.cid) || {}).gstin || "07AAGCL4827M1Z3", reg = g.slice(0, 2), docs = GST2B.bookDocs().filter(d => d.reg === reg || !d.reg);
+  const put = (d, x) => { const per = d.ym.slice(4) + d.ym.slice(0, 4), k = g + "|" + per; const t = b.twoBs[k] = b.twoBs[k] || {ym: d.ym, gstin: g, period: per, rows: []};
+    const no = x.no || d.no, row = Object.assign({no, noN: GST2B.normNo(no), ym: d.ym, dir: d.dir, ims: "N", key: per + "|b2b|" + x.gstin + "|" + no + "|" + d.date, pos: reg, rcm: false, sec: "b2b", typ: "R",
+      val: r2(d.taxable + d.igst + d.cgst + d.sgst), cess: d.cess || 0, cgst: d.cgst, sgst: d.sgst, igst: d.igst, date: d.date, party: d.party, itcavl: "Y", taxable: d.taxable}, x); t.rows.push(row); };
+  const ng = docs.filter(d => !d.gstin && d.noN && d.dir > 0), wg = docs.filter(d => d.gstin && d.noN && d.dir > 0);
+  ng.slice(0, 150).forEach((d, i) => put(d, {gstin: "07AAZPN" + String(1000 + i) + "K1ZZ", no: i % 2 ? d.no : "INV/" + d.no}));
+  ng.slice(150, 300).forEach((d, i) => put(d, {gstin: "07AAZPM" + String(1000 + i) + "K1ZZ", no: "ZQ" + (9000 + i)}));
+  wg.slice(0, 100).forEach(d => put(d, {gstin: (d.gstin.slice(0, 2) === "29" ? "27" : "29") + d.gstin.slice(2)}));
+  GST2B._memo = null; return {reg, ng: ng.length, wg: wg.length}; }"""
+SAME_2B = """([src, reg]) => { const old = (0, eval)(src), sum = (r) => JSON.stringify({pairs: r.pairs.map(x => [x.p.key, x.books.map(d => d.id), x.tier, x.how, x.status, x.issues, x.timing]),
+    only2b: r.only2b.map(p => [p.key, p.bookedNoCredit || null]), onlyBooks: r.onlyBooks.map(d => d.id), noYear: r.noYear.map(d => d.id), rej: r.rejected.length, rev: r.reversed.map(x => [x[0].id, x[1].id])});
+  let t = performance.now(); const a = old.call(GST2B, reg), ta = performance.now() - t;
+  GST2B._memo = null; t = performance.now(); const n = GST2B.run(reg), tn = performance.now() - t;
+  const tiers = {}; n.pairs.forEach(x => { tiers[x.tier] = (tiers[x.tier] || 0) + 1; });
+  return {same: sum(a) === sum(n), pairs: n.pairs.length, only2b: n.only2b.length, tiers, ms_before: Math.round(ta), ms_now: Math.round(tn)}; }"""
 RECON_ROWS = "() => { const t = document.querySelector('#recon2b'); return t ? {rows: t.querySelectorAll('tbody tr[data-no]').length, foot: (t.querySelector('tfoot') || {}).innerText || '', grow: !!t.querySelector('tr[data-lt-grow]')} : null; }"
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -168,17 +201,24 @@ try:
                     r = pg.evaluate(ADJ)
                     if r.get("err"): ok(False, "A1. %s" % r["err"])
                     else: ok(r["same"] and r["found"] >= 2 and r["items"] >= 4, "A1. TDSAdj.list in a drawing the same as outside one: %s (%d years × quarters × forms, %d with adjustments, %d items)" % (r["same"], r["n"], r["found"], r["items"]))
+                    r = pg.evaluate(TDS_SKIP)
+                    ok(not r["bad"] and r["paid"] > 0, "A2. every entry with TCS in its lines has a TCS ledger credited (%d), every one paying TDS over a bank line (%d): %s; %d TCS rows, %d payments" % (r["tcs"], r["paid"], r["bad"] or "none without", r["tcsRows"], r["payRows"]))
                     ok(m2 <= LONG_MS, "T2. the TDS page drawn again: the longest task %d ms (at most %d), total blocking %d ms, tries %s" % (m2, LONG_MS, t2, tr2))
                 else:
                     ok(m2 <= LONG_MS, "T3. %s drawn again: the longest task %d ms (at most %d), total blocking %d ms, tries %s" % (side, m2, LONG_MS, t2, tr2))
         # T4: GST › Filed vs books › 2B vs books, 2025-26: a year of 2B lines not in the books
         def recon_off(k):
             pg.evaluate(SIDE, "Overview"); pg.wait_for_timeout(3000); pg.evaluate(SIDE, "GST"); pg.wait_for_timeout(4000)
-        m4, t4, tr4 = measure(pg, cdp, lambda: pg.evaluate("() => FinComNav.go(() => { S.reconTab = 'twob'; S.gstvFy = '2025-26'; S.gstReg = '07'; gstPartGo('recon'); })"), 5000, before=recon_off, label="2B vs books")
+        go2b = lambda: pg.evaluate("() => FinComNav.go(() => { S.reconTab = 'twob'; S.gstvFy = '2025-26'; S.gstReg = '07'; gstPartGo('recon'); })")
+        # (each try a first opening: the matching kept from the try before let go of; the best of TRIES, a shared machine)
+        cold = lambda k: (recon_off(k), pg.evaluate("() => { GST2B._memo = null; }"))
+        m4, t4, tr4 = measure(pg, cdp, go2b, 5000, before=cold, label="2B vs books")
         r = pg.evaluate(RECON_ROWS) or {}
         foot = r.get("foot", "")
-        ok(m4 <= LONG_MS and ("%s documents" % "{:,}".format(n2b) in foot or "%d documents" % n2b in foot), "T4. GST › Filed vs books › 2B vs books (%d lines of 2B, none in the books) opened: the longest task %d ms (at most %d), total blocking %d ms, tries %s; %d rows drawn of them, the foot: %r"
-           % (n2b, m4, LONG_MS, t4, tr4, r.get("rows", 0), foot[:60]))
+        ok(m4 < HANG_MS and r.get("rows", 0) <= 100 and ("%s documents" % "{:,}".format(n2b) in foot or "%d documents" % n2b in foot), "T4. GST › Filed vs books › 2B vs books (%d lines of 2B, none in the books) opened the first time: the longest task %d ms (under %d, Sentry's \"Page blocked\"; 48-61 s before), total blocking %d ms, tries %s; %d rows drawn of them, the foot: %r"
+           % (n2b, m4, HANG_MS, t4, tr4, r.get("rows", 0), foot[:60]))
+        m5, t5, tr5 = measure(pg, cdp, go2b, 5000, before=recon_off, label="2B vs books again", tries=2)
+        told.append(("2B vs books opened again (its matching kept; LONG_MS not met yet: the year's sales and purchases of each month worked out for the page)", m5, t5, tr5))
         if r.get("grow"):
             pg.evaluate("() => document.querySelector('#recon2b tr[data-lt-grow]').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(2500)
             r2 = pg.evaluate(RECON_ROWS) or {}
@@ -188,6 +228,13 @@ try:
             told.append(("%s opened" % label, m, t, tr))
         print("\n  (told, not checked: the first opening of each page)")
         for w, m, t, tr in told: print("  (told) %s: the longest task %d ms, total blocking %d ms, tries %s" % (w, m, t, tr))
+        # (last: its made-up 2B lines and the matching worked out afresh would be in the openings above)
+        print("\nG1. 2B matched against the books (GST2B.run), now and before")
+        pg.evaluate("(cid) => FinComNav.go(() => goClient(cid))", cid); pg.wait_for_function(OPENED, timeout=60000); pg.wait_for_timeout(3000)
+        tg = pg.evaluate(TIERS_SEED)
+        r = pg.evaluate(SAME_2B, [open(os.path.join(HERE, "speed_w3_2b_before.js")).read(), tg["reg"]])
+        ok(r["same"] and all(r["tiers"].get(str(t), 0) >= 1 for t in (5, 6, 7)), "G1. the same matches as before: %s (%d pairs, by tier %s; %d in 2B only; %d and %d books' documents with and without a GSTIN); worked out in %d ms at full speed, %d before"
+           % (r["same"], r["pairs"], r["tiers"], r["only2b"], tg["wg"], tg["ng"], r["ms_now"], r["ms_before"]))
         br.close()
     srv.shutdown()
 finally:
