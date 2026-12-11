@@ -313,7 +313,11 @@ export function leaveStep(latest) {
   return s && s.n === 1 && s.hook === "blocked" && !s.kept ? { n: s.n, title: s.title, say: s.say, hook: s.hook, login: r.login } : null;
 }
 // "Step 3 of 6 · Tally’s connection on…": the same words everywhere a box points to the checklist
-export const stepLine = (s) => s ? "Step " + s.n + " of 6: " + s.say : "";
+// (ux wave 2: in the new look the Tally page has ONE card, "Connect Tally in 3 steps", and the six steps are under its
+// Advanced: the boxes elsewhere say the step's words and lead to that page, never "step 3 of 6")
+const nlOn = () => { try { return typeof window === "object" && !!window.FCNewLook && window.FCNewLook.on(); } catch (e) { return false; } };
+export const stepsLabel = () => (nlOn() ? "Open the Tally page" : "See the 6 steps");
+export const stepLine = (s) => s ? (nlOn() ? "Tally: " : "Step " + s.n + " of 6: ") + s.say : "";
 // the boxes outside the Tally page point here: the Tally page, its six steps at the top
 export const goSteps = () => { S.tallyPanel = false; S.tallyGuide = {}; S.tallyFocus = ""; S.tallyTab = "computers"; if (typeof navHome === "function") navHome("tally"); if (typeof window === "object") window.scrollTo(0, 0); };
 // a client's box with no step of its own: this login's step instead (Waiting for Tally, the port), its words and the way here
@@ -324,7 +328,7 @@ export function withStep(w) {
   const c = connectNow();
   if (!c || c.n > 3 || (w.port && c.n !== 3) || !ownOrNone(w.device)) return w;
   const line = stepLine(c);
-  return Object.assign({}, w, { line, text: w.word + " — " + line, step: c, port: null, button: { label: "See the 6 steps", act: goSteps } });
+  return Object.assign({}, w, { line, text: w.word + " — " + line, step: c, port: null, button: { label: stepsLabel(), act: goSteps } });
 }
 // a computer key that is this login's own bridge's, or none known
 export function ownOrNone(devId) {
@@ -332,4 +336,4 @@ export function ownOrNone(devId) {
   let o = null; try { o = ownBridge(); } catch (e) { o = null; }
   return !!(o && o.dev && o.dev.id === devId);
 }
-if (typeof globalThis === "object") Object.assign(globalThis, { FCConnectNow: connectNow, FCLeaveStep: leaveStep, FCConnectSteps: connectSteps, FCWithStep: withStep, FCStepLine: stepLine, FCGoSteps: goSteps, FCOwnOrNone: ownOrNone });
+if (typeof globalThis === "object") Object.assign(globalThis, { FCConnectNow: connectNow, FCLeaveStep: leaveStep, FCConnectSteps: connectSteps, FCWithStep: withStep, FCStepLine: stepLine, FCGoSteps: goSteps, FCStepsLabel: stepsLabel, FCOwnOrNone: ownOrNone });

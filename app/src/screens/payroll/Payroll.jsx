@@ -517,7 +517,12 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const problems = tally ? p.problems.filter((w) => !(emp.known && isEmpLine(w))) : [];
   const jWhy = !tally && jr ? (jr.why || (jr.r && !jr.r.entry ? String(((jr.r.finding || {}).facts || {}).title || "").replace(/^Payroll [A-Za-z]+ \d{4}: /, "").replace(/ \(on the Payroll page, step \d[^)]*\)/, "") : "")) : "";
   // why the one button waits (said beside it), when it cannot be pressed
-  const kind = waiting.length ? "rest" : fix ? (choice === "part" ? "part" : choice === "journal" ? "journal" : "all") : "all";
+  // ux wave 2 (the audit: postings refused by Tally for a missing employee): the employees Tally's payroll lacks, by FinCom's
+  // copy of Tally's masters (never when that copy is empty or unknown: Tally decides then), and ONE button that creates them
+  // in Tally (the existing employee master request, createEmployees) and posts
+  const lacks = tally && emp.known ? Array.from(new Set((emp.missing || []).concat(refusedMissing || []))) : [];
+  const canMake = lacks.length > 0 && TPost.canCreateEmployees(co) && canWrite() && cloud && !creating && !waiting.length;
+  const kind = waiting.length ? "rest" : canMake && !fix && br.state === "ok" && !p.missing.length ? "create" : fix ? (choice === "part" ? "part" : choice === "journal" ? "journal" : "all") : "all";
   const wait = !cloud ? "Sign in to the firm account to post."
     : !canWrite() ? "Only the owner or staff can post."
     : creating ? TPost.FLIGHT_WORDS.create
@@ -529,15 +534,27 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     : br.state === "old" ? br.words + "."
     : br.state !== "ok" ? br.words
     : p.missing.length ? "Pick the Tally pay head for " + p.missing.map(TP.keyWords).join(", ") + " in step 2."
+    : kind === "create" ? (problems.length ? "Not ready: " + problems[0] + "." : "")
     : emp.known && emp.missing.length ? (emp.missing.length === 1 ? "1 employee is not in Tally’s payroll (below). Create this employee in Tally, then post." : emp.missing.length + " employees are not in Tally’s payroll (below). Create these employees in Tally, then post.")
     : problems.length ? "Not ready: " + problems[0] + "."
     : !p.vouchers.length ? "Nothing to post." : "";
   const total = rows.length, keepN = split && !split.why ? split.keep.length : 0;
-  const btn = kind === "rest" ? "Post these " + plural(waiting.length, "employee") : kind === "part" ? "Post " + plural(keepN, "employee") + " now" : kind === "journal" ? "Post " + mon + " as a journal" : fix ? "Post all " + total + " employees to Tally" : "Post " + mon + " salary to Tally";
+  const btn = kind === "create" ? "Create " + (lacks.length === 1 ? "it" : "them") + " in Tally and post" : kind === "rest" ? "Post these " + plural(waiting.length, "employee") : kind === "part" ? "Post " + plural(keepN, "employee") + " now" : kind === "journal" ? "Post " + mon + " as a journal" : fix ? "Post all " + total + " employees to Tally" : "Post " + mon + " salary to Tally";
   const post = async (k, accept) => {
     setBusy("Checking again…"); setRes(null); setSaid(null);
-    let r = null, e = ent;
+    let r = null, e = ent, P = p;
     try {
+      if (k === "create") {
+        setBusy("Creating " + plural(lacks.length, "employee") + " in Tally…"); setCreating(true);
+        let c; try { c = await TPost.createEmployees(co, lacks, { rows, pay: pd }); } catch (x) { c = { ok: false, created: [], refused: [], words: String((x && x.message) || x) }; }
+        finally { setCreating(false); }
+        // a created employee the read does not show yet: on this page's copy until the books are read again (as EmpCheck)
+        try { const pdx = books().payroll; if (pdx && Array.isArray(pdx.employees) && c.created.length) { const home = TPost.employeeHome(rows, pdx);
+          c.created.forEach((n) => { if (!pdx.employees.some((x) => x && !x.group && nkey(x.name) === nkey(n))) pdx.employees.push({ guid: "new:" + n, name: n, parent: home.parent, category: home.category, group: false, pan: "", joined: "", left: "", designation: "", gone: false, fresh: true }); }); } } catch (x) { /* read again with the books */ }
+        if (!c.ok) { setBusy(""); const rr = { ok: false, why: c.words || "Not created in Tally, so nothing was posted." }; setRes(rr); say(rr.why); return; }
+        say(c.words); P = TPost.prepare(Object.assign({}, base, { pay: payData() })); k = "all";
+        if (!P.vouchers.length) { setBusy(""); const rr = { ok: false, why: c.words + " Not posted yet: " + (P.problems[0] || "nothing to post") + "." }; setRes(rr); say(rr.why); return; }
+      }
       const jm = k === "journal" || !tally;
       if (k === "journal") {
         // (the Fix screen) this month only, as a journal from the same lines: kept on the client first, so Daily Check makes it so
@@ -563,7 +580,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       if (!r && !jm) {
         setBusy("Checking again…");
         const sp = k === "part" ? TPost.splitMonth(base, p, fixNames) : null;
-        const seen = (sp && !sp.why ? sp.part : p.vouchers).map(TP.payrollVoucherXml);
+        const seen = (sp && !sp.why ? sp.part : P.vouchers).map(TP.payrollVoucherXml);
         r = await TPost.approveTallyPayroll(e, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? fixNames : undefined, rest: k === "rest" ? waiting : undefined,
           progress: (v, pj) => setBusy((v.parts > 1 ? "Part " + v.part + " of " + v.parts + ": " : "") + ((pj && pj.message) || "Posting…")) });
       } else if (!r) {
@@ -587,10 +604,10 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     : kind === "journal" ? "FinCom makes " + mon + "’s journal from the step 2 lines, checks it again, then posts it."
     : (!ent ? "FinCom makes " + mon + "’s entry, checks it again, then posts. " : "FinCom checks it again first. ")
       + (tally ? (p.vouchers.length ? (p.vouchers.length === 1 ? "One payroll voucher" : p.vouchers.length + " payroll vouchers") + ", " + plural(p.vouchers.reduce((s, v) => s + v.employees.length, 0), "employee") + ", " + rs2(net) + " to " + p.payable + ". " : "") : "One journal, " + plural(heads.length, "line") + ", Dr = Cr " + rs2(t.dr) + ". ") + "You will see Tally’s voucher number here.";
-  const prim = <div className="pr-acts pr-post-acts">
+  const prim = <>{lacks.length > 0 && !done && <p className="pr-line bad" data-tally-lacks={lacks.length}><b>{"Tally doesn’t have: " + lacks.slice(0, 8).join(", ") + (lacks.length > 8 ? " and " + (lacks.length - 8) + " more" : "")}</b>{kind === "create" ? " (employees). FinCom creates them in Tally, then posts." : ""}</p>}<div className="pr-acts pr-post-acts">
     <button type="button" className={"btn pr-big" + (wait || busy ? "" : " primary")} disabled={!!wait || !!busy} onClick={() => post(kind)} data-approve="" data-post-kind={kind}>{busy ? "Posting…" : btn}</button>
     {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}</span> : <span className="note" data-post-under="">{underWords}</span>}
-  </div>;
+  </div></>;
   return <section className={"pr-card pr-step pr-post" + (fix ? " pr-step-fix" : done ? "" : " pr-step-now")} data-step="post" data-post={tally ? "tally" : "journal"} data-post-state={state}>
     {!fix && <h2 className="pr-h2">3 · Post to Tally</h2>}
     {done ? <>

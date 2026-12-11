@@ -10,8 +10,10 @@
 //   Settings   Post automatically and Books in the cloud (they were in Settings).
 // Nothing new is asked of the bridge or of Tally: the ports are what the bridge's beats, its /status (sessions) and the
 // look on 127.0.0.1 already said (lib/ownBridge.js, the same reads every Tally word comes from).
-import { useState } from "react";
-import TallyHome, { CloudBooks } from "../screens/Tally.jsx";
+import { useState, useEffect } from "react";
+import TallyHome, { CloudBooks, useSetup } from "../screens/Tally.jsx";
+import { ConnectCard, CompaniesCard, BooksLines, oneState } from "../parts/TallyOnePage.jsx";
+import { PostingWait } from "../parts/StuckJobs.jsx";
 import SyncActivity from "../screens/TallySync.jsx";
 import { PostLog } from "../screens/Done.jsx";
 import AutoPostSettings from "../parts/AutoPostSettings.jsx";
@@ -155,6 +157,38 @@ function ThisComputer() {
   </section></>;
 }
 
+// ux wave 2 (the first-time audit: 8 Tally surfaces, a 1,900 px page with two step lists, Download not the primary): the
+// one Tally page. Not connected: "Connect Tally in 3 steps" alone; connected: the companies in Tally with "Add N as
+// clients", then each client's books line (parts/TallyOnePage.jsx). Everything the page had before (the status line, the
+// six steps, the clients' table, this computer's ports, the computers, every support tool) is under ONE "Advanced (for
+// support)", closed (S.tallyMore.support, the same switch the page's other Advanced links open)
+function AdvFold({ children }) {
+  const open = !!(S.tallyMore || {}).support;
+  const flip = () => { S.tallyMore = Object.assign({}, S.tallyMore || {}, { support: !open }); S.tallyMoreByHand = true; render(); };
+  return <section className="pane tsupport t1-adv" data-for-support="" data-ux2-adv="" data-support-open={open ? "" : undefined} style={{ padding: "8px 16px" }}>
+    <button type="button" className="tsupport-toggle" data-more-toggle="support" data-support-toggle="" aria-expanded={open ? "true" : "false"} onClick={flip}>
+      <span className="tsupport-title">Advanced (for support)</span><span className="note tsupport-sub">{open ? "Hide ▾" : "Every step, this computer, the computers, versions, log ▸"}</span></button>
+    {open && <div data-ux2-adv-body="">{children}</div>}
+  </section>;
+}
+function OnePage({ own, line }) {
+  const m = useSetup(), set = m && m.setup, x = oneState(set ? set.version : "");
+  // (a focus asked from elsewhere, a client's "Open Tally page" or the bell: S.tallyFocus; the steps asked for by
+  // openConnectTally(4..): S.tallyGuide. Both are the clients' table's: Advanced opens for them; steps 1-3 are the card above)
+  // (opened for that visit only: closed again when the page is left, unless a person opened it)
+  const [auto] = useState(() => { const g = S.tallyGuide || {}; if ((S.tallyFocus || (g.at && (g.step || 0) >= 4 && Date.now() - g.at < 15 * 60000)) && !(S.tallyMore || {}).support) { S.tallyMore = Object.assign({}, S.tallyMore, { support: true }); return true; } return false; });
+  useEffect(() => () => { if (auto && (S.tallyMore || {}).support && !S.tallyMoreByHand) S.tallyMore = Object.assign({}, S.tallyMore, { support: false }); S.tallyMoreByHand = false; }, []);
+  return <div className="t1-page" data-ux2-tally={x.connected ? "connected" : "connect"}>
+    {/* a posting this computer's bridge holds (Stop posting): never folded away, nothing ends in silence */}
+    <PostingWait beat={((own.own || {}).beat) || null} hook="panel" />
+    {x.connected ? <><CompaniesCard /><BooksLines /></> : <ConnectCard m={m} />}
+    <AdvFold>
+      <p className="nl-status" data-nl-tally-status={own.state} role="status"><Pill w={line.w === "Done" ? "Done · connected" : line.w === "Problem" ? "Problem" : "New · not connected"} /> <span>{line.text}</span></p>
+      <TallyHome inFold afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />
+    </AdvFold>
+  </div>;
+}
+
 export default function NLTally() {
   // (the six steps stay shown, the owner: "show the 6 steps": the guide keeps the new look's own state, open unless hidden,
   // parts/TallySimple.jsx UI; the old look's S.tsm is never touched from here). Shown again each time the page opens
@@ -165,10 +199,7 @@ export default function NLTally() {
   const { own, rows, free } = portRows(), line = statusLine(own, rows, free);
   return <div className="nl-tally" data-nl-tally={tab}>
     <nav className="nl-tabs" aria-label="Tally">{TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-tallytab={k} aria-current={k === tab ? "page" : undefined} onClick={go(k)}>{w}</button>)}</nav>
-    {tab === "computers" && <>
-      <p className="nl-status" data-nl-tally-status={own.state} role="status"><Pill w={line.w === "Done" ? "Done · connected" : line.w === "Problem" ? "Problem" : "New · not connected"} /> <span>{line.text}</span></p>
-      <TallyHome afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />
-    </>}
+    {tab === "computers" && <OnePage own={own} line={line} />}
     {tab === "sent" && <PostLog />}
     {tab === "activity" && <SyncActivity />}
     {tab === "settings" && <div className="nl-tally-set" data-nl-tally-settings="">

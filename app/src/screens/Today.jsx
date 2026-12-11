@@ -18,6 +18,16 @@ function NotLinkedLine() {
 import { Inbox, ReceiptText, Send, TriangleAlert } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { newLook } from "../newlook/flag.js";
+import { waitingLine } from "../lib/bridgeOff.js";
+// ux wave 2: postings waiting for Tally more than an hour, one line on Home (they waited for days with nothing said)
+function WaitingTally() {
+  const w = waitingLine();
+  if (!w) return null;
+  const since = typeof fmtDateTime === "function" ? fmtDateTime(w.since) : new Date(w.since).toLocaleString("en-IN");
+  return <p className="bk-alert warn" data-home-waiting={w.n} role="status" style={{ margin: "0 0 12px" }}>
+    {(w.n === 1 ? "1 entry" : w.n + " entries") + " waiting for Tally since " + since + ". They post by themselves once FinCom Bridge and Tally are on. "}
+    <button type="button" className="linkbtn" data-home-waiting-go="" onClick={() => { S.tallyTab = "sent"; navHome("tally"); }}>See them</button></p>;
+}
 // the new look: Needs you (the GST API warnings that were in Settings' Needs you)
 const HomeNeeds = lazy(() => import("../newlook/HomeNeeds.jsx"));
 const openAt = (cid, step) => openCompany(cid).then(() => goStep(step, "bills"));
@@ -68,6 +78,7 @@ export default function Today() {
         <Metric label="Ready to post" n={sum("post")} onClick={go("post", "waiting", "post")} tone="indigo" Icon={Send} />
         <Metric label="Needs you" n={sum("look") + (newLook() && window.__nlFirmNeeds ? window.__nlFirmNeeds() : 0)} onClick={go("look", "check", "review")} warn tone="rose" Icon={TriangleAlert} />
       </div>
+      <WaitingTally />
       <AutoToday />
       <MeetToday />
       {<>

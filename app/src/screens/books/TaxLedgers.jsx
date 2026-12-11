@@ -18,6 +18,8 @@
 import "../../../../src/js/99-screen-parts.js";
 import { Editor, changeRow, Example, PleaseCheck, Status, UndoLine, Others, Notices, pleaseLines } from "./Ledgers.jsx";
 import { behind, Working } from "../../lib/behind.jsx";
+import { useEffect } from "react";
+import { autoAccept, isAuto } from "../../lib/ledAuto.js";   // ux wave 2: the near-certain ones accepted by FinCom
 const plural = (k, one, many) => k + " " + (k === 1 ? one : many);
 const money = (v) => "₹" + INR.format(r2(Math.abs(v || 0)));
 const KIND_LABEL = { tds: "TDS ledgers", gst: "GST ledgers", all: "TDS and GST ledgers" };
@@ -44,7 +46,7 @@ function Act({ b, r }) {
   if (S.ledEdit === r.n) return null;
   const change = <button className="linkbtn" data-led-change={r.n} aria-label={"Change " + r.n} onClick={() => changeRow(b, r)}>Change</button>;
   if (r.ok) return <span className="led-act led-act-ok">
-    <span className="cfm-ok" data-led-okby="" data-choice-state="confirmed">{"✓ Confirmed" + (r.okBy ? " by " + r.okBy : "") + (r.okAt ? ", " + fmtDateTime(r.okAt) : "")}</span>
+    <span className="cfm-ok" data-led-okby="" data-choice-state="confirmed">{(isAuto(r) ? "✓ Matched by FinCom" : "✓ Confirmed" + (r.okBy ? " by " + r.okBy : "")) + (r.okAt ? ", " + fmtDateTime(r.okAt) : "")}</span>
     <button className="linkbtn" data-led-unconfirm={r.n} title="Back to “to confirm”, keeping this answer" onClick={() => TaxLed.unconfirm(b, r.n)}>Unconfirm</button>{change}
     {/* a Change (or the check's answer taken) can be undone: the answer before it comes back (LedPage.undoRow) */}
     {r.m && /^(change|check)$/.test(r.m.okHow || "") && r.m.prev !== undefined && <button className="linkbtn" data-led-undo={r.n} title="Put back the answer before this change" onClick={() => LedPage.undoRow(b, r.n)}>Undo change</button>}</span>;
@@ -139,8 +141,11 @@ export default function TaxLedgers({ b, kind: pageKind }) {
   TaxLed.loadExt(cid);
   const job = behind("taxled:" + cid + ":" + kind, ledSig(b, kind), () => ledSteps(b, kind)), all = job.v || NONE, working = !job.v, fresh = job.done;
   if (fresh) TaxLed.auto(b, all.rows.concat(all.more));
+  useEffect(() => { if (fresh) autoAccept(b, kind); });
   const hit = (r) => !q || r.n.toLowerCase().includes(q) || String((r.ans || {}).section || "").toLowerCase().includes(q) || String(r.group || "").toLowerCase().includes(q) || r.says.toLowerCase().includes(q);
-  const rows = all.rows.filter(hit), more = all.more.filter(hit);
+  const rows0 = all.rows.filter(hit), more = all.more.filter(hit);
+  // (ux wave 2) the ones FinCom matched itself: folded under "Matched by FinCom (N) — review", each with Unconfirm
+  const autoRows = rows0.filter(isAuto), rows = rows0.filter((r) => !isAuto(r));
   const shown = rows.concat(more).filter((r) => !r.ok && r.ans && r.ans.what);
   const others = (fresh ? LedPage.others(b) : []).filter((r) => !q || r.n.toLowerCase().includes(q) || String(r.group || "").toLowerCase().includes(q));
   const okN = all.rows.filter((r) => r.ok).length, toN = all.rows.filter((r) => !r.ok).length;
@@ -167,7 +172,11 @@ export default function TaxLedgers({ b, kind: pageKind }) {
         {cos.length > 1 && <select aria-label="Client" data-led-client="" style={{ width: "auto", maxWidth: "100%" }} value={cid} onChange={(ev) => { if (ev.target.value !== cid) Rec.openClientTab(ev.target.value, "books:ledgers"); }}>{cos.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
       </div>
       {working ? <table className="led-t nocards" data-led-table="main"><thead><tr><th>Ledger in your Tally</th><th>FinCom reads it as</th><th className="n">Used in (entries)</th><th>Example entry</th><th className="ac"></th></tr></thead><tbody><tr><td colSpan={5}><Working /></td></tr></tbody></table>
-        : rows.length ? <Table b={b} rows={rows} which="main" /> : <p className="note" data-led-empty="main">{q ? "No " + (kind === "all" ? "GST or TDS" : kind.toUpperCase()) + " ledger matches." : "No " + (kind === "all" ? "GST or TDS" : kind.toUpperCase()) + " ledger yet."}</p>}
+        : rows.length ? <Table b={b} rows={rows} which="main" /> : autoRows.length ? <p className="note" data-led-empty="auto">Nothing to ask: FinCom matched them all (below).</p> : <p className="note" data-led-empty="main">{q ? "No " + (kind === "all" ? "GST or TDS" : kind.toUpperCase()) + " ledger matches." : "No " + (kind === "all" ? "GST or TDS" : kind.toUpperCase()) + " ledger yet."}</p>}
+      {autoRows.length > 0 && <details className="tl-auto" data-tl-auto={autoRows.length}>
+        <summary className="linkbtn" data-tl-auto-open="">{"Matched by FinCom (" + autoRows.length + ") — review"}</summary>
+        <p className="note">Tally’s masters or the day book settle these, so FinCom accepted them. Unconfirm any that is wrong: it comes back to confirm.</p>
+        <Table b={b} rows={autoRows} which="auto" /></details>}
       {tallyHits.length > 0 && <div className="tl-tallyhits" data-tl-tally-hits="">
         <p className="note">{"Other ledgers in Tally matching “" + S.ledQ + "”: choose Change to count one as a TDS or GST ledger."}</p>
         <table className="led-t nocards"><tbody>{tallyHits.map((l) => <tr key={l.name} data-tl-tally-hit={l.name}><td><span className="led-name">{l.name}</span>{l.group && <div className="nr">{l.group}</div>}</td>

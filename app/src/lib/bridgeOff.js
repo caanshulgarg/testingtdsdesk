@@ -1,0 +1,61 @@
+// UX wave 2 (the first-time audit: postings sat "waiting" for days while the FinCom Bridge that posts them was off, and
+// nothing told the person). Two things, page-side only, from what FinCom already reads:
+//   1. before a posting is queued in FinCom's cloud (src/js/24 Bridge.post, its cloud branch, asks globalThis.FCOffAsk):
+//      the bridge that will post it (TCloud.postThrough, the posting's own rule) not heard for more than 3 minutes ->
+//      "FinCom Bridge is off on Office computer: your entries will wait until it's back", with "Post anyway (they'll wait)"
+//      or Cancel. The computer is said by its label only (PcName.label: "this computer", "Computer 2", the name a person gave
+//      it), never its Windows name or a login. A bridge answering this browser with the company open: nothing asked.
+//      The answer is kept for the client a little while, so one press that sends several postings asks once;
+//   2. Home's line for postings still waiting for Tally after an hour (CloudJobs, the Post page's own list):
+//      "N entries waiting for Tally since …" (waitingLine).
+// Nothing new is asked of the bridge, of Tally or of FinCom's cloud.
+import { ledgersLacking, groupGuess, lacksAsk, lacksWords } from "./tallyLacks.js";
+/* global TCloud, Bridge, PcName, askConfirm, esc, bridgeLive, CloudJobs, fmtDateTime */
+export const OFF_MS = 3 * 60000;
+const said = {};   // cid -> {yes, at}
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+// the bridge that will post this client's entries, when it has not been heard for over 3 minutes: {label, at} | null
+export function bridgeOffFor(co, now = Date.now()) {
+  try {
+    if (!co || typeof TCloud !== "object" || !TCloud.on() || typeof TCloud.postThrough !== "function") return null;
+    if (typeof bridgeLive === "function" && bridgeLive(co)) return null;
+    const r = TCloud.postThrough(co);
+    if (!r || !r.device) return null;
+    const at = Date.parse(r.at || "") || 0;
+    if (!at || now - at <= OFF_MS) return null;   // (never heard at all: nothing known to say; the Post page says it)
+    const label = typeof PcName === "object" && PcName.label ? PcName.label(r.device.id) : "the Tally computer";
+    return { label: label || "the Tally computer", at };
+  } catch (e) { return null; }
+}
+export const offWords = (x) => "FinCom Bridge is off on " + x.label + ": your entries will wait until it's back";
+// true: go on (on, or the person chose Post anyway); false: the person chose Cancel
+export async function offAsk(co) {
+  const x = bridgeOffFor(co);
+  if (!x || typeof askConfirm !== "function") return true;
+  const k = co.id, s = said[k];
+  if (s && Date.now() - s.at < (s.yes ? 10 * 60000 : 15000)) return s.yes;
+  const e = typeof esc === "function" ? esc : (t) => String(t);
+  const heard = x.at && typeof fmtDateTime === "function" ? " It was last heard " + fmtDateTime(x.at) + "." : "";
+  const yes = await askConfirm({ title: cap(offWords(x)), ok: "Post anyway (they'll wait)",
+    body: '<p data-bridge-off="">' + e(heard.trim()) + " Turn that computer on and start FinCom Bridge there. Or post now: the entries go to Tally by themselves once it is back.</p>" });
+  said[k] = { yes: !!yes, at: Date.now() };
+  return !!yes;
+}
+if (typeof globalThis === "object") Object.assign(globalThis, { FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
+
+// ---------- Home: postings waiting for Tally for more than an hour
+export const WAIT_MS = 60 * 60000;
+export function waitingLong(list, now = Date.now()) {
+  const js = [].concat(list || []).filter((j) => j && j.status === "waiting" && !j.dismissed_at && now - (Date.parse(j.created_at || "") || now) > WAIT_MS);
+  if (!js.length) return null;
+  const n = js.reduce((a, j) => a + Math.max(1, (Number(j.n) || 0) - (Number(j.done) || 0)), 0);
+  const since = js.map((j) => Date.parse(j.created_at)).sort((a, b) => a - b)[0];
+  return { n, since, jobs: js.length };
+}
+export function waitingLine(now = Date.now()) {
+  try {
+    if (typeof CloudJobs !== "object") return null;
+    // (the list as FinCom last read it: a client opened, the Post page, the bell; Home reads nothing of its own)
+    return waitingLong(CloudJobs.list, now);
+  } catch (e) { return null; }
+}

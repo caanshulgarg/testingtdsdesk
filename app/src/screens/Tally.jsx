@@ -379,7 +379,7 @@ function lastEntryAt(r) {
   return best;
 }
 // FinCom Bridge's setup on this site: {file, href (with its fingerprint), dl (the plain address), version, sha}
-function setupOf(m) {
+export function setupOf(m) {
   const set = m && m.setup;
   if (!set) return null;
   const file = set.url.split("/").pop();
@@ -993,7 +993,10 @@ function Staged({ children }) {
 }
 // For support (next-tally-simple): closed by default (S.tallyMore.support, kept while FinCom is open)
 // next-tally-page-redesign: "Advanced (for support)", closed by default, everything that is not the top line and the table
-function ForSupport({ children }) {
+// (ux wave 2: flat, inside the new look's one "Advanced (for support)" fold, newlook/Tally.jsx: its parts at once, no
+// second toggle)
+function ForSupport({ children, flat = false }) {
+  if (flat) return <div className="tsupport-body" data-support-body="" style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 12 }}><Staged><PcMap />{children}</Staged></div>;
   const open = moreOpen("support");
   return <section className="pane tsupport" data-for-support="" data-support-open={open ? "" : undefined} style={{ padding: "8px 16px" }}>
     <button type="button" className="tsupport-toggle" data-more-toggle="support" data-support-toggle="" aria-expanded={open ? "true" : "false"} onClick={() => moreFlip("support")}>
@@ -1225,7 +1228,7 @@ const TALLY_TABS = [["computers", "Tally"], ["activity", "Sync activity"], ["sen
 const goTab = (id) => { S.tallyTab = id; if (id === "activity") Rec.act.at = 0; render(); window.scrollTo(0, 0); };
 // sourcesSlot: the mount point for 2.4.1's two-data-locations card (SourceCards on next-241), drawn inside Needs you
 // afterSimple: the new look's "This computer" (its ports) and computers, drawn under the steps and the companies
-export default function TallyHome({ connectStep = null, sourcesSlot = null, afterSimple = null, advanced = null }) {
+export default function TallyHome({ connectStep = null, sourcesSlot = null, afterSimple = null, advanced = null, inFold = false }) {
   const m = useSetup();
   // the page is named in the top bar (one heading, spec I)
   if (S.tallyOld) return <OldBridge />;
@@ -1239,7 +1242,7 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
   // signed out: Connect Tally needs the firm account (the link is kept in FinCom’s cloud), so it is not shown and nothing
   // asks to sign in (stay signed in, the owner, 13-Nov-2026); this browser's own bridge connect is under Advanced
   if (!TCloud.on()) return <><DownloadHead set={setupOf(m)} m={m} />{afterSimple}
-    <ForSupport>{advanced}<InstallAgain m={m} rows={rows} /><PageMore rows={rows} latest={latest} m={m} cards={[]} connectStep={connectStep} /></ForSupport></>;
+    <ForSupport flat={inFold}>{advanced}<InstallAgain m={m} rows={rows} /><PageMore rows={rows} latest={latest} m={m} cards={[]} connectStep={connectStep} /></ForSupport></>;
   // next-tally-own-status: a member of staff finds only their own bridge's card under Advanced (heard in the last 7
   // days), never another's. The owner still has each bridge's card there: its settings are the owner's alone (resume
   // reading, posting settings, the main bridge, the member's link) and have no other place yet
@@ -1253,7 +1256,8 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
   const dl = set ? <a className="btn" data-tsm-download="" href={set.href} download={set.file}>Download FinCom Bridge</a> : <DownloadBtn m={m} />;
   // next-tally-progress (the owner's single page): the bridge's Download, top right in every state
   const head = <DownloadHead set={set} m={m} />;
-  const panel = <ConnectThisComputer download={<span className="note">Press Download FinCom Bridge, in the step marked “Do this now”.</span>} linked={gx.done.install && Bridge.on()} />;
+  // (ux wave 2: in the new look the one "Connect Tally in 3 steps" card above has the look and the code box: not twice)
+  const panel = inFold ? null : <ConnectThisComputer download={<span className="note">Press Download FinCom Bridge, in the step marked “Do this now”.</span>} linked={gx.done.install && Bridge.on()} />;
   return <>
     {head}
     <GuideRefresh />
@@ -1263,7 +1267,7 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
     {ctl.err && <p className="bk-alert bad" data-control-err="" style={{ margin: "6px 0 0" }}><Msg text={ctl.err} /></p>}
     {ctl.ok && <p className="note" data-control-ok="" style={{ margin: "6px 0 0" }}>{ctl.ok}</p>}
     <NeedsYou sources={sourcesSlot} />
-    <ForSupport>
+    <ForSupport flat={inFold}>
       {advanced}
       <SupportTools checkAgain={checkAgain} />
       <InstallAgain m={m} rows={rows} />

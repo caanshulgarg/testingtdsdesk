@@ -329,6 +329,8 @@ const Bridge = {
     const words = o => { [].concat(o.results || []).forEach(x => { if (x && x.ok && postAltered(x)) x.altered = Math.max(1, num(x.altered)); if (x) x.word = postWord(x); }); return o; };
     if (viaZoho){ const outZ = await ZohoB.post(coP, payload, onProgress); outZ.results = [].concat(outZ.results || []).concat(refused); return words(outZ); }
     if (viaCloud){
+      // ux wave 2: the posting bridge not heard for 3 minutes: said, Post anyway or not (app/src/lib/bridgeOff.js)
+      if (typeof FCOffAsk === "function" && !(await FCOffAsk(coP))) throw {code: "cancelled", message: "Not posted: FinCom Bridge is off. Nothing was queued."};
       const outC = await CloudPost.run(coP.id, payload, onProgress, onChecked ? chk => { words(chk); onChecked(chk); } : onChecked, {inRun});
       outC.results = [].concat(outC.results || []).concat(refused);
       return words(outC);

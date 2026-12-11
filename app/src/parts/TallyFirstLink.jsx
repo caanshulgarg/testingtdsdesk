@@ -133,7 +133,7 @@ export async function linkFirm() {
   if (typeof render === "function") render();
 }
 
-function useWatch(linked) {
+export function useWatch(linked) {
   useEffect(() => {
     if (linked) return undefined;
     let stop = false;

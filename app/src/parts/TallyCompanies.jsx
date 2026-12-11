@@ -737,7 +737,7 @@ export function LedgerBar({ cid, where = "row", company = "" }) {
   if (stuck) return <div className="tco-sync bad" data-tco-sync="stuck" data-tco-stuck={x.err ? "error" : x.late && !x.why ? "late" : "why"} data-tco-where={where} role="status">
     <span data-tco-sync-why="" data-tco-step={sn || undefined}>{sn ? stepTitle(sn) : why0}</span>
     <span className="tco-sync-acts"><button className="btn small" data-tco-sync-again={cid} onClick={() => firstSync(cid, name, { now: true })}>Try again</button>
-      {sn > 0 && <button type="button" className="linkbtn" data-tco-sync-steps={sn} onClick={() => globalThis.FCGoSteps && globalThis.FCGoSteps()}>See the 6 steps</button>}</span>
+      {sn > 0 && <button type="button" className="linkbtn" data-tco-sync-steps={sn} onClick={() => globalThis.FCGoSteps && globalThis.FCGoSteps()}>{globalThis.FCStepsLabel ? globalThis.FCStepsLabel() : "See the 6 steps"}</button>}</span>
     {!led && where !== "books" && <Masters cid={cid} />}</div>;
   if (running) { const of = x.prog ? Number(x.prog.of) || 0 : 0, rd = x.prog ? Math.min(Number(x.prog.read) || 0, of || Infinity) : 0, pct = of > 0 ? Math.round(100 * rd / of) : 0;
     const left = timeLeft(x, of);
@@ -966,7 +966,7 @@ export function MastersLine({ cid }) {
     {/* the client's Tally section: this login's Connect Tally step not done, with the steps' Check again (nothing to do next time: it reconnects by itself) */}
     {step && <p className="note bad" data-masters-step={step.n} style={{ margin: "0 0 4px" }}>{"Step " + step.n + " of 6: " + step.title + " — not done. "}
       <button type="button" className="linkbtn" data-masters-recheck="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>{" · "}
-      <button type="button" className="linkbtn" data-masters-steps={step.n} onClick={() => globalThis.FCGoSteps && globalThis.FCGoSteps()}>See the 6 steps</button></p>}
+      <button type="button" className="linkbtn" data-masters-steps={step.n} onClick={() => globalThis.FCGoSteps && globalThis.FCGoSteps()}>{globalThis.FCStepsLabel ? globalThis.FCStepsLabel() : "See the 6 steps"}</button></p>}
     {/* (the step line may go while it checks: "Checking…" and the words stay here) */}
     {(said || ck) && <p className="note" data-checked="" role="status" style={{ margin: "0 0 4px" }}>{ck ? "Checking…" : said}</p>}
     <p style={{ margin: "0 0 4px" }}><b data-masters-head="">{head}</b>{" "}<span className="note" data-masters-auto="">{"(" + AUTO_WORDS + (lt ? "; last checked " + lt : "") + ")"}</span>{" "}

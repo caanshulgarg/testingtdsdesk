@@ -5,6 +5,8 @@
 // challans with what is unconsumed and the way to the challan register.
 // The amounts are TDSYear.quarters (src/js/18) as before; a cell's status comes from that return's checks
 // (tds/Validate.jsx checkReturn), the same count the return's Validate & file shows.
+import { autoAccept } from "../../lib/ledAuto.js";
+import { useEffect } from "react";
 import "../../../../src/js/99-screen-parts.js";
 import ExcelTools from "../../parts/ExcelTools.jsx";
 import More from "../../parts/More.jsx";
@@ -52,6 +54,8 @@ function dueNow(fy, all) {
 }
 
 function LedgerLine({ b }) {
+  // ux wave 2: the near-certain ones accepted by FinCom first (lib/ledAuto.js): only the rest are counted here
+  useEffect(() => { autoAccept(b, "tds"); });
   const p = TaxLed.pending(b, "tds");
   if (!p.length) return null;
   return <p className="tg-ledline hc-led" data-ledger-banner="" title={"Still to confirm: " + p.slice(0, 6).map((x) => x[0]).join(", ") + (p.length > 6 ? " and " + (p.length - 6) + " more" : "")}>

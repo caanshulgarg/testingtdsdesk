@@ -267,9 +267,12 @@ with sync_playwright() as p:
         beat: {at: now, windowsUser: 'OFFICE-SERVER\\\\usera', computer: 'OFFICE-SERVER', bridgePort: 9105, tallyPort: 9034, ports: [{port: 9034, ok: true}, {port: 9000, skipped: true, error: 'Tally of userb'}]}}, main_bridge: 'b1'}];
       navHome('tally'); }""")
     pg.wait_for_timeout(2500)
+    # (ux wave 2: the page's top is the one card, Connect Tally in 3 steps or the companies in Tally; the status line, the six
+    # steps and the ports are under Advanced (for support): tests/run_ux_wave2.py)
+    ok(pg.locator("#app [data-ux2-tally]").count() == 1 and pg.locator("#app [data-nl-tally-status]").count() == 0, "the one card at the top; the status line under Advanced")
+    if not pg.locator("#app [data-support-body]").count(): pg.click("#app [data-support-toggle]"); pg.wait_for_timeout(1500)
     line = pg.locator("[data-nl-tally-status]").inner_text() if pg.locator("[data-nl-tally-status]").count() else ""
     ok("Connected." in line and "Tally is open" in line and "port" not in line.lower(), "the status line in plain words, the ports under Advanced (ux wave 1) (%s)" % line)
-    if not pg.locator("#app [data-support-body]").count(): pg.click("#app [data-support-toggle]"); pg.wait_for_timeout(1500)
     ok(pg.locator("[data-tsm-step]").count() == 6, "the six steps shown (%d)" % pg.locator("[data-tsm-step]").count())
     who = pg.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-nl-port]')].map((r) => [r.dataset.nlPort, r.querySelector('[data-nl-port-who]').dataset.nlPortWho]))")
     ok(who.get("9105") == "you" and who.get("9034") == "you", "your bridge and your Tally: In use by you (%s)" % who)

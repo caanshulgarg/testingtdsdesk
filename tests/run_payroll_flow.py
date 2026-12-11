@@ -245,7 +245,9 @@ try:
         ok(not pg.locator("[data-create-emps]").is_disabled() and "Create this employee in Tally" in txt(pg, "[data-create-emps]"), "a bridge that takes it: “Create this employee in Tally”")
         shot(pg, "create-employees", "[data-post=tally]")
         n0 = len(pg.evaluate("() => window.__f.posts"))
-        ok("Create this employee in Tally, then post." in txt(pg, "[data-approve-why]") and pg.locator("[data-reread-emps]").count() == 1, "one employee: “Create this employee in Tally”; “Read Tally’s employees again” offered")
+        # (ux wave 2: a bridge that takes it: ONE button, "Create it in Tally and post", under "Tally doesn’t have: …")
+        ok(txt(pg, "[data-approve]") == "Create it in Tally and post" and not pg.locator("[data-approve]").is_disabled() and "Tally doesn’t have: Mehta, Sunil" in txt(pg, "[data-tally-lacks]") and pg.locator("[data-reread-emps]").count() == 1,
+           "one employee: “Tally doesn’t have: Mehta, Sunil”, one button “Create it in Tally and post”; “Read Tally’s employees again” offered (%s)" % txt(pg, "[data-approve]"))
         pg.click("[data-reread-emps]"); settle(pg, 500)
         ok("Could not read Tally’s employees again" in txt(pg, "[data-emp-created]") or "Read Tally’s employees again:" in txt(pg, "[data-emp-created]"), "Read again: said what came of it (%s)" % txt(pg, "[data-emp-created]"))
         pg.click("[data-create-emps]"); pg.wait_for_function("() => /Not created/.test((document.querySelector('[data-emp-created]') || {}).textContent || '')", timeout=10000); settle(pg, 300)
@@ -286,6 +288,18 @@ try:
         ok(rr["exc"] == "tallyrefused" and rr["err"] == "tallyrefused" and rr["words"] == "Tally refused it: Cost Centre 'Zed Madeup' does not exist!" and rr["led"] == "ledger", "exceptions or errors, nothing created: “Tally refused it” in Tally's words (%s)" % rr)
         ok(rr["alt"] == "incomplete" and rr["cr"] == "incomplete" and rr["none"] == "incomplete", "altered, created, or no exception text: as before; a missing ledger keeps its own reason (%s)" % rr)
         ok(len([x for x in prims(pg) if x]) <= 1, "never two primary buttons (%s)" % prims(pg))
+        print("== 3b. ux wave 2: Create it in Tally and post, one press")
+        pg.evaluate("() => { window.__f.bridge = {version: '2.5.24', caps: ['payrollEmployees']}; window.__f.voucherAnswer = 'ok'; window.__f.masterAnswer = 'ok'; window.__f.entry = Object.assign({}, window.__f.entry, {state: 'ready'}); S.books.payroll.employees = S.books.payroll.employees.filter((e) => e.name !== 'Mehta, Sunil'); return true; }")
+        remount(pg)
+        n1 = len(pg.evaluate("() => window.__f.posts"))
+        ok(txt(pg, "[data-approve]") == "Create it in Tally and post", "the one button (%s)" % txt(pg, "[data-approve]"))
+        pg.click("[data-approve]")
+        try: pg.wait_for_function("(n) => window.__f.posts.length >= n + 2", arg=n1, timeout=20000)
+        except Exception: pass
+        settle(pg, 1200)
+        ps = pg.evaluate("() => window.__f.posts")[n1:]
+        ok(len(ps) >= 2 and ps[0]["masters"] and not ps[0]["vouchers"] and ps[0]["masters"][0]["xml"].startswith('<COSTCENTRE NAME="Mehta, Sunil"') and any(x["vouchers"] for x in ps[1:]),
+           "one press: the employee created (its master request), then the salary posted (%s)" % [(len(x["masters"]), len(x["vouchers"])) for x in ps])
         ctx.close(); br.close()
 finally:
     srv.shutdown()

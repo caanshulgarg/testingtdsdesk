@@ -167,8 +167,13 @@ export async function approveJournal(e, o = {}) {
   const list = await A.clientLedgers(co, true), v0 = e.voucher || {}, d8_ = d8(v0.date);
   const v = { id: voucherId(e.dedupe), type: "Journal", date: d8_.slice(0, 4) + "-" + d8_.slice(4, 6) + "-" + d8_.slice(6, 8), narration: v0.narration || "",
     lines: (v0.lines || []).map((l) => ({ ledger: l.ledger, dr: l.dr || "", cr: l.cr || "" })) };
-  const probs = A.voucherProblems(v, A.ledgerIndex(list), null);
+  // ux wave 2: the ledgers FinCom's copy of the client's Tally lacks: "Tally doesn't have: X, Y", one button that creates
+  // them (the LEDGER master Import FinCom already sends) and posts. The copy empty or unknown: Tally decides, as before
+  const L = await import("../../lib/tallyLacks.js"), lk = L.ledgersLacking([v], list, A.ledKey);
+  const probs = A.voucherProblems(v, lk.known ? A.ledgerIndex(list) : null, null).filter((w) => !/^FinCom has no Tally ledger list/.test(w) && !(lk.known && lk.missing.length && / is not a ledger in the client's Tally\.$/.test(w)));
   if (probs.length) { tell(probs[0]); return false; }
+  let masters = [];
+  if (lk.missing.length) { const a = await L.lacksAsk(lk.missing, A.postCompany(co)); if (!a.go) { tell(a.why); return false; } masters = a.masters; }
   // (review M3) claimed on the server first (ready -> approving, one person at a time); refused: nothing posted
   try { const c = await rpc("entry_claim", { p_id: e.id }); if (c && c.ok === false) { tell(c.why || "This entry is not ready."); return false; } }
   catch (x) { tell(String((x && x.message) || x).replace(/^.*?ERROR:\s*/, "") || "This entry is not ready."); return false; }
@@ -176,7 +181,7 @@ export async function approveJournal(e, o = {}) {
   { const moved = await stillAsChecked(e); if (moved) { await rpc("entry_release", { p_id: e.id, p_why: moved.slice(0, 200) }).catch(() => null); tell(moved); return false; } }
   const d = { id: v.id, from: "daily", dedupe: e.dedupe, night_entry: e.id, title: e.why || e.reason, vouchers: [v], created: new Date().toISOString(), by: A.me() };
   let r = null, res = {};
-  try { r = await A.postDraft(co, d, list); res = (d.results || {})[v.id] || {}; }
+  try { r = await A.postDraft(co, d, list, undefined, masters.length ? { masters } : undefined); res = (d.results || {})[v.id] || {}; }
   catch (x) { r = { ok: false, error: String((x && x.message) || x) }; }
   if (!r || !r.ok || res.state === "failed") {
     if (r && r.ok) await A.Drafts.save(cid, Object.assign(d, { state: "failed" }), "Tally did not take it");

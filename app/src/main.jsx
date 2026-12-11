@@ -43,6 +43,8 @@ import("./lib/gstr1Fix.js").then(() => { try { if (typeof Engine === "object" &&
   try { if (typeof S === "object" && S.books && S.books.r1Fix) render(); } catch (e) { /* drawn later */ } }).catch((e) => staleReload(e, true));
 // next-24q-ready: the payroll read for the 24Q pages and TCloud.load (PayLoad, src/lib/payLoad.js)
 import "./lib/payLoad.js";
+// ux wave 2: the posting bridge off for 3 minutes, said before a posting is queued (Bridge.post asks FCOffAsk)
+import "./lib/bridgeOff.js";
 // next-fix-bankswitch: a receipt's sales invoice (matchSalesInvoice, src/js/21) found without trying every two invoices
 import "./lib/salesMatch.js";
 // next-fix-audit-bank: the bank lines' checks (balances, links to bills and invoices, accounts): src/js/22-bank-guards.js

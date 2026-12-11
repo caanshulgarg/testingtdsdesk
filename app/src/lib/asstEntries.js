@@ -234,7 +234,8 @@ async function postNow(co, d, todo, company, g, at, draw, opt) {
   };
   let out;
   try {
-    out = await Bridge.post({ company, client: co.id, masters: [], vouchers: todo.map((v) => ({ id: v.id, xml: draftVoucherXml(v, co, g) })) },
+    // (ux wave 2: opt.masters, the ledgers Tally lacks, created first in the same posting: lib/tallyLacks.js)
+    out = await Bridge.post({ company, client: co.id, masters: (opt && opt.masters) || [], vouchers: todo.map((v) => ({ id: v.id, xml: draftVoucherXml(v, co, g) })) },
       (pj) => { d.progress = pj && pj.message ? pj.message + (pj.total ? " (" + (pj.done || 0) + " of " + pj.total + ")" : "") : "Posting\u2026"; draw(); },
       (chk) => { take(chk.results); Drafts.save(co.id, d, "Tally's check after posting: " + summary(d)).then(draw); }, opt);
   } catch (e) {

@@ -21,6 +21,8 @@
 // for the first time opens on its first part (S.gstSeen).
 // GSTLock's checks of a change (pair, twoB, guardBooks) come with the GST and books screens, not in legacy.js (build.py lazy_files)
 // next-room-2: GSTX's working for the GST screens (not in the program every page loads)
+import { autoAccept } from "../lib/ledAuto.js";
+import { useEffect } from "react";
 import "../../../src/js/99-screen-parts.js";
 import "../../../src/js/56-gst-recon-filed.js";
 import "../../../src/js/47-gst-lock-checks.js";
@@ -251,6 +253,8 @@ function ReturnXl({ part, sub, noReturn }) {
 
 // t70: the ledgers still to confirm, as a pill in the return card's first row (the full sentence was a banner above)
 function LedgerPill({ b }) {
+  // ux wave 2: the near-certain ones accepted by FinCom first (lib/ledAuto.js): only the rest are counted here
+  useEffect(() => { autoAccept(b, "gst"); });
   const p = TaxLed.pending(b, "gst");
   if (!p.length) return null;
   return <p className="tg-ledline tg-pill" data-ledger-banner="" title={"The figures use guesses and the return files wait. Still to confirm: " + p.slice(0, 6).map((x) => x[0]).join(", ") + (p.length > 6 ? " and " + (p.length - 6) + " more" : "")}>
