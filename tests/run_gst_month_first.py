@@ -133,6 +133,10 @@ def main():
             rows = E(TABROWS)
             ok(len(rows) <= 1, "a part opened (input register): one row of tabs at most (%s)" % rows)
             month()
+            pg.click("#app [data-month-card='r3b'] [data-card-open]"); W(1500)
+            inpage = E("() => [...document.querySelectorAll('#app [data-gst-page] nav, #app [data-gst-page] [role=tablist]')].filter((n) => n.offsetParent && n.querySelectorAll('button, a').length > 1).map((n) => n.getAttribute('aria-label') || n.className)")
+            ok(len(inpage) <= 1, "GSTR-3B opened: one row of tabs on the GST page, the return's own (%s)" % inpage)
+            month()
         tryit("4", s4)
 
         def s5():

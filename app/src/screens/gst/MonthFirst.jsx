@@ -27,7 +27,8 @@ export const todayIso = () => (typeof DueList === "object" ? DueList.today() : n
 const addDays = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 const day = (iso) => (iso ? fmtDate(iso) : "");
-const onDay = (s) => (s ? GSTAmend.dmy(String(s).replace(/-/g, "")) : "");
+// a filing date, as the due date is shown (kept as yyyy-mm-dd; anything else as the year grid shows it)
+const onDay = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? fmtDate(s) : s ? GSTAmend.dmy(String(s).replace(/-/g, "")) : "");
 const isFiled = (reg, form, ym) => !!(GSTV.filedOn(reg, form, ym) || (GSTV.copies(reg, form, ym)[0] || {}).arnDate);
 
 // the months the books in FinCom have (as the year's grid reads them)
@@ -48,7 +49,9 @@ export function monthToWork(reg, today) {
   cands.sort();
   const last = cands[cands.length - 1], fy = GSTF.fyOf(last);
   const from = String((typeof CO === "function" && CO() || {}).trackFrom || ""), start = typeof DueList === "object" ? DueList.gstStart(S.books, reg) : "";
-  const list = cands.filter((m) => GSTF.fyOf(m) === fy && (!start || m >= start) && (!from || nextYm(m) >= from));
+  // the year before too once FinCom keeps its filings (as Smart.gstDue): in April and May its March is still due
+  const kept = {}, tracked = (f) => (f in kept ? kept[f] : (kept[f] = fyMonths(f).some((m) => isFiled(reg, "r1", m) || isFiled(reg, "r3b", m))));
+  const list = cands.filter((m) => (GSTF.fyOf(m) === fy || tracked(GSTF.fyOf(m))) && (!start || m >= start) && (!from || nextYm(m) >= from));
   const open = list.find((m) => !(isFiled(reg, "r1", m) && isFiled(reg, "r3b", m)));
   if (open) return open;
   if (!list.length) return last;
