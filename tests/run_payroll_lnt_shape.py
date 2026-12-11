@@ -244,12 +244,12 @@ try:
         vx = [v["xml"] for pl in pg.evaluate("() => window.__f.posts") for v in (pl.get("vouchers") or [])]
         ok(len(vx) == 1, "one voucher (%d)" % len(vx))
         x = vx[0] if vx else ""
-        emps = dict(re.findall(r"<EMPLOYEENAME>(.*?)</EMPLOYEENAME>\n<AMOUNT>(.*?)</AMOUNT>", x))
+        emps = dict(re.findall(r"<EMPLOYEENAME>(.*?)</EMPLOYEENAME>\n<EMPLOYEESORTORDER>\d+</EMPLOYEESORTORDER>\n<AMOUNT>(.*?)</AMOUNT>", x))
         ok(sorted(emps) == sorted(e[0] for e in EMPS) and all(Decimal(emps[e["name"]]) == -e["net"] for e in EXP), "every employee, each at minus the sheet's Total Payable")
         per = {}
         for blk in re.findall(r"<EMPLOYEEENTRIES.LIST>.*?</EMPLOYEEENTRIES.LIST>", x, re.S):
             n = re.search(r"<EMPLOYEENAME>(.*?)</EMPLOYEENAME>", blk).group(1)
-            per[n] = {h: (s, Decimal(a)) for h, s, a in re.findall(r"<PAYHEADNAME>(.*?)</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\n<AMOUNT>(.*?)</AMOUNT>", blk)}
+            per[n] = {h: (s, Decimal(a)) for h, s, a in re.findall(r"<PAYHEADNAME>(.*?)</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>\d+</PAYHEADSORTORDER>\n<AMOUNT>(.*?)</AMOUNT>", blk)}
         good = True
         for e in EXP:
             h = per.get(e["name"], {}); want = {"Basic Salary": -e["earn"][0], "Special Allowance": -e["earn"][1], "House Rent Allowance": -e["earn"][2], "PF Employee Contribution": e["pf"], "ESIC Employee Contribution": e["esi"],
@@ -257,8 +257,9 @@ try:
             want = {k: v for k, v in want.items() if v}
             if {k: v[1] for k, v in h.items()} != want: good = False; print("    ", e["name"], {k: str(v[1]) for k, v in h.items()}, {k: str(v) for k, v in want.items()})
         ok(good, "each employee's pay heads as the step 2 table: earnings (Basic (2)...), TDS on TDS Payable U/S 192B, PF on PF Employee Contribution, ESIC, GMC, the advance on Other Deduction")
-        led = re.findall(r"<LEDGERNAME>(.*?)</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>(.*?)</AMOUNT>", x)
-        ok(led == [("Salary Payable", str(sum(e["net"] for e in EXP)))], "the net to Salary Payable, the sheet's Total Payable (%s)" % led)
+        # (next-fix-payroll-xml) as Tally's own export: the payable the voucher's party, no ledger line; the employees' sum the net
+        led = re.findall(r"<PARTYLEDGERNAME>(.*?)</PARTYLEDGERNAME>", x); net = -sum(Decimal(a) for a in re.findall(r"<EMPLOYEESORTORDER>\d+</EMPLOYEESORTORDER>\n<AMOUNT>(.*?)</AMOUNT>", x))
+        ok(led == ["Salary Payable"] and "<LEDGERNAME>" not in x and net == sum(e["net"] for e in EXP), "the net to Salary Payable, the sheet's Total Payable (%s %s)" % (led, net))
         ok("Employer" not in x and "ADMIN" not in x and "EDIL" not in x, "no employer's PF or ESI in the voucher")
         print("== 4. Post as Journal: the same table, each earning its own Dr line, refusals said plainly")
         pg.click("[data-change='2']"); settle(pg, 400); pg.click("[data-post-as=journal]"); settle(pg, 400)

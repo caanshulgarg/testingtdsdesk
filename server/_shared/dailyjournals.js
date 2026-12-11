@@ -437,6 +437,50 @@ export function lineClash(heads, lines) {
   by.forEach((hs, l) => { if (hs.length > 1 && !hs.every((h) => h.kind === "earn") && !SHARE.some((s) => hs.every((h) => s.has(h.key)))) w.push("“" + l + "” is picked for both " + hs.map((h) => h.label).join(" and ") + ". Pick a different ledger for one of them"); });
   return w.join(". ");
 }
+// (next-fix-payroll-xml, 11-Dec-2026: Tally refused the payroll journal, "created 0 of 1, exceptions 1") a ledger of
+// Tally's payroll (tally_ledgers.for_payroll: a pay head; never the salary payable, the net) is split by
+// employee in Tally, as the client's own journals to such ledgers are (each line's cost centres, the employees, under the
+// Primary Cost Category, summing to the line). Each such line of the journal carries cc: [{name (the employee as on the
+// sheet), amt}], in the sheet's order, from each row's own figures; the employee's name in Tally and their cost category
+// are put in on Approve (app/src/lib/tallyPayroll.js journalCentres, from Tally's employees). Exact or nothing: an amount
+// below nil, or shares that do not add up to the line to the paisa, is said
+// part(r, key): the row's paise for a head key ("earn:Basic", "gross", "tds", "pt", "pfEmp", "esiEmp", "ded:GMC", "net",
+// "er:pf:dr" ...); share: [{ledger, dr, key}] each journal head with its ledger and side
+export const payLedgersOf = (tp) => new Set([].concat((tp && tp.heads) || [], (tp && tp.notEarn) || []).map(String));
+export function rowPart(r, key) {
+  const earned = Object.values(r.earn || {}).some((a) => P(a));
+  if (key === "gross") return earned ? 0 : P(r.gross);
+  if (key.startsWith("earn:")) return earned ? P((r.earn || {})[key.slice(5)]) : 0;
+  if (key.startsWith("ded:")) return P((r.ded || {})[key.slice(4)]);
+  if (key === "net") return P(sheetNet(r));
+  if (/^er:pf:/.test(key)) return P(r.pfEr);
+  if (/^er:esi:/.test(key)) return P(r.esiEr);
+  return P({ tds: r.tds, pt: r.profTax, pfEmp: r.pf, esiEmp: r.esi }[key]);
+}
+export function withCentres(lines, rows, share, payLeds, o = {}) {
+  if (!payLeds || !payLeds.size) return { lines };
+  // (review of 0301fd88d) the salary payable (the net) is never split: the client's own journals split the pay heads
+  // (earnings, deductions, the employer's contributions) and never the salary payable
+  const never = new Set([].concat(o.never || []).filter(Boolean).map(String));
+  share.filter((h) => h.key === "net").forEach((h) => never.add(String(h.ledger)));
+  const out = [];
+  for (const l of lines) {
+    const dr = !!P(l.dr), total = P(dr ? l.dr : l.cr);
+    if (!payLeds.has(String(l.ledger)) || never.has(String(l.ledger))) { out.push(l); continue; }
+    const by = new Map();
+    share.filter((h) => h.ledger === l.ledger && !!h.dr === dr && h.key !== "net").forEach((h) => (rows || []).forEach((r) => { const p = rowPart(r, h.key); if (p) by.set(r.name, (by.get(r.name) || 0) + p); }));
+    const cc = Array.from(by).filter(([, p]) => p).map(([name, p]) => ({ name, p }));
+    const neg = cc.find((c) => c.p < 0);
+    if (neg) return { why: neg.name + "'s share of " + l.ledger + " is below nil. Book it by hand." };
+    if (!cc.length) { out.push(l); continue; }
+    // (review) rounding: the shares a paisa an employee at most from the line: the difference to the largest share
+    const diff = total - cc.reduce((t, c) => t + c.p, 0);
+    if (diff && Math.abs(diff) <= cc.length) { const big = cc.reduce((a, c) => (c.p > a.p ? c : a), cc[0]); big.p += diff; }
+    else if (diff) return { why: "the employees' shares of " + l.ledger + " come to " + inr(R(total - diff)) + ", the line is " + inr(R(total)) + " (" + inr(R(Math.abs(diff))) + " apart). Check each employee's figure for it on the salary sheet, then make the entry again." };
+    out.push(Object.assign({}, l, { cc: cc.map((c) => ({ name: c.name, amt: R(c.p) })) }));
+  }
+  return { lines: out };
+}
 // (next-fix-payroll-tds) the payroll journal's ledgers for the month's totals: each role the totals need, with the ledger
 // used (the Payroll page's pick, a Daily Check pick, or the one certain by name and group) or the choices to pick from.
 // inp: Daily Check's input (inp.payroll.ledgers: the Payroll page's picks). -> {inp (the picks merged in), needs: [{role,
@@ -558,11 +602,17 @@ export function payrollOne(ym, rows, inp) {
   const lines = merge([{ ledger: L("salaryExpense"), dr: tot.gross }, tot.tds ? { ledger: L("tds"), cr: tot.tds } : null, tot.pt ? { ledger: L("profTax"), cr: tot.pt } : null,
     tot.pf ? { ledger: L("pf"), cr: tot.pf } : null, tot.esi ? { ledger: L("esi"), cr: tot.esi } : null, tot.net ? { ledger: L("salaryPayable"), cr: tot.net } : null]
     .concat(dedHeads.map((h) => (dedSum(h) ? { ledger: dl[h], cr: dedSum(h) } : null))).filter(Boolean));
+  // the employees' shares of each payroll ledger's line (cost centres, as Tally keeps them)
+  const shareOld = [{ ledger: L("salaryExpense"), dr: true, key: "gross" }, { ledger: tot.tds && L("tds"), key: "tds" }, { ledger: tot.pt && L("profTax"), key: "pt" }, { ledger: tot.pf && L("pf"), key: "pfEmp" },
+    { ledger: tot.esi && L("esi"), key: "esiEmp" }, { ledger: tot.net && L("salaryPayable"), key: "net" }].concat(dedHeads.map((h) => ({ ledger: dl[h], key: "ded:" + h }))).filter((h) => h.ledger);
+  const rowsOld = rows.map((r) => Object.assign({}, r, { earn: {} }));            // the salary expense: each row's gross
+  const wc = withCentres(lines, rowsOld, shareOld, payLedgersOf(tp), { never: [tot.net && L("salaryPayable")] });
+  if (wc.why) return you("Payroll " + label + ": " + wc.why, { amt: tot.gross });
   // 4. two ways: the plain sums in paise straight from the sheet's rows
   const plain = payrollPlain(rows);
   const agree = !plain.bad && plain.adds && P(plain.gross) === P(tot.gross) && P(plain.tds) === P(tot.tds) && P(plain.profTax) === P(tot.pt) && P(plain.pf) === P(tot.pf) && P(plain.esi) === P(tot.esi) && P(plain.net) === P(tot.net)
     && P(totalDr(lines)) === P(plain.gross) && P(lines.reduce((s, l) => s + P(l.cr), 0) / 100) === P(plain.tds + plain.profTax + plain.pf + plain.esi + plain.net + plain.other);
-  const voucher = { type: "Journal", kind: "payroll", date, no: "", party: L(tot.net ? "salaryPayable" : "salaryExpense"), period: ym, book: inp.bookId || "", lines,
+  const voucher = { type: "Journal", kind: "payroll", date, no: "", party: L(tot.net ? "salaryPayable" : "salaryExpense"), period: ym, book: inp.bookId || "", lines: wc.lines,
     narration: "Salary for " + label + " as per the salary sheet (" + rows.length + " employee" + (rows.length === 1 ? "" : "s") + ")" };
   const checks = baseChecks(voucher, pl.inp, [[L("salaryExpense"), isExp, "an expense", "salaryExpense"]].concat(roles.filter((r) => r !== "salaryExpense").map((r) => [L(r), r === "salaryPayable" ? (A2, x) => A2.under(x, G.curLiab) : isLiab, r === "salaryPayable" ? "current liabilities" : "Duties & Taxes or current liabilities", r])));
   checks.push({ k: "duplicate", ok: true, why: "" });
@@ -598,7 +648,9 @@ function linesJournal(ym, rows, inp, c) {
   const earnP = heads.filter((h) => h.kind === "earn").reduce((s, h) => s + P(h.amount), 0);
   if (earnP !== P(tot.gross)) return you("Payroll " + label + ": the earnings come to " + inr(R(earnP)) + ", the gross is " + inr(tot.gross) + ".", { amt: tot.gross });
   const lines0 = heads.map((h) => (h.side === "dr" ? { ledger: lines[h.key], dr: h.amount } : { ledger: lines[h.key], cr: h.amount }));
-  const L = merge(lines0), A = groupsOf(inp.books || {});
+  const wc = withCentres(merge(lines0), rows, heads.map((h) => ({ ledger: lines[h.key], dr: h.side === "dr", key: h.key })), payLedgersOf(tp), { never: [lines.net, tp.payable] });
+  if (wc.why) return you("Payroll " + label + ": " + wc.why, { amt: tot.gross });
+  const L = wc.lines, A = groupsOf(inp.books || {});
   // two ways: the plain sums from the sheet's rows against the lines (the employer's lines, outside the employee's pay, apart)
   const plain = payrollPlain(rows), emp = heads.filter((h) => h.kind !== "er");
   const drP = emp.filter((h) => h.side === "dr").reduce((s, h) => s + P(h.amount), 0), crP = emp.filter((h) => h.side === "cr").reduce((s, h) => s + P(h.amount), 0);

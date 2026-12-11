@@ -117,6 +117,10 @@ once per employee; each employee's net above zero; a payroll voucher always post
 
 ### 4.1 The XML: one voucher, Create only, import only
 
+(next-fix-payroll-xml, 11-Dec-2026, bridge 2.5.26: Tally refused every voucher of the 2.5.18 shape with "Cost Centre
+'<employee>' does not exist!". The shape below is now Tally's own export of a hand-made Payroll voucher; the earlier
+ALLLEDGERENTRIES.LIST with the net is gone.)
+
 It goes in the bridge's existing Import Data envelope (`importEnvelope`, report **Vouchers**, the linked company). There
 is exactly **one** `VOUCHER` per request. The elements come in this order, one per line, with no others:
 
@@ -126,25 +130,26 @@ is exactly **one** `VOUCHER` per request. The elements come in this order, one p
 <DATE>{yyyymmdd}</DATE>
 <EFFECTIVEDATE>{yyyymmdd}</EFFECTIVEDATE>
 <VOUCHERTYPENAME>{type}</VOUCHERTYPENAME>
+<PARTYLEDGERNAME>{salary payable ledger}</PARTYLEDGERNAME>      (2.5.26: the pay slip's Account)
 <NARRATION>Salary for {Mon yyyy} as per the salary sheet ({n} employees) | TDSDesk:{FinCom id}</NARRATION>
 <PERSISTEDVIEW>PaySlip Voucher View</PERSISTEDVIEW>
+<VCHENTRYMODE>Payslip</VCHENTRYMODE>                          (2.5.26)
+<ASPAYSLIP>Yes</ASPAYSLIP>                                    (2.5.26)
+<ISCOSTCENTRE>No</ISCOSTCENTRE>                               (2.5.26)
 <CATEGORYENTRY.LIST>
 <CATEGORY>Primary Cost Category</CATEGORY>
 <EMPLOYEEENTRIES.LIST>                      (1 to 100 of these, each employee once)
 <EMPLOYEENAME>{employee, as in Tally}</EMPLOYEENAME>
+<EMPLOYEESORTORDER>{1, 2, 3 ... the employee's place}</EMPLOYEESORTORDER>   (2.5.26)
 <AMOUNT>{minus the employee's net}</AMOUNT>
 <PAYHEADALLOCATIONS.LIST>                   (1 or more)
 <PAYHEADNAME>{pay head, as in Tally}</PAYHEADNAME>
 <ISDEEMEDPOSITIVE>{Yes: an earning | No: a deduction}</ISDEEMEDPOSITIVE>
+<PAYHEADSORTORDER>{1, 2, 3 ... the pay head's place for the employee}</PAYHEADSORTORDER>   (2.5.26)
 <AMOUNT>{an earning negative | a deduction positive}</AMOUNT>
 </PAYHEADALLOCATIONS.LIST>
 </EMPLOYEEENTRIES.LIST>
 </CATEGORYENTRY.LIST>
-<ALLLEDGERENTRIES.LIST>
-<LEDGERNAME>{salary payable ledger}</LEDGERNAME>
-<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-<AMOUNT>{the voucher's total net, positive}</AMOUNT>
-</ALLLEDGERENTRIES.LIST>
 </VOUCHER>
 </TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>
 ```
@@ -152,7 +157,9 @@ is exactly **one** `VOUCHER` per request. The elements come in this order, one p
 **Rules.** Both the app's `validatePayrollXml` and the proposed bridge pin enforce these:
 - Every amount has two decimals.
 - An employee's `AMOUNT` is the sum of their pay heads, to the paisa.
-- The ledger line equals minus the employees' sum, and is above zero.
+- (2.5.26) No ledger line: Tally's own export of a hand-made Payroll voucher has none (an empty LEDGERENTRIES.LIST); Tally
+  makes the ledger side from the pay heads. The month's net (minus the employees' sum) is at most 10 digits of rupees.
+- (2.5.26) Each sort order is its place (employees 1..n in the voucher, pay heads 1..k for each employee).
 - The date is a real date.
 - `VOUCHERTYPENAME` equals `VCHTYPE`.
 - Text carries no markup: only `&amp; &lt; &gt; &quot; &apos;`.

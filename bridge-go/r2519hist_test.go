@@ -30,7 +30,7 @@ func objectAs2518(batchCapture, obj string) string {
 var added2519 = []string{dayPartID, billOpenID, vchTypesID, costCentresID, costCatsID, gstRegsID, groupClosingID}
 
 func allowListRows2518() string {
-	samples := allowListSamples()
+	samples := allowListSamples2525() // 2.5.26 changed the payroll voucher's shape (r2526version_test.go)
 	for _, id := range []string{ledListID, ledChangesID, ledByNameID} {
 		samples[id] = strings.Replace(samples[id], "<FETCH>"+ledFetchNow()+"</FETCH>", "<FETCH>"+ledFetch244+"</FETCH>", 1)
 	}

@@ -503,7 +503,7 @@ func TestPay244EmployeesOnCounter(t *testing.T) {
 	f.alter++
 	f.emp[1].alter = f.alter
 	f.mu.Unlock()
-	pay244AddEmp(f, "Ravi Kumar", "Office Staff", true, false, "ABCPK4321L")
+	pay244AddEmp(f, "Rohan Madeup", "Office Staff", true, false, "ABCPK4321L")
 	led231Numbers(t, f)
 	clock = clock.Add(31 * time.Minute)
 	if n, err := employeesCheck(zz); n != 3 || err != nil {
@@ -516,7 +516,7 @@ func TestPay244EmployeesOnCounter(t *testing.T) {
 	for _, x := range arr(last["employees"]) {
 		rows[str(at(arr(x), 3))] = arr(x)
 	}
-	if str(rows["Asha Rao"][9]) != "20261031" || str(rows["Ravi Kumar"][7]) != "ABCPK4321L" || toInt(rows["Office Staff"][6]) != 1 {
+	if str(rows["Asha Rao"][9]) != "20261031" || str(rows["Rohan Madeup"][7]) != "ABCPK4321L" || toInt(rows["Office Staff"][6]) != 1 {
 		t.Fatalf("the list: %s", jsonText(last))
 	}
 	// only FinComEmployees, only undated, never a second id

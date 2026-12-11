@@ -119,7 +119,10 @@ export async function applyNow(ctx, res) {
   // (re-review 1) the running month (the night never makes it): made again from the salary kept now. Its entry still ready
   // or held, nobody's decision on it, takes the new figures (the same row, by its dedupe); approved or being approved: never
   // changed. A month that has ended is the night's to update tonight
-  const cur = res.running ? await liveRow(rest, firm, cid, ym) : null;
+  // (11-Dec-2026, the owner: "Make it again as a journal" left November a payroll voucher) a person's press makes an ended
+  // month again too: its entry still ready or held and nobody's decision on it takes the new voucher (a journal now, the
+  // client's settings); approved, being approved or posted: never changed, as above
+  const cur = res.running || ctx.press === true ? await liveRow(rest, firm, cid, ym) : null;
   const open = cur && (cur.state === "ready" || cur.state === "held") && !cur.decided_by;
   if (res.kind === "made") { const ex = await existingNow(rest, firm, cid, ym); if (ex && !open) return Object.assign({ kind: "already" }, ex);
     if (open && sameVoucher(cur.voucher, res.entry.voucher) && cur.state === (res.entry.ready ? "ready" : "held")) return { kind: "already", id: cur.id, state: cur.state }; }

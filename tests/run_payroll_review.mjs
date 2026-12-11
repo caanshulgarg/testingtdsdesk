@@ -33,7 +33,7 @@ const emp = (name, basic, hra, o = {}) => {
   const earn = { Basic: basic, HRA: hra }, gross = r2(basic + hra), ded = o.adv ? { "Advance Recovery": o.adv } : {}, other = o.adv || 0;
   return { name, month: YM, date: "2026-10-31", earn, ded, otherDed: other, gross, tds: o.tds || 0, profTax: o.pt || 0, pf: o.pf || 0, esi: o.esi || 0, net: r2(gross - (o.tds || 0) - (o.pt || 0) - (o.pf || 0) - (o.esi || 0) - other) };
 };
-const SHEET = [emp("Ravi Kumar", 25000, 10000, { tds: 2500, pt: 200, pf: 1800 }), emp("Asha Verma", 15000, 6000, { pt: 200, pf: 1800, esi: 188, adv: 2000 }), emp("Mehta, Sunil", 6774.19, 2709.68, { pf: 813, esi: 82 })];
+const SHEET = [emp("Rohan Madeup", 25000, 10000, { tds: 2500, pt: 200, pf: 1800 }), emp("Asha Verma", 15000, 6000, { pt: 200, pf: 1800, esi: 188, adv: 2000 }), emp("Mehta, Sunil", 6774.19, 2709.68, { pf: 813, esi: 82 })];
 const many = (k) => Array.from({ length: k }, (_, i) => emp("Made Up Person " + String(i).padStart(3, "0"), 10000, 2000, { pt: 200 }));
 const PAYHEADS = { "Basic Pay": "Indirect Expenses", "HRA": "Indirect Expenses", "Income Tax": "Duties & Taxes", "Professional Tax": "Duties & Taxes", "PF Employee 12%": "Duties & Taxes",
   "ESI Employee": "Duties & Taxes", "Advance Recovery": "Loans & Advances (Asset)", "Salary Payable": "Provisions", "PF Employer": "Indirect Expenses", "PF Payable": "Duties & Taxes", "Gratuity": "Indirect Expenses" };
@@ -148,7 +148,7 @@ console.log("B1: a month already entered in Tally Payroll by hand");
   ok(!t.entry && !t.finding, "  a voucher of the Payroll type: counted whatever its ledgers are named, even before the pay heads are read");
   // Approve: the hand voucher entered in Tally after the night prepared the month
   const rows = rowsOf(), e = night(rows).entry;
-  const later = rowsOf({ vouchers: [hand(gross)] }), w = world(later, { allocs: [{ guid: "hand1", day: "20261031", head: "Basic Pay", employee: "Ravi Kumar", amt: -1000 }], pv: { hand1: { day: "20261031", type: "Payroll", no: "12" } } });
+  const later = rowsOf({ vouchers: [hand(gross)] }), w = world(later, { allocs: [{ guid: "hand1", day: "20261031", head: "Basic Pay", employee: "Rohan Madeup", amt: -1000 }], pv: { hand1: { day: "20261031", type: "Payroll", no: "12" } } });
   const r = await w.run(e);
   ok(!r.ok && !w.posts.length && !w.log.includes("entry_claim"), "Approve after a hand payroll voucher was entered: refused, nothing claimed or sent (" + r.why + ")");
   const p = TPost.prepare({ co: rows.co, ym: YM, rows: SHEET, pay: w.b.payroll, ledgers: rows.ledgers.map((l) => l.name), books: w.b });
@@ -207,9 +207,9 @@ console.log("2, 3, 4, 6: the bridge asked, the payable and type, cost categories
   const r = await w.run(t.entry);
   ok(!r.ok && r.why === TPost.CHANGED && !w.posts.length, "  the payable picked again since the night: changed, nothing sent");
   // 4: employees under two cost categories: a part each (one CATEGORYENTRY a voucher, as the bridge's pin takes it)
-  const emps = [{ name: "Ravi Kumar", category: "Head Office" }, { name: "Asha Verma", category: "" }, { name: "Mehta, Sunil", category: "Head Office" }];
+  const emps = [{ name: "Rohan Madeup", category: "Head Office" }, { name: "Asha Verma", category: "" }, { name: "Mehta, Sunil", category: "Head Office" }];
   const c = TPost.prepare({ co: CO(), ym: YM, rows: SHEET, pay: payOf(SHEET, { emps }), ledgers: ["Salary Payable"], books: {} });
-  ok(c.vouchers.length === 2 && c.vouchers[0].category === "Primary Cost Category" && c.vouchers[1].category === "Head Office" && c.vouchers[1].employees.map((e) => e.name).join() === "Ravi Kumar,Mehta, Sunil",
+  ok(c.vouchers.length === 2 && c.vouchers[0].category === "Primary Cost Category" && c.vouchers[1].category === "Head Office" && c.vouchers[1].employees.map((e) => e.name).join() === "Rohan Madeup,Mehta, Sunil",
     "4: two cost categories: two parts, each employee under their own category");
   ok(c.vouchers.every((v) => TP.validatePayrollXml(TP.payrollVoucherXml(v)).length === 0) && /<CATEGORY>Head Office<\/CATEGORY>/.test(TP.payrollVoucherXml(c.vouchers[1])), "  each part the bridge's shape");
   // 6: the bridge's resend guard and "already in Tally": on its way / in Tally, never failed
@@ -244,10 +244,10 @@ console.log("2, 3, 4, 6: the bridge asked, the payable and type, cost categories
 
 console.log("lows: two employees in Tally whose names fold to one");
 {
-  const v = TP.payrollVouchers({ id: "x", date: "2026-10-31", label: "Oct 2026", payable: "Salary Payable", rows: [SHEET[0]], plan: TP.payHeadPlan([SHEET[0]], HEADS, PLAN).plan, employees: [{ name: "Ravi-Kumar" }, { name: "RAVI KUMAR" }] });
-  ok(!v.vouchers.length && /Two employees in Tally, “Ravi-Kumar” and “RAVI KUMAR”, match “Ravi Kumar”/.test(v.problems[0]), "two Tally employees match one sheet name: refused, never guessed");
-  const v2 = TP.payrollVouchers({ id: "x", date: "2026-10-31", label: "Oct 2026", payable: "Salary Payable", rows: [SHEET[0]], plan: TP.payHeadPlan([SHEET[0]], HEADS, PLAN).plan, employees: [{ name: "Ravi Kumar" }, { name: "RAVI-KUMAR" }] });
-  ok(v2.vouchers.length === 1 && v2.vouchers[0].employees[0].name === "Ravi Kumar", "  one of them exactly the sheet's name: that one");
+  const v = TP.payrollVouchers({ id: "x", date: "2026-10-31", label: "Oct 2026", payable: "Salary Payable", rows: [SHEET[0]], plan: TP.payHeadPlan([SHEET[0]], HEADS, PLAN).plan, employees: [{ name: "Rohan-Madeup" }, { name: "ROHAN MADEUP" }] });
+  ok(!v.vouchers.length && /Two employees in Tally, “Rohan-Madeup” and “ROHAN MADEUP”, match “Rohan Madeup”/.test(v.problems[0]), "two Tally employees match one sheet name: refused, never guessed");
+  const v2 = TP.payrollVouchers({ id: "x", date: "2026-10-31", label: "Oct 2026", payable: "Salary Payable", rows: [SHEET[0]], plan: TP.payHeadPlan([SHEET[0]], HEADS, PLAN).plan, employees: [{ name: "Rohan Madeup" }, { name: "ROHAN-MADEUP" }] });
+  ok(v2.vouchers.length === 1 && v2.vouchers[0].employees[0].name === "Rohan Madeup", "  one of them exactly the sheet's name: that one");
 }
 
 console.log("7, 8, 9: the sheet kept, the AI's samples, the layout's key");
@@ -256,7 +256,7 @@ console.log("7, 8, 9: the sheet kept, the AI's samples, the layout's key");
   const fresh = [Object.assign({}, SHEET[0], { code: "E1", pan: "" }), SHEET[1]];
   const w = PS.replacing(old, fresh);
   ok(w.n === 2 && w.tax === 2 && w.months.join() === YM, "7: replacing() says first: 2 employees kept for Oct 2026, 2 with 24Q's figures");
-  const m = PS.mergeSalary(old, fresh), ravi = m.find((r) => r.name === "Ravi Kumar"), asha = m.find((r) => r.name === "Asha Verma");
+  const m = PS.mergeSalary(old, fresh), ravi = m.find((r) => r.name === "Rohan Madeup"), asha = m.find((r) => r.name === "Asha Verma");
   ok(ravi.exempt === 12000 && ravi.standard === 75000 && ravi.chapter6 === 50000 && ravi.taxable === 300000 && ravi.regime === "old" && ravi.pan === "ABCDE1234F" && asha.regime === "new" && m.length === 2,
     "  kept over a month read for 24Q: exemptions, standard deduction, Chapter VI-A, taxable, regime and PAN carried over by employee");
   const head = ["Emp Name", "Basic", "HRA", "Gross", "Net"];
@@ -266,7 +266,7 @@ console.log("7, 8, 9: the sheet kept, the AI's samples, the layout's key");
   const oldFp = (() => { const names = head.map(PS.norm), sh = "salary oct #".replace(/\d+/g, "#").replace(/[^a-z#]+/g, ""); let h = 2166136261; const s = names.join("|") + "#" + names.length + "#" + sh; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return "p" + h.toString(36); })();
   legacy.fp = oldFp;
   ok(PS.findRule(head, "Salary Oct 2026", [legacy]) === legacy, "  a rule saved under the old key is still found");
-  const sm = PS.samples(["Name", "DOB", "Month", "Account", "Days", "Basic", "Net"], [["Ravi Kumar", "12/03/1990", "Oct-2026", "1234 5678 9012", "30", "25,345.50", "48,712"], ["Asha", "1990-03-12", "10/2026", "50100012345", "26.5", "1354.84", "9876"]]);
+  const sm = PS.samples(["Name", "DOB", "Month", "Account", "Days", "Basic", "Net"], [["Rohan Madeup", "12/03/1990", "Oct-2026", "1234 5678 9012", "30", "25,345.50", "48,712"], ["Asha", "1990-03-12", "10/2026", "50100012345", "26.5", "1354.84", "9876"]]);
   const r0 = sm.rows[0], r1 = sm.rows[1];
   ok(/^DATE_\d$/.test(r0[1]) && /^DATE_\d$/.test(r1[1]) && r0[2] === "Oct-2026" && r1[2] === "10/2026", "  a date of birth masked; the pay month kept");
   ok(/^NUMBER_\d$/.test(r0[3]) && /^NUMBER_\d$/.test(r1[3]), "  account numbers of 11 and 12 digits (spaced too) masked");
@@ -288,7 +288,7 @@ console.log("re-review 1: the employer's contributions are not salary booked");
   t = night(rowsOf({ vouchers: [er("er1", "2026-10-31", 3600), er("gr1", "2026-10-31", 1500, "Gratuity")] }), { payHeads: Object.keys(PAYHEADS) });
   ok(t.entry && t.entry.ready, "  and with the pay heads' types unknown (an older bridge): by name, still prepared (gratuity too)");
   const rows = rowsOf({ vouchers: [er("er1", "2026-10-31", 3600)] }), e = night(rows).entry;
-  const w = world(rows, { allocs: [{ guid: "er1", day: "20261031", head: "PF Employer", employee: "Ravi Kumar", amt: 3600 }], pv: { er1: { day: "20261031", type: "Payroll", no: "5", narr: "PF employer's share" } } });
+  const w = world(rows, { allocs: [{ guid: "er1", day: "20261031", head: "PF Employer", employee: "Rohan Madeup", amt: 3600 }], pv: { er1: { day: "20261031", type: "Payroll", no: "5", narr: "PF employer's share" } } });
   const r = await w.run(e);
   ok(r.ok && w.posts.length === 1, "  Approve: the employer's PF entry in Tally's payroll read is not a payroll entry FinCom did not post: posted");
   // a split month: part 1 in, then the employer's contributions booked, then part 2
@@ -329,7 +329,7 @@ console.log("re-review 3: Approve reads last night's findings (the owner's ledge
   ok(t.entry && t.entry.voucher.party === "Staff Dues", "the night: the payable as the owner picked it in Daily Check");
   let w = world(rows, { noPrior: true, findings: pick.map((p) => ({ client_id: "c1", kind: p.kind, key: p.key, state: p.state, evidence: p.evidence, undone_at: null })) });
   let r = await w.run(t.entry);
-  ok(r.ok && w.posts.length === 1 && /<LEDGERNAME>Staff Dues<\/LEDGERNAME>/.test(w.posts[0].vouchers[0].xml), "Approve from the Payroll page (no findings handed in): reads them itself, posts to Staff Dues");
+  ok(r.ok && w.posts.length === 1 && /<PARTYLEDGERNAME>Staff Dues<\/PARTYLEDGERNAME>/.test(w.posts[0].vouchers[0].xml), "Approve from the Payroll page (no findings handed in): reads them itself, posts to Staff Dues");
   w = world(rows, { noPrior: true, findings: [] });
   r = await w.run(t.entry);
   ok(!r.ok && r.why === TPost.CHANGED, "  (without them the second check would refuse: what it did before)");
@@ -364,7 +364,7 @@ console.log("re-review 4: a part in Tally that differs: what changed, and accept
 
 console.log("re-review 6: a part of FinCom's own not yet in the books here");
 {
-  const rows = rowsOf(), b = booksOf(rows), alloc = [{ guid: "ours", day: "20261031", head: "Basic Pay", employee: "Ravi Kumar", amt: -25000 }];
+  const rows = rowsOf(), b = booksOf(rows), alloc = [{ guid: "ours", day: "20261031", head: "Basic Pay", employee: "Rohan Madeup", amt: -25000 }];
   let p = TPost.prepare({ co: rows.co, ym: YM, rows: SHEET, pay: payOf(SHEET, { allocs: alloc, pv: { ours: { day: "20261031", type: "Payroll", no: "3", narr: "Salary | TDSDesk:dc-tp-202610-c1-p1" } } }), ledgers: rows.ledgers.map((l) => l.name), books: b });
   ok(!p.problems.length && p.vouchers.length === 1, "Tally's payroll read has its narration (FinCom's id): FinCom's own, not refused");
   p = TPost.prepare({ co: rows.co, ym: YM, rows: SHEET, pay: payOf(SHEET, { allocs: alloc, pv: { ours: { day: "20261031", type: "Payroll", no: "3" } } }), ledgers: rows.ledgers.map((l) => l.name), books: b });
@@ -379,12 +379,12 @@ console.log("re-review 8 and 9: dates masked by column; carrying over by code, P
   const odd = PS.samples(["Name", "Remarks"], [["Ravi", "Oct-2026"]]);
   ok(/^DATE_\d$/.test(odd.rows[0][1]), "  a month outside the pay month column: masked");
   let S2 = null; try { S2 = await import("../server/assistant/sheetmap.ts"); } catch (e) { /* no TypeScript here */ }
-  if (S2) ok(S2.payrollMask("Ravi Kumar") === "TEXT" && S2.payrollMask("01-01-1990") === "DATE" && S2.payrollMask("Oct-2026") === "Oct-2026" && S2.payrollMask("TEXT_2") === "TEXT_2", "  the server masks a name in a cell itself");
+  if (S2) ok(S2.payrollMask("Rohan Madeup") === "TEXT" && S2.payrollMask("01-01-1990") === "DATE" && S2.payrollMask("Oct-2026") === "Oct-2026" && S2.payrollMask("TEXT_2") === "TEXT_2", "  the server masks a name in a cell itself");
   const old = [Object.assign({}, SHEET[0], { code: "E1", pan: "ABCDE1234F", taxable: 300000, regime: "old" }), Object.assign({}, SHEET[1], { code: "E2", exempt: 5000 }), Object.assign({}, SHEET[2], { code: "E3", name: "Sunil Mehta (left)", pan: "", chapter6: 1000 })];
   const fresh = [Object.assign({}, SHEET[0], { code: "EMP-001", pan: "ABCDE1234F" }), Object.assign({}, SHEET[1], { code: "EMP-002" }), Object.assign({}, SHEET[2], { code: "EMP-003" })];
   const m = PS.mergeSalary(old, fresh), w = PS.replacing(old, fresh);
   ok(m[0].taxable === 300000 && m[0].regime === "old" && m[1].exempt === 5000 && !m[2].chapter6, "codes changed: carried over by PAN (Ravi), then by name (Asha); Mehta (another name, no PAN) not");
-  ok(w.carried.join() === "Ravi Kumar,Asha Verma" && w.missed.join() === "Sunil Mehta (left)", "  the warning's figures: 2 carried over, the one not carried named");
+  ok(w.carried.join() === "Rohan Madeup,Asha Verma" && w.missed.join() === "Sunil Mehta (left)", "  the warning's figures: 2 carried over, the one not carried named");
 }
 
 console.log("re-review 7: Tally's payroll read leaves out merged and deleted ledgers, as the night does");

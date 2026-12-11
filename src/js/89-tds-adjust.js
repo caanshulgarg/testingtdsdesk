@@ -16,13 +16,21 @@ const TDSAdj = {
     if (TDS.NR.test(s)) return "27Q";
     return TDS.portalForm(section) ? "" : "26Q";
   },
+  // ux wave 3, speed: the TDS home asks each of its 16 cells (form × quarter), and each went through every entry of the
+  // books for its quarter: the entries are put in their year and quarter once a drawing (perRender), in the books' order;
+  // outside a drawing, as before, afresh
+  byQuarter(){
+    const b = S.books, make = () => { const by = new Map();
+      b.vouchers.forEach(v => { const k = TDS.fyOf(v.date) + "|" + TDS.qOf(v.date); if (!by.has(k)) by.set(k, []); by.get(k).push(v); });
+      return by; };
+    return typeof perRender === "function" ? perRender(this, "byQuarter", make) : make();
+  },
   // the adjustments of a quarter (fy "2025-26", q "Q1"), for a return (26Q, 27Q, 24Q; none for 27EQ): one item per entry
   list(fy, q, form){
     const b = S.books;
     if (!b || !b.vouchers || form === "27EQ") return [];
     const out = [];
-    b.vouchers.forEach(v => {
-      if (TDS.fyOf(v.date) !== fy || TDS.qOf(v.date) !== q) return;
+    (this.byQuarter().get(fy + "|" + q) || []).forEach(v => {
       const L = Books.lines(v);
       if (!L.tds.length || !TDS.adjOnly(v)) return;
       if (form && !L.tds.some(t => this.formOf(t.section || (TDS.salaryLedger(t.ledger) ? "192" : "")) === form)) return;

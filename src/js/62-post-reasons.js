@@ -105,9 +105,10 @@ const POST_REASONS = [
   // Tally's refusal in its own words, never "reply incomplete"
   {id: "tallyrefused", kind: "refused", again: true,
     // (review) errors as well as exceptions; never with altered or created above nought (those are not refusals)
-    re: /^Tally's reply: created 0 of \d+(?=, (?:errors|exceptions) [1-9])(?:, errors \d+)?(?:, exceptions \d+)?(?:, ignored \d+)?: (.+)$/i,
-    seen: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'X' does not exist!",
-    reason: m => "Tally refused it: " + m[1].trim(),
+    // (next-fix-payroll-xml) with no reason at all ("created 0 of 1, exceptions 1") it is Tally's refusal too, said so
+    re: /^Tally's reply: created 0 of \d+(?=, (?:errors|exceptions) [1-9])(?:, errors \d+)?(?:, exceptions \d+)?(?:, ignored \d+)?(?:: (.+))?$/i,
+    seen: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'X' does not exist! · Tally's reply: created 0 of 1, exceptions 1",
+    reason: m => m[1] && m[1].trim() ? "Tally refused it: " + m[1].trim() : "Tally refused it: it created nothing and gave no reason",
     fix: "Put right what Tally says (in Tally, or in the entry), then post again."},
   {id: "incomplete", kind: "review", again: false,
     re: /replied 'created'|cannot be found in|not found yet in|reply needs a look|^Tally's reply: |<RESPONSE>|Tally did not confirm|Tally took it; not read back|not yet read back|not confirmed by Tally yet|accepted it.*being checked/i,

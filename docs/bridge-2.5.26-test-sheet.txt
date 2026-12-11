@@ -1,0 +1,32 @@
+FINCOM BRIDGE 2.5.26 - TEST SHEET (2.5.25's sheet, docs/bridge-2.5.25-test-sheet.txt, still applies; 2.5.26's changes here)
+
+File:        FinComBridge-Setup-2.5.26.exe (not built yet: the fingerprint goes here when it is)
+             The paper: docs/bridge-2.5.26-notes.md. Branch next-fix-payroll-xml.
+
+2.5.26 adds no request. It changes the shape of one, FinComPayrollImport (the Tally Payroll voucher: the salary payable
+as PARTYLEDGERNAME, the pay slip flags, the sort orders, no ledger line), and lets a journal's lines carry their split by
+employee (cost centres). FinComPayrollImport stays "not yet measured" on the allow-list until item 1 is done. The same
+rules as before: each request stopped at 2 s, one request at a time, postings first, never while someone is typing in
+Tally, only this user's own Tally, tally.ini never written. Use the test company ZZ TEST (Payroll on) with made-up names.
+
+ 1. Time the payroll voucher (FinComPayrollImport) against the 2 s rule, at 100 made-up employees.
+    Check: FinCom's Payroll page for ZZ TEST, a month of 100 made-up employees, Post. You should see one
+    FinComPayrollImport request a part, each answered well under 2 s, and Tally's reply "created 1 of 1". Put the
+    worst time seen on the allow-list (allowlist.go and docs/tally-allowlist.md) before release.
+ 2. The voucher Tally takes.
+    Check: post one made-up month of 3 employees. You should see in Tally (Day Book) a Payroll voucher in the Pay Slip
+    view, the salary payable as its Account, each employee with their pay heads in the sheet's order, and no
+    "Cost Centre '...' does not exist!" for an employee Tally has. Open it in Tally: the ledger side shows each pay
+    head and the salary payable, made by Tally.
+ 3. An employee Tally does not have.
+    Check: a made-up name on the sheet Tally lacks. You should see FinCom ask to create the employee first; posted
+    anyway (support only), Tally's own words come back plainly ("Cost Centre '...' does not exist!"), never "reply
+    incomplete" and never "PF is missing" unless Tally named PF.
+ 4. The payroll journal split by employee.
+    Check: switch a made-up month to a journal (Payroll page, Post as a journal). You should see one Journal in Tally,
+    each line to a pay head (and the salary payable used in payroll) split by employee under Primary Cost Category,
+    each split adding up to its line; a ledger that is not Tally's payroll's (a recovery to an expense) not split.
+ 5. A split that does not add up.
+    Check (support only, with the bridge's local /import): send a journal whose employees' shares are a paisa short of
+    the line. You should see it refused by the bridge in plain words and no request in Tally.
+ 6. While someone is typing in Tally: press Post. You should see it wait until the typing stops, then go.

@@ -423,8 +423,15 @@ function NowSaid({ said, label }) {
   return <p className="pr-line note" data-now-said="">{said.words}</p>;
 }
 // "Tally needs something first": the employees Tally will refuse for a pay head their salary details lack, three ways on
-function FixStep({ list, total, mon, refusal, choice, setChoice, split, canJournal, heads }) {
-  const shorts = Array.from(new Set(list.flatMap((g) => g.shorts))), what = shorts.length ? shorts.join(" and ") : "a pay head", n = list.length;
+function FixStep({ list: list0, total, mon, refusal, choice, setChoice, split, canJournal, heads }) {
+  // (next-fix-payroll-xml, 11-Dec-2026) once Tally has refused, a pay head is said missing only when Tally's own words name
+  // it ("Cost Centre 'X' does not exist!" names no pay head: never "PF is missing" / "No PF" for it)
+  // (review of 0301fd88d) a whole word or a quoted name ("'PF'"), never inside another word ("PF" in "Payroll PFX")
+  const saidLow = String(refusal || "").toLowerCase(), esc = (x) => String(x || "").toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const word = (x) => !!String(x || "").trim() && new RegExp("(^|[^\\p{L}\\p{N}])" + esc(x) + "(?=$|[^\\p{L}\\p{N}])", "u").test(saidLow);
+  const named = (h) => !!saidLow && (word(h.head) || word(h.short));
+  const list = refusal ? list0.map((g) => { const hs = g.heads.filter(named); return Object.assign({}, g, { shorts: Array.from(new Set(hs.map((h) => h.short))) }); }) : list0;
+  const shorts = Array.from(new Set(list.flatMap((g) => g.shorts))), what = shorts.length ? shorts.join(" and ") : refusal ? "what Tally named" : "a pay head", n = list.length;
   const keep = split && !split.why ? split.keep.length : total - n, keepNet = split && !split.why ? split.part.reduce((s, v) => s + (Number(v.net) || 0), 0) : 0;
   const opt = (v, title, body, off) => <label className={"pr-choice" + (choice === v ? " on" : "") + (off ? " off" : "")} data-fix-choice={v}>
     <input type="radio" name="pr-fix" checked={choice === v} disabled={!!off} onChange={() => setChoice(v)} />
@@ -432,17 +439,17 @@ function FixStep({ list, total, mon, refusal, choice, setChoice, split, canJourn
   return <>
     {/* ux wave 1: FinCom reads only Tally's past payroll entries, never its salary details, so the title says what it
         knows ("may refuse"); once Tally has refused, Tally's own words */}
-    <div className="pr-fix-intro"><h2 className="pr-h2 pr-fix-title" data-fix-title="">{refusal ? "Tally refused " + plural(n, "employee") + ": " + what + " is missing for them"
+    <div className="pr-fix-intro"><h2 className="pr-h2 pr-fix-title" data-fix-title="">{refusal ? "Tally refused the voucher" + (shorts.length ? " for " + plural(n, "employee") + ": " + what + " is missing for them" : "")
       : "Tally may refuse " + plural(n, "employee") + ": " + what + " isn’t in their past payroll entries"}</h2>
       <p className="pr-lead">{refusal ? <>Tally refused the voucher: <span data-fix-tally="">{refusal}</span></> : <>The sheet has {what} for {n === 1 ? "this employee" : "these employees"}, but none of their past payroll entries in Tally has {what}. If their salary details in Tally have no {what} pay head, Tally refuses the whole voucher. FinCom can’t see the salary details, so this is a check before sending, not Tally’s answer.</>}</p></div>
     <div className="pr-scroll"><table className="pr-tab pr-fix-tab nocards" data-fix-list={n}>
       <thead><tr><th>Employee</th><th>On the sheet</th><th>In Tally</th></tr></thead>
-      <tbody>{list.map((g) => <tr key={g.name} data-fix-emp={g.name}><td>{g.name}</td><td>{g.heads.length ? g.heads.map((h) => h.short + " " + rs2(Math.abs(h.amount))).join(", ") : "—"}</td><td className="pr-bad">{g.shorts.length ? g.shorts.map((x) => "No " + x).join(", ") : "Refused by Tally"}</td></tr>)}</tbody>
+      <tbody>{list.map((g) => <tr key={g.name} data-fix-emp={g.name}><td>{g.name}</td><td>{g.heads.length ? g.heads.map((h) => h.short + " " + rs2(Math.abs(h.amount))).join(", ") : "—"}</td><td className="pr-bad">{g.shorts.length ? g.shorts.map((x) => (refusal ? "No " + x : "No " + x + " in past entries")).join(", ") : "Refused by Tally"}</td></tr>)}</tbody>
     </table></div>
     <fieldset className="pr-choices"><legend>What would you like to do?</legend>
-      {opt("added", "I’ve added " + what + " for them in Tally: post all " + total, "In Tally: Alter › Employee › each name › Salary Details: add the " + what + " pay head" + (shorts.includes("PF") ? ", and their PF number under Statutory Details" : "") + ". FinCom can’t read Tally’s salary details, only its past payroll entries, so Tally’s reply decides: if Tally refuses again, you come back here with Tally’s words.")}
+      {opt("added", refusal && !shorts.length ? "I’ve put right in Tally what it said: post all " + total : "I’ve added " + what + " for them in Tally: post all " + total, refusal && !shorts.length ? "Put right in Tally what Tally said above, then post again: Tally’s reply decides; if Tally refuses again, you come back here with its words." : "In Tally: Alter › Employee › each name › Salary Details: add the " + what + " pay head" + (shorts.includes("PF") ? ", and their PF number under Statutory Details" : "") + ". FinCom can’t read Tally’s salary details, only its past payroll entries, so Tally’s reply decides: if Tally refuses again, you come back here with Tally’s words.")}
       {opt("part", "Post the other " + keep + " employee" + (keep === 1 ? "" : "s") + " now, these " + n + " later", "One voucher for the " + keep + " today" + (keepNet ? " (net " + rs2(keepNet) + ")" : "") + ". The " + n + " stay on this page as “waiting for Tally” and post with one click, as a voucher of their own, once " + what + " is added.", split && split.why ? split.why : "")}
-      {opt("journal", "Post " + mon + " as a journal instead", "The same " + heads.length + " lines as step 2 (" + heads.slice(0, 3).map((h) => h.label + " " + (h.side === "dr" ? "Dr" : "Cr")).join(", ") + (heads.length > 3 ? " … " + heads[heads.length - 1].label + " Cr" : "") + "), with no employee-wise pay heads, so Tally takes it now. For " + mon + " only.", canJournal ? "" : "Only the owner can switch a month to a journal.")}
+      {opt("journal", "Post " + mon + " as a journal instead", "The same " + heads.length + " lines as step 2 (" + heads.slice(0, 3).map((h) => h.label + " " + (h.side === "dr" ? "Dr" : "Cr")).join(", ") + (heads.length > 3 ? " … " + heads[heads.length - 1].label + " Cr" : "") + "), each pay head split by employee as your own journals are. For " + mon + " only.", canJournal ? "" : "Only the owner can switch a month to a journal.")}
     </fieldset>
   </>;
 }

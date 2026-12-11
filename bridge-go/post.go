@@ -163,6 +163,10 @@ func cannotSend(x string) string {
 	if re(`(?i)^\s*<\s*COSTCENTRE\b`).MatchString(x) {
 		return employeeMasterShape(x)
 	}
+	// 2.5.26 (costalloc2526.go): a voucher's split by employee (cost centres) is a whole break-up of its ledger line
+	if why := costAllocShape(x); why != "" && re(`^\s*<VOUCHER\b`).MatchString(x) {
+		return why
+	}
 	if !re(`^\s*<(VOUCHER|LEDGER|GROUP)\b`).MatchString(x) && !vtOnly {
 		return "Only VOUCHER, LEDGER or GROUP objects or a new payroll employee can be posted, or a voucher type's numbering changed."
 	}

@@ -288,6 +288,8 @@ Object.assign(GSTX, {
     ((s && s.list) || []).forEach(x => { if (out.has(x.guid)) return;
       out.set(x.guid, {id: x.guid, at: String(x.goneAt || "").slice(0, 10), from: "server", v: {id: x.guid, date: x.date, type: x.type, no: x.number, party: x.party, gstin: x.gstin, ref: x.reference, refDate: x.referenceDate, opt: x.optional,
         ent: (x.lines || []).map(l => ({l: l[0], a: num(l[1])}))}}); });
+    // (ux wave 3: nothing gone, no 2B matching worked out for it: the count on Filed vs books' tab asked this at every drawing)
+    if (!out.size) return [];
     const twoB = GST2B.run(reg), in2b = new Set([].concat(twoB.only2b, twoB.pairs.map(p => p.p)).filter(Boolean).map(x => String(x.gstin) + "|" + this.key(x.no)));
     return Array.from(out.values()).map(g => {
       const v = g.v, ym = String(v.date).slice(0, 6), L = Books.lines(v), inTax = r2(v.ent.reduce((a, e) => { const m = Books.ledgerOf(e.l); return a + ((m.kind === "gst" || m.kind === "gst_common") && m.side === "input" ? -num(e.a) : 0); }, 0));

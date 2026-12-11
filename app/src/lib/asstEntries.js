@@ -78,6 +78,10 @@ export function voucherProblems(v, idx, period) {
     else if (!(dr > 0) && !(cr > 0)) out.push("Line " + (j + 1) + " has no amount.");
     if (!String(l.ledger || "").trim()) out.push("Line " + (j + 1) + " has no ledger.");
     else if (idx && !idx.has(ledKey(l.ledger))) out.push("“" + l.ledger + "” is not a ledger in the client's Tally.");
+    // (next-fix-payroll-xml) the employees' shares of a line, category by category, add up to it to the paisa
+    if (Array.isArray(l.cc) && l.cc.length) { const tot = Math.round((dr > 0 ? dr : cr) * 100), cats = new Map();
+      l.cc.forEach((c) => cats.set(c.cat, (cats.get(c.cat) || 0) + Math.round(n2(c.amt) * 100)));
+      if (l.cc.some((c) => !(n2(c.amt) > 0) || !String(c.name || "").trim() || !String(c.cat || "").trim()) || Array.from(cats.values()).some((p) => p !== tot)) out.push("Line " + (j + 1) + ": the employees' shares do not add up to it."); }
   });
   const t = totals(v);
   if (Math.abs(t.dr - t.cr) >= 0.005) out.push("Dr ₹" + INRf(t.dr) + " is not equal to Cr ₹" + INRf(t.cr) + ".");
@@ -109,9 +113,21 @@ export function draftVoucherXml(v, co, groupOf = () => "") {
     const dr = n2(l.dr) > 0, a = (dr ? n2(l.dr) : n2(l.cr)).toFixed(2), sign = dr ? "-" : "";
     const bank = banky && /bank/i.test(groupOf(l.ledger) || "") ? "<BANKALLOCATIONS.LIST>\n<DATE>" + d + "</DATE>\n<INSTRUMENTDATE>" + d + "</INSTRUMENTDATE>\n<TRANSACTIONTYPE>Others</TRANSACTIONTYPE>\n" +
       "<PAYMENTFAVOURING>" + xesc(party) + "</PAYMENTFAVOURING>\n<BANKERSDATE>" + d + "</BANKERSDATE>\n<AMOUNT>" + sign + a + "</AMOUNT>\n</BANKALLOCATIONS.LIST>\n" : "";
-    x += "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>" + xesc(tn(l.ledger)) + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>" + (dr ? "Yes" : "No") + "</ISDEEMEDPOSITIVE>\n<AMOUNT>" + sign + a + "</AMOUNT>\n" + bank + "</ALLLEDGERENTRIES.LIST>\n";
+    x += "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>" + xesc(tn(l.ledger)) + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>" + (dr ? "Yes" : "No") + "</ISDEEMEDPOSITIVE>\n<AMOUNT>" + sign + a + "</AMOUNT>\n" + bank + centresXml(l, dr) + "</ALLLEDGERENTRIES.LIST>\n";
   });
   return x + "</VOUCHER>\n";
+}
+// (next-fix-payroll-xml) a line split by employee (the payroll journal's lines to Tally's payroll ledgers: cc, each
+// {cat, name, amt} with the employee's name in Tally, tallyPayroll.js journalCentres): Tally's cost allocation, a
+// CATEGORYALLOCATIONS.LIST a category with its COSTCENTREALLOCATIONS.LIST, one an employee, signed as the line (a debit
+// negative), adding up to the line (as Tally's own export of a journal carries it). None: nothing
+function centresXml(l, dr) {
+  if (!Array.isArray(l.cc) || !l.cc.length) return "";
+  const cats = [];
+  l.cc.forEach((c) => { let k = cats.find((x) => x.cat === c.cat); if (!k) cats.push((k = { cat: c.cat, cc: [] })); k.cc.push(c); });
+  return cats.map((k) => "<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>" + xesc(k.cat) + "</CATEGORY>\n<ISDEEMEDPOSITIVE>" + (dr ? "Yes" : "No") + "</ISDEEMEDPOSITIVE>\n" +
+    k.cc.map((c) => "<COSTCENTREALLOCATIONS.LIST>\n<NAME>" + xesc(c.name) + "</NAME>\n<AMOUNT>" + (dr ? "-" : "") + n2(c.amt).toFixed(2) + "</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n").join("") +
+    "</CATEGORYALLOCATIONS.LIST>\n").join("");
 }
 // the company the entries go to: the client's confirmed posting company, else its Tally name (a file only)
 export function postCompany(co) {

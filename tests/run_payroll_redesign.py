@@ -37,11 +37,11 @@ def ok(c, w):
     if not c: fails.append(w)
 
 # ---------------------------------------------------------------- the made-up month (November 2026)
-EMP = [("E01", "Ravi Kumar", 30000, 9000, 15000, 1800, 2500, 200, 500), ("E02", "Asha Verma", 24000, 7200, 12000, 1800, 0, 200, 0),
+EMP = [("E01", "Rohan Madeup", 30000, 9000, 15000, 1800, 2500, 200, 500), ("E02", "Asha Verma", 24000, 7200, 12000, 1800, 0, 200, 0),
        ("E03", "Neha Singh", 13500, 4050, 6750, 1620, 0, 200, 500), ("E04", "Arjun Mehta", 28000, 8400, 14000, 1800, 1800, 200, 500),
        ("E05", "Priya Nair", 13125, 3940, 6560, 1575, 0, 200, 0), ("E06", "Karan Joshi", 22000, 6600, 11000, 1800, 0, 200, 500),
        ("E07", "Meera Iyer", 26000, 7800, 13000, 1800, 1200, 200, 0), ("E08", "Vikram Das", 18000, 5400, 9000, 1800, 0, 200, 500)]
-NOPF = ["Ravi Kumar", "Asha Verma", "Neha Singh"]       # their payroll history in Tally has no PF
+NOPF = ["Rohan Madeup", "Asha Verma", "Neha Singh"]       # their payroll history in Tally has no PF
 def row(e):
     code, name, b, sa, hra, pf, tds, pt, gmc = e; g = b + sa + hra
     return dict(code=code, name=name, basic=b, sa=sa, hra=hra, gross=g, pf=pf, pfEr=pf, tds=tds, pt=pt, gmc=gmc, net=g - pf - tds - pt - gmc)
@@ -107,8 +107,8 @@ out.splitAll = T.splitMonth(base, p, rows.map((r) => r.name)).why || "";
 const mo = (r) => r.month || String(r.date || "").slice(0, 7).replace("-", "");
 out.lastKept = PL.lastMonthOf(rows, "202612", {}, mo);
 const tpay = { heads, vouchers: { pv9: { day: "2026-10-31", no: "45" } }, allocs: [
-  { guid: "pv9", day: "2026-10-31", head: "Basic Pay", employee: "Ravi Kumar", amt: -30000 }, { guid: "pv9", day: "2026-10-31", head: "House Rent Allowance", employee: "Ravi Kumar", amt: -15000 },
-  { guid: "pv9", day: "2026-10-31", head: "PF Employee 12%", employee: "Ravi Kumar", amt: 1800 }, { guid: "pv9", day: "2026-10-31", head: "GMC", employee: "Ravi Kumar", amt: 500 }] };
+  { guid: "pv9", day: "2026-10-31", head: "Basic Pay", employee: "Rohan Madeup", amt: -30000 }, { guid: "pv9", day: "2026-10-31", head: "House Rent Allowance", employee: "Rohan Madeup", amt: -15000 },
+  { guid: "pv9", day: "2026-10-31", head: "PF Employee 12%", employee: "Rohan Madeup", amt: 1800 }, { guid: "pv9", day: "2026-10-31", head: "GMC", employee: "Rohan Madeup", amt: 500 }] };
 out.lastTally = PL.lastMonthOf([], "202611", tpay, mo);
 out.hand = PL.handHeads({ payrollLines: lines }, { heads }); out.handTally = PL.handHeads({}, { heads });
 const c3 = {}; PL.saveLines(c3, H, lines, { method: "tally", employer: true }); out.erTally = c3.payrollLinesInfo.employer;
@@ -140,7 +140,7 @@ ok(any("not a pay head in Tally" in w for w in N["needNotHead"]) and N["needNotH
 ok(N["savedKeys"][:8] == list(MAPPED.keys()) and N["savedKeys"][8:] == ["earn:Bonus"] and N["savedInfo"]["method"] == "tally" and N["savedInfo"]["out"] == [] and N["savedAs"], "Save matching: the table's order kept, a head of another month kept after it, the method and who (%s)" % N["savedKeys"])
 x = N["xml"]
 ok(N["vMissing"] == [] and N["vProblems"] == [] and N["vPayable"] == "Salary Payable", "the voucher from the table: nothing missing, the payable the table's net line (%s %s)" % (N["vMissing"], N["vProblems"][:1]))
-ok(x.count("<PAYHEADNAME>Basic Pay</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>House Rent Allowance</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>GMC</PAYHEADNAME>") == 5 and "<LEDGERNAME>Salary Payable</LEDGERNAME>" in x,
+ok(x.count("<PAYHEADNAME>Basic Pay</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>House Rent Allowance</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>GMC</PAYHEADNAME>") == 5 and "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>" in x and "<LEDGERNAME>" not in x,
    "the voucher XML uses the table's pay heads (Basic Pay, House Rent Allowance, GMC), the net to Salary Payable")
 ok(N["v2Missing"] == ["earn:HRA"], "a head the table puts on a ledger that is no pay head: asked for, never another pay head quietly (%s)" % N["v2Missing"])
 sp = N["split"]
@@ -346,13 +346,13 @@ try:
         ok(pg.locator("[data-approve]").is_disabled() and "Only the owner or staff can post." in txt(pg, "[data-approve-why]"), "a viewer: Post off, saying why (%s)" % txt(pg, "[data-approve-why]"))
         pg.evaluate("() => { S.account.me.role = 'owner'; render(); return true; }"); settle(pg, 500)
         print("   a) post all; Tally refuses: back here with Tally's words (the entry made first by the same button)")
-        pg.evaluate("() => { window.__f.answer = \"Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Ravi Kumar' does not exist!\"; return true; }")
+        pg.evaluate("() => { window.__f.answer = \"Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Rohan Madeup' does not exist!\"; return true; }")
         pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=20000); settle(pg, 600)
         fn = F(pg, "fn")
         if not (len(fn) == 1 and "entry_claim" in F(pg, "rpc")): print("   (debug) fn=%s rpc=%s toasts=%s post=%s" % (fn, F(pg, "rpc"), F(pg, "toasts")[-3:], txt(pg, "[data-step=post]")[:900]))
         ok(len(fn) == 1 and fn[0].get("action") == "payroll_now" and fn[0].get("press") is True and "entry_claim" in F(pg, "rpc"), "no entry yet: the one button made it (payroll_now) and then posted (claimed)")
         ok(F(pg, "pushes") >= 1 and F(pg, "cloudCo") and F(pg, "cloudCo").get("payrollLines") == MAPPED, "the matching sent to FinCom's cloud and read back there before the entry was made")
-        ok(pg.locator("[data-fix-title]").count() == 1 and "Tally refused" in txt(pg, "[data-fix-tally]") and "Ravi Kumar" in txt(pg, "[data-fix-tally]"), "refused: the Fix screen again, with Tally's words (%s)" % txt(pg, "[data-fix-tally]")[:120])
+        ok(pg.locator("[data-fix-title]").count() == 1 and "Tally refused" in txt(pg, "[data-fix-tally]") and "Rohan Madeup" in txt(pg, "[data-fix-tally]"), "refused: the Fix screen again, with Tally's words (%s)" % txt(pg, "[data-fix-tally]")[:120])
         ok(F(pg, "entry")["state"] == "ready", "the entry released, ready again")
         print("   b) the other 5 now, these 3 later; first the claim refused (someone else posting)")
         pg.evaluate("() => { window.__f.answer = 'ok'; window.__f.posts = []; window.__f.claimNo = true; return true; }")
@@ -382,7 +382,8 @@ try:
         ok(len(vp) == 2 and sorted(e2) == sorted(NOPF) and vp[1]["id"].endswith("-p2") and "part 2 of 2" in vp[1]["xml"], "the 3 posted later as their own voucher (p2, part 2 of 2)")
         allp = e1 + e2
         ok(len(allp) == 8 and len(set(allp)) == 8, "nobody posted twice: 8 employees in the two vouchers, each once")
-        nets = [float(re.findall(r"<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>([\d.]+)</AMOUNT>", v["xml"])[0]) for v in vp]
+        # (next-fix-payroll-xml) the payable is the voucher's party, no ledger line: each voucher's net is minus its employees' sum
+        nets = [round(-sum(float(a) for a in re.findall(r"<EMPLOYEESORTORDER>\d+</EMPLOYEESORTORDER>\n<AMOUNT>(-?[\d.]+)</AMOUNT>", v["xml"])), 2) for v in vp if "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>" in v["xml"]]
         ok(round(sum(nets), 2) == SUM("net") and nets[0] == partNet, "the two nets add up to the month's (%s = %s)" % (nets, SUM("net")))
         ok(F(pg, "entry")["state"] == "approved" and "voucher 101, 102" in txt(pg, "[data-posted]"), "posted: the month approved; Tally's voucher numbers said (%s)" % txt(pg, "[data-posted]")[:100])
         ok(states(pg) == ["done", "done", "done"], "the stepper: all done (%s)" % states(pg))

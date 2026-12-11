@@ -1,4 +1,4 @@
-// Bridge 2.5.18 (owner approved the payroll request on 22-Nov-2026; docs/PAYROLL.md section 4).
+// Bridge 2.5.18 (owner approved the payroll request on 22-Nov-2026; docs/PAYROLL.md section 4); 2.5.26 the shape of Tally's own Payroll export.
 package main
 
 // Bridge 2.5.18 (next-payroll, docs/PAYROLL.md section 4, signed off by the owner on 22-Nov-2026): FinComPayrollImport, the
@@ -7,12 +7,13 @@ package main
 // the allow-list so that it is held to its own exact shape and to nothing wider:
 //
 //   - exactly ONE VOUCHER, ACTION="Create", OBJVIEW="PaySlip Voucher View", in the order and elements of the spec (date,
-//     effective date, type, narration, view, one cost category with its employees and their pay heads, then the one
-//     salary payable line); no other element, attribute, CDATA, comment or markup in a text;
+//     effective date, type, the salary payable ledger as the voucher's party, narration, view, the pay slip flags, one
+//     cost category with its employees and their pay heads, each with its sort order; 2.5.26: no ledger line, as in
+//     Tally's own export: Tally makes it); no other element, attribute, CDATA, comment or markup in a text;
 //   - each employee once, at most payrollMaxEmployees (100) of them: one voucher a request, sized for the 2-second rule
 //     (FinCom splits a larger month into several vouchers, each its own posting);
 //   - the figures add up to the paisa: earnings negative (ISDEEMEDPOSITIVE Yes), deductions positive (No), an employee's
-//     AMOUNT the sum of their pay heads, the salary payable line the net (minus the employees' sum, above zero).
+//     AMOUNT the sum of their pay heads and below zero, the month's net at most 10 digits of rupees.
 //
 // Nothing else changes: it goes through invokeImport / the posting job like any posting (the typing gate, postings
 // first, one request in flight, the linked company, this computer's own Tally, the record before the send). No master is
@@ -32,9 +33,11 @@ const (
 	payrollMaxEmployees = 100
 	payrollMaxPayHeads  = 50 // per employee (B2)
 	payrollView         = "PaySlip Voucher View"
-	payrollMaxName      = 200     // characters of a name: the voucher type, the category, an employee, a pay head, the ledger, the company
-	payrollMaxNarration = 2000    // characters of the narration
-	payrollMaxBytes     = 1 << 20 // the whole request (100 employees of 50 pay heads each, with names of some 20 characters: some 850 KB)
+	payrollMode         = "Payslip"    // VCHENTRYMODE of Tally's own export of a Payroll voucher (2.5.26)
+	payrollMaxNet       = 999999999999 // paise: the month's net, at most 10 digits of rupees (2.5.26: no ledger line carries it)
+	payrollMaxName      = 200          // characters of a name: the voucher type, the category, an employee, a pay head, the ledger, the company
+	payrollMaxNarration = 2000         // characters of the narration
+	payrollMaxBytes     = 1 << 20      // the whole request (100 employees of 50 pay heads each, with names of some 20 characters: some 850 KB)
 )
 
 var (
@@ -44,13 +47,17 @@ var (
 	prText         = `((?:[^<>&]|&(?:amp|lt|gt|quot|apos);)*)`
 	prAmt          = `(-?\d{1,10}\.\d{2})`                                                                                                               // at most 10 digits of rupees (B2: no sum can overflow)
 	rePrOpen       = regexp.MustCompile(`^<VOUCHER VCHTYPE="((?:[^"<>&]|&(?:amp|lt|gt|quot|apos);)*)" ACTION="Create" OBJVIEW="` + payrollView + `">\n`) // no REMOTEID (M1: Create only, never an existing object)
-	rePrHead       = regexp.MustCompile(`^<DATE>(\d{8})</DATE>\n<EFFECTIVEDATE>(\d{8})</EFFECTIVEDATE>\n<VOUCHERTYPENAME>` + prText + `</VOUCHERTYPENAME>\n<NARRATION>` + prText +
-		`</NARRATION>\n<PERSISTEDVIEW>` + payrollView + `</PERSISTEDVIEW>\n<CATEGORYENTRY\.LIST>\n<CATEGORY>` + prText + `</CATEGORY>\n`)
-	rePrEmp  = regexp.MustCompile(`^<EMPLOYEEENTRIES\.LIST>\n<EMPLOYEENAME>` + prText + `</EMPLOYEENAME>\n<AMOUNT>` + prAmt + `</AMOUNT>\n`)
-	rePrPay  = regexp.MustCompile(`^<PAYHEADALLOCATIONS\.LIST>\n<PAYHEADNAME>` + prText + `</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\n<AMOUNT>` + prAmt + `</AMOUNT>\n</PAYHEADALLOCATIONS\.LIST>\n`)
+	// 2.5.26 (next-fix-payroll-xml): the shape of Tally's own export of a hand-made Payroll voucher: the salary payable
+	// ledger the voucher's party (PARTYLEDGERNAME), the pay slip flags (VCHENTRYMODE Payslip, ASPAYSLIP Yes, ISCOSTCENTRE
+	// No), each employee's and pay head's sort order, and no ledger line (Tally makes the ledger side from the pay heads)
+	prSort   = `([1-9]\d{0,2})`
+	rePrHead = regexp.MustCompile(`^<DATE>(\d{8})</DATE>\n<EFFECTIVEDATE>(\d{8})</EFFECTIVEDATE>\n<VOUCHERTYPENAME>` + prText + `</VOUCHERTYPENAME>\n<PARTYLEDGERNAME>` + prText +
+		`</PARTYLEDGERNAME>\n<NARRATION>` + prText + `</NARRATION>\n<PERSISTEDVIEW>` + payrollView + `</PERSISTEDVIEW>\n<VCHENTRYMODE>` + payrollMode +
+		`</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n<CATEGORYENTRY\.LIST>\n<CATEGORY>` + prText + `</CATEGORY>\n`)
+	rePrEmp  = regexp.MustCompile(`^<EMPLOYEEENTRIES\.LIST>\n<EMPLOYEENAME>` + prText + `</EMPLOYEENAME>\n<EMPLOYEESORTORDER>` + prSort + `</EMPLOYEESORTORDER>\n<AMOUNT>` + prAmt + `</AMOUNT>\n`)
+	rePrPay  = regexp.MustCompile(`^<PAYHEADALLOCATIONS\.LIST>\n<PAYHEADNAME>` + prText + `</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>` + prSort + `</PAYHEADSORTORDER>\n<AMOUNT>` + prAmt + `</AMOUNT>\n</PAYHEADALLOCATIONS\.LIST>\n`)
 	rePrEnd  = regexp.MustCompile(`^</EMPLOYEEENTRIES\.LIST>\n`)
-	rePrTail = regexp.MustCompile(`^</CATEGORYENTRY\.LIST>\n<ALLLEDGERENTRIES\.LIST>\n<LEDGERNAME>` + prText + `</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>` + prAmt +
-		`</AMOUNT>\n</ALLLEDGERENTRIES\.LIST>\n</VOUCHER>\n?$`)
+	rePrTail = regexp.MustCompile(`^</CATEGORYENTRY\.LIST>\n</VOUCHER>\n?$`)
 )
 
 // an Import Data request that carries a payroll voucher (its id is payrollImportID)
@@ -164,7 +171,7 @@ func payrollVoucherShape(x string) string {
 	vt := m[1]
 	s := x[len(m[0]):]
 	if m = rePrHead.FindStringSubmatch(s); m == nil {
-		return "the date, type, narration, view or category is not as the spec has it"
+		return "the date, type, salary payable ledger, narration, pay slip flags or category is not as the spec has it"
 	}
 	if m[1] != m[2] || !prRealDate(m[1]) {
 		return "the date is not a real date, or the effective date differs"
@@ -172,10 +179,13 @@ func payrollVoucherShape(x string) string {
 	if m[3] != vt {
 		return "the voucher type differs from VCHTYPE"
 	}
-	if !prTextOK(vt, payrollMaxName) || !prTextOK(m[4], payrollMaxNarration) || !prTextOK(m[5], payrollMaxName) {
+	if strings.TrimSpace(m[4]) == "" || !prTextOK(m[4], payrollMaxName) {
+		return "the salary payable ledger (PARTYLEDGERNAME) is missing, or not printable text of a sensible length"
+	}
+	if !prTextOK(vt, payrollMaxName) || !prTextOK(m[5], payrollMaxNarration) || !prTextOK(m[6], payrollMaxName) {
 		return "the voucher type, narration or category is not printable text of a sensible length"
 	}
-	if strings.TrimSpace(m[5]) == "" {
+	if strings.TrimSpace(m[6]) == "" {
 		return "no cost category"
 	}
 	s = s[len(m[0]):]
@@ -187,7 +197,7 @@ func payrollVoucherShape(x string) string {
 		if e == nil {
 			break
 		}
-		name, ea := e[1], prPaise(e[2])
+		name, ea := e[1], prPaise(e[3])
 		s = s[len(e[0]):]
 		key := foldName(name)
 		if strings.TrimSpace(name) == "" || seen[key] {
@@ -201,6 +211,9 @@ func payrollVoucherShape(x string) string {
 		if n > payrollMaxEmployees {
 			return "more than " + strconv.Itoa(payrollMaxEmployees) + " employees in one voucher"
 		}
+		if e[2] != strconv.Itoa(n) {
+			return "an employee's sort order is not their place in the voucher"
+		}
 		var sum int64
 		k := 0
 		heads := map[string]bool{}
@@ -209,11 +222,14 @@ func payrollVoucherShape(x string) string {
 			if p == nil {
 				break
 			}
-			a := prPaise(p[3])
+			a := prPaise(p[4])
 			s = s[len(p[0]):]
 			k++
 			if k > payrollMaxPayHeads {
 				return "more than " + strconv.Itoa(payrollMaxPayHeads) + " pay heads for one employee"
+			}
+			if p[3] != strconv.Itoa(k) {
+				return "a pay head's sort order is not its place for the employee"
 			}
 			if strings.TrimSpace(p[1]) == "" || a == 0 || (p[2] == "Yes") != (a < 0) {
 				return "a pay head with no name, no amount, or the wrong sign"
@@ -247,15 +263,11 @@ func payrollVoucherShape(x string) string {
 	if n == 0 {
 		return "no employee"
 	}
-	t := rePrTail.FindStringSubmatch(s)
-	if t == nil {
-		return "something other than the one salary payable line after the employees"
+	if -total > payrollMaxNet {
+		return "the net of the employees is more than 10 digits of rupees"
 	}
-	if strings.TrimSpace(t[1]) == "" || prPaise(t[2]) <= 0 || prPaise(t[2]) != -total {
-		return "the salary payable line is not the net of the employees"
-	}
-	if !prTextOK(t[1], payrollMaxName) {
-		return "the salary payable ledger's name is not printable text of a sensible length"
+	if !rePrTail.MatchString(s) {
+		return "something after the employees (a payroll voucher has no ledger line: Tally makes it)"
 	}
 	return ""
 }
@@ -287,11 +299,11 @@ func payrollImportRebuild(x string) []string {
 // the allow-list's sample (allowListSamples): the shape fingerprinted in docs/tally-allowlist.md, a made-up month
 func payrollImportSample(company string) string {
 	v := `<VOUCHER VCHTYPE="Payroll" ACTION="Create" OBJVIEW="` + payrollView + `">` + "\n" +
-		"<DATE>20260430</DATE>\n<EFFECTIVEDATE>20260430</EFFECTIVEDATE>\n<VOUCHERTYPENAME>Payroll</VOUCHERTYPENAME>\n<NARRATION>TDSDesk:sample | Salary for Apr 2026</NARRATION>\n" +
-		"<PERSISTEDVIEW>" + payrollView + "</PERSISTEDVIEW>\n<CATEGORYENTRY.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n" +
-		"<EMPLOYEEENTRIES.LIST>\n<EMPLOYEENAME>SAMPLE EMPLOYEE</EMPLOYEENAME>\n<AMOUNT>-9800.00</AMOUNT>\n" +
-		"<PAYHEADALLOCATIONS.LIST>\n<PAYHEADNAME>Basic Pay</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-10000.00</AMOUNT>\n</PAYHEADALLOCATIONS.LIST>\n" +
-		"<PAYHEADALLOCATIONS.LIST>\n<PAYHEADNAME>Professional Tax</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>200.00</AMOUNT>\n</PAYHEADALLOCATIONS.LIST>\n" +
-		"</EMPLOYEEENTRIES.LIST>\n</CATEGORYENTRY.LIST>\n<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>9800.00</AMOUNT>\n</ALLLEDGERENTRIES.LIST>\n</VOUCHER>\n"
+		"<DATE>20260430</DATE>\n<EFFECTIVEDATE>20260430</EFFECTIVEDATE>\n<VOUCHERTYPENAME>Payroll</VOUCHERTYPENAME>\n<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>\n<NARRATION>TDSDesk:sample | Salary for Apr 2026</NARRATION>\n" +
+		"<PERSISTEDVIEW>" + payrollView + "</PERSISTEDVIEW>\n<VCHENTRYMODE>" + payrollMode + "</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n<CATEGORYENTRY.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n" +
+		"<EMPLOYEEENTRIES.LIST>\n<EMPLOYEENAME>SAMPLE EMPLOYEE</EMPLOYEENAME>\n<EMPLOYEESORTORDER>1</EMPLOYEESORTORDER>\n<AMOUNT>-9800.00</AMOUNT>\n" +
+		"<PAYHEADALLOCATIONS.LIST>\n<PAYHEADNAME>Basic Pay</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>1</PAYHEADSORTORDER>\n<AMOUNT>-10000.00</AMOUNT>\n</PAYHEADALLOCATIONS.LIST>\n" +
+		"<PAYHEADALLOCATIONS.LIST>\n<PAYHEADNAME>Professional Tax</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>2</PAYHEADSORTORDER>\n<AMOUNT>200.00</AMOUNT>\n</PAYHEADALLOCATIONS.LIST>\n" +
+		"</EMPLOYEEENTRIES.LIST>\n</CATEGORYENTRY.LIST>\n</VOUCHER>\n"
 	return importEnvelope("Vouchers", company, `<TALLYMESSAGE xmlns:UDF="TallyUDF">`+v+"</TALLYMESSAGE>")
 }

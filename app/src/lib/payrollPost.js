@@ -228,29 +228,35 @@ export function gapWords(g, pay) {
   if (!g.history) return g.name + " has no payroll entry in Tally yet. Check that their salary details in Tally (Alter › Employee › Payroll Info) have " + g.heads.map((h) => SHORT(h.head, pay)).filter((x, i, a) => a.indexOf(x) === i).join(", ") + ", or Tally may refuse them.";
   const one = g.heads.map((h) => h.head + " " + rsP(h.amount)).join(", "), short = g.heads.map((h) => SHORT(h.head, pay)).filter((x, i, a) => a.indexOf(x) === i), sh = short.join(" and ");
   const pf = short.includes("PF") ? " / PF details" : "";
-  return g.name + " has " + one + " on the sheet, but in Tally they aren't set up for " + sh + ". Add " + sh + " to their salary details in Tally (Alter › Employee › Payroll Info" + pf + "), or remove it from the sheet.";
+  // (next-fix-payroll-xml) what FinCom knows, said as that: Tally's past payroll entries, never its salary details
+  return g.name + " has " + one + " on the sheet, but none of their past payroll entries in Tally has " + sh + ". If their salary details in Tally (Alter › Employee › Payroll Info" + pf + ") lack " + sh + ", Tally may refuse them: add it there, or remove it from the sheet.";
 }
-// a cost centre Tally named: an employee it lacks, or one not set up for a pay head of the voucher
+// a cost centre Tally named: an employee FinCom's copy of Tally lacks (said so, with the way to create them), else Tally's
+// own words, plainly. (next-fix-payroll-xml, 11-Dec-2026) Tally's "Cost Centre 'X' does not exist!" for an employee
+// FinCom's copy HAS is never read as a pay head (PF ...) missing for them: Tally did not say that. A pay head is said
+// missing only when Tally names it (plainPayrollWhy, MASTER)
 export function centreWords(names, ctx) {
   const pay = ctx && ctx.pay, emps = ((pay && pay.employees) || []).filter((e) => e && e.name && !e.group && !e.gone), have = new Set(emps.map((e) => nkey(e.name)));
-  if (!emps.length) return "Tally says " + names.map((n) => "“" + n + "”").join(", ") + (names.length === 1 ? " is" : " are") + " not a cost centre it has: either not an employee in Tally's payroll, or not set up in Tally for a pay head on the sheet (their salary details). Check in Tally (Alter › Employee › Payroll Info), then press Post again.";
+  const q = (ns) => ns.map((n) => "“" + n + "”").join(", ");
+  const tallySaid = (ns) => "Tally said: Cost Centre " + ns.map((n) => "'" + n + "'").join(", ") + " does not exist.";
+  if (!emps.length) return tallySaid(names) + " FinCom has not read this company’s employees from Tally, so it can’t tell whether " + (names.length === 1 ? "that is an employee" : "they are employees") + " in Tally’s payroll. Check in Tally (Payroll › Employee), then press Post again.";
   const missing = names.filter((n) => !have.has(nkey(n))), there = names.filter((n) => have.has(nkey(n)));
-  const ve = new Map(((ctx && ctx.employees) || []).map((e) => [nkey(e.name), e]));
-  const gaps = payHeadGaps(there.map((n) => ve.get(nkey(n)) || { name: n, heads: [] }), pay);
-  const w = [missing.length ? empsMissingWords(missing) : ""].concat(there.map((n) => { const g = gaps.find((x) => nkey(x.name) === nkey(n));
-    return g ? gapWords(g, pay) : n + " is an employee in Tally, but Tally did not take them: check their salary details in Tally (Alter › Employee › Payroll Info) have every pay head on the sheet, then press Post again."; }));
+  const w = [missing.length ? empsMissingWords(missing) : ""];
+  if (there.length) w.push(tallySaid(there) + " FinCom’s copy of Tally has " + q(there) + " as " + (there.length === 1 ? "an employee" : "employees") + " in Tally’s payroll, so Tally refused the voucher as it was sent, not for a missing employee.");
   return w.filter(Boolean).join(" ");
 }
 // (review 3) a refusal only when Tally created and altered nothing and counted errors or exceptions (the bridge's
-// replyLine: "created C of N[, altered A][, errors E][, exceptions X][, ignored I]: <LINEERROR> | ...")
+// replyLine: "created C of N[, altered A][, errors E][, exceptions X][, ignored I]: <LINEERROR> | ..."); (next-fix-payroll-
+// xml) with no LINEERROR at all ("created 0 of 1, exceptions 1") it is a refusal too, said as one: never "reply incomplete"
 export function refusalWords(msg, x, ctx) {
   const s = unent(msg).replace(/^Failed:\s*/i, "").trim();
-  const m = s.match(/created\s+(\d+)\s+of\s+\d+((?:,\s*(?:altered|errors|exceptions|ignored)\s+\d+)*)\s*:\s*([\s\S]+)$/i);
+  const m = s.match(/created\s+(\d+)\s+of\s+\d+((?:,\s*(?:altered|errors|exceptions|ignored)\s+\d+)*)\s*(?::\s*([\s\S]+))?$/i);
   const cnt = (k) => { const a = m && m[2].match(new RegExp(k + "\\s+(\\d+)", "i")); return a ? Number(a[1]) : x && x[k] != null && x[k] !== "" ? Number(x[k]) || 0 : 0; };
   const created = m ? Number(m[1]) : x && x.created != null && x.created !== "" ? Number(x.created) : NaN;
   if (created !== 0 || cnt("altered") > 0 || !(cnt("errors") > 0 || cnt("exceptions") > 0)) return "";
-  const said = m ? m[3].trim() : s.replace(/^Tally's reply:[^:]*:\s*/i, "").trim();
-  if (!said || /^Tally's reply:/i.test(said)) return "";
+  const said = m ? String(m[3] || "").trim() : s.replace(/^Tally's reply:[^:]*:\s*/i, "").trim();
+  if (/^Tally's reply:/i.test(said)) return "";
+  if (!said) return "Tally refused it: it created nothing (" + ["errors", "exceptions"].filter((k) => cnt(k) > 0).map((k) => k + " " + cnt(k)).join(", ") + ") and gave no reason.";
   const cc = refusedCentres(said);
   if (cc.length) return "Tally refused it. " + centreWords(cc, ctx);
   return "Tally refused it: " + said;
@@ -423,14 +429,18 @@ const fold = (s) => String(s || "").toUpperCase().split(/\s+/).filter(Boolean).j
 // a saved voucher's XML (the builder's own shape) read back: its type, payable, category, net and employees
 export function readVoucherXml(x) {
   const s = String(x || ""), one = (re) => xun((s.match(re) || [])[1] || ""), employees = [];
-  const re = /<EMPLOYEEENTRIES\.LIST>\n<EMPLOYEENAME>([^<]*)<\/EMPLOYEENAME>\n<AMOUNT>([^<]*)<\/AMOUNT>\n([\s\S]*?)<\/EMPLOYEEENTRIES\.LIST>/g;
+  // (next-fix-payroll-xml) both shapes: 2.5.26's (sort orders; the payable the voucher's party, no ledger line) and the
+  // earlier one (a draft saved before it: the payable's ledger line with the net)
+  const re = /<EMPLOYEEENTRIES\.LIST>\n<EMPLOYEENAME>([^<]*)<\/EMPLOYEENAME>\n(?:<EMPLOYEESORTORDER>\d+<\/EMPLOYEESORTORDER>\n)?<AMOUNT>([^<]*)<\/AMOUNT>\n([\s\S]*?)<\/EMPLOYEEENTRIES\.LIST>/g;
   let m;
   while ((m = re.exec(s))) {
-    const heads = []; const hr = /<PAYHEADNAME>([^<]*)<\/PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(?:Yes|No)<\/ISDEEMEDPOSITIVE>\n<AMOUNT>([^<]*)<\/AMOUNT>/g; let h;
+    const heads = []; const hr = /<PAYHEADNAME>([^<]*)<\/PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(?:Yes|No)<\/ISDEEMEDPOSITIVE>\n(?:<PAYHEADSORTORDER>\d+<\/PAYHEADSORTORDER>\n)?<AMOUNT>([^<]*)<\/AMOUNT>/g; let h;
     while ((h = hr.exec(m[3]))) heads.push({ head: xun(h[1]), amount: Number(h[2]) });
     employees.push({ name: xun(m[1]), amount: Number(m[2]), heads });
   }
-  return { type: one(/VCHTYPE="([^"]*)"/), payable: one(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/), category: one(/<CATEGORY>([^<]*)<\/CATEGORY>/), net: Number(one(/<ALLLEDGERENTRIES\.LIST>[\s\S]*?<AMOUNT>([^<]*)<\/AMOUNT>/)) || 0, employees };
+  const line = Number(one(/<ALLLEDGERENTRIES\.LIST>[\s\S]*?<AMOUNT>([^<]*)<\/AMOUNT>/)) || 0;
+  return { type: one(/VCHTYPE="([^"]*)"/), payable: one(/<PARTYLEDGERNAME>([^<]*)<\/PARTYLEDGERNAME>/) || one(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/), category: one(/<CATEGORY>([^<]*)<\/CATEGORY>/),
+    net: line || -Math.round(employees.reduce((t, e) => t + Math.round((Number(e.amount) || 0) * 100), 0)) / 100, employees };
 }
 const fpOf = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36) + ":" + s.length; };
 const rsx = (p) => "₹" + (Math.abs(p) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });

@@ -56,7 +56,7 @@ const rules = [], rulesB = [];
   ok(rules.length === 1 && rules[0].fp === PS.fingerprint(PS.parseCsv(A)[1], "") && rules[0].map.gross === "grosssalary" && rules[0].earn.length === 3, "saved as a rule keyed by the header's fingerprint");
   ok(a.rows.length === 3 && a.skipped.some((s) => s.why === "a total row"), "3 employees read, the Grand Total row skipped");
   const r1 = a.rows[0], r3 = a.rows[2];
-  ok(r1.gross === 50000 && r1.tds === 2500 && r1.profTax === 200 && r1.pf === 1800 && r1.pfEr === 1800 && r1.net === 45500 && r1.earn.HRA === 10000 && r1.month === "202610", "Ravi Kumar: quoted Indian amounts, every head, the month");
+  ok(r1.gross === 50000 && r1.tds === 2500 && r1.profTax === 200 && r1.pf === 1800 && r1.pfEr === 1800 && r1.net === 45500 && r1.earn.HRA === 10000 && r1.month === "202610", "Rohan Madeup: quoted Indian amounts, every head, the month");
   ok(r3.name === "Mehta, Sunil" && r3.gross === 10838.71 && r3.esi === 82 && r3.esiEr === 353 && r3.days === 14, "a quoted name with a comma; paise kept; ESI employee and employer apart");
   const nov = await upload(A_NOV, rules, never);
   ok(nov.how === "rule" && calls.length === 1 && nov.rows.length === 2 && nov.months.join() === "202611", "next upload, same layout, other employees and month: read by the rule, the AI not called");
@@ -126,7 +126,7 @@ console.log("5. the journal: the existing builder's, on the same figures");
     const inp = nightInput(rw, b, { today: "20261122", bankRecs: [], inboxRecs: [], entryRecs: [], twob: [], gst: [], prior: [], jobs: {}, draftRecs: [] }); return J.journals(inp).entries.find((e) => e.source === "payroll"); };
   const read = PS.apply(rules[0], PS.parseCsv(A), 1).rows, br = PS.builderRows(read);
   // the same employees as the existing reader keeps them (TDS24Q's shape: name, date, gross, tds, profTax, pf, esi, net)
-  const hand = [{ name: "Ravi Kumar", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200, pf: 1800, esi: 0, net: 45500 }, { name: "Asha Verma", date: "2026-10-31", gross: 25000, tds: 0, profTax: 200, pf: 1800, esi: 188, net: 22812 },
+  const hand = [{ name: "Rohan Madeup", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200, pf: 1800, esi: 0, net: 45500 }, { name: "Asha Verma", date: "2026-10-31", gross: 25000, tds: 0, profTax: 200, pf: 1800, esi: 188, net: 22812 },
     { name: "Mehta, Sunil", date: "2026-10-31", gross: 10838.71, tds: 0, profTax: 0, pf: 813, esi: 82, net: 9943.71 }];
   const e1 = night(br.rows), e0 = night(hand);
   ok(e1 && e0 && e1.ready && JSON.stringify(e1.voucher) === JSON.stringify(e0.voucher) && e1.dedupe === e0.dedupe, "layout A through the new reader: the very journal the existing builder makes (" + (e1 ? e1.voucher.lines.map((l) => l.ledger + " " + (l.dr || -l.cr)).join(", ") : "none") + ")");
@@ -148,17 +148,17 @@ console.log("6. the Tally Payroll voucher, against the spec");
   const plan0 = TP.payHeadPlan(read, heads, {});
   ok(plan0.plan.tds === "Income Tax" && plan0.plan.pfEmp === "PF Employee 12%" && plan0.plan.esiEmp === "ESI Employee" && plan0.plan["earn:HRA"] === "HRA" && plan0.missing.join() === "earn:Basic", "pay heads matched by name or statutory kind (never the employer's PF); Basic has no same-named pay head: asked");
   const plan = TP.payHeadPlan(read, heads, { "earn:Basic": "Basic Pay" }).plan;
-  const emps = ["Ravi Kumar", "Asha Verma", "Mehta, Sunil"].map((name) => ({ name }));
+  const emps = ["Rohan Madeup", "Asha Verma", "Mehta, Sunil"].map((name) => ({ name }));
   const o = { id: "dc-pay-202610", date: "2026-10-31", label: "Oct 2026", payable: "Salary Payable", rows: read, plan, employees: emps };
   const { vouchers, problems } = TP.payrollVouchers(o);
   ok(!problems.length && vouchers.length === 1 && vouchers[0].net === 78255.71 && vouchers[0].employees[0].amount === -45500, "one voucher: net ₹78,255.71 to Salary Payable; each employee's amount is minus their net");
   const x = TP.payrollVoucherXml(vouchers[0]);
   ok(TP.validatePayrollXml(x).length === 0, "the XML is the spec's shape (validated): " + (TP.validatePayrollXml(x)[0] || "ok"));
-  ok(/<PAYHEADNAME>Basic Pay<\/PAYHEADNAME>\n<ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE>\n<AMOUNT>-25000.00<\/AMOUNT>/.test(x) && /<PAYHEADNAME>Income Tax<\/PAYHEADNAME>\n<ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE>\n<AMOUNT>2500.00<\/AMOUNT>/.test(x), "earnings negative (Yes), deductions positive (No)");
+  ok(/<PAYHEADNAME>Basic Pay<\/PAYHEADNAME>\n<ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>1<\/PAYHEADSORTORDER>\n<AMOUNT>-25000.00<\/AMOUNT>/.test(x) && /<PAYHEADNAME>Income Tax<\/PAYHEADNAME>\n<ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>4<\/PAYHEADSORTORDER>\n<AMOUNT>2500.00<\/AMOUNT>/.test(x), "earnings negative (Yes), deductions positive (No), each with its sort order");
   ok(!/PF Employer/.test(x) && !/1166|4413/.test(x), "the employer's contributions are not in the employee's pay voucher");
   ok(/TDSDesk:dc-pay-202610/.test(x) && /Mehta, Sunil/.test(x), "FinCom's id in the narration; names as Tally has them");
   const tamper = [[x.replace("<AMOUNT>-45500.00</AMOUNT>", "<AMOUNT>-45400.00</AMOUNT>"), "an employee's amount not the sum"], [x.replace("</CATEGORYENTRY.LIST>\n", "</CATEGORYENTRY.LIST>\n<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>Salary</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-1.00</AMOUNT>\n</ALLLEDGERENTRIES.LIST>\n"), "a ledger line more"],
-    [x.replace("<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-25000.00", "<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>-25000.00"), "the wrong sign"], [x.replace("<NARRATION>", "<UDF:X>1</UDF:X>\n<NARRATION>"), "an extra tag"],
+    [x.replace("<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>1</PAYHEADSORTORDER>\n<AMOUNT>-25000.00", "<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>1</PAYHEADSORTORDER>\n<AMOUNT>-25000.00"), "the wrong sign"], [x.replace("<NARRATION>", "<UDF:X>1</UDF:X>\n<NARRATION>"), "an extra tag"],
     [x.replace('ACTION="Create"', 'ACTION="Alter"'), "an Alter"], [x + x, "two vouchers"], [x.replace("<DATE>20261031</DATE>", "<DATE>20261131</DATE>"), "no such date"]];
   tamper.forEach(([y, w]) => ok(TP.validatePayrollXml(y).length === 1, "refused by the spec: " + w));
   const many = Array.from({ length: 230 }, (_, i) => ({ name: "Made Up " + i, month: "202610", date: "2026-10-31", gross: 10000, tds: 0, profTax: 200, pf: 0, esi: 0, net: 9800, earn: {}, ded: {} }));

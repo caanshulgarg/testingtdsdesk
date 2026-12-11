@@ -189,7 +189,9 @@ const TDS = {
     if (!b || !b.vouchers) return [];
     const out = [];
     b.vouchers.forEach(v => {
-      if (v.opt || v.cancel) return;
+      // (ux wave 3, speed: the TDS page's first opening worked out every entry's lines for this, 0.4 s at a 4x slower CPU on
+      // 18,485 made-up entries: only an entry with a TCS ledger credited has TCS in its lines, Books.linesNow)
+      if (v.opt || v.cancel || !v.ent.some(e => e.a > 0 && Books.ledgerOf(e.l).kind === "tcs_payable")) return;
       const L = Books.lines(v);
       if (!L.tcs || !L.tcs.length) return;
       const tcsAll = r2(L.tcs.reduce((a, t) => a + t.amount, 0));
@@ -418,8 +420,10 @@ const TDS = {
     if (!b || !b.vouchers) return [];
     const out = [];
     b.vouchers.forEach(v => {
-      if (v.opt || v.cancel) return;
-      const L = Books.lines(v), bank = v.ent.filter(e => Books.ledgerOf(e.l).kind === "bank");
+      // (ux wave 3: an entry without a bank line pays nothing over, Books.linesNow: its lines are not worked out for this)
+      const bank = v.opt || v.cancel ? [] : v.ent.filter(e => Books.ledgerOf(e.l).kind === "bank");
+      if (!bank.length) return;
+      const L = Books.lines(v);
       // the TDS check of 22-Oct-2026, N1 (Leads, Payments S87/S88 of 30-Jul-2025, "Interest on TDS" ₹4,729 and ₹2,437 with
       // the bank alone): interest and the late fee paid from the bank are a TDS payment too, by their ledger (TDS interest
       // or fee) or a name that says TDS or TCS and interest, fee or 234E

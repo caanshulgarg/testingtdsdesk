@@ -109,7 +109,7 @@ func TestR2524TallyASCII(t *testing.T) {
 // with special letters: allowed as FinCom builds it, and what reaches Tally is ASCII with each letter as &#N;
 func TestR2524PayrollSpecialLetters(t *testing.T) {
 	x := payrollFixture(t)
-	x = strings.Replace(x, "<EMPLOYEENAME>Ravi Kumar</EMPLOYEENAME>", "<EMPLOYEENAME>Ramésh Kumar</EMPLOYEENAME>", 1)
+	x = strings.Replace(x, "<EMPLOYEENAME>Rohan Madeup</EMPLOYEENAME>", "<EMPLOYEENAME>Ramésh Kumar</EMPLOYEENAME>", 1)
 	x = strings.Replace(x, "<EMPLOYEENAME>Asha Verma</EMPLOYEENAME>", "<EMPLOYEENAME>Ñandú Gómez</EMPLOYEENAME>", 1)
 	if payrollVoucherShape(x) != "" {
 		t.Fatalf("the payroll voucher with special letters: %s", payrollVoucherShape(x))

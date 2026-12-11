@@ -147,6 +147,9 @@ export async function recheck(e, o = {}) {
   const running = !!run && run[1] === cur;
   const now = running ? (payrollNow(cur, inp) || {}).entry : journals(inp).entries.find((x) => x.dedupe === e.dedupe);
   if (!now || !now.ready || !sameJournal(now.voucher, e.voucher) || voucherId(e.dedupe) !== now.work_ref) return running ? remade(e, cur, o, now) : CHANGED;
+  // (next-fix-payroll-xml) the journal as the builder makes it now (the same ledgers and amounts: its lines carry the
+  // employees' shares, which an entry made before them lacks)
+  if (o.out) o.out.voucher = now.voucher;
   SAID.delete(e.id);
   return "";
 }

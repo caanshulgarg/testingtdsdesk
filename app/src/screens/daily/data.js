@@ -159,14 +159,21 @@ export async function approveJournal(e, o = {}) {
     const st = await T.settleParts(CO(cid), e, ds, {}, A0, undefined, { forJournal: true, books: bk, pay: bk && bk.payroll, prior: prior0 });
     if (st.waits.length) { tell(st.waits[0]); return false; }
   }
-  const why = await recheck(e, { prior: prior0 });
+  const rc = {}, why = await recheck(e, { prior: prior0, out: rc });
   if (why) { tell(why); return false; }
   const A = await import("../../lib/asstEntries.js");
   const co = CO(cid), gate = A.postGate(co);
   if (!gate.ok) { tell(gate.why); return false; }
   const list = await A.clientLedgers(co, true), v0 = e.voucher || {}, d8_ = d8(v0.date);
-  const v = { id: voucherId(e.dedupe), type: "Journal", date: d8_.slice(0, 4) + "-" + d8_.slice(4, 6) + "-" + d8_.slice(6, 8), narration: v0.narration || "",
-    lines: (v0.lines || []).map((l) => ({ ledger: l.ledger, dr: l.dr || "", cr: l.cr || "" })) };
+  // (next-fix-payroll-xml) the payroll journal: each line to a ledger of Tally's payroll split by employee (cost centres),
+  // the employees as Tally names them (tallyPayroll.js journalCentres); the lines as the builder makes them now (recheck)
+  let lines = (((rc.voucher || {}).lines) || v0.lines || []).map((l) => Object.assign({ ledger: l.ledger, dr: l.dr || "", cr: l.cr || "" }, Array.isArray(l.cc) && l.cc.length ? { cc: l.cc } : {}));
+  if (lines.some((l) => l.cc)) {
+    const TP = await import("../../lib/tallyPayroll.js"), T = await import("../../lib/payrollPost.js"), jc = TP.journalCentres(lines, (T.payData() || {}).employees || []);
+    if (jc.why) { tell(jc.why); return false; }
+    lines = jc.lines;
+  }
+  const v = { id: voucherId(e.dedupe), type: "Journal", date: d8_.slice(0, 4) + "-" + d8_.slice(4, 6) + "-" + d8_.slice(6, 8), narration: v0.narration || "", lines };
   // ux wave 2: the ledgers FinCom's copy of the client's Tally lacks: "Tally doesn't have: X, Y", one button that creates
   // them (the LEDGER master Import FinCom already sends) and posts. The copy empty or unknown: Tally decides, as before
   const L = await import("../../lib/tallyLacks.js"), lk = L.ledgersLacking([v], list, A.ledKey);

@@ -85,7 +85,7 @@ with sync_playwright() as p:
     txt = lambda rid: pg.inner_text("[data-row='%s'] .dc-open" % rid)
     ok("GSTR-3B Oct 2026" in txt(ids["gst_setoff"]) and "GST set-off" in txt(ids["gst_setoff"]) and "Journal" in txt(ids["gst_setoff"]), "1. the set-off: Journal · GSTR-3B Oct 2026 · GST set-off")
     ok("Salary sheet Oct 2026" in txt(ids["payroll"]) and "Payroll" in txt(ids["payroll"]), "1. the payroll: Salary sheet Oct 2026 · Payroll")
-    ok("Ravi Kumar" in txt(sal) and "Salary sheet" in txt(sal) and "Payment" in txt(sal), "1. the salary payment: the employee's name, Salary sheet")
+    ok("Rohan Madeup" in txt(sal) and "Salary sheet" in txt(sal) and "Payment" in txt(sal), "1. the salary payment: the employee's name, Salary sheet")
     tpr = "00000000-0000-4000-8000-000000000998"
     ok("Tally Payroll" in txt(tpr) and "Salary sheet Sep 2026" in txt(tpr) and "76,255.71" in txt(tpr), "1. a Tally Payroll month: Tally Payroll · Salary sheet Sep 2026 · the net")
     pg.click("[data-row='%s'] .dc-open" % tpr); settle(pg, 200)

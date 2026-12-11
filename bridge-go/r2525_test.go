@@ -13,7 +13,7 @@ import (
 // employeeMasterXml's own output (node, app/src/lib/tallyPayroll.js), byte for byte: with a group, with "&" and "'" in
 // the name and no group, with another cost category
 var empJS = []string{
-	"<COSTCENTRE NAME=\"Ravi Kumar\" ACTION=\"Create\">\n<NAME.LIST>\n<NAME>Ravi Kumar</NAME>\n</NAME.LIST>\n<PARENT>Office Staff</PARENT>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<FORPAYROLL>Yes</FORPAYROLL>\n</COSTCENTRE>\n",
+	"<COSTCENTRE NAME=\"Rohan Madeup\" ACTION=\"Create\">\n<NAME.LIST>\n<NAME>Rohan Madeup</NAME>\n</NAME.LIST>\n<PARENT>Office Staff</PARENT>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<FORPAYROLL>Yes</FORPAYROLL>\n</COSTCENTRE>\n",
 	"<COSTCENTRE NAME=\"Asha D&apos;Souza &amp; Co\" ACTION=\"Create\">\n<NAME.LIST>\n<NAME>Asha D&apos;Souza &amp; Co</NAME>\n</NAME.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<FORPAYROLL>Yes</FORPAYROLL>\n</COSTCENTRE>\n",
 	"<COSTCENTRE NAME=\"Meena Iyer\" ACTION=\"Create\">\n<NAME.LIST>\n<NAME>Meena Iyer</NAME>\n</NAME.LIST>\n<CATEGORY>Payroll Staff</CATEGORY>\n<FORPAYROLL>Yes</FORPAYROLL>\n</COSTCENTRE>\n",
 }
@@ -46,7 +46,7 @@ func TestR2525EmployeeShapeAllowed(t *testing.T) {
 		t.Fatal("the employee master is not classed as a posting")
 	}
 	// a voucher with cost centre allocations stays a plain voucher Import
-	v := strings.Replace(finVoucher("cc1", fgParty, "CC-1", fgDate, fgAmt), "</VOUCHER>", "<COSTCENTREALLOCATIONS.LIST><NAME>Ravi Kumar</NAME><AMOUNT>1.00</AMOUNT></COSTCENTREALLOCATIONS.LIST></VOUCHER>", 1)
+	v := strings.Replace(finVoucher("cc1", fgParty, "CC-1", fgDate, fgAmt), "</VOUCHER>", "<COSTCENTREALLOCATIONS.LIST><NAME>Rohan Madeup</NAME><AMOUNT>1.00</AMOUNT></COSTCENTREALLOCATIONS.LIST></VOUCHER>", 1)
 	if id := tallyRequestID(empEnv("Vouchers", v)); id != "Import" {
 		t.Fatalf("a voucher with cost centre allocations is routed as %q", id)
 	}
@@ -68,9 +68,9 @@ func TestR2525EmployeeOthersRefused(t *testing.T) {
 		"For payroll No":    strings.Replace(base, "<FORPAYROLL>Yes", "<FORPAYROLL>No", 1),
 		"no For payroll":    strings.Replace(base, "<FORPAYROLL>Yes</FORPAYROLL>\n", "", 1),
 		"no category":       strings.Replace(base, "<CATEGORY>Primary Cost Category</CATEGORY>\n", "", 1),
-		"another name":      strings.Replace(base, "<NAME>Ravi Kumar</NAME>", "<NAME>Ravi K</NAME>", 1),
-		"two names":         strings.Replace(base, "<NAME>Ravi Kumar</NAME>", "<NAME>Ravi Kumar</NAME>\n<NAME>Ravi K</NAME>", 1),
-		"no name":           strings.ReplaceAll(base, "Ravi Kumar", ""),
+		"another name":      strings.Replace(base, "<NAME>Rohan Madeup</NAME>", "<NAME>Ravi K</NAME>", 1),
+		"two names":         strings.Replace(base, "<NAME>Rohan Madeup</NAME>", "<NAME>Rohan Madeup</NAME>\n<NAME>Ravi K</NAME>", 1),
+		"no name":           strings.ReplaceAll(base, "Rohan Madeup", ""),
 		"fields reordered":  strings.Replace(strings.Replace(base, "<PARENT>Office Staff</PARENT>\n", "", 1), "<FORPAYROLL>Yes</FORPAYROLL>\n", "<FORPAYROLL>Yes</FORPAYROLL>\n<PARENT>Office Staff</PARENT>\n", 1),
 		"a TDL inside":      strings.Replace(base, "<FORPAYROLL>", "<TDL><TDLMESSAGE></TDLMESSAGE></TDL>\n<FORPAYROLL>", 1),
 		"CDATA":             strings.Replace(base, "Office Staff", "<![CDATA[Office]]>", 1),
@@ -78,7 +78,7 @@ func TestR2525EmployeeOthersRefused(t *testing.T) {
 		"lower-case tag":    strings.Replace(strings.Replace(base, "<COSTCENTRE ", "<costcentre ", 1), "</COSTCENTRE>", "</costcentre>", 1),
 		"cost category":     `<COSTCATEGORY NAME="Payroll Staff" ACTION="Create"><NAME>Payroll Staff</NAME></COSTCATEGORY>`,
 		"stock item":        `<STOCKITEM NAME="Widget" ACTION="Create"><NAME>Widget</NAME></STOCKITEM>`,
-		"employee object":   `<EMPLOYEE NAME="Ravi Kumar" ACTION="Create"><NAME>Ravi Kumar</NAME></EMPLOYEE>`,
+		"employee object":   `<EMPLOYEE NAME="Rohan Madeup" ACTION="Create"><NAME>Rohan Madeup</NAME></EMPLOYEE>`,
 	}
 	for what, x := range one {
 		why := cannotSend(x)
@@ -171,7 +171,7 @@ func TestR2525EmployeeCreated(t *testing.T) {
 	f.mu.Lock()
 	n := 0
 	for _, e := range f.emp {
-		if (e.name == "Ravi Kumar" && e.parent == "Office Staff" || e.name == "Asha D'Souza & Co") && e.payroll && e.category == "Primary Cost Category" {
+		if (e.name == "Rohan Madeup" && e.parent == "Office Staff" || e.name == "Asha D'Souza & Co") && e.payroll && e.category == "Primary Cost Category" {
 			n++
 		}
 	}
