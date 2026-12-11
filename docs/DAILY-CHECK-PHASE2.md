@@ -106,7 +106,7 @@ Screenshots in `scratchpad/shots-daily2/` (deviceScaleFactor 2, desktop 1440 and
 
 Calm, as approved for phase 1: one line a row, details only when opened.
 - **Entries**: `Journal · 20-Nov · GSTR-3B Oct 2026 · GST set-off · ₹1,57,500`, `Journal · 31-Oct · Salary sheet Oct 2026 ·
-  Payroll`, `Payment · 01-Nov · Ravi Kumar · Salary sheet`, `Journal · 01-Nov · Sample Landlord · Monthly`. The same
+  Payroll`, `Payment · 01-Nov · Rohan Madeup · Salary sheet`, `Journal · 01-Nov · Sample Landlord · Monthly`. The same
   ✓ Checks chip, Approve and Reject icons and ticks as phase 1.
 - **Opened**: the client and narration; Dr/Cr with totals; the trace (each GST head "tax = credit + cash"; each employee
   "gross − deductions = net"; "Same entry 3 months in a row (Aug–Oct 2026), ₹45,000 each, about the 1st" with the three

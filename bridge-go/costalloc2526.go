@@ -5,10 +5,11 @@ package main
 // one a cost category, each with its COSTCENTREALLOCATIONS.LIST (one an employee). FinCom's payroll journal now sends
 // them (app/src/lib/asstEntries.js centresXml). Tally refuses a voucher whose break-up does not total its line ("Cost
 // Break-up Total does not match for ledger (under Category …)"), so the bridge holds a posting to the same rule before
-// it is sent: inside a ledger line only, each category's centres named, non-zero, signed as the line, and adding up to
+// it is sent: inside a ledger line only, each category's centres named, each once, non-zero, signed as the line, and adding up to
 // the line to the paisa, the category's ISDEEMEDPOSITIVE the line's. A voucher with none is untouched. No AI.
 
 import (
+	"html"
 	"math"
 	"regexp"
 	"strconv"
@@ -65,11 +66,19 @@ func costAllocShape(x string) string {
 			if len(ms) == 0 || len(ms) != strings.Count(in, "<COSTCENTREALLOCATIONS.LIST>") {
 				return why
 			}
+			seen := map[string]bool{}
 			for _, m := range ms {
 				p, ok := caPaise(m[2])
 				if !ok || p == 0 || (p < 0) != (line < 0) || strings.TrimSpace(m[1]) == "" {
 					return why
 				}
+				// (review of 0301fd88d) an employee once a category, names compared as FinCom compares them (case and
+				// spacing folded), as the app's journalCentres merges them
+				k := foldName(html.UnescapeString(m[1]))
+				if seen[k] {
+					return why
+				}
+				seen[k] = true
 				sum += p
 			}
 			if sum != line {

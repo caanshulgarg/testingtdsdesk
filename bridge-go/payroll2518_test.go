@@ -58,7 +58,7 @@ func TestPayrollVoucherShape(t *testing.T) {
 		"an amount changed":              strings.Replace(x, "<AMOUNT>-45500.00</AMOUNT>", "<AMOUNT>-45400.00</AMOUNT>", 1),
 		"a wrong sign":                   strings.Replace(x, "<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>", "<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>", 1),
 		"a second voucher":               x + x,
-		"the same employee twice (case)": strings.Replace(x, emp, emp+strings.Replace(emp, "Ravi Kumar", "RAVI KUMAR ", 1), 1),
+		"the same employee twice (case)": strings.Replace(x, emp, emp+strings.Replace(emp, "Rohan Madeup", "ROHAN MADEUP ", 1), 1),
 		"an 11-digit amount":             strings.Replace(x, "<AMOUNT>-45500.00</AMOUNT>", "<AMOUNT>-10000000000.00</AMOUNT>", 1),
 	}
 	for why, y := range bad {
@@ -72,7 +72,7 @@ func TestPayrollVoucherShape(t *testing.T) {
 	// 101 employees refused, 100 accepted (each employee renamed, numbered in order)
 	var many []string
 	for i := 0; i < 101; i++ {
-		y := strings.Replace(emp, "Ravi Kumar", "Employee "+strconv.Itoa(i), 1)
+		y := strings.Replace(emp, "Rohan Madeup", "Employee "+strconv.Itoa(i), 1)
 		many = append(many, strings.Replace(y, "<EMPLOYEESORTORDER>1</EMPLOYEESORTORDER>", "<EMPLOYEESORTORDER>"+strconv.Itoa(i+1)+"</EMPLOYEESORTORDER>", 1))
 	}
 	mk := func(n int) string {
@@ -291,7 +291,7 @@ func TestPayrollTextPrintable(t *testing.T) {
 		"the voucher type":   "Payroll",
 		"the narration":      "Salary for Oct 2026 as per the salary sheet (3 employees) | TDSDesk:dc-pay-202610",
 		"the category":       "Primary Cost Category",
-		"an employee":        "Ravi Kumar",
+		"an employee":        "Rohan Madeup",
 		"a pay head":         "Basic Pay",
 		"the payable ledger": "Salary Payable",
 	}

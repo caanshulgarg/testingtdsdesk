@@ -167,7 +167,7 @@ console.log("4. the bridge passes such a body through unchanged (bridge-go, its 
   if (go.error || go.status !== 0) console.log("  (skipped: Go is not on this computer)");
   else {
     const cases = Object.entries(V).filter(([k]) => k !== "new ledger master").map(([k, xml]) => ({id: k, xml, kind: "voucher"})).concat([{id: "new ledger master", xml: V["new ledger master"], kind: "master"},
-      {id: "payroll voucher with a reference", kind: "voucher", xml: fs.readFileSync(path.join(__dirname, "fixtures", "payroll_voucher.xml"), "utf8").replace("<EMPLOYEENAME>Ravi Kumar</EMPLOYEENAME>", "<EMPLOYEENAME>Ravi K&#252;mar</EMPLOYEENAME>")}]);
+      {id: "payroll voucher with a reference", kind: "voucher", xml: fs.readFileSync(path.join(__dirname, "fixtures", "payroll_voucher.xml"), "utf8").replace("<EMPLOYEENAME>Rohan Madeup</EMPLOYEENAME>", "<EMPLOYEENAME>Ravi K&#252;mar</EMPLOYEENAME>")}]);
     fs.writeFileSync(path.join(TMP, "cases.json"), JSON.stringify(cases));
     const src = `package main
 

@@ -12,7 +12,7 @@ const CASH = "GST ELECTRONIC CASH LEDGER";
 const uuid = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const PL = { "Salary": "Indirect Expenses", "TDS on Salary 192": "Duties & Taxes", "Professional Tax Payable": "Duties & Taxes", "Salary Payable": "Provisions" };
 const SHEET = [
-  { name: "Ravi Kumar", date: "2026-10-31", gross: 52000, tds: 2600, profTax: 200 }, { name: "Asha Verma", date: "2026-10-31", gross: 34000, tds: 0, profTax: 200 },
+  { name: "Rohan Madeup", date: "2026-10-31", gross: 52000, tds: 2600, profTax: 200 }, { name: "Asha Verma", date: "2026-10-31", gross: 34000, tds: 0, profTax: 200 },
   { name: "Imran Shaikh", date: "2026-10-31", gross: 41000, tds: 1200, profTax: 200 }, { name: "Neha Joshi", date: "2026-10-31", gross: 28500, tds: 0, profTax: 200 },
   { name: "Karan Mehta", date: "2026-10-31", gross: 19354.84, tds: 0, profTax: 0 },
 ];
@@ -23,7 +23,7 @@ function nightOf(rows, today, more = {}) {
 }
 export function phase2() {
   const out = { entries: [], findings: [] };
-  // Sample Traders (d1): October's 3B filed on 20-Nov; the payroll; Ravi Kumar's pay on 1-Nov
+  // Sample Traders (d1): October's 3B filed on 20-Nov; the payroll; Rohan Madeup's pay on 1-Nov
   const rows = gstRows({ ym: "202610", intra: 640000, inter: 210000, buyIntra: 380000, buyInter: 150000, rcm: 25000, rec: { cashLedger: CASH, r3bArn: "AA0711260045123" },
     extraLedgers: PL, items: [{ key: "salary", item: "", ord: 0, data: SHEET, deleted: false }] });
   const booked = [["Salary", -174854.84], ["TDS on Salary 192", 3800], ["Professional Tax Payable", 800], ["Salary Payable", 170254.84]];
@@ -33,7 +33,7 @@ export function phase2() {
   const rb = JSON.parse(JSON.stringify(rows)); delete rb.made; rb.heads.push(head("pay1", "2026-10-31", "Journal", "")); booked.forEach(([l, a]) => rb.lines.push(L("pay1", l, a)));
   rb.co.bankAccounts = [{ id: "acc-1", ledger: "HDFC Bank", last4: "2231" }];
   const bank = [{ kind: "bank_stmt", id: "c1:s1", data: { id: "s1", acctId: "acc-1", acct: "XX2231", bank: "HDFC Bank", from: "2026-11-01", to: "2026-11-30" } },
-    { kind: "bank_rows", id: "c1:s1:0", data: { rows: [{ id: 7, date: "2026-11-01", narr: "NEFT/RAVI KUMAR/SAL OCT", debit: 49200, credit: 0, ledger: "", state: "attention", dec: { name: "Ravi Kumar", key: "neft:ravikumar", mode: "NEFT" } }] } }];
+    { kind: "bank_rows", id: "c1:s1:0", data: { rows: [{ id: 7, date: "2026-11-01", narr: "NEFT/ROHAN MADEUP/SAL OCT", debit: 49200, credit: 0, ledger: "", state: "attention", dec: { name: "Rohan Madeup", key: "neft:rohanmadeup", mode: "NEFT" } }] } }];
   const rr0 = run(nightOf(rb, "20261122", { bankRecs: bank }));
   rr0.entries.filter((e) => e.source === "bank_self_answer").forEach((e) => out.entries.push(["d1", e]));
   // Example Foods (d3): rent on the 1st, Aug to Oct; November's missing

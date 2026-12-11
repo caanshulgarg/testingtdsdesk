@@ -13,7 +13,7 @@ const { recheck, CHANGED, inputOf } = await import("../app/src/screens/daily/aga
 const CASH = "GST ELECTRONIC CASH LEDGER", TODAY = "20261122";
 
 const PL = { "Salary": "Indirect Expenses", "TDS on Salary 192": "Duties & Taxes", "Professional Tax Payable": "Duties & Taxes", "Salary Payable": "Provisions" };
-const SHEET = [{ name: "Ravi Kumar", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200 }, { name: "Asha Verma", date: "2026-10-31", gross: 30000, tds: 0, profTax: 200 }];
+const SHEET = [{ name: "Rohan Madeup", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200 }, { name: "Asha Verma", date: "2026-10-31", gross: 30000, tds: 0, profTax: 200 }];
 const rowsOf = (o = {}) => keepFiled(gstRows(Object.assign({ ym: "202610", intra: 100000, inter: 50000, buyIntra: 40000, buyInter: 20000, rcm: 10000, rec: { cashLedger: CASH }, extraLedgers: PL, items: [{ key: "salary", item: "", ord: 0, data: SHEET, deleted: false }] }, o)));
 // last night (the cloud) and the browser now: the same rows made into books twice, as each opens them
 function lastNight(rows) { const b = booksOf(rows); return journals(nightInput(rows, b, { today: TODAY, bankRecs: [], inboxRecs: [], entryRecs: [], twob: [], gst: gstOf(rows, b, TODAY), prior: [], draftRecs: [] })).entries; }

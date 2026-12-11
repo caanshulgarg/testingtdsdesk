@@ -426,7 +426,10 @@ function NowSaid({ said, label }) {
 function FixStep({ list: list0, total, mon, refusal, choice, setChoice, split, canJournal, heads }) {
   // (next-fix-payroll-xml, 11-Dec-2026) once Tally has refused, a pay head is said missing only when Tally's own words name
   // it ("Cost Centre 'X' does not exist!" names no pay head: never "PF is missing" / "No PF" for it)
-  const saidLow = String(refusal || "").toLowerCase(), named = (h) => !!saidLow && (saidLow.includes(String(h.head || "").toLowerCase()) || new RegExp("\\b" + String(h.short || "").toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(saidLow));
+  // (review of 0301fd88d) a whole word or a quoted name ("'PF'"), never inside another word ("PF" in "Payroll PFX")
+  const saidLow = String(refusal || "").toLowerCase(), esc = (x) => String(x || "").toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const word = (x) => !!String(x || "").trim() && new RegExp("(^|[^\\p{L}\\p{N}])" + esc(x) + "(?=$|[^\\p{L}\\p{N}])", "u").test(saidLow);
+  const named = (h) => !!saidLow && (word(h.head) || word(h.short));
   const list = refusal ? list0.map((g) => { const hs = g.heads.filter(named); return Object.assign({}, g, { shorts: Array.from(new Set(hs.map((h) => h.short))) }); }) : list0;
   const shorts = Array.from(new Set(list.flatMap((g) => g.shorts))), what = shorts.length ? shorts.join(" and ") : refusal ? "what Tally named" : "a pay head", n = list.length;
   const keep = split && !split.why ? split.keep.length : total - n, keepNet = split && !split.why ? split.part.reduce((s, v) => s + (Number(v.net) || 0), 0) : 0;

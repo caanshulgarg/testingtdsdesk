@@ -33,13 +33,14 @@ func TestCostAllocJournal(t *testing.T) {
 	bad := map[string]string{
 		"a share a paisa short":            strings.Replace(x, "<AMOUNT>-18000.11</AMOUNT>", "<AMOUNT>-18000.10</AMOUNT>", 1),
 		"a share of the other sign":        strings.Replace(x, "<AMOUNT>1800.00</AMOUNT>", "<AMOUNT>-1800.00</AMOUNT>", 1),
-		"a share of nought":                strings.Replace(x, "<AMOUNT>28200.00</AMOUNT>", "<AMOUNT>0.00</AMOUNT>", 1),
+		"a share of nought":                strings.Replace(x, "<AMOUNT>-30000.00</AMOUNT>", "<AMOUNT>0.00</AMOUNT>", 1),
 		"an employee with no name":         strings.Replace(x, "<NAME>Made Up One</NAME>", "<NAME> </NAME>", 1),
 		"no category":                      strings.Replace(x, "<CATEGORY>Primary Cost Category</CATEGORY>", "<CATEGORY></CATEGORY>", 1),
 		"the category's sign not the line": strings.Replace(x, "<CATEGORY>Primary Cost Category</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>", "<CATEGORY>Primary Cost Category</CATEGORY>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>", 1),
 		"a split outside a ledger line":    strings.Replace(x, "</VOUCHER>", "<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n</CATEGORYALLOCATIONS.LIST>\n</VOUCHER>", 1),
 		"a centre outside its category":    strings.Replace(x, "</CATEGORYALLOCATIONS.LIST>\n</ALLLEDGERENTRIES.LIST>", "</CATEGORYALLOCATIONS.LIST>\n<COSTCENTREALLOCATIONS.LIST>\n<NAME>X</NAME>\n<AMOUNT>-1.00</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n</ALLLEDGERENTRIES.LIST>", 1),
 		"a centre with another field":      strings.Replace(x, "<NAME>Made Up One</NAME>\n", "<NAME>Made Up One</NAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n", 1),
+		"an employee twice in a category":  strings.Replace(x, "<NAME>Made Up Two</NAME>", "<NAME>made up  ONE</NAME>", 1),
 		"lower-case tags":                  strings.Replace(x, "<COSTCENTREALLOCATIONS.LIST>", "<costcentreallocations.list>", 1),
 	}
 	for why, y := range bad {

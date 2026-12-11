@@ -209,7 +209,7 @@ console.log("2. the set-off against the app's own (differential)");
 console.log("3. the payroll journal");
 const PL = { "Salary": "Indirect Expenses", "TDS on Salary 192": "Duties & Taxes", "Professional Tax Payable": "Duties & Taxes", "Salary Payable": "Provisions", "PF Payable": "Duties & Taxes", "ESI Payable": "Duties & Taxes" };
 const sheet = [
-  { name: "Ravi Kumar", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200 },
+  { name: "Rohan Madeup", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200 },
   { name: "Asha Verma", date: "2026-10-31", gross: 30000, tds: 0, profTax: 200 },            // no TDS
   { name: "New Joiner", date: "2026-10-31", gross: 12903.23, tds: 0, profTax: 0 },          // joined on 18-Oct: part of a month
 ];
@@ -227,10 +227,10 @@ const pay = (o = {}) => { const rw0 = gstRows({ ym: "202610", filed: "", extraLe
 }
 {
   const rw = pay({ sheet: sheet.map((x, i) => i === 0 ? Object.assign({}, x, { net: 47300.01 }) : x) }), r = night(rw);
-  ok(!entry(r, "payroll").length && /Ravi Kumar's gross/.test(one(r, "payroll_due")[0].facts.title), "a sheet whose gross is not net plus deductions (a paisa out): Needs you");
+  ok(!entry(r, "payroll").length && /Rohan Madeup's gross/.test(one(r, "payroll_due")[0].facts.title), "a sheet whose gross is not net plus deductions (a paisa out): Needs you");
   const r2 = night(pay({ sheet: sheet.map((x, i) => i === 0 ? Object.assign({}, x, { net: 47300 }) : x) }));
   ok(entry(r2, "payroll").length === 1, "the same with the net right: ready");
-  ok(J.payrollPlain(sheet.map((x, i) => i === 0 ? Object.assign({}, x, { net: 47300.01 }) : x)).bad === "Ravi Kumar", "the plain checker finds the same employee");
+  ok(J.payrollPlain(sheet.map((x, i) => i === 0 ? Object.assign({}, x, { net: 47300.01 }) : x)).bad === "Rohan Madeup", "the plain checker finds the same employee");
 }
 {
   const r = night(pay({ sheet: sheet.concat([{ name: "PF Person", date: "2026-10-31", gross: 20000, tds: 0, profTax: 200, pf: 1800, esi: 150 }]) })), e = entry(r, "payroll")[0];
@@ -270,16 +270,16 @@ console.log("4. salary payments from the bank");
   const booked = { date: "2026-10-31", lines: [["Salary", -92903.23], ["TDS on Salary 192", 2500], ["Professional Tax Payable", 400], ["Salary Payable", 90003.23]] };
   const go = (rs, o = {}) => { const rw = pay(Object.assign({ more: [booked] }, o)); rw.co.bankAccounts = [{ id: "acc-1", ledger: "HDFC Bank", last4: "2231" }]; const b = booksOf(rw);
     const inp = nightInput(rw, b, { today: "20261122", bankRecs: rowsB(rs), inboxRecs: [], entryRecs: [], twob: [], gst: [], prior: [], draftRecs: [] }); return run(inp); };
-  const res = go([bl(1, "2026-11-01", 47300, "Ravi Kumar"), bl(2, "2026-11-02", 29801.01, "Asha Verma"), bl(3, "2026-11-18", 12903.23, "New Joiner")]);
+  const res = go([bl(1, "2026-11-01", 47300, "Rohan Madeup"), bl(2, "2026-11-02", 29801.01, "Asha Verma"), bl(3, "2026-11-18", 12903.23, "New Joiner")]);
   const f = (row) => res.findings.find((x) => x.facts.row === String(row)), e1 = res.entries.find((e) => e.work_ref === "s1:1");
   ok(f(1).state === "resolved" && f(1).evidence[0].t === "salary" && e1 && e1.ready && e1.voucher.against === "Salary Payable", "an employee's pay (same name, net within ₹1, the month it pays): a ready bank entry against salary payable");
   ok(f(2).state === "you", "₹1.01 off the sheet's net: Needs you, never resolved");
   ok(f(3).state !== "resolved", "paid on the 18th: that month's pay, not October's; no sheet for it yet: not resolved");
-  const nb = go([bl(1, "2026-11-01", 47300, "Ravi Kumar")], { more: [] });
+  const nb = go([bl(1, "2026-11-01", 47300, "Rohan Madeup")], { more: [] });
   ok(nb.findings.find((x) => x.facts.row === "1").state === "you", "the payroll not booked yet: Needs you (salary payable would go negative)");
-  const tw = go([bl(1, "2026-11-01", 47300, "Ravi Kumar")], { sheet: sheet.concat([Object.assign({}, sheet[0], { code: "E9" })]) });
+  const tw = go([bl(1, "2026-11-01", 47300, "Rohan Madeup")], { sheet: sheet.concat([Object.assign({}, sheet[0], { code: "E9" })]) });
   ok(tw.findings.find((x) => x.facts.row === "1").state === "you", "two employees of the same name: a tie, Needs you");
-  const two = go([bl(1, "2026-11-01", 47300, "Ravi Kumar")], { ledgers: { "Outstanding Salary Payable": "Provisions" } });
+  const two = go([bl(1, "2026-11-01", 47300, "Rohan Madeup")], { ledgers: { "Outstanding Salary Payable": "Provisions" } });
   ok(two.findings.find((x) => x.facts.row === "1").state === "you", "two salary payable ledgers: not certain, Needs you");
 }
 
@@ -384,8 +384,8 @@ function taxOnlyOK(rw) { const r = night(rw); const v = r.inp.books.vouchers.fin
   const go = (rs, sh) => { const rw = pay({ sheet: sh || sheet, more: [{ date: "2026-10-31", lines: [["Salary", -1], ["Salary Payable", 1]] }] }); rw.co.bankAccounts = [{ id: "acc-1", ledger: "HDFC Bank", last4: "2231" }];
     const b = booksOf(rw); return run(nightInput(rw, b, { today: "20261122", bankRecs: [stmt, { kind: "bank_rows", id: "c1:s1:0", data: { rows: rs } }], inboxRecs: [], entryRecs: [], twob: [], gst: [], prior: [], draftRecs: [] })); };
   const f = (r, id) => r.findings.find((x) => x.facts.row === String(id));
-  ok(f(go([bl(1, 47299.5, "Ravi Kumar")]), 1).state === "you", "L1: 50 paise off the net: Needs you (resolved only to the paisa)");
-  ok(f(go([bl(1, 47300, "Ravi Kumar")]), 1).state === "resolved", "L1: to the paisa: resolved");
+  ok(f(go([bl(1, 47299.5, "Rohan Madeup")]), 1).state === "you", "L1: 50 paise off the net: Needs you (resolved only to the paisa)");
+  ok(f(go([bl(1, 47300, "Rohan Madeup")]), 1).state === "resolved", "L1: to the paisa: resolved");
   ok(f(go([bl(1, 18050, "PF Person")], [{ name: "PF Person", date: "2026-10-31", gross: 20000, tds: 0, profTax: 0, pf: 1800, esi: 150 }]), 1).state === "resolved", "L2: the net less PF and ESI, the same everywhere");
 }
 {
@@ -466,7 +466,7 @@ console.log("9. next-fix-payroll-redesign: the journal head by head, from the Pa
 {
   const L3 = { "Basic Salary": "Indirect Expenses", "House Rent Allowance": "Indirect Expenses", "Special Allowance": "Indirect Expenses", "GMC Recovery": "Provisions", "Employer PF Contribution": "Indirect Expenses" };
   const sh = [
-    { name: "Ravi Kumar", date: "2026-10-31", gross: 50000, earn: { Basic: 30000, HRA: 12000, "Special Allowance": 8000 }, tds: 2500, profTax: 200, pf: 1800, esi: 0, otherDed: 0, ded: {}, net: 45500, pfEr: 1800 },
+    { name: "Rohan Madeup", date: "2026-10-31", gross: 50000, earn: { Basic: 30000, HRA: 12000, "Special Allowance": 8000 }, tds: 2500, profTax: 200, pf: 1800, esi: 0, otherDed: 0, ded: {}, net: 45500, pfEr: 1800 },
     { name: "Asha Verma", date: "2026-10-31", gross: 30000, earn: { Basic: 18000, HRA: 7000, "Special Allowance": 5000 }, tds: 0, profTax: 200, pf: 1800, esi: 0, otherDed: 500, ded: { GMC: 500 }, net: 27500, pfEr: 1800 },
   ];
   const lines = { "earn:Basic": "Basic Salary", "earn:HRA": "House Rent Allowance", "earn:Special Allowance": "Special Allowance", pfEmp: "PF Payable", tds: "TDS on Salary 192", pt: "Professional Tax Payable", "ded:GMC": "GMC Recovery", net: "Salary Payable" };
@@ -534,7 +534,7 @@ console.log("10. next-fix-payroll-xml: the payroll journal's lines to Tally's pa
   ok(e && e.ready && drcr(e), "a ready journal, Dr = Cr " + (e ? "" : JSON.stringify(one(r, "payroll_due")[0] && one(r, "payroll_due")[0].facts.title)));
   ok(e && cc("Basic Salary") === "Made Up One:30000,Made Up Two:18000.11" && cc("House Rent Allowance") === "Made Up One:12000,Made Up Two:7000.11", "each earning's line split by employee, the sheet's figures, in the sheet's order");
   ok(e && cc("TDS on Salary 192") === "Made Up One:2500" && cc("PF Payable") === "Made Up One:1800,Made Up Two:1800" && cc("Professional Tax Payable") === "Made Up One:200,Made Up Two:200", "each deduction's line split by employee; an employee with none of it left out (TDS)");
-  ok(e && cc("Salary Payable") === "Made Up One:45500,Made Up Two:27500.33", "the salary payable (used in payroll) split by each employee's net");
+  ok(e && !line(e, "Salary Payable").cc && line(e, "Salary Payable").cr === 73000.33, "(review) the salary payable (the net) never split, even when used in payroll (the client's own journals never split it)");
   ok(e && !line(e, "GMC Recovery").cc, "a ledger that is not Tally's payroll's (GMC Recovery): no split");
   ok(e && e.voucher.lines.filter((l) => l.cc).every((l) => l.cc.reduce((t, c) => t + P(c.amt), 0) === P(l.dr || l.cr)), "every split adds up to its line to the paisa");
   // the same journal with no pay heads known: as before (no split)
@@ -548,13 +548,17 @@ console.log("10. next-fix-payroll-xml: the payroll journal's lines to Tally's pa
   const sh0 = sh.map((x) => Object.assign({}, x, { ded: {}, otherDed: 0, net: Math.round((x.gross - x.tds - x.profTax - x.pf) * 100) / 100 }));
   const PH = [{ name: "Salary Payable", type: "" }, { name: "PF Payable", type: "Employees' Statutory Deductions" }];
   const e4 = entry(night(pay({ sheet: sh0 }), "20261122", { payHeads: PH }), "payroll")[0];
-  ok(e4 && e4.ready && (line(e4, "Salary Payable").cc || []).map((c) => c.name + ":" + c.amt).join(",") === "Made Up One:45500,Made Up Two:28000.33" && (line(e4, "PF Payable").cc || []).length === 2 && !line(e4, "Salary").cc && !line(e4, "TDS on Salary 192").cc,
-    "no lines saved: the payable split by each net, PF by each employee's PF; Salary and TDS (not Tally's payroll's here) not split " + (e4 ? "" : ""));
+  ok(e4 && e4.ready && !line(e4, "Salary Payable").cc && (line(e4, "PF Payable").cc || []).map((c) => c.name + ":" + c.amt).join(",") === "Made Up One:1800,Made Up Two:1800" && !line(e4, "Salary").cc && !line(e4, "TDS on Salary 192").cc,
+    "no lines saved: PF split by each employee's PF; the salary payable never split; Salary and TDS (not Tally's payroll's here) not split");
   // a share below nil is never sent: said
   const w = J.withCentres([{ ledger: "Basic Salary", dr: 100 }], [{ name: "A", earn: { Basic: 150 } }, { name: "B", earn: { Basic: -50 } }], [{ ledger: "Basic Salary", dr: true, key: "earn:Basic" }], new Set(["Basic Salary"]));
   ok(/B's share of Basic Salary is below nil/.test(w.why || ""), "an employee's share below nil: not made, said (" + w.why + ")");
   const w2 = J.withCentres([{ ledger: "Basic Salary", dr: 101 }], [{ name: "A", earn: { Basic: 100 } }], [{ ledger: "Basic Salary", dr: true, key: "earn:Basic" }], new Set(["Basic Salary"]));
-  ok(/do not add up/.test(w2.why || ""), "shares that do not add up to the line: not made, said");
+  ok(/the employees' shares of Basic Salary come to ₹100, the line is ₹101 \(₹1 apart\)\. Check each employee's figure/.test(w2.why || ""), "(review) shares more than a paisa an employee off the line: not made, the line and the difference said, and what to do (" + w2.why + ")");
+  const w3 = J.withCentres([{ ledger: "Basic Salary", dr: 100.02 }], [{ name: "A", earn: { Basic: 60 } }, { name: "B", earn: { Basic: 40 } }], [{ ledger: "Basic Salary", dr: true, key: "earn:Basic" }], new Set(["Basic Salary"]));
+  ok(!w3.why && w3.lines[0].cc.map((c) => c.name + ":" + c.amt).join(",") === "A:60.02,B:40", "(review) two paise apart with two employees: the difference to the largest share");
+  const w4 = J.withCentres([{ ledger: "Salary Payable", cr: 100 }], [{ name: "A", net: 100 }], [{ ledger: "Salary Payable", key: "net" }], new Set(["Salary Payable"]));
+  ok(!w4.why && !w4.lines[0].cc, "(review) the net's ledger never split, whatever the payroll ledgers say");
 }
 console.log(fails ? "\n" + fails + " of " + n + " FAILED" : "\nall " + n + " passed");
 process.exit(fails ? 1 : 0);

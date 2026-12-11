@@ -122,7 +122,7 @@ def flows(br, url, path):
     def typed(pg):
         pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 150)
         f = lambda i, k, v: pg.fill("[data-entry-row='%d'] input[aria-label='%s row %d']" % (i, k, i + 1), v)
-        f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 150)
+        f(0, "Employee", "Rohan Madeup"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 150)
     # A. typed, then leaving
     for ans in ("save", "drop", "stay"):
         ctx, pg = page()

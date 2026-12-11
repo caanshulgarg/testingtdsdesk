@@ -143,7 +143,7 @@ export function payrollVouchers(o) {
   const parts = [], seen = new Map(), headWhy = new Set(), catWhy = new Set();
   (o.rows || []).forEach((r) => {
     const cands = emp.get(nk(r.name)) || [], exact = cands.filter((e) => e.name === r.name);
-    // (review, low) two employees in Tally whose names differ only in case, spaces or marks ("Ravi Kumar", "RAVI-KUMAR"):
+    // (review, low) two employees in Tally whose names differ only in case, spaces or marks ("Rohan Madeup", "ROHAN-MADEUP"):
     // never guessed between
     if (cands.length > 1 && exact.length !== 1) { say("Two employees in Tally, " + cands.slice(0, 3).map((e) => "“" + cleanText(e.name, 80) + "”").join(" and ") + ", match “" + cleanText(r.name, 80) + "” on the sheet. Rename one in Tally, or write the name on the sheet exactly as Tally has it"); return; }
     const te = cands.length > 1 ? exact[0] : cands[0], tallyName = te ? te.name : "";

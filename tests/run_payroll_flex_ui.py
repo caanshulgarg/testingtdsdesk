@@ -78,12 +78,12 @@ SEED = """([data, role]) => { S.firm.firmName = "Sample & Co";
   S.coId = "c1"; S.account = {me: {role, name: "Made-up Person"}};
   window.__pr = {ai: [], saved: 0, posts: 0, toasts: []};
   const b = data.books; b.cid = "c1"; b.salary = [];
-  b.payroll = {book: "b1", at: "", employees: ["Ravi Kumar", "Asha Verma", "Mehta, Sunil", "Old Leaver"].map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: i === 3})),
+  b.payroll = {book: "b1", at: "", employees: ["Rohan Madeup", "Asha Verma", "Mehta, Sunil", "Old Leaver"].map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: i === 3})),
     heads: {"Basic Pay": {type: "Earnings for Employees", stat: "", it: ""}, "HRA": {type: "Earnings for Employees", stat: "", it: ""}, "Special Allowance": {type: "Earnings for Employees", stat: "", it: ""},
       "Income Tax": {type: "Deductions from Employees", stat: "Income Tax", it: ""}, "Professional Tax": {type: "Deductions from Employees", stat: "Professional Tax", it: ""},
       "PF Employee 12%": {type: "Employees' Statutory Deductions", stat: "PF Account (A/c No. 1)", it: ""}, "ESI Employee": {type: "Employees' Statutory Deductions", stat: "Employee State Insurance", it: ""},
       "PF Employer": {type: "Employer's Statutory Contributions", stat: "", it: ""}},
-    allocs: [{guid: "pv1", day: "2026-09-30", head: "Basic Pay", employee: "Ravi Kumar", amt: -25000}], pays: [], vouchers: {pv1: {alter: 1, day: "2026-09-30", type: "Payroll", no: "1"}}};
+    allocs: [{guid: "pv1", day: "2026-09-30", head: "Basic Pay", employee: "Rohan Madeup", amt: -25000}], pays: [], vouchers: {pv1: {alter: 1, day: "2026-09-30", type: "Payroll", no: "1"}}};
   S.books = b;
   Cloud.on = () => false;
   window.saveBooks = async () => { window.__pr.saved++; };
@@ -144,7 +144,7 @@ def run(br, w, kind):
     # 5. manual entry
     pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
     f = lambda i, k, v: pg.fill("[data-entry-row='%d'] input[aria-label='%s row %d']" % (i, k, i + 1), v)
-    f(0, "Employee", "Ravi Kumar"); f(0, "Days", "31"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); f(0, "PT", "200"); f(0, "PF", "1,800")
+    f(0, "Employee", "Rohan Madeup"); f(0, "Days", "31"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); f(0, "PT", "200"); f(0, "PF", "1,800")
     pg.click("[data-add-row]"); f(1, "Employee", "Asha Verma"); f(1, "Days", "31"); f(1, "Basic", "15,000"); f(1, "HRA", "6,000"); f(1, "PT", "200"); f(1, "PF", "1,800")
     pg.click("[data-add-row]"); f(2, "Employee", "Mehta, Sunil"); f(2, "Days", "14"); f(2, "Basic", "8,000"); f(2, "PT", "0"); pg.fill("input[aria-label='Net row 3']", "7,900")
     settle(pg, 200)
@@ -284,7 +284,7 @@ def hand_flow(br, w, kind, nl):
     pg.click("[data-pick=journal]"); settle(pg, 250)
     pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
     f = lambda i, k, v: pg.fill("[data-entry-row='%d'] input[aria-label='%s row %d']" % (i, k, i + 1), v)
-    f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
+    f(0, "Employee", "Rohan Madeup"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     ok(pg.locator("[data-sheet-in]").count() == 1, kind + " 11. by hand: the salary sheet upload is still offered")
     shot(pg, "11-hand-typing", kind)
     ok(pg.locator("[data-manual-cancel]").count() == 1, kind + " 11. by hand: Cancel goes back")
@@ -292,14 +292,14 @@ def hand_flow(br, w, kind, nl):
     ok(pg.locator("[data-step=manual]").count() == 0, kind + " 11. Cancel: the typing closed")
     if pg.locator("[data-manual]").count():
         pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
-    ok(pg.input_value("input[aria-label='Employee row 1']") == "Ravi Kumar", kind + " 11. opened again: the typed rows are still there")
-    if pg.input_value("input[aria-label='Employee row 1']") != "Ravi Kumar":
-        f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
+    ok(pg.input_value("input[aria-label='Employee row 1']") == "Rohan Madeup", kind + " 11. opened again: the typed rows are still there")
+    if pg.input_value("input[aria-label='Employee row 1']") != "Rohan Madeup":
+        f(0, "Employee", "Rohan Madeup"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     pg.click("[data-manual-done]"); settle(pg, 300)
     ok(pg.locator("[data-not-kept]").count() == 1, kind + " 11. Use these: said plainly it is not kept yet")
     pg.click("[data-keep]"); settle(pg, 300)
     sal = pg.evaluate("() => S.books.salary")
-    ok(P()["saved"] == 1 and len(sal) == 1 and sal[0]["name"] == "Ravi Kumar" and sal[0]["month"] == "202610" and sal[0]["gross"] == 35000, kind + " 11. kept with the books: Oct 2026, Ravi Kumar, gross 35,000")
+    ok(P()["saved"] == 1 and len(sal) == 1 and sal[0]["name"] == "Rohan Madeup" and sal[0]["month"] == "202610" and sal[0]["gross"] == 35000, kind + " 11. kept with the books: Oct 2026, Rohan Madeup, gross 35,000")
     ok("tonight" in (pg.inner_text("[data-next]") if pg.locator("[data-next]").count() else "").lower() and "Daily Check" in (pg.inner_text("[data-next]") if pg.locator("[data-next]").count() else ""), kind + " 11. kept: says Daily Check makes the journal tonight")
     shot(pg, "12-hand-kept", kind)
     # the page opened again (another tab and back): the month kept is listed
@@ -314,7 +314,7 @@ def hand_flow(br, w, kind, nl):
     ok(pg.locator("[data-preview=journal]").count() == 1, kind + " 11. Open: the payroll journal preview")
     if pg.locator("[data-kept-edit='202610']").count(): pg.click("[data-kept-edit='202610']"); settle(pg, 300)
     elif pg.locator("[data-manual]").count(): pg.click("[data-manual]"); settle(pg, 300)
-    ok(pg.locator("[data-step=manual]").count() == 1 and pg.input_value("input[aria-label='Employee row 1']") == "Ravi Kumar" and pg.input_value("input[aria-label='Basic row 1']") in ("25000", "25,000"), kind + " 11. Change by hand: the rows kept, to change")
+    ok(pg.locator("[data-step=manual]").count() == 1 and pg.input_value("input[aria-label='Employee row 1']") == "Rohan Madeup" and pg.input_value("input[aria-label='Basic row 1']") in ("25000", "25,000"), kind + " 11. Change by hand: the rows kept, to change")
     # switching: a sheet uploaded while typing
     if pg.locator("[data-sheet-in]").count() == 0:
         ok(False, kind + " 11. a sheet uploaded while typing: no upload offered"); ctx.close(); return
@@ -352,7 +352,7 @@ def now_flow(br, w, kind, nl):
     def typed(month=None):
         pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
         if month: pg.fill("[data-step=manual] input[type=month]", month); settle(pg, 150)
-        f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
+        f(0, "Employee", "Rohan Madeup"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
         pg.click("[data-manual-done]"); settle(pg, 300); pg.click("[data-keep]"); settle(pg, 400)
     pg.click("[data-pick=journal]"); settle(pg, 250)
     typed()
@@ -402,8 +402,8 @@ def now_flow(br, w, kind, nl):
     pg.click("[data-pick=tally]"); settle(pg, 300)
     pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
     pg.fill("[data-step=manual] input[type=month]", "2026-10"); settle(pg, 200)
-    if pg.input_value("input[aria-label='Employee row 1']") != "Ravi Kumar":
-        f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
+    if pg.input_value("input[aria-label='Employee row 1']") != "Rohan Madeup":
+        f(0, "Employee", "Rohan Madeup"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); settle(pg, 200)
     pg.click("[data-manual-done]"); settle(pg, 300); pg.click("[data-keep]"); settle(pg, 400)
     mk = pg.locator("[data-make-now]")
     ok(mk.count() == 1 and "Make the Tally Payroll entry now" in mk.inner_text(), kind + " 12. Tally Payroll: Make the Tally Payroll entry now")
@@ -435,24 +435,24 @@ def draft_flow(br, w, kind, nl):
     asked = lambda: pg.locator("[data-step=manual] .pr-warn, [role=dialog], [data-replace-warn]").count()
     # case 1: Oct typed, Cancel, Change by hand on the kept Sep, back to Oct
     by_hand("2026-10")
-    f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); settle(pg, 200)
+    f(0, "Employee", "Rohan Madeup"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); settle(pg, 200)
     cancel()
     pg.click("[data-kept-edit='202609']"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
     ok(row1() == "Asha Verma" and asked() == 0, kind + " 13. case 1: Change by hand on Sep: Sep's rows kept, no question")
     shot(pg, "18-draft-sep", kind)
     cancel(); by_hand("2026-10")
-    ok(row1() == "Ravi Kumar" and pg.input_value("input[aria-label='Basic row 1']") in ("25,000", "25000"), kind + " 13. case 1: back to Oct: the rows typed for Oct still there")
+    ok(row1() == "Rohan Madeup" and pg.input_value("input[aria-label='Basic row 1']") in ("25,000", "25000"), kind + " 13. case 1: back to Oct: the rows typed for Oct still there")
     # case 2: Oct typed (still), Cancel, the Month picker to Sep, Enter by hand
     cancel(); by_hand("2026-09")
     ok(row1() == "Asha Verma" and asked() == 0, kind + " 13. case 2: Month Sep, Enter by hand: Sep's rows, no question")
     cancel(); by_hand("2026-10")
-    ok(row1() == "Ravi Kumar", kind + " 13. case 2: Oct's rows still there")
+    ok(row1() == "Rohan Madeup", kind + " 13. case 2: Oct's rows still there")
     shot(pg, "19-draft-oct-kept", kind)
     # the month picker inside the typing: to Sep (its own draft) and back, nothing lost
     pg.fill("[data-step=manual] input[type=month]", "2026-09"); settle(pg, 200)
     ok(row1() == "Asha Verma", kind + " 13. the month changed while typing, to a month with its own rows: that month's rows")
     pg.fill("[data-step=manual] input[type=month]", "2026-10"); settle(pg, 200)
-    ok(row1() == "Ravi Kumar", kind + " 13. and back: Oct's rows")
+    ok(row1() == "Rohan Madeup", kind + " 13. and back: Oct's rows")
     # Change by hand on the kept Sep: the employer's PF and ESI kept; its journal made: said in the Replace confirm
     cancel()
     pg.evaluate("() => { window.__now.entries['202609'] = {id: '00000000-0000-4000-8000-000000000901', state: 'approved'}; return true; }")
@@ -473,7 +473,7 @@ def draft_flow(br, w, kind, nl):
     ok(len(sal) == 1 and sal[0]["gross"] == 31000 and sal[0]["pfEr"] == 1800 and sal[0]["esiEr"] == 975, kind + " 13. Change by hand on Sep: the employer's PF 1,800 and ESI 975 kept: " + json.dumps([{k: r.get(k) for k in ("gross", "pfEr", "esiEr")} for r in sal]))
     # Oct (no journal made): the confirm, when asked, does not say it
     by_hand("2026-10")
-    ok(row1() == "Ravi Kumar", kind + " 13. Oct's rows still there after Sep was kept")
+    ok(row1() == "Rohan Madeup", kind + " 13. Oct's rows still there after Sep was kept")
     if w < 600: ok(noside(pg), kind + " 13. no sideways scroll")
     ctx.close()
 # (re-review blocker) the server's own entry for the running month: payrollNow on the same made-up books (the night's
@@ -529,7 +529,7 @@ def run_now_approve(br, w, kind, tally):
     pg.click("[data-pick=%s]" % ("tally" if tally else "journal")); settle(pg, 250)
     pg.fill("[data-sheet-month] input[type=month]", ym); settle(pg, 150)
     pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
-    f(0, "Employee", "Ravi Kumar"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); f(0, "PT", "200")
+    f(0, "Employee", "Rohan Madeup"); f(0, "Basic", "25,000"); f(0, "HRA", "10,000"); f(0, "TDS", "1,500"); f(0, "PT", "200")
     pg.click("[data-add-row]"); f(1, "Employee", "Asha Verma"); f(1, "Basic", "15,000"); f(1, "HRA", "6,000"); f(1, "PT", "200"); settle(pg, 200)
     pg.click("[data-manual-done]"); settle(pg, 300); pg.click("[data-keep]"); settle(pg, 400)
     made = server_now(pg, YM)
@@ -582,7 +582,7 @@ def run_now_approve(br, w, kind, tally):
         pg.click("[data-row='%s'] .dc-icon.ok" % rid); pg.wait_for_timeout(2500); settle(pg, 500)
         return " | ".join(pg.evaluate("() => window.__dc_toasts"))
     # the salary changed elsewhere (another computer, the books brought in): Approve makes the entry again, posts nothing
-    pg.evaluate("(ym) => { const i = S.books.salary.findIndex((x) => x.month === ym && x.name === 'Ravi Kumar'), r = JSON.parse(JSON.stringify(S.books.salary[i])); r.earn.Basic += 1000; r.gross += 1000; r.net += 1000; S.books.salary = S.books.salary.map((x, j) => j === i ? r : x); return true; }", YM)
+    pg.evaluate("(ym) => { const i = S.books.salary.findIndex((x) => x.month === ym && x.name === 'Rohan Madeup'), r = JSON.parse(JSON.stringify(S.books.salary[i])); r.earn.Basic += 1000; r.gross += 1000; r.net += 1000; S.books.salary = S.books.salary.map((x, j) => j === i ? r : x); return true; }", YM)
     made3 = srv(pg.evaluate(STATE), YM)
     n1 = len(A()["fn"])
     said = approve()
@@ -714,7 +714,7 @@ def run_now_words(br, w, kind):
         else: pg.click("[data-manual]")
         pg.wait_for_selector("[data-step=manual]"); settle(pg, 200)
         pg.fill("[data-step=manual] input[type=month]", m); settle(pg, 150)
-        f(0, "Employee", "Ravi Kumar"); f(0, "Basic", basic); f(0, "HRA", "10,000"); f(0, "Net", ""); settle(pg, 200)
+        f(0, "Employee", "Rohan Madeup"); f(0, "Basic", basic); f(0, "HRA", "10,000"); f(0, "Net", ""); settle(pg, 200)
         pg.click("[data-manual-done]"); settle(pg, 300); pg.click("[data-keep]"); settle(pg, 500)
         if pg.locator("[data-keep-sure]").count(): pg.click("[data-keep-sure]")
         settle(pg, 1500)

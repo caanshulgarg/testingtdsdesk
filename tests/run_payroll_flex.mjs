@@ -56,7 +56,7 @@ const rules = [], rulesB = [];
   ok(rules.length === 1 && rules[0].fp === PS.fingerprint(PS.parseCsv(A)[1], "") && rules[0].map.gross === "grosssalary" && rules[0].earn.length === 3, "saved as a rule keyed by the header's fingerprint");
   ok(a.rows.length === 3 && a.skipped.some((s) => s.why === "a total row"), "3 employees read, the Grand Total row skipped");
   const r1 = a.rows[0], r3 = a.rows[2];
-  ok(r1.gross === 50000 && r1.tds === 2500 && r1.profTax === 200 && r1.pf === 1800 && r1.pfEr === 1800 && r1.net === 45500 && r1.earn.HRA === 10000 && r1.month === "202610", "Ravi Kumar: quoted Indian amounts, every head, the month");
+  ok(r1.gross === 50000 && r1.tds === 2500 && r1.profTax === 200 && r1.pf === 1800 && r1.pfEr === 1800 && r1.net === 45500 && r1.earn.HRA === 10000 && r1.month === "202610", "Rohan Madeup: quoted Indian amounts, every head, the month");
   ok(r3.name === "Mehta, Sunil" && r3.gross === 10838.71 && r3.esi === 82 && r3.esiEr === 353 && r3.days === 14, "a quoted name with a comma; paise kept; ESI employee and employer apart");
   const nov = await upload(A_NOV, rules, never);
   ok(nov.how === "rule" && calls.length === 1 && nov.rows.length === 2 && nov.months.join() === "202611", "next upload, same layout, other employees and month: read by the rule, the AI not called");
@@ -126,7 +126,7 @@ console.log("5. the journal: the existing builder's, on the same figures");
     const inp = nightInput(rw, b, { today: "20261122", bankRecs: [], inboxRecs: [], entryRecs: [], twob: [], gst: [], prior: [], jobs: {}, draftRecs: [] }); return J.journals(inp).entries.find((e) => e.source === "payroll"); };
   const read = PS.apply(rules[0], PS.parseCsv(A), 1).rows, br = PS.builderRows(read);
   // the same employees as the existing reader keeps them (TDS24Q's shape: name, date, gross, tds, profTax, pf, esi, net)
-  const hand = [{ name: "Ravi Kumar", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200, pf: 1800, esi: 0, net: 45500 }, { name: "Asha Verma", date: "2026-10-31", gross: 25000, tds: 0, profTax: 200, pf: 1800, esi: 188, net: 22812 },
+  const hand = [{ name: "Rohan Madeup", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200, pf: 1800, esi: 0, net: 45500 }, { name: "Asha Verma", date: "2026-10-31", gross: 25000, tds: 0, profTax: 200, pf: 1800, esi: 188, net: 22812 },
     { name: "Mehta, Sunil", date: "2026-10-31", gross: 10838.71, tds: 0, profTax: 0, pf: 813, esi: 82, net: 9943.71 }];
   const e1 = night(br.rows), e0 = night(hand);
   ok(e1 && e0 && e1.ready && JSON.stringify(e1.voucher) === JSON.stringify(e0.voucher) && e1.dedupe === e0.dedupe, "layout A through the new reader: the very journal the existing builder makes (" + (e1 ? e1.voucher.lines.map((l) => l.ledger + " " + (l.dr || -l.cr)).join(", ") : "none") + ")");
@@ -148,7 +148,7 @@ console.log("6. the Tally Payroll voucher, against the spec");
   const plan0 = TP.payHeadPlan(read, heads, {});
   ok(plan0.plan.tds === "Income Tax" && plan0.plan.pfEmp === "PF Employee 12%" && plan0.plan.esiEmp === "ESI Employee" && plan0.plan["earn:HRA"] === "HRA" && plan0.missing.join() === "earn:Basic", "pay heads matched by name or statutory kind (never the employer's PF); Basic has no same-named pay head: asked");
   const plan = TP.payHeadPlan(read, heads, { "earn:Basic": "Basic Pay" }).plan;
-  const emps = ["Ravi Kumar", "Asha Verma", "Mehta, Sunil"].map((name) => ({ name }));
+  const emps = ["Rohan Madeup", "Asha Verma", "Mehta, Sunil"].map((name) => ({ name }));
   const o = { id: "dc-pay-202610", date: "2026-10-31", label: "Oct 2026", payable: "Salary Payable", rows: read, plan, employees: emps };
   const { vouchers, problems } = TP.payrollVouchers(o);
   ok(!problems.length && vouchers.length === 1 && vouchers[0].net === 78255.71 && vouchers[0].employees[0].amount === -45500, "one voucher: net ₹78,255.71 to Salary Payable; each employee's amount is minus their net");

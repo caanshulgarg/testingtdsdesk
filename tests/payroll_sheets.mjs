@@ -7,7 +7,7 @@
 export const A = [
   "Sample Traders Pvt Ltd - Salary Register for October 2026,,,,,,,,,,,,,,",
   "Emp Code,Employee Name,PAN,Days Paid,Basic,HRA,Special Allowance,Gross Salary,PF (Employee),PF (Employer),ESI (Employee),ESI (Employer),Prof Tax,TDS,Net Pay,Month",
-  'E001,Ravi Kumar,ABCPK1234F,31,"25,000.00","10,000.00","15,000.00","50,000.00","1,800.00","1,800.00",0,0,200,"2,500.00","45,500.00",Oct-2026',
+  'E001,Rohan Madeup,ABCPK1234F,31,"25,000.00","10,000.00","15,000.00","50,000.00","1,800.00","1,800.00",0,0,200,"2,500.00","45,500.00",Oct-2026',
   'E002,Asha Verma,BCDPV2345G,31,"15,000.00","6,000.00","4,000.00","25,000.00","1,800.00","1,800.00",188,813,200,0,"22,812.00",Oct-2026',
   'E003,"Mehta, Sunil",CDEPM3456H,14,"6,774.19","2,709.68","1,354.84","10,838.71",813,813,82,353,0,0,"9,943.71",Oct-2026',
   'Grand Total,,,,"46,774.19","18,709.68","20,354.84","85,838.71","4,413.00","4,413.00",270,"1,166.00",400,"2,500.00","78,255.71",',
@@ -15,7 +15,7 @@ export const A = [
 export const A_NOV = [
   "Sample Traders Pvt Ltd - Salary Register for November 2026,,,,,,,,,,,,,,",
   "Emp Code,Employee Name,PAN,Days Paid,Basic,HRA,Special Allowance,Gross Salary,PF (Employee),PF (Employer),ESI (Employee),ESI (Employer),Prof Tax,TDS,Net Pay,Month",
-  'E001,Ravi Kumar,ABCPK1234F,30,"25,000.00","10,000.00","15,000.00","50,000.00","1,800.00","1,800.00",0,0,200,"2,500.00","45,500.00",Nov-2026',
+  'E001,Rohan Madeup,ABCPK1234F,30,"25,000.00","10,000.00","15,000.00","50,000.00","1,800.00","1,800.00",0,0,200,"2,500.00","45,500.00",Nov-2026',
   'E002,Asha Verma,BCDPV2345G,30,"15,000.00","6,000.00","4,000.00","25,000.00","1,800.00","1,800.00",188,813,200,0,"22,812.00",Nov-2026',
   'Grand Total,,,,"40,000.00","16,000.00","19,000.00","75,000.00","3,600.00","3,600.00",188,813,400,"2,500.00","68,312.00",',
 ].join("\n");

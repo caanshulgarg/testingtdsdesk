@@ -24,7 +24,7 @@ const NBSP = String.fromCharCode(0xa0);
 
 // the fixture's three made-up employees (tests/fixtures/payroll_voucher.xml)
 const row = (name, earn, tds, pt, pf, esi) => { const gross = Object.values(earn).reduce((s, x) => s + x, 0); return { name, month: "202610", date: "2026-10-31", earn, ded: {}, gross: Math.round(gross * 100) / 100, tds, profTax: pt, pf, esi, net: Math.round((gross - tds - pt - pf - esi) * 100) / 100 }; };
-const ROWS = [row("Ravi Kumar", { Basic: 25000, HRA: 10000, "Special Allowance": 15000 }, 2500, 200, 1800, 0), row("Asha Verma", { Basic: 15000, HRA: 6000, "Special Allowance": 4000 }, 0, 200, 1800, 188),
+const ROWS = [row("Rohan Madeup", { Basic: 25000, HRA: 10000, "Special Allowance": 15000 }, 2500, 200, 1800, 0), row("Asha Verma", { Basic: 15000, HRA: 6000, "Special Allowance": 4000 }, 0, 200, 1800, 188),
   row("Mehta, Sunil", { Basic: 6774.19, HRA: 2709.68, "Special Allowance": 1354.84 }, 0, 0, 813, 82)];
 const HEADS = { "Basic Pay": { type: "Earnings for Employees" }, "HRA": { type: "Earnings for Employees" }, "Special Allowance": { type: "Earnings for Employees" }, "Income Tax": { type: "Deductions from Employees", stat: "Income Tax" },
   "Professional Tax": { type: "Deductions from Employees", stat: "Professional Tax" }, "PF Employee 12%": { type: "Employees' Statutory Deductions", stat: "PF Account (A/c No. 1)" },
@@ -68,9 +68,9 @@ const keep = (id, xml, want) => { cases.push({ id, xml, want, js: TP.validatePay
 {
   // a master's name is never changed (Tally finds it by name): one the bridge cannot take is refused, plainly
   const bad = (name, emps) => TP.payrollVouchers(base({ rows: [Object.assign({}, ROWS[0], { name })], employees: emps || [{ name }] }));
-  let r = bad("Ravi" + NBSP + "Kumar");
-  ok(!r.vouchers.length && /The employee “Ravi Kumar” in Tally has a character FinCom can’t send \(a no-break space\)\. Rename it in Tally/.test(r.problems[0]), "an employee named in Tally with a no-break space: refused, said plainly (rename it in Tally)");
-  r = bad("Ravi\u0007Kumar");
+  let r = bad("Rohan" + NBSP + "Madeup");
+  ok(!r.vouchers.length && /The employee “Rohan Madeup” in Tally has a character FinCom can’t send \(a no-break space\)\. Rename it in Tally/.test(r.problems[0]), "an employee named in Tally with a no-break space: refused, said plainly (rename it in Tally)");
+  r = bad("Rohan\u0007Madeup");
   ok(!r.vouchers.length && /a control character/.test(r.problems[0]), "a control character in an employee's name: refused");
   r = bad("R".repeat(201));
   ok(!r.vouchers.length && /longer than 200 characters\. Shorten it in Tally/.test(r.problems[0]), "a name of 201 characters: refused (shorten it in Tally)");
@@ -93,14 +93,14 @@ const keep = (id, xml, want) => { cases.push({ id, xml, want, js: TP.validatePay
   ok(!r.vouchers.length && /the pay head “HRA” is picked for an earning and a deduction/.test(r.problems.join(" ")), "one pay head for an earning and a deduction: refused (a pay head once an employee)");
   const m2 = TP.payrollVouchers(base({ plan: Object.assign({}, PLAN, { "earn:HRA": "Basic Pay" }) }));
   ok(m2.vouchers.length === 1 && m2.vouchers[0].employees[0].heads.filter((h) => h.head === "Basic Pay").length === 1 && m2.vouchers[0].employees[0].heads[0].amount === -35000, "two sheet heads to one pay head: added together, the pay head once");
-  r = TP.payrollVouchers(base({ rows: [ROWS[0], Object.assign({}, ROWS[1], { name: "RAVI  KUMAR" })], employees: [{ name: "Ravi Kumar" }, { name: "RAVI  KUMAR" }] }));
+  r = TP.payrollVouchers(base({ rows: [ROWS[0], Object.assign({}, ROWS[1], { name: "ROHAN  MADEUP" })], employees: [{ name: "Rohan Madeup" }, { name: "ROHAN  MADEUP" }] }));
   ok(!r.vouchers.length && /on the sheet twice/.test(r.problems.join(" ")), "the same employee twice (case and spacing aside): refused");
   const big = many(1, 52);
   r = TP.payrollVouchers(base(Object.assign({}, big)));
   ok(!r.vouchers.length && /has 52 pay heads; one voucher takes at most 50/.test(r.problems.join(" ")), "52 pay heads on an employee: refused (at most 50)");
   r = TP.payrollVouchers(base({ rows: [Object.assign({}, r0, { earn: { Basic: 2e10 }, gross: 2e10, net: 2e10 - 4500 })] }));
   ok(!r.vouchers.length && /too large/.test(r.problems.join(" ")), "an amount past 10 digits of rupees: refused");
-  r = TP.payrollVouchers(base({ employees: [{ name: "Ravi Kumar" }, { name: "Asha Verma" }, { name: "Mehta, Sunil", gone: true }] }));
+  r = TP.payrollVouchers(base({ employees: [{ name: "Rohan Madeup" }, { name: "Asha Verma" }, { name: "Mehta, Sunil", gone: true }] }));
   ok(!r.vouchers.length && r.problems.some((p) => /Create the employee “Mehta, Sunil” in Tally/.test(p)), "an employee deleted in Tally counts as missing");
 }
 {
@@ -121,10 +121,10 @@ const keep = (id, xml, want) => { cases.push({ id, xml, want, js: TP.validatePay
   const v101 = Object.assign({}, one[0], { employees: one[0].employees.concat(one[1].employees), net: one[0].net + one[1].net });
   const x = TP.payrollVoucherXml(TP.payrollVouchers(base()).vouchers[0]);
   const emp = x.slice(x.indexOf("<EMPLOYEEENTRIES.LIST>"), x.indexOf("</EMPLOYEEENTRIES.LIST>") + 24);
-  const t = [["101 employees", TP.payrollVoucherXml(v101)], ["a REMOTEID", x.replace('View">', 'View" REMOTEID="r1">')], ["a no-break space in a name", x.replace("Ravi Kumar", "Ravi" + NBSP + "Kumar")],
+  const t = [["101 employees", TP.payrollVoucherXml(v101)], ["a REMOTEID", x.replace('View">', 'View" REMOTEID="r1">')], ["a no-break space in a name", x.replace("Rohan Madeup", "Rohan" + NBSP + "Madeup")],
     ["a control character", x.replace("Asha Verma", "Asha\u0001Verma")], ["a tab in the narration", x.replace("Salary for", "Salary\tfor")], ["an 11-digit amount", x.replace("<AMOUNT>-45500.00</AMOUNT>", "<AMOUNT>-10000000000.00</AMOUNT>")],
     ["one decimal", x.replace("<AMOUNT>200.00</AMOUNT>", "<AMOUNT>200.0</AMOUNT>")], ["the same pay head twice (case)", x.replace("<PAYHEADNAME>HRA</PAYHEADNAME>", "<PAYHEADNAME>basic pay</PAYHEADNAME>")],
-    ["the same employee twice (case)", x.replace(emp, emp + emp.replace("Ravi Kumar", "RAVI KUMAR"))], ["a narration of 2,001 characters", x.replace(/<NARRATION>[^<]*</, "<NARRATION>" + "n".repeat(2001) + "<")],
+    ["the same employee twice (case)", x.replace(emp, emp + emp.replace("Rohan Madeup", "ROHAN MADEUP"))], ["a narration of 2,001 characters", x.replace(/<NARRATION>[^<]*</, "<NARRATION>" + "n".repeat(2001) + "<")],
     ["a name of 201 characters", x.replace("Asha Verma", "A".repeat(201))], ["an Alter", x.replace('ACTION="Create"', 'ACTION="Alter"')], ["two vouchers", x + x]];
   t.forEach(([w, y]) => { keep("bad: " + w, y, false); ok(TP.validatePayrollXml(y).length === 1, "refused by the JavaScript rules: " + w); });
   const k51 = many(1, 51);
@@ -247,12 +247,12 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
 {
   let w = world({ recheck: TPost.CHANGED }), r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && r.why === TPost.CHANGED && !w.log.length, "the second check (the night's entry not what the books make now): nothing claimed or sent");
-  w = world({ emps: [{ name: "Ravi Kumar" }, { name: "Asha Verma" }] }); r = await TPost.approveTallyPayroll(E(), w.env);
+  w = world({ emps: [{ name: "Rohan Madeup" }, { name: "Asha Verma" }] }); r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && /Create the employee “Mehta, Sunil” in Tally/.test(r.why) && !w.log.length, "an employee Tally does not have: named in plain words, nothing sent: " + r.why);
   const h = Object.assign({}, HEADS); delete h["ESI Employee"];
   w = world({ heads: h }); r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && /Pick the Tally pay head for ESI \(employee\)/.test(r.why) && !w.log.length, "a pay head Tally does not have: asked for, nothing sent: " + r.why);
-  const p = TPost.prepare({ co: { id: "c1", payHeadPlan: {} }, ym: "202610", rows: ROWS, pay: { employees: [{ name: "Ravi Kumar" }], heads: h }, ledgers: ["Salary"] });
+  const p = TPost.prepare({ co: { id: "c1", payHeadPlan: {} }, ym: "202610", rows: ROWS, pay: { employees: [{ name: "Rohan Madeup" }], heads: h }, ledgers: ["Salary"] });
   ok(p.problems.some((x) => /Create the employee “Asha Verma”/.test(x)) && p.problems.some((x) => /Create the employee “Mehta, Sunil”/.test(x)) && p.problems.some((x) => /no salary payable ledger/.test(x)) && p.missing.includes("esiEmp"),
     "the page's list: every missing employee, the payable ledger, the pay heads to pick");
   const p0 = TPost.prepare({ co: { id: "c1" }, ym: "202610", rows: ROWS, pay: {}, ledgers: [] });

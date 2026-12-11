@@ -34,7 +34,7 @@ const A = actx.__a;
     {ledger: "Basic Salary", dr: 48000.11, cr: "", cc: [{name: "made up  one", amt: 30000}, {name: "Made-Up Two", amt: 18000.11}]},
     {ledger: "PF Payable", dr: "", cr: 3600, cc: [{name: "made up  one", amt: 1800}, {name: "Made-Up Two", amt: 1800}]},
     {ledger: "GMC Recovery", dr: "", cr: 500},
-    {ledger: "Salary Payable", dr: "", cr: 43900.11, cc: [{name: "made up  one", amt: 28200}, {name: "Made-Up Two", amt: 15700.11}]},
+    {ledger: "Salary Payable", dr: "", cr: 43900.11},
   ];
   const emps = [{name: "Made Up One", category: "Primary Cost Category"}, {name: "Made Up Two", category: ""}, {name: "Made Up Group", group: true}];
   console.log("2. the sheet's names to Tally's employees");
@@ -55,7 +55,7 @@ const A = actx.__a;
   const x = A.draftVoucherXml(v, co, A.groupsOf([]));
   if (process.env.WRITE_FIXTURE) fs.writeFileSync(FIX, x);
   ok(fs.existsSync(FIX) && fs.readFileSync(FIX, "utf8") === x, "the payroll journal with its employees: byte for byte tests/fixtures/payroll_journal_centres.xml");
-  ok((x.match(/<CATEGORYALLOCATIONS\.LIST>/g) || []).length === 3 && (x.match(/<COSTCENTREALLOCATIONS\.LIST>/g) || []).length === 6, "a category on each payroll ledger's line (3), an employee in each (6)");
+  ok((x.match(/<CATEGORYALLOCATIONS\.LIST>/g) || []).length === 2 && (x.match(/<COSTCENTREALLOCATIONS\.LIST>/g) || []).length === 4, "a category on each pay head's line (2), an employee in each (4); the salary payable never split");
   ok(x.includes("<LEDGERNAME>Basic Salary</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-48000.11</AMOUNT>\n<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<COSTCENTREALLOCATIONS.LIST>\n<NAME>Made Up One</NAME>\n<AMOUNT>-30000.00</AMOUNT>"),
     "a debit's employees signed as the line (negative), under the line's own amount");
   ok(x.includes("<LEDGERNAME>GMC Recovery</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>500.00</AMOUNT>\n</ALLLEDGERENTRIES.LIST>"), "a line with no employees: exactly as before");
