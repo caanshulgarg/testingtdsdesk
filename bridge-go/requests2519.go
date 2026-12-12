@@ -571,7 +571,7 @@ func (k *keepRun) booksMasters(company string, port int, bf string, st, ls M, in
 				rows, top = sp.rows(raw)
 				ls[dk] = append(arr(ls[dk]), rows...)
 			}
-			exactNoteBooks(company, sp.key, raw, rows) // 2.5.27: the names exactly as Tally holds them (exactnames2527.go)
+			exactNoteBooks(ls, sp.key, raw, rows) // 2.5.27: the names exactly as Tally holds them, kept whole at the round's end (exactnames2527.go)
 			ls[dk+"Began"] = true
 			ls["reqs"] = toInt(ls["reqs"]) + 1
 			if tail {

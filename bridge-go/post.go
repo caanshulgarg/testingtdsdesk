@@ -710,7 +710,8 @@ func invokeImport(p M) (M, error) {
 	gate.Lock()
 	defer gate.Unlock()
 	// 2.5.27 (exactnames2527.go): each master named as Tally holds it (a hidden line break, tab or extra space kept)
-	exact := exactIndexOf(company)
+	exact := exactIndexOf(company, guid)
+	rewritten := map[string]bool{} // the entries whose names were rewritten (review F2 c)
 	for _, g := range []struct {
 		kind  string
 		items []any
@@ -731,6 +732,7 @@ func invokeImport(p M) (M, error) {
 			} else if n > 0 {
 				writeLog(fmt.Sprintf("  %s %s: %d name(s) sent exactly as Tally has them (hidden characters kept)", g.kind, str(id), n))
 				x = y
+				rewritten[str(id)] = true
 			}
 			if why := cannotSend(x); why != "" {
 				add(M{"id": id, "kind": g.kind, "ok": false, "message": why})
@@ -818,6 +820,7 @@ func invokeImport(p M) (M, error) {
 		}
 	}
 	confirm()
+	exactAfterReply(company, rewritten, results) // a rewritten name Tally says does not exist: the payroll list read again
 	okN := 0
 	for _, r := range results {
 		if r["ok"] == true {

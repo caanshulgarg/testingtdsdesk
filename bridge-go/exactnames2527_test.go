@@ -10,7 +10,10 @@ import (
 	"time"
 )
 
-const exCo = "ZZ Exact Names Co"
+const (
+	exCo   = "ZZ Exact Names Co"
+	exGUID = "zz-exact-guid-0001"
+)
 
 func exactHome(t *testing.T) {
 	t.Helper()
@@ -20,6 +23,7 @@ func exactHome(t *testing.T) {
 	ConfigPath, Home = filepath.Join(dir, "tds-bridge.config.json"), dir
 	exactBeatAt = time.Time{}
 	_ = os.MkdirAll(filepath.Join(dir, "sync"), 0o755)
+	noteCompanyGUID(exCo, exGUID) // the company's Tally GUID, as the company check holds it
 }
 
 // Tally's answers, as its export writes them (names with &#13;&#10;, &#9;, &#4;, &#160;)
@@ -99,13 +103,15 @@ func exactSeed(t *testing.T) {
 	saveLedList(dir, held)
 	cats := `<ENVELOPE><COLLECTION><COSTCATEGORY NAME="Made Up Category&#9;"><GUID>c-1</GUID><MASTERID>9</MASTERID></COSTCATEGORY></COLLECTION></ENVELOPE>`
 	cr, _ := costCatRowsOf(cats)
-	exactNoteBooks(exCo, "costCategories", cats, cr)
+	ls := M{"bm_costCategories": cr, "bm_costCategoriesDone": true}
+	exactNoteBooks(ls, "costCategories", cats, cr)
+	exactNoteRound(exCo, ls)
 }
 
 func TestExactNamesPayroll(t *testing.T) {
 	exactHome(t)
 	exactSeed(t)
-	ix := exactIndexOf(exCo)
+	ix := exactIndexOf(exCo, exGUID)
 	if ix == nil {
 		t.Fatal("no exact names kept")
 	}
@@ -118,14 +124,14 @@ func TestExactNamesPayroll(t *testing.T) {
 		t.Fatal(why)
 	}
 	for _, w := range []string{"<EMPLOYEENAME>Made Up One&#13;&#10;</EMPLOYEENAME>", "<EMPLOYEENAME>Made&#9;Up Two</EMPLOYEENAME>", "<EMPLOYEENAME>Made  Up Three</EMPLOYEENAME>",
-		"<EMPLOYEENAME>&#4; Made Up Four</EMPLOYEENAME>", "<EMPLOYEENAME>Made Up&#160;Five</EMPLOYEENAME>", "<EMPLOYEENAME>Made Up Six</EMPLOYEENAME>",
+		"<EMPLOYEENAME>Made Up Four</EMPLOYEENAME>" /* the reserved-name marker alone: as FinCom wrote it (F4) */, "<EMPLOYEENAME>Made Up&#160;Five</EMPLOYEENAME>", "<EMPLOYEENAME>Made Up Six</EMPLOYEENAME>",
 		"<PAYHEADNAME>Basic Made Up&#13;&#10;</PAYHEADNAME>", "<PARTYLEDGERNAME>Salary Made Up Payable </PARTYLEDGERNAME>", "<CATEGORY>Made Up Category&#9;</CATEGORY>",
 		"<VOUCHERTYPENAME>Payroll</VOUCHERTYPENAME>", "<NARRATION>TDSDesk:zz-exact | Salary for Nov 2026</NARRATION>"} {
 		if !strings.Contains(y, w) {
 			t.Errorf("not as Tally holds it: %q", w)
 		}
 	}
-	if n != 5+6+1+1 { // five employees, the pay head six times, the payable and the category
+	if n != 4+6+1+1 { // four employees, the pay head six times, the payable and the category
 		t.Errorf("names changed: %d", n)
 	}
 	if why := payrollVoucherShape(y); why != "" {
@@ -148,7 +154,7 @@ func TestExactNamesPayroll(t *testing.T) {
 		t.Errorf("an ambiguous name: %q", why)
 	}
 	// no file: nothing changes
-	if exactIndexOf("ZZ No Such Co") != nil {
+	if exactIndexOf("ZZ No Such Co", exGUID) != nil {
 		t.Error("an index for a company with nothing kept")
 	}
 	if z, n, why := exactRewrite(nil, v); z != v || n != 0 || why != "" {
@@ -159,7 +165,7 @@ func TestExactNamesPayroll(t *testing.T) {
 func TestExactNamesJournalAndMasters(t *testing.T) {
 	exactHome(t)
 	exactSeed(t)
-	ix := exactIndexOf(exCo)
+	ix := exactIndexOf(exCo, exGUID)
 	b, err := os.ReadFile(filepath.Join("..", "tests", "fixtures", "payroll_journal_centres.xml"))
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +194,7 @@ func TestExactNamesJournalAndMasters(t *testing.T) {
 	ans := exLedAnswer([][3]string{{"l-basic", "Basic Made Up", "Earnings for Employees"}})
 	lr, _ := ledRowsOf(ans)
 	exactNoteLedgers(exCo, ans, lr)
-	if z, _, _ := exactRewrite(exactIndexOf(exCo), x); !strings.Contains(z, "<LEDGERNAME>Basic Made Up</LEDGERNAME>") {
+	if z, _, _ := exactRewrite(exactIndexOf(exCo, exGUID), x); !strings.Contains(z, "<LEDGERNAME>Basic Made Up</LEDGERNAME>") {
 		t.Error("a ledger tidied in Tally still sent with its old hidden line break")
 	}
 	// the page's warning: the hidden names, never one with only Tally's reserved-name marker

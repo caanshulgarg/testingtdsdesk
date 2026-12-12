@@ -273,11 +273,15 @@ func employeesCheckWith(company string, preferred int, o empOpt) (int, int, erro
 		empReadMu.Unlock()
 	}()
 	if rd == nil {
-		// 2.5.27: a list read before the bridge kept Tally's exact names is read once more, the counter moved or not
-		if e != nil && truthy(e["sent"]) && toI64(e["after"]) >= m && truthy(e["exact"]) {
+		// 2.5.27: a list read before the bridge kept Tally's exact names (or whose kept names are gone) is read once more,
+		// the counter moved or not, and without the gap (review F1: the first post after the update needs them)
+		exact := truthy(e["exact"]) && exactHasKind(company, exEmployee)
+		if e != nil && truthy(e["sent"]) && toI64(e["after"]) >= m && exact {
 			return 0, 0, nil // the master counter has not moved since the list was read
 		}
-		if t, ok := parseTime(str(e["at"])); e != nil && ok && nowFn().Sub(t) < empGap() && !nowFn().Before(t) {
+		// review F2 (a): the counter moved and a kept name carries something hidden (it may have been retyped): no gap
+		soon := !exact || toI64(e["after"]) < m && exactKindHidden(company, exEmployee)
+		if t, ok := parseTime(str(e["at"])); e != nil && ok && nowFn().Sub(t) < empGap() && !nowFn().Before(t) && !soon {
 			return 0, 0, nil // read a short while ago: the next check after the gap
 		}
 		rd = &empRead{rows: map[string]empRow{}}

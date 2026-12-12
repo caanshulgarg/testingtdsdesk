@@ -911,13 +911,15 @@ func jobWorker(dir string) {
 	}
 	// what cannot be sent at all (no valid date, not a voucher or master) is said now
 	var masters, vouchers []M
-	exact := exactIndexOf(company) // 2.5.27 (exactnames2527.go): each master named as Tally holds it
+	exact := exactIndexOf(company, guid) // 2.5.27 (exactnames2527.go): each master named as Tally holds it
+	exRewritten := map[string]bool{}     // the entries whose names were rewritten (review F2 c)
 	for _, it := range todo {
 		x := str(it["xml"])
 		y, nx, why := exactRewrite(exact, x)
 		if why == "" {
 			if nx > 0 {
 				writeLog(fmt.Sprintf("  %s %s: %d name(s) sent exactly as Tally has them (hidden characters kept)", str(it["kind"]), str(it["id"]), nx))
+				exRewritten[str(it["id"])] = true
 			}
 			x = y
 			why = cannotSend(x)
@@ -1109,6 +1111,7 @@ func jobWorker(dir string) {
 			writeLog(fmt.Sprintf("Posting job %s: request %d of %d: %s, no answer in %.1f s (%s); outcome unknown, recorded as sent, not sent again", jobID, i+1, K, what, o.seconds, tallyTrouble(o.err.Error())))
 		default:
 			res, note = o.results, o.note
+			exactAfterReply(company, exRewritten, res) // 2.5.27 (review F2 c)
 			writeLog(fmt.Sprintf("Posting job %s: request %d of %d: %s in %.1f s (created %d, altered %d, exceptions %d, ignored %d, last Tally id %s)", jobID, i+1, K, what, o.seconds,
 				toInt(note["created"]), toInt(note["altered"]), toInt(note["exceptions"]), toInt(note["ignored"]), or(str(note["lastVchId"]), "none")))
 		}

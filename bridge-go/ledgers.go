@@ -879,6 +879,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 	setLedOutBooksLocked(dir, booksOfRound(ls))        // 2.5.19: the books' masters of the round
 	setLedOutOpeningsAtLocked(dir, oa, whole, unknown) // a whole list held again is not sent whole again (review of 2.5.0, round 3)
 	ledOutMu.Unlock()
+	exactNoteRound(company, ls) // 2.5.27: the books' masters' exact names, each kind read whole (exactnames2527.go)
 	st["ledOpeningsAt"] = oa
 	if resend {
 		_ = os.Remove(ledResendFile(dir))

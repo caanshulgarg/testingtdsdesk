@@ -128,34 +128,63 @@ func exactNamesOf(answer, elem string, hint bool) map[string]string {
 	return out
 }
 
-// --- the company's file: {company, kind: {guid: name}}
-func exactLoad(dir string) M {
-	o := readObjFile(exactFile(dir))
+// --- the company's file: {company, guid, kind: {guid: name}}. ok false: the file is there but cannot be read (busy
+// or damaged, and its copy too): nothing is written over it (review F3)
+func exactLoad(dir string) (M, bool) {
+	o, found, err := readObjFileBakErr(exactFile(dir))
+	if found && err != nil {
+		return nil, false
+	}
 	if o == nil {
 		o = M{}
+	}
+	return o, true
+}
+
+// the company's file as this company's: nil when there is none, it cannot be read, or it was kept for another company
+// of the same name (its Tally GUID differs: review F6)
+func exactOf(company, guid string) M {
+	dir, err := companyDir(company)
+	if err != nil {
+		return nil
+	}
+	exactMu.Lock()
+	o, ok := exactLoad(dir)
+	exactMu.Unlock()
+	if !ok || len(o) == 0 || normGUID(str(o["guid"])) != normGUID(guid) {
+		return nil
 	}
 	return o
 }
 
-// the change applied to the company's file, written only when something changed
+// the change applied to the company's file (the company's Tally GUID as held: a file of another GUID starts afresh),
+// written with its copy only when something changed
 func exactUpdate(company string, change func(o M) bool) {
 	dir, err := companyDir(company)
 	if err != nil {
 		return
 	}
+	guid := normGUID(heldGUID(company))
 	exactMu.Lock()
 	defer exactMu.Unlock()
-	o := exactLoad(dir)
+	o, ok := exactLoad(dir)
+	if !ok {
+		liveSayOnce("exact|"+dir, "Exact names of "+company+": "+exactFile(dir)+" cannot be read; it is left as it is")
+		return
+	}
+	if normGUID(str(o["guid"])) != guid {
+		o = M{}
+	}
 	if !change(o) {
 		return
 	}
-	o["company"] = company
+	o["company"], o["guid"] = company, guid
 	if _, err := os.Stat(dir); err != nil {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return
 		}
 	}
-	if err := saveFile(exactFile(dir), jsonText(o)); err != nil {
+	if err := saveJSONBak(exactFile(dir), o); err != nil {
 		writeLog("Exact names of " + company + ": " + exactFile(dir) + " could not be written: " + err.Error())
 	}
 	exactBeatAt = time.Time{}
@@ -169,46 +198,87 @@ func exactKind(o M, kind string) M {
 	return k
 }
 
-// a whole list of a kind (the payroll list, the cost categories, the groups): the kind replaced
+// a whole list of a kind (the payroll list, the cost categories, the groups; the voucher types and other cost centres
+// of a completed round): the kind replaced, kept even when empty (the payroll list known to have been read)
 func exactNoteWhole(company, kind string, names map[string]string) {
 	exactUpdate(company, func(o M) bool {
+		_, had := o[kind]
 		was := exactKind(o, kind)
-		if len(names) == 0 && len(was) == 0 {
-			return false
-		}
 		k := M{}
 		for g, n := range names {
 			k[g] = n
 		}
-		if jsonText(k) == jsonText(was) {
+		if had && jsonText(k) == jsonText(was) {
 			return false
 		}
-		if len(k) == 0 {
-			delete(o, kind)
-		} else {
-			o[kind] = k
-		}
+		o[kind] = k
 		return true
 	})
 }
 
-// part of a kind (a chunk of the voucher types or cost centres): each name put by its GUID
-func exactNoteSome(company, kind string, names map[string]string) {
-	if len(names) == 0 {
-		return
+// the company's kept list of a kind is there (the payroll list read since 2.5.27, for this company's GUID)
+func exactHasKind(company, kind string) bool {
+	o := exactOf(company, heldGUID(company))
+	_, has := o[kind]
+	return o != nil && has
+}
+
+// the company's kept list of a kind holds a name with something hidden
+func exactKindHidden(company, kind string) bool {
+	for _, v := range exactKind(exactOf(company, heldGUID(company)), kind) {
+		if exactWarn(str(v)) {
+			return true
+		}
 	}
+	return false
+}
+
+// review F2 (c): Tally said a master "does not exist" for a posting whose names were rewritten: the payroll list kept
+// here may be stale (renamed in Tally since). It is dropped and read again at the next check (the same request)
+func exactForget(company string) {
 	exactUpdate(company, func(o M) bool {
-		k, changed := exactKind(o, kind), false
-		for g, n := range names {
-			if str(k[g]) != n {
-				k[g], changed = n, true
+		if _, had := o[exEmployee]; !had {
+			return false
+		}
+		delete(o, exEmployee)
+		return true
+	})
+	empMu.Lock()
+	defer empMu.Unlock()
+	o := readObjFile(empFile())
+	changed := false
+	for k, v := range o {
+		if strings.HasPrefix(k, companyKey(company)+"|") {
+			if e := obj(v); e != nil && truthy(e["exact"]) {
+				delete(e, "exact")
+				o[k], changed = e, true
 			}
 		}
-		if changed {
-			o[kind] = k
+	}
+	if changed {
+		_ = saveFile(empFile(), jsonText(o))
+	}
+	writeLog("Exact names of " + company + ": Tally said a name does not exist; the payroll list is read again at the next check")
+}
+
+// the answers to a posting: an entry whose names were rewritten that Tally refused with "does not exist"
+func exactAfterReply(company string, rewritten map[string]bool, res []M) {
+	if len(rewritten) == 0 {
+		return
+	}
+	for _, r := range res {
+		if !rewritten[str(r["id"])] || r["ok"] == true {
+			continue
 		}
-		return changed
-	})
+		words := strings.ToLower(str(r["message"]))
+		for _, l := range arr(r["lineErrors"]) {
+			words += " " + strings.ToLower(str(l))
+		}
+		if strings.Contains(words, "does not exist") {
+			exactForget(company)
+			return
+		}
+	}
 }
 
 // ledgers read (a chunk of the list, the changes, one by name): a ledger whose name in Tally carries something hidden
@@ -233,18 +303,20 @@ func exactNoteLedgers(company, answer string, rows []ledRow) {
 		for _, r := range rows {
 			n := names[r.guid]
 			isPay := r.payType != "" || r.forPay == "Yes"
-			for _, k := range []M{led, pay} {
-				if _, had := k[r.guid]; had {
-					delete(k, r.guid)
-					changed = true
-				}
+			want, other := led, pay
+			if isPay {
+				want, other = pay, led
+			}
+			if _, had := other[r.guid]; had {
+				delete(other, r.guid)
+				changed = true
 			}
 			if n != "" && exactHidden(n) && exactKey(n) == exactKey(r.name) {
-				if isPay {
-					pay[r.guid] = n
-				} else {
-					led[r.guid] = n
+				if str(want[r.guid]) != n {
+					want[r.guid], changed = n, true
 				}
+			} else if _, had := want[r.guid]; had {
+				delete(want, r.guid)
 				changed = true
 			}
 		}
@@ -288,14 +360,12 @@ func (ix *exactIndex) add(lk, guid, name string) {
 }
 
 // the company's exact names; nil when none of its masters' names carries anything hidden (then nothing is rewritten)
-func exactIndexOf(company string) *exactIndex {
+func exactIndexOf(company, guid string) *exactIndex {
 	dir, err := companyDir(company)
 	if err != nil {
 		return nil
 	}
-	exactMu.Lock()
-	o := readObjFile(exactFile(dir))
-	exactMu.Unlock()
+	o := exactOf(company, guid)
 	if o == nil {
 		return nil
 	}
@@ -305,7 +375,7 @@ func exactIndexOf(company string) *exactIndex {
 		for g, v := range exactKind(o, kind) {
 			n := str(v)
 			ix.add(lk, g, n)
-			has = has || exactHidden(n)
+			has = has || exactWarn(n)
 		}
 	}
 	// the ledgers: those kept here differ from the cleaned name; every other is in the held list (ledger-list.json) as read
@@ -326,7 +396,7 @@ func exactIndexOf(company string) *exactIndex {
 			}
 			if n, ok := hid[g]; ok && exactKey(n) == k {
 				ix.add(lkLedger, g, n)
-				has = true
+				has = has || exactWarn(n)
 			} else {
 				ix.add(lkLedger, g, r.name)
 			}
@@ -351,11 +421,16 @@ func (ix *exactIndex) exact(lk, posted string) (string, string) {
 	hidden := false
 	var only string
 	for _, n := range m {
-		hidden = hidden || exactHidden(n)
+		hidden = hidden || exactWarn(n) // Tally's reserved-name marker alone: as FinCom wrote it, as before (review F4)
 		only = n
 	}
 	if !hidden {
 		return posted, "" // no hidden character: sent as FinCom wrote it, as before
+	}
+	for _, n := range m {
+		if strings.EqualFold(n, shown) {
+			return posted, "" // a master of exactly the name posted: Tally finds it so (review F5)
+		}
 	}
 	if len(m) > 1 {
 		return "", "In Tally, " + strconv.Itoa(len(m)) + " " + exKindWords[lk] + "s are named “" + exactShown(shown) + "” once hidden characters (a line break, a tab or extra spaces) are left out, so FinCom cannot tell which one is meant and did not send this entry. Rename one of them in Tally, then post again."
@@ -368,7 +443,8 @@ func (ix *exactIndex) exact(lk, posted string) (string, string) {
 
 var (
 	reExTag  = map[string]*regexp.Regexp{}
-	reExCCA  = regexp.MustCompile(`(<COSTCENTREALLOCATIONS\.LIST>\s*<NAME>)([^<]*)(</NAME>)`)
+	reExCCA  = regexp.MustCompile(`(?s)<COSTCENTREALLOCATIONS\.LIST>.*?</COSTCENTREALLOCATIONS\.LIST>`)
+	reExCat  = regexp.MustCompile(`(<(?:CATEGORYENTRY|CATEGORYALLOCATIONS)\.LIST>\s*<CATEGORY>)([^<]*)(</CATEGORY>)`)
 	reExVT   = regexp.MustCompile(`^(\s*<VOUCHER\b[^>]*?\bVCHTYPE=")([^"]*)(")`)
 	reExRoot = regexp.MustCompile(`^\s*<([A-Z]+)\b`)
 	reExVTN  = regexp.MustCompile(`^(\s*<VOUCHERTYPE\b[^>]*?\bNAME=")([^"]*)(")`)
@@ -426,8 +502,8 @@ func exactRewrite(ix *exactIndex, x string) (string, int, string) {
 			x = sub(exTagRe(t), lkLedger, x)
 		}
 		x = sub(exTagRe("EMPLOYEENAME"), lkCentre, x)
-		x = sub(reExCCA, lkCentre, x)
-		x = sub(exTagRe("CATEGORY"), lkCategory, x)
+		x = reExCCA.ReplaceAllStringFunc(x, func(b string) string { return sub(exTagRe("NAME"), lkCentre, b) }) // its NAME, wherever in it (F7)
+		x = sub(reExCat, lkCategory, x)                                                                         // a category only where a category entry or allocation names it (F7)
 	case "LEDGER", "GROUP":
 		x = sub(exTagRe("PARENT"), lkGroup, x)
 	case "COSTCENTRE":
@@ -504,24 +580,42 @@ func exactWarn(n string) bool {
 	return exactHidden(n)
 }
 
-// the books' masters read in the ledger round (requests2519.go booksMasters): the voucher types and the cost centres
-// by GUID as each chunk comes (only the centres the round keeps: never a payroll one), the cost categories whole
-func exactNoteBooks(company, key, answer string, rows []any) {
-	kept := func(elem string) map[string]string {
-		all, out := exactNamesOf(answer, elem, false), map[string]string{}
-		for _, r := range rows {
-			if g := str(at(arr(r), 0)); all[g] != "" {
-				out[g] = all[g]
+// the books' masters read in the ledger round (requests2519.go booksMasters): each chunk's names kept in the round
+// (ls, "ex_<kind>", by GUID); the company's file takes each kind whole only when the round read it whole (exactNoteRound),
+// so a master deleted in Tally is not kept (review F2 b)
+func exactNoteBooks(ls M, key, answer string, rows []any) {
+	elem := map[string]string{"voucherTypes": "VOUCHERTYPE", "costCentres": "COSTCENTRE", "costCategories": "COSTCATEGORY"}[key]
+	if elem == "" || ls == nil {
+		return
+	}
+	all := exactNamesOf(answer, elem, false)
+	k := obj(ls["ex_"+key])
+	if k == nil {
+		k = M{}
+	}
+	for _, r := range rows {
+		if g := str(at(arr(r), 0)); all[g] != "" {
+			k[g] = all[g]
+		}
+	}
+	ls["ex_"+key] = k
+}
+
+// the round's end (ledgers.go): each books kind read whole in it replaces the company's kept names of that kind (only the
+// masters the round keeps: never a payroll centre)
+func exactNoteRound(company string, ls M) {
+	books := booksOfRound(ls)
+	for key, kind := range map[string]string{"voucherTypes": exVchType, "costCentres": exCentre, "costCategories": exCategory} {
+		dk := "bm_" + key
+		if !truthy(ls[dk+"Done"]) || truthy(ls[dk+"Skip"]) || books == nil {
+			continue
+		}
+		got, names := obj(ls["ex_"+key]), map[string]string{}
+		for _, r := range arr(books[key]) {
+			if g := str(at(arr(r), 0)); str(got[g]) != "" {
+				names[g] = str(got[g])
 			}
 		}
-		return out
-	}
-	switch key {
-	case "voucherTypes":
-		exactNoteSome(company, exVchType, kept("VOUCHERTYPE"))
-	case "costCentres":
-		exactNoteSome(company, exCentre, kept("COSTCENTRE"))
-	case "costCategories":
-		exactNoteWhole(company, exCategory, kept("COSTCATEGORY"))
+		exactNoteWhole(company, kind, names)
 	}
 }

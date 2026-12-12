@@ -8,6 +8,8 @@ extra space or reserved-name marker kept), taken from the masters the bridge alr
 each request stopped at 2 s, one request at a time, postings first, never while someone is typing in Tally, only this
 user's own Tally, tally.ini never written. Use the test company ZZ TEST (Payroll on) with made-up names.
 
+ 0. After installing: on FinCom's Payroll page press "Read Tally's employees again" (or "Update now" on the Tally
+    page) before posting again a month Tally refused, so the bridge holds Tally's exact names first.
  1. A hidden line break. In ZZ TEST create the employee by pasting a made-up name with a line break at its end (copy
     one cell from Excel into Alter > Employee's name). Let the bridge read the employees (Read Tally's employees again).
     Check: FinCom's Payroll page warns "has a hidden line break at the end of its name"; Post a made-up month. You

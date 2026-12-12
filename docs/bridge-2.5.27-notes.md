@@ -35,9 +35,29 @@ hidden line break, tab, extra space, no-break space or the reserved-name marker 
    Tally, "Made Up Name" has a hidden line break at the end of its name. FinCom posts it exactly as Tally has it; to tidy
    it, retype the name in Tally (Alter › Employee)." Never blocking.
 
+## After installing
+
+The payroll list is read again at the bridge's next check after the update (no 30-minute wait), the other masters with
+the next ledger round. Before posting again a month Tally refused, press **Read Tally's employees again** on FinCom's
+Payroll page (or **Update now**), so the bridge holds Tally's exact names first.
+
+## Review of 82b041be4 (F1-F7)
+
+- F1: the first check after the update reads the payroll list at once, without the gap.
+- F2: a name retyped in Tally is not kept stale: the counter moved while a kept employee name is hidden reads the list
+  without the gap; voucher types and other cost centres are replaced whole at the end of a completed round only (a
+  master deleted in Tally is dropped); Tally answering "does not exist" for a posting whose names were rewritten drops
+  the kept payroll list and reads it again.
+- F3: exact-names.json is read with its copy; one there but unreadable is never written over; written with its copy.
+- F4: Tally's reserved-name marker alone does not change a name: sent byte for byte as before.
+- F5: when one of the masters that match is exactly the name posted, the name is sent as posted (not refused).
+- F6: the file carries the company's Tally GUID and is ignored for another company of the same name.
+- F7: a cost centre allocation's NAME is found anywhere inside it; CATEGORY is rewritten only in a category entry or
+  allocation (and in a new employee master).
+
 ## Tests
 
 exactnames2527_test.go (a trailing CR LF, a tab, two spaces, a leading reserved-name marker and a no-break space all
 posted as Tally's exact name, in the payroll voucher and the payroll journal's cost centres; a name two masters share
 once cleaned refused; a ledger renamed clean in Tally no longer rewritten; the checks take escaped CR/LF in names and
-nowhere else), r2527version_test.go. Not built for release, not signed, not published.
+nowhere else), exactreview2527_test.go (F1-F7), r2527version_test.go. Not built for release, not signed, not published.
