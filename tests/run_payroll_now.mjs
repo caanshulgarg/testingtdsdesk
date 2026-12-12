@@ -23,6 +23,11 @@
 //      one); Approve on a stale running-month entry: payroll_now called for that month, "Updated to the salary kept now;
 //      check and approve." (nothing posted), the server's own words for none and Needs you; never "Changed since last
 //      night"; a month that has ended: as before
+//  10. (11-Dec-2026, the owner: "Make it again as a journal" left November a payroll voucher) a person's press makes a
+//      month that has ENDED again too: its entry still ready or held, nobody's decision on it, takes the new voucher (a
+//      Journal in place of the Tally Payroll voucher: updated); the same voucher: already, nothing written; approved,
+//      approving, posted, rejected or decided by someone: never changed (already); no press (the night's run, the update
+//      after a save): left alone (already), as before; a withdrawn one made again in its place
 import { booksOf, gstOf, nightInput } from "../server/assistant-night/nightinput.js";
 import * as J from "../server/_shared/dailyjournals.js";
 import { sheetMonth } from "../server/_shared/nightchecks.js";
@@ -341,6 +346,58 @@ console.log("9. (review 4) a press is the person's new decision; the update afte
   }
   globalThis.Cloud = { api: async () => [{ id: "e31", voucher: JSON.parse(JSON.stringify(e.voucher)) }] };
   try { ok(await stillAsChecked(e) === "", "the cloud's own read gave back the row as checked: goes on"); } finally { delete globalThis.Cloud; }
+}
+
+console.log("10. (11-Dec-2026) Make it again as a journal: a month that has ENDED, pressed");
+{
+  const T = "20261124", ctx = (c, press) => ({ rest: c.rest, firm: F, cid: "c1", night: "2026-11-24", by: "u1", press });
+  const TALLY = { co: { payrollMethod: { value: "tally" } } };
+  const tp = J.payrollNow("202610", input(pay(TALLY), T)), jn = J.payrollNow("202610", input(pay(), T));
+  ok(tp.kind === "made" && !tp.running && tp.entry.voucher.kind === "tallyPayroll" && jn.kind === "made" && !jn.running && jn.entry.voucher.type === "Journal" && jn.entry.voucher.kind !== "tallyPayroll",
+    "Oct 2026 has ended (not the running month): a Tally Payroll voucher before, a Journal now (the client's settings changed)");
+  // the night made Oct a Tally Payroll voucher (ready); the person presses Make it again as a journal
+  const withTally = async (state, x = {}) => { const c = cloud(); await applyNow(ctx(c), tp);
+    Object.assign(c.db.night_entries[0], { state }, x); c.db.daily_log.length = 0; return c; };
+  for (const state of ["ready", "held"]) {
+    const c = await withTally(state), id0 = c.db.night_entries[0].id;
+    const a = await applyNow(ctx(c, true), jn), en = c.db.night_entries[0];
+    ok(a.kind === "updated" && a.id === id0 && c.db.night_entries.length === 1 && same(en.voucher, jn.entry.voucher) && en.voucher.type === "Journal" && en.state === "ready",
+      "ended month, " + state + ", nobody's decision, pressed: the same entry takes the Journal in place of the payroll voucher (" + JSON.stringify(a) + ")");
+    ok(c.db.daily_log.some((l) => l.what === "payroll_now" && l.ref === id0 && l.evidence.kind === "updated" && l.evidence.by === "u1"), "ended month, " + state + ": logged as updated, with who pressed");
+  }
+  // the same voucher again: already, nothing written
+  {
+    const c = cloud(); await applyNow(ctx(c), jn);
+    const before = JSON.stringify(c.db.night_entries), logs = c.db.daily_log.length; c.calls.length = 0;
+    const a = await applyNow(ctx(c, true), jn);
+    ok(a.kind === "already" && a.id === c.db.night_entries[0].id && a.state === "ready" && JSON.stringify(c.db.night_entries) === before, "ended month, pressed with the same voucher: already, the entry as it was");
+    ok(!c.calls.some(([m]) => m !== "GET") && c.db.daily_log.length === logs, "ended month, the same voucher: nothing written (only reads): " + JSON.stringify(c.calls));
+    const h = await withTally("held");
+    const tpHeld = Object.assign({}, tp, { entry: Object.assign({}, tp.entry, { ready: false }) }), hb = JSON.stringify(h.db.night_entries);
+    ok((await applyNow(ctx(h, true), tpHeld)).kind === "already" && JSON.stringify(h.db.night_entries) === hb, "ended month, held, pressed with the same voucher (still held): already, unchanged");
+  }
+  // approved, approving, posted, rejected, or decided by someone: never changed
+  for (const [what, state, x] of [["approved", "approved", { decided_by: "u2" }], ["being approved", "approving", { decided_by: "u2" }], ["posted", "posted", { decided_by: "u2" }],
+    ["rejected", "rejected", { decided_by: "u2" }], ["ready but decided by someone", "ready", { decided_by: "u2" }], ["held but decided by someone", "held", { decided_by: "u2" }]]) {
+    const c = await withTally(state, x), before = JSON.stringify(c.db.night_entries);
+    const a = await applyNow(ctx(c, true), jn);
+    ok(a.kind === "already" && c.db.night_entries.length === 1 && JSON.stringify(c.db.night_entries) === before && c.db.night_entries[0].voucher.kind === "tallyPayroll",
+      "ended month, " + what + ", pressed: never changed, already (" + JSON.stringify(a) + ")");
+  }
+  // no press (the night's run, the update after a save): the old behaviour, left alone
+  for (const press of [false, undefined]) {
+    const c = await withTally("ready"), before = JSON.stringify(c.db.night_entries);
+    const a = await applyNow(ctx(c, press), jn);
+    ok(a.kind === "already" && JSON.stringify(c.db.night_entries) === before && c.db.night_entries[0].voucher.kind === "tallyPayroll",
+      "ended month, press " + press + ": left alone, already, still the payroll voucher (the night's to update)");
+  }
+  // a withdrawn one: made again in its place, pressed or not
+  for (const press of [true, false]) {
+    const c = await withTally("withdrawn"), id0 = c.db.night_entries[0].id;
+    const a = await applyNow(ctx(c, press), jn);
+    ok(a.kind === "made" && a.id === id0 && c.db.night_entries.length === 1 && c.db.night_entries[0].state === "ready" && same(c.db.night_entries[0].voucher, jn.entry.voucher),
+      "ended month, withdrawn, press " + press + ": made again in its place, the Journal (" + JSON.stringify(a) + ")");
+  }
 }
 
 console.log(fails ? "\n" + fails + " of " + n + " FAILED" : "\nall " + n + " passed");
