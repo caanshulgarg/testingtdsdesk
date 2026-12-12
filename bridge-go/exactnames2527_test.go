@@ -23,6 +23,8 @@ func exactHome(t *testing.T) {
 	ConfigPath, Home = filepath.Join(dir, "tds-bridge.config.json"), dir
 	exactBeatAt = time.Time{}
 	_ = os.MkdirAll(filepath.Join(dir, "sync"), 0o755)
+	_ = os.WriteFile(ConfigPath, []byte(`{}`), 0o644)
+	loadConfig() // the log in the test's own folder, never the package's
 	noteCompanyGUID(exCo, exGUID) // the company's Tally GUID, as the company check holds it
 }
 
