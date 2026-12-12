@@ -98,7 +98,7 @@ function bankSayAct(b, id, i, arg){
   UpSayRun.add(id); if (c){ c.busy = i + 1; render(); }
   return Promise.resolve().then(() => f(arg)).catch(e => { upSayReport(e); if (c) upSayAdd(b, c.file, {swap: id, kind: "broke", tone: "bad", title: c.file + ": that did not work: something went wrong in FinCom.", text: "Nothing more was added. FinCom’s team has been told.", acts: []}); })
     // (the button back in its own task, not in the last step's: FINCOM-APP-STAGING-1J)
-    .finally(() => new Promise(ok => setTimeout(ok, 0)).then(() => { UpSayRun.delete(id); if (c){ c.busy = 0; render(); } }));
+    .finally(() => (typeof document === "object" && document.visibilityState === "hidden" ? Promise.resolve() : new Promise(ok => setTimeout(ok, 0))).then(() => { UpSayRun.delete(id); if (c){ c.busy = 0; render(); } }));
 }
 function bankSayDismiss(b, id){
   if (!b) return;

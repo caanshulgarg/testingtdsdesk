@@ -652,8 +652,8 @@ function parseByLines(pages, tol){
 // FINCOM-APP-STAGING-1J (12-Dec-2026: a card's "Try again" on a 45-page statement held the page for 4 s): the same reading,
 // in steps, a page at a time, so that readStatement gives the page its turn between them (parseByLines.async); what is
 // read is the same. The other groupings are tried only when the one before leaves something to be found: a grouping
-// whose every line ties and whose text left nothing over (no dated line without its amounts, no amounts without a date,
-// no line joined from two, no dated line dropped) is kept as it is, as the loop below would keep it (a looser grouping
+// whose every line ties and whose text left nothing over, before its first row too (no dated line without its amounts,
+// no amounts without a date, no line joined from two, no dated line dropped) is kept as it is, as the loop below would keep it (a looser grouping
 // only puts more on a line: it finds no line more).
 parseByLines.clean = new WeakSet();
 parseByLines.steps = function*(pages, tol){
@@ -752,7 +752,7 @@ parseByLines.steps = function*(pages, tol){
         if (!rows.length && !txLines.length) meta.push(text);
         l.contText = text;
       } else {
-        if (rows.length) odd++;
+        odd++;            // (before the first row too: a stray dated or amounts-only line, review of bf9ca77e7)
         if (!rows.length) meta.push(toks.map(t => t.s).join(" "));
         if (date && !money.length){ l.dated = 1; l.contText = toks.filter((t, i) => i > dateEnd && !dTok(t.s) && !TIME_TOKEN.test(t.s)).map(t => t.s).join(" "); }
       }

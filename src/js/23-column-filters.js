@@ -760,7 +760,7 @@ function bankClick(t){
     case "bookPick": closeMenus(); document.getElementById("bookIn").click(); return true;
     case "bankSettings": b.showSettings = true; render(); return true;
     case "bankSettingsClose": Drafts.guard("bank:settings", () => { b.showSettings = false; render(); }); return true;
-    case "bankMore": b.limit += 200; render(); return true;
+    case "bankMore": bankMoreBy(200); return true;
     case "bankCsv": closeMenus(); exportBankCsv(); return true;
     case "bankDismissFail": b.lastFail = null; render(); return true;
     case "bankCopyReport": {
@@ -1407,7 +1407,7 @@ window.addEventListener("scroll", () => {
   if (box && box.scrollHeight > box.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(box).overflowY)) { if (box.scrollHeight - box.scrollTop - box.clientHeight > 600) return; }
   else if (m.getBoundingClientRect().top > window.innerHeight + 300) return;
   bankMoreBusy = true;
-  requestAnimationFrame(() => { S.bank.limit += 200; render(); setTimeout(() => { bankMoreBusy = false; }, 250); });
+  requestAnimationFrame(() => { bankMoreBy(200); setTimeout(() => { bankMoreBusy = false; }, 250); });
 }, {passive: true, capture: true});
 /* ================================================================== */
 /* Day books for several clients at once (build 195): each file's      */

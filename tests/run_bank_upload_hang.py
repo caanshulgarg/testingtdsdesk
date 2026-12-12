@@ -11,6 +11,8 @@ the computer slowed 4 times (as a slow office computer) and a long-task observer
  - no task longer than 300 ms from the press until the statement is added and its card says so;
  - the lines read are exactly those the page's readers give for the file (the same rows, the same order), and add up
    to the file's: 900 lines, every DR/CR and balance as printed.
+Also (review of bf9ca77e7): a made-up statement with stray lines before its first transaction and that transaction split
+over lines wide apart is read exactly as with the three line groupings always tried, its first transaction too.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_upload_hang.py
 (UPHANG_PROFILE=1 prints the functions that took the most time while the button's work ran)"""
 import os, io, re, sys, json, base64, datetime, threading, functools, http.server
@@ -84,6 +86,31 @@ def pdf_a(rows, acct=ACCT):
         Y -= 62 if tall else 55
     c.save(); return buf.getvalue(), pages
 
+# part 2 (review of bf9ca77e7): stray lines before the first transaction (a dated line with no amounts, an amounts-only
+# line), and the first transaction itself split over lines wide apart (its date, its narration, then its amounts and
+# balance well below): the reader that stops early reads it exactly as the three groupings always tried read it
+def pdf_split(n=30):
+    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(600, 842))
+    def txt(x, y, s, size=10): c.setFont("Helvetica", size); c.drawString(x, y, s)
+    def rtxt(xr, y, s, size=10): c.setFont("Helvetica", size); c.drawRightString(xr, y, s)
+    txt(40, 800, "Statement of account", 13); txt(40, 784, "Statement date 01/05/2026"); rtxt(580, 768, "1,25,000.00"); txt(40, 768, "Opening balance")
+    txt(40, 744, "Date"); txt(110, 744, "Particulars"); rtxt(440, 744, "Debit"); rtxt(510, 744, "Credit"); rtxt(580, 744, "Balance")
+    bal, Y, rows, d = 125000.0, 722, [], datetime.date(2026, 4, 1)
+    for i in range(n):
+        amt = float(1000 + (i * 733) % 9000) + 0.5 * (i % 2); cr = i % 4 == 2
+        bal = round(bal + amt if cr else bal - amt, 2); rows.append((d.isoformat(), 0 if cr else amt, amt if cr else 0, bal))
+        if i == 0:      # the first transaction: date, narration, then amounts and balance, each on its own line
+            txt(40, Y, d.strftime("%d/%m/%Y")); txt(110, Y - 7, "NEFT/OPENING/MADEUP TRADERS"); rtxt(510 if cr else 440, Y - 14, inr(amt)); rtxt(580, Y - 14, inr(bal)); Y -= 30
+        else:
+            txt(40, Y, d.strftime("%d/%m/%Y")); txt(110, Y, "UPI/%09d/made up shop %d" % (700000 + i * 31, i)); rtxt(510 if cr else 440, Y, inr(amt)); rtxt(580, Y, inr(bal)); Y -= 18
+        if i % 3 == 2: d += datetime.timedelta(days=1)
+    c.save(); return buf.getvalue(), rows
+SPLIT, SPLIT_ROWS = pdf_split()
+SAME = """async ([b64]) => { await ensurePdfJs(); const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), pages = await pdfTextPages(new File([bin], 'split.pdf'));
+  const cp = () => pages.map(g => Object.assign({}, g, {items: g.items.map(i => Object.assign({}, i))}));
+  let b; for (const t of [.5, 1.2, -1.2]){ const p = parseByLines(cp(), t), s = p.rows.filter(r => !r.repaired && !r.balWarn).length - p.rows.filter(r => r.repaired).length / 1e5; if (!b || s > b.s) b = {p, s, t}; }
+  const n = parseByLines(cp()), a = await parseByLines.async(cp());
+  return {same: JSON.stringify(b.p) === JSON.stringify(n) && JSON.stringify(n) === JSON.stringify(a), t: b.t, rows: n.rows.map(r => [r.date, r.debit, r.credit, r.balance])}; }"""
 ROWS = rows_a(900)
 PDF, NPAGES = pdf_a(ROWS)
 EARLIER, _ = pdf_a(rows_a(60), "445506079934")          # an earlier statement of another account of the client, open on the page
@@ -151,6 +178,9 @@ with sync_playwright() as p:
     pg.evaluate(FILE, [base64.b64encode(EARLIER).decode(), "earlier-statement.pdf", "__e"])
     early = pg.evaluate(EARLY); pg.wait_for_timeout(1500)
     ok(early == [1, 60], "the client's earlier statement (another account, 60 lines) is open on the page (%s)" % early)
+    sp = pg.evaluate(SAME, [base64.b64encode(SPLIT).decode()])
+    ok(sp["same"], "stray lines before the first transaction, and the first split over lines wide apart: read as the three groupings always tried read it (kept: %s; %d lines)" % (sp["t"], len(sp["rows"])))
+    ok(len(sp["rows"]) == len(SPLIT_ROWS) and sp["rows"][0] == list(SPLIT_ROWS[0]), "  its first transaction read too (%s; %d of %d lines)" % (sp["rows"][:1], len(sp["rows"]), len(SPLIT_ROWS)))
     cards = pg.evaluate(FIRST); pg.wait_for_timeout(500)
     btn = pg.locator('[data-upsay-card="broke"] button[data-upsay-act="0"]')
     ok(btn.count() == 1 and "Try again" in btn.inner_text(), "the first upload's card offers to read it again (%s)" % cards)
