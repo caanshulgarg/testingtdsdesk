@@ -68,6 +68,7 @@ def cloud(route):
         return out(route, 400, {"msg": "not here"})
     if p == "/auth/v1/user": return out(route, 200, {"id": "u1", "email": "owner@zz-firm.in", "factors": []})
     if p.startswith("/auth/v1/"): return out(route, 200, {})
+    if p == "/functions/v1/zz_fn": return out(route, 200, {"ok": True})
     if p.startswith("/functions/v1/"): return out(route, 404, {"msg": "no such function"})
     if p.startswith("/rest/v1/"):
         if (rq.headers.get("authorization") or "").replace("Bearer ", "") != SC["access"]: return out(route, 401, {"code": "PGRST301", "message": "JWT expired"})
@@ -129,10 +130,15 @@ with sync_playwright() as p:
     r = api(pg, "zz_list?select=id")
     ok(not r["ok"] and "isn’t answering" in r["msg"] and "Something went wrong" not in r["said"], "2. a read with the cloud down fails in plain words: %r (said: %r)" % (r.get("msg"), r.get("said")))
     ok(wait_banner(pg, False, 5000) and "Working offline" in banner(pg), "   the banner shows: %r" % banner(pg))
-    # a program error met while the cloud is down (a failed answer read later): the cloud's words, never "Something went wrong"
+    # the browser's own network failure, said anywhere: the cloud's words, never "Something went wrong"
+    pg.evaluate("() => toast('Could not bring in the cloud copy: Failed to fetch')"); pg.wait_for_timeout(300)
+    t = pg.inner_text("#toast")
+    ok("Something went wrong" not in t and "FinCom’s cloud" in t, "   a 'Failed to fetch' is said as the cloud's: %r" % t[:160])
+    # (review) a program error is never re-worded as the cloud's, outage or not
     pg.evaluate("() => toast(\"Could not bring in the cloud copy: Cannot read properties of undefined (reading 'length')\")"); pg.wait_for_timeout(300)
     t = pg.inner_text("#toast")
-    ok("Something went wrong" not in t and "FinCom’s cloud" in t, "   a failure read later during the outage is said as the cloud's: %r" % t[:160])
+    ok("FinCom’s cloud" not in t, "   a program error during the outage keeps its own words: %r" % t[:100])
+    pg.evaluate("() => toastHide()")
     SC["mode"] = "ok"
     r = api(pg, "zz_list?select=id")
     ok(r["ok"] and wait_banner(pg, True, 3000), "   the cloud back: the read works and the banner is gone (%s, %r)" % (r.get("ok"), banner(pg)))
@@ -174,6 +180,37 @@ with sync_playwright() as p:
     ok(not r["ok"] and len(calls(r"^/rest/v1/rpc/tally_post_enqueue", t0)) == 1 and "FinCom’s cloud" in r["msg"] and "Something went wrong" not in r["said"],
        "6. a posting's queue call answered 503: sent once only (%d), said plainly: %r" % (len(calls(r"^/rest/v1/rpc/tally_post_enqueue", t0)), r.get("msg")))
     pg.wait_for_timeout(300); api(pg, "zz_list?select=id")
+    # (review) never sent again: a merge upsert of records, a DELETE with a condition, a rpc that resumes; a DELETE by key is
+    def once(path, opts, rx, want):
+        t0 = time.time(); SC["script"] = [[rx, 503, "", {}], [rx, 503, "", {}]]
+        r = api(pg, path, opts); SC["script"] = []; n = len(calls(rx, t0)); pg.wait_for_timeout(200); api(pg, "zz_list?select=id")
+        ok(n == want, "6. %s %s answered 503: sent %d time(s) (%d expected)" % ((opts or {}).get("method", "GET"), path.split("?")[0], n, want))
+    once("records?on_conflict=firm_id,kind,id", {"method": "POST", "headers": {"Prefer": "resolution=merge-duplicates,return=minimal"}, "body": [{"id": "zz"}]}, r"^/rest/v1/records", 1)
+    once("zz_rows?id=eq.zz1&updated_at=eq.2026-12-11T10:00:00Z", {"method": "DELETE"}, r"^/rest/v1/zz_rows", 1)
+    once("rpc/tally_read_resume", {"method": "POST", "body": {}}, r"^/rest/v1/rpc/tally_read_resume", 1)
+    once("zz_rows?id=eq.zz1", {"method": "DELETE"}, r"^/rest/v1/zz_rows", 3)
+    # a 500 with the database's own error: an answer (its words), sent once, no banner
+    t0 = time.time(); SC["script"] = [[r"^/rest/v1/zz_list", 500, {"code": "P0001", "message": "zz made-up refusal"}, {}]]
+    r = api(pg, "zz_list?select=id"); b = banner(pg)
+    ok(not r["ok"] and r["msg"] == "zz made-up refusal" and len(calls(r"^/rest/v1/zz_list", t0)) == 1 and not b, "6. a 500 with a database error: its own words, sent once, no banner (%r, %r)" % (r.get("msg"), b))
+    # an edge function's own 429 (its JSON): left as it is, not tried again, no busy banner; a gateway's 522 page: the cloud's words
+    t0 = time.time(); SC["script"] = [[r"^/functions/v1/zz_fn", 429, {"ok": False, "kind": "rate", "error": "zz made-up limit", "retry_after": 30}, {}]]
+    r = pg.evaluate("() => Cloud.fn('zz_fn', {}).then(() => 'ok', (e) => e.message + '|' + e.kind)"); b = banner(pg)
+    ok(r == "zz made-up limit|rate" and len(calls(r"^/functions/v1/zz_fn", t0)) == 1 and not b, "6. a function's own 429: its words and kind, sent once, no banner (%r, %r)" % (r, b))
+    SC["script"] = [[r"^/functions/v1/zz_fn", 522, "<html>error code: 522</html>", {"Content-Type": "text/html"}]]
+    r = pg.evaluate("() => Cloud.fn('zz_fn', {}).then(() => 'ok', (e) => e.message)"); SC["script"] = []
+    ok("FinCom’s cloud" in r, "   a gateway's 522 page for a function: the cloud's words (%r)" % r)
+    api(pg, "zz_list?select=id")
+    # the token's refresh: re-sent only within 8 s of its first send; a re-send met by "already used" never signs out
+    t0 = time.time(); SC["script"] = [[r"^/auth/v1/token\?grant_type=refresh_token", 503, "", {}] for _ in range(8)]
+    r = pg.evaluate("() => Cloud.refreshToken().then(() => 'ok', (e) => String(e.message || e))"); SC["script"] = []
+    sends = calls(r"^/auth/v1/token", t0); span = (sends[-1][2] - sends[0][2]) if sends else 99
+    ok(r != "ok" and 1 < len(sends) <= 5 and span <= 8.5 and pg.evaluate("Cloud.on()"), "5. a refresh answered 503 each time: %d sends within %.1f s (at most 8), still signed in (%r)" % (len(sends), span, r[:80]))
+    t0 = time.time(); SC["script"] = [[r"^/auth/v1/token\?grant_type=refresh_token", 503, "", {}],
+                                      [r"^/auth/v1/token\?grant_type=refresh_token", 400, {"code": 400, "error_code": "refresh_token_already_used", "msg": "Invalid Refresh Token: Already Used"}, {}]]
+    r = pg.evaluate("() => Cloud.refreshToken().then(() => 'ok', (e) => String(e.message || e))"); SC["script"] = []; pg.wait_for_timeout(800)
+    ok(len(calls(r"^/auth/v1/token", t0)) == 2 and pg.evaluate("Cloud.on()") and pg.locator('[data-act="cloudSignIn"]').count() == 0, "5. a re-sent refresh met by 'already used': not signed out (%r)" % r[:80])
+    api(pg, "zz_list?select=id")
 
     # 7. Payroll's wait for the cloud, the cloud not answering
     chunk = [os.path.basename(f) for f in glob.glob(os.path.join(SITE, "assets", "Payroll-*.js"))]
@@ -183,6 +220,9 @@ with sync_playwright() as p:
       const co = {id: 'zzc1', name: 'ZZ Made-up Traders', payrollLines: {}}; const r = await P.coToCloud(co, '202611'); return {r, ms: Date.now() - t0}; }""")
     SC["mode"] = "ok"
     ok(not r.get("none") and not r["r"]["ok"] and r["ms"] <= 35000 and "FinCom’s cloud" in r["r"]["why"], "7. Payroll's wait for the cloud ends within 35 s with a clear message (%s)" % r)
+    # the cloud answering, with other settings than the ones here: its own words, not "isn't answering"
+    r = pg.evaluate("""async () => { const co = {id: 'zzc2', name: 'ZZ Other Traders', payrollLines: {}}; return await window.FinComPayroll.coToCloud(co, '202611', 6000); }""")
+    ok(not r["ok"] and "isn’t answering" not in r["why"], "7. the cloud answering with other settings: not said as the cloud down (%r)" % r["why"][:90])
     pg.wait_for_timeout(500)
     ok("Something went wrong" not in pg.inner_text("body"), "   nothing on the page says 'Something went wrong'")
     ctx.unroute_all(behavior="ignoreErrors"); ctx.close()

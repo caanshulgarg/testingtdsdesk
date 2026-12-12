@@ -83,18 +83,22 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function coToCloud(co, ym, within = 28000) {
   const firm = (typeof Cloud === "object" && Cloud.st && Cloud.st.firm) || "";
   const end = Date.now() + within, left = () => end - Date.now();
-  const FC = window.FinComCloud, cap = (p) => Promise.race([Promise.resolve(p), pause(Math.max(0, left())).then(() => { throw Object.assign(new Error("FinCom’s cloud isn’t answering right now."), { timedOut: true }); })]);
+  const cap = (p) => Promise.race([Promise.resolve(p), pause(Math.max(0, left())).then(() => { throw Object.assign(new Error("FinCom’s cloud isn’t answering right now."), { timedOut: true }); })]);
   let last = null;
   try { await cap((Store.chains || {})["companies/" + co.id]); } catch (e) { /* the local copy as it is */ }
   for (let i = 0; i < 4 && left() > 0; i++) {
     for (let w = 0; w < 60 && left() > 0 && typeof cloudBusy !== "undefined" && cloudBusy; w++) await pause(100);
-    try { if (typeof cloudPushNow === "function") await cap(cloudPushNow()); } catch (e) { last = e; /* read back below */ }
-    if (left() <= 0) break;
-    try { const r = await cap(Cloud.api("clients?select=data" + (firm ? "&firm_id=eq." + encodeURIComponent(firm) : "") + "&id=eq." + encodeURIComponent(co.id), { timeout: Math.max(1000, Math.min(20000, left())) })); const d = (r || [])[0] && r[0].data;
-      if (d && sameSettings(d, co, ym)) return { ok: true }; } catch (e) { last = e; /* tried again */ }
+    // (review: "isn't answering" only for a push or read that failed on the network; a read that came back with other
+    // settings keeps its own words)
+    let lastNow = null;
+    try { if (typeof cloudPushNow === "function") await cap(cloudPushNow()); } catch (e) { lastNow = e; /* read back below */ }
+    if (left() <= 0) { last = lastNow; break; }
+    try { const r = await cap(Cloud.api("clients?select=data" + (firm ? "&firm_id=eq." + encodeURIComponent(firm) : "") + "&id=eq." + encodeURIComponent(co.id), { timeout: Math.max(1000, Math.min(20000, left())) })); const d = (r || [])[0] && r[0].data; lastNow = null;
+      if (d && sameSettings(d, co, ym)) return { ok: true }; } catch (e) { lastNow = e; /* tried again */ }
+    last = lastNow;
     await pause(Math.max(0, Math.min(250 * (i + 1), left())));
   }
-  const down = (last && (last.timedOut || /FinCom’s cloud|Failed to fetch|NetworkError|Load failed/.test(String(last.message || "")))) || (FC && FC.trouble());
+  const down = !!last && (last.timedOut || last.name === "TypeError" || /FinCom’s cloud (isn’t answering|is busy|could not renew)|Failed to fetch|NetworkError|Load failed/.test(String(last.message || "")));
   return { ok: false, why: down ? "FinCom’s cloud isn’t answering right now, so this client’s payroll settings could not be saved there and nothing was made or posted. They are kept on this computer: press Post again when the cloud is back."
     : "FinCom could not save this client’s payroll settings to its cloud just now, so nothing was made or posted. Check the connection, then press Post again." };
 }
