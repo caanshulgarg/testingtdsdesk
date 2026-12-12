@@ -1805,7 +1805,7 @@ const GSTR = {
     // Consolidated B2C, or marked so on What to fix ("This adjusts B2C summaries"; not by a range number), adjusts B2C
     // summaries (b2cNote): no buyer GSTIN either, so it goes as the notes to unregistered buyers do (B2CS, cdnurTyp)
     const gstin0 = (v.gstin || "").toUpperCase(), gstinL = String((b.gstins || {})[v.party] || "").toUpperCase();
-    const why = !exp && cls === "taxable" && !Books.isRcm(v) ? this.b2cSumWhy(v.id, v.party, v.no || v.ref) : "";
+    const why = !exp && cls === "taxable" && !Books.isRcm(v) ? this.b2cSumWhy(v.id, v.party, v.no || v.ref, gstin0 || gstinL) : "";
     const sum = note ? "" : why, bnote = note && why !== "range" ? why : "";
     const gstin = sum || bnote ? "" : gstin0;
     const interState = !!(gstin && v.cmp && gstin.slice(0, 2) !== String(v.cmp).slice(0, 2)) || (!gstin && v.pos && v.pos !== (b.stateOf || v.pos) && L.tax.IGST > 0);
@@ -1826,15 +1826,20 @@ const GSTR = {
   // (b.map[party].b2cSum, FinCom's own, synced, never written to Tally); "range" - the number is a range (noRange). Only
   // for a taxable sale, not a note, export or reverse charge, with or without a GSTIN (next-fix-b2cs-gstin: the gateway's
   // GSTIN on the entry does not make it B2B; the caller sees to that); "" when none
-  b2cSumWhy(id, party, no){
+  b2cSumWhy(id, party, no, gstin){
     const b = S.books || {}, f = ((b.gstPosFix || {})[id] || {}).b2cs;
     if (f && typeof f === "object") return f.on ? "entry" : "";
     if (((b.map || {})[party] || {}).b2cSum) return "ledger";
     // "made": a sales register's row FinCom numbered (no invoice number in the sheet, "FC/yymmdd/…", next-fix-sheet-autono)
-    // is a day's sales to a party summed, not one invoice of the client's series
-    if (/^FC\/\d{6}\//.test(String(no || ""))) return "made";
+    // is a day's sales to a party summed, not one invoice of the client's series; never one with a buyer's GSTIN (the
+    // sheet's or its ledger's): that is a B2B invoice, held in FinCom until its own number is put in, unless its ledger is
+    // marked Consolidated B2C ("ledger", above)
+    if (!gstin && this.madeNo(no)) return "made";
     return this.noRange(no) ? "range" : "";
   },
+  // a number FinCom made for a sales or purchase register's row with no number of its own (SheetFmt.madeNos,
+  // app/src/lib/registers.js): "FC/<yymmdd>/<tag of 4>", "-<k>" after it for a party's later rows, or 2 more for the 36th on
+  madeNo(no){ return /^FC\/\d{6}\/[0-9A-Z]{4}(-[0-9A-Z]|[0-9A-Z]{2})?$/.test(String(no || "")); },
   // a voucher number that is a range of documents: "X155 to X182" (or "X155 to 182"), or "X155-X182" (a dash: the same
   // prefix on both sides, not empty, so "2026-27" or "LFE/25-26/001" is no range); the second number above the first.
   // {pre, from, to, n} (n: how many documents), or null
@@ -2126,7 +2131,7 @@ const GSTR = {
       if (key(last || no) > key(sr.to)) sr.to = last || no;
     };
     // (a number FinCom made for a register's row with none, "FC/yymmdd/…": no document of the client's series, left out)
-    rows.filter(r => r.no && !r.eco && !/^FC\/\d{6}\//.test(r.no)).forEach(r => { const g = r.b2cSum && this.noRange(r.no); if (g) inSeries(g.from, natOf(r), false, g.to, g.n); else inSeries(r.no, natOf(r), false); });
+    rows.filter(r => r.no && !r.eco && !this.madeNo(r.no)).forEach(r => { const g = r.b2cSum && this.noRange(r.no); if (g) inSeries(g.from, natOf(r), false, g.to, g.n); else inSeries(r.no, natOf(r), false); });
     ((S.books || {}).vouchers || []).filter(v => v.cancel && v.no && (!ym || this.inP(v.date, ym)) && Books.isSale(v) && (!reg || String(v.cmp || "").slice(0, 2) === reg || !v.cmp))
       .forEach(v => inSeries(v.no, /CREDIT NOTE/i.test(v.type) ? 5 : /DEBIT NOTE/i.test(v.type) ? 4 : 1, true));
     // the operator sales (table 14: eco14 below, the R1 portal screen); the old card's per-operator summary is gone (17-Oct-2026)

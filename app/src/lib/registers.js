@@ -426,10 +426,12 @@ const SheetFmt = {
         ...(made ? {madeNo: true} : {}), note: kind === "C" ? "credit" : kind === "D" ? "debit" : "", hold: kind === "?" ? "“" + String(get(r, "doctype")).trim() + "” on a sales sheet: is this a credit note or a debit note? Set it in the Type column" : "", taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0, total: 0, rates: [], lines: 0, rows: [], lineTotals: []};
       // a date the sheet gives that is no date in the order chosen (13/09/26 as month first): held, never left blank by itself
       const dv = get(r, "date");
-      if (made && made.hold.has(n)) d.hold = d.hold || made.hold.get(n);
-      // (next-fix-sheet-autono) a sale to a registered customer is reported invoice-wise in GSTR-1 (B2B): FinCom's number
-      // is no invoice number of the client's series
-      if (made && side === "sales" && (typeof gstinValid === "function" ? gstinValid(d.gstin) : GSTIN_RE.test(d.gstin))) d.hold = d.hold || "A sale to a registered customer (" + d.gstin + ") needs its own invoice number for GSTR-1: put it in";
+      // (next-fix-sheet-autono) what holds a row FinCom numbered, on Sales: d.madeHold {kind, text}, kept on the invoice
+      // (v.madeHold) and said there only while its number is still FinCom's (invoiceProblems, src/js/25): a number put
+      // in by a person ends it. More than 35 rows of a party a day ("many"); a sale to a registered customer ("reg": it is
+      // reported invoice-wise in GSTR-1, B2B; FinCom's number is no invoice number of the client's series)
+      if (made && made.hold.has(n)){ if (side === "sales") d.madeHold = d.madeHold || {kind: "many", text: made.hold.get(n)}; else d.hold = d.hold || made.hold.get(n); }
+      if (made && side === "sales" && !d.madeHold && (typeof gstinValid === "function" ? gstinValid(d.gstin) : GSTIN_RE.test(d.gstin))) d.madeHold = {kind: "reg", text: "A sale to a registered customer (" + d.gstin + ") needs its own invoice number for GSTR-1: put it in"};
       if (!rowDate && idx.date >= 0 && String(dv == null ? "" : dv).trim()) d.hold = d.hold || "The date “" + String(dv).trim() + "” is not a date" + (t.date === "mdy" ? " as month / day / year" : t.date === "ymd" ? " as year / month / day" : "") + ": check the date order";
       // a date before GST began (1 July 2017, the CGST Act in force): no GST invoice; held, said so (review of e7bf15906)
       // (and one after 2035, as toIsoDate kept them before: a typed year, 2062, is asked about, never booked)
@@ -503,6 +505,8 @@ const SheetFmt = {
   // number and are said as left out; a row whose date does not read is kept, held (the date order: apply, dateBad).
   // Returns {no: Map(row → number), skip: Map(row → {why, status?, no?}), hold: Map(row → why), bad: rows whose date does not read}
   MADE_PREFIX: "FC",
+  // a number FinCom made, as it makes them (the one rule: GSTR.madeNo, server/_shared/gst3b.js)
+  isMade(no){ return typeof GSTR === "object" && GSTR.madeNo ? GSTR.madeNo(no) : /^FC\/\d{6}\/[0-9A-Z]{4}(-[0-9A-Z]|[0-9A-Z]{2})?$/.test(String(no || "")); },
   madeTag(key){
     let h = 0x811c9dc5;
     for (const ch of unescape(encodeURIComponent(key))){ h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
@@ -1083,7 +1087,8 @@ const SheetPost = {
       finishNewEntry(e, cid, null);
       if (madeDup){
         const o = madeDup.entryId && D(cid).entries[madeDup.entryId];
-        if (o && (!madeDup.strong || Math.abs(num(o.x.total) - num(e.x.total)) >= 0.005)){
+        // (two rows alike of this very upload, "-k" apart, are two bills of the sheet: never held against each other)
+        if (o && !res.ids.includes(o.id) && (!madeDup.strong || Math.abs(num(o.x.total) - num(e.x.total)) >= 0.005)){
           e.status = "duplicate";
           e.dupOf = {entryId: o.id, msg: "A row FinCom numbered (" + e.x.invoiceNo + ", " + money(num(e.x.total)) + ") matches " + (o.x.vendorName || "a bill") + (o.x.invoiceNo ? " bill " + o.x.invoiceNo : "") + " of " + fmtDate(o.x.invoiceDate) + ", " + money(num(o.x.total)) + ": a corrected row, or another bill? Check before approving."};
           Store.saveEntry(cid, e); if (typeof refreshStats === "function") refreshStats(cid);
@@ -1181,15 +1186,25 @@ const SheetPost = {
       // FinCom filled from the party's Tally ledger is not the invoice's own: by the name too)
       const name = d.party || (d.gstin ? "" : "Retail customer"), tallyG = v => !!(v.filled && v.filled.customerGstin && v.filled.customerGstin === v.x.customerGstin);
       const same = v => this.sameParty(tallyG(v) ? "" : v.x.customerGstin, v.x.customerName, d.gstin, name);
-      const was = ofNo(no).find(v => (!v.x.date || !d.date || v.x.date === d.date)
+      let was = ofNo(no).find(v => (!v.x.date || !d.date || v.x.date === d.date)
         && same(v) && Math.abs(num(v.x.total) - (d.hold ? d.total : Math.abs(d.total))) < 0.005 && (v.x.noteKind || "") === (d.note || "") && (d.madeNo || !v.hold === !d.hold)
         && (!d.madeNo || (v.x.sellerGstin || "") === (d.own || "")));
       // (next-fix-sheet-autono, review of 26dfb7738) a number FinCom made that is here already for another party, amount or
       // registration (a corrected row, or a second register of the same day): never added as if new, nor over the other:
       // held, said, whatever the other's state (posted too)
+      // (re-review of 0f1bb4f3b) the invoices this very upload added are never "here before" for its own rows; a numbered
+      // row of the same day, party, amount, kind and registration already here under another FinCom number (renumbered by
+      // a person, "Another invoice") is that invoice
+      const madeTwin = v => v.sheet && v.sheet.madeNo && v.status !== "ignored" && !res.ids.includes(v.id) && (v.x.date || "") === (d.date || "") && (v.x.sellerGstin || "") === (d.own || "")
+        && (v.x.noteKind || "") === (d.note || "") && Math.abs(Math.abs(num(v.x.total)) - Math.abs(num(d.total))) < 0.005 && normInv(v.x.number) !== normInv(no);
+      if (!was && d.madeNo) was = s.list.find(v => madeTwin(v) && same(v));
       if (!was && d.madeNo){
-        const other = ofNo(no).find(v => v.status !== "ignored");
-        if (other) d.hold = d.hold || no + " (" + (d.party || d.gstin || "a customer") + ", " + (d.date ? fmtDate(d.date) : "no date") + ") is already here with " + (other.x.customerName || other.x.customerGstin || "another customer") + ", " + money(Math.abs(num(other.x.total))) + " (this row: " + money(Math.abs(num(d.total))) + "): a corrected row, or another invoice? Check before posting";
+        const other = ofNo(no).find(v => v.status !== "ignored" && !res.ids.includes(v.id));
+        if (other) d.madeHold = {kind: "dup", text: no + " (" + (d.party || d.gstin || "a customer") + ", " + (d.date ? fmtDate(d.date) : "no date") + ") is already here with " + (other.x.customerName || other.x.customerGstin || "another customer") + ", " + money(Math.abs(num(other.x.total))) + " (this row: " + money(Math.abs(num(d.total))) + "): a corrected row, or another invoice? Check before posting"};
+        // (N1) the same day and amount under another party's name already here: a name put right in the sheet, or a sale
+        // of another party?
+        const twin = !d.madeHold && s.list.find(madeTwin);
+        if (twin) d.madeHold = {kind: "twin", text: "A row of the same day and amount is already here as " + twin.x.number + " (" + (twin.x.customerName || twin.x.customerGstin || "a customer") + "): the same sale under a corrected name, or another? Check before posting"};
       }
       // never added again. One from a sheet still waiting (To review / Ready) takes this sheet's ledgers where no person
       // set one (M2), so the invoices an old, wrong layout left stuck are put right by uploading the sheet again; a
@@ -1234,7 +1249,7 @@ const SheetPost = {
         hsn: d.hsn, ...((d.hsns || []).length > 1 ? {hsns: d.hsns.slice()} : {}), taxable: ab(d.taxable), cgst: ab(d.cgst), sgst: ab(d.sgst), igst: ab(d.igst), cess: ab(d.cess), total: ab(d.total),
         rate: d.rate, noteKind: d.note || "", againstInvoice: d.against || "", ...(cnMine && cnMine !== d.no ? {cnOf: d.no} : {}), sellerGstin: d.own || "", branch: d.branch || "", items: this.items(d, ab),
         ...(d.roundOff && !d.note ? {roundOff: d.roundOff} : {})},
-        mk ? {ecommerce: mk, tcs: Math.abs(num(d.tcs)), placeOfSupply: (d.pos && typeof GST_STATES === "object" && GST_STATES[d.pos]) || d.pos || ""} : null), mk && !d.hold ? "market" : "sheet", {fileName, market: mk || undefined, sheet: {rows: d.rows, check: d.check, sec: d.sec || "", ...(d.madeNo ? {madeNo: true} : {})},
+        mk ? {ecommerce: mk, tcs: Math.abs(num(d.tcs)), placeOfSupply: (d.pos && typeof GST_STATES === "object" && GST_STATES[d.pos]) || d.pos || ""} : null), mk && !d.hold ? "market" : "sheet", {fileName, market: mk || undefined, ...(d.madeHold ? {madeHold: d.madeHold} : {}), sheet: {rows: d.rows, check: d.check, sec: d.sec || "", ...(d.madeNo ? {madeNo: true} : {})},
         // (item 1: what the sheet itself gave; a GSTIN or place of supply it did not give comes from the party's Tally
         // ledger, src/js/25 salesPartyFill)
         // (never a GSTR-1's B2CS / B2CL / unregistered note, a summary or a row the file marks unregistered: review of 44e4c1e97)
@@ -1243,7 +1258,12 @@ const SheetPost = {
       this.ledgersTo(v, d);
       // (the customer ledger first, found as for any invoice; then the party's GSTIN and state from it)
       s.list.push(v); put(v); mapInvoice(v);
-      if (typeof salesPartyFill === "function" && v.sheetHad){ salesPartyFill(v); mapInvoice(v); } res.added++; res.ids.push(v.id);
+      if (typeof salesPartyFill === "function" && v.sheetHad){ salesPartyFill(v); mapInvoice(v); }
+      // (re-review of 0f1bb4f3b) a customer's GSTIN from its Tally ledger makes a FinCom-numbered row a sale to a registered
+      // customer too: held the same way, until its own number is put in or the ledger is marked Consolidated B2C (a
+      // summary of many sales: then GSTR-1's B2C small, src/js/25 invoiceProblems)
+      if (d.madeNo && !v.madeHold && this.goodGstin(v.x.customerGstin)){ v.madeHold = {kind: "reg", text: "A sale to a registered customer (" + v.x.customerGstin + ", from its Tally ledger) needs its own invoice number for GSTR-1: put it in, or mark the ledger Consolidated B2C"}; mapInvoice(v); }
+      res.added++; res.ids.push(v.id);
     });
     saveSales();
     return res;
@@ -1448,14 +1468,14 @@ const SheetImport = {
         // not saved with that may be the number ("Inv No.", "Ref No."): never numbered by FinCom silently; shown as a
         // format near a saved one (its columns filled in, no AI), the number asked
         if (found.how === "drift" && !found.fmt.builtin && (found.fmt.transforms || {}).noNumber){
-          const had = new Set(found.fmt.headers || []);
+          const had = new Set(found.fmt.headers || []), keep = {map: st.map, transforms: st.transforms, why: st.why, nearPick: st.nearPick};
           this.fromFmt(found.fmt); st.fmt = null;
           if (this.numberCols().some(c => !had.has(c.col)) || (st.map.no && !had.has(st.map.no))){
             const lk = SheetFmt.likeness(found.fmt, st.head);
             st.near = [{id: found.fmt.id, name: found.fmt.name, scope: found.fmt.scope, same: lk.same, of: lk.of}];
             st.how = ""; st.fmtName = this.suggestName(f.name); st.step = "map"; st.busy = ""; return render();
           }
-          st.fmt = found.fmt;
+          Object.assign(st, keep); st.fmt = found.fmt;
         }
         // (next-fix-sheetgst) columns the saved format was not made with: a GSTIN column is read as the party's GSTIN, and
         // the panel says so and names any other new column it does not read (never silent). Only for this upload: the
@@ -1583,7 +1603,10 @@ const SheetImport = {
     const st = this.st() || {}; if (!this.noNumber()) return [];
     const used = new Set(Object.values(st.map || {}).filter(Boolean)), rows = ((st.read && st.read.grid) || []).slice((st.hi || 0) + 1, (st.hi || 0) + 61).filter(r => r && r.some(c => String(c == null ? "" : c).trim()));
     const WORD = /(^|[^a-z])(no|num|number|ref|reference|bill|inv|invoice|vch|voucher|doc)([^a-z]|$)|#/i;
+    const NOT = /(^|[^a-z])(sr|sl|s)\.?\s*(no|num|number|#)([^a-z]|$)|(^|[^a-z])(sno|slno|srno)([^a-z]|$)|serial|mobile|phone|contact|vehicle|truck|pin\s*code|pincode|zip|e[\s-]?way|eway|(^|[^a-z])(po|lr|gr|order|challan)\b\.?\s*(no|num|number|#)/i;
     return (st.head || []).map((h, i) => ({h: String(h == null ? "" : h), i, n: SheetFmt.norm(h)})).filter(c => c.n && !used.has(c.n)).filter(c => {
+      // (re-review of 0f1bb4f3b) never a serial, a phone, a vehicle, a PIN code, an e-way bill, an order or a lorry receipt
+      if (NOT.test(c.h)) return false;
       if (WORD.test(c.h)) return true;
       const v = rows.map(r => r[c.i]).filter(x => x != null && String(x).trim() !== "").map(x => x instanceof Date ? "" : String(x).trim());
       if (v.length < 2 || v.length < rows.length * 0.8) return false;

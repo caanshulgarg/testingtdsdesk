@@ -104,7 +104,7 @@ function ReadBits({ e, ro }) {
     </div>
     {e.hold && !ro && ["draft", "duplicate"].includes(e.status) && <p style={{ margin: "6px 0 0" }}><select aria-label="Edit type" data-edit-type={e.id} value="" onChange={(ev) => billSetKind(e.id, ev.target.value)}><option value="">Edit type…</option><option value="bill">Bill</option><option value="credit">Debit Note (a return)</option></select></p>}
     {/* next-fix-sheet-autono: a bill number FinCom made (its sheet has none), said while it is still FinCom's */}
-    {e.sheet && e.sheet.madeNo && /^FC\/\d{6}\//.test(e.x.invoiceNo || "") && <p className="note" data-bill-made-no={e.id} style={{ margin: "6px 0 0" }}>{"Bill no. " + e.x.invoiceNo + " was made by FinCom: the sheet has no bill number. Put in the supplier's own bill number if you have it, so GSTR-2B matches it."}</p>}
+    {e.sheet && e.sheet.madeNo && GSTR.madeNo(e.x.invoiceNo) && <p className="note" data-bill-made-no={e.id} style={{ margin: "6px 0 0" }}>{"Bill no. " + e.x.invoiceNo + " was made by FinCom: the sheet has no bill number. Put in the supplier's own bill number if you have it, so GSTR-2B matches it."}</p>}
     {e.readNote && <p className="note" style={{ margin: "6px 0 0" }}>{/^New supplier/.test(e.readNote) && supplierInTally(e.x) ? "In Tally as " + supplierInTally(e.x) + ", not yet in FinCom’s list: confirm the payment type before approving." : e.readNote}</p>}
     {e.readTrace && e.readTrace.length > 0 && <details className="trace" open={e.status === "draft"}>
       <summary>How this bill was read</summary>

@@ -218,7 +218,7 @@ with sync_playwright() as p:
     SG = lambda rows, own=None: [["DATE", "PARTY NAME", "TOTAL AMOUNT", "taxable value", "IGST", "CGST", "SGST"] + (["Our GSTIN"] if own else [])] + [["05/10/2026", p0, round(t * 1.18, 2), t, round(t * 0.18, 2), 0, 0] + ([own] if own else []) for p0, t in rows]
     SF = lambda own=False: {"map": dict({"date": "date", "party": "partyname", "total": "totalamount", "taxable": "taxablevalue", "igst": "igst", "cgst": "cgst", "sgst": "sgst"}, **({"owngstin": "ourgstin"} if own else {})), "transforms": {"date": "dmy", "groupByNo": True, "noNumber": True}}
     SA = lambda g, own=False: E("([f, g, cid]) => { const r = SheetPost.toSales(SheetFmt.apply(f, g, 0, CO(), 'sales'), cid, 'x.xlsx'); return {added: r.added, again: r.again}; }", [SF(own), g, cid])
-    SLs = lambda: E("() => SL().list.map(v => [v.x.number, v.x.customerName, v.x.total, v.status, v.hold || ''])")
+    SLs = lambda: E("() => SL().list.map(v => [v.x.number, v.x.customerName, v.x.total, v.status, (v.madeHold && (v.problems || []).includes(v.madeHold.text) ? v.madeHold.text : '') || v.hold || '', v.id])")
     first = [("Beta Traders", 1000), ("Gamma Traders", 2000)]; fixed = [("Alpha Traders", 500), ("Beta Traders", 1200), ("Gamma Traders", 2000)]
     for label, posted in (("S1 (before posting)", False), ("S2 (after posting)", True)):
         E("() => { SL().list = []; }")
@@ -275,8 +275,64 @@ with sync_playwright() as p:
     ok(t13 == ["ZR/1"], "table 13 counts the client's own series only (%s)" % t13)
     hg = E("""() => { const gst = Array.from("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(c => "29AABCK1234L1Z" + c).find(g => typeof gstinValid !== "function" || gstinValid(g));
       const g = [["DATE", "PARTY NAME", "GSTIN", "TOTAL AMOUNT", "taxable value", "IGST"], ["05/10/2026", "Kappa Stores", gst, 1180, 1000, 180], ["05/10/2026", "Retail sale", "", 590, 500, 90]];
-      return SheetFmt.apply({map: {date: "date", party: "partyname", gstin: "gstin", total: "totalamount", taxable: "taxablevalue", igst: "igst"}, transforms: {date: "dmy", noNumber: true}}, g, 0, CO(), 'sales').map(d => [d.party, d.hold || '']); }""")
+      return SheetFmt.apply({map: {date: "date", party: "partyname", gstin: "gstin", total: "totalamount", taxable: "taxablevalue", igst: "igst"}, transforms: {date: "dmy", noNumber: true}}, g, 0, CO(), 'sales').map(d => [d.party, (d.madeHold && d.madeHold.text) || d.hold || '']); }""")
     ok(len(hg) == 2 and "registered customer" in hg[0][1] and "own invoice number" in hg[0][1] and hg[1][1] == "", "a row with the customer's GSTIN held; one without is not (%s)" % hg)
+
+    print("12. re-review of 0f1bb4f3b: N1-N6")
+    E("() => { SL().list = []; }")
+    SA(SG([("Beta Traders", 1000)]))
+    r = SA(SG([("Bheta Traders", 1000)])); L = SLs()
+    tw = [x for x in L if x[1] == "Bheta Traders"]
+    ok(r == {"added": 1, "again": 0} and tw and "A row of the same day and amount is already here as" in tw[0][4] and "(Beta Traders)" in tw[0][4] and tw[0][3] == "review", "S4 (N1): the party's name put right in the sheet: the row held as perhaps the same sale (%s)" % (tw[0][4] if tw else L))
+    if tw:
+        E("(id) => { S.tab = 'sales'; SL().openId = id; render(); }", tw[0][5]); W(600)
+        btn = pg.locator("[data-sv-made-another]")
+        want = tw[0][0][:14] + "-2"
+        ok(btn.count() == 1 and want in btn.inner_text(), "N5: “Another invoice: keep it as %s” offered (%s)" % (want, btn.inner_text() if btn.count() else "none"))
+        if btn.count(): btn.click(); W(400)
+        a = E("(id) => { const v = SL().list.find(x => x.id === id); return [v.x.number, !!v.madeHold, v.problems || []]; }", tw[0][5])
+        ok(a[0] == want and not a[1] and not any("already here" in q for q in a[2]), "N5: renumbered %s, no longer held (%s)" % (want, a))
+        E("() => { SL().openId = null; render(); }"); W(300)
+        r = SA(SG([("Bheta Traders", 1000)]))
+        ok(r == {"added": 0, "again": 1} and len(SLs()) == 2, "N5: the corrected sheet again: that invoice is already here under its new number (%s)" % r)
+    # N5: a held number put in by a person ends the hold
+    E("() => { SL().list = []; }")
+    SA(SG([("Beta Traders", 1000)])); SA(SG([("Beta Traders", 1200)]))
+    hid = [x for x in SLs() if x[2] == 1416]
+    ok(hid and "already here" in hid[0][4], "N5: a changed amount held (%s)" % (hid[0][4] if hid else SLs()))
+    if hid:
+        a = E("(id) => { SL().openId = id; salesSetField('number', 'BT/2026/77'); const v = SL().list.find(x => x.id === id); SL().openId = null; render(); return [v.x.number, (v.problems || []).filter(q => /already here|registered/.test(q))]; }", hid[0][5])
+        ok(a == ["BT/2026/77", []], "N5: its own number put in: the hold goes, the checks run on the new number (%s)" % a)
+    # N2: a GSTIN from the customer's Tally ledger
+    E("() => { SL().list = []; }")
+    gst = E("""() => { const g = Array.from("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(c => "27AAECO1234M1Z" + c).find(x => gstinValid(x));
+      S.bank = S.bank || {}; S.bank.cid = S.coId; S.bank.ledgers = {list: [{name: "Omega Traders", group: "Sundry Debtors", gstin: g, state: "Maharashtra"}], parents: {}, importedAt: new Date().toISOString(), live: true};
+      S.bank.newLed = S.bank.newLed || []; if (typeof Ledgers === "object") { Ledgers.st[S.coId] = null; delete Ledgers.busy[S.coId]; } return g; }""")
+    SA(SG([("Omega Traders", 1000)]))
+    om = E("() => SL().list.filter(v => v.x.customerName === 'Omega Traders').map(v => [v.x.customerGstin, v.madeHold && v.madeHold.kind, v.status, v.problems || [], v.customerLedger, v.id])")
+    ok(om and om[0][0] == gst and om[0][1] == "reg" and om[0][2] == "review" and any("from its Tally ledger" in q and "Consolidated B2C" in q for q in om[0][3]), "N2: the GSTIN from the Tally ledger: held as a registered customer's (%s)" % om)
+    ok(E("(g) => [GSTR.b2cSumWhy('v9', 'Omega Traders', 'FC/261005/AB12', g), GSTR.b2cSumWhy('v9', 'Omega Traders', 'FC/261005/AB12', '')]", gst) == ["", "made"], "N2: GSTR-1 takes a FinCom number with a GSTIN as no summary (B2B); without one, a summary")
+    if om:
+        a = E("""(id) => { S.books = S.books || {}; S.books.map = S.books.map || {}; window.saveBooks = window.saveBooks || (() => {}); GSTR.b2cSumLedger(SL().list.find(v => v.id === id).customerLedger || 'Omega Traders', true, true);
+          const v = SL().list.find(x => x.id === id); return [(v.problems || []).filter(q => /registered/.test(q)), GSTR.b2cSumWhy('v9', v.customerLedger, v.x.number, v.x.customerGstin)]; }""", om[0][5])
+        ok(a[0] == [] and a[1] == "ledger", "N2: the ledger marked Consolidated B2C: the hold goes at once; GSTR-1 a summary by the ledger (%s)" % a)
+    E("() => { SL().list = []; saveSales(); render(); }")
+    # N3
+    nc = E("""() => { const s0 = S.sheetImp, head = ["DATE", "Sr No", "Mobile", "Vehicle No", "PO No", "LR No", "E-Way Bill No", "Pin Code", "Inv Ref", "TOTAL AMOUNT"];
+      const rows = [1, 2, 3].map(i => ["05/10/2026", i, "98765432" + (10 + i), "UP32AB" + (1000 + i), "PO-" + (50 + i), "LR" + (70 + i), "3412" + (600000 + i), "22600" + i, "ZR-" + (300 + i), 100 * i]);
+      S.sheetImp = {side: "sales", map: {date: "date", total: "totalamount"}, transforms: {}, head, read: {grid: [head].concat(rows)}, hi: 0};
+      const c = SheetImport.numberCols().map(x => x.label); S.sheetImp = s0; return c; }""")
+    ok(nc == ["Inv Ref"], "N3: a serial, mobile, vehicle, PO, LR, e-way bill or PIN code column is not asked about; “Inv Ref” is (%s)" % nc)
+    # N4
+    mn = E("() => ['FC/261005/AB12', 'FC/261005/AB12-2', 'FC/261005/AB1210', 'FC/261005/001', 'FC/261005/AB12-23', 'FC/261005/ab12', 'FC/2610/AB12', 'XFC/261005/AB12'].map(n => GSTR.madeNo(n))")
+    ok(mn == [True, True, True, False, False, False, False, False], "N4: one rule for FinCom's numbers (%s)" % mn)
+    # N6 (P3): two rows alike in one purchase sheet
+    E("(cid) => { Object.keys(D(cid).entries || {}).forEach(k => delete D(cid).entries[k]); }", cid)
+    pr = PB(G([("Delta Supplies", 800), ("Delta Supplies", 800)]))
+    nos = [x[0] for x in PL()]
+    ok(pr == {"added": 2, "held": 0} and len(set(nos)) == 2 and any(n.endswith("-2") for n in nos), "P3 (N6): two rows alike of one upload: two bills, not held against each other (%s; %s)" % (pr, nos))
+    pr = PB(G([("Delta Supplies", 800), ("Delta Supplies", 800)]))
+    ok(pr == {"added": 0, "held": 2}, "P3: the same sheet again: both held as duplicates (%s)" % pr)
 
     ok(not errors, "no page errors (%s)" % errors[:3])
     br.close()

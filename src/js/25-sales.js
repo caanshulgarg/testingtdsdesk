@@ -650,6 +650,9 @@ function salesRateClash(it){
 function invoiceProblems(v){
   const co = CO(SL().cid), x = v.x, p = [];
   if (v.hold) p.push(v.hold);   // a sheet's row held for a person (a negative amount its Type column does not explain)
+  // a row FinCom numbered (registers.js): held only while the number is FinCom's; a registered customer's not once its
+  // ledger is marked Consolidated B2C
+  const mh = v.madeHold; if (mh && GSTR.madeNo(x.number) && !(mh.kind === "reg" && (((S.books || {}).map || {})[v.customerLedger] || {}).b2cSum)) p.push(mh.text);
   if (!x.number) p.push("invoice number missing");
   if (!x.date) p.push("invoice date missing");
   if (!(num(x.total) > 0)) p.push("total missing");

@@ -60,6 +60,17 @@ function TaxChoice({ a, n, id }) {
     {a.cands.map((c) => <button key={c} className="btn small" data-tax-pick={c} title={a.ck ? "Use " + c + " on every waiting invoice of this client" + (a.reg ? " issued from " + a.reg : "") : "Use " + c + " on this invoice (which registration it is from is not known)"} onClick={() => salesPickTax(a.ck, c, id, a.ik)}>{c}</button>)}
   </span>;
 }
+// (next-fix-sheet-autono) a row FinCom numbered, held as perhaps the same as an invoice already here: the person says it is
+// another invoice, and it takes the next free "-k" of its number (a GSTR-1 number of at most 16 characters still)
+function madeFree(v) {
+  const base = String(v.x.number || "").slice(0, 14), taken = new Set(SL().list.map((w) => normInv(w.x.number)));
+  for (let k = 2; k < 36; k++) { const n = base + "-" + k.toString(36).toUpperCase(); if (!taken.has(normInv(n))) return n; }
+  return "";
+}
+function madeAnother(v) {
+  const n = madeFree(v); if (!n) return;
+  v.x.number = n; delete v.madeHold; mapInvoice(v); saveSales(); render();
+}
 // the sales list's columns (spec K6: date, number, party, amount, status, then the rest, in ListTable.jsx's order)
 const ST_WORDS = { ready: ["ok", "Ready to post"], review: ["warn", "To review"], refused: ["bad", "Refused by Tally"], posted: ["ok", "Posted"], intally: ["no", "In Tally"], ignored: ["no", "Ignored"] };
 const salesPrep = (v) => ({ editable: ["review", "ready"].includes(v.status), issue: (v.problems || [])[0] || (v.ledgerIssues || []).find((p) => !/customer ledger/.test(p)) || "" });
@@ -205,7 +216,8 @@ function Detail({ v }) {
           <Field x={x} ro={fro} label="Cess" k="cess" type="number" /><Field x={x} ro={fro} label="Invoice total" k="total" type="number" />
           <label><span>Supply</span><select data-sv-supply="" value={x.supply || ""} disabled={fro} onChange={(ev) => salesSetField("supply", ev.target.value)}><Supplies /></select></label>
         </div>
-        {v.sheet && v.sheet.madeNo && /^FC\/\d{6}\//.test(x.number || "") && <p className="note" data-sv-made-no={v.id}>The invoice number was made by FinCom: the sheet it came from has no invoice number (FinCom numbers such rows date-wise).</p>}
+        {v.sheet && v.sheet.madeNo && GSTR.madeNo(x.number) && <p className="note" data-sv-made-no={v.id}>The invoice number was made by FinCom: the sheet it came from has no invoice number (FinCom numbers such rows date-wise).
+          {!fro && v.madeHold && ["dup", "twin"].includes(v.madeHold.kind) && madeFree(v) && <>{" "}<button type="button" className="btn small" data-sv-made-another={v.id} onClick={() => madeAnother(v)}>{"Another invoice: keep it as " + madeFree(v)}</button></>}</p>}
         {/* (next-fix-sales-map-hsn) a sheet's HSN / SAC codes on an invoice with no item lines of its own */}
         {!(x.items || []).length && (x.hsns || [x.hsn]).filter(Boolean).length > 0 && <p className="note" data-sv-hsn={v.id}>HSN / SAC: {(x.hsns || [x.hsn]).filter(Boolean).join(", ")}</p>}
         {(x.items || []).length > 0 && <div className="bk-tablewrap" style={{ marginTop: 10 }}><table className="bk-table" data-statement="">
