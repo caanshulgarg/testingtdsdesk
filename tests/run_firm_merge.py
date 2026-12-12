@@ -9,6 +9,8 @@ save put back everything the other had changed (one person's change lost, on bot
      by whom, and what both values were; B is told it replaced A's
   3. a client's setup, different settings at once: both kept; the same setting: the later kept, the earlier told
   4. record_merge not on the server yet (an older database, PGRST202): the old save, as before; nothing breaks
+  5. record_merge there but raising an error of its own: tried once more; still failing: kept on this computer, said,
+     sent to Sentry, never the whole record; an answer it cannot use after it merged: read back, not sent again
 Made-up firm and clients only. Must fail on the build before next-fix-firmmerge (sections 1-3).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_firm_merge.py"""
 import os, re, json, time, threading, functools, http.server, datetime, copy
@@ -76,7 +78,7 @@ def merge_val(b, c, n, path, out, depth=1):
     return n
 
 # ---------- the stand-in database
-DB = {"records": {}, "clients": {}, "log": [], "rpc": [], "upserts": [], "no_rpc": False}
+DB = {"records": {}, "clients": {}, "log": [], "rpc": [], "upserts": [], "no_rpc": False, "fail": 0, "garble": False}
 PENDING = []         # [due, msg]: Realtime changes on their way
 SOCKS = []
 def broadcast(table, rec):
@@ -110,6 +112,9 @@ def route(r):
     if path.endswith("/rest/v1/rpc/record_merge"):
         if DB["no_rpc"]: return j({"code": "PGRST202", "message": "Could not find the function public.record_merge(p_base, p_base_version, p_del, p_id, p_kind, p_origin, p_set) in the schema cache", "hint": None, "details": None}, 404)
         DB["rpc"].append(body)
+        if DB["fail"]:            # an error record_merge raises itself (here: 22023), DB["fail"] times
+            DB["fail"] -= 1
+            return j({"code": "22023", "message": "record_merge: too large", "hint": None, "details": None}, 400)
         table = "clients" if body["p_kind"] == "client" else "records"
         k = ("client", body["p_id"], body["p_id"]) if table == "clients" else ("firm", "", "firm")
         cur = DB[table].get(k)
@@ -132,11 +137,12 @@ def route(r):
             m = (cur.get("merge_meta") or {}).get(c["key"]) or {}
             c["lost_by"] = m.get("u") or cur.get("updated_by"); c["lost_origin"] = m.get("o")
             DB["log"].append(dict(c, id=len(DB["log"]) + 1, tbl=body["p_kind"], row_id=body["p_id"], won_by=me, won_origin=body.get("p_origin"), at=now()))
+        if DB["garble"]: return j({"ok": True})      # merged, but an answer the page cannot use
         return j({"ok": True, "version": rec["version"], "updated_at": rec["updated_at"], "data": rec["data"], "conflicts": [{k2: c[k2] for k2 in ("key", "path", "theirs", "mine", "lost_by")} for c in cfs]})
     if path.endswith("/rest/v1/record_merge_log"):
         if DB["no_rpc"]: return j({"code": "42P01", "message": "relation \"public.record_merge_log\" does not exist"}, 404)
-        o = unquote(q.get("lost_origin", ["eq."])[0][3:])
-        return j([{k2: x[k2] for k2 in ("id", "tbl", "row_id", "key", "path", "theirs", "mine", "won_by", "won_origin", "at")} for x in DB["log"] if x.get("lost_origin") == o])
+        o = unquote(q.get("lost_origin", ["eq."])[0][3:]); lb = unquote(q.get("lost_by", ["eq."])[0][3:])
+        return j([{k2: x[k2] for k2 in ("id", "tbl", "row_id", "key", "path", "theirs", "mine", "won_by", "won_origin", "at")} for x in DB["log"] if x.get("lost_origin") == o and x.get("lost_by") == lb])
     if path.endswith("/rest/v1/records") or path.endswith("/rest/v1/clients"):
         table = "records" if path.endswith("/records") else "clients"
         if req.method == "POST":
@@ -294,6 +300,32 @@ with sync_playwright() as p:
     A.evaluate(SET_CLIENT, [CID, "voucherType", "Sales"])
     wait_srv([A, B], lambda: client_srv()["voucherType"] == "Sales")
     ok(client_srv()["voucherType"] == "Sales", "a client's setup is saved the old way too" + ("" if client_srv()["voucherType"] == "Sales" else " (server: %s; here: %s)" % (client_srv()["voucherType"], A.evaluate("[S.companies['%s'].voucherType, Cloud.st.error, Cloud.st.pending, cloudBusy]" % CID))))
+    # ---------- 5. record_merge there, but failing or answering badly: never the whole record over a merge
+    print("5. record_merge failing (an error of its own) or answering what the page cannot use")
+    DB["no_rpc"] = False; DB["upserts"].clear(); DB["rpc"].clear()
+    if fm:
+        A.evaluate("() => { FirmMerge.offUntil = 0; window.__reported = []; window.__fincomReport = (e, g) => window.__reported.push(g + ': ' + (e && e.message)); try { toastHide(); } catch (e) {} }")
+        DB["fail"] = 1
+        A.evaluate(SET_FIRM, ["ledTpl", "rent", "ZZ Rent retried"])
+        wait_srv([A, B], lambda: firm_srv()["ledTpl"]["rent"] == "ZZ Rent retried")
+        ok(firm_srv()["ledTpl"]["rent"] == "ZZ Rent retried" and len(DB["rpc"]) == 2 and not DB["upserts"], "an error of its own once: tried once more, merged (%d calls, no whole-record save)" % len(DB["rpc"]))
+        ok(A.evaluate("FirmMerge.offUntil < Date.now()"), "and merging is not switched off by it")
+        DB["fail"] = 99; DB["rpc"].clear()
+        A.evaluate(SET_FIRM, ["ledTpl", "rent", "ZZ Rent held"])
+        said = wait_for(A, "(document.body.innerText || '').includes('Your change is kept on this computer')", 6)
+        settle([A, B], 0.5)
+        ok(said is not None and firm_srv()["ledTpl"]["rent"] == "ZZ Rent retried" and not DB["upserts"], "still failing: the person is told the change is kept here; nothing whole sent over the server's copy")
+        ok(A.evaluate("Cloud.st.pending > 0 || Live.sv.state === 'error'") and A.evaluate("S.firm.ledTpl.rent") == "ZZ Rent held", "the change waits on this computer (to send: %s)" % A.evaluate("Cloud.st.pending"))
+        ok(A.evaluate("window.__reported.length > 0 && window.__reported[0].startsWith('firm-merge')"), "the failure goes to Sentry: " + str(A.evaluate("window.__reported[0]")))
+        DB["fail"] = 0
+        A.evaluate("() => cloudPushNow()")
+        ok(wait_srv([A, B], lambda: firm_srv()["ledTpl"]["rent"] == "ZZ Rent held"), "the server works again: the kept change is sent by merge (%s)" % firm_srv()["ledTpl"]["rent"])
+        settle([A, B], LAG + 0.8); wait_for(A, "!cloudBusy && Cloud.st.pending === 0", 4)      # the last save's echo in first
+        DB["garble"] = True; DB["rpc"].clear(); DB["upserts"].clear()
+        A.evaluate(SET_FIRM, ["sheetPicks", "bank", "zz-layout-garbled"])
+        wait_srv([A, B], lambda: firm_srv()["sheetPicks"]["bank"] == "zz-layout-garbled"); wait_for(A, "!cloudBusy && Cloud.st.pending === 0", 4)
+        ok(len(DB["rpc"]) == 1 and not DB["upserts"] and A.evaluate("Cloud.st.pending") == 0, "an answer it cannot use after it merged: the row read back (its version and the key there), done; not sent again, not whole" + " (%d calls, %d whole, to send %s, %s)" % (len(DB["rpc"]), len(DB["upserts"]), A.evaluate("Cloud.st.pending"), A.evaluate("JSON.stringify(FirmMerge.stats)")) + " here %s server %s state %s" % (A.evaluate("JSON.stringify(S.firm.sheetPicks)"), firm_srv()["sheetPicks"], A.evaluate("Cloud.st.error + '|' + Live.sv.state + '|' + cloudBusy")))
+        DB["garble"] = False
     ok(not errors, "no page errors" + ("" if not errors else ": " + errors[0]))
     br.close()
 srv.shutdown()

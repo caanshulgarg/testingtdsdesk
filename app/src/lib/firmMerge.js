@@ -11,11 +11,17 @@
 //                    later save of the same setting? (record_merge_log, its own rows by this page's origin) Said so.
 // The answer (the merged record) is laid over the record here: a key typed here meanwhile keeps its value and goes with
 // the next save (recordMerge.applyLocal). A setting this save replaced is said too ("your value is kept").
-// FALLBACK: the old save, as it was, when record_merge is not on the database yet (PGRST202 / 404: then not asked again
-// for 10 minutes), when it answers that the row is missing or deleted (a new client, one removed elsewhere: the old
-// code's own handling), when this tab has no base for the record (the old code's own rule: the server's values stand),
-// or on any other answer it cannot use (not asked again for 2 minutes). A network failure or a refusal (42501) is
-// thrown as the old save would, and the sync tries again.
+// FALLBACK to the old save, as it was, ONLY when record_merge is not on the database (PGRST202, HTTP 404, "Could not find
+// the function": not asked again for 10 minutes), when it answers that the row is missing or deleted (a new client, one
+// removed elsewhere: the old code's own handling), or when this tab has no base for the record (the old code's own rule:
+// the server's values stand). Never after the server may have merged: an error record_merge raised itself (22023 too
+// large, 57014 took too long, 55P03 a lock it waited for) or an answer it cannot use is tried once more; an answer it
+// cannot use is first checked by reading the row back (its version and this save's keys there: merged, done). Still
+// failing: the change stays on this computer and goes at the next sync (thrown, as the old save's failures are), the
+// person is told so once, and the error goes to Sentry (window.__fincomReport). A network failure or a refusal (42501)
+// is thrown at once, as before.
+// Who is named: always a person from members (lost_by / won_by: auth.uid() on the server), never the page id, which is
+// the caller's own label and is used only to find this page's rows (with lost_by = this person).
 // Per-tab base for clients: ClientBase (BankDB "cbase:<id>") is shared by the tabs of a browser, so a tab whose copy is
 // older than another tab's base would send the other tab's change back as "changed here". Each tab keeps the copies it
 // took or sent itself (FM.base, filled through ClientBase.set and .seed); the patch is made against that.
@@ -35,13 +41,49 @@ export const FM = {
   stats: { merged: 0, fallback: 0, conflicts: 0, lost: 0 },
   ready() { return this.on && Date.now() >= this.offUntil && typeof Cloud === "object" && !!Cloud.st.firm; },
   // the words of a failure: the old save instead (true), or thrown (false)
-  fallback(e) {
+  missing(e) {
     const m = String((e && e.message) || e || "");
-    if (/record_merge|PGRST202|schema cache|Could not find the function|Cloud error 404/i.test(m)) { this.offUntil = Date.now() + 600000; return true; }
-    if ((e && e.timedOut) || /Failed to fetch|NetworkError|Load failed|offline|not allowed|42501|owner or staff|Signed out|JWT/i.test(m)) return false;
-    this.offUntil = Date.now() + 120000;
-    try { console.warn("firm merge: the old save is used for now (" + m.slice(0, 200) + ")"); } catch (x) { /* none */ }
-    return true;
+    if (/PGRST202|Could not find the function|^Cloud error 404$/i.test(m)) { this.offUntil = Date.now() + 600000; return true; }
+    return false;
+  },
+  passOn(e) { const m = String((e && e.message) || e || ""); return !!(e && e.timedOut) || /Failed to fetch|NetworkError|Load failed|offline|not allowed|42501|owner or staff|Signed out|JWT/i.test(m); },
+  // the row as the server has it now (after an answer that could not be used): {data, version} or null
+  async readBack(kind, id) {
+    try {
+      const q = kind === "firm" ? "records?firm_id=eq." + Cloud.st.firm + "&kind=eq.firm&id=eq.firm&select=data,version,deleted"
+        : "clients?firm_id=eq." + Cloud.st.firm + "&id=eq." + encodeURIComponent(id) + "&select=data,version,deleted";
+      const row = ((await Cloud.api(q)) || [])[0];
+      return row && !row.deleted && row.data && typeof row.version === "number" ? row : null;
+    } catch (e) { return null; }
+  },
+  // a save by merge: {res} (merged; res.data the record), {old: true} (the old save is right for it), or thrown (kept here)
+  async merge(kind, id, p) {
+    let last = null;
+    for (let tries = 0; tries < 2; tries++) {
+      let res;
+      try { res = await this.call(kind, id, p); }
+      catch (e) {
+        if (this.missing(e)) { this.stats.fallback++; return { old: true }; }
+        if (this.passOn(e)) throw e;
+        last = e; continue;                                       // raised by record_merge itself: once more
+      }
+      if (res && res.ok === false && (res.missing || res.deleted)) { this.stats.fallback++; return { old: true }; }
+      if (res && res.ok === true && res.data && typeof res.data === "object") return { res };
+      // an answer that cannot be used: the server may have merged. Read the row back before anything is sent again
+      const row = await this.readBack(kind, id), known = this.ver.get(kind + "|" + id);
+      if (row && (known == null || row.version > known) && Object.keys(p.set).every((k) => same(row.data[k], p.set[k])) && p.del.every((k) => !(k in row.data)))
+        return { res: { ok: true, data: row.data, version: row.version, conflicts: [] } };
+      last = new Error("record_merge answered " + JSON.stringify(res).slice(0, 200));
+    }
+    this.stats.failed = (this.stats.failed || 0) + 1;
+    try { if (W.__fincomReport) W.__fincomReport(last, "firm-merge"); } catch (x) { /* never in the way */ }
+    if (!this.toldFail || Date.now() - this.toldFail > 600000) {
+      this.toldFail = Date.now();
+      toast("Your change is kept on this computer; FinCom will send it again. (The server could not save " + (kind === "firm" ? "the firm's settings" : "a client's setup") + " just now.)", { sticky: false });
+    }
+    const e = new Error("Your change is kept on this computer; FinCom will send it again.");
+    e.firmMerge = true; e.cause = last;
+    throw e;
   },
   async call(kind, id, p) {
     return Cloud.api("rpc/record_merge", { method: "POST", body: { p_kind: kind, p_id: String(id), p_base_version: this.ver.has(kind + "|" + id) ? this.ver.get(kind + "|" + id) : null,
@@ -61,10 +103,11 @@ export const FM = {
     if (Date.now() > this.watchUntil || this.checking) return;
     this.checking = true;
     try {
-      const rows = await Cloud.api("record_merge_log?select=id,tbl,row_id,key,path,theirs,mine,won_by,won_origin,at&lost_origin=eq." + encodeURIComponent(this.origin) + "&id=gt." + (this.lastId || 0) + "&order=id.asc&limit=50");
+      const me = (Cloud.sess && (Cloud.sess() || {}).user_id) || "";
+      const rows = await Cloud.api("record_merge_log?select=id,tbl,row_id,key,path,theirs,mine,won_by,won_origin,at&lost_origin=eq." + encodeURIComponent(this.origin) + "&lost_by=eq." + encodeURIComponent(me) + "&id=gt." + (this.lastId || 0) + "&order=id.asc&limit=50");
       for (const r of rows || []) {
         this.lastId = Math.max(this.lastId || 0, Number(r.id) || 0);
-        if (this.told.has(r.id) || r.won_origin === this.origin) continue;
+        if (this.told.has(r.id) || r.won_origin === this.origin || r.key === "*") continue;
         this.told.add(r.id); this.stats.lost++;
         const what = r.tbl === "firm" ? "the firm's settings" : "the client setup of " + (((S.companies || {})[r.row_id] || {}).name || "a client");
         const who = this.who(r.won_by), at = typeof Live === "object" && Live.when ? Live.when(r.at) : "";
@@ -110,9 +153,9 @@ export const FM = {
     const p = patchOf(JSON.parse(bj), r.data);
     const marks0 = Cloud.marks();
     if (p.empty) { marks0[k] = r.hash; Cloud.setMarks(marks0); return true; }
-    let res;
-    try { res = await this.call("firm", "firm", p); } catch (e) { if (this.fallback(e)) { this.stats.fallback++; return false; } throw e; }
-    if (!res || !res.ok || !res.data) { this.stats.fallback++; return false; }
+    const got = await this.merge("firm", "firm", p);
+    if (got.old) return false;
+    const res = got.res;
     this.stats.merged++; this.watchUntil = Date.now() + 900000;
     this.ver.set("firm|firm", res.version);
     cloudBaseSet(k, JSON.stringify(res.data));
@@ -138,18 +181,23 @@ export function install() {
   W.cloudPush = async function cloudPush(pre) {
     if (!FM.ready() || (typeof LocalOwner === "object" && !LocalOwner.mayPush(Cloud.st.firm))) return push0(pre);
     const all = pre || cloudChanges(), i = all.changes.findIndex((r) => r.kind === "firm" && !r.deleted);
-    if (i < 0 || !(await FM.pushFirm(all.changes[i]))) return push0(all);
+    if (i < 0) return push0(all);
+    let done, failed = null;
+    try { done = await FM.pushFirm(all.changes[i]); } catch (e) { failed = e; }
+    if (!failed && !done) return push0(all);
     const rest = all.changes.filter((_, j) => j !== i);
-    return 1 + (rest.length ? await push0(Object.assign({}, all, { changes: rest })) : 0);
+    const n = rest.length ? await push0(Object.assign({}, all, { changes: rest })) : 0;
+    if (failed) throw failed;                // the firm record stays to be sent (its mark unchanged): the next sync
+    return 1 + n;
   };
   W.cloudPushClient = async function cloudPushClient(r, sendBatch) {
     const base = FM.ready() ? FM.base.get(String(r.id)) : undefined;
     if (!base) return client0(r, sendBatch);
     const p = patchOf(base, r.data);
     if (p.empty) return r.hash;
-    let res;
-    try { res = await FM.call("client", r.id, p); } catch (e) { if (FM.fallback(e)) { FM.stats.fallback++; return client0(r, sendBatch); } throw e; }
-    if (!res || !res.ok || !res.data) { FM.stats.fallback++; return client0(r, sendBatch); }
+    const got = await FM.merge("client", r.id, p);
+    if (got.old) return client0(r, sendBatch);
+    const res = got.res;
     FM.stats.merged++; FM.watchUntil = Date.now() + 900000;
     FM.ver.set("client|" + r.id, res.version);
     await ClientBase.set(r.id, res.data);

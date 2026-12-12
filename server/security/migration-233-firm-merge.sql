@@ -1,5 +1,9 @@
 -- Migration 233 (12-Dec-2026, branch next-fix-firmmerge). A DRAFT: written and tested here (tests/run_migration233.py on
 -- pg_stand); NOT run anywhere. The owner reads it and runs it on staging; the app works before and after it.
+-- WHEN TO RUN: at a quiet moment (few people saving). It takes a brief ACCESS EXCLUSIVE lock on public.clients, then on
+-- public.records (ALTER TABLE ... ADD COLUMN, and the triggers); lock_timeout is 10 s, so if a long save holds either
+-- table it stops with "lock timeout" and nothing is changed: run it again a little later.
+--
 --
 -- Firm merge: a save of the firm record or of a client's setup merged on the server, setting by setting, never laid over
 -- the other person's save whole.
@@ -24,7 +28,11 @@
 --                       authenticated (the columns' rights are given one by one on these tables).
 --   record_merge_log    one row per conflict: firm, table, row, setting (key and path), base, the replaced value (theirs),
 --                       the kept value (mine), who and which page lost and won, the versions. Read by the firm's members
---                       (RLS: their firm); written only by record_merge. Values over 64 KB are kept as their size and md5.
+--                       (RLS: their firm); written only by record_merge, at most 50 rows a save (then one row: how many
+--                       more). Only short previews: a value up to 1 KB, else its size and md5. Kept 90 days; the rows of a
+--                       removed client go: record_merge_log_purge(), daily by pg_cron job 'fincom-record-merge-log-purge'.
+--                       The page id (origin) is the caller's label: used only to find that page's own rows, never shown;
+--                       people are named from lost_by / won_by (auth.uid(), stamped by the trigger).
 --   record_merge        SECURITY DEFINER, search_path public, pg_temp. The same firm check as the other functions: my_firm()
 --                       (an active member, two-step done where asked), can_write() (owner or staff, the firm not paused or
 --                       read-only), else 42501. Kind 'client' or 'firm' (id 'firm'); a row not there or deleted is answered
@@ -120,30 +128,40 @@ create or replace function public.record_merge_objlist(a jsonb)
 returns boolean language sql immutable set search_path = public, pg_temp as $function$
   select jsonb_typeof(a) = 'array' and not exists (select 1 from jsonb_array_elements(a) x where jsonb_typeof(x) <> 'object')
 $function$;
--- a value kept in the log or sent back: as it is up to 64 KB, else its size and md5
+-- a value kept in the log or sent back: a short preview only (as it is up to 1 KB), else its size and md5; the log never
+-- keeps a whole large value (a client's details, a bank account's numbers)
 create or replace function public.record_merge_small(v jsonb)
 returns jsonb language sql immutable set search_path = public, pg_temp as $function$
-  select case when v is null or octet_length(v::text) <= 65536 then v
+  select case when v is null or octet_length(v::text) <= 1024 then v
               else jsonb_build_object('truncated', true, 'bytes', octet_length(v::text), 'md5', md5(v::text)) end
 $function$;
 
--- b: the value in the base, c: the server's now, n: this save's; SQL NULL is "missing" (not JSON null). v NULL: removed
+-- b: the value in the base, c: the server's now, n: this save's; SQL NULL is "missing" (not JSON null). v NULL: removed.
+-- Objects and lists are built set-based (jsonb_object_agg / jsonb_agg over the keys or items), never by appending one at a
+-- time (that was O(n^2) on a long list, all under the row's lock). Every call checks the deadline: 5 s after the
+-- statement began (statement_timestamp(); a SET statement_timeout on a function does not bound the call it is in), then
+-- 57014, the transaction rolls back and the row's lock goes.
 create or replace function public.record_merge_val(b jsonb, c jsonb, n jsonb, p_path text, p_depth int, out v jsonb, out cf jsonb)
-language plpgsql immutable set search_path = public, pg_temp as $function$
-declare k text; r record; bb jsonb; acc jsonb; x jsonb; mb jsonb; mc jsonb; mn jsonb; pk text;
+language plpgsql volatile set search_path = public, pg_temp as $function$
+declare bb jsonb; mb jsonb; mc jsonb; mn jsonb;
 begin
+  if clock_timestamp() - statement_timestamp() > interval '5 seconds' then
+    raise exception 'record_merge: took too long; nothing was saved' using errcode = '57014';
+  end if;
   cf := '[]'::jsonb;
   if n is not distinct from b then v := c; return; end if;
   if c is not distinct from b or c is not distinct from n then v := n; return; end if;
   -- objects: setting by setting
   if p_depth < 6 and jsonb_typeof(c) = 'object' and jsonb_typeof(n) = 'object' and (b is null or jsonb_typeof(b) = 'object') then
-    bb := coalesce(b, '{}'::jsonb); acc := '{}'::jsonb;
-    for k in select jsonb_object_keys(c) union select jsonb_object_keys(n) loop
-      select * into r from public.record_merge_val(bb -> k, c -> k, n -> k, p_path || '.' || k, p_depth + 1);
-      if r.v is not null then acc := acc || jsonb_build_object(k, r.v); end if;
-      cf := cf || r.cf;
-    end loop;
-    v := acc; return;
+    bb := coalesce(b, '{}'::jsonb);
+    select coalesce(jsonb_object_agg(k.key, r.v) filter (where r.v is not null), '{}'::jsonb),
+           coalesce(jsonb_agg(x.e) filter (where x.e is not null), '[]'::jsonb)
+      into v, cf
+      from (select jsonb_object_keys(c) as key union select jsonb_object_keys(n)) k
+      cross join lateral public.record_merge_val(bb -> k.key, c -> k.key, n -> k.key, p_path || '.' || k.key, p_depth + 1) r
+      left join lateral jsonb_array_elements(r.cf) x(e) on true;
+    -- (a key with several conflicts appears once per conflict in the join: jsonb_object_agg keeps one, the same value)
+    return;
   end if;
   -- lists of objects: item by item (by id, else by the item); a list with the same item twice is one value
   if p_depth < 6 and public.record_merge_objlist(c) and public.record_merge_objlist(n) and (b is null or public.record_merge_objlist(b)) then
@@ -153,30 +171,30 @@ begin
     if (select count(*) from jsonb_object_keys(mb)) = jsonb_array_length(coalesce(b, '[]'::jsonb))
        and (select count(*) from jsonb_object_keys(mc)) = jsonb_array_length(c)
        and (select count(*) from jsonb_object_keys(mn)) = jsonb_array_length(n) then
-      acc := '[]'::jsonb;
-      for x in select e from jsonb_array_elements(c) with ordinality t(e, i) order by i loop
-        k := public.record_merge_key(x); pk := p_path || '[' || case when k like 'i:%' then substr(k, 3) else '*' end || ']';
-        if mn ? k then
-          select * into r from public.record_merge_val(mb -> k, x, mn -> k, pk, p_depth + 1);
-          if r.v is not null then acc := acc || jsonb_build_array(r.v); end if;
-          cf := cf || r.cf;
-        elsif mb ? k then                                     -- removed here: removed (changed there meanwhile: a conflict)
-          if x is distinct from mb -> k then cf := cf || jsonb_build_array(jsonb_build_object('path', pk, 'theirs', x, 'mine', null, 'base', mb -> k)); end if;
-        else acc := acc || jsonb_build_array(x);              -- added there
-        end if;
-      end loop;
-      for x in select e from jsonb_array_elements(n) with ordinality t(e, i) order by i loop
-        k := public.record_merge_key(x); pk := p_path || '[' || case when k like 'i:%' then substr(k, 3) else '*' end || ']';
-        if mc ? k then continue; end if;
-        if mb ? k then                                        -- removed there: removed, unless changed here (a conflict: kept)
-          if x is distinct from mb -> k then
-            cf := cf || jsonb_build_array(jsonb_build_object('path', pk, 'theirs', null, 'mine', x, 'base', mb -> k));
-            acc := acc || jsonb_build_array(x);
-          end if;
-        else acc := acc || jsonb_build_array(x);              -- added here
-        end if;
-      end loop;
-      v := acc; return;
+      with ci as (select t.e, t.i, public.record_merge_key(t.e) k from jsonb_array_elements(c) with ordinality t(e, i)),
+           ni as (select t.e, t.i, public.record_merge_key(t.e) k from jsonb_array_elements(n) with ordinality t(e, i)),
+           parts as (
+             -- the server's items, in its order: merged (in both), removed here (gone), or added there (kept)
+             select 1 as grp, ci.i as ord,
+                    case when mn ? ci.k then r.v when mb ? ci.k then null else ci.e end as val,
+                    case when mn ? ci.k then r.cf
+                         when mb ? ci.k and ci.e is distinct from mb -> ci.k
+                           then jsonb_build_array(jsonb_build_object('path', p_path || '[' || case when ci.k like 'i:%' then substr(ci.k, 3) else '*' end || ']', 'theirs', ci.e, 'mine', null, 'base', mb -> ci.k))
+                         else '[]'::jsonb end as cfs
+               from ci left join lateral public.record_merge_val(mb -> ci.k, ci.e, mn -> ci.k,
+                      p_path || '[' || case when ci.k like 'i:%' then substr(ci.k, 3) else '*' end || ']', p_depth + 1) r on mn ? ci.k
+             union all
+             -- this save's items the server has not: added here (kept), or removed there (gone; changed here: kept, a conflict)
+             select 2, ni.i,
+                    case when mb ? ni.k and ni.e is not distinct from mb -> ni.k then null else ni.e end,
+                    case when mb ? ni.k and ni.e is distinct from mb -> ni.k
+                           then jsonb_build_array(jsonb_build_object('path', p_path || '[' || case when ni.k like 'i:%' then substr(ni.k, 3) else '*' end || ']', 'theirs', null, 'mine', ni.e, 'base', mb -> ni.k))
+                         else '[]'::jsonb end
+               from ni where not (mc ? ni.k))
+      select coalesce((select jsonb_agg(p.val order by p.grp, p.ord) from parts p where p.val is not null), '[]'::jsonb),
+             coalesce((select jsonb_agg(x.e order by p.grp, p.ord) from parts p cross join lateral jsonb_array_elements(p.cfs) x(e)), '[]'::jsonb)
+        into v, cf;
+      return;
     end if;
   end if;
   -- the same setting changed on both sides: the later save (this one) wins
@@ -186,10 +204,14 @@ end $function$;
 
 -- ---------------------------------------------------------------- the save
 create or replace function public.record_merge(p_kind text, p_id text, p_base_version bigint, p_set jsonb, p_del text[], p_base jsonb, p_origin text default null)
-returns jsonb language plpgsql security definer set search_path = public, pg_temp as $function$
+returns jsonb language plpgsql security definer set search_path = public, pg_temp set lock_timeout = '3s' as $function$
+-- (lock_timeout 3 s: a save waiting for another's lock on the row gives up, 55P03, and the app sends it again; the work
+-- under the lock is bounded by record_merge_val's 5 s deadline)
 declare f uuid := my_firm(); me uuid := auth.uid(); cur record; k text; r record; merged jsonb; cfs jsonb := '[]'::jsonb;
-        s_data jsonb; s_ver bigint; s_at timestamptz; wrote boolean := false;
-        e jsonb; top text; lost uuid; lost_o text; o text := nullif(left(btrim(coalesce(p_origin, '')), 80), '');
+        s_data jsonb; s_ver bigint; s_at timestamptz; wrote boolean := false; ncf int;
+        -- the page's id: the caller's own label, used ONLY to tell that page from others (whose value was replaced);
+        -- never shown to anyone (people are named from lost_by / won_by: auth.uid(), the trigger's stamp)
+        o text := case when p_origin ~ '^[A-Za-z0-9_-]{1,40}$' then p_origin end;
 begin
   if f is null then raise exception 'not allowed' using errcode = '42501'; end if;
   if not can_write() then raise exception 'Only the firm''s owner or staff can change its settings.' using errcode = '42501'; end if;
@@ -212,7 +234,7 @@ begin
   for k in select jsonb_object_keys(coalesce(p_set, '{}'::jsonb)) union select unnest(coalesce(p_del, '{}'::text[])) loop
     select * into r from public.record_merge_val(p_base -> k, merged -> k, p_set -> k, k, 1);
     merged := case when r.v is null then merged - k else merged || jsonb_build_object(k, r.v) end;
-    for e in select x from jsonb_array_elements(r.cf) x loop cfs := cfs || jsonb_build_array(e || jsonb_build_object('key', k)); end loop;
+    cfs := cfs || coalesce((select jsonb_agg(x || jsonb_build_object('key', k)) from jsonb_array_elements(r.cf) x), '[]'::jsonb);
   end loop;
   if merged is distinct from cur.data then
     perform set_config('fincom.merge_origin', coalesce(o, ''), true);
@@ -231,20 +253,47 @@ begin
     if p_kind = 'client' then select c.data, c.version, c.updated_at into s_data, s_ver, s_at from clients c where c.firm_id = f and c.id = p_id;
     else select x.data, x.version, x.updated_at into s_data, s_ver, s_at from records x where x.firm_id = f and x.kind = 'firm' and x.id = p_id; end if;
   end if;
-  for e in select x from jsonb_array_elements(cfs) x loop
-    top := e ->> 'key';
-    lost := coalesce(nullif(cur.merge_meta -> top ->> 'u', '')::uuid, cur.updated_by);
-    lost_o := nullif(cur.merge_meta -> top ->> 'o', '');
-    insert into record_merge_log (firm_id, tbl, row_id, key, path, base, theirs, mine, lost_by, lost_origin, won_by, won_origin, base_version, version)
-    values (f, p_kind, p_id, top, e ->> 'path', record_merge_small(e -> 'base'), record_merge_small(e -> 'theirs'), record_merge_small(e -> 'mine'),
-            lost, lost_o, me, o, p_base_version, s_ver);
-  end loop;
+  -- the conflicts: at most 50 rows a save in the log (keys and short previews), and one row saying how many more
+  ncf := jsonb_array_length(cfs);
+  insert into record_merge_log (firm_id, tbl, row_id, key, path, base, theirs, mine, lost_by, lost_origin, won_by, won_origin, base_version, version)
+  select f, p_kind, p_id, x.e ->> 'key', left(x.e ->> 'path', 300), record_merge_small(x.e -> 'base'), record_merge_small(x.e -> 'theirs'), record_merge_small(x.e -> 'mine'),
+         coalesce(nullif(cur.merge_meta -> (x.e ->> 'key') ->> 'u', '')::uuid, cur.updated_by), nullif(cur.merge_meta -> (x.e ->> 'key') ->> 'o', ''),
+         me, o, p_base_version, s_ver
+    from jsonb_array_elements(cfs) with ordinality x(e, i) where x.i <= 50;
+  if ncf > 50 then
+    insert into record_merge_log (firm_id, tbl, row_id, key, path, mine, won_by, won_origin, base_version, version)
+    values (f, p_kind, p_id, '*', '*', jsonb_build_object('more', ncf - 50), me, o, p_base_version, s_ver);
+  end if;
   return jsonb_build_object('ok', true, 'version', s_ver, 'updated_at', s_at, 'data', s_data,
-    'changed_since_base', p_base_version is distinct from cur.version,
-    'conflicts', coalesce((select jsonb_agg(jsonb_build_object('key', x ->> 'key', 'path', x ->> 'path', 'theirs', record_merge_small(x -> 'theirs'),
-                          'mine', record_merge_small(x -> 'mine'), 'lost_by', coalesce(nullif(cur.merge_meta -> (x ->> 'key') ->> 'u', '')::uuid, cur.updated_by)))
-                          from jsonb_array_elements(cfs) x), '[]'::jsonb));
+    'changed_since_base', p_base_version is distinct from cur.version, 'more_conflicts', greatest(ncf - 50, 0),
+    'conflicts', coalesce((select jsonb_agg(jsonb_build_object('key', x.e ->> 'key', 'path', left(x.e ->> 'path', 300), 'theirs', record_merge_small(x.e -> 'theirs'),
+                          'mine', record_merge_small(x.e -> 'mine'), 'lost_by', coalesce(nullif(cur.merge_meta -> (x.e ->> 'key') ->> 'u', '')::uuid, cur.updated_by)) order by x.i)
+                          from jsonb_array_elements(cfs) with ordinality x(e, i) where x.i <= 50), '[]'::jsonb));
 end $function$;
+
+-- ---------------------------------------------------------------- the log kept short: 90 days, and nothing of a removed client
+create or replace function public.record_merge_log_purge()
+returns integer language plpgsql security definer set search_path = public, pg_temp as $function$
+declare n1 int; n2 int;
+begin
+  delete from record_merge_log where at < now() - interval '90 days';
+  get diagnostics n1 = row_count;
+  delete from record_merge_log l where l.tbl = 'client'
+     and not exists (select 1 from clients c where c.firm_id = l.firm_id and c.id = l.row_id and not c.deleted);
+  get diagnostics n2 = row_count;
+  return n1 + n2;
+end $function$;
+revoke all on function public.record_merge_log_purge() from public, anon, authenticated;
+-- daily at 21:47 UTC (03:17 India time), job 'fincom-record-merge-log-purge': unscheduled first if there, then scheduled
+do $cron$
+begin
+  if to_regprocedure('cron.schedule(text,text,text)') is null or to_regclass('cron.job') is null then
+    raise notice 'migration 233: pg_cron is not here: the log purge is not scheduled (run select public.record_merge_log_purge() by hand)';
+  else
+    perform cron.unschedule(j.jobid) from cron.job j where j.jobname = 'fincom-record-merge-log-purge';
+    perform cron.schedule('fincom-record-merge-log-purge', '47 21 * * *', 'select public.record_merge_log_purge()');
+  end if;
+end $cron$;
 
 revoke all on function public.record_merge(text, text, bigint, jsonb, text[], jsonb, text) from public, anon, authenticated;
 grant execute on function public.record_merge(text, text, bigint, jsonb, text[], jsonb, text) to authenticated;
