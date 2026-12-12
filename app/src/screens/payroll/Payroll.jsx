@@ -303,13 +303,23 @@ function SheetFolded({ co, st, rows, chk, onChange, onFile }) {
 // ---------------------------------------------------------------- 2. how the month goes to Tally (one table)
 const POST_AS = [["tally", "Payroll voucher"], ["journal", "Journal"]];
 const linesCtx = (co, rows, led, method, inp) => ({ heads: payData().heads || {}, ledgers: led, books: books(), rows, method, inp });
+// next-fix-redraw-hangs (FINCOM-APP-STAGING-Z, staging 12-Dec-2026: a frame of 2,124 ms on Payroll just after "Replace
+// them", 2,089 of it the browser working out the page's style and layout): "All ledgers" listed every ledger of the books in
+// each line's dropdown, 8 lines x 4,188 ledgers = 33,500 options (100,000 elements styled with the browser's own parts)
+// put in the page when step 2 opened, and gone over again at each drawing of the page. A long list (over LIST_AT) is put in
+// a dropdown when it is first opened (pointer, focus, a key), before its list shows, and kept: the same options in the
+// same order; until then the dropdown holds the line's own pick, in its group. tests/run_redraw_hangs.py
+const LIST_AT = 400;
 function LinePick({ h, v, ctx, onPick }) {
   const o = PL.optionsFor(h, ctx), known = !v || o.fit.includes(v) || o.rest.some((r) => r.ledger === v);
-  return <select value={v || ""} disabled={!canWrite()} onChange={(ev) => onPick(h.key, ev.target.value)} aria-label={"Tally ledger for " + h.label} data-line-pick={h.key}>
+  const [full, setFull] = useState(false), lazy = o.fit.length + o.rest.length > LIST_AT && !full;
+  const fit = lazy ? o.fit.filter((l) => l === v) : o.fit, rest = lazy ? o.rest.filter((r) => r.ledger === v) : o.rest, open = lazy ? () => setFull(true) : undefined;
+  return <select value={v || ""} disabled={!canWrite()} onChange={(ev) => onPick(h.key, ev.target.value)} aria-label={"Tally ledger for " + h.label} data-line-pick={h.key}
+    onPointerDown={open} onMouseDown={open} onTouchStart={open} onFocus={open} onKeyDown={open}>
     <option value="">Pick the ledger</option>
     {!known && <option value={v}>{v} (not in Tally’s list)</option>}
-    {o.fit.length > 0 && <optgroup label={PL.kindWords(h)}>{o.fit.map((l) => <option key={l} value={l}>{l}</option>)}</optgroup>}
-    {o.rest.length > 0 && <optgroup label="All ledgers">{o.rest.map((r) => <option key={r.ledger} value={r.ledger} data-outside="">{"Use “" + r.ledger + "” anyway (under " + r.under + ")"}</option>)}</optgroup>}
+    {o.fit.length > 0 && <optgroup label={PL.kindWords(h)}>{fit.map((l) => <option key={l} value={l}>{l}</option>)}</optgroup>}
+    {o.rest.length > 0 && <optgroup label="All ledgers">{rest.map((r) => <option key={r.ledger} value={r.ledger} data-outside="">{"Use “" + r.ledger + "” anyway (under " + r.under + ")"}</option>)}</optgroup>}
   </select>;
 }
 function MatchStep({ co, rows, ym, led, once, onSaved, onOnce, erAmt }) {

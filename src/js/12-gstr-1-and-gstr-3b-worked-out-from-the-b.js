@@ -106,7 +106,10 @@ Object.assign(GSTR, {
     b.map = Object.assign({}, b.map || {});
     const m = b.map[name] = Object.assign({n: 0}, b.map[name] || {});
     if (on) m.b2cSum = {by: typeof whoAmI === "function" ? whoAmI() : "", at: new Date().toISOString()}; else delete m.b2cSum;
-    b.mapV = (b.mapV || 0) + 1; saveBooks(); render();
+    b.mapV = (b.mapV || 0) + 1; saveBooks();
+    // (a sales invoice FinCom numbered, held as a registered customer's: checked again at once)
+    if (typeof SL === "function" && SL() && SL().list){ SL().list.forEach(v => { if (v.madeHold) mapInvoice(v); }); saveSales(); }
+    render();
   },
   b2cSumEntry(id, on, sure){
     const b = S.books; if (!b || !id) return;

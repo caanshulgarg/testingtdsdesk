@@ -30,7 +30,7 @@ const scopeWords = (f) => (f && !f.builtin && f.scope ? (f.scope === "firm" ? " 
 function MapStep({ st }) {
   const g = st.read.grid || [], first = g[st.hi + 1] || [], names = st.head.map((h) => SheetFmt.norm(h));
   const fieldOf = (col) => Object.keys(st.map || {}).find((f) => st.map[f] === col) || "";
-  const missing = SheetImport.mapProblems();
+  const missing = SheetImport.mapProblems(), noNo = SheetImport.noNumber(), numCols = noNo ? SheetImport.numberCols() : [];
   return <section data-sheet-step="map">
     <SheetNote st={st} />
     {st.remap && st.remap.change && <p className="note" data-sheet-remap="" data-sheet-change="">{"The columns of the saved format “" + (st.fmt && st.fmt.name || "") + "”, on this sheet. Change any and save: sheets of this layout are read by them from then on."}</p>}
@@ -53,8 +53,13 @@ function MapStep({ st }) {
     <div className="row" style={{ gap: 14, flexWrap: "wrap", margin: "10px 0" }}>
       <label className="chk"><span>Dates are</span> <select aria-label="Date order" value={(st.transforms || {}).date || "dmy"} onChange={(ev) => SheetImport.setTransform("date", ev.target.value)}>
         <option value="dmy">day-month-year</option><option value="mdy">month-day-year</option><option value="ymd">year-month-day</option></select></label>
-      {!SheetImport.recon(st.side) && <label className="chk"><input type="checkbox" checked={(st.transforms || {}).groupByNo !== false} onChange={(ev) => SheetImport.setTransform("groupByNo", ev.target.checked)} /> Rows with the same invoice no. are one invoice</label>}
+      {!SheetImport.recon(st.side) && !noNo && <label className="chk"><input type="checkbox" checked={(st.transforms || {}).groupByNo !== false} onChange={(ev) => SheetImport.setTransform("groupByNo", ev.target.checked)} /> Rows with the same invoice no. are one invoice</label>}
     </div>
+    {/* next-fix-sheet-autono: no invoice-number column chosen: FinCom numbers the rows itself, each row its own document */}
+    {noNo && numCols.length > 0 && <div className="bk-alert" data-sheet-number-ask="">{"Is " + (numCols.length === 1 ? "this" : "one of these") + " the invoice number? "}
+      {numCols.map((c) => <button key={c.col} type="button" className="btn small" data-sheet-number-use={c.col} onClick={() => SheetImport.setMap("no", c.col)}>{"Use “" + c.label + "”"}</button>)}
+      <label className="chk" style={{ display: "block", marginTop: 6 }}><input type="checkbox" data-sheet-number-none="" checked={!!(st.transforms || {}).noNumber} onChange={(ev) => SheetImport.setTransform("noNumber", ev.target.checked)} /> This sheet has no invoice number: FinCom numbers each row</label></div>}
+    {noNo && !(numCols.length > 0 && !(st.transforms || {}).noNumber) && <p className="note" data-sheet-no-number="" title={"Each row is one " + (st.side === "purchase" ? "bill" : "invoice") + ", numbered FC/yymmdd/001 by its date. The same sheet uploaded again gets the same numbers, so nothing is added twice."}>{"This sheet has no " + (st.side === "purchase" ? "bill" : "invoice") + " number: FinCom numbers each row itself (date-wise)."}</p>}
     {missing.length > 0 && <p className="note bad" data-sheet-missing="">Choose the column for: {missing.join(", ")}.</p>}
     <div className="row" style={{ gap: 8 }}>
       <Button className="btn primary" data-sheet-save="" disabled={missing.length > 0} onClick={() => SheetImport.saveFormat("firm")} title="What each column is, kept for every client of the firm (the ledgers stay each client's)">Save the format and read the sheet</Button>
@@ -78,7 +83,7 @@ function Question({ st, q }) {
 }
 
 function CheckStep({ st }) {
-  const docs = st.docs || [], bad = docs.filter((d) => d.check && !d.check.ok), open = SheetImport.open(), add = SheetImport.docsToAdd(), lo = SheetFmt.leftOut(docs.skipped);
+  const docs = st.docs || [], dateBad = SheetImport.dateBad(), bad = docs.filter((d) => d.check && !d.check.ok), open = SheetImport.open(), add = SheetImport.docsToAdd(), lo = SheetFmt.leftOut(docs.skipped);
   const tax = (d) => r2(num(d.igst) + num(d.cgst) + num(d.sgst) + num(d.cess));
   return <section data-sheet-step="check">
     <SheetNote st={st} />
@@ -86,6 +91,8 @@ function CheckStep({ st }) {
       {st.fmt && !st.fmt.builtin && st.fmt.id && <>{" "}<button type="button" className="linkbtn" data-sheet-change="" onClick={() => SheetImport.changeCols()}>Change columns</button></>}</p>
     {st.grown && <p className="note" data-sheet-grown="">{[st.grown.added.length ? "New in this sheet, now read: " + st.grown.added.map((a) => "“" + a.col + "” as " + a.label).join(", ") + "." : "",
       st.grown.other.length ? "Not read (not in the saved format): " + st.grown.other.map((c) => "“" + c + "”").join(", ") + ". To read " + (st.grown.other.length === 1 ? "it" : "them") + ", use Change columns." : ""].filter(Boolean).join(" ")}</p>}
+    {docs.some((d) => d.madeNo) && <p className="note" data-sheet-made-no="">{"This sheet has no " + (st.side === "purchase" ? "bill" : "invoice") + " number: FinCom numbered each row itself (date-wise), as shown under No."}</p>}
+    {dateBad && <p className="bk-alert bad" data-sheet-date-bad="">{dateBad + ". Nothing is added until then."}</p>}
     {lo.status && <p className="note" data-sheet-status-skipped="">{lo.status}</p>}
     {lo.rows.length > 0 && <p className="note" data-sheet-skipped="">{lo.rows.length + " row" + (lo.rows.length === 1 ? "" : "s") + " left out: " + Array.from(new Set(lo.rows.map((x) => x.why))).join(", ") + "."}</p>}
     {bad.length > 0 && <div className="bk-alert bad" data-sheet-bad="">{bad.length + " document" + (bad.length === 1 ? " does" : "s do") + " not add up to the paisa; they go to To review marked so:"}
@@ -94,7 +101,7 @@ function CheckStep({ st }) {
     <ListTable name="sheetDocs" className="data" rows={docs} rowKey={(d, i) => d.no + "|" + i} unit={["document", "documents"]} limit={300}
       cols={[
         { k: "date", role: "date", label: "Date", v: (d) => d.date, cell: (d) => (d.date ? fmtDate(d.date) : "—") },
-        { k: "no", role: "number", label: "No.", v: (d) => d.no, cell: (d) => <>{d.no}{d.note && <> <span className="tag">{d.note === "credit" ? "credit note" : "debit note"}</span></>}{d.itc && d.itc.available === false && <> <span className="tag warn" title={d.itc.why}>no ITC</span></>}</> },
+        { k: "no", role: "number", label: "No.", v: (d) => d.no, cell: (d) => <>{d.no}{d.madeNo && <> <span className="tag" data-sheet-made={d.no} title="The sheet has no number: FinCom made this one">by FinCom</span></>}{d.madeHold && <> <span className="tag warn" data-sheet-made-hold={d.no}>{"To review: " + d.madeHold.text}</span></>}{d.note && <> <span className="tag">{d.note === "credit" ? "credit note" : "debit note"}</span></>}{d.itc && d.itc.available === false && <> <span className="tag warn" title={d.itc.why}>no ITC</span></>}</> },
         { k: "vt", label: "Posts as", v: (d) => SheetPost.vchName(d, st.side), cell: (d) => d.hold ? <><span className="tag warn" data-sheet-vt={d.no} data-sheet-hold="">{"To review: " + d.hold}</span>{" "}
             <select aria-label={"Edit type of " + d.no} data-edit-type={d.no} value="" onChange={(ev) => SheetPost.setKind(d, ev.target.value)}><option value="">Edit type…</option>
               <option value="invoice">{st.side === "sales" ? "Invoice" : "Bill"}</option><option value="credit">{st.side === "sales" ? "Credit Note" : "Debit Note (a return)"}</option>{st.side === "sales" && <option value="debit">Debit Note</option>}</select></> : <span data-sheet-vt={d.no}>{SheetPost.vchName(d, st.side)}</span> },
@@ -110,7 +117,7 @@ function CheckStep({ st }) {
       <option value="Purchase">Purchase</option><option value="Journal">Journal</option></select></label>
       {st.postAsChanged && <span className="note" data-sheet-postas-note=""> This also changes it for bills of this client.</span>}</p>}
     <div className="row" style={{ gap: 8, marginTop: 12 }}>
-      <Button className="btn primary" data-sheet-add="" disabled={open.length > 0 || !add.length} title={open.length ? "Answer the questions first" : undefined} onClick={() => SheetImport.add()}>{"Add " + add.length + " to To review"}</Button>
+      <Button className="btn primary" data-sheet-add="" disabled={open.length > 0 || !add.length || !!dateBad} title={open.length ? "Answer the questions first" : dateBad || undefined} onClick={() => SheetImport.add()}>{"Add " + add.length + " to To review"}</Button>
       <Button className="btn" onClick={() => SheetImport.close()}>Cancel</Button>
     </div>
   </section>;

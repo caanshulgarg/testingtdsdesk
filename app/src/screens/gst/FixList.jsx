@@ -14,7 +14,7 @@ const IRN_SUM = "Summary entries with an e-invoice (IRN)";
 const B2B_ASK = "Moves this entry from B2B to B2C small; the buyer will not get credit for it.";
 const markedSum = (id) => !!((((S.books || {}).gstPosFix || {})[id] || {}).b2cs || {}).on;
 const markSum = (d) => { if (d.kind === "B2B" && !window.confirm(B2B_ASK)) return; GSTR.b2cSumEntry(d.id, true); };
-const SUM_WHY = { range: (r) => "the number is a range" + ((GSTR.noRange(r.no) || {}).n ? " of " + GSTR.noRange(r.no).n + " invoices" : ""), ledger: () => "the party ledger is set as Consolidated B2C", entry: () => "marked here as a summary" };
+const SUM_WHY = { range: (r) => "the number is a range" + ((GSTR.noRange(r.no) || {}).n ? " of " + GSTR.noRange(r.no).n + " invoices" : ""), ledger: () => "the party ledger is set as Consolidated B2C", entry: () => "marked here as a summary", made: () => "a register's row with no invoice number, numbered by FinCom" };
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const day = (d) => (d ? fmtDate(tallyDate(d)) : "");
 

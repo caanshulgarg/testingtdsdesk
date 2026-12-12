@@ -12,7 +12,7 @@ export function OnbCard({ co }) {
   const st = ONB.steps(co), n = st.filter((s) => s.done).length;
   if (n === st.length || co.onbHide) return <details className="onb-fold" data-onb-folded={n === st.length ? "done" : "hidden"}>
     <summary>{n === st.length ? "✓ " + co.name + " is ready: all " + st.length + " steps done" : "Getting " + co.name + " ready: " + n + " of " + st.length + " done"}</summary>
-    <ol className="onb-list">{st.map((s) => <li key={s.id} className={s.done ? "done" : ""} data-onb-step={s.id}><span className="onb-n" aria-hidden="true">{s.done ? "✓" : ""}</span><div><b>{s.t}</b><span>{s.d}</span></div>
+    <ol className="onb-list">{st.map((s) => <li key={s.id} className={s.done ? "done" : s === st.find((x) => !x.done) ? "next" : ""} data-onb-step={s.id}><span className="onb-n" aria-hidden="true">{s.done ? "✓" : ""}</span><div><b>{s.t}</b><span>{s.d}</span></div>
       {!s.done && <Button className="btn small" onClick={() => onbStepGo(s)}>{s.btn[0]}</Button>}</li>)}</ol>
     {co.onbHide && n < st.length && <button className="linkbtn" data-onb-show="" onClick={() => { co.onbHide = false; Store.saveCompany(co); render(); }}>Show the card again</button>}
   </details>;

@@ -11,7 +11,9 @@
 #app .bk-smart .bs-search { width: 210px; max-width: 100%; height: 28px; margin: 0; font-size: 13px; padding: 0 10px; }
 #app .bk-smart .bs-seg { display: inline-flex; border: 1px solid var(--border, var(--rule)); border-radius: 7px; overflow: hidden; }
 #app .bk-smart .bs-seg button { height: 26px; padding: 0 10px; border: 0; background: var(--surface, var(--sheet)); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
-#app .bk-smart .bs-seg button + button { border-left: 1px solid var(--border, var(--rule)); }
+/* next-fix-tally-style (FINCOM-APP-STAGING-Z): not `button + button` (a sibling rule whose left part has no class: each element put in or taken out
+   anywhere restyled every button of its parent's subtree); the group holds only its buttons */
+#app .bk-smart .bs-seg > button:not(:first-child) { border-left: 1px solid var(--border, var(--rule)); }
 #app .bk-smart .bs-seg button[aria-pressed="true"] { background: var(--ledger-soft, var(--paper)); color: var(--foreground, var(--ink)); font-weight: 600; }
 #app .bk-smart .bs-tog { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--foreground, var(--ink)); cursor: pointer; }
 #app .bk-smart .bs-tog input { width: 14px; height: 14px; min-width: 0; margin: 0; }

@@ -13,7 +13,7 @@ export default function NLMail() {
   useEffect(() => { loadMail().then(setMail, (e) => setErr(String((e && e.message) || e))); }, []);
   const owner = isOwner();
   return <section className="setcard" data-nl-mail="">
-    <h3>Email and WhatsApp to clients</h3>
+    <h3 className="setcard-h">Email and WhatsApp to clients</h3>
     <p className="note">While “Send to clients for real” is off (test mode), emails go to the firm’s test email and WhatsApp opens the firm’s test number, never a client’s.</p>
     {err ? <p className="bk-alert bad">Could not read the setting: {err}</p>
       : mail === undefined ? <div className="nl-skel on" aria-busy="true" style={{ height: 120 }} />

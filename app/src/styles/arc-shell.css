@@ -170,9 +170,11 @@ header.top { background: linear-gradient(100deg, color-mix(in oklab, var(--tone-
 .onb-list > li.done { background: color-mix(in oklab, var(--tone-emerald) 9%, var(--surface)); border-color: color-mix(in oklab, var(--tone-emerald) 30%, var(--border)); }
 /* the check on FinCom's green (--ok), white on it at 5:1 */
 .onb-list > li.done .onb-n { background: var(--ok); border-color: var(--ok); color: var(--surface); }
-.onb-list > li:not(.done):not(.onb-list > li:not(.done) ~ li) { border-color: var(--tone-indigo); background: color-mix(in oklab, var(--tone-indigo) 8%, var(--surface));
+/* next-fix-tally-style (FINCOM-APP-STAGING-Z): the first step not done, as parts/Notes.jsx marks it (li.next); was :not(… li:not(.done) ~ li), a sibling
+   rule Chromium cannot tie to a class (every li of a parent's subtree restyled at each element put in or taken out) */
+.onb-list > li.next:not(.done) { border-color: var(--tone-indigo); background: color-mix(in oklab, var(--tone-indigo) 8%, var(--surface));
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--tone-indigo) 14%, transparent); }
-.onb-list > li:not(.done):not(.onb-list > li:not(.done) ~ li) .onb-n { background: var(--tone-indigo); border-color: var(--tone-indigo); color: var(--surface); }
+.onb-list > li.next:not(.done) .onb-n { background: var(--tone-indigo); border-color: var(--tone-indigo); color: var(--surface); }
 .onb-bar i { background: linear-gradient(90deg, var(--tone-indigo), var(--tone-violet)); }
 
 /* the status tabs: Arc's trigger, the chosen one a raised pill; counts in the brand, attention in amber */

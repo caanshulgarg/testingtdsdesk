@@ -167,7 +167,8 @@ details.more .more-words p{margin:0 0 6px}
 #app [data-gst-page] .dash-tiles .dtile { padding: 10px 14px; overflow: visible; }
 #app [data-gst-page] .dash-tiles .dtile b { margin-top: 4px; font-size: 20px; }
 #app [data-gst-page] .dash-tiles .dtile small { margin-top: 2px; font-size: 12.5px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-#app [data-gst-page] .dash-tiles .dtile b + small { margin-top: 6px; }
+/* next-fix-tally-style (FINCOM-APP-STAGING-Z): the first line under the figure (was `b + small`) */
+#app [data-gst-page] .dash-tiles .dtile > small:first-of-type { margin-top: 6px; }
 /* 2. The tables of these pages (table.tg-fit): each figure, date and count column as wide as what it shows, on one line, to
    the right with its header; the name column at most ~32 characters, wrapping between words; the PAN, voucher, a
    section's words and a rate's reason in small type under the cell's main line. Scoped so no other page's table moves. */
