@@ -645,21 +645,37 @@ function plusAmounts(rows, opening){
 // grouping whose running balance ties on the most rows, then with the fewest amounts worked out, the first on a tie (the
 // balance is the judge: a wrong grouping never wins over one that ties)
 function parseByLines(pages, tol){
+  const g = parseByLines.steps(pages, tol);
+  let r; while (!(r = g.next()).done);
+  return r.value;
+}
+// FINCOM-APP-STAGING-1J (12-Dec-2026: a card's "Try again" on a 45-page statement held the page for 4 s): the same reading,
+// in steps, a page at a time, so that readStatement gives the page its turn between them (parseByLines.async); what is
+// read is the same. The other groupings are tried only when the one before leaves something to be found: a grouping
+// whose every line ties and whose text left nothing over (no dated line without its amounts, no amounts without a date,
+// no line joined from two, no dated line dropped) is kept as it is, as the loop below would keep it (a looser grouping
+// only puts more on a line: it finds no line more).
+parseByLines.clean = new WeakSet();
+parseByLines.steps = function*(pages, tol){
   if (!tol){
     let b;
     for (const t of [.5, 1.2, -1.2]){
-      const p = parseByLines(pages.map(g => Object.assign({}, g, {items: g.items.map(i => Object.assign({}, i))})), t), s = p.rows.filter(r => !r.repaired && !r.balWarn).length - p.rows.filter(r => r.repaired).length / 1e5;
+      const p = yield* parseByLines.steps(pages.map(g => Object.assign({}, g, {items: g.items.map(i => Object.assign({}, i))})), t), s = p.rows.filter(r => !r.repaired && !r.balWarn).length - p.rows.filter(r => r.repaired).length / 1e5;
       if (!b || s > b.s) b = {p, s};
+      if (p.rows.length > 1 && s === p.rows.length && parseByLines.clean.has(p)) break;
+      yield 0;
     }
     return b.p;
   }
   const rows = [], meta = [];
-  let last = null, pageW = 600, curPage = 0;
-  pages.forEach((pg, pi) => {
+  let odd = 0, last = null, pageW = 600, curPage = 0;
+  for (let pi = 0; pi < pages.length; pi++){
+    if (pi) yield pi;
+    const pg = pages[pi];
     curPage = pg.page || pi + 1;
     const markPage = r => { if (r && !r.page) r.page = curPage; };
     const items = mergeWrapped(joinWrappedDateItems(pg.items)).flatMap(it => splitPiece(it));
-    if (!items.length) return;
+    if (!items.length) continue;
     pageW = Math.max(...items.map(it => it.x + it.w), 200);
     const minX = Math.min(...items.map(it => it.x));
     const lines = [], num = t => +(MONEY_TOKEN.test(t.s) || DATE_TOKEN.test(t.s));
@@ -703,7 +719,7 @@ function parseByLines(pages, tol){
         const d = Math.abs(lines[k].y - l.y);
         if (d < bd && d <= Math.max(l.h, lines[k].h) * 1.8){ bd = d; best = k; }
       }
-      if (best >= 0){ l.items = l.items.concat(lines[best].items.map(t => Object.assign({}, t, {y: l.y}))).sort((a, b) => a.x - b.x); lines[best].items = []; }
+      if (best >= 0){ odd++; l.items = l.items.concat(lines[best].items.map(t => Object.assign({}, t, {y: l.y}))).sort((a, b) => a.x - b.x); lines[best].items = []; }
     });
     const txLines = [];
     lines.forEach(l => {
@@ -736,6 +752,7 @@ function parseByLines(pages, tol){
         if (!rows.length && !txLines.length) meta.push(text);
         l.contText = text;
       } else {
+        if (rows.length) odd++;
         if (!rows.length) meta.push(toks.map(t => t.s).join(" "));
         if (date && !money.length){ l.dated = 1; l.contText = toks.filter((t, i) => i > dateEnd && !dTok(t.s) && !TIME_TOKEN.test(t.s)).map(t => t.s).join(" "); }
       }
@@ -756,7 +773,7 @@ function parseByLines(pages, tol){
       }
       if (target) target.cont.push({y: l.y, text: l.contText, page: pi});
     });
-  });
+  }
   rows.forEach(r => { r.cont.sort((a, b) => a.page - b.page || b.y - a.y); });
   // A statement with "+" amounts that the balances before them bear out (plusAmounts) is read both ways. The reading
   // with them is kept only where: no balance or opening changes its sign from what is printed and the statement is not
@@ -765,17 +782,29 @@ function parseByLines(pages, tol){
   // chooses a reader on; a signed column, plusAmounts: as well); and, where the reading without would be refused, an
   // opening balance is printed, so that every line of it, the oldest too, is checked by a balance before it. Otherwise the
   // statement is read as before.
+  const done = x => { if (!odd && x.rows.length === rows.length) parseByLines.clean.add(x); return x; };
   const opening = statementMeta(meta).opening, plus = plusAmounts(rows, opening), printed = plus && plus.map(r => r.balance), asRead = linesOut(rows, meta, curPage);
-  if (!plus) return asRead;
+  if (!plus) return done(asRead);
   const withPlus = linesOut(plus, meta, curPage), has = v => v !== null && v !== undefined;
-  if (plus.some((r, i) => r.balance !== printed[i]) || withPlus.rows.some(r => r.repaired)) return asRead;
+  if (plus.some((r, i) => r.balance !== printed[i]) || withPlus.rows.some(r => r.repaired)) return done(asRead);
   const m = Object.assign({}, withPlus.meta), chk = checkBalances(withPlus.rows.map(r => Object.assign({}, r)), m);
-  if (chk.bad || chk.od || (has(opening) && m.opening !== opening)) return asRead;
+  if (chk.bad || chk.od || (has(opening) && m.opening !== opening)) return done(asRead);
   const was = scoreParse(asRead);
-  if (was <= 0 && !has(opening)) return asRead;
+  if (was <= 0 && !has(opening)) return done(asRead);
   const sc = scoreParse(withPlus);
-  return sc > was || plus.signedCol && sc === was ? withPlus : asRead;
-}
+  return done(sc > was || plus.signedCol && sc === was ? withPlus : asRead);
+};
+// the reading with the page given its turn every 30 ms or so (readStatement): the same lines as parseByLines(pages)
+parseByLines.async = async function(pages){
+  const g = parseByLines.steps(pages), now = () => typeof performance === "object" ? performance.now() : Date.now();
+  let r, t = now();
+  while (!(r = g.next()).done){
+    if (now() - t < 30) continue;
+    if (!(typeof document === "object" && document.visibilityState === "hidden")) await new Promise(ok => setTimeout(ok, 0));
+    t = now();
+  }
+  return r.value;
+};
 // direction from the balance movement; unknown rows by the column their amount sits in
 function linesOut(rows, meta, curPage){
   const out = [];

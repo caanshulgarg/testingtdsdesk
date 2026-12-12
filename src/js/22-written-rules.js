@@ -379,6 +379,25 @@ function suggestAll(rows, onlyOpen){
 /* ---------- upload ---------- */
 function isBankFile(f){ return /\.(xlsx|xls|xlsm|csv|txt|pdf|jpe?g|png|webp|heic)$/i.test(f.name) || /^image\//.test(f.type); }
 // -> what happened to each file, for a caller not on the Bank page (the assistant, the inbox: bankUploadWords, src/js/96)
+// FINCOM-APP-STAGING-1J (12-Dec-2026): a statement just read is drawn in parts, its first lines at once and the rest of
+// what the list shows a few at a time, a frame apart (one drawing of its first 100 lines, with the page around them, held
+// a slow computer for a second): b.limit, as Show more does, set before the statement is first drawn (bankDrawSoft), grown
+// once it has been (bankDrawSoft(b, true)); a list changed meanwhile (another tab, Show more, another statement or
+// client) is left as it is
+const BANK_SOFT = [5, 25];
+function bankDrawSoft(b, go){
+  if (!go){ const want = b.limit || 100; if (want > BANK_SOFT[0]){ b.limit = BANK_SOFT[0]; b.soft = {want, at: b.limit, cur: b.cur}; } return; }
+  const s = b.soft; b.soft = null;
+  if (!s) return;
+  const next = () => { let d = 0; const on = () => { if (!d){ d = 1; setTimeout(grow, 0); } }; try { requestAnimationFrame(on); } catch (e){} setTimeout(on, 100); };
+  const grow = () => {
+    const c = B();       // (this client's page, or the same page read again from the cloud meanwhile)
+    if (!c || c.cid !== b.cid || c.cur !== s.cur || c.limit !== s.at) return;
+    s.at = c.limit = Math.min(s.want, s.at + BANK_SOFT[1]);
+    render(); if (s.at < s.want) next();
+  };
+  next();
+}
 async function uploadStatements(files, force, opts){
   // (left: the files chosen with these that are no kind of file read as a statement, for their cards only: src/js/23, 27)
   const left = uploadStatements.left || []; uploadStatements.left = null;
@@ -463,6 +482,7 @@ async function uploadStatements(files, force, opts){
       Object.assign(b.keys, x.nk);
       b.stmts.push(st);
       bankFlush(); b.cur = sid; b.rows = rows; b.sel.clear(); b.sticky.clear(); b.undo = null;
+      bankDrawSoft(b);
       suggestAll(rows);
       matchTallyBook(acc, rows);
       st.counts = countStates(rows); st.links = bankLinks(rows);
@@ -471,7 +491,10 @@ async function uploadStatements(files, force, opts){
       // written under this client, whichever page is open now
       if (B() === b) saveBank({stmts: true, keys: true}); else await Promise.all([BankDB.set("stmts:" + b.cid, b.stmts), BankDB.set("keys:" + b.cid, b.keys)]);
       b.filter = "review";
+      // (the statement drawn in a task of its own: FINCOM-APP-STAGING-1J)
+      await new Promise(ok => setTimeout(ok, 0));
       if (!(typeof bankSayOk === "function" && bankSayOk(b, file, st, x, newAcc, parsed))) toast(file.name + ": " + (parsed.claudeLast ? "No other reader could read it, so Claude read it. " : "") + x.say + (newAcc ? (acc.ledger ? " Confirm the Tally ledger for this bank account." : " Choose the Tally ledger for this bank account.") : ""));
+      bankDrawSoft(b, true);
     } catch (err){
       b.lastFail = {file: file.name, report: bankReport(Object.assign({diag: {file: file.name, size: file.size}}, err)), msg: bankErr(err), at: new Date().toISOString(), head: err && err.diag && err.diag.head};
       if (!(typeof bankSayErr === "function" && bankSayErr(b, file, err))) toast(file.name + ": " + bankErr(err));
@@ -480,6 +503,8 @@ async function uploadStatements(files, force, opts){
     } finally { res.push(typeof bankSayFileEnd === "function" ? bankSayFileEnd(b, file) : {file: file.name, status: ""}); }
   }
   } finally { on.delete(b.cid); if (typeof bankSayEnd === "function") bankSayEnd(b); if (typeof upStep == "function") upStep("end"); }
+  // (drawn again in a task of its own, not in the one that drew the statement just read: FINCOM-APP-STAGING-1J)
+  await new Promise(ok => setTimeout(ok, 0));
   b.busy = ""; render();
   if (B() === b && bridgeLive() && curStmt()) bankAutoSync(true);
   return res;

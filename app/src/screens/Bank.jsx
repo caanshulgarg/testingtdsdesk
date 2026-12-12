@@ -279,7 +279,8 @@ function moneyW(texts, bold, extra, cap) {
 let fitMemo = null, fontsSeen = false;
 function bankFit(rows) {
   // measured again once the page's fonts are in (Safari can draw the first page with the fallback font)
-  if (!fontsSeen) { fontsSeen = true; try { document.fonts.ready.then(() => { fitMemo = null; render(); }); } catch (e) { /* no font loading API */ } }
+  // (drawn again in a task of its own, not in the drawing's, whose promises it followed: FINCOM-APP-STAGING-1J)
+  if (!fontsSeen) { fontsSeen = true; try { document.fonts.ready.then(() => setTimeout(() => { fitMemo = null; render(); }, 0)); } catch (e) { /* no font loading API */ } }
   if (fitMemo && fitMemo.rows === rows && fitMemo.n === rows.length) return fitMemo.fit;
   fitMemo = { rows, n: rows.length, fit: bankFit0(rows) };
   return fitMemo.fit;

@@ -162,6 +162,8 @@ async function readStatement(file, progress, force, opts){
   const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null; return best.p; };
   const note = (method, p, err) => diag.tried.push({method, rows: p && p.rows ? p.rows.length : 0, score: scoreParse(p), error: err ? bankErr(err) : ""});
   let best = null;
+  // the heading-free reader with the page given its turn as it goes (FINCOM-APP-STAGING-1J): the same lines
+  const byLines = pages => typeof parseByLines.async === "function" ? parseByLines.async(pages) : parseByLines(pages);
   const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc, method}; };
   if (force === "claude"){
     // (every reading of Claude's adds up, or is not taken: bankClaudeOk, src/js/96-bank-overlap.js)
@@ -180,7 +182,7 @@ async function readStatement(file, progress, force, opts){
     try { consider("Excel/CSV with headings", await parseSheetStatement(file)); } catch (e){ note("Excel/CSV with headings", null, e); }
     // headings not known by name: FinCom's AI reads the columns, once for this client and layout (app/src/lib/aiColumns.js)
     if (!best && grids.length) try { consider("Excel/CSV, columns read once by FinCom's AI", await registersLoad().then(() => AiCols.bank(grids))); } catch (e){ note("Excel/CSV, columns by AI", null, e); if (e && e.head) diag.head = e.head; }
-    grids.forEach((g, i) => { try { consider("Excel/CSV without headings (sheet " + (i + 1) + ")", parseByLines(sheetAsPages(g))); } catch (e){ note("Excel/CSV without headings", null, e); } });
+    for (let i = 0; i < grids.length; i++){ try { consider("Excel/CSV without headings (sheet " + (i + 1) + ")", await byLines(sheetAsPages(grids[i]))); } catch (e){ note("Excel/CSV without headings", null, e); } }
     diag.sample = grids[0] ? grids[0].slice(0, 12).map(r => r.map(cellText).filter(Boolean).join(" | ")) : [];
   } else if (isPdf(file) || isImg){
     let pages = null, BL = null;
@@ -192,7 +194,7 @@ async function readStatement(file, progress, force, opts){
         diag.pages = pages.length; diag.textChars = pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0);
         diag.sample = pages[0] ? pages[0].items.slice(0, 40).map(it => it.s) : [];
         if (typeof bankLook === "function" && diag.textChars >= 50) bankLook(diag, pages);
-        if (diag.textChars >= 50) consider("PDF without headings", parseByLines(pages));
+        if (diag.textChars >= 50) consider("PDF without headings", await byLines(pages));
         // columns marked, or a layout learned for a reading that does not tie (app/src/lib/bankLayout.js)
         if (diag.textChars >= 50 && opts && (opts.ask || opts.layout) && typeof window === "object" && window.loadBankLayout) BL = await loadBankLayout().catch(() => null);
         const l = BL && BL.first(best && best.p, pages, opts, diag); if (l){ best = {p: l, method: l.how}; return done(); }
@@ -205,7 +207,7 @@ async function readStatement(file, progress, force, opts){
         if (typeof bankLook === "function") bankLook(diag, ocrPages);
         diag.sample = diag.sample && diag.sample.length ? diag.sample : (ocrPages[0] ? ocrPages[0].items.slice(0, 40).map(it => it.s) : []);
         try { consider("OCR with headings", parseByHeadings(ocrPages)); } catch (e){ note("OCR with headings", null, e); }
-        try { consider("OCR without headings", parseByLines(ocrPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("OCR without headings", null, e); }
+        try { consider("OCR without headings", await byLines(ocrPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("OCR without headings", null, e); }
       } catch (e){ note("OCR", null, e); }
     }
     if (force === "google" || ((!best || best.score < 3) && googleAvailable())){
@@ -213,7 +215,7 @@ async function readStatement(file, progress, force, opts){
         const gPages = await parseScannedStatement(file, progress, "google");
         diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0);
         try { consider("Google OCR with headings", parseByHeadings(gPages)); } catch (e){ note("Google OCR with headings", null, e); }
-        try { consider("Google OCR without headings", parseByLines(gPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("Google OCR without headings", null, e); }
+        try { consider("Google OCR without headings", await byLines(gPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("Google OCR without headings", null, e); }
       } catch (e){ note("Google OCR", null, e); }
     }
     // none ties: ask for the columns once
