@@ -49,8 +49,6 @@ import "./lib/bridgeOff.js";
 import "./lib/salesMatch.js";
 // next-fix-audit-bank: the bank lines' checks (balances, links to bills and invoices, accounts): src/js/22-bank-guards.js
 import "./lib/bankGuards.js";
-// "Show FinCom the columns": a bank layout the firm learned, read first (readStatement, src/js/21)
-import "./lib/bankLayout.js";
 // Post automatically: who approved and how, the run, the bell (lib/autopostBoot.js; the rules load when needed)
 import { installAutopost } from "./lib/autopostBoot.js";
 // the registers' and reconciliations' engine, loaded the first time it is needed (registersLoad, src/js/82-registers.js)
@@ -92,6 +90,8 @@ setTimeout(() => { try { window.loadPart("bankdecide", true).catch(() => {}); } 
 // next-fix-auto-masters: the client's ledger list asked of the bridge again by itself (lib/autoMasters.js), once the page is up
 setTimeout(() => { import("./lib/autoMasters.js").catch(() => {}); }, 0);
 window.loadRegisters = () => import("./lib/registers.js").catch((e) => { staleReload(e, true); throw e; });
+// "Show FinCom the columns" (lib/bankLayout.js): loaded when a PDF statement is uploaded (readStatement, src/js/21)
+window.loadBankLayout = () => import("./lib/bankLayout.js").then((m) => m.BankLayout).catch((e) => { staleReload(e, true); throw e; });
 // next-legacy-room: the bill reader (src/js/01-reading-bills.js), loaded the first time a bill is read (readerLoad, src/js/82).
 // Not refreshed by itself when it cannot come: bills waiting in the reading queue would be lost; the bill says why instead
 window.loadReader = () => import("../../src/js/01-reading-bills.js");

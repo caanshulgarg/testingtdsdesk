@@ -13,7 +13,7 @@ import Button from "./Button.jsx";
 import { useRef, useState, useEffect } from "react";
 import { useDismiss } from "./dismiss.js";
 import { newLook } from "../newlook/flag.js";
-import { listLayouts, removeLayout, storedWhere } from "../lib/bankLayout.js";
+import { listLayouts, removeLayout, storedWhere, canWrite as mayKeep } from "../lib/bankLayout.js";
 import "./bank/layoutAsk.css";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;
@@ -59,9 +59,9 @@ function LayoutsLearned() {
   const label = (L) => (L.bank || "A bank") + (L.head && L.head.length ? " · “" + L.head.map((h) => h.s).slice(0, 6).join(" · ") + "”" : "");
   const day = (s) => (s ? (typeof fmtDate === "function" ? fmtDate(String(s).slice(0, 10)) : String(s).slice(0, 10)) : "");
   return <section data-bl-layouts=""><h3>Statement layouts FinCom learned</h3>
-    {list.length ? <ul className="bl-layouts">{list.map((L) => <li key={L.fp} data-bl-layout={L.fp}><span>{label(L)}</span>
-      <span className="note">{"learned " + day(L.at) + (L.used ? " · used " + plural(L.used, "time") : "")}</span>
-      <button type="button" className="linkbtn" data-bl-remove={L.fp} onClick={() => { removeLayout(L.fp); toast("Layout removed. FinCom will ask for the columns again the next time it meets it."); redraw((n) => n + 1); render(); }}>Remove</button></li>)}</ul>
+    {list.length ? <ul className="bl-layouts">{list.map((L) => <li key={L.id} data-bl-layout={L.id}><span>{label(L)}</span>
+      <span className="note">{"learned " + day(L.at)}</span>
+      {mayKeep() && <button type="button" className="linkbtn" data-bl-remove={L.id} onClick={() => { removeLayout(L.id); toast("Layout removed. FinCom will ask for the columns again the next time it meets it."); redraw((n) => n + 1); render(); }}>Remove</button>}</li>)}</ul>
       : <p className="note">None yet. When FinCom cannot make a PDF statement’s balances add up, it asks you once to show it the columns, and remembers the layout here.</p>}
     <p className="note">{storedWhere() === "firm" ? "Kept for every client of the firm, on every computer." : "Kept in this browser only."}</p></section>;
 }

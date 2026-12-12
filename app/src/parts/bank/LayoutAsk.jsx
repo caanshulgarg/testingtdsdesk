@@ -1,4 +1,4 @@
-// "Show FinCom the columns": one screen, opened when no reading of an uploaded PDF statement ties (b.layoutAsk, set by
+// "Show FinCom the columns": one screen, opened when no reading of an uploaded PDF statement ties (b.layoutAsks, a queue set by
 // BankLayout.judge, app/src/lib/bankLayout.js). The first page is drawn; the person picks a column name and clicks (or
 // drags across) that column on the page; the first 10 lines read by the columns marked are shown with whether the
 // balance adds up; Import reads the statement by them, and the layout is kept for the firm (Settings › Bank, "Statement
@@ -6,14 +6,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BankLayout, linesOf } from "../../lib/bankLayout.js";
 import "./layoutAsk.css";
-/* global B, CO, render, uploadStatements, ensurePdfJs, openPdfDoc, statementMeta, bankDate, MONEY_TOKEN, DATE_TOKEN, fmtDate, whoAmI */
+/* global B, CO, render, ensurePdfJs, openPdfDoc, statementMeta, bankDate, MONEY_TOKEN, DATE_TOKEN, fmtDate */
 
 const TWO = [["date", "Date"], ["narr", "Narration"], ["debit", "Debit (money out)"], ["credit", "Credit (money in)"], ["balance", "Balance"]];
 const ONE = [["date", "Date"], ["narr", "Narration"], ["amount", "Amount"], ["drcr", "Dr / Cr (if shown)"], ["balance", "Balance"]];
 const OPTIONAL = new Set(["drcr"]);
 const kindOf = (s) => (MONEY_TOKEN.test(String(s).replace(/\s/g, "")) ? "m" : DATE_TOKEN.test(String(s)) || bankDate(String(s)) ? "d" : "t");
 const amt = (v) => (v ? Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "");
-const who = () => { try { return whoAmI(); } catch (e) { return ""; } };
 
 // the column under a click: the word clicked, widened by the words of its kind straight above and below it
 function snap(items, x, y) {
@@ -25,13 +24,22 @@ function snap(items, x, y) {
   return r;
 }
 
-export default function LayoutAsk({ b }) {
-  const ask = b && b.layoutAsk;
-  if (!ask) return null;
-  return <Ask key={ask.seq} b={b} ask={ask} />;
+// the asks waiting (one per file uploaded), the first shown; the others follow, each in turn
+// a range dragged across, widened to the right edges of the words it takes in (amounts are right-aligned: a drag that stops
+// short of their ends still takes them whole)
+function widen(items, r) {
+  let z = r[1];
+  items.forEach((it) => { const ov = Math.min(it.x + it.w, r[1]) - Math.max(it.x, r[0]); if (it.w > 0 && it.x >= r[0] - 2 && ov >= it.w * 0.5 && it.s.length < 60) z = Math.max(z, it.x + it.w); });
+  return [r[0], z];
 }
 
-function Ask({ b, ask }) {
+export default function LayoutAsk({ b }) {
+  const list = (b && b.layoutAsks) || [], ask = list[0];
+  if (!ask) return null;
+  return <Ask key={ask.seq} b={b} ask={ask} more={list.length - 1} />;
+}
+
+function Ask({ b, ask, more }) {
   const { file, pages } = ask;
   const cv = useRef(null), [size, setSize] = useState(null), [one, setOne] = useState(false);
   const [cols, setCols] = useState({}), [firstY, setFirstY] = useState(null), [active, setActive] = useState("date"), [drag, setDrag] = useState(null);
@@ -59,7 +67,7 @@ function Ask({ b, ask }) {
   const need = fields.filter(([k]) => !OPTIONAL.has(k)).map(([k]) => k), ready = need.every((k) => cols[k]);
   const used = useMemo(() => { const c = {}; fields.forEach(([k]) => { if (cols[k]) c[k] = cols[k]; }); return c; }, [cols, one]);
   const meta = useMemo(() => statementMeta(((pages[0] && pages[0].items) || []).map((it) => it.s)), [pages]);
-  const plan = useMemo(() => (ready && size ? BankLayout.learn(pages, used, firstY, meta, who()) : null), [ready, size, used, firstY]);
+  const plan = useMemo(() => (ready && size ? BankLayout.learn(pages, used, firstY, meta) : null), [ready, size, used, firstY]);
   const read = useMemo(() => (plan ? BankLayout.readWith(pages, Object.assign({}, plan, { firstY })) : null), [plan]);
   const v = read ? BankLayout.verdict(read) : null;
 
@@ -77,18 +85,20 @@ function Ask({ b, ask }) {
       setActive(next(cols, "first"));
       return;
     }
-    const r = Math.abs(p.x - d.x0) < 4 ? snap(items, p.x, p.y) : [Math.min(d.x0, p.x), Math.max(d.x0, p.x)];
+    const r = Math.abs(p.x - d.x0) < 4 ? snap(items, p.x, p.y) : widen(items, [Math.min(d.x0, p.x), Math.max(d.x0, p.x)]);
     const c = Object.assign({}, cols, { [active]: r });
     setCols(c); setActive(next(c, active));
   };
   const next = (c, was) => { const order = fields.map(([k]) => k); const i = order.indexOf(was); return order.slice(i + 1).concat(order.slice(0, i + 1)).find((k) => !c[k] && !OPTIONAL.has(k)) || was; };
-  const close = () => { b.layoutAsk = null; render(); };
+  const close = () => { BankLayout.done(b, ask); render(); };
   const doImport = () => {
     if (!plan || !read || !read.rows.length) return;
-    // kept for the firm only when the balance adds up by these columns: never a layout that reads wrongly
+    // kept for the firm only when the balance adds up by these columns (never a layout that reads wrongly), and only by
+    // someone who may change the firm's data
     if (!v.bad) BankLayout.keepLayout(plan);
-    b.layoutAsk = null;
-    uploadStatements([file], null, { byHand: true, layout: Object.assign({}, plan, { firstY }) });
+    BankLayout.done(b, ask); render();
+    // read now, or once the statement being read has ended
+    BankLayout.importWith(b, file, Object.assign({}, plan, { firstY }));
   };
   const nameOf = (k) => (k === "first" ? "First transaction line" : (fields.find((f) => f[0] === k) || ["", k])[1]);
   const band = (k, r) => r && size && <div key={k} className={"bl-band bl-" + k} data-bl-band={k} style={{ left: (r[0] / size.w * 100) + "%", width: (Math.max(1, r[1] - r[0]) / size.w * 100) + "%" }}><span>{nameOf(k)}</span></div>;
@@ -124,6 +134,8 @@ function Ask({ b, ask }) {
         <button type="button" className="btn primary" data-bl-import="" disabled={!read || !read.rows.length} onClick={doImport}>{read && read.rows.length ? "Import " + read.rows.length + " lines" : "Import"}</button>
         <button type="button" className="btn" onClick={close}>Cancel</button>
         {read && v.bad && read.rows.length > 0 && <span className="note">The layout is kept only once the balance adds up.</span>}
+        {read && !v.bad && !BankLayout.canWrite() && <span className="note">You can read this statement; only the firm’s owner or staff can keep the layout.</span>}
+        {more > 0 && <span className="note" data-bl-more={more}>{more === 1 ? "One more file waits for its columns." : more + " more files wait for their columns."}</span>}
       </div>
     </div>
   </div>;

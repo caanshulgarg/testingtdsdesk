@@ -389,7 +389,7 @@ function bankSayErr(b, file, err){
     const readerFail = d.claudeNo === "not_statement" ? null : (d.tried || []).find(t => /^(Claude|Google OCR)$/.test(t.method) && t.error);
     // no reading ties: the columns are shown once by the person (app/src/parts/bank/LayoutAsk.jsx), then remembered
     if (code === "bank_layout_ask") return say({kind: "layout", tone: "warn", title: name + " was not read: FinCom could not make its balances add up with the columns it found.",
-      text: "Show FinCom the columns once; it remembers this layout for every client of the firm." + nothing, acts: [{label: "Show FinCom the columns", primary: true, run: () => BankLayout.open(b, file)}]});
+      text: "Show FinCom the columns once; it remembers this layout for every client of the firm." + nothing, acts: [{label: "Show FinCom the columns", primary: true, run: () => loadBankLayout().then(L => L.open(b, file))}]});
     if (code === "up_type" || code === "bank_type") return say({kind: "type", title: name + " is not a kind of file FinCom reads as a bank statement.", text: "Upload " + UPSAY_TYPES + "." + nothing});
     // (read as before these answers; when nothing came of it, the likely reason is said)
     if (!file.size && code !== "charge_refused") return say({kind: "empty", title: name + " is empty (0 bytes).", text: "Download the statement again from net banking and upload that copy." + nothing});

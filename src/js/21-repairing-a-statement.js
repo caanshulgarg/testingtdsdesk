@@ -183,7 +183,7 @@ async function readStatement(file, progress, force, opts){
     grids.forEach((g, i) => { try { consider("Excel/CSV without headings (sheet " + (i + 1) + ")", parseByLines(sheetAsPages(g))); } catch (e){ note("Excel/CSV without headings", null, e); } });
     diag.sample = grids[0] ? grids[0].slice(0, 12).map(r => r.map(cellText).filter(Boolean).join(" | ")) : [];
   } else if (isPdf(file) || isImg){
-    let pages = null;
+    let pages = null, BL = null;
     if (!isImg){
       try { consider("PDF with headings", await parsePdfStatement(file)); }
       catch (e){ note("PDF with headings", null, e); if (e && (e.code === "pdf_password" || e.code === "pdf_broken")) { diag.fatal = e.code; throw Object.assign({diag}, e); } }
@@ -192,9 +192,10 @@ async function readStatement(file, progress, force, opts){
         diag.pages = pages.length; diag.textChars = pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0);
         diag.sample = pages[0] ? pages[0].items.slice(0, 40).map(it => it.s) : [];
         if (typeof bankLook === "function" && diag.textChars >= 50) bankLook(diag, pages);
-        // a layout learned first (app/src/lib/bankLayout.js)
-        if (diag.textChars >= 50 && typeof BankLayout === "object"){ const l = BankLayout.first(pages, opts, diag); if (l){ best = {p: l, method: l.how}; return done(); } }
         if (diag.textChars >= 50) consider("PDF without headings", parseByLines(pages));
+        // columns marked, or a layout learned for a reading that does not tie (app/src/lib/bankLayout.js)
+        if (diag.textChars >= 50 && opts && (opts.ask || opts.layout) && window.loadBankLayout) BL = await loadBankLayout().catch(() => null);
+        const l = BL && BL.first(best && best.p, pages, opts, diag); if (l){ best = {p: l, method: l.how}; return done(); }
       } catch (e){ note("PDF without headings", null, e); }
     }
     if (!best || best.score < 3){                 // no text, or text whose layout the readers could not follow
@@ -216,7 +217,7 @@ async function readStatement(file, progress, force, opts){
       } catch (e){ note("Google OCR", null, e); }
     }
     // none ties: ask for the columns once
-    if (pages && !force && opts && opts.ask && typeof BankLayout === "object") BankLayout.judge(best && best.p, pages, file, diag);
+    if (BL && !force) BL.judge(best && best.p, pages, file, diag, opts);
   } else throw {code: "bank_type", diag};
   // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
   // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above

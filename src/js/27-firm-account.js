@@ -363,7 +363,7 @@ function merge3(base, mine, theirs){
 // (next-fix-remember) the learnt layouts (sheetFormats, payrollFormats: on the firm and on a client) are lists of their own
 // items: two users each saving one keep both. Merged by id, the later save (at, or deleted.at) winning an item; keep: what
 // is here (no copy both had to merge against), its layout lists joined with theirs
-merge3.LISTS = ["sheetFormats", "payrollFormats"];
+merge3.LISTS = ["sheetFormats", "payrollFormats", "bankLayouts"];
 merge3.is = (k, m, t) => merge3.LISTS.includes(k) && Array.isArray(m) && Array.isArray(t);
 merge3.list = (mine, theirs) => {
   const t = x => String((x.deleted && x.deleted.at) || "") > String(x.at || "") ? x.deleted.at : String(x.at || ""), by = new Map(), out = [];
@@ -2234,7 +2234,7 @@ function coCommit(path, v){
 // (review of 02-Oct-2026: a sync replaced the firm's name, address and logo with an empty copy)
 function firmMerge(mine, theirs){
   const out = Object.assign(clone(DEFAULT_FIRM), mine || {}), filled = v => v != null && v !== "" && !(typeof v === "object" && !Object.keys(v).length);
-  Object.entries(theirs || {}).forEach(([k, v]) => { if (filled(v) || !filled(out[k])) out[k] = v; });
+  Object.entries(theirs || {}).forEach(([k, v]) => { if (k === "bankLayouts" && merge3.is(k, out[k], v)) out[k] = merge3.list(out[k], v); else if (filled(v) || !filled(out[k])) out[k] = v; });
   const fn = String((((S.account || {}).firm) || {}).name || "").trim(); if (fn) out.firmName = fn;
   return out;
 }

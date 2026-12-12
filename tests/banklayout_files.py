@@ -78,3 +78,65 @@ def make():
     return [("lotus-sep-2026.pdf", pdf(r1, o1, "300123456789", "01-09-2026 to 30-09-2026"), r1, o1),
             ("lotus-oct-2026.pdf", pdf(r2, o2, "300123456789", "01-10-2026 to 31-10-2026"), r2, o2),
             ("lotus-nov-2026.pdf", pdf(r3, o3, "300123456789", "01-11-2026 to 30-11-2026"), r3, o3)]
+
+
+def day_end(n=24, start=datetime.date(2026, 12, 1), opening=80000.0):
+    """A statement with the usual headings (Date | Narration | Withdrawal | Deposit | Balance) that prints the balance
+    only on the last line of each day -> (bytes, rows): rows with "bal" None on the other lines"""
+    rs, bal, d = [], opening, start
+    for i in range(n):
+        credit = i % 4 == 3
+        amt = float(15000 + i * 10) if credit else float(300 + (i * 977) % 4100) + 0.25 * (i % 3)
+        bal = round(bal + amt if credit else bal - amt, 2)
+        last = i % 3 == 2 or i == n - 1
+        rs.append({"date": d, "cd": "CR" if credit else "DR", "amt": amt, "bal": bal if last else None, "narr": ["NEFT/%08d/Vendor %d" % (3300000 + i * 7, i % 6)]})
+        if last: d += datetime.timedelta(days=1)
+    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(W, H))
+    def txt(x, y, s, size=9, bold=False): c.setFont("Helvetica-Bold" if bold else "Helvetica", size); c.drawString(x, y, s)
+    def rtxt(xr, y, s, size=9): c.setFont("Helvetica", size); c.drawRightString(xr, y, s)
+    txt(40, 800, "Statement of account", 13, True); txt(40, 782, "Account No: 900011112222"); txt(40, 769, "Opening Balance: %s" % inr(opening))
+    for x, s in [(40, "Date"), (112, "Narration")]: txt(x, 745, s, 9, True)
+    for xr, s in [(400, "Withdrawal"), (470, "Deposit"), (552, "Balance")]: c.setFont("Helvetica-Bold", 9); c.drawRightString(xr, 745, s)
+    Y = 725
+    for r in rs:
+        txt(40, Y, r["date"].strftime("%d/%m/%Y")); txt(112, Y, r["narr"][0])
+        rtxt(400 if r["cd"] == "DR" else 470, Y, inr(r["amt"]))
+        if r["bal"] is not None: rtxt(552, Y, inr(r["bal"]))
+        Y -= 18
+    c.save(); return buf.getvalue(), rs
+
+
+def invoice():
+    """A made-up tax invoice (not a statement): dated, with amounts"""
+    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(W, H))
+    c.setFont("Helvetica-Bold", 14); c.drawString(40, 800, "TAX INVOICE")
+    c.setFont("Helvetica", 9)
+    for i, s in enumerate(["ZZ Sample Supplies Pvt Ltd", "GSTIN: 09ZZZZZ1234Z1Z5", "Invoice No: ZZ/2026/118", "Invoice Date: 05/12/2026", "Bill to: Sample Works Pvt Ltd"]): c.drawString(40, 780 - 13 * i, s)
+    for x, s in [(40, "Date"), (120, "Item"), (380, "Qty"), (450, "Rate"), (530, "Amount")]: c.drawString(x, 690, s)
+    for i in range(6):
+        y = 670 - 18 * i
+        c.drawString(40, y, "05/12/2026"); c.drawString(120, y, "Item %d" % (i + 1)); c.drawRightString(400, y, str(i + 2))
+        c.drawRightString(480, y, "%.2f" % (150 + i * 25)); c.drawRightString(560, y, inr((i + 2) * (150 + i * 25)))
+    c.drawString(380, 540, "Total"); c.drawRightString(560, 540, inr(sum((i + 2) * (150 + i * 25) for i in range(6))))
+    c.save(); return buf.getvalue()
+
+
+def scanned():
+    """The first statement as a scanned page: a picture only, no text"""
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (1190, 1684), "white"); g = ImageDraw.Draw(img)
+    g.text((80, 80), "Lotus Valley Co-operative Bank", fill="black")
+    y = 300
+    for r in rows(10, 2, datetime.date(2026, 9, 1), 50000.0):
+        g.text((80, y), r["date"].strftime("%d-%m-%Y") + "    " + r["narr"][0] + "    " + inr(r["bal"]) + "    " + inr(r["amt"]), fill="black"); y += 40
+    pb = io.BytesIO(); img.save(pb, "PNG"); pb.seek(0)
+    from reportlab.lib.utils import ImageReader
+    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(W, H)); c.drawImage(ImageReader(pb), 0, 0, W, H); c.save(); return buf.getvalue()
+
+
+def private_page():
+    """Page text with a made-up name and account number just above the column headings (for learn())"""
+    it = lambda s, x, y, w: {"s": s, "x": x, "y": y, "w": w, "h": 9}
+    return [{"w": W, "items": [it("ZZ Kumar Traders", 40, 735, 80), it("A/c 300123456789", 300, 735, 80), it("Posted", 40, 712, 30), it("Particulars", 112, 712, 48),
+            it("Running Total", 312, 712, 60), it("Paid Out", 422, 712, 40), it("Paid In", 520, 712, 32), it("Kumar", 112, 722, 30),
+            it("01-09-2026", 40, 692, 45), it("UPI/0500000013/Shop 1", 112, 692, 100), it("1,21,838.25", 322, 692, 50), it("3,161.75", 422, 692, 40)]}]
