@@ -1,1 +1,0 @@
-import{j as r}from"./index-D9MtrTe0.js";const u=s=>s&&globalThis.FCAutoMasters?globalThis.FCAutoMasters.words(s):null;function l({cid:s,lead:e,block:a}){const t=u(s);if(!t)return null;const o=a?"div":"span";return r.jsxs(o,{className:a?"led-status-line":"muted","data-auto-masters":t.ph,role:"status",children:[e||"",t.text]})}export{l as A,u as a};
