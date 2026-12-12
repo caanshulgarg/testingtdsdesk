@@ -2,6 +2,8 @@
 import { staleReload } from "./staleChunk.js";
 // the computers' labels and the scrub of the bridge's and the cloud's words, there before anything is drawn (next-fix-no-names)
 import "./lib/pcName.js";
+// FinCom's cloud slow, down or busy: plain words, tried again by itself, one quiet banner (lib/cloudNet.js, its own small file)
+import("./lib/cloudNet.js").catch(() => {});
 import { createRoot } from "react-dom/client";
 // Arc's typefaces, bundled with the app (no font is fetched from elsewhere): Inter for text, Geist for headings
 import "@fontsource-variable/inter";
