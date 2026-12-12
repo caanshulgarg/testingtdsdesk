@@ -21,8 +21,10 @@ in the page as FinCom Bridge 2.5 answers a company without a nightly copy). Chec
   3. clicks answered (real mouse presses): the search box takes the focus and finds "ratio"; a report opens From Tally
      (no books); Bring in from Tally; the sidebar's MIS, Look up and Reports;
   4. the hang watch (Sentry forced on, its envelopes caught at the test address): a page drawn again and again for 7 s
-     with no one touching it sends one warning "Page blocked", where "loop", with the drawings a second; a quiet page and
-     one a person is typing in send nothing.
+     with no one touching it sends one warning "Page blocked", where "loop", with the drawings a second, grouped by its
+     page (fingerprint hang, loop, route); so does a page drawn slowly again and again (each drawing 120 ms: fewer than
+     10 a second, most of the time drawing; next-fix-loopwatch); a quiet page, one a person is typing in and one text is
+     pasted, dropped or changed in (no key pressed) send nothing.
 SHOT=<file.png> saves Reports (no books) at deviceScaleFactor 2. Made-up data only.
 REPORTS_FREEZE_PORT (9693), SPEED_CPU (4), IDLE_MS (7000), MAX_CALLS (6), MAX_DRAWS (6), BUSY (0.35).
 Run on the React build: cd tests && TDSDESK_SITE=../app/dist-test python3 run_reports_freeze.py"""
@@ -80,7 +82,7 @@ def hangs(bodies):
         for line in body.split("\n"):
             try: j = json.loads(line)
             except Exception: continue
-            if isinstance(j, dict) and isinstance(j.get("tags"), dict) and j["tags"].get("kind") == "hang": out.append(j["tags"])
+            if isinstance(j, dict) and isinstance(j.get("tags"), dict) and j["tags"].get("kind") == "hang": out.append(dict(j["tags"], _fp=j.get("fingerprint")))
     return out
 
 
@@ -110,6 +112,7 @@ def main():
             slow = lambda on: cdp.send("Emulation.setCPUThrottlingRate", {"rate": CPU if on else 1})
             task = lambda: {m["name"]: m["value"] for m in cdp.send("Performance.getMetrics")["metrics"]}.get("TaskDuration", 0)
             again = lambda: pg.evaluate("() => { try { sessionStorage.removeItem('fincom.hang.at'); } catch (e) {} }")
+            sep = lambda: (pg.evaluate("() => window.__fincomReport(new Error('made-up separator'), 'test')"), pg.wait_for_timeout(300))
             def still(label, where_ok):
                 """IDLE_MS of no one touching the page, the CPU slowed: the bridge's requests, the drawings, the busy time"""
                 pg.wait_for_timeout(600)
@@ -177,14 +180,36 @@ def main():
             hs = hangs(sent[n_sent:])
             ok(len(hs) == 1 and hs[0].get("where") == "loop" and int(hs[0].get("draws_s") or 0) >= 10,
                "one warning \"Page blocked\", where loop, with the drawings a second (%s)" % (hs[:2] or "none sent"))
+            ok(len(hs) == 1 and hs[0].get("_fp") == ["hang", "loop", hs[0].get("route")], "grouped by its page: fingerprint %s" % (hs[0].get("_fp") if hs else None))
+            # each drawing slow (a busy wait of 120 ms inside render(), as on a slow computer): under 10 a second, still a loop.
+            # (sep: the same report right after the first would be dropped by Sentry's Dedupe, src/sentry.js: same message,
+            # no stack, same fingerprint; a made-up error sent between keeps each check its own)
+            again(); sep(); n_sent = len(sent)
+            pg.evaluate("""() => { const G = typeof GridF === 'object' && GridF ? GridF : Help, a0 = G.after; window.__slowAfter = [G, a0];
+              G.after = function () { const t = performance.now(); while (performance.now() - t < 120) {} return a0.apply(this, arguments); };
+              const d0 = Object.assign({}, window.__fcDraws); window.__slowRun = () => ({n: window.__fcDraws.n - d0.n, ms: Math.round(window.__fcDraws.ms - d0.ms), G: G === Help ? 'Help' : 'GridF'});
+              const end = performance.now() + 7500; const go = () => { render(); if (performance.now() < end) setTimeout(go, 0); else { G.after = a0; } }; go(); }""")
+            pg.wait_for_timeout(9000)
+            pg.evaluate("() => { const [G, a0] = window.__slowAfter; G.after = a0; }")
+            print("    the slow drawings: %s" % pg.evaluate("() => window.__slowRun()"))
+            hs = hangs(sent[n_sent:])
+            ok(len(hs) == 1 and hs[0].get("where") == "loop" and hs[0].get("_fp") == ["hang", "loop", hs[0].get("route")] and 2 <= int(hs[0].get("draws_s") or 0) < 10 and int(hs[0].get("draw_ms") or 0) >= 2500,
+               "slow drawings, again and again: one warning, where loop, %s drawings a second, %s ms drawing (%s)" % (hs[0].get("draws_s") if hs else "-", hs[0].get("draw_ms") if hs else "-", hs[:2] or "none sent"))
             # the same drawings while a person types: their own doing, not a loop
-            again(); n_sent = len(sent)
-            pg.evaluate("() => { S.rptQ = ''; goClient('books:reports'); }"); pg.wait_for_selector("#rptQ", timeout=10000)
+            again(); sep(); n_sent = len(sent)
+            pg.evaluate("() => { S.rptQ = ''; goClient('books:reports'); }"); pg.wait_for_selector("#rptQ", timeout=10000); pg.click("#rptQ")
             pg.evaluate("() => { const end = performance.now() + 7500; const go = () => { render(); if (performance.now() < end) setTimeout(go, 0); }; go(); }")
             for k in range(14): pg.keyboard.press("Shift"); pg.wait_for_timeout(500)
             pg.wait_for_timeout(1500)
             ok(not hangs(sent[n_sent:]), "a page drawn as a person types sends nothing (%s)" % (hangs(sent[n_sent:])[:2] or "none"))
-            again(); n_sent = len(sent); pg.wait_for_timeout(7000)
+            # the same drawings while text comes in with no key pressed (pasted, dropped, a box changed): not a loop either
+            again(); sep(); n_sent = len(sent)
+            pg.evaluate("""() => { const box = document.getElementById('rptQ'), end = performance.now() + 7500; let k = 0;
+              const go = () => { render(); if (performance.now() < end) setTimeout(go, 0); }; go();
+              const poke = () => { const t = ['paste', 'input', 'change', 'drop'][k++ % 4]; box.dispatchEvent(new Event(t, {bubbles: true})); if (performance.now() < end) setTimeout(poke, 500); }; poke(); }""")
+            pg.wait_for_timeout(9000)
+            ok(not hangs(sent[n_sent:]), "a page drawn as text is pasted, dropped or changed sends nothing (%s)" % (hangs(sent[n_sent:])[:2] or "none"))
+            again(); sep(); n_sent = len(sent); pg.wait_for_timeout(7000)
             ok(not hangs(sent[n_sent:]), "a quiet page sends nothing (%s)" % (hangs(sent[n_sent:])[:2] or "none"))
             br.close()
     finally:

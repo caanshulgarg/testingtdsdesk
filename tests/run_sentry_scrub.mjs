@@ -237,6 +237,19 @@ ok(/xhr: false/.test(appSrc) && /fetch: false/.test(appSrc) && /dom: false/.test
   const bad = S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", tags: { build: "ALPHA TRADERS", ms: "12a" } }).tags || {};
   ok(!bad.build && !bad.ms, "build and ms of another shape: dropped");
 }
+// next-fix-reports-freeze / next-fix-loopwatch: a page drawn again and again by itself (where loop): the drawings a second
+// and their ms in all, digits only; grouped by its page (fingerprint hang, loop, route), and no other fingerprint for a hang
+{
+  const t = (tags, fingerprint) => S.scrubEvent({ event_id: "0123456789abcdef0123456789abcdef", level: "warning", message: "Page blocked", tags, ...(fingerprint ? { fingerprint } : {}) });
+  const good = t({ kind: "hang", where: "loop", route: "client/books", draws_s: "37", draw_ms: "1389" }, ["hang", "loop", "client/books"]);
+  ok(good.tags.draws_s === "37" && good.tags.draw_ms === "1389", "a loop's draws_s and draw_ms kept (" + JSON.stringify(good.tags) + ")");
+  ok(JSON.stringify(good.fingerprint) === JSON.stringify(["hang", "loop", "client/books"]), "a loop grouped by its page (" + JSON.stringify(good.fingerprint) + ")");
+  const bad = ["12345", "1.5", "ALPHA"].map((v) => t({ draws_s: v, draw_ms: v === "12345" ? "123456789" : v }).tags || {});
+  ok(bad.every((x) => x.draws_s === undefined && x.draw_ms === undefined), "draws_s 12345, 1.5, ALPHA (and draw_ms 123456789, 1.5, ALPHA): dropped (" + JSON.stringify(bad) + ")");
+  const fps = [t({ kind: "hang", where: "loop", route: "client/books" }, ["hang", "loop", "ALPHA TRADERS"]), t({ kind: "hang", where: "loop", route: "client/books" }, ["hang", "loop", "client/books", "x"]),
+    t({ kind: "hang", where: "frame", route: "client/books" }, ["hang", "loop", "client/books"]), t({ kind: "hang", where: "loop", route: "c/ALPHA TRADERS" }, ["hang", "loop", "c/ALPHA TRADERS"])];
+  ok(fps.every((x) => !("fingerprint" in x)), "another fingerprint (a name, a fourth part, a frame's, a page name scrubbed): dropped (" + JSON.stringify(fps.map((x) => x.fingerprint || null)) + ")");
+}
 // next-tally-table (04-Nov-2026): what a "Page blocked" ran: seen or hidden, the last click's code name and the seconds since,
 // the long frames counted, the longest script as file:function; any other shape (a client's name, an address) dropped
 {

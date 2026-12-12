@@ -419,6 +419,10 @@ export function scrubEvent(e) {
   // the mismatch row's id (a uuid) and the entries' ids (Tally GUIDs); nothing else of extra, ever
   const ak = tags.kind === "assistant-mismatch" || tags.kind === "user-report";
   if (ak && Array.isArray(e.fingerprint) && e.fingerprint.length === 3 && e.fingerprint.every((f) => typeof f === "string" && /^[a-z][a-z0-9_.\[\]-]{0,60}$/.test(f))) o.fingerprint = e.fingerprint.slice();
+  // next-fix-loopwatch: a page drawn again and again by itself (app/src/hangWatch.js, where loop) is grouped by its page:
+  // exactly ["hang", "loop", <the route tag as kept>], nothing else
+  const fp = e.fingerprint;
+  if (tags.kind === "hang" && tags.where === "loop" && tags.route && Array.isArray(fp) && fp.length === 3 && fp[0] === "hang" && fp[1] === "loop" && fp[2] === tags.route) o.fingerprint = fp.slice();
   if (ak && e.extra && typeof e.extra === "object") {
     const x = {};
     if (typeof e.extra.mismatch_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(e.extra.mismatch_id)) x.mismatch_id = e.extra.mismatch_id;
