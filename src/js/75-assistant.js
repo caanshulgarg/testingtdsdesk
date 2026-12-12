@@ -19,6 +19,8 @@ const ASST = {
   key(){ return this.cid() || "_firm"; },
   turns(){ const a = this.st(), k = this.key(); return a.by[k] = a.by[k] || []; },
   draw(){ if (typeof FinComReact === "object" && FinComReact.redraw) FinComReact.redraw(); else render(); },
+  // a piece of an answer streaming in: the panel alone (store.js asst; FINCOM-APP-STAGING-1R), else the whole page
+  drawLive(){ if (!(typeof FinComReact === "object" && FinComReact.asst && FinComReact.asst())) this.draw(); },
   url(){ return String(Cloud.cfg().url || "").replace(/\/+$/, "") + "/functions/v1/fincom-assistant"; },
   letterhead(){
     const f = S.firm || {};
@@ -58,7 +60,7 @@ const ASST = {
     a.q = ""; a.busy = true; const attach = a.attach; a.attach = null; this.draw();
     this.keepCursor();
     let last = 0;
-    const tick = () => { const n = Date.now(); if (n - last > 70){ last = n; this.draw(); } };
+    const tick = () => { const n = Date.now(); if (n - last > 70){ last = n; this.drawLive(); } };
     try {
       await Cloud.fresh().catch(() => {});
       if (fx && fx.cmp) await fx.cmp(turn);   // two statements compared line by line first (asst-compare.js)
