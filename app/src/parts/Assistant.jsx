@@ -8,7 +8,7 @@
 // A figure the AI stated that the books give differently is shown as FinCom's, with the AI's struck out. Under the
 // answer: the tables (amounts right-aligned, dates opening the entry), Copy, Export to Excel, files, drafts, a notice's
 // fields with "Add to due list", and "Wrong answer?". Earlier questions of the session below. Ctrl+J opens it anywhere.
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Drawer, DrawerContent } from "@/registry/components/drawer/drawer";
 import { Sparkles, Paperclip, Copy, FileSpreadsheet, ThumbsDown, Download, ExternalLink, Send, Save, History, Plus, Info, ChevronDown, User, FileText, X, RotateCw } from "lucide-react";
 import Button from "./Button.jsx";
@@ -18,6 +18,7 @@ import "./asst-upload.js";   // AUpload: the panel's Upload (window.AUpload, ASS
 import { ATTACH } from "../../../server/_shared/attachrules.js";
 import "./asst-memory.js";   // the conversation each question carries (ASST.history / ASST.thread) and the statements card's event
 import { useDismiss } from "./dismiss.js";
+import { subscribeAs, asSnapshot } from "../store.js";
 import { AssistantLauncher } from "./AssistantLauncher.jsx";
 import { VoiceInput, SpeakButton, stopVoice } from "./AssistantVoice.jsx";
 
@@ -322,6 +323,8 @@ export { AssistantLauncher };
 
 const ASST_REF = { get current() { return document.querySelector('[data-overlay="asst"]'); } };
 export default function Assistant() {
+  // drawn by itself as an answer streams in (FinComReact.asst, store.js), not only with the whole page
+  useSyncExternalStore(subscribeAs, asSnapshot);
   const a = ASST.st();
   // a click outside or Esc closes it (app/src/parts/dismiss.js); what was typed stays in ASST's state as a draft
   useDismiss(!!a.open, ASST_REF, () => ASST.close(), { also: () => Array.from(document.querySelectorAll("[data-asst-launch]")), esc: !a.dragOver });

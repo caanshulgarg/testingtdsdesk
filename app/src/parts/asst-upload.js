@@ -330,7 +330,7 @@ const AUpload = window.AUpload = {
       const k = this.rules(file, r, co);
       if (k) Object.assign(u, k, {by: "rules"});
       else if (u.unread) Object.assign(u, {kind: "other", by: "rules", summary: "FinCom could not read this file" + (r.err ? " (" + r.err + ")" : "") + "."});
-      u.path = await this.store(file, u.cid, k && k.kind === "notice" ? "notices" : "uploads", p => { u.progress = p; ASST.draw(); }, /^(application\/pdf|image\/)/.test(r.sniffed || "") ? r.sniffed : "");
+      u.path = await this.store(file, u.cid, k && k.kind === "notice" ? "notices" : "uploads", p => { u.progress = p; if (ASST.drawLive) ASST.drawLive(); else ASST.draw(); }, /^(application\/pdf|image\/)/.test(r.sniffed || "") ? r.sniffed : "");
       if (u.dropped) return;
       u.state = "ready"; u.acts = u.kind ? this.actions(u) : [];
       ASST.draw();

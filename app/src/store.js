@@ -94,7 +94,15 @@ const swSubs = new Set(); let swV = 0;
 export const subscribeSw = (f) => (swSubs.add(f), () => swSubs.delete(f));
 export const swSnapshot = () => swV;
 function sw() { swV++; flushSync(() => swSubs.forEach((fn) => fn())); }
-window.FinComReact = { redraw, sw };
+// next-fix-redraw-hangs (FINCOM-APP-STAGING-1R, staging 12-Dec-2026: Sales blocked 13 s, 1.4 s of it script, as the
+// Assistant answered after a file): each piece of an answer as it streams in (Assistant.ask, src/js/75: every 70 ms) drew
+// the whole page again under the panel, its tables and figures with it. Now the panel alone (parts/Assistant.jsx); the
+// whole page once the answer is done, as before. asst(): false when the panel is not on the page (then nothing is drawn)
+const asSubs = new Set(); let asV = 0;
+export const subscribeAs = (f) => (asSubs.add(f), () => asSubs.delete(f));
+export const asSnapshot = () => asV;
+function asst() { if (!asSubs.size) return false; asV++; flushSync(() => asSubs.forEach((fn) => fn())); return true; }
+window.FinComReact = { redraw, sw, asst };
 
 window.render = function render() {
   // (review 3) a posting run's step: React draws once it ends, for what is open, never with CO()/B()/SL() of the run
