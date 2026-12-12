@@ -232,7 +232,7 @@ async function pdfTextPages(file){
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
     if (typeof upStep == "function") await upStep("check", p, Math.min(pdf.numPages, 400));
     const pg = await pdf.getPage(p), tc = await pg.getTextContent();
-    pages.push({w: pg.view[2] - pg.view[0], items: (tc.items || []).filter(it => it.str && it.str.trim()).map(it => ({s: it.str.replace(/\s+/g, " ").trim(), x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8}))});
+    pages.push({w: (pg.view || [])[2], items: (tc.items || []).filter(it => it.str && it.str.trim()).map(it => ({s: it.str.replace(/\s+/g, " ").trim(), x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8}))});
   }
   return pages;
 }
