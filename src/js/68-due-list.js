@@ -126,12 +126,18 @@ const DueList = {
     return items;
   },
   isKept(co, b){ const c = this.cache[co.id]; return !!c && c.b === b && c.key === this.keyOf(b) + co.trackFrom; },
+  // (each year's outward entries a few months a task, kept by GSTR as in a drawing; then the year's turnover from them)
   async warm(b){
-    const today = this.today();
+    const today = this.today(), tick = () => new Promise(ok => setTimeout(ok, 0));
     for (const fy of this.fysBetween(this.addDays(today, -this.BACK), this.addDays(today, this.AHEAD))){
       const y = num(fy.slice(0, 4)) + 1, nfy = y + "-" + String(y + 1).slice(2);
-      await new Promise(ok => setTimeout(ok, 0));
-      if (S.books !== b) return;
+      let ms = [];
+      try { ms = GSTR.months().filter(m => m >= (y - 1) + "04" && m <= y + "03"); } catch (e){ return; }
+      for (let i = 0; i < ms.length; i += 3){
+        await tick(); if (S.books !== b) return;
+        try { memoScope(() => ms.slice(i, i + 3).forEach(m => GSTR.outKept(m, ""))); } catch (e){ return; }
+      }
+      await tick(); if (S.books !== b) return;
       try { memoScope(() => GSTF.aato(nfy)); } catch (e){ return; }
     }
   },
@@ -205,8 +211,21 @@ const DueList = {
 // for each return's late fee and the due list's GSTR-9C), in a drawing kept as GST keeps its figures (GSTR.keptAll: while
 // the books' entries and everything GST reads are the same), not worked out again for each return and each drawing;
 // outside a drawing worked out as before
+// (each month's outward rows read as GSTR keeps them, GSTR.outKept: the very rows GSTR.outward gives; otherwise the
+// shared one written out again, which tests/run_speed_w3.py A3 holds to it: the same turnover for every year)
 if (typeof GSTF === "object" && typeof GSTF.aato === "function" && !GSTF.aato.kept){
   const aato0 = GSTF.aato;
-  GSTF.aato = function (fy){ return typeof GSTR === "object" && typeof GSTR.keptAll === "function" ? GSTR.keptAll("aato|" + fy, () => aato0.call(GSTF, fy)) : aato0.call(GSTF, fy); };
-  GSTF.aato.kept = true;
+  const kept = function (fy){
+    const t = num(((S.books.gstAato || {})[fy]));
+    if (t) return {v: t, from: "typed"};
+    const y0 = +fy.slice(0, 4) - 1, months = GSTR.months().filter(m => m >= y0 + "04" && m <= (y0 + 1) + "03");
+    if (months.length < 12) return {v: 0, from: months.length ? "part" : "none", n: months.length};
+    let v = 0; months.forEach(m => GSTR.outKept(m, "").forEach(r => { v += (r.kind === "CDNR" ? -1 : 1) * num(r.taxable); }));
+    return {v: r2(v), from: "books"};
+  };
+  GSTF.aato = function (fy){
+    if (typeof GSTR !== "object" || typeof GSTR.keptAll !== "function") return aato0.call(GSTF, fy);
+    return GSTR.keptAll("aato|" + fy, () => kept.call(GSTF, fy));
+  };
+  GSTF.aato.kept = true; GSTF.aato.shared = aato0;
 }

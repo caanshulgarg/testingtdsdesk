@@ -28,6 +28,10 @@ Checks:
       100 at a time as the page is scrolled, the foot the same. Opened again: told (0.7-0.9 s: not yet within LONG_MS);
   G1. GST2B.run's matching the same as before (tests/speed_w3_2b_before.js: the run of origin/staging-next, its memo
       left out), pair for pair, on the same books with made-up 2B lines only tiers 5, 6 and 7 match;
+  A3. (speed part 2) the aggregate turnover of each year kept in a drawing (GSTF.aato, src/js/68: from each month's rows
+      as GSTR keeps them) the same as the shared one (server/_shared/gst3b.js) worked out afresh; the open client's due
+      list the same with either; GST's year grid as worked out ahead while the page was idle (GSTR.warmSoon, src/js/12),
+      every month of it, the same as worked out afresh outside a drawing;
   T5. (speed part 2) Bank, Transactions and GST opened from the sidebar and Today from a client's page, each a first
       opening (a try after the first: the page loaded again, the client opened, 4 s on the page before it, then the page):
       every task within LONG_MS - before (origin/staging-next 3530bf06b):
@@ -123,6 +127,18 @@ SAME_2B = """([src, reg]) => { const old = (0, eval)(src), sum = (r) => JSON.str
 CHECKED = {"Bank": "406-465 ms", "Transactions": "546-768 ms", "GST": "434-718 ms", "Today": "308-440 ms"}
 # (the page each is opened from, as in the first try: the page before it here)
 PREV = {"Bank": "Purchase", "Transactions": "Bank", "GST": "Transactions"}
+# A3: GSTF.aato kept in a drawing (src/js/68) against the shared one outside (server/_shared/gst3b.js), every year of the
+# books; the open client's due list with each; GST's year grid as warmed (src/js/12 GSTR.warmSoon) against it afresh
+KEPT_SAME = """() => { if (!GSTF.aato.shared || typeof GSTR.warmSoon !== "function") return {err: "no kept GSTF.aato or GSTR.warmSoon in this build"}; const fys = [...new Set(GSTR.months().map(m => GSTF.fyOf(m)))], co = CO(), b = S.books, J = JSON.stringify;
+  const kept = fys.map(fy => J(memoScope(() => GSTF.aato(fy)))), fresh = fys.map(fy => J(GSTF.aato.shared.call(GSTF, fy)));
+  const due = J(DueList.withBooks(co.id, b, () => DueList.items(co, b))), k = GSTF.aato; let due0;
+  GSTF.aato = k.shared; try { due0 = J(DueList.withBooks(co.id, b, () => DueList.items(co, b))); } finally { GSTF.aato = k; }
+  const reg = S.gstReg || String(co.gstin || '').slice(0, 2), y = +GSTF.fyOf(S.gstYm || GSTR.months().slice(-1)[0]).slice(0, 4), have = new Set(GSTR.months()), ms = [];
+  for (let m = 4; m <= 15; m++){ const ym = (m <= 12 ? y : y + 1) + String(m <= 12 ? m : m - 12).padStart(2, '0'); if (have.has(ym)) ms.push(ym); }
+  const w = GSTR._ck.get(b), warm = ms.filter(m => w && w.v['chk|' + m + '|' + reg]).length;
+  const g1 = memoScope(() => ms.map(m => J([GSTR.errorsFor(m, reg), GSTR.docCount(m, reg)]))), g0 = ms.map(m => J([GSTR.errorsFor(m, reg), GSTR.docCount(m, reg)]));
+  return {aato: kept.every((x, i) => x === fresh[i]), nfy: fys.length, vals: fresh.map(x => JSON.parse(x).v), due: due === due0, ndue: JSON.parse(due).length,
+    gst: g1.every((x, i) => x === g0[i]), nm: ms.length, warm}; }"""
 RECON_ROWS = "() => { const t = document.querySelector('#recon2b'); return t ? {rows: t.querySelectorAll('tbody tr[data-no]').length, foot: (t.querySelector('tfoot') || {}).innerText || '', grow: !!t.querySelector('tr[data-lt-grow]')} : null; }"
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -256,6 +272,12 @@ try:
             told.append(("%s opened" % label, m, t, tr))
         print("\n  (told, not checked: the first opening of each page)")
         for w, m, t, tr in told: print("  (told) %s: the longest task %d ms, total blocking %d ms, tries %s" % (w, m, t, tr))
+        # A3 (speed part 2): what is worked out ahead and kept the same as worked out afresh
+        pg.evaluate("(cid) => FinComNav.go(() => goClient(cid))", cid); pg.wait_for_function(OPENED, timeout=60000); pg.wait_for_timeout(6000)
+        r = pg.evaluate(KEPT_SAME)
+        if r.get("err"): ok(False, "A3. %s" % r["err"])
+        else: ok(r["aato"] and r["due"] and r["gst"] and r["nfy"] >= 2 and r["nm"] >= 6 and r["warm"] >= r["nm"], "A3. the aggregate turnover of each year kept (GSTF.aato in a drawing) the same as the shared one afresh: %s (%d years %s); the open client's due list the same with it: %s (%d items); GST's year grid worked out ahead (GSTR.warmSoon: %d of its months kept) the same as afresh: %s (%d months)"
+              % (r["aato"], r["nfy"], r["vals"], r["due"], r["ndue"], r["warm"], r["gst"], r["nm"]))
         # (last: its made-up 2B lines and the matching worked out afresh would be in the openings above)
         print("\nG1. 2B matched against the books (GST2B.run), now and before")
         pg.evaluate("(cid) => FinComNav.go(() => goClient(cid))", cid); pg.wait_for_function(OPENED, timeout=60000); pg.wait_for_timeout(3000)
