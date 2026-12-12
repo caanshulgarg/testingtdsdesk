@@ -24,9 +24,12 @@ Object.assign(Books, {
   },
   // speed (11-Nov-2026: a linked client's first opening read each month in one task, up to 0.5 s with the page frozen):
   // the browser gets its turn whenever a piece of work has run SLICE ms (a message, not a timer: no 4 ms wait each time)
+  // next-fix-hangs-1212 (FINCOM-APP-STAGING-Z, the Bank page 12-Dec-2026: "blocked" 3.5 s with one long frame of 0.27 s):
+  // scheduler.yield's turn comes before every timer's, so a read of books behind the page (a client's books brought in,
+  // seconds of 30 ms slices) held back every setTimeout and setInterval of the page until it ended (the hang watch's
+  // heartbeat among them); a message's turn is a task's like a timer's (tests/run_hangs_1212.py, part A)
   SLICE: 30,
   pause(){
-    if (typeof scheduler === "object" && scheduler && typeof scheduler.yield === "function") return scheduler.yield().catch(() => {});
     if (typeof MessageChannel !== "function") return typeof setTimeout === "function" ? new Promise(r => setTimeout(r, 0)) : Promise.resolve();
     return new Promise(r => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); r(); }; ch.port2.postMessage(0); });
   },

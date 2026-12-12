@@ -247,7 +247,9 @@ const TCloud = {
       // what the server read comes in here
       if (r.status === "done" && S.books && S.books.cid === r.client_id){ this.st[r.client_id] = {}; this.openLoad(r.client_id, {full: true}).catch(() => {}); }
     }
-    if (!quiet) render();
+    // next-fix-hangs-1212 (FINCOM-APP-STAGING-1S: 548 ms of a client's page in Realtime's message): the page drawn with the
+    // background's drawing (soonRender: once for a burst of rows, at the next frame), not the whole page in the message
+    if (!quiet) (typeof soonRender === "function" ? soonRender : render)();
     this.jobsPoll(r.client_id);
   },
   jobLine(j){

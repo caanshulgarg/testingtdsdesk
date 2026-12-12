@@ -139,7 +139,7 @@ const Rec = {
     const rows = a.rows.filter(x => String(x.id) !== String(r.id));
     rows.push(r);
     a.rows = rows.sort((x, y) => String(y.received_at || "").localeCompare(String(x.received_at || "")) || num(y.id) - num(x.id)).slice(0, 200);
-    render();
+    (typeof soonRender === "function" ? soonRender : render)();   // (next-fix-hangs-1212: as TCloud.jobRow, drawn with the background's drawing)
     return true;
   },
   sorted(){ return [].concat(this.act.rows || []).sort((x, y) => String(y.received_at || "").localeCompare(String(x.received_at || "")) || num(y.id) - num(x.id)); },

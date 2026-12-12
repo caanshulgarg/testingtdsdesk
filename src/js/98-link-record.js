@@ -218,10 +218,13 @@ const LinkRec = {
   overlay(rows){
     if (!this.ready() || !Array.isArray(rows)) return rows;
     this.learnNow();
-    const L = this.live();
+    // (next-fix-hangs-1212: the records by book and by name's key, the first of each in the records' order, as the two
+    // finds gave; one pass over the records, not one per row)
+    const L = this.live(), byBook = new Map(), byName = new Map();
+    L.forEach(l => { if (!byBook.has(l.book_id)) byBook.set(l.book_id, l); const kn = this.key(l.company_name); if (!byName.has(kn)) byName.set(kn, l); });
     rows.forEach(r => {
       if (!r) return;
-      const x = (r.book_id ? L.find(l => l.book_id === r.book_id) : L.find(l => this.key(l.company_name) === this.key(r.company))) || null;
+      const x = (r.book_id ? byBook.get(r.book_id) : byName.get(this.key(r.company))) || null;
       r.rec = x; r.client_id = x ? x.client_id : null; r.posting = !!(x && x.posting_allowed);
       if (x && x.linked_at && !r.linked_at) r.linked_at = x.linked_at;
     });
@@ -301,6 +304,20 @@ function tallyPlain(devId){
   if (!me) return !devId;
   return tallyFresh(me) || (!!tallyPcOf(me) && others.some(d => tallyPcOf(d) === tallyPcOf(me)));
 }
+// next-fix-hangs-1212 (FINCOM-APP-STAGING-M, staging 12-Dec-2026: the Tally page blocked 2,434 ms, all of it one script,
+// the computers' read (TLight.refresh, tally_devices) going on in the microtasks of its answer): the Clients column asks
+// tallyServe of every linked company, and each ask worked out the name -> GUID list of every computer's beat anew (linked
+// companies x companies reported: tests/run_hangs_1212.py, part D). A beat's list is the same array until the computers
+// are read again (a read makes new ones; nothing changes one in place), so its list is worked out once per array (and
+// again if the key function, ledNm, is another one or the array's length moved): the same GUIDs as before
+const TALLY_SERVE_G = typeof WeakMap === "function" ? new WeakMap() : null;
+function tallyServeGuids(beat){
+  const cs = beat && beat.companies, f = typeof ledNm === "function" ? ledNm : null, was = TALLY_SERVE_G && Array.isArray(cs) ? TALLY_SERVE_G.get(cs) : null;
+  if (was && was.f === f && was.n === cs.length) return was.g;
+  const g = {}; [].concat(cs || []).forEach(c => { if (c && c.name && c.guid) g[LinkRec.key(c.name)] = String(c.guid).trim().toLowerCase(); });
+  if (TALLY_SERVE_G && Array.isArray(cs)) TALLY_SERVE_G.set(cs, {f, n: cs.length, g});
+  return g;
+}
 function tallyServe(company, o){
   o = o || {};
   const k = LinkRec.key(company); if (!k) return null;
@@ -309,7 +326,7 @@ function tallyServe(company, o){
   const fk = rec && LinkRec.folderKey(rec.data_folder), place = fk ? String(rec.computer || "").trim().toLowerCase() + "|" + fk : "";
   tallyServeDevs().forEach(d => {
     const info = d.info || {}, beat = info.beat || {}, br = info.bridges && typeof info.bridges === "object" ? info.bridges : {}, ids = Object.keys(br);
-    const g = {}; [].concat(beat.companies || []).forEach(c => { if (c && c.name && c.guid) g[LinkRec.key(c.name)] = String(c.guid).trim().toLowerCase(); });
+    const g = tallyServeGuids(beat);
     const same = n => { const nk = LinkRec.key(n); return (nk === k || LinkRec.same(n, company)) && (!guid || !g[nk] || g[nk] === guid); };
     (ids.length ? ids : [""]).forEach(id => {
       const b = (id && br[id]) || {}, mine = !id || ids.length === 1 || d.main_bridge === id;
