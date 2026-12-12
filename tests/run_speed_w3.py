@@ -28,9 +28,16 @@ Checks:
       100 at a time as the page is scrolled, the foot the same. Opened again: told (0.7-0.9 s: not yet within LONG_MS);
   G1. GST2B.run's matching the same as before (tests/speed_w3_2b_before.js: the run of origin/staging-next, its memo
       left out), pair for pair, on the same books with made-up 2B lines only tiers 5, 6 and 7 match;
-  (told) the first opening of Purchase, Bank, GST, TDS, Transactions, Daily Check, the Tally page and Today, with their
-      longest task and total blocking time (most of each is the page's own figures worked out the first time and the
-      browser laying the page out: not checked).
+  T5. (speed part 2) Bank, Transactions and GST opened from the sidebar and Today from a client's page, each a first
+      opening (a try after the first: the page loaded again, the client opened, 4 s on the page before it, then the page):
+      every task within LONG_MS - before (origin/staging-next 3530bf06b):
+      Bank 406-465 ms (the page's whole style and layout worked out inside the drawing by the frozen columns' measure,
+      and again by the header's height set on <html>), Transactions 546-768 ms (300 rows of 1,500 bills drawn), GST
+      434-718 ms (the year's grid working out every month's checks), Today 308-440 ms (the aggregate turnover of each
+      year worked out from the open client's books for its due list, in the drawing's task);
+  (told) the first opening of Purchase, TDS, the Overview, Daily Check and the Tally page, with their longest task and
+      total blocking time (most of each is the page's own figures worked out the first time and the browser laying the
+      page out: not checked).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_speed_w3.py
   SPEED_CPU (4), LONG_MS (300), HANG_MS (2000), TRIES (3), COPIES (5), BIG_DIR (a folder with mis_big_books.py's Master.xml and DayBook.xml)"""
 import os, sys, json, shutil, tempfile, threading, functools, subprocess, http.server
@@ -112,6 +119,10 @@ SAME_2B = """([src, reg]) => { const old = (0, eval)(src), sum = (r) => JSON.str
   GST2B._memo = null; t = performance.now(); const n = GST2B.run(reg), tn = performance.now() - t;
   const tiers = {}; n.pairs.forEach(x => { tiers[x.tier] = (tiers[x.tier] || 0) + 1; });
   return {same: sum(a) === sum(n), pairs: n.pairs.length, only2b: n.only2b.length, tiers, ms_before: Math.round(ta), ms_now: Math.round(tn)}; }"""
+# T5 (speed part 2): the first openings checked within LONG_MS, and what they took before (origin/staging-next 3530bf06b)
+CHECKED = {"Bank": "406-465 ms", "Transactions": "546-768 ms", "GST": "434-718 ms", "Today": "308-440 ms"}
+# (the page each is opened from, as in the first try: the page before it here)
+PREV = {"Bank": "Purchase", "Transactions": "Bank", "GST": "Transactions"}
 RECON_ROWS = "() => { const t = document.querySelector('#recon2b'); return t ? {rows: t.querySelectorAll('tbody tr[data-no]').length, foot: (t.querySelector('tfoot') || {}).innerText || '', grow: !!t.querySelector('tr[data-lt-grow]')} : null; }"
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -189,12 +200,24 @@ try:
         ok(ms <= LONG_MS and st[:3] == ["company", "dash", True] and st[3] == info["v"],
            "T1. the large client opened from Today, its books read from the store: the longest task %d ms (at most %d; 380-520 before), total blocking %d ms, tries %s; on %s" % (ms, LONG_MS, tbt, tries, st))
         told = []
+        # T5: a try after the first is a first opening again: the page loaded afresh (nothing of the screens' files, styles or
+        # figures kept from the try before), the client opened, and a while on the page it is opened from (prev), as in the
+        # first try
+        def again(k, prev):
+            if not k: return
+            pg.reload(); pg.wait_for_timeout(2500); pg.evaluate(BOOT); pg.wait_for_timeout(2000)
+            pg.evaluate("(cid) => FinComNav.go(() => goClient(cid))", cid); pg.wait_for_function(OPENED, timeout=60000); pg.wait_for_timeout(8000)
+            if prev: pg.evaluate(SIDE, prev); pg.wait_for_timeout(4000)
         for side, wait in [("Purchase", 5000), ("Bank", 5000), ("Transactions", 5000), ("GST", 5000), ("TDS", 5000), ("Overview", 4000)]:
             def go(k, side=side):
                 if k: pg.evaluate(SIDE, "Overview" if side != "Overview" else "Purchase"); pg.wait_for_timeout(4000)
-            # (once: a second opening finds the page's figures kept from the first)
-            m, t, tr = measure(pg, cdp, lambda: pg.evaluate(SIDE, side), wait, before=go, label=side, tries=1)
-            told.append(("%s opened from the sidebar" % side, m, t, tr))
+            if side in CHECKED:
+                m, t, tr = measure(pg, cdp, lambda: pg.evaluate(SIDE, side), wait, before=lambda k, side=side: again(k, PREV[side]), label=side)
+                ok(m <= LONG_MS, "T5. %s opened from the sidebar, its first opening: the longest task %d ms (at most %d; %s before), total blocking %d ms, tries %s" % (side, m, LONG_MS, CHECKED[side], t, tr))
+            else:
+                # (once: a second opening finds the page's figures kept from the first)
+                m, t, tr = measure(pg, cdp, lambda: pg.evaluate(SIDE, side), wait, before=go, label=side, tries=1)
+                told.append(("%s opened from the sidebar" % side, m, t, tr))
             if side in ("Bank", "GST", "Transactions", "TDS"):
                 m2, t2, tr2 = measure(pg, cdp, lambda: pg.evaluate("() => window.render()"), 2000, label=side + " drawn again")
                 if side == "TDS":
@@ -224,6 +247,11 @@ try:
             r2 = pg.evaluate(RECON_ROWS) or {}
             ok(r2.get("rows", 0) > r.get("rows", 0) and r2.get("foot") == foot, "     scrolled down: more rows drawn (%d, then %d), the foot the same" % (r.get("rows", 0), r2.get("rows", 0)))
         for home, label in [("daily", "Daily Check"), ("tally", "the Tally page"), ("today", "Today")]:
+            if label in CHECKED:
+                # (T5: each try from the client's page, the due list's figures kept from the try before let go of)
+                m, t, tr = measure(pg, cdp, lambda: pg.evaluate("(h) => FinComNav.go(() => navHome(h))", home), 5000, before=lambda k: again(k, None), label=label)
+                ok(m <= LONG_MS, "T5. %s opened from a client's page, its first opening: the longest task %d ms (at most %d; %s before), total blocking %d ms, tries %s" % (label, m, LONG_MS, CHECKED[label], t, tr))
+                continue
             m, t, tr = measure(pg, cdp, lambda: pg.evaluate("(h) => FinComNav.go(() => navHome(h))", home), 5000, before=(lambda k: (pg.evaluate("(cid) => FinComNav.go(() => goClient(cid))", cid), pg.wait_for_timeout(4000)) if k else None), label=label, tries=1)
             told.append(("%s opened" % label, m, t, tr))
         print("\n  (told, not checked: the first opening of each page)")

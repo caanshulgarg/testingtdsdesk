@@ -24,7 +24,7 @@ export function loadFAR() {
 }
 export function loadFSX() {
   if (globalThis.FSX && globalThis.FAR) return Promise.resolve(globalThis.FSX);
-  return fsxLoad || (fsxLoad = Promise.all([import("../../../../src/js/78-reports.js"), loadFAR(), import("../../../../src/js/77-audit.js")]).then(() => { try { render(); } catch (e) { /* the next drawing shows it */ } return globalThis.FSX; },
+  return fsxLoad || (fsxLoad = Promise.all([import("../../../../src/js/78-reports.js"), loadFAR(), import("../../../../src/js/77-audit.js"), import("../../../../src/js/69-tds-26as.js")]).then(() => { try { render(); } catch (e) { /* the next drawing shows it */ } return globalThis.FSX; },
     (e) => { fsxLoad = null; if (staleReload(e, true)) throw e; S.rxLoadFailed = String((e && e.message) || e); try { render(); } catch (x) { /* */ } throw e; }));
 }
 

@@ -7,6 +7,8 @@ import * as TM from "../../../server/_shared/tdsmatch.js";
 Object.assign(globalThis, TM);
 // 24Q's text file and its download (TDS24Q_FILE, payFvuDownload: src/js/73-tds-24q-file.js)
 import "../../../src/js/73-tds-24q-file.js";
+// speed part 2: AS26 (26AS / AIS against the books, src/js/69-tds-26as.js), out of legacy.js, with the TDS screens
+import "../../../src/js/69-tds-26as.js";
 import "../../../src/js/70-traces-files.js";
 import "../../../src/js/86-tds-match.js";
 import "../../../src/js/87-pan-check.js";

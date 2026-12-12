@@ -3,3 +3,9 @@
 @property --bk-top { syntax: "*"; inherits: false; }
 @property --bk-dr-h { syntax: "*"; inherits: false; }
 @property --toast-lift { syntax: "*"; inherits: false; }
+@property --head-h { syntax: "*"; inherits: false; }
+/* speed part 2: the frozen columns' offsets (parts/ListTable.jsx useFreeze, set on the table): not inherited by every cell
+   of the table, only passed down to the frozen cells, so a change restyles the rows and those cells, not the whole table */
+@property --lt-frz1 { syntax: "*"; inherits: false; }
+@property --lt-frz2 { syntax: "*"; inherits: false; }
+#app table.lt.lt-frozen > :is(thead, tbody, tfoot), #app table.lt.lt-frozen > :is(thead, tbody, tfoot) > tr, #app table.lt.lt-frozen > :is(thead, tbody, tfoot) > tr > [data-frz] { --lt-frz1: inherit; --lt-frz2: inherit; }

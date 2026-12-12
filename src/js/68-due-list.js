@@ -125,6 +125,16 @@ const DueList = {
     this.cache[co.id] = {key: k, b, items};
     return items;
   },
+  isKept(co, b){ const c = this.cache[co.id]; return !!c && c.b === b && c.key === this.keyOf(b) + co.trackFrom; },
+  async warm(b){
+    const today = this.today();
+    for (const fy of this.fysBetween(this.addDays(today, -this.BACK), this.addDays(today, this.AHEAD))){
+      const y = num(fy.slice(0, 4)) + 1, nfy = y + "-" + String(y + 1).slice(2);
+      await new Promise(ok => setTimeout(ok, 0));
+      if (S.books !== b) return;
+      try { memoScope(() => GSTF.aato(nfy)); } catch (e){ return; }
+    }
+  },
   // {items, missing: [clients with no copy here], at}
   async all(){
     const cos = Object.values(S.companies || {}).filter(c => c && !c.deleted).sort((a, c) => a.name.localeCompare(c.name));
@@ -136,6 +146,10 @@ const DueList = {
       // every client's whole books from the store on each visit and each change of the open client
       const ver = Books.ver[co.id] || 0, sig = b ? "" : fpHash(stableStr(co)) + "|" + this.today(), c = this.cache[co.id];
       if (!b && c && c.stored && c.ver === ver && c.sig === sig){ c.items.forEach(x => items.push(x)); continue; }
+      // speed part 2 (Today opened: one task of 0.3-0.45 s at a 4x slower CPU, most of it each year's aggregate turnover
+      // worked out from the open client's books for its GST returns): the open client's turnovers worked out first, a year
+      // a task, kept as GST keeps its figures (GSTF.aato, below); then its list as before, with the books open then
+      if (b && !this.isKept(co, b)){ await this.warm(b); b = S.books && S.books.cid === co.id && !S.books.loading ? S.books : null; }
       if (!b) b = await Books.load(co.id);
       if (!b || b.cid !== co.id){ missing.push(co); continue; }
       try {
@@ -187,3 +201,12 @@ const DueList = {
     return x.left === 0 ? "Due today" : "Due in " + x.left + " day" + (x.left === 1 ? "" : "s");
   }
 };
+// speed part 2: the aggregate turnover of a year (GSTF.aato, server/_shared/gst3b.js: every outward entry of the year before,
+// for each return's late fee and the due list's GSTR-9C), in a drawing kept as GST keeps its figures (GSTR.keptAll: while
+// the books' entries and everything GST reads are the same), not worked out again for each return and each drawing;
+// outside a drawing worked out as before
+if (typeof GSTF === "object" && typeof GSTF.aato === "function" && !GSTF.aato.kept){
+  const aato0 = GSTF.aato;
+  GSTF.aato = function (fy){ return typeof GSTR === "object" && typeof GSTR.keptAll === "function" ? GSTR.keptAll("aato|" + fy, () => aato0.call(GSTF, fy)) : aato0.call(GSTF, fy); };
+  GSTF.aato.kept = true;
+}

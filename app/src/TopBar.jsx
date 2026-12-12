@@ -3,6 +3,7 @@
 // Was renderTop, clientHeader, topRight, tallyPanelHtml, firmMenuHtml (src/js/02 and 18); actions are doAct(...).
 // calls (stage 1): the one button on a client's page (calls/CallButton.jsx; the call screen loads only when used)
 import CallButton from "./calls/CallButton.jsx";
+import { setLocalVar } from "./lib/localVars.js";
 import TallyPill from "./parts/TallyPill.jsx";
 import TallyLine, { PanelBooks, panelBooksShown } from "./parts/TallyLine.jsx";
 import { TallyStates } from "./parts/TallyStates.jsx";
@@ -316,7 +317,10 @@ function FirmMenu() {
 let headObs = null;
 function watchHead(top) {
   if (headObs || !top || typeof ResizeObserver !== "function") return;
-  headObs = new ResizeObserver(() => document.documentElement.style.setProperty("--head-h", Math.round(top.getBoundingClientRect().height) + "px"));
+  // speed part 2: as the bank page's sizes (lib/localVars.js): not inherited, set on <html> and on the few elements that use
+  // it, and only when it changed. On <html> and inherited, each change had the browser work out the whole page's style again,
+  // in the frame that drew a page (the header changes height as a page changes: Bank opened, about 0.1 s at a 4x slower CPU)
+  headObs = new ResizeObserver(() => setLocalVar("--head-h", Math.round(top.getBoundingClientRect().height) + "px"));
   headObs.observe(top);
 }
 

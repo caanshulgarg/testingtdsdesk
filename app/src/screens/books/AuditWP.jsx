@@ -7,6 +7,8 @@ import CommitBox from "../../parts/CommitBox.jsx";
 import DateBox from "../../parts/DateBox.jsx";
 import Tag from "../../parts/Tag.jsx";
 // AuditWP (src/js/77-audit.js) comes with this screen's file, not in legacy.js (build.py lazy_files)
+// (with AS26, src/js/69-tds-26as.js: the audit's 26AS paper; speed part 2)
+import "../../../../src/js/69-tds-26as.js";
 import "../../../../src/js/77-audit.js";
 
 const m = (v) => money(r2(v || 0));

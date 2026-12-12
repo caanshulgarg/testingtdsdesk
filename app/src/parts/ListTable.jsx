@@ -238,15 +238,34 @@ function useFreeze(freeze) {
   const ref = useRef(null);
   useLayoutEffect(() => {
     const t = ref.current;
-    if (!t || !freeze) return;
+    if (!t || !freeze) return undefined;
     // (speed, 6,000-line statements) every width read first, then only a changed offset written: a write between two
     // reads had the browser lay out the whole table again for each frozen column (about 0.4 s for 500 lines)
-    const hs = [...t.querySelectorAll(":scope > thead > tr > th")], put = [];
-    let left = 0;
-    for (let i = 1; i < freeze && i < hs.length; i++) { left += hs[i - 1].getBoundingClientRect().width; put.push(["--lt-frz" + i, Math.round(left) + "px"]); }
-    put.forEach(([k, v]) => { if (t.style.getPropertyValue(k) !== v) t.style.setProperty(k, v); });
+    // speed part 2 (Bank opened: one task of 0.4-0.65 s at a 4x slower CPU): measured at the frame's start, before it is
+    // painted, not in the drawing's own task, where the first width asked for had the browser work out the style and the
+    // layout of the whole page just drawn there and then; the offsets the table was drawn with (frzGuess) are only
+    // written again when the widths measured differ
+    let f = requestAnimationFrame(() => {
+      f = 0;
+      if (!t.isConnected) return;
+      const hs = [...t.querySelectorAll(":scope > thead > tr > th")], put = [];
+      let left = 0;
+      for (let i = 1; i < freeze && i < hs.length; i++) { left += hs[i - 1].getBoundingClientRect().width; put.push(["--lt-frz" + i, Math.round(left) + "px"]); }
+      put.forEach(([k, v]) => { if (t.style.getPropertyValue(k) !== v) t.style.setProperty(k, v); });
+    });
+    return () => { if (f) cancelAnimationFrame(f); };
   });
   return ref;
+}
+// speed part 2: the frozen columns' offsets as the widths given to the table say (a sized or fitted table), so the table is
+// drawn with them and the measure above (at the frame's start) has nothing to write: a value written there had the browser
+// work out the style of the table's rows again in the frame (lib/localVars.css passes it down to the frozen cells only)
+function frzGuess(cs, w, freeze) {
+  if (!freeze || !w) return null;
+  const o = {};
+  let left = 0;
+  for (let i = 1; i < freeze && i < cs.length; i++) { const x = w[cs[i - 1].k]; if (!(x > 0)) return null; left += x; o["--lt-frz" + i] = Math.round(left) + "px"; }
+  return o;
 }
 
 const sortable = (c) => !!c.v && c.sort !== false && !["pick", "row", "act"].includes(c.role);
@@ -332,6 +351,11 @@ export function ListWrap({ children, className }) {
 // step (next-fix-purchase-click): a list of heavy rows draws fewer at a time (the review table of bills: a box to choose the
 // payment type on each row, 1,500 bills to sort took 2.3 s at 4x drawing 300 of them; FINCOM-APP-STAGING-K)
 const GROW = 300;
+// speed part 2 (Transactions opened: 1,500 bills, 300 rows drawn, one task of 0.5-0.9 s at a 4x slower CPU): the first part
+// drawn is FIRST rows (a list's own smaller step stays), and GROW more each time as before; which lists are drawn in parts
+// is the same (more than step + 200 rows). FIRST rows already reach well past the bottom of the window: the row that
+// stands for the rest is not within 1,500 px of sight when the page opens, so nothing more is drawn until it is scrolled
+const FIRST = 100;
 let ALL = 0;
 const drawAll = (on) => { if (ALL !== on) { ALL = on; try { window.render(); } catch (e) { /* drawn at the next drawing */ } } };
 addEventListener("beforeprint", () => drawAll(1)); addEventListener("afterprint", () => drawAll(0));
@@ -342,10 +366,10 @@ function hookPrint() {
   if (typeof pt === "function" && !pt.all) (window.printTable = function () { drawAll(1); try { return pt.apply(this, arguments); } finally { drawAll(0); } }).all = 1;
 }
 export function useGrow(len, name, step) {
-  const [, draw] = useState(0), ref = useRef(null), at = useRef({ n: step, len, name }), a = at.current;
+  const first = Math.min(step, FIRST), [, draw] = useState(0), ref = useRef(null), at = useRef({ n: first, len, name }), a = at.current;
   // another list, or another search (more than a few rows more or fewer): from the top again; a line posted or ignored
   // far down the list keeps the rows drawn
-  if (a.name !== name || Math.abs(a.len - len) > Math.max(5, a.len / 50)) at.current = { n: step, len, name }; else a.len = len;
+  if (a.name !== name || Math.abs(a.len - len) > Math.max(5, a.len / 50)) at.current = { n: first, len, name }; else a.len = len;
   // next-fix-freezes-7 (FINCOM-APP-STAGING-K): measured once the browser has laid the rows out and painted them itself
   // (afterPaint); a drawing done at once (flushSync: render()) runs this effect in its own task, where the first offsetTop
   // laid out the whole list just drawn there and then
@@ -396,7 +420,8 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
   // a fitted list that scrolls sideways: its last columns stay in view, each at the right by the widths after it (fit.right)
   const rightAt = {};
   if (fitted && fitted.scroll && fitted.pin && fit.right) { let x = 0; [...fit.right].reverse().forEach((k) => { rightAt["--lt-r-" + k] = x + "px"; x += fitted.w[k] || 0; }); }
-  const tstyle = tw ? { ...(style || {}), ...rightAt, width: tw } : style;
+  const fg = frzGuess(cs, w, freeze), tstyle0 = tw ? { ...(style || {}), ...rightAt, width: tw } : style;
+  const tstyle = fg ? { ...(tstyle0 || {}), ...fg } : tstyle0;
   // next-ui-table-filters: the funnels (a list of 3 rows or more, or one filtered), and the rows they let through, from
   // ALL the rows, before the order and the cut (limit)
   const fOn = filters && anyOn(name), lf = filters && (rows.length >= 3 || fOn), all0 = rows;

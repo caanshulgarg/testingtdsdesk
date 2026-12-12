@@ -2,6 +2,8 @@
 // checklist it opens: each check ok or "fix this", its entries (a date opens the entry), and an Excel export. FinCom's own
 // checks only: no AI; on whatever the Assistant switch says.
 import "../../../src/js/99-screen-parts.js";
+// AS26 (src/js/69-tds-26as.js), which the TDS checks read (speed part 2: out of legacy.js); the Assistant's checks too (Assistant.jsx imports this file)
+import "../../../src/js/69-tds-26as.js";
 import { useState } from "react";
 import { Drawer, DrawerContent } from "@/registry/components/drawer/drawer";
 import { ListChecks, FileSpreadsheet } from "lucide-react";
