@@ -152,7 +152,10 @@ function saveAll(all) {
 }
 export function keepLayout(L) {
   if (!canWrite()) return false;
-  const all = allLayouts().filter((x) => x.id !== L.id && !(x.fp === L.fp && !x.deleted));
+  // (re-review) an older layout of the same statement is tombstoned, never just dropped (a dropped one would come back
+  // from another computer in the firm merge)
+  const at = new Date().toISOString(), by = me();
+  const all = allLayouts().filter((x) => x.id !== L.id).map((x) => (x.fp === L.fp && !x.deleted ? Object.assign({}, x, { at, deleted: { at, by } }) : x));
   return saveAll(all.concat([L]));
 }
 export function removeLayout(id) {
@@ -220,11 +223,13 @@ export function first(best, pages, opts, diag) {
 export function judge(p, pages, file, diag, opts) {
   const d = diag || {}, L = d.look || {};
   if (!(d.textChars >= 50) || L.scanned) return;
+  // (re-review) another kind of document (an invoice, a GST report): never asked, read or not (said as before)
+  if (L.kind || L.hard) return;
   if (!verdict(p).bad) return;
   if (!p) {
-    // nothing read: asked only for a file that looks like a statement (dated lines with amounts, no other kind of
-    // document), and never while Claude can read it by itself (readStatement's last reader, as before)
-    if (L.kind || L.hard || !(L.dl2 >= 3)) return;
+    // nothing read: asked only for a file that looks like a statement (dated lines with amounts), and never while
+    // Claude can read it by itself (readStatement's last reader, as before)
+    if (!(L.dl2 >= 3)) return;
     if (opts && opts.claudeLast && typeof claudeReady === "function" && claudeReady()) return;
   }
   const b = typeof B === "function" ? B() : null;
@@ -235,7 +240,9 @@ export function judge(p, pages, file, diag, opts) {
 // the asks waiting, one per file, shown one at a time (parts/bank/LayoutAsk.jsx)
 let seq = 0;
 export function ask(b, a) {
-  b.layoutAsks = (b.layoutAsks || []).filter((x) => x.file !== a.file && x.file.name !== a.file.name).concat([Object.assign({ seq: ++seq }, a)]);
+  // (re-review) the same file asked once: by the file itself, or its name, size and date together (two files of one name stay two)
+  const same = (f, g) => f === g || (!!f && !!g && f.name === g.name && f.size === g.size && f.lastModified === g.lastModified);
+  b.layoutAsks = (b.layoutAsks || []).filter((x) => !same(x.file, a.file)).concat([Object.assign({ seq: ++seq }, a)]);
 }
 export function done(b, a) { b.layoutAsks = (b.layoutAsks || []).filter((x) => x !== a); }
 // the statement read with the columns marked: now, or once the read under way has ended (never dropped)

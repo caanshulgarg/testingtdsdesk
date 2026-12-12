@@ -194,7 +194,7 @@ async function readStatement(file, progress, force, opts){
         if (typeof bankLook === "function" && diag.textChars >= 50) bankLook(diag, pages);
         if (diag.textChars >= 50) consider("PDF without headings", parseByLines(pages));
         // columns marked, or a layout learned for a reading that does not tie (app/src/lib/bankLayout.js)
-        if (diag.textChars >= 50 && opts && (opts.ask || opts.layout) && window.loadBankLayout) BL = await loadBankLayout().catch(() => null);
+        if (diag.textChars >= 50 && opts && (opts.ask || opts.layout) && typeof window === "object" && window.loadBankLayout) BL = await loadBankLayout().catch(() => null);
         const l = BL && BL.first(best && best.p, pages, opts, diag); if (l){ best = {p: l, method: l.how}; return done(); }
       } catch (e){ note("PDF without headings", null, e); }
     }
