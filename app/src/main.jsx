@@ -174,6 +174,9 @@ function start() {
   }
   adopt();
   try { installAutopost(); } catch (e) { /* never in the way of the page */ }
+  // next-fix-firmmerge: the firm record and a client's setup saved as a patch, merged on the server (lib/firmMerge.js; until
+  // it is in, and where the server lacks record_merge, the old save)
+  import("./lib/firmMerge.js").then((m) => m.install()).catch(() => {});
   createRoot(document.getElementById("react-root")).render(<Root />);
   watchFresh();
   // the other screens' files (screens/lazy.js), fetched once the first page is up. next-speed-2 (the speed plan, #10): and
