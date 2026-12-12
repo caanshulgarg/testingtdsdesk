@@ -156,7 +156,7 @@ function Layout({ label, groups, current, pick, children, scope, cid, foot, top,
 
 const Card = ({ title, note, danger, children }) => (
   <section className={"setcard" + (danger ? " danger" : "")}>
-    {title && <h3>{title}</h3>}{note && <p className="note">{note}</p>}{children}
+    {title && <h3 className="setcard-h">{title}</h3>}{note && <p className="note">{note}</p>}{children}
   </section>
 );
 

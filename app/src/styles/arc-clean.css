@@ -110,7 +110,10 @@
 .bk-actionbar .ab-why > summary .ab-i { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 50%; font-size: 11px; font-weight: 700; font-style: normal; }
 .bk-actionbar .ab-why > .ab-why-pop { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 50; width: min(440px, calc(100vw - 32px)); padding: 10px 12px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised, var(--surface)); box-shadow: var(--shadow-floating); color: var(--foreground); font-size: 13px; white-space: normal; }
-.bk-actionbar .ab-why-pop > * + * { margin-top: 6px; }
+/* next-fix-tally-style (FINCOM-APP-STAGING-Z): was `> * + *`. A rule ending in "any element after another" cannot be tied to a
+   class, an id or an attribute, so Chromium restyled the whole subtree of ANY parent an element was put into or taken from,
+   anywhere on the page (Tally's Advanced, drawn a part at a time: 2.1 s of style). The pop's two lines, named */
+.bk-actionbar .ab-why-pop > .none-ready + .note { margin-top: 6px; }
 .bk-actionbar .ab-why-pop .none-ready { color: var(--bad); }
 @media (max-width: 600px) {
   .actionbar { flex-wrap: nowrap; gap: 8px; padding: 6px 12px; }
@@ -142,7 +145,8 @@
 .howto > summary:hover { color: var(--foreground); }
 .howto[open] > div { max-width: 720px; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
 .howto[open] > div p { margin: 0; }
-.howto[open] > div p + p { margin-top: 6px; }
+/* next-fix-tally-style (FINCOM-APP-STAGING-Z): not `p + p` (see .ab-why-pop above); the fold's lines are all paragraphs */
+.howto[open] > div p:not(:first-child) { margin-top: 6px; }
 
 /* ---------- Reports: a plain list of the reports, by area ---------- */
 .rpt-index { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
@@ -152,7 +156,8 @@
 .rpt-heads { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; padding: 0; list-style: none; color: var(--text-secondary); font-size: 13px; }
 .rpt-heads b { color: var(--foreground); font-variant-numeric: tabular-nums; font-weight: 600; }
 .rpt-list { margin: 0; padding: 0; list-style: none; }
-.rpt-list > li + li { border-top: 1px solid var(--border-subtle, var(--border)); }
+.rpt-list > li:not(:first-child) {   /* next-fix-tally-style (FINCOM-APP-STAGING-Z): not `li + li` */
+ border-top: 1px solid var(--border-subtle, var(--border)); }
 .rpt-row, .rpt-list .rpt-link { display: flex; flex-direction: row; width: 100%; border-radius: 0; align-items: baseline; gap: 4px 12px; padding: 9px 2px; border: 0; background: transparent; color: var(--foreground); font: inherit; text-align: left; cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard); }
 .rpt-row b { flex: 0 0 auto; font-size: 14px; font-weight: 500; }
@@ -177,7 +182,9 @@
    notices on the page are plain lines in the page, not boxes of their own (the rest are in the bell) ---------- */
 #app:has(.alert-line) :is(.bk-alert, .bk-warn):not(.alert-line) { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--text-secondary); }
 #app:has(.alert-line) :is(.bk-alert, .bk-warn).bad:not(.alert-line) { color: var(--bad); }
-#app:has(.alert-line) .bk-alert.not-read b { color: var(--foreground); }
+/* next-fix-tally-style (FINCOM-APP-STAGING-Z): the name in the line (parts/NotRead.jsx .not-read-what), not every <b>: a rule under #app:has() whose last part
+   is a bare tag had every <b> of the page restyled whenever an element was put in or taken out anywhere */
+#app:has(.alert-line) .bk-alert.not-read .not-read-what { color: var(--foreground); }
 /* its two-word headings may take two lines rather than widen the list */
 #app table.lt.revtbl thead th, #app table.lt.revtbl thead th .lt-sort, #app table.lt.revtbl thead th .colh { white-space: normal; }
 #app .revfilter .colpick { margin-left: auto; }

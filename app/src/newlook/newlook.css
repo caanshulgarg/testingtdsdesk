@@ -234,7 +234,8 @@ html.nl .nle-foot { display: flex; justify-content: flex-end; gap: 8px; padding:
   /* (fourth review M1) the New-ledger hint short of room: the group gives way first, then the name, never below about
      ten letters of it */
   html.nl #app table.bk-table:not(.cards) td.lg .nl-hint b { min-width: 9.5ch; }
-  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint b + .nl-k { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* next-fix-tally-style (FINCOM-APP-STAGING-Z): the words after the name (were `b + .nl-k`, a sibling rule Chromium cannot tie to a class) */
+  html.nl #app table.bk-table:not(.cards) td.lg .nl-hint .nl-txt > .nl-k:not(:first-child) { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* (fifth review M1, M2) still short of room (nlPlace.js .nl-short): the name only, then Create; the words stay in the hint's
      title and aria-label */
   html.nl #app table.bk-table:not(.cards) td.lg .nl-hint.nl-short .nl-k { display: none; }
@@ -267,9 +268,11 @@ html.nl #app .bk-smart .bs-dt .dt-s, html.nl #app .bk-smart td.vt .vt-code { dis
 /* the bank's bar with nothing to say (screens/Bank.jsx BankBar): not seen, unless a question is drawn in it */
 html.nl .bk-actionbar.nl-bankbar-quiet:not(:has([data-post-ask])) { display: none; }
 /* the status as a dot: its words by keyboard too (on the line holding the focus), not only on hover */
+/* (next-fix-tally-style (FINCOM-APP-STAGING-Z): the dot by its data-words, not .tag: under tr:has(:focus-visible) every .tag of the page, the Tally page's
+   too, was restyled whenever an element was put in or taken out anywhere) */
 @media (min-width: 601px) {
   html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) td.bs-st { position: relative; }
-  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) tr:has(:focus-visible) td.bs-st .tag::after { content: attr(data-words); position: absolute; z-index: 6; left: 50%; top: 100%;
+  html.nl #app .bk-smart table.bk-table.lt-tight:not(.cards) tr:has(:focus-visible) td.bs-st [data-words]::after { content: attr(data-words); position: absolute; z-index: 6; left: 50%; top: 100%;
     transform: translateX(-50%); white-space: nowrap; font-size: 12px; line-height: 1.4; padding: 2px 6px; border-radius: 4px; color: var(--surface, #fff); background: var(--text, #222); }
 }
 /* the Rules tab shows the rules only, at every width: not the statement's row, its banners, the lines' tabs or "Back to

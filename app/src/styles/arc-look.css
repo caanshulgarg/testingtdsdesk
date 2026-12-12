@@ -140,7 +140,9 @@ nav.sbar button[role="tab"] .sbar-n { margin-left: 6px; }
   font-family: var(--font-body); font-size: var(--text-lg, 17px); font-weight: 600; letter-spacing: var(--tracking-body); line-height: var(--leading-body, 1.5);
   overflow-wrap: anywhere; }
 #confirmBox .cbx > :not(h2):not(.row) { margin-left: var(--space-6, 24px); margin-right: var(--space-6, 24px); }
-#confirmBox .cbx > h2 + * { margin-top: var(--space-5, 20px); }
+/* next-fix-tally-style (FINCOM-APP-STAGING-Z): was `h2 + *`, a rule Chromium cannot tie to a class, an id or an attribute (each
+   element put in or taken out restyled its parent's whole subtree, on every page). The title (#cbxT) and the text after it */
+#confirmBox .cbx > #cbxT + .note { margin-top: var(--space-5, 20px); }
 #confirmBox .cbx > .note { color: var(--text-secondary); }
 #confirmBox .cbx > .note b, #confirmBox .cbx > .note strong { color: var(--foreground); }
 #confirmBox .cbx > .row { position: sticky; bottom: 0; flex-wrap: wrap; gap: 8px; margin: var(--space-6, 24px) 0 0 !important;
