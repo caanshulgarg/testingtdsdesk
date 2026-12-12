@@ -188,7 +188,7 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
     heads: Object.fromEntries(H.map((h) => [h, {type: data.heads[h][0], stat: data.heads[h][1], it: ""}])), allocs: al, pays: [], vouchers: {pv1: {alter: 1, day: "2026-10-31", type: "Payroll", no: "45"}}};
   S.books = b;
   window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.25", caps: ["payrollEmployees"]}, answer: "ok", vno: 100, journal: null, co: null,
-    cloudCo: null, cloudDown: false, claimNo: false, failIds: [], forceTp: false, pushes: 0};
+    cloudCo: null, cloudDown: false, claimNo: false, failIds: [], forceTp: false, nowKind: null, pushes: 0};
   // the firm account's push of the client's record to FinCom's cloud, and the cloud's copy read back (down: nothing arrives)
   window.cloudPushNow = async () => { const F = window.__f; F.pushes++; if (!F.cloudDown) F.cloudCo = JSON.parse(JSON.stringify(S.companies.c1)); };
   const LED = Object.keys(b.under || {});
@@ -213,7 +213,7 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
       F.entry = {id: "00000000-0000-4000-8000-000000000911", client_id: "c1", source: "payroll", dedupe: "payroll:" + body.ym, work_ref: "", state: "ready", updated_at: new Date().toISOString(), why: "Payroll Nov 2026", reason: "Payroll", evidence: [], checks: [],
         voucher: jm ? F.journal : {type: "Payroll", kind: "tallyPayroll", date: "20261130", no: "", party: "Salary Payable", period: body.ym, book: "", lines: [], n: rs.length, gross: sum("gross"), net: sum("net"),
           ded: {tds: sum("tds"), pt: sum("profTax"), pf: sum("pf"), esi: sum("esi"), other: sum("otherDed")}, narration: "Salary for Nov 2026 as per the salary sheet (" + rs.length + " employees)"}};
-      return {kind: "made", id: F.entry.id, state: "ready"}; }
+      return {kind: F.nowKind || "made", id: F.entry.id, state: "ready"}; }
     return {}; };
   window.saveBooks = async () => ({ok: true});
   const sc = Store.saveCompany; Store.saveCompany = (c) => { window.__f.co = JSON.parse(JSON.stringify({payrollLines: c.payrollLines || null, payrollLinesInfo: c.payrollLinesInfo || null, payrollMethod: c.payrollMethod || null, payrollJournal: c.payrollJournal || null})); try { sc.call(Store, c); } catch (e) {} };
@@ -420,7 +420,15 @@ try:
         pg.click("[data-fix-choice=journal]"); settle(pg, 200); press()
         ok(not F(pg, "posts") and "still a payroll voucher, not a journal, so nothing was sent" in txt(pg, "[data-step=post]") and pg.locator("[data-remake]").count() == 1 and "entry_claim" not in F(pg, "rpc"),
            "the entry made is still a payroll voucher: refused, nothing claimed or sent, “Make it again as a journal” offered")
-        pg.evaluate("() => { window.__f.forceTp = false; return true; }")
+        # (11-Dec-2026) pressed, and the cloud gives back "already" with the payroll voucher again: a plain next step, not a loop
+        pg.evaluate("() => { window.__f.nowKind = 'already'; window.__f.fn = []; return true; }")
+        pg.evaluate(GATE); pg.click("[data-remake]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
+        pw = txt(pg, "[data-step=post]"); nf = [x for x in F(pg, "fn") if x.get("action") == "payroll_now"]
+        ok(nf and nf[-1].get("press") is True and not F(pg, "posts") and "entry_claim" not in F(pg, "rpc")
+           and "FinCom’s cloud still has the payroll voucher for Nov 2026. Press Make it again once more; if it stays, tell support." in pw
+           and "still a payroll voucher, not a journal" not in pw and pg.locator("[data-remake]").count() == 1,
+           "made again, still the payroll voucher (already): nothing sent, a plain next step said, Make it again still offered (%s)" % pw[:240])
+        pg.evaluate("() => { window.__f.forceTp = false; window.__f.nowKind = null; return true; }")
         pg.evaluate(GATE); pg.click("[data-remake]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
         co = F(pg, "co"); posts = F(pg, "posts"); jx = (posts[-1]["vouchers"][0].get("xml", "") if posts and posts[-1].get("vouchers") else "")
         ok(co["payrollJournal"] and "202611" in co["payrollJournal"] and F(pg, "fn") and F(pg, "fn")[-1].get("action") == "payroll_now", "November set as a journal (this month only), its entry made first")
