@@ -205,6 +205,7 @@ function Detail({ v }) {
           <Field x={x} ro={fro} label="Cess" k="cess" type="number" /><Field x={x} ro={fro} label="Invoice total" k="total" type="number" />
           <label><span>Supply</span><select data-sv-supply="" value={x.supply || ""} disabled={fro} onChange={(ev) => salesSetField("supply", ev.target.value)}><Supplies /></select></label>
         </div>
+        {v.sheet && v.sheet.madeNo && <p className="note" data-sv-made-no={v.id}>The invoice number was made by FinCom: the sheet it came from has no invoice number (FinCom numbers such rows date-wise).</p>}
         {/* (next-fix-sales-map-hsn) a sheet's HSN / SAC codes on an invoice with no item lines of its own */}
         {!(x.items || []).length && (x.hsns || [x.hsn]).filter(Boolean).length > 0 && <p className="note" data-sv-hsn={v.id}>HSN / SAC: {(x.hsns || [x.hsn]).filter(Boolean).join(", ")}</p>}
         {(x.items || []).length > 0 && <div className="bk-tablewrap" style={{ marginTop: 10 }}><table className="bk-table" data-statement="">
