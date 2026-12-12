@@ -438,7 +438,21 @@ function bridgeOf(dev: any, body: any, shadow: boolean) {
     ...cleanTell(body, dev?.info?.bridges?.[id]?.tell, Date.now()),
     // next-fix-payroll-flow: what the bridge says it takes beyond the usual, from a fixed list ("payrollEmployees": a
     // payroll employee created in Tally); absent on a bridge that does not say
-    ...capsOf(body) } };
+    ...capsOf(body),
+    // bridge 2.5.27 (exactnames2527.go): names in Tally that carry a hidden character, for the page's warning
+    ...hiddenNamesOf(body) } };
+}
+// [[company, kind, name as shown, name as in Tally]], at most 100, each text at most 200 characters, the kind from a
+// fixed list; absent on a bridge that does not say
+const HIDDEN_KINDS = ["employee", "payHead", "ledger", "costCategory", "voucherType", "costCentre", "group"];
+function hiddenNamesOf(body: any): { hiddenNames?: string[][] } {
+  if (!Array.isArray(body?.hiddenNames)) return {};
+  const s = (v: unknown) => typeof v === "string" ? v.replace(/\u0000/g, "").slice(0, 200) : "";
+  const out: string[][] = [];
+  for (const r of body.hiddenNames.slice(0, 100) as any[]) {
+    if (Array.isArray(r) && r.length === 4 && HIDDEN_KINDS.includes(r[1]) && s(r[0]) && s(r[2]) && s(r[3])) out.push([s(r[0]), r[1], s(r[2]), s(r[3])]);
+  }
+  return { hiddenNames: out };
 }
 const BRIDGE_CAPS = ["payrollEmployees"];
 function capsOf(body: any): { caps?: string[] } {

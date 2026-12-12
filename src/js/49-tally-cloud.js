@@ -836,7 +836,9 @@ const TCloud = {
           recorderOff: b.recorderOff || null,
           // next-fix-payroll-flow: what this bridge says it takes beyond the usual (e.g. "payrollEmployees": a payroll
           // employee created in Tally), as its heartbeat names them; none before
-          caps: Array.isArray(b.caps) ? b.caps.map(String) : []}); });
+          caps: Array.isArray(b.caps) ? b.caps.map(String) : [],
+          // bridge 2.5.27: names in Tally that carry a hidden character ([company, kind, shown, exact]), for the warning
+          hiddenNames: Array.isArray(b.hiddenNames) ? b.hiddenNames : []}); });
       if (!br.v1 && info.beat) rows.push({device: d, id: "v1", computer: info.computer || d.name, user: info.user || "", version: info.beat.version || d.version || "",
         main: !main, at: info.beat.at, tally: info.beat.tallyState || (info.beat.tally ? "open" : "closed"), open: info.beat.open || [], go: false});
       if (info.shadow && !Object.keys(br).some(id => id !== "v1")) rows.push({device: d, id: "", computer: info.computer || d.name, user: info.user || "", version: info.shadow.version || "",

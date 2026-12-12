@@ -70,6 +70,8 @@ type empRow struct {
 	name, parent, category   string
 	group                    bool
 	pan, joined, left, desig string
+	// 2.5.27 (exactnames2527.go): the name exactly as Tally gave it; never in arr(), the list's fingerprint or the cloud
+	raw string
 }
 
 func (r empRow) arr() []any {
@@ -119,6 +121,7 @@ func empRowsOf(raw string) ([]empRow, int, int64) {
 	var out []empRow
 	var top int64
 	dropped := 0
+	exact := exactNamesOf(raw, "COSTCENTRE", false) // 2.5.27: each name exactly as Tally holds it
 	for _, n := range xmlDoc(raw).All("COSTCENTRE") {
 		mid := digits(nt(n, "MASTERID"))
 		if mid > top {
@@ -143,7 +146,7 @@ func empRowsOf(raw string) ([]empRow, int, int64) {
 		}
 		out = append(out, empRow{guid: g, mid: mid, alter: digits(nt(n, "ALTERID")), name: name,
 			parent: re(`^\W*Primary$`).ReplaceAllString(payText(nt(n, "PARENT"), 200), ""), category: payText(nt(n, "CATEGORY"), 200), group: group,
-			pan: pan, joined: payDate(nt(n, "DATEOFJOIN")), left: payDate(nt(n, "DEACTIVATIONDATE")), desig: payText(nt(n, "DESIGNATION"), 100)})
+			pan: pan, joined: payDate(nt(n, "DATEOFJOIN")), left: payDate(nt(n, "DEACTIVATIONDATE")), desig: payText(nt(n, "DESIGNATION"), 100), raw: or(exact[g], name)})
 	}
 	return out, dropped, top
 }
@@ -270,7 +273,8 @@ func employeesCheckWith(company string, preferred int, o empOpt) (int, int, erro
 		empReadMu.Unlock()
 	}()
 	if rd == nil {
-		if e != nil && truthy(e["sent"]) && toI64(e["after"]) >= m {
+		// 2.5.27: a list read before the bridge kept Tally's exact names is read once more, the counter moved or not
+		if e != nil && truthy(e["sent"]) && toI64(e["after"]) >= m && truthy(e["exact"]) {
 			return 0, 0, nil // the master counter has not moved since the list was read
 		}
 		if t, ok := parseTime(str(e["at"])); e != nil && ok && nowFn().Sub(t) < empGap() && !nowFn().Before(t) {
@@ -314,7 +318,13 @@ func employeesCheckWith(company string, preferred int, o empOpt) (int, int, erro
 		rows = append(rows, r)
 	}
 	h := empHash(rows)
-	ne := M{"company": company, "guid": guid, "after": rd.bound, "at": nowFn().Format(time.RFC3339), "n": len(rows), "hash": h, "sent": true}
+	ne := M{"company": company, "guid": guid, "after": rd.bound, "at": nowFn().Format(time.RFC3339), "n": len(rows), "hash": h, "sent": true, "exact": true}
+	// 2.5.27 (exactnames2527.go): the payroll list's names exactly as Tally holds them, kept on this computer only
+	ex := map[string]string{}
+	for _, r := range rows {
+		ex[r.guid] = or(r.raw, r.name)
+	}
+	exactNoteWhole(company, exEmployee, ex)
 	if e != nil && str(e["hash"]) == h && truthy(e["sent"]) || e == nil && len(rows) == 0 {
 		// the same list as FinCom has (or a company with no payroll that never sent one): nothing to send
 		empPut(key, ne)

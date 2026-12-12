@@ -911,9 +911,19 @@ func jobWorker(dir string) {
 	}
 	// what cannot be sent at all (no valid date, not a voucher or master) is said now
 	var masters, vouchers []M
+	exact := exactIndexOf(company) // 2.5.27 (exactnames2527.go): each master named as Tally holds it
 	for _, it := range todo {
 		x := str(it["xml"])
-		why := cannotSend(x)
+		y, nx, why := exactRewrite(exact, x)
+		if why == "" {
+			if nx > 0 {
+				writeLog(fmt.Sprintf("  %s %s: %d name(s) sent exactly as Tally has them (hidden characters kept)", str(it["kind"]), str(it["id"]), nx))
+			}
+			x = y
+			why = cannotSend(x)
+		} else {
+			writeLog("  " + str(it["kind"]) + " " + str(it["id"]) + ": NOT SENT: " + why)
+		}
 		if why == "" && str(it["kind"]) != "master" && reEmpMark.MatchString(x) {
 			// an employee master filed among the vouchers would refuse the whole batch it joins: kept apart, said now
 			why = "A payroll employee is sent to Tally on its own, as a master, never among vouchers."

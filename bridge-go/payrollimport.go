@@ -45,17 +45,20 @@ var (
 	// any letter case and spacing, either quote (review of 9b30a5702, B1): such a body is never the plain Import's
 	rePayrollMarks = regexp.MustCompile(`(?i)<\s*/?\s*(EMPLOYEEENTRIES\.LIST|PAYHEADALLOCATIONS\.LIST|CATEGORYENTRY\.LIST)\b|OBJVIEW\s*=\s*["']\s*PAYSLIP\s+VOUCHER\s+VIEW`)
 	prText         = `((?:[^<>&]|&(?:amp|lt|gt|quot|apos);)*)`
-	prAmt          = `(-?\d{1,10}\.\d{2})`                                                                                                               // at most 10 digits of rupees (B2: no sum can overflow)
-	rePrOpen       = regexp.MustCompile(`^<VOUCHER VCHTYPE="((?:[^"<>&]|&(?:amp|lt|gt|quot|apos);)*)" ACTION="Create" OBJVIEW="` + payrollView + `">\n`) // no REMOTEID (M1: Create only, never an existing object)
+	// 2.5.27 (exactnames2527.go): a master's name as Tally holds it may carry a line break, a tab or Tally's reserved-name
+	// marker or a no-break space, sent as references (&#13;&#10;, &#9;, &#4;, &#160;): in a name only, never elsewhere
+	prName   = `((?:[^<>&]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*)`
+	prAmt    = `(-?\d{1,10}\.\d{2})`                                                                                                                                  // at most 10 digits of rupees (B2: no sum can overflow)
+	rePrOpen = regexp.MustCompile(`^<VOUCHER VCHTYPE="((?:[^"<>&]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*)" ACTION="Create" OBJVIEW="` + payrollView + `">\n`) // no REMOTEID (M1: Create only, never an existing object)
 	// 2.5.26 (next-fix-payroll-xml): the shape of Tally's own export of a hand-made Payroll voucher: the salary payable
 	// ledger the voucher's party (PARTYLEDGERNAME), the pay slip flags (VCHENTRYMODE Payslip, ASPAYSLIP Yes, ISCOSTCENTRE
 	// No), each employee's and pay head's sort order, and no ledger line (Tally makes the ledger side from the pay heads)
 	prSort   = `([1-9]\d{0,2})`
-	rePrHead = regexp.MustCompile(`^<DATE>(\d{8})</DATE>\n<EFFECTIVEDATE>(\d{8})</EFFECTIVEDATE>\n<VOUCHERTYPENAME>` + prText + `</VOUCHERTYPENAME>\n<PARTYLEDGERNAME>` + prText +
+	rePrHead = regexp.MustCompile(`^<DATE>(\d{8})</DATE>\n<EFFECTIVEDATE>(\d{8})</EFFECTIVEDATE>\n<VOUCHERTYPENAME>` + prName + `</VOUCHERTYPENAME>\n<PARTYLEDGERNAME>` + prName +
 		`</PARTYLEDGERNAME>\n<NARRATION>` + prText + `</NARRATION>\n<PERSISTEDVIEW>` + payrollView + `</PERSISTEDVIEW>\n<VCHENTRYMODE>` + payrollMode +
-		`</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n<CATEGORYENTRY\.LIST>\n<CATEGORY>` + prText + `</CATEGORY>\n`)
-	rePrEmp  = regexp.MustCompile(`^<EMPLOYEEENTRIES\.LIST>\n<EMPLOYEENAME>` + prText + `</EMPLOYEENAME>\n<EMPLOYEESORTORDER>` + prSort + `</EMPLOYEESORTORDER>\n<AMOUNT>` + prAmt + `</AMOUNT>\n`)
-	rePrPay  = regexp.MustCompile(`^<PAYHEADALLOCATIONS\.LIST>\n<PAYHEADNAME>` + prText + `</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>` + prSort + `</PAYHEADSORTORDER>\n<AMOUNT>` + prAmt + `</AMOUNT>\n</PAYHEADALLOCATIONS\.LIST>\n`)
+		`</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n<CATEGORYENTRY\.LIST>\n<CATEGORY>` + prName + `</CATEGORY>\n`)
+	rePrEmp  = regexp.MustCompile(`^<EMPLOYEEENTRIES\.LIST>\n<EMPLOYEENAME>` + prName + `</EMPLOYEENAME>\n<EMPLOYEESORTORDER>` + prSort + `</EMPLOYEESORTORDER>\n<AMOUNT>` + prAmt + `</AMOUNT>\n`)
+	rePrPay  = regexp.MustCompile(`^<PAYHEADALLOCATIONS\.LIST>\n<PAYHEADNAME>` + prName + `</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>` + prSort + `</PAYHEADSORTORDER>\n<AMOUNT>` + prAmt + `</AMOUNT>\n</PAYHEADALLOCATIONS\.LIST>\n`)
 	rePrEnd  = regexp.MustCompile(`^</EMPLOYEEENTRIES\.LIST>\n`)
 	rePrTail = regexp.MustCompile(`^</CATEGORYENTRY\.LIST>\n</VOUCHER>\n?$`)
 )
@@ -129,6 +132,25 @@ func prTextOK(raw string, max int) bool {
 	return true
 }
 
+// 2.5.27: a master's name (raw, as in the voucher): as prTextOK, and also a line break, a tab, Tally's reserved-name
+// marker (U+0004) or a no-break space, as Tally may hold them in a name (exactnames2527.go), each only written as a
+// reference (&#13;, &#160;: a no-break space typed into FinCom stays refused, as before); something shown in it
+func prNameOK(raw string, max int) bool {
+	if strings.IndexFunc(raw, func(r rune) bool { return r < 0x20 || r == 0x7f || r == 0xa0 }) >= 0 {
+		return false // a control character or a no-break space only as a reference (&#13;, &#160;)
+	}
+	u := html.UnescapeString(raw)
+	if !utf8.ValidString(u) || utf8.RuneCountInString(u) > max || exactShown(u) == "" {
+		return false
+	}
+	for _, r := range u {
+		if !unicode.IsPrint(r) && r != '\r' && r != '\n' && r != '\t' && r != 0x04 && r != 0xa0 {
+			return false
+		}
+	}
+	return true
+}
+
 // a request id that is a posting: the plain Import or the payroll import
 func isImportID(id string) bool {
 	return id == "Import" || id == payrollImportID || id == fixVoucherID || id == fixLedgerID || id == employeeImportID
@@ -179,10 +201,10 @@ func payrollVoucherShape(x string) string {
 	if m[3] != vt {
 		return "the voucher type differs from VCHTYPE"
 	}
-	if strings.TrimSpace(m[4]) == "" || !prTextOK(m[4], payrollMaxName) {
+	if strings.TrimSpace(m[4]) == "" || !prNameOK(m[4], payrollMaxName) {
 		return "the salary payable ledger (PARTYLEDGERNAME) is missing, or not printable text of a sensible length"
 	}
-	if !prTextOK(vt, payrollMaxName) || !prTextOK(m[5], payrollMaxNarration) || !prTextOK(m[6], payrollMaxName) {
+	if !prNameOK(vt, payrollMaxName) || !prTextOK(m[5], payrollMaxNarration) || !prNameOK(m[6], payrollMaxName) {
 		return "the voucher type, narration or category is not printable text of a sensible length"
 	}
 	if strings.TrimSpace(m[6]) == "" {
@@ -203,7 +225,7 @@ func payrollVoucherShape(x string) string {
 		if strings.TrimSpace(name) == "" || seen[key] {
 			return "an employee with no name, or twice"
 		}
-		if !prTextOK(name, payrollMaxName) {
+		if !prNameOK(name, payrollMaxName) {
 			return "an employee's name is not printable text of a sensible length"
 		}
 		seen[key] = true
@@ -234,7 +256,7 @@ func payrollVoucherShape(x string) string {
 			if strings.TrimSpace(p[1]) == "" || a == 0 || (p[2] == "Yes") != (a < 0) {
 				return "a pay head with no name, no amount, or the wrong sign"
 			}
-			if !prTextOK(p[1], payrollMaxName) {
+			if !prNameOK(p[1], payrollMaxName) {
 				return "a pay head's name is not printable text of a sensible length"
 			}
 			if hk := foldName(p[1]); heads[hk] {

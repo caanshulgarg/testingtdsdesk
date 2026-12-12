@@ -476,7 +476,9 @@ func route(w http.ResponseWriter, r *http.Request, path string, qs url.Values, b
 			// deletion straight to a bridge only when it says so (an older one ignores the GUID)
 			"linkGuid": true,
 			// 2.5.25: what this bridge takes beyond the usual ("payrollEmployees": a payroll employee created; employees2525.go)
-			"caps": bridgeCaps()}, nil // 2.5.3; 2.5.11: tallyOff
+			"caps": bridgeCaps(),
+			// 2.5.27: names in Tally that carry a hidden character, for the page's warning (exactnames2527.go exactBeat)
+			"hiddenNames": exactBeat()}, nil // 2.5.3; 2.5.11: tallyOff
 	case "/companies":
 		list := []any{}
 		for _, s := range openCompanies(false) {

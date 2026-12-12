@@ -492,7 +492,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const p = tally ? TPost.prepare(base) : null;
   // the journal as Daily Check's builder makes it now (the step 2 lines): what stops it, or nothing (already in the books)
   const jr = useMemo(() => { if (tally) return null; const br = PS.builderRows(rows); return br.rows ? { r: payrollOne(ym, br.rows, inputFor(co, led)) } : { why: br.why }; }, [tally, rows, led.length, JSON.stringify(PL.linesOf(co)), JSON.stringify(co.payrollJournal || {})]);
-  const br = TPost.bridgeState(co), cloud = cloudOn();
+  const br = TPost.bridgeState(co), cloud = cloudOn(), hidden = TPost.hiddenNamesOf(co);
   // not heard yet: the computers read again (once), and this looked at again until it is known
   useEffect(() => {
     if (br.state !== "unknown") return undefined;
@@ -663,6 +663,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {!done && tally && br.state !== "ok" && br.state !== "old" && <p className="pr-line note" data-bridge-checking={br.state}>{br.words}</p>}
     {!done && !cloud && <p className="pr-line note" data-no-cloud="">Sign in to the firm account to post.</p>}
     {!done && tally && <EmpCheck co={co} rows={rows} emp={Object.assign({}, emp, { gaps: (emp.gaps || []).filter((g) => !g.history) })} refusedMissing={refusedMissing} approving={!!busy} setCreating={setCreating} onCreated={() => kick((x) => x + 1)} />}
+    {!done && hidden.length > 0 && <div className="pr-warn" data-hidden-names={hidden.length}><ul className="pr-list">{hidden.map((h) => <li key={h.kind + "|" + h.exact} data-hidden-name={h.name}>{h.words}</li>)}</ul></div>}
     {!done && problems.length > 0 && <div className="pr-need" data-need=""><p className="pr-line bad"><b>Before posting</b>, Tally needs:</p><ul className="pr-list">{problems.map((w, i) => <li key={i}>{w}.</li>)}</ul></div>}
     {once && !done && <p className="pr-line pr-warn" data-once-undo="">{mon} goes to Tally as a journal this month only.{owner() ? <> <button type="button" className="linkbtn" disabled={!!busy} onClick={onUndoOnce} data-once-off="">Post it as a payroll voucher instead</button></> : " Only the owner can change it back."}</p>}
     {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all", false, true)} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}

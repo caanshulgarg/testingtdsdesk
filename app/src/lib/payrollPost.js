@@ -18,6 +18,7 @@ import { monLabel, inr } from "./payrollSheet.js";
 import { sheetMonth, earningHead, notSalaryHeadName } from "../../../server/_shared/nightchecks.js";
 import { partsIn, tpPrefix, tpIdRe, tpClient, tpPartNo, tpOld } from "../../../server/_shared/tpparts.js";
 import { linesOf } from "../../../server/_shared/dailyjournals.js";
+import { hiddenNamesFor } from "./hiddenNames.js";
 
 export const NEED = "2.5.18";
 export const OLD_BRIDGE = "Install FinCom Bridge " + NEED + " to post Tally Payroll";
@@ -61,17 +62,30 @@ export function postingBridge(co, g = G) {
     const T = g.TCloud, viaCloud = !!(co && T && typeof T.has === "function" && (typeof T.on !== "function" || T.on()) && T.has(co.id));
     if (viaCloud && typeof T.postThrough === "function") {
       const t = T.postThrough(co);
-      return t ? { version: String(t.version || ""), where: [t.computer, t.user].filter(Boolean).join(" · "), id: t.id ? "bridge:" + String(t.id) : "", cloud: true, caps: [].concat(t.caps || []) } : { version: "", where: "", id: "", cloud: true, caps: [] };
+      return t ? { version: String(t.version || ""), where: [t.computer, t.user].filter(Boolean).join(" · "), id: t.id ? "bridge:" + String(t.id) : "", cloud: true, caps: [].concat(t.caps || []), hiddenNames: [].concat(t.hiddenNames || []) } : { version: "", where: "", id: "", cloud: true, caps: [], hiddenNames: [] };
     }
     // (sixth review) one key for the computer on both paths: the bridge's own id (go-<install id>, as the cloud hears it)
     const st = (g.Bridge && g.Bridge.st) || {}, c = g.Bridge && typeof g.Bridge.cfg === "function" ? g.Bridge.cfg() || {} : {}, bid = String(st.bridgeId || c.bridgeId || "");
-    return { version: String(st.version || ""), where: "this computer", id: bid ? "bridge:" + bid : "", caps: [].concat(st.caps || []), up: st.state === "ok" };
+    return { version: String(st.version || ""), where: "this computer", id: bid ? "bridge:" + bid : "", caps: [].concat(st.caps || []), hiddenNames: [].concat(st.hiddenNames || []), up: st.state === "ok" };
   } catch (e) { return { version: "", where: "" }; }
 }
 // (next-fix-payroll-flow, the owner 09-Dec-2026: "asked to update the bridge" with 2.5.24 posting) what FinCom knows of the
 // bridge that will post: {state: "ok" | "old" | "unknown" | "none", version, where, words}. "old" only when that bridge is
 // known and older than NEED; not heard yet (the computers not read, or no version given): "unknown", never "update"; the
 // cloud's queue with no bridge to take it: "none", in the cloud's own no-target words
+// bridge 2.5.27 (exactnames2527.go): the payroll masters of this client's Tally company whose name in Tally carries a
+// hidden character (a line break at its end, a tab, extra spaces), each {kind, name, exact, words}; a warning only: the
+// bridge posts each exactly as Tally has it. [] when the posting bridge says none (or is older)
+export const PAYROLL_KINDS = ["employee", "payHead", "ledger", "costCategory", "voucherType"];
+export function hiddenNamesOf(co, g = G, kinds = PAYROLL_KINDS) {
+  try {
+    const list = postingBridge(co, g).hiddenNames || [];
+    if (!co || !list.length) return [];
+    const names = [co.postTo, co.tallyName, co.name].map((x) => String(x || "").trim()).filter(Boolean);
+    for (const n of names) { const r = hiddenNamesFor(list, n, kinds); if (r.length) return r; }
+    return [];
+  } catch (e) { return []; }
+}
 export const CHECKING = "Checking which computer will post…";
 export function bridgeState(co, g = G) {
   const br = postingBridge(co, g), v = String(br.version || "").trim();

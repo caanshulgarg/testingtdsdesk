@@ -709,6 +709,8 @@ func invokeImport(p M) (M, error) {
 	gate := postGate(port)
 	gate.Lock()
 	defer gate.Unlock()
+	// 2.5.27 (exactnames2527.go): each master named as Tally holds it (a hidden line break, tab or extra space kept)
+	exact := exactIndexOf(company)
 	for _, g := range []struct {
 		kind  string
 		items []any
@@ -721,6 +723,14 @@ func invokeImport(p M) (M, error) {
 			x, id := str(it["xml"]), it["id"]
 			if g.kind == "voucher" {
 				x, _ = stampFinComID(x, id) // its FinCom id at the end of its narration, when FinCom did not write one
+			}
+			if y, n, why := exactRewrite(exact, x); why != "" {
+				writeLog("  " + g.kind + " " + str(id) + ": NOT SENT: " + why)
+				add(M{"id": id, "kind": g.kind, "ok": false, "message": why})
+				continue
+			} else if n > 0 {
+				writeLog(fmt.Sprintf("  %s %s: %d name(s) sent exactly as Tally has them (hidden characters kept)", g.kind, str(id), n))
+				x = y
 			}
 			if why := cannotSend(x); why != "" {
 				add(M{"id": id, "kind": g.kind, "ok": false, "message": why})

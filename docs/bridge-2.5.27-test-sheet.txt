@@ -1,0 +1,22 @@
+FINCOM BRIDGE 2.5.27 - TEST SHEET (2.5.26's sheet, docs/bridge-2.5.26-test-sheet.txt, still applies; 2.5.27's changes here)
+
+File:        FinComBridge-Setup-2.5.27.exe (not built yet: the fingerprint goes here when it is)
+             The paper: docs/bridge-2.5.27-notes.md. Branch next-fix-exact-names.
+
+2.5.27 adds and changes no request. A posting's master names go exactly as Tally holds them (a hidden line break, tab,
+extra space or reserved-name marker kept), taken from the masters the bridge already reads. The same rules as before:
+each request stopped at 2 s, one request at a time, postings first, never while someone is typing in Tally, only this
+user's own Tally, tally.ini never written. Use the test company ZZ TEST (Payroll on) with made-up names.
+
+ 1. A hidden line break. In ZZ TEST create the employee by pasting a made-up name with a line break at its end (copy
+    one cell from Excel into Alter > Employee's name). Let the bridge read the employees (Read Tally's employees again).
+    Check: FinCom's Payroll page warns "has a hidden line break at the end of its name"; Post a made-up month. You
+    should see Tally's reply "created 1 of 1", no "Cost Centre '...' does not exist!", and in the bridge's log "1
+    name(s) sent exactly as Tally has them".
+ 2. A pay head and a ledger. The same with a pay head and with the salary payable ledger (a trailing space, a tab).
+    Check: posted, created 1 of 1, each under 2 s.
+ 3. The payroll journal. Post the month as a journal. Check: created, each employee's split under its exact name.
+ 4. Two that match. Make a second made-up employee whose name differs only by the hidden line break. Check: FinCom's
+    post is refused by the bridge in plain words ("cannot tell which one is meant"), nothing reaches Tally.
+ 5. Tidied. Retype the name in Tally. Check: after the next read the warning is gone and the post goes as before.
+ 6. While someone is typing in Tally: press Post. You should see it wait until the typing stops, then go.

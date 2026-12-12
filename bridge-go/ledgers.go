@@ -193,6 +193,7 @@ func readLedgerChunkSlot(tc *TC, company, bf string, port int, after, upto int64
 		return nil, 0, err
 	}
 	out, top := ledRowsOf(raw)
+	exactNoteLedgers(company, raw, out) // 2.5.27: each ledger's name exactly as Tally holds it (exactnames2527.go)
 	return out, top, nil
 }
 
@@ -270,6 +271,7 @@ func readGroupList(tc *TC, company string, port int) ([][2]string, error) {
 		return nil, err
 	}
 	var out [][2]string
+	exactNoteWhole(company, exGroup, exactNamesOf(raw, "GROUP", false)) // 2.5.27: the groups' names exactly as Tally holds them
 	for _, g := range xmlDoc(raw).All("GROUP") {
 		if n := strings.TrimSpace(nameOf(g)); n != "" {
 			out = append(out, [2]string{n, re(`^\W*Primary$`).ReplaceAllString(nt(g, "PARENT"), "")})

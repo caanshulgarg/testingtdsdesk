@@ -43,8 +43,12 @@ var (
 	reEmpMark = regexp.MustCompile(`(?i)<\s*/?\s*COSTCENTRE[\s/>]`)
 	empText   = `((?:[^<>&"]|&(?:amp|lt|gt|quot|apos);)*)`
 	empText1  = `((?:[^<>&"]|&(?:amp|lt|gt|quot|apos);)*?(?:[^<>&"\s]|&(?:amp|lt|gt|quot|apos);)(?:[^<>&"]|&(?:amp|lt|gt|quot|apos);)*)` // the same, with something in it
-	reEmp     = regexp.MustCompile(`^<COSTCENTRE NAME="` + empText + `" ACTION="Create">\s*<NAME\.LIST>\s*<NAME>` + empText + `</NAME>\s*</NAME\.LIST>\s*` +
-		`(?:<PARENT>` + empText1 + `</PARENT>\s*)?<CATEGORY>` + empText + `</CATEGORY>\s*<FORPAYROLL>Yes</FORPAYROLL>\s*</COSTCENTRE>\s*$`)
+	// 2.5.27 (exactnames2527.go): the employee group and the cost category are existing masters, named as Tally holds them
+	// (a line break, a tab or the reserved-name marker as &#13;&#10;, &#9;, &#4;); the new employee's own name is FinCom's
+	empName1 = `((?:[^<>&"]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*?(?:[^<>&"\s]|&(?:amp|lt|gt|quot|apos);)(?:[^<>&"]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*)`
+	empName  = `((?:[^<>&"]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*)`
+	reEmp    = regexp.MustCompile(`^<COSTCENTRE NAME="` + empText + `" ACTION="Create">\s*<NAME\.LIST>\s*<NAME>` + empText + `</NAME>\s*</NAME\.LIST>\s*` +
+		`(?:<PARENT>` + empName1 + `</PARENT>\s*)?<CATEGORY>` + empName + `</CATEGORY>\s*<FORPAYROLL>Yes</FORPAYROLL>\s*</COSTCENTRE>\s*$`)
 )
 
 // an Import Data request that carries a cost centre master
@@ -71,10 +75,8 @@ func employeeMasterShape(x string) string {
 	if strings.TrimSpace(cat) == "" {
 		return "The payroll employee has no cost category."
 	}
-	for _, t := range []string{name, parent, cat} {
-		if !prTextOK(t, payrollMaxName) {
-			return "The payroll employee's name, group or category is not plain text of a sensible length."
-		}
+	if !prTextOK(name, payrollMaxName) || parent != "" && !prNameOK(parent, payrollMaxName) || !prNameOK(cat, payrollMaxName) {
+		return "The payroll employee's name, group or category is not plain text of a sensible length."
 	}
 	return ""
 }

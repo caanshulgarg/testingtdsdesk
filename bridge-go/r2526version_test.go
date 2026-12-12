@@ -32,7 +32,7 @@ func allowListSamples2525() map[string]string {
 }
 
 func TestR2526Version(t *testing.T) {
-	if BridgeVersion != "2.5.26" || !newerVersion("2.5.26", "2.5.25") || newerVersion("2.5.25", "2.5.26") {
+	if BridgeVersion != "2.5.27" /* 2.5.27 (r2527version_test.go) */ || !newerVersion("2.5.26", "2.5.25") || newerVersion("2.5.25", "2.5.26") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.26-test-sheet.txt", "../docs/bridge-2.5.26-notes.md"} {
@@ -73,7 +73,7 @@ func TestR2526Version(t *testing.T) {
 		t.Error("no dated line for 2.5.26")
 	}
 	line := group(`(?m)^(First table: .*)$`, al, 1)
-	for _, w := range []string{"allowed for 2.5.26 by the owner's decision of 2026-12-11 (2.5.26: no request added; FinComPayrollImport's shape changed", "as for 2.5.25 by the owner's decision of 2026-12-09"} {
+	for _, w := range []string{"as for 2.5.26 by the owner's decision of 2026-12-11 (2.5.26: no request added; FinComPayrollImport's shape changed" /* 2.5.27 names the line (r2527version_test.go) */, "as for 2.5.25 by the owner's decision of 2026-12-09"} {
 		if !strings.Contains(line, w) {
 			t.Errorf("the decision line does not say %q", w)
 		}

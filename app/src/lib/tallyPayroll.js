@@ -251,17 +251,25 @@ export function payrollVoucherXml(v) {
 // ledger line (Tally makes it); the month's net at most 10 digits of rupees; a real date; and the whole within
 // MAX_VOUCHER_BYTES
 const T = "((?:[^<>&]|&(?:amp|lt|gt|quot|apos);)*)", A = "(-?\\d{1,10}\\.\\d{2})", N = "([1-9]\\d{0,2})";
+// bridge 2.5.27 (exactnames2527.go prName): a master's name as Tally holds it may carry a line break, a tab or Tally's
+// reserved-name marker, written as Tally exports them (&#13;&#10;, &#9;, &#4;): in a name only, never in the narration
+const TN = "((?:[^<>&]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*)";
 const RE = {
-  open: new RegExp('^<VOUCHER VCHTYPE="((?:[^"<>&]|&(?:amp|lt|gt|quot|apos);)*)" ACTION="Create" OBJVIEW="' + VIEW + '">\\n'),
-  head: new RegExp("^<DATE>(\\d{8})</DATE>\\n<EFFECTIVEDATE>(\\d{8})</EFFECTIVEDATE>\\n<VOUCHERTYPENAME>" + T + "</VOUCHERTYPENAME>\\n<PARTYLEDGERNAME>" + T + "</PARTYLEDGERNAME>\\n<NARRATION>" + T + "</NARRATION>\\n<PERSISTEDVIEW>" + VIEW +
-    "</PERSISTEDVIEW>\\n<VCHENTRYMODE>" + MODE + "</VCHENTRYMODE>\\n<ASPAYSLIP>Yes</ASPAYSLIP>\\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\\n<CATEGORYENTRY\\.LIST>\\n<CATEGORY>" + T + "</CATEGORY>\\n"),
-  emp: new RegExp("^<EMPLOYEEENTRIES\\.LIST>\\n<EMPLOYEENAME>" + T + "</EMPLOYEENAME>\\n<EMPLOYEESORTORDER>" + N + "</EMPLOYEESORTORDER>\\n<AMOUNT>" + A + "</AMOUNT>\\n"),
-  ph: new RegExp("^<PAYHEADALLOCATIONS\\.LIST>\\n<PAYHEADNAME>" + T + "</PAYHEADNAME>\\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\\n<PAYHEADSORTORDER>" + N + "</PAYHEADSORTORDER>\\n<AMOUNT>" + A + "</AMOUNT>\\n</PAYHEADALLOCATIONS\\.LIST>\\n"),
+  open: new RegExp('^<VOUCHER VCHTYPE="((?:[^"<>&]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*)" ACTION="Create" OBJVIEW="' + VIEW + '">\\n'),
+  head: new RegExp("^<DATE>(\\d{8})</DATE>\\n<EFFECTIVEDATE>(\\d{8})</EFFECTIVEDATE>\\n<VOUCHERTYPENAME>" + TN + "</VOUCHERTYPENAME>\\n<PARTYLEDGERNAME>" + TN + "</PARTYLEDGERNAME>\\n<NARRATION>" + T + "</NARRATION>\\n<PERSISTEDVIEW>" + VIEW +
+    "</PERSISTEDVIEW>\\n<VCHENTRYMODE>" + MODE + "</VCHENTRYMODE>\\n<ASPAYSLIP>Yes</ASPAYSLIP>\\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\\n<CATEGORYENTRY\\.LIST>\\n<CATEGORY>" + TN + "</CATEGORY>\\n"),
+  emp: new RegExp("^<EMPLOYEEENTRIES\\.LIST>\\n<EMPLOYEENAME>" + TN + "</EMPLOYEENAME>\\n<EMPLOYEESORTORDER>" + N + "</EMPLOYEESORTORDER>\\n<AMOUNT>" + A + "</AMOUNT>\\n"),
+  ph: new RegExp("^<PAYHEADALLOCATIONS\\.LIST>\\n<PAYHEADNAME>" + TN + "</PAYHEADNAME>\\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\\n<PAYHEADSORTORDER>" + N + "</PAYHEADSORTORDER>\\n<AMOUNT>" + A + "</AMOUNT>\\n</PAYHEADALLOCATIONS\\.LIST>\\n"),
   empEnd: /^<\/EMPLOYEEENTRIES\.LIST>\n/,
   tail: /^<\/CATEGORYENTRY\.LIST>\n<\/VOUCHER>\n?$/,
 };
 const realDate = (d) => { const y = +d.slice(0, 4), m = +d.slice(4, 6), dd = +d.slice(6, 8); const t = new Date(Date.UTC(y, m - 1, dd)); return y >= 1900 && y < 2100 && t.getUTCMonth() === m - 1 && t.getUTCDate() === dd; };
 const textOK = (raw, max) => printable(xunesc(raw), max);
+// (prNameOK) a master's name: as textOK, and also a line break, a tab, the reserved-name marker or a no-break space,
+// each only as a reference (&#13;, &#160;: one typed into FinCom stays refused); something shown in it
+const nameUnesc = (raw) => xunesc(String(raw).replace(/&#(4|9|10|13|160);/g, (m, n) => String.fromCharCode(+n)));
+const nameOK = (raw, max) => { if (/[\u0000-\u001f\u007f\u00A0]/.test(raw)) return false; const u = nameUnesc(raw);
+  return chars(u) <= max && PRINT.test(u.replace(/[\u0004\t\r\n ]/g, "")) && !!u.replace(/[\u0000- \u007f ]/g, ""); };
 export function validatePayrollXml(x) {
   let s = String(x || ""), m;
   const bad = (w) => [w];
@@ -271,16 +279,16 @@ export function validatePayrollXml(x) {
   if (!(m = s.match(RE.head))) return bad("the date, type, salary payable ledger, narration, pay slip flags or category is not as the spec has it");
   if (m[1] !== m[2] || !realDate(m[1])) return bad("the date is not a real date, or the effective date differs");
   if (m[3] !== vt) return bad("VOUCHERTYPENAME differs from VCHTYPE");
-  if (!m[4].trim() || !textOK(m[4], MAX_NAME)) return bad("the salary payable ledger (PARTYLEDGERNAME) is missing, or not printable text of a sensible length");
-  if (!textOK(vt, MAX_NAME) || !textOK(m[5], MAX_NARRATION) || !textOK(m[6], MAX_NAME)) return bad("the voucher type, narration or category is not printable text of a sensible length");
+  if (!m[4].trim() || !nameOK(m[4], MAX_NAME)) return bad("the salary payable ledger (PARTYLEDGERNAME) is missing, or not printable text of a sensible length");
+  if (!nameOK(vt, MAX_NAME) || !textOK(m[5], MAX_NARRATION) || !nameOK(m[6], MAX_NAME)) return bad("the voucher type, narration or category is not printable text of a sensible length");
   if (!m[6].trim()) return bad("no cost category");
   s = s.slice(m[0].length);
   const seen = new Set(); let total = 0, n = 0;
   while ((m = s.match(RE.emp))) {
     const name = m[1], ea = P(m[3]); s = s.slice(m[0].length);
-    if (!name.trim() || seen.has(fold(xunesc(name)))) return bad("an employee with no name, or twice: " + name);
-    if (!textOK(name, MAX_NAME)) return bad("an employee's name is not printable text of a sensible length");
-    seen.add(fold(xunesc(name))); n++;
+    if (!name.trim() || seen.has(fold(nameUnesc(name)))) return bad("an employee with no name, or twice: " + name);
+    if (!nameOK(name, MAX_NAME)) return bad("an employee's name is not printable text of a sensible length");
+    seen.add(fold(nameUnesc(name))); n++;
     if (n > MAX_EMPLOYEES) return bad("more than " + MAX_EMPLOYEES + " employees in one voucher");
     if (Number(m[2]) !== n) return bad(name + ": EMPLOYEESORTORDER " + m[2] + " is not their place in the voucher (" + n + ")");
     let sum = 0, k = 0, h; const heads = new Set();
@@ -289,9 +297,9 @@ export function validatePayrollXml(x) {
       if (k > MAX_PAY_HEADS) return bad("more than " + MAX_PAY_HEADS + " pay heads for one employee");
       if (Number(h[3]) !== k) return bad(name + ": PAYHEADSORTORDER " + h[3] + " is not the pay head's place (" + k + ")");
       if (!h[1].trim() || a === 0 || (h[2] === "Yes") !== (a < 0)) return bad(name + ": a pay head with no name, no amount, or the wrong sign for " + h[2]);
-      if (!textOK(h[1], MAX_NAME)) return bad("a pay head's name is not printable text of a sensible length");
-      if (heads.has(fold(xunesc(h[1])))) return bad(name + ": the same pay head twice");
-      heads.add(fold(xunesc(h[1])));
+      if (!nameOK(h[1], MAX_NAME)) return bad("a pay head's name is not printable text of a sensible length");
+      if (heads.has(fold(nameUnesc(h[1])))) return bad(name + ": the same pay head twice");
+      heads.add(fold(nameUnesc(h[1])));
       sum += a;
     }
     if (!k) return bad(name + ": no pay head");

@@ -277,6 +277,7 @@ func ledAskChangesAt(company, bf string, port int, after, m int64) ([]ledRow, in
 			return rows, a, reqs, errors.New("Tally's answer could not be read: " + cut(flat(raw), 120))
 		}
 		got, _ := ledRowsOf(raw)
+		exactNoteLedgers(company, raw, got) // 2.5.27 (exactnames2527.go)
 		for _, r := range got {
 			if r.alter > a && r.alter <= upto {
 				rows = append(rows, r)
@@ -448,6 +449,7 @@ func ledWantedRun(j M) {
 				continue
 			}
 			rs, _ := ledRowsOf(raw)
+			exactNoteLedgers(w.company, raw, rs) // 2.5.27 (exactnames2527.go)
 			n := 0
 			for _, r := range rs {
 				if strings.EqualFold(r.name, name) {
