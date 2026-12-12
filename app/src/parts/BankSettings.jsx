@@ -13,6 +13,8 @@ import Button from "./Button.jsx";
 import { useRef, useState, useEffect } from "react";
 import { useDismiss } from "./dismiss.js";
 import { newLook } from "../newlook/flag.js";
+import { listLayouts, removeLayout, storedWhere } from "../lib/bankLayout.js";
+import "./bank/layoutAsk.css";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;
 
@@ -44,9 +46,24 @@ function PanelBody({ b, co, std, pendingNew, nh }) {
       <label className="chk"><input type="checkbox" checked={co.bankAuto !== false} onChange={(ev) => bankOptSet("bankAuto", ev.target.checked)} /> Mark sure matches as Ready (saved rules, exact bill matches, standard entries)</label>
       <label className="chk"><input type="checkbox" checked={!!co.bankOptional} onChange={(ev) => bankOptSet("bankOptional", ev.target.checked)} /> Post bank entries into Tally as Optional vouchers (they then have to be made regular in Tally)</label>
       <label className="chk"><input type="checkbox" checked={co.bankAutoApply !== false} onChange={(ev) => bankOptSet("bankAutoApply", ev.target.checked)} /> When I choose a ledger for an entry, use it for every entry of the same party and remember it</label></section>
+    <LayoutsLearned />
     <section><h3>Clean up</h3><p className="note">{b.rules.length + " saved rules · " + nh + " remembered decisions · " + b.stmts.length + " statements"}</p><div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
       <Btn act="bankClearRules" disabled={!b.rules.length}>Forget saved rules</Btn><Btn act="bankClearHist" disabled={!nh}>Forget remembered decisions</Btn><Btn act="bankDelAll" className="btn small danger" disabled={!b.stmts.length}>Delete all statements</Btn></div></section>
   </>;
+}
+
+// the bank statement layouts the firm showed FinCom ("Show FinCom the columns", parts/bank/LayoutAsk.jsx): kept for every
+// client of the firm; one removed is asked again the next time a statement of that layout does not add up
+function LayoutsLearned() {
+  const [, redraw] = useState(0), list = listLayouts();
+  const label = (L) => (L.bank || "A bank") + (L.head && L.head.length ? " · “" + L.head.map((h) => h.s).slice(0, 6).join(" · ") + "”" : "");
+  const day = (s) => (s ? (typeof fmtDate === "function" ? fmtDate(String(s).slice(0, 10)) : String(s).slice(0, 10)) : "");
+  return <section data-bl-layouts=""><h3>Statement layouts FinCom learned</h3>
+    {list.length ? <ul className="bl-layouts">{list.map((L) => <li key={L.fp} data-bl-layout={L.fp}><span>{label(L)}</span>
+      <span className="note">{"learned " + day(L.at) + (L.used ? " · used " + plural(L.used, "time") : "")}</span>
+      <button type="button" className="linkbtn" data-bl-remove={L.fp} onClick={() => { removeLayout(L.fp); toast("Layout removed. FinCom will ask for the columns again the next time it meets it."); redraw((n) => n + 1); render(); }}>Remove</button></li>)}</ul>
+      : <p className="note">None yet. When FinCom cannot make a PDF statement’s balances add up, it asks you once to show it the columns, and remembers the layout here.</p>}
+    <p className="note">{storedWhere() === "firm" ? "Kept for every client of the firm, on every computer." : "Kept in this browser only."}</p></section>;
 }
 
 // (review 4) the account number FinCom keeps for the account (its statements are checked against it), with a plain way to

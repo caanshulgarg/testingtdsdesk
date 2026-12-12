@@ -49,6 +49,8 @@ import "./lib/bridgeOff.js";
 import "./lib/salesMatch.js";
 // next-fix-audit-bank: the bank lines' checks (balances, links to bills and invoices, accounts): src/js/22-bank-guards.js
 import "./lib/bankGuards.js";
+// "Show FinCom the columns": a bank layout the firm learned, read first (readStatement, src/js/21)
+import "./lib/bankLayout.js";
 // Post automatically: who approved and how, the run, the bell (lib/autopostBoot.js; the rules load when needed)
 import { installAutopost } from "./lib/autopostBoot.js";
 // the registers' and reconciliations' engine, loaded the first time it is needed (registersLoad, src/js/82-registers.js)

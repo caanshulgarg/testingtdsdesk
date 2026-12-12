@@ -49,6 +49,7 @@ import "../../../src/js/96-bank-overlap.js";
 import { DupWords, OverlapPanel, RepMark } from "../parts/bank/Overlap.jsx";
 // a sheet read by the columns FinCom's AI gave for its layout: "Columns read as …", Change (parts/bank/ColsRead.jsx)
 import { ColsLine, ColsChoose } from "../parts/bank/ColsRead.jsx";
+import LayoutAsk from "../parts/bank/LayoutAsk.jsx";
 // a new Tally ledger suggested for a line with none, made from a review (next-bank-newled: src/js/96-bank-newled.js)
 import "../../../src/js/96-bank-newled.js";
 import { NewLedHint, NewLedTag, NewLedBulk, NewLedReview, newLedOpen } from "../parts/bank/NewLedgers.jsx";
@@ -560,6 +561,8 @@ export function BankPage() {
     {/* what FinCom is doing floats in view wherever you are on the page */}
     {/* Upload statement's progress and its answers, one per file, kept until dismissed (parts/bank/UploadSay.jsx) */}
     <UploadSay b={b} />
+    {/* no reading tied: the person shows FinCom the columns once (parts/bank/LayoutAsk.jsx) */}
+    <LayoutAsk b={b} />
     {/* (an upload's reading is said in UploadSay's one panel, never also here) */}
     {b.busy && !b.upNow && !(typeof uploadStatements === "function" && uploadStatements.on && uploadStatements.on.has(b.cid)) && <div className="busy-float"><BusyCard title={/Tally/.test(b.busy) ? "Working with Tally…" : "Working on the statement…"} detail={b.busy} /></div>}
     {b.moved && <div className="bk-alert"><b>{b.moved.file}</b> is a statement of {b.moved.name} (account ··{b.moved.last4}), so it was filed there.{" "}

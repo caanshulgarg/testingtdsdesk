@@ -408,7 +408,7 @@ async function uploadStatements(files, force, opts){
       const hash = await fileHash(file);
       const held = b.stmts.find(s => s.hash === hash);
       if (held){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, held.id))) await bankOpenHeld(b.cid, held.id); continue; }
-      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; if (typeof upStep == "function") upStep("say", msg); render(); }, force, {claudeLast: !!(opts && opts.byHand), hash});
+      const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; if (typeof upStep == "function") upStep("say", msg); render(); }, force, {claudeLast: !!(opts && opts.byHand), hash, ask: 1, layout: opts && opts.layout});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
       if (typeof upStep == "function") await upStep("lines", parsed.rows.length);
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)

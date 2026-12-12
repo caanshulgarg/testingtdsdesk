@@ -192,6 +192,8 @@ async function readStatement(file, progress, force, opts){
         diag.pages = pages.length; diag.textChars = pages.reduce((a, p) => a + p.items.reduce((b, it) => b + it.s.length, 0), 0);
         diag.sample = pages[0] ? pages[0].items.slice(0, 40).map(it => it.s) : [];
         if (typeof bankLook === "function" && diag.textChars >= 50) bankLook(diag, pages);
+        // a layout learned first (app/src/lib/bankLayout.js)
+        if (diag.textChars >= 50 && typeof BankLayout === "object"){ const l = BankLayout.first(pages, opts, diag); if (l){ best = {p: l, method: l.how}; return done(); } }
         if (diag.textChars >= 50) consider("PDF without headings", parseByLines(pages));
       } catch (e){ note("PDF without headings", null, e); }
     }
@@ -213,6 +215,8 @@ async function readStatement(file, progress, force, opts){
         try { consider("Google OCR without headings", parseByLines(gPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("Google OCR without headings", null, e); }
       } catch (e){ note("Google OCR", null, e); }
     }
+    // none ties: ask for the columns once
+    if (pages && !force && opts && opts.ask && typeof BankLayout === "object") BankLayout.judge(best && best.p, pages, file, diag);
   } else throw {code: "bank_type", diag};
   // no other reader gave a reading: Claude reads the pages by itself, last, for a statement uploaded by hand on the Bank
   // page, once a file (bankClaudeLast, src/js/96-bank-overlap.js); a sheet is not sent: FinCom's AI read its columns above
@@ -227,8 +231,8 @@ async function pdfTextPages(file){
   if (pdf.numPages > 400) (file.cut = file.cut || {}).txt = [400, pdf.numPages];
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
     if (typeof upStep == "function") await upStep("check", p, Math.min(pdf.numPages, 400));
-    const tc = await (await pdf.getPage(p)).getTextContent();
-    pages.push({items: (tc.items || []).filter(it => it.str && it.str.trim()).map(it => ({s: it.str.replace(/\s+/g, " ").trim(), x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8}))});
+    const pg = await pdf.getPage(p), tc = await pg.getTextContent();
+    pages.push({w: pg.view[2] - pg.view[0], items: (tc.items || []).filter(it => it.str && it.str.trim()).map(it => ({s: it.str.replace(/\s+/g, " ").trim(), x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8}))});
   }
   return pages;
 }
