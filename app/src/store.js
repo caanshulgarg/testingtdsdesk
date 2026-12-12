@@ -104,10 +104,12 @@ export const asSnapshot = () => asV;
 function asst() { if (!asSubs.size) return false; asV++; flushSync(() => asSubs.forEach((fn) => fn())); return true; }
 window.FinComReact = { redraw, sw, asst };
 
+// next-fix-reports-freeze: the whole page's drawings counted, and their time, for the hang watch's loop check (hangWatch.js)
+const draws = window.__fcDraws = { n: 0, ms: 0 };
 window.render = function render() {
   // (review 3) a posting run's step: React draws once it ends, for what is open, never with CO()/B()/SL() of the run
   if (typeof PostRun === "object" && PostRun.cur) { setTimeout(() => window.render(), 0); return; }
-  const f = noteFocus();
+  const f = noteFocus(), t0 = performance.now();
   // the ledger list open under a box: opened again if the drawing closed it
   const acFk = typeof AC === "object" ? AC.fk : null;
   try { legacyRender(); }
@@ -128,5 +130,6 @@ window.render = function render() {
     // the guide beside a tab ("How this tab works") follows the page, which React may have just changed
     if (typeof Help === "object") Help.after();
     if (acFk && !AC.fk) { const el = document.querySelector('[data-fk="' + CSS.escape(acFk) + '"]'); if (el && document.activeElement === el) acOpen(el); }
+    draws.n++; draws.ms += performance.now() - t0;
   }
 };
