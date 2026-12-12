@@ -318,6 +318,10 @@ const TAGS = {
   // (review M1) entries of FOREIGN_MARKS only, at most 6; the rest only counted
   foreign: (v) => { const l = v.split(","); return l.length <= 6 && l.every((x) => FOREIGN_MARKS.includes(x)) ? v : undefined; },
   foreign_other: (v) => (/^[0-9]{1,3}$/.test(v) ? v : undefined),
+  // next-fix-reports-freeze: a page drawn again and again with no one touching it (where loop): its drawings a second, and
+  // the ms they took in all
+  draws_s: (v) => (/^[0-9]{1,4}$/.test(v) ? v : undefined),
+  draw_ms: (v) => (/^[0-9]{1,8}$/.test(v) ? v : undefined),
   // review of 2c14ce5cf (low 1): a part after the file name in an invoker's shape (Name.member) passes only as the invoker tag does
   script: (v) => { const i = typeof v === "string" ? v.indexOf(":") : -1, f = i > 0 ? v.slice(i + 1) : "";
     return i > 0 && CHUNK_FILE(v.slice(0, i)) && (f === "?" || hangFuncOk(f)) ? v : undefined; },

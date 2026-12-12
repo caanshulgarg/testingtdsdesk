@@ -376,7 +376,10 @@ const LK = {
     }
     const b = S.books, m = f.man || {}, meta = (b && b.meta) || {};
     if (booksPlaceholder(b)) return;     // (the books began opening meanwhile)
-    if (!(b && b.cid === co.id && m.ok && !m.none && m.at && m.from)){ f.at = 0; await this.cloudFresh(force, quiet); if (!quiet) render(); return; }
+    // next-fix-reports-freeze (the owner, 12-Dec-2026: Reports froze, no books, the bridge live): no copy, or the bridge
+    // failing, put f.at back to 0 and drew the page, whose drawing asked here again: a loop of drawings and bridge
+    // requests, about 37 a second. Looked at again in a minute (tests/run_reports_freeze.py)
+    if (!(b && b.cid === co.id && m.ok && !m.none && m.at && m.from)){ f.at = Date.now() - (m.keep ? 0 : 14 * 60000); await this.cloudFresh(force, quiet); if (!quiet) render(); return; }
     if (m.keep){
       // kept in step by the bridge: only the months that changed since FinCom last looked
       const known = meta.monthsAt || {}, todo = [].concat(m.months || []).filter(x => x.at && (!known[x.ym] || x.at > known[x.ym]) && x.from <= m.to);

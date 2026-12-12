@@ -3,6 +3,7 @@
 // staging only, loaded after the first page), so neither legacy.js nor the first file grows.
 //   - after: a frame that blocked the page over 2 s (Long Animation Frames: the scripts that ran, their file, function and
 //     place; Chrome 123+), else a 1 s heartbeat that came over 3 s late: one warning "Page blocked", level warning;
+//   - meanwhile: the whole page drawn 10 times a second or more for 5 s with no one touching it, where loop;
 //   - during: a small worker the page tells "alive" every second; 6 s without a word (the page is stuck, perhaps for good,
 //     and the person may close it) and the worker itself sends the same warning, "stall", with how long so far.
 // One incident per tab per 10 minutes (sessionStorage; the worker's own report and the page's after it are one incident).
@@ -102,7 +103,7 @@ export function ownIn(e, runs) {
   let own = -1; [].concat(runs || []).forEach((r) => { if (r && r[0] >= a - 1 && r[1] <= b + 1) own = Math.max(0, own) + (r[1] - r[0]); });
   return own < 0 ? "" : String(Math.round(own));
 }
-const LONG_MS = 2000, LATE_MS = 3000, STALL_MS = 6000, EVERY_MS = 10 * 60000, SLEPT_MS = 60000, KEY = "fincom.hang.at";
+const LONG_MS = 2000, LATE_MS = 3000, STALL_MS = 6000, EVERY_MS = 10 * 60000, SLEPT_MS = 60000, KEY = "fincom.hang.at", LOOP_PER_S = 10, LOOP_S = 5;
 const build = () => (typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev");
 const recent = () => { try { return Date.now() - (Number(sessionStorage.getItem(KEY)) || 0) < EVERY_MS; } catch { return false; } };
 const mark = (t) => { try { sessionStorage.setItem(KEY, String(t || Date.now())); } catch { /* storage blocked: the page's own clock */ } };
@@ -230,6 +231,18 @@ export function watchHangs({ captureEvent, addBreadcrumb, scrubEvent, routeName,
       // review low 7: what is on the page that the app did not put there, as in a frame's report
       send("heartbeat", gap - dl, scripts, Object.assign({ frames: String(n) }, n ? frameTags(es, dialogs.slice()) : {}, foreignOf(document)));
     }, 300);
+  }, 1000);
+  // next-fix-reports-freeze (the owner, 12-Dec-2026: "Page got freeze" on Reports, no Sentry event): a page drawn again
+  // and again by itself (LK.autoFresh and Reports asking each other, about 37 whole drawings a second) holds the computer
+  // with no long frame and the heartbeat on time. The drawings (render, app/src/store.js window.__fcDraws): LOOP_PER_S or
+  // more a second, LOOP_S seconds running, the page seen, no one pressing, typing or scrolling: one warning, where loop
+  let dN = -1, dMs = 0, dAt = performance.now(), inputAt = -1e9, loopS = 0, loopN = 0, loopMs = 0;
+  ["pointerdown", "keydown", "wheel", "touchstart"].forEach((t) => document.addEventListener(t, () => { inputAt = performance.now(); }, { capture: true, passive: true }));
+  setInterval(() => {
+    const d = window.__fcDraws, now = performance.now(), s = (now - dAt) / 1000; if (!d) return;
+    const n = dN < 0 ? 0 : d.n - dN, ms = d.ms - dMs; dN = d.n; dMs = d.ms; dAt = now;
+    if (s > 0 && n / s >= LOOP_PER_S && seen() && !inDialog && now - inputAt > 2000) { loopS += s; loopN += n; loopMs += ms; } else { loopS = 0; loopN = 0; loopMs = 0; }
+    if (loopS >= LOOP_S) { send("loop", loopS * 1000, [], { draws_s: String(Math.min(9999, Math.round(loopN / loopS))), draw_ms: String(Math.round(loopMs)) }); loopS = 0; loopN = 0; loopMs = 0; }
   }, 1000);
   // (during) the worker
   try {
