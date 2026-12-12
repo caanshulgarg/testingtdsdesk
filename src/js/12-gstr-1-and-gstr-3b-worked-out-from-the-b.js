@@ -179,7 +179,9 @@ Object.assign(GSTR, {
     // TallyRead; an advance's rate or "is an advance", advFix; the registrations and bill-wise flag of meta)
     if (w.rdRev !== rev || !w.rd){ try { const m = b.meta || {}; w.rd = JSON.stringify([b.gstins, b.under, b.groups, b.states, b.stateOf, b.advFix, b.gstRegs, m.gstins, m.bills]); } catch (e){ return null; } w.rdRev = rev; }
     const sl = S.sales, ids = [typeof SALES_REV === "number" ? SALES_REV : 0, S.coId, co, ed, w.rd, new Date().toDateString(), sl, sl && sl.cid, sl && sl.list, sl && sl.list && sl.list.length, b.ledInfoAt]
-      .concat(BOOKS_KEYS.filter(k => k !== "map" && !this.NOT_GST.has(k)).map(k => b[k]));
+      .concat(BOOKS_KEYS.filter(k => k !== "map" && !this.NOT_GST.has(k)).map(k => k === "gstVault" && Array.isArray(b[k]) && !b[k].length ? undefined : b[k]));
+    // (speed part 2: the returns kept on file, GSTV.all, made an empty list the first time the GST page asks for them: no
+    // list and that empty one are the same to every figure, so the figures kept, GSTR.warmSoon's among them, stay kept)
     if (!w.ids || w.ids.length !== ids.length || !w.ids.every((x, i) => x === ids[i])){ w.ids = ids; w.g++; w.all++; }
     const was = w.V, same = !!was && was.length === V.length && V.every((v, i) => v === was[i]);
     if (!same || w.rev !== rev || w.arr !== V){
@@ -414,5 +416,40 @@ Object.assign(GSTR, {
     // (not kept: worked out here at once at the next drawing, so the page is never left waiting)
     if (!ok) at.fail = true;
     if (typeof soonRender === "function") soonRender();
+  },
+  // speed part 2 (GST opened: one task of 0.4-0.7 s at a 4x slower CPU, the year's grid working out each month's checks and
+  // documents, kept from then on): while a client's books are open, the grid's months are worked out ahead when the page
+  // is idle, a part a task (about 40 ms), into the same keeping (keptState: kept only while what they are worked out
+  // from is the same, so a month already kept costs nothing; a drawing works out at once whatever is not kept, as
+  // before). Looked at again 2 s after the page was last drawn (warmLater, afterRender: a change to the books or the
+  // client's setup, as its tax ledgers mapped when Purchase opens, lets go of what was kept). The registration and the
+  // year the GST page opens on (app/src/screens/Gst.jsx): the one chosen there, else the client's own, and the year of
+  // the month chosen there, of the return due now (Smart) and of the books' last month. Nothing is shown or changed by it
+  _warm: 0, _warmT: 0,
+  warmLater(){
+    clearTimeout(this._warmT);
+    this._warmT = setTimeout(() => { try { if (S.view === "company" && S.books && S.books.cid === S.coId && !S.books.loading) this.warmSoon(S.coId); } catch (e){} }, 2000);
+  },
+  warmSoon(cid){
+    const b = S.books, run = ++this._warm;
+    if (!b || b.cid !== cid || !(b.vouchers || []).length || typeof memoScope !== "function" || typeof GSTF !== "object" || typeof GSTSet !== "object") return;
+    let reg = "", todo = [];
+    try {
+      const regs = (this.gstins(b) || []).map(g => g.slice(0, 2)); if (!regs.length) return;
+      const own = String((CO() || {}).gstin || "").slice(0, 2), months = this.months(), have = new Set(months), fys = new Set();
+      reg = regs.includes(S.gstReg) ? S.gstReg : regs.includes(own) ? own : regs[0];
+      const add = ym => { if (/^\d{6}$/.test(String(ym || ""))) fys.add(GSTF.fyOf(String(ym))); };
+      add(S.gstYm); if (typeof Smart === "object"){ const k = Smart.recall("gst"); add(k && k.ym); add(Smart.gstDue(reg)); } add(months[months.length - 1]);
+      fys.forEach(fy => { const y = +fy.slice(0, 4); for (let m = 4; m <= 15; m++){ const ym = (m <= 12 ? y : y + 1) + String(m <= 12 ? m : m - 12).padStart(2, "0"); if (have.has(ym)) todo.push(ym); } });
+    } catch (e){ return; }
+    const later = () => typeof requestIdleCallback === "function" ? requestIdleCallback(step, {timeout: 3000}) : setTimeout(step, 60);
+    const step = () => {
+      if (run !== this._warm || S.books !== b || S.coId !== cid || !todo.length) return;
+      if (PostRun.cur || IN_RENDER || document.hidden) return later();
+      try { memoScope(() => { const t0 = performance.now();
+        do { const ym = todo.shift(); if (GSTSet.typeOf(ym, reg) !== "comp"){ this.errorsFor(ym, reg); this.docCount(ym, reg); } } while (todo.length && performance.now() - t0 < 40); }); } catch (e){ return; }
+      later();
+    };
+    later();
   }
 });

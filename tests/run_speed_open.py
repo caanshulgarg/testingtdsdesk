@@ -18,7 +18,11 @@ levels). Then SPEED_IDLE_S seconds (default 120) on each screen at no wait: the 
   SPEED_JSON=file   also writes the numbers as JSON
   SPEED_NET=kbps,ms the line throttled as well (download kbit/s, latency ms; with CF_GZIP=1 the files are sent gzip'd)
   (ux wave 3: each open's first contentful paint said with it)
-  limits checked: the idle requests a minute on Today <= SPEED_MAX_IDLE (default: none)"""
+  limits checked: the idle requests a minute on Today <= SPEED_MAX_IDLE (default: none);
+  (speed part 2) legacy.js gzip -6 (as tests/run_stability.py and run_legacy_room.py measure it) <= SPEED_MAX_LEGACY
+  (600,000 bytes: 600,199 on origin/staging-next 3530bf06b), the first open's files gzip'd <= SPEED_MAX_FIRST_GZ
+  (1,012,000 bytes: 1,017,363 before: legacy.js's 26AS reading went to the TDS screens' files, the built page without its
+  notes); with SPEED_NET, each first open usable within SPEED_MAX_USABLE ms (default: none)"""
 import os, re, sys, json, time, asyncio, gzip, glob, threading, functools, http.server, subprocess, collections, tempfile, shutil, urllib.parse
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.async_api import async_playwright
@@ -32,6 +36,9 @@ IDLE = int(os.environ.get("SPEED_IDLE_S", "120"))
 PORT = int(os.environ.get("SPEED_PORT", "9571"))
 NET = [int(x) for x in os.environ.get("SPEED_NET", "").split(",")] if os.environ.get("SPEED_NET") else None
 fails = []
+MAX_LEGACY = int(os.environ.get("SPEED_MAX_LEGACY") or 600000)
+MAX_FIRST = int(os.environ.get("SPEED_MAX_FIRST_GZ") or 1012000)
+MAX_USABLE = int(os.environ.get("SPEED_MAX_USABLE") or 0)
 
 READY = "() => typeof S === 'object' && S && S.firm && typeof render === 'function' && !document.querySelector('[data-boot-part]')"
 USABLE = {
@@ -78,6 +85,11 @@ async def main():
     for f in res["files"]: print("  %-44s %9d %9d %9d %9d" % (f["file"], f["raw"], f["gzip"], f["br4"], f["br11"]))
     t = {k: sum(f[k] for f in res["files"]) for k in ("raw", "gzip", "br4", "br11")}
     print("  %-44s %9d %9d %9d %9d" % ("total", t["raw"], t["gzip"], t["br4"], t["br11"]))
+    # speed part 2: what the first open downloads, within its budgets
+    lg = len(gzip.compress(open(os.path.join(SITE, "legacy.js"), "rb").read(), 6))
+    print("  legacy.js gzip -6: %d bytes (at most %d); the first open's files gzip'd: %d bytes (at most %d)" % (lg, MAX_LEGACY, t["gzip"], MAX_FIRST))
+    if lg > MAX_LEGACY: fails.append("legacy.js gzip -6 %d bytes > %d" % (lg, MAX_LEGACY))
+    if t["gzip"] > MAX_FIRST: fails.append("the first open's files gzip'd %d bytes > %d" % (t["gzip"], MAX_FIRST))
     async with async_playwright() as p:
         br = await p.chromium.launch(args=["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights"])
 
@@ -142,7 +154,7 @@ async def main():
             nav = await pg.evaluate("() => { const n = performance.getEntriesByType('navigation')[0] || {}, p = (k) => Math.round((performance.getEntriesByName(k)[0] || {}).startTime || 0); return {dcl: Math.round(n.domContentLoadedEventEnd || 0), load: Math.round(n.loadEventEnd || 0), fp: p('first-paint'), fcp: p('first-contentful-paint')}; }")
             files = await pg.evaluate("() => performance.getEntriesByType('resource').filter((e) => e.name.startsWith(location.origin)).map((e) => ({n: e.name.replace(location.origin, ''), t: e.transferSize, d: Math.round(e.duration), s: e.startTime}))")
             if os.environ.get("SPEED_FILES"):
-                for f in files: print("      %8d %5d ms %s" % (f["t"], f["d"], f["n"][:110]))
+                for f in files: print("      %8d at %6d ms, %5d ms %s" % (f["t"], f["s"], f["d"], f["n"][:110]))
             sent = [x for x in log if x["m"] != "OPTIONS"]
             row = {"label": label, "screen": screen, "rtt": rtt, "usable_ms": round(ms), "fcp_ms": nav["fcp"], "dcl_ms": nav["dcl"], "script_ms": round(m.get("ScriptDuration", 0) * 1000), "task_ms": round(m.get("TaskDuration", 0) * 1000),
                    "after": aft, "cloud_requests": n_usable, "synced_ms": synced, "cloud_requests_by_synced": len(sent), "preflights": len(log) - len(sent), "files_from_network": sum(1 for f in files if f["t"] > 0), "file_bytes_from_network": sum(f["t"] for f in files),
@@ -154,6 +166,7 @@ async def main():
                   + "; files from the network after usable: %d bytes" % row["file_bytes_after_usable"])
             if errs: print("     page errors:", errs[:3])
             res["opens"].append(row)
+            if NET and MAX_USABLE and label.endswith("first") and row["usable_ms"] > MAX_USABLE: fails.append("%s: usable in %d ms > %d on the line %s" % (label, row["usable_ms"], MAX_USABLE, NET))
             await cdp.detach()
             return pg
 

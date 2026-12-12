@@ -6,7 +6,7 @@
 //   FinComNav.track(promise)       for a wait that is a promise
 //   FinComNav.go(fn)               a page change asked for by a click: the bar is put up first, the page drawn on the
 //                                  next frame (so the click is seen to be taken), then the bar finishes
-let busy = 0, el = null, offTimer = 0;
+let busy = 0, el = null, offTimer = 0, onAt = -1, onK = 0;
 function bar() {
   const top = document.querySelector("header.top");
   if (el && el.isConnected && el.parentElement === top) return el;
@@ -17,6 +17,7 @@ function bar() {
   return el;
 }
 function app() { return document.getElementById("app"); }
+const frameNow = () => { try { const c = document.timeline && document.timeline.currentTime; return c == null ? -1e9 : +c; } catch (e) { return -1e9; } };
 export const FinComNav = {
   start() {
     busy++;
@@ -26,7 +27,9 @@ export const FinComNav = {
     // the 300 ms count starts again. next-fix-freezes-7 (FINCOM-APP-STAGING-K, -1C): the bar's own style worked out, not
     // the page's layout (offsetWidth laid out the whole page just drawn, inside the drawing's task: a Loading part's start)
     b.removeAttribute("data-on"); try { void getComputedStyle(b).opacity; } catch (e) { /* the bar simply starts */ }
-    b.setAttribute("data-on", "1");
+    b.setAttribute("data-on", "1"); onAt = -1;
+    // (the bar's animation starts with the first frame drawn after this: its time, as the page's animations count it)
+    const k = ++onK; try { requestAnimationFrame((ts) => { if (k === onK && onAt < 0) onAt = ts; }); } catch (e) { /* no frame: never shown */ }
     const a = app(); if (a) a.setAttribute("aria-busy", "true");
   },
   done() {
@@ -35,7 +38,11 @@ export const FinComNav = {
     if (busy) return;
     const b = bar();
     // shown: finished to the end, then faded; never shown (under 300 ms): simply gone, nothing flashes
-    let shown = false; try { shown = +getComputedStyle(b).opacity > 0.01; } catch (e) { shown = false; }
+    // speed part 2: told by the page's animation time since the bar's animation started (styles/steady.css shows it 300 ms
+    // in), what its style said, not by reading its style here: done() comes right after a page is drawn, and asking for one
+    // element's style had the browser work out the whole new page's style there and then, in the drawing's own task (Bank,
+    // Transactions, GST opened at a 4x slower CPU). (The animation time moves only from frame to frame, as the style did)
+    const shown = onAt >= 0 && frameNow() - onAt >= 300;
     if (!shown) { b.removeAttribute("data-on"); }
     else { b.setAttribute("data-on", "0"); offTimer = setTimeout(() => { if (!busy) b.removeAttribute("data-on"); }, 450); }
     const a = app(); if (a) a.removeAttribute("aria-busy");

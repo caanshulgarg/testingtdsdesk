@@ -21,7 +21,7 @@ Checks, each traced with Chrome's timeline:
   1. the client opened from the sidebar's card on the firm's page: no layout forced by a script over more than DIRTY
      (default 150) objects of the page, from the click until the page settles; the focus on the client's menu as before;
      the launcher placed (its place and --ask-fab-space set);
-  2. Purchase, then "Transactions →": the same; the list's first 300 rows drawn, the row standing for the rest as tall as
+  2. Purchase, then "Transactions →": the same; the list's first 100 rows drawn (300 before speed part 2), the row standing for the rest as tall as
      they would be; the "more columns" arrow shown exactly when the box scrolls sideways.
   3. (next-fix-open-layout: FINCOM-APP-STAGING-K, staging 08-Dec-2026 11:43 IST, build mxe7uex7-39ce1b = 00a80a23c, 2,043 ms,
      layout_ms 2,037, pos 247092 = React's dispatchDiscreteEvent: the click on the sidebar's client card in a client) the
@@ -271,7 +271,8 @@ try:
             g = document.querySelector('#app table.txntbl [data-lt-grow]'), first = document.querySelector('#app table.txntbl tbody tr');
           return {rows, spacer: g ? parseFloat(g.firstChild.style.height) || 0 : -1, rowH: first ? first.getBoundingClientRect().height : 0, left: g ? +g.dataset.ltGrow : -1,
             wide: w.scrollLeft + w.clientWidth < w.scrollWidth - 2, arrow: !!document.querySelector('.txnscroll.more .txn-more')}; }""")
-        ok(r["rows"] >= 300 and r["left"] == ROWS - 300 and r["spacer"] > r["left"] * r["rowH"] * 0.5, "the first 300 rows drawn, the row standing for the other %d as tall as they would be (%s)" % (ROWS - 300, r))
+        # (speed part 2: the first part of a long list is 100 rows, parts/ListTable.jsx FIRST; it was 300)
+        ok(r["rows"] >= 100 and r["left"] == ROWS - 100 and r["spacer"] > r["left"] * r["rowH"] * 0.5, "the first 100 rows drawn, the row standing for the other %d as tall as they would be (%s)" % (ROWS - 100, r))
         ok(r["arrow"] == r["wide"], "the \"more columns\" arrow shown exactly when the box scrolls sideways (wide %s, arrow %s)" % (r["wide"], r["arrow"]))
         pg.evaluate("() => { const w = document.querySelector('.txnwrap'); w.scrollLeft = w.scrollWidth; }"); pg.wait_for_timeout(600)
         r2 = pg.evaluate("() => { const w = document.querySelector('.txnwrap'); return [w.scrollLeft + w.clientWidth < w.scrollWidth - 2, !!document.querySelector('.txnscroll.more .txn-more')]; }")

@@ -1,3 +1,4 @@
+/* @react-lazy: begin 69-tds-26as.js (the React app loads this file with the screens that read 26AS / AIS: the TDS screens (app/src/lib/tdsGlobals.js, screens/tds/Files.jsx), the Assistant's uploads (parts/asst-upload.js), the check before filing (parts/PreFile.jsx) and the audit's working papers (with src/js/77-audit.js); speed part 2: build.py react_parts) */
 /* ================================================================== */
 /* 26AS / AIS / TIS against the books, by upload (TDS/GST round 2,   */
 /* item 2, T-A6)                                                      */
@@ -344,3 +345,5 @@ const AS26 = {
     return out;
   }
 };
+if (typeof globalThis === "object") Object.assign(globalThis, {AS26});
+/* @react-lazy: end */

@@ -303,7 +303,9 @@ function Table({ tab, all }) {
   // the keys (parts/bank/smart.js): up, down, Enter, Space, A; a ledger set from the keys moves on to the next line
   useEffect(() => { const g = grid.current; if (!g) return; const ch = (ev) => kbChange(ev, g); g.addEventListener("change", ch); return () => g.removeEventListener("change", ch); }, []);
   // a narration cut short shows its "More" (bankSmart.css): marked after every drawing and when the grid's width changes
-  useLayoutEffect(() => markClipped(grid.current));
+  // speed part 2: at the frame's start, before it is painted, not in the drawing's own task (the first size asked for there
+  // had the browser work out the style and layout of the whole page just drawn)
+  useLayoutEffect(() => { const g = grid.current; let f = requestAnimationFrame(() => { f = 0; if (g && g.isConnected) markClipped(g); }); return () => { if (f) cancelAnimationFrame(f); }; });
   // the lines scroll in their own box (bankSmart.css): a scroll down over the box first brings the box up under the app's
   // header, then scrolls the lines, so it reads as one scroll; going up, the lines first, then the page
   // next-scroll-rdp: a wheel listener that may stop the scroll makes Chrome wait for the page before every scroll over it (on

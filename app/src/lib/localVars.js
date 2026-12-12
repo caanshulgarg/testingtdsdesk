@@ -9,6 +9,8 @@ const USERS = {
   "--bk-top": ".bsp-drawer",
   "--bk-dr-h": ".bsp-drawer",
   "--toast-lift": "#toast",
+  // speed part 2: the header's height (TopBar.jsx), for what stays in view under it
+  "--head-h": "#app .sbar-band, .tally-pop, #app .tpg-dl-head, #app .bk-smart .bk-tablewrap, #app .bk-smart table.bk-table > tbody > tr, .bsp-drawer",
 };
 let sheet = null, rules = {};
 function rule(k) {

@@ -125,6 +125,22 @@ const DueList = {
     this.cache[co.id] = {key: k, b, items};
     return items;
   },
+  isKept(co, b){ const c = this.cache[co.id]; return !!c && c.b === b && c.key === this.keyOf(b) + co.trackFrom; },
+  // (each year's outward entries a few months a task, kept by GSTR as in a drawing; then the year's turnover from them)
+  async warm(b){
+    const today = this.today(), tick = () => new Promise(ok => setTimeout(ok, 0));
+    for (const fy of this.fysBetween(this.addDays(today, -this.BACK), this.addDays(today, this.AHEAD))){
+      const y = num(fy.slice(0, 4)) + 1, nfy = y + "-" + String(y + 1).slice(2);
+      let ms = [];
+      try { ms = GSTR.months().filter(m => m >= (y - 1) + "04" && m <= y + "03"); } catch (e){ return; }
+      for (let i = 0; i < ms.length; i += 3){
+        await tick(); if (S.books !== b) return;
+        try { memoScope(() => ms.slice(i, i + 3).forEach(m => GSTR.outKept(m, ""))); } catch (e){ return; }
+      }
+      await tick(); if (S.books !== b) return;
+      try { memoScope(() => GSTF.aato(nfy)); } catch (e){ return; }
+    }
+  },
   // {items, missing: [clients with no copy here], at}
   async all(){
     const cos = Object.values(S.companies || {}).filter(c => c && !c.deleted).sort((a, c) => a.name.localeCompare(c.name));
@@ -136,6 +152,10 @@ const DueList = {
       // every client's whole books from the store on each visit and each change of the open client
       const ver = Books.ver[co.id] || 0, sig = b ? "" : fpHash(stableStr(co)) + "|" + this.today(), c = this.cache[co.id];
       if (!b && c && c.stored && c.ver === ver && c.sig === sig){ c.items.forEach(x => items.push(x)); continue; }
+      // speed part 2 (Today opened: one task of 0.3-0.45 s at a 4x slower CPU, most of it each year's aggregate turnover
+      // worked out from the open client's books for its GST returns): the open client's turnovers worked out first, a year
+      // a task, kept as GST keeps its figures (GSTF.aato, below); then its list as before, with the books open then
+      if (b && !this.isKept(co, b)){ await this.warm(b); b = S.books && S.books.cid === co.id && !S.books.loading ? S.books : null; }
       if (!b) b = await Books.load(co.id);
       if (!b || b.cid !== co.id){ missing.push(co); continue; }
       try {
@@ -187,3 +207,25 @@ const DueList = {
     return x.left === 0 ? "Due today" : "Due in " + x.left + " day" + (x.left === 1 ? "" : "s");
   }
 };
+// speed part 2: the aggregate turnover of a year (GSTF.aato, server/_shared/gst3b.js: every outward entry of the year before,
+// for each return's late fee and the due list's GSTR-9C), in a drawing kept as GST keeps its figures (GSTR.keptAll: while
+// the books' entries and everything GST reads are the same), not worked out again for each return and each drawing;
+// outside a drawing worked out as before
+// (each month's outward rows read as GSTR keeps them, GSTR.outKept: the very rows GSTR.outward gives; otherwise the
+// shared one written out again, which tests/run_speed_w3.py A3 holds to it: the same turnover for every year)
+if (typeof GSTF === "object" && typeof GSTF.aato === "function" && !GSTF.aato.kept){
+  const aato0 = GSTF.aato;
+  const kept = function (fy){
+    const t = num(((S.books.gstAato || {})[fy]));
+    if (t) return {v: t, from: "typed"};
+    const y0 = +fy.slice(0, 4) - 1, months = GSTR.months().filter(m => m >= y0 + "04" && m <= (y0 + 1) + "03");
+    if (months.length < 12) return {v: 0, from: months.length ? "part" : "none", n: months.length};
+    let v = 0; months.forEach(m => GSTR.outKept(m, "").forEach(r => { v += (r.kind === "CDNR" ? -1 : 1) * num(r.taxable); }));
+    return {v: r2(v), from: "books"};
+  };
+  GSTF.aato = function (fy){
+    if (typeof GSTR !== "object" || typeof GSTR.keptAll !== "function") return aato0.call(GSTF, fy);
+    return GSTR.keptAll("aato|" + fy, () => kept.call(GSTF, fy));
+  };
+  GSTF.aato.kept = true; GSTF.aato.shared = aato0;
+}

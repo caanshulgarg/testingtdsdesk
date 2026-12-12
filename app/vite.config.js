@@ -189,6 +189,9 @@ function preloadFonts() {
         // round 73 B: legacy.js is deferred, and deferred scripts run in the page's order, so the app's entry (which Vite
         // puts in <head>) goes right after it, as before: the program first, then the React screens. It is still fetched
         // from the start (modulepreload in <head>)
+        // speed part 2: the page's own notes for people reading index.html (about 8 KB, 3 KB gzip, the first bytes every open
+        // waits for) are left out of the built page; the scripts are kept as they are (their hashes are worked out after)
+        html = html.split(/(<script\b[\s\S]*?<\/script>)/).map((s, i) => (i % 2 ? s : s.replace(/<!--(?!\[)[\s\S]*?-->\n?/g, ""))).join("");
         const entry = html.match(/<script type="module" crossorigin src="([^"]+)"><\/script>\n?/);
         const leg = html.match(/<script defer src="\.\/legacy\.js[^"]*"><\/script>/);
         if (entry && leg && html.indexOf(entry[0]) < html.indexOf(leg[0])) {

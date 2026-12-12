@@ -8,6 +8,8 @@
 // Nothing here changes a figure of the books or a return.
 import { useState } from "react";
 // TRF (src/js/70-traces-files.js) comes with the TDS screens' file, not in legacy.js (build.py lazy_files)
+// AS26 (src/js/69-tds-26as.js) too (speed part 2: out of legacy.js)
+import "../../../../src/js/69-tds-26as.js";
 import "../../../../src/js/70-traces-files.js";
 import ListTable from "../../parts/ListTable.jsx";
 import { Answer, Info } from "../../parts/Answer.jsx";

@@ -3628,5 +3628,7 @@ function afterRender(){
   // the client's ledger list: read once, and again when the cloud's ledgers changed (looked at every 30 seconds at most)
   if (S.view === "company" && S.coId && !S.loadingCo && typeof Ledgers === "object") Ledgers.watch(S.coId);
   if (S.view === "company" && ["bank", "invoices", "export", "sales"].includes(S.tab) && typeof maybeLiveSync === "function") maybeLiveSync();
+  // speed part 2: GST's year grid worked out ahead while the page is idle (GSTR.warmLater, src/js/12)
+  if (S.view === "company" && typeof GSTR === "object" && typeof GSTR.warmLater === "function") GSTR.warmLater();
 }
 
