@@ -1830,6 +1830,9 @@ const GSTR = {
     const b = S.books || {}, f = ((b.gstPosFix || {})[id] || {}).b2cs;
     if (f && typeof f === "object") return f.on ? "entry" : "";
     if (((b.map || {})[party] || {}).b2cSum) return "ledger";
+    // "made": a sales register's row FinCom numbered (no invoice number in the sheet, "FC/yymmdd/…", next-fix-sheet-autono)
+    // is a day's sales to a party summed, not one invoice of the client's series
+    if (/^FC\/\d{6}\//.test(String(no || ""))) return "made";
     return this.noRange(no) ? "range" : "";
   },
   // a voucher number that is a range of documents: "X155 to X182" (or "X155 to 182"), or "X155-X182" (a dash: the same
@@ -2122,7 +2125,8 @@ const GSTR = {
       if (key(no) < key(sr.from)) sr.from = no;
       if (key(last || no) > key(sr.to)) sr.to = last || no;
     };
-    rows.filter(r => r.no && !r.eco).forEach(r => { const g = r.b2cSum && this.noRange(r.no); if (g) inSeries(g.from, natOf(r), false, g.to, g.n); else inSeries(r.no, natOf(r), false); });
+    // (a number FinCom made for a register's row with none, "FC/yymmdd/…": no document of the client's series, left out)
+    rows.filter(r => r.no && !r.eco && !/^FC\/\d{6}\//.test(r.no)).forEach(r => { const g = r.b2cSum && this.noRange(r.no); if (g) inSeries(g.from, natOf(r), false, g.to, g.n); else inSeries(r.no, natOf(r), false); });
     ((S.books || {}).vouchers || []).filter(v => v.cancel && v.no && (!ym || this.inP(v.date, ym)) && Books.isSale(v) && (!reg || String(v.cmp || "").slice(0, 2) === reg || !v.cmp))
       .forEach(v => inSeries(v.no, /CREDIT NOTE/i.test(v.type) ? 5 : /DEBIT NOTE/i.test(v.type) ? 4 : 1, true));
     // the operator sales (table 14: eco14 below, the R1 portal screen); the old card's per-operator summary is gone (17-Oct-2026)

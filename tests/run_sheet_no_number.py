@@ -2,20 +2,29 @@
 The owner's report: a sales register of one row a day a party (DATE, PARTY NAME, TOTAL AMOUNT, taxable value, IGST,
 CGST, SGST; the parties "<Aggregator> Debtors-<State>", one a state), ~900 rows, NO invoice-number column. FinCom asked
 "Choose the column for: Invoice no." and "Save the format and read the sheet" stayed disabled: the sheet could never
-come in. Now FinCom numbers each row itself, "FC/<yymmdd>/<serial>", the serial over the date's rows sorted by party
-then figures, so the same sheet gets the same numbers.
-The workbook is made up here (3 dates x 3 state-wise parties of a made-up aggregator, IGST rows and one CGST / SGST row,
-the rows out of order, a Total row):
-  1. the mapping: no number column chosen, nothing asked for it; the plain note shown; "Rows with the same invoice no.
-     are one invoice" not offered; Save enabled (a screenshot taken when AUTONO_SHOT names a file);
+come in. Now FinCom numbers each row itself: "FC/<yymmdd>/<TTTT>" for a party's first row of the day, "-2", "-3" … for its
+later rows, TTTT the party's own tag (its GSTIN, else its name, and the kind of document), so a number depends only on
+that party's rows of that day (review of 26dfb7738).
+The workbooks are made up here (3 dates x 3 state-wise parties of a made-up aggregator, IGST rows and one CGST / SGST
+row, the rows out of order, a Total row; small grids of made-up traders for the corrected-sheet cases):
+  1. the mapping: no number column chosen, no column that looks like one: nothing asked; the plain note; "Rows with the
+     same invoice no. are one invoice" not offered; Save enabled (a screenshot taken when AUTONO_SHOT names a file);
   2. the documents: one a row (9), the Total row left out and said; each number at most 16 characters of letters,
-     digits, "/" and "-", unique, "by FinCom" on the list; the same rows in another order give the same numbers;
-  3. added to To review: 9 invoices, their numbers the same; the invoice says its number was made by FinCom;
-  4. the same sheet again: read by the saved format with no question and no AI, the same numbers, nothing added twice;
-  5. next month's sheet of the same layout: read by the saved format, no mapping asked, its own dates' numbers;
-  6. Purchase (the same path): bills of made numbers, said on the bill (GSTR-2B pairs by the supplier's number); the
-     same sheet again is held as duplicates;
-  7. a party's statement (Vendors / Customers) still needs its own columns (unchanged).
+     digits, "/" and "-", unique, the party's tag, "by FinCom" on the list; another row order gives the same numbers;
+  3. added to To review: 9 invoices; the invoice says its number was made by FinCom (not once it is changed);
+  4. the same sheet again: the saved format (transforms.noNumber), no question, no AI, nothing added twice;
+  5. next month's sheet: read by the saved format, its own dates' numbers;
+  6. Purchase: bills of made numbers, said on the bill; the same sheet again is held as duplicates; a corrected sheet
+     (P1b: a party added, an amount changed): the new party's bill added, the changed one held naming both amounts;
+  7. a party's statement still needs its own columns; a register a date and an amount;
+  8. corrected sales sheets (S1 before posting, S2 after): a party added keeps every other number (added, the others
+     already here); a changed amount is held, said, never added as new; uploaded again, nothing more;
+     S3b: a second register (another registration of the client) with the same party and amount that day: held;
+  9. a number column under a header FinCom did not know: "Inv No." is read by its name; "Inv Ref" is asked about, Save
+     disabled until it is chosen or "This sheet has no invoice number" ticked;
+ 10. a date that does not read in the order chosen: the row kept, held, and Add disabled, said;
+ 11. GSTR-1: a FinCom number is a B2C summary (b2cSumWhy "made"), left out of table 13; a row with a customer's GSTIN is
+     held (a registered customer needs its own invoice number).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_sheet_no_number.py"""
 import os, sys, re, threading, functools, http.server, tempfile, datetime
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -55,6 +64,19 @@ def make(name, month, order):
 ORDER = [4, 0, 8, 2, 6, 1, 5, 3, 7]   # out of order, as a register sorted by something else
 OCT = make("zestro_sales_oct.xlsx", 10, ORDER)
 NOV = make("zestro_sales_nov.xlsx", 11, list(range(9)))
+def make_other(name, head, rows):
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Sales Register"; ws.append(head)
+    for r in rows: ws.append(r)
+    path = os.path.join(TMP, name); wb.save(path); return path
+H7 = ["DATE", "PARTY NAME", "TOTAL AMOUNT", "taxable value", "IGST", "CGST", "SGST"]
+def r7(day, party, tx): return [datetime.datetime(2026, 10, day), party, round(tx * 1.18, 2), tx, round(tx * 0.18, 2), 0, 0]
+# a number column under a header FinCom knows only now ("Inv No."), and one it does not ("Inv Ref")
+INVNO = make_other("zestro_invno.xlsx", ["DATE", "Inv No.", "PARTY NAME", "TOTAL AMOUNT", "taxable value", "IGST", "CGST", "SGST"],
+                   [[r[0], "ZR-%d" % (101 + i)] + r[1:] for i, r in enumerate([r7(5, PARTIES[0], 1000), r7(6, PARTIES[1], 2000), r7(7, PARTIES[0], 3000)])])
+INVREF = make_other("zestro_invref.xlsx", ["DATE", "PARTY NAME", "Inv Ref", "TOTAL AMOUNT", "taxable value", "IGST", "CGST", "SGST"],
+                    [[r[0], r[1], "ZR-%d" % (201 + i)] + r[2:] for i, r in enumerate([r7(5, PARTIES[0], 1000), r7(6, PARTIES[1], 2000), r7(7, PARTIES[0], 3000)])])
+# October's sheet with one date typed as text that does not read as day-month-year
+BAD = make_other("zestro_sales_oct_baddate.xlsx", H7, [r7(5, PARTIES[0], 1000), ["31/13/2026", PARTIES[1], 2360, 2000, 360, 0, 0], r7(6, PARTIES[2], 3000)])
 
 # FinCom's AI, faked: it answers that the sheet has no number column (no "no" in its map)
 FAKE_AI = """async () => { await registersLoad(); window.__ai = []; SheetAI.map = async (req) => { window.__ai.push(JSON.parse(JSON.stringify(req)));
@@ -110,10 +132,9 @@ with sync_playwright() as p:
     ok(step() == "check" and len(d1) == 9, "9 documents, one a row (%s, %d)" % (step(), len(d1)))
     ok(all(d["made"] for d in d1) and all(VALID.match(n or "") for n in nos), "every number made by FinCom, at most 16 of letters, digits, / and - (%s)" % nos)
     ok(len(set(nos)) == 9, "no two alike")
-    ok(all(re.match(r"^FC/2610(05|06|07)/00[1-3]$", n) and n[3:9] == "26" + d["date"][5:7] + d["date"][8:10] for n, d in zip(nos, d1)), "FC/<yymmdd of its date>/<serial> (%s)" % nos)
-    bydp = {(d["date"], d["party"]): d["no"] for d in d1}
-    ok(bydp.get(("2026-10-05", PARTIES[0])) == "FC/261005/001" and bydp.get(("2026-10-05", PARTIES[2])) == "FC/261005/003" and bydp.get(("2026-10-07", PARTIES[1])) == "FC/261007/002",
-       "the serial by party name within the date, not by the row's place (%s)" % sorted(bydp.items()))
+    TAG = {p0: E("(p) => SheetFmt.madeTag(normName(p) + '|I')", p0) for p0 in PARTIES}
+    ok(all(re.match(r"^FC/2610(05|06|07)/[0-9A-Z]{4}$", n) and n[3:9] == "26" + d["date"][5:7] + d["date"][8:10] and n[10:] == TAG[d["party"]] for n, d in zip(nos, d1)),
+       "FC/<yymmdd of its date>/<the party's own tag> (%s; %s)" % (nos, TAG))
     ok(all(d["ok"] for d in d1), "each adds up to the paisa")
     ok(any(d["cgst"] > 0 for d in d1) and any(d["igst"] > 0 for d in d1), "IGST rows and CGST / SGST rows both read")
     ok("1 row left out: a total row" in panel(), "the Total row left out, and said (%s)" % [l for l in panel().split("\n") if "left out" in l])
@@ -137,7 +158,9 @@ with sync_playwright() as p:
     ok(mn.count() >= 1 and "made by FinCom" in mn.first.inner_text(), "the invoice says its number was made by FinCom")
     xml = E("(id) => { const v = SL().list.find(x => x.id === id); return v ? salesVoucherXml(v, CO()) : ''; }", inv[0]["id"] if inv else "")
     ok(inv and ("<VOUCHERNUMBER>" + inv[0]["no"] + "</VOUCHERNUMBER>") in xml and "Sales" in xml, "the voucher for Tally carries the made number (%s)" % (re.findall(r"<VOUCHERNUMBER>[^<]*", xml)[:1]))
-    E("() => { SL().openId = null; render(); }"); W(300)
+    E("(id) => { const v = SL().list.find(x => x.id === id); v._was = v.x.number; v.x.number = 'ZR/OWN/1'; render(); }", inv[0]["id"] if inv else ""); W(300)
+    ok(pg.locator("[data-sv-made-no]").count() == 0, "its number changed by a person: the note goes")
+    E("(id) => { const v = SL().list.find(x => x.id === id); v.x.number = v._was; delete v._was; SL().openId = null; render(); }", inv[0]["id"] if inv else ""); W(300)
 
     print("4. the same sheet again: the saved format, no question, nothing added twice")
     upload(OCT)
@@ -148,33 +171,112 @@ with sync_playwright() as p:
     res = pg.inner_text("#app [data-sheet-result]") if pg.locator("#app [data-sheet-result]").count() else ""
     ok("0 added" in res and "9 already here, not added again" in res and E("SL().list.length") == 9, "caught: 9 already here, not added again (%s)" % res)
     E("() => SheetImport.close()"); W(300)
-    fm = E("SheetImport.allFmts().filter(f => !f.deleted).map(f => [f.side, !!f.map.no, f.map.date])")
-    ok(fm == [["sales", False, "date"]], "the saved format has no number column (%s)" % fm)
+    fm = E("SheetImport.allFmts().filter(f => !f.deleted).map(f => [f.side, !!f.map.no, f.map.date, !!f.transforms.noNumber])")
+    ok(fm == [["sales", False, "date", True]], "the saved format has no number column, and says so (transforms.noNumber) (%s)" % fm)
 
     print("5. next month's sheet: read by the saved format, its own numbers")
     upload(NOV)
     d2 = docs()
     ok(step() == "check" and E("SheetImport.st().how") == "known" and len(E("window.__ai")) == 1, "no mapping asked, no AI (%s)" % step())
-    ok(len(d2) == 9 and all(re.match(r"^FC/2611(05|06|07)/00[1-3]$", d["no"]) for d in d2) and len(set(d["no"] for d in d2)) == 9, "9 documents of November's numbers (%s)" % [d["no"] for d in d2])
+    ok(len(d2) == 9 and all(re.match(r"^FC/2611(05|06|07)/[0-9A-Z]{4}$", d["no"]) for d in d2) and len(set(d["no"] for d in d2)) == 9, "9 documents of November's numbers (%s)" % [d["no"] for d in d2])
     E("() => SheetImport.close()"); W(300)
 
     print("6. Purchase: the same path, the bill says its number was FinCom's")
-    E("""() => { window.__pfmt = {map: {date: "date", party: "partyname", total: "totalamount", taxable: "taxablevalue", igst: "igst", cgst: "cgst", sgst: "sgst"}, transforms: {date: "dmy", groupByNo: true}}; }""")
+    E("""() => { window.__pfmt = {map: {date: "date", party: "partyname", total: "totalamount", taxable: "taxablevalue", igst: "igst", cgst: "cgst", sgst: "sgst"}, transforms: {date: "dmy", groupByNo: true, noNumber: true}}; }""")
     upload(OCT)   # (Sales: only to have the sheet's grid read; closed again)
     E("() => { window.__grid = SheetImport.st().read.grid; window.__hi = SheetImport.st().hi; SheetImport.close(); }"); W(200)
     pdocs = E("() => SheetFmt.apply(window.__pfmt, window.__grid, window.__hi, CO(), 'purchase').map(d => ({no: d.no, made: !!d.madeNo, party: d.party}))")
     ok(len(pdocs) == 9 and all(d["made"] and VALID.match(d["no"]) for d in pdocs) and len(set(d["no"] for d in pdocs)) == 9, "9 bills, one a row, numbered by FinCom (%s)" % [d["no"] for d in pdocs])
     r1 = E("(cid) => { const ds = SheetFmt.apply(window.__pfmt, window.__grid, window.__hi, CO(), 'purchase'); return SheetPost.toBills(ds, cid, 'zestro_purchases.xlsx'); }", cid)
-    bills = E("(cid) => Object.values(D(cid).entries || {}).filter(e => e.readMode === 'sheet').map(e => ({no: e.x.invoiceNo, note: e.readNote || '', made: !!(e.sheet && e.sheet.madeNo), st: e.status}))", cid)
-    ok(r1 and r1.get("added") == 9 and len(bills) == 9 and all(b["made"] and "made by FinCom" in b["note"] and "GSTR-2B" in b["note"] for b in bills), "9 bills added, each saying its number was made by FinCom (%s; %s)" % (r1, bills[:1]))
+    bills = E("(cid) => Object.values(D(cid).entries || {}).filter(e => e.readMode === 'sheet').map(e => ({no: e.x.invoiceNo, made: !!(e.sheet && e.sheet.madeNo), st: e.status, id: e.id}))", cid)
+    ok(r1 and r1.get("added") == 9 and len(bills) == 9 and all(b["made"] for b in bills), "9 bills added, each marked as numbered by FinCom (%s)" % (r1.get("added") if r1 else r1))
+    E("(id) => { S.tab = 'invoices'; S.filter = 'draft'; S.reviewTable = false; S.selected = id; S.step = null; render(); }", bills[0]["id"] if bills else ""); W(700)
+    bn = pg.locator("[data-bill-made-no]")
+    ok(bn.count() >= 1 and "made by FinCom" in bn.first.inner_text() and "GSTR-2B" in bn.first.inner_text(), "the bill says so, and why it matters (GSTR-2B) (%s)" % (bn.first.inner_text() if bn.count() else "not shown"))
+    E("(id) => { S.tab = 'sales'; S.selected = null; S.step = null; render(); }", ""); W(400)
     r2 = E("(cid) => { const ds = SheetFmt.apply(window.__pfmt, window.__grid, window.__hi, CO(), 'purchase'); return SheetPost.toBills(ds, cid, 'zestro_purchases.xlsx'); }", cid)
     ok(r2 and r2.get("held") == 9 and r2.get("added") == 0, "the same sheet again: all 9 held as duplicates (%s)" % r2)
+    # P1b: a corrected purchase sheet: Alpha added, Beta's amount changed, Gamma as before
+    E("(cid) => { Object.keys(D(cid).entries || {}).forEach(k => delete D(cid).entries[k]); }", cid)
+    G = lambda rows: [["DATE", "PARTY NAME", "TOTAL AMOUNT", "taxable value", "IGST", "CGST", "SGST"]] + [["05/10/2026", p0, round(t * 1.18, 2), t, round(t * 0.18, 2), 0, 0] for p0, t in rows]
+    PB = lambda g: E("([g, cid]) => { const r = SheetPost.toBills(SheetFmt.apply(window.__pfmt, g, 0, CO(), 'purchase'), cid, 'p.xlsx'); return {added: r.added, held: r.held}; }", [g, cid])
+    PL = lambda: E("(cid) => Object.values(D(cid).entries || {}).filter(e => e.readMode === 'sheet').map(e => [e.x.invoiceNo, e.x.vendorName, e.x.total, e.status, (e.dupOf && e.dupOf.msg) || ''])", cid)
+    PB(G([("Beta Traders", 1000), ("Gamma Traders", 2000)]))
+    pr = PB(G([("Alpha Traders", 500), ("Beta Traders", 1200), ("Gamma Traders", 2000)]))
+    pl = PL(); beta = [x for x in pl if x[1] == "Beta Traders" and x[2] == 1416]
+    ok(pr == {"added": 1, "held": 2} and any(x[1] == "Alpha Traders" and x[3] == "draft" for x in pl), "P1b: the new party's bill added; the other two held (%s)" % pr)
+    ok(beta and beta[0][3] == "duplicate" and "FinCom numbered" in beta[0][4] and "1,416.00" in beta[0][4] and "1,180.00" in beta[0][4], "P1b: the changed amount held as a possible duplicate, both amounts said (%s)" % (beta[0][4] if beta else pl))
+    E("(cid) => { Object.keys(D(cid).entries || {}).forEach(k => delete D(cid).entries[k]); }", cid)
 
     print("7. a party's statement still needs its own columns")
     pr = E("() => { const s0 = S.sheetImp; S.sheetImp = {side: 'vendor', map: {}}; const p = SheetImport.mapProblems(); const n = SheetImport.noNumber(); S.sheetImp = s0; return [p, n]; }")
     ok(pr[0] == ["Date", "Debit and Credit (or one Amount)"] and pr[1] is False, "Vendors: Date and the amounts asked, as before; no numbering (%s)" % pr)
     pr = E("() => { const s0 = S.sheetImp; S.sheetImp = {side: 'sales', map: {party: 'x'}}; const p = SheetImport.mapProblems(); S.sheetImp = s0; return p; }")
     ok(pr == ["Invoice total or Taxable value", "Invoice date"], "a register still needs a date and an amount (%s)" % pr)
+
+    print("8. corrected sales sheets: S1 before posting, S2 after, S3b a second register")
+    SG = lambda rows, own=None: [["DATE", "PARTY NAME", "TOTAL AMOUNT", "taxable value", "IGST", "CGST", "SGST"] + (["Our GSTIN"] if own else [])] + [["05/10/2026", p0, round(t * 1.18, 2), t, round(t * 0.18, 2), 0, 0] + ([own] if own else []) for p0, t in rows]
+    SF = lambda own=False: {"map": dict({"date": "date", "party": "partyname", "total": "totalamount", "taxable": "taxablevalue", "igst": "igst", "cgst": "cgst", "sgst": "sgst"}, **({"owngstin": "ourgstin"} if own else {})), "transforms": {"date": "dmy", "groupByNo": True, "noNumber": True}}
+    SA = lambda g, own=False: E("([f, g, cid]) => { const r = SheetPost.toSales(SheetFmt.apply(f, g, 0, CO(), 'sales'), cid, 'x.xlsx'); return {added: r.added, again: r.again}; }", [SF(own), g, cid])
+    SLs = lambda: E("() => SL().list.map(v => [v.x.number, v.x.customerName, v.x.total, v.status, v.hold || ''])")
+    first = [("Beta Traders", 1000), ("Gamma Traders", 2000)]; fixed = [("Alpha Traders", 500), ("Beta Traders", 1200), ("Gamma Traders", 2000)]
+    for label, posted in (("S1 (before posting)", False), ("S2 (after posting)", True)):
+        E("() => { SL().list = []; }")
+        SA(SG(first))
+        before = {x[1]: x[0] for x in SLs()}
+        if posted: E("() => { SL().list.forEach(v => { v.status = 'posted'; }); }")
+        r = SA(SG(fixed)); L = SLs()
+        held = [x for x in L if x[1] == "Beta Traders" and x[2] == 1416]
+        ok(r == {"added": 2, "again": 1} and len(L) == 4, "%s: Alpha added, Gamma already here, the changed Beta row not added as new (%s; %s)" % (label, r, L))
+        ok({x[1]: x[0] for x in L if x[2] != 1416}.get("Gamma Traders") == before.get("Gamma Traders") and {x[1]: x[0] for x in L if x[2] != 1416}.get("Beta Traders") == before.get("Beta Traders"), "%s: the other numbers kept" % label)
+        ok(held and held[0][3] == "review" and "is already here with Beta Traders" in held[0][4] and "1,180.00" in held[0][4] and "1,416.00" in held[0][4] and "Check before posting" in held[0][4], "%s: the changed row held, both amounts said (%s)" % (label, held[0][4] if held else L))
+        ok(len([x for x in L if x[3] == "posted"]) == (2 if posted else 0), "%s: the posted ones untouched" % label)
+        r = SA(SG(fixed))
+        ok(r == {"added": 0, "again": 3} and len(SLs()) == 4, "%s: the corrected sheet again: nothing more (%s)" % (label, r))
+    E("() => { SL().list = []; }")
+    SA(SG(first))
+    r = SA(SG([("Beta Traders", 1000)], own="09AANFG3202D1ZR"), True); L = SLs()
+    ok(r == {"added": 1, "again": 0} and any(x[1] == "Beta Traders" and "is already here" in x[4] for x in L), "S3b: a second register (another registration) with the same party and amount that day: held, said (%s; %s)" % (r, [x[4][:60] for x in L if x[4]]))
+    E("() => { SL().list = []; saveSales(); render(); }")
+
+    print("9. a number column under a header FinCom did not know")
+    upload(INVNO)
+    ok(step() == "map" and E("SheetImport.st().map.no") == "invno", "a sheet like the saved one, with an “Inv No.” column: not numbered by FinCom; shown, “Inv No.” taken as the invoice number by its name (%s)" % E("SheetImport.st() && SheetImport.st().map"))
+    E("() => SheetImport.cancelMap()"); W(300)
+    upload(INVREF)
+    ask = pg.locator("#app [data-sheet-number-ask]")
+    sv = pg.locator("#app [data-sheet-save]")
+    ok(step() == "map" and ask.count() == 1 and "Inv Ref" in ask.inner_text() and sv.count() and not sv.is_enabled(), "“Inv Ref” looks like a number: asked, Save disabled (%s)" % (ask.inner_text() if ask.count() else panel()[:200]))
+    ok(pg.locator("#app [data-sheet-no-number]").count() == 0, "not yet said that FinCom numbers the rows")
+    pg.click('#app [data-sheet-number-use="invref"]'); W(300)
+    ok(E("SheetImport.st().map.no") == "invref" and sv.is_enabled(), "chosen: it is the invoice number, Save enabled")
+    E("() => SheetImport.setMap('no', '')"); W(300)
+    ok(not sv.is_enabled(), "taken off again: disabled")
+    pg.click("#app [data-sheet-number-none]"); W(300)
+    ok(sv.is_enabled() and pg.locator("#app [data-sheet-no-number]").count() == 1, "“This sheet has no invoice number” ticked: Save enabled, the note shown")
+    E("() => SheetImport.cancelMap()"); W(300)
+
+    print("10. a date that does not read as day-month-year")
+    upload(BAD)
+    db = pg.locator("#app [data-sheet-date-bad]")
+    dd = docs()
+    ok(step() == "check" and len(dd) == 3, "read by the saved format; the row with the unreadable date is kept (%d documents)" % len(dd))
+    ok(db.count() == 1 and "do not read as day-month-year" in db.inner_text() and "check the date order" in db.inner_text(), "said: the dates do not read as day-month-year (%s)" % (db.inner_text() if db.count() else ""))
+    ok(pg.locator("#app [data-sheet-add][disabled]").count() == 1, "Add disabled")
+    ok("left out" not in panel(), "not left out")
+    E("() => SheetImport.close()"); W(300)
+
+    print("11. GSTR-1: a FinCom number is a B2C summary, out of table 13; a registered customer held")
+    w = E("() => [GSTR.b2cSumWhy('v1', 'Zestro Retail Debtors-Karnataka', 'FC/261005/AB12'), GSTR.b2cSumWhy('v2', 'X', 'FC/261005/AB12-2'), GSTR.b2cSumWhy('v3', 'X', 'INV/1')]")
+    ok(w == ["made", "made", ""], "b2cSumWhy: “made” for FinCom's numbers only (%s)" % w)
+    t13 = E("""() => { const o = GSTR.outward; GSTR.outward = () => [{id: 'a', no: 'FC/261005/AB12', kind: 'B2C', b2cSum: 'made', cls: 'taxable', parts: [], taxable: 100, igst: 18, cgst: 0, sgst: 0, cess: 0, total: 118},
+        {id: 'b', no: 'ZR/1', kind: 'B2B', gstin: '29AAAAA0000A1Z5', cls: 'taxable', parts: [], taxable: 100, igst: 18, cgst: 0, sgst: 0, cess: 0, total: 118}];
+      try { return GSTR.one('2026-10', '').series.map(x => x.from); } catch (e){ return 'error: ' + e.message; } finally { GSTR.outward = o; } }""")
+    ok(t13 == ["ZR/1"], "table 13 counts the client's own series only (%s)" % t13)
+    hg = E("""() => { const gst = Array.from("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(c => "29AABCK1234L1Z" + c).find(g => typeof gstinValid !== "function" || gstinValid(g));
+      const g = [["DATE", "PARTY NAME", "GSTIN", "TOTAL AMOUNT", "taxable value", "IGST"], ["05/10/2026", "Kappa Stores", gst, 1180, 1000, 180], ["05/10/2026", "Retail sale", "", 590, 500, 90]];
+      return SheetFmt.apply({map: {date: "date", party: "partyname", gstin: "gstin", total: "totalamount", taxable: "taxablevalue", igst: "igst"}, transforms: {date: "dmy", noNumber: true}}, g, 0, CO(), 'sales').map(d => [d.party, d.hold || '']); }""")
+    ok(len(hg) == 2 and "registered customer" in hg[0][1] and "own invoice number" in hg[0][1] and hg[1][1] == "", "a row with the customer's GSTIN held; one without is not (%s)" % hg)
 
     ok(not errors, "no page errors (%s)" % errors[:3])
     br.close()
