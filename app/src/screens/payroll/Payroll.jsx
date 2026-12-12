@@ -78,18 +78,32 @@ const sortedLines = (x) => { const l = PL.linesOf(x); return JSON.stringify(Obje
 const sameSettings = (d, co, ym) => sortedLines(d) === sortedLines(co) && ((d.payrollMethod || {}).value || "") === ((co.payrollMethod || {}).value || "")
   && !!(d.payrollJournal || {})[ym] === !!(co.payrollJournal || {})[ym];
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-export async function coToCloud(co, ym) {
+// (cloud-slow, 11-Dec-2026: the cloud not answering, "Saving the matching to FinCom's cloud…" stayed for ever) the whole wait
+// ends within about 30 s (within), each step cut short when the time is up; the cloud's trouble said in its words
+export async function coToCloud(co, ym, within = 28000) {
   const firm = (typeof Cloud === "object" && Cloud.st && Cloud.st.firm) || "";
-  try { await (Store.chains || {})["companies/" + co.id]; } catch (e) { /* the local copy as it is */ }
-  for (let i = 0; i < 4; i++) {
-    for (let w = 0; w < 60 && typeof cloudBusy !== "undefined" && cloudBusy; w++) await pause(100);
-    try { if (typeof cloudPushNow === "function") await cloudPushNow(); } catch (e) { /* read back below */ }
-    try { const r = await Cloud.api("clients?select=data" + (firm ? "&firm_id=eq." + encodeURIComponent(firm) : "") + "&id=eq." + encodeURIComponent(co.id)); const d = (r || [])[0] && r[0].data;
-      if (d && sameSettings(d, co, ym)) return { ok: true }; } catch (e) { /* tried again */ }
-    await pause(250 * (i + 1));
+  const end = Date.now() + within, left = () => end - Date.now();
+  const cap = (p) => Promise.race([Promise.resolve(p), pause(Math.max(0, left())).then(() => { throw Object.assign(new Error("FinCom’s cloud isn’t answering right now."), { timedOut: true }); })]);
+  let last = null;
+  try { await cap((Store.chains || {})["companies/" + co.id]); } catch (e) { /* the local copy as it is */ }
+  for (let i = 0; i < 4 && left() > 0; i++) {
+    for (let w = 0; w < 60 && left() > 0 && typeof cloudBusy !== "undefined" && cloudBusy; w++) await pause(100);
+    // (review: "isn't answering" only for a push or read that failed on the network; a read that came back with other
+    // settings keeps its own words)
+    let lastNow = null;
+    try { if (typeof cloudPushNow === "function") await cap(cloudPushNow()); } catch (e) { lastNow = e; /* read back below */ }
+    if (left() <= 0) { last = lastNow; break; }
+    try { const r = await cap(Cloud.api("clients?select=data" + (firm ? "&firm_id=eq." + encodeURIComponent(firm) : "") + "&id=eq." + encodeURIComponent(co.id), { timeout: Math.max(1000, Math.min(20000, left())) })); const d = (r || [])[0] && r[0].data; lastNow = null;
+      if (d && sameSettings(d, co, ym)) return { ok: true }; } catch (e) { lastNow = e; /* tried again */ }
+    last = lastNow;
+    await pause(Math.max(0, Math.min(250 * (i + 1), left())));
   }
-  return { ok: false, why: "FinCom could not save this client’s payroll settings to its cloud just now, so nothing was made or posted. Check the connection, then press Post again." };
+  const down = !!last && (last.timedOut || last.name === "TypeError" || /FinCom’s cloud (isn’t answering|is busy|could not renew)|Failed to fetch|NetworkError|Load failed/.test(String(last.message || "")));
+  return { ok: false, why: down ? "FinCom’s cloud isn’t answering right now, so this client’s payroll settings could not be saved there and nothing was made or posted. They are kept on this computer: press Post again when the cloud is back."
+    : "FinCom could not save this client’s payroll settings to its cloud just now, so nothing was made or posted. Check the connection, then press Post again." };
 }
+// for the tests (run_cloud_slow.py)
+window.FinComPayroll = Object.assign(window.FinComPayroll || {}, { coToCloud });
 // the step's number beside a card's title
 const Num = ({ n }) => <span className="pr-num" aria-hidden="true">{n}</span>;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -550,7 +564,8 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     : !p.vouchers.length ? "Nothing to post." : "";
   const total = rows.length, keepN = split && !split.why ? split.keep.length : 0;
   const btn = kind === "create" ? "Create " + (lacks.length === 1 ? "it" : "them") + " in Tally and post" : kind === "rest" ? "Post these " + plural(waiting.length, "employee") : kind === "part" ? "Post " + plural(keepN, "employee") + " now" : kind === "journal" ? "Post " + mon + " as a journal" : fix ? "Post all " + total + " employees to Tally" : "Post " + mon + " salary to Tally";
-  const post = async (k, accept) => {
+  // again: "Make it again as a journal" pressed (the entry made before was still a payroll voucher)
+  const post = async (k, accept, again) => {
     setBusy("Checking again…"); setRes(null); setSaid(null);
     let r = null, e = ent, P = p;
     try {
@@ -586,7 +601,11 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
         }
       }
       // a journal chosen, but the entry made is still the payroll voucher: never sent as a voucher, said, made again on a press
-      if (!r && jm && e && (e.voucher || {}).kind === "tallyPayroll") r = { ok: false, why: "The entry FinCom made for " + label + " is still a payroll voucher, not a journal, so nothing was sent.", remake: true };
+      // (11-Dec-2026) made again on the press and still the payroll voucher (the cloud gave back "already"): a plain next
+      // step, never the same words again in a loop
+      if (!r && jm && e && (e.voucher || {}).kind === "tallyPayroll") r = { ok: false, remake: true, why: again
+        ? "FinCom’s cloud still has the payroll voucher for " + label + ". Press Make it again once more; if it stays, tell support."
+        : "The entry FinCom made for " + label + " is still a payroll voucher, not a journal, so nothing was sent." };
       if (!r && !jm) {
         setBusy("Checking again…");
         const sp = k === "part" ? TPost.splitMonth(base, p, fixNames) : null;
@@ -646,7 +665,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {!done && tally && <EmpCheck co={co} rows={rows} emp={Object.assign({}, emp, { gaps: (emp.gaps || []).filter((g) => !g.history) })} refusedMissing={refusedMissing} approving={!!busy} setCreating={setCreating} onCreated={() => kick((x) => x + 1)} />}
     {!done && problems.length > 0 && <div className="pr-need" data-need=""><p className="pr-line bad"><b>Before posting</b>, Tally needs:</p><ul className="pr-list">{problems.map((w, i) => <li key={i}>{w}.</li>)}</ul></div>}
     {once && !done && <p className="pr-line pr-warn" data-once-undo="">{mon} goes to Tally as a journal this month only.{owner() ? <> <button type="button" className="linkbtn" disabled={!!busy} onClick={onUndoOnce} data-once-off="">Post it as a payroll voucher instead</button></> : " Only the owner can change it back."}</p>}
-    {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all")} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
+    {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all", false, true)} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
     <NowSaid said={said} label={label} />
     {res && !res.ok && res.why === UPDATED && <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p>}
     {res && !res.ok && res.why !== UPDATED && !refusal && <Proof res={res} />}

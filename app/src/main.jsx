@@ -2,6 +2,11 @@
 import { staleReload } from "./staleChunk.js";
 // the computers' labels and the scrub of the bridge's and the cloud's words, there before anything is drawn (next-fix-no-names)
 import "./lib/pcName.js";
+// FinCom's cloud slow, down or busy: plain words, tried again by itself, one quiet banner (lib/cloudNet.js). Every request to
+// the cloud goes through it from the first one: it waits for that file (fetched at once, its own small file: the first file
+// is at its size budget); any other request goes straight on
+{ const f0 = window.fetch.bind(window), cn = import("./lib/cloudNet.js").then((m) => m.start(f0), () => null);
+  window.fetch = function (u, o) { return typeof u === "string" && /\/(rest|auth|functions|storage)\/v1\//.test(u) ? cn.then((cf) => (cf || f0)(u, o)) : f0(u, o); }; }
 import { createRoot } from "react-dom/client";
 // Arc's typefaces, bundled with the app (no font is fetched from elsewhere): Inter for text, Geist for headings
 import "@fontsource-variable/inter";
@@ -174,6 +179,9 @@ function start() {
   }
   adopt();
   try { installAutopost(); } catch (e) { /* never in the way of the page */ }
+  // next-fix-firmmerge: the firm record and a client's setup saved as a patch, merged on the server (lib/firmMerge.js; until
+  // it is in, and where the server lacks record_merge, the old save)
+  import("./lib/firmMerge.js").then((m) => m.install()).catch(() => {});
   createRoot(document.getElementById("react-root")).render(<Root />);
   watchFresh();
   // the other screens' files (screens/lazy.js), fetched once the first page is up. next-speed-2 (the speed plan, #10): and
