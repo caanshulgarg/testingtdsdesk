@@ -39,6 +39,7 @@
   "dataFolder": "",
   "events": true,
   "every": 30,
+  "hiddenNames": [],
   "keepWait": null,
   "kind": "beat",
   "lastKeySec": null,
@@ -149,6 +150,6 @@
     "offered": ""
   },
   "updating": false,
-  "version": "2.5.26",
+  "version": "2.5.27",
   "windowsUser": ""
 }
