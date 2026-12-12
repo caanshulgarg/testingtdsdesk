@@ -560,7 +560,8 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     : !p.vouchers.length ? "Nothing to post." : "";
   const total = rows.length, keepN = split && !split.why ? split.keep.length : 0;
   const btn = kind === "create" ? "Create " + (lacks.length === 1 ? "it" : "them") + " in Tally and post" : kind === "rest" ? "Post these " + plural(waiting.length, "employee") : kind === "part" ? "Post " + plural(keepN, "employee") + " now" : kind === "journal" ? "Post " + mon + " as a journal" : fix ? "Post all " + total + " employees to Tally" : "Post " + mon + " salary to Tally";
-  const post = async (k, accept) => {
+  // again: "Make it again as a journal" pressed (the entry made before was still a payroll voucher)
+  const post = async (k, accept, again) => {
     setBusy("Checking again…"); setRes(null); setSaid(null);
     let r = null, e = ent, P = p;
     try {
@@ -596,7 +597,11 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
         }
       }
       // a journal chosen, but the entry made is still the payroll voucher: never sent as a voucher, said, made again on a press
-      if (!r && jm && e && (e.voucher || {}).kind === "tallyPayroll") r = { ok: false, why: "The entry FinCom made for " + label + " is still a payroll voucher, not a journal, so nothing was sent.", remake: true };
+      // (11-Dec-2026) made again on the press and still the payroll voucher (the cloud gave back "already"): a plain next
+      // step, never the same words again in a loop
+      if (!r && jm && e && (e.voucher || {}).kind === "tallyPayroll") r = { ok: false, remake: true, why: again
+        ? "FinCom’s cloud still has the payroll voucher for " + label + ". Press Make it again once more; if it stays, tell support."
+        : "The entry FinCom made for " + label + " is still a payroll voucher, not a journal, so nothing was sent." };
       if (!r && !jm) {
         setBusy("Checking again…");
         const sp = k === "part" ? TPost.splitMonth(base, p, fixNames) : null;
@@ -656,7 +661,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {!done && tally && <EmpCheck co={co} rows={rows} emp={Object.assign({}, emp, { gaps: (emp.gaps || []).filter((g) => !g.history) })} refusedMissing={refusedMissing} approving={!!busy} setCreating={setCreating} onCreated={() => kick((x) => x + 1)} />}
     {!done && problems.length > 0 && <div className="pr-need" data-need=""><p className="pr-line bad"><b>Before posting</b>, Tally needs:</p><ul className="pr-list">{problems.map((w, i) => <li key={i}>{w}.</li>)}</ul></div>}
     {once && !done && <p className="pr-line pr-warn" data-once-undo="">{mon} goes to Tally as a journal this month only.{owner() ? <> <button type="button" className="linkbtn" disabled={!!busy} onClick={onUndoOnce} data-once-off="">Post it as a payroll voucher instead</button></> : " Only the owner can change it back."}</p>}
-    {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all")} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
+    {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all", false, true)} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
     <NowSaid said={said} label={label} />
     {res && !res.ok && res.why === UPDATED && <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p>}
     {res && !res.ok && res.why !== UPDATED && !refusal && <Proof res={res} />}
