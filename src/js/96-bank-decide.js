@@ -12,7 +12,14 @@ function bankLedIs(cid, l){
   try { ch = typeof Ledgers === "object" && Ledgers.chain ? Ledgers.chain(cid, l.name) || [] : []; } catch (e){ ch = []; }
   return ch.concat([l.group]).some(g => BANK_GRP.test(String(g || "").trim()));
 }
-function bankLedsOf(cid, list){ try { return (list || Ledgers.list(cid) || []).filter(l => l && l.name && bankLedIs(cid, l)); } catch (e){ return []; } }
+// (next-fix-bank-open: every drawing of the Bank page asked it, each ledger's group chain: 4,188 ledgers, 60-90 ms of a
+// 4x slower CPU a drawing) kept while the list, its groups and the books are the same
+let bankLedsK = null;
+function bankLedsOf(cid, list){ try {
+  const l = list || Ledgers.list(cid) || [], bk = S.books, k = [cid, l, l.length, Ledgers.ver, bk, bk && bk.groups, bk && bk.ledInfo, S.bank && S.bank.ledgers, Ledgers.st[cid], Ledgers.st[cid] && Ledgers.st[cid].parents, typeof knownLedgers === "function" && knownLedgers()];
+  if (!bankLedsK || k.some((x, i) => x !== bankLedsK.k[i])) bankLedsK = {k, v: l.filter(x => x && x.name && bankLedIs(cid, x))};
+  return bankLedsK.v.slice();
+} catch (e){ return []; } }
 // (review 9) ONE reading of a printed number and ONE rule to compare it, for the statement, the account and the ledger.
 // The reading (bankStNo): the number is the run of digits and masks with the most places (an IFSC beside it, a branch code
 // "Br 0263", words around it and a lone "#" label before it are not part of it); in it every digit is a known digit and

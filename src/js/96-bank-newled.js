@@ -74,7 +74,8 @@ const NewLed = {
     const key = ledgerKey(name);
     if (this._sim.m.has(key)) return this._sim.m.get(key);
     let best = "", bs = 0;
-    k.forEach(l => { const s = ledgerKey(l.name) === key ? 1 : nameSim(l.name, name); if (s >= 0.7 && s > bs){ bs = s; best = l.name; } });
+    // (next-fix-bank-open) only the ledgers that may be as like it (src/js/21 nearLedgers), not every ledger
+    nearLedgers(k, name, 0.7).forEach(l => { const s = ledgerKey(l.name) === key ? 1 : nameSim(l.name, name); if (s >= 0.7 && s > bs){ bs = s; best = l.name; } });
     this._sim.m.set(key, best);
     return best;
   },

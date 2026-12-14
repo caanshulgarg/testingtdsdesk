@@ -97,16 +97,23 @@ async function loadBank(cid, quiet){
   S.bank.histVer++;
   // a statement whose bank account is missing from the client gets it back, with its confirmed ledger (src/js/60)
   if (typeof bankHealAccounts === "function") bankHealAccounts(CO(cid), S.bank.stmts);
-  // (drawn once, here: next-fix-bank-open)
-  if (S.bank.stmts.length) await openStatement(S.bank.stmts[S.bank.stmts.length - 1].id, quiet, 1);
+  // (next-fix-bank-open) the page drawn first while its statement is read (the first drawing of the Bank page is its
+  // heaviest: a task of its own; its lines are not written meanwhile, saveBank), then the statement, drawn once here
+  if (S.bank.stmts.length){
+    const sid = S.bank.stmts[S.bank.stmts.length - 1].id;
+    if (!quiet){ Object.assign(S.bank, {cur: sid, busy: BANK_OPENING}); render(); }
+    await openStatement(sid, quiet, 1);
+  }
   if (!quiet) render();
   if (bridgeLive(CO(cid))) bankAutoSync(false);
   else Ledgers.load(cid);
 }
+const BANK_OPENING = "Opening the statement\u2026";
 async function openStatement(sid, quiet, held){
   const b = B(); if (!b) return;
   bankFlush();
   b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
+  if (b.busy === BANK_OPENING) b.busy = "";
   const st0 = b.stmts.find(s => s.id === sid);
   if (st0 && st0.n > b.rows.length && await bankHeal(b.cid, b.stmts, null, 1)) b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
   // rows still undecided pick up whatever was learnt since this statement was last open: once it is drawn, in parts
@@ -117,7 +124,7 @@ async function openStatement(sid, quiet, held){
   b.filter = b.rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
   // (its first lines drawn at once, the rest a few at a time, as a statement just read: src/js/22 bankDrawSoft)
   if (redo) bankSuggestSoft(b, sid);
-  if (!quiet) bankDrawSoft(b);
+  if (!quiet){ bankDrawSoft(b); if (b.soft) b.soft.step = 15; }
   if (!quiet && !held) render();
   if (!quiet) bankDrawSoft(b, "go");
   if (bridgeLive()) bankAutoSync(false);
@@ -180,7 +187,7 @@ function saveBank(what, bk){
   BANK_REV++;
   if (typeof cloudSoon === "function") setTimeout(cloudSoon, 950);     // after the rows are kept here
   const cid = b.cid;
-  if (!what || what.rows){
+  if ((!what || what.rows) && b.busy !== BANK_OPENING){
     const sid = b.cur, rows = b.rows;
     // the write waiting is another statement's (another statement or client opened since): written now, never dropped
     // (audit of 22-Nov-2026: one timer for all, so a save on statement B cancelled A's)

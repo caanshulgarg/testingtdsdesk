@@ -6,7 +6,8 @@ openStatement): suggestAll(b.rows, true) matched every open line's party name ag
 asked NewLed.guess of every open line (NewLed.similar: nameSim with every ledger again, 8.3 s; NewLed.groupFor, 2.1 s).
 Now (src/js/21 nearLedgers, src/js/22 bankSuggestSoft) the ledgers like a name are found by an index, the statement is
 drawn first (its first lines, bankDrawSoft) and its lines suggested after in parts, each a task, then the new ledgers
-offered worked out in parts too before they are drawn. The drawing after needs NewLed's groups kept (next-fix-bank-idb).
+offered worked out in parts too before they are drawn (NewLed.similar by nearLedgers too); the page itself is drawn
+before the statement is read, its first drawing a task of its own.
 
 In the built app (TDSDESK_SITE, default app/dist-test), made-up data only: a client with books of NV (15,000) made-up
 entries (tests/mis_big_books.py's Day Book and masters: 4,188 ledgers) and three statements of NR (1,500) lines, every
@@ -17,7 +18,9 @@ made up). With the computer SPEED_CPU (4) times slower:
    SHOW_MS (2,500) of each;
  - every line's suggestion once all are made exactly as before the fix: REF (default tests/fixtures/bank_open_ref.json,
    made by the app before the fix with BANKOPEN_SAVE_REF=1: a digest of each line's ledger, level and everything else a
-   suggestion sets), and the same as suggestAll gives in one go for a copy of the lines.
+   suggestion sets), and the same as suggestAll gives in one go for a copy of the lines;
+ - a person acting while the lines are suggested in parts (statement st1): a line cleared stays cleared, a line said not
+   to be its Tally entry is never ready, a bill held by a line confirmed meanwhile is not given to another line too.
 Made-up data only. BANKOPEN_PORT (8617), SPEED_CPU, TASK_MS, SHOW_MS, NV, NR, BIG_DIR (a folder with mis_big_books.py's
 Master.xml and DayBook.xml), BANKOPEN_PROFILE=1 (where the time of the long tasks went). Run on the React build:
 TDSDESK_SITE=../app/dist-test python3 run_bank_open_hang.py"""
@@ -160,7 +163,12 @@ def run(br, base):
     # opened afresh, as after a reload: the books and the statements read from this browser's stores
     pg.reload(); pg.wait_for_timeout(2500); pg.evaluate(READY); pg.wait_for_timeout(1500)
     got = pg.evaluate("""async (cid) => { await openCompany(cid); Ledgers.list(cid); return [S.books && S.books.cid === cid && (S.books.vouchers || []).length, (Ledgers.list(cid) || []).length]; }""", "cOpen")
-    pg.wait_for_timeout(5000)
+    # (the client's own work after it is opened, its checks of the books in idle parts, is let finish first: up to a
+    # minute, until three seconds go by with no task over 50 ms)
+    pg.evaluate(WATCH); pg.wait_for_timeout(3000)
+    for i in range(60):
+        if not pg.evaluate("() => window.__lt.splice(0).length"): break
+        pg.wait_for_timeout(3000)
     got = pg.evaluate("(cid) => [S.books && S.books.cid === cid && (S.books.vouchers || []).length, (Ledgers.list(cid) || []).length]", "cOpen")
     ok(got[0] == NV and got[1] > 4000, "the client's books: %d made-up entries, %d ledgers (%s)" % (n, got[1], got))
     cdp = ctx.new_cdp_session(pg)
@@ -186,7 +194,51 @@ def run(br, base):
             for a in diff[:3]: print("    %s now %s, not as before" % (sid, a))
             ok(len(have[sid]) == len(ref["lines"][sid]) and not diff, "%s: every line's suggestion exactly as before the fix (%d of %d differ)" % (sid, len(diff), len(have[sid])))
     else: ok(False, "the suggestions before the fix (%s) for NV %d, NR %d" % (REF, NV, NR))
+    race(pg, cdp)
     ctx.close()
+
+# A person acting while the lines are suggested in parts (review of cd94312f5), on statement st1 (not opened yet), the
+# computer 4x slower: line A (suggested before) cleared by the person: stays cleared (F1); line R, which a written rule
+# makes ready at once, is one the person said is not its Tally entry: never ready nor sendable (F2); line L2 (suggested
+# before with bill X) confirmed by the person: bill X is not given to line L1 too, though L1 pays the same amount (F3)
+RACE_SET = r"""async () => { const b = B(), cid = b.cid, key = 'stmt:' + cid + ':st1', rows = await BankDB.get(key), led = (n) => exactLedger(n);
+  const sup = Ledgers.list(cid).map(l => l.name).filter(n => /Supplies \d/.test(n)), A = rows[1196], R = rows[1220], L1 = rows[1496], L2 = rows[1448], lA = sup[3], lR = sup[5], vend = sup[7];
+  Object.assign(A, {state: 'suggested', ledger: lA, source: 'ledger', level: 'suggest', why: 'made up', userSet: false});
+  R.notTally = ['2026-05-01|Payment|9|1|0']; b.rules.push({key: R.dec.key, dir: R.debit ? 'out' : 'in', ledger: lR, auto: true, label: 'made up', at: '2026-12-01'});
+  const amt = 4321.5;
+  [L1, L2].forEach(r => { r.debit = amt; r.credit = 0; r.narr = 'NEFT/N55/' + vend.toUpperCase() + '/MADE UP'; r.dec = decodeNarr(r.narr, CO(cid).name); });
+  Object.assign(L2, {state: 'suggested', ledger: vend, billId: 'eRaceX', billRef: 'MU/1', source: 'bill', level: 'suggest', why: 'made up', userSet: false});
+  (S.data[cid] || (S.data[cid] = {parties: {}, entries: {}, loaded: true})).entries.eRaceX = {id: 'eRaceX', status: 'approved', partyLedger: vend, snapshot: {total: amt, tds: 0}, x: {vendorName: vend, invoiceDate: '2026-03-01', invoiceNo: 'MU/1'}};
+  // (L1 pays bill X when no other line holds it: suggested in one go, L2 without it)
+  const c = JSON.parse(JSON.stringify(rows)), was = b.rows; Object.assign(c[1448], {billId: null, state: 'ready', userSet: true, debit: 1});
+  b.rows = c; try { suggestAll(c, true); } finally { b.rows = was; }
+  await BankDB.set(key, rows); return [A.id, R.id, L1.id, L2.id, lA, lR, vend, c[1496].billId, c[1220].level, c[1220].ledger, c[1220].state]; }"""
+RACE_RUN = r"""async ([aid, rid, l1, l2]) => { openStatement('st1'); const seen = {acted: false, rReady: 0, rSend: 0, polls: 0};
+  const t0 = performance.now(), row = (id) => B().rows.find(r => r.id === id);
+  while (performance.now() - t0 < 180000){
+    await new Promise(r => setTimeout(r, 20)); const b = B();
+    if (b.cur !== 'st1' || !b.rows.length) continue;
+    if (b.sugRun){ seen.polls++; const R = row(rid);
+      if (R.state === 'ready') seen.rReady++;
+      if (typeof bankSendWhy === 'function' && !bankSendWhy(R)) seen.rSend++;
+      if (!seen.acted){ seen.acted = true; const A = row(aid), L2 = row(l2); seen.aWas = [A.state, A.ledger]; seen.l2Was = [L2.state, L2.billId];
+        bankSetLedger(aid, ''); L2.state = 'ready'; L2.userSet = true; b.sticky.add(L2.id); saveBank({rows: true}); } }
+    else if (seen.acted) break;
+  }
+  const A = row(aid), R = row(rid), L1 = row(l1), L2 = row(l2);
+  return Object.assign(seen, {a: [A.state, A.ledger], r: [R.state, R.ledger], l1: [L1.state, L1.ledger, L1.billId], l2: [L2.state, L2.billId]}); }"""
+def race(pg, cdp):
+    print("A person acting while statement st1's lines are suggested in parts, the computer %gx slower" % CPU)
+    ids = pg.evaluate(RACE_SET)
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": CPU})
+    res = pg.evaluate(RACE_RUN, ids[:4])
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+    print("  %s" % res)
+    ok(res["acted"] and res["aWas"] == ["suggested", ids[4]] and res["l2Was"] == ["suggested", "eRaceX"], "the person acted while the lines were being suggested, before A and L2 were reached (%s, %s)" % (res.get("aWas"), res.get("l2Was")))
+    ok(res["a"] == ["attention", ""], "A, cleared by the person meanwhile, stays cleared (%s)" % res["a"])
+    ok(res["polls"] > 3 and not res["rReady"] and not res["rSend"] and res["r"][0] != "ready" and res["r"][1] == ids[5], "R, not its Tally entry, is never ready nor sendable while suggested or after (%d of %d looks ready, %d sendable; %s)" % (res["rReady"], res["polls"], res["rSend"], res["r"]))
+    ok(ids[7] == "eRaceX" and ids[8] == "auto" and ids[9] == ids[5] and ids[10] == "suggested", "(in one go: L1 pays bill X when it is free; R is given its rule's ledger at auto level, left to check: %s)" % ids[7:])
+    ok(res["l2"] == ["ready", "eRaceX"] and res["l1"][2] != "eRaceX", "bill X, held by L2 confirmed meanwhile, is not given to L1 too (L1 %s)" % res["l1"])
 
 root = tempfile.mkdtemp(prefix="bankopen-")
 try:

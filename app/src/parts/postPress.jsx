@@ -324,14 +324,22 @@ export function PostAsk({ where, co, okText }) {
 // ---------------------------------------------------------------- the bank lines a press sends
 // the lines Post to Tally (and Create Tally file) send: one answer for the number on the button and for the sending
 // (bankSendWhy, src/js/96-bank-sent-heal.js, which postBankToTally and exportBankXml use too)
+// (next-fix-bank-open) each line's answer once a drawing (perRender), however many parts of the page ask it
+const SEND_PR = {};
+function sendWhy(r) {
+  if (typeof perRender !== "function") return bankSendWhy(r);
+  const m = perRender(SEND_PR, "w", () => new WeakMap());
+  let v = m.get(r); if (v === undefined) m.set(r, v = bankSendWhy(r)); return v;
+}
 export function bankSendable(rows) {
-  return (rows || []).filter((r) => r && typeof bankSendWhy === "function" && !bankSendWhy(r));
+  return (rows || []).filter((r) => r && typeof bankSendWhy === "function" && !sendWhy(r));
 }
 // why nothing can go, in plain words ("" when something can)
 export function bankNothingWords(rows) {
   const ready = (rows || []).filter((r) => r && r.state === "ready");
-  if (!ready.length || bankSendable(ready).length) return "";
-  const n = {}; ready.forEach((r) => { const k = bankSendWhy(r); n[k] = (n[k] || 0) + 1; });
+  // (next-fix-bank-open) one line that can go is enough: not each line asked at every drawing
+  if (!ready.length || ready.some((r) => typeof bankSendWhy === "function" && !sendWhy(r))) return "";
+  const n = {}; ready.forEach((r) => { const k = sendWhy(r); n[k] = (n[k] || 0) + 1; });
   const say = { ledger: ["needs a ledger", "need a ledger"], misread: ["may have been misread (check its amount)", "may have been misread (check their amounts)"], own: ["is the bank account itself", "are the bank account itself"],
     review: ["needs a check with Tally", "need a check with Tally"], posted: ["is already posted", "are already posted"], sending: ["is already on its way to Tally", "are already on their way to Tally"], vch: ["does not add up", "do not add up"], repeat: ["is marked Possible repeat", "are marked Possible repeat"], notTally: ["is not the Tally entry it was matched to", "are not the Tally entries they were matched to"],
     date: ["has no proper date", "have no proper date"], nolist: ["waits for the client’s ledger list (More › Reload ledgers from Tally)", "wait for the client’s ledger list (More › Reload ledgers from Tally)"] };

@@ -1136,6 +1136,8 @@ function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid
 function* postBankRun(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
   if (!st) return;
+  // (next-fix-bank-open) the statement's lines still being suggested (src/js/22 bankSuggestSoft): posted once they are
+  if (b.sugRun) yield b.sugRun.p;
   if (!(yield* needPart("bankdecide", () => typeof bankAnswer === "function", t => { b.busy = t; render(); }))) return;
   // a line marked Possible repeat — check is never sent until confirmed (bankRepOpen, src/js/22)
   const want = r => r.state === "ready" && (!ids || ids.includes(r.id)), heldRep = b.rows.filter(r => want(r) && bankRepOpen(r)), repN = heldRep.length;

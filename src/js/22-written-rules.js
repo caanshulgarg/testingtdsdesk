@@ -359,8 +359,18 @@ function suggestAll(rows, onlyOpen, go){
   const ctx = {co, hasList: hasLedgerList() || b.newLed.length > 0, rules: b.rules, ruleMap, bills: openBills(b.cid), taken: cl.t, known, ledgerExact, simCache: new Map(), acIndex, partyCompact, salesInvs: openSalesInvoices(), takenSales: cl.s};
   const stNow = curStmt();
   const accNow = stNow ? (co.bankAccounts || []).find(a => a.id === stNow.acctId) : null;
+  // (in parts) each line as it was at the start: one a person or another step changed meanwhile is left as it is, and a
+  // bill or invoice it holds now is not offered to another line
+  const stamp = r => [r.state, r.ledger, !!r.userSet, r.billId || "", r.salesIds || ""].join("|"), was = go && new Map(Array.from(redo, r => [r, stamp(r)]));
+  const moved = () => was.forEach((v, r) => { if (stamp(r) === v) return; redo.delete(r); was.set(r, stamp(r)); const l = bankLinks([r]); l.b.forEach(x => ctx.taken.add(x)); l.s.forEach(x => ctx.takenSales.add(x)); });
+  // a line a person said is not the Tally entry it was matched to is never made ready but by a person
+  const nt = r => { if (r.notTally && !r.userSet && r.state === "ready") r.state = "suggested"; };
   const one = r => {
     if (!redo.has(r) || (go && !pick(r))) return;
+    sug(r); nt(r);
+    if (was) was.set(r, stamp(r));
+  };
+  const sug = r => {
     const rule = matchRule(r, co, accNow);          // a written rule beats every guess
     if (rule){ applyRule(rule, r, co, accNow); if (isOwnBank(r, r.ledger)) dropOwnBank(r); return; }
     const wasRule = r.ruleId;
@@ -377,15 +387,14 @@ function suggestAll(rows, onlyOpen, go){
     if (isOwnBank(r, r.ledger)) dropOwnBank(r);
   };
   const end = () => {
-    // a line a person said is not the Tally entry it was matched to is never made ready but by a person
-    rows.forEach(r => { if (r.notTally && !r.userSet && r.state === "ready") r.state = "suggested"; });
+    rows.forEach(nt);
     countRuleUse(rows);
     return true;
   };
   if (!go){ rows.forEach(one); end(); return; }
   return (async () => {
     for (let i = 0, t = 0; i < rows.length; i++){
-      if (Date.now() - t > 30){ await upTurn(); if (!go() || (n && b.sugN !== n)) return false; t = Date.now(); }
+      if (Date.now() - t > 30){ await upTurn(); if (!go() || (n && b.sugN !== n)) return false; moved(); t = Date.now(); }
       one(rows[i]);
     }
     return end();
@@ -393,12 +402,16 @@ function suggestAll(rows, onlyOpen, go){
 }
 // next-fix-bank-open: a statement opened (openStatement) is drawn first, its undecided lines suggested after, in parts
 // (suggestAll's go), the Bank page drawn again as they come (a second apart) and once all are, each a task of its own
-// (another page is not); until then b.sugRun (no new ledger offered meanwhile: app/src/screens/Bank.jsx). The filter it was opened with follows the lines as before, unless it was changed meanwhile
+// (another page is not); until then b.sugRun (no new ledger offered meanwhile, "Suggesting ledgers…" said:
+// app/src/screens/Bank.jsx). The filter it was opened with follows the lines as before, unless it was changed meanwhile
 async function bankSuggestSoft(b, sid){
+  // (run.p: done, or stopped; a posting of this statement waits for it: src/js/24 postBankRun)
   const rows = b.rows, f = b.filter, run = b.sugRun = {};
-  let t = Date.now();
+  let t = Date.now(), fin;
+  run.p = new Promise(ok => { fin = ok; });
   const on = () => B() === b && b.cur === sid && b.rows === rows && b.sugRun === run, draw = () => S.view === "company" && S.tab === "bank" && render();
   const go = () => { if (!on()) return false; if (Date.now() - t > 1000){ t = Date.now(); setTimeout(draw, 0); } return true; };
+  try {
   await upTurn();
   let ok = on() && await suggestAll(rows, true, go);
   // then the new ledger the page offers each line left with none (NewLed.guess, src/js/96: a look through the ledgers
@@ -411,6 +424,7 @@ async function bankSuggestSoft(b, sid){
   if (b.sugRun === run) b.sugRun = null;
   if (!ok || !here) return;
   if (b.filter === f) b.filter = rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
+  } finally { if (b.sugRun === run) b.sugRun = null; fin(); }
   await upTurn(); draw();
 }
 /* ---------- upload ---------- */
@@ -437,7 +451,7 @@ function bankDrawSoft(b, how){
   const grow = () => {
     const c = B();       // (this client's page, or the same page read again from the cloud meanwhile)
     if (!c || c.cid !== b.cid || c.cur !== s.cur || c.limit !== s.at){ undo(); return; }
-    s.at = c.limit = Math.min(s.want, s.at + BANK_SOFT[1]); c.softRun = s;
+    s.at = c.limit = Math.min(s.want, s.at + (s.step || BANK_SOFT[1])); c.softRun = s;
     render(); if (s.at < s.want) next(); else { s.on = false; c.softRun = null; }
   };
   next();

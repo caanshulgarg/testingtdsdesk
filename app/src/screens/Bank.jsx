@@ -653,6 +653,8 @@ export function BankPage() {
           {newLook() && tab === "review" && !b.sel.size && <ConfirmAll c={confirmOf(b, shown, fOn)} />}
           {/* the owner, 11-Dec-2026: the new ledgers FinCom suggests for the lines shown, one press, nothing ticked first */}
           {!b.sel.size && <NewLedAll rows={shown} />}
+          {/* (next-fix-bank-open) the statement's lines still being suggested, in parts (src/js/22 bankSuggestSoft) */}
+          {b.sugRun && <span className="note" data-sug-run="" role="status">Suggesting ledgers…</span>}
           {!newLook() && <button className="btn small" data-bank-save="" title="Keep the statement's changes now (they are also kept by themselves)" onClick={saveNow}>Save</button>}
           {/* final review of the column filters: a filter on (smartOn, the column funnels), Post and Create Tally file take
               only the ready lines shown now; none shown: the button is off and says so; no filter: as before */}
