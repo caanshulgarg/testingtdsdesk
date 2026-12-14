@@ -50,11 +50,22 @@ const NewLed = {
   open(r){ return !!r && r.state === "attention" && !String(r.ledger || "").trim() && !(r.splits || []).length; },
   dir(r){ return num(r.debit) ? "out" : "in"; },
   // the groups Tally has (the ledger list's), then Tally's own; one of each whatever its capitals
-  groups(){
-    const b = B(), seen = new Set(), list = Ledgers.list(b && b.cid) || [];
-    return [].concat((b && b.ledgers && b.ledgers.groups) || [], list.map(l => l.group), TALLY_GROUPS).filter(g => g && !seen.has(String(g).toLowerCase()) && seen.add(String(g).toLowerCase()));
+  // next-fix-bank-idb (FINCOM-APP-STAGING-1F, staging 14-Dec-2026: 2,381 ms on the Bank page in the drawing after a
+  // statement was deleted, IDBTransaction.oncomplete of Trash.put): every line's guess (the "Create new ledgers" button,
+  // each line's tag) asked for the group, and each ask went through every ledger of the list (4,188: 0.9-1.3 s of a 4x
+  // slower CPU for 1,500 lines). Worked out once for the same list (the same lists, as long, Ledgers.ver the same)
+  _grp: null, NONE: Object.freeze([]),
+  groupsKept(){
+    const b = B(), list = Ledgers.list(b && b.cid) || this.NONE, bg = (b && b.ledgers && b.ledgers.groups) || this.NONE, c = this._grp;
+    if (c && c.list === list && c.n === list.length && c.bg === bg && c.bn === bg.length && c.ver === Ledgers.ver) return c;
+    const seen = new Set(), out = [].concat(bg, list.map(l => l.group), TALLY_GROUPS).filter(g => g && !seen.has(String(g).toLowerCase()) && seen.add(String(g).toLowerCase()));
+    return (this._grp = {list, n: list.length, bg, bn: bg.length, ver: Ledgers.ver, out, dir: {}});
   },
-  groupFor(dir){ const g = dir === "in" ? "Sundry Debtors" : "Sundry Creditors"; return this.groups().find(x => x.toLowerCase() === g.toLowerCase()) || g; },
+  groups(){ return this.groupsKept().out.slice(); },
+  groupFor(dir){
+    const c = this.groupsKept(), g = dir === "in" ? "Sundry Debtors" : "Sundry Creditors";
+    return c.dir[g] || (c.dir[g] = c.out.find(x => x.toLowerCase() === g.toLowerCase()) || g);
+  },
   // a ledger Tally has (or one made here, waiting) with a name close to this one: its name, else ""
   _sim: {k: null, m: new Map()},
   similar(name){
