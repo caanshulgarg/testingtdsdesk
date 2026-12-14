@@ -481,7 +481,7 @@ function FixStep({ list: list0, total, mon, refusal, choice, setChoice, split, c
 function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoOnce, onUpdated, onState }) {
   const pd = payData(), [, kick] = useState(0), label = PS.monLabel(ym), mon = monName(ym), running = ym === nowYm();
   const [ent, setEnt] = useState(undefined), [busy, setBusy] = useState(""), [res, setRes] = useState(null), [setup, setSetup] = useState(undefined), [past, setPast] = useState([]), [creating, setCreating] = useState(false);
-  const [said, setSaid] = useState(null), [choice, setChoice] = useState("added"), [tick, setTick] = useState(0);
+  const [said, setSaid] = useState(null), [choice, setChoice] = useState("added"), [tick, setTick] = useState(0), [keepAsk, setKeepAsk] = useState(null);
   useEffect(() => { let on = true; setEnt(undefined); TPost.loadEntry(co.id, ym).then((x) => on && setEnt(x)); return () => { on = false; }; }, [co.id, ym, res, tick]);
   useEffect(() => { let on = true; TPost.setupLink().then((x) => on && setSetup(x)); return () => { on = false; }; }, []);
   // the month's parts as their drafts say (Tally's answer for each; a part held back "waiting for Tally")
@@ -580,7 +580,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   // from FinCom's copy (each by its id and the version shown)} or {keep: those rows, kept in the month here instead}
   const post = async (k, accept, again, opt) => {
     opt = opt || {};
-    setBusy("Checking again…"); setRes(null); setSaid(null);
+    setBusy("Checking again…"); setRes(null); setSaid(null); setKeepAsk(null);
     let r = null, e = ent, P = p, rowsNow = rows, baseNow = base, gone = null;
     try {
       if (k === "create") {
@@ -646,11 +646,24 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       // that differ, read from the cloud's own salary for the month and named; the rows only the cloud has can then be removed
       // from FinCom's copy, or kept in the month here, by the person (never by FinCom on its own)
       const still = async (x) => { const d = tally ? TPost.entryDiff(x && x.voucher, P.vouchers, rowsNow.length) : "", c = await cloudRowsDiff(co.id, ym, rowsNow);
-        const only = c && c.extra.length && !c.missing.length;
+        const only = c && c.extra.length && !c.missing.length, likeAll = only && c.extra.every((x) => x.like);
+        // the month kept as one list in the cloud (nothing removable by id) and every row only it has an employee already
+        // on the sheet: said plainly, nothing offered that would post them
+        if (only && !c.canRemove && likeAll) return { ok: false, k, accept, why: "Not posted: FinCom’s copy of " + label + " also has " + c.extra.map((x) => x.words).join("; ")
+          + ". Each looks like an employee already on the sheet kept here, so FinCom does not post them twice. FinCom’s cloud keeps " + label + " as one list, so they cannot be removed from here: remove them where they were typed (Change by hand on that computer), then post. Nothing was sent to Tally." };
         return { ok: false, k, accept, cloud: only ? c : null, why: "Not posted: FinCom updated its copy of " + label + " from the salary in its cloud, but that still is not the sheet kept here" + (d ? " (" + d + ")" : " (its deductions, date or voucher type differ)")
           + "." + (c && c.words ? " " + c.words : "") + " Nothing was sent to Tally." + (only ? (c.canRemove ? " Remove " + (c.extra.length === 1 ? "it" : "them") + " from FinCom’s copy, or keep " + (c.extra.length === 1 ? "it" : "them") + " in " + label + ", below." : " Keep " + (c.extra.length === 1 ? "it" : "them") + " in " + label + " below, or remove " + (c.extra.length === 1 ? "it" : "them") + " where " + (c.extra.length === 1 ? "it was" : "they were") + " typed.")
             : c && c.missing.length ? " FinCom’s cloud does not have the sheet kept here yet: it is sent with the books; keep this sheet with the books again (step 1) if it stays so." : "") }; };
-      // the person's choice on the rows only FinCom's cloud has: removed from FinCom's copy (those still as shown), or kept here
+      // the person's choice on the rows only FinCom's cloud has: removed from FinCom's copy (those still as shown), or kept here.
+      // (re-review N2) nothing written unless the month may still be changed: not the rest of a split month, no part of it in
+      // Tally, on its way or held back, and its entry still ready
+      if (!r && ((opt.remove && opt.remove.length) || (opt.keep && opt.keep.length))) {
+        const A = await import("../../lib/asstEntries.js");
+        if (k === "rest" || await TPost.monthOut(co.id, ym, A)) r = { ok: false, why: "Nothing changed: part of " + label + " is already in Tally, on its way, or waiting for Tally, so FinCom does not change the month’s salary now. Nothing was sent to Tally." };
+        else { const en = await TPost.loadEntry(co.id, ym);
+          if (!en || en.state !== "ready") r = { ok: false, why: "Nothing changed: " + label + "’s entry is " + (en ? (en.state === "approved" ? "posted already" : "being posted now") : "not there to post (held or set aside on Daily Check)") + ", so FinCom does not change the month’s salary now. Nothing was sent to Tally." };
+          else e = en; }
+      }
       if (!r && opt.remove && opt.remove.length) {
         setBusy("Removing " + plural(opt.remove.length, "row") + " from FinCom’s copy of " + label + "…");
         gone = await removeCloudRows(co.id, opt.remove);
@@ -742,12 +755,21 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {res && !res.ok && res.why === UPDATED && <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p>}
     {res && !res.ok && res.why !== UPDATED && !refusal && <Proof res={res} />}
     {res && !res.ok && tally && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, res)}</p>}
-    {res && !res.ok && res.cloud && res.cloud.extra.length > 0 && canWrite() && <div className="pr-warn" data-cloud-only={res.cloud.extra.length}>
-      <p className="pr-line"><b>{"FinCom’s copy of " + label + " has " + plural(res.cloud.extra.length, "row") + " not on the sheet kept here:"}</b></p>
-      <ul className="pr-list">{res.cloud.extra.map((x) => <li key={x.item || x.row.name} data-cloud-row={x.row.name}>{x.words}</li>)}</ul>
-      <div className="pr-acts">{res.cloud.canRemove && <button type="button" className="btn small" disabled={!!busy} onClick={() => post(res.k || kind, res.accept, false, { remove: res.cloud.extra })} data-cloud-remove="">{"Remove " + (res.cloud.extra.length === 1 ? "it" : "these " + res.cloud.extra.length) + " from FinCom’s copy of " + label}</button>}
-        <button type="button" className="btn small" disabled={!!busy} onClick={() => post(res.k || kind, res.accept, false, { keep: res.cloud.extra })} data-cloud-keep="">{"Keep " + (res.cloud.extra.length === 1 ? "it" : "them") + " in " + mon}</button>
-        <span className="note">Either way FinCom then makes {label}’s entry again and posts it.</span></div></div>}
+    {res && !res.ok && res.cloud && res.cloud.extra.length > 0 && canWrite() && (() => { const c = res.cloud, likes = c.extra.filter((x) => x.like), keeps = c.extra.filter((x) => !x.like);
+      // (re-review N1) a row that looks like an employee already on the sheet (same code, PAN or a close name) is never kept:
+      // it would pay them twice. Remove is then the suggested button; Keep keeps only the others (and, when the cloud holds
+      // the rows by id, removes the look-alikes with it, said in the confirm)
+      const canKeep = keeps.length > 0 && (!likes.length || c.canRemove), sum = (rs, f) => rs.reduce((x, r) => x + (Number(r[f]) || 0), 0), kr = keeps.map((x) => x.row);
+      return <div className="pr-warn" data-cloud-only={c.extra.length}>
+      <p className="pr-line"><b>{"FinCom’s copy of " + label + " has " + plural(c.extra.length, "row") + " not on the sheet kept here:"}</b></p>
+      <ul className="pr-list">{c.extra.map((x) => <li key={x.item || x.row.name} data-cloud-row={x.row.name} data-cloud-like={x.like ? x.like.name : undefined}>{x.words}{x.like && <b>{" Looks like " + x.like.name + " on the sheet (" + x.like.why + ")."}</b>}</li>)}</ul>
+      {keepAsk ? <div className="pr-acts" data-keep-ask="">
+        <span className="note" data-keep-sum="">{"Keep " + kr.map((r) => r.name).join(", ") + " in " + mon + (likes.length ? " and remove " + likes.map((x) => x.row.name).join(", ") + " from FinCom’s copy" : "") + ": " + plural(rows.length + kr.length, "employee") + ", gross " + PS.inr(sum(rows, "gross") + sum(kr, "gross")) + ", net " + PS.inr(sum(rows, "net") + sum(kr, "net")) + " (the sheet: " + plural(rows.length, "employee") + ", gross " + PS.inr(sum(rows, "gross")) + ", net " + PS.inr(sum(rows, "net")) + "), then posted."}</span>
+        <button type="button" className="btn small primary" disabled={!!busy} onClick={() => { setKeepAsk(null); post(res.k || kind, res.accept, false, { keep: keeps, remove: likes }); }} data-keep-yes="">Keep and post</button>
+        <button type="button" className="btn small" disabled={!!busy} onClick={() => setKeepAsk(null)} data-keep-no="">Cancel</button></div>
+      : <div className="pr-acts">{c.canRemove && <button type="button" className={"btn small" + (likes.length ? " primary" : "")} disabled={!!busy} onClick={() => post(res.k || kind, res.accept, false, { remove: c.extra })} data-cloud-remove="">{"Remove " + (c.extra.length === 1 ? "it" : "these " + c.extra.length) + " from FinCom’s copy of " + label}</button>}
+        {canKeep && <button type="button" className="btn small" disabled={!!busy} onClick={() => setKeepAsk(true)} data-cloud-keep="">{likes.length ? "Keep " + (keeps.length === 1 ? keeps[0].row.name : "the other " + keeps.length) + " in " + mon : "Keep " + (keeps.length === 1 ? "it" : "them") + " in " + mon}</button>}
+        <span className="note">{canKeep || c.canRemove ? "FinCom then makes " + label + "’s entry again and posts it." : "Remove " + (c.extra.length === 1 ? "it" : "them") + " where " + (c.extra.length === 1 ? "it was" : "they were") + " typed, then post."}</span></div>}</div>; })()}
     {res && res.stuck && res.canAccept && canWrite() && <div className="pr-acts"><button type="button" className="btn small" disabled={!!busy} onClick={() => post("all", true)} data-accept-part="">Accept what is in Tally and post the rest</button></div>}
     {!done && !ent && ent !== undefined && wait && cloud && canWrite() && kept && <p className="pr-line note" data-make-only="">Daily Check makes {label}’s entry tonight. <button type="button" className="linkbtn" disabled={!!busy} onClick={async () => { setBusy("Making the entry for " + label + "…"); const m = await payrollNowCall(co.id, ym, { press: true }); setBusy(""); setSaid(m); setTick((x) => x + 1); }} data-make-now="">Make the entry now</button></p>}
   </section>;
@@ -760,6 +782,19 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
 const nkey2 = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const srcWords = (r) => r.src === "manual" ? "typed in by hand" : /^sheet:/.test(String(r.src || "")) ? "from a salary sheet" : r.src ? String(r.src) : "";
 const rowWords = (r) => String(r.name || "(no name)") + " (gross " + PS.inr(Number(r.gross) || 0) + ", net " + PS.inr(Number(r.net) || 0) + (srcWords(r) ? ", " + srcWords(r) : "") + ")";
+// (re-review N1) a row only the cloud has that looks like an employee already on the sheet (renamed, typed again): by the
+// employee code, then the PAN, then a close name (one name the start of the other, or the same net and the same first name)
+// -> {name: the sheet's, why} or null
+const up2 = (x) => String(x || "").trim().toUpperCase();
+const first = (n) => String(n || "").trim().toLowerCase().split(/[\s,.]+/)[0] || "";
+export function likeOf(r, sheet) {
+  const code = up2(r.code), pan = up2(r.pan), nk = nkey2(r.name), net = Math.round((Number(r.net) || 0) * 100);
+  let m = code && sheet.find((x) => up2(x.code) === code); if (m) return { name: m.name, why: "same code " + String(r.code).trim() };
+  m = pan && sheet.find((x) => up2(x.pan) === pan); if (m) return { name: m.name, why: "same PAN" };
+  m = nk.length >= 4 && sheet.find((x) => { const k = nkey2(x.name); return k.length >= 4 && k !== nk && (k.startsWith(nk) || nk.startsWith(k)); }); if (m) return { name: m.name, why: "a close name" };
+  m = sheet.find((x) => Math.round((Number(x.net) || 0) * 100) === net && first(x.name) && first(x.name) === first(r.name)); if (m) return { name: m.name, why: "the same net and first name" };
+  return null;
+}
 export async function cloudRowsDiff(cid, ym, rows) {
   try {
     if (typeof Cloud !== "object" || typeof BookItems !== "object" || !BookItems.join) return null;
@@ -771,13 +806,15 @@ export async function cloudRowsDiff(cid, ym, rows) {
     const k = (r) => nkey2(r.name) + "|" + Math.round((Number(r.net) || 0) * 100), left = here.map(k), extra = [];
     cloud.forEach((r) => { const i = left.indexOf(k(r)); if (i >= 0) left[i] = null; else extra.push(r); });
     const cl = cloud.map(k), missing = here.filter((r) => { const i = cl.indexOf(k(r)); if (i >= 0) { cl[i] = null; return false; } return true; });
-    const ex = extra.map((r) => { const it = byRow.get(r); return { item: it ? it.item : "", seq: it ? it.seq : null, at: it ? String(it.updated_at || "") : "", row: r, words: rowWords(r) }; });
+    const ex = extra.map((r) => { const it = byRow.get(r); return { item: it ? it.item : "", seq: it ? it.seq : null, at: it ? String(it.updated_at || "") : "", row: r, words: rowWords(r), like: likeOf(r, here) }; });
     const say = (xs) => xs.slice(0, 6).map(rowWords).join(", ") + (xs.length > 6 ? " and " + (xs.length - 6) + " more" : "");
     return { extra: ex, missing, canRemove: ex.length > 0 && ex.every((x) => x.item),
       words: [extra.length ? "FinCom’s cloud also has " + say(extra) + " for " + PS.monLabel(ym) + ", not on the sheet kept here." : "",
         missing.length ? "The sheet kept here has " + say(missing) + ", not in FinCom’s cloud." : ""].filter(Boolean).join(" ") };
   } catch (e) { return null; }
 }
+// (re-review N3) the version is checked here and the removal sent after: a change made in between (a narrow window) is
+// removed too, with the server's history keeping it. Follow-up: a conditional-delete RPC (remove only at this seq).
 // the rows the person chose to remove from FinCom's copy: each read again and removed only while it is the very version
 // shown (its seq and time unchanged, not removed meanwhile), through the books' own save (save_book_items: a removal the
 // server keeps in its history). -> {removed: [names], skipped: [names], words} or {why}
