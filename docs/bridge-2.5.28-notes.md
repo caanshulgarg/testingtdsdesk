@@ -1,7 +1,7 @@
 # FinCom Bridge 2.5.28 – notes (branch next-fix-bridge-rekey, from 2.5.27)
 
 The version is 2.5.28 (util.go). **No request added or changed**; nothing here asks anything of Tally. The allow-list's
-table and its hash are 2.5.27's. The owner's decision of 14-Dec-2026: "Prepare the FinCom Bridge 2.5.28 release". The
+table and its hash are 2.5.27's. The owner's standing decision: "when the fix is ready.. make it live". The
 same rules as before: no AI in the bridge, a request at most 2 s, one in flight, postings first, the typing gate, only
 this user's own Tally, tally.ini never written. Use made-up names and keys only.
 

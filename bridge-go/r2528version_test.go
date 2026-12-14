@@ -1,6 +1,6 @@
 package main
 
-// bridge 2.5.28 (next-fix-bridge-rekey, 14-Dec-2026; the owner: "Prepare the FinCom Bridge 2.5.28 release"): the version.
+// bridge 2.5.28 (next-fix-bridge-rekey, 14-Dec-2026; the owner: "when the fix is ready.. make it live"): the version.
 // No request added or changed and nothing asked of Tally: the bridge's own settings are never written over when it
 // cannot read them, and a FinCom computer key is taken only when it can be kept (config.go, cloud.go); the allow-list's
 // table and its hash are 2.5.27's.
@@ -30,7 +30,7 @@ func TestR2528Version(t *testing.T) {
 		t.Error("no dated line for 2.5.28")
 	}
 	line := group(`(?m)^(First table: .*)$`, al, 1)
-	for _, w := range []string{"allowed for 2.5.28 by the owner's decision of 2026-12-14 (2.5.28: no request added or changed", "Prepare the FinCom Bridge 2.5.28 release",
+	for _, w := range []string{"allowed for 2.5.28 by the owner's decision of 2026-12-14 (2.5.28: no request added or changed", "when the fix is ready.. make it live",
 		"as for 2.5.27 by the owner's decision of 2026-12-12"} {
 		if !strings.Contains(line, w) {
 			t.Errorf("the decision line does not say %q", w)
