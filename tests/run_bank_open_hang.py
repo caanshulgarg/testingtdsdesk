@@ -195,7 +195,49 @@ def run(br, base):
             ok(len(have[sid]) == len(ref["lines"][sid]) and not diff, "%s: every line's suggestion exactly as before the fix (%d of %d differ)" % (sid, len(diff), len(have[sid])))
     else: ok(False, "the suggestions before the fix (%s) for NV %d, NR %d" % (REF, NV, NR))
     race(pg, cdp)
+    post_switch(pg, cdp)
+    saves(pg)
     ctx.close()
+
+# Post pressed while the lines are being suggested, then another statement opened: nothing posted, said plainly (N1)
+POST_SWITCH = r"""async () => { const said = [], t0 = window.toast, c0 = Bridge.call; let calls = 0;
+  window.toast = (m, o) => { said.push(String(m)); return t0(m, o); }; Bridge.call = async (...a) => { calls++; return c0.apply(Bridge, a); };
+  try {
+    openStatement('st0'); const t = performance.now();
+    while (!(B().cur === 'st0' && B().sugRun) && performance.now() - t < 30000) await new Promise(r => setTimeout(r, 10));
+    const was = B().rows.filter(r => r.state === 'sent').length, on = !!B().sugRun;
+    const p = postBankToTally(); await new Promise(r => setTimeout(r, 30)); const busy = B().busy;
+    await openStatement('st2'); await p;
+    const b = B(); await new Promise(r => setTimeout(r, 300));
+    const st0 = (await BankDB.get('stmt:' + b.cid + ':st0')) || [];
+    return {on, busy, said, calls, cur: b.cur, sent0: st0.filter(r => r.state === 'sent').length, was, busyAfter: b.busy};
+  } finally { window.toast = t0; Bridge.call = c0; } }"""
+def post_switch(pg, cdp):
+    print("Post pressed while statement st0's lines are suggested, then st2 opened, the computer %gx slower" % CPU)
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": CPU})
+    res = pg.evaluate(POST_SWITCH)
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+    pg.evaluate(DONE); print("  %s" % {k: (v[-3:] if k == "said" else v) for k, v in res.items()})
+    ok(res["on"] and "suggestions" in (res["busy"] or ""), "the press waits for the suggestions, and says so (%r)" % res["busy"])
+    ok(any("Another statement was opened before its lines were ready to post, so nothing was posted" in m for m in res["said"]) and not res["calls"] and res["sent0"] == res["was"] and res["cur"] == "st2" and not res["busyAfter"],
+       "st2 opened meanwhile: nothing posted, nothing sent to the bridge, said in plain words (%d bridge calls)" % res["calls"])
+
+# a save of the lines while a statement is being read, or while another is being opened, writes nothing for it; a change
+# after it is open is kept (b.rowsOf)
+SAVES = r"""async () => { const b = B(), cid = b.cid, get = async (sid) => (await BankDB.get('stmt:' + cid + ':' + sid)) || [];
+  const sig = (rows) => rows.length + ':' + rows.map(r => r.id + r.state + r.ledger).join('').length;
+  const before = {st0: sig(await get('st0')), st2: sig(await get('st2'))};
+  const p = openStatement('st0'); const during = [b.cur, b.rowsOf]; saveBank({rows: true}); bankFlush(); await p;
+  while (B().sugRun) await new Promise(r => setTimeout(r, 50)); bankFlush();
+  const after = {st0: sig(await get('st0')), st2: sig(await get('st2'))};
+  const r = B().rows.find(x => x.state === 'attention'); const id = r && r.id; if (r){ r.note = 'made-up note'; r.ledger = ''; } saveBank({rows: true}); bankFlush(); await new Promise(r => setTimeout(r, 200));
+  const kept = ((await get('st0')).find(x => x.id === id) || {}).note;
+  const s0 = await get('st0'); return {before, after, during, kept, n0: s0.length, own: s0.every(x => x.id.startsWith('st0-'))}; }"""
+def saves(pg):
+    res = pg.evaluate(SAVES)
+    print("  %s" % res)
+    ok(res["during"] == ["st0", None] and res["after"]["st2"] == res["before"]["st2"] and res["n0"] == NR and res["own"], "a save while st0 is being opened (st2's lines on the page) writes nothing under st0, st2's lines are as they were (%s)" % res)
+    ok(res["kept"] == "made-up note", "a change once st0 is open is kept (%s)" % res["kept"])
 
 # A person acting while the lines are suggested in parts (review of cd94312f5), on statement st1 (not opened yet), the
 # computer 4x slower: line A (suggested before) cleared by the person: stays cleared (F1); line R, which a written rule

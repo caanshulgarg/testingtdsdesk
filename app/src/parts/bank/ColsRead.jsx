@@ -60,7 +60,7 @@ export async function readAgain(b, st) {
     if (typeof Cloud === "object") Cloud.delete("bank_stmt", cid, cid + ":" + st.id, "columns read again");
     try { clearTimeout(bankSaveTimer); } catch (e) { /* none waiting */ }
     b.stmts = b.stmts.filter((s) => s.id !== st.id).concat([x.st]); b.stmtsTrash = null;
-    b.cur = sid; b.rows = c.rows; b.sel.clear(); b.sticky.clear(); b.undo = null;
+    b.cur = b.rowsOf = sid; b.rows = c.rows; b.sel.clear(); b.sticky.clear(); b.undo = null;
     suggestAll(c.rows.filter((r) => !r.userSet), true); matchTallyBook(acc, c.rows);   // (a ledger the person chose is theirs)
     x.st.counts = countStates(c.rows); x.st.links = bankLinks(c.rows);
     S.files["st:" + sid] = file; FileStore.put(cid, "st:" + sid, file); CloudDocs.add(cid, "st:" + sid, file, "stmt");

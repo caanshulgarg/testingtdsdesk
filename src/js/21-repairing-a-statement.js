@@ -84,7 +84,7 @@ async function fixBreaks(force){
       toast("Those pages were read again but the balances did not improve (" + chkNew.bad + " still do not fit). Nothing was changed.");
       return;
     }
-    b.rows = merged.rows;
+    b.rows = merged.rows; b.rowsOf = st.id;
     merged.added.forEach(r => { keys[r.fp] = st.id; });
     checkBalances(b.rows, {opening: st.opening, closing: st.closing});
     st.n = b.rows.length; st.badRows = chkNew.bad; st.okRows = chkNew.okRows || 0; st.gapRows = chkNew.gaps || 0; st.fixedRows = chkNew.fixed;

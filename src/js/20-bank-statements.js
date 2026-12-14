@@ -112,10 +112,11 @@ const BANK_OPENING = "Opening the statement\u2026";
 async function openStatement(sid, quiet, held){
   const b = B(); if (!b) return;
   bankFlush();
-  b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
+  b.cur = sid; b.rowsOf = null; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
+  if (b.cur === sid) b.rowsOf = sid;
   if (b.busy === BANK_OPENING) b.busy = "";
   const st0 = b.stmts.find(s => s.id === sid);
-  if (st0 && st0.n > b.rows.length && await bankHeal(b.cid, b.stmts, null, 1)) b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
+  if (st0 && st0.n > b.rows.length && await bankHeal(b.cid, b.stmts, null, 1)){ b.rowsOf = null; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || []; if (b.cur === sid) b.rowsOf = sid; }
   // rows still undecided pick up whatever was learnt since this statement was last open: once it is drawn, in parts
   // (next-fix-bank-open: 1,500 lines of a client of 4,188 ledgers held the page 6-10 s here, src/js/22 bankSuggestSoft)
   const redo = b.rows.some(r => r.state === "attention" || (r.state === "suggested" && r.source !== "history")); b.limit = 100; b.pendingRule = null; b.sel.clear(); b.sticky.clear(); b.undo = null; b.sugRun = null;
@@ -187,7 +188,9 @@ function saveBank(what, bk){
   BANK_REV++;
   if (typeof cloudSoon === "function") setTimeout(cloudSoon, 950);     // after the rows are kept here
   const cid = b.cid;
-  if ((!what || what.rows) && b.busy !== BANK_OPENING){
+  // (next-fix-bank-open) the lines are written only for the statement they were read for (b.rowsOf): never while a
+  // statement is being read or another is being opened (an empty or another's list under its name)
+  if ((!what || what.rows) && b.rowsOf === b.cur){
     const sid = b.cur, rows = b.rows;
     // the write waiting is another statement's (another statement or client opened since): written now, never dropped
     // (audit of 22-Nov-2026: one timer for all, so a save on statement B cancelled A's)

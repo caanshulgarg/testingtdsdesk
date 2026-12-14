@@ -361,7 +361,7 @@ function suggestAll(rows, onlyOpen, go){
   const accNow = stNow ? (co.bankAccounts || []).find(a => a.id === stNow.acctId) : null;
   // (in parts) each line as it was at the start: one a person or another step changed meanwhile is left as it is, and a
   // bill or invoice it holds now is not offered to another line
-  const stamp = r => [r.state, r.ledger, !!r.userSet, r.billId || "", r.salesIds || ""].join("|"), was = go && new Map(Array.from(redo, r => [r, stamp(r)]));
+  const stamp = r => [r.state, r.ledger, !!r.userSet, r.billId || "", r.salesIds || ""].join("|"), was = go && new Map(rows.map(r => [r, stamp(r)]));
   const moved = () => was.forEach((v, r) => { if (stamp(r) === v) return; redo.delete(r); was.set(r, stamp(r)); const l = bankLinks([r]); l.b.forEach(x => ctx.taken.add(x)); l.s.forEach(x => ctx.takenSales.add(x)); });
   // a line a person said is not the Tally entry it was matched to is never made ready but by a person
   const nt = r => { if (r.notTally && !r.userSet && r.state === "ready") r.state = "suggested"; };
@@ -547,7 +547,7 @@ async function uploadStatements(files, force, opts){
       if (B() !== b){ const here = await bankFileAway(b.cid, st, rows, x.nk, file) === "open"; if (!(typeof bankSayOk === "function" && bankSayOk(b, file, st, x, newAcc, parsed))) toast(file.name + (here ? " was added: choose it in the list of statements to see its lines." : " was kept under " + co.name + ": open that client to see it.")); if (here) render(); continue; }
       Object.assign(b.keys, x.nk);
       b.stmts.push(st);
-      bankFlush(); b.cur = sid; b.rows = rows; b.sel.clear(); b.sticky.clear(); b.undo = null;
+      bankFlush(); b.cur = b.rowsOf = sid; b.rows = rows; b.sel.clear(); b.sticky.clear(); b.undo = null;
       bankDrawSoft(b);
       suggestAll(rows);
       matchTallyBook(acc, rows);

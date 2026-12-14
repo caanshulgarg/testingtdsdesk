@@ -1136,8 +1136,11 @@ function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid
 function* postBankRun(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
   if (!st) return;
-  // (next-fix-bank-open) the statement's lines still being suggested (src/js/22 bankSuggestSoft): posted once they are
-  if (b.sugRun) yield b.sugRun.p;
+  // (next-fix-bank-open) the statement's lines still being suggested (src/js/22 bankSuggestSoft): posted once they are,
+  // and nothing if another statement is opened meanwhile (its lines are not this statement's account's)
+  const moved = () => { if (b.cur === st.id) return false; b.busy = ""; toast("Another statement was opened before its lines were ready to post, so nothing was posted. Press Post again."); render(); return true; };
+  if (b.sugRun && b.cur === st.id){ b.busy = "Waiting for the lines\u2019 suggestions\u2026"; render(); while (b.sugRun && b.cur === st.id) yield b.sugRun.p; b.busy = ""; }
+  if (moved()) return;
   if (!(yield* needPart("bankdecide", () => typeof bankAnswer === "function", t => { b.busy = t; render(); }))) return;
   // a line marked Possible repeat — check is never sent until confirmed (bankRepOpen, src/js/22)
   const want = r => r.state === "ready" && (!ids || ids.includes(r.id)), heldRep = b.rows.filter(r => want(r) && bankRepOpen(r)), repN = heldRep.length;
@@ -1154,7 +1157,7 @@ function* postBankRun(ids){
   const pressed = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id))), healed = new Set();
   const say = rep => (typeof bankPostSay === "function" && bankPostSay(rep)) || "";
   const tname = yield ensureTallyCompany(co);
-  if (!tname) return;
+  if (!tname || moved()) return;
   // round 17a: a line a finished posting of FinCom's cloud already put in Tally is marked first, so it is not sent again
   if (typeof postReconcile === "function") postReconcile(b.cid);
   // 26-Oct-2026: and a line a posting from this computer already put in Tally (its job's record on the bridge)
@@ -1164,6 +1167,7 @@ function* postBankRun(ids){
     if (!b.rows.some(r => r.state === "ready" && (!ids || ids.includes(r.id)))){ toast(repN ? say(b.postReport) : bankAlreadyLine(h)); render(); return; }
     render();
   } } catch (e){}
+  if (moved()) return;
   if (Bridge.st.allowImport === false){ toast("Posting is switched off in the bridge settings (AllowImport)."); return; }
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId);
   b.busy = "Checking the ledgers\u2026"; render();
