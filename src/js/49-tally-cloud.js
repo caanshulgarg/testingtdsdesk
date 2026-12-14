@@ -916,13 +916,14 @@ const TCloud = {
     const t = this.postTargets(), pick = (S.postTarget || {})[cid], company = this.companyOf(cid);
     const own = t.filter(r => this.isOwn(r) && this.hasOpen(r, company)).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
     // next-fix-bridge-rekey (staging 14-Dec-2026: one login's bridge on four computer keys, three silent for hours, all still
-    // listing the company open): a pick or a link silent for over 3 minutes never wins over a live bridge of the poster's
-    // with the company open (the newest heard); with none live, as before
-    const live = own.find(r => r.online), stale = (r) => !!live && !r.online && r.id !== live.id;
-    const pr = pick && t.find(r => r.id === pick);
-    if (pr && !stale(pr)) return pick;
-    const mine = this.myBridge(), linked = mine && t.find(r => r.id === mine);
-    if (linked && stale(linked)) return live.id;
+    // listing the company open): a pick or a link silent for over 3 minutes gives way to a live bridge of the SAME Windows
+    // login on the SAME computer with the company open (the newest heard), never another login's; with none, as before
+    const lc = (v) => String(v || "").trim().toLowerCase(), sameLogin = (a, b) => !!lc(a.user) && lc(a.user) === lc(b.user) && lc(a.computer) === lc(b.computer);
+    const liveFor = (r) => (r && !r.online && own.find(x => x.online && x.id !== r.id && sameLogin(x, r))) || null;
+    const pr = pick && t.find(r => r.id === pick), pl = liveFor(pr);
+    if (pr) return pl ? pl.id : pick;
+    const mine = this.myBridge(), linked = mine && t.find(r => r.id === mine), ll = liveFor(linked);
+    if (ll) return ll.id;
     if (linked && (this.hasOpen(linked, company) || !own.length)) return linked.id;
     if (own.length) return own[0].id;
     const loc = this.localRow(), me = this.me();
@@ -1094,10 +1095,12 @@ const TCloud = {
         this.autoAt = Date.now() + 30 * 60000;
         // 2.3.0: one key per Windows user's bridge: "<PC> · <Windows user>"
         const d = await this.rpc("tally_device_create", {p_name: String([Bridge.st.computer || "Office computer", Bridge.st.user || ""].filter(Boolean).join(" \u00b7 ")).slice(0, 80)});
-        // next-fix-bridge-rekey: a key the bridge answered no to (2.5.28: it cannot keep it, its settings not saved; or
-        // FinCom's cloud refused its hello) is removed at once, as rekey does; no answer in time keeps it (it may be in use)
+        // next-fix-bridge-rekey: a key the bridge said it did not take (2.5.28's notTaken: its settings cannot be saved, or
+        // FinCom's cloud refused its hello) is removed, once read back with no bridge on it (no line in info.bridges, no
+        // tally_bridge_ids row); any other failure (no answer, 5xx, a hello that failed after the bridge moved to it) or a
+        // read that fails keeps it: the bridge may live on it
         try { await Bridge.call("/cloudlink", {url: this.ingestUrl(), key: d.key}, 60000); }
-        catch (e){ if (e && e.code === "bridge"){ try { await this.rpc("tally_device_revoke", {p_id: d.id}); } catch (e2){ /* left unused */ } } throw e; }
+        catch (e){ if (e && e.notTaken === true && await this.keyUnused(d.id)){ try { await this.rpc("tally_device_revoke", {p_id: d.id}); } catch (e2){ /* left unused */ } } throw e; }
         this.autoAt = Date.now() + 60000;
       }
       // the owner's rule of 05-Oct-2026: this browser's own bridge is the member's (self-linked); on a computer key shared
@@ -1118,6 +1121,15 @@ const TCloud = {
       this.autoAt = Date.now() + 10 * 60000;
     } catch (e){ this.autoErr = (e && e.message) || String(e); }
     finally { this.autoBusy = false; }
+  },
+  // a computer key no bridge is on: its line has no bridge and no bridge id is bound to it; false when it cannot be read
+  async keyUnused(id){
+    try {
+      const d = [].concat(await Cloud.api("tally_devices?select=id,info&id=eq." + encodeURIComponent(id)) || [])[0];
+      const ids = [].concat(await Cloud.api("tally_bridge_ids?select=bridge_id&device_id=eq." + encodeURIComponent(id) + "&reset_at=is.null") || []);
+      const br = d && d.info && d.info.bridges;
+      return !!d && !ids.length && !(br && typeof br === "object" && Object.keys(br).length);
+    } catch (e){ return false; }
   },
   // after pairing (TCloud.auto): #4 the member is linked to this browser's own proven bridge when they are linked to none
   // (or to one FinCom no longer hears from), unless it posts for another member. Final review M3: a member's own bridge is
