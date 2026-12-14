@@ -824,6 +824,14 @@ func setCloudLink(o M) (M, error) {
 	if !re(`^fcd_[0-9a-f]{48}$`).MatchString(key) {
 		return nil, errors.New("That is not a FinCom computer key.")
 	}
+	// next-fix-bridge-rekey (for 2.5.28; staging 14-Dec-2026): a key is taken only when it can be kept. Settings that cannot
+	// be saved (this login may not write the file, or it could not be read and is not written over) lost the key and the
+	// bridge's id at the next start of the bridge, which came back as a new bridge the page gave yet another key. Asked
+	// before FinCom hears of the key, so it is never bound to a bridge that would lose it (the settings saved as they are)
+	if err := saveConfigErr(); err != nil {
+		writeLog("Cloud: a new computer key was not taken: the settings cannot be saved (" + err.Error() + ")")
+		return nil, keyNotTaken("FinCom Bridge cannot save its settings (" + err.Error() + "), so it would lose this computer key when it next starts. Check that this Windows login may change the file, then connect again.")
+	}
 	oldU, oldK, oldG := cfg("CloudUrl"), cfg("CloudKey"), cfg("CloudKeyGo")
 	oldPlain := cloudKey()
 	pk, err := protectKey(key)
@@ -837,29 +845,56 @@ func setCloudLink(o M) (M, error) {
 	// on a computer key shared with another Windows user): the bridge, holding both keys, asks FinCom first, with the new
 	// key and the old one in the body, to move its identity to the new key (FinCom's cloud only: the old key goes nowhere
 	// else; never written to the log). Refused (an older cloud, or nothing to move): the hello below decides as before
+	moved := false
 	if oldPlain != "" && oldPlain != key && str(oldU) == u {
 		m := invokeCloud(M{"kind": "own_key", "oldKey": oldPlain}, 60)
 		said := "moved"
-		if !truthy(obj(m.json)["moved"]) {
+		if moved = m.code == 200 && truthy(obj(m.json)["moved"]); !moved {
 			said = "not moved (" + or(m.err, fmt.Sprint("nothing to move, HTTP ", m.code)) + ")"
 		}
 		writeLog("Cloud: this bridge asked to move to its new computer key: " + said)
 	}
+	back := func() { setCfg("CloudUrl", oldU); setCfg("CloudKey", oldK); setCfg("CloudKeyGo", oldG) }
 	r := invokeCloud(M{"kind": "hello", "info": M{"computer": computerName(), "user": ownerName()}}, 60)
-	if r.code != 200 {
-		setCfg("CloudUrl", oldU)
-		setCfg("CloudKey", oldK)
-		setCfg("CloudKeyGo", oldG)
+	if r.code != 200 && !moved {
+		back()
+		// next-fix-bridge-rekey (review): only FinCom's own refusal (the key or this bridge refused) tells the page the key was
+		// not taken (it then removes it); no answer, or a busy or failing cloud, says nothing of the kind: the key may be in use
+		if r.code == 401 || r.code == 403 || (r.code == 409 && r.json != nil && truthy(r.json["idRefused"])) {
+			return nil, keyNotTaken("FinCom's cloud did not accept this computer: " + r.err)
+		}
 		return nil, errors.New("FinCom's cloud did not accept this computer: " + r.err)
 	}
-	saveConfig()
+	// (review) FinCom moved this bridge to the new key (own_key: moved): the old key is not its key any more, so the new
+	// one is kept whatever the hello answered; FinCom confirms it at the next heartbeat
+	if err := saveConfigErr(); err != nil {
+		writeLog("Could not save the settings: " + err.Error())
+		if !moved {
+			back()
+			return nil, keyNotTaken("FinCom Bridge cannot save its settings (" + err.Error() + "), so it would lose this computer key when it next starts. Check that this Windows login may change the file, then connect again.")
+		}
+	}
 	cloudLinksAt = time.Time{}
+	if r.code != 200 {
+		writeLog("Cloud: moved to the new computer key; FinCom's answer to its hello did not come (" + or(r.err, fmt.Sprint("HTTP ", r.code)) + "): it confirms it at the next heartbeat")
+		for _, d := range keptDirs() {
+			_ = os.Remove(filepath.Join(d, "cloud-all.done"))
+		}
+		return M{"ok": true, "connected": true, "moved": true, "note": "Moved to the new computer key; FinCom confirms it at the next heartbeat."}, nil
+	}
 	// everything kept so far is queued for when its company is linked
 	for _, d := range keptDirs() {
 		_ = os.Remove(filepath.Join(d, "cloud-all.done"))
 	}
 	writeLog("Cloud: this computer is connected to " + str(r.json["firm"]) + " as \"" + str(r.json["device"]) + "\"")
 	return M{"ok": true, "connected": true, "firm": r.json["firm"], "device": r.json["device"]}, nil
+}
+
+// next-fix-bridge-rekey (review): the page's key not taken, and nothing bound to it: the answer says so (notTaken), so the
+// page removes the key it just made. Any other failure (no answer, a busy cloud) leaves the key alone
+func keyNotTaken(msg string) error {
+	writeLog("ERROR /cloudlink: " + msg)
+	return &httpErr{status: 409, body: M{"ok": false, "notTaken": true, "error": msg}}
 }
 func cloudLinkStatus() M {
 	return M{"ok": true, "connected": cloudOn(), "url": cfgS("CloudUrl"), "status": readJSONFile(sp("cloud-status.json"))}

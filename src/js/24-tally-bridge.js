@@ -207,7 +207,9 @@ const Bridge = {
     }
     // next-fix-no-names: the bridge's own sentences lose another person's login and the computer's name where they enter
     // the page (app/src/lib/pcName.js PcName.scrub / deep); the data it reads from Tally and Tally's words are left as they are
-    if (!r.ok || !j || j.ok === false) throw {code: r.status === 401 ? "bridge_key" : "bridge", message: PcName.scrub((j && (j.error || j.message)) || ("The bridge answered with error " + r.status + "."), path, true)};
+    // next-fix-bridge-rekey (review): the bridge's own word that it did not take what it was given (FinCom Bridge 2.5.28's
+    // /cloudlink: notTaken) is carried, so the page tells it from any other failure (5xx, not JSON, no answer)
+    if (!r.ok || !j || j.ok === false) throw Object.assign({code: r.status === 401 ? "bridge_key" : "bridge", message: PcName.scrub((j && (j.error || j.message)) || ("The bridge answered with error " + r.status + "."), path, true)}, j && j.notTaken === true ? {notTaken: true} : {});
     if (!/^\/(ledger|vouchers|logtail|fvu)/.test(path)) PcName.deep(j, 0, path, true);
     return j;
   },

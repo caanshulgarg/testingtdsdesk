@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -177,13 +178,30 @@ func defaultSettings() *Ordered {
 	return d
 }
 
+// next-fix-bridge-rekey (for 2.5.28; staging 14-Dec-2026, a shared server: one login's bridge came back after each restart
+// as a new bridge with no link to FinCom, and the page made it a new computer key each time): the settings file read with
+// the short retries of a held file (safefile.go readFileRetry). One that is there but cannot be read even so (another
+// program holds it, or this login may not read it) is never written over: its .bak, else the standard settings for this
+// run, and saving refused (settingsNoSave) until a start reads it again, so the bridge's id, key and link stay in it
+var (
+	readSettingsFn = readFileRetry
+	settingsNoSave string // why the settings may not be saved this run ("" when they may)
+)
+
 // loadConfig reads the settings; settings added in a newer version are written into an older file
 func loadConfig() {
 	d := defaultSettings()
 	need := false
+	settingsNoSave = ""
 	if exists(ConfigPath) {
 		o := newOrdered()
-		err := o.UnmarshalText(readText(ConfigPath))
+		raw, rerr := readSettingsFn(ConfigPath)
+		err := rerr
+		if rerr == nil {
+			err = o.UnmarshalText(strings.TrimPrefix(string(raw), "\ufeff"))
+		} else if !os.IsNotExist(rerr) {
+			settingsNoSave = "the settings file " + ConfigPath + " could not be read (" + rerr.Error() + "), so it is not written over"
+		}
 		if err != nil {
 			// 2.5.15 (safefile.go): the copy kept before the last change (.bak), when whole: the computer's key, port and
 			// choices kept; only when neither can be read the standard settings
@@ -232,7 +250,10 @@ func loadConfig() {
 	cfgMu.Lock()
 	Cfg = d
 	cfgMu.Unlock()
-	if need {
+	if settingsNoSave != "" {
+		// (said once Cfg is these settings: the log is the one they name)
+		writeLog("Settings: " + settingsNoSave + "; FinCom Bridge runs on " + map[bool]string{true: "its backup", false: "the standard settings"}[exists(bakOf(ConfigPath))] + " until it can read it, and takes no new computer key from FinCom meanwhile")
+	} else if need {
 		saveConfig()
 	}
 }
@@ -255,22 +276,31 @@ func loadConfigRO() {
 var cfgStamp time.Time
 
 func saveConfig() {
+	if err := saveConfigErr(); err != nil {
+		writeLog("Could not save the settings: " + err.Error())
+	}
+}
+
+// saveConfig, with its failure said to the caller (next-fix-bridge-rekey: a computer key is taken only when it can be kept)
+func saveConfigErr() error {
+	if settingsNoSave != "" {
+		return errors.New(settingsNoSave)
+	}
 	cfgMu.Lock()
 	guardPorts(Cfg)
 	b, err := json.Marshal(Cfg)
 	cfgMu.Unlock()
 	if err != nil {
-		writeLog("Could not save the settings: " + err.Error())
-		return
+		return err
 	}
 	// 2.5.15 (safefile.go): flushed and put in place by one rename; the settings before (when whole) kept as .bak
 	if err := saveFileBak(ConfigPath, string(b), func(x []byte) bool { return newOrdered().UnmarshalText(string(x)) == nil }); err != nil {
-		writeLog("Could not save the settings: " + err.Error())
-		return
+		return err
 	}
 	if t, ok := mtime(ConfigPath); ok {
 		cfgStamp = t
 	}
+	return nil
 }
 
 // settings changed by hand (or by FinCom's setup) while the bridge runs are read again (Sync-WorkerConfig)
@@ -291,6 +321,12 @@ func syncConfig() {
 		Cfg.Set(k, o.Get(k))
 	}
 	cfgMu.Unlock()
+	// next-fix-bridge-rekey (review): the file could not be read at the start and is read now: its values taken (above),
+	// and it may be saved again
+	if settingsNoSave != "" {
+		settingsNoSave = ""
+		writeLog("Settings: the settings file can be read again; FinCom Bridge uses it and saves its changes again")
+	}
 }
 
 // --- the log: never holds keys, codes or passwords. 2.2.0: kept 30 days: at the first line of a new day the log is

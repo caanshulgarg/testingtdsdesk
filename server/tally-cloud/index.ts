@@ -1567,12 +1567,20 @@ async function supportPack(firm: string, dev: any, body: any) {
 // moves its identity from the old key (shared with another Windows user's bridge) to the new one. The old key must be a
 // key of the same firm, not removed, that FinCom knows; the database checks the rest (tally_bridge_own_key_move: the id
 // bound to the old key under that Windows user, the new key made by a member within 15 minutes, nothing else on it)
+// next-fix-bridge-rekey (staging 14-Dec-2026, NWS144 · NW144\Monu): "NW144\Monu" and "Monu" are one Windows login (one side
+// may say no computer or domain); two with a domain each are the same only when equal; null when either is not said
+function sameWinUser(a: unknown, b: unknown): boolean | null {
+  const x = winUser(a), y = winUser(b);
+  if (!x || !y) return null;
+  if (x.includes("\\") && y.includes("\\")) return x === y;
+  return x.split("\\").pop() === y.split("\\").pop();
+}
 async function ownKey(dev: any, firm: string, body: any) {
   const me = body?.bridge && typeof body.bridge === "object" ? body.bridge : {};
   const bid = String(me.id || ""), oldKey = String(body.oldKey || "").trim();
   if (!/^go-[0-9a-f]{6,32}$/.test(bid)) return reply(400, { ok: false, error: "Not a FinCom Bridge id." });
   if (!/^fcd_[0-9a-f]{48}$/.test(oldKey)) return reply(400, { ok: false, error: "The old computer key is missing." });
-  const { data: old } = await db.from("tally_devices").select("id, firm_id, revoked").eq("key_hash", await sha256(oldKey)).maybeSingle();
+  const { data: old } = await db.from("tally_devices").select("id, firm_id, revoked, info").eq("key_hash", await sha256(oldKey)).maybeSingle();
   // migration 115 (the owner, 27-Oct-2026: the bridge follows the FinCom login using it): an old key of ANOTHER firm, with
   // a switch a member of this firm who may write asked for (tally_bridge_follow_ask): the old firm's binding released and
   // its key removed when no other bridge uses it (its data kept). Without 115, or not asked: refused as before
@@ -1582,7 +1590,18 @@ async function ownKey(dev: any, firm: string, body: any) {
     if (error.code !== "PGRST202" && !missingFn(String(error.message || ""))) return reply(500, { ok: false, error: error.message });
   }
   if (!old || old.revoked || old.firm_id !== firm || old.id === dev.id) return reply(403, { ok: false, error: "Not moved: the old computer key is not a key of this firm that FinCom knows." });
-  const { data, error } = await db.rpc("tally_bridge_own_key_move", { p_bridge: bid, p_from: old.id, p_to: dev.id, p_user: String(me.user || "").slice(0, 120) });
+  // next-fix-bridge-rekey: the Windows user FinCom has for this bridge on the old key (its hello or a heartbeat named it).
+  // None yet: said as it is, never as "another Windows user's" (staging 14-Dec-2026: a key handed over 20 s after the first,
+  // before any heartbeat, was refused as another user's for the very same login). The same login written another way
+  // ("Monu" / "NW144\Monu"): the move is asked with the name FinCom has, so the database's check compares like with like
+  const had = old?.info?.bridges && typeof old.info.bridges === "object" ? old.info.bridges[bid] : null;
+  const hadUser = had && typeof had.user === "string" ? had.user : "";
+  if (!winUser(hadUser)) return reply(409, { ok: false, moved: false, error: "Not moved: FinCom has not yet heard which Windows user this bridge works for on the old computer key; it is asked again when the bridge next connects." });
+  // (review) written another way only on the SAME computer: "PC-OTHER\\madeup" on PC-OTHER is not "madeup" on PC-MADEUP
+  const pc = (v: unknown) => String(v ?? "").trim().toLowerCase();
+  const samePc = !!pc(had?.computer) && pc(had?.computer) === pc(me.computer);
+  const asUser = winUser(hadUser) === winUser(me.user) || (samePc && sameWinUser(hadUser, me.user) === true) ? hadUser : String(me.user || "");
+  const { data, error } = await db.rpc("tally_bridge_own_key_move", { p_bridge: bid, p_from: old.id, p_to: dev.id, p_user: asUser.slice(0, 120) });
   if (error) return (error.code === "PGRST202" || missingFn(String(error.message || ""))) ? reply(409, { ok: false, error: "FinCom's cloud is not ready for this yet (migration 54)." }) : reply(500, { ok: false, error: error.message });
   console.log("tally-ingest: own_key", bid, old.id, "->", dev.id, JSON.stringify(data));
   return reply(data && (data as any).ok === false ? 409 : 200, data);
@@ -5219,6 +5238,16 @@ Deno.serve(sentry.wrap(async (req) => {
         // kept beside the heartbeat and history (it used to replace them)
         const i = body.info, prev = (dev.info && typeof dev.info === "object") ? dev.info : {};
         seen.info = { ...prev, computer: String(i.computer || "").slice(0, 60), user: String(i.user || "").slice(0, 60) };
+        // next-fix-bridge-rekey (staging 14-Dec-2026): the bridge this hello just bound to this key (boundOwn) is kept on its
+        // line at once (who it is: computer, Windows user, version, port), not only from its first heartbeat up to 30 s
+        // later. In that gap FinCom did not know the bridge (tally_bridge_whose: neither this firm's nor another's), so the
+        // page made it a second computer key, and the bridge's move to that key was refused as "another Windows user's".
+        // A line FinCom already has for it is left as it is (its heartbeat keeps it)
+        const bs = prev.bridges && typeof prev.bridges === "object" ? prev.bridges : {};
+        if (boundOwn && !bs[boundOwn]) {
+          const e = bridgeOf(dev, body, body?.shadow === true).entry;
+          seen.info.bridges = { ...bs, [boundOwn]: { at: e.at, version: e.version, computer: e.computer, user: e.user, port: e.port, mode: e.mode, runMode: e.runMode } };
+        }
       }
       await db.from("tally_devices").update(seen).eq("id", dev.id);
     })();
