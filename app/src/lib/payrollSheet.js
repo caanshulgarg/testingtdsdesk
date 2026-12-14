@@ -27,6 +27,7 @@
 // The AI never decides a figure: it says which column is which; FinCom's own rules read the figures.
 
 import { tabKey, tabKeyWas, headSet, overlap, FIRM_NEAR, CLOSEST } from "./layoutKeys.js";
+import { sheetMonth } from "../../../server/_shared/nightchecks.js";
 
 export const FIELDS = [
   ["name", "Employee name"], ["code", "Employee code"], ["pan", "PAN"], ["days", "Days paid"], ["month", "Month"], ["date", "Pay date"],
@@ -469,7 +470,8 @@ export function builderRows(rows) {
 // (review 7) what 24Q read for an employee that a pay sheet does not carry (the exemptions, the standard deduction,
 // Chapter VI-A, the taxable salary, the regime, the PAN) is carried over from that employee's row (by code, PAN, then
 // name); replacing() says beforehand what would be replaced
-const rowMonth = (r) => r.month || String(r.date || "").slice(0, 7).replace("-", "");
+// (next-fix-pay-stale) the month of a row by the night's own rule (nightchecks sheetMonth: the date first), else as kept
+const rowMonth = (r) => sheetMonth(r) || String(r.month || String(r.date || "").slice(0, 7).replace("-", ""));
 export const CARRY = ["exempt", "standard", "chapter6", "taxable", "regime", "pan"];
 const nameKey = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 // (re-review 9) the old row of the same employee: by code; else (codes missing or not matching) by PAN; else by name

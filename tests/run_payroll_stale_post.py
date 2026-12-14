@@ -11,8 +11,11 @@ Every name and figure is invented.
   2. "Post 5 now, 3 later": the same, the 5 posted (part 1 of 2), the 3 waiting
   3. the cloud's copy still sheet A after the remake (its books not sent): what differs said plainly (gross both ways),
      nothing claimed or posted, no "Run again"
-  3b. the cloud keeps two rows typed by hand for November besides the sheet (staging, 14-Dec-2026): the two employees named
-     with their nets, nothing sent, and the month marked kept whole (BookSync.keptWhole: the cloud then keeps the sheet only)
+  3b. the cloud keeps two rows typed by hand for November besides the sheet (staging, 14-Dec-2026): named with their amounts
+     and "typed in by hand", nothing sent or removed by itself; two buttons: remove them from FinCom's copy, or keep them
+  3c. Remove: only the rows still as shown are removed (by id; one edited in the cloud since is left and said), then the
+     month is remade and posted in the same press; the one left is offered again and goes the same way
+  3d. Keep them in November: added to this copy's month and the page's sheet; the month posts with them
   4. part of the month already in Tally (the 5) and the sheet changed since: refused, nothing made again, nothing posted
 STALE_PORT (8491)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile, re
@@ -149,18 +152,34 @@ def reset_month(pg, journal=None):
     pg.evaluate("""(j) => { const F = window.__f; F.entry = null; F.items = {}; F.posts = []; F.fn = []; F.rpc = []; F.answer = 'ok'; F.journal = j;
       const c = S.companies.c1; delete c.payrollJournal; return true; }""", journal)
 
-# the cloud's own copy of the salary: payroll_now makes the entry from it (F.cloudSal), else from the books here
-PATCH = """() => { const F = window.__f, fn0 = Cloud.fn;
+# FinCom's cloud: its own salary items (F.cloudItems: {item, seq, updated_at, data, deleted}), else F.cloudSal, else the books
+# here; payroll_now makes the entry from the cloud's rows; save_book_items removes a salary item (soft: deleted, seq moves on)
+PATCH = """() => { const F = window.__f, fn0 = Cloud.fn; F.salDels = [];
+  const live = () => F.cloudItems ? F.cloudItems.filter((x) => !x.deleted).map((x) => x.data) : F.cloudSal;
   Cloud.fn = async (name, body) => { const bz = document.querySelector('[data-busy]'); (F.fnBusy = F.fnBusy || []).push(bz ? bz.textContent : null);
     await new Promise((r) => setTimeout(r, 250));   // the cloud takes a moment
-    if (name === "assistant-night" && body.action === "payroll_now" && F.cloudSal) {
-      const keep = S.books.salary; S.books.salary = JSON.parse(JSON.stringify(F.cloudSal)); try { return await fn0(name, body); } finally { S.books.salary = keep; } }
+    if (name === "assistant-night" && body.action === "payroll_now" && live()) {
+      const keep = S.books.salary; S.books.salary = JSON.parse(JSON.stringify(live())); try { return await fn0(name, body); } finally { S.books.salary = keep; } }
     return fn0(name, body); };
-  // the cloud's salary items, as the night reads them (rows of their own under the list marker)
-  const api0 = Cloud.api; Cloud.api = async (path, o) => { if (String(path).startsWith("client_book_items") && /key=eq\.salary/.test(String(path))) {
-      const rs = F.cloudSal || S.books.salary; return [{item: "", ord: null, data: {$t: "arr"}, deleted: false}].concat(rs.map((r, i) => ({item: "#s" + i, ord: i, data: Object.assign({id: "s" + i}, r), deleted: false}))); }
+  const items = () => F.cloudItems || (F.cloudSal || S.books.salary).map((r, i) => ({item: "#s" + i, seq: 1, updated_at: "2026-12-14T01:00:00Z", data: Object.assign({id: "s" + i}, r), deleted: false}));
+  const api0 = Cloud.api; Cloud.api = async (path, o) => { path = String(path);
+    if (path.startsWith("client_book_items") && /key=eq\.salary/.test(path)) {
+      const p = decodeURIComponent(path), m = /item=in\.\((.*)\)/.exec(p);
+      if (m) { const want = m[1].split(",").map((x) => x.replace(/^"|"$/g, "")); return items().filter((x) => want.includes(x.item)).map((x) => ({item: x.item, seq: x.seq, updated_at: x.updated_at, deleted: x.deleted})); }
+      return [{item: "", ord: null, data: {$t: "arr"}, deleted: false, seq: 1, updated_at: ""}].concat(items().filter((x) => !x.deleted).map((x, i) => ({item: x.item, ord: i, data: x.data, deleted: false, seq: x.seq, updated_at: x.updated_at}))); }
+    if (path === "rpc/save_book_items" && o && o.body && (o.body.p_items || []).some((x) => x.k === "salary")) {
+      (o.body.p_items || []).forEach((x) => { if (x.k !== "salary") return; F.salDels.push(x.i); const it = (F.cloudItems || []).find((y) => y.item === x.i); if (it && x.del) { it.deleted = true; it.seq += 100; } });
+      return {ok: true, items: []}; }
     return api0(path, o); };
   return true; }"""
+# two rows typed by hand for November in FinCom's cloud only (made-up employees Tally has, with their Basic pay history)
+HAND = """() => { const F = window.__f, rs = JSON.parse(JSON.stringify(S.books.salary)), p = S.books.payroll;
+  [['Kavya Madeup', 'e90'], ['Dev Example', 'e91']].forEach(([n, g]) => { if (!p.employees.some((e) => e.name === n)) { p.employees.push({guid: g, name: n, parent: 'Staff', category: 'Primary Cost Category', group: false, pan: '', joined: '', left: '', designation: '', gone: false});
+    p.allocs.push({guid: 'pv1', day: '2026-10-31', head: 'Basic Pay', employee: n, amt: -1000}); } });
+  const hand = (n, net, id) => Object.assign({}, rs.find((r) => r.month === '202611'), {id, name: n, code: '', gross: net, net, tds: 0, profTax: 0, pf: 0, esi: 0, pfEr: 0, esiEr: 0, earn: {Basic: net}, ded: {}, otherDed: 0, src: 'manual'});
+  F.cloudItems = rs.map((r, i) => ({item: '#s' + i, seq: 10 + i, updated_at: '2026-12-14T01:00:00Z', data: Object.assign({id: 's' + i}, r), deleted: false}))
+    .concat([{item: '#hand-k', seq: 90, updated_at: '2026-12-01T09:00:00Z', data: hand('Kavya Madeup', 39000, 'hand-k'), deleted: false}, {item: '#hand-d', seq: 91, updated_at: '2026-12-01T09:05:00Z', data: hand('Dev Example', 39869, 'hand-d'), deleted: false}]);
+  render(); return true; }"""
 # sheet B: Arjun Mehta's basic, gross and net each 1,000 more (the sheet uploaded again)
 BUMP = """(d) => { const rs = S.books.salary.filter((r) => r.month === '202611'), r = rs.find((x) => /Arjun/.test(x.name));
   const bump = (o) => { for (const k of Object.keys(o || {})) if (/Basic/.test(k)) { o[k] = (Number(o[k]) || 0) + d; return true; } return false; };
@@ -208,7 +227,7 @@ try:
         to_fix(pg, True)
         sal0 = pg.evaluate("() => JSON.parse(JSON.stringify(S.books.salary))")
         def fresh(bump=1000):
-            pg.evaluate("(s) => { S.books.salary = JSON.parse(JSON.stringify(s)); const F = window.__f; F.entry = null; F.items = {}; F.posts = []; F.fn = []; F.rpc = []; F.answer = 'ok'; F.cloudSal = null; if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; } render(); return true; }", sal0)
+            pg.evaluate("(s) => { S.books.salary = JSON.parse(JSON.stringify(s)); const F = window.__f; F.entry = null; F.items = {}; F.posts = []; F.fn = []; F.rpc = []; F.answer = 'ok'; F.cloudSal = null; F.cloudItems = null; F.salDels = []; if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; } render(); return true; }", sal0)
             settle(pg, 400); night(pg)
             keys = pg.evaluate(BUMP, bump); settle(pg, 300); remount(pg); reopen(pg)
             pg.evaluate("() => { window.__f.items = {}; return true; }")   # (the night's entry only: no drafts)
@@ -258,20 +277,42 @@ try:
         ok(("gross ₹" + inr2(G_A).replace(".00", "") + " in FinCom’s copy, ₹" + inr2(G_B).replace(".00", "") + " on the sheet kept now") in pt and "Nothing was sent to Tally" in pt,
            "what differs said, gross both ways (%s)" % pt[:400].replace("\n", " "))
 
-        print("== 3b. the cloud keeps two rows typed by hand for November besides the sheet: named, the month kept whole")
-        fresh(); to_fix(pg, False)
-        pg.evaluate("""() => { const F = window.__f, rs = JSON.parse(JSON.stringify(S.books.salary));
-          const hand = (n, net) => Object.assign({}, rs.find((r) => r.month === '202611'), {name: n, code: '', gross: net, net, tds: 0, profTax: 0, pf: 0, esi: 0, earn: {Basic: net}, ded: {}, otherDed: 0, src: 'manual'});
-          F.cloudSal = rs.concat([hand('Kavya Madeup', 39000), hand('Dev Example', 39869)]); return true; }""")
+        print("== 3b. the cloud keeps two rows typed by hand for November besides the sheet: named, nothing removed by itself")
+        fresh(); pg.evaluate(HAND); to_fix(pg, False)
         press(pg, "added")
         pt = post_text(pg)
-        ok(not F(pg, "posts") and "entry_claim" not in F(pg, "rpc"), "nothing claimed or posted")
-        ok("FinCom’s cloud also has Kavya Madeup (net ₹39,000, typed in by hand), Dev Example (net ₹39,869, typed in by hand) for Nov 2026, not on the sheet kept here." in pt and "Run again" not in pt,
-           "the two employees named, plainly (%s)" % pt[pt.find("Not posted"):][:500].replace("\n", " "))
-        ok(pg.evaluate("() => !!(BookSync.gone.c1 && BookSync.gone.c1.whole && BookSync.gone.c1.whole.has('202611'))"), "the month marked kept whole: the cloud keeps only the sheet kept here once the books are sent")
+        ok(not F(pg, "posts") and "entry_claim" not in F(pg, "rpc") and not F(pg, "salDels"), "nothing claimed, posted or removed (%s)" % F(pg, "salDels"))
+        ok("FinCom’s cloud also has Kavya Madeup (gross ₹39,000, net ₹39,000, typed in by hand), Dev Example (gross ₹39,869, net ₹39,869, typed in by hand) for Nov 2026, not on the sheet kept here." in pt and "Run again" not in pt,
+           "the two employees named with their amounts and where they came from (%s)" % pt[pt.find("Not posted"):][:500].replace("\n", " "))
+        ok(txt(pg, "[data-cloud-remove]") == "Remove these 2 from FinCom’s copy of Nov 2026" and txt(pg, "[data-cloud-keep]") == "Keep them in November", "two plain buttons: remove them, or keep them (%s | %s)" % (txt(pg, "[data-cloud-remove]"), txt(pg, "[data-cloud-keep]")))
+
+        print("== 3c. Remove: only the rows as shown go (one edited in the cloud since is left), then the month remade and posted")
+        # Dev Example's row changed in FinCom's cloud after it was shown (another computer)
+        pg.evaluate("() => { const it = window.__f.cloudItems.find((x) => x.item === '#hand-d'); it.seq = 95; it.updated_at = '2026-12-14T07:20:00Z'; it.data = Object.assign({}, it.data, {days: 20}); return true; }")
+        pg.evaluate("() => { window.__f.fn = []; window.__f.rpc = []; return true; }")
+        pg.click("[data-cloud-remove]"); pg.wait_for_timeout(300); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 700)
+        pt = post_text(pg)
+        ok(F(pg, "salDels") == ["#hand-k"], "only the row as shown removed, by its id (%s)" % F(pg, "salDels"))
+        ok("Removed from FinCom’s copy: Kavya Madeup." in pt and "Not removed (changed in FinCom’s copy since it was shown): Dev Example." in pt, "said: removed Kavya, Dev left as changed (%s)" % pt[pt.find("Removed"):][:300].replace("\n", " "))
+        ok(not F(pg, "posts") and [x.get("action") for x in F(pg, "fn")] == ["payroll_now"] and txt(pg, "[data-cloud-remove]") == "Remove it from FinCom’s copy of Nov 2026", "remade once, still Dev's row: nothing posted, offered again for it alone")
+        pg.click("[data-cloud-remove]"); pg.wait_for_timeout(300); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 700)
+        posts = F(pg, "posts"); vp = [v for x in posts for v in x.get("vouchers", [])]
+        ok(F(pg, "salDels") == ["#hand-k", "#hand-d"] and len(vp) == 1 and len(emps_of(posts[0])) == 8 and gross_of(vp[0]["xml"]) == -(SUM("net") + 1000) and F(pg, "entry")["state"] == "approved",
+           "Dev's row (as shown now) removed, the month remade and posted in the same press: 8 employees, sheet B (%s)" % F(pg, "salDels"))
+
+        print("== 3d. Keep them in November: added to the sheet here, the month posts with them")
+        fresh(); pg.evaluate(HAND); to_fix(pg, False)
+        press(pg, "added")
+        pg.evaluate("() => { window.__f.fn = []; window.__f.rpc = []; return true; }")
+        pg.click("[data-cloud-keep]"); pg.wait_for_timeout(300); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 900)
+        posts = F(pg, "posts"); vp = [v for x in posts for v in x.get("vouchers", [])]; ee = emps_of(posts[0]) if posts else []
+        if not vp: print("   (debug) toasts=%s" % F(pg, "toasts")[-2:])
+        ok(not F(pg, "salDels") and len(vp) == 1 and len(ee) == 10 and "Kavya Madeup" in ee and "Dev Example" in ee and F(pg, "entry")["state"] == "approved", "posted with them: 10 employees, nothing removed (%s)" % ee)
+        ok(gross_of(vp[0]["xml"]) == -(SUM("net") + 1000 + 39000 + 39869) if vp else False, "the voucher's net is sheet B's plus the two rows")
+        ok(pg.evaluate("() => S.books.salary.filter((r) => r.month === '202611').length") == 10, "kept in this copy's November (10 rows)")
 
         print("== 4. part of the month already in Tally, the sheet changed since: refused as before")
-        pg.evaluate("(s) => { S.books.salary = JSON.parse(JSON.stringify(s)); const F = window.__f; F.entry = null; F.items = {}; F.posts = []; F.fn = []; F.rpc = []; F.cloudSal = null; if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; } render(); return true; }", sal0); settle(pg, 400)
+        pg.evaluate("(s) => { S.books.salary = JSON.parse(JSON.stringify(s)); const F = window.__f; F.entry = null; F.items = {}; F.posts = []; F.fn = []; F.rpc = []; F.cloudSal = null; F.cloudItems = null; F.salDels = []; if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; } render(); return true; }", sal0); settle(pg, 400)
         night(pg); remount(pg); reopen(pg); to_fix(pg, False)
         press(pg, "part")
         ok(len(F(pg, "posts")) == 1 and pg.locator("[data-waiting]").count() == 1, "the 5 posted from sheet A, the 3 waiting")

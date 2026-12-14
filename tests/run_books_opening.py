@@ -677,14 +677,29 @@ def round9(br):
     dels = sal_dels9(pg); hid = pg.evaluate(HID9); bm = pg.evaluate("() => S.books.salary.map((x) => x.month + ':' + x.name).sort()")
     ok(len([h for h in hid if h.startswith("202610:Made Up Emp T0")]) == 2 and not [d for d in dels if "-T0" in d[1]], "xxxvi (two employees a month). Oct replaced here: the held-back T01/T02 Oct rows stay (removed %s; rows %s)" % (dels, hid))
     ok("202610:Made Up New Oct" in bm and "202610:Made Up Late Joiner" not in bm, "xxxvi (two employees a month). the books hold the new Oct row only (%s)" % bm)
-    # (next-fix-pay-stale, 14-Dec-2026) Oct kept anew WHOLE (Payroll's Keep with the books: BookSync.keptWhole): the held-back
-    # Oct rows of other employees go too, so the server's Oct is the sheet kept (the night counted two such rows typed by hand
-    # under a new sheet); the other months' rows stay, and the mark is done with
-    pg.evaluate("""async () => { window.__calls = []; await BookSync.keptWhole('c1', ['202610']); const st = BookItems.st.c1; if (st) st.clean = null;
-      await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 1500)); }""")
-    dels = sal_dels9(pg); hid = pg.evaluate(HID9); bm2 = pg.evaluate("() => S.books.salary.map((x) => x.month + ':' + x.name).sort()")
-    ok([h for h in hid if h.startswith("202610")] == ["202610:Made Up New Oct"] and len([h for h in hid if h < "202610"]) == 10, "xxxvi (kept whole). Oct kept whole here: the server's Oct is the new row only; May-Sep untouched (%s)" % hid)
-    ok(bm2 == bm and not pg.evaluate("() => (BookSync.gone.c1.whole || new Set()).size"), "xxxvi (kept whole). the books as they were; the mark done with (%s)" % bm2)
+    ctx.close()
+
+    # (next-fix-pay-stale, the review of 087802817: P1-P3) nothing on the server is removed by itself: Oct replaced here (as
+    # Payroll's Keep) while another computer's Oct row is on the server and not yet taken here; days later another
+    # computer's Sep row, and an unrelated edit here. Only the row this copy replaced goes; no month-wide mark exists
+    print("== xxxvi (no removal by itself). P1-P3: another computer's rows survive Keep and an unrelated edit")
+    sal = [dict(emp9("Made Up Emp %s" % e, m, "sal:mu%02d-%s" % (m, e)), code=e) for m in (9, 10) for e in ("T01", "T02")]
+    rows = [row(101, "salary", "", {"$t": "arr"})] + [row(102 + n, "salary", "#" + x["id"], x, n) for n, x in enumerate(sal)]
+    ctx, pg = page(br, {"salary": [], "tab": "import"}); settle(pg, 300)
+    serve9(pg, rows, True)
+    pg.evaluate("async () => { TDS24Q.dedRows(); await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); }")
+    ok(pg.evaluate("() => typeof BookSync.keptWhole") == "undefined", "P2. no month-wide removal mark exists (BookSync.keptWhole gone)")
+    pg.evaluate("""async (n) => { const b = S.books, was = b.salary; b.salary = b.salary.filter((r) => r.month !== '202610').concat([n]); BookSync.dropMonths(b, was);
+      window.__rows.c1.push({seq: ++window.__sq, key: 'salary', item: '#sal:b-new-oct', ord: 9, data: Object.assign({}, n, {id: 'sal:b-new-oct', name: 'Made Up B Typed Oct', code: 'B9'}), deleted: false, updated_at: new Date().toISOString(), updated_by: 'other-b'});
+      window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); }""", dict(emp9("Made Up New Oct", 10, "sal:new-oct"), code="N1"))
+    dels = sal_dels9(pg); hid = pg.evaluate(HID9)
+    ok("202610:Made Up B Typed Oct" in hid and not [d for d in dels if "b-new-oct" in d[1]], "P1. another computer's Oct row not yet taken here survives Keep (removed %s)" % dels)
+    pg.evaluate("""async () => { const n = window.__rows.c1.find((r) => r.item === '#sal:mu09-T01').data;
+      window.__rows.c1.push({seq: ++window.__sq, key: 'salary', item: '#sal:b-sep', ord: 10, data: Object.assign({}, n, {id: 'sal:b-sep', name: 'Made Up B Sep Arrears', code: 'B8'}), deleted: false, updated_at: new Date().toISOString(), updated_by: 'other-b'});
+      S.books.pans = Object.assign({}, S.books.pans, {'Made Up Other': 'AAAPZ9999Z'}); const st = BookItems.st.c1; if (st) st.clean = null;
+      window.__calls = []; await saveBooks(); await (Books.q.c1 || Promise.resolve()); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); }""")
+    dels = sal_dels9(pg); hid = pg.evaluate(HID9)
+    ok("202609:Made Up B Sep Arrears" in hid and not dels, "P3. a later row from another computer survives an unrelated edit here (removed %s)" % dels)
     ctx.close()
 
     # xxxvii (finding 2): a month taken out under one list (elsewhere) stays out for a copy not found wiped

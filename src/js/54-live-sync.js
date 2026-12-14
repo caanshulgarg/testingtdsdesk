@@ -316,9 +316,9 @@ Object.assign(BookItems, {
     });
     // (round 6) a salary list sent whole, or salary rows sent as removed: only with every month of the server's list here or
     // taken out by the person (BookSync.salaryLost); else the server's months are put into this copy first, then it is sent
-    const g0 = await BookSync.goneOf(cid), was = [...g0], wasRep = [...g0.rep], wasWhole = [...(g0.whole || [])];
-    let last = null, wholeOk = false;
-    if (send.some(x => x[2].k === "salary" && (x[2].i === "" || x[2].del)) || (wasWhole.length && present.has("salary") && Array.isArray(work.salary))){
+    const g0 = await BookSync.goneOf(cid), was = [...g0], wasRep = [...g0.rep];
+    let last = null;
+    if (send.some(x => x[2].k === "salary" && (x[2].i === "" || x[2].del))){
       let lost;
       try {
         const rows = await this.fetch(cid, 0, "salary"), srv = {}; this.put(srv, rows.map(r => ({k: r.key, i: r.item, o: r.ord, d: r.data, del: r.deleted})));
@@ -343,18 +343,11 @@ Object.assign(BookItems, {
         // (fix round 9) or replaced or took out that row here (g.rep, its id); another row of the copy in that month is no reason
         // (another employee's row): else it stays there, held, as before
         const g = await BookSync.goneOf(cid), ids = new Set((work.salary || []).map(r => r && r.id));
-        // (next-fix-pay-stale) a month the person kept anew whole here: the server's rows of it this copy lacks are removed,
-        // also those this copy never had (only while this copy holds its salary as rows with ids, and holds that month)
-        const whole = g.whole || new Set(), mineMonths = new Set((work.salary || []).map(r => BookSync.monthOf(r)));
-        if (!lost.length && whole.size && mine.has(this.ik("salary", "")) && this.marker(mine.get(this.ik("salary", "")).d))
-          last.forEach((r, i) => { const key = this.ik("salary", i), m = r && r.data ? BookSync.monthOf(r.data) : "";
-            if (i[0] === "#" && !r.deleted && whole.has(m) && mineMonths.has(m) && !mine.has(key) && !ids.has(r.data && r.data.id) && !send.some(x => x[0] === key)) send.push([key, "gone", {k: "salary", i, del: true}]); });
         for (let n = send.length - 1; n >= 0; n--){
           const x = send[n][2], r = x.k === "salary" && x.del && last.get(x.i), m = r && !r.deleted && r.data ? BookSync.monthOf(r.data) : null;
           if (m === null) continue;
-          if (ids.has(r.data.id) || (!g.has(m) && !g.rep.has(r.data.id) && !whole.has(m))){ send.splice(n, 1); held = true; }
+          if (ids.has(r.data.id) || (!g.has(m) && !g.rep.has(r.data.id))){ send.splice(n, 1); held = true; }
         }
-        wholeOk = !lost.length;
       } catch (e){ s.error = e.message; Live.fail(e); await this.keep(cid); return 0; }
       if (lost.length){ held = true; for (let n = send.length - 1; n >= 0; n--) if (send[n][2].k === "salary") send.splice(n, 1); }
     }
@@ -376,7 +369,6 @@ Object.assign(BookItems, {
       // (fix round 9) the marks done with: those of months no row on the server holds now that this copy lacks (a removal held
       // back, or not sent, keeps its mark: the next pass sends it)
       if (last && (was.length || wasRep.length)) await BookSync.goneDone(cid, was, wasRep, this.salaryHeld(last, send, mine, work.salary));
-      if (last && wholeOk && wasWhole.length) await BookSync.wholeDone(cid, wasWhole);
       s.error = ""; clean(); await this.keep(cid); Live.saved();
       // next-cloud-gst: an item of the keys the 3B reads saved (gst3bprint.js GST3B_KEYS): the client's 3B queued to be worked out in the cloud (best effort, not waited on)
       if (send.some(x => /^(advFix|amendFix|assets|filed|filed1a|gone|groups|gst3b|gstAato|gstApi|gstCashLedger|gstContacts|gstFiled|gstOpen|gstPosFix|gstRegs|gstSet|gstVault|gstins|itcBasis|itcDec|itcTrack|ledCheck|ledInfo|ledInfoAt|map|outRej|pans|reco2b|rev|rule37On|states|twoBs|under)$/.test(x[2].k))) Cloud.api("rpc/gst_calc_poke", {method: "POST", body: {p_client: cid}}).catch(() => {});
