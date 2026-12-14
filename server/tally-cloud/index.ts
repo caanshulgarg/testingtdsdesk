@@ -1597,7 +1597,10 @@ async function ownKey(dev: any, firm: string, body: any) {
   const had = old?.info?.bridges && typeof old.info.bridges === "object" ? old.info.bridges[bid] : null;
   const hadUser = had && typeof had.user === "string" ? had.user : "";
   if (!winUser(hadUser)) return reply(409, { ok: false, moved: false, error: "Not moved: FinCom has not yet heard which Windows user this bridge works for on the old computer key; it is asked again when the bridge next connects." });
-  const asUser = sameWinUser(hadUser, me.user) === true ? hadUser : String(me.user || "");
+  // (review) written another way only on the SAME computer: "PC-OTHER\\madeup" on PC-OTHER is not "madeup" on PC-MADEUP
+  const pc = (v: unknown) => String(v ?? "").trim().toLowerCase();
+  const samePc = !!pc(had?.computer) && pc(had?.computer) === pc(me.computer);
+  const asUser = winUser(hadUser) === winUser(me.user) || (samePc && sameWinUser(hadUser, me.user) === true) ? hadUser : String(me.user || "");
   const { data, error } = await db.rpc("tally_bridge_own_key_move", { p_bridge: bid, p_from: old.id, p_to: dev.id, p_user: asUser.slice(0, 120) });
   if (error) return (error.code === "PGRST202" || missingFn(String(error.message || ""))) ? reply(409, { ok: false, error: "FinCom's cloud is not ready for this yet (migration 54)." }) : reply(500, { ok: false, error: error.message });
   console.log("tally-ingest: own_key", bid, old.id, "->", dev.id, JSON.stringify(data));

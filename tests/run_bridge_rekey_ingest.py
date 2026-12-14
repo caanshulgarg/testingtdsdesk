@@ -25,8 +25,9 @@ def dev(n, ch, info=None):
     d = {"id": "d1214000-0000-0000-0000-00000000000%d" % n, "firm_id": FIRM, "name": "PC-MADEUP · PC-MADEUP\\madeup", "key_hash": hashlib.sha256(key(ch).encode()).hexdigest(), "revoked": False, "info": info or {}, "version": "2.5.27"}
     FS.T["tally_devices"].append(d); return d
 D1, D2, D3, D4, D5, D6 = dev(1, "a"), dev(2, "b"), dev(3, "c"), dev(4, "d"), dev(5, "e"), dev(6, "f")
+D7, D8 = dev(7, "7"), dev(8, "8")
 G = lambda bid, user="PC-MADEUP\\madeup": {"id": bid, "computer": "PC-MADEUP", "user": user, "mode": "main", "runMode": "user", "version": "2.5.27", "port": 9101}
-B1, B2, B3, B4 = "go-aaaa00001214", "go-bbbb00001214", "go-cccc00001214", "go-dddd00001214"
+B1, B2, B3, B4, B5 = "go-aaaa00001214", "go-bbbb00001214", "go-cccc00001214", "go-dddd00001214", "go-eeee00001214"
 real = FS.rpc
 def rpc(fn, a):
     # migration 54's tally_bridge_own_key_move, its Windows user check (tally_bridge_user(p_from, b) = lower(btrim(p_user)))
@@ -75,6 +76,10 @@ try:
     c, r = own(G(B2, "madeup"), key("d"), key("c"))
     asked = (FS.ARGS.get("tally_bridge_own_key_move") or [{}])[-1]
     ok(c == 200 and r.get("moved") is True and asked.get("p_user") == "PC-MADEUP\\madeup", "3. moved, asked with the name FinCom has (%s %s %s)" % (c, r, asked.get("p_user")))
+    print("== 3b. the bare name on ANOTHER computer is not the same login")
+    hello(dict(G(B5, "PC-OTHER\\madeup"), computer="PC-OTHER"), key("7"))
+    c, r = own(G(B5, "madeup"), key("8"), key("7"))
+    ok(c == 409 and r.get("moved") is False, "3b. 'PC-OTHER\\madeup' (on PC-OTHER) vs 'madeup' (on PC-MADEUP): refused (%s %s)" % (c, r))
     print("== 4. another login; nothing heard")
     hello(G(B3), key("e"))
     c, r = own(G(B3, "PC-MADEUP\\someone"), key("f"), key("e"))
