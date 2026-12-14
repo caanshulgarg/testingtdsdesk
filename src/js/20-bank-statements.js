@@ -97,23 +97,29 @@ async function loadBank(cid, quiet){
   S.bank.histVer++;
   // a statement whose bank account is missing from the client gets it back, with its confirmed ledger (src/js/60)
   if (typeof bankHealAccounts === "function") bankHealAccounts(CO(cid), S.bank.stmts);
-  if (S.bank.stmts.length) await openStatement(S.bank.stmts[S.bank.stmts.length - 1].id, quiet);
+  // (drawn once, here: next-fix-bank-open)
+  if (S.bank.stmts.length) await openStatement(S.bank.stmts[S.bank.stmts.length - 1].id, quiet, 1);
   if (!quiet) render();
   if (bridgeLive(CO(cid))) bankAutoSync(false);
   else Ledgers.load(cid);
 }
-async function openStatement(sid, quiet){
+async function openStatement(sid, quiet, held){
   const b = B(); if (!b) return;
   bankFlush();
   b.cur = sid; b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
   const st0 = b.stmts.find(s => s.id === sid);
   if (st0 && st0.n > b.rows.length && await bankHeal(b.cid, b.stmts, null, 1)) b.rows = (await BankDB.get("stmt:" + b.cid + ":" + sid)) || [];
-  // rows still undecided pick up whatever was learnt since this statement was last open
-  if (b.rows.some(r => r.state === "attention" || (r.state === "suggested" && r.source !== "history"))) suggestAll(b.rows, true); b.limit = 100; b.pendingRule = null; b.sel.clear(); b.sticky.clear(); b.undo = null;
+  // rows still undecided pick up whatever was learnt since this statement was last open: once it is drawn, in parts
+  // (next-fix-bank-open: 1,500 lines of a client of 4,188 ledgers held the page 6-10 s here, src/js/22 bankSuggestSoft)
+  const redo = b.rows.some(r => r.state === "attention" || (r.state === "suggested" && r.source !== "history")); b.limit = 100; b.pendingRule = null; b.sel.clear(); b.sticky.clear(); b.undo = null; b.sugRun = null;
   // (next-fix-posted-marks) its lines FinCom's posting register already has in Tally, marked before it is drawn (src/js/98)
   if (typeof postRegStep === "function") postRegStep(b.cid, {noDraw: 1}).catch(() => {});
   b.filter = b.rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
-  if (!quiet) render();
+  // (its first lines drawn at once, the rest a few at a time, as a statement just read: src/js/22 bankDrawSoft)
+  if (redo) bankSuggestSoft(b, sid);
+  if (!quiet) bankDrawSoft(b);
+  if (!quiet && !held) render();
+  if (!quiet) bankDrawSoft(b, "go");
   if (bridgeLive()) bankAutoSync(false);
   // 26-Oct-2026: its lines a posting of this computer already put in Tally show as posted (src/js/24 bankHealOpen)
   if (typeof bankHealOpen === "function") bankHealOpen().catch(() => {});

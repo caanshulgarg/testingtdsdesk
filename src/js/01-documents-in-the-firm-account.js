@@ -842,9 +842,9 @@ function tallyPartyFor(x, cid, party){
   return null;
 }
 function closestTallyLedger(name, groupRe){
-  const list = Ledgers.list().filter(l => !groupRe || groupRe.test(l.group || ""));
   let best = null;
-  list.forEach(l => { const sc = nameSim(name, l.name); if (sc >= 0.85 && (!best || sc > best.sc)) best = {l, sc}; });
+  // (next-fix-bank-open) the few ledgers that may be like it (src/js/21 nearLedgers), not every ledger of the list
+  nearLedgers(Ledgers.list(), name, 0.85).filter(l => !groupRe || groupRe.test(l.group || "")).forEach(l => { const sc = nameSim(name, l.name); if (sc >= 0.85 && (!best || sc > best.sc)) best = {l, sc}; });
   return best ? best.l.name : null;
 }
 function findParty(x, cid){

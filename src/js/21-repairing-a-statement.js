@@ -318,6 +318,42 @@ function knownLedgers(){ return Ledgers.memo("K", () => {
   knownLedgersCache = {key: ck, map: set};
   return set; });
 }
+// next-fix-bank-open (a statement of 1,500 lines opened on a client of 4,188 ledgers: 6-10 s in one task at a 4x slower
+// CPU, nameSim of each open line's party with every ledger): the ledgers of a list (an array, or knownLedgers' Map) that
+// may be as like this name as min, in the list's order: the same compact name or ledgerKey, those that hold it or it
+// holds (nameSim's 0.9), and those sharing enough of its letter pairs (nameSim's pair-likeness, counted by pair). More
+// than the alike, never fewer: the caller scores them as before. Indexed once per list (its length, Ledgers.ver)
+const NEAR = new WeakMap();
+function nearLedgers(src, name, min){
+  const n = src.size === undefined ? src.length : src.size, a = normName(name).replace(/ /g, "");
+  let x = NEAR.get(src);
+  if (!x || x.n !== n || x.v !== Ledgers.ver){
+    const L = Array.from(src.values()), cs = L.map(l => normName(l.name).replace(/ /g, "")), at = new Map(), post = new Map(), st = [];
+    const put = (m, k, i) => (m.get(k) || m.set(k, []).get(k)).push(i);
+    let p = 0;
+    cs.forEach((c, i) => { put(at, c, i); put(at, " " + ledgerKey(L[i].name), i); st.push(p); p += c.length + 1; nearToks(c).forEach(t => put(post, t, i)); });
+    const g = cs.map(c => Math.max(0, c.length - 1));
+    post.forEach((l, t) => post.set(t, Int32Array.from(l.sort((u, w) => g[u] - g[w] || u - w))));
+    NEAR.set(src, x = {n, v: Ledgers.ver, L, at, post, st, g, all: cs.join("\n"), c: new Uint16Array(L.length)});
+  }
+  const hit = new Set((x.at.get(a) || []).concat(x.at.get(" " + ledgerKey(name)) || [])), ta = nearToks(a);
+  if (a.length > 4){
+    for (let p = x.all.indexOf(a); p >= 0; p = x.all.indexOf(a, p + 1)){ let lo = 0, hi = x.st.length - 1; while (lo < hi){ const m = (lo + hi + 1) >> 1; if (x.st[m] <= p) lo = m; else hi = m - 1; } hit.add(lo); }
+    for (let i = 0; i < a.length; i++) for (let j = i + 5; j <= a.length; j++) (x.at.get(a.slice(i, j)) || []).forEach(k => hit.add(k));
+  }
+  // the pairs each ledger shares with it, counted: those whose pair-likeness (2 x shared / both's pairs) may reach min,
+  // of a length that may (its pairs from n x min / (2 - min) to n x (2 - min) / min: each pair list is by length)
+  const cnt = x.c, g = x.g, seen = [], na = ta.length, lo = na * min / (2 - min) - 1e-6, hi = na * (2 - min) / min + 1e-6;
+  for (const t of ta){
+    const l = x.post.get(t); if (!l) continue;
+    let i = 0, j = l.length; while (i < j){ const m = (i + j) >> 1; if (g[l[m]] < lo) i = m + 1; else j = m; }
+    for (; i < l.length && g[l[i]] <= hi; i++) if (!cnt[l[i]]++) seen.push(l[i]);
+  }
+  for (const k of seen){ if (2 * cnt[k] >= (min - 1e-9) * (na + g[k])) hit.add(k); cnt[k] = 0; }
+  return Array.from(hit).sort((u, w) => u - w).map(k => x.L[k]);
+}
+// a name's letter pairs, each numbered by its repeat ("ab1", "ab2"): nameSim's shared pairs are those shared here
+function nearToks(c){ const m = new Map(), out = []; for (let i = 0; i < c.length - 1; i++){ const g = c.slice(i, i + 2), k = (m.get(g) || 0) + 1; m.set(g, k); out.push(g + k); } return out; }
 // (next-fix-tally-accents) NFC first: a name typed with "E" + a combining accent meets Tally's "É"
 function ledgerKey(s){ return String(s || "").normalize("NFC").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, ""); }
 function hasLedgerList(){ return Ledgers.list().length > 0; }
@@ -652,7 +688,7 @@ function suggestRow(row, ctx){
     if (best === undefined){
       const exact = ctx.ledgerExact.get(normName(d.name).replace(/ /g, ""));
       best = exact ? {l: exact, s: 1} : null;
-      if (!best) ctx.ledgerList.forEach(l => { const s = nameSim(d.name, l.name); if (s >= 0.85 && (!best || s > best.s)) best = {l, s}; });
+      if (!best) nearLedgers(ctx.known, d.name, 0.85).forEach(l => { const s = !l.pending && nameSim(d.name, l.name); if (s >= 0.85 && (!best || s > best.s)) best = {l, s}; });
       // names the bank cut short ("SATYENDRAS") that start exactly one Tally ledger
       if (!best){
         const cn = normName(d.name).replace(/ /g, "");

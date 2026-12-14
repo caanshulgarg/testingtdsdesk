@@ -340,9 +340,12 @@ function bankOwnLedger(r){
 }
 function isOwnBank(r, l){ const o = bankOwnLedger(r); return !!o && !!l && ledNm(l).toLowerCase() === ledNm(o).toLowerCase(); }
 function dropOwnBank(r){ r.ledger = ""; r.userSet = false; r.state = "attention"; r.why = [OWN_BANK + "."]; r.source = ""; r.level = "none"; r.srcLabel = ""; r.vtype = r.debit ? "Payment" : "Receipt"; }
-function suggestAll(rows, onlyOpen){
-  const b = B(), co = CO(b.cid);
-  const ledgerList = Array.from(knownLedgers().values()).filter(l => !l.pending);
+// go (next-fix-bank-open): suggested in parts, a task each, while go() says the page still shows these lines: resolves
+// true once all are, false when it stopped (the page moved, or all of b.rows were suggested again meanwhile). A line a
+// person or another step decided meanwhile is left as it is
+function suggestAll(rows, onlyOpen, go){
+  const b = B(), co = CO(b.cid), n = rows === b.rows ? b.sugN = (b.sugN || 0) + 1 : 0;
+  const known = knownLedgers(), ledgerList = Array.from(known.values()).filter(l => !l.pending);
   const ledgerExact = new Map();
   ledgerList.forEach(l => { const k = normName(l.name).replace(/ /g, ""); if (k && !ledgerExact.has(k)) ledgerExact.set(k, l); });
   const ruleMap = new Map();
@@ -351,12 +354,13 @@ function suggestAll(rows, onlyOpen){
   ledgerList.forEach(l => { const n = String(l.acNo || "").replace(/\D/g, "").replace(/^0+/, ""); if (n.length >= 8 && !BANK_GROUPS.test(l.group || "")) acIndex.set(n, l); });
   const partyCompact = ledgerList.filter(l => !BANK_GROUPS.test(l.group || "") && !/duties|taxes|capital|reserves|provisions|suspense/i.test(l.group || "")).map(l => ({l, c: normName(l.name).replace(/ /g, "")})).filter(x => x.c.length >= 4);
   // the lines suggested again; a bill or invoice any other line holds (here or in another statement) is not offered again
-  const redo = new Set(rows.filter(r => !(bankAside(r) || (onlyOpen && !["attention", "suggested"].includes(r.state)) || (r.userSet && exactLedger(r.ledger) && !isOwnBank(r, r.ledger))))), cl = bankClaims(b, rows, redo);
-  const ctx = {co, hasList: hasLedgerList() || b.newLed.length > 0, rules: b.rules, ruleMap, bills: openBills(b.cid), taken: cl.t, ledgerList, ledgerExact, simCache: new Map(), acIndex, partyCompact, salesInvs: openSalesInvoices(), takenSales: cl.s};
+  const pick = r => !(bankAside(r) || (onlyOpen && !["attention", "suggested"].includes(r.state)) || (r.userSet && exactLedger(r.ledger) && !isOwnBank(r, r.ledger)));
+  const redo = new Set(rows.filter(pick)), cl = bankClaims(b, rows, redo);
+  const ctx = {co, hasList: hasLedgerList() || b.newLed.length > 0, rules: b.rules, ruleMap, bills: openBills(b.cid), taken: cl.t, known, ledgerExact, simCache: new Map(), acIndex, partyCompact, salesInvs: openSalesInvoices(), takenSales: cl.s};
   const stNow = curStmt();
   const accNow = stNow ? (co.bankAccounts || []).find(a => a.id === stNow.acctId) : null;
-  rows.forEach(r => {
-    if (!redo.has(r)) return;
+  const one = r => {
+    if (!redo.has(r) || (go && !pick(r))) return;
     const rule = matchRule(r, co, accNow);          // a written rule beats every guess
     if (rule){ applyRule(rule, r, co, accNow); if (isOwnBank(r, r.ledger)) dropOwnBank(r); return; }
     const wasRule = r.ruleId;
@@ -371,10 +375,43 @@ function suggestAll(rows, onlyOpen){
     r.vtype = s.ledger ? vtypeFor(r, s.ledger) : (r.debit ? "Payment" : "Receipt");
     r.state = s.level === "auto" && co.bankAuto !== false ? "ready" : s.level === "none" ? "attention" : "suggested";
     if (isOwnBank(r, r.ledger)) dropOwnBank(r);
-  });
-  // a line a person said is not the Tally entry it was matched to is never made ready but by a person
-  rows.forEach(r => { if (r.notTally && !r.userSet && r.state === "ready") r.state = "suggested"; });
-  countRuleUse(rows);
+  };
+  const end = () => {
+    // a line a person said is not the Tally entry it was matched to is never made ready but by a person
+    rows.forEach(r => { if (r.notTally && !r.userSet && r.state === "ready") r.state = "suggested"; });
+    countRuleUse(rows);
+    return true;
+  };
+  if (!go){ rows.forEach(one); end(); return; }
+  return (async () => {
+    for (let i = 0, t = 0; i < rows.length; i++){
+      if (Date.now() - t > 30){ await upTurn(); if (!go() || (n && b.sugN !== n)) return false; t = Date.now(); }
+      one(rows[i]);
+    }
+    return end();
+  })();
+}
+// next-fix-bank-open: a statement opened (openStatement) is drawn first, its undecided lines suggested after, in parts
+// (suggestAll's go), the Bank page drawn again as they come (a second apart) and once all are, each a task of its own
+// (another page is not); until then b.sugRun (no new ledger offered meanwhile: app/src/screens/Bank.jsx). The filter it was opened with follows the lines as before, unless it was changed meanwhile
+async function bankSuggestSoft(b, sid){
+  const rows = b.rows, f = b.filter, run = b.sugRun = {};
+  let t = Date.now();
+  const on = () => B() === b && b.cur === sid && b.rows === rows && b.sugRun === run, draw = () => S.view === "company" && S.tab === "bank" && render();
+  const go = () => { if (!on()) return false; if (Date.now() - t > 1000){ t = Date.now(); setTimeout(draw, 0); } return true; };
+  await upTurn();
+  let ok = on() && await suggestAll(rows, true, go);
+  // then the new ledger the page offers each line left with none (NewLed.guess, src/js/96: a look through the ledgers
+  // for one like it), worked out in parts too before it is drawn
+  for (let i = 0, t1 = Date.now(); ok && i < rows.length; i++){
+    if (Date.now() - t1 > 30){ await upTurn(); ok = go(); t1 = Date.now(); }
+    if (ok && rows[i].state === "attention" && typeof NewLed === "object") NewLed.guess(rows[i]);
+  }
+  const here = on();
+  if (b.sugRun === run) b.sugRun = null;
+  if (!ok || !here) return;
+  if (b.filter === f) b.filter = rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
+  await upTurn(); draw();
 }
 /* ---------- upload ---------- */
 function isBankFile(f){ return /\.(xlsx|xls|xlsm|csv|txt|pdf|jpe?g|png|webp|heic)$/i.test(f.name) || /^image\//.test(f.type); }

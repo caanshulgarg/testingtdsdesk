@@ -94,7 +94,8 @@ function RowLedger({ r }) {
   const rule = r.ruleId && (allRules().find((x) => x.id === r.ruleId) || { name: "gone" });
   const said = r.state === "suggested" ? "Suggested · " + (r.srcLabel || "Match") : r.state === "ready" ? (r.source === "you" || r.userSet ? "Set by you" : r.srcLabel || "Confirmed")
     : hasLedgerList() ? "No match found" : "Import the ledger list";
-  const nl = r.state === "attention" ? NewLed.guess(r) : null, rg = regOf(r);
+  // (next-fix-bank-open) no new ledger offered for a line while the statement's lines are being suggested (b.sugRun)
+  const nl = r.state === "attention" && !b.sugRun ? NewLed.guess(r) : null, rg = regOf(r);
   return <>
     {r.state === "ready" && r.postError && <span className="src bad" title={r.postError}>{/^Tally made none of /.test(r.postError) ? "Tally made none \u2014 not posted" : "Tally: " + r.postError}
       {held && <> <button className="linkbtn" onClick={() => bankRowAct("notintally", r.id)}>I checked — it is not in Tally</button></>}</span>}
@@ -530,7 +531,7 @@ window.bankInView = () => {
 // the owner (11-Dec-2026, "I cannot see the add a master in a bank statement page … one master and the multiple master by
 // clicking only"): every line shown with a new ledger suggested, one press opens their review
 function NewLedAll({ rows }) {
-  const ids = rows.filter((r) => r.state === "attention" && NewLed.guess(r)).map((r) => r.id);
+  const ids = B().sugRun ? [] : rows.filter((r) => r.state === "attention" && NewLed.guess(r)).map((r) => r.id);
   if (!ids.length) return null;
   return <button type="button" className="btn small" data-nl-all="" data-n={ids.length} title="Make a new Tally ledger for each party with no ledger: you check names and groups first" onClick={() => newLedOpen(ids)}>Create new ledgers ({ids.length})</button>;
 }
