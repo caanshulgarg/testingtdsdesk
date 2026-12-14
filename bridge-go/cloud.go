@@ -824,6 +824,14 @@ func setCloudLink(o M) (M, error) {
 	if !re(`^fcd_[0-9a-f]{48}$`).MatchString(key) {
 		return nil, errors.New("That is not a FinCom computer key.")
 	}
+	// next-fix-bridge-rekey (for 2.5.28; staging 14-Dec-2026): a key is taken only when it can be kept. Settings that cannot
+	// be saved (this login may not write the file, or it could not be read and is not written over) lost the key and the
+	// bridge's id at the next start of the bridge, which came back as a new bridge the page gave yet another key. Asked
+	// before FinCom hears of the key, so it is never bound to a bridge that would lose it (the settings saved as they are)
+	if err := saveConfigErr(); err != nil {
+		writeLog("Cloud: a new computer key was not taken: the settings cannot be saved (" + err.Error() + ")")
+		return nil, errors.New("FinCom Bridge cannot save its settings (" + err.Error() + "), so it would lose this computer key when it next starts. Check that this Windows login may change the file, then connect again.")
+	}
 	oldU, oldK, oldG := cfg("CloudUrl"), cfg("CloudKey"), cfg("CloudKeyGo")
 	oldPlain := cloudKey()
 	pk, err := protectKey(key)
