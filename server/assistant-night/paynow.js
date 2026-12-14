@@ -4,6 +4,7 @@
 // dedupe, so never a second one). Plain JavaScript, shared with the Node tests; rest(path, token, init) is the handler's
 // service-role PostgREST call.
 //   existingNow(rest, firm, cid, ym)  the month's entry already made (by the night or this button), or null
+//   pressOpen(ex, running, press)  that entry goes on to be made again (ready or held; the running month or a press)
 //   applyNow({rest, firm, cid, night, by, press}, res)  -> {kind: made | updated | already | you | kept | none, id?, state?,
 //     withdrawn?: the running month's open entry taken back (you, kept), reopened?: dismissed | undone (press only),
 //     client?: kept, the month a question to the client on Daily Check › From clients; question?: its state}
@@ -15,6 +16,13 @@ const enc = encodeURIComponent;
 const LIVE = ["ready", "held", "approving", "approved", "rejected"];
 const where = (firm, cid) => "firm_id=eq." + enc(firm) + "&client_id=eq." + enc(cid);
 export const dedupeOf = (ym) => "payroll:" + ym;
+
+// (next-fix-pay-journal, 14-Dec-2026, the owner on November: "Post November as a journal" said "made already" and the entry
+// stayed a payroll voucher) the handler's gate before the books are read: the month's entry already there goes on to the
+// builder (and applyNow) only while it is ready or held, for the running month or a person's press (an ENDED month made
+// again from the client's settings now: a journal chosen, or the payroll voucher chosen again). Anything else is said as
+// already, the books not read: no press (the update after a save), or approved, being approved, posted or rejected
+export const pressOpen = (ex, running, press) => !!ex && (running === true || press === true) && (ex.state === "ready" || ex.state === "held");
 
 export async function existingNow(rest, firm, cid, ym) {
   const rows = await rest("/rest/v1/night_entries?select=id,state,decided_by,updated_at&" + where(firm, cid) + "&dedupe=eq." + enc(dedupeOf(ym)));

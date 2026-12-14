@@ -602,8 +602,17 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       }
       // no entry for the month yet (or a payroll-voucher entry to post as a journal): FinCom makes it first, from the client's
       // settings as the cloud has them, so those are sent there and read back first
+      // (next-fix-pay-journal, 14-Dec-2026: November stayed a payroll voucher after "Post November as a journal") the entry
+      // of the other kind is made again by this press, both ways (a journal chosen; the payroll voucher chosen again), never
+      // while any part of the month is in Tally, on its way or held back for Tally: said plainly, nothing sent
+      const tpKind = (x) => ((x && x.voucher) || {}).kind === "tallyPayroll", other = (x) => !!x && (jm ? tpKind(x) : !tpKind(x));
       let made = false;
-      if (!e || (jm && (e.voucher || {}).kind === "tallyPayroll")) {
+      if (e && other(e)) {
+        const A = await import("../../lib/asstEntries.js");
+        if (k === "rest" || await TPost.monthOut(co.id, ym, A)) r = { ok: false, why: "Not posted: part of " + label + " is already in Tally, on its way, or waiting for Tally as a payroll voucher, so FinCom does not change the month’s entry to " + (jm ? "a journal" : "a payroll voucher") + " now. Nothing was sent to Tally."
+          + (jm ? (owner() ? " Post the rest as a payroll voucher (Post it as a payroll voucher instead, below), or book it in Tally itself." : " Ask the owner to post the rest as a payroll voucher, or book it in Tally itself.") : "") };
+      }
+      if (!r && (!e || other(e))) {
         made = true;
         setBusy("Saving the matching to FinCom’s cloud…");
         const fl = await coToCloud(co, ym);
@@ -619,6 +628,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       // a journal chosen, but the entry made is still the payroll voucher: never sent as a voucher, said, made again on a press
       // (11-Dec-2026) made again on the press and still the payroll voucher (the cloud gave back "already"): a plain next
       // step, never the same words again in a loop
+      if (!r && !jm && e && !tpKind(e)) r = { ok: false, why: "The entry FinCom made for " + label + " is still a journal, not a payroll voucher, so nothing was sent. Press Post again; if it stays, tell support." };
       if (!r && jm && e && (e.voucher || {}).kind === "tallyPayroll") r = { ok: false, remake: true, why: again
         ? "FinCom’s cloud still has the payroll voucher for " + label + ". Press Make it again once more; if it stays, tell support."
         : "The entry FinCom made for " + label + " is still a payroll voucher, not a journal, so nothing was sent." };

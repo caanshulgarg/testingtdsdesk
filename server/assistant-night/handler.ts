@@ -22,7 +22,7 @@ import { booksOf, twobOnly, nightInput, gstOf, draftsOf, jobOf, monthEndsIST, da
 // @ts-ignore plain JavaScript, shared with the Node tests
 import { journals, payrollNow, payrollMonths } from "../_shared/dailyjournals.js";
 // @ts-ignore plain JavaScript, shared with the Node tests
-import { existingNow, applyNow, keepNow, withdrawNow } from "./paynow.js";
+import { existingNow, applyNow, keepNow, withdrawNow, pressOpen } from "./paynow.js";
 // @ts-ignore plain JavaScript, shared with the Node tests
 import { sweep } from "./postsweep.js";
 // @ts-ignore plain JavaScript, shared with the Node tests
@@ -228,9 +228,11 @@ export function handler(deps: Deps) {
     if (!cl || cl.deleted) return [404, { ok: false, kind: "client", error: "No such client in your firm." }] as const;
     const firm = String(cl.firm_id);
     // made before (by the night or this button): said, never made again, the books not even read; (re-review 1) but the
-    // running month's entry still ready or held is made again from the salary kept now (applyNow: the same entry)
+    // running month's entry still ready or held is made again from the salary kept now (applyNow: the same entry);
+    // (next-fix-pay-journal) so is an ENDED month's on a person's press (a journal chosen, or the payroll voucher again):
+    // applyNow changes it only while still ready or held and nobody's decision
     const ex = await existingNow(rest, firm, cid, ym), running = ym === istDay(now()).slice(0, 7).replace("-", "");
-    if (ex && !(running && (ex.state === "ready" || ex.state === "held"))) return [200, { ok: true, kind: "already", id: ex.id, state: ex.state }] as const;
+    if (ex && !pressOpen(ex, running, body.press)) return [200, { ok: true, kind: "already", id: ex.id, state: ex.state }] as const;
     const got: any = deps.inputFor ? await deps.inputFor(firm, cid, ym, one) : await client(firm, cid, one, { ym });
     const made = got && got.made;
     if (!made) {
