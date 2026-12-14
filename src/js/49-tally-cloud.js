@@ -914,9 +914,15 @@ const TCloud = {
   postTargetFor(cid){
     if (this.pane.noTarget) return "";
     const t = this.postTargets(), pick = (S.postTarget || {})[cid], company = this.companyOf(cid);
-    if (pick && t.some(r => r.id === pick)) return pick;
-    const mine = this.myBridge(), linked = mine && t.find(r => r.id === mine);
     const own = t.filter(r => this.isOwn(r) && this.hasOpen(r, company)).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+    // next-fix-bridge-rekey (staging 14-Dec-2026: one login's bridge on four computer keys, three silent for hours, all still
+    // listing the company open): a pick or a link silent for over 3 minutes never wins over a live bridge of the poster's
+    // with the company open (the newest heard); with none live, as before
+    const live = own.find(r => r.online), stale = (r) => !!live && !r.online && r.id !== live.id;
+    const pr = pick && t.find(r => r.id === pick);
+    if (pr && !stale(pr)) return pick;
+    const mine = this.myBridge(), linked = mine && t.find(r => r.id === mine);
+    if (linked && stale(linked)) return live.id;
     if (linked && (this.hasOpen(linked, company) || !own.length)) return linked.id;
     if (own.length) return own[0].id;
     const loc = this.localRow(), me = this.me();
@@ -1088,7 +1094,10 @@ const TCloud = {
         this.autoAt = Date.now() + 30 * 60000;
         // 2.3.0: one key per Windows user's bridge: "<PC> · <Windows user>"
         const d = await this.rpc("tally_device_create", {p_name: String([Bridge.st.computer || "Office computer", Bridge.st.user || ""].filter(Boolean).join(" \u00b7 ")).slice(0, 80)});
-        await Bridge.call("/cloudlink", {url: this.ingestUrl(), key: d.key}, 60000);
+        // next-fix-bridge-rekey: a key the bridge answered no to (2.5.28: it cannot keep it, its settings not saved; or
+        // FinCom's cloud refused its hello) is removed at once, as rekey does; no answer in time keeps it (it may be in use)
+        try { await Bridge.call("/cloudlink", {url: this.ingestUrl(), key: d.key}, 60000); }
+        catch (e){ if (e && e.code === "bridge"){ try { await this.rpc("tally_device_revoke", {p_id: d.id}); } catch (e2){ /* left unused */ } } throw e; }
         this.autoAt = Date.now() + 60000;
       }
       // the owner's rule of 05-Oct-2026: this browser's own bridge is the member's (self-linked); on a computer key shared
