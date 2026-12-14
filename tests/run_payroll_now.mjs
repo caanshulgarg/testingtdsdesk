@@ -28,6 +28,13 @@
 //      Journal in place of the Tally Payroll voucher: updated); the same voucher: already, nothing written; approved,
 //      approving, posted, rejected or decided by someone: never changed (already); no press (the night's run, the update
 //      after a save): left alone (already), as before; a withdrawn one made again in its place
+//  11. (next-fix-pay-journal, 14-Dec-2026, the owner on November: "Post November as a journal" said "made already" and "still
+//      a payroll voucher") a Tally Payroll client with this month chosen as a journal (co.payrollJournal[ym], the Payroll
+//      page) is made a Journal by the night's builder, and a payroll voucher again once the choice is undone; the handler
+//      lets a person's press on an ENDED month through to the builder while its entry is ready or held (pressOpen), never
+//      without a press or once approved; through the handler, end to end on the made-up books: the ready payroll voucher
+//      becomes the Journal (its lines the step 2 lines: one Cr per employee's net to the payable, by cost centre), and back;
+//      a part of the month posted to Tally (on its way, not read back yet): nothing made, the entry left as it is
 import { booksOf, gstOf, nightInput } from "../server/assistant-night/nightinput.js";
 import * as J from "../server/_shared/dailyjournals.js";
 import { sheetMonth } from "../server/_shared/nightchecks.js";
@@ -398,6 +405,63 @@ console.log("10. (11-Dec-2026) Make it again as a journal: a month that has ENDE
     ok(a.kind === "made" && a.id === id0 && c.db.night_entries.length === 1 && c.db.night_entries[0].state === "ready" && same(c.db.night_entries[0].voucher, jn.entry.voucher),
       "ended month, withdrawn, press " + press + ": made again in its place, the Journal (" + JSON.stringify(a) + ")");
   }
+}
+
+console.log("11. (next-fix-pay-journal) a journal chosen for an ended Tally Payroll month, pressed: the entry becomes the journal");
+{
+  const T = "20261214", ym = "202611", nsheet = sheet.map((r) => Object.assign({}, r, { month: ym, date: "2026-11-30" }));
+  const TALLY = { payrollMethod: { value: "tally" } }, JOUR = { [ym]: { by: "Owner", at: "2026-12-14T06:00:00Z", why: "Tally would refuse 2 employees" } };
+  const mk = (co, x) => input(pay({ sheet: nsheet, co }), T, x);
+  const tp = J.payrollNow(ym, mk(TALLY)), jn = J.payrollNow(ym, mk(Object.assign({}, TALLY, { payrollJournal: JOUR })));
+  ok(tp.kind === "made" && tp.entry.voucher.kind === "tallyPayroll" && !tp.running, "Nov 2026 (ended), Tally Payroll: a payroll voucher");
+  ok(jn.kind === "made" && jn.entry.voucher.type === "Journal" && jn.entry.voucher.kind !== "tallyPayroll" && jn.entry.ready && jn.entry.dedupe === tp.entry.dedupe,
+    "this month chosen as a journal (payrollJournal[ym]): a ready Journal, the same dedupe (" + (jn.entry && jn.entry.voucher.type) + ")");
+  const dr = jn.entry.voucher.lines.reduce((a, l) => a + (Number(l.dr) || 0), 0), cr = jn.entry.voucher.lines.reduce((a, l) => a + (Number(l.cr) || 0), 0);
+  ok(Math.round(dr * 100) === Math.round(cr * 100) && Math.round(dr) === 80000, "the journal: Dr = Cr = the gross (" + dr + " / " + cr + ")");
+  const back = J.payrollNow(ym, mk(Object.assign({}, TALLY, { payrollJournal: {} })));
+  ok(back.kind === "made" && same(back.entry.voucher, tp.entry.voucher), "the choice undone: the payroll voucher again, as before");
+  // the cloud's gate: a press on an ended month reaches the builder while its entry is ready or held
+  ok(typeof PN.pressOpen === "function", "pressOpen is there for the handler");
+  if (typeof PN.pressOpen === "function") {
+    const P = PN.pressOpen;
+    ok(P({ state: "ready" }, false, true) && P({ state: "held" }, false, true) && P({ state: "ready" }, true, false), "ended month pressed, or the running month: ready or held goes on to the builder");
+    ok(!P({ state: "ready" }, false, false) && !P({ state: "ready" }, false, undefined) && !P({ state: "ready" }, false, "yes"), "ended month, no press: said before the books are read");
+    ok(["approved", "approving", "posted", "rejected"].every((st) => !P({ state: st }, false, true) && !P({ state: st }, true, true)), "approved, being approved, posted or rejected: never");
+  }
+  // end to end through the handler: the made-up books, the night's builder, the stand-in cloud
+  const { handler } = await import("../server/assistant-night/handler.ts");
+  const run = async (c, co, press, x) => {
+    const fetch = async (url, init = {}) => {
+      const u = String(url).replace("https://stand.example", ""), auth = (init.headers || {}).Authorization;
+      if (u.endsWith("/auth/v1/user")) return new Response(JSON.stringify({ id: "u1" }));
+      if (u.endsWith("/rest/v1/rpc/mfa_ok")) return new Response("true");
+      if (auth !== "Bearer service") return new Response("{}", { status: 401 });
+      if (u.includes("/rest/v1/members")) return new Response(JSON.stringify([{ firm_id: F, role: "owner", active: true }]));
+      if (u.includes("/rest/v1/clients")) return new Response(JSON.stringify([{ id: "c1", firm_id: F, deleted: false }]));
+      try { return new Response(JSON.stringify(await c.rest(u.replace(/&(state=in\.\([^)]*\)|decided_by=is\.null)/g, ""), "", init))); } catch (e) { return new Response(JSON.stringify({ message: String(e.message) }), { status: 400 }); }
+    };
+    const env = (k) => ({ SUPABASE_URL: "https://stand.example", SUPABASE_SERVICE_ROLE_KEY: "service", SUPABASE_ANON_KEY: "anon-key" })[k];
+    const h = handler({ env, fetch, now: () => new Date("2026-12-14T06:00:00Z"), inputFor: async () => { const inp = mk(co, x); return { inp, made: J.payrollNow(ym, inp) }; } });
+    const r = await h(new Request("https://fn.example", { method: "POST", headers: { Authorization: "Bearer user-token" }, body: JSON.stringify(Object.assign({ action: "payroll_now", client_id: "c1", ym }, press ? { press: true } : {})) }));
+    return r.json();
+  };
+  const c = cloud(); await applyNow({ rest: c.rest, firm: F, cid: "c1", night: "2026-12-14", by: "night" }, tp);
+  const id0 = c.db.night_entries[0].id;
+  ok(c.db.night_entries.length === 1 && c.db.night_entries[0].state === "ready" && c.db.night_entries[0].voucher.kind === "tallyPayroll", "the night made Nov a payroll voucher, ready");
+  const JCO = Object.assign({}, TALLY, { payrollJournal: JOUR });
+  const r1 = await run(c, JCO, false);
+  ok(r1.kind === "already" && c.db.night_entries[0].voucher.kind === "tallyPayroll", "no press: already, as before (" + JSON.stringify(r1) + ")");
+  const r2 = await run(c, JCO, true), en = c.db.night_entries[0];
+  ok(r2.kind === "updated" && r2.id === id0 && c.db.night_entries.length === 1 && en.state === "ready" && same(en.voucher, jn.entry.voucher),
+    "a journal chosen, pressed: the same entry is now the Journal, ready to post (" + JSON.stringify(r2) + ")");
+  const r3 = await run(c, Object.assign({}, TALLY, { payrollJournal: {} }), true);
+  ok(r3.kind === "updated" && same(c.db.night_entries[0].voucher, tp.entry.voucher), "the payroll voucher chosen again, pressed: back to the payroll voucher (" + JSON.stringify(r3) + ")");
+  // a part of the month posted to Tally as a payroll voucher (its day not read back since): nothing made, the entry as it is
+  const vid = "dc-tp-202611-c1-1", part = { item: vid, updated_at: "2026-12-14T05:00:00Z", data: { id: vid, dedupe: "payroll:" + ym, state: "approved", parts: 2, results: { [vid]: { ok: true, tallyId: "771", at: "2026-12-14T05:00:00Z" } }, vouchers: [{ date: "20261130" }], sent: { at: "2026-12-14T05:00:00Z" } } };
+  const before = JSON.stringify(c.db.night_entries);
+  const r4 = await run(c, JCO, true, { draftRecs: [part] });
+  ok(r4.kind === "none" && JSON.stringify(c.db.night_entries) === before && c.db.night_entries[0].voucher.kind === "tallyPayroll" && !/taken back/.test(r4.words || ""),
+    "part of Nov in Tally, a journal chosen, pressed: nothing made, the payroll voucher left as it is, said (" + (r4.words || JSON.stringify(r4)) + ")");
 }
 
 console.log(fails ? "\n" + fails + " of " + n + " FAILED" : "\nall " + n + " passed");

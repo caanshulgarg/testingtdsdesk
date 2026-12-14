@@ -355,3 +355,38 @@ Deno.test("payroll now: no salary in the cloud: marked for the page", async () =
   const r = await payNow(mk(payStand({}), { kind: "none", nosalary: true, words: "No salary is kept with the books for Oct 2026." }), { client_id: "c1", ym: "202610" });
   eq([r.j.kind, r.j.nosalary], ["none", true], "nosalary passed on");
 });
+// (next-fix-pay-journal, 14-Dec-2026, the owner on November: "Post November as a journal" said "The entry for Nov 2026 was made
+// already." and "still a payroll voucher, not a journal") a person's press on a month that has ENDED reads the books and makes
+// the month again from the client's settings now (a journal chosen: the Journal in place of the payroll voucher; the payroll
+// voucher chosen again: back), its entry still ready or held and nobody's decision on it; approved, being approved, or no
+// press: said before the books are read, as before; nothing to make (part of the month in Tally or on its way): said, the
+// ended month's entry never taken back
+Deno.test("payroll now: a press on an ended month: the ready payroll voucher becomes the journal, and back", async () => {
+  const DEC = () => new Date("2026-12-14T06:00:00Z");
+  const nov = (voucher: any) => ({ kind: "made", finding: { kind: "payroll_due", key: "payroll:202611", state: "resolved", facts: { ym: "202611", short: "Payroll Nov 2026" }, evidence: [], candidates: [] }, picks: [],
+    entry: { finding_key: "payroll_due|payroll:202611", source: "payroll", dedupe: "payroll:202611", work_ref: "dc-n", voucher, reason: "Payroll", why: "Payroll Nov 2026", evidence: [], checks: [], ready: true } });
+  const TPV = { type: "Payroll", kind: "tallyPayroll", date: "20261130", period: "202611", lines: [], n: 2 };
+  const JV = { type: "Journal", kind: "payroll", date: "20261130", lines: [{ ledger: "Basic Salary", dr: 70000 }, { ledger: "Salary Payable", cr: 70000 }] };
+  const tpRow = (x: any = {}) => Object.assign({ id: "e9", firm_id: F, client_id: "c1", dedupe: "payroll:202611", state: "ready", decided_by: null, voucher: TPV }, x);
+  let read = 0;
+  const h = (s: any, made: any) => handler({ env: env(), fetch: s.fetch, now: DEC, inputFor: async () => { read++; return { inp: { today: "20261214" }, made }; } } as any);
+  const s = payStand({ entries: [tpRow()] });
+  const r = await payNow(h(s, nov(JV)), { client_id: "c1", ym: "202611", press: true });
+  eq([r.j.kind, r.j.id, read, s.db.night_entries.length, s.db.night_entries[0].voucher.kind, s.db.night_entries[0].state], ["updated", "e9", 1, 1, "payroll", "ready"], "a journal chosen, pressed: the books read, the same entry now the Journal");
+  const b = await payNow(h(s, nov(TPV)), { client_id: "c1", ym: "202611", press: true });
+  eq([b.j.kind, read, s.db.night_entries[0].voucher.kind], ["updated", 2, "tallyPayroll"], "the payroll voucher chosen again, pressed: back to the payroll voucher");
+  const same = await payNow(h(s, nov(TPV)), { client_id: "c1", ym: "202611", press: true });
+  eq([same.j.kind, s.db.night_entries.length], ["already", 1], "pressed with nothing changed: already, the one entry");
+  read = 0;
+  const np = await payNow(h(payStand({ entries: [tpRow()] }), nov(JV)), { client_id: "c1", ym: "202611" });
+  eq([np.j.kind, read], ["already", 0], "no press (the update after a save): already, the books not read, as before");
+  for (const st of ["approved", "approving"]) {
+    read = 0;
+    const a = payStand({ entries: [tpRow({ state: st, decided_by: "u2" })] });
+    const ra = await payNow(h(a, nov(JV)), { client_id: "c1", ym: "202611", press: true });
+    eq([ra.j.kind, ra.j.state, read, a.db.night_entries[0].voucher.kind], ["already", st, 0, "tallyPayroll"], st + ", pressed: said, the books not read, never changed");
+  }
+  const o = payStand({ entries: [tpRow()] });
+  const ro = await payNow(h(o, { kind: "none", words: "Nov 2026’s salary is already in the books, or its entry is on its way to Tally." }), { client_id: "c1", ym: "202611", press: true });
+  eq([ro.j.kind, o.db.night_entries[0].state, o.db.night_entries[0].voucher.kind, /taken back/.test(ro.j.words)], ["none", "ready", "tallyPayroll", false], "part on its way (nothing to make), pressed: said, the entry left as it is: " + ro.j.words);
+});
