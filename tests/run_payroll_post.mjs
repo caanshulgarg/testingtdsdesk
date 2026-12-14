@@ -261,7 +261,7 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(!r.ok && /not the sheet shown here/.test(r.why) && !w.log.length, "the vouchers shown on the page differ from the books': nothing sent");
   const e2 = E(); e2.voucher = Object.assign({}, e2.voucher, { lines: e2.voucher.lines.map((l) => (l.ledger === "Salary Payable" ? { ledger: l.ledger, cr: 78000 } : l)) });
   w = world(); r = await TPost.approveTallyPayroll(e2, w.env);
-  ok(!r.ok && r.why === TPost.CHANGED && !w.log.length, "a net that is not the night's entry's: changed, nothing sent");
+  ok(!r.ok && r.changed === true && /^Not posted: FinCom’s copy of Oct 2026 was made from an earlier salary sheet \(net ₹78,000 in FinCom’s copy, ₹78,255.71 on the sheet kept now\)\. Nothing was sent to Tally\.$/.test(r.why) && !w.log.length, "a net that is not the night's entry's: changed, what differs said, nothing sent: " + r.why);
   w = world({ claim: { ok: false, why: "On its way to Tally: wait for it to finish." } }); r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && /On its way/.test(r.why) && !w.posts.length, "the claim refused (someone else is posting it): nothing sent");
   // (review 4) the race: made again between the second check and the claim (the running month's update after a save):
@@ -309,6 +309,26 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   first = false;
   r = await TPost.approveTallyPayroll(e, w.env);
   ok(r.ok && w.posts.length === 3 && w.posts[2].vouchers[0].id === "dc-tp-202610-c1-p2" && /Part 1 of 2: Tally created 1/.test(r.words) && /Part 2 of 2: Tally created 1/.test(r.words), "approved again: only part 2 sent; both parts in Tally");
+}
+{
+  // (next-fix-pay-stale) the night's entry made from an earlier sheet (its gross and net 1,000 less than the sheet kept now):
+  // never "Changed since last night. Run again.": what differs, both ways, flagged changed (the Payroll page makes the entry
+  // again from the sheet kept now and posts in the same press); nothing claimed or sent
+  const p = TPost.prepare({ co: { id: "c1", payrollMethod: { value: "tally" }, payHeadPlan: { "earn:Basic": "Basic Pay" } }, ym: "202610", rows: ROWS, pay: { employees: EMPS, heads: HEADS }, ledgers: ["Salary Payable", "Salary"], payable: "Salary Payable" });
+  const g = p.vouchers.reduce((s, v) => s + v.gross, 0), nt = p.vouchers.reduce((s, v) => s + v.net, 0);
+  const old = { type: "Payroll", kind: "tallyPayroll", period: "202610", date: "20261031", party: "Salary Payable", lines: [], n: 3, gross: g - 1000, net: nt - 1000 };
+  const w = world(), r = await TPost.approveTallyPayroll(E({ voucher: old }), w.env);
+  ok(!r.ok && r.changed === true && !/Run again|Changed since last night/.test(r.why) && r.why.includes("gross " + TPost.entryDiff(old, p.vouchers).split("gross ")[1].split(";")[0]) && !w.log.length && !w.posts.length,
+    "an entry made from an earlier sheet: what differs said (" + r.why + "), flagged changed, nothing claimed or sent");
+  const d = TPost.entryDiff(old, p.vouchers, 4);
+  ok(/^gross ₹[\d,.]+ in FinCom’s copy, ₹[\d,.]+ on the sheet kept now; net ₹[\d,.]+ in FinCom’s copy, ₹[\d,.]+ on the sheet kept now; 3 employees in FinCom’s copy, 4 on the sheet kept now$/.test(d), "entryDiff: gross, net and the count, both ways: " + d);
+  ok(TPost.entryDiff(Object.assign({}, old, { gross: g, net: nt }), p.vouchers, 3) === "", "entryDiff: the same figures: nothing");
+  const A = (ds) => ({ Drafts: { load: async () => ds } }), dd = (x) => Object.assign({ id: "dc-tp-202610-c1-p1", dedupe: "payroll:202610" }, x);
+  ok(!(await TPost.monthOut("c1", "202610", A([]))) && !(await TPost.monthOut("c1", "202610", A([dd({ results: { "dc-tp-202610-c1-p1": { ok: false, state: "failed" } } })]))),
+    "monthOut: no part, or only a part Tally refused: the entry may be made again");
+  ok(await TPost.monthOut("c1", "202610", A([dd({ results: { "dc-tp-202610-c1-p1": { ok: true } } })])) && await TPost.monthOut("c1", "202610", A([dd({ results: { "dc-tp-202610-c1-p1": { state: "sent" } } })]))
+    && await TPost.monthOut("c1", "202610", A([dd({ sent: { at: "x" } })])) && await TPost.monthOut("c1", "202610", A([dd({ heldBack: { names: ["x"] } })])) && !(await TPost.monthOut("c1", "202610", A([dd({ removed: true, results: { "dc-tp-202610-c1-p1": { ok: true } } })]))),
+    "monthOut: a part in Tally, on its way, sent unanswered or held back: never made again (a removed draft does not count)");
 }
 {
   ok(TPost.plainPayrollWhy("Pay Head 'Basic Pay' does not exist", (m) => m) === "Tally has no pay head “Basic Pay”. Create it in Tally (Payroll › Pay Head), then Approve again.", "Tally's words for a missing pay head, plainly");

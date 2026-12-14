@@ -631,6 +631,26 @@ export function splitMonth(base, full, names) {
   if (sum(part, "net") + sum(rest, "net") !== sum(full.vouchers, "net") || sum(part, "gross") + sum(rest, "gross") !== sum(full.vouchers, "gross")) return { why: "The two parts do not add up to the month. Nothing was sent." };
   return { part, rest, held, keep };
 }
+// (next-fix-pay-stale, 14-Dec-2026: the owner re-uploaded November's sheet; Post said "Changed since last night. Run
+// again.") what differs between the month's entry in FinCom's cloud (ev: made from an earlier sheet) and the vouchers made
+// from the salary kept now, in plain words ("" when the figures are the same). n: the employees on the sheet kept now
+export function entryDiff(ev, vouchers, n) {
+  ev = ev || {}; const vs = vouchers || [], tp = ev.kind === "tallyPayroll", f = (c) => inr(c / 100), out = [];
+  const gross = vs.reduce((s, v) => s + P(v.gross), 0), net = vs.reduce((s, v) => s + P(v.net), 0), pay = String((vs[0] || {}).payable || "");
+  const eg = tp ? P(ev.gross) : (ev.lines || []).reduce((s, l) => s + P(l.dr), 0), en = tp ? P(ev.net) : (ev.lines || []).filter((l) => l.ledger === ev.party).reduce((s, l) => s + P(l.cr), 0);
+  if (eg !== gross) out.push("gross " + f(eg) + " in FinCom’s copy, " + f(gross) + " on the sheet kept now");
+  if (en !== net) out.push("net " + f(en) + " in FinCom’s copy, " + f(net) + " on the sheet kept now");
+  if (tp && n != null && Number(ev.n) && Number(ev.n) !== n) out.push(ev.n + " employees in FinCom’s copy, " + n + " on the sheet kept now");
+  if (tp && ev.party && pay && ev.party !== pay) out.push("salary payable " + ev.party + " in FinCom’s copy, " + pay + " now");
+  return out.join("; ");
+}
+export const staleWords = (ym, diff) => "Not posted: FinCom’s copy of " + monLabel(ym) + " was made from an earlier salary sheet" + (diff ? " (" + diff + ")" : "") + ". Nothing was sent to Tally.";
+// a part of the month in Tally, on its way, or held back waiting for Tally (its drafts): the month's entry is never made
+// again then (what is in Tally was posted from the entry as it is)
+export async function monthOut(cid, ym, A) {
+  const ds = ((await A.Drafts.load(cid, true)) || []).filter((d) => d && !d.removed && d.dedupe === dedupeOf(ym) && /^dc-tp-/.test(String(d.id || "")));
+  return ds.some((d) => { const r = (d.results || {})[d.id] || {}; return r.ok || r.state === "sent" || unanswered(d) || !!d.heldBack; });
+}
 // e: the night's payroll entry (night_entries row); env (tests, the page): {g, A, recheck, rpc, books, pay, prior, seen,
 // progress, jobs, accept (the owner accepts the parts in Tally as they are)}. Returns {ok, words, proof, queued} or
 // {ok: false, why, install?, problems?, proof?, stuck?, canAccept?}
@@ -676,10 +696,10 @@ async function approveTallyPayroll0(e, env = {}) {
   let xmls = p.vouchers.map(TP.payrollVoucherXml);
   const gross = p.vouchers.reduce((s, v) => s + P(v.gross), 0), net = p.vouchers.reduce((s, v) => s + P(v.net), 0);
   if (ev.kind === "tallyPayroll") {
-    if (P(ev.gross) !== gross || P(ev.net) !== net || (ev.party && ev.party !== p.payable) || p.vouchers.some((v) => v.payable !== p.payable)) return no(CHANGED);
+    if (P(ev.gross) !== gross || P(ev.net) !== net || (ev.party && ev.party !== p.payable) || p.vouchers.some((v) => v.payable !== p.payable)) return no(staleWords(ym, entryDiff(ev, p.vouchers)), { changed: true });
   } else {
     const lines = ev.lines || [], dr = lines.reduce((s, l) => s + P(l.dr), 0), cr = lines.filter((l) => l.ledger === ev.party).reduce((s, l) => s + P(l.cr), 0);
-    if (dr !== gross || cr !== net) return no(CHANGED);
+    if (dr !== gross || cr !== net) return no(staleWords(ym, entryDiff(ev, p.vouchers)), { changed: true });
   }
   // (next-fix-payroll-redesign, the Payroll page's "Post the other M employees now, these N later") the employees Tally will
   // refuse (env.exclude, Tally's names) left out of a voucher of its own, part 1; they are the month's last part, kept as a

@@ -25,9 +25,10 @@ import Steps from "./Steps.jsx";
 import { payrollOne, payrollSettings } from "../../../../server/_shared/dailyjournals.js";
 import { twinFix } from "../../lib/payrollTwins.js";
 import { voucherId } from "../../../../server/_shared/dailytrust.js";
+import { sheetMonth } from "../../../../server/_shared/nightchecks.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
 import "./payroll.css";
-/* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, BookSync, SheetImport, SheetFmt, registersLoad, askConfirm, esc, TCloud */
+/* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, BookSync, BookItems, SheetImport, SheetFmt, registersLoad, askConfirm, esc, TCloud */
 
 const rs = PS.inr;
 const say = (m) => { try { toast(m); } catch (e) { /* no toast here */ } };
@@ -598,7 +599,9 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       }
       // no entry for the month yet (or a payroll-voucher entry to post as a journal): FinCom makes it first, from the client's
       // settings as the cloud has them, so those are sent there and read back first
+      let made = false;
       if (!e || (jm && (e.voucher || {}).kind === "tallyPayroll")) {
+        made = true;
         setBusy("Saving the matching to FinCom’s cloud…");
         const fl = await coToCloud(co, ym);
         if (!fl.ok) r = { ok: false, why: fl.why, flush: true };
@@ -616,18 +619,56 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       if (!r && jm && e && (e.voucher || {}).kind === "tallyPayroll") r = { ok: false, remake: true, why: again
         ? "FinCom’s cloud still has the payroll voucher for " + label + ". Press Make it again once more; if it stays, tell support."
         : "The entry FinCom made for " + label + " is still a payroll voucher, not a journal, so nothing was sent." };
+      // (next-fix-pay-stale, 14-Dec-2026: November's sheet uploaded again after the night made its entry; Post all said
+      // "Changed since last night. Run again." and stopped) the month's entry made from an earlier sheet is made again from
+      // the salary kept now by the same press: the matching saved to the cloud, payroll_now (press), the entry read again,
+      // checked to be the sheet shown, then posted with the same choice. Once: still different, what differs is said
+      // plainly and nothing is sent. Never while part of the month is in Tally, on its way or held back for Tally
+      const stale = (x) => !!x && (x.why === TPost.CHANGED || x.changed === true);
+      const remake = async (why0) => {
+        const A = await import("../../lib/asstEntries.js");
+        if (k === "rest" || await TPost.monthOut(co.id, ym, A)) return { r: { ok: false, why: "Not posted: part of " + label + " is already in Tally, on its way, or waiting for Tally, and it was posted from FinCom’s copy as it was. "
+          + (why0 ? why0.replace(/^Not posted: /, "").replace(/\.? Nothing was sent to Tally\.$/, "") + ". " : "") + "FinCom does not change the month’s entry now, so nothing more was sent. Correct the salary in Tally itself if it has changed." } };
+        setBusy("Updating FinCom’s copy of " + label + " to the sheet kept now…");
+        // the sheet kept here is the month: FinCom's cloud keeps no other row of it (sent with the books by payroll_now)
+        if (kept) { try { if (BookSync.keptWhole) { await BookSync.keptWhole(co.id, [ym]); const st0 = typeof BookItems === "object" && BookItems.st ? BookItems.st[co.id] : null; if (st0) st0.clean = null; } } catch (x) { /* sent as before */ } }
+        const fl = await coToCloud(co, ym);
+        if (!fl.ok) return { r: { ok: false, why: fl.why, flush: true } };
+        const m = await payrollNowCall(co.id, ym, { press: true });
+        if (!["made", "updated", "already"].includes(m.kind)) { setSaid(m); return { r: { ok: false, why: m.words || "FinCom could not update its copy of " + label + " to the sheet kept now, so nothing was sent to Tally.", made: true } }; }
+        const e2 = await TPost.loadEntry(co.id, ym);
+        if (!e2 || e2.state !== "ready") return { r: { ok: false, why: "FinCom updated its copy of " + label + ", but it is not ready to post (" + (e2 ? (e2.state === "approved" ? "it is posted already" : "it is being posted") : "it is held or set aside on Daily Check") + "), so nothing was sent to Tally." } };
+        return { e: e2 };
+      };
+      // the figures the cloud's copy has, against the sheet shown: still different after it was made again, said plainly
+      // (next-fix-pay-stale, staging 14-Dec-2026: two rows typed by hand for November stayed in FinCom's cloud under the new
+      // sheet) the employees that differ, read from the cloud's own salary for the month, named
+      const still = async (x) => { const d = tally ? TPost.entryDiff(x && x.voucher, P.vouchers, rows.length) : "", who = await cloudRowsDiff(co.id, ym, rows);
+        return "Not posted: FinCom updated its copy of " + label + " from the salary in its cloud, but that still is not the sheet kept here" + (d ? " (" + d + ")" : " (its deductions, date or voucher type differ)")
+          + "." + (who ? " " + who : "") + " Nothing was sent to Tally. Keep this sheet with the books again (step 1): FinCom’s cloud then keeps " + label + " as this sheet only, then post."; };
       if (!r && !jm) {
-        setBusy("Checking again…");
         const sp = k === "part" ? TPost.splitMonth(base, p, fixNames) : null;
         const seen = (sp && !sp.why ? sp.part : P.vouchers).map(TP.payrollVoucherXml);
-        r = await TPost.approveTallyPayroll(e, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? fixNames : undefined, rest: k === "rest" ? waiting : undefined,
-          progress: (v, pj) => setBusy((v.parts > 1 ? "Part " + v.part + " of " + v.parts + ": " : "") + ((pj && pj.message) || "Posting…")) });
+        const go = (en) => { setBusy("Checking again…"); return TPost.approveTallyPayroll(en, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? fixNames : undefined, rest: k === "rest" ? waiting : undefined,
+          progress: (v, pj) => setBusy((v.parts > 1 ? "Part " + v.part + " of " + v.parts + ": " : "") + ((pj && pj.message) || "Posting…")) }); };
+        // made from an earlier sheet (its gross, net or payable not the sheet shown): made again before anything else
+        let again2 = made;
+        if (e && again2 && TPost.entryDiff(e.voucher, P.vouchers)) r = { ok: false, why: await still(e) };
+        else if (e && TPost.entryDiff(e.voucher, P.vouchers)) { const x = await remake(TPost.staleWords(ym, TPost.entryDiff(e.voucher, P.vouchers, rows.length))); again2 = true; if (x.r) r = x.r; else { e = x.e; if (TPost.entryDiff(e.voucher, P.vouchers)) r = { ok: false, why: await still(e) }; } }
+        if (!r) r = await go(e);
+        // the second check found it made from other salary (deductions, the count): made again once, then posted
+        if (stale(r) && !again2) { const why0 = r.why; const x = await remake(why0 === TPost.CHANGED ? "" : why0); again2 = true; if (x.r) r = x.r; else { e = x.e; r = TPost.entryDiff(e.voucher, P.vouchers) ? { ok: false, why: await still(e) } : await go(e); } }
+        if (stale(r)) r = Object.assign({}, r, { why: await still(e) });
       } else if (!r) {
-        setBusy("Checking again…");
         const out = {}, D = await import("../daily/data.js"), prior = await TPost.priorOf(co.id);
-        const okv = await D.approveJournal(e, { prior, out });
-        const id = String((out.res || {}).tallyId || "");
-        r = okv ? { ok: true, journal: true, queued: okv === "queued", tallyId: id, words: okv === "queued" ? "Queued for the Tally computer: it posts by itself." : "Tally created the journal" + (id ? " (voucher id " + id + ")" : "") + "." } : { ok: false, why: out.why || "Not posted." };
+        const go = async (en) => { setBusy("Checking again…"); const okv = await D.approveJournal(en, { prior, out }); const id = String((out.res || {}).tallyId || "");
+          return okv ? { ok: true, journal: true, queued: okv === "queued", tallyId: id, words: okv === "queued" ? "Queued for the Tally computer: it posts by itself." : "Tally created the journal" + (id ? " (voucher id " + id + ")" : "") + "." } : { ok: false, why: out.why || "Not posted." }; };
+        r = await go(e);
+        // the journal made from an earlier sheet: made again from the salary kept now, once, then posted
+        if (stale(r) && !made) { const x = await remake(""); if (x.r) r = x.r;
+          else if ((x.e.voucher || {}).kind === "tallyPayroll") r = { ok: false, remake: true, why: "The entry FinCom made for " + label + " is still a payroll voucher, not a journal, so nothing was sent." };
+          else { e = x.e; out.why = ""; r = await go(e); } }
+        if (stale(r)) r = Object.assign({}, r, { why: "Not posted: FinCom updated its copy of " + label + "’s journal, but it still is not what the step 2 lines make from the sheet kept here. Nothing was sent to Tally. Keep this sheet with the books again (step 1) so FinCom’s cloud has it, then post." });
       }
     } catch (x) { r = { ok: false, why: String((x && x.message) || x) }; }
     setBusy(""); setRes(r); say(r.ok ? r.words : r.why);
@@ -686,6 +727,25 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   </section>;
 }
 
+// (next-fix-pay-stale) the employees of a month that FinCom's cloud keeps and the sheet shown does not, and the other way
+// round, in plain words ("" when the same, or not read): the cloud's salary as the night reads it (client_book_items, joined
+// as BookItems joins them), the month by the night's own rule (sheetMonth)
+const nkey2 = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+export async function cloudRowsDiff(cid, ym, rows) {
+  try {
+    if (typeof Cloud !== "object" || typeof BookItems !== "object" || !BookItems.join) return "";
+    const rs = (await Cloud.api("client_book_items?select=item,ord,data,deleted&client_id=eq." + encodeURIComponent(cid) + "&key=eq.salary&deleted=eq.false&limit=5000")) || [];
+    const all = BookItems.join(rs.filter((r) => r && !r.deleted).map((r) => ({ k: "salary", i: r.item || "", o: r.ord, d: r.data })));
+    if (!Array.isArray(all)) return "";
+    const cloud = all.filter((r) => r && sheetMonth(r) === ym), here = (rows || []).slice();
+    const k = (r) => nkey2(r.name) + "|" + Math.round((Number(r.net) || 0) * 100), left = here.map(k), extra = [];
+    cloud.forEach((r) => { const i = left.indexOf(k(r)); if (i >= 0) left[i] = null; else extra.push(r); });
+    const cl = cloud.map(k), missing = here.filter((r) => { const i = cl.indexOf(k(r)); if (i >= 0) { cl[i] = null; return false; } return true; });
+    const say = (rs) => rs.slice(0, 6).map((r) => String(r.name || "(no name)") + " (net " + PS.inr(Number(r.net) || 0) + (r.src === "manual" ? ", typed in by hand" : "") + ")").join(", ") + (rs.length > 6 ? " and " + (rs.length - 6) + " more" : "");
+    return [extra.length ? "FinCom’s cloud also has " + say(extra) + " for " + PS.monLabel(ym) + ", not on the sheet kept here." : "",
+      missing.length ? "The sheet kept here has " + say(missing) + ", not in FinCom’s cloud." : ""].filter(Boolean).join(" ");
+  } catch (e) { return ""; }
+}
 // (re-review 1) the "Replace them" confirm, when the month's entry is made: what replacing the salary does to it
 function madeWords(x, what, ym) {
   const m = PS.monLabel(ym);
@@ -801,6 +861,8 @@ function PayrollFor({ co }) {
       return;
     }
     const b = books(), before = b.salary; b.salary = PS.mergeSalary(b.salary, rows); BookSync.dropMonths(b, before);
+    // (next-fix-pay-stale) the month kept anew whole: FinCom's cloud keeps no other row of it (BookSync.keptWhole)
+    try { if (BookSync.keptWhole) await BookSync.keptWhole(b.cid, Array.from(new Set(rows.map(monthOfRow)))); } catch (e) { /* the rows sent as before */ }
     let r = null; try { r = await saveBooks(null, b); } catch (e) { /* kept here */ }
     if (r && r.ok === false) { b.salary = before; return; }   // (saveBooks said why)
     setKept(true); setSure(false); setSaved(Date.now()); setOpen1(false); if (st && (st.how === "manual" || st.how === "copied")) putDraft(month, null); say(rows.length + " employee" + (rows.length === 1 ? "" : "s") + " kept for " + PS.monLabel(month) + ".");

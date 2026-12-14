@@ -189,8 +189,14 @@ const BookSync = {
   gone: {},
   // (fix round 9) g.rep: the ids of the rows the person replaced or took out here (Payroll's Replace them, a new salary sheet):
   // with the months taken out, the only rows the server holds and this copy lacks that are removed there
-  goneOf(cid){ const g = this.gone[cid] || (this.gone[cid] = new Set()); if (!g.rep) g.rep = new Set(); if (!g.at) g.at = IDBStore.get("salgone:" + cid).then(m => { ((m && m.months) || []).forEach(x => g.add(x)); ((m && m.rep) || []).forEach(x => g.rep.add(x)); }, () => {}); return g.at.then(() => g); },
-  async keepGone(cid){ const g = await this.goneOf(cid); try { await IDBStore.write([["salgone:" + cid, {months: [...g], rep: [...g.rep]}]]); } catch (e){} },
+  // (next-fix-pay-stale) g.whole: the months the person kept anew whole here (Payroll's Keep with the books: the sheet replaces
+  // the month): every row the server holds of such a month that this copy lacks is removed there, also one this copy never
+  // had (typed by hand on another computer, or a removal held back before), so the server's month is the sheet kept. Without
+  // it two rows typed by hand stayed on the server under a new sheet, and the night's entry counted them (14-Dec-2026)
+  goneOf(cid){ const g = this.gone[cid] || (this.gone[cid] = new Set()); if (!g.rep) g.rep = new Set(); if (!g.whole) g.whole = new Set(); if (!g.at) g.at = IDBStore.get("salgone:" + cid).then(m => { ((m && m.months) || []).forEach(x => g.add(x)); ((m && m.rep) || []).forEach(x => g.rep.add(x)); ((m && m.whole) || []).forEach(x => g.whole.add(x)); }, () => {}); return g.at.then(() => g); },
+  async keepGone(cid){ const g = await this.goneOf(cid); try { await IDBStore.write([["salgone:" + cid, {months: [...g], rep: [...g.rep], whole: [...g.whole]}]]); } catch (e){} },
+  async keptWhole(cid, months){ const g = await this.goneOf(cid); (months || []).filter(Boolean).forEach(m => g.whole.add(String(m))); return this.keepGone(cid); },
+  async wholeDone(cid, months){ if (!months.length) return; const g = await this.goneOf(cid); months.forEach(m => g.whole.delete(m)); await this.keepGone(cid); },
   dropMonths(b, before){
     if (!b || !b.cid) return;
     const now = new Set((b.salary || []).map(r => this.monthOf(r))), out = [...new Set((before || []).map(r => this.monthOf(r)))].filter(m => !now.has(m)), g = this.gone[b.cid] || (this.gone[b.cid] = new Set());

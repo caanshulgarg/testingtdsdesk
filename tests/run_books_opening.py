@@ -677,6 +677,14 @@ def round9(br):
     dels = sal_dels9(pg); hid = pg.evaluate(HID9); bm = pg.evaluate("() => S.books.salary.map((x) => x.month + ':' + x.name).sort()")
     ok(len([h for h in hid if h.startswith("202610:Made Up Emp T0")]) == 2 and not [d for d in dels if "-T0" in d[1]], "xxxvi (two employees a month). Oct replaced here: the held-back T01/T02 Oct rows stay (removed %s; rows %s)" % (dels, hid))
     ok("202610:Made Up New Oct" in bm and "202610:Made Up Late Joiner" not in bm, "xxxvi (two employees a month). the books hold the new Oct row only (%s)" % bm)
+    # (next-fix-pay-stale, 14-Dec-2026) Oct kept anew WHOLE (Payroll's Keep with the books: BookSync.keptWhole): the held-back
+    # Oct rows of other employees go too, so the server's Oct is the sheet kept (the night counted two such rows typed by hand
+    # under a new sheet); the other months' rows stay, and the mark is done with
+    pg.evaluate("""async () => { window.__calls = []; await BookSync.keptWhole('c1', ['202610']); const st = BookItems.st.c1; if (st) st.clean = null;
+      await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 2500)); await BookItems.push('c1'); await new Promise((r) => setTimeout(r, 1500)); }""")
+    dels = sal_dels9(pg); hid = pg.evaluate(HID9); bm2 = pg.evaluate("() => S.books.salary.map((x) => x.month + ':' + x.name).sort()")
+    ok([h for h in hid if h.startswith("202610")] == ["202610:Made Up New Oct"] and len([h for h in hid if h < "202610"]) == 10, "xxxvi (kept whole). Oct kept whole here: the server's Oct is the new row only; May-Sep untouched (%s)" % hid)
+    ok(bm2 == bm and not pg.evaluate("() => (BookSync.gone.c1.whole || new Set()).size"), "xxxvi (kept whole). the books as they were; the mark done with (%s)" % bm2)
     ctx.close()
 
     # xxxvii (finding 2): a month taken out under one list (elsewhere) stays out for a copy not found wiped
