@@ -321,6 +321,12 @@ func syncConfig() {
 		Cfg.Set(k, o.Get(k))
 	}
 	cfgMu.Unlock()
+	// next-fix-bridge-rekey (review): the file could not be read at the start and is read now: its values taken (above),
+	// and it may be saved again
+	if settingsNoSave != "" {
+		settingsNoSave = ""
+		writeLog("Settings: the settings file can be read again; FinCom Bridge uses it and saves its changes again")
+	}
 }
 
 // --- the log: never holds keys, codes or passwords. 2.2.0: kept 30 days: at the first line of a new day the log is

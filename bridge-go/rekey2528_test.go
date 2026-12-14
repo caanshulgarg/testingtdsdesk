@@ -10,11 +10,17 @@ package main
 //      asked anything (the key never bound to a bridge that would lose it at its next start), in plain words.
 // Nothing here asks anything of Tally. Made-up names and keys only.
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func r2528Settings(t *testing.T, text string) string {
@@ -123,5 +129,142 @@ func TestR2528KeyRefusedWhenSettingsCannotBeSaved(t *testing.T) {
 	}
 	if cloudKey() != newKey {
 		t.Fatal("the new key is not kept")
+	}
+}
+
+// (review) a cloud for setCloudLink only: own_key answers moved (or not), hello answers with helloCode (and idRefused)
+func r2528Cloud(t *testing.T, moved bool, helloCode int, idRefused bool) (string, *[]string) {
+	kinds := &[]string{}
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		k := str(parseObj(string(b))["kind"])
+		mu.Lock()
+		*kinds = append(*kinds, k)
+		mu.Unlock()
+		out := M{"ok": true}
+		switch k {
+		case "own_key":
+			out["moved"] = moved
+		case "hello":
+			if helloCode != 200 {
+				w.WriteHeader(helloCode)
+				out = M{"ok": false, "error": "made-up refusal"}
+				if idRefused {
+					out["idRefused"] = true
+				}
+			} else {
+				out["firm"], out["device"] = "Made Up Firm", "PC-MADEUP"
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/", kinds
+}
+
+func r2528Linked(t *testing.T) (oldKey string) {
+	f := newStandTally(t)
+	c := newStandCloud(t)
+	standBridge(t, f, c.cfg())
+	ff := filepath.Join(t.TempDir(), "fake.json")
+	_ = os.WriteFile(ff, []byte("{}"), 0o644)
+	t.Setenv("TDSBRIDGE_FAKE", ff)
+	old := cloudKey()
+	if old == "" {
+		t.Fatal("no key to start from")
+	}
+	return old
+}
+
+func savedKeyGo() string {
+	o := newOrdered()
+	_ = o.UnmarshalText(readText(ConfigPath))
+	return str(o.Get("CloudKeyGo"))
+}
+
+// moved by FinCom (own_key: moved), then the hello fails (no answer, a busy cloud): the new key is kept and saved, never the
+// old one again (FinCom no longer has the bridge on it); ok, with a note
+func TestR2528MovedKeepsNewKeyOnFailedHello(t *testing.T) {
+	r2528Linked(t)
+	u, kinds := r2528Cloud(t, true, 503, false)
+	setCfg("CloudUrl", u) // the same cloud: the move is asked
+	newKey := "fcd_" + strings.Repeat("2", 48)
+	res, err := setCloudLink(M{"url": u, "key": newKey})
+	if err != nil || !truthy(res["moved"]) || str(res["note"]) == "" {
+		t.Fatalf("moved, a failed hello: %v %v (%v)", res, err, *kinds)
+	}
+	durableWaitAll()
+	if cloudKey() != newKey || savedKeyGo() == "" || savedKeyGo() != cfgS("CloudKeyGo") {
+		t.Fatal("the new key is not kept and saved")
+	}
+}
+
+// not moved, and the hello refused by FinCom (idRefused): the old key back, the answer says notTaken (the page removes the
+// key); not moved and no answer from FinCom: the old key back, no notTaken (the key may be in use)
+func TestR2528NotTakenOnlyOnRefusal(t *testing.T) {
+	old := r2528Linked(t)
+	u, _ := r2528Cloud(t, false, 409, true)
+	setCfg("CloudUrl", u)
+	_, err := setCloudLink(M{"url": u, "key": "fcd_" + strings.Repeat("3", 48)})
+	var he *httpErr
+	if !errors.As(err, &he) || !truthy(obj(he.body)["notTaken"]) || cloudKey() != old {
+		t.Fatalf("a refused hello: %v (key back: %v)", err, cloudKey() == old)
+	}
+	u2, _ := r2528Cloud(t, false, 503, false)
+	setCfg("CloudUrl", u2)
+	_, err = setCloudLink(M{"url": u2, "key": "fcd_" + strings.Repeat("4", 48)})
+	if err == nil || errors.As(err, &he) && truthy(obj(he.body)["notTaken"]) || cloudKey() != old {
+		t.Fatalf("a busy cloud: %v", err)
+	}
+	if errors.As(err, &he) {
+		t.Fatalf("a busy cloud said notTaken: %v", he.body)
+	}
+}
+
+// the final save fails (not moved): the old key back and notTaken; moved: kept in memory, ok
+func TestR2528FinalSaveFails(t *testing.T) {
+	old := r2528Linked(t)
+	u, _ := r2528Cloud(t, false, 200, false)
+	setCfg("CloudUrl", u)
+	oldRn := renameFn
+	t.Cleanup(func() { durableWaitAll(); renameFn = oldRn })
+	n := 0
+	renameFn = func(a, b string) error {
+		if filepath.Clean(b) == filepath.Clean(ConfigPath) {
+			if n++; n > 1 { // the first save (the check before FinCom is asked) works; the last one fails
+				return errors.New("Access is denied.")
+			}
+		}
+		return oldRn(a, b)
+	}
+	_, err := setCloudLink(M{"url": u, "key": "fcd_" + strings.Repeat("5", 48)})
+	var he *httpErr
+	if !errors.As(err, &he) || !truthy(obj(he.body)["notTaken"]) || cloudKey() != old {
+		t.Fatalf("not moved, the last save failed: %v", err)
+	}
+	n = 0
+	u2, _ := r2528Cloud(t, true, 200, false)
+	setCfg("CloudUrl", u2)
+	nk := "fcd_" + strings.Repeat("6", 48)
+	if res, err := setCloudLink(M{"url": u2, "key": nk}); err != nil || cloudKey() != nk {
+		t.Fatalf("moved, the last save failed: %v %v", res, err)
+	}
+}
+
+// settings read again by syncConfig after a run that could not read them: saving allowed again (said in the log)
+func TestR2528SyncConfigClearsNoSave(t *testing.T) {
+	text := r2528Settings(t, `{"Port":9106,"InstanceId":"abcdef012345"}`)
+	readSettingsFn = func(string) ([]byte, error) { return nil, errors.New("Access is denied.") }
+	loadConfig()
+	if saveConfigErr() == nil {
+		t.Fatal("saving allowed")
+	}
+	readSettingsFn = readFileRetry
+	_ = os.WriteFile(ConfigPath, []byte(text+" "), 0o644)
+	cfgStamp = time.Time{}
+	syncConfig()
+	if settingsNoSave != "" || cfgS("InstanceId") != "abcdef012345" || saveConfigErr() != nil {
+		t.Fatalf("after reading it again: %q %q", settingsNoSave, cfgS("InstanceId"))
 	}
 }
