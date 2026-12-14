@@ -1,5 +1,5 @@
 {
- "at": "2026-12-12T13:00:00Z",
- "bridge": {"version": "2.5.27", "url": "https://staging.fincom.live/review/assets/bridge-go/FinComBridge-2.5.27.exe", "sha256": "ddb78734822eb6e85ac6e1fb5686ace9c197f1b70dc8c6197aeae95e5384e49b", "requireSignature": false},
- "setup": {"version": "2.5.27", "url": "https://staging.fincom.live/review/assets/bridge-go/FinComBridge-Setup-2.5.27.exe", "sha256": "21d6abc79651a03e558e7eb711d5ca999f1e7f9fc0c427aeea051c3a889f901b"}
+ "at": "2026-12-14T15:27:11Z",
+ "bridge": {"version": "2.5.28", "url": "https://staging.fincom.live/review/assets/bridge-go/FinComBridge-2.5.28.exe", "sha256": "421adea7fdb501c4016ada15ef10e1e08874e9da6fcfc168780230c99b038183", "requireSignature": false},
+ "setup": {"version": "2.5.28", "url": "https://staging.fincom.live/review/assets/bridge-go/FinComBridge-Setup-2.5.28.exe", "sha256": "150bfd0d8f815ec22a5a002872d2b5af01e43ccc2a33d726ffc49eb9e96ccf20"}
 }
