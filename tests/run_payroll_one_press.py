@@ -11,7 +11,7 @@ Every name and figure is invented.
      the press carries on by itself once it is back; Tally's latest employees and day book read first (Update now's own
      read), before anything is posted (an employee created in Tally meanwhile is then found)
   2. a month with a payroll voucher already in Tally for one employee (voucher 11): shown before the press, left out by
-     the press ("... already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,963): left out ..."), the others
+     the press ("... already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,500): left out ..."), the others
      posted, Done for the month with Tally's voucher number and the totals, next month's sheet offered
   3. Include anyway: that employee posted with the others in one voucher
   4. Tally refusing two employees: the others posted in the same press; the two listed with Tally's exact words, the fix
@@ -31,7 +31,7 @@ def ok(c, w):
     if not c: fails.append(w)
 
 # ---------------------------------------------------------------- the made-up month (November 2026)
-EMP = [("E01", "Akash Singh", 60000, 18963, 25000, 1800, 5000, 200, 0), ("E02", "Bina Rao", 24000, 7200, 12000, 1800, 0, 200, 0),
+EMP = [("E01", "Arun Mehta", 60000, 18500, 25000, 1800, 5000, 200, 0), ("E02", "Bina Rao", 24000, 7200, 12000, 1800, 0, 200, 0),
        ("E03", "Chetan Kumar", 13500, 4050, 6750, 1620, 0, 200, 0), ("E04", "Divya Shah", 28000, 8400, 14000, 1800, 1800, 200, 0),
        ("E05", "Esha Gupta", 13125, 3940, 6560, 1575, 0, 200, 0), ("E06", "Farid Khan", 22000, 6600, 11000, 1800, 0, 200, 0)]
 NAMES = [e[1] for e in EMP]
@@ -48,8 +48,8 @@ LEDGERS = {"Basic Pay": "Indirect Expenses", "Special Allowance": "Indirect Expe
            "PF Employee 12%": "Duties & Taxes", "Income Tax": "Duties & Taxes", "Professional Tax": "Duties & Taxes", "Salary Payable": "Provisions"}
 MAPPED = {"earn:Basic": "Basic Pay", "earn:Special Allowance": "Special Allowance", "earn:HRA": "House Rent Allowance", "pfEmp": "PF Employee 12%", "tds": "Income Tax",
           "pt": "Professional Tax", "net": "Salary Payable"}
-# voucher 11: a payroll voucher typed in Tally for November, Akash Singh's (earnings 1,03,963), not FinCom's
-DUP = {"guid": "pv11", "no": "11", "day": "2026-11-30", "earn": [["Basic Pay", 60000], ["Special Allowance", 18963], ["House Rent Allowance", 25000]], "ded": [["PF Employee 12%", 1800]]}
+# voucher 11: a payroll voucher typed in Tally for November, Arun Mehta's (earnings 1,03,500), not FinCom's
+DUP = {"guid": "pv11", "no": "11", "day": "2026-11-30", "earn": [["Basic Pay", 60000], ["Special Allowance", 18500], ["House Rent Allowance", 25000]], "ded": [["PF Employee 12%", 1800]]}
 
 print("== 0. the guard, the voucher without them, the night's builder, the split (node)")
 NODE = r"""
@@ -61,10 +61,10 @@ const [ROWS, HEADS, LEDGERS, MAPPED, DUP] = JSON.parse(process.argv[1]);
 const heads = Object.fromEntries(Object.entries(HEADS).map(([n, [type, stat]]) => [n, { type, stat }]));
 const al = [];
 ROWS.forEach((r) => Object.keys(HEADS).forEach((h) => al.push({ guid: "pv1", day: "2026-10-31", head: h, employee: r.name, amt: /Earnings/.test(HEADS[h][0]) ? -1000 : 100 })));
-DUP.earn.forEach(([h, a]) => al.push({ guid: DUP.guid, day: DUP.day, head: h, employee: "Akash  Singh", amt: -a }));
-DUP.ded.forEach(([h, a]) => al.push({ guid: DUP.guid, day: DUP.day, head: h, employee: "Akash  Singh", amt: a }));
+DUP.earn.forEach(([h, a]) => al.push({ guid: DUP.guid, day: DUP.day, head: h, employee: "Arun  Mehta", amt: -a }));
+DUP.ded.forEach(([h, a]) => al.push({ guid: DUP.guid, day: DUP.day, head: h, employee: "Arun  Mehta", amt: a }));
 const pay = { heads, employees: ROWS.map((r, i) => ({ guid: "e" + i, name: r.name, group: false, gone: false, category: "" })), allocs: al, vouchers: { pv1: { day: "2026-10-31", type: "Payroll", no: "45" }, [DUP.guid]: { day: DUP.day, type: "Payroll", no: DUP.no } } };
-const vouchers = [{ id: DUP.guid, date: "20261130", type: "Payroll", no: DUP.no, narr: "", ent: [["Basic Pay", -60000], ["Special Allowance", -18963], ["House Rent Allowance", -25000], ["Salary Payable", 102163], ["PF Employee 12%", 1800]].map(([l, a]) => ({ l, a })) },
+const vouchers = [{ id: DUP.guid, date: "20261130", type: "Payroll", no: DUP.no, narr: "", ent: [["Basic Pay", -60000], ["Special Allowance", -18500], ["House Rent Allowance", -25000], ["Salary Payable", 102163], ["PF Employee 12%", 1800]].map(([l, a]) => ({ l, a })) },
   { id: "j7", date: "20261128", type: "Journal", no: "7", narr: "Advance salary to Bina Rao for November", ent: [{ l: "Salary", a: -5000 }, { l: "Salary Payable", a: 5000 }] },
   { id: "own", date: "20261130", type: "Payroll", no: "12", narr: "TDSDesk:dc-tp-202611-c1-p1", ent: [{ l: "Basic Pay", a: -1 }, { l: "Salary Payable", a: 1 }] },
   { id: "oct", date: "20261031", type: "Journal", no: "3", narr: "Salary to Esha Gupta", ent: [{ l: "Salary", a: -1 }, { l: "Salary Payable", a: 1 }] }];
@@ -76,7 +76,7 @@ const co = { id: "c1", payrollLines: MAPPED, payrollLinesInfo: { method: "tally"
 const base = { co, ym: "202611", rows: ROWS, date: "2026-11-30", pay, ledgers: Object.keys(LEDGERS), books: { vouchers: vouchers.slice(0, 1) } };
 const p0 = T.prepare(base);
 out.p0 = { n: p0.vouchers.length, problems: p0.problems };
-const coOut = Object.assign({}, co, { payrollLeftOut: { "202611": { out: [{ name: "Akash Singh", vid: DUP.guid }], include: [] } } });
+const coOut = Object.assign({}, co, { payrollLeftOut: { "202611": { out: [{ name: "Arun Mehta", vid: DUP.guid }], include: [] } } });
 const p1 = T.prepare(Object.assign({}, base, { co: coOut }));
 out.p1 = { names: p1.vouchers.flatMap((v) => v.employees.map((e) => e.name)), problems: p1.problems, net: p1.vouchers.reduce((s, v) => s + v.net, 0), leftOut: p1.leftOut.map((x) => x.name) };
 const coInc = Object.assign({}, co, { payrollLeftOut: { "202611": { out: [], include: [DUP.guid] } } });
@@ -106,13 +106,13 @@ r = subprocess.run(["node", "--input-type=module", "-e", NODE, json.dumps([ROWS,
 if r.returncode: print(r.stderr[-3000:])
 N = json.loads(r.stdout or "{}")
 d = N.get("dups", [])
-ok(len(d) == 2 and d[0]["name"] == "Akash Singh" and d[0]["vid"] == "pv11" and d[0]["no"] == "11" and d[0]["amount"] == 103963 and d[0]["kind"] == "payroll",
+ok(len(d) == 2 and d[0]["name"] == "Arun Mehta" and d[0]["vid"] == "pv11" and d[0]["no"] == "11" and d[0]["amount"] == 103500 and d[0]["kind"] == "payroll",
    "a payroll voucher in Tally (voucher 11) naming an employee on the sheet (its name spaced otherwise): found, with his earnings in it (%s)" % d[:1])
 ok(len(d) == 2 and d[1]["name"] == "Bina Rao" and d[1]["vid"] == "j7" and d[1]["kind"] == "journal" and d[1]["amount"] == 5000, "a journal to the salary payable naming an employee in its narration: found (%s)" % d[1:])
 ok(not any(x["vid"] in ("own", "oct") for x in d), "FinCom's own voucher (TDSDesk:) and another month's journal: not")
-ok(N.get("words", [""])[0] == "Akash Singh already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,963)", "said plainly (%s)" % N.get("words", [""])[0])
+ok(N.get("words", [""])[0] == "Arun Mehta already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,500)", "said plainly (%s)" % N.get("words", [""])[0])
 ok(N["p0"]["n"] == 0 and "Tally already has a payroll entry for Nov 2026 that FinCom did not post" in N["p0"]["problems"][0], "no choice made: nothing built, the month in Tally said (as before)")
-ok(N["p1"]["names"] == NAMES[1:] and not N["p1"]["problems"] and N["p1"]["leftOut"] == ["Akash Singh"] and round(N["p1"]["net"], 2) == NET(NAMES[1:]), "left out: the voucher without Akash Singh, nothing in the way, the others' net (%s)" % N["p1"])
+ok(N["p1"]["names"] == NAMES[1:] and not N["p1"]["problems"] and N["p1"]["leftOut"] == ["Arun Mehta"] and round(N["p1"]["net"], 2) == NET(NAMES[1:]), "left out: the voucher without Arun Mehta, nothing in the way, the others' net (%s)" % N["p1"])
 ok(N["p2"]["names"] == NAMES and not N["p2"]["problems"], "included anyway: everyone in the voucher, Tally's voucher 11 no reason to stop (%s)" % N["p2"])
 sp = N.get("split", {})
 ok(sp.get("part") and sp["part"][0][0].endswith("-p1") and sp["part"][0][1] == 4 and "part 1 of 3" in sp["part"][0][2], "Tally refused 2: the 4 others part 1 of 3 (%s)" % sp.get("part"))
@@ -153,9 +153,9 @@ SEED = """([data, o]) => { S.firm.firmName = "Sample & Co"; o = o || {};
   b.payroll = {book: "b1", at: "", employees: emps.map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
     heads: Object.fromEntries(H.map((h) => [h, {type: data.heads[h][0], stat: data.heads[h][1], it: ""}])), allocs: al, pays: [], vouchers: {pv1: {alter: 1, day: "2026-10-31", type: "Payroll", no: "45"}}};
   S.books = b; if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; }
-  window.__dup = () => { const d = data.dup, p = S.books.payroll; d.earn.forEach(([h, a]) => p.allocs.push({guid: d.guid, day: d.day, head: h, employee: "Akash Singh", amt: -a}));
-    d.ded.forEach(([h, a]) => p.allocs.push({guid: d.guid, day: d.day, head: h, employee: "Akash Singh", amt: a})); p.vouchers[d.guid] = {alter: 1, day: d.day, type: "Payroll", no: d.no};
-    S.books.vouchers = (S.books.vouchers || []).concat([{id: d.guid, date: "20261130", type: "Payroll", no: d.no, narr: "", cancel: false, opt: false, ent: [{l: "Basic Pay", a: -103963}, {l: "Salary Payable", a: 102163}, {l: "PF Employee 12%", a: 1800}]}]); };
+  window.__dup = () => { const d = data.dup, p = S.books.payroll; d.earn.forEach(([h, a]) => p.allocs.push({guid: d.guid, day: d.day, head: h, employee: "Arun Mehta", amt: -a}));
+    d.ded.forEach(([h, a]) => p.allocs.push({guid: d.guid, day: d.day, head: h, employee: "Arun Mehta", amt: a})); p.vouchers[d.guid] = {alter: 1, day: d.day, type: "Payroll", no: d.no};
+    S.books.vouchers = (S.books.vouchers || []).concat([{id: d.guid, date: "20261130", type: "Payroll", no: d.no, narr: "", cancel: false, opt: false, ent: [{l: "Basic Pay", a: -103500}, {l: "Salary Payable", a: 102163}, {l: "PF Employee 12%", a: 1800}]}]); };
   if (o.dup) window.__dup();
   window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.29", caps: ["payrollEmployees"]}, vno: 100, cloudCo: null, pushes: 0,
     order: [], line: {state: "open", read: "2026-12-15T09:00:00Z", reading: false}, updates: 0, fresh: 0, into: 0, onRead: null, refuse: [], readMs: 1200};
@@ -269,16 +269,16 @@ try:
 
         print("== 2. a payroll voucher in Tally already for one employee: left out, the others posted")
         open_month(pg, {"dup": True})
-        ok(pg.locator("[data-dup='Akash Singh']").count() == 1 and "voucher 11, ₹1,03,963" in txt(pg, "[data-dup='Akash Singh']") and pg.locator("[data-include='Akash Singh']").count() == 1,
-           "before the press: Akash Singh's voucher 11 shown, to be left out, with Include anyway (%s)" % txt(pg, "[data-dup='Akash Singh']"))
+        ok(pg.locator("[data-dup='Arun Mehta']").count() == 1 and "voucher 11, ₹1,03,500" in txt(pg, "[data-dup='Arun Mehta']") and pg.locator("[data-include='Arun Mehta']").count() == 1,
+           "before the press: Arun Mehta's voucher 11 shown, to be left out, with Include anyway (%s)" % txt(pg, "[data-dup='Arun Mehta']"))
         ok(not pg.locator("[data-approve]").is_disabled() and "did not post" not in txt(pg, "[data-step=post]"), "nothing holds the press back")
         press(pg); pg.wait_for_timeout(600); shot(pg, "midrun"); wait_run(pg)
         tw = txt(pg, "[data-run-step=twice]")
-        ok("Akash Singh already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,963): left out so their salary is not booked twice." in tw, "said plainly in the step (%s)" % tw[:200])
+        ok("Arun Mehta already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,500): left out so their salary is not booked twice." in tw, "said plainly in the step (%s)" % tw[:200])
         pn = posted_names(pg)
-        ok(sorted(pn) == sorted(NAMES[1:]), "the other 5 posted, Akash Singh not (%s)" % pn)
+        ok(sorted(pn) == sorted(NAMES[1:]), "the other 5 posted, Arun Mehta not (%s)" % pn)
         lo = pg.evaluate("() => S.companies.c1.payrollLeftOut")
-        ok(lo and lo["202611"]["out"][0]["name"] == "Akash Singh" and lo["202611"]["out"][0]["vid"] == "pv11" and ((F(pg, "cloudCo") or {}).get("payrollLeftOut") or {}).get("202611"),
+        ok(lo and lo["202611"]["out"][0]["name"] == "Arun Mehta" and lo["202611"]["out"][0]["vid"] == "pv11" and ((F(pg, "cloudCo") or {}).get("payrollLeftOut") or {}).get("202611"),
            "kept on the client and in FinCom's cloud before the entry was made (%s)" % lo)
         ok(F(pg, "entry")["voucher"]["n"] == 5 and F(pg, "entry")["state"] == "approved", "the month's entry made for the 5, approved")
         dt = txt(pg, "[data-posted]")
@@ -291,11 +291,11 @@ try:
 
         print("== 3. Include anyway: posted with the others")
         open_month(pg, {"dup": True})
-        pg.click("[data-include='Akash Singh']"); settle(pg, 300)
-        ok(pg.locator("[data-leave-out='Akash Singh']").count() == 1 and "included anyway" in txt(pg, "[data-dup='Akash Singh']"), "included anyway, with Leave out to undo (%s)" % txt(pg, "[data-dup='Akash Singh']"))
+        pg.click("[data-include='Arun Mehta']"); settle(pg, 300)
+        ok(pg.locator("[data-leave-out='Arun Mehta']").count() == 1 and "included anyway" in txt(pg, "[data-dup='Arun Mehta']"), "included anyway, with Leave out to undo (%s)" % txt(pg, "[data-dup='Arun Mehta']"))
         press(pg); wait_run(pg)
         pn = posted_names(pg)
-        ok(sorted(pn) == sorted(NAMES) and len(F(pg, "posts")) == 1, "all 6 posted in one voucher, Akash Singh too (%s)" % pn)
+        ok(sorted(pn) == sorted(NAMES) and len(F(pg, "posts")) == 1, "all 6 posted in one voucher, Arun Mehta too (%s)" % pn)
         ok(pg.evaluate("() => S.companies.c1.payrollLeftOut['202611'].include") == ["pv11"] and txt(pg, "[data-done-for]").startswith("Done for Nov 2026"), "the choice kept; done")
 
         print("== 4. Tally refuses two employees: the others posted in the same press, the two each with their own Post now")
@@ -303,7 +303,7 @@ try:
         pg.evaluate("() => { window.__f.refuse = ['Bina Rao', 'Chetan Kumar']; return true; }")
         press(pg); wait_run(pg)
         ps = F(pg, "posts")
-        ok(len(ps) == 2 and sorted(emps_of(ps[0])) == sorted(NAMES) and sorted(emps_of(ps[1])) == sorted(["Akash Singh", "Divya Shah", "Esha Gupta", "Farid Khan"]), "post all, Tally refuses: the other 4 posted in the same press (%s)" % [emps_of(x) for x in ps])
+        ok(len(ps) == 2 and sorted(emps_of(ps[0])) == sorted(NAMES) and sorted(emps_of(ps[1])) == sorted(["Arun Mehta", "Divya Shah", "Esha Gupta", "Farid Khan"]), "post all, Tally refuses: the other 4 posted in the same press (%s)" % [emps_of(x) for x in ps])
         ok(pg.locator("[data-wait-emp]").count() == 2 and pg.locator("[data-post-one='Bina Rao']").count() == 1 and pg.locator("[data-post-one='Chetan Kumar']").count() == 1, "the two listed, each with its own Post now")
         ws = txt(pg, "[data-wait-emp='Bina Rao'] [data-wait-said]")
         ok(ws == "Cost Centre 'Bina Rao' does not exist!", "Tally's exact words for Bina Rao (%s)" % ws)

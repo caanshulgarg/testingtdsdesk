@@ -318,7 +318,7 @@ export function dupGuard(o) {
 }
 const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const monShort = (ym) => (/^\d{6}$/.test(String(ym || "")) ? MON3[Number(ym.slice(4, 6)) - 1] + " " + ym.slice(0, 4) : String(ym || ""));
-// "Akash Singh already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,963): left out so his salary is not
+// "Arun Mehta already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,500): left out so his salary is not
 // booked twice." (his/her unknown: "their")
 export function dupWords(d, ym) {
   const what = d.kind === "journal" ? "a journal to the salary payable" : "a payroll entry";
