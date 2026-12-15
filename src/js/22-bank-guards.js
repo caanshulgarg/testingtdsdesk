@@ -100,9 +100,10 @@ function checkBalances(rows, meta){
 // payment credited twice). The bills and invoices a line not being suggested again holds: the current statement's lines
 // (bankClaims), and every other statement's, kept on its record when its lines are saved (st.links, saveBank).
 function bankLinks(rows){
-  // p (next-fix-bank-salary): the employee-months a salary payment settles (bankSalaryMatch, src/js/22-bank-salary.js)
+  // p (next-fix-bank-salary): the employee-months a salary payment settles (bankSalaryMatch, src/js/22-bank-salary.js), and
+  // a part payment's "<employee-month>~<paise>~<line>" (next-fix-bank-salary2)
   const o = {b: [], s: [], p: []};
-  (rows || []).forEach(r => { if (!r || r.state === "ignored") return; if (r.billId) o.b.push(r.billId); (r.salesIds || []).forEach(id => o.s.push(id)); ((r.sal && r.sal.keys) || []).forEach(k => o.p.push(k)); });
+  (rows || []).forEach(r => { if (!r || r.state === "ignored") return; if (r.billId) o.b.push(r.billId); (r.salesIds || []).forEach(id => o.s.push(id)); ((r.sal && r.sal.keys) || []).forEach(k => o.p.push(k)); if (r.sal && r.sal.part) o.p.push(r.sal.part); });
   return o;
 }
 // rows: the lines being looked at (redo: those of them suggested again); a line of the page's statement counts by its
