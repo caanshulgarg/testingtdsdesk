@@ -503,13 +503,24 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const p = tally ? TPost.prepare(base) : null;
   // the journal as Daily Check's builder makes it now (the step 2 lines): what stops it, or nothing (already in the books)
   const jr = useMemo(() => { if (tally) return null; const br = PS.builderRows(rows); return br.rows ? { r: payrollOne(ym, br.rows, inputFor(co, led)) } : { why: br.why }; }, [tally, rows, led.length, JSON.stringify(PL.linesOf(co)), JSON.stringify(co.payrollJournal || {})]);
-  const br = TPost.bridgeState(co), cloud = cloudOn(), hidden = TPost.hiddenNamesOf(co);
-  // not heard yet: the computers read again (once), and this looked at again until it is known
+  // next-fix-pay-checking (staging 15-Dec-2026: "Checking which computer will post…" for good): settled once the client's
+  // books and the firm's computers were asked (TPost.ensureBridgeKnown) or SETTLE_MS went by; then the reason in plain
+  // words and Check again (again: asks both afresh), never "Checking…" for good
+  const [settled, setSettled] = useState(false), [again, setAgain] = useState(0);
+  const br = TPost.bridgeState(co, undefined, { settled }), cloud = cloudOn(), hidden = TPost.hiddenNamesOf(co);
+  const brPending = br.state === "unknown" || !!br.retry;
+  // not known yet: the books and the computers asked (when not known), this looked at again every 4 s, and asked again
+  // every 20 s by itself while it is still not known
   useEffect(() => {
-    if (br.state !== "unknown") return undefined;
-    try { if (typeof TCloud === "object" && TCloud.pane && TCloud.pane.devices == null && TCloud.on && TCloud.on() && TCloud.refreshPane) Promise.resolve(TCloud.refreshPane()).then(() => kick((x) => x + 1), () => {}); } catch (e) { /* asked again below */ }
-    const t = setInterval(() => kick((x) => x + 1), 4000); return () => clearInterval(t);
-  }, [br.state]);
+    if (!brPending) return undefined;
+    let on = true;
+    const ask = (force) => TPost.ensureBridgeKnown(co, { force }).then(() => { if (on) { setSettled(true); kick((x) => x + 1); } }, () => { if (on) setSettled(true); });
+    ask(again > 0);
+    const s = setTimeout(() => { if (on) setSettled(true); }, TPost.SETTLE_MS);
+    const t = setInterval(() => kick((x) => x + 1), 4000), r = setInterval(() => ask(false), 20000);
+    return () => { on = false; clearTimeout(s); clearInterval(t); clearInterval(r); };
+  }, [brPending, co.id, again]);
+  const checkAgain = () => { setSettled(false); setAgain((x) => x + 1); };
   const going = ent && ent.state === "approving" && Date.now() - Date.parse(ent.updated_at || 0) < 30 * 60000;
   // (review of 1eca3c7b2) held back for Tally only while part of the month is in Tally; with them, a part-1 voucher Tally refused
   const okParts = past.filter((r) => r.ok && !r.heldBack), names = (rs) => rs.flatMap((r) => (r.employeesIn || []).map((e) => e.name));
@@ -519,7 +530,8 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const done = (ent && ent.state === "approved") || (res && res.ok && !res.partial);
   const nkey = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const have = new Set(((pd.employees || []).filter((e) => e && !e.group && !e.gone)).map((e) => nkey(e.name)));
-  const refused = [].concat(...((res && res.proof) || []).map((r) => r.refused || []));
+  // (next-fix-pay-checking) a name Tally refused that was not in the voucher sent is not offered to be left out (again)
+  const refused = [].concat(...((res && res.proof) || []).map((r) => (r.refused || []).filter((n) => !(r.notInVoucher || []).includes(n))));
   const refusedMissing = have.size ? refused.filter((n) => !have.has(nkey(n))) : [];
   const emp = (p && p.employees) || { known: false, missing: [], gaps: [] };
   // the Fix screen: employees Tally has whose salary details lack a pay head on the sheet (none of their past payroll entries
@@ -542,12 +554,12 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     { k: "payheads", ok: p.missing.length ? false : fixList.length ? false : true, w: p.missing.length ? "Pick the Tally pay head for " + p.missing.map(TP.keyWords).join(", ") + " (step 2)" : fixList.length ? "Tally will refuse " + plural(fixList.length, "employee") + " for a pay head" : "Every pay head is set up for these employees" },
     { k: "drcr", ok: t.ok, w: t.ok ? "Debit equals credit" : "Debit and credit differ" },
     { k: "posted", ok: there.length || there.unknown.length ? false : true, w: there.length ? "Tally already has a payroll entry for " + label : there.unknown.length ? "Read the books again: FinCom’s copy lacks a payroll entry Tally has" : mon + " not posted before" },
-    { k: "bridge", ok: br.state === "ok" ? true : br.state === "old" ? false : null, w: br.state === "ok" ? "The posting bridge is ready" : br.state === "old" ? "The posting bridge is older than " + TPost.NEED : br.state === "none" ? "No posting bridge for this company yet" : "Checking the posting bridge…" },
+    { k: "bridge", ok: br.state === "ok" ? true : br.state === "old" ? false : null, w: br.state === "ok" ? "The posting bridge is ready" : br.state === "old" ? "The posting bridge is older than " + TPost.NEED : br.state === "none" ? (br.retry ? "The posting computer is not known yet (below)" : "No posting bridge for this company yet") : "Checking the posting bridge…" },
   ] : [
     { k: "ledgers", ok: !(jr && jr.r && !jr.r.entry), w: jr && jr.r && !jr.r.entry ? "Daily Check needs something (below)" : "Every line has its ledger in Tally" },
     { k: "drcr", ok: t.ok, w: t.ok ? "Debit equals credit" : "Debit and credit differ" },
     { k: "posted", ok: !inT && !jBooked, w: inT ? label + "’s journal is in Tally already" : jBooked ? label + "’s salary is in the books, approved, or on its way to Tally" : mon + " not posted before" },
-    { k: "bridge", ok: br.state === "ok" || br.state === "old" ? true : null, w: br.state === "ok" || br.state === "old" ? "The posting bridge is ready" : br.state === "none" ? "No posting bridge for this company yet" : "Checking the posting bridge…" },
+    { k: "bridge", ok: br.state === "ok" || br.state === "old" ? true : null, w: br.state === "ok" || br.state === "old" ? "The posting bridge is ready" : br.state === "none" ? (br.retry ? "The posting computer is not known yet (below)" : "No posting bridge for this company yet") : "Checking the posting bridge…" },
   ];
   const problems = tally ? p.problems.filter((w) => !(emp.known && isEmpLine(w))) : [];
   const jWhy = !tally && jr ? (jr.why || (jr.r && !jr.r.entry ? String(((jr.r.finding || {}).facts || {}).title || "").replace(/^Payroll [A-Za-z]+ \d{4}: /, "").replace(/ \(on the Payroll page, step \d[^)]*\)/, "") : "")) : "";
@@ -729,7 +741,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       + (tally ? (p.vouchers.length ? (p.vouchers.length === 1 ? "One payroll voucher" : p.vouchers.length + " payroll vouchers") + ", " + plural(p.vouchers.reduce((s, v) => s + v.employees.length, 0), "employee") + ", " + rs2(net) + " to " + p.payable + ". " : "") : "One journal, " + plural(heads.length, "line") + ", Dr = Cr " + rs2(t.dr) + ". ") + "You will see Tally’s voucher number here.";
   const prim = <>{lacks.length > 0 && !done && <p className="pr-line bad" data-tally-lacks={lacks.length}><b>{"Tally doesn’t have: " + lacks.slice(0, 8).join(", ") + (lacks.length > 8 ? " and " + (lacks.length - 8) + " more" : "")}</b>{kind === "create" ? " (employees). FinCom creates them in Tally, then posts." : ""}</p>}<div className="pr-acts pr-post-acts">
     <button type="button" className={"btn pr-big" + (wait || busy ? "" : " primary")} disabled={!!wait || !!busy} onClick={() => post(kind)} data-approve="" data-post-kind={kind}>{busy ? "Posting…" : btn}</button>
-    {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}</span> : <span className="note" data-post-under="">{underWords}</span>}
+    {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}{br.retry && wait === br.words ? <> <button type="button" className="linkbtn" onClick={checkAgain} data-bridge-again="">{TPost.CHECK_AGAIN}</button></> : null}</span> : <span className="note" data-post-under="">{underWords}</span>}
   </div></>;
   return <section className={"pr-card pr-step pr-post" + (fix ? " pr-step-fix" : done ? "" : " pr-step-now")} data-step="post" data-post={tally ? "tally" : "journal"} data-post-state={state}>
     {!fix && <h2 className="pr-h2">3 · Post to Tally</h2>}

@@ -57,9 +57,20 @@ export function whereSay(x, g = G) {
   try { const r = id && g.TCloud && g.TCloud.bridgesHeard ? g.TCloud.bridgesHeard().find((b) => b.id === id) : null; if (r && r.device) return N.label(r.device.id); } catch (e) { /* not read yet */ }
   return !w || w === "this computer" ? w : N.ofHost(w.split(" · ")[0]);
 }
+// next-fix-pay-checking (staging 15-Dec-2026: "Checking which computer will post…" for good): whether a posting of this
+// client goes through FinCom's cloud. Bridge.post (src/js/24, B11) reads the client's books in the cloud first when this
+// page has not (TCloud.status) and then goes through the cloud's queue when they are there; so the page does the same:
+// the books read and there (TCloud.has), or not read yet while the client's company is linked on one of the firm's
+// computers (tally_companies). Books read and none there: not the cloud's route, as Bridge.post decides
+export function viaCloudFor(co, T) {
+  if (!co || !T || typeof T.has !== "function" || (typeof T.on === "function" && !T.on())) return false;
+  if (T.has(co.id)) return true;
+  const s = T.st && T.st[co.id], p = T.pane || {};
+  return !(s && Array.isArray(s.books)) && Array.isArray(p.companies) && p.companies.some((c) => c && c.client_id === co.id && c.company && c.device_id);
+}
 export function postingBridge(co, g = G) {
   try {
-    const T = g.TCloud, viaCloud = !!(co && T && typeof T.has === "function" && (typeof T.on !== "function" || T.on()) && T.has(co.id));
+    const T = g.TCloud, viaCloud = viaCloudFor(co, T);
     if (viaCloud && typeof T.postThrough === "function") {
       const t = T.postThrough(co);
       return t ? { version: String(t.version || ""), where: [t.computer, t.user].filter(Boolean).join(" · "), id: t.id ? "bridge:" + String(t.id) : "", cloud: true, caps: [].concat(t.caps || []), hiddenNames: [].concat(t.hiddenNames || []) } : { version: "", where: "", id: "", cloud: true, caps: [], hiddenNames: [] };
@@ -67,7 +78,7 @@ export function postingBridge(co, g = G) {
     // (sixth review) one key for the computer on both paths: the bridge's own id (go-<install id>, as the cloud hears it)
     const st = (g.Bridge && g.Bridge.st) || {}, c = g.Bridge && typeof g.Bridge.cfg === "function" ? g.Bridge.cfg() || {} : {}, bid = String(st.bridgeId || c.bridgeId || "");
     return { version: String(st.version || ""), where: "this computer", id: bid ? "bridge:" + bid : "", caps: [].concat(st.caps || []), hiddenNames: [].concat(st.hiddenNames || []), up: st.state === "ok" };
-  } catch (e) { return { version: "", where: "" }; }
+  } catch (e) { return { version: "", where: "", failed: String((e && e.message) || e || "") }; }
 }
 // (next-fix-payroll-flow, the owner 09-Dec-2026: "asked to update the bridge" with 2.5.24 posting) what FinCom knows of the
 // bridge that will post: {state: "ok" | "old" | "unknown" | "none", version, where, words}. "old" only when that bridge is
@@ -87,7 +98,24 @@ export function hiddenNamesOf(co, g = G, kinds = PAYROLL_KINDS) {
   } catch (e) { return []; }
 }
 export const CHECKING = "Checking which computer will post…";
-export function bridgeState(co, g = G) {
+// next-fix-pay-checking: how long the page says "Checking…" at most before it says why in plain words (with Check again)
+export const SETTLE_MS = 8000;
+export const CHECK_AGAIN = "Check again";
+// why the posting bridge is not known, in plain words (never a computer's name or a Windows login): "" while it may still
+// come (not settled yet and nothing failed). o.settled: the computers and the books were asked (or SETTLE_MS went by)
+function notKnownWhy(co, br, g, o) {
+  const T = g.TCloud, p = (T && T.pane) || null, company = (() => { try { return (T && T.companyOf && T.companyOf(co && co.id)) || (co && (co.postTo || co.tallyName || co.name)) || "this company"; } catch (e) { return (co && co.name) || "this company"; } })();
+  const again = " Press " + CHECK_AGAIN + ".";
+  const on = !!(T && (typeof T.on !== "function" || T.on()));
+  if (on && p && p.err && !Array.isArray(p.devices)) return "FinCom could not read the firm’s computers just now (" + String(p.err).replace(/[.\s]+$/, "") + "), so it cannot tell which one will post." + again;
+  if (!(o && o.settled)) return "";
+  if (br.failed) return "FinCom could not work out which computer will post " + company + " (" + br.failed.replace(/[.\s]+$/, "") + ")." + again;
+  if (!on) return "FinCom’s cloud is not connected on this page, and no FinCom Bridge answers on this computer." + again;
+  if (br.cloud && p && !Array.isArray(p.devices)) return "FinCom has not been able to read the firm’s computers yet, so it cannot tell which one will post " + company + "." + again;
+  if (!br.cloud) return "FinCom’s cloud has no copy of " + company + "’s books yet, and no FinCom Bridge answers on this computer. Open " + company + " in Tally on the Tally computer with FinCom Bridge running, then press " + CHECK_AGAIN + ".";
+  return "FinCom cannot tell yet which computer will post " + company + "." + again;
+}
+export function bridgeState(co, g = G, o = {}) {
   const br = postingBridge(co, g), v = String(br.version || "").trim();
   if (v) return Object.assign({}, br, bridgeOk(v) ? { state: "ok", words: "" } : { state: "old", words: OLD_BRIDGE + " (" + (whereSay(br, g) || "the posting computer") + " has " + v + ", " + NEED + " is needed)" });
   // (review 7) a bridge that is there (the cloud's posting target, or this computer's bridge answering) but names no
@@ -100,7 +128,28 @@ export function bridgeState(co, g = G) {
       if (typeof T.noTargetWords === "function") return Object.assign({}, br, { state: "none", words: T.noTargetWords(company || (co && co.name) || "this company") });
     }
   } catch (e) { /* not read yet */ }
+  const why = notKnownWhy(co, br, g, o);
+  if (why) return Object.assign({}, br, { state: "none", words: why, retry: true });
   return Object.assign({}, br, { state: "unknown", words: CHECKING });
+}
+// next-fix-pay-checking: what the page needs to know the posting bridge, asked when it is not known: the client's books in
+// the cloud (TCloud.status: not read yet, or none there) and the firm's computers (TCloud.refreshPane: never read, or the
+// last read failed); o.force (Check again): both asked again. Never waits longer than o.limit (SETTLE_MS): a read that
+// does not answer leaves the page saying why, never "Checking…" for good. true: all asked answered in time
+export async function ensureBridgeKnown(co, o = {}, g = G) {
+  const T = g.TCloud;
+  if (!co || !T || (typeof T.on === "function" && !T.on())) return false;
+  const jobs = [], force = !!(o && o.force), p = T.pane;
+  try {
+    if (typeof T.status === "function" && (force || !(typeof T.has === "function" && T.has(co.id)))) jobs.push(Promise.resolve().then(() => T.status(co.id, force)));
+    if (typeof T.refreshPane === "function" && p && (force || !Array.isArray(p.devices) || p.err)) jobs.push(Promise.resolve().then(() => T.refreshPane()));
+  } catch (e) { return false; }
+  if (!jobs.length) return true;
+  let timer = null;
+  const late = new Promise((r) => { timer = setTimeout(() => r(false), Number(o && o.limit) || SETTLE_MS); });
+  const r = await Promise.race([Promise.allSettled(jobs).then(() => true), late]);
+  clearTimeout(timer);
+  return r;
 }
 // the FinCom Bridge setup this site hands out (assets/bridge-go/latest.json, as the Tally page reads it)
 export async function setupLink(fetchFn = G.fetch) {
@@ -254,8 +303,15 @@ export function centreWords(names, ctx) {
   const q = (ns) => ns.map((n) => "“" + n + "”").join(", ");
   const tallySaid = (ns) => "Tally said: Cost Centre " + ns.map((n) => "'" + n + "'").join(", ") + " does not exist.";
   if (!emps.length) return tallySaid(names) + " FinCom has not read this company’s employees from Tally, so it can’t tell whether " + (names.length === 1 ? "that is an employee" : "they are employees") + " in Tally’s payroll. Check in Tally (Payroll › Employee), then press Post again.";
+  // next-fix-pay-checking (staging 15-Dec-2026: the month's part 1 without "X", Tally still said "Cost Centre 'X' does not
+  // exist!"): a name Tally gave that is not in the voucher sent is not about the employees sent; leaving it out again
+  // never helps, and it is said so
+  const sent = ctx && Array.isArray(ctx.employees) && ctx.employees.length ? new Set(ctx.employees.map((e) => nkey(e && e.name))) : null;
+  const outside = sent ? names.filter((n) => !sent.has(nkey(n))) : [];
+  const head = outside.length ? [tallySaid(outside) + " " + q(outside) + (outside.length === 1 ? " was" : " were") + " not in the voucher FinCom sent, so Tally refused it for how " + q(outside) + (outside.length === 1 ? " is" : " are") + " set up in Tally itself, not for the employees sent: leaving them out again does not help. In Tally open " + q(outside) + " (Alter › Payroll Masters › Employee): check the name (an extra space or a line break at its end), that the employee is active, and that no pay head or the salary payable ledger allocates to them; then post again."] : [];
+  names = names.filter((n) => !outside.includes(n));
   const missing = names.filter((n) => !have.has(nkey(n))), there = names.filter((n) => have.has(nkey(n)));
-  const w = [missing.length ? empsMissingWords(missing) : ""];
+  const w = head.concat([missing.length ? empsMissingWords(missing) : ""]);
   if (there.length) w.push(tallySaid(there) + " FinCom’s copy of Tally has " + q(there) + " as " + (there.length === 1 ? "an employee" : "employees") + " in Tally’s payroll, so Tally refused the voucher as it was sent, not for a missing employee.");
   return w.filter(Boolean).join(" ");
 }
@@ -376,6 +432,8 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
   if (kept) await kept;
   if (out && out.job && out.job.id) d.job = out.job.id;
   let r = resultOf(x, out, A, (m) => plainPayrollWhy(m, (s) => A.plainWhy(s, co.id), ctx));
+  // next-fix-pay-checking: the names Tally refused that are not in this voucher (the page never offers to leave them out)
+  if (r.refused && r.refused.length) { const inV = new Set(v.employees.map((e) => nkey(e.name))), outV = r.refused.filter((n) => !inV.has(nkey(n))); if (outV.length) r.notInVoucher = outV; }
   // (fifth review) the posting computer's own record (alreadySent) counts only for a byte-identical resend: else that
   // computer sent other contents under this id, and nothing more is sent
   if (!r.ok && r.state === "sent" && r.onWay !== undefined && x && x.alreadySent === true && !(prevSent && prevSent.xml === xml)) r = { ok: false, state: "failed", msg: "", existed: false, otherSend: true };
