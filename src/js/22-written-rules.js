@@ -395,7 +395,7 @@ function suggestAll(rows, onlyOpen, go){
   const sw = typeof bankSalaryWant === "function" && bankSalaryWant(!!go);
   if (!go){ rows.forEach(one); end(); return; }
   return (async () => {
-    if (sw){ await sw; if (!go()) return false; }
+    if (sw){ await Promise.race([sw, new Promise(r => setTimeout(r, 3000))]); if (!go()) return false; }
     for (let i = 0, t = 0; i < rows.length; i++){
       if (Date.now() - t > 30){ await upTurn(); if (!go() || (n && b.sugN !== n)) return false; moved(); t = Date.now(); }
       one(rows[i]);
@@ -545,7 +545,7 @@ async function uploadStatements(files, force, opts){
       if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))){ if (typeof bankSayStop === "function") bankSayStop(b, file, files, res); if (newAcc){ co.bankAccounts = co.bankAccounts.filter(a => a !== acc); Store.saveCompany(co); } b.busy = ""; render(); return res; }
       st.otherClient = other ? other.name : "";
       if (typeof upStep == "function") await upStep("match");
-      if (typeof bankSalaryWant === "function") await bankSalaryWant(1);
+      if (typeof bankSalaryWant === "function") await Promise.race([bankSalaryWant(1), new Promise(r => setTimeout(r, 3000))]);
       // another client (or this one afresh) opened while the file was read: the statement is kept under its own client,
       // written there, never on the page open now (audit of 22-Nov-2026), and suggested when its page is opened
       if (B() !== b){ const here = await bankFileAway(b.cid, st, rows, x.nk, file) === "open"; if (!(typeof bankSayOk === "function" && bankSayOk(b, file, st, x, newAcc, parsed))) toast(file.name + (here ? " was added: choose it in the list of statements to see its lines." : " was kept under " + co.name + ": open that client to see it.")); if (here) render(); continue; }

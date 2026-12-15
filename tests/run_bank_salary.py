@@ -258,6 +258,48 @@ with sync_playwright() as p:
     ok(isinstance(got, list) and got[0] == {"keys": ["202611|kavitarao"]} and got[1] is None, "(10) read again: the salary month carried; a line turned round drops it (%s)" % got)
 
     ok(not errors, "no page errors (%s)" % errors[:3])
+
+    # (11) the salary match's own file cannot be fetched: tried once, again at most once a minute, three times a session;
+    # the page goes on without it (a fresh page: nothing kept of the file)
+    def fresh(handler):
+        ctx = br.new_context(viewport={"width": 1440, "height": 950}); hits = []
+        def on_route(route):
+            hits.append(route.request.url); handler(route)
+        ctx.route(re.compile(r".*/assets/22-bank-salary-[^/]*\.js(\?.*)?$"), on_route)
+        pg2 = ctx.new_page(); errs = []; pg2.on("pageerror", lambda e: errs.append(str(e)))
+        pg2.goto("http://localhost:%d/" % PORT); pg2.wait_for_timeout(2500)
+        pg2.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg2.wait_for_timeout(800)
+        return ctx, pg2, hits, errs
+    ctx, pg2, hits, errs = fresh(lambda route: route.abort())
+    pg2.evaluate(SETUP, [G, EMPS, LINES]); pg2.wait_for_timeout(800)
+    got = pg2.evaluate("async () => { const a = []; for (let i = 0; i < 5; i++){ a.push(await bankSalaryReady()); suggestAll(B().rows, true); } await suggestAll(B().rows, true, () => true); return a; }")
+    pg2.wait_for_timeout(500)
+    ok(len(hits) == 1 and got == [False] * 5, "(11) the file blocked: fetched once for every ask within the minute (%d fetches, %s)" % (len(hits), got))
+    ok(not pg2.evaluate("B().rows.some(r => r.sal)") and pg2.evaluate("B().rows.find(r => r.id === 's4').ledger") == "Rohan Metals", "(11) the lines suggested without it, as before")
+    # a minute on (the page's clock moved): one more try; after the third failure none
+    n = []
+    for k in range(1, 5):
+        pg2.evaluate("(k) => { const real = Date.__real || (Date.__real = Date.now); Date.now = () => real() + k * 61000; }", k)
+        pg2.evaluate("async () => { await bankSalaryReady(); await bankSalaryReady(); }"); pg2.wait_for_timeout(300); n.append(len(hits))
+    ok(n == [2, 3, 3, 3], "(11) a minute later one more try each time, three in all, then none (%s)" % n)
+    ok(not errs, "(11) no page errors (%s)" % errs[:2])
+    ctx.close()
+
+    # (12) the file stalled: an upload does not wait for it more than 3 s; its salary line comes when the file does
+    held = []
+    ctx, pg2, hits, errs = fresh(lambda route: held.append(route))
+    pg2.evaluate(SETUP, [G, EMPS, LINES]); pg2.wait_for_timeout(500)
+    csv = "Date,Narration,Withdrawal,Deposit,Balance\n02-01-2027,NEFT DR-HDFC0001234-SANJAY DAS-NETBANK-SALARY DEC,30500.00,,454500.00\n02-01-2027,NEFT DR-ICIC0000456-ROHAN METALS-NETBANK-INV 9,1000.00,,453500.00\n"
+    up = pg2.evaluate("""async (csv) => { window.charge = async () => true; const t0 = Date.now(); const f = new File([csv], 'jan.csv', {type: 'text/csv'});
+      const res = await uploadStatements([f], null, {byHand: true}); const r = B().rows.find(x => /SANJAY/.test(x.narr));
+      return {ms: Date.now() - t0, status: res && res[0] && res[0].status, sal: !!(r && r.sal), n: B().rows.length}; }""", csv)
+    ok(up["status"] == "added" and up["n"] == 2 and up["ms"] < 3800 and not up["sal"] and len(held) == 1, "(12) the file stalled: the statement added within about 3 s, without the salary match yet (%s, %d held)" % (up, len(held)))
+    for r in held: r.continue_()
+    pg2.wait_for_timeout(1500)
+    late = pg2.evaluate("() => { const r = B().rows.find(x => /SANJAY/.test(x.narr)); return [r.ledger, r.srcLabel, r.sal && r.sal.keys]; }")
+    ok(late == ["Salary Payable", "Salary for Dec 2026: Sanjay Das", ["202612|sanjaydas"]], "(12) the file came later: the line suggested again by itself (%s)" % late)
+    ok(not errs, "(12) no page errors (%s)" % errs[:2])
+    ctx.close()
     br.close()
 print("\n%d failed" % len(fails) if fails else "\nall passed")
 raise SystemExit(1 if fails else 0)

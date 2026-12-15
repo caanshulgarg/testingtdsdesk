@@ -6,7 +6,10 @@ import "../../../src/js/22-bank-guards.js";
 // its own file (the first file is at its budget), fetched once by the one loader, bankSalaryReady (true when in, false
 // when it could not be fetched). bankSalaryWant(wait), what suggestAll (src/js/22) asks first: the file fetched, then its
 // own bankSalWant (the client's books opened, and the lines suggested again when what was missing comes)
-let salP = null;
-const salReady = () => salP || (salP = import("../../../src/js/22-bank-salary.js").then(() => true, () => { salP = null; return false; }));
+// A failed fetch is tried again at most once a minute, and three times a session. A caller awaits the file at most 3 s
+// (src/js/22): one that came later is taken as not awaited (wait false), so the lines are suggested again when it comes
+let salP = null, salFail = 0, salAt = 0;
+const salReady = () => salP || (salFail >= 3 || Date.now() - salAt < 60000 ? Promise.resolve(false)
+  : (salP = import("../../../src/js/22-bank-salary.js").then(() => true, () => { salP = null; salFail++; salAt = Date.now(); return false; })));
 globalThis.bankSalaryReady = salReady;
-globalThis.bankSalaryWant = (wait) => { const had = typeof bankSalaryMatch === "function"; return salReady().then((ok) => ok && bankSalWant(wait, had)); };
+globalThis.bankSalaryWant = (wait) => { const had = typeof bankSalaryMatch === "function", t = Date.now(); return salReady().then((ok) => ok && bankSalWant(wait && Date.now() - t < 2900, had)); };
