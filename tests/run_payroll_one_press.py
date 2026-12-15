@@ -57,6 +57,7 @@ import * as T from "../app/src/lib/payrollPost.js";
 import * as J from "../server/_shared/dailyjournals.js";
 import { booksOf, gstOf, nightInput } from "../server/assistant-night/nightinput.js";
 import { gstRows, head, L, keepFiled } from "./daily2_books.mjs";
+import { fpOf } from "../server/_shared/payrollleftout.js";
 const [ROWS, HEADS, LEDGERS, MAPPED, DUP] = JSON.parse(process.argv[1]);
 const heads = Object.fromEntries(Object.entries(HEADS).map(([n, [type, stat]]) => [n, { type, stat }]));
 const al = [];
@@ -78,29 +79,42 @@ out.words = out.dups.map((d) => T.dupWords(d, "202611"));
 const co = { id: "c1", payrollLines: MAPPED, payrollLinesInfo: { method: "tally" }, payrollMethod: { value: "tally" } };
 const base = { co, ym: "202611", rows: ROWS, date: "2026-11-30", pay, ledgers: Object.keys(LEDGERS), books: { vouchers: vouchers.slice(0, 1) } };
 const lo = (o) => Object.assign({}, co, { payrollLeftOut: { "202611": o } });
-const EMPS = ["Arun  Mehta"];
+const EMPS = ["Arun  Mehta"], FP = fpOf(vouchers[0]), FPJ = fpOf(vouchers[1]);
 const p0 = T.prepare(base);
 out.p0 = { n: p0.vouchers.length, problems: p0.problems };
-const p1 = T.prepare(Object.assign({}, base, { co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS }], include: [] }) }));
+const p1 = T.prepare(Object.assign({}, base, { co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS, fp: FP }], include: [] }) }));
 out.p1 = { names: nm(p1), problems: p1.problems, net: p1.vouchers.reduce((s, v) => s + v.net, 0), leftOut: p1.leftOut.map((x) => x.name) };
-const p2 = T.prepare(Object.assign({}, base, { co: lo({ out: [], include: [{ vid: DUP.guid, name: "Arun Mehta", emps: EMPS }] }) }));
+const p2 = T.prepare(Object.assign({}, base, { co: lo({ out: [], include: [{ vid: DUP.guid, name: "Arun Mehta", emps: EMPS, fp: FP }] }) }));
 out.p2 = { names: nm(p2), problems: p2.problems };
 // a voucher carrying someone else too (not on the sheet): one person out never passes it over
-const p3 = T.prepare(Object.assign({}, base, { co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS.concat(["Zed Other"]) }], include: [] }) }));
+const payZ = Object.assign({}, pay, { allocs: al.concat([{ guid: DUP.guid, day: DUP.day, head: "Basic Pay", employee: "Zed Other", amt: -1000 }]) });
+const p3 = T.prepare(Object.assign({}, base, { pay: payZ, co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS.concat(["Zed Other"]), fp: FP }], include: [] }) }));
 out.p3 = { n: p3.vouchers.length, problems: p3.problems.slice(0, 1) };
 // a stale choice: voucher 11 gone from the books (deleted in Tally, read again): nobody left out
-const p4 = T.prepare(Object.assign({}, base, { books: { vouchers: [] }, pay: Object.assign({}, pay, { allocs: al.filter((a) => a.guid !== DUP.guid) }), co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS }], include: [] }) }));
+const p4 = T.prepare(Object.assign({}, base, { books: { vouchers: [] }, pay: Object.assign({}, pay, { allocs: al.filter((a) => a.guid !== DUP.guid) }), co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS, fp: FP }], include: [] }) }));
 out.p4 = { names: nm(p4), leftOut: p4.leftOut.length };
 // a journal as a left-out voucher (by hand, or an older record): never passed over, nobody left out
-const p5 = T.prepare(Object.assign({}, base, { books: { vouchers: vouchers.slice(0, 2) }, co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS }, { name: "Divya Shah", vid: "j7", emps: ["Divya Shah"] }], include: [] }) }));
+const p5 = T.prepare(Object.assign({}, base, { books: { vouchers: vouchers.slice(0, 2) }, co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS, fp: FP }, { name: "Divya Shah", vid: "j7", emps: ["Divya Shah"], fp: FPJ }], include: [] }) }));
 out.p5 = { names: nm(p5), leftOut: p5.leftOut.map((x) => x.name) };
 // two people in one voucher, both on the sheet: Include anyway for one is that one only
 const al2 = al.concat(DUP.earn.map(([h, a]) => ({ guid: DUP.guid, day: DUP.day, head: h, employee: "Bina Rao", amt: -a })));
 const pay2 = Object.assign({}, pay, { allocs: al2 });
 out.dups2 = T.dupGuard({ ym: "202611", rows: ROWS, pay: pay2, books: { vouchers: vouchers.slice(0, 1) }, payable: "Salary Payable" }).map((d) => [d.name, d.emps.length]);
 const both = ["Arun  Mehta", "Bina Rao"];
-const p6 = T.prepare(Object.assign({}, base, { pay: pay2, co: lo({ out: [{ name: "Bina Rao", vid: DUP.guid, emps: both }], include: [{ vid: DUP.guid, name: "Arun Mehta", emps: both }] }) }));
+const p6 = T.prepare(Object.assign({}, base, { pay: pay2, co: lo({ out: [{ name: "Bina Rao", vid: DUP.guid, emps: both, fp: FP }], include: [{ vid: DUP.guid, name: "Arun Mehta", emps: both, fp: FP }] }) }));
 out.p6 = { names: nm(p6), problems: p6.problems };
+// (re-review S1) voucher 11 altered in Tally since the choice (Bina Rao added: its amounts moved): the choice ignored
+const altered = Object.assign({}, vouchers[0], { ent: vouchers[0].ent.map((e) => (e.l === "Basic Pay" ? { l: e.l, a: e.a - 6000 } : e.l === "Salary Payable" ? { l: e.l, a: e.a + 6000 } : e)) });
+const p7 = T.prepare(Object.assign({}, base, { pay: pay2, books: { vouchers: [altered] }, co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS, fp: FP }], include: [] }) }));
+out.p7 = { n: p7.vouchers.length, leftOut: p7.leftOut.length, problems: p7.problems.slice(0, 1) };
+// the same fingerprint but Tally's payroll read shows Bina Rao in it too: who it carries now decides, named
+const p8 = T.prepare(Object.assign({}, base, { pay: pay2, co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS, fp: FP }], include: [] }) }));
+out.p8 = { n: p8.vouchers.length, problems: p8.problems.slice(0, 1) };
+// (S3) a voucher of type "Salary" paying earnings by employee: a payroll voucher for the guard and for prepare alike
+const salT = Object.assign({}, vouchers[0], { type: "Salary" }), paySal = Object.assign({}, pay, { vouchers: Object.assign({}, pay.vouchers, { [DUP.guid]: { day: DUP.day, type: "Salary", no: DUP.no } }) });
+out.dupsSal = T.dupGuard({ ym: "202611", rows: ROWS, pay: paySal, books: { vouchers: [salT] }, payable: "Salary Payable" }).map((d) => [d.name, d.kind]);
+const p9 = T.prepare(Object.assign({}, base, { pay: paySal, books: { vouchers: [salT] }, co: lo({ out: [{ name: "Arun Mehta", vid: DUP.guid, emps: EMPS, fp: fpOf(salT) }], include: [] }) }));
+out.p9 = { names: nm(p9), problems: p9.problems };
 // the month split one part per employee Tally refused
 const clean = Object.assign({}, base, { books: { vouchers: [] }, pay: Object.assign({}, pay, { allocs: al.filter((a) => a.guid !== DUP.guid) }) });
 const full = T.prepare(clean);
@@ -112,20 +126,25 @@ out.split = sp.why ? { why: sp.why } : { part: sp.part.map((v) => [v.id, v.emplo
 const sheet = [{ name: "Rohan Madeup", month: "202610", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200, net: 47300, src: "manual" },
   { name: "Asha Verma", month: "202610", date: "2026-10-31", gross: 30000, tds: 0, profTax: 200, net: 29800, src: "manual" }];
 const PL = { "Salary": "Indirect Expenses", "TDS on Salary 192": "Duties & Taxes", "Professional Tax Payable": "Duties & Taxes", "Salary Payable": "Provisions" };
-const input = (c, vt) => { const rw = gstRows({ ym: "202610", filed: "", extraLedgers: PL, items: [{ key: "salary", item: "", ord: 0, data: sheet, deleted: false }] });
-  Object.assign(rw.co, c); const g = vt === "Payroll" ? "pv" : "p0"; rw.heads.push(head(g, "2026-10-31", vt || "Journal", "")); rw.lines.push(L(g, "Salary", -50000), L(g, "Salary Payable", 50000));
+const input = (c, vt, amt) => { amt = amt || 50000; const rw = gstRows({ ym: "202610", filed: "", extraLedgers: PL, items: [{ key: "salary", item: "", ord: 0, data: sheet, deleted: false }] });
+  Object.assign(rw.co, c); const g = vt && vt !== "Journal" ? "pv" : "p0"; rw.heads.push(head(g, "2026-10-31", vt || "Journal", "")); rw.lines.push(L(g, "Salary", -amt), L(g, "Salary Payable", amt));
   keepFiled(rw, "20261123"); const b = booksOf(rw), gst = gstOf(rw, b, "20261123");
   return nightInput(rw, b, { today: "20261123", bankRecs: [], inboxRecs: [], entryRecs: [], twob: [], gst, prior: [], jobs: {}, draftRecs: [], payHeads: [] }); };
+const NFP = fpOf({ ent: [{ a: -50000 }, { a: 50000 }] }), NFP2 = fpOf({ ent: [{ a: -56000 }, { a: 56000 }] });
 const T0 = { payrollMethod: { value: "tally" } }, LO = (o) => Object.assign({}, T0, { payrollLeftOut: { "202610": o } });
 const kind = (r) => [r.kind, r.entry ? r.entry.voucher.n : null, r.entry ? r.entry.voucher.gross : null];
 out.night = {
   before: [J.payrollNow("202610", input(T0)).kind, J.payrollNow("202610", input(T0)).words],
-  journalOut: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "p0", emps: ["Rohan Madeup"] }] })))),
-  journalNotIt: kind(J.payrollNow("202610", input(LO({ include: [{ vid: "p0", journal: true }] })))),
-  pvOut: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup"] }] }), "Payroll"))),
-  pvOther: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup", "Zed Other"] }] }), "Payroll"))),
-  pvStale: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "gone", emps: ["Rohan Madeup"] }] }), "Payroll"))),
-  none: J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup", "Asha Verma"] }, { name: "Asha Verma", vid: "pv", emps: ["Rohan Madeup", "Asha Verma"] }] }), "Payroll")).kind,
+  journalOut: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "p0", emps: ["Rohan Madeup"], fp: NFP }] })))),
+  journalNotIt: kind(J.payrollNow("202610", input(LO({ include: [{ vid: "p0", journal: true, fp: NFP }] })))),
+  pvOut: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup"], fp: NFP }] }), "Payroll"))),
+  pvOther: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup", "Zed Other"], fp: NFP }] }), "Payroll"))),
+  pvAltered: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup"], fp: NFP }] }), "Payroll", 56000))),
+  pvAlteredMatch: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup"], fp: NFP2 }] }), "Payroll", 56000))),
+  salaryType: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup"], fp: NFP }] }), "Salary"))),
+  journalAltered: kind(J.payrollNow("202610", input(LO({ include: [{ vid: "p0", journal: true, fp: NFP }] }), "Journal", 56000))),
+  pvStale: kind(J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "gone", emps: ["Rohan Madeup"], fp: NFP }] }), "Payroll"))),
+  none: J.payrollNow("202610", input(LO({ out: [{ name: "Rohan Madeup", vid: "pv", emps: ["Rohan Madeup", "Asha Verma"], fp: NFP }, { name: "Asha Verma", vid: "pv", emps: ["Rohan Madeup", "Asha Verma"], fp: NFP }] }), "Payroll")).kind,
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -143,7 +162,10 @@ ok(len(N.get("words", [])) == 2 and N["words"][1] == "Tally has a salary journal
 ok(N["p0"]["n"] == 0 and "Tally already has a payroll entry for Nov 2026 that FinCom did not post" in N["p0"]["problems"][0], "no choice made: nothing built, the month in Tally said (as before)")
 ok(N["p1"]["names"] == NAMES[1:] and not N["p1"]["problems"] and N["p1"]["leftOut"] == ["Arun Mehta"] and round(N["p1"]["net"], 2) == NET(NAMES[1:]), "left out: the voucher without Arun Mehta, nothing in the way, the others' net (%s)" % N["p1"])
 ok(N["p2"]["names"] == NAMES and not N["p2"]["problems"], "included anyway: everyone in the voucher, Tally's voucher 11 no reason to stop (%s)" % N["p2"])
-ok(N["p3"]["n"] == 0 and "did not post" in (N["p3"]["problems"] or [""])[0], "voucher 11 carrying someone else too: one person out never passes it over; the month stops as before (%s)" % N["p3"])
+ok(N["p3"]["n"] == 0 and "also carries Zed Other" in (N["p3"]["problems"] or [""])[0], "voucher 11 carrying someone else too: never passed over; the month stops, the other person named (%s)" % N["p3"])
+ok(N["p7"]["n"] == 0 and N["p7"]["leftOut"] == 0, "S1: voucher 11 altered in Tally since the choice: the choice ignored, nothing passed over (%s)" % N["p7"])
+ok(N["p8"]["n"] == 0 and "also carries Bina Rao" in (N["p8"]["problems"] or [""])[0], "S1: Tally's payroll read shows Bina Rao in voucher 11 now: not passed over, Bina named (%s)" % N["p8"])
+ok(N["dupsSal"] == [["Arun Mehta", "payroll"]] and N["p9"]["names"] == NAMES[1:] and not N["p9"]["problems"], "S3: a “Salary”-typed voucher paying earnings: the guard and prepare agree (%s %s)" % (N["dupsSal"], N["p9"]))
 ok(N["p4"]["names"] == NAMES and N["p4"]["leftOut"] == 0, "a stale choice (voucher 11 no longer in the books): ignored, nobody left out (%s)" % N["p4"])
 ok("Divya Shah" in N["p5"]["names"] and N["p5"]["leftOut"] == ["Arun Mehta"], "a journal recorded as a reason to leave someone out: ignored (%s)" % N["p5"])
 ok(sorted(N["dups2"]) == [["Arun Mehta", 2], ["Bina Rao", 2]], "two people in voucher 11, both on the sheet: each found, the voucher's two people with each (%s)" % N["dups2"])
@@ -158,6 +180,10 @@ ok(nt.get("journalOut", [""])[0] == "you", "a journal recorded as left out: stil
 ok(nt.get("journalNotIt") == ["made", 2, 80000], "the person said the journal is not this month's salary: the month made with everyone (%s)" % nt.get("journalNotIt"))
 ok(nt.get("pvOut") == ["made", 1, 30000], "a payroll voucher carrying only Rohan, Rohan left out: the month made without him (%s)" % nt.get("pvOut"))
 ok(nt.get("pvOther", [""])[0] == "you", "a payroll voucher carrying Rohan and someone else: never passed over, Needs you (%s)" % nt.get("pvOther"))
+ok(nt.get("pvAltered", [""])[0] == "you", "S1 (night): the voucher altered since the choice (another amount): not passed over, Needs you (%s)" % nt.get("pvAltered"))
+ok(nt.get("pvAlteredMatch") == ["made", 1, 30000], "the choice made again on the altered voucher: honoured (%s)" % nt.get("pvAlteredMatch"))
+ok(nt.get("salaryType") == ["made", 1, 30000], "S3 (night): a “Salary”-typed voucher: a payroll voucher, Rohan left out (%s)" % nt.get("salaryType"))
+ok(nt.get("journalAltered", [""])[0] == "you", "a journal answered “not this month's salary”, altered since: asked again, Needs you (%s)" % nt.get("journalAltered"))
 ok(nt.get("pvStale", [""])[0] == "you", "a left-out choice naming a voucher no longer in the books: ignored (%s)" % nt.get("pvStale"))
 ok(nt.get("none") == "none", "everyone left out: nothing to make")
 
@@ -242,6 +268,9 @@ SEED = """([data, o]) => { S.firm.firmName = "Sample & Co"; o = o || {};
   LK.cloudFresh = async () => { window.__f.fresh++; window.__f.order.push("fresh"); };
   Payroll.into = async (x) => { window.__f.into++; window.__f.order.push("employees"); x.payroll = JSON.parse(JSON.stringify(S.books.payroll)); };
   Bridge.post = async (pl) => { const F = window.__f; F.posts.push(JSON.parse(JSON.stringify(pl))); F.order.push("post"); await new Promise((r) => setTimeout(r, 150));
+    // F.leave: the person leaves the page while this posting is on its way
+    if (F.leave) { F.leave = false; S.booksTab = "sales"; render(); await new Promise((r) => setTimeout(r, 100)); }
+    if ((pl.masters || []).length) return {ok: true, company: pl.company, results: pl.masters.map((m) => ({id: m.id, ok: true, created: 1, word: "Created in Tally"}))};
     const vs = (pl.vouchers || []).map((v) => { const names = (v.xml.match(/<EMPLOYEENAME>([^<]*)<\\/EMPLOYEENAME>/g) || []).map((x) => x.replace(/<\\/?EMPLOYEENAME>/g, "")), bad = names.filter((n) => F.refuse.includes(n));
       if (!bad.length) return {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"};
       const m = "Tally's reply: created 0 of 1, exceptions " + bad.length + ": " + bad.map((n) => "Cost Centre '" + n + "' does not exist!").join(" | ");
@@ -355,7 +384,8 @@ try:
         ok("101" in txt(pg, "[data-waiting]") and "4 employees posted to Tally" in txt(pg, "[data-waiting]"), "4 posted (voucher 101) said (%s)" % txt(pg, "[data-waiting]")[:120])
         shot(pg, "refused")
         pg.evaluate("() => { window.__f.refuse = []; window.__f.posts = []; return true; }")
-        pg.evaluate(GATE); pg.click("[data-post-one='Bina Rao']"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
+        # (re-review S2) two presses at once: one posting
+        pg.evaluate(GATE); pg.evaluate("() => { const b = document.querySelector(\"[data-post-one='Bina Rao']\"); b.click(); b.click(); return true; }"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
         ps = F(pg, "posts")
         ok(len(ps) == 1 and emps_of(ps[0]) == ["Bina Rao"] and ps[0]["vouchers"][0]["id"].endswith("-p2"), "Post now: Bina Rao alone, in her own part (p2) (%s)" % [(x["vouchers"][0]["id"], emps_of(x)) for x in ps])
         ok(pg.locator("[data-wait-emp]").count() == 1 and pg.locator("[data-post-one='Chetan Kumar']").count() == 1 and F(pg, "entry")["state"] == "ready", "Chetan Kumar still waiting; the month not done yet")
@@ -398,6 +428,17 @@ try:
         ok(pg.locator("[data-run-stop]").count() == 1, "Stop offered while reading")
         pg.click("[data-run-stop]"); wait_run(pg, 30000)
         ok(not F(pg, "posts") and runst(pg).get("read") == "bad" and "Stopped" in txt(pg, "[data-run-step=read]") and not pg.locator("[data-approve]").is_disabled(), "stopped: nothing posted, said, Post again open (%s)" % runst(pg))
+
+        print("== 9. (S2) the page left while posting: nothing more sent (no split after a refusal, no salary after creating)")
+        open_month(pg, {})
+        pg.evaluate("() => { const F = window.__f; F.refuse = ['Bina Rao', 'Chetan Kumar']; F.leave = true; return true; }")
+        press(pg); pg.wait_for_timeout(5000)
+        ok(len(F(pg, "posts")) == 1, "refused, then the page left: the others not posted by a press nobody watches (%d postings)" % len(F(pg, "posts")))
+        open_month(pg, {"notYet": ["Farid Khan"]})
+        pg.evaluate("() => { const F = window.__f; F.leave = true; return true; }")
+        press(pg); pg.wait_for_timeout(6000)
+        ps = F(pg, "posts")
+        ok(len(ps) == 1 and ps[0].get("masters") and not ps[0].get("vouchers"), "the employee created, then the page left: no salary posted (%s)" % [(len(x.get("masters") or []), len(x.get("vouchers") or [])) for x in ps])
 
         print("== 8. Tally refuses two, its answer still holding FinCom's id: the retire route, then the others posted")
         open_month(pg, {})

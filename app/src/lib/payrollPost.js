@@ -19,7 +19,7 @@ import { sheetMonth, earningHead, notSalaryHeadName } from "../../../server/_sha
 import { partsIn, tpPrefix, tpIdRe, tpClient, tpPartNo, tpOld } from "../../../server/_shared/tpparts.js";
 import { linesOf } from "../../../server/_shared/dailyjournals.js";
 import { hiddenNamesFor } from "./hiddenNames.js";
-import { leftOutOf, keyOf as loKey } from "../../../server/_shared/payrollleftout.js";
+import { leftOutOf, keyOf as loKey, fpOf as vFp } from "../../../server/_shared/payrollleftout.js";
 
 export const NEED = "2.5.18";
 export const OLD_BRIDGE = "Install FinCom Bridge " + NEED + " to post Tally Payroll";
@@ -247,7 +247,8 @@ export function prepare(o0) {
   // (next-payroll-easy) the employees Tally already has a payroll entry for this month, left out on the Payroll page
   // (co.payrollLeftOut: payrollleftout.js), are not in the voucher, as the night's builder leaves them out; Tally's entries
   // passed over (theirs, and those included anyway) are no "payroll entry FinCom did not post"
-  const lo = leftOutOf(o0.co, o0.ym, { vouchers: ((o0.books || {}).vouchers) || [] }), o = lo.names.size ? Object.assign({}, o0, { rows: (o0.rows || []).filter((r) => !lo.names.has(loKey(r && r.name))) }) : o0;
+  const ph = ((o0.pay || {}).heads) || {};
+  const lo = leftOutOf(o0.co, o0.ym, { vouchers: ((o0.books || {}).vouchers) || [], allocs: ((o0.pay || {}).allocs) || [], earn: (h) => earningHead(h, (ph[h] || {}).type || "") }), o = lo.names.size ? Object.assign({}, o0, { rows: (o0.rows || []).filter((r) => !lo.names.has(loKey(r && r.name))) }) : o0;
   const co = o.co || {}, pay = o.pay || {}, heads = pay.heads || {};
   const emps0 = (pay.employees || []).filter((e) => e && e.name && !e.group && !e.gone);
   // (next-fix-payroll-flow) Tally's employees not read yet (its pay heads are): the sheet's names go as they are, and
@@ -276,6 +277,8 @@ export function prepare(o0) {
   there.unknown = there0.unknown.filter((x) => !lo.vouchers.has(String(x.id)));
   if (there.unknown.length) problems = ["FinCom’s copy of the books does not have the payroll entr" + (there.unknown.length === 1 ? "y" : "ies") + " of " + monLabel(o.ym) + " Tally has (" + named(there.unknown) + ") yet. Read the books again, so FinCom can tell whether it posted " + (there.unknown.length === 1 ? "it" : "them")].concat(problems);
   if (there.length) problems = ["Tally already has a payroll entry for " + monLabel(o.ym) + " that FinCom did not post (" + named(there) + "). Check it in Tally: FinCom does not post the month twice"].concat(problems);
+  // (re-review S3) one carrying someone besides those left out or included: named, so the person knows who
+  lo.partial.filter((x) => x.uncovered.length && there.some((t) => String(t.id) === x.vid)).forEach((x) => { problems = ["Tally’s payroll voucher " + (x.no || x.vid) + " for " + monLabel(o.ym) + " also carries " + x.uncovered.join(", ") + ", who " + (x.uncovered.length === 1 ? "is" : "are") + " not left out or included here: FinCom does not post the month while it could book " + (x.uncovered.length === 1 ? "them" : "them") + " twice. Check that voucher in Tally"].concat(problems); });
   if (noMark) problems = ["This client’s FinCom id has no letter or digit, so FinCom cannot mark its payroll in Tally. Ask FinCom support"].concat(problems);
   return { vouchers: missing.length || problems.length ? [] : out.vouchers, missing, problems, payable, plan,
     // (next-fix-payroll-flow) the pre-check: employees Tally's payroll lacks, and (a warning only) pay heads never set up for
@@ -309,7 +312,7 @@ export function dupGuard(o) {
     per.set(key, e); });
   per.forEach((e) => { const x = there.find((t) => String(t.id) === e.vid) || {};
     out.push({ name: sheet.get(e.k), vid: e.vid, no: String(x.no || ""), type: String(x.type || "Payroll"), day: String(x.day || ""), amount: Math.round(Math.abs(e.earn) * 100) / 100,
-      emps: Array.from((carries.get(e.vid) || new Map()).values()), kind: "payroll" }); });
+      emps: Array.from((carries.get(e.vid) || new Map()).values()), fp: vFp(V.get(e.vid)), kind: "payroll" }); });
   // a journal to the salary payable naming employees on the sheet (not FinCom's own: TDSDesk: in its narration)
   const words = (t) => " " + String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
   const longest = Array.from(sheet.entries()).sort((x, y) => words(y[1]).length - words(x[1]).length);
@@ -323,7 +326,7 @@ export function dupGuard(o) {
     longest.forEach(([k, name]) => { const w = words(name);
       if (centres.has(k)) { names.push(name); return; }
       if (w.trim() && narr.includes(w)) { names.push(name); narr = narr.split(w).join(" | "); } });
-    if (names.length) out.push({ vid: id, no: String(v.no || ""), type: String(v.type || "Journal"), day: String(v.date || "").replace(/-/g, ""), amount: Math.round(cr * 100) / 100, names, kind: "journal" });
+    if (names.length) out.push({ vid: id, no: String(v.no || ""), type: String(v.type || "Journal"), day: String(v.date || "").replace(/-/g, ""), amount: Math.round(cr * 100) / 100, names, fp: vFp(v), kind: "journal" });
   });
   return out;
 }

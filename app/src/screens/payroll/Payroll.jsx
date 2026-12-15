@@ -458,6 +458,8 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const pd = payData(), [, kick] = useState(0), label = PS.monLabel(ym), mon = monName(ym), running = ym === nowYm();
   const [ent, setEnt] = useState(undefined), [busy, setBusy] = useState(""), [res, setRes] = useState(null), [setup, setSetup] = useState(undefined), [past, setPast] = useState([]), [creating, setCreating] = useState(false);
   const [said, setSaid] = useState(null), [tick, setTick] = useState(0), [keepAsk, setKeepAsk] = useState(null);
+  // (re-review S2) one posting at a time from this page, whatever button started it (a second press while one goes: nothing)
+  const postingRef = useRef(false), stopRun = useRef(false), alive = useRef(true);
   useEffect(() => { let on = true; setEnt(undefined); TPost.loadEntry(co.id, ym).then((x) => on && setEnt(x)); return () => { on = false; }; }, [co.id, ym, res, tick]);
   useEffect(() => { let on = true; TPost.setupLink().then((x) => on && setSetup(x)); return () => { on = false; }; }, []);
   // the month's parts as their drafts say (Tally's answer for each; a part held back "waiting for Tally")
@@ -485,10 +487,13 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const dupsNow = tally ? TPost.dupGuard({ ym, rows, pay: pd, books: books(), payable: payableG }) : [];
   const pk = (d) => String(d.vid) + "|" + loKey(d.name);
   const incOf = () => { const m = (co.payrollLeftOut || {})[ym] || {}; return (Array.isArray(m.include) ? m.include : []).filter((x) => x && typeof x === "object"); };
-  const guardOf = (ds, inc) => { const incP = new Set(inc.filter((x) => !x.journal).map(pk)), incJ = new Set(inc.filter((x) => x.journal).map((x) => String(x.vid)));
+  // (re-review S1) a choice holds only for the voucher as it was when made (its fingerprint): one altered in Tally since is
+  // asked again (its people left out until the person says otherwise)
+  const fk = (x) => pk(x) + "|" + String(x.fp || ""), jk = (x) => String(x.vid) + "|" + String(x.fp || "");
+  const guardOf = (ds, inc) => { const incP = new Set(inc.filter((x) => !x.journal).map(fk)), incJ = new Set(inc.filter((x) => x.journal).map(jk));
     const pays = ds.filter((d) => d.kind === "payroll"), js = ds.filter((d) => d.kind === "journal");
-    return { out: pays.filter((d) => !incP.has(pk(d))).map((d) => ({ name: d.name, vid: d.vid, no: d.no, day: d.day, amount: d.amount, emps: d.emps, kind: d.kind })),
-      include: pays.filter((d) => incP.has(pk(d))).map((d) => ({ vid: d.vid, name: d.name, emps: d.emps, no: d.no, amount: d.amount })).concat(js.filter((d) => incJ.has(String(d.vid))).map((d) => ({ vid: d.vid, journal: true, no: d.no, amount: d.amount, names: d.names }))) }; };
+    return { out: pays.filter((d) => !incP.has(fk(d))).map((d) => ({ name: d.name, vid: d.vid, no: d.no, day: d.day, amount: d.amount, emps: d.emps, fp: d.fp, kind: d.kind })),
+      include: pays.filter((d) => incP.has(fk(d))).map((d) => ({ vid: d.vid, name: d.name, emps: d.emps, fp: d.fp, no: d.no, amount: d.amount })).concat(js.filter((d) => incJ.has(jk(d))).map((d) => ({ vid: d.vid, journal: true, fp: d.fp, no: d.no, amount: d.amount, names: d.names }))) }; };
   const guardNow = guardOf(dupsNow, incOf()), incKeys = new Set(guardNow.include.filter((x) => !x.journal).map(pk));
   const jAsk = dupsNow.filter((d) => d.kind === "journal" && !guardNow.include.some((x) => x.journal && String(x.vid) === String(d.vid)));
   const [jIn, setJIn] = useState({});
@@ -575,6 +580,11 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   // opt (next-fix-pay-stale): {remove: rows of the month FinCom's cloud holds and this copy lacks, the person chose to remove
   // from FinCom's copy (each by its id and the version shown)} or {keep: those rows, kept in the month here instead}
   const post = async (k, accept, again, opt) => {
+    if (postingRef.current) return null;
+    postingRef.current = true;
+    try { return await post0(k, accept, again, opt); } finally { postingRef.current = false; }
+  };
+  const post0 = async (k, accept, again, opt) => {
     opt = opt || {};
     setBusy("Checking again…"); setRes(null); setSaid(null); setKeepAsk(null);
     // (next-payroll-easy) the books and Tally's payroll as they are now (read again by the press itself), and the names the
@@ -594,6 +604,8 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
           c.created.forEach((n) => { if (!pdx.employees.some((x) => x && !x.group && nkey(x.name) === nkey(n))) pdx.employees.push({ guid: "new:" + n, name: n, parent: home.parent, category: home.category, group: false, pan: "", joined: "", left: "", designation: "", gone: false, fresh: true }); }); } } catch (x) { /* read again with the books */ }
         if (!c.ok) { setBusy(""); const rr = { ok: false, why: c.words || "Not created in Tally, so nothing was posted." }; setRes(rr); say(rr.why); return; }
         say(c.words); baseNow = baseF(); P = TPost.prepare(baseNow); k = "all";
+        // (re-review S2) the press stopped (or the page closed) while they were created: nothing posted, said
+        if (opt.fresh && (stopRun.current || !alive.current)) { setBusy(""); const rr = { ok: false, why: c.words + " Stopped before posting: nothing was sent to Tally for the salary." }; setRes(rr); return rr; }
         if (!P.vouchers.length) { setBusy(""); const rr = { ok: false, why: c.words + " Not posted yet: " + (P.problems[0] || "nothing to post") + "." }; setRes(rr); say(rr.why); return; }
       }
       const jm = k === "journal" || !tally;
@@ -730,7 +742,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   // payable; FinCom's entry made or made again in the same press as before); d not booked twice (dupGuard); e posted. Tally
   // refusing named employees: the others posted in the same press, each refused one listed with Tally's words, the fix and
   // its own Post now
-  const [run, setRun] = useState(null), stopRun = useRef(false), alive = useRef(true);
+  const [run, setRun] = useState(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; stopRun.current = true; }; }, []);
   const step = (k, st, w) => { if (alive.current) setRun((x) => (x ? Object.assign({}, x, { [k]: { state: st, words: w } }) : x)); };
   const writeGuard = (g) => {
@@ -740,9 +752,9 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     saveCo(co);
   };
   // Include anyway: that one person (voucher and name), never the whole voucher
-  const includeAnyway = (d, on) => { const inc = incOf().filter((x) => x.journal || pk(x) !== pk(d)).concat(on ? [{ vid: d.vid, name: d.name, emps: d.emps }] : []); writeGuard(guardOf(dupsNow, inc)); kick((x) => x + 1); };
+  const includeAnyway = (d, on) => { const inc = incOf().filter((x) => x.journal || pk(x) !== pk(d)).concat(on ? [{ vid: d.vid, name: d.name, emps: d.emps, fp: d.fp }] : []); writeGuard(guardOf(dupsNow, inc)); kick((x) => x + 1); };
   // a salary journal: "it is in there" (nothing posted for the month, said) or "it is not" (posted beside it, kept)
-  const answerJ = (d, notIt) => { setJIn((o) => Object.assign({}, o, { [d.vid]: !notIt })); const inc = incOf().filter((x) => !(x.journal && String(x.vid) === String(d.vid))).concat(notIt ? [{ vid: d.vid, journal: true }] : []); writeGuard(guardOf(dupsNow, inc)); kick((x) => x + 1); };
+  const answerJ = (d, notIt) => { setJIn((o) => Object.assign({}, o, { [d.vid]: !notIt })); const inc = incOf().filter((x) => !(x.journal && String(x.vid) === String(d.vid))).concat(notIt ? [{ vid: d.vid, journal: true, fp: d.fp }] : []); writeGuard(guardOf(dupsNow, inc)); kick((x) => x + 1); };
   const outNames = new Set(guardNow.out.map((x) => loKey(x.name))), rowsIn = rows.filter((r) => !outNames.has(loKey(r.name)));
   const nIn = (r) => ((r && r.proof) || []).filter((x) => x && x.state === "failed").flatMap((x) => (x.refused || []).filter((n) => !(x.notInVoucher || []).includes(n)));
   const tallySaid = (r, n) => { const f = ((r && r.proof) || []).find((x) => x && x.state === "failed" && (x.refused || []).includes(n)) || {};
@@ -816,6 +828,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
           await PR.readLatest(co, { label, say: (w) => step("post", "now", w), stop: halt });
           if (halt()) return stopped("post");
         }
+        if (halt()) return stopped("post");
         step("post", "now", "Tally refused " + plural(ref.length, "employee") + " (" + ref.join(", ") + "): posting the other " + others + " now…");
         r = await post("part", false, false, { names: ref, each: true, heldWhy, fresh: true });
       }
