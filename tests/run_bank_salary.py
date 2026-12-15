@@ -23,7 +23,10 @@ does not). Checked:
      Nov 2026 salary" (kept), the payment completing it "Rest of Nov 2026 salary" (closing the month); more than the net,
      "Salary: <employee> (...; not the net of a month ...)", no month taken; two employees named Kavita: the whole name
      only; a bulk salary payment of no month's total: the payable, unsplit, said; posted: one employee's payment, the whole
-     amount to their cost centre; a person's other ledger on a part frees it.
+     amount to their cost centre (only up to what the employee is owed: more, unsplit and said); a cheque saying no salary
+     or month is no part of a month; a person's other ledger on a part frees it.
+ (14) the review: such a payment is weak (an account-number match, a payee's own ledger, history to another ledger win);
+     never rent, EMI, cash, travel, a gift, an invoice; a bulk one never to a business, an account or the firm's own bank.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_salary.py"""
 import os, threading, functools, http.server, re
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -277,6 +280,7 @@ with sync_playwright() as p:
           ("n1", "2026-12-06", 12000, "NEFT DR-HDFC0001236-KAVITA SHARMA-NETBANK, MUM-N123456789012352-SAL"),
           ("n2", "2026-12-06", 15000, "NEFT DR-HDFC0001237-KAVITA-NETBANK, MUM-N123456789012353-TRANSFER"),
           ("b1", "2026-12-07", 100000, "BULK SALARY UPLOAD BATCH 21"),
+          ("c1", "2026-12-08", 12345, "CHQ PAID-000123-KAVITA RAO"),
           ("p2", "2026-12-10", 25500, "IMPS-412345678955-KAVITA RAO-HDFC-XXXXXXXX1234-SAL BAL"),
           ("p3", "2026-12-12", 10000, "IMPS-412345678956-KAVITA RAO-HDFC-XXXXXXXX1234-SALARY")]
     E(RESET, [EMPS2, ["202611"], NM, []]); pg.wait_for_timeout(300)
@@ -284,7 +288,7 @@ with sync_playwright() as p:
     SPLIT = "(E) => { S.books.payroll.allocs = S.books.payroll.allocs.concat(E.map(e => ({guid: 'g-202611', day: '20261128', head: 'Salary Payable', employee: e[0], amt: e[2]}))); S.books.payroll.employees = E.map((e, i) => ({guid: 'emp-' + i, name: e[0], category: '', group: false})); const b = B(); b.rows.forEach(r => { r.state = 'attention'; r.ledger = ''; r.sal = null; }); suggestAll(b.rows); }"
     E(SPLIT, EMPS2); pg.wait_for_timeout(300)
     def check13(tag):
-        p1, p2, p3, m1, n1, n2, b1 = [row(i) for i in ("p1", "p2", "p3", "m1", "n1", "n2", "b1")]
+        p1, p2, p3, m1, n1, n2, b1, c1 = [row(i) for i in ("p1", "p2", "p3", "m1", "n1", "n2", "b1", "c1")]
         ok(p1["led"] == "Salary Payable" and p1["label"] == "Part of Nov 2026 salary: Kavita Rao (\u20b920,000.00 of \u20b945,500.00)" and not keys("p1") and part("p1").startswith("202611|kavitarao~2000000~"),
            "(13%s) less than the net of her one open month: 'Part of Nov 2026 salary', the part kept, the month not closed (%s, %s)" % (tag, p1["label"], part("p1")))
         ok(p2["led"] == "Salary Payable" and p2["label"] == "Rest of Nov 2026 salary: Kavita Rao" and keys("p2") == ["202611|kavitarao"] and not part("p2"),
@@ -293,6 +297,9 @@ with sync_playwright() as p:
            "(13%s) one more after the month is closed: the plain note, nothing counted twice (%s)" % (tag, p3["label"]))
         ok(m1["led"] == "Salary Payable" and m1["label"] == "Salary: Arjun Nair (\u20b960,000.00; not the net of a month, so not settled against one)" and not keys("m1") and not part("m1"),
            "(13%s) more than the net: the plain note, no month taken (%s)" % (tag, m1["label"]))
+        ok(not (m1["sal"] or {}).get("cc") and "more than the salary Arjun Nair is owed" in m1["why"], "(13%s) more than the employee is owed: the payable whole, said (%s)" % (tag, m1["why"]))
+        ok(c1["led"] == "Salary Payable" and c1["label"] == "Salary: Kavita Rao (\u20b912,345.00; not the net of a month, so not settled against one)" and not keys("c1") and not part("c1"),
+           "(13%s) a cheque to Kavita Rao saying no salary or month: the plain note, no part of her month (%s)" % (tag, c1["label"]))
         ok(n1["label"] == "Part of Nov 2026 salary: Kavita Sharma (\u20b912,000.00 of \u20b933,000.00)" and part("n1").startswith("202611|kavitasharma~"),
            "(13%s) two employees named Kavita: KAVITA SHARMA is Kavita Sharma, by the whole name (%s)" % (tag, n1["label"]))
         ok(n2["src"] != "salary" and not n2["sal"] and "alary" not in (n2["label"] or ""), "(13%s) 'KAVITA' alone (no salary word): no employee, not salary (%s)" % (tag, n2))
@@ -302,19 +309,49 @@ with sync_playwright() as p:
     check13("")
     E("() => { suggestAll(B().rows, true); }")
     check13(", suggested again")
-    x = xml("m1")
-    ok("<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-60000.00</AMOUNT>\n<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<COSTCENTREALLOCATIONS.LIST>\n<NAME>Arjun Nair</NAME>\n<AMOUNT>-60000.00</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n</CATEGORYALLOCATIONS.LIST>" in x and cost_alloc_shape(x) == "",
-       "(13) posted: the payment of no month's net, the whole amount to Arjun Nair's cost centre (%s)" % x[:900])
+    x = xml("c1")
+    ok("<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-12345.00</AMOUNT>\n<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<COSTCENTREALLOCATIONS.LIST>\n<NAME>Kavita Rao</NAME>\n<AMOUNT>-12345.00</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n</CATEGORYALLOCATIONS.LIST>" in x and cost_alloc_shape(x) == "",
+       "(13) posted: the payment of no month's net (within what she is owed), the whole amount to Kavita Rao's cost centre (%s)" % x[:900])
+    xm = xml("m1")
+    ok("<AMOUNT>-60000.00</AMOUNT>" in xm and "CATEGORYALLOCATIONS" not in xm, "(13) posted: more than Arjun Nair is owed: the payable line unsplit, never a capped split")
     xp = xml("p1")
     ok("<NAME>Kavita Rao</NAME>\n<AMOUNT>-20000.00</AMOUNT>" in xp and cost_alloc_shape(xp) == "", "(13) posted: the part payment, the whole amount to Kavita Rao's cost centre")
     xb = xml("b1")
     ok("<AMOUNT>-100000.00</AMOUNT>" in xb and "CATEGORYALLOCATIONS" not in xb, "(13) posted: the bulk payment of no month's total, the payable line unsplit")
     # the person moves the part payment to another ledger: the part is freed, so the later payment is a part itself
     E("() => { CO(B().cid).bankAutoApply = false; bankSetLedger('p1', 'Staff Advance'); const r = B().rows.find(x => x.id === 'p2'); r.state = 'attention'; r.ledger = ''; r.sal = null; suggestAll(B().rows, true); }"); pg.wait_for_timeout(300)
-    ok(row("p1")["led"] == "Staff Advance" and not row("p1")["sal"] and row("p2")["label"] == "Part of Nov 2026 salary: Kavita Rao (\u20b925,500.00 of \u20b945,500.00)" and not keys("p2"),
-       "(13) the person's other ledger on the part: freed; the later payment is now a part, the month open (%s)" % row("p2")["label"])
+    ok(row("p1")["led"] == "Staff Advance" and not row("p1")["sal"] and not keys("p2") and not (row("p2")["label"] or "").startswith("Rest of") and not any("~fp-p1" in x for x in E("() => [...bankLinks(B().rows).p]")),
+       "(13) the person's other ledger on the part: freed; the later payment no longer closes the month (%s)" % row("p2")["label"])
     all_keys = E("() => B().rows.flatMap(r => (r.sal && r.sal.keys) || [])")
     ok(len(all_keys) == len(set(all_keys)), "(13) no employee-month on two lines (%s)" % all_keys)
+
+    # (14) the review of the change: a payment of no month's net is weak: a bill, an account number, history, a ledger by
+    # name or UPI wins over it; never rent, EMI, cash, travel, a gift, an invoice...; a bulk one never to a business payee,
+    # an account (A/C, an account number) or the firm's own bank account (that one never salary, even of a month's total)
+    E("""() => { const b = B(); b.ledgers.list.push({name: "Sanjay Das", group: "Sundry Creditors", acNo: "123456789012"}, {name: "Ramesh Contractor", group: "Sundry Creditors"},
+      {name: "Zen Payroll Services", group: "Sundry Creditors"}, {name: "Leela Iyer", group: "Sundry Creditors"}, {name: "Demo Bank Salary A/c", group: "Bank Accounts"}); Ledgers.ver++;
+      CO(b.cid).bankAccounts.push({id: "a2", bank: "Demo Bank", acct: "50200099887766", ledger: "Demo Bank Salary A/c"}); }""")
+    GL = [("g1", "2026-12-05", 99999, "NEFT DR-ICIC-SANJAY DAS-123456789012-SAL"),
+          ("g2", "2026-12-05", 64000, "NEFT-RAMESH CONTRACTOR-LABOUR WAGES NOV"),
+          ("g3", "2026-12-05", 5900, "NEFT-ZEN PAYROLL SERVICES-INV 77"),
+          ("g4", "2026-12-05", 150000, "TRF TO SALARY A/C 50200012345"),
+          ("g5", "2026-12-05", 25000, "NEFT DR-ICIC-ROHAN MEHTA-RENT DEC"),
+          ("g6", "2026-12-05", 8000, "IMPS-1234-ARJUN NAIR-TRAVEL"),
+          ("g7", "2026-12-05", 1000, "UPI/DR/1/MEERA PILLAI/x/gift"),
+          ("g8", "2026-12-05", 5000, "NEFT DR-HDFC-LEELA IYER-SALARY"),
+          ("g9", "2026-12-05", TOT, "NEFT-OWN TRANSFER-50200099887766-SALARY NOV 2026"),
+          ("g10", "2026-12-05", 12345, "CASH WITHDRAWAL KAVITA RAO"),
+          ("g11", "2026-12-05", 12345, "ACH DR EMI KAVITA RAO"),
+          ("g12", "2026-12-05", 99999, "NEFT DR-ICIC-SANJAY DAS-INV 445")]
+    E(RESET, [EMPS, ["202611"], GL, []]); pg.wait_for_timeout(300)
+    g1 = row("g1")
+    ok(g1["led"] == "Sanjay Das" and g1["src"] == "account" and not g1["sal"], "(14) a creditor of an employee's name with the bank account on its ledger: the account match kept (%s)" % g1)
+    g8 = row("g8")
+    ok(g8["src"] != "salary" and not g8["sal"], "(14) a ledger of the payee's own name: not the salary match, the line as before (%s)" % g8)
+    for i in ("g2", "g3", "g4", "g5", "g6", "g7", "g9", "g10", "g11", "g12"):
+        r = row(i)
+        ok(not r["sal"] and r["src"] != "salary" and not (r["label"] or "").startswith(("Salary:", "Salary payment (", "Part of", "Rest of", "Salary for")), "(14) not salary: %s (%s, %s)" % ([l[3] for l in GL if l[0] == i][0], r["led"], r["label"]))
+    ok(not E("() => [...bankLinks(B().rows).p]"), "(14) nothing taken by them")
 
     ok(not errors, "no page errors (%s)" % errors[:3])
 

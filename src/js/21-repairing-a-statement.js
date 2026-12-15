@@ -636,7 +636,7 @@ function suggestRow(row, ctx){
   const rule = findRule(ctx, d, dir);
   // a payment of the client's payroll (src/js/22-bank-salary.js): before a saved rule unless the rule names another ledger
   const sal = dir === "out" && typeof bankSalaryMatch === "function" ? bankSalaryMatch(row, ctx, rule) : null;
-  if (sal && sal.ledger) return sal;
+  if (sal && sal.ledger && !sal.weak) return sal;
   if (rule){
     const l = exactLedger(rule.ledger);
     if (l) return {ledger: l, level: rule.auto ? "auto" : "suggest", why: "Saved rule: " + (d.name || d.upi || "this narration") + " \u2192 " + l, label: "Saved rule", source: "rule"};
@@ -676,7 +676,8 @@ function suggestRow(row, ctx){
   const h = historyFor(row);
   if (h && h.ranked.length){
     const top = h.ranked.map(x => ({x, l: exactLedger(x.l)})).find(y => y.l);
-    if (top){
+    // (a salary payment of no month's net booked before to the payable: the salary note, which keeps the month's parts)
+    if (top && !(sal && sal.weak && top.l === sal.ledger)){
       // booked the same way at least twice and never differently: sure
       const consistent = h.kind !== "similar" && h.ranked.length === 1 && top.x.n >= 2;
       const sure = (p && p.ledger === top.l) || consistent;
@@ -684,7 +685,9 @@ function suggestRow(row, ctx){
         label: h.kind === "similar" ? "Similar past entry" : h.kind === "same" && h.own ? "Booked before" : "Past entries (" + top.x.n + ")", source: "history"};
     }
   }
-  if (p) return p;
+  // (next-fix-bank-salary2) a salary payment of no month's net: only when nothing above matched, and the name match below
+  // is none, the payable or a near one (a bulk narration's "SALARY" is near the Salary ledger), and no UPI match
+  const nm = () => {
   if (d.name){
     const pk = partyKey(d) || d.key;
     let best = ctx.simCache.get(pk);
@@ -704,7 +707,7 @@ function suggestRow(row, ctx){
     }
     if (best && best.s >= 0.85){
       const sure = best.s >= 0.99 && /sundry/i.test(best.l.group || "");
-      return {ledger: best.l.name, level: sure ? "auto" : "suggest", why: best.prefix ? "The shortened bank name \u201c" + d.name + "\u201d starts the Tally ledger \u201c" + best.l.name + "\u201d" : "Party name matches the Tally ledger \u201c" + best.l.name + "\u201d (" + Math.round(best.s * 100) + "%)", label: "Name match", source: "ledger"};
+      return {ledger: best.l.name, level: sure ? "auto" : "suggest", why: best.prefix ? "The shortened bank name \u201c" + d.name + "\u201d starts the Tally ledger \u201c" + best.l.name + "\u201d" : "Party name matches the Tally ledger \u201c" + best.l.name + "\u201d (" + Math.round(best.s * 100) + "%)", label: "Name match", source: "ledger", s: best.s};
     }
   }
   // UPI handle that spells a ledger name ("sharmastationery@okaxis")
@@ -715,6 +718,10 @@ function suggestRow(row, ctx){
       if (c.length === 1) return {ledger: c[0].l.name, level: "suggest", why: "The UPI handle " + d.upi + " matches the Tally ledger " + c[0].l.name, label: "UPI match", source: "ledger"};
     }
   }
+  }, n = nm();
+  if (sal && sal.weak && (!n || n.ledger === sal.ledger || n.s < 0.99)) return sal.weak(), sal;
+  if (p) return p;
+  if (n) return n;
   // what the firm's other clients call this payee
   const cross = crossSuggest(row, ctx);
   if (cross && cross.ledger){
