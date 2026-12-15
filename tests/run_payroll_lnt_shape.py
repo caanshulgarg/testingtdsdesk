@@ -234,12 +234,12 @@ try:
         ok(pg.locator("[data-step-done='2']").count() == 1, "Saved: step 2 folded")
         print("== 3. the one Post button")
         pg.evaluate(ENTRY); pg.evaluate(GATE); remount(pg)
-        fl = pg.evaluate("() => Array.from(document.querySelectorAll('[data-fix-emp]')).map((e) => e.getAttribute('data-fix-emp'))")
-        ok(sorted(fl) == sorted(NO_PF) and "PF isn’t in their past payroll entries" in txt(pg, "[data-fix-title]"), "PF never allocated in Tally: Tally needs something first, for those two only (%s)" % fl)
+        # (next-payroll-easy) no pre-send question for PF never allocated: the one press posts, Tally's reply decides
+        ok(pg.locator("[data-fix-title]").count() == 0 and pg.locator("[data-run]").count() == 1, "PF never allocated in Tally: no pre-send question; the step list and the one button")
         ok(pg.locator("[data-approve]:not([disabled])").count() == 1 and pg.locator("[data-need]").count() == 0, "posting all offered (Tally's reply decides), nothing “Before posting”")
         shot(pg, "4-approve", "[data-post]")
         pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => window.__f.posts.length > 0", timeout=15000); settle(pg, 1500)
-        ok("salary is in Tally" in txt(pg, "[data-posted]"), "posted (the bridge faked): Tally's answer shown (%s)" % txt(pg, "[data-step=post]")[:200])
+        ok("Done for Nov 2026" in txt(pg, "[data-posted]"), "posted (the bridge faked): Tally's answer shown (%s)" % txt(pg, "[data-step=post]")[:200])
         shot(pg, "5-posted", "[data-post]")
         vx = [v["xml"] for pl in pg.evaluate("() => window.__f.posts") for v in (pl.get("vouchers") or [])]
         ok(len(vx) == 1, "one voucher (%d)" % len(vx))

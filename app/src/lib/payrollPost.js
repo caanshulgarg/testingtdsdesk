@@ -19,6 +19,7 @@ import { sheetMonth, earningHead, notSalaryHeadName } from "../../../server/_sha
 import { partsIn, tpPrefix, tpIdRe, tpClient, tpPartNo, tpOld } from "../../../server/_shared/tpparts.js";
 import { linesOf } from "../../../server/_shared/dailyjournals.js";
 import { hiddenNamesFor } from "./hiddenNames.js";
+import { leftOutOf, keyOf as loKey } from "../../../server/_shared/payrollleftout.js";
 
 export const NEED = "2.5.18";
 export const OLD_BRIDGE = "Install FinCom Bridge " + NEED + " to post Tally Payroll";
@@ -242,7 +243,11 @@ export function employeesCheck(rows, pay) {
 // night entry's party, when it names one), skip (employees already in Tally in parts accepted as they are), partNo,
 // parts (the numbering of the rest)} -> {vouchers, missing (sheet heads with no pay head picked), problems (plain words:
 // what Tally lacks, what the bridge could not take), payable}
-export function prepare(o) {
+export function prepare(o0) {
+  // (next-payroll-easy) the employees Tally already has a payroll entry for this month, left out on the Payroll page
+  // (co.payrollLeftOut: payrollleftout.js), are not in the voucher, as the night's builder leaves them out; Tally's entries
+  // passed over (theirs, and those included anyway) are no "payroll entry FinCom did not post"
+  const lo = leftOutOf(o0.co, o0.ym), o = lo.names.size ? Object.assign({}, o0, { rows: (o0.rows || []).filter((r) => !lo.names.has(loKey(r && r.name))) }) : o0;
   const co = o.co || {}, pay = o.pay || {}, heads = pay.heads || {};
   const emps0 = (pay.employees || []).filter((e) => e && e.name && !e.group && !e.gone);
   // (next-fix-payroll-flow) Tally's employees not read yet (its pay heads are): the sheet's names go as they are, and
@@ -267,14 +272,57 @@ export function prepare(o) {
   let problems = out.problems.filter((p) => !/^Pick the pay head for /.test(p));
   if (!read) problems = ["FinCom has not read this company’s payroll from Tally yet (its employees and pay heads). Open the company in Tally and read the books again"];
   if (!payable && (o.ledgers || []).length) problems = problems.filter((p) => p !== "Pick the salary payable ledger").concat(["Tally has no salary payable ledger FinCom can tell (a ledger named like “Salary Payable”). Create it in Tally, or pick it on Payroll"]);
-  const there = payrollInTally(o.ym, pay, o.books);
+  const there0 = payrollInTally(o.ym, pay, o.books), there = there0.filter((x) => !lo.vouchers.has(String(x.id)));
+  there.unknown = there0.unknown.filter((x) => !lo.vouchers.has(String(x.id)));
   if (there.unknown.length) problems = ["FinCom’s copy of the books does not have the payroll entr" + (there.unknown.length === 1 ? "y" : "ies") + " of " + monLabel(o.ym) + " Tally has (" + named(there.unknown) + ") yet. Read the books again, so FinCom can tell whether it posted " + (there.unknown.length === 1 ? "it" : "them")].concat(problems);
   if (there.length) problems = ["Tally already has a payroll entry for " + monLabel(o.ym) + " that FinCom did not post (" + named(there) + "). Check it in Tally: FinCom does not post the month twice"].concat(problems);
   if (noMark) problems = ["This client’s FinCom id has no letter or digit, so FinCom cannot mark its payroll in Tally. Ask FinCom support"].concat(problems);
   return { vouchers: missing.length || problems.length ? [] : out.vouchers, missing, problems, payable, plan,
     // (next-fix-payroll-flow) the pre-check: employees Tally's payroll lacks, and (a warning only) pay heads never set up for
     // an employee Tally has
-    employees: Object.assign(employeesCheck(o.rows, pay), { gaps: emps0.length ? payHeadGaps(out.vouchers.flatMap((v) => v.employees), pay) : [] }) };
+    employees: Object.assign(employeesCheck(o.rows, pay), { gaps: emps0.length ? payHeadGaps(out.vouchers.flatMap((v) => v.employees), pay) : [] }), leftOut: lo.out };
+}
+// ---------------------------------------------------------------- not booked twice (next-payroll-easy)
+// (the owner, 15-Dec-2026: a test voucher typed in Tally for November would have doubled one employee's salary) the
+// entries Tally's day book already has for the month that FinCom did not post and that name an employee on the sheet: a
+// payroll voucher (Tally's payroll read: its employees by pay head), or a journal crediting the salary payable that names
+// the employee (its cost centres, else its narration). -> [{name (as on the sheet), vid, no, type, day, amount (their
+// earnings in it, or the journal's credit to the payable), kind: "payroll" | "journal"}], one a person and entry
+export function dupGuard(o) {
+  const ym = o.ym, pay = o.pay || {}, b = o.books || {}, payable = String(o.payable || ""), heads = pay.heads || {}, out = [];
+  const sheet = new Map(); (o.rows || []).forEach((r) => { const k = loKey(r && r.name); if (k && !sheet.has(k)) sheet.set(k, String(r.name).trim()); });
+  if (!sheet.size) return out;
+  const V = new Map(((b && b.vouchers) || []).filter((v) => v && v.id).map((v) => [String(v.id), v])), pv = pay.vouchers || {};
+  const add = (k, x) => { if (!out.some((y) => y.vid === x.vid && loKey(y.name) === k)) out.push(Object.assign({ name: sheet.get(k) }, x)); };
+  const inMonth = (d) => String(d || "").replace(/-/g, "").slice(0, 6) === ym;
+  // the month's payroll entries FinCom did not post (payrollInTally: an earning paid in them), by employee
+  const there = payrollInTally(ym, pay, b), ids = new Set(there.map((x) => String(x.id)));
+  const per = new Map();
+  ((pay.allocs) || []).forEach((a) => { if (!a || !ids.has(String(a.guid)) || !inMonth(a.day)) return; const k = loKey(a.employee); if (!sheet.has(k)) return;
+    const key = String(a.guid) + "|" + k, e = per.get(key) || { vid: String(a.guid), k, earn: 0 };
+    if (earningHead(a.head, (heads[a.head] || {}).type || "")) e.earn += -(Number(a.amt) || 0);
+    per.set(key, e); });
+  per.forEach((e) => { const x = there.find((t) => String(t.id) === e.vid) || {};
+    add(e.k, { vid: e.vid, no: String(x.no || ""), type: String(x.type || "Payroll"), day: String(x.day || ""), amount: Math.round(Math.abs(e.earn) * 100) / 100, kind: "payroll" }); });
+  // a journal to the salary payable naming an employee on the sheet (not FinCom's own: TDSDesk: in its narration)
+  if (payable) V.forEach((v, id) => {
+    if (v.cancel || v.opt || ids.has(id) || !inMonth(v.date) || /payroll/i.test(String(v.type || "")) || String(v.narr || "").includes("TDSDesk:")) return;
+    const cr = (v.ent || []).filter((e) => e && e.l === payable && Number(e.a) > 0).reduce((s, e) => s + Number(e.a), 0);
+    if (!cr) return;
+    const centres = new Set(((pay.allocs) || []).filter((a) => a && String(a.guid) === id).map((a) => loKey(a.employee)));
+    const narr = " " + String(v.narr || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
+    sheet.forEach((name, k) => { const words = " " + name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+      if (centres.has(k) || (words.trim() && narr.includes(words))) add(k, { vid: id, no: String(v.no || ""), type: String(v.type || "Journal"), day: String(v.date || "").replace(/-/g, ""), amount: Math.round(cr * 100) / 100, kind: "journal" }); });
+  });
+  return out;
+}
+const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const monShort = (ym) => (/^\d{6}$/.test(String(ym || "")) ? MON3[Number(ym.slice(4, 6)) - 1] + " " + ym.slice(0, 4) : String(ym || ""));
+// "Akash Singh already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,963): left out so his salary is not
+// booked twice." (his/her unknown: "their")
+export function dupWords(d, ym) {
+  const what = d.kind === "journal" ? "a journal to the salary payable" : "a payroll entry";
+  return d.name + " already has " + what + " in Tally for " + monShort(ym) + " (" + [d.no ? (d.kind === "journal" ? "journal " : "voucher ") + d.no : d.type, d.amount ? "₹" + Number(d.amount).toLocaleString("en-IN", { maximumFractionDigits: 2 }) : ""].filter(Boolean).join(", ") + ")";
 }
 
 // ---------------------------------------------------------------- Tally's answer, in plain words
@@ -738,16 +786,21 @@ export async function priorOf(cid, g = G) {
 // k+1..), each its own voucher and part id, numbered "part i of n" across both, so the night counts the month done only with
 // all of them. base: prepare's input; full: prepare(base); names: Tally's names held back. -> {part, rest, why}
 const sameNames = (a, b) => { const x = Array.from(new Set((a || []).map(fold))).sort(), y = Array.from(new Set((b || []).map(fold))).sort(); return x.length === y.length && x.every((n, i) => n === y[i]); };
-export function splitMonth(base, full, names) {
+// (next-payroll-easy) o.each: each employee held back a part of their own (Tally refused them one by one: each posted with
+// its own Post now once put right in Tally), numbered after part 1..k in the order of the month's voucher
+export function splitMonth(base, full, names, o = {}) {
   const all = (full.vouchers || []).flatMap((v) => v.employees.map((x) => x.name)), ex = new Set((names || []).map(fold));
   const held = all.filter((n) => ex.has(fold(n))), keep = all.filter((n) => !ex.has(fold(n)));
   if (!held.length) return { why: "None of these employees is in this month's voucher. Nothing was sent." };
   if (!keep.length) return { why: "Every employee is held back: nobody is left to post now." };
-  const a0 = prepare(Object.assign({}, base, { skip: held })), b0 = prepare(Object.assign({}, base, { skip: keep }));
-  if (a0.problems.length || b0.problems.length || a0.missing.length) return { why: "Not posted: " + (a0.problems[0] || b0.problems[0] || "a pay head to pick") + "." };
-  const k = a0.vouchers.length, n = k + b0.vouchers.length;
+  const groups = o.each ? held.filter((n, i) => held.findIndex((x) => fold(x) === fold(n)) === i).map((h) => all.filter((n) => fold(n) !== fold(h))) : [keep];
+  const a0 = prepare(Object.assign({}, base, { skip: held })), bs = groups.map((sk) => prepare(Object.assign({}, base, { skip: sk })));
+  const bad = bs.find((b0) => b0.problems.length);
+  if (a0.problems.length || bad || a0.missing.length) return { why: "Not posted: " + (a0.problems[0] || (bad && bad.problems[0]) || "a pay head to pick") + "." };
+  const k = a0.vouchers.length, n = k + bs.reduce((t, b0) => t + b0.vouchers.length, 0);
   const part = prepare(Object.assign({}, base, { skip: held, parts: n })).vouchers;
-  const rest = prepare(Object.assign({}, base, { skip: keep, parts: n, partNo: (i) => k + i + 1 })).vouchers;
+  let at = k;
+  const rest = groups.flatMap((sk, gi) => { const off = at; at += bs[gi].vouchers.length; return prepare(Object.assign({}, base, { skip: sk, parts: n, partNo: (i) => off + i + 1 })).vouchers; });
   const sum = (vs, f) => vs.reduce((s, v) => s + P(v[f]), 0);
   if (sum(part, "net") + sum(rest, "net") !== sum(full.vouchers, "net") || sum(part, "gross") + sum(rest, "gross") !== sum(full.vouchers, "gross")) return { why: "The two parts do not add up to the month. Nothing was sent." };
   return { part, rest, held, keep };
@@ -832,7 +885,7 @@ async function approveTallyPayroll0(e, env = {}) {
   let waitRest = null;
   if (env.exclude && env.exclude.length) {
     if (mine.some((d) => { const r = ((d.results || {})[d.id]) || {}; return r.ok || r.state === "sent" || unanswered(d); })) return no("Part of " + monLabel(ym) + " is already in Tally or on its way, so FinCom does not split it now. Post the rest as it stands.");
-    const sp = splitMonth(base, p, env.exclude);
+    const sp = splitMonth(base, p, env.exclude, { each: !!env.each });
     if (sp.why) return no(sp.why);
     p = Object.assign({}, p, { vouchers: sp.part }); xmls = p.vouchers.map(TP.payrollVoucherXml); waitRest = sp.rest;
   }
@@ -881,10 +934,14 @@ async function approveTallyPayroll0(e, env = {}) {
   const reuse = p.vouchers.some((v) => !done.has(v.id) && usedIds.has(partNoOf(v.id)) && !inTally.some((d) => d.id === v.id));
   // (review of 1eca3c7b2) "Post these N" posts only the employees held back: never the whole month when nothing of it is in Tally
   if (env.rest && !(differs.length || reuse)) return no("Nothing of " + monLabel(ym) + " is in Tally yet, so FinCom does not post only these employees. Nothing was sent: post the month as it stands.");
+  // (next-payroll-easy) "Post now" for some of the employees held back for Tally: the others held back stay out of the new
+  // part, their own parts (numbers, ids, amounts) kept for them, and the month stays open for them
+  const othersHeld = env.rest ? mine.filter((d) => d.heldBack && !d.removed && !d.retiredBy && !((((d.results || {})[d.id]) || {}).ok)).map((d) => { const x = readVoucherXml(sentXmlOf(d)); return { d, x, names: x.employees.map((y) => y.name) }; })
+    .filter((h) => h.names.length && !h.names.some((n) => env.rest.some((m) => fold(m) === fold(n)))) : [];
   if (differs.length || reuse) {
     const kept = inTally.map((d) => ({ d, x: readVoucherXml(sentXmlOf(d)), no: nPart(d) }));
     const skip = kept.flatMap((k) => k.x.employees.map((x) => x.name)), used = new Set(kept.map((k) => k.no));
-    const exNet = (waitRest || []).reduce((s, v) => s + P(v.net), 0), exGross = (waitRest || []).reduce((s, v) => s + P(v.gross), 0);
+    const exNet = (waitRest || []).reduce((s, v) => s + P(v.net), 0) + othersHeld.reduce((s, h) => s + P(h.x.net), 0), exGross = (waitRest || []).reduce((s, v) => s + P(v.gross), 0) + othersHeld.reduce((s, h) => s + P((((h.d.vouchers || [])[0]) || {}).gross), 0);
     const keptNet = kept.reduce((s, k) => s + P(k.x.net), 0), keptGross = kept.reduce((s, k) => s + P(((k.d.vouchers || [])[0] || {}).gross), 0);
     const onSheet = new Set(p.vouchers.flatMap((v) => v.employees.map((x) => fold(x.name))));
     let rest = null, canWhy = "";
@@ -895,7 +952,8 @@ async function approveTallyPayroll0(e, env = {}) {
       const all = skip.length >= onSheet.size;
       // next-fix-exact-rewrite (review 2): the employees held back for Tally (the Payroll page's split) stay out of the new
       // parts too, and their part keeps its own number and id
-      const exNames = waitRest ? waitRest.flatMap((v) => v.employees.map((x) => x.name)) : [], skip2 = skip.concat(exNames), restNos = (waitRest || []).map((v) => Number(v.part) || 0), restIds = (waitRest || []).map((v) => partNoOf(v.id));
+      const exNames = (waitRest ? waitRest.flatMap((v) => v.employees.map((x) => x.name)) : []).concat(othersHeld.flatMap((h) => h.names)), skip2 = skip.concat(exNames);
+      const restNos = (waitRest || []).map((v) => Number(v.part) || 0).concat(othersHeld.map((h) => nPart(h.d))), restIds = (waitRest || []).map((v) => partNoOf(v.id)).concat(othersHeld.map((h) => partNoOf(h.d.id)));
       const r0 = all ? { vouchers: [], problems: [], missing: [] } : prepare(Object.assign({}, base, { skip: skip2 }));
       const freeNo = (k, u) => { const out = []; for (let i = 1; out.length < k; i++) if (!u.has(i)) out.push(i); return out; };
       const nos = freeNo(r0.vouchers.length, new Set(Array.from(used).concat(restNos))), idn = freeNo(r0.vouchers.length, new Set(Array.from(usedIds).concat(Array.from(used), restNos, restIds)));
@@ -920,7 +978,7 @@ async function approveTallyPayroll0(e, env = {}) {
         { stuck: true, canAccept: !!rest, changes });
     }
     // (third review) the month's new count of parts on the parts kept too, so the night counts the month done
-    const total = kept.length + rest.length;
+    const total = kept.length + rest.length + othersHeld.length;
     for (const k of kept) {
       const d = k.d, dif = differs.includes(d), fresh = dif && !(d.accepted && d.accepted.fp === fp);
       if (!fresh && Number(d.parts) === total) continue;
@@ -928,7 +986,7 @@ async function approveTallyPayroll0(e, env = {}) {
       d.parts = total;
       await A.Drafts.save(co.id, d, "Tally Payroll: part " + nPart(d) + (fresh ? " accepted as it is in Tally" : " of " + total));
     }
-    plan = kept.map((k) => ({ id: k.d.id, part: k.no, parts: kept.length + rest.length, employees: k.x.employees, net: k.x.net, kept: true })).concat(rest).sort((a, c) => a.part - c.part);
+    plan = kept.map((k) => ({ id: k.d.id, part: k.no, parts: total, employees: k.x.employees, net: k.x.net, kept: true })).concat(rest).sort((a, c) => a.part - c.part);
     // the retired parts say so (and the parts that replace them); a part never sent that is not in the plan now goes
     const nowIds = new Set(plan.map((v) => v.id)), by = rest.map((v) => v.id);
     for (const d of mine) {
@@ -942,7 +1000,7 @@ async function approveTallyPayroll0(e, env = {}) {
         if (wd.error) return no("FinCom could not withdraw the earlier posting of part " + nPart(d) + " in its cloud (" + wd.error + "). Nothing was sent.");
         d.retiredBy = { at: new Date().toISOString(), by: A.me ? A.me() : "", why: "not in Tally’s copy of " + (d.sent.dayGone || "its day") + " read after the send", withdrawn: wd.job || "" }; d.replacedBy = by; d.state = "failed";
         await A.Drafts.save(co.id, d, "Tally Payroll: part " + nPart(d) + " (" + d.id + ") retired, not in Tally; posted again as " + by.join(", ")); }
-      else if (!nowIds.has(d.id) && !d.sent && !d.retiredBy && !d.removed && !(((d.results || {})[d.id]) || {}).ok) { d.removed = true; await A.Drafts.save(co.id, d, "Tally Payroll: part " + nPart(d) + " not needed in the new split"); }
+      else if (!nowIds.has(d.id) && !d.sent && !d.retiredBy && !d.removed && !(((d.results || {})[d.id]) || {}).ok && !othersHeld.some((h) => h.d === d)) { d.removed = true; await A.Drafts.save(co.id, d, "Tally Payroll: part " + nPart(d) + " not needed in the new split"); }
     }
   }
   const todo = plan.filter((v) => !done.has(v.id));
@@ -956,7 +1014,10 @@ async function approveTallyPayroll0(e, env = {}) {
   }
   // 3. the claim (a part already in Tally is not left the latest draft: the last part to go saved "waiting" first)
   if (done.size && todo.length) await holdNext(co, e, todo[todo.length - 1], A);
-  const holdRest = waitRest && waitRest.length ? () => holdNext(co, e, waitRest[waitRest.length - 1], A, { heldBack: { by: A.me ? A.me() : "", at: new Date().toISOString(), names: waitRest.flatMap((v) => v.employees.map((x) => x.name)) } }) : null;
+  // (next-payroll-easy) each held-back part says who is in it and Tally's words for them (env.heldWhy: {name: words})
+  const whyOf = (v) => { const w = {}; v.employees.forEach((x) => { const t = (env.heldWhy || {})[x.name] || Object.entries(env.heldWhy || {}).find(([k]) => fold(k) === fold(x.name))?.[1]; if (t) w[x.name] = String(t).slice(0, 600); }); return w; };
+  const heldOf = (v, all) => ({ heldBack: Object.assign({ by: A.me ? A.me() : "", at: new Date().toISOString(), names: all ? waitRest.flatMap((u) => u.employees.map((x) => x.name)) : v.employees.map((x) => x.name) }, env.heldWhy ? { why: whyOf(v) } : {}) });
+  const holdRest = waitRest && waitRest.length ? () => holdNext(co, e, waitRest[waitRest.length - 1], A, heldOf(waitRest[waitRest.length - 1], !env.each)) : null;
   try { const c = await rpc("entry_claim", { p_id: e.id }); if (c && c.ok === false) return no(c.why || "This entry is not ready."); }
   catch (x) { return no(errWords(x) || "This entry is not ready."); }
   // (review 4) the entry read again after the claim: made again meanwhile (the running month's update after a save), it
@@ -973,7 +1034,7 @@ async function approveTallyPayroll0(e, env = {}) {
   const proof = [], sent1 = () => proof.some((r) => r && !done.has(r.id) && (r.ok || r.state === "sent"));
   const dropHeld = async () => { if (!waitRest) return; for (const v of waitRest) { const d = A.Drafts.get(co.id, v.id); if (d && !d.removed && !d.sent && !(((d.results || {})[d.id]) || {}).ok) { d.removed = true; await A.Drafts.save(co.id, d, "Tally Payroll: the split was not posted"); } } };
   try {
-    if (holdRest) { for (const v of waitRest.slice(0, -1)) await holdNext(co, e, v, A, { heldBack: { at: new Date().toISOString() } }); await holdRest(); }
+    if (holdRest) { for (const v of waitRest.slice(0, -1)) await holdNext(co, e, v, A, env.each || env.heldWhy ? heldOf(v) : { heldBack: { at: new Date().toISOString() } }); await holdRest(); }
     for (const v of plan) {
       if (done.has(v.id)) { const r = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, done.get(v.id)); r.words = partWords(r); proof.push(r); continue; }
       const after = todo.filter((x) => x.part > v.part), last = after[after.length - 1], hold = last ? () => holdNext(co, e, last, A) : null;
@@ -995,6 +1056,12 @@ async function approveTallyPayroll0(e, env = {}) {
   if (waitRest) {
     // the month is not done: its entry is ready again, for the employees held back
     const names = waitRest.flatMap((v) => v.employees.map((x) => x.name));
+    await rpc("entry_release", { p_id: e.id, p_why: ("Posted all but " + names.length + " employee" + (names.length === 1 ? "" : "s") + ", waiting for Tally: " + names.join(", ")).slice(0, 200) }).catch(() => null);
+    return { ok: true, partial: true, waiting: names, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") };
+  }
+  if (othersHeld.length) {
+    // (next-payroll-easy) some of the month's employees still held back for Tally: the month is not done, its entry ready again
+    const names = othersHeld.flatMap((h) => h.names);
     await rpc("entry_release", { p_id: e.id, p_why: ("Posted all but " + names.length + " employee" + (names.length === 1 ? "" : "s") + ", waiting for Tally: " + names.join(", ")).slice(0, 200) }).catch(() => null);
     return { ok: true, partial: true, waiting: names, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") };
   }
@@ -1059,8 +1126,8 @@ export async function loadEntry(cid, ym, g = G) {
 export async function proofOf(cid, ym, A, pay) {
   try {
     const ds = ((await A.Drafts.load(cid)) || []).filter((d) => d && !d.removed && d.dedupe === dedupeOf(ym) && /^dc-tp-/.test(String(d.id || "")));
-    return ds.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true })).map((d, i) => { const x = sentXmlOf(d), emp = x ? readVoucherXml(x).employees : [];
-      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, employeesIn: emp, heldBack: !!d.heldBack }, (d.results || {})[d.id] || {}); r.words = partWords(r, { pay: pay || payData(), employees: emp }); return r; });
+    return ds.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true })).map((d, i) => { const x = sentXmlOf(d), rv = x ? readVoucherXml(x) : null, emp = rv ? rv.employees : [];
+      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, gross: Number((((d.vouchers || [])[0]) || {}).gross) || 0, net: Math.abs(Number((((d.vouchers || [])[0]) || {}).net) || (rv ? Number(rv.net) : 0) || 0), employeesIn: emp, heldBack: !!d.heldBack, heldWhy: (d.heldBack && d.heldBack.why) || {} }, (d.results || {})[d.id] || {}); r.words = partWords(r, { pay: pay || payData(), employees: emp }); return r; });
   } catch (e) { return []; }
 }
 

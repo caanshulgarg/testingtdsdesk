@@ -129,7 +129,9 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
   CloudTally.call = async () => ({ok: true, via: "cloud", ledgers: LED.map((n) => ({name: n, group: (b.under || {})[n] || ""}))});
   window.tallyVia = () => "bridge";
   Bridge.post = async (pl) => { const F = window.__f; F.posts.push(JSON.parse(JSON.stringify(pl))); await new Promise((r) => setTimeout(r, 150));
-    const vs = (pl.vouchers || []).map((v) => F.answer === "ok" && !F.failIds.some((x) => v.id.endsWith(x)) ? {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"}
+    // (next-payroll-easy) F.refuse: the employees Tally refuses by name (the one press then posts the others)
+    const bad = (v) => (F.refuse || []).filter((n) => v.xml.includes("<EMPLOYEENAME>" + n + "</EMPLOYEENAME>")), rf = (v) => "Tally's reply: created 0 of 1, exceptions " + bad(v).length + ": " + bad(v).map((n) => "Cost Centre '" + n + "' does not exist!").join(" | ");
+    const vs = (pl.vouchers || []).map((v) => bad(v).length ? {id: v.id, ok: false, state: "unknown", created: 0, exceptions: bad(v).length, refusedByTally: true, reason: rf(v), message: rf(v)} : F.answer === "ok" && !F.failIds.some((x) => v.id.endsWith(x)) ? {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"}
       : {id: v.id, ok: false, state: "unknown", created: 0, exceptions: 1, reason: F.answer === "ok" ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Vikram Das' does not exist!" : F.answer, message: F.answer === "ok" ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Vikram Das' does not exist!" : F.answer});
     return {ok: true, company: pl.company, results: vs}; };
   const t0 = window.toast; window.toast = (m) => { window.__f.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
@@ -198,14 +200,17 @@ def night(pg):
     "the night's entry, made from the sheet kept now (sheet A), as payroll_now makes it"
     pg.evaluate("() => Cloud.fn('assistant-night', {action: 'payroll_now', client_id: 'c1', ym: '202611'}).then(() => { window.__f.fn = []; window.__f.rpc = []; window.__f.night = JSON.parse(JSON.stringify(window.__f.entry.voucher)); return true; })")
 def press(pg, choice):
-    pg.click("[data-fix-choice=%s]" % choice); settle(pg, 200)
+    # (next-payroll-easy) one press: "part" is Tally refusing the 3 by name (the press posts the other 5 by itself); "journal"
+    # the small link "Post as a journal instead"
+    pg.evaluate("(r) => { window.__f.refuse = r; return true; }", NOPF if choice == "part" else [])
     pg.evaluate("""() => { window.__busy = []; if (window.__mo) window.__mo.disconnect();
       const look = () => { const x = document.querySelector('[data-busy]'); const t = x && x.textContent; if (t && window.__busy[window.__busy.length - 1] !== t) window.__busy.push(t); };
       window.__mo = new MutationObserver(look); window.__mo.observe(document.body, {subtree: true, childList: true, characterData: true});
       clearInterval(window.__bt); window.__bt = setInterval(look, 5); return true; }""")
-    pg.evaluate(GATE); pg.click("[data-approve]")
+    pg.evaluate(GATE); pg.click("[data-post-journal]" if choice == "journal" else "[data-approve]")
     pg.wait_for_timeout(300)
-    pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 700)
+    pg.wait_for_function("() => { const r = document.querySelector('[data-run]'); return !document.querySelector('[data-busy]') && (!r || r.getAttribute('data-run') !== 'going'); }", timeout=60000); settle(pg, 700)
+    pg.evaluate("() => { window.__f.refuse = []; return true; }")
     return pg.evaluate("() => window.__busy")
 def remount(pg):
     "the Payroll page opened again (another tab and back): what the last press said is gone"
@@ -224,7 +229,7 @@ def to_fix(pg, first):
         pg.click("[data-see-employees]"); settle(pg, 200); pg.click("[data-see-employees]")
         pg.select_option("[data-line-pick='earn:HRA']", "House Rent Allowance"); settle(pg, 200)
         pg.click("[data-save-match]"); settle(pg, 600)
-    pg.wait_for_selector("[data-fix-title]", timeout=10000); settle(pg, 300)
+    pg.wait_for_selector("[data-step=post] [data-approve]", timeout=10000); settle(pg, 300)
 try:
     with sync_playwright() as p:
         br = p.chromium.launch()
@@ -248,7 +253,7 @@ try:
         ok(isinstance(keys, list) and keys[0] != "no earn", "sheet B: Arjun Mehta 1,000 more (%s)" % str(keys)[:160])
         nv = F(pg, "night")
         ok(nv and round(nv["gross"], 2) == G_A, "the night's entry made from sheet A (gross %s)" % (nv and nv["gross"]))
-        ok("Post all 8 employees to Tally" == txt(pg, "[data-approve]"), "the Fix screen: “Post all 8 employees to Tally” (%s)" % txt(pg, "[data-approve]"))
+        ok("Post November to Tally" == txt(pg, "[data-approve]"), "one button: “Post November to Tally” (%s)" % txt(pg, "[data-approve]"))
         busy = press(pg, "added")
         fn, posts = F(pg, "fn"), F(pg, "posts"); vp = [v for x in posts for v in x.get("vouchers", [])]
         pt = post_text(pg)
@@ -268,9 +273,10 @@ try:
         if not vp: print("   (debug) busy=%s fn=%s rpc=%s toasts=%s" % (busy, fn, F(pg, "rpc"), F(pg, "toasts")[-2:]))
         e1 = emps_of(posts[0]) if posts else []
         ok([x.get("action") for x in fn] == ["payroll_now"] and fn[0].get("press") is True and round(F(pg, "entry")["voucher"]["gross"], 2) == G_B, "remade from sheet B (payroll_now, press) in the same press")
-        ok(len(vp) == 1 and len(e1) == 5 and not set(e1) & set(NOPF) and "part 1 of 2" in vp[0]["xml"] and "Arjun Mehta" in e1, "the 5 posted (part 1 of 2), the 3 left out")
+        e1 = emps_of(posts[-1]) if posts else []
+        ok(len(vp) == 2 and len(emps_of(posts[0])) == 8 and len(e1) == 5 and not set(e1) & set(NOPF) and "part 1 of 4" in vp[-1]["xml"] and "Arjun Mehta" in e1, "Tally refused the 3: the 5 posted in the same press (part 1 of 4), the 3 left out")
         held = [d for d in F(pg, "items").values() if d.get("heldBack") and not d.get("removed")]
-        ok(len(held) == 1 and pg.locator("[data-waiting]").count() == 1 and "Run again" not in post_text(pg), "the 3 waiting for Tally (%d held)" % len(held))
+        ok(len(held) == 3 and pg.locator("[data-waiting]").count() == 1 and "Run again" not in post_text(pg), "the 3 waiting for Tally (%d held)" % len(held))
         # the XML posted is the sheet shown: the voucher's employee amounts carry Arjun's new basic
         sh = pg.evaluate("() => S.books.salary.filter((r) => /Arjun/.test(r.name)).map((r) => r.gross)")
         ok(sh == [ROWS[3]["gross"] + 1000], "sheet B shown (Arjun's gross %s)" % sh)
@@ -364,7 +370,7 @@ try:
         pg.evaluate("(s) => { S.books.salary = JSON.parse(JSON.stringify(s)); const F = window.__f; F.entry = null; F.items = {}; F.posts = []; F.fn = []; F.rpc = []; F.cloudSal = null; F.cloudItems = null; F.cloudList = null; F.salDels = []; if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; } render(); return true; }", sal0); settle(pg, 400)
         night(pg); remount(pg); reopen(pg); to_fix(pg, False)
         press(pg, "part")
-        ok(len(F(pg, "posts")) == 1 and pg.locator("[data-waiting]").count() == 1, "the 5 posted from sheet A, the 3 waiting")
+        ok(len(F(pg, "posts")) == 2 and pg.locator("[data-waiting]").count() == 1, "the 5 posted from sheet A (after Tally refused the 3), the 3 waiting")
         pg.evaluate(BUMP, 1000); settle(pg, 300); remount(pg); reopen(pg)
         pg.evaluate("() => { const F = window.__f; F.fn = []; F.rpc = []; F.posts = []; return true; }")
         pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 700)

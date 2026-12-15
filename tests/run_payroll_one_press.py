@@ -1,0 +1,330 @@
+"""python3 tests/run_payroll_one_press.py - next-payroll-easy (the owner, 15-Dec-2026: "Can you make more arrangement that payroll
+entries be posted easily"): ONE "Post <Month> to Tally" button and a step list FinCom runs itself, each step ticking green or
+saying in one plain line what it is doing or what the person must do. On made-up books, a made-up month and a made-up Tally
+payroll; FinCom's cloud, the night's payroll_now, the Tally computer's heartbeat, Update now, the bridge and Tally faked.
+Every name and figure is invented.
+  0. node: the duplicate guard (a payroll voucher in Tally naming an employee on the sheet, a journal to the payable naming
+     one; FinCom's own and other months not), the words; prepare leaving those employees out (co.payrollLeftOut) and passing
+     over Tally's entries for them, or included anyway; the night's builder making the month without them (and refusing as
+     before without the choice); the month split one part per employee Tally refused
+  1. the Tally computer offline when Post is pressed: said by its role (never a name), looked at again every few seconds,
+     the press carries on by itself once it is back; Tally's latest employees and day book read first (Update now's own
+     read), before anything is posted (an employee created in Tally meanwhile is then found)
+  2. a month with a payroll voucher already in Tally for one employee (voucher 11): shown before the press, left out by
+     the press ("... already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,963): left out ..."), the others
+     posted, Done for the month with Tally's voucher number and the totals, next month's sheet offered
+  3. Include anyway: that employee posted with the others in one voucher
+  4. Tally refusing two employees: the others posted in the same press; the two listed with Tally's exact words, the fix
+     and their own Post now; each posted on its own once put right, nobody twice; then Done
+Screenshots (1440x900, scale 2) of the step list mid-run and the done state: SHOTS (default the session's scratchpad) as
+payeasy-*.png. ONEPRESS_PORT (8497)."""
+import os, sys, json, subprocess, threading, functools, http.server, re
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from playwright.sync_api import sync_playwright
+SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
+PORT = int(os.environ.get("ONEPRESS_PORT") or 8497)
+SHOTS = os.environ.get("SHOTS", "/tmp/claude-0/-home-user-testingtdsdesk/fc6433d8-fb2a-5779-8c56-1198c4462f3b/scratchpad")
+fails, errors = [], []
+def ok(c, w):
+    print(("  ok   " if c else "  FAIL ") + w, flush=True)
+    if not c: fails.append(w)
+
+# ---------------------------------------------------------------- the made-up month (November 2026)
+EMP = [("E01", "Akash Singh", 60000, 18963, 25000, 1800, 5000, 200, 0), ("E02", "Bina Rao", 24000, 7200, 12000, 1800, 0, 200, 0),
+       ("E03", "Chetan Kumar", 13500, 4050, 6750, 1620, 0, 200, 0), ("E04", "Divya Shah", 28000, 8400, 14000, 1800, 1800, 200, 0),
+       ("E05", "Esha Gupta", 13125, 3940, 6560, 1575, 0, 200, 0), ("E06", "Farid Khan", 22000, 6600, 11000, 1800, 0, 200, 0)]
+NAMES = [e[1] for e in EMP]
+def row(e):
+    code, name, b, sa, hra, pf, tds, pt, gmc = e; g = b + sa + hra
+    return {"name": name, "code": code, "month": "202611", "date": "2026-11-30", "gross": g, "tds": tds, "profTax": pt, "pf": pf, "esi": 0, "pfEr": pf, "esiEr": 0,
+            "net": g - pf - tds - pt, "earn": {"Basic": b, "Special Allowance": sa, "HRA": hra}, "ded": {}, "otherDed": 0, "src": "manual"}
+ROWS = [row(e) for e in EMP]
+NET = lambda names: sum(r["net"] for r in ROWS if r["name"] in names)
+HEADS = {"Basic Pay": ["Earnings for Employees", ""], "Special Allowance": ["Earnings for Employees", ""], "House Rent Allowance": ["Earnings for Employees", ""],
+         "PF Employee 12%": ["Employees' Statutory Deductions", "PF Account (A/c No. 1)"], "Income Tax": ["Deductions from Employees", "Income Tax"],
+         "Professional Tax": ["Deductions from Employees", "Professional Tax"]}
+LEDGERS = {"Basic Pay": "Indirect Expenses", "Special Allowance": "Indirect Expenses", "House Rent Allowance": "Indirect Expenses", "Salary": "Indirect Expenses",
+           "PF Employee 12%": "Duties & Taxes", "Income Tax": "Duties & Taxes", "Professional Tax": "Duties & Taxes", "Salary Payable": "Provisions"}
+MAPPED = {"earn:Basic": "Basic Pay", "earn:Special Allowance": "Special Allowance", "earn:HRA": "House Rent Allowance", "pfEmp": "PF Employee 12%", "tds": "Income Tax",
+          "pt": "Professional Tax", "net": "Salary Payable"}
+# voucher 11: a payroll voucher typed in Tally for November, Akash Singh's (earnings 1,03,963), not FinCom's
+DUP = {"guid": "pv11", "no": "11", "day": "2026-11-30", "earn": [["Basic Pay", 60000], ["Special Allowance", 18963], ["House Rent Allowance", 25000]], "ded": [["PF Employee 12%", 1800]]}
+
+print("== 0. the guard, the voucher without them, the night's builder, the split (node)")
+NODE = r"""
+import * as T from "../app/src/lib/payrollPost.js";
+import * as J from "../server/_shared/dailyjournals.js";
+import { booksOf, gstOf, nightInput } from "../server/assistant-night/nightinput.js";
+import { gstRows, head, L, keepFiled } from "./daily2_books.mjs";
+const [ROWS, HEADS, LEDGERS, MAPPED, DUP] = JSON.parse(process.argv[1]);
+const heads = Object.fromEntries(Object.entries(HEADS).map(([n, [type, stat]]) => [n, { type, stat }]));
+const al = [];
+ROWS.forEach((r) => Object.keys(HEADS).forEach((h) => al.push({ guid: "pv1", day: "2026-10-31", head: h, employee: r.name, amt: /Earnings/.test(HEADS[h][0]) ? -1000 : 100 })));
+DUP.earn.forEach(([h, a]) => al.push({ guid: DUP.guid, day: DUP.day, head: h, employee: "Akash  Singh", amt: -a }));
+DUP.ded.forEach(([h, a]) => al.push({ guid: DUP.guid, day: DUP.day, head: h, employee: "Akash  Singh", amt: a }));
+const pay = { heads, employees: ROWS.map((r, i) => ({ guid: "e" + i, name: r.name, group: false, gone: false, category: "" })), allocs: al, vouchers: { pv1: { day: "2026-10-31", type: "Payroll", no: "45" }, [DUP.guid]: { day: DUP.day, type: "Payroll", no: DUP.no } } };
+const vouchers = [{ id: DUP.guid, date: "20261130", type: "Payroll", no: DUP.no, narr: "", ent: [["Basic Pay", -60000], ["Special Allowance", -18963], ["House Rent Allowance", -25000], ["Salary Payable", 102163], ["PF Employee 12%", 1800]].map(([l, a]) => ({ l, a })) },
+  { id: "j7", date: "20261128", type: "Journal", no: "7", narr: "Advance salary to Bina Rao for November", ent: [{ l: "Salary", a: -5000 }, { l: "Salary Payable", a: 5000 }] },
+  { id: "own", date: "20261130", type: "Payroll", no: "12", narr: "TDSDesk:dc-tp-202611-c1-p1", ent: [{ l: "Basic Pay", a: -1 }, { l: "Salary Payable", a: 1 }] },
+  { id: "oct", date: "20261031", type: "Journal", no: "3", narr: "Salary to Esha Gupta", ent: [{ l: "Salary", a: -1 }, { l: "Salary Payable", a: 1 }] }];
+const books = { vouchers };
+const out = {};
+out.dups = T.dupGuard({ ym: "202611", rows: ROWS, pay, books, payable: "Salary Payable" });
+out.words = out.dups.map((d) => T.dupWords(d, "202611"));
+const co = { id: "c1", payrollLines: MAPPED, payrollLinesInfo: { method: "tally" }, payrollMethod: { value: "tally" } };
+const base = { co, ym: "202611", rows: ROWS, date: "2026-11-30", pay, ledgers: Object.keys(LEDGERS), books: { vouchers: vouchers.slice(0, 1) } };
+const p0 = T.prepare(base);
+out.p0 = { n: p0.vouchers.length, problems: p0.problems };
+const coOut = Object.assign({}, co, { payrollLeftOut: { "202611": { out: [{ name: "Akash Singh", vid: DUP.guid }], include: [] } } });
+const p1 = T.prepare(Object.assign({}, base, { co: coOut }));
+out.p1 = { names: p1.vouchers.flatMap((v) => v.employees.map((e) => e.name)), problems: p1.problems, net: p1.vouchers.reduce((s, v) => s + v.net, 0), leftOut: p1.leftOut.map((x) => x.name) };
+const coInc = Object.assign({}, co, { payrollLeftOut: { "202611": { out: [], include: [DUP.guid] } } });
+const p2 = T.prepare(Object.assign({}, base, { co: coInc }));
+out.p2 = { names: p2.vouchers.flatMap((v) => v.employees.map((e) => e.name)), problems: p2.problems };
+// the month split one part per employee Tally refused
+const clean = Object.assign({}, base, { books: { vouchers: [] }, pay: Object.assign({}, pay, { allocs: al.filter((a) => a.guid !== DUP.guid) }) });
+const full = T.prepare(clean);
+const sp = T.splitMonth(clean, full, ["Bina Rao", "Chetan Kumar"], { each: true });
+out.split = sp.why ? { why: sp.why } : { part: sp.part.map((v) => [v.id, v.employees.length, v.narration]), rest: sp.rest.map((v) => [v.id, v.employees.map((e) => e.name), v.narration]),
+  sum: Math.round((sp.part.concat(sp.rest).reduce((s, v) => s + v.net, 0) - full.vouchers.reduce((s, v) => s + v.net, 0)) * 100) };
+// the night's builder (server/_shared/dailyjournals.js tallyOne), on made-up books with a hand voucher for Rohan
+const sheet = [{ name: "Rohan Madeup", month: "202610", date: "2026-10-31", gross: 50000, tds: 2500, profTax: 200, net: 47300, src: "manual" },
+  { name: "Asha Verma", month: "202610", date: "2026-10-31", gross: 30000, tds: 0, profTax: 200, net: 29800, src: "manual" }];
+const PL = { "Salary": "Indirect Expenses", "TDS on Salary 192": "Duties & Taxes", "Professional Tax Payable": "Duties & Taxes", "Salary Payable": "Provisions" };
+const input = (c) => { const rw = gstRows({ ym: "202610", filed: "", extraLedgers: PL, items: [{ key: "salary", item: "", ord: 0, data: sheet, deleted: false }] });
+  Object.assign(rw.co, c); rw.heads.push(head("p0", "2026-10-31", "Journal", "")); rw.lines.push(L("p0", "Salary", -50000), L("p0", "Salary Payable", 50000));
+  keepFiled(rw, "20261123"); const b = booksOf(rw), gst = gstOf(rw, b, "20261123");
+  return nightInput(rw, b, { today: "20261123", bankRecs: [], inboxRecs: [], entryRecs: [], twob: [], gst, prior: [], jobs: {}, draftRecs: [], payHeads: [] }); };
+const n0 = J.payrollNow("202610", input({ payrollMethod: { value: "tally" } }));
+const n1 = J.payrollNow("202610", input({ payrollMethod: { value: "tally" }, payrollLeftOut: { "202610": { out: [{ name: "Rohan Madeup", vid: "p0" }], include: [] } } }));
+const n2 = J.payrollNow("202610", input({ payrollMethod: { value: "tally" }, payrollLeftOut: { "202610": { out: [{ name: "Rohan Madeup", vid: "p0" }, { name: "Asha Verma", vid: "p0" }], include: [] } } }));
+out.night = { before: [n0.kind, n0.words], after: [n1.kind, n1.entry && n1.entry.voucher.n, n1.entry && n1.entry.voucher.gross, n1.entry && n1.entry.voucher.narration], none: n2.kind };
+process.stdout.write(JSON.stringify(out));
+"""
+r = subprocess.run(["node", "--input-type=module", "-e", NODE, json.dumps([ROWS, HEADS, LEDGERS, MAPPED, DUP])], cwd=HERE, capture_output=True, text=True)
+if r.returncode: print(r.stderr[-3000:])
+N = json.loads(r.stdout or "{}")
+d = N.get("dups", [])
+ok(len(d) == 2 and d[0]["name"] == "Akash Singh" and d[0]["vid"] == "pv11" and d[0]["no"] == "11" and d[0]["amount"] == 103963 and d[0]["kind"] == "payroll",
+   "a payroll voucher in Tally (voucher 11) naming an employee on the sheet (its name spaced otherwise): found, with his earnings in it (%s)" % d[:1])
+ok(len(d) == 2 and d[1]["name"] == "Bina Rao" and d[1]["vid"] == "j7" and d[1]["kind"] == "journal" and d[1]["amount"] == 5000, "a journal to the salary payable naming an employee in its narration: found (%s)" % d[1:])
+ok(not any(x["vid"] in ("own", "oct") for x in d), "FinCom's own voucher (TDSDesk:) and another month's journal: not")
+ok(N.get("words", [""])[0] == "Akash Singh already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,963)", "said plainly (%s)" % N.get("words", [""])[0])
+ok(N["p0"]["n"] == 0 and "Tally already has a payroll entry for Nov 2026 that FinCom did not post" in N["p0"]["problems"][0], "no choice made: nothing built, the month in Tally said (as before)")
+ok(N["p1"]["names"] == NAMES[1:] and not N["p1"]["problems"] and N["p1"]["leftOut"] == ["Akash Singh"] and round(N["p1"]["net"], 2) == NET(NAMES[1:]), "left out: the voucher without Akash Singh, nothing in the way, the others' net (%s)" % N["p1"])
+ok(N["p2"]["names"] == NAMES and not N["p2"]["problems"], "included anyway: everyone in the voucher, Tally's voucher 11 no reason to stop (%s)" % N["p2"])
+sp = N.get("split", {})
+ok(sp.get("part") and sp["part"][0][0].endswith("-p1") and sp["part"][0][1] == 4 and "part 1 of 3" in sp["part"][0][2], "Tally refused 2: the 4 others part 1 of 3 (%s)" % sp.get("part"))
+ok(sp.get("rest") and [x[1] for x in sp["rest"]] == [["Bina Rao"], ["Chetan Kumar"]] and sp["rest"][0][0].endswith("-p2") and sp["rest"][1][0].endswith("-p3") and "part 3 of 3" in sp["rest"][1][2] and sp["sum"] == 0,
+   "each refused employee a part of their own (p2, p3), the parts adding up to the month (%s)" % sp.get("rest"))
+nt = N.get("night", {})
+ok(nt.get("before", [""])[0] == "you" and "booked" in nt["before"][1], "the night's builder, a hand entry for one employee and no choice: Needs you, as before (%s)" % nt.get("before"))
+ok(nt.get("after", [""])[:3] == ["made", 1, 30000] and "(1 employee)" in nt["after"][3], "with him left out: the month made without him, his hand entry passed over (%s)" % nt.get("after"))
+ok(nt.get("none") == "none", "everyone left out: nothing to make")
+
+# ---------------------------------------------------------------- the browser
+JS = """
+import { booksOf } from "../server/assistant-night/nightinput.js";
+import { gstRows } from "./daily2_books.mjs";
+const [L] = JSON.parse(process.argv[1]);
+process.stdout.write(JSON.stringify({ books: booksOf(gstRows({ ym: "202610", filed: "", extraLedgers: L })) }));
+"""
+DATA = json.loads(subprocess.run(["node", "--input-type=module", "-e", JS, json.dumps([LEDGERS])], cwd=HERE, capture_output=True, text=True, check=True).stdout)
+DATA.update({"heads": HEADS, "emps": NAMES, "rows": ROWS, "mapped": MAPPED, "dup": DUP})
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def end_headers(self): self.send_header("Cache-Control", "no-store"); super().end_headers()
+srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Q, directory=SITE)); srv.handle_error = lambda *a: None
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = "http://localhost:%d/" % PORT
+READY = "() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"
+# the made-up company on step 3: the month kept, the matching saved; FinCom's cloud, the night's payroll_now (the month made
+# from the cloud's copy of the client, its left-out employees too), the Tally computer's heartbeat (F.line), Update now
+# (F.onRead: what Tally has once read), the posting bridge and Tally's answers (F.refuse: the employees Tally refuses)
+SEED = """([data, o]) => { S.firm.firmName = "Sample & Co"; o = o || {};
+  const co = newCompany({name: "Sample Works Pvt Ltd"}); co.id = "c1"; co.stats = {}; S.companies.c1 = co; S.data.c1 = {parties: {}, entries: {}, loaded: true};
+  co.payrollLines = JSON.parse(JSON.stringify(data.mapped)); co.payrollLinesInfo = {method: "tally", employer: false, out: [], by: "Made-up Person", at: "2026-12-01T00:00:00Z"};
+  co.payrollMethod = {value: "tally", by: "Made-up Person", at: "2026-12-01T00:00:00Z"}; co.payrollPayable = "Salary Payable";
+  S.coId = "c1"; S.account = {me: {role: "owner", name: "Made-up Person"}};
+  const b = JSON.parse(JSON.stringify(data.books)); b.cid = "c1"; b.salary = JSON.parse(JSON.stringify(data.rows));
+  const al = [], H = Object.keys(data.heads), emps = data.emps.filter((n) => !(o.notYet || []).includes(n));
+  data.emps.forEach((n) => H.forEach((h) => al.push({guid: "pv1", day: "2026-10-31", head: h, employee: n, amt: /Earnings/.test(data.heads[h][0]) ? -1000 : 100})));
+  b.payroll = {book: "b1", at: "", employees: emps.map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
+    heads: Object.fromEntries(H.map((h) => [h, {type: data.heads[h][0], stat: data.heads[h][1], it: ""}])), allocs: al, pays: [], vouchers: {pv1: {alter: 1, day: "2026-10-31", type: "Payroll", no: "45"}}};
+  S.books = b; if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; }
+  window.__dup = () => { const d = data.dup, p = S.books.payroll; d.earn.forEach(([h, a]) => p.allocs.push({guid: d.guid, day: d.day, head: h, employee: "Akash Singh", amt: -a}));
+    d.ded.forEach(([h, a]) => p.allocs.push({guid: d.guid, day: d.day, head: h, employee: "Akash Singh", amt: a})); p.vouchers[d.guid] = {alter: 1, day: d.day, type: "Payroll", no: d.no};
+    S.books.vouchers = (S.books.vouchers || []).concat([{id: d.guid, date: "20261130", type: "Payroll", no: d.no, narr: "", cancel: false, opt: false, ent: [{l: "Basic Pay", a: -103963}, {l: "Salary Payable", a: 102163}, {l: "PF Employee 12%", a: 1800}]}]); };
+  if (o.dup) window.__dup();
+  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.29", caps: ["payrollEmployees"]}, vno: 100, cloudCo: null, pushes: 0,
+    order: [], line: {state: "open", read: "2026-12-15T09:00:00Z", reading: false}, updates: 0, fresh: 0, into: 0, onRead: null, refuse: [], readMs: 1200};
+  window.cloudPushNow = async () => { const F = window.__f; F.pushes++; F.cloudCo = JSON.parse(JSON.stringify(S.companies.c1)); };
+  const LED = Object.keys(b.under || {});
+  Cloud.on = () => true;
+  Cloud.api = async (path, o2) => { path = String(path); const F = window.__f;
+    if (path.startsWith("night_entries")) return F.entry ? [F.entry] : [];
+    const jsonb = (v) => Array.isArray(v) ? v.map(jsonb) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort((a, c) => a.length - c.length || (a < c ? -1 : a > c ? 1 : 0)).map((k) => [k, jsonb(v[k])])) : v;
+    if (path.startsWith("clients?")) return F.cloudCo ? [{data: jsonb(JSON.parse(JSON.stringify(F.cloudCo)))}] : [];
+    if (path.startsWith("client_book_items")) return Object.values(F.items).map((d) => ({item: "#" + d.id, data: JSON.parse(JSON.stringify(d)), updated_at: new Date().toISOString(), deleted: false}));
+    if (path.startsWith("rpc/")) { const fn = path.slice(4); F.rpc.push(fn);
+      if (fn === "save_book_items") { ((o2 && o2.body && o2.body.p_items) || []).forEach((it) => { if (it.k === "asstEntries") F.items[it.d.id] = JSON.parse(JSON.stringify(it.d)); }); return {ok: true, items: []}; }
+      if (fn === "entry_claim") F.entry = Object.assign({}, F.entry, {state: "approving", updated_at: new Date().toISOString()});
+      if (fn === "entry_release") F.entry = Object.assign({}, F.entry, {state: "ready"});
+      if (fn === "entry_approved") F.entry = Object.assign({}, F.entry, {state: "approved"});
+      return {ok: true}; }
+    return []; };
+  // the night's builder, as the cloud runs it: the month from the cloud's copy of the client (its left-out employees out)
+  Cloud.fn = async (name, body) => { const F = window.__f; F.fn.push(JSON.parse(JSON.stringify(body || {})));
+    if (name === "assistant-night" && body.action === "payroll_now") {
+      const c = F.cloudCo || {}, lo = (((c.payrollLeftOut || {})[body.ym] || {}).out || []).map((x) => x.name);
+      const rs = S.books.salary.filter((r) => r.month === body.ym && !lo.includes(r.name)), R = (x) => Math.round(x * 100) / 100, sum = (k) => R(rs.reduce((s, r) => s + R(Number(r[k]) || 0), 0));
+      if (F.entry && F.entry.state === "approved") return {kind: "already", id: F.entry.id, state: "approved"};
+      F.entry = {id: "00000000-0000-4000-8000-000000000977", client_id: "c1", source: "payroll", dedupe: "payroll:" + body.ym, work_ref: "", state: "ready", updated_at: new Date().toISOString(), why: "Payroll Nov 2026", reason: "Payroll", evidence: [], checks: [],
+        voucher: {type: "Payroll", kind: "tallyPayroll", date: "20261130", no: "", party: "Salary Payable", period: body.ym, book: "", lines: [], n: rs.length, gross: sum("gross"), net: sum("net"),
+          ded: {tds: sum("tds"), pt: sum("profTax"), pf: sum("pf"), esi: sum("esi"), other: sum("otherDed")}, narration: "Salary for Nov 2026 as per the salary sheet (" + rs.length + " employees)"}};
+      return {kind: "made", id: F.entry.id, state: "ready"}; }
+    return {}; };
+  window.saveBooks = async () => ({ok: true});
+  window.loadRegisters = async () => {};
+  TCloud.on = () => true; TCloud.has = () => true; TCloud.pane.devices = TCloud.pane.devices || [];
+  TCloud.postThrough = () => window.__f.bridge ? {version: window.__f.bridge.version, computer: "MADEUP-PC", user: "madeup.login", id: "go-abc123", caps: window.__f.bridge.caps} : null;
+  CloudTally.call = async () => ({ok: true, via: "cloud", ledgers: LED.map((n) => ({name: n, group: (b.under || {})[n] || ""}))});
+  window.tallyVia = () => "bridge";
+  // the Tally computer's heartbeat as FinCom keeps it, and Update now (Tally reads, then its latest is in FinCom's cloud)
+  window.tallyLine = () => { const l = window.__f.line; return l ? Object.assign({computer: "MADEUP-PC", far: false}, l) : null; };
+  window.tallyUpdateNow = (cid) => { const F = window.__f; F.updates++; F.order.push("update"); F.line = Object.assign({}, F.line, {reading: true});
+    setTimeout(() => { F.line = Object.assign({}, F.line, {reading: false, read: new Date().toISOString()}); if (F.onRead) { F.onRead(); F.onRead = null; } }, F.readMs); };
+  LK.cloudFresh = async () => { window.__f.fresh++; window.__f.order.push("fresh"); };
+  Payroll.into = async (x) => { window.__f.into++; window.__f.order.push("employees"); x.payroll = JSON.parse(JSON.stringify(S.books.payroll)); };
+  Bridge.post = async (pl) => { const F = window.__f; F.posts.push(JSON.parse(JSON.stringify(pl))); F.order.push("post"); await new Promise((r) => setTimeout(r, 150));
+    const vs = (pl.vouchers || []).map((v) => { const names = (v.xml.match(/<EMPLOYEENAME>([^<]*)<\\/EMPLOYEENAME>/g) || []).map((x) => x.replace(/<\\/?EMPLOYEENAME>/g, "")), bad = names.filter((n) => F.refuse.includes(n));
+      if (!bad.length) return {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"};
+      const m = "Tally's reply: created 0 of 1, exceptions " + bad.length + ": " + bad.map((n) => "Cost Centre '" + n + "' does not exist!").join(" | ");
+      return {id: v.id, ok: false, state: "unknown", created: 0, exceptions: bad.length, refusedByTally: true, reason: m, message: m}; });
+    return {ok: true, company: pl.company, results: vs}; };
+  const t0 = window.toast; window.toast = (m) => { window.__f.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
+  window.postToProblem = () => ""; window.tallyPostSign = () => ({on: true}); window.canPostTally = () => true;
+  S.view = "company"; S.tab = "books"; S.booksTab = "payroll"; S.step = null; S.loadingCo = false; render(); return LED.length; }"""
+def settle(pg, ms=400):
+    pg.wait_for_timeout(ms)
+    try: pg.wait_for_function("() => !document.querySelector('[data-loading-page], .react-loading')", timeout=8000)
+    except Exception: pass
+    pg.wait_for_timeout(150)
+def shot(pg, name, sel="[data-step=post]"):
+    if not SHOTS: return
+    os.makedirs(SHOTS, exist_ok=True)
+    if sel and pg.locator(sel).count(): pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'start'})", sel); pg.evaluate("() => window.scrollBy(0, -90)")
+    pg.wait_for_timeout(300); pg.screenshot(path=os.path.join(SHOTS, "payeasy-%s.png" % name))
+def txt(pg, sel): return pg.inner_text(sel) if pg.locator(sel).count() else ""
+def F(pg, k): return pg.evaluate("(k) => window.__f[k]", k)
+def runst(pg): return pg.evaluate("() => Object.fromEntries(Array.from(document.querySelectorAll('[data-run-step]')).map((x) => [x.getAttribute('data-run-step'), x.getAttribute('data-state')]))")
+def emps_of(post): return [m for v in post.get("vouchers", []) for m in re.findall(r"<EMPLOYEENAME>([^<]*)</EMPLOYEENAME>", v.get("xml", ""))]
+def posted_names(pg): return [n for x in F(pg, "posts") for n in emps_of(x)]
+def open_month(pg, o):
+    pg.evaluate("() => { S.booksTab = 'sales'; render(); return true; }"); settle(pg, 200)
+    ok(pg.evaluate(SEED, [DATA, o]) > 0, "the made-up company on step 3 (%s)" % json.dumps(o)); pg.wait_for_selector("[data-step=post]", timeout=15000); settle(pg, 600)
+GATE = "() => { window.postToProblem = () => ''; window.tallyPostSign = () => ({on: true}); window.canPostTally = () => true; return true; }"
+def press(pg):
+    pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_timeout(200)
+def wait_run(pg, t=40000):
+    pg.wait_for_function("() => { const r = document.querySelector('[data-run]'); return !document.querySelector('[data-busy]') && (!r || r.getAttribute('data-run') !== 'going'); }", timeout=t); settle(pg, 700)
+try:
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.29.exe", "version": "2.5.29", "sha256": "ab" * 32}})))
+        pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
+
+        print("== 1. the Tally computer offline, then back: the press carries on by itself; Tally's latest read first")
+        open_month(pg, {"notYet": ["Farid Khan"]})
+        ok(txt(pg, "[data-approve]") == "Post November to Tally" and pg.locator("[data-run]").count() == 1 and pg.locator("[data-fix-choice]").count() == 0, "ONE button, “Post November to Tally”, and the step list; no option cards (%s)" % txt(pg, "[data-approve]"))
+        ok(pg.locator("[data-post-journal]").count() == 1 and pg.locator("[data-post-journal].linkbtn").count() == 1, "“Post as a journal instead”: a small link")
+        ok("Farid Khan" in txt(pg, "[data-run-step=checks]"), "before the press: Farid Khan not in Tally's payroll yet, said (%s)" % txt(pg, "[data-run-step=checks]")[:140])
+        pg.evaluate("() => { window.__f.line = {state: 'offline', read: '2026-12-15T09:00:00Z', reading: false}; window.__f.onRead = () => { S.books.payroll.employees.push({guid: 'e9', name: 'Farid Khan', parent: 'Staff', category: 'Primary Cost Category', group: false, gone: false}); }; render(); return true; }"); settle(pg, 300)
+        ok(runst(pg).get("computer") == "wait" and "The Tally computer is offline" in txt(pg, "[data-run-step=computer]") and not pg.locator("[data-approve]").is_disabled(),
+           "offline before the press: said, and Post can still be pressed (%s)" % txt(pg, "[data-run-step=computer]")[:120])
+        press(pg); pg.wait_for_timeout(4000)
+        cw = txt(pg, "[data-run-step=computer]")
+        ok(runst(pg).get("computer") == "wait" and "The Tally computer is offline" in cw and "carries on by itself" in cw and not F(pg, "posts") and F(pg, "updates") == 0,
+           "pressed while offline: “The Tally computer is offline…”, waiting, nothing asked or posted (%s)" % cw[:160])
+        ok("MADEUP" not in txt(pg, "[data-step=post]") and "madeup.login" not in txt(pg, "[data-step=post]"), "the computer by its role only: no name, no login")
+        ok(pg.locator("[data-run-stop]").count() == 1, "Stop waiting offered while it waits")
+        shot(pg, "waiting")
+        pg.evaluate("() => { window.__f.line = Object.assign({}, window.__f.line, {state: 'closed'}); return true; }"); pg.wait_for_timeout(3500)
+        ok("Tally is not open on the Tally computer" in txt(pg, "[data-run-step=computer]"), "back on, Tally closed: said so (%s)" % txt(pg, "[data-run-step=computer]")[:120])
+        pg.evaluate("() => { window.__f.line = Object.assign({}, window.__f.line, {state: 'open'}); return true; }")
+        pg.wait_for_function("() => { const x = document.querySelector('[data-run-step=read]'); return x && x.getAttribute('data-state') === 'now'; }", timeout=10000)
+        ok(runst(pg).get("computer") == "done", "Tally open again: the computer step ticks green by itself")
+        shot(pg, "reading")
+        wait_run(pg)
+        o = F(pg, "order")
+        ok(o[:3] == ["update", "fresh", "employees"] and "post" in o and o.index("post") > o.index("employees"), "Tally's latest asked (Update now), brought in, employees read again: all before posting (%s)" % o)
+        pn = posted_names(pg)
+        ok(sorted(pn) == sorted(NAMES) and len(F(pg, "posts")) == 1, "one voucher, all 6 posted, Farid Khan (created in Tally meanwhile) found by the read first (%s)" % pn)
+        ok(all(v == "done" for v in runst(pg).values()) or runst(pg) == {}, "every step green (%s)" % runst(pg))
+        dn = txt(pg, "[data-done-for]")
+        ok(dn.startswith("Done for Nov 2026") and "101" in dn, "Done for Nov 2026, with Tally's voucher number (%s)" % dn)
+
+        print("== 2. a payroll voucher in Tally already for one employee: left out, the others posted")
+        open_month(pg, {"dup": True})
+        ok(pg.locator("[data-dup='Akash Singh']").count() == 1 and "voucher 11, ₹1,03,963" in txt(pg, "[data-dup='Akash Singh']") and pg.locator("[data-include='Akash Singh']").count() == 1,
+           "before the press: Akash Singh's voucher 11 shown, to be left out, with Include anyway (%s)" % txt(pg, "[data-dup='Akash Singh']"))
+        ok(not pg.locator("[data-approve]").is_disabled() and "did not post" not in txt(pg, "[data-step=post]"), "nothing holds the press back")
+        press(pg); pg.wait_for_timeout(600); shot(pg, "midrun"); wait_run(pg)
+        tw = txt(pg, "[data-run-step=twice]")
+        ok("Akash Singh already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,963): left out so their salary is not booked twice." in tw, "said plainly in the step (%s)" % tw[:200])
+        pn = posted_names(pg)
+        ok(sorted(pn) == sorted(NAMES[1:]), "the other 5 posted, Akash Singh not (%s)" % pn)
+        lo = pg.evaluate("() => S.companies.c1.payrollLeftOut")
+        ok(lo and lo["202611"]["out"][0]["name"] == "Akash Singh" and lo["202611"]["out"][0]["vid"] == "pv11" and ((F(pg, "cloudCo") or {}).get("payrollLeftOut") or {}).get("202611"),
+           "kept on the client and in FinCom's cloud before the entry was made (%s)" % lo)
+        ok(F(pg, "entry")["voucher"]["n"] == 5 and F(pg, "entry")["state"] == "approved", "the month's entry made for the 5, approved")
+        dt = txt(pg, "[data-posted]")
+        ok("Done for Nov 2026 · Tally voucher 101" in dt and "5 employees" in txt(pg, "[data-done-totals]") and "net ₹" in txt(pg, "[data-done-totals]"), "Done for Nov 2026, voucher 101, the totals (%s)" % dt.replace("\n", " | ")[:200])
+        ok("left out so their salary is not booked twice" in txt(pg, "[data-done-left-out]"), "the left-out employee said on the done state too")
+        ok(pg.locator("[data-next-month-go]").count() == 1 and "December 2026" in txt(pg, "[data-next-month-go]"), "next month's sheet offered (%s)" % txt(pg, "[data-next-month-go]"))
+        shot(pg, "done")
+        pg.click("[data-next-month-go]"); settle(pg, 500)
+        ok(pg.get_attribute("[data-sheet-month] input", "value") == "2026-12" and pg.locator("[data-sheet-in]").count() >= 1, "Next: December's sheet, step 1 (%s)" % pg.get_attribute("[data-sheet-month] input", "value"))
+
+        print("== 3. Include anyway: posted with the others")
+        open_month(pg, {"dup": True})
+        pg.click("[data-include='Akash Singh']"); settle(pg, 300)
+        ok(pg.locator("[data-leave-out='Akash Singh']").count() == 1 and "included anyway" in txt(pg, "[data-dup='Akash Singh']"), "included anyway, with Leave out to undo (%s)" % txt(pg, "[data-dup='Akash Singh']"))
+        press(pg); wait_run(pg)
+        pn = posted_names(pg)
+        ok(sorted(pn) == sorted(NAMES) and len(F(pg, "posts")) == 1, "all 6 posted in one voucher, Akash Singh too (%s)" % pn)
+        ok(pg.evaluate("() => S.companies.c1.payrollLeftOut['202611'].include") == ["pv11"] and txt(pg, "[data-done-for]").startswith("Done for Nov 2026"), "the choice kept; done")
+
+        print("== 4. Tally refuses two employees: the others posted in the same press, the two each with their own Post now")
+        open_month(pg, {})
+        pg.evaluate("() => { window.__f.refuse = ['Bina Rao', 'Chetan Kumar']; return true; }")
+        press(pg); wait_run(pg)
+        ps = F(pg, "posts")
+        ok(len(ps) == 2 and sorted(emps_of(ps[0])) == sorted(NAMES) and sorted(emps_of(ps[1])) == sorted(["Akash Singh", "Divya Shah", "Esha Gupta", "Farid Khan"]), "post all, Tally refuses: the other 4 posted in the same press (%s)" % [emps_of(x) for x in ps])
+        ok(pg.locator("[data-wait-emp]").count() == 2 and pg.locator("[data-post-one='Bina Rao']").count() == 1 and pg.locator("[data-post-one='Chetan Kumar']").count() == 1, "the two listed, each with its own Post now")
+        ws = txt(pg, "[data-wait-emp='Bina Rao'] [data-wait-said]")
+        ok(ws == "Cost Centre 'Bina Rao' does not exist!", "Tally's exact words for Bina Rao (%s)" % ws)
+        ok("Alter › Payroll Masters › Employee › Bina Rao" in txt(pg, "[data-wait-emp='Bina Rao'] [data-wait-fix]"), "the one-line fix (%s)" % txt(pg, "[data-wait-emp='Bina Rao'] [data-wait-fix]"))
+        ok("101" in txt(pg, "[data-waiting]") and "4 employees posted to Tally" in txt(pg, "[data-waiting]"), "4 posted (voucher 101) said (%s)" % txt(pg, "[data-waiting]")[:120])
+        shot(pg, "refused")
+        pg.evaluate("() => { window.__f.refuse = []; window.__f.posts = []; return true; }")
+        pg.evaluate(GATE); pg.click("[data-post-one='Bina Rao']"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
+        ps = F(pg, "posts")
+        ok(len(ps) == 1 and emps_of(ps[0]) == ["Bina Rao"] and ps[0]["vouchers"][0]["id"].endswith("-p2"), "Post now: Bina Rao alone, in her own part (p2) (%s)" % [(x["vouchers"][0]["id"], emps_of(x)) for x in ps])
+        ok(pg.locator("[data-wait-emp]").count() == 1 and pg.locator("[data-post-one='Chetan Kumar']").count() == 1 and F(pg, "entry")["state"] == "ready", "Chetan Kumar still waiting; the month not done yet")
+        pg.evaluate(GATE); pg.click("[data-post-one='Chetan Kumar']"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
+        ps = F(pg, "posts")
+        ok(len(ps) == 2 and emps_of(ps[1]) == ["Chetan Kumar"] and ps[1]["vouchers"][0]["id"].endswith("-p3"), "Post now: Chetan Kumar alone (p3)")
+        allp = [n for x in ps for n in emps_of(x)]
+        ok(len(allp) == len(set(allp)), "nobody posted twice")
+        dn = txt(pg, "[data-done-for]")
+        ok(dn.startswith("Done for Nov 2026") and all(n in dn for n in ("101", "102", "103")) and F(pg, "entry")["state"] == "approved", "Done for Nov 2026 with Tally's voucher numbers (%s)" % dn)
+        ok(not errors, "no page error %s" % errors[:2])
+        br.close()
+finally:
+    srv.shutdown()
+print("\nrun_payroll_one_press: " + ("all passed" if not fails else "FAIL (%d failed)" % len(fails)))
+sys.exit(1 if fails else 0)

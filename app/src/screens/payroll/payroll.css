@@ -151,3 +151,23 @@
 .pr-entry th, .pr-entry td { padding: 4px 5px; }
 .pr-entry td:not(:first-child) { text-align: right; } .pr-entry td.pr-net input { width: 112px; }
 .pr-entry th { white-space: normal; vertical-align: bottom; max-width: 86px; } .pr-entry th:first-child { max-width: none; }
+/* next-payroll-easy: the step list FinCom runs itself on Post <Month> to Tally */
+.pr-run{list-style:none;margin:4px 0 14px;padding:0;display:flex;flex-direction:column;gap:2px}
+.pr-run-i{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:8px}
+.pr-run-i .pr-run-mark{flex:0 0 22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:var(--border-subtle);color:var(--text-secondary)}
+.pr-run-i.done .pr-run-mark{background:var(--ok);color:#fff}
+.pr-run-i.bad .pr-run-mark{background:var(--danger, #b42318);color:#fff}
+.pr-run-i.note .pr-run-mark,.pr-run-i.wait .pr-run-mark{background:var(--warn);color:#fff}
+.pr-run-i.now .pr-run-mark{background:var(--accent);color:#fff}
+.pr-run-i.now,.pr-run-i.wait{background:var(--accent-subtle)}
+.pr-run-i.bad{background:var(--surface-muted)}
+.pr-run-w{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pr-run-w>span{color:var(--text-secondary);font-size:13px;line-height:1.45}
+.pr-run-i.later .pr-run-w b{color:var(--text-secondary);font-weight:600}
+.pr-spin{width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:pr-spin .8s linear infinite}
+@keyframes pr-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.pr-spin{animation:none}}
+.pr-dups{margin:4px 0 0}
+.pr-wait-list li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin:6px 0}
+.pr-wait-fix{flex-basis:100%;color:var(--text-secondary);font-size:13px}
+.pr-journal-link{margin-left:auto;font-size:13px}

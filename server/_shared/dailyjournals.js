@@ -27,6 +27,7 @@
 import { r2, num, ymd, ledgerKey, groupsOf, inr, dmon, monYear, checkEntry, sheetMonth, sheetNet, salaryClass, salaryEntries, earningHead, notSalaryHeadName } from "./nightchecks.js";
 import { voucherId } from "./dailytrust.js";
 import { partsIn, tpIdRe } from "./tpparts.js";
+import { leftOutOf, keyOf as loKey } from "./payrollleftout.js";
 export { voucherId, TRUST_KINDS, TRUST_WORDS, LEVEL_WORDS, kindOfSource, PROMOTE_AFTER, AUTO_POSTING, trustGate, promotion } from "./dailytrust.js";
 
 export const KINDS = ["setoff_due", "payroll_due", "recurring_due", "ledger_pick", "setoff_exclude", "sent_check"];
@@ -374,6 +375,9 @@ export function payrollSettings(co, heads) {
     lines, linesOut: [].concat(info.out || []).filter((k) => lines[k]),
     // (review of 1eca3c7b2) the employer's contributions only with a ledger saved for them: never a journal waiting on one
     employer: has && !!info.employer && Object.keys(lines).some((k) => /^er:/.test(k)),
+    // (next-payroll-easy) the employees left out of a month's payroll voucher (Tally has their salary already), and the
+    // entries included anyway: {yyyymm: {out, include}} (payrollleftout.js)
+    leftOut: Object.assign({}, c.payrollLeftOut || {}),
     vchType: String(c.payrollVchType || ""), heads: Array.from(earn).sort(), notEarn: Array.from(not).sort(), typed: Array.from(typed).sort(),
     // (the owner, 09-Dec-2026) the ledger of each other deduction (GMC, an advance recovered...) in the payroll journal,
     // chosen on the Payroll page: {deduction's name on the sheet: ledger}
@@ -526,12 +530,14 @@ const ownTp = (v, ym, cid) => tpIdRe(ym, cid).test(String(v.narr || ""));   // (
 // half posted is finished, not taken for salary booked by hand)
 // (next-fix-payroll-redesign) the earnings' ledgers saved on the Payroll page are salary too ("Basic Salary", "HRA")
 const earnLines = (inp) => { const l = ((inp.payroll || {}).lines) || {}; return Object.keys(l).filter((k) => k === "gross" || k.startsWith("earn:")).map((k) => l[k]); };
-function bookedFor(ym, inp0, skipOwn) {
+// (next-payroll-easy) skip: Tally's entries the Payroll page passes over for the month (payrollleftout.js: those of the
+// employees left out of the voucher, and those included anyway), by their id
+function bookedFor(ym, inp0, skipOwn, skip) {
   const inp = withPayrollPins(inp0);
   const A = groupsOf(inp.books || {}), sbase = (pickLedger("salaryExpense", inp).ledger) || "", ph = new Set([].concat(((inp.payroll || {}).heads) || [], earnLines(inp))), ne = new Set(((inp.payroll || {}).notEarn) || []), ty = new Set(((inp.payroll || {}).typed) || []);
   // (third review) a pay head Tally gives a type to goes by its type alone; the name only for one with none
   const not = (l) => ne.has(l) || (!ty.has(l) && !ph.has(l) && notSalaryHeadName(l));
-  const V = live(inp.books).filter((v) => !(skipOwn && ownTp(v, ym, inp.clientId)));
+  const V = live(inp.books).filter((v) => !(skipOwn && ownTp(v, ym, inp.clientId)) && !(skip && skip.has(String(v.id || ""))));
   const pt = new Set(); V.forEach((v) => { if (/payroll/i.test(String(v.type || ""))) (v.ent || []).forEach((e) => { if (e.a < 0 && A.isExpense(e.l) && !not(e.l)) pt.add(e.l); }); });
   // (re-review 1) the employer's contributions, gratuity and the like are never salary: an entry touching only them is not
   // salary booked
@@ -706,6 +712,11 @@ function tallyOne(ym, rows, inp, c) {
   // the month is done when as many of its parts are in Tally as it has (the parts' ids need not run 1..n once one is retired)
   const parts = Math.max(tagParts, ...mine.map((d) => Number(d.parts) || 0));
   if (parts > 0 && done.size >= parts) return null;
+  // (next-payroll-easy) the employees Tally already has a payroll entry for this month (left out on the Payroll page so their
+  // salary is not booked twice) are not in the voucher; nobody left: nothing to make
+  const lo = leftOutOf(tp, ym);
+  if (lo.names.size) rows = rows.filter((r) => !lo.names.has(loKey(r.name)));
+  if (!rows.length) return null;
   // 1. the sheet
   if (rows.some((r) => P(r.surcharge) || P(r.cess))) return you(T + ": the sheet has surcharge or cess on TDS. Book it by hand.");
   const seen = new Set(), twice = rows.find((r) => { const k = ledgerKey(r.name) + "|" + String(r.code || r.pan || ""); if (seen.has(k)) return true; seen.add(k); return false; });
@@ -720,8 +731,9 @@ function tallyOne(ym, rows, inp, c) {
   if (zero) return you(T + ": " + zero.name + "'s net pay is ₹0. Tally Payroll can't take an employee with nothing to pay: leave them off this month's sheet, or post this month as a journal.");
   const sum = (k) => r2(per.reduce((s, p) => s + p[k], 0));
   const tot = { gross: sum("gross"), tds: sum("tds"), pt: sum("pt"), pf: sum("pf"), esi: sum("esi"), other: sum("other"), net: sum("net") };
-  // 2. the books first: salary booked by any other entry (the month's own Tally Payroll vouchers left out)
-  const { cls, booked } = bookedFor(ym, inp, true);
+  // 2. the books first: salary booked by any other entry (the month's own Tally Payroll vouchers left out, and the entries
+  // the Payroll page passed over: next-payroll-easy)
+  const { cls, booked } = bookedFor(ym, inp, true, lo.vouchers);
   const maybe = booked.find((v) => v.ent.some((e) => e.a < 0 && cls(e.l) === "maybe"));
   if (maybe) return you(T + ": an entry of " + dmon(maybe.date) + " to " + maybe.ent.find((e) => e.a < 0 && cls(e.l) === "maybe").l + " may be salary. Check it first.", { amt: tot.gross });
   if (booked.length) {

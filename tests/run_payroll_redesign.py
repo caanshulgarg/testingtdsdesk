@@ -224,8 +224,10 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
   CloudTally.call = async () => ({ok: true, via: "cloud", ledgers: LED.map((n) => ({name: n, group: (b.under || {})[n] || ""}))});
   window.tallyVia = () => "bridge";
   Bridge.post = async (pl) => { const F = window.__f; F.posts.push(JSON.parse(JSON.stringify(pl))); await new Promise((r) => setTimeout(r, 150));
-    const vs = (pl.vouchers || []).map((v) => F.answer === "ok" && !F.failIds.some((x) => v.id.endsWith(x)) ? {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"}
-      : {id: v.id, ok: false, state: "unknown", created: 0, exceptions: 1, reason: F.answer === "ok" ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Vikram Das' does not exist!" : F.answer, message: F.answer === "ok" ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Vikram Das' does not exist!" : F.answer});
+    // (next-payroll-easy) F.refuse: the employees Tally refuses by name (the one press then posts the others)
+    const bad = (v) => (F.refuse || []).filter((n) => v.xml.includes("<EMPLOYEENAME>" + n + "</EMPLOYEENAME>")), rf = (v) => "Tally's reply: created 0 of 1, exceptions " + bad(v).length + ": " + bad(v).map((n) => "Cost Centre '" + n + "' does not exist!").join(" | ");
+    const vs = (pl.vouchers || []).map((v) => bad(v).length ? {id: v.id, ok: false, state: "unknown", created: 0, exceptions: bad(v).length, refusedByTally: true, reason: rf(v), message: rf(v)} : F.answer === "ok" && !F.failIds.some((x) => v.id.endsWith(x)) ? {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"}
+      : {id: v.id, ok: false, state: "unknown", created: 0, exceptions: 1, refusedByTally: true, reason: F.answer === "ok" ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Vikram Das' does not exist!" : F.answer, message: F.answer === "ok" ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Vikram Das' does not exist!" : F.answer});
     return {ok: true, company: pl.company, results: vs}; };
   const t0 = window.toast; window.toast = (m) => { window.__f.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
   window.postToProblem = () => ""; window.tallyPostSign = () => ({on: true}); window.canPostTally = () => true;
@@ -314,83 +316,65 @@ try:
 
         print("== 3. Step 3: ready to post (every employee's pay heads in Tally's history)")
         pg.evaluate("(n) => { const al = S.books.payroll.allocs; n.forEach((e) => al.push({guid: 'pv1', day: '2026-10-31', head: 'PF Employee 12%', employee: e, amt: 100, tmp: true})); render(); return true; }", NOPF)
-        pg.wait_for_selector("[data-checks]", timeout=10000); settle(pg, 400)
-        ck = pg.evaluate("() => Array.from(document.querySelectorAll('[data-check]')).map((x) => [x.getAttribute('data-check'), x.getAttribute('data-ok'), x.textContent])")
-        ok([c[0] for c in ck] == ["employees", "payheads", "drcr", "posted", "bridge"] and all(c[1] == "yes" for c in ck), "the checklist: employees, pay heads, Dr = Cr, not posted before, the posting bridge, all ✓ (%s)" % [c[2] for c in ck])
-        ok(not any("MADEUP" in c[2] for c in ck) and "MADEUP" not in txt(pg, "[data-step=post]"), "no computer names on the page")
-        ok(txt(pg, "[data-approve]") == "Post November salary to Tally" and prims(pg) == ["Post November salary to Tally"], "ONE primary button: “Post November salary to Tally” (%s)" % prims(pg))
-        un = txt(pg, "[data-post-under]")
-        ok("FinCom makes November’s entry, checks it again, then posts." in un and "Daily Check’s own builder" not in un and "One payroll voucher, 8 employees, ₹" + inr2(SUM("net")) + " to Salary Payable" in un and "voucher number" in un, "no entry yet: said it is made first; one voucher, 8 employees, the net to Salary Payable (%s)" % un)
+        pg.wait_for_selector("[data-run]", timeout=10000); settle(pg, 400)
+        # (next-payroll-easy) the step list FinCom runs itself replaces the checklist and the Fix screen's three cards
+        rs = pg.evaluate("() => Array.from(document.querySelectorAll('[data-run-step]')).map((x) => [x.getAttribute('data-run-step'), x.getAttribute('data-state')])")
+        ok([r[0] for r in rs] == ["computer", "read", "checks", "twice", "post"] and rs[0][1] == "done", "the step list: the Tally computer (ready), Tally's latest, checks, not booked twice, post (%s)" % rs)
+        ok("MADEUP" not in txt(pg, "[data-step=post]"), "no computer names on the page")
+        ok(txt(pg, "[data-approve]") == "Post November to Tally" and prims(pg) == ["Post November to Tally"], "ONE primary button: “Post November to Tally” (%s)" % prims(pg))
+        un = txt(pg, "[data-run-step=post]")
+        ok("One payroll voucher, 8 employees, ₹" + inr2(SUM("net")) + " to Salary Payable" in un and "voucher number" in un, "the post step: one voucher, 8 employees, the net to Salary Payable (%s)" % un)
         ok(states(pg) == ["done", "done", "now"] and "Ready" in txt(pg, "[data-pr-step='3']"), "the stepper: 1 and 2 done, 3 Ready")
         shot(pg, "ready", "[data-pr-steps]")
         pg.evaluate("() => { const p = S.books.payroll; p.allocs = p.allocs.filter((a) => !a.tmp); render(); return true; }"); settle(pg, 500)
-        print("== 3. Step 3: Tally needs something first")
-        pg.wait_for_selector("[data-fix-title]", timeout=10000); settle(pg, 300)
-        ok(txt(pg, "[data-fix-title]") == "Tally may refuse 3 employees: PF isn’t in their past payroll entries", "the Fix screen's title: no claim of certainty (%s)" % txt(pg, "[data-fix-title]"))
-        ok("past payroll entries" in txt(pg, ".pr-fix-intro .pr-lead") and "salary details have no" not in txt(pg, ".pr-fix-intro .pr-lead"), "the words under it: what FinCom read (past payroll entries), not Tally's salary details (%s)" % txt(pg, ".pr-fix-intro .pr-lead")[:160])
-        ok(pg.locator("[data-fix-choice=added] input").is_checked() and txt(pg, "[data-fix-choice=added] b") == "I’ve added PF for them in Tally: post all 8", "the first choice chosen: “I’ve added PF for them in Tally: post all 8” (%s)" % txt(pg, "[data-fix-choice=added] b"))
-        fl = txt(pg, "[data-fix-list]")
-        ok(all(n in fl for n in NOPF) and "PF ₹1,800.00" in fl and "No PF" in fl and "Arjun" not in fl, "the 3 employees, PF on the sheet, “No PF” in Tally")
-        ok(states(pg)[2] == "attention" and "Tally needs something first" in txt(pg, "[data-pr-step='3']"), "the stepper: step 3 needs attention")
-        ok(pg.locator("[data-fix-choice]").count() == 3 and "Post all 8 employees to Tally" == txt(pg, "[data-approve]"), "three choices; the first chosen: “Post all 8 employees to Tally”")
-        pg.click("[data-fix-choice=part]"); settle(pg, 200)
-        partNet = SUM("net", [r for r in ROWS if r["name"] not in NOPF])
-        ok(txt(pg, "[data-approve]") == "Post 5 employees now" and "(net ₹" + inr2(partNet) + ")" in txt(pg, "[data-fix-choice=part]"), "b: “Post 5 employees now”, the 5's net said (₹%s)" % inr2(partNet))
-        pg.click("[data-fix-choice=journal]"); settle(pg, 200)
-        ok(txt(pg, "[data-approve]") == "Post November as a journal", "c: “Post November as a journal”")
-        pg.click("[data-fix-choice=added]"); settle(pg, 200)
-        shot(pg, "fix", "[data-step=post]")
+        print("== 3. Step 3: PF not in 3 employees' past entries: no question before sending (Tally decides)")
+        ok(pg.locator("[data-fix-title]").count() == 0 and pg.locator("[data-fix-choice]").count() == 0 and not pg.locator("[data-approve]").is_disabled(), "no pre-send question, no option cards; Post open")
+        ok(pg.locator("[data-post-journal]").count() == 1, "“Post as a journal instead”: a small link")
         pg.evaluate("() => { S.account.me.role = 'staff'; render(); return true; }"); settle(pg, 500)
-        ok(pg.locator("[data-fix-choice=journal] input").is_disabled() and "Only the owner can switch a month to a journal." in txt(pg, "[data-fix-off=journal]") and not pg.locator("[data-approve]").is_disabled(), "staff: the journal choice off, saying why; posting open")
+        ok(pg.locator("[data-post-journal]").count() == 0 and not pg.locator("[data-approve]").is_disabled(), "staff: no journal link (the owner's choice); posting open")
         pg.evaluate("() => { S.account.me.role = 'viewer'; render(); return true; }"); settle(pg, 500)
         ok(pg.locator("[data-approve]").is_disabled() and "Only the owner or staff can post." in txt(pg, "[data-approve-why]"), "a viewer: Post off, saying why (%s)" % txt(pg, "[data-approve-why]"))
         pg.evaluate("() => { S.account.me.role = 'owner'; render(); return true; }"); settle(pg, 500)
-        print("   a) post all; Tally refuses: back here with Tally's words (the entry made first by the same button)")
-        pg.evaluate("() => { window.__f.answer = \"Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Rohan Madeup' does not exist!\"; return true; }")
-        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=20000); settle(pg, 600)
+        def run_press():
+            pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_timeout(300)
+            pg.wait_for_function("() => { const r = document.querySelector('[data-run]'); return !document.querySelector('[data-busy]') && (!r || r.getAttribute('data-run') !== 'going'); }", timeout=40000); settle(pg, 700)
+        print("   a) the claim refused (someone else posting): nothing posted, said")
+        pg.evaluate("() => { window.__f.claimNo = true; window.__f.refuse = %s; return true; }" % json.dumps(NOPF))
+        run_press()
         fn = F(pg, "fn")
-        if not (len(fn) == 1 and "entry_claim" in F(pg, "rpc")): print("   (debug) fn=%s rpc=%s toasts=%s post=%s" % (fn, F(pg, "rpc"), F(pg, "toasts")[-3:], txt(pg, "[data-step=post]")[:900]))
-        ok(len(fn) == 1 and fn[0].get("action") == "payroll_now" and fn[0].get("press") is True and "entry_claim" in F(pg, "rpc"), "no entry yet: the one button made it (payroll_now) and then posted (claimed)")
+        ok(len(fn) == 1 and fn[0].get("action") == "payroll_now" and fn[0].get("press") is True, "no entry yet: the one button made it (payroll_now, press) first")
         ok(F(pg, "pushes") >= 1 and F(pg, "cloudCo") and F(pg, "cloudCo").get("payrollLines") == MAPPED, "the matching sent to FinCom's cloud and read back there before the entry was made")
-        ok(pg.locator("[data-fix-title]").count() == 1 and "Tally refused" in txt(pg, "[data-fix-tally]") and "Rohan Madeup" in txt(pg, "[data-fix-tally]"), "refused: the Fix screen again, with Tally's words (%s)" % txt(pg, "[data-fix-tally]")[:120])
-        ok(F(pg, "entry")["state"] == "ready", "the entry released, ready again")
-        print("   b) the other 5 now, these 3 later; first the claim refused (someone else posting)")
-        pg.evaluate("() => { window.__f.answer = 'ok'; window.__f.posts = []; window.__f.claimNo = true; return true; }")
-        pg.click("[data-fix-choice=part]"); settle(pg, 200)
-        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=20000); settle(pg, 600)
         held0 = [d for d in F(pg, "items").values() if d.get("heldBack") and not d.get("removed")]
-        ok(not F(pg, "posts") and not held0 and pg.locator("[data-waiting]").count() == 0 and pg.locator("[data-fix-title]").count() == 1 and "Someone else is posting" in txt(pg, "[data-step=post]"),
-           "claim refused: nothing posted, nobody left “waiting for Tally”, the Fix screen as it was, the reason said (%d held)" % len(held0))
-        pg.evaluate("() => { window.__f.claimNo = false; return true; }")
-        pg.click("[data-fix-choice=part]"); settle(pg, 200)
-        pg.evaluate(GATE); pg.click("[data-approve]")
-        try: pg.wait_for_selector("[data-waiting]", timeout=20000)
-        except Exception: print("   (debug) %s %s" % (F(pg, "toasts")[-2:], txt(pg, "[data-step=post]")[-900:]))
-        settle(pg, 600)
+        ok(not F(pg, "posts") and not held0 and pg.locator("[data-waiting]").count() == 0 and "Someone else is posting" in txt(pg, "[data-step=post]"), "claim refused: nothing posted, nobody held back, the reason said (%d held)" % len(held0))
+        print("   b) post all; Tally refuses the 3 by name: the other 5 posted in the same press, the 3 each with Post now")
+        pg.evaluate("() => { window.__f.claimNo = false; window.__f.posts = []; return true; }")
+        run_press()
         posts = F(pg, "posts"); vp = [v for x in posts for v in x.get("vouchers", [])]
-        e1 = emps_of(posts[0]) if posts else []
-        ok(len(vp) == 1 and len(e1) == 5 and not set(e1) & set(NOPF) and "part 1 of 2" in vp[0]["xml"] and vp[0]["id"].endswith("-p1"), "one voucher of the 5 (part 1 of 2, p1); none of the 3 in it")
+        e1 = emps_of(posts[-1]) if posts else []
+        ok(len(vp) == 2 and len(emps_of(posts[0])) == 8 and len(e1) == 5 and not set(e1) & set(NOPF) and "part 1 of 4" in vp[1]["xml"] and vp[1]["id"].endswith("-p1"), "Tally refused the 8 for the 3; the 5 posted in the same press (part 1 of 4, p1)")
         ok(F(pg, "entry")["state"] == "ready" and "entry_approved" not in F(pg, "rpc"), "the month not done: its entry ready again, not approved")
-        held = [d for d in F(pg, "items").values() if d.get("heldBack")]
-        ok(len(held) == 1 and held[0]["id"].endswith("-p2") and held[0]["parts"] == 2 and held[0]["state"] == "waiting", "the 3 kept as the month's last part (p2), waiting for Tally, in FinCom's cloud")
+        held = sorted([d for d in F(pg, "items").values() if d.get("heldBack")], key=lambda d: d["id"])
+        ok(len(held) == 3 and [d["id"][-3:] for d in held] == ["-p2", "-p3", "-p4"] and all(d["parts"] == 4 and d["state"] == "waiting" for d in held), "the 3 kept as parts of their own (p2..p4), waiting for Tally, in FinCom's cloud")
         wt = txt(pg, "[data-waiting]")
-        ok("5 employees posted to Tally (voucher 101)" in wt and "3 employees waiting for Tally" in wt and all(n in wt for n in NOPF) and txt(pg, "[data-approve]") == "Post these 3 employees", "said: 5 posted (voucher 101), the 3 waiting; one click: “Post these 3 employees” (%s)" % wt[:140])
+        ok("5 employees posted to Tally (voucher 101)" in wt and "3 employees not posted yet" in wt and all(n in wt for n in NOPF) and txt(pg, "[data-approve]") == "Post these 3 employees" and pg.locator("[data-post-one]").count() == 3,
+           "said: 5 posted (voucher 101), the 3 not yet, each with Post now; “Post these 3 employees” (%s)" % wt[:140])
+        ok("Cost Centre 'Rohan Madeup' does not exist!" == txt(pg, "[data-wait-emp='Rohan Madeup'] [data-wait-said]"), "Tally's own words for each (%s)" % txt(pg, "[data-wait-emp='Rohan Madeup'] [data-wait-said]"))
         ok(states(pg)[2] == "attention" and "3 employees waiting for Tally" in txt(pg, "[data-pr-step='3']"), "the stepper says the 3 waiting")
         shot(pg, "partial", "[data-step=post]")
+        pg.evaluate("() => { window.__f.refuse = []; return true; }")
         pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_selector("[data-posted]", timeout=20000); settle(pg, 600)
-        posts = F(pg, "posts"); e2 = emps_of(posts[-1]) if len(posts) > 1 else []; vp = [v for x in posts for v in x.get("vouchers", [])]
+        posts = F(pg, "posts"); e2 = emps_of(posts[-1]) if len(posts) > 2 else []; vp = [v for x in posts[1:] for v in x.get("vouchers", [])]
         ok(len(vp) == 2 and sorted(e2) == sorted(NOPF) and vp[1]["id"].endswith("-p2") and "part 2 of 2" in vp[1]["xml"], "the 3 posted later as their own voucher (p2, part 2 of 2)")
         allp = e1 + e2
         ok(len(allp) == 8 and len(set(allp)) == 8, "nobody posted twice: 8 employees in the two vouchers, each once")
-        # (next-fix-payroll-xml) the payable is the voucher's party, no ledger line: each voucher's net is minus its employees' sum
         nets = [round(-sum(float(a) for a in re.findall(r"<EMPLOYEESORTORDER>\d+</EMPLOYEESORTORDER>\n<AMOUNT>(-?[\d.]+)</AMOUNT>", v["xml"])), 2) for v in vp if "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>" in v["xml"]]
+        partNet = SUM("net", [r for r in ROWS if r["name"] not in NOPF])
         ok(round(sum(nets), 2) == SUM("net") and nets[0] == partNet, "the two nets add up to the month's (%s = %s)" % (nets, SUM("net")))
         ok(F(pg, "entry")["state"] == "approved" and "voucher 101, 102" in txt(pg, "[data-posted]"), "posted: the month approved; Tally's voucher numbers said (%s)" % txt(pg, "[data-posted]")[:100])
         ok(states(pg) == ["done", "done", "done"], "the stepper: all done (%s)" % states(pg))
         shot(pg, "success", "[data-step=post]")
-        # ux wave 1: posted with PF for the 3: the books read after the post have their PF; the Fix box never comes back
         pg.evaluate("(n) => { const al = S.books.payroll.allocs; n.forEach((e) => al.push({guid: 'pv-nov', day: '2026-11-30', head: 'PF Employee 12%', employee: e, amt: 1800})); render(); return true; }", NOPF); settle(pg, 800)
-        ok(pg.locator("[data-fix-title]").count() == 0 and pg.locator("[data-posted]").count() == 1, "after the post (the books read again with the 3's PF): no “Tally may refuse” box, still posted")
+        ok(pg.locator("[data-posted]").count() == 1, "after the post (the books read again with the 3's PF): still posted")
         print("   c) as a journal instead: the same lines, one Dr line per earning")
         J = [{"ledger": "Basic Pay", "dr": SUM("basic")}, {"ledger": "Special Allowance", "dr": SUM("sa")}, {"ledger": "House Rent Allowance", "dr": SUM("hra")},
              {"ledger": "PF Employee 12%", "cr": SUM("pf")}, {"ledger": "Income Tax", "cr": SUM("tds")}, {"ledger": "Professional Tax", "cr": SUM("pt")}, {"ledger": "GMC", "cr": SUM("gmc")}, {"ledger": "Salary Payable", "cr": SUM("net")}]
@@ -404,20 +388,20 @@ try:
         pg.evaluate("(j) => { window.__f.journal = j; return true; }", jv)
         pg.fill("[data-sheet-month] input", "2026-11"); settle(pg, 800)
         ok(pg.locator("[data-step-done='1']").count() == 1 and pg.locator("[data-step-done='2']").count() == 1 and "Kept with the books" in txt(pg, "[data-step-done='1']"), "the month picked: kept with the books, steps 1 and 2 folded (%s)" % txt(pg, "[data-step-done='1']")[:80])
-        pg.wait_for_selector("[data-fix-title]", timeout=10000); settle(pg, 300)
+        pg.wait_for_selector("[data-step=post] [data-approve]", timeout=10000); settle(pg, 300)
         def press():
             pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
         # FinCom's cloud does not take the client's record: nothing made, nothing posted; the month's switch shown with its undo
         pg.evaluate("() => { window.__f.cloudDown = true; return true; }")
-        pg.click("[data-fix-choice=journal]"); settle(pg, 200); press()
+        pg.evaluate(GATE); pg.click("[data-post-journal]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
         ok(not F(pg, "fn") and not F(pg, "posts") and "could not save this client’s payroll settings to its cloud" in txt(pg, "[data-step=post]") and F(pg, "pushes") >= 1,
            "the cloud's copy not updated: no entry made, nothing posted, said plainly")
         ok(pg.locator("[data-once-undo] [data-once-off]").count() == 1 and "as a journal this month only" in txt(pg, "[data-once-undo]"), "the month's journal switch left on, shown with a one-click undo")
         pg.click("[data-once-undo] [data-once-off]"); settle(pg, 500)
-        ok(not (F(pg, "co")["payrollJournal"] or {}).get("202611") and pg.locator("[data-fix-title]").count() == 1, "undone: November back to a payroll voucher, the Fix screen again")
+        ok(not (F(pg, "co")["payrollJournal"] or {}).get("202611") and pg.locator("[data-run]").count() == 1, "undone: November back to a payroll voucher, its step list again")
         # the cloud's entry comes back as a payroll voucher though a journal was chosen: never sent as a voucher, made again on a press
         pg.evaluate("() => { window.__f.cloudDown = false; window.__f.forceTp = true; return true; }")
-        pg.click("[data-fix-choice=journal]"); settle(pg, 200); press()
+        pg.evaluate(GATE); pg.click("[data-post-journal]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 800)
         ok(not F(pg, "posts") and "still a payroll voucher, not a journal, so nothing was sent" in txt(pg, "[data-step=post]") and pg.locator("[data-remake]").count() == 1 and "entry_claim" not in F(pg, "rpc"),
            "the entry made is still a payroll voucher: refused, nothing claimed or sent, “Make it again as a journal” offered")
         # (11-Dec-2026) pressed, and the cloud gives back "already" with the payroll voucher again: a plain next step, not a loop
@@ -506,22 +490,26 @@ try:
         co = F(pg, "co")
         ok("Matching taken from your earlier settings" in txt(pg, "[data-step-done='2']") and co and co["payrollLines"] == MAPPED and co["payrollLinesInfo"]["from"] == "earlier" and step(pg) == "3",
            "earlier settings (method and pay head picks, no table saved): the table taken from them and saved, said; straight to Post (%s)" % txt(pg, "[data-step-done='2']")[:120])
-        pg.wait_for_selector("[data-fix-title]", timeout=10000); settle(pg, 300)
-        pg.evaluate("() => { window.__f.failIds = ['-p2']; return true; }")
-        pg.click("[data-fix-choice=part]"); settle(pg, 200)
-        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 900)
+        pg.wait_for_selector("[data-step=post] [data-approve]", timeout=10000); settle(pg, 300)
+        # (next-payroll-easy) Tally refuses the 3 by name: the press posts the others by itself (part 1 in two vouchers)
+        pg.evaluate("(r) => { window.__f.refuse = r; window.__f.failIds = ['-p2']; return true; }", NOPF)
+        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_timeout(300)
+        pg.wait_for_function("() => { const r = document.querySelector('[data-run]'); return !document.querySelector('[data-busy]') && (!r || r.getAttribute('data-run') !== 'going'); }", timeout=40000)
+        pg.evaluate("() => { window.__f.refuse = []; return true; }"); settle(pg, 900)
         posts = F(pg, "posts"); vp = [v for x in posts for v in x.get("vouchers", [])]
         held = [d for d in F(pg, "items").values() if d.get("heldBack") and not d.get("removed")]
-        ok(len(vp) == 2 and vp[0]["id"].endswith("-p1") and vp[1]["id"].endswith("-p2") and "part 1 of 3" in vp[0]["xml"] and emps_of({"vouchers": [vp[1]]}) == ["Vikram Das"], "part 1 went as two vouchers (p1, p2 for Branch B); p2 refused")
-        ok(len(held) == 1 and held[0]["id"].endswith("-p3") and sorted(held[0]["heldBack"].get("names") or []) == sorted(NOPF), "a part-1 voucher posted: the 3 held back kept, with their part id (p3)")
+        ok(len(vp) == 3 and vp[1]["id"].endswith("-p1") and vp[2]["id"].endswith("-p2") and "part 1 of 5" in vp[1]["xml"] and emps_of({"vouchers": [vp[2]]}) == ["Vikram Das"] and not set(emps_of({"vouchers": [vp[1]]})) & set(NOPF),
+           "Tally refused the 3; part 1 then went as two vouchers (p1, p2 for Branch B) without them; p2 refused")
+        held = sorted([d for d in F(pg, "items").values() if d.get("heldBack") and not d.get("removed")], key=lambda d: d["id"])
+        ok(len(held) == 3 and [d["id"][-3:] for d in held] == ["-p3", "-p4", "-p5"] and sorted(n for d in held for n in d["heldBack"].get("names") or []) == sorted(NOPF), "a part-1 voucher posted: the 3 held back kept, each with its part id (p3..p5)")
         wt = txt(pg, "[data-waiting]")
-        ok("3 employees waiting for Tally" in wt and "Not posted yet (Tally refused their voucher): Vikram Das" in wt and txt(pg, "[data-approve]") == "Post these 4 employees", "said: 3 waiting, Vikram's voucher refused; “Post these 4 employees” (%s)" % wt[:200])
+        ok("4 employees not posted yet" in wt and "Not posted yet (Tally refused their voucher): Vikram Das" in txt(pg, "[data-step=post]") and txt(pg, "[data-approve]") == "Post these 4 employees", "said: 4 not posted yet, Vikram's voucher refused; “Post these 4 employees” (%s)" % wt[:200])
         pg.evaluate("() => { window.__f.failIds = []; return true; }")
+        n0 = len(F(pg, "posts"))
         pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 900)
-        posts = F(pg, "posts"); okv = [v for x in posts for v in x.get("vouchers", []) if not (v is vp[1])]
-        got = [n for v in [x for x in posts] for n in emps_of(v)]
-        okn = emps_of({"vouchers": [vp[0]]}) + [n for x in posts[2:] for n in emps_of(x)]
-        ok(len(posts) == 4 and sorted(okn) == sorted(e[1] for e in EMP) and len(set(okn)) == 8, "the 4 posted later, only them: every employee in Tally once (%s)" % okn)
+        posts = F(pg, "posts")
+        okn = emps_of({"vouchers": [vp[1]]}) + [n for x in posts[n0:] for n in emps_of(x)]
+        ok(len(posts) > n0 and sorted(okn) == sorted(e[1] for e in EMP) and len(set(okn)) == 8, "the 4 posted later, only them: every employee in Tally once (%s)" % okn)
         ok(F(pg, "entry")["state"] == "approved" and pg.locator("[data-posted]").count() == 1, "the month approved, posted")
         ok(len([x for x in prims(pg) if x]) <= 1, "never two primary buttons")
         ctx.close(); br.close()

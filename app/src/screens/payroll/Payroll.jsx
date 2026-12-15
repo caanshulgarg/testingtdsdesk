@@ -9,11 +9,14 @@
 //   2. Match to Tally: ONE table, a line per head of the sheet, each earning Dr to its own ledger, each deduction and the net
 //      Cr, Dr = Cr; "Post as" Payroll voucher or Journal (the same table: in Tally a pay head is a ledger); Save matching keeps
 //      it for the client (lib/payrollLines.js; the night reads the same lines: server/_shared/dailyjournals.js)
-//   3. Post to Tally: a short checklist and ONE button. No entry for the month yet: Daily Check's own builder makes it first
-//      (assistant-night payroll_now, "Make the entry now"), then FinCom checks it again and posts it (lib/payrollPost.js for a
-//      payroll voucher; Daily Check's approveJournal for a journal); Tally's voucher number said. Tally will refuse some
-//      employees for a pay head not set up for them: "Tally needs something first", three ways on (post all and let Tally
-//      decide; post the others now and these later, as a voucher of their own; a journal this month)
+//   3. Post to Tally: ONE button. No entry for the month yet: Daily Check's own builder makes it first (assistant-night
+//      payroll_now, "Make the entry now"), then FinCom checks it again and posts it (lib/payrollPost.js for a payroll voucher;
+//      Daily Check's approveJournal for a journal); Tally's voucher number said.
+//      (next-payroll-easy, the owner 15-Dec-2026: "make more arrangement that payroll entries be posted easily") a payroll
+//      voucher's press runs a step list by itself (lib/payrollRun.js): the Tally computer on with the company open (waited
+//      for), Tally's latest read first, the checks, not booked twice (an employee Tally already has a payroll entry for in
+//      the month is left out, Include anyway), then posted; Tally refusing named employees: the others posted in the same
+//      press, the refused ones listed with Tally's words, the fix and their own Post now. "Post as a journal instead" a link
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Check, AlertTriangle, Sparkles, ScrollText, Upload, PencilLine, Copy } from "lucide-react";
 import * as PS from "../../lib/payrollSheet.js";
@@ -26,6 +29,8 @@ import { payrollOne, payrollSettings } from "../../../../server/_shared/dailyjou
 import { twinFix } from "../../lib/payrollTwins.js";
 import { voucherId } from "../../../../server/_shared/dailytrust.js";
 import { sheetMonth } from "../../../../server/_shared/nightchecks.js";
+import { leftOutOf, leftOutSig, keyOf as loKey } from "../../../../server/_shared/payrollleftout.js";
+import * as PR from "../../lib/payrollRun.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
 import "./payroll.css";
 /* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, BookSync, BookItems, SheetImport, SheetFmt, registersLoad, askConfirm, esc, TCloud */
@@ -77,7 +82,9 @@ const Ok = ({ ok, children }) => <span className={"pr-chip " + (ok ? "ok" : "bad
 // an object's keys in its own order (jsonb: shorter keys first), so the lines are compared key by key, never as text
 const sortedLines = (x) => { const l = PL.linesOf(x); return JSON.stringify(Object.keys(l).sort().map((k) => [k, l[k]])); };
 const sameSettings = (d, co, ym) => sortedLines(d) === sortedLines(co) && ((d.payrollMethod || {}).value || "") === ((co.payrollMethod || {}).value || "")
-  && !!(d.payrollJournal || {})[ym] === !!(co.payrollJournal || {})[ym];
+  && !!(d.payrollJournal || {})[ym] === !!(co.payrollJournal || {})[ym]
+  // (next-payroll-easy) the employees left out of the month (Tally has their salary already), as the cloud's builder reads them
+  && leftOutSig(d, ym) === leftOutSig(co, ym);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 // (cloud-slow, 11-Dec-2026: the cloud not answering, "Saving the matching to FinCom's cloud…" stayed for ever) the whole wait
 // ends within about 30 s (within), each step cut short when the time is up; the cloud's trouble said in its words
@@ -275,7 +282,7 @@ function inputFor(co, ledgers) {
   let i; try { i = inputOf(co.id, { ledgers }); } catch (e) { i = { books: books(), ledgers, picks: {}, picksOut: {}, drafts: [], closed: [] }; }
   // (review) the settings of THIS co (a pick being tried is checked before it is kept), not the stored client's
   const s = payrollSettings(co, []);
-  i.payroll = Object.assign({}, i.payroll || {}, { method: s.method, journal: s.journal, payable: s.payable, vchType: s.vchType, dedLedgers: s.dedLedgers, ledgers: s.ledgers, lines: s.lines, linesOut: s.linesOut, employer: s.employer });
+  i.payroll = Object.assign({}, i.payroll || {}, { method: s.method, journal: s.journal, payable: s.payable, vchType: s.vchType, dedLedgers: s.dedLedgers, ledgers: s.ledgers, lines: s.lines, linesOut: s.linesOut, employer: s.employer, leftOut: s.leftOut });
   return i;
 }
 // a finished step folded to one line, with Change
@@ -447,41 +454,10 @@ function NowSaid({ said, label }) {
   if (k === "made" || k === "updated" || k === "already") return <p className="pr-line note" data-now-said="">{k === "updated" ? "The entry for " + label + " is made again from the salary kept now." : k === "made" ? "The entry for " + label + " is made." : "The entry for " + label + " was made already."}{said.running ? " " + said.words : ""}</p>;
   return <p className="pr-line note" data-now-said="">{said.words}</p>;
 }
-// "Tally needs something first": the employees Tally will refuse for a pay head their salary details lack, three ways on
-function FixStep({ list: list0, total, mon, refusal, choice, setChoice, split, canJournal, heads }) {
-  // (next-fix-payroll-xml, 11-Dec-2026) once Tally has refused, a pay head is said missing only when Tally's own words name
-  // it ("Cost Centre 'X' does not exist!" names no pay head: never "PF is missing" / "No PF" for it)
-  // (review of 0301fd88d) a whole word or a quoted name ("'PF'"), never inside another word ("PF" in "Payroll PFX")
-  const saidLow = String(refusal || "").toLowerCase(), esc = (x) => String(x || "").toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const word = (x) => !!String(x || "").trim() && new RegExp("(^|[^\\p{L}\\p{N}])" + esc(x) + "(?=$|[^\\p{L}\\p{N}])", "u").test(saidLow);
-  const named = (h) => !!saidLow && (word(h.head) || word(h.short));
-  const list = refusal ? list0.map((g) => { const hs = g.heads.filter(named); return Object.assign({}, g, { shorts: Array.from(new Set(hs.map((h) => h.short))) }); }) : list0;
-  const shorts = Array.from(new Set(list.flatMap((g) => g.shorts))), what = shorts.length ? shorts.join(" and ") : refusal ? "what Tally named" : "a pay head", n = list.length;
-  const keep = split && !split.why ? split.keep.length : total - n, keepNet = split && !split.why ? split.part.reduce((s, v) => s + (Number(v.net) || 0), 0) : 0;
-  const opt = (v, title, body, off) => <label className={"pr-choice" + (choice === v ? " on" : "") + (off ? " off" : "")} data-fix-choice={v}>
-    <input type="radio" name="pr-fix" checked={choice === v} disabled={!!off} onChange={() => setChoice(v)} />
-    <span className="pr-choice-w"><b>{title}</b><span>{body}</span>{off && <span className="note" data-fix-off={v}>{off}</span>}</span></label>;
-  return <>
-    {/* ux wave 1: FinCom reads only Tally's past payroll entries, never its salary details, so the title says what it
-        knows ("may refuse"); once Tally has refused, Tally's own words */}
-    <div className="pr-fix-intro"><h2 className="pr-h2 pr-fix-title" data-fix-title="">{refusal ? "Tally refused the voucher" + (shorts.length ? " for " + plural(n, "employee") + ": " + what + " is missing for them" : "")
-      : "Tally may refuse " + plural(n, "employee") + ": " + what + " isn’t in their past payroll entries"}</h2>
-      <p className="pr-lead">{refusal ? <>Tally refused the voucher: <span data-fix-tally="">{refusal}</span></> : <>The sheet has {what} for {n === 1 ? "this employee" : "these employees"}, but none of their past payroll entries in Tally has {what}. If their salary details in Tally have no {what} pay head, Tally refuses the whole voucher. FinCom can’t see the salary details, so this is a check before sending, not Tally’s answer.</>}</p></div>
-    <div className="pr-scroll"><table className="pr-tab pr-fix-tab nocards" data-fix-list={n}>
-      <thead><tr><th>Employee</th><th>On the sheet</th><th>In Tally</th></tr></thead>
-      <tbody>{list.map((g) => <tr key={g.name} data-fix-emp={g.name}><td>{g.name}</td><td>{g.heads.length ? g.heads.map((h) => h.short + " " + rs2(Math.abs(h.amount))).join(", ") : "—"}</td><td className="pr-bad">{g.shorts.length ? g.shorts.map((x) => (refusal ? "No " + x : "No " + x + " in past entries")).join(", ") : "Refused by Tally"}</td></tr>)}</tbody>
-    </table></div>
-    <fieldset className="pr-choices"><legend>What would you like to do?</legend>
-      {opt("added", refusal && !shorts.length ? "I’ve put right in Tally what it said: post all " + total : "I’ve added " + what + " for them in Tally: post all " + total, refusal && !shorts.length ? "Put right in Tally what Tally said above, then post again: Tally’s reply decides; if Tally refuses again, you come back here with its words." : "In Tally: Alter › Employee › each name › Salary Details: add the " + what + " pay head" + (shorts.includes("PF") ? ", and their PF number under Statutory Details" : "") + ". FinCom can’t read Tally’s salary details, only its past payroll entries, so Tally’s reply decides: if Tally refuses again, you come back here with Tally’s words.")}
-      {opt("part", "Post the other " + keep + " employee" + (keep === 1 ? "" : "s") + " now, these " + n + " later", "One voucher for the " + keep + " today" + (keepNet ? " (net " + rs2(keepNet) + ")" : "") + ". The " + n + " stay on this page as “waiting for Tally” and post with one click, as a voucher of their own, once " + what + " is added.", split && split.why ? split.why : "")}
-      {opt("journal", "Post " + mon + " as a journal instead", "The same " + heads.length + " lines as step 2 (" + heads.slice(0, 3).map((h) => h.label + " " + (h.side === "dr" ? "Dr" : "Cr")).join(", ") + (heads.length > 3 ? " … " + heads[heads.length - 1].label + " Cr" : "") + "), each pay head split by employee as your own journals are. For " + mon + " only.", canJournal ? "" : "Only the owner can switch a month to a journal.")}
-    </fieldset>
-  </>;
-}
-function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoOnce, onUpdated, onState }) {
+function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoOnce, onUpdated, onState, onNext }) {
   const pd = payData(), [, kick] = useState(0), label = PS.monLabel(ym), mon = monName(ym), running = ym === nowYm();
   const [ent, setEnt] = useState(undefined), [busy, setBusy] = useState(""), [res, setRes] = useState(null), [setup, setSetup] = useState(undefined), [past, setPast] = useState([]), [creating, setCreating] = useState(false);
-  const [said, setSaid] = useState(null), [choice, setChoice] = useState("added"), [tick, setTick] = useState(0), [keepAsk, setKeepAsk] = useState(null);
+  const [said, setSaid] = useState(null), [tick, setTick] = useState(0), [keepAsk, setKeepAsk] = useState(null);
   useEffect(() => { let on = true; setEnt(undefined); TPost.loadEntry(co.id, ym).then((x) => on && setEnt(x)); return () => { on = false; }; }, [co.id, ym, res, tick]);
   useEffect(() => { let on = true; TPost.setupLink().then((x) => on && setSetup(x)); return () => { on = false; }; }, []);
   // the month's parts as their drafts say (Tally's answer for each; a part held back "waiting for Tally")
@@ -499,7 +475,16 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       setBusy("Updating the entry for " + label + " with the new figures…");
       payrollNowCall(co.id, ym, null).then((r) => { if (!on) return; setBusy(""); setSaid(r.kind === "kept" ? null : Object.assign({}, r, { auto: true })); setTick((t) => t + 1); }); });
     return () => { on = false; }; }, [co.id, ym, saved]);
-  const ev = (ent && ent.voucher) || {}, base = { co, ym, rows, date: TPost.lastDay(ym), pay: pd, ledgers: led, books: books(), payable: ev.kind === "tallyPayroll" ? ev.party : "" };
+  const ev = (ent && ent.voucher) || {};
+  // (next-payroll-easy) not booked twice: Tally's entries for the month that FinCom did not post naming an employee on the
+  // sheet (dupGuard); those employees left out (co.payrollLeftOut, as the cloud's builder and Approve read it), unless the
+  // person said Include anyway for that entry. Shown before the press as it would be; kept on the client by the press
+  const lo = leftOutOf(co, ym), payableG = PL.linesOf(co).net || co.payrollPayable || (ev.kind === "tallyPayroll" ? ev.party : "");
+  const dupsNow = tally ? TPost.dupGuard({ ym, rows, pay: pd, books: books(), payable: payableG }) : [];
+  const guardOf = (ds, inc) => ({ out: ds.filter((d) => !inc.includes(d.vid)).map((d) => ({ name: d.name, vid: d.vid, no: d.no, day: d.day, amount: d.amount, kind: d.kind })), include: inc.slice() });
+  const guardNow = guardOf(dupsNow, lo.include);
+  const coG = tally && leftOutSig({ payrollLeftOut: { [ym]: guardNow } }, ym) !== leftOutSig(co, ym) ? Object.assign({}, co, { payrollLeftOut: Object.assign({}, co.payrollLeftOut, { [ym]: guardNow }) }) : co;
+  const base = { co: coG, ym, rows, date: TPost.lastDay(ym), pay: pd, ledgers: led, books: books(), payable: ev.kind === "tallyPayroll" ? ev.party : "" };
   const p = tally ? TPost.prepare(base) : null;
   // the journal as Daily Check's builder makes it now (the step 2 lines): what stops it, or nothing (already in the books)
   const jr = useMemo(() => { if (tally) return null; const br = PS.builderRows(rows); return br.rows ? { r: payrollOne(ym, br.rows, inputFor(co, led)) } : { why: br.why }; }, [tally, rows, led.length, JSON.stringify(PL.linesOf(co)), JSON.stringify(co.payrollJournal || {})]);
@@ -539,28 +524,13 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const refused = [].concat(...((res && res.proof) || []).map((r) => (r.refused || []).filter((n) => !(r.notInVoucher || []).includes(n))));
   const refusedMissing = have.size ? refused.filter((n) => !have.has(nkey(n))) : [];
   const emp = (p && p.employees) || { known: false, missing: [], gaps: [] };
-  // the Fix screen: employees Tally has whose salary details lack a pay head on the sheet (none of their past payroll entries
-  // has it: payHeadGaps), or that Tally refused for it
-  const vEmp = new Map(((p && p.vouchers) || []).flatMap((v) => v.employees).map((e) => [nkey(e.name), e]));
-  const gapsH = (emp.gaps || []).filter((g) => g.history), refusedHave = have.size ? refused.filter((n) => have.has(nkey(n))) : [];
-  const fixList = !tally || done || waiting.length ? [] : gapsH.concat(refusedHave.filter((n) => !gapsH.some((g) => nkey(g.name) === nkey(n))).map((n) => ({ name: (vEmp.get(nkey(n)) || { name: n }).name, heads: [] })))
-    .map((g) => { const hs = g.heads.map((h) => ({ head: h.head, amount: h.amount, short: TPost.shortHead(h.head, pd) })); return { name: g.name, heads: hs, shorts: Array.from(new Set(hs.map((h) => h.short))) }; });
-  const fixNames = fixList.map((g) => g.name), fix = fixList.length > 0 && !busy;
-  const split = fix && p && p.vouchers.length ? TPost.splitMonth(base, p, fixNames) : null;
-  const refusal = fixList.length > 0 && res && !res.ok && refusedHave.length ? res.why : "";
-  // the checklist (no computer names: the bridge as "the posting bridge")
-  const there = tally ? TPost.payrollInTally(ym, pd, books()) : [];
+  const fixNames = [];
+  // the checklist of a journal (no computer names: the bridge as "the posting bridge")
   // (30-Nov-2026) the month's journal in Tally (FinCom's id in it); the builder finding nothing to make: booked, approved or on its way
   const inT = !tally ? ((books().vouchers || []).find((v) => v && !v.cancel && !v.opt && String(v.narr || "").includes("TDSDesk:" + voucherId("payroll:" + ym))) || null) : null;
   const jBooked = !tally && !!jr && jr.r === null;
   const heads = PL.headsOf(rows, { employer: PL.employerOn(co), method: tally ? "tally" : "journal" }), t = PL.totalsOf(heads);
-  const checks = tally ? [
-    { k: "employees", ok: emp.known ? !emp.missing.length && !refusedMissing.length : null, w: emp.known ? (emp.missing.length ? plural(emp.missing.length, "employee") + " not in Tally’s payroll" : (rows.length === 1 ? "The employee is" : "All " + rows.length + " employees are") + " in Tally’s payroll") : "Employees not checked yet (Tally says if it lacks anyone)" },
-    { k: "payheads", ok: p.missing.length ? false : fixList.length ? false : true, w: p.missing.length ? "Pick the Tally pay head for " + p.missing.map(TP.keyWords).join(", ") + " (step 2)" : fixList.length ? "Tally will refuse " + plural(fixList.length, "employee") + " for a pay head" : "Every pay head is set up for these employees" },
-    { k: "drcr", ok: t.ok, w: t.ok ? "Debit equals credit" : "Debit and credit differ" },
-    { k: "posted", ok: there.length || there.unknown.length ? false : true, w: there.length ? "Tally already has a payroll entry for " + label : there.unknown.length ? "Read the books again: FinCom’s copy lacks a payroll entry Tally has" : mon + " not posted before" },
-    { k: "bridge", ok: br.state === "ok" ? true : br.state === "old" ? false : null, w: br.state === "ok" ? "The posting bridge is ready" : br.state === "old" ? "The posting bridge is older than " + TPost.NEED : br.state === "none" ? (br.retry ? "The posting computer is not known yet (below)" : "No posting bridge for this company yet") : "Checking the posting bridge…" },
-  ] : [
+  const checks = tally ? [] : [
     { k: "ledgers", ok: !(jr && jr.r && !jr.r.entry), w: jr && jr.r && !jr.r.entry ? "Daily Check needs something (below)" : "Every line has its ledger in Tally" },
     { k: "drcr", ok: t.ok, w: t.ok ? "Debit equals credit" : "Debit and credit differ" },
     { k: "posted", ok: !inT && !jBooked, w: inT ? label + "’s journal is in Tally already" : jBooked ? label + "’s salary is in the books, approved, or on its way to Tally" : mon + " not posted before" },
@@ -568,53 +538,56 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   ];
   const problems = tally ? p.problems.filter((w) => !(emp.known && isEmpLine(w))) : [];
   const jWhy = !tally && jr ? (jr.why || (jr.r && !jr.r.entry ? String(((jr.r.finding || {}).facts || {}).title || "").replace(/^Payroll [A-Za-z]+ \d{4}: /, "").replace(/ \(on the Payroll page, step \d[^)]*\)/, "") : "")) : "";
-  // why the one button waits (said beside it), when it cannot be pressed
-  // ux wave 2 (the audit: postings refused by Tally for a missing employee): the employees Tally's payroll lacks, by FinCom's
-  // copy of Tally's masters (never when that copy is empty or unknown: Tally decides then), and ONE button that creates them
-  // in Tally (the existing employee master request, createEmployees) and posts
+  // ux wave 2: the employees Tally's payroll lacks, by FinCom's copy of Tally's masters (never when that copy is empty or
+  // unknown: Tally decides then); (next-payroll-easy) the press creates them in Tally first when the bridge can
   const lacks = tally && emp.known ? Array.from(new Set((emp.missing || []).concat(refusedMissing || []))) : [];
-  const canMake = lacks.length > 0 && TPost.canCreateEmployees(co) && canWrite() && cloud && !creating && !waiting.length;
-  const kind = waiting.length ? "rest" : canMake && !fix && br.state === "ok" && !p.missing.length ? "create" : fix ? (choice === "part" ? "part" : choice === "journal" ? "journal" : "all") : "all";
+  const kind = waiting.length ? "rest" : "all";
+  // why the one button waits (said beside it), when it cannot be pressed. (next-payroll-easy) a payroll voucher's press is
+  // never held back for the Tally computer being off or Tally closed: the press waits for it and carries on by itself
   const wait = !cloud ? "Sign in to the firm account to post."
     : !canWrite() ? "Only the owner or staff can post."
     : creating ? TPost.FLIGHT_WORDS.create
     : going && !busy ? "Someone is posting it now."
     : !kept ? "Keep the salary with the books first (step 1)."
-    : kind === "journal" ? (owner() ? "" : "Only the owner can switch a month to a journal.")
-    : kind === "part" && split && split.why ? split.why
     : !tally ? (inT ? "Already in Tally." : jBooked && !(ent && ent.state === "ready") ? "Already in the books, approved, or on its way to Tally." : jWhy ? jWhy.replace(/\.?$/, ".") : TPost.journalBridgeWait(br))
     : br.state === "old" ? br.words + "."
-    : br.state !== "ok" ? br.words
+    : br.state === "none" && !br.retry ? br.words
     : p.missing.length ? "Pick the Tally pay head for " + p.missing.map(TP.keyWords).join(", ") + " in step 2."
-    : kind === "create" ? (problems.length ? "Not ready: " + problems[0] + "." : "")
-    : emp.known && emp.missing.length ? (emp.missing.length === 1 ? "1 employee is not in Tally’s payroll (below). Create this employee in Tally, then post." : emp.missing.length + " employees are not in Tally’s payroll (below). Create these employees in Tally, then post.")
     : problems.length ? "Not ready: " + problems[0] + "."
-    : !p.vouchers.length ? "Nothing to post." : "";
-  const total = rows.length, keepN = split && !split.why ? split.keep.length : 0;
-  const btn = kind === "create" ? "Create " + (lacks.length === 1 ? "it" : "them") + " in Tally and post" : kind === "rest" ? "Post these " + plural(waiting.length, "employee") : kind === "part" ? "Post " + plural(keepN, "employee") + " now" : kind === "journal" ? "Post " + mon + " as a journal" : fix ? "Post all " + total + " employees to Tally" : "Post " + mon + " salary to Tally";
+    // employees Tally's payroll lacks: the press creates them first when the bridge can; else made in Tally by hand first
+    : lacks.length ? (TPost.canCreateEmployees(co) ? "" : (lacks.length === 1 ? "1 employee is not in Tally’s payroll (below). Create this employee in Tally, then post." : lacks.length + " employees are not in Tally’s payroll (below). Create these employees in Tally, then post."))
+    : !p.vouchers.length && !guardNow.out.length ? "Nothing to post." : "";
+  const total = rows.length;
+  const btn = tally ? (kind === "rest" ? "Post these " + plural(waiting.length, "employee") : "Post " + mon + " to Tally") : "Post " + mon + " salary to Tally";
   // again: "Make it again as a journal" pressed (the entry made before was still a payroll voucher)
   // opt (next-fix-pay-stale): {remove: rows of the month FinCom's cloud holds and this copy lacks, the person chose to remove
   // from FinCom's copy (each by its id and the version shown)} or {keep: those rows, kept in the month here instead}
   const post = async (k, accept, again, opt) => {
     opt = opt || {};
     setBusy("Checking again…"); setRes(null); setSaid(null); setKeepAsk(null);
-    let r = null, e = ent, P = p, rowsNow = rows, baseNow = base, gone = null;
+    // (next-payroll-easy) the books and Tally's payroll as they are now (read again by the press itself), and the names the
+    // press gives (the employees Tally refused, the ones created, the ones posted now)
+    const baseF = () => Object.assign({}, base, { co, pay: payData(), books: books() });
+    const names0 = opt.names || fixNames, lacks0 = opt.lacks || lacks, rest0 = opt.restNames || waiting;
+    let r = null, e = ent, rowsNow = rows, baseNow = tally ? baseF() : base, P = tally ? TPost.prepare(baseNow) : p, gone = null;
+    // the month's entry as it is now (a press may follow another within the same run: never the one shown before it)
+    if (tally && opt.fresh) { try { e = await TPost.loadEntry(co.id, ym); } catch (x) { /* as shown */ } }
     try {
       if (k === "create") {
-        setBusy("Creating " + plural(lacks.length, "employee") + " in Tally…"); setCreating(true);
-        let c; try { c = await TPost.createEmployees(co, lacks, { rows, pay: pd }); } catch (x) { c = { ok: false, created: [], refused: [], words: String((x && x.message) || x) }; }
+        setBusy("Creating " + plural(lacks0.length, "employee") + " in Tally…"); setCreating(true);
+        let c; try { c = await TPost.createEmployees(co, lacks0, { rows, pay: payData() }); } catch (x) { c = { ok: false, created: [], refused: [], words: String((x && x.message) || x) }; }
         finally { setCreating(false); }
         // a created employee the read does not show yet: on this page's copy until the books are read again (as EmpCheck)
         try { const pdx = books().payroll; if (pdx && Array.isArray(pdx.employees) && c.created.length) { const home = TPost.employeeHome(rows, pdx);
           c.created.forEach((n) => { if (!pdx.employees.some((x) => x && !x.group && nkey(x.name) === nkey(n))) pdx.employees.push({ guid: "new:" + n, name: n, parent: home.parent, category: home.category, group: false, pan: "", joined: "", left: "", designation: "", gone: false, fresh: true }); }); } } catch (x) { /* read again with the books */ }
         if (!c.ok) { setBusy(""); const rr = { ok: false, why: c.words || "Not created in Tally, so nothing was posted." }; setRes(rr); say(rr.why); return; }
-        say(c.words); P = TPost.prepare(Object.assign({}, base, { pay: payData() })); k = "all";
+        say(c.words); baseNow = baseF(); P = TPost.prepare(baseNow); k = "all";
         if (!P.vouchers.length) { setBusy(""); const rr = { ok: false, why: c.words + " Not posted yet: " + (P.problems[0] || "nothing to post") + "." }; setRes(rr); say(rr.why); return; }
       }
       const jm = k === "journal" || !tally;
       if (k === "journal") {
         // (the Fix screen) this month only, as a journal from the same lines: kept on the client first, so Daily Check makes it so
-        co.payrollJournal = Object.assign({}, co.payrollJournal, { [ym]: { by: who(), at: new Date().toISOString(), why: "Tally would refuse " + fixNames.length + " employees" } }); saveCo(co);
+        co.payrollJournal = Object.assign({}, co.payrollJournal, { [ym]: { by: who(), at: new Date().toISOString(), why: names0.length ? "Tally would refuse " + names0.length + " employees" : "chosen on the Payroll page" } }); saveCo(co);
         if (onOnce) onOnce();
       }
       // no entry for the month yet (or a payroll-voucher entry to post as a journal): FinCom makes it first, from the client's
@@ -672,7 +645,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       // (staging 14-Dec-2026: two rows typed by hand for November in FinCom's cloud that this copy never had) the employees
       // that differ, read from the cloud's own salary for the month and named; the rows only the cloud has can then be removed
       // from FinCom's copy, or kept in the month here, by the person (never by FinCom on its own)
-      const still = async (x) => { const d = tally ? TPost.entryDiff(x && x.voucher, P.vouchers, rowsNow.length) : "", c = await cloudRowsDiff(co.id, ym, rowsNow);
+      const still = async (x) => { const d = tally ? TPost.entryDiff(x && x.voucher, P.vouchers, P.vouchers.reduce((t, v) => t + v.employees.length, 0)) : "", c = await cloudRowsDiff(co.id, ym, rowsNow);
         const only = c && c.extra.length && !c.missing.length, likeAll = only && c.extra.every((x) => x.like);
         // the month kept as one list in the cloud (nothing removable by id) and every row only it has an employee already
         // on the sheet: said plainly, nothing offered that would post them
@@ -705,14 +678,14 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
         else { rowsNow = rows.concat(add); baseNow = Object.assign({}, base, { rows: rowsNow }); P = TPost.prepare(baseNow); if (onUpdated) onUpdated(ym); }
       }
       if (!r && !jm) {
-        const sp = k === "part" ? TPost.splitMonth(baseNow, P, fixNames) : null;
+        const sp = k === "part" ? TPost.splitMonth(baseNow, P, names0, { each: !!opt.each }) : null;
         const seen = (sp && !sp.why ? sp.part : P.vouchers).map(TP.payrollVoucherXml);
-        const go = (en) => { setBusy("Checking again…"); return TPost.approveTallyPayroll(en, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? fixNames : undefined, rest: k === "rest" ? waiting : undefined,
+        const go = (en) => { setBusy("Checking again…"); return TPost.approveTallyPayroll(en, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? names0 : undefined, each: k === "part" && !!opt.each, heldWhy: k === "part" ? opt.heldWhy : undefined, rest: k === "rest" ? rest0 : undefined,
           progress: (v, pj) => setBusy((v.parts > 1 ? "Part " + v.part + " of " + v.parts + ": " : "") + ((pj && pj.message) || "Posting…")) }); };
         // made from an earlier sheet (its gross, net or payable not the sheet shown): made again before anything else
         let again2 = made;
         if (e && again2 && TPost.entryDiff(e.voucher, P.vouchers)) r = await still(e);
-        else if (e && TPost.entryDiff(e.voucher, P.vouchers)) { const x = await remake(TPost.staleWords(ym, TPost.entryDiff(e.voucher, P.vouchers, rowsNow.length))); again2 = true; if (x.r) r = x.r; else { e = x.e; if (TPost.entryDiff(e.voucher, P.vouchers)) r = await still(e); } }
+        else if (e && TPost.entryDiff(e.voucher, P.vouchers)) { const x = await remake(TPost.staleWords(ym, TPost.entryDiff(e.voucher, P.vouchers, P.vouchers.reduce((t, v) => t + v.employees.length, 0)))); again2 = true; if (x.r) r = x.r; else { e = x.e; if (TPost.entryDiff(e.voucher, P.vouchers)) r = await still(e); } }
         if (!r) r = await go(e);
         // the second check found it made from other salary (deductions, the count): made again once, then posted
         if (stale(r) && !again2) { const why0 = r.why; const x = await remake(why0 === TPost.CHANGED ? "" : why0); again2 = true; if (x.r) r = x.r; else { e = x.e; r = TPost.entryDiff(e.voucher, P.vouchers) ? await still(e) : await go(e); } }
@@ -734,38 +707,152 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     setBusy(""); setRes(r); say(r.ok ? r.words : r.why);
     // (review 3) the running month's entry made again from the salary kept now: the sheet shown is the one kept
     if (r && !r.ok && r.why === UPDATED && onUpdated) onUpdated(ym);
+    return r;
   };
   const vNo = (res && res.ok ? (res.journal ? [res.tallyId] : (res.proof || []).map((x) => x.tallyId)) : past.filter((x) => x.ok).map((x) => x.tallyId)).filter(Boolean).join(", ");
   const net = p ? p.vouchers.reduce((s, v) => s + v.net, 0) : t.cr;
-  const state = done ? "posted" : waiting.length ? "waiting" : fix ? "fix" : wait ? "wait" : "ready";
-  useEffect(() => { onState && onState({ state, no: vNo, n: fixList.length || waiting.length }); }, [state, vNo, fixList.length, waiting.length]);
+  // ---------------------------------------------------------------- next-payroll-easy: one press, FinCom runs the steps itself
+  // (the owner, 15-Dec-2026) Post <Month> to Tally runs, each step ticking green or saying in one plain line what it is doing
+  // or what the person must do: a the Tally computer on with the company open (waited for, carried on by itself); b Tally's
+  // latest employees and the month's day book read first (Update now's own read); c the checks (employees, pay heads, the
+  // payable; FinCom's entry made or made again in the same press as before); d not booked twice (dupGuard); e posted. Tally
+  // refusing named employees: the others posted in the same press, each refused one listed with Tally's words, the fix and
+  // its own Post now
+  const [run, setRun] = useState(null), stopRun = useRef(false), alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; stopRun.current = true; }; }, []);
+  const step = (k, st, w) => { if (alive.current) setRun((x) => (x ? Object.assign({}, x, { [k]: { state: st, words: w } }) : x)); };
+  const writeGuard = (g) => {
+    const all = Object.assign({}, co.payrollLeftOut);
+    if (g.out.length || g.include.length) all[ym] = Object.assign({}, g, { by: who(), at: new Date().toISOString() }); else delete all[ym];
+    if (Object.keys(all).length) co.payrollLeftOut = all; else delete co.payrollLeftOut;
+    saveCo(co);
+  };
+  const includeAnyway = (d, on) => { const inc = on ? lo.include.concat([d.vid]) : lo.include.filter((v) => v !== d.vid); writeGuard(guardOf(dupsNow, Array.from(new Set(inc)))); kick((x) => x + 1); };
+  const outNames = new Set(guardNow.out.map((x) => loKey(x.name))), rowsIn = rows.filter((r) => !outNames.has(loKey(r.name)));
+  const nIn = (r) => ((r && r.proof) || []).filter((x) => x && x.state === "failed").flatMap((x) => (x.refused || []).filter((n) => !(x.notInVoucher || []).includes(n)));
+  const tallySaid = (r, n) => { const f = ((r && r.proof) || []).find((x) => x && x.state === "failed" && (x.refused || []).includes(n)) || {};
+    const raw = String(f.said || "").replace(/^Failed:\s*/i, "").replace(/^Tally's reply:[^:]*:\s*/i, ""), segs = raw.split(/\s*\|\s*/).filter(Boolean);
+    return (segs.find((x) => x.includes("'" + n + "'") || x.includes("“" + n + "”")) || raw || String(f.msg || "")).trim(); };
+  const runAll = async () => {
+    if ((run && run.going) || busy) return;
+    stopRun.current = false;
+    // the steps still to come keep what they will do, as before the press
+    const S0 = (k) => ({ state: "later", words: preview && preview[k] && preview[k].state === "later" ? preview[k].words : "" });
+    setRun({ going: true, computer: { state: "now", words: "Looking for the Tally computer…" }, read: S0("read"), checks: S0("checks"), twice: S0("twice"), post: S0("post") });
+    const fin = (k, st, w, r) => { step(k, st, w); if (alive.current) setRun((x) => (x ? Object.assign({}, x, { going: false, r: r || null }) : x)); return r || null; };
+    const stopped = (k) => fin(k, "bad", "Stopped: nothing was sent to Tally. Press Post " + mon + " to Tally to carry on.");
+    // a. the Tally computer on, Tally open with the company
+    for (;;) {
+      const c = PR.computerNow(co, TPost.bridgeState(co, undefined, { settled: true, page: true }));
+      if (c.ok) { step("computer", "done", c.words); break; }
+      if (c.bad) return fin("computer", "bad", c.words);
+      step("computer", "wait", c.words);
+      TPost.ensureBridgeKnown(co, { timed: true }).catch(() => {});
+      await pause(PR.POLL_MS);
+      if (stopRun.current) return stopped("computer");
+    }
+    // b. Tally's latest, read first
+    step("read", "now", "Reading Tally’s latest employees and " + mon + "’s day book…");
+    const rd = await PR.readLatest(co, { label, say: (w) => step("read", "now", w), stop: () => stopRun.current });
+    if (rd.stopped) return stopped("read");
+    step("read", rd.late ? "note" : "done", rd.words); kick((x) => x + 1);
+    // c. the checks, on what was just read; d. not booked twice
+    step("checks", "now", "Checking " + label + " against Tally…");
+    const pd2 = payData(), b2 = books(), lo2 = leftOutOf(co, ym);
+    const dups = TPost.dupGuard({ ym, rows, pay: pd2, books: b2, payable: payableG }), g2 = guardOf(dups, lo2.include);
+    writeGuard(g2);
+    const P2 = TPost.prepare(Object.assign({}, base, { co, pay: pd2, books: b2 }));
+    if (P2.missing.length) return fin("checks", "bad", "Pick the Tally pay head for " + P2.missing.map(TP.keyWords).join(", ") + " in step 2 (Change), then press Post " + mon + " to Tally again.");
+    const prob2 = P2.problems.filter((w) => !isEmpLine(w));
+    if (prob2.length) return fin("checks", "bad", prob2[0] + ".");
+    const miss = P2.employees.known ? P2.employees.missing : [], make = miss.length > 0 && TPost.canCreateEmployees(co);
+    if (miss.length && !make) return fin("checks", "bad", plural(miss.length, "employee") + " not in Tally’s payroll: " + miss.join(", ") + ". Create " + (miss.length === 1 ? "this employee" : "them") + " in Tally (Gateway of Tally › Create › Payroll Masters: Employee), then press Post " + mon + " to Tally again.");
+    step("checks", "done", (miss.length ? plural(miss.length, "employee") + " not in Tally’s payroll (" + miss.join(", ") + "): " + "FinCom creates " + (miss.length === 1 ? "this employee" : "them") + " in Tally first." : (P2.employees.known ? "Every employee is in Tally’s payroll. " : ""))
+      + " Pay heads matched; the salary goes to " + P2.payable + ".");
+    const nOut = g2.out.length;
+    step("twice", nOut ? "note" : "done", nOut ? g2.out.map((d) => TPost.dupWords(d, ym) + ": left out so their salary is not booked twice.").join(" ") : "Nobody on the sheet has a payroll entry in Tally for " + label + " yet.");
+    if (!P2.vouchers.length && !make) return fin("post", nOut ? "done" : "bad", nOut ? "Nothing to post: everyone on the sheet already has their " + label + " salary in Tally." : "Nothing to post.");
+    // e. posted; Tally refusing named employees: the others posted in the same press, each refused one its own part
+    const nSend = make ? rows.length - nOut : P2.vouchers.reduce((s, v) => s + v.employees.length, 0);
+    step("post", "now", "Posting " + plural(nSend, "employee") + " to Tally…");
+    let r = await post(make ? "create" : "all", false, false, make ? { lacks: miss, fresh: true } : { fresh: true });
+    const ref = nIn(r), sent = nSend;
+    if (r && !r.ok && ref.length && ref.length < sent) {
+      const heldWhy = Object.fromEntries(ref.map((n) => [n, tallySaid(r, n)]));
+      step("post", "now", "Tally refused " + plural(ref.length, "employee") + " (" + ref.join(", ") + "): posting the other " + plural(sent - ref.length, "employee") + " now…");
+      r = await post("part", false, false, { names: ref, each: true, heldWhy, fresh: true });
+    }
+    if (r && r.ok) return fin("post", r.partial ? "note" : "done", r.partial ? "Posted to Tally, but not everyone: " + plural((r.waiting || []).length, "employee") + " waiting (below)." : "Posted to Tally.", r);
+    return fin("post", "bad", (r && r.why) || "Not posted.", r);
+  };
+  // the steps as they stand before a press (the Tally computer live; the rest said, checked by the press)
+  const comp = tally ? PR.computerNow(co, br) : null;
+  const preview = tally ? {
+    computer: comp.ok ? { state: "done", words: comp.words } : comp.bad ? { state: "bad", words: comp.words } : { state: "wait", words: comp.words.replace(/ FinCom looks again[^]*$/, " Press Post: FinCom waits for it and carries on by itself.") },
+    read: { state: "later", words: "FinCom reads Tally’s latest employees and " + mon + "’s day book first." },
+    checks: p.missing.length || problems.length ? { state: "bad", words: wait || problems[0] } : { state: "later", words: "Employees, pay heads, the salary payable and FinCom’s entry, checked on what was read." + (lacks.length ? " Not in Tally’s payroll yet: " + lacks.join(", ") + "." : "") },
+    twice: guardNow.out.length ? { state: "note", words: "" } : { state: "later", words: "Tally’s day book checked for a payroll entry for " + label + " already made for anyone on the sheet." },
+    post: { state: "later", words: underWords0() },
+  } : null;
+  function underWords0() { return !p || !p.vouchers.length ? "" : (p.vouchers.length === 1 ? "One payroll voucher" : p.vouchers.length + " payroll vouchers") + ", " + plural(p.vouchers.reduce((s, v) => s + v.employees.length, 0), "employee") + ", " + rs2(net) + " to " + p.payable + ". You will see Tally’s voucher number here."; }
+  const steps = run || preview;
+  const going2 = !!(run && run.going);
+  const state = done ? "posted" : waiting.length ? "waiting" : going2 ? "running" : wait ? "wait" : "ready";
+  useEffect(() => { onState && onState({ state, no: vNo, n: waiting.length }); }, [state, vNo, waiting.length]);
   const underWords = kind === "rest" ? "Their own voucher (" + plural(waiting.length, "employee") + "), the last part of " + label + ". The " + plural(total - waiting.length, "employee") + " in Tally already are never posted again."
-    : kind === "part" ? "FinCom checks it again first. The " + plural(fixNames.length, "employee") + " left out wait on this page."
-    : kind === "journal" ? "FinCom makes " + mon + "’s journal from the step 2 lines, checks it again, then posts it."
     : (!ent ? "FinCom makes " + mon + "’s entry, checks it again, then posts. " : "FinCom checks it again first. ")
-      + (tally ? (p.vouchers.length ? (p.vouchers.length === 1 ? "One payroll voucher" : p.vouchers.length + " payroll vouchers") + ", " + plural(p.vouchers.reduce((s, v) => s + v.employees.length, 0), "employee") + ", " + rs2(net) + " to " + p.payable + ". " : "") : "One journal, " + plural(heads.length, "line") + ", Dr = Cr " + rs2(t.dr) + ". ") + "You will see Tally’s voucher number here.";
-  const prim = <>{lacks.length > 0 && !done && <p className="pr-line bad" data-tally-lacks={lacks.length}><b>{"Tally doesn’t have: " + lacks.slice(0, 8).join(", ") + (lacks.length > 8 ? " and " + (lacks.length - 8) + " more" : "")}</b>{kind === "create" ? " (employees). FinCom creates them in Tally, then posts." : ""}</p>}<div className="pr-acts pr-post-acts">
-    <button type="button" className={"btn pr-big" + (wait || busy ? "" : " primary")} disabled={!!wait || !!busy} onClick={() => post(kind)} data-approve="" data-post-kind={kind}>{busy ? "Posting…" : btn}</button>
-    {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}{br.retry && wait === br.words ? <> {againBtn}</> : null}</span> : <span className="note" data-post-under="">{underWords}</span>}
+      + (tally ? underWords0() : "One journal, " + plural(heads.length, "line") + ", Dr = Cr " + rs2(t.dr) + ". You will see Tally’s voucher number here.");
+  const press = () => (tally && kind !== "rest" ? runAll() : post(kind));
+  const prim = <>{lacks.length > 0 && !done && <p className="pr-line bad" data-tally-lacks={lacks.length}><b>{"Tally doesn’t have: " + lacks.slice(0, 8).join(", ") + (lacks.length > 8 ? " and " + (lacks.length - 8) + " more" : "")}</b>{tally && TPost.canCreateEmployees(co) ? " (employees). The press creates them in Tally first, then posts." : ""}</p>}<div className="pr-acts pr-post-acts">
+    <button type="button" className={"btn pr-big" + (wait || busy || going2 ? "" : " primary")} disabled={!!wait || !!busy || going2} onClick={press} data-approve="" data-post-kind={tally && kind !== "rest" ? "run" : kind}>{busy || going2 ? "Posting…" : btn}</button>
+    {going2 && steps.computer && steps.computer.state === "wait" ? <button type="button" className="linkbtn" onClick={() => { stopRun.current = true; }} data-run-stop="">Stop waiting</button> : null}
+    {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}{br.retry && wait === br.words ? <> {againBtn}</> : null}</span> : !tally || kind === "rest" ? <span className="note" data-post-under="">{underWords}</span> : null}
     {/* (review F1) a journal is not held back by the bridge not being known: said under the button, with Check again */}
     {!tally && !busy && !wait && br.retry && <span className="note" data-bridge-note="">{br.words} {againBtn}</span>}
+    {tally && !done && !waiting.length && !going2 && owner() && <button type="button" className="linkbtn pr-journal-link" disabled={!!busy || !kept || !cloud} onClick={() => post("journal")} data-post-journal="">Post as a journal instead</button>}
   </div></>;
-  return <section className={"pr-card pr-step pr-post" + (fix ? " pr-step-fix" : done ? "" : " pr-step-now")} data-step="post" data-post={tally ? "tally" : "journal"} data-post-state={state}>
-    {!fix && <h2 className="pr-h2">3 · Post to Tally</h2>}
+  const RUN = [["computer", "The Tally computer"], ["read", "Tally’s latest"], ["checks", "Checks"], ["twice", "Not booked twice"], ["post", "Post to Tally"]];
+  const runList = steps && <ol className="pr-run" data-run={going2 ? "going" : run ? "ran" : "ready"} aria-live="polite">{RUN.map(([k, w], i) => { const x = steps[k] || { state: "later" };
+    return <li key={k} className={"pr-run-i " + x.state} data-run-step={k} data-state={x.state}><span className="pr-run-mark" aria-hidden="true">{x.state === "done" ? <Check width={14} height={14} strokeWidth={2.5} /> : x.state === "bad" ? "!" : x.state === "note" ? "i" : x.state === "now" || x.state === "wait" ? <span className="pr-spin" /> : i + 1}</span>
+      <span className="pr-run-w"><b>{w}</b>{k === "twice" && dupsNow.length > 0 && !done ? null : x.words ? <span data-run-words="">{x.words}</span> : null}
+        {k === "twice" && dupsNow.length > 0 && !done && <ul className="pr-list pr-dups" data-dups={dupsNow.length}>{dupsNow.map((d) => { const inc = lo.include.includes(d.vid);
+          return <li key={d.vid + d.name} data-dup={d.name} data-dup-state={inc ? "included" : "out"}>{inc ? TPost.dupWords(d, ym) + ": included anyway, as you chose." : TPost.dupWords(d, ym) + ": left out so their salary is not booked twice."}{" "}
+            {canWrite() && !going2 && !busy && <button type="button" className="linkbtn" onClick={() => includeAnyway(d, !inc)} data-include={inc ? undefined : d.name} data-leave-out={inc ? d.name : undefined}>{inc ? "Leave out" : "Include anyway"}</button>}</li>; })}</ul>}
+      </span></li>; })}</ol>;
+  // the employees held back for Tally, each with Tally's words, the one-line fix and its own Post now
+  const fixFor = (n) => { const k = nkey(n), inT = have.size ? have.has(k) : null;
+    if (inT === false) return "Create “" + n + "” in Tally (Gateway of Tally › Create › Payroll Masters: Employee), then press Post now.";
+    const g = (emp.gaps || []).find((x) => nkey(x.name) === k), hs = g ? Array.from(new Set(g.heads.map((h) => TPost.shortHead(h.head, pd)))) : [];
+    // (next-fix-payroll-xml) what FinCom knows said as that: their past payroll entries, never a claim on Tally's salary details
+    return "In Tally open Alter › Payroll Masters › Employee › " + n + " › Salary Details: give them each pay head on the sheet" + (hs.length ? " (none of their past payroll entries has " + hs.join(" or ") + (hs.includes("PF") ? "; PF also needs their PF number under Statutory Details" : "") + ")" : "") + ", and check the name has no extra space; then press Post now."; };
+  const whyFor = (n) => { const part = waitParts.find((r) => (r.employeesIn || []).some((e) => nkey(e.name) === nkey(n))) || {}, w = part.heldWhy || {}; return w[n] || Object.entries(w).find(([k]) => nkey(k) === nkey(n))?.[1] || ""; };
+  const waitList = waiting.length > 0 && <div className="pr-warn" data-waiting={waiting.length}><p className="pr-line"><b>{plural(total - waiting.length - guardNow.out.length, "employee")} posted to Tally{vNo ? " (voucher " + vNo + ")" : ""}. {plural(waiting.length, "employee")} not posted yet:</b></p>
+    <ul className="pr-list pr-wait-list">{waiting.map((n) => { const w = whyFor(n); return <li key={n} data-wait-emp={n}><b>{n}</b>{w ? <> · Tally said: <q data-wait-said="">{w}</q></> : refusedPart.includes(n) ? " · Tally refused their voucher" : ""}
+      <span className="pr-wait-fix" data-wait-fix="">{fixFor(n)}</span>
+      {canWrite() && <button type="button" className="btn small" disabled={!!busy || going2 || !cloud} onClick={() => post("rest", false, false, { restNames: [n] })} data-post-one={n}>Post now</button>}</li>; })}</ul></div>;
+  // done: Tally's voucher numbers, the totals, Done for <Month>, and next month's sheet
+  const okp = past.filter((x) => x.ok), okE = okp.reduce((s, x) => s + (Number(x.employees) || 0), 0), okNet = okp.reduce((s, x) => s + Math.abs(Number(x.net) || 0), 0), okGross = okp.reduce((s, x) => s + (Number(x.gross) || 0), 0);
+  const nextYm = (() => { const y = +ym.slice(0, 4), m = +ym.slice(4, 6); return m === 12 ? (y + 1) + "01" : y + String(m + 1).padStart(2, "0"); })();
+  return <section className={"pr-card pr-step pr-post" + (done ? "" : " pr-step-now")} data-step="post" data-post={tally ? "tally" : "journal"} data-post-state={state}>
+    <h2 className="pr-h2">3 · Post to Tally</h2>
     {done ? <>
-      <div className="pr-proof ok" data-proof="ok" data-posted="" role="status"><p className="pr-line"><Check width={16} height={16} aria-hidden="true" /> <b>{label} salary is in Tally{vNo ? ": voucher " + vNo : ""}</b></p>
+      <div className="pr-proof ok" data-proof="ok" data-posted="" role="status"><p className="pr-line"><Check width={16} height={16} aria-hidden="true" /> <b data-done-for="">{tally ? "Done for " + label : label + " salary is in Tally"}{vNo ? (tally ? " · Tally voucher " : ": voucher ") + vNo : ""}</b></p>
+        {tally && okE > 0 && <p className="pr-line" data-done-totals="">{plural(okE, "employee") + (okGross ? " · gross " + rs2(okGross) : "") + " · net " + rs2(okNet) + (p && p.payable ? " to " + p.payable : "")}</p>}
         {((res && res.proof) || past.filter((x) => x.ok)).map((r) => <p key={r.id} className="pr-line" data-part={r.id}>{r.words}</p>)}
         {res && res.journal && <p className="pr-line">{res.words}</p>}
         {!res && !past.length && !tally && <p className="pr-line">Approved on Daily Check.</p>}</div>
-      {res && tally && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, res)}</p>}
-      {tally && !res && past.length > 0 && <PostedSay total={rows.length} past={past} now={p ? p.vouchers : []} label={label} />}
+      {res && tally && <p className="pr-line" data-account="">{TPost.accountWords(rows.length - guardNow.out.length, res)}</p>}
+      {tally && !res && past.length > 0 && <PostedSay total={rowsIn.length} past={past} now={p ? p.vouchers : []} label={label} />}
+      {tally && guardNow.out.length > 0 && <ul className="pr-list" data-done-left-out={guardNow.out.length}>{guardNow.out.map((d) => <li key={d.vid + d.name}>{TPost.dupWords(d, ym) + ": left out so their salary is not booked twice."}</li>)}</ul>}
+      {tally && run && runList}
+      {onNext && <p className="pr-line" data-next-month=""><button type="button" className="btn small" onClick={() => onNext(nextYm)} data-next-month-go="">{"Next: " + monFull(nextYm) + "’s salary sheet"}</button></p>}
     </> : waiting.length ? <>
-      <div className="pr-warn" data-waiting={waiting.length}><p className="pr-line"><b>{plural(total - waiting.length, "employee")} posted to Tally{vNo ? " (voucher " + vNo + ")" : ""}. {plural(held.length, "employee")} waiting for Tally:</b> {held.join(", ")}.</p>
-        {refusedPart.length > 0 && <p className="pr-line" data-refused-part="">Not posted yet (Tally refused their voucher): {refusedPart.join(", ")}.</p>}
-        <p className="pr-line note">Once their pay head is set up in Tally, post them here: their own voucher, under its own part, so nobody is posted twice.</p></div>
+      {tally && runList}
+      {waitList}
+      {refusedPart.length > 0 && <p className="pr-line" data-refused-part="">Not posted yet (Tally refused their voucher): {refusedPart.join(", ")}.</p>}
       {prim}
-    </> : fix ? <>
-      <FixStep list={fixList} total={total} mon={mon} refusal={refusal} choice={choice} setChoice={setChoice} split={split} canJournal={owner()} heads={PL.headsOf(rows, { employer: PL.employerOn(co), method: "journal" })} />
+    </> : tally ? <>
+      {runList}
       {prim}
     </> : <>
       <ul className="pr-checks" data-checks="">{checks.map((c) => <li key={c.k} data-check={c.k} data-ok={c.ok === true ? "yes" : c.ok === false ? "no" : "wait"}><span className={"pr-ck " + (c.ok === true ? "ok" : c.ok === false ? "bad" : "wait")} aria-hidden="true">{c.ok === true ? "✓" : c.ok === false ? "✗" : "…"}</span>{c.w}</li>)}</ul>
@@ -773,7 +860,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     </>}
     {!done && tally && br.state === "old" && <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {br.words.replace(/\(.*? has /, "(the posting computer has ")}.{" "}
       {setup ? <a className="btn small" href={setup.href} download={setup.file} data-bridge-download="">Download FinCom Bridge {setup.version}</a> : <span className="note">Download it on the Tally page.</span>}</p>}
-    {!done && tally && br.state !== "ok" && br.state !== "old" && <p className="pr-line note" data-bridge-checking={br.state}>{br.words}</p>}
+    {!done && tally && !run && br.state !== "ok" && br.state !== "old" && <p className="pr-line note" data-bridge-checking={br.state}>{br.words}</p>}
     {!done && !cloud && <p className="pr-line note" data-no-cloud="">Sign in to the firm account to post.</p>}
     {!done && tally && <EmpCheck co={co} rows={rows} emp={Object.assign({}, emp, { gaps: (emp.gaps || []).filter((g) => !g.history) })} refusedMissing={refusedMissing} approving={!!busy} setCreating={setCreating} onCreated={() => kick((x) => x + 1)} />}
     {!done && hidden.length > 0 && <div className="pr-warn" data-hidden-names={hidden.length}><ul className="pr-list">{hidden.map((h) => <li key={h.kind + "|" + h.exact} data-hidden-name={h.name}>{h.words}</li>)}</ul></div>}
@@ -782,7 +869,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all", false, true)} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
     <NowSaid said={said} label={label} />
     {res && !res.ok && res.why === UPDATED && <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p>}
-    {res && !res.ok && res.why !== UPDATED && !refusal && <Proof res={res} />}
+    {res && !res.ok && res.why !== UPDATED && !(waiting.length && nIn(res).length) && <Proof res={res} />}
     {res && !res.ok && tally && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, res)}</p>}
     {res && !res.ok && res.cloud && res.cloud.extra.length > 0 && canWrite() && (() => { const c = res.cloud, likes = c.extra.filter((x) => x.like), keeps = c.extra.filter((x) => !x.like);
       // (re-review N1) a row that looks like an employee already on the sheet (same code, PAN or a close name) is never kept:
@@ -1064,7 +1151,7 @@ function PayrollFor({ co }) {
   const items = [
     { state: rows && !chk.ok ? "attention" : s1 ? "done" : "now", sub: s1 ? plural(rows.length, "employee") + ", all add up" : rows && !chk.ok ? (chk.bad.length ? chk.bad.length + " to check" : "Does not add up") : rows ? "Check, then Keep with the books" : manual ? "Typing in" : st && st.step === "map" ? "Reading the columns" : "Upload, type in, or copy last month" },
     { state: s2 ? "done" : s1 ? (PL.linesSaved(co) && need2.length ? "attention" : "now") : "later", sub: s2 ? plural(heads.length, "line") + ", each to its own ledger" : s1 ? (PL.linesSaved(co) && need2.length ? need2[0] : "Match each head to Tally") : "After step 1" },
-    { state: !s2 ? "later" : post.state === "posted" ? "done" : post.state === "fix" || post.state === "waiting" ? "attention" : "now", sub: !s2 ? "After step 2" : post.state === "posted" ? "Posted" + (post.no ? " · voucher " + post.no : "") : post.state === "fix" ? "Tally needs something first" : post.state === "waiting" ? plural(post.n, "employee") + " waiting for Tally" : post.state === "wait" ? "Not ready yet" : "Ready" },
+    { state: !s2 ? "later" : post.state === "posted" ? "done" : post.state === "waiting" ? "attention" : "now", sub: !s2 ? "After step 2" : post.state === "posted" ? "Posted" + (post.no ? " · voucher " + post.no : "") : post.state === "running" ? "Posting…" : post.state === "waiting" ? plural(post.n, "employee") + " waiting for Tally" : post.state === "wait" ? "Not ready yet" : "Ready" },
   ];
   const erAmt = rows ? rows.some((r) => Number(r.pfEr) || Number(r.esiEr)) : false;
   return <div className="pr" data-payroll="" data-preview={s1 && method ? (tally ? "tally" : "journal") : undefined}>
@@ -1098,7 +1185,8 @@ function PayrollFor({ co }) {
       : <MatchStep key={month + ":" + mtick + ":" + (led.length ? "l" : "") + ":" + heads.map((h) => h.key).join("|")} co={co} rows={rows} ym={month} led={led} once={!!once} erAmt={erAmt} onOnce={toggleOnce} onSaved={() => { setOpen2(false); setMtick((x) => x + 1); kick((x) => x + 1); }} />)}
     {/* 3. post to Tally: one button */}
     {s2 && <PostStep key={month} co={co} rows={rows} ym={month} led={led} tally={tally} once={!!once} kept={kept} saved={saved} onState={setPost} onOnce={() => kick((x) => x + 1)} onUndoOnce={toggleOnce}
-      onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }} />}
+      onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }}
+      onNext={(m) => { setSt(null); setKept(false); setManual(false); setCopied(null); setOpen1(false); setOpen2(false); setSaved(0); setSure(false); setYm(m); try { window.scrollTo(0, 0); } catch (e) { /* stays */ } }} />}
     {kept0.length > 0 && !manual && !(st && st.step === "map") && <KeptMonths list={kept0} onOpen={openKept} onEdit={(m, r) => openManual(m, r)} />}
   </div>;
 }

@@ -88,8 +88,7 @@ try:
 
         print("== 0. the cloud as it was: already for an ended month, whatever the press (the owner's dead end)")
         fresh(); pg.evaluate("() => { window.__f.oldGate = true; return true; }")
-        pg.click("[data-fix-choice=journal]"); settle(pg, 200)
-        ok(txt(pg, "[data-approve]") == "Post November as a journal", "“Post November as a journal” (%s)" % txt(pg, "[data-approve]"))
+        ok(txt(pg, "[data-post-journal]") == "Post as a journal instead", "the small link “Post as a journal instead” (%s)" % txt(pg, "[data-post-journal]"))
         press(pg, "journal"); pt = post_text(pg)
         ok(not F(pg, "posts") and "was made already" in pt and "still a payroll voucher, not a journal, so nothing was sent" in pt and pg.locator("[data-remake]").count() == 1,
            "as reported: “made already”, “still a payroll voucher”, nothing sent (%s)" % pt[:300].replace("\n", " "))

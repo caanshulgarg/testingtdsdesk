@@ -226,18 +226,22 @@ try:
         try: pg.wait_for_selector("[data-approve]", timeout=10000)
         except Exception: print("   (post card: %s)" % txt(pg, "[data-post=tally]")[:600])
         ok(step(pg) == "3" and prims(pg) == ["approve"], "step 3 Post: the one button the one primary (%s)" % prims(pg))
-        print("== 3. a pay head never set up for an employee Tally has: Tally needs something first")
-        ft = txt(pg, "[data-fix-title]"); fl = txt(pg, "[data-fix-list]")
-        ok(ft == "Tally may refuse 1 employee: PF isn’t in their past payroll entries" and "Rohan Madeup" in fl and "No PF" in fl and "Asha" not in fl and pg.locator("[data-create-emps]").count() == 0 and not pg.locator("[data-approve]").is_disabled(),
-           "Ravi's PF never set up in Tally: the Fix screen names him, nothing offered to create, posting not held back (%s)" % ft)
+        print("== 3. a pay head never set up for an employee Tally has: no question before sending (next-payroll-easy)")
+        ok(pg.locator("[data-fix-title]").count() == 0 and pg.locator("[data-create-emps]").count() == 0 and not pg.locator("[data-approve]").is_disabled(),
+           "Ravi's PF never set up in Tally: no pre-send question, nothing offered to create, posting not held back")
         shot(pg, "4-post", "[data-post=tally]")
         print("== 6. Post; Tally refuses a cost centre of an employee it has")
-        pg.evaluate("() => { window.__f.voucherAnswer = \"Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Rohan Madeup' does not exist!\"; return true; }")
-        pg.click("[data-approve]"); pg.wait_for_selector("[data-fix-tally]", timeout=20000); settle(pg, 500)
-        pr = txt(pg, "[data-fix-tally]")
-        ok("Tally refused it" in pr and "Cost Centre 'Rohan Madeup' does not exist" in pr and "PF" not in pr and "incomplete" not in pr and "Day Book" not in pr and pg.locator("[data-create-emps]").count() == 0, "back on the Fix screen with Tally's words: Tally refused it, Tally's own words, never “reply incomplete” or a pay head Tally did not name (%s)" % pr[:200])
-        ft = txt(pg, "[data-fix-title]"); fl = txt(pg, "[data-fix-list]")
-        ok(ft == "Tally refused the voucher" and "No PF" not in fl and "Refused by Tally" in fl, "the Fix screen after Tally's refusal: no “PF is missing” / “No PF” Tally never said (%s | %s)" % (ft, fl[:120]))
+        # (next-payroll-easy) Tally refuses the voucher for Rohan: the others posted in the same press, Rohan listed with
+        # Tally's own words, the fix and his own Post now
+        pg.evaluate("""() => { const b0 = Bridge.post; window.__b0 = b0; Bridge.post = async (pl) => { const F = window.__f; F.voucherAnswer = (pl.vouchers || []).some((v) => v.xml.includes('<EMPLOYEENAME>Rohan Madeup</EMPLOYEENAME>')) ? "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Rohan Madeup' does not exist!" : 'ok';
+          const r = await b0(pl); (r.results || []).forEach((x) => { if (!x.ok) x.refusedByTally = true; }); return r; }; return true; }""")
+        pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_timeout(300)
+        pg.wait_for_function("() => { const r = document.querySelector('[data-run]'); return !document.querySelector('[data-busy]') && (!r || r.getAttribute('data-run') !== 'going'); }", timeout=40000); settle(pg, 600)
+        pr = txt(pg, "[data-wait-emp='Rohan Madeup'] [data-wait-said]")
+        ok("Cost Centre 'Rohan Madeup' does not exist!" == pr and "PF" not in pr and "incomplete" not in pr and pg.locator("[data-create-emps]").count() == 0 and pg.locator("[data-post-one='Rohan Madeup']").count() == 1,
+           "Tally's refusal: Rohan listed with Tally's own words, never “reply incomplete” or a pay head Tally did not name, his own Post now (%s)" % pr[:200])
+        ok("Alter › Payroll Masters › Employee › Rohan Madeup" in txt(pg, "[data-wait-emp='Rohan Madeup'] [data-wait-fix]"), "the one-line fix for an employee Tally has")
+        pg.evaluate("() => { Bridge.post = window.__b0; const F = window.__f; F.items = {}; if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; } return true; }")
         print("== 2. an employee Tally's payroll lacks")
         # (review 6) the reason for one employee: "Create this employee in Tally"
         pg.evaluate("() => { window.__f.voucherAnswer = 'ok'; window.__f.entry = Object.assign({}, window.__f.entry, {state: 'ready'}); S.books.payroll.employees = S.books.payroll.employees.filter((e) => e.name !== 'Mehta, Sunil'); return true; }")
@@ -251,8 +255,8 @@ try:
         shot(pg, "create-employees", "[data-post=tally]")
         n0 = len(pg.evaluate("() => window.__f.posts"))
         # (ux wave 2: a bridge that takes it: ONE button, "Create it in Tally and post", under "Tally doesn’t have: …")
-        ok(txt(pg, "[data-approve]") == "Create it in Tally and post" and not pg.locator("[data-approve]").is_disabled() and "Tally doesn’t have: Mehta, Sunil" in txt(pg, "[data-tally-lacks]") and pg.locator("[data-reread-emps]").count() == 1,
-           "one employee: “Tally doesn’t have: Mehta, Sunil”, one button “Create it in Tally and post”; “Read Tally’s employees again” offered (%s)" % txt(pg, "[data-approve]"))
+        ok(txt(pg, "[data-approve]") == "Post October to Tally" and not pg.locator("[data-approve]").is_disabled() and "Tally doesn’t have: Mehta, Sunil" in txt(pg, "[data-tally-lacks]") and "creates them in Tally first" in txt(pg, "[data-tally-lacks]") and pg.locator("[data-reread-emps]").count() == 1,
+           "one employee: “Tally doesn’t have: Mehta, Sunil”, the press creates them first; “Read Tally’s employees again” offered (%s)" % txt(pg, "[data-approve]"))
         pg.click("[data-reread-emps]"); settle(pg, 500)
         ok("Could not read Tally’s employees again" in txt(pg, "[data-emp-created]") or "Read Tally’s employees again:" in txt(pg, "[data-emp-created]"), "Read again: said what came of it (%s)" % txt(pg, "[data-emp-created]"))
         pg.click("[data-create-emps]"); pg.wait_for_function("() => /Not created/.test((document.querySelector('[data-emp-created]') || {}).textContent || '')", timeout=10000); settle(pg, 300)
@@ -274,7 +278,7 @@ try:
         print("== 5. the bridge message")
         pg.evaluate("() => { window.__f.bridge = null; TCloud.pane.devices = null; TCloud.refreshPane = async () => {}; return true; }"); remount(pg)
         bc = txt(pg, "[data-bridge-checking]")
-        ok(pg.locator("[data-install]").count() == 0 and bc.startswith("Checking which computer will post") and "Install" not in txt(pg, "[data-post=tally]") and "update" not in txt(pg, "[data-post=tally]").lower() and pg.locator("[data-approve]").is_disabled(), "the computers not heard yet: “Checking which computer will post…”, never update (%s)" % bc)
+        ok(pg.locator("[data-install]").count() == 0 and bc.startswith("Checking which computer will post") and "Install" not in txt(pg, "[data-post=tally]") and "update" not in txt(pg, "[data-post=tally]").lower() and not pg.locator("[data-approve]").is_disabled(), "the computers not heard yet: “Checking which computer will post…”, never update; the press waits for it (next-payroll-easy) (%s)" % bc)
         pg.evaluate("() => { TCloud.pane.devices = []; return true; }"); remount(pg)
         bc = txt(pg, "[data-bridge-checking]")
         ok(pg.locator("[data-install]").count() == 0 and pg.get_attribute("[data-bridge-checking]", "data-bridge-checking") == "none" and bc.startswith("Nobody can post into") and "update" not in bc.lower() and "2.5.18" not in bc, "heard, but no bridge to post: the cloud's own no-target words, never update (%s)" % bc[:90])
@@ -299,8 +303,8 @@ try:
         pg.evaluate("() => { window.__f.bridge = {version: '2.5.24', caps: ['payrollEmployees']}; window.__f.voucherAnswer = 'ok'; window.__f.masterAnswer = 'ok'; window.__f.entry = Object.assign({}, window.__f.entry, {state: 'ready'}); S.books.payroll.employees = S.books.payroll.employees.filter((e) => e.name !== 'Mehta, Sunil'); return true; }")
         remount(pg)
         n1 = len(pg.evaluate("() => window.__f.posts"))
-        ok(txt(pg, "[data-approve]") == "Create it in Tally and post", "the one button (%s)" % txt(pg, "[data-approve]"))
-        pg.click("[data-approve]")
+        ok(txt(pg, "[data-approve]") == "Post October to Tally", "the one button (%s)" % txt(pg, "[data-approve]"))
+        pg.evaluate(GATE); pg.click("[data-approve]")
         try: pg.wait_for_function("(n) => window.__f.posts.length >= n + 2", arg=n1, timeout=20000)
         except Exception: pass
         settle(pg, 1200)
