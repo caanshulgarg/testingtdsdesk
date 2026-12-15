@@ -128,7 +128,7 @@ console.log("== 5. part 1 refused naming X, then the others posted without X");
   const gross = ROWS.reduce((s, r) => s + r.gross, 0), net = ROWS.reduce((s, r) => s + r.net, 0);
   const E = { id: "n1", client_id: "c1", source: "payroll", dedupe: "payroll:202610", state: "ready", voucher: { type: "Payroll", kind: "tallyPayroll", period: "202610", date: "20261031", party: "Salary Payable", gross, net, n: 3 } };
   const drafts = {}, posts = [], log = [];
-  const refuseX = (v) => ({ id: v.id, ok: false, created: 0, exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre '" + X + "' does not exist!" });
+  const refuseX = (v) => ({ id: v.id, ok: false, created: 0, exceptions: 1, needsReview: true, accepted: true, message: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre '" + X + "' does not exist!" });
   let answer = refuseX;
   const A = { postGate: () => ({ ok: true }), postCompany: () => "ZZ Made Up Traders", me: () => "Made-up Person", plainWhy: (m) => String(m || ""), tallyIdOf: (x) => String(x.vchId || ""),
     clientLedgers: async () => [{ name: "Salary Payable" }], Drafts: { get: (cid, id) => drafts[id] || null, load: async () => Object.values(drafts), save: async (cid, d) => { drafts[d.id] = JSON.parse(JSON.stringify(d)); return true; } } };
@@ -138,16 +138,23 @@ console.log("== 5. part 1 refused naming X, then the others posted without X");
     recheck: async () => "", books: { salary: ROWS }, pay: { employees: ROWS.map((r) => ({ name: r.name })), heads: HEADS }, readMonth: async () => ({ parts: {}, dayAt: {} }), prior: [], again: { stillAsChecked: async () => "" } }, o || {});
   let r = await TPost.approveTallyPayroll(E, env());
   ok(!r.ok && posts.length === 1 && posts[0].vouchers[0].xml.includes(X) && /FinCom’s copy of Tally has/.test(r.why), "5. the whole month: refused naming X, who was in it (" + String(r.why).slice(0, 90) + ")");
+  // next-fix-exact-rewrite (review 2): Tally's refusal (created 0, exceptions 1) leaves part 1's FinCom id held (the bridge
+  // counts it, the cloud keeps it live): the others never go under that id again; once Tally's copy of the day is read 5
+  // minutes after that send without it, they go as a new entry under a fresh id
   r = await TPost.approveTallyPayroll(E, env({ exclude: [X] }));
+  ok(!r.ok && posts.length === 1 && /^Part 1: its earlier send \(.+\) was not taken by Tally and still holds FinCom’s id for it\. Press Update now on the Tally page, then Post/.test(r.why), "5. the others: not sent under part 1's held id before its day is read (" + String(r.why).slice(0, 120) + ")");
+  const readAfter = (id) => async () => ({ parts: {}, dayAt: { "2026-10-31": new Date(Date.parse(drafts[id].sent.at) + 6 * 60000).toISOString() } });
+  r = await TPost.approveTallyPayroll(E, env({ exclude: [X], readMonth: readAfter("dc-tp-202610-c1-p1") }));
   const sent = posts[1] && posts[1].vouchers[0];
-  ok(posts.length === 2 && !!sent && !sent.xml.includes(X) && TPw.validatePayrollXml(sent.xml).length === 0, "5. the others: a fresh voucher sent, without X (" + (sent ? (sent.xml.match(/<EMPLOYEENAME>/g) || []).length + " employees, " + sent.id : "none") + ")");
-  ok(sent && (sent.xml.match(/<EMPLOYEENAME>/g) || []).length === 2 && drafts[sent.id] && drafts[sent.id].sent.xml === sent.xml, "5. the draft keeps the voucher sent now, not the refused one");
+  ok(posts.length === 2 && !!sent && sent.id !== "dc-tp-202610-c1-p1" && !sent.xml.includes(X) && TPw.validatePayrollXml(sent.xml).length === 0, "5. the others: a fresh voucher sent under a fresh id, without X (" + (sent ? (sent.xml.match(/<EMPLOYEENAME>/g) || []).length + " employees, " + sent.id : "none") + ")");
+  ok(sent && (sent.xml.match(/<EMPLOYEENAME>/g) || []).length === 2 && drafts[sent.id] && drafts[sent.id].sent.xml === sent.xml && drafts["dc-tp-202610-c1-p1"].retiredBy, "5. the draft keeps the voucher sent now, not the refused one (part 1's retired)");
+  ok(Object.values(drafts).some((d) => d.heldBack && (d.vouchers[0].employees || 0) >= 0 && d.id !== sent.id && d.id !== "dc-tp-202610-c1-p1"), "5. X kept waiting for Tally under its own part id");
   answer = refuseX;
-  const p1 = (r.proof || [])[0] || {};
+  const p1 = (r.proof || []).find((x) => x.id === sent.id) || {};
   ok(!r.ok && p1.state === "failed" && (p1.notInVoucher || []).includes(X) && /not in the voucher FinCom sent/.test(r.why) && !/FinCom’s copy of Tally has “Asha Verma”/.test(r.why), "5. Tally naming X again, not in that voucher: said so, its own answer (" + String(r.why).slice(0, 140) + ")");
   answer = (v) => ({ id: v.id, ok: true, created: 1, vchId: "201", word: "In Tally" });
-  r = await TPost.approveTallyPayroll(E, env({ exclude: [X] }));
-  ok(r.ok && r.partial && (r.waiting || []).includes(X) && /Tally created 1/.test(r.words), "5. Tally taking it: posted, X waiting for Tally (" + r.words + ")");
+  r = await TPost.approveTallyPayroll(E, env({ exclude: [X], readMonth: readAfter(sent.id) }));
+  ok(r.ok && r.partial && (r.waiting || []).includes(X) && /Tally created 1/.test(r.words), "5. Tally taking it (as a new entry again): posted, X waiting for Tally (" + (r.words || r.why) + ")");
 }
 
 console.log("== 6. review of 04202ce2c");

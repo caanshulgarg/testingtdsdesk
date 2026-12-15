@@ -160,7 +160,7 @@ console.log("B3 and B2: a split month, part 1 in Tally, then the rest");
   const sheet = many(150), rows = rowsOf({ sheet }), t = night(rows);
   ok(t.entry && t.entry.ready && t.entry.voucher.n === 150, "150 employees: one night entry");
   let first = true;
-  const w = world(rows, { sheet, answer: (v, k) => (v.id.endsWith("-p2") && first ? { id: v.id, ok: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "2" + k }) });
+  const w = world(rows, { sheet, answer: (v, k) => (v.id.endsWith("-p2") && first ? { id: v.id, ok: false, refusedByTally: true, accepted: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "2" + k }) });
   let r = await w.run(t.entry);
   ok(!r.ok && w.posts.map((p) => p.vouchers[0].id).join() === "dc-tp-202610-c1-p1,dc-tp-202610-c1-p2" && w.log.includes("entry_release"), "the real second check passes; part 1 posted, part 2 refused, released");
   const i1 = w.log.indexOf("post dc-tp-202610-c1-p1"), i2 = w.log.indexOf("post dc-tp-202610-c1-p2"), saves = w.log.filter((l) => /^save/.test(l));
@@ -294,7 +294,7 @@ console.log("re-review 1: the employer's contributions are not salary booked");
   // a split month: part 1 in, then the employer's contributions booked, then part 2
   const sheet = many(150), r0 = rowsOf({ sheet }), t0 = night(r0);
   let first = true;
-  const w0 = world(r0, { sheet, answer: (v, k) => (v.id.endsWith("-p2") && first ? { id: v.id, ok: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "3" + k }) });
+  const w0 = world(r0, { sheet, answer: (v, k) => (v.id.endsWith("-p2") && first ? { id: v.id, ok: false, refusedByTally: true, accepted: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "3" + k }) });
   await w0.run(t0.entry);
   const p1 = TPost.prepare({ co: r0.co, ym: YM, rows: sheet, pay: w0.b.payroll, ledgers: r0.ledgers.map((l) => l.name), books: w0.b }).vouchers[0], x = inTally(p1, "tp1");
   const synced = rowsOf({ sheet, vouchers: [x.voucher, er("er2", "2026-10-31", 21600)] });
@@ -339,7 +339,7 @@ console.log("re-review 4: a part in Tally that differs: what changed, and accept
 {
   const sheet = many(150), rows = rowsOf({ sheet }), t = night(rows);
   let first = true;
-  const w = world(rows, { sheet, answer: (v, k) => (v.id.endsWith("-p2") && first ? { id: v.id, ok: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "4" + k }) });
+  const w = world(rows, { sheet, answer: (v, k) => (v.id.endsWith("-p2") && first ? { id: v.id, ok: false, refusedByTally: true, accepted: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "4" + k }) });
   await w.run(t.entry); first = false;
   const p1 = TPost.prepare({ co: rows.co, ym: YM, rows: sheet, pay: w.b.payroll, ledgers: rows.ledgers.map((l) => l.name), books: w.b }).vouchers[0], x = inTally(p1, "tp1");
   const synced = rowsOf({ sheet, vouchers: [x.voucher] });
@@ -436,14 +436,14 @@ console.log("third review: types first, the accepted parts counted, acceptance a
   // (b), (c): accepting where the rest makes two parts (a second category in it): the month's count of parts on every part
   const sheet = many(150), rows = rowsOf({ sheet }), t0 = night(rows);
   let first = true;
-  const w = world(rows, { sheet, answer: (v, k) => (v.id.endsWith("-p2") && first ? { id: v.id, ok: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "6" + k }) });
+  const w = world(rows, { sheet, answer: (v, k) => (v.id.endsWith("-p2") && first ? { id: v.id, ok: false, refusedByTally: true, accepted: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "6" + k }) });
   await w.run(t0.entry); first = false;
   const p1 = TPost.prepare({ co: rows.co, ym: YM, rows: sheet, pay: w.b.payroll, ledgers: rows.ledgers.map((l) => l.name), books: w.b }).vouchers[0], x = inTally(p1, "tp1");
   const synced = rowsOf({ sheet, vouchers: [x.voucher] });
   const emps = sheet.map((r, i) => ({ name: r.name, category: i === 0 || i === 120 ? "Head Office" : "" }));
   let refuse = true;
   const w2 = world(synced, { sheet, emps, drafts: JSON.parse(JSON.stringify(w.drafts)), allocs: x.allocs, pv: x.pv });
-  w2.env.g.Bridge.post = async (pl) => { w2.posts.push(pl); return { ok: true, results: [refuse ? { id: pl.vouchers[0].id, ok: false, message: "Ledger 'Salary Payable' does not exist" } : { id: pl.vouchers[0].id, ok: true, created: 1, vchId: "8" + w2.posts.length }] }; };
+  w2.env.g.Bridge.post = async (pl) => { w2.posts.push(pl); return { ok: true, results: [refuse ? { id: pl.vouchers[0].id, ok: false, refusedByTally: true, accepted: false, message: "Ledger 'Salary Payable' does not exist" } : { id: pl.vouchers[0].id, ok: true, created: 1, vchId: "8" + w2.posts.length }] }; };
   w2.run.extra = { accept: true };
   let r = await w2.run(t0.entry);
   ok(!r.ok && w2.drafts["dc-tp-202610-c1-p1"].accepted && w2.drafts["dc-tp-202610-c1-p1"].parts === 3, "(b) accepted, the rest in two parts: part 1's draft says the month now has 3 parts");
