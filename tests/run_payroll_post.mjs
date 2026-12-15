@@ -335,5 +335,32 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(TPost.plainPayrollWhy("Some other error from Tally", (m) => "Tally said: " + m) === "Tally said: Some other error from Tally", "anything else: the Post page's own plain words (plainWhy)");
 }
 
+{
+  // next-fix-exact-rewrite (15-Dec-2026): part 1 built again without an employee (made-up "Mehta, Sunil" left out); the
+  // cloud still held part 1's id in an EARLIER posting (built with him) and did not queue the new one: its refusal of
+  // him is that posting's answer, never the new part's; and its waiting is not this part queued
+  const W = (answer, entry) => world({ via: "cloud", answer, entry });
+  const two = { rows: ROWS.slice(0, 2), emps: EMPS.slice(0, 2) };
+  const e2 = (() => { const p = TPost.prepare({ co: { id: "c1", payHeadPlan: { "earn:Basic": "Basic Pay" } }, ym: "202610", rows: two.rows, pay: { employees: two.emps, heads: HEADS }, ledgers: ["Salary Payable", "Salary"], payable: "Salary Payable" });
+    return E({ voucher: { type: "Payroll", kind: "tallyPayroll", period: "202610", date: "20261031", party: "Salary Payable", lines: [], n: 2, gross: p.vouchers.reduce((s, v) => s + v.gross, 0), net: p.vouchers.reduce((s, v) => s + v.net, 0) } }); })();
+  const mk = (answer) => { const w = W(answer, e2); w.env.books = { salary: two.rows }; w.env.pay = { employees: two.emps, heads: HEADS }; return w; };
+  let w = mk((v) => ({ id: v.id, ok: false, message: "Failed: Cost Centre 'Mehta, Sunil' does not exist!", fromJob: "j-earlier-0001" }));
+  let r = await TPost.approveTallyPayroll(e2, w.env);
+  const d = w.drafts["dc-tp-202610-c1-p1"];
+  ok(!r.ok && !/Mehta, Sunil/.test(r.why) && /was not sent: FinCom’s cloud still holds an earlier posting of part 1 \(posting j-earlie\)/.test(r.why) && !w.log.includes("entry_approved"),
+    "an earlier posting's refusal of an employee left out since: never the new part's answer; said what happened: " + r.why);
+  ok(d && d.state === "failed" && !d.sent && d.results["dc-tp-202610-c1-p1"].heldBy === "j-earlier-0001" && !(d.results["dc-tp-202610-c1-p1"].refused || []).length, "  the draft: not sent (no send kept for the part built now), held by the earlier posting, no employee offered to leave out");
+  w = mk((v) => ({ id: v.id, ok: false, held: true, job: "j-earlier-0002", fromJob: "j-earlier-0002", message: "Being posted in an earlier posting: it stays queued and posts by itself." }));
+  r = await TPost.approveTallyPayroll(e2, w.env);
+  ok(!r.ok && /still waiting to go to Tally with what it held then\. Cancel it on Post to Tally/.test(r.why) && !w.log.includes("entry_approved"), "an earlier posting still waiting: not approved as this part queued: " + r.why);
+  w = mk((v) => ({ id: v.id, ok: true, created: 1, vchId: "77", earlier: "j-earlier-0003", fromJob: "j-earlier-0003" }));
+  r = await TPost.approveTallyPayroll(e2, w.env);
+  ok(!r.ok && /Tally has part 1 from that earlier posting/.test(r.why) && !w.log.includes("entry_approved"), "an earlier posting in Tally: not counted as the part built now: " + r.why);
+  // the part's own posting (no fromJob): its answer is the part's, as before
+  w = mk((v) => ({ id: v.id, ok: false, message: "Failed: Employee 'Asha Verma' does not exist!" }));
+  r = await TPost.approveTallyPayroll(e2, w.env);
+  ok(!r.ok && /Tally has no employee “Asha Verma”/.test(r.why), "its own posting's refusal: Tally's words for the part, as before");
+}
+
 console.log((fails ? fails + " FAILED" : "all " + n + " passed"));
 process.exit(fails ? 1 : 0);

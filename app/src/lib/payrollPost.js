@@ -457,6 +457,25 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
   }
   if (kept) await kept;
   if (out && out.job && out.job.id) d.job = out.job.id;
+  // next-fix-exact-rewrite (15-Dec-2026): the cloud kept this part's id in an EARLIER posting (fromJob: built before,
+  // perhaps with other employees) and did not queue the part built now. That posting's answer, or its waiting, is never
+  // taken as the answer to this XML (a refusal of an employee left out since was shown as the new part's): unless FinCom's
+  // record of the earlier send is this very XML, the part is not sent, said so, and the draft keeps its earlier send
+  const from = x && (x.fromJob || x.earlier) ? String(x.fromJob || x.earlier) : "";
+  if (from && !(was && was.sent && was.sent.xml === xml)) {
+    const said = String((x && (x.message || x.word)) || "").replace(/^Failed:\s*/i, "").slice(0, 300), p = "part " + v.part;
+    const msg = "Part " + v.part + " was not sent: FinCom’s cloud still holds an earlier posting of " + p + " (posting " + from.slice(0, 8) + "), made before the part built now, so the part built now was not queued. " +
+      (x.ok ? "Tally has " + p + " from that earlier posting, with the employees it held then. Check that part in Tally (Day Book) before anything more is posted: FinCom sends nothing that could pay someone twice."
+        : x.held ? "That earlier posting is still waiting to go to Tally with what it held then. Cancel it on Post to Tally, then Approve again."
+          : "Tally’s answer to it was for the employees it held then, not for the part built now (kept on the draft, not shown as this part’s). Approve again.");
+    const r0 = { ok: false, state: "failed", msg, said: "", earlierSaid: said, refused: [], heldBy: from, job: from, at: at() }; // never Tally's words for the part built now
+    if (was && was.sent) d.sent = Object.assign({}, was.sent); else delete d.sent;
+    d.results[v.id] = r0; d.state = "failed";
+    const res0 = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, r0);
+    res0.words = partWords(res0, ctx);
+    await A.Drafts.save(co.id, d, "Tally Payroll: " + res0.words);
+    return res0;
+  }
   let r = resultOf(x, out, A, (m) => plainPayrollWhy(m, (s) => A.plainWhy(s, co.id), ctx));
   // next-fix-pay-checking: the names Tally refused that are not in this voucher (the page never offers to leave them out)
   if (r.refused && r.refused.length) { const inV = new Set(v.employees.map((e) => nkey(e.name))), outV = r.refused.filter((n) => !inV.has(nkey(n))); if (outV.length) r.notInVoucher = outV; }
