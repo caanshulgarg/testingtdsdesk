@@ -247,7 +247,7 @@ export function prepare(o0) {
   // (next-payroll-easy) the employees Tally already has a payroll entry for this month, left out on the Payroll page
   // (co.payrollLeftOut: payrollleftout.js), are not in the voucher, as the night's builder leaves them out; Tally's entries
   // passed over (theirs, and those included anyway) are no "payroll entry FinCom did not post"
-  const lo = leftOutOf(o0.co, o0.ym), o = lo.names.size ? Object.assign({}, o0, { rows: (o0.rows || []).filter((r) => !lo.names.has(loKey(r && r.name))) }) : o0;
+  const lo = leftOutOf(o0.co, o0.ym, { vouchers: ((o0.books || {}).vouchers) || [] }), o = lo.names.size ? Object.assign({}, o0, { rows: (o0.rows || []).filter((r) => !lo.names.has(loKey(r && r.name))) }) : o0;
   const co = o.co || {}, pay = o.pay || {}, heads = pay.heads || {};
   const emps0 = (pay.employees || []).filter((e) => e && e.name && !e.group && !e.gone);
   // (next-fix-payroll-flow) Tally's employees not read yet (its pay heads are): the sheet's names go as they are, and
@@ -284,47 +284,58 @@ export function prepare(o0) {
 }
 // ---------------------------------------------------------------- not booked twice (next-payroll-easy)
 // (the owner, 15-Dec-2026: a test voucher typed in Tally for November would have doubled one employee's salary) the
-// entries Tally's day book already has for the month that FinCom did not post and that name an employee on the sheet: a
-// payroll voucher (Tally's payroll read: its employees by pay head), or a journal crediting the salary payable that names
-// the employee (its cost centres, else its narration). -> [{name (as on the sheet), vid, no, type, day, amount (their
-// earnings in it, or the journal's credit to the payable), kind: "payroll" | "journal"}], one a person and entry
+// entries Tally's day book already has for the month that FinCom did not post and that name an employee on the sheet:
+//   - a payroll voucher (Tally's payroll read: its employees by pay head): one entry a person on the sheet it carries,
+//     {name (as on the sheet), vid, no, type, day, amount (their earnings in it), emps (EVERY employee it carries, as Tally
+//     names them), kind: "payroll"}; FinCom leaves those people out (payrollleftout.js) unless included anyway
+//   - (review of d43c2619a) a journal crediting the salary payable that names employees on the sheet (its cost centres,
+//     else its narration, the longest name first: "Amit" never inside a matched "Amit Kumar"): one entry a journal,
+//     {vid, no, type, day, amount (its credit to the payable), names, kind: "journal"}. Never left out by FinCom: a journal
+//     naming one employee may carry everyone's salary, so the month waits for the person's answer
 export function dupGuard(o) {
   const ym = o.ym, pay = o.pay || {}, b = o.books || {}, payable = String(o.payable || ""), heads = pay.heads || {}, out = [];
   const sheet = new Map(); (o.rows || []).forEach((r) => { const k = loKey(r && r.name); if (k && !sheet.has(k)) sheet.set(k, String(r.name).trim()); });
   if (!sheet.size) return out;
-  const V = new Map(((b && b.vouchers) || []).filter((v) => v && v.id).map((v) => [String(v.id), v])), pv = pay.vouchers || {};
-  const add = (k, x) => { if (!out.some((y) => y.vid === x.vid && loKey(y.name) === k)) out.push(Object.assign({ name: sheet.get(k) }, x)); };
+  const V = new Map(((b && b.vouchers) || []).filter((v) => v && v.id).map((v) => [String(v.id), v]));
   const inMonth = (d) => String(d || "").replace(/-/g, "").slice(0, 6) === ym;
   // the month's payroll entries FinCom did not post (payrollInTally: an earning paid in them), by employee
   const there = payrollInTally(ym, pay, b), ids = new Set(there.map((x) => String(x.id)));
-  const per = new Map();
-  ((pay.allocs) || []).forEach((a) => { if (!a || !ids.has(String(a.guid)) || !inMonth(a.day)) return; const k = loKey(a.employee); if (!sheet.has(k)) return;
-    const key = String(a.guid) + "|" + k, e = per.get(key) || { vid: String(a.guid), k, earn: 0 };
+  const per = new Map(), carries = new Map();
+  ((pay.allocs) || []).forEach((a) => { if (!a || !ids.has(String(a.guid)) || !inMonth(a.day)) return; const g = String(a.guid), k = loKey(a.employee);
+    if (k) { const c = carries.get(g) || new Map(); if (!c.has(k)) c.set(k, String(a.employee).trim()); carries.set(g, c); }
+    if (!sheet.has(k)) return;
+    const key = g + "|" + k, e = per.get(key) || { vid: g, k, earn: 0 };
     if (earningHead(a.head, (heads[a.head] || {}).type || "")) e.earn += -(Number(a.amt) || 0);
     per.set(key, e); });
   per.forEach((e) => { const x = there.find((t) => String(t.id) === e.vid) || {};
-    add(e.k, { vid: e.vid, no: String(x.no || ""), type: String(x.type || "Payroll"), day: String(x.day || ""), amount: Math.round(Math.abs(e.earn) * 100) / 100, kind: "payroll" }); });
-  // a journal to the salary payable naming an employee on the sheet (not FinCom's own: TDSDesk: in its narration)
+    out.push({ name: sheet.get(e.k), vid: e.vid, no: String(x.no || ""), type: String(x.type || "Payroll"), day: String(x.day || ""), amount: Math.round(Math.abs(e.earn) * 100) / 100,
+      emps: Array.from((carries.get(e.vid) || new Map()).values()), kind: "payroll" }); });
+  // a journal to the salary payable naming employees on the sheet (not FinCom's own: TDSDesk: in its narration)
+  const words = (t) => " " + String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  const longest = Array.from(sheet.entries()).sort((x, y) => words(y[1]).length - words(x[1]).length);
   if (payable) V.forEach((v, id) => {
     if (v.cancel || v.opt || ids.has(id) || !inMonth(v.date) || /payroll/i.test(String(v.type || "")) || String(v.narr || "").includes("TDSDesk:")) return;
     const cr = (v.ent || []).filter((e) => e && e.l === payable && Number(e.a) > 0).reduce((s, e) => s + Number(e.a), 0);
     if (!cr) return;
     const centres = new Set(((pay.allocs) || []).filter((a) => a && String(a.guid) === id).map((a) => loKey(a.employee)));
-    const narr = " " + String(v.narr || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
-    sheet.forEach((name, k) => { const words = " " + name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
-      if (centres.has(k) || (words.trim() && narr.includes(words))) add(k, { vid: id, no: String(v.no || ""), type: String(v.type || "Journal"), day: String(v.date || "").replace(/-/g, ""), amount: Math.round(cr * 100) / 100, kind: "journal" }); });
+    let narr = words(v.narr);
+    const names = [];
+    longest.forEach(([k, name]) => { const w = words(name);
+      if (centres.has(k)) { names.push(name); return; }
+      if (w.trim() && narr.includes(w)) { names.push(name); narr = narr.split(w).join(" | "); } });
+    if (names.length) out.push({ vid: id, no: String(v.no || ""), type: String(v.type || "Journal"), day: String(v.date || "").replace(/-/g, ""), amount: Math.round(cr * 100) / 100, names, kind: "journal" });
   });
   return out;
 }
 const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const monShort = (ym) => (/^\d{6}$/.test(String(ym || "")) ? MON3[Number(ym.slice(4, 6)) - 1] + " " + ym.slice(0, 4) : String(ym || ""));
-// "Arun Mehta already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,500): left out so his salary is not
-// booked twice." (his/her unknown: "their")
+const rupees = (a) => "₹" + Number(a).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+// "Arun Mehta already has a payroll entry in Tally for Nov 2026 (voucher 11, ₹1,03,500)"; a journal: the question,
+// "Tally has a salary journal for Nov 2026 (journal 7, ₹5,00,000) naming Amit Kumar. Is this month's salary already in it?"
 export function dupWords(d, ym) {
-  const what = d.kind === "journal" ? "a journal to the salary payable" : "a payroll entry";
-  return d.name + " already has " + what + " in Tally for " + monShort(ym) + " (" + [d.no ? (d.kind === "journal" ? "journal " : "voucher ") + d.no : d.type, d.amount ? "₹" + Number(d.amount).toLocaleString("en-IN", { maximumFractionDigits: 2 }) : ""].filter(Boolean).join(", ") + ")";
+  if (d.kind === "journal") return "Tally has a salary journal for " + monShort(ym) + " (" + [d.no ? "journal " + d.no : d.type, d.amount ? rupees(d.amount) : ""].filter(Boolean).join(", ") + ") naming " + (d.names || []).join(", ") + ". Is this month’s salary already in it?";
+  return d.name + " already has a payroll entry in Tally for " + monShort(ym) + " (" + [d.no ? "voucher " + d.no : d.type, d.amount ? rupees(d.amount) : ""].filter(Boolean).join(", ") + ")";
 }
-
 // ---------------------------------------------------------------- Tally's answer, in plain words
 const MASTER = [[/employee/i, "employee", "Create it in Tally (Payroll › Employee)"], [/pay\s*head/i, "pay head", "Create it in Tally (Payroll › Pay Head)"],
   [/voucher\s*type/i, "voucher type", "Create a Payroll voucher type in Tally, or pick the one this company uses"], [/cost\s*category/i, "cost category", "Create it in Tally"],
@@ -546,6 +557,8 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
     // frees the id on the bridge's record and in the cloud, so the part may go again under it (free); one Tally answered with
     // an exception (needs review, accepted) or with no such word keeps it held: settled from Tally's copy (settleParts)
     if (d.sent.answered === "refused" && x.refusedByTally === true && x.accepted !== true && x.needsReview !== true) d.sent.free = true;
+    // (next-payroll-easy) a refusal that keeps the id held: said, so the Payroll page takes the retire route for the rest
+    if (d.sent.answered === "refused" && !d.sent.free) r.idHeld = true;
   }
   if (r.job && !d.job) d.job = r.job;
   r.at = at();
@@ -1127,7 +1140,7 @@ export async function proofOf(cid, ym, A, pay) {
   try {
     const ds = ((await A.Drafts.load(cid)) || []).filter((d) => d && !d.removed && d.dedupe === dedupeOf(ym) && /^dc-tp-/.test(String(d.id || "")));
     return ds.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true })).map((d, i) => { const x = sentXmlOf(d), rv = x ? readVoucherXml(x) : null, emp = rv ? rv.employees : [];
-      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, gross: Number((((d.vouchers || [])[0]) || {}).gross) || 0, net: Math.abs(Number((((d.vouchers || [])[0]) || {}).net) || (rv ? Number(rv.net) : 0) || 0), employeesIn: emp, heldBack: !!d.heldBack, heldWhy: (d.heldBack && d.heldBack.why) || {} }, (d.results || {})[d.id] || {}); r.words = partWords(r, { pay: pay || payData(), employees: emp }); return r; });
+      const r = Object.assign({ id: d.id, part: Number(d.part) || i + 1, parts: Number(d.parts) || ds.length, employees: emp.length || (((d.vouchers || [])[0]) || {}).employees || 0, gross: Number((((d.vouchers || [])[0]) || {}).gross) || 0, net: Math.abs(Number((((d.vouchers || [])[0]) || {}).net) || (rv ? Number(rv.net) : 0) || 0), employeesIn: emp, heldBack: !!d.heldBack, retired: !!d.retiredBy, heldWhy: (d.heldBack && d.heldBack.why) || {} }, (d.results || {})[d.id] || {}); r.words = partWords(r, { pay: pay || payData(), employees: emp }); return r; });
   } catch (e) { return []; }
 }
 

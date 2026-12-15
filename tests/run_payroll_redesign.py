@@ -504,6 +504,7 @@ try:
         ok(len(held) == 3 and [d["id"][-3:] for d in held] == ["-p3", "-p4", "-p5"] and sorted(n for d in held for n in d["heldBack"].get("names") or []) == sorted(NOPF), "a part-1 voucher posted: the 3 held back kept, each with its part id (p3..p5)")
         wt = txt(pg, "[data-waiting]")
         ok("4 employees not posted yet" in wt and "Not posted yet (Tally refused their voucher): Vikram Das" in txt(pg, "[data-step=post]") and txt(pg, "[data-approve]") == "Post these 4 employees", "said: 4 not posted yet, Vikram's voucher refused; “Post these 4 employees” (%s)" % wt[:200])
+        ok(pg.locator("[data-post-one]").count() == 0, "a refused part besides the held ones: no one-person Post now (Approve would not take it alone); “Post these 4” only")
         pg.evaluate("() => { window.__f.failIds = []; return true; }")
         n0 = len(F(pg, "posts"))
         pg.evaluate(GATE); pg.click("[data-approve]"); pg.wait_for_function("() => !document.querySelector('[data-busy]')", timeout=30000); settle(pg, 900)

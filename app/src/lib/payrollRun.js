@@ -19,6 +19,10 @@ const G = {
   now: () => Date.now(), pause: (ms) => new Promise((r) => setTimeout(r, ms)),
 };
 export const POLL_MS = 3000, READ_MS = 180000;
+// (review of d43c2619a) Tally's refusal still holding FinCom's id for a voucher: Approve posts the others as a new entry only
+// once Tally's copy of the day was read 5 minutes after the send (payrollPost.FRESH_MS); the press waits that long, then
+// reads Tally's day again. An object, so a test may shorten it (window.FinComPayroll.retire)
+export const RETIRE = { ms: 5 * 60000 + 30000 };
 const companyOf = (co, g) => { try { return (g.TCloud && g.TCloud.companyOf && g.TCloud.companyOf(co.id)) || co.postTo || co.tallyName || co.name || "the company"; } catch (e) { return (co && co.name) || "the company"; } };
 const AGAIN = " FinCom looks again every few seconds and carries on by itself.";
 // br: payrollPost.bridgeState(co, …) as the page has it
@@ -38,7 +42,7 @@ export function computerNow(co, br, g = G) {
   if (st === "stopped") return { wait: true, words: "Reading from Tally is stopped from FinCom for the Tally computer. Resume it on the Tally page." + AGAIN };
   return { ok: true, words: "The Tally computer is on and Tally has " + company + " open." };
 }
-const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+export const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 // o: {say(words), label ("November 2026"), maxMs, stop() -> true to stop waiting}
 export async function readLatest(co, o = {}, g = G) {
   const say = typeof o.say === "function" ? o.say : () => {}, label = o.label || "the month", max = Number(o.maxMs) || READ_MS;
@@ -59,7 +63,9 @@ export async function readLatest(co, o = {}, g = G) {
   }
   say("Bringing Tally’s latest into FinCom…");
   try { if (g.LK && typeof g.LK.cloudFresh === "function") await g.LK.cloudFresh(true, true); } catch (e) { /* the copy as it is */ }
+  if (o.stop && o.stop()) return { ok: false, stopped: true, words: "Stopped." };
   const e = await (g.reread || rereadEmployees)().catch(() => ({ ok: false }));
+  if (o.stop && o.stop()) return { ok: false, stopped: true, words: "Stopped." };
   const n = e && e.ok ? e.employees.length : 0;
   if (late) return { ok: true, late: true, words: "Tally took longer than " + Math.round(max / 60000) + " minutes to read; FinCom goes on with the books as last read" + (n ? " (" + n + " employees in Tally’s payroll)" : "") + "." };
   return { ok: true, words: "Read Tally’s latest" + (n ? ": " + n + " employees in Tally’s payroll" : "") + ", and " + label + "’s day book." };

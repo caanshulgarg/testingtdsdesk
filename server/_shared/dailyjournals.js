@@ -714,7 +714,7 @@ function tallyOne(ym, rows, inp, c) {
   if (parts > 0 && done.size >= parts) return null;
   // (next-payroll-easy) the employees Tally already has a payroll entry for this month (left out on the Payroll page so their
   // salary is not booked twice) are not in the voucher; nobody left: nothing to make
-  const lo = leftOutOf(tp, ym);
+  const lo = leftOutOf(tp, ym, { vouchers: live(inp.books) });
   if (lo.names.size) rows = rows.filter((r) => !lo.names.has(loKey(r.name)));
   if (!rows.length) return null;
   // 1. the sheet
