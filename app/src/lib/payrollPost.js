@@ -32,6 +32,7 @@ const G = {
   get Cloud() { return typeof Cloud === "object" ? Cloud : undefined; }, get Payroll() { return typeof Payroll === "object" ? Payroll : undefined; },
   get tallyVia() { return typeof tallyVia === "function" ? tallyVia : undefined; }, fetch: (...a) => fetch(...a),
   get PcName() { return typeof PcName === "object" ? PcName : undefined; },
+  get document() { return typeof document === "object" ? document : undefined; }, now: () => Date.now(),
 };
 const P = (x) => Math.round((Number(x) || 0) * 100);
 const cap1 = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);
@@ -101,18 +102,20 @@ export const CHECKING = "Checking which computer will post…";
 // next-fix-pay-checking: how long the page says "Checking…" at most before it says why in plain words (with Check again)
 export const SETTLE_MS = 8000;
 export const CHECK_AGAIN = "Check again";
-// why the posting bridge is not known, in plain words (never a computer's name or a Windows login): "" while it may still
-// come (not settled yet and nothing failed). o.settled: the computers and the books were asked (or SETTLE_MS went by)
+// why the posting bridge is not known, in plain words (never a computer's name or a Windows login: an error's own words go
+// through PcName.scrub): "" while it may still come (not settled yet and nothing failed). o.settled: the computers and the
+// books were asked (or SETTLE_MS went by); o.page: the Payroll page, which has Check again (Daily Check's Approve has not)
 function notKnownWhy(co, br, g, o) {
   const T = g.TCloud, p = (T && T.pane) || null, company = (() => { try { return (T && T.companyOf && T.companyOf(co && co.id)) || (co && (co.postTo || co.tallyName || co.name)) || "this company"; } catch (e) { return (co && co.name) || "this company"; } })();
-  const again = " Press " + CHECK_AGAIN + ".";
+  const page = !!(o && o.page), again = page ? " Press " + CHECK_AGAIN + "." : " Try again in a minute.";
+  const sc = (x) => { const t = String(x || "").replace(/[.\s]+$/, ""); try { const N = g.PcName; return N && typeof N.scrub === "function" ? String(N.scrub(t)) : t; } catch (e) { return t; } };
   const on = !!(T && (typeof T.on !== "function" || T.on()));
-  if (on && p && p.err && !Array.isArray(p.devices)) return "FinCom could not read the firm’s computers just now (" + String(p.err).replace(/[.\s]+$/, "") + "), so it cannot tell which one will post." + again;
+  if (on && p && p.err && !Array.isArray(p.devices)) return "FinCom could not read the firm’s computers just now (" + sc(p.err) + "), so it cannot tell which one will post." + again;
   if (!(o && o.settled)) return "";
-  if (br.failed) return "FinCom could not work out which computer will post " + company + " (" + br.failed.replace(/[.\s]+$/, "") + ")." + again;
+  if (br.failed) return "FinCom could not work out which computer will post " + company + " (" + sc(br.failed) + ")." + again;
   if (!on) return "FinCom’s cloud is not connected on this page, and no FinCom Bridge answers on this computer." + again;
   if (br.cloud && p && !Array.isArray(p.devices)) return "FinCom has not been able to read the firm’s computers yet, so it cannot tell which one will post " + company + "." + again;
-  if (!br.cloud) return "FinCom’s cloud has no copy of " + company + "’s books yet, and no FinCom Bridge answers on this computer. Open " + company + " in Tally on the Tally computer with FinCom Bridge running, then press " + CHECK_AGAIN + ".";
+  if (!br.cloud) return "FinCom’s cloud has no copy of " + company + "’s books yet, and no FinCom Bridge answers on this computer. Open " + company + " in Tally on the Tally computer with FinCom Bridge running, then " + (page ? "press " + CHECK_AGAIN : "post again") + ".";
   return "FinCom cannot tell yet which computer will post " + company + "." + again;
 }
 export function bridgeState(co, g = G, o = {}) {
@@ -134,22 +137,45 @@ export function bridgeState(co, g = G, o = {}) {
 }
 // next-fix-pay-checking: what the page needs to know the posting bridge, asked when it is not known: the client's books in
 // the cloud (TCloud.status: not read yet, or none there) and the firm's computers (TCloud.refreshPane: never read, or the
-// last read failed); o.force (Check again): both asked again. Never waits longer than o.limit (SETTLE_MS): a read that
-// does not answer leaves the page saying why, never "Checking…" for good. true: all asked answered in time
-export async function ensureBridgeKnown(co, o = {}, g = G) {
-  const T = g.TCloud;
-  if (!co || !T || (typeof T.on === "function" && !T.on())) return false;
-  const jobs = [], force = !!(o && o.force), p = T.pane;
+// last read failed; a background read, {soon: true}, joining one going on); o.force (Check again): both asked again, a
+// full read. Never waits longer than o.limit (SETTLE_MS): a read that does not answer leaves the page saying why, never
+// "Checking…" for good. One ask a client at a time (the one going on is returned). o.timed (the page's own ask every
+// 20 s): not while the tab is hidden, and after each ask that did not make it known, the next waits twice as long (20 s,
+// 40 s ... at most 5 minutes). true: all asked answered in time (and nothing failed)
+// (review F1) what holds a JOURNAL's Post back for the posting bridge: only a bridge known to be missing (state "none"
+// without retry); one not known yet is said beside the button (retry), never holding the journal back
+export const journalBridgeWait = (br) => (br && br.state === "none" && !br.retry ? String(br.words || "") : "");
+export const ASK_MS = 20000, ASK_MAX_MS = 5 * 60000;
+export const asks = { by: new Map(), back: new Map() };
+export function ensureBridgeKnown(co, o = {}, g = G) {
+  const T = g.TCloud, force = !!(o && o.force), now = typeof g.now === "function" ? g.now() : Date.now();
+  if (!co || !T || (typeof T.on === "function" && !T.on())) return Promise.resolve(false);
+  const cid = co.id, run = asks.by.get(cid);
+  if (run) return run;
+  if (!force && o && o.timed) {
+    const d = g.document;
+    if (d && d.visibilityState === "hidden") return Promise.resolve(false);
+    const b = asks.back.get(cid);
+    if (b && now < b.next) return Promise.resolve(false);
+  }
+  const jobs = [], p = T.pane;
   try {
-    if (typeof T.status === "function" && (force || !(typeof T.has === "function" && T.has(co.id)))) jobs.push(Promise.resolve().then(() => T.status(co.id, force)));
-    if (typeof T.refreshPane === "function" && p && (force || !Array.isArray(p.devices) || p.err)) jobs.push(Promise.resolve().then(() => T.refreshPane()));
-  } catch (e) { return false; }
-  if (!jobs.length) return true;
-  let timer = null;
-  const late = new Promise((r) => { timer = setTimeout(() => r(false), Number(o && o.limit) || SETTLE_MS); });
-  const r = await Promise.race([Promise.allSettled(jobs).then(() => true), late]);
-  clearTimeout(timer);
-  return r;
+    if (typeof T.status === "function" && (force || !(typeof T.has === "function" && T.has(cid)))) jobs.push(Promise.resolve().then(() => T.status(cid, force)));
+    if (typeof T.refreshPane === "function" && p && (force || !Array.isArray(p.devices) || p.err)) jobs.push(Promise.resolve().then(() => T.refreshPane(force ? undefined : { soon: true })));
+  } catch (e) { return Promise.resolve(false); }
+  if (!jobs.length) { asks.back.delete(cid); return Promise.resolve(true); }
+  const pr = (async () => {
+    let timer = null;
+    const late = new Promise((r) => { timer = setTimeout(() => r(false), Number(o && o.limit) || SETTLE_MS); });
+    const r = await Promise.race([Promise.allSettled(jobs).then((xs) => xs.every((x) => x.status === "fulfilled")), late]);
+    clearTimeout(timer);
+    const s = T.st && T.st[cid], known = r && !(T.pane && T.pane.err) && !!(s && Array.isArray(s.books) && !s.err);
+    if (known) asks.back.delete(cid);
+    else { const b = asks.back.get(cid), wait = b ? Math.min(b.wait * 2, ASK_MAX_MS) : ASK_MS; asks.back.set(cid, { wait, next: (typeof g.now === "function" ? g.now() : Date.now()) + wait }); }
+    return known;
+  })().finally(() => { if (asks.by.get(cid) === pr) asks.by.delete(cid); });
+  asks.by.set(cid, pr);
+  return pr;
 }
 // the FinCom Bridge setup this site hands out (assets/bridge-go/latest.json, as the Tally page reads it)
 export async function setupLink(fetchFn = G.fetch) {
@@ -264,7 +290,7 @@ export const empMissingWords = (n) => "Employee “" + n + "” is not in Tally'
 export const empsMissingWords = (ns) => ns.length === 1 ? empMissingWords(ns[0]) : "Employees " + ns.slice(0, 8).map((n) => "“" + n + "”").join(", ") + (ns.length > 8 ? " and " + (ns.length - 8) + " more" : "") + " are not in Tally's payroll. In Tally create each employee (Gateway of Tally › Create › Payroll Masters: Employee), then press Post again.";
 const unent = (s) => String(s || "").replace(/&apos;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 export function refusedCentres(msg) {
-  const out = [], re = /Cost\s*Cent(?:re|er)\s*['"‘“](.{1,200}?)['"’”]\s*does\s*not\s*exist/gi; let m;      // (review) lazy: "D'Souza" whole
+  const out = [], re = /Cost\s*Cent(?:re|er)\s*['"‘“]([\s\S]{1,200}?)['"’”]\s*does\s*not\s*exist/gi; let m;      // (review) lazy: "D'Souza" whole
   const s = unent(msg);
   while ((m = re.exec(s))) if (!out.includes(m[1].trim())) out.push(m[1].trim());
   return out;
@@ -729,6 +755,9 @@ async function approveTallyPayroll0(e, env = {}) {
   // 1. may it be posted, and by a bridge that knows the payroll voucher
   const gate = A.postGate(co);
   if (!gate.ok) return no(gate.why);
+  // next-fix-pay-checking (review F3): this client's books not read on this page yet: asked first (and the computers, when
+  // not read), so the bridge is known when it can be
+  try { const T = g.TCloud, s0 = T && T.st && T.st[cid]; if (T && (typeof T.on !== "function" || T.on()) && !(s0 && Array.isArray(s0.books))) await ensureBridgeKnown(co, {}, g); } catch (x) { /* said below */ }
   const br = bridgeState(co, g);
   if (br.state === "old") return no(OLD_BRIDGE + ".", { install: true, version: br.version, where: br.where });
   // (next-fix-payroll-flow) a bridge FinCom has not heard from yet is not called old: nothing is sent until it is known

@@ -14,6 +14,10 @@
 //   5. (the same page, 15-Dec-2026, "Post the other 20 now, these 6 later") part 1 refused naming employee X, then X left
 //      out: a fresh voucher is built and sent without X (never the refused part again), its own answer shown; Tally naming
 //      X again, who is not in that voucher, is said so (leaving X out does not help), and X is not offered to leave out
+//   6. review of 04202ce2c: F1 a journal's Post never held back by a bridge not known yet; F2 the page's timed ask: not
+//      while hidden, a background read ({soon: true}), backing off on a persistent error (20 s, 40 s ... 5 min); F3 Approve
+//      asks the books first; F4 one ask a client at a time; F5 an error's words scrubbed; F6 "Press Check again" only on
+//      the page; a name ending in a line break parsed from Tally's refusal
 // AUDIT_SRC: another src/js folder; AUDIT_POST: another payrollPost.js (the code before the fix: parts 1-3 fail there).
 import fs from "node:fs";
 import os from "node:os";
@@ -72,7 +76,7 @@ T.pane = paneWith(null);
 b = TPost.bridgeState(co, g());
 ok(b.state === "unknown" && b.words === TPost.CHECKING, "2. the computers being read: Checking… for now (" + b.state + ")");
 b = TPost.bridgeState(co, g(), { settled: true });
-ok(b.state === "none" && b.retry && /computers/.test(b.words) && b.words !== TPost.CHECKING && !/PC-MADEUP|login/i.test(b.words), "2. settled: why, in plain words, with a retry (" + b.words + ")");
+ok(b.state === "none" && b.retry && /computers/.test(b.words) && /Check again/.test(TPost.bridgeState(co, g(), { settled: true, page: true }).words) && b.words !== TPost.CHECKING && !/PC-MADEUP|login/i.test(b.words), "2. settled: why, in plain words, with a retry (" + b.words + ")");
 T.pane = paneWith(null, { err: "Failed to fetch" });
 b = TPost.bridgeState(co, g());
 ok(b.state === "none" && b.retry && /Failed to fetch/.test(b.words), "2. a failed read of the computers: said at once, with a retry (" + b.words + ")");
@@ -94,6 +98,7 @@ else {
   let F = fake({ st: {}, pane: { devices: null, err: "" } });
   let r = await TPost.ensureBridgeKnown(co, {}, { TCloud: F });
   ok(r === true && asks.join() === "status,computers", "3. books and computers not known: both asked (" + asks.join() + ")");
+  TPost.asks.back.clear();
   asks.length = 0; r = await TPost.ensureBridgeKnown(co, {}, { TCloud: F });
   ok(r === true && !asks.length, "3. both known: nothing asked (" + asks.join() + ")");
   asks.length = 0; r = await TPost.ensureBridgeKnown(co, { force: true }, { TCloud: F });
@@ -101,6 +106,7 @@ else {
   F = fake({ st: {}, pane: { devices: null, err: "" }, hang: true }); asks.length = 0;
   const t0 = Date.now(); r = await TPost.ensureBridgeKnown(co, { limit: 300 }, { TCloud: F });
   ok(r === false && Date.now() - t0 < 2000, "3. a read that never answers: given up after the limit (" + (Date.now() - t0) + " ms)");
+  TPost.asks.by.clear(); TPost.asks.back.clear();
   r = await TPost.ensureBridgeKnown(co, {}, { TCloud: Object.assign(fake({ st: {}, pane: { devices: null } }), { on: () => false }) });
   ok(r === false, "3. the cloud not on: nothing asked");
 }
@@ -142,6 +148,62 @@ console.log("== 5. part 1 refused naming X, then the others posted without X");
   answer = (v) => ({ id: v.id, ok: true, created: 1, vchId: "201", word: "In Tally" });
   r = await TPost.approveTallyPayroll(E, env({ exclude: [X] }));
   ok(r.ok && r.partial && (r.waiting || []).includes(X) && /Tally created 1/.test(r.words), "5. Tally taking it: posted, X waiting for Tally (" + r.words + ")");
+}
+
+console.log("== 6. review of 04202ce2c");
+{
+  T.st = { [CID]: { books: [{ book: "bk1", company: CO, from: "2026-04-01" }], at: now } }; T.pane = paneWith(null);
+  const settledB = TPost.bridgeState(co, g(), { settled: true });
+  ok(TPost.journalBridgeWait(settledB) === "" && TPost.journalBridgeWait({ state: "none", words: "no bridge of yours" }) === "no bridge of yours" && TPost.journalBridgeWait({ state: "unknown", words: TPost.CHECKING }) === "",
+    "F1. a journal's Post: held back only by a bridge known to be missing, never by one not known yet");
+  ok(!/Check again/.test(settledB.words) && /Check again/.test(TPost.bridgeState(co, g(), { settled: true, page: true }).words), "F6. Press Check again only on the page (" + settledB.words + ")");
+  T.pane = paneWith(null, { err: "PC-MADEUP\\loginb could not be reached" });
+  const sg = g({ PcName: { scrub: (t) => String(t).replace(/PC-MADEUP\\\w+/g, "a computer") } });
+  const eb = TPost.bridgeState(co, sg, { page: true });
+  ok(!/PC-MADEUP|loginb/.test(eb.words) && /a computer could not be reached/.test(eb.words), "F5. an error's words scrubbed (" + eb.words + ")");
+  ok(JSON.stringify(TPost.refusedCentres("Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Neha Madeup\r\n' does not exist!")) === JSON.stringify(["Neha Madeup"]), "low. a name ending in a line break parsed");
+
+  // F2 / F4: a fake cloud whose computers' read fails every time
+  let clock = 1000000, n = { status: 0, pane: 0 }, how = [], vis = "visible", release = null;
+  const st = {}, pane = { devices: null, err: "" };
+  const F = { on: () => true, st, pane, has: () => !!(st[CID] && (st[CID].books || []).length),
+    status: async () => { n.status++; st[CID] = { books: [{ book: "bk1", from: "2026-04-01" }], at: clock }; },
+    refreshPane: async (o) => { n.pane++; how.push(o && o.soon ? "soon" : "full"); if (release) await release; pane.err = "Failed to fetch"; } };
+  const gg = { TCloud: F, document: { get visibilityState() { return vis; } }, now: () => clock };
+  TPost.asks.by.clear(); TPost.asks.back.clear();
+  let r = await TPost.ensureBridgeKnown(co, { timed: true }, gg);
+  ok(r === false && n.pane === 1 && how[0] === "soon", "F2. a timed ask: a background read of the computers ({soon: true}) (" + how.join() + ")");
+  const counts = [];
+  for (let t = 0; t < 10 * 60; t += 20) { clock += 20000; await TPost.ensureBridgeKnown(co, { timed: true }, gg); counts.push(n.pane); }
+  ok(n.pane <= 6, "F2. a persistent error over 10 minutes of 20-second asks: backed off to " + n.pane + " reads, not 30 (" + counts.filter((c, i) => i === 0 || c !== counts[i - 1]).join(",") + ")");
+  const b = TPost.asks.back.get(CID);
+  ok(b && b.wait === TPost.ASK_MAX_MS, "F2. the wait doubles up to 5 minutes (" + (b && b.wait) + " ms)");
+  const before = n.pane; clock += TPost.ASK_MAX_MS + 1; vis = "hidden";
+  r = await TPost.ensureBridgeKnown(co, { timed: true }, gg);
+  ok(r === false && n.pane === before, "F2. the tab hidden: nothing asked");
+  vis = "visible"; r = await TPost.ensureBridgeKnown(co, { force: true }, gg);
+  ok(n.pane === before + 1 && how[how.length - 1] === "full", "F2. Check again: asked at once, a full read, whatever the back-off (" + how[how.length - 1] + ")");
+  let open; release = new Promise((x) => { open = x; }); const k = n.pane;
+  const p1 = TPost.ensureBridgeKnown(co, { force: true }, gg), p2 = TPost.ensureBridgeKnown(co, { force: true }, gg), p3 = TPost.ensureBridgeKnown(co, {}, gg);
+  ok(p1 === p2 && p2 === p3, "F4. one ask a client at a time: the one going on is returned");
+  open(); await p1; release = null;
+  ok(n.pane === k + 1, "F4. two presses while it runs: one read (" + (n.pane - k) + ")");
+  pane.err = ""; pane.devices = [LIVE]; F.refreshPane = async () => { n.pane++; pane.err = ""; };
+  clock += TPost.ASK_MAX_MS + 1; r = await TPost.ensureBridgeKnown(co, { force: true }, gg);
+  ok(r === true && !TPost.asks.back.has(CID), "F2. known again: the back-off forgotten");
+
+  // F3: Approve asks the client's books first when this page has not read them
+  const st3 = {}, calls3 = [];
+  const T3 = Object.create(T); T3.st = st3; T3.pane = paneWith([LINKED, LIVE]);
+  T3.status = async (cid) => { calls3.push("status"); st3[cid] = { books: [{ book: "bk1", company: CO, from: "2026-04-01" }], at: Date.now() }; return st3[cid].books; };
+  T3.refreshPane = async () => { calls3.push("computers"); };
+  TPost.asks.by.clear(); TPost.asks.back.clear();
+  const r3 = await TPost.approveTallyPayroll({ id: "n9", client_id: CID, dedupe: "payroll:202610", voucher: { kind: "tallyPayroll", period: "202610" } },
+    { g: { TCloud: T3, Bridge: { st: { version: "", state: "off" }, cfg: () => ({}) } }, co, A: { postGate: () => ({ ok: false, why: "gate" }) } });
+  ok(r3.why === "gate" && !calls3.length, "F3. (the gate first, as before: nothing asked when it says no)");
+  const r4 = await TPost.approveTallyPayroll({ id: "n9", client_id: CID, dedupe: "payroll:202610", voucher: { kind: "tallyPayroll", period: "202610" } },
+    { g: { TCloud: T3, Bridge: { st: { version: "", state: "off" }, cfg: () => ({}) } }, co, A: { postGate: () => ({ ok: true }), postCompany: () => CO, Drafts: { load: async () => [] }, clientLedgers: async () => [] }, prior: [], recheck: async () => "stop here" });
+  ok(calls3[0] === "status" && r4.why === "stop here", "F3. Approve: the client's books asked first, then the bridge known (" + calls3.join() + "; " + r4.why + ")");
 }
 
 console.log(fails ? fails + " FAILED" : "all passed");

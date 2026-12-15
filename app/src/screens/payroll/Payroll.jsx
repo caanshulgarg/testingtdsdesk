@@ -506,21 +506,26 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   // next-fix-pay-checking (staging 15-Dec-2026: "Checking which computer will post…" for good): settled once the client's
   // books and the firm's computers were asked (TPost.ensureBridgeKnown) or SETTLE_MS went by; then the reason in plain
   // words and Check again (again: asks both afresh), never "Checking…" for good
-  const [settled, setSettled] = useState(false), [again, setAgain] = useState(0);
-  const br = TPost.bridgeState(co, undefined, { settled }), cloud = cloudOn(), hidden = TPost.hiddenNamesOf(co);
+  // (review F4) againDone: the Check again press already asked (a re-run of the effect for another reason never forces);
+  // asking: Check again's ask going on (the button waits for it)
+  const [settled, setSettled] = useState(false), [again, setAgain] = useState(0), [asking, setAsking] = useState(false), againDone = useRef(0);
+  const br = TPost.bridgeState(co, undefined, { settled, page: true }), cloud = cloudOn(), hidden = TPost.hiddenNamesOf(co);
   const brPending = br.state === "unknown" || !!br.retry;
   // not known yet: the books and the computers asked (when not known), this looked at again every 4 s, and asked again
-  // every 20 s by itself while it is still not known
+  // by itself every 20 s (not while the tab is hidden; longer after each ask that did not make it known: ensureBridgeKnown)
   useEffect(() => {
     if (!brPending) return undefined;
     let on = true;
-    const ask = (force) => TPost.ensureBridgeKnown(co, { force }).then(() => { if (on) { setSettled(true); kick((x) => x + 1); } }, () => { if (on) setSettled(true); });
-    ask(again > 0);
+    const done = () => { if (on) { setSettled(true); kick((x) => x + 1); } };
+    const force = again > againDone.current; againDone.current = again;
+    if (force) setAsking(true);
+    TPost.ensureBridgeKnown(co, { force }).then(done, done).finally(() => { if (force) setAsking(false); });
     const s = setTimeout(() => { if (on) setSettled(true); }, TPost.SETTLE_MS);
-    const t = setInterval(() => kick((x) => x + 1), 4000), r = setInterval(() => ask(false), 20000);
+    const t = setInterval(() => kick((x) => x + 1), 4000), r = setInterval(() => TPost.ensureBridgeKnown(co, { timed: true }).then(done, done), TPost.ASK_MS);
     return () => { on = false; clearTimeout(s); clearInterval(t); clearInterval(r); };
   }, [brPending, co.id, again]);
-  const checkAgain = () => { setSettled(false); setAgain((x) => x + 1); };
+  const checkAgain = () => { if (asking) return; setSettled(false); setAgain((x) => x + 1); };
+  const againBtn = <button type="button" className="linkbtn" onClick={checkAgain} disabled={asking} data-bridge-again="">{TPost.CHECK_AGAIN}</button>;
   const going = ent && ent.state === "approving" && Date.now() - Date.parse(ent.updated_at || 0) < 30 * 60000;
   // (review of 1eca3c7b2) held back for Tally only while part of the month is in Tally; with them, a part-1 voucher Tally refused
   const okParts = past.filter((r) => r.ok && !r.heldBack), names = (rs) => rs.flatMap((r) => (r.employeesIn || []).map((e) => e.name));
@@ -577,7 +582,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     : !kept ? "Keep the salary with the books first (step 1)."
     : kind === "journal" ? (owner() ? "" : "Only the owner can switch a month to a journal.")
     : kind === "part" && split && split.why ? split.why
-    : !tally ? (inT ? "Already in Tally." : jBooked && !(ent && ent.state === "ready") ? "Already in the books, approved, or on its way to Tally." : jWhy ? jWhy.replace(/\.?$/, ".") : br.state === "none" ? br.words : "")
+    : !tally ? (inT ? "Already in Tally." : jBooked && !(ent && ent.state === "ready") ? "Already in the books, approved, or on its way to Tally." : jWhy ? jWhy.replace(/\.?$/, ".") : TPost.journalBridgeWait(br))
     : br.state === "old" ? br.words + "."
     : br.state !== "ok" ? br.words
     : p.missing.length ? "Pick the Tally pay head for " + p.missing.map(TP.keyWords).join(", ") + " in step 2."
@@ -741,7 +746,9 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       + (tally ? (p.vouchers.length ? (p.vouchers.length === 1 ? "One payroll voucher" : p.vouchers.length + " payroll vouchers") + ", " + plural(p.vouchers.reduce((s, v) => s + v.employees.length, 0), "employee") + ", " + rs2(net) + " to " + p.payable + ". " : "") : "One journal, " + plural(heads.length, "line") + ", Dr = Cr " + rs2(t.dr) + ". ") + "You will see Tally’s voucher number here.";
   const prim = <>{lacks.length > 0 && !done && <p className="pr-line bad" data-tally-lacks={lacks.length}><b>{"Tally doesn’t have: " + lacks.slice(0, 8).join(", ") + (lacks.length > 8 ? " and " + (lacks.length - 8) + " more" : "")}</b>{kind === "create" ? " (employees). FinCom creates them in Tally, then posts." : ""}</p>}<div className="pr-acts pr-post-acts">
     <button type="button" className={"btn pr-big" + (wait || busy ? "" : " primary")} disabled={!!wait || !!busy} onClick={() => post(kind)} data-approve="" data-post-kind={kind}>{busy ? "Posting…" : btn}</button>
-    {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}{br.retry && wait === br.words ? <> <button type="button" className="linkbtn" onClick={checkAgain} data-bridge-again="">{TPost.CHECK_AGAIN}</button></> : null}</span> : <span className="note" data-post-under="">{underWords}</span>}
+    {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}{br.retry && wait === br.words ? <> {againBtn}</> : null}</span> : <span className="note" data-post-under="">{underWords}</span>}
+    {/* (review F1) a journal is not held back by the bridge not being known: said under the button, with Check again */}
+    {!tally && !busy && !wait && br.retry && <span className="note" data-bridge-note="">{br.words} {againBtn}</span>}
   </div></>;
   return <section className={"pr-card pr-step pr-post" + (fix ? " pr-step-fix" : done ? "" : " pr-step-now")} data-step="post" data-post={tally ? "tally" : "journal"} data-post-state={state}>
     {!fix && <h2 className="pr-h2">3 · Post to Tally</h2>}
