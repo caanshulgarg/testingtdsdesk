@@ -113,8 +113,11 @@ with sync_playwright() as p:
     br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
     E = pg.evaluate
-    ok(E("typeof bankSalaryMatch === 'function' && typeof bankSalaryCc === 'function'"), "the salary match is loaded with the first file")
-    cid = E(SETUP, [G, EMPS, LINES]); pg.wait_for_timeout(1200)
+    # (the salary match is a file of its own, fetched with the Bank screen, a statement read or a suggestion run; lines
+    # suggested before it came are suggested again when it comes: bankSalaryWant)
+    ok(E("typeof bankSalaryReady === 'function' && typeof bankSalaryWant === 'function' && typeof bankSalaryCc === 'function'"), "the loader is in the first file; the voucher's cost centres are with the voucher (legacy.js)")
+    cid = E(SETUP, [G, EMPS, LINES]); pg.wait_for_timeout(1500)
+    ok(E("typeof bankSalaryMatch === 'function'"), "the salary match's own file came")
     row = lambda i: E("(i) => { const r = B().rows.find(x => x.id === i); return {st: r.state, led: r.ledger, why: [].concat(r.why || []).join(' '), label: r.srcLabel, src: r.source, sal: r.sal || null}; }", i)
     keys = lambda i: (row(i)["sal"] or {}).get("keys") or []
 
@@ -186,15 +189,73 @@ with sync_playwright() as p:
     # a saved rule of the person's to another ledger beats the salary match
     E("() => { const b = B(); b.rules.push({key: 'name:arjunnair', dir: 'any', ledger: 'Staff Advance', auto: false, label: 'ARJUN NAIR', at: new Date().toISOString()}); const r = b.rows.find(x => x.id === 's2'); r.state = 'attention'; r.ledger = ''; r.sal = null; suggestAll(b.rows, true); }")
     r2 = row("s2")
+    # Undo of the person's change: the employee-month is the repeat's now, so the first line does not take it back
+    E("() => { undoBank(); }"); pg.wait_for_timeout(200)
+    r1, r6 = row("s1"), row("s6")
+    ok(r1["led"] == "Salary Payable" and not r1["sal"] and keys("s6") == ["202611|kavitarao"], "(5) Undo: the line back to Salary Payable, but its Nov month stays with the line that holds it now (%s, %s)" % (r1["sal"], keys("s6")))
     ok(r2["led"] == "Staff Advance" and not r2["sal"], "(5) a saved rule to another ledger: the rule (%s)" % r2)
     # the person's own rule to the salary payable itself (a salary line confirmed by hand): the salary match still settles
     E("() => { const b = B(); b.rules = b.rules.filter(x => x.key !== 'name:arjunnair'); b.rules.push({key: 'name:arjunnair', dir: 'any', ledger: 'Salary Payable', auto: true, label: 'ARJUN NAIR', at: new Date().toISOString()}); const r = b.rows.find(x => x.id === 's2'); r.state = 'attention'; r.ledger = ''; suggestAll(b.rows, true); }")
     r2 = row("s2")
     ok(r2["led"] == "Salary Payable" and r2["src"] == "salary" and r2["label"] == "Salary for Nov 2026: Arjun Nair", "(5) a saved rule to Salary Payable: still matched to the month, so it settles (%s)" % r2)
+    ok(r2["st"] == "ready", "(5) the person's own automatic rule to Salary Payable keeps the line Ready (%s)" % r2["st"])
 
     # (7) a client with no salary sheet: nothing of this
     E("() => { S.books.salary = []; B().rows.forEach(r => { if (!r.userSet){ r.state = 'attention'; r.ledger = ''; r.sal = null; } }); suggestAll(B().rows, true); }")
     ok(not any(E("() => B().rows.map(r => !!r.sal || r.source === 'salary')")), "(7) no salary sheet: no line is matched to salary")
+
+    # (8) the review's cases: lines a person would not call salary, each of an employee's net (or the month's)
+    RESET = r"""([EMPS, months, lines, pays]) => {
+      const row = (e, ym, net) => ({name: e[0], code: e[1], pan: "", month: ym, date: ym.slice(0, 4) + "-" + ym.slice(4) + "-28", gross: net, tds: 0, profTax: 0, pf: 0, esi: 0, net, earn: {}, ded: {}, src: "sheet:r1"});
+      S.books.salary = [].concat(...months.map(ym => EMPS.map(e => row(e, ym, e[2]))));
+      S.books.payroll = Object.assign({}, S.books.payroll, {allocs: [].concat(...months.map(ym => EMPS.map(e => ({guid: "g-" + ym, day: ym + "28", head: "Basic", employee: e[0], amt: -e[2]})))), pays: pays || []});
+      const b = B(); b.rules = []; CO(b.cid).bankAutoApply = true;
+      b.rows = lines.map(([id, date, amt, narr]) => ({id, fp: "fp-" + id, date, debit: amt, credit: 0, narr, dec: decodeNarr(narr, "Lotus Demo Works"), ledger: "", state: "attention", balOk: true, why: []}));
+      suggestAll(b.rows); render();
+    }"""
+    TOT = round(sum(e[2] for e in EMPS), 2)
+    FP = [("f1", "2026-12-05", 45500, "UPI/DR/612345678901/KAVITA/YESB/kavita@ybl/refund"),
+          ("f2", "2026-12-05", 41000, "NEFT DR-ICIC0000456-MEHTA-NETBANK-RENT DEC"),
+          ("f3", "2026-12-05", 52000, "NEFT DR-ICIC0000456-MEERA PILLAI JEWELLERS-NETBANK"),
+          ("f4", "2026-12-05", 38250.5, "IMPS-412345678904-NAIR-HDFC-ADVANCE"),
+          ("f5", "2026-12-05", TOT, "NEFT-SALARPURIA SATTVA-RENT"),
+          ("f6", "2026-12-05", TOT, "VENDOR BATCH PAYMENT 77"),
+          ("f7", "2026-12-05", 30000, "UPI/DR/612345678909/SANJAY/YESB/sanjay@ybl/loan"),
+          ("f8", "2026-12-05", 27750.25, "NEFT DR-SBIN-LEELA IYER-REIMB"),
+          ("f9", "2026-12-05", 45500, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK-ADV SALARY")]
+    E(RESET, [EMPS, ["202611"], FP, []]); pg.wait_for_timeout(300)
+    for i, _, _, narr in FP:
+        r = row(i)
+        ok(not r["sal"] and r["src"] != "salary", "(8) not salary: %s (%s, %s)" % (narr, r["led"], r["label"]))
+    # Sep, Oct and Nov kept with the same nets: SALARY NOV paid on 1-Dec is Nov, and the bulk NOV payment Nov's remainder
+    OLD = [("o1", "2026-12-01", 45500, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012345-SALARY NOV"),
+           ("o2", "2026-12-02", round(TOT - 45500, 2), "BULK SALARY UPLOAD NOV 2026"),
+           ("o3", "2026-12-03", 45500, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK-SALARY"),
+           ("o4", "2026-12-04", 38250.5, "IMPS-412345678904-ARJUN NAIR-HDFC-SAL 10/2026")]
+    E(RESET, [EMPS, ["202609", "202610", "202611"], OLD, []]); pg.wait_for_timeout(300)
+    ok(keys("o1") == ["202611|kavitarao"], "(8) Sep, Oct, Nov of the same net: 'SALARY NOV' paid on 1-Dec is Nov (%s)" % keys("o1"))
+    ok(row("o2")["label"] == "Salary for Nov 2026: 5 employees", "(8) the bulk 'NOV 2026' payment: Nov's remainder (%s)" % row("o2")["label"])
+    ok(keys("o3") == ["202610|kavitarao"], "(8) a payment naming no month: the latest month ended before it that is open, Oct (%s)" % keys("o3"))
+    ok(keys("o4") == ["202610|arjunnair"], "(8) '10/2026' in the narration: Oct (%s)" % keys("o4"))
+    # Tally already shows Kavita's Nov salary paid (a salary payment after Nov's payroll entry): not Nov again
+    E(RESET, [EMPS, ["202610", "202611"], OLD[:1], [{"guid": "gp", "day": "20261201", "ledger": "Demo Bank Current", "employee": "Kavita Rao", "amt": 45500, "paidOn": "20261201"}]]); pg.wait_for_timeout(300)
+    ok(keys("o1") == ["202610|kavitarao"], "(8) Tally shows Nov paid already: the payment is not Nov; Oct, still open (%s)" % keys("o1"))
+
+    # (9) the client's books not open when the statement is read: opened, and the lines suggested again when they come
+    E("""() => { const bk = S.books; window.__bk = bk; S.books = null; const b = B(); b.rows.forEach(r => { r.state = 'attention'; r.ledger = ''; r.sal = null; r.source = ''; });
+      window.openBooks = (cid) => new Promise(ok => setTimeout(() => { S.books = window.__bk; ok(); }, 300)); suggestAll(b.rows); }""")
+    ok(not row("o1")["sal"], "(9) the books not open yet: no salary match yet")
+    pg.wait_for_timeout(900)
+    ok(keys("o1") == ["202610|kavitarao"] and row("o1")["led"] == "Salary Payable", "(9) the books opened by themselves: the line suggested again (%s)" % row("o1"))
+
+    # (10) a statement read again: the line's salary month carried with it (aiColumns carry), dropped when turned round
+    import subprocess, json as _j
+    js = "import {carry} from '%s'; const o = [{date: '2026-12-01', debit: 45500, credit: 0, narr: 'X', ledger: 'Salary Payable', state: 'suggested', sal: {keys: ['202611|kavitarao']}}];" \
+         "const a = carry(o, [{date: '2026-12-01', debit: 45500, credit: 0, narr: 'X'}]).rows[0], b = carry(o, [{date: '2026-12-01', debit: 0, credit: 45500, narr: 'Y'}]).rows[0];" \
+         "console.log(JSON.stringify([a.sal || null, b.sal || null]));" % os.path.join(HERE, "..", "app", "src", "lib", "aiColumns.js").replace("\\", "/")
+    out = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True)
+    got = _j.loads(out.stdout.strip() or "null") if out.returncode == 0 else out.stderr
+    ok(isinstance(got, list) and got[0] == {"keys": ["202611|kavitarao"]} and got[1] is None, "(10) read again: the salary month carried; a line turned round drops it (%s)" % got)
 
     ok(not errors, "no page errors (%s)" % errors[:3])
     br.close()

@@ -1,28 +1,34 @@
-/* @react-lazy: begin 22-bank-salary.js (the React app loads this file with its first file: app/src/lib/bankGuards.js, imported by app/src/main.jsx; build.py react_parts) */
+/* @react-lazy: begin 22-bank-salary.js (the React app loads this file when it is first needed: bankSalaryReady, app/src/lib/bankGuards.js, with the Bank screen, a statement read and suggestAll; build.py react_parts) */
 /* ================================================================== */
 /* Bank lines that pay salary (next-fix-bank-salary, 15-Dec-2026)     */
-/* (kept out of legacy.js, which is at its size budget)               */
+/* (kept out of legacy.js and the first file: both at their budgets)  */
 /* ================================================================== */
 // The owner: "while uploading bank statement, if a company has payroll and there is a payment then FinCom is not picking
 // payroll ledger name and settle". For a client whose salary sheets are kept with the books (S.books.salary, one row an
 // employee a month: the Payroll page, or the 24Q sheet), a payment is matched to that payroll by FinCom's own rules (no AI):
-//   - one employee: the narration names the employee (the party's name as the bank wrote it, the same name rule as a
-//     ledger's: normName / nameSim at 0.85, or a name the bank cut short that starts exactly one employee's; or the
-//     employee code as a word of its own) and the amount is that employee's net pay for a kept month, to the paisa;
-//   - a bulk payment: the narration says salary (or a bulk / batch upload) and the amount is the net of the month's
-//     employees not paid yet (the whole month when none is), to the paisa.
-// The month: the oldest kept month, begun by the payment's date (within a year), whose employee is not paid yet. An
-// employee-month is held by one line only (as a bill is: bankLinks' p, src/js/22-bank-guards.js): this statement's lines
-// and every other statement's. The line gets the salary payable ledger (the Payroll page's table, its pick, the bank's own
-// salary ledger, else the one ledger named like salary payable) with the note "Salary for Nov 2026: <employee>" (or "<n>
-// employees"), Suggested as the other rule-made suggestions are (never Ready by itself). A saved rule of the person's to
-// another ledger, a written rule and a ledger a person set win over it; a person's other ledger frees the employee-month.
-// Posting (bankVoucherXml, src/js/22-written-rules.js): when Tally keeps that month's salary payable by employee (the
-// payroll entry's cost centres on the payable, as Payroll.take reads them), the payment's Dr line to the payable carries the
-// same employees' cost centres (bankSalaryCc), each its share, adding up to the line as bridge 2.5.26's rule for cost
-// allocations has it (bridge-go costalloc2526.go: a ledger line's CATEGORYALLOCATIONS, any voucher; the shape FinCom's
-// payroll journal sends). Employees in two cost categories cannot be (Tally needs each category to carry the whole line):
-// posted without, and the line says so. tests/run_bank_salary.py holds each case (made-up firm and employees).
+//   - one employee: the narration names the employee, word by word (the bank's name no more words than the employee's,
+//     at least two unless the employee's name is one word, each word one of the employee's or its initial; or a name the
+//     bank cut short that starts exactly one employee's; or the employee code as a word of its own), and the amount is
+//     that employee's net pay for a kept month, to the paisa;
+//   - a bulk payment: the narration says salary (SALARY, SAL, PAYROLL, WAGES as words) and the amount is the net of the
+//     month's employees not paid yet (the whole month when none is), to the paisa.
+// Never a narration that says refund, loan, advance, reimbursement or expenses (REFUND, LOAN, ADV, ADVANCE, REIMB..., EXP).
+// The month: one the narration names (NOV, NOV26, NOV 2026, 11/2026) first; then the latest kept month ended before the
+// payment, up to two older ones, and the payment's own month last. An employee-month is open when no line holds it (as a
+// bill: bankLinks' p, src/js/22-bank-guards.js, this statement's lines and every other statement's) and Tally does not
+// show it paid (a salary payment in Tally to that employee of that net, dated from that month's payroll entry on:
+// S.books.payroll.pays, each payment for one month). The line gets the salary payable ledger (the Payroll page's table,
+// its pick, the bank's own salary ledger, else the one ledger named like salary payable) with the note "Salary for Nov
+// 2026: <employee>" (or "<n> employees"), Suggested as the other rule-made suggestions are (never Ready by itself; Ready
+// when the person's own automatic rule says that ledger). A saved rule of the person's to another ledger, a written rule
+// and a ledger a person set win over it; a person's other ledger frees the employee-month.
+// Posting (bankVoucherXml and bankSalaryCc, src/js/22-written-rules.js, in legacy.js so a voucher is never made without
+// them): when Tally keeps that month's salary payable by employee (the payroll entry's cost centres on the payable, as
+// Payroll.take reads them), the payment's Dr line to the payable carries the same employees' cost centres, each its
+// share, adding up to the line as bridge 2.5.26's rule for cost allocations has it (bridge-go costalloc2526.go: a ledger
+// line's CATEGORYALLOCATIONS, any voucher; the shape FinCom's payroll journal sends). Employees in two cost categories
+// cannot be (Tally needs each category to carry the whole line): posted without, and the line says so.
+// tests/run_bank_salary.py holds each case (made-up firm and employees).
 
 // the month of a salary row and its net, by the night's own rules (server/_shared/nightchecks.js sheetMonth, sheetNet)
 const BSAL_MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -37,6 +43,7 @@ function bankSalMonth(r){
 const bankSalNet = r => Math.round((r.net != null && r.net !== "" ? num(r.net) : num(r.gross) - num(r.tds) - num(r.profTax) - num(r.pf) - num(r.esi)) * 100);
 const bankSalKey = s => normName(s || "").replace(/ /g, "");
 const bankSalMonLabel = ym => BSAL_MON[+ym.slice(4, 6) - 1].replace(/^./, c => c.toUpperCase()) + " " + ym.slice(0, 4);
+const bankSalD8 = d => String(d || "").replace(/-/g, "");
 // the salary payable ledger, exactly as Tally has it ("" when none is known)
 function bankSalPayable(co){
   const pick = [((co.payrollLines || {}).net), co.payrollPayable].map(x => exactLedger(String(x || "").trim())).find(Boolean);
@@ -46,12 +53,13 @@ function bankSalPayable(co){
   const named = Ledgers.list().map(l => l.name).filter(n => /salar(y|ies).*(payable|outstanding)|(payable|outstanding).*salar/i.test(n));
   return named.length === 1 ? named[0] : "";
 }
-// the client's kept salary, by month: [{ym, emps: [{key, name, code, net (paise)}]}], oldest first; null when none
-const BSAL_IX = {of: null, n: -1, cid: "", x: null};
+// the client's kept salary, by month: [{ym, emps: [{key, name, code, net (paise), paid: shown paid in Tally}]}], oldest
+// first; null when none
+const BSAL_IX = {of: null, n: -1, cid: "", pay: null, x: null};
 function bankSalIndex(cid){
-  const bk = S.books && S.books.cid === cid ? S.books : null, rows = (bk && bk.salary) || [];
+  const bk = S.books && S.books.cid === cid ? S.books : null, rows = (bk && bk.salary) || [], pay = (bk && bk.payroll) || null;
   if (!rows.length) return null;
-  if (BSAL_IX.of === rows && BSAL_IX.n === rows.length && BSAL_IX.cid === cid) return BSAL_IX.x;
+  if (BSAL_IX.of === rows && BSAL_IX.n === rows.length && BSAL_IX.cid === cid && BSAL_IX.pay === pay) return BSAL_IX.x;
   const by = new Map();
   rows.forEach(r => {
     const ym = bankSalMonth(r), k = bankSalKey(r.name), net = bankSalNet(r);
@@ -61,55 +69,88 @@ function bankSalIndex(cid){
     if (was) was.net += net; else m.set(k, {key: ym + "|" + k, name: String(r.name).replace(/\s+/g, " ").trim(), code: String(r.code || "").trim().toUpperCase(), net});
   });
   const x = Array.from(by.keys()).sort().map(ym => ({ym, emps: Array.from(by.get(ym).values())}));
-  Object.assign(BSAL_IX, {of: rows, n: rows.length, cid, x});
+  // paid in Tally: the employee's salary payments (Tally's own, read with the books: Payroll.take's pays), each, oldest
+  // first, for the latest month of that net not paid yet whose payroll entry in Tally is dated on or before it
+  const day = new Map(), emp = new Map();
+  ((pay && pay.allocs) || []).forEach(a => { const d = bankSalD8(a.day), k = d.slice(0, 6) + "|" + bankSalKey(a.employee); if (!day.has(k) || d < day.get(k)) day.set(k, d); });
+  x.forEach(m => m.emps.forEach(e => { const k = e.key.split("|")[1]; (emp.get(k) || emp.set(k, []).get(k)).push(e); }));
+  ((pay && pay.pays) || []).map(p => ({k: bankSalKey(p.employee), d: bankSalD8(p.paidOn || p.day), a: Math.round(num(p.amt) * 100)})).sort((p, q) => p.d.localeCompare(q.d)).forEach(p => {
+    const e = (emp.get(p.k) || []).filter(e => !e.paid && day.get(e.key) && day.get(e.key) <= p.d && Math.abs(p.a - e.net) <= 1).pop();
+    if (e) e.paid = true;
+  });
+  Object.assign(BSAL_IX, {of: rows, n: rows.length, cid, pay, x});
   return x;
 }
-// a name that is a business's, not a person's ("Rohan Mehta Traders"): never an employee by name
-const BSAL_BIZ = /\b(PVT|PRIVATE|LTD|LIMITED|LLP|CO|COMPANY|CORP|TRADERS?|TRADING|ENTERPRISES?|INDUSTRIES|AGENC(Y|IES)|SERVICES?|SOLUTIONS?|STORES?|MART|METALS?|MOTORS?|ELECTRICALS?|HARDWARE|TEXTILES?|SUPPLIES|SUPPLIERS?|ASSOCIATES|INFRA|TECH|SYSTEMS|HOSPITAL|CLINIC|PHARMA|FOODS?|HOTELS?|BROTHERS|BROS|SONS|AND)\b|&/i;
+// the narration's own word for what the payment is not: a refund, a loan, an advance, a reimbursement, expenses
+const BSAL_NOT = /\b(REFUNDS?|LOANS?|ADV|ADVANCES?|REIMB\w*|EXP|EXPENSES?)\b/i;
+// salary said as a word: SALARY / SALARIES / SAL / PAYROLL / WAGE(S) (never SALARPURIA)
+const BSAL_WORD = /\bSALAR(Y|IES)\b|\bSAL\b|\bPAYROLL\b|\bWAGES?\b/i;
+// the bank's name for the party is the employee's, word by word: no more words than the employee's name, at least two
+// unless that name is one word, each word one of the employee's (each used once) or its initial ("M PILLAI")
+function bankSalNameIs(n, emp){
+  const a = normName(n).split(" ").filter(Boolean), e = normName(emp).split(" ").filter(Boolean);
+  if (!a.length || a.length > e.length || (a.length < 2 && e.length > 1)) return false;
+  const left = e.slice();
+  return a.every(w => { const i = left.findIndex(x => x === w || (w.length === 1 && x[0] === w)); if (i < 0) return false; left.splice(i, 1); return true; }) && a.some(w => w.length > 1);
+}
 function bankSalNamed(row, e){
   const U = String(row.narr || "").toUpperCase();
   if (e.code.length >= 3 && /\d/.test(e.code) && new RegExp("(^|[^A-Z0-9])" + e.code.replace(/[^A-Z0-9]/g, m => "\\" + m) + "([^A-Z0-9]|$)").test(U)) return true;
   const n = String((row.dec && row.dec.name) || "").trim();
-  if (!n || BSAL_BIZ.test(n)) return false;
-  const cn = bankSalKey(n), ce = bankSalKey(e.name);
-  return cn === ce || nameSim(n, e.name) >= 0.85;
+  return !!n && bankSalNameIs(n, e.name);
 }
 // a name the bank cut short ("KAVITA RA") that starts exactly one employee's of the month
 function bankSalShort(row, emps){
-  const n = String((row.dec && row.dec.name) || "").trim(), cn = bankSalKey(n);
-  if (cn.length < 8 || BSAL_BIZ.test(n)) return null;
-  const c = emps.filter(e => bankSalKey(e.name).startsWith(cn));
+  const cn = bankSalKey((row.dec && row.dec.name) || "");
+  if (cn.length < 8) return null;
+  const c = emps.filter(e => bankSalKey(e.name).startsWith(cn) && bankSalKey(e.name) !== cn);
   return c.length === 1 ? c[0] : null;
 }
-const BSAL_BULK = /SALAR|\bSAL\b|PAYROLL|WAGES|\bBULK\b|\bBATCH\b/i;
+// the month the narration names (NOV, NOV26, NOV-2026, 11/2026, 2026-11), as "yyyymm" or "mm" (no year); "" when none
+// (a date in it, "01-DEC-2026" or "01/12/2026", is the bank's own date: left out; a word only, "MAYUR" is no month)
+const BSAL_MW = "(JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUNE?|JULY?|AUG(?:UST)?|SEPT?(?:EMBER)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)(?![A-Z])";
+function bankSalNamedMonth(narr){
+  const U = String(narr || "").toUpperCase().replace(new RegExp("\\b\\d{1,2}[\\s\\-/.]?" + BSAL_MW + "[\\s\\-/.]?\\d{2,4}(?!\\d)", "g"), " ").replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, " ");
+  let m = U.match(new RegExp("\\b" + BSAL_MW + "[\\s\\-/'.]*((?:20)?\\d\\d)?(?!\\d)"));
+  if (m){ const mm = String(BSAL_MON.indexOf(m[1].slice(0, 3).toLowerCase()) + 1).padStart(2, "0"); return m[2] ? (m[2].length === 2 ? "20" + m[2] : m[2]) + mm : mm; }
+  m = U.match(/(?:^|[^\d])(0?[1-9]|1[0-2])[/-](20\d\d)(?!\d)/) || U.match(/(?:^|[^\d])(20\d\d)[/-](0[1-9]|1[0-2])(?!\d)/);
+  if (!m) return "";
+  return m[1].length === 4 ? m[1] + m[2] : m[2] + m[1].padStart(2, "0");
+}
+// the kept months a payment of date d8 may pay, in the order tried: the one the narration names, the latest ended before
+// the payment, up to two older ones, then the payment's own month
+function bankSalMonths(X, d8, narr){
+  const cur = d8.slice(0, 6), ended = X.filter(m => m.ym < cur).reverse().slice(0, 3), own = X.filter(m => m.ym === cur);
+  const said = bankSalNamedMonth(narr), named = !said ? [] : said.length === 6 ? X.filter(m => m.ym === said && m.ym <= cur) : X.filter(m => m.ym.slice(4) === said && m.ym <= cur).slice(-1);
+  return named.concat(ended, own).filter((m, i, a) => a.indexOf(m) === i);
+}
 // -> a suggestion ({ledger, level, why, label, source: "salary", sal}) and the employee-months taken (ctx.takenPay), a
 // line with none ({level: "none", why}) when the payable ledger is not known, or null. rule: the person's saved rule for
-// the party (findRule): one to another ledger wins, nothing is taken
+// the party (findRule): one to another ledger wins, nothing is taken; their automatic one to the payable keeps it Ready
 function bankSalaryMatch(row, ctx, rule){
-  if (!row.debit || row.credit) return null;
+  if (!row.debit || row.credit || BSAL_NOT.test(row.narr || "")) return null;
   const b = B(), X = b && bankSalIndex(b.cid);
   if (!X || !X.length) return null;
-  const taken = ctx.takenPay || (ctx.takenPay = new Set()), amt = Math.round(num(row.debit) * 100), d8 = String(row.date || "").replace(/-/g, "");
-  const ymN = ym => +ym.slice(0, 4) * 12 + +ym.slice(4, 6);
-  const months = X.filter(m => m.ym + "01" <= d8 && ymN(d8.slice(0, 6)) - ymN(m.ym) <= 12);
+  const taken = ctx.takenPay || (ctx.takenPay = new Set()), amt = Math.round(num(row.debit) * 100), months = bankSalMonths(X, bankSalD8(row.date), row.narr);
+  const openOf = m => m.emps.filter(e => !taken.has(e.key) && !e.paid);
   let hit = null;
   for (const m of months){
-    const open = m.emps.filter(e => !taken.has(e.key));
-    const one = open.filter(e => Math.abs(e.net - amt) <= 1), named = one.filter(e => bankSalNamed(row, e)), short = named.length ? null : bankSalShort(row, one);
-    if (named.length === 1 || short){ hit = {ym: m.ym, emps: [named[0] || short], m}; break; }
+    const one = openOf(m).filter(e => Math.abs(e.net - amt) <= 1), named = one.filter(e => bankSalNamed(row, e)), short = named.length ? null : bankSalShort(row, one);
+    if (named.length === 1 || short){ hit = {ym: m.ym, emps: [named[0] || short]}; break; }
   }
-  if (!hit && BSAL_BULK.test(row.narr || "")) for (const m of months){
-    const open = m.emps.filter(e => !taken.has(e.key));
-    if (open.length && Math.abs(open.reduce((s, e) => s + e.net, 0) - amt) <= 1){ hit = {ym: m.ym, emps: open, m}; break; }
+  if (!hit && BSAL_WORD.test(row.narr || "")) for (const m of months){
+    const open = openOf(m);
+    if (open.length && Math.abs(open.reduce((s, e) => s + e.net, 0) - amt) <= 1){ hit = {ym: m.ym, emps: open}; break; }
   }
   if (!hit) return null;
   const co = ctx.co || CO(b.cid), payable = bankSalPayable(co), mon = bankSalMonLabel(hit.ym);
   const note = "Salary for " + mon + ": " + (hit.emps.length === 1 ? hit.emps[0].name : hit.emps.length + " employees");
   if (!payable) return {ledger: "", level: "none", why: note + ". FinCom does not know the salary payable ledger: pick it on Payroll, or choose it here.", label: "", source: ""};
-  if (rule && exactLedger(rule.ledger) && exactLedger(rule.ledger) !== payable) return null;
+  const rl = rule && exactLedger(rule.ledger);
+  if (rl && rl !== payable) return null;
   hit.emps.forEach(e => taken.add(e.key));
   const cc = bankSalCentres(b.cid, hit, payable, amt);
-  return {ledger: payable, level: "suggest", label: note, source: "salary",
+  return {ledger: payable, level: rl && rule.auto ? "auto" : "suggest", label: note, source: "salary",
     why: note + " (net pay " + INR.format(hit.emps.reduce((s, e) => s + e.net, 0) / 100) + " on the salary sheet, not paid yet)." + (cc.why ? " " + cc.why : cc.cc ? " Posted to " + (hit.emps.length === 1 ? "the employee's cost centre" : "each employee's cost centre") + " in Tally, as " + mon + "'s payroll entry keeps " + payable + " by employee." : ""),
     sal: {ym: hit.ym, keys: hit.emps.map(e => e.key), payable, cc: cc.cc || null}};
 }
@@ -117,7 +158,7 @@ function bankSalaryMatch(row, ctx, rule){
 // (cannot be split: said), or {} (Tally keeps the payable whole that month, or FinCom has not read Tally's payroll)
 function bankSalCentres(cid, hit, payable, amt){
   const bk = S.books && S.books.cid === cid ? S.books : null, pay = (bk && bk.payroll) || {}, pk = ledgerKey(payable);
-  const own = (pay.allocs || []).filter(a => ledgerKey(a.head) === pk && String(a.day || "").replace(/-/g, "").slice(0, 6) === hit.ym);
+  const own = (pay.allocs || []).filter(a => ledgerKey(a.head) === pk && bankSalD8(a.day).slice(0, 6) === hit.ym);
   if (!own.length) return {};
   const tally = new Map(); own.forEach(a => { const k = bankSalKey(a.employee); if (!tally.has(k)) tally.set(k, a.employee); });
   const emp = new Map((pay.employees || []).filter(e => e && !e.group).map(e => [bankSalKey(e.name), e]));
@@ -134,21 +175,28 @@ function bankSalCentres(cid, hit, payable, amt){
   if (parts.some(x => x.p <= 0)) return {};
   return {cc: parts.map(x => ({cat: x.cat, name: x.name, amt: x.p / 100}))};
 }
-// the Dr line to the payable's cost allocations in the voucher (bankVoucherXml): only for the line's own match, to the
-// payable it was matched to, adding up to the line; "" otherwise. Self-contained (tests/gen_post_shapes.js runs it alone)
-function bankSalaryCc(row, party, value){
-  const s = row && row.sal, cc = s && s.cc;
-  if (!Array.isArray(cc) || !cc.length || (row.splits || []).length || String(party || "").trim().toLowerCase() !== String(s.payable || "").trim().toLowerCase()) return "";
-  const p = x => Math.round(Number(x) * 100);
-  if (cc.reduce((t, c) => t + p(c.amt), 0) !== p(value) || cc.some(c => !(p(c.amt) > 0) || !String(c.name || "").trim())) return "";
-  const cats = [];
-  cc.forEach(c => { let k = cats.find(x => x.cat === c.cat); if (!k) cats.push(k = {cat: c.cat, cc: []}); k.cc.push(c); });
-  if (cats.length !== 1) return "";
-  return cats.map(k => "<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>" + xesc(k.cat) + "</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n" +
-    k.cc.map(c => "<COSTCENTREALLOCATIONS.LIST>\n<NAME>" + xesc(c.name) + "</NAME>\n<AMOUNT>-" + (p(c.amt) / 100).toFixed(2) + "</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n").join("") +
-    "</CATEGORYALLOCATIONS.LIST>\n").join("");
+// what suggestAll asks first (bankSalaryWant, app/src/lib/bankGuards.js, once this file is in; had: it was in when asked):
+// the bank client's books (their salary sheets) opened when they are not; when this file or the books were missing and
+// have come, the lines are suggested again and saved (a statement read, uploaded from anywhere, or opened before them).
+// wait: the caller awaited this file itself (an async run), so only the books' coming suggests again
+const BSAL_ASKED = new Set();
+function bankSalWant(wait, had){
+  const b = B(), cid = b && b.cid, bk = !!cid && !!S.books && S.books.cid === cid && !S.books.loading;
+  if (!cid || (had || wait) && bk) return true;
+  const k = cid + (had || wait ? "" : "|f") + (bk ? "" : "|b");
+  if (BSAL_ASKED.has(k)) return true;
+  BSAL_ASKED.add(k);
+  Promise.resolve(bk || S.coId !== cid || typeof openBooks !== "function" ? 0 : openBooks(cid)).then(() => {
+    const c = B();
+    if (!c || c.cid !== cid || !c.rows || c.loading || !(S.books && S.books.cid === cid && (S.books.salary || []).length)) return;
+    suggestAll(c.rows, true); saveBank({rows: true}); render();
+  }, () => {});
+  return true;
 }
+// (next-fix-bank-salary) a line's salary month taken meanwhile by another line (here or in another statement): an Undo
+// does not give it back to this one (never settled twice)
+function bankSalHeld(r){ const b = B(), held = b ? bankClaims(b, [r], new Set([r])).p : new Set(); return ((r.sal && r.sal.keys) || []).some(k => held.has(k)); }
 // every name above on globalThis, for legacy.js in the React app (as 22-bank-guards.js does)
-function bankSalaryOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {bankSalaryMatch, bankSalaryCc, bankSalIndex, bankSalPayable}); }
+function bankSalaryOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {bankSalaryMatch, bankSalIndex, bankSalPayable, bankSalNamedMonth, bankSalWant, bankSalHeld}); }
 bankSalaryOn();
 /* @react-lazy: end */

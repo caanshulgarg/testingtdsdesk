@@ -391,8 +391,11 @@ function suggestAll(rows, onlyOpen, go){
     countRuleUse(rows);
     return true;
   };
+  // (the salary match's own file and the client's books: src/js/22-bank-salary.js, app/src/lib/bankGuards.js bankSalaryWant)
+  const sw = typeof bankSalaryWant === "function" && bankSalaryWant(!!go);
   if (!go){ rows.forEach(one); end(); return; }
   return (async () => {
+    if (sw){ await sw; if (!go()) return false; }
     for (let i = 0, t = 0; i < rows.length; i++){
       if (Date.now() - t > 30){ await upTurn(); if (!go() || (n && b.sugN !== n)) return false; moved(); t = Date.now(); }
       one(rows[i]);
@@ -542,6 +545,7 @@ async function uploadStatements(files, force, opts){
       if (paid > 0 && !(await charge("bank", paid, file.name, paid + " statement lines"))){ if (typeof bankSayStop === "function") bankSayStop(b, file, files, res); if (newAcc){ co.bankAccounts = co.bankAccounts.filter(a => a !== acc); Store.saveCompany(co); } b.busy = ""; render(); return res; }
       st.otherClient = other ? other.name : "";
       if (typeof upStep == "function") await upStep("match");
+      if (typeof bankSalaryWant === "function") await bankSalaryWant(1);
       // another client (or this one afresh) opened while the file was read: the statement is kept under its own client,
       // written there, never on the page open now (audit of 22-Nov-2026), and suggested when its page is opened
       if (B() !== b){ const here = await bankFileAway(b.cid, st, rows, x.nk, file) === "open"; if (!(typeof bankSayOk === "function" && bankSayOk(b, file, st, x, newAcc, parsed))) toast(file.name + (here ? " was added: choose it in the list of statements to see its lines." : " was kept under " + co.name + ": open that client to see it.")); if (here) render(); continue; }
@@ -854,7 +858,7 @@ function undoBank(){
   let kept = 0;
   // (u.prev: a change made in the same press, a ledger typed then Confirm; undone after it)
   for (let u = b.undo; u; u = u.prev){
-  (u.snaps || u.rows || []).forEach(sn => { const r = byId.get(sn.id); if (!r) return; if (bankInTally(r) && sn.state !== r.state){ kept++; return; } Object.assign(r, sn); });
+  (u.snaps || u.rows || []).forEach(sn => { const r = byId.get(sn.id); if (!r) return; if (bankInTally(r) && sn.state !== r.state){ kept++; return; } Object.assign(r, sn); if (r.sal && (typeof bankSalHeld !== "function" || bankSalHeld(r))) r.sal = null; });
   if (u.histPrev) restoreHist(u.histPrev);
   // (Confirm all suggestions) the lines kept in view as they were before it
   if (u.stickyPrev) b.sticky = new Set(u.stickyPrev);
@@ -1026,6 +1030,16 @@ function createLedger(name, group, pan, gstin, acNo, ifsc){
   return true;
 }
 /* ---------- Tally XML ---------- */
+// next-fix-bank-salary: a salary payment's Dr line to the salary payable: the employees' cost centres (row.sal.cc, made
+// when it was matched: src/js/22-bank-salary.js), as Tally keeps that month's payroll by employee; only for the line's own
+// match, to the payable it was matched to, adding up to the line, one cost category (Tally needs each category to carry
+// the whole line); "" otherwise. Here, with the voucher, so a voucher is never made without it
+function bankSalaryCc(row, party, value){
+  const s = row.sal, cc = s && s.cc, p = x => Math.round(Number(x) * 100);
+  if (!Array.isArray(cc) || !cc.length || (row.splits || []).length || ledNm(party).toLowerCase() !== ledNm(s.payable).toLowerCase() || cc.reduce((t, c) => t + p(c.amt), 0) !== p(value) || cc.some(c => !(p(c.amt) > 0) || !String(c.name || "").trim() || c.cat !== cc[0].cat)) return "";
+  return "<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>" + xesc(cc[0].cat) + "</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n" +
+    cc.map(c => "<COSTCENTREALLOCATIONS.LIST>\n<NAME>" + xesc(c.name) + "</NAME>\n<AMOUNT>-" + (p(c.amt) / 100).toFixed(2) + "</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n").join("") + "</CATEGORYALLOCATIONS.LIST>\n";
+}
 function bankVoucherXml(row, acc, co){
   if (acc && acc.ledger && ledNm(row.ledger).toLowerCase() === ledNm(acc.ledger).toLowerCase()) throw new Error(fmtDate(row.date) + ": " + OWN_BANK);
   const vt = xesc(row.vtype || (row.debit ? "Payment" : "Receipt"));
@@ -1057,7 +1071,7 @@ function bankVoucherXml(row, acc, co){
     splits.forEach(sp => { x += line(sp.ledger, false, num(sp.amt)); });
   } else if (out){
     // (a salary payment: the payable's cost centres by employee, as Tally keeps that month's payroll, src/js/22-bank-salary.js)
-    x += line(party, true, amount + tds, billAlloc(true, amount + tds) + (typeof bankSalaryCc === "function" ? bankSalaryCc(row, party, amount + tds) : ""));
+    x += line(party, true, amount + tds, billAlloc(true, amount + tds) + bankSalaryCc(row, party, amount + tds));
     x += line(acc.ledger, false, amount, bankAlloc(""));
     if (tds) x += line(row.tdsLedger || bankLedgers(co).tds, false, tds);
   } else {

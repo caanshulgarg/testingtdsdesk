@@ -275,8 +275,8 @@ export const extraLines = (paid, now) => Math.max(0, (now || 0) - (paid || 0));
 const nk = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 const amt = (r) => Math.round(Math.max(Number(r.debit) || 0, Number(r.credit) || 0) * 100);
 const dir = (r) => (Number(r.debit) || 0) > 0 ? "d" : "c";
-const CARRY = ["ledger", "userSet", "state", "vtype", "note", "splits", "billId", "billRef", "tdsAtPay", "tdsLedger", "salesIds", "narrEdit", "why"];
-const FLIP_DROP = ["vtype", "billId", "billRef", "salesIds", "tdsAtPay", "tdsLedger", "splits"];
+const CARRY = ["ledger", "userSet", "state", "vtype", "note", "splits", "billId", "billRef", "tdsAtPay", "tdsLedger", "salesIds", "sal", "narrEdit", "why"];
+const FLIP_DROP = ["vtype", "billId", "billRef", "salesIds", "sal", "tdsAtPay", "tdsLedger", "splits"];
 // the person's choices on the old lines (a statement with nothing in Tally) carried to the lines read again: first the
 // same date, amount and whole narration, over every new line; then, for the lines left, the same date, amount and
 // direction when exactly one old line and one new line are left so. A line turned round is to check again (suggested).

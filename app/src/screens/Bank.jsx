@@ -76,6 +76,8 @@ export const bstOf = (r) => { const g = regOf(r); return goneChecking(r) ? GoneS
 const EMPTY = { review: "Nothing to do: every line has its ledger, and waits under Ready to post.", ready: "Nothing ready to post. Give each line under To do its ledger; it then waits here.",
   done: "Nothing posted to Tally yet. Post the lines under Ready to post.", old: "Nothing posted to Tally in the last 24 hours.", ignored: "No line ignored. A line you set aside with ✕ waits here, with Restore." };
 const live = () => Bridge.on() && Bridge.up();
+// next-fix-bank-salary: the salary match's own file comes with the Bank screen (app/src/lib/bankGuards.js)
+if (typeof bankSalaryReady === "function") bankSalaryReady();
 
 
 function RowLedger({ r }) {

@@ -33,7 +33,7 @@
     "vchGstReg",
     "bankSalaryCc"
   ],
-  "sha256": "73c94b1a808e16edec3679aa0960de0e3c4b6ffa913ead859f14ec67fa2ebd6f",
+  "sha256": "0ac88de8a6f0d0e946431df18a3aa3b9263b02a3a5a549c07803add5fd3d6e3a",
   "files": [
     "purchase-bill.xml",
     "journal.xml",
