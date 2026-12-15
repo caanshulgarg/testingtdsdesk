@@ -471,7 +471,7 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
       (x.ok ? "Tally has " + p + " from that earlier posting, with the employees it held then. Check that part in Tally (Day Book) before anything more is posted: FinCom sends nothing that could pay someone twice."
         : x.held ? "That earlier posting is still waiting to go to Tally with what it held then. Cancel it on Post to Tally, then Approve again."
           : "Tally’s answer to it was for the employees it held then, not for the part built now (kept on the draft, not shown as this part’s). Approve again.");
-    const r0 = { ok: false, state: "failed", msg, said: "", earlierSaid: said, refused: [], heldBy: from, job: from, at: at() }; // never Tally's words for the part built now
+    const r0 = { ok: false, state: "failed", msg, said: "", earlierSaid: said, refused: [], heldBy: from, earlierOk: !!(x && x.ok), earlierHeld: !!(x && x.held), job: from, at: at() }; // never Tally's words for the part built now
     if (wasSent) d.sent = wasSent; else delete d.sent;
     d.results[v.id] = r0; d.state = "failed";
     const res0 = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, r0);
@@ -702,7 +702,7 @@ export async function settleParts(co, e, drafts, built, A, g = G, o = {}) {
     // keeps its FinCom id held (the bridge's record and the cloud's list of ids may count it sent): it is settled from
     // Tally's copy like an unanswered send, and once its day was read 5 minutes after that send without it, retired
     // below and its people posted under a fresh part id (never sent under the held id again)
-    const r = (d.results || {})[d.id] || {}, unc = unconfirmedR(r), held = !r.ok && (!!r.heldBy || !!(d.sent && d.sent.answered === "refused" && !d.sent.free)), open = unanswered(d) || unc || held, wasOk = !!r.ok && !unc, t = parts[d.id];
+    const r = (d.results || {})[d.id] || {}, unc = unconfirmedR(r), held = !r.ok && ((!!r.heldBy && !r.earlierOk && !r.earlierHeld) || !!(d.sent && d.sent.answered === "refused" && !d.sent.free)), open = unanswered(d) || unc || held, wasOk = !!r.ok && !unc, t = parts[d.id];
     if ((t && t.found) || d.retiredBy) continue;
     if (!open && !(wasOk && o.forJournal) && !(wasOk && t && t.deleted)) continue;
     // (seventh review) a send whose answer was lost carries no posting id: the cloud's posting holding its FinCom id
