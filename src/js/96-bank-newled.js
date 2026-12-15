@@ -79,6 +79,32 @@ const NewLed = {
     this._sim.m.set(key, best);
     return best;
   },
+  // FINCOM-APP-STAGING-G (15-Dec-2026, the Bank page silent for seconds after F5): the client's books came while the page
+  // was open, so the ledger list was new, and the drawing that first saw it worked out every shown line's new ledger
+  // (similar: an index of all the ledgers, then each line's name looked up; 0.5 s and more at a 4x slower CPU for 4,188
+  // ledgers) with the rest of the page. For a list of more than LONG ledgers a drawing offers new ledgers only once they
+  // are worked out for that list: in parts, a task each, after it (warm), then the page is drawn again
+  LONG: 1500, _warm: null,
+  ready(){
+    const k = knownLedgers();
+    if (this._sim.k === k || k.size <= this.LONG) return true;
+    if (this._warm !== k){ this._warm = k; this.warm(k); }
+    return false;
+  },
+  async warm(k){
+    const b = B(), turn = () => new Promise(ok => setTimeout(ok, 0)), on = () => B() === b && knownLedgers() === k && this._warm === k;
+    // (stopped: the page moved, or the list changed; the next drawing that asks starts again)
+    const stop = () => { if (this._warm === k) this._warm = null; };
+    await turn();
+    if (!on()) return stop();
+    if (this._sim.k !== k) this._sim = {k, m: new Map()};
+    nearLedgers(k, "", 0.7);       // (the index alone, a task of its own)
+    for (let i = 0, t = 0, rows = (b && b.rows) || []; i < rows.length; i++){
+      if (Date.now() - t > 30){ await turn(); if (!on()) return stop(); t = Date.now(); }
+      if (rows[i].state === "attention") this.guess(rows[i]);
+    }
+    if (on() && typeof render === "function") render();
+  },
   // the suggestion for one line: {name, group, similar} or null
   guess(r){
     if (!this.open(r) || !hasLedgerList()) return null;

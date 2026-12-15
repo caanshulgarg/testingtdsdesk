@@ -407,7 +407,9 @@ function suggestAll(rows, onlyOpen, go){
 // (suggestAll's go), the Bank page drawn again as they come (a second apart) and once all are, each a task of its own
 // (another page is not); until then b.sugRun (no new ledger offered meanwhile, "Suggesting ledgers…" said:
 // app/src/screens/Bank.jsx). The filter it was opened with follows the lines as before, unless it was changed meanwhile
-async function bankSuggestSoft(b, sid){
+// save (FINCOM-APP-STAGING-G): the lines suggested again once what they lacked came (bankSuggestAgain): saved when all
+// are, the filter left as it is
+async function bankSuggestSoft(b, sid, save){
   // (run.p: done, or stopped; a posting of this statement waits for it: src/js/24 postBankRun)
   const rows = b.rows, f = b.filter, run = b.sugRun = {};
   let t = Date.now(), fin;
@@ -426,9 +428,18 @@ async function bankSuggestSoft(b, sid){
   const here = on();
   if (b.sugRun === run) b.sugRun = null;
   if (!ok || !here) return;
-  if (b.filter === f) b.filter = rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
+  if (save) saveBank({rows: true});
+  else if (b.filter === f) b.filter = rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
   } finally { if (b.sugRun === run) b.sugRun = null; fin(); }
   await upTurn(); draw();
+}
+// FINCOM-APP-STAGING-G (15-Dec-2026, "stall" 6 s on the Bank page): the client's books (their ledgers, the salary sheets)
+// or the salary match's file came after the statement was opened, and its lines were suggested again in one task, the
+// whole statement, then saved (ledgersChanged, src/js/24; bankSalWant, src/js/22-bank-salary.js). A statement of more
+// than a few lines is suggested again in parts (bankSuggestSoft), and saved once all are
+function bankSuggestAgain(b){
+  if (b.rows.length > 200 && b.cur && b.rowsOf === b.cur) bankSuggestSoft(b, b.cur, 1);
+  else { suggestAll(b.rows, true); saveBank({rows: true}); }
 }
 /* ---------- upload ---------- */
 function isBankFile(f){ return /\.(xlsx|xls|xlsm|csv|txt|pdf|jpe?g|png|webp|heic)$/i.test(f.name) || /^image\//.test(f.type); }
@@ -553,7 +564,8 @@ async function uploadStatements(files, force, opts){
       b.stmts.push(st);
       bankFlush(); b.cur = b.rowsOf = sid; b.rows = rows; b.sel.clear(); b.sticky.clear(); b.undo = null;
       bankDrawSoft(b);
-      suggestAll(rows);
+      // (FINCOM-APP-STAGING-G) a big statement suggested in parts, a task each
+      if (rows.length > 200) await suggestAll(rows, false, () => B() === b && b.rows === rows); else suggestAll(rows);
       matchTallyBook(acc, rows);
       st.counts = countStates(rows); st.links = bankLinks(rows);
       S.files["st:" + sid] = file; FileStore.put(b.cid, "st:" + sid, file); CloudDocs.add(b.cid, "st:" + sid, file, "stmt");

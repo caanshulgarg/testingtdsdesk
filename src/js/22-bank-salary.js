@@ -189,7 +189,7 @@ function bankSalWant(wait, had){
   Promise.resolve(bk || S.coId !== cid || typeof openBooks !== "function" ? 0 : openBooks(cid)).then(() => {
     const c = B();
     if (!c || c.cid !== cid || !c.rows || c.loading || !(S.books && S.books.cid === cid && (S.books.salary || []).length)) return;
-    suggestAll(c.rows, true); saveBank({rows: true}); render();
+    bankSuggestAgain(c); render();   // (FINCOM-APP-STAGING-G: in parts, src/js/22-written-rules.js)
   }, () => {});
   return true;
 }

@@ -630,7 +630,8 @@ function ledgersChanged(cid, soon){ return Ledgers.run(() => {
     // bank accounts with no ledger yet: a guess when it is clear, shown to confirm (src/js/60); a ledger chosen is never
     // replaced here (it was replaced by a guess whenever it was not in the list read, a short or older one included)
     (co.bankAccounts || []).forEach(a => { if (!bankLedgerChoice(co, a).value){ const g = guessBankLedger(a); if (g && choiceGuess(co, "bank:" + a.id, g, "the one bank ledger in Tally that fits")) Store.saveCompany(co); } });
-    if (b.rows.length){ suggestAll(b.rows, true); saveBank({rows: true}); }
+    // (FINCOM-APP-STAGING-G: the books come after the statement was opened) in parts, src/js/22 bankSuggestAgain
+    if (b.rows.length) bankSuggestAgain(b);
   }
   const mapped = Ledgers.cid() === cid ? autoMapCompanyLedgers(co) : [];
   if (typeof billAutoAll === "function" && Ledgers.cid() === cid){ if (soon && typeof billAutoAllSoon === "function") billAutoAllSoon(cid); else billAutoAll(cid); }
