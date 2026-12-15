@@ -126,50 +126,79 @@ function bankSalMonths(X, d8, narr){
 }
 // -> a suggestion ({ledger, level, why, label, source: "salary", sal}) and the employee-months taken (ctx.takenPay), a
 // line with none ({level: "none", why}) when the payable ledger is not known, or null. rule: the person's saved rule for
-// the party (findRule): one to another ledger wins, nothing is taken; their automatic one to the payable keeps it Ready
+// the party (findRule): one to another ledger wins, nothing is taken; their automatic one to the payable keeps it Ready.
+// (next-fix-bank-salary2) The owner: "It is not necessary to match.. sometimes it matches.. sometimes it does not": a
+// payment naming one employee (the same strict rule or the code) goes to the payable whatever its amount. Less than the
+// due of the employee's one open month (the month the narration names, else the months ended before the payment): a part
+// of it, kept as "<employee-month>~<paise>~<line>" among the taken (bankLinks p), and the payment completing that due is
+// its rest and closes the month; otherwise it settles no month and says so. A bulk salary payment of no month's total
+// goes to the payable too, unsplit. A month's due: its net less the parts other lines paid
 function bankSalaryMatch(row, ctx, rule){
   if (!row.debit || row.credit || BSAL_NOT.test(row.narr || "")) return null;
   const b = B(), X = b && bankSalIndex(b.cid);
   if (!X || !X.length) return null;
-  const taken = ctx.takenPay || (ctx.takenPay = new Set()), amt = Math.round(num(row.debit) * 100), months = bankSalMonths(X, bankSalD8(row.date), row.narr);
-  const openOf = m => m.emps.filter(e => !taken.has(e.key) && !e.paid);
-  let hit = null;
+  const taken = ctx.takenPay || (ctx.takenPay = new Set()), amt = Math.round(num(row.debit) * 100), d8 = bankSalD8(row.date), months = bankSalMonths(X, d8, row.narr);
+  const paidOf = k => { let p = 0; taken.forEach(t => { if (t.startsWith(k + "~")) p += +t.split("~")[1] || 0; }); return p; };
+  const openOf = m => m.emps.filter(e => !taken.has(e.key) && !e.paid).map(e => Object.assign({}, e, {before: paidOf(e.key)})).map(e => Object.assign(e, {due: e.net - e.before})).filter(e => e.due > 1);
+  const rs = p => "₹" + INR.format(p / 100);
+  let hit = null, one = null, part = null;
   for (const m of months){
-    const one = openOf(m).filter(e => Math.abs(e.net - amt) <= 1), named = one.filter(e => bankSalNamed(row, e)), short = named.length ? null : bankSalShort(row, one);
+    const o = openOf(m).filter(e => Math.abs(e.due - amt) <= 1), named = o.filter(e => bankSalNamed(row, e)), short = named.length ? null : bankSalShort(row, o);
     if (named.length === 1 || short){ hit = {ym: m.ym, emps: [named[0] || short]}; break; }
   }
   if (!hit && BSAL_WORD.test(row.narr || "")) for (const m of months){
     const open = openOf(m);
-    if (open.length && Math.abs(open.reduce((s, e) => s + e.net, 0) - amt) <= 1){ hit = {ym: m.ym, emps: open}; break; }
+    if (open.length && Math.abs(open.reduce((s, e) => s + e.due, 0) - amt) <= 1){ hit = {ym: m.ym, emps: open}; break; }
   }
-  if (!hit) return null;
-  const co = ctx.co || CO(b.cid), payable = bankSalPayable(co), mon = bankSalMonLabel(hit.ym);
-  const note = "Salary for " + mon + ": " + (hit.emps.length === 1 ? hit.emps[0].name : hit.emps.length + " employees");
+  if (!hit){
+    // the one employee the narration names (each employee once, whatever the month)
+    const by = new Map(); months.forEach(m => m.emps.forEach(e => { const k = e.key.split("|")[1]; if (!by.has(k) && bankSalNamed(row, e)) by.set(k, e); }));
+    if (by.size > 1 || !by.size && !BSAL_WORD.test(row.narr || "")) return null;
+    if (by.size){
+      const k = by.keys().next().value, said = bankSalNamedMonth(row.narr), m0 = months[0], cur = d8.slice(0, 6);
+      const mine = (said && m0 && (m0.ym === said || m0.ym.slice(4) === said) ? [m0] : months.filter(m => m.ym < cur)).map(m => openOf(m).find(e => e.key === m.ym + "|" + k)).filter(Boolean);
+      one = by.get(k);
+      if (mine.length === 1 && amt < mine[0].due){ part = mine[0]; hit = {ym: part.key.split("|")[0], emps: [part]}; }
+    }
+  }
+  const co = ctx.co || CO(b.cid), payable = bankSalPayable(co), mon = hit && bankSalMonLabel(hit.ym), e1 = hit && hit.emps.length === 1 && hit.emps[0];
+  const note = part ? "Part of " + mon + " salary: " + part.name + " (" + rs(amt) + " of " + rs(part.net) + ")"
+    : hit ? (e1 && e1.before ? "Rest of " + mon + " salary: " + e1.name : "Salary for " + mon + ": " + (e1 ? e1.name : hit.emps.length + " employees"))
+    : one ? "Salary: " + one.name + " (" + rs(amt) + "; not the net of a month, so not settled against one)" : "Salary payment (" + rs(amt) + "; not the total of a month)";
   if (!payable) return {ledger: "", level: "none", why: note + ". FinCom does not know the salary payable ledger: pick it on Payroll, or choose it here.", label: "", source: ""};
   const rl = rule && exactLedger(rule.ledger);
   if (rl && rl !== payable) return null;
-  hit.emps.forEach(e => taken.add(e.key));
-  const cc = bankSalCentres(b.cid, hit, payable, amt);
-  return {ledger: payable, level: rl && rule.auto ? "auto" : "suggest", label: note, source: "salary",
-    why: note + " (net pay " + INR.format(hit.emps.reduce((s, e) => s + e.net, 0) / 100) + " on the salary sheet, not paid yet)." + (cc.why ? " " + cc.why : cc.cc ? " Posted to " + (hit.emps.length === 1 ? "the employee's cost centre" : "each employee's cost centre") + " in Tally, as " + mon + "'s payroll entry keeps " + payable + " by employee." : ""),
-    sal: {ym: hit.ym, keys: hit.emps.map(e => e.key), payable, cc: cc.cc || null}};
+  const pk = part ? part.key + "~" + amt + "~" + (row.fp || row.id) : "";
+  if (part) taken.add(pk); else if (hit) hit.emps.forEach(e => taken.add(e.key));
+  // the cost centres: the month's payroll entry; a payment of no month's net, the first month tried that Tally keeps by employee
+  let cc = {}, cm = hit ? hit.ym : "";
+  if (hit) cc = bankSalCentres(b.cid, hit, payable, amt);
+  else for (const m of months){ cc = bankSalCentres(b.cid, {ym: m.ym, emps: one ? [one] : []}, payable, amt); cm = m.ym; if (cc.cc || cc.why) break; }
+  const ccWhy = cc.why ? " " + cc.why : cc.cc ? " Posted to " + (cc.cc.length === 1 ? "the employee's cost centre" : "each employee's cost centre") + " in Tally" + (cc.cc.length === 1 && (!hit || part) ? ", the whole amount," : ",") + " as " + bankSalMonLabel(cm) + "'s payroll entry keeps " + payable + " by employee." : "";
+  const why = part ? note + ": " + mon + "'s net pay on the salary sheet " + rs(part.net) + (part.before ? ", " + rs(part.before) + " paid before" : "") + "; the rest, " + rs(part.due - amt) + ", is still open." :
+    hit ? note + " (" + (e1 && e1.before ? rs(amt) + ", the rest of the net pay " + rs(e1.net) + " on the salary sheet: " + rs(e1.before) + " paid before" : "net pay " + rs(hit.emps.reduce((s, e) => s + e.due, 0)).slice(1) + " on the salary sheet, not paid yet") + ")." : note + ".";
+  return {ledger: payable, level: rl && rule.auto ? "auto" : "suggest", label: note, source: "salary", why: why + ccWhy,
+    sal: {ym: hit ? hit.ym : "", keys: hit && !part ? hit.emps.map(e => e.key) : [], part: pk || undefined, payable, cc: cc.cc || null}};
 }
 // the employees' cost centres on the payable, as Tally keeps that month's payroll entry: {cc: [{cat, name, amt}]}, {why}
-// (cannot be split: said), or {} (Tally keeps the payable whole that month, or FinCom has not read Tally's payroll)
+// (cannot be split: said), or {} (Tally keeps the payable whole that month, or FinCom has not read Tally's payroll). Each
+// its due; the line is the amount paid (one employee: the whole amount, whether or not it is a month's net). No employee
+// (a bulk payment of no month's total): kept whole, said
 function bankSalCentres(cid, hit, payable, amt){
   const bk = S.books && S.books.cid === cid ? S.books : null, pay = (bk && bk.payroll) || {}, pk = ledgerKey(payable);
   const own = (pay.allocs || []).filter(a => ledgerKey(a.head) === pk && bankSalD8(a.day).slice(0, 6) === hit.ym);
   if (!own.length) return {};
+  if (!hit.emps.length) return {why: "Tally keeps " + payable + " by employee, but this payment is not the total of a month, so it is posted to " + payable + " whole, not split by employee."};
   const tally = new Map(); own.forEach(a => { const k = bankSalKey(a.employee); if (!tally.has(k)) tally.set(k, a.employee); });
   const emp = new Map((pay.employees || []).filter(e => e && !e.group).map(e => [bankSalKey(e.name), e]));
   const parts = [];
   for (const e of hit.emps){
     const k = bankSalKey(e.name), name = tally.get(k);
     if (!name) return {why: "Tally's payroll entry for " + bankSalMonLabel(hit.ym) + " has no cost centre on " + payable + " for " + e.name + ", so this payment is posted without the split by employee."};
-    parts.push({cat: String(((emp.get(k) || {}).category) || "").trim() || "Primary Cost Category", name, p: e.net});
+    parts.push({cat: String(((emp.get(k) || {}).category) || "").trim() || "Primary Cost Category", name, p: e.due != null ? e.due : e.net});
   }
   if (new Set(parts.map(x => x.cat)).size > 1) return {why: "The employees are in more than one cost category in Tally (" + Array.from(new Set(parts.map(x => x.cat))).join(", ") + "); Tally needs each category to carry the whole line, so this payment is posted without the split by employee."};
-  // the line is the amount paid: a paisa off the net goes on the largest share
+  // the line is the amount paid: a paisa off goes on the largest share (one employee: all of it)
   const big = parts.reduce((a, x) => (x.p > a.p ? x : a), parts[0]);
   big.p += amt - parts.reduce((s, x) => s + x.p, 0);
   if (parts.some(x => x.p <= 0)) return {};
@@ -195,7 +224,8 @@ function bankSalWant(wait, had){
 }
 // (next-fix-bank-salary) a line's salary month taken meanwhile by another line (here or in another statement): an Undo
 // does not give it back to this one (never settled twice)
-function bankSalHeld(r){ const b = B(), held = b ? bankClaims(b, [r], new Set([r])).p : new Set(); return ((r.sal && r.sal.keys) || []).some(k => held.has(k)); }
+// (next-fix-bank-salary2) nor a part of a month another line has closed
+function bankSalHeld(r){ const b = B(), held = b ? bankClaims(b, [r], new Set([r])).p : new Set(), s = r.sal || {}; return (s.keys || []).concat(s.part ? [s.part.split("~")[0]] : []).some(k => held.has(k)); }
 // every name above on globalThis, for legacy.js in the React app (as 22-bank-guards.js does)
 function bankSalaryOn(){ if (typeof globalThis === "object") Object.assign(globalThis, {bankSalaryMatch, bankSalIndex, bankSalPayable, bankSalNamedMonth, bankSalWant, bankSalHeld}); }
 bankSalaryOn();

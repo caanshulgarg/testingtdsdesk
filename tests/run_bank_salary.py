@@ -18,6 +18,12 @@ does not). Checked:
      allocations has it (bridge-go costalloc2526.go, checked here in Python); December (not split in Tally): no allocation;
      employees in two cost categories: no allocation, and the line says why;
  (7) no salary sheet for the client: nothing of this (the line as before).
+ (13) the owner (15-Dec-2026): "It is not necessary to match.. sometimes it matches.. sometimes it does not": a payment
+     naming an employee of no month's net still goes to Salary Payable: less than the due of the one open month, "Part of
+     Nov 2026 salary" (kept), the payment completing it "Rest of Nov 2026 salary" (closing the month); more than the net,
+     "Salary: <employee> (...; not the net of a month ...)", no month taken; two employees named Kavita: the whole name
+     only; a bulk salary payment of no month's total: the payable, unsplit, said; posted: one employee's payment, the whole
+     amount to their cost centre; a person's other ledger on a part frees it.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_salary.py"""
 import os, threading, functools, http.server, re
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -120,6 +126,7 @@ with sync_playwright() as p:
     ok(E("typeof bankSalaryMatch === 'function'"), "the salary match's own file came")
     row = lambda i: E("(i) => { const r = B().rows.find(x => x.id === i); return {st: r.state, led: r.ledger, why: [].concat(r.why || []).join(' '), label: r.srcLabel, src: r.source, sal: r.sal || null}; }", i)
     keys = lambda i: (row(i)["sal"] or {}).get("keys") or []
+    part = lambda i: (row(i)["sal"] or {}).get("part") or ""
 
     # (1) one employee's net, named in the narration
     r1 = row("s1")
@@ -144,17 +151,19 @@ with sync_playwright() as p:
     r4 = row("s4")
     ok(r4["led"] == "Rohan Metals" and r4["src"] != "salary" and not r4["sal"] and "Salary for" not in r4["why"], "(3) ROHAN METALS, of Rohan Mehta's net: not salary, its own ledger (%s)" % r4)
 
-    # (4) never twice
+    # (4) never twice (the owner, 15-Dec-2026: "it is not necessary to match": the payment still goes to the salary payable,
+    # with a note, but settles no month)
     r6, r8 = row("s6"), row("s8")
-    ok(r6["src"] != "salary" and not r6["sal"] and "Salary for Nov 2026" not in r6["why"] + (r6["label"] or ""), "(4) Kavita Rao's Nov salary paid again: not matched to Nov again (%s)" % r6)
-    ok(r8["src"] != "salary" and not r8["sal"], "(4) the bulk payment again: not matched again (%s)" % r8)
+    ok(not keys("s6") and not (r6["sal"] or {}).get("part") and "Salary for Nov 2026" not in r6["why"] + (r6["label"] or ""), "(4) Kavita Rao's Nov salary paid again: not matched to Nov again (%s)" % r6)
+    ok(r6["led"] == "Salary Payable" and r6["label"] == "Salary: Kavita Rao (\u20b945,500.00; not the net of a month, so not settled against one)", "(4) ... but the salary payable, with the note it is not a month's net (%s)" % r6["label"])
+    ok(not keys("s8") and r8["led"] == "Salary Payable" and r8["label"] == "Salary payment (\u20b998,750.25; not the total of a month)", "(4) the bulk payment again: not matched again; the payable with a note (%s)" % r8)
     r7 = row("s7")
     ok(r7["led"] == "Salary Payable" and r7["label"] == "Salary for Dec 2026: Kavita Rao" and keys("s7") == ["202612|kavitarao"], "(4) January's payment of her December net: Dec 2026 (%s)" % r7)
     all_keys = E("() => B().rows.flatMap(r => (r.sal && r.sal.keys) || [])")
     ok(len(all_keys) == len(set(all_keys)), "(4) no employee-month on two lines (%s)" % all_keys)
     # suggested again (a statement opened again): the same answers
     E("() => { suggestAll(B().rows, true); }")
-    ok(row("s1")["label"] == "Salary for Nov 2026: Kavita Rao" and not row("s6")["sal"] and row("s5")["label"] == "Salary for Nov 2026: 3 employees", "(4) suggested again: the same lines, nothing twice")
+    ok(row("s1")["label"] == "Salary for Nov 2026: Kavita Rao" and not keys("s6") and not part("s6") and row("s5")["label"] == "Salary for Nov 2026: 3 employees", "(4) suggested again: the same lines, nothing twice")
 
     # (6) the posted XML
     xml = lambda i: E("(i) => { try { const b = B(), r = b.rows.find(x => x.id === i); return bankVoucherXml(r, CO(b.cid).bankAccounts[0], CO(b.cid)); } catch (e) { return 'ERROR ' + e.message; } }", i)
@@ -256,6 +265,56 @@ with sync_playwright() as p:
     out = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True)
     got = _j.loads(out.stdout.strip() or "null") if out.returncode == 0 else out.stderr
     ok(isinstance(got, list) and got[0] == {"keys": ["202611|kavitarao"]} and got[1] is None, "(10) read again: the salary month carried; a line turned round drops it (%s)" % got)
+
+    # (13) the owner, 15-Dec-2026: "It is not necessary to match.. sometimes it matches.. sometimes it does not": a payment
+    # naming an employee goes to the salary payable whatever its amount; less than the one open month's net is a part of
+    # it, the payment completing it the rest (closing the month); more than a net settles no month; a bulk salary payment
+    # of no month's total still goes to the payable; Tally's split of the payable by employee: the whole amount to the
+    # employee's cost centre
+    EMPS2 = EMPS + [("Kavita Sharma", "EMP007", 33000, 33000)]
+    NM = [("p1", "2026-12-05", 20000, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012350-SALARY"),
+          ("m1", "2026-12-05", 60000, "NEFT DR-HDFC0001235-ARJUN NAIR-NETBANK, MUM-N123456789012351-SALARY"),
+          ("n1", "2026-12-06", 12000, "NEFT DR-HDFC0001236-KAVITA SHARMA-NETBANK, MUM-N123456789012352-SAL"),
+          ("n2", "2026-12-06", 15000, "NEFT DR-HDFC0001237-KAVITA-NETBANK, MUM-N123456789012353-TRANSFER"),
+          ("b1", "2026-12-07", 100000, "BULK SALARY UPLOAD BATCH 21"),
+          ("p2", "2026-12-10", 25500, "IMPS-412345678955-KAVITA RAO-HDFC-XXXXXXXX1234-SAL BAL"),
+          ("p3", "2026-12-12", 10000, "IMPS-412345678956-KAVITA RAO-HDFC-XXXXXXXX1234-SALARY")]
+    E(RESET, [EMPS2, ["202611"], NM, []]); pg.wait_for_timeout(300)
+    # Tally keeps Nov's salary payable by employee (the payroll entry's cost centres)
+    SPLIT = "(E) => { S.books.payroll.allocs = S.books.payroll.allocs.concat(E.map(e => ({guid: 'g-202611', day: '20261128', head: 'Salary Payable', employee: e[0], amt: e[2]}))); S.books.payroll.employees = E.map((e, i) => ({guid: 'emp-' + i, name: e[0], category: '', group: false})); const b = B(); b.rows.forEach(r => { r.state = 'attention'; r.ledger = ''; r.sal = null; }); suggestAll(b.rows); }"
+    E(SPLIT, EMPS2); pg.wait_for_timeout(300)
+    def check13(tag):
+        p1, p2, p3, m1, n1, n2, b1 = [row(i) for i in ("p1", "p2", "p3", "m1", "n1", "n2", "b1")]
+        ok(p1["led"] == "Salary Payable" and p1["label"] == "Part of Nov 2026 salary: Kavita Rao (\u20b920,000.00 of \u20b945,500.00)" and not keys("p1") and part("p1").startswith("202611|kavitarao~2000000~"),
+           "(13%s) less than the net of her one open month: 'Part of Nov 2026 salary', the part kept, the month not closed (%s, %s)" % (tag, p1["label"], part("p1")))
+        ok(p2["led"] == "Salary Payable" and p2["label"] == "Rest of Nov 2026 salary: Kavita Rao" and keys("p2") == ["202611|kavitarao"] and not part("p2"),
+           "(13%s) the payment completing it: 'Rest of Nov 2026 salary', the month closed (%s, %s)" % (tag, p2["label"], keys("p2")))
+        ok(p3["led"] == "Salary Payable" and p3["label"] == "Salary: Kavita Rao (\u20b910,000.00; not the net of a month, so not settled against one)" and not keys("p3") and not part("p3"),
+           "(13%s) one more after the month is closed: the plain note, nothing counted twice (%s)" % (tag, p3["label"]))
+        ok(m1["led"] == "Salary Payable" and m1["label"] == "Salary: Arjun Nair (\u20b960,000.00; not the net of a month, so not settled against one)" and not keys("m1") and not part("m1"),
+           "(13%s) more than the net: the plain note, no month taken (%s)" % (tag, m1["label"]))
+        ok(n1["label"] == "Part of Nov 2026 salary: Kavita Sharma (\u20b912,000.00 of \u20b933,000.00)" and part("n1").startswith("202611|kavitasharma~"),
+           "(13%s) two employees named Kavita: KAVITA SHARMA is Kavita Sharma, by the whole name (%s)" % (tag, n1["label"]))
+        ok(n2["src"] != "salary" and not n2["sal"] and "alary" not in (n2["label"] or ""), "(13%s) 'KAVITA' alone (no salary word): no employee, not salary (%s)" % (tag, n2))
+        ok(b1["led"] == "Salary Payable" and b1["label"] == "Salary payment (\u20b91,00,000.00; not the total of a month)" and not keys("b1") and "whole" in b1["why"],
+           "(13%s) a bulk salary payment of no month's total: the payable, the note, and why it is not split (%s / %s)" % (tag, b1["label"], b1["why"]))
+        ok(all(row(i)["st"] == "suggested" for i in ("p1", "p2", "p3", "m1", "n1", "b1")), "(13%s) each Suggested, never Ready by itself" % tag)
+    check13("")
+    E("() => { suggestAll(B().rows, true); }")
+    check13(", suggested again")
+    x = xml("m1")
+    ok("<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-60000.00</AMOUNT>\n<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<COSTCENTREALLOCATIONS.LIST>\n<NAME>Arjun Nair</NAME>\n<AMOUNT>-60000.00</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n</CATEGORYALLOCATIONS.LIST>" in x and cost_alloc_shape(x) == "",
+       "(13) posted: the payment of no month's net, the whole amount to Arjun Nair's cost centre (%s)" % x[:900])
+    xp = xml("p1")
+    ok("<NAME>Kavita Rao</NAME>\n<AMOUNT>-20000.00</AMOUNT>" in xp and cost_alloc_shape(xp) == "", "(13) posted: the part payment, the whole amount to Kavita Rao's cost centre")
+    xb = xml("b1")
+    ok("<AMOUNT>-100000.00</AMOUNT>" in xb and "CATEGORYALLOCATIONS" not in xb, "(13) posted: the bulk payment of no month's total, the payable line unsplit")
+    # the person moves the part payment to another ledger: the part is freed, so the later payment is a part itself
+    E("() => { CO(B().cid).bankAutoApply = false; bankSetLedger('p1', 'Staff Advance'); const r = B().rows.find(x => x.id === 'p2'); r.state = 'attention'; r.ledger = ''; r.sal = null; suggestAll(B().rows, true); }"); pg.wait_for_timeout(300)
+    ok(row("p1")["led"] == "Staff Advance" and not row("p1")["sal"] and row("p2")["label"] == "Part of Nov 2026 salary: Kavita Rao (\u20b925,500.00 of \u20b945,500.00)" and not keys("p2"),
+       "(13) the person's other ledger on the part: freed; the later payment is now a part, the month open (%s)" % row("p2")["label"])
+    all_keys = E("() => B().rows.flatMap(r => (r.sal && r.sal.keys) || [])")
+    ok(len(all_keys) == len(set(all_keys)), "(13) no employee-month on two lines (%s)" % all_keys)
 
     ok(not errors, "no page errors (%s)" % errors[:3])
 
