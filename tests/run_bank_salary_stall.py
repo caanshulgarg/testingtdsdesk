@@ -263,6 +263,20 @@ def run(br, base):
     slow(pg, cdp, "(2) st0 chosen", "(sid) => openStatement(sid)", "st0", "() => B().cur === 'st0' && B().rows.length > 0")
     s = pg.evaluate(SAL)
     ok(s == [3 * NE, 3 * NE, 3 * NE], "(2) st0's salary payments matched (%s)" % s)
+    # (2b) the employee-months st0's lines now hold are kept with st0 (st.links, saved once its lines were suggested on
+    # opening), so a statement uploaded after it (a few of st0's salary payments again, another account) takes none of them
+    pg.evaluate("() => bankFlush()"); pg.wait_for_timeout(1000)
+    held = pg.evaluate("""async () => { const l = ((await BankDB.get('stmts:cSal')) || []).find((s) => s.id === 'st0'); return ((l && l.links && l.links.p) || []).length; }""")
+    ok(held == 3 * NE, "(2b) st0's salary months kept with it once it was opened (%d of %d)" % (held, 3 * NE))
+    again = pg.evaluate(r"""async () => { window.charge = async () => true;
+      const pay = B().rows.filter((r) => r.sal).slice(0, 3), dmy = (d) => d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4);
+      const csv = 'Date,Narration,Withdrawal,Deposit,Balance\n' + pay.map((r, i) => [dmy(r.date), '"' + r.narr + ' AGAIN"', r.debit.toFixed(2), '', (100000 - i).toFixed(2)].join(',')).join('\n') + '\n';
+      await uploadStatements([new File([csv], 'made-up-salary-again.csv', {type: 'text/csv'})], null, {byHand: true});
+      const t0 = performance.now(); while (B().sugRun && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 100));
+      const had = new Set(pay.flatMap((r) => r.sal.keys)), mine = B().rows.filter((r) => /AGAIN"?$/.test(r.narr));
+      return [mine.length, mine.filter((r) => r.sal && (r.sal.keys || []).some((k) => had.has(k))).length, B().cur, mine.map((r) => [r.ledger, r.state, JSON.stringify(r.sal || null).slice(0, 120)])]; }""")
+    print("  (2b) the lines uploaded again: %s" % again[3])
+    ok(again[0] == 3 and again[1] == 0, "(2b) a statement uploaded after it does not take st0's salary months again (%s)" % again[:3])
     # (3) a big statement with salary payments uploaded
     print("(3) a statement of %d lines with salary payments uploaded; the computer %gx slower" % (NR, CPU))
     pg.evaluate("() => { window.charge = async () => true; }")

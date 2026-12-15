@@ -428,8 +428,11 @@ async function bankSuggestSoft(b, sid, save){
   const here = on();
   if (b.sugRun === run) b.sugRun = null;
   if (!ok || !here) return;
-  if (save) saveBank({rows: true});
-  else if (b.filter === f) b.filter = rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
+  // (the lines are saved when what they hold changed: the bills, invoices and salary months another statement must not
+  // take again, st.links; an opened statement's suggestions were otherwise kept only on the page)
+  const st = b.stmts.find(s => s.id === sid);
+  if (save || !st || JSON.stringify(bankLinks(rows)) !== JSON.stringify(st.links || {})) saveBank({rows: true});
+  if (!save && b.filter === f) b.filter = rows.some(r => r.state === "attention" || r.state === "suggested") ? "review" : "ready";
   } finally { if (b.sugRun === run) b.sugRun = null; fin(); }
   await upTurn(); draw();
 }
@@ -438,6 +441,8 @@ async function bankSuggestSoft(b, sid, save){
 // whole statement, then saved (ledgersChanged, src/js/24; bankSalWant, src/js/22-bank-salary.js). A statement of more
 // than a few lines is suggested again in parts (bankSuggestSoft), and saved once all are
 function bankSuggestAgain(b){
+  // (not while a statement is being read or another opened: b.rowsOf, saveBank's; a page made without it is as before)
+  if (b.rowsOf === null || (b.rowsOf !== undefined && b.rowsOf !== b.cur)) return;
   if (b.rows.length > 200 && b.cur && b.rowsOf === b.cur) bankSuggestSoft(b, b.cur, 1);
   else { suggestAll(b.rows, true); saveBank({rows: true}); }
 }
@@ -565,7 +570,13 @@ async function uploadStatements(files, force, opts){
       bankFlush(); b.cur = b.rowsOf = sid; b.rows = rows; b.sel.clear(); b.sticky.clear(); b.undo = null;
       bankDrawSoft(b);
       // (FINCOM-APP-STAGING-G) a big statement suggested in parts, a task each
-      if (rows.length > 200) await suggestAll(rows, false, () => B() === b && b.rows === rows); else suggestAll(rows);
+      // (b.sugRun meanwhile, as an opened statement's: "Suggesting ledgers…", no new ledger offered, a posting waits for it)
+      if (rows.length > 200){
+        b.filter = "review";
+        const run = b.sugRun = {}; let fin; run.p = new Promise(ok => { fin = ok; });
+        try { await suggestAll(rows, false, () => B() === b && b.rows === rows && b.sugRun === run); }
+        finally { if (b.sugRun === run) b.sugRun = null; fin(); }
+      } else suggestAll(rows);
       matchTallyBook(acc, rows);
       st.counts = countStates(rows); st.links = bankLinks(rows);
       S.files["st:" + sid] = file; FileStore.put(b.cid, "st:" + sid, file); CloudDocs.add(b.cid, "st:" + sid, file, "stmt");
