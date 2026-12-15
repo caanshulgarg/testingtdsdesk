@@ -234,13 +234,34 @@ func exactKindHidden(company, kind string) bool {
 }
 
 // review F2 (c): Tally said a master "does not exist" for a posting whose names were rewritten: the payroll list kept
-// here may be stale (renamed in Tally since). It is dropped and read again at the next check (the same request)
-func exactForget(company string) {
+// here may be stale (renamed in Tally since). It is read again at the next check (the same request). next-fix-exact-
+// rewrite: only the employees Tally named are dropped from it now (each then goes as FinCom wrote it until the list is
+// read again); the others keep their exact names meanwhile, so one stale name does not refuse every other employee whose
+// name carries something hidden. Tally's words naming none of them: the whole list is dropped, as before
+func exactForget(company string, named ...string) {
+	keys := map[string]bool{}
+	for _, n := range named {
+		if k := exactKey(n); k != "" {
+			keys[k] = true
+		}
+	}
+	dropped := 0
 	exactUpdate(company, func(o M) bool {
 		if _, had := o[exEmployee]; !had {
 			return false
 		}
-		delete(o, exEmployee)
+		k := exactKind(o, exEmployee)
+		for g, v := range k {
+			if keys[exactKey(str(v))] {
+				delete(k, g)
+				dropped++
+			}
+		}
+		if dropped > 0 {
+			o[exEmployee] = k
+		} else {
+			delete(o, exEmployee)
+		}
 		return true
 	})
 	empMu.Lock()
@@ -258,24 +279,50 @@ func exactForget(company string) {
 	if changed {
 		_ = saveFile(empFile(), jsonText(o))
 	}
+	if dropped > 0 {
+		var shown []string
+		for _, n := range named {
+			shown = append(shown, exactLogName(n))
+		}
+		writeLog("Exact names of " + company + ": Tally said " + strings.Join(shown, ", ") + " does not exist; that name is sent as FinCom has it and the payroll list is read again at the next check")
+		return
+	}
 	writeLog("Exact names of " + company + ": Tally said a name does not exist; the payroll list is read again at the next check")
 }
 
-// the answers to a posting: an entry whose names were rewritten that Tally refused with "does not exist"
+// the answers to a posting: an entry whose names were rewritten that Tally refused with "does not exist"; or
+// (next-fix-exact-rewrite) any entry Tally refused because a master named as one of the kept payroll list "does not
+// exist" (the list kept says the name is plain, and Tally's name carries something hidden again, or the reverse): the
+// payroll list is read again at the next check, so a name changed in Tally is not posted stale until the gap runs out
+var reExNotExist = regexp.MustCompile(`(?i)'([^']*)'\s*does not exist`)
+
 func exactAfterReply(company string, rewritten map[string]bool, res []M) {
-	if len(rewritten) == 0 {
-		return
-	}
+	var kept map[string]bool
 	for _, r := range res {
-		if !rewritten[str(r["id"])] || r["ok"] == true {
+		if r["ok"] == true {
 			continue
 		}
-		words := strings.ToLower(str(r["message"]))
+		words := str(r["message"])
 		for _, l := range arr(r["lineErrors"]) {
-			words += " " + strings.ToLower(str(l))
+			words += " " + str(l)
 		}
-		if strings.Contains(words, "does not exist") {
-			exactForget(company)
+		if !strings.Contains(strings.ToLower(words), "does not exist") {
+			continue
+		}
+		if kept == nil {
+			kept = map[string]bool{}
+			for _, v := range exactKind(exactOf(company, heldGUID(company)), exEmployee) {
+				kept[exactKey(str(v))] = true
+			}
+		}
+		var named []string
+		for _, m := range reExNotExist.FindAllStringSubmatch(html.UnescapeString(words), -1) {
+			if k := exactKey(m[1]); k != "" && kept[k] {
+				named = append(named, m[1])
+			}
+		}
+		if len(named) > 0 || rewritten[str(r["id"])] {
+			exactForget(company, named...)
 			return
 		}
 	}
@@ -371,9 +418,24 @@ func exactIndexOf(company, guid string) *exactIndex {
 	}
 	ix := &exactIndex{by: map[string]map[string]map[string]string{}}
 	has := false
-	for kind, lk := range map[string]string{exEmployee: lkCentre, exCentre: lkCentre, exCategory: lkCategory, exVchType: lkVchType, exGroup: lkGroup} {
-		for g, v := range exactKind(o, kind) {
-			n := str(v)
+	// next-fix-exact-rewrite: one name per master, in a fixed order: the payroll list first, and a GUID it holds is never
+	// taken again from another kind of the same lookup (another cost centre list read at another time may still hold an
+	// old name of it, which Tally no longer has)
+	seen := map[string]bool{}
+	for _, p := range [][2]string{{exEmployee, lkCentre}, {exCentre, lkCentre}, {exCategory, lkCategory}, {exVchType, lkVchType}, {exGroup, lkGroup}} {
+		kind, lk := p[0], p[1]
+		k := exactKind(o, kind)
+		gs := make([]string, 0, len(k))
+		for g := range k {
+			gs = append(gs, g)
+		}
+		sort.Strings(gs)
+		for _, g := range gs {
+			if seen[lk+"|"+g] {
+				continue
+			}
+			seen[lk+"|"+g] = true
+			n := str(k[g])
 			ix.add(lk, g, n)
 			has = has || exactWarn(n)
 		}
@@ -468,10 +530,23 @@ func init() {
 // one posting's object with each master it names as Tally holds it; how many names changed; why it is not sent ("" when
 // it may be). A master the object itself creates keeps the name FinCom gave it
 func exactRewrite(ix *exactIndex, x string) (string, int, string) {
+	y, ch, why := exactRewriteNames(ix, x)
+	return y, len(ch), why
+}
+
+// one name changed by the rewrite: the lookup kind, the name as posted (its XML text) and as sent (Tally's, escaped)
+type exactChange struct{ lk, from, to string }
+
+// exactRewrite with each name it changed, in the order met (next-fix-exact-rewrite: listed in the log, one line an entry).
+// Only one to one: a name becomes Tally's exact form of that same name (the same once hidden characters, spaces and
+// letter case are left out), never another; two names posted differently that would go as one master are refused
+func exactRewriteNames(ix *exactIndex, x string) (string, []exactChange, string) {
 	if ix == nil {
-		return x, 0, ""
+		return x, nil, ""
 	}
-	n, why := 0, ""
+	var ch []exactChange
+	why := ""
+	sentAs := map[string]string{} // lookup kind + the name as sent -> the name as posted (unescaped)
 	sub := func(re *regexp.Regexp, lk string, s string) string {
 		return re.ReplaceAllStringFunc(s, func(m string) string {
 			if why != "" {
@@ -483,10 +558,21 @@ func exactRewrite(ix *exactIndex, x string) (string, int, string) {
 				why = w
 				return m
 			}
+			posted, sent := html.UnescapeString(p[2]), html.UnescapeString(e)
+			if exactKey(sent) != exactKey(posted) {
+				// never: a name the entry does not carry (fails closed)
+				why = "FinCom did not send this entry: the name “" + exactShown(posted) + "” would have gone to Tally as another name."
+				return m
+			}
+			if was, had := sentAs[lk+"\x00"+sent]; had && !strings.EqualFold(was, posted) {
+				why = "FinCom did not send this entry: “" + exactShown(was) + "” and “" + exactShown(posted) + "” are one " + exKindWords[lk] + " in Tally (named “" + exactShown(sent) + "” once hidden characters are left out). Write the name the same way in both places, then post again."
+				return m
+			}
+			sentAs[lk+"\x00"+sent] = posted
 			if e == p[2] {
 				return m
 			}
-			n++
+			ch = append(ch, exactChange{lk, p[2], e})
 			return p[1] + e + p[3]
 		})
 	}
@@ -514,9 +600,54 @@ func exactRewrite(ix *exactIndex, x string) (string, int, string) {
 		x = sub(exTagRe("NAME"), lkVchType, x)
 	}
 	if why != "" {
-		return "", 0, why
+		return "", nil, why
 	}
-	return x, n, ""
+	return x, ch, ""
+}
+
+// a name for the log: in quotes, a hidden character shown as Go writes it (a line break "\r\n", a tab "\t", Tally's
+// reserved-name marker "\x04", a no-break space "\u00a0")
+func exactLogName(xmlText string) string {
+	return strconv.Quote(strings.ReplaceAll(html.UnescapeString(xmlText), exMarkHold, "\x04"))
+}
+
+// the log's list of the names an entry's rewrite changed: "from" → "to", each pair once with how many times
+func exactChangesLine(ch []exactChange) string {
+	var order []string
+	count := map[string]int{}
+	for _, c := range ch {
+		k := exactLogName(c.from) + " → " + exactLogName(c.to)
+		if count[k] == 0 {
+			order = append(order, k)
+		}
+		count[k]++
+	}
+	for i, k := range order {
+		if count[k] > 1 {
+			order[i] = k + " (" + strconv.Itoa(count[k]) + " times)"
+		}
+	}
+	return strings.Join(order, ", ")
+}
+
+// the log's line for one entry's names (next-fix-exact-rewrite): every name rewritten, from and to, hidden characters
+// shown; "" when none was
+func exactEntryLog(kind, id string, ch []exactChange) string {
+	if len(ch) == 0 {
+		return ""
+	}
+	return "  " + kind + " " + id + ": names sent as Tally has them: " + exactChangesLine(ch)
+}
+
+// the log's line for a whole posting: whether any name was rewritten in it
+func exactPostLog(company string, ix *exactIndex, entries, changed int) string {
+	switch {
+	case ix == nil:
+		return "  exact names (" + company + "): no hidden name kept; no name rewritten"
+	case changed == 0:
+		return "  exact names (" + company + "): no name rewritten in this posting (" + strconv.Itoa(entries) + " entr" + map[bool]string{true: "y", false: "ies"}[entries == 1] + ")"
+	}
+	return "  exact names (" + company + "): names rewritten in " + strconv.Itoa(changed) + " of " + strconv.Itoa(entries) + " entr" + map[bool]string{true: "y", false: "ies"}[entries == 1] + " (listed above)"
 }
 
 // --- the page's warning: the names in Tally that carry something hidden (at most 100), each [company, kind, name as

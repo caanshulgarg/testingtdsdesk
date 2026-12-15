@@ -712,6 +712,7 @@ func invokeImport(p M) (M, error) {
 	// 2.5.27 (exactnames2527.go): each master named as Tally holds it (a hidden line break, tab or extra space kept)
 	exact := exactIndexOf(company, guid)
 	rewritten := map[string]bool{} // the entries whose names were rewritten (review F2 c)
+	exEntries := 0
 	for _, g := range []struct {
 		kind  string
 		items []any
@@ -725,12 +726,13 @@ func invokeImport(p M) (M, error) {
 			if g.kind == "voucher" {
 				x, _ = stampFinComID(x, id) // its FinCom id at the end of its narration, when FinCom did not write one
 			}
-			if y, n, why := exactRewrite(exact, x); why != "" {
+			exEntries++
+			if y, ch, why := exactRewriteNames(exact, x); why != "" {
 				writeLog("  " + g.kind + " " + str(id) + ": NOT SENT: " + why)
 				add(M{"id": id, "kind": g.kind, "ok": false, "message": why})
 				continue
-			} else if n > 0 {
-				writeLog(fmt.Sprintf("  %s %s: %d name(s) sent exactly as Tally has them (hidden characters kept)", g.kind, str(id), n))
+			} else if len(ch) > 0 {
+				writeLog(exactEntryLog(g.kind, str(id), ch)) // next-fix-exact-rewrite: every name rewritten, from and to
 				x = y
 				rewritten[str(id)] = true
 			}
@@ -762,6 +764,9 @@ func invokeImport(p M) (M, error) {
 				masters = append(masters, M{"id": id, "xml": x})
 			}
 		}
+	}
+	if exEntries > 0 {
+		writeLog(exactPostLog(company, exact, exEntries, len(rewritten)))
 	}
 	reqs := planImports(masters, vouchers)
 	// linkguid.go: the part sent last, held until the next look at Tally's list confirms it went into the linked company

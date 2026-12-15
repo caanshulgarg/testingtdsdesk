@@ -127,8 +127,15 @@ func TestExactReviewForgetOnRefusal(t *testing.T) {
 		t.Fatal("dropped for a refusal that was not about a rewritten name")
 	}
 	exactAfterReply(exCo, map[string]bool{"v-1": true}, []M{{"id": "v-1", "ok": false, "message": "", "lineErrors": []any{"Cost Centre 'Made Up One' does not exist!"}}})
-	if exactHasKind(exCo, exEmployee) || truthy(empGet(key)["exact"]) {
+	// next-fix-exact-rewrite: the name Tally named dropped and the list read again at the next check; the others kept
+	if k := exactKind(exactOf(exCo, exGUID), exEmployee); k["g-crlf"] != nil || k["g-tab"] == nil || truthy(empGet(key)["exact"]) {
 		t.Fatal("F2 c: the stale payroll list kept after Tally said the name does not exist")
+	}
+	// Tally's words name no kept employee: the whole list dropped, as before
+	empPut(key, M{"sent": true, "exact": true, "after": 5})
+	exactAfterReply(exCo, map[string]bool{"v-1": true}, []M{{"id": "v-1", "ok": false, "message": "Ledger does not exist!"}})
+	if exactHasKind(exCo, exEmployee) || truthy(empGet(key)["exact"]) {
+		t.Fatal("F2 c: the payroll list kept after a rewritten entry was refused")
 	}
 	if !exactHasKind(exCo, exCategory) {
 		t.Fatal("F2 c: other kinds dropped too")

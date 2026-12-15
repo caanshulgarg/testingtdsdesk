@@ -915,10 +915,10 @@ func jobWorker(dir string) {
 	exRewritten := map[string]bool{}     // the entries whose names were rewritten (review F2 c)
 	for _, it := range todo {
 		x := str(it["xml"])
-		y, nx, why := exactRewrite(exact, x)
+		y, ch, why := exactRewriteNames(exact, x)
 		if why == "" {
-			if nx > 0 {
-				writeLog(fmt.Sprintf("  %s %s: %d name(s) sent exactly as Tally has them (hidden characters kept)", str(it["kind"]), str(it["id"]), nx))
+			if len(ch) > 0 {
+				writeLog(exactEntryLog(str(it["kind"]), str(it["id"]), ch)) // next-fix-exact-rewrite: every name rewritten, from and to
 				exRewritten[str(it["id"])] = true
 			}
 			x = y
@@ -939,6 +939,9 @@ func jobWorker(dir string) {
 		} else {
 			vouchers = append(vouchers, M{"id": it["id"], "xml": x, "bank": it["bank"]})
 		}
+	}
+	if len(todo) > 0 {
+		writeLog(exactPostLog(company, exact, len(todo), len(exRewritten)))
 	}
 	p["resumed"] = true
 	save()
