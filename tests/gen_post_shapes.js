@@ -22,7 +22,10 @@ const NAMES = ["xesc", "r2", "num", "amt", "toTallyDate", "fmtDate", "toDateObj"
   // (next-fix-audit-sales-einv) a credit note against an invoice posted from FinCom is set against its bill: salesAgainstOf (src/js/25)
   "salesAgainstOf",
   // (the owner's approval of 23-Nov-2026) one Tally company with several GSTINs: the entry names its GST registration
-  "billReg", "vchGstReg"];
+  "billReg", "vchGstReg",
+  // (next-fix-bank-salary) a salary payment's Dr line to the salary payable: the employees' cost centres, as Tally keeps that
+  // month's payroll by employee (src/js/22-bank-salary.js): the cost allocation bridge 2.5.26 holds to its rule (costalloc2526.go)
+  "bankSalaryCc"];
 const re = /\n(?:async function|function|const|let|var|class) ([A-Za-z_$][\w$]*)/g;
 const decl = []; let m;
 while ((m = re.exec(js))) decl.push({name: m[1], at: m.index});
@@ -61,6 +64,11 @@ const shapes = {
   "bank-batch": [{debit: 2500, mode: "NEFT"}, {credit: 4000, mode: "UPI"}, {debit: 1200, chq: "000123", tdsAtPay: 120}].map((r, i) => x.bankVoucherXml({id: "b" + i, fp: "fp" + i, date: "2026-07-03",
     debit: r.debit, credit: r.credit, tdsAtPay: r.tdsAtPay, dec: {utr: "UTR00" + i, mode: r.mode, chq: r.chq}, ref: "", narr: "Bank line " + i, ledger: "Fingate", billRef: i === 0 ? "FA/ELEC/013" : ""},
     {ledger: "HDFC Bank"}, co)).join(""),
+  // (next-fix-bank-salary) a payment of one employee's salary and a bulk salary payment, the payable split by employee
+  "bank-salary": [[{cat: "Primary Cost Category", name: "Demo Employee One", amt: 45500}], [{cat: "Primary Cost Category", name: "Demo Employee One", amt: 41000}, {cat: "Primary Cost Category", name: "Demo Employee Two", amt: 27750.25}]].map((cc, i) => {
+    const amt = Math.round(cc.reduce((s, c) => s + c.amt * 100, 0)) / 100;
+    return x.bankVoucherXml({id: "bs" + i, fp: "fps" + i, date: "2026-12-01", debit: amt, credit: 0, dec: {utr: "UTRS0" + i, mode: "NEFT"}, ref: "", narr: "Salary line " + i, ledger: "Salary Payable",
+      sal: {ym: "202611", keys: [], payable: "Salary Payable", cc}}, {ledger: "HDFC Bank"}, co); }).join(""),
   "new-ledger": x.ledgerMasterXml({name: "Fingate Services", group: "Sundry Creditors", pan: "AAACF1234F", gstin: "27AAACF1234F1Z5"}),
   "new-customer": x.customerMasterXml({name: "Acme Traders", gstin: "27AABCA1234A1Z5", address: "1 Road\nPune"}),
   "voucher-type-numbering": ["Purchase", "Journal", "Payment"].map(ctx.__vt).join(""),

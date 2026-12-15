@@ -356,13 +356,13 @@ function suggestAll(rows, onlyOpen, go){
   // the lines suggested again; a bill or invoice any other line holds (here or in another statement) is not offered again
   const pick = r => !(bankAside(r) || (onlyOpen && !["attention", "suggested"].includes(r.state)) || (r.userSet && exactLedger(r.ledger) && !isOwnBank(r, r.ledger)));
   const redo = new Set(rows.filter(pick)), cl = bankClaims(b, rows, redo);
-  const ctx = {co, hasList: hasLedgerList() || b.newLed.length > 0, rules: b.rules, ruleMap, bills: openBills(b.cid), taken: cl.t, known, ledgerExact, simCache: new Map(), acIndex, partyCompact, salesInvs: openSalesInvoices(), takenSales: cl.s};
+  const ctx = {co, hasList: hasLedgerList() || b.newLed.length > 0, rules: b.rules, ruleMap, bills: openBills(b.cid), taken: cl.t, known, ledgerExact, simCache: new Map(), acIndex, partyCompact, salesInvs: openSalesInvoices(), takenSales: cl.s, takenPay: cl.p};
   const stNow = curStmt();
   const accNow = stNow ? (co.bankAccounts || []).find(a => a.id === stNow.acctId) : null;
   // (in parts) each line as it was at the start: one a person or another step changed meanwhile is left as it is, and a
   // bill or invoice it holds now is not offered to another line
-  const stamp = r => [r.state, r.ledger, !!r.userSet, r.billId || "", r.salesIds || ""].join("|"), was = go && new Map(rows.map(r => [r, stamp(r)]));
-  const moved = () => was.forEach((v, r) => { if (stamp(r) === v) return; redo.delete(r); was.set(r, stamp(r)); const l = bankLinks([r]); l.b.forEach(x => ctx.taken.add(x)); l.s.forEach(x => ctx.takenSales.add(x)); });
+  const stamp = r => [r.state, r.ledger, !!r.userSet, r.billId || "", r.salesIds || "", r.sal ? r.sal.keys : ""].join("|"), was = go && new Map(rows.map(r => [r, stamp(r)]));
+  const moved = () => was.forEach((v, r) => { if (stamp(r) === v) return; redo.delete(r); was.set(r, stamp(r)); const l = bankLinks([r]); l.b.forEach(x => ctx.taken.add(x)); l.s.forEach(x => ctx.takenSales.add(x)); l.p.forEach(x => ctx.takenPay.add(x)); });
   // a line a person said is not the Tally entry it was matched to is never made ready but by a person
   const nt = r => { if (r.notTally && !r.userSet && r.state === "ready") r.state = "suggested"; };
   const one = r => {
@@ -378,10 +378,10 @@ function suggestAll(rows, onlyOpen, go){
     const s = suggestRow(r, ctx);
     // a split is of its ledger's line, and of the rule that made it; a bill or invoice matched is posted whole to the party
     // (re-review of the bank audit: a deleted rule's split kept with a bill's TDS at payment did not add up)
-    if (s.ledger !== r.ledger || wasRule || s.billId || num(s.tdsAtPay) > 0 || (s.salesIds || []).length) r.splits = [];
+    if (s.ledger !== r.ledger || wasRule || s.billId || num(s.tdsAtPay) > 0 || (s.salesIds || []).length || s.sal) r.splits = [];
     r.userSet = false;
     r.ledger = s.ledger; r.why = s.why; r.source = s.source; r.level = s.level; r.srcLabel = s.label || "";
-    r.billId = s.billId || null; r.billRef = s.billRef || ""; r.tdsAtPay = s.tdsAtPay || 0; r.tdsLedger = s.tdsLedger || ""; r.salesIds = s.salesIds || null;
+    r.billId = s.billId || null; r.billRef = s.billRef || ""; r.tdsAtPay = s.tdsAtPay || 0; r.tdsLedger = s.tdsLedger || ""; r.salesIds = s.salesIds || null; r.sal = s.sal || null;
     r.vtype = s.ledger ? vtypeFor(r, s.ledger) : (r.debit ? "Payment" : "Receipt");
     r.state = s.level === "auto" && co.bankAuto !== false ? "ready" : s.level === "none" ? "attention" : "suggested";
     if (isOwnBank(r, r.ledger)) dropOwnBank(r);
@@ -798,7 +798,7 @@ function bankClearPosting(r, state){
   delete r.goneFromTally; delete r.goneCheck; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
   const b = B(); if (b && b.postedTags) delete b.postedTags[fpHash(r.fp || r.id)];
 }
-function rowSnapshot(r){ return {id: r.id, rep: r.rep ? Object.assign({}, r.rep) : r.rep, ledger: r.ledger, state: r.state, userSet: r.userSet, why: r.why, source: r.source, vtype: r.vtype, billId: r.billId, billRef: r.billRef, tdsAtPay: r.tdsAtPay, tdsLedger: r.tdsLedger, salesIds: r.salesIds || null, splits: r.splits ? r.splits.slice() : r.splits, decidedAt: r.decidedAt, decidedBy: r.decidedBy}; }
+function rowSnapshot(r){ return {id: r.id, rep: r.rep ? Object.assign({}, r.rep) : r.rep, ledger: r.ledger, state: r.state, userSet: r.userSet, why: r.why, source: r.source, vtype: r.vtype, billId: r.billId, billRef: r.billRef, tdsAtPay: r.tdsAtPay, tdsLedger: r.tdsLedger, salesIds: r.salesIds || null, sal: r.sal || null, splits: r.splits ? r.splits.slice() : r.splits, decidedAt: r.decidedAt, decidedBy: r.decidedBy}; }
 // Set a ledger on some rows; every other open row of the same party follows, and a rule is kept for next time
 function setLedgerFor(rows, ledger, how){
   const b = B(), co = CO(b.cid);
@@ -1056,7 +1056,8 @@ function bankVoucherXml(row, acc, co){
     x += line(acc.ledger, true, amount, bankAlloc("-"));
     splits.forEach(sp => { x += line(sp.ledger, false, num(sp.amt)); });
   } else if (out){
-    x += line(party, true, amount + tds, billAlloc(true, amount + tds));
+    // (a salary payment: the payable's cost centres by employee, as Tally keeps that month's payroll, src/js/22-bank-salary.js)
+    x += line(party, true, amount + tds, billAlloc(true, amount + tds) + (typeof bankSalaryCc === "function" ? bankSalaryCc(row, party, amount + tds) : ""));
     x += line(acc.ledger, false, amount, bankAlloc(""));
     if (tds) x += line(row.tdsLedger || bankLedgers(co).tds, false, tds);
   } else {

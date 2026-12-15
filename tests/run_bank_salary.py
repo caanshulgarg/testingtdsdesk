@@ -1,0 +1,202 @@
+"""python3 run_bank_salary.py - a bank payment of salary is suggested to the salary payable ledger and settles that month's
+payroll (next-fix-bank-salary). The owner (15-Dec-2026): "while uploading bank statement, if a company has payroll and there
+is a payment then FinCom is not picking payroll ledger name and settle". Made-up firm, employees, sheets and statement only.
+The firm runs payroll: salary sheets kept for Nov and Dec 2026 (S.books.salary), the salary payable ledger picked on Payroll
+(co.payrollPayable), Tally's payroll read (S.books.payroll: Nov's payroll voucher keeps the payable split by employee, Dec's
+does not). Checked:
+ (1) a payment naming an employee (by name, or by the employee code when the bank cut the name), of that employee's net
+     pay for a kept month not yet paid (or within a paisa): Salary Payable, the note "Salary for Nov 2026: <employee>", at
+     the level other rule-made suggestions have (Suggested, never Ready by itself), the line shows the note;
+ (2) a bulk SALARY payment of the month's unpaid remainder: Salary Payable, "Salary for Nov 2026: 3 employees";
+ (3) a payment to a non-employee with a name like an employee's, of that employee's net: not salary (its own ledger);
+ (4) the same payment again, and the bulk payment again: never matched to the same employee-month twice; a payment in
+     January of an employee's December net: December;
+ (5) a person's own choice wins: another ledger on a salary line frees the employee-month (the repeat then takes it); a
+     saved rule to another ledger is kept;
+ (6) posting: the payment's Dr Salary Payable line carries the employee's cost centre (Nov: Tally keeps the payable by
+     employee), the bulk payment each employee's share, each adding up to the line as the bridge's rule for cost
+     allocations has it (bridge-go costalloc2526.go, checked here in Python); December (not split in Tally): no allocation;
+     employees in two cost categories: no allocation, and the line says why;
+ (7) no salary sheet for the client: nothing of this (the line as before).
+Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_salary.py"""
+import os, threading, functools, http.server, re
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+from playwright.sync_api import sync_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
+PORT = int(os.environ.get("BSAL_PORT") or 8497)
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+fails, errors = [], []
+def ok(c, w):
+    print(("  ok   " if c else "  FAIL ") + w)
+    if not c: fails.append(w)
+
+G = "Lotus Demo Works"
+# name, code, Nov net, Dec net
+EMPS = [("Kavita Rao", "EMP001", 45500, 46000), ("Arjun Nair", "EMP002", 38250.50, 38250.50), ("Meera Pillai", "EMP003", 52000, 52000),
+        ("Rohan Mehta", "EMP004", 41000, 41000), ("Sanjay Das", "EMP005", 30000, 30500), ("Leela Iyer", "EMP006", 27750.25, 27750.25)]
+LINES = [
+  # id, date, amount, narration
+  ("s1", "2026-12-01", 45500, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012345-SALARY NOV"),
+  ("s2", "2026-12-01", 38250.49, "IMPS-412345678904-ARJUN NAIR-HDFC-XXXXXXXX1234-SAL NOV26"),
+  ("s3", "2026-12-01", 52000, "NEFT DR-SBIN0000123-M PILLAI-NETBANK-EMP003 SALARY"),
+  ("s4", "2026-12-01", 41000, "NEFT DR-ICIC0000456-ROHAN METALS-NETBANK, MUM-N123456789012399-INV 77"),
+  ("s5", "2026-12-02", 98750.25, "BULK SALARY UPLOAD NOV 2026 BATCH 14"),
+  ("s6", "2026-12-03", 45500, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012346-SALARY NOV"),
+  ("s7", "2027-01-01", 46000, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012347-SALARY DEC"),
+  ("s8", "2026-12-04", 98750.25, "BULK SALARY UPLOAD NOV 2026 BATCH 15"),
+]
+SETUP = r"""async ([G, EMPS, LINES]) => {
+  const BANK = "Demo Bank Current";
+  const c = newCompany({name: G}); c.tallyName = G; c.bankAccounts = [{id: "a1", bank: "Demo Bank", acct: "0001", ledger: BANK}];
+  choiceConfirm(c, "bank:a1", BANK); choiceConfirm(c, "postTo", G);
+  c.payrollPayable = "Salary Payable";
+  S.companies[c.id] = c; S.coId = c.id; S.view = "company"; S.tab = "bank";
+  S.data[c.id] = S.data[c.id] || {entries: {}}; S.data[c.id].entries = S.data[c.id].entries || {}; S.data[c.id].loaded = true;
+  // the salary sheets kept with the books, Nov and Dec 2026 (as payrollSheet.apply keeps a row)
+  const row = (e, ym, net) => ({name: e[0], code: e[1], pan: "", month: ym, date: ym.slice(0, 4) + "-" + ym.slice(4) + "-" + (ym === "202611" ? "30" : "31"), gross: net, tds: 0, profTax: 0, pf: 0, esi: 0, net, earn: {}, ded: {}, src: "sheet:r1"});
+  const salary = EMPS.map(e => row(e, "202611", e[2])).concat(EMPS.map(e => row(e, "202612", e[3])));
+  // Tally's payroll as read (Payroll.take): Nov's payroll voucher keeps Salary Payable by employee (its cost centres), Dec's not
+  const allocs = EMPS.map(e => ({guid: "g-pr-nov", day: "20261130", head: "Salary Payable", employee: e[0], amt: e[2]})).concat(EMPS.map(e => ({guid: "g-pr-nov", day: "20261130", head: "Basic", employee: e[0], amt: -e[2]})))
+    .concat(EMPS.map(e => ({guid: "g-pr-dec", day: "20261231", head: "Basic", employee: e[0], amt: -e[3]})));
+  const payroll = {book: "bk-1", at: new Date().toISOString(), employees: EMPS.map((e, i) => ({guid: "emp-" + i, name: e[0], parent: "", category: "", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
+    heads: {"Salary Payable": {type: "", stat: "", it: ""}, "Basic": {type: "Earnings for Employees", stat: "", it: "Basic Salary"}}, allocs, pays: [],
+    vouchers: {"g-pr-nov": {alter: 1, day: "20261130", type: "Payroll", no: "1", narr: ""}, "g-pr-dec": {alter: 1, day: "20261231", type: "Payroll", no: "2", narr: ""}}};
+  S.books = {cid: c.id, salary, payroll, vouchers: []};
+  const rows = LINES.map(([id, date, amt, narr]) => ({id, fp: "fp-" + id, date, debit: amt, credit: 0, narr, dec: decodeNarr(narr, G), ledger: "", state: "attention", balOk: true, why: []}));
+  const base = [{name: BANK, group: "Bank Accounts"}, {name: "Salary Payable", group: "Current Liabilities"}, {name: "Salary", group: "Indirect Expenses"},
+    {name: "Rohan Metals", group: "Sundry Creditors"}, {name: "Staff Advance", group: "Loans & Advances (Asset)"}, {name: "Bank Charges", group: "Indirect Expenses"}];
+  S.bank = {cid: c.id, loading: false, stmts: [{id: "s", acctId: "a1", bank: "Demo Bank", acct: "0001", from: "2026-12-01", to: "2027-01-31"}], cur: "s", rows, rules: [], wrules: [],
+    ledgers: {list: base.slice(), groups: ["Bank Accounts", "Current Liabilities", "Indirect Expenses", "Sundry Creditors", "Loans & Advances (Asset)"], importedAt: new Date().toISOString(), live: true}, newLed: [], keys: {}, books: {}, filter: "review", grouped: false,
+    showSettings: false, q: "", limit: 500, pendingRule: null, busy: "", createFor: null, sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
+  window.syncLedgersFromTally = async () => true; window.syncBankBookFromTally = async () => true; window.checkBankBalance = async () => null;
+  TCloud.on = () => false;
+  Ledgers.ver++;
+  suggestAll(S.bank.rows);
+  render();
+  return c.id;
+}"""
+# the bridge's rule for a voucher's cost allocations (bridge-go costalloc2526.go costAllocShape), in Python: inside a ledger
+# line only, each category's centres named, each once, non-zero, signed as the line, adding up to the line to the paisa, the
+# category's ISDEEMEDPOSITIVE the line's, nothing after the categories; "" when it holds
+def cost_alloc_shape(x):
+    if not re.search(r"(?i)<\s*/?\s*(CATEGORYALLOCATIONS|COSTCENTREALLOCATIONS)\.LIST\b", x): return ""
+    why = "refused"
+    cats = centres = 0
+    tag = lambda s, t: (re.search("<" + t + ">([^<]*)</" + t + ">", s) or [None, ""])[1]
+    for body in re.findall(r"(?s)<ALLLEDGERENTRIES\.LIST>(.*?)</ALLLEDGERENTRIES\.LIST>", x):
+        i = body.find("<CATEGORYALLOCATIONS.LIST>")
+        if i < 0:
+            if re.search(r"(?i)<\s*/?\s*(CATEGORYALLOCATIONS|COSTCENTREALLOCATIONS)\.LIST\b", body): return why
+            continue
+        head, rest = body[:i], body[i:]
+        line = round(float(tag(head, "AMOUNT")) * 100); dp = tag(head, "ISDEEMEDPOSITIVE")
+        if line == 0 or dp not in ("Yes", "No") or (dp == "Yes") != (line < 0): return why
+        for cin in re.findall(r"(?s)<CATEGORYALLOCATIONS\.LIST>(.*?)</CATEGORYALLOCATIONS\.LIST>", rest):
+            if not tag(cin, "CATEGORY").strip() or tag(cin, "ISDEEMEDPOSITIVE") != dp: return why
+            ms = re.findall(r"(?s)<COSTCENTREALLOCATIONS\.LIST>\s*<NAME>([^<]*)</NAME>\s*<AMOUNT>\s*(-?\d+(?:\.\d{1,2})?)\s*</AMOUNT>\s*</COSTCENTREALLOCATIONS\.LIST>", cin)
+            if not ms or len(ms) != cin.count("<COSTCENTREALLOCATIONS.LIST>"): return why
+            seen, s = set(), 0
+            for n, a in ms:
+                p = round(float(a) * 100)
+                if p == 0 or (p < 0) != (line < 0) or not n.strip() or n.upper() in seen: return why
+                seen.add(n.upper()); s += p
+            if s != line: return why
+            cats += 1; centres += len(ms)
+        if re.sub(r"(?s)<CATEGORYALLOCATIONS\.LIST>.*?</CATEGORYALLOCATIONS\.LIST>", "", rest).strip(): return why
+    if len(re.findall(r"(?i)<\s*/?\s*(?:CATEGORYALLOCATIONS|COSTCENTREALLOCATIONS)\.LIST\b", x)) != 2 * (cats + centres): return why
+    return ""
+
+with sync_playwright() as p:
+    br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
+    E = pg.evaluate
+    ok(E("typeof bankSalaryMatch === 'function' && typeof bankSalaryCc === 'function'"), "the salary match is loaded with the first file")
+    cid = E(SETUP, [G, EMPS, LINES]); pg.wait_for_timeout(1200)
+    row = lambda i: E("(i) => { const r = B().rows.find(x => x.id === i); return {st: r.state, led: r.ledger, why: [].concat(r.why || []).join(' '), label: r.srcLabel, src: r.source, sal: r.sal || null}; }", i)
+    keys = lambda i: (row(i)["sal"] or {}).get("keys") or []
+
+    # (1) one employee's net, named in the narration
+    r1 = row("s1")
+    ok(r1["led"] == "Salary Payable" and r1["src"] == "salary", "(1) Kavita Rao's Nov net: Salary Payable (%s)" % r1)
+    ok(r1["label"] == "Salary for Nov 2026: Kavita Rao" and r1["why"].startswith("Salary for Nov 2026: Kavita Rao"), "(1) the note 'Salary for Nov 2026: Kavita Rao' (%s / %s)" % (r1["label"], r1["why"]))
+    ok(r1["st"] == "suggested", "(1) Suggested, as other rule-made suggestions are: never Ready (posted) by itself (%s)" % r1["st"])
+    ok(keys("s1") == ["202611|kavitarao"], "(1) the employee-month it settles (%s)" % keys("s1"))
+    r2 = row("s2")
+    ok(r2["led"] == "Salary Payable" and r2["label"] == "Salary for Nov 2026: Arjun Nair", "(1) within a paisa of the net (38,250.49 for 38,250.50): Arjun Nair (%s)" % r2)
+    r3 = row("s3")
+    ok(r3["led"] == "Salary Payable" and r3["label"] == "Salary for Nov 2026: Meera Pillai", "(1) the bank cut the name ('M PILLAI'): the employee code EMP003 in the narration (%s)" % r3)
+    # (as a bill's: the line's ledger box says it, "Suggested · <note> · <why>")
+    shown = E("() => (document.querySelector('#app [data-bled=s1]') || {}).title || ''")
+    ok(shown.startswith("Suggested · Salary for Nov 2026: Kavita Rao"), "(1) the line shows the note (%s)" % shown)
+
+    # (2) the bulk payment: the month's unpaid remainder (Rohan, Sanjay, Leela)
+    r5 = row("s5")
+    ok(r5["led"] == "Salary Payable" and r5["label"] == "Salary for Nov 2026: 3 employees" and r5["st"] == "suggested", "(2) BULK SALARY of the unpaid remainder: 'Salary for Nov 2026: 3 employees' (%s)" % r5)
+    ok(sorted(keys("s5")) == ["202611|leelaiyer", "202611|rohanmehta", "202611|sanjaydas"], "(2) the three employee-months it settles (%s)" % keys("s5"))
+
+    # (3) a non-employee with a name like an employee's, of that employee's net
+    r4 = row("s4")
+    ok(r4["led"] == "Rohan Metals" and r4["src"] != "salary" and not r4["sal"] and "Salary for" not in r4["why"], "(3) ROHAN METALS, of Rohan Mehta's net: not salary, its own ledger (%s)" % r4)
+
+    # (4) never twice
+    r6, r8 = row("s6"), row("s8")
+    ok(r6["src"] != "salary" and not r6["sal"] and "Salary for Nov 2026" not in r6["why"] + (r6["label"] or ""), "(4) Kavita Rao's Nov salary paid again: not matched to Nov again (%s)" % r6)
+    ok(r8["src"] != "salary" and not r8["sal"], "(4) the bulk payment again: not matched again (%s)" % r8)
+    r7 = row("s7")
+    ok(r7["led"] == "Salary Payable" and r7["label"] == "Salary for Dec 2026: Kavita Rao" and keys("s7") == ["202612|kavitarao"], "(4) January's payment of her December net: Dec 2026 (%s)" % r7)
+    all_keys = E("() => B().rows.flatMap(r => (r.sal && r.sal.keys) || [])")
+    ok(len(all_keys) == len(set(all_keys)), "(4) no employee-month on two lines (%s)" % all_keys)
+    # suggested again (a statement opened again): the same answers
+    E("() => { suggestAll(B().rows, true); }")
+    ok(row("s1")["label"] == "Salary for Nov 2026: Kavita Rao" and not row("s6")["sal"] and row("s5")["label"] == "Salary for Nov 2026: 3 employees", "(4) suggested again: the same lines, nothing twice")
+
+    # (6) the posted XML
+    xml = lambda i: E("(i) => { try { const b = B(), r = b.rows.find(x => x.id === i); return bankVoucherXml(r, CO(b.cid).bankAccounts[0], CO(b.cid)); } catch (e) { return 'ERROR ' + e.message; } }", i)
+    x1 = xml("s1")
+    ok("<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-45500.00</AMOUNT>\n<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<COSTCENTREALLOCATIONS.LIST>\n<NAME>Kavita Rao</NAME>\n<AMOUNT>-45500.00</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n</CATEGORYALLOCATIONS.LIST>\n</ALLLEDGERENTRIES.LIST>" in x1,
+       "(6) Nov (Tally keeps the payable by employee): Dr Salary Payable allocated to Kavita Rao's cost centre (%s)" % x1[:900])
+    ok(cost_alloc_shape(x1) == "" and x1.startswith('<VOUCHER VCHTYPE="Payment"') and "<BANKALLOCATIONS.LIST>" in x1, "(6) a Payment voucher; its allocation is a whole break-up of the line (the bridge's rule)")
+    x5 = xml("s5")
+    cc5 = re.findall(r"<NAME>([^<]*)</NAME>\n<AMOUNT>(-?[\d.]+)</AMOUNT>\n</COSTCENTREALLOCATIONS", x5)
+    ok(sorted(cc5) == sorted([("Rohan Mehta", "-41000.00"), ("Sanjay Das", "-30000.00"), ("Leela Iyer", "-27750.25")]) and cost_alloc_shape(x5) == "" and "<AMOUNT>-98750.25</AMOUNT>" in x5,
+       "(6) the bulk payment: each employee's share, adding up to the line (%s)" % cc5)
+    x7 = xml("s7")
+    ok("<LEDGERNAME>Salary Payable</LEDGERNAME>" in x7 and "CATEGORYALLOCATIONS" not in x7 and "COSTCENTRE" not in x7, "(6) Dec (the payable not split by employee in Tally): no allocation")
+    x4 = xml("s4")
+    ok("CATEGORYALLOCATIONS" not in x4 and "<LEDGERNAME>Rohan Metals</LEDGERNAME>" in x4, "(6) the non-employee's payment: as before")
+    ok(all("ERROR" not in x for x in (x1, x5, x7, x4)), "(6) every voucher made")
+
+    # (6) two cost categories among the bulk payment's employees: no allocation, said
+    E("() => { S.books.payroll.employees.find(e => e.name === 'Leela Iyer').category = 'Factory Staff'; const r = B().rows.find(x => x.id === 's5'); r.state = 'attention'; r.ledger = ''; r.sal = null; suggestAll(B().rows, true); }")
+    r5b = row("s5"); x5b = xml("s5")
+    ok(r5b["label"] == "Salary for Nov 2026: 3 employees" and "CATEGORYALLOCATIONS" not in x5b and "cost categor" in r5b["why"], "(6) employees in two cost categories: matched, posted without the split, and the line says why (%s)" % r5b["why"])
+    E("() => { S.books.payroll.employees.find(e => e.name === 'Leela Iyer').category = ''; }")
+
+    # (5) a person's own choice: another ledger frees the employee-month; the repeat takes it
+    # (the line alone: the person's choice not followed by the party's other lines, as the client's setting allows)
+    E("() => { CO(B().cid).bankAutoApply = false; bankSetLedger('s1', 'Staff Advance'); }"); pg.wait_for_timeout(300)
+    r1 = row("s1")
+    ok(r1["led"] == "Staff Advance" and not r1["sal"] and not (r1["label"] or "").startswith("Salary for"), "(5) the person sets Staff Advance on the salary line: theirs, the salary link gone (%s)" % r1)
+    E("() => { const r = B().rows.find(x => x.id === 's6'); r.state = 'attention'; r.userSet = false; r.ledger = ''; suggestAll(B().rows, true); }")
+    r6 = row("s6")
+    ok(r6["src"] == "salary" and r6["label"] == "Salary for Nov 2026: Kavita Rao", "(5) the employee-month freed: the repeat payment now settles it (%s)" % r6)
+    # a saved rule of the person's to another ledger beats the salary match
+    E("() => { const b = B(); b.rules.push({key: 'name:arjunnair', dir: 'any', ledger: 'Staff Advance', auto: false, label: 'ARJUN NAIR', at: new Date().toISOString()}); const r = b.rows.find(x => x.id === 's2'); r.state = 'attention'; r.ledger = ''; r.sal = null; suggestAll(b.rows, true); }")
+    r2 = row("s2")
+    ok(r2["led"] == "Staff Advance" and not r2["sal"], "(5) a saved rule to another ledger: the rule (%s)" % r2)
+    # the person's own rule to the salary payable itself (a salary line confirmed by hand): the salary match still settles
+    E("() => { const b = B(); b.rules = b.rules.filter(x => x.key !== 'name:arjunnair'); b.rules.push({key: 'name:arjunnair', dir: 'any', ledger: 'Salary Payable', auto: true, label: 'ARJUN NAIR', at: new Date().toISOString()}); const r = b.rows.find(x => x.id === 's2'); r.state = 'attention'; r.ledger = ''; suggestAll(b.rows, true); }")
+    r2 = row("s2")
+    ok(r2["led"] == "Salary Payable" and r2["src"] == "salary" and r2["label"] == "Salary for Nov 2026: Arjun Nair", "(5) a saved rule to Salary Payable: still matched to the month, so it settles (%s)" % r2)
+
+    # (7) a client with no salary sheet: nothing of this
+    E("() => { S.books.salary = []; B().rows.forEach(r => { if (!r.userSet){ r.state = 'attention'; r.ledger = ''; r.sal = null; } }); suggestAll(B().rows, true); }")
+    ok(not any(E("() => B().rows.map(r => !!r.sal || r.source === 'salary')")), "(7) no salary sheet: no line is matched to salary")
+
+    ok(not errors, "no page errors (%s)" % errors[:3])
+    br.close()
+print("\n%d failed" % len(fails) if fails else "\nall passed")
+raise SystemExit(1 if fails else 0)

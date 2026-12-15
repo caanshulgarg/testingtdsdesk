@@ -30,15 +30,17 @@
     "bankSalesAlloc",
     "salesAgainstOf",
     "billReg",
-    "vchGstReg"
+    "vchGstReg",
+    "bankSalaryCc"
   ],
-  "sha256": "56d37158a8a6ce0ba779011440460ec7586f6018958a54c5aa9468df81013a1c",
+  "sha256": "73c94b1a808e16edec3679aa0960de0e3c4b6ffa913ead859f14ec67fa2ebd6f",
   "files": [
     "purchase-bill.xml",
     "journal.xml",
     "debit-note.xml",
     "sales-invoice.xml",
     "bank-batch.xml",
+    "bank-salary.xml",
     "new-ledger.xml",
     "new-customer.xml",
     "voucher-type-numbering.xml",

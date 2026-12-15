@@ -634,6 +634,9 @@ function suggestRow(row, ctx){
   const none = why => ({ledger: "", level: "none", why, label: "", source: ""});
   if (!ctx.hasList) return none("Bring in the Tally ledger list to get suggestions.");
   const rule = findRule(ctx, d, dir);
+  // a payment of the client's payroll (src/js/22-bank-salary.js): before a saved rule unless the rule names another ledger
+  const sal = dir === "out" && typeof bankSalaryMatch === "function" ? bankSalaryMatch(row, ctx, rule) : null;
+  if (sal && sal.ledger) return sal;
   if (rule){
     const l = exactLedger(rule.ledger);
     if (l) return {ledger: l, level: rule.auto ? "auto" : "suggest", why: "Saved rule: " + (d.name || d.upi || "this narration") + " \u2192 " + l, label: "Saved rule", source: "rule"};
@@ -725,5 +728,5 @@ function suggestRow(row, ctx){
     return {ledger: "", level: "none", label: "", source: "firm",
       why: "Your other clients book this payee to \u201c" + cross.missing + "\u201d, but this client's Tally has no ledger like that. Choose one, or create it."};
   }
-  return none(d.name ? "No Tally ledger found for \u201c" + d.name + "\u201d" : "The other party could not be identified from the narration.");
+  return none(sal ? sal.why : d.name ? "No Tally ledger found for \u201c" + d.name + "\u201d" : "The other party could not be identified from the narration.");
 }

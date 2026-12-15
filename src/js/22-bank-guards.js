@@ -100,22 +100,24 @@ function checkBalances(rows, meta){
 // payment credited twice). The bills and invoices a line not being suggested again holds: the current statement's lines
 // (bankClaims), and every other statement's, kept on its record when its lines are saved (st.links, saveBank).
 function bankLinks(rows){
-  const o = {b: [], s: []};
-  (rows || []).forEach(r => { if (!r || r.state === "ignored") return; if (r.billId) o.b.push(r.billId); (r.salesIds || []).forEach(id => o.s.push(id)); });
+  // p (next-fix-bank-salary): the employee-months a salary payment settles (bankSalaryMatch, src/js/22-bank-salary.js)
+  const o = {b: [], s: [], p: []};
+  (rows || []).forEach(r => { if (!r || r.state === "ignored") return; if (r.billId) o.b.push(r.billId); (r.salesIds || []).forEach(id => o.s.push(id)); ((r.sal && r.sal.keys) || []).forEach(k => o.p.push(k)); });
   return o;
 }
 // rows: the lines being looked at (redo: those of them suggested again); a line of the page's statement counts by its
 // id, so a copy of the lines suggested is not held back by the lines it copies
 function bankClaims(b, rows, redo){
-  const t = new Set(), s = new Set(), add = l => { (l.b || []).forEach(x => t.add(x)); (l.s || []).forEach(x => s.add(x)); }, ids = new Set(rows.map(r => r.id));
+  const t = new Set(), s = new Set(), p = new Set(), add = l => { (l.b || []).forEach(x => t.add(x)); (l.s || []).forEach(x => s.add(x)); (l.p || []).forEach(x => p.add(x)); }, ids = new Set(rows.map(r => r.id));
   (b.stmts || []).forEach(st => { if (st.id !== b.cur && st.links) add(st.links); });
   add(bankLinks(rows.filter(r => !redo.has(r)).concat((b.rows || []).filter(r => !ids.has(r.id)))));
-  return {t, s};
+  return {t, s, p};
 }
 // a line given another ledger by a person (or a rule) leaves the bill, the invoice, the TDS at payment and the split it had
 // (audit of 22-Nov-2026: a receipt moved to another customer still settled the first customer's invoice; a split line
-// given another ledger still posted the old split's ledgers)
-function bankUnlink(r){ Object.assign(r, {billId: null, billRef: "", tdsAtPay: 0, tdsLedger: "", salesIds: null, splits: []}); }
+// given another ledger still posted the old split's ledgers); and the salary month it settled, with its note
+// (next-fix-bank-salary: the employee-month is free for another line)
+function bankUnlink(r){ if (r.sal) r.srcLabel = ""; Object.assign(r, {billId: null, billRef: "", tdsAtPay: 0, tdsLedger: "", salesIds: null, sal: null, splits: []}); }
 // the sales invoices a receipt settles: only those of the customer whose ledger the line is posted to
 function bankSalesOf(row){
   const l = String(exactLedger(row.ledger) || row.ledger || "").toLowerCase();
