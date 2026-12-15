@@ -307,8 +307,29 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(!r.ok && w.posts.length === 2 && w.posts.every(xmlOk) && w.posts.map((p) => p.vouchers[0].id).join() === "dc-tp-202610-c1-p1,dc-tp-202610-c1-p2", "150 employees: two postings of one voucher each (dc-tp-202610-c1-p1, -2)");
   ok(r.proof.length === 2 && /^Part 1 of 2: Tally created 1/.test(r.proof[0].words) && /^Part 2 of 2: not posted\. Tally has no voucher type “Payroll”/.test(r.proof[1].words) && w.log.includes("entry_release"), "the proof part by part; part 2's refusal in plain words; released");
   first = false;
+  {
+    // a plain refusal (the bridge's refusedByTally: Tally made nothing, said errors) frees the id: the part goes again under it
+    let once = true;
+    const w0 = world({ entry: e, rows: m.rows, emps: m.employees, heads: m.heads, co: { payHeadPlan: m.plan }, answer: (v, k) => (v.id.endsWith("-p2") && once ? { id: v.id, ok: false, refusedByTally: true, accepted: false, message: "Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "3" + k }) });
+    await TPost.approveTallyPayroll(e, w0.env); once = false;
+    const r0 = await TPost.approveTallyPayroll(e, w0.env);
+    ok(r0.ok && w0.posts.length === 3 && w0.posts[2].vouchers[0].id === "dc-tp-202610-c1-p2" && w0.drafts["dc-tp-202610-c1-p2"].sent.free === undefined, "a plain refusal (refusedByTally): approved again, part 2 goes again under its own id: " + (r0.words || r0.why));
+  }
+  // next-fix-exact-rewrite (review 2): Tally refused part 2 with no word that the id is free (as an exception: the bridge's
+  // needs review), so its FinCom id may stay held (the bridge's record, the cloud's list): never sent under that id again; settled from Tally's copy of its day read 5 minutes after that send, then its
+  // people go under a fresh part id
   r = await TPost.approveTallyPayroll(e, w.env);
-  ok(r.ok && w.posts.length === 3 && w.posts[2].vouchers[0].id === "dc-tp-202610-c1-p2" && /Part 1 of 2: Tally created 1/.test(r.words) && /Part 2 of 2: Tally created 1/.test(r.words), "approved again: only part 2 sent; both parts in Tally");
+  ok(!r.ok && w.posts.length === 2 && /could not read Tally’s copy/.test(r.why), "approved again with Tally's copy not readable: part 2 not sent again under its held id: " + r.why);
+  const sentAt = w.drafts["dc-tp-202610-c1-p2"].sent.at, later = (m) => new Date(Date.parse(sentAt) + m * 60000).toISOString();
+  w.env.readMonth = async () => ({ dayAt: { "2026-10-31": later(2) }, parts: {} });
+  r = await TPost.approveTallyPayroll(e, w.env);
+  ok(!r.ok && w.posts.length === 2 && /^Part 2: its earlier send \(.+\) was not taken by Tally and still holds FinCom’s id for it\. Press Update now on the Tally page, then Post: FinCom checks Tally’s 31-Oct and sends it as a new entry\.$/.test(r.why), "the day not read since the send: " + r.why);
+  w.env.readMonth = async () => ({ dayAt: { "2026-10-31": later(6) }, parts: {} });
+  r = await TPost.approveTallyPayroll(e, w.env);
+  const old2 = w.drafts["dc-tp-202610-c1-p2"];
+  ok(r.ok && w.posts.length === 3 && w.posts[2].vouchers[0].id === "dc-tp-202610-c1-p3" && /Part 1 of 2: Tally created 1/.test(r.words) && /Part 2 of 2: Tally created 1/.test(r.words) && old2.retiredBy && (old2.replacedBy || []).join() === "dc-tp-202610-c1-p3",
+    "its day read 6 minutes after the send, the id not there: part 2 retired and its people posted as a new entry (dc-tp-202610-c1-p3): " + r.words);
+  ok(/^FinCom checked Tally’s 31-Oct: the earlier send is not there\. Press Post: it goes as a new entry\.$/.test(old2.results["dc-tp-202610-c1-p2"].msg), "  the retired part's words: " + old2.results["dc-tp-202610-c1-p2"].msg);
 }
 {
   // (next-fix-pay-stale) the night's entry made from an earlier sheet (its gross and net 1,000 less than the sheet kept now):
@@ -333,6 +354,68 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
 {
   ok(TPost.plainPayrollWhy("Pay Head 'Basic Pay' does not exist", (m) => m) === "Tally has no pay head “Basic Pay”. Create it in Tally (Payroll › Pay Head), then Approve again.", "Tally's words for a missing pay head, plainly");
   ok(TPost.plainPayrollWhy("Some other error from Tally", (m) => "Tally said: " + m) === "Tally said: Some other error from Tally", "anything else: the Post page's own plain words (plainWhy)");
+}
+
+{
+  // next-fix-exact-rewrite (15-Dec-2026): part 1 built again without an employee (made-up "Mehta, Sunil" left out); the
+  // cloud still held part 1's id in an EARLIER posting (built with him) and did not queue the new one: its refusal of
+  // him is that posting's answer, never the new part's; and its waiting is not this part queued
+  const W = (answer, entry) => world({ via: "cloud", answer, entry });
+  const two = { rows: ROWS.slice(0, 2), emps: EMPS.slice(0, 2) };
+  const e2 = (() => { const p = TPost.prepare({ co: { id: "c1", payHeadPlan: { "earn:Basic": "Basic Pay" } }, ym: "202610", rows: two.rows, pay: { employees: two.emps, heads: HEADS }, ledgers: ["Salary Payable", "Salary"], payable: "Salary Payable" });
+    return E({ voucher: { type: "Payroll", kind: "tallyPayroll", period: "202610", date: "20261031", party: "Salary Payable", lines: [], n: 2, gross: p.vouchers.reduce((s, v) => s + v.gross, 0), net: p.vouchers.reduce((s, v) => s + v.net, 0) } }); })();
+  const mk = (answer) => { const w = W(answer, e2); w.env.books = { salary: two.rows }; w.env.pay = { employees: two.emps, heads: HEADS }; return w; };
+  let w = mk((v) => ({ id: v.id, ok: false, message: "Failed: Cost Centre 'Mehta, Sunil' does not exist!", fromJob: "j-earlier-0001" }));
+  let r = await TPost.approveTallyPayroll(e2, w.env);
+  const d = w.drafts["dc-tp-202610-c1-p1"];
+  ok(!r.ok && !/Mehta, Sunil/.test(r.why) && /was not sent: FinCom’s cloud still holds an earlier posting of part 1 \(posting j-earlie\)/.test(r.why) && !w.log.includes("entry_approved"),
+    "an earlier posting's refusal of an employee left out since: never the new part's answer; said what happened: " + r.why);
+  ok(d && d.state === "failed" && !d.sent && d.results["dc-tp-202610-c1-p1"].heldBy === "j-earlier-0001" && !(d.results["dc-tp-202610-c1-p1"].refused || []).length, "  the draft: not sent (no send kept for the part built now), held by the earlier posting, no employee offered to leave out");
+  w = mk((v) => ({ id: v.id, ok: false, held: true, job: "j-earlier-0002", fromJob: "j-earlier-0002", message: "Being posted in an earlier posting: it stays queued and posts by itself." }));
+  r = await TPost.approveTallyPayroll(e2, w.env);
+  ok(!r.ok && /still waiting to go to Tally with what it held then\. Cancel it on Post to Tally/.test(r.why) && !w.log.includes("entry_approved"), "an earlier posting still waiting: not approved as this part queued: " + r.why);
+  w = mk((v) => ({ id: v.id, ok: true, created: 1, vchId: "77", earlier: "j-earlier-0003", fromJob: "j-earlier-0003" }));
+  r = await TPost.approveTallyPayroll(e2, w.env);
+  ok(!r.ok && /Tally has part 1 from that earlier posting/.test(r.why) && !w.log.includes("entry_approved"), "an earlier posting in Tally: not counted as the part built now: " + r.why);
+  // (review 1) the draft already there (Drafts.get hands the live object, which the send changes before the answer is read):
+  // (a) the part saved "waiting" before, no send of its own; (b) an earlier send of other contents through this computer,
+  // settled "not in Tally's copy" (gone, its day not marked): the earlier posting's answer is never this part's
+  const OLDX = TP.payrollVoucherXml(TP.payrollVouchers(base({ idOf: (i) => TPost.voucherIdOf("202610", i, "c1") })).vouchers[0]);
+  for (const [what, seed] of [["a waiting draft", { state: "waiting" }], ["an earlier send of other contents", { state: "failed", sent: { xml: OLDX, at: "2026-11-30T10:00:00.000Z", via: "bridge:b-made-up", answered: "gone" } }]]) {
+    w = world({ via: "cloud", entry: e2, through: { version: "2.5.18", computer: "MADEUP-PC", id: "b-made-up" }, answer: (v) => ({ id: v.id, ok: false, message: "Failed: Cost Centre 'Mehta, Sunil' does not exist!", fromJob: "j-earlier-0004" }) });
+    w.env.books = { salary: two.rows }; w.env.pay = { employees: two.emps, heads: HEADS };
+    w.drafts["dc-tp-202610-c1-p1"] = Object.assign({ id: "dc-tp-202610-c1-p1", dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: "dc-tp-202610-c1-p1", date: "2026-10-31" }], results: {} }, JSON.parse(JSON.stringify(seed)));
+    r = await TPost.approveTallyPayroll(e2, w.env);
+    const dd = w.drafts["dc-tp-202610-c1-p1"];
+    ok(w.posts.length === 1 && !r.ok && !/Mehta, Sunil/.test(r.why) && /still holds an earlier posting of part 1/.test(r.why) && (seed.sent ? dd.sent.xml === OLDX && dd.sent.at === seed.sent.at : !dd.sent),
+      what + " there before: the earlier posting's refusal not taken as the part's; the draft keeps its own earlier send: " + r.why);
+  }
+  // (review 2) the incident's shape: part 1 sent before with all three (Tally refused one of them; that posting's id stays
+  // live: its job done, the bridge counted it), now built with two, a new press: never sent under the held id; its day
+  // read since, the id not there: the earlier posting withdrawn (212) and the two posted as a new entry under a fresh id
+  {
+    const old1 = { id: "dc-tp-202610-c1-p1", dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: "dc-tp-202610-c1-p1", date: "2026-10-31" }], state: "failed", job: "j-old-0005",
+      sent: { xml: OLDX, at: "2026-11-30T10:00:00.000Z", answered: "refused" }, results: { "dc-tp-202610-c1-p1": { ok: false, state: "failed", msg: "", said: "Cost Centre 'Mehta, Sunil' does not exist!", job: "j-old-0005", at: "2026-11-30T10:00:05.000Z" } } };
+    const wd = [];
+    w = world({ via: "cloud", entry: e2, jobs: [{ id: "j-old-0005", status: "done", company: "ZZ Made Up Traders", results: [{ id: "dc-tp-202610-c1-p1", ok: false, accepted: true, needsReview: true }], created_at: "2026-11-30T10:00:00Z" }] });
+    w.g.TCloud.rpc = async (fn, a) => { wd.push(fn + " " + a.p_job + " " + a.p_id); return { ok: true }; };
+    w.env.books = { salary: two.rows }; w.env.pay = { employees: two.emps, heads: HEADS };
+    w.drafts[old1.id] = JSON.parse(JSON.stringify(old1));
+    w.env.readMonth = async () => ({ dayAt: { "2026-10-31": "2026-11-30T10:03:00.000Z" }, parts: {} });
+    r = await TPost.approveTallyPayroll(e2, w.env);
+    ok(!r.ok && !w.posts.length && /^Part 1: its earlier send \(2026-11-30 10:00\) was not taken by Tally and still holds FinCom’s id for it\. Press Update now on the Tally page, then Post/.test(r.why), "the incident: the held id not sent again; its day not read since the send: " + r.why);
+    w.env.readMonth = async () => ({ dayAt: { "2026-10-31": "2026-11-30T10:06:00.000Z" }, parts: {} });
+    r = await TPost.approveTallyPayroll(e2, w.env);
+    const d1 = w.drafts[old1.id];
+    ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2" && (TP.validatePayrollXml(w.posts[0].vouchers[0].xml).length === 0) && !/Mehta, Sunil/.test(w.posts[0].vouchers[0].xml)
+      && wd.join() === "tally_post_withdraw j-old-0005 dc-tp-202610-c1-p1" && d1.retiredBy && (d1.replacedBy || []).join() === "dc-tp-202610-c1-p2",
+      "  its day read 6 minutes after the send, the id not there: the earlier posting withdrawn, the two posted as a new entry (dc-tp-202610-c1-p2): " + (r.words || r.why) + " / " + wd.join());
+    ok(/^FinCom checked Tally’s 31-Oct: the earlier send is not there\. Press Post: it goes as a new entry\.$/.test(d1.results[old1.id].msg), "  said: " + d1.results[old1.id].msg);
+  }
+  // the part's own posting (no fromJob): its answer is the part's, as before
+  w = mk((v) => ({ id: v.id, ok: false, message: "Failed: Employee 'Asha Verma' does not exist!" }));
+  r = await TPost.approveTallyPayroll(e2, w.env);
+  ok(!r.ok && /Tally has no employee “Asha Verma”/.test(r.why), "its own posting's refusal: Tally's words for the part, as before");
 }
 
 console.log((fails ? fails + " FAILED" : "all " + n + " passed"));

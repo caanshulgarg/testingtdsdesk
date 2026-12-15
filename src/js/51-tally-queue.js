@@ -119,7 +119,7 @@ const CloudPost = {
       if (Date.now() - t0 > (open.every(x => x && x.status === "waiting") && open.some(far) ? 1 : 30) * 60000) break;
     }
     j = j || {}; if (this.now && this.now.id === id) this.now = null;
-    const resultsOf = at => ids.filter(jobOf).map(x => {
+    const resultsOf0 = at => ids.filter(jobOf).map(x => {
       const jj = (at && jobOf(x) === id ? at : rows.get(jobOf(x))) || {}, got = [].concat(jj.results || []).find(y => y.id === x);
       // (24-Nov-2026) an earlier posting's answer is said to be one: never a new posting of the entry
       // (only a posting already settled, done or failed, when this one was queued; one still going posts it itself)
@@ -131,6 +131,10 @@ const CloudPost = {
       if (dup.has(x) && jj.status === "done") return Object.assign(o, {held: true}, dup.get(x).resend ? {message: "Already posted in an earlier posting (it stays queued there until its result is marked here); not sent twice."} : {earlier: jobOf(x)});
       return Object.assign(o, {message: jj.status === "done" ? "Not posted." : (jj.message ? postCloudSay(jj.message) : "The posting stopped.")});
     });
+    // next-fix-exact-rewrite (15-Dec-2026): an entry an earlier posting holds was NOT queued with this press's contents:
+    // its answer (or its waiting) is that earlier posting's, built before, and is marked so (fromJob) for a caller whose
+    // entry may have other contents under the same id now (Tally Payroll's parts): never taken as the answer to the new one
+    const resultsOf = at => resultsOf0(at).map(r => (r && jobOf(r.id) && jobOf(r.id) !== own) ? Object.assign({}, r, {fromJob: jobOf(r.id)}) : r);
     const results = resultsOf();
     if (j.checking){
       results.forEach(x => { if (x.ok && x.verified == null) x.pendingCheck = true; });

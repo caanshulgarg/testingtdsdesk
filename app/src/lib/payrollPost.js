@@ -428,6 +428,9 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
   // the earlier send FinCom has on record: unanswered, or settled as not in Tally's copy (a copy behind Tally: the bridge's
   // own check by FinCom's id then says it is there, and it is this very XML only when the record says so)
   const was = A.Drafts.get(co.id, v.id), prevSent = unanswered(was) || (was && was.sent && was.sent.answered === "gone" && was.sent.xml) ? Object.assign({}, was.sent) : null;
+  // next-fix-exact-rewrite (review 1): the draft's earlier send as it is NOW: Drafts.get hands the live object, which draftOf
+  // and the send below change before the answer is read
+  const wasXml = was && was.sent ? String(was.sent.xml || "") : null, wasSent = was && was.sent ? Object.assign({}, was.sent) : null;
   const stop = (msg, extra) => { const res = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net, ok: false, state: "failed", msg }, extra || {}); res.words = partWords(res); return res; };
   // (fifth to seventh reviews) a part sent before goes again only through the computer that sent it (its own record of
   // what it sent is the bridge's only guard), unanswered or settled "not in Tally" alike, and a computer FinCom cannot
@@ -457,6 +460,25 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
   }
   if (kept) await kept;
   if (out && out.job && out.job.id) d.job = out.job.id;
+  // next-fix-exact-rewrite (15-Dec-2026): the cloud kept this part's id in an EARLIER posting (fromJob: built before,
+  // perhaps with other employees) and did not queue the part built now. That posting's answer, or its waiting, is never
+  // taken as the answer to this XML (a refusal of an employee left out since was shown as the new part's): unless FinCom's
+  // record of the earlier send is this very XML, the part is not sent, said so, and the draft keeps its earlier send
+  const from = x && (x.fromJob || x.earlier) ? String(x.fromJob || x.earlier) : "";
+  if (from && wasXml !== xml) {
+    const said = String((x && (x.message || x.word)) || "").replace(/^Failed:\s*/i, "").slice(0, 300), p = "part " + v.part;
+    const msg = "Part " + v.part + " was not sent: FinCom’s cloud still holds an earlier posting of " + p + " (posting " + from.slice(0, 8) + "), made before the part built now, so the part built now was not queued. " +
+      (x.ok ? "Tally has " + p + " from that earlier posting, with the employees it held then. Check that part in Tally (Day Book) before anything more is posted: FinCom sends nothing that could pay someone twice."
+        : x.held ? "That earlier posting is still waiting to go to Tally with what it held then. Cancel it on Post to Tally, then Approve again."
+          : "Tally’s answer to it was for the employees it held then, not for the part built now (kept on the draft, not shown as this part’s). Approve again.");
+    const r0 = { ok: false, state: "failed", msg, said: "", earlierSaid: said, refused: [], heldBy: from, earlierOk: !!(x && x.ok), earlierHeld: !!(x && x.held), job: from, at: at() }; // never Tally's words for the part built now
+    if (wasSent) d.sent = wasSent; else delete d.sent;
+    d.results[v.id] = r0; d.state = "failed";
+    const res0 = Object.assign({ id: v.id, part: v.part, parts: v.parts, employees: v.employees.length, net: v.net }, r0);
+    res0.words = partWords(res0, ctx);
+    await A.Drafts.save(co.id, d, "Tally Payroll: " + res0.words);
+    return res0;
+  }
   let r = resultOf(x, out, A, (m) => plainPayrollWhy(m, (s) => A.plainWhy(s, co.id), ctx));
   // next-fix-pay-checking: the names Tally refused that are not in this voucher (the page never offers to leave them out)
   if (r.refused && r.refused.length) { const inV = new Set(v.employees.map((e) => nkey(e.name))), outV = r.refused.filter((n) => !inV.has(nkey(n))); if (outV.length) r.notInVoucher = outV; }
@@ -470,7 +492,13 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
   } else if (r.ok && r.existed && !(prevSent && prevSent.xml === xml)) {
     r = { ok: false, state: "failed", msg: "Tally already has part " + v.part + " under FinCom’s id from an earlier send FinCom has no record of. Check that part in Tally (Day Book) before anything more is posted: FinCom sends nothing that could pay someone twice.", said: String((x && (x.message || x.word)) || "").slice(0, 300) };
     d.sent = { xml: prevSent ? prevSent.xml : null, at: prevSent ? prevSent.at || at() : at(), via: via.id, where: via.where, unknown: true };
-  } else d.sent.answered = r.ok ? "ok" : r.state === "failed" && r.said && x && x.message ? "refused" : "";
+  } else {
+    d.sent.answered = r.ok ? "ok" : r.state === "failed" && r.said && x && x.message ? "refused" : "";
+    // next-fix-exact-rewrite (review 2): a plain refusal (the bridge's refusedByTally: Tally made nothing and said errors)
+    // frees the id on the bridge's record and in the cloud, so the part may go again under it (free); one Tally answered with
+    // an exception (needs review, accepted) or with no such word keeps it held: settled from Tally's copy (settleParts)
+    if (d.sent.answered === "refused" && x.refusedByTally === true && x.accepted !== true && x.needsReview !== true) d.sent.free = true;
+  }
   if (r.job && !d.job) d.job = r.job;
   r.at = at();
   d.results[v.id] = r; d.state = r.ok ? "posted" : r.state === "sent" ? "posting" : "failed";
@@ -635,6 +663,8 @@ const partNoOf = tpPartNo;
 export const unconfirmedR = (r) => !!(r && r.ok && r.unconfirmed && !String(r.tallyId || "").trim());
 // the drafts the owner said are not in Tally (a sent_check answered "Not in Tally: offer it again"), as the night reads them
 export const retriedOf = (prior) => new Set((prior || []).filter((p) => p && p.kind === "sent_check" && p.state === "resolved" && !p.undone && ((p.evidence || [])[0] || {}).t === "retry").map((p) => String(p.key)));
+// a day (yyyy-mm-dd) as the owner reads it: "30-Nov"
+const dayWords = (day) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(day || "")); return m ? m[2] + "-" + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[1]) - 1] : String(day || ""); };
 const dayOf = (d, built, ym) => String((((d && d.vouchers) || [])[0] || {}).date || (built && built.date) || lastDay(ym)).slice(0, 10);
 // drafts: the month's drafts (changed in place, saved; a part in Tally with no draft gets one); built: {id: the part
 // built now}; o: {forJournal, now, readMonth, pay, books, prior}
@@ -668,20 +698,27 @@ export async function settleParts(co, e, drafts, built, A, g = G, o = {}) {
     await found(d, t, id);
   }
   for (const d of mine) {
-    const r = (d.results || {})[d.id] || {}, unc = unconfirmedR(r), open = unanswered(d) || unc, wasOk = !!r.ok && !unc, t = parts[d.id];
+    // next-fix-exact-rewrite (review 2): a part whose earlier send Tally refused, or that an earlier posting held (heldBy),
+    // keeps its FinCom id held (the bridge's record and the cloud's list of ids may count it sent): it is settled from
+    // Tally's copy like an unanswered send, and once its day was read 5 minutes after that send without it, retired
+    // below and its people posted under a fresh part id (never sent under the held id again)
+    const r = (d.results || {})[d.id] || {}, unc = unconfirmedR(r), held = !r.ok && ((!!r.heldBy && !r.earlierOk && !r.earlierHeld) || !!(d.sent && d.sent.answered === "refused" && !d.sent.free)), open = unanswered(d) || unc || held, wasOk = !!r.ok && !unc, t = parts[d.id];
     if ((t && t.found) || d.retiredBy) continue;
     if (!open && !(wasOk && o.forJournal) && !(wasOk && t && t.deleted)) continue;
     // (seventh review) a send whose answer was lost carries no posting id: the cloud's posting holding its FinCom id
     const job = r.job || d.job || (open ? ((await partJob(g, co.id, d.id, o.company)) || {}).id : "");
     if (open && await live3(g, job)) { waits.push("On its way to Tally (part " + (d.part || 1) + "): wait for it to finish."); continue; }
     if (!copy) { if (open || o.forJournal) waits.push("FinCom could not read Tally’s copy of the books to settle part " + (d.part || "") + ". Read the books again, then try again."); continue; }
-    const sentAt = [(d.sent && d.sent.at) || "", r.at || ""].sort().pop(), day = dayOf(d, built[d.id], ym);
+    // the held part's send time is its earlier send's (d.sent.at), never the answer's (r.at: a later press's)
+    const sentAt = held ? String((d.sent && d.sent.at) || r.at || "") : [(d.sent && d.sent.at) || "", r.at || ""].sort().pop(), day = dayOf(d, built[d.id], ym);
+    if (held && !freshAfter(copy.dayAt[day], sentAt)) { waits.push("Part " + (d.part || 1) + ": its earlier send (" + String(sentAt).slice(0, 16).replace("T", " ") + ") was not taken by Tally and still holds FinCom’s id for it. Press Update now on the Tally page, then Post: FinCom checks Tally’s " + dayWords(day) + " and sends it as a new entry."); continue; }
     if (!freshAfter(copy.dayAt[day], sentAt)) { if (open || o.forJournal) waits.push("Part " + (d.part || "") + " was sent to Tally at " + String(sentAt).slice(0, 16).replace("T", " ") + " and Tally’s copy of " + day + " is older than this send. Read the books again (FinCom Bridge on the Tally computer brings them in), then try again."); continue; }
     // (sixth review) sent before, the day read since, the id still not in Tally: the owner checks Tally first (Needs you)
     const ver = String(r.at || "-");
     if (unc && !retried.has("sent:" + e.dedupe + ":" + ver)) { waits.push("Not confirmed in Tally: part " + (d.part || "") + " was sent before (the posting computer says so) but is not in Tally’s copy read since. Check Tally (Day Book), then answer it on Needs you."); continue; }
     d.sent = Object.assign({}, d.sent || {}, { answered: "gone", dayGone: day, goneAt: at() });
-    d.results = Object.assign({}, d.results, { [d.id]: { ok: false, state: "failed", msg: "Not in Tally (read from Tally)", said: "not in Tally", at: at() } });
+    d.results = Object.assign({}, d.results, { [d.id]: held ? { ok: false, state: "failed", msg: "FinCom checked Tally’s " + dayWords(day) + ": the earlier send is not there. Press Post: it goes as a new entry.", said: "not in Tally", at: at() }
+      : { ok: false, state: "failed", msg: "Not in Tally (read from Tally)", said: "not in Tally", at: at() } });
     d.state = "failed";
     await A.Drafts.save(co.id, d, "Tally Payroll: part " + (d.part || "") + " is not in Tally (its day read from Tally after it was sent)");
   }
@@ -847,6 +884,7 @@ async function approveTallyPayroll0(e, env = {}) {
   if (differs.length || reuse) {
     const kept = inTally.map((d) => ({ d, x: readVoucherXml(sentXmlOf(d)), no: nPart(d) }));
     const skip = kept.flatMap((k) => k.x.employees.map((x) => x.name)), used = new Set(kept.map((k) => k.no));
+    const exNet = (waitRest || []).reduce((s, v) => s + P(v.net), 0), exGross = (waitRest || []).reduce((s, v) => s + P(v.gross), 0);
     const keptNet = kept.reduce((s, k) => s + P(k.x.net), 0), keptGross = kept.reduce((s, k) => s + P(((k.d.vouchers || [])[0] || {}).gross), 0);
     const onSheet = new Set(p.vouchers.flatMap((v) => v.employees.map((x) => fold(x.name))));
     let rest = null, canWhy = "";
@@ -855,13 +893,16 @@ async function approveTallyPayroll0(e, env = {}) {
     else if (kept.some((k) => k.x.employees.some((x) => nowNet.get(fold(x.name)) !== P(x.amount)))) canWhy = "the parts in Tally have other amounts than the sheet";
     else {
       const all = skip.length >= onSheet.size;
-      const r0 = all ? { vouchers: [], problems: [], missing: [] } : prepare(Object.assign({}, base, { skip }));
+      // next-fix-exact-rewrite (review 2): the employees held back for Tally (the Payroll page's split) stay out of the new
+      // parts too, and their part keeps its own number and id
+      const exNames = waitRest ? waitRest.flatMap((v) => v.employees.map((x) => x.name)) : [], skip2 = skip.concat(exNames), restNos = (waitRest || []).map((v) => Number(v.part) || 0), restIds = (waitRest || []).map((v) => partNoOf(v.id));
+      const r0 = all ? { vouchers: [], problems: [], missing: [] } : prepare(Object.assign({}, base, { skip: skip2 }));
       const freeNo = (k, u) => { const out = []; for (let i = 1; out.length < k; i++) if (!u.has(i)) out.push(i); return out; };
-      const nos = freeNo(r0.vouchers.length, used), idn = freeNo(r0.vouchers.length, new Set(Array.from(usedIds).concat(Array.from(used))));
-      const r1 = all || !r0.vouchers.length ? r0 : prepare(Object.assign({}, base, { skip, partNo: (i) => nos[i], idNo: (i) => idn[i], parts: kept.length + r0.vouchers.length }));
+      const nos = freeNo(r0.vouchers.length, new Set(Array.from(used).concat(restNos))), idn = freeNo(r0.vouchers.length, new Set(Array.from(usedIds).concat(Array.from(used), restNos, restIds)));
+      const r1 = all || !r0.vouchers.length ? r0 : prepare(Object.assign({}, base, { skip: skip2, partNo: (i) => nos[i], idNo: (i) => idn[i], parts: kept.length + r0.vouchers.length + restNos.length }));
       const rg = r1.vouchers.reduce((s, v) => s + P(v.gross), 0), rn = r1.vouchers.reduce((s, v) => s + P(v.net), 0);
       if (r1.problems.length || r1.missing.length) canWhy = r1.problems[0] || "a pay head to pick";
-      else if (keptNet + rn !== net || keptGross + rg !== gross) canWhy = "the parts in Tally have other amounts than the sheet";
+      else if (keptNet + rn !== net - exNet || keptGross + rg !== gross - exGross) canWhy = "the parts in Tally have other amounts than the sheet";
       else rest = r1.vouchers;
     }
     // (third review) what was accepted is kept as a fingerprint of the differences (each employee's amounts by pay head
