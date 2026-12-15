@@ -204,17 +204,23 @@ func TestExactFixOneNamePerMaster(t *testing.T) {
 	}
 }
 
-// never a name the outgoing XML does not carry: two names posted that Tally holds as one are refused, not merged
+// never a name the outgoing XML does not carry. The same master named two ways in one entry (case, spaces) goes as
+// Tally's one name (Tally takes both as it): not refused (review of 9a2342770), said in the log
 func TestExactFixOneToOne(t *testing.T) {
 	exactHome(t)
+	logAt := fixLogSize()
 	ix := fixSeed(t, fixEmployees())
 	x := "<VOUCHER VCHTYPE=\"Journal\" ACTION=\"Create\">\n<DATE>20261130</DATE>\n<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>Salary Made Up Payable</LEDGERNAME>\n<AMOUNT>-20.00</AMOUNT>\n" +
 		"<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>Made Up Category</CATEGORY>\n" +
 		"<COSTCENTREALLOCATIONS.LIST>\n<NAME>Made Up E6</NAME>\n<AMOUNT>-10.00</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n" +
 		"<COSTCENTREALLOCATIONS.LIST>\n<NAME>made up  e6</NAME>\n<AMOUNT>-10.00</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n" +
 		"</CATEGORYALLOCATIONS.LIST>\n</ALLLEDGERENTRIES.LIST>\n</VOUCHER>\n"
-	if _, _, why := exactRewrite(ix, x); why == "" {
-		t.Fatal("two names posted made one in Tally's form")
+	y0, n0, why0 := exactRewrite(ix, x)
+	if why0 != "" || n0 != 3 || strings.Count(y0, "<NAME>Made Up E6&#13;&#10;</NAME>") != 2 {
+		t.Fatalf("the same master named two ways: %q %d %s", why0, n0, y0)
+	}
+	if l := fixLogSince(logAt); !strings.Contains(l, `exact names: "Made Up E6" and "made up  e6" in one entry are one employee or cost centre in Tally, sent as "Made Up E6\r\n"`) {
+		t.Errorf("not said in the log:\n%s", l)
 	}
 	// each changed name, from and to, with the hidden characters shown
 	y, ch, why := exactRewriteNames(ix, exVoucher("Salary Made Up Payable", "Made Up Category", []string{"Made Up E9", e6, "Made Up E1"}, "Basic Made Up"))

@@ -539,7 +539,7 @@ type exactChange struct{ lk, from, to string }
 
 // exactRewrite with each name it changed, in the order met (next-fix-exact-rewrite: listed in the log, one line an entry).
 // Only one to one: a name becomes Tally's exact form of that same name (the same once hidden characters, spaces and
-// letter case are left out), never another; two names posted differently that would go as one master are refused
+// letter case are left out), never another; two names posted differently that go as one master are said in the log
 func exactRewriteNames(ix *exactIndex, x string) (string, []exactChange, string) {
 	if ix == nil {
 		return x, nil, ""
@@ -547,6 +547,7 @@ func exactRewriteNames(ix *exactIndex, x string) (string, []exactChange, string)
 	var ch []exactChange
 	why := ""
 	sentAs := map[string]string{} // lookup kind + the name as sent -> the name as posted (unescaped)
+	twice := map[string]bool{}
 	sub := func(re *regexp.Regexp, lk string, s string) string {
 		return re.ReplaceAllStringFunc(s, func(m string) string {
 			if why != "" {
@@ -564,9 +565,11 @@ func exactRewriteNames(ix *exactIndex, x string) (string, []exactChange, string)
 				why = "FinCom did not send this entry: the name “" + exactShown(posted) + "” would have gone to Tally as another name."
 				return m
 			}
-			if was, had := sentAs[lk+"\x00"+sent]; had && !strings.EqualFold(was, posted) {
-				why = "FinCom did not send this entry: “" + exactShown(was) + "” and “" + exactShown(posted) + "” are one " + exKindWords[lk] + " in Tally (named “" + exactShown(sent) + "” once hidden characters are left out). Write the name the same way in both places, then post again."
-				return m
+			// the same master named two ways in one entry (letter case, spaces): both go as Tally's one name, as Tally itself
+			// would take them; said in the log only (review of 9a2342770: such entries post fine, refusing them adds no safety)
+			if was, had := sentAs[lk+"\x00"+sent]; had && !strings.EqualFold(was, posted) && !twice[lk+"\x00"+sent] {
+				twice[lk+"\x00"+sent] = true
+				writeLog("  exact names: " + exactLogName(was) + " and " + exactLogName(posted) + " in one entry are one " + exKindWords[lk] + " in Tally, sent as " + exactLogName(e))
 			}
 			sentAs[lk+"\x00"+sent] = posted
 			if e == p[2] {
