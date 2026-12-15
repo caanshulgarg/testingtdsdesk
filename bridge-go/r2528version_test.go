@@ -11,7 +11,7 @@ import (
 )
 
 func TestR2528Version(t *testing.T) {
-	if BridgeVersion != "2.5.28" || !newerVersion("2.5.28", "2.5.27") || newerVersion("2.5.27", "2.5.28") {
+	if BridgeVersion != "2.5.29" /* 2.5.29 (r2529version_test.go) */ || !newerVersion("2.5.28", "2.5.27") || newerVersion("2.5.27", "2.5.28") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.28-test-sheet.txt", "../docs/bridge-2.5.28-notes.md"} {
@@ -30,7 +30,7 @@ func TestR2528Version(t *testing.T) {
 		t.Error("no dated line for 2.5.28")
 	}
 	line := group(`(?m)^(First table: .*)$`, al, 1)
-	for _, w := range []string{"allowed for 2.5.28 by the owner's decision of 2026-12-14 (2.5.28: no request added or changed", "when the fix is ready.. make it live",
+	for _, w := range []string{"as for 2.5.28 by the owner's decision of 2026-12-14 (2.5.28: no request added or changed" /* 2.5.29 names the line (r2529version_test.go) */, "when the fix is ready.. make it live",
 		"as for 2.5.27 by the owner's decision of 2026-12-12"} {
 		if !strings.Contains(line, w) {
 			t.Errorf("the decision line does not say %q", w)

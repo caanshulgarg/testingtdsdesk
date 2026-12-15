@@ -1,0 +1,20 @@
+FINCOM BRIDGE 2.5.29 - TEST SHEET (2.5.28's sheet, docs/bridge-2.5.28-test-sheet.txt, still applies; 2.5.29's changes here)
+
+File:        FinComBridge-Setup-2.5.29.exe (not built yet: the fingerprint goes here when it is)
+             The paper: docs/bridge-2.5.29-notes.md. Branch next-fix-exact-rewrite.
+
+2.5.29 adds and changes no request and asks nothing new of Tally. It changes only how the bridge writes master names
+inside a posting and what it says about them in its log. The same rules as before: each request stopped at 2 s, one
+request at a time, postings first, never while someone is typing in Tally, only this user's own Tally, tally.ini never
+written. Use the test company ZZ TEST with made-up names, on a test computer.
+
+ 1. A retyped employee posts after one refusal. In ZZ TEST, retype a made-up employee's name in Tally (for example
+    add or remove a trailing space). Post a payroll voucher for that employee from FinCom. Check: if Tally first
+    answers "'name' does not exist", the bridge's log says so for that one name; post again after the next check
+    (or press Post again): created 1 of 1. No other employee's name changes.
+ 2. The bridge log shows the names it adjusted. Post a made-up payroll voucher whose employee or pay head carries a
+    hidden character in Tally. Check: the log has a line "names sent as Tally has them: ..." listing each name
+    from -> to with hidden characters shown (\r\n, \t, \x04), and one line "exact names (ZZ TEST): ..." for the
+    posting. A posting with nothing to adjust says "no name rewritten".
+ 3. Nothing else changes. Post an ordinary made-up voucher to ZZ TEST. Check: created 1 of 1, under 2 s; while
+    someone is typing in Tally it waits until the typing stops, then goes; the bridge keeps its id, port and link.

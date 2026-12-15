@@ -1,0 +1,51 @@
+package main
+
+// bridge 2.5.29 (next-fix-exact-rewrite, 15-Dec-2026; the owner: "Ok.. make it live"): the version.
+// No request added or changed and nothing new asked of Tally: only the master names inside a posting's existing Import
+// (exactnames2527.go, post.go, jobs.go): one name per master rewritten one to one, the named employee re-read after
+// Tally's "does not exist", every rewritten name logged; the allow-list's table and its hash are 2.5.28's.
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestR2529Version(t *testing.T) {
+	if BridgeVersion != "2.5.29" || !newerVersion("2.5.29", "2.5.28") || newerVersion("2.5.28", "2.5.29") {
+		t.Fatalf("version %s", BridgeVersion)
+	}
+	for _, f := range []string{"../docs/bridge-2.5.29-test-sheet.txt", "../docs/bridge-2.5.29-notes.md"} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(tallyAllowList) != r2521Requests+1 {
+		t.Errorf("2.5.29 adds no request: %d on the allow-list", len(tallyAllowList))
+	}
+	if h := allowListHash(allowListRows()); h != "bf2b82ca3c0af1f960513ec5b4a8ffe2793013871aa13ba8453b6db9f097bf6f" {
+		t.Errorf("the table changed: %s", h)
+	}
+	al := readText("../docs/tally-allowlist.md")
+	if !strings.Contains(al, "(re-measured on 2026-12-15 for 2.5.29: nothing new to measure, no request added or changed, the table and its hash as 2.5.28's") {
+		t.Error("no dated line for 2.5.29")
+	}
+	line := group(`(?m)^(First table: .*)$`, al, 1)
+	for _, w := range []string{"allowed for 2.5.29 by the owner's decision of 2026-12-15 (2.5.29: no request added or changed", "Ok.. make it live",
+		"as for 2.5.28 by the owner's decision of 2026-12-14"} {
+		if !strings.Contains(line, w) {
+			t.Errorf("the decision line does not say %q", w)
+		}
+	}
+	sheet := readText("../docs/bridge-2.5.29-test-sheet.txt")
+	for _, w := range []string{"FinComBridge-Setup-2.5.29.exe", "ZZ TEST", "typing", "2 s", "made-up", "does not exist", "exact names", "Nothing else changes"} {
+		if !strings.Contains(sheet, w) {
+			t.Errorf("the 2.5.29 test sheet does not say %q", w)
+		}
+	}
+	notes := strings.Join(strings.Fields(readText("../docs/bridge-2.5.29-notes.md")), " ")
+	for _, w := range []string{"one to one", "does not exist", "hidden characters", "two ways", "tally.ini", "No request added or changed", "exactfix_test.go"} {
+		if !strings.Contains(notes, w) {
+			t.Errorf("the 2.5.29 notes do not say %q", w)
+		}
+	}
+}
