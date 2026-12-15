@@ -309,9 +309,8 @@ with sync_playwright() as p:
     check13("")
     E("() => { suggestAll(B().rows, true); }")
     check13(", suggested again")
-    x = xml("c1")
-    ok("<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-12345.00</AMOUNT>\n<CATEGORYALLOCATIONS.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<COSTCENTREALLOCATIONS.LIST>\n<NAME>Kavita Rao</NAME>\n<AMOUNT>-12345.00</AMOUNT>\n</COSTCENTREALLOCATIONS.LIST>\n</CATEGORYALLOCATIONS.LIST>" in x and cost_alloc_shape(x) == "",
-       "(13) posted: the payment of no month's net (within what she is owed), the whole amount to Kavita Rao's cost centre (%s)" % x[:900])
+    xc = xml("c1")
+    ok("<AMOUNT>-12345.00</AMOUNT>" in xc and "CATEGORYALLOCATIONS" not in xc and "neither salary nor a month" in row("c1")["why"], "(13) posted: the cheque naming her but no salary or month: the payable line unsplit, said")
     xm = xml("m1")
     ok("<AMOUNT>-60000.00</AMOUNT>" in xm and "CATEGORYALLOCATIONS" not in xm, "(13) posted: more than Arjun Nair is owed: the payable line unsplit, never a capped split")
     xp = xml("p1")
@@ -324,6 +323,27 @@ with sync_playwright() as p:
        "(13) the person's other ledger on the part: freed; the later payment no longer closes the month (%s)" % row("p2")["label"])
     all_keys = E("() => B().rows.flatMap(r => (r.sal && r.sal.keys) || [])")
     ok(len(all_keys) == len(set(all_keys)), "(13) no employee-month on two lines (%s)" % all_keys)
+
+    # (13b) two open months (Oct, Nov): a SALARY payment of Arjun's of no month's net within what he is owed: the whole
+    # amount to his cost centre; a part confirmed by the person (their saved rule to Salary Payable): the rest still closes
+    # the month, the split kept
+    TB = [("q1", "2026-12-05", 30000, "NEFT DR-HDFC0001236-MEERA PILLAI-NETBANK-SALARY NOV"),
+          ("q2", "2026-12-06", 50000, "NEFT DR-HDFC0001235-ARJUN NAIR-NETBANK-SALARY"),
+          ("q3", "2026-12-07", 22000, "NEFT DR-HDFC0001236-MEERA PILLAI-NETBANK-SALARY NOV BAL"),
+          ("q4", "2026-12-08", 10000, "NEFT DR-HDFC0001236-MEERA PILLAI-NETBANK-SALARY")]
+    E(RESET, [EMPS, ["202610", "202611"], TB, []]); E(SPLIT, EMPS); pg.wait_for_timeout(300)
+    q2 = row("q2"); x = xml("q2")
+    ok(q2["label"] == "Salary: Arjun Nair (\u20b950,000.00; not the net of a month, so not settled against one)" and "<COSTCENTREALLOCATIONS.LIST>\n<NAME>Arjun Nair</NAME>\n<AMOUNT>-50000.00</AMOUNT>" in x and cost_alloc_shape(x) == "",
+       "(13b) a salary payment of no month's net, within what he is owed: the whole amount to Arjun Nair's cost centre (%s)" % q2["label"])
+    E("() => { const b = B(); setLedgerFor([b.rows.find(x => x.id === 'q1')], 'Salary Payable'); }"); pg.wait_for_timeout(200)
+    E("() => { const b = B(); const r = b.rows.find(x => x.id === 'q3'); r.state = 'attention'; r.ledger = ''; r.sal = null; r.userSet = false; const r4 = b.rows.find(x => x.id === 'q4'); Object.assign(r4, {state: 'attention', ledger: '', sal: null, userSet: false}); suggestAll(b.rows, true); }"); pg.wait_for_timeout(200)
+    rl = E("() => B().rules.map(r => [r.key, r.ledger, r.auto])"); q1, q3 = row("q1"), row("q3")
+    ok(q1["led"] == "Salary Payable" and part("q1").startswith("202611|meerapillai~3000000~") and q3["label"] == "Rest of Nov 2026 salary: Meera Pillai" and keys("q3") == ["202611|meerapillai"] and (q3["sal"] or {}).get("cc"),
+       "(13b) the part confirmed (rule %s): the rest still closes the month, its split kept (%s, %s)" % (rl, q1, q3))
+    q4 = row("q4")
+    ok(q4["src"] == "salary" and q4["st"] == "ready" and q4["label"] == "Part of Oct 2026 salary: Meera Pillai (\u20b910,000.00 of \u20b952,000.00)" and part("q4").startswith("202610|meerapillai~") and not (q4["sal"] or {}).get("cc"),
+       "(13b) a weak one (a part of Oct, her one open month now) under the person's rule to Salary Payable: the salary note and split, Ready by the rule, not 'Saved rule' (Oct not kept by employee in Tally here: no split) (%s)" % q4)
+    ok(q3["src"] == "salary" and q3["st"] == "ready", "(13b) the rest: the salary match, Ready by the person's automatic rule (%s)" % q3["st"])
 
     # (14) the review of the change: a payment of no month's net is weak: a bill, an account number, history, a ledger by
     # name or UPI wins over it; never rent, EMI, cash, travel, a gift, an invoice...; a bulk one never to a business payee,

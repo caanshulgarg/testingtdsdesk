@@ -636,7 +636,8 @@ function suggestRow(row, ctx){
   const rule = findRule(ctx, d, dir);
   // a payment of the client's payroll (src/js/22-bank-salary.js): before a saved rule unless the rule names another ledger
   const sal = dir === "out" && typeof bankSalaryMatch === "function" ? bankSalaryMatch(row, ctx, rule) : null;
-  if (sal && sal.ledger && !sal.weak) return sal;
+  // (a weak one too when the person's saved rule is to the payable)
+  if (sal && sal.ledger && (!sal.weak || rule && exactLedger(rule.ledger) === sal.ledger)){ if (sal.weak) sal.weak(); return sal; }
   if (rule){
     const l = exactLedger(rule.ledger);
     if (l) return {ledger: l, level: rule.auto ? "auto" : "suggest", why: "Saved rule: " + (d.name || d.upi || "this narration") + " \u2192 " + l, label: "Saved rule", source: "rule"};

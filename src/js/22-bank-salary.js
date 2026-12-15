@@ -152,7 +152,7 @@ function bankSalaryMatch(row, ctx, rule){
   const paidOf = k => { let p = 0; taken.forEach(t => { if (t.startsWith(k + "~")) p += +t.split("~")[1] || 0; }); return p; };
   const openOf = m => m.emps.filter(e => !taken.has(e.key) && !e.paid).map(e => Object.assign({}, e, {before: paidOf(e.key)})).map(e => Object.assign(e, {due: e.net - e.before})).filter(e => e.due > 1);
   const rs = p => "₹" + INR.format(p / 100);
-  let hit = null, one = null, part = null, dues = 0;
+  let hit = null, one = null, part = null, dues = 0, sw = false;
   for (const m of months){
     const o = openOf(m).filter(e => Math.abs(e.due - amt) <= 1), named = o.filter(e => bankSalNamed(row, e)), short = named.length ? null : bankSalShort(row, o);
     if (named.length === 1 || short){ hit = {ym: m.ym, emps: [named[0] || short]}; break; }
@@ -168,7 +168,8 @@ function bankSalaryMatch(row, ctx, rule){
     if (by.size > 1 || !by.size && (!BSAL_WORD.test(row.narr || "") || BSAL_BIZ.test((row.dec && row.dec.name) || "") || /\d{9,}|\bA\/?C\b|\bACCOUNT\b/i.test(row.narr || ""))) return null;
     if (by.size){
       // a part only when the narration says salary or names the month (a cheque to an employee is no part of a month)
-      const k = by.keys().next().value, said = bankSalNamedMonth(row.narr), m0 = months[0], cur = d8.slice(0, 6), sw = said || BSAL_WORD.test(row.narr || "");
+      const k = by.keys().next().value, said = bankSalNamedMonth(row.narr), m0 = months[0], cur = d8.slice(0, 6);
+      sw = !!said || BSAL_WORD.test(row.narr || "");
       const mine = (said && m0 && (m0.ym === said || m0.ym.slice(4) === said) ? [m0] : months.filter(m => m.ym < cur)).map(m => openOf(m).find(e => e.key === m.ym + "|" + k)).filter(Boolean);
       one = by.get(k);
       dues = months.reduce((t, m) => t + ((openOf(m).find(e => e.key === m.ym + "|" + k) || {}).due || 0), 0);
@@ -191,7 +192,9 @@ function bankSalaryMatch(row, ctx, rule){
   if (hit) cc = bankSalCentres(b.cid, hit, payable, amt);
   else for (const m of months){ cc = bankSalCentres(b.cid, {ym: m.ym, emps: one ? [one] : []}, payable, amt); cm = m.ym; if (cc.cc || cc.why) break; }
   // (one employee, no month: split only up to what the employee is owed; more: the payable whole, never a capped split)
-  if (cc.cc && one && !hit && amt > dues) cc = {why: rs(amt) + " is more than the salary " + one.name + " is owed (" + rs(dues) + "), so it is posted to " + payable + " whole, not split by employee."};
+  // (H2: a name alone, no salary word or month: the payable whole, said)
+  if (cc.cc && one && !hit && !sw) cc = {why: "The narration says neither salary nor a month, so it is posted to " + payable + " whole, not split by employee."};
+  else if (cc.cc && one && !hit && amt > dues) cc = {why: rs(amt) + " is more than the salary " + one.name + " is owed (" + rs(dues) + "), so it is posted to " + payable + " whole, not split by employee."};
   const ccWhy = cc.why ? " " + cc.why : cc.cc ? " Posted to " + (cc.cc.length === 1 ? "the employee's cost centre" : "each employee's cost centre") + " in Tally" + (cc.cc.length === 1 && (!hit || part) ? ", the whole amount," : ",") + " as " + bankSalMonLabel(cm) + "'s payroll entry keeps " + payable + " by employee." : "";
   const why = part ? note + ": " + mon + "'s net pay on the salary sheet " + rs(part.net) + (part.before ? ", " + rs(part.before) + " paid before" : "") + "; the rest, " + rs(part.due - amt) + ", is still open." :
     hit ? note + " (" + (e1 && e1.before ? rs(amt) + ", the rest of the net pay " + rs(e1.net) + " on the salary sheet: " + rs(e1.before) + " paid before" : "net pay " + rs(hit.emps.reduce((s, e) => s + e.due, 0)).slice(1) + " on the salary sheet, not paid yet") + ")." : note + ".";
