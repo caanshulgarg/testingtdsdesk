@@ -22,7 +22,22 @@ const TCloud = {
   ingestUrl(){ return Cloud.cfg().url.replace(/\/+$/, "") + "/functions/v1/tally-ingest"; },
   iso(d8){ return String(d8).slice(0, 4) + "-" + String(d8).slice(4, 6) + "-" + String(d8).slice(6, 8); },
   d8(iso){ return String(iso || "").replace(/-/g, "").slice(0, 8); },
-  rpc(fn, args, q){ return Cloud.api("rpc/" + fn + (q || ""), {method: "POST", body: args || {}}); },
+  rpc(fn, args, q){
+    // FinCom Bridge 2.5.31 (the owner's "Ok" of 16-Dec-2026): Update now carries the client it was pressed for, so the
+    // Tally computer reads that company only (wantUpdate); every caller of tally_want_update goes this way
+    if (fn === "tally_want_update" && !q) return this.wantUpdate(args || {});
+    return Cloud.api("rpc/" + fn + (q || ""), {method: "POST", body: args || {}});
+  },
+  // Update now for a client through FinCom's cloud: tally-ingest's wake "now" (the same computers tally_want_update wakes,
+  // and the client's company kept for their heartbeat's answer: updateNow {companies}); a cloud without it (400), or any
+  // failure, asks tally_want_update as before (the bridge then reads every company open). The answer as the RPC's: {ok, devices}
+  async wantUpdate(args){
+    try {
+      const j = await TCloudUp.post({kind: "wake", what: "now", client: args.p_client}, {});
+      if (j && j.ok === true && typeof j.asked === "number") return {ok: j.asked > 0, devices: j.asked, companies: Array.isArray(j.companies) ? j.companies : []};
+    } catch (e){ /* an older cloud, or not reached: the RPC below */ }
+    return Cloud.api("rpc/tally_want_update", {method: "POST", body: args});
+  },
   // a list function, a thousand rows at a time (the database gives at most that many in one answer)
   // Audit 22-Nov-2026 (speed-db 4): each page is a call of its own, so a ledger written by live sync between two pages
   // moves the next page by one and a row comes twice (a trial balance that does not tally). A row seen on two pages: the

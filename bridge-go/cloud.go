@@ -1090,8 +1090,11 @@ func beatOnce() {
 		}
 		// Update now pressed in FinCom on another computer; postings waiting: started, never waited for here. Neither is
 		// stopped by "Pause background reading"
-		if truthy(r.json["updateNow"]) {
-			go wakeUpdate("")
+		// 2.5.31 (the owner's "Ok" of 16-Dec-2026): {companies:[…]} from a cloud that knows what was pressed: those only;
+		// plain true (an older cloud, or a press from an older FinCom): every company open, as before
+		if un := r.json["updateNow"]; truthy(un) {
+			cos := strs(obj(un)["companies"])
+			go wakeUpdateFor(cos)
 		}
 		if toInt(r.json["posts"]) > 0 && cfgB("AllowImport") && readOnlyWhy() == "" && postTaking.CompareAndSwap(false, true) {
 			go func() { defer postTaking.Store(false); cloudPostTake() }()
@@ -1818,6 +1821,8 @@ func syncCloudPosts() {
 				// rebuilt 2.1.4: sent when Tally stopped answering, being looked for by its FinCom id (state "unknown"); the
 				// FinCom id found in Tally already (sameId); the company's GUID not the one held (guidMismatch)
 				"outcomeUnknown": truthy(r["outcomeUnknown"]), "sameId": truthy(r["sameId"]), "guidMismatch": truthy(r["guidMismatch"]),
+				// 2.5.31: Tally set it aside in its Import Exceptions (no word in its reply); the number the bridge gave it
+				"parked": truthy(r["parked"]), "numberGiven": truthy(r["numberGiven"]),
 				// fault 1: accepted by Tally (CREATED/ALTERED with a voucher id), not confirmed yet: never failed, never sent again
 				"accepted": truthy(r["accepted"]), "lastVchId": str(r["lastVchId"]), "acceptedAt": str(r["acceptedAt"]), "held": truthy(r["held"]),
 				// round 15 (03-Oct-2026): posted by Tally's reply (byReply, batchN, batchEnd, vchId only when the request held one

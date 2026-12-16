@@ -30,7 +30,10 @@ func readImportResult(text string) M {
 		case ignored > 0:
 			msg = "Tally ignored it (it may already exist)."
 		case exceptions > 0:
-			msg = "Tally reported an exception. Check the ledger names and the voucher type."
+			// 2.5.31: Tally's reply carries only the count (EXCEPTIONS, no LINEERROR); the reason is only in Tally's own
+			// Import Exceptions list. On the owner's Tally (16-Dec-2026): mostly "Voucher No. is missing" (a voucher type
+			// numbered by hand, Manual numbering, and no VOUCHERNUMBER sent), a few "Referenced master is missing"
+			msg = "Tally reported an exception. Check the ledger names and the voucher type. Tally keeps it in its Import Exceptions list (its reply does not say why): usually a voucher number missing where the voucher type is numbered by hand, or a ledger or other master not in Tally."
 		default:
 			msg = "Tally did not create it."
 		}
@@ -357,6 +360,12 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	// person altered since the job's own check is older than the part too; no answer or no numbers: not known (the
 	// part, if Tally makes it only partly, then needs review whole); the send itself never waits on it
 	preAlt, preKnown := partCounter(port, company, r.kind)
+	// 2.5.31 (the owner's decision of 16-Dec-2026, vchno2531.go): a voucher FinCom sent without a number goes with the
+	// next number of its type in this company (a type numbered by hand parks it in Tally's Import Exceptions otherwise)
+	given := map[string]string{}
+	if r.kind == "voucher" {
+		r.items, given = fillVchNumbers(company, r.items)
+	}
 	t0 := time.Now()
 	sentAt := t0.Format(time.RFC3339)
 	raw, err := invokeTally(fin, port, r.envelope(company), importTimeoutSec(len(r.items)))
@@ -387,6 +396,14 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 		}
 		if r.kind == "voucher" {
 			b["vchDate"], b["vchType"] = voucherDateType(x)
+		}
+		if no := given[str(id)]; no != "" {
+			b["vchNumber"], b["numberGiven"] = no, true // 2.5.31: the number the bridge gave it (FinCom sent none)
+		}
+		// 2.5.31: excepted with no word from Tally (its reply carries only the count): Tally set it aside in its Import
+		// Exceptions list; it is not in the books (the settle and retire rules as before)
+		if exc > 0 && len(lineErr) == 0 && !trusted {
+			b["parked"] = true
 		}
 		if trusted {
 			b["ok"], b["verified"], b["byReply"], b["message"] = true, false, true, ""

@@ -229,7 +229,7 @@ function empXml(e, n = 1) {
 // (next-payroll-xml, bridge 2.5.30) Tally refused every voucher with no ledger line ("created 0 of 1, exceptions 1", no
 // reason). Now exactly the voucher TallyPrime 3.0, 5.1 and 7.1 took by XML import (tally-versions
 // .github/tally-spike/payrollv.ps1 PayslipXml, read back as PR-NOV): the header in that order (PERSISTEDVIEW, ASPAYSLIP,
-// VCHENTRYMODE, NARRATION; no ISCOSTCENTRE, no VOUCHERNUMBER: Tally numbers it) and ONE party line before the category,
+// VCHENTRYMODE, NARRATION; no ISCOSTCENTRE; 2.5.31: VOUCHERNUMBER optional, after PARTYLEDGERNAME, the bridge gives one) and ONE party line before the category,
 // LEDGERENTRIES.LIST of the salary payable (the same name as PARTYLEDGERNAME, ISDEEMEDPOSITIVE No, ISPARTYLEDGER Yes)
 // with the net: minus the sum of the employees' AMOUNTs, to the paisa (Tally makes the pay heads' ledger lines itself)
 export function netPaise(v) { return -(v.employees || []).reduce((s, e) => s + P(e.amount), 0); }
@@ -271,7 +271,11 @@ const RE = {
   ph: new RegExp("^<PAYHEADALLOCATIONS\\.LIST>\\n<PAYHEADNAME>" + TN + "</PAYHEADNAME>\\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\\n<PAYHEADSORTORDER>" + N + "</PAYHEADSORTORDER>\\n<AMOUNT>" + A + "</AMOUNT>\\n</PAYHEADALLOCATIONS\\.LIST>\\n"),
   empEnd: /^<\/EMPLOYEEENTRIES\.LIST>\n/,
   tail: /^<\/CATEGORYENTRY\.LIST>\n<\/VOUCHER>\n?$/,
+  // bridge 2.5.31 (payrollimport.go rePrNo): an optional VOUCHERNUMBER where Tally's own export puts it, right after
+  // PARTYLEDGERNAME (a type numbered by hand); the bridge gives one when none is sent
+  no: new RegExp("^(<DATE>\\d{8}</DATE>\\n<EFFECTIVEDATE>\\d{8}</EFFECTIVEDATE>\\n<VOUCHERTYPENAME>" + TN + "</VOUCHERTYPENAME>\\n<PARTYLEDGERNAME>" + TN + "</PARTYLEDGERNAME>\\n)<VOUCHERNUMBER>" + T + "</VOUCHERNUMBER>\\n"),
 };
+const MAX_NUMBER = 50;
 const realDate = (d) => { const y = +d.slice(0, 4), m = +d.slice(4, 6), dd = +d.slice(6, 8); const t = new Date(Date.UTC(y, m - 1, dd)); return y >= 1900 && y < 2100 && t.getUTCMonth() === m - 1 && t.getUTCDate() === dd; };
 const textOK = (raw, max) => printable(xunesc(raw), max);
 // (prNameOK) a master's name: as textOK, and also a line break, a tab, the reserved-name marker or a no-break space,
@@ -285,6 +289,10 @@ export function validatePayrollXml(x) {
   if (byteLen(s) > MAX_VOUCHER_BYTES) return bad("larger than one request may be (" + byteLen(s) + " bytes)");
   if (!(m = s.match(RE.open))) return bad("not a payroll voucher's opening (VCHTYPE, ACTION=\"Create\", OBJVIEW=\"" + VIEW + "\", no REMOTEID)");
   const vt = m[1]; s = s.slice(m[0].length);
+  { const n = s.match(RE.no);
+    if (n){ const u = xunesc(n[4]);
+      if (!u.trim() || chars(u) > MAX_NUMBER || /[\u0000-\u001f\u007f]/.test(u)) return bad("the voucher number is empty, longer than 50 letters, or carries a line break or another control character");
+      s = n[1] + s.slice(n[0].length); } }
   if (!(m = s.match(RE.head))) return bad("the date, type, salary payable ledger, narration, pay slip flags or category is not as the spec has it");
   if (m[1] !== m[2] || !realDate(m[1])) return bad("the date is not a real date, or the effective date differs");
   if (m[3] !== vt) return bad("VOUCHERTYPENAME differs from VCHTYPE");

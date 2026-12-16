@@ -1,0 +1,31 @@
+FINCOM BRIDGE 2.5.31 - TEST SHEET (2.5.30's sheet, docs/bridge-2.5.30-test-sheet.txt, still applies; 2.5.31's changes here)
+
+File:        FinComBridge-Setup-2.5.31.exe (sha256 SETUP_SHA256)
+             The paper: docs/bridge-2.5.31-notes.md. Branch next-bridge-2531.
+
+2.5.31 adds no request and no new kind of request. Update now sends fewer of the requests already sent, and a posted
+voucher carries a VOUCHERNUMBER when FinCom sends none. The same rules as before: each request stopped at 2 s, one
+request at a time, postings first, never while someone is typing in Tally, only this user's own Tally, tally.ini never
+written. Use the test company ZZ TEST with made-up names; open a second made-up company in the same Tally.
+
+ 1. Update now for one company.
+    Check: open ZZ TEST and the second company in Tally; in FinCom press Update from Tally on ZZ TEST's client. You
+    should see in the bridge's log "Update from Tally: asked for now, for ZZ TEST only", and nothing read of the other.
+ 2. Only the changed and recent days.
+    Check: after a nightly (or first) read, alter one made-up entry dated about 40 days back, then press Update now. You
+    should see "Update now reads N day(s): the last 7 day(s), and 1 more changed in Tally since change number ...", one
+    TDSDeskKeepList request, and Day Book requests for that day and the last 7 days only, each under 2 s.
+ 3. The back-off ends at a press, the typing gate does not.
+    Check: make Tally slow on purpose (a large report open) until the log says "Leaving Tally alone until hh:mm"; the
+    Tally page says "Tally did not answer in time ... Press Update now to try again at once." Press Update now: you
+    should see "Update now pressed: Tally is no longer left alone". Then type in Tally and press again: it waits while
+    you type (typing), then reads.
+ 4. A voucher number where the type is numbered by hand.
+    Check: set ZZ TEST's Payment and Payroll voucher types to Manual numbering; post a made-up bank payment and a
+    made-up payroll month from FinCom. You should see "created 1 of 1" (not "exceptions 1"), the log line "sent with
+    voucher number ...", the next number of that type in Tally, and the number shown on FinCom's posting.
+ 5. An entry Tally sets aside.
+    Check: post a made-up voucher naming a ledger Tally does not have. You should see FinCom say Tally keeps it in its
+    Import Exceptions list, the entry not in the books, and the settle rules as before.
+ 6. Nothing else changes. Post an ordinary made-up voucher with its own number. Check: created 1 of 1, under 2 s, the
+    number as FinCom sent it; the nightly catch-up still reads the whole year.

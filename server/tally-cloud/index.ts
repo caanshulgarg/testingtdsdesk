@@ -212,6 +212,12 @@
 //   {kind:"wake", what:"open", client}             -> (2.1.3) a client opened in FinCom: its Tally computer is woken on its
 //                                                       own channel ("open", {company}) for one light update
 //   {kind:"wake", what:"active"}                   -> (2.1.3) FinCom in use: the nightly catch-up waits 15 quiet minutes
+//   {kind:"wake", what:"now", client}              -> (FinCom Bridge 2.5.31; the owner's "Ok" of 16-Dec-2026) Update now
+//                                                       for the client's company: the computers tally_want_update wakes
+//                                                       (the same rule: cosOf) get want_update_at and info.nowFor[company]
+//                                                       in one write; their beat's answer says updateNow:{companies}
+//                                                       (updatenow.js). {ok, asked, devices, companies}; a cloud before
+//                                                       this answers 400 and FinCom asks tally_want_update instead
 //   {kind:"wake", what:"ledgers", client}          -> (2.1.4) a bill's ledger chooser opened with a list older than the last
 //                                                       posting: the Tally computer is woken ("ledgers", {company, at}) to
 //                                                       read the ledger list; at most one a minute per company ({debounced})
@@ -249,6 +255,7 @@ import { packMonth, monthEnd } from "./monthpack.js";
 import { isJsonText, jsonScanner, elemXml } from "../_shared/tallyjson.js";
 import { linkDevice, beatNewOpen, cleanCompany, latestEntryDay, linkPlace, coTrim } from "./linknow.js";   // next-tally-linknow: a company open in Tally is linked at a click
 import { gateTrack, checkWindow, busyWhy, peerNear } from "./updategate.js";   // migration 139: the gated rollout of bridge updates
+import { pendingOldPress, nowForAdd, updateNowAnswer } from "./updatenow.js";   // bridge 2.5.31: Update now for the company pressed
 import { periodPace, speedOf, speedBooks, olderNextMax, fastOn } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
 import { renameRefused } from "./renamerefusal.js";   // FINCOM-CLOUD-STAGING-7: a rename the guard refuses is an answer, not a fault (left out of Sentry)
 import { storeFailReport } from "./recorderfail.js";   // migration 225: a recorder line the database could not store goes to Sentry (codes only)
@@ -3102,13 +3109,16 @@ function updateOf(b: any) {
 // next-fix-read-any-bridge (07-Nov-2026, staging; bridge 2.5.5): an Update now that waited on a computer (someone working in
 // Tally, a posting, FinCom reading) said nothing for up to 30 minutes. The bridge now says why its run waits: a known reason,
 // its plain words (300 letters at most), since when (an ISO time only), and an update queued behind it; anything else dropped
-const KEEP_WAITS = ["userInTally", "tallyYoung", "fincomReading", "posting", "stopped", "other"];
+// bridge 2.5.31: also "backoff" (Tally left alone after a failure, until when: an ISO time) and "upload" (what was read going
+// to the cloud); a press of Update now ends either at once
+const KEEP_WAITS = ["userInTally", "tallyYoung", "fincomReading", "posting", "stopped", "other", "backoff", "upload"];
 function keepWaitOf(b: any) {
   const w = b?.keepWait;
   if (!w || typeof w !== "object" || Array.isArray(w) || !KEEP_WAITS.includes(w.reason)) return {};
   const s = (v: unknown, n: number) => typeof v === "string" ? v.slice(0, n) : "";
   const since = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(s(w.since, 40)) ? s(w.since, 40) : "";
-  return { keepWait: { reason: w.reason, words: s(w.words, 300), since, ...(s(w.queued, 300) ? { queued: s(w.queued, 300) } : {}) } };
+  const until = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(s(w.until, 40)) ? s(w.until, 40) : "";
+  return { keepWait: { reason: w.reason, words: s(w.words, 300), since, ...(until ? { until } : {}), ...(s(w.queued, 300) ? { queued: s(w.queued, 300) } : {}) } };
 }
 // ROUND 103 (1d): the tray's old-days test (read only), its last result as the bridge says it: the company, the line
 // ("0.21 s / 0.34 s / 0.18 s · no freeze", or the reason it stopped), each day's time; nothing else kept
@@ -4794,14 +4804,14 @@ function openOn(d: any) {
 }
 async function wakeFor(firm: string, body: any, userId = "") {
   if (body.what === "stock") return await stockWake(firm, body, userId);   // 2.5.2 (migration 134)
-  const what = body.what === "open" ? "open" : body.what === "active" ? "active" : body.what === "ledgers" ? "ledgers" : "";
-  if (!what) return reply(400, { ok: false, error: "Say what: open, active or ledgers." });
+  const what = body.what === "open" ? "open" : body.what === "active" ? "active" : body.what === "ledgers" ? "ledgers" : body.what === "now" ? "now" : "";
+  if (!what) return reply(400, { ok: false, error: "Say what: open, active, ledgers or now." });
   const at = new Date().toISOString();
   let links: { company: string; device_id: string }[] = [];
-  if (what === "open" || what === "ledgers") {
+  if (what === "open" || what === "ledgers" || what === "now") {
     const { data } = await db.from("tally_companies").select("company, device_id").eq("firm_id", firm).eq("client_id", String(body.client || ""));
     links = ((data || []) as any[]).filter((r: any) => r.device_id || r.company);
-    if (!links.length) return reply(200, { ok: true, woken: 0, ...(what === "ledgers" ? { asked: 0, notLinked: true } : {}) });
+    if (!links.length) return reply(200, { ok: true, woken: 0, ...(what === "ledgers" || what === "now" ? { asked: 0, notLinked: true } : {}), ...(what === "now" ? { devices: 0 } : {}) });
   }
   const { data: all } = await db.from("tally_devices").select("*").eq("firm_id", firm);
   // the companies of this client a key is woken for: its own (the company's computer), those open there, all for the caller's own key
@@ -4809,6 +4819,21 @@ async function wakeFor(firm: string, body: any, userId = "") {
     return [...new Set(links.filter((r) => r.device_id === d.id || mine || o.has(coName(r.company))).map((r) => r.company))]; };
   const devs = what === "active" ? (all || []) : (all || []).filter((d: any) => cosOf(d).length > 0);
   let woken = 0;
+  // FinCom Bridge 2.5.31 (the owner's "Ok" of 16-Dec-2026): Update now for this client's company. The computers
+  // tally_want_update (migration 54) wakes, by the same rule (cosOf), are asked in one write each: want_update_at (as the
+  // database function sets it; the beat tells the bridge once) and info.nowFor, the companies pressed (updatenow.js). An
+  // older FinCom's press still to be told is kept as every company (NOW_ALL), never narrowed to this one
+  if (what === "now") {
+    let asked = 0;
+    const told = new Set<string>();
+    for (const d of (devs || []).filter((x: any) => !x.revoked)) {
+      const prev = (d.info && typeof d.info === "object") ? d.info : {}, cos = cosOf(d);
+      const nowFor = nowForAdd(prev.nowFor, cos, at, pendingOldPress(d.want_update_at, d.want_sent_at, prev.nowFor));
+      const { error: ue } = await db.from("tally_devices").update({ info: { ...prev, nowFor, activityAt: at }, want_update_at: at }).eq("id", d.id);
+      if (!ue) { asked++; cos.forEach((c) => told.add(c)); }
+    }
+    return reply(200, { ok: true, asked, devices: asked, companies: [...told].sort() });
+  }
   // 2.1.4: a bill's ledger chooser opened with a list older than the last posting: the computer reads the ledger list
   // ("ledgers", {company, at}); the time kept in info.ledgers for the heartbeat's answer. At most one a minute per
   // company here; the bridge itself reads at most once every few minutes
@@ -5378,9 +5403,12 @@ Deno.serve(sentry.wrap(async (req) => {
         // 2.3.1 (2.3.0 review, cloud Lows): the computer's row was read before the bind; a refusal of THIS bridge's id that
         // the bind has just cleared (the id is this computer's own again) is not written back. Another bridge's is kept
         if (boundOwn && boundOwn === me.id && (info as any).idRefused?.bridge === me.id) delete (info as any).idRefused;
-        // build 197: someone pressed Update now on another computer: the bridge is told in this answer, once
+        // build 197: someone pressed Update now on another computer: the bridge is told in this answer, once. Bridge 2.5.31
+        // (the owner's "Ok" of 16-Dec-2026): {companies} when every press since it was last told named its company
+        // (updatenow.js; an older bridge reads the object as true: every company), else plain true as before
         const want = (dev as any).want_update_at, sent = (dev as any).want_sent_at;
         const updateNow = !!want && (!sent || Date.parse(want) > Date.parse(sent));
+        const updateNowSaid = updateNow ? updateNowAnswer(want, sent, (prevInfo as any).nowFor) : false;
         await db.from("tally_devices").update(updateNow ? { info, want_sent_at: want } : { info }).eq("id", dev.id);
         // migration 155 (the owner, 10-Nov-2026: a link belongs to the company and the firm, never to a person or a bridge): a
         // linked company this bridge's own record lists open, whose link has no Tally GUID yet, takes the GUID from it (never
@@ -5535,7 +5563,7 @@ Deno.serve(sentry.wrap(async (req) => {
           auto.full.splice(0, auto.full.length, ...keepFull);
         }
         if (auto.full.length) { const at = new Date().toISOString(); for (const c of auto.full) ledgers[c] = at; console.log("tally-ingest beat: the full ledger list asked", dev.id, JSON.stringify(auto.full)); }
-        return reply(200, { ok: true, updateNow, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight, ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
+        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight, ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
       }
       case "make_main": return await makeMain(dev, bridgeOf(dev, body, false).id);
       case "posts_take": {

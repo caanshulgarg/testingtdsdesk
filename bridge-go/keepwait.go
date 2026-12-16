@@ -16,6 +16,7 @@ var (
 	keepWaitCode  string
 	keepWaitLog   string
 	keepWaitSince time.Time
+	keepWaitUntil time.Time // 2.5.31: when the wait ends by itself (a back-off); zero when not known
 )
 
 // under the run (keepWorker): the reason code and the log's words ("" , "": not waiting)
@@ -28,7 +29,15 @@ func setKeepWait(code, words string) {
 	if code == "" {
 		keepWaitSince = time.Time{}
 	}
-	keepWaitCode, keepWaitLog = code, words
+	keepWaitCode, keepWaitLog, keepWaitUntil = code, words, time.Time{}
+}
+
+// 2.5.31: a wait that ends by itself at until (the back-off after a failure)
+func setKeepWaitUntil(code, words string, until time.Time) {
+	setKeepWait(code, words)
+	keepWaitMu.Lock()
+	keepWaitUntil = until
+	keepWaitMu.Unlock()
 }
 
 // the reason code of the run's wait now ("" when no run waits)
@@ -49,6 +58,15 @@ func keepWaitWords(code, logWords string) string {
 		return "Waiting: FinCom is reading from Tally on this computer. Reading starts when that is done."
 	case "posting":
 		return "Waiting: a posting into Tally is going on. Reading starts after it."
+	case "backoff":
+		// 2.5.31: Tally did not answer a request in time; the bridge leaves it alone a few minutes (1 to 30, longer after
+		// each failure). A press of Update now ends this wait at once (never the wait while someone types in Tally)
+		if logWords == "" {
+			logWords = "for a few minutes"
+		}
+		return "Waiting: Tally did not answer in time, so the bridge leaves it alone " + logWords + ". Press Update now to try again at once."
+	case "upload":
+		return "Sending what was read from Tally to FinCom's cloud. An Update now pressed meanwhile starts at once."
 	case "stopped":
 		if logWords == "" {
 			logWords = "reading from Tally is stopped on this computer"
@@ -64,7 +82,7 @@ func keepWaitWords(code, logWords string) string {
 // the beat's keepWait: nil when no run waits and nothing is queued
 func keepWaitBeat() any {
 	keepWaitMu.Lock()
-	code, lw, since := keepWaitCode, keepWaitLog, keepWaitSince
+	code, lw, since, until := keepWaitCode, keepWaitLog, keepWaitSince, keepWaitUntil
 	keepWaitMu.Unlock()
 	kwMu.Lock()
 	running, pending := kwRunning, kwPending
@@ -74,6 +92,10 @@ func keepWaitBeat() any {
 	}
 	kwMu.Unlock()
 	if !running || code == "" {
+		// 2.5.31: no run, but Tally left alone after a failure: said too (an event in that time reads nothing)
+		if u := anyBackoff(); !running && !u.IsZero() {
+			return M{"reason": "backoff", "words": keepWaitWords("backoff", "until "+u.Format("15:04")), "since": "", "until": u.UTC().Format(time.RFC3339)}
+		}
 		return nil
 	}
 	words := keepWaitWords(code, lw)
@@ -84,6 +106,9 @@ func keepWaitBeat() any {
 		words += " An Update now reads on after " + keepNowWaitWords() + " at most, in short parts, giving way while you type."
 	}
 	out := M{"reason": code, "words": words, "since": since.UTC().Format(time.RFC3339)}
+	if !until.IsZero() {
+		out["until"] = until.UTC().Format(time.RFC3339) // 2.5.31
+	}
 	if pk != "" {
 		what := map[string]string{"now": "Update now", "nightly": "The nightly catch-up", "ledgers": "A ledger list", "light": "A light update"}[pk]
 		if what == "" {

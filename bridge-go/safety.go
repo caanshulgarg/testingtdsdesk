@@ -767,7 +767,11 @@ func sendReadGuard(company, guid string, alter int64, count int) {
 	if alter > 0 {
 		alt = alter
 	}
-	r := invokeCloud(M{"kind": "read_guard", "company": company, "guid": guid, "alter": alt, "count": count}, 30)
+	var cnt any = count
+	if count < 0 {
+		cnt = nil // 2.5.31: a quick pass read some days only: no count (the cloud keeps the year's)
+	}
+	r := invokeCloud(M{"kind": "read_guard", "company": company, "guid": guid, "alter": alt, "count": cnt}, 30)
 	if r.code == 200 && r.json != nil && str(r.json["state"]) == "needs_baseline" {
 		writeLog("Keeping " + company + ": FinCom's cloud marks this company as needing its books again (" + str(r.json["why"]) + ")")
 		setKeepTrouble(company, "FinCom's cloud marks this company as needing its books again: "+str(r.json["why"]))

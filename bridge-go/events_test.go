@@ -330,13 +330,11 @@ func TestBackoffSendsNothing(t *testing.T) {
 		t.Fatalf("the back-off: %d line(s)", logLines("Leaving Tally alone until"))
 	}
 	sent := s.count("")
-	// events during the back-off: another client opened, Update now, the nightly catch-up
+	// events during the back-off: another client opened, the nightly catch-up
 	evMu.Lock()
 	openSeen = map[string]time.Time{}
 	evMu.Unlock()
 	wakeOpen(zz, "opened in FinCom")
-	waitIdle(t)
-	wakeUpdate("")
 	waitIdle(t)
 	startKeepRun(runReq{kind: "nightly", why: "test"})
 	waitIdle(t)
@@ -346,6 +344,14 @@ func TestBackoffSendsNothing(t *testing.T) {
 	}
 	if logLines("Leaving Tally alone until") != 1 {
 		t.Fatalf("during the back-off the log says it %d times", logLines("Leaving Tally alone until"))
+	}
+	// 2.5.31 (the owner's "Ok" of 16-Dec-2026): a person's press of Update now ends the back-off and the run goes on to
+	// Tally (before 2.5.31 it waited the back-off out); this Tally is still on the request it did not answer, so the
+	// bridge's own small check holds the request back, and the back-off starts again (from its first step)
+	wakeUpdate("")
+	waitIdle(t)
+	if logLines("Update now pressed: Tally is no longer left alone") != 1 || logLines("Leaving Tally alone until") != 2 || logLines("is busy: it did not answer a request") != 1 {
+		t.Fatalf("the press did not end the back-off:\n%s", readText(logFile()))
 	}
 }
 

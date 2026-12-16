@@ -111,15 +111,13 @@ func wakeOpen(company, source string) bool {
 }
 
 // b. Update now: read now (not stopped by "Pause background reading"); company "" for every company open in Tally
+// 2.5.31: a press (quick2531.go wakeUpdateFor): only that company, its Tally no longer left alone, the recent and changed days
 func wakeUpdate(company string) {
-	noteUse()
-	askLinksFor(company) // next-bridge-248: a company just linked in FinCom goes at the next push, not 5 minutes later
-	requestKeepNow()
-	r := runReq{kind: "now", why: "Update now"}
-	if company != "" {
-		r.only = []string{company}
+	if strings.TrimSpace(company) == "" {
+		wakeUpdateFor(nil)
+		return
 	}
-	startKeepRun(r)
+	wakeUpdateFor([]string{company})
 }
 
 // a posting went into Tally: once it is finished, the entries posted go into the copy and on to the cloud (one light

@@ -818,7 +818,8 @@ func route(w http.ResponseWriter, r *http.Request, path string, qs url.Values, b
 				// Update now pressed in FinCom on this computer (b): read now, also while background reading is paused
 				setCfg("KeepInStep", true)
 				saveConfig()
-				wakeUpdate(str(o["company"]))
+				// 2.5.31: the company asked for (FinCom puts it in the address; an older FinCom too): that company only
+				wakeUpdate(or(str(o["company"]), co))
 			}
 		}
 		return keepStatus(co), nil

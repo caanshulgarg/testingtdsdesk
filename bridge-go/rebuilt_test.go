@@ -87,6 +87,7 @@ type standTally struct {
 	lastMaster    string                   // the MasterID of the last voucher an Import made (LASTVCHID)
 	importAltered bool                     // an Import answers ALTERED n (CREATED 0): this Tally altered an entry it had
 	importSkip    func(x string) bool      // round 7: a voucher of a batch this Tally refuses (counted in ERRORS, not made)
+	importExcept  func(x string) bool      // 2.5.31: a voucher this Tally sets aside in Import Exceptions (EXCEPTIONS, no LINEERROR)
 	storeParty    func(p string) string    // round 7: the party as this Tally keeps it (nil: as sent)
 	// round 18 (2.1.9): how this Tally applies the period of a request (nil: plain yyyymmdd SVFROMDATE/SVTODATE only);
 	// the Content-Type of every request (the stand decodes a body sent as UTF-16 by its Content-Type)
@@ -623,7 +624,7 @@ func newStandTally(t *testing.T) *standTally {
 			if imp != nil {
 				create, delay = imp(id, body)
 			}
-			made, errs := 0, 0
+			made, errs, excs := 0, 0, 0
 			lineErrs := ""
 			if create {
 				for _, m := range regexp.MustCompile(`<LEDGER NAME="([^"]+)"[^>]*>[\s\S]*?<PARENT>([^<]*)</PARENT>`).FindAllStringSubmatch(body, -1) {
@@ -654,6 +655,10 @@ func newStandTally(t *testing.T) *standTally {
 						errs++
 						continue
 					}
+					if f.importExcept != nil && f.importExcept(x) {
+						excs++
+						continue
+					}
 					narr := html.UnescapeString(group(`<NARRATION>([^<]*)</NARRATION>`, x, 1))
 					if f.storeNarr != nil {
 						narr = f.storeNarr(narr)
@@ -682,7 +687,7 @@ func newStandTally(t *testing.T) *standTally {
 			if f.importAltered {
 				created, altered = 0, made
 			}
-			_, _ = w.Write([]byte(fmt.Sprintf("<ENVELOPE><BODY><DATA><IMPORTRESULT><CREATED>%d</CREATED><ALTERED>%d</ALTERED><ERRORS>%d</ERRORS><EXCEPTIONS>0</EXCEPTIONS>%s</IMPORTRESULT>%s</DATA></BODY></ENVELOPE>", created, altered, errs, lv, lineErrs)))
+			_, _ = w.Write([]byte(fmt.Sprintf("<ENVELOPE><BODY><DATA><IMPORTRESULT><CREATED>%d</CREATED><ALTERED>%d</ALTERED><ERRORS>%d</ERRORS><EXCEPTIONS>%d</EXCEPTIONS>%s</IMPORTRESULT>%s</DATA></BODY></ENVELOPE>", created, altered, errs, excs, lv, lineErrs)))
 			return
 		}
 		ansi := f.ansi

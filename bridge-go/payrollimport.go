@@ -67,7 +67,30 @@ var (
 	rePrPay  = regexp.MustCompile(`^<PAYHEADALLOCATIONS\.LIST>\n<PAYHEADNAME>` + prName + `</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>` + prSort + `</PAYHEADSORTORDER>\n<AMOUNT>` + prAmt + `</AMOUNT>\n</PAYHEADALLOCATIONS\.LIST>\n`)
 	rePrEnd  = regexp.MustCompile(`^</EMPLOYEEENTRIES\.LIST>\n`)
 	rePrTail = regexp.MustCompile(`^</CATEGORYENTRY\.LIST>\n</VOUCHER>\n?$`)
+	// 2.5.31 (the owner's Tally, 16-Dec-2026: 154 imports in Tally's Import Exceptions, "Voucher No. is missing", the
+	// voucher types numbered by hand): an optional VOUCHERNUMBER, where Tally's own export puts it (payroll244 PR-NOV:
+	// right after PARTYLEDGERNAME): plain text, escaped, 1 to 50 letters, no line break or other control character
+	rePrNo = regexp.MustCompile(`^(<DATE>\d{8}</DATE>\n<EFFECTIVEDATE>\d{8}</EFFECTIVEDATE>\n<VOUCHERTYPENAME>` + prName + `</VOUCHERTYPENAME>\n<PARTYLEDGERNAME>` + prName +
+		`</PARTYLEDGERNAME>\n)<VOUCHERNUMBER>` + prText + `</VOUCHERNUMBER>\n`)
 )
+
+// payrollMaxNumber: a voucher number's letters at most (2.5.31)
+const payrollMaxNumber = 50
+
+// 2.5.31: the head without its VOUCHERNUMBER line (when it has one in its place), and why the number is refused ("" when
+// none, or a good one)
+func prTakeNumber(s string) (string, string) {
+	m := rePrNo.FindStringSubmatch(s)
+	if m == nil {
+		return s, ""
+	}
+	no := m[len(m)-1]
+	u := html.UnescapeString(no)
+	if strings.TrimSpace(u) == "" || !prTextOK(no, payrollMaxNumber) || strings.IndexFunc(u, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return s, "the voucher number is empty, longer than 50 letters, or carries a line break or another control character"
+	}
+	return m[1] + s[len(m[0]):], ""
+}
 
 // an Import Data request that carries a payroll voucher (its id is payrollImportID)
 func isPayrollImport(x string) bool { return isImportRequest(x) && hasPayrollMark(x) }
@@ -198,6 +221,10 @@ func payrollVoucherShape(x string) string {
 	}
 	vt := m[1]
 	s := x[len(m[0]):]
+	s, why := prTakeNumber(s)
+	if why != "" {
+		return why
+	}
 	if m = rePrHead.FindStringSubmatch(s); m == nil {
 		return "the date, type, salary payable ledger, narration, pay slip flags or category is not as the spec has it"
 	}

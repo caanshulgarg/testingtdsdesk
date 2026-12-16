@@ -704,6 +704,11 @@ type keepRun struct {
 	full    map[string]bool // review N3: the companies whose masters this run read in full
 	short   bool            // next-fix-mastersread: runReq.short
 	day     bool            // next-fix-mastersread: runReq.day
+	// 2.5.31 (the owner's "Ok" of 16-Dec-2026): a pressed Update now reads the days changed since the last read and the
+	// last KeepQuickDays only (quick2531.go); the request this run was started with (a held run that gives way to a press
+	// is started again after it: req)
+	quick bool
+	req   runReq
 }
 
 // next-fix-mastersread: the TC of the company list, the company check and the day-book slices: under the 2 s stop.
@@ -1010,21 +1015,34 @@ func (k *keepRun) step(company string, port int, booksFrom string) error {
 	}
 	// a round of the copy's period, a slice at a time; a new round each run, resumed within the run
 	if str(st["round"]) != k.id {
+		// 2.5.31 (the owner's "Ok" of 16-Dec-2026): a pressed Update now reads only the days changed since the last read
+		// and the last KeepQuickDays (quick2531.go); the whole year stays for the nightly and daily catch-ups
+		days, whyYear, qerr := k.quickPlan(company, port, st, td)
+		if qerr != nil {
+			return qerr // gave way (a posting first, or Tally left alone): the plan is made again when Tally is free
+		}
 		st["round"], st["roundNext"], st["roundDays"], st["roundN"] = k.id, str(st["from"]), 0, 0
+		st["roundAlter"] = nil
+		if a := k.alter[company]; a > 0 {
+			st["roundAlter"] = a // Tally's change number at this round's company check: the next quick pass starts above it
+		}
+		delete(st, "quick")
+		if days != nil {
+			st["quick"] = toAny(days)
+		} else if k.quick && whyYear != "" {
+			writeLog("Keeping " + company + ": Update now reads the whole year this time (" + whyYear + ")")
+		}
 		if toInt(st["slice"]) <= 0 {
 			st["slice"] = 31
 		}
 		save()
 	}
-	for str(st["roundNext"]) <= td && inBudget() && k.holdNow() == "" {
-		f := str(st["roundNext"])
+	quick := st["quick"] != nil
+	for inBudget() && k.holdNow() == "" {
 		sl := maxI(1, minI(31, toInt(st["slice"])))
-		t := addDays(f, sl-1)
-		if e := monthEnd(f[:6]); t > e {
-			t = e // a slice never crosses a month's end
-		}
-		if t > td {
-			t = td
+		f, t, more := roundSlice(st, sl, td)
+		if !more {
+			break
 		}
 		t1 := time.Now()
 		dtc := k.checkTC()  // third review T5: an Update now reading on (or a run nobody pressed): each day-book request under the 2 s stop
@@ -1084,7 +1102,8 @@ func (k *keepRun) step(company string, port int, booksFrom string) error {
 			st["dayFail"] = toInt(st["dayFail"]) + 1
 			if toInt(st["dayFail"]) >= 3 {
 				addKeepSkipped(st, f)
-				st["roundNext"], st["dayFail"] = addDays(f, 1), 0
+				roundPast(st, f)
+				st["dayFail"] = 0
 				save()
 				return fmt.Errorf("Tally could not give %s after 3 tries (%s); going on from the next day, that day tried again at the next Update now", f, err.Error())
 			}
@@ -1105,7 +1124,8 @@ func (k *keepRun) step(company string, port int, booksFrom string) error {
 		}
 		st["skipped"] = toAny(left)
 		writeKeepMonth(dir, f[:6], st)
-		st["roundNext"], st["dayFail"] = addDays(t, 1), 0
+		roundPast(st, t)
+		st["dayFail"] = 0
 		st["roundDays"], st["roundN"] = toInt(st["roundDays"])+changed, toInt(st["roundN"])+n
 		if aim := keepTargetSec(); sec < aim/3 && sl < 31 {
 			st["slice"] = minI(31, sl*2)
@@ -1116,8 +1136,22 @@ func (k *keepRun) step(company string, port int, booksFrom string) error {
 		writeLog(fmt.Sprintf("Keeping %s: day book %s-%s, %d entries (%.1fs), %d day(s) changed; saved", company, f, t, n, sec, changed))
 		keepRest(time.Duration(math.Max(500, sec*1000)) * time.Millisecond)
 	}
-	if str(st["roundNext"]) <= td {
+	if _, _, more := roundSlice(st, 1, td); more {
 		save()
+		return nil
+	}
+	if a := toI64(st["roundAlter"]); a > 0 {
+		st["readAlter"] = a // 2.5.31: every change up to this number is in the copy (the next quick pass asks above it)
+	}
+	if quick {
+		// 2.5.31: a quick pass: never "the whole year read" (roundAt stays the last whole year's), never a read-fault check
+		// (a quiet week reads 0 entries rightly), and the read guard without a count (the cloud keeps the year's)
+		delete(st, "quick")
+		st["next"], st["quickAt"], st["trouble"] = addDays(td, 1), nowS(), nil
+		save()
+		writeLog(fmt.Sprintf("Keeping %s: Update now read the changed and recent days (%d entries); %d day(s) changed since the last read", company, toInt(st["roundN"]), toInt(st["roundDays"])))
+		sendReadGuard(company, str(st["guid"]), companyAlter(company), -1)
+		k.caughtUp = true
 		return nil
 	}
 	st["next"], st["roundAt"], st["trouble"] = addDays(td, 1), nowS(), nil
@@ -1186,6 +1220,11 @@ type runReq struct {
 	// while someone works in Tally (it gives up after 2 minutes held, as a light run), not while reading is paused
 	short bool
 	day   bool // the daily catch-up (daycatch.go): never the night's key, never the nightly-only retries
+	// 2.5.31: a pressed Update now (wakeUpdateFor): its day-book pass reads only recent and changed days (quick2531.go)
+	quick bool
+	// 2.5.31: the held run this pressed Update now took over (kwNowQueued): started again once the Update now is over, so
+	// the press reads only its own company and the held run's own work is not lost
+	then *runReq
 }
 
 func runRank(kind string) int {
@@ -1221,6 +1260,11 @@ func startKeepRun(r runReq) bool {
 			kwPending = &c
 		} else {
 			m := *kwPending
+			// 2.5.31: a merged run reads the day book quickly only when no part of it wants the whole year
+			m.quick = !runWantsYear(m) && !runWantsYear(r)
+			if m.then == nil {
+				m.then = r.then
+			}
 			if runRank(r.kind) > runRank(m.kind) {
 				m.kind, m.why = r.kind, r.why
 			}
@@ -1315,7 +1359,8 @@ func keepWorker(r runReq) {
 	_ = saveFile(pidf, fmt.Sprint(os.Getpid()))
 	_ = saveFile(sp("keep.ver"), BridgeVersion)
 	k := &keepRun{tc: &TC{copier: true, readSec: keepNum("KeepReadSec", 120)}, kind: r.kind, only: r.only, light: r.kind == "light", force: r.kind == "now", once: true, told: map[string]bool{},
-		id: fmt.Sprint(time.Now().UnixNano()), alter: map[string]int64{}, short: r.short, day: r.day, full: map[string]bool{}}
+		id: fmt.Sprint(time.Now().UnixNano()), alter: map[string]int64{}, short: r.short, day: r.day, full: map[string]bool{},
+		quick: r.quick && r.kind == "now" && !r.short, req: r}
 	kwMu.Lock()
 	kwRun = k
 	kwMu.Unlock()
@@ -1335,6 +1380,12 @@ func keepWorker(r runReq) {
 		if next == nil || stopping() || !startKeepRun(*next) {
 			kwNowForget() // fourth review: no stale press time when the queued run is not started
 		}
+		// 2.5.31: the held run this Update now took over goes on after it (queued behind the next run, or started now)
+		if r.then != nil && !stopping() {
+			again := *r.then
+			again.then = nil
+			startKeepRun(again)
+		}
 	}()
 	what := map[string]string{"light": "Light update", "now": "Update from Tally", "nightly": "Nightly catch-up", "ledgers": "Ledger list"}[r.kind]
 	if r.day {
@@ -1350,6 +1401,8 @@ func keepWorker(r runReq) {
 	case "now":
 		if r.short {
 			writeLog(what + " of " + strings.Join(r.only, ", ") + " (" + r.why + "): each request 2 s at most, not while someone works in Tally")
+		} else if len(r.only) > 0 {
+			writeLog("Update from Tally: asked for now, for " + strings.Join(r.only, ", ") + " only")
 		} else {
 			writeLog("Update from Tally: asked for now")
 		}
@@ -1418,7 +1471,7 @@ func keepWorker(r runReq) {
 			}
 			// third review T2: an Update now queued behind this held run (nightly, ledger wake, light): this run gives way
 			// to it at once; the Update now starts next, waits KeepNowWaitSec at most from when it was pressed, then reads on
-			if r.kind != "now" && kwNowQueued(code == "userInTally") {
+			if r.kind != "now" && kwNowQueued(code == "userInTally", k.req) {
 				why = "an Update now came in and goes first"
 				writeLog(what + ": waiting, " + hold + "; an Update now came in: it goes first (this run's progress is kept)")
 				break
@@ -1466,7 +1519,9 @@ func keepWorker(r runReq) {
 					why = "Tally is left alone until " + u.Format("15:04")
 					break
 				}
-				sleepUntil(u)
+				// 2.5.31: said in the beat (keepWait backoff, until); a press of Update now ends the wait at once
+				setKeepWaitUntil("backoff", "until "+u.Format("15:04"), u)
+				sleepBackoff(u)
 				continue
 			}
 			// which companies are open: asked once a run
@@ -1560,7 +1615,8 @@ func keepWorker(r runReq) {
 				why = "Tally is left alone until " + wait.Format("15:04")
 				break
 			}
-			sleepUntil(wait)
+			setKeepWaitUntil("backoff", "until "+wait.Format("15:04"), wait) // 2.5.31: said in the beat; a press ends it
+			sleepBackoff(wait)
 			continue
 		}
 		sleepOrStop(time.Duration(minI(5, keepNum("KeepCycleSec", 5))) * time.Second)
@@ -1568,18 +1624,7 @@ func keepWorker(r runReq) {
 	setKeepWait("", "") // third review T7: no longer waiting, whatever comes next (the leases, the last push)
 	keepReleaseLeases()
 	// what came in goes on to the cloud before this stops (a few minutes at most; Tally is not asked)
-	until := time.Now().Add(10 * time.Minute)
-	if kwNowNext() {
-		// fourth review: an Update now waits behind this run: one push, then it starts at once (it pushes as it goes)
-		invokeCloudPush()
-		until = time.Now()
-	}
-	for time.Now().Before(until) && !stopping() {
-		if invokeCloudPush() == 0 {
-			break
-		}
-		sleepOrStop(10 * time.Second)
-	}
+	keepUploadAfter(10 * time.Minute)
 	switch {
 	case k.light && k.allDone:
 		_ = saveFile(lightFile(), nowS())
@@ -1780,14 +1825,18 @@ var (
 
 // an Update now is queued behind this run; the run gives way to it now (userInTally: someone in Tally, the Update now
 // then reads on at once if it was pressed KeepNowWaitSec ago or more). The queued run takes over this run's companies
-func kwNowQueued(userInTally bool) bool {
+func kwNowQueued(userInTally bool, held runReq) bool {
 	kwMu.Lock()
 	defer kwMu.Unlock()
 	if kwPending == nil || kwPending.kind != "now" {
 		return false
 	}
-	if kwRun != nil && len(kwRun.only) == 0 {
-		kwPending.only = nil // this run read every company: so does the Update now that takes over
+	// 2.5.31 (the owner's "Ok" of 16-Dec-2026): the Update now reads only what it was pressed for; the held run is started
+	// again after it (then), its own companies and kind kept. Before 2.5.31 the Update now took over every company
+	if kwPending.then == nil && held.kind != "" {
+		h := held
+		h.then = nil
+		kwPending.then = &h
 	}
 	kwNowPress = userInTally && !kwNowAt.IsZero() && time.Since(kwNowAt) >= time.Duration(keepNum("KeepNowWaitSec", 120))*time.Second
 	return true

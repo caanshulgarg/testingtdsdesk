@@ -56,7 +56,7 @@ func TestPayrollVoucherShape(t *testing.T) {
 		"the party line deemed positive":     strings.Replace(x, pl, strings.Replace(pl, "<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>", "<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>", 1), 1),
 		"the party line not the party":       strings.Replace(x, "<ISPARTYLEDGER>Yes</ISPARTYLEDGER>", "<ISPARTYLEDGER>No</ISPARTYLEDGER>", 1),
 		"the party line after the category":  strings.Replace(strings.Replace(x, pl, "", 1), "</CATEGORYENTRY.LIST>\n", "</CATEGORYENTRY.LIST>\n"+pl, 1),
-		"a VOUCHERNUMBER":                    strings.Replace(x, "</VOUCHERTYPENAME>\n", "</VOUCHERTYPENAME>\n<VOUCHERNUMBER>1</VOUCHERNUMBER>\n", 1),
+		"a VOUCHERNUMBER after the type":     strings.Replace(x, "</VOUCHERTYPENAME>\n", "</VOUCHERTYPENAME>\n<VOUCHERNUMBER>1</VOUCHERNUMBER>\n", 1),
 		"2.5.26's order and ISCOSTCENTRE":    strings.Replace(strings.Replace(x, "<PERSISTEDVIEW>PaySlip Voucher View</PERSISTEDVIEW>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n", "", 1), "</NARRATION>\n", "</NARRATION>\n<PERSISTEDVIEW>PaySlip Voucher View</PERSISTEDVIEW>\n<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n", 1),
 		"no payable ledger (party)":          strings.Replace(x, "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>\n", "", 1),
 		"a blank payable ledger":             strings.Replace(x, "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>", "<PARTYLEDGERNAME> </PARTYLEDGERNAME>", 1),
