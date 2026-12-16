@@ -373,6 +373,38 @@ with sync_playwright() as p:
         ok(not r["sal"] and r["src"] != "salary" and not (r["label"] or "").startswith(("Salary:", "Salary payment (", "Part of", "Rest of", "Salary for")), "(14) not salary: %s (%s, %s)" % ([l[3] for l in GL if l[0] == i][0], r["led"], r["label"]))
     ok(not E("() => [...bankLinks(B().rows).p]"), "(14) nothing taken by them")
 
+    # (15) the owner (16-Dec-2026): "while uploading bank statement, still system is not taking payroll name for salary
+    # payment cases": the statement is of the whole year, the salary sheet of Nov only. A payment naming an employee in
+    # Jul-Oct goes to Salary Payable all the same (a note, no month settled); the names as banks write them: cut short,
+    # run together (UPI), the beneficiary after REF of a "NEFT <ref> <NAME> <BANK> <IFSC> REF <NAME> INR" line; an
+    # employee only in Tally's payroll (Tally's name with a line break and spaces); a month named that is not kept settles
+    # no other month. Never: a business of an employee's name, a refund, extra words after the name. (The earlier
+    # sections' lines booked by hand are forgotten here: history to another ledger wins over a payment of no month's net.)
+    FY = [("h1", "2026-09-01", 45500, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012361-SALARY AUG"),
+          ("h2", "2026-10-03", 52000, "IMPS-612345678901-MEERA PILL-HDFC-XXXXXXXX1234-SAL"),
+          ("h3", "2026-08-01", 41000, "UPI-ROHANMEHTA-9876543210@ybl-YESB0YBLUPI-612345678902-SALARY JUL"),
+          ("h4", "2026-10-01", 30000, "NEFT 2026OP1234567890 SANJAY DAS STATE BANK OF INDIA SBIN0001234 REF SANJAY DAS INR 30000"),
+          ("h5", "2026-09-30", 28000, "NEFT DR-UTIB0001234-TARUN BHATIA-NETBANK, MUM-N123456789012362-SALARY SEP"),
+          ("h6", "2026-11-02", 38250.5, "NEFT DR-HDFC0001235-ARJUN NAIR-NETBANK, MUM-N123456789012363-SALARY OCT"),
+          ("h7", "2026-09-05", 41000, "NEFT DR-ICIC0000456-ROHAN METALS-NETBANK, MUM-N123456789012364-INV 77"),
+          ("h8", "2026-09-06", 45500, "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012365-REFUND"),
+          ("h9", "2026-09-07", 52000, "IMPS-612345678909-MEERA PILLAI JEWELLERS-HDFC-XXXXXXXX1234-SAL")]
+    E(RESET, [EMPS, ["202611"], FY, []]); pg.wait_for_timeout(200)
+    E("""() => { S.books.payroll.employees = S.books.payroll.employees.concat([{guid: "emp-t", name: "Tarun  Bhatia \\r\\n", category: "", group: false}]);
+      const b = B(); b.hist = {rows: {}}; b.histVer = (b.histVer || 0) + 1; b.rows.forEach(r => { r.state = 'attention'; r.ledger = ''; r.sal = null; }); suggestAll(b.rows, true); }"""); pg.wait_for_timeout(300)
+    for i, who in (("h1", "Kavita Rao"), ("h2", "Meera Pillai"), ("h3", "Rohan Mehta"), ("h4", "Sanjay Das"), ("h5", "Tarun Bhatia"), ("h6", "Arjun Nair")):
+        r = row(i); amt = [l[2] for l in FY if l[0] == i][0]
+        ok(r["led"] == "Salary Payable" and r["src"] == "salary" and r["label"] == "Salary: %s (\u20b9%s; not the net of a month, so not settled against one)" % (who, E("(a) => INR.format(a)", amt)) and not keys(i) and not part(i) and r["st"] == "suggested",
+           "(15) %s: Salary Payable, the note naming %s, no month settled (%s)" % ([l[3] for l in FY if l[0] == i][0], who, r))
+    for i in ("h7", "h8", "h9"):
+        r = row(i)
+        ok(not r["sal"] and r["src"] != "salary", "(15) not salary: %s (%s, %s)" % ([l[3] for l in FY if l[0] == i][0], r["led"], r["label"]))
+    x4 = xml("h4")
+    ok("<LEDGERNAME>Salary Payable</LEDGERNAME>" in x4 and "<AMOUNT>-30000.00</AMOUNT>" in x4 and "CATEGORYALLOCATIONS" not in x4, "(15) posted: the payable line, whole")
+    # the Nov net paid in December is still Nov's, settled (the year's earlier payments took nothing)
+    E("""() => { const b = B(); b.rows.push({id: "h10", fp: "fp-h10", date: "2026-12-01", debit: 45500, credit: 0, narr: "NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012366-SAL", dec: decodeNarr("NEFT DR-HDFC0001234-KAVITA RAO-NETBANK, MUM-N123456789012366-SAL", "Lotus Demo Works"), ledger: "", state: "attention", balOk: true, why: []}); suggestAll(b.rows, true); }"""); pg.wait_for_timeout(200)
+    ok(keys("h10") == ["202611|kavitarao"] and row("h10")["label"] == "Salary for Nov 2026: Kavita Rao", "(15) Kavita Rao's Nov net paid on 1-Dec: Nov, settled (%s)" % row("h10"))
+
     ok(not errors, "no page errors (%s)" % errors[:3])
 
     # (11) the salary match's own file cannot be fetched: tried once, again at most once a minute, three times a session;
