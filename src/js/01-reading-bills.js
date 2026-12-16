@@ -231,48 +231,68 @@ function datesIn(s){
   return out;
 }
 const OTHER_DATES = /(ack(nowledge?ment)?|due|delivery|dispatch|despatch|order|p\.?\s?o|lr|gr|challan|e-?way(\s*bill)?|supply|payment|ref(erence)?|irn|valid(ity)?|expiry|birth)\.?\s*(no\.?\s*)?(&\s*)?date/i;
-// Lines whose dates are never the bill's: the declaration about the supplier's income-tax returns ("Ack no for FY 2022-23-…
-// dt 17.10.2023", "Don't deduct any extra TDS") and the signature or print stamp ("Digitally signed on 03-11-2026"). A Tally
-// e-invoice read by the built-in OCR lost its "Dated" label, and the date of the declaration was taken (owner, Dec 2026).
-const NOT_BILL_DATES = /(declar|\b(it|income[\s-]*tax)\s*returns?\b|ack(nowledge?ment)?\.?\s*no\.?\s*(for\s*)?(fy|a\.?\s?y)|\b(fy|a\.?y\.?)\s*20\d\d\s*-\s*\d\d|\btds\b|digital+y?\s*signed|signed\s*(on|by|at)|signature\s*date|printed\s*(on|at)|print\s*date|generated\s*on)/i;
-function findDate(lines){
-  // the dates in lines[i] after the label re, else in the next lines up to `ahead` (short lines past the first), skipping
-  // other kinds of dates and lines that are never the bill's
+// Text whose dates are never the bill's: the declaration about the supplier's income-tax returns ("Ack no for FY 2022-23-…
+// dt 17.10.2023", "Don't deduct any extra TDS"), and the signature or print stamp ("Digitally signed on 03-11-2026"). A
+// Tally e-invoice read by the built-in OCR lost its "Dated" label, and the date of the declaration was taken (owner, Dec
+// 2026). Each is a cut point: the line is read up to it, so "Invoice Date 05-11-2026 TDS applicable" still reads.
+const DECL_DATES = /(declar|\b(it|income[\s-]*tax)\s*returns?\b|ack(nowledge?ment)?\.?\s*no\.?\s*(for\s*)?(fy|a\.?\s?y)|\b(fy|a\.?y\.?)\s*20\d\d\s*-\s*\d\d|\btds\b)/i;
+const STAMP_DATES = /(digital+y?\s*signed|signed\s*(on|by|at)|signature\s*date|printed\s*(on|at)|print\s*date|generated\s*on)/i;
+const NOT_BILL_DATES = new RegExp(DECL_DATES.source + "|" + STAMP_DATES.source, "i");
+// labels of the other numbers in a bill's header: a look-ahead for the bill's date stops at them
+const NOT_BILL_LABELS = /(order|challan|dispatch|despatch|reference|\bref\b|delivery|\bp\.?\s?o\b|\blr\b|\bgr\b|e-?way|mode\s*\/?\s*terms|terms\s*of|destination|\bdue\b)/i;
+// the date of a bill: the one by "Invoice Date" / "Dated" / the bill number; strong: only those (not "dt", the
+// e-invoice's Ack Date, or a date wrapped by a narrow cell)
+function findDate(lines, strong){
+  const cutNot = l => { const k = l.search(NOT_BILL_DATES); return k < 0 ? l : l.slice(0, k); };
   // cut out other kinds of dates ("Ack Date : 10-Sep-26", "Reference No. & Date")
   const cutOther = l => l.replace(new RegExp(OTHER_DATES.source + "\\s*[:\\-]?\\s*(\\S+(\\s+\\S+)?)?", "ig"), " ");
+  const stopAt = l => { const k = l.search(new RegExp(OTHER_DATES.source + "|" + NOT_BILL_LABELS.source, "i")); return k < 0 ? null : l.slice(0, k); };
+  // the date after the label on its line, else in the next lines up to `ahead` (short lines past the first); the look-ahead
+  // stops at a line with another number's label ("Buyer's Order No. Dated"), and is not made when the label's own line
+  // goes on to one ("Invoice No. A1 Buyer's Order No. 77")
   const near = (i, at, ahead) => {
-    const d = datesIn(at)[0];
-    if (d) return d;
+    const stop = stopAt(at);
+    const d = datesIn(stop === null ? at : stop)[0];
+    if (d || stop !== null) return d || "";
     for (let k = i + 1; k <= Math.min(i + ahead, lines.length - 1); k++){
       if (k > i + 1 && lines[k].length >= 40) break;
-      if (NOT_BILL_DATES.test(lines[k])) continue;
-      const e = datesIn(cutOther(lines[k]))[0];
-      if (e) return e;
+      const l = cutNot(lines[k]), st = stopAt(l);
+      const e = datesIn(st === null ? l : st)[0];
+      if (e || st !== null) return e || "";
     }
     return "";
   };
-  const label = (re, ahead, cut) => {
+  const label = (re, ahead, opts) => {
+    opts = opts || {};
     for (let i = 0; i < lines.length; i++){
-      if (!re.test(lines[i]) || NOT_BILL_DATES.test(lines[i])) continue;
-      const clean = cut ? cutOther(lines[i]) : lines[i];
+      const line = cutNot(lines[i]);
+      if (!re.test(line) || (opts.skip && opts.skip.test(line))) continue;
+      const clean = opts.keep ? line : cutOther(line);
       if (!re.test(clean)) continue;
-      const d = near(i, clean.slice(clean.search(re)), ahead);
+      const pos = clean.search(re);
+      // "PO No 77 dated 15-10-2026": another number's date
+      if (opts.own && NOT_BILL_LABELS.test(clean.slice(Math.max(0, pos - 30), pos))) continue;
+      let at = clean.slice(pos + clean.match(re)[0].length);
+      // beside the bill number: the date is not the number itself ("Invoice No. 12/11/26")
+      if (opts.afterNo) at = at.replace(/^\.?\s*[:#.\-]?\s*\S*/, " ");
+      const d = near(i, at, ahead);
       if (d) return d;
     }
     return "";
   };
-  const d = label(/(invoice|inv|bill|document|doc)\.?\s*(no\.?\s*(&|and|\/)\s*)?date/i, 2, true) || label(/\bdated?\b/i, 2, true) ||
+  const d = label(/(invoice|inv|bill|document|doc)\.?\s*(no\.?\s*(&|and|\/)\s*)?date/i, 2) || label(/\bdated?\b/i, 2, {own: true}) ||
     // a Tally bill read by OCR: the "Dated" label may be lost, its date beside the bill number under "Invoice No."; in
     // scattered text the date is a few short lines below "Dated"
-    label(/\b(invoice|inv|bill)\.?\s*no\b/i, 2, true) || label(/\bdated\b/i, 4, true) ||
-    label(/\bdt\.?\s/i, 2, true) ||
-    // an e-invoice: the date it was registered on the portal, normally the bill's own
-    label(/\back(nowledge?ment)?\.?\s*date\b/i, 2, false);
-  if (d) return d;
+    label(/\b(invoice|inv|bill)\.?\s*no\b/i, 2, {afterNo: true}) || label(/\bdated\b/i, 4, {own: true});
+  if (d || strong) return d;
+  // an e-invoice: the date it was registered on the portal, normally the bill's own; then "dt" (not an order's or challan's)
+  const d2 = label(/\back(nowledge?ment)?\.?\s*date\b/i, 2, {keep: true}) || label(/\bdt\.?\s/i, 2, {skip: NOT_BILL_LABELS});
+  if (d2) return d2;
   // a date wrapped by a narrow cell: "10-Sep-" on one line, "2026" on the next
   for (let i = 0; i < lines.length - 1; i++){
-    if (OTHER_DATES.test(lines[i]) || NOT_BILL_DATES.test(lines[i])) continue;
-    const m = lines[i].match(/(?:^|\s)(\d{1,2})[\-\/.\s](jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*[\-\/.]?$|(?:^|\s)(\d{1,2})[\-\/.\s](jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*[\-\/.]\s/i);
+    const line = cutNot(lines[i]);
+    if (OTHER_DATES.test(line)) continue;
+    const m = line.match(/(?:^|\s)(\d{1,2})[\-\/.\s](jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*[\-\/.]?$|(?:^|\s)(\d{1,2})[\-\/.\s](jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*[\-\/.]\s/i);
     if (!m) continue;
     const d = m[1] || m[3], mon = (m[2] || m[4]).toLowerCase();
     for (let k = i + 1; k <= Math.min(i + 2, lines.length - 1); k++){
@@ -282,17 +302,23 @@ function findDate(lines){
   }
   return "";
 }
-// Claude's date is checked against the bill's text (the PDF's own, or the built-in OCR's): a date that shows only on a
-// declaration or signature line is not the bill's, and the labelled date of the text is put in its place (marked for
-// you to check). With no text, or when the date shows anywhere else, Claude's date stays.
+// Claude's date is checked against the bill's text (the PDF's own, or the built-in OCR's): a date that shows only inside
+// a declaration about income-tax returns is not the bill's. It is marked for you to check, and replaced by the date the
+// text shows by "Invoice Date" / "Dated" / the bill number, when there is one. A signature or print stamp on the same
+// day is normal and does not count. With no text, or when the date shows anywhere else, Claude's date stays.
 function checkAiDate(j, texts){
   texts = (texts || []).filter(t => t && String(t).trim());
   if (!j || !j.invoiceDate || !texts.length) return j;
   let onBad = false, onGood = false, alt = "";
   for (const t of texts){
     const ls = String(t).split(/\n/).map(l => l.replace(/[|]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
-    for (const l of ls) if (datesIn(l).indexOf(j.invoiceDate) >= 0){ if (NOT_BILL_DATES.test(l)) onBad = true; else onGood = true; }
-    alt = alt || findDate(ls);
+    for (const l of ls){
+      if (datesIn(l).indexOf(j.invoiceDate) < 0) continue;
+      const k = l.search(NOT_BILL_DATES), head = k < 0 ? l : l.slice(0, k);
+      if (datesIn(head).indexOf(j.invoiceDate) >= 0) onGood = true;
+      else if (DECL_DATES.test(l)) onBad = true;
+    }
+    alt = alt || findDate(ls, true);
   }
   if (!onBad || onGood) return j;
   if (alt && alt !== j.invoiceDate) j.invoiceDate = alt;
@@ -1118,7 +1144,10 @@ if (typeof amountAfter !== "undefined") globalThis.amountAfter = amountAfter;
 if (typeof datesIn !== "undefined") globalThis.datesIn = datesIn;
 if (typeof OTHER_DATES !== "undefined") globalThis.OTHER_DATES = OTHER_DATES;
 if (typeof findDate !== "undefined") globalThis.findDate = findDate;
+if (typeof DECL_DATES !== "undefined") globalThis.DECL_DATES = DECL_DATES;
+if (typeof STAMP_DATES !== "undefined") globalThis.STAMP_DATES = STAMP_DATES;
 if (typeof NOT_BILL_DATES !== "undefined") globalThis.NOT_BILL_DATES = NOT_BILL_DATES;
+if (typeof NOT_BILL_LABELS !== "undefined") globalThis.NOT_BILL_LABELS = NOT_BILL_LABELS;
 if (typeof checkAiDate !== "undefined") globalThis.checkAiDate = checkAiDate;
 if (typeof NotAfterRegExp !== "undefined") globalThis.NotAfterRegExp = NotAfterRegExp;
 if (typeof RE_CGST !== "undefined") globalThis.RE_CGST = RE_CGST;
