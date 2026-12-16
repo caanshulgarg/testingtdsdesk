@@ -65,6 +65,17 @@ const PostReg = {
     if (!a || !a.ok) return;
     return this.call(cid, "tally_post_register_release", {p_fincom_id: String(x.reg.fincom_id), p_why: (held ? "Deleted from Tally’s Import Exceptions: " : "") + a.data.why}, "The FinCom Bridge looks in Tally first; " + no + " is sent again only if it is not there.");
   },
+  // (fourth review, 1) the confirm after the bridge did not see a held line: worded for Import Exceptions; its reason says so
+  async confirmHeld(cid, x, job){
+    if (!job) return;
+    const no = (x.d && x.d.no) || x.id;
+    const a = await askConfirm({title: no + ": deleted from Tally’s Import Exceptions?", ok: "I deleted it from Tally’s Import Exceptions and Tally does not have it – post again", danger: true,
+      body: "<p>The FinCom Bridge did not find this entry in Tally. Confirm only if you deleted it from Tally’s Import Exceptions: if the copy is still there and is accepted later, it is booked twice. It is then sent again, once; your name, the time and the reason are kept.</p>" +
+        '<div class="bk-form one"><label><span>Reason (what you did in Tally)</span><input id="heldWhy" maxlength="400" placeholder="Deleted it from Import Exceptions on …"></label></div>',
+      read: () => ({why: ((document.getElementById("heldWhy") || {}).value || "").trim()}), validate: d => d && d.why ? "" : "Say what you did in Tally."});
+    if (!a || !a.ok) return;
+    return this.call(cid, "tally_post_check_confirm", {p_job: job.id, p_id: String(x.id), p_why: "Deleted from Tally’s Import Exceptions: " + a.data.why}, no + " is sent again, once.");
+  },
   async call(cid, fn, args, done){
     try {
       const r = await TCloud.rpc(fn, args);
@@ -147,13 +158,14 @@ function postRegLine(cid, id){
 }
 // (re-review, 16-Dec-2026) the register's needs_review of an entry Tally holds in its Import Exceptions: its words count
 // exceptions or name a missing master or "Voucher No. is missing", or its bank line here is held (src/js/96 bankHeldIs)
-const REG_HELD_RE = /exceptions\s+[1-9]|Import Exceptions|does\s*not\s*exist|referenced master|master\s*is\s*missing|voucher\s*no\.?\s*is\s*missing/i;
 const REG_HELD_SAY = "Tally is holding this entry in its Import Exceptions. Accept it there (create the missing ledger first if Tally asks). If you deleted it from Import Exceptions, press ‘Deleted in Tally – post again’.";
+// (fourth review, 2/4) the Bank page's own rule (src/js/96 bankHeldIs / bankRegHeld), for a bank line only
 function postRegExcHeld(r, e){
+  if (!r || typeof bankHeldIs !== "function" || !(r.kind === "bank" || (e && !e.x && e.dec))) return false;
   // (next-auto-finish) the kind Tally made nothing of that goes again by itself is not held (src/js/96 bankParkedIs)
-  if (typeof bankParkedIs === "function" && bankParkedIs(e && !e.x ? e : {state: "ready"}, {k: "review", reg: r})) return false;
-  if (e && !e.x && typeof bankHeldIs === "function" && bankHeldIs(e)) return true;
-  return !!r && REG_HELD_RE.test(typeof postReasonText === "function" ? postReasonText(r.tally_words) : String(r.tally_words || ""));
+  if (typeof bankParkedIs === "function" && bankParkedIs(e && !e.x ? e : {state: "ready"}, {k: "review", reg: r})) return "";
+  if (e && !e.x && e.postReview) return bankHeldIs(e);
+  return bankRegHeld(typeof postReasonText === "function" ? postReasonText(r.tally_words) : String(r.tally_words || ""));
 }
 // postStatus (src/js/62) from the register; undefined: decided as before. mk and tid are postStatus's own
 function postRegStatus(r, e, job, mk, tid, ctx){
@@ -182,8 +194,16 @@ function postRegStatus(r, e, job, mk, tid, ctx){
     case "needs_review": {
       // (re-review, 16-Dec-2026) a bank line Tally holds in its Import Exceptions is never in the Day Book: no "Not in Tally –
       // post again" (it would be sent twice once the held copy is accepted); accept it there, or, deleted there, the one press
-      if (!bill && postRegExcHeld(r, e)) return mk(6, REG_HELD_SAY, {kind: "settle", label: "It is in Tally: mark posted (Tally id)"}, Object.assign({reason: {id: "held", reason: "Held in Tally’s Import Exceptions", fix: ""}, accepted: true, held: true}, more));
       const ns = ctx.check && ctx.check.state === "notseen" ? ctx.check : null, ck = ctx.check && ctx.check.state === "waiting" ? ctx.check : null;
+      // (fourth review, 1) the press it leads to: the check it asked, then the bridge's "not there", then the confirm worded
+      // for Import Exceptions (PostReg.confirmHeld): never a loop of checks
+      const hk = bill ? "" : postRegExcHeld(r, e);
+      if (hk){
+        const hx = {reason: {id: "held", reason: "Held in Tally’s Import Exceptions", fix: ""}, accepted: true, held: true}, hs = {kind: "settle", label: "It is in Tally: mark posted (Tally id)"};
+        if (ck) return mk(6, "Checking Tally before it is sent again: " + (postReasonText(ck.last_words) || "waiting for the FinCom Bridge to look in Tally") + ". Nothing is sent until the bridge finds it is not there.", hs, Object.assign(hx, {check: ck}, more));
+        if (ns) return mk(6, "The FinCom Bridge did not find it in Tally" + (ns.checked_at ? " (" + when(ns.checked_at) + ")" : "") + ". If you deleted it from Tally’s Import Exceptions, press ‘I deleted it from Tally’s Import Exceptions and Tally does not have it – post again’; if it is still there, accept it in Tally instead.", hs, Object.assign(hx, {notSeen: ns}, more));
+        return mk(6, hk === "part" ? "Tally made only some of the batch this entry was sent in and holds the rest in its Import Exceptions. If this entry is there, accept it in Tally (create the missing ledger first if Tally asks). If you deleted it from Import Exceptions, press ‘Deleted in Tally – post again’." : REG_HELD_SAY, hs, Object.assign(hx, more));
+      }
       const settle = {kind: "settle", label: "It is in Tally: mark posted (Tally id)"};
       const why = (job.status === "cancelled" && typeof postReasonFor === "function" && postReasonFor(job.message)) || {id: "review", reason: "Tally’s reply needs a look", fix: ""};
       if (ns) return mk(6, (postReasonText(ns.words) || "Tally has no such voucher on that day. Look in Tally; if it is not there, press ‘I looked in Tally: not there – post again’ (reason required).") + (ns.checked_at ? " (The FinCom Bridge looked on " + when(ns.checked_at) + ".)" : ""), settle, Object.assign({reason: why, accepted: true, notSeen: ns}, more));
@@ -493,6 +513,12 @@ async function postRegStep(cid, o){
     for (let i = 0; i < rows.length; i++){
       if (due(i)){ await turn(); if (!bankOk()) break; }
       const r = rows[i], open = REG_OPEN[r.state] === 1;
+      // (fourth review, 1) a held line the posting record says released since it was held (only the deliberate confirm on
+      // Post to Tally releases a held line): no longer held, released for the bridge, goes again once
+      if (r.state === "ready" && r.postReview && r.postReview.held && typeof bankHeldFree === "function"){
+        const q = postRegRow(cid, s, b, r, true);
+        if (q && q.state === "released" && postRegMine(cid, q) && String(q.changed_at || "") > String(r.postReview.at || "")){ bankHeldFree(r, q); n.again++; continue; }
+      }
       // (review E) a line this marking put in Tally that the register no longer has there (released by a person in
       // another browser, sent again): its mark is taken back, and the line says where it stands; never kept over that
       if (r.byReg && !open){
