@@ -318,6 +318,8 @@ function acOpen(input){
       .map(x => ({name: x.l, group: ((known.get(x.l.toLowerCase()) || {}).group || ""), used: x.n}));
     AC.items = past.concat(AC.items.filter(it => !past.some(p => p.name.toLowerCase() === it.name.toLowerCase())));
   }
+  // (next-fix-empick) a payment's line: the client's employees too (src/js/22-bank-salary.js)
+  if (row && typeof bankEmpList === "function") AC.items = AC.items.concat(bankEmpList(row, input.value));
   // "create" comes first, where it is seen; Enter still takes the best existing match below it
   if (input.value.trim() && !exact && hasLedgerList() && !/^(gst|tds|rcm-in|rcm-out)$/.test(role)) AC.items.unshift({name: input.value.trim(), create: true});
   AC.idx = !input.value.trim() || !AC.items.length ? -1 : AC.items[0].create && AC.items.length > 1 ? 1 : 0;
@@ -352,8 +354,9 @@ document.addEventListener("focusout", ev => {
 });
 function acClose(){ AC.fk = null; AC.items = []; AC.idx = -1; if (AC.box) AC.box.style.display = "none"; }
 function acPick(i){
-  const input = acInput(), it = AC.items[i];
+  let input = acInput(), it = AC.items[i];
   if (!input || !it) return;
+  if (it.emp && !(it = {name: bankEmpPick(input.dataset.bled, it.emp)}).name) return acClose();
   acClose();
   if (!it.create) AC.picked = {fk: input.dataset.fk, value: it.name, at: Date.now()};
   if (it.create){
