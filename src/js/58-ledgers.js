@@ -1,6 +1,9 @@
 /* ================================================================== */
 /* The client's Tally ledgers: one list for the whole app (02-Oct-26)  */
 /* ================================================================== */
+// next-fix-postfails (16-Dec-2026): the names a ledger had before a rename or merge in Tally (before_clean.renamed[]),
+// so a line still naming the old one posts under the name Tally holds (exactLedger, src/js/21)
+function ledWas(r){ const l = r && r.before_clean && r.before_clean.renamed; return Array.isArray(l) ? l.map(e => ledNm((e && (e.from || e.mergedFrom)) || "").trim()).filter(Boolean) : []; }
 // Review of 02-Oct-2026 (Testing AAD: "Kashi IT Solutions" not found although the cloud copy has all 1,110 ledgers).
 // Every ledger box (bill, bank, sales) read S.bank.ledgers.list, a copy kept in this browser (BankDB "ledgers:<cid>")
 // and loaded with the bank data. With the Tally computer here, the ledgers were read again only when that copy was
@@ -200,6 +203,7 @@ const Ledgers = {
       if (!n || by.has(n)) return;
       const l = {name: n, group: ledNm(r.parent || ""), chain: Array.isArray(r.chain) ? r.chain.map(ledNm) : undefined, gstin: String(r.gstin || "").toUpperCase(), pan: String(r.pan || "").toUpperCase()};
       const rn = this.renameOf(r); if (rn) l.renamed = rn;
+      const was = ledWas(r); if (was.length) l.was = was;
       by.set(n, l);
     });
     let parents = {};
