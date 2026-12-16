@@ -195,7 +195,7 @@ export function ReviewCheck({ rc }) {
     {"Post them again: the FinCom Bridge looks in Tally for each line just before it posts it, so a line already there is marked posted, not posted twice."}
     <div style={{ marginTop: 6 }}><Btn act="bankReviewPostAgain" className="btn small primary" data-review-post-again="">{"Post the " + rc.n + " again"}</Btn>{" "}{ok}</div></div>;
   const f = (rc.found || []).length, m = (rc.missing || []).length;
-  return <div className={"bk-alert" + (m ? " bad" : "")} data-review-check="done"><b>{"Checked with Tally (" + rc.ledger + ", " + fmtDate(rc.from) + " to " + fmtDate(rc.to) + "):"}</b>{" " + f + " in Tally, marked posted · " + m + " not in Tally"}
+  return <div className={"bk-alert" + (m ? " bad" : "")} data-review-check="done"><b>{"Checked with Tally (" + rc.ledger + ", " + fmtDate(rc.from) + " to " + fmtDate(rc.to) + "):"}</b>{" " + f + " in Tally, marked posted · " + m + " not in Tally" + ((rc.held || []).length ? " · " + rc.held.length + " held in Tally's Import Exceptions (accept them there; FinCom will not send them again)" : "")}
     {m > 0 && <div style={{ marginTop: 6 }}><Btn act="bankReviewPostMissing" className="btn small primary" data-review-post-missing="">{"Post the " + m + " not in Tally"}</Btn>{" "}<FocusBtn title="not in Tally at the check" ids={rc.missing} label="Show them" /></div>}
     {" "}{ok}</div>;
 }

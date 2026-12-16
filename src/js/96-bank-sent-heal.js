@@ -75,6 +75,7 @@ function* bankSentHealRun(cid, rows, tname, ids){
     // a request Tally took all but the lines its errors name (bankPartialSplit): those lines say why, the rest are posted
     const sp = x && !x.ok && x.needsReview ? bankPartialSplit(j.results, rowOf).get(String(r.id)) : null;
     if (sp && sp.refused){ r.postError = sp.refused; delete r.postJob; out.refused.push(r); continue; }
+    if (sp && sp.held){ bankReviewMark(r, sp.held, job); out.review.push(r); continue; }
     if (sp && sp.taken) x = sp.taken;
     // 30-Oct-2026 (Fingate, job 488f8f64: Tally created 8 of 50 and 16 of 37): a line of a batch Tally made only partly
     // keeps Tally's own words and the batch's counts, never the guard's "already sent from this computer"
@@ -100,7 +101,17 @@ function* bankSentHealRun(cid, rows, tname, ids){
 // from this computer on …", and the line sat "ready" for ever: 87 lines of one statement (24 of them in Tally, 63 not)
 // with no word of Tally's left. Now each such line keeps r.postReview {job, created, n, batchEnd, at, words}, its
 // postError says what Tally said, and Check with Tally (bankCheckReview) settles it from a read of the bank ledger.
-function bankInReview(x){ return !!(x && !bankNoneMade(x) && (x.needsReview === true || x.outcomeUnknown === true || (x.ok === false && x.accepted === true))); }
+function bankInReview(x){ return !!(x && !bankNoneMade(x) && (x.needsReview === true || x.outcomeUnknown === true || (x.ok === false && x.accepted === true) || bankParkedHeld(x))); }
+// review F3 (16-Dec-2026): Tally holds the entry in its Import Exceptions (bridge 2.5.31 parked; exceptions counted with a
+// missing ledger or master named; a reply it took in part with exceptions counted). Not in the books, so a read of the
+// bank ledger never finds it, yet accepting it there later books it: never released, never sent again
+const BANK_MISSING_RE = /does\s*not\s*exist|referenced master/i;
+const BANK_HELD_SAY = "Tally is holding this entry in its Import Exceptions. Create the missing ledger in Tally and accept it there; FinCom will not send it again.";
+function bankParkedHeld(x){
+  if (!x || x.ok === true || x.outcomeUnknown === true || x.alreadySent === true) return false;
+  const exc = num(x.exceptions) > 0, w = [].concat(x.lineError || [], x.tally_words || [], x.message || "").join(" ");
+  return x.parked === true || (exc && BANK_MISSING_RE.test(w)) || (exc && x.needsReview === true && x.accepted === true);
+}
 // 19-Nov-2026 (owner): a request Tally refused whole ("created 0 of 39": "Could not set 'SVCurrentCompany' to ...") is
 // not in review: Tally said plainly it made none, and the bridge keeps no record of it (bridge-go/post.go
 // acceptedForgetMany), so the line may go again. Only with Tally's counts there, both 0, an answer, nothing accepted
@@ -158,7 +169,7 @@ function bankSendWhy(r, b){
   const rg = b && typeof postRegShow === "function" ? postRegShow(b.cid, r) : null;
   if (rg && rg.k !== "refused") return rg.k === "sending" ? "sending" : rg.k === "posted" ? "posted" : "review";
   if (isOwnBank(r, r.ledger)) return "own";
-  if (r.postReview && !r.release && !bankNoneIs(r)) return "review";
+  if (r.postReview && (!r.release || r.postReview.held) && !bankNoneIs(r)) return "review";
   const co = b ? CO(b.cid) : null, need = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || (co ? bankLedgers(co).tds : "")] : []);
   // (a bank line's split parts are kept only when Tally has their ledgers: with no ledger list held nothing goes)
   if (!hasLedgerList()) return "nolist";
@@ -170,13 +181,14 @@ function bankReviewWords(x){
   const n = num(x.batchN), made = num(x.created) + num(x.altered);
   const tw = [].concat(x.lineError || []).map(e => plainMsg(e)).filter(Boolean);
   const said = tw.length ? tw.join("; ") : plainMsg(x.message || "") || "no reason given";
+  if (bankParkedHeld(x)) return (n > 1 ? "Tally made " + made + " of the " + n + " lines sent together. " : "") + "Tally said: " + said + (/[.!?]$/.test(said) ? " " : ". ") + BANK_HELD_SAY;
   if (x.outcomeUnknown) return "Sent to Tally, and no answer came, so FinCom cannot tell whether Tally made it. Tally said: " + said + ". Press Check with Tally.";
   return "Tally made " + made + " of the " + n + " lines sent together" + (x.batchEnd ? " (Tally ids up to " + x.batchEnd + ")" : "") +
     " and does not say which. Tally said: " + said + ". Press Check with Tally to find which of them are in Tally.";
 }
 function bankReviewMark(r, x, job){
   r.postReview = {job: String(job || x.jobId || x.sentJob || r.postJob || ""), created: num(x.created) + num(x.altered), n: num(x.batchN), batchEnd: String(x.batchEnd || ""), unknown: x.outcomeUnknown === true, accepted: x.accepted === true,
-    at: x.sentAt || "", words: [].concat(x.lineError || []).map(e => plainMsg(e)).filter(Boolean).concat(x.lineError && x.lineError.length ? [] : [plainMsg(x.message || "")]).filter(Boolean).slice(0, 5)};
+    held: bankParkedHeld(x) || undefined, at: x.sentAt || "", words: [].concat(x.lineError || []).map(e => plainMsg(e)).filter(Boolean).concat(x.lineError && x.lineError.length ? [] : [plainMsg(x.message || "")]).filter(Boolean).slice(0, 5)};
   if (r.postReview.job) r.postJob = r.postReview.job;
   r.postError = bankReviewWords(x);
 }
@@ -206,7 +218,7 @@ async function bankCheckReview(opts){
   b.busy = "";
   if (copyNotCovered(j) || !Array.isArray(j && j.vouchers)){
     out.notCovered = true;
-    b.reviewCheck = Object.assign({at: Date.now(), ledger, n: rows.length}, out);
+    b.reviewCheck = Object.assign({at: Date.now(), ledger, n: rows.filter(r => !(r.postReview && r.postReview.held)).length}, out);
     render(); return out;
   }
   const now = new Date().toISOString(), me = (typeof postMyName === "function" ? postMyName() : "") || (Cloud.st && Cloud.st.email) || "";
@@ -234,6 +246,10 @@ async function bankCheckReview(opts){
       r.tallyHow = "found in " + ledger + " at a check with Tally on " + fmtDate(now.slice(0, 10)) + (v.number ? " (" + (v.type || "voucher") + " no. " + v.number + ")" : "");
       delete r.postReview; delete r.release;
       out.found.push(r);
+    } else if (r.postReview && r.postReview.held){
+      // held in Tally's Import Exceptions: never released (accepting it there books it); its words stay
+      delete r.release;
+      out.held = (out.held || []).concat([r]);
     } else {
       const was = r.postReview && r.postReview.words && r.postReview.words.length ? " (Tally had said: " + r.postReview.words.join("; ") + ")" : "";
       if (bankInTally(r)) bankClearPosting(r, "ready");
@@ -244,7 +260,7 @@ async function bankCheckReview(opts){
   });
   if (out.found.length) learnRows(out.found, "sent");
   saveBank({rows: true, posted: true});
-  b.reviewCheck = {at: Date.now(), ledger, from, to, n: rows.length, found: out.found.map(r => r.id), missing: out.missing.map(r => r.id), notCovered: false, error: ""};
+  b.reviewCheck = {at: Date.now(), ledger, from, to, n: rows.length, found: out.found.map(r => r.id), missing: out.missing.map(r => r.id), held: (out.held || []).map(r => r.id), notCovered: false, error: ""};
   render();
   return out;
 }
@@ -274,7 +290,8 @@ function bankPartialSplit(results, rowOf){
     let i = 0;
     g.forEach((x, k) => {
       const r = rows[k];
-      if (bad.includes(r)) out.set(String(x.id), {refused: "Not in Tally: Tally refused this line (" + errs.join("; ") + "); it created the other " + made + " of the batch."});
+      if (bad.includes(r) && num(x0.exceptions) > 0) out.set(String(x.id), {held: x});
+      else if (bad.includes(r)) out.set(String(x.id), {refused: "Not in Tally: Tally refused this line (" + errs.join("; ") + "); it created the other " + made + " of the batch."});
       else out.set(String(x.id), {taken: Object.assign({}, x, {ok: true, byReply: true, verified: false, needsReview: false, message: ""}), guess: num(x0.altered) ? "" : String(+x.batchEnd - made + 1 + i++)});
     });
   });
@@ -432,5 +449,5 @@ function bankPostSay(rep){
   if (n("notSent")) bits.push(n("notSent") + " not sent: choose the Tally company first");
   return !ok && !bits.length ? "" : (ok || !rep.earlier ? [ok + " posted to Tally"] : []).concat(bits).join(", ") + ".";
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankNoneMade, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankNoneMade, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
 /* @react-lazy: end */
