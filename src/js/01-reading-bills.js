@@ -73,7 +73,8 @@ function buildPrompt(text, fileName, imageCount, kind){
     "- The vendor issued the bill (name at the top, stamp or signature); the buyer is who it is billed to (\"M/s\", \"To\", \"Bill to\", \"Buyer\").\n" +
     "- Amounts: Indian grouping (1,25,000 = 125000), \"/-\" and \"Rs.\" mark rupees. If the amount is also written in words, use the words to confirm or correct the figure.\n" +
     "- If GST is not charged separately, taxableValue equals the total and all GST heads are 0. If the total is not written, add up the item lines (quantity x rate).\n" +
-    "- Dates are day first (12/09/26 = 2026-09-12). A GSTIN has 15 characters; copy it exactly or give null.\n" +
+    "- Dates are day first (12/09/26 = 2026-09-12); a two-digit year is 20yy (1-Nov-26 = 2026-11-01). A GSTIN has 15 characters; copy it exactly or give null.\n" +
+    "- invoiceDate: the date beside \"Invoice Date\", \"Dated\" or \"Date\" by the bill number (on an e-invoice, else its Ack Date). Never a date in a declaration or remarks (income-tax return acknowledgements \"Ack no for FY ... dt ...\", TDS notes), a \"Digitally signed on\" or printed-on stamp, a due date or an order date.\n" +
     "- Give vendorPan only if a PAN is written; do not work it out. Use null for anything not on the bill, rather than guessing.\n" +
     "- docKind: what the paper actually is. A proforma invoice, purchase order, quotation, delivery challan or receipt is NOT a purchase bill.\n" +
     "- buyerGstin: the GSTIN in the \"Bill to\" block. shipGstin: the GSTIN in the \"Ship to\" or consignee block, when it is different.\n" +
@@ -230,21 +231,47 @@ function datesIn(s){
   return out;
 }
 const OTHER_DATES = /(ack(nowledge?ment)?|due|delivery|dispatch|despatch|order|p\.?\s?o|lr|gr|challan|e-?way(\s*bill)?|supply|payment|ref(erence)?|irn|valid(ity)?|expiry|birth)\.?\s*(no\.?\s*)?(&\s*)?date/i;
+// Lines whose dates are never the bill's: the declaration about the supplier's income-tax returns ("Ack no for FY 2022-23-…
+// dt 17.10.2023", "Don't deduct any extra TDS") and the signature or print stamp ("Digitally signed on 03-11-2026"). A Tally
+// e-invoice read by the built-in OCR lost its "Dated" label, and the date of the declaration was taken (owner, Dec 2026).
+const NOT_BILL_DATES = /(declar|\b(it|income[\s-]*tax)\s*returns?\b|ack(nowledge?ment)?\.?\s*no\.?\s*(for\s*)?(fy|a\.?\s?y)|\b(fy|a\.?y\.?)\s*20\d\d\s*-\s*\d\d|\btds\b|digital+y?\s*signed|signed\s*(on|by|at)|signature\s*date|printed\s*(on|at)|print\s*date|generated\s*on)/i;
 function findDate(lines){
-  for (const re of [/(invoice|inv|bill|document|doc)\.?\s*(no\.?\s*(&|and|\/)\s*)?date/i, /\bdated?\b/i, /\bdt\.?\s/i]){
+  // the dates in lines[i] after the label re, else in the next lines up to `ahead` (short lines past the first), skipping
+  // other kinds of dates and lines that are never the bill's
+  // cut out other kinds of dates ("Ack Date : 10-Sep-26", "Reference No. & Date")
+  const cutOther = l => l.replace(new RegExp(OTHER_DATES.source + "\\s*[:\\-]?\\s*(\\S+(\\s+\\S+)?)?", "ig"), " ");
+  const near = (i, at, ahead) => {
+    const d = datesIn(at)[0];
+    if (d) return d;
+    for (let k = i + 1; k <= Math.min(i + ahead, lines.length - 1); k++){
+      if (k > i + 1 && lines[k].length >= 40) break;
+      if (NOT_BILL_DATES.test(lines[k])) continue;
+      const e = datesIn(cutOther(lines[k]))[0];
+      if (e) return e;
+    }
+    return "";
+  };
+  const label = (re, ahead, cut) => {
     for (let i = 0; i < lines.length; i++){
-      if (!re.test(lines[i])) continue;
-      // cut out other kinds of dates on the same line ("Ack Date : 10-Sep-26")
-      const clean = lines[i].replace(new RegExp(OTHER_DATES.source + "\\s*[:\\-]?\\s*\\S+(\\s+\\S+)?", "ig"), " ");
+      if (!re.test(lines[i]) || NOT_BILL_DATES.test(lines[i])) continue;
+      const clean = cut ? cutOther(lines[i]) : lines[i];
       if (!re.test(clean)) continue;
-      const after = clean.slice(clean.search(re));
-      const d = datesIn(after)[0] || (lines[i + 1] ? datesIn(lines[i + 1])[0] : "") || (lines[i + 2] && lines[i + 2].length < 40 ? datesIn(lines[i + 2])[0] : "");
+      const d = near(i, clean.slice(clean.search(re)), ahead);
       if (d) return d;
     }
-  }
+    return "";
+  };
+  const d = label(/(invoice|inv|bill|document|doc)\.?\s*(no\.?\s*(&|and|\/)\s*)?date/i, 2, true) || label(/\bdated?\b/i, 2, true) ||
+    // a Tally bill read by OCR: the "Dated" label may be lost, its date beside the bill number under "Invoice No."; in
+    // scattered text the date is a few short lines below "Dated"
+    label(/\b(invoice|inv|bill)\.?\s*no\b/i, 2, true) || label(/\bdated\b/i, 4, true) ||
+    label(/\bdt\.?\s/i, 2, true) ||
+    // an e-invoice: the date it was registered on the portal, normally the bill's own
+    label(/\back(nowledge?ment)?\.?\s*date\b/i, 2, false);
+  if (d) return d;
   // a date wrapped by a narrow cell: "10-Sep-" on one line, "2026" on the next
   for (let i = 0; i < lines.length - 1; i++){
-    if (OTHER_DATES.test(lines[i])) continue;
+    if (OTHER_DATES.test(lines[i]) || NOT_BILL_DATES.test(lines[i])) continue;
     const m = lines[i].match(/(?:^|\s)(\d{1,2})[\-\/.\s](jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*[\-\/.]?$|(?:^|\s)(\d{1,2})[\-\/.\s](jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*[\-\/.]\s/i);
     if (!m) continue;
     const d = m[1] || m[3], mon = (m[2] || m[4]).toLowerCase();
@@ -254,6 +281,23 @@ function findDate(lines){
     }
   }
   return "";
+}
+// Claude's date is checked against the bill's text (the PDF's own, or the built-in OCR's): a date that shows only on a
+// declaration or signature line is not the bill's, and the labelled date of the text is put in its place (marked for
+// you to check). With no text, or when the date shows anywhere else, Claude's date stays.
+function checkAiDate(j, texts){
+  texts = (texts || []).filter(t => t && String(t).trim());
+  if (!j || !j.invoiceDate || !texts.length) return j;
+  let onBad = false, onGood = false, alt = "";
+  for (const t of texts){
+    const ls = String(t).split(/\n/).map(l => l.replace(/[|]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
+    for (const l of ls) if (datesIn(l).indexOf(j.invoiceDate) >= 0){ if (NOT_BILL_DATES.test(l)) onBad = true; else onGood = true; }
+    alt = alt || findDate(ls);
+  }
+  if (!onBad || onGood) return j;
+  if (alt && alt !== j.invoiceDate) j.invoiceDate = alt;
+  j.uncertainFields = Array.from(new Set((j.uncertainFields || []).concat(["invoiceDate"])));
+  return j;
 }
 // ---- GST labels, tolerant of OCR ("CGSTAmL", "IGST18"), but not GSTIN ----
 // OCR often reads G as 6 and I as 1 or l ("16ST", "C6ST")
@@ -905,6 +949,7 @@ async function extract(file, careful, page, cidHint, force){
   }
   // 1. free
   let freeWhy = "", lastFree = null;
+  const ocrTexts = [];   // the built-in OCR's readings, also to check the date Claude gives (checkAiDate)
   if (!careful && S.freeFirst && force !== "claude"){
     let ftext = "", conf = 0, fp = null;
     const tryText = async (t, c) => {
@@ -919,7 +964,6 @@ async function extract(file, careful, page, cidHint, force){
     const salesHand = () => fp && fp.j && fp.j.salesOf ? {j: Object.assign({}, fp.j, {salesText: ftext}), kind, preview, method: source, trace, checks: fp.checks || []} : null;
     if (kind === "pdf_text"){ const r = await tryText(text, 100); step("PDF's own text", r && r.ok, res(r)); if (salesHand()){ step("Sales invoice", true, "the client's own invoice: handed to Sales"); return salesHand(); } }
     else step("PDF's own text", false, kind === "pdf_scan" ? "scanned PDF, no text inside" : "photo, no text inside");
-    const ocrTexts = [];
     if (!(fp && fp.ok)){
       const passes = [];
       for (const [psm, delines] of [["3", false], ["11", false], ["3", true]]){
@@ -1006,7 +1050,7 @@ async function extract(file, careful, page, cidHint, force){
 
   // 2. text PDFs: Claude with the text only
   if (kind === "pdf_text" && !careful){
-    const j = await claudeRead(buildPrompt(text, file.name, 0, "pdf_text"), [], false, file.name);
+    const j = checkAiDate(await claudeRead(buildPrompt(text, file.name, 0, "pdf_text"), [], false, file.name), [text]);
     const ok = checksPass(j);
     step("Claude (text only)", ok || !S.imgMax, ok ? "read the whole bill from the PDF's text" : "its figures did not add up; trying the page image");
     if (ok || !S.imgMax) return {j, kind, preview, method:"claude-text", freeWhy, trace};
@@ -1022,7 +1066,7 @@ async function extract(file, careful, page, cidHint, force){
     images = await buildImageSet(canvases, careful);
     if (!images.length) throw {code:"unreadable", trace};
   }
-  const j = await claudeRead(buildPrompt(text, file.name, images.length, kind), images, careful, file.name);
+  const j = checkAiDate(await claudeRead(buildPrompt(text, file.name, images.length, kind), images, careful, file.name), [text].concat(ocrTexts));
   step(careful ? "Claude (careful re-read)" : "Claude (images)", true, "read from " + images.length + " image" + (images.length === 1 ? "" : "s"));
   return {j, kind, preview, method: careful ? "claude-careful" : "claude-images", freeWhy, trace};
 }
@@ -1074,6 +1118,8 @@ if (typeof amountAfter !== "undefined") globalThis.amountAfter = amountAfter;
 if (typeof datesIn !== "undefined") globalThis.datesIn = datesIn;
 if (typeof OTHER_DATES !== "undefined") globalThis.OTHER_DATES = OTHER_DATES;
 if (typeof findDate !== "undefined") globalThis.findDate = findDate;
+if (typeof NOT_BILL_DATES !== "undefined") globalThis.NOT_BILL_DATES = NOT_BILL_DATES;
+if (typeof checkAiDate !== "undefined") globalThis.checkAiDate = checkAiDate;
 if (typeof NotAfterRegExp !== "undefined") globalThis.NotAfterRegExp = NotAfterRegExp;
 if (typeof RE_CGST !== "undefined") globalThis.RE_CGST = RE_CGST;
 if (typeof NUMBER_WORD_RE !== "undefined") globalThis.NUMBER_WORD_RE = NUMBER_WORD_RE;
