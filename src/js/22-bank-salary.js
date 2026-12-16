@@ -82,15 +82,34 @@ function bankSalIndex(cid){
   return x;
 }
 // (next-fix-banksal) every employee the client has: of the kept months, latest first, then Tally's own (the payroll read
-// with the books; one the sheets hold by the same name, or one name starting the other, is the sheets')
+// with the books: one the sheets hold by the same name is the sheets'; each name once; a one-word name of 4 letters at
+// least), with the dates Tally keeps (joined, left). Made once for the index and Tally's employees (its own: X.r)
 function bankSalRoster(X){
-  const pay = (S.books && S.books.payroll) || {}, out = new Map();
+  const pay = (S.books && S.books.payroll) || {}, te = pay.employees || [];
+  if (X.r && X.r.te === te && X.r.n === te.length) return X.r.a;
+  const out = new Map();
   X.slice().reverse().forEach(m => m.emps.forEach(e => { const k = e.key.split("|")[1]; if (!out.has(k)) out.set(k, e); }));
-  (pay.employees || []).forEach(t => {
-    const k = t && !t.group && !t.gone && bankSalKey(t.name), ks = Array.from(out.keys());
-    if (k && k.length >= 3 && !ks.some(x => x.startsWith(k) || k.startsWith(x))) out.set(k, {key: "|" + k, name: String(t.name).replace(/\s+/g, " ").trim(), code: "", net: 0});
+  te.forEach(t => {
+    const k = t && !t.group && !t.gone && bankSalKey(t.name);
+    if (!k || out.has(k)) return;
+    const e = bankSalPrep({key: "|" + k, name: String(t.name).replace(/\s+/g, " ").trim(), code: "", net: 0, joined: bankSalD8(t.joined), left: bankSalD8(t.left)});
+    if (e.w.length > 1 || k.length >= 4) out.set(k, e);
   });
-  return Array.from(out.values());
+  const a = Array.from(out.values()).map(bankSalPrep);
+  X.r = {te, n: te.length, a};
+  return a;
+}
+// an employee's name as matched, worked out once: its words, run together, the code's own pattern
+function bankSalPrep(e){
+  if (!e.w){ e.w = normName(e.name).split(" ").filter(Boolean); e.c = e.w.join(""); e.re = e.code.length >= 3 && /\d/.test(e.code) ? new RegExp("(^|[^A-Z0-9])" + e.code.replace(/[^A-Z0-9]/g, m => "\\" + m) + "([^A-Z0-9]|$)") : null; }
+  return e;
+}
+// a Tally employee not yet joined on the day, or left more than three months before it: not this payment's
+function bankSalOn(e, d8){
+  if (e.joined && e.joined.length === 8 && e.joined > d8) return false;
+  if (!e.left || e.left.length !== 8) return true;
+  const y = +e.left.slice(0, 4), m = +e.left.slice(4, 6) + 3;
+  return String(y + (m > 12 ? 1 : 0)) + String(m > 12 ? m - 12 : m).padStart(2, "0") + e.left.slice(6) >= d8;
 }
 // the narration's own word for what the payment is not: a refund, a loan, an advance, a reimbursement, expenses; rent,
 // an EMI, cash or a withdrawal, a transfer to self, travel, imprest or petty cash, a gift, an invoice or bill, a deposit
@@ -109,8 +128,8 @@ const BSAL_WORD = /\bSALAR(Y|IES)\b|\bSAL\b|\bPAYROLL\b|\bWAGES?\b/i;
 // unless that name is one word, each word one of the employee's (each used once) or its initial ("M PILLAI")
 // (next-fix-banksal) or the bank's last word cut short ("PAWAN KUMAR MISH", three letters at least), or the whole name
 // run together ("PAWANKUMARMISHRA", a UPI name)
-function bankSalNameIs(n, emp){
-  const a = normName(n).split(" ").filter(Boolean), e = normName(emp).split(" ").filter(Boolean);
+function bankSalNameIs(n, emp){ return bankSalWordsIs(normName(n).split(" ").filter(Boolean), normName(emp).split(" ").filter(Boolean)); }
+function bankSalWordsIs(a, e){
   if (e.length > 1 && a.length === 1 && a[0].length >= 8 && a[0] === e.join("")) return true;
   if (!a.length || a.length > e.length || (a.length < 2 && e.length > 1)) return false;
   const left = e.slice();
@@ -122,14 +141,17 @@ function bankSalNames(row){
   const r = String(row.narr || "").replace(/\s+/g, " ").match(/\bREF ([A-Z][A-Z .]{2,}?) INR\b/i);
   return [String((row.dec && row.dec.name) || "").trim()].concat(r ? [r[1].trim()] : []).filter(Boolean);
 }
-function bankSalNamed(row, e){
-  const U = String(row.narr || "").toUpperCase();
-  if (e.code.length >= 3 && /\d/.test(e.code) && new RegExp("(^|[^A-Z0-9])" + e.code.replace(/[^A-Z0-9]/g, m => "\\" + m) + "([^A-Z0-9]|$)").test(U)) return true;
-  return bankSalNames(row).some(n => bankSalNameIs(n, e.name));
+// the line's names worked out once (bankSalRow): the narration in capitals, each name's words and run together
+function bankSalRow(row){ return {U: String(row.narr || "").toUpperCase(), ns: bankSalNames(row).map(n => { const w = normName(n).split(" ").filter(Boolean); return {w, c: w.join("")}; })}; }
+function bankSalNamed(rn, e){
+  bankSalPrep(e);
+  if (e.re && e.re.test(rn.U)) return true;
+  return rn.ns.some(n => bankSalWordsIs(n.w, e.w));
 }
-// a name the bank cut short ("KAVITA RA") that starts exactly one employee's of the month
-function bankSalShort(row, emps){
-  const c = emps.filter(e => bankSalNames(row).some(n => { const cn = bankSalKey(n); return cn.length >= 8 && bankSalKey(e.name).startsWith(cn) && bankSalKey(e.name) !== cn; }));
+// a name the bank cut short ("KAVITA RA") that starts exactly one employee's of the month. wide: of every employee the
+// client has (no amount to go by): two words at least, or past the employee's first word ("ABHISHEK" is no one's)
+function bankSalShort(rn, emps, wide){
+  const c = emps.filter(e => { bankSalPrep(e); return rn.ns.some(n => n.c.length >= 8 && e.c.startsWith(n.c) && e.c !== n.c && (!wide || n.w.length > 1 || n.c.length > e.w[0].length)); });
   return c.length === 1 ? c[0] : null;
 }
 // the month the narration names (NOV, NOV26, NOV-2026, 11/2026, 2026-11), as "yyyymm" or "mm" (no year); "" when none
@@ -167,13 +189,13 @@ function bankSalaryMatch(row, ctx, rule){
   if (!X || !X.length) return null;
   const co = ctx.co || CO(b.cid);
   if (bankSalOwn(row, co)) return null;
-  const taken = ctx.takenPay || (ctx.takenPay = new Set()), amt = Math.round(num(row.debit) * 100), d8 = bankSalD8(row.date), months = bankSalMonths(X, d8, row.narr);
+  const rn = bankSalRow(row), taken = ctx.takenPay || (ctx.takenPay = new Set()), amt = Math.round(num(row.debit) * 100), d8 = bankSalD8(row.date), months = bankSalMonths(X, d8, row.narr);
   const paidOf = k => { let p = 0; taken.forEach(t => { if (t.startsWith(k + "~")) p += +t.split("~")[1] || 0; }); return p; };
   const openOf = m => m.emps.filter(e => !taken.has(e.key) && !e.paid).map(e => Object.assign({}, e, {before: paidOf(e.key)})).map(e => Object.assign(e, {due: e.net - e.before})).filter(e => e.due > 1);
   const rs = p => "₹" + INR.format(p / 100);
   let hit = null, one = null, part = null, dues = 0, sw = false;
   for (const m of months){
-    const o = openOf(m).filter(e => Math.abs(e.due - amt) <= 1), named = o.filter(e => bankSalNamed(row, e)), short = named.length ? null : bankSalShort(row, o);
+    const o = openOf(m).filter(e => Math.abs(e.due - amt) <= 1), named = o.filter(e => bankSalNamed(rn, e)), short = named.length ? null : bankSalShort(rn, o);
     if (named.length === 1 || short){ hit = {ym: m.ym, emps: [named[0] || short]}; break; }
   }
   if (!hit && BSAL_WORD.test(row.narr || "")) for (const m of months){
@@ -183,9 +205,11 @@ function bankSalaryMatch(row, ctx, rule){
   if (!hit){
     // the one employee the narration names (each employee once, whatever the month): of the months tried, else of any
     // kept month or Tally's employees (next-fix-banksal: a statement of the year, the salary sheet of one month)
-    const by = new Map(); months.forEach(m => m.emps.forEach(e => { const k = e.key.split("|")[1]; if (!by.has(k) && bankSalNamed(row, e)) by.set(k, e); }));
-    if (!by.size) bankSalRoster(X).forEach(e => { const k = e.key.split("|")[1]; if (!by.has(k) && bankSalNamed(row, e)) by.set(k, e); });
-    if (!by.size){ const e = bankSalShort(row, bankSalRoster(X)); if (e) by.set(e.key.split("|")[1], e); }
+    // (a Tally employee not on the payroll that day is none; two named, none)
+    const by = new Map(); months.forEach(m => m.emps.forEach(e => { const k = e.key.split("|")[1]; if (!by.has(k) && bankSalNamed(rn, e)) by.set(k, e); }));
+    const all = by.size ? null : bankSalRoster(X).filter(e => bankSalOn(e, d8));
+    if (all) all.forEach(e => { const k = e.key.split("|")[1]; if (!by.has(k) && bankSalNamed(rn, e)) by.set(k, e); });
+    if (all && !by.size){ const e = bankSalShort(rn, all, true); if (e) by.set(e.key.split("|")[1], e); }
     // (a bulk payment of no month's total: a salary word, no business named as the payee, no account number or A/C)
     if (by.size > 1 || !by.size && (!BSAL_WORD.test(row.narr || "") || BSAL_BIZ.test((row.dec && row.dec.name) || "") || /\d{9,}|\bA\/?C\b|\bACCOUNT\b/i.test(row.narr || ""))) return null;
     if (by.size){
