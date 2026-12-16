@@ -474,6 +474,8 @@ export function parkedResendOk(d, br, o = {}) {
   const head = "Tally set part " + part + " aside in its Import Exceptions, so it is not in the books", tail = " " + PARKED_WARN + cp;
   if (o.isResend) return { ok: false, why: head + " again after FinCom sent it once more. FinCom does not send it a third time" + (w ? " (no voucher number could be given: " + w + ")" : "") + "." + tail };
   if (!ver || vkey(ver) < vkey(NUMBERS_FROM)) return { ok: false, why: head + ": it went with no voucher number. FinCom Bridge " + (ver || "") + " on the Tally computer is older than " + NUMBERS_FROM + ", which gives the number, so FinCom does not send it again yet; it goes again once that computer has FinCom Bridge " + NUMBERS_FROM + " (from the Tally page)." + tail };
+  // Tally said the voucher number is taken ("Voucher Number '7' already exists!"): not a reason a books read settles
+  if (String(s.numberTaken || "").trim()) return { ok: false, why: head + ": Tally says voucher number " + s.numberTaken + " already exists there. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (String(s.vchNumber || "").trim()) return { ok: false, why: head + " although it had voucher number " + s.vchNumber + ", so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (!w) return s.bridgeVer && vkey(s.bridgeVer) < vkey(NUMBERS_FROM) ? { ok: true } : { ok: false, why: head + ", though no voucher number was needed for it. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (SOLVABLE.test(w)) return o.booksRead ? { ok: true } : { ok: false, needRead: true, why: head + ": FinCom Bridge could not give it a voucher number yet (" + w + "). FinCom has Tally’s books read, then sends it again by itself, once." + tail };
@@ -642,7 +644,8 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
     if (!r.ok && !d.sent.free && madeNothing(x)) {
       const park = parkedOf(x), exc = exceptedOf(x), nw = numberWhyOf(x), ym0 = String((e.voucher || {}).period || "");
       d.sent = Object.assign({}, d.sent, { answered: "gone", dayGone: /^\d{4}-\d{2}-\d{2}/.test(String(v.date || "")) ? String(v.date).slice(0, 10) : lastDay(ym0), goneAt: at(), madeNothing: true, bridgeVer: String(via.version || "") },
-        park ? { parked: true } : {}, exc ? { excepted: true } : {}, nw ? { numberWhy: nw } : {}, String(x.vchNumber || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {});
+        park ? { parked: true } : {}, exc ? { excepted: true } : {}, nw ? { numberWhy: nw } : {}, String(x.vchNumber || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {},
+        ((replyOf(x) + " " + [].concat(x.lineError || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i) || [])[1] ? { numberTaken: ((replyOf(x) + " " + [].concat(x.lineError || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i) || [])[1] } : {});
       delete r.idHeld; r.madeNothing = true;
       if (exc) r.excepted = true;
       if (park) {
@@ -1086,12 +1089,14 @@ async function approveTallyPayroll0(e, env = {}) {
   const othersHeld = env.rest ? mine.filter((d) => d.heldBack && !d.removed && !d.retiredBy && !((((d.results || {})[d.id]) || {}).ok)).map((d) => { const x = readVoucherXml(sentXmlOf(d)); return { d, x, names: x.employees.map((y) => y.name) }; })
     .filter((h) => h.names.length && !h.names.some((n) => env.rest.some((m) => fold(m) === fold(n)))) : [];
   // (review of 4aaba78a6) a part Tally set aside goes again under a fresh id at most once, and only when it can be numbered now
-  const parkedCopies = mine.filter((d) => d.sent && d.sent.parked).length, warnTail = parkedCopies ? " " + PARKED_WARN + (parkedCopies > 1 ? " Tally holds " + parkedCopies + " set-aside copies of this month there." : "") : "";
+  // (re-check of 62e410ddf) "set aside": any exception counted (parked, or with errors too): Tally may hold a copy of it
+  const aside = (d) => !!(d && d.sent && (d.sent.parked || d.sent.excepted));
+  const parkedCopies = mine.filter(aside).length, warnTail = parkedCopies ? " " + PARKED_WARN + (parkedCopies > 1 ? " Tally holds " + parkedCopies + " set-aside copies of this month there." : "") : "";
   {
     const copies = parkedCopies;
     for (const d of retired) {
-      if (d.retiredBy || !(d.sent && d.sent.parked)) continue;
-      const k = parkedResendOk(d, br, { booksRead: !!env.booksRead, copies, isResend: mine.some((o) => o !== d && o.sent && o.sent.parked && (o.replacedBy || []).includes(d.id)) });
+      if (d.retiredBy || !aside(d)) continue;
+      const k = parkedResendOk(d, br, { booksRead: !!env.booksRead, copies, isResend: mine.some((o) => o !== d && aside(o) && (o.replacedBy || []).includes(d.id)) });
       if (!k.ok) return no(k.why, { parkedStop: true, needRead: !!k.needRead, copies });
     }
   }

@@ -54,7 +54,7 @@ begin
                            'public.tally_post_job_accepted(uuid, jsonb, jsonb)', 'public.tally_nm(text)', 'public.tally_post_resend_reserved(uuid)'] loop
     if to_regprocedure(h) is null then bad := bad || ('function ' || h || ' is missing'); end if;
   end loop;
-  foreach h in array array['public.tally_post_jobs', 'public.tally_post_ids', 'public.tally_vouchers', 'public.tally_companies', 'public.tally_books', 'public.tally_light_days'] loop
+  foreach h in array array['public.tally_post_jobs', 'public.tally_post_ids', 'public.tally_vouchers', 'public.tally_companies', 'public.tally_books', 'public.tally_light_days', 'public.tally_links'] loop
     if to_regclass(h) is null then bad := bad || ('table ' || h || ' is missing'); end if;
   end loop;
   if array_length(bad, 1) > 0 then

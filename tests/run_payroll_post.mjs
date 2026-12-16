@@ -558,6 +558,16 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   w4.g.TCloud.rpc = async () => ({ ok: true });
   const r4 = await TPost.approveTallyPayroll(E(), w4.env);
   ok(!r4.ok && w4.posts.length === 1 && /do not accept it there by hand/.test(r4.why), "(e) errors and exceptions: not sent again blindly, the warning said: " + r4.why);
+  for (let i = 0; i < 4; i++) await TPost.approveTallyPayroll(E(), w4.env);
+  const d4 = w4.drafts["dc-tp-202610-c1-p1"], r4b = await TPost.approveTallyPayroll(E(), w4.env);
+  ok(w4.posts.length === 1 && d4.sent.excepted && d4.sent.numberTaken === "7" && /voucher number 7 already exists/.test(r4b.why), "  pressed 5 more times: still the one send (the number taken said, never solvable by a read): " + w4.posts.length + " " + r4b.why);
+  // (the re-check's probe) errors and exceptions with no number word, first through 2.5.30, then 2.5.31: at most one fresh send
+  let k5 = 0;
+  const w5 = world({ via: "cloud", through: T30, answer: (v) => (k5++, { id: v.id, ok: false, needsReview: true, accepted: true, created: 0, altered: 0, errors: 1, exceptions: 1, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1, exceptions 1: Cost Centre 'X' does not exist!" }) });
+  w5.g.TCloud.rpc = async () => ({ ok: true });
+  await TPost.approveTallyPayroll(E(), w5.env); w5.g.TCloud.postThrough = () => T31;
+  for (let i = 0; i < 5; i++) await TPost.approveTallyPayroll(E(), w5.env);
+  ok(w5.posts.length === 2 && w5.posts.map((p) => p.vouchers[0].id).join() === "dc-tp-202610-c1-p1,dc-tp-202610-c1-p2", "  errors and exceptions, six presses: the first send and ONE fresh send, never p3..p5 (" + w5.posts.map((p) => p.vouchers[0].id).join() + ")");
   // a refusal Tally said in its own words (errors) with no clean refusal flag: released at once too, never the retire wait
   let k3 = 0;
   const w3 = world({ via: "cloud", answer: (v) => (k3++ === 0 ? { id: v.id, ok: false, needsReview: true, accepted: true, created: 0, altered: 0, errors: 1, exceptions: 0, ignored: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "902" }) });

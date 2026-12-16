@@ -313,8 +313,9 @@ SEED = """([data, o]) => { S.firm.firmName = "Sample & Co"; o = o || {};
     if ((pl.masters || []).length) return {ok: true, company: pl.company, results: pl.masters.map((m) => ({id: m.id, ok: true, created: 1, word: "Created in Tally"}))};
     const vs = (pl.vouchers || []).map((v) => { const names = (v.xml.match(/<EMPLOYEENAME>([^<]*)<\\/EMPLOYEENAME>/g) || []).map((x) => x.replace(/<\\/?EMPLOYEENAME>/g, "")), bad = names.filter((n) => F.refuse.includes(n));
       if (!bad.length) return {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"};
-      const m = "Tally's reply: created 0 of 1, exceptions " + bad.length + ": " + bad.map((n) => "Cost Centre '" + n + "' does not exist!").join(" | ");
-      return {id: v.id, ok: false, state: "unknown", created: 0, exceptions: bad.length, refusedByTally: !F.unclean, reason: m, message: m}; });
+      // (F.unclean: an older bridge's refusal with no clean flag: Tally's line errors counted as errors, nothing excepted)
+      const m = "Tally's reply: created 0 of 1, " + (F.unclean ? "errors " : "exceptions ") + bad.length + ": " + bad.map((n) => "Cost Centre '" + n + "' does not exist!").join(" | ");
+      return Object.assign({id: v.id, ok: false, state: "unknown", created: 0, refusedByTally: !F.unclean, reason: m, message: m}, F.unclean ? {errors: bad.length, exceptions: 0} : {exceptions: bad.length}); });
     return {ok: true, company: pl.company, results: vs}; };
   const t0 = window.toast; window.toast = (m) => { window.__f.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
   window.postToProblem = () => ""; window.tallyPostSign = () => ({on: true}); window.canPostTally = () => true;
