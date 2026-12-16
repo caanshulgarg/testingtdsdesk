@@ -27,14 +27,17 @@ export const QUICK_MS = 6000;
 // how long the one press keeps checking an earlier send in Tally's day by itself before it says where it stands
 export const FINISH_MS = 20 * 60000;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// when the books were last read from Tally, as the person reads it ("today at 14:05", "on 15-Dec-2026 at 09:30"), and
-// whether that is before today (the computer's own day). "" when FinCom has no time for it
-export function readWhen(readIso, nowMs) {
+// when the books were last read from Tally, as the person reads it, in India time whatever the computer's clock zone ("today
+// at 14:05 IST", "on 15-Dec-2026 at 09:30 IST"), and whether they are too old to trust without saying so (old): read more
+// than an hour ago, before today, or before the month's last posting (lastSend, ms). "" when FinCom has no time for it
+const IST = 5.5 * 3600000;
+export function readWhen(readIso, nowMs, lastSend) {
   const t = Date.parse(String(readIso || ""));
   if (!Number.isFinite(t)) return { words: "", old: true };
-  const d = new Date(t), n = new Date(nowMs), p = (x) => String(x).padStart(2, "0"), hm = p(d.getHours()) + ":" + p(d.getMinutes());
-  const same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
-  return same ? { words: "today at " + hm, old: false } : { words: "on " + p(d.getDate()) + "-" + MON[d.getMonth()] + "-" + d.getFullYear() + " at " + hm, old: true };
+  const d = new Date(t + IST), n = new Date(nowMs + IST), p = (x) => String(x).padStart(2, "0"), hm = p(d.getUTCHours()) + ":" + p(d.getUTCMinutes()) + " IST";
+  const same = d.toISOString().slice(0, 10) === n.toISOString().slice(0, 10);
+  const before = Number(lastSend) > 0 && t < Number(lastSend);
+  return { words: same ? "today at " + hm : "on " + p(d.getUTCDate()) + "-" + MON[d.getUTCMonth()] + "-" + d.getUTCFullYear() + " at " + hm, old: !same || nowMs - t > 3600000 || before, before };
 }
 // (review of d43c2619a) Tally's refusal still holding FinCom's id for a voucher: Approve posts the others as a new entry only
 // once Tally's copy of the day was read 5 minutes after the send (payrollPost.FRESH_MS); the press waits that long, then
@@ -89,9 +92,9 @@ export async function readLatest(co, o = {}, g = G) {
   const n = e && e.ok ? e.employees.length : 0;
   if (late && o.quick) {
     // next-auto-finish: never waited for; the books as last read, said with when, plainly older than today when they are
-    const l1 = line(), w = readWhen((l1 && l1.read) || (l0 && l0.read), g.now());
+    const l1 = line(), w = readWhen((l1 && l1.read) || (l0 && l0.read), g.now(), o.lastSend);
     return { ok: true, late: true, old: w.old, words: "Asked Tally for its latest; it reads it on its own while FinCom goes on. Checked and posted on the books as last read" + (w.words ? " (" + w.words + ")" : "") + (n ? ", " + n + " employees in Tally’s payroll" : "") + "." +
-      (w.old ? " Those books were read before today: anything entered in Tally since is not in them." : "") };
+      (w.old ? " Those books were read " + (w.before ? "before this month’s last posting" : w.words ? "over an hour ago" : "at a time FinCom does not know") + ": anything entered in Tally since is not in them." : "") };
   }
   if (late) return { ok: true, late: true, words: "FinCom Bridge was still busy after " + Math.round(max / 60000) + " minutes (it reads every company open on that computer); FinCom goes on with the books as last read" + (n ? " (" + n + " employees in Tally’s payroll)" : "") + "." };
   return { ok: true, words: "Read Tally’s latest" + (n ? ": " + n + " employees in Tally’s payroll" : "") + ", and " + label + "’s day book." };

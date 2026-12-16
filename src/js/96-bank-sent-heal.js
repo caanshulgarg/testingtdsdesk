@@ -121,10 +121,13 @@ function bankParked(x){
     x.created !== undefined && x.created !== null && x.created !== "" && num(x.created) === 0 && num(x.altered) === 0 && num(x.ignored) === 0 && (num(x.exceptions) > 0 || num(x.errors) > 0) && !String(x.vchId || "").trim());
 }
 const BANK_PARKED_WARN = "Leave the copy Tally set aside in its Import Exceptions as it is: do not accept it there by hand, or it is booked twice.";
+// bridge 2.5.31 appends why it gave no voucher number to its reply line: read apart from Tally's words
+const BANK_NUM_TAIL = /\s*(?:Tally numbers .{1,120}? by hand; FinCom could not work out the next number: |FinCom sent no voucher number for )[\s\S]*$/;
 function bankParkedWords(x){
-  const w = String((x && x.numberWhy) || "").trim(), tw = [].concat((x && x.lineError) || []).map(e => plainMsg(e)).filter(Boolean).join("; ");
-  return (num(x && x.exceptions) > 0 && !tw ? "Tally set this line aside in its Import Exceptions" + (w ? " (no voucher number could be given: " + w + ")" : "") : "Tally made nothing of this line" + (tw ? " (" + tw + ")" : "")) +
-    ", so it is not in the books. It goes again when you press Post to Tally. " + BANK_PARKED_WARN;
+  const m = String((x && x.message) || ""), w = String((x && x.numberWhy) || (m.match(BANK_NUM_TAIL) || [""])[0]).trim(), tw = [].concat((x && x.lineError) || []).map(e => plainMsg(e)).filter(Boolean).join("; ");
+  const exc = num(x && x.exceptions) > 0 || /exceptions\s+[1-9]/i.test(m.replace(BANK_NUM_TAIL, ""));
+  return (exc && !tw ? "Tally set this line aside in its Import Exceptions" + (w ? " (no voucher number could be given: " + w + ")" : "") : "Tally made nothing of this line" + (tw ? " (" + tw + ")" : "")) +
+    ", so it is not in the books. It goes again when you press Post to Tally." + (exc ? " " + BANK_PARKED_WARN : "");
 }
 function bankParkedMark(r, x, job){
   delete r.postReview; delete r.release;
@@ -135,7 +138,7 @@ function bankParkedMark(r, x, job){
 // a ready line set aside so (its mark, a review stored before 16-Dec-2026 from such a reply, or FinCom's posting register's
 // words for it, rg): ready to post again
 const PARKED_RE = /created 0 of \d+((,\s*(errors|exceptions)\s+\d+)+)\s*(:|$)/i;
-function bankParkedSaid(w){ const s = String(w || ""), m = s.match(PARKED_RE); return !!m && /[1-9]/.test(m[1]) && !/altered\s+[1-9]|ignored\s+[1-9]/i.test(s); }
+function bankParkedSaid(w){ const s = String(w || "").replace(BANK_NUM_TAIL, ""), m = s.match(PARKED_RE); return !!m && /[1-9]/.test(m[1]) && !/altered\s+[1-9]|ignored\s+[1-9]/i.test(s); }
 function bankParkedIs(r, rg){
   if (!r || r.state !== "ready") return false;
   if (r.postParked) return true;

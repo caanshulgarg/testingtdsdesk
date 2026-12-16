@@ -513,24 +513,51 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
     "the reply line for two": { id: "x", ok: false, message: "Tally's reply: created 0 of 2, exceptions 2" }, "held (queued)": Object.assign(PARK({ id: "x" }), { held: true }), "sent before (alreadySent)": Object.assign(PARK({ id: "x" }), { alreadySent: true }),
     "no answer": Object.assign(PARK({ id: "x" }), { notAnswered: true }), "outcome unknown": Object.assign(PARK({ id: "x" }), { outcomeUnknown: true }), "a voucher id": Object.assign(PARK({ id: "x" }), { vchId: "55" }), "ok": Object.assign(PARK({ id: "x" }), { ok: true }) };
   Object.entries(not).forEach(([w, x]) => ok(!TPost.madeNothing(x), "  not madeNothing: " + w));
+  // (review of 4aaba78a6) at most ONE fresh send, and only when it can be numbered now
+  const T31 = { version: "2.5.31", computer: "MADEUP-PC" }, T30 = { version: "2.5.30", computer: "MADEUP-PC" };
+  const SOLV = "Tally numbers Payroll by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (change number 912, the copy 905); the next Update now reads them.";
+  const PERM = "Tally numbers Payroll by hand; FinCom could not work out the next number: the copy holds entries of this type in this financial year but none with a number.";
+  const tail = (v, w) => Object.assign(PARK(v), { parked: undefined, message: "Tally's reply: created 0 of 1, exceptions 1 " + w });
+  ok(TPost.madeNothing(tail({ id: "x" }, SOLV)) && TPost.numberWhyOf(tail({ id: "x" }, SOLV)) === SOLV, "the bridge's appended no-number words: still made nothing, its reason read apart");
+  // (a) the first send went through 2.5.30, the bridge is 2.5.31 now: one fresh send, numbered
   let k = 0;
-  const w = world({ via: "cloud", jobs: [{ id: "j-park-0001", status: "done", company: "ZZ Made Up Traders", results: [{ id: "dc-tp-202610-c1-p1", ok: false, accepted: true, needsReview: true, parked: true }], created_at: "2026-11-30T10:00:00Z" }],
+  const w = world({ via: "cloud", through: T30, jobs: [{ id: "j-park-0001", status: "done", company: "ZZ Made Up Traders", results: [{ id: "dc-tp-202610-c1-p1", ok: false, accepted: true, needsReview: true, parked: true }], created_at: "2026-11-30T10:00:00Z" }],
     answer: (v) => (k++ === 0 ? Object.assign(PARK(v), { job: "j-park-0001" }) : { id: v.id, ok: true, created: 1, vchId: "901", vchNumber: "PR-12" }) });
   const wd = []; w.g.TCloud.rpc = async (fn, a) => { wd.push(fn + " " + a.p_job + " " + a.p_id); return { ok: true }; };
   w.env.readMonth = async () => ({ dayAt: {}, parts: {} });       // Tally's day never read after the send: not needed
-  const r = await TPost.approveTallyPayroll(E(), w.env);
+  let r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && w.posts.length === 1 && r.parkedStop && /older than 2\.5\.31/.test(r.why) && /do not accept it there by hand/.test(r.why), "(a) set aside, the bridge 2.5.30: not sent again (no number can be given), said plainly: " + r.why);
+  w.g.TCloud.postThrough = () => T31;
+  r = await TPost.approveTallyPayroll(E(), w.env);
   const d1 = w.drafts["dc-tp-202610-c1-p1"], d2 = w.drafts["dc-tp-202610-c1-p2"];
-  ok(r.ok && w.posts.length === 2 && w.posts[1].vouchers[0].id === "dc-tp-202610-c1-p2" && xmlOk(w.posts[1]), "set aside by Tally: sent again under a fresh part id in the same press, with no day read: " + (r.words || r.why));
-  ok(d1.sent.answered === "gone" && d1.sent.madeNothing === true && d1.sent.dayGone === "2026-10-31" && d1.retiredBy && (d1.replacedBy || []).join() === "dc-tp-202610-c1-p2" && wd.join() === "tally_post_withdraw j-park-0001 dc-tp-202610-c1-p1",
-    "  the first id released at once as not in Tally (Tally said it made nothing), retired, its posting withdrawn in the cloud: " + wd.join());
-  ok(d2 && d2.results["dc-tp-202610-c1-p2"].ok && /Import Exceptions/.test(r.words) && /sent it again as a new entry/.test(r.words) && /do not accept/i.test(r.words), "  said plainly, with the warning about the copy left in Tally’s Import Exceptions: " + r.words);
-  ok(w.log.filter((l) => l === "entry_approved").length === 1 && !(await TPost.monthOut("c1", "202610", { Drafts: { load: async () => [d1] } })), "  the month approved once; the set-aside part never locks the month");
-  // set aside again: never a loop; one plain line why and the one thing that fixes it
-  const w2 = world({ via: "cloud", answer: (v) => Object.assign(PARK(v), { numberWhy: "the type is numbered by hand and Tally has changes the copy on this computer has not read yet" }) });
-  w2.g.TCloud.rpc = async () => ({ ok: true });
+  ok(r.ok && w.posts.length === 2 && w.posts[1].vouchers[0].id === "dc-tp-202610-c1-p2" && xmlOk(w.posts[1]), "  the bridge now 2.5.31: sent once more under a fresh part id, no day read: " + (r.words || r.why));
+  ok(d1.sent.answered === "gone" && d1.sent.parked && d1.sent.bridgeVer === "2.5.30" && d1.retiredBy && (d1.replacedBy || []).join() === "dc-tp-202610-c1-p2" && wd.join() === "tally_post_withdraw j-park-0001 dc-tp-202610-c1-p1",
+    "  the first id released as not in Tally, retired, its posting withdrawn: " + wd.join());
+  ok(d2 && d2.results["dc-tp-202610-c1-p2"].ok && /do not accept it there by hand/.test(r.words) && w.log.filter((l) => l === "entry_approved").length === 1 && !(await TPost.monthOut("c1", "202610", { Drafts: { load: async () => [d1] } })),
+    "  approved once, the warning said; the set-aside part never locks the month");
+  // (b) 2.5.31 sent it and needed no number: never sent again by itself
+  let w2 = world({ via: "cloud", through: T31, answer: (v) => PARK(v) }); w2.g.TCloud.rpc = async () => ({ ok: true });
+  r = await TPost.approveTallyPayroll(E(), w2.env);
+  ok(!r.ok && w2.posts.length === 1 && r.parkedStop && /no voucher number was needed/.test(r.why), "(b) 2.5.31 needed no number: one send only: " + r.why);
+  // (c) a reason no read settles: one send only
+  w2 = world({ via: "cloud", through: T31, answer: (v) => tail(v, PERM) }); w2.g.TCloud.rpc = async () => ({ ok: true });
+  r = await TPost.approveTallyPayroll(E(), w2.env);
+  ok(!r.ok && w2.posts.length === 1 && /no voucher number can be given/.test(r.why) && /none with a number/.test(r.why) && !/Alter|Automatic/.test(r.why), "(c) a lasting no-number reason: one send only, said: " + r.why);
+  // (d) a reason a read settles: the page reads the books, then ONE more send; set aside again: never a third
+  w2 = world({ via: "cloud", through: T31, answer: (v) => tail(v, SOLV) }); w2.g.TCloud.rpc = async () => ({ ok: true });
+  r = await TPost.approveTallyPayroll(E(), w2.env);
+  ok(!r.ok && w2.posts.length === 1 && r.needRead === true && /has Tally’s books read, then sends it again by itself, once/.test(r.why), "(d) the copy behind Tally: no send until the books are read (needRead): " + r.why);
+  w2.env.booksRead = true;
   const r2 = await TPost.approveTallyPayroll(E(), w2.env);
-  ok(!r2.ok && w2.posts.length === 2 && w2.posts.map((p) => p.vouchers[0].id).join() === "dc-tp-202610-c1-p1,dc-tp-202610-c1-p2" && /set part 1 aside again/.test(r2.why) && /numbered by hand/.test(r2.why) && /sends it again by itself/.test(r2.why) && r2.parkedAgain === true && !/Alter|in Tally set|Automatic/.test(r2.why),
-    "set aside again after the fresh send: stopped (two sends, never a loop), why said, nothing asked of the person in Tally: " + r2.why);
+  ok(!r2.ok && w2.posts.length === 2 && w2.posts.map((p) => p.vouchers[0].id).join() === "dc-tp-202610-c1-p1,dc-tp-202610-c1-p2" && /does not send it a third time/.test(r2.why) && !/sent it again/.test(r2.why),
+    "  books read: one more send; set aside again: stopped, never a third: " + r2.why);
+  const r2b = await TPost.approveTallyPayroll(E(), w2.env);
+  ok(!r2b.ok && w2.posts.length === 2 && /does not send it a third time/.test(r2b.why) && /2 set-aside copies/.test(r2b.why), "  pressed again: still two sends, the copies counted: " + r2b.why);
+  // (e) errors and exceptions together: the warning said too
+  const w4 = world({ via: "cloud", through: T31, answer: (v) => ({ id: v.id, ok: false, needsReview: true, accepted: true, created: 0, altered: 0, errors: 1, exceptions: 1, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1, exceptions 1: Voucher Number '7' already exists!" }) });
+  w4.g.TCloud.rpc = async () => ({ ok: true });
+  const r4 = await TPost.approveTallyPayroll(E(), w4.env);
+  ok(!r4.ok && w4.posts.length === 1 && /do not accept it there by hand/.test(r4.why), "(e) errors and exceptions: not sent again blindly, the warning said: " + r4.why);
   // a refusal Tally said in its own words (errors) with no clean refusal flag: released at once too, never the retire wait
   let k3 = 0;
   const w3 = world({ via: "cloud", answer: (v) => (k3++ === 0 ? { id: v.id, ok: false, needsReview: true, accepted: true, created: 0, altered: 0, errors: 1, exceptions: 0, ignored: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "902" }) });

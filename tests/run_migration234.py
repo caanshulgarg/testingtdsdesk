@@ -46,6 +46,7 @@ ok(text.count("security definer set search_path = public, pg_temp") == 3 and "se
 for fn, args, to in (("tally_post_parked_resend", "uuid, text[]", "authenticated"), ("tally_post_day_again", "text, date[]", "authenticated"), ("tally_post_reread_due", "", "service_role")):
     ok("revoke all on function public.%s(%s) from public, anon, authenticated;" % (fn, args) in text and "grant execute on function public.%s(%s) to %s;" % (fn, args, to) in text, "grants of %s: revoked, then to %s" % (fn, to))
 ok("revoke all on table public.tally_post_rereads from public, anon, authenticated;" in text and "enable row level security" in text, "its table: row security on, service_role only")
+ok("grant execute on function public.tally_post_cnt234(jsonb, text) to service_role;" in text and "tally_post_cnt234(jsonb, text) to authenticated" not in text and "('tally_post_cnt234', 'p jsonb, k text'" in text, "its helper: service_role only, in the name guard")
 
 st = PS.Stand(int(os.environ.get("PG234_PORT") or 31234), extra=EXTRA); db = st.db
 def bye():
@@ -130,12 +131,16 @@ try:
     job(8, ["f8a"], lambda vid, i: POSTED(vid), done_ago="10 minutes")
     db.sql("update tally_post_jobs set updated_at = now() - interval '3 days' where id not in (%s, %s, %s)" % (q(J(6)), q(J(7)), q(J(8))))
     r = st.rpc(None, "set local request.jwt.claim.role = 'service_role'; select tally_post_reread_due()::text", role="service_role")
-    rr = json.loads(db.one("select coalesce(json_agg(job_id::text order by job_id), '[]')::text from tally_post_rereads"))
-    ok(r.get("postings") == 1 and rr == [J(6)] and day() == [["2026-12-10", "post", True]], "the posting done 10 minutes ago with an unsettled entry: its day queued once (%s; %s; %s)" % (r, rr, day()))
+    rr = json.loads(db.one("select coalesce(json_agg(json_build_array(job_id::text, days) order by job_id), '[]')::text from tally_post_rereads where job_id in (%s, %s, %s)" % (q(J(6)), q(J(7)), q(J(8)))))
+    ok(r.get("postings") == 1 and rr == [[J(6), 1], [J(8), 0]] and day() == [["2026-12-10", "post", True]], "the posting done 10 minutes ago with an unsettled entry: its day queued once; the settled one noted, never looked at again; the one done a minute ago left (%s; %s; %s)" % (r, rr, day()))
     db.sql("update tally_light_days set handed_at = now()")
     r = st.rpc(None, "set local request.jwt.claim.role = 'service_role'; select tally_post_reread_due()::text", role="service_role")
     ok(r.get("postings") == 0 and day()[0][2] is False, "run again: never twice (%s)" % r)
     r = st.rpc(STAFF, "select tally_post_reread_due()::text"); ok("_error" in r, "a member may not run the timer's function")
+    db.sql("insert into tally_post_rereads (job_id) values (%s) on conflict do nothing" % q(J(5)))
+    r = run(STAFF, 5, ["f5a"]); gone = db.one("select count(*)::text from tally_post_rereads where job_id = %s" % q(J(5)))
+    ok(r.get("resent") is True and gone == "0", "a posting sent again by tally_post_parked_resend is read again once done again (its note dropped) (%s, %s)" % (r.get("resent"), gone))
+    r = st.rpc(STAFF, "select tally_post_cnt234('{\"created\": 0}'::jsonb, 'created')::text"); ok("_error" in r, "a member may not call the helper (%s)" % str(r)[:80])
 finally:
     bye()
 print("\n" + ("all passed" if not fails else "%d FAILED" % len(fails))); raise SystemExit(1 if fails else 0)

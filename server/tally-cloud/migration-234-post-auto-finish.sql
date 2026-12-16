@@ -27,6 +27,9 @@
 --      posting done in the last 48 hours at least 5 minutes ago with an entry whose outcome is not settled (needs review,
 --      outcome unknown, held, or no result) has its days' read back queued ONCE more (tally_post_rereads keeps which), so
 --      Tally's day is read at least 5 minutes after the send (FinCom's settle rule, FRESH_MS) without anyone pressing.
+-- The review of 4aaba78a6: the posting read once in 1 (maps, never a scan of its vouchers for each id); every posting the
+-- timer looks at noted, settled or not (3); a posting handed back by 1 read again once done again; 2 only for a book of
+-- the client's linked Tally company; tally_post_cnt234 (a helper, security invoker) granted to service_role only.
 -- Add-only: one table (tally_post_rereads: row security on, no policy, service_role only), three functions, one cron job;
 -- nothing dropped, truncated or replaced. One transaction, lock_timeout 10 s; safe to run twice. SECURITY DEFINER with
 -- search_path public, pg_temp; grants explicit (1 and 2: authenticated; 3: service_role).
@@ -39,7 +42,8 @@ declare bad text[] := '{}'; h text; x record;
 begin
   for x in select * from (values ('tally_post_parked_resend', 'p_job uuid, p_ids text[]', 'tally post parked resend (migration 234)'),
                                  ('tally_post_day_again', 'p_client text, p_days date[]', 'tally post day again (migration 234)'),
-                                 ('tally_post_reread_due', '', 'tally post reread due (migration 234)')) v(n, a, c) loop
+                                 ('tally_post_reread_due', '', 'tally post reread due (migration 234)'),
+                                 ('tally_post_cnt234', 'p jsonb, k text', 'tally post cnt (migration 234)')) v(n, a, c) loop
     if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.n
                  and (coalesce(obj_description(p.oid, 'pg_proc'), '') <> x.c or pg_get_function_identity_arguments(p.oid) <> x.a)) then
       bad := bad || ('a function named ' || x.n || ' exists that is not 234''s');
@@ -70,18 +74,20 @@ grant select, insert, update, delete on table public.tally_post_rereads to servi
 
 -- a count in a reply (a whole number of digits), else null
 create or replace function public.tally_post_cnt234(p jsonb, k text) returns integer
-language sql immutable set search_path = public, pg_temp as $function$
+language sql immutable security invoker set search_path = public, pg_temp as $function$
   select case when jsonb_typeof(p->k) = 'number' then (p->>k)::numeric::int
               when coalesce(p->>k, '') ~ '^\d{1,9}$' then (p->>k)::int end
 $function$;
+comment on function public.tally_post_cnt234(jsonb, text) is 'tally post cnt (migration 234)';
 revoke all on function public.tally_post_cnt234(jsonb, text) from public, anon, authenticated;
-grant execute on function public.tally_post_cnt234(jsonb, text) to authenticated, service_role;
+grant execute on function public.tally_post_cnt234(jsonb, text) to service_role;
 
 -- ---------------------------------------------------------------- 1. Tally made nothing: released and sent again
 create or replace function public.tally_post_parked_resend(p_job uuid, p_ids text[]) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $function$
-declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; x jsonb; pid text; eid text; fid text; r record; held text;
+declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; x jsonb; pid text; pk text; eid text; fid text; r record; held text;
   out jsonb := '[]'::jsonb; go_f text[] := '{}'; go_e text[] := '{}'; go_p text[] := '{}'; why text; i int; review boolean := false; made0 boolean;
+  vmap jsonb; rmap jsonb; lives text[]; reserved text[];
 begin
   if f is null or not can_write() then
     raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
@@ -106,25 +112,37 @@ begin
   if held is not null then
     return jsonb_build_object('ok', false, 'state', 'blocked', 'job', p_job, 'error', left('Posting into Tally is not allowed for this posting now: ' || held, 500));
   end if;
+  -- the posting read ONCE (the review of 4aaba78a6: no scan of its vouchers for every id asked): its vouchers by FinCom id
+  -- and by entry id, its results by entry id, the ids it holds live, the ids reserved for another posting's hand-back; all
+  -- keyed as tally_post_id_match compares them (letters and digits only)
+  select coalesce(jsonb_object_agg(z.k, z.v), '{}'::jsonb) into vmap
+    from (select distinct on (k.k) k.k, y as v from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) with ordinality y0(y, o)
+            cross join lateral (values (regexp_replace(coalesce(tally_fincom_id(y), ''), '[^A-Za-z0-9]', '', 'g')), (regexp_replace(coalesce(y->>'id', ''), '[^A-Za-z0-9]', '', 'g'))) k(k)
+           where k.k <> '' order by k.k, y0.o) z;
+  select coalesce(jsonb_object_agg(z.k, z.y), '{}'::jsonb) into rmap
+    from (select distinct on (y->>'id') y->>'id' as k, y from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) y where coalesce(y->>'id', '') <> '') z;
+  select coalesce(array_agg(distinct k), '{}') into lives from tally_post_ids y
+   cross join lateral (values (regexp_replace(coalesce(y.fincom_id, ''), '[^A-Za-z0-9]', '', 'g')), (regexp_replace(coalesce(y.entry_id, ''), '[^A-Za-z0-9]', '', 'g'))) kk(k)
+   where y.job_id = p_job and y.live and kk.k <> '';
+  select coalesce(array_agg(rr.fincom_id), '{}') into reserved from tally_post_resend_reserved(f) rr where rr.job_id <> p_job;
   -- 1. every entry decided, nothing changed yet
   for pid in select distinct y from unnest(p_ids) y where coalesce(y, '') <> '' loop
-    v := null;
-    select y into v from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) y where tally_post_id_match(tally_fincom_id(y), y->>'id', pid) limit 1;
+    pk := regexp_replace(pid, '[^A-Za-z0-9]', '', 'g');
+    v := case when pk <> '' then vmap->pk end;
     if v is null then
       out := out || jsonb_build_array(jsonb_build_object('id', pid, 'state', 'notin', 'error', 'That posting does not carry this entry. Nothing was changed.')); continue;
     end if;
     eid := v->>'id'; fid := tally_fincom_id(v);
     if fid = any(go_f) then continue; end if;
-    if not exists (select 1 from tally_post_ids y where y.job_id = p_job and y.live and tally_post_id_match(y.fincom_id, y.entry_id, pid)) then
+    if not (pk = any(lives)) then
       out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'notheld', 'error', 'That posting does not hold this entry any more, so there is nothing to release. Nothing was changed.')); continue;
     end if;
     if exists (select 1 from tally_post_ids o where o.firm_id = f and o.fincom_id = fid and o.live and o.job_id <> p_job)
-       or exists (select 1 from tally_post_resend_reserved(f) rr where rr.fincom_id = fid and rr.job_id <> p_job) then
+       or fid = any(reserved) then
       out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'elsewhere', 'error', 'Another posting holds this entry; it is not sent twice. Nothing was changed.')); continue;
     end if;
     -- the posting's own reply for the entry: Tally made nothing of its request
-    x := null;
-    select y into x from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) y where y->>'id' = eid limit 1;
+    x := rmap->eid;
     made0 := x is not null and coalesce(x->>'ok', '') <> 'true' and coalesce(x->>'outcomeUnknown', '') <> 'true' and coalesce(x->>'alreadySent', '') <> 'true'
              and coalesce(x->>'notAnswered', '') <> 'true' and coalesce(x->>'held', '') <> 'true'
              and tally_post_cnt234(x, 'created') = 0 and coalesce(tally_post_cnt234(x, 'altered'), 0) = 0 and coalesce(tally_post_cnt234(x, 'ignored'), 0) = 0
@@ -160,6 +178,8 @@ begin
                           || ' of this posting (set aside in its Import Exceptions, or refused): posted again (those alone)', 500)
      where id = p_job;
   end if;
+  -- (the review of 4aaba78a6) the days of a posting sent again are read again once it is done again (3)
+  if not review then delete from tally_post_rereads where job_id = p_job; end if;
   for i in 1 .. array_length(go_f, 1) loop
     out := out || jsonb_build_array(jsonb_build_object('id', go_p[i], 'eid', go_e[i], 'state', 'made0', 'released', true, 'resent', not review)
                  || case when review then jsonb_build_object('review', true, 'error', 'Released, but another entry of that posting needs a person first, so it was not sent yet.') else '{}'::jsonb end);
@@ -181,7 +201,13 @@ begin
   if array_length(p_days, 1) > 31 then return jsonb_build_object('ok', false, 'error', 'At most 31 days at a time.'); end if;
   for d in select distinct y from unnest(p_days) y where y is not null and y <= today and y > today - 800 order by 1 loop
     -- (182's rule) the book whose year has the day: the latest of the client's books that begins on or before it
-    select t.book_id into bk from tally_books t where t.firm_id = f and t.client_id = p_client and t.from_date <= d order by t.from_date desc, t.book_id limit 1;
+    -- (the review of 4aaba78a6) only a book of the Tally company the client is linked to (tally_links, linked: the company
+    -- FinCom posts into), never another company a client id once had
+    select t.book_id into bk from tally_books t
+     where t.firm_id = f and t.client_id = p_client and t.from_date <= d
+       and exists (select 1 from tally_links l where l.firm_id = f and l.client_id = p_client and l.state = 'linked'
+                     and (l.book_id = t.book_id or lower(tally_nm(l.company_name)) = lower(tally_nm(t.company))))
+     order by t.from_date desc, t.book_id limit 1;
     if bk is null then continue; end if;
     insert into tally_light_days (book_id, firm_id, day, why, queued_at)
     values (bk, f, d, 'post', now())
@@ -203,29 +229,34 @@ declare jb record; b record; ds date[]; today date := (now() at time zone 'Asia/
 begin
   if coalesce(auth.role(), '') <> 'service_role' and current_user not in ('postgres', 'supabase_admin') then
     raise exception 'not allowed' using errcode = '42501'; end if;
-  for jb in select j.id, j.firm_id, j.company, j.payload from tally_post_jobs j
+  -- (the review of 4aaba78a6) every posting looked at is noted (settled or not), so a done posting is looked at once in its
+  -- 48 hours, never again each 5 minutes; only one with an entry not settled has its days read again
+  for jb in select j.id, j.firm_id, j.company, j.payload,
+                   exists (select 1 from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) v
+                            where not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) x
+                                               where x->>'id' = v->>'id' and coalesce(x->>'ok', '') = 'true' and coalesce(x->>'needsReview', '') <> 'true')) as open
+              from tally_post_jobs j
              where j.status = 'done' and j.updated_at > now() - interval '48 hours' and j.updated_at <= now() - interval '5 minutes'
                and not exists (select 1 from tally_post_rereads rr where rr.job_id = j.id)
-               and exists (select 1 from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) v
-                            where not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) x
-                                               where x->>'id' = v->>'id' and coalesce(x->>'ok', '') = 'true' and coalesce(x->>'needsReview', '') <> 'true'))
-             order by j.updated_at limit 50 loop
-    -- (201's read back: the vouchers' own dates, none after today, at most 100)
-    ds := array(select y.d from (select distinct to_date(substring(coalesce(v->>'xml', '') from '<DATE>(\d{8})</DATE>'), 'YYYYMMDD') as d
-                                   from jsonb_array_elements(coalesce(jb.payload->'vouchers', '[]'::jsonb)) v
-                                  where substring(coalesce(v->>'xml', '') from '<DATE>(\d{8})</DATE>') ~ '^(19|20)\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$') y
-                 where y.d <= today order by y.d desc limit 100);
+             order by j.updated_at limit 200 loop
     nd := 0;
-    if coalesce(array_length(ds, 1), 0) > 0 then
-      for b in select bk.book_id, bk.firm_id from tally_books bk where bk.firm_id = jb.firm_id and bk.company = jb.company loop
-        insert into tally_light_days (book_id, firm_id, day, why, queued_at)
-        select b.book_id, b.firm_id, d, 'post', now() from unnest(ds) d
-        on conflict (book_id, day) do update set why = 'post', queued_at = now(), handed_at = null;
-        nd := nd + coalesce(array_length(ds, 1), 0);
-      end loop;
+    if jb.open then
+      -- (201's read back: the vouchers' own dates, none after today, at most 100)
+      ds := array(select y.d from (select distinct to_date(substring(coalesce(v->>'xml', '') from '<DATE>(\d{8})</DATE>'), 'YYYYMMDD') as d
+                                     from jsonb_array_elements(coalesce(jb.payload->'vouchers', '[]'::jsonb)) v
+                                    where substring(coalesce(v->>'xml', '') from '<DATE>(\d{8})</DATE>') ~ '^(19|20)\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$') y
+                   where y.d <= today order by y.d desc limit 100);
+      if coalesce(array_length(ds, 1), 0) > 0 then
+        for b in select bk.book_id, bk.firm_id from tally_books bk where bk.firm_id = jb.firm_id and bk.company = jb.company loop
+          insert into tally_light_days (book_id, firm_id, day, why, queued_at)
+          select b.book_id, b.firm_id, d, 'post', now() from unnest(ds) d
+          on conflict (book_id, day) do update set why = 'post', queued_at = now(), handed_at = null;
+          nd := nd + coalesce(array_length(ds, 1), 0);
+        end loop;
+      end if;
+      n := n + 1;
     end if;
     insert into tally_post_rereads (job_id, days) values (jb.id, nd) on conflict (job_id) do nothing;
-    n := n + 1;
   end loop;
   return jsonb_build_object('ok', true, 'postings', n);
 end $function$;

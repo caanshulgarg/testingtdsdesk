@@ -203,8 +203,9 @@ let n = 0; m = mk({ stop: () => ++n > 2 }); out.stop = await m.run();
 const T0 = Date.parse("2026-12-16T10:00:00Z");
 const q = (read) => { let t = 0; const l = { state: "open", read, reading: false }, g = { tallyLine: () => l, tallyUpdateNow: () => {}, LK: { cloudFresh: async () => {} }, reread: async () => ({ ok: true, employees: [{}] }), now: () => T0 + t, pause: async (ms) => { t += ms; } };
   return R.readLatest({ id: "c1" }, { label: "November 2026", maxMs: R.QUICK_MS, quick: true }, g).then((r) => Object.assign(r, { t })); };
-out.quickOld = await q("2026-12-15T09:00:00Z"); out.quickToday = await q(new Date(T0 - 3600e3).toISOString());
-out.when = [R.readWhen("", T0), R.readWhen(new Date(T0 - 60e3).toISOString(), T0).old];
+out.quickOld = await q("2026-12-15T09:00:00Z"); out.quickToday = await q(new Date(T0 - 3600e3 - 60e3).toISOString());
+out.when = [R.readWhen("", T0), R.readWhen(new Date(T0 - 60e3).toISOString(), T0).old, R.readWhen(new Date(T0 - 2 * 3600e3).toISOString(), T0).old,
+  R.readWhen(new Date(T0 - 600e3).toISOString(), T0, T0 - 60e3).before, R.readWhen("2026-12-15T20:00:00Z", Date.parse("2026-12-16T02:00:00Z")).words];
 process.stdout.write(JSON.stringify(out));
 """
 r = subprocess.run(["node", "--input-type=module", "-e", RW], cwd=HERE, capture_output=True, text=True)
@@ -218,10 +219,10 @@ ok(nv.get("ok") and nv.get("late") and nv.get("t") >= 180000 and "Tally took" no
    "this company not read in 3 minutes: said without blaming Tally, FinCom goes on with the books as last read (%s)" % nv.get("words"))
 ok(RWN.get("stop", {}).get("stopped") is True, "Stop while waiting: still stops (%s)" % RWN.get("stop"))
 qo, qt = RWN.get("quickOld", {}), RWN.get("quickToday", {})
-ok(qo.get("ok") and qo.get("late") and qo.get("old") and qo.get("t") <= 6000 and "Checked and posted on the books as last read (on 15-Dec-2026 at" in qo.get("words", "") and "read before today" in qo.get("words", ""),
+ok(qo.get("ok") and qo.get("late") and qo.get("old") and qo.get("t") <= 6000 and "Checked and posted on the books as last read (on 15-Dec-2026 at 14:30 IST" in qo.get("words", "") and "read over an hour ago" in qo.get("words", ""),
    "B: the press waits at most 6 s for Tally's read, then goes on with the books as last read; older than today said plainly (%s, %s ms)" % (qo.get("words"), qo.get("t")))
-ok(qt.get("late") and not qt.get("old") and "(today at " in qt.get("words", "") and "before today" not in qt.get("words", ""), "B: books read today: said with the time, no warning (%s)" % qt.get("words"))
-ok(RWN.get("when") == [{"words": "", "old": True}, False], "B: readWhen: no time known counts as old; a minute ago is today (%s)" % RWN.get("when"))
+ok(qt.get("late") and qt.get("old") and "(today at 14:29 IST" in qt.get("words", "") and "over an hour ago" in qt.get("words", ""), "B: books read an hour ago today: said with the time in IST, and that they are over an hour old (%s)" % qt.get("words"))
+ok(RWN.get("when") == [{"words": "", "old": True}, False, True, True, "today at 01:30 IST"], "B: readWhen: no time: old; a minute ago: fresh; two hours: old; before the month's last send: said; India time, not the computer's (%s)" % RWN.get("when"))
 
 # ---------------------------------------------------------------- the browser
 JS = """

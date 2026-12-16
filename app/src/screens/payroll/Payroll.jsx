@@ -708,7 +708,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       if (!r && !jm) {
         const sp = k === "part" ? TPost.splitMonth(baseNow, P, names0, { each: !!opt.each }) : null;
         const seen = (sp && !sp.why ? sp.part : P.vouchers).map(TP.payrollVoucherXml);
-        const go = (en) => { setBusy("Checking again…"); return TPost.approveTallyPayroll(en, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? names0 : undefined, each: k === "part" && !!opt.each, heldWhy: k === "part" ? opt.heldWhy : undefined, rest: k === "rest" ? rest0 : undefined,
+        const go = (en) => { setBusy("Checking again…"); return TPost.approveTallyPayroll(en, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? names0 : undefined, each: k === "part" && !!opt.each, heldWhy: k === "part" ? opt.heldWhy : undefined, rest: k === "rest" ? rest0 : undefined, booksRead: !!opt.booksRead,
           progress: (v, pj) => setBusy((v.parts > 1 ? "Part " + v.part + " of " + v.parts + ": " : "") + ((pj && pj.message) || "Posting…")) }); };
         // made from an earlier sheet (its gross, net or payable not the sheet shown): made again before anything else
         let again2 = made;
@@ -791,7 +791,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       step("read", "now", "Reading Tally’s latest employees and " + mon + "’s day book…");
       // next-auto-finish (the owner, 16-Dec-2026: "payroll entry should not wait for tally update.. both are separate
       // process"): Update now asked, waited for a few seconds at most; the checks run on the books as last read (said when)
-      const rd = await PR.readLatest(co, { label, say: (w) => step("read", "now", w), stop: halt, maxMs: PR.QUICK_MS, quick: true });
+      const rd = await PR.readLatest(co, { label, say: (w) => step("read", "now", w), stop: halt, maxMs: PR.QUICK_MS, quick: true, lastSend: (past || []).reduce((m, x) => Math.max(m, Date.parse((x && x.at) || "") || 0), 0) });
       if (rd.stopped || halt()) return stopped("read");
       step("read", rd.late ? "note" : "done", rd.words); kick((x) => x + 1);
       // c. the checks, on what was just read; d. not booked twice
@@ -859,14 +859,15 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
         step("post", "now", "Tally refused " + plural(ref.length, "employee") + " (" + ref.join(", ") + "): posting the other " + others + " now…");
         r = await post("part", false, false, { names: ref, each: true, heldWhy, fresh: true });
       }
-      // next-auto-finish: Tally set it aside again (no voucher number could be given from the books as last read): Tally's
-      // books read (Update now, by FinCom, waited for this once), then sent again by itself, once
-      if (r && !r.ok && r.parkedAgain) {
+      // next-auto-finish (review of 4aaba78a6): Tally set a part aside and FinCom Bridge could not number it from the books as
+      // last read (needRead): Tally's books read (Update now, by FinCom, waited for this once), then that part sent again ONCE
+      // under a fresh id (booksRead lets Approve's one fresh send go); anything else Approve stopped: said, nothing more sent
+      if (r && !r.ok && r.needRead) {
         step("post", "wait", r.why);
         await PR.readLatest(co, { label, say: (w) => step("post", "wait", String(r.why).replace(/\s*$/, "") + " " + w), stop: halt });
         if (halt()) return stopped("post");
-        step("post", "now", "Sending it again…");
-        r = await post("all", false, false, { fresh: true });
+        step("post", "now", "Sending it again, numbered…");
+        r = await post("all", false, false, { fresh: true, booksRead: true });
       }
       if (r && r.ok) return fin("post", r.partial ? "note" : "done", r.partial ? "Posted to Tally, but not everyone: " + plural((r.waiting || []).length, "employee") + " waiting (below)." : "Posted to Tally.", r);
       return fin("post", "bad", (r && r.why) || "Not posted.", r);

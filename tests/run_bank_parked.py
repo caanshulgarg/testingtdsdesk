@@ -151,6 +151,11 @@ with sync_playwright() as p:
     ok(why[0] == "" and why[1] == "" and why[2] == "review" and why[3] == "review", "(2) stored set-aside lines sendable at once; partly made and no-answer still wait (%s)" % why)
     reg = E("""() => { const r = {state: 'ready'}; return [bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1"}}), bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 1 of 2, exceptions 1"}})]; }""")
     ok(reg == [True, False], "(2) the posting register's needs review with such words: sendable; one that made something: not (%s)" % reg)
+    tl = E("""async () => { await window.loadPart('notintally'); const t = " Tally numbers Payment by hand; FinCom could not work out the next number: the copy holds entries of this type in this financial year but none with a number.";
+      return [bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1" + t), bankParkedSaid("Tally's reply: created 1 of 1, exceptions 1" + t),
+        bankParkedIs({state: 'ready'}, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1" + t}}),
+        postMadeNothing({id: 'x', ok: false, message: "Tally's reply: created 0 of 1, exceptions 1" + t})]; }""")
+    ok(tl == [True, False, True, True], "(2) 2.5.31's appended no-number words: still read as set aside (%s)" % tl)
     nothing = E("() => { return typeof bankNothingWords === 'function' ? bankNothingWords(B().rows) : null; }")
     ok(not nothing or "need a check with Tally" not in nothing, "(2) never 'Nothing ready to post: ... need a check with Tally' while they can go (%s)" % nothing)
 

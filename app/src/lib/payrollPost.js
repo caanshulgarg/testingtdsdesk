@@ -440,20 +440,45 @@ export function bridgeShapeRefusal(x) {
 // exceptions counted (exceptions: set aside in Tally's Import Exceptions, not in the books) and nothing ignored, no voucher
 // id. Definitively not in Tally: the id is released at once, no day read. A send with no answer, or a reply that made or
 // may have made something, is never this (settleParts: the day read after the send)
+// bridge 2.5.31 appends why it gave no voucher number to the reply line ("Tally numbers Payroll by hand; FinCom could not work
+// out the next number: <why>." or "FinCom sent no voucher number for Payroll, and <why>."): read apart from Tally's words
+const NUM_TAIL = /\s*(?:Tally numbers .{1,120}? by hand; FinCom could not work out the next number: |FinCom sent no voucher number for )[\s\S]*$/;
+const replyOf = (x) => unent(String((x && (x.message || x.reason)) || "")).replace(NUM_TAIL, "");
+export const numberWhyOf = (x) => String((x && x.numberWhy) || ((unent(String((x && (x.message || x.reason)) || "")).match(NUM_TAIL) || [""])[0])).trim().slice(0, 300);
 export function madeNothing(x) {
   if (!x || x.ok === true || x.held || x.alreadySent || x.notAnswered || x.outcomeUnknown || x.already || x.alreadyThere || x.existed || alreadyIn(x)) return false;
   if (String(x.vchId || x.tallyId || "").trim()) return false;
-  const m = unent(String(x.message || x.reason || "")).match(/created\s+(\d+)\s+of\s+(\d+)((?:,\s*(?:altered|errors|exceptions|ignored)\s+\d+)*)/i);
+  const m = replyOf(x).match(/created\s+(\d+)\s+of\s+(\d+)((?:,\s*(?:altered|errors|exceptions|ignored)\s+\d+)*)/i);
   const n = (k) => { if (x[k] !== null && x[k] !== undefined && x[k] !== "") return Number(x[k]); if (!m) return NaN; if (k === "created") return Number(m[1]); const a = m[3].match(new RegExp(k + "\\s+(\\d+)", "i")); return a ? Number(a[1]) : 0; };
   if ((x.batchN != null && x.batchN !== "" && Number(x.batchN) !== 1) || (m && Number(m[2]) !== 1)) return false;
   return n("created") === 0 && n("altered") === 0 && !(n("ignored") > 0) && (n("errors") > 0 || n("exceptions") > 0);
 }
 // set aside in Tally's Import Exceptions (exceptions counted, no line error): sent again under a fresh part id at once
 // (the bridge's own mark, else its rule: exceptions with no error and no line of Tally's words after the counts)
-const parkedOf = (x) => { if (!x) return false; if (x.parked === true) return true; const m = unent(String(x.message || x.reason || ""));
+const parkedOf = (x) => { if (!x) return false; if (x.parked === true) return true; const m = replyOf(x);
   if (Number(x.errors) > 0 || /errors\s+[1-9]|LINEERROR/i.test(m) || /created\s+\d+\s+of\s+\d+[^:]*:\s*\S/i.test(m)) return false;
   return Number(x.exceptions) > 0 || /exceptions\s+[1-9]/i.test(m); };
 export const PARKED_WARN = "Leave the copy Tally set aside in its Import Exceptions as it is: do not accept it there by hand, or the salary is booked twice.";
+// any exception counted: Tally may hold a set-aside copy (the warning is said then, with or without errors)
+const exceptedOf = (x) => !!x && (Number(x.exceptions) > 0 || /exceptions\s+[1-9]/i.test(replyOf(x)));
+// (review of 4aaba78a6) at most ONE fresh send of a part Tally set aside, and only when a voucher number can be given now:
+// a payroll voucher carries no REMOTEID, so every set-aside copy someone accepts in Tally is the salary booked again.
+// Sent again only through a bridge of 2.5.31 or later (it numbers a voucher of a type numbered by hand), when the first
+// send could not be numbered for a reason a read of Tally's books settles (o.booksRead: the Payroll page had them read),
+// or went through an older bridge that never tried. Never a part that is itself such a send again, never one Tally set
+// aside with a number, never for a reason no read settles. -> {ok} | {ok: false, why, needRead?}
+export const NUMBERS_FROM = "2.5.31";
+const SOLVABLE = /not known on this computer yet|Update now|nightly read|change number|has not read yet|has changes the copy/i;
+export function parkedResendOk(d, br, o = {}) {
+  const s = (d && d.sent) || {}, part = (d && (d.part || partNoOf(d.id))) || 1, ver = String((br && br.version) || "").trim(), w = String(s.numberWhy || "").trim(), cp = o.copies > 1 ? " Tally holds " + o.copies + " set-aside copies of this month there now." : "";
+  const head = "Tally set part " + part + " aside in its Import Exceptions, so it is not in the books", tail = " " + PARKED_WARN + cp;
+  if (o.isResend) return { ok: false, why: head + " again after FinCom sent it once more. FinCom does not send it a third time" + (w ? " (no voucher number could be given: " + w + ")" : "") + "." + tail };
+  if (!ver || vkey(ver) < vkey(NUMBERS_FROM)) return { ok: false, why: head + ": it went with no voucher number. FinCom Bridge " + (ver || "") + " on the Tally computer is older than " + NUMBERS_FROM + ", which gives the number, so FinCom does not send it again yet; it goes again once that computer has FinCom Bridge " + NUMBERS_FROM + " (from the Tally page)." + tail };
+  if (String(s.vchNumber || "").trim()) return { ok: false, why: head + " although it had voucher number " + s.vchNumber + ", so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
+  if (!w) return s.bridgeVer && vkey(s.bridgeVer) < vkey(NUMBERS_FROM) ? { ok: true } : { ok: false, why: head + ", though no voucher number was needed for it. FinCom does not send it again by itself: it would be set aside again." + tail };
+  if (SOLVABLE.test(w)) return o.booksRead ? { ok: true } : { ok: false, needRead: true, why: head + ": FinCom Bridge could not give it a voucher number yet (" + w + "). FinCom has Tally’s books read, then sends it again by itself, once." + tail };
+  return { ok: false, why: head + ": no voucher number can be given for it (" + w + "). FinCom does not send it again by itself: it would be set aside again." + tail };
+}
 // what to say for it, by the posting bridge's version (br: postingBridge): an older one refused the new shape (install
 // 2.5.30); a 2.5.30 one refused a voucher saved in the older shape (FinCom builds it afresh: Post again); not known: both
 export function shapeRefusalWords(br) {
@@ -488,10 +513,10 @@ function partWords0(r, ctx) {
   if (r.ok) { const n = Number(r.created) || 0; return of + (n ? "Tally created " + n + " payroll voucher" + (n === 1 ? "" : "s") : String(r.msg || "In Tally")) + (r.tallyId ? " (voucher id " + r.tallyId + ")" : "") + "."; }
   if (r.state === "sent" && r.onWay) return of + "on its way to Tally (sent before; not sent again). " + String(r.msg || "");
   if (r.state === "sent") return of + "queued for the Tally computer. " + String(r.msg || "It posts by itself.");
-  if (r.parked && r.msg) return of ? of + "not posted. " + r.msg : r.msg;
+  if (r.parked && r.msg) return (of ? of + "not posted. " + r.msg : r.msg) + " " + PARKED_WARN;
   // (next-fix-payroll-flow) a part saved earlier with the "reply incomplete" words while Tally had refused it: Tally's words
   const ref = refusalWords(r.said || "", r, ctx);
-  const msg = ref || String(r.msg || "");
+  const msg = (ref || String(r.msg || "")) + (r.excepted ? " " + PARKED_WARN : "");
   return of ? of + "not posted. " + msg : msg || "Not posted.";
 }
 
@@ -615,12 +640,14 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
     // Tally, settled at once (gone, its day named: Approve retires the id and posts the part's people under a fresh one),
     // never held for a day read. Set aside in Import Exceptions: Approve sends it again in the same press (once)
     if (!r.ok && !d.sent.free && madeNothing(x)) {
-      const park = parkedOf(x), ym0 = String((e.voucher || {}).period || "");
-      d.sent = Object.assign({}, d.sent, { answered: "gone", dayGone: /^\d{4}-\d{2}-\d{2}/.test(String(v.date || "")) ? String(v.date).slice(0, 10) : lastDay(ym0), goneAt: at(), madeNothing: true }, park ? { parked: true } : {});
+      const park = parkedOf(x), exc = exceptedOf(x), nw = numberWhyOf(x), ym0 = String((e.voucher || {}).period || "");
+      d.sent = Object.assign({}, d.sent, { answered: "gone", dayGone: /^\d{4}-\d{2}-\d{2}/.test(String(v.date || "")) ? String(v.date).slice(0, 10) : lastDay(ym0), goneAt: at(), madeNothing: true, bridgeVer: String(via.version || "") },
+        park ? { parked: true } : {}, exc ? { excepted: true } : {}, nw ? { numberWhy: nw } : {}, String(x.vchNumber || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {});
       delete r.idHeld; r.madeNothing = true;
+      if (exc) r.excepted = true;
       if (park) {
-        r.parked = true; r.numberWhy = String(x.numberWhy || "").slice(0, 300);
-        r.msg = ("Tally set part " + v.part + " aside in its Import Exceptions, so it is not in the books" + (r.numberWhy ? " (no voucher number could be given: " + r.numberWhy + ")" : "") + ".").slice(0, 400);
+        r.parked = true; r.numberWhy = nw;
+        r.msg = ("Tally set part " + v.part + " aside in its Import Exceptions, so it is not in the books" + (nw ? " (no voucher number could be given: " + nw + ")" : "") + ".").slice(0, 400);
       }
     }
   }
@@ -1058,6 +1085,16 @@ async function approveTallyPayroll0(e, env = {}) {
   // part, their own parts (numbers, ids, amounts) kept for them, and the month stays open for them
   const othersHeld = env.rest ? mine.filter((d) => d.heldBack && !d.removed && !d.retiredBy && !((((d.results || {})[d.id]) || {}).ok)).map((d) => { const x = readVoucherXml(sentXmlOf(d)); return { d, x, names: x.employees.map((y) => y.name) }; })
     .filter((h) => h.names.length && !h.names.some((n) => env.rest.some((m) => fold(m) === fold(n)))) : [];
+  // (review of 4aaba78a6) a part Tally set aside goes again under a fresh id at most once, and only when it can be numbered now
+  const parkedCopies = mine.filter((d) => d.sent && d.sent.parked).length, warnTail = parkedCopies ? " " + PARKED_WARN + (parkedCopies > 1 ? " Tally holds " + parkedCopies + " set-aside copies of this month there." : "") : "";
+  {
+    const copies = parkedCopies;
+    for (const d of retired) {
+      if (d.retiredBy || !(d.sent && d.sent.parked)) continue;
+      const k = parkedResendOk(d, br, { booksRead: !!env.booksRead, copies, isResend: mine.some((o) => o !== d && o.sent && o.sent.parked && (o.replacedBy || []).includes(d.id)) });
+      if (!k.ok) return no(k.why, { parkedStop: true, needRead: !!k.needRead, copies });
+    }
+  }
   if (differs.length || reuse) {
     const kept = inTally.map((d) => ({ d, x: readVoucherXml(sentXmlOf(d)), no: nPart(d) }));
     const skip = kept.flatMap((k) => k.x.employees.map((x) => x.name)), used = new Set(kept.map((k) => k.no));
@@ -1176,9 +1213,11 @@ async function approveTallyPayroll0(e, env = {}) {
     // reason and the one fix are said, nothing more is sent. Never for a split press (exclude/rest: the Payroll page's own)
     if (failed.parked && !env.parkedAgain && !env.exclude && !env.rest) {
       const r2 = await approveTallyPayroll0(e, Object.assign({}, env, { parkedAgain: failed }));
-      const head = failed.words.replace(/\s*$/, "") + " FinCom sent it again as a new entry. " + PARKED_WARN;
+      // r2 stopped before sending anything (parkedStop: not sendable again now): its words alone, never "sent it again"
+      if (r2.parkedStop) return Object.assign({}, r2, { proof: (r2.proof || []).length ? r2.proof : [failed] });
+      const head = failed.words.replace(/\s*$/, "").replace(/\s*Leave the copy Tally set aside[^]*$/, "") + " FinCom sent it again as a new entry, with a voucher number.";
       const again = !r2.ok && (r2.proof || []).find((x) => x && x.parked);
-      return r2.ok ? Object.assign({}, r2, { words: head + " " + (r2.words || "") }) : Object.assign({}, r2, again ? { why: parkedAgainWhy(again, failed), parkedAgain: true } : { why: head + " " + (r2.why || "") });
+      return r2.ok ? Object.assign({}, r2, { words: head + " " + (r2.words || "") + " " + PARKED_WARN }) : Object.assign({}, r2, again ? { why: parkedAgainWhy(again, failed), parkedAgain: true } : { why: head + " " + (r2.why || "") });
     }
     // part of part 1 went: the employees held back stay "waiting for Tally" under their own part
     return no(failed.words, Object.assign({ proof }, waitRest && sent1() ? { partial: true, waiting: waitRest.flatMap((v) => v.employees.map((x) => x.name)) } : {}));
@@ -1187,16 +1226,16 @@ async function approveTallyPayroll0(e, env = {}) {
     // the month is not done: its entry is ready again, for the employees held back
     const names = waitRest.flatMap((v) => v.employees.map((x) => x.name));
     await rpc("entry_release", { p_id: e.id, p_why: ("Posted all but " + names.length + " employee" + (names.length === 1 ? "" : "s") + ", waiting for Tally: " + names.join(", ")).slice(0, 200) }).catch(() => null);
-    return { ok: true, partial: true, waiting: names, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") };
+    return { ok: true, partial: true, waiting: names, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") + warnTail };
   }
   if (othersHeld.length) {
     // (next-payroll-easy) some of the month's employees still held back for Tally: the month is not done, its entry ready again
     const names = othersHeld.flatMap((h) => h.names);
     await rpc("entry_release", { p_id: e.id, p_why: ("Posted all but " + names.length + " employee" + (names.length === 1 ? "" : "s") + ", waiting for Tally: " + names.join(", ")).slice(0, 200) }).catch(() => null);
-    return { ok: true, partial: true, waiting: names, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") };
+    return { ok: true, partial: true, waiting: names, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") + warnTail };
   }
   await rpc("entry_approved", { p_id: e.id, p_work_ref: plan[0].id });
-  return { ok: true, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") };
+  return { ok: true, proof, queued: proof.some((r) => r.state === "sent"), words: proof.map((r) => r.words).join(" ") + warnTail };
 }
 
 // next-auto-finish: set aside again after the fresh send: one plain line why, and what FinCom does about it by itself (the
@@ -1205,8 +1244,8 @@ async function approveTallyPayroll0(e, env = {}) {
 // the books as Tally has them now: the Payroll page has Tally's books read (Update now, by FinCom) and sends it again once
 function parkedAgainWhy(p2, p1) {
   const why = String((p2 && p2.numberWhy) || (p1 && p1.numberWhy) || "").trim();
-  return "Tally set part " + ((p2 && p2.part) || (p1 && p1.part) || 1) + " aside again in its Import Exceptions, so it is not in the books" + (why ? ": FinCom Bridge could not give it a voucher number yet (" + why + ")" : "") +
-    ". FinCom has Tally’s books read and sends it again by itself. " + PARKED_WARN;
+  return "Tally set part " + ((p2 && p2.part) || (p1 && p1.part) || 1) + " aside again in its Import Exceptions after FinCom sent it once more, so it is not in the books" + (why ? " (no voucher number could be given: " + why + ")" : "") +
+    ". FinCom does not send it a third time. Tally holds 2 set-aside copies of it there. " + PARKED_WARN;
 }
 // ---------------------------------------------------------------- every employee accounted for (the owner, 30-Nov-2026)
 // After a Post press, one plain sentence: how many of the month's employees were posted, are on their way, were already

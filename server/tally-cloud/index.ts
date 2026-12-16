@@ -5737,6 +5737,9 @@ Deno.serve(sentry.wrap(async (req) => {
           created: Math.max(0, Math.floor(Number(r?.created) || 0)), altered: Math.max(0, Math.floor(Number(r?.altered) || 0)), wrongCompany: s(r?.wrongCompany, 200),
           // round 11 bridge: a plain refusal (PostOnly: this computer posts to one company only): never an acceptance, the id released
           refused: !!r?.refused, postOnly: !!r?.postOnly,
+          // bridge 2.5.31 (next-auto-finish, review of 4aaba78a6): Tally set it aside in its Import Exceptions (parked), the
+          // number the bridge gave it (numberGiven) and why it gave none (numberWhy): kept, FinCom's resend rule reads them
+          parked: !!r?.parked, numberGiven: !!r?.numberGiven, numberWhy: s(r?.numberWhy, 300),
           // 2.1.8 (round 15, migration 43): posting by Tally's reply: byReply (ok decided by the reply's counts), vchId (Tally's
           // exact voucher id when the request held this voucher alone), batchEnd / batchN (the request's LASTVCHID and size),
           // needsReview (Tally created something with exceptions, or nothing), the reply's counts, the line in error, the

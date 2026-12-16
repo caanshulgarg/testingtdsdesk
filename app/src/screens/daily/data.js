@@ -136,11 +136,14 @@ const FINISHING = new Set();
 function finishLater(e, prior0, T, until, at) {
   if (FINISHING.has(e.id)) return;
   FINISHING.add(e.id);
+  let saidBusy = false;
   const go = async () => {
     try {
       const r = await T.approveTallyPayroll(e, { prior: prior0 });
       if (r.ok) { FINISHING.delete(e.id); toast(r.words); return; }
       if (r.checking && Date.now() < until) { setTimeout(go, Math.min(60000, Math.max(15000, (r.retryAt || 0) - Date.now()))); return; }
+      // another posting of payroll is running on this page (or employees are being created): said once, tried again by itself
+      if (r.busy && Date.now() < until) { if (!saidBusy) { saidBusy = true; toast("Another payroll posting is running here; FinCom finishes this one by itself right after it."); } setTimeout(go, 20000); return; }
       FINISHING.delete(e.id); toast(r.why);
     } catch (x) { FINISHING.delete(e.id); }
   };
