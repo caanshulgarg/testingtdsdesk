@@ -82,6 +82,8 @@ function* bankSentHealRun(cid, rows, tname, ids){
     // 30-Oct-2026 (Fingate, job 488f8f64: Tally created 8 of 50 and 16 of 37): a line of a batch Tally made only partly
     // keeps Tally's own words and the batch's counts, never the guard's "already sent from this computer"
     if (x && bankNoneMade(x)){ bankNoneMark(r, Object.assign({company: j.company || tname}, x)); out.refused.push(r); continue; }
+    // (second review F3) a line FinCom sent once more already, set aside again: held, never a third time
+    if (x && bankParked(x) && num(r.parkedSent) >= 1){ delete r.release; bankReviewMark(r, Object.assign({}, x, {again: true}), job); out.review.push(r); continue; }
     if (x && bankParked(x)){ bankParkedMark(r, x, job); out.refused.push(r); continue; }
     // (review F6 of 16-Dec-2026) held in Tally's Import Exceptions: its release taken away, as bankAnswer does
     if (x && !postTaken(x) && bankInReview(x)){ if (bankParkedHeld(x)) delete r.release; bankReviewMark(r, x, job); out.review.push(r); continue; }
@@ -114,12 +116,13 @@ function bankInReview(x){ return !!(x && !bankNoneMade(x) && !bankParked(x) && (
 // made only some of, no word of this line's own: Check with Tally finds whether it is in) | out (that, and not found).
 // F2: Tally refused it outright in its own words (every line it did not make has a word, none of them a missing master
 // or voucher number, e.g. "Voucher totals do not match!"): refused, not held, whatever the batch's exceptions count
-const BANK_MISSING_RE = /does\s*not\s*exist|referenced master|master\s*is\s*missing/i;
+const BANK_MISSING_RE = /does\s*not\s*exist|referenced master|master\s*is\s*missing|not\s*found|could\s*not\s*find/i;
 const BANK_NONO_RE = /voucher\s*no\.?\s*is\s*missing/i;
 const BANK_LEDNM_RE = /Ledger\s*['‘’"]([^'‘’"]+)['‘’"]\s*does\s*not\s*exist/gi;
 function bankHeldOwn(x){ return [].concat((x && x.lineError) || []).map(e => plainMsg(e)).filter(Boolean); }
 function bankHeldKind(x){
   if (!x || x.ok === true || x.outcomeUnknown === true || x.alreadySent === true) return "";
+  if (x.again === true) return "again";
   const exc = num(x.exceptions) > 0, own = bankHeldOwn(x), w = own.concat(x.tally_words || [], x.message || "").join(" ");
   if (!(x.parked === true || (exc && BANK_MISSING_RE.test(w)) || (exc && x.needsReview === true && x.accepted === true))) return "";
   const n = Math.max(1, num(x.batchN)), made = num(x.created) + num(x.altered);
@@ -127,6 +130,8 @@ function bankHeldKind(x){
   if (x.heldOwn !== true && n > 1 && made > 0) return "part";
   if (BANK_MISSING_RE.test(w)) return "master";
   if (!own.length && String(x.vchNumber || "").trim()) return "given";
+  // (next-auto-finish) a 2.5.31 bridge's reply (its parked / numberGiven marks) that says no number was lacking (no numberWhy)
+  if (!own.length && ("parked" in x || "numberGiven" in x) && typeof bankNumberWhy === "function" && !bankNumberWhy(x)) return "unsaid";
   return "number";
 }
 function bankParkedHeld(x){ return !!bankHeldKind(x); }
@@ -165,6 +170,8 @@ function bankHeldSay(k, x){
   if (k === "master") return led.length === 1
     ? "Tally is holding this entry in its Import Exceptions because the ledger '" + led[0] + "' is not in Tally. Create that ledger in Tally and accept the entry there; FinCom will not send it again."
     : "Tally is holding this entry in its Import Exceptions because a ledger or other master it uses is not in Tally" + (said ? " (Tally said: " + said + ")" : "") + ". Create it in Tally and accept the entry there; FinCom will not send it again.";
+  if (k === "unsaid") return "Tally is holding this entry in its Import Exceptions; its reply does not say why, and no voucher number was lacking. Look at it in Tally and accept it there; FinCom will not send it again by itself.";
+  if (k === "again") return "Tally set this entry aside in its Import Exceptions again after FinCom sent it once more, so FinCom does not send it a third time. Look at it in Tally and accept it there; FinCom will not send it again.";
   if (k === "part") return "Tally made only some of this batch (" + (num(x.created) + num(x.altered)) + " of the " + num(x.batchN) + " lines sent together) and does not say which. FinCom checks the bank ledger in Tally to see whether this one is in: press Check with Tally. FinCom will not send it again by itself.";
   if (k === "given") return "Tally is holding this entry in its Import Exceptions; its reply does not say why (it was sent with voucher no. " + String(x.vchNumber).trim() + "). Look at it in Tally and accept it there; FinCom will not send it again by itself.";
   return "Tally is holding this entry in its Import Exceptions (no voucher number). FinCom will not send it again by itself.";
@@ -191,14 +198,28 @@ function bankParked(x){
 // master named, and (set aside in Import Exceptions) no words of Tally's or those words. Anything else Tally holds there is
 // held as F3 (bankParkedHeld): accepting the held copy books it, so a second send would book it twice
 const BANK_VNO_RE = /voucher\s*(?:no\.?|number)\s*(?:is\s*)?missing/i;
+// The second review of next-auto-finish (16-Dec-2026), as migration 234's tally_post_parked_resend: F1 a number given back
+// (vchNumber; numberGiven is not set when Tally made nothing) is held too; F4 numberGiven as the text "true", lineError or
+// tally_words as an object (read as its JSON), the reply's reason when it has no message (payrollPost.js replyOf); F2 only
+// when EVERY word is the voucher-number kind, a master "not found" / "could not find" named too; F5 the bridge's "could
+// not place the number" tail read apart; F3 (payrollPost.js parkedResendOk) set aside in Import Exceptions goes again only
+// when the bridge said no number could be given (numberWhy, or its tail on the reply) or the bridge is older than 2.5.31
+// (its reply carries neither parked nor numberGiven: it never numbered); and once (r.parkedSent, the cloud's 'again')
+const bankTxt = v => v === undefined || v === null || v === "" ? [] : Array.isArray(v) ? v.map(e => e && typeof e === "object" ? JSON.stringify(e) : String(e)) : typeof v === "object" ? [JSON.stringify(v)] : [String(v)];
+const bankReplyOf = x => String((x && (x.message || x.reason)) || "");
+function bankNumberWhy(x){ return String((x && x.numberWhy) || (bankReplyOf(x).match(BANK_NUM_TAIL) || [""])[0]).trim(); }
+function bankVnoOnly(w){ return String(w || "").split(/\s*(?:\||;|\n)\s*/).map(g => g.trim()).filter(Boolean).every(g => /^voucher\s*(?:no\.?|number)\s*(?:is\s*)?missing\s*[.!]*$/i.test(g)); }
+const bankAfterCounts = m => String(m || "").replace(/^[\s\S]*?created \d+ of \d+(?:,\s*[a-z]+\s+\d+)*\s*:?/i, "");
 function bankResendKind(x){
-  if (!x || x.numberGiven === true || BANK_MISSING_RE.test([].concat(x.lineError || [], x.tally_words || [], x.message || "").join(" "))) return false;
-  const w = [].concat(x.lineError || [], x.tally_words || [], String(x.message || "").replace(BANK_NUM_TAIL, "").replace(/^[\s\S]*?created \d+ of \d+(?:,\s*[a-z]+\s+\d+)*\s*:?/i, "")).join(" ").trim();
-  return !(num(x.exceptions) > 0) || !w || BANK_VNO_RE.test(w);
+  if (!x) return false;
+  const tw = bankTxt(x.lineError).concat(bankTxt(x.tally_words)), m = bankReplyOf(x).replace(BANK_NUM_TAIL, "");
+  if (x.numberGiven === true || String(x.numberGiven).toLowerCase() === "true" || String(x.vchNumber || "").trim() || BANK_MISSING_RE.test(tw.concat(m).join(" "))) return false;
+  if (!(num(x.exceptions) > 0)) return true;
+  return bankVnoOnly(tw.concat(bankAfterCounts(m)).join(" | ")) && (!!bankNumberWhy(x) || !("parked" in x || "numberGiven" in x));
 }
 const BANK_PARKED_WARN = "Leave the copy Tally set aside in its Import Exceptions as it is: do not accept it there by hand, or it is booked twice.";
 // bridge 2.5.31 appends why it gave no voucher number to its reply line: read apart from Tally's words
-const BANK_NUM_TAIL = /\s*(?:Tally numbers .{1,120}? by hand; FinCom could not work out the next number: |FinCom sent no voucher number for )[\s\S]*$/;
+const BANK_NUM_TAIL = /\s*(?:Tally numbers .{1,120}? by hand; FinCom could not (?:work out the next number: |place the number in the entry)|FinCom sent no voucher number for )[\s\S]*$/;
 function bankParkedWords(x){
   const m = String((x && x.message) || ""), w = String((x && x.numberWhy) || (m.match(BANK_NUM_TAIL) || [""])[0]).trim(), tw = [].concat((x && x.lineError) || []).map(e => plainMsg(e)).filter(Boolean).join("; ");
   const exc = num(x && x.exceptions) > 0 || /exceptions\s+[1-9]/i.test(m.replace(BANK_NUM_TAIL, ""));
@@ -214,14 +235,22 @@ function bankParkedMark(r, x, job){
 // a ready line set aside so (its mark, a review stored before 16-Dec-2026 from such a reply, or FinCom's posting register's
 // words for it, rg): ready to post again
 const PARKED_RE = /created 0 of \d+((,\s*(errors|exceptions)\s+\d+)+)\s*(:|$)/i;
-function bankParkedSaid(w){ const s = String(w || "").replace(BANK_NUM_TAIL, ""), m = s.match(PARKED_RE), t = m ? s.slice(m.index + m[0].length).trim() : "";
-  return !!m && /[1-9]/.test(m[1]) && !/altered\s+[1-9]|ignored\s+[1-9]/i.test(s) && !BANK_MISSING_RE.test(s) && (!t || !/exceptions\s+[1-9]/i.test(m[1]) || BANK_VNO_RE.test(t)); }
+// (second review F3) words alone carry no parked / numberGiven mark: with no number tail, only a send before bridge 2.5.31
+// came out (16-Dec-2026) is from a bridge that never numbered; anything later stays held
+const BANK_2531_DAY = "2026-12-16";
+function bankBefore2531(at){ const a = String(at || ""); return /^\d{4}-\d{2}-\d{2}/.test(a) && a.slice(0, 10) < BANK_2531_DAY; }
+function bankParkedSaid(w, at){
+  const s0 = String(w || ""), tail = (s0.match(BANK_NUM_TAIL) || [""])[0].trim(), s = s0.replace(BANK_NUM_TAIL, ""), m = s.match(PARKED_RE), t = m ? s.slice(m.index + m[0].length).trim() : "";
+  if (!m || !/[1-9]/.test(m[1]) || /altered\s+[1-9]|ignored\s+[1-9]/i.test(s) || BANK_MISSING_RE.test(s)) return false;
+  if (!/exceptions\s+[1-9]/i.test(m[1])) return true;
+  return (!t || bankVnoOnly(t)) && (!!tail || bankBefore2531(at));
+}
 function bankParkedIs(r, rg){
-  if (!r || r.state !== "ready" || (r.postReview && r.postReview.held)) return false;
+  if (!r || r.state !== "ready" || (r.postReview && r.postReview.held) || num(r.parkedSent) >= 1) return false;
   if (r.postParked) return true;
   const v = r.postReview;
-  if (v && !v.unknown && num(v.created) === 0 && [].concat(v.words || []).some(bankParkedSaid)) return true;
-  return !v && !!rg && rg.k === "review" && !!rg.reg && bankParkedSaid(rg.reg.tally_words);
+  if (v && !v.unknown && num(v.created) === 0 && [].concat(v.words || []).some(w => bankParkedSaid(w, v.at))) return true;
+  return !v && !!rg && rg.k === "review" && !!rg.reg && bankParkedSaid(rg.reg.tally_words, rg.reg.sent_at || rg.reg.queued_at);
 }
 // the words for it, from Tally's: {n, words, company}
 function bankNoneWords(n, words, company){

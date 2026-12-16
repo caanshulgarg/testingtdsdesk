@@ -142,6 +142,8 @@ function earlierWay(r, d){
 function postMadeNothing(r, x){
   // review F4: a missing ledger or master named, or a number given: Tally holds it in its Import Exceptions; never again
   if (r && typeof bankResendKind === "function" && !bankResendKind(r)) return false;
+  // (second review F3) one fresh send per entry: a line FinCom sent once more already never goes this way again
+  if (x && num(x.parkedSent) >= 1) return false;
   if (x && (x.postParked || (typeof bankParkedIs === "function" && bankParkedIs(x)))) return true;
   if (!r || r.ok === true || r.outcomeUnknown === true || r.alreadySent === true || r.notAnswered === true) return false;
   const c = k => r[k] === undefined || r[k] === null || r[k] === "" ? NaN : num(r[k]);
@@ -199,8 +201,12 @@ const postEarlier = PostRun.keep(function* (kind, co, early, tname, b){
     let a = null;
     try { a = yield TCloud.rpc("tally_post_parked_resend", {p_job: job, p_ids: g.map(([x]) => String(cloudId(x)))}); } catch (e){ a = null; }
     const by = new Map(((a && a.items) || []).map(i => [String(i.id), i]));
-    g.forEach(([x]) => { const i = by.get(String(cloudId(x))); if (i && i.resent) dec.set(x, {state: "made0", resent: true, words: "Tally made nothing of it (set aside in its Import Exceptions, or refused), so it is not in the books: sent again, with a voucher number where FinCom Bridge can give one. It posts by itself. Leave the copy in Tally’s Import Exceptions as it is: do not accept it there by hand."});
-      else if (i && i.released && i.review) dec.set(x, {state: "made0", words: plainMsg(i.error) || "Released; it goes with the next press."}); });
+    g.forEach(([x]) => { const i = by.get(String(cloudId(x))); if (i && i.resent && kind === "bank") x.parkedSent = num(x.parkedSent) + 1;
+      if (i && i.resent) dec.set(x, {state: "made0", resent: true, words: "Tally made nothing of it (set aside in its Import Exceptions, or refused), so it is not in the books: sent again, with a voucher number where FinCom Bridge can give one. It posts by itself. Leave the copy in Tally’s Import Exceptions as it is: do not accept it there by hand."});
+      else if (i && i.released && i.review) dec.set(x, {state: "made0", words: plainMsg(i.error) || "Released; it goes with the next press."});
+      // (second review F3) the cloud holds it (Tally holds that copy in its Import Exceptions) or sent it once more already: held
+      // with the cloud's words, never asked of the copy's decision
+      else if (i && (i.state === "held" || i.state === "again")) dec.set(x, {state: i.state, held: true, words: plainMsg(i.error).replace(/\s*Nothing was changed\.?\s*$/, "")}); });
   }
   early.forEach(([x, r]) => { if (!dec.has(x) && !NotInTally.optional(co, kind, x)){ const g = groups.get(r.earlier) || []; g.push([x, r]); groups.set(r.earlier, g); } });
   for (const [job, g] of groups){
@@ -208,7 +214,14 @@ const postEarlier = PostRun.keep(function* (kind, co, early, tname, b){
     for (let i = 0; i < g.length; i++) dec.set(g[i][0], many ? many[i] : yield NotInTally.resend(job, cloudId(g[i][0]), what, salesWhen(g[i][1])));
   }
   for (const [x, r] of early){
-    const d = dec.has(x) ? dec.get(x) : null, w = earlierWay(r, d);
+    const d = dec.has(x) ? dec.get(x) : null;
+    if (d && d.held){
+      n.keep++; x.postError = d.words;
+      if (kind === "bank"){ delete x.postParked; delete x.release; x.postJob = r.earlier; x.postReview = {job: String(r.earlier || ""), created: 0, n: 1, batchEnd: "", unknown: false, accepted: true, held: d.state === "again" ? "again" : "cloud", at: String(r.sentAt || ""), words: [d.words]}; }
+      else Store.saveEntry(cid, x);
+      continue;
+    }
+    const w = earlierWay(r, d);
     n[w.there ? "there" : w.way]++;
     const when = salesWhen(r) || new Date().toISOString(), ans = Object.assign({}, r, {ok: true, verified: true, vchNumber: (d && d.vno) || r.vchNumber || r.vchNo || ""});
     if (kind === "bill"){

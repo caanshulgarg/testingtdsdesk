@@ -442,7 +442,8 @@ export function bridgeShapeRefusal(x) {
 // may have made something, is never this (settleParts: the day read after the send)
 // bridge 2.5.31 appends why it gave no voucher number to the reply line ("Tally numbers Payroll by hand; FinCom could not work
 // out the next number: <why>." or "FinCom sent no voucher number for Payroll, and <why>."): read apart from Tally's words
-const NUM_TAIL = /\s*(?:Tally numbers .{1,120}? by hand; FinCom could not work out the next number: |FinCom sent no voucher number for )[\s\S]*$/;
+// (second review F5) and "Tally numbers X by hand; FinCom could not place the number in the entry."
+const NUM_TAIL = /\s*(?:Tally numbers .{1,120}? by hand; FinCom could not (?:work out the next number: |place the number in the entry)|FinCom sent no voucher number for )[\s\S]*$/;
 const replyOf = (x) => unent(String((x && (x.message || x.reason)) || "")).replace(NUM_TAIL, "");
 export const numberWhyOf = (x) => String((x && x.numberWhy) || ((unent(String((x && (x.message || x.reason)) || "")).match(NUM_TAIL) || [""])[0])).trim().slice(0, 300);
 export function madeNothing(x) {
@@ -457,8 +458,11 @@ export function madeNothing(x) {
 // (the bridge's own mark, else its rule: exceptions with no error and no line of Tally's words after the counts)
 // review F4 (16-Dec-2026): a missing ledger or master named, or a number the bridge gave: Tally holds that copy in its Import
 // Exceptions and accepting it books it, so it is never the kind sent again (only "Voucher No. is missing", no number)
-const MISSING_MASTER = /does\s*not\s*exist|referenced master/i;
-export const heldKindOf = (x) => !!x && (x.numberGiven === true || MISSING_MASTER.test([].concat(x.lineError || [], x.tally_words || [], x.message || x.reason || "").map(String).join(" ")));
+// (second review F2/F4, as the bank page and migration 234) a master "not found" / "could not find" too; numberGiven as the
+// text "true"; words given as an object read as its JSON
+const MISSING_MASTER = /does\s*not\s*exist|referenced master|not\s*found|could\s*not\s*find/i;
+const wordsOf = (v) => [].concat(v === undefined || v === null ? [] : v).map((e) => (e && typeof e === "object" ? JSON.stringify(e) : String(e)));
+export const heldKindOf = (x) => !!x && (x.numberGiven === true || String(x.numberGiven).toLowerCase() === "true" || MISSING_MASTER.test(wordsOf(x.lineError).concat(wordsOf(x.tally_words), [x.message || x.reason || ""]).join(" ")));
 export const parkedOf = (x) => { if (!x || heldKindOf(x)) return false; if (x.parked === true) return true; const m = replyOf(x);
   if (Number(x.errors) > 0 || /errors\s+[1-9]|LINEERROR/i.test(m) || /created\s+\d+\s+of\s+\d+[^:]*:\s*\S/i.test(m)) return false;
   return Number(x.exceptions) > 0 || /exceptions\s+[1-9]/i.test(m); };

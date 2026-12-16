@@ -332,6 +332,8 @@ function bankAnswer(r, x1, c){
   } else if (x && x.ok){ bankPosted(c.cid, r, x, c.tname, c.now, {queuedAt: c.pressAt, b: c.b}); out = {kind: "posted", x}; }
   else if (x && bankInReview(x)){ delete r.release; bankReviewMark(r, x, x.jobId || c.jobId); out = {kind: "review"}; }
   else if (x && bankNoneMade(x)){ bankNoneMark(r, Object.assign({company: c.tname}, x)); out = {kind: "none"}; }
+  // (second review F3) sent once more already and set aside again: held, never a third time
+  else if (x && bankParked(x) && num(r.parkedSent) >= 1){ delete r.release; bankReviewMark(r, Object.assign({}, x, {again: true}), x.jobId || c.jobId); out = {kind: "review"}; }
   else if (x && bankParked(x)){ bankParkedMark(r, x, x.jobId || c.jobId); out = {kind: "none"}; }
   else { if (x && !x.alreadySent) delete r.release; r.postError = plainMsg(x && x.message) || "Tally did not confirm this entry."; out = {kind: "refused"}; }
   if (x && (x.ok || postAlready(x))){ delete r.release; delete r.postReview; delete r.postParked; }

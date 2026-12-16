@@ -519,6 +519,13 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   const PERM = "Tally numbers Payroll by hand; FinCom could not work out the next number: the copy holds entries of this type in this financial year but none with a number.";
   const tail = (v, w) => Object.assign(PARK(v), { parked: undefined, message: "Tally's reply: created 0 of 1, exceptions 1 " + w });
   ok(TPost.madeNothing(tail({ id: "x" }, SOLV)) && TPost.numberWhyOf(tail({ id: "x" }, SOLV)) === SOLV, "the bridge's appended no-number words: still made nothing, its reason read apart");
+  // (second review of next-auto-finish, F5/F2/F4) the "could not place the number" tail read apart; a master "not found" or
+  // "could not find", numberGiven as the text "true", words as an object: never the kind sent again
+  const PLACE = "Tally numbers Payroll by hand; FinCom could not place the number in the entry.";
+  ok(TPost.numberWhyOf(tail({ id: "x" }, PLACE)) === PLACE, "the bridge's 'could not place the number' tail: read apart as its reason");
+  ok(TPost.heldKindOf({ message: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Q' not found" }) && TPost.heldKindOf({ lineError: ["Could not find Ledger 'A'"] })
+    && TPost.heldKindOf({ numberGiven: "true" }) && TPost.heldKindOf({ tally_words: { line: "Ledger 'Zed' does not exist!" } }) && !TPost.heldKindOf({ message: "Tally's reply: created 0 of 1, exceptions 1" }),
+    "a master not found or could not find, numberGiven 'true', words as an object: held; the counts alone: not");
   // (a) the first send went through 2.5.30, the bridge is 2.5.31 now: one fresh send, numbered
   let k = 0;
   const w = world({ via: "cloud", through: T30, jobs: [{ id: "j-park-0001", status: "done", company: "ZZ Made Up Traders", results: [{ id: "dc-tp-202610-c1-p1", ok: false, accepted: true, needsReview: true, parked: true }], created_at: "2026-11-30T10:00:00Z" }],

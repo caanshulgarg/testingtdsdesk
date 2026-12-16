@@ -16,6 +16,9 @@ Made-up fixtures only. Checked:
      ("sent again", no longer marked set aside), the copy's decision (223) is not asked for them; an earlier answer that
      made something goes to the copy's decision as before;
  (4) a cloud without 234: the press goes on as before (the copy's decision), nothing lost;
+ (6) the second review (16-Dec-2026): F1 a number given back (vchNumber), F2 every word the voucher-number kind, F3
+     set aside goes again only with a number lacking (numberWhy) or from a bridge before 2.5.31, ONCE (parkedSent; the
+     cloud's 'again' and 'held' hold the line), F4 numberGiven "true" / tally_words an object / reason, F5 both tails;
  (5) review F4: only the "Voucher No. is missing" kind goes again by itself (no words, or those words, and no number
      given). Set aside with a missing ledger or master named ("does not exist", "Referenced master"), or with a number
      the bridge gave (numberGiven): held as on staging-next (F3), never sendable, never sent again, never released by the
@@ -54,6 +57,7 @@ SETUP = r"""async (G) => {
   window.checkBankBalance = async () => null; window.scanStatementInTally = async () => ({extra: [], wrongDate: []});
   // ---- the stand's Tally: the vouchers it holds. T.whole: words for a request it refuses whole (it makes none);
   // T.makeOnly: it makes only the first n of a request and refuses the rest
+  const TAIL = " Tally numbers Payment by hand; FinCom could not work out the next number: the copy does not cover the whole financial year and holds no number of this type in it.";
   const T = window.__T = {jobs: {}, rec: {}, imports: [], last: 5100, batch: 50, whole: "", makeOnly: 0, tally: [], park: false};
   const tagOf = x => ((String(x).match(/TDSDesk:([A-Za-z0-9]+)/) || [])[1] || "");
   const dateOf = x => (String(x).match(/<DATE>(\d{8})<\/DATE>/) || [])[1] || "";
@@ -89,7 +93,7 @@ SETUP = r"""async (G) => {
           // any other is recorded as sent
           if (made.length || T.park) T.rec[key(v.id)] = {job: id, end: lv, n, at};
           if (T.park){ results.push(Object.assign({id: v.id, kind: "voucher", company: G, lastVchId: lv, created: 0, altered: 0, errors: 0, exceptions: n, ignored: 0, sentAt: at, batchN: n, batchEnd: lv, vchDate: dateOf(v.xml), vchType: typeOf(v.xml),
-            ok: false, needsReview: true, accepted: true, parked: true, lineError: [], message: "Tally's reply: created 0 of " + n + ", exceptions " + n}, T.parkX || {})); return; }
+            ok: false, needsReview: true, accepted: true, parked: true, numberGiven: false, lineError: [], numberWhy: TAIL.trim(), message: "Tally's reply: created 0 of " + n + ", exceptions " + n + TAIL}, T.parkX || {})); return; }
           results.push(Object.assign({id: v.id, kind: "voucher", company: G, lastVchId: lv, created: made.length, altered: 0, errors: lineError.length, exceptions: 0, ignored: 0, sentAt: at, batchN: n, batchEnd: lv, vchDate: dateOf(v.xml), vchType: typeOf(v.xml)},
             whole ? {ok: true, verified: false, byReply: true, message: ""} : {ok: false, needsReview: true, accepted: made.length > 0, lineError, message: "Tally's reply: created " + made.length + " of " + n + ", errors " + lineError.length + ": " + lineError.slice(0, 2).join(" | ")}));
         });
@@ -130,7 +134,7 @@ with sync_playwright() as p:
     sendable = lambda: E("() => B().rows.filter(r => !bankSendWhy(r)).length")
 
     # (0)
-    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1"};
+    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: made up.", message: "Tally's reply: created 0 of 1, exceptions 1"};
       const w = (o) => Object.assign({}, P, o);
       return {parked: bankParked(P), inReview: bankInReview(P), errors: bankParked(w({exceptions: 0, errors: 1})), created: bankParked(w({created: 1})), altered: bankParked(w({altered: 1})),
         ignored: bankParked(w({ignored: 1})), unknown: bankParked(w({outcomeUnknown: true})), nocounts: bankParked({ok: false, needsReview: true, accepted: true}), notAccepted: bankParked(w({accepted: false})),
@@ -153,8 +157,9 @@ with sync_playwright() as p:
         {job: 'job-u', created: 0, n: 1, batchEnd: '', at: '2026-12-15T10:00:00Z', unknown: true, words: ['Sent to Tally, but no answer came']}][i]; r.postJob = r.postReview.job; r.postError = 'Needs review'; }); }""")
     why = E("() => B().rows.map(r => bankSendWhy(r))")
     ok(why[0] == "" and why[1] == "" and why[2] == "review" and why[3] == "review", "(2) stored set-aside lines sendable at once; partly made and no-answer still wait (%s)" % why)
-    reg = E("""() => { const r = {state: 'ready'}; return [bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1"}}), bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 1 of 2, exceptions 1"}})]; }""")
-    ok(reg == [True, False], "(2) the posting register's needs review with such words: sendable; one that made something: not (%s)" % reg)
+    reg = E("""() => { const r = {state: 'ready'}; return [bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1", sent_at: '2026-12-15T10:00:00Z'}}), bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 1 of 2, exceptions 1", sent_at: '2026-12-15T10:00:00Z'}}),
+      bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1", sent_at: '2026-12-16T12:00:00Z'}})]; }""")
+    ok(reg == [True, False, False], "(2) the posting register's needs review with such words, sent before bridge 2.5.31: sendable; one that made something: not; one sent since with no word of a number lacking: not (second review F3) (%s)" % reg)
     tl = E("""async () => { await window.loadPart('notintally'); const t = " Tally numbers Payment by hand; FinCom could not work out the next number: the copy holds entries of this type in this financial year but none with a number.";
       return [bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1" + t), bankParkedSaid("Tally's reply: created 1 of 1, exceptions 1" + t),
         bankParkedIs({state: 'ready'}, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1" + t}}),
@@ -186,7 +191,7 @@ with sync_playwright() as p:
       await postEarlier('bank', co, early, co.tallyName, b); return calls; }""")
     ok(out[:1] == ["tally_post_parked_resend"] and any(c in ("tally_post_copy_resend", "tally_post_copy_resend_many") for c in out), "(4) a cloud without 234: the copy's decision as before (%s)" % out)
     # (5) review F4
-    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, lineError: [], message: "Tally's reply: created 0 of 1, exceptions 1"};
+    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, lineError: [], numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: made up.", message: "Tally's reply: created 0 of 1, exceptions 1"};
       const w = (o) => Object.assign({}, P, o), mn = (x) => postMadeNothing(x, {state: 'ready'});
       const bad = {ledger: w({parked: false, lineError: ["Ledger 'Made Up Ledger' does not exist!"], message: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Made Up Ledger' does not exist!"}),
         master: w({message: "Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"}), regWords: w({tally_words: "Referenced Master 'Zed' is missing"}),
@@ -195,7 +200,7 @@ with sync_playwright() as p:
       const o = {}; for (const k in bad) o["bad_" + k] = [bankParked(bad[k]), bankInReview(bad[k]), bankParkedHeld(bad[k]), mn(bad[k])];
       for (const k in good) o["good_" + k] = [bankParked(good[k]), bankInReview(good[k]), mn(good[k])];
       o.said = [bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Ledger 'X' does not exist!"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"),
-        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1")];
+        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing", "2026-12-15T10:00:00Z"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15T10:00:00Z")];
       o.is = [bankParkedIs({state: 'ready'}, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"}}),
         bankParkedIs({state: 'ready', postReview: {created: 0, n: 1, held: true, words: ["Tally's reply: created 0 of 1, exceptions 1"]}})];
       return o; }""")
@@ -219,6 +224,44 @@ with sync_playwright() as p:
     E("() => postBankToTally()"); pg.wait_for_timeout(1200)
     ok(E("() => window.__T.imports.length") == n6, "(5) Post again: nothing sent")
     E("() => { window.__T.parkX = null; }")
+
+    # (6) the second review of next-auto-finish (16-Dec-2026)
+    cs = E("""() => { const N = {ok: false, needsReview: true, accepted: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1"};
+      const w = (o) => Object.assign({}, N, o), k = (x) => [bankResendKind(x), bankParked(x)];
+      const held = {vchBack: w({parked: true, vchNumber: "2"}), givenText: w({numberGiven: "true"}), twObj: w({tally_words: {line: "Ledger 'Zed' does not exist!"}}),
+        reason: w({message: "", reason: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Zed' not found"}), vnoPlus: w({message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing | Cost Centre 'Q' is not allowed"}),
+        vnoFind: w({lineError: ["Voucher No. is missing", "Could not find Ledger 'A'"]}), vnoSemi: w({message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing; Ledger 'A' not found"}),
+        newNoWhy: w({parked: true, numberGiven: false}), newVno: w({parked: true, numberGiven: false, message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"})};
+      const go = {oldBridge: N, oldVno: w({lineError: ["Voucher No. is missing"]}), why: w({parked: true, numberGiven: false, numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: made up."}),
+        tailA: w({parked: true, message: N.message + " Tally numbers Payment by hand; FinCom could not work out the next number: made up."}),
+        tailC: w({parked: true, message: N.message + " Tally numbers Payment by hand; FinCom could not place the number in the entry."}), errs: w({parked: true, exceptions: 0, errors: 1})};
+      const o = {}; for (const x in held) o["held_" + x] = k(held[x]); for (const x in go) o["go_" + x] = k(go[x]);
+      { const r = window.__mkRows(1, 'uns-')[0]; bankReviewMark(r, held.newNoWhy, 'job-u'); o.unsaid = [bankHeldKind(held.newNoWhy), r.postError]; }
+      const T = " Tally numbers Payment by hand; FinCom could not place the number in the entry.";
+      o.said = [bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1" + T), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing | Cost Centre 'Q' is not allowed" + T),
+        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Ledger 'A' not found" + T), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15T10:00:00Z"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T10:00:00Z")];
+      o.cap = [bankParkedIs({state: 'ready', postParked: {job: 'j'}, parkedSent: 1}), bankParkedIs({state: 'ready', parkedSent: 1, postReview: {created: 0, n: 1, at: '2026-12-15T10:00:00Z', words: ["Tally's reply: created 0 of 1, exceptions 1"]}}), postMadeNothing({id: 'x', ok: false, message: "Tally's reply: created 0 of 1, exceptions 1" + T}, {state: 'ready', parkedSent: 1})];
+      return o; }""")
+    ok(all(cs[k] == [False, False] for k in cs if k.startswith("held_")), "(6) F1/F2/F3/F4 a number given back, numberGiven 'true', tally_words an object, a reason, a voucher-number word beside another, a master not found, a 2.5.31 reply with no number lacking: never sent again by itself (%s)" % {k: cs[k] for k in cs if k.startswith("held_")})
+    ok(cs["unsaid"][0] == "unsaid" and "no voucher number was lacking" in cs["unsaid"][1] and "(no voucher number)" not in cs["unsaid"][1], "(6) a 2.5.31 reply with no number lacking: held, never said to lack a number (%s)" % cs["unsaid"])
+    ok(all(cs[k] == [True, True] for k in cs if k.startswith("go_")), "(6) F3/F5 an older bridge, a numberWhy, both number tails, errors only: sent again (%s)" % {k: cs[k] for k in cs if k.startswith("go_")})
+    ok(cs["said"] == [True, False, False, True, False], "(6) stored or register words: the tail read apart; every word the number kind; with no tail only when sent before 2.5.31 (%s)" % cs["said"])
+    ok(cs["cap"] == [False, False, False], "(6) F3 cap: a line sent again once is not set aside to go again (%s)" % cs["cap"])
+    # the press: the cloud sends 2 again; Tally sets them aside again: held, never a third time; the cloud refusing one ('again', 'held'): held with its words
+    out = E("""async () => { const b = B(), co = CO(b.cid); b.rows = window.__mkRows(4, 'p7-'); const calls = [];
+      TCloud.rpc = async (fn, a) => { calls.push([fn, (a.p_ids || [a.p_id]).join(',')]);
+        if (fn === 'tally_post_parked_resend') return {ok: true, resent: true, n: 2, items: a.p_ids.map((i, z) => z < 2 ? {id: i, state: 'made0', released: true, resent: true} : {id: i, state: z === 2 ? 'again' : 'held', error: z === 2 ? 'FinCom sent it once more already, and Tally set it aside in its Import Exceptions again, so it is not sent a third time: look at it in Tally. Nothing was changed.' : 'Tally holds it in its Import Exceptions (a made-up reason), so it is not sent again: accepting the copy there books it. Nothing was changed.'})};
+        return {ok: true, state: 'none', items: (a.p_ids || []).map(i => ({id: i, state: 'none'}))}; };
+      const P = (id) => ({id, ok: false, earlier: 'job-old-7', needsReview: true, accepted: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1"});
+      await window.loadPart('notintally'); await postEarlier('bank', co, b.rows.map(r => [r, P(r.id)]), co.tallyName, b);
+      const r0 = b.rows[0], x = Object.assign(P(r0.id), {parked: true, numberGiven: false, numberWhy: 'Tally numbers Payment by hand; FinCom could not work out the next number: made up.', jobId: 'job-old-7'});
+      const a = bankAnswer(r0, x, {b, cid: b.cid, tname: co.tallyName, now: new Date().toISOString(), pressAt: '', jobId: 'job-old-7', guesses: new Map(), split: new Map()});
+      return {calls, a: a.kind, rows: b.rows.map(r => ({sent: r.parkedSent || 0, why: bankSendWhy(r), held: !!(r.postReview && r.postReview.held), park: !!r.postParked, err: r.postError || ''}))}; }""")
+    R = out["rows"]
+    ok([r["sent"] for r in R[:2]] == [1, 1], "(6) the two sent again: counted once each (%s)" % R)
+    ok(out["a"] == "review" and R[0]["held"] and not R[0]["park"] and R[0]["why"] == "review" and "third time" in R[0]["err"], "(6) set aside again after that: held, its words say it is not sent a third time (%s, %s)" % (out["a"], R[0]))
+    ok(all(r["held"] and r["why"] == "review" and "Import Exceptions" in r["err"] and "Nothing was changed" not in r["err"] for r in R[2:]) and not any(c[0] != "tally_post_parked_resend" for c in out["calls"]),
+       "(6) the cloud refusing a second send or holding one: held with its words, the copy's decision never asked (%s; %s)" % (R[2:], out["calls"]))
     br.close()
 ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
 print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))

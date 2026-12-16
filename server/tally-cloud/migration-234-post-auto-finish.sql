@@ -33,7 +33,10 @@
 -- The review of 4aaba78a6: the posting read once in 1 (maps, never a scan of its vouchers for each id); every posting the
 -- timer looks at noted, settled or not (3); a posting handed back by 1 read again once done again; 2 only for a book of
 -- the client's linked Tally company; tally_post_cnt234 (a helper, security invoker) granted to service_role only.
--- Add-only: one table (tally_post_rereads: row security on, no policy, service_role only), three functions, one cron job;
+-- The second review (16-Dec-2026): in 1, a number given back (vchNumber) held; every word must be the voucher-number kind; set
+-- aside goes again only when the bridge said no number could be given (numberWhy) or is older than 2.5.31; ONE fresh send per
+-- entry (tally_post_parked_sent; 'again' after it); counts clamped to an integer's range (tally_post_cnt234).
+-- Add-only: two tables (tally_post_rereads, tally_post_parked_sent: row security on, no policy, service_role only), three functions, one cron job;
 -- nothing dropped, truncated or replaced. One transaction, lock_timeout 10 s; safe to run twice. SECURITY DEFINER with
 -- search_path public, pg_temp; grants explicit (1 and 2: authenticated; 3: service_role).
 begin;
@@ -75,11 +78,25 @@ alter table public.tally_post_rereads enable row level security;
 revoke all on table public.tally_post_rereads from public, anon, authenticated;
 grant select, insert, update, delete on table public.tally_post_rereads to service_role;
 
+-- (second review F3) each entry sent again by 1 noted: one fresh send per entry, never a second (attempts >= 1: 'again')
+create table if not exists public.tally_post_parked_sent (
+  firm_id   uuid not null references public.firms(id) on delete cascade,
+  fincom_id text not null,
+  attempts  int not null default 0 check (attempts >= 0),
+  job_id    uuid references public.tally_post_jobs(id) on delete set null,
+  at        timestamptz not null default now(),
+  primary key (firm_id, fincom_id)
+);
+alter table public.tally_post_parked_sent enable row level security;
+revoke all on table public.tally_post_parked_sent from public, anon, authenticated;
+grant select, insert, update, delete on table public.tally_post_parked_sent to service_role;
+
 -- a count in a reply (a whole number of digits), else null
 create or replace function public.tally_post_cnt234(p jsonb, k text) returns integer
 language sql immutable security invoker set search_path = public, pg_temp as $function$
-  select case when jsonb_typeof(p->k) = 'number' then (p->>k)::numeric::int
-              when coalesce(p->>k, '') ~ '^\d{1,9}$' then (p->>k)::int end
+  -- (second review F6) clamped to an integer's range: a count too big never stops the function with an error
+  select case when jsonb_typeof(p->k) = 'number' then least(greatest((p->>k)::numeric, -2147483648), 2147483647)::int
+              when coalesce(p->>k, '') ~ '^\d{1,40}$' then least((p->>k)::numeric, 2147483647)::int end
 $function$;
 comment on function public.tally_post_cnt234(jsonb, text) is 'tally post cnt (migration 234)';
 revoke all on function public.tally_post_cnt234(jsonb, text) from public, anon, authenticated;
@@ -90,7 +107,7 @@ create or replace function public.tally_post_parked_resend(p_job uuid, p_ids tex
 language plpgsql security definer set search_path = public, pg_temp as $function$
 declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; x jsonb; pid text; pk text; eid text; fid text; r record; held text;
   out jsonb := '[]'::jsonb; go_f text[] := '{}'; go_e text[] := '{}'; go_p text[] := '{}'; why text; i int; review boolean := false; made0 boolean;
-  vmap jsonb; rmap jsonb; lives text[]; reserved text[]; ws text; wm text; wt text;
+  vmap jsonb; rmap jsonb; lives text[]; reserved text[]; ws text; wm text; wt text; nw text; tailre text; vno boolean;
 begin
   if f is null or not can_write() then
     raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
@@ -155,21 +172,32 @@ begin
     -- referenced master) in Tally's words (lineError, tally_words, message), or a number the bridge gave (numberGiven): Tally
     -- holds that copy in its Import Exceptions and accepting it there books it, so it is never sent again ('held'). With
     -- exceptions counted only no words, or "Voucher No. is missing", goes again (the bridge's number tail read apart)
+    -- The second review of 16-Dec-2026 (the page's bankResendKind the same): F1 a number given back (vchNumber, numberGiven
+    -- not true: Tally made nothing) is held too; F4 numberGiven as the text 'true', tally_words or lineError as an object (read
+    -- as its JSON), and the reply's reason when it has no message; F2 only when EVERY word is the voucher-number kind ("Voucher No.
+    -- is missing | Cost Centre 'Q' is not allowed" is held), a master "not found" / "could not find" named too; F5 the
+    -- bridge's "could not place the number in the entry" tail read apart; F3 (as payrollPost.js parkedResendOk) set aside
+    -- in Import Exceptions goes again only when the bridge said no voucher number could be given (numberWhy, or its tail on
+    -- the reply) or the bridge is older than 2.5.31 (its reply carries neither parked nor numberGiven: it never numbered)
     if made0 then
-      ws := concat_ws(' ', case jsonb_typeof(x->'lineError') when 'array' then (select string_agg(e #>> '{}', ' ') from jsonb_array_elements(x->'lineError') e) when 'string' then x->>'lineError' end,
-                           case jsonb_typeof(x->'tally_words') when 'array' then (select string_agg(e #>> '{}', ' ') from jsonb_array_elements(x->'tally_words') e) when 'string' then x->>'tally_words' end);
-      wm := coalesce(x->>'message', '');
-      if coalesce(x->>'numberGiven', '') = 'true' or concat_ws(' ', ws, wm) ~* 'does\s*not\s*exist|referenced master' then
+      ws := concat_ws(' | ', case jsonb_typeof(x->'lineError') when 'array' then (select string_agg(e #>> '{}', ' | ') from jsonb_array_elements(x->'lineError') e) when 'string' then x->>'lineError' when 'object' then (x->'lineError')::text end,
+                             case jsonb_typeof(x->'tally_words') when 'array' then (select string_agg(e #>> '{}', ' | ') from jsonb_array_elements(x->'tally_words') e) when 'string' then x->>'tally_words' when 'object' then (x->'tally_words')::text end);
+      tailre := '((Tally numbers .{1,120} by hand; FinCom could not (work out the next number: |place the number in the entry)|FinCom sent no voucher number for ).*)$';
+      wm := coalesce(nullif(x->>'message', ''), x->>'reason', '');   -- (F4: the reason when there is no message, as payrollPost.js replyOf)
+      nw := coalesce(nullif(btrim(coalesce(x->>'numberWhy', '')), ''), (regexp_match(wm, tailre))[1], '');
+      wm := regexp_replace(wm, '\s*' || tailre, '');
+      if lower(coalesce(x->>'numberGiven', '')) = 'true' or btrim(coalesce(x->>'vchNumber', '')) <> ''
+         or concat_ws(' ', ws, wm) ~* 'does\s*not\s*exist|referenced master|not\s*found|could\s*not\s*find' then
         made0 := false;
       elsif coalesce(tally_post_cnt234(x, 'exceptions'), 0) > 0 then
-        wm := regexp_replace(wm, '\s*(Tally numbers .{1,120} by hand; FinCom could not work out the next number: |FinCom sent no voucher number for ).*$', '');
         wt := (regexp_match(wm, 'created \d+ of \d+(?:,\s*[a-z]+\s+\d+)*\s*:?', 'i'))[1];
         if wt is not null then wm := substr(wm, strpos(wm, wt) + length(wt)); end if;
-        wt := regexp_replace(concat_ws(' ', ws, wm), '^\s+|\s+$', '', 'g');
-        made0 := wt = '' or wt ~* 'voucher\s*(no\.?|number)\s*(is\s*)?missing';
+        select coalesce(bool_and(g ~* '^voucher\s*(no\.?|number)\s*(is\s*)?missing\s*[.!]*$'), true) into vno
+          from regexp_split_to_table(concat_ws(' | ', ws, wm), '\s*(\||;|\n)\s*') g where btrim(g) <> '';
+        made0 := vno and (nw <> '' or not (x ? 'parked' or x ? 'numberGiven'));
       end if;
       if not made0 then
-        out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'held', 'error', 'Tally holds it in its Import Exceptions (a ledger or other master it does not have, or a voucher number was given), so it is not sent again: accepting the copy there books it. Nothing was changed.')); continue;
+        out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'held', 'error', 'Tally holds it in its Import Exceptions (a ledger or other master it does not have, a voucher number given, or a reason a voucher number does not settle), so it is not sent again: accepting the copy there books it. Nothing was changed.')); continue;
       end if;
     end if;
     if not made0 then
@@ -183,6 +211,10 @@ begin
       out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'there', 'vtype', r.vtype, 'vno', r.vno, 'day', r.day,
         'error', 'FinCom''s copy of Tally has it as a regular entry; nothing was sent.')); continue;
     end if;
+    -- (second review F3) one fresh send per entry: set aside again after it, never sent a third time
+    if exists (select 1 from tally_post_parked_sent ps where ps.firm_id = f and ps.fincom_id = fid and ps.attempts >= 1) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'again', 'error', 'FinCom sent it once more already, and Tally set it aside in its Import Exceptions again, so it is not sent a third time: look at it in Tally. Nothing was changed.')); continue;
+    end if;
     go_f := go_f || fid; go_e := go_e || eid; go_p := go_p || pid;
   end loop;
   if coalesce(array_length(go_f, 1), 0) = 0 then
@@ -192,6 +224,8 @@ begin
   for i in 1 .. array_length(go_f, 1) loop
     why := 'Tally made nothing of it (set aside in its Import Exceptions, or refused; ' || to_char(now() at time zone 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST): posted again';
     perform tally_post_release_core(f, auth.uid(), p_job, go_p[i], why);
+    insert into tally_post_parked_sent (firm_id, fincom_id, attempts, job_id, at) values (f, go_f[i], 1, p_job, now())
+      on conflict (firm_id, fincom_id) do update set attempts = tally_post_parked_sent.attempts + 1, job_id = excluded.job_id, at = now();
   end loop;
   select * into j from tally_post_jobs where id = p_job;
   review := tally_post_job_accepted(p_job, j.results, j.items) is not null;
