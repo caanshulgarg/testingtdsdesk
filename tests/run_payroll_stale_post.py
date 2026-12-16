@@ -92,7 +92,7 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
   b.payroll = {book: "b1", at: "", employees: data.emps.map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
     heads: Object.fromEntries(H.map((h) => [h, {type: data.heads[h][0], stat: data.heads[h][1], it: ""}])), allocs: al, pays: [], vouchers: {pv1: {alter: 1, day: "2026-10-31", type: "Payroll", no: "45"}}};
   S.books = b;
-  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.25", caps: ["payrollEmployees"]}, answer: "ok", vno: 100, journal: null, co: null,
+  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.30", caps: ["payrollEmployees"]}, answer: "ok", vno: 100, journal: null, co: null,
     cloudCo: null, cloudDown: false, claimNo: false, failIds: [], forceTp: false, nowKind: null, pushes: 0};
   // the firm account's push of the client's record to FinCom's cloud, and the cloud's copy read back (down: nothing arrives)
   window.cloudPushNow = async () => { const F = window.__f; F.pushes++; if (!F.cloudDown) F.cloudCo = JSON.parse(JSON.stringify(S.companies.c1)); };

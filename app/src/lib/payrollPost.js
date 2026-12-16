@@ -864,6 +864,21 @@ export function entryDiff(ev, vouchers, n) {
   return out.join("; ");
 }
 export const staleWords = (ym, diff) => "Not posted: FinCom’s copy of " + monLabel(ym) + " was made from an earlier salary sheet" + (diff ? " (" + diff + ")" : "") + ". Nothing was sent to Tally.";
+// next-fix-paystale2 (staging 16-Dec-2026, a client's November: part 2 sent, Tally answered "created 0 of 1, exceptions 1"
+// with no clean refusal; the sheet changed since; every press said "part of Nov 2026 is already in Tally, on its way, or
+// waiting for Tally" and nothing happened) the month's earlier parts settled from Tally first, by the very rules Approve
+// uses (settleParts): a part in Tally's day book is in Tally; one sent and not in a day read 5 minutes after its send is
+// marked not in Tally (Approve then retires it and posts its people under a fresh id). -> {waits, readAfter (when the
+// day must have been read after, for the parts still open), settled}. Nothing open: nothing read
+export async function settleMonth(co, ym, A, g = G, o = {}) {
+  const ds = ((await A.Drafts.load(co.id, true)) || []).filter((d) => d && !d.removed && d.dedupe === dedupeOf(ym) && /^dc-tp-/.test(String(d.id || "")));
+  const open = (d) => { const r = (d.results || {})[d.id] || {}; return !r.ok && !d.retiredBy && (unanswered(d) || (d.sent && d.sent.answered === "refused" && !d.sent.free) || unconfirmedR(r)); };
+  if (!ds.some(open)) return { waits: [], readAfter: 0, settled: false };
+  const sentAt = ds.filter(open).map((d) => Date.parse(String((d.sent && d.sent.at) || ((d.results || {})[d.id] || {}).at || "")) || 0).reduce((a, b) => Math.max(a, b), 0);
+  const e = o.entry || (await loadEntry(co.id, ym, g)) || { id: "", dedupe: dedupeOf(ym), voucher: { period: ym } };
+  const st = await settleParts(co, e, ds, {}, A, g, { readMonth: o.readMonth, pay: o.pay || payData(g), books: o.books || (g.S && g.S.books) || {}, prior: o.prior || await priorOf(co.id, g), company: A.postCompany ? A.postCompany(co) : "" });
+  return { waits: st.waits, readAfter: sentAt ? sentAt + FRESH_MS : 0, settled: !st.waits.length };
+}
 // a part of the month in Tally, on its way, or held back waiting for Tally (its drafts): the month's entry is never made
 // again then (what is in Tally was posted from the entry as it is)
 export async function monthOut(cid, ym, A) {

@@ -243,6 +243,7 @@ SEED = """([data, o]) => { S.firm.firmName = "Sample & Co"; o = o || {};
       return {ok: true}; }
     // Tally's copy of the month in FinCom's cloud (the retire route): F.dayAt, when that day was read
     if (path.startsWith("tally_days")) return F.dayAt ? [{day: "2026-11-30", at: F.dayAt}] : [];
+    if (path.startsWith("tally_vouchers")) return F.tvouchers || [];
     return []; };
   // the night's builder, as the cloud runs it: the month from the cloud's copy of the client (its left-out employees out)
   Cloud.fn = async (name, body) => { const F = window.__f; F.fn.push(JSON.parse(JSON.stringify(body || {})));
@@ -439,6 +440,30 @@ try:
         press(pg); pg.wait_for_timeout(6000)
         ps = F(pg, "posts")
         ok(len(ps) == 1 and ps[0].get("masters") and not ps[0].get("vouchers"), "the employee created, then the page left: no salary posted (%s)" % [(len(x.get("masters") or []), len(x.get("vouchers") or [])) for x in ps])
+
+        print("== 10. (paystale2) part 2 sent, Tally answered created 0 with no clean refusal, the sheet changed since: settled, remade, posted under a new id")
+        STALE2 = """(o) => { const F = window.__f, id = (n) => 'dc-tp-202611-c1-p' + n, ago = new Date(Date.now() - 10 * 60000).toISOString();
+          const d = (n, extra) => Object.assign({id: id(n), from: 'daily', kind: 'tallyPayroll', dedupe: 'payroll:202611', night_entry: 'e1', part: 1, parts: 1, title: 'Tally Payroll Nov 2026',
+            vouchers: [{id: id(n), kind: 'tallyPayroll', date: '2026-11-30', employees: 5, gross: 1, net: 1, xml: '<VOUCHER/>'}], removed: false}, extra);
+          F.items[id(1)] = d(1, {retiredBy: {at: ago, why: 'not in Tally'}, replacedBy: [id(2)], state: 'failed', sent: {xml: '<VOUCHER/>', at: ago, answered: 'gone', dayGone: '2026-11-30'}, results: {[id(1)]: {ok: false, state: 'failed', msg: 'Not in Tally (read from Tally)', at: ago}}});
+          F.items[id(2)] = d(2, o.ok ? {state: 'posted', sent: {xml: '<VOUCHER/>', at: ago, via: 'bridge:go-abc123', answered: 'ok'}, results: {[id(2)]: {ok: true, state: 'posted', created: 1, tallyId: '120', at: ago}}}
+            : {state: 'failed', sent: {xml: '<VOUCHER/>', at: ago, via: 'bridge:go-abc123'}, results: {[id(2)]: {ok: false, state: 'failed', msg: "Tally's reply: created 0 of 1, exceptions 1", outcomeUnknown: true, needsReview: true, at: ago}}});
+          if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; }
+          F.dayAt = new Date(Date.now() + 3600e3).toISOString(); F.tvouchers = o.found ? [{guid: 'g2', alter_id: 1, vno: '121', narration: 'Salary TDSDesk:' + id(2) + ' part 1 of 1', cancelled: false, optional: false, deleted_at: null, book_id: 'b1'}] : [];
+          TCloud.st = TCloud.st || {}; TCloud.st.c1 = Object.assign({}, TCloud.st.c1, {books: [{book: 'b1', from: '2026-04-01'}]});
+          const rs = S.books.salary.filter((r) => r.name !== 'Farid Khan'), sum = (k) => Math.round(rs.reduce((t, r) => t + (Number(r[k]) || 0), 0) * 100) / 100;
+          F.entry = {id: 'e1', client_id: 'c1', source: 'payroll', dedupe: 'payroll:202611', work_ref: '', state: 'ready', updated_at: ago, why: '', reason: 'Payroll', evidence: [], checks: [],
+            voucher: {type: 'Payroll', kind: 'tallyPayroll', date: '20261130', no: '', party: 'Salary Payable', period: '202611', book: '', lines: [], n: rs.length, gross: sum('gross'), net: sum('net'), ded: {}, narration: 'x'}};
+          render(); return true; }"""
+        open_month(pg, {}); pg.evaluate(STALE2, {}); settle(pg, 500)
+        press(pg); wait_run(pg, 60000)
+        ps = F(pg, "posts"); ids = [v["id"] for x in ps for v in x.get("vouchers", [])]
+        ok(len(ps) == 1 and sorted(emps_of(ps[0])) == sorted(NAMES) and ids and not ids[0].endswith(("-p1", "-p2")), "settled, remade from the sheet (6), posted under a fresh id, never p1 or p2 again (%s %s)" % (ids, txt(pg, "[data-step=post]")[:300]))
+        ok(F(pg, "entry")["voucher"]["n"] == 6 and F(pg, "entry")["state"] == "approved" and "already in Tally, on its way" not in txt(pg, "[data-step=post]"), "the entry made again with 6, approved; never the dead-end words")
+        for what, o in (("found in Tally's day book", {"found": True}), ("answered created 1", {"ok": True})):
+            open_month(pg, {}); pg.evaluate(STALE2, o); settle(pg, 500)
+            press(pg); wait_run(pg, 60000)
+            print("   (%s) %s" % (what, txt(pg, "[data-run-step=post]")[:220].replace("\n", " "))); ok(not F(pg, "posts") and F(pg, "entry")["voucher"]["n"] == 5, "part 2 %s: still blocks making the month again, nothing posted (%s)" % (what, txt(pg, "[data-run-step=post]")[:200]))
 
         print("== 8. Tally refuses two, its answer still holding FinCom's id: the retire route, then the others posted")
         open_month(pg, {})

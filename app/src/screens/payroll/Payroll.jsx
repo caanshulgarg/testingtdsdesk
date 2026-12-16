@@ -654,6 +654,10 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       const stale = (x) => !!x && (x.why === TPost.CHANGED || x.changed === true);
       const remake = async (why0) => {
         const A = await import("../../lib/asstEntries.js");
+        // next-fix-paystale2: the month's earlier parts settled from Tally first (a part Tally did not take, not in the day read
+        // after it, is marked not in Tally): only parts in Tally, on their way or held back keep the month's entry as it is
+        if (k !== "rest") { setBusy("Checking " + label + "’s earlier postings in Tally…"); const stl = await TPost.settleMonth(co, ym, A, undefined, { entry: e });
+          if (stl.waits.length) return { r: { ok: false, why: stl.waits[0], settleWait: true } }; }
         if (k === "rest" || await TPost.monthOut(co.id, ym, A)) return { r: { ok: false, why: "Not posted: part of " + label + " is already in Tally, on its way, or waiting for Tally, and it was posted from FinCom’s copy as it was. "
           + (why0 ? why0.replace(/^Not posted: /, "").replace(/\.? Nothing was sent to Tally\.$/, "") + ". " : "") + "FinCom does not change the month’s entry now, so nothing more was sent. Correct the salary in Tally itself if it has changed." } };
         setBusy("Updating FinCom’s copy of " + label + " to the sheet kept now…");
@@ -809,6 +813,25 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       const nSend = make ? rows.length - nOut : P2.vouchers.reduce((s, v) => s + v.employees.length, 0);
       if (halt()) return stopped("post");
       step("post", "now", "Posting " + plural(nSend, "employee") + " to Tally…");
+      // next-fix-paystale2: the month's earlier parts settled from Tally before anything is posted or made again; one sent and
+      // not answered cleanly waits for Tally's day to be read 5 minutes after its send (Update now), said with the time left
+      { const A = await import("../../lib/asstEntries.js");
+        step("post", "now", "Checking " + label + "’s earlier postings in Tally…");
+        let stl = await TPost.settleMonth(co, ym, A);
+        if (stl.waits.length && stl.readAfter) {
+          while (Date.now() < stl.readAfter) {
+            if (halt()) return stopped("post");
+            step("post", "wait", "An earlier posting of " + label + " was not taken by Tally and still holds FinCom’s id. FinCom reads Tally’s day again 5 minutes after it was sent, then posts " + label + " as a new entry: " + PR.mmss(stl.readAfter - Date.now()) + " left. Keep this page open.");
+            await pause(Math.min(1000, Math.max(50, stl.readAfter - Date.now())));
+          }
+          step("post", "now", "Reading Tally’s day again…");
+          await PR.readLatest(co, { label, say: (w) => step("post", "now", w), stop: halt });
+          if (halt()) return stopped("post");
+          stl = await TPost.settleMonth(co, ym, A);
+        }
+        if (stl.waits.length) return fin("post", "bad", stl.waits[0]);
+        if (halt()) return stopped("post");
+        step("post", "now", "Posting " + plural(nSend, "employee") + " to Tally…"); }
       let r = await post(make ? "create" : "all", false, false, make ? { lacks: miss, fresh: true } : { fresh: true });
       const ref = nIn(r), sent = nSend;
       if (r && !r.ok && ref.length && ref.length < sent) {
