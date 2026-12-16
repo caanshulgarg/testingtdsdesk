@@ -193,9 +193,11 @@ export function ReviewCheck({ rc }) {
   if (rc.error) return <div className="bk-alert bad" data-review-check="error">{rc.error}{" "}{ok}</div>;
   // (16-Dec-2026, F4) lines held in Tally's Import Exceptions are said apart and never offered to post again
   const hn = (rc.held || []).length, heldSay = hn ? (hn === 1 ? "1 line is" : hn + " lines are") + " held in Tally's Import Exceptions: accept " + (hn === 1 ? "it" : "them") + " there; FinCom will not send " + (hn === 1 ? "it" : "them") + " again." : "";
-  if (rc.notCovered && !rc.n) return <div className="bk-alert" data-review-check="not-covered"><b>{"Not checked: " + rc.ledger + " cannot be read for these days."}</b>{" " + heldSay + " "}{ok}</div>;
+  // (fourth review, 5) lines of a batch Tally made only in part: said apart, never counted as held
+  const pn = (rc.part || []).length, partSay = pn ? " " + (pn === 1 ? "1 line" : pn + " lines") + " of a batch Tally made only in part " + (pn === 1 ? "waits" : "wait") + " for a check with Tally on days FinCom can read; FinCom does not send " + (pn === 1 ? "it" : "them") + " again unread." : "";
+  if (rc.notCovered && !rc.n) return <div className="bk-alert" data-review-check="not-covered"><b>{"Not checked: " + rc.ledger + " cannot be read for these days."}</b>{" " + heldSay + partSay + " "}{ok}</div>;
   if (rc.notCovered) return <div className="bk-alert" data-review-check="not-covered"><b>{"Not checked: " + rc.ledger + " cannot be read for these days."}</b>{" FinCom's copy of Tally does not hold them and reading entries from Tally is off on this computer, so FinCom cannot say which of the " + rc.n + " lines are in Tally. "}
-    {"Post them again: the FinCom Bridge looks in Tally for each line just before it posts it, so a line already there is marked posted, not posted twice." + (heldSay ? " " + heldSay : "")}
+    {"Post them again: the FinCom Bridge looks in Tally for each line just before it posts it, so a line already there is marked posted, not posted twice." + (heldSay ? " " + heldSay : "") + partSay}
     <div style={{ marginTop: 6 }}><Btn act="bankReviewPostAgain" className="btn small primary" data-review-post-again="">{"Post the " + rc.n + " again"}</Btn>{" "}{ok}</div></div>;
   const f = (rc.found || []).length, m = (rc.missing || []).length;
   return <div className={"bk-alert" + (m ? " bad" : "")} data-review-check="done"><b>{"Checked with Tally (" + rc.ledger + ", " + fmtDate(rc.from) + " to " + fmtDate(rc.to) + "):"}</b>{" " + f + " in Tally, marked posted · " + m + " not in Tally" + ((rc.held || []).length ? " · " + rc.held.length + " held in Tally's Import Exceptions (accept them there; FinCom will not send them again)" : "")}
