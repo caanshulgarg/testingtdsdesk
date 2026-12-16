@@ -199,7 +199,9 @@ with sync_playwright() as p:
       o.is = [bankParkedIs({state: 'ready'}, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"}}),
         bankParkedIs({state: 'ready', postReview: {created: 0, n: 1, held: true, words: ["Tally's reply: created 0 of 1, exceptions 1"]}})];
       return o; }""")
-    ok(all(cs[k] == [False, True, True, False] for k in cs if k.startswith("bad_")), "(5) missing ledger or master, or a number given, or other words: held, in review, never sent again by itself (%s)" % {k: cs[k] for k in cs if k.startswith("bad_")})
+    ok(all(cs[k] == [False, True, True, False] for k in cs if k.startswith("bad_") and k != "bad_otherWords"), "(5) missing ledger or master, or a number given: held, in review, never sent again by itself (%s)" % {k: cs[k] for k in cs if k.startswith("bad_")})
+    # (the held review's F2, 16-Dec-2026: Tally's own words that name no missing master or number refuse it outright: in review, not held; never sent again by itself)
+    ok(cs["bad_otherWords"] == [False, True, False, False], "(5) other words with exceptions: refused in Tally's words, in review, never sent again by itself (%s)" % cs["bad_otherWords"])
     ok(all(cs[k] == [True, False, True] for k in cs if k.startswith("good_")), "(5) 'Voucher No. is missing' (no words, or those words), no number: still goes again (%s)" % {k: cs[k] for k in cs if k.startswith("good_")})
     ok(cs["said"] == [False, False, True, True] and cs["is"] == [False, False], "(5) stored and register words of a missing master, a held review: not set aside (%s %s)" % (cs["said"], cs["is"]))
     # the press: Tally holds 3 lines with a missing ledger named, a number given: none sendable, none sent again

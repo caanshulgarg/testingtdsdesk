@@ -191,8 +191,11 @@ export function ReviewCheck({ rc }) {
   if (!rc) return null;
   const ok = <Btn act="bankReviewCheckOk" className="linkbtn">Dismiss</Btn>;
   if (rc.error) return <div className="bk-alert bad" data-review-check="error">{rc.error}{" "}{ok}</div>;
+  // (16-Dec-2026, F4) lines held in Tally's Import Exceptions are said apart and never offered to post again
+  const hn = (rc.held || []).length, heldSay = hn ? (hn === 1 ? "1 line is" : hn + " lines are") + " held in Tally's Import Exceptions: accept " + (hn === 1 ? "it" : "them") + " there; FinCom will not send " + (hn === 1 ? "it" : "them") + " again." : "";
+  if (rc.notCovered && !rc.n) return <div className="bk-alert" data-review-check="not-covered"><b>{"Not checked: " + rc.ledger + " cannot be read for these days."}</b>{" " + heldSay + " "}{ok}</div>;
   if (rc.notCovered) return <div className="bk-alert" data-review-check="not-covered"><b>{"Not checked: " + rc.ledger + " cannot be read for these days."}</b>{" FinCom's copy of Tally does not hold them and reading entries from Tally is off on this computer, so FinCom cannot say which of the " + rc.n + " lines are in Tally. "}
-    {"Post them again: the FinCom Bridge looks in Tally for each line just before it posts it, so a line already there is marked posted, not posted twice."}
+    {"Post them again: the FinCom Bridge looks in Tally for each line just before it posts it, so a line already there is marked posted, not posted twice." + (heldSay ? " " + heldSay : "")}
     <div style={{ marginTop: 6 }}><Btn act="bankReviewPostAgain" className="btn small primary" data-review-post-again="">{"Post the " + rc.n + " again"}</Btn>{" "}{ok}</div></div>;
   const f = (rc.found || []).length, m = (rc.missing || []).length;
   return <div className={"bk-alert" + (m ? " bad" : "")} data-review-check="done"><b>{"Checked with Tally (" + rc.ledger + ", " + fmtDate(rc.from) + " to " + fmtDate(rc.to) + "):"}</b>{" " + f + " in Tally, marked posted · " + m + " not in Tally" + ((rc.held || []).length ? " · " + rc.held.length + " held in Tally's Import Exceptions (accept them there; FinCom will not send them again)" : "")}
@@ -236,6 +239,7 @@ export function PostReport({ rep }) {
   if (rep.notTally) bits.push(rep.notTally + " waiting for you to choose " + (rep.notTally === 1 ? "its" : "their") + " entry");
   // 30-Oct-2026: lines of a batch Tally made only partly, and a posting FinCom's cloud did not record: said. 19-Nov-2026:
   // or no answer came; a batch Tally made none of is never here (src/js/96 bankNoneMade: those lines say why, ready)
+  if (rep.held) bits.push(rep.held + " held in Tally's Import Exceptions (accept " + (rep.held === 1 ? "it" : "them") + " in Tally; FinCom will not send " + (rep.held === 1 ? "it" : "them") + " again)");
   if (rep.review) bits.push(rep.review + " wait for a check with Tally (Tally made only some of the lines sent together, or did not answer, and does not say which)");
   const failed = rep.failed || [], items = failedItems(failed);
   return <div className={"bk-alert" + (failed.length ? " bad" : "")} data-bank-report=""><b>{"Tally, " + fmtTime(rep.at) + ":"}</b>{" " + bits.join(" · ")}

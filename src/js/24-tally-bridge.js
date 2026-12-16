@@ -1239,7 +1239,9 @@ function* postBankRun(ids){
     // 30-Oct-2026: a line of a batch Tally made only partly waits for Check with Tally (src/js/96); it is listed with
     // Tally's words, and goes again only once released (not found in Tally, or "post again" with the bridge looking first)
     // 19-Nov-2026: a line stored in review from a request Tally made none of (src/js/96 bankNoneHeal) goes again
-    if (why0 === "review"){ failed.push({id: r.id, what, msg: r.postError || regSay(r) || "Needs a check with Tally", review: true}); return false; }
+    // (16-Dec-2026, F5) a line Tally holds in its Import Exceptions is counted apart (held), never "a check with Tally";
+    // one stored before then gets its held words (src/js/96 bankHeldUp)
+    if (why0 === "review"){ const hd = typeof bankHeldUp === "function" && bankHeldUp(r) && bankHeldFirm(r); failed.push({id: r.id, what, msg: r.postError || regSay(r) || "Needs a check with Tally", review: true, held: !!hd}); return false; }
     if (r.postReview && !r.release && typeof bankNoneHeal === "function") bankNoneHeal([r]);
     if (why0 === "ledger"){
       const miss = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || bankLedgers(co).tds] : []).find(n => !exactLedger(n));
@@ -1264,7 +1266,7 @@ function* postBankRun(ids){
   });
   if (!rows.length){
     b.busy = "";
-    b.postReport = Object.assign({at: Date.now(), posted: 0, skipped, movedBack, failed, review: failed.filter(f => f.review).length, dismiss: "bankReportOk"}, leftN);
+    b.postReport = Object.assign({at: Date.now(), posted: 0, skipped, movedBack, failed, review: failed.filter(f => f.review && !f.held).length, held: failed.filter(f => f.held).length, dismiss: "bankReportOk"}, leftN);
     saveBank({rows: true});
     toast(say(b.postReport) || (skipped ? "Those entries are already in Tally; nothing new to post." : "Nothing to post."));
     render(); return;
@@ -1308,7 +1310,7 @@ function* postBankRun(ids){
       if (a.kind === "posted"){ ok++; posted.push(r); if (a.x && a.x.optional && !split.get(String(r.id))) optionalN++; }
       else if (a.kind === "held") queued.push(r);
       else if (a.kind === "guard") held.push(r);
-      else failed.push(Object.assign({id: r.id, what, msg: a.kind === "unconfirmed" ? "Not confirmed by Tally yet \u2014 look in Tally before posting again" : r.postError}, a.kind === "review" ? {review: true} : {}));
+      else failed.push(Object.assign({id: r.id, what, msg: a.kind === "unconfirmed" ? "Not confirmed by Tally yet \u2014 look in Tally before posting again" : r.postError}, a.kind === "review" ? {review: true, held: typeof bankHeldFirm === "function" && bankHeldFirm(r)} : {}));
     });
     learnRows(posted, "sent");
     // the page reloaded the statement while Tally worked (a sync from FinCom's cloud): the answers go onto the lines shown
@@ -1325,7 +1327,7 @@ function* postBankRun(ids){
       const live = S.bank && S.bank.cid === b.cid && S.bank.cur === st.id ? S.bank : b, heldIds = new Set(held.map(r => r.id));
       already = typeof bankSentHeal === "function" ? yield bankSentHeal(b.cid, live.rows, tname, heldIds) : {n: 0, rows: []};
       const done = new Set(already.rows.map(r => r.id));
-      live.rows.filter(r => heldIds.has(r.id) && !done.has(r.id)).forEach(r => failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: r.postError, review: !!r.postReview}));
+      live.rows.filter(r => heldIds.has(r.id) && !done.has(r.id)).forEach(r => failed.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: r.postError, review: !!r.postReview, held: !!r.postReview && typeof bankHeldFirm === "function" && bankHeldFirm(r)}));
       if (live !== b) held.forEach(r => { if (!done.has(r.id) && r.postError) { const q = live.rows.find(z => z.id === r.id); if (q && q.state === "ready" && !q.postError) q.postError = r.postError; } });
       saveBank({rows: true, posted: true});
     }
@@ -1340,7 +1342,7 @@ function* postBankRun(ids){
     }
     const aN = already ? already.n : 0;
     b.postReport = {at: Date.now(), posted: ok, skipped, movedBack, failed, dismiss: "bankReportOk", company: tname, optional: optionalN, checking: !!j.checking,
-      already: aN + healN, alreadyLine: aN ? bankAlreadyLine(already) : "", earlierN: early.length, review: failed.filter(f => f.review).length, earlier: ew || "",
+      already: aN + healN, alreadyLine: aN ? bankAlreadyLine(already) : "", earlierN: early.length, review: failed.filter(f => f.review && !f.held).length, held: failed.filter(f => f.held).length, earlier: ew || "",
       // the posting went straight to the bridge and FinCom's cloud did not keep its record: said, never quiet
       unrecorded: j.recorded === false ? (j.recordWhy || "FinCom's cloud did not keep a record of this posting.") : "", queued: queued.length};
     Object.assign(b.postReport, leftN, {already: aN + healN});
