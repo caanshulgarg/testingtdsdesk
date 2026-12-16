@@ -7,18 +7,20 @@ script's character as a column of line 1, app/src/hangWatch.js.) The user's clic
 breadcrumb is 0.6 s before the report of a 4.6 s frame: it was handled once the frame let go).
 On Sales with FinCom Bridge on, opening the list and the end of every upload run salesAutoSync (src/js/26): the queued
 postings asked of the cloud (salesQueuedSync: CloudPost.row, an answer each), then every invoice mapped again
-(mapInvoice) in that same turn, with no index: each invoice's duplicate check went through every invoice of the client
-(salesOfNo) and the ledger list was worked out again for each (knownLedgers, the debtors), so the turn grew as the square
-of the invoices. Now that loop runs as salesRemapWaiting runs its own: the invoices listed by number once (salesByNo) and
-the ledgers worked out once (Ledgers.run). The same result, invoice for invoice.
+(mapInvoice) in that same turn, with nothing kept between invoices: each invoice's duplicate check went through every
+invoice of the client (salesOfNo), and its customer was looked for by name through every debtor ledger, each name made
+plain again (customerLedgerFor: normName of 4,188 ledgers, for each invoice), so the turn grew as invoices x ledgers and
+as the square of the invoices. Now that loop runs as salesRemapWaiting runs its own (the invoices listed by number once,
+salesByNo; the ledgers worked out once, Ledgers.run), and the debtors by plain name are kept for the run (one look-up,
+the first debtor of that name as before). The same result, invoice for invoice.
 Made-up books only (the fixture's large client copied 14 times, as run_hang_gst_year.py makes them, 4,188 ledgers) and
 SALES (default 3000) made-up invoices to review, one with a posting queued in the cloud (answered by this test's own
 server through the app's own Cloud.api, so the turn starts in readText as on staging). Checks:
-  1. the end of an upload (salesAutoSync(true)): the longest frame within AUTO_MS (default 300 at full speed; about 800
-     before, 4.6 s on the user's computer), and that frame is the one an answer of the cloud started (readText);
+  1. the end of an upload (salesAutoSync(true)): the longest frame within AUTO_MS (default 400 at full speed; 2.6-3.2 s
+     before, 4.6 s on the user's computer; about 240 now), and that frame is the one an answer of the cloud started (readText);
   2. every invoice as mapping them one by one with nothing kept gives (the old loop), field for field;
   3. opening Sales from the sidebar with the bridge on (salesAfterRead -> salesAutoSync): no frame over OPEN_MS (default
-     2200, as run_hang_sales_open.py: drawing the rows to review is most of it).
+     800; 2.7 s before, about 350 now).
 Runs on the React build: app/dist-test (cd app && npm run legacy && npm run build:test), or TDSDESK_SITE.
 BIG_DIR=a folder with Master.xml and DayBook.xml from mis_big_books.py (made in a temporary folder when not given)."""
 import os, sys, json, shutil, tempfile, threading, functools, subprocess, http.server
@@ -30,8 +32,8 @@ from playwright.sync_api import sync_playwright
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 PORT = int(os.environ.get("SALES_AUTOSYNC_PORT") or 8353)
 SALES = int(os.environ.get("SALES") or 3000)
-AUTO_MS = int(os.environ.get("AUTO_MS") or 300)
-OPEN_MS = int(os.environ.get("OPEN_MS") or 2200)
+AUTO_MS = int(os.environ.get("AUTO_MS") or 400)
+OPEN_MS = int(os.environ.get("OPEN_MS") or 800)
 fails, errors = [], []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
@@ -54,11 +56,12 @@ srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Qui
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 books = json.load(open(CACHE))
 SEED = open(os.path.join(HERE, "run_hang_gst_year.py")).read().split('SEED = """', 1)[1].split('"""', 1)[0].replace("\\\\", "\\")
-# made-up invoices to review (each its own number, every tenth one a number twice), kept in this browser as Sales keeps them;
+# made-up invoices to review (each its own number, every tenth one a number twice; every third to a debtor of the books; the ledger list as
+# a read of Tally's leaves it), kept in this browser as Sales keeps them;
 # the first one with a posting queued in the cloud (and its IRN cancelled meanwhile: asked about whatever its state)
-MAKE = """(n) => { const s = SL(), list = [];
+MAKE = """(n) => { const s = SL(), list = [], L = Ledgers.list().filter(l => /debtor/i.test(l.group || '')); B().ledgers.list = Ledgers.list().slice();
   for (let i = 0; i < n; i++){ const t = 1000 + (i * 37) % 90000;
-    const v = newInvoice({number: 'ZA/' + (i % 10 ? i : i - 1), date: '2025-0' + (4 + i % 6) + '-1' + (i % 9), customerName: 'Made Up Buyer ' + (i % 400), customerGstin: '', pos: '07', taxable: t, cgst: r2(t * .09), sgst: r2(t * .09), igst: 0, cess: 0, total: r2(t * 1.18), items: []}, 'upload');
+    const v = newInvoice({number: 'ZA/' + (i % 10 ? i : i - 1), date: '2025-0' + (4 + i % 6) + '-1' + (i % 9), customerName: i % 3 || !L.length ? 'Made Up Buyer ' + (i % 400) : L[i % L.length].name, customerGstin: '', pos: '07', taxable: t, cgst: r2(t * .09), sgst: r2(t * .09), igst: 0, cess: 0, total: r2(t * 1.18), items: []}, 'upload');
     v.id = 'za' + i; v.fileName = 'za' + i + '.pdf'; list.push(v); }
   list[0].postJob = 'zzjob'; list[0].x.irnCancelInTally = true;
   return BankDB.set('sales:' + s.cid, list).then(() => list.length); }"""
@@ -113,7 +116,7 @@ try:
         pg.evaluate("() => SL().list.forEach(v => mapInvoice(v))")
         b = pg.evaluate(STATE)
         st = json.loads(a)
-        ok(a == b and len(st) == SALES and sum(1 for x in st if x[1] == "review") > SALES // 2,
+        ok(a == b and len(st) == SALES and sum(1 for x in st if x[1] == "review") > SALES // 2 and sum(1 for x in st if x[2]) >= SALES // 4,
            "2. every invoice as the old loop leaves it (%d invoices, %d to review, %d with a customer ledger)" % (len(st), sum(1 for x in st if x[1] == "review"), sum(1 for x in st if x[2])))
         # 3. opening Sales from the sidebar with the bridge on
         pg.evaluate("(cid) => Route.apply('#/c/' + cid + '/dash')", cid); pg.wait_for_timeout(2000)

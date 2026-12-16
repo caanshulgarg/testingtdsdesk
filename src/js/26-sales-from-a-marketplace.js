@@ -406,7 +406,9 @@ async function salesAutoSync(checkOnly, asked){
   if (!bridgeLive(co)) return;
   try {
     if (!checkOnly && (asked || !(B().ledgers.list || []).length)) await syncLedgersFromTally(true);
-    s.list.forEach(v => mapInvoice(v));
+    // (FINCOM-APP-STAGING-M: 4.6 s after a cloud answer, the square of the invoices) as salesRemapWaiting: the invoices by
+    // number and the ledgers worked out once (tests/run_sales_autosync_hang.py)
+    (window.salesByNo || (f => f()))(() => Ledgers.run(() => s.list.forEach(v => mapInvoice(v))));
     if (asked) await salesCheckTally(s.list.filter(v => ["review", "ready"].includes(v.status)));
     saveSales(); render();
   } catch (e){ /* shown when posting */ }

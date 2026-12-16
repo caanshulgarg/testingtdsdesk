@@ -532,10 +532,11 @@ function customerLedgerFor(v){
   if (h){ const l = exactLedger(h.l); if (l) return {ledger: l, sure: h.n >= 2 || !!x.customerGstin, label: "Past invoices (" + h.n + ")"}; }
   if (x.customerName){
     const want = normName(x.customerName).replace(/ /g, "");
-    const exact = debtors.find(l => normName(l.name).replace(/ /g, "") === want);
+    // (FINCOM-APP-STAGING-M) the debtors by name, and those to compare, worked out once for all the invoices of a run
+    const exact = Ledgers.memo("salesDebtorNm", () => { const m = new Map(); debtors.forEach(l => { const k = normName(l.name).replace(/ /g, ""); if (!m.has(k)) m.set(k, l); }); return m; }).get(want);
     if (exact) return {ledger: exact.name, sure: /sundry\s*debtors/i.test(exact.group || "") && !x.customerGstin, label: "Name match"};
     let best = null;
-    debtors.filter(l => /sundry\s*debtors|current\s*assets|loans/i.test(l.group || "")).forEach(l => { const s = nameSim(x.customerName, l.name); if (s >= 0.85 && (!best || s > best.s)) best = {l, s}; });
+    Ledgers.memo("salesDebtorNear", () => debtors.filter(l => /sundry\s*debtors|current\s*assets|loans/i.test(l.group || ""))).forEach(l => { const s = nameSim(x.customerName, l.name); if (s >= 0.85 && (!best || s > best.s)) best = {l, s}; });
     if (best) return {ledger: best.l.name, sure: false, label: "Name match"};
   }
   return {ledger: "", sure: false, label: ""};
