@@ -15,7 +15,10 @@
 --      counted, nothing ignored, an answer: not outcomeUnknown, not alreadySent, not ok) and FinCom's copy has no live
 --      regular voucher of it ('there' otherwise); held by this posting ('notheld' otherwise) and by no other posting nor
 --      reserved for another's hand-back ('elsewhere'). Anything else: 'notmade0' (the reply does not say Tally made
---      nothing: the day read rules stand), nothing changed. Then, as 223: each released (36b's tally_post_release_core,
+--      nothing: the day read rules stand), nothing changed. Review F4 (as the page's bankResendKind / heldKindOf): a reply
+--      naming a missing master (does not exist, referenced master: lineError, tally_words, message) or with numberGiven is
+--      'held' (Tally holds that copy in its Import Exceptions; a second send books it twice); with exceptions counted only
+--      no words or "Voucher No. is missing", no number given, goes again. Then, as 223: each released (36b's tally_post_release_core,
 --      an owner's release: the posting computer's record lets it go once) and the posting handed back ONCE with
 --      resend_only naming them all, unless 36b's guard (tally_post_job_accepted) still holds it. The voucher goes again as
 --      stored (no voucher number in it), so bridge 2.5.31 numbers it where it can.
@@ -87,7 +90,7 @@ create or replace function public.tally_post_parked_resend(p_job uuid, p_ids tex
 language plpgsql security definer set search_path = public, pg_temp as $function$
 declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; x jsonb; pid text; pk text; eid text; fid text; r record; held text;
   out jsonb := '[]'::jsonb; go_f text[] := '{}'; go_e text[] := '{}'; go_p text[] := '{}'; why text; i int; review boolean := false; made0 boolean;
-  vmap jsonb; rmap jsonb; lives text[]; reserved text[];
+  vmap jsonb; rmap jsonb; lives text[]; reserved text[]; ws text; wm text; wt text;
 begin
   if f is null or not can_write() then
     raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
@@ -148,6 +151,27 @@ begin
              and tally_post_cnt234(x, 'created') = 0 and coalesce(tally_post_cnt234(x, 'altered'), 0) = 0 and coalesce(tally_post_cnt234(x, 'ignored'), 0) = 0
              and (coalesce(tally_post_cnt234(x, 'exceptions'), 0) > 0 or coalesce(tally_post_cnt234(x, 'errors'), 0) > 0)
              and coalesce(x->>'vchId', '') = '';
+    -- (review F4, as the page's bankResendKind / payrollPost.js heldKindOf) a missing ledger or master named (does not exist,
+    -- referenced master) in Tally's words (lineError, tally_words, message), or a number the bridge gave (numberGiven): Tally
+    -- holds that copy in its Import Exceptions and accepting it there books it, so it is never sent again ('held'). With
+    -- exceptions counted only no words, or "Voucher No. is missing", goes again (the bridge's number tail read apart)
+    if made0 then
+      ws := concat_ws(' ', case jsonb_typeof(x->'lineError') when 'array' then (select string_agg(e #>> '{}', ' ') from jsonb_array_elements(x->'lineError') e) when 'string' then x->>'lineError' end,
+                           case jsonb_typeof(x->'tally_words') when 'array' then (select string_agg(e #>> '{}', ' ') from jsonb_array_elements(x->'tally_words') e) when 'string' then x->>'tally_words' end);
+      wm := coalesce(x->>'message', '');
+      if coalesce(x->>'numberGiven', '') = 'true' or concat_ws(' ', ws, wm) ~* 'does\s*not\s*exist|referenced master' then
+        made0 := false;
+      elsif coalesce(tally_post_cnt234(x, 'exceptions'), 0) > 0 then
+        wm := regexp_replace(wm, '\s*(Tally numbers .{1,120} by hand; FinCom could not work out the next number: |FinCom sent no voucher number for ).*$', '');
+        wt := (regexp_match(wm, 'created \d+ of \d+(?:,\s*[a-z]+\s+\d+)*\s*:?', 'i'))[1];
+        if wt is not null then wm := substr(wm, strpos(wm, wt) + length(wt)); end if;
+        wt := regexp_replace(concat_ws(' ', ws, wm), '^\s+|\s+$', '', 'g');
+        made0 := wt = '' or wt ~* 'voucher\s*(no\.?|number)\s*(is\s*)?missing';
+      end if;
+      if not made0 then
+        out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'held', 'error', 'Tally holds it in its Import Exceptions (a ledger or other master it does not have, or a voucher number was given), so it is not sent again: accepting the copy there books it. Nothing was changed.')); continue;
+      end if;
+    end if;
     if not made0 then
       out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'notmade0', 'error', 'Tally''s answer for it does not say it made nothing, so FinCom checks Tally''s day for it first. Nothing was changed.')); continue;
     end if;

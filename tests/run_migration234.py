@@ -10,6 +10,9 @@ review" with nothing ready to post. On a throwaway PostgreSQL (pg_stand, port 31
      bridge's needs review), one posted: the three released (an owner's release) and the posting handed back ONCE for them
      (resend_only), the posted one untouched; a line whose answer made something, or gave no answer, is 'notmade0'
      (nothing changed); a line FinCom's copy has as a regular voucher: 'there'
+  1c/1d. review F4: a missing master named (does not exist, Referenced master: lineError, tally_words, message), a number
+     given (numberGiven), or other words with exceptions: 'held', nothing released or sent; "Voucher No. is missing" or no
+     words, no number given (and errors without a missing master): released and sent again
   2. one parked line asked alone while another parked line of the posting stays unreleased: released, the hand-back held
      by 36b's guard (said), never sent beside an unsettled one
   3. a running posting: busy; a look-only member and anon refused
@@ -100,6 +103,30 @@ try:
     r = run(STAFF, 2, ["f2a", "f2b", "f2c", "f2d"]); it = items(r)
     ok(r.get("n") == 0 and [it.get(f, {}).get("state") for f in ("f2a", "f2b", "f2c", "f2d")] == ["notmade0", "notmade0", "notmade0", "there"] and jrow(2)["status"] == "done" and all(live(2).values()),
        "created 1, outcome unknown, no result: notmade0; in the copy: there; nothing changed (%s)" % [it.get(f, {}).get("state") for f in ("f2a", "f2b", "f2c", "f2d")])
+    print("== 1c. review F4: a missing master named, or a number given: Tally holds that copy; never released or sent again")
+    HELD = [dict(PARK("x"), lineError=["Ledger 'Made Up Ledger' does not exist!"]),
+            dict(PARK("x"), message="Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"),
+            dict(PARK("x"), tally_words="Referenced Master 'Zed' is missing"),
+            dict(PARK("x"), numberGiven=True, vchNumber="R-17"),
+            dict(PARK("x"), numberGiven=True, message="Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"),
+            dict(PARK("x"), lineError=["Cost Centre 'Q' is not allowed"], message="Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Q' is not allowed"),
+            dict(PARK("x"), exceptions=0, errors=1, message="Tally's reply: created 0 of 1, errors 1: Ledger 'Made Up' does not exist!")]
+    hf = ["f9%s" % c for c in "abcdefg"]
+    job(9, hf, lambda vid, i: dict(HELD[i], id=vid))
+    r = run(STAFF, 9, hf); it = items(r)
+    ok(r.get("n") == 0 and r.get("resent") is False and [it.get(f, {}).get("state") for f in hf] == ["held"] * len(hf) and jrow(9)["status"] == "done" and all(live(9).values()),
+       "missing ledger (lineError), 'Referenced master is missing' (message), Referenced Master (tally_words), numberGiven, numberGiven with 'Voucher No. is missing', other words with exceptions, a missing ledger refused: all held, nothing released or sent (%s)" % [it.get(f, {}).get("state") for f in hf])
+    ok(all("Import Exceptions" in (it.get(f, {}).get("error") or "") for f in hf), "the held ones say why (%s)" % (it.get("f9a", {}).get("error") or "")[:120])
+    print("== 1d. still sent again: 'Voucher No. is missing' with no number given, no words, a refusal without a missing master")
+    OKS = [dict(PARK("x"), message="Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"),
+           dict(PARK("x"), tally_words="Voucher No. is missing", numberGiven=False),
+           dict(PARK("x"), message="Tally's reply: created 0 of 1, exceptions 1 FinCom sent no voucher number for this Payment: Tally numbers Payment by hand", numberWhy="Tally numbers Payment by hand"),
+           dict(PARK("x"), exceptions=0, errors=1, message="Tally's reply: created 0 of 1, errors 1: Something else")]
+    gf = ["f10%s" % c for c in "abcd"]
+    e10 = job(10, gf, lambda vid, i: dict(OKS[i], id=vid))
+    r = run(STAFF, 10, gf); it = items(r); jr = jrow(10)
+    ok(r.get("resent") is True and r.get("n") == 4 and all(it.get(f, {}).get("state") == "made0" for f in gf) and jr["status"] == "waiting" and sorted(jr["resend_only"] or []) == sorted(e10)
+       and not any(live(10).values()), "'Voucher No. is missing' (message or words), no number given; no words with the bridge's number tail; errors without a missing master: released and sent again (%s)" % [it.get(f, {}).get("state") for f in gf])
     print("== 2. one asked while another set-aside line of the posting stays unreleased: never sent beside it")
     job(3, ["f3a", "f3b"], lambda vid, i: PARK(vid))
     r = run(STAFF, 3, ["f3a"]); it = items(r)
