@@ -13,7 +13,13 @@ Made-up fixtures only. Checked:
      Tally again sends nothing; "Post them again" (days not readable) releases none of them;
  (3) once accepted in Tally, Check with Tally finds the entry: marked posted;
  (4) bankPartialSplit: a missing ledger with exceptions counted is held, never "Tally refused this line"; with errors only
-     it stays a refusal.
+     it stays a refusal; the line it names gets the missing ledger's words.
+Second review (16-Dec-2026): F2 a refusal in Tally's own words ("Voucher totals do not match!") with exceptions counted is
+refused, not held; F3 the words by kind (a missing ledger named; no voucher number; a number it was sent with; a batch
+made in part never claims this line held); F4 days not readable and every line held: no "Post the 0 again", the held
+said; F5 the post report counts the held apart and offers Check with Tally only for the others; (5) F1 lines stored in
+review before this fix (no held mark) and no job record: never released, never sent, found ones still marked posted;
+(6) F6 the heal path takes a held line's release away.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_parked_held.py"""
 import os, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -30,7 +36,10 @@ def ok(c, w):
     if not c: fails.append(w)
 
 G = "Zeta Traders Pvt Ltd"
-HELD = "Tally is holding this entry in its Import Exceptions. Create the missing ledger in Tally and accept it there; FinCom will not send it again."
+# the words of each kind (review of 16-Dec-2026, F3)
+LED = "Tally is holding this entry in its Import Exceptions because the ledger 'Made Up Ledger' is not in Tally. Create that ledger in Tally and accept the entry there; FinCom will not send it again."
+NONO = "Tally is holding this entry in its Import Exceptions (no voucher number). FinCom will not send it again by itself."
+NOT_AGAIN = "FinCom will not send it again"
 SETUP = r"""async (G) => {
   const BANK = "Zeta Bank", RCPT = "Sundry Receipts", PAY = "Sundry Payments";
   const c = newCompany({name: G, gstin: "09AAKFZ1234C1Z5"}); c.tallyName = G; c.bankAccounts = [{id: "a1", bank: "Zeta Bank", acct: "0001", ledger: BANK}];
@@ -115,44 +124,62 @@ with sync_playwright() as p:
     E("() => new Promise((r) => { const go = (k) => typeof bankCheckReview === 'function' || k > 100 ? r() : setTimeout(() => go(k + 1), 50); go(0); })")
     rows = lambda: E("B().rows.map(r => ({id: r.id, st: r.state, err: r.postError || '', rev: !!r.postReview, held: !!(r.postReview && r.postReview.held), rel: !!r.release, why: bankSendWhy(r)}))")
 
-    # (0)
+    # (0) the shapes
     cs = E("""() => { const B0 = {ok: false, needsReview: true, accepted: true, created: 0, altered: 0, errors: 0, ignored: 0, batchN: 1};
-      const w = (o) => Object.assign({}, B0, o), f = typeof bankParkedHeld === 'function' ? bankParkedHeld : () => null;
+      const w = (o) => Object.assign({}, B0, o), f = typeof bankParkedHeld === 'function' ? bankParkedHeld : () => null, k = typeof bankHeldKind === 'function' ? bankHeldKind : () => null;
       const shapes = {parkedGiven: w({parked: true, exceptions: 1, numberGiven: true, message: "Tally's reply: created 0 of 1, exceptions 1"}),
         ledger: w({exceptions: 1, lineError: ["Ledger 'Made Up Ledger' does not exist!"], message: "Tally's reply: created 0 of 1, exceptions 1"}),
         master: w({exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"}),
-        partExc: w({created: 1, batchN: 2, exceptions: 1, message: "Tally's reply: created 1 of 2, exceptions 1"})};
+        partExc: w({created: 1, batchN: 2, exceptions: 1, message: "Tally's reply: created 1 of 2, exceptions 1"}),
+        vno: w({exceptions: 1, lineError: ["Voucher No. is missing"], message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"}),
+        bare: w({exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1"})};
       const not = {partErr: w({created: 1, batchN: 2, errors: 1, lineError: ["Voucher Number '7' already exists!"]}), unknown: {ok: false, outcomeUnknown: true, needsReview: true},
-        none: {ok: false, needsReview: true, accepted: false, created: 0, altered: 0, errors: 1, exceptions: 0, lineError: ["Could not set 'SVCurrentCompany' to 'X'"]}};
-      const o = {}; for (const k in shapes) o[k] = [f(shapes[k]), bankInReview(shapes[k])]; for (const k in not) o["not_" + k] = [f(not[k])]; return o; }""")
-    ok(all(cs[k] == [True, True] for k in ("parkedGiven", "ledger", "master", "partExc")), "(0) the held shapes: held in Import Exceptions and in review (%s)" % cs)
+        none: {ok: false, needsReview: true, accepted: false, created: 0, altered: 0, errors: 1, exceptions: 0, lineError: ["Could not set 'SVCurrentCompany' to 'X'"]},
+        // F2: Tally refused it outright in its own words, exceptions counted with it: refused, not held
+        totals: w({errors: 1, exceptions: 1, lineError: ["Voucher totals do not match!"], message: "Tally's reply: created 0 of 1, errors 1, exceptions 1: Voucher totals do not match!"}),
+        totals2: w({created: 1, batchN: 2, errors: 1, exceptions: 1, lineError: ["Voucher totals do not match!"], message: "Tally's reply: created 1 of 2, errors 1, exceptions 1: Voucher totals do not match!"})};
+      const o = {}; for (const x in shapes) o[x] = [f(shapes[x]), bankInReview(shapes[x]), k(shapes[x])]; for (const x in not) o["not_" + x] = [f(not[x])]; return o; }""")
+    ok(all(cs[k][:2] == [True, True] for k in ("parkedGiven", "ledger", "master", "partExc", "vno", "bare")), "(0) the held shapes: held in Import Exceptions and in review (%s)" % cs)
     ok(all(cs[k] == [False] for k in ("not_partErr", "not_unknown", "not_none")), "(0) errors only, no answer, refused whole: not held (%s)" % cs)
+    ok(cs["not_totals"] == [False] and cs["not_totals2"] == [False], "(0) F2: 'Voucher totals do not match!' with exceptions counted: refused, not held (%s, %s)" % (cs["not_totals"], cs["not_totals2"]))
+    ok([cs[k][2] for k in ("ledger", "master", "vno", "bare", "partExc")] == ["master", "master", "number", "number", "part"], "(0) the kinds (%s)" % [cs[k][2] for k in ("ledger", "master", "vno", "bare", "partExc")])
 
     # (1) Post 5 lines: requests 1-3 one line each, request 4 two lines of which Tally made one
     E("""() => { const T = window.__T; T.plan = [
       {n: 1, made: 0, x: {exceptions: 1, lineError: ["Ledger 'Made Up Ledger' does not exist!"], message: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Made Up Ledger' does not exist!"}},
       {n: 1, made: 0, x: {exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"}},
-      {n: 1, made: 0, x: {exceptions: 1, parked: true, numberGiven: true, vchNumber: "R-17", message: "Tally's reply: created 0 of 1, exceptions 1"}},
+      {n: 1, made: 0, x: {exceptions: 1, parked: true, vchNumber: "R-17", message: "Tally's reply: created 0 of 1, exceptions 1 the copy does not cover the whole financial year and holds no number of this type in it"}},
       {n: 2, made: 1, x: {exceptions: 1, message: "Tally's reply: created 1 of 2, exceptions 1"}}]; }""")
     E("() => postBankToTally()"); pg.wait_for_timeout(1500)
     R = rows()
     n0 = E("() => window.__T.imports.length")
     ok(n0 == 4 and all(r["st"] == "ready" and r["rev"] and r["held"] for r in R), "(1) all 5 lines in review, held (%s)" % R)
-    ok(all(HELD in r["err"] and "Press Check with Tally" not in r["err"] for r in R), "(1) the held sentence, never 'Press Check with Tally' (%s)" % R[0]["err"])
-    ok("Made Up Ledger" in R[0]["err"] and "Referenced master" in R[1]["err"], "(1) Tally's own words kept (%s | %s)" % (R[0]["err"][:90], R[1]["err"][:90]))
+    ok(all(NOT_AGAIN in r["err"] for r in R), "(1) every line: FinCom will not send it again (%s)" % [r["err"][:60] for r in R])
+    ok(R[0]["err"] == LED, "(1) F3 a missing ledger: named, plain (%s)" % R[0]["err"])
+    ok("Referenced master" in R[1]["err"] and "Import Exceptions" in R[1]["err"] and "Press Check with Tally" not in R[1]["err"], "(1) F3 a referenced master: Tally's words kept (%s)" % R[1]["err"])
+    ok("R-17" in R[2]["err"] and "no voucher number" not in R[2]["err"] and "computer" not in R[2]["err"], "(1) F3 a number given and held: says the number, never 'no voucher number' (%s)" % R[2]["err"])
+    ok(all("Tally made only some of this batch" in r["err"] and not r["err"].startswith("Tally is holding this entry") for r in R[3:]), "(1) F3 a part-made batch, no words of its own: not claimed held (%s)" % R[3]["err"])
     ok(all(r["why"] == "review" for r in R), "(1) none sendable (%s)" % [r["why"] for r in R])
+    rep = E("() => { const p = B().postReport || {}; return {review: p.review, held: p.held, btn: !!document.querySelector('[data-check-review]'), txt: (document.querySelector('[data-bank-report]') || {}).textContent || ''}; }")
+    ok(rep["held"] == 3 and rep["review"] == 2 and "3 held in Tally" in rep["txt"] and rep["btn"], "(1) F5 the report: 3 held in Tally's Import Exceptions, 2 for a check with Tally (%s)" % rep)
 
     # (2) Check with Tally: the made one of the batch of 2 is found; the four held are not, and are never released
     out = E("async () => { const o = await bankCheckReview(); return {found: o.found.map(r => r.id), missing: o.missing.map(r => r.id), rc: B().reviewCheck}; }")
     R = rows()
     ok(out["found"] == ["h-3"] and out["missing"] == [], "(2) found the one Tally made; none listed missing (%s)" % {k: out[k] for k in ("found", "missing")})
     held = [r for r in R if r["id"] != "h-3"]
-    ok(all(r["held"] and not r["rel"] and r["why"] == "review" and HELD in r["err"] for r in held), "(2) the 4 held: not released, words kept, not sendable (%s)" % held)
+    ok(all(r["held"] and not r["rel"] and r["why"] == "review" and NOT_AGAIN in r["err"] for r in held), "(2) the 4 held: not released, words kept, not sendable (%s)" % held)
+    ok("Import Exceptions" in R[4]["err"] and "Not in" in R[4]["err"], "(2) the part-made line not found: now said held (%s)" % R[4]["err"])
     E("() => postBankToTally()"); pg.wait_for_timeout(1200)
     ok(E("() => window.__T.imports.length") == n0, "(2) Post to Tally again sends nothing (%d requests)" % E("() => window.__T.imports.length"))
-    # the days cannot be read: "Post them again" releases none of the held
+    rep = E("() => { const p = B().postReport || {}; return {review: p.review, held: p.held, btn: !!document.querySelector('[data-check-review]'), f: (p.failed || []).map(f => [f.id, f.review, f.held, B().rows.find(r => r.id === f.id).postReview])}; }")
+    ok(rep["held"] == 4 and not rep["review"] and not rep["btn"], "(2) F5 all held: no Check with Tally offered for them (%s)" % rep)
+    # the days cannot be read: "Post them again" releases none of the held; F4: with every line held, no "Post the 0 again"
     E("() => { window.__T.noDays = true; }")
     rc = E("async () => { await bankCheckReview(); return B().reviewCheck; }")
+    pg.wait_for_timeout(300)
+    nc = E("() => { const d = document.querySelector('[data-review-check=\"not-covered\"]'); return {txt: d ? d.textContent : '', btn: !!document.querySelector('[data-review-post-again]')}; }")
+    ok(rc and rc.get("n") == 0 and not nc["btn"] and "4" in nc["txt"] and "Import Exceptions" in nc["txt"] and "0 lines" not in nc["txt"], "(2) F4 days not readable, all held: no 'Post the 0 again', the held said (%s)" % nc)
     E("() => doAct('bankReviewPostAgain')"); pg.wait_for_timeout(1200)
     R = rows()
     ok(all(not r["rel"] for r in R if r["held"]) and E("() => window.__T.imports.length") == n0, "(2) days not readable, Post them again: none released, nothing sent (%s, n %s)" % ([r["rel"] for r in R], rc and rc.get("n")))
@@ -169,9 +196,61 @@ with sync_playwright() as p:
     sp = E("""() => { const rs = window.__mkRows(3, 'sp-'); rs[2].ledger = 'Made Up Ledger'; const rowOf = new Map(rs.map(r => [r.id, r]));
       const g = (o) => rs.map(r => Object.assign({id: r.id, ok: false, needsReview: true, accepted: true, created: 2, altered: 0, batchN: 3, batchEnd: '7002', sentAt: '2026-12-15T10:00:00Z', lineError: ["Ledger 'Made Up Ledger' does not exist!"]}, o));
       const pr = window.PostReg; let a, b; try { if (pr) pr.readable = false; a = bankPartialSplit(g({exceptions: 1, errors: 0}), rowOf).get('sp-2'); b = bankPartialSplit(g({exceptions: 0, errors: 1}), rowOf).get('sp-2'); } finally {}
-      return {exc: a ? (a.refused || '') + '|' + (a.held ? 'held' : '') : null, err: b ? (b.refused || '') + '|' + (b.held ? 'held' : '') : null}; }""")
+      const r = rs[2]; if (a && a.held) bankReviewMark(r, a.held, 'job-sp');
+      return {exc: a ? (a.refused || '') + '|' + (a.held ? 'held' : '') : null, err: b ? (b.refused || '') + '|' + (b.held ? 'held' : '') : null, say: r.postError || ''}; }""")
     ok(sp["exc"] is not None and "refused" not in sp["exc"] and "held" in sp["exc"], "(4) a missing ledger with exceptions counted: held, not 'Tally refused this line' (%s)" % sp)
     ok(sp["err"] and "held" not in sp["err"] and "Tally refused this line" in sp["err"], "(4) with errors only: still a refusal (%s)" % sp)
+    ok(sp["say"] == LED, "(4) the line the split names: the missing ledger's words, not the batch's (%s)" % sp["say"])
+
+    # (5) F1: lines put in review before this fix (postReview, no held flag) and no job record (another computer, or the
+    # FinCom Bridge down): never released, never sent. A real refusal stored the same way is released as before.
+    E("""() => { const b = B(), rs = window.__mkRows(4, 'old-'), at = '2026-12-10T10:00:00Z';
+      const pr = (o) => Object.assign({job: 'oldjob-' + Math.random().toString(36).slice(2, 10), created: 0, n: 1, batchEnd: '', unknown: false, at}, o);
+      rs.forEach((r, i) => { r.date = '2026-09-2' + i; });
+      // a: before 19-Nov-2026 (no accepted), Tally's count only
+      rs[0].postReview = pr({words: ["Tally's reply: created 0 of 1, exceptions 1"]});
+      rs[0].postError = "Tally made 0 of the 1 lines sent together and does not say which. Tally said: Tally's reply: created 0 of 1, exceptions 1. Press Check with Tally to find which of them are in Tally.";
+      // b: released by a check before this fix
+      rs[1].postReview = pr({accepted: true, words: ["Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"]});
+      rs[1].release = {at, by: 'Someone', why: 'Not in Zeta Bank at a check with Tally on 11-Dec-2026'};
+      rs[1].postError = "Not in Tally: Zeta Bank read on 11-Dec-2026 for 01-Sep-2026 to 30-Sep-2026 has no entry for this line (Tally had said: Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing). Post it again: the FinCom Bridge looks in Tally for it once more just before it posts it.";
+      // c: the bridge's own words for an exception
+      rs[2].postReview = pr({accepted: true, words: ["Tally reported an exception. Check the ledger names and the voucher type. Tally keeps it in its Import Exceptions list (its reply does not say why)."]});
+      rs[2].postError = "Tally made 0 of the 1 lines sent together and does not say which. Tally said: Tally reported an exception. Press Check with Tally to find which of them are in Tally.";
+      // d: refused outright in Tally's words (F2): released by Check with Tally, as before
+      rs[3].postReview = pr({accepted: true, words: ["Voucher totals do not match!"]});
+      rs[3].postError = "Tally made 0 of the 1 lines sent together and does not say which. Tally said: Voucher totals do not match!. Press Check with Tally to find which of them are in Tally.";
+      rs.forEach(r => { r.postJob = r.postReview.job; });
+      b.rows = b.rows.concat(rs); window.__T.plan = []; render(); }""")
+    old = lambda: E("B().rows.filter(r => /^old-/.test(r.id)).map(r => ({id: r.id, why: bankSendWhy(r), rel: !!r.release, err: r.postError || '', held: !!(r.postReview && r.postReview.held)}))")
+    O = old()
+    ok([o["why"] for o in O[:3]] == ["review"] * 3, "(5) F1 old-shape held lines, no job record: not sendable (%s)" % [o["why"] for o in O])
+    n1 = E("() => window.__T.imports.length")
+    E("() => postBankToTally()"); pg.wait_for_timeout(1500)
+    sent = E("() => [].concat(...window.__T.imports.slice(%d))" % n1)
+    ok(not any(i in sent for i in ("old-0", "old-1", "old-2")), "(5) F1 Post: none of the old held lines sent (%s)" % sent)
+    out = E("async () => { const o = await bankCheckReview(); return {found: o.found.map(r => r.id), missing: o.missing.map(r => r.id), held: (o.held || []).map(r => r.id)}; }")
+    O = old()
+    ok(not any(o["rel"] for o in O[:3]) and all(i not in out["missing"] for i in ("old-0", "old-1", "old-2")), "(5) F1 Check with Tally: the old held lines not released (%s, %s)" % (out, [o["rel"] for o in O]))
+    ok(all("Import Exceptions" in o["err"] and "Post it again" not in o["err"] for o in O[:3]), "(5) F1 their words now say held (%s)" % [o["err"][:80] for o in O[:3]])
+    ok("old-3" in out["missing"] and O[3]["rel"] and O[3]["why"] == "", "(5) F2 the old real refusal: released, may go again (%s, %s)" % (out, O[3]))
+    n2 = E("() => window.__T.imports.length")
+    E("() => postBankToTally()"); pg.wait_for_timeout(1500)
+    sent = E("() => [].concat(...window.__T.imports.slice(%d))" % n2)
+    ok(sent == ["old-3"], "(5) F1 Post after the check: only the real refusal goes (%s)" % sent)
+    # an old held line Tally accepted later: found in the ledger read, marked posted
+    E("""() => { const T = window.__T, r = B().rows.find(q => q.id === 'old-0'); T.last++;
+      T.tally.push({date: r.date.replace(/-/g, ''), type: 'Receipt', number: '902', guid: 'guid-old', masterId: String(T.last), narration: 'accepted TDSDesk:' + fpHash(r.fp || r.id), eff: bankEffect(r)}); }""")
+    out = E("async () => { const o = await bankCheckReview(); return {found: o.found.map(r => r.id)}; }")
+    ok("old-0" in out["found"] and E("() => B().rows.find(q => q.id === 'old-0').state") in ("sent", "intally"), "(5) F1 an old held line accepted in Tally: found, marked posted (%s)" % out)
+
+    # (6) F6: the heal path marks a line held and takes its release away
+    f6 = E("""async () => { const b = B(), r = window.__mkRows(1, 'f6-')[0]; r.date = '2026-09-28'; r.postJob = 'job-f6-0001';
+      r.release = {at: '2026-12-10T10:00:00Z', by: 'Someone', why: 'made up'}; b.rows.push(r);
+      window.__T.jobs['job-f6-0001'] = {id: 'job-f6-0001', status: 'done', company: b.cid, results: [{id: r.id, kind: 'voucher', ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, exceptions: 1, batchN: 1, batchEnd: '0', sentAt: '2026-12-10T09:00:00Z', message: "Tally's reply: created 0 of 1, exceptions 1"}]};
+      await bankSentHeal(b.cid, b.rows, '', new Set([r.id]));
+      return {rel: !!r.release, held: !!(r.postReview && r.postReview.held), why: bankSendWhy(r)}; }""")
+    ok(f6 == {"rel": False, "held": True, "why": "review"}, "(6) F6 heal: held, release taken away, not sendable (%s)" % f6)
     br.close()
 ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
 print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))

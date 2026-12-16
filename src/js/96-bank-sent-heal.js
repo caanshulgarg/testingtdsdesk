@@ -64,6 +64,8 @@ function* bankSentHealRun(cid, rows, tname, ids){
       else if (rg.state === "refused"){ r.postError = "Not in Tally: Tally refused this line (" + (postReasonText(rg.tally_words) || "no words") + ")."; delete r.postJob; out.refused.push(r); }
       continue;
     }
+    // (16-Dec-2026) a line of a batch made in part that Check with Tally did not find: held, never read back to "part"
+    if (r.postReview && r.postReview.held === "out") continue;
     let job = bankJobOf(r), x = null, j = null;
     // the job named, or the earlier one its own record names (at most three steps back)
     for (let hop = 0; hop < 3 && job; hop++){
@@ -75,12 +77,13 @@ function* bankSentHealRun(cid, rows, tname, ids){
     // a request Tally took all but the lines its errors name (bankPartialSplit): those lines say why, the rest are posted
     const sp = x && !x.ok && x.needsReview ? bankPartialSplit(j.results, rowOf).get(String(r.id)) : null;
     if (sp && sp.refused){ r.postError = sp.refused; delete r.postJob; out.refused.push(r); continue; }
-    if (sp && sp.held){ bankReviewMark(r, sp.held, job); out.review.push(r); continue; }
+    if (sp && sp.held){ delete r.release; bankReviewMark(r, sp.held, job); out.review.push(r); continue; }
     if (sp && sp.taken) x = sp.taken;
     // 30-Oct-2026 (Fingate, job 488f8f64: Tally created 8 of 50 and 16 of 37): a line of a batch Tally made only partly
     // keeps Tally's own words and the batch's counts, never the guard's "already sent from this computer"
     if (x && bankNoneMade(x)){ bankNoneMark(r, Object.assign({company: j.company || tname}, x)); out.refused.push(r); continue; }
-    if (x && !postTaken(x) && bankInReview(x)){ bankReviewMark(r, x, job); out.review.push(r); continue; }
+    // (review F6 of 16-Dec-2026) held in Tally's Import Exceptions: its release taken away, as bankAnswer does
+    if (x && !postTaken(x) && bankInReview(x)){ if (bankParkedHeld(x)) delete r.release; bankReviewMark(r, x, job); out.review.push(r); continue; }
     if (!x || !postTaken(x)) continue;
     const guess = sp ? sp.guess : bankBatchGuesses(j.results).get(String(r.id));
     const at = x.sentAt || j.finishedAt || j.updatedAt || new Date().toISOString();
@@ -104,13 +107,64 @@ function* bankSentHealRun(cid, rows, tname, ids){
 function bankInReview(x){ return !!(x && !bankNoneMade(x) && (x.needsReview === true || x.outcomeUnknown === true || (x.ok === false && x.accepted === true) || bankParkedHeld(x))); }
 // review F3 (16-Dec-2026): Tally holds the entry in its Import Exceptions (bridge 2.5.31 parked; exceptions counted with a
 // missing ledger or master named; a reply it took in part with exceptions counted). Not in the books, so a read of the
-// bank ledger never finds it, yet accepting it there later books it: never released, never sent again
-const BANK_MISSING_RE = /does\s*not\s*exist|referenced master/i;
-const BANK_HELD_SAY = "Tally is holding this entry in its Import Exceptions. Create the missing ledger in Tally and accept it there; FinCom will not send it again.";
-function bankParkedHeld(x){
-  if (!x || x.ok === true || x.outcomeUnknown === true || x.alreadySent === true) return false;
-  const exc = num(x.exceptions) > 0, w = [].concat(x.lineError || [], x.tally_words || [], x.message || "").join(" ");
-  return x.parked === true || (exc && BANK_MISSING_RE.test(w)) || (exc && x.needsReview === true && x.accepted === true);
+// bank ledger never finds it, yet accepting it there later books it: never released, never sent again.
+// Its kind (the second review of 16-Dec-2026, F2/F3): "" not held | master (a ledger or other master not in Tally) |
+// number (no voucher number, or no word at all) | given (a number FinCom gave it, and no word why) | part (a batch Tally
+// made only some of, no word of this line's own: Check with Tally finds whether it is in) | out (that, and not found).
+// F2: Tally refused it outright in its own words (every line it did not make has a word, none of them a missing master
+// or voucher number, e.g. "Voucher totals do not match!"): refused, not held, whatever the batch's exceptions count
+const BANK_MISSING_RE = /does\s*not\s*exist|referenced master|master\s*is\s*missing/i;
+const BANK_NONO_RE = /voucher\s*no\.?\s*is\s*missing/i;
+const BANK_LEDNM_RE = /Ledger\s*['‘’"]([^'‘’"]+)['‘’"]\s*does\s*not\s*exist/gi;
+function bankHeldOwn(x){ return [].concat((x && x.lineError) || []).map(e => plainMsg(e)).filter(Boolean); }
+function bankHeldKind(x){
+  if (!x || x.ok === true || x.outcomeUnknown === true || x.alreadySent === true) return "";
+  const exc = num(x.exceptions) > 0, own = bankHeldOwn(x), w = own.concat(x.tally_words || [], x.message || "").join(" ");
+  if (!(x.parked === true || (exc && BANK_MISSING_RE.test(w)) || (exc && x.needsReview === true && x.accepted === true))) return "";
+  const n = Math.max(1, num(x.batchN)), made = num(x.created) + num(x.altered);
+  if (own.length && !own.some(e => BANK_MISSING_RE.test(e) || BANK_NONO_RE.test(e)) && own.length >= n - made) return "";
+  if (x.heldOwn !== true && n > 1 && made > 0) return "part";
+  if (BANK_MISSING_RE.test(w)) return "master";
+  if (!own.length && String(x.vchNumber || "").trim()) return "given";
+  return "number";
+}
+function bankParkedHeld(x){ return !!bankHeldKind(x); }
+// a stored line (r.postReview) Tally holds: its kind as marked, or, for a line put in review before 16-Dec-2026 (no held
+// mark), from its stored words when they count exceptions or name Import Exceptions (F1 of the second review: with no
+// record of the job to read, on another computer or with the FinCom Bridge down, it was released and sent again)
+const BANK_EXC_RE = /exceptions [1-9]|Import Exceptions/i, BANK_REPLY_RE = /^Tally('s reply| reported an exception)/i;
+function bankHeldOld(r){
+  const v = r.postReview, ws = [].concat(v.words || []).map(String);
+  return {ok: false, needsReview: true, accepted: true, exceptions: 1, batchN: num(v.n), created: num(v.created),
+    lineError: ws.filter(w => !BANK_REPLY_RE.test(w)), message: ws.filter(w => BANK_REPLY_RE.test(w)).join(" ")};
+}
+function bankHeldIs(r){
+  const v = r && r.postReview;
+  if (!v || v.unknown) return "";
+  if (v.held) return typeof v.held === "string" ? v.held : (bankHeldKind(bankHeldOld(r)) || "number");
+  return BANK_EXC_RE.test([].concat(v.words || []).concat(r.postError || "").join(" ")) ? bankHeldKind(bankHeldOld(r)) : "";
+}
+// held for certain (not a line of a batch made in part, which Check with Tally may still find): the post report's count
+function bankHeldFirm(r){ const k = bankHeldIs(r); return !!k && k !== "part"; }
+// a line stored before 16-Dec-2026 that Tally holds: marked held with words of its kind (never "Post it again")
+function bankHeldUp(r){
+  const k = bankHeldIs(r);
+  if (!k || (r.postReview.held && r.postReview.held === k)) return k;
+  r.postReview.held = k; delete r.release;
+  r.postError = bankHeldSay(k, bankHeldOld(r));
+  return k;
+}
+// the words for a held line, by its kind, plain (never a computer's name, never the bridge's numbering note)
+function bankHeldSay(k, x){
+  const own = bankHeldOwn(x), msg = plainMsg(x.message || "").replace(/^Tally's reply:[^:]*:?\s*/, "").trim();
+  const led = [...new Set(own.concat(msg).join(" | ").match(BANK_LEDNM_RE) || [])].map(m => m.replace(BANK_LEDNM_RE, "$1").trim());
+  const said = (own.length ? own.join("; ") : msg).replace(/[.!\s]+$/, "");
+  if (k === "master") return led.length === 1
+    ? "Tally is holding this entry in its Import Exceptions because the ledger '" + led[0] + "' is not in Tally. Create that ledger in Tally and accept the entry there; FinCom will not send it again."
+    : "Tally is holding this entry in its Import Exceptions because a ledger or other master it uses is not in Tally" + (said ? " (Tally said: " + said + ")" : "") + ". Create it in Tally and accept the entry there; FinCom will not send it again.";
+  if (k === "part") return "Tally made only some of this batch (" + (num(x.created) + num(x.altered)) + " of the " + num(x.batchN) + " lines sent together) and does not say which. FinCom checks the bank ledger in Tally to see whether this one is in: press Check with Tally. FinCom will not send it again by itself.";
+  if (k === "given") return "Tally is holding this entry in its Import Exceptions; its reply does not say why (it was sent with voucher no. " + String(x.vchNumber).trim() + "). Look at it in Tally and accept it there; FinCom will not send it again by itself.";
+  return "Tally is holding this entry in its Import Exceptions (no voucher number). FinCom will not send it again by itself.";
 }
 // 19-Nov-2026 (owner): a request Tally refused whole ("created 0 of 39": "Could not set 'SVCurrentCompany' to ...") is
 // not in review: Tally said plainly it made none, and the bridge keeps no record of it (bridge-go/post.go
@@ -135,7 +189,7 @@ function bankNoneMark(r, x){
 // lines sent together ..."; a no-answer line said "no answer came", never this): the same words, out of review
 function bankNoneIs(r){
   const v = r && r.state === "ready" && r.postReview;
-  return !!v && !v.unknown && !v.accepted && num(v.created) === 0 && /^Tally made 0 of the \d+ lines sent together/.test(r.postError || "");
+  return !!v && !v.unknown && !v.accepted && num(v.created) === 0 && /^Tally made 0 of the \d+ lines sent together/.test(r.postError || "") && !bankHeldIs(r);
 }
 function bankNoneHeal(rows){
   let n = 0;
@@ -169,7 +223,7 @@ function bankSendWhy(r, b){
   const rg = b && typeof postRegShow === "function" ? postRegShow(b.cid, r) : null;
   if (rg && rg.k !== "refused") return rg.k === "sending" ? "sending" : rg.k === "posted" ? "posted" : "review";
   if (isOwnBank(r, r.ledger)) return "own";
-  if (r.postReview && (!r.release || r.postReview.held) && !bankNoneIs(r)) return "review";
+  if (r.postReview && (!r.release || bankHeldIs(r)) && !bankNoneIs(r)) return "review";
   const co = b ? CO(b.cid) : null, need = [r.ledger].concat(r.tdsAtPay ? [r.tdsLedger || (co ? bankLedgers(co).tds : "")] : []);
   // (a bank line's split parts are kept only when Tally has their ledgers: with no ledger list held nothing goes)
   if (!hasLedgerList()) return "nolist";
@@ -181,14 +235,15 @@ function bankReviewWords(x){
   const n = num(x.batchN), made = num(x.created) + num(x.altered);
   const tw = [].concat(x.lineError || []).map(e => plainMsg(e)).filter(Boolean);
   const said = tw.length ? tw.join("; ") : plainMsg(x.message || "") || "no reason given";
-  if (bankParkedHeld(x)) return (n > 1 ? "Tally made " + made + " of the " + n + " lines sent together. " : "") + "Tally said: " + said + (/[.!?]$/.test(said) ? " " : ". ") + BANK_HELD_SAY;
+  const k = bankHeldKind(x);
+  if (k) return bankHeldSay(k, x);
   if (x.outcomeUnknown) return "Sent to Tally, and no answer came, so FinCom cannot tell whether Tally made it. Tally said: " + said + ". Press Check with Tally.";
   return "Tally made " + made + " of the " + n + " lines sent together" + (x.batchEnd ? " (Tally ids up to " + x.batchEnd + ")" : "") +
     " and does not say which. Tally said: " + said + ". Press Check with Tally to find which of them are in Tally.";
 }
 function bankReviewMark(r, x, job){
   r.postReview = {job: String(job || x.jobId || x.sentJob || r.postJob || ""), created: num(x.created) + num(x.altered), n: num(x.batchN), batchEnd: String(x.batchEnd || ""), unknown: x.outcomeUnknown === true, accepted: x.accepted === true,
-    held: bankParkedHeld(x) || undefined, at: x.sentAt || "", words: [].concat(x.lineError || []).map(e => plainMsg(e)).filter(Boolean).concat(x.lineError && x.lineError.length ? [] : [plainMsg(x.message || "")]).filter(Boolean).slice(0, 5)};
+    held: bankHeldKind(x) || undefined, at: x.sentAt || "", words: [].concat(x.lineError || []).map(e => plainMsg(e)).filter(Boolean).concat(x.lineError && x.lineError.length ? [] : [plainMsg(x.message || "")]).filter(Boolean).slice(0, 5)};
   if (r.postReview.job) r.postJob = r.postReview.job;
   r.postError = bankReviewWords(x);
 }
@@ -218,7 +273,11 @@ async function bankCheckReview(opts){
   b.busy = "";
   if (copyNotCovered(j) || !Array.isArray(j && j.vouchers)){
     out.notCovered = true;
-    b.reviewCheck = Object.assign({at: Date.now(), ledger, n: rows.filter(r => !(r.postReview && r.postReview.held)).length}, out);
+    // (F4) the lines held in Tally's Import Exceptions are said apart: never offered to post again
+    rows.forEach(r => { if (bankHeldIs(r)) bankHeldUp(r); });
+    const hd = rows.filter(r => bankHeldIs(r));
+    if (hd.length) saveBank({rows: true});
+    b.reviewCheck = Object.assign({at: Date.now(), ledger, n: rows.length - hd.length, held: hd.map(r => r.id)}, out);
     render(); return out;
   }
   const now = new Date().toISOString(), me = (typeof postMyName === "function" ? postMyName() : "") || (Cloud.st && Cloud.st.email) || "";
@@ -246,9 +305,14 @@ async function bankCheckReview(opts){
       r.tallyHow = "found in " + ledger + " at a check with Tally on " + fmtDate(now.slice(0, 10)) + (v.number ? " (" + (v.type || "voucher") + " no. " + v.number + ")" : "");
       delete r.postReview; delete r.release;
       out.found.push(r);
-    } else if (r.postReview && r.postReview.held){
-      // held in Tally's Import Exceptions: never released (accepting it there books it); its words stay
-      delete r.release;
+    } else if (bankHeldIs(r)){
+      // held in Tally's Import Exceptions: never released (accepting it there books it); a line stored before 16-Dec-2026
+      // gets the held words; a line of a batch made in part, not found: now said held
+      bankHeldUp(r); delete r.release;
+      if (r.postReview.held === "part"){
+        r.postReview.held = "out";
+        r.postError = "Not in " + ledger + " at a check with Tally on " + fmtDate(now.slice(0, 10)) + ": Tally made only some of the batch this line was sent in, and is holding the rest in its Import Exceptions. Accept it there; FinCom will not send it again by itself.";
+      }
       out.held = (out.held || []).concat([r]);
     } else {
       const was = r.postReview && r.postReview.words && r.postReview.words.length ? " (Tally had said: " + r.postReview.words.join("; ") + ")" : "";
@@ -290,7 +354,7 @@ function bankPartialSplit(results, rowOf){
     let i = 0;
     g.forEach((x, k) => {
       const r = rows[k];
-      if (bad.includes(r) && num(x0.exceptions) > 0) out.set(String(x.id), {held: x});
+      if (bad.includes(r) && num(x0.exceptions) > 0) out.set(String(x.id), {held: Object.assign({}, x, {heldOwn: true})});
       else if (bad.includes(r)) out.set(String(x.id), {refused: "Not in Tally: Tally refused this line (" + errs.join("; ") + "); it created the other " + made + " of the batch."});
       else out.set(String(x.id), {taken: Object.assign({}, x, {ok: true, byReply: true, verified: false, needsReview: false, message: ""}), guess: num(x0.altered) ? "" : String(+x.batchEnd - made + 1 + i++)});
     });
@@ -449,5 +513,5 @@ function bankPostSay(rep){
   if (n("notSent")) bits.push(n("notSent") + " not sent: choose the Tally company first");
   return !ok && !bits.length ? "" : (ok || !rep.earlier ? [ok + " posted to Tally"] : []).concat(bits).join(", ") + ".";
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankNoneMade, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankHeldKind, bankHeldIs, bankHeldFirm, bankHeldUp, bankHeldSay, bankNoneMade, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
 /* @react-lazy: end */

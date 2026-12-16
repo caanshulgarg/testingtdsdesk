@@ -859,7 +859,7 @@ function bankClick(t){
     case "bankReviewPostMissing": { const ids = ((b.reviewCheck || {}).missing || []).filter(id => (b.rows.find(r => r.id === id) || {}).state === "ready"); b.reviewCheck = null; if (ids.length) postBankToTally(ids); else render(); return true; }
     case "bankReviewPostAgain": {
       const now = new Date().toISOString(), me = (typeof postMyName === "function" ? postMyName() : "") || "FinCom";
-      const rows = b.rows.filter(r => r.state === "ready" && r.postReview && !r.postReview.held);
+      const rows = b.rows.filter(r => r.state === "ready" && r.postReview && !(typeof bankHeldIs === "function" && bankHeldIs(r)));
       rows.forEach(r => { r.release = {at: now, by: me, why: "Posted again by " + me + ": FinCom could not read these days, so the FinCom Bridge looks in Tally for the line just before it posts it"}; });
       b.reviewCheck = null; saveBank({rows: true}); if (rows.length) postBankToTally(rows.map(r => r.id)); else render(); return true;
     }
