@@ -448,17 +448,35 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	var forget []string
 	if r.kind == "voucher" && !trusted && !refused {
 		judge := (errs > 0 || len(lineErr) > 0) && exc == 0 && ign == 0
-		if !judge && exceptionsNamed(r.items, lineErr, created+altered, exc, errs, ign) {
-			judge = true // 2.5.32 (missing2532.go): every exception names a master Tally does not have
+		var whole bool
+		forget, whole = readBackPart(port, company, job, r, out, created+altered, judge, preAlt, preKnown)
+		// 2.5.32 (missing2532.go): every exception names a master Tally does not have, and the read back found exactly
+		// what Tally made: the entries not found are parked as 2.5.31's (Tally holds them in its Import Exceptions), never
+		// refused: on this computer's record, their numbers held
+		if whole && exceptionsNamed(r.items, lineErr, created+altered, exc, errs, ign) {
+			if pk := parkMissing(r.items, out, lineErr, s, rr); pk != nil {
+				n := 0
+				for _, b := range pk {
+					if b {
+						n++
+					}
+				}
+				writeLog(fmt.Sprintf("Posting job %s: %d entr(ies) Tally excepted for a master it does not have, not found by the read back: parked (Tally's Import Exceptions), kept on this computer's record, their numbers held", job, n))
+			}
 		}
-		forget = readBackPart(port, company, job, r, out, created+altered, judge, preAlt, preKnown)
+	}
+	// 2.5.32: an entry naming a master Tally said does not exist, in a reply with exceptions, and not in Tally: Tally may
+	// hold it in its Import Exceptions with the number given, so that number is never given back
+	var missHeld []bool
+	if r.kind == "voucher" && exc > 0 {
+		missHeld = missingNamed(r.items, lineErr)
 	}
 	// 2.5.31: an entry still not confirmed after the read back, in a request Tally excepted with no word (its reply carries
 	// only the count): Tally set it aside in its Import Exceptions list; not in the books (the settle and retire rules as
 	// before). A number the bridge gave goes back only when Tally made nothing of the request, refused the entry, or a
 	// read back ran and did not find it; else it stays held (Tally may have made the entry); found: Tally's own number
 	keep, taken := map[string]string{}, map[string]bool{}
-	for _, b := range out {
+	for i, b := range out {
 		id := str(b["id"])
 		if exc > 0 && len(lineErr) == 0 && b["ok"] != true {
 			b["parked"] = true
@@ -471,6 +489,9 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 			continue
 		}
 		back := created+altered == 0 || b["refusedByTally"] == true || b["readBackNotFound"] == true
+		if missHeld != nil && missHeld[i] && b["ok"] != true {
+			back = false // 2.5.32: Tally may hold it in its Import Exceptions with this number
+		}
 		for _, e := range lineErr {
 			if strings.Contains(strings.ToLower(e), "already exists") && (strings.Contains(e, "'"+g.no+"'") || strings.Contains(e, "'"+esc(g.no)+"'") || strings.Contains(html.UnescapeString(e), "'"+g.no+"'")) {
 				taken[id] = true // Tally has this number already: never given again
@@ -590,7 +611,7 @@ var readBackMaxDays = 10
 // company check's ALTVCHID): an older entry carrying the same mark is neither posted by this request nor counted as
 // one Tally made, so it never hides an entry Tally made without its mark; that item needs review. The counter not
 // known (preKnown false): nothing is judged (every entry of the part needs review, as before)
-func readBackPart(port int, company, job string, r importReq, out []M, made int, errs bool, preAlt int64, preKnown bool) []string {
+func readBackPart(port int, company, job string, r importReq, out []M, made int, errs bool, preAlt int64, preKnown bool) (forget []string, whole bool) {
 	var dates []string
 	for _, it := range r.items {
 		if d := tagDate(str(it["xml"]), "DATE"); d != "" {
@@ -599,24 +620,24 @@ func readBackPart(port int, company, job string, r importReq, out []M, made int,
 	}
 	if n := len(uniqSorted(dates)); n == 0 || n > readBackMaxDays {
 		writeLog(fmt.Sprintf("Posting job %s: a reply Tally made only partly; not read back (%d dates in the part, at most %d): every entry of it needs review", job, n, readBackMaxDays))
-		return nil
+		return nil, false
 	}
 	if !preKnown {
 		writeLog(fmt.Sprintf("Posting job %s: a reply Tally made only partly; not read back (Tally's voucher counter before the request is not known): every entry of it needs review", job))
-		return nil
+		return nil, false
 	}
 	found, old := readBackTags(port, company, r.items, preAlt)
 	if found == nil {
 		writeLog(fmt.Sprintf("Posting job %s: a reply Tally made only partly; Tally did not answer the read back: every entry of it needs review", job))
-		return nil
+		return nil, false
 	}
-	var forget []string
 	nf, nn := 0, 0
 	for _, it := range r.items {
 		if _, ok := found[str(it["id"])]; ok {
 			nf++
 		}
 	}
+	whole = nf == made        // 2.5.32: the read back ran, was answered, and found exactly as many as Tally made
 	errs = errs && nf == made // every entry Tally made is accounted for: the others were not made
 	nf = 0
 	for i, it := range r.items {
@@ -644,7 +665,7 @@ func readBackPart(port int, company, job string, r importReq, out []M, made int,
 		writeLog(fmt.Sprintf("Posting job %s: read back: %d entr(ies) of the part carry the mark of an older entry in Tally (AlterID not above %d): not counted, they need review", job, no, preAlt))
 	}
 	writeLog(fmt.Sprintf("Posting job %s: read back by FinComTag after a reply Tally made only partly: %d found, %d not found (refused by Tally, may go again), %d still need review", job, nf, nn, len(r.items)-nf-nn))
-	return forget
+	return forget, whole
 }
 
 // Tally took the request and did not answer: the outcome of every entry is unknown. Each is recorded as sent (never

@@ -12,11 +12,23 @@ are not in its books. Until 2.5.31 every entry of such a request was held "needs
 
 From 2.5.32 (missing2532.go): when the entries naming a master Tally said does not exist account for every exception of
 the reply (their count equals EXCEPTIONS, CREATED + ALTERED is the rest, no ERRORS, nothing ignored), the part is read
-back exactly as 2.5.20 does after an error (readBackPart): found by its FinCom tag = in Tally; not found = refused by
-Tally, off this computer's record, and may go again once the master is there. Tally's own words stay on the entry.
+back exactly as 2.5.20 does (readBackPart). Found by its FinCom tag = in Tally, so the rest of the request is no longer
+held for review.
 
-An exception the named masters do not account for is never judged (needs review, as before). An exception with no words
-(2.5.31's parked case, Tally's Import Exceptions) is untouched.
+Not found: parked, exactly as 2.5.31's parked case (an exception with no words). Tally holds that entry in its Import
+Exceptions list ("Referenced master is missing"), and a person can create the master and accept the held copy there. So
+the entry is never "refused, may go again": it stays on this computer's record (never sent again by itself), the voucher
+number the bridge gave it stays held (never given to another entry), and it is reported parked (parked, numberGiven,
+numberWhy as 2.5.31) with Tally's own words naming the missing master, for example
+`Tally's reply: created 2 of 3, exceptions 1: Ledger 'X' does not exist! Tally holds it in its Import Exceptions list
+(Referenced master is missing), ...`. This is judged only when the read back was answered and found exactly as many
+entries as Tally made, and exactly the named entries were not found; a read back not answered is never "not found".
+
+An exception the named masters do not account for is never judged (needs review, as before), and neither is a reply
+whose words cannot be read whole (a name that cannot be parsed, a name no entry carries, a line that is not a missing
+master); a name with an apostrophe in it (O'Brien) is read whole. In any reply with exceptions, the number of an entry
+naming a missing master and not in Tally is never given back. An exception with no words (2.5.31's parked case) is
+untouched.
 
 ## Rules kept
 

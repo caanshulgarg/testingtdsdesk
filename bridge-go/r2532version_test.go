@@ -37,7 +37,7 @@ func TestR2532Version(t *testing.T) {
 		}
 	}
 	sheet := readText("../docs/bridge-2.5.32-test-sheet.txt")
-	for _, w := range []string{"FinComBridge-Setup-2.5.32.exe", "ZZ TEST", "typing", "2 s", "made-up", "for ZZ TEST only", "does not\n    exist!", "Nothing else changes"} {
+	for _, w := range []string{"FinComBridge-Setup-2.5.32.exe", "ZZ TEST", "typing", "2 s", "made-up", "for ZZ TEST only", "Ledger '...' does not exist!", "Day Book shows exactly one voucher per line", "not sent again", "Nothing else changes"} {
 		if !strings.Contains(sheet, w) {
 			t.Errorf("the 2.5.32 test sheet does not say %q", w)
 		}

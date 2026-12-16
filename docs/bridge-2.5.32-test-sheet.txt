@@ -5,9 +5,13 @@ a step runs (the typing gate still holds postings back while you type). Each req
 
  1. An entry Tally excepts for a ledger it does not have, with others it makes.
     Check: from FinCom post three made-up bank lines of ZZ TEST together, one naming a made-up ledger ZZ TEST does not
-    have. You should see two posted (in Tally, verified) and the third "Failed" with Tally's words "Ledger '...' does not
-    exist!", not "needs review". The log says "read back by FinComTag ... 2 found, 1 not found".
- 2. The ledger made, the line goes again.
-    Check: create that ledger in ZZ TEST, press Retry on the failed line in FinCom. You should see it posted, once.
+    have. You should see two posted (in Tally, verified, not "needs review") and the third set aside (parked, not
+    "Failed") with Tally's words naming the ledger: "Ledger '...' does not exist!". The log says "read back by
+    FinComTag ... 2 found" and "parked (Tally's Import Exceptions), kept on this computer's record, their numbers held".
+    Check Tally's Import Exceptions list, and Day Book shows exactly one voucher per line.
+ 2. The ledger made, Retry: never sent a second time.
+    Check: create that ledger in ZZ TEST, press Retry on the set-aside line in FinCom. You should see it not sent again
+    ("already sent from this computer"); the copy Tally holds in its Import Exceptions is the only one.
+    Check Tally's Import Exceptions list, and Day Book shows exactly one voucher per line.
  3. An exception with no words (Import Exceptions): as 2.5.31.
  4. Nothing else changes. Post an ordinary made-up voucher. Check: created 1 of 1, under 2 s.
