@@ -159,7 +159,7 @@ SEED = """async ([b, names, nopf, HEADS]) => { S.firm.firmName = "Sample & Co";
   await window.loadRegisters();
   window.SheetAI.map = async () => ({ok: true, map: {}, earn: [], ded: []});
   TCloud.on = () => true; TCloud.has = () => true; TCloud.pane.devices = TCloud.pane.devices || [];
-  TCloud.postThrough = () => ({version: "2.5.24", computer: "MADEUP-PC", user: "", id: "go-abc123", caps: ["payrollEmployees"]});
+  TCloud.postThrough = () => ({version: "2.5.30", computer: "MADEUP-PC", user: "", id: "go-abc123", caps: ["payrollEmployees"]});
   CloudTally.call = async () => ({ok: true, via: "cloud", ledgers: LED.map((n) => ({name: n, group: ""}))});
   window.tallyVia = () => "bridge";
   Bridge.post = async (pl) => { const F = window.__f; F.posts.push(JSON.parse(JSON.stringify(pl))); await new Promise((r) => setTimeout(r, 150));
@@ -192,7 +192,7 @@ try:
     with sync_playwright() as p:
         br = p.chromium.launch(); ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.24.exe", "version": "2.5.24", "sha256": "ab" * 32}})))
+        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.30.exe", "version": "2.5.30", "sha256": "ab" * 32}})))
         pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
         ok(pg.evaluate(SEED, [BOOKS, [e[0] for e in EMPS], NO_PF, HEADS]) > 0, "the made-up client as the cloud has it, its Tally payroll, the cloud and the bridge faked")
         pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
@@ -259,7 +259,15 @@ try:
         ok(good, "each employee's pay heads as the step 2 table: earnings (Basic (2)...), TDS on TDS Payable U/S 192B, PF on PF Employee Contribution, ESIC, GMC, the advance on Other Deduction")
         # (next-fix-payroll-xml) as Tally's own export: the payable the voucher's party, no ledger line; the employees' sum the net
         led = re.findall(r"<PARTYLEDGERNAME>(.*?)</PARTYLEDGERNAME>", x); net = -sum(Decimal(a) for a in re.findall(r"<EMPLOYEESORTORDER>\d+</EMPLOYEESORTORDER>\n<AMOUNT>(.*?)</AMOUNT>", x))
-        ok(led == ["Salary Payable"] and "<LEDGERNAME>" not in x and net == sum(e["net"] for e in EXP), "the net to Salary Payable, the sheet's Total Payable (%s %s)" % (led, net))
+        # (next-payroll-xml, 2.5.30) and its one party line, as Tally took the voucher by XML import: Salary Payable, Cr, the net
+        pl = re.findall(r"<LEDGERENTRIES\.LIST>\n<LEDGERNAME>(.*?)</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n<AMOUNT>(.*?)</AMOUNT>\n</LEDGERENTRIES\.LIST>\n<CATEGORYENTRY\.LIST>", x)
+        ok(led == ["Salary Payable"] and pl == [("Salary Payable", str(net))] and x.count("<LEDGERNAME>") == 1 and "ALLLEDGERENTRIES" not in x and net == sum(e["net"] for e in EXP), "the net to Salary Payable, the sheet's Total Payable, as the voucher's one party line (%s %s %s)" % (led, net, pl))
+        # the ledger side Tally makes: each pay head's total (earnings negative, Dr; deductions positive, Cr) and Salary Payable: nil
+        tot = {}
+        for nm, dp, a in re.findall(r"<PAYHEADNAME>(.*?)</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>\d+</PAYHEADSORTORDER>\n<AMOUNT>(.*?)</AMOUNT>", x):
+            tot[nm] = tot.get(nm, Decimal(0)) + Decimal(a)
+        ok(sum(tot.values()) + Decimal(pl[0][1] if pl else "0") == 0 and all(v < 0 for k, v in tot.items() if k in ("Basic Salary", "House Rent Allowance", "Special Allowance")) and all(v > 0 for k, v in tot.items() if k in ("GMC", "PF Employee Contribution", "TDS Payable U/S 192B")),
+           "Dr = Cr exactly: earnings Dr (negative), deductions and Salary Payable Cr (positive), as the hand-typed vouchers read back (%s)" % {k: str(v) for k, v in tot.items()})
         ok("Employer" not in x and "ADMIN" not in x and "EDIL" not in x, "no employer's PF or ESI in the voucher")
         print("== 4. Post as Journal: the same table, each earning its own Dr line, refusals said plainly")
         pg.click("[data-change='2']"); settle(pg, 400); pg.click("[data-post-as=journal]"); settle(pg, 400)

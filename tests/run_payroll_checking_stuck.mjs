@@ -48,7 +48,7 @@ const key = (id, by, bid, login, min, open, version, revoked) => ({ id, created_
 // the staging shape: the poster's link on a key of login A (silent since yesterday, the company not open there); the live
 // bridge of login B on a key the poster made (the company open); three removed keys of login B; another member's key
 const LINKED = key("d-linked", ME, "go-aaaa00000001", "PC-MADEUP\\logina", 1035, [], "2.5.22");
-const LIVE = key("d-live", ME, "go-bbbb00000002", "PC-MADEUP\\loginb", 0.2, [CO], "2.5.27");
+const LIVE = key("d-live", ME, "go-bbbb00000002", "PC-MADEUP\\loginb", 0.2, [CO], "2.5.30");
 const GONE = [1, 2, 3].map((i) => key("d-gone" + i, ME, "go-cccc0000000" + i, "PC-MADEUP\\loginb", 1300 + i * 30, [CO], "2.5.27", true));
 const ELSE = key("d-else", OTHER, "go-dddd00000004", "PC-MADEUP\\loginc", 0.1, [CO], "2.5.27");
 const paneWith = (devices, more) => Object.assign({ devices, companies: [{ client_id: CID, company: CO, device_id: "d-live" }], links: [{ user_id: ME, device_id: "d-linked", bridge_id: "go-aaaa00000001" }],
@@ -62,7 +62,7 @@ console.log("== 1. the books not read on this page yet, the computers read");
 T.st = {}; T.pane = paneWith([LINKED, LIVE, ...GONE, ELSE]);
 ok(T.postTargetFor(CID) === "go-bbbb00000002", "1. the page's own rule names the live bridge of the poster's key (" + T.postTargetFor(CID) + ")");
 let b = TPost.bridgeState(co, g());
-ok(b.state === "ok" && b.id === "bridge:go-bbbb00000002" && b.cloud, "1. not left on Checking: through the cloud, the live bridge, 2.5.27 (" + b.state + " " + b.id + " " + b.words + ")");
+ok(b.state === "ok" && b.id === "bridge:go-bbbb00000002" && b.cloud, "1. not left on Checking: through the cloud, the live bridge, 2.5.30 (" + b.state + " " + b.id + " " + b.words + ")");
 T.st = { [CID]: { books: [{ book: "bk1", company: CO, from: "2026-04-01" }], at: now } };
 b = TPost.bridgeState(co, g());
 ok(b.state === "ok" && b.id === "bridge:go-bbbb00000002", "1. the books read: the same (" + b.state + " " + b.id + ")");
@@ -132,7 +132,7 @@ console.log("== 5. part 1 refused naming X, then the others posted without X");
   let answer = refuseX;
   const A = { postGate: () => ({ ok: true }), postCompany: () => "ZZ Made Up Traders", me: () => "Made-up Person", plainWhy: (m) => String(m || ""), tallyIdOf: (x) => String(x.vchId || ""),
     clientLedgers: async () => [{ name: "Salary Payable" }], Drafts: { get: (cid, id) => drafts[id] || null, load: async () => Object.values(drafts), save: async (cid, d) => { drafts[d.id] = JSON.parse(JSON.stringify(d)); return true; } } };
-  const gw = { Bridge: { st: { version: "2.5.27", state: "ok" }, cfg: () => ({}), post: async (pl) => { posts.push(pl); return { ok: true, results: [answer(pl.vouchers[0])] }; } },
+  const gw = { Bridge: { st: { version: "2.5.30", state: "ok" }, cfg: () => ({}), post: async (pl) => { posts.push(pl); return { ok: true, results: [answer(pl.vouchers[0])] }; } },
     TCloud: { on: () => true, has: () => false }, Cloud: { api: async (p) => (/^night_entries/.test(String(p)) ? [JSON.parse(JSON.stringify(E))] : []) } };
   const env = (o) => Object.assign({ g: gw, A, rpc: async (fn) => { log.push(fn); return { ok: true }; }, co: { id: "c1", payrollMethod: { value: "tally" }, payHeadPlan: { "earn:Basic": "Basic Pay", pt: "Professional Tax" } },
     recheck: async () => "", books: { salary: ROWS }, pay: { employees: ROWS.map((r) => ({ name: r.name })), heads: HEADS }, readMonth: async () => ({ parts: {}, dayAt: {} }), prior: [], again: { stillAsChecked: async () => "" } }, o || {});

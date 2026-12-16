@@ -9,7 +9,8 @@
 //                                       them, in plain words (an employee or a pay head Tally does not have: the owner is
 //                                       asked; FinCom creates no master; a name the bridge would refuse: renamed in Tally)
 //   payrollVoucherXml(v)             -> the voucher's XML, exactly the shape bridge-go payrollimport.go accepts (2.5.18,
-//                                       FinComPayrollImport): Create only, never a REMOTEID
+//                                       FinComPayrollImport; 2.5.30: with the salary payable's party line): Create
+//                                       only, never a REMOTEID
 //   validatePayrollXml(x)            -> [] or what in it the bridge would refuse (its rules, in JavaScript; the node test
 //                                       also runs the bridge's own Go checks on the builder's output)
 // Text: free text (the narration, the category) is cleaned (cleanText: no-break and other odd spaces to plain spaces,
@@ -184,7 +185,7 @@ export function payrollVouchers(o) {
   if (problems.length) return { vouchers: [], problems };
   // the split: a new voucher at MAX_EMPLOYEES, or before its XML would pass the byte cap (the fixed part counted at its
   // largest: a narration of MAX_NARRATION characters of 4 bytes, the names at 6 bytes a character when escaped)
-  const fixed = (c) => 800 + MAX_NARRATION * 4 + 6 * (chars(type) * 2 + chars(c) + chars(payable)), groups = [];
+  const fixed = (c) => 1000 + MAX_NARRATION * 4 + 6 * (chars(type) * 2 + chars(c) + chars(payable) * 2), groups = [];   // 2.5.30: the payable twice (party and its line)
   let cur = [], size = 0;
   parts.forEach((e) => {
     const b = byteLen(empXml({ name: e.name, amount: e.p / 100, heads: e.al.map((x) => ({ head: x.head, earn: x.earn, amount: x.p / 100 })) }, MAX_EMPLOYEES)) + 2 * e.al.length;
@@ -223,19 +224,24 @@ function empXml(e, n = 1) {
   return x + "</EMPLOYEEENTRIES.LIST>\n";
 }
 // never a REMOTEID (the pin: Create only, never an existing object); FinCom's id in the narration, as every posting
-// (next-fix-payroll-xml, 11-Dec-2026: Tally refused every voucher of the earlier shape, "Cost Centre '<employee>' does
-// not exist!") the shape of Tally's own export of a hand-made Payroll voucher (the Pay Slip view): the salary payable
-// ledger is the voucher's party (PARTYLEDGERNAME, the payslip's "Account"), the voucher says it is a pay slip
-// (VCHENTRYMODE Payslip, ASPAYSLIP Yes, ISCOSTCENTRE No), the employees and pay heads carry their sort orders, and there
-// is NO ledger line: Tally's export has none (an empty LEDGERENTRIES.LIST), Tally makes the ledger side from the pay heads
+// (next-fix-payroll-xml, 11-Dec-2026) the salary payable ledger is the voucher's party (PARTYLEDGERNAME), the voucher says
+// it is a pay slip, the employees and pay heads carry their sort orders.
+// (next-payroll-xml, bridge 2.5.30) Tally refused every voucher with no ledger line ("created 0 of 1, exceptions 1", no
+// reason). Now exactly the voucher TallyPrime 3.0, 5.1 and 7.1 took by XML import (tally-versions
+// .github/tally-spike/payrollv.ps1 PayslipXml, read back as PR-NOV): the header in that order (PERSISTEDVIEW, ASPAYSLIP,
+// VCHENTRYMODE, NARRATION; no ISCOSTCENTRE, no VOUCHERNUMBER: Tally numbers it) and ONE party line before the category,
+// LEDGERENTRIES.LIST of the salary payable (the same name as PARTYLEDGERNAME, ISDEEMEDPOSITIVE No, ISPARTYLEDGER Yes)
+// with the net: minus the sum of the employees' AMOUNTs, to the paisa (Tally makes the pay heads' ledger lines itself)
+export function netPaise(v) { return -(v.employees || []).reduce((s, e) => s + P(e.amount), 0); }
 export function payrollVoucherXml(v) {
   const d = String(v.date || "").replace(/-/g, ""), t = xesc(v.type || "Payroll");
-  const narr = cleanText(v.narration || "", MAX_NARRATION), tag = "TDSDesk:" + v.id;
+  const narr = cleanText(v.narration || "", MAX_NARRATION), tag = "TDSDesk:" + v.id, net = netPaise(v);
   let x = '<VOUCHER VCHTYPE="' + t + '" ACTION="Create" OBJVIEW="' + VIEW + '">\n';
   x += "<DATE>" + d + "</DATE>\n<EFFECTIVEDATE>" + d + "</EFFECTIVEDATE>\n<VOUCHERTYPENAME>" + t + "</VOUCHERTYPENAME>\n";
   x += "<PARTYLEDGERNAME>" + xesc(v.payable) + "</PARTYLEDGERNAME>\n";
+  x += "<PERSISTEDVIEW>" + VIEW + "</PERSISTEDVIEW>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<VCHENTRYMODE>" + MODE + "</VCHENTRYMODE>\n";
   x += "<NARRATION>" + xesc(narr ? narr + " | " + tag : tag) + "</NARRATION>\n";
-  x += "<PERSISTEDVIEW>" + VIEW + "</PERSISTEDVIEW>\n<VCHENTRYMODE>" + MODE + "</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n";
+  x += "<LEDGERENTRIES.LIST>\n<LEDGERNAME>" + xesc(v.payable) + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n<AMOUNT>" + amt(net) + "</AMOUNT>\n</LEDGERENTRIES.LIST>\n";
   x += "<CATEGORYENTRY.LIST>\n<CATEGORY>" + xesc(v.category || CATEGORY) + "</CATEGORY>\n";
   (v.employees || []).forEach((e, i) => { x += empXml(e, i + 1); });
   return x + "</CATEGORYENTRY.LIST>\n</VOUCHER>\n";
@@ -247,8 +253,9 @@ export function payrollVoucherXml(v) {
 // most 10 digits of rupees; earnings negative (ISDEEMEDPOSITIVE Yes), deductions positive (No), none zero; each employee's
 // AMOUNT the sum of their pay heads and below zero; an employee once and a pay head once an employee (case and spacing
 // folded); 1 to MAX_EMPLOYEES employees and 1 to MAX_PAY_HEADS pay heads each, their sort orders 1, 2, 3 ... in order; the
-// salary payable ledger the voucher's party (PARTYLEDGERNAME), the pay slip flags as Tally's export has them, and no
-// ledger line (Tally makes it); the month's net at most 10 digits of rupees; a real date; and the whole within
+// salary payable ledger the voucher's party (PARTYLEDGERNAME), the pay slip flags as in the voucher Tally took, and ONE
+// ledger line (2.5.30), the party's: LEDGERENTRIES.LIST of that same ledger, ISPARTYLEDGER Yes, with the net of the
+// employees to the paisa, and no other; the month's net at most 10 digits of rupees; a real date; and the whole within
 // MAX_VOUCHER_BYTES
 const T = "((?:[^<>&]|&(?:amp|lt|gt|quot|apos);)*)", A = "(-?\\d{1,10}\\.\\d{2})", N = "([1-9]\\d{0,2})";
 // bridge 2.5.27 (exactnames2527.go prName): a master's name as Tally holds it may carry a line break, a tab or Tally's
@@ -256,8 +263,10 @@ const T = "((?:[^<>&]|&(?:amp|lt|gt|quot|apos);)*)", A = "(-?\\d{1,10}\\.\\d{2})
 const TN = "((?:[^<>&]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*)";
 const RE = {
   open: new RegExp('^<VOUCHER VCHTYPE="((?:[^"<>&]|&(?:amp|lt|gt|quot|apos|#(?:4|9|10|13|160));)*)" ACTION="Create" OBJVIEW="' + VIEW + '">\\n'),
-  head: new RegExp("^<DATE>(\\d{8})</DATE>\\n<EFFECTIVEDATE>(\\d{8})</EFFECTIVEDATE>\\n<VOUCHERTYPENAME>" + TN + "</VOUCHERTYPENAME>\\n<PARTYLEDGERNAME>" + TN + "</PARTYLEDGERNAME>\\n<NARRATION>" + T + "</NARRATION>\\n<PERSISTEDVIEW>" + VIEW +
-    "</PERSISTEDVIEW>\\n<VCHENTRYMODE>" + MODE + "</VCHENTRYMODE>\\n<ASPAYSLIP>Yes</ASPAYSLIP>\\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\\n<CATEGORYENTRY\\.LIST>\\n<CATEGORY>" + TN + "</CATEGORY>\\n"),
+  head: new RegExp("^<DATE>(\\d{8})</DATE>\\n<EFFECTIVEDATE>(\\d{8})</EFFECTIVEDATE>\\n<VOUCHERTYPENAME>" + TN + "</VOUCHERTYPENAME>\\n<PARTYLEDGERNAME>" + TN + "</PARTYLEDGERNAME>\\n<PERSISTEDVIEW>" + VIEW +
+    "</PERSISTEDVIEW>\\n<ASPAYSLIP>Yes</ASPAYSLIP>\\n<VCHENTRYMODE>" + MODE + "</VCHENTRYMODE>\\n<NARRATION>" + T + "</NARRATION>\\n" +
+    "<LEDGERENTRIES\\.LIST>\\n<LEDGERNAME>" + TN + "</LEDGERNAME>\\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\\n<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\\n<AMOUNT>" + A + "</AMOUNT>\\n</LEDGERENTRIES\\.LIST>\\n" +
+    "<CATEGORYENTRY\\.LIST>\\n<CATEGORY>" + TN + "</CATEGORY>\\n"),
   emp: new RegExp("^<EMPLOYEEENTRIES\\.LIST>\\n<EMPLOYEENAME>" + TN + "</EMPLOYEENAME>\\n<EMPLOYEESORTORDER>" + N + "</EMPLOYEESORTORDER>\\n<AMOUNT>" + A + "</AMOUNT>\\n"),
   ph: new RegExp("^<PAYHEADALLOCATIONS\\.LIST>\\n<PAYHEADNAME>" + TN + "</PAYHEADNAME>\\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\\n<PAYHEADSORTORDER>" + N + "</PAYHEADSORTORDER>\\n<AMOUNT>" + A + "</AMOUNT>\\n</PAYHEADALLOCATIONS\\.LIST>\\n"),
   empEnd: /^<\/EMPLOYEEENTRIES\.LIST>\n/,
@@ -280,8 +289,10 @@ export function validatePayrollXml(x) {
   if (m[1] !== m[2] || !realDate(m[1])) return bad("the date is not a real date, or the effective date differs");
   if (m[3] !== vt) return bad("VOUCHERTYPENAME differs from VCHTYPE");
   if (!m[4].trim() || !nameOK(m[4], MAX_NAME)) return bad("the salary payable ledger (PARTYLEDGERNAME) is missing, or not printable text of a sensible length");
-  if (!nameOK(vt, MAX_NAME) || !textOK(m[5], MAX_NARRATION) || !nameOK(m[6], MAX_NAME)) return bad("the voucher type, narration or category is not printable text of a sensible length");
-  if (!m[6].trim()) return bad("no cost category");
+  if (!nameOK(vt, MAX_NAME) || !textOK(m[5], MAX_NARRATION) || !nameOK(m[8], MAX_NAME)) return bad("the voucher type, narration or category is not printable text of a sensible length");
+  if (!m[8].trim()) return bad("no cost category");
+  if (m[6] !== m[4]) return bad("the ledger line is not the salary payable named as the voucher's party");
+  const party = P(m[7]), partyText = m[7];
   s = s.slice(m[0].length);
   const seen = new Set(); let total = 0, n = 0;
   while ((m = s.match(RE.emp))) {
@@ -310,7 +321,8 @@ export function validatePayrollXml(x) {
   }
   if (n < 1) return bad("no employee");
   if (-total > MAX_PAISE) return bad("the net of the employees is more than 10 digits of rupees");
-  if (!RE.tail.test(s)) return bad("something after the employees (a payroll voucher has no ledger line: Tally makes it)");
+  if (party !== -total) return bad("the salary payable's line (" + partyText + ") is not the net of the employees (" + amt(-total) + ") to the paisa");
+  if (!RE.tail.test(s)) return bad("something after the employees (a payroll voucher has one ledger line, the salary payable's, before them)");
   return [];
 }
 // the Tally company's name, as the bridge's pin checks the envelope ("" when it can be sent)

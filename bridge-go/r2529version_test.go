@@ -11,7 +11,7 @@ import (
 )
 
 func TestR2529Version(t *testing.T) {
-	if BridgeVersion != "2.5.29" || !newerVersion("2.5.29", "2.5.28") || newerVersion("2.5.28", "2.5.29") {
+	if BridgeVersion != "2.5.30" /* 2.5.30 (r2530version_test.go) */ || !newerVersion("2.5.29", "2.5.28") || newerVersion("2.5.28", "2.5.29") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.29-test-sheet.txt", "../docs/bridge-2.5.29-notes.md"} {
@@ -22,7 +22,7 @@ func TestR2529Version(t *testing.T) {
 	if len(tallyAllowList) != r2521Requests+1 {
 		t.Errorf("2.5.29 adds no request: %d on the allow-list", len(tallyAllowList))
 	}
-	if h := allowListHash(allowListRows()); h != "bf2b82ca3c0af1f960513ec5b4a8ffe2793013871aa13ba8453b6db9f097bf6f" {
+	if h := allowListHash(allowListRowsOf(allowListSamples2529(), allowListNow())); h != "bf2b82ca3c0af1f960513ec5b4a8ffe2793013871aa13ba8453b6db9f097bf6f" { // 2.5.30 changes FinComPayrollImport's shape (r2530version_test.go)
 		t.Errorf("the table changed: %s", h)
 	}
 	al := readText("../docs/tally-allowlist.md")
@@ -30,7 +30,7 @@ func TestR2529Version(t *testing.T) {
 		t.Error("no dated line for 2.5.29")
 	}
 	line := group(`(?m)^(First table: .*)$`, al, 1)
-	for _, w := range []string{"allowed for 2.5.29 by the owner's decision of 2026-12-15 (2.5.29: no request added or changed", "Ok.. make it live",
+	for _, w := range []string{"as for 2.5.29 by the owner's decision of 2026-12-15 (2.5.29: no request added or changed" /* 2.5.30 names the line (r2530version_test.go) */, "Ok.. make it live",
 		"as for 2.5.28 by the owner's decision of 2026-12-14"} {
 		if !strings.Contains(line, w) {
 			t.Errorf("the decision line does not say %q", w)

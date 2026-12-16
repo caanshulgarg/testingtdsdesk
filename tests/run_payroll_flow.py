@@ -68,7 +68,7 @@ const out = {
 // (review 4, 5, 7) the create path with the bridge, the books and Tally faked
 const posts = [], A = { postGate: () => ({ ok: true }), postCompany: () => "Made-up Co" };
 let answer = "exists", reread = ["Rohan Madeup"];
-const g = { Bridge: { st: { version: "2.5.24", state: "ok", caps: ["payrollEmployees"] }, cfg: () => ({}),
+const g = { Bridge: { st: { version: "2.5.30", state: "ok", caps: ["payrollEmployees"] }, cfg: () => ({}),
     post: async (pl) => { posts.push(pl); return { ok: true, results: pl.masters.map((m) => answer === "held" ? { id: m.id, ok: false, held: true, message: "Waiting for the Tally computer" }
       : { id: m.id, ok: false, created: 0, exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre '" + (m.xml.match(/NAME="([^"]*)"/) || [])[1] + "' already exists!" }) }; } },
   S: { books: { payroll: { book: "b1", employees: [{ name: "Rohan Madeup" }] } } },
@@ -138,7 +138,7 @@ SEED = """([data]) => { S.firm.firmName = "Sample & Co";
       "PF Employee 12%": {type: "Employees' Statutory Deductions", stat: "PF Account (A/c No. 1)", it: ""}, "ESI Employee": {type: "Employees' Statutory Deductions", stat: "Employee State Insurance", it: ""}},
     allocs: al, pays: [], vouchers: {pv1: {alter: 1, day: "2026-09-30", type: "Payroll", no: "1"}}};
   S.books = b;
-  window.__f = {posts: [], rpc: [], entry: null, toasts: [], co: null, bridge: {version: "2.5.18", caps: []}, masterAnswer: "ok", voucherAnswer: "ok"};
+  window.__f = {posts: [], rpc: [], entry: null, toasts: [], co: null, bridge: {version: "2.5.30", caps: []}, masterAnswer: "ok", voucherAnswer: "ok"};
   const LED = Object.keys(b.under || {});
   Cloud.on = () => true;
   Cloud.api = async (path) => { path = String(path); const F = window.__f;
@@ -192,7 +192,7 @@ try:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.24.exe", "version": "2.5.24", "sha256": "ab" * 32}})))
+        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.30.exe", "version": "2.5.30", "sha256": "ab" * 32}})))
         pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
         ok(pg.evaluate(SEED, [DATA]) > 0, "the made-up company, its Tally payroll, the cloud and the bridge faked"); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
         print("== 1. one path (1 Salary sheet, 2 Match to Tally, 3 Post), one primary button a step")
@@ -250,7 +250,7 @@ try:
         ok("Employee “Mehta, Sunil” is not in Tally's payroll. In Tally create the employee (Gateway of Tally › Create › Payroll Masters: Employee)" in em, "listed with the plain fix (%s)" % em[:120])
         ok(pg.locator("[data-approve]").is_disabled() and "not in Tally’s payroll" in txt(pg, "[data-approve-why]"), "Approve off, saying why (%s)" % txt(pg, "[data-approve-why]"))
         ok(pg.locator("[data-create-emps]").is_disabled() and "cannot create employees" in txt(pg, "[data-create-off]"), "a bridge that does not take it: Create off, said why")
-        pg.evaluate("() => { window.__f.bridge = {version: '2.5.24', caps: ['payrollEmployees']}; window.__f.masterAnswer = 'no'; return true; }"); remount(pg)
+        pg.evaluate("() => { window.__f.bridge = {version: '2.5.30', caps: ['payrollEmployees']}; window.__f.masterAnswer = 'no'; return true; }"); remount(pg)
         ok(not pg.locator("[data-create-emps]").is_disabled() and "Create this employee in Tally" in txt(pg, "[data-create-emps]"), "a bridge that takes it: “Create this employee in Tally”")
         shot(pg, "create-employees", "[data-post=tally]")
         n0 = len(pg.evaluate("() => window.__f.posts"))
@@ -284,12 +284,12 @@ try:
         ok(pg.locator("[data-install]").count() == 0 and pg.get_attribute("[data-bridge-checking]", "data-bridge-checking") == "none" and bc.startswith("Nobody can post into") and "update" not in bc.lower() and "2.5.18" not in bc, "heard, but no bridge to post: the cloud's own no-target words, never update (%s)" % bc[:90])
         pg.evaluate("() => { window.__f.bridge = {version: '2.5.17', caps: []}; return true; }"); remount(pg)
         ins = txt(pg, "[data-install]")
-        ok("Install FinCom Bridge 2.5.18 to post Tally Payroll" in ins and "has 2.5.17, 2.5.18 is needed" in ins and "MADEUP" not in ins and pg.locator("[data-approve]").is_disabled(), "known 2.5.17: the install line naming the version found and the one needed (%s)" % ins[:120])
-        pg.evaluate("() => { window.__f.bridge = {version: '2.5.24', caps: []}; return true; }"); remount(pg)
-        ok(pg.locator("[data-install]").count() == 0 and pg.locator("[data-bridge-checking]").count() == 0 and not pg.locator("[data-approve]").is_disabled(), "known 2.5.24: nothing asked, Approve offered")
+        ok("Install FinCom Bridge 2.5.30 from the Tally page, then press Post again" in ins and "has 2.5.17, 2.5.30 is needed" in ins and "MADEUP" not in ins and pg.locator("[data-approve]").is_disabled(), "known 2.5.17: the install line naming the version found and the one needed (%s)" % ins[:120])
+        pg.evaluate("() => { window.__f.bridge = {version: '2.5.30', caps: []}; return true; }"); remount(pg)
+        ok(pg.locator("[data-install]").count() == 0 and pg.locator("[data-bridge-checking]").count() == 0 and not pg.locator("[data-approve]").is_disabled(), "known 2.5.30: nothing asked, Approve offered")
         pg.evaluate("() => { window.__f.bridge = {version: '', caps: []}; return true; }"); remount(pg)
-        ok("an older bridge, 2.5.18 is needed" in txt(pg, "[data-install]") and pg.locator("[data-bridge-checking]").count() == 0, "a posting bridge with no version: the install line (“an older bridge”), never Checking forever")
-        pg.evaluate("() => { window.__f.bridge = {version: '2.5.24', caps: []}; return true; }")
+        ok("an older bridge, 2.5.30 is needed" in txt(pg, "[data-install]") and pg.locator("[data-bridge-checking]").count() == 0, "a posting bridge with no version: the install line (“an older bridge”), never Checking forever")
+        pg.evaluate("() => { window.__f.bridge = {version: '2.5.30', caps: []}; return true; }")
         print("== 7. the shared reasons (Post to Tally page, bills and bank)")
         rr = pg.evaluate("""() => { const R = (m) => (postReasonFor(m) || {}).id; return {exc: R("Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), err: R("Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed Madeup' does not exist!"),
           alt: R("Tally's reply: created 0 of 2, altered 1, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), cr: R("Tally's reply: created 1 of 2, exceptions 1: Cost Centre 'Zed Madeup' does not exist!"), led: R("Tally's reply: created 0 of 1, exceptions 1: Ledger 'Rent Madeup' does not exist!"), none: R("Tally's reply: created 0 of 1"),
@@ -300,7 +300,7 @@ try:
         ok(rr["alt"] == "incomplete" and rr["cr"] == "incomplete" and rr["none"] == "incomplete", "altered, created, or no exception text: as before; a missing ledger keeps its own reason (%s)" % rr)
         ok(len([x for x in prims(pg) if x]) <= 1, "never two primary buttons (%s)" % prims(pg))
         print("== 3b. ux wave 2: Create it in Tally and post, one press")
-        pg.evaluate("() => { window.__f.bridge = {version: '2.5.24', caps: ['payrollEmployees']}; window.__f.voucherAnswer = 'ok'; window.__f.masterAnswer = 'ok'; window.__f.entry = Object.assign({}, window.__f.entry, {state: 'ready'}); S.books.payroll.employees = S.books.payroll.employees.filter((e) => e.name !== 'Mehta, Sunil'); return true; }")
+        pg.evaluate("() => { window.__f.bridge = {version: '2.5.30', caps: ['payrollEmployees']}; window.__f.voucherAnswer = 'ok'; window.__f.masterAnswer = 'ok'; window.__f.entry = Object.assign({}, window.__f.entry, {state: 'ready'}); S.books.payroll.employees = S.books.payroll.employees.filter((e) => e.name !== 'Mehta, Sunil'); return true; }")
         remount(pg)
         n1 = len(pg.evaluate("() => window.__f.posts"))
         ok(txt(pg, "[data-approve]") == "Post October to Tally", "the one button (%s)" % txt(pg, "[data-approve]"))

@@ -55,6 +55,48 @@ const keep = (id, xml, want) => { cases.push({ id, xml, want, js: TP.validatePay
   ok(ids.join() === "dc-tp-202610-c1-p1", "the draft id dc-tp-<yyyymm>-<n>");
   ok(/TDSDesk:dc-tp-202610-c1-p1<\/NARRATION>/.test(TP.payrollVoucherXml(TP.payrollVouchers(base({ idOf: (i) => TPost.voucherIdOf("202610", i, "c1") })).vouchers[0])), "FinCom's id in the narration");
 }
+// (next-payroll-xml, bridge 2.5.30) the salary payable's party line, as Tally took the voucher by XML import: one
+// LEDGERENTRIES.LIST before the category, the payable named as the party, ISDEEMEDPOSITIVE No, ISPARTYLEDGER Yes, the net;
+// with the ledger side Tally makes from the pay heads (earnings Dr, negative; deductions Cr, positive) it is nil to the paisa
+const paise = (a) => { const m = String(a).match(/^(-?)(\d+)\.(\d{2})$/); return m ? (m[1] ? -1 : 1) * (Number(m[2]) * 100 + Number(m[3])) : NaN; };
+function ledgerSide(x) {
+  const party = x.match(/<LEDGERENTRIES\.LIST>\n<LEDGERNAME>([^<]*)<\/LEDGERNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)<\/ISDEEMEDPOSITIVE>\n<ISPARTYLEDGER>(Yes|No)<\/ISPARTYLEDGER>\n<AMOUNT>([^<]*)<\/AMOUNT>\n<\/LEDGERENTRIES\.LIST>\n<CATEGORYENTRY\.LIST>/);
+  const heads = new Map(), emps = []; let m; const he = /<PAYHEADNAME>([^<]*)<\/PAYHEADNAME>\n<ISDEEMEDPOSITIVE>(Yes|No)<\/ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>\d+<\/PAYHEADSORTORDER>\n<AMOUNT>([^<]*)<\/AMOUNT>/g;
+  while ((m = he.exec(x))) { const h = heads.get(m[1]) || { dp: m[2], p: 0, signOk: true }; h.p += paise(m[3]); h.signOk = h.signOk && (m[2] === "Yes") === (paise(m[3]) < 0) && h.dp === m[2]; heads.set(m[1], h); }
+  const ee = /<EMPLOYEEENTRIES\.LIST>\n<EMPLOYEENAME>[^<]*<\/EMPLOYEENAME>\n<EMPLOYEESORTORDER>\d+<\/EMPLOYEESORTORDER>\n<AMOUNT>([^<]*)<\/AMOUNT>/g;
+  while ((m = ee.exec(x))) emps.push(paise(m[1]));
+  return { party: party && { name: party[1], dp: party[2], isParty: party[3], p: paise(party[4]) }, heads, emps, count: (x.match(/LEDGERENTRIES\.LIST>/g) || []).length };
+}
+{
+  const out = TP.payrollVouchers(base()), x = TP.payrollVoucherXml(out.vouchers[0]), L = ledgerSide(x);
+  ok(L.party && L.count === 2 && !/ALLLEDGERENTRIES|ISCOSTCENTRE|VOUCHERNUMBER/.test(x), "one ledger line, the party's (LEDGERENTRIES.LIST), before the category; no pay head line, no ISCOSTCENTRE, no VOUCHERNUMBER");
+  ok(L.party.name === "Salary Payable" && x.includes("<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>") && L.party.dp === "No" && L.party.isParty === "Yes" && L.party.p === 7825571, "the party line: Salary Payable as the party names it, ISDEEMEDPOSITIVE No, ISPARTYLEDGER Yes, the net 78255.71 (Cr)");
+  ok(/<PARTYLEDGERNAME>[^<]*<\/PARTYLEDGERNAME>\n<PERSISTEDVIEW>PaySlip Voucher View<\/PERSISTEDVIEW>\n<ASPAYSLIP>Yes<\/ASPAYSLIP>\n<VCHENTRYMODE>Payslip<\/VCHENTRYMODE>\n<NARRATION>/.test(x), "the header in the order Tally took (PERSISTEDVIEW, ASPAYSLIP, VCHENTRYMODE, NARRATION)");
+  const hp = (h) => (L.heads.get(h) || {}).p;
+  ok([...L.heads.values()].every((h) => h.signOk) && hp("Basic Pay") === -4677419 && hp("HRA") === -1870968 && hp("Special Allowance") === -2035484 && hp("Income Tax") === 250000 && hp("Professional Tax") === 40000 && hp("PF Employee 12%") === 441300 && hp("ESI Employee") === 27000,
+    "the pay heads Tally makes ledger lines of: earnings negative (Dr, Yes), deductions positive (Cr, No), as the hand-typed vouchers read back");
+  const dr = [...L.heads.values()].filter((h) => h.p < 0).reduce((s, h) => s - h.p, 0), cr = [...L.heads.values()].filter((h) => h.p > 0).reduce((s, h) => s + h.p, 0) + L.party.p;
+  ok(dr === cr && dr === 8583871 && [...L.heads.values()].reduce((s, h) => s + h.p, 0) + L.party.p === 0 && L.party.p === -L.emps.reduce((s, e) => s + e, 0), "Dr = Cr exactly: earnings 85838.71 = deductions 7583.00 + Salary Payable 78255.71; the party line is minus the employees' sum");
+  // paisa amounts that do not round evenly: still exact (every line is whole paise; nothing to round, no residue)
+  let all = true;
+  for (let k = 0; k < 40; k++) {
+    const rows = [0, 1, 2, 3, 4].map((i) => { const b = (k * 7919 + i * 104729) % 9000000 / 100 + 1000, h = (k * 31 + i * 17) % 1000000 / 100 + 1; return row("Made Up Payee " + i, { Basic: b, HRA: h }, ((k + i) % 3) * 0.01 + ((k * i) % 500), 200, ((b * 0.12) * 100 | 0) / 100, 0); });
+    const o = TP.payrollVouchers(base({ rows, employees: rows.map((r) => ({ name: r.name })), plan: TP.payHeadPlan(rows, HEADS, { "earn:Basic": "Basic Pay" }).plan }));
+    if (o.problems.length) { all = false; break; }
+    const y = TP.payrollVoucherXml(o.vouchers[0]), Y = ledgerSide(y);
+    all = all && TP.validatePayrollXml(y).length === 0 && Y.party.p === Math.round(o.vouchers[0].net * 100) && [...Y.heads.values()].reduce((s, h) => s + h.p, 0) + Y.party.p === 0;
+    if (all) keep("dc-pay-r" + k, y, true);
+  }
+  ok(all, "40 made-up months with odd paise: the party line the net to the paisa, Dr = Cr exactly, the bridge's rules take each");
+  // the JavaScript rules refuse what the bridge refuses: the party line off by a paisa, missing, twice, another ledger
+  const pl = x.slice(x.indexOf("<LEDGERENTRIES.LIST>"), x.indexOf("<CATEGORYENTRY.LIST>"));
+  const bad = { "a paisa off": x.replace("<AMOUNT>78255.71</AMOUNT>", "<AMOUNT>78255.72</AMOUNT>"), "no party line": x.replace(pl, ""), "twice": x.replace(pl, pl + pl),
+    "another ledger": x.replace("<LEDGERNAME>Salary Payable</LEDGERNAME>", "<LEDGERNAME>Salary Payable 2</LEDGERNAME>"), "not the party": x.replace("<ISPARTYLEDGER>Yes</ISPARTYLEDGER>", "<ISPARTYLEDGER>No</ISPARTYLEDGER>"),
+    "Dr": x.replace("<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<ISPARTYLEDGER>", "<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<ISPARTYLEDGER>"), "after the employees": x.replace(pl, "").replace("</CATEGORYENTRY.LIST>\n", "</CATEGORYENTRY.LIST>\n" + pl),
+    "a pay head's ledger line": x.replace(pl, pl + "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>Basic Pay</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<AMOUNT>-46774.19</AMOUNT>\n</ALLLEDGERENTRIES.LIST>\n"),
+    "2.5.26's shape": x.replace(pl, "").replace("<PERSISTEDVIEW>PaySlip Voucher View</PERSISTEDVIEW>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n", "").replace(/(<\/NARRATION>\n)/, "$1<PERSISTEDVIEW>PaySlip Voucher View</PERSISTEDVIEW>\n<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n") };
+  for (const [w, y] of Object.entries(bad)) { ok(y !== x && TP.validatePayrollXml(y).length === 1, "the party line: " + w + ": refused"); keep("bad-party-" + w, y, false); }
+}
 {
   // free text cleaned: no-break and other odd spaces, control characters, line breaks; capped
   ok(TP.cleanText("  Salary" + NBSP + "for Oct\t2026\u0007‎  ", 200) === "Salary for Oct 2026", "free text: odd spaces to spaces, control and format characters dropped, trimmed");
@@ -211,8 +253,8 @@ function world(o = {}) {
     Drafts: { get: (cid, id) => drafts[id] || null, load: async () => Object.values(drafts), save: async (cid, d, what) => { drafts[d.id] = JSON.parse(JSON.stringify(d)); log.push("save " + d.id + ": " + what); return true; } },
   };
   const answer = o.answer || ((v) => ({ id: v.id, ok: true, created: 1, vchId: String(100 + posts.length), word: "In Tally" }));
-  const g = { tallyVia: () => o.via || "bridge", Bridge: { st: { version: o.version == null ? "2.5.18" : o.version }, post: async (pl) => { posts.push(pl); log.push("post " + pl.vouchers.map((v) => v.id).join(",")); return { ok: true, results: [answer(pl.vouchers[0], posts.length)] }; } },
-    TCloud: { on: () => true, has: () => o.via === "cloud", postThrough: () => (o.through === undefined ? { version: "2.5.18", computer: "MADEUP-PC" } : o.through) }, Cloud: { api: async (path) => (/^night_entries/.test(String(path)) ? [JSON.parse(JSON.stringify(o.entry || E()))] : o.jobs || []) } };
+  const g = { tallyVia: () => o.via || "bridge", Bridge: { st: { version: o.version == null ? "2.5.30" : o.version }, post: async (pl) => { posts.push(pl); log.push("post " + pl.vouchers.map((v) => v.id).join(",")); return { ok: true, results: [answer(pl.vouchers[0], posts.length)] }; } },
+    TCloud: { on: () => true, has: () => o.via === "cloud", postThrough: () => (o.through === undefined ? { version: "2.5.30", computer: "MADEUP-PC" } : o.through) }, Cloud: { api: async (path) => (/^night_entries/.test(String(path)) ? [JSON.parse(JSON.stringify(o.entry || E()))] : o.jobs || []) } };
   const rpc = async (fn, a) => { log.push(fn); if (fn === "entry_claim" && o.claim) return o.claim; return { ok: true, a }; };
   const env = { g, A, rpc, co: Object.assign({ id: "c1", payrollMethod: { value: "tally" }, payHeadPlan: { "earn:Basic": "Basic Pay" } }, o.co || {}),
     recheck: async () => o.recheck || "", books: { salary: o.rows || ROWS }, pay: { employees: o.emps || EMPS, heads: o.heads || HEADS }, seen: o.seen };
@@ -232,15 +274,21 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
 }
 {
   let w = world({ version: "2.5.17" }), r = await TPost.approveTallyPayroll(E(), w.env);
-  ok(!r.ok && r.install && r.why === "Install FinCom Bridge 2.5.18 to post Tally Payroll." && !w.log.length, "a bridge older than 2.5.18: “Install FinCom Bridge 2.5.18 to post Tally Payroll”; nothing claimed or sent");
+  ok(!r.ok && r.install && r.why === "Install FinCom Bridge 2.5.30 from the Tally page, then press Post again." && !w.log.length, "a bridge older than 2.5.18: “Install FinCom Bridge 2.5.30 from the Tally page, then press Post again”; nothing claimed or sent");
+  // (next-payroll-xml) 2.5.18 to 2.5.29 refuse the voucher with the salary payable's party line: never sent to one
+  for (const old of ["2.5.18", "2.5.27", "2.5.29"]) {
+    w = world({ version: old }); r = await TPost.approveTallyPayroll(E(), w.env);
+    ok(!r.ok && r.install && r.why === "Install FinCom Bridge 2.5.30 from the Tally page, then press Post again." && !w.log.length && !w.posts.length, "a " + old + " bridge (it would refuse the party line): “Install FinCom Bridge 2.5.30 from the Tally page, then press Post again”; nothing claimed or sent");
+  }
+  ok(/^Install FinCom Bridge 2\.5\.30 from the Tally page, then press Post again\. /.test(TPost.plainPayrollWhy("Failed: FinCom Bridge refused FinComPayrollImport: the payroll posting is not one payroll voucher")), "an older bridge's refusal of the shape (version not known beforehand): the install words, nothing sent");
   w = world({ version: "" }); r = await TPost.approveTallyPayroll(E(), w.env);
   // next-fix-payroll-flow: a bridge FinCom has not heard from is never called old (no "install"); nothing is sent until known
   ok(!r.ok && !r.install && r.unknown && /^Checking which computer will post/.test(r.why) && !w.posts.length, "a bridge whose version FinCom can't tell: not called old, “Checking which computer will post…”, nothing sent");
   w = world({ via: "cloud", through: { version: "2.5.16", computer: "MADEUP-PC" } }); r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && r.install && r.where === "MADEUP-PC" && !w.posts.length, "through the cloud's queue: the bridge it goes to is asked (2.5.16 there: install)");
   w = world({ via: "cloud" }); r = await TPost.approveTallyPayroll(E(), w.env);
-  ok(r.ok && w.posts.length === 1, "through the cloud's queue to a 2.5.18 bridge: posted");
-  ok(TPost.bridgeOk("2.5.18") && TPost.bridgeOk("2.6.0") && TPost.bridgeOk("2.10.1") && !TPost.bridgeOk("2.5.9") && !TPost.bridgeOk("2.5.17"), "versions compared by number (2.10 after 2.5)");
+  ok(r.ok && w.posts.length === 1, "through the cloud's queue to a 2.5.30 bridge: posted");
+  ok(TPost.bridgeOk("2.5.30") && TPost.bridgeOk("2.6.0") && TPost.bridgeOk("2.10.1") && !TPost.bridgeOk("2.5.9") && !TPost.bridgeOk("2.5.17") && !TPost.bridgeOk("2.5.29") && !TPost.bridgeOk("2.5.3"), "versions compared by number (2.10 after 2.5)");
   w = world({ gate: { ok: false, why: "Tally is not connected for ZZ Made Up Traders." } }); r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && /not connected/.test(r.why) && !w.log.length, "Tally not connected: said, nothing claimed");
 }
@@ -288,7 +336,7 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(w.drafts["dc-tp-202610-c1-p1"].state === "failed" && /does not exist/.test(w.drafts["dc-tp-202610-c1-p1"].results["dc-tp-202610-c1-p1"].said), "  the draft keeps Tally's own words too");
   w = world({ answer: (v) => ({ id: v.id, ok: false, message: "The request FinComPayrollImport is not on the bridge's allow-list of requests to Tally (the payroll posting is not one payroll voucher exactly as FinCom builds it); nothing was sent to Tally" }) });
   r = await TPost.approveTallyPayroll(E(), w.env);
-  ok(!r.ok && /FinCom Bridge refused it/.test(r.why), "the bridge's pin refusing it: said plainly");
+  ok(!r.ok && /^Install FinCom Bridge 2\.5\.30 from the Tally page, then press Post again\. .*older and refused this payroll voucher; nothing was sent to Tally/.test(r.why), "the bridge's pin refusing it (an older bridge): install 2.5.30, said plainly: " + r.why);
   w = world({ answer: (v) => ({ id: v.id, ok: false, held: true, message: "Waiting for ZZ Made Up Traders to be opened in Tally on MADEUP-PC: it stays queued and posts by itself.", job: "j1" }) });
   r = await TPost.approveTallyPayroll(E(), w.env);
   ok(r.ok && /queued for the Tally computer/.test(r.words) && w.log.includes("entry_approved"), "queued in the cloud for the Tally computer: approved as a journal is (it posts by itself)");
@@ -382,7 +430,7 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   // settled "not in Tally's copy" (gone, its day not marked): the earlier posting's answer is never this part's
   const OLDX = TP.payrollVoucherXml(TP.payrollVouchers(base({ idOf: (i) => TPost.voucherIdOf("202610", i, "c1") })).vouchers[0]);
   for (const [what, seed] of [["a waiting draft", { state: "waiting" }], ["an earlier send of other contents", { state: "failed", sent: { xml: OLDX, at: "2026-11-30T10:00:00.000Z", via: "bridge:b-made-up", answered: "gone" } }]]) {
-    w = world({ via: "cloud", entry: e2, through: { version: "2.5.18", computer: "MADEUP-PC", id: "b-made-up" }, answer: (v) => ({ id: v.id, ok: false, message: "Failed: Cost Centre 'Mehta, Sunil' does not exist!", fromJob: "j-earlier-0004" }) });
+    w = world({ via: "cloud", entry: e2, through: { version: "2.5.30", computer: "MADEUP-PC", id: "b-made-up" }, answer: (v) => ({ id: v.id, ok: false, message: "Failed: Cost Centre 'Mehta, Sunil' does not exist!", fromJob: "j-earlier-0004" }) });
     w.env.books = { salary: two.rows }; w.env.pay = { employees: two.emps, heads: HEADS };
     w.drafts["dc-tp-202610-c1-p1"] = Object.assign({ id: "dc-tp-202610-c1-p1", dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: "dc-tp-202610-c1-p1", date: "2026-10-31" }], results: {} }, JSON.parse(JSON.stringify(seed)));
     r = await TPost.approveTallyPayroll(e2, w.env);

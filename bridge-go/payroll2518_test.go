@@ -36,30 +36,49 @@ func TestPayrollVoucherShape(t *testing.T) {
 	if checkAllowed(payrollEnv(x)) != nil {
 		t.Fatal("the fixture's request is refused")
 	}
+	pl := "<LEDGERENTRIES.LIST>\n<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n<AMOUNT>78255.71</AMOUNT>\n</LEDGERENTRIES.LIST>\n"
+	if !strings.Contains(x, pl) {
+		t.Fatal("the fixture has no salary payable party line")
+	}
 	emp := x[strings.Index(x, "<EMPLOYEEENTRIES.LIST>") : strings.Index(x, "</EMPLOYEEENTRIES.LIST>")+len("</EMPLOYEEENTRIES.LIST>\n")]
 	bad := map[string]string{
-		"a ledger line (2.5.26: none)":   strings.Replace(x, "</CATEGORYENTRY.LIST>\n", "</CATEGORYENTRY.LIST>\n<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>78255.71</AMOUNT>\n</ALLLEDGERENTRIES.LIST>\n", 1),
-		"no payable ledger (party)":      strings.Replace(x, "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>\n", "", 1),
-		"a blank payable ledger":         strings.Replace(x, "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>", "<PARTYLEDGERNAME> </PARTYLEDGERNAME>", 1),
-		"not a pay slip (ASPAYSLIP No)":  strings.Replace(x, "<ASPAYSLIP>Yes</ASPAYSLIP>", "<ASPAYSLIP>No</ASPAYSLIP>", 1),
-		"another entry mode":             strings.Replace(x, "<VCHENTRYMODE>Payslip</VCHENTRYMODE>", "<VCHENTRYMODE>Accounting</VCHENTRYMODE>", 1),
-		"as cost centres (ISCOSTCENTRE)": strings.Replace(x, "<ISCOSTCENTRE>No</ISCOSTCENTRE>", "<ISCOSTCENTRE>Yes</ISCOSTCENTRE>", 1),
-		"no pay slip flags":              strings.Replace(x, "<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n", "", 1),
-		"an employee's sort order wrong": strings.Replace(x, "<EMPLOYEESORTORDER>2</EMPLOYEESORTORDER>", "<EMPLOYEESORTORDER>3</EMPLOYEESORTORDER>", 1),
-		"an employee's sort order gone":  strings.Replace(x, "<EMPLOYEESORTORDER>1</EMPLOYEESORTORDER>\n", "", 1),
-		"a pay head's sort order wrong":  strings.Replace(x, "<PAYHEADSORTORDER>2</PAYHEADSORTORDER>", "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", 1),
-		"a pay head's sort order 0":      strings.Replace(x, "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", "<PAYHEADSORTORDER>0</PAYHEADSORTORDER>", 1),
-		"a sort order with a space":      strings.Replace(x, "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", "<PAYHEADSORTORDER> 1</PAYHEADSORTORDER>", 1),
-		"alter, not create":              strings.Replace(x, `ACTION="Create"`, `ACTION="Alter"`, 1),
-		"a REMOTEID":                     strings.Replace(x, `OBJVIEW="PaySlip Voucher View">`, `OBJVIEW="PaySlip Voucher View" REMOTEID="abcd-1234">`, 1),
-		"an extra element":               strings.Replace(x, "</NARRATION>", "</NARRATION>\n<ISOPTIONAL>Yes</ISOPTIONAL>", 1),
-		"a comment":                      strings.Replace(x, "</NARRATION>", "<!-- x --></NARRATION>", 1),
-		"CDATA":                          strings.Replace(x, "</NARRATION>", "<![CDATA[x]]></NARRATION>", 1),
-		"an amount changed":              strings.Replace(x, "<AMOUNT>-45500.00</AMOUNT>", "<AMOUNT>-45400.00</AMOUNT>", 1),
-		"a wrong sign":                   strings.Replace(x, "<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>", "<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>", 1),
-		"a second voucher":               x + x,
-		"the same employee twice (case)": strings.Replace(x, emp, emp+strings.Replace(emp, "Rohan Madeup", "ROHAN MADEUP ", 1), 1),
-		"an 11-digit amount":             strings.Replace(x, "<AMOUNT>-45500.00</AMOUNT>", "<AMOUNT>-10000000000.00</AMOUNT>", 1),
+		// 2.5.30: one ledger line, the salary payable's, before the category; never another, never elsewhere
+		"a ledger line after the employees":  strings.Replace(x, "</CATEGORYENTRY.LIST>\n", "</CATEGORYENTRY.LIST>\n<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>Salary Payable</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<AMOUNT>78255.71</AMOUNT>\n</ALLLEDGERENTRIES.LIST>\n", 1),
+		"no party line":                      strings.Replace(x, pl, "", 1),
+		"the party line twice":               strings.Replace(x, pl, pl+pl, 1),
+		"a pay head's ledger line too":       strings.Replace(x, pl, pl+"<LEDGERENTRIES.LIST>\n<LEDGERNAME>Basic Pay</LEDGERNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<ISPARTYLEDGER>No</ISPARTYLEDGER>\n<AMOUNT>-46774.19</AMOUNT>\n</LEDGERENTRIES.LIST>\n", 1),
+		"the party line as ALLLEDGERENTRIES": strings.Replace(strings.Replace(x, "<LEDGERENTRIES.LIST>", "<ALLLEDGERENTRIES.LIST>", 1), "</LEDGERENTRIES.LIST>", "</ALLLEDGERENTRIES.LIST>", 1),
+		"the party line another ledger":      strings.Replace(x, "<LEDGERNAME>Salary Payable</LEDGERNAME>", "<LEDGERNAME>Salary Payable 2</LEDGERNAME>", 1),
+		"the party line in another case":     strings.Replace(x, "<LEDGERNAME>Salary Payable</LEDGERNAME>", "<LEDGERNAME>SALARY PAYABLE</LEDGERNAME>", 1),
+		"the party line a paisa off":         strings.Replace(x, "<AMOUNT>78255.71</AMOUNT>", "<AMOUNT>78255.72</AMOUNT>", 1),
+		"the party line rounded":             strings.Replace(x, "<AMOUNT>78255.71</AMOUNT>", "<AMOUNT>78256.00</AMOUNT>", 1),
+		"the party line negative":            strings.Replace(x, "<AMOUNT>78255.71</AMOUNT>", "<AMOUNT>-78255.71</AMOUNT>", 1),
+		"the party line deemed positive":     strings.Replace(x, pl, strings.Replace(pl, "<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>", "<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>", 1), 1),
+		"the party line not the party":       strings.Replace(x, "<ISPARTYLEDGER>Yes</ISPARTYLEDGER>", "<ISPARTYLEDGER>No</ISPARTYLEDGER>", 1),
+		"the party line after the category":  strings.Replace(strings.Replace(x, pl, "", 1), "</CATEGORYENTRY.LIST>\n", "</CATEGORYENTRY.LIST>\n"+pl, 1),
+		"a VOUCHERNUMBER":                    strings.Replace(x, "</VOUCHERTYPENAME>\n", "</VOUCHERTYPENAME>\n<VOUCHERNUMBER>1</VOUCHERNUMBER>\n", 1),
+		"2.5.26's order and ISCOSTCENTRE":    strings.Replace(strings.Replace(x, "<PERSISTEDVIEW>PaySlip Voucher View</PERSISTEDVIEW>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n", "", 1), "</NARRATION>\n", "</NARRATION>\n<PERSISTEDVIEW>PaySlip Voucher View</PERSISTEDVIEW>\n<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n", 1),
+		"no payable ledger (party)":          strings.Replace(x, "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>\n", "", 1),
+		"a blank payable ledger":             strings.Replace(x, "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>", "<PARTYLEDGERNAME> </PARTYLEDGERNAME>", 1),
+		"not a pay slip (ASPAYSLIP No)":      strings.Replace(x, "<ASPAYSLIP>Yes</ASPAYSLIP>", "<ASPAYSLIP>No</ASPAYSLIP>", 1),
+		"another entry mode":                 strings.Replace(x, "<VCHENTRYMODE>Payslip</VCHENTRYMODE>", "<VCHENTRYMODE>Accounting</VCHENTRYMODE>", 1),
+		"as cost centres (ISCOSTCENTRE)":     strings.Replace(x, "<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n", "<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n<ISCOSTCENTRE>Yes</ISCOSTCENTRE>\n", 1),
+		"no pay slip flags":                  strings.Replace(x, "<ASPAYSLIP>Yes</ASPAYSLIP>\n<VCHENTRYMODE>Payslip</VCHENTRYMODE>\n", "", 1),
+		"an employee's sort order wrong":     strings.Replace(x, "<EMPLOYEESORTORDER>2</EMPLOYEESORTORDER>", "<EMPLOYEESORTORDER>3</EMPLOYEESORTORDER>", 1),
+		"an employee's sort order gone":      strings.Replace(x, "<EMPLOYEESORTORDER>1</EMPLOYEESORTORDER>\n", "", 1),
+		"a pay head's sort order wrong":      strings.Replace(x, "<PAYHEADSORTORDER>2</PAYHEADSORTORDER>", "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", 1),
+		"a pay head's sort order 0":          strings.Replace(x, "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", "<PAYHEADSORTORDER>0</PAYHEADSORTORDER>", 1),
+		"a sort order with a space":          strings.Replace(x, "<PAYHEADSORTORDER>1</PAYHEADSORTORDER>", "<PAYHEADSORTORDER> 1</PAYHEADSORTORDER>", 1),
+		"alter, not create":                  strings.Replace(x, `ACTION="Create"`, `ACTION="Alter"`, 1),
+		"a REMOTEID":                         strings.Replace(x, `OBJVIEW="PaySlip Voucher View">`, `OBJVIEW="PaySlip Voucher View" REMOTEID="abcd-1234">`, 1),
+		"an extra element":                   strings.Replace(x, "</NARRATION>", "</NARRATION>\n<ISOPTIONAL>Yes</ISOPTIONAL>", 1),
+		"a comment":                          strings.Replace(x, "</NARRATION>", "<!-- x --></NARRATION>", 1),
+		"CDATA":                              strings.Replace(x, "</NARRATION>", "<![CDATA[x]]></NARRATION>", 1),
+		"an amount changed":                  strings.Replace(x, "<AMOUNT>-45500.00</AMOUNT>", "<AMOUNT>-45400.00</AMOUNT>", 1),
+		"a wrong sign":                       strings.Replace(x, "<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>", "<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>", 1),
+		"a second voucher":                   x + x,
+		"the same employee twice (case)":     strings.Replace(x, emp, emp+strings.Replace(emp, "Rohan Madeup", "ROHAN MADEUP ", 1), 1),
+		"an 11-digit amount":                 strings.Replace(x, "<AMOUNT>-45500.00</AMOUNT>", "<AMOUNT>-10000000000.00</AMOUNT>", 1),
 	}
 	for why, y := range bad {
 		if payrollVoucherShape(y) == "" {
@@ -77,6 +96,7 @@ func TestPayrollVoucherShape(t *testing.T) {
 	}
 	mk := func(n int) string {
 		head := x[:strings.Index(x, "<EMPLOYEEENTRIES.LIST>")]
+		head = strings.Replace(head, "<AMOUNT>78255.71</AMOUNT>", "<AMOUNT>"+strconv.Itoa(n*45500)+".00</AMOUNT>", 1) // the party line: the net of n employees
 		tail := x[strings.LastIndex(x, "</EMPLOYEEENTRIES.LIST>\n")+len("</EMPLOYEEENTRIES.LIST>\n"):]
 		return head + strings.Join(many[:n], "") + tail
 	}
@@ -258,6 +278,7 @@ func TestPayrollImportOwnID(t *testing.T) {
 func payrollBuild(t *testing.T, n, k int, name func(i, j int) string) string {
 	x := payrollFixture(t)
 	head := x[:strings.Index(x, "<EMPLOYEEENTRIES.LIST>")]
+	head = strings.Replace(head, "<AMOUNT>78255.71</AMOUNT>", fmt.Sprintf("<AMOUNT>%d.00</AMOUNT>", n*k), 1) // 2.5.30: the party line, the net
 	tail := x[strings.LastIndex(x, "</EMPLOYEEENTRIES.LIST>\n")+len("</EMPLOYEEENTRIES.LIST>\n"):]
 	var b strings.Builder
 	for i := 0; i < n; i++ {
@@ -301,6 +322,9 @@ func TestPayrollTextPrintable(t *testing.T) {
 		}
 		set := func(w string) string {
 			y := strings.Replace(x, ">"+v+"<", ">"+w+"<", 1)
+			if f == "the payable ledger" { // 2.5.30: the party and its line name the same ledger
+				y = strings.ReplaceAll(x, ">"+v+"<", ">"+w+"<")
+			}
 			if f == "the voucher type" {
 				y = strings.Replace(y, `VCHTYPE="Payroll"`, `VCHTYPE="`+w+`"`, 1)
 			}

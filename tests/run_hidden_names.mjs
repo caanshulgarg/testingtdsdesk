@@ -50,6 +50,7 @@ const x = fs.readFileSync(new URL("./fixtures/payroll_voucher.xml", import.meta.
 ok(TP.validatePayrollXml(x).length === 0, "the fixture as it is");
 const exact = x.replace("<EMPLOYEENAME>Rohan Madeup</EMPLOYEENAME>", "<EMPLOYEENAME>Rohan Madeup&#13;&#10;</EMPLOYEENAME>")
   .replace("<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>", "<PARTYLEDGERNAME>Salary&#9;Payable</PARTYLEDGERNAME>")
+  .replace("<LEDGERNAME>Salary Payable</LEDGERNAME>", "<LEDGERNAME>Salary&#9;Payable</LEDGERNAME>")   // 2.5.30: the party line names it as the party
   .replace("<CATEGORY>Primary Cost Category</CATEGORY>", "<CATEGORY>&#4; Primary Cost Category&#160;</CATEGORY>");
 ok(exact !== x && TP.validatePayrollXml(exact).length === 0, "names as Tally holds them (&#13;&#10;, &#9;, &#4;, &#160;): taken " + (TP.validatePayrollXml(exact)[0] || ""));
 ok(TP.validatePayrollXml(x.replace("(3 employees)", "(3&#13;&#10;employees)")).length === 1, "a line break in the narration: refused");

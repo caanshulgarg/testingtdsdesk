@@ -21,6 +21,7 @@ night's payroll_now, the bridge and Tally faked. Every name and figure is invent
      Done, Keep) and Same as last month ("Copied from ... Change any figure."), nothing posted without Post
 Screenshots (1440x900, scale 2) into SHOTS (default: none) as redesign-*.png. REDESIGN_PORT (8487)."""
 import os, sys, json, subprocess, threading, functools, http.server, tempfile, re
+from decimal import Decimal
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from playwright.sync_api import sync_playwright
@@ -140,8 +141,10 @@ ok(any("not a pay head in Tally" in w for w in N["needNotHead"]) and N["needNotH
 ok(N["savedKeys"][:8] == list(MAPPED.keys()) and N["savedKeys"][8:] == ["earn:Bonus"] and N["savedInfo"]["method"] == "tally" and N["savedInfo"]["out"] == [] and N["savedAs"], "Save matching: the table's order kept, a head of another month kept after it, the method and who (%s)" % N["savedKeys"])
 x = N["xml"]
 ok(N["vMissing"] == [] and N["vProblems"] == [] and N["vPayable"] == "Salary Payable", "the voucher from the table: nothing missing, the payable the table's net line (%s %s)" % (N["vMissing"], N["vProblems"][:1]))
-ok(x.count("<PAYHEADNAME>Basic Pay</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>House Rent Allowance</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>GMC</PAYHEADNAME>") == 5 and "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>" in x and "<LEDGERNAME>" not in x,
-   "the voucher XML uses the table's pay heads (Basic Pay, House Rent Allowance, GMC), the net to Salary Payable")
+ok(x.count("<PAYHEADNAME>Basic Pay</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>House Rent Allowance</PAYHEADNAME>") == 8 and x.count("<PAYHEADNAME>GMC</PAYHEADNAME>") == 5 and "<PARTYLEDGERNAME>Salary Payable</PARTYLEDGERNAME>" in x
+   and re.findall(r"<LEDGERNAME>(.*?)</LEDGERNAME>", x) == ["Salary Payable"] and x.count("<ISPARTYLEDGER>Yes</ISPARTYLEDGER>") == 1 and "ALLLEDGERENTRIES" not in x
+   and Decimal(re.search(r"<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n<AMOUNT>(.*?)</AMOUNT>", x).group(1)) == -sum(Decimal(a) for a in re.findall(r"<EMPLOYEESORTORDER>\d+</EMPLOYEESORTORDER>\n<AMOUNT>(.*?)</AMOUNT>", x)),
+   "the voucher XML uses the table's pay heads (Basic Pay, House Rent Allowance, GMC), the net to Salary Payable (2.5.30: its one party line, the employees' sum to the paisa)")
 ok(N["v2Missing"] == ["earn:HRA"], "a head the table puts on a ledger that is no pay head: asked for, never another pay head quietly (%s)" % N["v2Missing"])
 sp = N["split"]
 ok("part" in sp and len(sp["part"]) == 1 and len(sp["rest"]) == 1 and sp["part"][0]["n"] == 5 and sp["rest"][0]["n"] == 3 and sorted(sp["rest"][0]["names"]) == sorted(NOPF) and not set(sp["part"][0]["names"]) & set(sp["rest"][0]["names"]),
@@ -187,7 +190,7 @@ SEED = """([data, extra]) => { S.firm.firmName = "Sample & Co"; extra = extra ||
   b.payroll = {book: "b1", at: "", employees: data.emps.map((name, i) => ({guid: "e" + i, name, parent: "Staff", category: "Primary Cost Category", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
     heads: Object.fromEntries(H.map((h) => [h, {type: data.heads[h][0], stat: data.heads[h][1], it: ""}])), allocs: al, pays: [], vouchers: {pv1: {alter: 1, day: "2026-10-31", type: "Payroll", no: "45"}}};
   S.books = b;
-  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.25", caps: ["payrollEmployees"]}, answer: "ok", vno: 100, journal: null, co: null,
+  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.30", caps: ["payrollEmployees"]}, answer: "ok", vno: 100, journal: null, co: null,
     cloudCo: null, cloudDown: false, claimNo: false, failIds: [], forceTp: false, nowKind: null, pushes: 0};
   // the firm account's push of the client's record to FinCom's cloud, and the cloud's copy read back (down: nothing arrives)
   window.cloudPushNow = async () => { const F = window.__f; F.pushes++; if (!F.cloudDown) F.cloudCo = JSON.parse(JSON.stringify(S.companies.c1)); };
@@ -258,7 +261,7 @@ try:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.25.exe", "version": "2.5.25", "sha256": "ab" * 32}})))
+        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.30.exe", "version": "2.5.30", "sha256": "ab" * 32}})))
         pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
         ok(pg.evaluate(SEED, [DATA, {}]) > 0, "the made-up company, its Tally payroll, the cloud, the night and the bridge faked"); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
 
@@ -382,7 +385,7 @@ try:
         # a fresh page: November kept and the matching saved (as the cloud has them), nothing of November in Tally yet
         kept = pg.evaluate("() => JSON.parse(JSON.stringify(S.books.salary))"); saved = F(pg, "co")
         pg.close(); pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.25.exe", "version": "2.5.25", "sha256": "ab" * 32}})))
+        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.30.exe", "version": "2.5.30", "sha256": "ab" * 32}})))
         pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
         pg.evaluate(SEED, [DATA, {"salary": kept, "co": {"payrollLines": saved["payrollLines"], "payrollLinesInfo": saved["payrollLinesInfo"], "payrollMethod": saved["payrollMethod"], "payrollFormats": []}}]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
         pg.evaluate("(j) => { window.__f.journal = j; return true; }", jv)
@@ -479,7 +482,7 @@ try:
 
         print("== 5. a client set up before the table; part 1 in two vouchers, the second refused")
         pg.close(); pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.25.exe", "version": "2.5.25", "sha256": "ab" * 32}})))
+        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.30.exe", "version": "2.5.30", "sha256": "ab" * 32}})))
         pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
         old = {"payrollMethod": {"value": "tally", "by": "Made-up Person", "at": "2026-11-01T10:00:00Z", "from": "set"}, "payrollPayable": "Salary Payable",
                "payHeadPlan": {"earn:Basic": "Basic Pay", "earn:Special Allowance": "Special Allowance", "earn:HRA": "House Rent Allowance", "pfEmp": "PF Employee 12%", "tds": "Income Tax", "pt": "Professional Tax", "ded:GMC": "GMC"}, "payrollFormats": []}

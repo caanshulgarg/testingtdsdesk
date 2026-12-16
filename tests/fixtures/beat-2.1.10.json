@@ -1,7 +1,7 @@
 {
   "addonSilent": [],
   "allowlist": {
-    "hash": "bf2b82ca3c0af1f960513ec5b4a8ffe2793013871aa13ba8453b6db9f097bf6f",
+    "hash": "0246864b97393598ecd42111b4fbb836b1342741cf0ce1160baa74d6117457ee",
     "measured": false
   },
   "autoUpdate": true,
@@ -150,6 +150,6 @@
     "offered": ""
   },
   "updating": false,
-  "version": "2.5.29",
+  "version": "2.5.30",
   "windowsUser": ""
 }

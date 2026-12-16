@@ -51,8 +51,10 @@ func exLedAnswer(rows [][3]string) string {
 // a payroll voucher in FinCom's shape (cleaned names), one pay head an employee
 func exVoucher(payable, cat string, emps []string, head string) string {
 	v := `<VOUCHER VCHTYPE="Payroll" ACTION="Create" OBJVIEW="` + payrollView + `">` + "\n" +
-		"<DATE>20261130</DATE>\n<EFFECTIVEDATE>20261130</EFFECTIVEDATE>\n<VOUCHERTYPENAME>Payroll</VOUCHERTYPENAME>\n<PARTYLEDGERNAME>" + payable + "</PARTYLEDGERNAME>\n<NARRATION>TDSDesk:zz-exact | Salary for Nov 2026</NARRATION>\n" +
-		"<PERSISTEDVIEW>" + payrollView + "</PERSISTEDVIEW>\n<VCHENTRYMODE>" + payrollMode + "</VCHENTRYMODE>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<ISCOSTCENTRE>No</ISCOSTCENTRE>\n<CATEGORYENTRY.LIST>\n<CATEGORY>" + cat + "</CATEGORY>\n"
+		"<DATE>20261130</DATE>\n<EFFECTIVEDATE>20261130</EFFECTIVEDATE>\n<VOUCHERTYPENAME>Payroll</VOUCHERTYPENAME>\n<PARTYLEDGERNAME>" + payable + "</PARTYLEDGERNAME>\n" +
+		"<PERSISTEDVIEW>" + payrollView + "</PERSISTEDVIEW>\n<ASPAYSLIP>Yes</ASPAYSLIP>\n<VCHENTRYMODE>" + payrollMode + "</VCHENTRYMODE>\n<NARRATION>TDSDesk:zz-exact | Salary for Nov 2026</NARRATION>\n" +
+		"<LEDGERENTRIES.LIST>\n<LEDGERNAME>" + payable + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n<AMOUNT>" + strconv.Itoa(1000*len(emps)) + ".00</AMOUNT>\n</LEDGERENTRIES.LIST>\n" +
+		"<CATEGORYENTRY.LIST>\n<CATEGORY>" + cat + "</CATEGORY>\n"
 	for i, e := range emps {
 		v += "<EMPLOYEEENTRIES.LIST>\n<EMPLOYEENAME>" + e + "</EMPLOYEENAME>\n<EMPLOYEESORTORDER>" + strconv.Itoa(i+1) + "</EMPLOYEESORTORDER>\n<AMOUNT>-1000.00</AMOUNT>\n" +
 			"<PAYHEADALLOCATIONS.LIST>\n<PAYHEADNAME>" + head + "</PAYHEADNAME>\n<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n<PAYHEADSORTORDER>1</PAYHEADSORTORDER>\n<AMOUNT>-1000.00</AMOUNT>\n</PAYHEADALLOCATIONS.LIST>\n</EMPLOYEEENTRIES.LIST>\n"
@@ -128,12 +130,12 @@ func TestExactNamesPayroll(t *testing.T) {
 	for _, w := range []string{"<EMPLOYEENAME>Made Up One&#13;&#10;</EMPLOYEENAME>", "<EMPLOYEENAME>Made&#9;Up Two</EMPLOYEENAME>", "<EMPLOYEENAME>Made  Up Three</EMPLOYEENAME>",
 		"<EMPLOYEENAME>Made Up Four</EMPLOYEENAME>" /* the reserved-name marker alone: as FinCom wrote it (F4) */, "<EMPLOYEENAME>Made Up&#160;Five</EMPLOYEENAME>", "<EMPLOYEENAME>Made Up Six</EMPLOYEENAME>",
 		"<PAYHEADNAME>Basic Made Up&#13;&#10;</PAYHEADNAME>", "<PARTYLEDGERNAME>Salary Made Up Payable </PARTYLEDGERNAME>", "<CATEGORY>Made Up Category&#9;</CATEGORY>",
-		"<VOUCHERTYPENAME>Payroll</VOUCHERTYPENAME>", "<NARRATION>TDSDesk:zz-exact | Salary for Nov 2026</NARRATION>"} {
+		"<LEDGERNAME>Salary Made Up Payable </LEDGERNAME>" /* 2.5.30: the party line's ledger, rewritten as the party */, "<VOUCHERTYPENAME>Payroll</VOUCHERTYPENAME>", "<NARRATION>TDSDesk:zz-exact | Salary for Nov 2026</NARRATION>"} {
 		if !strings.Contains(y, w) {
 			t.Errorf("not as Tally holds it: %q", w)
 		}
 	}
-	if n != 4+6+1+1 { // four employees, the pay head six times, the payable and the category
+	if n != 4+6+2+1 { // four employees, the pay head six times, the payable twice (the party and its line, 2.5.30) and the category
 		t.Errorf("names changed: %d", n)
 	}
 	if why := payrollVoucherShape(y); why != "" {

@@ -219,7 +219,7 @@ def approve_flow(br, w, kind):
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
     A = lambda: pg.evaluate("() => window.__ap")
-    ok(pg.evaluate(MOCK, "2.5.18") > 0, kind + " 8. the cloud, the bridge (2.5.18) and Tally faked")
+    ok(pg.evaluate(MOCK, "2.5.30") > 0, kind + " 8. the cloud, the bridge (2.5.30) and Tally faked")
     pg.evaluate("() => { const co = S.companies.c1; co.payHeadPlan = {'earn:Basic': 'Basic Pay'}; return true; }")
     pg.click("[data-pick=journal]"); settle(pg, 250)
     pg.set_input_files("[data-sheet-in]", FILES["A"]); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 300)
@@ -266,7 +266,7 @@ def approve_flow(br, w, kind):
     pg.evaluate("() => { S.books.payroll.employees.push({guid: 'e9', name: 'Mehta, Sunil', parent: 'Staff', category: 'Primary Cost Category', group: false, pan: '', joined: '', left: '', designation: '', gone: false}); Bridge.st = Object.assign({}, Bridge.st, {version: '2.5.17'}); return true; }")
     remount(pg)
     ins = pg.inner_text("[data-install]") if pg.locator("[data-install]").count() else ""
-    ok("Install FinCom Bridge 2.5.18 to post Tally Payroll" in ins and "2.5.17" in ins and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in ins and pg.locator("[data-approve]").count() == 0, kind + " 8. bridge 2.5.17: the install line, the " + LATEST_V + " download (latest.json), no Approve")
+    ok("Install FinCom Bridge 2.5.30 from the Tally page, then press Post again" in ins and "2.5.17" in ins and pg.locator("[data-install] [data-bridge-download]").get_attribute("href").startswith("assets/bridge-go/FinComBridge-Setup-" + LATEST_V + ".exe") and ("Download FinCom Bridge " + LATEST_V) in ins and pg.locator("[data-approve]").count() == 0, kind + " 8. bridge 2.5.17: the install line, the " + LATEST_V + " download (latest.json), no Approve")
     if w > 600: shot(pg, "9-tally-bridge-too-old", kind)
     ok(len(A()["posts"]) == 1, kind + " 8. nothing more posted")
     if w < 600: ok(noside(pg), kind + " 8. no sideways scroll")
@@ -519,7 +519,7 @@ def run_now_approve(br, w, kind, tally):
     pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=LATEST))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
     pg.evaluate(SEED, [DATA, "owner"]); pg.wait_for_selector("[data-payroll]", timeout=15000); settle(pg)
-    pg.evaluate(MOCK, "2.5.18"); pg.evaluate(NOWSRV)
+    pg.evaluate(MOCK, "2.5.30"); pg.evaluate(NOWSRV)
     pg.evaluate("() => { const co = S.companies.c1; co.payHeadPlan = {'earn:Basic': 'Basic Pay'}; co.payrollPayable = 'Salary Payable'; return true; }")
     A = lambda: pg.evaluate("() => window.__ap")
     what = "Tally Payroll entry" if tally else "journal"

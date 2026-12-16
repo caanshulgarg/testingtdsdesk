@@ -225,7 +225,7 @@ SEED = """([data, o]) => { S.firm.firmName = "Sample & Co"; o = o || {};
   if (o.dup2) { const d = data.dup, p = S.books.payroll; d.earn.forEach(([h, a]) => p.allocs.push({guid: d.guid, day: d.day, head: h, employee: "Bina Rao", amt: -a / 4})); }
   // a salary journal to the payable naming Divya Shah (it may carry everyone's salary)
   if (o.journal) S.books.vouchers = (S.books.vouchers || []).concat([{id: "j7", date: "20261128", type: "Journal", no: "7", narr: "Salary Nov paid incl Divya Shah and staff", cancel: false, opt: false, ent: [{l: "Salary", a: -500000}, {l: "Salary Payable", a: 500000}]}]);
-  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.29", caps: ["payrollEmployees"]}, vno: 100, cloudCo: null, pushes: 0,
+  window.__f = {posts: [], rpc: [], entry: null, toasts: [], fn: [], items: {}, bridge: {version: "2.5.30", caps: ["payrollEmployees"]}, vno: 100, cloudCo: null, pushes: 0,
     order: [], line: {state: "open", read: "2026-12-15T09:00:00Z", reading: false}, updates: 0, fresh: 0, into: 0, onRead: null, refuse: [], readMs: 1200};
   window.cloudPushNow = async () => { const F = window.__f; F.pushes++; F.cloudCo = JSON.parse(JSON.stringify(S.companies.c1)); };
   const LED = Object.keys(b.under || {});
@@ -307,7 +307,7 @@ try:
         br = p.chromium.launch()
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.29.exe", "version": "2.5.29", "sha256": "ab" * 32}})))
+        pg.route("**/assets/bridge-go/latest.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"setup": {"url": "FinComBridge-Setup-2.5.30.exe", "version": "2.5.30", "sha256": "ab" * 32}})))
         pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(READY); pg.wait_for_timeout(300)
 
         print("== 1. the Tally computer offline, then back: the press carries on by itself; Tally's latest read first")

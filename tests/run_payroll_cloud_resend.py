@@ -62,7 +62,7 @@ import socket
 def free_port():   # a port nothing else here listens on (the suites' fixed ports are taken by other runs)
     with socket.socket() as so: so.bind(("127.0.0.1", 0)); return so.getsockname()[1]
 FS.PORT = int(os.environ.get("FAKE_SUPA_PORT") or free_port())
-FS.T["tally_devices"].append({"id": DA, "firm_id": FIRM, "name": "SRV9 · made-up-a", "key_hash": hashlib.sha256(KEY.encode()).hexdigest(), "revoked": False, "info": info, "wake_token": "w" * 64, "version": "2.5.18"})
+FS.T["tally_devices"].append({"id": DA, "firm_id": FIRM, "name": "SRV9 · made-up-a", "key_hash": hashlib.sha256(KEY.encode()).hexdigest(), "revoked": False, "info": info, "wake_token": "w" * 64, "version": "2.5.30"})
 FS.T["tally_companies"].append({"firm_id": FIRM, "company": CO, "client_id": "c1", "device_id": DA, "book_id": PS.BK})
 orig_rpc = FS.rpc
 def pg_rpc(fn, a):
@@ -83,7 +83,7 @@ fn = subprocess.Popen([DENO, "run", "--allow-net", "--allow-env", "--allow-read"
 log = []
 threading.Thread(target=lambda: [log.append(l) for l in fn.stdout], daemon=True).start()
 atexit.register(lambda: (fn.kill(), shutil.rmtree(wrap, ignore_errors=True)))
-ME = {"id": BA, "computer": "SRV9", "user": "SRV9\\made-up-a", "mode": "main", "runMode": "user", "version": "2.5.18", "port": 9101}
+ME = {"id": BA, "computer": "SRV9", "user": "SRV9\\made-up-a", "mode": "main", "runMode": "user", "version": "2.5.30", "port": 9101}
 def call(body):
     rq = urllib.request.Request("http://127.0.0.1:%d/" % PORT, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-fincom-device": KEY})
     try: r = urllib.request.urlopen(rq, timeout=60); return r.status, json.loads(r.read())
@@ -92,7 +92,7 @@ def call(body):
         try: return e.code, json.loads(t)
         except ValueError: return e.code, {"error": t.decode(errors="replace")[:300], "log": "".join(log)[-600:]}
 def take():
-    ids_from_pg(); c, r = call({"kind": "posts_take", "version": "2.5.18", "bridge": ME}); return (r or {}).get("job") if c == 200 else {"error": (c, r)}
+    ids_from_pg(); c, r = call({"kind": "posts_take", "version": "2.5.30", "bridge": ME}); return (r or {}).get("job") if c == 200 else {"error": (c, r)}
 def report(i, res):   # the bridge's report as tally-ingest stores it: the results, the status by the queue's own rule
     db.sql("set role service_role; update tally_post_jobs set status = (tally_post_job_settle('running', false, payload, %s::jsonb, %s::jsonb) ->> 'status'), results = %s::jsonb, items = %s::jsonb, done = 1 where id = %s"
            % (q(json.dumps(res)), q(json.dumps([{"id": PART, "kind": "voucher", "state": "failed"}])), q(json.dumps(res)), q(json.dumps([{"id": PART, "kind": "voucher", "state": "failed"}])), q(i)))

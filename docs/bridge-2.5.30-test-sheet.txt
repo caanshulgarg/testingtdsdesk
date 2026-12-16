@@ -1,0 +1,24 @@
+FINCOM BRIDGE 2.5.30 - TEST SHEET (2.5.29's sheet, docs/bridge-2.5.29-test-sheet.txt, still applies; 2.5.30's changes here)
+
+File:        FinComBridge-Setup-2.5.30.exe (the fingerprint: assets-test/bridge-go/FinComBridge-Setup-2.5.30.exe.sha256)
+             The paper: docs/bridge-2.5.30-notes.md. Branch next-payroll-xml.
+
+2.5.30 adds no request. It changes the shape of one, FinComPayrollImport (the Tally Payroll voucher: the salary payable's
+party line, LEDGERENTRIES.LIST with ISPARTYLEDGER Yes and the net, the header in the order Tally took by XML import).
+FinComPayrollImport stays "not yet measured" on the allow-list until item 1 is done. The same rules as before: each
+request stopped at 2 s, one request at a time, postings first, never while someone is typing in Tally, only this user's
+own Tally, tally.ini never written. Use the test company ZZ TEST (Payroll on) with made-up names.
+
+ 1. Time the payroll voucher (FinComPayrollImport) against the 2 s rule, at 100 made-up employees.
+    Check: FinCom's Payroll page for ZZ TEST, a month of 100 made-up employees, Post. You should see one
+    FinComPayrollImport request a part, each answered well under 2 s, and Tally's reply "created 1 of 1". Put the
+    worst time seen on the allow-list (allowlist.go and docs/tally-allowlist.md) before release.
+ 2. The voucher Tally takes.
+    Check: post one made-up month of 3 employees with Salary Payable as the payable. You should see "created 1 of 1"
+    (never "exceptions 1"), and in Tally a Payroll voucher in the Pay Slip view, Salary Payable as its Account with the
+    net, each employee with their pay heads, and the ledger side (each pay head and Salary Payable) adding up to nil.
+ 3. An older bridge.
+    Check: with 2.5.29 installed, press Post. You should see FinCom say "Install FinCom Bridge 2.5.30 from the Tally
+    page, then press Post again", and nothing sent to Tally.
+ 4. Nothing else changes. Post an ordinary made-up voucher to ZZ TEST. Check: created 1 of 1, under 2 s; while
+    someone is typing in Tally it waits until the typing stops, then goes; the bridge keeps its id, port and link.

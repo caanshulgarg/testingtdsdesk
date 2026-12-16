@@ -14,7 +14,7 @@ import (
 )
 
 func TestR2520Version(t *testing.T) {
-	if BridgeVersion != "2.5.29" /* 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go) */ || !newerVersion("2.5.20", "2.5.19") || newerVersion("2.5.19", "2.5.20") { // 2.5.25 (r2525version_test.go); 2.5.24 (r2524version_test.go); 2.5.23 (r2523version_test.go); 2.5.22 (r2522version_test.go); 2.5.21 (r2521version_test.go)
+	if BridgeVersion != "2.5.30" /* 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go) */ || !newerVersion("2.5.20", "2.5.19") || newerVersion("2.5.19", "2.5.20") { // 2.5.25 (r2525version_test.go); 2.5.24 (r2524version_test.go); 2.5.23 (r2523version_test.go); 2.5.22 (r2522version_test.go); 2.5.21 (r2521version_test.go)
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.20-test-sheet.txt", "../docs/bridge-2.5.20-notes.md"} {

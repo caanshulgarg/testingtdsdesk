@@ -21,8 +21,11 @@ import { linesOf } from "../../../server/_shared/dailyjournals.js";
 import { hiddenNamesFor } from "./hiddenNames.js";
 import { leftOutOf, keyOf as loKey, fpOf as vFp } from "../../../server/_shared/payrollleftout.js";
 
-export const NEED = "2.5.18";
-export const OLD_BRIDGE = "Install FinCom Bridge " + NEED + " to post Tally Payroll";
+// (next-payroll-xml) 2.5.30: the payroll voucher carries the salary payable's party line, as Tally took it by XML import;
+// a bridge of 2.5.18 to 2.5.29 refuses that voucher before it reaches Tally (its pin takes the older shape only), so
+// nothing goes to an older bridge: the page says to install 2.5.30
+export const NEED = "2.5.30";
+export const OLD_BRIDGE = "Install FinCom Bridge " + NEED + " from the Tally page, then press Post again";
 export const CHANGED = "Changed since last night. Run again.";
 /* global S, CO, Bridge, TCloud, Cloud, Payroll, tallyVia */
 // the app's globals (legacy.js declares them with const: names in the page's global scope, not properties of window),
@@ -422,7 +425,9 @@ export function refusalWords(msg, x, ctx) {
 export function plainPayrollWhy(msg, plainWhy, ctx) {
   const m = String(msg || "");
   { const r = refusalWords(m, undefined, ctx); if (r) return r; }
-  if (/not one payroll voucher|FinComPayrollImport/i.test(m)) return "FinCom Bridge refused it: the voucher was not exactly the payroll shape it takes. Nothing was sent to Tally.";
+  // (next-payroll-xml) the voucher is checked against the bridge's own rules before it is offered, so the bridge's
+  // refusal of its shape is an older bridge (2.5.29 or before) on the posting computer
+  if (/not one payroll voucher|FinComPayrollImport/i.test(m)) return OLD_BRIDGE + ". The FinCom Bridge on the posting computer is older and refused this payroll voucher; nothing was sent to Tally.";
   if (/does not exist|not found|could not find|no such|missing/i.test(m)) {
     for (const [re, what, fix] of MASTER) if (re.test(m)) {
       const n = (m.match(/['"“‘](.{1,200}?)['"”’]\s*(?:does not exist|not found|is missing|could not be found)/i) || m.match(/['"“‘]([^'"”’]{1,200})['"”’]/) || [])[1];
@@ -628,7 +633,8 @@ export function readVoucherXml(x) {
     while ((h = hr.exec(m[3]))) heads.push({ head: xun(h[1]), amount: Number(h[2]) });
     employees.push({ name: xun(m[1]), amount: Number(m[2]), heads });
   }
-  const line = Number(one(/<ALLLEDGERENTRIES\.LIST>[\s\S]*?<AMOUNT>([^<]*)<\/AMOUNT>/)) || 0;
+  // (next-payroll-xml) 2.5.30's: the payable's party line (LEDGERENTRIES.LIST) with the net; any of the three read the same
+  const line = Number(one(/<(?:ALL)?LEDGERENTRIES\.LIST>[\s\S]*?<AMOUNT>([^<]*)<\/AMOUNT>/)) || 0;
   return { type: one(/VCHTYPE="([^"]*)"/), payable: one(/<PARTYLEDGERNAME>([^<]*)<\/PARTYLEDGERNAME>/) || one(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/), category: one(/<CATEGORY>([^<]*)<\/CATEGORY>/),
     net: line || -Math.round(employees.reduce((t, e) => t + Math.round((Number(e.amount) || 0) * 100), 0)) / 100, employees };
 }

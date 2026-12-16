@@ -81,7 +81,7 @@ function world(rows, o = {}) {
       drafts[d.id] = JSON.parse(JSON.stringify(d)); log.push("save " + d.id + " " + d.state); return true; } },
   };
   const answer = o.answer || ((v) => ({ id: v.id, ok: true, created: 1, vchId: String(100 + posts.length), word: "In Tally" }));
-  const g = { tallyVia: () => "bridge", Bridge: { st: { version: "2.5.18" }, post: async (pl) => { posts.push(pl); log.push("post " + pl.vouchers[0].id); return { ok: true, results: [answer(pl.vouchers[0], posts.length)] }; } },
+  const g = { tallyVia: () => "bridge", Bridge: { st: { version: "2.5.30" }, post: async (pl) => { posts.push(pl); log.push("post " + pl.vouchers[0].id); return { ok: true, results: [answer(pl.vouchers[0], posts.length)] }; } },
     TCloud: { on: () => true, has: () => false }, Cloud: { api: async (path) => (String(path).startsWith("night_findings") ? (o.findings || [])
       // (review 5) the entry read again after the claim: the cloud's row, as the entry being approved has it
       : String(path).startsWith("night_entries") ? (cur ? [JSON.parse(JSON.stringify(cur))] : []) : []) } };
@@ -541,7 +541,7 @@ console.log("fifth review: a bridge as 2.5.18 is (its own record of what it sent
     f.pv = () => Object.fromEntries(Array.from(f.copy.snap).map(([id], i) => ["g" + i, { day: "20261031", type: "Payroll", no: String(i + 1) }]));
     return f;
   };
-  const wire = (w, f) => { w.env.g.TCloud = { on: () => true, has: () => true, book: () => ({ book: "b1" }), postThrough: () => ({ version: "2.5.18", computer: "PC-" + f.via, id: f.via }) };
+  const wire = (w, f) => { w.env.g.TCloud = { on: () => true, has: () => true, book: () => ({ book: "b1" }), postThrough: () => ({ version: "2.5.30", computer: "PC-" + f.via, id: f.via }) };
     w.env.g.Bridge.post = async (pl) => { w.posts.push(pl); return { ok: true, results: [f.post(pl.vouchers[0], pl.released)] }; }; w.env.readMonth = f.readMonth; return w; };
   const sheet = many(150), rows = rowsOf({ sheet }), t = night(rows);
   const once = (f, n) => { const p = f.paid(); return p.length === n && new Set(p).size === n; };
@@ -636,7 +636,7 @@ console.log("sixth review: the part's own day read from Tally (tally_days.at), r
   };
   // (straight to the bridge on the posting computer: the release travels in the payload)
   const wire = (w, f) => { w.env.g.TCloud = { on: () => true, has: () => false, book: () => ({ book: "b1" }) };
-    Object.defineProperty(w.env.g.Bridge, "st", { get: () => ({ version: "2.5.18", computer: "PC-" + f.via, bridgeId: f.via }), configurable: true });
+    Object.defineProperty(w.env.g.Bridge, "st", { get: () => ({ version: "2.5.30", computer: "PC-" + f.via, bridgeId: f.via }), configurable: true });
     w.env.g.Bridge.post = async (pl) => { w.posts.push(pl); const x = f.post(pl.vouchers[0], pl.released); return { ok: true, results: x ? [x] : [] }; }; w.env.readMonth = f.readMonth; return w; };
   const sheet = many(150), rows = rowsOf({ sheet }), t = night(rows);
   const once = (f, n) => { const p = f.paid(); return p.length === n && new Set(p).size === n; };
@@ -761,7 +761,7 @@ console.log("seventh review: through FinCom's cloud queue (the bridge's releases
     q.paid = () => q.tally.flatMap((t) => TPost.readVoucherXml(t.xml).employees.map((e) => e.name));
     return q;
   };
-  const wire = (w, q) => { w.env.g.TCloud = { on: () => true, has: () => true, book: () => ({ book: "b1" }), postThrough: () => ({ version: "2.5.18", computer: "PC-X", id: "go-x" }), rpc: q.rpc };
+  const wire = (w, q) => { w.env.g.TCloud = { on: () => true, has: () => true, book: () => ({ book: "b1" }), postThrough: () => ({ version: "2.5.30", computer: "PC-X", id: "go-x" }), rpc: q.rpc };
     w.env.g.Bridge.post = async (pl, progress) => { w.posts.push(pl); return q.post(pl, progress); };
     const own = w.env.g.Cloud.api;   // (review 5) the entry read again after the claim: the world's row, never an empty list
     w.env.g.Cloud = { api: (path) => (String(path).startsWith("night_entries") ? own(path) : q.api(path)) }; w.env.g.payrollSleep = async () => {}; w.env.readMonth = q.readMonth; return w; };
