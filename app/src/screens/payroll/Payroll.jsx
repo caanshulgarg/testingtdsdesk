@@ -751,8 +751,10 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const step = (k, st, w) => { if (alive.current) setRun((x) => (x ? Object.assign({}, x, { [k]: { state: st, words: w } }) : x)); };
   const writeGuard = (g) => {
     const all = Object.assign({}, co.payrollLeftOut);
-    if (g.out.length || g.include.length) all[ym] = Object.assign({}, g, { by: who(), at: new Date().toISOString() }); else delete all[ym];
-    if (Object.keys(all).length) co.payrollLeftOut = all; else delete co.payrollLeftOut;
+    // (16-Dec-2026, staging: a deleted key never reached the cloud, which kept the old left-out list, so every press said
+    // "could not save this client's payroll settings") an empty month is written as an empty list, never deleted
+    all[ym] = Object.assign({}, g, { out: g.out || [], include: g.include || [], by: who(), at: new Date().toISOString() });
+    co.payrollLeftOut = all;
     saveCo(co);
   };
   // Include anyway: that one person (voucher and name), never the whole voucher
