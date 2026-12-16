@@ -447,7 +447,11 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	// 2.5.20 P2 (the owner's decision of 23-Nov-2026): Tally made the request only partly: that part alone is read back
 	var forget []string
 	if r.kind == "voucher" && !trusted && !refused {
-		forget = readBackPart(port, company, job, r, out, created+altered, (errs > 0 || len(lineErr) > 0) && exc == 0 && ign == 0, preAlt, preKnown)
+		judge := (errs > 0 || len(lineErr) > 0) && exc == 0 && ign == 0
+		if !judge && exceptionsNamed(r.items, lineErr, created+altered, exc, errs, ign) {
+			judge = true // 2.5.32 (missing2532.go): every exception names a master Tally does not have
+		}
+		forget = readBackPart(port, company, job, r, out, created+altered, judge, preAlt, preKnown)
 	}
 	// 2.5.31: an entry still not confirmed after the read back, in a request Tally excepted with no word (its reply carries
 	// only the count): Tally set it aside in its Import Exceptions list; not in the books (the settle and retire rules as

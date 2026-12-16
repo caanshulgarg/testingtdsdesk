@@ -11,7 +11,7 @@ import (
 )
 
 func TestR2531Version(t *testing.T) {
-	if BridgeVersion != "2.5.31" || !newerVersion("2.5.31", "2.5.30") || newerVersion("2.5.30", "2.5.31") {
+	if BridgeVersion != "2.5.32" /* 2.5.32 (r2532version_test.go) */ || !newerVersion("2.5.31", "2.5.30") || newerVersion("2.5.30", "2.5.31") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.31-test-sheet.txt", "../docs/bridge-2.5.31-notes.md"} {
@@ -34,7 +34,7 @@ func TestR2531Version(t *testing.T) {
 		t.Error("no dated line for 2.5.31")
 	}
 	line := group(`(?m)^(First table: .*)$`, al, 1)
-	for _, w := range []string{"allowed for 2.5.31 by the owner's decision of 2026-12-16 (2.5.31: no request added", `"Ok"`,
+	for _, w := range []string{"as for 2.5.31 by the owner's decision of 2026-12-16 (2.5.31: no request added" /* 2.5.32 names the line (r2532version_test.go) */, `"Ok"`,
 		`"make adjustment in our system to allow any kind of entry"`, "gain VOUCHERNUMBER", "the table and its hash as 2.5.30's",
 		"as for 2.5.30 by the owner's decision of 2026-12-16"} {
 		if !strings.Contains(line, w) {

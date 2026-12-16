@@ -88,6 +88,7 @@ type standTally struct {
 	importAltered bool                     // an Import answers ALTERED n (CREATED 0): this Tally altered an entry it had
 	importSkip    func(x string) bool      // round 7: a voucher of a batch this Tally refuses (counted in ERRORS, not made)
 	importExcept  func(x string) bool      // 2.5.31: a voucher this Tally sets aside in Import Exceptions (EXCEPTIONS, no LINEERROR)
+	exceptSays    func(x string) string    // 2.5.32: the LINEERROR Tally gives with such a voucher ("" none; escaped as Tally sends it)
 	storeParty    func(p string) string    // round 7: the party as this Tally keeps it (nil: as sent)
 	// round 18 (2.1.9): how this Tally applies the period of a request (nil: plain yyyymmdd SVFROMDATE/SVTODATE only);
 	// the Content-Type of every request (the stand decodes a body sent as UTF-16 by its Content-Type)
@@ -657,6 +658,11 @@ func newStandTally(t *testing.T) *standTally {
 					}
 					if f.importExcept != nil && f.importExcept(x) {
 						excs++
+						if f.exceptSays != nil {
+							if w := f.exceptSays(x); w != "" {
+								lineErrs += "<LINEERROR>" + w + "</LINEERROR>"
+							}
+						}
 						continue
 					}
 					narr := html.UnescapeString(group(`<NARRATION>([^<]*)</NARRATION>`, x, 1))

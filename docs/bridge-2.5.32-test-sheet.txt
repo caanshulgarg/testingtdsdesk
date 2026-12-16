@@ -1,0 +1,13 @@
+FinCom Bridge 2.5.32 - test sheet (made-up data only; for ZZ TEST only)
+
+Install FinComBridge-Setup-2.5.32.exe over 2.5.31 on the test computer. Open ZZ TEST in Tally. Do not type in Tally while
+a step runs (the typing gate still holds postings back while you type). Each request stays under 2 s.
+
+ 1. An entry Tally excepts for a ledger it does not have, with others it makes.
+    Check: from FinCom post three made-up bank lines of ZZ TEST together, one naming a made-up ledger ZZ TEST does not
+    have. You should see two posted (in Tally, verified) and the third "Failed" with Tally's words "Ledger '...' does not
+    exist!", not "needs review". The log says "read back by FinComTag ... 2 found, 1 not found".
+ 2. The ledger made, the line goes again.
+    Check: create that ledger in ZZ TEST, press Retry on the failed line in FinCom. You should see it posted, once.
+ 3. An exception with no words (Import Exceptions): as 2.5.31.
+ 4. Nothing else changes. Post an ordinary made-up voucher. Check: created 1 of 1, under 2 s.
