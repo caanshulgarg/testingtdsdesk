@@ -396,7 +396,9 @@ func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M
 		filled[ck0] = mine
 	}
 	if copyWhy == "" {
-		switch top := vnAccounted(company, st, ents); {
+		switch top := vnAccounted(company, st); {
+		case top <= 0:
+			copyWhy = "the copy on this computer has no change number of a completed read yet (the next Update now or nightly read gives it)"
 		case !preKnown:
 			copyWhy = "Tally's change number right before the posting is not known"
 		case preAlt > top:
@@ -495,7 +497,13 @@ func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M
 		c["xml"] = nx
 		out[i] = c
 		key := ck + "|" + tk + "|" + fs + "|" + no
-		mine[id] = M{"no": no, "type": tk, "date": d, "held": true, "at": time.Now().Format(time.RFC3339Nano)}
+		h := M{"no": no, "type": tk, "date": d, "held": true, "at": time.Now().Format(time.RFC3339Nano)}
+		if e := obj(mine[id]); e != nil && !truthy(e["held"]) {
+			h["was"] = e // a record kept before (the same entry sent again): back in place if this number goes back
+		} else if e != nil && e["was"] != nil {
+			h["was"] = e["was"]
+		}
+		mine[id] = h
 		given[id] = vnGiven{no, tk, d, key}
 		batch[tk+"|"+fs] = append(batch[tk+"|"+fs], vnEnt{tk, "99999999", no, 1 << 62})
 		writeLog(fmt.Sprintf("Posting: entry %s (%s, %s) sent with voucher number %s: Tally numbers this type by hand and FinCom sent none", id, vt, d, no))
@@ -522,17 +530,14 @@ var (
 	vnOwnTop = map[string]int64{}
 )
 
-// the highest change number this computer's copy accounts for: its last read's (readAlter, roundAlter), the highest of
-// its entries (the bridge's own postings put in it), and the bridge's own postings since
-func vnAccounted(company string, st M, ents []vnEnt) int64 {
+// the highest change number this computer's copy accounts for: its last completed read's (readAlter) and the bridge's own
+// postings since. Never a round still going (roundAlter), never the highest entry in the copy: FinCom's own entries are
+// put in the copy with their read-back AlterID, so an entry typed in Tally between the read and that posting would be
+// taken as read (the re-check of 8c6d155c6). 0: the copy has no completed read's change number: nothing numbered
+func vnAccounted(company string, st M) int64 {
 	top := toI64(st["readAlter"])
-	if a := toI64(st["roundAlter"]); a > top {
-		top = a
-	}
-	for _, e := range ents {
-		if e.alter > top {
-			top = e.alter
-		}
+	if top <= 0 {
+		return 0
 	}
 	vnOwnMu.Lock()
 	if a := vnOwnTop[companyKey(company)]; a > top {
@@ -549,7 +554,10 @@ func vnOwnPosted(company string, preAlt int64, made int) {
 	}
 	top := int64(0)
 	if st := keepStateOf(company); st != nil {
-		top = maxI64(toI64(st["readAlter"]), toI64(st["roundAlter"]))
+		top = toI64(st["readAlter"])
+	}
+	if top <= 0 {
+		return // no completed read's change number: nothing accounted for
 	}
 	vnOwnMu.Lock()
 	if t := vnOwnTop[companyKey(company)]; t > top {
@@ -610,6 +618,8 @@ func vnSettle(company string, given map[string]vnGiven, keep map[string]string, 
 		}
 		if no := keep[id]; no != "" {
 			mine[id] = M{"no": no, "type": g.tk, "date": g.date, "at": now}
+		} else if w := obj(obj(mine[id])["was"]); w != nil {
+			mine[id] = w // given back: the record kept before for this entry stays
 		} else {
 			delete(mine, id)
 		}

@@ -66,8 +66,9 @@ Tally's Import Exceptions on the owner's Tally (154 "Voucher No. is missing", a 
   - this computer keeps the company's copy (its day files) and the copy is not older than its last read (its last day
     book pass within 10 minutes of the last read; with ReadDays off the day book is never read, so nothing is numbered).
     So a second computer posting into the same company, which keeps no copy, never numbers; and Tally's voucher counter
-    read right before the request is not above what the copy accounts for (its last read's change number, its entries,
-    and this computer's own postings since): a change made in Tally meanwhile could hold a number the copy does not know;
+    read right before the request is not above what the copy accounts for (its last completed read's change number,
+    readAlter, and this computer's own postings since; never a round still going, never the highest entry in the copy,
+    which holds FinCom's own postings; a copy with no completed read's number numbers nothing until its next full read): a change made in Tally meanwhile could hold a number the copy does not know;
   - the number is certain. Only the numbers of the voucher's financial year count (numbering restarts each year): the
     latest number's pattern is kept, its serial the one run of digits that changes between that year's numbers, never a
     year-looking run of the voucher's own year (26-27, 26/27, 2627, 2026, 2027, 26 or 27 beside another run in FY

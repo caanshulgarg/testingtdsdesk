@@ -468,7 +468,7 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 		}
 		back := created+altered == 0 || b["refusedByTally"] == true || b["readBackNotFound"] == true
 		for _, e := range lineErr {
-			if strings.Contains(strings.ToLower(e), "already exists") && strings.Contains(e, "'"+g.no+"'") {
+			if strings.Contains(strings.ToLower(e), "already exists") && (strings.Contains(e, "'"+g.no+"'") || strings.Contains(e, "'"+esc(g.no)+"'") || strings.Contains(html.UnescapeString(e), "'"+g.no+"'")) {
 				taken[id] = true // Tally has this number already: never given again
 			}
 		}

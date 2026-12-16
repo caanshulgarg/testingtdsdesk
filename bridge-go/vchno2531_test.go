@@ -85,7 +85,7 @@ func vnVoucher(vt, id, no string) string {
 }
 
 // the company kept here, its day book read just now, its voucher types' numbering methods as the masters read gave them
-func vnKept(t *testing.T, from string, methods map[string]string) { vnKeptAt(t, from, methods, 0) }
+func vnKept(t *testing.T, from string, methods map[string]string) { vnKeptAt(t, from, methods, 10) }
 
 func vnKeptAt(t *testing.T, from string, methods map[string]string, readAlter int64) {
 	t.Helper()
@@ -257,6 +257,7 @@ func TestR2531PostGivesNumberAndParked(t *testing.T) {
 	td := today()
 	f := newStandTally(t)
 	standBridge(t, f, "")
+	f.add(fyStartOf(td), "Party Q", "Q-1", "made up, read", "-1.00") // read by the copy: its change number 1
 	vnKeptAt(t, fyStartOf(td), map[string]string{"Journal": "Manual"}, f.alter)
 	x := strings.Replace(finVoucher("vn1", fgParty, "EV-1", td, "3.00"), "<VOUCHERNUMBER>EV-1</VOUCHERNUMBER>", "", 1)
 	r := postOne(t, "vn1", x)
@@ -299,6 +300,7 @@ func TestR2531NumbersHeldWhenNotReadBack(t *testing.T) {
 	td := today()
 	f := newStandTally(t)
 	standBridge(t, f, `,"PostBatchBills":50`)
+	f.add(fyStartOf(td), "Party Q", "Q-1", "made up, read", "-1.00") // read by the copy: its change number 1
 	vnKeptAt(t, fyStartOf(td), map[string]string{"Journal": "Manual"}, f.alter)
 	var vs []any
 	for i := 0; i < readBackMaxDays+1; i++ {
@@ -331,5 +333,57 @@ func TestR2531NumbersHeldWhenNotReadBack(t *testing.T) {
 	_, _ = invokeImport(M{"company": zz, "guid": "co-guid-1", "masters": []any{M{"id": "vt1", "xml": `<VOUCHERTYPE NAME="Journal" ACTION="Alter"><NAME>Journal</NAME><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>`}}})
 	if obj(readObjFile(vnTypesFile(zz))[vnTypeKey("Journal")]) != nil {
 		t.Fatal("the altered voucher type's numbering method still kept")
+	}
+}
+
+// the re-check of 8c6d155c6: the copy accounts only for its last completed read (readAlter) and this computer's own
+// postings since; never the highest AlterID in the copy (FinCom's own entries are put in it with their read-back AlterID)
+func TestR2531AccountedOnlyByReadAlter(t *testing.T) {
+	f := newStandTally(t)
+	standBridge(t, f, "")
+	vnKeptAt(t, "20260401", map[string]string{"Payment": "Manual"}, 100)
+	// read up to 100; a Payment typed in Tally gets 101 (not read); FinCom's own posting, put in the copy, carries 102
+	vnCopy(t, map[string]string{"20261210": "<ENVELOPE>" + vnHead("Payment", "20261210", "PAY/0050", 90) + vnHead("Payment", "20261211", "PAY/0052", 102) + "</ENVELOPE>"})
+	one := func(id string, pre int64) (vnGiven, string) {
+		_, g, w := fillVchNumbers(zz, []M{{"id": id, "xml": vnVoucher("Payment", id, "")}}, pre, true)
+		vnSettle(zz, g, map[string]string{}, nil)
+		return g[id], w[id]
+	}
+	if g, w := one("q1", 102); g.no != "" || !strings.Contains(w, "has not read yet") {
+		t.Fatalf("Tally at 102, the copy read to 100 (102 is FinCom's own entry put in the copy): %v %q", g, w)
+	}
+	vnOwnPosted(zz, 105, 1) // a posting that did not start from what the copy accounts for: not counted
+	if g, _ := one("q2", 102); g.no != "" {
+		t.Fatalf("an own posting from 105 counted: %v", g)
+	}
+	vnOwnPosted(zz, 100, 2) // own postings right after the read: 101, 102 are FinCom's
+	if g, w := one("q3", 102); g.no != "PAY/0053" {
+		t.Fatalf("after own postings from the read's 100: %v %q", g, w)
+	}
+	// a copy with no completed read's change number: nothing numbered
+	st := readKeepState(syncFolder(zz))
+	delete(st, "readAlter")
+	st["roundAlter"] = 500
+	saveKeepState(syncFolder(zz), st)
+	if g, w := one("q4", 1); g.no != "" || !strings.Contains(w, "no change number of a completed read") {
+		t.Fatalf("no readAlter (a round still going): %v %q", g, w)
+	}
+}
+
+// a number given back for an entry sent again keeps the record kept before for it
+func TestR2531GiveBackKeepsEarlierRecord(t *testing.T) {
+	f := newStandTally(t)
+	standBridge(t, f, "")
+	vnKept(t, "20260401", map[string]string{"Payment": "Manual"})
+	_, g, _ := fillVchNumbers(zz, []M{{"id": "k1", "xml": vnVoucher("Payment", "k1", "")}}, 10, true)
+	vnSettle(zz, g, map[string]string{"k1": "1"}, nil)
+	_, g2, _ := fillVchNumbers(zz, []M{{"id": "k1", "xml": vnVoucher("Payment", "k1", "")}}, 10, true)
+	if g2["k1"].no != "1" {
+		t.Fatalf("sent again: %v", g2)
+	}
+	vnSettle(zz, g2, map[string]string{}, nil) // refused this time
+	fl, _ := vnFilledRead()
+	if e := obj(obj(fl[companyKey(zz)])["k1"]); str(e["no"]) != "1" || truthy(e["held"]) {
+		t.Fatalf("the earlier record of k1: %v", e)
 	}
 }
