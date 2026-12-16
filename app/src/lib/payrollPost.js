@@ -883,7 +883,10 @@ export async function settleMonth(co, ym, A, g = G, o = {}) {
 // again then (what is in Tally was posted from the entry as it is)
 export async function monthOut(cid, ym, A) {
   const ds = ((await A.Drafts.load(cid, true)) || []).filter((d) => d && !d.removed && d.dedupe === dedupeOf(ym) && /^dc-tp-/.test(String(d.id || "")));
-  return ds.some((d) => { const r = (d.results || {})[d.id] || {}; return r.ok || r.state === "sent" || unanswered(d) || !!d.heldBack; });
+  // (16-Dec-2026, staging: part 2 of an old split, held back, was later sent whole and found not in Tally ("gone") or retired:
+  // its stale heldBack mark kept the month locked) a part settled as not in Tally, or retired, holds nothing back any more
+  const settledOut = (d) => !!d.retiredBy || !!(d.sent && d.sent.answered === "gone" && d.sent.dayGone);
+  return ds.some((d) => { const r = (d.results || {})[d.id] || {}; if (!r.ok && settledOut(d)) return false; return r.ok || r.state === "sent" || unanswered(d) || !!d.heldBack; });
 }
 // e: the night's payroll entry (night_entries row); env (tests, the page): {g, A, recheck, rpc, books, pay, prior, seen,
 // progress, jobs, accept (the owner accepts the parts in Tally as they are)}. Returns {ok, words, proof, queued} or

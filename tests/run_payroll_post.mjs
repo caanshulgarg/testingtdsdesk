@@ -425,6 +425,11 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(await TPost.monthOut("c1", "202610", A([dd({ results: { "dc-tp-202610-c1-p1": { ok: true } } })])) && await TPost.monthOut("c1", "202610", A([dd({ results: { "dc-tp-202610-c1-p1": { state: "sent" } } })]))
     && await TPost.monthOut("c1", "202610", A([dd({ sent: { at: "x" } })])) && await TPost.monthOut("c1", "202610", A([dd({ heldBack: { names: ["x"] } })])) && !(await TPost.monthOut("c1", "202610", A([dd({ removed: true, results: { "dc-tp-202610-c1-p1": { ok: true } } })]))),
     "monthOut: a part in Tally, on its way, sent unanswered or held back: never made again (a removed draft does not count)");
+  // (16-Dec-2026) a held-back part later sent and found not in Tally ("gone"), or retired, no longer locks the month
+  ok(!(await TPost.monthOut("c1", "202610", A([dd({ heldBack: { names: ["x"] }, sent: { at: "x", answered: "gone", dayGone: "2026-10-31" }, results: { "dc-tp-202610-c1-p1": { ok: false, state: "failed" } } })])))
+    && !(await TPost.monthOut("c1", "202610", A([dd({ heldBack: { names: ["x"] }, retiredBy: { at: "x" } })])))
+    && await TPost.monthOut("c1", "202610", A([dd({ heldBack: { names: ["x"] }, sent: { at: "x", answered: "gone", dayGone: "2026-10-31" }, results: { "dc-tp-202610-c1-p1": { ok: true } } })])),
+    "monthOut: a held-back part settled as not in Tally or retired does not lock the month; one in Tally still does");
 }
 {
   ok(TPost.plainPayrollWhy("Pay Head 'Basic Pay' does not exist", (m) => m) === "Tally has no pay head “Basic Pay”. Create it in Tally (Payroll › Pay Head), then Approve again.", "Tally's words for a missing pay head, plainly");
