@@ -184,28 +184,34 @@ function bankSalMonths(X, d8, narr){
 // its rest and closes the month; otherwise it settles no month and says so. A bulk salary payment of no month's total
 // goes to the payable too, unsplit. A month's due: its net less the parts other lines paid
 // (next-fix-empick) pick: the employee a person chose in the line's ledger box (bankEmpPick), or the one their rule for
-// the party keeps (rule.emp): that employee, whatever the narration says, as though it named them (a salary payment)
+// the party keeps (rule.emp): that employee, as though the narration named them. Only a person's pick is salary whatever
+// the narration says (a refund, the firm's own account, no salary word: still theirs); the rule's is the salary match's
+// own rules with that name (never a refund or a loan, a part of a month only with a salary word or a month, an employee
+// on the payroll that day, and a month's bulk total first)
 function bankSalaryMatch(row, ctx, rule, pick){
   if (!row.debit || row.credit) return null;
-  const b = B(), X = b && (bankSalIndex(b.cid) || BSAL_NONE);
+  const b = B(), X = b && (bankSalIndex(b.cid) || BSAL_NONE), hand = !!pick;
   if (!pick && rule && rule.emp) pick = bankEmpFind(rule.emp);
-  if (!X || !pick && (!X.length || BSAL_NOT.test(row.narr || ""))) return null;
+  if (pick && !hand && !bankSalOn(pick, bankSalD8(row.date))) pick = null;
+  if (!X || !hand && (!X.length && !pick || BSAL_NOT.test(row.narr || ""))) return null;
   const co = ctx.co || CO(b.cid);
-  if (!pick && bankSalOwn(row, co)) return null;
+  if (!hand && bankSalOwn(row, co)) return null;
   const pk0 = pick && pick.key.split("|")[1], nmd = pick ? (rn, e) => e.key.split("|")[1] === pk0 : bankSalNamed;
   const rn = bankSalRow(row), taken = ctx.takenPay || (ctx.takenPay = new Set()), amt = Math.round(num(row.debit) * 100), d8 = bankSalD8(row.date), months = bankSalMonths(X, d8, row.narr);
   const paidOf = k => { let p = 0; taken.forEach(t => { if (t.startsWith(k + "~")) p += +t.split("~")[1] || 0; }); return p; };
   const openOf = m => m.emps.filter(e => !taken.has(e.key) && !e.paid).map(e => Object.assign({}, e, {before: paidOf(e.key)})).map(e => Object.assign(e, {due: e.net - e.before})).filter(e => e.due > 1);
   const rs = p => "₹" + INR.format(p / 100);
   let hit = null, one = null, part = null, dues = 0, sw = false;
-  for (const m of months){
+  const bulk = () => { if (BSAL_WORD.test(row.narr || "")) for (const m of months){
+    const open = openOf(m);
+    if (open.length && Math.abs(open.reduce((s, e) => s + e.due, 0) - amt) <= 1) return {ym: m.ym, emps: open};
+  } return null; };
+  if (pick && !hand) hit = bulk();
+  if (!hit) for (const m of months){
     const o = openOf(m).filter(e => Math.abs(e.due - amt) <= 1), named = o.filter(e => nmd(rn, e)), short = named.length || pick ? null : bankSalShort(rn, o);
     if (named.length === 1 || short){ hit = {ym: m.ym, emps: [named[0] || short]}; break; }
   }
-  if (!hit && !pick && BSAL_WORD.test(row.narr || "")) for (const m of months){
-    const open = openOf(m);
-    if (open.length && Math.abs(open.reduce((s, e) => s + e.due, 0) - amt) <= 1){ hit = {ym: m.ym, emps: open}; break; }
-  }
+  if (!hit && !pick) hit = bulk();
   if (!hit){
     // the one employee the narration names (each employee once, whatever the month): of the months tried, else of any
     // kept month or Tally's employees (next-fix-banksal: a statement of the year, the salary sheet of one month)
@@ -219,7 +225,7 @@ function bankSalaryMatch(row, ctx, rule, pick){
     if (by.size){
       // a part only when the narration says salary or names the month (a cheque to an employee is no part of a month)
       const k = by.keys().next().value, said = bankSalNamedMonth(row.narr), m0 = months[0], cur = d8.slice(0, 6);
-      sw = !!pick || !!said || BSAL_WORD.test(row.narr || "");
+      sw = hand || !!said || BSAL_WORD.test(row.narr || "");
       const mine = (said && m0 && (m0.ym === said || m0.ym.slice(4) === said) ? [m0] : months.filter(m => m.ym < cur)).map(m => openOf(m).find(e => e.key === m.ym + "|" + k)).filter(Boolean);
       one = by.get(k);
       dues = months.reduce((t, m) => t + ((openOf(m).find(e => e.key === m.ym + "|" + k) || {}).due || 0), 0);
@@ -322,15 +328,21 @@ function bankEmpPick(id, name){
   if (!e) return "";
   const s = bankSalaryMatch(r, {co, takenPay: bankClaims(b, [r], new Set([r])).p}, null, e);
   if (!s || !s.ledger){ toast(s ? s.why : "Only a payment can be an employee's salary."); return ""; }
+  // the lines ticked with it (payments only), each booked to the employee, under one Undo
+  const sel = b.sel.has(r.id) && b.sel.size > 1 ? b.rows.filter(x => b.sel.has(x.id)) : [r], mine = sel.filter(x => x.debit && !x.credit);
+  if (mine.length < sel.length) toast((sel.length - mine.length) + " of the lines ticked " + (sel.length - mine.length > 1 ? "are receipts" : "is a receipt") + ": left as " + (sel.length - mine.length > 1 ? "they are" : "it is") + ".");
   // (the lines' notes go back with an Undo too)
   const was = new Map(b.rows.map(x => [x.id, x.srcLabel || ""]));
-  setRowLedger(r, s.ledger);
-  ((b.undo && b.undo.snaps) || []).forEach(x => { x.srcLabel = was.get(x.id); });
-  // the line, and the party's other lines set with it, each as a salary payment to the employee (no month twice)
-  const ids = new Set(((b.undo && b.undo.snaps) || []).map(x => x.id)), rows = b.rows.filter(x => (x === r || ids.has(x.id)) && x.ledger === s.ledger && x.debit && !x.credit);
+  mine.forEach(x => { if (x.ruleId && exactLedger(s.ledger) !== x.ledger) noteOverride(x); });
+  if (!setLedgerFor(mine, s.ledger)) return "";
+  b.sel.clear();
+  (b.undo.snaps || []).forEach(x => { x.srcLabel = was.get(x.id); });
+  // those lines, and the party's other lines set with them that were no salary payment already (a month's bulk total
+  // stays one), each as a salary payment to the employee (no month twice)
+  const sn = new Map((b.undo.snaps || []).map(x => [x.id, x])), rows = b.rows.filter(x => (mine.includes(x) || sn.has(x.id) && !sn.get(x.id).sal) && x.ledger === s.ledger && x.debit && !x.credit);
   const taken = bankClaims(b, rows, new Set(rows)).p;
   rows.forEach(x => { const m = bankSalaryMatch(x, {co, takenPay: taken}, null, e); if (!m || m.ledger !== s.ledger) return; if (m.weak) m.weak(); Object.assign(x, {sal: m.sal, srcLabel: m.label, why: m.why}); });
-  ((b.undo && b.undo.ruleKeys) || []).forEach(k => b.rules.forEach(x => { if (x.key === k) x.emp = e.name; }));
+  (b.undo.ruleKeys || []).forEach(k => b.rules.forEach(x => { if (x.key === k) x.emp = e.name; }));
   saveBank({rows: true, rules: true}); render();
   return s.ledger;
 }

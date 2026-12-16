@@ -12,6 +12,13 @@ Checked:
  (5) the choice is remembered: the party's rule keeps the employee, and the next such payment is suggested to the
      employee's salary with the note;
  (6) Undo puts the line back.
+ Review of 40fb3a023:
+ (7) the rule's employee follows the salary match's own rules: a smaller payment saying neither salary nor a month is no
+     part of a month; a refund/reimbursement to the same party is no salary; an employee who left long before is none;
+ (8) choosing on one line leaves the party's other salary lines as they were (a month's bulk total stays one), and the
+     month's bulk total wins over the rule's employee;
+ (9) lines ticked: each booked to the employee (receipts left), one Undo undoes them all;
+ (10) Enter stays on "+ Create ledger"; an employee is taken only when arrowed to.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_employee_pick.py
 SHOT=<png> takes a picture of the list (deviceScaleFactor 2)."""
 import os, threading, functools, http.server
@@ -45,8 +52,9 @@ SETUP = r"""async ([G, TALLY, LINES]) => {
   S.companies[c.id] = c; S.coId = c.id; S.view = "company"; S.tab = "bank";
   S.data[c.id] = S.data[c.id] || {entries: {}}; S.data[c.id].entries = S.data[c.id].entries || {}; S.data[c.id].loaded = true;
   // one salary sheet row: Neha Kapoor's Nov 2026 net
-  const salary = [{name: "Neha Kapoor", code: "E7", pan: "", month: "202611", date: "2026-11-30", gross: 32000, tds: 0, profTax: 0, pf: 0, esi: 0, net: 32000, earn: {}, ded: {}, src: "sheet:r1"}];
-  const payroll = {book: "bk-1", at: new Date().toISOString(), employees: TALLY.map((n, i) => ({guid: "emp-" + i, name: n, parent: "", category: "", group: false, pan: "", joined: "", left: "", designation: "", gone: false})),
+  const salary = [{name: "Neha Kapoor", code: "E7", pan: "", month: "202611", date: "2026-11-30", gross: 32000, tds: 0, profTax: 0, pf: 0, esi: 0, net: 32000, earn: {}, ded: {}, src: "sheet:r1"},
+    {name: "Vikram Sethi", code: "E8", pan: "", month: "202611", date: "2026-11-30", gross: 20000, tds: 0, profTax: 0, pf: 0, esi: 0, net: 20000, earn: {}, ded: {}, src: "sheet:r1"}];
+  const payroll = {book: "bk-1", at: new Date().toISOString(), employees: TALLY.map((n, i) => ({guid: "emp-" + i, name: n, parent: "", category: "", group: false, pan: "", joined: "", left: /Rakhi/.test(n) ? "2026-01-15" : "", designation: "", gone: false})),
     heads: {}, allocs: [], pays: [], vouchers: {}};
   S.books = {cid: c.id, salary, payroll, vouchers: []};
   const rows = LINES.map(([id, date, dr, cr, narr]) => ({id, fp: "fp-" + id, date, debit: dr, credit: cr, narr, dec: decodeNarr(narr, G), ledger: "", state: "attention", balOk: true, why: []}));
@@ -134,6 +142,50 @@ with sync_playwright() as p:
       B().rows.push(r); suggestAll([r]); render(); }""", G); pg.wait_for_timeout(300)
     r3 = row("d3")
     ok(r3["led"] == "Salary Payable" and r3["src"] == "salary" and r3["label"].startswith("Salary: Rakesh Saur"), "(5) the next payment to RKS: Rakesh Saur's salary (%s)" % r3)
+    ADD = """([G, lines]) => { const b = B(), out = lines.map(([id, date, dr, cr, narr]) => ({id, fp: 'fp-' + id, date, debit: dr, credit: cr, narr, dec: decodeNarr(narr, G), ledger: '', state: 'attention', balOk: true, why: []}));
+      b.rows.push(...out); suggestAll(out); render(); }"""
+    RULE = """([G, narr, emp]) => { const d = decodeNarr(narr, G); B().rules.push({key: partyKey(d) || d.key, dir: 'any', ledger: 'Salary Payable', auto: true, label: d.name, emp, at: new Date().toISOString()}); }"""
+    # (7) the rule's employee, by the salary match's rules
+    E(RULE, [G, "UPI/DR/634500000021/NEHA K/YESB/nk21@ybl/PAY", "Neha Kapoor"])
+    E(RULE, [G, "UPI/DR/634500000031/RS/YESB/rs31@ybl/PAY", "Rakhi Sawant"])
+    E(ADD, [G, [("n1", "2026-12-10", 10000, 0, "UPI/DR/634500000022/NEHA K/YESB/nk21@ybl/PAY"), ("n2", "2026-12-10", 5000, 0, "UPI/DR/634500000023/NEHA K/YESB/nk21@ybl/REIMB"),
+                ("n3", "2026-12-10", 9000, 0, "UPI/DR/634500000032/RS/YESB/rs31@ybl/PAY")]]); pg.wait_for_timeout(300)
+    n1, n2, n3 = row("n1"), row("n2"), row("n3")
+    ok(n1["src"] == "salary" and n1["label"].startswith("Salary: Neha Kapoor (\u20b910,000.00; not the net") and not (n1["sal"] or {}).get("part"), "(7) the rule's employee, ₹10,000 saying neither salary nor a month: her salary, no part of Nov (%s)" % n1)
+    ok(n2["src"] != "salary" and not n2["sal"], "(7) a REIMB to the same party: no salary (%s)" % n2)
+    ok(n3["src"] != "salary" and not n3["sal"], "(7) the rule's employee left in Jan 2026: none (%s)" % n3)
+
+    # (8) the party's bulk salary line stays one; the bulk total wins over the rule's employee
+    E(ADD, [G, [("e1", "2026-12-11", 52000, 0, "UPI/DR/634500000051/NEHA KAPOOR/YESB/nk55@ybl/SALARY NOV 2026"), ("e2", "2026-12-12", 40000, 0, "UPI/DR/634500000052/NEHA KAPOOR/YESB/nk55@ybl/PAY")]]); pg.wait_for_timeout(300)
+    ok(row("e1")["label"] == "Salary for Nov 2026: 2 employees", "(8) the bulk line: 'Salary for Nov 2026: 2 employees' (%s)" % row("e1"))
+    typed("e2", "neha"); pg.locator("#acBox .aci", has_text="employee").first.dispatch_event("mousedown"); pg.wait_for_timeout(500)
+    e1, e2 = row("e1"), row("e2")
+    ok(E("() => (B().undo.snaps || []).some(x => x.id === 'e1')"), "(8) the bulk line was set with the pick (the same party)")
+    ok(e2["label"].startswith("Salary: Neha Kapoor") and e1["label"] == "Salary for Nov 2026: 2 employees" and len((e1["sal"] or {}).get("keys") or []) == 2, "(8) the pick on the other line leaves the bulk line's salary (%s / %s)" % (e1["label"], e2["label"]))
+    E("() => { const r = B().rows.find(x => x.id === 'e1'); Object.assign(r, {state: 'attention', ledger: '', userSet: false, sal: null, srcLabel: ''}); suggestAll(B().rows, true); }"); pg.wait_for_timeout(200)
+    ok(E("() => (B().rules.find(x => x.emp === 'Neha Kapoor' && /nk55/.test(x.key)) || {}).emp") == "Neha Kapoor" and row("e1")["label"] == "Salary for Nov 2026: 2 employees", "(8) suggested again with the rule's employee Neha: the month's bulk total wins (%s)" % row("e1")["label"])
+    leave()
+
+    # (9) lines ticked
+    E(ADD, [G, [("t1", "2026-12-13", 3000, 0, "UPI/DR/634500000061/AAA ONE/YESB/aaa61@ybl/PAY"), ("t2", "2026-12-13", 4000, 0, "UPI/DR/634500000062/BBB TWO/YESB/bbb62@ybl/PAY"), ("t3", "2026-12-13", 0, 500, "UPI/CR/634500000063/CCC/YESB/ccc63@ybl/PAY")]]); pg.wait_for_timeout(300)
+    E("() => { const b = B(); b.sel.clear(); ['t1', 't2', 't3'].forEach(i => b.sel.add(i)); render(); }"); pg.wait_for_timeout(200)
+    typed("t1", "saur"); pg.locator("#acBox .aci", has_text="employee").first.dispatch_event("mousedown"); pg.wait_for_timeout(600)
+    t1, t2, t3 = row("t1"), row("t2"), row("t3")
+    ok(all(t["led"] == "Salary Payable" and t["label"].startswith("Salary: Rakesh Saur") and (t["sal"] or {}).get("payable") for t in (t1, t2)) and t3["led"] == "", "(9) both ticked payments booked to Rakesh Saur's salary, the receipt left (%s / %s / %s)" % (t1, t2, t3))
+    ok(E("() => B().sel.size") == 0, "(9) the ticks go")
+    E("() => undoBank()"); pg.wait_for_timeout(200)
+    ok(all(row(i)["led"] == "" and not row(i)["sal"] for i in ("t1", "t2")), "(9) one Undo undoes both (%s / %s)" % (row("t1"), row("t2")))
+    leave()
+
+    # (10) Enter stays on Create; an employee when arrowed to
+    E(ADD, [G, [("k1", "2026-12-14", 1500, 0, "UPI/DR/634500000099/ZZQ/YESB/zzq99@ybl/PAY")]]); pg.wait_for_timeout(300)
+    typed("k1", "saur")
+    on = E("() => (document.querySelector('#acBox .aci.on') || {}).textContent || ''")
+    ok(on.startswith("+ Create"), "(10) 'saur' (no ledger matches): Enter is on Create, not the employee (%s)" % on)
+    pg.keyboard.press("ArrowDown"); pg.wait_for_timeout(100)
+    on = E("() => (document.querySelector('#acBox .aci.on') || {}).textContent || ''")
+    pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
+    ok("employee" in on and row("k1")["led"] == "Salary Payable" and row("k1")["label"].startswith("Salary: Rakesh Saur"), "(10) arrowed to the employee, Enter: Rakesh Saur's salary (%s, %s)" % (on, row("k1")))
     ok(not errors, "no page errors (%s)" % errors[:3])
     br.close()
 print("\n%d failed" % len(fails) if fails else "\nall passed")

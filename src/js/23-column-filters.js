@@ -323,6 +323,8 @@ function acOpen(input){
   // "create" comes first, where it is seen; Enter still takes the best existing match below it
   if (input.value.trim() && !exact && hasLedgerList() && !/^(gst|tds|rcm-in|rcm-out)$/.test(role)) AC.items.unshift({name: input.value.trim(), create: true});
   AC.idx = !input.value.trim() || !AC.items.length ? -1 : AC.items[0].create && AC.items.length > 1 ? 1 : 0;
+  // (an employee only when arrowed to)
+  if (AC.items[AC.idx] && AC.items[AC.idx].emp) AC.idx = AC.items[0].create ? 0 : -1;
   if (!AC.box){ AC.box = document.createElement("div"); AC.box.id = "acBox"; AC.box.setAttribute("role", "listbox"); document.body.appendChild(AC.box); }
   acDraw(input);
 }
