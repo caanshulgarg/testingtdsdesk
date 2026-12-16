@@ -27,6 +27,10 @@ line: accept it in Import Exceptions, only "Deleted in Tally – post again" let
 Fourth review: (10) that press never loops (the check waiting, the bridge's notseen, the confirm worded for Import
 Exceptions; the release reaches the Bank line, which goes once and once only); the register's held rule is the Bank
 page's (bank lines only); old rows held only when exceptions show; days not readable count only lines held for certain.
+Fifth review: (11) a check confirmed before the held reply never frees the line and the press asks a fresh check; times
+compared as times, an unknown time never frees; old unmarked held lines freed by the two steps; the cloud's own words on
+the confirm; the cloud sending it again itself is said and the page never sends it too; (10) a missing ledger with no
+counts kept is held, the posting record's counts settle it; the stand's bridge honours a release with its time, once.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_parked_held.py"""
 import os, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -83,7 +87,10 @@ SETUP = r"""async (G) => {
       vs.forEach(v => {
         const a = T.rec[key(v.id)];
         // (FinCom Bridge's resend guard: a line on its record goes again only when FinCom released it)
-        if (a && ![].concat(body.released || []).some(z => ((z && z.id) || z) === v.id)){ results.push({id: v.id, kind: "voucher", ok: false, alreadySent: true, refused: true, sent: true, state: "failed", sentOn: a.at, vchId: "", sentJob: a.job, batchN: a.n, batchEnd: a.end,
+        // (as the bridge, accepted.go: a release with its time, honoured once)
+        const rel = [].concat(body.released || []).find(z => z && z.id === v.id && String(z.at || "").trim() && !(T.usedRel || (T.usedRel = new Set())).has(z.id + "|" + z.at));
+        if (rel) T.usedRel.add(rel.id + "|" + rel.at);
+        if (a && !rel){ results.push({id: v.id, kind: "voucher", ok: false, alreadySent: true, refused: true, sent: true, state: "failed", sentOn: a.at, vchId: "", sentJob: a.job, batchN: a.n, batchEnd: a.end,
           message: "already sent from this computer on 15-12-2026 (Tally ids up to " + a.end + ", sent in a batch of " + a.n + "), job " + a.job}); return; }
         todo.push(v);
       });
@@ -317,7 +324,7 @@ with sync_playwright() as p:
       const job = {id: 'job-r', client_id: B().cid, status: 'done'}, R = (w) => ({fincom_id: 'f1', entry_id: 'e1', kind: 'bank', state: 'needs_review', tally_words: w, job_id: 'job-r', changed_at: '2026-12-10T10:00:00Z'});
       const st = (w, ctx, e) => { const z = postRegStatus(R(w), e || null, job, mk, {}, ctx || {}); return z ? {held: !!z.held, todo: z.todo, notSeen: !!z.notSeen, check: !!z.check} : null; };
       const W = "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Made Up Ledger' does not exist!";
-      return {waiting: st(W, {check: {state: 'waiting', asked_at: '2026-12-11'}}), notseen: st(W, {check: {state: 'notseen', words: 'Tally has no such voucher', checked_at: '2026-12-11'}}),
+      return {waiting: st(W, {check: {state: 'waiting', asked_at: '2026-12-11'}}), notseen: st(W, {check: {state: 'notseen', words: 'Tally has no such voucher', asked_at: '2026-12-11T09:00:00Z', checked_at: '2026-12-11T09:30:00Z'}}),
         totals: st("Tally's reply: created 0 of 1, errors 1, exceptions 1: Voucher totals do not match!"), exc0: st("Tally's reply: created 0 of 1, errors 1, exceptions 0: Voucher totals do not match!"),
         mastErr: st("Tally's reply: created 0 of 1, errors 1: Ledger 'X' does not exist!"), vno: st("Voucher No. is missing"),
         sales: (() => { const z = postRegStatus(Object.assign(R(W), {kind: 'invoice'}), null, job, mk, {}, {}); return z ? {held: !!z.held} : null; })(),
@@ -335,6 +342,8 @@ with sync_playwright() as p:
     w0 = E("() => bankSendWhy(B().rows[0])")
     fr = E("""async () => { const cid = B().cid, r = B().rows[0], g = {fincom_id: r.id, entry_id: r.id, kind: 'bank', state: 'released', tally_words: 'Deleted from Tally’s Import Exceptions: made up', job_id: 'job-rel-0001', changed_at: '2026-12-12T10:00:00Z'};
       PostReg.readable = true; PostReg.by[cid] = {at: Date.now(), got: Date.now(), key: PostReg.key(cid), m: new Map([[r.id, g]]), rows: [g], sg: 'x'};
+      // (fifth review) the check asked and confirmed after the held reply
+      PostChecks.readable = true; PostChecks.by[cid] = {at: Date.now(), key: 'k', sig: 'k', m: new Map([['job-rel-0001|' + r.id, {job_id: 'job-rel-0001', entry_id: r.id, state: 'confirmed', asked_at: '2026-12-11T09:00:00Z', confirmed_at: '2026-12-11T10:00:00Z', resent: false}]])};
       await postRegStep(cid); return {held: !!(r.postReview && r.postReview.held), rel: !!r.release, why: bankSendWhy(r), err: r.postError}; }""")
     n10 = E("() => window.__T.imports.length")
     E("() => postBankToTally()"); pg.wait_for_timeout(1500)
@@ -353,14 +362,27 @@ with sync_playwright() as p:
         cannotTell: t({created: 8, n: 39, accepted: true, words: ["Ledger 'X' does not exist!"]}, "Tally made 8 of the 39 lines sent together and does not say which. Tally said: Ledger 'X' does not exist!."),
         noAccNoVch: t({created: 0, n: 1, words: ["Voucher No. is missing"]}), excMsg: t({created: 0, n: 1, words: ["Tally's reply: created 0 of 1, exceptions 1"]}),
         accLedger: t({created: 0, n: 1, accepted: true, words: ["Ledger 'Made Up Ledger' does not exist!"]})}; }""")
-    ok(p5["accRefusal"] == "" and p5["accRefusal2"] == "" and p5["errsMissing"] == "" and p5["cannotTell"] == "", "(10) 3. old rows: refused in Tally's words, errors only, or counts not known: not held (%s)" % p5)
+    ok(p5["accRefusal"] == "" and p5["accRefusal2"] == "" and p5["errsMissing"] == "", "(10) 3. old rows: refused in Tally's words, or errors only: not held (%s)" % p5)
+    # (fifth review, 2) Tally took the batch, names a missing ledger, and no counts are kept: cannot tell, so held (part)
+    ok(p5["cannotTell"] == "part", "(10) 3. counts not known, a missing ledger named: held, the two steps release it (%s)" % p5["cannotTell"])
     ok(p5["noAccNoVch"] == "number" and p5["excMsg"] == "unsaid" and p5["accLedger"] == "master", "(10) 3. old rows whose words or counts show exceptions (or Tally took it and made nothing): held (%s)" % p5)
     E("""() => { const b = B(), r = window.__mkRows(1, 'ct-')[0]; r.date = '2026-09-30'; r.postJob = 'job-ct';
       r.postReview = {job: 'job-ct', created: 8, n: 39, batchEnd: '5120', unknown: false, accepted: true, at: '2026-12-01T10:00:00Z', words: ["Ledger 'X' does not exist!"]};
       r.postError = "Tally made 8 of the 39 lines sent together and does not say which. Tally said: Ledger 'X' does not exist!. Press Check with Tally."; b.rows = [r]; }""")
     E("async () => { await bankCheckReview(); }")
-    ct = E("() => ({err: B().rows[0].postError, rel: !!B().rows[0].release})")
-    ok(ct["rel"] and "Import Exceptions" not in ct["err"] and "Tally did not take this entry because the ledger 'X' is not in Tally. Create the ledger in Tally, then press Post again." in ct["err"], "(10) 3. counts not known, not found: released, never said to be in Import Exceptions (%s)" % ct)
+    ct = E("() => ({err: B().rows[0].postError, rel: !!B().rows[0].release, why: bankSendWhy(B().rows[0])})")
+    ok(not ct["rel"] and ct["why"] == "review" and "may be in its Import Exceptions" in ct["err"] and "Deleted in Tally – post again" in ct["err"], "(10) 3. counts not known, not found: held, never sent by itself, never said to be in Import Exceptions for certain (%s)" % ct)
+    # the counts kept by FinCom's posting record settle it: errors only, a missing ledger named: a refusal, released at the check
+    E("""() => { const b = B(), r = window.__mkRows(1, 'ce-')[0]; r.date = '2026-09-30'; r.postJob = 'job-ce';
+      r.postReview = {job: 'job-ce', created: 8, n: 39, batchEnd: '5120', unknown: false, accepted: true, at: '2026-12-01T10:00:00Z', words: ["Ledger 'X' does not exist!"]};
+      r.postError = "Tally made 8 of the 39 lines sent together and does not say which. Tally said: Ledger 'X' does not exist!. Press Check with Tally."; b.rows = [r];
+      const g = {fincom_id: r.id, entry_id: r.id, kind: 'bank', state: 'needs_review', tally_words: "Tally's reply: created 8 of 39, errors 31: Ledger 'X' does not exist!", job_id: 'job-ce', changed_at: '2026-12-01T10:00:05Z'};
+      PostReg.readable = true; PostReg.by[b.cid] = {at: Date.now(), got: Date.now(), key: PostReg.key(b.cid), m: new Map([[r.id, g]]), rows: [g], sg: 'ce'}; }""")
+    held_ce = E("() => bankHeldIs(B().rows[0])")
+    E("async () => { await bankCheckReview(); }")
+    ce = E("() => ({err: B().rows[0].postError, rel: !!B().rows[0].release})")
+    ok(held_ce == "" and ce["rel"] and "Tally did not take this entry because the ledger 'X' is not in Tally. Create the ledger in Tally, then press Post again." in ce["err"], "(10) 3. the posting record's counts say errors only: a refusal, released, said plainly (%s, %s)" % (held_ce, ce))
+    E("() => { PostReg.by[B().cid] = null; }")
     # 5. days not readable: lines of a batch made in part are not counted as held (bankHeldFirm, as the post report)
     E("""() => { const b = B(), rs = window.__mkRows(2, 'nc-'); rs.forEach((r, i) => { r.date = '2026-09-1' + i; r.postJob = 'job-nc'; });
       rs[0].postReview = {job: 'job-nc', created: 0, n: 1, accepted: true, held: 'master', at: '2026-12-01T10:00:00Z', words: ["Ledger 'Made Up Ledger' does not exist!"]}; rs[0].postError = 'held';
@@ -370,6 +392,60 @@ with sync_playwright() as p:
     pg.wait_for_timeout(300)
     nc = E("() => (document.querySelector('[data-review-check=\"not-covered\"]') || {}).textContent || ''")
     ok(rc and rc.get("held") == ["nc-0"] and "1 line is held" in nc and "nc-1" in (rc.get("part") or []) and "check with Tally" in nc, "(10) 5. days not readable: held counts only lines held for certain; the part-made one said apart (%s; %s)" % (rc, nc[:300]))
+    # (11) the fifth review (16-Dec-2026, DO NOT SHIP), its probe (r5/probe5)
+    # 1. the second round: a check confirmed before the line was held again never frees it, and the press asks a fresh check
+    # (tally_post_settle_ask), never tally_post_register_release (which releases at once on any confirmed check)
+    p11 = E("""async () => { const b = B(), cid = b.cid, mkr = (p, at) => { const r = window.__mkRows(1, p)[0]; r.postJob = 'job-' + p;
+        r.postReview = {job: 'job-' + p, created: 0, n: 1, accepted: true, held: 'master', at, words: ["Ledger 'X' does not exist!"]}; r.postError = 'held'; return r; };
+      const old = mkr('r2-', '2026-12-12T10:00:00Z'), tz = mkr('tz-', '2026-12-10T15:30:00+05:30'), na = mkr('na-', ''), ns = mkr('nh-', '2026-12-10T10:00:00Z');
+      delete ns.postReview.held; ns.postReview.words = ["Tally's reply: created 0 of 1, exceptions 1: Ledger 'X' does not exist!"];
+      b.rows = [old, tz, na, ns];
+      const G = (r, st, at) => ({fincom_id: r.id, entry_id: r.id, kind: 'bank', state: st, tally_words: 'x', job_id: r.postJob, changed_at: at});
+      const gs = [G(old, 'released', '2026-12-12T11:00:00Z'), G(tz, 'released', '2026-12-10T10:30:00.123+00:00'), G(na, 'released', '2026-12-12T11:00:00Z'), G(ns, 'released', '2026-12-12T11:00:00Z')];
+      PostReg.readable = true; PostReg.by[cid] = {at: Date.now(), got: Date.now(), key: PostReg.key(cid), m: new Map(gs.map(g => [g.fincom_id, g])), rows: gs, sg: 'p11'};
+      const C = (r, asked, conf) => [r.postJob + '|' + r.id, {job_id: r.postJob, entry_id: r.id, state: 'confirmed', asked_at: asked, confirmed_at: conf, resent: false}];
+      // old: confirmed on the first round (before this held reply); tz: asked and confirmed after the held reply (10:00 UTC) by
+      // a few minutes in another zone; na: the held reply's time unknown; ns: an old held line with no held mark, confirmed after
+      PostChecks.readable = true; PostChecks.by[cid] = {at: Date.now(), key: 'k', sig: 'p11', m: new Map([C(old, '2026-12-11T09:00:00Z', '2026-12-11T10:00:00Z'), C(tz, '2026-12-10T10:10:00Z', '2026-12-10T10:20:00+00:00'),
+        C(na, '2026-12-12T09:00:00Z', '2026-12-12T10:00:00Z'), C(ns, '2026-12-11T09:00:00Z', '2026-12-11T10:00:00Z')])};
+      await postRegStep(cid);
+      const out = b.rows.map(r => [r.id, !r.postReview, !!r.release, bankSendWhy(r)]);
+      // the press on the held line of the second round: a fresh check
+      const calls = []; const rpc0 = TCloud.rpc, ask0 = window.askConfirm, toast0 = window.toast, toasts = [];
+      TCloud.rpc = async (fn, a) => { calls.push([fn, a]); return fn === 'tally_post_check_confirm' ? {ok: true, state: 'confirmed', resent: false, words: 'released; it is sent again when the posting\\'s other entries are settled'} : {ok: true, state: 'waiting', asked: true}; };
+      window.askConfirm = async () => ({ok: true, data: {why: 'deleted it in Tally'}}); window.toast = (m) => toasts.push(String(m));
+      const x = {id: old.id, reg: gs[0], d: {no: 'R2'}};
+      try { await PostReg.release(cid, x, true); await PostReg.confirmHeld(cid, x, {id: old.postJob}); } finally { TCloud.rpc = rpc0; window.askConfirm = ask0; window.toast = toast0; }
+      const mk = (code, todo, action, more) => Object.assign({code, todo, action}, more || {}), job = {id: old.postJob, client_id: cid, status: 'done'};
+      const reg = Object.assign({}, gs[0], {state: 'needs_review', tally_words: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'X' does not exist!", changed_at: '2026-12-12T10:00:05Z'});
+      const stale = postRegStatus(reg, old, job, mk, {}, {check: {state: 'notseen', asked_at: '2026-12-11T09:00:00Z', checked_at: '2026-12-11T09:30:00Z'}});
+      return {out, calls: calls.map(c => c[0]), toasts, stale: {held: !!stale.held, notSeen: !!stale.notSeen, todo: stale.todo}}; }""")
+    o = {r[0]: r[1:] for r in p11["out"]}
+    ok(o["r2-0"] == [False, False, "review"], "(11) 1. a check confirmed on the first round never frees the line held again (%s)" % o["r2-0"])
+    ok(o["tz-0"] == [True, True, ""], "(11) 3. times compared as times (an IST held reply, a UTC check): freed (%s)" % o["tz-0"])
+    ok(o["na-0"] == [False, False, "review"], "(11) 3. the held reply's time unknown: never freed (%s)" % o["na-0"])
+    ok(o["nh-0"] == [True, True, ""], "(11) 4. an old held line with no held mark: freed by the two steps too (%s)" % o["nh-0"])
+    ok(p11["calls"][:1] == ["tally_post_settle_ask"] and "tally_post_register_release" not in p11["calls"], "(11) 1. 'Deleted in Tally – post again' asks a fresh check, never the register's release (%s)" % p11["calls"])
+    ok(any("other entries are settled" in t for t in p11["toasts"]) and not any("is sent again, once" in t for t in p11["toasts"]), "(11) 5. the confirm says the cloud's own words (%s)" % p11["toasts"])
+    ok(not p11["stale"]["notSeen"] and "Deleted in Tally – post again" in p11["stale"]["todo"], "(11) 1. a 'not there' from before the held reply is not offered for the confirm (%s)" % p11["stale"])
+    # 5. the cloud sends it again itself (the check's resent, the posting record queued): the Bank line is freed, says FinCom is
+    # sending it now, and the page never sends it too (the posting record's guard): posted once
+    p12 = E("""async () => { const b = B(), cid = b.cid, r = window.__mkRows(1, 'cs-')[0]; r.date = '2026-09-27'; r.postJob = 'job-cs';
+      r.postReview = {job: 'job-cs', created: 0, n: 1, accepted: true, held: 'master', at: '2026-12-10T10:00:00Z', words: ["Ledger 'X' does not exist!"]}; r.postError = 'held'; b.rows = [r];
+      window.__T.rec[r.id.replace(/[^A-Za-z0-9]/g, '')] = {job: 'job-cs', end: '0', n: 1, at: '2026-12-10T10:00:00Z'};
+      const g = {fincom_id: r.id, entry_id: r.id, kind: 'bank', state: 'queued', tally_words: '', job_id: 'job-cs', changed_at: '2026-12-11T10:01:00Z', queued_at: '2026-12-11T10:01:00Z'};
+      PostReg.readable = true; PostReg.by[cid] = {at: Date.now(), got: Date.now(), key: PostReg.key(cid), m: new Map([[r.id, g]]), rows: [g], sg: 'p12'};
+      PostChecks.readable = true; PostChecks.by[cid] = {at: Date.now(), key: 'k', sig: 'p12', m: new Map([['job-cs|' + r.id, {job_id: 'job-cs', entry_id: r.id, state: 'confirmed', asked_at: '2026-12-11T09:00:00Z', confirmed_at: '2026-12-11T10:00:00Z', resent: true}]])};
+      await postRegStep(cid); return {held: !!(r.postReview && r.postReview.held), rel: !!r.release, why: bankSendWhy(r), err: r.postError}; }""")
+    n12 = E("() => window.__T.imports.length")
+    E("() => postBankToTally()"); pg.wait_for_timeout(1500)
+    sent12 = E("() => [].concat(...window.__T.imports.slice(%d))" % n12)
+    # the cloud's posting puts it in Tally: the posting record says so, and the line is marked posted from it
+    p12b = E("""async () => { const b = B(), cid = b.cid, r = b.rows[0], g = {fincom_id: r.id, entry_id: r.id, kind: 'bank', state: 'in_tally', source: 'reply', master_id: '7301', tally_words: '', job_id: 'job-cs', changed_at: '2026-12-11T10:05:00Z', sent_at: '2026-12-11T10:02:00Z', company: ''};
+      PostReg.by[cid] = {at: Date.now(), got: Date.now(), key: PostReg.key(cid), m: new Map([[r.id, g]]), rows: [g], sg: 'p12b'}; await postRegStep(cid); return r.state; }""")
+    ok(not p12["held"] and not p12["rel"] and p12["why"] == "sending" and "FinCom is sending it again now" in p12["err"], "(11) 5. the cloud sends it again itself: freed, said, not released here (%s)" % p12)
+    ok(sent12 == [] and p12b in ("sent", "intally"), "(11) 5. the page never sends it too; the cloud's posting marks it posted: once (%s, %s)" % (sent12, p12b))
+    E("() => { PostReg.by[B().cid] = null; PostChecks.by[B().cid] = null; }")
     br.close()
 ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
 print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))

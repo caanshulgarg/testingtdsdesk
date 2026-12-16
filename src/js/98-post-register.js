@@ -63,7 +63,11 @@ const PostReg = {
         '<div class="bk-form one"><label><span>Reason (what you saw in Tally)</span><input id="regWhy" maxlength="500" placeholder="Not in the Day Book of …"></label></div>',
       read: () => ({why: ((document.getElementById("regWhy") || {}).value || "").trim()}), validate: d => d && d.why ? "" : "Say what you saw in Tally."});
     if (!a || !a.ok) return;
-    return this.call(cid, "tally_post_register_release", {p_fincom_id: String(x.reg.fincom_id), p_why: (held ? "Deleted from Tally’s Import Exceptions: " : "") + a.data.why}, "The FinCom Bridge looks in Tally first; " + no + " is sent again only if it is not there.");
+    // (fifth review) held: a fresh check (tally_post_settle_ask), never the register's release, which lets it go at once on
+    // any check confirmed before (an earlier round's). The server's release would still do so if called directly; only this
+    // page calls it
+    if (held) return this.call(cid, "tally_post_settle_ask", {p_job: String(x.reg.job_id), p_id: String(x.reg.entry_id || x.reg.fincom_id), p_why: "Deleted from Tally’s Import Exceptions: " + a.data.why}, "The FinCom Bridge looks in Tally first; " + no + " is sent again only if it is not there.");
+    return this.call(cid, "tally_post_register_release", {p_fincom_id: String(x.reg.fincom_id), p_why: a.data.why}, "The FinCom Bridge looks in Tally first; " + no + " is sent again only if it is not there.");
   },
   // (fourth review, 1) the confirm after the bridge did not see a held line: worded for Import Exceptions; its reason says so
   async confirmHeld(cid, x, job){
@@ -74,13 +78,14 @@ const PostReg = {
         '<div class="bk-form one"><label><span>Reason (what you did in Tally)</span><input id="heldWhy" maxlength="400" placeholder="Deleted it from Import Exceptions on …"></label></div>',
       read: () => ({why: ((document.getElementById("heldWhy") || {}).value || "").trim()}), validate: d => d && d.why ? "" : "Say what you did in Tally."});
     if (!a || !a.ok) return;
-    return this.call(cid, "tally_post_check_confirm", {p_job: job.id, p_id: String(x.id), p_why: "Deleted from Tally’s Import Exceptions: " + a.data.why}, no + " is sent again, once.");
+    // (fifth review) the cloud's own words when it did not send it again now
+    return this.call(cid, "tally_post_check_confirm", {p_job: job.id, p_id: String(x.id), p_why: "Deleted from Tally’s Import Exceptions: " + a.data.why}, r => r && r.resent === false && r.words ? no + ": " + r.words + "." : no + " is sent again, once.");
   },
   async call(cid, fn, args, done){
     try {
       const r = await TCloud.rpc(fn, args);
       if (r && r.ok === false) throw new Error(r.error || "It was not done.");
-      toast(done);
+      toast(typeof done === "function" ? done(r) : done);
     } catch (e){ toast(this.missing((e && e.message) || e) ? "FinCom’s cloud is not ready for this yet (migration 111)." : String((e && e.message) || e).replace(/^ERROR:\s*/i, "")); }
     if (typeof PostChecks === "object") PostChecks.load(cid, true);
     if (typeof CloudJobs === "object") await CloudJobs.load(true);
@@ -192,11 +197,15 @@ function postRegStatus(r, e, job, mk, tid, ctx){
     case "needs_review": {
       // (re-review, 16-Dec-2026) a bank line Tally holds in its Import Exceptions is never in the Day Book: no "Not in Tally –
       // post again" (it would be sent twice once the held copy is accepted); accept it there, or, deleted there, the one press
-      const ns = ctx.check && ctx.check.state === "notseen" ? ctx.check : null, ck = ctx.check && ctx.check.state === "waiting" ? ctx.check : null;
+      let ns = ctx.check && ctx.check.state === "notseen" ? ctx.check : null, ck = ctx.check && ctx.check.state === "waiting" ? ctx.check : null;
       // (fourth review, 1) the press it leads to: the check it asked, then the bridge's "not there", then the confirm worded
       // for Import Exceptions (PostReg.confirmHeld): never a loop of checks
       const hk = bill ? "" : postRegExcHeld(r, e);
       if (hk){
+        // (fifth review) only a check asked after the held reply counts (an earlier round's is not this one's)
+        const hAt = Date.parse(String((e && e.postReview && e.postReview.at) || r.sent_at || r.changed_at || "")) || 0, after = c => (Date.parse(String((c && c.asked_at) || "")) || 0) > hAt;
+        if (ns && !after(ns)) ns = null;
+        if (ck && !after(ck)) ck = null;
         const hx = {reason: {id: "held", reason: "Held in Tally’s Import Exceptions", fix: ""}, accepted: true, held: true}, hs = {kind: "settle", label: "It is in Tally: mark posted (Tally id)"};
         if (ck) return mk(6, "Checking Tally before it is sent again: " + (postReasonText(ck.last_words) || "waiting for the FinCom Bridge to look in Tally") + ". Nothing is sent until the bridge finds it is not there.", hs, Object.assign(hx, {check: ck}, more));
         if (ns) return mk(6, "The FinCom Bridge did not find it in Tally" + (ns.checked_at ? " (" + when(ns.checked_at) + ")" : "") + ". If you deleted it from Tally’s Import Exceptions, press ‘I deleted it from Tally’s Import Exceptions and Tally does not have it – post again’; if it is still there, accept it in Tally instead.", hs, Object.assign(hx, {notSeen: ns}, more));
@@ -513,9 +522,11 @@ async function postRegStep(cid, o){
       const r = rows[i], open = REG_OPEN[r.state] === 1;
       // (fourth review, 1) a held line the posting record says released since it was held (only the deliberate confirm on
       // Post to Tally releases a held line): no longer held, released for the bridge, goes again once
-      if (r.state === "ready" && r.postReview && r.postReview.held && typeof bankHeldFree === "function"){
-        const q = postRegRow(cid, s, b, r, true);
-        if (q && q.state === "released" && postRegMine(cid, q) && String(q.changed_at || "") > String(r.postReview.at || "")){ bankHeldFree(r, q); n.again++; continue; }
+      // (fifth review) any held line (bankHeldIs: an old one with no mark too), only by a check asked and confirmed after the
+      // held reply (bankHeldFreeOk, times as times)
+      if (r.state === "ready" && r.postReview && typeof bankHeldFree === "function" && bankHeldIs(r)){
+        const q = postRegRow(cid, s, b, r, true), ck = q && typeof PostChecks === "object" ? PostChecks.of(cid, q.job_id, String(r.id)) || PostChecks.of(cid, q.job_id, String(q.entry_id || "")) : null;
+        if (q && postRegMine(cid, q) && bankHeldFree(r, q, ck)){ n.again++; continue; }
       }
       // (review E) a line this marking put in Tally that the register no longer has there (released by a person in
       // another browser, sent again): its mark is taken back, and the line says where it stands; never kept over that
