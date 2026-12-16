@@ -398,13 +398,13 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   const sentAt = w.drafts["dc-tp-202610-c1-p2"].sent.at, later = (m) => new Date(Date.parse(sentAt) + m * 60000).toISOString();
   w.env.readMonth = async () => ({ dayAt: { "2026-10-31": later(2) }, parts: {} });
   r = await TPost.approveTallyPayroll(e, w.env);
-  ok(!r.ok && w.posts.length === 2 && /^Part 2: its earlier send \(.+\) was not taken by Tally and still holds FinCom’s id for it\. Press Update now on the Tally page, then Post: FinCom checks Tally’s 31-Oct and sends it as a new entry\.$/.test(r.why), "the day not read since the send: " + r.why);
+  ok(!r.ok && w.posts.length === 2 && /^Part 2: FinCom is checking Tally’s 31-Oct and will send it again by itself \(about \d+ minutes\)\.$/.test(r.why) && r.checking === true && r.retryAt > 0 && !/Update now|press/i.test(r.why), "the day not read since the send: " + r.why);
   w.env.readMonth = async () => ({ dayAt: { "2026-10-31": later(6) }, parts: {} });
   r = await TPost.approveTallyPayroll(e, w.env);
   const old2 = w.drafts["dc-tp-202610-c1-p2"];
   ok(r.ok && w.posts.length === 3 && w.posts[2].vouchers[0].id === "dc-tp-202610-c1-p3" && /Part 1 of 2: Tally created 1/.test(r.words) && /Part 2 of 2: Tally created 1/.test(r.words) && old2.retiredBy && (old2.replacedBy || []).join() === "dc-tp-202610-c1-p3",
     "its day read 6 minutes after the send, the id not there: part 2 retired and its people posted as a new entry (dc-tp-202610-c1-p3): " + r.words);
-  ok(/^FinCom checked Tally’s 31-Oct: the earlier send is not there\. Press Post: it goes as a new entry\.$/.test(old2.results["dc-tp-202610-c1-p2"].msg), "  the retired part's words: " + old2.results["dc-tp-202610-c1-p2"].msg);
+  ok(/^FinCom checked Tally’s 31-Oct: the earlier send is not there\. It goes again as a new entry\.$/.test(old2.results["dc-tp-202610-c1-p2"].msg), "  the retired part's words: " + old2.results["dc-tp-202610-c1-p2"].msg);
 }
 {
   // (next-fix-pay-stale) the night's entry made from an earlier sheet (its gross and net 1,000 less than the sheet kept now):
@@ -478,24 +478,80 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
       sent: { xml: OLDX, at: "2026-11-30T10:00:00.000Z", answered: "refused" }, results: { "dc-tp-202610-c1-p1": { ok: false, state: "failed", msg: "", said: "Cost Centre 'Mehta, Sunil' does not exist!", job: "j-old-0005", at: "2026-11-30T10:00:05.000Z" } } };
     const wd = [];
     w = world({ via: "cloud", entry: e2, jobs: [{ id: "j-old-0005", status: "done", company: "ZZ Made Up Traders", results: [{ id: "dc-tp-202610-c1-p1", ok: false, accepted: true, needsReview: true }], created_at: "2026-11-30T10:00:00Z" }] });
-    w.g.TCloud.rpc = async (fn, a) => { wd.push(fn + " " + a.p_job + " " + a.p_id); return { ok: true }; };
+    w.g.TCloud.rpc = async (fn, a) => { wd.push(fn === "tally_post_day_again" ? fn + " " + a.p_client + " " + a.p_days.join(",") : fn + " " + a.p_job + " " + a.p_id); return { ok: true }; };
     w.env.books = { salary: two.rows }; w.env.pay = { employees: two.emps, heads: HEADS };
     w.drafts[old1.id] = JSON.parse(JSON.stringify(old1));
     w.env.readMonth = async () => ({ dayAt: { "2026-10-31": "2026-11-30T10:03:00.000Z" }, parts: {} });
     r = await TPost.approveTallyPayroll(e2, w.env);
-    ok(!r.ok && !w.posts.length && /^Part 1: its earlier send \(2026-11-30 10:00\) was not taken by Tally and still holds FinCom’s id for it\. Press Update now on the Tally page, then Post/.test(r.why), "the incident: the held id not sent again; its day not read since the send: " + r.why);
+    ok(!r.ok && !w.posts.length && /^Part 1: FinCom is checking Tally’s 31-Oct and will send it again by itself \(about \d+ minutes\)\.$/.test(r.why) && wd.join() === "tally_post_day_again c1 2026-10-31", "the incident: the held id not sent again; its day not read since the send: " + r.why);
     w.env.readMonth = async () => ({ dayAt: { "2026-10-31": "2026-11-30T10:06:00.000Z" }, parts: {} });
+    wd.length = 0;
     r = await TPost.approveTallyPayroll(e2, w.env);
     const d1 = w.drafts[old1.id];
     ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2" && (TP.validatePayrollXml(w.posts[0].vouchers[0].xml).length === 0) && !/Mehta, Sunil/.test(w.posts[0].vouchers[0].xml)
       && wd.join() === "tally_post_withdraw j-old-0005 dc-tp-202610-c1-p1" && d1.retiredBy && (d1.replacedBy || []).join() === "dc-tp-202610-c1-p2",
       "  its day read 6 minutes after the send, the id not there: the earlier posting withdrawn, the two posted as a new entry (dc-tp-202610-c1-p2): " + (r.words || r.why) + " / " + wd.join());
-    ok(/^FinCom checked Tally’s 31-Oct: the earlier send is not there\. Press Post: it goes as a new entry\.$/.test(d1.results[old1.id].msg), "  said: " + d1.results[old1.id].msg);
+    ok(/^FinCom checked Tally’s 31-Oct: the earlier send is not there\. It goes again as a new entry\.$/.test(d1.results[old1.id].msg), "  said: " + d1.results[old1.id].msg);
   }
   // the part's own posting (no fromJob): its answer is the part's, as before
   w = mk((v) => ({ id: v.id, ok: false, message: "Failed: Employee 'Asha Verma' does not exist!" }));
   r = await TPost.approveTallyPayroll(e2, w.env);
   ok(!r.ok && /Tally has no employee “Asha Verma”/.test(r.why), "its own posting's refusal: Tally's words for the part, as before");
+}
+
+{
+  // next-auto-finish (the owner, 16-Dec-2026: "payroll entry should not wait for tally update.. it should go at any cost"):
+  // Tally's reply for the part's own request says it made nothing (created 0, altered 0; exceptions: set aside in its Import
+  // Exceptions, not in the books): the id is released at once (no day read, no 5-minute wait) and, set aside, the part goes
+  // again under a fresh part id in the same press (2.5.31 gives it a voucher number); once only
+  const PARK = (v) => ({ id: v.id, ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1" });
+  ok(TPost.madeNothing(PARK({ id: "x" })) && TPost.madeNothing({ id: "x", ok: false, message: "Tally's reply: created 0 of 1, exceptions 1" })
+    && TPost.madeNothing({ id: "x", ok: false, refusedByTally: true, created: 0, altered: 0, errors: 1, message: "Tally's reply: created 0 of 1, errors 1: Voucher type 'Payroll' does not exist" }),
+    "madeNothing: Tally's counts (or its reply line) say created 0, altered 0, with exceptions or errors");
+  const not = { "no counts at all": { id: "x", ok: false, message: "Voucher type 'Payroll' does not exist" }, "created 1": Object.assign(PARK({ id: "x" }), { created: 1 }), "altered 1": Object.assign(PARK({ id: "x" }), { altered: 1 }),
+    "ignored 1 (Tally may have it)": Object.assign(PARK({ id: "x" }), { ignored: 1 }), "no error nor exception": Object.assign(PARK({ id: "x" }), { exceptions: 0 }), "two in the request": Object.assign(PARK({ id: "x" }), { batchN: 2 }),
+    "the reply line for two": { id: "x", ok: false, message: "Tally's reply: created 0 of 2, exceptions 2" }, "held (queued)": Object.assign(PARK({ id: "x" }), { held: true }), "sent before (alreadySent)": Object.assign(PARK({ id: "x" }), { alreadySent: true }),
+    "no answer": Object.assign(PARK({ id: "x" }), { notAnswered: true }), "outcome unknown": Object.assign(PARK({ id: "x" }), { outcomeUnknown: true }), "a voucher id": Object.assign(PARK({ id: "x" }), { vchId: "55" }), "ok": Object.assign(PARK({ id: "x" }), { ok: true }) };
+  Object.entries(not).forEach(([w, x]) => ok(!TPost.madeNothing(x), "  not madeNothing: " + w));
+  let k = 0;
+  const w = world({ via: "cloud", jobs: [{ id: "j-park-0001", status: "done", company: "ZZ Made Up Traders", results: [{ id: "dc-tp-202610-c1-p1", ok: false, accepted: true, needsReview: true, parked: true }], created_at: "2026-11-30T10:00:00Z" }],
+    answer: (v) => (k++ === 0 ? Object.assign(PARK(v), { job: "j-park-0001" }) : { id: v.id, ok: true, created: 1, vchId: "901", vchNumber: "PR-12" }) });
+  const wd = []; w.g.TCloud.rpc = async (fn, a) => { wd.push(fn + " " + a.p_job + " " + a.p_id); return { ok: true }; };
+  w.env.readMonth = async () => ({ dayAt: {}, parts: {} });       // Tally's day never read after the send: not needed
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  const d1 = w.drafts["dc-tp-202610-c1-p1"], d2 = w.drafts["dc-tp-202610-c1-p2"];
+  ok(r.ok && w.posts.length === 2 && w.posts[1].vouchers[0].id === "dc-tp-202610-c1-p2" && xmlOk(w.posts[1]), "set aside by Tally: sent again under a fresh part id in the same press, with no day read: " + (r.words || r.why));
+  ok(d1.sent.answered === "gone" && d1.sent.madeNothing === true && d1.sent.dayGone === "2026-10-31" && d1.retiredBy && (d1.replacedBy || []).join() === "dc-tp-202610-c1-p2" && wd.join() === "tally_post_withdraw j-park-0001 dc-tp-202610-c1-p1",
+    "  the first id released at once as not in Tally (Tally said it made nothing), retired, its posting withdrawn in the cloud: " + wd.join());
+  ok(d2 && d2.results["dc-tp-202610-c1-p2"].ok && /Import Exceptions/.test(r.words) && /sent it again as a new entry/.test(r.words) && /do not accept/i.test(r.words), "  said plainly, with the warning about the copy left in Tally’s Import Exceptions: " + r.words);
+  ok(w.log.filter((l) => l === "entry_approved").length === 1 && !(await TPost.monthOut("c1", "202610", { Drafts: { load: async () => [d1] } })), "  the month approved once; the set-aside part never locks the month");
+  // set aside again: never a loop; one plain line why and the one thing that fixes it
+  const w2 = world({ via: "cloud", answer: (v) => Object.assign(PARK(v), { numberWhy: "the type is numbered by hand and Tally has changes the copy on this computer has not read yet" }) });
+  w2.g.TCloud.rpc = async () => ({ ok: true });
+  const r2 = await TPost.approveTallyPayroll(E(), w2.env);
+  ok(!r2.ok && w2.posts.length === 2 && w2.posts.map((p) => p.vouchers[0].id).join() === "dc-tp-202610-c1-p1,dc-tp-202610-c1-p2" && /set part 1 aside again/.test(r2.why) && /numbered by hand/.test(r2.why) && /sends it again by itself/.test(r2.why) && r2.parkedAgain === true && !/Alter|in Tally set|Automatic/.test(r2.why),
+    "set aside again after the fresh send: stopped (two sends, never a loop), why said, nothing asked of the person in Tally: " + r2.why);
+  // a refusal Tally said in its own words (errors) with no clean refusal flag: released at once too, never the retire wait
+  let k3 = 0;
+  const w3 = world({ via: "cloud", answer: (v) => (k3++ === 0 ? { id: v.id, ok: false, needsReview: true, accepted: true, created: 0, altered: 0, errors: 1, exceptions: 0, ignored: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "902" }) });
+  w3.g.TCloud.rpc = async () => ({ ok: true });
+  const r3 = await TPost.approveTallyPayroll(E(), w3.env);
+  const p3 = (r3.proof || [])[0] || {};
+  ok(!r3.ok && w3.posts.length === 1 && !p3.idHeld && p3.madeNothing && w3.drafts["dc-tp-202610-c1-p1"].sent.answered === "gone", "Tally refused it in its own words (made nothing): the id released at once (no retire wait), not sent again blindly: " + r3.why);
+  const r3b = await TPost.approveTallyPayroll(E(), w3.env);
+  ok(r3b.ok && w3.posts.length === 2 && w3.posts[1].vouchers[0].id === "dc-tp-202610-c1-p2", "  the next press posts it under a fresh part id at once, no day read: " + (r3b.words || r3b.why));
+}
+
+{
+  // next-auto-finish: the one day asked of the Tally computer (migration 233's tally_post_day_again), once in 5 minutes a day;
+  // a cloud without 233: Update now once, asked by FinCom (never the person)
+  const calls = [], g = { TCloud: { rpc: async (fn, a) => { calls.push(fn + ":" + a.p_client + ":" + a.p_days.join(",")); return { ok: true }; } }, tallyUpdateNow: (c) => calls.push("update:" + c) };
+  const t = Date.parse("2026-12-16T10:00:00Z");
+  const a1 = await TPost.askDay(g, "cz1", ["2026-11-30"], t), a2 = await TPost.askDay(g, "cz1", ["2026-11-30"], t + 60000), a3 = await TPost.askDay(g, "cz1", ["2026-11-30"], t + 6 * 60000);
+  ok(a1.via === "day" && a2.skipped && a3.via === "day" && calls.join() === "tally_post_day_again:cz1:2026-11-30,tally_post_day_again:cz1:2026-11-30", "askDay: the day asked, not again within 5 minutes, again after: " + calls.join());
+  const c2 = [], g2 = { TCloud: { rpc: async () => { throw new Error("PGRST202 Could not find the function public.tally_post_day_again"); } }, tallyUpdateNow: (c) => c2.push("update:" + c) };
+  const b1 = await TPost.askDay(g2, "cz2", ["2026-11-30"], t);
+  ok(b1.via === "update" && c2.join() === "update:cz2", "askDay: a cloud without migration 233: Update now once, by FinCom");
 }
 
 console.log((fails ? fails + " FAILED" : "all " + n + " passed"));

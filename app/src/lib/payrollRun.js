@@ -6,7 +6,8 @@
 //   computerNow(co, br, g)   {ok, wait, bad, words}: is the Tally computer on, with Tally and the company open (the
 //                            computer only by its role, "the Tally computer": never its name or a login)
 //   readLatest(co, o, g)     asks Tally's latest (Update now) and waits for it, saying how it goes (o.say), then brings it
-//                            into the page: {ok, late, words}
+//                            into the page: {ok, late, words}; o.quick (the one press): waits o.maxMs (QUICK_MS) at most,
+//                            then goes on with the books as last read, said with when (old: before today)
 // Loaded only with the Payroll page (its lazy chunk).
 import { rereadEmployees } from "./payrollPost.js";
 /* global tallyLine, tallyUpdateNow, LK, TCloud, S */
@@ -19,6 +20,22 @@ const G = {
   now: () => Date.now(), pause: (ms) => new Promise((r) => setTimeout(r, ms)),
 };
 export const POLL_MS = 3000, READ_MS = 180000;
+// next-auto-finish (the owner, 16-Dec-2026: "payroll entry should not wait for tally update.. both are separate process.. it
+// should go at any cost"): the one press asks Tally's latest (Update now) and waits for it a few seconds at most; the checks
+// and the duplicate guard then run on the books as last read, and the step says plainly when those are older than today
+export const QUICK_MS = 6000;
+// how long the one press keeps checking an earlier send in Tally's day by itself before it says where it stands
+export const FINISH_MS = 20 * 60000;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// when the books were last read from Tally, as the person reads it ("today at 14:05", "on 15-Dec-2026 at 09:30"), and
+// whether that is before today (the computer's own day). "" when FinCom has no time for it
+export function readWhen(readIso, nowMs) {
+  const t = Date.parse(String(readIso || ""));
+  if (!Number.isFinite(t)) return { words: "", old: true };
+  const d = new Date(t), n = new Date(nowMs), p = (x) => String(x).padStart(2, "0"), hm = p(d.getHours()) + ":" + p(d.getMinutes());
+  const same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return same ? { words: "today at " + hm, old: false } : { words: "on " + p(d.getDate()) + "-" + MON[d.getMonth()] + "-" + d.getFullYear() + " at " + hm, old: true };
+}
 // (review of d43c2619a) Tally's refusal still holding FinCom's id for a voucher: Approve posts the others as a new entry only
 // once Tally's copy of the day was read 5 minutes after the send (payrollPost.FRESH_MS); the press waits that long, then
 // reads Tally's day again. An object, so a test may shorten it (window.FinComPayroll.retire)
@@ -70,6 +87,12 @@ export async function readLatest(co, o = {}, g = G) {
   const e = await (g.reread || rereadEmployees)().catch(() => ({ ok: false }));
   if (o.stop && o.stop()) return { ok: false, stopped: true, words: "Stopped." };
   const n = e && e.ok ? e.employees.length : 0;
+  if (late && o.quick) {
+    // next-auto-finish: never waited for; the books as last read, said with when, plainly older than today when they are
+    const l1 = line(), w = readWhen((l1 && l1.read) || (l0 && l0.read), g.now());
+    return { ok: true, late: true, old: w.old, words: "Asked Tally for its latest; it reads it on its own while FinCom goes on. Checked and posted on the books as last read" + (w.words ? " (" + w.words + ")" : "") + (n ? ", " + n + " employees in Tally’s payroll" : "") + "." +
+      (w.old ? " Those books were read before today: anything entered in Tally since is not in them." : "") };
+  }
   if (late) return { ok: true, late: true, words: "FinCom Bridge was still busy after " + Math.round(max / 60000) + " minutes (it reads every company open on that computer); FinCom goes on with the books as last read" + (n ? " (" + n + " employees in Tally’s payroll)" : "") + "." };
   return { ok: true, words: "Read Tally’s latest" + (n ? ": " + n + " employees in Tally’s payroll" : "") + ", and " + label + "’s day book." };
 }

@@ -1,0 +1,248 @@
+-- migration-234-post-auto-finish.sql (16-Dec-2026, branch next-auto-finish). Written, NOT run: the owner reads it and runs
+-- it after his own review. Runs after 182, 201, 222, 223 and 227 (their tables and helpers are checked first).
+-- Why (the owner, 16-Dec-2026, verbatim): "why do we need it.. this is very hectic..how one remembers.. it should
+-- automatically comes.. if any entry is pending, it should automatically come and entry should not be held..it should
+-- go", then "payroll entry should not wait for tally update.. both are separate process.. it should go at any cost".
+-- Staging: a client's bank statement, 144 lines posted on 15-Dec in one cloud posting, each answered "Tally's reply:
+-- created 0 of 1, exceptions 1" (Tally set them aside in its Import Exceptions, "Voucher No. is missing": its Payment and
+-- Receipt types are numbered by hand). The bridge counts such an entry accepted (needs review: on its record, never sent
+-- again by itself), so every line stayed "Needs review ... settle it on Post to Tally" and Post said "Nothing ready to post:
+-- 144 need a check with Tally". A Tally Payroll part with no answer waited for a person to press Update now, then Post.
+-- What 234 does (three pieces; no new kind of Tally request, nothing asked of Tally by the database):
+--   1. tally_post_parked_resend(p_job, p_ids), for a member who may post (can_write()), under 223's locks and checks (the
+--      posting done, not cancelled, failed, still going, checking or blocked): EVERY entry asked is decided by the
+--      posting's OWN reply for it: Tally made nothing of its request (created 0 and altered 0 counted, errors or exceptions
+--      counted, nothing ignored, an answer: not outcomeUnknown, not alreadySent, not ok) and FinCom's copy has no live
+--      regular voucher of it ('there' otherwise); held by this posting ('notheld' otherwise) and by no other posting nor
+--      reserved for another's hand-back ('elsewhere'). Anything else: 'notmade0' (the reply does not say Tally made
+--      nothing: the day read rules stand), nothing changed. Then, as 223: each released (36b's tally_post_release_core,
+--      an owner's release: the posting computer's record lets it go once) and the posting handed back ONCE with
+--      resend_only naming them all, unless 36b's guard (tally_post_job_accepted) still holds it. The voucher goes again as
+--      stored (no voucher number in it), so bridge 2.5.31 numbers it where it can.
+--   2. tally_post_day_again(p_client, p_days), for a member who may post: the posted-day read back of 182/227 (one day of
+--      the client's book read again by the bridge, marked "posted" so a bridge of 2.5.23 on reads it once despite its own
+--      hold) queued again for those days (at most 31, none after today), at most once in 5 minutes a day. The page asks it
+--      5 minutes after a send whose outcome Tally's day must settle (never a whole-year read; no press of Update now).
+--   3. tally_post_reread_due() (service role; pg_cron every 5 minutes, 'tally-post-reread-due'): with no page open, each
+--      posting done in the last 48 hours at least 5 minutes ago with an entry whose outcome is not settled (needs review,
+--      outcome unknown, held, or no result) has its days' read back queued ONCE more (tally_post_rereads keeps which), so
+--      Tally's day is read at least 5 minutes after the send (FinCom's settle rule, FRESH_MS) without anyone pressing.
+-- Add-only: one table (tally_post_rereads: row security on, no policy, service_role only), three functions, one cron job;
+-- nothing dropped, truncated or replaced. One transaction, lock_timeout 10 s; safe to run twice. SECURITY DEFINER with
+-- search_path public, pg_temp; grants explicit (1 and 2: authenticated; 3: service_role).
+begin;
+set local lock_timeout = '10s';
+
+-- ---------------------------------------------------------------- 0. the guard: what 234 needs, and its names free
+do $names$
+declare bad text[] := '{}'; h text; x record;
+begin
+  for x in select * from (values ('tally_post_parked_resend', 'p_job uuid, p_ids text[]', 'tally post parked resend (migration 234)'),
+                                 ('tally_post_day_again', 'p_client text, p_days date[]', 'tally post day again (migration 234)'),
+                                 ('tally_post_reread_due', '', 'tally post reread due (migration 234)')) v(n, a, c) loop
+    if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.n
+                 and (coalesce(obj_description(p.oid, 'pg_proc'), '') <> x.c or pg_get_function_identity_arguments(p.oid) <> x.a)) then
+      bad := bad || ('a function named ' || x.n || ' exists that is not 234''s');
+    end if;
+  end loop;
+  foreach h in array array['public.my_firm()', 'public.can_write()', 'public.tally_fincom_id(jsonb)', 'public.tally_post_id_match(text, text, text)',
+                           'public.tally_post_release_core(uuid, uuid, uuid, text, text)', 'public.tally_post_job_blocked(uuid)',
+                           'public.tally_post_job_accepted(uuid, jsonb, jsonb)', 'public.tally_nm(text)', 'public.tally_post_resend_reserved(uuid)'] loop
+    if to_regprocedure(h) is null then bad := bad || ('function ' || h || ' is missing'); end if;
+  end loop;
+  foreach h in array array['public.tally_post_jobs', 'public.tally_post_ids', 'public.tally_vouchers', 'public.tally_companies', 'public.tally_books', 'public.tally_light_days'] loop
+    if to_regclass(h) is null then bad := bad || ('table ' || h || ' is missing'); end if;
+  end loop;
+  if array_length(bad, 1) > 0 then
+    raise exception 'migration 234: %. Nothing was changed.', array_to_string(bad, '; ');
+  end if;
+end $names$;
+
+-- ---------------------------------------------------------------- the postings whose days were read again once (3)
+create table if not exists public.tally_post_rereads (
+  job_id  uuid primary key references public.tally_post_jobs(id) on delete cascade,
+  at      timestamptz not null default now(),
+  days    int not null default 0 check (days >= 0)
+);
+alter table public.tally_post_rereads enable row level security;
+revoke all on table public.tally_post_rereads from public, anon, authenticated;
+grant select, insert, update, delete on table public.tally_post_rereads to service_role;
+
+-- a count in a reply (a whole number of digits), else null
+create or replace function public.tally_post_cnt234(p jsonb, k text) returns integer
+language sql immutable set search_path = public, pg_temp as $function$
+  select case when jsonb_typeof(p->k) = 'number' then (p->>k)::numeric::int
+              when coalesce(p->>k, '') ~ '^\d{1,9}$' then (p->>k)::int end
+$function$;
+revoke all on function public.tally_post_cnt234(jsonb, text) from public, anon, authenticated;
+grant execute on function public.tally_post_cnt234(jsonb, text) to authenticated, service_role;
+
+-- ---------------------------------------------------------------- 1. Tally made nothing: released and sent again
+create or replace function public.tally_post_parked_resend(p_job uuid, p_ids text[]) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; x jsonb; pid text; eid text; fid text; r record; held text;
+  out jsonb := '[]'::jsonb; go_f text[] := '{}'; go_e text[] := '{}'; go_p text[] := '{}'; why text; i int; review boolean := false; made0 boolean;
+begin
+  if f is null or not can_write() then
+    raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
+  if p_ids is null or coalesce(array_length(p_ids, 1), 0) = 0 then return jsonb_build_object('ok', false, 'job', p_job, 'error', 'Nothing to post again.'); end if;
+  if array_length(p_ids, 1) > 2000 then return jsonb_build_object('ok', false, 'job', p_job, 'error', 'Too many entries in one go; post fewer at a time.'); end if;
+  -- (223's order) enqueue_core's lock for the firm and client first, then the posting's row
+  select y.client_id into cl from tally_post_jobs y where y.id = p_job and y.firm_id = f;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  perform pg_advisory_xact_lock(hashtext('tally_post_enqueue'), hashtext(f::text || ':' || coalesce(cl, '')));
+  select * into j from tally_post_jobs where id = p_job and firm_id = f for update;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  if j.status = 'cancelled' then
+    return jsonb_build_object('ok', false, 'state', 'cancelled', 'job', p_job, 'error', 'That posting was cancelled, so it is not sent again from here. Nothing was changed.');
+  end if;
+  if j.status = 'failed' then
+    return jsonb_build_object('ok', false, 'state', 'failed', 'job', p_job, 'error', 'That posting did not finish. Use Retry on it on the Post page. Nothing was changed.');
+  end if;
+  if j.status <> 'done' or coalesce(j.checking, false) or j.stop_reason is not null then
+    return jsonb_build_object('ok', false, 'state', 'busy', 'job', p_job, 'error', 'That posting is still being sent or settled; nothing was changed.');
+  end if;
+  held := tally_post_job_blocked(p_job);
+  if held is not null then
+    return jsonb_build_object('ok', false, 'state', 'blocked', 'job', p_job, 'error', left('Posting into Tally is not allowed for this posting now: ' || held, 500));
+  end if;
+  -- 1. every entry decided, nothing changed yet
+  for pid in select distinct y from unnest(p_ids) y where coalesce(y, '') <> '' loop
+    v := null;
+    select y into v from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) y where tally_post_id_match(tally_fincom_id(y), y->>'id', pid) limit 1;
+    if v is null then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'state', 'notin', 'error', 'That posting does not carry this entry. Nothing was changed.')); continue;
+    end if;
+    eid := v->>'id'; fid := tally_fincom_id(v);
+    if fid = any(go_f) then continue; end if;
+    if not exists (select 1 from tally_post_ids y where y.job_id = p_job and y.live and tally_post_id_match(y.fincom_id, y.entry_id, pid)) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'notheld', 'error', 'That posting does not hold this entry any more, so there is nothing to release. Nothing was changed.')); continue;
+    end if;
+    if exists (select 1 from tally_post_ids o where o.firm_id = f and o.fincom_id = fid and o.live and o.job_id <> p_job)
+       or exists (select 1 from tally_post_resend_reserved(f) rr where rr.fincom_id = fid and rr.job_id <> p_job) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'elsewhere', 'error', 'Another posting holds this entry; it is not sent twice. Nothing was changed.')); continue;
+    end if;
+    -- the posting's own reply for the entry: Tally made nothing of its request
+    x := null;
+    select y into x from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) y where y->>'id' = eid limit 1;
+    made0 := x is not null and coalesce(x->>'ok', '') <> 'true' and coalesce(x->>'outcomeUnknown', '') <> 'true' and coalesce(x->>'alreadySent', '') <> 'true'
+             and coalesce(x->>'notAnswered', '') <> 'true' and coalesce(x->>'held', '') <> 'true'
+             and tally_post_cnt234(x, 'created') = 0 and coalesce(tally_post_cnt234(x, 'altered'), 0) = 0 and coalesce(tally_post_cnt234(x, 'ignored'), 0) = 0
+             and (coalesce(tally_post_cnt234(x, 'exceptions'), 0) > 0 or coalesce(tally_post_cnt234(x, 'errors'), 0) > 0)
+             and coalesce(x->>'vchId', '') = '';
+    if not made0 then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'notmade0', 'error', 'Tally''s answer for it does not say it made nothing, so FinCom checks Tally''s day for it first. Nothing was changed.')); continue;
+    end if;
+    select vv.vtype, vv.vno, vv.day into r from tally_vouchers vv join tally_companies t on t.book_id = vv.book_id
+     where t.firm_id = f and t.client_id = j.client_id and lower(tally_nm(t.company)) = lower(tally_nm(j.company))
+       and vv.fincom_id = fid and vv.deleted_at is null and not coalesce(vv.cancelled, false) and not coalesce(vv.optional, false)
+     order by vv.day desc, vv.vno limit 1;
+    if found then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'there', 'vtype', r.vtype, 'vno', r.vno, 'day', r.day,
+        'error', 'FinCom''s copy of Tally has it as a regular entry; nothing was sent.')); continue;
+    end if;
+    go_f := go_f || fid; go_e := go_e || eid; go_p := go_p || pid;
+  end loop;
+  if coalesce(array_length(go_f, 1), 0) = 0 then
+    return jsonb_build_object('ok', true, 'job', p_job, 'resent', false, 'n', 0, 'items', out);
+  end if;
+  -- 2. each released (as 223), then the posting handed back once for all of them
+  for i in 1 .. array_length(go_f, 1) loop
+    why := 'Tally made nothing of it (set aside in its Import Exceptions, or refused; ' || to_char(now() at time zone 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST): posted again';
+    perform tally_post_release_core(f, auth.uid(), p_job, go_p[i], why);
+  end loop;
+  select * into j from tally_post_jobs where id = p_job;
+  review := tally_post_job_accepted(p_job, j.results, j.items) is not null;
+  if not review then
+    update tally_post_jobs set resend_only = to_jsonb(go_e), status = 'waiting', checking = false, taken_at = null,
+           attempts = coalesce(attempts, 0) + 1, updated_at = now(),
+           message = left('Tally made nothing of ' || array_length(go_e, 1) || case when array_length(go_e, 1) = 1 then ' entry' else ' entries' end
+                          || ' of this posting (set aside in its Import Exceptions, or refused): posted again (those alone)', 500)
+     where id = p_job;
+  end if;
+  for i in 1 .. array_length(go_f, 1) loop
+    out := out || jsonb_build_array(jsonb_build_object('id', go_p[i], 'eid', go_e[i], 'state', 'made0', 'released', true, 'resent', not review)
+                 || case when review then jsonb_build_object('review', true, 'error', 'Released, but another entry of that posting needs a person first, so it was not sent yet.') else '{}'::jsonb end);
+  end loop;
+  return jsonb_build_object('ok', true, 'job', p_job, 'resent', not review, 'n', array_length(go_f, 1), 'items', out);
+end $function$;
+comment on function public.tally_post_parked_resend(uuid, text[]) is 'tally post parked resend (migration 234)';
+revoke all on function public.tally_post_parked_resend(uuid, text[]) from public, anon, authenticated;
+grant execute on function public.tally_post_parked_resend(uuid, text[]) to authenticated;
+
+-- ---------------------------------------------------------------- 2. one day of the client's book read again (a page asks)
+create or replace function public.tally_post_day_again(p_client text, p_days date[]) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare f uuid := my_firm(); today date := (now() at time zone 'Asia/Kolkata')::date; n int := 0; m int; d date; bk uuid;
+begin
+  if f is null or not can_write() then
+    raise exception 'only a member of the firm who may post (an owner or staff) can ask this' using errcode = '42501'; end if;
+  if p_days is null or coalesce(array_length(p_days, 1), 0) = 0 then return jsonb_build_object('ok', false, 'error', 'Which day?'); end if;
+  if array_length(p_days, 1) > 31 then return jsonb_build_object('ok', false, 'error', 'At most 31 days at a time.'); end if;
+  for d in select distinct y from unnest(p_days) y where y is not null and y <= today and y > today - 800 order by 1 loop
+    -- (182's rule) the book whose year has the day: the latest of the client's books that begins on or before it
+    select t.book_id into bk from tally_books t where t.firm_id = f and t.client_id = p_client and t.from_date <= d order by t.from_date desc, t.book_id limit 1;
+    if bk is null then continue; end if;
+    insert into tally_light_days (book_id, firm_id, day, why, queued_at)
+    values (bk, f, d, 'post', now())
+    on conflict (book_id, day) do update set why = 'post', queued_at = now(), handed_at = null
+      where tally_light_days.queued_at < now() - interval '5 minutes' or tally_light_days.why <> 'post';
+    get diagnostics m = row_count;
+    n := n + m;
+  end loop;
+  return jsonb_build_object('ok', true, 'queued', n);
+end $function$;
+comment on function public.tally_post_day_again(text, date[]) is 'tally post day again (migration 234)';
+revoke all on function public.tally_post_day_again(text, date[]) from public, anon, authenticated;
+grant execute on function public.tally_post_day_again(text, date[]) to authenticated;
+
+-- ---------------------------------------------------------------- 3. with no page open: each unsettled posting's days once more
+create or replace function public.tally_post_reread_due() returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare jb record; b record; ds date[]; today date := (now() at time zone 'Asia/Kolkata')::date; n int := 0; nd int;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' and current_user not in ('postgres', 'supabase_admin') then
+    raise exception 'not allowed' using errcode = '42501'; end if;
+  for jb in select j.id, j.firm_id, j.company, j.payload from tally_post_jobs j
+             where j.status = 'done' and j.updated_at > now() - interval '48 hours' and j.updated_at <= now() - interval '5 minutes'
+               and not exists (select 1 from tally_post_rereads rr where rr.job_id = j.id)
+               and exists (select 1 from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) v
+                            where not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) x
+                                               where x->>'id' = v->>'id' and coalesce(x->>'ok', '') = 'true' and coalesce(x->>'needsReview', '') <> 'true'))
+             order by j.updated_at limit 50 loop
+    -- (201's read back: the vouchers' own dates, none after today, at most 100)
+    ds := array(select y.d from (select distinct to_date(substring(coalesce(v->>'xml', '') from '<DATE>(\d{8})</DATE>'), 'YYYYMMDD') as d
+                                   from jsonb_array_elements(coalesce(jb.payload->'vouchers', '[]'::jsonb)) v
+                                  where substring(coalesce(v->>'xml', '') from '<DATE>(\d{8})</DATE>') ~ '^(19|20)\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$') y
+                 where y.d <= today order by y.d desc limit 100);
+    nd := 0;
+    if coalesce(array_length(ds, 1), 0) > 0 then
+      for b in select bk.book_id, bk.firm_id from tally_books bk where bk.firm_id = jb.firm_id and bk.company = jb.company loop
+        insert into tally_light_days (book_id, firm_id, day, why, queued_at)
+        select b.book_id, b.firm_id, d, 'post', now() from unnest(ds) d
+        on conflict (book_id, day) do update set why = 'post', queued_at = now(), handed_at = null;
+        nd := nd + coalesce(array_length(ds, 1), 0);
+      end loop;
+    end if;
+    insert into tally_post_rereads (job_id, days) values (jb.id, nd) on conflict (job_id) do nothing;
+    n := n + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'postings', n);
+end $function$;
+comment on function public.tally_post_reread_due() is 'tally post reread due (migration 234)';
+revoke all on function public.tally_post_reread_due() from public, anon, authenticated;
+grant execute on function public.tally_post_reread_due() to service_role;
+
+-- the timer: every 5 minutes (pg_cron when here; cron.schedule with the same name replaces it, so safe twice)
+do $cron$
+begin
+  if to_regprocedure('cron.schedule(text,text,text)') is null then
+    raise notice 'migration 234: pg_cron is not here: tally_post_reread_due is not scheduled';
+  elsif to_regclass('cron.job') is not null and exists (select 1 from cron.job c where c.jobname = 'tally-post-reread-due' and c.command <> 'select public.tally_post_reread_due()') then
+    raise exception 'migration 234: a job named tally-post-reread-due with another command is there. Nothing was changed.';
+  else
+    perform cron.schedule('tally-post-reread-due', '*/5 * * * *', 'select public.tally_post_reread_due()');
+  end if;
+end $cron$;
+
+commit;

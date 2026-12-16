@@ -137,6 +137,16 @@ function earlierWay(r, d){
   if ((!d || d.state === "none") && r && r.ok && postTaken(r)) return {way: "posted", words: d ? d.words : ""};
   return {way: "keep", words: (r && !r.ok && plainMsg(r.message)) || (d && d.words) || "Not sent again."};
 }
+// next-auto-finish: Tally's reply to an earlier posting of the entry said it made nothing (created 0 and altered 0, with
+// exceptions or errors counted, nothing ignored, an answer), or the entry is marked so (a bank line set aside: postParked)
+function postMadeNothing(r, x){
+  if (x && (x.postParked || (typeof bankParkedIs === "function" && bankParkedIs(x)))) return true;
+  if (!r || r.ok === true || r.outcomeUnknown === true || r.alreadySent === true || r.notAnswered === true) return false;
+  const c = k => r[k] === undefined || r[k] === null || r[k] === "" ? NaN : num(r[k]);
+  if (c("created") === 0) return !(c("altered") > 0) && !(num(r.ignored) > 0) && (num(r.exceptions) > 0 || num(r.errors) > 0) && !String(r.vchId || "").trim();
+  // (Tally's counts there, not 0: it made something; none there: its reply line says)
+  return c("created") !== c("created") && typeof bankParkedSaid === "function" && bankParkedSaid(r.message || r.reason);
+}
 // the words of the Post press for those entries (n: {sent, there, posted, keep}), plain and counted
 function earlierLine(n, what){
   const c = k => n[k] + " " + what + (n[k] === 1 ? " was" : "s were");
@@ -178,7 +188,19 @@ const postEarlier = PostRun.keep(function* (kind, co, early, tname, b){
   const cloudId = x => kind === "bank" ? fpHash(x.fp || x.id) : x.id;
   // the cloud's decisions: each earlier posting asked once for all its entries (223), else one by one (219)
   const dec = new Map(), groups = new Map();
-  early.forEach(([x, r]) => { if (!NotInTally.optional(co, kind, x)){ const g = groups.get(r.earlier) || []; g.push([x, r]); groups.set(r.earlier, g); } });
+  // next-auto-finish (migration 234): an entry Tally made nothing of in that earlier posting (set aside in its Import
+  // Exceptions, or refused while the bridge kept it on its record) is released there and sent again by the cloud itself,
+  // every such entry of a posting at once; anything else (or a cloud without 234) goes on to the copy's decision below
+  const made0 = new Map();
+  early.forEach(([x, r]) => { if (!NotInTally.optional(co, kind, x) && postMadeNothing(r, x)){ const g = made0.get(r.earlier) || []; g.push([x, r]); made0.set(r.earlier, g); } });
+  for (const [job, g] of made0){
+    let a = null;
+    try { a = yield TCloud.rpc("tally_post_parked_resend", {p_job: job, p_ids: g.map(([x]) => String(cloudId(x)))}); } catch (e){ a = null; }
+    const by = new Map(((a && a.items) || []).map(i => [String(i.id), i]));
+    g.forEach(([x]) => { const i = by.get(String(cloudId(x))); if (i && i.resent) dec.set(x, {state: "made0", resent: true, words: "Tally made nothing of it (set aside in its Import Exceptions, or refused), so it is not in the books: sent again, with a voucher number where FinCom Bridge can give one. It posts by itself. Leave the copy in Tally’s Import Exceptions as it is: do not accept it there by hand."});
+      else if (i && i.released && i.review) dec.set(x, {state: "made0", words: plainMsg(i.error) || "Released; it goes with the next press."}); });
+  }
+  early.forEach(([x, r]) => { if (!dec.has(x) && !NotInTally.optional(co, kind, x)){ const g = groups.get(r.earlier) || []; g.push([x, r]); groups.set(r.earlier, g); } });
   for (const [job, g] of groups){
     const many = g.length > 1 ? yield NotInTally.resendMany(job, g.map(([x, r]) => ({id: cloudId(x), when: salesWhen(r)})), what) : null;
     for (let i = 0; i < g.length; i++) dec.set(g[i][0], many ? many[i] : yield NotInTally.resend(job, cloudId(g[i][0]), what, salesWhen(g[i][1])));
@@ -193,7 +215,7 @@ const postEarlier = PostRun.keep(function* (kind, co, early, tname, b){
       Store.saveEntry(cid, x);
     } else {
       if (w.way === "posted") bankPosted(cid, x, ans, tname, when, {quiet: true, earlier: true, b: b || B()});
-      else { x.postError = w.words; if (w.way === "sent") x.postJob = r.earlier; }
+      else { x.postError = w.words; if (w.way === "sent"){ x.postJob = r.earlier; delete x.postParked; delete x.postReview; } }
     }
   }
   if (kind === "bank") saveBank({rows: true, posted: true}, b || B()); else refreshStats(cid);
@@ -309,5 +331,5 @@ async function bankCopyGone(cid, force){
   render();
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {NotInTally, salesEarlier, salesJobLive, postEarlier, salesNotInTally, billNotInTally, bankNotInTally, BankCopyGone, bankCopyGone, GoneSure});
+if (typeof globalThis === "object") Object.assign(globalThis, {NotInTally, postMadeNothing, salesEarlier, salesJobLive, postEarlier, salesNotInTally, billNotInTally, bankNotInTally, BankCopyGone, bankCopyGone, GoneSure});
 /* @react-lazy: end */
