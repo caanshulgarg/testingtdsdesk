@@ -56,7 +56,10 @@ export async function readLatest(co, o = {}, g = G) {
       await g.pause(POLL_MS);
       if (o.stop && o.stop()) return { ok: false, stopped: true, words: "Stopped." };
       const l = line(), at = Date.parse((l && l.read) || "") || 0;
-      if (l && at > before && !l.reading) break;
+      // next-fix-readwait: THIS company's last read newer than at the press is enough. l.reading is the bridge's "updating"
+      // for its whole cycle (every company open on that computer, the full-year day book, then the upload): with two
+      // companies open it stayed on long after this one was read (staging: read 11:37:19, updating until 11:54:48)
+      if (l && at > before) break;
       if (g.now() - t0 >= max) { late = true; break; }
       say("Tally is reading its latest employees and " + label + "’s day book… " + mmss(g.now() - t0));
     }
@@ -67,6 +70,6 @@ export async function readLatest(co, o = {}, g = G) {
   const e = await (g.reread || rereadEmployees)().catch(() => ({ ok: false }));
   if (o.stop && o.stop()) return { ok: false, stopped: true, words: "Stopped." };
   const n = e && e.ok ? e.employees.length : 0;
-  if (late) return { ok: true, late: true, words: "Tally took longer than " + Math.round(max / 60000) + " minutes to read; FinCom goes on with the books as last read" + (n ? " (" + n + " employees in Tally’s payroll)" : "") + "." };
+  if (late) return { ok: true, late: true, words: "FinCom Bridge was still busy after " + Math.round(max / 60000) + " minutes (it reads every company open on that computer); FinCom goes on with the books as last read" + (n ? " (" + n + " employees in Tally’s payroll)" : "") + "." };
   return { ok: true, words: "Read Tally’s latest" + (n ? ": " + n + " employees in Tally’s payroll" : "") + ", and " + label + "’s day book." };
 }

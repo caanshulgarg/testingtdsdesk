@@ -187,6 +187,31 @@ ok(nt.get("journalAltered", [""])[0] == "you", "a journal answered “not this m
 ok(nt.get("pvStale", [""])[0] == "you", "a left-out choice naming a voucher no longer in the books: ignored (%s)" % nt.get("pvStale"))
 ok(nt.get("none") == "none", "everyone left out: nothing to make")
 
+print("== 0b. (readwait) the read waited for is THIS company's: the bridge's whole cycle (updating) left out (node)")
+RW = r"""
+import * as R from "../app/src/lib/payrollRun.js";
+const mk = (o) => { let t = 0, l = { state: "open", read: "2026-12-15T09:00:00Z", reading: false }, said = [];
+  const g = { tallyLine: () => l, tallyUpdateNow: () => { l = Object.assign({}, l, { reading: true }); },
+    LK: { cloudFresh: async () => {} }, reread: async () => ({ ok: true, employees: [{}, {}] }), now: () => t,
+    pause: async (ms) => { t += ms; if (o.moveAt != null && t >= o.moveAt) l = Object.assign({}, l, { read: "2026-12-15T09:30:00Z" }); } };
+  return { g, said, run: () => R.readLatest({ id: "c1", name: "Sample Works" }, { say: (w) => said.push(w), label: "November 2026", maxMs: o.maxMs, stop: o.stop }, g).then((r) => Object.assign(r, { t })) }; };
+const out = {};
+let m = mk({ moveAt: 9000 }); out.moved = await m.run();
+m = mk({}); out.never = await m.run();
+let n = 0; m = mk({ stop: () => ++n > 2 }); out.stop = await m.run();
+process.stdout.write(JSON.stringify(out));
+"""
+r = subprocess.run(["node", "--input-type=module", "-e", RW], cwd=HERE, capture_output=True, text=True)
+if r.returncode: print(r.stderr[-3000:])
+RWN = json.loads(r.stdout or "{}")
+mv = RWN.get("moved", {})
+ok(mv.get("ok") and not mv.get("late") and mv.get("t") == 9000 and "2 employees" in mv.get("words", ""),
+   "the bridge still busy (reading stays on) but this company's last read is newer: done at once, no 3-minute wait (%s)" % mv)
+nv = RWN.get("never", {})
+ok(nv.get("ok") and nv.get("late") and nv.get("t") >= 180000 and "Tally took" not in nv.get("words", "") and nv.get("words", "").startswith("FinCom Bridge was still busy after 3 minutes (it reads every company open on that computer)") and "(2 employees in Tally’s payroll)" in nv.get("words", ""),
+   "this company not read in 3 minutes: said without blaming Tally, FinCom goes on with the books as last read (%s)" % nv.get("words"))
+ok(RWN.get("stop", {}).get("stopped") is True, "Stop while waiting: still stops (%s)" % RWN.get("stop"))
+
 # ---------------------------------------------------------------- the browser
 JS = """
 import { booksOf } from "../server/assistant-night/nightinput.js";
@@ -264,8 +289,10 @@ SEED = """([data, o]) => { S.firm.firmName = "Sample & Co"; o = o || {};
   window.tallyVia = () => "bridge";
   // the Tally computer's heartbeat as FinCom keeps it, and Update now (Tally reads, then its latest is in FinCom's cloud)
   window.tallyLine = () => { const l = window.__f.line; return l ? Object.assign({computer: "MADEUP-PC", far: false}, l) : null; };
+  // F.busy: the bridge's whole cycle goes on (other companies open, the day book, the upload): its updating flag (reading)
+  // stays on although this company's ledgers were read (read moves)
   window.tallyUpdateNow = (cid) => { const F = window.__f; F.updates++; F.order.push("update"); F.line = Object.assign({}, F.line, {reading: true});
-    setTimeout(() => { F.line = Object.assign({}, F.line, {reading: false, read: new Date().toISOString()}); if (F.onRead) { F.onRead(); F.onRead = null; } }, F.readMs); };
+    setTimeout(() => { F.line = Object.assign({}, F.line, {reading: !!F.busy, read: new Date().toISOString()}); if (F.onRead) { F.onRead(); F.onRead = null; } }, F.readMs); };
   LK.cloudFresh = async () => { window.__f.fresh++; window.__f.order.push("fresh"); };
   Payroll.into = async (x) => { window.__f.into++; window.__f.order.push("employees"); x.payroll = JSON.parse(JSON.stringify(S.books.payroll)); };
   Bridge.post = async (pl) => { const F = window.__f; F.posts.push(JSON.parse(JSON.stringify(pl))); F.order.push("post"); await new Promise((r) => setTimeout(r, 150));
@@ -429,6 +456,14 @@ try:
         ok(pg.locator("[data-run-stop]").count() == 1, "Stop offered while reading")
         pg.click("[data-run-stop]"); wait_run(pg, 30000)
         ok(not F(pg, "posts") and runst(pg).get("read") == "bad" and "Stopped" in txt(pg, "[data-run-step=read]") and not pg.locator("[data-approve]").is_disabled(), "stopped: nothing posted, said, Post again open (%s)" % runst(pg))
+
+        print("== 7b. (readwait) two companies open on the Tally computer: the bridge stays busy, this company read: the press goes on")
+        open_month(pg, {})
+        pg.evaluate("() => { window.__f.busy = true; return true; }")
+        press(pg); wait_run(pg, 40000)
+        rw = txt(pg, "[data-run-step=read]")
+        ok(F(pg, "line").get("reading") is True and runst(pg).get("read") == "done" and "longer than" not in rw and "still busy" not in rw and sorted(posted_names(pg)) == sorted(NAMES),
+           "updating still on, this company's read newer: the read step done (no 3-minute wait, no timeout words), everyone posted (%s | %s)" % (runst(pg), rw[:120]))
 
         print("== 9. (S2) the page left while posting: nothing more sent (no split after a refusal, no salary after creating)")
         open_month(pg, {})
