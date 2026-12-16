@@ -361,7 +361,9 @@ function RowActs({ co, x, canPost }) {
     // migration 111: a bank line or another entry needing review, settled by its FinCom id in the register (the same two actions)
     if (!bill && x.reg && x.reg.state === "needs_review" && settle) {
       out.push(<button key="rm" className="btn small" data-mark-posted="" data-reg-action="mark" onClick={() => PostReg.markPosted(co.id, x)}>It is in Tally: mark posted (Tally id)</button>);
-      if (!st.check && !st.notSeen) out.push(<button key="rr" className="btn small" data-release-owner="" data-reg-action="release" onClick={() => PostReg.release(co.id, x)}>Not in Tally – post again</button>);
+      // (re-review) held in Tally's Import Exceptions: only the press that says it was deleted there
+      if (st.held) out.push(<button key="rr" className="btn small" data-release-owner="" data-reg-action="release-held" onClick={() => PostReg.release(co.id, x, true)}>Deleted in Tally – post again</button>);
+      else if (!st.check && !st.notSeen) out.push(<button key="rr" className="btn small" data-release-owner="" data-reg-action="release" onClick={() => PostReg.release(co.id, x)}>Not in Tally – post again</button>);
       if (job && st.notSeen) out.push(<button key="rc" className="btn small" data-confirm-notseen="" onClick={() => PostOwner.confirmNotSeen(co.id, { id: x.id, x: {} }, job)}>I looked in Tally: not there – post again</button>);
     }
     // a released id (the bridge or an owner said it is not in Tally): Post again is back

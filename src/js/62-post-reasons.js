@@ -611,9 +611,9 @@ function postEntryRowsNow(cid){
   // no answer) is 6; anything else Tally or the bridge refused is 7
   if (b) b.rows.forEach(r => {
     if (seen.has(String(r.id)) || r.state !== "ready" || !r.postError) return;
-    const review = !!r.postReview || /already sent from this computer/.test(r.postError);
+    const review = !!r.postReview || /already sent from this computer/.test(r.postError), held = review && typeof bankHeldFirm === "function" && bankHeldFirm(r);
     const st = Object.assign({code: review ? 6 : 7, words: POST_STATUS[review ? 6 : 7].words, tab: "errors", todo: r.postError,
-      action: {kind: "bankLine", label: review ? "Check with Tally" : "Open the bank line"}, reason: {id: review ? "review" : "refused", reason: r.postError, fix: ""}},
+      action: {kind: "bankLine", label: review && !held ? "Check with Tally" : "Open the bank line"}, reason: {id: held ? "held" : review ? "review" : "refused", reason: r.postError, fix: ""}},
       r.postReview ? {id: {ids: [], batchEnd: r.postReview.batchEnd || ""}, posted: r.postReview.at || ""} : {});
     out.push({key: "bank:" + r.id, id: String(r.id), kind: "bank", e: r, job: null, r: null, it: null, ids: null, marks: [], st, d: postDetailsOf(cid, r.id, r, "bank", null, null)});
   });

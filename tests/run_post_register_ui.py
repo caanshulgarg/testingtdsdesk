@@ -126,16 +126,18 @@ with sync_playwright() as p:
     tab("errors")
     BK = '#app [data-post-panel="errors"] [data-entry-row][data-row-key$=":bank-17"]'
     t = txt(BK)
-    ok("Software" in t and pg.locator(BK + ' [data-reg-action="mark"]').count() == 1 and pg.locator(BK + ' [data-reg-action="release"]').count() == 1,
-       "2. the bank line needing review: Tally's words and the two actions (%s)" % t[:200])
+    # (re-review of next-parked-held, 16-Dec-2026) Tally's words count an exception and name a missing ledger: held in its
+    # Import Exceptions, never in the Day Book: no "Not in Tally – post again", only "Deleted in Tally – post again"
+    ok("Import Exceptions" in t and pg.locator(BK + ' [data-reg-action="mark"]').count() == 1 and pg.locator(BK + ' [data-reg-action="release"]').count() == 0 and pg.locator(BK + ' [data-reg-action="release-held"]').count() == 1,
+       "2. the bank line Tally holds: said held, Mark posted and 'Deleted in Tally – post again' only (%s)" % t[:200])
     pg.click(BK + ' [data-reg-action="mark"]'); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#regVch", "2447"); pg.fill("#confirmBox input#regNote", "seen in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     calls = [a for f, a in E("window.__rpc") if f == "tally_post_register_mark_posted"]
     ok(calls == [{"p_fincom_id": "bank-17", "p_vch": "2447", "p_note": "seen in the Day Book"}], "2. Mark posted of the bank line: tally_post_register_mark_posted by its FinCom id (%s)" % calls)
-    pg.click(BK + ' [data-reg-action="release"]'); pg.wait_for_timeout(400)
+    pg.click(BK + ' [data-reg-action="release-held"]'); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#regWhy", "not in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     calls = [a for f, a in E("window.__rpc") if f == "tally_post_register_release"]
-    ok(calls == [{"p_fincom_id": "bank-17", "p_why": "not in the Day Book"}], "2. Not in Tally of the bank line: tally_post_register_release (the bridge looks first) (%s)" % calls)
+    ok(calls == [{"p_fincom_id": "bank-17", "p_why": "Deleted from Tally’s Import Exceptions: not in the Day Book"}], "2. Deleted in Tally of the held bank line: tally_post_register_release, naming Import Exceptions (%s)" % calls)
     pg.click(PA + " [data-mark-posted]"); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#markVch", "26298"); pg.fill("#confirmBox input#markNote", "seen in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     calls = [a for f, a in E("window.__rpc") if f == "tally_post_job_mark_posted"]

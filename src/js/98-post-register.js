@@ -54,14 +54,16 @@ const PostReg = {
     if (!a || !a.ok) return;
     return this.call(cid, "tally_post_register_mark_posted", {p_fincom_id: String(x.reg.fincom_id), p_vch: a.data.vch, p_note: a.data.note}, no + " is marked posted.");
   },
-  async release(cid, x){
+  async release(cid, x, held){
     const no = (x.d && x.d.no) || x.id;
-    const a = await askConfirm({title: no + ": not in Tally?", ok: "Not in Tally – post again", danger: true,
-      body: "<p>Before anything is sent, the FinCom Bridge looks in Tally for this entry. If it is there, it is marked posted with Tally’s id; if it is not, a person confirms and it is sent again, once. Your name, the time and the reason are kept.</p>" +
+    // (re-review) a line Tally holds in its Import Exceptions goes again only once a person says it was deleted there
+    const a = await askConfirm({title: no + (held ? ": deleted from Tally’s Import Exceptions?" : ": not in Tally?"), ok: held ? "Deleted in Tally – post again" : "Not in Tally – post again", danger: true,
+      body: (held ? "<p>Only if you deleted this entry from Tally’s Import Exceptions (it was never accepted there). If it is still there, accept it in Tally instead: sending it again books it twice.</p>" : "") +
+        "<p>Before anything is sent, the FinCom Bridge looks in Tally for this entry. If it is there, it is marked posted with Tally’s id; if it is not, a person confirms and it is sent again, once. Your name, the time and the reason are kept.</p>" +
         '<div class="bk-form one"><label><span>Reason (what you saw in Tally)</span><input id="regWhy" maxlength="500" placeholder="Not in the Day Book of …"></label></div>',
       read: () => ({why: ((document.getElementById("regWhy") || {}).value || "").trim()}), validate: d => d && d.why ? "" : "Say what you saw in Tally."});
     if (!a || !a.ok) return;
-    return this.call(cid, "tally_post_register_release", {p_fincom_id: String(x.reg.fincom_id), p_why: a.data.why}, "The FinCom Bridge looks in Tally first; " + no + " is sent again only if it is not there.");
+    return this.call(cid, "tally_post_register_release", {p_fincom_id: String(x.reg.fincom_id), p_why: (held ? "Deleted from Tally’s Import Exceptions: " : "") + a.data.why}, "The FinCom Bridge looks in Tally first; " + no + " is sent again only if it is not there.");
   },
   async call(cid, fn, args, done){
     try {
@@ -143,6 +145,16 @@ function postRegLine(cid, id){
   return {queued: "Waiting to be sent to Tally", sent: "With the Tally computer now", needs_review: "Needs review: " + (w || "the outcome in Tally is not known") + " · settle it on Post to Tally",
     refused: "Refused by Tally: " + (w || "Tally did not take it"), released: "Not in Tally (released" + (w ? ": " + w : "") + ")"}[r.state] || "";
 }
+// (re-review, 16-Dec-2026) the register's needs_review of an entry Tally holds in its Import Exceptions: its words count
+// exceptions or name a missing master or "Voucher No. is missing", or its bank line here is held (src/js/96 bankHeldIs)
+const REG_HELD_RE = /exceptions\s+[1-9]|Import Exceptions|does\s*not\s*exist|referenced master|master\s*is\s*missing|voucher\s*no\.?\s*is\s*missing/i;
+const REG_HELD_SAY = "Tally is holding this entry in its Import Exceptions. Accept it there (create the missing ledger first if Tally asks). If you deleted it from Import Exceptions, press ‘Deleted in Tally – post again’.";
+function postRegExcHeld(r, e){
+  // (next-auto-finish) the kind Tally made nothing of that goes again by itself is not held (src/js/96 bankParkedIs)
+  if (typeof bankParkedIs === "function" && bankParkedIs(e && !e.x ? e : {state: "ready"}, {k: "review", reg: r})) return false;
+  if (e && !e.x && typeof bankHeldIs === "function" && bankHeldIs(e)) return true;
+  return !!r && REG_HELD_RE.test(typeof postReasonText === "function" ? postReasonText(r.tally_words) : String(r.tally_words || ""));
+}
 // postStatus (src/js/62) from the register; undefined: decided as before. mk and tid are postStatus's own
 function postRegStatus(r, e, job, mk, tid, ctx){
   const bill = !!(e && e.x), deleted = (bill && e.status === "deleted") || ctx.missing === true, backInReview = bill && !["approved", "deleted"].includes(e.status);
@@ -168,6 +180,9 @@ function postRegStatus(r, e, job, mk, tid, ctx){
       if (r.source !== "reply") return mk(2, "Nothing to do. FinCom found it in Tally" + (r.master_id ? " (Tally id " + r.master_id + ")" : "") + " " + ({recorder: "from Tally's own line", daybook: "in the Day Book", bridge: "by the FinCom Bridge's check"}[r.source] || "") + " on " + when(r.changed_at) + ".", null, more);
       return mk(1, (idSay ? idSay + ". " : "") + "Nothing to do.", null, more);
     case "needs_review": {
+      // (re-review, 16-Dec-2026) a bank line Tally holds in its Import Exceptions is never in the Day Book: no "Not in Tally –
+      // post again" (it would be sent twice once the held copy is accepted); accept it there, or, deleted there, the one press
+      if (!bill && postRegExcHeld(r, e)) return mk(6, REG_HELD_SAY, {kind: "settle", label: "It is in Tally: mark posted (Tally id)"}, Object.assign({reason: {id: "held", reason: "Held in Tally’s Import Exceptions", fix: ""}, accepted: true, held: true}, more));
       const ns = ctx.check && ctx.check.state === "notseen" ? ctx.check : null, ck = ctx.check && ctx.check.state === "waiting" ? ctx.check : null;
       const settle = {kind: "settle", label: "It is in Tally: mark posted (Tally id)"};
       const why = (job.status === "cancelled" && typeof postReasonFor === "function" && postReasonFor(job.message)) || {id: "review", reason: "Tally’s reply needs a look", fix: ""};
@@ -584,5 +599,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep});
 /* @react-lazy: end */

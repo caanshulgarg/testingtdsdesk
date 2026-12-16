@@ -20,6 +20,10 @@ made in part never claims this line held); F4 days not readable and every line h
 said; F5 the post report counts the held apart and offers Check with Tally only for the others; (5) F1 lines stored in
 review before this fix (no held mark) and no job record: never released, never sent, found ones still marked posted;
 (6) F6 the heal path takes a held line's release away.
+Re-review (16-Dec-2026): (7) a parked line is its own verdict in a batch made in part; the bridge's notes never in "Tally
+said"; no words: "Tally did not say why"; (8) old lines keeping Tally's words (accepted, a missing ledger or no voucher
+number): never released or sent, never "Check with Tally" on the Post page; (9) the Post page's register row of a held
+line: accept it in Import Exceptions, only "Deleted in Tally – post again" lets it go.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_parked_held.py"""
 import os, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -145,7 +149,7 @@ with sync_playwright() as p:
     ok(all(cs[k][0] is True and (cs[k][1] is True or cs[k][3] is True) for k in ("parkedGiven", "ledger", "master", "partExc", "vno", "bare")), "(0) the held shapes: held in Import Exceptions and in review (%s)" % cs)
     ok(all(cs[k] == [False] for k in ("not_partErr", "not_unknown", "not_none")), "(0) errors only, no answer, refused whole: not held (%s)" % cs)
     ok(cs["not_totals"] == [False] and cs["not_totals2"] == [False], "(0) F2: 'Voucher totals do not match!' with exceptions counted: refused, not held (%s, %s)" % (cs["not_totals"], cs["not_totals2"]))
-    ok([cs[k][2] for k in ("ledger", "master", "vno", "bare", "partExc")] == ["master", "master", "number", "number", "part"], "(0) the kinds (%s)" % [cs[k][2] for k in ("ledger", "master", "vno", "bare", "partExc")])
+    ok([cs[k][2] for k in ("ledger", "master", "vno", "bare", "partExc")] == ["master", "master", "number", "unsaid", "part"], "(0) the kinds (%s)" % [cs[k][2] for k in ("ledger", "master", "vno", "bare", "partExc")])
 
     # (1) Post 5 lines: requests 1-3 one line each, request 4 two lines of which Tally made one
     E("""() => { const T = window.__T; T.plan = [
@@ -254,6 +258,58 @@ with sync_playwright() as p:
       await bankSentHeal(b.cid, b.rows, '', new Set([r.id]));
       return {rel: !!r.release, held: !!(r.postReview && r.postReview.held), why: bankSendWhy(r)}; }""")
     ok(f6 == {"rel": False, "held": True, "why": "review"}, "(6) F6 heal: held, release taken away, not sendable (%s)" % f6)
+    # (7) the re-review (16-Dec-2026, DO NOT SHIP), its probes: 2.5.32's parked line in a batch Tally made 49 of 50 is this
+    # line's own verdict, never "part"; the bridge's notes never inside "Tally said"; no words: "Tally did not say why"
+    pr = E("""() => { const mark = (x) => { const r = {state: 'ready'}; bankReviewMark(r, x, 'j1'); return {kind: bankHeldKind(x), err: r.postError, firm: bankHeldFirm(r)}; };
+      const NOTE = " Tally holds it in its Import Exceptions list (Referenced master is missing), so it is not in the books; it stays on this computer's record and is not sent again by itself.";
+      return {
+        a: mark({id: 'z', ok: false, parked: true, accepted: true, needsReview: true, numberGiven: true, vchNumber: 'R-5', created: 49, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 50, batchEnd: '7049',
+          lineError: ["Ledger 'Made Up Ledger' does not exist!"], message: "Tally's reply: created 49 of 50, exceptions 1: Ledger 'Made Up Ledger' does not exist!" + NOTE}),
+        a3: mark({id: 'z', ok: false, parked: true, accepted: true, needsReview: true, numberGiven: true, vchNumber: 'R-5', created: 49, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 50, batchEnd: '7049', lineError: [], message: "Tally's reply: created 49 of 50, exceptions 1"}),
+        a4: mark({ok: false, parked: true, accepted: true, needsReview: true, created: 0, exceptions: 1, batchN: 1, lineError: ["Ledger 'A' does not exist!", "Ledger 'TDS B' does not exist!"], message: "Tally's reply: created 0 of 1, exceptions 1" + NOTE}),
+        a5: mark({ok: false, accepted: true, needsReview: true, created: 0, exceptions: 1, batchN: 1, lineError: [], parked: true, message: "Tally's reply: created 0 of 1, exceptions 1 Tally numbers Payment by hand; FinCom could not work out the next number: the copy does not cover the whole financial year and holds no number of this type in it."}),
+        bare: mark({ok: false, accepted: true, needsReview: true, created: 0, exceptions: 1, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1"}),
+        vno: mark({ok: false, accepted: true, needsReview: true, created: 0, exceptions: 1, batchN: 1, lineError: ["Voucher No. is missing"], message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"}),
+        not: [bankHeldKind({ok: true, verified: false, byReply: true}), bankHeldKind({ok: false, needsReview: true, accepted: true, created: 48, batchN: 50, errors: 2, exceptions: 0, lineError: ["Voucher totals do not match!"]}),
+          bankHeldKind({ok: false, needsReview: true, accepted: true, created: 0, batchN: 1, errors: 0, exceptions: 0, ignored: 1, message: "Tally's reply: created 0 of 1, ignored 1"}),
+          bankHeldKind({ok: false, needsReview: true, accepted: true, created: 48, batchN: 50, errors: 2, exceptions: 0, lineError: ["Ledger 'X' does not exist!"]})]}; }""")
+    ok(pr["a"]["kind"] == "master" and pr["a"]["firm"] and "'Made Up Ledger' is not in Tally" in pr["a"]["err"] and "only some of this batch" not in pr["a"]["err"], "(7) 2.5.32 parked, batch made 49 of 50, a missing ledger: this line's own, the ledger named, held for certain (%s)" % pr["a"])
+    ok(pr["a3"]["kind"] == "given" and pr["a3"]["firm"] and "R-5" in pr["a3"]["err"], "(7) 2.5.31 parked with no words in a batch made in part: this line's own, not 'part' (%s)" % pr["a3"])
+    ok(pr["a4"]["kind"] == "master" and "Import Exceptions list" not in pr["a4"]["err"] and "computer" not in pr["a4"]["err"] and "'A'" in pr["a4"]["err"], "(7) two ledgers missing: Tally's words only, never the bridge's note (%s)" % pr["a4"]["err"])
+    ok(all("no voucher number)" not in pr[k]["err"] and "Tally did not say why" in pr[k]["err"] and "copy" not in pr[k]["err"] and "Tally numbers" not in pr[k]["err"] for k in ("a5", "bare")), "(7) exceptions counted, no words: 'Tally did not say why', never 'no voucher number', never the bridge's note (%s | %s)" % (pr["a5"]["err"], pr["bare"]["err"]))
+    ok(pr["vno"]["err"] == NONO, "(7) 'Voucher No. is missing': no voucher number (%s)" % pr["vno"]["err"])
+    ok(pr["not"] == ["", "", "", ""], "(7) not held: unconfirmed, errors only, ignored, a missing ledger with errors and no exceptions (%s)" % pr["not"])
+
+    # (8) the re-review's HIGH: old lines that kept Tally's own words (accepted, a missing ledger or no voucher number), no job
+    # record: never released, never sent, nor by "Post them again"
+    E("""() => { const b = B(), rs = window.__mkRows(2, 'leg-'); rs.forEach((r, i) => { r.date = '2026-09-2' + i; });
+      rs[0].postReview = {job: 'oldjob-aaaa1111', created: 0, n: 1, batchEnd: '', unknown: false, accepted: true, at: '2026-12-01T10:00:00Z', words: ["Ledger 'Made Up Ledger' does not exist!"]};
+      rs[0].postError = "Tally made 0 of the 1 lines sent together and does not say which. Tally said: Ledger 'Made Up Ledger' does not exist!. Press Check with Tally to find which of them are in Tally.";
+      rs[1].postReview = {job: 'oldjob-bbbb2222', created: 0, n: 1, batchEnd: '', unknown: false, accepted: true, at: '2026-12-01T10:00:00Z', words: ["Voucher No. is missing"]};
+      rs[1].postError = "Tally made 0 of the 1 lines sent together and does not say which. Tally said: Voucher No. is missing. Press Check with Tally to find which of them are in Tally.";
+      rs.forEach(r => { r.postJob = r.postReview.job; }); b.rows = rs; b.reviewCheck = null; b.postReport = null; render(); }""")
+    w8 = E("() => B().rows.map(r => [bankSendWhy(r), bankHeldIs(r)])")
+    ok(w8 == [["review", "master"], ["review", "number"]], "(8) old lines with Tally's own words: held, not sendable (%s)" % w8)
+    out = E("async () => { const o = await bankCheckReview(); return {missing: o.missing.map(r => r.id), held: (o.held || []).map(r => r.id), rel: B().rows.map(r => !!r.release)}; }")
+    ok(out["missing"] == [] and out["held"] == ["leg-0", "leg-1"] and out["rel"] == [False, False], "(8) Check with Tally: neither released (%s)" % out)
+    n8 = E("() => window.__T.imports.length")
+    E("() => postBankToTally()"); pg.wait_for_timeout(1500)
+    E("() => { window.__T.noDays = true; }"); E("async () => { await bankCheckReview(); }"); E("() => doAct('bankReviewPostAgain')"); pg.wait_for_timeout(1200); E("() => { window.__T.noDays = false; }")
+    ok(E("() => window.__T.imports.length") == n8 and not any(E("() => B().rows.map(r => !!r.release)")), "(8) Post, and Post them again with the days unread: nothing sent, nothing released (%d)" % (E("() => window.__T.imports.length") - n8))
+    # the Post page: a bank line held is never "Check with Tally"
+    lab = E("() => (postEntryRowsNow(B().cid) || []).filter(x => x.kind === 'bank').map(x => [x.id, x.st.action && x.st.action.label, x.st.reason && x.st.reason.id])")
+    ok(lab and all(l[1] != "Check with Tally" and l[2] == "held" for l in lab), "(8) the Post page: a held bank line is said held, never 'Check with Tally' (%s)" % lab)
+
+    # (9) the re-review's 3: the Post page's register row of a held bank line offers no "Not in Tally – post again"; it says to
+    # accept it in Import Exceptions, and only "Deleted in Tally – post again" (naming Import Exceptions) lets it go
+    rg = E("""async () => { await window.loadPart('postreg').catch(() => null); const mk = (code, todo, action, more) => Object.assign({code, todo, action}, more || {});
+      const job = {id: 'job-r', client_id: B().cid, status: 'done'}, R = (w) => ({fincom_id: 'f1', entry_id: 'e1', state: 'needs_review', tally_words: w, job_id: 'job-r', changed_at: '2026-12-10T10:00:00Z'});
+      const st = (w) => { const z = postRegStatus(R(w), null, job, mk, {}, {}); return {held: !!z.held, todo: z.todo, label: z.action && z.action.label}; };
+      return {led: st("Tally's reply: created 0 of 1, exceptions 1: Ledger 'Made Up Ledger' does not exist!"), vno: st("Voucher No. is missing"), exc: st("Tally's reply: created 0 of 1, exceptions 1"),
+        part: st("Tally's reply: created 8 of 39, errors 31: Voucher Number '7' already exists!"), held: typeof postRegExcHeld === 'function' && postRegExcHeld({tally_words: "Referenced master is missing"})}; }""")
+    ok(all(rg[k]["held"] and "Import Exceptions" in rg[k]["todo"] and "Deleted in Tally – post again" in rg[k]["todo"] and "Not in Tally – post again" not in rg[k]["todo"] for k in ("led", "vno", "exc")),
+       "(9) held by the register's words: accept it in Import Exceptions; only 'Deleted in Tally – post again' (%s)" % {k: rg[k] for k in ("led", "vno", "exc")})
+    ok(not rg["part"]["held"] and "Not in Tally – post again" in rg["part"]["todo"] and rg["held"] is True, "(9) a batch made in part with errors only: as before (%s)" % rg["part"])
     br.close()
 ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
 print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))
