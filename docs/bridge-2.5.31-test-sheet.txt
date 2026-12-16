@@ -1,6 +1,6 @@
 FINCOM BRIDGE 2.5.31 - TEST SHEET (2.5.30's sheet, docs/bridge-2.5.30-test-sheet.txt, still applies; 2.5.31's changes here)
 
-File:        FinComBridge-Setup-2.5.31.exe (sha256 7993fcb860a07396a5a6a8688fe3ac443980d2fe2d4d00508215833eaeeb5ce4)
+File:        FinComBridge-Setup-2.5.31.exe (sha256 c40ef484e1c527c935702aa6444c65ff24192c101c3c5be25cd5992bb6218d40)
              The paper: docs/bridge-2.5.31-notes.md. Branch next-bridge-2531.
 
 2.5.31 adds no request and no new kind of request. Update now sends fewer of the requests already sent, and a posted
