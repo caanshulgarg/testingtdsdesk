@@ -50,6 +50,7 @@ ok(text.count("security definer set search_path = public, pg_temp") == 3 and "se
 for fn, args, to in (("tally_post_parked_resend", "uuid, text[]", "authenticated"), ("tally_post_day_again", "text, date[]", "authenticated"), ("tally_post_reread_due", "", "service_role")):
     ok("revoke all on function public.%s(%s) from public, anon, authenticated;" % (fn, args) in text and "grant execute on function public.%s(%s) to %s;" % (fn, args, to) in text, "grants of %s: revoked, then to %s" % (fn, to))
 ok("revoke all on table public.tally_post_rereads from public, anon, authenticated;" in text and "enable row level security" in text, "its table: row security on, service_role only")
+ok("'public.firms'" in text, "the guard checks public.firms (third review, NIT 6)")
 ok("revoke all on table public.tally_post_parked_sent from public, anon, authenticated;" in text and "alter table public.tally_post_parked_sent enable row level security;" in text, "its table of fresh sends: row security on, service_role only")
 ok("grant execute on function public.tally_post_cnt234(jsonb, text) to service_role;" in text and "tally_post_cnt234(jsonb, text) to authenticated" not in text and "('tally_post_cnt234', 'p jsonb, k text'" in text, "its helper: service_role only, in the name guard")
 
@@ -77,8 +78,9 @@ try:
     # (a 2.5.31 bridge's reply: its parked / numberGiven marks, and why it could give no number appended: the second review's F3)
     TAIL = " Tally numbers Payment by hand; FinCom could not work out the next number: the copy does not cover the whole financial year and holds no number of this type in it."
     PARK = lambda vid: {"id": vid, "ok": False, "needsReview": True, "accepted": True, "parked": True, "numberGiven": False, "created": 0, "altered": 0, "errors": 0, "exceptions": 1, "ignored": 0, "batchN": 1, "message": "Tally's reply: created 0 of 1, exceptions 1" + TAIL}
-    # a bridge older than 2.5.31: no parked / numberGiven marks, no number tail
-    OLDB = lambda vid: {"id": vid, "ok": False, "needsReview": True, "accepted": True, "created": 0, "altered": 0, "errors": 0, "exceptions": 1, "ignored": 0, "batchN": 1, "message": "Tally's reply: created 0 of 1, exceptions 1"}
+    # a bridge older than 2.5.31 (the third review, M2: by the posting bridge's version when kept, else sent before 2.5.31's
+    # first build, 16-Dec-2026 13:23:34 UTC): sent on 15-Dec, as the staging statement's 144 lines; never by the keys' absence
+    OLDB = lambda vid: {"id": vid, "ok": False, "needsReview": True, "accepted": True, "created": 0, "altered": 0, "errors": 0, "exceptions": 1, "ignored": 0, "batchN": 1, "sentAt": "2026-12-15T10:00:00+05:30", "message": "Tally's reply: created 0 of 1, exceptions 1"}
     def job(n, fids, results, status="done", done_ago="3 hours"):
         vs = [{"id": "st%d-%d" % (n, i + 1), "bank": True,
                "xml": '<VOUCHER VCHTYPE="Payment" ACTION="Create"><DATE>20261210</DATE><NARRATION>Made-up payment | TDSDesk:%s</NARRATION></VOUCHER>' % f} for i, f in enumerate(fids)]
@@ -127,8 +129,14 @@ try:
             dict(OLDB("x"), message="Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing | Cost Centre 'Q' is not allowed"),
             dict(OLDB("x"), lineError=["Voucher No. is missing", "Could not find Ledger 'A'"]),
             dict(PARK("x"), message="Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"),
-            dict(PARK("x"), message="Tally's reply: created 0 of 1, exceptions 1")]
-    hf = ["f9%s" % c for c in "abcdefghijklmno"]
+            dict(PARK("x"), message="Tally's reply: created 0 of 1, exceptions 1"),
+            # third review: M2 no keys at all, sent since 2.5.31 (the ingest drops them; never "older" by that); a 2.5.31 bridge's
+            # version kept though sent before; LOW 4 lineError a bare number; numberGiven 1
+            dict(OLDB("x"), sentAt="2026-12-17T09:00:00+05:30"),
+            dict(OLDB("x"), bridgeVer="2.5.31", sentAt="2026-12-16T09:00:00+05:30"),
+            dict(OLDB("x"), lineError=42),
+            dict(OLDB("x"), numberGiven=1)]
+    hf = ["f9%s" % c for c in "abcdefghijklmnopqrs"]
     job(9, hf, lambda vid, i: dict(HELD[i], id=vid))
     r = run(STAFF, 9, hf); it = items(r)
     ok(r.get("n") == 0 and r.get("resent") is False and [it.get(f, {}).get("state") for f in hf] == ["held"] * len(hf) and jrow(9)["status"] == "done" and all(live(9).values()),
@@ -141,8 +149,13 @@ try:
            dict(PARK("x"), exceptions=0, errors=1, message="Tally's reply: created 0 of 1, errors 1: Something else"),
            # second review: F3 an older bridge, no words; 2.5.31's number tail; F5 its "could not place the number" tail
            OLDB("x"), PARK("x"),
-           dict(PARK("x"), message="Tally's reply: created 0 of 1, exceptions 1 Tally numbers Payment by hand; FinCom could not place the number in the entry.")]
-    gf = ["f10%s" % c for c in "abcdefg"]
+           dict(PARK("x"), message="Tally's reply: created 0 of 1, exceptions 1 Tally numbers Payment by hand; FinCom could not place the number in the entry."),
+           # third review: M2 the 144 staging lines as the new ingest keeps them (parked / numberGiven false), sent 15-Dec; a
+           # posting bridge's version kept, older than 2.5.31, sent since; NIT 5 a word with spaces about it
+           dict(OLDB("x"), parked=False, numberGiven=False, sentAt="2026-12-15T23:59:00Z"),
+           dict(OLDB("x"), bridgeVer="2.5.30", sentAt="2026-12-17T09:00:00+05:30"),
+           dict(OLDB("x"), lineError=["   Voucher No. is missing   "])]
+    gf = ["f10%s" % c for c in "abcdefghij"]
     e10 = job(10, gf, lambda vid, i: dict(OKS[i], id=vid))
     r = run(STAFF, 10, gf); it = items(r); jr = jrow(10)
     ok(r.get("resent") is True and r.get("n") == len(gf) and all(it.get(f, {}).get("state") == "made0" for f in gf) and jr["status"] == "waiting" and sorted(jr["resend_only"] or []) == sorted(e10)

@@ -60,7 +60,7 @@ begin
                            'public.tally_post_job_accepted(uuid, jsonb, jsonb)', 'public.tally_nm(text)', 'public.tally_post_resend_reserved(uuid)'] loop
     if to_regprocedure(h) is null then bad := bad || ('function ' || h || ' is missing'); end if;
   end loop;
-  foreach h in array array['public.tally_post_jobs', 'public.tally_post_ids', 'public.tally_vouchers', 'public.tally_companies', 'public.tally_books', 'public.tally_light_days', 'public.tally_links'] loop
+  foreach h in array array['public.tally_post_jobs', 'public.tally_post_ids', 'public.tally_vouchers', 'public.tally_companies', 'public.tally_books', 'public.tally_light_days', 'public.tally_links', 'public.firms'] loop
     if to_regclass(h) is null then bad := bad || ('table ' || h || ' is missing'); end if;
   end loop;
   if array_length(bad, 1) > 0 then
@@ -107,7 +107,7 @@ create or replace function public.tally_post_parked_resend(p_job uuid, p_ids tex
 language plpgsql security definer set search_path = public, pg_temp as $function$
 declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; x jsonb; pid text; pk text; eid text; fid text; r record; held text;
   out jsonb := '[]'::jsonb; go_f text[] := '{}'; go_e text[] := '{}'; go_p text[] := '{}'; why text; i int; review boolean := false; made0 boolean;
-  vmap jsonb; rmap jsonb; lives text[]; reserved text[]; ws text; wm text; wt text; nw text; tailre text; vno boolean;
+  vmap jsonb; rmap jsonb; lives text[]; reserved text[]; ws text; wm text; wt text; nw text; tailre text; vno boolean; older boolean; bv text; sat text;
 begin
   if f is null or not can_write() then
     raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
@@ -178,23 +178,30 @@ begin
     -- is missing | Cost Centre 'Q' is not allowed" is held), a master "not found" / "could not find" named too; F5 the
     -- bridge's "could not place the number in the entry" tail read apart; F3 (as payrollPost.js parkedResendOk) set aside
     -- in Import Exceptions goes again only when the bridge said no voucher number could be given (numberWhy, or its tail on
-    -- the reply) or the bridge is older than 2.5.31 (its reply carries neither parked nor numberGiven: it never numbered)
+    -- the reply) or the bridge is older than 2.5.31 (third review M2: its version kept, else sent before 2.5.31's first build)
     if made0 then
-      ws := concat_ws(' | ', case jsonb_typeof(x->'lineError') when 'array' then (select string_agg(e #>> '{}', ' | ') from jsonb_array_elements(x->'lineError') e) when 'string' then x->>'lineError' when 'object' then (x->'lineError')::text end,
-                             case jsonb_typeof(x->'tally_words') when 'array' then (select string_agg(e #>> '{}', ' | ') from jsonb_array_elements(x->'tally_words') e) when 'string' then x->>'tally_words' when 'object' then (x->'tally_words')::text end);
+      ws := concat_ws(' | ', case jsonb_typeof(x->'lineError') when 'array' then (select string_agg(e #>> '{}', ' | ') from jsonb_array_elements(x->'lineError') e) when 'string' then x->>'lineError' when 'number' then x->>'lineError' when 'object' then (x->'lineError')::text end,
+                             case jsonb_typeof(x->'tally_words') when 'array' then (select string_agg(e #>> '{}', ' | ') from jsonb_array_elements(x->'tally_words') e) when 'string' then x->>'tally_words' when 'number' then x->>'tally_words' when 'object' then (x->'tally_words')::text end);
       tailre := '((Tally numbers .{1,120} by hand; FinCom could not (work out the next number: |place the number in the entry)|FinCom sent no voucher number for ).*)$';
       wm := coalesce(nullif(x->>'message', ''), x->>'reason', '');   -- (F4: the reason when there is no message, as payrollPost.js replyOf)
       nw := coalesce(nullif(btrim(coalesce(x->>'numberWhy', '')), ''), (regexp_match(wm, tailre))[1], '');
       wm := regexp_replace(wm, '\s*' || tailre, '');
-      if lower(coalesce(x->>'numberGiven', '')) = 'true' or btrim(coalesce(x->>'vchNumber', '')) <> ''
+      if lower(btrim(coalesce(x->>'numberGiven', ''))) in ('true', '1') or btrim(coalesce(x->>'vchNumber', '')) <> ''
          or concat_ws(' ', ws, wm) ~* 'does\s*not\s*exist|referenced master|not\s*found|could\s*not\s*find' then
         made0 := false;
       elsif coalesce(tally_post_cnt234(x, 'exceptions'), 0) > 0 then
         wt := (regexp_match(wm, 'created \d+ of \d+(?:,\s*[a-z]+\s+\d+)*\s*:?', 'i'))[1];
         if wt is not null then wm := substr(wm, strpos(wm, wt) + length(wt)); end if;
-        select coalesce(bool_and(g ~* '^voucher\s*(no\.?|number)\s*(is\s*)?missing\s*[.!]*$'), true) into vno
+        select coalesce(bool_and(btrim(g) ~* '^voucher\s*(no\.?|number)\s*(is\s*)?missing\s*[.!]*$'), true) into vno
           from regexp_split_to_table(concat_ws(' | ', ws, wm), '\s*(\||;|\n)\s*') g where btrim(g) <> '';
-        made0 := vno and (nw <> '' or not (x ? 'parked' or x ? 'numberGiven'));
+        -- (third review M2) older than 2.5.31, one rule with the bank page and payroll: by the posting bridge's version when
+        -- the result keeps it (bridgeVer, stamped by tally-ingest), else sent before 2.5.31's first build (16-Dec-2026
+        -- 13:23:34 UTC, commit e223898c2); never by the parked / numberGiven keys (the ingest's own, not the bridge's)
+        bv := btrim(coalesce(x->>'bridgeVer', '')); sat := btrim(coalesce(x->>'sentAt', ''));
+        older := case when bv ~ '^\d{1,4}\.\d{1,4}\.\d{1,6}$' then string_to_array(bv, '.')::int[] < array[2, 5, 31]
+                      when sat ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}(:?\d{2})?)$' then sat::timestamptz < timestamptz '2026-12-16 13:23:34+00'
+                      else false end;
+        made0 := vno and (nw <> '' or older);
       end if;
       if not made0 then
         out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'held', 'error', 'Tally holds it in its Import Exceptions (a ledger or other master it does not have, a voucher number given, or a reason a voucher number does not settle), so it is not sent again: accepting the copy there books it. Nothing was changed.')); continue;

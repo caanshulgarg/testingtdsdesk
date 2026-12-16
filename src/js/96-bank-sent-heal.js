@@ -220,9 +220,9 @@ const bankAfterCounts = m => String(m || "").replace(/^[\s\S]*?created \d+ of \d
 function bankResendKind(x){
   if (!x) return false;
   const tw = bankTxt(x.lineError).concat(bankTxt(x.tally_words)), m = bankReplyOf(x).replace(BANK_NUM_TAIL, "");
-  if (x.numberGiven === true || String(x.numberGiven).toLowerCase() === "true" || String(x.vchNumber || "").trim() || BANK_MISSING_RE.test(tw.concat(m).join(" "))) return false;
+  if (x.numberGiven === true || x.numberGiven === 1 || /^(true|1)$/i.test(String(x.numberGiven).trim()) || String(x.vchNumber || "").trim() || BANK_MISSING_RE.test(tw.concat(m).join(" "))) return false;
   if (!(num(x.exceptions) > 0)) return true;
-  return bankVnoOnly(tw.concat(bankAfterCounts(m)).join(" | ")) && (!!bankNumberWhy(x) || !("parked" in x || "numberGiven" in x));
+  return bankVnoOnly(tw.concat(bankAfterCounts(m)).join(" | ")) && (!!bankNumberWhy(x) || bankOlder(x.bridgeVer, x.sentAt));
 }
 const BANK_PARKED_WARN = "Leave the copy Tally set aside in its Import Exceptions as it is: do not accept it there by hand, or it is booked twice.";
 // bridge 2.5.31 appends why it gave no voucher number to its reply line: read apart from Tally's words
@@ -244,8 +244,16 @@ function bankParkedMark(r, x, job){
 const PARKED_RE = /created 0 of \d+((,\s*(errors|exceptions)\s+\d+)+)\s*(:|$)/i;
 // (second review F3) words alone carry no parked / numberGiven mark: with no number tail, only a send before bridge 2.5.31
 // came out (16-Dec-2026) is from a bridge that never numbered; anything later stays held
-const BANK_2531_DAY = "2026-12-16";
-function bankBefore2531(at){ const a = String(at || ""); return /^\d{4}-\d{2}-\d{2}/.test(a) && a.slice(0, 10) < BANK_2531_DAY; }
+// (third review M2) one rule with migration 234 and payroll (payrollPost.js olderBridge): older than 2.5.31 by the posting
+// bridge's version when the result keeps it (bridgeVer, stamped by tally-ingest), else sent before 2.5.31's first build
+// (16-Dec-2026 13:23:34 UTC, commit e223898c2); neither known: not older. Never by the parked / numberGiven keys
+const BANK_2531_AT = Date.parse("2026-12-16T13:23:34Z");
+function bankOlder(ver, at){
+  const v = String(ver || "").trim();
+  if (/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(v)) return v.split(".").map(Number).reduce((c, n, i) => c || n - [2, 5, 31][i], 0) < 0;
+  const t = Date.parse(String(at || "")); return !!t && t < BANK_2531_AT;
+}
+function bankBefore2531(at){ return bankOlder("", at); }
 function bankParkedSaid(w, at){
   const s0 = String(w || ""), tail = (s0.match(BANK_NUM_TAIL) || [""])[0].trim(), s = s0.replace(BANK_NUM_TAIL, ""), m = s.match(PARKED_RE), t = m ? s.slice(m.index + m[0].length).trim() : "";
   if (!m || !/[1-9]/.test(m[1]) || /altered\s+[1-9]|ignored\s+[1-9]/i.test(s) || BANK_MISSING_RE.test(s)) return false;

@@ -526,6 +526,28 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(TPost.heldKindOf({ message: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Q' not found" }) && TPost.heldKindOf({ lineError: ["Could not find Ledger 'A'"] })
     && TPost.heldKindOf({ numberGiven: "true" }) && TPost.heldKindOf({ tally_words: { line: "Ledger 'Zed' does not exist!" } }) && !TPost.heldKindOf({ message: "Tally's reply: created 0 of 1, exceptions 1" }),
     "a master not found or could not find, numberGiven 'true', words as an object: held; the counts alone: not");
+  // (third review of next-auto-finish, M1 / M2 / LOW 3 / LOW 4) payroll reads Tally's words as the bank page and migration 234 do:
+  // it goes again only when every word is "Voucher No. is missing" (or none); older than 2.5.31 by the posting bridge's version
+  // when kept, else sent before 2.5.31's first build (16-Dec-2026 13:23:34 UTC); the number tail read apart before the master
+  // pattern; numberGiven 1 as given
+  {
+    const ok1 = (d, o) => TPost.parkedResendOk(d, T31, Object.assign({ booksRead: true }, o || {}));
+    const D = (sent) => ({ id: "dc-tp-202610-c1-p1", part: 1, sent: Object.assign({ answered: "gone", madeNothing: true, parked: true, excepted: true }, sent) });
+    ok(typeof TPost.resendWordsOk === "function" && TPost.resendWordsOk({ exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1" }) && TPost.resendWordsOk({ exceptions: 1, lineError: ["  Voucher No. is missing "] })
+      && !TPost.resendWordsOk({ exceptions: 1, lineError: ["Cost Centre 'Q' is not allowed"] }) && !TPost.resendWordsOk({ exceptions: 1, message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing | Cost Centre 'Q' is not allowed" })
+      && !TPost.resendWordsOk({ exceptions: 1, lineError: 42 }), "M1: every word the voucher-number kind, or none: goes again; any other word: never");
+    ok(ok1(D({ numberWhy: SOLV, otherWords: true })).ok === false && /Cost Centre|Tally said|words/i.test(ok1(D({ numberWhy: SOLV, otherWords: true, words: "Cost Centre 'Q' is not allowed" })).why || ""),
+      "M1: a part set aside with other words and a numberWhy: never sent again by itself (" + JSON.stringify(ok1(D({ numberWhy: SOLV, otherWords: true }))) + ")");
+    ok(ok1(D({ numberWhy: SOLV })).ok === true, "M1: with a numberWhy and no other words: still once");
+    ok(ok1(D({ sentAt: "2026-12-15T10:00:00+05:30" })).ok === true && ok1(D({ sentAt: "2026-12-16T13:00:00Z" })).ok === true && ok1(D({ sentAt: "2026-12-16T14:00:00Z" })).ok === false && ok1(D({})).ok === false
+      && ok1(D({ bridgeVer: "2.5.30", sentAt: "2026-12-17T10:00:00Z" })).ok === true && ok1(D({ bridgeVer: "2.5.31", sentAt: "2026-12-15T10:00:00Z" })).ok === false,
+      "M2: older than 2.5.31 by the bridge's version when kept, else by the send time against 2.5.31's first build; neither known: not older");
+    ok(!TPost.heldKindOf({ message: "Tally's reply: created 0 of 1, exceptions 1 Tally numbers Payroll by hand; FinCom could not work out the next number: the type's masters were not found in the copy." }) && TPost.heldKindOf({ numberGiven: 1 }),
+      "LOW 3: the number tail read apart before the master pattern; LOW 4: numberGiven 1 is given");
+    const mk = typeof TPost.madeNothingMarks === "function" ? TPost.madeNothingMarks({ exceptions: 1, lineError: ["Cost Centre 'Q' is not allowed"], numberGiven: 1, sentAt: "2026-12-15T10:00:00Z", bridgeVer: "2.5.30" }, { version: "2.5.31" }) : {};
+    ok(mk.otherWords === true && mk.numberGiven === true && mk.sentAt === "2026-12-15T10:00:00Z" && mk.bridgeVer === "2.5.30" && /Cost Centre/.test(mk.words || ""),
+      "M1 (the answer's marks, payrollPost.js postPart): other words, numberGiven 1, the send time and the posting bridge's version kept (" + JSON.stringify(mk) + ")");
+  }
   // (a) the first send went through 2.5.30, the bridge is 2.5.31 now: one fresh send, numbered
   let k = 0;
   const w = world({ via: "cloud", through: T30, jobs: [{ id: "j-park-0001", status: "done", company: "ZZ Made Up Traders", results: [{ id: "dc-tp-202610-c1-p1", ok: false, accepted: true, needsReview: true, parked: true }], created_at: "2026-11-30T10:00:00Z" }],

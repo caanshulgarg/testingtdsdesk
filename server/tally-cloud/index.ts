@@ -5738,8 +5738,12 @@ Deno.serve(sentry.wrap(async (req) => {
           // round 11 bridge: a plain refusal (PostOnly: this computer posts to one company only): never an acceptance, the id released
           refused: !!r?.refused, postOnly: !!r?.postOnly,
           // bridge 2.5.31 (next-auto-finish, review of 4aaba78a6): Tally set it aside in its Import Exceptions (parked), the
-          // number the bridge gave it (numberGiven) and why it gave none (numberWhy): kept, FinCom's resend rule reads them
-          parked: !!r?.parked, numberGiven: !!r?.numberGiven, numberWhy: s(r?.numberWhy, 300),
+          // number the bridge gave it (numberGiven) and why it gave none (numberWhy): kept, FinCom's resend rule reads them.
+          // (third review M2) kept only when the bridge sent them (never false for a key it did not send), and the posting
+          // bridge's version on each result (bridgeVer): migration 234, the bank page and payroll read "older than 2.5.31" from it
+          ...(r?.parked === true ? { parked: true } : {}), ...(r?.numberGiven === true || r?.numberGiven === 1 || r?.numberGiven === "true" ? { numberGiven: true } : {}),
+          ...(typeof r?.numberWhy === "string" && r.numberWhy.trim() ? { numberWhy: s(r.numberWhy, 300) } : {}),
+          ...(typeof body?.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(body.version) ? { bridgeVer: body.version } : {}),
           // 2.1.8 (round 15, migration 43): posting by Tally's reply: byReply (ok decided by the reply's counts), vchId (Tally's
           // exact voucher id when the request held this voucher alone), batchEnd / batchN (the request's LASTVCHID and size),
           // needsReview (Tally created something with exceptions, or nothing), the reply's counts, the line in error, the

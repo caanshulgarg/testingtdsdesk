@@ -462,7 +462,30 @@ export function madeNothing(x) {
 // text "true"; words given as an object read as its JSON
 const MISSING_MASTER = /does\s*not\s*exist|referenced master|not\s*found|could\s*not\s*find/i;
 const wordsOf = (v) => [].concat(v === undefined || v === null ? [] : v).map((e) => (e && typeof e === "object" ? JSON.stringify(e) : String(e)));
-export const heldKindOf = (x) => !!x && (x.numberGiven === true || String(x.numberGiven).toLowerCase() === "true" || MISSING_MASTER.test(wordsOf(x.lineError).concat(wordsOf(x.tally_words), [x.message || x.reason || ""]).join(" ")));
+// (third review LOW 3 / LOW 4) the bridge's number tail read apart before the master pattern (replyOf); numberGiven 1 as given
+export const givenOf = (x) => !!x && (x.numberGiven === true || x.numberGiven === 1 || /^(true|1)$/i.test(String(x.numberGiven).trim()));
+export const heldKindOf = (x) => !!x && (givenOf(x) || MISSING_MASTER.test(wordsOf(x.lineError).concat(wordsOf(x.tally_words), [replyOf(x)]).join(" ")));
+// (third review M1, as the bank page's bankResendKind and migration 234) Tally's words allow a fresh send only when EVERY word
+// segment is "Voucher No. is missing" (or there are none)
+const VNO_SEG = /^voucher\s*(?:no\.?|number)\s*(?:is\s*)?missing\s*[.!]*$/i;
+const afterCounts = (m) => String(m || "").replace(/^[\s\S]*?created \d+ of \d+(?:,\s*[a-z]+\s+\d+)*\s*:?/i, "");
+const otherWordsOf = (x) => wordsOf(x.lineError).concat(wordsOf(x.tally_words), [afterCounts(replyOf(x))]).join(" | ").split(/\s*(?:\||;|\n)\s*/).map((g) => g.trim()).filter((g) => g && !VNO_SEG.test(g));
+export const resendWordsOk = (x) => !!x && !otherWordsOf(x).length;
+// (third review M2) older than 2.5.31, one rule with the bank page and migration 234: the posting bridge's version when kept,
+// else sent before 2.5.31's first build (16-Dec-2026 13:23:34 UTC, commit e223898c2); neither known: not older
+export const NUMBERS_AT = "2026-12-16T13:23:34Z";
+export function olderBridge(ver, sentAt) {
+  const v = String(ver || "").trim();
+  if (/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(v)) return vkey(v) < vkey(NUMBERS_FROM);
+  const t = Date.parse(String(sentAt || "")); return !!t && t < Date.parse(NUMBERS_AT);
+}
+// the marks an answer Tally made nothing of leaves on the part's send (postPart): Tally's other words, the number given, the
+// send time and the posting bridge's version (the result's own, else the one it was posted through)
+export function madeNothingMarks(x, via) {
+  const ow = otherWordsOf(x || {});
+  return Object.assign({ bridgeVer: String((x && x.bridgeVer) || (via && via.version) || ""), sentAt: String((x && x.sentAt) || "") },
+    ow.length && exceptedOf(x) ? { otherWords: true, words: ow.join("; ").slice(0, 300) } : {}, givenOf(x) ? { numberGiven: true } : {});
+}
 export const parkedOf = (x) => { if (!x || heldKindOf(x)) return false; if (x.parked === true) return true; const m = replyOf(x);
   if (Number(x.errors) > 0 || /errors\s+[1-9]|LINEERROR/i.test(m) || /created\s+\d+\s+of\s+\d+[^:]*:\s*\S/i.test(m)) return false;
   return Number(x.exceptions) > 0 || /exceptions\s+[1-9]/i.test(m); };
@@ -488,7 +511,9 @@ export function parkedResendOk(d, br, o = {}) {
   if (s.missingMaster) return { ok: false, why: head + ": Tally names a ledger or other master it does not have. Create it in Tally and accept the copy there; FinCom does not send it again." + cp };
   if (s.numberGiven && !String(s.vchNumber || "").trim()) return { ok: false, why: head + " although FinCom Bridge gave it a voucher number, so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (String(s.vchNumber || "").trim()) return { ok: false, why: head + " although it had voucher number " + s.vchNumber + ", so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
-  if (!w) return s.bridgeVer && vkey(s.bridgeVer) < vkey(NUMBERS_FROM) ? { ok: true } : { ok: false, why: head + ", though no voucher number was needed for it. FinCom does not send it again by itself: it would be set aside again." + tail };
+  // (third review M1) Tally named something else beside (or instead of) a missing voucher number: never again by itself
+  if (s.otherWords) return { ok: false, why: head + ": Tally said " + (s.words ? "“" + s.words + "”" : "something other than a missing voucher number") + ", which a voucher number does not settle. FinCom does not send it again by itself: it would be set aside again." + tail };
+  if (!w) return olderBridge(s.bridgeVer, s.sentAt) ? { ok: true } : { ok: false, why: head + ", though no voucher number was needed for it. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (SOLVABLE.test(w)) return o.booksRead ? { ok: true } : { ok: false, needRead: true, why: head + ": FinCom Bridge could not give it a voucher number yet (" + w + "). FinCom has Tally’s books read, then sends it again by itself, once." + tail };
   return { ok: false, why: head + ": no voucher number can be given for it (" + w + "). FinCom does not send it again by itself: it would be set aside again." + tail };
 }
@@ -654,8 +679,8 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
     // never held for a day read. Set aside in Import Exceptions: Approve sends it again in the same press (once)
     if (!r.ok && !d.sent.free && madeNothing(x)) {
       const park = parkedOf(x), exc = exceptedOf(x), nw = numberWhyOf(x), ym0 = String((e.voucher || {}).period || "");
-      d.sent = Object.assign({}, d.sent, { answered: "gone", dayGone: /^\d{4}-\d{2}-\d{2}/.test(String(v.date || "")) ? String(v.date).slice(0, 10) : lastDay(ym0), goneAt: at(), madeNothing: true, bridgeVer: String(via.version || "") },
-        park ? { parked: true } : {}, exc ? { excepted: true } : {}, x.numberGiven === true ? { numberGiven: true } : {}, heldKindOf(x) && x.numberGiven !== true ? { missingMaster: true } : {}, nw ? { numberWhy: nw } : {}, String(x.vchNumber || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {},
+      d.sent = Object.assign({}, d.sent, { answered: "gone", dayGone: /^\d{4}-\d{2}-\d{2}/.test(String(v.date || "")) ? String(v.date).slice(0, 10) : lastDay(ym0), goneAt: at(), madeNothing: true }, madeNothingMarks(x, via),
+        park ? { parked: true } : {}, exc ? { excepted: true } : {}, heldKindOf(x) && !givenOf(x) ? { missingMaster: true } : {}, nw ? { numberWhy: nw } : {}, String(x.vchNumber || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {},
         ((replyOf(x) + " " + [].concat(x.lineError || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i) || [])[1] ? { numberTaken: ((replyOf(x) + " " + [].concat(x.lineError || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i) || [])[1] } : {});
       delete r.idHeld; r.madeNothing = true;
       if (exc) r.excepted = true;

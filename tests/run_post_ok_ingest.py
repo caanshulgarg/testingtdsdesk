@@ -395,6 +395,15 @@ try:
     c, r = call({"kind": "posts_update", "version": "2.5.15", "bridge": ME, "id": "p81", "status": "running", "done": 0, "message": "Posting", "seq": 2, "results": [], "items": [], "reqs": [], "secondsTotal": 0})
     tm = row("p81").get("timing") or {}
     ok(c == 200 and "offlineSends" not in tm, "without it: the timing as before (%s)" % tm)
+    print("== 8b. (migration 234's third review, M2) the bridge's parked / numberGiven / numberWhy kept only when sent; its version on each result")
+    F.T["tally_post_jobs"].append(job("p8b", "taken"))
+    c, r = call({"kind": "posts_update", "version": "2.5.31", "bridge": ME, "id": "p8b", "status": "done", "done": 2, "message": "Posted", "seq": 2, "updatedAt": "2026-12-17T10:00:00Z",
+                 "results": [{"id": "K1", "ok": False, "needsReview": True, "accepted": True, "parked": True, "numberGiven": 1, "numberWhy": "Tally numbers Payment by hand; made up.", "exceptions": 1, "created": 0},
+                             {"id": "K2", "ok": False, "needsReview": True, "accepted": True, "exceptions": 1, "created": 0}], "items": [], "checking": False, "reqs": [], "secondsTotal": 0})
+    rs = {x.get("id"): x for x in (row("p8b").get("results") or [])}
+    ok(c == 200 and rs.get("K1", {}).get("parked") is True and rs["K1"].get("numberGiven") is True and "made up" in rs["K1"].get("numberWhy", "") and rs["K1"].get("bridgeVer") == "2.5.31",
+       "sent: kept, numberGiven 1 as true, the bridge's version (%s)" % rs.get("K1"))
+    ok(not any(k in rs.get("K2", {}) for k in ("parked", "numberGiven", "numberWhy")) and rs.get("K2", {}).get("bridgeVer") == "2.5.31", "not sent: no parked / numberGiven / numberWhy at all (%s)" % rs.get("K2"))
     print("== 9. posts_update of another bridge's posting")
     F.T["tally_post_jobs"].append(job("p9", "running", taken_by=OTHER))
     n0 = patches()
