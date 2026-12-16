@@ -15,7 +15,11 @@ Made-up fixtures only. Checked:
      them again in ONE call for the posting (tally_post_parked_resend, migration 234), the lines go on that posting
      ("sent again", no longer marked set aside), the copy's decision (223) is not asked for them; an earlier answer that
      made something goes to the copy's decision as before;
- (4) a cloud without 234: the press goes on as before (the copy's decision), nothing lost.
+ (4) a cloud without 234: the press goes on as before (the copy's decision), nothing lost;
+ (5) review F4: only the "Voucher No. is missing" kind goes again by itself (no words, or those words, and no number
+     given). Set aside with a missing ledger or master named ("does not exist", "Referenced master"), or with a number
+     the bridge gave (numberGiven): held as on staging-next (F3), never sendable, never sent again, never released by the
+     press (postMadeNothing false); stored words and the register's words of that kind: not set aside.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_parked.py"""
 import os, threading, functools, http.server, re, json
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -84,8 +88,8 @@ SETUP = r"""async (G) => {
           // FinCom Bridge 2.4.9 (bridge-go/post.go): a request Tally made nothing of is not on its record (it may go again);
           // any other is recorded as sent
           if (made.length || T.park) T.rec[key(v.id)] = {job: id, end: lv, n, at};
-          if (T.park){ results.push({id: v.id, kind: "voucher", company: G, lastVchId: lv, created: 0, altered: 0, errors: 0, exceptions: n, ignored: 0, sentAt: at, batchN: n, batchEnd: lv, vchDate: dateOf(v.xml), vchType: typeOf(v.xml),
-            ok: false, needsReview: true, accepted: true, parked: true, lineError: [], message: "Tally's reply: created 0 of " + n + ", exceptions " + n}); return; }
+          if (T.park){ results.push(Object.assign({id: v.id, kind: "voucher", company: G, lastVchId: lv, created: 0, altered: 0, errors: 0, exceptions: n, ignored: 0, sentAt: at, batchN: n, batchEnd: lv, vchDate: dateOf(v.xml), vchType: typeOf(v.xml),
+            ok: false, needsReview: true, accepted: true, parked: true, lineError: [], message: "Tally's reply: created 0 of " + n + ", exceptions " + n}, T.parkX || {})); return; }
           results.push(Object.assign({id: v.id, kind: "voucher", company: G, lastVchId: lv, created: made.length, altered: 0, errors: lineError.length, exceptions: 0, ignored: 0, sentAt: at, batchN: n, batchEnd: lv, vchDate: dateOf(v.xml), vchType: typeOf(v.xml)},
             whole ? {ok: true, verified: false, byReply: true, message: ""} : {ok: false, needsReview: true, accepted: made.length > 0, lineError, message: "Tally's reply: created " + made.length + " of " + n + ", errors " + lineError.length + ": " + lineError.slice(0, 2).join(" | ")}));
         });
@@ -181,6 +185,38 @@ with sync_playwright() as p:
       const early = [[b.rows[0], {id: b.rows[0].id, ok: false, earlier: 'job-old-2', needsReview: true, accepted: true, created: 0, altered: 0, exceptions: 1, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1"}]];
       await postEarlier('bank', co, early, co.tallyName, b); return calls; }""")
     ok(out[:1] == ["tally_post_parked_resend"] and any(c in ("tally_post_copy_resend", "tally_post_copy_resend_many") for c in out), "(4) a cloud without 234: the copy's decision as before (%s)" % out)
+    # (5) review F4
+    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, lineError: [], message: "Tally's reply: created 0 of 1, exceptions 1"};
+      const w = (o) => Object.assign({}, P, o), mn = (x) => postMadeNothing(x, {state: 'ready'});
+      const bad = {ledger: w({parked: false, lineError: ["Ledger 'Made Up Ledger' does not exist!"], message: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Made Up Ledger' does not exist!"}),
+        master: w({message: "Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"}), regWords: w({tally_words: "Referenced Master 'Zed' is missing"}),
+        given: w({numberGiven: true, vchNumber: "R-17"}), otherWords: w({parked: false, lineError: ["Cost Centre 'Q' is not allowed"], message: "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Q' is not allowed"})};
+      const good = {none: P, vno: w({tally_words: "Voucher No. is missing"}), vnoMsg: w({message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"})};
+      const o = {}; for (const k in bad) o["bad_" + k] = [bankParked(bad[k]), bankInReview(bad[k]), bankParkedHeld(bad[k]), mn(bad[k])];
+      for (const k in good) o["good_" + k] = [bankParked(good[k]), bankInReview(good[k]), mn(good[k])];
+      o.said = [bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Ledger 'X' does not exist!"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"),
+        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1")];
+      o.is = [bankParkedIs({state: 'ready'}, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"}}),
+        bankParkedIs({state: 'ready', postReview: {created: 0, n: 1, held: true, words: ["Tally's reply: created 0 of 1, exceptions 1"]}})];
+      return o; }""")
+    ok(all(cs[k] == [False, True, True, False] for k in cs if k.startswith("bad_")), "(5) missing ledger or master, or a number given, or other words: held, in review, never sent again by itself (%s)" % {k: cs[k] for k in cs if k.startswith("bad_")})
+    ok(all(cs[k] == [True, False, True] for k in cs if k.startswith("good_")), "(5) 'Voucher No. is missing' (no words, or those words), no number: still goes again (%s)" % {k: cs[k] for k in cs if k.startswith("good_")})
+    ok(cs["said"] == [False, False, True, True] and cs["is"] == [False, False], "(5) stored and register words of a missing master, a held review: not set aside (%s %s)" % (cs["said"], cs["is"]))
+    # the press: Tally holds 3 lines with a missing ledger named, a number given: none sendable, none sent again
+    E("""() => { const b = B(); b.rows = window.__mkRows(3, 'p5-'); const T = window.__T; T.park = true; T.batch = 1;
+      T.parkX = {numberGiven: true, vchNumber: "R-21"}; }""")
+    E("() => postBankToTally()"); pg.wait_for_timeout(1500)
+    R = rows(); n5 = E("() => window.__T.imports.length")
+    ok(all(r["st"] == "ready" and r["rev"] and not r["park"] and "will not send it again" in r["err"] for r in R) and sendable() == 0, "(5) a number given: held in review, not sendable (%s, %d)" % (R[0], sendable()))
+    E("() => postBankToTally()"); pg.wait_for_timeout(1200)
+    ok(E("() => window.__T.imports.length") == n5, "(5) Post again: nothing sent (%d)" % E("() => window.__T.imports.length"))
+    E("""() => { const b = B(); b.rows = window.__mkRows(2, 'p6-'); const T = window.__T; T.parkX = {parked: false, lineError: ["Ledger 'Made Up Ledger' does not exist!"], message: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Made Up Ledger' does not exist!"}; }""")
+    E("() => postBankToTally()"); pg.wait_for_timeout(1500)
+    R = rows(); n6 = E("() => window.__T.imports.length")
+    ok(all(r["rev"] and not r["park"] and "Made Up Ledger" in r["err"] and "will not send it again" in r["err"] for r in R) and sendable() == 0, "(5) a missing ledger named: held, Tally's words kept, not sendable (%s)" % R[0])
+    E("() => postBankToTally()"); pg.wait_for_timeout(1200)
+    ok(E("() => window.__T.imports.length") == n6, "(5) Post again: nothing sent")
+    E("() => { window.__T.parkX = null; }")
     br.close()
 ok(not errors, "no page errors" + ("" if not errors else ": " + " | ".join(errors[:3])))
 print("\n" + (str(len(fails)) + " FAILED" if fails else "all passed"))

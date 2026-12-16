@@ -129,7 +129,16 @@ function bankNoneMade(x){
 // bridge 2.5.31 can give one. Never in review, never Check with Tally
 function bankParked(x){
   return !!(x && x.ok === false && x.accepted === true && x.outcomeUnknown !== true && x.alreadySent !== true && x.notAnswered !== true && x.held !== true &&
-    x.created !== undefined && x.created !== null && x.created !== "" && num(x.created) === 0 && num(x.altered) === 0 && num(x.ignored) === 0 && (num(x.exceptions) > 0 || num(x.errors) > 0) && !String(x.vchId || "").trim());
+    x.created !== undefined && x.created !== null && x.created !== "" && num(x.created) === 0 && num(x.altered) === 0 && num(x.ignored) === 0 && (num(x.exceptions) > 0 || num(x.errors) > 0) && !String(x.vchId || "").trim() && bankResendKind(x));
+}
+// review F4 (16-Dec-2026): only the "Voucher No. is missing" kind goes again by itself: no number given, no missing ledger or
+// master named, and (set aside in Import Exceptions) no words of Tally's or those words. Anything else Tally holds there is
+// held as F3 (bankParkedHeld): accepting the held copy books it, so a second send would book it twice
+const BANK_VNO_RE = /voucher\s*(?:no\.?|number)\s*(?:is\s*)?missing/i;
+function bankResendKind(x){
+  if (!x || x.numberGiven === true || BANK_MISSING_RE.test([].concat(x.lineError || [], x.tally_words || [], x.message || "").join(" "))) return false;
+  const w = [].concat(x.lineError || [], x.tally_words || [], String(x.message || "").replace(BANK_NUM_TAIL, "").replace(/^[\s\S]*?created \d+ of \d+(?:,\s*[a-z]+\s+\d+)*\s*:?/i, "")).join(" ").trim();
+  return !(num(x.exceptions) > 0) || !w || BANK_VNO_RE.test(w);
 }
 const BANK_PARKED_WARN = "Leave the copy Tally set aside in its Import Exceptions as it is: do not accept it there by hand, or it is booked twice.";
 // bridge 2.5.31 appends why it gave no voucher number to its reply line: read apart from Tally's words
@@ -149,9 +158,10 @@ function bankParkedMark(r, x, job){
 // a ready line set aside so (its mark, a review stored before 16-Dec-2026 from such a reply, or FinCom's posting register's
 // words for it, rg): ready to post again
 const PARKED_RE = /created 0 of \d+((,\s*(errors|exceptions)\s+\d+)+)\s*(:|$)/i;
-function bankParkedSaid(w){ const s = String(w || "").replace(BANK_NUM_TAIL, ""), m = s.match(PARKED_RE); return !!m && /[1-9]/.test(m[1]) && !/altered\s+[1-9]|ignored\s+[1-9]/i.test(s); }
+function bankParkedSaid(w){ const s = String(w || "").replace(BANK_NUM_TAIL, ""), m = s.match(PARKED_RE), t = m ? s.slice(m.index + m[0].length).trim() : "";
+  return !!m && /[1-9]/.test(m[1]) && !/altered\s+[1-9]|ignored\s+[1-9]/i.test(s) && !BANK_MISSING_RE.test(s) && (!t || !/exceptions\s+[1-9]/i.test(m[1]) || BANK_VNO_RE.test(t)); }
 function bankParkedIs(r, rg){
-  if (!r || r.state !== "ready") return false;
+  if (!r || r.state !== "ready" || (r.postReview && r.postReview.held)) return false;
   if (r.postParked) return true;
   const v = r.postReview;
   if (v && !v.unknown && num(v.created) === 0 && [].concat(v.words || []).some(bankParkedSaid)) return true;
@@ -225,6 +235,7 @@ function bankReviewWords(x){
     " and does not say which. Tally said: " + said + ". Press Check with Tally to find which of them are in Tally.";
 }
 function bankReviewMark(r, x, job){
+  delete r.postParked;
   r.postReview = {job: String(job || x.jobId || x.sentJob || r.postJob || ""), created: num(x.created) + num(x.altered), n: num(x.batchN), batchEnd: String(x.batchEnd || ""), unknown: x.outcomeUnknown === true, accepted: x.accepted === true,
     held: bankParkedHeld(x) || undefined, at: x.sentAt || "", words: [].concat(x.lineError || []).map(e => plainMsg(e)).filter(Boolean).concat(x.lineError && x.lineError.length ? [] : [plainMsg(x.message || "")]).filter(Boolean).slice(0, 5)};
   if (r.postReview.job) r.postJob = r.postReview.job;
@@ -487,5 +498,5 @@ function bankPostSay(rep){
   if (n("notSent")) bits.push(n("notSent") + " not sent: choose the Tally company first");
   return !ok && !bits.length ? "" : (ok || !rep.earlier ? [ok + " posted to Tally"] : []).concat(bits).join(", ") + ".";
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankNoneMade, bankParked, bankParkedMark, bankParkedIs, bankParkedSaid, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankNoneMade, bankParked, bankResendKind, bankParkedMark, bankParkedIs, bankParkedSaid, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
 /* @react-lazy: end */

@@ -455,7 +455,11 @@ export function madeNothing(x) {
 }
 // set aside in Tally's Import Exceptions (exceptions counted, no line error): sent again under a fresh part id at once
 // (the bridge's own mark, else its rule: exceptions with no error and no line of Tally's words after the counts)
-const parkedOf = (x) => { if (!x) return false; if (x.parked === true) return true; const m = replyOf(x);
+// review F4 (16-Dec-2026): a missing ledger or master named, or a number the bridge gave: Tally holds that copy in its Import
+// Exceptions and accepting it books it, so it is never the kind sent again (only "Voucher No. is missing", no number)
+const MISSING_MASTER = /does\s*not\s*exist|referenced master/i;
+export const heldKindOf = (x) => !!x && (x.numberGiven === true || MISSING_MASTER.test([].concat(x.lineError || [], x.tally_words || [], x.message || x.reason || "").map(String).join(" ")));
+export const parkedOf = (x) => { if (!x || heldKindOf(x)) return false; if (x.parked === true) return true; const m = replyOf(x);
   if (Number(x.errors) > 0 || /errors\s+[1-9]|LINEERROR/i.test(m) || /created\s+\d+\s+of\s+\d+[^:]*:\s*\S/i.test(m)) return false;
   return Number(x.exceptions) > 0 || /exceptions\s+[1-9]/i.test(m); };
 export const PARKED_WARN = "Leave the copy Tally set aside in its Import Exceptions as it is: do not accept it there by hand, or the salary is booked twice.";
@@ -476,6 +480,9 @@ export function parkedResendOk(d, br, o = {}) {
   if (!ver || vkey(ver) < vkey(NUMBERS_FROM)) return { ok: false, why: head + ": it went with no voucher number. FinCom Bridge " + (ver || "") + " on the Tally computer is older than " + NUMBERS_FROM + ", which gives the number, so FinCom does not send it again yet; it goes again once that computer has FinCom Bridge " + NUMBERS_FROM + " (from the Tally page)." + tail };
   // Tally said the voucher number is taken ("Voucher Number '7' already exists!"): not a reason a books read settles
   if (String(s.numberTaken || "").trim()) return { ok: false, why: head + ": Tally says voucher number " + s.numberTaken + " already exists there. FinCom does not send it again by itself: it would be set aside again." + tail };
+  // review F4: a missing ledger or master named, or a number given: never sent again by itself
+  if (s.missingMaster) return { ok: false, why: head + ": Tally names a ledger or other master it does not have. Create it in Tally and accept the copy there; FinCom does not send it again." + cp };
+  if (s.numberGiven && !String(s.vchNumber || "").trim()) return { ok: false, why: head + " although FinCom Bridge gave it a voucher number, so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (String(s.vchNumber || "").trim()) return { ok: false, why: head + " although it had voucher number " + s.vchNumber + ", so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (!w) return s.bridgeVer && vkey(s.bridgeVer) < vkey(NUMBERS_FROM) ? { ok: true } : { ok: false, why: head + ", though no voucher number was needed for it. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (SOLVABLE.test(w)) return o.booksRead ? { ok: true } : { ok: false, needRead: true, why: head + ": FinCom Bridge could not give it a voucher number yet (" + w + "). FinCom has Tally’s books read, then sends it again by itself, once." + tail };
@@ -644,7 +651,7 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
     if (!r.ok && !d.sent.free && madeNothing(x)) {
       const park = parkedOf(x), exc = exceptedOf(x), nw = numberWhyOf(x), ym0 = String((e.voucher || {}).period || "");
       d.sent = Object.assign({}, d.sent, { answered: "gone", dayGone: /^\d{4}-\d{2}-\d{2}/.test(String(v.date || "")) ? String(v.date).slice(0, 10) : lastDay(ym0), goneAt: at(), madeNothing: true, bridgeVer: String(via.version || "") },
-        park ? { parked: true } : {}, exc ? { excepted: true } : {}, nw ? { numberWhy: nw } : {}, String(x.vchNumber || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {},
+        park ? { parked: true } : {}, exc ? { excepted: true } : {}, x.numberGiven === true ? { numberGiven: true } : {}, heldKindOf(x) && x.numberGiven !== true ? { missingMaster: true } : {}, nw ? { numberWhy: nw } : {}, String(x.vchNumber || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {},
         ((replyOf(x) + " " + [].concat(x.lineError || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i) || [])[1] ? { numberTaken: ((replyOf(x) + " " + [].concat(x.lineError || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i) || [])[1] } : {});
       delete r.idHeld; r.madeNothing = true;
       if (exc) r.excepted = true;

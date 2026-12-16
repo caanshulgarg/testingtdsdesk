@@ -567,7 +567,19 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   w5.g.TCloud.rpc = async () => ({ ok: true });
   await TPost.approveTallyPayroll(E(), w5.env); w5.g.TCloud.postThrough = () => T31;
   for (let i = 0; i < 5; i++) await TPost.approveTallyPayroll(E(), w5.env);
-  ok(w5.posts.length === 2 && w5.posts.map((p) => p.vouchers[0].id).join() === "dc-tp-202610-c1-p1,dc-tp-202610-c1-p2", "  errors and exceptions, six presses: the first send and ONE fresh send, never p3..p5 (" + w5.posts.map((p) => p.vouchers[0].id).join() + ")");
+  // review F4: a missing master named ("does not exist"): Tally holds that copy; never sent again by itself (was one fresh send)
+  ok(w5.posts.length === 1 && w5.posts.map((p) => p.vouchers[0].id).join() === "dc-tp-202610-c1-p1", "  errors and exceptions with a missing master named, six presses: the first send only (" + w5.posts.map((p) => p.vouchers[0].id).join() + ")");
+  // review F4: set aside with a missing master named, or with a number the bridge gave (numberGiven): never sent again,
+  // even with Tally's books read; the "Voucher No. is missing" kind with no number still goes once (d above)
+  for (const [what, extra] of [["Referenced master (register words)", { tally_words: "Referenced master 'Zed Allowance' is missing" }], ["a missing ledger in the reply", { message: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Made Up Pay' does not exist! " + SOLV }],
+    ["a number given", { numberGiven: true }]]) {
+    const w6 = world({ via: "cloud", through: T31, answer: (v) => Object.assign(tail(v, SOLV), extra) }); w6.g.TCloud.rpc = async () => ({ ok: true });
+    w6.env.booksRead = true;
+    let r6; for (let i = 0; i < 4; i++) r6 = await TPost.approveTallyPayroll(E(), w6.env);
+    ok(w6.posts.length === 1 && !r6.ok && /do not accept it there by hand|not send it again/.test(r6.why), "  F4 " + what + ": four presses, books read: the first send only, said: " + w6.posts.length + " " + r6.why);
+  }
+  ok(!TPost.parkedOf(Object.assign(PARK({ id: "x" }), { numberGiven: true })) && !TPost.parkedOf(Object.assign(PARK({ id: "x" }), { tally_words: "Referenced master is missing" })) && TPost.parkedOf(PARK({ id: "x" }))
+    && TPost.parkedOf(Object.assign(PARK({ id: "x" }), { tally_words: "Voucher No. is missing" })), "  F4 parkedOf: a number given or a missing master named is not the resendable kind; Voucher No. is missing is");
   // a refusal Tally said in its own words (errors) with no clean refusal flag: released at once too, never the retire wait
   let k3 = 0;
   const w3 = world({ via: "cloud", answer: (v) => (k3++ === 0 ? { id: v.id, ok: false, needsReview: true, accepted: true, created: 0, altered: 0, errors: 1, exceptions: 0, ignored: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Voucher type 'Payroll' does not exist" } : { id: v.id, ok: true, created: 1, vchId: "902" }) });

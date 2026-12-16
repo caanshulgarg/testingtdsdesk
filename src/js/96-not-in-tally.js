@@ -140,6 +140,8 @@ function earlierWay(r, d){
 // next-auto-finish: Tally's reply to an earlier posting of the entry said it made nothing (created 0 and altered 0, with
 // exceptions or errors counted, nothing ignored, an answer), or the entry is marked so (a bank line set aside: postParked)
 function postMadeNothing(r, x){
+  // review F4: a missing ledger or master named, or a number given: Tally holds it in its Import Exceptions; never again
+  if (r && typeof bankResendKind === "function" && !bankResendKind(r)) return false;
   if (x && (x.postParked || (typeof bankParkedIs === "function" && bankParkedIs(x)))) return true;
   if (!r || r.ok === true || r.outcomeUnknown === true || r.alreadySent === true || r.notAnswered === true) return false;
   const c = k => r[k] === undefined || r[k] === null || r[k] === "" ? NaN : num(r[k]);
