@@ -178,7 +178,7 @@ begin
     -- is missing | Cost Centre 'Q' is not allowed" is held), a master "not found" / "could not find" named too; F5 the
     -- bridge's "could not place the number in the entry" tail read apart; F3 (as payrollPost.js parkedResendOk) set aside
     -- in Import Exceptions goes again only when the bridge said no voucher number could be given (numberWhy, or its tail on
-    -- the reply) or the bridge is older than 2.5.31 (third review M2: its version kept, else sent before 2.5.31's first build)
+    -- the reply) or the bridge is older than 2.5.31 (third review M2: its version kept, else sent before 2.5.31's commit, 16-Dec-2026 12:38:26 UTC)
     if made0 then
       ws := concat_ws(' | ', case jsonb_typeof(x->'lineError') when 'array' then (select string_agg(e #>> '{}', ' | ') from jsonb_array_elements(x->'lineError') e) when 'string' then x->>'lineError' when 'number' then x->>'lineError' when 'object' then (x->'lineError')::text end,
                              case jsonb_typeof(x->'tally_words') when 'array' then (select string_agg(e #>> '{}', ' | ') from jsonb_array_elements(x->'tally_words') e) when 'string' then x->>'tally_words' when 'number' then x->>'tally_words' when 'object' then (x->'tally_words')::text end);
@@ -195,12 +195,17 @@ begin
         select coalesce(bool_and(btrim(g) ~* '^voucher\s*(no\.?|number)\s*(is\s*)?missing\s*[.!]*$'), true) into vno
           from regexp_split_to_table(concat_ws(' | ', ws, wm), '\s*(\||;|\n)\s*') g where btrim(g) <> '';
         -- (third review M2) older than 2.5.31, one rule with the bank page and payroll: by the posting bridge's version when
-        -- the result keeps it (bridgeVer, stamped by tally-ingest), else sent before 2.5.31's first build (16-Dec-2026
-        -- 13:23:34 UTC, commit e223898c2); never by the parked / numberGiven keys (the ingest's own, not the bridge's)
+        -- the result keeps it (bridgeVer, stamped by tally-ingest), else sent before 2.5.31's commit (16-Dec-2026
+        -- 12:38:26 UTC, commit 565f2c447); never by the parked / numberGiven keys (the ingest's own, not the bridge's)
         bv := btrim(coalesce(x->>'bridgeVer', '')); sat := btrim(coalesce(x->>'sentAt', ''));
-        older := case when bv ~ '^\d{1,4}\.\d{1,4}\.\d{1,6}$' then string_to_array(bv, '.')::int[] < array[2, 5, 31]
-                      when sat ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}(:?\d{2})?)$' then sat::timestamptz < timestamptz '2026-12-16 13:23:34+00'
-                      else false end;
+        -- (the review that passed) a full ISO time with a zone only; a time Postgres cannot read (a rolled-over date) is not
+        -- older, never an error that fails the call
+        older := false;
+        if bv ~ '^\d{1,4}\.\d{1,4}\.\d{1,6}$' then older := string_to_array(bv, '.')::int[] < array[2, 5, 31];
+        elsif sat ~ '^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,9})?(Z|[+-](0\d|1[0-4]):[0-5]\d)$' then
+          begin older := sat::timestamptz < timestamptz '2026-12-16 12:38:26+00';
+          exception when others then older := false; end;
+        end if;
         made0 := vno and (nw <> '' or older);
       end if;
       if not made0 then

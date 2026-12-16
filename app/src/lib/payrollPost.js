@@ -472,12 +472,19 @@ const afterCounts = (m) => String(m || "").replace(/^[\s\S]*?created \d+ of \d+(
 const otherWordsOf = (x) => wordsOf(x.lineError).concat(wordsOf(x.tally_words), [afterCounts(replyOf(x))]).join(" | ").split(/\s*(?:\||;|\n)\s*/).map((g) => g.trim()).filter((g) => g && !VNO_SEG.test(g));
 export const resendWordsOk = (x) => !!x && !otherWordsOf(x).length;
 // (third review M2) older than 2.5.31, one rule with the bank page and migration 234: the posting bridge's version when kept,
-// else sent before 2.5.31's first build (16-Dec-2026 13:23:34 UTC, commit e223898c2); neither known: not older
-export const NUMBERS_AT = "2026-12-16T13:23:34Z";
+// else sent before 2.5.31's commit (16-Dec-2026 12:38:26 UTC, commit 565f2c447); neither known: not older. (the review that
+// passed) a full ISO time with a zone only, its date as written (no 30 February): as migration 234 and the bank page
+export const NUMBERS_AT = "2026-12-16T12:38:26Z";
+const ISO_AT = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,9})?(Z|[+-](0\d|1[0-4]):[0-5]\d)$/;
+function isoAt(at) {
+  const a = String(at || "").trim(), m = a.match(ISO_AT); if (!m) return 0;
+  const d = new Date(0); d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? Date.parse(a.replace(/(\.\d{3})\d+/, "$1")) || 0 : 0;
+}
 export function olderBridge(ver, sentAt) {
   const v = String(ver || "").trim();
   if (/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(v)) return vkey(v) < vkey(NUMBERS_FROM);
-  const t = Date.parse(String(sentAt || "")); return !!t && t < Date.parse(NUMBERS_AT);
+  const t = isoAt(sentAt); return !!t && t < Date.parse(NUMBERS_AT);
 }
 // the marks an answer Tally made nothing of leaves on the part's send (postPart): Tally's other words, the number given, the
 // send time and the posting bridge's version (the result's own, else the one it was posted through)

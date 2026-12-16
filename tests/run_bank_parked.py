@@ -233,7 +233,7 @@ with sync_playwright() as p:
         vnoFind: w({lineError: ["Voucher No. is missing", "Could not find Ledger 'A'"]}), vnoSemi: w({message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing; Ledger 'A' not found"}),
         newNoWhy: w({parked: true, numberGiven: false}), newVno: w({parked: true, numberGiven: false, message: "Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing"})};
       // (third review M2) older than 2.5.31: the posting bridge's version when kept, else sent before its first build
-      // (16-Dec-2026 13:23:34 UTC); never by the parked / numberGiven keys (the ingest's own)
+      // (16-Dec-2026 12:38:26 UTC, 2.5.31's commit); never by the parked / numberGiven keys (the ingest's own)
       const O = {sentAt: '2026-12-15T10:00:00+05:30'};
       Object.assign(held, {noTime: N, since: w({sentAt: '2026-12-17T09:00:00+05:30'}), ver31: w({bridgeVer: '2.5.31', sentAt: '2026-12-15T10:00:00Z'}), given1: w(Object.assign({numberGiven: 1}, O)), lineNum: w(Object.assign({lineError: 42}, O))});
       const go = {oldBridge: w(O), dbs: w(Object.assign({parked: false, numberGiven: false}, O)), ver30: w({bridgeVer: '2.5.30', sentAt: '2026-12-17T09:00:00Z'}), oldVno: w(Object.assign({lineError: ["  Voucher No. is missing "]}, O)), why: w({parked: true, numberGiven: false, numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: made up."}),
@@ -241,16 +241,24 @@ with sync_playwright() as p:
         tailC: w({parked: true, message: N.message + " Tally numbers Payment by hand; FinCom could not place the number in the entry."}), errs: w({parked: true, exceptions: 0, errors: 1})};
       const o = {}; for (const x in held) o["held_" + x] = k(held[x]); for (const x in go) o["go_" + x] = k(go[x]);
       { const r = window.__mkRows(1, 'uns-')[0]; bankReviewMark(r, held.newNoWhy, 'job-u'); o.unsaid = [bankHeldKind(held.newNoWhy), r.postError]; }
+      // (the review that passed, nit) a line set aside with words that name no master: Tally's words, never "did not say why"
+      { const r = window.__mkRows(1, 'unw-')[0]; bankReviewMark(r, w({parked: true, lineError: ["Cost Centre 'Q' is not allowed"]}), 'job-u'); o.unsaidWords = r.postError; }
       const T = " Tally numbers Payment by hand; FinCom could not place the number in the entry.";
       o.said = [bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1" + T), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing | Cost Centre 'Q' is not allowed" + T),
         bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Ledger 'A' not found" + T), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15T10:00:00Z"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T14:00:00Z"),
-        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T18:30:00+05:30"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T13:00:00Z")];
+        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T18:08:00+05:30"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T12:30:00Z"),
+        // (the review that passed) the cut-off is 2.5.31's commit (12:38:26 UTC); a time that is no time, or with no zone, is not older
+        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T13:00:00Z"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-02-30T10:00:00Z"),
+        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15T25:00:00Z"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15T10:00:00+99:00"),
+        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15T10:00:00"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15"),
+        bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15T10:00Z")];
       o.cap = [bankParkedIs({state: 'ready', postParked: {job: 'j'}, parkedSent: 1}), bankParkedIs({state: 'ready', parkedSent: 1, postReview: {created: 0, n: 1, at: '2026-12-15T10:00:00Z', words: ["Tally's reply: created 0 of 1, exceptions 1"]}}), postMadeNothing({id: 'x', ok: false, message: "Tally's reply: created 0 of 1, exceptions 1" + T}, {state: 'ready', parkedSent: 1})];
       return o; }""")
     ok(all(cs[k] == [False, False] for k in cs if k.startswith("held_")), "(6) F1/F2/F3/F4 a number given back, numberGiven 'true', tally_words an object, a reason, a voucher-number word beside another, a master not found, a 2.5.31 reply with no number lacking: never sent again by itself (%s)" % {k: cs[k] for k in cs if k.startswith("held_")})
     ok(cs["unsaid"][0] == "unsaid" and "Tally did not say why" in cs["unsaid"][1] and "(no voucher number)" not in cs["unsaid"][1], "(6) a 2.5.31 reply with no number lacking: held, never said to lack a number (%s)" % cs["unsaid"])
+    ok("Cost Centre 'Q' is not allowed" in cs["unsaidWords"] and "did not say why" not in cs["unsaidWords"] and "Import Exceptions" in cs["unsaidWords"], "(6) set aside with Tally's other words: those words said (%s)" % cs["unsaidWords"])
     ok(all(cs[k] == [True, True] for k in cs if k.startswith("go_")), "(6) F3/F5 an older bridge, a numberWhy, both number tails, errors only: sent again (%s)" % {k: cs[k] for k in cs if k.startswith("go_")})
-    ok(cs["said"] == [True, False, False, True, False, True, True], "(6) stored or register words: the tail read apart; every word the number kind; with no tail only when sent before 2.5.31 (%s)" % cs["said"])
+    ok(cs["said"] == [True, False, False, True, False, True, True] + [False] * 7, "(6) stored or register words: the tail read apart; every word the number kind; with no tail only when sent before 2.5.31 (%s)" % cs["said"])
     ok(cs["cap"] == [False, False, False], "(6) F3 cap: a line sent again once is not set aside to go again (%s)" % cs["cap"])
     # the press: the cloud sends 2 again; Tally sets them aside again: held, never a third time; the cloud refusing one ('again', 'held'): held with its words
     out = E("""async () => { const b = B(), co = CO(b.cid); b.rows = window.__mkRows(4, 'p7-'); const calls = [];

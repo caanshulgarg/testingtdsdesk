@@ -79,7 +79,7 @@ try:
     TAIL = " Tally numbers Payment by hand; FinCom could not work out the next number: the copy does not cover the whole financial year and holds no number of this type in it."
     PARK = lambda vid: {"id": vid, "ok": False, "needsReview": True, "accepted": True, "parked": True, "numberGiven": False, "created": 0, "altered": 0, "errors": 0, "exceptions": 1, "ignored": 0, "batchN": 1, "message": "Tally's reply: created 0 of 1, exceptions 1" + TAIL}
     # a bridge older than 2.5.31 (the third review, M2: by the posting bridge's version when kept, else sent before 2.5.31's
-    # first build, 16-Dec-2026 13:23:34 UTC): sent on 15-Dec, as the staging statement's 144 lines; never by the keys' absence
+    # commit, 16-Dec-2026 12:38:26 UTC): sent on 15-Dec, as the staging statement's 144 lines; never by the keys' absence
     OLDB = lambda vid: {"id": vid, "ok": False, "needsReview": True, "accepted": True, "created": 0, "altered": 0, "errors": 0, "exceptions": 1, "ignored": 0, "batchN": 1, "sentAt": "2026-12-15T10:00:00+05:30", "message": "Tally's reply: created 0 of 1, exceptions 1"}
     def job(n, fids, results, status="done", done_ago="3 hours"):
         vs = [{"id": "st%d-%d" % (n, i + 1), "bank": True,
@@ -135,8 +135,12 @@ try:
             dict(OLDB("x"), sentAt="2026-12-17T09:00:00+05:30"),
             dict(OLDB("x"), bridgeVer="2.5.31", sentAt="2026-12-16T09:00:00+05:30"),
             dict(OLDB("x"), lineError=42),
-            dict(OLDB("x"), numberGiven=1)]
-    hf = ["f9%s" % c for c in "abcdefghijklmnopqrs"]
+            dict(OLDB("x"), numberGiven=1),
+            # the review that passed (SHIP): a send time that is no time (a rolled-over date, an hour 25, a zone +99:00, no zone)
+            # is not older, never an error; the cut-off is 2.5.31's commit, 16-Dec-2026 12:38:26 UTC (565f2c447)
+            dict(OLDB("x"), sentAt="2026-02-30T10:00:00Z"), dict(OLDB("x"), sentAt="2026-12-15T25:00:00Z"), dict(OLDB("x"), sentAt="2026-12-15T10:00:00+99:00"),
+            dict(OLDB("x"), sentAt="2026-12-15T10:00:00"), dict(OLDB("x"), sentAt="2026-12-16T12:40:00Z")]
+    hf = ["f9%s" % c for c in "abcdefghijklmnopqrstuvwx"]
     job(9, hf, lambda vid, i: dict(HELD[i], id=vid))
     r = run(STAFF, 9, hf); it = items(r)
     ok(r.get("n") == 0 and r.get("resent") is False and [it.get(f, {}).get("state") for f in hf] == ["held"] * len(hf) and jrow(9)["status"] == "done" and all(live(9).values()),
@@ -154,8 +158,9 @@ try:
            # posting bridge's version kept, older than 2.5.31, sent since; NIT 5 a word with spaces about it
            dict(OLDB("x"), parked=False, numberGiven=False, sentAt="2026-12-15T23:59:00Z"),
            dict(OLDB("x"), bridgeVer="2.5.30", sentAt="2026-12-17T09:00:00+05:30"),
-           dict(OLDB("x"), lineError=["   Voucher No. is missing   "])]
-    gf = ["f10%s" % c for c in "abcdefghij"]
+           dict(OLDB("x"), lineError=["   Voucher No. is missing   "]),
+           dict(OLDB("x"), sentAt="2026-12-16T12:38:25Z"), dict(OLDB("x"), sentAt="2026-12-16T18:08:00+05:30")]
+    gf = ["f10%s" % c for c in "abcdefghijkl"]
     e10 = job(10, gf, lambda vid, i: dict(OKS[i], id=vid))
     r = run(STAFF, 10, gf); it = items(r); jr = jrow(10)
     ok(r.get("resent") is True and r.get("n") == len(gf) and all(it.get(f, {}).get("state") == "made0" for f in gf) and jr["status"] == "waiting" and sorted(jr["resend_only"] or []) == sorted(e10)

@@ -197,6 +197,8 @@ function bankHeldSay(k, x){
   if (k === "again") return "Tally set this entry aside in its Import Exceptions again after FinCom sent it once more, so FinCom does not send it a third time. Look at it in Tally and accept it there; FinCom will not send it again.";
   if (k === "part") return "Tally made only some of this batch (" + (num(x.created) + num(x.altered)) + " of the " + num(x.batchN) + " lines sent together) and does not say which. FinCom checks the bank ledger in Tally to see whether this one is in: press Check with Tally. FinCom will not send it again by itself.";
   if (k === "given") return "Tally is holding this entry in its Import Exceptions; its reply does not say why (it was sent with voucher no. " + String(x.vchNumber).trim() + "). Look at it in Tally and accept it there; FinCom will not send it again by itself.";
+  // (the review that passed, nit) words of Tally's that name no master: said as they are
+  if (k === "unsaid" && said && own.length) return "Tally is holding this entry in its Import Exceptions. Tally said: " + said + ". Look at it in Tally and accept it there; FinCom will not send it again by itself.";
   if (k === "unsaid") return "Tally is holding this entry in its Import Exceptions; Tally did not say why. Look at it in Tally and accept it there; FinCom will not send it again by itself.";
   return "Tally is holding this entry in its Import Exceptions (no voucher number). FinCom will not send it again by itself.";
 }
@@ -263,12 +265,19 @@ const PARKED_RE = /created 0 of \d+((,\s*(errors|exceptions)\s+\d+)+)\s*(:|$)/i;
 // came out (16-Dec-2026) is from a bridge that never numbered; anything later stays held
 // (third review M2) one rule with migration 234 and payroll (payrollPost.js olderBridge): older than 2.5.31 by the posting
 // bridge's version when the result keeps it (bridgeVer, stamped by tally-ingest), else sent before 2.5.31's first build
-// (16-Dec-2026 13:23:34 UTC, commit e223898c2); neither known: not older. Never by the parked / numberGiven keys
-const BANK_2531_AT = Date.parse("2026-12-16T13:23:34Z");
+// (16-Dec-2026 12:38:26 UTC, commit 565f2c447); neither known: not older. Never by the parked / numberGiven keys.
+// (the review that passed) a full ISO time with a zone only, its date as written (no 30 February): as migration 234
+const BANK_2531_AT = Date.parse("2026-12-16T12:38:26Z");
+const BANK_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,9})?(Z|[+-](0\d|1[0-4]):[0-5]\d)$/;
+function bankIsoAt(at){
+  const a = String(at || "").trim(), m = a.match(BANK_ISO_RE); if (!m) return 0;
+  const d = new Date(0); d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? Date.parse(a.replace(/(\.\d{3})\d+/, "$1")) || 0 : 0;
+}
 function bankOlder(ver, at){
   const v = String(ver || "").trim();
   if (/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(v)) return v.split(".").map(Number).reduce((c, n, i) => c || n - [2, 5, 31][i], 0) < 0;
-  const t = Date.parse(String(at || "")); return !!t && t < BANK_2531_AT;
+  const t = bankIsoAt(at); return !!t && t < BANK_2531_AT;
 }
 function bankBefore2531(at){ return bankOlder("", at); }
 function bankParkedSaid(w, at){
