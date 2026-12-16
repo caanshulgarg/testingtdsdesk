@@ -18,21 +18,21 @@ returns jsonb language plpgsql security definer set search_path = public, pg_tem
 declare d tally_devices%rowtype; nf jsonb; np jsonb; c text; pending boolean;
   iso text := to_char(p_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
 begin
-  if auth.role() <> 'service_role' then raise exception 'not allowed' using errcode = '42501'; end if;
+  if coalesce(auth.role(), '') <> 'service_role' then raise exception 'not allowed' using errcode = '42501'; end if;
   if p_at is null then raise exception 'no time given'; end if;
   select * into d from tally_devices where id = p_device and firm_id = p_firm and not coalesce(revoked, false) for update;
   if not found then return jsonb_build_object('ok', false, 'error', 'no such computer'); end if;
   -- an older FinCom's press not told yet: none of the companies kept (before the hour's pruning) carries its very time
   pending := d.want_update_at is not null and (d.want_sent_at is null or d.want_update_at > d.want_sent_at)
     and not exists (select 1 from jsonb_each_text(case when jsonb_typeof(d.info -> 'nowFor') = 'object' then d.info -> 'nowFor' else '{}'::jsonb end) e
-                     where e.value ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$' and e.value::timestamptz = d.want_update_at);
+                     where case when e.value ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$' then e.value::timestamptz end = d.want_update_at);
   -- what is kept: an ISO time of the last hour only
   select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into nf
     from jsonb_each_text(case when jsonb_typeof(d.info -> 'nowFor') = 'object' then d.info -> 'nowFor' else '{}'::jsonb end) e
-   where e.value ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$' and e.value::timestamptz > p_at - interval '1 hour';
+   where case when e.value ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$' then e.value::timestamptz end > p_at - interval '1 hour';
   select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into np
     from jsonb_each_text(case when jsonb_typeof(d.info -> 'nowPress') = 'object' then d.info -> 'nowPress' else '{}'::jsonb end) e
-   where e.value ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$' and e.value::timestamptz > p_at - interval '1 hour';
+   where case when e.value ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$' then e.value::timestamptz end > p_at - interval '1 hour';
   foreach c in array coalesce(p_companies, '{}'::text[]) loop
     c := left(btrim(coalesce(c, '')), 200);
     if c <> '' and c <> '*' then
@@ -43,7 +43,7 @@ begin
   if pending then nf := nf || jsonb_build_object('*', iso); end if;
   update tally_devices
      set want_update_at = p_at,
-         info = jsonb_set(jsonb_set(coalesce(info, '{}'::jsonb), '{nowFor}', nf, true), '{nowPress}', np, true)
+         info = jsonb_set(jsonb_set(case when jsonb_typeof(info) = 'object' then info else '{}'::jsonb end, '{nowFor}', nf, true), '{nowPress}', np, true)
    where id = d.id;
   return jsonb_build_object('ok', true, 'pending', pending);
 end $function$;

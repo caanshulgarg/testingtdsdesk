@@ -65,17 +65,23 @@ Tally's Import Exceptions on the owner's Tally (154 "Voucher No. is missing", a 
     cloud's queue alike; the cloud keeps each voucher whole);
   - this computer keeps the company's copy (its day files) and the copy is not older than its last read (its last day
     book pass within 10 minutes of the last read; with ReadDays off the day book is never read, so nothing is numbered).
-    So a second computer posting into the same company, which keeps no copy, never numbers;
+    So a second computer posting into the same company, which keeps no copy, never numbers; and Tally's voucher counter
+    read right before the request is not above what the copy accounts for (its last read's change number, its entries,
+    and this computer's own postings since): a change made in Tally meanwhile could hold a number the copy does not know;
   - the number is certain. Only the numbers of the voucher's financial year count (numbering restarts each year): the
     latest number's pattern is kept, its serial the one run of digits that changes between that year's numbers, never a
-    year-looking run (24-25, 24/25, 2526, 2026, 26 in FY 2026-27). "11" -> "12", "PAY/0099" -> "PAY/0100",
+    year-looking run of the voucher's own year (26-27, 26/27, 2627, 2026, 2027, 26 or 27 beside another run in FY
+    2026-27; 1212 or 0505 is a serial, never a year); when only a year-looking run changes, not numbered. "11" -> "12", "PAY/0099" -> "PAY/0100",
     "IX2500637" -> "IX2500638", "A-7/26" -> "A-8/26", "001/26-27" -> "002/26-27". Unsure, not numbered: two runs that
     could be the serial, a letter serial (12A, 12B), no digits, more than 18 digits. "1" only when the copy covers the
     whole year and holds no entry of that type in it; entries of the type with no number: not numbered.
 - One more for each voucher of a request; never a number seen for that type in that year (the copy's, the numbers out
   with a request now, the bridge's own numbers kept). The same FinCom entry sent again gets its own number again.
-- A number is kept (`vchno-filled.json`) only when Tally made the entry or may have (no answer, needs review); a refused
-  or set-aside entry gives its number back. The record unreadable: nothing is numbered (never started over).
+- A number is written down (`vchno-filled.json`, held) before the request goes, so a restart never gives it again. It
+  goes back only when Tally made nothing of the request, refused the entry, or the part's read back ran and did not find
+  it; otherwise it stays (Tally may have made the entry). Found by the read back: Tally's own number is kept. Tally's
+  "already exists" for a number: that number is marked taken. A voucher type altered by a posting: its numbering method
+  is forgotten until the masters are read again. The record unreadable or not written: nothing is numbered.
 - The copy's day files are read once while they do not change (cached by size and time).
 - Where it goes: payroll right after PARTYLEDGERNAME (Tally's own export, payroll244 PR-NOV); any other voucher right
   after VOUCHERTYPENAME (FinCom's own builder); an empty one in its own place. The payroll shape (payrollimport.go, and

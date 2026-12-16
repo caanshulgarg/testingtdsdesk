@@ -4833,13 +4833,13 @@ async function wakeFor(firm: string, body: any, userId = "") {
     const told = new Set<string>();
     for (const d of (devs || []).filter((x: any) => !x.revoked)) {
       const cos = cosOf(d);
-      let ok = false;
+      let ok = false, answered = false;
       if (Date.now() - nowForMissing >= 600000) {
         const { data, error } = await db.rpc("tally_now_for_add", { p_firm: firm, p_device: d.id, p_companies: cos, p_at: at, p_press: body.press === true });
         if (error) { if (missingFn(String(error.message || ""))) nowForMissing = Date.now(); else console.log("tally-ingest wake now:", String(error.message || "").slice(0, 160)); }
-        else ok = !!(data && (data as any).ok === true);
+        else { answered = true; ok = !!(data && (data as any).ok === true); }   // ok false (no such computer): not asked, not counted
       }
-      if (!ok) { const { error: ue } = await db.from("tally_devices").update({ want_update_at: at }).eq("id", d.id); ok = !ue; }
+      if (!ok && !answered) { const { error: ue } = await db.from("tally_devices").update({ want_update_at: at }).eq("id", d.id); ok = !ue; }
       if (ok) { asked++; cos.forEach((c) => told.add(c)); }
     }
     return reply(200, { ok: true, asked, devices: asked, companies: [...told].sort() });

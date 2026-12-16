@@ -16,6 +16,7 @@ def ok(c, w):
     if not c: fails.append(w)
 F, F2 = "99999999-9999-9999-9999-999999992320", "88888888-8888-8888-8888-888888882320"
 D, D2, D3 = "d2320000-0000-0000-0000-000000000001", "d2320000-0000-0000-0000-000000000002", "d2320000-0000-0000-0000-000000000003"
+D4 = "d2320000-0000-0000-0000-000000000004"
 text = open(SQL).read()
 ok(text.count("\nbegin;") == 1 and "begin;" in text and "set local lock_timeout" in text and text.rstrip().endswith("commit;"), "0. one transaction with lock_timeout")
 ok("delete from" not in text.lower() and "drop " not in text.lower(), "0. add-only: no delete, no drop")
@@ -30,7 +31,8 @@ create table if not exists tally_devices (id uuid primary key, firm_id uuid, nam
 insert into tally_devices (id, firm_id, name, info) values ('%s', '%s', 'PC-MADEUP', '{"beat": {"at": "2026-12-16T10:00:00Z"}, "bridges": {"go-x": {"open": ["NOW CO"]}}}'),
   ('%s', '%s', 'OTHER FIRM', '{}'), ('%s', '%s', 'REMOVED', '{}');
 update tally_devices set revoked = true where id = '%s';
-""" % (D, F, D2, F2, D3, F, D3))
+insert into tally_devices (id, firm_id, name, info) values ('%s', '%s', 'ODD RECORD', 'null'::jsonb);
+""" % (D, F, D2, F2, D3, F, D3, D4, F))
     db.sql(text); db.sql(text)
     ok(True, "0. runs twice")
     call = lambda args, role="service_role": db.one("set fincom.role = '%s'; select tally_now_for_add(%s)::text" % (role, args))
@@ -55,6 +57,13 @@ update tally_devices set revoked = true where id = '%s';
         ok("not allowed" in str(e), "3. a member refused")
     ok(json.loads(call("'%s', '%s', array['X'], '2026-12-16T11:43:00.000Z', false" % (F, D2))).get("ok") is False, "3. another firm's computer: ok false")
     ok(json.loads(call("'%s', '%s', array['X'], '2026-12-16T11:43:00.000Z', false" % (F, D3))).get("ok") is False, "3. a removed computer: ok false")
+    # the re-review's nits: a record that is JSON null, a kept value that is not a time: no error, taken as none
+    db.sql("update tally_devices set info = '{\"nowFor\": {\"X\": \"not a time\", \"Y\": 5}}' where id = '%s'" % D)
+    db.sql("update tally_devices set want_sent_at = want_update_at where id = '%s'" % D)
+    r = json.loads(call("'%s', '%s', array['NOW CO'], '2026-12-16T12:00:00.000Z', false" % (F, D)))
+    ok(r.get("ok") is True and info().get("nowFor") == {"NOW CO": "2026-12-16T12:00:00.000Z"}, "4. a kept value not a time: dropped, no error (%s)" % info().get("nowFor"))
+    r = json.loads(call("'%s', '%s', array['NOW CO'], '2026-12-16T12:00:00.000Z', false" % (F, D4)))
+    ok(r.get("ok") is True and json.loads(db.one("select info::text from tally_devices where id = '%s'" % D4)).get("nowFor") == {"NOW CO": "2026-12-16T12:00:00.000Z"}, "4. a record that is JSON null: taken as {}")
 finally:
     db.stop()
 print("\n" + ("PASSED" if not fails else "FAILED: %d" % len(fails)))

@@ -38,6 +38,12 @@ func TestR2531NextVchNoPatterns(t *testing.T) {
 		{[]vnEnt{e("20261201", "5/77"), e("20261202", "6/78")}, ""}, // two runs change: unsure
 		{[]vnEnt{e("20261201", "3-41")}, ""},                        // two runs, neither a year: unsure
 		{[]vnEnt{e("20261201", "123456789012345678901")}, ""},       // 21 digits
+		// the re-review: a serial that looks like a year is never skipped for a constant run, and a 4-digit run is a
+		// year only as the voucher's own (2026, 2027, 2627)
+		{[]vnEnt{e("20261201", "PV1-25"), e("20261202", "PV1-26")}, ""}, // only a year-looking run changes: unsure
+		{[]vnEnt{e("20261201", "B2/1212"), e("20261202", "B2/1213")}, "B2/1214"},
+		{[]vnEnt{e("20261201", "INV/0505/03"), e("20261202", "INV/0506/03")}, "INV/0507/03"},
+		{[]vnEnt{e("20261201", "S/2627/9")}, "S/2627/10"},
 	}
 	for _, c := range cases {
 		got, why := nextVchNo(append([]vnEnt{}, c.seen...), "26", "27", map[string]bool{})
@@ -79,11 +85,13 @@ func vnVoucher(vt, id, no string) string {
 }
 
 // the company kept here, its day book read just now, its voucher types' numbering methods as the masters read gave them
-func vnKept(t *testing.T, from string, methods map[string]string) {
+func vnKept(t *testing.T, from string, methods map[string]string) { vnKeptAt(t, from, methods, 0) }
+
+func vnKeptAt(t *testing.T, from string, methods map[string]string, readAlter int64) {
 	t.Helper()
 	dir := syncFolder(zz)
 	_ = os.MkdirAll(filepath.Join(dir, "days"), 0o755)
-	saveKeepState(dir, M{"company": zz, "from": from, "next": from, "slice": 31, "phase": "live", "months": M{}, "skipped": []any{}, "roundAt": nowS(), "readAt": nowS()})
+	saveKeepState(dir, M{"company": zz, "from": from, "next": from, "slice": 31, "phase": "live", "months": M{}, "skipped": []any{}, "roundAt": nowS(), "readAt": nowS(), "readAlter": readAlter})
 	var rows []any
 	for n, m := range methods {
 		rows = append(rows, []any{"g-" + n, 1, 1, n, n, m})
@@ -114,7 +122,7 @@ func TestR2531FillVchNumbers(t *testing.T) {
 		{"id": "e1", "xml": strings.Replace(vnVoucher("Payment", "e1", ""), "<PARTYLEDGERNAME>", "<VOUCHERNUMBER/>\n<PARTYLEDGERNAME>", 1)},
 		{"id": "u1", "xml": vnVoucher("Sales", "u1", "")},
 	}
-	out, given, why := fillVchNumbers(zz, items)
+	out, given, why := fillVchNumbers(zz, items, 10, true)
 	want := map[string]string{"p1": "PAY/0100", "p2": "PAY/0101", "e1": "PAY/0102", "r1": "1", "pr": "IX2500638"}
 	for id, n := range want {
 		if given[id].no != n {
@@ -146,22 +154,34 @@ func TestR2531FillVchNumbers(t *testing.T) {
 		t.Fatal("a voucher with the number given is refused")
 	}
 	// while out with a request, a number is never given twice
-	_, g2, _ := fillVchNumbers(zz, []M{{"id": "p4", "xml": vnVoucher("Payment", "p4", "")}})
+	_, g2, _ := fillVchNumbers(zz, []M{{"id": "p4", "xml": vnVoucher("Payment", "p4", "")}}, 10, true)
 	if g2["p4"].no != "PAY/0103" {
 		t.Fatalf("while the first request is out: %v", g2)
 	}
-	vnSettle(zz, g2, map[string]bool{"p4": false}) // refused or set aside: given back
+	vnSettle(zz, g2, map[string]string{}, nil) // refused or set aside: given back
 	// Tally made p1, p2, e1, pr; r1 was refused: its number given back
-	vnSettle(zz, given, map[string]bool{"p1": true, "p2": true, "e1": true, "pr": true, "r1": false})
+	vnSettle(zz, given, map[string]string{"p1": "PAY/0100", "p2": "PAY/0101", "e1": "PAY/0102", "pr": "IX2500638"}, nil)
 	_, g3, _ := fillVchNumbers(zz, []M{{"id": "p5", "xml": vnVoucher("Payment", "p5", "")}, {"id": "r2", "xml": vnVoucher("Receipt", "r2", "")},
-		{"id": "p1", "xml": vnVoucher("Payment", "p1", "")}})
+		{"id": "p1", "xml": vnVoucher("Payment", "p1", "")}}, 10, true)
 	if g3["p5"].no != "PAY/0103" || g3["r2"].no != "1" || g3["p1"].no != "PAY/0100" {
 		t.Fatalf("after Tally answered: %v (p5 the next after those kept, r1's 1 given back, p1 sent again: its own)", g3)
 	}
-	vnSettle(zz, g3, map[string]bool{})
+	vnSettle(zz, g3, map[string]string{}, map[string]bool{"p5": true}) // p5: Tally said PAY/0103 already exists
+	if _, g5, _ := fillVchNumbers(zz, []M{{"id": "p7", "xml": vnVoucher("Payment", "p7", "")}}, 10, true); g5["p7"].no != "PAY/0104" {
+		t.Fatalf("a number Tally said exists is never given again: %v", g5)
+	} else {
+		vnSettle(zz, g5, map[string]string{}, nil)
+	}
+	// Tally changed meanwhile (its counter above what the copy accounts for): not numbered
+	if _, g6, w6 := fillVchNumbers(zz, []M{{"id": "p8", "xml": vnVoucher("Payment", "p8", "")}}, 11, true); len(g6) != 0 || !strings.Contains(w6["p8"], "has not read yet") {
+		t.Fatalf("a change in Tally the copy has not read: %v %v", g6, w6)
+	}
+	if _, g7, w7 := fillVchNumbers(zz, []M{{"id": "p8", "xml": vnVoucher("Payment", "p8", "")}}, 0, false); len(g7) != 0 || !strings.Contains(w7["p8"], "not known") {
+		t.Fatalf("Tally's counter not known: %v %v", g7, w7)
+	}
 	// the record unreadable: nothing numbered, never started over
 	_ = os.WriteFile(vnFilledFile(), []byte("{not json"), 0o644)
-	if _, g4, w4 := fillVchNumbers(zz, []M{{"id": "p6", "xml": vnVoucher("Payment", "p6", "")}}); len(g4) != 0 || !strings.Contains(w4["p6"], "cannot be read") {
+	if _, g4, w4 := fillVchNumbers(zz, []M{{"id": "p6", "xml": vnVoucher("Payment", "p6", "")}}, 10, true); len(g4) != 0 || !strings.Contains(w4["p6"], "cannot be read") {
 		t.Fatalf("an unreadable record: %v %v", g4, w4)
 	}
 	if logLines("entry p2 (Payment, 20261216) sent with voucher number PAY/0101") != 1 || logLines("sent without a voucher number") < 2 {
@@ -174,8 +194,8 @@ func TestR2531NoNumberWithoutACurrentCopy(t *testing.T) {
 	f := newStandTally(t)
 	standBridge(t, f, "")
 	one := func(vt string) (vnGiven, string) {
-		_, g, w := fillVchNumbers(zz, []M{{"id": "x1", "xml": vnVoucher(vt, "x1", "")}})
-		vnSettle(zz, g, map[string]bool{})
+		_, g, w := fillVchNumbers(zz, []M{{"id": "x1", "xml": vnVoucher(vt, "x1", "")}}, 0, true)
+		vnSettle(zz, g, map[string]string{}, nil)
 		return g["x1"], w["x1"]
 	}
 	vnTypesNote(zz, []any{[]any{"g", 1, 1, "Payment", "Payment", "Manual"}, []any{"g2", 2, 2, "Receipt", "Receipt", "Manual"}})
@@ -237,7 +257,7 @@ func TestR2531PostGivesNumberAndParked(t *testing.T) {
 	td := today()
 	f := newStandTally(t)
 	standBridge(t, f, "")
-	vnKept(t, fyStartOf(td), map[string]string{"Journal": "Manual"})
+	vnKeptAt(t, fyStartOf(td), map[string]string{"Journal": "Manual"}, f.alter)
 	x := strings.Replace(finVoucher("vn1", fgParty, "EV-1", td, "3.00"), "<VOUCHERNUMBER>EV-1</VOUCHERNUMBER>", "", 1)
 	r := postOne(t, "vn1", x)
 	if r["ok"] != true || str(r["vchNumber"]) != "1" || r["numberGiven"] != true {
@@ -270,5 +290,46 @@ func TestR2531PostGivesNumberAndParked(t *testing.T) {
 	res, err := invokeImport(M{"company": zz, "guid": "co-guid-1", "vouchers": []any{M{"id": "vn4", "noNumber": true, "xml": strings.Replace(finVoucher("vn4", fgParty, "EV-4", td, "6.00"), "<VOUCHERNUMBER>EV-4</VOUCHERNUMBER>", "", 1)}}})
 	if err != nil || obj(arr(res["results"])[0])["numberGiven"] == true || strings.Contains(bodiesSince(f, 0, "Import")[3], "<VOUCHERNUMBER>") {
 		t.Fatalf("left to Tally: %v %v", res, err)
+	}
+}
+
+// the re-review (B2): a number goes back only when Tally made nothing of the request, refused the entry, or a read back
+// ran and did not find it; a part not read back (more than readBackMaxDays dates) keeps every number held
+func TestR2531NumbersHeldWhenNotReadBack(t *testing.T) {
+	td := today()
+	f := newStandTally(t)
+	standBridge(t, f, `,"PostBatchBills":50`)
+	vnKeptAt(t, fyStartOf(td), map[string]string{"Journal": "Manual"}, f.alter)
+	var vs []any
+	for i := 0; i < readBackMaxDays+1; i++ {
+		d := addDays(td, -i)
+		if fyStartOf(d) != fyStartOf(td) {
+			t.Skip("too near the year's start for this made-up batch")
+		}
+		id := "hb" + strconv.Itoa(i)
+		vs = append(vs, M{"id": id, "xml": strings.Replace(finVoucher(id, fgParty, "HB-"+strconv.Itoa(i), d, "1.00"), "<VOUCHERNUMBER>HB-"+strconv.Itoa(i)+"</VOUCHERNUMBER>", "", 1)})
+	}
+	f.mu.Lock()
+	f.importExcept = func(x string) bool { return strings.Contains(x, "TDSDesk:hb0<") || strings.Contains(x, "TDSDesk:hb0 ") }
+	f.mu.Unlock()
+	res, err := invokeImport(M{"company": zz, "guid": "co-guid-1", "vouchers": vs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fl, _ := vnFilledRead()
+	mine := obj(fl[companyKey(zz)])
+	if r0 := obj(arr(res["results"])[0]); r0["parked"] != true || !strings.Contains(str(r0["message"]), "created 10 of 11") {
+		t.Fatalf("hb0 set aside in a request of 11 (not read back): %v", r0)
+	}
+	for _, x := range arr(res["results"]) {
+		r := obj(x)
+		if str(r["vchNumber"]) == "" || obj(mine[str(r["id"])]) == nil {
+			t.Fatalf("%s: its number not held though Tally may have made it (not read back): %v", str(r["id"]), r)
+		}
+	}
+	// a voucher type altered by a posting: its numbering method is read again with the masters
+	_, _ = invokeImport(M{"company": zz, "guid": "co-guid-1", "masters": []any{M{"id": "vt1", "xml": `<VOUCHERTYPE NAME="Journal" ACTION="Alter"><NAME>Journal</NAME><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>`}}})
+	if obj(readObjFile(vnTypesFile(zz))[vnTypeKey("Journal")]) != nil {
+		t.Fatal("the altered voucher type's numbering method still kept")
 	}
 }

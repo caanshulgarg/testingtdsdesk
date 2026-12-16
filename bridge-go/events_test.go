@@ -133,8 +133,11 @@ func bridgeFor(t *testing.T, s *standIn, extra string) string {
 	pressClear = map[string]time.Time{}
 	pressMu.Unlock()
 	vnMu.Lock() // 2.5.31: the voucher numbers out with a request, the copy's files read (vchno2531.go): per test
-	vnHeld, vnFiles = map[string]string{}, map[string]vnFile{}
+	vnFiles = map[string]vnFile{}
 	vnMu.Unlock()
+	vnOwnMu.Lock()
+	vnOwnTop = map[string]int64{}
+	vnOwnMu.Unlock()
 	dir := t.TempDir()
 	booksFromMu.Lock()
 	booksFromHeld, booksFromSaid, booksFromAsk = map[string]string{}, map[string]bool{}, map[string]time.Time{} // 2.5.0: each company's books-from, per test

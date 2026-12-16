@@ -364,7 +364,14 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	// next number of its type in this company (a type numbered by hand parks it in Tally's Import Exceptions otherwise)
 	given, noNumberWhy := map[string]vnGiven{}, map[string]string{}
 	if r.kind == "voucher" {
-		r.items, given, noNumberWhy = fillVchNumbers(company, r.items)
+		r.items, given, noNumberWhy = fillVchNumbers(company, r.items, preAlt, preKnown)
+	} else {
+		// a voucher type altered by a posting (its numbering method may change): not numbered until the masters are read
+		for _, it := range r.items {
+			if m := re(`^\s*<VOUCHERTYPE\s+NAME="([^"]*)"`).FindStringSubmatch(str(it["xml"])); m != nil {
+				vnTypeForget(company, html.UnescapeString(m[1]))
+			}
+		}
 	}
 	t0 := time.Now()
 	sentAt := t0.Format(time.RFC3339)
@@ -375,11 +382,13 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 			acceptedForgetMany(keys) // nothing reached Tally (F2): the notes made before the send go, on every route
 		}
 		// 2.5.31: nothing reached Tally: the numbers go back; Tally may have made them (no answer): kept
-		keep := map[string]bool{}
-		for id := range given {
-			keep[id] = tallyNoAnswer(err)
+		keep := map[string]string{}
+		for id, g := range given {
+			if tallyNoAnswer(err) {
+				keep[id] = g.no
+			}
 		}
-		vnSettle(company, given, keep)
+		vnSettle(company, given, keep, nil)
 		return importOutcome{err: err, seconds: secs}
 	}
 	rr := readImportResult(raw)
@@ -442,25 +451,39 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	}
 	// 2.5.31: an entry still not confirmed after the read back, in a request Tally excepted with no word (its reply carries
 	// only the count): Tally set it aside in its Import Exceptions list; not in the books (the settle and retire rules as
-	// before). A number the bridge gave is kept only for an entry Tally made or may have made
-	keep := map[string]bool{}
+	// before). A number the bridge gave goes back only when Tally made nothing of the request, refused the entry, or a
+	// read back ran and did not find it; else it stays held (Tally may have made the entry); found: Tally's own number
+	keep, taken := map[string]string{}, map[string]bool{}
 	for _, b := range out {
 		id := str(b["id"])
-		parked := exc > 0 && len(lineErr) == 0 && b["ok"] != true
-		if parked {
+		if exc > 0 && len(lineErr) == 0 && b["ok"] != true {
 			b["parked"] = true
 			if w := str(b["numberWhy"]); w != "" {
 				b["message"] = str(b["message"]) + " " + w
 			}
 		}
-		if _, ok := given[id]; ok {
-			keep[id] = !parked && b["refusedByTally"] != true
-			if keep[id] {
-				b["numberGiven"] = true
+		g, ok := given[id]
+		if !ok {
+			continue
+		}
+		back := created+altered == 0 || b["refusedByTally"] == true || b["readBackNotFound"] == true
+		for _, e := range lineErr {
+			if strings.Contains(strings.ToLower(e), "already exists") && strings.Contains(e, "'"+g.no+"'") {
+				taken[id] = true // Tally has this number already: never given again
 			}
 		}
+		if !back {
+			keep[id] = g.no
+			if b["readBack"] == true && str(b["vchNumber"]) != "" {
+				keep[id] = str(b["vchNumber"])
+			}
+			b["numberGiven"] = true
+		}
 	}
-	vnSettle(company, given, keep)
+	vnSettle(company, given, keep, taken)
+	if r.kind == "voucher" && trusted && preKnown {
+		vnOwnPosted(company, preAlt, created+altered) // this computer's own entries since its copy's read (vchno2531.go)
+	}
 	if r.kind == "voucher" {
 		if !refused {
 			vchID := ""
@@ -604,6 +627,7 @@ func readBackPart(port int, company, job string, r importReq, out []M, made int,
 			nf++
 			continue
 		}
+		b["readBackNotFound"] = true // 2.5.31: the read back ran and did not find it (a number given goes back)
 		if !errs || reTag.FindString(x) == "" || tagDate(x, "DATE") == "" {
 			continue
 		}
