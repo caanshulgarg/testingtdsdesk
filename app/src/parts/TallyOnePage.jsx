@@ -142,8 +142,10 @@ export function CompaniesCard() {
         return <li key={r.company} className="t1-co" data-t1-co={r.company} data-t1-linked={c ? "" : undefined}>
           {c ? <span className="t1-mark ok" aria-hidden="true">{TICK}</span>
             : <input type="checkbox" id={"t1co-" + r.company} data-t1-pick={r.company} checked={sel.has(r.company)} disabled={ADD.busy || !write} onChange={() => flip(r.company)} />}
-          <label htmlFor={c ? undefined : "t1co-" + r.company} className="t1-co-name">{shown(r.company)}</label>
-          <span className="note">{c ? "Client: " + c : r.open ? "Open in Tally now" : "Seen in Tally"}</span></li>; })}</ul>
+          {c ? <button type="button" className="linkbtn t1-co-name" data-t1-open={r.client} title={"Open " + c} onClick={() => openCompany(r.client)}>{shown(r.company)}</button>
+            : <label htmlFor={"t1co-" + r.company} className="t1-co-name">{shown(r.company)}</label>}
+          {c ? <button type="button" className="linkbtn note" data-t1-open-client={r.client} onClick={() => openCompany(r.client)}>{"Client: " + c + " ›"}</button>
+            : <span className="note">{r.open ? "Open in Tally now" : "Seen in Tally"}</span>}</li>; })}</ul>
       {free.length > 0 && <div className="t1-foot">
         {write ? <button type="button" className="btn primary" data-t1-add={on.length} disabled={ADD.busy || !on.length} onClick={add}>
           {ADD.busy ? "Adding " + Math.min(ADD.done + 1, ADD.of) + " of " + ADD.of + "…" : on.length ? "Add " + on.length + " as client" + (on.length === 1 ? "" : "s") : "Tick the companies to add"}</button>

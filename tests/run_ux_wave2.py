@@ -148,6 +148,11 @@ def main():
             pg.wait_for_selector("#app [data-t1-books]", timeout=15000)
             ok(n("#app [data-t1-book]") == 1 and ("Reading from Tally" in txt("#app [data-t1-book]") or "Up to date" in txt("#app [data-t1-book]")), "a books line for the client (%s)" % txt("#app [data-t1-book]"))
             shot("tally-books")
+            # the owner (16-Dec): "I am not able to click any company": a linked company opens its client
+            cid = E("() => document.querySelector('#app [data-t1-open]').getAttribute('data-t1-open')")
+            pg.click("#app [data-t1-open]"); settle(1500)
+            ok(E("() => S.cur || (S.open && S.open.id) || ''") == cid or E("() => !!document.querySelector('#app [data-t1-cos]')") is False,
+               "clicking a linked company opens its client (%s)" % E("() => location.hash"))
         tryit("1c", s1c)
 
         def s1d():

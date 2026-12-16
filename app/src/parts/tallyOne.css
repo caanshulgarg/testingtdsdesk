@@ -24,6 +24,8 @@
 #app .t1-co:last-child, #app .t1-book:last-child { border-bottom: 0; }
 #app .t1-co input[type=checkbox] { width: 18px; height: 18px; margin: 0 4px; }
 #app .t1-co-name { font-weight: 600; overflow-wrap: anywhere; }
+#app button.t1-co-name { color: inherit; text-align: left; padding: 0; cursor: pointer; }
+#app button.t1-co-name:hover { text-decoration: underline; }
 #app .t1-book .t1-mark { width: 22px; height: 22px; }
 #app .t1-book.warn .note { color: var(--warning); }
 #app .t1-adv { margin: 10px 0; }
