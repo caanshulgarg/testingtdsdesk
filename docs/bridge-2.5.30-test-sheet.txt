@@ -1,6 +1,6 @@
 FINCOM BRIDGE 2.5.30 - TEST SHEET (2.5.29's sheet, docs/bridge-2.5.29-test-sheet.txt, still applies; 2.5.30's changes here)
 
-File:        FinComBridge-Setup-2.5.30.exe (the fingerprint: assets-test/bridge-go/FinComBridge-Setup-2.5.30.exe.sha256)
+File:        FinComBridge-Setup-2.5.30.exe (sha256 39958b5c52c6560ec7dbc65016ecaff9cf10e6bbe5ab994c133a700f9aade076)
              The paper: docs/bridge-2.5.30-notes.md. Branch next-payroll-xml.
 
 2.5.30 adds no request. It changes the shape of one, FinComPayrollImport (the Tally Payroll voucher: the salary payable's
