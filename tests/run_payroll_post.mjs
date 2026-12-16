@@ -280,7 +280,7 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
     w = world({ version: old }); r = await TPost.approveTallyPayroll(E(), w.env);
     ok(!r.ok && r.install && r.why === "Install FinCom Bridge 2.5.30 from the Tally page, then press Post again." && !w.log.length && !w.posts.length, "a " + old + " bridge (it would refuse the party line): “Install FinCom Bridge 2.5.30 from the Tally page, then press Post again”; nothing claimed or sent");
   }
-  ok(/^Install FinCom Bridge 2\.5\.30 from the Tally page, then press Post again\. /.test(TPost.plainPayrollWhy("Failed: FinCom Bridge refused FinComPayrollImport: the payroll posting is not one payroll voucher")), "an older bridge's refusal of the shape (version not known beforehand): the install words, nothing sent");
+  ok(/refused this payroll voucher; nothing was sent to Tally\. If that bridge is older than 2\.5\.30: Install FinCom Bridge 2\.5\.30 from the Tally page, then press Post again\./.test(TPost.plainPayrollWhy("Failed: FinCom Bridge refused FinComPayrollImport: the payroll posting is not one payroll voucher")), "a bridge's refusal of the shape, the bridge not known: nothing sent; install 2.5.30 if it is older");
   w = world({ version: "" }); r = await TPost.approveTallyPayroll(E(), w.env);
   // next-fix-payroll-flow: a bridge FinCom has not heard from is never called old (no "install"); nothing is sent until known
   ok(!r.ok && !r.install && r.unknown && /^Checking which computer will post/.test(r.why) && !w.posts.length, "a bridge whose version FinCom can't tell: not called old, “Checking which computer will post…”, nothing sent");
@@ -336,7 +336,34 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(w.drafts["dc-tp-202610-c1-p1"].state === "failed" && /does not exist/.test(w.drafts["dc-tp-202610-c1-p1"].results["dc-tp-202610-c1-p1"].said), "  the draft keeps Tally's own words too");
   w = world({ answer: (v) => ({ id: v.id, ok: false, message: "The request FinComPayrollImport is not on the bridge's allow-list of requests to Tally (the payroll posting is not one payroll voucher exactly as FinCom builds it); nothing was sent to Tally" }) });
   r = await TPost.approveTallyPayroll(E(), w.env);
-  ok(!r.ok && /^Install FinCom Bridge 2\.5\.30 from the Tally page, then press Post again\. .*older and refused this payroll voucher; nothing was sent to Tally/.test(r.why), "the bridge's pin refusing it (an older bridge): install 2.5.30, said plainly: " + r.why);
+  ok(!r.ok && /built in FinCom’s older shape; nothing was sent to Tally\. FinCom builds it again in the shape Tally takes: press Post again\./.test(r.why) && !/Install/.test(r.why), "the bridge's pin refusing it, the posting bridge 2.5.30 (an older-shape voucher): FinCom builds it again, Post again: " + r.why);
+  // (next-payroll-xml, review) the bridge's own shape refusal never reached Tally: the id is freed (no retire route), and
+  // the next press sends the part again under the same id; an older bridge that picked the job from the cloud the same
+  {
+    const PIN = "FinCom Bridge refused to send this (it is not a request FinCom builds): the payroll posting is not one payroll voucher exactly as FinCom builds it; nothing was sent to Tally";
+    let ans = (v) => ({ id: v.id, ok: false, refused: true, state: "failed", message: PIN });
+    const wc = world({ via: "cloud", through: { version: "2.5.30", computer: "MADEUP-PC", id: "b-made-up" }, answer: (v) => ans(v) });
+    let rc = await TPost.approveTallyPayroll(E(), wc.env);
+    const dc = wc.drafts["dc-tp-202610-c1-p1"], rr = dc.results["dc-tp-202610-c1-p1"];
+    ok(!rc.ok && dc.sent.answered === "refused" && dc.sent.free === true && !rr.idHeld && rr.bridgeRefused === true && wc.posts.length === 1, "an older bridge took the job from the cloud and refused it at its shape check: the id freed, never held for the retire route");
+    ok(!/Update now|retire/i.test(String(rc.why || "") + String(rc.words || "")), "  no “Update now” and no retire: " + (rc.why || rc.words));
+    ans = (v) => ({ id: v.id, ok: true, created: 1, vchId: "777", word: "In Tally" });
+    rc = await TPost.approveTallyPayroll(E(), wc.env);
+    ok(rc.ok && wc.posts.length === 2 && wc.posts[1].vouchers[0].id === "dc-tp-202610-c1-p1" && /<ISPARTYLEDGER>Yes<\/ISPARTYLEDGER>/.test(wc.posts[1].vouchers[0].xml), "  after 2.5.30 is installed, Post again: the same part, same id, the new shape, posted (no retire)");
+    // the words by what FinCom knows of the posting bridge
+    ok(TPost.shapeRefusalWords({ version: "2.5.29" }).startsWith("Install FinCom Bridge 2.5.30 from the Tally page, then press Post again. The posting computer’s FinCom Bridge (2.5.29) is older"), "an older bridge known: install 2.5.30");
+    ok(/older shape.*press Post again/.test(TPost.shapeRefusalWords({ version: "2.5.30" })) && !/Install/.test(TPost.shapeRefusalWords({ version: "2.5.30" })), "a 2.5.30 bridge refused an older-shape voucher: FinCom builds it again, Post again");
+    ok(/If that bridge is older than 2\.5\.30: Install FinCom Bridge 2\.5\.30/.test(TPost.shapeRefusalWords({})), "the bridge not known: both said");
+    // never freed when Tally may have seen it
+    const B = { id: "x", ok: false, refused: true, message: PIN };
+    ok(TPost.bridgeShapeRefusal(B) && TPost.bridgeShapeRefusal({ id: "x", ok: false, notSent: true, message: "Tally did not answer: " + PIN }), "the bridge's own refusal (cloud job or this computer): free");
+    const notFree = { "Tally's reply in it": Object.assign({}, B, { message: "Tally's reply: created 0 of 1, exceptions 1: " + PIN }), "a created count": Object.assign({}, B, { created: 1 }), "exceptions counted": Object.assign({}, B, { exceptions: 1 }),
+      "Tally's voucher id": Object.assign({}, B, { vchId: "12" }), "held": Object.assign({}, B, { held: true }), "sent before": Object.assign({}, B, { alreadySent: true }), "unanswered": Object.assign({}, B, { notAnswered: true }),
+      "refusedByTally": Object.assign({}, B, { refusedByTally: true }), "accepted": Object.assign({}, B, { accepted: true }), "needs review": Object.assign({}, B, { needsReview: true }), "ok": Object.assign({}, B, { ok: true }),
+      "another refusal": Object.assign({}, B, { message: "FinCom Bridge refused to send this (it is not a request FinCom builds): the posting holds something other than vouchers; nothing was sent to Tally" }),
+      "not said nothing was sent": Object.assign({}, B, { message: PIN.replace("; nothing was sent to Tally", "") }), "Tally's plain refusal": { id: "x", ok: false, message: "Tally's reply: created 0 of 1, exceptions 1" } };
+    for (const [w0, y] of Object.entries(notFree)) ok(!TPost.bridgeShapeRefusal(y), "  not the bridge's own shape refusal (" + w0 + "): never freed");
+  }
   w = world({ answer: (v) => ({ id: v.id, ok: false, held: true, message: "Waiting for ZZ Made Up Traders to be opened in Tally on MADEUP-PC: it stays queued and posts by itself.", job: "j1" }) });
   r = await TPost.approveTallyPayroll(E(), w.env);
   ok(r.ok && /queued for the Tally computer/.test(r.words) && w.log.includes("entry_approved"), "queued in the cloud for the Tally computer: approved as a journal is (it posts by itself)");

@@ -422,12 +422,32 @@ export function refusalWords(msg, x, ctx) {
   if (cc.length) return "Tally refused it. " + centreWords(cc, ctx);
   return "Tally refused it: " + said;
 }
+// (next-payroll-xml, review) the bridge's own refusal of the payroll voucher at its shape check (its pin: 2.5.18 on,
+// "FinCom Bridge refused to send this (it is not a request FinCom builds): the payroll posting is not one payroll voucher
+// exactly as FinCom builds it; nothing was sent to Tally"; or the allow-list's words for it). The bridge refuses it before
+// anything is noted or sent (sendImport: nothing reached Tally, its notes forgotten), so the id is free. Never a reply of
+// Tally's: no created/errors/exceptions counted, no "Tally's reply", not refusedByTally, not held, sent or unanswered
+const PIN_SAID = /FinCom Bridge refused to send this \(it is not a request FinCom builds\): the payroll posting is not one payroll voucher|is not on the bridge's allow-list of requests to Tally \([^)]*the payroll posting is not one payroll voucher/i;
+export function bridgeShapeRefusal(x) {
+  if (!x || x.ok === true || x.held || x.alreadySent || x.notAnswered || x.already || x.refusedByTally === true || x.accepted === true || x.needsReview === true || x.readBack) return false;
+  const m = String(x.message || x.reason || "");
+  if (!PIN_SAID.test(m) || !/nothing was sent to Tally/i.test(m) || /Tally's reply|created\s+\d+\s+of|<IMPORTRESULT>|LINEERROR/i.test(m)) return false;
+  return ["created", "altered", "errors", "exceptions", "ignored"].every((k) => x[k] == null || x[k] === "" || Number(x[k]) === 0) && !String(x.vchId || x.lastVchId || x.tallyId || "").trim();
+}
+// what to say for it, by the posting bridge's version (br: postingBridge): an older one refused the new shape (install
+// 2.5.30); a 2.5.30 one refused a voucher saved in the older shape (FinCom builds it afresh: Post again); not known: both
+export function shapeRefusalWords(br) {
+  const v = String((br && br.version) || "").trim(), none = "; nothing was sent to Tally.";
+  if (v && !bridgeOk(v)) return OLD_BRIDGE + ". The posting computer’s FinCom Bridge (" + v + ") is older and refused this payroll voucher" + none;
+  if (v) return "The posting computer’s FinCom Bridge refused this payroll voucher: it was built in FinCom’s older shape" + none + " FinCom builds it again in the shape Tally takes: press Post again.";
+  return "The FinCom Bridge on the posting computer refused this payroll voucher" + none + " If that bridge is older than " + NEED + ": " + OLD_BRIDGE + ".";
+}
 export function plainPayrollWhy(msg, plainWhy, ctx) {
   const m = String(msg || "");
   { const r = refusalWords(m, undefined, ctx); if (r) return r; }
   // (next-payroll-xml) the voucher is checked against the bridge's own rules before it is offered, so the bridge's
   // refusal of its shape is an older bridge (2.5.29 or before) on the posting computer
-  if (/not one payroll voucher|FinComPayrollImport/i.test(m)) return OLD_BRIDGE + ". The FinCom Bridge on the posting computer is older and refused this payroll voucher; nothing was sent to Tally.";
+  if (/not one payroll voucher|FinComPayrollImport/i.test(m)) return shapeRefusalWords(ctx && ctx.bridge);
   if (/does not exist|not found|could not find|no such|missing/i.test(m)) {
     for (const [re, what, fix] of MASTER) if (re.test(m)) {
       const n = (m.match(/['"“‘](.{1,200}?)['"”’]\s*(?:does not exist|not found|is missing|could not be found)/i) || m.match(/['"“‘]([^'"”’]{1,200})['"”’]/) || [])[1];
@@ -565,6 +585,9 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
     // frees the id on the bridge's record and in the cloud, so the part may go again under it (free); one Tally answered with
     // an exception (needs review, accepted) or with no such word keeps it held: settled from Tally's copy (settleParts)
     if (d.sent.answered === "refused" && x.refusedByTally === true && x.accepted !== true && x.needsReview !== true) d.sent.free = true;
+    // (next-payroll-xml, review) the bridge refused it at its own shape check: nothing reached Tally, so the id is free and
+    // the part simply goes again once it can (never the retire route); said by the posting bridge's version
+    if (d.sent.answered === "refused" && bridgeShapeRefusal(x)) { d.sent.free = true; r.bridgeRefused = true; r.msg = shapeRefusalWords(via).slice(0, 400); }
     // (next-payroll-easy) a refusal that keeps the id held: said, so the Payroll page takes the retire route for the rest
     if (d.sent.answered === "refused" && !d.sent.free) r.idHeld = true;
   }
