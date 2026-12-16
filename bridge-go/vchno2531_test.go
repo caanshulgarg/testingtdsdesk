@@ -26,7 +26,7 @@ func TestR2531NextVchNoPatterns(t *testing.T) {
 		{[]vnEnt{e("20261201", "IX2500636"), e("20261202", "IX2500637")}, "IX2500638"},
 		{nil, "1"},
 		{[]vnEnt{e("20261201", "ABC")}, ""},
-		{[]vnEnt{e("20261201", "A-7/26")}, "A-8/26"},                                  // alone: 26 is FY 2026-27's year
+		{[]vnEnt{e("20261201", "A-7/26")}, "A-8/26"}, // alone: 26 is FY 2026-27's year
 		{[]vnEnt{e("20261201", "A-7/26"), e("20261202", "A-8/26")}, "A-9/26"},          // the run that changes
 		{[]vnEnt{e("20261201", "001/26-27"), e("20261202", "002/26-27")}, "003/26-27"}, // never the year pair
 		{[]vnEnt{e("20261201", "001/26-27")}, "002/26-27"},
@@ -34,7 +34,7 @@ func TestR2531NextVchNoPatterns(t *testing.T) {
 		{[]vnEnt{e("20261201", "INV-2026-41")}, "INV-2026-42"},
 		{[]vnEnt{e("20261201", "0009")}, "0010"},
 		{[]vnEnt{e("20261201", "INV#12")}, "INV#13"},
-		{[]vnEnt{e("20261201", "12A"), e("20261202", "12B")}, ""},  // a letter serial: unsure
+		{[]vnEnt{e("20261201", "12A"), e("20261202", "12B")}, ""},   // a letter serial: unsure
 		{[]vnEnt{e("20261201", "5/77"), e("20261202", "6/78")}, ""}, // two runs change: unsure
 		{[]vnEnt{e("20261201", "3-41")}, ""},                        // two runs, neither a year: unsure
 		{[]vnEnt{e("20261201", "123456789012345678901")}, ""},       // 21 digits

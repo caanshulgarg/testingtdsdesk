@@ -195,7 +195,7 @@ def main():
         # ---- 4. linked: Sync now = Update from Tally; ⋯
         E("() => { window.__calls = []; S.coId = null; }")
         pg.click('#app [data-tco-row="%s"] [data-tco-sync-now]' % VMS); pg.wait_for_timeout(700)
-        ok(calls("tally_want_update") == [["tally_want_update", {"p_client": cid}]], "4. Sync now: the existing Update from Tally (tally_want_update) (%s)" % calls())
+        ok(calls("tally_want_update") == [["tally_want_update", {"p_client": cid, "press": True}]], "4. Sync now: the existing Update from Tally (tally_want_update) (%s)" % calls())
         pg.click('#app [data-tco-row="%s"] [data-tco-more] summary' % VMS); pg.wait_for_timeout(300)
         items = E("(co) => [...document.querySelectorAll('#app [data-tco-row=\"' + co + '\"] .bk-menu-list button')].map(b => b.innerText.split('\\n')[0])", VMS)
         # VMS was added as a client from its row (a person's link): that allowed posting into it too (the owner, 26-Oct-2026:
