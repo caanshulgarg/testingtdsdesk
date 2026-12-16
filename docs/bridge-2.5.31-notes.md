@@ -80,7 +80,8 @@ Tally's Import Exceptions on the owner's Tally (154 "Voucher No. is missing", a 
   with a request now, the bridge's own numbers kept). The same FinCom entry sent again gets its own number again.
 - A number is written down (`vchno-filled.json`, held) before the request goes, so a restart never gives it again. It
   goes back only when Tally made nothing of the request, refused the entry, or the part's read back ran and did not find
-  it; otherwise it stays (Tally may have made the entry). Found by the read back: Tally's own number is kept. Tally's
+  it; otherwise it stays (Tally may have made the entry). (Changed in 2.5.32: with exceptions, a number is never given
+  back; only a gap in numbering can result.) Found by the read back: Tally's own number is kept. Tally's
   "already exists" for a number: that number is marked taken. A voucher type altered by a posting: its numbering method
   is forgotten until the masters are read again. The record unreadable or not written: nothing is numbered.
 - The copy's day files are read once while they do not change (cached by size and time).

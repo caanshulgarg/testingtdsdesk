@@ -26,9 +26,13 @@ entries as Tally made, and exactly the named entries were not found; a read back
 
 An exception the named masters do not account for is never judged (needs review, as before), and neither is a reply
 whose words cannot be read whole (a name that cannot be parsed, a name no entry carries, a line that is not a missing
-master); a name with an apostrophe in it (O'Brien) is read whole. In any reply with exceptions, the number of an entry
-naming a missing master and not in Tally is never given back. An exception with no words (2.5.31's parked case) is
-untouched.
+master); a name with an apostrophe in it (O'Brien) is read whole. An exception with no words (2.5.31's parked case) is
+otherwise untouched (its number is held, below).
+
+Voucher numbers: with exceptions, a number is never given back; only a gap in numbering can result. An entry not in
+Tally, in a reply with exceptions, may be held in Tally's Import Exceptions with the number the bridge gave it, whatever
+Tally's words (or none), and a person may accept it there; so that number stays held. This changes 2.5.31, which gave
+the number back when Tally made nothing of the request or the read back did not find the entry.
 
 ## Rules kept
 

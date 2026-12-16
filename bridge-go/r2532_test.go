@@ -211,3 +211,73 @@ func TestR2532NamedMissing(t *testing.T) {
 		t.Fatalf("a cost centre: %v", cc)
 	}
 }
+
+// the re-review (F1, F2): with exceptions, a number the bridge gave an entry not found in Tally is never given back,
+// whatever Tally's words (or none): Tally may hold that entry, with that number, in its Import Exceptions, and a person
+// may accept it there; only a gap in numbering can result
+func r2532HeldCheck(t *testing.T, f *standTally, vs []any, want map[string]bool) {
+	t.Helper()
+	res, err := invokeImport(M{"company": zz, "guid": "co-guid-1", "vouchers": vs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fl, _ := vnFilledRead()
+	mine := obj(fl[companyKey(zz)])
+	for _, x := range arr(res["results"]) {
+		r := obj(x)
+		id := str(r["id"])
+		if r["ok"] == true {
+			continue
+		}
+		if !want[id] {
+			continue
+		}
+		if r["numberGiven"] != true || str(r["vchNumber"]) == "" || obj(mine[id]) == nil || str(obj(mine[id])["no"]) != str(r["vchNumber"]) {
+			t.Fatalf("%s: its number held: %v (held %v)", id, r, mine[id])
+		}
+		delete(want, id)
+	}
+	if len(want) != 0 {
+		t.Fatalf("not seen, or made: %v in %v", want, res)
+	}
+}
+
+func r2532NumberStand(t *testing.T) *standTally {
+	t.Helper()
+	td := today()
+	f := newStandTally(t)
+	standBridge(t, f, `,"PostPaceOff":true`)
+	f.add(fyStartOf(td), "Party Q", "Q-1", "made up, read", "-1.00")
+	vnKeptAt(t, fyStartOf(td), map[string]string{"Journal": "Manual"}, f.alter)
+	return f
+}
+
+func r2532NoNumber(id, party string) M {
+	x := strings.Replace(finVoucher(id, party, "NH-"+id, today(), "1.00"), "<VOUCHERNUMBER>NH-"+id+"</VOUCHERNUMBER>", "", 1)
+	return M{"id": id, "xml": x}
+}
+
+// F1: A excepted for a missing ledger, B refused with other words ("Voucher totals do not match!"), C made: the words
+// cannot be read whole as missing masters, yet A's number is held
+func TestR2532MixedReplyNumberHeld(t *testing.T) {
+	f := r2532NumberStand(t)
+	f.mu.Lock()
+	f.importExcept = func(x string) bool { return strings.Contains(x, r2532Ghost) }
+	f.exceptSays = func(string) string { return r2532Says }
+	f.importSkip = func(x string) bool { return strings.Contains(x, "TDSDesk:mxB") }
+	f.skipSays = func(string) string { return "Voucher totals do not match!" }
+	f.mu.Unlock()
+	r2532HeldCheck(t, f, []any{r2532NoNumber("mxA", r2532Ghost), r2532NoNumber("mxB", fgParty), r2532NoNumber("mxC", fgParty)}, map[string]bool{"mxA": true})
+}
+
+// a "does not exist" line whose name cannot be parsed: the number is held, both when Tally made none of the request
+// and when it made part of it
+func TestR2532UnparsedLineNumberHeld(t *testing.T) {
+	f := r2532NumberStand(t)
+	f.mu.Lock()
+	f.importExcept = func(x string) bool { return strings.Contains(x, r2532Ghost) }
+	f.exceptSays = func(string) string { return "Ledger &apos;" + r2532Ghost + " does not exist!" }
+	f.mu.Unlock()
+	r2532HeldCheck(t, f, []any{r2532NoNumber("uq1", r2532Ghost)}, map[string]bool{"uq1": true})
+	r2532HeldCheck(t, f, []any{r2532NoNumber("up1", fgParty), r2532NoNumber("up2", r2532Ghost), r2532NoNumber("up3", fgParty)}, map[string]bool{"up2": true})
+}

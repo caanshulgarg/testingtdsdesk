@@ -465,18 +465,15 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 			}
 		}
 	}
-	// 2.5.32: an entry naming a master Tally said does not exist, in a reply with exceptions, and not in Tally: Tally may
-	// hold it in its Import Exceptions with the number given, so that number is never given back
-	var missHeld []bool
-	if r.kind == "voucher" && exc > 0 {
-		missHeld = missingNamed(r.items, lineErr)
-	}
 	// 2.5.31: an entry still not confirmed after the read back, in a request Tally excepted with no word (its reply carries
 	// only the count): Tally set it aside in its Import Exceptions list; not in the books (the settle and retire rules as
 	// before). A number the bridge gave goes back only when Tally made nothing of the request, refused the entry, or a
-	// read back ran and did not find it; else it stays held (Tally may have made the entry); found: Tally's own number
+	// read back ran and did not find it; else it stays held (Tally may have made the entry); found: Tally's own number.
+	// 2.5.32 (the re-review): with exceptions, a number is never given back: an entry not found may be held in Tally's
+	// Import Exceptions with that number, whatever Tally's words (or none), and a person may accept it there; only a gap
+	// in numbering can result
 	keep, taken := map[string]string{}, map[string]bool{}
-	for i, b := range out {
+	for _, b := range out {
 		id := str(b["id"])
 		if exc > 0 && len(lineErr) == 0 && b["ok"] != true {
 			b["parked"] = true
@@ -489,7 +486,7 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 			continue
 		}
 		back := created+altered == 0 || b["refusedByTally"] == true || b["readBackNotFound"] == true
-		if missHeld != nil && missHeld[i] && b["ok"] != true {
+		if exc > 0 && b["ok"] != true {
 			back = false // 2.5.32: Tally may hold it in its Import Exceptions with this number
 		}
 		for _, e := range lineErr {

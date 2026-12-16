@@ -252,7 +252,7 @@ func TestR2531PayrollShapeNumber(t *testing.T) {
 }
 
 // through the posting itself: the number reaches Tally and comes back in the result; one Tally sets aside is parked
-// (only once the read back did not find it) and gives its number back
+// (only once the read back did not find it) and keeps its number held (2.5.32: Tally may hold it with that number)
 func TestR2531PostGivesNumberAndParked(t *testing.T) {
 	td := today()
 	f := newStandTally(t)
@@ -275,10 +275,11 @@ func TestR2531PostGivesNumberAndParked(t *testing.T) {
 	f.importExcept = func(string) bool { return true }
 	f.mu.Unlock()
 	r = postOne(t, "vn3", strings.Replace(finVoucher("vn3", fgParty, "EV-3", td, "5.00"), "<VOUCHERNUMBER>EV-3</VOUCHERNUMBER>", "", 1))
-	if r["ok"] == true || r["parked"] != true || str(r["vchNumber"]) != "2" || r["numberGiven"] == true || !strings.Contains(str(r["message"]), "exceptions 1") {
+	if r["ok"] == true || r["parked"] != true || str(r["vchNumber"]) != "2" || r["numberGiven"] != true || !strings.Contains(str(r["message"]), "exceptions 1") {
 		t.Fatalf("set aside by Tally: %v", r)
 	}
-	if fl, _ := vnFilledRead(); obj(obj(fl[companyKey(zz)])["vn3"]) != nil || obj(obj(fl[companyKey(zz)])["vn1"]) == nil {
+	// 2.5.32 (the re-review, F2): Tally may hold vn3 in its Import Exceptions with number 2: held, never given back
+	if fl, _ := vnFilledRead(); str(obj(obj(fl[companyKey(zz)])["vn3"])["no"]) != "2" || obj(obj(fl[companyKey(zz)])["vn1"]) == nil {
 		t.Fatalf("the numbers kept: %v", fl)
 	}
 	if rr := readImportResult("<RESPONSE><CREATED>0</CREATED><EXCEPTIONS>1</EXCEPTIONS></RESPONSE>"); !strings.Contains(str(rr["message"]), "Import Exceptions") || !strings.HasPrefix(str(rr["message"]), "Tally reported an exception") {
