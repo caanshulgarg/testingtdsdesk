@@ -311,6 +311,7 @@ function bankStmtWhy(co, acc, st){
 function bankAnswer(r, x1, c){
   const sp = c.split && c.split.get(String(r.id));
   if (sp && sp.refused){ r.postError = sp.refused; return {kind: "refused"}; }
+  if (sp && sp.held){ delete r.release; bankReviewMark(r, sp.held, c.jobId); return {kind: "review"}; }
   if (sp && sp.taken){ bankPosted(c.cid, r, Object.assign({}, sp.taken, {vchGuess: sp.guess, jobId: c.jobId}), c.tname, c.now, {queuedAt: c.pressAt, b: c.b}); return {kind: "posted", x: sp.taken}; }
   // bridge 2.1.4: the same voucher found in Tally just before posting: in Tally, with that voucher, not failed
   const x0 = x1 && postTaken(x1) ? Object.assign({}, x1, {vchGuess: (c.guesses && c.guesses.get(String(r.id))) || "", jobId: c.jobId}) : x1;
