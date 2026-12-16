@@ -255,7 +255,7 @@ import { packMonth, monthEnd } from "./monthpack.js";
 import { isJsonText, jsonScanner, elemXml } from "../_shared/tallyjson.js";
 import { linkDevice, beatNewOpen, cleanCompany, latestEntryDay, linkPlace, coTrim } from "./linknow.js";   // next-tally-linknow: a company open in Tally is linked at a click
 import { gateTrack, checkWindow, busyWhy, peerNear } from "./updategate.js";   // migration 139: the gated rollout of bridge updates
-import { pendingOldPress, nowForAdd, updateNowAnswer } from "./updatenow.js";   // bridge 2.5.31: Update now for the company pressed
+import { updateNowAnswer } from "./updatenow.js";   // bridge 2.5.31: Update now for the company pressed
 import { periodPace, speedOf, speedBooks, olderNextMax, fastOn } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
 import { renameRefused } from "./renamerefusal.js";   // FINCOM-CLOUD-STAGING-7: a rename the guard refuses is an answer, not a fault (left out of Sentry)
 import { storeFailReport } from "./recorderfail.js";   // migration 225: a recorder line the database could not store goes to Sentry (codes only)
@@ -4802,6 +4802,7 @@ function openOn(d: any) {
   for (const b of Object.values(bs) as any[]) for (const o of Array.isArray(b?.open) ? b.open : []) out.add(coName(o));
   return out;
 }
+let nowForMissing = 0;   // bridge 2.5.31: a cloud without migration 232 (tally_now_for_add): asked again after 10 minutes
 async function wakeFor(firm: string, body: any, userId = "") {
   if (body.what === "stock") return await stockWake(firm, body, userId);   // 2.5.2 (migration 134)
   const what = body.what === "open" ? "open" : body.what === "active" ? "active" : body.what === "ledgers" ? "ledgers" : body.what === "now" ? "now" : "";
@@ -4824,13 +4825,22 @@ async function wakeFor(firm: string, body: any, userId = "") {
   // database function sets it; the beat tells the bridge once) and info.nowFor, the companies pressed (updatenow.js). An
   // older FinCom's press still to be told is kept as every company (NOW_ALL), never narrowed to this one
   if (what === "now") {
+    // the independent review of 2.5.31: only nowFor (and nowPress, a person's press) are merged into the computer's record,
+    // in one UPDATE with the row locked (migration 232, tally_now_for_add): a heartbeat written meanwhile is never
+    // overwritten, and two presses keep both companies. A cloud without 232: want_update_at alone, as tally_want_update
+    // sets it (the bridge then reads every company open, as before 2.5.31)
     let asked = 0;
     const told = new Set<string>();
     for (const d of (devs || []).filter((x: any) => !x.revoked)) {
-      const prev = (d.info && typeof d.info === "object") ? d.info : {}, cos = cosOf(d);
-      const nowFor = nowForAdd(prev.nowFor, cos, at, pendingOldPress(d.want_update_at, d.want_sent_at, prev.nowFor));
-      const { error: ue } = await db.from("tally_devices").update({ info: { ...prev, nowFor, activityAt: at }, want_update_at: at }).eq("id", d.id);
-      if (!ue) { asked++; cos.forEach((c) => told.add(c)); }
+      const cos = cosOf(d);
+      let ok = false;
+      if (Date.now() - nowForMissing >= 600000) {
+        const { data, error } = await db.rpc("tally_now_for_add", { p_firm: firm, p_device: d.id, p_companies: cos, p_at: at, p_press: body.press === true });
+        if (error) { if (missingFn(String(error.message || ""))) nowForMissing = Date.now(); else console.log("tally-ingest wake now:", String(error.message || "").slice(0, 160)); }
+        else ok = !!(data && (data as any).ok === true);
+      }
+      if (!ok) { const { error: ue } = await db.from("tally_devices").update({ want_update_at: at }).eq("id", d.id); ok = !ue; }
+      if (ok) { asked++; cos.forEach((c) => told.add(c)); }
     }
     return reply(200, { ok: true, asked, devices: asked, companies: [...told].sort() });
   }
@@ -5408,7 +5418,7 @@ Deno.serve(sentry.wrap(async (req) => {
         // (updatenow.js; an older bridge reads the object as true: every company), else plain true as before
         const want = (dev as any).want_update_at, sent = (dev as any).want_sent_at;
         const updateNow = !!want && (!sent || Date.parse(want) > Date.parse(sent));
-        const updateNowSaid = updateNow ? updateNowAnswer(want, sent, (prevInfo as any).nowFor) : false;
+        const updateNowSaid = updateNow ? updateNowAnswer(want, sent, (prevInfo as any).nowFor, (prevInfo as any).nowPress) : false;
         await db.from("tally_devices").update(updateNow ? { info, want_sent_at: want } : { info }).eq("id", dev.id);
         // migration 155 (the owner, 10-Nov-2026: a link belongs to the company and the firm, never to a person or a bridge): a
         // linked company this bridge's own record lists open, whose link has no Tally GUID yet, takes the GUID from it (never

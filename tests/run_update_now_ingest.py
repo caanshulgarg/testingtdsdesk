@@ -2,10 +2,12 @@
 was pressed for, in tally-ingest (server/tally-cloud/index.ts under Deno, against the stand-in for Supabase,
 fake_supabase.py; never a real database; no migration). Made-up firm, clients, companies and computers only. Checks:
   A. the press ({kind:"wake", what:"now", client}) from a signed-in member: the computers tally_want_update wakes (the
-     company's own, the person's own key) get want_update_at and info.nowFor[company] in one write; {ok, asked, companies};
-  B. the heartbeat's answer: updateNow {companies:[the company]} once, then false;
+     company's own, the person's own key) get want_update_at and info.nowFor[company] merged by migration 232's
+     tally_now_for_add (stood in for here as its SQL does it); {ok, asked, companies};
+  B. the heartbeat's answer: updateNow {companies:[the company], press} once, then false; a person's press in press;
+     the press never writes the computer's record whole (a heartbeat written meanwhile is kept);
   C. a press from an older FinCom (tally_want_update: want_update_at only): plain true, as before; one still to be told
-     when a new press comes: kept as every company (true), never narrowed;
+     when a new press comes: kept as every company (true), never narrowed; a cloud without 232: want_update_at alone;
   D. a client not linked: {asked: 0, notLinked}; an unknown what: 400 (FinCom then asks tally_want_update);
   E. the beat's keepWait: "backoff" with until (an ISO time only) and "upload" kept; any other until dropped.
 Needs Deno (DENO, default: the deno on the PATH or /opt/deno/deno)."""
@@ -34,6 +36,35 @@ FS.T["tally_devices"].append({"id": DEV, "firm_id": FIRM, "name": "PC-NOW", "key
 # the person's own key (another computer): woken as tally_want_update wakes it; a computer with nothing of this client: not
 FS.T["tally_devices"].append({"id": DEV2, "firm_id": FIRM, "name": "OFFICE", "key_hash": hashlib.sha256(KEY2.encode()).hexdigest(), "revoked": False, "created_by": "u-staff", "info": {}, "version": "2.5.31"})
 FS.T["tally_devices"].append({"id": DEV3, "firm_id": FIRM, "name": "FAR", "key_hash": "x", "revoked": False, "info": {}, "version": "2.5.31"})
+# migration 232's tally_now_for_add, as its SQL does it (the merge of nowFor and nowPress only, under the row's lock)
+MISSING = {"on": False}
+real = FS.rpc
+def iso_ms(t): return t.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (t.microsecond // 1000)
+def pts(v):
+    try: return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except Exception: return None
+def rpc(fn, a):
+    if fn == "tally_now_for_add":
+        FS.ARGS.setdefault(fn, []).append(a)
+        if MISSING["on"]: raise LookupError("PGRST202")
+        d = next((x for x in FS.T["tally_devices"] if x["id"] == a["p_device"] and x["firm_id"] == a["p_firm"] and not x.get("revoked")), None)
+        if not d: return {"ok": False}
+        at = pts(a["p_at"]); s = iso_ms(at); info = d.get("info") or {}
+        keep = lambda o: {k: v for k, v in (o if isinstance(o, dict) else {}).items() if pts(v) and pts(v) > at - datetime.timedelta(hours=1)}
+        nf, np = keep(info.get("nowFor")), keep(info.get("nowPress"))
+        w, sent = pts(d.get("want_update_at")), pts(d.get("want_sent_at"))
+        raw = info.get("nowFor") if isinstance(info.get("nowFor"), dict) else {}
+        pending = bool(w and (not sent or w > sent) and not any(pts(v) == w for v in raw.values()))
+        for c in a.get("p_companies") or []:
+            c = str(c).strip()[:200]
+            if c and c != "*":
+                nf[c] = s
+                if a.get("p_press"): np[c] = s
+        if pending: nf["*"] = s
+        d["want_update_at"] = s; d["info"] = dict(info, nowFor=nf, nowPress=np)
+        return {"ok": True, "pending": pending}
+    return real(fn, a)
+FS.rpc = rpc
 FS.start()
 env = dict(os.environ, SUPABASE_URL="http://127.0.0.1:%d" % FS.PORT, SUPABASE_SERVICE_ROLE_KEY=FS.SERVICE, SUPABASE_ANON_KEY="anon-key")
 fn = subprocess.Popen([DENO, "run", "--allow-net", "--allow-env", "--allow-read", os.path.join(HERE, "..", "server", "tally-cloud", "index.ts")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -49,7 +80,7 @@ def call(body, device=True):
 def dev(i): return next(d for d in FS.T["tally_devices"] if d["id"] == i)
 def ms(v): return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
 beat = lambda **k: call(dict({"kind": "beat", "tally": True, "open": ["NOW CO", "OTHER CO"], "companies": [], "every": 30}, **k))
-press = lambda client="c1": call({"kind": "wake", "what": "now", "client": client}, device=False)
+press = lambda client="c1", person=False: call(dict({"kind": "wake", "what": "now", "client": client}, **({"press": True} if person else {})), device=False)
 try:
     for i in range(240):
         try: urllib.request.urlopen("http://127.0.0.1:8000/", timeout=1)
@@ -69,13 +100,22 @@ try:
 
     print("== B. the heartbeat's answer")
     c, r = beat()
-    ok(c == 200 and r.get("updateNow") == {"companies": ["NOW CO"]}, "B. updateNow names the company (%s)" % r.get("updateNow"))
+    ok(c == 200 and r.get("updateNow") == {"companies": ["NOW CO"], "press": []}, "B. updateNow names the company, no person's press (%s)" % r.get("updateNow"))
     c, r = beat()
     ok(c == 200 and r.get("updateNow") is False, "B. told once (%s)" % r.get("updateNow"))
     time.sleep(0.01)
     press(); press("c2")
     c, r = beat()
-    ok(r.get("updateNow") == {"companies": ["NOW CO", "OTHER CO"]}, "B. two presses before the beat: both companies (%s)" % r.get("updateNow"))
+    ok(r.get("updateNow") == {"companies": ["NOW CO", "OTHER CO"], "press": []}, "B. two presses before the beat: both companies (%s)" % r.get("updateNow"))
+    time.sleep(0.01)
+    press(person=True)
+    c, r = beat()
+    ok(r.get("updateNow") == {"companies": ["NOW CO"], "press": ["NOW CO"]}, "B. a person's press: said as press (%s)" % r.get("updateNow"))
+    # the press never writes the record whole (a heartbeat written meanwhile is kept): no PATCH of tally_devices
+    n0 = len([x for x in FS.CALLS if x == ("PATCH", "/rest/v1/tally_devices")])
+    dev(DEV)["info"]["beat"]["marker"] = "written by a beat meanwhile"
+    press()
+    ok(len([x for x in FS.CALLS if x == ("PATCH", "/rest/v1/tally_devices")]) == n0 and (dev(DEV)["info"].get("beat") or {}).get("marker"), "B. the press merges nowFor only (no record written whole)")
 
     print("== C. an older FinCom's press")
     dev(DEV)["want_update_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()   # tally_want_update: the time only
@@ -90,7 +130,13 @@ try:
     ok(r.get("updateNow") is True, "C. never narrowed to the newer press's company (%s)" % r.get("updateNow"))
     press()
     c, r = beat()
-    ok(r.get("updateNow") == {"companies": ["NOW CO"]}, "C. the next press alone: its company again (%s)" % r.get("updateNow"))
+    ok(r.get("updateNow") == {"companies": ["NOW CO"], "press": []}, "C. the next press alone: its company again (%s)" % r.get("updateNow"))
+    MISSING["on"] = True
+    time.sleep(0.01)
+    c, r = press()
+    c2, r2 = beat()
+    ok(c == 200 and r.get("asked") == 2 and r2.get("updateNow") is True, "C. a cloud without migration 232: want_update_at alone, every company (%s, %s)" % (r, r2.get("updateNow")))
+    MISSING["on"] = False
 
     print("== D. not linked, unknown")
     c, r = press("c3")

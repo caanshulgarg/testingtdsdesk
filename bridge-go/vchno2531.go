@@ -1,161 +1,279 @@
 package main
 
 // 2.5.31 (the owner's decision of 16-Dec-2026: "Ok", then "make adjustment in our system to allow any kind of entry"):
-// a company whose voucher types are numbered by hand (Manual numbering) parks every import without a VOUCHERNUMBER in
-// Tally's Import Exceptions ("Voucher No. is missing"; 154 on the owner's Tally). Every voucher the bridge posts with no
-// VOUCHERNUMBER is given the next number of its voucher type in that company, worked out from the bridge's own copy of
-// the company's entries (the day files it already keeps) and the numbers it gave before (vchno-filled.json): the latest
-// number's pattern kept (prefix, suffix, zero padding: "11" -> "12", "PAY/0099" -> "PAY/0100", "IX2500637" ->
-// "IX2500638"), "1" for a type with no number seen; one more for each voucher of a request; never a number already seen
-// for that type. A number FinCom sent is kept as it is. Nothing is asked of Tally for it (no new request): the number goes
-// in the voucher of the import request, where Tally's own export puts it (payroll: after PARTYLEDGERNAME, payroll244
-// PR-NOV; any other voucher: after VOUCHERTYPENAME, as FinCom's own builder puts it).
+// a company whose voucher types are numbered by hand (NUMBERINGMETHOD Manual) parks every import without a
+// VOUCHERNUMBER in Tally's Import Exceptions ("Voucher No. is missing"; 154 on the owner's Tally). A voucher the bridge
+// posts with no number (or an empty one) is given the next number of its type, only when all of these hold (else it goes
+// as sent, the reason logged and said in the result, numberWhy):
+//   - the type's numbering method, as the bridge last read it (FinComVoucherTypes, kept in vchtypes.json), is Manual
+//     (Automatic, Automatic (Manual Override), Multi-user Auto: Tally numbers it; not known yet: not numbered);
+//   - FinCom did not leave numbering to Tally for the company (the voucher's noNumber: "Leave voucher numbers to Tally");
+//   - this computer keeps the company's copy (its day files) and the copy is not older than its last read; so a second
+//     computer posting into the same company, which keeps no copy, never numbers;
+//   - the number is certain: the latest number of that type in the voucher's financial year (or "1" when the copy covers
+//     the whole year and holds no entry of that type in it); its serial the one run of digits that changes, never a
+//     year-looking run (24-25, 2526, 26 in FY 2026-27, 2026); anything unsure (two runs that could be the serial, a
+//     letter serial like 12A/12B, more than 18 digits): not numbered.
+// One more for each voucher of a request; never a number seen for that type in that year (the copy's, the bridge's own
+// numbers given before); the same FinCom entry sent again gets its own number again. A number is kept (vchno-filled.json)
+// only once Tally made the entry or may have (a refused or set-aside entry gives its number back). Nothing is asked of
+// Tally for it (no new request): the number goes inside the voucher of the import request, where Tally's own export
+// puts it (payroll: after PARTYLEDGERNAME, payroll244 PR-NOV; any other voucher: after VOUCHERTYPENAME).
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
-const vchNoMax = 50 // a voucher number's letters at most
+const (
+	vchNoMax     = 50 // a voucher number's letters at most
+	vnMaxDigits  = 18 // a serial longer than this: not numbered
+	vnFilledKeep = 2000
+)
 
 var (
-	vnMu         sync.Mutex
-	reVnBlock    = regexp.MustCompile(`(?s)<VOUCHER\b.*?</VOUCHER\s*>`)
-	reVnCreateOK = regexp.MustCompile(`^\s*<VOUCHER\b[^>]*>`)
+	vnMu       sync.Mutex
+	reVnBlock  = regexp.MustCompile(`(?s)<VOUCHER\b.*?</VOUCHER\s*>`)
+	reVnRun    = regexp.MustCompile(`\d+`)
+	reVnOpen   = regexp.MustCompile(`^\s*<VOUCHER\b[^>]*>`)
+	reVnAction = regexp.MustCompile(`(?i)\bACTION\s*=\s*["']\s*([^"']*?)\s*["']`)
+	reVnTag    = regexp.MustCompile(`<VOUCHERNUMBER\b[^>]*?(/>|>([\s\S]*?)</VOUCHERNUMBER\s*>)`)
+	vnHeld     = map[string]string{} // numbers out with a request now: company|type|fy|number -> FinCom id
 )
-
-// a number in the copy: its date and change number (the latest one's pattern is kept)
-type vnSeen struct {
-	date  string
-	alter int64
-	no    string
-}
 
 func vnTypeKey(t string) string { return foldName(strings.TrimSpace(t)) }
 
-// the numbers of each voucher type in the company's copy (type key -> the numbers seen)
-func copyNumbersOf(company string) map[string][]vnSeen {
-	out := map[string][]vnSeen{}
+// --- the voucher types' numbering methods, as the masters read gave them (requests2519.go booksMasters)
+
+func vnTypesFile(company string) string {
 	dir, err := companyDir(company)
 	if err != nil {
-		return out
+		return ""
 	}
+	return filepath.Join(dir, "vchtypes.json")
+}
+
+// rows of FinComVoucherTypes ([guid, MasterID, AlterID, name, parent, numbering method, ...]) kept by name
+func vnTypesNote(company string, rows []any) {
+	f := vnTypesFile(company)
+	if f == "" || len(rows) == 0 {
+		return
+	}
+	vnMu.Lock()
+	defer vnMu.Unlock()
+	all := readObjFile(f)
+	if all == nil {
+		all = M{}
+	}
+	for _, r := range rows {
+		a := arr(r)
+		if len(a) < 6 || str(a[3]) == "" {
+			continue
+		}
+		all[vnTypeKey(str(a[3]))] = M{"name": str(a[3]), "parent": str(a[4]), "method": str(a[5]), "at": nowS()}
+	}
+	_ = os.MkdirAll(filepath.Dir(f), 0o755)
+	_ = saveFile(f, jsonText(all))
+}
+
+// --- the copy's entries, each day file read once while it does not change
+
+type vnEnt struct {
+	tk, date, no string
+	alter        int64
+}
+type vnFile struct {
+	mod  time.Time
+	size int64
+	ents []vnEnt
+}
+
+var vnFiles = map[string]vnFile{}
+
+func vnCopyEnts(dir string) []vnEnt {
+	var out []vnEnt
+	seen := map[string]bool{}
 	for _, f := range dayFiles(dir, "") {
-		b, err := os.ReadFile(f)
+		seen[f] = true
+		fi, err := os.Stat(f)
 		if err != nil {
 			continue
 		}
-		for _, v := range reVnBlock.FindAllString(string(b), -1) {
-			no := strings.TrimSpace(html.UnescapeString(tagRaw(v, "VOUCHERNUMBER")))
-			if no == "" {
+		c, ok := vnFiles[f]
+		if !ok || !c.mod.Equal(fi.ModTime()) || c.size != fi.Size() {
+			b, err := os.ReadFile(f)
+			if err != nil {
 				continue
 			}
-			d, vt := voucherDateType(v)
-			k := vnTypeKey(vt)
-			out[k] = append(out[k], vnSeen{d, toI64(tagNum(v, "ALTERID")), no})
+			c = vnFile{mod: fi.ModTime(), size: fi.Size()}
+			for _, v := range reVnBlock.FindAllString(string(b), -1) {
+				d, vt := voucherDateType(v)
+				c.ents = append(c.ents, vnEnt{vnTypeKey(vt), d, strings.TrimSpace(html.UnescapeString(tagRaw(v, "VOUCHERNUMBER"))), toI64(tagNum(v, "ALTERID"))})
+			}
+			vnFiles[f] = c
+		}
+		out = append(out, c.ents...)
+	}
+	for f := range vnFiles {
+		if strings.HasPrefix(f, dir) && !seen[f] {
+			delete(vnFiles, f)
 		}
 	}
 	return out
 }
 
-// the numbers this bridge gave before, per company and type (kept: the copy may not have them yet)
+// why this computer's copy cannot tell the next number ("" when it can): no copy, not kept in step, or older than its
+// last read (the masters read without the day book)
+func vnCopyWhy(company string) (string, M) {
+	st := keepStateOf(company)
+	if st == nil || str(st["phase"]) != "live" {
+		return "this computer keeps no copy of the company's entries", nil
+	}
+	pass := str(st["roundAt"])
+	if q := str(st["quickAt"]); q > pass {
+		pass = q
+	}
+	if pass == "" {
+		return "the copy of the company's entries on this computer was never read in full", nil
+	}
+	if ra, err := time.ParseInLocation("2006-01-02T15:04:05", str(st["readAt"]), time.Local); err == nil {
+		if p, err := time.ParseInLocation("2006-01-02T15:04:05", pass, time.Local); err == nil && p.Before(ra.Add(-10*time.Minute)) {
+			return "the copy of the company's entries is older than its last read from Tally", nil
+		}
+	}
+	return "", st
+}
+
+// --- the numbers this bridge gave (vchno-filled.json): {company: {id: {no, type, date, at}}}
+
 func vnFilledFile() string { return sp("vchno-filled.json") }
 
-func vnFilledOf(company, vt string) []string {
-	return strs(obj(readObjFile(vnFilledFile())[companyKey(company)])[vnTypeKey(vt)])
+// the record, or an error when the file is there and cannot be read (then nothing is numbered: never started over)
+func vnFilledRead() (M, error) {
+	b, err := os.ReadFile(vnFilledFile())
+	if os.IsNotExist(err) {
+		return M{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m M
+	if err := json.Unmarshal(b, &m); err != nil || m == nil {
+		return nil, fmt.Errorf("vchno-filled.json cannot be read")
+	}
+	return m, nil
 }
 
-func vnFilledAdd(company string, got map[string][]string) {
-	all := readObjFile(vnFilledFile())
-	if all == nil {
-		all = M{}
+// --- the next number
+
+// the financial year's first day, and its two years as yy
+func vnFY(d string) (string, string, string) {
+	s := fyStartOf(d)
+	if s == "" {
+		return "", "", ""
 	}
-	co := obj(all[companyKey(company)])
-	if co == nil {
-		co = M{}
-	}
-	for k, ns := range got {
-		l := append(strs(co[k]), ns...)
-		if len(l) > 200 {
-			l = l[len(l)-200:]
+	y := toInt(s[:4])
+	return s, fmt.Sprintf("%02d", y%100), fmt.Sprintf("%02d", (y+1)%100)
+}
+
+// the runs of digits of a number that read as the year: 24-25 or 24/25 (two consecutive two-digit years), 2526, 2026,
+// 26 in FY 2026-27 (beside another run)
+func vnYearRuns(no, ys, ye string) map[int]bool {
+	locs := reVnRun.FindAllStringIndex(no, -1)
+	out := map[int]bool{}
+	for i, l := range locs {
+		r := no[l[0]:l[1]]
+		switch {
+		case len(r) == 4 && (r == "20"+ys || r == "20"+ye || r == ys+ye):
+			out[i] = true
+		case len(r) == 4 && len(locs) > 1 && toInt(r[2:]) == (toInt(r[:2])+1)%100:
+			out[i] = true
+		case len(r) == 2 && len(locs) > 1 && (r == ys || r == ye):
+			out[i] = true
 		}
-		co[k] = toAny(l)
+		if i+1 < len(locs) && len(r) == 2 && locs[i+1][1]-locs[i+1][0] == 2 && locs[i+1][0] == l[1]+1 && strings.ContainsAny(no[l[1]:l[1]+1], "-/") &&
+			toInt(no[locs[i+1][0]:locs[i+1][1]]) == (toInt(r)+1)%100 {
+			out[i], out[i+1] = true, true
+		}
 	}
-	all[companyKey(company)] = co
-	_ = saveFile(vnFilledFile(), jsonText(all))
+	return out
 }
 
-// a number's parts: the text between its runs of digits (the skeleton) and the runs themselves
-var reVnRun = regexp.MustCompile(`\d+`)
-
-func vnParts(no string) (string, []string) {
+func vnSkel(no string) (string, []string) {
 	return reVnRun.ReplaceAllString(no, "\x00"), reVnRun.FindAllString(no, -1)
 }
 
-// the next number after the numbers seen: the latest one's pattern (its text and padding kept), its serial one more than
-// the highest of that pattern; the serial is the run of digits that changes between the numbers of that pattern ("A-8/26"
-// after "A-7/26": the 8, not the year), the last run when none changes; "1" when none has digits; never one in seen
-func nextVchNo(seen []vnSeen, taken map[string]bool) string {
+// the next number after the year's numbers seen (sorted by date and change number in place), or why not
+func nextVchNo(seen []vnEnt, ys, ye string, taken map[string]bool) (string, string) {
 	sort.SliceStable(seen, func(i, j int) bool {
 		if seen[i].date != seen[j].date {
 			return seen[i].date < seen[j].date
 		}
 		return seen[i].alter < seen[j].alter
 	})
-	var sk string
-	var runs []string
-	for i := len(seen) - 1; i >= 0; i-- {
-		if k, r := vnParts(seen[i].no); len(r) > 0 {
-			sk, runs = k, r
-			break
+	var nos []string
+	for _, s := range seen {
+		if s.no != "" {
+			nos = append(nos, s.no)
 		}
 	}
-	build := func(idx int, n int64, width int) string {
-		d := strconv.FormatInt(n, 10)
-		if len(d) < width {
-			d = strings.Repeat("0", width-len(d)) + d
-		}
-		var b strings.Builder
-		for k, part := range strings.Split(sk, "\x00") {
-			b.WriteString(part)
-			if k < len(runs) {
-				if k == idx {
-					b.WriteString(d)
-				} else {
-					b.WriteString(runs[k])
-				}
-			}
-		}
-		return b.String()
-	}
-	if len(runs) == 0 {
+	if len(nos) == 0 {
 		for n := int64(1); ; n++ {
 			if c := strconv.FormatInt(n, 10); !taken[strings.ToLower(c)] {
-				return c
+				return c, ""
 			}
 		}
 	}
+	latest := nos[len(nos)-1]
+	sk, runs := vnSkel(latest)
+	if len(runs) == 0 {
+		return "", "the latest number of this type (" + latest + ") has no digits to count on"
+	}
 	var group [][]string
-	for _, s := range seen {
-		if k, r := vnParts(s.no); k == sk && len(r) == len(runs) {
+	for _, n := range nos {
+		k, r := vnSkel(n)
+		if k == sk && len(r) == len(runs) {
 			group = append(group, r)
+		} else if strings.Join(r, ",") == strings.Join(runs, ",") {
+			return "", "the numbers of this type differ by letters (" + n + ", " + latest + "), so the next one is not certain"
 		}
 	}
-	idx, most := len(runs)-1, 1
+	year := vnYearRuns(latest, ys, ye)
+	var cand, vary []int
 	for i := range runs {
+		if year[i] {
+			continue
+		}
+		cand = append(cand, i)
 		vals := map[string]bool{}
 		for _, r := range group {
 			vals[strings.TrimLeft(r[i], "0")] = true
 		}
-		if len(vals) > most || (len(vals) == most && most > 1) {
-			idx, most = i, len(vals)
+		if len(vals) > 1 {
+			vary = append(vary, i)
 		}
+	}
+	idx := -1
+	switch {
+	case len(vary) == 1:
+		idx = vary[0]
+	case len(vary) == 0 && len(cand) == 1:
+		idx = cand[0]
+	}
+	if idx < 0 {
+		return "", "which part of the number counts up is not certain (" + latest + ")"
+	}
+	if len(runs[idx]) > vnMaxDigits {
+		return "", "the number is too long to count on (" + latest + ")"
 	}
 	var top int64
 	for _, r := range group {
@@ -165,109 +283,253 @@ func nextVchNo(seen []vnSeen, taken map[string]bool) string {
 				same = false
 			}
 		}
-		if n, err := strconv.ParseInt(r[idx], 10, 64); err == nil && same && len(r[idx]) <= 15 && n > top {
+		if n, err := strconv.ParseInt(r[idx], 10, 64); err == nil && same && len(r[idx]) <= vnMaxDigits && n > top {
 			top = n
 		}
 	}
-	for n := top + 1; ; n++ {
-		c := build(idx, n, len(runs[idx]))
+	parts := strings.Split(sk, "\x00")
+	for n := top + 1; n < top+100000; n++ {
+		d := strconv.FormatInt(n, 10)
+		if len(d) < len(runs[idx]) {
+			d = strings.Repeat("0", len(runs[idx])-len(d)) + d
+		}
+		var b strings.Builder
+		for k, p := range parts {
+			b.WriteString(p)
+			if k < len(runs) {
+				if k == idx {
+					b.WriteString(d)
+				} else {
+					b.WriteString(runs[k])
+				}
+			}
+		}
+		c := b.String()
 		if len([]rune(c)) > vchNoMax {
-			c = strconv.FormatInt(n, 10)
+			return "", "the next number would be longer than 50 letters"
 		}
 		if !taken[strings.ToLower(c)] {
-			return c
+			return c, ""
 		}
 	}
+	return "", "no free number found"
 }
 
-// a voucher this fills: a new one (Create, or no action), with no VOUCHERNUMBER
-func vnWants(x string) bool {
-	h := reVnCreateOK.FindString(x)
-	if h == "" || strings.Contains(x, "<VOUCHERNUMBER>") || strings.Contains(x, "<VOUCHERNUMBER ") {
-		return false
+// --- the voucher
+
+// what the voucher needs: "add" (no VOUCHERNUMBER), "fill" (an empty one), "" (a new voucher with its number, or not a
+// new voucher: Alter, Delete, Cancel)
+func vnWants(x string) string {
+	h := reVnOpen.FindString(x)
+	if h == "" {
+		return ""
 	}
-	a := group(`ACTION="([^"]*)"`, h, 1)
-	return a == "" || strings.EqualFold(a, "Create")
+	if m := reVnAction.FindStringSubmatch(h); m != nil && m[1] != "" && !strings.EqualFold(m[1], "Create") {
+		return ""
+	}
+	m := reVnTag.FindStringSubmatch(x)
+	switch {
+	case m == nil:
+		return "add"
+	case m[1] == "/>" || strings.TrimSpace(m[2]) == "":
+		return "fill"
+	}
+	return ""
 }
 
-// the voucher with its number, where Tally's own export puts it
-func vnPut(x, no string) string {
+// the voucher with its number, where Tally's own export puts it; false when it could not be put
+func vnPut(x, no string) (string, bool) {
 	line := "<VOUCHERNUMBER>" + esc(no) + "</VOUCHERNUMBER>"
+	if loc := reVnTag.FindStringIndex(x); loc != nil {
+		return x[:loc[0]] + line + x[loc[1]:], true // an empty one, in its own place
+	}
 	after := "</VOUCHERTYPENAME>"
 	if strings.Contains(x, `OBJVIEW="`+payrollView+`"`) {
 		after = "</PARTYLEDGERNAME>"
 	}
 	i := strings.Index(x, after)
 	if i < 0 {
-		return x
+		return x, false
 	}
 	i += len(after)
 	if strings.HasPrefix(x[i:], "\n") {
-		return x[:i+1] + line + "\n" + x[i+1:]
+		return x[:i+1] + line + "\n" + x[i+1:], true
 	}
-	return x[:i] + line + x[i:]
+	return x[:i] + line + x[i:], true
 }
 
-// the request's vouchers with a number each where FinCom sent none (a copy of the items: FinCom's own XML is kept as
-// it is); id -> the number given
-func fillVchNumbers(company string, items []M) ([]M, map[string]string) {
-	given := map[string]string{}
-	var need bool
+// a number given to a request's voucher: kept or given back once Tally answered (vnSettle)
+type vnGiven struct {
+	no, tk, date, key string
+}
+
+// the request's vouchers with a number where FinCom sent none and the rules allow it (a copy of the items: FinCom's own
+// XML is kept as it is); id -> the number given; id -> why none was given (a type Tally numbers by hand)
+func fillVchNumbers(company string, items []M) ([]M, map[string]vnGiven, map[string]string) {
+	given, why := map[string]vnGiven{}, map[string]string{}
+	need := false
 	for _, it := range items {
-		if vnWants(str(it["xml"])) {
+		if !truthy(it["noNumber"]) && vnWants(str(it["xml"])) != "" {
 			need = true
 		}
 	}
 	if !need {
-		return items, given
+		return items, given, why
 	}
 	vnMu.Lock()
 	defer vnMu.Unlock()
-	copyNos := copyNumbersOf(company)
-	taken := map[string]map[string]bool{}
-	seenOf := map[string][]vnSeen{}
-	got := map[string][]string{}
-	out := make([]M, len(items))
+	out := append([]M{}, items...)
+	copyWhy, st := vnCopyWhy(company)
+	var ents []vnEnt
+	if copyWhy == "" {
+		if dir, err := companyDir(company); err == nil {
+			ents = vnCopyEnts(dir)
+		}
+	}
+	filled, ferr := vnFilledRead()
+	mine := obj(filled[companyKey(company)])
+	types := readObjFile(vnTypesFile(company))
+	ck := companyKey(company)
+	batch := map[string][]vnEnt{} // type|fy -> numbers given in this request
 	for i, it := range items {
-		out[i] = it
-		x := str(it["xml"])
-		if !vnWants(x) {
+		x, id := str(it["xml"]), str(it["id"])
+		if truthy(it["noNumber"]) || vnWants(x) == "" {
 			continue
 		}
 		d, vt := voucherDateType(x)
-		k := vnTypeKey(vt)
-		if _, ok := taken[k]; !ok {
-			taken[k] = map[string]bool{}
-			seenOf[k] = append([]vnSeen{}, copyNos[k]...)
-			for _, n := range vnFilledOf(company, vt) {
-				seenOf[k] = append(seenOf[k], vnSeen{"", 0, n})
-			}
-			for _, s := range seenOf[k] {
-				taken[k][strings.ToLower(s.no)] = true
+		tk := vnTypeKey(vt)
+		method := strings.TrimSpace(str(obj(types[tk])["method"]))
+		no, w := "", ""
+		fs, ys, ye := vnFY(d)
+		switch {
+		case method == "":
+			w = "how Tally numbers this voucher type is not known on this computer yet (its masters are read at the next Update now)"
+		case !strings.EqualFold(method, "Manual"):
+			continue // Tally numbers it (Automatic, Automatic (Manual Override), Multi-user Auto): sent as it is, no word
+		case fs == "":
+			w = "the entry has no date to find its financial year"
+		case copyWhy != "":
+			w = copyWhy
+		case ferr != nil:
+			w = "this computer's record of the numbers it gave (vchno-filled.json) cannot be read"
+		}
+		if w == "" {
+			// the same FinCom entry sent again: its own number again
+			if e := obj(mine[id]); e != nil && str(e["type"]) == tk && fyStartOf(str(e["date"])) == fs {
+				no = str(e["no"])
 			}
 		}
-		no := nextVchNo(seenOf[k], taken[k]) // (sorts the numbers seen: the latest last)
-		latest := ""
-		if l := seenOf[k]; len(l) > 0 {
-			latest = l[len(l)-1].no
+		if w == "" && no == "" {
+			var year []vnEnt
+			taken := map[string]bool{}
+			anyOfType := false
+			for _, e := range ents {
+				if e.tk == tk && fyStartOf(e.date) == fs {
+					anyOfType = true
+					year = append(year, e)
+					if e.no != "" {
+						taken[strings.ToLower(e.no)] = true
+					}
+				}
+			}
+			for _, v := range mine {
+				e := obj(v)
+				if str(e["type"]) == tk && fyStartOf(str(e["date"])) == fs {
+					year = append(year, vnEnt{tk, str(e["date"]), str(e["no"]), 0})
+					taken[strings.ToLower(str(e["no"]))] = true
+				}
+			}
+			for k := range vnHeld {
+				if p := strings.SplitN(k, "|", 4); len(p) == 4 && p[0] == ck && p[1] == tk && p[2] == fs {
+					year = append(year, vnEnt{tk, "99999999", p[3], 1 << 61})
+					taken[strings.ToLower(p[3])] = true
+				}
+			}
+			for _, e := range batch[tk+"|"+fs] {
+				year = append(year, e)
+				taken[strings.ToLower(e.no)] = true
+			}
+			numbered := false
+			for _, e := range year {
+				if e.no != "" {
+					numbered = true
+				}
+			}
+			switch {
+			case !numbered && anyOfType:
+				w = "the copy holds entries of this type in this financial year but none with a number"
+			case !numbered && str(st["from"]) > fs:
+				w = "the copy does not cover the whole financial year and holds no number of this type in it"
+			default:
+				no, w = nextVchNo(year, ys, ye, taken)
+			}
 		}
-		taken[k][strings.ToLower(no)] = true
-		seenOf[k] = append(seenOf[k], vnSeen{"99999999", 1 << 62, no}) // the next of this request follows it
-		got[k] = append(got[k], no)
+		if w != "" {
+			why[id] = "Tally numbers " + vt + " by hand; FinCom could not work out the next number: " + w + "."
+			if method == "" {
+				why[id] = "FinCom sent no voucher number for " + vt + ", and " + w + "."
+			}
+			writeLog("Posting: entry " + id + " (" + vt + ", " + d + ") sent without a voucher number: " + why[id])
+			continue
+		}
+		nx, ok := vnPut(x, no)
+		if !ok {
+			why[id] = "Tally numbers " + vt + " by hand; FinCom could not place the number in the entry."
+			writeLog("Posting: entry " + id + ": " + why[id])
+			continue
+		}
 		c := M{}
 		for kk, v := range it {
 			c[kk] = v
 		}
-		c["xml"] = vnPut(x, no)
+		c["xml"] = nx
 		out[i] = c
-		id := str(it["id"])
-		given[id] = no
-		w := "no number of this type in this company's copy: the first"
-		if latest != "" {
-			w = "the next of this type in this company's copy (" + latest + ")"
-		}
-		writeLog(fmt.Sprintf("Posting: entry %s (%s, %s) sent with voucher number %s, %s; FinCom sent none and Tally may number this type by hand", id, vt, d, no, w))
+		key := ck + "|" + tk + "|" + fs + "|" + no
+		vnHeld[key] = id
+		given[id] = vnGiven{no, tk, d, key}
+		batch[tk+"|"+fs] = append(batch[tk+"|"+fs], vnEnt{tk, "99999999", no, 1 << 62})
+		writeLog(fmt.Sprintf("Posting: entry %s (%s, %s) sent with voucher number %s: Tally numbers this type by hand and FinCom sent none", id, vt, d, no))
 	}
-	vnFilledAdd(company, got)
-	return out, given
+	return out, given, why
+}
+
+// once Tally answered: a number is kept when Tally made the entry or may have; given back otherwise (keep: id -> kept)
+func vnSettle(company string, given map[string]vnGiven, keep map[string]bool) {
+	if len(given) == 0 {
+		return
+	}
+	vnMu.Lock()
+	defer vnMu.Unlock()
+	filled, err := vnFilledRead()
+	ck := companyKey(company)
+	changed := false
+	for id, g := range given {
+		delete(vnHeld, g.key)
+		if !keep[id] || err != nil {
+			continue
+		}
+		mine := obj(filled[ck])
+		if mine == nil {
+			mine = M{}
+			filled[ck] = mine
+		}
+		mine[id] = M{"no": g.no, "type": g.tk, "date": g.date, "at": time.Now().Format(time.RFC3339Nano)}
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	mine := obj(filled[ck])
+	if len(mine) > vnFilledKeep {
+		type kv struct{ k, at string }
+		var l []kv
+		for k, v := range mine {
+			l = append(l, kv{k, str(obj(v)["at"])})
+		}
+		sort.Slice(l, func(i, j int) bool { return l[i].at < l[j].at })
+		for _, x := range l[:len(l)-vnFilledKeep] {
+			delete(mine, x.k)
+		}
+	}
+	_ = saveFile(vnFilledFile(), jsonText(filled))
 }

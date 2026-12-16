@@ -1,6 +1,6 @@
 # FinCom Bridge 2.5.31 – notes (branch next-bridge-2531, from 2.5.30)
 
-The version is 2.5.31 (util.go). **No request added**, and no new kind of request: Update now sends fewer of the
+The version is 2.5.31 (util.go). **No request added**, and no new kind of request (no migration applied; migration 232 written for the owner's OK): Update now sends fewer of the
 requests the bridge already sends, and a posting's Import carries one more element (VOUCHERNUMBER) inside the voucher.
 The allow-list's table and its hash are 2.5.30's. The same rules as before: no AI in the bridge, a request at most 2 s,
 one in flight, postings first, the typing gate (still giving way while someone types), only this user's own Tally,
@@ -12,11 +12,12 @@ Tally's Import Exceptions on the owner's Tally (154 "Voucher No. is missing", a 
 
 ## (a) Update now reads only the company it was pressed for
 
-- FinCom's page asks FinCom's cloud through tally-ingest's `{kind:"wake", what:"now", client}` (src/js/49-tally-cloud.js
+- FinCom's page asks FinCom's cloud through tally-ingest's `{kind:"wake", what:"now", client, press}` (src/js/49-tally-cloud.js
   `TCloud.wantUpdate`; every caller of `tally_want_update` goes this way). The cloud asks the same computers
-  `tally_want_update` wakes (server/tally-cloud/index.ts `wakeFor`, the rule `cosOf`) and, in the same write, keeps the
-  client's company in `tally_devices.info.nowFor` (no new table, column or migration).
-- The heartbeat's answer says `updateNow: {companies: [...]}` (server/tally-cloud/updatenow.js). A press from an older
+  `tally_want_update` wakes (server/tally-cloud/index.ts `wakeFor`, the rule `cosOf`) and merges the client's company
+  into `tally_devices.info.nowFor` (a person's press into `nowPress` too) with migration 232's `tally_now_for_add`
+  (written, not applied; without it: `want_update_at` alone, every company read, as before).
+- The heartbeat's answer says `updateNow: {companies: [...], press: [...]}` (server/tally-cloud/updatenow.js). A press from an older
   FinCom (the RPC alone), or one still to be told when a new press comes: plain `true`, every company, as before. An
   older bridge reads the object as true: every company, as before. A cloud before this answers 400 and FinCom asks the RPC.
 - The bridge (cloud.go, quick2531.go `wakeUpdateFor`) reads only those companies. The local `/keep {now}` reads the
@@ -26,8 +27,8 @@ Tally's Import Exceptions on the owner's Tally (154 "Voucher No. is missing", a 
 
 ## (b) A press ends the back-off; the heartbeat says why a run waits
 
-- A press clears the "leave Tally alone" back-off of the Tally its company is open in (every Tally when not known) and
-  its count of failures (quick2531.go `pressClearBackoff`). The typing gate is never touched: someone typing in Tally is
+- A person's press ends the "leave Tally alone" back-off of the Tally its company is open in (every Tally when not
+  known), once in 5 minutes a company, the count of failures kept (quick2531.go `pressClearBackoff`; see below). The typing gate is never touched: someone typing in Tally is
   still given way to. The bridge's own small check of a Tally still busy on an earlier request still holds a request back.
 - A run sleeping out a back-off wakes at the press (`sleepBackoff`); after a run, the upload of what was read looks for
   a queued press at each pass and lets it start at once (`keepUploadAfter`).
@@ -50,24 +51,57 @@ Tally's Import Exceptions on the owner's Tally (154 "Voucher No. is missing", a 
 - A quick pass is never "the whole year read" (`roundAt` unchanged), never a read-fault check, and its read guard goes
   without a count (the cloud keeps the year's).
 
-## (d) Any kind of entry: a voucher number when FinCom sends none
+## (d) Any kind of entry: a voucher number when FinCom sends none (reworked after the independent review)
 
-- Every voucher the bridge posts (post.go `sendImport`: bills, bank lines, journals, payroll; Create only, never an
-  Alter or Delete) with no VOUCHERNUMBER goes with the next number of its type in that company (vchno2531.go): worked
-  out from the bridge's own copy of the company's entries (its day files) and the numbers it gave before
-  (vchno-filled.json), nothing asked of Tally. The latest number's pattern is kept ("11" -> "12", "PAY/0099" ->
-  "PAY/0100", "IX2500637" -> "IX2500638", "A-8/26" -> "A-9/26": the run of digits that changes is the serial); "1" for
-  a type with no number seen; one more for each voucher of a request; never a number already seen for that type.
-- A number FinCom sent is kept as it is. FinCom's own XML is not changed (the record keys are the entries' FinCom ids).
+- A voucher the bridge posts (post.go `sendImport`: bills, bank lines, journals, payroll; Create only, the ACTION read
+  loosely; never an Alter, Delete or Cancel) with no VOUCHERNUMBER, or an empty one (`<VOUCHERNUMBER/>`), is given the
+  next number of its type (vchno2531.go) only when ALL of these hold; otherwise it goes as FinCom sent it, the reason is
+  logged and the result carries it (`numberWhy`; added to the words of an entry Tally sets aside):
+  - the type's numbering method, as the bridge last read it (FinComVoucherTypes in the masters read, kept in the
+    company's `vchtypes.json`; no request added), is **Manual**. Automatic, Automatic (Manual Override) and Multi-user
+    Auto: Tally numbers it, nothing said. Not known yet: not numbered;
+  - FinCom did not leave numbering to Tally for the company ("Leave voucher numbers to Tally", `co.vchNumbering ===
+    "tally"`): FinCom marks each voucher `noNumber` (src/js/24-tally-bridge.js `vchNoMark`, the bridge here and the
+    cloud's queue alike; the cloud keeps each voucher whole);
+  - this computer keeps the company's copy (its day files) and the copy is not older than its last read (its last day
+    book pass within 10 minutes of the last read; with ReadDays off the day book is never read, so nothing is numbered).
+    So a second computer posting into the same company, which keeps no copy, never numbers;
+  - the number is certain. Only the numbers of the voucher's financial year count (numbering restarts each year): the
+    latest number's pattern is kept, its serial the one run of digits that changes between that year's numbers, never a
+    year-looking run (24-25, 24/25, 2526, 2026, 26 in FY 2026-27). "11" -> "12", "PAY/0099" -> "PAY/0100",
+    "IX2500637" -> "IX2500638", "A-7/26" -> "A-8/26", "001/26-27" -> "002/26-27". Unsure, not numbered: two runs that
+    could be the serial, a letter serial (12A, 12B), no digits, more than 18 digits. "1" only when the copy covers the
+    whole year and holds no entry of that type in it; entries of the type with no number: not numbered.
+- One more for each voucher of a request; never a number seen for that type in that year (the copy's, the numbers out
+  with a request now, the bridge's own numbers kept). The same FinCom entry sent again gets its own number again.
+- A number is kept (`vchno-filled.json`) only when Tally made the entry or may have (no answer, needs review); a refused
+  or set-aside entry gives its number back. The record unreadable: nothing is numbered (never started over).
+- The copy's day files are read once while they do not change (cached by size and time).
 - Where it goes: payroll right after PARTYLEDGERNAME (Tally's own export, payroll244 PR-NOV); any other voucher right
-  after VOUCHERTYPENAME (FinCom's own builder). The payroll shape (payrollimport.go, and the app's validatePayrollXml)
-  takes an optional VOUCHERNUMBER there: plain text, escaped, 1 to 50 letters, no line break; anywhere else refused.
-- One log line per number given; the post result carries it (`vchNumber`, `numberGiven`).
+  after VOUCHERTYPENAME (FinCom's own builder); an empty one in its own place. The payroll shape (payrollimport.go, and
+  the app's validatePayrollXml) takes an optional VOUCHERNUMBER there: plain text, escaped, 1 to 50 letters, no line
+  break; anywhere else refused.
+- One log line per number given or not given; the post result carries it (`vchNumber`, `numberGiven` when kept).
 - Tally's reply to an import that Tally set aside carries only the count (EXCEPTIONS, no LINEERROR): the bridge cannot
-  tell "Voucher No. is missing" from "Referenced master is missing". Such a result is marked `parked: true` and its
-  words say Tally keeps it in its Import Exceptions list. A parked entry is NOT in the books: the settle and retire
-  rules are unchanged.
+  tell "Voucher No. is missing" from "Referenced master is missing". An entry still not confirmed after the part's read
+  back, in such a request, is marked `parked: true` and its words say Tally keeps it in its Import Exceptions list. A
+  parked entry is NOT in the books: the settle and retire rules are unchanged.
+
+## The review's other changes
+
+- (a) The press merges only `nowFor` (and `nowPress`) into the computer's record, in one UPDATE with the row locked:
+  **migration 232 (`tally_now_for_add`), written, NOT applied** (add-only, idempotent, lock_timeout, SECURITY DEFINER,
+  search_path public, pg_temp, service role only). Without it tally-ingest sets `want_update_at` alone and the bridge
+  reads every company, as before 2.5.31; the press never writes the record whole. Two presses keep both companies. A
+  heartbeat that read the record before the press and writes it after can still drop `nowFor`: that press is then
+  answered as plain true (every company), never as the wrong company.
+- (b) Only a person's press ends the back-off (`press` from the Update now button, Refresh books, Books' Update from
+  Tally, payroll's press through tallyUpdateNow; never FinCom's own read before a posting, the 45-second fallback or
+  Send ledgers), at most once every 5 minutes a company (`PressClearMin`), and the count of failures is kept.
+- (c) The 7-day window: an entry deleted, or moved to another date, more than 7 days back is put right by the nightly
+  or daily whole-year read, not by Update now. TDSDeskKeepList (undated, above the last read's change number) is timed
+  on the biggest test company on the test sheet (item 2).
 
 ## Not changed
 
-No migration. No request added; the allow-list's table and hash as 2.5.30's. Every other request shape as 2.5.30's.
+No migration applied (232 is for the owner's OK; without it everything works, Update now reading every company). No request added; the allow-list's table and hash as 2.5.30's. Every other request shape as 2.5.30's.

@@ -28,7 +28,10 @@ ok(j.ok === false && apis.length === 0, "no computer asked: ok false, the RPC no
 ingest = async () => { const e = new Error("Say what: open, active or ledgers."); e.status = 400; throw e; };
 j = await TCloud.rpc("tally_want_update", { p_client: "c-made-up" });
 ok(apis.length === 1 && apis[0][0] === "rpc/tally_want_update" && apis[0][1].p_client === "c-made-up" && j.ok === true && j.devices === 2, "an older cloud: tally_want_update as before (" + JSON.stringify(apis) + ")");
+j = await TCloud.rpc("tally_want_update", { p_client: "c-made-up", press: true });
+ok(JSON.stringify(posts[posts.length - 1][0]) === '{"kind":"wake","what":"now","client":"c-made-up","press":true}' && JSON.stringify(apis[apis.length - 1][1]) === '{"p_client":"c-made-up"}',
+  "a person's press: press in the wake; the RPC (an older cloud) gets the client only (" + JSON.stringify(apis) + ")");
 await TCloud.rpc("tally_status", { p_client: "c-made-up" });
-ok(apis.length === 2 && apis[1][0] === "rpc/tally_status" && posts.length === 3, "any other function: the RPC as before");
+ok(apis.length === 3 && apis[2][0] === "rpc/tally_status" && posts.length === 4, "any other function: the RPC as before");
 console.log(fails ? "\nFAILED: " + fails : "\nPASSED");
 process.exit(fails ? 1 : 0);

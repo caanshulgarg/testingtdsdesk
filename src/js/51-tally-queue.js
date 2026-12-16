@@ -68,7 +68,7 @@ const CloudPost = {
     const target = typeof TCloud.postTargetFor === "function" ? TCloud.postTargetFor(cid) : "";
     // the owner's rule of 05-Oct-2026: this browser's own bridge, not linked yet, is linked to the member first
     if (target && typeof TCloud.linkIfLocal === "function") await TCloud.linkIfLocal(target);
-    const args = {p_id: id, p_client: cid, p_payload: {masters: payload.masters || [], vouchers: payload.vouchers || [], ledger: payload.ledger || ""}};
+    const args = {p_id: id, p_client: cid, p_payload: {masters: payload.masters || [], vouchers: typeof vchNoMark === "function" ? vchNoMark(S.companies && S.companies[cid], payload.vouchers) : payload.vouchers || [], ledger: payload.ledger || ""}};
     // review M3: the bridge is named with its computer (the cloud checks the bridge id is bound to it)
     const trow = target ? TCloud.bridgesHeard().find(x => x.id === target) : null;
     const r = target ? await TCloud.rpc("tally_post_enqueue_to", Object.assign(args, {p_target: target, p_device: trow ? trow.device.id : null})) : await TCloud.rpc("tally_post_enqueue", args);

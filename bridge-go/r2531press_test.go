@@ -190,15 +190,21 @@ func TestR2531PressEndsBackoffNotTyping(t *testing.T) {
 	}
 	busy, _ := keepNowFake(t)
 	busy.Store(true)
+	// FinCom's own read (no person's press, e.g. before a posting): the back-off stands
 	wakeUpdate(zz)
+	time.Sleep(300 * time.Millisecond)
+	if anyBackoff().IsZero() {
+		t.Fatal("a press no person made ended the back-off")
+	}
+	wakeUpdatePress(zz, true)
 	if !anyBackoff().IsZero() || logLines("Update now pressed: Tally is no longer left alone") != 1 {
 		t.Fatalf("the press did not end the back-off: %v\n%s", anyBackoff(), readText(logFile()))
 	}
 	bgMu.Lock()
 	n := bgBack[f.port].n
 	bgMu.Unlock()
-	if n != 0 {
-		t.Fatalf("the failures' count kept: %d", n)
+	if n != 2 {
+		t.Fatalf("the failures' count not kept: %d", n)
 	}
 	time.Sleep(1500 * time.Millisecond)
 	if f.n("Day Book") != 0 || f.n("FinComCompany") != 0 {
@@ -212,6 +218,17 @@ func TestR2531PressEndsBackoffNotTyping(t *testing.T) {
 	if f.n("FinComCompany") == 0 {
 		t.Fatal("nothing read once Tally was free")
 	}
+	// a second press within 5 minutes: a new back-off stands (the read above went well: the count started again, as before)
+	setBgBackoff(f.port)
+	busy.Store(true)
+	wakeUpdatePress(zz, true)
+	if anyBackoff().IsZero() || logLines("Update now pressed: Tally is no longer left alone") != 1 {
+		t.Fatal("a second press within 5 minutes ended the back-off")
+	}
+	clearBgBackoff(f.port)
+	pressGen.Add(1)
+	busy.Store(false)
+	waitIdle(t)
 }
 
 // (b) a run sleeping out a back-off is woken by a press at once (before 2.5.31 it slept to the end), and the beat says it
@@ -239,7 +256,7 @@ func TestR2531PressWakesBackoffSleep(t *testing.T) {
 		t.Fatalf("Tally asked while left alone: %v", f.ids())
 	}
 	t0 := time.Now()
-	wakeUpdate(zz)
+	wakeUpdatePress(zz, true)
 	waitIdle(t)
 	if f.n("FinComCompany") == 0 || time.Since(t0) > 30*time.Second {
 		t.Fatalf("the run read %d checks after %s", f.n("FinComCompany"), time.Since(t0))
@@ -296,13 +313,24 @@ func TestR2531BeatUpdateNowCompanies(t *testing.T) {
 	if logLines("Update from Tally: asked for now, for "+zz+" only") != 1 {
 		t.Fatalf("not for the company pressed:\n%s", readText(logFile()))
 	}
+	// a person's press (press): its Tally no longer left alone
+	setBgBackoff(f.port)
+	c.mu.Lock()
+	c.beatReply = M{"updateNow": M{"companies": []any{zz}, "press": []any{zz}}}
+	c.mu.Unlock()
+	beatOnce()
+	time.Sleep(300 * time.Millisecond)
+	waitIdle(t)
+	if logLines("Update now pressed: Tally is no longer left alone") != 1 {
+		t.Fatalf("a person's press from the cloud did not end the back-off:\n%s", readText(logFile()))
+	}
 	c.mu.Lock()
 	c.beatReply = M{"updateNow": true}
 	c.mu.Unlock()
 	beatOnce()
 	time.Sleep(300 * time.Millisecond)
 	waitIdle(t)
-	if logLines("Update from Tally: asked for now") < 2 || logLines("Update from Tally: asked for now, for") != 1 {
+	if logLines("Update from Tally: asked for now") < 3 || logLines("Update from Tally: asked for now, for") != 2 {
 		t.Fatalf("plain true: every company, as before:\n%s", readText(logFile()))
 	}
 }
@@ -352,7 +380,7 @@ func TestR2531LocalKeepNowCompany(t *testing.T) {
 	f := newStandTally(t)
 	standBridge(t, f, `,"Key":"tray-test-key"`)
 	liveFrom(today())
-	if code, res := callLocal(t, "POST", "/keep?company="+strings.ReplaceAll(zz, " ", "%20"), "", `{"now":true}`); code != 200 {
+	if code, res := callLocal(t, "POST", "/keep?company="+strings.ReplaceAll(zz, " ", "%20"), "", `{"now":true,"press":true}`); code != 200 {
 		t.Fatalf("/keep: %d %v", code, res)
 	}
 	time.Sleep(100 * time.Millisecond)

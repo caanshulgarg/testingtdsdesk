@@ -129,6 +129,12 @@ func bridgeFor(t *testing.T, s *standIn, extra string) string {
 	// 2.5.14: the stand cloud says every company linked; the masters read a new link starts (cloud.go linkedWake) is not
 	// started in these tests (r2514_test.go tests it): they count their own runs and requests
 	linkedWakeSeen = func(string) {}
+	pressMu.Lock() // 2.5.31: a person's press ends the back-off once in 5 minutes a company: per test
+	pressClear = map[string]time.Time{}
+	pressMu.Unlock()
+	vnMu.Lock() // 2.5.31: the voucher numbers out with a request, the copy's files read (vchno2531.go): per test
+	vnHeld, vnFiles = map[string]string{}, map[string]vnFile{}
+	vnMu.Unlock()
 	dir := t.TempDir()
 	booksFromMu.Lock()
 	booksFromHeld, booksFromSaid, booksFromAsk = map[string]string{}, map[string]bool{}, map[string]time.Time{} // 2.5.0: each company's books-from, per test
@@ -347,8 +353,13 @@ func TestBackoffSendsNothing(t *testing.T) {
 	}
 	// 2.5.31 (the owner's "Ok" of 16-Dec-2026): a person's press of Update now ends the back-off and the run goes on to
 	// Tally (before 2.5.31 it waited the back-off out); this Tally is still on the request it did not answer, so the
-	// bridge's own small check holds the request back, and the back-off starts again (from its first step)
-	wakeUpdate("")
+	// bridge's own small check holds the request back, and the back-off starts again (its count going on)
+	wakeUpdate("") // FinCom's own read (no person pressed it): Tally still left alone
+	waitIdle(t)
+	if n := s.count(""); n != sent {
+		t.Fatalf("a read no person pressed went to Tally during the back-off: %v", s.reqs[sent:])
+	}
+	wakeUpdatePress(zz, true)
 	waitIdle(t)
 	if logLines("Update now pressed: Tally is no longer left alone") != 1 || logLines("Leaving Tally alone until") != 2 || logLines("is busy: it did not answer a request") != 1 {
 		t.Fatalf("the press did not end the back-off:\n%s", readText(logFile()))

@@ -9,8 +9,9 @@ const pg = (ms) => iso(ms).replace("Z", "+00:00");   // as PostgREST gives a tim
 
 ok(updateNowAnswer(null, null, {}) === false, "nothing pressed: false");
 ok(updateNowAnswer(pg(T), pg(T), { "A CO": iso(T) }) === false, "told already: false");
-ok(JSON.stringify(updateNowAnswer(pg(T), null, { "A CO": iso(T) })) === '{"companies":["A CO"]}', "a press with its company: that company");
-ok(JSON.stringify(updateNowAnswer(pg(T + 5), pg(T - 10), { "B CO": iso(T), "A CO": iso(T + 5), "OLD CO": iso(T - 20) })) === '{"companies":["A CO","B CO"]}', "presses since the last told only, sorted");
+ok(JSON.stringify(updateNowAnswer(pg(T), null, { "A CO": iso(T) })) === '{"companies":["A CO"],"press":[]}', "a press with its company: that company");
+ok(JSON.stringify(updateNowAnswer(pg(T + 5), pg(T - 10), { "B CO": iso(T), "A CO": iso(T + 5), "OLD CO": iso(T - 20) })) === '{"companies":["A CO","B CO"],"press":[]}', "presses since the last told only, sorted");
+ok(JSON.stringify(updateNowAnswer(pg(T + 5), pg(T - 10), { "B CO": iso(T), "A CO": iso(T + 5) }, { "A CO": iso(T + 5), "OLD CO": iso(T - 20), "C CO": iso(T) })) === '{"companies":["A CO","B CO"],"press":["A CO"]}', "a person's press: its company in press (only those pressed since, of the companies)");
 ok(updateNowAnswer(pg(T + 5), null, { "A CO": iso(T) }) === true, "the last press named no company (an older FinCom): true");
 ok(updateNowAnswer(pg(T), null, { "A CO": iso(T), [NOW_ALL]: iso(T) }) === true, "an older press kept as every company: true");
 ok(updateNowAnswer(pg(T), null, null) === true && updateNowAnswer(pg(T), null, []) === true, "no record kept: true");

@@ -80,12 +80,12 @@ function UpdateNow({ primary }) {
     setBusy(true); setSaid(null);
     // (the bridge here: "Asked" only once it answered, the same ask as doAct keepNow: LK.keepSet, which keeps its answer)
     if (here) { const t0 = Date.now();
-      try { if (typeof LK === "object" && LK.keepSet) await LK.keepSet({ now: true }, "Updating from Tally now. The books here follow in a few minutes."); else doAct("keepNow"); } catch (e) { /* said below */ }
+      try { if (typeof LK === "object" && LK.keepSet) await LK.keepSet({ now: true, press: true }, "Updating from Tally now. The books here follow in a few minutes."); else doAct("keepNow"); } catch (e) { /* said below */ }
       const k = (S.setupKeep || {})[cid]; setBusy(false);
       setSaid(typeof LK !== "object" || (k && k.at >= t0) ? { text: "Asked FinCom Bridge on this computer to update now; the books here follow in a few minutes." }
         : { bad: true, text: "Not asked: FinCom Bridge on this computer did not do it. Check that it is running, then try again." });
       return; }
-    try { const j = await TCloud.rpc("tally_want_update", { p_client: cid });
+    try { const j = await TCloud.rpc("tally_want_update", { p_client: cid, press: true });
       setSaid(j && j.ok ? { text: "Asked: the Tally computer starts within a minute; the books here follow in a few minutes." } : { bad: true, text: "Not asked: no Tally computer is linked to this client yet. Link it on the Tally page." }); }
     catch (e) { const m = String((e && e.message) || e || ""); setSaid({ bad: true, text: /not allowed|42501/i.test(m) ? "Only an owner or staff of the firm can do this." : /PGRST202|schema cache|does not exist/i.test(m) ? "FinCom’s cloud is not ready for this yet. Try again later." : "Couldn’t reach FinCom. Check the internet and try again." }); }
     finally { setBusy(false); }

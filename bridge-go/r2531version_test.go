@@ -48,7 +48,7 @@ func TestR2531Version(t *testing.T) {
 		}
 	}
 	notes := strings.Join(strings.Fields(readText("../docs/bridge-2.5.31-notes.md")), " ")
-	for _, w := range []string{"No request added", "updateNow: {companies: [...]}", "typing gate", "keepWait", "last 7 days", "KeepQuickDays", "VOUCHERNUMBER", "parked: true",
+	for _, w := range []string{"No request added", "updateNow: {companies: [...], press: [...]}", "migration 232", "NOT applied", "Manual", "typing gate", "keepWait", "last 7 days", "KeepQuickDays", "VOUCHERNUMBER", "parked: true",
 		"make adjustment in our system to allow any kind of entry", "No migration", "tally.ini"} {
 		if !strings.Contains(notes, w) {
 			t.Errorf("the 2.5.31 notes do not say %q", w)

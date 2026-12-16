@@ -1,8 +1,10 @@
 package main
 
-// 2.5.31 (the owner's decision of 16-Dec-2026: "make adjustment in our system to allow any kind of entry"): a voucher
-// FinCom sends without a number goes with the next number of its type (vchno2531.go); the payroll shape takes an optional
-// VOUCHERNUMBER where Tally's export puts it; an import Tally sets aside with no word is marked parked. Made-up data only.
+// 2.5.31 (the owner's decision of 16-Dec-2026: "make adjustment in our system to allow any kind of entry"; the
+// independent review of 2.5.31): a voucher FinCom sends without a number goes with the next number of its type only when
+// Tally numbers that type by hand (Manual), FinCom did not leave numbering to Tally, this computer's copy is current and
+// the number is certain (vchno2531.go); the payroll shape takes an optional VOUCHERNUMBER where Tally's export puts it;
+// an import Tally sets aside with no word is marked parked. Made-up data only.
 
 import (
 	"os"
@@ -10,36 +12,44 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestR2531NextVchNoPatterns(t *testing.T) {
-	s := func(d, no string) vnSeen { return vnSeen{d, 0, no} }
+	e := func(d, no string) vnEnt { return vnEnt{"t", d, no, 0} }
 	cases := []struct {
-		seen []vnSeen
-		want string
+		seen []vnEnt
+		want string // "" : not numbered
 	}{
-		{[]vnSeen{s("20261201", "9"), s("20261202", "11"), s("20261203", "10")}, "12"},
-		{[]vnSeen{s("20261201", "PAY/0098"), s("20261202", "PAY/0099")}, "PAY/0100"},
-		{[]vnSeen{s("20261201", "IX2500636"), s("20261202", "IX2500637")}, "IX2500638"},
+		{[]vnEnt{e("20261201", "9"), e("20261202", "11"), e("20261203", "10")}, "12"},
+		{[]vnEnt{e("20261201", "PAY/0098"), e("20261202", "PAY/0099")}, "PAY/0100"},
+		{[]vnEnt{e("20261201", "IX2500636"), e("20261202", "IX2500637")}, "IX2500638"},
 		{nil, "1"},
-		{[]vnSeen{s("20261201", "ABC")}, "1"},
-		{[]vnSeen{s("20261201", "A-7/26"), s("20261202", "A-8/26")}, "A-9/26"},
-		// the latest entry's pattern; the highest of that pattern
-		{[]vnSeen{s("20261101", "50"), s("20261201", "SAL-03"), s("20261130", "SAL-05")}, "SAL-06"},
-		{[]vnSeen{s("20261201", "0009")}, "0010"},
-		{[]vnSeen{s("20261201", "INV#12")}, "INV#13"},
+		{[]vnEnt{e("20261201", "ABC")}, ""},
+		{[]vnEnt{e("20261201", "A-7/26")}, "A-8/26"},                                  // alone: 26 is FY 2026-27's year
+		{[]vnEnt{e("20261201", "A-7/26"), e("20261202", "A-8/26")}, "A-9/26"},          // the run that changes
+		{[]vnEnt{e("20261201", "001/26-27"), e("20261202", "002/26-27")}, "003/26-27"}, // never the year pair
+		{[]vnEnt{e("20261201", "001/26-27")}, "002/26-27"},
+		{[]vnEnt{e("20261201", "SAL/2627/0007")}, "SAL/2627/0008"},
+		{[]vnEnt{e("20261201", "INV-2026-41")}, "INV-2026-42"},
+		{[]vnEnt{e("20261201", "0009")}, "0010"},
+		{[]vnEnt{e("20261201", "INV#12")}, "INV#13"},
+		{[]vnEnt{e("20261201", "12A"), e("20261202", "12B")}, ""},  // a letter serial: unsure
+		{[]vnEnt{e("20261201", "5/77"), e("20261202", "6/78")}, ""}, // two runs change: unsure
+		{[]vnEnt{e("20261201", "3-41")}, ""},                        // two runs, neither a year: unsure
+		{[]vnEnt{e("20261201", "123456789012345678901")}, ""},       // 21 digits
 	}
 	for _, c := range cases {
-		if got := nextVchNo(append([]vnSeen{}, c.seen...), map[string]bool{}); got != c.want {
-			t.Errorf("%v: %q, want %q", c.seen, got, c.want)
+		got, why := nextVchNo(append([]vnEnt{}, c.seen...), "26", "27", map[string]bool{})
+		if got != c.want || (got == "" && why == "") {
+			t.Errorf("%v: %q (%s), want %q", c.seen, got, why, c.want)
 		}
 	}
-	if got := nextVchNo([]vnSeen{s("20261201", "11")}, map[string]bool{"12": true, "13": true}); got != "14" {
+	if got, _ := nextVchNo([]vnEnt{e("20261201", "11")}, "26", "27", map[string]bool{"12": true, "13": true}); got != "14" {
 		t.Fatalf("a number seen is never used again: %q", got)
 	}
 }
 
-// the copy's day files: two types numbered, one not
 func vnCopy(t *testing.T, days map[string]string) {
 	t.Helper()
 	dir := syncFolder(zz)
@@ -68,40 +78,65 @@ func vnVoucher(vt, id, no string) string {
 		"<PARTYLEDGERNAME>Bank Made Up</PARTYLEDGERNAME>\n<NARRATION>made up | TDSDesk:" + id + "</NARRATION>\n</VOUCHER>\n"
 }
 
+// the company kept here, its day book read just now, its voucher types' numbering methods as the masters read gave them
+func vnKept(t *testing.T, from string, methods map[string]string) {
+	t.Helper()
+	dir := syncFolder(zz)
+	_ = os.MkdirAll(filepath.Join(dir, "days"), 0o755)
+	saveKeepState(dir, M{"company": zz, "from": from, "next": from, "slice": 31, "phase": "live", "months": M{}, "skipped": []any{}, "roundAt": nowS(), "readAt": nowS()})
+	var rows []any
+	for n, m := range methods {
+		rows = append(rows, []any{"g-" + n, 1, 1, n, n, m})
+	}
+	vnTypesNote(zz, rows)
+}
+
 func TestR2531FillVchNumbers(t *testing.T) {
 	f := newStandTally(t)
 	standBridge(t, f, "")
+	vnKept(t, "20260401", map[string]string{"Payment": "Manual", "Receipt": "Manual", "Payroll": "Manual", "Journal": "Automatic", "Contra": "Automatic (Manual Override)"})
 	vnCopy(t, map[string]string{
-		"20261201": "<ENVELOPE>" + vnHead("Payment", "20261201", "PAY/0098", 5) + vnHead("Receipt", "20261201", "", 6) + "</ENVELOPE>",
+		"20260320": "<ENVELOPE>" + vnHead("Payment", "20260320", "PAY/0500", 2) + "</ENVELOPE>", // last year's: not counted
+		"20261201": "<ENVELOPE>" + vnHead("Payment", "20261201", "PAY/0098", 5) + "</ENVELOPE>",
 		"20261210": "<ENVELOPE>" + vnHead("Payment", "20261210", "PAY/0099", 9) + vnHead("Payroll", "20261130", "IX2500637", 10) + "</ENVELOPE>",
 	})
-	pr := strings.Replace(payrollFixture(t), "TDSDesk:", "TDSDesk:x", 1)
+	pr := strings.Replace(payrollFixture(t), "<DATE>20261031</DATE>\n<EFFECTIVEDATE>20261031</EFFECTIVEDATE>", "<DATE>20261216</DATE>\n<EFFECTIVEDATE>20261216</EFFECTIVEDATE>", 1)
 	items := []M{
 		{"id": "p1", "xml": vnVoucher("Payment", "p1", "")},
 		{"id": "p2", "xml": vnVoucher("Payment", "p2", "")},
 		{"id": "p3", "xml": vnVoucher("Payment", "p3", "MINE/7")},
 		{"id": "r1", "xml": vnVoucher("Receipt", "r1", "")},
 		{"id": "pr", "xml": pr},
-		{"id": "alt", "xml": strings.Replace(vnVoucher("Payment", "alt", ""), `ACTION="Create"`, `ACTION="Alter"`, 1)},
+		{"id": "alt", "xml": strings.Replace(vnVoucher("Payment", "alt", ""), `ACTION="Create"`, `ACTION = 'Alter'`, 1)},
+		{"id": "j1", "xml": vnVoucher("Journal", "j1", "")},
+		{"id": "c1", "xml": vnVoucher("Contra", "c1", "")},
+		{"id": "nn", "xml": vnVoucher("Payment", "nn", ""), "noNumber": true},
+		{"id": "e1", "xml": strings.Replace(vnVoucher("Payment", "e1", ""), "<PARTYLEDGERNAME>", "<VOUCHERNUMBER/>\n<PARTYLEDGERNAME>", 1)},
+		{"id": "u1", "xml": vnVoucher("Sales", "u1", "")},
 	}
-	out, given := fillVchNumbers(zz, items)
-	want := map[string]string{"p1": "PAY/0100", "p2": "PAY/0101", "r1": "1", "pr": "IX2500638"}
+	out, given, why := fillVchNumbers(zz, items)
+	want := map[string]string{"p1": "PAY/0100", "p2": "PAY/0101", "e1": "PAY/0102", "r1": "1", "pr": "IX2500638"}
 	for id, n := range want {
-		if given[id] != n {
-			t.Errorf("%s: %q, want %q", id, given[id], n)
+		if given[id].no != n {
+			t.Errorf("%s: %q, want %q (%s)", id, given[id].no, n, why[id])
 		}
 	}
-	if _, ok := given["p3"]; ok || str(out[2]["xml"]) != str(items[2]["xml"]) {
-		t.Fatal("a number FinCom sent was changed")
+	for _, id := range []string{"p3", "alt", "j1", "c1", "nn", "u1"} {
+		if _, ok := given[id]; ok {
+			t.Errorf("%s numbered", id)
+		}
 	}
-	if _, ok := given["alt"]; ok || strings.Contains(str(out[5]["xml"]), "VOUCHERNUMBER") {
-		t.Fatal("an Alter was numbered")
+	if !strings.Contains(why["u1"], "not known on this computer yet") || why["j1"] != "" || why["nn"] != "" {
+		t.Fatalf("the reasons: %v", why)
 	}
-	if strings.Contains(str(items[0]["xml"]), "VOUCHERNUMBER") {
-		t.Fatal("FinCom's own XML was changed (a copy is sent)")
+	if str(out[2]["xml"]) != str(items[2]["xml"]) || strings.Contains(str(out[5]["xml"]), "VOUCHERNUMBER") || strings.Contains(str(items[0]["xml"]), "VOUCHERNUMBER") {
+		t.Fatal("FinCom's number, an Alter, or FinCom's own XML changed")
+	}
+	if x := str(out[9]["xml"]); strings.Count(x, "VOUCHERNUMBER") != 2 || !strings.Contains(x, "<VOUCHERNUMBER>PAY/0102</VOUCHERNUMBER>\n<PARTYLEDGERNAME>") {
+		t.Fatalf("the empty number filled in its place: %s", x)
 	}
 	if !strings.Contains(str(out[0]["xml"]), "<VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>\n<VOUCHERNUMBER>PAY/0100</VOUCHERNUMBER>\n<PARTYLEDGERNAME>") {
-		t.Fatalf("the number's place in a voucher: %s", str(out[0]["xml"]))
+		t.Fatalf("the number's place: %s", str(out[0]["xml"]))
 	}
 	px := str(out[4]["xml"])
 	if !strings.Contains(px, "</PARTYLEDGERNAME>\n<VOUCHERNUMBER>IX2500638</VOUCHERNUMBER>\n<PERSISTEDVIEW>") || payrollVoucherShape(px) != "" || checkAllowed(payrollEnv(px)) != nil {
@@ -110,13 +145,59 @@ func TestR2531FillVchNumbers(t *testing.T) {
 	if checkAllowed(importEnvelope("Vouchers", zz, `<TALLYMESSAGE xmlns:UDF="TallyUDF">`+str(out[0]["xml"])+"</TALLYMESSAGE>")) != nil {
 		t.Fatal("a voucher with the number given is refused")
 	}
-	if logLines("sent with voucher number PAY/0100, the next of this type in this company's copy (PAY/0099)") != 1 || logLines("sent with voucher number 1, no number of this type") != 1 {
+	// while out with a request, a number is never given twice
+	_, g2, _ := fillVchNumbers(zz, []M{{"id": "p4", "xml": vnVoucher("Payment", "p4", "")}})
+	if g2["p4"].no != "PAY/0103" {
+		t.Fatalf("while the first request is out: %v", g2)
+	}
+	vnSettle(zz, g2, map[string]bool{"p4": false}) // refused or set aside: given back
+	// Tally made p1, p2, e1, pr; r1 was refused: its number given back
+	vnSettle(zz, given, map[string]bool{"p1": true, "p2": true, "e1": true, "pr": true, "r1": false})
+	_, g3, _ := fillVchNumbers(zz, []M{{"id": "p5", "xml": vnVoucher("Payment", "p5", "")}, {"id": "r2", "xml": vnVoucher("Receipt", "r2", "")},
+		{"id": "p1", "xml": vnVoucher("Payment", "p1", "")}})
+	if g3["p5"].no != "PAY/0103" || g3["r2"].no != "1" || g3["p1"].no != "PAY/0100" {
+		t.Fatalf("after Tally answered: %v (p5 the next after those kept, r1's 1 given back, p1 sent again: its own)", g3)
+	}
+	vnSettle(zz, g3, map[string]bool{})
+	// the record unreadable: nothing numbered, never started over
+	_ = os.WriteFile(vnFilledFile(), []byte("{not json"), 0o644)
+	if _, g4, w4 := fillVchNumbers(zz, []M{{"id": "p6", "xml": vnVoucher("Payment", "p6", "")}}); len(g4) != 0 || !strings.Contains(w4["p6"], "cannot be read") {
+		t.Fatalf("an unreadable record: %v %v", g4, w4)
+	}
+	if logLines("entry p2 (Payment, 20261216) sent with voucher number PAY/0101") != 1 || logLines("sent without a voucher number") < 2 {
 		t.Fatalf("the log:\n%s", readText(logFile()))
 	}
-	// the next request: the numbers given before are never given again (the copy does not have them yet)
-	_, g2 := fillVchNumbers(zz, []M{{"id": "p4", "xml": vnVoucher("Payment", "p4", "")}, {"id": "r2", "xml": vnVoucher("Receipt", "r2", "")}})
-	if g2["p4"] != "PAY/0102" || g2["r2"] != "2" {
-		t.Fatalf("the next request: %v", g2)
+}
+
+// B2: no copy, a copy older than its last read, entries of the type with no number, a year the copy does not cover
+func TestR2531NoNumberWithoutACurrentCopy(t *testing.T) {
+	f := newStandTally(t)
+	standBridge(t, f, "")
+	one := func(vt string) (vnGiven, string) {
+		_, g, w := fillVchNumbers(zz, []M{{"id": "x1", "xml": vnVoucher(vt, "x1", "")}})
+		vnSettle(zz, g, map[string]bool{})
+		return g["x1"], w["x1"]
+	}
+	vnTypesNote(zz, []any{[]any{"g", 1, 1, "Payment", "Payment", "Manual"}, []any{"g2", 2, 2, "Receipt", "Receipt", "Manual"}})
+	if g, w := one("Payment"); g.no != "" || !strings.Contains(w, "keeps no copy") {
+		t.Fatalf("no copy: %v %q", g, w)
+	}
+	vnKept(t, "20260401", map[string]string{"Payment": "Manual", "Receipt": "Manual"})
+	dir := syncFolder(zz)
+	st := readKeepState(dir)
+	st["roundAt"] = time.Now().Add(-2 * time.Hour).Format("2006-01-02T15:04:05")
+	saveKeepState(dir, st)
+	if g, w := one("Payment"); g.no != "" || !strings.Contains(w, "older than its last read") {
+		t.Fatalf("a stale copy: %v %q", g, w)
+	}
+	vnKept(t, "20260401", map[string]string{"Payment": "Manual", "Receipt": "Manual"})
+	vnCopy(t, map[string]string{"20261201": "<ENVELOPE>" + vnHead("Payment", "20261201", "", 3) + "</ENVELOPE>"})
+	if g, w := one("Payment"); g.no != "" || !strings.Contains(w, "none with a number") {
+		t.Fatalf("entries with no number: %v %q", g, w)
+	}
+	vnKept(t, "20261101", map[string]string{"Payment": "Manual", "Receipt": "Manual"})
+	if g, w := one("Receipt"); g.no != "" || !strings.Contains(w, "does not cover the whole financial year") {
+		t.Fatalf("a copy from November: %v %q", g, w)
 	}
 }
 
@@ -151,10 +232,12 @@ func TestR2531PayrollShapeNumber(t *testing.T) {
 }
 
 // through the posting itself: the number reaches Tally and comes back in the result; one Tally sets aside is parked
+// (only once the read back did not find it) and gives its number back
 func TestR2531PostGivesNumberAndParked(t *testing.T) {
 	td := today()
 	f := newStandTally(t)
 	standBridge(t, f, "")
+	vnKept(t, fyStartOf(td), map[string]string{"Journal": "Manual"})
 	x := strings.Replace(finVoucher("vn1", fgParty, "EV-1", td, "3.00"), "<VOUCHERNUMBER>EV-1</VOUCHERNUMBER>", "", 1)
 	r := postOne(t, "vn1", x)
 	if r["ok"] != true || str(r["vchNumber"]) != "1" || r["numberGiven"] != true {
@@ -163,20 +246,29 @@ func TestR2531PostGivesNumberAndParked(t *testing.T) {
 	if b := bodiesSince(f, 0, "Import"); len(b) != 1 || !strings.Contains(b[0], "<VOUCHERTYPENAME>Journal</VOUCHERTYPENAME><VOUCHERNUMBER>1</VOUCHERNUMBER><REFERENCE>") {
 		t.Fatalf("what Tally got: %v", b)
 	}
-	// FinCom's own number: as sent
 	r = postOne(t, "vn2", finVoucher("vn2", fgParty, "EV-2", td, "4.00"))
 	if r["ok"] != true || r["numberGiven"] == true {
 		t.Fatalf("a number FinCom sent: %v", r)
 	}
-	// Tally sets it aside (EXCEPTIONS 1, no LINEERROR): parked, said so, not ok
 	f.mu.Lock()
 	f.importExcept = func(string) bool { return true }
 	f.mu.Unlock()
 	r = postOne(t, "vn3", strings.Replace(finVoucher("vn3", fgParty, "EV-3", td, "5.00"), "<VOUCHERNUMBER>EV-3</VOUCHERNUMBER>", "", 1))
-	if r["ok"] == true || r["parked"] != true || str(r["vchNumber"]) != "2" || !strings.Contains(str(r["message"]), "exceptions 1") {
+	if r["ok"] == true || r["parked"] != true || str(r["vchNumber"]) != "2" || r["numberGiven"] == true || !strings.Contains(str(r["message"]), "exceptions 1") {
 		t.Fatalf("set aside by Tally: %v", r)
+	}
+	if fl, _ := vnFilledRead(); obj(obj(fl[companyKey(zz)])["vn3"]) != nil || obj(obj(fl[companyKey(zz)])["vn1"]) == nil {
+		t.Fatalf("the numbers kept: %v", fl)
 	}
 	if rr := readImportResult("<RESPONSE><CREATED>0</CREATED><EXCEPTIONS>1</EXCEPTIONS></RESPONSE>"); !strings.Contains(str(rr["message"]), "Import Exceptions") || !strings.HasPrefix(str(rr["message"]), "Tally reported an exception") {
 		t.Fatalf("the words: %v", rr["message"])
+	}
+	// FinCom leaves numbering to Tally for the company (noNumber): sent as it is
+	f.mu.Lock()
+	f.importExcept = nil
+	f.mu.Unlock()
+	res, err := invokeImport(M{"company": zz, "guid": "co-guid-1", "vouchers": []any{M{"id": "vn4", "noNumber": true, "xml": strings.Replace(finVoucher("vn4", fgParty, "EV-4", td, "6.00"), "<VOUCHERNUMBER>EV-4</VOUCHERNUMBER>", "", 1)}}})
+	if err != nil || obj(arr(res["results"])[0])["numberGiven"] == true || strings.Contains(bodiesSince(f, 0, "Import")[3], "<VOUCHERNUMBER>") {
+		t.Fatalf("left to Tally: %v %v", res, err)
 	}
 }

@@ -362,9 +362,9 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	preAlt, preKnown := partCounter(port, company, r.kind)
 	// 2.5.31 (the owner's decision of 16-Dec-2026, vchno2531.go): a voucher FinCom sent without a number goes with the
 	// next number of its type in this company (a type numbered by hand parks it in Tally's Import Exceptions otherwise)
-	given := map[string]string{}
+	given, noNumberWhy := map[string]vnGiven{}, map[string]string{}
 	if r.kind == "voucher" {
-		r.items, given = fillVchNumbers(company, r.items)
+		r.items, given, noNumberWhy = fillVchNumbers(company, r.items)
 	}
 	t0 := time.Now()
 	sentAt := t0.Format(time.RFC3339)
@@ -374,6 +374,12 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 		if !tallyNoAnswer(err) && r.kind == "voucher" {
 			acceptedForgetMany(keys) // nothing reached Tally (F2): the notes made before the send go, on every route
 		}
+		// 2.5.31: nothing reached Tally: the numbers go back; Tally may have made them (no answer): kept
+		keep := map[string]bool{}
+		for id := range given {
+			keep[id] = tallyNoAnswer(err)
+		}
+		vnSettle(company, given, keep)
 		return importOutcome{err: err, seconds: secs}
 	}
 	rr := readImportResult(raw)
@@ -397,13 +403,11 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 		if r.kind == "voucher" {
 			b["vchDate"], b["vchType"] = voucherDateType(x)
 		}
-		if no := given[str(id)]; no != "" {
-			b["vchNumber"], b["numberGiven"] = no, true // 2.5.31: the number the bridge gave it (FinCom sent none)
+		if g, ok := given[str(id)]; ok {
+			b["vchNumber"] = g.no // 2.5.31: the number the bridge gave it (FinCom sent none)
 		}
-		// 2.5.31: excepted with no word from Tally (its reply carries only the count): Tally set it aside in its Import
-		// Exceptions list; it is not in the books (the settle and retire rules as before)
-		if exc > 0 && len(lineErr) == 0 && !trusted {
-			b["parked"] = true
+		if w := noNumberWhy[str(id)]; w != "" {
+			b["numberWhy"] = w // 2.5.31: a type Tally numbers by hand, and why no number was given
 		}
 		if trusted {
 			b["ok"], b["verified"], b["byReply"], b["message"] = true, false, true, ""
@@ -436,6 +440,27 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	if r.kind == "voucher" && !trusted && !refused {
 		forget = readBackPart(port, company, job, r, out, created+altered, (errs > 0 || len(lineErr) > 0) && exc == 0 && ign == 0, preAlt, preKnown)
 	}
+	// 2.5.31: an entry still not confirmed after the read back, in a request Tally excepted with no word (its reply carries
+	// only the count): Tally set it aside in its Import Exceptions list; not in the books (the settle and retire rules as
+	// before). A number the bridge gave is kept only for an entry Tally made or may have made
+	keep := map[string]bool{}
+	for _, b := range out {
+		id := str(b["id"])
+		parked := exc > 0 && len(lineErr) == 0 && b["ok"] != true
+		if parked {
+			b["parked"] = true
+			if w := str(b["numberWhy"]); w != "" {
+				b["message"] = str(b["message"]) + " " + w
+			}
+		}
+		if _, ok := given[id]; ok {
+			keep[id] = !parked && b["refusedByTally"] != true
+			if keep[id] {
+				b["numberGiven"] = true
+			}
+		}
+	}
+	vnSettle(company, given, keep)
 	if r.kind == "voucher" {
 		if !refused {
 			vchID := ""
@@ -776,7 +801,7 @@ func invokeImport(p M) (M, error) {
 				continue
 			}
 			if g.kind == "voucher" {
-				vouchers = append(vouchers, M{"id": id, "xml": x, "bank": it["bank"]})
+				vouchers = append(vouchers, M{"id": id, "xml": x, "bank": it["bank"], "noNumber": it["noNumber"]})
 			} else {
 				masters = append(masters, M{"id": id, "xml": x})
 			}

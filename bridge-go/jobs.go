@@ -313,6 +313,9 @@ func newPostJob(pl M) (M, error) {
 			if truthy(o["bank"]) {
 				it["bank"] = true // round 15: FinCom marks a bank line; else its voucher type tells (isBankItem)
 			}
+			if truthy(o["noNumber"]) {
+				it["noNumber"] = true // 2.5.31: FinCom leaves voucher numbers to Tally for this company (vchno2531.go)
+			}
 			items = append(items, it)
 		}
 	}
@@ -937,7 +940,7 @@ func jobWorker(dir string) {
 		if str(it["kind"]) == "master" {
 			masters = append(masters, M{"id": it["id"], "xml": x})
 		} else {
-			vouchers = append(vouchers, M{"id": it["id"], "xml": x, "bank": it["bank"]})
+			vouchers = append(vouchers, M{"id": it["id"], "xml": x, "bank": it["bank"], "noNumber": it["noNumber"]})
 		}
 	}
 	if len(todo) > 0 {

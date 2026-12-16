@@ -11,19 +11,23 @@ written. Use the test company ZZ TEST with made-up names; open a second made-up 
  1. Update now for one company.
     Check: open ZZ TEST and the second company in Tally; in FinCom press Update from Tally on ZZ TEST's client. You
     should see in the bridge's log "Update from Tally: asked for now, for ZZ TEST only", and nothing read of the other.
- 2. Only the changed and recent days.
+ 2. Only the changed and recent days (and time TDSDeskKeepList on the biggest made-up test company).
     Check: after a nightly (or first) read, alter one made-up entry dated about 40 days back, then press Update now. You
     should see "Update now reads N day(s): the last 7 day(s), and 1 more changed in Tally since change number ...", one
-    TDSDeskKeepList request, and Day Book requests for that day and the last 7 days only, each under 2 s.
+    TDSDeskKeepList request, and Day Book requests for that day and the last 7 days only, each under 2 s. Do it once
+    on the biggest made-up test company with 500 changes since its last read: put the TDSDeskKeepList time seen on the
+    allow-list's dated line; over 2 s, the bridge stops it and reads the whole year instead (the log says so).
  3. The back-off ends at a press, the typing gate does not.
     Check: make Tally slow on purpose (a large report open) until the log says "Leaving Tally alone until hh:mm"; the
     Tally page says "Tally did not answer in time ... Press Update now to try again at once." Press Update now: you
     should see "Update now pressed: Tally is no longer left alone". Then type in Tally and press again: it waits while
     you type (typing), then reads.
  4. A voucher number where the type is numbered by hand.
-    Check: set ZZ TEST's Payment and Payroll voucher types to Manual numbering; post a made-up bank payment and a
-    made-up payroll month from FinCom. You should see "created 1 of 1" (not "exceptions 1"), the log line "sent with
-    voucher number ...", the next number of that type in Tally, and the number shown on FinCom's posting.
+    Check: set ZZ TEST's Payment and Payroll voucher types to Manual numbering, press Update now (the masters and the
+    day book read); post a made-up bank payment and a made-up payroll month from FinCom. You should see "created 1 of
+    1" (not "exceptions 1"), the log line "sent with voucher number ...", the next number of that type in this year in
+    Tally, and the number on FinCom's posting. With "Leave voucher numbers to Tally" on for the company, or the types
+    set to Automatic, no number is added. On a second computer with no copy of ZZ TEST: no number, the log says why.
  5. An entry Tally sets aside.
     Check: post a made-up voucher naming a ledger Tally does not have. You should see FinCom say Tally keeps it in its
     Import Exceptions list, the entry not in the books, and the settle rules as before.

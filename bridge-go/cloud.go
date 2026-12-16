@@ -1093,8 +1093,8 @@ func beatOnce() {
 		// 2.5.31 (the owner's "Ok" of 16-Dec-2026): {companies:[…]} from a cloud that knows what was pressed: those only;
 		// plain true (an older cloud, or a press from an older FinCom): every company open, as before
 		if un := r.json["updateNow"]; truthy(un) {
-			cos := strs(obj(un)["companies"])
-			go wakeUpdateFor(cos)
+			cos, press := strs(obj(un)["companies"]), strs(obj(un)["press"])
+			go wakeUpdateFor(cos, press)
 		}
 		if toInt(r.json["posts"]) > 0 && cfgB("AllowImport") && readOnlyWhy() == "" && postTaking.CompareAndSwap(false, true) {
 			go func() { defer postTaking.Store(false); cloudPostTake() }()

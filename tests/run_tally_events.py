@@ -73,7 +73,7 @@ with sync_playwright() as p:
     pg.click("header.top [data-tally-icon]"); pg.wait_for_selector("header.top [data-tally-pop-act=update]", timeout=15000)
     ok(pg.locator("header.top [data-tally-pop-act=update]").count() == 1, "the header's Tally icon: one button, Update from Tally")
     pg.click("header.top [data-tally-pop-act=update]"); pg.wait_for_timeout(400); pg.keyboard.press("Escape")
-    ok(["tally_want_update", {"p_client": cid}] in E("window.__rpc"), "Update from Tally sends the event (tally_want_update for the client)")
+    ok(["tally_want_update", {"p_client": cid, "press": True}] in E("window.__rpc"), "Update from Tally sends the event (tally_want_update for the client)")
     # 2. Tally closed
     E(STATE, {"beat": {"tallyState": "closed", "tally": False}}); pg.wait_for_timeout(300)
     ok(line() == "", "Tally closed, before Post is pressed: nothing on the page (%r)" % line())
@@ -104,7 +104,7 @@ with sync_playwright() as p:
     ok(ol.startswith("Last entry from Tally received "), "another client's Tally panel: its line (%r)" % ol)
     E("() => { window.__rpc = []; }")
     pg.locator('[data-overlay="tallypanel"] [data-update-now]').first.click(); pg.wait_for_timeout(400)
-    ok(["tally_want_update", {"p_client": oid}] in E("window.__rpc"), "Update from Tally on another client's line asks for that client")
+    ok(["tally_want_update", {"p_client": oid, "press": True}] in E("window.__rpc"), "Update from Tally on another client's line asks for that client")
     # round 3 A (14-Oct-2026): not on the page (MIS) any more; "Books up to … · read 15:34 · Update from Tally" in the Tally panel,
     # "Books as of 15:34" and why under its Details
     E("(id) => { S.books = {cid: id, vouchers: [], meta: {}, busy: ''}; goClient('books:mis'); }", cid); pg.wait_for_timeout(800)

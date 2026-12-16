@@ -33,10 +33,10 @@ const TCloud = {
   // failure, asks tally_want_update as before (the bridge then reads every company open). The answer as the RPC's: {ok, devices}
   async wantUpdate(args){
     try {
-      const j = await TCloudUp.post({kind: "wake", what: "now", client: args.p_client}, {});
+      const j = await TCloudUp.post(Object.assign({kind: "wake", what: "now", client: args.p_client}, args.press ? {press: true} : {}), {});
       if (j && j.ok === true && typeof j.asked === "number") return {ok: j.asked > 0, devices: j.asked, companies: Array.isArray(j.companies) ? j.companies : []};
     } catch (e){ /* an older cloud, or not reached: the RPC below */ }
-    return Cloud.api("rpc/tally_want_update", {method: "POST", body: args});
+    return Cloud.api("rpc/tally_want_update", {method: "POST", body: {p_client: args.p_client}});
   },
   // a list function, a thousand rows at a time (the database gives at most that many in one answer)
   // Audit 22-Nov-2026 (speed-db 4): each page is a call of its own, so a ledger written by live sync between two pages
@@ -2161,7 +2161,7 @@ function tallyUpdateNow(cid){
   try { if (typeof FCTallyNow === "object" && FCTallyNow.nowSoon) FCTallyNow.nowSoon(); } catch (e){}
   if (cid === S.coId) return doAct("keepNow");
   if (typeof TCloud !== "object" || !TCloud.on()) return toast("Sign in to the firm account to ask the Tally computer.");
-  TCloud.rpc("tally_want_update", {p_client: cid}).then(j => toast(j && j.ok ? "The Tally computer is asked to update now; the books here follow in a few minutes." : "No Tally computer is linked to this client yet."),
+  TCloud.rpc("tally_want_update", {p_client: cid, press: true}).then(j => toast(j && j.ok ? "The Tally computer is asked to update now; the books here follow in a few minutes." : "No Tally computer is linked to this client yet."),
     e => toast("Could not ask the Tally computer: " + ((e && e.message) || e)));
 }
 // a client opened in FinCom wakes the computer that keeps its Tally company for one light update (only what changed in

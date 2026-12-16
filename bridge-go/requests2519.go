@@ -570,6 +570,9 @@ func (k *keepRun) booksMasters(company string, port int, bf string, st, ls M, in
 			} else {
 				rows, top = sp.rows(raw)
 				ls[dk] = append(arr(ls[dk]), rows...)
+				if sp.key == "voucherTypes" {
+					vnTypesNote(company, rows) // 2.5.31: each type's numbering method, for a posting's voucher number (vchno2531.go)
+				}
 			}
 			exactNoteBooks(ls, sp.key, raw, rows) // 2.5.27: the names exactly as Tally holds them, kept whole at the round's end (exactnames2527.go)
 			ls[dk+"Began"] = true

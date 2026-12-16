@@ -112,12 +112,19 @@ func wakeOpen(company, source string) bool {
 
 // b. Update now: read now (not stopped by "Pause background reading"); company "" for every company open in Tally
 // 2.5.31: a press (quick2531.go wakeUpdateFor): only that company, its Tally no longer left alone, the recent and changed days
-func wakeUpdate(company string) {
+func wakeUpdate(company string) { wakeUpdatePress(company, false) }
+
+// press: a person pressed it (its Tally is no longer left alone; quick2531.go pressClearBackoff)
+func wakeUpdatePress(company string, press bool) {
 	if strings.TrimSpace(company) == "" {
-		wakeUpdateFor(nil)
+		wakeUpdateFor(nil, nil)
 		return
 	}
-	wakeUpdateFor([]string{company})
+	var p []string
+	if press {
+		p = []string{company}
+	}
+	wakeUpdateFor([]string{company}, p)
 }
 
 // a posting went into Tally: once it is finished, the entries posted go into the copy and on to the cloud (one light

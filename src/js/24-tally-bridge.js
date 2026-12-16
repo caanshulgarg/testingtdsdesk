@@ -1,6 +1,8 @@
 /* ================================================================== */
 /* FinCom Bridge: live connection to TallyPrime on this computer       */
 /* ================================================================== */
+// bridge 2.5.31: FinCom leaves voucher numbers to Tally for the company: the bridge never numbers its vouchers
+const vchNoMark = (co, vs) => co && co.vchNumbering === "tally" ? (vs || []).map(v => Object.assign({}, v, {noNumber: true})) : (vs || []);
 const Bridge = {
   st: {state: "off", sessions: [], open: [], at: 0, error: ""},
   lastOpenKey: null,
@@ -338,7 +340,7 @@ const Bridge = {
       return words(outC);
     }
     { const again = await linkGuid(coP, payload.company); if (again.guid !== lg.guid) return hold(again.why || LINK_CHANGED, refused); }
-    payload = Object.assign({}, payload, {guid: lg.guid});
+    payload = Object.assign({}, payload, {guid: lg.guid, vouchers: vchNoMark(coP, payload.vouchers)});
     let out = null;
     const after = onChecked || cloudOn ? chk => { words(chk); if (out && cloudOn && typeof PostRecord === "object") PostRecord.save(coP, payload, {recId: out.recId, company: out.company, results: [].concat(chk.results || []).concat(refused)}); if (onChecked) onChecked(chk); } : onChecked;
     out = await this.postChecked(payload, onProgress, after);

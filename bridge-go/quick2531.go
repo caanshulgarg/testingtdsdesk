@@ -18,14 +18,16 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
 // --- (a) and (b): the press
 
-// a press of Update now, for these companies (none: every company open in this user's Tally, as before 2.5.31)
-func wakeUpdateFor(cos []string) {
+// a press of Update now, for these companies (none: every company open in this user's Tally, as before 2.5.31); press:
+// the companies a person pressed it for (the Update now button, payroll's press), whose Tally is no longer left alone
+func wakeUpdateFor(cos, press []string) {
 	noteUse()
 	var only []string
 	for _, c := range cos {
@@ -38,7 +40,7 @@ func wakeUpdateFor(cos []string) {
 		askLinksFor(c) // next-bridge-248: a company just linked in FinCom goes at the next push, not 5 minutes later
 	}
 	requestKeepNow()
-	pressClearBackoff(only)
+	pressClearBackoff(press)
 	r := runReq{kind: "now", why: "Update now", quick: true}
 	if len(only) > 0 {
 		r.only = only
@@ -49,11 +51,37 @@ func wakeUpdateFor(cos []string) {
 // pressed: counted, so a run sleeping out a back-off (sleepBackoff) wakes at once
 var pressGen atomic.Int64
 
-// (b) a press ends the back-off of the Tally its company is open in (every Tally when the company is not known or not
-// in the last list of open companies); the count of failures starts again. The typing gate is not touched
+// a person's press ends the back-off at most once every 5 minutes for a company (PressClearMin)
+var (
+	pressMu    sync.Mutex
+	pressClear = map[string]time.Time{}
+)
+
+// (b) a person's press ends the back-off of the Tally its company is open in (every Tally when the company is not in the
+// last list of open companies). The count of failures is kept (the next failure waits longer, as before); the typing gate
+// is not touched. Only for a press a person made (never FinCom's own read before a posting), at most once every 5 minutes
+// for a company
 func pressClearBackoff(cos []string) {
+	if len(cos) == 0 {
+		return
+	}
+	every := time.Duration(keepNum("PressClearMin", 5)) * time.Minute
+	pressMu.Lock()
+	var due []string
+	for _, c := range cos {
+		k := companyKey(c)
+		if t, ok := pressClear[k]; ok && time.Since(t) < every {
+			continue
+		}
+		pressClear[k] = time.Now()
+		due = append(due, c)
+	}
+	pressMu.Unlock()
+	if len(due) == 0 {
+		return
+	}
 	pressGen.Add(1)
-	ports := pressPorts(cos)
+	ports := pressPorts(due)
 	bgMu.Lock()
 	var was []string
 	for p, b := range bgBack {
@@ -62,8 +90,8 @@ func pressClearBackoff(cos []string) {
 		}
 		if nowFn().Before(b.until) {
 			was = append(was, b.until.Format("15:04"))
+			bgBack[p] = keepBack{b.n, time.Time{}}
 		}
-		delete(bgBack, p)
 	}
 	bgMu.Unlock()
 	if len(was) > 0 {
