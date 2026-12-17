@@ -26,6 +26,10 @@ export const POLL_MS = 3000, READ_MS = 180000;
 export const QUICK_MS = 6000;
 // how long the one press keeps checking an earlier send in Tally's day by itself before it says where it stands
 export const FINISH_MS = 20 * 60000;
+// next-fix-payroll-stuck: the words when this page stops checking after FINISH_MS with Tally's day still not read: where it
+// stands, that nothing went twice, and what to press (Post again is safe: nothing is sent until that day is read)
+export const stopWaitWords = (wait, mon) => String(wait || "").replace(/\s*FinCom goes on by itself[^.]*\.\s*$/, "").replace(/\s*and will send it again by itself \(about \d+ minutes\)\./, ": not read yet.").trim()
+  + " This page stopped waiting after " + Math.round(FINISH_MS / 60000) + " minutes; nothing was sent to Tally twice. Press Post " + (mon || "") + " to Tally again later: FinCom checks that day first, then posts.";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // when the books were last read from Tally, as the person reads it, in India time whatever the computer's clock zone ("today
 // at 14:05 IST", "on 15-Dec-2026 at 09:30 IST"), and whether they are too old to trust without saying so (old): read more

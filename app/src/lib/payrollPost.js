@@ -736,7 +736,7 @@ export async function partJob(g, cid, id, company, known) {
     const said = (j) => [].concat(j.results || []).find((x) => x && x.id === id) || {};
     js.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
     const j = js.find((x) => !said(x).alreadySent) || js[0];
-    return j ? { id: String(j.id), status: String(j.status || ""), takenBy: String(j.taken_by || ""), answered: !![].concat(j.results || []).find((x) => x && x.id === id && !x.byOwner && !x.withdrawn) } : null;
+    return j ? { id: String(j.id), status: String(j.status || ""), takenBy: String(j.taken_by || ""), answered: !![].concat(j.results || []).find((x) => x && x.id === id && !x.byOwner && !x.withdrawn), excepted: exceptedOf(said(j)) } : null;
   } catch (x) { return null; }
 }
 async function holdNext(co, e, v, A, extra) {
@@ -827,6 +827,24 @@ export function bookFor(g, cid, day) {
   const bk = g.TCloud && typeof g.TCloud.book === "function" ? g.TCloud.book(cid) : null;
   return bk && bk.book ? String(bk.book) : "";
 }
+// next-fix-payroll-stuck (staging 17-Dec-2026: "checking Tally's 30-Nov" for good although the Tally computer had read it):
+// a day read that finds Tally the same as FinCom's copy uploads nothing, so tally_days.at keeps the day's last upload. The
+// cloud says when each day was last known to match Tally (migration 235's tally_days_read_at: the upload, or a whole-day
+// read that found it the same); the later time counts, only for the book read for that day. A cloud without 235, or a
+// failed ask: tally_days alone, as before (the read never fails for it)
+async function sameReads(g, byBook, dayAt) {
+  const pairs = Array.from(byBook.entries()).filter(([, ds]) => ds.length);
+  if (!pairs.length || !g.TCloud || typeof g.TCloud.rpc !== "function") return;
+  try {
+    const want = new Set(pairs.flatMap(([b, ds]) => ds.map((d) => b + "|" + d)));
+    const rows = await g.TCloud.rpc("tally_days_read_at", { p_books: pairs.map(([b]) => b).slice(0, 8), p_days: Array.from(new Set(pairs.flatMap(([, ds]) => ds))).slice(0, 62) });
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      const d = String((r && r.day) || "").slice(0, 10), t = Date.parse(String((r && r.at) || ""));
+      if (!want.has(String(r.book_id) + "|" + d) || !isFinite(t)) return;
+      if (!(Date.parse(dayAt[d] || "") >= t)) dayAt[d] = String(r.at);
+    });
+  } catch (x) { /* a cloud without migration 235: tally_days alone */ }
+}
 export async function readMonth(cid, ym, days, g = G) {
   try {
     const ds = Array.from(new Set(days)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)), byBook = new Map();
@@ -837,6 +855,7 @@ export async function readMonth(cid, ym, days, g = G) {
       .concat(books.filter((b) => byBook.get(b).length).map((b) => g.Cloud.api("tally_days?select=day,at&book_id=eq." + encodeURIComponent(b) + "&day=in.(" + byBook.get(b).join(",") + ")"))));
     const parts = {}, live = [], dayAt = {};
     dr.forEach((rows) => (rows || []).forEach((r) => { if (r && r.day) dayAt[String(r.day).slice(0, 10)] = String(r.at || ""); }));
+    await sameReads(g, byBook, dayAt);
     (vs || []).forEach((v) => { const m = String((v && v.narration) || "").match(re); if (!m) return;
       if (!v.deleted_at && !v.cancelled && !v.optional) { parts[m[1]] = { found: true, no: String(v.vno || ""), narr: String(v.narration || ""), guid: v.guid, alter: v.alter_id, employees: [] }; live.push(m[1]); }
       else if (!parts[m[1]]) parts[m[1]] = { found: false, deleted: true }; });
@@ -864,6 +883,12 @@ export const unconfirmedR = (r) => !!(r && r.ok && r.unconfirmed && !String(r.ta
 export const retriedOf = (prior) => new Set((prior || []).filter((p) => p && p.kind === "sent_check" && p.state === "resolved" && !p.undone && ((p.evidence || [])[0] || {}).t === "retry").map((p) => String(p.key)));
 // a day (yyyy-mm-dd) as the owner reads it: "30-Nov"
 const dayWords = (day) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(day || "")); return m ? m[2] + "-" + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[1]) - 1] : String(day || ""); };
+// next-fix-payroll-stuck: when FinCom began waiting for a send's day ("client|part id|send time" -> ms), and the words once
+// that wait is long: what FinCom waits for, that nothing goes twice, what to check on the Tally computer
+const WAITING = new Map();
+export const STALL_MS = 10 * 60000;
+export const stallWords = (part, day) => "Part " + part + ": FinCom asked the Tally computer to read Tally’s " + dayWords(day) + " again and that read has not come in yet. "
+  + "Nothing is sent again until it has, so the salary is never posted twice. Check that FinCom Bridge is running on the Tally computer with this company open in Tally. FinCom goes on by itself once it has read that day.";
 const dayOf = (d, built, ym) => String((((d && d.vouchers) || [])[0] || {}).date || (built && built.date) || lastDay(ym)).slice(0, 10);
 // drafts: the month's drafts (changed in place, saved; a part in Tally with no draft gets one); built: {id: the part
 // built now}; o: {forJournal, now, readMonth, pay, books, prior}
@@ -917,12 +942,21 @@ export async function settleParts(co, e, drafts, built, A, g = G, o = {}) {
     if (!freshAfter(copy.dayAt[day], sentAt) && (held || open)) {
       const due = (Date.parse(sentAt) || now) + FRESH_MS, mins = Math.max(2, Math.ceil((due - now) / 60000) + 1);
       if (now >= due) asked.push(day);
-      checking.push(due); waits.push("Part " + (d.part || 1) + ": FinCom is checking Tally’s " + dayWords(day) + " and will send it again by itself (about " + mins + " minutes)."); continue; }
+      // next-fix-payroll-stuck: never silent. FinCom notes when it began waiting for this send's day; 10 minutes on (or 10 after the
+      // day was due, whichever is later) with no read, it says plainly what it waits for and what to check, and goes on by itself
+      const wk = co.id + "|" + d.id + "|" + sentAt, from = WAITING.get(wk) == null ? (WAITING.set(wk, now), now) : WAITING.get(wk);
+      checking.push(due);
+      waits.push(now >= Math.max(due, from) + STALL_MS ? stallWords(d.part || 1, day)
+        : "Part " + (d.part || 1) + ": FinCom is checking Tally’s " + dayWords(day) + " and will send it again by itself (about " + mins + " minutes).");
+      continue; }
     if (!freshAfter(copy.dayAt[day], sentAt)) { if (o.forJournal) waits.push("Part " + (d.part || "") + " was sent to Tally at " + String(sentAt).slice(0, 16).replace("T", " ") + " and Tally’s copy of " + day + " is older than this send. Read the books again (FinCom Bridge on the Tally computer brings them in), then try again."); continue; }
     // (sixth review) sent before, the day read since, the id still not in Tally: the owner checks Tally first (Needs you)
     const ver = String(r.at || "-");
     if (unc && !retried.has("sent:" + e.dedupe + ":" + ver)) { waits.push("Not confirmed in Tally: part " + (d.part || "") + " was sent before (the posting computer says so) but is not in Tally’s copy read since. Check Tally (Day Book), then answer it on Needs you."); continue; }
-    d.sent = Object.assign({}, d.sent || {}, { answered: "gone", dayGone: day, goneAt: at() });
+    // next-fix-payroll-stuck: a send Tally answered with an exception (set aside in its Import Exceptions) keeps that mark
+    // when it is settled as not in Tally, so Approve counts it as a set-aside copy (never sent beyond its one fresh send)
+    const exc0 = !!(d.sent && !d.sent.parked && !d.sent.excepted && exceptedOf({ message: r.said }));
+    d.sent = Object.assign({}, d.sent || {}, { answered: "gone", dayGone: day, goneAt: at() }, exc0 ? { excepted: true } : {});
     d.results = Object.assign({}, d.results, { [d.id]: held ? { ok: false, state: "failed", msg: "FinCom checked Tally’s " + dayWords(day) + ": the earlier send is not there. It goes again as a new entry.", said: "not in Tally", at: at() }
       : { ok: false, state: "failed", msg: "Not in Tally (read from Tally)", said: "not in Tally", at: at() } });
     d.state = "failed";
@@ -1133,7 +1167,18 @@ async function approveTallyPayroll0(e, env = {}) {
     .filter((h) => h.names.length && !h.names.some((n) => env.rest.some((m) => fold(m) === fold(n)))) : [];
   // (review of 4aaba78a6) a part Tally set aside goes again under a fresh id at most once, and only when it can be numbered now
   // (re-check of 62e410ddf) "set aside": any exception counted (parked, or with errors too): Tally may hold a copy of it
-  const aside = (d) => !!(d && d.sent && (d.sent.parked || d.sent.excepted));
+  // next-fix-payroll-stuck (staging 17-Dec-2026): a part sent before the set-aside marks existed (no sent.parked nor
+  // sent.excepted) and settled as not in Tally counts as set aside when the cloud's own answer for it says exceptions (its
+  // posting: the one retiring it withdrew, else the part's own): never a third or fourth copy into Import Exceptions
+  const legacyAside = new Set();
+  for (const d of mine) {
+    const r0 = ((d.results || {})[d.id]) || {};
+    if (!d.sent || d.sent.parked || d.sent.excepted || r0.ok || !(d.retiredBy || d.sent.answered === "gone")) continue;
+    if (exceptedOf({ message: r0.said })) { legacyAside.add(d.id); continue; }
+    const j = await partJob(g, co.id, d.id, company, (d.retiredBy && d.retiredBy.withdrawn) || r0.job || d.job);
+    if (j && j.excepted) legacyAside.add(d.id);
+  }
+  const aside = (d) => !!(d && d.sent && (d.sent.parked || d.sent.excepted)) || !!(d && legacyAside.has(d.id));
   const parkedCopies = mine.filter(aside).length, warnTail = parkedCopies ? " " + PARKED_WARN + (parkedCopies > 1 ? " Tally holds " + parkedCopies + " set-aside copies of this month there." : "") : "";
   {
     const copies = parkedCopies;

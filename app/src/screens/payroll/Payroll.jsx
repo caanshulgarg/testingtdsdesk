@@ -833,7 +833,9 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
           }
           stl = await TPost.settleMonth(co, ym, A);
         }
-        if (stl.waits.length) return fin("post", "bad", stl.waits[0]);
+        // next-fix-payroll-stuck: never ends in silence. Still waiting for Tally's day when the page stops checking: said so,
+        // with what to press (the press is safe: nothing is sent again until that day is read)
+        if (stl.waits.length) return fin("post", "bad", stl.checking ? PR.stopWaitWords(stl.waits[0], mon) : stl.waits[0]);
         if (halt()) return stopped("post");
         step("post", "now", "Posting " + plural(nSend, "employee") + " to Tally…"); }
       let r = await post(make ? "create" : "all", false, false, make ? { lacks: miss, fresh: true } : { fresh: true });

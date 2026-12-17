@@ -633,5 +633,34 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(b1.via === "update" && c2.join() === "update:cz2", "askDay: a cloud without migration 233: Update now once, by FinCom");
 }
 
+{
+  // next-fix-payroll-stuck (staging 17-Dec-2026, a client's November): parts 1, 2 and 3 each went to Tally's Import
+  // Exceptions ("created 0 of 1, exceptions 1"), all three sent before the set-aside marks existed (no sent.parked or
+  // sent.excepted on their drafts). Once Tally's day is read after part 3's send, part 3 is not in Tally: it must NOT go a
+  // fourth time; the cloud's own answers for the earlier parts count them as set-aside copies. Made-up ids only
+  const id = (n) => "dc-tp-202610-c1-p" + n, at3 = "2026-12-16T11:59:39.000Z";
+  const said = "Tally's reply: created 0 of 1, exceptions 1";
+  const leg = {
+    [id(1)]: { id: id(1), dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: id(1), date: "2026-10-31" }], state: "failed", replacedBy: [id(2)],
+      retiredBy: { at: "2026-12-16T06:09:29.000Z", why: "not in Tally’s copy of 2026-10-31 read after the send", withdrawn: "j-leg-0001" },
+      sent: { at: "2026-12-15T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31" }, results: { [id(1)]: { ok: false, state: "failed", msg: "FinCom checked Tally’s 31-Oct: the earlier send is not there.", said: "not in Tally" } } },
+    [id(2)]: { id: id(2), dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: id(2), date: "2026-10-31" }], state: "failed", replacedBy: [id(3)],
+      retiredBy: { at: "2026-12-16T11:59:38.000Z", why: "not in Tally’s copy of 2026-10-31 read after the send", withdrawn: "j-leg-0002" },
+      sent: { at: "2026-12-16T06:09:30.000Z", answered: "gone", dayGone: "2026-10-31" }, results: { [id(2)]: { ok: false, state: "failed", msg: "FinCom checked Tally’s 31-Oct: the earlier send is not there.", said: "not in Tally" } } },
+    [id(3)]: { id: id(3), dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: id(3), date: "2026-10-31" }], state: "failed", job: "j-leg-0003",
+      sent: { at: at3, answered: "refused" }, results: { [id(3)]: { ok: false, state: "failed", msg: "Tally refused it: it created nothing (exceptions 1) and gave no reason.", said, idHeld: true, at: "2026-12-16T11:59:51.000Z" } } },
+  };
+  const exc = (n) => ({ id: id(n), ok: false, accepted: true, needsReview: true, outcomeUnknown: true, created: 0, altered: 0, errors: 0, exceptions: 1, batchN: 1, message: said });
+  const jobs = [{ id: "j-leg-0003", status: "done", company: "ZZ Made Up Traders", results: [exc(1), exc(2), exc(3)], created_at: "2026-12-16T11:59:39Z" }];
+  const w = world({ via: "cloud", through: { version: "2.5.32", computer: "MADEUP-PC" }, jobs });
+  const wd = []; w.g.TCloud.rpc = async (fn, a) => { wd.push(fn); return { ok: true }; };
+  Object.values(leg).forEach((d) => { w.drafts[d.id] = JSON.parse(JSON.stringify(d)); });
+  w.env.readMonth = async () => ({ dayAt: { "2026-10-31": "2026-12-17T08:27:44.000Z" }, parts: {} });
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && /does not send it a third time/.test(r.why) && /do not accept it there by hand/.test(r.why) && /3 set-aside copies/.test(r.why),
+    "three earlier sends set aside in Tally (no marks on their drafts), part 3's day read since: nothing sent a fourth time, said plainly: " + r.why);
+  ok(w.drafts[id(3)].sent.excepted === true, "  part 3's draft now carries the set-aside mark (from Tally's own answer), so it is never counted again as a clean refusal");
+}
+
 console.log((fails ? fails + " FAILED" : "all " + n + " passed"));
 process.exit(fails ? 1 : 0);
