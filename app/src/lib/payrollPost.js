@@ -509,9 +509,11 @@ export const parkedOf = (x) => { if (!x || heldKindOf(x)) return false; if (x.pa
 export const PARKED_WARN = "Leave the copy Tally set aside in its Import Exceptions as it is: do not accept it there by hand, or the salary is booked twice.";
 // review of cd839fdce (3): while the Payroll page shows "Deleted in Tally – post again" (whose words say to delete the copies,
 // or to accept only one), "leave the copy as it is" would contradict it: said softer there, the same rule kept
+const MASTER_ACCEPT = "Create it in Tally and accept the copy there;";
+const MASTER_SOFT = "Create it in Tally, then either accept only ONE copy in Tally’s Import Exceptions and delete the others, or delete them all and use ‘Deleted in Tally – post again’;";
 export const PARKED_SOFT = "Never accept a copy Tally set aside by hand and also post again here, or the salary is booked twice.";
 export function softParked(x) {
-  const f = (t) => (typeof t === "string" ? t.split(PARKED_WARN).join(PARKED_SOFT) : t);
+  const f = (t) => (typeof t === "string" ? t.split(PARKED_WARN).join(PARKED_SOFT).split(MASTER_ACCEPT).join(MASTER_SOFT) : t);
   if (!x || typeof x !== "object") return f(x);
   return Object.assign({}, x, "why" in x ? { why: f(x.why) } : {}, "words" in x ? { words: f(x.words) } : {}, Array.isArray(x.proof) ? { proof: x.proof.map((r) => (r && typeof r === "object" ? Object.assign({}, r, { words: f(r.words) }) : r)) } : {});
 }
@@ -543,7 +545,7 @@ export function parkedResendOk(d, br, o = {}) {
   // Tally said the voucher number is taken ("Voucher Number '7' already exists!"): not a reason a books read settles
   if (String(s.numberTaken || "").trim()) return { ok: false, why: head + ": Tally says voucher number " + s.numberTaken + " already exists there. FinCom does not send it again by itself: it would be set aside again." + tail };
   // review F4: a missing ledger or master named, or a number given: never sent again by itself
-  if (s.missingMaster) return { ok: false, why: head + ": Tally names a ledger or other master it does not have. Create it in Tally and accept the copy there; FinCom does not send it again." + cp };
+  if (s.missingMaster) return { ok: false, why: head + ": Tally names a ledger or other master it does not have. " + MASTER_ACCEPT + " FinCom does not send it again." + cp };
   if (s.numberGiven && !String(s.vchNumber || "").trim()) return { ok: false, why: head + " although FinCom Bridge gave it a voucher number, so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (String(s.vchNumber || "").trim()) return { ok: false, why: head + " although it had voucher number " + s.vchNumber + ", so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
   // (third review M1) Tally named something else beside (or instead of) a missing voucher number: never again by itself
@@ -594,7 +596,7 @@ function usedWords(last, mine, posted) {
   if (ids.length && went.length === ids.length) return "The last “post again” was used: FinCom sent " + ids.join(", ") + " for it, once. ";
   if (ids.length && !went.length && ids.every((i) => p[i] === false)) return "The last “post again” was used up (" + when + "), but that press stopped before anything was sent: FinCom has no record of sending " + ids.join(", ") + " and FinCom’s cloud holds no posting of " + (ids.length === 1 ? "it" : "them") + ", so nothing was sent for it. ";
   const inCloud = ids.filter((i) => p[i] === true && !went.includes(i));
-  return "The last “post again” was used up (" + when + "), and that press stopped: FinCom " + (inCloud.length ? "’s cloud holds a posting of " + inCloud.join(", ") + " but FinCom has no answer from Tally for it" : "cannot tell whether " + ids.filter((i) => !went.includes(i)).join(", ") + " went to Tally") + ". Look for it in Tally’s Day Book and Import Exceptions before anything more is posted. ";
+  return "The last “post again” was used up (" + when + "), and that press stopped: " + (inCloud.length ? "FinCom’s cloud holds a posting of " + inCloud.join(", ") + " but FinCom has no answer from Tally for it" : "FinCom cannot tell whether " + ids.filter((i) => !went.includes(i)).join(", ") + " went to Tally") + ". Look for it in Tally’s Day Book and Import Exceptions before anything more is posted. ";
 }
 // -> {step: "none" | "ask" | "checking" | "seen" | "notseen" | "released", copies, anchor, rel, days, readAt, found, aside, words}
 // copy: readMonth's answer (null: not read). o.now: ms; o.posted: whether FinCom's cloud holds a posting of each part the
@@ -642,6 +644,9 @@ export async function againLoad(co, ym, A, g = G, o = {}) {
   if (st.step === "checking" && o.ask !== false) await (o.askDay || ((c, ds) => askDay(g, c, ds, o.now == null ? Date.now() : o.now)))(co.id, st.days).catch(() => null);
   return st;
 }
+// a save FinCom's cloud did not take: the page's list of drafts holds the draft as it was (Drafts.save puts the copy it was
+// given in the list, marked dirty, and a dirty draft is never replaced by a reload), so nothing unsaved is read as kept
+const undoSave = (co, A, was) => { try { const m = A.Drafts.by && A.Drafts.by[co.id]; if (m && was && was.id) m[was.id] = was; } catch (x) { /* only the page's list */ } };
 // step 1, "Deleted in Tally – post again": a member who may post (the Post button's own rule), a reason required. Kept on
 // the newest copy's draft with who, when and the copies it covers; the copies' days asked of the Tally computer at once
 export async function againAsk(co, ym, A, why, g = G, o = {}) {
@@ -650,10 +655,11 @@ export async function againAsk(co, ym, A, why, g = G, o = {}) {
   if (typeof g.canWrite === "function" && !g.canWrite()) return { ok: false, why: "Only the owner or staff can post." };
   const mine = await monthDrafts(co.id, ym, A), cs = againCopiesOf(mine);
   if (!cs.length) return { ok: false, why: "FinCom has no copy of " + monLabel(ym) + " that Tally set aside or does not have: nothing to post again." };
-  const st = againOf(mine, null, ym, o), a = st.anchor, now = new Date(o.now == null ? Date.now() : o.now).toISOString();
-  a.postAgain = { at: now, by: A.me ? A.me() : "", why: w, copies: st.ids, days: st.days, was: a.postAgain && a.postAgain.usedAt ? { at: a.postAgain.at, usedAt: a.postAgain.usedAt, usedFor: a.postAgain.usedFor } : undefined };
+  const st = againOf(mine, null, ym, o), now = new Date(o.now == null ? Date.now() : o.now).toISOString();
+  // re-review of fa249c976: worked on a copy, the page's own draft changed only once FinCom's cloud took it
+  const a = Object.assign({}, st.anchor, { postAgain: { at: now, by: A.me ? A.me() : "", why: w, copies: st.ids, days: st.days, was: st.anchor.postAgain && st.anchor.postAgain.usedAt ? { at: st.anchor.postAgain.at, usedAt: st.anchor.postAgain.usedAt, usedFor: st.anchor.postAgain.usedFor } : undefined } });
   const saved = await A.Drafts.save(co.id, a, "Tally Payroll: “Deleted in Tally – post again” (" + w + "): " + st.ids.join(", ") + "; FinCom reads Tally’s " + st.days.join(", ") + " again before anything is sent");
-  if (saved === false) return { ok: false, why: "Not kept: FinCom’s cloud did not take it. Nothing was sent; try again." };
+  if (saved === false) { undoSave(co, A, st.anchor); return { ok: false, why: "Not kept: FinCom’s cloud did not take it. Nothing was sent; try again." }; }
   await (o.askDay || ((c, ds) => askDay(g, c, ds, Date.parse(now), { force: true })))(co.id, st.days).catch(() => null);
   return { ok: true, words: "Kept. FinCom asked the Tally computer to read Tally’s " + st.days.map(dayWordsOf).join(", ") + " again; nothing is sent until that read shows Tally does not have the copies." };
 }
@@ -665,11 +671,11 @@ export async function againConfirm(co, ym, A, why, g = G, o = {}) {
   if (typeof g.canWrite === "function" && !g.canWrite()) return { ok: false, why: "Only the owner or staff can post." };
   const st = await againLoad(co, ym, A, g, Object.assign({}, o, { ask: false }));
   if (st.step !== "notseen") return { ok: false, step: st.step, why: st.step === "seen" || st.step === "checking" ? st.words : "Not released: " + (st.words || "nothing to post again.") };
-  const a = st.anchor, now = new Date(o.now == null ? Date.now() : o.now).toISOString();
+  const now = new Date(o.now == null ? Date.now() : o.now).toISOString();
   if (!(Date.parse(now) > Date.parse(st.readAt))) return { ok: false, why: "Not released: the read of Tally is not older than this confirmation. Try again in a moment." };
-  a.postAgain = Object.assign({}, a.postAgain, { confirmedAt: now, confirmedBy: A.me ? A.me() : "", confirmedWhy: w, readAt: st.readAt });
+  const a = Object.assign({}, st.anchor, { postAgain: Object.assign({}, st.anchor.postAgain, { confirmedAt: now, confirmedBy: A.me ? A.me() : "", confirmedWhy: w, readAt: st.readAt }) });
   const saved = await A.Drafts.save(co.id, a, "Tally Payroll: “I deleted it from Tally’s Import Exceptions and Tally does not have it – post again” (" + w + "): Tally’s read of " + st.days.join(", ") + " at " + st.readAt + " has none of " + st.ids.join(", "));
-  if (saved === false) return { ok: false, why: "Not kept: FinCom’s cloud did not take it. Nothing was sent; try again." };
+  if (saved === false) { undoSave(co, A, st.anchor); return { ok: false, why: "Not kept: FinCom’s cloud did not take it. Nothing was sent; try again." }; }
   return { ok: true, words: "Released: the next Post sends one fresh copy, once." };
 }
 // the masters Tally named missing in its words: [{kind: "centre" | "ledger" | "payhead" | "other", name}]
@@ -899,8 +905,10 @@ const NOT_READY = "FinCom’s cloud is not ready for this yet: the earlier posti
 // never retried, requeued, handed out or queued again -> {job} | {busy} | {wait} | {error} | {} (no posting in the cloud)
 async function withdrawOld(g, cid, d, company) {
   if (!(g.TCloud && typeof g.TCloud.rpc === "function" && g.Cloud && typeof g.Cloud.api === "function")) return {};
-  const J = await partJob(g, cid, d.id, company, (((d.results || {})[d.id]) || {}).job || d.job);
+  // re-review of fa249c976: read strictly: a failed read is never "no posting" (the part would be retired with nothing withdrawn)
+  const J = await partJob(g, cid, d.id, company, (((d.results || {})[d.id]) || {}).job || d.job, { strict: true });
   if (!J) return {};
+  if (J.error) return { error: "FinCom could not read that posting just now: " + J.error };
   // (tenth review) a posting a bridge took and never answered for this part (failed only by the queue's requeue): that
   // computer may still send it when it comes back; never retired meanwhile
   if (J.takenBy && !J.answered) return { wait: "Part " + (d.part || partNoOf(d.id)) + ": the Tally computer that took it has not reported; open FinCom Bridge there first, then Approve again." };
@@ -938,33 +946,38 @@ export async function partJob(g, cid, id, company, known, o = {}) {
 // So each copy's postings (every one holding its FinCom id, and the ones its draft names), read strictly: a posting still
 // going (waiting, taken, running); one that moved after the read; Tally's answer in one that created or altered a voucher
 // (or a member's Mark posted); its id row matched by FinCom's read-back of Tally (matched_at) or naming a voucher of Tally's
-// reply (reply_vch); a posting of it made, or Tally accepting it (accepted_at), after the copy was held. Tally stamps
-// accepted_at on a set-aside copy's own answer too (staging, 17-Dec-2026: p1-p3 all have it), so only a later one counts.
-// -> "" (none) | the plain words why nothing is sent
+// reply (reply_vch); a posting of it made, or Tally accepting it (accepted_at), after Tally's day was read. Tally stamps
+// accepted_at on a set-aside copy's own answer too (staging, 17-Dec-2026: p1-p3 all have it). Re-review of fa249c976: those
+// server stamps are compared with the day read's own time (the cloud's, tally_days), never with the browser's held time:
+// anything Tally booked before that read is in the read itself.
+// -> {why: "" (none) | the plain words why nothing is sent, retry: true when FinCom's cloud could not be read (the release
+// stays: nothing is known against it)}
 export async function againMovedWhy(g, cid, copies, readAt) {
   const enc = encodeURIComponent, rd = tms(readAt), live = ["waiting", "taken", "running"];
-  if (!(g && g.Cloud && typeof g.Cloud.api === "function")) return "FinCom could not read its cloud to check the copies once more before sending.";
+  if (!(g && g.Cloud && typeof g.Cloud.api === "function")) return { why: "FinCom could not read its cloud to check the copies once more before sending.", retry: true };
+  if (!rd) return { why: "FinCom does not know when Tally’s day was read for your “post again”.", retry: true };
   for (const d of copies || []) {
-    const pn = d.part || partNoOf(d.id), who = "Part " + pn + " (" + d.id + ")", held = heldAtOf(d);
+    const pn = d.part || partNoOf(d.id), who = "Part " + pn + " (" + d.id + ")";
     let rows, jobs;
     try {
       rows = [].concat((await g.Cloud.api("tally_post_ids?select=job_id,created_at,accepted_at,matched_at,reply_vch&client_id=eq." + enc(cid) + "&fincom_id=eq." + enc(d.id) + "&order=created_at.desc&limit=50")) || []).filter(Boolean);
       const ids = Array.from(new Set([d.job, (((d.results || {})[d.id]) || {}).job, (d.retiredBy || {}).withdrawn].concat(rows.map((r) => r.job_id)).filter(Boolean).map(String)));
       jobs = ids.length ? [].concat((await g.Cloud.api("tally_post_jobs?select=id,status,results,created_at,updated_at&id=in.(" + ids.map(enc).join(",") + ")")) || []).filter(Boolean) : [];
-    } catch (x) { return "FinCom could not read " + who.toLowerCase() + " in its cloud just now (" + String(errWords(x) || "no answer").slice(0, 120) + "), so it cannot check that the cloud did not send it again after Tally’s day was read."; }
+    } catch (x) { return { why: "FinCom could not read " + who.toLowerCase() + " in its cloud just now (" + String(errWords(x) || "no answer").slice(0, 120) + "), so it cannot check that the cloud did not send it again after Tally’s day was read.", retry: true }; }
+    const say = (w) => ({ why: who + ": " + w });
     for (const r of rows) {
-      if (r.matched_at || String(r.reply_vch || "").trim()) return who + ": FinCom’s cloud has " + (r.matched_at ? "matched it in Tally’s books" : "a reply from Tally naming a voucher for it") + ", so Tally may have it after all.";
-      if (tms(r.accepted_at) > held) return who + ": Tally accepted a posting of it after it was set aside, so Tally may have it now.";
-      if (tms(r.created_at) > held) return who + ": FinCom’s cloud posted it again after it was set aside.";
+      if (r.matched_at || String(r.reply_vch || "").trim()) return say("FinCom’s cloud has " + (r.matched_at ? "matched it in Tally’s books" : "a reply from Tally naming a voucher for it") + ", so Tally may have it after all.");
+      if (tms(r.accepted_at) > rd) return say("Tally accepted a posting of it after Tally’s day was read, so Tally may have it now.");
+      if (tms(r.created_at) > rd) return say("FinCom’s cloud posted it again after Tally’s day was read.");
     }
     for (const j of jobs) {
-      if (live.includes(String(j.status || ""))) return who + ": FinCom’s cloud is sending it to Tally again right now.";
+      if (live.includes(String(j.status || ""))) return say("FinCom’s cloud is sending it to Tally again right now.");
       const said = [].concat(j.results || []).filter((x) => x && x.id === d.id && !x.withdrawn);
-      if (said.some((x) => x.ok === true || Number(x.created) > 0 || Number(x.altered) > 0)) return who + ": Tally created or altered a voucher in a posting of it, so Tally may have it now.";
-      if (tms(j.updated_at) > rd) return who + ": its posting in FinCom’s cloud changed after Tally’s day was read.";
+      if (said.some((x) => x.ok === true || Number(x.created) > 0 || Number(x.altered) > 0)) return say("Tally created or altered a voucher in a posting of it, so Tally may have it now.");
+      if (tms(j.updated_at) > rd) return say("its posting in FinCom’s cloud changed after Tally’s day was read.");
     }
   }
-  return "";
+  return { why: "" };
 }
 async function holdNext(co, e, v, A, extra) {
   const was = A.Drafts.get(co.id, v.id);
@@ -1583,7 +1596,8 @@ async function approveTallyPayroll0(e, env = {}) {
         : "Your “post again” changed on another page since this page read it. Nothing was sent: open Payroll again and look at what it says now.");
     rel.anchor = cur;
     // review of cd839fdce (1): the copies it replaces read again in FinCom's cloud: one the cloud sent again since the read
-    const moved = await againMovedWhy(g, co.id, rel.copies, (rel.rel || {}).readAt);
+    const mv = await againMovedWhy(g, co.id, rel.copies, (rel.rel || {}).readAt), moved = mv.why;
+    if (moved && mv.retry) return back(moved + " Nothing was sent; your “post again” stays. Press Post again in a few minutes.");
     if (moved) {
       cur.postAgain = Object.assign({}, cur.postAgain, { voidAt: new Date().toISOString(), voidWhy: moved });
       await A.Drafts.save(co.id, cur, "Tally Payroll: “post again” not used: " + moved);

@@ -31,7 +31,7 @@ function world(o = {}) {
   const A = {
     postGate: () => ({ ok: true }), postCompany: () => "ZZ Made Up Traders", me: () => o.me || "Made-up Owner", plainWhy: (m) => String(m || "").replace(/^Failed:\s*/, ""),
     tallyIdOf: (x) => String(x.vchId || ""), clientLedgers: async () => (o.ledgers || ["Salary Payable", "Salary"]).map((name) => ({ name })),
-    Drafts: { get: (cid, i) => drafts[i] || null, load: async () => Object.values(drafts), save: async (cid, d, what) => { drafts[d.id] = JSON.parse(JSON.stringify(d)); log.push("save " + d.id + ": " + what); return true; } },
+    Drafts: { get: (cid, i) => drafts[i] || null, load: async () => Object.values(drafts), save: async (cid, d, what) => { if (o.saveFail && o.saveFail(d, what)) { log.push("save failed " + d.id); return false; } drafts[d.id] = JSON.parse(JSON.stringify(d)); log.push("save " + d.id + ": " + what); return true; } },
   };
   const exc = (k, extra) => Object.assign({ id: id(k), ok: false, accepted: true, needsReview: true, outcomeUnknown: true, created: 0, altered: 0, errors: 0, exceptions: 1, batchN: 1, message: SAID }, extra || {});
   // each copy in its own posting, as staging has them: Tally's answer stamped accepted_at on its id row (a set-aside copy is
@@ -47,7 +47,7 @@ function world(o = {}) {
     Cloud: { api: async (p) => {
       if (/^night_entries/.test(String(p))) return [JSON.parse(JSON.stringify(E()))];
       if (/^tally_post_ids/.test(String(p))) { const f = q(p, "fincom_id"); return idRows.filter((r) => !f || r.fincom_id === f); }
-      if (/^tally_post_jobs/.test(String(p))) { const f = q(p, "id").split(","); return jobs.filter((j) => f.includes(j.id)); }
+      if (/^tally_post_jobs/.test(String(p))) { if (o.jobsDown && o.jobsDown()) throw new Error("network down"); const f = q(p, "id").split(","); return jobs.filter((j) => f.includes(j.id)); }
       return jobs; } } };
   const rpc = async (fn, a) => { log.push(fn); if (o.onRpc) await o.onRpc(fn, a, drafts); return { ok: true }; };
   const month = { dayAt: { [DAY]: o.readAt || iso(Date.now() - 60000) }, parts: {} };
@@ -318,6 +318,49 @@ console.log("8. the words");
   const r = TPost.softParked({ ok: false, why: "Not posted. " + TPost.PARKED_WARN, proof: [{ id: "x", words: "Part 1: set aside. " + TPost.PARKED_WARN }] });
   ok(!/Leave the copy/.test(r.why + r.proof[0].words) && r.why.includes(TPost.PARKED_SOFT) && r.proof[0].words.includes(TPost.PARKED_SOFT) && TPost.softParked("a " + TPost.PARKED_WARN) === "a " + TPost.PARKED_SOFT,
     "while ‘post again’ is shown, “leave the copy as it is” is said softer (the rule kept): " + r.why);
+}
+console.log("9. re-review of fa249c976");
+{
+  // Tally's accepted_at on a copy's own row ~30 s after FinCom held it (a slow office clock; the cloud stamping late): before
+  // the day read, so the read itself covers it: the release still goes
+  const { w } = await released();
+  w.idRows[2].accepted_at = iso(TPost.heldAtOf(w.drafts[id(3)]) + 30000);
+  w.idRows[1].created_at = iso(TPost.heldAtOf(w.drafts[id(2)]) + 20000);
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(r.ok && sent(w) === id(4), "server stamps a little after the browser's held time but before the day read: the one fresh copy goes: " + (r.words || r.why));
+}
+{
+  const { w, readAt } = await released();
+  w.idRows[2].accepted_at = iso(readAt + 1000);
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && /accepted a posting of it after Tally’s day was read/.test(r.why || ""), "accepted_at after the day read: stops: " + r.why);
+}
+{
+  // the confirm not kept by FinCom's cloud: the page's own copy of the draft not changed either (never a release in memory)
+  let fail = false;
+  const w = world({ saveFail: () => fail });
+  await TPost.approveTallyPayroll(E(), w.env);
+  const tWord = Date.now() + 1000;
+  fail = true;
+  const a0 = await w.say("Deleted them", tWord);
+  ok(!a0.ok && /Not kept/.test(a0.why) && !(w.drafts[id(3)].postAgain), "the word not kept: the draft in memory not changed: " + JSON.stringify(w.drafts[id(3)].postAgain || null));
+  fail = false; await w.say("Deleted them", tWord); w.month.dayAt[DAY] = iso(tWord + 4000);
+  fail = true;
+  const c = await w.confirm("Deleted them", tWord + 5000), s = await w.step();
+  ok(!c.ok && /Not kept/.test(c.why) && !(w.drafts[id(3)].postAgain || {}).confirmedAt && s.step === "notseen", "the confirm not kept: no confirmedAt in memory, still the second step: " + s.step);
+}
+{
+  // the earlier posting not readable while retiring: nothing retired with no withdrawal, nothing sent
+  let down = false;
+  const { w } = await released({ p1: {}, jobsDown: () => down });
+  down = true;
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && !w.drafts[id(3)].retiredBy && /Nothing was sent/.test(r.why || ""), "the posting not readable when withdrawing: p3 not retired, nothing sent: " + r.why);
+}
+{
+  const m = TPost.parkedResendOk({ id: id(3), sent: { missingMaster: true, bridgeVer: "2.5.32", sentAt: "x" } }, { version: "2.5.32" }, { copies: 3 });
+  const soft = TPost.softParked(m.why);
+  ok(/accept only ONE copy/.test(soft) && /delete the others/.test(soft) && !/accept the copy there;/.test(soft), "a missing master, softened while the card is shown: accept only one copy: " + soft);
 }
 
 console.log((fails ? fails + " FAILED" : "all " + n + " passed"));
