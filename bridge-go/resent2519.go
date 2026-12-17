@@ -163,6 +163,12 @@ func resentHeld(k, company string, port int, words, detail string) M {
 
 // the job's items to send after the look (left), and the results of the entries not sent
 func resentLookFirst(port int, company string, todo []M, ids map[string]bool) (left []M, results []M) {
+	return resentLookFirstN(port, company, todo, ids, resentMaxDates)
+}
+
+// 2.5.33 (handover2533.go): a posting taken over from another computer looks for every entry it sends, whatever its
+// dates (maxDates: resentDatesFor); still one look a date, one request at a time, under the 2 s stop
+func resentLookFirstN(port int, company string, todo []M, ids map[string]bool, maxDates int) (left []M, results []M) {
 	if len(ids) == 0 {
 		return todo, nil
 	}
@@ -194,7 +200,7 @@ func resentLookFirst(port int, company string, todo []M, ids map[string]bool) (l
 		_, failed := fails[d]
 		if !had && !failed {
 			if !contains(dates, d) {
-				if len(dates) >= resentMaxDates {
+				if len(dates) >= maxDates {
 					writeLog("  entry " + k + ": NOT SENT: more than 7 dates of entries FinCom had handed out before in one posting; held for a person")
 					results = append(results, resentHeld(k, company, port, resentDatesWords, ""))
 					continue

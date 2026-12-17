@@ -53,6 +53,11 @@ JOB_ACCEPTED = [None]     # fn(args) -> tally_post_job_accepted's answer (None: 
 RPC_DELAY = {}            # function -> seconds it waits before it answers (a database that hangs on that call)
 LINK_GUID = {}            # migration 203: tally_post_link_guid's answer per (firm, client, company) (none: null)
 RESEND_OK = {}            # migration 200: tally_post_resend_ok's words for a posting (none: it may send; its SQL: run_post_never_twice.py)
+# next-handover (the owner's "Yes" of 17-Dec-2026): 203's tally_post_linked_ok per (device, bridge, company) (none: false),
+# 146's tally_bridge_serves per (device, bridge) (none: false) and 174's tally_post_job_blocked per posting (none: null)
+LINKED_OK = {}
+SERVES = {}
+BLOCKED = {}
 # next-db-load-2: migration 216's tally_held_light (its SQL: run_migration216.py). Off by default (a cloud without it: the
 # beat reads the lines as before); FAKE_HELD_LIGHT=1 (or HELD_LIGHT[0] = True) stands for a database with it
 import os as _os, hashlib as _hl, datetime as _dt
@@ -139,6 +144,9 @@ def rpc(fn, a):
     if fn == "tally_post_resend_ok": return RESEND_OK.get(a.get("p_job"))
     if fn == "tally_post_link_guid": return LINK_GUID.get((a.get("p_firm"), a.get("p_client"), a.get("p_company")))
     if fn == "tally_post_job_accepted": return JOB_ACCEPTED[0](a) if JOB_ACCEPTED[0] else None
+    if fn == "tally_post_linked_ok": return bool(LINKED_OK.get((a.get("p_device"), a.get("p_bridge"), a.get("p_company"))))
+    if fn == "tally_bridge_serves": return bool(SERVES.get((a.get("p_device"), a.get("p_bridge"))))
+    if fn == "tally_post_job_blocked": return BLOCKED.get(a.get("p_job"))
     if fn == "mfa_ok": return True
     if fn == "auth_rate_hit":   # migration-112: allowed (and counted) while the key has under max tries in the window
         t, w = now(), a["p_window_s"]

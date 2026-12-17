@@ -269,6 +269,7 @@ import { dbReport, lookupTags, lookupPlan, lookupKey, warmUp, lookupRetryAfter }
 import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia, postedOf, gapItemTake, postedReadFor, laterTake } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
 // 23-Oct-2026 (next-fix-tally-link): the one rule for linking a company to a client by itself (server/_shared/tallyname.js)
 import { autoLinkFor } from "../_shared/tallyname.js";
+import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, HANDOVER_MOVED, HANDOVER_REFUSED, HANDOVER_GONE } from "./handover.js";   // next-handover (the owner's "Yes" of 17-Dec-2026)
 import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
 
 const URL = Deno.env.get("SUPABASE_URL")!;
@@ -1342,6 +1343,124 @@ async function resumePaused(dev: any, bridge: string) {
   }
 }
 const s500 = (t: string) => t.slice(0, 500);
+// next-handover (the owner's "Yes" of 17-Dec-2026 to "Should another computer of the firm be allowed to post those 879
+// entries when it has the same Tally company open?"; handover.js): a posting pinned to the computer that took it (taken_by,
+// device_id) and stuck there (no change for HANDOVER_IDLE_MS while that bridge does not serve the company: offline, Tally
+// closed or the company not open) may be taken over by a FinCom Bridge of 2.5.33 or later on another computer of the SAME
+// firm whose own Tally has the same company open (the link's GUID, the one the posting was stamped with), and only once
+// that bridge proved in its Tally that it is the same set of books (handoverProof, handoverJudge: FinComTag, the 2 s stop,
+// one request at a time). No migration: the posting is moved by one compare-and-set on what was read (row_version), as
+// 142 and 185 move a posting never taken. Words never name a computer or a Windows user
+const HANDOVER_IDLE_MS = Math.max(1000, Number(Deno.env.get("TALLY_HANDOVER_IDLE_MS") || "") || 30 * 60000);
+const HANDOVER_BEAT_MS = Math.max(1000, Number(Deno.env.get("TALLY_HANDOVER_BEAT_MS") || "") || 5 * 60000);
+const handoverMiss = new Map<string, number>(), handoverBeatAt = new Map<string, number>();
+const handoverOn = (version: unknown, me: string) => /^go-[0-9a-f]{6,32}$/.test(me) && atLeast(version, "2.5.33");
+const HANDOVER_COLS = "id, firm_id, client_id, company, company_guid, device_id, taken_by, target_bridge, status, checking, stop_reason, row_version, results, items, resend_only, first_taken_at, timing, message";
+async function handoverCandidates(firm: string, dev: any, me: string) {
+  const before = new Date(Date.now() - HANDOVER_IDLE_MS).toISOString();
+  const { data, error } = await db.from("tally_post_jobs").select(HANDOVER_COLS).eq("firm_id", firm).eq("status", "waiting").is("stop_reason", null)
+    .neq("device_id", dev.id).not("taken_by", "is", null).lt("updated_at", before).order("created_at", { ascending: true }).limit(10);
+  if (error) { if (!missingRel(error)) console.error("tally-ingest: handover candidates not read", dev.id, String(error.message || "").slice(0, 200)); return []; }
+  const now = Date.now();
+  return ((data || []) as any[]).filter((j) => j && j.device_id && j.device_id !== dev.id && /^go-[0-9a-f]{6,32}$/.test(String(j.taken_by || "")) && j.taken_by !== me && (handoverMiss.get(j.id + "|" + me) ?? 0) < now);
+}
+// "" when this bridge may be asked to prove the books for the posting; else why not (no words: the posting waits as it was)
+async function handoverGate(firm: string, dev: any, me: string, j: any): Promise<string> {
+  if (!j || j.status !== "waiting" || j.stop_reason || j.checking) return "state";
+  if (j.firm_id !== firm || j.device_id === dev.id || !/^go-[0-9a-f]{6,32}$/.test(String(j.taken_by || "")) || j.taken_by === me) return "own";
+  if (!j.first_taken_at) return "never";   // (never taken: 142 picks it up)
+  const g = String(j.company_guid || "").trim().toLowerCase();
+  if (!g) return "noguid";
+  const lg = await db.rpc("tally_post_link_guid", { p_firm: firm, p_client: j.client_id, p_company: j.company });
+  if (lg.error) return "error";
+  if (String(lg.data || "").trim().toLowerCase() !== g) return "relinked";   // the client linked to another company since: never
+  const sv = await db.rpc("tally_bridge_serves", { p_device: j.device_id, p_bridge: j.taken_by, p_company: j.company, p_guid: g });
+  if (sv.error) return "error";
+  if (sv.data === true) return "served";   // the computer that took it has the company open: it posts it
+  const lk = await db.rpc("tally_post_linked_ok", { p_firm: firm, p_client: j.client_id, p_company: j.company, p_device: dev.id, p_bridge: me });
+  if (lk.error) return "error";
+  if (lk.data !== true) return "notopen";   // the same GUID not open in this bridge's own Tally (or a second company of the name)
+  const bl = await db.rpc("tally_post_job_blocked", { p_job: j.id });
+  if (bl.error && !missingFn(String(bl.error.message || ""))) return "error";
+  if (!bl.error && bl.data) return "blocked";
+  const ck = await db.from("tally_post_checks").select("job_id").eq("job_id", j.id).limit(1);
+  if (ck.error && !missingRel(ck.error)) return "error";
+  if (!ck.error && (ck.data || []).length) return "checks";
+  // (both computers' last beats as stored now: this request's device row may be an earlier read)
+  const { data: ds } = await db.from("tally_devices").select("id, info").in("id", [j.device_id, dev.id]);
+  const infoOf = (x: string) => (((ds || []) as any[]).find((d) => d && d.id === x) || {}).info;
+  if (altBehind(companyAlt(infoOf(dev.id) || dev.info, g), companyAlt(infoOf(j.device_id), g))) return "behind";
+  return "";
+}
+// what the first computer's record and FinCom's book say of the posting: its ids, the register, the book's vouchers
+async function handoverRecord(firm: string, j: any) {
+  const ids: any[] = [];
+  for (let from = 0; from < 100000; from += 1000) {
+    const { data, error } = await db.from("tally_post_ids").select("fincom_id, entry_id, accepted_at, released_at, released_by").eq("job_id", j.id).order("fincom_id").range(from, from + 999);
+    if (error) return null;
+    ids.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  const rg = await db.from("tally_post_register").select("fincom_id, entry_id, state, master_id, id_inferred").eq("job_id", j.id).limit(20000);
+  if (rg.error && !missingRel(rg.error)) return null;
+  const reg = rg.error ? [] : (rg.data || []);
+  const book: any[] = [];
+  const { data: tc } = await db.from("tally_companies").select("book_id").eq("firm_id", firm).eq("company", j.company).maybeSingle();
+  const fids = [...new Set(ids.map((i: any) => String(i.fincom_id || "")).filter(Boolean))];
+  if (tc && tc.book_id) for (let i = 0; i < fids.length; i += 200) {
+    const { data, error } = await db.from("tally_vouchers").select("fincom_id, guid, deleted_at").eq("book_id", tc.book_id).in("fincom_id", fids.slice(i, i + 200));
+    if (error) { if (!missingRel(error)) return null; break; }
+    book.push(...(data || []));
+  }
+  return { ids, reg, book };
+}
+async function handoverPayload(j: any) {
+  const { data, error } = await db.from("tally_post_jobs").select("payload").eq("id", j.id).maybeSingle();
+  return error || !data ? null : data.payload;
+}
+// the posting's words when this bridge's Tally is not the same books (no computer or Windows user named); asked of it
+// again only after HANDOVER_IDLE_MS
+async function handoverRefuse(j: any, me: string, why: string) {
+  handoverMiss.set(j.id + "|" + me, Date.now() + HANDOVER_IDLE_MS);
+  const words = HANDOVER_REFUSED(String(j.company || "the company"), why);
+  console.log("tally-ingest: posting not handed over (" + why + ")", j.id, me);
+  if (String(j.message || "") === words) return;
+  const { error } = await db.from("tally_post_jobs").update({ message: words }).eq("id", j.id).eq("status", "waiting").is("stop_reason", null).eq("device_id", j.device_id).eq("taken_by", j.taken_by).select("id");
+  if (error) console.log("tally-ingest: handover words not written", j.id, String(error.message || "").slice(0, 160));
+}
+// posts_take, nothing of its own to take: a stuck posting of another computer this bridge may prove the books for
+// ({id, company, guid, proof}), or null
+async function handoverAsk(firm: string, dev: any, me: string) {
+  for (const j of await handoverCandidates(firm, dev, me)) {
+    const why = await handoverGate(firm, dev, me, j);
+    if (why === "behind") { await handoverRefuse(j, me, why); continue; }
+    if (why) continue;
+    const rec = await handoverRecord(firm, j);
+    const payload = rec && await handoverPayload(j);
+    if (!rec || !payload) continue;
+    const full = { ...j, payload };
+    if (!handoverSplit(full, rec.ids, rec.reg).send.length) continue;   // nothing left to send: settled as it is
+    const proof = handoverProof(full, rec.ids, rec.reg, rec.book);
+    if (!proof.present.length) { await handoverRefuse(j, me, "unproven"); continue; }
+    return { id: j.id, company: j.company, guid: String(j.company_guid).trim().toLowerCase(), proof };
+  }
+  return null;
+}
+// the beat (2.5.33 or later): a stuck posting this bridge could take over counts as one waiting, so it asks posts_take
+// (looked for at most once every HANDOVER_BEAT_MS for a bridge)
+async function handoverWaiting(firm: string, dev: any, me: string): Promise<number> {
+  const key = pauseKey(dev.id, me), now = Date.now();
+  if (now < (handoverBeatAt.get(key) ?? 0)) return 0;
+  handoverBeatAt.set(key, now + HANDOVER_BEAT_MS);
+  for (const j of await handoverCandidates(firm, dev, me)) if (!(await handoverGate(firm, dev, me, j))) return 1;
+  return 0;
+}
+// a posting this computer no longer holds because it moved to another computer of the firm: the words ("" when not)
+async function handoverMovedWords(id: string, firm: string, devId: string, q?: (qb: any) => Promise<any>): Promise<string> {
+  const qb = db.from("tally_post_jobs").select("device_id, timing").eq("id", id).eq("firm_id", firm).maybeSingle();
+  const r: any = q ? await q(qb) : await qb;
+  return !r.error && r.data && r.data.device_id !== devId && r.data.timing && r.data.timing.handedOver ? HANDOVER_GONE : "";
+}
 // next-posting-never-stuck (C1; the owner, 23-Nov-2026: "warnings say just 'Tally is closed'", no computer or Windows user
 // named): a posting waiting for this bridge while its beat says Tally is closed, or the company is not open in its Tally,
 // says so, instead of the requeue's 2-hour "restart FinCom Bridge on that computer" (migration 174) or resumePaused's
@@ -5468,7 +5587,9 @@ Deno.serve(sentry.wrap(async (req) => {
         // (final review M1: the checks of the postings this bridge took or is named in; with no record, only the key's main bridge)
         if (!co && may) await resumePaused(dev, me.id);   // next-fix-post-resume: counted (and taken) at once below
         if (!co && may) await waitingWords(dev, me.id, me.entry);   // next-posting-never-stuck (C1): what a waiting posting waits for
-        const posts = co ? 0 : await postsFor(dev, me.id, may && isMain(dev, me.id)) + (may ? (await checksFor(dev, me.id, isMain(dev, me.id))).length : 0);
+        let posts = co ? 0 : await postsFor(dev, me.id, may && isMain(dev, me.id)) + (may ? (await checksFor(dev, me.id, isMain(dev, me.id))).length : 0);
+        // next-handover: a stuck posting of another computer this bridge (2.5.33) may take over: asked for with posts_take
+        if (!co && may && !posts && handoverOn(me.entry.version, me.id)) { try { posts += await handoverWaiting(firm, dev, me.id); } catch (_) { /* (the beat never fails for it) */ } }
         // migration 139: the newest version only while idle with Tally, at its time, in its computer's slot
         if ((ctl.out as any).release) (ctl.out as any).release = await gatedRelease(firm, dev, me, prevInfo, beat, ug, posts, (ctl.out as any).release);
         // fast-sync (bridge 1.15.0): the computer's own Realtime channel, where the database wakes it the moment a
@@ -5604,7 +5725,53 @@ Deno.serve(sentry.wrap(async (req) => {
         // migration 203 (the owner's rule: only into the linked company, by its GUID): the posting carries the linked GUID
         // stamped as it was queued (a cloud without 203: none; the bridge then waits and sends nothing, linkguid.go)
         const cg = typeof (j as any)?.company_guid === "string" ? String((j as any).company_guid).trim().toLowerCase() : "";
-        return reply(200, { ok: true, job: j ? { id: j.id, company: j.company, payload: j.payload, released, ...(/^[0-9a-z-]{1,100}$/.test(cg) ? { guid: cg } : {}), ...(resendOnly.length ? { resendOnly } : {}) } : null, ...(checks.length ? { checks } : {}) });
+        // next-handover: nothing of its own: a stuck posting of another computer of the firm this bridge (2.5.33, asking with
+        // handover) may take over once it proves the books in its Tally (handover_take)
+        let ask: any = null;
+        if (!j && body?.handover === true && handoverOn(body?.version || (meB.entry as any).version, meT)) {
+          try { ask = await handoverAsk(firm, dev, meT); } catch (e) { console.error("tally-ingest: handover not looked for", dev.id, String((e as Error)?.message || e).slice(0, 200)); }
+        }
+        return reply(200, { ok: true, job: j ? { id: j.id, company: j.company, payload: j.payload, released, ...(/^[0-9a-z-]{1,100}$/.test(cg) ? { guid: cg } : {}), ...(resendOnly.length ? { resendOnly } : {}) } : null, ...(checks.length ? { checks } : {}), ...(ask ? { handover: ask } : {}) });
+      }
+      case "handover_take": {
+        // next-handover: the bridge looked in its Tally for the proof's entries (FinComTag, one date at a time, the 2 s stop):
+        // found [{id, guid, masterId}] (FinCom's mark, not cancelled) on the dates looked. Every gate again, the proof again
+        // from what FinCom holds now, judged here (handoverJudge); the same books: the posting moves to this bridge in one
+        // compare-and-set (still waiting, on the computer and bridge read, the version read), with what it may send (send)
+        // and the first computer's results kept as they are (keep). Anything else: not moved, in words
+        const meH = bridgeOf(dev, body, false), me = meH.id;
+        if (!handoverOn(body?.version || (meH.entry as any).version, me) || !mayPost(dev, me, (meH.entry as any).user) || await changesOnly(dev, me)) return reply(403, { ok: false, notMain: true, error: "This FinCom Bridge does not take over postings." });
+        const id = String(body.id || "").slice(0, 64);
+        const { data: j, error: je } = await db.from("tally_post_jobs").select(HANDOVER_COLS).eq("id", id).eq("firm_id", firm).maybeSingle();
+        if (je) return reply(500, { ok: false, error: "The posting could not be read; asked again later." });
+        if (!j) return reply(200, { ok: false, why: "gone", error: "This posting is no longer in FinCom." });
+        const gate = await handoverGate(firm, dev, me, j);
+        if (gate) { if (gate === "behind") await handoverRefuse(j, me, gate); return reply(200, { ok: false, why: gate, error: gate === "behind" ? HANDOVER_REFUSED(j.company, gate) : "Not taken over: the posting or the company changed; asked again later." }); }
+        const rec = await handoverRecord(firm, j), payload = rec && await handoverPayload(j);
+        if (!rec || !payload) return reply(500, { ok: false, error: "The posting could not be read; asked again later." });
+        const full = { ...j, payload }, proof = handoverProof(full, rec.ids, rec.reg, rec.book);
+        const found = (Array.isArray(body.found) ? body.found : []).slice(0, 5000).map((f: any) => ({ id: String(f?.id || "").slice(0, 200), guid: String(f?.guid || "").slice(0, 100), masterId: String(f?.masterId || "").slice(0, 30) }));
+        const verdict = handoverJudge(proof, found, (Array.isArray(body.looked) ? body.looked : []).slice(0, 50).map(String));
+        if (!verdict.ok) {
+          if (verdict.why !== "unable") await handoverRefuse(j, me, verdict.why);
+          return reply(200, { ok: false, why: verdict.why, error: verdict.why === "unable" ? "Tally was not looked at for every date; asked again later." : HANDOVER_REFUSED(j.company, verdict.why) });
+        }
+        const split = handoverSplit(full, rec.ids, rec.reg);
+        if (!split.send.length) return reply(200, { ok: false, why: "nothing", error: "Nothing of this posting is left to send." });
+        const at = new Date().toISOString();
+        const upd: Record<string, unknown> = { status: "taken", device_id: dev.id, target_bridge: me, taken_by: me, taken_at: at, updated_at: at, seq: null, message: HANDOVER_MOVED(j.company),
+          timing: { ...(j.timing && typeof j.timing === "object" ? j.timing : {}), handedOver: { at, proven: verdict.n } } };
+        let qm = db.from("tally_post_jobs").update(upd).eq("id", j.id).eq("firm_id", firm).eq("status", "waiting").is("stop_reason", null).eq("device_id", j.device_id).eq("taken_by", j.taken_by);
+        if (typeof j.row_version === "number") qm = qm.eq("row_version", j.row_version);
+        const { data: moved, error: me2 } = await qm.select("id");
+        if (me2 || !Array.isArray(moved) || !moved.length) return reply(200, { ok: false, why: "changed", error: "Not taken over: the posting changed meanwhile; asked again later." });
+        console.log("tally-ingest: posting handed over to another computer of the firm", j.id, me, "proven by", verdict.n, "entries;", split.send.length, "to send,", split.keep.length, "kept");
+        let released: unknown[] = [];
+        { const { data: rel, error: relErr } = await db.from("tally_post_ids").select("entry_id, fincom_id, released_at, released_by, released_why").eq("job_id", j.id).eq("released_by", "owner");
+          if (!relErr) released = (rel || []).filter((r: any) => r.released_at).map((r: any) => ({ id: r.entry_id || r.fincom_id, at: r.released_at, by: r.released_by, why: r.released_why })); }
+        const resendOnly = Array.isArray(j.resend_only) ? j.resend_only.filter((x: unknown) => typeof x === "string" && x).slice(0, 5000) : [];
+        return reply(200, { ok: true, job: { id: j.id, company: j.company, payload, released, guid: String(j.company_guid).trim().toLowerCase(), ...(resendOnly.length ? { resendOnly } : {}),
+          handover: { send: split.send, keep: split.keep } } });
       }
       case "post_ok": {
         // FinCom Bridge 2.5.15 (item 1, the owner's approval of 13-Nov-2026): asked by the bridge before it sends each part of
@@ -5631,7 +5798,7 @@ Deno.serve(sentry.wrap(async (req) => {
         if (q.error && /stop_reason|taken_by|target_bridge|resend_only/.test(String(q.error.message || ""))) q = await inTime(db.from("tally_post_jobs").select("status, checking").eq("id", id).eq("device_id", dev.id).maybeSingle());
         if (q.error) { console.error("tally-ingest: post_ok posting not read", id, String(q.error.message || "").slice(0, 200)); return postOkUnsure(); }
         const j = q.data;
-        if (!j) return no("gone", "This posting is no longer in FinCom.");
+        if (!j) return no("gone", (await handoverMovedWords(id, firm, dev.id, inTime).catch(() => "")) || "This posting is no longer in FinCom.");
         if (j.status === "cancelled") return no("cancelled", "This posting was cancelled in FinCom.");
         if (j.stop_reason) return no("stopped", String(j.stop_reason).slice(0, 400));
         if (["done", "failed"].includes(j.status) && !j.checking) return no("settled", "This posting is settled in FinCom (" + j.status + ").");
@@ -5909,7 +6076,9 @@ Deno.serve(sentry.wrap(async (req) => {
         if (seq !== null) row.seq = seq;
         // next-post-resume-2: the pauses in a row (posts_update below) kept with the timing the bridge reports
         const pz = cur && cur.timing && typeof cur.timing === "object" && typeof cur.timing.pauses === "number" ? { pauses: cur.timing.pauses, pauseDone: cur.timing.pauseDone, pauseSeq: cur.timing.pauseSeq } : null;
-        if (timing) row.timing = pz ? { ...timing, ...pz } : timing;
+        // next-handover: the move to another computer of the firm stays with the timing (the Post page says so)
+        const ho = cur && cur.timing && typeof cur.timing === "object" && cur.timing.handedOver ? { handedOver: cur.timing.handedOver } : null;
+        if (timing) row.timing = pz || ho ? { ...timing, ...(pz || {}), ...(ho || {}) } : timing;
         return { row, status, stale };
         };
         // F3: the posting's ids read once; only an id not yet stamped is stamped, only one not yet released is released
@@ -5984,6 +6153,8 @@ Deno.serve(sentry.wrap(async (req) => {
         // the row to write on the posting as read (cur), or the answer that ends the report
         const SENT_STATES = ["sending", "sent", "in_tally", "unknown", "posted", "needs_review"];
         const prepare = async (c: any): Promise<{ end?: Response; row?: Record<string, unknown>; status?: string; stale?: boolean; stopped?: string; putBack?: any }> => {
+          // next-handover: a posting that moved to another computer of the firm: this one is told so, nothing written
+          if (!c) { const w = await handoverMovedWords(id, firm, dev.id).catch(() => ""); if (w) return { end: reply(200, { ok: false, gone: true, moved: true, error: w }) }; }
           const end = endNow(c); if (end) return { end };
           const b: any = await build(c);
           // 174 (review B2): a posting back in the queue (the cron's requeue) its own bridge reports on (this computer, its

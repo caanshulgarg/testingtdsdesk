@@ -432,6 +432,87 @@ try:
     ok(c == 200 and cs.get("ZZ HERON CO", {}).get("openElsewhere") == {"port": 9001, "why": "owner unknown"} and "openElsewhere" not in cs.get("ZZ OTHER", {"openElsewhere": 1}),
        "kept as {port, why} only (no GUID); words not known: left out (%s)" % [cs.get(k) for k in cs])
     ok(bt.get("bridge") == ME.get("id"), "the beat names the bridge that sent it (203's words only from that bridge's beat): %s" % bt.get("bridge"))
+    print("== 15. (next-handover, the owner's \"Yes\" of 17-Dec-2026) a posting stuck on another computer of the firm")
+    # the posting's computer (d-orig, bridge ORIG) is off; this bridge (2.5.33) has the same company open (the link's GUID).
+    # It is asked to prove the books (FinComTag in its Tally); the same books: the posting moves to it (send: only what the
+    # first computer never sent; keep: its results); the first computer, back, is told it moved and nothing is written
+    KEY2 = "fcd_" + "e" * 48; ORIG = "go-dddd002533"; ME33 = dict(ME, version="2.5.33"); GH = "co-guid-h"
+    F.T["tally_devices"].append({"id": "d-orig", "firm_id": FIRM, "name": "PC-MADEUP-2", "key_hash": hashlib.sha256(KEY2.encode()).hexdigest(), "revoked": False,
+                                 "info": {"bridges": {ORIG: {"at": "2026-12-01T00:00:00Z", "version": "2.5.21"}}, "beat": {"companies": [{"name": "ZZ HERON CO", "guid": GH, "altvchid": 500}]}}})
+    for j_ in F.T["tally_post_jobs"]:
+        if j_.get("device_id") == "d-2515" and j_.get("status") == "waiting": j_["status"] = "done"   # (the earlier sections' postings: out of the way)
+    F.LINK_GUID[(FIRM, "c1", "ZZ HERON CO")] = GH
+    HV = lambda i, d: {"id": i, "xml": "<VOUCHER><DATE>%s</DATE><NARRATION>TDSDesk:%s | made up</NARRATION></VOUCHER>" % (d, i)}
+    def hjob(jid, **kw):
+        return dict(job(jid, "waiting", device_id="d-orig", taken_by=ORIG, target_bridge=ORIG, client_id="c1", company_guid=GH, first_taken_at="2026-12-01T09:00:00Z", attempts=1, row_version=3,
+                        updated_at=ago(40), payload={"vouchers": [HV("h1", "20261201"), HV("h2", "20261202"), HV("h3", "20261203")]},
+                        results=[{"id": "h1", "ok": True, "byReply": True, "state": "posted", "vchId": "101"}, {"id": "h2", "ok": True, "byReply": True, "state": "posted"}],
+                        items=[{"id": "h1", "state": "posted"}, {"id": "h2", "state": "posted"}, {"id": "h3", "state": "waiting"}], message="Still waiting after 6 hours (made up)"), **kw)
+    F.T["tally_post_jobs"].append(hjob("ph1"))
+    F.T.setdefault("tally_post_ids", []).extend([{"job_id": "ph1", "fincom_id": "h1", "entry_id": "h1", "accepted_at": "2026-12-01T09:00:00Z", "released_at": None, "live": True},
+                                                 {"job_id": "ph1", "fincom_id": "h2", "entry_id": "h2", "accepted_at": "2026-12-01T09:00:00Z", "released_at": None, "live": True},
+                                                 {"job_id": "ph1", "fincom_id": "h3", "entry_id": "h3", "accepted_at": None, "released_at": None, "live": True}])
+    F.T.setdefault("tally_vouchers", []).append({"book_id": "bk-2515", "fincom_id": "h2", "guid": GH + "-000000c8", "deleted_at": None})
+    take = lambda v=ME33, h=True: call(dict({"kind": "posts_take", "version": v["version"], "bridge": v}, **({"handover": True} if h else {})))
+    c, r = take()
+    ok(c == 200 and not r.get("job") and not r.get("handover"), "its Tally does not have the company (the link's GUID) open: nothing asked (%s)" % r)
+    F.LINKED_OK[("d-2515", ME["id"], "ZZ HERON CO")] = True
+    F.SERVES[("d-orig", ORIG)] = True
+    c, r = take()
+    ok(c == 200 and not r.get("handover"), "the computer that took it serves the company again: left to it (%s)" % r)
+    F.SERVES.pop(("d-orig", ORIG))
+    c, r = take(dict(ME, version="2.5.32"))
+    c2, r2 = take(h=False)
+    ok(not r.get("handover") and not r2.get("handover"), "a bridge before 2.5.33, or one not asking: never asked (%s / %s)" % (r, r2))
+    c, r = call({"kind": "beat", "version": "2.5.33", "bridge": ME33, "tally": True, "open": ["ZZ HERON CO"], "companies": [{"name": "ZZ HERON CO", "open": True, "guid": GH}]})
+    ok(c == 200 and r.get("posts", 0) >= 1, "the beat counts the posting it may take over, so the bridge asks (%s)" % r.get("posts"))
+    c, r = take()
+    ho = r.get("handover") or {}; pr = ho.get("proof") or {}
+    pres = {e["id"]: e for e in pr.get("present", [])}
+    ok(c == 200 and not r.get("job") and ho.get("id") == "ph1" and ho.get("guid") == GH and pres.get("h1", {}).get("masterId") == "101" and pres.get("h2", {}).get("guid") == GH + "-000000c8"
+       and "h3" not in pres and set(pr.get("dates", [])) == {"20261201", "20261202"}, "asked to prove the books: the posted entries with their Tally id or GUID (%s)" % ho)
+    ok(row("ph1")["device_id"] == "d-orig" and row("ph1")["taken_by"] == ORIG and row("ph1")["status"] == "waiting", "asking moves nothing")
+    hdo = lambda found, looked=("20261201", "20261202"), jid="ph1": call({"kind": "handover_take", "version": "2.5.33", "bridge": ME33, "id": jid, "found": found, "looked": list(looked)})
+    c, r = hdo([{"id": "h1", "masterId": "101", "guid": "x"}, {"id": "h2", "guid": GH + "-000000c8", "masterId": "200"}], looked=("20261201",))
+    ok(c == 200 and r.get("ok") is False and r.get("why") == "unable" and row("ph1")["device_id"] == "d-orig", "a date not looked at: nothing decided (%s)" % r)
+    c, r = hdo([{"id": "h1", "masterId": "777"}, {"id": "h2", "guid": GH + "-000000c8"}])
+    ok(c == 200 and r.get("why") == "notsame" and row("ph1")["device_id"] == "d-orig" and row("ph1")["taken_by"] == ORIG and row("ph1")["message"].startswith("Not posted yet: another computer of the firm has ZZ HERON CO open, but not the same set of books"),
+       "the same GUID, another copy (a posted entry with another Tally id): refused, in words, nothing moved (%s; %s)" % (r, row("ph1")["message"][:90]))
+    ok("PC-MADEUP" not in row("ph1")["message"] and "madeup" not in row("ph1")["message"].lower(), "the words name no computer and no Windows user")
+    c, r = hdo([{"id": "h1", "masterId": " 101"}, {"id": "h2", "guid": GH.upper() + "-000000C8"}])
+    j_ = row("ph1"); hh = (r.get("job") or {}).get("handover") or {}
+    ok(c == 200 and r.get("ok") is True and (r.get("job") or {}).get("id") == "ph1" and hh.get("send") == ["h3"] and {x["id"] for x in hh.get("keep", [])} == {"h1", "h2"} and (r.get("job") or {}).get("guid") == GH,
+       "the same books: handed over; only h3 (never sent) to send, h1 and h2 kept as they are (%s)" % r)
+    ok(j_["device_id"] == "d-2515" and j_["taken_by"] == ME["id"] and j_["target_bridge"] == ME["id"] and j_["status"] == "taken" and j_["message"].startswith("Moved to another computer of the firm")
+       and (j_.get("timing") or {}).get("handedOver"), "the posting is this bridge's now, said plainly (%s)" % j_["message"][:100])
+    c, r = hdo([{"id": "h1", "masterId": "101"}, {"id": "h2", "guid": GH + "-000000c8"}])
+    ok(r.get("ok") is False, "taken over once only (%s)" % r)
+    def as_orig(b):
+        rq = urllib.request.Request("http://127.0.0.1:8000/", data=json.dumps(b).encode(), headers={"Content-Type": "application/json", "x-fincom-device": KEY2})
+        try: rr = urllib.request.urlopen(rq, timeout=60); return rr.status, json.loads(rr.read())
+        except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b"{}")
+    OB = {"id": ORIG, "computer": "PC-MADEUP-2", "user": "PC-MADEUP-2\\madeup", "mode": "main", "runMode": "user", "version": "2.5.21", "port": 9101}
+    c, r = as_orig({"kind": "post_ok", "version": "2.5.21", "bridge": OB, "id": "ph1"})
+    ok(c == 200 and r.get("post") is False and r.get("stop") == "gone" and "moved to another computer of the firm" in str(r.get("error")), "the first computer back: post_ok says it moved, nothing sent (%s)" % r)
+    n0 = patches()
+    c, r = as_orig({"kind": "posts_update", "version": "2.5.21", "bridge": OB, "id": "ph1", "status": "running", "done": 1, "seq": 9, "message": "Posting", "results": [{"id": "h3", "ok": False, "message": "made up"}], "items": []})
+    ok(c == 200 and r.get("gone") is True and r.get("moved") is True and patches() == n0 and row("ph1")["taken_by"] == ME["id"], "its report: told it moved, nothing written (%s)" % r)
+    c, r = as_orig({"kind": "posts_take", "version": "2.5.21", "bridge": OB})
+    ok(c == 200 and not r.get("job"), "and it is never handed the posting again (%s)" % r)
+    c, r = call({"kind": "posts_update", "version": "2.5.33", "bridge": ME33, "id": "ph1", "status": "running", "done": 3, "seq": 1, "message": "Posting", "reqs": [], "secondsTotal": 0.2,
+                 "results": [{"id": "h1", "ok": True, "byReply": True, "state": "posted", "vchId": "101"}, {"id": "h2", "ok": True, "byReply": True, "state": "posted"}, {"id": "h3", "ok": True, "byReply": True, "state": "posted", "vchId": "103"}],
+                 "items": [{"id": "h1", "state": "posted"}, {"id": "h2", "state": "posted"}, {"id": "h3", "state": "posted"}]})
+    ok(c == 200 and (row("ph1").get("timing") or {}).get("handedOver") and len(row("ph1")["results"]) == 3, "the new computer's report: the move kept with the timing (%s)" % row("ph1").get("timing"))
+    # an older copy: its Tally counter behind the one the first computer last said; refused in words
+    F.T["tally_post_jobs"].append(hjob("ph2"))
+    dv = next(d for d in F.T["tally_devices"] if d["id"] == "d-2515"); dv.setdefault("info", {})["beat"] = {"companies": [{"name": "ZZ HERON CO", "guid": GH, "altvchid": 400}]}
+    c, r = take()
+    ok(not r.get("handover") and row("ph2")["device_id"] == "d-orig" and "older copy" in row("ph2")["message"], "an older copy (behind): never asked, said (%s; %s)" % (row("ph2")["message"][:120], r))
+    # nothing posted with a Tally id known: it cannot be proven; never handed over
+    dv["info"]["beat"] = {"companies": [{"name": "ZZ HERON CO", "guid": GH, "altvchid": 600}]}
+    F.T["tally_post_jobs"].append(hjob("ph3", results=[{"id": "h1", "ok": True, "byReply": True, "state": "posted"}], items=[{"id": "h1", "state": "posted"}, {"id": "h2", "state": "waiting"}, {"id": "h3", "state": "waiting"}]))
+    c, r = take()
+    ok(not (r.get("handover") or {}).get("id") == "ph3" and row("ph3")["device_id"] == "d-orig" and "cannot prove" in row("ph3")["message"], "nothing to prove the books with: not handed over, said (%s)" % row("ph3")["message"][:120])
     print("== 11. key_check (2.5.16): read only, before the id is bound")
     call({"kind": "beat", "version": "2.5.15", "bridge": ME, "tally": True, "open": [], "companies": []})   # (an earlier bridge's beat recorded its Windows user)
     c, r = call({"kind": "key_check", "version": "2.5.16", "bridge": ME})

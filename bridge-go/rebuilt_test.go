@@ -766,6 +766,11 @@ type standCloud struct {
 	other func(kind string, b M) (int, M)
 	// 2.5.19 (R3): a cloud that keeps no lease (lease_take answers {ok} only)
 	noLease bool
+	// 2.5.33 (handover2533.go): the stuck posting of another computer posts_take asks this bridge to prove the books for
+	// (handoverAsk, given while no job is), every handover_take body, and how it is answered (nil: {ok: false})
+	handoverAsk   M
+	handoverTakes []M
+	handoverReply func(b M) M
 }
 
 func newStandCloud(t *testing.T) *standCloud {
@@ -828,6 +833,15 @@ func newStandCloud(t *testing.T) *standCloud {
 			}
 			if len(c.checks) > 0 {
 				out["checks"] = toAnyM(c.checks)
+			}
+			if out["job"] == nil && c.handoverAsk != nil {
+				out["handover"] = c.handoverAsk
+			}
+		case "handover_take":
+			c.handoverTakes = append(c.handoverTakes, o)
+			out = M{"ok": false, "why": "changed"}
+			if c.handoverReply != nil {
+				out = c.handoverReply(o)
 			}
 		case "own_key":
 			out["moved"] = true

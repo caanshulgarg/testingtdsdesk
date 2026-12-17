@@ -151,6 +151,10 @@ func newPostJob(pl M) (M, error) {
 	// one hand-out of a posting at a time: its payload read and written again by one only (two hand-outs at the same
 	// moment naming two GUIDs: the first one's is taken, the other refused)
 	defer jobLock(id)()
+	ho := obj(pl["handover"]) // 2.5.33 (handover2533.go): a posting taken over from another computer of the firm
+	if ho != nil && exists(filepath.Join(dir, "progress.json")) {
+		return nil, errors.New("This computer already has its own record of this posting; it is not taken over here.")
+	}
 	if exists(filepath.Join(dir, "progress.json")) {
 		// linkguid.go: a posting this computer has (a browser's, or an earlier hand-out) handed out again names the linked
 		// GUID: the payload takes it when it has none (also while the posting waits for it: its worker reads it each
@@ -292,8 +296,9 @@ func newPostJob(pl M) (M, error) {
 	}
 	_ = os.MkdirAll(dir, 0o755)
 	items := []any{}
+	send := handoverSendOf(pl) // 2.5.33: a master of a posting taken over only when FinCom names it (nothing known of it)
 	for _, m := range arr(pl["masters"]) {
-		if o := obj(m); o != nil {
+		if o := obj(m); o != nil && (send == nil || send[str(o["id"])]) {
 			items = append(items, M{"id": str(o["id"]), "kind": "master", "xml": str(o["xml"])})
 		}
 	}
@@ -327,6 +332,25 @@ func newPostJob(pl M) (M, error) {
 	if truthy(pl["fromCloud"]) {
 		payload["fromCloud"] = true // 2.5.15 item 1: FinCom is asked before each part is sent
 	}
+	// 2.5.33: taken over from another computer: only the entries FinCom names go (handoverOnly), each looked for in Tally
+	// first (2.5.19's route, every date of them: resentDatesFor); the first computer's results kept as they are
+	var kept []any
+	if ho != nil {
+		sendIDs := arr(ho["send"])
+		if sendIDs == nil {
+			sendIDs = []any{}
+		}
+		payload["handover"] = M{"send": sendIDs}
+		payload["checkFirst"] = sendIDs
+		for _, r := range arr(ho["keep"]) {
+			if o := obj(r); o != nil && str(o["id"]) != "" {
+				kept = append(kept, o)
+			}
+		}
+	}
+	if kept == nil {
+		kept = []any{}
+	}
 	if g := normGUID(str(pl["guid"])); g != "" {
 		payload["guid"] = g // the linked company's Tally GUID (linkguid.go): posted only into the company with it
 	}
@@ -334,10 +358,16 @@ func newPostJob(pl M) (M, error) {
 		payload["port"] = pt
 	}
 	_ = saveJSONBak(filepath.Join(dir, "payload.json"), payload)
-	p := M{"ok": true, "id": id, "status": "queued", "company": str(pl["company"]), "total": len(items), "done": 0, "results": []any{}, "message": "Starting", "pid": os.Getpid(), "resumed": false,
+	p := M{"ok": true, "id": id, "status": "queued", "company": str(pl["company"]), "total": len(items), "done": len(kept), "results": kept, "message": "Starting", "pid": os.Getpid(), "resumed": false,
 		"startedAt": time.Now().Format(time.RFC3339Nano), "updatedAt": "", "finishedAt": "", "checking": false, "checkFailed": false, "reqs": []any{}, "secondsTotal": 0.0}
+	if ho != nil {
+		p["message"] = "Moved here from another computer of the firm: each entry is looked for in Tally first"
+	}
 	startJob(id, dir, p)
 	writeLog(fmt.Sprintf("Posting job %s: %d item(s) for %s", id, len(items), p["company"]))
+	if ho != nil {
+		writeLog(fmt.Sprintf("Posting job %s: taken over from another computer of the firm; %d to send (each looked for in Tally first), %d kept as that computer left them", id, len(arr(ho["send"])), len(kept)))
+	}
 	return p, nil
 }
 
@@ -798,7 +828,7 @@ func jobWorker(dir string) {
 	// round 11: PostOnly: a posting aimed at a company this computer may not post to is refused here, before one request
 	// goes to Tally
 	if why := postOnlyRefusal(asked); why != "" {
-		for _, it := range itemsToSend(all, results) {
+		for _, it := range handoverOnly(pl, itemsToSend(all, results)) {
 			results = append(results, M{"id": it["id"], "kind": it["kind"], "ok": false, "refused": true, "postOnly": true, "state": "failed", "message": why})
 		}
 		writeLog("Posting job " + jobID + ": " + why)
@@ -865,7 +895,7 @@ func jobWorker(dir string) {
 	if !waitRecord() {
 		return
 	}
-	todo := itemsToSend(all, results)
+	todo := handoverOnly(pl, itemsToSend(all, results)) // 2.5.33: a posting taken over: only what FinCom names
 	// A5: this computer's record (sync\posted-ids.json): a voucher this computer already sent is refused, with the date
 	// and Tally's id when known; nothing is asked of Tally. An owner's release handed with the job (the cloud is the
 	// judge) lets an entry go once more
@@ -908,7 +938,7 @@ func jobWorker(dir string) {
 	delete(p, "resentLooked") // (a progress.json of an earlier build of this branch)
 	resent := resentIDs(pl)
 	if len(resent) > 0 {
-		left, rs := resentLookFirst(port, company, todo, resent)
+		left, rs := resentLookFirstN(port, company, todo, resent, resentDatesFor(pl))
 		results = append(results, rs...)
 		todo = left
 	}
@@ -989,7 +1019,7 @@ func jobWorker(dir string) {
 		partsTried++
 		if len(resent) > 0 && lookAgain {
 			pending := pq.pending()
-			left, rs := resentLookFirst(port, company, pending, resent)
+			left, rs := resentLookFirstN(port, company, pending, resent, resentDatesFor(pl))
 			if len(rs) > 0 {
 				keep := map[string]bool{}
 				for _, it := range left {
