@@ -9,6 +9,7 @@ import { EmptyNext } from "../parts/StateBar.jsx";
 import QueueDone from "../parts/QueueDone.jsx";
 import { AutoChip, AutoWhy, AutoFilter, apRows, apView } from "../parts/AutoPost.jsx";
 import { useGrow } from "../parts/ListTable.jsx";
+import FormatLink from "../parts/FormatLink.jsx";
 
 function Tag({ e }) {
   if (S.reading[e.id]) return <span className="tag no">Reading…</span>;
@@ -60,7 +61,8 @@ export default function Invoices() {
       <div>
         {/* upload-pages: the count is the state bar's */}
         {drafts > 1 && S.filter === "draft" && <div className="row" style={{ margin: "8px 0 0" }}><button className="btn small" onClick={() => doAct("revTable")}>Review them in a table</button></div>}
-        <div className="row" style={{ margin: "8px 0 0", justifyContent: "flex-end" }}>
+        <div className="row" style={{ margin: "8px 0 0", justifyContent: "flex-end", gap: 8 }}>
+          <FormatLink kind="purchase" className="btn small" />
           <button className="btn small" onClick={() => vrOpen()} title="Reconciliations → Vendors: a vendor’s statement against its ledger">Reconcile a vendor ledger</button>
         </div>
         <AutoFilter kind="bills" all={all} />
@@ -80,11 +82,12 @@ export default function Invoices() {
             ))}
             {many && drawn.length < shown.length && <li ref={gref} data-lt-grow={shown.length - drawn.length} data-lt-n={drawn.length} aria-hidden="true" style={{ padding: 0, border: 0 }}><div /></li>}
           </ul>
-        ) : S.filter === "draft" && !all.length ? (
+        ) : S.filter === "draft" && !all.length ? (<>
           <DropZone mode="company" className="drop-empty" label={"Upload invoices for " + co.name}>
             <strong>No bills yet for {co.name}</strong><div className="note">Drop PDFs or photos here, or click to choose. Several at once is fine.</div>
           </DropZone>
-        ) : S.filter === "draft" ? <EmptyNext what="No bills to review" act={() => doAct("uploadHere")} label="Upload bills" primary />
+          <p className="note" data-fincom-format="purchase" style={{ textAlign: "center" }}>A purchase register in Excel: <FormatLink kind="purchase" />, {"filled in and uploaded here, it is read directly, with no columns to match."}</p>
+        </>) : S.filter === "draft" ? <EmptyNext what="No bills to review" act={() => doAct("uploadHere")} label="Upload bills" primary />
           : <p className="empty lt-empty" data-list-empty="">{(EMPTY[S.filter] || EMPTY.rejected)(co)}</p>}
       </div>
       <div>

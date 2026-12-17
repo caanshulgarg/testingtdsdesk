@@ -24,6 +24,7 @@ import { pressPost, PostAsk } from "../parts/postPress.jsx";
 import { ChipBar, NoMatch } from "../parts/ChipBar.jsx";
 import NoticeLine from "../parts/NoticeLine.jsx";
 import DateBox from "../parts/DateBox.jsx";
+import FormatLink from "../parts/FormatLink.jsx";
 // EINV (src/js/55-einvoice.js) comes with this screen's file, not in legacy.js (build.py lazy_files)
 import "../../../src/js/55-einvoice.js";
 // the printed invoice (invoiceHtml: src/js/26-sales-invoice.js) too
@@ -481,6 +482,7 @@ export default function Sales() {
       </dl>
       <div className="bk-actions">
         <button className="btn small" title="Amazon MTR, Flipkart or Shopify sales report" onClick={() => doAct("marketPick")}>Marketplace report</button>
+        <FormatLink kind="sales" className="btn small" />
         <button className="btn small" onClick={() => salesAct("salesNew")}>Create invoice</button>
         <button className="btn small" onClick={() => salesAct("salesSettings")}>Settings</button>
         <details className="bk-menu"><summary className="btn small">More</summary><div className="bk-menu-list">
@@ -496,6 +498,7 @@ export default function Sales() {
         <div className="bk-empty-ic">⤒</div><h2>No sales invoices yet</h2>
         <p className="note">Drop the invoices the client issued (PDF or photo) here, or click to choose them.</p>
       </div>
+      <p className="note" data-fincom-format="sales" style={{ textAlign: "center" }}>A sales register in Excel: <FormatLink kind="sales" />, {"filled in and uploaded here, it is read directly, with no columns to match."}</p>
     </div>
     {s.showSettings && <SettingsPanel />}
   </>;

@@ -21,6 +21,9 @@ export function twinFix(rule, grid, hi, o = {}) {
   const rule2 = Object.assign({}, rule, { earn, earnAs, headers: head, labels });
   const read = PS.apply(rule2, grid, hi, o);
   if (!read.rows.length || !PS.check(read.rows).ok) return null;
+  // (review) a total the reading left out (proven the total of the others) is not saved back into the layout
+  const out = (read.totalCols || []).filter((t) => t.proven).map((t) => t.n);
+  if (out.length) { mapping.earn = mapping.earn.filter((n) => !out.includes(n)); mapping.ded = mapping.ded.filter((n) => !out.includes(n)); }
   const lab = (n) => labels[head.indexOf(n)] || n;
   return { rule: rule2, read, from: Object.keys(swap).map(lab), to: Object.values(swap).map(lab), mapping };
 }

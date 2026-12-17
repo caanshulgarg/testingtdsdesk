@@ -7,10 +7,12 @@ import Button from "./Button.jsx";
 import UpProgress from "./UpProgress.jsx";
 import LedgerBox from "./LedgerBox.jsx";
 import Loading from "./Loading.jsx";
+import FormatLink from "./FormatLink.jsx";
 import { useEffect, useState } from "react";
 
 const HOW = {
   builtin: "A format FinCom knows: read by its own rules, no AI.",
+  fincom: "FinCom's own format: read directly by its columns, nothing to match, no AI.",
   official: "The GST portal's own JSON: read by FinCom's rules, no AI.",
   known: "A format saved earlier: read by its saved columns, no AI.",
   drift: "A format saved earlier; its columns have moved or one was added: read by their names, no AI.",
@@ -170,6 +172,8 @@ export default function SheetPanel() {
         <div><Button className="btn" onClick={() => SheetImport.close()}>Close</Button></div></UpProgress>}
       {st.step === "check" && st.t0 && <UpProgress p={{ file: st.name, steps: sheetSteps(st, { ok: true }),
         result: [(st.docs || []).length + " " + DOC[st.side] + " read", (st.questions || []).length ? (st.questions || []).length + " to answer below" : "nothing to answer"].join(" · ") }} />}
+      {/* FinCom's own format: its example row left out; or one like it read by matching, and why (never silent) */}
+      {st.fincomNote && !st.busy && st.step !== "error" && <p className="note" data-fincom-note="">{st.fincomNote}</p>}
       {st.step === "map" && <MapStep st={st} />}
       {st.step === "check" && <CheckStep st={st} />}
       {st.step === "party" && <PartyStep st={st} />}
@@ -201,6 +205,7 @@ export function SheetFormats() {
       <Button className="btn small" data-sheet-pick="purchase" onClick={() => pickRegister("purchase")}>Read a purchase register</Button>
       <Button className="btn small" data-sheet-pick="sales" onClick={() => pickRegister("sales")}>Read a sales register</Button>
     </div>
+    <p className="note" data-fincom-format="settings">{"FinCom’s own formats, read directly with no columns to match: "}<FormatLink kind="purchase">Purchase register</FormatLink>{" · "}<FormatLink kind="sales">Sales register</FormatLink>{" (Excel)."}</p>
     <ListTable name="sheetFormats" className="data" rows={live} rowKey={(f) => f.id} unit={["format", "formats"]} empty="No format learnt yet. Upload a register on Purchase or Sales."
       cols={[
         { k: "name", role: "party", label: "Format", v: (f) => f.name, cell: (f) => <input type="text" defaultValue={f.name} aria-label={"Name of " + f.name} data-sheet-rename={f.id} onBlur={(ev) => { if (ev.target.value.trim() && ev.target.value !== f.name) SheetImport.rename(f.id, ev.target.value.trim()); }} /> },
