@@ -50,6 +50,7 @@ function load(withCard){
     knownLedgers: () => known, exactLedger: n => { if (!n) return null; const l = known.get(String(n).trim().toLowerCase()) || known.norm.get(String(n).toLowerCase().replace(/[^a-z0-9]/g, "")); return l ? l.name : null; },
     ledgerInfo: n => known.get(String(n || "").trim().toLowerCase()) || null, tallyLedgerName: n => n, remoteIdFor: () => "",
     choiceGet: (c, k) => choices[k] || null, choiceGuess: (c, k, v) => { if (v) choices[k] = {value: v, state: "guessed"}; else delete choices[k]; return true; }, choiceWho: () => "tester",
+    createLedger: (name, group) => { const lc = name.toLowerCase(); if (known.has(lc)) return false; const l = {name, group, pending: true}; known.set(lc, l); known.norm.set(lc.replace(/[^a-z0-9]/g, ""), l); ctx.__made.push(l); return true; }, __made: [],
     stdLedger: (c, k) => ({charges: "Bank Charges"}[k] || null), bankSalesOf: () => [], bankSalesAlloc: () => [], fmtDateTime: d => String(d)};
   ctx.globalThis = ctx; vm.createContext(ctx);
   const parts = NAMES.map(n => { const k = decl.findIndex(d => d.name === n); if (k < 0){ missing.push(n); return ""; } return JS.slice(decl[k].at, k + 1 < decl.length ? decl[k + 1].at : JS.length); });
@@ -266,6 +267,28 @@ function load(withCard){
   X.__b.cur = "stb";
   ok(X.vtypeFor(rb, rb.ledger) === "Payment" && B0.ctx.vtypeFor(rb, rb.ledger) === "Payment" && X.vtypeFor(Object.assign({}, rb, {ledger: "Cash"}), "Cash") === "Contra", "a bank's line paying the card (a liability): a Payment, never a Contra; to cash still a Contra");
   ok(X.vtypeFor(Object.assign({}, rb, {id: "stb-5"}), "SBI Card OD 9012") === "Contra", "to a card kept under Bank OD A/c: a Contra, as between two banks");
+  {
+    // (owner B) a card ledger under Loans (Liability): the bank's line to it is a Payment; under Current Liabilities a
+    // Payment; under Bank OD A/c a Contra. Its voucher builds and adds up in each, the bank allocation only on a bank's
+    const kn = C.ctx.knownLedgers(); kn.set("axis card 5555", {name: "Axis Card 5555", group: "Loans (Liability)"});
+    C.co.bankAccounts.push({id: "bc5", bank: "Axis Bank", last4: "5555", kind: "card", ledger: "Axis Card 5555"}); C.choices["bank:bc5"] = {value: "Axis Card 5555", state: "confirmed"};
+    const rl = Object.assign({}, rb, {id: "stb-6", ledger: "Axis Card 5555"});
+    ok(X.vtypeFor(rl, rl.ledger) === "Payment", "(owner B) a card under Loans (Liability): the bank's payment of it is a Payment");
+    for (const [led, want] of [["Axis Card 5555", "Payment"], ["HDFC Credit Card 1234", "Payment"], ["SBI Card OD 9012", "Contra"]]){
+      const r = Object.assign({}, rb, {id: "stb-7", ledger: led}); r.vtype = X.vtypeFor(r, led);
+      let x = "", e = ""; try { x = X.bankVoucherXml(r, bank, C.co); } catch (er){ e = er.message; }
+      ok(!e && vt(x) === want && amt(x, led)[0] === "Yes" && amt(x, "Demo Bank A/c")[0] === "No" && (x.match(/<BANKALLOCATIONS.LIST>/g) || []).length === 1, "(owner B) the bank's payment to " + led + ": a " + want + ", the card Dr, the bank Cr with its bank allocation, adds up (" + (e || vt(x)) + ")");
+    }
+    // the cards' own statements: under Loans a Journal for a charge, no bank allocation; under Bank OD the bank code's
+    // voucher with its allocation, a payment received from the bank a Contra: built, adding up
+    X.__b.stmts.push({id: "stl", acctId: "bc5", kind: "card"});
+    const cl = {id: "stl-1", date: "2026-10-01", narr: "AMAZON", debit: 500, credit: 0, dec: {}, fp: "fl1", ledger: "Computer Expenses", splits: []};
+    const xl = X.bankVoucherXml(cl, C.co.bankAccounts.find(a => a.id === "bc5"), C.co);
+    ok(vt(xl) === "Journal" && !/BANKALLOCATIONS/.test(xl) && amt(xl, "Axis Card 5555")[0] === "No", "(owner B) a card under Loans (Liability): a charge is a Journal, the card Cr, no bank allocation");
+    const op = {id: "sto-2", date: "2026-10-01", narr: "PAYMENT RECEIVED", debit: 0, credit: 4000, dec: {}, fp: "fo2", ledger: "Demo Bank A/c", splits: []}; op.vtype = X.vtypeFor(op, op.ledger);
+    let xo = "", eo = ""; try { xo = X.bankVoucherXml(op, od, C.co); } catch (er){ eo = er.message; }
+    ok(!eo && vt(xo) === "Contra" && /BANKALLOCATIONS/.test(xo) && amt(xo, "SBI Card OD 9012")[0] === "Yes" && amt(xo, "Demo Bank A/c")[0] === "No", "(owner B, L4) a card under Bank OD A/c: the payment from the bank is a Contra with the bank allocation, and builds (" + (eo || vt(xo)) + ")");
+  }
   X.__b.cur = "stc";
 
   console.log("5. fees, GST, interest, late fees, EMI, cashback, the payment");
@@ -275,7 +298,28 @@ function load(withCard){
   ok(k("IGST @18% ON ANNUAL FEE")[1] === "cardGst" && k("IGST @18% ON ANNUAL FEE")[2] === "Input IGST" && k("IGST DB @ 18.00%")[2] === "Input IGST", "IGST 18% on the fee: to Input IGST");
   ok(k("FINANCE CHARGES")[2] === "Finance Charges" && k("EMI INTEREST")[2] === "Finance Charges" && k("IGST ON EMI INTEREST")[2] === "Input IGST", "finance charges and EMI interest: Finance Charges; GST on them: Input IGST");
   ok(k("LATE PAYMENT FEE")[2] === "Late Payment Fees" && k("IGST ON LATE PAYMENT FEE")[2] === "Input IGST", "a late payment fee: Late Payment Fees, its GST: Input IGST");
-  ok(k("EMI PRINCIPAL")[1] === "cardEmi" && k("EMI PRINCIPAL")[2] === "Card EMI Loan" && k("EMI CONVERSION")[2] === "Card EMI Loan", "EMI conversion and principal: to the card's EMI loan ledger");
+  ok(k("EMI PRINCIPAL")[1] === "cardEmi" && k("EMI PRINCIPAL")[2] === "HDFC Card 1234 EMI Loan" && k("EMI CONVERSION")[2] === "HDFC Card 1234 EMI Loan", "(owner A) EMI conversion and principal: the card's own EMI loan ledger, one a card (" + k("EMI CONVERSION")[2] + ")");
+  {
+    const made = X.__made.filter(l => l.name === "HDFC Card 1234 EMI Loan");
+    ok(made.length === 1 && made[0].group === "Current Liabilities", "(owner A) not in Tally: made once with the Bank page's new ledger, in the card ledger's own group (" + JSON.stringify(made) + ")");
+    const er = Object.assign({id: "stc-emi1", date: "2026-10-05", narr: "EMI CONVERSION OFFICE CHAIRS", debit: 0, credit: 24000, dec: {}, fp: "fpemi1"});
+    const pe = X.cardPattern(er, C.co);
+    ok(pe && pe.level === "auto" && pe.ledger === "HDFC Card 1234 EMI Loan", "(owner A) set as the default (auto), not a suggestion (" + JSON.stringify(pe && [pe.level, pe.ledger]) + ")");
+    er.ledger = pe.ledger; const xc = X.bankVoucherXml(er, acc, C.co);
+    ok(amt(xc, "HDFC Credit Card 1234")[0] === "Yes" && amt(xc, "HDFC Card 1234 EMI Loan")[0] === "No" && vt(xc) === "Journal", "(owner A) the conversion credit: the card Dr, the EMI loan Cr (a Journal)");
+    const ip = Object.assign({id: "stc-emi2", date: "2026-10-05", narr: "EMI PRINCIPAL 1 OF 3", debit: 8000, credit: 0, dec: {}, fp: "fpemi2", ledger: "HDFC Card 1234 EMI Loan"}), xi = X.bankVoucherXml(ip, acc, C.co);
+    ok(amt(xi, "HDFC Card 1234 EMI Loan")[0] === "Yes" && amt(xi, "HDFC Credit Card 1234")[0] === "No", "(owner A) a monthly instalment billed on the card: the EMI loan Dr (paid down), the card Cr (billed)");
+    // one already in Tally for the card: used, nothing made
+    const known0 = C.ctx.knownLedgers(); known0.set("hdfc 1234 emi a/c", {name: "HDFC 1234 EMI A/c", group: "Loans (Liability)"});
+    known0.delete("hdfc card 1234 emi loan"); X.__made = [];
+    ok((X.cardPattern(er, C.co) || {}).ledger === "HDFC 1234 EMI A/c" && !X.__made.length, "(owner A) an EMI ledger of that card already in Tally: used, nothing made");
+    known0.delete("hdfc 1234 emi a/c");
+    // a card kept under Bank OD A/c: its EMI loan under Loans (Liability)
+    X.__b.cur = "sto"; X.__made = [];
+    const eo = X.cardPattern({id: "sto-emi", date: "2026-10-05", narr: "EMI CONVERSION TV", debit: 0, credit: 30000, dec: {}}, C.co);
+    ok(eo && eo.ledger === "SBI Card 9012 EMI Loan" && X.__made[0] && X.__made[0].group === "Loans (Liability)", "(owner A) a card kept under Bank OD A/c: its EMI loan made under Loans (Liability) (" + JSON.stringify(X.__made) + ")");
+    X.__b.cur = "stc";
+  }
   ok(k("CASHBACK")[2] === "Cashback Received" && k("FUEL SURCHARGE WAIVER")[1] === "cardFee", "cashback: Cashback Received; a surcharge waived: a card fee (reversed)");
   ok(k("NEFT PAYMENT RECEIVED")[1] === "cardPay" && k("NEFT PAYMENT RECEIVED")[2] === "Demo Bank A/c" && k("BBPS PAYMENT")[2] === "Demo Bank A/c", "the payment of the card: from the client's one bank account with a ledger, Demo Bank A/c");
   ok(k("AMAZON PAY INDIA")[1] === "" && k("FLIPKART")[2] === "", "an ordinary purchase is left to the bank code's own suggestions (rules, history, names)");

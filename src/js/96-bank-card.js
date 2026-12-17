@@ -254,7 +254,8 @@ function cardAccOf(r){
 // (a statement is a card's once its account is: a statement whose account is asked about stays where it was uploaded)
 const cardStmtIs = (co, st) => !!st && cardIs(((co && co.bankAccounts) || []).find(a => a.id === st.acctId));
 // the card ledger's group decides the vouchers: a card kept in Tally under Bank OD A/c (or Bank Accounts) is posted as a
-// bank is; under Current Liabilities (or any other group) as the liability it is
+// bank is; under Current Liabilities, Loans (Liability) or any other group as the liability it is (the group is the
+// company's: never suggested to move)
 const cardBankLike = acc => { const i = acc && typeof ledgerInfo === "function" ? ledgerInfo(((choiceGet(cardCo(), "bank:" + acc.id) || {}).value) || acc.ledger || "") : null; return !!(i && BANK_GROUPS.test(i.group || "")); };
 // a ledger of the client's bank or cash (a Tally bank group, or a bank account's confirmed ledger)
 function cardCashBank(name){
@@ -357,8 +358,10 @@ function cardPattern(row, co){
     const k = cardKindOf(row);
     if (!k) return null;
     if (k[0] === "cardPay"){ const l = cardPayer(co); return l ? {ledger: l, level: "suggest", why: k[1] + ": paid from " + l + " (the client\u2019s one bank account with a ledger)", label: k[1], source: "pattern"} : null; }
+    // (the owner, 17-Dec-2026) an EMI's conversion and its instalments: the card's own EMI loan ledger, as the default
+    if (k[0] === "cardEmi"){ const e = cardEmiLedger(co, acc); return e ? {ledger: e.name, level: "auto", why: k[2] + ": the card\u2019s EMI loan ledger \u201c" + e.name + "\u201d" + (e.made ? " (made under " + e.group + ", created in Tally with the posting)" : ""), label: "Card EMI loan", source: "pattern"} : null; }
     const l = cardStd(co, k[0]);
-    return l ? {ledger: l, level: k[0] === "cardEmi" ? "suggest" : "suggest", why: k[2] + ": standard ledger \u201c" + l + "\u201d", label: k[2], source: "pattern"} : null;
+    return l ? {ledger: l, level: "suggest", why: k[2] + ": standard ledger \u201c" + l + "\u201d", label: k[2], source: "pattern"} : null;
   }
   const p = cardPaidFrom(row, co);
   return p ? {ledger: p.ledger, level: "suggest", why: "Pays the credit card " + (p.acc.bank || "") + " \u00b7\u00b7" + p.acc.last4 + " (" + p.how + ")", label: "Credit card payment", source: "pattern"} : null;
@@ -521,14 +524,34 @@ function cardLedGuess(co, a){
   const by4 = list.filter(l => a.last4 && l.name.includes(a.last4)), byW = list.filter(l => w && l.name.toLowerCase().includes(w));
   return by4.length === 1 ? by4[0].name : byW.length === 1 ? byW[0].name : list.length === 1 ? list[0].name : "";
 }
-// the card ledger made (the Bank page's new ledger: src/js/22 createLedger, sent to Tally when the bridge is on), under
-// Current Liabilities, and confirmed for the card
-function cardNewLedger(accId, name){
+// the card ledger made (the Bank page's new ledger: src/js/22 createLedger, sent to Tally when the bridge is on, else with
+// the next posting) in the group the company keeps its cards in (Current Liabilities, Loans (Liability), Bank OD A/c:
+// the owner, 17-Dec-2026, "depends on the company"), and confirmed for the card
+const CARD_LED_GROUPS = ["Current Liabilities", "Loans (Liability)", "Bank OD A/c"];
+function cardNewLedger(accId, name, group){
   name = String(name || "").trim();
   if (!name){ toast("Enter the ledger name."); return false; }
   if (exactLedger(name)) return bankConfirmAccLedger(accId, exactLedger(name));
-  if (!createLedger(name, "Current Liabilities")) return false;
+  if (!createLedger(name, CARD_LED_GROUPS.includes(group) ? group : CARD_LED_GROUPS[0])) return false;
   return bankConfirmAccLedger(accId, name);
+}
+// (the owner, 17-Dec-2026) a card's EMI loan: one ledger a card, "<issuer> Card <last 4> EMI Loan". One the client's Tally
+// has (named EMI and carrying the card's last 4 digits, or its issuer when one only) is used; else it is made with the
+// Bank page's new ledger (createLedger: created in Tally at once when Tally is connected, else with the posting that uses
+// it), in the card ledger's own group, or under Loans (Liability) when the card is kept in a bank group. Never before
+// the card's own ledger is confirmed (its group decides). {name, group, made} or null
+const cardEmiName = a => (a.bank && a.bank !== "Credit card" ? a.bank.replace(/\s+Bank$/i, "").replace(/\s+Card$/i, "") + " " : "") + "Card" + (a.last4 ? " " + a.last4 : "") + " EMI Loan";
+function cardEmiLedger(co, acc){
+  const c = choiceGet(co, "bank:" + acc.id), own = c && c.state === "confirmed" ? exactLedger(c.value) : "";
+  if (!own) return null;
+  const list = Array.from(knownLedgers().values()).filter(l => /\bemi\b/i.test(l.name) && !BANK_GROUPS.test(l.group || ""));
+  const w = String(acc.bank || "").split(" ")[0].toLowerCase(), by4 = list.filter(l => acc.last4 && l.name.includes(acc.last4)), byW = list.filter(l => w && l.name.toLowerCase().includes(w) && !/\d{4}/.test(l.name.replace(acc.last4 || "####", "")));
+  // (a client with one card and one EMI ledger: that one)
+  const hit = by4.length === 1 ? by4[0] : !by4.length && byW.length === 1 ? byW[0] : !by4.length && !byW.length && list.length === 1 && cardAccs(co).filter(cardIs).length === 1 ? list[0] : null;
+  if (hit) return {name: hit.name, group: hit.group || "", made: !!hit.pending};
+  const gi = ledgerInfo(own), group = gi && gi.group && !BANK_GROUPS.test(gi.group) ? gi.group : "Loans (Liability)", name = cardEmiName(acc);
+  if (typeof createLedger !== "function" || !createLedger(name, group)) return exactLedger(name) ? {name: exactLedger(name), group, made: true} : null;
+  return {name, group, made: true};
 }
 // the name a new card ledger is offered with
 const cardLedName = a => (a.bank && a.bank !== "Credit card" ? a.bank.replace(/\s+Bank$/i, "") + " " : "") + "Credit Card" + (a.last4 ? " " + a.last4 : "");
@@ -710,5 +733,5 @@ cardInstall();
   if (typeof g0 === "function" && !g0.card){ G.goClient = function (){ if (typeof S === "object") S.cardTab = false; return g0.apply(this, arguments); }; G.goClient.card = true; }
 })();
 if (typeof globalThis === "object") Object.assign(globalThis, {cardMarksOf, cardDecide, cardLinesOf, cardLine, cardRows, cardSheetRows, cardMeta, cardParse, cardVoucherXml, cardVtype, cardKindOf, cardPattern, cardPaidFrom,
-  cardPairRec, cardPairCands, cardPairs, cardPairOne, cardTwinKey, cardPairMark, cardPairHeal, cardUntag, cardAnswer, cardLedGuess, cardNewLedger, cardLedName, cardScope, cardStmts, cardStmtIs, cardAccOf, cardIs, cardKind, cardInstall});
+  cardPairRec, cardPairCands, cardPairs, cardPairOne, cardTwinKey, cardPairMark, cardPairHeal, cardUntag, cardAnswer, cardLedGuess, cardNewLedger, cardLedName, cardEmiLedger, cardEmiName, CARD_LED_GROUPS, cardScope, cardStmts, cardStmtIs, cardAccOf, cardIs, cardKind, cardInstall});
 /* @react-lazy: end */

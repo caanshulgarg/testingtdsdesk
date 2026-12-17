@@ -29,25 +29,27 @@ export function CardAsk({ acc, st }) {
   </div>;
 }
 
-// Which Tally ledger is this credit card? A liability: an existing ledger, or one made now under Current Liabilities (the
-// bank page's new ledger: created in Tally with the next posting, or at once when Tally is connected)
+// Which Tally ledger is this credit card? An existing ledger, in whatever group the company keeps its cards (Current
+// Liabilities, Loans (Liability), Bank OD A/c: the owner, 17-Dec-2026; never suggested to move), or one made now in the
+// group chosen (the bank page's new ledger: created in Tally with the next posting, or at once when Tally is connected)
 const CARD_GROUPS = /current liabilities|bank od|loans \(liability\)|unsecured loans/i;
 export function CardLedger({ co, acc }) {
-  const [pick, setPick] = useState(null), [name, setName] = useState(null);
+  const [pick, setPick] = useState(null), [name, setName] = useState(null), [grp, setGrp] = useState(CARD_LED_GROUPS[0]);
   if (!co || !acc || !acc.id) return null;
   const c = bankLedgerChoice(co, acc), guess = c.state === "guessed" ? exactLedger(c.value) : "";
   const sel = pick !== null ? pick : c.state === "confirmed" && !c.gone ? exactLedger(c.value) || "" : "";
   const nm = name !== null ? name : cardLedName(acc), listed = hasLedgerList();
   return <div className="bk-setup card-led" data-card-ledger={acc.id} data-state={c.gone ? "gone" : c.value ? c.state : "none"}>
     <div><b>{c.gone ? c.value + " is no longer in Tally. Choose again." : "Which Tally ledger is this credit card?"}</b>
-      <div className="note">{cardWhere(acc)} · a liability: usually under Current Liabilities{guess ? " · Suggested: " + guess + " — pick to use" : ""}</div></div>
+      <div className="note">{cardWhere(acc)} · the card’s ledger, in the group your company keeps it{guess ? " · Suggested: " + guess + " — pick to use" : ""}</div></div>
     {listed ? <span className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
       <LedgerSelect aria-label="Tally ledger for this credit card" selected={sel} prefer={CARD_GROUPS} onPick={setPick} />
       <Button type="button" className="btn small primary" data-card-ledger-confirm="" disabled={!sel} onClick={() => { if (sel && bankConfirmAccLedger(acc.id, sel)) setPick(null); }}>Confirm</Button>
       <span className="note">or make it:</span>
       <input className="card-led-name" aria-label="Name of the new ledger" value={nm} onChange={(ev) => setName(ev.target.value)} />
-      <Button type="button" className="btn small" data-card-ledger-new="" disabled={!nm.trim()} title="A new ledger under Current Liabilities: made in Tally at once when Tally is connected, else with the next posting"
-        onClick={() => cardNewLedger(acc.id, nm)}>Create under Current Liabilities</Button>
+      <select className="card-led-grp" aria-label="Group of the new ledger" data-card-ledger-group="" value={grp} onChange={(ev) => setGrp(ev.target.value)}>{CARD_LED_GROUPS.map((g) => <option key={g}>{g}</option>)}</select>
+      <Button type="button" className="btn small" data-card-ledger-new="" disabled={!nm.trim()} title={"A new ledger under " + grp + ": made in Tally at once when Tally is connected, else with the next posting"}
+        onClick={() => cardNewLedger(acc.id, nm, grp)}>Create</Button>
     </span> : <span className="note">{B() && B().ledgersLoading ? "Loading the ledger list…" : "Import the ledger list first."}</span>}
   </div>;
 }
