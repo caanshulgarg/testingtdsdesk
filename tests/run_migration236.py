@@ -45,7 +45,7 @@ ok(bool(text) and not re.search(r"\b(drop|truncate|delete\s+from|insert\s+into)\
 ok(bool(text) and sorted(set(re.findall(r"create or replace function public\.(\w+)\(", code))) == ["tally_post_check_futile", "tally_post_checks_auto_skip", "tally_post_withdraw"], "its three functions only")
 ok(bool(text) and not re.search(r"supabase\.co|https?://|qbocskai|project[_ ]ref", text.lower()), "names no real database")
 ok(code.count("security definer set search_path = public, pg_temp") == 3, "security definer, search_path public, pg_temp (each)")
-ok("revoke all on function public.tally_post_check_futile(uuid, text) from public, anon, authenticated;" in text and "grant execute on function public.tally_post_check_futile(uuid, text) to service_role;" in text
+ok("revoke all on function public.tally_post_check_futile(uuid, text, boolean) from public, anon, authenticated;" in text and "grant execute on function public.tally_post_check_futile(uuid, text, boolean) to service_role;" in text
    and "revoke all on function public.tally_post_checks_auto_skip() from public, anon, authenticated, service_role;" in text
    and "revoke all on function public.tally_post_withdraw(uuid, text, text) from public, anon, authenticated, service_role;" in text and "grant execute on function public.tally_post_withdraw(uuid, text, text) to authenticated;" in text,
    "grants explicit: futile to service_role, the trigger's to nobody, withdraw to authenticated")
@@ -123,6 +123,9 @@ try:
     db.sql("update tally_post_ids set reply_vch = '4473' where job_id = %s" % q(J(7)))
     got = [futile(n, e) for n, e in ((1, e1), (2, e2), (3, e3), (4, e4), (5, e5), (6, e6), (7, e7))] + [futile(1, "dc-tp-202611-c1-p99")]
     ok(got == ["true", "true", "true", "false", "false", "false", "false", "false"], "set aside / numbered made nothing / no number no reply: futile; numbered no reply / made something / Tally id in reply / on id row / not in the posting: not (%s)" % got)
+    strict = [db.one("select tally_post_check_futile(%s, %s, true)::text" % (q(J(n)), q(e))) if text else "n/a" for n, e in ((1, e1), (2, e2), (3, e3))]
+    ok(strict == ["true", "true", "false"], "strict (the withdraw's): a reply of Tally's required: no number and no reply is not futile (the bridge may settle it from its own record) (%s)" % strict)
+    ok("tally_member_name(uuid, uuid)" in text, "the name guard requires tally_member_name (the review's nit)")
 
     print("== 2. 202's recheck asks no check that can never settle; one the bridge can look up, as before")
     o1 = recheck(1); o4 = recheck(4)
@@ -161,6 +164,12 @@ try:
     e13 = job(13, PID(13), SET_ASIDE(PID(13)))
     db.sql("insert into tally_post_checks (firm_id, job_id, entry_id, company, asked_by, why, auto, state) values (%s, %s, %s, %s, %s, 'made-up', true, 'notseen')" % (q(F), q(J(13)), q(e13), q(CO), q(ME)))
     r = withdraw(13, e13); ok(r.get("busy") is True and [c[0] for c in checks(13)] == ["notseen"], "a 'not seen' check: still busy (%s)" % r)
+    e15 = job(15, PID(15), None)   # (review F1) no number, no reply in the cloud: a lost report, the bridge may still settle it
+    db.sql("alter table tally_post_checks disable trigger tally_post_checks_auto_skip") if text else None
+    ask(15, e15)
+    db.sql("alter table tally_post_checks enable trigger tally_post_checks_auto_skip") if text else None
+    r = withdraw(15, e15); ok(r.get("busy") is True and [c[0] for c in checks(15)] == ["waiting"] and db.one("select (withdrawn_at is null)::text from tally_post_ids where job_id = %s" % q(J(15))) == "true",
+                              "no number, no reply: withdraw still busy while the check asked by itself waits (%s)" % r)
     e14 = job(14, PID(14), SET_ASIDE(PID(14)))
     db.sql("alter table tally_post_checks disable trigger tally_post_checks_auto_skip") if text else None
     ask(14, e14)

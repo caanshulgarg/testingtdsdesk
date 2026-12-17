@@ -15,12 +15,14 @@
 -- rechecked this time: Not possible: the entry ... was withdrawn").
 --
 -- What 236 does (no new Tally request; no bridge change; nothing ever released or sent by it):
---   1. tally_post_check_futile(p_job, p_entry): true when a check of Tally for that entry can never settle: no Tally id for
+--   1. tally_post_check_futile(p_job, p_entry, p_need_reply): true when a check of Tally for that entry can never settle: no Tally id for
 --      it anywhere (the posting's replies: vchId, masterId, guid, vchNumber, a lastVchId of a one-voucher request; its id
 --      row: accepted / reply / matched voucher, matched_at; an all-zero id counts as none) AND, with no reply saying Tally
 --      made or changed something (ok, created, altered), either the voucher FinCom sent carries no voucher number (the bridge
 --      has nothing to look it up by) or Tally's reply says it made nothing and set it aside or refused it (created 0, altered
---      0, exceptions or errors counted). Unsure (no voucher found, a reply that made something, any id): false.
+--      0, exceptions or errors counted). Unsure (no voucher found, a reply that made something, any id): false. With
+--      p_need_reply (the withdraw's, review F1) also false when the cloud holds no reply of Tally's for it (a report lost: the
+--      bridge may still settle it from its own record of the job).
 --   2. a BEFORE INSERT trigger on tally_post_checks (tally_post_checks_auto_skip, named to fire before 212's
 --      tally_post_checks_withdrawn): a check asked BY ITSELF (auto, 200's and 202's) for such an entry, or for an entry that
 --      was withdrawn, is not made (the row is skipped, no error). A check a PERSON asks is made as before (and 212 still
@@ -30,7 +32,7 @@
 --      only way). FinCom's read of Tally's day (202's Day Book look, 234's tally_post_reread_due) still finds it if a person
 --      accepts the copy in Tally; after a day 202 leaves it to a person, as before.
 --   3. tally_post_withdraw (212's, replaced from its text; everything else as it was): under the posting's lock, a check
---      asked BY ITSELF and still waiting for the very entry withdrawn, when that check is futile (1), is closed first
+--      asked BY ITSELF and still waiting for the very entry withdrawn, when that check is futile (1, with a reply of Tally's), is closed first
 --      (superseded, "withdrawn: never sent again"); then 212's busy rule as before, and if anything else still holds the
 --      posting the closing is undone (one sub-transaction) and the answer is busy as before. A check a person asked, a
 --      "not seen" one, a check the bridge could still answer (the entry has a number or a Tally id), a posting being sent,
@@ -50,7 +52,7 @@ set local lock_timeout = '10s';
 do $names$
 declare bad text[] := '{}'; h text; x record;
 begin
-  for x in select * from (values ('tally_post_check_futile', 'p_job uuid, p_entry text', 'tally post check futile (migration 236)'),
+  for x in select * from (values ('tally_post_check_futile', 'p_job uuid, p_entry text, p_need_reply boolean', 'tally post check futile (migration 236)'),
                                  ('tally_post_checks_auto_skip', '', 'tally post checks auto skip (migration 236)')) v(n, a, c) loop
     if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.n
                  and (coalesce(obj_description(p.oid, 'pg_proc'), '') <> x.c or pg_get_function_identity_arguments(p.oid) <> x.a)) then
@@ -67,7 +69,7 @@ begin
           not in ('posting withdrawn (migration 212)', 'posting withdrawn (migration 212; auto checks closed: migration 236)') then
     bad := bad || 'tally_post_withdraw is missing or not 212''s'::text;
   end if;
-  foreach h in array array['public.my_firm()', 'public.can_write()', 'public.tally_post_id_match(text, text, text)', 'public.tally_fincom_id(jsonb)',
+  foreach h in array array['public.my_firm()', 'public.can_write()', 'public.tally_member_name(uuid, uuid)', 'public.tally_post_id_match(text, text, text)', 'public.tally_fincom_id(jsonb)',
                            'public.tally_post_cnt234(jsonb, text)', 'public.tally_post_withdraw_busy(uuid)', 'public.tally_post_withdrawn_words(uuid, text)',
                            'public.tally_post_check_report(bigint, uuid, text, boolean, text, text, text, text, text)', 'public.tally_post_recheck_step(uuid, text)'] loop
     if to_regprocedure(h) is null then bad := bad || ('function ' || h || ' is missing'); end if;
@@ -86,7 +88,7 @@ begin
 end $names$;
 
 -- ---------------------------------------------------------------- 1. a check of Tally that can never settle
-create or replace function public.tally_post_check_futile(p_job uuid, p_entry text) returns boolean
+create or replace function public.tally_post_check_futile(p_job uuid, p_entry text, p_need_reply boolean default false) returns boolean
 language plpgsql stable security definer set search_path = public, pg_temp as $function$
 declare res jsonb; pay jsonb; x jsonb; e jsonb := jsonb_build_object('e', coalesce(p_entry, '')); nr int := 0; nv int := 0; numbered boolean := false; made0 boolean := false;
 begin
@@ -131,11 +133,13 @@ begin
   end loop;
   -- unsure (no voucher of it in the posting): false. Futile: nothing to look it up by, or Tally made nothing of it (set aside
   -- in its Import Exceptions, or refused: 234's tally_post_parked_resend decides, a person's)
-  return nv > 0 and (not numbered or made0);
+  -- (review F1) p_need_reply (the withdraw's): a reply of Tally's in the cloud required; with none (a report lost) the bridge
+  -- may still settle it from its own record of the job, so its check is never closed for it
+  return nv > 0 and (not numbered or made0) and (nr > 0 or not coalesce(p_need_reply, false));
 end $function$;
-comment on function public.tally_post_check_futile(uuid, text) is 'tally post check futile (migration 236)';
-revoke all on function public.tally_post_check_futile(uuid, text) from public, anon, authenticated;
-grant execute on function public.tally_post_check_futile(uuid, text) to service_role;
+comment on function public.tally_post_check_futile(uuid, text, boolean) is 'tally post check futile (migration 236)';
+revoke all on function public.tally_post_check_futile(uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.tally_post_check_futile(uuid, text, boolean) to service_role;
 
 -- ---------------------------------------------------------------- 2. no check asked by itself that can never settle
 create or replace function public.tally_post_checks_auto_skip() returns trigger
@@ -185,7 +189,7 @@ begin
   -- (236) a check asked by itself, still waiting, for this very entry, that can never settle (no voucher number and no Tally
   -- id, or Tally made nothing of it): closed first; undone if anything else still holds the posting
   if exists (select 1 from tally_post_checks k where k.job_id = p_job and k.auto is true and k.state = 'waiting' and tally_post_id_match(k.entry_id, k.entry_id, p_id))
-     and tally_post_check_futile(p_job, p_id) then
+     and tally_post_check_futile(p_job, p_id, true) then
     begin
       perform 1 from tally_post_checks k where k.job_id = p_job and k.auto is true and k.state = 'waiting' and tally_post_id_match(k.entry_id, k.entry_id, p_id) for update nowait;
       update tally_post_checks k set state = 'superseded', superseded_at = now(), checked_at = coalesce(k.checked_at, now()),
