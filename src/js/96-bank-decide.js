@@ -438,11 +438,17 @@ function bankTagBal(b, rows){
 }
 // when this line was posted as another reading of it, by date, amounts and balance ("" when not, or not sure): never
 // a line with a tag of its own, nor where the statement open has two lines of that key, or the line the tag came from
-function bankBalSeen(b, r){
+// (ix: the statement's lines' tags and how many lines have each key, worked out once for many lines: bankBalIdx)
+function bankBalIdx(b){
+  const h = new Set(), c = new Map();
+  (b.rows || []).forEach(x => { h.add(fpHash(x.fp || x.id)); const k = bankFpBal(x.fp); if (k) c.set(k, (c.get(k) || 0) + 1); });
+  return {h, c};
+}
+function bankBalSeen(b, r, ix){
   const t = (b && b.postedTags) || {}, k = r && bankFpBal(r.fp), v = k && t["b:" + fpHash(k)];
   if (!v || t[fpHash(r.fp || r.id)]) return "";
-  const [at, src] = String(v).split("\n");
-  if (/^optional:/.test(at) || (b.rows || []).some(x => fpHash(x.fp || x.id) === src) || (b.rows || []).filter(x => bankFpBal(x.fp) === k).length > 1) return "";
+  const [at, src] = String(v).split("\n"), x = ix || bankBalIdx(b);
+  if (/^optional:/.test(at) || x.h.has(src) || x.c.get(k) > 1) return "";
   return at.replace(/^(tally|unconfirmed):/, "") || "?";
 }
 // guard 1: this computer's own record of lines already posted, whatever happened to the statement since (never one
@@ -451,10 +457,10 @@ function bankBalSeen(b, r){
 // post, or false when none is left.
 function bankGuard1(b, ids){
   bankTagBal(b);
-  const t = b.postedTags, out = [];
+  const t = b.postedTags, out = [], ix = bankBalIdx(b);
   b.rows.forEach(r => {
     if (r.state !== "ready" || (ids && !ids.includes(r.id))) return;
-    const tag = t[fpHash(r.fp || r.id)], seen = !tag && bankBalSeen(b, r);
+    const tag = t[fpHash(r.fp || r.id)], seen = !tag && bankBalSeen(b, r, ix);
     if (tag && !/^optional:/.test(tag)){ r.prevState = r.state; r.state = "intally"; r.matchedAt = new Date().toISOString(); r.tallyHow = "posted by FinCom on " + fmtDate(String(tag).slice(0, 10)); }
     else if (seen && !(r.goneSent && r.goneSent.ok)){ r.goneSent = r.goneSent || {at: seen, bal: 1}; out.push(r.id); }
   });
@@ -463,5 +469,5 @@ function bankGuard1(b, ids){
   const rest = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && !out.includes(r.id)).map(r => r.id);
   return rest.length ? rest : false;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankFpBal, bankTagBal, bankBalSeen, bankGuard1, bankStNo, bankKnow, bankEnd4, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankLedWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankFpBal, bankTagBal, bankBalIdx, bankBalSeen, bankGuard1, bankStNo, bankKnow, bankEnd4, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankLedWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */

@@ -22,11 +22,13 @@ export function markGone(b) {
   const fb = typeof bankFpBal === "function" ? bankFpBal : (fp) => { const p = String(fp || "").split("|"); return p.length > 5 && p[4] !== "" && (+p[2] || +p[3]) ? p.slice(0, 5).join("|") : ""; };
   const byBal = {};
   Object.keys(g).forEach((f) => { const k = fb(f); if (k && !(k in byBal)) byBal[k] = g[f]; });
+  // (the statement's tags and keys worked out once for all its lines: bankBalIdx; a line held aside is never marked)
+  const ix = typeof bankBalIdx === "function" && typeof bankBalSeen === "function" ? bankBalIdx(b) : null;
   b.rows.forEach((r) => {
     // (a mark by date, amounts and balance whose tag has been taken off since: Not in Tally, Undo, gone from Tally)
-    if (r && r.goneSent && r.goneSent.bal && !r.goneSent.ok && typeof bankBalSeen === "function" && !bankBalSeen(b, r)) delete r.goneSent;
-    if (!r || !r.fp || r.goneSent || r.copyGone || r.state === "sent" || r.state === "intally") return;
-    const k = fb(r.fp), w = r.fp in g ? g[r.fp] : k && k in byBal ? byBal[k] : undefined, v = w === undefined && seen ? seen(b, r) : "";
+    if (r && r.goneSent && r.goneSent.bal && !r.goneSent.ok && ix && !bankBalSeen(b, r, ix)) delete r.goneSent;
+    if (!r || !r.fp || r.goneSent || r.copyGone || r.state === "sent" || r.state === "intally" || r.state === "ignored") return;
+    const k = fb(r.fp), w = r.fp in g ? g[r.fp] : k && k in byBal ? byBal[k] : undefined, v = w === undefined && seen ? seen(b, r, ix) : "";
     if (w === undefined && !v) return;
     r.goneSent = v ? { at: v, bal: 1 } : { at: w }; n++;
     const a = v || w;
@@ -51,7 +53,9 @@ async function bankGoneAsk(b, ids) {
   const dates = [...new Set(pick.map((r) => whenOf(r.goneSent.at)).filter(Boolean))].slice(0, 3).join(", ");
   const yes = await askConfirm({ title: pick.length + (pick.length === 1 ? " entry was" : " entries were") + " posted before; post again?", ok: "Post again",
     body: (pick.length === 1 ? "This entry was" : "These " + pick.length + " entries were") + " posted to Tally" + (dates ? " on " + dates : "") +
-      (pick.every((r) => r.goneSent.bal) ? " (FinCom's record of a line with the same date, amount and balance: an earlier upload of this statement)" : " from a statement that has since been deleted") +
+      (pick.every((r) => r.goneSent.bal) ? " (FinCom's record of a line with the same date, amount and balance: an earlier upload of this statement)"
+        : pick.some((r) => r.goneSent.bal) ? " from a statement that has since been deleted, or (" + pick.filter((r) => r.goneSent.bal).length + " of them) as a line with the same date, amount and balance in an earlier upload of this statement"
+        : " from a statement that has since been deleted") +
       ". Tally still has them unless they were removed there: posting again makes a second voucher for each." +
       " Choose Cancel to post the other lines only." });
   if (yes) { pick.forEach((r) => { r.goneSent.ok = true; }); saveBank({ rows: true }, b); return ids; }

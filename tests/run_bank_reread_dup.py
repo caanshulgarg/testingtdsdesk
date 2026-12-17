@@ -71,6 +71,12 @@ with sync_playwright() as p:
     ok("already here" in card["title"] and "Add them anyway" in card["acts"], "(3) the card: \"%s\" with %s" % (card["title"], card["acts"]))
     k = E("async () => { const b = B(); b.rereadKeep = 'feb.pdf'; const rows = window.__new(), parsed = {rows, meta: {}, source: 'pdf'}, x = await bankTake(parsed, window.__acc, b, 's8', 'Sample Works Pvt Ltd', checkBalances(rows.map(r => Object.assign({}, r)), {}), {name: 'feb.pdf'}, 'h8'); return {rows: x.rows.length, held: x.held}; }")
     ok(k == {"rows": 2, "held": 2}, "(3) Add them anyway: the 2 lines come in held as repeats, each with Keep it (%s)" % k)
+    ok(E("() => B().rereadKeep === undefined"), "(3) Add them anyway is taken once: nothing left over for a later upload")
+    # (the card's own Add them anyway: run its act and see the flag cleared after the upload, whatever it did)
+    k3 = E("""async () => { const b = B(); b.reread = {sid: 's1', n: 2, file: 'feb.pdf'}; delete b.rereadKeep; bankSayHeld(b, {name: 'feb.pdf'}, 's1'); const c = bankSayCards(b).slice(-1)[0];
+      const o = window.uploadStatements; let during = null; window.uploadStatements = async () => { during = b.rereadKeep; throw new Error('stop'); };
+      try { await bankSayAct(b, c.id, 1); } catch (e) {} await new Promise(r => setTimeout(r, 50)); window.uploadStatements = o; return {during, after: b.rereadKeep === undefined}; }""")
+    ok(k3 == {"during": "feb.pdf", "after": True}, "(3) the card's Add them anyway: the flag set for its upload, cleared after it even when the upload fails (%s)" % k3)
     one = E("async () => { const b = B(), rows = window.__new().map((r, i) => i ? Object.assign({}, r, {narr: window.__old()[i].narr, ref: ''}) : r), parsed = {rows, meta: {}, source: 'pdf'}; const x = await bankTake(parsed, window.__acc, b, 's7', 'Sample Works Pvt Ltd', checkBalances(rows.map(r => Object.assign({}, r)), {}), {name: 'feb.pdf'}, 'h7'); return {rows: x.rows.length, held: x.held}; }")
     ok(one == {"rows": 1, "held": 1}, "(3) only one line read differently: not taken as already here, held as a repeat as before (%s)" % one)
     t2 = E(TAKE, True)
@@ -113,6 +119,16 @@ with sync_playwright() as p:
     f1b = E("""() => { const b = B(); const src = b.rows[0]; b.rows = [Object.assign({}, b.rows[2], {id: 'g-3', fp: b.rows[2].fp + 'x', state: 'ready'}), Object.assign({}, b.rows[2], {id: 'g-4', fp: b.rows[2].fp + 'y', state: 'ready'})];
       const ids = bankGuard1(b, null); return {s: b.rows.map(r => r.state), ids}; }""")
     ok(f1b["s"] == ["ready", "ready"] and f1b["ids"] is None, "(5) a statement with two lines of that date, amount and balance: neither is taken by it (%s)" % f1b)
+    # (7) final review: a Bank drawing with 1,000 lines marked stays quick (bankBalIdx once a drawing, not once a line)
+    perf = E("""() => { const b = B(), A = window.__acc.id, keep = b.rows, tags = b.postedTags; b.rows = []; b.postedTags = {};
+      for (let i = 0; i < 1000; i++){ const r = {id: 'p-' + i, fp: [A, '2026-09-01', 0, 10 + i, 5000 + i, 'old ' + i].join('|'), state: 'sent'}; b.postedTags[fpHash(r.fp)] = '2026-09-02T10:00:00Z'; b.rows.push(r); }
+      bankTagBal(b, b.rows); b.rows = b.rows.map((r, i) => ({id: 'q-' + i, fp: [A, '2026-09-01', 0, 10 + i, 5000 + i, 'new ' + i].join('|'), state: 'ready'}));
+      const t0 = performance.now(); const m = markGone(b); markGone(b); const ms = performance.now() - t0; b.rows = keep; b.postedTags = tags; return {n: m.n, ms}; }""")
+    ok(perf["n"] == 1000 and perf["ms"] < 150, "(7) 1,000 lines marked by date, amounts and balance, two drawings: %.0f ms" % perf["ms"])
+    both = E("""async () => { const b = B(), keep = b.rows; const A = window.__acc.id, f1 = [A, '2026-01-02', 0, 100, 900, 'n1'].join('|'); b.postedTags['b:' + fpHash(bankFpBal(f1))] = '2026-01-02T10:00:00Z\\nzzz';
+      b.rows = [{id: 'w-1', fp: f1, state: 'ready', goneSent: {at: '2026-01-02', bal: 1}}, {id: 'w-2', fp: 'x|2', state: 'ready', goneSent: {at: '2026-01-03'}}];
+      let body = ''; const o = window.askConfirm; window.askConfirm = async (q) => { body = q.body; return false; }; await bankGoneAsk(b, null); window.askConfirm = o; b.rows = keep; return body; }""")
+    ok("deleted" in both and "same date, amount and balance" in both, "(7) the question says both kinds when it covers both: %s" % both[:200])
     # (6) F2: posted, reopened (tagged by balance too), Not in Tally / Undo: the line posts again
     for how in ["notintally", "undo"]:
         r6 = E("""(how) => { const b = B(), A = window.__acc.id; const r = {id: 'h-1', fp: [A, '2026-11-02', 0, 250, 1250, 'upi in'].join('|'), date: '2026-11-02', debit: 0, credit: 250, balance: 1250, narr: 'upi in', state: 'sent', ledger: 'X', dec: {}};
