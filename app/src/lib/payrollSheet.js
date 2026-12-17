@@ -323,8 +323,12 @@ export function cleanMapping(r, head) {
   const names = head.map(norm), byName = (c) => { const i = typeof c === "number" ? c : names.indexOf(norm(c)); return i >= 0 && names[i] ? names[i] : ""; };
   const map = {}, used = new Set();
   Object.entries((r && r.map) || {}).forEach(([f, c]) => { const n = byName(c); if (!SINGLE.includes(f) || !n || used.has(n)) return; map[f] = n; used.add(n); });
+  // (17-Dec-2026) a total of the sheet's is never proposed as an earning or a deduction
   const list = (a) => (Array.isArray(a) ? a : []).map(byName).filter((n) => n && !used.has(n) && (used.add(n), true));
-  const earn = list(r && r.earn), ded = list(r && r.ded);
+  let earn = list(r && r.earn), ded = list(r && r.ded);
+  // (17-Dec-2026) a total of the sheet's is never proposed as an earning or a deduction beside others of its kind
+  const tot = totalsIn({ map, earn, ded }, (n) => head[names.indexOf(n)]), off = (n) => !tot.some((t) => t.n === n);
+  earn = earn.filter(off); ded = ded.filter(off);
   const why = {}; Object.entries((r && r.why) || {}).forEach(([f, w]) => { if (map[f] || f === "earn" || f === "ded") why[f] = String(w || "").slice(0, 80); });
   return { map, earn, ded, why };
 }
@@ -397,6 +401,10 @@ export function mappingProblems(m, o = {}) {
   if (!m.map.name) p.push("Which column is the employee's name?");
   if (!m.map.gross && !(m.earn || []).length) p.push("Which column is the gross pay (or which are the earnings)?");
   if (!m.map.month && !m.map.date && !o.month) p.push("Which month is this sheet for?");
+  // (17-Dec-2026) a total chosen as a pay head: counted twice (o.labels: the sheet's headings, to name it as written)
+  const labs = (o.labels || []).map((h) => String(h == null ? "" : h).trim()), named = (n) => labs[labs.map(norm).indexOf(n)] || n;
+  // (review) only beside other heads of its kind: a sheet whose one deduction column is "Total Deduction" reads it as one
+  totalsIn(m, named).forEach((t) => p.push("“" + t.label + "” is a total, never " + (t.as === "earn" ? "an earning of its own: choose “Gross pay” for it (or “Not used”)." : "a deduction of its own: choose “Not used” for it (FinCom adds up the deductions itself).")));
   return p;
 }
 
@@ -417,7 +425,100 @@ export function monthOf(v) {
   return "";
 }
 const TOTAL = /^(grand\s*)?total\b|^sub\s*total|^net\s*total|^totals?$|^total\s+(for|of)\b/i;
+// (staging, 17-Dec-2026: a layout mapped again read "Total Deduction" as an "Other deduction" beside PF, GMC and TDS, and
+// every employee's deductions were twice what they are) a total of the sheet's ("Total Deduction", "TOTAL", "Gross Salary",
+// "Net Pay") is never a pay head: by its heading ("Deduction", "Advance /OtherDeduction", "Total Pay Days" are no totals)
+const TOTAL_HEAD = new RegExp("^(?:grand)?(?:total|tot)(?:of)?(?:deductions?|dedn?|earnings?|salary|pay|wages?|amount|amt|gross|net|payable(?:amount|amt)?)?$"
+  + "|^(?:deductions?|earnings?|salary|grand)(?:total|tot)$|^(?:gross|net)(?:total|salary|pay|wages?|earnings?|payable|amount|amt|payableamount)?$|^lessdeductions?$");
+export function totalHead(h) {
+  const s = norm(String(h == null ? "" : h).replace(/\s*\(\d+\)\s*$/, "")).replace(/\d+$/, "");
+  return !!s && TOTAL_HEAD.test(s);
+}
+// the earnings and deductions of a mapping that are totals by their headings, beside other heads of their kind (another
+// earning; another deduction or TDS, PT, PF or ESI): a sheet whose only deduction column is its total reads it as the one
+// deduction -> [{n, label, as}]
+function totalsIn(m, labelOf) {
+  const lab = (n) => String(labelOf(n) || n).replace(/ \(\d+\)$/, ""), isT = (n) => totalHead(lab(n)), earn = (m && m.earn) || [], ded = (m && m.ded) || [], map = (m && m.map) || {};
+  const e = earn.filter((n) => isT(n) && earn.some((x) => x !== n && !isT(x)));
+  const d = ded.filter((n) => isT(n) && (ded.some((x) => x !== n && !isT(x)) || DED_FIELDS.some((f) => map[f])));
+  return e.map((n) => ({ n, label: lab(n), as: "earn" })).concat(d.map((n) => ({ n, label: lab(n), as: "ded" })));
+}
+const uniq = (a) => Array.from(new Set((a || []).filter(Boolean)));
+const labOf = (r, n) => String(((r && r.labels) || [])[((r && r.headers) || []).indexOf(n)] || n).replace(/ \(\d+\)$/, "");
+// one sheet column in one place: a field first, then an earning, then a deduction (a layout saved with a column twice is read once)
+function onePlace(rule) {
+  const inMap = new Set(Object.values(rule.map || {}).filter(Boolean)), earn = uniq(rule.earn).filter((n) => !inMap.has(n));
+  const ded = uniq(rule.ded).filter((n) => !inMap.has(n) && !earn.includes(n));
+  const same = earn.length === (rule.earn || []).length && ded.length === (rule.ded || []).length;
+  return same ? rule : Object.assign({}, rule, { earn, ded });
+}
+// the earnings and deductions a layout reads that are the sheet's totals by their headings -> [{n, label, as: "earn"|"ded"}]
+export function ruleTotals(rule, head) {
+  const r = onePlace(rule || {}), names = head ? new Set(head.map(norm)) : null;
+  return totalsIn(r, (n) => labOf(r, n)).filter((t) => !names || names.has(t.n));
+}
+// what a layout reads twice, read once (onePlace) -> [{n, label, as, field}]
+function readTwice(rule) {
+  const map = rule.map || {}, f = (n) => Object.keys(map).find((k) => map[k] === n), seen = new Set(), out = [];
+  [["earn", rule.earn], ["ded", rule.ded]].forEach(([as, l]) => (l || []).forEach((n) => {
+    if (!n || seen.has(as + n)) return; seen.add(as + n); const k = f(n);
+    if (k || (as === "ded" && (rule.earn || []).includes(n))) out.push({ n, label: labOf(rule, n), as, field: k ? (FIELD_WORDS[k] || k) : "an earning" });
+  }));
+  return out;
+}
+// the fix offered on the page: the layout without the columns proven the sheet's totals, only when it reads the sheet and
+// every employee adds up -> {ok, cols, mapping, why}
+export function dropTotalsPlan(rule, head, grid, hi, o = {}) {
+  const r = apply(rule, grid, hi, o), cols = (r.totalCols || []).filter((t) => t.proven);
+  if (!cols.length) return { ok: false, cols: [], why: "The figures of " + ((r.totalCols || []).map((t) => "“" + t.label + "”").join(", ") || "no column") + " are not the total of the others on every row, so FinCom does not leave it out by itself: press Map again." };
+  const mapping = withoutCols(rule, head, cols.map((t) => t.n)), probs = mappingProblems(mapping, { month: o.month, labels: head });
+  if (probs.length) return { ok: false, cols, mapping, why: "The layout without it could not read this sheet (" + probs[0] + "): press Map again." };
+  const again = apply(Object.assign({}, rule, mapping, { headers: (head || []).map(norm), labels: (head || []).map((h) => String(h == null ? "" : h).trim()) }), grid, hi, o);
+  if (!again.rows.length || !check(again.rows).ok) return { ok: false, cols, mapping, why: "Without it the sheet still does not add up: press Map again." };
+  return { ok: true, cols, mapping, why: "" };
+}
+// a layout's mapping on this sheet, without the columns named (the fix offered for a total read as a pay head)
+export function withoutCols(rule, head, ns) {
+  const out = new Set(ns || []), m = ruleMapping(rule, head), keep = (n) => !out.has(n);
+  Object.keys(m.map).forEach((f) => { if (!keep(m.map[f])) delete m.map[f]; });
+  m.earn = m.earn.filter(keep); m.ded = m.ded.filter(keep); Object.keys(m.earnAs).forEach((n) => { if (!keep(n)) delete m.earnAs[n]; });
+  m.ai = !!(rule && rule.ai); return m;
+}
+// what the page says of them, in one line ("" when none)
+export function totalColWords(list, once) {
+  const q = (xs) => xs.map((t) => "“" + t.label + "”").join(", "), of = (t) => (t.as === "earn" ? "the earnings" : "the deductions"), one = (t) => (t.as === "earn" ? "an earning" : "a deduction");
+  const done = (list || []).filter((t) => t.proven), asked = (list || []).filter((t) => !t.proven), w = [];
+  if (done.length) w.push(q(done) + (done.length === 1 ? " is the sheet's total of " + of(done[0]) + ", not " + one(done[0]) + " of its own, though the saved layout reads it as one: it was left out of this reading, so nothing is counted twice."
+    : " are the sheet's totals, though the saved layout reads them as pay heads: they were left out of this reading, so nothing is counted twice."));
+  if (asked.length) w.push("The saved layout reads " + q(asked) + " as " + (asked.length === 1 ? one(asked[0]) + " of its own, though its heading looks like a total" : "pay heads of their own, though their headings look like totals")
+    + " beside the other " + (asked[0].as === "earn" ? "earnings" : "deductions") + ": a total is never a pay head (read as one, " + of(asked[0]) + " would be counted twice). Its figures are not the total of the others on every row, so it was read as saved. If it is the total, press Map again and choose “Not used” for it.");
+  (once || []).forEach((t) => w.push("“" + t.label + "” is in the saved layout twice (as " + t.field + " and as " + (t.as === "earn" ? "an earning" : "a deduction") + "): it was read once, as " + t.field + "."));
+  return w.join(" ");
+}
+// the rule reads the sheet; a total it reads as an earning or a deduction is left out when the figures prove it the total
+// of the others on every row (said: totalCols, proven), else read as saved and said (proven: false), never silently changed
 export function apply(rule, grid, hi, o = {}) {
+  const r1 = onePlace(rule || {}), tot = ruleTotals(r1), head = uniqHead(grid[hi] || []).map(norm), readOnce = readTwice(rule || {}).filter((t) => head.includes(t.n));
+  const cands = tot.filter((t) => head.includes(t.n)), isC = (n) => cands.some((t) => t.n === n);
+  if (!cands.length) return Object.assign(applyAs(r1, grid, hi, o), { totalCols: [], readOnce });
+  const bare = applyAs(Object.assign({}, r1, { earn: r1.earn.filter((n) => !isC(n)), ded: r1.ded.filter((n) => !isC(n)) }), grid, hi, o);
+  const list = cands.map((t) => {
+    const ci = head.indexOf(t.n);
+    let some = 0;
+    const all = bare.rows.length > 0 && bare.rows.every((x) => {
+      const v = P(r2(amount((grid[x.line - 1] || [])[ci]))); if (v) some++;
+      const parts = t.as === "earn" ? Object.values(x.earn || {}).map(P) : [P(x.tds), P(x.profTax), P(x.pf), P(x.esi)].concat(Object.values(x.ded || {}).map(P));
+      return Math.abs(v - parts.reduce((s, p) => s + p, 0)) <= Math.max(1, parts.filter(Boolean).length);
+    });
+    // (review) never by one row's coincidence: two rows or more, or the sheet's net read and adding up without it
+    const netRead = !!((r1.map || {}).net && head.includes(r1.map.net));
+    return Object.assign({}, t, { proven: all && (some >= 2 || (some === 1 && netRead && check(bare.rows).ok)) });
+  });
+  const out = list.filter((t) => t.proven).map((t) => t.n);
+  const read = out.length === cands.length ? bare : applyAs(Object.assign({}, r1, { earn: r1.earn.filter((n) => !out.includes(n)), ded: r1.ded.filter((n) => !out.includes(n)) }), grid, hi, o);
+  return Object.assign(read, { totalCols: list, readOnce });
+}
+function applyAs(rule, grid, hi, o = {}) {
   const head = uniqHead(grid[hi] || []).map(norm), map = rule.map || {}, at = (n) => (n ? head.indexOf(n) : -1);
   const ix = Object.fromEntries(SINGLE.map((f) => [f, at(map[f])]));
   const lab = (n) => String((rule.labels || [])[(rule.headers || []).indexOf(n)] || n).replace(/ \(\d+\)$/, "");   // "Basic (2)" is Basic

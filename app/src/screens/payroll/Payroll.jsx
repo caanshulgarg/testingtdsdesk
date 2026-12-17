@@ -140,7 +140,7 @@ function setField(m, n, f) {
 }
 function MapStep({ st, setSt, co, onAi }) {
   const head = st.head, names = head.map(PS.norm), first = st.grid.slice(st.hi + 1).find((r) => (r || []).some((c) => String(c).trim())) || [];
-  const m = st.mapping, probs = PS.mappingProblems(m, { month: st.month });
+  const m = st.mapping, probs = PS.mappingProblems(m, { month: st.month, labels: head });
   const save = () => {
     if (probs.length) { say(probs[0]); return; }
     if (st.remapOf) putAside(co, st.remapOf, "mapped again");
@@ -207,6 +207,7 @@ function Rules({ co, remapId, onRemap, onDone }) {
   if (!list.length) return <p className="pr-line note" data-rules="">No saved layouts yet: the first salary sheet uploaded is read once by FinCom’s AI and saved.</p>;
   return <ul className="pr-rules" data-rules="">{list.map((r) => <li key={r.id} data-rule={r.id} className="pr-line">
     <b>{r.name}</b>{" · " + ((co.payrollFormats || []).includes(r) ? (firmRules().some((f) => !f.deleted && f.fp === r.fp) ? "every client" : "this client") : "learnt for the firm") + (r.at ? ", saved " + savedDay(r.at) : "") + " · " + PS.ruleCols(r).length + " columns read "}
+    {PS.ruleTotals(r).length > 0 && <span className="bad" data-rule-total-cols={r.id}>{"(reads " + PS.ruleTotals(r).map((t) => "“" + t.label + "”").join(", ") + " as a pay head beside the others, though its heading looks like a total: if it is their total, Map again and choose Not used for it) "}</span>}
     {canWrite() && <><button type="button" className="linkbtn" data-rule-remap={r.id} onClick={() => onRemap(r)}>{remapId === r.id ? "Map again: upload a sheet" : "Map again"}</button>{" · "}
       <button type="button" className="linkbtn danger" data-rule-delete={r.id} onClick={() => del(r)}>Delete</button></>}</li>)}</ul>;
 }
@@ -215,7 +216,7 @@ function SheetNote({ n, onRepick }) {
   return <p className="pr-line note" data-sheet-which={n.remembered ? "remembered" : "asked"}>{"Worksheet “" + n.n + "” of " + n.of + (n.remembered ? ", as chosen before. " : ". ")}
     {onRepick && <button type="button" className="linkbtn" data-sheet-repick="" onClick={onRepick}>Choose another sheet</button>}</p>;
 }
-function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening, from, added, onRemap, sheetNote, onRepick, twin, onTwin, copied }) {
+function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening, from, added, onRemap, sheetNote, onRepick, twin, onTwin, copied, totalCols, readOnce, dropCols, onDropTotals }) {
   const ym = chk.months[0] || "", left = PS.skippedWords(skipped);
   return <section className="pr-card" data-step="read" data-how={how}>
     {sheetNote && <SheetNote n={sheetNote} onRepick={onRepick} />}
@@ -229,6 +230,9 @@ function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, op
     {twin && <div className="pr-warn" data-twin=""><p className="pr-line">{"The sheet has " + twin.from.join(", ") + " twice. The saved layout reads the first " + (twin.from.length === 1 ? "column" : "group") + " (the monthly rate), so " + chk.bad.slice(0, 3).map((b) => b.name).join(", ") + (chk.bad.length > 3 ? " and " + (chk.bad.length - 3) + " more" : "") + (chk.bad.length === 1 ? " does" : " do") + " not add up. With " + twin.to.join(", ") + " (what was earned for the days paid) every employee adds up."}</p>
       {canWrite() ? <div className="pr-acts"><button type="button" className="btn small" onClick={onTwin} data-twin-use="">{"Read " + twin.to.join(", ") + " instead"}</button><span className="note">The layout is saved again this way for every client that uses it.</span></div>
         : <p className="pr-line note" data-twin-off="">Only the owner or staff can change the saved layout: ask them to press “Read {twin.to.join(", ")} instead” here.</p>}</div>}
+    {((totalCols || []).length > 0 || (readOnce || []).length > 0) && <div className="pr-warn" data-total-cols={!(totalCols || []).length ? "once" : totalCols.every((t) => t.proven) ? "left-out" : "read"}><p className="pr-line">{PS.totalColWords(totalCols, readOnce)}</p>
+      {onDropTotals && dropCols && (canWrite() ? <div className="pr-acts"><button type="button" className="btn small" onClick={onDropTotals} data-total-cols-drop="">{"Save the layout without " + dropCols.map((t) => "“" + t.label + "”").join(", ")}</button><span className="note">The layout is saved again this way for every client that uses it.</span></div>
+        : <p className="pr-line note" data-total-cols-off="">Only the owner or staff can change the saved layout: ask them to press “Save the layout without {dropCols.map((t) => t.label).join(", ")}” here.</p>)}</div>}
     {left && <p className="pr-line note" data-left-out="">{left}</p>}
     <More label="Employees" id="employees"><Employees rows={rows} chk={chk} />
       {chk.tot.pfEr || chk.tot.esiEr ? <p className="note">Employer’s PF {rs(chk.tot.pfEr)} and ESI {rs(chk.tot.esiEr)}: not in the employee’s pay.</p> : null}</More>
@@ -1129,6 +1133,8 @@ const openFor = (cid) => { const b = books(); return !!(b && b.cid === cid && !b
 // ---------------------------------------------------------------- the page
 // twinFix once a sheet read and month (it reads every row twice)
 const twins = new WeakMap();
+const drops = new WeakMap();
+function dropOf(st, m) { const c = drops.get(st); if (c && c.m === m) return c.v; const v = PS.dropTotalsPlan(st.rule, st.head, st.grid, st.hi, { month: m }); drops.set(st, { m, v }); return v; }
 function twinOf(st, m) { const c = twins.get(st); if (c && c.m === m) return c.v; const v = twinFix(st.rule, st.grid, st.hi, { month: m }); twins.set(st, { m, v }); return v; }
 export default function PayrollPage() {
   const co = CO();
@@ -1142,6 +1148,8 @@ function fincomFor(co, ym) {
 }
 function PayrollFor({ co }) {
   const [st, setSt] = useState(null), [manual, setManual] = useState(false), [ym, setYm] = useState(curYm()), [ledgers, setLedgers] = useState([]), [kept, setKept] = useState(false), [sure, setSure] = useState(false), [drafts, setDrafts] = useState({}), [sureMade, setSureMade] = useState(null), [, kick] = useState(0), [made, setMade] = useState(false), [saved, setSaved] = useState(0), [remapId, setRemapId] = useState(""), [showRules, setShowRules] = useState(false);
+  // (review) the reading a layout was saved again from: a second press on it (a double click) saves nothing more
+  const resaved = useRef(null);
   const autoOpened = useRef("");
   const [open1, setOpen1] = useState(false), [open2, setOpen2] = useState(false), [copied, setCopied] = useState(null), [post, setPost] = useState({ state: "" }), [mtick, setMtick] = useState(0);
   useEffect(() => { let on = true; import("../../lib/asstEntries.js").then((A) => A.clientLedgers(co)).then((l) => { if (on && l) setLedgers(l.map((x) => x.name)); }).catch(() => {}); return () => { on = false; }; }, [co.id]);
@@ -1209,13 +1217,30 @@ function PayrollFor({ co }) {
   // (next-fix-payroll-tds) a layout reading the monthly rate where the sheet also has what was earned: offered the twins
   const twin = rows && !chk.ok && st.rule && st.grid && !kept && st.how !== "fincom" ? twinOf(st, st.month || ym) : null;
   const useTwin = () => {
-    if (!twin || !canWrite()) return;
+    if (!twin || !canWrite() || resaved.current === st) return;
+    resaved.current = st;
     putAside(co, st.rule, "mapped again", true);
     const rule = PS.makeRule(st.head, st.sheet, twin.mapping, { by: who(), name: st.rule.name });
     co.payrollFormats = (co.payrollFormats || []).concat([rule]); saveCo(co);
     if (typeof S === "object" && S.firm) { S.firm.payrollFormats = firmRules().concat([Object.assign(JSON.parse(JSON.stringify(rule)), { name: PS.layoutName(st.head) })]); saveFirm(); }
     setSt(Object.assign({}, st, PS.apply(rule, st.grid, st.hi, { month: st.month || ym }), { rule, how: "saved" }));
     say("The layout now reads " + twin.to.join(", ") + ".");
+  };
+  // (17-Dec-2026) a total the saved layout reads as a pay head: the layout saved again without it, on one press
+  // (review) only a column proven the total of the others, and only when the layout without it reads the sheet and every
+  // employee adds up (PS.dropTotalsPlan); else nothing is changed and the page says why
+  const dropPlan = rows && st.rule && st.grid && !kept && (st.totalCols || []).some((t) => t.proven) ? dropOf(st, st.month || ym) : null;
+  const dropTotals = () => {
+    if (!dropPlan || !canWrite() || resaved.current === st) return;
+    if (!dropPlan.ok) { say(dropPlan.why); return; }
+    resaved.current = st;
+    const words = dropPlan.cols.map((t) => "“" + t.label + "”").join(", ");
+    putAside(co, st.rule, "mapped again", true);
+    const rule = PS.makeRule(st.head, st.sheet, dropPlan.mapping, { by: who(), name: st.rule.name });
+    co.payrollFormats = (co.payrollFormats || []).concat([rule]); saveCo(co);
+    if (typeof S === "object" && S.firm) { S.firm.payrollFormats = firmRules().concat([Object.assign(JSON.parse(JSON.stringify(rule)), { name: PS.layoutName(st.head) })]); saveFirm(); }
+    setSt(Object.assign({}, st, { totalCols: null }, PS.apply(rule, st.grid, st.hi, { month: st.month || ym }), { rule, how: "saved" }));
+    say("The layout no longer reads " + words + ".");
   };
   // (review 7) a month kept before (for 24Q too) is replaced only once the person has seen it said
   const was = rows && !kept ? PS.replacing(books().salary, rows) : { n: 0 };
@@ -1343,7 +1368,7 @@ function PayrollFor({ co }) {
         {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} onAi={() => askAi(st)} />)}
         {manual && <Manual co={co} ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} copied={copied && copied.words} onCancel={() => { setManual(false); setCopied(null); }}
           onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: copied ? "copied" : "manual", copied: copied && copied.words, rule: null }); }} />}
-        {rows && <Summary from={st.from} added={st.added} sheetNote={st.sheetNote} onRepick={st.onRepick} onRemap={st.rule && st.grid && (st.how === "rule" || st.how === "saved") ? () => setSt(Object.assign({}, st, { step: "map", mapping: PS.ruleMapping(st.rule, st.head), remapOf: st.rule })) : null} rows={rows} chk={chk} how={st.how} copied={st.copied} rule={st.rule} twin={twin} onTwin={useTwin} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
+        {rows && <Summary from={st.from} added={st.added} sheetNote={st.sheetNote} onRepick={st.onRepick} onRemap={st.rule && st.grid && (st.how === "rule" || st.how === "saved") ? () => setSt(Object.assign({}, st, { step: "map", mapping: PS.ruleMapping(st.rule, st.head), remapOf: st.rule })) : null} rows={rows} chk={chk} how={st.how} copied={st.copied} rule={st.rule} twin={twin} onTwin={useTwin} totalCols={st.totalCols} readOnce={st.readOnce} dropCols={dropPlan && dropPlan.ok ? dropPlan.cols : null} onDropTotals={dropPlan && dropPlan.ok ? dropTotals : null} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
         {rows && sure && was.n > 0 && <p className="pr-line pr-warn" data-replace-warn="">{PS.monLabel(was.months[0] || month)} already has {was.n} employee{was.n === 1 ? "" : "s"} kept with the books{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}. Keeping this sheet replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""} <button type="button" className="btn small" disabled={sureMade === undefined || !!opening} onClick={keep} data-keep-sure="">Replace them</button>{opening && <span className="note" data-opening="" role="status"> {opening}</span>} <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></p>}
         {s1 && open1 && <p className="pr-line"><button type="button" className="linkbtn" onClick={() => setOpen1(false)} data-fold="1">Done: fold step 1</button></p>}
       </>}
