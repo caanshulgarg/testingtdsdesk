@@ -150,7 +150,7 @@ export function findRule(head, sheet, rules) {
 // named in a heading ("Leave Balance (till Nov)", "Nov salary increment") is left out, so next month's is the same column
 const MONS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 const DATE_HEADS = [new RegExp("^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\\s*(?:" + MONS + ")\\s*\\d{1,2}\\s*\\d{4}"), /^\d{4}-\d{2}-\d{2}(?:t[\d:.]+z?)?$/,
-  /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/, new RegExp("^\\d{1,2}(?:st|nd|rd|th)?[-\\s./']*(?:" + MONS + ")(?:[-\\s./',]*\\d{2,4})?$"), new RegExp("^(?:" + MONS + ")[-\\s./']*\\d{1,2}(?:,?\\s*\\d{4})?$")];
+  /^\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?$/, new RegExp("^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\\.?,?\\s*\\d{1,2}(?:st|nd|rd|th)?(?:[-\\s./']*(?:" + MONS + ")(?:[-\\s./',]*\\d{2,4})?)?$"), new RegExp("^\\d{1,2}(?:st|nd|rd|th)?[-\\s./']*(?:" + MONS + ")(?:[-\\s./',]*\\d{2,4})?$"), new RegExp("^(?:" + MONS + ")[-\\s./']*\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s*\\d{4})?$")];
 export function dateHead(h) {
   if (h instanceof Date) return true;
   if (typeof h === "number") return h > 20000 && h < 80000;   // an Excel date as a number
@@ -174,10 +174,23 @@ const labelOf = (r, n) => { const i = ((r && r.headers) || []).indexOf(n); retur
 // (never a column read into a wrong pay head: a mapped column not found is missing, and no saved layout reads the sheet)
 function placeOn(r, head) {
   const names = (head || []).map(norm), keys = (head || []).map(headKey), saved = new Set((r && r.headers) || []), to = {}, missing = [], taken = new Set();
+  // (review of 2b88716ce) a heading found by its name without the month only when both it and the saved one carry a month
+  // or year ("Salary Nov 2026" is never "Salary"); and where the sheet, or the saved sheet, has two or more columns of that
+  // name but for the month ("Oct increment", "Nov increment"; "TDS (Nov)", "TDS (Dec)"), only the very same columns by
+  // name: else none is placed, as one could take the other's pay head with the totals still adding up
+  const dated = (l) => l != null && !dateHead(l) && headKey(l) !== norm(l);
+  const savedLabel = (n) => { const i = ((r && r.headers) || []).indexOf(n); return i >= 0 ? (r.labels || [])[i] : null; };
   Array.from(new Set(ruleCols(r))).forEach((n) => {
+    const k = keyOfRule(r, n);
+    const sibSaved = k ? ((r && r.headers) || []).filter((x) => keyOfRule(r, x) === k) : [], sibSheet = k ? names.filter((x, i) => x && keys[i] === k) : [];
+    if (sibSaved.length >= 2 || sibSheet.length >= 2) {
+      const same = sibSaved.length === sibSheet.length && sibSaved.every((x) => sibSheet.includes(x));
+      if (same && names.includes(n)) { to[n] = n; taken.add(n); } else missing.push(n);
+      return;
+    }
     if (names.includes(n)) { to[n] = n; taken.add(n); return; }
-    const k = keyOfRule(r, n), at = k ? names.filter((x, i) => keys[i] === k && x && !saved.has(x)) : [];
-    if (at.length === 1 && !taken.has(at[0])) { to[n] = at[0]; taken.add(at[0]); } else missing.push(n);
+    const at = sibSheet.filter((x) => !saved.has(x) && dated((head || [])[names.indexOf(x)]));
+    if (dated(savedLabel(n)) && at.length === 1 && !taken.has(at[0])) { to[n] = at[0]; taken.add(at[0]); } else missing.push(n);
   });
   return { to, missing };
 }

@@ -113,5 +113,33 @@ console.log("6. the firm's copy, for another client of the firm");
   ok(m && m.from === "firm" && m.rule.id === "pffirm" && !m.added.length, "the October sheet read by the firm's layout learnt from November");
 }
 
+console.log("7. columns of the same name but for the month (review of 2b88716ce): never placed by guess");
+{
+  // a layout of two months' increments: the next month's sheet has a different pair, so neither is read without asking
+  const H = ["Emp Code", "Employee Name", "Basic", "Oct increment", "Nov increment", "Net Pay"];
+  const r2 = Object.assign(PS.makeRule(H, "", { map: { code: "empcode", name: "employeename", net: "netpay" }, earn: ["basic", "octincrement", "novincrement"], ded: [] }, { at: "2026-12-01" }), { id: "pfpair" });
+  const D = ["Emp Code", "Employee Name", "Basic", "Nov increment", "Dec increment", "Net Pay"];
+  ok(PS.matchRule(D, "", [r2], []) === null, "Nov layout (Oct and Nov increment) on a Dec sheet (Nov and Dec increment): not read, no swapped pay heads");
+  const c = PS.closestRule(D, [r2], []);
+  ok(c && c.missing.join() === "Oct increment,Nov increment", "both named as the columns to choose (" + (c && c.missing.join()) + ")");
+  ok(PS.matchRule(H, "", [r2], [])?.rule.id === "pfpair", "the very same pair: read");
+  // one saved, two in the sheet: "TDS (Nov)" on a sheet with "TDS (Nov)" and "TDS (Dec)"
+  const T = ["Employee Name", "Gross", "TDS (Nov)", "Net"], rt = Object.assign(PS.makeRule(T, "", { map: { name: "employeename", gross: "gross", tds: "tdsnov", net: "net" }, earn: [], ded: [] }, { at: "2026-12-01" }), { id: "pftds" });
+  ok(PS.matchRule(["Employee Name", "Gross", "TDS (Nov)", "TDS (Dec)", "Net"], "", [rt], []) === null, "TDS (Nov) saved; the sheet has TDS (Nov) and TDS (Dec): not read by guess");
+  ok(PS.matchRule(["Employee Name", "Gross", "TDS (Dec)", "Net"], "", [rt], [])?.rule.map.tds === "tdsdec", "only TDS (Dec): that is the column");
+}
+
+console.log("8. a heading that lost its month is not the saved one (review of 2b88716ce)");
+{
+  const H = ["Employee Name", "Salary Nov 2026", "Dec PF", "Net"];
+  const r3 = Object.assign(PS.makeRule(H, "", { map: { name: "employeename", gross: "salarynov2026", pfEmp: "decpf", net: "net" }, earn: [], ded: [] }, { at: "2026-12-01" }), { id: "pflost" });
+  ok(PS.matchRule(["Employee Name", "Salary", "PF", "Net"], "", [r3], []) === null, "Salary Nov 2026 is not Salary, Dec PF is not PF: not read");
+  ok(PS.matchRule(["Employee Name", "Salary Dec 2026", "Jan PF", "Net"], "", [r3], [])?.rule.id === "pflost", "Salary Dec 2026 and Jan PF: the same columns, read");
+  ok(PS.matchRule(["Employee Name", "Gross Salary", "Net"], "", [Object.assign(PS.makeRule(["Employee Name", "Gross Salary", "Net"], "", { map: { name: "employeename", gross: "grosssalary", net: "net" }, earn: [], ded: [] }), { id: "x" })], [])?.rule.id === "x", "no month on either side: by its very name, as before");
+}
+
+console.log("9. day headings in other forms are no columns (review of 2b88716ce)");
+ok(["01/10", "01-10", "Thu 01", "Thu, 1 Oct", "Oct 1st", "1st Oct", "Mon 30 Nov 2026"].every((h) => PS.dateHead(h)) && !["Total", "PF 12%", "HRA", "Nov salary increment", "Days 26"].some((h) => PS.dateHead(h)), "01/10, 01-10, Thu 01, Thu, 1 Oct, Oct 1st: dates; ordinary headings are not");
+
 console.log(fails ? fails + " FAILED" : "all ok");
 process.exit(fails ? 1 : 0);
