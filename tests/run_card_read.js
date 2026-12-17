@@ -61,6 +61,10 @@ function load(withCard){
   // (as src/js/21 vtypeFor: any account's ledger is a bank's, a Contra)
   ctx.vtypeFor = (row, ledger) => { const k = ctx.ledgerInfo(ledger); return (k && /cash-in-hand|bank accounts|bank od/i.test(k.group)) || co.bankAccounts.some(a => a.ledger && a.ledger === ledger) ? "Contra" : row.debit ? "Payment" : "Receipt"; };
   ctx.patternFor = () => null; ctx.learnRows = () => ({}); ctx.postBankToTally = () => Promise.resolve("orig"); ctx.bankSendWhy = () => "";
+  ctx.exportBankXml = (ids) => { ctx.__xml = "file"; ctx.__xmlIds = ids || null; return Promise.resolve(); };
+  // (the Bank page's question, answered Cancel: the asked lines left out)
+  ctx.bankGoneAsk = async (b, ids) => { ctx.__asked = (ctx.__asked || 0) + 1; const pick = b.rows.filter(r => r.state === "ready" && r.goneSent && !r.goneSent.ok); return b.rows.filter(r => r.state === "ready" && !pick.includes(r)).map(r => r.id); };
+  ctx.fpHash = s => ctx.__x.fpHash(s);
   const orig = ctx.readStatement;
   if (withCard) vm.runInContext(CARD, ctx);
   const read = async (pages, name) => {
@@ -90,6 +94,16 @@ function load(withCard){
   ok(X.cardDecide(sentence, [{last4: "1234", kind: "card"}], false).how === "known", "a statement of a card the client has confirmed is read as the card's, with or without its title");
   ok(!X.cardDecide(lines("hdfc"), [{last4: "1234", kind: "bank"}], false), "an account a person said is a bank account is never read as a card");
 
+  // (H1) a savings statement naming a card it pays, its heading "Date Particulars Chq No Amount Dr/Cr Balance"
+  const billpay = ["Demo Bank", "Statement of Account", "Account No 60200987657788", "Date  Particulars  Chq No  Amount  Dr/Cr  Balance",
+    "02/10/2026  CC BILLPAY 4375XXXXXXXX1234  12,000.00  Dr  88,000.00", "05/10/2026  NEFT CR SAMPLE CO  5,000.00  Cr  93,000.00", "09/10/2026  UPI CAFE  120.00  Dr  92,880.00", "Total Amount Due on your card 12,000.00", "Payment Due Date 05/11/2026"];
+  ok(!X.cardDecide(billpay, [{last4: "1234", kind: "card"}], true), "(H1) a savings statement paying a card (CC BILLPAY 4375XXXXXXXX1234, a due date and total due mentioned) with a Dr/Cr + Balance heading: not a card, not even in Credit cards nor for the confirmed card");
+  const split = billpay.map(l => l === "Date  Particulars  Chq No  Amount  Dr/Cr  Balance" ? "Date  Particulars  Chq No  Amount  Dr/Cr" : l).flatMap(l => l === "Date  Particulars  Chq No  Amount  Dr/Cr" ? [l, "Balance"] : [l]);
+  ok(!X.cardDecide(split, [{last4: "1234", kind: "card"}], true), "(H1) the same with its heading split over two lines: not a card");
+  const nohead = billpay.filter(l => !/Particulars/.test(l)).concat(["Credit Limit 10,000.00"]);
+  const dn = X.cardDecide(nohead, [{last4: "1234", kind: "card"}], true);
+  ok(dn && X.cardParse(nohead.map(t => ({t})), null, dn).rows.length === 0, "(H1) with no heading at all: its lines carry an amount and a running balance, so no card reading is made (the bank readers read it)");
+  ok(!X.cardDecide(["Statement", "Card No : XXXX XXXX XXXX 1234", "16/09/2026  AMAZON  1,234.56"], [], true), "in Credit cards, a file with only a card number is not read as a card (title or two figures needed)");
   console.log("2. reading");
   const h = await C.read(F.items("hdfc"), "hdfc.pdf");
   ok(h.method === "Card statement reader" && h.rows.length === 10, "HDFC style: 10 lines read by the card reader (" + h.method + ", " + (h.rows || []).length + ")");
@@ -114,9 +128,13 @@ function load(withCard){
   ok(sb.rows.length === 7 && sb.meta.card.issuer === "SBI Card" && sb.meta.acct.endsWith("9012"), "SBI Card style: 7 lines, SBI Card ··9012 (" + sb.rows.length + ")");
   ok(by(sb, "FLIPKART").debit === 2499 && by(sb, "PAYMENT RECEIVED").credit === 4000 && by(sb, "FUEL SURCHARGE WAIVER").credit === 30 && by(sb, "CASHBACK").credit === 150 && by(sb, "FLIPKART").date === "2026-09-13", "D and C: charges and credits; '13 Sep 26' read as 13-Sep-2026");
   ok(sb.meta.card.due === 4319 && sb.meta.card.min === 220 && sb.meta.card.dueDate === "2026-11-01" && sb.meta.card.limit === 150000 && sb.meta.to === "2026-10-12", "its figures (" + JSON.stringify(sb.meta.card) + ")");
-  const csv = await C.readCsv(F.CSV.hdfccsv, "card.csv").catch(e => ({method: "the bank readers (" + (e && e.code || e) + ")"}));
+  // (the sheet without its due date: only the title-free number and total due)
+  const weak = F.CSV.hdfccsv.replace(/HDFC Bank Credit Card Statement,,,\n/, "").replace(/Payment Due Date,[^\n]*\n/, "");
+  const csv = await C.readCsv(weak, "card.csv").catch(e => ({method: "the bank readers (" + (e && e.code || e) + ")"}));
   ok(csv.method !== "Card statement reader", "a card sheet with only its number and total due is not taken as a card on its own (" + csv.method + ")");
   C.co.bankAccounts.push({id: "bc1", bank: "HDFC Bank", last4: "1234", acct: "XXXXXXXXXXXX1234", kind: "card"});
+  const csvK = await C.readCsv(weak, "card.csv").catch(e => ({method: "the bank readers (" + (e && e.code || e) + ")"}));
+  ok(csvK.method !== "Card statement reader", "(M1) nor as the confirmed card's: its number and one figure are not enough (" + csvK.method + ")");
   const csv2 = await C.readCsv(F.CSV.hdfccsv, "card.csv");
   ok(csv2.method === "Card statement reader" && csv2.rows.length === 5 && csv2.rows[2].credit === 14570.4 && csv2.rows[3].debit === 2350, "once the client's card ··1234 is confirmed, its sheet is read by its columns (Dr/Cr): 5 lines (" + csv2.rows.length + ")");
   ok(csv2.meta.from === "2026-10-16" && csv2.meta.to === "2026-11-15", "its period read");
@@ -125,6 +143,9 @@ function load(withCard){
   const sv = await C.read(F.items("savings"), "savings.pdf"), sv0 = await B0.read(F.items("savings"), "savings.pdf");
   ok(!sv.error && sv.method !== "Card statement reader" && sv.rows.length === 5, "the savings statement is read by the bank readers: " + sv.method + ", " + (sv.rows || []).length + " lines");
   ok(JSON.stringify(sv) === JSON.stringify(sv0), "exactly as without the card code (lines, dates, amounts, balances, method, checks)");
+  for (const tab of [false, true]){ C.ctx.S.cardTab = tab; const bp = await C.read(F.items("billpay"), "cur.pdf"), bp0 = await B0.read(F.items("billpay"), "cur.pdf");
+    ok(JSON.stringify(bp) === JSON.stringify(bp0) && bp.method !== "Card statement reader", "(H1) the current account statement paying a card reads exactly as before" + (tab ? ", in Credit cards too" : "") + " (" + bp.method + ", " + (bp.rows || []).length + " lines)"); }
+  C.ctx.S.cardTab = false;
   // a made-up corpus of bank statements of another test (the plus-amounts test's style): the same
   const ids = (st) => JSON.stringify(st);
   const bankPdf = (rows) => [{w: 595, items: [].concat(...[[40, [[40, "Demo Bank"], [330, "Statement of Account"]]], [58, [[40, "Account No 60200987657788"]]], [90, [[40, "Txn Date"], [110, "Description"], [360, "Debit"], [430, "Credit"], [500, "Balance"]]]].concat(rows.map((r, i) => [110 + i * 14, r])).map(([y, cells]) => cells.map(([x, s]) => ({s, x, y: 842 - y, w: s.length * 4.6, h: 8}))))}];
@@ -150,7 +171,7 @@ function load(withCard){
   x = X.bankVoucherXml(r3, acc, C.co);
   ok(vt(x) === "Payment" && r3.vtype === "Payment" && amt(x, "HDFC Credit Card 1234")[0] === "Yes" && amt(x, "Demo Bank A/c")[0] === "No" && /<LEDGERNAME>Demo Bank A\/c<\/LEDGERNAME>[\s\S]*<BANKALLOCATIONS.LIST>/.test(x), "the payment from the bank: the card Dr, Demo Bank A/c Cr, a Payment, the bank's allocation on the bank");
   const r4 = row({debit: 2000, narr: "CASH ADVANCE ATM", ledger: "Cash"});
-  ok(vt(X.bankVoucherXml(r4, acc, C.co)) === "Receipt", "cash drawn on the card: a Receipt (Cash Dr, the card Cr)");
+  ok(vt(X.bankVoucherXml(r4, acc, C.co)) === "Receipt" && !/BANKALLOCATIONS/.test(X.bankVoucherXml(r4, acc, C.co)), "cash drawn on the card: a Receipt (Cash Dr, the card Cr), no bank allocation on cash (L4)");
   const r5 = row({debit: 100, ledger: "Staff Welfare", vtype: "Journal"});
   ok(vt(X.bankVoucherXml(r5, acc, C.co)) === "Journal", "a person's Journal is kept");
   let threw = ""; try { X.bankVoucherXml(row({debit: 5, ledger: "HDFC Credit Card 1234"}), acc, C.co); } catch (e){ threw = e.message; }
@@ -203,34 +224,67 @@ function load(withCard){
   ok(!X.bankAccIs(bank, {acct: "XXXXXXXXXXXX4321", card: {}}, "4321") && X.bankAccIs(acc, {acct: "XXXXXXXXXXXX1234", card: {}}, "1234") && !X.bankAccIs(acc, {acct: "XXXX1234"}, "1234") && X.bankAccIs(bank, {acct: "50100123454321", ifsc: "DEMO0001234"}, "4321"), "a card statement finds only the card; a bank statement only the bank account (the same last 4 digits)");
 
   console.log("7. the payment of the card, posted once");
-  X.__b = {cid: "c1", cur: "stb", stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows: []};
-  const bl = {id: "stb-9", date: "2026-10-01", narr: "NEFT DR-HDFC CARD 1234 BILLDESK", debit: 10000, credit: 0, fp: "fpb9", ledger: "HDFC Credit Card 1234", state: "ready"};
-  X.learnRows([bl], "sent");
-  ok((C.co.cardPaid || []).length === 1 && C.co.cardPaid[0].a === "ba1" && C.co.cardPaid[0].d === "out", "the bank side posted: recorded as the payment of the card (" + JSON.stringify(C.co.cardPaid) + ")");
-  const cl = {id: "stc-9", date: "2026-10-02", narr: "BBPS PAYMENT RECEIVED", debit: 0, credit: 10000, fp: "fpc9", ledger: "Demo Bank A/c", state: "ready"}, other = {id: "stc-10", date: "2026-10-02", narr: "OFFICE CHAIRS", debit: 10000, credit: 0, fp: "fpc10", ledger: "Computer Expenses", state: "ready"};
-  X.__b = {cid: "c1", cur: "stc", stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows: [cl, other]};
-  X.__toasts = [];
-  const got = await X.postBankToTally();
-  ok(cl.state === "intally" && /posted by FinCom from the statement of Demo Bank ··4321/.test(cl.tallyHow) && other.state === "ready" && got === "orig", "posting the card statement: its payment line is In Tally already, not posted again; the other lines go (" + cl.tallyHow + ")");
-  ok(X.__toasts.some(t => /1 card payment is already in Tally/.test(t)), "and it is said (" + X.__toasts + ")");
-  const cl2 = Object.assign({}, cl, {id: "stc-11", fp: "fpc11", state: "ready"});
-  X.__b.rows = [cl2]; await X.postBankToTally();
-  ok(cl2.state === "ready", "one posting pairs with one line only: a second line of the same amount still goes");
-  // the other way round: the card side first
+  const tagsq = {};
+  const pbx = (rows, cur) => { X.__b = {cid: "c1", cur, stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows, postedTags: tagsq}; return X.__b; };
+  const postq = r => { tagsq[X.fpHash(r.fp)] = "2026-10-02T10:00:00Z"; r.state = "sent"; X.learnRows([r], "sent"); };
   C.co.cardPaid = []; C.co.cardPaidUsed = {};
-  X.__b = {cid: "c1", cur: "stc", stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows: []};
-  X.learnRows([Object.assign({}, cl, {state: "sent"})], "sent");
-  const bl2 = Object.assign({}, bl, {state: "ready", date: "2026-09-30"});
-  X.__b = {cid: "c1", cur: "stb", stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows: [bl2]};
-  await X.postBankToTally();
-  ok(bl2.state === "intally" && /HDFC Bank ··1234/.test(bl2.tallyHow), "posting the bank statement after the card's: the bank's line to the card is In Tally already (" + bl2.tallyHow + ")");
-  const far = Object.assign({}, bl, {id: "stb-12", fp: "fpb12", state: "ready", date: "2026-11-20"}); X.__b.rows = [far]; await X.postBankToTally();
-  ok(far.state === "ready", "a payment of the same amount weeks apart is not the same payment");
+  const blq = {id: "stb-9", date: "2026-10-01", narr: "NEFT DR-HDFC CARD 1234 BILLDESK", debit: 10000, credit: 0, fp: "fpb9", ledger: "HDFC Credit Card 1234", state: "ready"};
+  pbx([blq], "stb"); X.learnRows([Object.assign({}, blq, {fp: "fpb-xml"})], "sent");
+  ok(!(C.co.cardPaid || []).length, "(M2) a line only put in a Tally file (no tag of a posting) is not recorded");
+  tagsq[X.fpHash("fpb-opt")] = "optional:2026-10-02"; X.learnRows([Object.assign({}, blq, {fp: "fpb-opt"})], "sent");
+  ok(!(C.co.cardPaid || []).length, "(M2) an Optional voucher is not recorded");
+  postq(blq);
+  ok(C.co.cardPaid.length === 1 && C.co.cardPaid[0].a === "ba1" && C.co.cardPaid[0].d === "out", "the bank side posted: recorded (" + JSON.stringify(C.co.cardPaid) + ")");
+  const mkq = (id, o) => Object.assign({id: "stc-" + id, date: "2026-10-02", narr: "BBPS PAYMENT RECEIVED", debit: 0, credit: 10000, fp: "fpc" + id, ledger: "Demo Bank A/c", state: "ready"}, o);
+  const clq = mkq(9), otherq = mkq(10, {narr: "OFFICE CHAIRS", debit: 10000, credit: 0, ledger: "Computer Expenses"});
+  pbx([clq, otherq], "stc");
+  ok(X.bankSendWhy(clq, X.__b) === "posted" && X.bankSendWhy(otherq, X.__b) === "", "(M3) the button's count leaves the sure pair out, as the press does");
+  X.__toasts = [];
+  let gotq = await X.postBankToTally();
+  ok(clq.state === "intally" && /posted by FinCom from the statement of Demo Bank ··4321/.test(clq.tallyHow) && otherq.state === "ready" && gotq === "orig", "posting the card statement: its payment line (one record, one line) is In Tally, not posted again; the other lines go (" + clq.tallyHow + ")");
+  ok(X.__toasts.some(t => /1 card payment is already in Tally/.test(t)), "and it is said");
+  const clq2 = mkq(11); pbx([clq2], "stc"); await X.postBankToTally();
+  ok(clq2.state === "ready" && !clq2.goneSent, "the record taken by one line pairs with no second line");
+  // two lines that could be the one payment: asked, never left out silently
+  C.co.cardPaidUsed = {};
+  const q1 = mkq(21), q2 = mkq(22, {date: "2026-10-03"}); pbx([q1, q2], "stc"); await X.postBankToTally();
+  ok(q1.state === "ready" && q2.state === "ready" && q1.goneSent && q1.goneSent.card === "pair" && q2.goneSent && q2.goneSent.card === "pair", "(M2) two lines for one payment: both asked at the press (Post again?), neither marked In Tally");
+  // a record whose posting was taken back (Undo, Not in Tally, gone): no longer counts
+  delete tagsq[X.fpHash("fpb9")]; const uq = mkq(31); pbx([uq], "stc"); await X.postBankToTally();
+  ok(uq.state === "ready" && !uq.goneSent && X.bankSendWhy(uq, X.__b) === "", "(M2) the bank line's posting taken back: the card's line goes");
+  tagsq[X.fpHash("fpb9")] = "2026-10-02T10:00:00Z";
+  // the card side first
+  C.co.cardPaid = []; C.co.cardPaidUsed = {};
+  pbx([], "stc"); postq(mkq(40, {state: "ready"}));
+  const blq2 = Object.assign({}, blq, {id: "stb-40", fp: "fpb40", state: "ready", date: "2026-09-30"});
+  pbx([blq2], "stb"); await X.postBankToTally();
+  ok(blq2.state === "intally" && /HDFC Bank ··1234/.test(blq2.tallyHow), "posting the bank statement after the card's: the bank's line to the card is In Tally already (" + blq2.tallyHow + ")");
+  const farq = Object.assign({}, blq, {id: "stb-12", fp: "fpb12", state: "ready", date: "2026-11-20"}); pbx([farq], "stb"); await X.postBankToTally();
+  ok(farq.state === "ready" && !farq.goneSent, "a payment of the same amount weeks apart is not the same payment");
+  // (M3) a Tally file: the same pairing first
+  const xq = mkq(50, {fp: "fpc50"}); C.co.cardPaid = []; C.co.cardPaidUsed = {}; pbx([], "stb"); postq(Object.assign({}, blq, {id: "stb-50", fp: "fpb50", state: "ready"}));
+  pbx([xq], "stc"); X.__xml = null; await X.exportBankXml();
+  ok(xq.state === "intally" && X.__xml === "file", "(M3) Create Tally file pairs as posting does: the paid line is In Tally, not in the file");
+  const w1 = mkq(51), w2 = mkq(52); C.co.cardPaidUsed = {}; pbx([w1, w2], "stc"); X.__asked = 0; X.__xml = null; await X.exportBankXml();
+  ok(X.__asked === 1 && X.__xmlIds && !X.__xmlIds.includes(w1.id) && !X.__xmlIds.includes(w2.id), "(M3) doubtful lines are asked before a Tally file too; Cancel leaves them out (" + JSON.stringify(X.__xmlIds) + ")");
+  // (L3) a card line posted, read again with a new fingerprint (its description read better): asked, not posted silently
+  const tq = {id: "stc-60", date: "2026-10-07", narr: "SWIGGY BLR", debit: 450, credit: 0, fp: "fpc60", ledger: "Staff Welfare", state: "ready"};
+  pbx([], "stc"); postq(tq);
+  const tw2 = Object.assign({}, tq, {id: "stc2-1", narr: "SWIGGY BANGALORE", fp: "fpc60b", state: "ready"});
+  X.__b = {cid: "c1", cur: "stc2", stmts: [{id: "stc2", acctId: "bc1", kind: "card"}], rows: [tw2], postedTags: tagsq}; await X.postBankToTally();
+  ok(tw2.goneSent && tw2.goneSent.card === "twin" && tw2.state === "ready", "(L3) the same card, date, amount and side as a line posted before, under another reading: asked (" + JSON.stringify(tw2.goneSent) + ")");
+  const tw3 = Object.assign({}, tw2, {id: "stc2-2", fp: "fpc60c", goneSent: null}), tw4 = Object.assign({}, tw2, {id: "stc2-3", fp: "fpc60d", goneSent: null});
+  X.__b.rows = [tw3, tw4]; await X.postBankToTally();
+  ok(!tw3.goneSent && !tw4.goneSent, "(L3) two such lines in the statement (two coffees of one day): not asked about by that key");
   // a card statement not yet said to be a card: nothing posted
   C.co.bankAccounts.push({id: "bc9", bank: "Axis Bank", last4: "7777", kind: "card?"});
-  X.__b = {cid: "c1", cur: "stq", stmts: [{id: "stq", acctId: "bc9", kind: "card"}], rows: [{id: "stq-1", state: "ready", ledger: "Computer Expenses", debit: 5, credit: 0, date: "2026-10-01"}]};
-  X.__toasts = []; const g2 = await X.postBankToTally();
-  ok(g2 === undefined && X.__toasts.some(t => /first say whether Axis Bank ··7777 is a credit card/.test(t)) && X.bankSendWhy(X.__b.rows[0], X.__b) === "card?", "a statement whose account is asked about is not posted until answered (" + X.__toasts + ")");
+  X.__b = {cid: "c1", cur: "stq", stmts: [{id: "stq", acctId: "bc9", kind: "card"}], rows: [{id: "stq-1", state: "ready", ledger: "Computer Expenses", debit: 5, credit: 0, date: "2026-10-01"}], postedTags: {}};
+  X.__toasts = []; const gq2 = await X.postBankToTally();
+  ok(gq2 === undefined && X.__toasts.some(t => /first say whether Axis Bank ··7777 is a credit card/.test(t)) && X.bankSendWhy(X.__b.rows[0], X.__b) === "card?", "a statement whose account is asked about is not posted until answered");
+  // (L1) a bank's line to an account only asked about ("card?") keeps the bank code's voucher type
+  C.choices["bank:bc9"] = {value: "Axis Card", state: "confirmed"}; C.co.bankAccounts.find(a => a.id === "bc9").ledger = "Axis Card";
+  X.__b = {cid: "c1", cur: "stb", stmts: [{id: "stb", acctId: "ba1"}], rows: []};
+  ok(X.vtypeFor({id: "stb-70", debit: 5, credit: 0}, "Axis Card") === "Contra", "(L1) to the ledger of an account only asked about, or of a group not known: the bank code's Contra kept");
 
   console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
   process.exit(fails ? 1 : 0);

@@ -25,8 +25,12 @@ const CARD_MARKS = {
   dueDate: /\bpayment\s+due\s+date\b|\bdue\s+date\b/i,
   limit: /\bcredit\s+limit\b/i
 };
-// a bank statement's own table heading (withdrawals and deposits, and a balance): never a card statement
+// a bank statement's own table heading: never a card statement. Withdrawals and deposits and a balance; or a Date heading
+// with an amount (Amount, Dr/Cr, Debit, Credit, Withdrawal, Deposit) and a running Balance column (not a card's summary:
+// "Previous Balance", "Opening Balance", "Available Balance"); a heading split over two lines is read joined
 const CARD_VETO = /\b(?:withdrawals?|debits?|paid\s*out)\b.*\b(?:deposits?|credits?|paid\s*in)\b.*\bbalance\b/i;
+const CARD_VETO_DATE = /\b(?:txn\s*|tran\s*|transaction\s*|value\s*)?date\b/i, CARD_VETO_AMT = /\b(?:amount|amt|dr\s*\/\s*cr|cr\s*\/\s*dr|debit|credit|withdrawals?|deposits?|dr|cr)\b/i;
+const cardVetoLine = l => { const t = String(l || ""), u = t.replace(/\b(?:previous|opening|available|outstanding|total|minimum|reward)\s+(?:points\s+)?balance\b/gi, " "); return CARD_VETO.test(u) || (CARD_VETO_DATE.test(u) && /\bbal(?:ance)?\b\.?/i.test(u) && CARD_VETO_AMT.test(u.replace(CARD_VETO_DATE, " "))); };
 // summary lines, never a transaction
 const CARD_SUMMARY = /total\s+(?:amount\s+)?dues?|minimum\s+(?:amount\s+)?due|min\.?\s+amt|credit\s+limit|cash\s+limit|available\s+(?:credit|cash)|payment\s+due\s+date|statement\s+date|statement\s+period|billing\s+period|previous\s+(?:balance|statement)|opening\s+balance|closing\s+balance|purchases?\s*\/\s*debits|payments?\s*\/\s*credits|reward\s+points?\s+(?:summary|earned|balance|opening)|^\W*total\b|page\s+\d+\s+of/i;
 const CARD_FX = /\b(USD|EUR|GBP|AED|SGD|AUD|CAD|JPY|CHF|HKD|THB|MYR|SAR|QAR|NZD|CNY)\b/;
@@ -38,7 +42,7 @@ const CARD_ISSUERS = [["SBI Card", /\bSBI\s*Card\b/i], ["American Express", /\ba
 function cardMarksOf(lines){
   const top = lines.slice(0, 40), all = lines.join("\n"), marks = Object.keys(CARD_MARKS).filter(k => CARD_MARKS[k].test(all));
   const num = (all.match(CARD_MARKS.number) || [""])[0].replace(/^[^\dXx*•]/, ""), last4 = (num.match(/(\d{4})$/) || ["", ""])[1];
-  return {title: top.some(l => CARD_TITLE.test(l.trim())), marks, veto: lines.some(l => CARD_VETO.test(l)), last4, number: num};
+  return {title: top.some(l => CARD_TITLE.test(l.trim())), marks, veto: lines.some((l, i) => cardVetoLine(l) || (i + 1 < lines.length && cardVetoLine(l + " " + lines[i + 1]))), last4, number: num};
 }
 // read as a card statement: the title and two more marks, no bank table heading; or (cards: the client's confirmed card
 // accounts) its masked number is one of them; or it was uploaded in Purchase › Credit cards (tab)
@@ -48,9 +52,13 @@ function cardDecide(lines, cards, tab){
   if (m.veto || !m.last4) return null;
   const known = m.last4 && (cards || []).find(a => a.last4 === m.last4);
   if (known && known.kind === "bank") return null;
-  if (m.title && m.marks.length >= 3 && m.marks.includes("number")) return Object.assign(m, {how: "title"});
-  if (known && known.kind === "card" && m.marks.length >= 2) return Object.assign(m, {how: "known"});
-  if (tab && m.marks.length >= 1) return Object.assign(m, {how: "tab"});
+  // (the marks besides the number: total due, minimum due, due date, credit limit)
+  const more = m.marks.filter(k => k !== "number").length;
+  if (m.title && more >= 2) return Object.assign(m, {how: "title"});
+  // a card the client confirmed, or Purchase › Credit cards: still two of its figures, never the number alone (a savings
+  // statement names a card it pays: "CC BILLPAY 4375XXXXXXXX1234")
+  if (known && known.kind === "card" && more >= 2) return Object.assign(m, {how: "known"});
+  if (tab && (m.title || more >= 2)) return Object.assign(m, {how: "tab"});
   return null;
 }
 
@@ -89,22 +97,28 @@ function cardLine(text){
   narr = narr.replace(new RegExp("\\s*" + CARD_FX.source + "\\s*$"), "").replace(/^\d{6,}\s+/, "").replace(/(\s+-?\d{1,6})+\s*$/, "").replace(/\s{2,}/g, " ").trim();
   if ((narr.match(/[A-Za-z]/g) || []).length < 3) return null;
   const credit = /^C/.test(mark) || (!mark && a.neg) || /^\s*\+/.test(last[2]), sure = !!mark || a.neg || /^\s*\+/.test(last[2]);
-  return {date, narr, debit: credit ? 0 : a.v, credit: credit ? a.v : 0, sure, fx};
+  const pa = !fx && ms.length > 1 ? cardAmt(ms[ms.length - 2][2]) : null;
+  return {date, narr, debit: credit ? 0 : a.v, credit: credit ? a.v : 0, sure, fx, two: pa && pa.v ? [pa.v, a.v] : null};
 }
 // words that say money came to the card, for a statement that marks no line Cr (direction read from the words then)
 const CARD_IN_WORDS = /payment\s+received|thank\s+you|\brefund|revers|cash\s*back|\bcredit\s+adj|\bwaive|\bpayment\s*-?\s*(?:neft|imps|upi|bbps|net\s*banking|auto\s*debit)|\bautopay\b/i;
 // the statement's lines from its lines of text
 function cardRows(lines){
-  const rows = [];
+  const rows = [], chain = [];
   let unread = 0, prev = null;
   lines.forEach(l => {
     const t = typeof l === "string" ? l : l.t, x = cardLine(t);
     if (x && x.unread){ unread++; prev = null; return; }
-    if (x){ prev = {date: x.date, valueDate: "", narr: x.narr, ref: "", page: l.page || null, debit: x.debit, credit: x.credit, balance: null, dirSure: x.sure, fx: x.fx || undefined}; rows.push(prev); return; }
+    if (x){ prev = {date: x.date, valueDate: "", narr: x.narr, ref: "", page: l.page || null, debit: x.debit, credit: x.credit, balance: null, dirSure: x.sure, fx: x.fx || undefined}; if (x.two) chain.push([rows.length, x.two]); rows.push(prev); return; }
     // a description wrapped onto the next line (no date, no amount)
     if (prev && t && !CARD_SUMMARY.test(t) && !/\d[\d,]*\.\d{2}/.test(t) && /[A-Za-z]{3}/.test(t) && t.length < 60 && !CARD_TITLE.test(t)) { prev.narr += " " + t.replace(/\s{2,}/g, " ").trim(); return; }
     prev = null;
   });
+  // two amounts at the end of the lines that run as a balance (the one before plus or minus this line's amount is this
+  // line's last): a bank statement's amount and running balance, never a card's lines
+  let runs = 0;
+  for (let i = 1; i < chain.length; i++){ const [p, q] = [chain[i - 1][1], chain[i][1]]; if (chain[i][0] === chain[i - 1][0] + 1 && (Math.abs(r2(p[1] - q[0]) - q[1]) <= 0.011 || Math.abs(r2(p[1] + q[0]) - q[1]) <= 0.011)) runs++; }
+  if (runs >= 2 || (chain.length === 2 && runs === 1)) rows.balanceChain = runs;
   if (rows.length && !rows.some(r => r.dirSure)) rows.forEach(r => { if (CARD_IN_WORDS.test(r.narr)){ r.credit = r.debit; r.debit = 0; } });
   if (unread) rows.unread = unread;
   return rows;
@@ -181,6 +195,8 @@ function cardParse(lines, grids, look){
   let rows = null;
   (grids || []).some(g => { const x = cardSheetRows(g); if (x && x.rows.length){ rows = x.rows; return true; } return false; });
   if (!rows) rows = cardRows(lines);
+  // (a running balance: a bank statement's; read by the bank readers)
+  if (rows.balanceChain) return {rows: [], meta: {}, method: "", balanceChain: rows.balanceChain};
   rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const f = cardMeta(lines), last4 = look.last4 || "";
   const card = {how: look.how, issuer: cardIssuer(lines), number: look.number || "", due: f.due, min: f.min, dueDate: f.dueDate || "", limit: f.limit, prev: f.prev, stDate: f.stDate || "",
@@ -217,7 +233,7 @@ function cardAccOf(r){
 const cardStmtIs = (co, st) => !!st && cardIs(((co && co.bankAccounts) || []).find(a => a.id === st.acctId));
 // the card ledger's group decides the vouchers: a card kept in Tally under Bank OD A/c (or Bank Accounts) is posted as a
 // bank is; under Current Liabilities (or any other group) as the liability it is
-const cardBankLike = acc => { const i = acc && typeof ledgerInfo === "function" ? ledgerInfo(acc.ledger || ((choiceGet(cardCo(), "bank:" + acc.id) || {}).value) || "") : null; return !!(i && BANK_GROUPS.test(i.group || "")); };
+const cardBankLike = acc => { const i = acc && typeof ledgerInfo === "function" ? ledgerInfo(((choiceGet(cardCo(), "bank:" + acc.id) || {}).value) || acc.ledger || "") : null; return !!(i && BANK_GROUPS.test(i.group || "")); };
 // a ledger of the client's bank or cash (a Tally bank group, or a bank account's confirmed ledger)
 function cardCashBank(name){
   const i = name && typeof ledgerInfo === "function" ? ledgerInfo(name) : null;
@@ -246,7 +262,8 @@ function cardVoucherXml(row, acc, co){
   const line = (ledger, d1, value, extra) => { if (d1) dr += value; else cr += value; return "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>" + xesc(tallyLedgerName(ledger)) + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>" + (d1 ? "Yes" : "No") + "</ISDEEMEDPOSITIVE>\n<AMOUNT>" + (d1 ? "-" : "") + amt2(value) + "</AMOUNT>\n" + (extra || "") + "</ALLLEDGERENTRIES.LIST>\n"; };
   const sundry = co.billwise && /sundry/i.test(((typeof knownLedgers === "function" && knownLedgers().get(party.toLowerCase())) || {group: ""}).group || "");
   const billAlloc = (d1, value) => sundry && row.billRef ? "<BILLALLOCATIONS.LIST>\n<NAME>" + xesc(row.billRef) + "</NAME>\n<BILLTYPE>Agst Ref</BILLTYPE>\n<AMOUNT>" + (d1 ? "-" : "") + amt2(value) + "</AMOUNT>\n</BILLALLOCATIONS.LIST>\n" : "";
-  const other = vt0 !== "Journal" && cardCashBank(row.ledger);
+  // (the bank's allocation only on a bank's ledger: Bank Accounts, Bank OD A/c, or a bank account's; never on cash)
+  const gi = ledgerInfo(row.ledger), other = vt0 !== "Journal" && (gi && gi.group ? /bank accounts|bank od|bank occ/i.test(gi.group) : cardCashBank(row.ledger));
   const rid = typeof remoteIdFor === "function" ? remoteIdFor({id: fpHash(row.fp || row.id)}, null, row.fp || row.id) : "";
   let x = '<VOUCHER VCHTYPE="' + vt + '" ACTION="Create" OBJVIEW="Accounting Voucher View"' + (rid ? ' REMOTEID="' + xesc(rid) + '"' : "") + '>\n<DATE>' + d + "</DATE>\n<EFFECTIVEDATE>" + d + "</EFFECTIVEDATE>\n<VOUCHERTYPENAME>" + vt + "</VOUCHERTYPENAME>\n" +
     "<NARRATION>" + xesc(narr) + "</NARRATION>\n<PARTYLEDGERNAME>" + xesc(party) + "</PARTYLEDGERNAME>\n<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>\n<ISOPTIONAL>" + (co.bankOptional ? "Yes" : "No") + "</ISOPTIONAL>\n<ISCANCELLED>No</ISCANCELLED>\n";
@@ -326,47 +343,91 @@ function cardPattern(row, co){
 }
 
 /* ---------- a payment of a card, posted once ---------- */
-// co.cardPaid: what this client posted to Tally between its own accounts and cards, one record a line: {a: the account
-// posted from, o: its ledger, l: the other side's ledger, amt, d: "out"/"in" (from a's side), dt, h: the line's tag, at}.
-// A line of the other account (its ledger l is a's ledger o, the same amount, the other way, within 7 days) is in Tally
-// already: never posted again. (Also FinCom's copy of Tally, guard 2 of the posting, sees it, once the copy has it.)
+// co.cardPaid: what this client POSTED to Tally (a voucher Tally took, not an Optional one, not a Tally file) between its
+// own accounts and cards, one record a line: {a: the account posted from, o: its ledger, l: the other side's ledger,
+// amt, d: "out"/"in" (from a's side), dt, h: the line's tag, id, at}. A record counts only while the line it came from is
+// still posted (its tag in b.postedTags, not "optional:": an Undo, Not in Tally or a posting taken back takes it off).
+// A ready line of the other account (its ledger is a's ledger, the same amount, the other way, within 7 days):
+//   - exactly one live record fits it and it fits no other ready line (the nearest date): In Tally, said (sure);
+//   - else (two records, two lines, a record already taken by another line): ASKED at the press (r.goneSent.card, the
+//     Bank page's "posted before; post again?": app/src/parts/bank/goneSent.js), never left out silently.
+// (FinCom's copy of Tally, guard 2 of the posting, also sees the payment once the copy has it.)
+const cardLed = (co, a) => ((choiceGet(co, "bank:" + a.id) || {}).value) || a.ledger || "";
+const cardLk = n => ledNm(n || "").toLowerCase();
 function cardPairRec(rows){
   const b = B(), co = b && CO(b.cid); if (!co) return 0;
+  const t = b.postedTags || {};
   let n = 0;
   (rows || []).forEach(r => {
     const acc = cardAccOf(r); if (!acc || !r.ledger) return;
-    const own = ((choiceGet(co, "bank:" + acc.id) || {}).value) || acc.ledger || "";
-    const other = (co.bankAccounts || []).find(a => a.id !== acc.id && ledNm(((choiceGet(co, "bank:" + a.id) || {}).value) || a.ledger || "").toLowerCase() === ledNm(r.ledger).toLowerCase());
+    const h = fpHash(r.fp || r.id), tag = t[h];
+    // (only what Tally took: a Tally file, or an Optional voucher, is not in the books)
+    if (!tag || /^optional:/.test(tag)) return;
+    // a card line posted: kept by its date, amounts and side too, for another reading of it with a new fingerprint (L3)
+    if (cardIs(acc)){ const k = cardTwinKey(acc, r); if (k && !t[k]) t[k] = tag + "\n" + h; }
+    const own = cardLed(co, acc);
+    const other = (co.bankAccounts || []).find(a => a.id !== acc.id && cardLk(cardLed(co, a)) === cardLk(r.ledger));
     if (!own || !other || !(cardIs(acc) || cardIs(other))) return;
-    const h = fpHash(r.fp || r.id);
     co.cardPaid = (co.cardPaid || []).filter(x => x.h !== h).slice(-499);
-    co.cardPaid.push({a: acc.id, o: own, l: r.ledger, amt: r2(r.debit || r.credit), d: r.debit ? "out" : "in", dt: r.date, h, at: new Date().toISOString()}); n++;
+    co.cardPaid.push({a: acc.id, o: own, l: r.ledger, amt: r2(r.debit || r.credit), d: r.debit ? "out" : "in", dt: r.date, h, id: r.id, at: new Date().toISOString()}); n++;
   });
   if (n) try { Store.saveCompany(co); } catch (e){}
   return n;
 }
 const cardDays = (a, b) => Math.abs((new Date(a) - new Date(b)) / 864e5);
-// the record that this line's other side was posted (or null)
-function cardPairOf(r, co){
-  const acc = cardAccOf(r); if (!acc || !r.ledger) return null;
-  const own = ledNm(((choiceGet(co, "bank:" + acc.id) || {}).value) || acc.ledger || "").toLowerCase(), h = fpHash(r.fp || r.id);
-  return (co.cardPaid || []).find(x => x.a !== acc.id && x.h !== h && ledNm(x.l).toLowerCase() === own && ledNm(x.o).toLowerCase() === ledNm(r.ledger).toLowerCase() &&
-    Math.abs(x.amt - r2(r.debit || r.credit)) <= 0.005 && x.d === (r.debit ? "in" : "out") && cardDays(x.dt, r.date) <= 7 && !((co.cardPaidUsed || {})[x.h] && co.cardPaidUsed[x.h] !== h)) || null;
+// the live records a line's other side could be (posted from another account, to this account's ledger, the same amount,
+// the other way, within 7 days), nearest first
+function cardPairCands(r, co, b){
+  const acc = cardAccOf(r); if (!acc || !r.ledger) return [];
+  const own = cardLk(cardLed(co, acc)), h = fpHash(r.fp || r.id), t = (b && b.postedTags) || {}, used = co.cardPaidUsed || {};
+  return (co.cardPaid || []).filter(x => x.a !== acc.id && x.h !== h && cardLk(x.l) === own && cardLk(x.o) === cardLk(r.ledger) &&
+    Math.abs(x.amt - r2(r.debit || r.credit)) <= 0.005 && x.d === (r.debit ? "in" : "out") && cardDays(x.dt, r.date) <= 7 &&
+    t[x.h] && !/^optional:/.test(t[x.h]) && !(used[x.h] && used[x.h] !== h)).sort((p, q) => cardDays(p.dt, r.date) - cardDays(q.dt, r.date));
 }
-// before a press posts: a ready line whose other side is in Tally from the other statement is In Tally, said so
-function cardPairMark(b){
-  const co = b && CO(b.cid); if (!co || !(co.cardPaid || []).length) return 0;
-  let n = 0;
-  b.rows.forEach(r => {
-    if (r.state !== "ready") return;
-    const x = cardPairOf(r, co); if (!x) return;
-    const acc = (co.bankAccounts || []).find(a => a.id === x.a) || {};
-    (co.cardPaidUsed = co.cardPaidUsed || {})[x.h] = fpHash(r.fp || r.id);
+// the ready lines of b (ids: of this press) against the records: Map line id -> {sure, x}
+function cardPairs(b, ids){
+  const co = b && CO(b.cid), out = new Map();
+  if (!co || !(co.cardPaid || []).length || !b.rows) return out;
+  const rows = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && r.ledger), by = new Map(), back = new Map();
+  rows.forEach(r => { const c = cardPairCands(r, co, b); if (c.length){ by.set(r, c); c.forEach(x => back.set(x.h, (back.get(x.h) || 0) + 1)); } });
+  by.forEach((c, r) => out.set(r.id, {sure: c.length === 1 && back.get(c[0].h) === 1, x: c[0]}));
+  return out;
+}
+// the key a card line is known by besides its fingerprint: its account, date, amounts and side (no balance on a card)
+function cardTwinKey(acc, r){ return acc && r && r.date && (+r.debit || +r.credit) ? "c:" + fpHash([acc.id, r.date, r2(+r.debit || 0), r2(+r.credit || 0)].join("|")) : ""; }
+// before a press posts (or makes a Tally file): a sure pair is In Tally, said; a doubtful one, and a card line that looks
+// like one posted before under another reading (the same account, date, amount and side, not a line of this statement,
+// and only one such line here), is marked to be asked (bankGoneAsk); never left out silently
+function cardPairMark(b, ids){
+  const co = b && CO(b.cid); if (!co) return 0;
+  let n = 0, ask = 0;
+  // (the marks of an earlier press are worked out again: a record taken off since no longer asks)
+  b.rows.forEach(r => { if (r.goneSent && r.goneSent.card && !r.goneSent.ok) delete r.goneSent; });
+  cardPairs(b, ids).forEach((p, id) => {
+    const r = b.rows.find(x => x.id === id), acc = (co.bankAccounts || []).find(a => a.id === p.x.a) || {}, from = (acc.bank || "the other account") + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : "");
+    if (!r) return;
+    if (!p.sure){ if (!(r.goneSent && r.goneSent.ok)){ r.goneSent = {at: p.x.at, card: "pair", from}; ask++; } return; }
+    (co.cardPaidUsed = co.cardPaidUsed || {})[p.x.h] = fpHash(r.fp || r.id);
     r.prevState = r.state; r.state = "intally"; r.matchedAt = new Date().toISOString();
-    r.tallyHow = "posted by FinCom from the statement of " + (acc.bank || "the other account") + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : "") + " on " + fmtDate(String(x.at).slice(0, 10)) + " (the same payment, seen from both sides)";
+    r.tallyHow = "posted by FinCom from the statement of " + from + " on " + fmtDate(String(p.x.at).slice(0, 10)) + " (the same payment, seen from both sides)";
     n++;
   });
-  if (n){ try { Store.saveCompany(co); } catch (e){} saveBank({rows: true}); toast(n === 1 ? "1 card payment is already in Tally from the other statement: not posted again." : n + " card payments are already in Tally from the other statements: not posted again."); }
+  // (L3) a card line known by its date, amounts and side as one posted before
+  const acc0 = curStmt() && accountFor(curStmt()), t = b.postedTags || {};
+  if (acc0 && cardIs(acc0)){
+    const hs = new Set(b.rows.map(x => fpHash(x.fp || x.id))), cnt = {};
+    b.rows.forEach(x => { const k = cardTwinKey(acc0, x); if (k) cnt[k] = (cnt[k] || 0) + 1; });
+    b.rows.forEach(r => {
+      if (r.state !== "ready" || (ids && !ids.includes(r.id)) || r.goneSent || t[fpHash(r.fp || r.id)]) return;
+      const k = cardTwinKey(acc0, r), v = k && t[k]; if (!v || cnt[k] > 1) return;
+      const [at, src] = String(v).split("\n");
+      // (only while the line it came from is still posted)
+      if (/^optional:/.test(at) || hs.has(src) || !t[src] || /^optional:/.test(t[src])) return;
+      r.goneSent = {at: at.replace(/^(tally|unconfirmed):/, ""), card: "twin"}; ask++;
+    });
+  }
+  if (n){ try { Store.saveCompany(co); } catch (e){} toast(n === 1 ? "1 card payment is already in Tally from the other statement: not posted again." : n + " card payments are already in Tally from the other statements: not posted again."); }
+  if (n || ask) saveBank({rows: true});
   return n;
 }
 
@@ -482,8 +543,9 @@ function cardInstall(){
     if (acc && cardIs(acc) && !cardBankLike(acc)) return cardVtype(row, ledger, acc);
     // a bank's line to a card's ledger: the bank code counts any account's ledger as a bank's (a Contra), but a card kept
     // as a liability is not: a Payment (or a Receipt), as Tally takes it
-    const v = vt0.apply(this, arguments), co = cardCo(), card = v === "Contra" && ledger && cardAccs(co).find(a => ledNm(((choiceGet(co, "bank:" + a.id) || {}).value) || a.ledger || "").toLowerCase() === ledNm(ledger).toLowerCase());
-    if (card && !cardBankLike(card)) return row.debit ? "Payment" : "Receipt";
+    // (only a confirmed card; its ledger's group known and not a bank's: a group not known keeps the bank code's Contra)
+    const v = vt0.apply(this, arguments), co = cardCo(), card = v === "Contra" && ledger && cardAccs(co).find(a => cardIs(a) && cardLk(cardLed(co, a)) === cardLk(ledger)), gi = card && ledgerInfo(ledger);
+    if (card && gi && gi.group && !BANK_GROUPS.test(gi.group)) return row.debit ? "Payment" : "Receipt";
     return v;
   };
   const vx0 = G.bankVoucherXml;
@@ -502,14 +564,33 @@ function cardInstall(){
     if (src === "sent") try { cardPairRec(rows); } catch (e){}
     return lr0.apply(this, arguments);
   };
+  // the payment of a card posted once (cardPairMark), and nothing of an account asked about: before either press
+  const before = (ids) => {
+    const b = B(), st = b && curStmt(), acc = st && accountFor(st);
+    if (acc && cardKind(acc) === "card?"){ toast("Nothing was posted: first say whether " + (acc.bank || "this account") + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : "") + " is a credit card (the question above its lines)."); return false; }
+    if (b) cardPairMark(b, Array.isArray(ids) ? ids : null);
+    return true;
+  };
   const pb0 = G.postBankToTally;
   if (typeof pb0 === "function") G.postBankToTally = function (ids){
-    try {
-      const b = B(), st = b && curStmt(), acc = st && accountFor(st);
-      if (acc && cardKind(acc) === "card?"){ toast("Nothing was posted: first say whether " + (acc.bank || "this account") + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : "") + " is a credit card (the question above its lines)."); return Promise.resolve(); }
-      if (b) cardPairMark(b);
-    } catch (e){}
+    try { if (!before(ids)) return Promise.resolve(); } catch (e){}
     return pb0.apply(this, arguments);
+  };
+  // (a Tally file asks as a posting does: bankGoneAsk is the posting's, not the file's)
+  const xb0 = G.exportBankXml;
+  if (typeof xb0 === "function") G.exportBankXml = async function (ids){
+    try {
+      if (!before(ids)) return;
+      const b = B();
+      if (b && typeof bankGoneAsk === "function" && b.rows.some(r => r.state === "ready" && r.goneSent && r.goneSent.card && !r.goneSent.ok && (!ids || ids.includes(r.id)))){
+        const keep = await bankGoneAsk(b, Array.isArray(ids) ? ids : null);
+        if (keep === false) return;
+        // (Cancel: the asked lines are left out of the file, the others go)
+        const left = b.rows.filter(r => r.state === "ready" && r.goneSent && r.goneSent.card && !r.goneSent.ok).map(r => r.id);
+        if (left.length) ids = (keep || b.rows.filter(r => r.state === "ready").map(r => r.id)).filter(id => !left.includes(id));
+      }
+    } catch (e){}
+    return xb0.call(this, ids);
   };
   // a card statement whose account is not yet said to be a card ("card?"): never posted until answered
   const sw0 = G.bankSendWhy;
@@ -517,7 +598,10 @@ function cardInstall(){
     const w = sw0.apply(this, arguments);
     if (w) return w;
     const acc = cardAccOf(r);
-    return acc && cardKind(acc) === "card?" ? "card?" : w;
+    if (acc && cardKind(acc) === "card?") return "card?";
+    // (the number on the button: a payment of a card already posted from the other side, surely, is not counted)
+    try { const p = b && r.state === "ready" ? cardPairs(b, [r.id]).get(r.id) : null; if (p && p.sure) return "posted"; } catch (e){}
+    return w;
   };
 }
 cardInstall();
@@ -527,5 +611,5 @@ cardInstall();
   if (typeof g0 === "function" && !g0.card){ G.goClient = function (){ if (typeof S === "object") S.cardTab = false; return g0.apply(this, arguments); }; G.goClient.card = true; }
 })();
 if (typeof globalThis === "object") Object.assign(globalThis, {cardMarksOf, cardDecide, cardLinesOf, cardLine, cardRows, cardSheetRows, cardMeta, cardParse, cardVoucherXml, cardVtype, cardKindOf, cardPattern, cardPaidFrom,
-  cardPairRec, cardPairOf, cardPairMark, cardAnswer, cardLedGuess, cardNewLedger, cardLedName, cardScope, cardStmts, cardStmtIs, cardAccOf, cardIs, cardKind, cardInstall});
+  cardPairRec, cardPairCands, cardPairs, cardTwinKey, cardPairMark, cardAnswer, cardLedGuess, cardNewLedger, cardLedName, cardScope, cardStmts, cardStmtIs, cardAccOf, cardIs, cardKind, cardInstall});
 /* @react-lazy: end */

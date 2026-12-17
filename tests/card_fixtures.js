@@ -79,10 +79,22 @@ const LAYOUTS = {
     // the payment of the HDFC card ··1234 (its statement as a sheet shows it on 18-Oct: CSV.hdfccsv)
     [218, [[40, "18/10/2026"], [100, "NEFT DR-HDFC CARD 1234 BILLDESK"], [380, "14,570.40"], [530, "99,229.60"]]],
     [232, [[40, "28/10/2026"], [100, "INT CREDIT"], [460, "350.00"], [530, "99,579.60"]]]])]
+,
+  // a current account statement that pays a card ("CC BILLPAY 4375XXXXXXXX1234") and mentions its due date and total due,
+  // its table "Date | Particulars | Chq No | Amount | Dr/Cr | Balance" (review of 17-Dec-2026, H1): never a card statement
+  billpay: [P([
+    [40, [[40, "Demo Bank"], [330, "Statement of Account"]]],
+    [58, [[40, "Account No 60200987657788"], [330, "IFSC: DEMO0005678"]]],
+    [74, [[40, "Statement period: 01/10/2026 to 31/10/2026"]]],
+    [92, [[40, "Your card bill: Total Amount Due 12,000.00"], [330, "Payment Due Date 05/11/2026"]]],
+    [116, [[40, "Date"], [100, "Particulars"], [300, "Chq No"], [380, "Amount"], [450, "Dr/Cr"], [510, "Balance"]]],
+    [132, [[40, "02/10/2026"], [100, "CC BILLPAY 4375XXXXXXXX1234"], [380, "12,000.00"], [450, "Dr"], [510, "88,000.00"]]],
+    [146, [[40, "05/10/2026"], [100, "NEFT CR SAMPLE CO"], [380, "5,000.00"], [450, "Cr"], [510, "93,000.00"]]],
+    [160, [[40, "09/10/2026"], [100, "UPI CAFE"], [380, "120.00"], [450, "Dr"], [510, "92,880.00"]]]])]
 };
 // a card statement downloaded as a sheet (CSV): headings, then lines with a Dr/Cr column
 const CSV = {
-  hdfccsv: ["HDFC Bank Credit Card Statement,,,", "Card No : 4567 XXXX XXXX 1234,,,", "Statement Period : 16/10/2026 to 15/11/2026,,,", "Total Dues,\"3,820.00\",,",
+  hdfccsv: ["HDFC Bank Credit Card Statement,,,", "Card No : 4567 XXXX XXXX 1234,,,", "Statement Period : 16/10/2026 to 15/11/2026,,,", "Total Dues,\"3,820.00\",,", "Payment Due Date,05/12/2026,,",
     "Date,Description,Amount,Debit/Credit",
     // overlaps the PDF's period by its last two lines (the same lines, printed again)
     "12/10/2026,LATE PAYMENT FEE,500.00,Dr", "12/10/2026,IGST ON LATE PAYMENT FEE,90.00,Dr",

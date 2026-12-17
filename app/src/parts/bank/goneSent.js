@@ -37,7 +37,10 @@ export function markGone(b) {
   return { n, at };
 }
 export const goneOpen = (r) => !!(r && r.goneSent && r.state !== "sent" && r.state !== "intally");
-export const goneLine = (r) => "Already posted to Tally" + (whenOf(r.goneSent.at) ? " on " + whenOf(r.goneSent.at) : "") + (r.goneSent.bal ? " (a line of the same date, amount and balance)" : " from a deleted statement");
+// (credit cards, src/js/96-bank-card.js: the payment of a card posted from the other statement, or a card line posted
+// under another reading: asked, the same way)
+const cardLine = (g) => (g.card === "pair" ? "Maybe already in Tally: a payment of this amount was posted from " + (g.from || "the other account") : "Maybe posted to Tally already: a line of this card, date and amount") + (whenOf(g.at) ? " on " + whenOf(g.at) : "");
+export const goneLine = (r) => r.goneSent.card ? cardLine(r.goneSent) : "Already posted to Tally" + (whenOf(r.goneSent.at) ? " on " + whenOf(r.goneSent.at) : "") + (r.goneSent.bal ? " (a line of the same date, amount and balance)" : " from a deleted statement");
 export const goneCount = (b) => (b && b.rows ? b.rows.filter(goneOpen).length : 0);
 export function goneToast(m) {
   return m.n + (m.n === 1 ? " line was" : " lines were") + " already posted to Tally" + (whenOf(m.at) ? " (on " + whenOf(m.at) + ")" : "") +
@@ -51,8 +54,10 @@ async function bankGoneAsk(b, ids) {
   const pick = b.rows.filter((r) => want(r) && r.goneSent && !r.goneSent.ok);
   if (!pick.length) return ids;
   const dates = [...new Set(pick.map((r) => whenOf(r.goneSent.at)).filter(Boolean))].slice(0, 3).join(", ");
-  const yes = await askConfirm({ title: pick.length + (pick.length === 1 ? " entry was" : " entries were") + " posted before; post again?", ok: "Post again",
-    body: (pick.length === 1 ? "This entry was" : "These " + pick.length + " entries were") + " posted to Tally" + (dates ? " on " + dates : "") +
+  const yes = await askConfirm({ title: pick.length + (pick.length === 1 ? " entry" : " entries") + (pick.every((r) => r.goneSent.card) ? " may be in Tally already; post anyway?" : (pick.length === 1 ? " was" : " were") + " posted before; post again?"), ok: pick.every((r) => r.goneSent.card) ? "Post anyway" : "Post again",
+    body: pick.every((r) => r.goneSent.card) ? pick.map((r) => fmtDate(r.date) + " " + money(r.debit || r.credit) + ": " + cardLine(r.goneSent) + ".").join(" ") +
+      " It may be the same entry seen from the other side, or a line read again. Posting again makes a second voucher. Choose Cancel to post the other lines only." :
+      (pick.length === 1 ? "This entry was" : "These " + pick.length + " entries were") + " posted to Tally" + (dates ? " on " + dates : "") +
       (pick.every((r) => r.goneSent.bal) ? " (FinCom's record of a line with the same date, amount and balance: an earlier upload of this statement)"
         : pick.some((r) => r.goneSent.bal) ? " from a statement that has since been deleted, or (" + pick.filter((r) => r.goneSent.bal).length + " of them) as a line with the same date, amount and balance in an earlier upload of this statement"
         : " from a statement that has since been deleted") +

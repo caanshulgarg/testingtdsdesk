@@ -63,7 +63,7 @@ with sync_playwright() as p:
     # the PDFs, printed from the layouts
     pdfs = {}
     mk = br.new_page()
-    for n in ("hdfc", "icici", "sbi", "savings"):
+    for n in ("hdfc", "icici", "sbi", "savings", "billpay"):
         mk.set_content(fx("html", n)); pdfs[n] = base64.b64encode(mk.pdf(format="A4", print_background=True)).decode()
     mk.close()
     csv = base64.b64encode(fx("csv", "hdfccsv").encode()).decode()
@@ -94,6 +94,15 @@ with sync_playwright() as p:
     ok(E("!!document.querySelector('[data-card-ledger]')") and "Which Tally ledger is this credit card?" in E("document.querySelector('[data-card-ledger]').innerText"), "asked for the card's Tally ledger (a liability)")
     ok(not E("[...document.querySelectorAll('.bs-grid thead th')].some(t => /Balance/.test(t.innerText))") and E("[...document.querySelectorAll('.bs-grid thead th')].some(t => /Charge/.test(t.innerText))"), "the lines have Charge and Credit, no Balance column")
     E("() => { bankConfirmAccLedger(CO().bankAccounts.find(a => a.last4 === '9012').id, 'SBI Card 9012'); }"); pg.wait_for_timeout(400)
+    # (H1) a bank statement paying a card, uploaded in Credit cards by mistake: read as the bank statement it is, said
+    n0 = E("CO().bankAccounts.length")
+    up(pdfs["billpay"], "current-oct.pdf")
+    accs = E("CO().bankAccounts.map(a => [a.last4, a.kind || ''])")
+    ok(not any(a[0] == "1234" for a in accs) and E("B().cardSay && B().cardSay.file") == "current-oct.pdf", "(H1) a current account statement paying a card (CC BILLPAY 4375XXXXXXXX1234), uploaded in Credit cards: not read as a card, no card account made (%s)" % accs)
+    E("() => { S.cardTab = false; goClient('bank'); }"); wait(pg, "S.tab === 'bank' && !S.cardTab"); pg.wait_for_timeout(500)
+    ok(E("curStmt() && B().rows.length === 3 && B().rows.every(r => r.balance !== null)"), "it is on the Bank page, its 3 lines with their balances")
+    E("() => { B().stmts.filter(s => s.fileName === 'current-oct.pdf').forEach(s => { B().stmts = B().stmts.filter(x => x !== s); }); CO().bankAccounts = CO().bankAccounts.filter(a => a.last4 !== '7788'); B().cur = null; B().rows = []; B().cardSay = null; saveBank({stmts: true}); render(); }")
+    E("() => { S.cardTab = true; render(); }"); pg.wait_for_timeout(500)
 
     print("== 2. a card statement uploaded on the Bank page")
     pg.click("#side >> text=Bank"); wait(pg, "S.tab === 'bank' && !S.cardTab && B() && !B().loading"); pg.wait_for_timeout(600)
@@ -150,6 +159,10 @@ with sync_playwright() as p:
     ok(E("curStmt().kind") == "card" and E("B().rows.length") == 3 and E("curStmt().dupRows") == 2, "the card's next statement (a sheet): read as the card's, the 2 lines already uploaded skipped, 3 added (%s, %s)" % (E("B().rows.length"), E("curStmt().dupRows")))
     ok(any("already uploaded" in t for t in say), "said plainly (%s)" % say[:1])
     E("() => { B().rows.forEach(r => { if (!r.ledger) r.ledger = 'Office Expenses'; r.state = 'ready'; r.userSet = true; r.vtype = vtypeFor(r, r.ledger); }); window.__sent = []; window.__toasts = []; render(); }")
+    # (M3) a Tally file first: the same pairing as a posting (the paid line is In Tally, not in the file)
+    E("() => { window.__files = []; window.saveFile = async (name, blob) => { window.__files.push(await blob.text()); return true; }; window.__sv = B().rows.map(r => [r.id, r.state, r.sentAt]); }")
+    E("() => { Bridge.on = () => false; return exportBankXml(B().rows.filter(r => /PAYMENT RECEIVED/.test(r.narr)).map(r => r.id)); }"); pg.wait_for_timeout(600)
+    ok(E("B().rows.find(r => /PAYMENT RECEIVED/.test(r.narr)).state") == "intally" and E("window.__files.length") == 0, "(M3) Create Tally file pairs as posting does: the paid line is In Tally, no file made for it")
     E(POSTING); wait(pg, "!B().busy"); pg.wait_for_timeout(600)
     sent = E("window.__sent"); st = E("B().rows.map(r => [r.narr, r.state, r.tallyHow || ''])")
     pp = next((r for r in st if r[0].startswith("NEFT PAYMENT RECEIVED")), None)
