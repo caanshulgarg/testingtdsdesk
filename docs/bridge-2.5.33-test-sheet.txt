@@ -1,6 +1,6 @@
 FinCom Bridge 2.5.33 - test sheet (made-up data only; for ZZ TEST only)
 
-File: FinComBridge-Setup-2.5.33.exe (not built yet)
+File: FinComBridge-Setup-2.5.33.exe (sha256 c04069dc2042a347870f770f122e5c96c1482b863b738723eb5c296cb7e0d178)
       The paper: docs/bridge-2.5.33-notes.md. Branch next-handover.
 
 Two test computers of the firm, A and B, each with FinComBridge-Setup-2.5.33.exe over 2.5.32, both opening the same
