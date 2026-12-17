@@ -238,7 +238,7 @@ def main():
             E("() => goClient('books:payroll')"); settle(1800)
             pg.wait_for_selector("#app [data-same-from]", timeout=15000)
             w = txt("#app [data-same-from]")
-            ok("copy of Tally" not in w and "Upload the salary sheet or enter it by hand" in w, "plain words (%s)" % w)
+            ok("copy of Tally" not in w and "Nothing earlier to copy yet" in w, "plain words (%s)" % w)
             ok(n("#app [data-sheet-in]") == 1 and n("#app [data-manual]") == 1 and n("#app [data-same-last]") == 1, "the three ways in")
             ok(n("#app [data-rules-open]") == 0, "no '0 saved layouts'")
         tryit("12", s12)

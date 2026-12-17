@@ -134,7 +134,7 @@ process.stdout.write(JSON.stringify(booksOf(gstRows({ ym: "202610", filed: "", e
     f4 = fill(path, os.path.join(tmp, "salary-oct.xlsx"), [emp("E1", "Kiran Rao", "ABCPR1234K", 25000, 10000, 5000, 400, 1500, 200, 1800), emp("E2", "Meena Das", "ABCPD5678M", 12000, 4800, 2000, 0, 0, 200, 1440)])
     pg.set_input_files("[data-step-upload] [data-sheet-in]", f4); pg.wait_for_selector("[data-step=read]", timeout=10000); W(600)
     rd = pg.inner_text("[data-step=read]")
-    ok(pg.locator("[data-step=read][data-how=fincom]").count() == 1 and "Read directly as “FinCom’s salary format” · nothing to match, no AI" in rd and E("window.__pai.length") == 0, "uploaded: read directly, no layout to match, no AI (%s)" % rd.split("\n")[0])
+    ok(pg.locator("[data-step=read][data-how=fincom]").count() == 1 and "Read directly as “FinCom’s salary format”" in rd and "nothing to match, no AI" in (pg.text_content("[data-step=read] [data-read-how]") or "") and E("window.__pai.length") == 0, "uploaded: read directly, no layout to match, no AI (%s)" % rd.split("\n")[0])
     ok("Oct 2026" in rd and "2 employees" in rd and "₹58,800" in rd and "Adds up" in rd, "Oct 2026, 2 employees, gross ₹58,800, adds up")
     shot(pg, "payroll-read-directly")
     # (review of 43de28ddc) the Month column left blank: the month picked on the page reads it, and a month picked later again

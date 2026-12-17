@@ -355,7 +355,7 @@ try:
         open_month(pg, {"notYet": ["Farid Khan"]})
         ok(txt(pg, "[data-approve]") == "Post November to Tally" and pg.locator("[data-run]").count() == 1 and pg.locator("[data-fix-choice]").count() == 0, "ONE button, “Post November to Tally”, and the step list; no option cards (%s)" % txt(pg, "[data-approve]"))
         ok(pg.locator("[data-post-journal]").count() == 1 and pg.locator("[data-post-journal].linkbtn").count() == 1, "“Post as a journal instead”: a small link")
-        ok("Farid Khan" in txt(pg, "[data-run-step=checks]"), "before the press: Farid Khan not in Tally's payroll yet, said (%s)" % txt(pg, "[data-run-step=checks]")[:140])
+        ok("Farid Khan" in txt(pg, "[data-tally-lacks]") and "Farid Khan" in (pg.text_content("[data-run-step=checks]") or ""), "before the press: Farid Khan not in Tally's payroll yet, said (%s)" % txt(pg, "[data-tally-lacks]")[:140])
         pg.evaluate("() => { window.__f.line = {state: 'offline', read: '2026-12-15T09:00:00Z', reading: false}; window.__f.onRead = () => { S.books.payroll.employees.push({guid: 'e9', name: 'Farid Khan', parent: 'Staff', category: 'Primary Cost Category', group: false, gone: false}); }; render(); return true; }"); settle(pg, 300)
         ok(runst(pg).get("computer") == "wait" and "The Tally computer is offline" in txt(pg, "[data-run-step=computer]") and not pg.locator("[data-approve]").is_disabled(),
            "offline before the press: said, and Post can still be pressed (%s)" % txt(pg, "[data-run-step=computer]")[:120])

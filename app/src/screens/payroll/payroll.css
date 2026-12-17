@@ -177,3 +177,17 @@
 .pr-again-why { display: grid; gap: 4px; font-size: 13px; }
 .pr-again-why input { width: 100%; max-width: 520px; box-sizing: border-box; }
 .pr-again .pr-acts .btn { white-space: normal; text-align: left; }
+/* next-payroll-declutter: one "Details" disclosure for what is said for the record; Same as last month's source in its button */
+.pr-details { margin: 6px 0 10px; font-size: 13px; }
+.pr-details > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-secondary); list-style: none; padding: 2px 0; }
+.pr-details > summary::-webkit-details-marker { display: none; }
+.pr-details > summary::after { content: "Details"; color: var(--accent); font-size: 12px; margin-left: 4px; }
+.pr-details[open] > summary::after { content: "Hide"; }
+.pr-details-in { padding: 6px 0 0 4px; min-width: 0; }
+.pr-details-in .pr-run { margin-bottom: 4px; }
+.pr-allok { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 600; font-size: 14px; }
+.pr-hidden { margin: 4px 0; }
+.pr-hidden .pr-details { margin: 0; }
+.pr-way { flex-wrap: wrap; row-gap: 0; }
+.pr-way-sub { flex-basis: 100%; text-align: center; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.pr-start-foot { margin-top: 10px; }

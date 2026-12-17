@@ -268,7 +268,7 @@ try:
         print("== 1. Step 1: the three ways in, upload, keep, folded")
         ok(step(pg) == "1" and states(pg) == ["now", "later", "later"] and pg.locator("[data-sheet-in]").count() == 1 and pg.locator("[data-manual]").count() == 1 and pg.locator("[data-same-last]").count() == 1,
            "the stepper (1 now) and the three ways in: Upload salary sheet, Enter by hand, Same as last month")
-        ok("October 2026 from Tally’s payroll voucher 45" in txt(pg, "[data-same-from]") and not pg.locator("[data-same-last]").is_disabled(), "nothing kept yet: Same as last month copies Tally's last payroll voucher (45) (%s)" % txt(pg, "[data-same-from]"))
+        ok("October 2026, from Tally voucher 45" in txt(pg, "[data-same-from]") and not pg.locator("[data-same-last]").is_disabled(), "nothing kept yet: Same as last month copies Tally's last payroll voucher (45) (%s)" % txt(pg, "[data-same-from]"))
         pg.set_input_files("[data-sheet-in]", FILE); pg.wait_for_selector("[data-step=map] [data-save-rule]", timeout=10000); settle(pg, 300)
         pg.click("[data-save-rule]"); pg.wait_for_selector("[data-step=read] [data-keep]", timeout=10000); settle(pg)
         ok(step(pg) == "1" and "8 employees" in txt(pg, "[data-step=read]"), "read with the layout just saved: 8 employees, Keep with the books")
@@ -325,7 +325,7 @@ try:
         ok([r[0] for r in rs] == ["computer", "read", "checks", "twice", "post"] and rs[0][1] == "done", "the step list: the Tally computer (ready), Tally's latest, checks, not booked twice, post (%s)" % rs)
         ok("MADEUP" not in txt(pg, "[data-step=post]"), "no computer names on the page")
         ok(txt(pg, "[data-approve]") == "Post November to Tally" and prims(pg) == ["Post November to Tally"], "ONE primary button: “Post November to Tally” (%s)" % prims(pg))
-        un = txt(pg, "[data-run-step=post]")
+        un = pg.text_content("[data-run-step=post]") or ""   # next-payroll-declutter: behind Details before the press
         ok("One payroll voucher, 8 employees, ₹" + inr2(SUM("net")) + " to Salary Payable" in un and "voucher number" in un, "the post step: one voucher, 8 employees, the net to Salary Payable (%s)" % un)
         ok(states(pg) == ["done", "done", "now"] and "Ready" in txt(pg, "[data-pr-step='3']"), "the stepper: 1 and 2 done, 3 Ready")
         shot(pg, "ready", "[data-pr-steps]")
@@ -458,7 +458,7 @@ try:
         ok(pg.locator("[data-step-done='1']").count() == 1 and "Typed in by hand" in txt(pg, "[data-step-done='1']") and step(pg) in ("2", "3"), "kept through Keep with the books; step 1 folded “Typed in by hand”")
         # same as last month, for December: November's kept month copied
         pg.fill("[data-sheet-month] input", "2026-12"); settle(pg, 400)
-        ok("copies November 2026, kept with the books" in txt(pg, "[data-same-from]"), "December: Same as last month copies November 2026 (%s)" % txt(pg, "[data-same-from]"))
+        ok("November 2026, kept with the books" in txt(pg, "[data-same-from]"), "December: Same as last month copies November 2026 (%s)" % txt(pg, "[data-same-from]"))
         # something typed for December first: the copy asks before replacing it
         pg.click("[data-manual]"); pg.wait_for_selector("[data-step=manual]", timeout=8000); pg.fill("[aria-label='Employee row 1']", "Karan Joshi"); settle(pg, 200)
         pg.click("[data-manual-cancel]"); settle(pg, 300)
