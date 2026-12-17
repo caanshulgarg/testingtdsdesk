@@ -7,7 +7,10 @@ minutes, and the other computer reads the company from the same network folder; 
   2. the computer that started it not heard from: one plain line, one button "That computer is no longer used: let another
      computer of the firm finish this posting"; no computer and no Windows user named
   3. the same books not known (another folder): its own words and button; both: both said
-  4. the owner presses it: tally-ingest "handover_ok" with the posting's id; then the line says who said so and when
+  4. the owner presses it: tally-ingest "handover_ok" with the posting's id and the time of the ask shown (re-review 1: the
+     cloud takes the click only for the ask it makes now); then the line says who said so and when, good for 2 hours
+  4b. (re-review 1) the owner's word older than 2 hours: asked again; an ask made before the posting was last taken (a
+     stall that ended): not shown
   5. not the owner (staff): the words, no button ("Only the firm's owner ...")
   6. nothing asked of Tally or FinCom Bridge; no page errors
 Run on the React build: TDSDESK_SITE=../app/dist-test SYNC_PORT=8974 python3 run_handover_ask.py (SHOTS=<folder>: a picture,
@@ -32,10 +35,10 @@ STUB = """(co) => { window.__toasts = []; const t0 = window.toast; window.toast 
   Bridge.on = () => true; Bridge.up = () => false; Bridge.call = async (url) => { window.__bcalls.push(String(url)); throw {message: "not stubbed"}; };
   window.ensureTallyCompany = async () => co; window.syncLedgersFromTally = async () => true; window.postReconcile = () => 0; window.autoPostTo = async () => {};
   TCloud.on = () => true; TCloud.has = () => true; TCloud.postTargetFor = () => "";
-  TCloud.restAll = async (path) => { window.__rest.push(String(path)); if (/^tally_post_jobs\\?select=id,company,timing&/.test(path)) return window.__ho.slice(); return []; };
+  TCloud.restAll = async (path) => { window.__rest.push(String(path)); if (/^tally_post_jobs\\?select=id,company,timing,taken_at&/.test(path)) return window.__ho.slice(); return []; };
   TCloud.rpc = async () => ({ok: true});
   TCloudUp.post = async (body, who) => { window.__up.push([body, who]);
-    if (body.kind === "handover_ok") { const j = window.__ho.find(x => x.id === body.id); j.timing.handoverOk = {by: "u-owner-zz", at: "2026-12-17T04:30:00Z", bridge: j.timing.handoverNeed.bridge, why: j.timing.handoverNeed.why}; }
+    if (body.kind === "handover_ok") { const j = window.__ho.find(x => x.id === body.id); window.__okAt = new Date(Date.now() - 60000).toISOString(); j.timing.handoverOk = {by: "u-owner-zz", at: window.__okAt, bridge: j.timing.handoverNeed.bridge, why: j.timing.handoverNeed.why}; }
     return {ok: true}; };
   S.account = Object.assign({}, S.account || {}, {me: {user_id: "u-owner-zz", role: "owner"}});
   Cloud.api = async () => []; }"""
@@ -58,7 +61,7 @@ with sync_playwright() as p:
 
     print("1. nothing asked")
     A.evaluate(AGAIN); A.wait_for_timeout(800)
-    reads = [x for x in A.evaluate("() => window.__rest") if x.startswith("tally_post_jobs?select=id,company,timing&")]
+    reads = [x for x in A.evaluate("() => window.__rest") if x.startswith("tally_post_jobs?select=id,company,timing,taken_at&")]
     ok(A.locator("[data-handover-ask],[data-handover-ok]").count() == 0, "no line")
     ok(len(reads) >= 1 and all(w in reads[-1] for w in ["client_id=eq." + cid, "status=eq.waiting", "taken_by=not.is.null"]), "the read asks for this client's waiting postings (%s)" % reads[-1:])
     before = A.evaluate(PAGE)
@@ -88,11 +91,19 @@ with sync_playwright() as p:
     print("4. the owner presses it")
     A.locator("[data-handover-go]").first.click(); A.wait_for_timeout(1000)
     up = [x for x in A.evaluate("() => window.__up") if x[0].get("kind") == "handover_ok"]
-    ok(len(up) == 1 and up[0][0] == {"kind": "handover_ok", "id": "00000001-0000-0000-0000-0000000000b3"} and up[0][1] == {"client": cid}, "tally-ingest told, the posting's id only (%s)" % up)
+    ok(len(up) == 1 and up[0][0] == {"kind": "handover_ok", "id": "00000001-0000-0000-0000-0000000000b3", "at": "2026-12-17T04:00:00Z"} and up[0][1] == {"client": cid}, "tally-ingest told: the posting's id and the time of the ask shown (%s)" % up)
     A.evaluate(AGAIN); A.wait_for_timeout(800)
     said = A.locator("[data-handover-ok]").first.inner_text() if A.locator("[data-handover-ok]").count() else ""
-    ok(A.locator("[data-handover-ask]").count() == 0 and "you said so on 17-Dec 10:00" in said and "checked in Tally" in said, "then who said so and when (%r)" % said)
+    when = A.evaluate("() => { const d = new Date(Date.parse(window.__okAt) + 19800000), p = (n) => String(n).padStart(2, '0'); return p(d.getUTCDate()) + '-' + 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[d.getUTCMonth()] + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()); }")
+    ok(A.locator("[data-handover-ask]").count() == 0 and ("you said so on " + when + " (good for 2 hours)") in said and "checked in Tally" in said, "then who said so and when, good for 2 hours (%r)" % said)
     if os.environ.get("SHOTS"): A.screenshot(path=os.path.join(os.environ["SHOTS"], "handover-ask-done.png"))
+
+    print("4b. the word run out; an ask from before the posting was last taken")
+    A.evaluate("() => { window.__ho[0].timing.handoverOk.at = new Date(Date.now() - 2 * 3600000 - 60000).toISOString(); }"); A.evaluate(AGAIN); A.wait_for_timeout(800)
+    ok(A.locator("[data-handover-ok]").count() == 0 and A.locator("[data-handover-ask]").count() == 1, "the owner's word older than 2 hours: asked again")
+    A.evaluate(NEED("00000001-0000-0000-0000-0000000000b5", "['silent']"))
+    A.evaluate("() => { window.__ho[0].taken_at = '2026-12-17T04:10:00Z'; }"); A.evaluate(AGAIN); A.wait_for_timeout(800)
+    ok(A.locator("[data-handover-ask],[data-handover-ok]").count() == 0, "an ask from before the posting was taken again: not shown")
 
     print("5. not the owner")
     A.evaluate("() => { S.account.me = {user_id: 'u-staff-zz', role: 'staff'}; }")

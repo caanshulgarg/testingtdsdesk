@@ -56,6 +56,10 @@ const keysOf = (v) => [an(v && v.id), an(voucherTag(v).slice(8))].filter(Boolean
 // A posting handed back to send some entries again (resend_only): only those, and only while not live and accepted. Else
 // only an entry the first computer never sent: no result, its item still waiting, its id not accepted, the register
 // queued (or none). A master only when nothing is known of it
+// (re-review 7a) a result of the first computer that says the entry went (posted, sent with no answer, accepted, parked):
+// such an entry is never sent again, also when it is on a re-send list (the first computer may have sent it again since)
+const sentRes = (r) => !!r && (t(r.ok) || t(r.sent) || t(r.accepted) || t(r.parked) || t(r.held) || t(r.outcomeUnknown) || t(r.verified)
+  || ["sending", "sent", "in_tally", "posted", "unknown"].includes(String(r.state || "")));
 export function handoverSplit(job, ids, reg) {
   const rec = recordOf(job, ids, reg);
   const vouchers = arr(job && job.payload && job.payload.vouchers), masters = arr(job && job.payload && job.payload.masters);
@@ -65,7 +69,7 @@ export function handoverSplit(job, ids, reg) {
   for (const v of vouchers) {
     const ks = keysOf(v);
     if (!ks.length) continue;
-    if (resend.size) { if (ks.some((k) => resend.has(k)) && !known(ks)) send.push(String(v.id)); continue; }
+    if (resend.size) { if (ks.some((k) => resend.has(k)) && !known(ks) && !ks.some((k) => sentRes(rec.res.get(k)))) send.push(String(v.id)); continue; }
     const it = ks.map((k) => rec.item.get(k)).find(Boolean);
     if (ks.some((k) => rec.res.has(k)) || (it && !["", "waiting"].includes(String(it.state || ""))) || known(ks)) continue;
     send.push(String(v.id));
@@ -150,11 +154,12 @@ export function handoverJudge(proof, found, looked) {
   return { ok: true, why: "same", n: arr(p.present).length };
 }
 
-// the company's Tally counter as a computer's last beat said it (info.beat.companies, the one with that GUID); 0 unknown
-export function companyAlt(info, guid) {
-  const g = gOf(guid);
-  for (const c of arr(info && info.beat && info.beat.companies)) if (c && gOf(c.guid) === g && g) { const n = Number(c.altvchid); return Number.isFinite(n) && n > 0 ? n : 0; }
-  return 0;
+// the company's Tally counter as a bridge's own beats last said it (re-review 7c: that bridge's entry, its watch.alt by the
+// company's GUID; never the computer's last beat, which may be another bridge's); 0 unknown
+export function companyAlt(entry, guid) {
+  const g = gOf(guid), a = entry && entry.watch && typeof entry.watch === "object" && entry.watch.alt && typeof entry.watch.alt === "object" ? entry.watch.alt : null;
+  const n = g && a ? Number(a[g]) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 // the new computer's company is behind what the first computer last said: an older copy
 export const altBehind = (mine, first) => mine > 0 && first > 0 && mine < first;
@@ -188,29 +193,63 @@ export function verAtLeast(v, min) {
 // the beats' gap that breaks "on end": three of the bridge's beats missed and 30 s more, at least 3 minutes (as
 // tally_bridge_serves' fresh beat)
 const gapMs = (every) => Math.max(180000, (3 * Math.max(10, Math.min(600, Number(every) || 60)) + 30) * 1000);
-// the watch kept with a bridge's entry at each of its beats: heard on end since (since), and when each company (by its
-// name, as the beat's open list) or Tally busy ("*": its list not known) was last seen; a gap in the beats starts it again
-export function bridgeWatch(prev, entry, now, every) {
+// (re-review 5) a beat that answers clearly for this bridge's own Tally: every port it uses (a port another Windows user's
+// Tally holds is skipped: never this bridge's) has nothing listening ("closed") or answered the company list ("open"),
+// and every company open in those lists has its GUID known. A hung Tally ("not answering"), Tally busy, an owner not
+// known, a beat without its ports (a bridge before 2.5.3): not clear. (The bridge's own "closed" also stands for "no clear
+// answer", so it is never read alone)
+export function beatClear(entry, body) {
+  const ports = body && Array.isArray(body.ports) ? body.ports : null;
+  if (!ports) return false;
+  for (const p of ports) {
+    if (!p || typeof p !== "object") return false;
+    if (p.skipped === true) continue;
+    const r = String(p.reason || "");
+    if (r === "closed") continue;
+    if (r === "open" && p.ok === true) continue;
+    return false;
+  }
+  const cos = arr(entry && entry.cos).map((c) => coKey(arr(c)[0]));
+  return arr(entry && entry.open).every((n) => !coKey(n) || cos.includes(coKey(n)));
+}
+// the watch kept with a bridge's entry at each of its beats: heard on end since (since), when each company (by its name,
+// and by its GUID "g:<guid>", as the beat's open list) was last seen, and when a beat last did not answer clearly ("*":
+// Tally busy, not answering, its list not known); a gap in the beats starts it again. alt: the company's Tally counter
+// (AltVchId) by GUID as this bridge's own beats last said it (re-review 7c)
+export function bridgeWatch(prev, entry, now, every, body) {
   const pw = prev && typeof prev.watch === "object" && prev.watch ? prev.watch : null;
   const pat = Date.parse((prev && prev.at) || "");
   const on = !!pw && typeof pw.since === "string" && Number.isFinite(pat) && now - pat <= gapMs(pw.every || every);
   const iso = new Date(now).toISOString(), cut = now - 86400000;
   const open = {};
-  if (on && pw.open && typeof pw.open === "object") for (const [k, v] of Object.entries(pw.open)) if (Date.parse(String(v)) > cut && Object.keys(open).length < 60) open[k] = v;
+  if (on && pw.open && typeof pw.open === "object") for (const [k, v] of Object.entries(pw.open)) if (Date.parse(String(v)) > cut && Object.keys(open).length < 80) open[k] = v;
   const st = String((entry && entry.tallyState) || (entry && entry.tally ? "open" : "closed"));
-  if (st === "busy") open["*"] = iso;
+  if (st === "busy" || !beatClear(entry, body)) open["*"] = iso;
   if (st !== "closed") for (const c of arr(entry && entry.open).slice(0, 50)) if (coKey(c)) open[coKey(c)] = iso;
-  return { since: on ? pw.since : iso, every: Math.max(10, Math.min(600, Number(every) || 60)), open };
+  for (const c of arr(entry && entry.cos).slice(0, 50)) { const g = gOf(arr(c)[1]); if (g) open["g:" + g] = iso; }
+  const alt = {};
+  if (pw && pw.alt && typeof pw.alt === "object") for (const [k, v] of Object.entries(pw.alt)) if (Object.keys(alt).length < 60) alt[k] = v;
+  for (const c of arr(body && body.companies).slice(0, 200)) {
+    const g = gOf(c && c.guid), n = Number(c && c.altvchid);
+    if (g && Number.isFinite(n) && n > 0 && (alt[g] !== undefined || Object.keys(alt).length < 60)) alt[g] = n;
+  }
+  return { since: on ? pw.since : iso, every: Math.max(10, Math.min(600, Number(every) || 60)), open, alt };
 }
-// the first bridge (its entry) and the company: "silent" (no fresh beat), "old" (before 2.5.15), "watching" (heard, but not
-// away on end for idleMs yet), "away" (a fresh beat, Tally closed or the company not open for idleMs on end)
-export function firstAway(entry, company, now, idleMs) {
+// (re-review 2) a beat fresh enough to move a posting by itself: at most 2 minutes old, and within 1.5 of its beats
+export const HANDOVER_FRESH_MS = 120000;
+const freshMs = (every) => Math.min(HANDOVER_FRESH_MS, 1.5 * Math.max(10, Math.min(600, Number(every) || 60)) * 1000);
+// the first bridge (its entry) and the company (its name and GUID): "silent" (no fresh beat), "old" (before 2.5.15),
+// "watching" (heard, but not away on end for idleMs yet, or its last beat older than 2 minutes), "away" (a beat at most 2
+// minutes old, and for idleMs on end nothing listening on Tally's port or a company list answered without the company)
+export function firstAway(entry, company, now, idleMs, guid) {
   if (!entry || typeof entry !== "object") return "silent";
   const at = Date.parse(entry.at || ""), w = entry.watch && typeof entry.watch === "object" ? entry.watch : null;
   if (!Number.isFinite(at) || now - at > gapMs(w && w.every)) return "silent";
   if (!verAtLeast(entry.version, "2.5.15")) return "old";
   if (!w || typeof w.since !== "string" || !(Date.parse(w.since) <= now - idleMs)) return "watching";
-  const seen = [w.open && w.open[coKey(company)], w.open && w.open["*"]].map((v) => Date.parse(String(v || ""))).filter(Number.isFinite);
+  if (now - at > freshMs(w.every)) return "watching";
+  const keys = [coKey(company), "*"].concat(gOf(guid) ? ["g:" + gOf(guid)] : []);
+  const seen = keys.map((k) => Date.parse(String((w.open && w.open[k]) || ""))).filter(Number.isFinite);
   if (seen.some((t) => t > now - idleMs)) return "watching";
   const st = String(entry.tallyState || (entry.tally ? "open" : "closed"));
   if (st === "busy" || (st !== "closed" && arr(entry.open).some((c) => coKey(c) === coKey(company)))) return "watching";
@@ -226,17 +265,34 @@ export function uncNorm(p) {
   if (!/^\\\\[^\\]+\\[^\\]+/.test(s)) return "";
   return ("\\\\" + s.slice(2).replace(/\\+/g, "\\")).replace(/\\+$/, "");
 }
+// (re-review 3) only a place the owner said is not the books refuses: the place check is false for a second computer on
+// the same share (its location names the computer, migration 127), and the Tally page's two-places card hides places
+// sharing a folder, so the owner could not settle it there: asked on the Post page instead. (re-review 4) Tally's data
+// root (tally.ini) is not the company: a copy under a new company number in the same share has the same root, so "same"
+// only when the company's own folder or number is known the same on both computers too (coSame); otherwise the owner
+// is asked
 export function placeVerdict(x) {
   const o = x || {};
   if (String(o.newState || "") === "not_used") return "notused";
-  if (o.check !== true) return "otherplace";
   const a = uncNorm(o.newFolder), b = uncNorm(o.firstFolder);
-  return a && b && a === b ? "same" : "confirm";
+  return o.check === true && a && b && a === b && o.coSame === true ? "same" : "confirm";
 }
-// the owner's word kept on the posting (timing.handoverOk {by, at, bridge, why}) covers this bridge and every need asked
-export function ownerOk(timing, bridge, needs) {
+// (re-review 6) tally_link_place_check's answer read from the tables (the linked link's data_loc, this bridge's location),
+// never written: no link, no real folder known, or no place chosen yet: true; else the link's own place only
+export function placeCheckRead(link, loc) {
+  if (!link || typeof link !== "object" || !loc) return true;
+  return !link.data_loc || String(link.data_loc) === String(loc);
+}
+// the owner's word kept on the posting (timing.handoverOk {by, at, bridge, why}) covers this bridge and every need asked;
+// (re-review 1) for 2 hours from its time only, and never across a take of the posting (takenAt: the posting's last
+// taken_at; the first bridge took it again after the word: the word is for a stall that ended)
+export const HANDOVER_OK_MS = 2 * 3600000;
+export function ownerOk(timing, bridge, needs, now, takenAt) {
   const k = timing && typeof timing === "object" ? timing.handoverOk : null;
   if (!k || typeof k !== "object" || !k.by || !k.at || String(k.bridge || "") !== String(bridge || "")) return false;
+  const at = Date.parse(String(k.at)), tk = Date.parse(String(takenAt || ""));
+  if (!Number.isFinite(at) || !Number.isFinite(now) || now - at > HANDOVER_OK_MS || at > now + 60000) return false;
+  if (Number.isFinite(tk) && tk > at) return false;
   const w = arr(k.why).map(String);
   return arr(needs).every((n) => w.includes(String(n)));
 }
@@ -245,6 +301,17 @@ export function ownerNeedOf(timing) {
   const n = timing && typeof timing === "object" ? timing.handoverNeed : null;
   if (!n || typeof n !== "object" || !/^go-[0-9a-f]{6,32}$/.test(String(n.bridge || "")) || !arr(n.why).length) return null;
   return { at: String(n.at || ""), bridge: String(n.bridge), why: arr(n.why).map(String).filter((w) => w === "silent" || w === "place") };
+}
+// (re-review 1) an ask made before the posting's last take is for a stall that ended: not current
+export function needLive(need, takenAt) {
+  if (!need || typeof need !== "object") return false;
+  const at = Date.parse(String(need.at || "")), tk = Date.parse(String(takenAt || ""));
+  return Number.isFinite(at) && !(Number.isFinite(tk) && tk > at);
+}
+// (re-review 1) the timing without the owner's ask and word: the first bridge reported on the posting (it is back)
+export function withoutOwnerWord(timing) {
+  const { handoverNeed: _n, handoverOk: _o, ...rest } = timing && typeof timing === "object" ? timing : {};
+  return rest;
 }
 // M1: a bridge's refusal (FinCom's, or its own) kept on the posting (timing.handoverMiss {bridge: until}), at most 20
 export function missActive(timing, bridge, now) {
@@ -266,6 +333,5 @@ export const HANDOVER_ASK_OWNER = (co, why) => {
     : "FinCom cannot tell by itself that the other computer's Tally holds the same books (not a copy or a backup)";
   return ("Waiting: another computer of the firm has " + co + " open in Tally, but " + s + ". Only the firm's owner can let it finish this posting (Post page).").slice(0, 500);
 };
-export const HANDOVER_PLACE = (co, why) => ("Not posted yet: another computer of the firm has " + co + " open, but FinCom " + (why === "notused"
-  ? "was told that copy of " + co + " is not the books"
-  : "reads " + co + " from another place (the same company in two places)") + ", so nothing is posted there. Choose which place is the books on the Tally page, or open " + co + " in Tally on the computer that started this posting.").slice(0, 500);
+export const HANDOVER_PLACE = (co) => ("Not posted yet: another computer of the firm has " + co + " open, but FinCom was told that copy of " + co
+  + " is not the books, so nothing is posted there. Choose which place is the books on the Tally page, or open " + co + " in Tally on the computer that started this posting.").slice(0, 500);

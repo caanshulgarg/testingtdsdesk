@@ -222,3 +222,21 @@ func resentDatesFor(pl M) int {
 	}
 	return resentMaxDates
 }
+
+// re-review 7b: the entries of the part about to go (the queue's next part, not taken off), as the look takes them: a
+// posting taken over looks before every part, so only that part's dates are looked at again, never every date still to
+// send (up to 400 each time). A master part: none
+func handoverNextPart(pq *postQueue) []M {
+	if !pq.left() {
+		return nil
+	}
+	r := pq.next()
+	if r.kind != "voucher" {
+		return nil
+	}
+	var o []M
+	for _, it := range r.items {
+		o = append(o, M{"id": str(it["id"]), "kind": "voucher", "xml": str(it["xml"])})
+	}
+	return o
+}

@@ -1027,6 +1027,9 @@ func jobWorker(dir string) {
 		partsTried++
 		if len(resent) > 0 && lookAgain {
 			pending := pq.pending()
+			if obj(pl["handover"]) != nil {
+				pending = handoverNextPart(pq) // 2.5.33 (re-review 7b): the dates of the part about to go only
+			}
 			left, rs := resentLookFirstN(port, company, pending, resent, resentDatesFor(pl))
 			if len(rs) > 0 {
 				keep := map[string]bool{}

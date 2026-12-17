@@ -62,6 +62,8 @@ BLOCKED = {}
 # tally_link_place_check per (device, bridge) (none: true, as 110 for a place not known)
 PLACE = {}
 PLACE_CHECK = {}
+# migration 174's BEFORE UPDATE trigger (row_version moved on by every update), for the tables named here (none by default)
+BUMP_VERSION = set()
 # next-db-load-2: migration 216's tally_held_light (its SQL: run_migration216.py). Off by default (a cloud without it: the
 # beat reads the lines as before); FAKE_HELD_LIGHT=1 (or HELD_LIGHT[0] = True) stands for a database with it
 import os as _os, hashlib as _hl, datetime as _dt
@@ -224,7 +226,11 @@ def rpc(fn, a):
         if not any(a["p_bridge"] in ((d.get("info") or {}).get("bridges") or {}) for d in T["tally_devices"] if d["id"] == a["p_device"]): return []
         for j in sorted(T["tally_post_jobs"], key=lambda j: j.get("created_at") or ""):
             if j["device_id"] == a["p_device"] and j["status"] == "waiting" and (j.get("target_bridge") == a["p_bridge"] or (j.get("target_bridge") is None and a.get("p_main"))):
-                j["status"] = "taken"; return [j]
+                j["status"] = "taken"
+                if "tally_post_jobs" in BUMP_VERSION:   # (migration 54/203's hand-out: taken now; 174's trigger)
+                    j["taken_at"] = _dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+                    if isinstance(j.get("row_version"), int): j["row_version"] += 1
+                return [j]
         return []
     if fn == "tally_post_rescue":       # migration 54 (review M-B): a computer's waiting postings for a bridge that may no longer post: moved to its main bridge
         # (the owner's rule of 05-Oct-2026: only the main bridge of the SAME Windows user stops a bridge, and a posting moves only to it)
@@ -351,7 +357,9 @@ class H(http.server.BaseHTTPRequestHandler):
                             w = match(r, q) and g(r, d)
                             if w: return self.send(400, {"code": "P0001", "message": w, "details": None, "hint": None})
                     for r in rows:
-                        if match(r, q): r.update(d); hit.append(r)
+                        if match(r, q):
+                            r.update(d); hit.append(r)
+                            if t in BUMP_VERSION and isinstance(r.get("row_version"), int) and "row_version" not in d: r["row_version"] += 1
                 if "return=representation" in (self.headers.get("Prefer") or ""):
                     return self.send(200, hit[0] if single and hit else hit)
                 return self.send(204)

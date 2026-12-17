@@ -18,14 +18,19 @@ function whenWords(iso) {
   const d = new Date(t + 19800000), p = (n) => String(n).padStart(2, "0");
   return p(d.getUTCDate()) + "-" + MON[d.getUTCMonth()] + " " + p(d.getUTCHours()) + ":" + p(d.getUTCMinutes());
 }
+// (re-review 1) an ask made before the posting was last taken is for a stall that ended: not shown
 const whyOf = (j) => {
   const n = j && j.timing && typeof j.timing === "object" ? j.timing.handoverNeed : null;
   const w = n && Array.isArray(n.why) ? n.why.filter((x) => x === "silent" || x === "place") : [];
-  return n && n.bridge && w.length ? { bridge: String(n.bridge), why: w } : null;
+  const at = Date.parse((n && n.at) || ""), tk = Date.parse((j && j.taken_at) || "");
+  return n && n.bridge && w.length && at && !(tk > at) ? { at: String(n.at), bridge: String(n.bridge), why: w } : null;
 };
+// (re-review 1) the owner's word holds for 2 hours from its time (the cloud's rule; handover.js HANDOVER_OK_MS)
+const OK_MS = 2 * 3600000;
 const okOf = (j, need) => {
   const k = j && j.timing && typeof j.timing === "object" ? j.timing.handoverOk : null;
-  return k && k.by && need && String(k.bridge || "") === need.bridge && need.why.every((w) => [].concat(k.why || []).includes(w)) ? k : null;
+  const at = Date.parse((k && k.at) || "");
+  return k && k.by && need && at && Date.now() - at <= OK_MS && String(k.bridge || "") === need.bridge && need.why.every((w) => [].concat(k.why || []).includes(w)) ? k : null;
 };
 // what the owner is asked, and the button's words
 export function handoverAskWords(co, why) {
@@ -47,15 +52,16 @@ async function load(cid) {
   H.busy[cid] = true; H.seen[cid] = key;
   let rows = [];
   try {
-    rows = await TCloud.restAll("tally_post_jobs?select=id,company,timing&client_id=eq." + encodeURIComponent(cid) + "&status=eq.waiting&taken_by=not.is.null&order=created_at.asc");
+    rows = await TCloud.restAll("tally_post_jobs?select=id,company,timing,taken_at&client_id=eq." + encodeURIComponent(cid) + "&status=eq.waiting&taken_by=not.is.null&order=created_at.asc");
   } catch (e) { rows = []; }
   H.by[cid] = [].concat(rows || []).filter((j) => whyOf(j)); H.at[cid] = Date.now(); H.busy[cid] = false;
   redraw();
 }
-async function give(cid, j) {
+async function give(cid, j, need) {
   H.busy[j.id] = true; redraw();
   try {
-    const r = await TCloudUp.post({ kind: "handover_ok", id: j.id }, { client: cid });
+    // (re-review 1) the time of the ask shown: the cloud takes the click only for the ask it makes now
+    const r = await TCloudUp.post({ kind: "handover_ok", id: j.id, at: need.at }, { client: cid });
     if (r && r.ok === false) toast(r.error || "Nothing was changed.");
     else toast("Noted. Another computer of the firm finishes it once it has checked in Tally that it holds the same books.");
   } catch (e) { toast(String((e && e.message) || e)); }
@@ -75,10 +81,10 @@ export default function HandoverAsk({ co }) {
     const need = whyOf(j), ok = okOf(j, need), w = handoverAskWords(j.company, need.why);
     if (ok) return <p key={j.id} className="note" data-handover-ok={j.id} style={{ margin: "0 0 8px" }}>
       {"Another computer of the firm may finish the posting for " + (j.company || "this company") + ": " + (ok.by === me ? "you" : (typeof postWhoSay === "function" && postWhoSay(ok.by)) || "the firm's owner")
-        + " said so on " + whenWords(ok.at) + ". It goes once that computer has checked in Tally that it holds the same books; each entry is looked for in Tally first."}</p>;
+        + " said so on " + whenWords(ok.at) + " (good for 2 hours). It goes once that computer has checked in Tally that it holds the same books; each entry is looked for in Tally first."}</p>;
     return <div key={j.id} className="bk-alert" data-handover-ask={j.id} style={{ margin: "0 0 8px" }}>
       <p style={{ margin: "0 0 6px" }}>{w.ask}</p>
-      {owner ? <button className="btn small" data-handover-go="" disabled={!!H.busy[j.id]} onClick={() => give(cid, j)}>{w.button}</button>
+      {owner ? <button className="btn small" data-handover-go="" disabled={!!H.busy[j.id]} onClick={() => give(cid, j, need)}>{w.button}</button>
         : <p className="note" style={{ margin: 0 }}>Only the firm's owner can let another computer finish it.</p>}
     </div>;
   })}</>;

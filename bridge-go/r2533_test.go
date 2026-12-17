@@ -315,3 +315,43 @@ func TestR2533DatesWords(t *testing.T) {
 		t.Fatal("2.5.19's words changed")
 	}
 }
+
+// re-review 7b: before each part of a posting taken over, only the dates of that part are looked at again (one FinComTag
+// a date), not every date still to send (up to 400 each time)
+func TestR2533LookOnlyNextPart(t *testing.T) {
+	r2533Both(t, func(t *testing.T, noLease bool) {
+		f, c, d1, d2, h1, h9 := r2533Stand(t, `,"PostBatchBills":1`, noLease)
+		var send []any
+		vs := []any{M{"id": "h1", "xml": finVoucher("h1", fgParty, "H-1", d1, "1.00")}, M{"id": "h9", "xml": finVoucher("h9", fgParty, "H-9", d2, "1.00")}}
+		dates := map[string]string{}
+		for k := 3; k <= 7; k++ {
+			id, d := "s"+string(rune('0'+k)), tallyDate(time.Now().AddDate(0, 0, -k))
+			vs = append(vs, M{"id": id, "xml": finVoucher(id, fgParty, "S-"+id[1:], d, "1.00")})
+			send = append(send, id)
+			dates[id] = d
+		}
+		c.mu.Lock()
+		c.handoverAsk = r2533Ask("co-guid-1", d1, d2, h1, h9)
+		c.handoverReply = func(b M) M {
+			return M{"ok": true, "job": M{"id": r2533Job, "company": zz, "guid": "co-guid-1", "payload": M{"vouchers": vs}, "released": []any{},
+				"handover": M{"send": send, "keep": []any{M{"id": "h1", "ok": true, "byReply": true, "state": "posted", "vchId": "1"}, M{"id": "h9", "ok": true, "byReply": true, "state": "posted"}}}}}
+		}
+		c.mu.Unlock()
+		n0 := f.n(tagCheckID)
+		cloudPostTake()
+		time.Sleep(300 * time.Millisecond)
+		p := waitJob(t, r2533Job)
+		if str(p["status"]) != "done" {
+			t.Fatalf("the posting: %v %q", p["status"], p["message"])
+		}
+		for _, id := range send {
+			if f.tagged("TDSDesk:"+str(id)) != 1 {
+				t.Fatalf("%s: %d in Tally", id, f.tagged("TDSDesk:"+str(id)))
+			}
+		}
+		// the proof's 2 dates, the first look's 5, then one date before each of the 5 parts (every date again: 5+4+3+2+1)
+		if n := f.n(tagCheckID) - n0; n != 2+5+5 {
+			t.Fatalf("looks in Tally: %d, want %d", n, 2+5+5)
+		}
+	})
+}
