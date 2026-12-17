@@ -269,7 +269,7 @@ Object.assign(PostOwner, {
       delete r.tallyIdx; delete r.tallyKey; r.tallyHow = ""; r.tallyRef = "";
       const fp = fpHash(r.fp || r.id);
       b.postedTags = b.postedTags || {};
-      if (/^tally:/.test(String(b.postedTags[fp] || ""))) delete b.postedTags[fp];
+      if (/^tally:/.test(String(b.postedTags[fp] || ""))) bankUntag(b, r);
       b.postedTags["nt:" + fp] = r.notTally.join("\n");
       if (b.hist && (b.hist.rows[r.fp] || {}).s === "tally"){ delete b.hist.rows[r.fp]; b.histVer++; }
       auditEvent("bank_not_tally", (r.dec.name || r.narr || r.id) + " " + money0(num(r.debit) || num(r.credit)) + " " + r.date + ": not Tally entry " + words, b.cid);

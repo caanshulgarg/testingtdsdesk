@@ -40,6 +40,8 @@ async function runVendorRecon(){
   const setBusy = t => { V0.busy = t; render(); };
   try {
     setBusy("Reading the vendor's ledger…");
+    // the same reading as the Bank page's: a page's head and footer never in a narration (src/js/96-bank-foot.js, loaded with BankOverlap)
+    if (typeof bankOv === "function") await bankOv().catch(() => {});
     const parsed = await readStatement(V0.file, p => setBusy("Reading the vendor's ledger… " + (p && p.page ? "page " + p.page + (p.pages ? " of " + p.pages : "") : "")));
     const vrows = [].concat(parsed.rows || []).filter(r => r.date && (num(r.debit) || num(r.credit)));
     if (!vrows.length) throw {message: "No entries could be read from " + V0.fileName + "."};
@@ -66,7 +68,7 @@ async function runVendorRecon(){
     const bag = new Map(); T.forEach(t => { const k = t.eff.toFixed(2); bag.set(k, (bag.get(k) || 0) + 1); });
     const score = s => { const b2 = new Map(bag); let n = 0; inPeriod.forEach(r => { const k = r2(s * (num(r.debit) - num(r.credit))).toFixed(2); if (b2.get(k)){ n++; b2.set(k, b2.get(k) - 1); } }); return n; };
     const sA = score(1), sB = score(-1), s = sB > sA ? -1 : 1;
-    const V = inPeriod.map((r, i) => ({i, date: r.date, narr: String(r.narr || ""), eff: r2(s * (num(r.debit) - num(r.credit))), refs: VR.refs(r.narr), bal: r.balance == null ? null : r2(-s * num(r.balance))}));
+    const V = inPeriod.map((r, i) => ({i, date: r.date, narr: String(r.narr || ""), eff: r2(s * (num(r.debit) - num(r.credit))), refs: VR.refs(r.narr + " " + (r.ref || "")), bal: r.balance == null ? null : r2(-s * num(r.balance))}));
     // the vendor's opening and closing, in the same measure
     const meta = parsed.meta || {};
     const firstIdx = vrows.findIndex(r => r.date >= V0.from);

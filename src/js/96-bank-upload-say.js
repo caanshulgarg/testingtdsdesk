@@ -338,6 +338,12 @@ function bankSayHeld(b, file, sid){
   // (only on this client's page: never another client's page open now)
   if (b.cur !== sid && upSayHere(b)) openStatement(sid, true).then(() => render()).catch(() => {});
   const n = st.n || (st.counts ? Object.values(st.counts).reduce((a, v) => a + v, 0) : 0);
+  // (next-fix-bank-narration) the same statement read again, some of its lines read a little differently (BankOverlap.take)
+  const rr = b.reread && b.reread.sid === sid && b.reread.file === file.name ? b.reread : null;
+  if (rr){ b.reread = null;
+    return upSayAdd(b, file, {kind: "held", tone: "info", title: "These lines are already here, in the statement uploaded" + (st.uploadedAt ? " on " + upSayDate(st.uploadedAt) : "") + " (" + upSayDate(st.from) + " to " + upSayDate(st.to) + ").",
+      text: rr.n + " of them " + (rr.n === 1 ? "reads" : "read") + " a little differently now, with the same date, amount and balance after it. Nothing was added; that statement is open. Add them anyway: they come in held as repeats, each with Keep it.",
+      acts: [{label: "Open it", primary: true, run: upSayOpen(b, sid)}, {label: "Add them anyway", run: () => { if (!upSayHere(b)) return; b.rereadKeep = file.name; return Promise.resolve(uploadStatements([file], null, {byHand: true})).finally(() => { delete b.rereadKeep; }); }}], sid}); }
   return upSayAdd(b, file, {kind: "held", tone: "info", title: "Already uploaded" + (st.uploadedAt ? " on " + upSayDate(st.uploadedAt) : "") + " (" + n + (n === 1 ? " line" : " lines") + ").",
     text: upSayOf(upSayAccOf(b, st)) + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + ". Nothing was added again.", acts: [{label: "Open it", primary: true, run: upSayOpen(b, sid)}], sid});
 }

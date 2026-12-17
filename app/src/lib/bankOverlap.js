@@ -4,4 +4,6 @@
 import "../../../src/js/96-bank-overlap.js";
 // the upload's answers (src/js/96-bank-upload-say.js): every file uploaded ends with one plain answer that stays
 import "../../../src/js/96-bank-upload-say.js";
+// a page's head and footer never joined to a narration (src/js/96-bank-foot.js: bankFoot, bankFootHeal)
+import "../../../src/js/96-bank-foot.js";
 export const BankOverlap = globalThis.BankOverlap;
