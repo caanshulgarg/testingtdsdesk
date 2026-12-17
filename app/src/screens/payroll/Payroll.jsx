@@ -444,6 +444,38 @@ async function madeOf(cid, ym) {
 }
 const openDaily = (tab, id) => { try { S.dcTab = tab; S.dcOpen = id || ""; if (typeof navHome === "function") navHome("daily"); } catch (e) { /* stays here */ } };
 // what Daily Check said when the month's entry was made from here (Make the entry now: assistant-night payroll_now)
+// next-payroll-post-again: the month's parts Tally set aside in its Import Exceptions (Approve stopped: parkedStop), and the
+// way out, as the Bank page's two steps: "Deleted in Tally – post again" (a reason), FinCom reads Tally's day again after
+// that word, then "I deleted it from Tally's Import Exceptions and Tally does not have it – post again" (a reason): one
+// fresh copy, once (payrollPost.againOf). Only a member who may post (the Post button's rule); who and when kept on the draft
+const AGAIN_TITLE = { ask: "Set aside in Tally’s Import Exceptions", checking: "Checking Tally before anything is sent again", seen: "In Tally after all: nothing sent", notseen: "Tally does not have it", released: "Ready to post again, once" };
+function PostAgain({ co, ym, stop, busy, onPost }) {
+  const [st, setSt] = useState(null), [why, setWhy] = useState(""), [work, setWork] = useState(""), [said, setSaid] = useState(""), [tick, setTick] = useState(0);
+  const load = () => import("../../lib/asstEntries.js").then((A) => TPost.againLoad(co, ym, A)).then(setSt).catch(() => {});
+  useEffect(() => { let on = true; import("../../lib/asstEntries.js").then((A) => TPost.againLoad(co, ym, A)).then((x) => on && setSt(x)).catch(() => {}); return () => { on = false; }; }, [co.id, ym, stop, busy, tick]);
+  // still checking: looked at again every 15 seconds (FinCom asks the day again by itself), so it never waits in silence
+  useEffect(() => { if (!st || st.step !== "checking") return undefined; const t = setInterval(() => setTick((x) => x + 1), 15000); return () => clearInterval(t); }, [st && st.step]);
+  if (!st || st.step === "none" || (st.step === "ask" && !stop && !st.aside && !st.used)) return null;
+  const may = canWrite(), act = async (fn, then) => {
+    setWork(fn === "ask" ? "Keeping your word and asking the Tally computer to read Tally’s day…" : "Releasing…"); setSaid("");
+    const A = await import("../../lib/asstEntries.js");
+    const r = await (fn === "ask" ? TPost.againAsk : TPost.againConfirm)(co, ym, A, why).catch((x) => ({ ok: false, why: String((x && x.message) || x) }));
+    setWork(""); setSaid(r.ok ? r.words : r.why); if (r.ok) setWhy("");
+    await load();
+    if (r.ok && then) then();
+  };
+  const reason = (ph) => <label className="pr-again-why"><span>Reason (what you did in Tally; kept with your name)</span><input type="text" value={why} maxLength={400} onChange={(e) => setWhy(e.target.value)} placeholder={ph} data-again-why="" disabled={!!work || !!busy} /></label>;
+  return <div className={"pr-warn pr-again" + (st.step === "seen" ? " bad" : "")} data-post-again={st.step} role="status">
+    <p className="pr-line"><b>{AGAIN_TITLE[st.step] || ""}</b></p>
+    <p className="pr-line" data-again-words="">{st.words}</p>
+    {st.step === "ask" && (may ? <>{reason("Deleted FinCom’s copies from Import Exceptions on …")}<div className="pr-acts"><button type="button" className="btn small" disabled={!why.trim() || !!work || !!busy} onClick={() => act("ask")} data-again-ask="">Deleted in Tally – post again</button></div></>
+      : <p className="pr-line note">Only the owner or staff can say so.</p>)}
+    {st.step === "notseen" && (may ? <>{reason("Deleted them from Import Exceptions on …")}<div className="pr-acts"><button type="button" className="btn small primary" disabled={!why.trim() || !!work || !!busy} onClick={() => act("confirm", onPost)} data-again-confirm="">I deleted it from Tally’s Import Exceptions and Tally does not have it – post again</button></div></>
+      : <p className="pr-line note">Only the owner or staff can confirm it.</p>)}
+    {st.step === "released" && may && <div className="pr-acts"><button type="button" className="btn small primary" disabled={!!busy || !!work} onClick={onPost} data-again-post="">Post the one fresh copy now</button></div>}
+    {(work || said) && <p className="pr-line note" data-again-said="">{work || said}</p>}
+  </div>;
+}
 function NowSaid({ said, label }) {
   if (!said) return null;
   const k = said.kind;
@@ -974,6 +1006,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {once && !done && <p className="pr-line pr-warn" data-once-undo="">{mon} goes to Tally as a journal this month only.{owner() ? <> <button type="button" className="linkbtn" disabled={!!busy} onClick={onUndoOnce} data-once-off="">Post it as a payroll voucher instead</button></> : " Only the owner can change it back."}</p>}
     {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all", false, true)} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
     <NowSaid said={said} label={label} />
+    {tally && !done && cloud && <PostAgain co={co} ym={ym} stop={!!((res && res.parkedStop) || (run && run.r && run.r.parkedStop))} busy={!!busy || going2} onPost={() => { if (!going2 && !busy) runAll(); }} />}
     {res && !res.ok && res.why === UPDATED && <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p>}
     {res && !res.ok && res.why !== UPDATED && !(waiting.length && nIn(res).length) && <Proof res={res} />}
     {res && !res.ok && tally && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, res)}</p>}
