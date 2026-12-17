@@ -11,6 +11,7 @@ import BillDetail from "./Bill.jsx";
 import { ChipBar } from "../parts/ChipBar.jsx";
 import { EmptyNext } from "../parts/StateBar.jsx";
 import QueueDone from "../parts/QueueDone.jsx";
+import FormatLink from "../parts/FormatLink.jsx";
 // the bill desk's suppliers: waiting bills' new suppliers, the year read from Tally (src/js/99, kept out of legacy.js)
 import "../../../src/js/99-bill-suppliers.js";
 
@@ -96,8 +97,10 @@ export function ReviewTable() {
     <div className="bk" data-review-list="">
       <QueueDone />
       {!all.length ? <EmptyNext what="No bills to review" note={Object.keys(D().entries).length ? "Every bill uploaded has been reviewed." : "Upload the client’s purchase bills: PDFs or photos, several at once."}
-        act={() => doAct("uploadHere")} label="Upload bills" primary /> : <>
-        <p className="note rev-how" data-rev-how="">Tick <b>Book TDS</b> on the bills to deduct TDS on, then approve them together.</p>
+        act={() => doAct("uploadHere")} label="Upload bills" primary /> : null}
+      {!all.length && <p className="note" data-fincom-format="purchase" style={{ textAlign: "center" }}>A purchase register in Excel: <FormatLink kind="purchase" />, {"filled in and uploaded here (Upload bills), it is read directly, with no columns to match."}</p>}
+      {!all.length ? null : <>
+        <p className="note rev-how" data-rev-how="">Tick <b>Book TDS</b> on the bills to deduct TDS on, then approve them together. A purchase register in Excel: <FormatLink kind="purchase" />.</p>
         <div className="revfilter">
           <input type="search" value={S.revQuery || ""} placeholder="Filter by supplier, bill no., GSTIN, ledger, payment type or amount" aria-label="Filter the bills"
             onChange={(ev) => { S.revQuery = ev.target.value; render(); }} />

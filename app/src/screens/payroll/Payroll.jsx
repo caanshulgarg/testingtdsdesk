@@ -20,6 +20,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Check, AlertTriangle, Sparkles, ScrollText, Upload, PencilLine, Copy } from "lucide-react";
 import * as PS from "../../lib/payrollSheet.js";
+// FinCom's own salary format (the owner, 17-Dec-2026): downloaded here, read directly when uploaded
+import * as UT from "../../lib/upTemplates.js";
 import * as TP from "../../lib/tallyPayroll.js";
 import * as TPost from "../../lib/payrollPost.js";
 import * as PL from "../../lib/payrollLines.js";
@@ -218,7 +220,7 @@ function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, op
   return <section className="pr-card" data-step="read" data-how={how}>
     {sheetNote && <SheetNote n={sheetNote} onRepick={onRepick} />}
     <div className="pr-title"><Num n={1} />{how === "rule" ? <ScrollText width={15} height={15} aria-hidden="true" /> : <Check width={15} height={15} aria-hidden="true" />}
-      {how === "rule" ? "Read by your saved layout" : how === "manual" ? "Typed in" : how === "copied" ? (copied || "Copied from last month") : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? (from === "firm" ? " (learnt for the firm)" : "") + (rule && rule.at ? ", saved " + savedDay(rule.at) : "") + " · no AI" : ""}
+      {how === "rule" ? "Read by your saved layout" : how === "fincom" ? "Read directly as" : how === "manual" ? "Typed in" : how === "copied" ? (copied || "Copied from last month") : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? (from === "firm" ? " (learnt for the firm)" : "") + (rule && rule.at ? ", saved " + savedDay(rule.at) : "") + " · no AI" : how === "fincom" ? " · nothing to match, no AI" : ""}
       {rule && onRemap && (how === "rule" || how === "saved") && <button type="button" className="linkbtn" data-remap-rule={rule.id} onClick={onRemap}>Map again</button>}</div>
     {added && added.length > 0 && <p className="pr-line note" data-rule-added="">{"Not read (not in the saved layout): " + added.map((x) => "“" + x + "”").join(", ") + ". To read " + (added.length === 1 ? "it" : "them") + ", press Map again."}</p>}
     <p className="pr-line"><b>{PS.monLabel(ym) || "No month"}</b> · {rows.length} employee{rows.length === 1 ? "" : "s"} · gross <b>{rs(chk.tot.gross)}</b> · net <b>{rs(chk.tot.net)}</b> <Ok ok={chk.ok}>{chk.ok ? "Adds up" : chk.bad.length ? chk.bad.length + " to check" : chk.months.length > 1 ? "More than one month" : "Does not add up"}</Ok></p>
@@ -1132,6 +1134,12 @@ export default function PayrollPage() {
   const co = CO();
   return co ? <PayrollFor co={co} key={co.id} /> : null;
 }
+// what FinCom's salary format is made with for this client: its pay heads in Tally (else the months kept here), the month
+// on the page, the client's name in the file's name
+function fincomFor(co, ym) {
+  const src = { heads: (payData() || {}).heads, rows: books().cid === co.id ? books().salary : [] }, heads = UT.payHeadsFor(src);
+  return { heads, from: heads.from, src, month: ym ? PS.monLabel(ym).replace(" ", "-") : "", client: co.name };
+}
 function PayrollFor({ co }) {
   const [st, setSt] = useState(null), [manual, setManual] = useState(false), [ym, setYm] = useState(curYm()), [ledgers, setLedgers] = useState([]), [kept, setKept] = useState(false), [sure, setSure] = useState(false), [drafts, setDrafts] = useState({}), [sureMade, setSureMade] = useState(null), [, kick] = useState(0), [made, setMade] = useState(false), [saved, setSaved] = useState(0), [remapId, setRemapId] = useState(""), [showRules, setShowRules] = useState(false);
   const autoOpened = useRef("");
@@ -1165,11 +1173,21 @@ function PayrollFor({ co }) {
         .map((t) => PS.monthOf(t.replace(/^[^a-z0-9]+/i, "").replace(/[_ ']+/g, "-").replace(/--+/g, "-"))).find(Boolean)
         || grid.slice(0, hi).flat().map((c) => (c instanceof Date ? PS.monthOf(c) : "")).find(Boolean) || "";
       const base = { file: String(f.name || "Salary sheet").replace(/\.[a-z]+$/i, ""), fileName: String(f.name || "Salary sheet"), grid, sheet: book.sheets.length > 1 ? sheet : "", hi, head, month: m0, sheetNote, onRepick: sheetNote ? () => take(f, { force: true }) : null };
+      // FinCom's own salary format: read by its columns directly (no layout to match, no AI), the example row left out; the
+      // checks and the steps after are every sheet's. One like it with a column taken out, renamed or added: the matching
+      // below, as any sheet, and the page says why
+      const fc = UT.recognise("payroll", head, book.fincom ? { kind: "payroll" } : null);
+      if (fc.ok) {
+        const ex = UT.dropExample("payroll", grid, hi), rule = UT.payrollRule(head, sheet, PS);
+        setSt(Object.assign(base, { grid: ex.grid }, PS.apply(rule, ex.grid, hi, { month: ym }), { step: "read", rule, how: "fincom", fincomNote: ex.note }));
+        return;
+      }
+      if (fc.near) base.fincomNote = fc.note;
       // the client's saved layout, then the firm's: the very layout, or one whose every mapped column is still here (the
       // columns it does not read named); Map again (from the list) shows the saved layout's columns on this sheet instead
       const found = PS.matchRule(head, sheet, co.payrollFormats, firmRules());
       if (found && remapId && found.rule.id === remapId) { setRemapId(""); setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(found.rule, head), remapOf: found.rule })); return; }
-      if (found) { const rule = found.rule; setSt(Object.assign(base, PS.apply(rule, grid, hi, { month: ym }), { step: "read", rule, how: "rule", from: found.from, added: found.added })); return; }
+      if (found) { const rule = found.rule; setSt(Object.assign({}, base, PS.apply(rule, grid, hi, { month: ym }), { step: "read", rule, how: "rule", from: found.from, added: found.added })); return; }
       // (review of d2663d70e) not read by a saved layout, but like one (85% of its headings): its columns filled in, to
       // check and save, FinCom's AI asked only if chosen
       const close = PS.closestRule(head, co.payrollFormats, firmRules());
@@ -1189,7 +1207,7 @@ function PayrollFor({ co }) {
   };
   const rows = st && st.step === "read" ? st.rows : null, chk = rows ? PS.check(rows) : null, month = chk ? chk.months[0] || "" : "";
   // (next-fix-payroll-tds) a layout reading the monthly rate where the sheet also has what was earned: offered the twins
-  const twin = rows && !chk.ok && st.rule && st.grid && !kept ? twinOf(st, st.month || ym) : null;
+  const twin = rows && !chk.ok && st.rule && st.grid && !kept && st.how !== "fincom" ? twinOf(st, st.month || ym) : null;
   const useTwin = () => {
     if (!twin || !canWrite()) return;
     putAside(co, st.rule, "mapped again", true);
@@ -1303,6 +1321,7 @@ function PayrollFor({ co }) {
   return <div className="pr" data-payroll="" data-preview={s1 && method ? (tally ? "tally" : "journal") : undefined}>
     {!manual && <div className="pr-top"><label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={(month || ym).slice(0, 4) + "-" + (month || ym).slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label></div>}
     <Steps now={now} items={items} />
+    {st && st.fincomNote && <p className="pr-line note" data-fincom-note="">{st.fincomNote}</p>}
     {/* 1. the salary sheet (or typed in, or copied): folded once kept */}
     {s1 && !open1 ? <SheetFolded co={co} st={Object.assign({}, st, { copied: st.copied })} rows={rows} chk={chk} onChange={() => setOpen1(true)} onFile={take} />
       : <>
@@ -1314,6 +1333,7 @@ function PayrollFor({ co }) {
             <button type="button" className="btn pr-way" onClick={() => openManual()} data-manual=""><PencilLine width={16} height={16} aria-hidden="true" />Enter by hand</button>
             <button type="button" className="btn pr-way" disabled={!last} onClick={copyLast} data-same-last=""><Copy width={16} height={16} aria-hidden="true" />Same as last month</button>
           </div>
+          <p className="pr-line note" data-fincom-format="payroll"><button type="button" className="linkbtn" data-fincom-dl="payroll" onClick={() => UT.download("payroll", fincomFor(co, ym))}>Download FinCom’s format</button>{" · an Excel with " + (UT.payHeadsFor(fincomFor(co, ym).src).from === "tally" ? "this client’s pay heads in Tally" : "a column for each pay head") + ". Filled in and uploaded here, it is read directly, with no columns to match."}</p>
           <p className="pr-line note" data-same-from="">{last ? "Same as last month copies " + monFull(last.ym) + (last.from === "tally" ? " from Tally’s payroll voucher" + (last.no ? " " + last.no : "") : ", kept with the books") + " into a table to change. Nothing is posted until you press Post."
             : "Nothing to copy yet: no earlier month is kept here or posted in Tally. Upload the salary sheet or enter it by hand; from next month, Same as last month copies this one."}</p>
           {liveRules(co).length > 0 && <button type="button" className="linkbtn" data-rules-open="" aria-expanded={showRules} onClick={() => setShowRules(!showRules)}>{liveRules(co).length} saved layout{liveRules(co).length === 1 ? "" : "s"}</button>}
