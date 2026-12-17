@@ -332,7 +332,7 @@ func TestR2531NumbersHeldWhenNotReadBack(t *testing.T) {
 	}
 	// a voucher type altered by a posting: its numbering method is read again with the masters
 	_, _ = invokeImport(M{"company": zz, "guid": "co-guid-1", "masters": []any{M{"id": "vt1", "xml": `<VOUCHERTYPE NAME="Journal" ACTION="Alter"><NAME>Journal</NAME><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>`}}})
-	if obj(readObjFile(vnTypesFile(zz))[vnTypeKey("Journal")]) != nil {
+	if e := obj(readObjFile(vnTypesFile(zz))[vnTypeKey("Journal")]); str(e["method"]) != "" { // 2.5.34: its MasterID kept, no method
 		t.Fatal("the altered voucher type's numbering method still kept")
 	}
 }

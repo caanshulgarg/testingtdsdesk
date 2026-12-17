@@ -301,6 +301,9 @@ type TC struct {
 	// 2.5.19 (E, the owner's option a): the look for FinCom's mark before a re-sent entry's first part (resent2519.go):
 	// FinComTag as built, for the date being looked at now, under the 2 s stop, whatever ReadDays says
 	resentLook bool
+	// 2.5.34 (vchno2534.go): a posting's own read of its voucher types' numbering (FinComVoucherTypes as built, in the
+	// posting's turn): stopped at 2 s too
+	vnTypesLook bool
 	// 2.5.2 (the stock on a person's click, gate run 41393411255 s6 on 3.0 and 4.1): once sent, the request is not stopped
 	// for FinCom's request. A stopped request keeps Tally's lock until Tally has answered it anyway (holdUntilAnswered), so
 	// the posting waits the same; the click keeps Tally's answer instead of losing it. Only with limitMs (2 s hard stop)
@@ -1278,7 +1281,7 @@ func invokeTallyNow(tc *TC, port int, x string, timeoutSec int) (string, error) 
 	// 2.2.2: the recorder's hard stop, counted from the send itself (after any gentle wait: tallyRaw starts it)
 	stopAt := time.Duration(0)
 	// 2.5.19 (E): the look for FinCom's mark before a re-sent entry, a posting's read, is stopped at 2 s too
-	if tc.limitMs > 0 && !isImportRequest(x) && ((tc.copier && !tc.person && !isPostingRequest(x)) || tc.resentLook) {
+	if tc.limitMs > 0 && !isImportRequest(x) && ((tc.copier && !tc.person && !isPostingRequest(x)) || tc.resentLook || tc.vnTypesLook) {
 		stopAt = time.Duration(tc.limitMs) * time.Millisecond
 		ctx = context.WithValue(ctx, stopKey{}, stopAt)
 	}

@@ -20,6 +20,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Check, AlertTriangle, Sparkles, ScrollText, Upload, PencilLine, Copy } from "lucide-react";
 import * as PS from "../../lib/payrollSheet.js";
+// FinCom's own salary format (the owner, 17-Dec-2026): downloaded here, read directly when uploaded
+import * as UT from "../../lib/upTemplates.js";
 import * as TP from "../../lib/tallyPayroll.js";
 import * as TPost from "../../lib/payrollPost.js";
 import * as PL from "../../lib/payrollLines.js";
@@ -138,7 +140,7 @@ function setField(m, n, f) {
 }
 function MapStep({ st, setSt, co, onAi }) {
   const head = st.head, names = head.map(PS.norm), first = st.grid.slice(st.hi + 1).find((r) => (r || []).some((c) => String(c).trim())) || [];
-  const m = st.mapping, probs = PS.mappingProblems(m, { month: st.month });
+  const m = st.mapping, probs = PS.mappingProblems(m, { month: st.month, labels: head });
   const save = () => {
     if (probs.length) { say(probs[0]); return; }
     if (st.remapOf) putAside(co, st.remapOf, "mapped again");
@@ -151,9 +153,11 @@ function MapStep({ st, setSt, co, onAi }) {
   };
   return <section className="pr-card" data-step="map">
     {st.sheetNote && <SheetNote n={st.sheetNote} onRepick={st.onRepick} />}
-    {st.near && !st.remapOf && <p className="pr-line note" data-rule-near="">{"Like the saved layout “" + st.near.name + "” (" + st.near.same + " of its " + st.near.of + " headings the same), but not the same: its columns are filled in below (no AI). Check them and save. "}
+    {st.near && !st.remapOf && <p className="pr-line note" data-rule-near="">{(st.near.missing && st.near.missing.length
+        ? "Like the saved layout “" + st.near.name + "” (" + st.near.same + " of its " + st.near.of + " headings the same), but this sheet has no " + st.near.missing.map((x) => "“" + x + "”").join(", ") + " column" + (st.near.missing.length === 1 ? "" : "s") + ", which it reads. Its other columns are filled in below from the saved layout (no AI): if the sheet has " + (st.near.missing.length === 1 ? "it" : "them") + " under another name, choose " + (st.near.missing.length === 1 ? "it" : "them") + " below, else leave " + (st.near.missing.length === 1 ? "it" : "them") + " out, and save. "
+        : "Like the saved layout “" + st.near.name + "” (" + st.near.same + " of its " + st.near.of + " headings the same), but not the same: its columns are filled in below (no AI). Check them and save. ")}
       {onAi && <button type="button" className="linkbtn" data-rule-near-ai="" onClick={onAi}>Ask FinCom’s AI instead</button>}</p>}
-    <div className="pr-title"><Num n={1} /><Sparkles width={15} height={15} aria-hidden="true" />{st.remapOf ? "Map again · the saved layout “" + st.remapOf.name + "”, on this sheet. Change any column and save." : <>New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</>}</div>
+    <div className="pr-title"><Num n={1} /><Sparkles width={15} height={15} aria-hidden="true" />{st.remapOf ? "Map again · the saved layout “" + st.remapOf.name + "”, on this sheet. Change any column and save." : st.near && st.near.missing && st.near.missing.length ? "Your saved layout, on this sheet · check the columns once." : <>New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</>}</div>
     {st.aiErr && <p className="pr-line bad">{st.aiErr}</p>}
     <div className="pr-maptab" role="table" aria-label="The sheet's columns">
       {head.map((h, i) => names[i] ? <div className="pr-mrow" role="row" key={i} data-col={names[i]}>
@@ -203,6 +207,7 @@ function Rules({ co, remapId, onRemap, onDone }) {
   if (!list.length) return <p className="pr-line note" data-rules="">No saved layouts yet: the first salary sheet uploaded is read once by FinCom’s AI and saved.</p>;
   return <ul className="pr-rules" data-rules="">{list.map((r) => <li key={r.id} data-rule={r.id} className="pr-line">
     <b>{r.name}</b>{" · " + ((co.payrollFormats || []).includes(r) ? (firmRules().some((f) => !f.deleted && f.fp === r.fp) ? "every client" : "this client") : "learnt for the firm") + (r.at ? ", saved " + savedDay(r.at) : "") + " · " + PS.ruleCols(r).length + " columns read "}
+    {PS.ruleTotals(r).length > 0 && <span className="bad" data-rule-total-cols={r.id}>{"(reads " + PS.ruleTotals(r).map((t) => "“" + t.label + "”").join(", ") + " as a pay head beside the others, though its heading looks like a total: if it is their total, Map again and choose Not used for it) "}</span>}
     {canWrite() && <><button type="button" className="linkbtn" data-rule-remap={r.id} onClick={() => onRemap(r)}>{remapId === r.id ? "Map again: upload a sheet" : "Map again"}</button>{" · "}
       <button type="button" className="linkbtn danger" data-rule-delete={r.id} onClick={() => del(r)}>Delete</button></>}</li>)}</ul>;
 }
@@ -211,12 +216,12 @@ function SheetNote({ n, onRepick }) {
   return <p className="pr-line note" data-sheet-which={n.remembered ? "remembered" : "asked"}>{"Worksheet “" + n.n + "” of " + n.of + (n.remembered ? ", as chosen before. " : ". ")}
     {onRepick && <button type="button" className="linkbtn" data-sheet-repick="" onClick={onRepick}>Choose another sheet</button>}</p>;
 }
-function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening, from, added, onRemap, sheetNote, onRepick, twin, onTwin, copied }) {
+function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening, from, added, onRemap, sheetNote, onRepick, twin, onTwin, copied, totalCols, readOnce, dropCols, onDropTotals }) {
   const ym = chk.months[0] || "", left = PS.skippedWords(skipped);
   return <section className="pr-card" data-step="read" data-how={how}>
     {sheetNote && <SheetNote n={sheetNote} onRepick={onRepick} />}
     <div className="pr-title"><Num n={1} />{how === "rule" ? <ScrollText width={15} height={15} aria-hidden="true" /> : <Check width={15} height={15} aria-hidden="true" />}
-      {how === "rule" ? "Read by your saved layout" : how === "manual" ? "Typed in" : how === "copied" ? (copied || "Copied from last month") : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? (from === "firm" ? " (learnt for the firm)" : "") + (rule && rule.at ? ", saved " + savedDay(rule.at) : "") + " · no AI" : ""}
+      {how === "rule" ? "Read by your saved layout" : how === "fincom" ? "Read directly as" : how === "manual" ? "Typed in" : how === "copied" ? (copied || "Copied from last month") : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? (from === "firm" ? " (learnt for the firm)" : "") + (rule && rule.at ? ", saved " + savedDay(rule.at) : "") + " · no AI" : how === "fincom" ? " · nothing to match, no AI" : ""}
       {rule && onRemap && (how === "rule" || how === "saved") && <button type="button" className="linkbtn" data-remap-rule={rule.id} onClick={onRemap}>Map again</button>}</div>
     {added && added.length > 0 && <p className="pr-line note" data-rule-added="">{"Not read (not in the saved layout): " + added.map((x) => "“" + x + "”").join(", ") + ". To read " + (added.length === 1 ? "it" : "them") + ", press Map again."}</p>}
     <p className="pr-line"><b>{PS.monLabel(ym) || "No month"}</b> · {rows.length} employee{rows.length === 1 ? "" : "s"} · gross <b>{rs(chk.tot.gross)}</b> · net <b>{rs(chk.tot.net)}</b> <Ok ok={chk.ok}>{chk.ok ? "Adds up" : chk.bad.length ? chk.bad.length + " to check" : chk.months.length > 1 ? "More than one month" : "Does not add up"}</Ok></p>
@@ -225,6 +230,9 @@ function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, op
     {twin && <div className="pr-warn" data-twin=""><p className="pr-line">{"The sheet has " + twin.from.join(", ") + " twice. The saved layout reads the first " + (twin.from.length === 1 ? "column" : "group") + " (the monthly rate), so " + chk.bad.slice(0, 3).map((b) => b.name).join(", ") + (chk.bad.length > 3 ? " and " + (chk.bad.length - 3) + " more" : "") + (chk.bad.length === 1 ? " does" : " do") + " not add up. With " + twin.to.join(", ") + " (what was earned for the days paid) every employee adds up."}</p>
       {canWrite() ? <div className="pr-acts"><button type="button" className="btn small" onClick={onTwin} data-twin-use="">{"Read " + twin.to.join(", ") + " instead"}</button><span className="note">The layout is saved again this way for every client that uses it.</span></div>
         : <p className="pr-line note" data-twin-off="">Only the owner or staff can change the saved layout: ask them to press “Read {twin.to.join(", ")} instead” here.</p>}</div>}
+    {((totalCols || []).length > 0 || (readOnce || []).length > 0) && <div className="pr-warn" data-total-cols={!(totalCols || []).length ? "once" : totalCols.every((t) => t.proven) ? "left-out" : "read"}><p className="pr-line">{PS.totalColWords(totalCols, readOnce)}</p>
+      {onDropTotals && dropCols && (canWrite() ? <div className="pr-acts"><button type="button" className="btn small" onClick={onDropTotals} data-total-cols-drop="">{"Save the layout without " + dropCols.map((t) => "“" + t.label + "”").join(", ")}</button><span className="note">The layout is saved again this way for every client that uses it.</span></div>
+        : <p className="pr-line note" data-total-cols-off="">Only the owner or staff can change the saved layout: ask them to press “Save the layout without {dropCols.map((t) => t.label).join(", ")}” here.</p>)}</div>}
     {left && <p className="pr-line note" data-left-out="">{left}</p>}
     <More label="Employees" id="employees"><Employees rows={rows} chk={chk} />
       {chk.tot.pfEr || chk.tot.esiEr ? <p className="note">Employer’s PF {rs(chk.tot.pfEr)} and ESI {rs(chk.tot.esiEr)}: not in the employee’s pay.</p> : null}</More>
@@ -444,6 +452,42 @@ async function madeOf(cid, ym) {
 }
 const openDaily = (tab, id) => { try { S.dcTab = tab; S.dcOpen = id || ""; if (typeof navHome === "function") navHome("daily"); } catch (e) { /* stays here */ } };
 // what Daily Check said when the month's entry was made from here (Make the entry now: assistant-night payroll_now)
+// next-payroll-post-again: the month's parts Tally set aside in its Import Exceptions (Approve stopped: parkedStop), and the
+// way out, as the Bank page's two steps: "Deleted in Tally – post again" (a reason), FinCom reads Tally's day again after
+// that word, then "I deleted it from Tally's Import Exceptions and Tally does not have it – post again" (a reason): one
+// fresh copy, once (payrollPost.againOf). Only a member who may post (the Post button's rule); who and when kept on the draft
+const AGAIN_TITLE = { ask: "Set aside in Tally’s Import Exceptions", checking: "Checking Tally before anything is sent again", seen: "In Tally after all: nothing sent", notseen: "Tally does not have it", released: "Ready to post again, once" };
+function PostAgain({ co, ym, stop, busy, onPost, onShown }) {
+  const [st, setSt] = useState(null), [why, setWhy] = useState(""), [work, setWork] = useState(""), [said, setSaid] = useState(""), [tick, setTick] = useState(0);
+  const load = () => import("../../lib/asstEntries.js").then((A) => TPost.againLoad(co, ym, A)).then(setSt).catch(() => {});
+  useEffect(() => { let on = true; import("../../lib/asstEntries.js").then((A) => TPost.againLoad(co, ym, A)).then((x) => on && setSt(x)).catch(() => {}); return () => { on = false; }; }, [co.id, ym, stop, busy, tick]);
+  // still checking: looked at again every 15 seconds (FinCom asks the day again by itself), so it never waits in silence
+  useEffect(() => { if (!st || st.step !== "checking") return undefined; const t = setInterval(() => setTick((x) => x + 1), 15000); return () => clearInterval(t); }, [st && st.step]);
+  const shown = !(!st || st.step === "none" || (st.step === "ask" && !stop && !st.aside && !st.used));
+  // review of cd839fdce (3): the page's other words soften "leave the copy as it is" while this card is shown
+  useEffect(() => { if (onShown) onShown(shown); }, [shown]);
+  useEffect(() => () => { if (onShown) onShown(false); }, []);
+  if (!shown) return null;
+  const may = canWrite(), act = async (fn, then) => {
+    setWork(fn === "ask" ? "Keeping your word and asking the Tally computer to read Tally’s day…" : "Releasing…"); setSaid("");
+    const A = await import("../../lib/asstEntries.js");
+    const r = await (fn === "ask" ? TPost.againAsk : TPost.againConfirm)(co, ym, A, why).catch((x) => ({ ok: false, why: String((x && x.message) || x) }));
+    setWork(""); setSaid(r.ok ? r.words : r.why); if (r.ok) setWhy("");
+    await load();
+    if (r.ok && then) then();
+  };
+  const reason = (ph) => <label className="pr-again-why"><span>Reason (what you did in Tally; kept with your name)</span><input type="text" value={why} maxLength={400} onChange={(e) => setWhy(e.target.value)} placeholder={ph} data-again-why="" disabled={!!work || !!busy} /></label>;
+  return <div className={"pr-warn pr-again" + (st.step === "seen" ? " bad" : "")} data-post-again={st.step} role="status">
+    <p className="pr-line"><b>{AGAIN_TITLE[st.step] || ""}</b></p>
+    <p className="pr-line" data-again-words="">{st.words}</p>
+    {st.step === "ask" && (may ? <>{reason("Deleted FinCom’s copies from Import Exceptions on …")}<div className="pr-acts"><button type="button" className="btn small" disabled={!why.trim() || !!work || !!busy} onClick={() => act("ask")} data-again-ask="">Deleted in Tally – post again</button></div></>
+      : <p className="pr-line note">Only the owner or staff can say so.</p>)}
+    {st.step === "notseen" && (may ? <>{reason("Deleted them from Import Exceptions on …")}<div className="pr-acts"><button type="button" className="btn small primary" disabled={!why.trim() || !!work || !!busy} onClick={() => act("confirm", onPost)} data-again-confirm="">I deleted it from Tally’s Import Exceptions and Tally does not have it – post again</button></div></>
+      : <p className="pr-line note">Only the owner or staff can confirm it.</p>)}
+    {st.step === "released" && may && <div className="pr-acts"><button type="button" className="btn small primary" disabled={!!busy || !!work} onClick={onPost} data-again-post="">Post the one fresh copy now</button></div>}
+    {(work || said) && <p className="pr-line note" data-again-said="">{work || said}</p>}
+  </div>;
+}
 function NowSaid({ said, label }) {
   if (!said) return null;
   const k = said.kind;
@@ -458,6 +502,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const pd = payData(), [, kick] = useState(0), label = PS.monLabel(ym), mon = monName(ym), running = ym === nowYm();
   const [ent, setEnt] = useState(undefined), [busy, setBusy] = useState(""), [res, setRes] = useState(null), [setup, setSetup] = useState(undefined), [past, setPast] = useState([]), [creating, setCreating] = useState(false);
   const [said, setSaid] = useState(null), [tick, setTick] = useState(0), [keepAsk, setKeepAsk] = useState(null);
+  const [againOn, setAgainOn] = useState(false), sw = (x) => (againOn ? TPost.softParked(x) : x);
   // (re-review S2) one posting at a time from this page, whatever button started it (a second press while one goes: nothing)
   const postingRef = useRef(false), stopRun = useRef(false), alive = useRef(true);
   useEffect(() => { let on = true; setEnt(undefined); TPost.loadEntry(co.id, ym).then((x) => on && setEnt(x)); return () => { on = false; }; }, [co.id, ym, res, tick]);
@@ -910,7 +955,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const RUN = [["computer", "The Tally computer"], ["read", "Tally’s latest"], ["checks", "Checks"], ["twice", "Not booked twice"], ["post", "Post to Tally"]];
   const runList = steps && <ol className="pr-run" data-run={going2 ? "going" : run ? "ran" : "ready"} aria-live="polite">{RUN.map(([k, w], i) => { const x = steps[k] || { state: "later" };
     return <li key={k} className={"pr-run-i " + x.state} data-run-step={k} data-state={x.state}><span className="pr-run-mark" aria-hidden="true">{x.state === "done" ? <Check width={14} height={14} strokeWidth={2.5} /> : x.state === "bad" ? "!" : x.state === "note" ? "i" : x.state === "now" || x.state === "wait" ? <span className="pr-spin" /> : i + 1}</span>
-      <span className="pr-run-w"><b>{w}</b>{k === "twice" && dupsNow.length > 0 && !done ? null : x.words ? <span data-run-words="">{x.words}</span> : null}
+      <span className="pr-run-w"><b>{w}</b>{k === "twice" && dupsNow.length > 0 && !done ? null : x.words ? <span data-run-words="">{sw(x.words)}</span> : null}
         {k === "twice" && dupsNow.length > 0 && !done && <ul className="pr-list pr-dups" data-dups={dupsNow.length}>{dupsNow.map((d) => {
           if (d.kind === "journal") { const notIt = guardNow.include.some((x) => x.journal && String(x.vid) === String(d.vid)), isIn = !notIt && jIn[d.vid] === true;
             return <li key={"j" + d.vid} data-dup-journal={d.vid} data-dup-state={notIt ? "not-it" : isIn ? "in-it" : "ask"}><b>{TPost.dupWords(d, ym)}</b>{" "}
@@ -974,9 +1019,10 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {once && !done && <p className="pr-line pr-warn" data-once-undo="">{mon} goes to Tally as a journal this month only.{owner() ? <> <button type="button" className="linkbtn" disabled={!!busy} onClick={onUndoOnce} data-once-off="">Post it as a payroll voucher instead</button></> : " Only the owner can change it back."}</p>}
     {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all", false, true)} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
     <NowSaid said={said} label={label} />
+    {tally && !done && cloud && <PostAgain co={co} ym={ym} stop={!!((res && res.parkedStop) || (run && run.r && run.r.parkedStop))} busy={!!busy || going2} onPost={() => { if (!going2 && !busy) runAll(); }} onShown={setAgainOn} />}
     {res && !res.ok && res.why === UPDATED && <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p>}
-    {res && !res.ok && res.why !== UPDATED && !(waiting.length && nIn(res).length) && <Proof res={res} />}
-    {res && !res.ok && tally && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, res)}</p>}
+    {res && !res.ok && res.why !== UPDATED && !(waiting.length && nIn(res).length) && <Proof res={sw(res)} />}
+    {res && !res.ok && tally && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, sw(res))}</p>}
     {res && !res.ok && res.cloud && res.cloud.extra.length > 0 && canWrite() && (() => { const c = res.cloud, likes = c.extra.filter((x) => x.like), keeps = c.extra.filter((x) => !x.like);
       // (re-review N1) a row that looks like an employee already on the sheet (same code, PAN or a close name) is never kept:
       // it would pay them twice. Remove is then the suggested button; Keep keeps only the others (and, when the cloud holds
@@ -1087,13 +1133,23 @@ const openFor = (cid) => { const b = books(); return !!(b && b.cid === cid && !b
 // ---------------------------------------------------------------- the page
 // twinFix once a sheet read and month (it reads every row twice)
 const twins = new WeakMap();
+const drops = new WeakMap();
+function dropOf(st, m) { const c = drops.get(st); if (c && c.m === m) return c.v; const v = PS.dropTotalsPlan(st.rule, st.head, st.grid, st.hi, { month: m }); drops.set(st, { m, v }); return v; }
 function twinOf(st, m) { const c = twins.get(st); if (c && c.m === m) return c.v; const v = twinFix(st.rule, st.grid, st.hi, { month: m }); twins.set(st, { m, v }); return v; }
 export default function PayrollPage() {
   const co = CO();
   return co ? <PayrollFor co={co} key={co.id} /> : null;
 }
+// what FinCom's salary format is made with for this client: its pay heads in Tally (else the months kept here), the month
+// on the page, the client's name in the file's name
+function fincomFor(co, ym) {
+  const src = { heads: (payData() || {}).heads, rows: books().cid === co.id ? books().salary : [] }, heads = UT.payHeadsFor(src);
+  return { heads, from: heads.from, src, month: ym ? PS.monLabel(ym).replace(" ", "-") : "", client: co.name };
+}
 function PayrollFor({ co }) {
   const [st, setSt] = useState(null), [manual, setManual] = useState(false), [ym, setYm] = useState(curYm()), [ledgers, setLedgers] = useState([]), [kept, setKept] = useState(false), [sure, setSure] = useState(false), [drafts, setDrafts] = useState({}), [sureMade, setSureMade] = useState(null), [, kick] = useState(0), [made, setMade] = useState(false), [saved, setSaved] = useState(0), [remapId, setRemapId] = useState(""), [showRules, setShowRules] = useState(false);
+  // (review) the reading a layout was saved again from: a second press on it (a double click) saves nothing more
+  const resaved = useRef(null);
   const autoOpened = useRef("");
   const [open1, setOpen1] = useState(false), [open2, setOpen2] = useState(false), [copied, setCopied] = useState(null), [post, setPost] = useState({ state: "" }), [mtick, setMtick] = useState(0);
   useEffect(() => { let on = true; import("../../lib/asstEntries.js").then((A) => A.clientLedgers(co)).then((l) => { if (on && l) setLedgers(l.map((x) => x.name)); }).catch(() => {}); return () => { on = false; }; }, [co.id]);
@@ -1125,15 +1181,25 @@ function PayrollFor({ co }) {
         .map((t) => PS.monthOf(t.replace(/^[^a-z0-9]+/i, "").replace(/[_ ']+/g, "-").replace(/--+/g, "-"))).find(Boolean)
         || grid.slice(0, hi).flat().map((c) => (c instanceof Date ? PS.monthOf(c) : "")).find(Boolean) || "";
       const base = { file: String(f.name || "Salary sheet").replace(/\.[a-z]+$/i, ""), fileName: String(f.name || "Salary sheet"), grid, sheet: book.sheets.length > 1 ? sheet : "", hi, head, month: m0, sheetNote, onRepick: sheetNote ? () => take(f, { force: true }) : null };
+      // FinCom's own salary format: read by its columns directly (no layout to match, no AI), the example row left out; the
+      // checks and the steps after are every sheet's. One like it with a column taken out, renamed or added: the matching
+      // below, as any sheet, and the page says why
+      const fc = UT.recognise("payroll", head, book.fincom ? { kind: "payroll" } : null);
+      if (fc.ok) {
+        const ex = UT.dropExample("payroll", grid, hi), rule = UT.payrollRule(head, sheet, PS);
+        setSt(Object.assign(base, { grid: ex.grid }, PS.apply(rule, ex.grid, hi, { month: ym }), { step: "read", rule, how: "fincom", fincomNote: ex.note }));
+        return;
+      }
+      if (fc.near) base.fincomNote = fc.note;
       // the client's saved layout, then the firm's: the very layout, or one whose every mapped column is still here (the
       // columns it does not read named); Map again (from the list) shows the saved layout's columns on this sheet instead
       const found = PS.matchRule(head, sheet, co.payrollFormats, firmRules());
       if (found && remapId && found.rule.id === remapId) { setRemapId(""); setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(found.rule, head), remapOf: found.rule })); return; }
-      if (found) { const rule = found.rule; setSt(Object.assign(base, PS.apply(rule, grid, hi, { month: ym }), { step: "read", rule, how: "rule", from: found.from, added: found.added })); return; }
+      if (found) { const rule = found.rule; setSt(Object.assign({}, base, PS.apply(rule, grid, hi, { month: ym }), { step: "read", rule, how: "rule", from: found.from, added: found.added })); return; }
       // (review of d2663d70e) not read by a saved layout, but like one (85% of its headings): its columns filled in, to
       // check and save, FinCom's AI asked only if chosen
       const close = PS.closestRule(head, co.payrollFormats, firmRules());
-      if (close) { setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(close.rule, head), near: { name: close.rule.name, same: close.same, of: close.of } })); return; }
+      if (close) { setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(close.rule, head), near: { name: close.rule.name, same: close.same, of: close.of, missing: close.missing || [] } })); return; }
       await askAi(base);
     } catch (e) { say("Could not read that sheet: " + ((e && e.message) || e)); }
   };
@@ -1149,15 +1215,32 @@ function PayrollFor({ co }) {
   };
   const rows = st && st.step === "read" ? st.rows : null, chk = rows ? PS.check(rows) : null, month = chk ? chk.months[0] || "" : "";
   // (next-fix-payroll-tds) a layout reading the monthly rate where the sheet also has what was earned: offered the twins
-  const twin = rows && !chk.ok && st.rule && st.grid && !kept ? twinOf(st, st.month || ym) : null;
+  const twin = rows && !chk.ok && st.rule && st.grid && !kept && st.how !== "fincom" ? twinOf(st, st.month || ym) : null;
   const useTwin = () => {
-    if (!twin || !canWrite()) return;
+    if (!twin || !canWrite() || resaved.current === st) return;
+    resaved.current = st;
     putAside(co, st.rule, "mapped again", true);
     const rule = PS.makeRule(st.head, st.sheet, twin.mapping, { by: who(), name: st.rule.name });
     co.payrollFormats = (co.payrollFormats || []).concat([rule]); saveCo(co);
     if (typeof S === "object" && S.firm) { S.firm.payrollFormats = firmRules().concat([Object.assign(JSON.parse(JSON.stringify(rule)), { name: PS.layoutName(st.head) })]); saveFirm(); }
     setSt(Object.assign({}, st, PS.apply(rule, st.grid, st.hi, { month: st.month || ym }), { rule, how: "saved" }));
     say("The layout now reads " + twin.to.join(", ") + ".");
+  };
+  // (17-Dec-2026) a total the saved layout reads as a pay head: the layout saved again without it, on one press
+  // (review) only a column proven the total of the others, and only when the layout without it reads the sheet and every
+  // employee adds up (PS.dropTotalsPlan); else nothing is changed and the page says why
+  const dropPlan = rows && st.rule && st.grid && !kept && (st.totalCols || []).some((t) => t.proven) ? dropOf(st, st.month || ym) : null;
+  const dropTotals = () => {
+    if (!dropPlan || !canWrite() || resaved.current === st) return;
+    if (!dropPlan.ok) { say(dropPlan.why); return; }
+    resaved.current = st;
+    const words = dropPlan.cols.map((t) => "“" + t.label + "”").join(", ");
+    putAside(co, st.rule, "mapped again", true);
+    const rule = PS.makeRule(st.head, st.sheet, dropPlan.mapping, { by: who(), name: st.rule.name });
+    co.payrollFormats = (co.payrollFormats || []).concat([rule]); saveCo(co);
+    if (typeof S === "object" && S.firm) { S.firm.payrollFormats = firmRules().concat([Object.assign(JSON.parse(JSON.stringify(rule)), { name: PS.layoutName(st.head) })]); saveFirm(); }
+    setSt(Object.assign({}, st, { totalCols: null }, PS.apply(rule, st.grid, st.hi, { month: st.month || ym }), { rule, how: "saved" }));
+    say("The layout no longer reads " + words + ".");
   };
   // (review 7) a month kept before (for 24Q too) is replaced only once the person has seen it said
   const was = rows && !kept ? PS.replacing(books().salary, rows) : { n: 0 };
@@ -1233,7 +1316,8 @@ function PayrollFor({ co }) {
     // the month on the page kept already: the month picked opened as it is kept, or a fresh start
     if (st && (st.how === "kept" || kept)) { if (k) openKept(m, k.rows); else { setSt(null); setKept(false); setOpen1(false); setOpen2(false); } return; }
     setKept(false);
-    if (st && st.step === "read" && st.rule && st.grid && !(st.rule.map || {}).month && !(st.rule.map || {}).date) { setSt(Object.assign({}, st, PS.apply(st.rule, st.grid, st.hi, { month: m }))); return; }
+    // (FinCom's format with its Month column blank: the month picked reads it again too)
+    if (st && st.step === "read" && st.rule && st.grid && ((!(st.rule.map || {}).month && !(st.rule.map || {}).date) || (st.how === "fincom" && UT.monthBlank(st.grid, st.hi)))) { setSt(Object.assign({}, st, PS.apply(st.rule, st.grid, st.hi, { month: m }))); return; }
     if (k && !st) openKept(m, k.rows);
   };
   const once = month && (co.payrollJournal || {})[month];
@@ -1263,6 +1347,7 @@ function PayrollFor({ co }) {
   return <div className="pr" data-payroll="" data-preview={s1 && method ? (tally ? "tally" : "journal") : undefined}>
     {!manual && <div className="pr-top"><label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={(month || ym).slice(0, 4) + "-" + (month || ym).slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label></div>}
     <Steps now={now} items={items} />
+    {st && st.fincomNote && <p className="pr-line note" data-fincom-note="">{st.fincomNote}</p>}
     {/* 1. the salary sheet (or typed in, or copied): folded once kept */}
     {s1 && !open1 ? <SheetFolded co={co} st={Object.assign({}, st, { copied: st.copied })} rows={rows} chk={chk} onChange={() => setOpen1(true)} onFile={take} />
       : <>
@@ -1274,6 +1359,7 @@ function PayrollFor({ co }) {
             <button type="button" className="btn pr-way" onClick={() => openManual()} data-manual=""><PencilLine width={16} height={16} aria-hidden="true" />Enter by hand</button>
             <button type="button" className="btn pr-way" disabled={!last} onClick={copyLast} data-same-last=""><Copy width={16} height={16} aria-hidden="true" />Same as last month</button>
           </div>
+          <p className="pr-line note" data-fincom-format="payroll"><button type="button" className="linkbtn" data-fincom-dl="payroll" onClick={() => UT.download("payroll", fincomFor(co, ym))}>Download FinCom’s format</button>{" · an Excel with " + (UT.payHeadsFor(fincomFor(co, ym).src).from === "tally" ? "this client’s pay heads in Tally" : "a column for each pay head") + ". Filled in and uploaded here, it is read directly, with no columns to match."}</p>
           <p className="pr-line note" data-same-from="">{last ? "Same as last month copies " + monFull(last.ym) + (last.from === "tally" ? " from Tally’s payroll voucher" + (last.no ? " " + last.no : "") : ", kept with the books") + " into a table to change. Nothing is posted until you press Post."
             : "Nothing to copy yet: no earlier month is kept here or posted in Tally. Upload the salary sheet or enter it by hand; from next month, Same as last month copies this one."}</p>
           {liveRules(co).length > 0 && <button type="button" className="linkbtn" data-rules-open="" aria-expanded={showRules} onClick={() => setShowRules(!showRules)}>{liveRules(co).length} saved layout{liveRules(co).length === 1 ? "" : "s"}</button>}
@@ -1282,7 +1368,7 @@ function PayrollFor({ co }) {
         {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} onAi={() => askAi(st)} />)}
         {manual && <Manual co={co} ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} copied={copied && copied.words} onCancel={() => { setManual(false); setCopied(null); }}
           onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: copied ? "copied" : "manual", copied: copied && copied.words, rule: null }); }} />}
-        {rows && <Summary from={st.from} added={st.added} sheetNote={st.sheetNote} onRepick={st.onRepick} onRemap={st.rule && st.grid && (st.how === "rule" || st.how === "saved") ? () => setSt(Object.assign({}, st, { step: "map", mapping: PS.ruleMapping(st.rule, st.head), remapOf: st.rule })) : null} rows={rows} chk={chk} how={st.how} copied={st.copied} rule={st.rule} twin={twin} onTwin={useTwin} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
+        {rows && <Summary from={st.from} added={st.added} sheetNote={st.sheetNote} onRepick={st.onRepick} onRemap={st.rule && st.grid && (st.how === "rule" || st.how === "saved") ? () => setSt(Object.assign({}, st, { step: "map", mapping: PS.ruleMapping(st.rule, st.head), remapOf: st.rule })) : null} rows={rows} chk={chk} how={st.how} copied={st.copied} rule={st.rule} twin={twin} onTwin={useTwin} totalCols={st.totalCols} readOnce={st.readOnce} dropCols={dropPlan && dropPlan.ok ? dropPlan.cols : null} onDropTotals={dropPlan && dropPlan.ok ? dropTotals : null} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
         {rows && sure && was.n > 0 && <p className="pr-line pr-warn" data-replace-warn="">{PS.monLabel(was.months[0] || month)} already has {was.n} employee{was.n === 1 ? "" : "s"} kept with the books{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}. Keeping this sheet replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""} <button type="button" className="btn small" disabled={sureMade === undefined || !!opening} onClick={keep} data-keep-sure="">Replace them</button>{opening && <span className="note" data-opening="" role="status"> {opening}</span>} <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></p>}
         {s1 && open1 && <p className="pr-line"><button type="button" className="linkbtn" onClick={() => setOpen1(false)} data-fold="1">Done: fold step 1</button></p>}
       </>}

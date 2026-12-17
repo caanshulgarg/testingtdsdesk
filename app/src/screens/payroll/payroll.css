@@ -171,3 +171,9 @@
 .pr-wait-list li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin:6px 0}
 .pr-wait-fix{flex-basis:100%;color:var(--text-secondary);font-size:13px}
 .pr-journal-link{margin-left:auto;font-size:13px}
+/* next-payroll-post-again: the set-aside step (Deleted in Tally – post again) */
+.pr-again { margin: 10px 0; display: grid; gap: 6px; }
+.pr-again.bad { border-left-color: var(--bad, var(--warn)); }
+.pr-again-why { display: grid; gap: 4px; font-size: 13px; }
+.pr-again-why input { width: 100%; max-width: 520px; box-sizing: border-box; }
+.pr-again .pr-acts .btn { white-space: normal; text-align: left; }

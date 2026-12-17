@@ -11,6 +11,9 @@ import { paintTurn } from "./upProgress.js";
 import { forPage as aiColsFor } from "./aiColumns.js";
 // what makes two sheets the same layout: the tab's name without its month, the heading names shared (layoutKeys.js)
 import { tabKey, headSet, overlap, FIRM_NEAR, CLOSEST } from "./layoutKeys.js";
+// FinCom's own sales and purchase register formats (the owner, 17-Dec-2026): read directly, by their columns
+import * as UpT from "./upTemplates.js";
+const upt = () => (typeof UpT === "object" ? UpT : globalThis.UpTemplates || null);
 /* ================================================================== */
 /* A register uploaded as a sheet or JSON becomes entries to review   */
 /* ================================================================== */
@@ -138,6 +141,15 @@ const SheetFmt = {
   },
   // the official and marketplace formats FinCom knows by its own rules (no AI, no saving)
   builtin(head, side){
+    // FinCom's own register format, its very headings (upTemplates.js): read by its columns, nothing to match
+    const U = upt();
+    if (U && (side === "sales" || side === "purchase")){
+      const r = U.recognise(side, head);
+      if (r.ok) return U.registerFmt(side, head);
+      // (review of 43de28ddc) one like it, a column renamed or taken out: the matching its note promises, never a rule
+      // that reads a few of its columns ("Invoice number" made it the generic GST sales register, without its ledgers)
+      if (r.near) return null;
+    }
     const kind = MarketRead.detect(head);
     if (kind && side === "sales") return {id: "builtin:" + kind, name: ({amazon: "Amazon tax report", flipkart: "Flipkart sales report", shopify: "Shopify orders", generic: "GST sales register"})[kind], builtin: kind, side: "sales"};
     const h = head.map(x => this.norm(x)), has = n => h.some(x => x === n || x.includes(n));
@@ -709,6 +721,10 @@ const SheetFmt = {
       // formatted cell stretches to row 1,048,576)
       const wb = xlsxBook(await file.arrayBuffer(), {cellDates: true});
       const sheets = wb.SheetNames.map(n => ({n, grid: xlsxRows(wb.Sheets[n], {}, true)}));
+      // FinCom's own register format: its data sheet, by the hidden marker (its How to fill is no sheet to choose)
+      const U = upt(), mk = U && U.markerOf(sheets), own = mk && U.dataSheet(sheets);
+      if (own) return {kind: "grid", grid: own.grid, sheet: own.n, fincom: mk};
+      if (mk) sheets.splice(sheets.findIndex(x => U.isMarker(x)), 1);
       // a GSTR-2B workbook: its B2B sheet and its B2B-CDNR sheet (credit and debit notes) are both read; its amendment
       // sheets (B2BA, CDNRA) are named, to be looked at by a person, never posted by themselves
       const by = re => sheets.find(x => re.test(String(x.n).trim()) && x.grid.length > 1);
@@ -1451,8 +1467,28 @@ const SheetImport = {
       if (st.head.filter(Boolean).length < 2) throw new Error("No header row was found in " + f.name + ".");
       { const n = g.slice(st.hi + 1).filter(r => r && r.some(c => String(c == null ? "" : c).trim())).length; st.upLines = n; await say("Read " + n + " line" + (n === 1 ? "" : "s"), 40, "lines"); }
       const found = SheetFmt.find(st.head, st.read.sheet, S.coId, side);
+      // FinCom's own format of the other register: said, nothing read; one like this side's with a column taken out,
+      // renamed or added: read by the matching below, as any sheet, and the panel says why (st.fincomNote)
+      const U = upt(), other = side === "sales" ? "purchase" : side === "purchase" ? "sales" : "";
+      if (U && other && !(found && found.fmt.builtin === "fincom")){
+        if (U.recognise(other, st.head).ok) throw new Error("This is FinCom's " + other + " register format: upload it on " + (other === "sales" ? "Sales" : "Purchase") + ".");
+        const near = U.recognise(side, st.head, st.read.fincom);
+        if (near.near) st.fincomNote = near.note;
+      }
       if (found){
         st.how = found.how; st.fmt = found.fmt; st.fmtName = found.fmt.name;
+        if (found.fmt.builtin === "fincom"){
+          // its example row, left as it came, is left out (and said); the rest as any sheet's, checks and review the same
+          st.how = "fincom";
+          const ex = U.dropExample(side, g, st.hi);
+          if (ex.dropped){ st.fincomNote = ex.note; st.read.grid = ex.grid; }
+          st.usedMap = Object.assign({}, found.fmt.map);
+          await say("Making the " + (side === "sales" ? "invoices" : "bills") + "…", 55, "make");
+          st.docs = SheetFmt.apply(found.fmt, ex.grid, st.hi, CO(), side);
+          await say("Checking against Tally…", 80, "match");
+          if (S.sheetImp !== st) return;
+          return this.check();
+        }
         if (this.recon(side)) return this.reconStep();
         // a layout saved with the old, wrong columns (its ledger column read as the party's, though its values are not
         // parties in Tally; Voucher Type as the document type): the mapping is shown again, corrected by FinCom's rules

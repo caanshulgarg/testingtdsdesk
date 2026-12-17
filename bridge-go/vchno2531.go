@@ -6,7 +6,8 @@ package main
 // posts with no number (or an empty one) is given the next number of its type, only when all of these hold (else it goes
 // as sent, the reason logged and said in the result, numberWhy):
 //   - the type's numbering method, as the bridge last read it (FinComVoucherTypes, kept in vchtypes.json), is Manual
-//     (Automatic, Automatic (Manual Override), Multi-user Auto: Tally numbers it; not known yet: not numbered);
+//     (Automatic, Automatic (Manual Override), Multi-user Auto: Tally numbers it; not known yet: not numbered; 2.5.34,
+//     vchno2534.go: Automatic (Manual Override) is numbered too, a type not known is read again once and said);
 //   - FinCom did not leave numbering to Tally for the company (the voucher's noNumber: "Leave voucher numbers to Tally");
 //   - this computer keeps the company's copy (its day files) and the copy is not older than its last read; so a second
 //     computer posting into the same company, which keeps no copy, never numbers;
@@ -78,10 +79,11 @@ func vnTypesNote(company string, rows []any) {
 		if len(a) < 6 || str(a[3]) == "" {
 			continue
 		}
-		all[vnTypeKey(str(a[3]))] = M{"name": str(a[3]), "parent": str(a[4]), "method": str(a[5]), "at": nowS()}
+		all[vnTypeKey(str(a[3]))] = M{"name": str(a[3]), "parent": str(a[4]), "method": str(a[5]), "mid": toI64(a[1]), "at": nowS()} // 2.5.34: its MasterID, to read it alone again
 	}
 	_ = os.MkdirAll(filepath.Dir(f), 0o755)
 	_ = saveFile(f, jsonText(all))
+	vnRereadForget(company) // 2.5.34: the types read just now: a type still not known may be asked again (vchno2534.go)
 }
 
 // --- the copy's entries, each day file read once while it does not change
@@ -236,10 +238,12 @@ func nextVchNo(seen []vnEnt, ys, ye string, taken map[string]bool) (string, stri
 		return "", "the latest number of this type (" + latest + ") has no digits to count on"
 	}
 	var group [][]string
+	var groupNo []string // 2.5.34: each one's number as written, for the words of an outlier
 	for _, n := range nos {
 		k, r := vnSkel(n)
 		if k == sk && len(r) == len(runs) {
 			group = append(group, r)
+			groupNo = append(groupNo, n)
 		} else if strings.Join(r, ",") == strings.Join(runs, ",") {
 			return "", "the numbers of this type differ by letters (" + n + ", " + latest + "), so the next one is not certain"
 		}
@@ -275,16 +279,24 @@ func nextVchNo(seen []vnEnt, ys, ye string, taken map[string]bool) (string, stri
 		return "", "the number is too long to count on (" + latest + ")"
 	}
 	var top int64
-	for _, r := range group {
+	var serials []vnSerial
+	for gi, r := range group {
 		same := true
 		for i := range runs {
 			if i != idx && r[i] != runs[i] {
 				same = false
 			}
 		}
-		if n, err := strconv.ParseInt(r[idx], 10, 64); err == nil && same && len(r[idx]) <= vnMaxDigits && n > top {
-			top = n
+		if n, err := strconv.ParseInt(r[idx], 10, 64); err == nil && same && len(r[idx]) <= vnMaxDigits {
+			serials = append(serials, vnSerial{n, groupNo[gi]})
+			if n > top {
+				top = n
+			}
 		}
+	}
+	// 2.5.34: the year's numbers jump (1 to 11, then 132313 typed by hand): which series comes next is the owner's call
+	if w := vnOutlier(serials); w != "" {
+		return "", w
 	}
 	parts := strings.Split(sk, "\x00")
 	for n := top + 1; n < top+100000; n++ {
@@ -368,7 +380,14 @@ type vnGiven struct {
 // above what this computer's copy and its own postings since account for (a change made in Tally meanwhile could hold
 // a number the copy does not know)
 func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M, map[string]vnGiven, map[string]string) {
-	given, why := map[string]vnGiven{}, map[string]string{}
+	o := vnFill(0, company, items, preAlt, preKnown)
+	return o.items, o.given, o.why
+}
+
+// 2.5.34: fillVchNumbers with Tally's port (a type whose numbering is not known here is read again once, in the posting's
+// turn: vchno2534.go), and the numbering method seen for every voucher that wanted a number (id -> method, "" not known)
+func vnFill(port int, company string, items []M, preAlt int64, preKnown bool) vnFillOut {
+	given, why, methods, hold := map[string]vnGiven{}, map[string]string{}, map[string]string{}, map[string]bool{}
 	need := false
 	for _, it := range items {
 		if !truthy(it["noNumber"]) && vnWants(str(it["xml"])) != "" {
@@ -376,7 +395,12 @@ func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M
 		}
 	}
 	if !need {
-		return items, given, why
+		return vnFillOut{items, given, why, methods, hold}
+	}
+	// before the lock (the read notes the types under it); (the review) not when this computer's copy rules numbering out
+	reread := map[string]vnReread{}
+	if cw, _ := vnCopyWhy(company); cw == "" && preKnown {
+		reread = vnRereadUnknown(port, company, items)
 	}
 	vnMu.Lock()
 	defer vnMu.Unlock()
@@ -416,13 +440,14 @@ func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M
 		d, vt := voucherDateType(x)
 		tk := vnTypeKey(vt)
 		method := strings.TrimSpace(str(obj(types[tk])["method"]))
+		methods[id] = method
 		no, w := "", ""
 		fs, ys, ye := vnFY(d)
 		switch {
-		case method == "":
-			w = "how Tally numbers this voucher type is not known on this computer yet (its masters are read at the next Update now)"
-		case !strings.EqualFold(method, "Manual"):
-			continue // Tally numbers it (Automatic, Automatic (Manual Override), Multi-user Auto): sent as it is, no word
+		case vnMethodOf(method) == vnByTally:
+			continue // 2.5.34: Tally numbers it (Automatic, Multi-user Auto) or keeps no number (None): sent as it is, no word
+		case vnMethodOf(method) == vnUnknown:
+			w = vnUnknownWhy(method, reread[tk]) // 2.5.34: never silent (read again once first: vnRereadUnknown)
 		case fs == "":
 			w = "the entry has no date to find its financial year"
 		case copyWhy != "":
@@ -478,8 +503,16 @@ func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M
 		}
 		if w != "" {
 			why[id] = "Tally numbers " + vt + " by hand; FinCom could not work out the next number: " + w + "."
-			if method == "" {
+			if vnMethodOf(method) == vnUnknown {
 				why[id] = "FinCom sent no voucher number for " + vt + ", and " + w + "."
+			} else if strings.HasPrefix(w, vnOutlierLead) {
+				why[id] = "Tally numbers " + vt + " by hand; FinCom could not work out the next number: Tally's " + vt + " numbers this year go " + strings.TrimPrefix(w, vnOutlierLead) + "."
+			}
+			if vnMethodOf(method) == vnByHand && !vnSolvable(why[id]) {
+				// (the review of 3287e9cbf) no read of Tally gives it a number: not sent, so Tally holds no copy of it
+				hold[id] = true
+				writeLog("Posting: entry " + id + " (" + vt + ", " + d + ") NOT SENT: " + why[id])
+				continue
 			}
 			writeLog("Posting: entry " + id + " (" + vt + ", " + d + ") sent without a voucher number: " + why[id])
 			continue
@@ -487,7 +520,8 @@ func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M
 		nx, ok := vnPut(x, no)
 		if !ok {
 			why[id] = "Tally numbers " + vt + " by hand; FinCom could not place the number in the entry."
-			writeLog("Posting: entry " + id + ": " + why[id])
+			hold[id] = true // (the review) not sent: Tally would only set it aside
+			writeLog("Posting: entry " + id + " NOT SENT: " + why[id])
 			continue
 		}
 		c := M{}
@@ -512,15 +546,15 @@ func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M
 	// not written: nothing numbered
 	if len(given) > 0 {
 		if err := saveFile(vnFilledFile(), jsonText(filled)); err != nil {
-			for id, g := range given {
-				why[id] = "FinCom could not keep the voucher number on this computer (" + err.Error() + ")"
-				_ = g
+			for id := range given {
+				why[id] = "Tally numbers " + or(str(obj(types[given[id].tk])["name"]), "this voucher type") + " by hand; FinCom could not keep the voucher number on this computer (" + err.Error() + ")"
+				hold[id] = true // (the review) not sent: Tally would only set it aside
 			}
 			writeLog("Posting: vchno-filled.json could not be written; the entries go without voucher numbers")
-			return items, map[string]vnGiven{}, why
+			return vnFillOut{items, map[string]vnGiven{}, why, methods, hold}
 		}
 	}
-	return out, given, why
+	return vnFillOut{out, given, why, methods, hold}
 }
 
 // own postings since the copy's last read: Tally's voucher counter right after them (the counter before a request
@@ -586,10 +620,15 @@ func vnTypeForget(company, name string) {
 	if all == nil {
 		return
 	}
-	if _, ok := all[vnTypeKey(name)]; ok {
-		delete(all, vnTypeKey(name))
+	if e, ok := all[vnTypeKey(name)]; ok {
+		// 2.5.34: its MasterID kept (no method: not known), so it alone is read again (vchno2534.go)
+		if mid := toI64(obj(e)["mid"]); mid > 0 {
+			all[vnTypeKey(name)] = M{"name": str(obj(e)["name"]), "mid": mid, "forgotAt": nowS()}
+		} else {
+			delete(all, vnTypeKey(name))
+		}
 		_ = saveFile(f, jsonText(all))
-		writeLog("Posting: the voucher type " + name + " was altered: how Tally numbers it is read again with the masters")
+		writeLog("Posting: how Tally numbers the voucher type " + name + " is not known any more: it is read again")
 	}
 }
 
