@@ -449,13 +449,17 @@ const openDaily = (tab, id) => { try { S.dcTab = tab; S.dcOpen = id || ""; if (t
 // that word, then "I deleted it from Tally's Import Exceptions and Tally does not have it – post again" (a reason): one
 // fresh copy, once (payrollPost.againOf). Only a member who may post (the Post button's rule); who and when kept on the draft
 const AGAIN_TITLE = { ask: "Set aside in Tally’s Import Exceptions", checking: "Checking Tally before anything is sent again", seen: "In Tally after all: nothing sent", notseen: "Tally does not have it", released: "Ready to post again, once" };
-function PostAgain({ co, ym, stop, busy, onPost }) {
+function PostAgain({ co, ym, stop, busy, onPost, onShown }) {
   const [st, setSt] = useState(null), [why, setWhy] = useState(""), [work, setWork] = useState(""), [said, setSaid] = useState(""), [tick, setTick] = useState(0);
   const load = () => import("../../lib/asstEntries.js").then((A) => TPost.againLoad(co, ym, A)).then(setSt).catch(() => {});
   useEffect(() => { let on = true; import("../../lib/asstEntries.js").then((A) => TPost.againLoad(co, ym, A)).then((x) => on && setSt(x)).catch(() => {}); return () => { on = false; }; }, [co.id, ym, stop, busy, tick]);
   // still checking: looked at again every 15 seconds (FinCom asks the day again by itself), so it never waits in silence
   useEffect(() => { if (!st || st.step !== "checking") return undefined; const t = setInterval(() => setTick((x) => x + 1), 15000); return () => clearInterval(t); }, [st && st.step]);
-  if (!st || st.step === "none" || (st.step === "ask" && !stop && !st.aside && !st.used)) return null;
+  const shown = !(!st || st.step === "none" || (st.step === "ask" && !stop && !st.aside && !st.used));
+  // review of cd839fdce (3): the page's other words soften "leave the copy as it is" while this card is shown
+  useEffect(() => { if (onShown) onShown(shown); }, [shown]);
+  useEffect(() => () => { if (onShown) onShown(false); }, []);
+  if (!shown) return null;
   const may = canWrite(), act = async (fn, then) => {
     setWork(fn === "ask" ? "Keeping your word and asking the Tally computer to read Tally’s day…" : "Releasing…"); setSaid("");
     const A = await import("../../lib/asstEntries.js");
@@ -490,6 +494,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const pd = payData(), [, kick] = useState(0), label = PS.monLabel(ym), mon = monName(ym), running = ym === nowYm();
   const [ent, setEnt] = useState(undefined), [busy, setBusy] = useState(""), [res, setRes] = useState(null), [setup, setSetup] = useState(undefined), [past, setPast] = useState([]), [creating, setCreating] = useState(false);
   const [said, setSaid] = useState(null), [tick, setTick] = useState(0), [keepAsk, setKeepAsk] = useState(null);
+  const [againOn, setAgainOn] = useState(false), sw = (x) => (againOn ? TPost.softParked(x) : x);
   // (re-review S2) one posting at a time from this page, whatever button started it (a second press while one goes: nothing)
   const postingRef = useRef(false), stopRun = useRef(false), alive = useRef(true);
   useEffect(() => { let on = true; setEnt(undefined); TPost.loadEntry(co.id, ym).then((x) => on && setEnt(x)); return () => { on = false; }; }, [co.id, ym, res, tick]);
@@ -942,7 +947,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const RUN = [["computer", "The Tally computer"], ["read", "Tally’s latest"], ["checks", "Checks"], ["twice", "Not booked twice"], ["post", "Post to Tally"]];
   const runList = steps && <ol className="pr-run" data-run={going2 ? "going" : run ? "ran" : "ready"} aria-live="polite">{RUN.map(([k, w], i) => { const x = steps[k] || { state: "later" };
     return <li key={k} className={"pr-run-i " + x.state} data-run-step={k} data-state={x.state}><span className="pr-run-mark" aria-hidden="true">{x.state === "done" ? <Check width={14} height={14} strokeWidth={2.5} /> : x.state === "bad" ? "!" : x.state === "note" ? "i" : x.state === "now" || x.state === "wait" ? <span className="pr-spin" /> : i + 1}</span>
-      <span className="pr-run-w"><b>{w}</b>{k === "twice" && dupsNow.length > 0 && !done ? null : x.words ? <span data-run-words="">{x.words}</span> : null}
+      <span className="pr-run-w"><b>{w}</b>{k === "twice" && dupsNow.length > 0 && !done ? null : x.words ? <span data-run-words="">{sw(x.words)}</span> : null}
         {k === "twice" && dupsNow.length > 0 && !done && <ul className="pr-list pr-dups" data-dups={dupsNow.length}>{dupsNow.map((d) => {
           if (d.kind === "journal") { const notIt = guardNow.include.some((x) => x.journal && String(x.vid) === String(d.vid)), isIn = !notIt && jIn[d.vid] === true;
             return <li key={"j" + d.vid} data-dup-journal={d.vid} data-dup-state={notIt ? "not-it" : isIn ? "in-it" : "ask"}><b>{TPost.dupWords(d, ym)}</b>{" "}
@@ -1006,10 +1011,10 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {once && !done && <p className="pr-line pr-warn" data-once-undo="">{mon} goes to Tally as a journal this month only.{owner() ? <> <button type="button" className="linkbtn" disabled={!!busy} onClick={onUndoOnce} data-once-off="">Post it as a payroll voucher instead</button></> : " Only the owner can change it back."}</p>}
     {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all", false, true)} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
     <NowSaid said={said} label={label} />
-    {tally && !done && cloud && <PostAgain co={co} ym={ym} stop={!!((res && res.parkedStop) || (run && run.r && run.r.parkedStop))} busy={!!busy || going2} onPost={() => { if (!going2 && !busy) runAll(); }} />}
+    {tally && !done && cloud && <PostAgain co={co} ym={ym} stop={!!((res && res.parkedStop) || (run && run.r && run.r.parkedStop))} busy={!!busy || going2} onPost={() => { if (!going2 && !busy) runAll(); }} onShown={setAgainOn} />}
     {res && !res.ok && res.why === UPDATED && <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p>}
-    {res && !res.ok && res.why !== UPDATED && !(waiting.length && nIn(res).length) && <Proof res={res} />}
-    {res && !res.ok && tally && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, res)}</p>}
+    {res && !res.ok && res.why !== UPDATED && !(waiting.length && nIn(res).length) && <Proof res={sw(res)} />}
+    {res && !res.ok && tally && res.why !== UPDATED && <p className="pr-line" data-account="">{TPost.accountWords(rows.length, sw(res))}</p>}
     {res && !res.ok && res.cloud && res.cloud.extra.length > 0 && canWrite() && (() => { const c = res.cloud, likes = c.extra.filter((x) => x.like), keeps = c.extra.filter((x) => !x.like);
       // (re-review N1) a row that looks like an employee already on the sheet (same code, PAN or a close name) is never kept:
       // it would pay them twice. Remove is then the suggested button; Keep keeps only the others (and, when the cloud holds

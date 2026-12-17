@@ -39,8 +39,9 @@ JOBS = [{"id": "j-ui-0003", "status": "done", "company": "Sample Works Pvt Ltd",
 MORE = """([items, jobs]) => { const F = window.__f; F.items = JSON.parse(JSON.stringify(items)); F.dayAt = "2026-12-16T12:05:00.000Z"; F.days = [];
   TCloud.st = TCloud.st || {}; TCloud.st.c1 = Object.assign({}, TCloud.st.c1, {books: [{book: "b1", from: "2026-04-01"}]});
   TCloud.rpc = async (fn, a) => { F.rpc.push(fn); if (fn === "tally_post_day_again") { F.days.push((a.p_days || []).join(",")); return {ok: true}; } if (fn === "tally_days_read_at") return []; return {ok: true}; };
-  const api = Cloud.api;
-  Cloud.api = async (path, o2) => { path = String(path); if (path.startsWith("tally_post_jobs") || path.startsWith("tally_post_ids")) return path.startsWith("tally_post_ids") ? [{job_id: "j-ui-0003", created_at: "2026-12-16T11:59:39Z"}] : JSON.parse(JSON.stringify(jobs)); return api(path, o2); };
+  const api = Cloud.api, ids = {"dc-tp-202611-c1-p1": [{job_id: "j-ui-0001", created_at: "2026-12-15T11:28:42Z", accepted_at: "2026-12-15T11:28:50Z"}],
+    "dc-tp-202611-c1-p2": [{job_id: "j-ui-0002", created_at: "2026-12-16T06:09:30Z", accepted_at: "2026-12-16T06:09:46Z"}], "dc-tp-202611-c1-p3": [{job_id: "j-ui-0003", created_at: "2026-12-16T11:59:39Z", accepted_at: "2026-12-16T11:59:47Z"}]};
+  Cloud.api = async (path, o2) => { path = String(path); if (path.startsWith("tally_post_jobs") || path.startsWith("tally_post_ids")) return path.startsWith("tally_post_ids") ? (ids[decodeURIComponent((path.match(/fincom_id=eq\\.([^&]+)/) || [])[1] || "")] || []) : JSON.parse(JSON.stringify(jobs)); return api(path, o2); };
   if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; }
   S.booksTab = "sales"; render(); setTimeout(() => { S.booksTab = "payroll"; render(); }, 50); return true; }"""
 REMOUNT = "() => { S.booksTab = 'sales'; render(); setTimeout(() => { S.booksTab = 'payroll'; render(); }, 50); return true; }"
@@ -68,6 +69,7 @@ try:
         ok("Set aside in Tally’s Import Exceptions" in w and "3 times" in w and pg.locator("[data-again-ask]").count() == 1 and pg.locator("[data-again-ask]").is_disabled(),
            "step 3 says the three copies are set aside, with ‘Deleted in Tally – post again’ (off until a reason is given): " + w[:220])
         ok(not re.search(r"MADEUP-PC|madeup\.login", pg.inner_text("[data-step=post]")), "no computer name or login on the page")
+        ok("Leave the copy Tally set aside" not in pg.inner_text("[data-step=post]"), "while the card is shown, no “leave the copy as it is” beside it")
         shot(pg, "1-ask")
         print("== 2. the word: kept, the day asked; checking")
         pg.fill("[data-again-why]", "Deleted FinCom’s three copies from Import Exceptions on 17-Dec")
@@ -82,7 +84,7 @@ try:
         pg.evaluate("() => { window.__f.dayAt = new Date().toISOString(); return true; }"); pg.wait_for_timeout(1100)
         pg.evaluate(REMOUNT); wait_state(pg, "notseen")
         w = G["txt"](pg, "[data-post-again]")
-        ok("Tally does not have any of the 3 copies" in w and pg.locator("[data-again-confirm]").count() == 1, "the second step offered: " + w[:240])
+        ok("Tally does not have any of the 3 copies" in w and "accept only ONE copy" in w and "accept it in Tally instead" not in w and pg.locator("[data-again-confirm]").count() == 1, "the second step offered: " + w[:400])
         pg.fill("[data-again-why]", "Deleted all three; none in Import Exceptions now")
         shot(pg, "3-notseen")
         pg.evaluate(G["GATE"]); pg.click("[data-again-confirm]")

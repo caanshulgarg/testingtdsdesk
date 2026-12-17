@@ -34,13 +34,22 @@ function world(o = {}) {
     Drafts: { get: (cid, i) => drafts[i] || null, load: async () => Object.values(drafts), save: async (cid, d, what) => { drafts[d.id] = JSON.parse(JSON.stringify(d)); log.push("save " + d.id + ": " + what); return true; } },
   };
   const exc = (k, extra) => Object.assign({ id: id(k), ok: false, accepted: true, needsReview: true, outcomeUnknown: true, created: 0, altered: 0, errors: 0, exceptions: 1, batchN: 1, message: SAID }, extra || {});
-  const jobs = o.jobs || [{ id: "j-pa-0003", status: "done", company: "ZZ Made Up Traders", created_at: "2026-12-16T11:59:39Z",
-    results: [exc(1, o.p1 || { message: SAID + ": Cost Centre 'Asha Verma' does not exist!", lineError: ["Cost Centre 'Asha Verma' does not exist!"] }), exc(2), exc(3)] }];
+  // each copy in its own posting, as staging has them: Tally's answer stamped accepted_at on its id row (a set-aside copy is
+  // "accepted" by Tally's import too), before FinCom held the copy; no match, no voucher in Tally's reply
+  const job = (k, at, r) => ({ id: "j-pa-000" + k, status: "done", company: "ZZ Made Up Traders", created_at: at, updated_at: iso(Date.parse(at) + 9000), results: [r] });
+  const jobs = o.jobs || [job(1, "2026-12-15T11:28:42Z", exc(1, o.p1 || { message: SAID + ": Cost Centre 'Asha Verma' does not exist!", lineError: ["Cost Centre 'Asha Verma' does not exist!"] })),
+    job(2, "2026-12-16T06:09:30Z", exc(2)), job(3, "2026-12-16T11:59:39Z", exc(3))];
+  const idRows = jobs.map((j) => ({ job_id: j.id, fincom_id: j.results[0].id, created_at: j.created_at, accepted_at: iso(Date.parse(j.created_at) + 8000), matched_at: null, reply_vch: null }));
+  const q = (p, k) => decodeURIComponent((String(p).match(new RegExp(k + "=(?:eq\\.|in\\.\\()([^&)]+)")) || [])[1] || "");
   const answer = o.answer || ((v) => ({ id: v.id, ok: true, created: 1, vchId: "9" + posts.length, vchNumber: "PR-" + posts.length, word: "In Tally" }));
   const g = { tallyVia: () => "cloud", Bridge: { st: { version: "2.5.32" }, post: async (pl) => { posts.push(pl); log.push("post " + pl.vouchers.map((v) => v.id).join(",")); return { ok: true, results: [answer(pl.vouchers[0], posts.length)] }; } },
-    TCloud: { on: () => true, has: () => true, postThrough: () => ({ version: o.version || "2.5.32", computer: "MADEUP-PC" }), rpc: async (fn, a) => { rpcs.push(fn + " " + (a.p_id || (a.p_days || []).join(","))); return { ok: true }; } },
-    Cloud: { api: async (p) => (/^night_entries/.test(String(p)) ? [JSON.parse(JSON.stringify(E()))] : jobs) } };
-  const rpc = async (fn) => { log.push(fn); return { ok: true }; };
+    TCloud: { on: () => true, has: () => true, postThrough: () => ({ version: o.version || "2.5.32", computer: "MADEUP-PC" }), rpc: async (fn, a) => { rpcs.push(fn + " " + (a.p_id || (a.p_days || []).join(","))); return (fn === "tally_post_withdraw" && o.withdraw && o.withdraw(a)) || { ok: true }; } },
+    Cloud: { api: async (p) => {
+      if (/^night_entries/.test(String(p))) return [JSON.parse(JSON.stringify(E()))];
+      if (/^tally_post_ids/.test(String(p))) { const f = q(p, "fincom_id"); return idRows.filter((r) => !f || r.fincom_id === f); }
+      if (/^tally_post_jobs/.test(String(p))) { const f = q(p, "id").split(","); return jobs.filter((j) => f.includes(j.id)); }
+      return jobs; } } };
+  const rpc = async (fn, a) => { log.push(fn); if (o.onRpc) await o.onRpc(fn, a, drafts); return { ok: true }; };
   const month = { dayAt: { [DAY]: o.readAt || iso(Date.now() - 60000) }, parts: {} };
   const env = { g, A, rpc, co: { id: "c1", payrollMethod: { value: "tally" }, payHeadPlan: { "earn:Basic": "Basic Pay" } }, recheck: async () => "", books: { salary: ROWS },
     pay: { employees: o.emps || EMPS, heads: HEADS, allocs: o.allocs || [] }, readMonth: async () => JSON.parse(JSON.stringify(month)) };
@@ -60,7 +69,7 @@ function world(o = {}) {
   const step = (now) => TPost.againLoad(co, "202610", A, g, { readMonth: env.readMonth, now, askDay });
   const say = (why, now) => TPost.againAsk(co, "202610", A, why, g, { now, askDay: async (c, ds) => { ask.push("force " + c + ":" + ds.join(",")); return { asked: ds }; } });
   const confirm = (why, now) => TPost.againConfirm(co, "202610", A, why, g, { readMonth: env.readMonth, now });
-  return { log, drafts, posts, rpcs, env, A, g, month, ask, step, say, confirm };
+  return { log, drafts, posts, rpcs, env, A, g, month, ask, step, say, confirm, jobs, idRows };
 }
 const sent = (w) => w.posts.map((p) => p.vouchers[0].id).join(",");
 
@@ -209,6 +218,106 @@ console.log("4. a master Tally named missing, still missing: not sent, said plai
   await w.say("Deleted them", tWord); w.month.dayAt[DAY] = iso(tWord + 4000); await w.confirm("Deleted them", tWord + 5000);
   const r = await TPost.approveTallyPayroll(E(), w.env);
   ok(!r.ok && !w.posts.length && /older than 2\.5\.31/.test(r.why) && /Your word that the copies were deleted stays/.test(r.why) && !(w.drafts[id(3)].postAgain || {}).usedAt, "the bridge older than 2.5.31: not sent, the release kept: " + r.why);
+}
+
+// review of cd839fdce: the release's own guards right before the one fresh send
+const released = async (o) => {
+  const w = world(o);
+  if (o && o.before) o.before(w);
+  await TPost.approveTallyPayroll(E(), w.env);
+  const tWord = Date.now() + 1000;
+  await w.say("Deleted them", tWord); w.month.dayAt[DAY] = iso(tWord + 4000); await w.confirm("Deleted them", tWord + 5000);
+  return { w, readAt: tWord + 4000 };
+};
+const usedOf = (w) => (w.drafts[id(3)].postAgain || {}).usedAt;
+console.log("5. a copy the cloud sent again after the read (settle, recheck or a Retry): nothing sent, said plainly");
+{
+  // the cloud queued old p3 again after the read (a hand-back or a Retry): live in the queue
+  const { w } = await released();
+  w.jobs[2].status = "waiting";
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && !usedOf(w) && /Nothing was sent/.test(r.why || ""), "p3's posting waiting again in FinCom's cloud: p4 not sent, the release not used: " + r.why);
+}
+{
+  // ... and already finished: Tally booked it (created 1) and the posting moved after the read; the day read not repeated
+  const { w, readAt } = await released();
+  Object.assign(w.jobs[2], { status: "done", updated_at: iso(readAt + 2000), results: [{ id: id(3), ok: true, created: 1, vchId: "77", word: "In Tally" }] });
+  const r = await TPost.approveTallyPayroll(E(), w.env), s = await w.step();
+  ok(!r.ok && !w.posts.length && !usedOf(w) && /Part 1 \(dc-tp-202610-c1-p3\)/.test(r.why || "") && /Nothing was sent/.test(r.why || ""), "p3 booked by a re-send after the read: p4 not sent, said: " + r.why);
+  ok(s.step === "ask" && /was not used/.test(s.words) && /Deleted in Tally – post again/.test(s.words), "the release no longer counts: the step asks for a new word after a fresh look: " + s.words);
+}
+{
+  // a new posting of p3 made after it was held (a Retry), answered with a voucher created
+  const { w, readAt } = await released();
+  w.jobs.push({ id: "j-pa-0009", status: "done", company: "ZZ Made Up Traders", created_at: iso(readAt - 100), updated_at: iso(readAt - 50), results: [{ id: id(3), ok: false, created: 1, exceptions: 0 }] });
+  w.idRows.push({ job_id: "j-pa-0009", fincom_id: id(3), created_at: iso(readAt - 100), accepted_at: null, matched_at: null, reply_vch: null });
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && !usedOf(w), "a second posting of p3 that created a voucher: p4 not sent: " + r.why);
+}
+{
+  // FinCom's read-back matched p2 (matched_at), or Tally's reply named a voucher (reply_vch), or Tally accepted it again
+  for (const [k, v] of [["matched_at", () => iso(Date.now())], ["reply_vch", () => "1234"], ["accepted_at", () => iso(Date.now() + 60000)]]) {
+    const { w } = await released();
+    w.idRows[1][k] = v();
+    const r = await TPost.approveTallyPayroll(E(), w.env);
+    ok(!r.ok && !w.posts.length && !usedOf(w) && /dc-tp-202610-c1-p2/.test(r.why || ""), "p2's id row has " + k + " since it was held: p4 not sent: " + r.why);
+  }
+}
+{
+  // the cloud not readable just now: never read toward sending
+  const { w } = await released();
+  const api = w.g.Cloud.api;
+  w.g.Cloud.api = async (p) => { if (/^tally_post_ids/.test(String(p)) && w.log.includes("entry_claim")) throw new Error("network down"); return api(p); };
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && !usedOf(w) && /could not read/i.test(r.why || "") && w.log.includes("entry_release"), "FinCom's cloud not readable after the claim: nothing sent, the entry released: " + r.why);
+}
+console.log("6. the release read again after the claim: two pages never send it twice");
+{
+  // another page used the release between this page's read and its claim
+  const { w } = await released({ onRpc: async (fn, a, drafts) => { if (fn === "entry_claim" && drafts[id(3)].postAgain && drafts[id(3)].postAgain.confirmedAt) { const d = JSON.parse(JSON.stringify(drafts[id(3)])); d.postAgain.usedAt = iso(Date.now()); d.postAgain.usedFor = [id(4)]; drafts[id(3)] = d; } } });
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && /already used|another/i.test(r.why || "") && w.log.includes("entry_release"), "the release used by another page meanwhile: nothing sent, said: " + r.why);
+}
+{
+  const { w } = await released({ onRpc: async (fn, a, drafts) => { if (fn === "entry_claim" && drafts[id(3)].postAgain && drafts[id(3)].postAgain.confirmedAt) { const d = JSON.parse(JSON.stringify(drafts[id(3)])); d.postAgain.confirmedAt = iso(Date.now() + 9000); drafts[id(3)] = d; } } });
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length, "the release confirmed again elsewhere meanwhile: nothing sent: " + r.why);
+}
+console.log("7. every copy withdrawn before any is saved as retired; the cloud's wait said plainly");
+{
+  const busy = { ok: false, busy: true, error: "a check of Tally of its own is not settled yet" };
+  const { w } = await released({ before: (w) => { delete w.drafts[id(2)].retiredBy; }, withdraw: (a) => (a.p_id === id(3) ? busy : null) });
+  const r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && !w.drafts[id(2)].retiredBy && !w.drafts[id(3)].retiredBy, "p3 cannot be withdrawn yet: neither p2 nor p3 saved as retired: " + JSON.stringify(w.drafts[id(2)].retiredBy || null));
+  ok(/Tally computer/.test(r.why || "") && /nothing (is|will be) sent twice/i.test(r.why || "") && /FinCom Bridge is running/.test(r.why || "") && !/settles that by itself/.test(r.why || ""), "the cloud's wait said as what FinCom waits for: " + r.why);
+}
+console.log("8. the words");
+{
+  // a release marked used, then the page closed before anything was sent: never "FinCom sent p4"
+  const { w } = await released();
+  Object.assign(w.drafts[id(3)].postAgain, { usedAt: iso(Date.now()), usedFor: [id(4)] });
+  let s = await w.step();
+  ok(s.step === "ask" && !/FinCom sent dc-tp-202610-c1-p4/.test(s.words) && /nothing was sent/i.test(s.words), "used but never sent (no draft, no posting of p4): said so: " + s.words);
+  w.jobs.push({ id: "j-pa-0010", status: "done", company: "ZZ Made Up Traders", created_at: iso(Date.now()), results: [] });
+  w.idRows.push({ job_id: "j-pa-0010", fincom_id: id(4), created_at: iso(Date.now()) });
+  s = await w.step();
+  ok(s.step === "ask" && !/nothing was sent/i.test(s.words) && /p4/.test(s.words), "a posting of p4 in FinCom's cloud with no draft: not called unsent: " + s.words);
+}
+{
+  const w = world();
+  await TPost.approveTallyPayroll(E(), w.env);
+  const tWord = Date.now() + 1000;
+  await w.say("Deleted them", tWord); w.month.dayAt[DAY] = iso(tWord + 4000);
+  const s = await w.step();
+  ok(s.step === "notseen" && !/accept it in Tally instead/.test(s.words) && /only one/i.test(s.words) && /delete/i.test(s.words), "not seen: never ‘accept it’ for many copies; accept only one and delete the others: " + s.words);
+  w.month.parts[id(2)] = { found: true, no: "77", employees: [] };
+  const s2 = await w.step();
+  ok(s2.step === "seen" && /delete the other/i.test(s2.words), "seen: the other copies still set aside are to be deleted: " + s2.words);
+}
+{
+  const r = TPost.softParked({ ok: false, why: "Not posted. " + TPost.PARKED_WARN, proof: [{ id: "x", words: "Part 1: set aside. " + TPost.PARKED_WARN }] });
+  ok(!/Leave the copy/.test(r.why + r.proof[0].words) && r.why.includes(TPost.PARKED_SOFT) && r.proof[0].words.includes(TPost.PARKED_SOFT) && TPost.softParked("a " + TPost.PARKED_WARN) === "a " + TPost.PARKED_SOFT,
+    "while ‘post again’ is shown, “leave the copy as it is” is said softer (the rule kept): " + r.why);
 }
 
 console.log((fails ? fails + " FAILED" : "all " + n + " passed"));
