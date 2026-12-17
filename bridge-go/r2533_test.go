@@ -46,6 +46,7 @@ func r2533Vouchers(d1, d2 string) []any {
 }
 func r2533Keep() []any {
 	return []any{
+		M{"id": "h3", "ok": false, "state": "notfound", "message": "Not in Tally (released by the owner to go again; made up)"}, // (sent again: never held back by it)
 		M{"id": "h1", "ok": true, "byReply": true, "state": "posted", "vchId": "1"},
 		M{"id": "h9", "ok": true, "byReply": true, "state": "posted"},
 		M{"id": "h2", "ok": false, "accepted": true, "parked": true, "needsReview": true, "message": "Tally holds it in its Import Exceptions (made up)"},

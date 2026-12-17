@@ -71,7 +71,9 @@ export function handoverSplit(job, ids, reg) {
     send.push(String(v.id));
   }
   if (!resend.size) for (const m of masters) { const k = an(m && m.id); if (k && !rec.res.has(k) && !(rec.item.get(k) && !["", "waiting"].includes(String(rec.item.get(k).state || "")))) send.push(String(m.id)); }
-  const keep = arr(job && job.results).filter((r) => r && typeof r === "object" && an(r.id));
+  // (an entry to send again, a re-send list's "not found" one, keeps no result: it goes, its new result follows)
+  const sending = new Set(send.map(an));
+  const keep = arr(job && job.results).filter((r) => r && typeof r === "object" && an(r.id) && !sending.has(an(r.id)));
   return { send, keep };
 }
 

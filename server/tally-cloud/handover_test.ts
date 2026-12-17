@@ -36,9 +36,10 @@ Deno.test("handoverSplit: only what the first computer never sent; accepted, par
   assert(s2.send.length === 0, "a live acceptance or the register's sent: not sent " + JSON.stringify(s2.send));
 });
 Deno.test("handoverSplit: a re-send list (resend_only): only those, never one live and accepted", () => {
-  const j = { ...job(), resend_only: ["k1", "k7"] };
+  const j = { ...job(), resend_only: ["k1", "k7"], results: job().results.concat([{ id: "k7", ok: false, state: "notfound", byOwner: true }]) };
   const s = handoverSplit(j, ids, reg);
   assert(JSON.stringify(s.send) === JSON.stringify(["k7"]), "resend " + JSON.stringify(s.send));
+  assert(!s.keep.some((r: any) => r.id === "k7") && s.keep.some((r: any) => r.id === "k1"), "the entry sent again keeps no result (it would never go)");
 });
 Deno.test("handoverProof: the entries posted with a GUID or master id known, the last sent first, at most 7 dates", () => {
   const p = handoverProof(job(), ids, reg, book);

@@ -342,8 +342,10 @@ func newPostJob(pl M) (M, error) {
 		}
 		payload["handover"] = M{"send": sendIDs}
 		payload["checkFirst"] = sendIDs
+		sending := handoverSendOf(M{"handover": ho})
 		for _, r := range arr(ho["keep"]) {
-			if o := obj(r); o != nil && str(o["id"]) != "" {
+			// (an entry to send keeps no result of the first computer: a result would hold it back for good)
+			if o := obj(r); o != nil && str(o["id"]) != "" && !sending[str(o["id"])] {
 				kept = append(kept, o)
 			}
 		}
