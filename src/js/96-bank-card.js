@@ -129,7 +129,9 @@ function cardRows(lines){
   // line's last): a bank statement's amount and running balance, never a card's lines
   let runs = 0;
   for (let i = 1; i < chain.length; i++){ const [p, q] = [chain[i - 1][1], chain[i][1]]; if (chain[i][0] === chain[i - 1][0] + 1 && (Math.abs(r2(p[1] - q[0]) - q[1]) <= 0.011 || Math.abs(r2(p[1] + q[0]) - q[1]) <= 0.011)) runs++; }
-  if (runs >= 2 || (chain.length === 2 && runs === 1) || bankish) rows.balanceChain = Math.max(runs, bankish);
+  // (a 0.00 alone is no proof: a card's no-cost EMI, an empty foreign column or a GST split prints one; only when most
+  // of the lines carry it)
+  if (runs >= 2 || (chain.length === 2 && runs === 1) || bankish * 2 > rows.length) rows.balanceChain = Math.max(runs, bankish);
   // the side of a line printed with no mark: where the statement marks only its charges (Dr), an unmarked line is a
   // credit; anywhere, an unmarked line whose words say money came to the card (payment received, refund, reversal,
   // cashback) is a credit
@@ -219,6 +221,10 @@ function cardParse(lines, grids, look){
     charges: Math.round(rows.reduce((a, r) => a + r.debit, 0) * 100) / 100, credits: Math.round(rows.reduce((a, r) => a + r.credit, 0) * 100) / 100};
   // the statement's own sum: previous balance + charges - payments and credits = total due (when all three are printed)
   if (typeof card.prev === "number" && typeof card.due === "number") card.sumOk = Math.abs(card.prev + card.charges - card.credits - card.due) <= 0.011;
+  // the statement's own sum says the reading is wrong: previous balance + charges - credits is not the total due; with no
+  // previous balance printed, the one it would need is a credit larger than the total due itself
+  const implied = typeof card.due === "number" && typeof card.prev !== "number" ? r2(card.due - card.charges + card.credits) : null;
+  if (card.sumOk === false || (implied !== null && implied < 0 && -implied > Math.max(card.due, 1))) return {rows: [], meta: {}, method: "", sumBad: true};
   const meta = {acct: last4 ? "XXXXXXXXXXXX" + last4 : "", bank: card.issuer, ifsc: "", from: f.from || "", to: f.to || "", card};
   return {rows, meta, method: "Card statement reader", source: "card"};
 }
@@ -397,10 +403,11 @@ const cardDays = (a, b) => Math.abs((new Date(a) - new Date(b)) / 864e5);
 // file, an Optional voucher); a posting whose tag was taken off (Undo, Not in Tally, gone) is none
 function cardPairCands(r, co, b){
   const acc = cardAccOf(r); if (!acc || !r.ledger) return [];
-  const own = cardLk(cardLed(co, acc)), h = fpHash(r.fp || r.id), t = (b && b.postedTags) || {}, used = co.cardPaidUsed || {};
+  // (no: a pair a person took back on this line, "Not this Tally entry": never paired with that record again)
+  const own = cardLk(cardLed(co, acc)), h = fpHash(r.fp || r.id), t = (b && b.postedTags) || {}, used = co.cardPaidUsed || {}, no = r.cardPairNo || (r.cardPair && r.state !== "intally" ? r.cardPair : "");
   return (co.cardPaid || []).filter(x => x.a !== acc.id && x.h !== h && cardLk(x.l) === own && cardLk(x.o) === cardLk(r.ledger) &&
     Math.abs(x.amt - r2(r.debit || r.credit)) <= 0.005 && x.d === (r.debit ? "in" : "out") && cardDays(x.dt, r.date) <= 7 &&
-    !(used[x.h] && used[x.h] !== h)).map(x => !x.w && /^optional:/.test(t[x.h] || "") ? Object.assign({}, x, {w: "optional"}) : x)
+    !(used[x.h] && used[x.h] !== h) && x.h !== no).map(x => !x.w && /^optional:/.test(t[x.h] || "") ? Object.assign({}, x, {w: "optional"}) : !x.w && x.chk && !t[x.h] ? Object.assign({}, x, {w: "recheck"}) : x)
     .sort((p, q) => cardDays(p.dt, r.date) - cardDays(q.dt, r.date));
 }
 // every ready line of the statement against the records (whatever a press picks: a select-and-post of one of two lines
@@ -464,37 +471,30 @@ function cardPairMark(b, ids){
   return n;
 }
 
-// (#8) a line marked In Tally by a sure pair goes back to ready only on a sure sign the other side is no longer posted:
-// its record taken off by an untag of that line (bankUntag: Undo, Not in Tally, gone from Tally; the record is kept on
-// the client, synced), or that line itself, as its statement is kept (synced), no longer sent nor in Tally. Never for a
-// tag this browser does not hold (another computer, site data cleared): the pair is kept then. Said once
+// (#8) a line marked In Tally by a sure pair goes back to ready only when its record is gone: taken off by the untag of
+// a posting cleared on the other line (bankClearPosting and the other ways a posting is taken back: cardUntag), the
+// record being kept on the client, synced. Never for a tag this browser does not hold, nor for this computer's copy of
+// the other statement saying "ready" (it may be behind): the pair is kept then. Said once
 async function cardPairHeal(b){
   const co = b && CO(b.cid); if (!co || !b.rows) return 0;
-  const used = co.cardPaidUsed || {}, rows = b.rows.filter(r => r.cardPair && r.state === "intally");
-  if (!rows.length) return 0;
-  const recs = new Map((co.cardPaid || []).map(x => [x.h, x])), lines = new Map();
+  const used = co.cardPaidUsed || {}, recs = new Set((co.cardPaid || []).map(x => x.h));
   let n = 0;
-  for (const r of rows){
-    const x = recs.get(r.cardPair);
-    let gone = !x;
-    if (x && x.id){
-      const sid = String(x.id).split("-")[0];
-      if (!lines.has(sid)){ let l = null; try { l = b.cur === sid ? b.rows : await BankDB.get("stmt:" + b.cid + ":" + sid); } catch (e){ l = null; } lines.set(sid, Array.isArray(l) ? l : null); }
-      const o = (lines.get(sid) || []).find(y => y && (y.id === x.id || fpHash(y.fp || y.id) === x.h));
-      if (o && !["sent", "intally"].includes(o.state)) gone = true;
-    }
-    if (!gone || r.state !== "intally" || r.cardPair !== (x ? x.h : r.cardPair)) continue;
+  b.rows.forEach(r => {
+    if (!r.cardPair || r.state !== "intally" || recs.has(r.cardPair)) return;
     if (used[r.cardPair] === fpHash(r.fp || r.id)) delete used[r.cardPair];
     r.state = r.prevState && r.prevState !== "intally" ? r.prevState : "ready"; delete r.cardPair; delete r.tallyHow; delete r.matchedAt; n++;
-  }
+  });
   if (n){ try { Store.saveCompany(co); } catch (e){} saveBank({rows: true}); toast(n === 1 ? "1 card payment is no longer posted from the other statement: it is back under Ready to post." : n + " card payments are no longer posted from the other statements: back under Ready to post."); render(); }
   return n;
 }
-// an untag of a line (src/js/22 bankUntag: Undo, Not in Tally, gone from Tally) takes its pairing record off too
+// an untag of a line (src/js/22 bankUntag) with its posting cleared (Undo, Not in Tally, gone from Tally: the line no
+// longer sent nor in Tally) takes its pairing record off; an untag of a line still in Tally ("Check in Tally again")
+// keeps it, marked (chk): until it is posted again or found in Tally the other side is asked about, never let through
 function cardUntag(b, r){
   const co = b && CO(b.cid), h = r && fpHash(r.fp || r.id);
   if (!co || !h || !(co.cardPaid || []).some(x => x.h === h)) return;
-  co.cardPaid = co.cardPaid.filter(x => x.h !== h);
+  if (r.state === "sent" || r.state === "intally") co.cardPaid.forEach(x => { if (x.h === h) x.chk = new Date().toISOString(); });
+  else co.cardPaid = co.cardPaid.filter(x => x.h !== h);
   try { Store.saveCompany(co); } catch (e){}
 }
 
@@ -576,8 +576,17 @@ function cardInstall(){
       const p = lines ? cardParse(lines, grids, look) : {rows: []};
       if (p.rows.length){ p.meta.card.tab = tab; p.diag = {file: file.name, size: file.size, tried: [{method: p.method, rows: p.rows.length, score: p.rows.length}]}; return p; }
     }
-    // read as a bank statement (as before); in Purchase › Credit cards, said so (Bank.jsx CardBar)
+    // read as a bank statement (as before); in Purchase › Credit cards, said so (Bank.jsx CardBar). A file whose first
+    // page is a card's (look) but whose card reading did not hold: the bank reading only when it agrees with its own
+    // running balance; else nothing is kept, said plainly (never wrong lines)
     const p = await rs0.apply(this, arguments);
+    if (look && p && Array.isArray(p.rows)){
+      // (every line its own amount and its balance: an amount the bank reader made up from two balances is no reading)
+      const rows = p.rows.map(r => Object.assign({}, r)), hasBal = r => r.balance !== null && r.balance !== undefined && r.balance !== "";
+      let bad = !rows.length || rows.some(r => !hasBal(r) || r.repaired || r.noAmt);
+      if (!bad && typeof checkBalances === "function") try { bad = checkBalances(rows, Object.assign({}, p.meta || {})).bad > 0; } catch (e){ bad = true; }
+      if (bad) throw {code: "card_unsure", message: "its first page is a credit card's (card \u00b7\u00b7" + look.last4 + "), but its lines do not add up as a card statement (to its total due) nor as a bank statement (to a running balance), so nothing was kept. Upload the card's own statement PDF or its Excel/CSV download", diag: Object.assign({file: file.name, size: file.size}, p.diag || {})};
+    }
     if (tab) try { const b = B(); if (b) b.cardSay = {kind: "bank", file: file.name, at: Date.now()}; } catch (e){}
     return p;
   };
