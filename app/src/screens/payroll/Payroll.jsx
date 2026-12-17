@@ -850,8 +850,9 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       const rd = await PR.readLatest(co, { label, say: (w) => step("read", "now", w), stop: halt, maxMs: PR.QUICK_MS, quick: true, lastSend: (past || []).reduce((m, x) => Math.max(m, Date.parse((x && x.at) || "") || 0), 0) });
       if (rd.stopped || halt()) return stopped("read");
       // (next-payroll-declutter) one short line; in view (a note) only when those books may miss something entered since
-      { const when = (String(rd.words || "").match(/\(((?:today|on )[^)]*IST)\)/) || [])[1] || "";
-        step("read", rd.late && rd.old ? "note" : "done", rd.late ? "Checked on Tally’s books as last read" + (when ? " (" + when + ")" : "") + (rd.old ? ": anything entered in Tally after that is not in this check." : ".") : rd.words); }
+      // (review of 25a2ea9b5) and why they are old: read before this month's last posting, over an hour ago, or at a time not known
+      { const rw = String(rd.words || ""), when = (rw.match(/\(((?:today|on )[^)]*IST)\)/) || [])[1] || "", why = (rw.match(/Those books were read (before this month’s last posting|over an hour ago|at a time FinCom does not know)/) || [])[1] || "";
+        step("read", rd.late && rd.old ? "note" : "done", rd.late ? "Checked on Tally’s books as last read" + (when ? " (" + when + ")" : "") + (rd.old ? (why ? ", " + why : "") + ": anything entered in Tally after that is not in this check." : ".") : rd.words); }
       kick((x) => x + 1);
       // c. the checks, on what was just read; d. not booked twice
       step("checks", "now", "Checking " + label + " against Tally…");
@@ -986,10 +987,12 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
             {canWrite() && !going2 && !busy && <button type="button" className="linkbtn" onClick={() => includeAnyway(d, !inc)} data-include={inc ? undefined : d.name} data-leave-out={inc ? d.name : undefined}>{inc ? "Leave out" : "Include anyway"}</button>}</li>; })}</ul>}
       </span></li>; };
   const runLoud = steps ? RUN.map((r, i) => [r, i]).filter(([r]) => loud(r[0])) : [], runQuiet = steps ? RUN.map((r, i) => [r, i]).filter(([r]) => !loud(r[0])) : [];
-  const allOk = !!run && !going2 && !runLoud.length && runQuiet.every(([r]) => ((steps[r[0]] || {}).state) === "done");
+  // (review of 25a2ea9b5) "passed" only for steps that ran: a press that stopped early leaves the later ones not run
+  const quietDone = runQuiet.every(([r]) => ((steps[r[0]] || {}).state) === "done"), quietLater = runQuiet.every(([r]) => ((steps[r[0]] || {}).state || "later") === "later");
+  const allOk = !!run && !going2 && !runLoud.length && quietDone;
   const runList = steps && <div className="pr-run-box" data-run={going2 ? "going" : run ? "ran" : "ready"} aria-live="polite">
     {runLoud.length > 0 && <ol className="pr-run">{runLoud.map(([r, i]) => runItem(r, i))}</ol>}
-    {runQuiet.length > 0 && <Details id="run" label={allOk ? <span className="pr-allok" data-all-ok=""><Check width={14} height={14} strokeWidth={2.5} aria-hidden="true" />All checks passed</span> : run ? "Other checks passed" : "What FinCom checks when you press Post"}>
+    {runQuiet.length > 0 && <Details id="run" label={allOk ? <span className="pr-allok" data-all-ok=""><Check width={14} height={14} strokeWidth={2.5} aria-hidden="true" />All checks passed</span> : run ? (quietDone ? "Other checks passed" : quietLater ? "Steps not run yet" : "The other steps") : "What FinCom checks when you press Post"}>
       <ol className="pr-run">{runQuiet.map(([r, i]) => runItem(r, i))}</ol></Details>}
   </div>;
   // the employees held back for Tally, each with Tally's words, the one-line fix and its own Post now
