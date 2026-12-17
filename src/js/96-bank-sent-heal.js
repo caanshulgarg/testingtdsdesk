@@ -148,8 +148,12 @@ const BANK_EXC_RE = /exceptions [1-9]|Import Exceptions/i, BANK_REPLY_RE = /^Tal
 // made nothing, which only an exception does); Tally's words after the reply's counts read as its own
 function bankHeldOld(r){
   const v = r.postReview, ws = [].concat(v.words || []).map(String), all = ws.concat(r.postError || "").join(" ");
-  const ec = all.match(/exceptions\s+(\d+)/i), er = /errors\s+[1-9]/i.test(all);
-  const exc = ec ? num(ec[1]) : /Import Exceptions/i.test(ws.join(" ")) || ws.some(w => BANK_NONO_RE.test(w)) || (v.accepted === true && num(v.created) === 0 && !er) ? 1 : 0;
+  // (fifth review, 2) the counts FinCom's posting record keeps for it, where read; still none, with Tally's words of a missing
+  // master on a line it took: cannot tell, so held (the two steps release it)
+  const reg = typeof PostReg === "object" && PostReg.readable === true && typeof B === "function" && B() && PostReg.by[B().cid] && PostReg.by[B().cid].m ? PostReg.by[B().cid].m.get(String(r.id)) : null;
+  const all2 = all + " " + (reg && typeof reg.tally_words === "string" ? reg.tally_words : "");
+  const ec = all2.match(/exceptions\s+(\d+)/i), er = /errors\s+[1-9]/i.test(all2), counted = /created\s+\d+\s+of\s+\d+/i.test(all2);
+  const exc = ec ? num(ec[1]) : /Import Exceptions/i.test(ws.join(" ")) || ws.some(w => BANK_NONO_RE.test(w)) || (v.accepted === true && num(v.created) === 0 && !er) || (v.accepted === true && !er && !counted && BANK_MISSING_RE.test(ws.join(" "))) ? 1 : 0;
   const own = ws.filter(w => !BANK_REPLY_RE.test(w)).concat(...ws.filter(w => /^Tally's reply:/i.test(w)).map(w => w.replace(BANK_NOTE_RE, "").replace(/^[\s\S]*?created \d+ of \d+(?:,\s*[a-z]+\s+\d+)*\s*:?/i, "").split(/\s*\|\s*/).map(g => g.trim()).filter(Boolean)));
   return {ok: false, needsReview: true, accepted: true, exceptions: exc, errors: er ? 1 : 0, batchN: num(v.n) || 1, created: num(v.created),
     lineError: own, message: ws.filter(w => BANK_REPLY_RE.test(w)).join(" ")};
@@ -161,10 +165,23 @@ function bankRegHeld(w){
 }
 // (fourth review, 1) a held line the person released on the Post page ("I deleted it from Tally's Import Exceptions and
 // Tally does not have it"), the posting record saying released since it was held: no longer held, goes again once
-function bankHeldFree(r, g){
+// (fifth review) only by a check asked AND confirmed after the held reply (its time, r.postReview.at, compared as a time:
+// unknown, never), the posting record released or sending since: a check confirmed on an earlier round never frees it.
+// The cloud sending it again itself (the check's resent, or the record queued / sent): said, and not released here (the
+// posting record's guard keeps the page from sending it too)
+const bankAt = x => Date.parse(String(x || "")) || 0;
+function bankHeldFreeOk(r, g, ck){
+  const h = bankAt(r && r.postReview && r.postReview.at);
+  return !!(h && g && ["released", "queued", "sent"].includes(g.state) && bankAt(g.changed_at) > h && ck && ck.state === "confirmed" && bankAt(ck.asked_at) > h && bankAt(ck.confirmed_at) > h);
+}
+function bankHeldFree(r, g, ck){
+  if (!bankHeldFreeOk(r, g, ck)) return false;
+  const sending = g.state !== "released" || ck.resent === true;
   delete r.postReview;
-  r.release = {at: String(g.changed_at || new Date().toISOString()), by: "FinCom", why: "Deleted from Tally's Import Exceptions and not in Tally, confirmed on Post to Tally"};
-  r.postError = "Deleted from Tally's Import Exceptions and not in Tally (confirmed on Post to Tally): it goes again with the next Post to Tally, once.";
+  if (sending){ delete r.release; if (g.job_id) r.postJob = String(g.job_id); }
+  else r.release = {at: String(g.changed_at), by: "FinCom", why: "Deleted from Tally's Import Exceptions and not in Tally, confirmed on Post to Tally"};
+  r.postError = "Deleted from Tally's Import Exceptions and not in Tally (confirmed on Post to Tally): " + (sending ? "FinCom is sending it again now." : "it goes again with the next Post to Tally, once.");
+  return true;
 }
 function bankHeldIs(r){
   const v = r && r.postReview;
@@ -434,7 +451,7 @@ async function bankCheckReview(opts){
       bankHeldUp(r); delete r.release;
       if (r.postReview.held === "part"){
         r.postReview.held = "out";
-        r.postError = "Not in " + ledger + " at a check with Tally on " + fmtDate(now.slice(0, 10)) + ": Tally made only some of the batch this line was sent in, and is holding the rest in its Import Exceptions. Accept it there; FinCom will not send it again by itself.";
+        r.postError = "Not in " + ledger + " at a check with Tally on " + fmtDate(now.slice(0, 10)) + ": Tally made only some of the batch this line was sent in; this one may be in its Import Exceptions. If it is there, accept it in Tally; if you deleted it there, press ‘Deleted in Tally – post again’ on Post to Tally. FinCom will not send it again by itself.";
       }
       out.held = (out.held || []).concat([r]);
     } else {
@@ -639,5 +656,5 @@ function bankPostSay(rep){
   if (n("notSent")) bits.push(n("notSent") + " not sent: choose the Tally company first");
   return !ok && !bits.length ? "" : (ok || !rep.earlier ? [ok + " posted to Tally"] : []).concat(bits).join(", ") + ".";
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankHeldKind, bankHeldIs, bankHeldFirm, bankHeldUp, bankHeldSay, bankHeldOld, bankHeldFree, bankRegHeld, bankNoneMade, bankParked, bankResendKind, bankParkedMark, bankParkedIs, bankParkedSaid, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankHeldKind, bankHeldIs, bankHeldFirm, bankHeldUp, bankHeldSay, bankHeldOld, bankHeldFree, bankHeldFreeOk, bankRegHeld, bankNoneMade, bankParked, bankResendKind, bankParkedMark, bankParkedIs, bankParkedSaid, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
 /* @react-lazy: end */

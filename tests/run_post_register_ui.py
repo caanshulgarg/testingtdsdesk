@@ -136,8 +136,10 @@ with sync_playwright() as p:
     ok(calls == [{"p_fincom_id": "bank-17", "p_vch": "2447", "p_note": "seen in the Day Book"}], "2. Mark posted of the bank line: tally_post_register_mark_posted by its FinCom id (%s)" % calls)
     pg.click(BK + ' [data-reg-action="release-held"]'); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#regWhy", "not in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
-    calls = [a for f, a in E("window.__rpc") if f == "tally_post_register_release"]
-    ok(calls == [{"p_fincom_id": "bank-17", "p_why": "Deleted from Tally’s Import Exceptions: not in the Day Book"}], "2. Deleted in Tally of the held bank line: tally_post_register_release, naming Import Exceptions (%s)" % calls)
+    # (fifth review of next-parked-held) a held line asks a fresh check, never the register's release (which lets it go at
+    # once on a check confirmed on an earlier round)
+    calls = [(f, a) for f, a in E("window.__rpc") if f in ("tally_post_register_release", "tally_post_settle_ask")]
+    ok(calls == [("tally_post_settle_ask", {"p_job": "jK", "p_id": "bank-17", "p_why": "Deleted from Tally’s Import Exceptions: not in the Day Book"})], "2. Deleted in Tally of the held bank line: a fresh check (tally_post_settle_ask), naming Import Exceptions (%s)" % calls)
     pg.click(PA + " [data-mark-posted]"); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#markVch", "26298"); pg.fill("#confirmBox input#markNote", "seen in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     calls = [a for f, a in E("window.__rpc") if f == "tally_post_job_mark_posted"]
