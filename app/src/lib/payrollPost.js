@@ -876,6 +876,13 @@ async function postOne(co, company, e, v, A, g, progress, before, pay, mark) {
     // the part simply goes again once it can (never the retire route); said by the posting bridge's version
     if (d.sent.answered === "refused" && bridgeShapeRefusal(x)) { d.sent.free = true; r.bridgeRefused = true; r.msg = shapeRefusalWords(via).slice(0, 400); }
     // (next-payroll-easy) a refusal that keeps the id held: said, so the Payroll page takes the retire route for the rest
+    // bridge 2.5.34 (re-review F2): the bridge held the part back, never sent (a type Tally numbers by hand and a number no
+    // read of Tally gives: numberWhy): nothing reached Tally, so the id is free; said plainly, never the retire or day-read route
+    if (!r.ok && x && x.notSent === true && String(x.numberWhy || "").trim()) {
+      const nw = String(x.numberWhy).trim().slice(0, 300);
+      d.sent.free = true; d.sent.answered = "notSent"; delete r.idHeld; r.notSent = true; r.numberWhy = nw;
+      r.msg = ("Not sent to Tally: " + nw.replace(/[\s:;.]*set the next number in Tally[.!]?$/i, "") + ". Set the next number in Tally, then Approve again.").slice(0, 400);
+    }
     if (d.sent.answered === "refused" && !d.sent.free) r.idHeld = true;
     // next-auto-finish (the owner, 16-Dec-2026): Tally said it made nothing of this part's request (madeNothing): not in
     // Tally, settled at once (gone, its day named: Approve retires the id and posts the part's people under a fresh one),

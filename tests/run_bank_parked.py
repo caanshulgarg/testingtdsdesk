@@ -57,7 +57,8 @@ SETUP = r"""async (G) => {
   window.checkBankBalance = async () => null; window.scanStatementInTally = async () => ({extra: [], wrongDate: []});
   // ---- the stand's Tally: the vouchers it holds. T.whole: words for a request it refuses whole (it makes none);
   // T.makeOnly: it makes only the first n of a request and refuses the rest
-  const TAIL = " Tally numbers Payment by hand; FinCom could not work out the next number: the copy does not cover the whole financial year and holds no number of this type in it.";
+  // (bridge 2.5.34's review, migration 237) words a read of Tally's books settles: sent again
+  const TAIL = " Tally numbers Payment by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (made up).";
   const T = window.__T = {jobs: {}, rec: {}, imports: [], last: 5100, batch: 50, whole: "", makeOnly: 0, tally: [], park: false};
   const tagOf = x => ((String(x).match(/TDSDesk:([A-Za-z0-9]+)/) || [])[1] || "");
   const dateOf = x => (String(x).match(/<DATE>(\d{8})<\/DATE>/) || [])[1] || "";
@@ -134,7 +135,7 @@ with sync_playwright() as p:
     sendable = lambda: E("() => B().rows.filter(r => !bankSendWhy(r)).length")
 
     # (0)
-    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: made up.", message: "Tally's reply: created 0 of 1, exceptions 1"};
+    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (made up).", message: "Tally's reply: created 0 of 1, exceptions 1"};
       const w = (o) => Object.assign({}, P, o);
       return {parked: bankParked(P), inReview: bankInReview(P), errors: bankParked(w({exceptions: 0, errors: 1})), created: bankParked(w({created: 1})), altered: bankParked(w({altered: 1})),
         ignored: bankParked(w({ignored: 1})), unknown: bankParked(w({outcomeUnknown: true})), nocounts: bankParked({ok: false, needsReview: true, accepted: true}), notAccepted: bankParked(w({accepted: false})),
@@ -160,7 +161,7 @@ with sync_playwright() as p:
     reg = E("""() => { const r = {state: 'ready'}; return [bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1", sent_at: '2026-12-15T10:00:00Z'}}), bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 1 of 2, exceptions 1", sent_at: '2026-12-15T10:00:00Z'}}),
       bankParkedIs(r, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1", sent_at: '2026-12-16T14:00:00Z'}})]; }""")
     ok(reg == [True, False, False], "(2) the posting register's needs review with such words, sent before bridge 2.5.31: sendable; one that made something: not; one sent since with no word of a number lacking: not (second review F3) (%s)" % reg)
-    tl = E("""async () => { await window.loadPart('notintally'); const t = " Tally numbers Payment by hand; FinCom could not work out the next number: the copy holds entries of this type in this financial year but none with a number.";
+    tl = E("""async () => { await window.loadPart('notintally'); const t = " Tally numbers Payment by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (made up).";
       return [bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1" + t), bankParkedSaid("Tally's reply: created 1 of 1, exceptions 1" + t),
         bankParkedIs({state: 'ready'}, {k: 'review', reg: {tally_words: "Tally's reply: created 0 of 1, exceptions 1" + t}}),
         postMadeNothing({id: 'x', ok: false, message: "Tally's reply: created 0 of 1, exceptions 1" + t})]; }""")
@@ -191,7 +192,7 @@ with sync_playwright() as p:
       await postEarlier('bank', co, early, co.tallyName, b); return calls; }""")
     ok(out[:1] == ["tally_post_parked_resend"] and any(c in ("tally_post_copy_resend", "tally_post_copy_resend_many") for c in out), "(4) a cloud without 234: the copy's decision as before (%s)" % out)
     # (5) review F4
-    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, lineError: [], numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: made up.", message: "Tally's reply: created 0 of 1, exceptions 1"};
+    cs = E("""() => { const P = {ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, lineError: [], numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (made up).", message: "Tally's reply: created 0 of 1, exceptions 1"};
       const w = (o) => Object.assign({}, P, o), mn = (x) => postMadeNothing(x, {state: 'ready'});
       const bad = {ledger: w({parked: false, lineError: ["Ledger 'Made Up Ledger' does not exist!"], message: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Made Up Ledger' does not exist!"}),
         master: w({message: "Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"}), regWords: w({tally_words: "Referenced Master 'Zed' is missing"}),
@@ -236,14 +237,20 @@ with sync_playwright() as p:
       // (16-Dec-2026 12:38:26 UTC, 2.5.31's commit); never by the parked / numberGiven keys (the ingest's own)
       const O = {sentAt: '2026-12-15T10:00:00+05:30'};
       Object.assign(held, {noTime: N, since: w({sentAt: '2026-12-17T09:00:00+05:30'}), ver31: w({bridgeVer: '2.5.31', sentAt: '2026-12-15T10:00:00Z'}), given1: w(Object.assign({numberGiven: 1}, O)), lineNum: w(Object.assign({lineError: 42}, O))});
-      const go = {oldBridge: w(O), dbs: w(Object.assign({parked: false, numberGiven: false}, O)), ver30: w({bridgeVer: '2.5.30', sentAt: '2026-12-17T09:00:00Z'}), oldVno: w(Object.assign({lineError: ["  Voucher No. is missing "]}, O)), why: w({parked: true, numberGiven: false, numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: made up."}),
-        tailA: w({parked: true, message: N.message + " Tally numbers Payment by hand; FinCom could not work out the next number: made up."}),
-        tailC: w({parked: true, message: N.message + " Tally numbers Payment by hand; FinCom could not place the number in the entry."}), errs: w({parked: true, exceptions: 0, errors: 1})};
+      const go = {oldBridge: w(O), dbs: w(Object.assign({parked: false, numberGiven: false}, O)), ver30: w({bridgeVer: '2.5.30', sentAt: '2026-12-17T09:00:00Z'}), oldVno: w(Object.assign({lineError: ["  Voucher No. is missing "]}, O)), why: w({parked: true, numberGiven: false, numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (made up)."}),
+        tailA: w({parked: true, message: N.message + " Tally numbers Payment by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (made up)."}),
+        errs: w({parked: true, exceptions: 0, errors: 1})};
+      // (bridge 2.5.34's review, migration 237) words no read of Tally settles: never sent again by itself (a second copy)
+      Object.assign(held, {tailC: w({parked: true, message: N.message + " Tally numbers Payment by hand; FinCom could not place the number in the entry."}),
+        outlier: w({parked: true, numberGiven: false, numberWhy: "Tally numbers Payment by hand; FinCom could not work out the next number: Tally's Payment numbers this year go 1–11 and then 132313; FinCom does not guess the next number, so it did not send this entry: set the next number in Tally."}),
+        notListed: w({parked: true, numberGiven: false, numberWhy: "FinCom sent no voucher number for Made Up Type, and Tally did not list a voucher type of that name when FinCom read its voucher types just now."}),
+        cover: w({parked: true, message: N.message + " Tally numbers Payment by hand; FinCom could not work out the next number: the copy does not cover the whole financial year and holds no number of this type in it."})});
       const o = {}; for (const x in held) o["held_" + x] = k(held[x]); for (const x in go) o["go_" + x] = k(go[x]);
       { const r = window.__mkRows(1, 'uns-')[0]; bankReviewMark(r, held.newNoWhy, 'job-u'); o.unsaid = [bankHeldKind(held.newNoWhy), r.postError]; }
       // (the review that passed, nit) a line set aside with words that name no master: Tally's words, never "did not say why"
       { const r = window.__mkRows(1, 'unw-')[0]; bankReviewMark(r, w({parked: true, lineError: ["Cost Centre 'Q' is not allowed"]}), 'job-u'); o.unsaidWords = r.postError; }
-      const T = " Tally numbers Payment by hand; FinCom could not place the number in the entry.";
+      const T = " Tally numbers Payment by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (made up).";
+      o.unsolvable = bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1 Tally numbers Payment by hand; FinCom could not place the number in the entry.");
       o.said = [bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1" + T), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Voucher No. is missing | Cost Centre 'Q' is not allowed" + T),
         bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1: Ledger 'A' not found" + T), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-15T10:00:00Z"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T14:00:00Z"),
         bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T18:08:00+05:30"), bankParkedSaid("Tally's reply: created 0 of 1, exceptions 1", "2026-12-16T12:30:00Z"),
@@ -260,6 +267,7 @@ with sync_playwright() as p:
     ok(all(cs[k] == [True, True] for k in cs if k.startswith("go_")), "(6) F3/F5 an older bridge, a numberWhy, both number tails, errors only: sent again (%s)" % {k: cs[k] for k in cs if k.startswith("go_")})
     ok(cs["said"] == [True, False, False, True, False, True, True] + [False] * 7, "(6) stored or register words: the tail read apart; every word the number kind; with no tail only when sent before 2.5.31 (%s)" % cs["said"])
     ok(cs["cap"] == [False, False, False], "(6) F3 cap: a line sent again once is not set aside to go again (%s)" % cs["cap"])
+    ok(cs["unsolvable"] is False, "(6) bridge 2.5.34's review: stored words no read of Tally settles (could not place the number): not set aside to go again (%s)" % cs["unsolvable"])
     # the press: the cloud sends 2 again; Tally sets them aside again: held, never a third time; the cloud refusing one ('again', 'held'): held with its words
     out = E("""async () => { const b = B(), co = CO(b.cid); b.rows = window.__mkRows(4, 'p7-'); const calls = [];
       TCloud.rpc = async (fn, a) => { calls.push([fn, (a.p_ids || [a.p_id]).join(',')]);
@@ -267,7 +275,7 @@ with sync_playwright() as p:
         return {ok: true, state: 'none', items: (a.p_ids || []).map(i => ({id: i, state: 'none'}))}; };
       const P = (id) => ({id, ok: false, earlier: 'job-old-7', needsReview: true, accepted: true, created: 0, altered: 0, errors: 0, exceptions: 1, ignored: 0, batchN: 1, sentAt: '2026-12-15T10:00:00Z', message: "Tally's reply: created 0 of 1, exceptions 1"});
       await window.loadPart('notintally'); await postEarlier('bank', co, b.rows.map(r => [r, P(r.id)]), co.tallyName, b);
-      const r0 = b.rows[0], x = Object.assign(P(r0.id), {parked: true, numberGiven: false, numberWhy: 'Tally numbers Payment by hand; FinCom could not work out the next number: made up.', jobId: 'job-old-7'});
+      const r0 = b.rows[0], x = Object.assign(P(r0.id), {parked: true, numberGiven: false, numberWhy: 'Tally numbers Payment by hand; FinCom could not work out the next number: Tally has changes the copy on this computer has not read yet (made up).', jobId: 'job-old-7'});
       const a = bankAnswer(r0, x, {b, cid: b.cid, tname: co.tallyName, now: new Date().toISOString(), pressAt: '', jobId: 'job-old-7', guesses: new Map(), split: new Map()});
       return {calls, a: a.kind, rows: b.rows.map(r => ({sent: r.parkedSent || 0, why: bankSendWhy(r), held: !!(r.postReview && r.postReview.held), park: !!r.postParked, err: r.postError || ''}))}; }""")
     R = out["rows"]

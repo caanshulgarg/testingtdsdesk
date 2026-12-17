@@ -33,7 +33,7 @@ func allowListSamples2529() map[string]string {
 }
 
 func TestR2530Version(t *testing.T) {
-	if BridgeVersion != "2.5.33" /* 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go) */ || !newerVersion("2.5.30", "2.5.29") || newerVersion("2.5.29", "2.5.30") {
+	if BridgeVersion != "2.5.34" /* 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go) */ || !newerVersion("2.5.30", "2.5.29") || newerVersion("2.5.29", "2.5.30") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.30-test-sheet.txt", "../docs/bridge-2.5.30-notes.md"} {

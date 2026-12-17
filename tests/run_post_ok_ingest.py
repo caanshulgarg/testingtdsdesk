@@ -404,6 +404,23 @@ try:
     ok(c == 200 and rs.get("K1", {}).get("parked") is True and rs["K1"].get("numberGiven") is True and "made up" in rs["K1"].get("numberWhy", "") and rs["K1"].get("bridgeVer") == "2.5.31",
        "sent: kept, numberGiven 1 as true, the bridge's version (%s)" % rs.get("K1"))
     ok(not any(k in rs.get("K2", {}) for k in ("parked", "numberGiven", "numberWhy")) and rs.get("K2", {}).get("bridgeVer") == "2.5.31", "not sent: no parked / numberGiven / numberWhy at all (%s)" % rs.get("K2"))
+    print("== 8c. (bridge 2.5.34) the numbering method the bridge read (numberMethod) kept only when sent, numberWhy with it")
+    F.T["tally_post_jobs"].append(job("p8c", "taken"))
+    c, r = call({"kind": "posts_update", "version": "2.5.34", "bridge": ME, "id": "p8c", "status": "done", "done": 3, "message": "Posted", "seq": 2, "updatedAt": "2026-12-17T10:00:00Z",
+                 "results": [{"id": "M1", "ok": False, "needsReview": True, "accepted": True, "parked": True, "numberMethod": "Automatic",
+                              "numberWhy": "FinCom sent no voucher number for Payroll: made up.", "exceptions": 1, "created": 0},
+                             {"id": "M2", "ok": True, "byReply": True, "numberGiven": True, "vchNumber": "12", "numberMethod": "Manual" + "x" * 80},
+                             {"id": "M3", "ok": True, "byReply": True, "numberMethod": "  "},
+                             {"id": "M4", "ok": False, "notSent": True, "numberMethod": "Manual", "numberWhy": "Tally numbers Payroll by hand; made up: set the next number in Tally",
+                              "message": "Tally numbers Payroll by hand; made up. FinCom did not send it to Tally, so Tally holds no copy of it."},
+                             {"id": "M5", "ok": False, "notSent": "true"}], "items": [], "checking": False, "reqs": [], "secondsTotal": 0})
+    rs = {x.get("id"): x for x in (row("p8c").get("results") or [])}
+    ok(c == 200 and rs.get("M1", {}).get("numberMethod") == "Automatic" and "made up" in rs["M1"].get("numberWhy", "") and rs["M1"].get("bridgeVer") == "2.5.34",
+       "sent: numberMethod and numberWhy kept (%s)" % rs.get("M1"))
+    ok(len(rs.get("M2", {}).get("numberMethod", "")) == 60, "numberMethod cut to 60 (%s)" % rs.get("M2"))
+    ok("numberMethod" not in rs.get("M3", {}) and "numberMethod" not in rs.get("K1", {}), "blank or not sent: no numberMethod at all (%s)" % rs.get("M3"))
+    ok(rs.get("M4", {}).get("notSent") is True and "made up" in rs["M4"].get("numberWhy", "") and rs["M4"].get("ok") is False, "(2.5.34 re-review F2) held back by the bridge: notSent kept with its numberWhy (%s)" % rs.get("M4"))
+    ok("notSent" not in rs.get("M5", {}) and "notSent" not in rs.get("M1", {}), "notSent kept only when true (%s)" % rs.get("M5"))
     print("== 9. posts_update of another bridge's posting")
     F.T["tally_post_jobs"].append(job("p9", "running", taken_by=OTHER))
     n0 = patches()

@@ -181,6 +181,25 @@ type importReq struct {
 	kind, report string
 	bank         bool
 	items        []M
+	// 2.5.34 (re-review F3): told the entries held back (never sent) before the request goes, so a job takes them out of
+	// its in-flight ids on the disk first (a restart mid-request never takes them for sent)
+	onHold func(unsent []M)
+}
+
+// the request without the entries of these results (2.5.34: held back, never sent)
+func (r importReq) without(res []M) importReq {
+	gone := map[string]bool{}
+	for _, x := range res {
+		gone[str(x["id"])] = true
+	}
+	o := r
+	o.items = nil
+	for _, it := range r.items {
+		if !gone[str(it["id"])] {
+			o.items = append(o.items, it)
+		}
+	}
+	return o
 }
 
 // the record keys of the request's entries
@@ -320,6 +339,7 @@ func voucherDateType(x string) (string, string) {
 // what one import request came to
 type importOutcome struct {
 	results []M     // one per entry (nil when err is set)
+	unsent  []M     // 2.5.34: entries held back before the request, never sent (their results), whatever err says
 	note    M       // {n, kind, seconds, created, altered, exceptions, ignored, errors, lastVchId} for the job view
 	err     error   // Tally not reached, or it did not answer (tallyNoAnswer tells which)
 	seconds float64 // how long the request took
@@ -362,9 +382,36 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	preAlt, preKnown := partCounter(port, company, r.kind)
 	// 2.5.31 (the owner's decision of 16-Dec-2026, vchno2531.go): a voucher FinCom sent without a number goes with the
 	// next number of its type in this company (a type numbered by hand parks it in Tally's Import Exceptions otherwise)
-	given, noNumberWhy := map[string]vnGiven{}, map[string]string{}
+	given, noNumberWhy, vnMethods := map[string]vnGiven{}, map[string]string{}, map[string]string{}
+	var unsent []M
 	if r.kind == "voucher" {
-		r.items, given, noNumberWhy = fillVchNumbers(company, r.items, preAlt, preKnown)
+		// 2.5.34 (vchno2534.go): a type whose numbering is not known here is read again once first, in this posting's turn
+		fo := vnFill(port, company, r.items, preAlt, preKnown)
+		r.items, given, noNumberWhy, vnMethods = fo.items, fo.given, fo.why, fo.method
+		// (the review of 3287e9cbf) a type Tally numbers by hand that no read of Tally gives a number: not sent (Tally would
+		// only set a copy aside); off this computer's record again, its own result
+		if len(fo.hold) > 0 {
+			var heldKeys []string
+			for _, it := range r.items {
+				id := str(it["id"])
+				if !fo.hold[id] {
+					continue
+				}
+				heldKeys = append(heldKeys, acceptedKey(id, str(it["xml"])))
+				d, vt := voucherDateType(str(it["xml"]))
+				unsent = append(unsent, M{"id": it["id"], "kind": r.kind, "company": company, "port": port, "ok": false, "notSent": true, "vchDate": d, "vchType": vt,
+					"numberWhy": fo.why[id], "numberMethod": or(fo.method[id], "not known"), "message": fo.why[id] + " " + vnNotSentTail})
+			}
+			acceptedForgetMany(heldKeys)
+			if r.onHold != nil {
+				r.onHold(unsent)
+			}
+			r = r.without(unsent)
+			keys = r.keys()
+			if len(r.items) == 0 {
+				return importOutcome{unsent: unsent, note: M{"n": 0, "kind": r.kind, "seconds": 0, "created": 0, "altered": 0, "exceptions": 0, "ignored": 0, "errors": 0, "lastVchId": ""}}
+			}
+		}
 	} else {
 		// a voucher type altered by a posting (its numbering method may change): not numbered until the masters are read
 		for _, it := range r.items {
@@ -389,7 +436,7 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 			}
 		}
 		vnSettle(company, given, keep, nil)
-		return importOutcome{err: err, seconds: secs}
+		return importOutcome{err: err, seconds: secs, unsent: unsent}
 	}
 	rr := readImportResult(raw)
 	shown := re(`^.*?(<IMPORTRESULT>|<RESPONSE>)`).ReplaceAllString(flat(raw), "$1")
@@ -417,6 +464,9 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 		}
 		if w := noNumberWhy[str(id)]; w != "" {
 			b["numberWhy"] = w // 2.5.31: a type Tally numbers by hand, and why no number was given
+		}
+		if m, ok := vnMethods[str(id)]; ok {
+			b["numberMethod"] = or(m, "not known") // 2.5.34: how Tally numbers its type, as the bridge read it for this send
 		}
 		if trusted {
 			b["ok"], b["verified"], b["byReply"], b["message"] = true, false, true, ""
@@ -503,6 +553,10 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 		}
 	}
 	vnSettle(company, given, keep, taken)
+	// 2.5.34: Tally set aside an entry sent with no number: its type's numbering read again now, the result says so
+	if r.kind == "voucher" && exc > 0 && len(lineErr) == 0 {
+		vnAfterSetAside(port, company, r.items, out, given, vnMethods)
+	}
 	if r.kind == "voucher" && trusted && preKnown {
 		vnOwnPosted(company, preAlt, created+altered) // this computer's own entries since its copy's read (vchno2531.go)
 	}
@@ -520,7 +574,7 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 			acceptedForgetMany(keys) // Tally made nothing of the request: not on the record, may go again
 		}
 	}
-	return importOutcome{results: out, note: note, seconds: secs}
+	return importOutcome{results: out, note: note, seconds: secs, unsent: unsent}
 }
 
 // 2.5.20 P2: the part's entries found by their FinCom tag: resentLook (resent2519.go, 2.5.19's look before a re-sent
@@ -887,6 +941,15 @@ func invokeImport(p M) (M, error) {
 			continue
 		}
 		o := sendImport(port, company, job, r)
+		// 2.5.34 (the review of 3287e9cbf): entries held back (no read of Tally gives them a number): their own result
+		if len(o.unsent) > 0 {
+			for _, x := range o.unsent {
+				add(x)
+			}
+			if r = r.without(o.unsent); len(r.items) == 0 {
+				continue
+			}
+		}
 		var res []M
 		switch {
 		case o.err != nil && !tallyNoAnswer(o.err):

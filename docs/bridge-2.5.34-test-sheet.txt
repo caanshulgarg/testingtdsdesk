@@ -1,0 +1,29 @@
+FinCom Bridge 2.5.34 - test sheet (made-up data only; for ZZ TEST only)
+
+File: FinComBridge-Setup-2.5.34.exe (sha256 def7300d6a87f276bcf589a749be981761ca74a0488e3c3ed9d8bd51d37dd521)
+      The paper: docs/bridge-2.5.34-notes.md. Branch next-bridge-2534-vchno.
+
+One test computer with FinComBridge-Setup-2.5.34.exe over 2.5.33, ZZ TEST open, Update now pressed once and finished. Do
+not type in Tally while a step runs (the typing gate still holds the bridge's reads back while you type). Each request
+stays under 2 s.
+
+ 1. Automatic (Manual Override) stays Tally's.
+    Check: in ZZ TEST set a made-up voucher type "ZZ Payroll Test" (under Payroll) to Automatic (Manual Override), press
+    Update now, and post a made-up payroll month with no voucher number. You should see it created 1 of 1 with Tally's
+    own next number, and the result's method "Automatic (Manual Override)".
+ 2. A type changed in Tally after the last read.
+    Check: set "ZZ Payroll Test" to Manual in Tally, do NOT press Update now, and post another made-up month. If Tally
+    sets it aside, you should see the result say "read again just now it is Manual, so posting it again gives it a
+    number"; post it again: created 1 of 1 with a number. The bridge log shows one FinComVoucherTypes after the import.
+ 3. A type FinCom has not read.
+    Check: set "ZZ Payroll Test" back to Manual; make a new voucher type "ZZ New Type" (Manual), do NOT press Update now, post a made-up entry of it with no
+    number. You should see the bridge read the voucher types once before the import (log: "the voucher types read
+    again") and the entry go with number 1.
+ 4. The outlier.
+    Check: in ZZ TEST give "ZZ Payroll Test" entries 1 to 3 this year, then one numbered 50000; press Update now; post a
+    made-up month with no number. You should see it NOT sent (nothing new in Tally's Import Exceptions) and the words
+    "FinCom does not guess the next number: set the next number in Tally".
+ 5. Automatic stays Tally's. Set the type to Automatic, press Update now, post: created 1 of 1, Tally's own number, no
+    words about numbers.
+ 6. Nothing else changes. Post an ordinary made-up voucher with its own number. Check: created 1 of 1, under 2 s, Day Book
+    shows exactly one voucher per line.
