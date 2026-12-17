@@ -185,10 +185,11 @@ function cardMeta(lines){
   const per = all.match(new RegExp("(?:statement|billing)\\s+period\\s*:?\\s*(?:from\\s+)?" + D + "\\s*(?:to|-|–)\\s*" + D, "i"));
   if (per){ out.from = cardDate(per[1]); out.to = cardDate(per[2]); }
   const LAB = [["due", /total\s+(?:amount\s+)?dues?|total\s+payment\s+due/i, "amt"], ["min", /min(?:imum)?\.?\s+(?:amount\s+|amt\.?\s+)?(?:payment\s+)?due/i, "amt"], ["limit", /(?<!available\s)(?<!avail\.\s)credit\s+limit/i, "amt"],
-    ["prev", /previous\s+(?:statement\s+)?(?:balance|dues)|opening\s+balance/i, "amt"], ["dueDate", /payment\s+due\s+date|^\W*due\s+date/i, "date"], ["stDate", /statement\s+date/i, "date"]];
+    ["prev", /previous\s+(?:statement\s+)?(?:balance|dues)|opening\s+balance|balance\s+b\/?f\b|balance\s+brought\s+forward/i, "amt"], ["dueDate", /payment\s+due\s+date|^\W*due\s+date/i, "date"], ["stDate", /statement\s+date/i, "date"]];
   const val = (s, kind) => { if (kind === "date"){ const m = s.match(new RegExp(D)); return m ? cardDate(m[1]) : ""; } const m = s.match(/(\d[\d,]*\.\d{2})\s*(Cr|Dr)?/i); return m ? (/cr/i.test(m[2] || "") ? -1 : 1) * parseFloat(m[1].replace(/,/g, "")) : null; };
   L.forEach((t, i) => {
-    const hits = LAB.map(([k, re, kind]) => { const m = t.match(re); return m ? {k, kind, at: m.index, after: t.slice(m.index + m[0].length)} : null; }).filter(Boolean).sort((a, b) => a.at - b.at);
+    // (a reward points table's "Opening Balance" is points, never the card's previous balance)
+    const hits = LAB.map(([k, re, kind]) => { const m = t.match(re); return m && !(k === "prev" && /reward|points?\b/i.test(t)) ? {k, kind, at: m.index, after: t.slice(m.index + m[0].length)} : null; }).filter(Boolean).sort((a, b) => a.at - b.at);
     if (!hits.length) return;
     // each label's value after it, before the next label on the line
     let left = 0;
@@ -220,11 +221,14 @@ function cardParse(lines, grids, look){
   const card = {how: look.how, issuer: cardIssuer(lines), number: look.number || "", due: f.due, min: f.min, dueDate: f.dueDate || "", limit: f.limit, prev: f.prev, stDate: f.stDate || "",
     charges: Math.round(rows.reduce((a, r) => a + r.debit, 0) * 100) / 100, credits: Math.round(rows.reduce((a, r) => a + r.credit, 0) * 100) / 100};
   // the statement's own sum: previous balance + charges - payments and credits = total due (when all three are printed)
-  if (typeof card.prev === "number" && typeof card.due === "number") card.sumOk = Math.abs(card.prev + card.charges - card.credits - card.due) <= 0.011;
-  // the statement's own sum says the reading is wrong: previous balance + charges - credits is not the total due; with no
-  // previous balance printed, the one it would need is a credit larger than the total due itself
-  const implied = typeof card.due === "number" && typeof card.prev !== "number" ? r2(card.due - card.charges + card.credits) : null;
-  if (card.sumOk === false || (implied !== null && implied < 0 && -implied > Math.max(card.due, 1))) return {rows: [], meta: {}, method: "", sumBad: true};
+  // (within a rupee: a total due printed rounded; a total due of 0.00 is a card in credit: the sum is then at most 0)
+  const net = typeof card.prev === "number" ? r2(card.prev + card.charges - card.credits) : null;
+  if (net !== null && typeof card.due === "number") card.sumOk = card.due === 0 ? net <= 1 : Math.abs(net - card.due) <= 1;
+  // the statement's own sum disowns the reading only when it is far off, as a reading of balances is: off by more than
+  // all the charges (a charge only in the summary, finance charges, keep the lines, with the sum's warning); with no
+  // previous balance printed, the one it would need is a credit larger than the total due and half the charges
+  const implied = typeof card.due === "number" && card.due > 0 && typeof card.prev !== "number" ? r2(card.due - card.charges + card.credits) : null;
+  if ((card.sumOk === false && card.due !== 0 && Math.abs(net - card.due) > Math.max(card.charges, 1)) || (implied !== null && implied < 0 && -implied > Math.max(card.due, card.charges / 2))) return {rows: [], meta: {}, method: "", sumBad: true};
   const meta = {acct: last4 ? "XXXXXXXXXXXX" + last4 : "", bank: card.issuer, ifsc: "", from: f.from || "", to: f.to || "", card};
   return {rows, meta, method: "Card statement reader", source: "card"};
 }
@@ -334,6 +338,13 @@ function cardKindOf(r){
   const u = String(r.narr || "");
   if (r.credit && /payment\s+received|thank\s+you|\bpayment\s*-?\s*(?:neft|imps|upi|bbps|net\s*banking|auto\s*debit|ach|nach)|\bautopay\b|\bauto\s*debit\b/i.test(u)) return ["cardPay", "Payment of the card"];
   if (r.credit && /\bGST\b/i.test(u) && /\brevers|\brefund|\bwaive/i.test(u)) return ["cardGst", "GST on card fees reversed"];
+  // (an EMI's own fee or charge, processing, pre-closure, foreclosure, is a card fee, never the loan; its GST is GST; an
+  // instalment of principal and interest together is the EMI)
+  const K = n => CARD_KINDS.find(k => k[0] === n);
+  if (/\bEMI\b/i.test(u) && !K("cardGst")[1].test(u)){
+    if (/\b(fees?|charges?)\b/i.test(u)) return K("cardFee");
+    if (/principal/i.test(u)) return K("cardEmi");
+  }
   for (const k of CARD_KINDS) if (k[1].test(u) && (k[0] !== "cardCashback" || r.credit)) return k;
   return null;
 }
@@ -359,7 +370,7 @@ function cardPattern(row, co){
     if (!k) return null;
     if (k[0] === "cardPay"){ const l = cardPayer(co); return l ? {ledger: l, level: "suggest", why: k[1] + ": paid from " + l + " (the client\u2019s one bank account with a ledger)", label: k[1], source: "pattern"} : null; }
     // (the owner, 17-Dec-2026) an EMI's conversion and its instalments: the card's own EMI loan ledger, as the default
-    if (k[0] === "cardEmi"){ const e = cardEmiLedger(co, acc); return e ? {ledger: e.name, level: "auto", why: k[2] + ": the card\u2019s EMI loan ledger \u201c" + e.name + "\u201d" + (e.made ? " (made under " + e.group + ", created in Tally with the posting)" : ""), label: "Card EMI loan", source: "pattern"} : null; }
+    if (k[0] === "cardEmi"){ const e = cardEmiLedger(co, acc); return e ? {ledger: e.name, level: e.sure ? "auto" : "suggest", why: k[2] + ": the card\u2019s EMI loan ledger \u201c" + e.name + "\u201d" + (e.made ? " (to be made under " + e.group + " when it is posted)" : ""), label: "Card EMI loan", source: "pattern"} : null; }
     const l = cardStd(co, k[0]);
     return l ? {ledger: l, level: "suggest", why: k[2] + ": standard ledger \u201c" + l + "\u201d", label: k[2], source: "pattern"} : null;
   }
@@ -544,14 +555,28 @@ const cardEmiName = a => (a.bank && a.bank !== "Credit card" ? a.bank.replace(/\
 function cardEmiLedger(co, acc){
   const c = choiceGet(co, "bank:" + acc.id), own = c && c.state === "confirmed" ? exactLedger(c.value) : "";
   if (!own) return null;
-  const list = Array.from(knownLedgers().values()).filter(l => /\bemi\b/i.test(l.name) && !BANK_GROUPS.test(l.group || ""));
-  const w = String(acc.bank || "").split(" ")[0].toLowerCase(), by4 = list.filter(l => acc.last4 && l.name.includes(acc.last4)), byW = list.filter(l => w && l.name.toLowerCase().includes(w) && !/\d{4}/.test(l.name.replace(acc.last4 || "####", "")));
-  // (a client with one card and one EMI ledger: that one)
-  const hit = by4.length === 1 ? by4[0] : !by4.length && byW.length === 1 ? byW[0] : !by4.length && !byW.length && list.length === 1 && cardAccs(co).filter(cardIs).length === 1 ? list[0] : null;
-  if (hit) return {name: hit.name, group: hit.group || "", made: !!hit.pending};
-  const gi = ledgerInfo(own), group = gi && gi.group && !BANK_GROUPS.test(gi.group) ? gi.group : "Loans (Liability)", name = cardEmiName(acc);
-  if (typeof createLedger !== "function" || !createLedger(name, group)) return exactLedger(name) ? {name: exactLedger(name), group, made: true} : null;
-  return {name, group, made: true};
+  const name = cardEmiName(acc), gi = ledgerInfo(own), group = gi && gi.group && !BANK_GROUPS.test(gi.group) ? gi.group : "Loans (Liability)";
+  // (a) the per-card name FinCom gives it, in Tally or made already (pending)
+  if (exactLedger(name)) return {name: exactLedger(name), group, made: false, sure: true};
+  // (b) one ledger of the client's Tally named for this card: "card", its last 4 digits, and EMI or loan; never the card's
+  // own ledger, a bank's, one matched by the issuer alone, or the client's only EMI ledger
+  const hits = acc.last4 ? Array.from(knownLedgers().values()).filter(l => /card/i.test(l.name) && new RegExp("(?:^|\\D)" + acc.last4 + "(?:\\D|$)").test(l.name) && /\bemi\b|loan/i.test(l.name) && cardLk(l.name) !== cardLk(own) && !BANK_GROUPS.test(l.group || "")) : [];
+  if (hits.length === 1) return {name: hits[0].name, group: hits[0].group || "", made: false, sure: true};
+  // else the per-card name proposed: made only at the press that posts it (cardEmiMake), never while suggesting
+  return {name, group, made: true, sure: hits.length === 0};
+}
+// at a press (Post, Create Tally file): a card EMI loan ledger proposed for a ready line and not yet in Tally is made now,
+// with the Bank page's new ledger (createLedger: sent to Tally with this posting, or at once when Tally is connected)
+function cardEmiMake(b, ids){
+  const co = b && CO(b.cid); if (!co || typeof createLedger !== "function") return 0;
+  let n = 0;
+  b.rows.forEach(r => {
+    if (r.state !== "ready" || (ids && !ids.includes(r.id)) || !r.ledger || exactLedger(r.ledger)) return;
+    const acc = cardAccOf(r); if (!acc || !cardIs(acc)) return;
+    const e = cardEmiLedger(co, acc);
+    if (e && e.made && cardLk(e.name) === cardLk(r.ledger) && createLedger(e.name, e.group)) n++;
+  });
+  return n;
 }
 // the name a new card ledger is offered with
 const cardLedName = a => (a.bank && a.bank !== "Credit card" ? a.bank.replace(/\s+Bank$/i, "") + " " : "") + "Credit Card" + (a.last4 ? " " + a.last4 : "");
@@ -606,7 +631,8 @@ function cardInstall(){
     if (look && p && Array.isArray(p.rows)){
       // (every line its own amount and its balance: an amount the bank reader made up from two balances is no reading)
       const rows = p.rows.map(r => Object.assign({}, r)), hasBal = r => r.balance !== null && r.balance !== undefined && r.balance !== "";
-      let bad = !rows.length || rows.some(r => !hasBal(r) || r.repaired || r.noAmt);
+      // (a bank printing the balance once a day: the lines that carry one agree, the others have their own amount)
+      let bad = !rows.length || !rows.some(hasBal) || rows.some(r => r.repaired || r.noAmt);
       if (!bad && typeof checkBalances === "function") try { bad = checkBalances(rows, Object.assign({}, p.meta || {})).bad > 0; } catch (e){ bad = true; }
       if (bad) throw {code: "card_unsure", message: "its first page is a credit card's (card \u00b7\u00b7" + look.last4 + "), but its lines do not add up as a card statement (to its total due) nor as a bank statement (to a running balance), so nothing was kept. Upload the card's own statement PDF or its Excel/CSV download", diag: Object.assign({file: file.name, size: file.size}, p.diag || {})};
     }
@@ -674,6 +700,7 @@ function cardInstall(){
     const b = B(), st = b && curStmt(), acc = st && accountFor(st);
     if (acc && cardKind(acc) === "card?"){ toast("Nothing was posted: first say whether " + (acc.bank || "this account") + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : "") + " is a credit card (the question above its lines)."); return false; }
     if (!b) return true;
+    cardEmiMake(b, Array.isArray(ids) ? ids : null);
     cardPairMark(b, Array.isArray(ids) ? ids : null);
     // (#4) an automatic run never asks: a card line that would be asked about is left out of it, marked on its line
     // ("Maybe already in Tally …: posting asks you first"), for a person's press
@@ -716,7 +743,9 @@ function cardInstall(){
   // a card statement whose account is not yet said to be a card ("card?"): never posted until answered
   const sw0 = G.bankSendWhy;
   if (typeof sw0 === "function") G.bankSendWhy = function (r, b){
-    const w = sw0.apply(this, arguments);
+    let w = sw0.apply(this, arguments);
+    // (a card EMI loan ledger proposed and made at the press: counted as the press will send it)
+    if (w === "ledger") try { const acc = cardAccOf(r), co = cardCo(), e = acc && cardIs(acc) && cardEmiLedger(co, acc); if (e && e.made && cardLk(e.name) === cardLk(r.ledger) && !(r.splits || []).length && !r.tdsAtPay) w = ""; } catch (e){}
     if (w) return w;
     const acc = cardAccOf(r);
     if (acc && cardKind(acc) === "card?") return "card?";
@@ -733,5 +762,5 @@ cardInstall();
   if (typeof g0 === "function" && !g0.card){ G.goClient = function (){ if (typeof S === "object") S.cardTab = false; return g0.apply(this, arguments); }; G.goClient.card = true; }
 })();
 if (typeof globalThis === "object") Object.assign(globalThis, {cardMarksOf, cardDecide, cardLinesOf, cardLine, cardRows, cardSheetRows, cardMeta, cardParse, cardVoucherXml, cardVtype, cardKindOf, cardPattern, cardPaidFrom,
-  cardPairRec, cardPairCands, cardPairs, cardPairOne, cardTwinKey, cardPairMark, cardPairHeal, cardUntag, cardAnswer, cardLedGuess, cardNewLedger, cardLedName, cardEmiLedger, cardEmiName, CARD_LED_GROUPS, cardScope, cardStmts, cardStmtIs, cardAccOf, cardIs, cardKind, cardInstall});
+  cardPairRec, cardPairCands, cardPairs, cardPairOne, cardTwinKey, cardPairMark, cardPairHeal, cardUntag, cardAnswer, cardLedGuess, cardNewLedger, cardLedName, cardEmiLedger, cardEmiMake, cardEmiName, CARD_LED_GROUPS, cardScope, cardStmts, cardStmtIs, cardAccOf, cardIs, cardKind, cardInstall});
 /* @react-lazy: end */

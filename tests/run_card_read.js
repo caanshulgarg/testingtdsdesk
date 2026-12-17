@@ -213,6 +213,28 @@ function load(withCard){
       [140, [[40, "16/09/2026"], [110, "SWIGGY"], [480, "450.00"]]], [154, [[40, "17/09/2026"], [110, "AMAZON"], [480, "999.00"]]]]);
     const rb = await C.read([bad], "bad.pdf");
     ok(rb.error === "card_unsure", "(fourth #1) the previous balance + charges do not make the total due, and no bank reading adds up: refused, not wrong lines (" + (rb.error || rb.method) + ")");
+    // (fifth #4) the statement's own sum: a real statement is kept, with the sum's warning; refused only when far off
+    {
+      const L = (arr) => arr.map(t => ({t})), look = {how: "title", last4: "1234", number: "4567 XXXX XXXX 1234"};
+      const base = ["HDFC Bank Credit Card Statement", "Card No : 4567 XXXX XXXX 1234", "Minimum Amount Due 500.00", "Payment Due Date 04/11/2026"];
+      const lines = ["16/09/2026  AMAZON PAY INDIA  1,234.56", "18/09/2026  NEFT PAYMENT RECEIVED  5,000.00 Cr", "20/09/2026  SWIGGY  450.35"];
+      for (const [n, extra, want] of [["the exact sum", ["Previous Balance 5,000.00", "Total Amount Due 1,684.91"], true], ["a total due rounded to the rupee", ["Previous Balance 5,000.00", "Total Amount Due 1,685.00"], true],
+        ["finance charges only in the summary", ["Previous Balance 5,000.00", "Finance Charges 120.00", "Total Amount Due 1,804.91"], false], ["the card in credit, total due 0.00", ["Previous Balance 2,000.00 Cr", "Total Amount Due 0.00"], true],
+        ["in credit, total due printed Cr", ["Previous Balance 2,000.00 Cr", "Total Amount Due 5,315.09 Cr"], true], ["a credit brought forward (Balance B/F), due 0.00", ["Balance B/F 2,000.00 Cr", "Total Amount Due 0.00"], true],
+        ["no previous balance, a credit carried", ["Total Amount Due 100.00"], undefined], ["no total due", ["Previous Balance 5,000.00"], undefined],
+        ["a reward points Opening Balance before the previous balance", ["Reward Points Opening Balance 1,200.00", "Previous Balance 5,000.00", "Total Amount Due 1,684.91"], true]]){
+        const p = X.cardParse(L(base.concat(extra, lines)), null, look);
+        ok(p.rows.length === 3 && p.meta.card.sumOk === want, "(fifth #4) " + n + ": read, sum " + want + (want === false ? " (warned, kept)" : "") + " (" + (p.rows.length ? "sumOk=" + p.meta.card.sumOk : "refused") + ")"); }
+    }
+    // (fifth #5) a bank statement printing its balance once a day: accepted when the lines that carry one agree
+    {
+      const p1b = mk([[40, [[40, "Demo Bank Account Summary"]]], [80, [[40, "Your linked credit card 4375 XXXX XXXX 1234"]]], [100, [[40, "Total Amount Due"], [200, "12,000.00"]]], [120, [[40, "Payment Due Date"], [200, "05/11/2026"]]]]);
+      const p2b = mk([[40, [[40, "Date"], [100, "Narration"], [300, "Withdrawal"], [380, "Deposit"], [460, "Balance"]]],
+        [60, [[40, "01/10/2026"], [100, "UPI CAFE COFFEE"], [300, "120.00"], [380, "0.00"]]], [74, [[40, "01/10/2026"], [100, "UPI TEA STALL"], [300, "80.00"], [380, "0.00"], [460, "99,800.00"]]],
+        [88, [[40, "02/10/2026"], [100, "NEFT FROM SAMPLE CO"], [300, "0.00"], [380, "5,000.00"], [460, "1,04,800.00"]]], [102, [[40, "03/10/2026"], [100, "CC BILLPAY CARD"], [300, "12,000.00"], [380, "0.00"], [460, "92,800.00"]]]]);
+      const r5 = await C.read([p1b, p2b], "daily.pdf");
+      ok(!r5.error && r5.method !== "Card statement reader" && (r5.rows || []).length === 4, "(fifth #5) the balance printed once a day: read as the bank statement it is, not refused (" + (r5.error || r5.method + ", " + (r5.rows || []).length + " lines") + ")");
+    }
   }
   // (third review #6) one line marked Dr (a reversal) does not turn the unmarked charges round
   const oneD = X.cardRows(["16/09/2026  AMAZON PAY INDIA  1,234.56", "17/09/2026  SWIGGY  450.00", "18/09/2026  FLIPKART  999.00", "19/09/2026  REVERSAL OF CASHBACK  50.00 Dr"]);
@@ -300,24 +322,45 @@ function load(withCard){
   ok(k("LATE PAYMENT FEE")[2] === "Late Payment Fees" && k("IGST ON LATE PAYMENT FEE")[2] === "Input IGST", "a late payment fee: Late Payment Fees, its GST: Input IGST");
   ok(k("EMI PRINCIPAL")[1] === "cardEmi" && k("EMI PRINCIPAL")[2] === "HDFC Card 1234 EMI Loan" && k("EMI CONVERSION")[2] === "HDFC Card 1234 EMI Loan", "(owner A) EMI conversion and principal: the card's own EMI loan ledger, one a card (" + k("EMI CONVERSION")[2] + ")");
   {
-    const made = X.__made.filter(l => l.name === "HDFC Card 1234 EMI Loan");
-    ok(made.length === 1 && made[0].group === "Current Liabilities", "(owner A) not in Tally: made once with the Bank page's new ledger, in the card ledger's own group (" + JSON.stringify(made) + ")");
+    ok(!X.__made.length, "(fifth #3) suggesting makes no ledger (only its name is proposed)");
     const er = Object.assign({id: "stc-emi1", date: "2026-10-05", narr: "EMI CONVERSION OFFICE CHAIRS", debit: 0, credit: 24000, dec: {}, fp: "fpemi1"});
     const pe = X.cardPattern(er, C.co);
-    ok(pe && pe.level === "auto" && pe.ledger === "HDFC Card 1234 EMI Loan", "(owner A) set as the default (auto), not a suggestion (" + JSON.stringify(pe && [pe.level, pe.ledger]) + ")");
-    er.ledger = pe.ledger; const xc = X.bankVoucherXml(er, acc, C.co);
+    ok(pe && pe.level === "auto" && pe.ledger === "HDFC Card 1234 EMI Loan", "(owner A) the card's own EMI loan name: set as the default (auto) (" + JSON.stringify(pe && [pe.level, pe.ledger]) + ")");
+    er.ledger = pe.ledger; er.state = "ready";
+    ok(X.bankSendWhy(er, X.__b) === "", "(fifth #3) the line counts on the Post button: its ledger is made at the press");
+    const b5 = X.__b, rows5 = b5.rows; b5.rows = [er]; await X.postBankToTally([er.id]);
+    const made = X.__made.filter(l => l.name === "HDFC Card 1234 EMI Loan");
+    ok(made.length === 1 && made[0].group === "Current Liabilities", "(owner A, fifth #3) made at the press, once, with the Bank page's new ledger, in the card ledger's own group (" + JSON.stringify(made) + ")");
+    b5.rows = rows5; X.__made = []; await X.postBankToTally([er.id]);
+    ok(!X.__made.length, "(fifth #3) a second press makes nothing more");
+    const xc = X.bankVoucherXml(er, acc, C.co);
     ok(amt(xc, "HDFC Credit Card 1234")[0] === "Yes" && amt(xc, "HDFC Card 1234 EMI Loan")[0] === "No" && vt(xc) === "Journal", "(owner A) the conversion credit: the card Dr, the EMI loan Cr (a Journal)");
     const ip = Object.assign({id: "stc-emi2", date: "2026-10-05", narr: "EMI PRINCIPAL 1 OF 3", debit: 8000, credit: 0, dec: {}, fp: "fpemi2", ledger: "HDFC Card 1234 EMI Loan"}), xi = X.bankVoucherXml(ip, acc, C.co);
     ok(amt(xi, "HDFC Card 1234 EMI Loan")[0] === "Yes" && amt(xi, "HDFC Credit Card 1234")[0] === "No", "(owner A) a monthly instalment billed on the card: the EMI loan Dr (paid down), the card Cr (billed)");
-    // one already in Tally for the card: used, nothing made
-    const known0 = C.ctx.knownLedgers(); known0.set("hdfc 1234 emi a/c", {name: "HDFC 1234 EMI A/c", group: "Loans (Liability)"});
-    known0.delete("hdfc card 1234 emi loan"); X.__made = [];
-    ok((X.cardPattern(er, C.co) || {}).ledger === "HDFC 1234 EMI A/c" && !X.__made.length, "(owner A) an EMI ledger of that card already in Tally: used, nothing made");
-    known0.delete("hdfc 1234 emi a/c");
-    // a card kept under Bank OD A/c: its EMI loan under Loans (Liability)
-    X.__b.cur = "sto"; X.__made = [];
-    const eo = X.cardPattern({id: "sto-emi", date: "2026-10-05", narr: "EMI CONVERSION TV", debit: 0, credit: 30000, dec: {}}, C.co);
-    ok(eo && eo.ledger === "SBI Card 9012 EMI Loan" && X.__made[0] && X.__made[0].group === "Loans (Liability)", "(owner A) a card kept under Bank OD A/c: its EMI loan made under Loans (Liability) (" + JSON.stringify(X.__made) + ")");
+    // (fifth #2) which existing ledger is the card's EMI ledger: only "card" + its last 4 + EMI/loan, unique
+    const kn = C.ctx.knownLedgers(), nk = n => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const add = (n, g) => { const l = {name: n, group: g}; kn.set(n.toLowerCase(), l); kn.norm.set(nk(n), l); }, del = n => { kn.delete(n.toLowerCase()); kn.norm.delete(nk(n)); };
+    del("HDFC Card 1234 EMI Loan");
+    add("HDFC Card 1234 EMI A/c", "Loans (Liability)");
+    const e1 = X.cardEmiLedger(C.co, acc);
+    ok(e1.name === "HDFC Card 1234 EMI A/c" && e1.sure && !e1.made, "(fifth #2b) a ledger named for the card (card, 1234, EMI): used, certain");
+    del("HDFC Card 1234 EMI A/c");
+    for (const [n, g] of [["HDFC Car Loan EMI", "Secured Loans"], ["HDFC Card EMI Loan", "Loans (Liability)"], ["Card EMI Loan", "Loans (Liability)"]]){ add(n, g);
+      const e = X.cardEmiLedger(C.co, acc);
+      ok(e.name === "HDFC Card 1234 EMI Loan" && e.made, "(fifth #2) \"" + n + "\" (issuer only, shared, the only EMI ledger) is never taken: the card's own name proposed (" + e.name + ")"); del(n); }
+    add("HDFC Card 1234 EMI Loan A", "Loans (Liability)"); add("Card 1234 Loan B", "Loans (Liability)");
+    const e2 = X.cardEmiLedger(C.co, acc), p2 = X.cardPattern(Object.assign({}, er, {ledger: ""}), C.co);
+    ok(!e2.sure && p2.level === "suggest", "(fifth #1) two ledgers named for the card: not certain, only suggested (" + JSON.stringify([e2.name, p2.level]) + ")");
+    del("HDFC Card 1234 EMI Loan A"); del("Card 1234 Loan B");
+    // a card kept under Bank OD A/c: its EMI loan proposed under Loans (Liability)
+    X.__b.cur = "sto";
+    const eo = X.cardEmiLedger(C.co, od);
+    ok(eo && eo.name === "SBI Card 9012 EMI Loan" && eo.group === "Loans (Liability)", "(owner A) a card kept under Bank OD A/c: its EMI loan under Loans (Liability) (" + JSON.stringify(eo) + ")");
+    // (fifth #1) the kinds: an EMI's fees are fees, its GST GST, an instalment of principal and interest the EMI
+    for (const [n, cr, want] of [["EMI PROCESSING FEE", 0, "cardFee"], ["EMI PRE-CLOSURE CHARGES", 0, "cardFee"], ["EMI FORECLOSURE FEE", 0, "cardFee"], ["EMI 3/12 AMAZON (PRINCIPAL+INTEREST)", 0, "cardEmi"],
+      ["EMI INTEREST 3/12", 0, "cardInt"], ["INTEREST ON EMI", 0, "cardInt"], ["GST ON EMI PROCESSING FEE", 0, "cardGst"], ["AMOUNT CONVERTED TO EMI", 1, "cardEmi"], ["EMI CANCELLATION REVERSAL", 1, "cardEmi"]]){
+      const kk = (X.cardKindOf({narr: n, debit: cr ? 0 : 100, credit: cr ? 100 : 0}) || [])[0];
+      ok(kk === want, "(fifth #1) \"" + n + "\": " + want + " (" + kk + ")"); }
     X.__b.cur = "stc";
   }
   ok(k("CASHBACK")[2] === "Cashback Received" && k("FUEL SURCHARGE WAIVER")[1] === "cardFee", "cashback: Cashback Received; a surcharge waived: a card fee (reversed)");
