@@ -93,14 +93,20 @@ function cardLine(text){
   if (!a || !a.v) return null;
   let narr = rest.slice(0, ms[0].index + ms[0][1].length).trim(), fx = "";
   // a foreign amount printed before the rupee amount: kept in words, the rupee amount is the line's
-  if (ms.length > 1){ const f = rest.slice(0, last.index).match(new RegExp(CARD_FX.source + "\\s*([\\d,]+\\.\\d{2})(?:\\s+\\d{1,6})*\\s*$")); if (f) fx = f[1] + " " + f[2]; }
+  // (its currency code before it, "USD 120.00", or after it, "120.00 USD")
+  if (ms.length > 1){
+    const before = rest.slice(0, last.index), f = before.match(new RegExp(CARD_FX.source + "\\s*([\\d,]+\\.\\d{2})(?:\\s+\\d{1,6})*\\s*$")), g = before.match(new RegExp("([\\d,]+\\.\\d{2})\\s*" + CARD_FX.source + "(?:\\s+\\d{1,6})*\\s*$"));
+    if (f) fx = f[1] + " " + f[2]; else if (g) fx = g[2] + " " + g[1];
+  }
   narr = narr.replace(new RegExp("\\s*" + CARD_FX.source + "\\s*$"), "").replace(/^\d{6,}\s+/, "").replace(/(\s+-?\d{1,6})+\s*$/, "").replace(/\s{2,}/g, " ").trim();
   if ((narr.match(/[A-Za-z]/g) || []).length < 3) return null;
   const credit = /^C/.test(mark) || (!mark && a.neg) || /^\s*\+/.test(last[2]), sure = !!mark || a.neg || /^\s*\+/.test(last[2]);
-  // (a bank's layout: three amounts on a line, or an amount and another after it with no foreign currency between: the
-  // amount and its running balance, a 0.00 printed in the empty Withdrawal or Deposit column counted too)
+  // (a bank's layout is told by arithmetic, never by a count of amounts: a card prints a foreign amount, reward points
+  // with decimals or an EMI's loan amount beside the line's. A 0.00 among three or more amounts, before the last, is
+  // the empty Withdrawal or Deposit column of a bank's table; the amount and the last one are checked as a running
+  // balance across the lines: cardRows)
   const money = ms.map(m => cardAmt(m[2])).filter(Boolean), nz = money.filter(m => m.v);
-  const bankish = money.length >= 3 || (!fx && money.length >= 2);
+  const bankish = money.length >= 3 && money.slice(0, -1).some(m => !m.v);
   const pa = !fx && nz.length > 1 ? nz[nz.length - 2] : null;
   return {date, narr, debit: credit ? 0 : a.v, credit: credit ? a.v : 0, sure, fx, mark: /^C/.test(mark) || (!mark && a.neg) || /^\s*\+/.test(last[2]) ? "C" : mark ? "D" : "", two: pa && pa.v ? [pa.v, a.v] : null, bankish};
 }
@@ -115,18 +121,20 @@ function cardRows(lines){
     if (x && x.unread){ unread++; prev = null; return; }
     if (x){ prev = {date: x.date, valueDate: "", narr: x.narr, ref: "", page: l.page || null, debit: x.debit, credit: x.credit, balance: null, dirSure: x.sure, fx: x.fx || undefined}; marks.push(x.mark); if (x.bankish) bankish++; if (x.two) chain.push([rows.length, x.two]); rows.push(prev); return; }
     // a description wrapped onto the next line (no date, no amount)
-    if (prev && t && !CARD_SUMMARY.test(t) && !/\d[\d,]*\.\d{2}/.test(t) && /[A-Za-z]{3}/.test(t) && t.length < 60 && !CARD_TITLE.test(t)) { prev.narr += " " + t.replace(/\s{2,}/g, " ").trim(); return; }
+    // (never across a page: the next page's heading is not the description's)
+    if (prev && t && (l.page || 0) === (prev.page || 0) && !CARD_SUMMARY.test(t) && !/\d[\d,]*\.\d{2}/.test(t) && /[A-Za-z]{3}/.test(t) && t.length < 60 && !CARD_TITLE.test(t)) { prev.narr += " " + t.replace(/\s{2,}/g, " ").trim(); return; }
     prev = null;
   });
   // two amounts at the end of the lines that run as a balance (the one before plus or minus this line's amount is this
   // line's last): a bank statement's amount and running balance, never a card's lines
   let runs = 0;
   for (let i = 1; i < chain.length; i++){ const [p, q] = [chain[i - 1][1], chain[i][1]]; if (chain[i][0] === chain[i - 1][0] + 1 && (Math.abs(r2(p[1] - q[0]) - q[1]) <= 0.011 || Math.abs(r2(p[1] + q[0]) - q[1]) <= 0.011)) runs++; }
-  if (runs >= 2 || (chain.length === 2 && runs === 1) || (bankish >= 2 && bankish * 4 >= rows.length)) rows.balanceChain = Math.max(runs, bankish);
+  if (runs >= 2 || (chain.length === 2 && runs === 1) || bankish) rows.balanceChain = Math.max(runs, bankish);
   // the side of a line printed with no mark: where the statement marks only its charges (Dr), an unmarked line is a
   // credit; anywhere, an unmarked line whose words say money came to the card (payment received, refund, reversal,
   // cashback) is a credit
-  const dOnly = marks.includes("D") && !marks.includes("C");
+  // (a real share of the lines marked Dr, none Cr: one Dr line, a reversal, does not turn the charges round)
+  const nD = marks.filter(m => m === "D").length, dOnly = nD >= 2 && nD * 3 >= marks.length && !marks.includes("C");
   rows.forEach((r, i) => { if (!marks[i] && r.debit && (dOnly || CARD_IN_WORDS.test(r.narr))){ r.credit = r.debit; r.debit = 0; if (dOnly) r.dirSure = true; } });
   if (unread) rows.unread = unread;
   return rows;
@@ -392,26 +400,30 @@ function cardPairCands(r, co, b){
   const own = cardLk(cardLed(co, acc)), h = fpHash(r.fp || r.id), t = (b && b.postedTags) || {}, used = co.cardPaidUsed || {};
   return (co.cardPaid || []).filter(x => x.a !== acc.id && x.h !== h && cardLk(x.l) === own && cardLk(x.o) === cardLk(r.ledger) &&
     Math.abs(x.amt - r2(r.debit || r.credit)) <= 0.005 && x.d === (r.debit ? "in" : "out") && cardDays(x.dt, r.date) <= 7 &&
-    (x.w || t[x.h]) && !(used[x.h] && used[x.h] !== h)).map(x => !x.w && /^optional:/.test(t[x.h]) ? Object.assign({}, x, {w: "optional"}) : x)
+    !(used[x.h] && used[x.h] !== h)).map(x => !x.w && /^optional:/.test(t[x.h] || "") ? Object.assign({}, x, {w: "optional"}) : x)
     .sort((p, q) => cardDays(p.dt, r.date) - cardDays(q.dt, r.date));
 }
 // every ready line of the statement against the records (whatever a press picks: a select-and-post of one of two lines
 // that fit is never sure): Map line id -> {sure, x}. Sure: one sure record fits the line and fits no other ready line.
-// A line a person said to post anyway (r.goneSent.ok) is left out. Worked out once while nothing it reads changed
-let cardPairsK = null;
+// A line a person said to post anyway (r.goneSent.ok) is left out
+const cardPairOpen = r => r.state === "ready" && r.ledger && !(r.goneSent && r.goneSent.ok);
 function cardPairs(b){
   const co = b && CO(b.cid), out = new Map();
   if (!co || !(co.cardPaid || []).length || !b.rows) return out;
-  const t = b.postedTags || {}, used = co.cardPaidUsed || {};
-  let ready = 0, ok = 0, led = 0;
-  b.rows.forEach(r => { if (r.state === "ready"){ ready++; if (r.ledger) led += r.ledger.length; } if (r.goneSent && r.goneSent.ok) ok++; });
-  const k = [b, b.rows, b.rows.length, co.cardPaid, co.cardPaid.length, Object.keys(t).length, Object.keys(used).length, ready, ok, led];
-  if (cardPairsK && cardPairsK.k.length === k.length && cardPairsK.k.every((x, i) => x === k[i])) return cardPairsK.v;
-  const rows = b.rows.filter(r => r.state === "ready" && r.ledger && !(r.goneSent && r.goneSent.ok)), by = new Map(), back = new Map();
-  rows.forEach(r => { const c = cardPairCands(r, co, b); if (c.length){ by.set(r, c); c.forEach(x => back.set(x.h, (back.get(x.h) || 0) + 1)); } });
+  const by = new Map(), back = new Map();
+  b.rows.filter(cardPairOpen).forEach(r => { const c = cardPairCands(r, co, b); if (c.length){ by.set(r, c); c.forEach(x => back.set(x.h, (back.get(x.h) || 0) + 1)); } });
   by.forEach((c, r) => out.set(r.id, {sure: c.length === 1 && !c[0].w && back.get(c[0].h) === 1, x: c[0]}));
-  cardPairsK = {k, v: out};
   return out;
+}
+// one line's answer, as cardPairs would give it, without working out every line: most lines have no record at all
+// (the Post button asks it of each line; no cache to go stale)
+function cardPairOne(b, r){
+  const co = b && CO(b.cid);
+  if (!co || !(co.cardPaid || []).length || !b.rows || !cardPairOpen(r)) return null;
+  const c = cardPairCands(r, co, b);
+  if (!c.length) return null;
+  const sure = c.length === 1 && !c[0].w && !b.rows.some(o => o !== r && cardPairOpen(o) && cardPairCands(o, co, b).some(x => x.h === c[0].h));
+  return {sure, x: c[0]};
 }
 // the key a card line is known by besides its fingerprint: its account, date, amounts and side (no balance on a card)
 function cardTwinKey(acc, r){ return acc && r && r.date && (+r.debit || +r.credit) ? "c:" + fpHash([acc.id, r.date, r2(+r.debit || 0), r2(+r.credit || 0)].join("|")) : ""; }
@@ -423,7 +435,6 @@ function cardPairMark(b, ids){
   let n = 0, ask = 0;
   // (the marks of an earlier press are worked out again: a record taken off since no longer asks)
   b.rows.forEach(r => { if (r.goneSent && r.goneSent.card && !r.goneSent.ok) delete r.goneSent; });
-  cardPairsK = null;
   new Map(cardPairs(b)).forEach((p, id) => {
     const r = b.rows.find(x => x.id === id), acc = (co.bankAccounts || []).find(a => a.id === p.x.a) || {}, from = (acc.bank || "the other account") + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : "");
     if (!r || (ids && !ids.includes(id))) return;
@@ -453,21 +464,38 @@ function cardPairMark(b, ids){
   return n;
 }
 
-// (#8) a line marked In Tally by a sure pair goes back to ready once the other side's posting is taken back (its tag
-// gone, or now an Optional one): said once; run as the Bank page draws and before a press
-function cardPairHeal(b){
+// (#8) a line marked In Tally by a sure pair goes back to ready only on a sure sign the other side is no longer posted:
+// its record taken off by an untag of that line (bankUntag: Undo, Not in Tally, gone from Tally; the record is kept on
+// the client, synced), or that line itself, as its statement is kept (synced), no longer sent nor in Tally. Never for a
+// tag this browser does not hold (another computer, site data cleared): the pair is kept then. Said once
+async function cardPairHeal(b){
   const co = b && CO(b.cid); if (!co || !b.rows) return 0;
-  const t = b.postedTags || {}, used = co.cardPaidUsed || {};
+  const used = co.cardPaidUsed || {}, rows = b.rows.filter(r => r.cardPair && r.state === "intally");
+  if (!rows.length) return 0;
+  const recs = new Map((co.cardPaid || []).map(x => [x.h, x])), lines = new Map();
   let n = 0;
-  b.rows.forEach(r => {
-    if (!r.cardPair || r.state !== "intally") return;
-    const v = t[r.cardPair];
-    if (v && !/^optional:/.test(v)) return;
+  for (const r of rows){
+    const x = recs.get(r.cardPair);
+    let gone = !x;
+    if (x && x.id){
+      const sid = String(x.id).split("-")[0];
+      if (!lines.has(sid)){ let l = null; try { l = b.cur === sid ? b.rows : await BankDB.get("stmt:" + b.cid + ":" + sid); } catch (e){ l = null; } lines.set(sid, Array.isArray(l) ? l : null); }
+      const o = (lines.get(sid) || []).find(y => y && (y.id === x.id || fpHash(y.fp || y.id) === x.h));
+      if (o && !["sent", "intally"].includes(o.state)) gone = true;
+    }
+    if (!gone || r.state !== "intally" || r.cardPair !== (x ? x.h : r.cardPair)) continue;
     if (used[r.cardPair] === fpHash(r.fp || r.id)) delete used[r.cardPair];
     r.state = r.prevState && r.prevState !== "intally" ? r.prevState : "ready"; delete r.cardPair; delete r.tallyHow; delete r.matchedAt; n++;
-  });
-  if (n){ cardPairsK = null; try { Store.saveCompany(co); } catch (e){} saveBank({rows: true}); toast(n === 1 ? "1 card payment is no longer posted from the other statement: it is back under Ready to post." : n + " card payments are no longer posted from the other statements: back under Ready to post."); }
+  }
+  if (n){ try { Store.saveCompany(co); } catch (e){} saveBank({rows: true}); toast(n === 1 ? "1 card payment is no longer posted from the other statement: it is back under Ready to post." : n + " card payments are no longer posted from the other statements: back under Ready to post."); render(); }
   return n;
+}
+// an untag of a line (src/js/22 bankUntag: Undo, Not in Tally, gone from Tally) takes its pairing record off too
+function cardUntag(b, r){
+  const co = b && CO(b.cid), h = r && fpHash(r.fp || r.id);
+  if (!co || !h || !(co.cardPaid || []).some(x => x.h === h)) return;
+  co.cardPaid = co.cardPaid.filter(x => x.h !== h);
+  try { Store.saveCompany(co); } catch (e){}
 }
 
 /* ---------- the question, once per account ---------- */
@@ -511,7 +539,7 @@ const cardLedName = a => (a.bank && a.bank !== "Credit card" ? a.bank.replace(/\
 function cardScope(b){
   if (!b || !b.stmts || b.loading) return;
   // (a pair whose other side was taken back: put back after the drawing, not in it)
-  if (b.rows && b.rows.some(r => r.cardPair && r.state === "intally")) setTimeout(() => { try { cardPairHeal(b); } catch (e){} }, 0);
+  if (b.rows && b.rows.some(r => r.cardPair && r.state === "intally") && !b.cardHealing){ b.cardHealing = 1; setTimeout(() => { Promise.resolve(cardPairHeal(b)).catch(() => 0).finally(() => { b.cardHealing = 0; }); }, 0); }
   const co = CO(b.cid), want = !!(typeof S === "object" && S.cardTab), st = b.stmts.find(s => s.id === b.cur);
   if (st && cardStmtIs(co, st) === want) return;
   const mine = b.stmts.filter(s => cardStmtIs(co, s) === want);
@@ -543,8 +571,9 @@ function cardInstall(){
     if (look){
       // (a PDF: only its first page was looked at; read whole now)
       if (!sheet) try { lines = cardLinesOf(await pdfTextPages(file)); } catch (e){ lines = null; }
-      // (the whole file's words judged again: a bank's table heading on any page, not only the first, is a bank statement)
-      const p = lines && !cardMarksOf(lines.map(l => l.t)).veto ? cardParse(lines, grids, look) : {rows: []};
+      // (page 1 was judged above; a later page's words are never a veto, its lines are: a running balance, or a 0.00 in a
+      // bank table's empty column, cardRows; terms, a reward points or EMI table of a card statement are not)
+      const p = lines ? cardParse(lines, grids, look) : {rows: []};
       if (p.rows.length){ p.meta.card.tab = tab; p.diag = {file: file.name, size: file.size, tried: [{method: p.method, rows: p.rows.length, score: p.rows.length}]}; return p; }
     }
     // read as a bank statement (as before); in Purchase › Credit cards, said so (Bank.jsx CardBar)
@@ -601,6 +630,8 @@ function cardInstall(){
     try { p = cardPattern(row, co); } catch (e){ p = null; }
     return p || pf0.apply(this, arguments);
   };
+  const ut0 = G.bankUntag;
+  if (typeof ut0 === "function") G.bankUntag = function (b, r){ try { cardUntag(b, r); } catch (e){} return ut0.apply(this, arguments); };
   const lr0 = G.learnRows;
   if (typeof lr0 === "function") G.learnRows = function (rows, src){
     if (src === "sent") try { cardPairRec(rows); } catch (e){}
@@ -611,19 +642,21 @@ function cardInstall(){
     const b = B(), st = b && curStmt(), acc = st && accountFor(st);
     if (acc && cardKind(acc) === "card?"){ toast("Nothing was posted: first say whether " + (acc.bank || "this account") + (acc.last4 ? " \u00b7\u00b7" + acc.last4 : "") + " is a credit card (the question above its lines)."); return false; }
     if (!b) return true;
-    cardPairHeal(b);
     cardPairMark(b, Array.isArray(ids) ? ids : null);
     // (#4) an automatic run never asks: a card line that would be asked about is left out of it, marked on its line
     // ("Maybe already in Tally …: posting asks you first"), for a person's press
-    if (typeof AutoPost === "object" && AutoPost.posting && Array.isArray(ids)){
+    // (an automatic run: its own lines, of its run, not a person's press while another client's run goes on)
+    const run = typeof AutoPost === "object" && AutoPost.posting && AutoPost.posting.run;
+    if (run && Array.isArray(ids) && ids.length && ids.every(id => { const r = b.rows.find(x => x.id === id); return r && r.auto && r.auto.run === run; })){
       const ask = b.rows.filter(r => ids.includes(r.id) && r.state === "ready" && r.goneSent && r.goneSent.card && !r.goneSent.ok);
       if (ask.length){ toast(ask.length + (ask.length === 1 ? " card line was" : " card lines were") + " not posted automatically: " + (ask.length === 1 ? "it" : "they") + " may be in Tally already from the other statement. Posting asks you first."); return ids.filter(id => !ask.some(r => r.id === id)); }
     }
     return true;
   };
   const pb0 = G.postBankToTally;
-  if (typeof pb0 === "function") G.postBankToTally = function (ids){
+  if (typeof pb0 === "function") G.postBankToTally = async function (ids){
     let go = true;
+    try { const b = B(); if (b) await cardPairHeal(b); } catch (e){}
     try { go = before(ids); } catch (e){}
     if (!go) return Promise.resolve();
     if (Array.isArray(go)){ if (!go.length) return Promise.resolve(); return pb0.call(this, go); }
@@ -633,6 +666,7 @@ function cardInstall(){
   const xb0 = G.exportBankXml;
   if (typeof xb0 === "function") G.exportBankXml = async function (ids){
     try {
+      { const b0 = B(); if (b0) await cardPairHeal(b0); }
       const go = before(ids);
       if (!go) return;
       if (Array.isArray(go)) ids = go;
@@ -656,7 +690,7 @@ function cardInstall(){
     if (acc && cardKind(acc) === "card?") return "card?";
     // (the number on the button: a payment of a card already posted from the other side, surely, is not counted; never
     // one a person said to post anyway; sure-ness over every ready line of the statement, as the press works it out)
-    try { const bb = b || B(), p = bb && r.state === "ready" && !(r.goneSent && r.goneSent.ok) ? cardPairs(bb).get(r.id) : null; if (p && p.sure) return "posted"; } catch (e){}
+    try { const bb = b || B(), p = bb ? cardPairOne(bb, r) : null; if (p && p.sure) return "posted"; } catch (e){}
     return w;
   };
 }
@@ -667,5 +701,5 @@ cardInstall();
   if (typeof g0 === "function" && !g0.card){ G.goClient = function (){ if (typeof S === "object") S.cardTab = false; return g0.apply(this, arguments); }; G.goClient.card = true; }
 })();
 if (typeof globalThis === "object") Object.assign(globalThis, {cardMarksOf, cardDecide, cardLinesOf, cardLine, cardRows, cardSheetRows, cardMeta, cardParse, cardVoucherXml, cardVtype, cardKindOf, cardPattern, cardPaidFrom,
-  cardPairRec, cardPairCands, cardPairs, cardTwinKey, cardPairMark, cardPairHeal, cardAnswer, cardLedGuess, cardNewLedger, cardLedName, cardScope, cardStmts, cardStmtIs, cardAccOf, cardIs, cardKind, cardInstall});
+  cardPairRec, cardPairCands, cardPairs, cardPairOne, cardTwinKey, cardPairMark, cardPairHeal, cardUntag, cardAnswer, cardLedGuess, cardNewLedger, cardLedName, cardScope, cardStmts, cardStmtIs, cardAccOf, cardIs, cardKind, cardInstall});
 /* @react-lazy: end */

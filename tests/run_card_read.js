@@ -65,6 +65,8 @@ function load(withCard){
   // (the Bank page's question, answered Cancel: the asked lines left out)
   ctx.bankGoneAsk = async (b, ids) => { ctx.__asked = (ctx.__asked || 0) + 1; const pick = b.rows.filter(r => r.state === "ready" && r.goneSent && !r.goneSent.ok); return b.rows.filter(r => r.state === "ready" && !pick.includes(r)).map(r => r.id); };
   ctx.fpHash = s => ctx.__x.fpHash(s);
+  ctx.__db = {}; ctx.BankDB = {get: async k => ctx.__db[k]};
+  ctx.bankUntag = (b, r) => { const t = b.postedTags; if (t) delete t[ctx.__x.fpHash(r.fp || r.id)]; };
   const orig = ctx.readStatement;
   if (withCard) vm.runInContext(CARD, ctx);
   const read = async (pages, name) => {
@@ -152,6 +154,40 @@ function load(withCard){
     const g = await C.read(F.items(n), n + ".pdf"), g0 = await B0.read(F.items(n), n + ".pdf");
     ok(g.method !== "Card statement reader" && JSON.stringify(g) === JSON.stringify(g0), "(#2) " + n + (tab ? " in Credit cards" : " on the Bank page") + ": a two-page savings statement whose first page names the card is read as before, never as a card (" + (g.method || g.error) + ")"); }
   C.ctx.S.cardTab = false;
+  // (third review, the reviewer's probe2.js) real card statements read as cards, a bank's page 2 never
+  {
+    const mk = rows => ({w: 595, items: [].concat(...rows.map(([y, cells]) => cells.map(([x, t]) => ({s: t, x, y: 842 - y, w: t.length * 4.6, h: 8}))))});
+    const p1 = mk([[40, [[40, "Demo Bank Consolidated Account Statement"]]], [60, [[40, "Account No 50100123454321"]]], [80, [[40, "Your linked credit card 4375 XXXX XXXX 1234"]]], [100, [[40, "Total Amount Due"], [200, "12,000.00"]]], [120, [[40, "Payment Due Date"], [200, "05/11/2026"]]]]);
+    const p2z = mk([[40, [[40, "Date"], [100, "Narration"], [300, "Withdrawal"], [380, "Deposit"], [460, "Balance"]]], [60, [[40, "01/10/2026"], [100, "UPI CAFE COFFEE"], [300, "120.00"], [380, "0.00"], [460, "99,880.00"]]],
+      [80, [[40, "02/10/2026"], [100, "NEFT FROM SAMPLE CO"], [300, "0.00"], [380, "5,000.00"], [460, "1,04,880.00"]]], [100, [[40, "03/10/2026"], [100, "CC BILLPAY CARD"], [300, "12,000.00"], [380, "0.00"], [460, "92,880.00"]]]]);
+    const p2one = mk([[60, [[40, "01/10/2026"], [100, "UPI CAFE COFFEE"], [300, "120.00"], [380, "0.00"], [460, "99,880.00"]]]]);
+    for (const tab of [false, true]){ C.ctx.S.cardTab = tab;
+      for (const [n, pages] of [["zero columns", [p1, p2z]], ["one line with a 0.00", [p1, p2one]]]){ const r = await C.read(pages, "sav.pdf");
+        ok(r.method !== "Card statement reader", "(#2) a savings statement (page 1 the linked card ··1234, page 2 " + n + ")" + (tab ? " in Credit cards" : "") + ": not a card (" + (r.method || r.error) + ")"); } }
+    C.ctx.S.cardTab = false;
+    const head = [[40, [[40, "HDFC Bank Credit Card Statement"]]], [60, [[40, "Card No : 4567 XXXX XXXX 1234"]]], [80, [[40, "Total Dues 25,000.00"], [300, "Minimum Amount Due 1,250.00"]]], [100, [[40, "Payment Due Date 04/11/2026"], [300, "Credit Limit 2,00,000.00"]]], [120, [[40, "Date"], [110, "Transaction Description"], [480, "Amount (in Rs.)"]]]];
+    const card = async (n, pages, want) => { const r = await C.read(pages, n + ".pdf"), got = (r.rows || []).map(x => [x.narr, x.debit, x.credit]);
+      ok(r.method === "Card statement reader" && JSON.stringify(got) === JSON.stringify(want), "(#1/#2) " + n + ": read as the card statement it is (" + (r.method || r.error) + " " + JSON.stringify(got) + ")"); return r; };
+    const r1 = await card("a foreign amount with its code after it", [mk(head.concat([[140, [[40, "16/09/2026"], [110, "AWS SERVICES SEATTLE"], [330, "120.00 USD"], [480, "10,212.40"]]], [154, [[40, "17/09/2026"], [110, "GOOGLE ADS"], [330, "300.00 USD"], [480, "25,500.00"]]], [168, [[40, "18/09/2026"], [110, "SWIGGY"], [480, "450.00"]]], [182, [[40, "19/09/2026"], [110, "META ADS"], [330, "50.00 USD"], [480, "4,250.00"]]]]))],
+      [["AWS SERVICES SEATTLE", 10212.4, 0], ["GOOGLE ADS", 25500, 0], ["SWIGGY", 450, 0], ["META ADS", 4250, 0]]);
+    ok(r1.rows && r1.rows[0].fx === "USD 120.00", "(#2) the foreign amount kept in words (" + (r1.rows && r1.rows[0].fx) + ")");
+    await card("an Intl amount column with no code", [mk(head.concat([[140, [[40, "16/09/2026"], [110, "AWS SERVICES SEATTLE"], [330, "120.00"], [480, "10,212.40"]]], [154, [[40, "17/09/2026"], [110, "GOOGLE ADS"], [330, "300.00"], [480, "25,500.00"]]], [168, [[40, "18/09/2026"], [110, "SWIGGY"], [480, "450.00"]]], [182, [[40, "19/09/2026"], [110, "ZOOM"], [330, "15.00"], [480, "1,275.00"]]]]))],
+      [["AWS SERVICES SEATTLE", 10212.4, 0], ["GOOGLE ADS", 25500, 0], ["SWIGGY", 450, 0], ["ZOOM", 1275, 0]]);
+    await card("EMI lines with the loan amount beside", [mk(head.concat([[140, [[40, "16/09/2026"], [110, "EMI 3/12 APPLE IPHONE PRINCIPAL"], [330, "60,000.00"], [480, "5,000.00"]]], [154, [[40, "16/09/2026"], [110, "EMI 3/12 INTEREST"], [480, "450.00"]]], [168, [[40, "18/09/2026"], [110, "SWIGGY"], [480, "450.00"]]], [182, [[40, "20/09/2026"], [110, "AMAZON"], [480, "999.00"]]]]))],
+      [["EMI 3/12 APPLE IPHONE PRINCIPAL", 5000, 0], ["EMI 3/12 INTEREST", 450, 0], ["SWIGGY", 450, 0], ["AMAZON", 999, 0]]);
+    await card("reward points printed with decimals", [mk(head.concat([[140, [[40, "16/09/2026"], [110, "AMAZON PAY INDIA"], [400, "12.00"], [480, "1,234.56"]]], [154, [[40, "18/09/2026"], [110, "FLIPKART"], [400, "20.00"], [480, "2,000.00"]]], [168, [[40, "19/09/2026"], [110, "SWIGGY"], [400, "4.00"], [480, "450.00"]]]]))],
+      [["AMAZON PAY INDIA", 1234.56, 0], ["FLIPKART", 2000, 0], ["SWIGGY", 450, 0]]);
+    const ok1 = mk(head.concat([[140, [[40, "16/09/2026"], [110, "AMAZON PAY INDIA"], [480, "1,234.56"]]], [154, [[40, "18/09/2026"], [110, "NEFT PAYMENT RECEIVED"], [480, "5,000.00 Cr"]]]]));
+    const want = [["AMAZON PAY INDIA", 1234.56, 0], ["NEFT PAYMENT RECEIVED", 0, 5000]];
+    await card("a page of terms after it (\"…from the date of each transaction on the unpaid balance…\")", [ok1, mk([[40, [[40, "Important Information"]]], [60, [[40, "Interest is charged from the date of each transaction on the unpaid balance if the amount is not paid in full."]]]])], want);
+    await card("a reward points table after it (\"Date Opening Earned Redeemed Closing Balance\")", [ok1, mk([[40, [[40, "Reward points summary"]]], [60, [[40, "Date  Opening  Earned  Redeemed  Closing Balance"]]], [80, [[40, "Debit card and credit card transactions are listed"]]]])], want);
+    await card("an EMI table after it (\"Booking Date Description Loan Amount Principal Balance\"), and (#7) no description runs onto the next page", [ok1, mk([[40, [[40, "EMI summary"]]], [60, [[40, "Booking Date  Description  Loan Amount  Principal Balance"]]]])], want);
+    await card("a fee with an amount in its words", [mk(head.concat([[140, [[40, "02/10/2026"], [110, "ANNUAL FEE 1,000.00 + GST"], [480, "1,180.00"]]], [154, [[40, "03/10/2026"], [110, "SWIGGY"], [480, "450.00"]]], [168, [[40, "04/10/2026"], [110, "FLIPKART"], [480, "300.00"]]], [182, [[40, "05/10/2026"], [110, "ZOMATO"], [480, "200.00"]]]]))],
+      [["ANNUAL FEE", 1180, 0], ["SWIGGY", 450, 0], ["FLIPKART", 300, 0], ["ZOMATO", 200, 0]]);
+  }
+  // (third review #6) one line marked Dr (a reversal) does not turn the unmarked charges round
+  const oneD = X.cardRows(["16/09/2026  AMAZON PAY INDIA  1,234.56", "17/09/2026  SWIGGY  450.00", "18/09/2026  FLIPKART  999.00", "19/09/2026  REVERSAL OF CASHBACK  50.00 Dr"]);
+  ok(oneD[0].debit === 1234.56 && oneD[1].debit === 450 && oneD[2].debit === 999 && oneD[3].debit === 50, "(#6) one Dr line among unmarked charges: the charges stay charges");
   // (#7) a statement marking only its charges (Dr): an unmarked line is a credit; an unmarked payment received anywhere
   const dOnly = X.cardRows(["16/09/2026  AMAZON PAY INDIA  1,234.56 Dr", "18/09/2026  NEFT PAYMENT RECEIVED THANK YOU  5,000.00", "20/09/2026  REFUND SWIGGY  120.00", "25/09/2026  SWIGGY BANGALORE  450.00 Dr"]);
   ok(dOnly[1].credit === 5000 && dOnly[2].credit === 120 && dOnly[0].debit === 1234.56 && dOnly[3].debit === 450, "(#7) charges marked Dr, the rest unmarked: the payment and the refund are credits");
@@ -266,9 +302,12 @@ function load(withCard){
   const q1 = mkq(21), q2 = mkq(22, {date: "2026-10-03"}); pbx([q1, q2], "stc"); await X.postBankToTally();
   ok(q1.state === "ready" && q2.state === "ready" && q1.goneSent && q1.goneSent.card === "pair" && q2.goneSent && q2.goneSent.card === "pair", "(M2) two lines for one payment: both asked at the press (Post again?), neither marked In Tally");
   // a record whose posting was taken back (Undo, Not in Tally, gone): no longer counts
-  delete tagsq[X.fpHash("fpb9")]; const uq = mkq(31); pbx([uq], "stc"); await X.postBankToTally();
-  ok(uq.state === "ready" && !uq.goneSent && X.bankSendWhy(uq, X.__b) === "", "(M2) the bank line's posting taken back: the card's line goes");
-  tagsq[X.fpHash("fpb9")] = "2026-10-02T10:00:00Z";
+  // (third review #3) a tag this browser does not hold (another computer, site data cleared) is no sign: still paired
+  delete tagsq[X.fpHash("fpb9")]; const vq = mkq(30); C.co.cardPaidUsed = {}; pbx([vq], "stc");
+  ok(X.bankSendWhy(vq, X.__b) === "posted", "(#3) the record is the client's (synced): with no tag in this browser the pair still holds");
+  // the bank line's posting taken back (an untag: Undo, Not in Tally, gone): its record goes, the card's line goes
+  X.bankUntag(X.__b, blq); const uq = mkq(31); C.co.cardPaidUsed = {}; pbx([uq], "stc"); await X.postBankToTally();
+  ok(uq.state === "ready" && !uq.goneSent && X.bankSendWhy(uq, X.__b) === "" && !C.co.cardPaid.some(x => x.h === X.fpHash("fpb9")), "(M2) the bank line's posting taken back (untagged): its record goes, the card's line goes");
   // the card side first
   C.co.cardPaid = []; C.co.cardPaidUsed = {};
   pbx([], "stc"); postq(mkq(40, {state: "ready"}));
@@ -310,21 +349,37 @@ function load(withCard){
   C.co.cardPaidUsed = {}; const o1 = mkq(95); pbx([o1], "stc");
   ok(X.bankSendWhy(o1) === "posted", "(#6) bankSendWhy(r) without the page: still the press's answer for a sure pair");
   // (#4) an automatic run never asks: the doubtful lines are left out of it, said
-  const z1 = mkq(96), z2 = mkq(97, {date: "2026-10-03"}), z3 = mkq(98, {narr: "OFFICE CHAIRS", credit: 0, debit: 700, ledger: "Computer Expenses"}); pbx([z1, z2, z3], "stc");
+  const z1 = mkq(96, {auto: {run: "r1"}}), z2 = mkq(97, {date: "2026-10-03", auto: {run: "r1"}}), z3 = mkq(98, {narr: "OFFICE CHAIRS", credit: 0, debit: 700, ledger: "Computer Expenses", auto: {run: "r1"}}); pbx([z1, z2, z3], "stc");
   X.AutoPost = {posting: {run: "r1"}}; X.__toasts = []; X.__pbIds = "none"; X.__asked = 0;
   await X.postBankToTally([z1.id, z2.id, z3.id]);
   ok(JSON.stringify(X.__pbIds) === JSON.stringify([z3.id]) && z1.goneSent && z2.goneSent && X.__toasts.some(t => /not posted automatically/.test(t)), "(#4) during an automatic run the card lines to ask about are left out, marked, and said; the others go (" + JSON.stringify(X.__pbIds) + ")");
   await (async () => { X.__pbIds = "none"; await X.postBankToTally([z1.id, z2.id]); })();
   ok(X.__pbIds === "none", "(#4) a run with only such lines sends nothing (and asks nothing)");
+  // (third review #5) a person's own press while another client's automatic run goes on: not held back
+  const y1 = mkq(193), y2 = mkq(194, {date: "2026-10-03"}); C.co.cardPaidUsed = {}; pbx([y1, y2], "stc"); X.__pbIds = "none"; X.__asked = 0;
+  X.bankGoneAsk = async (b, ids) => { X.__asked++; return ids; };
+  await X.postBankToTally([y1.id, y2.id]);
+  ok(JSON.stringify(X.__pbIds) === JSON.stringify([y1.id, y2.id]) && y1.goneSent, "(#5) a person's press during another run is not taken for the run: its lines go to the question as usual (" + JSON.stringify(X.__pbIds) + ")");
   delete X.AutoPost;
   // (#8) a sure pair's line goes back to ready once the other side's posting is taken back
   C.co.cardPaid = []; C.co.cardPaidUsed = {}; pbx([], "stb"); const src = Object.assign({}, blq, {id: "stb-99", fp: "fpb99", state: "ready"}); postq(src);
   const h1 = mkq(99); pbx([h1], "stc"); await X.postBankToTally();
   ok(h1.state === "intally" && h1.cardPair, "(#8) paired: In Tally");
+  // (third review #3) the tag missing in this browser: never a reason to put it back
   delete tagsq[X.fpHash("fpb99")]; X.__toasts = [];
-  X.cardPairHeal(X.__b);
-  ok(h1.state === "ready" && !h1.cardPair && X.__toasts.some(t => /back under Ready to post/.test(t)), "(#8) the bank's posting taken back: the card's line is back under Ready to post, said");
-  tagsq[X.fpHash("fpb99")] = "optional:2026-10-05"; await X.postBankToTally();
+  await X.cardPairHeal(X.__b);
+  ok(h1.state === "intally" && h1.cardPair, "(#3) no tag in this browser: the pair is kept (no revert, no double posting)");
+  // a positive sign: the bank's line itself, as its statement is kept (synced), is no longer sent
+  X.__db["stmt:c1:stb"] = [Object.assign({}, src, {state: "ready"})];
+  await X.cardPairHeal(X.__b);
+  ok(h1.state === "ready" && !h1.cardPair && X.__toasts.some(t => /back under Ready to post/.test(t)), "(#8) the bank's line back to ready in its statement: the card's line is back under Ready to post, said");
+  // or an untag of it
+  X.__db["stmt:c1:stb"] = [Object.assign({}, src, {state: "sent"})]; pbx([], "stb"); tagsq[X.fpHash("fpb99")] = "2026-10-02"; C.co.cardPaidUsed = {};
+  pbx([h1], "stc"); h1.goneSent = null; await X.postBankToTally();
+  ok(h1.state === "intally", "(#8) paired again");
+  X.bankUntag(X.__b, src); X.__toasts = []; await X.cardPairHeal(X.__b);
+  ok(h1.state === "ready" && X.__toasts.some(t => /back under Ready/.test(t)), "(#8) the bank's line untagged (Undo / Not in Tally / gone): the card's line back under Ready to post");
+  pbx([], "stb"); tagsq[X.fpHash("fpb99")] = "optional:2026-10-05"; X.learnRows([Object.assign({}, src, {state: "sent"})], "sent"); pbx([h1], "stc"); await X.postBankToTally();
   ok(h1.state === "ready" && h1.goneSent && h1.goneSent.card === "pair", "(#8) posted again only as an Optional voucher: asked, not In Tally");
 
   // a card statement not yet said to be a card: nothing posted
