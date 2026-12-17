@@ -823,8 +823,10 @@ function bankClearPosting(r, state){
   // (polish 2) its Optional mark too: a line posted again is Optional only if that posting is (NotInTally.optional)
   Object.assign(r, {state: state || (r.ledger ? "ready" : "attention"), sentAt: "", matchedAt: "", postVerified: false, postByReply: false, tally: null, tallyRef: "", tallyHow: "", checking: false, postError: "", postedOptional: false}, postCleared(r.id));
   delete r.goneFromTally; delete r.goneCheck; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
-  const b = B(); if (b && b.postedTags) delete b.postedTags[fpHash(r.fp || r.id)];
+  const b = B(); if (b) bankUntag(b, r);
 }
+// a line's posted tags taken off: its own, and the one by date, amounts and balance (bankTagBal, src/js/96-bank-decide.js)
+function bankUntag(b, r){ const t = b.postedTags; if (t){ delete t[fpHash(r.fp || r.id)]; delete t["b:" + fpHash(String(r.fp).split("|").slice(0, 5).join("|"))]; } }
 function rowSnapshot(r){ return {id: r.id, rep: r.rep ? Object.assign({}, r.rep) : r.rep, ledger: r.ledger, state: r.state, userSet: r.userSet, why: r.why, source: r.source, vtype: r.vtype, billId: r.billId, billRef: r.billRef, tdsAtPay: r.tdsAtPay, tdsLedger: r.tdsLedger, salesIds: r.salesIds || null, sal: r.sal || null, splits: r.splits ? r.splits.slice() : r.splits, decidedAt: r.decidedAt, decidedBy: r.decidedBy}; }
 // Set a ledger on some rows; every other open row of the same party follows, and a rule is kept for next time
 function setLedgerFor(rows, ledger, how){

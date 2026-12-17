@@ -566,6 +566,7 @@ async function parsePdfStatement(file){
       cols = hb.cols;
       body = raw.filter(it => it.y < hb.bottom - 1);
     } else if (!cols){ raw.forEach(it => metaLines.push(it.s)); continue; }
+    if (typeof bankFootCut == "function") body = bankFootCut(body);          // (a page's footer: src/js/96-bank-foot.js)
     const tokens = [];
     body.forEach(it => splitPiece(it).forEach(t => { t.k = assignColumn(t, cols); if (t.k) tokens.push(t); }));
     joinWrappedDates(tokens);          // "01-Sep-" above "2026" (some ICICI statements) is one date
@@ -773,7 +774,9 @@ parseByLines.steps = function*(pages, tol){
         if (date && !money.length){ l.dated = 1; l.contText = toks.filter((t, i) => i > dateEnd && !dTok(t.s) && !TIME_TOKEN.test(t.s)).map(t => t.s).join(" "); }
       }
     });
-    // attach narration lines: to the transaction at or above (top-aligned), or the nearest one (centred)
+    // attach narration lines: to the transaction at or above (top-aligned), or the nearest one (centred); never a page's
+    // head or footer (bankFoot, src/js/96-bank-foot.js)
+    if (typeof bankFoot == "function") bankFoot(lines, txLines, rows);
     const conts = lines.filter(l => l.contText && txLines.length);
     const centred = conts.some(l => l.y > txLines[0].y + 2 && txLines.length > 1 && l.y < txLines[0].y + (txLines[0].y - txLines[1].y) / 2);
     lines.forEach(l => {
@@ -785,7 +788,6 @@ parseByLines.steps = function*(pages, tol){
       } else {
         for (const t of txLines){ if (t.y >= l.y - 2) target = t; else break; }
         if (!target && pi > 0 && rows.length && rows[rows.length - 1 - txLines.length]) target = rows[rows.length - 1 - txLines.length];
-        if (target && target.y - l.y > 90 && target.page === pi) target = null;
       }
       if (target) target.cont.push({y: l.y, text: l.contText, page: pi});
     });
@@ -851,7 +853,7 @@ function linesOut(rows, meta, curPage){
     }
     if (!r.dir && r.amts.length){ const t = r.amts[r.amts.length - 1].t.s; r.dir = /cr/i.test(t) ? "cr" : "dr"; }
     const up = c => c.page === r.pi && c.y > r.y + 2, narr = r.cont.filter(up).map(c => c.text).concat(r.narr, r.cont.filter(c => !up(c)).map(c => c.text)).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-    out.push({date: r.date, valueDate: "", narr, ref: "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt});
+    out.push({date: r.date, valueDate: "", narr, ref: r.ref || "", page: r.page || curPage, debit: r.dir === "dr" ? r.amt : 0, credit: r.dir === "cr" ? r.amt : 0, balance: r.balance, noAmt: !r.amt});
     if (r.plusRead) out[out.length - 1].dirSure = true;
   });
   // a missing amount may be filled from the balance change; a printed amount is never replaced

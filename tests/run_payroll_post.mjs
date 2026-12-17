@@ -390,6 +390,20 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
     const r0 = await TPost.approveTallyPayroll(e, w0.env);
     ok(r0.ok && w0.posts.length === 3 && w0.posts[2].vouchers[0].id === "dc-tp-202610-c1-p2" && w0.drafts["dc-tp-202610-c1-p2"].sent.free === undefined, "a plain refusal (refusedByTally): approved again, part 2 goes again under its own id: " + (r0.words || r0.why));
   }
+  {
+    // bridge 2.5.34 (re-review F2): the bridge held part 2 back (a number no read of Tally gives): never sent, so its id is
+    // free; said plainly ("not sent ... set the next number in Tally, then Approve again"), never the retire or day-read route
+    let once = true;
+    const NW = "Tally numbers Payroll by hand; FinCom could not work out the next number: Tally's Payroll numbers this year go 1–11 and then 132313; FinCom does not guess the next number: set the next number in Tally";
+    const w1 = world({ entry: e, rows: m.rows, emps: m.employees, heads: m.heads, co: { payHeadPlan: m.plan }, answer: (v, k) => (v.id.endsWith("-p2") && once
+      ? { id: v.id, ok: false, notSent: true, numberWhy: NW, numberMethod: "Manual", message: NW + " FinCom did not send it to Tally, so Tally holds no copy of it." } : { id: v.id, ok: true, created: 1, vchId: "4" + k }) });
+    const r1 = await TPost.approveTallyPayroll(e, w1.env); once = false;
+    const p2 = w1.drafts["dc-tp-202610-c1-p2"], words = r1.proof && r1.proof[1] ? r1.proof[1].words : "";
+    ok(!r1.ok && p2.sent.free === true && /Part 2 of 2: not posted\. Not sent to Tally: /.test(words) && /Set the next number in Tally, then Approve again\./.test(words) && (words.match(/set the next number in Tally/gi) || []).length === 1
+       && !/retire|day_again|day read/i.test(JSON.stringify(w1.log)), "held back by the bridge: not sent, the id free (released), plain words, no retire or day read: " + words + " " + JSON.stringify(w1.log));
+    const r2 = await TPost.approveTallyPayroll(e, w1.env);
+    ok(r2.ok && w1.posts[w1.posts.length - 1].vouchers[0].id === "dc-tp-202610-c1-p2", "Approve again: part 2 goes under its own id: " + (r2.words || r2.why));
+  }
   // next-fix-exact-rewrite (review 2): Tally refused part 2 with no word that the id is free (as an exception: the bridge's
   // needs review), so its FinCom id may stay held (the bridge's record, the cloud's list): never sent under that id again; settled from Tally's copy of its day read 5 minutes after that send, then its
   // people go under a fresh part id

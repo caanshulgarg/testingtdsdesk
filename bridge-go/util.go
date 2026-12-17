@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var BridgeVersion = "2.5.33" // set at build time for test builds (-X main.BridgeVersion=...)
+var BridgeVersion = "2.5.34" // set at build time for test builds (-X main.BridgeVersion=...)
 
 // M is a JSON object, as PowerShell's [ordered]@{} was
 type M = map[string]any

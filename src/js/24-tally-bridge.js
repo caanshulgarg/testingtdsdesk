@@ -1184,14 +1184,8 @@ function* postBankRun(ids){
   // (the second review) a statement whose number is not its account's is never posted into that account's ledger
   if (bankStmtWhy(co, acc, st)){ b.busy = ""; toast(bankStmtWhy(co, acc, st)); render(); return; }
   acc.ledger = bankLedgerReady(co, acc);
-  // guard 1: this computer's own record of lines already posted, whatever happened to the statement since (never one
-  // posted as an Optional voucher: not in the books, next-posting-followups)
-  b.postedTags = b.postedTags || {};
-  b.rows.forEach(r => {
-    if (r.state !== "ready" || (ids && !ids.includes(r.id))) return;
-    const tag = fpHash(r.fp || r.id);
-    if (b.postedTags[tag] && !/^optional:/.test(b.postedTags[tag])){ r.prevState = r.state; r.state = "intally"; r.matchedAt = new Date().toISOString(); r.tallyHow = "posted by FinCom on " + fmtDate(String(b.postedTags[tag]).slice(0, 10)); }
-  });
+  // guard 1: this computer's own record of lines already posted (bankGuard1, src/js/96-bank-decide.js: loaded above, needPart)
+  if ((ids = bankGuard1(b, ids)) === false){ b.busy = ""; render(); return; }
   // guard 2 (next-dup-cloud-only, the owner, 23-Nov-2026, "it should flow"): never a read of Tally before posting. This
   // bank ledger is looked at in FinCom's cloud copy only (dupCopy), around the dates being posted: a line the copy already
   // has (FinCom's tag, the reference or the amount near its date: matchTallyBook) is In Tally quietly, with Tally's

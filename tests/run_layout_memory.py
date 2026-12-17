@@ -389,7 +389,9 @@ def payroll(br):
         r = pick_answer(pg, pick, cancel); pg.wait_for_timeout(600)
         t = lambda sel: pg.inner_text(sel).replace("\n", " ") if pg.locator(sel).count() else ""
         r.update(how=pg.get_attribute("[data-step=read]", "data-how") if pg.locator("[data-step=read]").count() else "", map=pg.locator("[data-step=map]").count() > 0,
-                 title=t("[data-step=read] .pr-title") or t("[data-step=map] .pr-title"), added=t("[data-rule-added]"), which=t("[data-sheet-which]"))
+                 title=t("[data-step=read] .pr-title") or t("[data-step=map] .pr-title"), added=t("[data-rule-added]"), which=t("[data-sheet-which]"),
+                 # next-payroll-declutter: when the layout was saved, and for whom, behind the card's Details
+                 how2=(pg.text_content("[data-step=read] [data-read-how]") or "") if pg.locator("[data-step=read] [data-read-how]").count() else "")
         return r
     pn = lambda pg: len(pg.evaluate("window.__pr.ai"))
     rules = lambda pg, cid: pg.evaluate("(cid) => (CO(cid).payrollFormats || []).filter(r => !r.deleted).length", cid)
@@ -404,7 +406,7 @@ def payroll(br):
     A.evaluate("() => { const co = CO('zzs1'); co.payHeadPlan = {'earn:Basic': 'Basic Pay'}; Store.saveCompany(co); }")
     A.wait_for_timeout(2500); ok(len(firm_rec().get("payrollFormats") or []) == 1, "the firm's record in the cloud carries it")
     seed(A, "zzs1"); r = up(A, F["A_NOV"])
-    ok(r["how"] == "rule" and pn(A) == 1 and "Read by your saved layout “salary-oct-2026”, saved " in r["title"] and "Map again" in r["title"], "next month: read by the saved layout, no AI, Map again offered: " + r["title"])
+    ok(r["how"] == "rule" and pn(A) == 1 and "Read by your saved layout “salary-oct-2026”" in r["title"] and "Layout saved on " in r["how2"] and "no AI" in r["how2"] and "Map again" in r["title"], "next month: read by the saved layout, no AI, Map again offered: " + r["title"])
     shot(A, "remember-payroll", "[data-step=read]")
     boot(A, PORT, "tA"); seed(A, "zzs1"); A.evaluate("() => { window.__pr.ai = []; }")
     r = up(A, F["A_NOV"]); ok(r["how"] == "rule" and pn(A) == 0, "after a reload: the saved layout, no AI")
@@ -425,7 +427,7 @@ def payroll(br):
     ok(not r.get("asked") and r["how"] == "rule" and "as chosen before" in r["which"], "next month's workbook: the sheet chosen before, not asked: " + r["which"])
     print("-- another client, another user")
     seed(A, "zzs2"); n0 = pn(A); r = up(A, F["A_NOV"])
-    ok(r["how"] == "rule" and pn(A) == n0 and "(learnt for the firm)" in r["title"], "client zzs2: the firm's layout, no AI: " + r["title"])
+    ok(r["how"] == "rule" and pn(A) == n0 and "learnt for the firm" in r["how2"], "client zzs2: the firm's layout, no AI: " + r["title"])
     ok(A.evaluate("() => !CO('zzs2').payHeadPlan && !(CO('zzs2').payrollFormats || []).length"), "zzs1's pay heads and layouts are not copied to zzs2")
     fname = A.evaluate("() => S.firm.payrollFormats.filter(r => !r.deleted)[0].name")
     ok(fname.startswith("Salary sheet: Emp Code, Employee Name, PAN") and "salary-oct" not in fname, "the firm's copy is named by its headings, not the file: " + fname)

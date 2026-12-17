@@ -1777,6 +1777,40 @@ func cloudPostWords(st string, v M) string {
 	return m
 }
 
+// one entry's result as FinCom keeps it (posts_update)
+func cloudResultOf(r M) M {
+	e := M{"id": str(r["id"]), "kind": str(r["kind"]), "ok": r["ok"] == true, "verified": r["verified"], "message": str(r["message"]), "vchNumber": str(r["vchNumber"]), "vchType": str(r["vchType"]),
+		"guid": str(r["guid"]), "masterId": str(r["masterId"]), "vchDate": str(r["vchDate"]), "optional": truthy(r["optional"]), "alreadyThere": truthy(r["alreadyThere"]),
+		"already": truthy(r["already"]), "checkFailed": truthy(r["checkFailed"]), "vchNo": str(r["vchNo"]),
+		// rebuilt 2.1.4: sent when Tally stopped answering, being looked for by its FinCom id (state "unknown"); the
+		// FinCom id found in Tally already (sameId); the company's GUID not the one held (guidMismatch)
+		"outcomeUnknown": truthy(r["outcomeUnknown"]), "sameId": truthy(r["sameId"]), "guidMismatch": truthy(r["guidMismatch"]),
+		// 2.5.31: Tally set it aside in its Import Exceptions (no word in its reply); the number the bridge gave it
+		"parked": truthy(r["parked"]), "numberGiven": truthy(r["numberGiven"]),
+		// fault 1: accepted by Tally (CREATED/ALTERED with a voucher id), not confirmed yet: never failed, never sent again
+		"accepted": truthy(r["accepted"]), "lastVchId": str(r["lastVchId"]), "acceptedAt": str(r["acceptedAt"]), "held": truthy(r["held"]),
+		// round 15 (03-Oct-2026): posted by Tally's reply (byReply, batchN, batchEnd, vchId only when the request held one
+		// voucher), needs review (Tally's counts and words), sent without an answer, or refused on this computer's record
+		"byReply": truthy(r["byReply"]), "batchN": toInt(r["batchN"]), "batchEnd": str(r["batchEnd"]), "vchId": str(r["vchId"]), "sentAt": str(r["sentAt"]), "secondsReq": num(r["secondsReq"]),
+		"needsReview": truthy(r["needsReview"]), "created": toInt(r["created"]), "altered": toInt(r["altered"]), "errors": toInt(r["errors"]), "exceptions": toInt(r["exceptions"]), "ignored": toInt(r["ignored"]),
+		"lineError": arr(r["lineError"]), "sent": truthy(r["sent"]), "alreadySent": truthy(r["alreadySent"]), "sentOn": str(r["sentOn"]),
+		"state": itemState(r, false), "reason": map[bool]string{true: "", false: failedLine(str(r["message"]))}[r["ok"] == true],
+		// linkguid.go (19-Nov-2026): where it went, the port and the company's name in Tally (the job's, for a
+		// result that names none), to FinCom too, not only this computer's progress.json
+		"port": toInt(r["port"]), "company": str(r["company"]), "refusedByTally": truthy(r["refusedByTally"]),
+		// review: never sent (a posting stopped on this computer, or refused before any request): FinCom may free it
+		"notSent": truthy(r["notSent"])}
+	// 2.5.34 (vchno2534.go): why no voucher number was given, and how Tally numbers the entry's type as the bridge read it
+	// for that send: only when there is one (tally-ingest keeps them only when sent)
+	if w := str(r["numberWhy"]); w != "" {
+		e["numberWhy"] = w
+	}
+	if m := str(r["numberMethod"]); m != "" {
+		e["numberMethod"] = m
+	}
+	return e
+}
+
 func syncCloudPosts() {
 	cpMu.Lock()
 	defer cpMu.Unlock()
@@ -1843,27 +1877,7 @@ func syncCloudPosts() {
 			if r == nil {
 				continue
 			}
-			res = append(res, M{"id": str(r["id"]), "kind": str(r["kind"]), "ok": r["ok"] == true, "verified": r["verified"], "message": str(r["message"]), "vchNumber": str(r["vchNumber"]), "vchType": str(r["vchType"]),
-				"guid": str(r["guid"]), "masterId": str(r["masterId"]), "vchDate": str(r["vchDate"]), "optional": truthy(r["optional"]), "alreadyThere": truthy(r["alreadyThere"]),
-				"already": truthy(r["already"]), "checkFailed": truthy(r["checkFailed"]), "vchNo": str(r["vchNo"]),
-				// rebuilt 2.1.4: sent when Tally stopped answering, being looked for by its FinCom id (state "unknown"); the
-				// FinCom id found in Tally already (sameId); the company's GUID not the one held (guidMismatch)
-				"outcomeUnknown": truthy(r["outcomeUnknown"]), "sameId": truthy(r["sameId"]), "guidMismatch": truthy(r["guidMismatch"]),
-				// 2.5.31: Tally set it aside in its Import Exceptions (no word in its reply); the number the bridge gave it
-				"parked": truthy(r["parked"]), "numberGiven": truthy(r["numberGiven"]),
-				// fault 1: accepted by Tally (CREATED/ALTERED with a voucher id), not confirmed yet: never failed, never sent again
-				"accepted": truthy(r["accepted"]), "lastVchId": str(r["lastVchId"]), "acceptedAt": str(r["acceptedAt"]), "held": truthy(r["held"]),
-				// round 15 (03-Oct-2026): posted by Tally's reply (byReply, batchN, batchEnd, vchId only when the request held one
-				// voucher), needs review (Tally's counts and words), sent without an answer, or refused on this computer's record
-				"byReply": truthy(r["byReply"]), "batchN": toInt(r["batchN"]), "batchEnd": str(r["batchEnd"]), "vchId": str(r["vchId"]), "sentAt": str(r["sentAt"]), "secondsReq": num(r["secondsReq"]),
-				"needsReview": truthy(r["needsReview"]), "created": toInt(r["created"]), "altered": toInt(r["altered"]), "errors": toInt(r["errors"]), "exceptions": toInt(r["exceptions"]), "ignored": toInt(r["ignored"]),
-				"lineError": arr(r["lineError"]), "sent": truthy(r["sent"]), "alreadySent": truthy(r["alreadySent"]), "sentOn": str(r["sentOn"]),
-				"state": itemState(r, false), "reason": map[bool]string{true: "", false: failedLine(str(r["message"]))}[r["ok"] == true],
-				// linkguid.go (19-Nov-2026): where it went, the port and the company's name in Tally (the job's, for a
-				// result that names none), to FinCom too, not only this computer's progress.json
-				"port": toInt(r["port"]), "company": str(r["company"]), "refusedByTally": truthy(r["refusedByTally"]),
-				// review: never sent (a posting stopped on this computer, or refused before any request): FinCom may free it
-				"notSent": truthy(r["notSent"])})
+			res = append(res, cloudResultOf(r))
 			if e := res[len(res)-1].(M); toInt(e["port"]) == 0 || str(e["company"]) == "" {
 				if toInt(e["port"]) == 0 {
 					e["port"] = toInt(v["port"])

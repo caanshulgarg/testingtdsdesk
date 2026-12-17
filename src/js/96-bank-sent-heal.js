@@ -258,8 +258,11 @@ function bankResendKind(x){
   const tw = bankTxt(x.lineError).concat(bankTxt(x.tally_words)), m = bankReplyOf(x).replace(BANK_NUM_TAIL, "");
   if (x.numberGiven === true || x.numberGiven === 1 || /^(true|1)$/i.test(String(x.numberGiven).trim()) || String(x.vchNumber || "").trim() || BANK_MISSING_RE.test(tw.concat(m).join(" "))) return false;
   if (!(num(x.exceptions) > 0)) return true;
-  return bankVnoOnly(tw.concat(bankAfterCounts(m)).join(" | ")) && (!!bankNumberWhy(x) || bankOlder(x.bridgeVer, x.sentAt));
+  return bankVnoOnly(tw.concat(bankAfterCounts(m)).join(" | ")) && (BANK_SOLVABLE.test(bankNumberWhy(x)) || bankOlder(x.bridgeVer, x.sentAt));
 }
+// bridge 2.5.34's review (migration 237, as payrollPost.js SOLVABLE): sent again only for words a read of Tally's books
+// settles; an outlier series, a type Tally does not list, a word FinCom does not know: a second send makes a second copy
+const BANK_SOLVABLE = /not known on this computer yet|Update now|nightly read|change number|has not read yet|has changes the copy/i;
 const BANK_PARKED_WARN = "Leave the copy Tally set aside in its Import Exceptions as it is: do not accept it there by hand, or it is booked twice.";
 // bridge 2.5.31 appends why it gave no voucher number to its reply line: read apart from Tally's words
 const BANK_NUM_TAIL = /\s*(?:Tally numbers .{1,120}? by hand; FinCom could not (?:work out the next number: |place the number in the entry)|FinCom sent no voucher number for )[\s\S]*$/;
@@ -301,7 +304,7 @@ function bankParkedSaid(w, at){
   const s0 = String(w || ""), tail = (s0.match(BANK_NUM_TAIL) || [""])[0].trim(), s = s0.replace(BANK_NUM_TAIL, ""), m = s.match(PARKED_RE), t = m ? s.slice(m.index + m[0].length).trim() : "";
   if (!m || !/[1-9]/.test(m[1]) || /altered\s+[1-9]|ignored\s+[1-9]/i.test(s) || BANK_MISSING_RE.test(s)) return false;
   if (!/exceptions\s+[1-9]/i.test(m[1])) return true;
-  return (!t || bankVnoOnly(t)) && (!!tail || bankBefore2531(at));
+  return (!t || bankVnoOnly(t)) && (BANK_SOLVABLE.test(tail) || bankBefore2531(at));
 }
 function bankParkedIs(r, rg){
   if (!r || r.state !== "ready" || (r.postReview && r.postReview.held) || num(r.parkedSent) >= 1) return false;
@@ -622,7 +625,7 @@ async function removeTallyDuplicates(which){
   // a line whose only copy in Tally was under a wrong date is not posted any more: back to ready, so Post sends it
   if (which === "wrong") b.rows.forEach(r => {
     if (!gone.has(r.id) || !d.badOnly.includes(r.id)) return;
-    if (b.postedTags) delete b.postedTags[fpHash(r.fp || r.id)];
+    bankUntag(b, r);
     if (bankInTally(r)) bankClearPosting(r, "ready");
     r.postError = "";
   });

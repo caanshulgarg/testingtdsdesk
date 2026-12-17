@@ -6,4 +6,6 @@ import "../../../src/js/96-bank-overlap.js";
 import "../../../src/js/96-bank-upload-say.js";
 // credit cards (src/js/96-bank-card.js): a card statement uploaded from anywhere is read and filed as a card's
 import "./bankCard.js";
+// a page's head and footer never joined to a narration (src/js/96-bank-foot.js: bankFoot, bankFootHeal)
+import "../../../src/js/96-bank-foot.js";
 export const BankOverlap = globalThis.BankOverlap;

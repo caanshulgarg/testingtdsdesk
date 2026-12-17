@@ -535,7 +535,7 @@ async function postRegStep(cid, o){
       if (r.byReg && !open){
         const q = postRegRow(cid, s, b, r, true);
         if (q && q.state !== "in_tally" && String(q.changed_at || "") > String(r.byReg)){
-          const tg = postRegTag(r); if (b.postedTags) delete b.postedTags[tg];
+          const tg = postRegTag(r); if (b.postedTags) delete b.postedTags[tg]; bankUntag(b, r);
           Object.assign(r, {state: REG_OPEN[r.prevState] === 1 && r.state === "intally" ? r.prevState : r.ledger ? "ready" : "attention", sentAt: "", matchedAt: "", postVerified: false, postByReply: false, tally: null, tallyRef: "", tallyHow: "", checking: false, postedOptional: false});
           // (re-check H-d) every posting mark off it, postedVia too (postOld, src/js/59, would call each later posting old and
           // leave the line plain Ready): the register's next word, in Tally again or waiting under any posting, is laid on it

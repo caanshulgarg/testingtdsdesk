@@ -10,7 +10,7 @@ import (
 )
 
 func TestR2533Version(t *testing.T) {
-	if BridgeVersion != "2.5.33" || !newerVersion("2.5.33", "2.5.32") || newerVersion("2.5.32", "2.5.33") {
+	if BridgeVersion != "2.5.34" /* 2.5.34 (r2534version_test.go) */ || !newerVersion("2.5.33", "2.5.32") || newerVersion("2.5.32", "2.5.33") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.33-test-sheet.txt", "../docs/bridge-2.5.33-notes.md"} {
@@ -29,7 +29,7 @@ func TestR2533Version(t *testing.T) {
 		t.Error("no dated line for 2.5.33")
 	}
 	line := group(`(?m)^(First table: .*)$`, al, 1)
-	for _, w := range []string{"allowed for 2.5.33 by the owner's decision of 2026-12-17 (2.5.33: no request added", `"Yes"`,
+	for _, w := range []string{"as for 2.5.33 by the owner's decision of 2026-12-17 (2.5.33: no request added" /* 2.5.34 names the line (r2534version_test.go) */, `"Yes"`,
 		"Should another computer of the firm be allowed to post those 879 entries", "the FinComTag already here", "the table and its hash as 2.5.32's",
 		"as for 2.5.32 by the owner's decision of 2026-12-16"} {
 		if !strings.Contains(line, w) {

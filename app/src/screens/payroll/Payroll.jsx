@@ -75,6 +75,11 @@ function More({ label, children, open: o0 = false, id }) {
     {o && <div className="pr-more-in">{children}</div>}
   </div>;
 }
+// (next-payroll-declutter, the owner 17-Dec-2026: "several unnecessary lines") what is said for the record, not for the
+// person to act on, sits behind one "Details" (a native disclosure: in the page, out of sight until opened)
+function Details({ label, children, id }) {
+  return <details className="pr-details" data-details={id || ""}><summary>{label || null}</summary><div className="pr-details-in">{children}</div></details>;
+}
 const Ok = ({ ok, children }) => <span className={"pr-chip " + (ok ? "ok" : "bad")}>{ok ? <Check width={13} height={13} aria-hidden="true" /> : <AlertTriangle width={13} height={13} aria-hidden="true" />}{children}</span>;
 
 // (review of 1eca3c7b2) the client's payroll settings as kept here, in FinCom's cloud before the cloud makes the month's entry
@@ -216,12 +221,17 @@ function SheetNote({ n, onRepick }) {
   return <p className="pr-line note" data-sheet-which={n.remembered ? "remembered" : "asked"}>{"Worksheet “" + n.n + "” of " + n.of + (n.remembered ? ", as chosen before. " : ". ")}
     {onRepick && <button type="button" className="linkbtn" data-sheet-repick="" onClick={onRepick}>Choose another sheet</button>}</p>;
 }
-function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening, from, added, onRemap, sheetNote, onRepick, twin, onTwin, copied, totalCols, readOnce, dropCols, onDropTotals }) {
+function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, opening, from, added, onRemap, sheetNote, onRepick, twin, onTwin, copied, totalCols, readOnce, dropCols, onDropTotals, fincomNote }) {
   const ym = chk.months[0] || "", left = PS.skippedWords(skipped);
+  // (next-payroll-declutter) only the sheet's own total rows left out: said in Details; a row with a name left out stays in view
+  const leftQuiet = !!left && (skipped || []).every((x) => x && x.why === "a total row");
+  const how2 = how === "rule" ? "Layout " + (from === "firm" ? "learnt for the firm" : "saved") + (rule && rule.at ? " on " + savedDay(rule.at) : "") + ". Read by its saved columns, no AI."
+    : how === "fincom" ? "FinCom’s own format: nothing to match, no AI." : "";
+  const quiet = [how2, leftQuiet ? left : "", fincomNote || ""].filter(Boolean);
   return <section className="pr-card" data-step="read" data-how={how}>
     {sheetNote && <SheetNote n={sheetNote} onRepick={onRepick} />}
     <div className="pr-title"><Num n={1} />{how === "rule" ? <ScrollText width={15} height={15} aria-hidden="true" /> : <Check width={15} height={15} aria-hidden="true" />}
-      {how === "rule" ? "Read by your saved layout" : how === "fincom" ? "Read directly as" : how === "manual" ? "Typed in" : how === "copied" ? (copied || "Copied from last month") : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}{how === "rule" ? (from === "firm" ? " (learnt for the firm)" : "") + (rule && rule.at ? ", saved " + savedDay(rule.at) : "") + " · no AI" : how === "fincom" ? " · nothing to match, no AI" : ""}
+      {how === "rule" ? "Read by your saved layout" : how === "fincom" ? "Read directly as" : how === "manual" ? "Typed in" : how === "copied" ? (copied || "Copied from last month") : how === "kept" ? "Kept with the books" : "Layout saved"}{rule ? " “" + rule.name + "”" : ""}
       {rule && onRemap && (how === "rule" || how === "saved") && <button type="button" className="linkbtn" data-remap-rule={rule.id} onClick={onRemap}>Map again</button>}</div>
     {added && added.length > 0 && <p className="pr-line note" data-rule-added="">{"Not read (not in the saved layout): " + added.map((x) => "“" + x + "”").join(", ") + ". To read " + (added.length === 1 ? "it" : "them") + ", press Map again."}</p>}
     <p className="pr-line"><b>{PS.monLabel(ym) || "No month"}</b> · {rows.length} employee{rows.length === 1 ? "" : "s"} · gross <b>{rs(chk.tot.gross)}</b> · net <b>{rs(chk.tot.net)}</b> <Ok ok={chk.ok}>{chk.ok ? "Adds up" : chk.bad.length ? chk.bad.length + " to check" : chk.months.length > 1 ? "More than one month" : "Does not add up"}</Ok></p>
@@ -233,11 +243,12 @@ function Summary({ rows, chk, how, rule, onKeep, kept, method, made, skipped, op
     {((totalCols || []).length > 0 || (readOnce || []).length > 0) && <div className="pr-warn" data-total-cols={!(totalCols || []).length ? "once" : totalCols.every((t) => t.proven) ? "left-out" : "read"}><p className="pr-line">{PS.totalColWords(totalCols, readOnce)}</p>
       {onDropTotals && dropCols && (canWrite() ? <div className="pr-acts"><button type="button" className="btn small" onClick={onDropTotals} data-total-cols-drop="">{"Save the layout without " + dropCols.map((t) => "“" + t.label + "”").join(", ")}</button><span className="note">The layout is saved again this way for every client that uses it.</span></div>
         : <p className="pr-line note" data-total-cols-off="">Only the owner or staff can change the saved layout: ask them to press “Save the layout without {dropCols.map((t) => t.label).join(", ")}” here.</p>)}</div>}
-    {left && <p className="pr-line note" data-left-out="">{left}</p>}
+    {left && !leftQuiet && <p className="pr-line note" data-left-out="">{left}</p>}
     <More label="Employees" id="employees"><Employees rows={rows} chk={chk} />
       {chk.tot.pfEr || chk.tot.esiEr ? <p className="note">Employer’s PF {rs(chk.tot.pfEr)} and ESI {rs(chk.tot.esiEr)}: not in the employee’s pay.</p> : null}</More>
+    {quiet.length > 0 && <Details id="read">{quiet.map((w, i) => <p key={i} className="pr-line note" data-left-out={leftQuiet && w === left ? "" : undefined} data-read-how={i === 0 && how2 ? how : undefined} data-fincom-note={fincomNote && w === fincomNote ? "" : undefined}>{w}</p>)}</Details>}
     {onKeep && <div className="pr-acts"><button type="button" className={"btn small" + (kept ? "" : " primary")} disabled={!chk.ok || kept || !!opening} onClick={onKeep} data-keep="">{kept ? "Kept with the books" : "Keep with the books"}</button>
-      {!kept && (opening ? <span className="note" data-opening="" role="status">{opening}</span> : <span className="note" data-not-kept="">Not kept yet: press Keep with the books to save it.</span>)}</div>}
+      {!kept && (opening ? <span className="note" data-opening="" role="status">{opening}</span> : <span className="note" data-not-kept="">Not kept yet.</span>)}</div>}
     {kept && chk.ok && !made && <p className="pr-line note" data-next="">{nextWords(ym, method)}</p>}
   </section>;
 }
@@ -362,7 +373,7 @@ function MatchStep({ co, rows, ym, led, once, onSaved, onOnce, erAmt }) {
   return <section className={"pr-card pr-step" + (saved ? "" : " pr-step-now")} data-step="match" data-match-state={saved ? "saved" : need.length ? "need" : "unsaved"} data-post-as-now={postAs}>
     <div className="pr-step-head">
       <div className="pr-step-intro"><h2 className="pr-h2">2 · How {mon} goes to Tally</h2>
-        <p className="pr-lead">Every column of the sheet goes to its own ledger, debit or credit, as an accountant would write it. FinCom filled these from your Tally; change any line with its dropdown.</p></div>
+        <p className="pr-lead">FinCom filled these from your Tally. Change a line only if it is wrong.</p></div>
       <div className="pr-postas"><span className="note" id="pr-postas-l">Post as</span>
         <div className="pr-seg" role="group" aria-labelledby="pr-postas-l">{POST_AS.map(([v, w]) => <button key={v} type="button" className={"pr-segb" + (postAs === v ? " on" : "")} aria-pressed={postAs === v} disabled={!owner()} onClick={() => { setSaid(""); setPostAs(v); }} data-post-as={v}>{w}</button>)}</div>
         {!owner() && <span className="note" data-post-as-why="">Only the owner changes this.</span>}</div>
@@ -838,7 +849,11 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       // process"): Update now asked, waited for a few seconds at most; the checks run on the books as last read (said when)
       const rd = await PR.readLatest(co, { label, say: (w) => step("read", "now", w), stop: halt, maxMs: PR.QUICK_MS, quick: true, lastSend: (past || []).reduce((m, x) => Math.max(m, Date.parse((x && x.at) || "") || 0), 0) });
       if (rd.stopped || halt()) return stopped("read");
-      step("read", rd.late ? "note" : "done", rd.words); kick((x) => x + 1);
+      // (next-payroll-declutter) one short line; in view (a note) only when those books may miss something entered since
+      // (review of 25a2ea9b5) and why they are old: read before this month's last posting, over an hour ago, or at a time not known
+      { const rw = String(rd.words || ""), when = (rw.match(/\(((?:today|on )[^)]*IST)\)/) || [])[1] || "", why = (rw.match(/Those books were read (before this month’s last posting|over an hour ago|at a time FinCom does not know)/) || [])[1] || "";
+        step("read", rd.late && rd.old ? "note" : "done", rd.late ? "Checked on Tally’s books as last read" + (when ? " (" + when + ")" : "") + (rd.old ? (why ? ", " + why : "") + ": anything entered in Tally after that is not in this check." : ".") : rd.words); }
+      kick((x) => x + 1);
       // c. the checks, on what was just read; d. not booked twice
       step("checks", "now", "Checking " + label + " against Tally…");
       const pd2 = payData(), b2 = books();
@@ -947,13 +962,17 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     <button type="button" className={"btn pr-big" + (wait || busy || going2 ? "" : " primary")} disabled={!!wait || !!busy || going2} onClick={press} data-approve="" data-post-kind={tally && kind !== "rest" ? "run" : kind}>{busy || going2 ? "Posting…" : btn}</button>
     {/* Stop: while FinCom waits for the Tally computer, reads Tally, or waits for the retire route (never mid-posting) */}
     {going2 && ((steps.computer || {}).state === "wait" || (steps.read || {}).state === "now" || (steps.post || {}).state === "wait") ? <button type="button" className="linkbtn" onClick={() => { stopRun.current = true; }} data-run-stop="">Stop waiting</button> : null}
-    {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}{br.retry && wait === br.words ? <> {againBtn}</> : null}</span> : !tally || kind === "rest" ? <span className="note" data-post-under="">{underWords}</span> : null}
+    {busy ? <span className="note" data-busy="" role="status">{busy}</span> : wait ? <span className="note" data-approve-why="">{wait}{br.retry && wait === br.words ? <> {againBtn}</> : null}</span> : !tally || kind === "rest" ? <span className="note" data-post-under="">{underWords}</span> : !run && underWords0() ? <span className="note" data-post-under="">{underWords0().replace(/ You will see Tally’s voucher number here\.$/, "")}</span> : null}
     {/* (review F1) a journal is not held back by the bridge not being known: said under the button, with Check again */}
     {!tally && !busy && !wait && br.retry && <span className="note" data-bridge-note="">{br.words} {againBtn}</span>}
     {tally && !done && !waiting.length && !going2 && owner() && <button type="button" className="linkbtn pr-journal-link" disabled={!!busy || !kept || !cloud} onClick={() => post("journal")} data-post-journal="">Post as a journal instead</button>}
   </div></>;
   const RUN = [["computer", "The Tally computer"], ["read", "Tally’s latest"], ["checks", "Checks"], ["twice", "Not booked twice"], ["post", "Post to Tally"]];
-  const runList = steps && <ol className="pr-run" data-run={going2 ? "going" : run ? "ran" : "ready"} aria-live="polite">{RUN.map(([k, w], i) => { const x = steps[k] || { state: "later" };
+  // (next-payroll-declutter) while it runs every step shows; otherwise only a step that needs the person or changes what
+  // they would decide (bad, waiting, a note) stays in view, and the others go behind one Details: "All checks passed" after
+  // a press where every step ticked green
+  const loud = (k) => { const x = (steps && steps[k]) || { state: "later" }; return going2 || ["bad", "wait", "note", "now"].includes(x.state) || (k === "twice" && dupsNow.length > 0 && !done); };
+  const runItem = ([k, w], i) => { const x = steps[k] || { state: "later" };
     return <li key={k} className={"pr-run-i " + x.state} data-run-step={k} data-state={x.state}><span className="pr-run-mark" aria-hidden="true">{x.state === "done" ? <Check width={14} height={14} strokeWidth={2.5} /> : x.state === "bad" ? "!" : x.state === "note" ? "i" : x.state === "now" || x.state === "wait" ? <span className="pr-spin" /> : i + 1}</span>
       <span className="pr-run-w"><b>{w}</b>{k === "twice" && dupsNow.length > 0 && !done ? null : x.words ? <span data-run-words="">{sw(x.words)}</span> : null}
         {k === "twice" && dupsNow.length > 0 && !done && <ul className="pr-list pr-dups" data-dups={dupsNow.length}>{dupsNow.map((d) => {
@@ -966,7 +985,16 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
           const inc = incKeys.has(pk(d));
           return <li key={d.vid + d.name} data-dup={d.name} data-dup-state={inc ? "included" : "out"}>{inc ? TPost.dupWords(d, ym) + ": included anyway, as you chose." : TPost.dupWords(d, ym) + ": left out so their salary is not booked twice."}{" "}
             {canWrite() && !going2 && !busy && <button type="button" className="linkbtn" onClick={() => includeAnyway(d, !inc)} data-include={inc ? undefined : d.name} data-leave-out={inc ? d.name : undefined}>{inc ? "Leave out" : "Include anyway"}</button>}</li>; })}</ul>}
-      </span></li>; })}</ol>;
+      </span></li>; };
+  const runLoud = steps ? RUN.map((r, i) => [r, i]).filter(([r]) => loud(r[0])) : [], runQuiet = steps ? RUN.map((r, i) => [r, i]).filter(([r]) => !loud(r[0])) : [];
+  // (review of 25a2ea9b5) "passed" only for steps that ran: a press that stopped early leaves the later ones not run
+  const quietDone = runQuiet.every(([r]) => ((steps[r[0]] || {}).state) === "done"), quietLater = runQuiet.every(([r]) => ((steps[r[0]] || {}).state || "later") === "later");
+  const allOk = !!run && !going2 && !runLoud.length && quietDone;
+  const runList = steps && <div className="pr-run-box" data-run={going2 ? "going" : run ? "ran" : "ready"} aria-live="polite">
+    {runLoud.length > 0 && <ol className="pr-run">{runLoud.map(([r, i]) => runItem(r, i))}</ol>}
+    {runQuiet.length > 0 && <Details id="run" label={allOk ? <span className="pr-allok" data-all-ok=""><Check width={14} height={14} strokeWidth={2.5} aria-hidden="true" />All checks passed</span> : run ? (quietDone ? "Other checks passed" : quietLater ? "Steps not run yet" : "The other steps") : "What FinCom checks when you press Post"}>
+      <ol className="pr-run">{runQuiet.map(([r, i]) => runItem(r, i))}</ol></Details>}
+  </div>;
   // the employees held back for Tally, each with Tally's words, the one-line fix and its own Post now
   const fixFor = (n) => { const k = nkey(n), inT = have.size ? have.has(k) : null;
     if (inT === false) return "Create “" + n + "” in Tally (Gateway of Tally › Create › Payroll Masters: Employee), then press Post now.";
@@ -992,7 +1020,6 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
         {((res && res.proof) || past.filter((x) => x.ok)).map((r) => <p key={r.id} className="pr-line" data-part={r.id}>{r.words}</p>)}
         {res && res.journal && <p className="pr-line">{res.words}</p>}
         {!res && !past.length && !tally && <p className="pr-line">Approved on Daily Check.</p>}</div>
-      {res && tally && <p className="pr-line" data-account="">{TPost.accountWords(rows.length - guardNow.out.length, res)}</p>}
       {tally && !res && past.length > 0 && <PostedSay total={rowsIn.length} past={past} now={p ? p.vouchers : []} label={label} />}
       {tally && guardNow.out.length > 0 && <ul className="pr-list" data-done-left-out={guardNow.out.length}>{guardNow.out.map((d) => <li key={d.vid + d.name}>{TPost.dupWords(d, ym) + ": left out so their salary is not booked twice."}</li>)}</ul>}
       {tally && run && runList}
@@ -1006,7 +1033,10 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       {runList}
       {prim}
     </> : <>
-      <ul className="pr-checks" data-checks="">{checks.map((c) => <li key={c.k} data-check={c.k} data-ok={c.ok === true ? "yes" : c.ok === false ? "no" : "wait"}><span className={"pr-ck " + (c.ok === true ? "ok" : c.ok === false ? "bad" : "wait")} aria-hidden="true">{c.ok === true ? "✓" : c.ok === false ? "✗" : "…"}</span>{c.w}</li>)}</ul>
+      {(() => { const ck = (c) => <li key={c.k} data-check={c.k} data-ok={c.ok === true ? "yes" : c.ok === false ? "no" : "wait"}><span className={"pr-ck " + (c.ok === true ? "ok" : c.ok === false ? "bad" : "wait")} aria-hidden="true">{c.ok === true ? "✓" : c.ok === false ? "✗" : "…"}</span>{c.w}</li>;
+        const off = checks.filter((c) => c.ok !== true), on = checks.filter((c) => c.ok === true);
+        return <div data-checks="">{off.length > 0 && <ul className="pr-checks">{off.map(ck)}</ul>}
+          {on.length > 0 && <Details id="checks" label={off.length ? "Other checks passed" : <span className="pr-allok" data-all-ok=""><Check width={14} height={14} strokeWidth={2.5} aria-hidden="true" />All checks passed</span>}><ul className="pr-checks">{on.map(ck)}</ul></Details>}</div>; })()}
       {prim}
     </>}
     {!done && tally && br.state === "old" && <p className="pr-line pr-install" data-install=""><AlertTriangle width={14} height={14} aria-hidden="true" /> {br.words.replace(/\(.*? has /, "(the posting computer has ")}.{" "}
@@ -1014,11 +1044,14 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
     {!done && tally && !run && br.state !== "ok" && br.state !== "old" && <p className="pr-line note" data-bridge-checking={br.state}>{br.words}</p>}
     {!done && !cloud && <p className="pr-line note" data-no-cloud="">Sign in to the firm account to post.</p>}
     {!done && tally && <EmpCheck co={co} rows={rows} emp={Object.assign({}, emp, { gaps: (emp.gaps || []).filter((g) => !g.history) })} refusedMissing={refusedMissing} approving={!!busy} setCreating={setCreating} onCreated={() => kick((x) => x + 1)} />}
-    {!done && hidden.length > 0 && <div className="pr-warn" data-hidden-names={hidden.length}><ul className="pr-list">{hidden.map((h) => <li key={h.kind + "|" + h.exact} data-hidden-name={h.name}>{h.words}</li>)}</ul></div>}
+    {/* (next-payroll-declutter) names in Tally with characters nobody sees: FinCom posts them as Tally has them, nothing to do;
+        one line, each name behind Details */}
+    {!done && hidden.length > 0 && <div className="pr-line note pr-hidden" data-hidden-names={hidden.length}><Details id="hidden-names" label={plural(hidden.length, "name") + " in Tally " + (hidden.length === 1 ? "has" : "have") + " stray spaces or line breaks; FinCom handles " + (hidden.length === 1 ? "it" : "them") + "."}>
+      <ul className="pr-list">{hidden.map((h) => <li key={h.kind + "|" + h.exact} data-hidden-name={h.name}>{h.words}</li>)}</ul></Details></div>}
     {!done && problems.length > 0 && <div className="pr-need" data-need=""><p className="pr-line bad"><b>Before posting</b>, Tally needs:</p><ul className="pr-list">{problems.map((w, i) => <li key={i}>{w}.</li>)}</ul></div>}
     {once && !done && <p className="pr-line pr-warn" data-once-undo="">{mon} goes to Tally as a journal this month only.{owner() ? <> <button type="button" className="linkbtn" disabled={!!busy} onClick={onUndoOnce} data-once-off="">Post it as a payroll voucher instead</button></> : " Only the owner can change it back."}</p>}
     {res && res.remake && <div className="pr-acts" data-remake-row=""><button type="button" className="btn small" disabled={!!busy || !canWrite()} onClick={() => post("all", false, true)} data-remake="">Make it again as a journal</button><span className="note">Nothing is sent until the entry is a journal.</span></div>}
-    <NowSaid said={said} label={label} />
+    {!(done && said && !said.auto && ["made", "updated", "already"].includes(said.kind)) && <NowSaid said={said} label={label} />}
     {tally && !done && cloud && <PostAgain co={co} ym={ym} stop={!!((res && res.parkedStop) || (run && run.r && run.r.parkedStop))} busy={!!busy || going2} onPost={() => { if (!going2 && !busy) runAll(); }} onShown={setAgainOn} />}
     {res && !res.ok && res.why === UPDATED && <p className="pr-line" data-updated=""><Check width={14} height={14} aria-hidden="true" className="pr-ok" /> {res.why}</p>}
     {res && !res.ok && res.why !== UPDATED && !(waiting.length && nIn(res).length) && <Proof res={sw(res)} />}
@@ -1347,28 +1380,29 @@ function PayrollFor({ co }) {
   return <div className="pr" data-payroll="" data-preview={s1 && method ? (tally ? "tally" : "journal") : undefined}>
     {!manual && <div className="pr-top"><label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={(month || ym).slice(0, 4) + "-" + (month || ym).slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label></div>}
     <Steps now={now} items={items} />
-    {st && st.fincomNote && <p className="pr-line note" data-fincom-note="">{st.fincomNote}</p>}
+    {st && st.fincomNote && st.step !== "read" && <p className="pr-line note" data-fincom-note="">{st.fincomNote}</p>}
     {/* 1. the salary sheet (or typed in, or copied): folded once kept */}
     {s1 && !open1 ? <SheetFolded co={co} st={Object.assign({}, st, { copied: st.copied })} rows={rows} chk={chk} onChange={() => setOpen1(true)} onFile={take} />
       : <>
         {(!st || st.step === "read") && !manual && <section className="pr-card pr-start" data-step-upload="">
           <div className="pr-start-head"><h2 className="pr-h2">1 · Salary sheet</h2>
-            <span className="note">{rows ? "Or start again:" : "The month’s salaries, three ways:"}</span></div>
+            {rows && <span className="note">Or start again:</span>}</div>
           <div className="pr-ways" role="group" aria-label="How to give the month’s salaries">
             <label className="btn pr-file pr-way"><Upload width={16} height={16} aria-hidden="true" />Upload salary sheet<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" data-sheet-in="" onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; take(f); }} /></label>
             <button type="button" className="btn pr-way" onClick={() => openManual()} data-manual=""><PencilLine width={16} height={16} aria-hidden="true" />Enter by hand</button>
-            <button type="button" className="btn pr-way" disabled={!last} onClick={copyLast} data-same-last=""><Copy width={16} height={16} aria-hidden="true" />Same as last month</button>
+            <button type="button" className="btn pr-way" disabled={!last} onClick={copyLast} data-same-last=""><Copy width={16} height={16} aria-hidden="true" />Same as last month
+              {/* (next-payroll-declutter) what it copies, in the button itself: a table to change, nothing posted until Post */}
+              <small className="pr-way-sub" data-same-from="">{last ? monFull(last.ym) + (last.from === "tally" ? ", from Tally voucher" + (last.no ? " " + last.no : "") : ", kept with the books")
+                : "Nothing earlier to copy yet"}</small></button>
           </div>
-          <p className="pr-line note" data-fincom-format="payroll"><button type="button" className="linkbtn" data-fincom-dl="payroll" onClick={() => UT.download("payroll", fincomFor(co, ym))}>Download FinCom’s format</button>{" · an Excel with " + (UT.payHeadsFor(fincomFor(co, ym).src).from === "tally" ? "this client’s pay heads in Tally" : "a column for each pay head") + ". Filled in and uploaded here, it is read directly, with no columns to match."}</p>
-          <p className="pr-line note" data-same-from="">{last ? "Same as last month copies " + monFull(last.ym) + (last.from === "tally" ? " from Tally’s payroll voucher" + (last.no ? " " + last.no : "") : ", kept with the books") + " into a table to change. Nothing is posted until you press Post."
-            : "Nothing to copy yet: no earlier month is kept here or posted in Tally. Upload the salary sheet or enter it by hand; from next month, Same as last month copies this one."}</p>
-          {liveRules(co).length > 0 && <button type="button" className="linkbtn" data-rules-open="" aria-expanded={showRules} onClick={() => setShowRules(!showRules)}>{liveRules(co).length} saved layout{liveRules(co).length === 1 ? "" : "s"}</button>}
+          <p className="pr-line note pr-start-foot" data-fincom-format="payroll"><button type="button" className="linkbtn" data-fincom-dl="payroll" title="Filled in and uploaded here, it is read directly, with no columns to match." onClick={() => UT.download("payroll", fincomFor(co, ym))}>Download FinCom’s format</button>{" (" + (UT.payHeadsFor(fincomFor(co, ym).src).from === "tally" ? "this client’s pay heads in Tally" : "a column for each pay head") + ")"}
+            {liveRules(co).length > 0 && <>{" · "}<button type="button" className="linkbtn" data-rules-open="" aria-expanded={showRules} onClick={() => setShowRules(!showRules)}>{liveRules(co).length} saved layout{liveRules(co).length === 1 ? "" : "s"}</button></>}</p>
           {showRules && <Rules co={co} remapId={remapId} onRemap={(r) => { setRemapId(r.id); say("Upload a salary sheet of the layout “" + r.name + "”: its saved columns are shown on it to change and save."); }} onDone={() => kick((x) => x + 1)} />}
         </section>}
         {st && st.step === "map" && (st.busy ? <section className="pr-card"><p className="pr-line note">Reading the columns…</p></section> : <MapStep st={st} setSt={setSt} co={co} onAi={() => askAi(st)} />)}
         {manual && <Manual co={co} ym={ym} setYm={manualMonth} draft={draft} setDraft={(d) => putDraft(ym, d)} copied={copied && copied.words} onCancel={() => { setManual(false); setCopied(null); }}
           onDone={(r) => { setManual(false); setSt({ step: "read", rows: r, skipped: [], how: copied ? "copied" : "manual", copied: copied && copied.words, rule: null }); }} />}
-        {rows && <Summary from={st.from} added={st.added} sheetNote={st.sheetNote} onRepick={st.onRepick} onRemap={st.rule && st.grid && (st.how === "rule" || st.how === "saved") ? () => setSt(Object.assign({}, st, { step: "map", mapping: PS.ruleMapping(st.rule, st.head), remapOf: st.rule })) : null} rows={rows} chk={chk} how={st.how} copied={st.copied} rule={st.rule} twin={twin} onTwin={useTwin} totalCols={st.totalCols} readOnce={st.readOnce} dropCols={dropPlan && dropPlan.ok ? dropPlan.cols : null} onDropTotals={dropPlan && dropPlan.ok ? dropTotals : null} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} />}
+        {rows && <Summary from={st.from} added={st.added} sheetNote={st.sheetNote} onRepick={st.onRepick} onRemap={st.rule && st.grid && (st.how === "rule" || st.how === "saved") ? () => setSt(Object.assign({}, st, { step: "map", mapping: PS.ruleMapping(st.rule, st.head), remapOf: st.rule })) : null} rows={rows} chk={chk} how={st.how} copied={st.copied} rule={st.rule} twin={twin} onTwin={useTwin} totalCols={st.totalCols} readOnce={st.readOnce} dropCols={dropPlan && dropPlan.ok ? dropPlan.cols : null} onDropTotals={dropPlan && dropPlan.ok ? dropTotals : null} onKeep={keep} kept={kept} method={method} made={made} skipped={st.skipped} opening={opening} fincomNote={st.fincomNote} />}
         {rows && sure && was.n > 0 && <p className="pr-line pr-warn" data-replace-warn="">{PS.monLabel(was.months[0] || month)} already has {was.n} employee{was.n === 1 ? "" : "s"} kept with the books{was.tax ? ", " + was.tax + " of them with 24Q’s figures" : ""}. Keeping this sheet replaces them.{sureMade ? madeWords(sureMade, method === "tally" && !once ? "Tally Payroll entry" : "journal", month) : ""}{was.tax ? " " + was.carried.length + " employee" + (was.carried.length === 1 ? "" : "s") + " carry over their exemptions, deductions, regime and PAN (matched by code, PAN or name)" + (was.missed.length ? "; not carried over, as this sheet has no one of the same code, PAN or name: " + was.missed.slice(0, 8).join(", ") + (was.missed.length > 8 ? " and " + (was.missed.length - 8) + " more" : "") : "") + "." : ""} <button type="button" className="btn small" disabled={sureMade === undefined || !!opening} onClick={keep} data-keep-sure="">Replace them</button>{opening && <span className="note" data-opening="" role="status"> {opening}</span>} <button type="button" className="linkbtn" onClick={() => setSure(false)}>Cancel</button></p>}
         {s1 && open1 && <p className="pr-line"><button type="button" className="linkbtn" onClick={() => setOpen1(false)} data-fold="1">Done: fold step 1</button></p>}
       </>}
