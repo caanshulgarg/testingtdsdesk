@@ -22,7 +22,7 @@ stays under 2 s.
  4. The outlier.
     Check: in ZZ TEST give "ZZ Payroll Test" entries 1 to 3 this year, then one numbered 50000; press Update now; post a
     made-up month with no number. You should see it NOT sent (nothing new in Tally's Import Exceptions) and the words
-    "FinCom does not guess the next number, so it did not send this entry: set the next number in Tally".
+    "FinCom does not guess the next number: set the next number in Tally".
  5. Automatic stays Tally's. Set the type to Automatic, press Update now, post: created 1 of 1, Tally's own number, no
     words about numbers.
  6. Nothing else changes. Post an ordinary made-up voucher with its own number. Check: created 1 of 1, under 2 s, Day Book

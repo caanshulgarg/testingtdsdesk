@@ -1116,13 +1116,32 @@ func jobWorker(dir string) {
 				save()
 				continue
 			}
+			r.onHold = func(unsent []M) {
+				gone := map[string]bool{}
+				for _, x := range unsent {
+					gone[str(x["id"])] = true
+				}
+				keep := []any{}
+				for _, x := range arr(p["inflight"]) {
+					if !gone[str(x)] {
+						keep = append(keep, x)
+					}
+				}
+				p["inflight"] = keep
+				if save() == nil {
+					_ = durableFlushNow(filepath.Join(dir, "progress.json"))
+				}
+			}
 			o = sendImport(port, company, jobID, r)
+			r.onHold = nil
 			gate.Unlock()
 		}
 		// 2.5.34 (the review of 3287e9cbf; vchno2534.go): entries of a type Tally numbers by hand that no read of Tally gives
 		// a number were not sent (Tally would only set a copy aside): their own result now; the rest of the part as sent
-		rAll := r
+		// (re-review F1) taken off the queue at once, as a refusal: never held again (nor asked again) while Tally is not
+		// reached, and the part's pace learned from what went
 		if len(o.unsent) > 0 {
+			pq.drop(o.unsent)
 			r = r.without(o.unsent)
 			var inflight []any
 			for _, it := range r.items {
@@ -1135,7 +1154,6 @@ func jobWorker(dir string) {
 				writeLog("  voucher " + str(x["id"]) + ": NOT SENT: " + str(x["message"]))
 			}
 			if len(r.items) == 0 {
-				pq.done(rAll, 0, nil)
 				p["message"] = sendingLine(minI(len(results)+1, total), total)
 				save()
 				continue
@@ -1188,7 +1206,7 @@ func jobWorker(dir string) {
 		if offline && (o.err == nil || tallyNoAnswer(o.err)) {
 			p["offlineSends"] = toInt(p["offlineSends"]) + 1 // 2.5.15 item 1: a part that reached Tally without FinCom's answer
 		}
-		pq.done(rAll, o.seconds, o.err)
+		pq.done(r, o.seconds, o.err)
 		if reached && !errors.As(o.err, &pinErr) {
 			held, heldAt = res, linkLook{port, company}
 		} else {

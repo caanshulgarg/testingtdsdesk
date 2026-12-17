@@ -41,8 +41,8 @@ accepted part 4 in Tally by typing 132313.
    same FinCom entry keeps its number; held after exceptions). Added: when the year's numbers jump, the highest more than
    1,000 above the next one down (1 to 11, then 132313), FinCom does not count on from the outlier, nor guess: no number,
    and numberWhy asks the owner: "Tally numbers Payroll by hand; FinCom could not work out the next number: Tally's
-   Payroll numbers this year go 1–11 and then 132313; FinCom does not guess the next number, so it did not send this
-   entry: set the next number in Tally." A jump of 1,000 or less is counted on as before.
+   Payroll numbers this year go 1–11 and then 132313; FinCom does not guess the next number:
+   set the next number in Tally. FinCom did not send it to Tally, so Tally holds no copy of it." A jump of 1,000 or less is counted on as before.
 5. Not sent when no read of Tally helps (the review of 3287e9cbf). A type Tally numbers by hand (Manual) whose number
    cannot be worked out for a reason no read of Tally's books settles (the outlier; 2.5.31's unsure patterns; a copy that
    does not cover the year; the number not placed or not kept on this computer) is NOT sent: Tally would only set a copy
@@ -55,13 +55,14 @@ accepted part 4 in Tally by typing 132313.
 
 ## What the owner sees
 
-The payroll page already shows a part set aside with the bridge's words (payrollPost.js parkedResendOk): "Tally set part
-4 aside in its Import Exceptions, so it is not in the books: no voucher number can be given for it (Tally numbers Payroll
-by hand; FinCom could not work out the next number: Tally's Payroll numbers this year go 1–11 and then 132313; FinCom
-does not guess the next number, so it did not send this entry: set the next number in Tally." as the part's result, not
-sent, with nothing in Tally's Import Exceptions. The words avoid the ones the pages take as settled by a books read, so
-nothing sends it again by itself; once the owner has numbered the next Payroll entry in Tally (so the series is one
-again), posting it again gives the number. A part set aside for a
+The part is not sent (nothing in Tally's Import Exceptions). Its result keeps notSent (tally-ingest now keeps it, only when
+true) with numberWhy, and the payroll page (payrollPost.js) frees its id and says: "Part 4 of 4: not posted. Not sent to
+Tally: Tally numbers Payroll by hand; FinCom could not work out the next number: Tally's Payroll numbers this year go 1–11
+and then 132313; FinCom does not guess the next number. Set the next number in Tally, then Approve again." (never the
+retire or day-read route). The words avoid the ones the pages take as settled by a books read, so nothing sends it again
+by itself; once the owner has numbered the next Payroll entry in Tally (so the series is one again), Approve again gives
+the number. In a posting job the held entry leaves the queue at once (said once, even while Tally is not reached) and
+leaves the job's in-flight ids on the disk before the request goes. A part set aside for a
 stale method carries "not known on this computer yet", which the page settles by a books read and one fresh send, now
 with a number. No page code changed.
 

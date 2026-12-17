@@ -181,6 +181,9 @@ type importReq struct {
 	kind, report string
 	bank         bool
 	items        []M
+	// 2.5.34 (re-review F3): told the entries held back (never sent) before the request goes, so a job takes them out of
+	// its in-flight ids on the disk first (a restart mid-request never takes them for sent)
+	onHold func(unsent []M)
 }
 
 // the request without the entries of these results (2.5.34: held back, never sent)
@@ -400,6 +403,9 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 					"numberWhy": fo.why[id], "numberMethod": or(fo.method[id], "not known"), "message": fo.why[id] + " " + vnNotSentTail})
 			}
 			acceptedForgetMany(heldKeys)
+			if r.onHold != nil {
+				r.onHold(unsent)
+			}
 			r = r.without(unsent)
 			keys = r.keys()
 			if len(r.items) == 0 {

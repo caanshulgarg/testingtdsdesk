@@ -102,7 +102,7 @@ func vnOutlier(ss []vnSerial) string {
 	if u[0].n != sec.n {
 		run = u[0].no + "–" + sec.no
 	}
-	return vnOutlierLead + run + " and then " + top.no + "; FinCom does not guess the next number, so it did not send this entry: set the next number in Tally"
+	return vnOutlierLead + run + " and then " + top.no + "; FinCom does not guess the next number: set the next number in Tally"
 }
 
 // --- reading the voucher types again

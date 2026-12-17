@@ -305,3 +305,72 @@ func TestR2534NoRereadWithoutCopy(t *testing.T) {
 		t.Fatalf("no copy: %d asked, %q", f.n(vchTypesID), o.why["n1"])
 	}
 }
+
+// 8. (re-review F1) Tally not reached on a part with an entry held back: the held one is taken off the queue at once, said
+// once (never again at each wait), and the rest of the part goes once Tally answers
+func TestR2534HeldNotReached(t *testing.T) {
+	td := today()
+	fs := fyStartOf(td)
+	f := newStandTally(t)
+	standBridge(t, f, `,"PostWaitMs":200`)
+	f.add(fs, "Party Q", "Q-1", "made up, read", "-1.00")
+	vnKeptAt(t, fs, map[string]string{"Journal": "Manual"}, f.alter)
+	days := "<ENVELOPE>"
+	for i := 1; i <= 3; i++ {
+		days += vnHead("Journal", fs, strconv.Itoa(i), i)
+	}
+	vnCopy(t, map[string]string{fs: days + vnHead("Journal", fs, "50000", 4) + "</ENVELOPE>"})
+	var mu sync.Mutex
+	fails, inflightHeld := 3, false
+	f.mu.Lock()
+	f.behave = func(w http.ResponseWriter, r *http.Request, id, body string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if id == "Import" {
+			// (re-review F3) the held entry is out of the job's in-flight ids on the disk before the request goes
+			if d, err := jobDir("job-r2534-unreached"); err == nil {
+				for _, x := range arr(readProgressNow(d)["inflight"]) {
+					if str(x) == "hr1" {
+						inflightHeld = true
+					}
+				}
+			}
+		}
+		if id == "Import" && fails > 0 {
+			fails--
+			// not an answer of Tally's at all (the request never reached a Tally that took it): "not reached", waited for
+			if hj, ok := w.(http.Hijacker); ok {
+				if c, _, err := hj.Hijack(); err == nil {
+					_, _ = c.Write([]byte("NOT-HTTP\r\n\r\n"))
+					_ = c.Close()
+				}
+			}
+			return true
+		}
+		return false
+	}
+	f.mu.Unlock()
+	x := strings.Replace(finVoucher("hr1", fgParty, "HR-1", td, "3.00"), "<VOUCHERNUMBER>HR-1</VOUCHERNUMBER>", "", 1)
+	p := r15Job(t, "job-r2534-unreached", []any{M{"id": "hr1", "xml": x}, M{"id": "hr2", "xml": finVoucher("hr2", fgParty, "HR-2", td, "4.00")}})
+	n1 := 0
+	for _, y := range arr(p["results"]) {
+		if str(obj(y)["id"]) == "hr1" {
+			n1++
+		}
+	}
+	rs := r15Results(p)
+	if n1 != 1 || rs["hr1"]["notSent"] != true || rs["hr2"]["ok"] != true || len(arr(p["results"])) != 2 {
+		t.Fatalf("held once, the rest posted: %d results for hr1, %v", n1, p["results"])
+	}
+	if inflightHeld {
+		t.Fatal("hr1 still in flight on the disk while the request went")
+	}
+	if logLines("hr1 (Journal, "+td+") NOT SENT") != 1 {
+		t.Fatalf("held again at each wait:\n%s", readText(logFile()))
+	}
+	for _, b := range bodiesSince(f, 0, "Import") {
+		if strings.Contains(b, "TDSDesk:hr1") {
+			t.Fatal("hr1 went to Tally")
+		}
+	}
+}
