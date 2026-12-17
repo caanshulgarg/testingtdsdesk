@@ -708,7 +708,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       if (!r && !jm) {
         const sp = k === "part" ? TPost.splitMonth(baseNow, P, names0, { each: !!opt.each }) : null;
         const seen = (sp && !sp.why ? sp.part : P.vouchers).map(TP.payrollVoucherXml);
-        const go = (en) => { setBusy("Checking again…"); return TPost.approveTallyPayroll(en, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? names0 : undefined, each: k === "part" && !!opt.each, heldWhy: k === "part" ? opt.heldWhy : undefined, rest: k === "rest" ? rest0 : undefined,
+        const go = (en) => { setBusy("Checking again…"); return TPost.approveTallyPayroll(en, { co, accept: accept === true, seen: accept === true ? undefined : seen, exclude: k === "part" ? names0 : undefined, each: k === "part" && !!opt.each, heldWhy: k === "part" ? opt.heldWhy : undefined, rest: k === "rest" ? rest0 : undefined, booksRead: !!opt.booksRead,
           progress: (v, pj) => setBusy((v.parts > 1 ? "Part " + v.part + " of " + v.parts + ": " : "") + ((pj && pj.message) || "Posting…")) }); };
         // made from an earlier sheet (its gross, net or payable not the sheet shown): made again before anything else
         let again2 = made;
@@ -789,7 +789,9 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       }
       // b. Tally's latest, read first
       step("read", "now", "Reading Tally’s latest employees and " + mon + "’s day book…");
-      const rd = await PR.readLatest(co, { label, say: (w) => step("read", "now", w), stop: halt });
+      // next-auto-finish (the owner, 16-Dec-2026: "payroll entry should not wait for tally update.. both are separate
+      // process"): Update now asked, waited for a few seconds at most; the checks run on the books as last read (said when)
+      const rd = await PR.readLatest(co, { label, say: (w) => step("read", "now", w), stop: halt, maxMs: PR.QUICK_MS, quick: true, lastSend: (past || []).reduce((m, x) => Math.max(m, Date.parse((x && x.at) || "") || 0), 0) });
       if (rd.stopped || halt()) return stopped("read");
       step("read", rd.late ? "note" : "done", rd.words); kick((x) => x + 1);
       // c. the checks, on what was just read; d. not booked twice
@@ -815,20 +817,20 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
       const nSend = make ? rows.length - nOut : P2.vouchers.reduce((s, v) => s + v.employees.length, 0);
       if (halt()) return stopped("post");
       step("post", "now", "Posting " + plural(nSend, "employee") + " to Tally…");
-      // next-fix-paystale2: the month's earlier parts settled from Tally before anything is posted or made again; one sent and
-      // not answered cleanly waits for Tally's day to be read 5 minutes after its send (Update now), said with the time left
+      // next-fix-paystale2: the month's earlier parts settled from Tally before anything is posted or made again. next-auto-
+      // finish: one sent with no clear answer is checked in Tally's day by FinCom itself (that one day asked of the Tally
+      // computer 5 minutes after the send), looked at again every few seconds, then posted as a new entry: nothing to press
       { const A = await import("../../lib/asstEntries.js");
         step("post", "now", "Checking " + label + "’s earlier postings in Tally…");
         let stl = await TPost.settleMonth(co, ym, A);
-        if (stl.waits.length && stl.readAfter) {
-          while (Date.now() < stl.readAfter) {
+        const until = Date.now() + PR.FINISH_MS;
+        while (stl.waits.length && stl.checking && Date.now() < until) {
+          const next = Math.min(Date.now() + 30000, Math.max(Date.now() + 5000, stl.retryAt || 0));
+          while (Date.now() < next) {
             if (halt()) return stopped("post");
-            step("post", "wait", "An earlier posting of " + label + " was not taken by Tally and still holds FinCom’s id. FinCom reads Tally’s day again 5 minutes after it was sent, then posts " + label + " as a new entry: " + PR.mmss(stl.readAfter - Date.now()) + " left. Keep this page open.");
-            await pause(Math.min(1000, Math.max(50, stl.readAfter - Date.now())));
+            step("post", "wait", stl.waits.join(" ") + " Nothing needs pressing.");
+            await pause(Math.min(1000, Math.max(50, next - Date.now())));
           }
-          step("post", "now", "Reading Tally’s day again…");
-          await PR.readLatest(co, { label, say: (w) => step("post", "now", w), stop: halt });
-          if (halt()) return stopped("post");
           stl = await TPost.settleMonth(co, ym, A);
         }
         if (stl.waits.length) return fin("post", "bad", stl.waits[0]);
@@ -857,6 +859,16 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
         step("post", "now", "Tally refused " + plural(ref.length, "employee") + " (" + ref.join(", ") + "): posting the other " + others + " now…");
         r = await post("part", false, false, { names: ref, each: true, heldWhy, fresh: true });
       }
+      // next-auto-finish (review of 4aaba78a6): Tally set a part aside and FinCom Bridge could not number it from the books as
+      // last read (needRead): Tally's books read (Update now, by FinCom, waited for this once), then that part sent again ONCE
+      // under a fresh id (booksRead lets Approve's one fresh send go); anything else Approve stopped: said, nothing more sent
+      if (r && !r.ok && r.needRead) {
+        step("post", "wait", r.why);
+        await PR.readLatest(co, { label, say: (w) => step("post", "wait", String(r.why).replace(/\s*$/, "") + " " + w), stop: halt });
+        if (halt()) return stopped("post");
+        step("post", "now", "Sending it again, numbered…");
+        r = await post("all", false, false, { fresh: true, booksRead: true });
+      }
       if (r && r.ok) return fin("post", r.partial ? "note" : "done", r.partial ? "Posted to Tally, but not everyone: " + plural((r.waiting || []).length, "employee") + " waiting (below)." : "Posted to Tally.", r);
       return fin("post", "bad", (r && r.why) || "Not posted.", r);
     } catch (x) {
@@ -870,7 +882,7 @@ function PostStep({ co, rows, ym, led, tally, once, kept, saved, onOnce, onUndoO
   const comp = tally ? PR.computerNow(co, br) : null;
   const preview = tally ? {
     computer: comp.ok ? { state: "done", words: comp.words } : comp.bad ? { state: "bad", words: comp.words } : { state: "wait", words: comp.words.replace(/ FinCom looks again[^]*$/, " Press Post: FinCom waits for it and carries on by itself.") },
-    read: { state: "later", words: "FinCom reads Tally’s latest employees and " + mon + "’s day book first." },
+    read: { state: "later", words: "FinCom asks Tally for its latest employees and " + mon + "’s day book, and does not wait for it: the checks use the books as last read." },
     checks: p.missing.length || problems.length ? { state: "bad", words: wait || problems[0] } : { state: "later", words: "Employees, pay heads, the salary payable and FinCom’s entry, checked on what was read." + (lacks.length ? " Not in Tally’s payroll yet: " + lacks.join(", ") + "." : "") },
     twice: guardNow.out.length || dupsNow.length ? { state: jAsk.length ? "bad" : "note", words: "" } : { state: "later", words: "Tally’s day book checked for a payroll entry for " + label + " already made for anyone on the sheet." },
     post: { state: "later", words: underWords0() },

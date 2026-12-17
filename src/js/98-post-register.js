@@ -167,6 +167,8 @@ const REG_HELD_SAY = "Tally is holding this entry in its Import Exceptions. Acce
 // (fourth review, 2/4) the Bank page's own rule (src/js/96 bankHeldIs / bankRegHeld), for a bank line only
 function postRegExcHeld(r, e){
   if (!r || typeof bankHeldIs !== "function" || !(r.kind === "bank" || (e && !e.x && e.dec))) return false;
+  // (next-auto-finish) the kind Tally made nothing of that goes again by itself is not held (src/js/96 bankParkedIs)
+  if (typeof bankParkedIs === "function" && bankParkedIs(e && !e.x ? e : {state: "ready"}, {k: "review", reg: r})) return "";
   if (e && !e.x && e.postReview) return bankHeldIs(e);
   return bankRegHeld(typeof postReasonText === "function" ? postReasonText(r.tally_words) : String(r.tally_words || ""));
 }

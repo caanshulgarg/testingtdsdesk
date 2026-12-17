@@ -152,8 +152,11 @@ with sync_playwright() as p:
         // F2: Tally refused it outright in its own words, exceptions counted with it: refused, not held
         totals: w({errors: 1, exceptions: 1, lineError: ["Voucher totals do not match!"], message: "Tally's reply: created 0 of 1, errors 1, exceptions 1: Voucher totals do not match!"}),
         totals2: w({created: 1, batchN: 2, errors: 1, exceptions: 1, lineError: ["Voucher totals do not match!"], message: "Tally's reply: created 1 of 2, errors 1, exceptions 1: Voucher totals do not match!"})};
-      const o = {}; for (const x in shapes) o[x] = [f(shapes[x]), bankInReview(shapes[x]), k(shapes[x])]; for (const x in not) o["not_" + x] = [f(not[x])]; return o; }""")
-    ok(all(cs[k][:2] == [True, True] for k in ("parkedGiven", "ledger", "master", "partExc", "vno", "bare")), "(0) the held shapes: held in Import Exceptions and in review (%s)" % cs)
+      const pk = typeof bankParked === 'function' ? bankParked : () => false;
+      const o = {}; for (const x in shapes) o[x] = [f(shapes[x]), bankInReview(shapes[x]), k(shapes[x]), pk(shapes[x])]; for (const x in not) o["not_" + x] = [f(not[x])]; return o; }""")
+    # (next-auto-finish: a shape Tally made nothing of may instead be the kind sent again by itself, bankParked; never released
+    # by Check with Tally either way)
+    ok(all(cs[k][0] is True and (cs[k][1] is True or cs[k][3] is True) for k in ("parkedGiven", "ledger", "master", "partExc", "vno", "bare")), "(0) the held shapes: held in Import Exceptions and in review (%s)" % cs)
     ok(all(cs[k] == [False] for k in ("not_partErr", "not_unknown", "not_none")), "(0) errors only, no answer, refused whole: not held (%s)" % cs)
     ok(cs["not_totals"] == [False] and cs["not_totals2"] == [False], "(0) F2: 'Voucher totals do not match!' with exceptions counted: refused, not held (%s, %s)" % (cs["not_totals"], cs["not_totals2"]))
     ok([cs[k][2] for k in ("ledger", "master", "vno", "bare", "partExc")] == ["master", "master", "number", "unsaid", "part"], "(0) the kinds (%s)" % [cs[k][2] for k in ("ledger", "master", "vno", "bare", "partExc")])
@@ -221,9 +224,9 @@ with sync_playwright() as p:
     E("""() => { const b = B(), rs = window.__mkRows(4, 'old-'), at = '2026-12-10T10:00:00Z';
       const pr = (o) => Object.assign({job: 'oldjob-' + Math.random().toString(36).slice(2, 10), created: 0, n: 1, batchEnd: '', unknown: false, at}, o);
       rs.forEach((r, i) => { r.date = '2026-09-2' + i; });
-      // a: before 19-Nov-2026 (no accepted), Tally's count only
-      rs[0].postReview = pr({words: ["Tally's reply: created 0 of 1, exceptions 1"]});
-      rs[0].postError = "Tally made 0 of the 1 lines sent together and does not say which. Tally said: Tally's reply: created 0 of 1, exceptions 1. Press Check with Tally to find which of them are in Tally.";
+      // a: before 19-Nov-2026 (no accepted), the bridge's words for an exception
+      rs[0].postReview = pr({words: ["Tally reported an exception. Check the ledger names and the voucher type. Tally keeps it in its Import Exceptions list (its reply does not say why)."]});
+      rs[0].postError = "Tally made 0 of the 1 lines sent together and does not say which. Tally said: Tally reported an exception. Press Check with Tally to find which of them are in Tally.";
       // b: released by a check before this fix
       rs[1].postReview = pr({accepted: true, words: ["Tally's reply: created 0 of 1, exceptions 1: Referenced master is missing"]});
       rs[1].release = {at, by: 'Someone', why: 'Not in Zeta Bank at a check with Tally on 11-Dec-2026'};
@@ -261,7 +264,7 @@ with sync_playwright() as p:
     # (6) F6: the heal path marks a line held and takes its release away
     f6 = E("""async () => { const b = B(), r = window.__mkRows(1, 'f6-')[0]; r.date = '2026-09-28'; r.postJob = 'job-f6-0001';
       r.release = {at: '2026-12-10T10:00:00Z', by: 'Someone', why: 'made up'}; b.rows.push(r);
-      window.__T.jobs['job-f6-0001'] = {id: 'job-f6-0001', status: 'done', company: b.cid, results: [{id: r.id, kind: 'voucher', ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, exceptions: 1, batchN: 1, batchEnd: '0', sentAt: '2026-12-10T09:00:00Z', message: "Tally's reply: created 0 of 1, exceptions 1"}]};
+      window.__T.jobs['job-f6-0001'] = {id: 'job-f6-0001', status: 'done', company: b.cid, results: [{id: r.id, kind: 'voucher', ok: false, needsReview: true, accepted: true, parked: true, created: 0, altered: 0, exceptions: 1, batchN: 1, batchEnd: '0', sentAt: '2026-12-10T09:00:00Z', numberGiven: true, vchNumber: 'R-31', message: "Tally's reply: created 0 of 1, exceptions 1"}]};
       await bankSentHeal(b.cid, b.rows, '', new Set([r.id]));
       return {rel: !!r.release, held: !!(r.postReview && r.postReview.held), why: bankSendWhy(r)}; }""")
     ok(f6 == {"rel": False, "held": True, "why": "review"}, "(6) F6 heal: held, release taken away, not sendable (%s)" % f6)

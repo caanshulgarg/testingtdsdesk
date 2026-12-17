@@ -131,6 +131,24 @@ export function tallyPayrollFor(e, co) {
   if (!co || ((co.payrollMethod || {}).value !== "tally")) return false;
   return !(co.payrollJournal || {})[String((e.voucher || {}).period || "")];
 }
+// next-auto-finish: the pressed Approve carried on by itself (only that entry, only after a person pressed it)
+const FINISHING = new Set();
+function finishLater(e, prior0, T, until, at) {
+  if (FINISHING.has(e.id)) return;
+  FINISHING.add(e.id);
+  let saidBusy = false;
+  const go = async () => {
+    try {
+      const r = await T.approveTallyPayroll(e, { prior: prior0 });
+      if (r.ok) { FINISHING.delete(e.id); toast(r.words); return; }
+      if (r.checking && Date.now() < until) { setTimeout(go, Math.min(60000, Math.max(15000, (r.retryAt || 0) - Date.now()))); return; }
+      // another posting of payroll is running on this page (or employees are being created): said once, tried again by itself
+      if (r.busy && Date.now() < until) { if (!saidBusy) { saidBusy = true; toast("Another payroll posting is running here; FinCom finishes this one by itself right after it."); } setTimeout(go, 20000); return; }
+      FINISHING.delete(e.id); toast(r.why);
+    } catch (x) { FINISHING.delete(e.id); }
+  };
+  setTimeout(go, Math.min(60000, Math.max(15000, (at || 0) - Date.now())));
+}
 // (phase 2) a journal FinCom made: the second check first (the same builder on the books as they are now: anything
 // changed since the night, and nothing is approved), then the EXISTING path for a hand-made voucher
 // (app/src/lib/asstEntries.js: its checks, the post gate, the one XML builder and Bridge.post: the bridge here or the
@@ -148,6 +166,10 @@ export async function approveJournal(e, o = {}) {
     const T = await import("../../lib/payrollPost.js");
     const r = await T.approveTallyPayroll(e, { prior: prior0 });
     tell(r.ok ? r.words : r.why + (r.install ? " Download it on Payroll or the Tally page." : ""));
+    // next-auto-finish (the owner, 16-Dec-2026: "how one remembers.. it should automatically comes"): a part being checked in
+    // Tally's day (FinCom asked that day of the Tally computer) is finished by this press itself: looked at again by
+    // itself while FinCom is open (up to 20 minutes), never by a second press
+    if (!r.ok && r.checking) finishLater(e, prior0, T, Date.now() + 20 * 60000, r.retryAt);
     return r.ok ? (r.queued ? "queued" : true) : false;
   }
   // (fourth, fifth reviews) a month posted as a journal after Tally Payroll parts were sent: each such part settled from

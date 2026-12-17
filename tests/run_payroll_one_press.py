@@ -199,6 +199,13 @@ const out = {};
 let m = mk({ moveAt: 9000 }); out.moved = await m.run();
 m = mk({}); out.never = await m.run();
 let n = 0; m = mk({ stop: () => ++n > 2 }); out.stop = await m.run();
+// next-auto-finish (B): the one press never waits for Tally's read: a few seconds at most, then the books as last read
+const T0 = Date.parse("2026-12-16T10:00:00Z");
+const q = (read) => { let t = 0; const l = { state: "open", read, reading: false }, g = { tallyLine: () => l, tallyUpdateNow: () => {}, LK: { cloudFresh: async () => {} }, reread: async () => ({ ok: true, employees: [{}] }), now: () => T0 + t, pause: async (ms) => { t += ms; } };
+  return R.readLatest({ id: "c1" }, { label: "November 2026", maxMs: R.QUICK_MS, quick: true }, g).then((r) => Object.assign(r, { t })); };
+out.quickOld = await q("2026-12-15T09:00:00Z"); out.quickToday = await q(new Date(T0 - 3600e3 - 60e3).toISOString());
+out.when = [R.readWhen("", T0), R.readWhen(new Date(T0 - 60e3).toISOString(), T0).old, R.readWhen(new Date(T0 - 2 * 3600e3).toISOString(), T0).old,
+  R.readWhen(new Date(T0 - 600e3).toISOString(), T0, T0 - 60e3).before, R.readWhen("2026-12-15T20:00:00Z", Date.parse("2026-12-16T02:00:00Z")).words];
 process.stdout.write(JSON.stringify(out));
 """
 r = subprocess.run(["node", "--input-type=module", "-e", RW], cwd=HERE, capture_output=True, text=True)
@@ -211,6 +218,11 @@ nv = RWN.get("never", {})
 ok(nv.get("ok") and nv.get("late") and nv.get("t") >= 180000 and "Tally took" not in nv.get("words", "") and nv.get("words", "").startswith("FinCom Bridge was still busy after 3 minutes (it reads every company open on that computer)") and "(2 employees in Tally’s payroll)" in nv.get("words", ""),
    "this company not read in 3 minutes: said without blaming Tally, FinCom goes on with the books as last read (%s)" % nv.get("words"))
 ok(RWN.get("stop", {}).get("stopped") is True, "Stop while waiting: still stops (%s)" % RWN.get("stop"))
+qo, qt = RWN.get("quickOld", {}), RWN.get("quickToday", {})
+ok(qo.get("ok") and qo.get("late") and qo.get("old") and qo.get("t") <= 6000 and "Checked and posted on the books as last read (on 15-Dec-2026 at 14:30 IST" in qo.get("words", "") and "read over an hour ago" in qo.get("words", ""),
+   "B: the press waits at most 6 s for Tally's read, then goes on with the books as last read; older than today said plainly (%s, %s ms)" % (qo.get("words"), qo.get("t")))
+ok(qt.get("late") and qt.get("old") and "(today at 14:29 IST" in qt.get("words", "") and "over an hour ago" in qt.get("words", ""), "B: books read an hour ago today: said with the time in IST, and that they are over an hour old (%s)" % qt.get("words"))
+ok(RWN.get("when") == [{"words": "", "old": True}, False, True, True, "today at 01:30 IST"], "B: readWhen: no time: old; a minute ago: fresh; two hours: old; before the month's last send: said; India time, not the computer's (%s)" % RWN.get("when"))
 
 # ---------------------------------------------------------------- the browser
 JS = """
@@ -301,8 +313,9 @@ SEED = """([data, o]) => { S.firm.firmName = "Sample & Co"; o = o || {};
     if ((pl.masters || []).length) return {ok: true, company: pl.company, results: pl.masters.map((m) => ({id: m.id, ok: true, created: 1, word: "Created in Tally"}))};
     const vs = (pl.vouchers || []).map((v) => { const names = (v.xml.match(/<EMPLOYEENAME>([^<]*)<\\/EMPLOYEENAME>/g) || []).map((x) => x.replace(/<\\/?EMPLOYEENAME>/g, "")), bad = names.filter((n) => F.refuse.includes(n));
       if (!bad.length) return {id: v.id, ok: true, created: 1, vchId: String(++F.vno), word: "In Tally (verified)"};
-      const m = "Tally's reply: created 0 of 1, exceptions " + bad.length + ": " + bad.map((n) => "Cost Centre '" + n + "' does not exist!").join(" | ");
-      return {id: v.id, ok: false, state: "unknown", created: 0, exceptions: bad.length, refusedByTally: !F.unclean, reason: m, message: m}; });
+      // (F.unclean: an older bridge's refusal with no clean flag: Tally's line errors counted as errors, nothing excepted)
+      const m = "Tally's reply: created 0 of 1, " + (F.unclean ? "errors " : "exceptions ") + bad.length + ": " + bad.map((n) => "Cost Centre '" + n + "' does not exist!").join(" | ");
+      return Object.assign({id: v.id, ok: false, state: "unknown", created: 0, refusedByTally: !F.unclean, reason: m, message: m}, F.unclean ? {errors: bad.length, exceptions: 0} : {exceptions: bad.length}); });
     return {ok: true, company: pl.company, results: vs}; };
   const t0 = window.toast; window.toast = (m) => { window.__f.toasts.push(String(m)); try { t0 && t0(m); } catch (e) {} };
   window.postToProblem = () => ""; window.tallyPostSign = () => ({on: true}); window.canPostTally = () => true;
@@ -500,19 +513,17 @@ try:
             press(pg); wait_run(pg, 60000)
             print("   (%s) %s" % (what, txt(pg, "[data-run-step=post]")[:220].replace("\n", " "))); ok(not F(pg, "posts") and F(pg, "entry")["voucher"]["n"] == 5, "part 2 %s: still blocks making the month again, nothing posted (%s)" % (what, txt(pg, "[data-run-step=post]")[:200]))
 
-        print("== 8. Tally refuses two, its answer still holding FinCom's id: the retire route, then the others posted")
+        print("== 8. (next-auto-finish) Tally refuses two with no clean refusal flag, its counts saying it made nothing: no wait, the others posted at once")
         open_month(pg, {})
-        pg.evaluate("() => { const F = window.__f; F.refuse = ['Bina Rao', 'Chetan Kumar']; F.unclean = true; F.dayAt = new Date(Date.now() + 3600e3).toISOString(); window.FinComPayroll.retire.ms = 2500;"
+        pg.evaluate("() => { const F = window.__f; F.refuse = ['Bina Rao', 'Chetan Kumar']; F.unclean = true; F.dayAt = ''; window.FinComPayroll.retire.ms = 330000;"
                     " TCloud.st = TCloud.st || {}; TCloud.st.c1 = Object.assign({}, TCloud.st.c1, {books: [{book: 'b1', from: '2026-04-01'}]}); return true; }")
         press(pg)
-        pg.wait_for_function("() => /still holds FinCom’s id/.test((document.querySelector('[data-run-step=post]') || {}).textContent || '')", timeout=20000)
-        ok(runst(pg).get("post") == "wait" and "left" in txt(pg, "[data-run-step=post]"), "said plainly, with the time left (%s)" % txt(pg, "[data-run-step=post]")[:200])
-        shot(pg, "retire")
-        pg.evaluate("() => { window.__f.refuse = []; return true; }")
+        seen_wait = pg.evaluate("() => new Promise((r) => { let hit = false; const t0 = Date.now(); const go = () => { const w = (document.querySelector('[data-run-step=post]') || {}).textContent || ''; if (/still holds FinCom’s id|Update now/.test(w)) hit = true; const run = document.querySelector('[data-run]'); if ((run && run.getAttribute('data-run') !== 'going' && Date.now() - t0 > 1500) || Date.now() - t0 > 40000) return r(hit); setTimeout(go, 100); }; go(); })")
         wait_run(pg, 60000)
         ps = F(pg, "posts")
         last = emps_of(ps[-1]) if ps else []
-        ok(len(ps) >= 2 and sorted(last) == sorted(["Arun Mehta", "Divya Shah", "Esha Gupta", "Farid Khan"]) and not ps[-1]["vouchers"][0]["id"].endswith("-p1"), "the other 4 posted under a new entry, never the held id p1 (%s)" % [(x["vouchers"][0]["id"][-3:], emps_of(x)) for x in ps])
+        ok(not seen_wait and len(ps) >= 2 and sorted(last) == sorted(["Arun Mehta", "Divya Shah", "Esha Gupta", "Farid Khan"]) and not ps[-1]["vouchers"][0]["id"].endswith("-p1"),
+           "Tally said it made nothing: no 5-minute wait, no Update now; the other 4 posted at once under a new id, never p1 (%s)" % [(x["vouchers"][0]["id"][-3:], emps_of(x)) for x in ps])
         ok(pg.locator("[data-wait-emp]").count() == 2, "the two refused listed (%d)" % pg.locator("[data-wait-emp]").count())
         if pg.locator("[data-wait-emp]").count() != 2: print("   (debug) %s\n%s" % (txt(pg, "[data-step=post]")[:1500], json.dumps([(k, v.get("heldBack") and 1, v.get("state"), v.get("retiredBy") and 1, v.get("removed")) for k, v in F(pg, "items").items()])))
         pg.evaluate("() => { window.FinComPayroll.retire.ms = 330000; window.__f.unclean = false; return true; }")
