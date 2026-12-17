@@ -1,5 +1,8 @@
 FinCom Bridge 2.5.32 - test sheet (made-up data only; for ZZ TEST only)
 
+File: FinComBridge-Setup-2.5.32.exe (sha256 ad242cd39945d4321733a38449eee7e3fa3398b3e6999672d0e93a56c42deb38)
+      The paper: docs/bridge-2.5.32-notes.md. Branch next-bridge-2532.
+
 Install FinComBridge-Setup-2.5.32.exe over 2.5.31 on the test computer. Open ZZ TEST in Tally. Do not type in Tally while
 a step runs (the typing gate still holds postings back while you type). Each request stays under 2 s.
 

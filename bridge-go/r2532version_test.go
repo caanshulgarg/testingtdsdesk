@@ -25,7 +25,7 @@ func TestR2532Version(t *testing.T) {
 		t.Errorf("the table changed: %s", h)
 	}
 	al := readText("../docs/tally-allowlist.md")
-	if !strings.Contains(al, "(re-measured on 2026-12-16 for 2.5.32: nothing new to measure, no request added") {
+	if !strings.Contains(al, "(re-measured on 2026-12-17 for 2.5.32: nothing new to measure, no request added") {
 		t.Error("no dated line for 2.5.32")
 	}
 	line := group(`(?m)^(First table: .*)$`, al, 1)
