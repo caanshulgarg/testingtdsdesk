@@ -151,9 +151,11 @@ function MapStep({ st, setSt, co, onAi }) {
   };
   return <section className="pr-card" data-step="map">
     {st.sheetNote && <SheetNote n={st.sheetNote} onRepick={st.onRepick} />}
-    {st.near && !st.remapOf && <p className="pr-line note" data-rule-near="">{"Like the saved layout “" + st.near.name + "” (" + st.near.same + " of its " + st.near.of + " headings the same), but not the same: its columns are filled in below (no AI). Check them and save. "}
+    {st.near && !st.remapOf && <p className="pr-line note" data-rule-near="">{(st.near.missing && st.near.missing.length
+        ? "Like the saved layout “" + st.near.name + "” (" + st.near.same + " of its " + st.near.of + " headings the same), but this sheet has no " + st.near.missing.map((x) => "“" + x + "”").join(", ") + " column" + (st.near.missing.length === 1 ? "" : "s") + ", which it reads. Its other columns are filled in below from the saved layout (no AI): if the sheet has " + (st.near.missing.length === 1 ? "it" : "them") + " under another name, choose " + (st.near.missing.length === 1 ? "it" : "them") + " below, else leave " + (st.near.missing.length === 1 ? "it" : "them") + " out, and save. "
+        : "Like the saved layout “" + st.near.name + "” (" + st.near.same + " of its " + st.near.of + " headings the same), but not the same: its columns are filled in below (no AI). Check them and save. ")}
       {onAi && <button type="button" className="linkbtn" data-rule-near-ai="" onClick={onAi}>Ask FinCom’s AI instead</button>}</p>}
-    <div className="pr-title"><Num n={1} /><Sparkles width={15} height={15} aria-hidden="true" />{st.remapOf ? "Map again · the saved layout “" + st.remapOf.name + "”, on this sheet. Change any column and save." : <>New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</>}</div>
+    <div className="pr-title"><Num n={1} /><Sparkles width={15} height={15} aria-hidden="true" />{st.remapOf ? "Map again · the saved layout “" + st.remapOf.name + "”, on this sheet. Change any column and save." : st.near && st.near.missing && st.near.missing.length ? "Your saved layout, on this sheet · check the columns once." : <>New layout · {st.aiErr ? "map the columns" : "FinCom’s AI read the columns"}. Check them once.</>}</div>
     {st.aiErr && <p className="pr-line bad">{st.aiErr}</p>}
     <div className="pr-maptab" role="table" aria-label="The sheet's columns">
       {head.map((h, i) => names[i] ? <div className="pr-mrow" role="row" key={i} data-col={names[i]}>
@@ -1171,7 +1173,7 @@ function PayrollFor({ co }) {
       // (review of d2663d70e) not read by a saved layout, but like one (85% of its headings): its columns filled in, to
       // check and save, FinCom's AI asked only if chosen
       const close = PS.closestRule(head, co.payrollFormats, firmRules());
-      if (close) { setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(close.rule, head), near: { name: close.rule.name, same: close.same, of: close.of } })); return; }
+      if (close) { setSt(Object.assign({}, base, { step: "map", mapping: PS.ruleMapping(close.rule, head), near: { name: close.rule.name, same: close.same, of: close.of, missing: close.missing || [] } })); return; }
       await askAi(base);
     } catch (e) { say("Could not read that sheet: " + ((e && e.message) || e)); }
   };

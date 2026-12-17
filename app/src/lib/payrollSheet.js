@@ -145,38 +145,91 @@ export function findRule(head, sheet, rules) {
   return null;
 }
 
+// (the owner, 17-Dec-2026: the November sheet's layout, saved, asked to be saved again for October) what a heading is month
+// to month: a date (an attendance column a day: "Thu Oct 01 2026...", 01-Oct-2026) is no column of the layout, and a month
+// named in a heading ("Leave Balance (till Nov)", "Nov salary increment") is left out, so next month's is the same column
+const MONS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const DATE_HEADS = [new RegExp("^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\\s*(?:" + MONS + ")\\s*\\d{1,2}\\s*\\d{4}"), /^\d{4}-\d{2}-\d{2}(?:t[\d:.]+z?)?$/,
+  /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/, new RegExp("^\\d{1,2}(?:st|nd|rd|th)?[-\\s./']*(?:" + MONS + ")(?:[-\\s./',]*\\d{2,4})?$"), new RegExp("^(?:" + MONS + ")[-\\s./']*\\d{1,2}(?:,?\\s*\\d{4})?$")];
+export function dateHead(h) {
+  if (h instanceof Date) return true;
+  if (typeof h === "number") return h > 20000 && h < 80000;   // an Excel date as a number
+  const s = String(h == null ? "" : h).trim().toLowerCase();
+  return !!s && DATE_HEADS.some((re) => re.test(s));
+}
+const MONTH_WORD = new RegExp("(^|[^a-z])(?:" + MONS + ")(?:[-\\s./']*(?:\\d{4}|\\d{2})(?!\\d))?(?=[^a-z]|$)", "g");
+// a heading as the layout knows it, any month: "" for a date or a blank
+export function headKey(h) {
+  if (dateHead(h)) return "";
+  let s = String(h == null ? "" : h).toLowerCase(), t;
+  while ((t = s.replace(MONTH_WORD, "$1")) !== s) s = t;
+  return norm(s.replace(/(^|\D)(?:19|20)\d{2}(?!\d)/g, "$1"));
+}
+// a saved rule's own keys (from its headings as written; a rule saved with no labels, from its names)
+const keyOfRule = (r, n) => { const i = ((r && r.headers) || []).indexOf(n), l = i >= 0 ? ((r.labels || [])[i]) : null; return l != null ? headKey(l) : dateHead(n) ? "" : n; };
+const keysOfRule = (r) => headSet(((r && r.headers) || []).map((n) => keyOfRule(r, n)));
+const labelOf = (r, n) => { const i = ((r && r.headers) || []).indexOf(n); return String(((r && r.labels) || [])[i] || n).replace(/ \(\d+\)$/, ""); };
+// where each column a rule reads is in this sheet: by its very name, else by its name with the month left out, and only
+// when one column of the sheet is that (two that could be it: neither, the person chooses) -> {to: {saved: sheet's}, missing}
+// (never a column read into a wrong pay head: a mapped column not found is missing, and no saved layout reads the sheet)
+function placeOn(r, head) {
+  const names = (head || []).map(norm), keys = (head || []).map(headKey), saved = new Set((r && r.headers) || []), to = {}, missing = [], taken = new Set();
+  Array.from(new Set(ruleCols(r))).forEach((n) => {
+    if (names.includes(n)) { to[n] = n; taken.add(n); return; }
+    const k = keyOfRule(r, n), at = k ? names.filter((x, i) => keys[i] === k && x && !saved.has(x)) : [];
+    if (at.length === 1 && !taken.has(at[0])) { to[n] = at[0]; taken.add(at[0]); } else missing.push(n);
+  });
+  return { to, missing };
+}
+// the rule as it reads this sheet: its columns by this sheet's names, each read under the name it was saved with (so the
+// pay head stays the one saved, "Nov salary increment" in October too); the rule itself when nothing moved
+function ruleOn(r, head, to) {
+  if (Object.keys(to).every((n) => to[n] === n)) return r;
+  const t = (n) => to[n] || n, names = (head || []).map(norm), from = {};
+  Object.keys(to).forEach((n) => { from[to[n]] = n; });
+  const labels = (head || []).map((h, i) => (from[names[i]] ? labelOf(r, from[names[i]]) : saved(r, names[i]) || String(h == null ? "" : h).trim()));
+  const earnAs = {}; Object.entries(r.earnAs || {}).forEach(([k, v]) => { earnAs[t(k)] = v; });
+  return Object.assign({}, r, { map: Object.fromEntries(Object.entries(r.map || {}).map(([f, n]) => [f, t(n)])), earn: (r.earn || []).map(t), ded: (r.ded || []).map(t), earnAs, headers: names, labels });
+}
+const saved = (r, n) => { const i = ((r && r.headers) || []).indexOf(n); return i >= 0 ? (r.labels || [])[i] : null; };
+
 // (the owner, 09-Dec-2026: "if one salary sheet has been uploaded, next time FinCom should take the same fields") a column
 // added or one not used moved is no new layout: a rule whose every mapped column (its fields, earnings and deductions) is
 // still in the sheet by name reads it, and the columns it does not read are named. The client's own rules first, then the
 // firm's (what a column means is learnt once for the firm; the pay heads in Tally stay the client's: co.payHeadPlan)
+// (17-Dec-2026) "by name": the month in a heading left out; the day-of-the-month columns are no columns (nor named as new)
 export const ruleCols = (r) => Object.values((r && r.map) || {}).concat((r && r.earn) || [], (r && r.ded) || []).filter(Boolean);
 // a rule that can read a sheet: the employee's name and a pay column (gross, net or an earning), every one still here
 const payable = (r) => !!(r && r.map && r.map.name && (r.map.gross || r.map.net || (r.earn || []).length));
 export function matchRule(head, sheet, mine, firm) {
   const live = (l) => (l || []).filter((r) => r && !r.deleted);
-  const names = (head || []).map(norm), has = headSet(names);
-  const labels = (head || []).map((h) => String(h == null ? "" : h).trim());
-  const added = (r) => names.map((n, i) => (n && !(r.headers || []).includes(n) ? labels[i] : "")).filter(Boolean);
-  const like = (r) => overlap(has, headSet(r.headers)).pct;
+  const keys = (head || []).map(headKey), has = headSet(keys);
+  const labels = (head || []).map((h) => String(h == null ? "" : h).trim()), names = (head || []).map(norm);
+  const added = (r, to) => { const ks = keysOfRule(r), used = new Set(Object.values(to)); return keys.map((k, i) => (k && !ks.has(k) && !used.has(names[i]) ? labels[i] : "")).filter(Boolean); };
+  const like = (r) => overlap(has, keysOfRule(r)).pct;
   // (review of d2663d70e) the client's own first, then the firm's: the very layout, then a near one. A near rule needs the
   // name and a pay column, every mapped column still here by name; the firm's (saved from other clients) also 90% of the
   // heading names the same, so two layouts with like headings are never taken for each other
-  const near = (l, firmWide) => live(l).filter((r) => payable(r) && ruleCols(r).every((n) => has.has(n)) && (!firmWide || like(r) >= FIRM_NEAR))
-    .sort((a, b) => like(b) - like(a) || String(b.at || "").localeCompare(String(a.at || "")))[0];
+  const near = (l, firmWide) => live(l).map((r) => ({ r, p: placeOn(r, head) })).filter(({ r, p }) => payable(r) && !p.missing.length && (!firmWide || like(r) >= FIRM_NEAR))
+    .sort((a, b) => like(b.r) - like(a.r) || String(b.r.at || "").localeCompare(String(a.r.at || "")))[0];
   for (const [from, l, firmWide] of [["client", mine, false], ["firm", firm, true]]) {
     const r = findRule(head, sheet, live(l));
     if (r) return { rule: r, how: "rule", from, added: [] };
     const n = near(l, firmWide);
-    if (n) return { rule: n, how: "near", from, added: added(n) };
+    if (n) return { rule: ruleOn(n.r, head, n.p.to), how: "near", from, added: added(n.r, n.p.to) };
   }
   return null;
 }
-// no saved rule reads this sheet: the closest one (85% of the heading names the same, the client's or the firm's), to start
-// the mapping from instead of asking the AI -> {rule, same, of} or null
+// no saved rule reads this sheet: the closest one (85% of the heading names the same, the client's or the firm's; the
+// client's own also when its name column and half its columns are here), to start the mapping from instead of asking the
+// AI, with the columns it reads that this sheet does not have named -> {rule, same, of, missing: [headings]} or null
 export function closestRule(head, mine, firm) {
-  const has = headSet((head || []).map(norm));
+  const has = headSet((head || []).map(headKey)), own = new Set(mine || []);
   return (mine || []).concat(firm || []).filter((r) => r && !r.deleted && Array.isArray(r.headers))
-    .map((r) => Object.assign({ rule: r }, overlap(has, headSet(r.headers)))).filter((x) => x.pct >= CLOSEST).sort((a, b) => b.pct - a.pct)[0] || null;
+    .map((r) => { const p = placeOn(r, head), cols = Array.from(new Set(ruleCols(r))); return Object.assign({ rule: r, p, cols }, overlap(has, keysOfRule(r))); })
+    .filter((x) => x.pct >= CLOSEST || (own.has(x.rule) && x.rule.map && x.p.to[x.rule.map.name] && x.cols.length - x.p.missing.length >= x.cols.length / 2))
+    .sort((a, b) => b.pct - a.pct || a.p.missing.length - b.p.missing.length)
+    .map((x) => ({ rule: x.rule, same: x.same, of: x.of, pct: x.pct, missing: x.p.missing.map((n) => labelOf(x.rule, n)) }))[0] || null;
 }
 // the firm's name for a layout: its first headings and how many columns, never the uploaded file's or the tab's name (either
 // may carry a client's name)
@@ -184,13 +237,14 @@ export function layoutName(head) {
   const l = (head || []).map((h) => String(h == null ? "" : h).trim()).filter((h) => norm(h));
   return "Salary sheet: " + l.slice(0, 3).join(", ") + (l.length > 3 ? "…" : "") + " (" + l.length + " columns)";
 }
-// a rule's mapping, as the mapping step shows it, on this sheet's columns (those it still has)
+// a rule's mapping, as the mapping step shows it, on this sheet's columns (those it still has; a heading with another
+// month in it found as the one saved)
 export function ruleMapping(rule, head) {
-  const has = headSet((head || []).map(norm)), keep = (n) => n && has.has(n);
-  const map = {}; Object.entries(rule.map || {}).forEach(([f, n]) => { if (keep(n)) map[f] = n; });
-  const earn = (rule.earn || []).filter(keep), earnAs = {};
-  earn.forEach((n) => { if ((rule.earnAs || {})[n]) earnAs[n] = rule.earnAs[n]; });
-  return { map, earn, ded: (rule.ded || []).filter(keep), earnAs, why: {}, ai: false };
+  const { to } = placeOn(rule, head), keep = (n) => n && to[n];
+  const map = {}; Object.entries(rule.map || {}).forEach(([f, n]) => { if (keep(n)) map[f] = to[n]; });
+  const earn = (rule.earn || []).filter(keep).map((n) => to[n]), earnAs = {};
+  (rule.earn || []).filter(keep).forEach((n) => { if ((rule.earnAs || {})[n]) earnAs[to[n]] = rule.earnAs[n]; });
+  return { map, earn, ded: (rule.ded || []).filter(keep).map((n) => to[n]), earnAs, why: {}, ai: false };
 }
 // every worksheet of an Excel with rows (a CSV: its one grid); the likeliest first is chosen by the page (SheetImport.pickSheet)
 export async function readBook(file, xlsx) {
