@@ -91,7 +91,21 @@ const LAYOUTS = {
     [132, [[40, "02/10/2026"], [100, "CC BILLPAY 4375XXXXXXXX1234"], [380, "12,000.00"], [450, "Dr"], [510, "88,000.00"]]],
     [146, [[40, "05/10/2026"], [100, "NEFT CR SAMPLE CO"], [380, "5,000.00"], [450, "Cr"], [510, "93,000.00"]]],
     [160, [[40, "09/10/2026"], [100, "UPI CAFE"], [380, "120.00"], [450, "Dr"], [510, "92,880.00"]]]])]
-};
+,
+  // (re-review #2) a savings statement of two pages: page 1 a summary naming the linked card (its number, total due, due
+  // date, limit), page 2 the table with 0.00 printed in the empty Withdrawal or Deposit column: a bank statement
+  savings2: [P([
+    [40, [[40, "Demo Bank"], [330, "Account Summary"]]],
+    [58, [[40, "Account Number: 50100123454321"], [330, "IFSC: DEMO0001234"]]],
+    [80, [[40, "Your linked Credit Card"], [330, "Card No: XXXX XXXX XXXX 1234"]]],
+    [96, [[40, "Total Amount Due 12,000.00"], [330, "Payment Due Date 05/11/2026"]]],
+    [112, [[40, "Credit Limit 1,00,000.00"]]]]),
+    P([
+    [40, [[40, "Date"], [100, "Narration"], [380, "Withdrawal"], [460, "Deposit"], [530, "Balance"]]],
+    [56, [[40, "02/10/2026"], [100, "NEFT CR-ALPHA TRADERS"], [380, "0.00"], [460, "25,000.00"], [530, "1,25,000.00"]]],
+    [70, [[40, "05/10/2026"], [100, "UPI/609512345678/BETA STORES"], [380, "1,200.00"], [460, "0.00"], [530, "1,23,800.00"]]],
+    [84, [[40, "09/10/2026"], [100, "CC BILLPAY XXXX1234"], [380, "12,000.00"], [460, "0.00"], [530, "1,11,800.00"]]],
+    [98, [[40, "28/10/2026"], [100, "INT CREDIT"], [380, "0.00"], [460, "350.00"], [530, "1,12,150.00"]]]])]};
 // a card statement downloaded as a sheet (CSV): headings, then lines with a Dr/Cr column
 const CSV = {
   hdfccsv: ["HDFC Bank Credit Card Statement,,,", "Card No : 4567 XXXX XXXX 1234,,,", "Statement Period : 16/10/2026 to 15/11/2026,,,", "Total Dues,\"3,820.00\",,", "Payment Due Date,05/12/2026,,",
@@ -107,6 +121,8 @@ function html(name){
   return "<!doctype html><html><head><meta charset='utf-8'><style>@page{size:A4;margin:0}body{margin:0;font:8pt Helvetica,Arial,sans-serif}.p{position:relative;width:595pt;height:842pt;page-break-after:always}.p span{position:absolute;white-space:pre}</style></head><body>" +
     LAYOUTS[name].map(p => "<div class='p'>" + p.rows.map(([y, cells]) => cells.map(([x, s]) => "<span style='left:" + x + "pt;top:" + (y - 8) + "pt'>" + s.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</span>").join("")).join("") + "</div>").join("") + "</body></html>";
 }
+// the same with no table heading at all (only the 0.00 columns and the balances tell)
+LAYOUTS.savings2nohead = [LAYOUTS.savings2[0], P(LAYOUTS.savings2[1].rows.slice(1))];
 module.exports = {LAYOUTS, CSV, items, html};
 if (require.main === module){
   const [cmd, name] = process.argv.slice(2);

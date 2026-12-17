@@ -173,6 +173,18 @@ with sync_playwright() as p:
     ok(any("already in Tally from the other statement" in t for t in E("window.__toasts")), "and it is said (%s)" % E("window.__toasts")[:2])
     E("() => { B().filter = 'all'; render(); }"); pg.wait_for_timeout(400)
     shot("04-card-posting-result.png")
+    # (re-review #1) two lines that could be one payment posted from the bank: asked; "Post anyway" sends both
+    E("""() => { const b = B(), r0 = b.rows.find(r => /PAYMENT RECEIVED/.test(r.narr)); const c = CO(); c.cardPaidUsed = {};
+      const mk = (i, d) => Object.assign(JSON.parse(JSON.stringify(r0)), {id: b.cur + '-x' + i, fp: 'fp-x' + i, date: d, state: 'ready', userSet: true, tallyHow: '', cardPair: undefined, goneSent: undefined});
+      b.rows.push(mk(1, '2026-10-18'), mk(2, '2026-10-19')); window.__sent = []; render(); }""")
+    E("() => { setTimeout(() => postBankToTally(B().rows.filter(r => /-x\\d$/.test(r.id)).map(r => r.id)), 0); }")
+    asked = wait(pg, "document.querySelector('#confirmBox [data-cbx=yes]')", 8000)
+    txt = E("(document.querySelector('#confirmBox') || {}).innerText || ''")
+    ok(asked and "may be in Tally already" in txt and "Post anyway" in txt, "(#1) the press asks: %s" % txt.replace("\n", " ")[:160])
+    if asked: pg.click("#confirmBox [data-cbx=yes]")
+    wait(pg, "!B().busy && window.__sent.length"); pg.wait_for_timeout(600)
+    ids = [i for s in E("window.__sent") for i in s["ids"]]
+    ok(len([i for i in ids if "-x" in i]) == 2, "(#1) Post anyway: both lines sent (%s)" % ids)
 
     print("== 5. as before")
     pg.click("#side >> text=Bank"); wait(pg, "S.tab === 'bank' && !S.cardTab"); pg.wait_for_timeout(500)

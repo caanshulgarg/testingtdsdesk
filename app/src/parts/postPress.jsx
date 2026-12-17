@@ -329,9 +329,10 @@ export function PostAsk({ where, co, okText }) {
 // (next-fix-bank-open) each line's answer once a drawing (perRender), however many parts of the page ask it
 const SEND_PR = {};
 function sendWhy(r) {
-  if (typeof perRender !== "function") return bankSendWhy(r);
+  // (the statement's page given: its answer is the press's, a card's payment paired already left out: src/js/96-bank-card.js)
+  if (typeof perRender !== "function") return bankSendWhy(r, B());
   const m = perRender(SEND_PR, "w", () => new WeakMap());
-  let v = m.get(r); if (v === undefined) m.set(r, v = bankSendWhy(r)); return v;
+  let v = m.get(r); if (v === undefined) m.set(r, v = bankSendWhy(r, B())); return v;
 }
 export function bankSendable(rows) {
   return (rows || []).filter((r) => r && typeof bankSendWhy === "function" && !sendWhy(r));

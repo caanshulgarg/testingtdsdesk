@@ -39,7 +39,7 @@ export function markGone(b) {
 export const goneOpen = (r) => !!(r && r.goneSent && r.state !== "sent" && r.state !== "intally");
 // (credit cards, src/js/96-bank-card.js: the payment of a card posted from the other statement, or a card line posted
 // under another reading: asked, the same way)
-const cardLine = (g) => (g.card === "pair" ? "Maybe already in Tally: a payment of this amount was posted from " + (g.from || "the other account") : "Maybe posted to Tally already: a line of this card, date and amount") + (whenOf(g.at) ? " on " + whenOf(g.at) : "");
+const cardLine = (g) => (g.card === "pair" ? "Maybe already in Tally: a payment of this amount was " + (g.w === "file" ? "put in a Tally file" : g.w === "optional" ? "posted as an Optional voucher" : "posted") + " from " + (g.from || "the other account") : "Maybe posted to Tally already: a line of this card, date and amount") + (whenOf(g.at) ? " on " + whenOf(g.at) : "");
 export const goneLine = (r) => r.goneSent.card ? cardLine(r.goneSent) : "Already posted to Tally" + (whenOf(r.goneSent.at) ? " on " + whenOf(r.goneSent.at) : "") + (r.goneSent.bal ? " (a line of the same date, amount and balance)" : " from a deleted statement");
 export const goneCount = (b) => (b && b.rows ? b.rows.filter(goneOpen).length : 0);
 export function goneToast(m) {
