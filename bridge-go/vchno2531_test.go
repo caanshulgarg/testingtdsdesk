@@ -123,13 +123,14 @@ func TestR2531FillVchNumbers(t *testing.T) {
 		{"id": "u1", "xml": vnVoucher("Sales", "u1", "")},
 	}
 	out, given, why := fillVchNumbers(zz, items, 10, true)
-	want := map[string]string{"p1": "PAY/0100", "p2": "PAY/0101", "e1": "PAY/0102", "r1": "1", "pr": "IX2500638"}
+	// 2.5.34: Automatic (Manual Override) is numbered too (c1; vchno2534.go)
+	want := map[string]string{"p1": "PAY/0100", "p2": "PAY/0101", "e1": "PAY/0102", "r1": "1", "pr": "IX2500638", "c1": "1"}
 	for id, n := range want {
 		if given[id].no != n {
 			t.Errorf("%s: %q, want %q (%s)", id, given[id].no, n, why[id])
 		}
 	}
-	for _, id := range []string{"p3", "alt", "j1", "c1", "nn", "u1"} {
+	for _, id := range []string{"p3", "alt", "j1", "nn", "u1"} {
 		if _, ok := given[id]; ok {
 			t.Errorf("%s numbered", id)
 		}
@@ -332,7 +333,7 @@ func TestR2531NumbersHeldWhenNotReadBack(t *testing.T) {
 	}
 	// a voucher type altered by a posting: its numbering method is read again with the masters
 	_, _ = invokeImport(M{"company": zz, "guid": "co-guid-1", "masters": []any{M{"id": "vt1", "xml": `<VOUCHERTYPE NAME="Journal" ACTION="Alter"><NAME>Journal</NAME><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>`}}})
-	if obj(readObjFile(vnTypesFile(zz))[vnTypeKey("Journal")]) != nil {
+	if e := obj(readObjFile(vnTypesFile(zz))[vnTypeKey("Journal")]); str(e["method"]) != "" { // 2.5.34: its MasterID kept, no method
 		t.Fatal("the altered voucher type's numbering method still kept")
 	}
 }

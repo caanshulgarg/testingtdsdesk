@@ -6067,6 +6067,8 @@ Deno.serve(sentry.wrap(async (req) => {
           // bridge's version on each result (bridgeVer): migration 234, the bank page and payroll read "older than 2.5.31" from it
           ...(r?.parked === true ? { parked: true } : {}), ...(r?.numberGiven === true || r?.numberGiven === 1 || r?.numberGiven === "true" ? { numberGiven: true } : {}),
           ...(typeof r?.numberWhy === "string" && r.numberWhy.trim() ? { numberWhy: s(r.numberWhy, 300) } : {}),
+          // bridge 2.5.34: how Tally numbers the entry's voucher type as the bridge read it for that send (numberMethod), kept only when sent
+          ...(typeof r?.numberMethod === "string" && r.numberMethod.trim() ? { numberMethod: s(r.numberMethod, 60) } : {}),
           ...(typeof body?.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(body.version) ? { bridgeVer: body.version } : {}),
           // 2.1.8 (round 15, migration 43): posting by Tally's reply: byReply (ok decided by the reply's counts), vchId (Tally's
           // exact voucher id when the request held this voucher alone), batchEnd / batchN (the request's LASTVCHID and size),

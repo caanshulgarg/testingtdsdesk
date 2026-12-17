@@ -362,9 +362,11 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	preAlt, preKnown := partCounter(port, company, r.kind)
 	// 2.5.31 (the owner's decision of 16-Dec-2026, vchno2531.go): a voucher FinCom sent without a number goes with the
 	// next number of its type in this company (a type numbered by hand parks it in Tally's Import Exceptions otherwise)
-	given, noNumberWhy := map[string]vnGiven{}, map[string]string{}
+	given, noNumberWhy, vnMethods := map[string]vnGiven{}, map[string]string{}, map[string]string{}
 	if r.kind == "voucher" {
-		r.items, given, noNumberWhy = fillVchNumbers(company, r.items, preAlt, preKnown)
+		// 2.5.34 (vchno2534.go): a type whose numbering is not known here is read again once first, in this posting's turn
+		fo := vnFill(port, company, r.items, preAlt, preKnown)
+		r.items, given, noNumberWhy, vnMethods = fo.items, fo.given, fo.why, fo.method
 	} else {
 		// a voucher type altered by a posting (its numbering method may change): not numbered until the masters are read
 		for _, it := range r.items {
@@ -417,6 +419,9 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 		}
 		if w := noNumberWhy[str(id)]; w != "" {
 			b["numberWhy"] = w // 2.5.31: a type Tally numbers by hand, and why no number was given
+		}
+		if m, ok := vnMethods[str(id)]; ok {
+			b["numberMethod"] = or(m, "not known") // 2.5.34: how Tally numbers its type, as the bridge read it for this send
 		}
 		if trusted {
 			b["ok"], b["verified"], b["byReply"], b["message"] = true, false, true, ""
@@ -503,6 +508,10 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 		}
 	}
 	vnSettle(company, given, keep, taken)
+	// 2.5.34: Tally set aside an entry sent with no number: its type's numbering read again now, the result says so
+	if r.kind == "voucher" && exc > 0 && len(lineErr) == 0 {
+		vnAfterSetAside(port, company, r.items, out, given, vnMethods)
+	}
 	if r.kind == "voucher" && trusted && preKnown {
 		vnOwnPosted(company, preAlt, created+altered) // this computer's own entries since its copy's read (vchno2531.go)
 	}
