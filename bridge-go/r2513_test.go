@@ -199,7 +199,7 @@ func TestR2513NoReReadLoop(t *testing.T) {
 
 // the version
 func TestR2513Version(t *testing.T) {
-	if BridgeVersion != "2.5.32" /* 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go); 2.5.25 (r2525version_test.go) */ || !newerVersion("2.5.13", "2.5.12") || newerVersion("2.5.12", "2.5.13") {
+	if BridgeVersion != "2.5.33" /* 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go); 2.5.25 (r2525version_test.go) */ || !newerVersion("2.5.13", "2.5.12") || newerVersion("2.5.12", "2.5.13") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	if _, err := os.Stat("../docs/bridge-2.5.13-test-sheet.txt"); err != nil {

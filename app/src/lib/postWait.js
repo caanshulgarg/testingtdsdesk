@@ -24,7 +24,11 @@ function bridgeOf(job, devs, now) {
   }
   return null;
 }
-export function postWaitWhy(job, devs, now = Date.now()) {
+// next-handover (the owner's "Yes" of 17-Dec-2026): a posting another computer of the firm took over (the cloud keeps
+// timing.handedOver once that computer proved in its Tally that it holds the same books) says so, naming neither computer
+export const POST_MOVED = "Moved to another computer of the firm that has the same books open";
+const movedOf = (job) => !!(job && job.timing && typeof job.timing === "object" && job.timing.handedOver);
+function waitWhy(job, devs, now) {
   if (!job || !["waiting", "taken", "running"].includes(job.status)) return "";
   const b = bridgeOf(job, devs || tallyDevs(), now), co = String(job.company || "the company").trim();
   if (!b) return "";
@@ -33,6 +37,11 @@ export function postWaitWhy(job, devs, now = Date.now()) {
   if (b.tally === "busy") return "Tally is busy. Close any report or pop-up in Tally.";
   if (job.company && !b.open.some((o) => norm(o) === norm(job.company))) return co + " is not open in Tally. Open Tally and " + co + ".";
   return "";
+}
+export function postWaitWhy(job, devs, now = Date.now()) {
+  const w = waitWhy(job, devs, now);
+  // (Tally busy keeps its own words first: the Post page reads them as "still being taken")
+  return w && movedOf(job) && !/^Tally is busy/.test(w) ? POST_MOVED + ". " + w : w;
 }
 // The posting's own words, for when its beat explains nothing (review of 76d6c030e): never a computer or Windows user named
 // in them. The cloud writes those in through tally_bridge_words (migration 174's 4a "Still waiting after 6 hours (since …)
@@ -46,12 +55,17 @@ const NAMED = [
   [/^Queued: posts by itself when (.+) is opened in Tally on .+? with FinCom Bridge\.?$/s, (m) => "Queued: posts by itself when " + m[1] + " is opened in Tally on a computer with FinCom Bridge"],
   [/^Held: .+? was posting this and can no longer post/s, () => "Held: the FinCom Bridge that was posting this can no longer post; how far it got is not known. Check in Tally: Mark posted what is there, release the rest (Not in Tally)"],
 ];
-export function postWaitMsg(job, devs) {
+function waitMsg(job, devs) {
   const m = String((job && job.message) || "");
   for (const [re, f] of NAMED) { const x = m.match(re); if (x) return f(x); }
   // (any other words: the names left out, the rest kept: src/js/62 postNameScrub, which every page loads; the company's
   // own name never cut, even when a computer key is called so; review of bb00ebcee)
   return postNameScrub(m, [job && job.company], devs || tallyDevs());
+}
+export function postWaitMsg(job, devs) {
+  const m = waitMsg(job, devs);
+  if (!movedOf(job) || /^Moved to another computer of the firm/.test(m)) return m;
+  return POST_MOVED + (m && !/^(Taken by|Posting|Starting)\b/i.test(m) ? ": " + m : "");
 }
 if (typeof window === "object") window.postWaitMsg = (job) => { try { return postWaitMsg(job); } catch (e) { return ""; } };
 if (typeof window === "object") window.postWaitWhy = (job) => { try { return postWaitWhy(job); } catch (e) { return ""; } };

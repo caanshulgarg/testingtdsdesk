@@ -75,6 +75,20 @@ x = at([dev({ tallyState: "open", tally: true, open: ["Demo Builders Pvt Ltd"], 
 ok(!/old version|Update FinCom Bridge/.test(x.todo), "an old bridge after 30 minutes: the posting's own words (" + x.todo + ")");
 console.log("6. no computer or Windows user named");
 ok(said.every((t) => !/PC-DEMO1|asha|DEMO\\/.test(t)), "none of the words names PC-DEMO1 or asha");
+console.log("9. (next-handover) a posting another computer of the firm took over: said so, neither computer named");
+const MOVED = "Moved to another computer of the firm: it has Demo Builders Pvt Ltd open in Tally with the same books (checked in Tally). It looks in Tally for every entry first and sends only what is not there.";
+const HO = { timing: { handedOver: { at: ago(1), proven: 2 } } };
+x = at([dev(OPEN)], job(Object.assign({ status: "running", items: [], message: "Posting" }, HO)));
+ok(x.code === 5 && /Moved to another computer of the firm/.test(x.todo) && !/PC-DEMO1|asha/.test(x.todo), "running there: moved said (" + x.todo + ")");
+x = at([dev(OPEN)], job(Object.assign({ status: "taken", items: [], message: MOVED }, HO)));
+ok(/Moved to another computer of the firm: it has Demo Builders Pvt Ltd open/.test(x.todo), "the cloud's own words kept (" + x.todo + ")");
+x = at([dev({})], job(Object.assign({ status: "taken", items: [] }, HO)));
+ok(x.todo === "Stopped part-way: Moved to another computer of the firm that has the same books open. Tally is closed. Open Tally and Demo Builders Pvt Ltd.", "Tally closed on the new one (" + x.todo + ")");
+x = at([dev(OPEN)], job({ status: "running", items: [], message: "Posting" }));
+ok(!/Moved to another computer/.test(x.todo), "not taken over: nothing said (" + x.todo + ")");
+const REF = "Not posted yet: another computer of the firm has Demo Builders Pvt Ltd open, but not the same set of books (it is an older copy: an entry deleted in Tally is still in it), so nothing is posted there. Open Demo Builders Pvt Ltd in Tally on the computer that started this posting.";
+x = at([dev(OPEN)], job({ message: REF }));
+ok(/not the same set of books/.test(x.todo) && /older copy/.test(x.todo), "not the same books: said plainly (" + x.todo + ")");
 console.log("6b. a posting failed or cancelled in the cloud's words for another Tally computer (migration 54 and after): plain, no names");
 const M54 = "Not posted into Demo Builders Pvt Ltd: the FinCom Bridge it was for (PC-DEMO1 · DEMO\\asha) is set to Changes only, and no other bridge of the same Windows user on that computer may post. Ask the firm's owner to switch Changes only off for that bridge (Tally page), then Retry; or post these entries again so FinCom chooses a bridge that may post.";
 for (const s of ["failed", "cancelled"]) {
