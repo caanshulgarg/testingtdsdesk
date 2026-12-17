@@ -1,7 +1,8 @@
 // deno test server/tally-cloud/handover_test.ts - next-handover (the owner's "Yes" of 17-Dec-2026): another computer of the
 // firm takes over a posting stuck on the computer that took it, only with the same company (GUID) and the same books
 // (handover.js). Made-up names and ids only.
-import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, voucherTag, HANDOVER_MOVED, HANDOVER_REFUSED } from "./handover.js";
+import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, voucherTag, HANDOVER_MOVED, HANDOVER_REFUSED,
+  bridgeWatch, firstAway, uncNorm, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE } from "./handover.js";
 
 function assert(c: unknown, w: string) { if (!c) throw new Error(w); }
 const V = (id: string, date: string, tag = "TDSDesk:" + id) => ({ id, xml: "<VOUCHER><DATE>" + date + "</DATE><NARRATION>" + tag + " | made up</NARRATION></VOUCHER>" });
@@ -79,4 +80,72 @@ Deno.test("the words name no computer and no Windows user", () => {
   assert(voucherTag(V("a-1", "20261201", "TDSDesk:fa1")) === "TDSDesk:fa1" && voucherTag({ id: "a-1", xml: "<VOUCHER/>" }) === "TDSDesk:a1", "the mark");
   const m = HANDOVER_MOVED("ZZ HERON CO"), r = HANDOVER_REFUSED("ZZ HERON CO", "oldcopy");
   assert(m.startsWith("Moved to another computer of the firm") && r.startsWith("Not posted yet: another computer of the firm") && r.includes("older copy"), m + " / " + r);
+});
+
+// --- review of 8880c3ee6 (FIX FIRST): B1 (a silent first computer may still be posting), B2 (a copy or a restored backup
+// passes the books' proof), M1 (a refusal kept on the posting), L1 (the first bridge hears "moved")
+const T0 = Date.parse("2026-12-17T10:00:00Z"), MIN = 60000;
+const beatAt = (t: number, over: any = {}) => ({ at: new Date(t).toISOString(), version: "2.5.21", tally: false, tallyState: "closed", open: [], ...over });
+// the first bridge's beats from t0 to t1, every 30 s, each as fn(t) says
+function beats(t0: number, t1: number, fn: (t: number) => any, prev: any = null) {
+  let e = prev;
+  for (let t = t0; t <= t1; t += 30000) { const n: any = beatAt(t, fn(t)); n.watch = bridgeWatch(e, n, t, 30); e = n; }
+  return e;
+}
+Deno.test("B1 bridgeWatch / firstAway: a silent first computer is never 'away' (it may be posting offline)", () => {
+  const e = beats(T0 - 60 * MIN, T0 - 10 * MIN, () => ({}));
+  assert(firstAway(e, "ZZ HERON CO", T0, 30 * MIN) === "silent", "no beat for 10 minutes: silent " + firstAway(e, "ZZ HERON CO", T0, 30 * MIN));
+  assert(firstAway(null, "ZZ HERON CO", T0, 30 * MIN) === "silent", "never heard: silent");
+});
+Deno.test("B1: a fresh beat with Tally closed (or the company not open) for 30 minutes on end: away", () => {
+  const closed = beats(T0 - 40 * MIN, T0, () => ({}));
+  assert(firstAway(closed, "ZZ HERON CO", T0, 30 * MIN) === "away", "closed 40 minutes, heard all along: away");
+  const other = beats(T0 - 40 * MIN, T0, () => ({ tally: true, tallyState: "open", open: ["ZZ OTHER"] }));
+  assert(firstAway(other, "zz  heron co", T0, 30 * MIN) === "away", "another company open: away");
+  const short = beats(T0 - 20 * MIN, T0, () => ({}));
+  assert(firstAway(short, "ZZ HERON CO", T0, 30 * MIN) === "watching", "only 20 minutes heard: watching");
+  // the company open 10 minutes ago, or Tally busy (its list not known): not yet
+  const was = beats(T0 - 40 * MIN, T0, (t) => t >= T0 - 11 * MIN && t <= T0 - 10 * MIN ? { tally: true, tallyState: "open", open: ["ZZ Heron Co"] } : {});
+  assert(firstAway(was, "ZZ HERON CO", T0, 30 * MIN) === "watching", "open 10 minutes ago: watching");
+  const busy = beats(T0 - 40 * MIN, T0, (t) => t === T0 - 5 * MIN ? { tally: true, tallyState: "busy", open: [] } : {});
+  assert(firstAway(busy, "ZZ HERON CO", T0, 30 * MIN) === "watching", "busy 5 minutes ago: watching");
+  // a gap in the beats (silent 6 minutes) starts the 30 minutes again
+  const gap = beats(T0 - 25 * MIN, T0, () => ({}), beats(T0 - 60 * MIN, T0 - 31 * MIN, () => ({})));
+  assert(firstAway(gap, "ZZ HERON CO", T0, 30 * MIN) === "watching", "a gap in the beats: watching again");
+  // L1: an older bridge (before 2.5.15 it never asks post_ok, so never hears "moved"): never
+  const old = beats(T0 - 40 * MIN, T0, () => ({ version: "2.5.14" }));
+  assert(firstAway(old, "ZZ HERON CO", T0, 30 * MIN) === "old", "2.5.14: old");
+  assert(firstAway({ ...closed, version: "" }, "ZZ HERON CO", T0, 30 * MIN) === "old", "no version said: old");
+  // a watch without its time (another call's entry): starts again, never 'away'
+  assert(firstAway({ ...closed, watch: undefined }, "ZZ HERON CO", T0, 30 * MIN) === "watching", "no watch: watching");
+});
+Deno.test("B2 uncNorm / placeVerdict: the same books' place (migration 110/127 rules)", () => {
+  assert(uncNorm("\\\\SRV\\Tally\\Data\\") === "\\\\srv\\tally\\data" && uncNorm("//srv/Tally//Data") === "\\\\srv\\tally\\data", "normalised: " + uncNorm("//srv/Tally//Data"));
+  assert(uncNorm("C:\\TallyPrime\\Data") === "" && uncNorm("Data:") === "" && uncNorm("\\\\srv") === "", "not a network folder");
+  const same = { check: true, newState: "chosen", newFolder: "\\\\Srv\\tally\\DATA", firstFolder: "//srv/tally/data/" };
+  assert(placeVerdict(same) === "same", "the same network folder: the same place");
+  assert(placeVerdict({ ...same, check: false }) === "otherplace", "the same GUID, a place FinCom does not read (tally_link_place_check false): refused");
+  assert(placeVerdict({ ...same, newState: "not_used" }) === "notused", "a place the owner said is not the books: refused");
+  assert(placeVerdict({ ...same, newFolder: "C:\\TallyPrime\\Data" }) === "confirm", "another folder: only with the owner's word");
+  assert(placeVerdict({ ...same, firstFolder: "" }) === "confirm", "the first computer's folder not known: only with the owner's word");
+});
+Deno.test("B1/B2 ownerOk: the owner's one confirmation, for this bridge and what was asked", () => {
+  const t = { handoverOk: { by: "u-owner", at: "2026-12-17T10:00:00Z", bridge: "go-aaaa000001", why: ["silent", "place"] } };
+  assert(ownerOk(t, "go-aaaa000001", ["silent"]) && ownerOk(t, "go-aaaa000001", ["silent", "place"]) && ownerOk(t, "go-aaaa000001", []), "confirmed");
+  assert(!ownerOk(t, "go-bbbb000002", ["silent"]), "another computer's bridge: not confirmed for it");
+  assert(!ownerOk({ handoverOk: { ...t.handoverOk, why: ["place"] } }, "go-aaaa000001", ["silent"]), "confirmed only what it was asked");
+  assert(!ownerOk({}, "go-aaaa000001", ["silent"]) && !ownerOk(null, "x", ["silent"]), "none");
+  const n = ownerNeedOf({ handoverNeed: { at: "2026-12-17T09:00:00Z", bridge: "go-aaaa000001", why: ["silent"] } });
+  assert(n && n.bridge === "go-aaaa000001" && n.why.join() === "silent", "the need as kept");
+});
+Deno.test("M1 withMiss / missActive: a refusal kept on the posting (timing), not in memory", () => {
+  const t1 = withMiss({ pauses: 2 }, "go-aaaa000001", T0 + 30 * MIN);
+  assert(t1.pauses === 2 && missActive(t1, "go-aaaa000001", T0) && !missActive(t1, "go-aaaa000001", T0 + 31 * MIN) && !missActive(t1, "go-bbbb000002", T0), "kept per bridge, until its time");
+  let t = {};
+  for (let i = 0; i < 30; i++) t = withMiss(t, "go-" + String(i).padStart(12, "0"), T0 + i);
+  assert(Object.keys((t as any).handoverMiss).length <= 20, "at most 20 kept");
+});
+Deno.test("B1/B2 words: plain, no computer and no Windows user named", () => {
+  const a = HANDOVER_ASK_OWNER("ZZ HERON CO", ["silent"]), b = HANDOVER_ASK_OWNER("ZZ HERON CO", ["place"]), c = HANDOVER_PLACE("ZZ HERON CO", "otherplace");
+  assert(/not been heard from/.test(a) && /owner/.test(a) && /same books/.test(b) && /Tally page/.test(c), a + " / " + b + " / " + c);
 });

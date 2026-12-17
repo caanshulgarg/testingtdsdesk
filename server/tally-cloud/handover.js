@@ -169,3 +169,103 @@ const WHY = {
 };
 export const HANDOVER_REFUSED = (co, why) => ("Not posted yet: another computer of the firm has " + co + " open, but not the same set of books (" + (WHY[why] || WHY.unproven) + "), so nothing is posted there. Open " + co + " in Tally on the computer that started this posting.").slice(0, 500);
 export const HANDOVER_GONE = "This posting moved to another computer of the firm; nothing more is sent from this one.";
+
+// --- review of 8880c3ee6 (FIX FIRST) -------------------------------------------------------------------------------------
+// B1: a computer not heard from may still be posting (a bridge that cannot reach FinCom posts what it holds: post_ok's "go
+// ahead"), so silence is never a reason to hand its posting over. Handed over by itself only when the first bridge's beat
+// is FRESH and has said Tally closed, or the company not open, on end for HANDOVER_IDLE_MS (its watch, kept with its own
+// entry in tally_devices.info.bridges from its beats); a silent first computer only with the owner's word on the Post page
+// (timing.handoverOk: who, when, for which bridge and what was asked). L1: the first bridge 2.5.15 or later (it asks
+// post_ok before each part, so it hears "moved").
+const coKey = (x) => String(x ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+const verOf = (v) => { const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v ?? "").trim()); return m ? [+m[1], +m[2], +m[3]] : null; };
+export function verAtLeast(v, min) {
+  const a = verOf(v), b = verOf(min);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return true;
+}
+// the beats' gap that breaks "on end": three of the bridge's beats missed and 30 s more, at least 3 minutes (as
+// tally_bridge_serves' fresh beat)
+const gapMs = (every) => Math.max(180000, (3 * Math.max(10, Math.min(600, Number(every) || 60)) + 30) * 1000);
+// the watch kept with a bridge's entry at each of its beats: heard on end since (since), and when each company (by its
+// name, as the beat's open list) or Tally busy ("*": its list not known) was last seen; a gap in the beats starts it again
+export function bridgeWatch(prev, entry, now, every) {
+  const pw = prev && typeof prev.watch === "object" && prev.watch ? prev.watch : null;
+  const pat = Date.parse((prev && prev.at) || "");
+  const on = !!pw && typeof pw.since === "string" && Number.isFinite(pat) && now - pat <= gapMs(pw.every || every);
+  const iso = new Date(now).toISOString(), cut = now - 86400000;
+  const open = {};
+  if (on && pw.open && typeof pw.open === "object") for (const [k, v] of Object.entries(pw.open)) if (Date.parse(String(v)) > cut && Object.keys(open).length < 60) open[k] = v;
+  const st = String((entry && entry.tallyState) || (entry && entry.tally ? "open" : "closed"));
+  if (st === "busy") open["*"] = iso;
+  if (st !== "closed") for (const c of arr(entry && entry.open).slice(0, 50)) if (coKey(c)) open[coKey(c)] = iso;
+  return { since: on ? pw.since : iso, every: Math.max(10, Math.min(600, Number(every) || 60)), open };
+}
+// the first bridge (its entry) and the company: "silent" (no fresh beat), "old" (before 2.5.15), "watching" (heard, but not
+// away on end for idleMs yet), "away" (a fresh beat, Tally closed or the company not open for idleMs on end)
+export function firstAway(entry, company, now, idleMs) {
+  if (!entry || typeof entry !== "object") return "silent";
+  const at = Date.parse(entry.at || ""), w = entry.watch && typeof entry.watch === "object" ? entry.watch : null;
+  if (!Number.isFinite(at) || now - at > gapMs(w && w.every)) return "silent";
+  if (!verAtLeast(entry.version, "2.5.15")) return "old";
+  if (!w || typeof w.since !== "string" || !(Date.parse(w.since) <= now - idleMs)) return "watching";
+  const seen = [w.open && w.open[coKey(company)], w.open && w.open["*"]].map((v) => Date.parse(String(v || ""))).filter(Number.isFinite);
+  if (seen.some((t) => t > now - idleMs)) return "watching";
+  const st = String(entry.tallyState || (entry.tally ? "open" : "closed"));
+  if (st === "busy" || (st !== "closed" && arr(entry.open).some((c) => coKey(c) === coKey(company)))) return "watching";
+  return "away";
+}
+// B2: a recent copy or a restored backup of the company passes the books' proof (it holds every entry posted before it
+// was made), so the place is checked too, by the rules FinCom already reads a company by (migrations 110 and 127): a
+// place the owner said is not the books (tally_link_places not_used) or one FinCom does not read the company from
+// (tally_link_place_check false): never; else the same network folder as the first computer's (\\server\share..., as
+// tally_folder_norm writes it), or only with the owner's word ("that computer's Tally has the same books")
+export function uncNorm(p) {
+  const s = String(p ?? "").trim().toLowerCase().replace(/\//g, "\\");
+  if (!/^\\\\[^\\]+\\[^\\]+/.test(s)) return "";
+  return ("\\\\" + s.slice(2).replace(/\\+/g, "\\")).replace(/\\+$/, "");
+}
+export function placeVerdict(x) {
+  const o = x || {};
+  if (String(o.newState || "") === "not_used") return "notused";
+  if (o.check !== true) return "otherplace";
+  const a = uncNorm(o.newFolder), b = uncNorm(o.firstFolder);
+  return a && b && a === b ? "same" : "confirm";
+}
+// the owner's word kept on the posting (timing.handoverOk {by, at, bridge, why}) covers this bridge and every need asked
+export function ownerOk(timing, bridge, needs) {
+  const k = timing && typeof timing === "object" ? timing.handoverOk : null;
+  if (!k || typeof k !== "object" || !k.by || !k.at || String(k.bridge || "") !== String(bridge || "")) return false;
+  const w = arr(k.why).map(String);
+  return arr(needs).every((n) => w.includes(String(n)));
+}
+// what the Post page asks the owner (timing.handoverNeed {at, bridge, why: ["silent" | "place"]}), or null
+export function ownerNeedOf(timing) {
+  const n = timing && typeof timing === "object" ? timing.handoverNeed : null;
+  if (!n || typeof n !== "object" || !/^go-[0-9a-f]{6,32}$/.test(String(n.bridge || "")) || !arr(n.why).length) return null;
+  return { at: String(n.at || ""), bridge: String(n.bridge), why: arr(n.why).map(String).filter((w) => w === "silent" || w === "place") };
+}
+// M1: a bridge's refusal (FinCom's, or its own) kept on the posting (timing.handoverMiss {bridge: until}), at most 20
+export function missActive(timing, bridge, now) {
+  const m = timing && typeof timing === "object" && timing.handoverMiss && typeof timing.handoverMiss === "object" ? timing.handoverMiss : {};
+  const u = Date.parse(String(m[bridge] || ""));
+  return Number.isFinite(u) && u > now;
+}
+export function withMiss(timing, bridge, until) {
+  const t = timing && typeof timing === "object" ? timing : {};
+  const m = { ...(t.handoverMiss && typeof t.handoverMiss === "object" ? t.handoverMiss : {}), [bridge]: new Date(until).toISOString() };
+  const kept = Object.entries(m).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 20);
+  return { ...t, handoverMiss: Object.fromEntries(kept) };
+}
+export const HANDOVER_ASK_OWNER = (co, why) => {
+  const w = arr(why);
+  const s = w.includes("silent") && w.includes("place")
+    ? "the computer that started it has not been heard from, and FinCom cannot tell by itself that the other computer's Tally holds the same books"
+    : w.includes("silent") ? "the computer that started it has not been heard from (it may still be posting while off the internet)"
+    : "FinCom cannot tell by itself that the other computer's Tally holds the same books (not a copy or a backup)";
+  return ("Waiting: another computer of the firm has " + co + " open in Tally, but " + s + ". Only the firm's owner can let it finish this posting (Post page).").slice(0, 500);
+};
+export const HANDOVER_PLACE = (co, why) => ("Not posted yet: another computer of the firm has " + co + " open, but FinCom " + (why === "notused"
+  ? "was told that copy of " + co + " is not the books"
+  : "reads " + co + " from another place (the same company in two places)") + ", so nothing is posted there. Choose which place is the books on the Tally page, or open " + co + " in Tally on the computer that started this posting.").slice(0, 500);

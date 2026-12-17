@@ -1018,6 +1018,12 @@ func jobWorker(dir string) {
 		// after the first
 		noLease := !leaseHeldPost(asked)
 		lookAgain := (!hadLease && !noLease) || (noLease && partsTried > 0)
+		// 2.5.33 (review of 8880c3ee6, B1): a posting taken over from another computer: that computer may still post (one
+		// that cannot reach FinCom posts what it holds), whether or not a lease was held, so the entries still to send are
+		// looked for in Tally again before every part
+		if obj(pl["handover"]) != nil {
+			lookAgain = true
+		}
 		partsTried++
 		if len(resent) > 0 && lookAgain {
 			pending := pq.pending()

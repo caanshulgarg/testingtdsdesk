@@ -132,27 +132,34 @@ func handoverTry(ask M) M {
 	say := func(w string) {
 		writeLog("Posting " + id + " of another computer of the firm (" + company + "): not taken over here: " + w)
 	}
-	if readOnlyWhy() != "" || postingAllowed() != nil {
+	// review of 8880c3ee6 (M1): a refusal of this bridge's own, before it looked or while looking, is told to FinCom
+	// (handover_take, same false, local), which keeps it on the posting, so the same posting is not offered again and again
+	// (no Tally request: one call to FinCom)
+	refuse := func(why, w string) M {
+		say(w)
+		invokeCloud(M{"kind": "handover_take", "id": id, "same": false, "local": true, "why": why}, 30)
 		return nil
 	}
+	if w := readOnlyWhy(); w != "" {
+		return refuse("local", "this FinCom Bridge only reads Tally")
+	}
+	if postingAllowed() != nil {
+		return refuse("local", "posting is not allowed on this computer")
+	}
 	if dir, err := jobDir(id); err != nil || exists(filepath.Join(dir, "progress.json")) {
-		say("this computer has its own record of it")
-		return nil
+		return refuse("local", "this computer has its own record of it")
 	}
 	// this Windows user's own Tally only (linkedIn: the GUID open once, the owner's rule for other users' Tally)
 	h, err := linkedIn(postListFn(), guid, company)
 	if err != nil {
-		say(err.Error())
-		return nil
+		return refuse("local", err.Error())
 	}
 	if companyKey(h.name) != companyKey(company) {
-		say("the company with that GUID is open here under another name (" + h.name + ")")
-		return nil
+		return refuse("local", "the company with that GUID is open here under another name ("+h.name+")")
 	}
 	found, looked, err := handoverLook(h.port, h.name, proof)
 	if err != nil {
-		say("Tally could not be looked at (" + tallyTrouble(err.Error()) + "); asked again later")
-		return nil
+		return refuse("unable", "Tally could not be looked at ("+tallyTrouble(err.Error())+"); asked again later")
 	}
 	same, why := handoverJudge(proof, found, looked)
 	// FinCom is told what was found either way (it judges again, and says so on the posting when not the same books)

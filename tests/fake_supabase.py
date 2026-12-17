@@ -58,6 +58,10 @@ RESEND_OK = {}            # migration 200: tally_post_resend_ok's words for a po
 LINKED_OK = {}
 SERVES = {}
 BLOCKED = {}
+# review of 8880c3ee6 (B2): 110/127's tally_link_loc per (device, bridge) ({loc, folder}; none: no place known) and
+# tally_link_place_check per (device, bridge) (none: true, as 110 for a place not known)
+PLACE = {}
+PLACE_CHECK = {}
 # next-db-load-2: migration 216's tally_held_light (its SQL: run_migration216.py). Off by default (a cloud without it: the
 # beat reads the lines as before); FAKE_HELD_LIGHT=1 (or HELD_LIGHT[0] = True) stands for a database with it
 import os as _os, hashlib as _hl, datetime as _dt
@@ -147,6 +151,8 @@ def rpc(fn, a):
     if fn == "tally_post_linked_ok": return bool(LINKED_OK.get((a.get("p_device"), a.get("p_bridge"), a.get("p_company"))))
     if fn == "tally_bridge_serves": return bool(SERVES.get((a.get("p_device"), a.get("p_bridge"))))
     if fn == "tally_post_job_blocked": return BLOCKED.get(a.get("p_job"))
+    if fn == "tally_link_loc": return PLACE.get((a.get("p_device"), a.get("p_bridge"))) or {"loc": None, "folder": None}
+    if fn == "tally_link_place_check": return PLACE_CHECK.get((a.get("p_device"), a.get("p_bridge")), True)
     if fn == "mfa_ok": return True
     if fn == "auth_rate_hit":   # migration-112: allowed (and counted) while the key has under max tries in the window
         t, w = now(), a["p_window_s"]

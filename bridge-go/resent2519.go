@@ -31,6 +31,11 @@ const (
 	resentMaxDates    = 7
 )
 
+// the words for an entry past the dates one posting looks for (2.5.19's 7; a posting taken over: resentDatesFor's 400)
+func resentDatesSay(n int) string {
+	return strings.Replace(resentDatesWords, "more than 7 dates", "more than "+fmt.Sprint(n)+" dates", 1)
+}
+
 // the ids of the job's entries FinCom handed out before, as given and in the record's form (acceptedKey), so they match
 // the way a release matches (releaseFor)
 func resentIDs(pl M) map[string]bool {
@@ -201,8 +206,8 @@ func resentLookFirstN(port int, company string, todo []M, ids map[string]bool, m
 		if !had && !failed {
 			if !contains(dates, d) {
 				if len(dates) >= maxDates {
-					writeLog("  entry " + k + ": NOT SENT: more than 7 dates of entries FinCom had handed out before in one posting; held for a person")
-					results = append(results, resentHeld(k, company, port, resentDatesWords, ""))
+					writeLog("  entry " + k + ": NOT SENT: more than " + fmt.Sprint(maxDates) + " dates of entries FinCom had handed out before in one posting; held for a person")
+					results = append(results, resentHeld(k, company, port, resentDatesSay(maxDates), ""))
 					continue
 				}
 				dates = append(dates, d)

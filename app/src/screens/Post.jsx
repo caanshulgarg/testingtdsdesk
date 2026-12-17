@@ -38,6 +38,8 @@ import { pressPost, PostAsk } from "../parts/postPress.jsx";
 import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 // next-fix-cloud3 (migration 228): a posting waiting 12 hours asks a person, "Post now" or "Cancel"
 import OldPostAsk from "../parts/OldPostAsk.jsx";
+// next-handover (review of 8880c3ee6): the owner's one word for a posting another computer of the firm could finish
+import HandoverAsk from "../parts/HandoverAsk.jsx";
 // next-fix-stuck-postings: a posting the cloud failed after 6 hours waiting for a bridge: its words, and Send again
 import { offFailed, offReason } from "../lib/bridgeOff.js";
 offReason();
@@ -595,6 +597,7 @@ export function PostStep() {
       <StatusLine co={co} noProblem={tab === "posted"} />
       <RunLine co={co} />
       <OldPostAsk co={co} />
+      <HandoverAsk co={co} />
       {tab === "topost" && <div data-post-panel="topost" role="tabpanel">
         <Ready co={co} bills={bills} canPost={canPost} more={more} into={status.company} />
         <TestCopies co={co} bills={bills} />
