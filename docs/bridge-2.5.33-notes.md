@@ -28,7 +28,8 @@ such a posting over, only when:
 
 - its own Tally (this Windows user's, never another user's, never tally.ini) has the SAME company open: the GUID the
   client is linked to and the posting was stamped with, under the same name, once;
-- the books hold what the first computer posted, at least as new as its last posting. FinCom names the entries the first computer posted with what Tally
+- the books hold what the first computer posted (the same set of books as far as Tally can show it: a copy at least
+  as new as its last posting). FinCom names the entries the first computer posted with what Tally
   gave them (the voucher GUID FinCom's book read from the first computer's Tally, or Tally's master id from the posting
   register or the reply), and the entries deleted in that Tally since. This bridge looks for them by FinCom's mark
   (FinComTag, one date at a time, at most 7 dates): every posted one must be there with that GUID or master id, and no
