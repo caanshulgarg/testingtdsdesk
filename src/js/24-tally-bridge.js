@@ -1185,7 +1185,7 @@ function* postBankRun(ids){
   if (bankStmtWhy(co, acc, st)){ b.busy = ""; toast(bankStmtWhy(co, acc, st)); render(); return; }
   acc.ledger = bankLedgerReady(co, acc);
   // guard 1: this computer's own record of lines already posted (bankGuard1, src/js/96-bank-decide.js: loaded above, needPart)
-  bankGuard1(b, ids);
+  if ((ids = bankGuard1(b, ids)) === false){ b.busy = ""; render(); return; }
   // guard 2 (next-dup-cloud-only, the owner, 23-Nov-2026, "it should flow"): never a read of Tally before posting. This
   // bank ledger is looked at in FinCom's cloud copy only (dupCopy), around the dates being posted: a line the copy already
   // has (FinCom's tag, the reference or the amount near its date: matchTallyBook) is In Tally quietly, with Tally's

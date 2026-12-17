@@ -43,6 +43,8 @@ export async function readAgain(b, st) {
     const oldKeys = Object.keys(b.keys).filter((k) => b.keys[k] === st.id), keys = Object.assign({}, b.keys);
     oldKeys.forEach((k) => { delete keys[k]; });
     const sid = uid("st"), x = await bankTake(parsed, acc, { cid, keys, stmts: b.stmts.filter((s) => s.id !== st.id) }, sid, co.name, chk, file, st.hash);
+    // (next-fix-bank-narration) every line already in another statement here, by date, amount and balance (BankOverlap.take)
+    if (!x.rows.length && x.reread && x.top) { const o = b.stmts.find((s) => s.id === x.top); say(st.fileName + ": these lines are already in " + (o ? "the statement " + (o.fileName || "") + " (" + fmtDate(o.from) + " to " + fmtDate(o.to) + ")" : "another statement here") + "." + stays); return false; }
     if (!x.rows.length) { say(st.fileName + ": no lines were read with these columns." + stays); return false; }
     // checked again just before the swap: a posting may have started meanwhile
     const old = await rowsOf(b, st);

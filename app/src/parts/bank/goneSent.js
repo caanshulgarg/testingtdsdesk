@@ -12,7 +12,10 @@ const whenOf = (at) => (at && at !== "?" ? fmtDate(String(at).slice(0, 10)) : ""
 export function markGone(b) {
   const g = (b && b.hist && b.hist.gone) || {};
   let n = 0, at = "";
-  if (!b || !b.rows || !Object.keys(g).length) return { n, at };
+  // (next-fix-bank-narration) or a line FinCom posted known only by its date, amounts and balance: another reading of it
+  // (bankBalSeen, src/js/96-bank-decide.js, once that file is here: never two lines of one day alike, nor the line itself)
+  const seen = typeof bankBalSeen === "function" && b && b.postedTags && Object.keys(b.postedTags).some((k) => k.startsWith("b:")) ? bankBalSeen : null;
+  if (!b || !b.rows || (!Object.keys(g).length && !seen && !b.rows.some((r) => r && r.goneSent && r.goneSent.bal))) return { n, at };
   // (next-fix-bank-narration) a line read again by a newer reader may have a new fingerprint (its narration read better):
   // known too by its date, amounts and the balance after it (bankFpBal, src/js/96-bank-decide.js; the same rule here when
   // that file has not loaded yet)
@@ -20,16 +23,19 @@ export function markGone(b) {
   const byBal = {};
   Object.keys(g).forEach((f) => { const k = fb(f); if (k && !(k in byBal)) byBal[k] = g[f]; });
   b.rows.forEach((r) => {
+    // (a mark by date, amounts and balance whose tag has been taken off since: Not in Tally, Undo, gone from Tally)
+    if (r && r.goneSent && r.goneSent.bal && !r.goneSent.ok && typeof bankBalSeen === "function" && !bankBalSeen(b, r)) delete r.goneSent;
     if (!r || !r.fp || r.goneSent || r.copyGone || r.state === "sent" || r.state === "intally") return;
-    const k = fb(r.fp), w = r.fp in g ? g[r.fp] : k && k in byBal ? byBal[k] : undefined;
-    if (w === undefined) return;
-    r.goneSent = { at: w }; n++;
-    if (w !== "?" && (!at || w < at)) at = w;
+    const k = fb(r.fp), w = r.fp in g ? g[r.fp] : k && k in byBal ? byBal[k] : undefined, v = w === undefined && seen ? seen(b, r) : "";
+    if (w === undefined && !v) return;
+    r.goneSent = v ? { at: v, bal: 1 } : { at: w }; n++;
+    const a = v || w;
+    if (a !== "?" && (!at || a < at)) at = a;
   });
   return { n, at };
 }
 export const goneOpen = (r) => !!(r && r.goneSent && r.state !== "sent" && r.state !== "intally");
-export const goneLine = (r) => "Already posted to Tally" + (whenOf(r.goneSent.at) ? " on " + whenOf(r.goneSent.at) : "") + " from a deleted statement";
+export const goneLine = (r) => "Already posted to Tally" + (whenOf(r.goneSent.at) ? " on " + whenOf(r.goneSent.at) : "") + (r.goneSent.bal ? " (a line of the same date, amount and balance)" : " from a deleted statement");
 export const goneCount = (b) => (b && b.rows ? b.rows.filter(goneOpen).length : 0);
 export function goneToast(m) {
   return m.n + (m.n === 1 ? " line was" : " lines were") + " already posted to Tally" + (whenOf(m.at) ? " (on " + whenOf(m.at) + ")" : "") +
@@ -38,17 +44,19 @@ export function goneToast(m) {
 
 // asked by postBankToTally before anything is sent: the ids to post (unchanged when no such line is among them), or false
 async function bankGoneAsk(b, ids) {
+  markGone(b);          // (the tags as they are now: a line posted since the page was drawn)
   const want = (r) => r.state === "ready" && (!ids || ids.includes(r.id));
   const pick = b.rows.filter((r) => want(r) && r.goneSent && !r.goneSent.ok);
   if (!pick.length) return ids;
   const dates = [...new Set(pick.map((r) => whenOf(r.goneSent.at)).filter(Boolean))].slice(0, 3).join(", ");
   const yes = await askConfirm({ title: pick.length + (pick.length === 1 ? " entry was" : " entries were") + " posted before; post again?", ok: "Post again",
     body: (pick.length === 1 ? "This entry was" : "These " + pick.length + " entries were") + " posted to Tally" + (dates ? " on " + dates : "") +
-      " from a statement that has since been deleted. Tally still has them unless they were removed there: posting again makes a second voucher for each." +
+      (pick.every((r) => r.goneSent.bal) ? " (FinCom's record of a line with the same date, amount and balance: an earlier upload of this statement)" : " from a statement that has since been deleted") +
+      ". Tally still has them unless they were removed there: posting again makes a second voucher for each." +
       " Choose Cancel to post the other lines only." });
   if (yes) { pick.forEach((r) => { r.goneSent.ok = true; }); saveBank({ rows: true }, b); return ids; }
   const rest = b.rows.filter((r) => want(r) && !pick.includes(r)).map((r) => r.id);
   if (!rest.length) { toast("Nothing posted."); return false; }
   return rest;
 }
-if (typeof globalThis === "object") globalThis.bankGoneAsk = bankGoneAsk;
+if (typeof globalThis === "object") Object.assign(globalThis, { bankGoneAsk, markGone });

@@ -424,26 +424,44 @@ async function postWaitCancel(cp, again, starts){
 // first 30 letters, so a statement read again by a newer reader (its narration read better: the footer or the reference
 // out of it) gives some lines a new fingerprint. A line posted, its statement deleted, the statement uploaded again: such
 // a line is still known by its date, amounts and the balance after it (bankFpBal; never a line with no balance or no
-// amount). Guard 1 of a posting (bankGuard1, from postBankRun in src/js/24, which waits for this file) matches on that too,
-// and each line FinCom knows posted gets a tag by it beside its own (bankTagBal: at each posting, as a statement opens,
-// and as one is deleted); the posted-before mark of a deleted statement's lines matches on it too (markGone).
+// amount). Each line FinCom knows posted gets a tag by that too, beside its own, naming the line it came from
+// (bankTagBal: at each posting, as a statement opens, as one is deleted; taken off with its own: bankUntag, src/js/22).
+// Such a match is never taken as In Tally by itself (two lines of one day can share date, amount and balance: 100 out,
+// 100 in, 100 out): the line is asked about, as one posted from a deleted statement (bankBalSeen; markGone and
+// bankGoneAsk, app/src/parts/bank/goneSent.js), never posted without that answer (bankGuard1).
 function bankFpBal(fp){ const p = String(fp || "").split("|"); return p.length > 5 && p[4] !== "" && (+p[2] || +p[3]) ? p.slice(0, 5).join("|") : ""; }
 function bankTagBal(b, rows){
   const t = b.postedTags = b.postedTags || {};
   let n = 0;
-  (rows || b.rows || []).forEach(r => { const k = r && bankFpBal(r.fp), v = k && t[fpHash(r.fp || r.id)]; if (v && !t["b:" + fpHash(k)]){ t["b:" + fpHash(k)] = v; n++; } });
+  (rows || b.rows || []).forEach(r => { const k = r && bankFpBal(r.fp), h = k && fpHash(r.fp || r.id), v = h && t[h]; if (v && !t["b:" + fpHash(k)]){ t["b:" + fpHash(k)] = v + "\n" + h; n++; } });
   return n;
 }
+// when this line was posted as another reading of it, by date, amounts and balance ("" when not, or not sure): never
+// a line with a tag of its own, nor where the statement open has two lines of that key, or the line the tag came from
+function bankBalSeen(b, r){
+  const t = (b && b.postedTags) || {}, k = r && bankFpBal(r.fp), v = k && t["b:" + fpHash(k)];
+  if (!v || t[fpHash(r.fp || r.id)]) return "";
+  const [at, src] = String(v).split("\n");
+  if (/^optional:/.test(at) || (b.rows || []).some(x => fpHash(x.fp || x.id) === src) || (b.rows || []).filter(x => bankFpBal(x.fp) === k).length > 1) return "";
+  return at.replace(/^(tally|unconfirmed):/, "") || "?";
+}
 // guard 1: this computer's own record of lines already posted, whatever happened to the statement since (never one
-// posted as an Optional voucher: not in the books, next-posting-followups)
+// posted as an Optional voucher: not in the books, next-posting-followups). A line known only by date, amounts and
+// balance not answered for (goneSent.ok: Post again) is left out of this posting, marked, and said. Returns the ids to
+// post, or false when none is left.
 function bankGuard1(b, ids){
   bankTagBal(b);
-  const t = b.postedTags;
+  const t = b.postedTags, out = [];
   b.rows.forEach(r => {
     if (r.state !== "ready" || (ids && !ids.includes(r.id))) return;
-    const k = bankFpBal(r.fp), tag = t[fpHash(r.fp || r.id)] || (k && t["b:" + fpHash(k)]);
+    const tag = t[fpHash(r.fp || r.id)], seen = !tag && bankBalSeen(b, r);
     if (tag && !/^optional:/.test(tag)){ r.prevState = r.state; r.state = "intally"; r.matchedAt = new Date().toISOString(); r.tallyHow = "posted by FinCom on " + fmtDate(String(tag).slice(0, 10)); }
+    else if (seen && !(r.goneSent && r.goneSent.ok)){ r.goneSent = r.goneSent || {at: seen, bal: 1}; out.push(r.id); }
   });
+  if (!out.length) return ids;
+  toast(out.length + (out.length === 1 ? " line looks" : " lines look") + " posted to Tally before (same date, amount and balance as one FinCom posted), so " + (out.length === 1 ? "it was" : "they were") + " not posted: press Post to be asked.");
+  const rest = b.rows.filter(r => r.state === "ready" && (!ids || ids.includes(r.id)) && !out.includes(r.id)).map(r => r.id);
+  return rest.length ? rest : false;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankFpBal, bankTagBal, bankGuard1, bankStNo, bankKnow, bankEnd4, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankLedWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankFpBal, bankTagBal, bankBalSeen, bankGuard1, bankStNo, bankKnow, bankEnd4, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankLedWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */

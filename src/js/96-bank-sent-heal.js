@@ -622,7 +622,7 @@ async function removeTallyDuplicates(which){
   // a line whose only copy in Tally was under a wrong date is not posted any more: back to ready, so Post sends it
   if (which === "wrong") b.rows.forEach(r => {
     if (!gone.has(r.id) || !d.badOnly.includes(r.id)) return;
-    if (b.postedTags) delete b.postedTags[fpHash(r.fp || r.id)];
+    bankUntag(b, r);
     if (bankInTally(r)) bankClearPosting(r, "ready");
     r.postError = "";
   });

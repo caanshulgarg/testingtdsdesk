@@ -4,11 +4,16 @@ reader reads some narrations better (a footer or a reference out of them), so th
 rows only. Statement s1 as the older reader read it: 3 lines, 2 posted to Tally. Checked:
 (1) s1 deleted, the same statement read anew and uploaded: the 2 posted lines are marked posted before (markGone: by
     date, amounts and balance), and posting asks first ("2 entries were posted before; post again?");
-(2) guard 1 of a posting (bankGuard1): the 2 lines this computer posted are taken as In Tally, by the tags kept by date,
-    amounts and balance as the statement was deleted (bankTagBal), and so as a statement opens;
+(2) guard 1 of a posting (bankGuard1): the 2 lines this computer posted, known by the tags kept by date, amounts and
+    balance as the statement was deleted (bankTagBal, and so as a statement opens), are left out and marked to be asked
+    (never taken as In Tally by that alone); answered Post again, they go;
 (3) s1 still here, the statement read anew uploaded: every line is already here, so s1 opens (BankOverlap.take returns no
-    lines and s1), no new statement of held lines only; with a line s1 does not have: that line comes in as before;
-(4) a line with no balance is never matched by date and amount alone; no page error.
+    lines and s1), said on the file's card with Add them anyway (the lines then come in held as repeats); only one line
+    read differently, or a line s1 does not have: as before;
+(4) a line with no balance is never matched by date and amount alone; no page error;
+(5) one day's 100 out / 100 in / 100 out (lines 1 and 3 alike by date, amount and balance): line 1 posted, line 3 posts as
+    itself; two such lines in a statement: neither is taken by that tag;
+(6) Not in Tally and Undo take both tags off: the line posts again.
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_reread_dup.py"""
 import os, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -60,6 +65,14 @@ with sync_playwright() as p:
     E(SETUP); pg.wait_for_timeout(300)
     t = E(TAKE, False)
     ok(t["rows"] == 0 and t["top"] == "s1", "(3) s1 here, the statement read anew: every line already here, s1 opens (%s)" % t)
+    rr = E("() => B().reread")
+    ok(rr and rr.get("sid") == "s1" and rr.get("n") == 2, "(3) and the file's card is told so: 2 lines read a little differently (%s)" % rr)
+    card = E("() => { bankSayHeld(B(), {name: 'feb.pdf'}, 's1'); const c = bankSayCards(B()).slice(-1)[0] || {}; return {title: c.title || '', text: c.text || '', acts: (c.acts || []).map(a => a.label)}; }")
+    ok("already here" in card["title"] and "Add them anyway" in card["acts"], "(3) the card: \"%s\" with %s" % (card["title"], card["acts"]))
+    k = E("async () => { const b = B(); b.rereadKeep = 'feb.pdf'; const rows = window.__new(), parsed = {rows, meta: {}, source: 'pdf'}, x = await bankTake(parsed, window.__acc, b, 's8', 'Sample Works Pvt Ltd', checkBalances(rows.map(r => Object.assign({}, r)), {}), {name: 'feb.pdf'}, 'h8'); return {rows: x.rows.length, held: x.held}; }")
+    ok(k == {"rows": 2, "held": 2}, "(3) Add them anyway: the 2 lines come in held as repeats, each with Keep it (%s)" % k)
+    one = E("async () => { const b = B(), rows = window.__new().map((r, i) => i ? Object.assign({}, r, {narr: window.__old()[i].narr, ref: ''}) : r), parsed = {rows, meta: {}, source: 'pdf'}; const x = await bankTake(parsed, window.__acc, b, 's7', 'Sample Works Pvt Ltd', checkBalances(rows.map(r => Object.assign({}, r)), {}), {name: 'feb.pdf'}, 'h7'); return {rows: x.rows.length, held: x.held}; }")
+    ok(one == {"rows": 1, "held": 1}, "(3) only one line read differently: not taken as already here, held as a repeat as before (%s)" % one)
     t2 = E(TAKE, True)
     ok(t2["rows"] == 3 and t2["held"] == 2 and t2["states"].count("ignored") == 2, "(3) with a line s1 does not have: it comes in, the 2 changed lines held as repeats as before (%s)" % t2)
     # (2) a statement opened tags its posted lines by date, amounts and balance (BankBar)
@@ -83,10 +96,31 @@ with sync_playwright() as p:
     ok("2 entries were posted before; post again?" in title, "(1) posting asks first: %s" % title)
     if title: pg.click("#confirmBox [data-cbx=no]"); pg.wait_for_timeout(400)
     # (2) guard 1 by the tags kept by date, amounts and balance
-    st = E("() => { const b = B(); b.rows.forEach(r => { r.state = 'ready'; delete r.goneSent; }); bankGuard1(b, null); return b.rows.map(r => r.state); }")
-    ok(st == ["intally", "ready", "intally"], "(2) guard 1: the 2 lines this computer posted taken as In Tally (%s)" % st)
-    st2 = E("() => { const b = B(); b.rows.forEach(r => { r.state = 'ready'; }); const t = b.postedTags; Object.keys(t).filter(k => k.startsWith('b:')).forEach(k => delete t[k]); bankGuard1(b, null); return b.rows.map(r => r.state); }")
-    ok(st2 == ["ready", "ready", "ready"], "(2) without those tags (as before this fix): none caught by guard 1 (%s)" % st2)
+    st = E("() => { const b = B(); b.rows.forEach(r => { r.state = 'ready'; delete r.goneSent; }); const ids = bankGuard1(b, null); return {states: b.rows.map(r => r.state), ids, marked: b.rows.map(r => !!(r.goneSent && r.goneSent.bal))}; }")
+    ok(st["states"] == ["ready", "ready", "ready"] and st["ids"] == [E("B().rows[1].id")] and st["marked"] == [True, False, True],
+       "(2) guard 1: the 2 lines known by date, amounts and balance are left out of the posting and marked to be asked, never taken as In Tally by that alone (%s)" % st)
+    st3 = E("() => { const b = B(); b.rows.forEach(r => { if (r.goneSent) r.goneSent.ok = true; }); const ids = bankGuard1(b, null); return {states: b.rows.map(r => r.state), ids}; }")
+    ok(st3["states"] == ["ready", "ready", "ready"] and st3["ids"] is None, "(2) once answered Post again: they go (%s)" % st3)
+    st2 = E("() => { const b = B(); b.rows.forEach(r => { r.state = 'ready'; delete r.goneSent; }); const t = b.postedTags; Object.keys(t).filter(k => k.startsWith('b:')).forEach(k => delete t[k]); const ids = bankGuard1(b, null); return {states: b.rows.map(r => r.state), ids}; }")
+    ok(st2["states"] == ["ready", "ready", "ready"] and st2["ids"] is None, "(2) without those tags (as before this fix): none caught by guard 1 (%s)" % st2)
+    # (5) review of 7740f444b, F1: one day, 100 out (balance 900), 100 in (1000), 100 out (900): lines 1 and 3 share date,
+    # amount and balance; line 1 posted, then line 3 posted: never taken as In Tally, never held (its own statement has line 1)
+    f1 = E("""() => { const b = B(), A = window.__acc.id, mk = (i, dr, cr, bal, narr, state) => ({id: 'f-' + i, fp: [A, '2026-10-05', dr, cr, bal, narr].join('|'), date: '2026-10-05', debit: dr, credit: cr, balance: bal, narr, state, ledger: 'X', dec: {}});
+      b.rows = [mk(1, 100, 0, 900, 'neft to x', 'sent'), mk(2, 0, 100, 1000, 'neft return x', 'intally'), mk(3, 100, 0, 900, 'neft to x retry', 'ready')];
+      b.postedTags = {}; b.postedTags[fpHash(b.rows[0].fp)] = '2026-10-05T10:00:00Z';
+      const ids = bankGuard1(b, null); markGone(b); return {s3: b.rows[2].state, ids, gone: !!b.rows[2].goneSent}; }""")
+    ok(f1 == {"s3": "ready", "ids": None, "gone": False}, "(5) F1: line 3 of the same day posts as itself: not In Tally, not held, not marked (%s)" % f1)
+    f1b = E("""() => { const b = B(); const src = b.rows[0]; b.rows = [Object.assign({}, b.rows[2], {id: 'g-3', fp: b.rows[2].fp + 'x', state: 'ready'}), Object.assign({}, b.rows[2], {id: 'g-4', fp: b.rows[2].fp + 'y', state: 'ready'})];
+      const ids = bankGuard1(b, null); return {s: b.rows.map(r => r.state), ids}; }""")
+    ok(f1b["s"] == ["ready", "ready"] and f1b["ids"] is None, "(5) a statement with two lines of that date, amount and balance: neither is taken by it (%s)" % f1b)
+    # (6) F2: posted, reopened (tagged by balance too), Not in Tally / Undo: the line posts again
+    for how in ["notintally", "undo"]:
+        r6 = E("""(how) => { const b = B(), A = window.__acc.id; const r = {id: 'h-1', fp: [A, '2026-11-02', 0, 250, 1250, 'upi in'].join('|'), date: '2026-11-02', debit: 0, credit: 250, balance: 1250, narr: 'upi in', state: 'sent', ledger: 'X', dec: {}};
+          b.rows = [r]; b.postedTags = {}; b.postedTags[fpHash(r.fp)] = '2026-11-03T10:00:00Z'; bankTagBal(b, b.rows);
+          const had = Object.keys(b.postedTags).length;
+          if (how === 'undo') bankClearPosting(r, 'ready'); else { r.state = 'ready'; bankUntag(b, r); }
+          const left = Object.keys(b.postedTags).length, ids = bankGuard1(b, null); return {had, left, state: r.state, ids}; }""", how)
+        ok(r6 == {"had": 2, "left": 0, "state": "ready", "ids": None}, "(6) F2 %s: both tags taken off, Post sends it again (%s)" % (how, r6))
     # (4) no balance: never by date and amount alone
     nob = E("() => [bankFpBal('a1|2026-02-01|0|100||cash'), bankFpBal('a1|2026-02-01|0|0|500|note'), bankFpBal('a1|2026-02-01|0|100|500|cash')]")
     ok(nob == ["", "", "a1|2026-02-01|0|100|500"], "(4) a line with no balance, or no amount, has no such key (%s)" % nob)

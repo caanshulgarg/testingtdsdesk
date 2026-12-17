@@ -257,7 +257,7 @@ async function bankNotInTally(id){
   const b = B(), r = b && b.rows.find(x => x.id === id);
   if (!r || !(r.state === "sent" || (r.state === "intally" && bankOwnPost(r)))) return null;
   return NotInTally.run({co: CO(b.cid), id: r.id, fid: fpHash(r.fp || r.id), kind: "bank line", what: "the bank line of " + fmtDate(r.date), entry: r, when: r.sentAt,
-    sent: (x, job) => { bankClearPosting(r, "ready"); r.postJob = job; r.postError = x.words; if (b.postedTags) delete b.postedTags[fpHash(r.fp || r.id)]; saveBank({rows: true, posted: true}); }});
+    sent: (x, job) => { bankClearPosting(r, "ready"); r.postJob = job; r.postError = x.words; bankUntag(b, r); saveBank({rows: true, posted: true}); }});
 }
 // next-fix-gone-repost (the owner, 27/30-Nov-2026: bank entries "show as posted, but after being deleted from Tally we are
 // not able to post them again"; staging: some 300 lines of one client deleted in Tally on 27-Nov stayed In Tally here, and

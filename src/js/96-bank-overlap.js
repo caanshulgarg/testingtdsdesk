@@ -133,9 +133,13 @@ const BankOverlap = (() => {
     const sidOf = id => String(id || "").replace(/-[^-]*$/, ""), byId = new Map(earlier.map(e => [e.id, e]));
     const same = h => { const e = byId.get(h.rep.ofId); return e && e.date === h.date && sameAmt(h, e) && hasBal(h) && hasBal(e) && Math.abs(num(h.balance) - num(e.balance)) <= 0.01; };
     const top = x.top || (held[0] && sidOf(held[0].rep.ofId));
-    if (!rows.length && held.length && top && ctx.stmts.some(s => s.id === top) && held.every(h => same(h) && sidOf(h.rep.ofId) === top)){
+    // (two lines or more; said so on the file's card, with Add them anyway: bankSayHeld, src/js/96-bank-upload-say.js,
+    // which uploads the file again with ctx.rereadKeep, and its lines come in held as repeats, each with Keep it)
+    const keepAll = ctx.rereadKeep === file.name; if (keepAll) delete ctx.rereadKeep;
+    if (!keepAll && !rows.length && held.length > 1 && top && ctx.stmts.some(s => s.id === top) && held.every(h => same(h) && sidOf(h.rep.ofId) === top)){
       held.forEach(h => { delete h.rep; delete x.nk[h.fp]; });
-      return {rows: [], held: 0, nk: {}, top, st: null, say: ""};
+      ctx.reread = {sid: top, n: held.length, file: file.name};
+      return {rows: [], held: 0, nk: {}, top, st: null, say: "", reread: held.length};
     }
     const cut = rows.length !== all.length, f = figures(rows.length ? rows : held, all, meta);
     const st = {id: sid, fileName: file.name, hash, bank: acc.bank, acctId: acc.id, acct: meta.acct || "", ifsc: meta.ifsc || "",
