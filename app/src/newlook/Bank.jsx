@@ -37,7 +37,8 @@ const known = (x) => x !== undefined && x !== null && x !== "";
 const prevOf = (all, st) => all.filter((x) => x !== st && x.id !== st.id && x.acctId === st.acctId && x.to && st.from && x.to <= st.from && x.from < st.from)
   .sort((a, b) => (a.to !== b.to ? (a.to < b.to ? 1 : -1) : String(b.uploadedAt || "").localeCompare(String(a.uploadedAt || ""))))[0] || null;
 export function stmtRows(b, co) {
-  const by = new Map(), all = b.stmts || [], J = typeof BankOverlap === "object" && BankOverlap.join ? BankOverlap.join : () => null;
+  // (a credit card's statements are in Purchase › Credit cards: src/js/96-bank-card.js cardStmtIs)
+  const by = new Map(), all = (b.stmts || []).filter((s) => typeof cardStmtIs !== "function" || !cardStmtIs(co, s)), J = typeof BankOverlap === "object" && BankOverlap.join ? BankOverlap.join : () => null;
   all.forEach((st) => { const k = st.acctId || st.bank || ""; (by.get(k) || by.set(k, []).get(k)).push(st); });
   const out = [];
   by.forEach((list) => {

@@ -1,0 +1,4 @@
+/* the credit card's own lines on the bank page (parts/cards/Card.jsx) */
+.card-ask { border-color: var(--warn, #c98a00); }
+.card-led-name { min-width: 14em; max-width: 100%; }
+.card-figs small { margin-left: 2px; }

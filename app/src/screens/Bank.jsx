@@ -57,12 +57,20 @@ import { NewLedHint, NewLedTag, NewLedBulk, NewLedReview, newLedOpen } from "../
 import { newLook } from "../newlook/flag.js";
 import { NL_BST } from "../newlook/words.js";
 import AutoMastersWords from "../parts/AutoMastersWords.jsx";
+// credit cards (Purchase › Credit cards, the owner 17-Dec-2026): the same page for the client's cards (S.cardTab), with
+// the card's question, ledger and figures (parts/cards/Card.jsx; src/js/96-bank-card.js through lib/bankCard.js)
+import "../lib/bankCard.js";
+import { CardAsk, CardLedger, CardFigures, CardSay, CardEmpty } from "../parts/cards/Card.jsx";
+// the statements of the page shown: the cards' in Purchase › Credit cards, the others on the Bank page
+const pageStmts = (b) => (typeof cardStmts === "function" ? cardStmts(b, !!S.cardTab) : b.stmts);
+// a card's lines: Charge and Credit, and no running balance
+const cardCols = (cols) => (!S.cardTab ? cols : cols.filter((c) => c.k !== "bal").map((c) => (c.k === "wd" ? { ...c, label: "Charge" } : c.k === "dep" ? { ...c, label: "Credit" } : c)));
 // the statement's list in the header row. The new look draws the chosen statement's name itself, one line cut with …,
 // with the list laid over it unseen (Safari cut a list's own words at the top and the foot, and puts no … on them:
 // the owner's screenshot of 23-Nov-2026); off: the list as before
 function StmtPick({ b, st }) {
   const sel = <select className="bk-stmtsel" aria-label="Statement" value={b.cur} onChange={(ev) => openStatement(ev.target.value)}>
-    {b.stmts.slice().reverse().map((s) => <option key={s.id} value={s.id}>{stmtLabel(s)}</option>)}</select>;
+    {pageStmts(b).slice().reverse().map((s) => <option key={s.id} value={s.id}>{stmtLabel(s)}</option>)}</select>;
   if (!newLook()) return sel;
   const words = stmtLabel(st);
   return <span className="nl-stmtpick" data-nl-stmtpick="" title={words}><span className="nl-stmtlbl" data-nl-stmtlbl="" aria-hidden="true">{words}</span>{sel}</span>;
@@ -325,7 +333,7 @@ function Table({ tab, all }) {
   // a long statement: more lines load as the end comes into view (the scroll listener in src/js/23 finds this button)
   const more = <div className="bk-more"><button className="btn small" data-act="bankMore" onClick={() => bankAct("bankMore")}>Show {Math.min(100, total - Math.min(total, b.limit))} more ({total - Math.min(total, b.limit)} left)</button></div>;
   return <div className="bs-grid" ref={grid} tabIndex={0} data-bank-grid="" aria-label="Bank statement lines: arrow keys move, Enter sets the ledger" onKeyDown={(ev) => kbKey(ev, grid.current)}>
-    <ListTable name="bank" className="bk-table gf-off" keepHead resize freeze={2} fit={newLook() ? bankFit(b.rows) : undefined} footEnd={newLook() ? <OldPosted kind="bank" foot /> : undefined} cols={bankCols(b, all, nSel)} rows={all} rowKey={(r) => r.id} selected={b.sel} unit={["entry", "entries"]} of={listed(b)} limit={b.limit} more={more} footNote={<FootNote b={b} all={all} />}
+    <ListTable name="bank" className="bk-table gf-off" keepHead resize freeze={2} fit={newLook() ? bankFit(b.rows) : undefined} footEnd={newLook() ? <OldPosted kind="bank" foot /> : undefined} cols={cardCols(bankCols(b, all, nSel))} rows={all} rowKey={(r) => r.id} selected={b.sel} unit={["entry", "entries"]} of={listed(b)} limit={b.limit} more={more} footNote={<FootNote b={b} all={all} />}
       after={(r) => (b.splitOpen === r.id && ["attention", "suggested", "ready"].includes(r.state) ? <SplitEditor r={r} /> : null)}
       rowProps={(r) => ({ className: "st-" + r.state + (b.sel.has(r.id) ? " picked" : "") + (b.kbRow === r.id ? " kb-on" : "") + (b.drawer === r.id ? " dr-on" : ""), "data-rid": r.id,
         onClick: (ev) => rowOpen(ev, r.id) })}
@@ -463,6 +471,9 @@ function MoreMenu({ tc }) {
       </> : <M act="bookPick" title="Match with Tally bank book" />}
       <M act="bankCsv" title="Download as CSV (opens in Excel)" />
       {S.engine && tc.attention > 0 && <M act="bankClaude" title="Ask Claude for the remaining entries" />}
+      {/* (credit cards) an account read as a bank's that is in fact a credit card: said once, moved to Purchase › Credit cards */}
+      {!S.cardTab && curStmt() && typeof cardKind === "function" && cardKind(accountFor(curStmt())) !== "card" && <button data-card-mark="" onClick={(ev) => { shut(ev); const a = accountFor(curStmt());
+        askConfirm({ title: "Is " + (a.bank || "this account") + (a.last4 ? " ··" + a.last4 : "") + " a credit card?", body: "Its statements move to Purchase › Credit cards and are posted with the card’s own Tally ledger (a liability). Lines already posted stay as they are in Tally.", ok: "Yes, a credit card" }).then((x) => { if (x) cardAnswer(a.id, true); }); }}>This account is a credit card<small>Its statements move to Purchase › Credit cards</small></button>}
       <M act="bankClearStmt" title="Clear all decisions" />
       <M act="bankDelStmt" title="Delete this statement" danger>Asks for the client’s name; it can be restored</M>
       {(b.stmtsTrash || []).length > 0 && <M act="bankRestoreStmt" title="Restore a deleted statement">{Trash.say(b.stmtsTrash[0])}</M>}
@@ -552,6 +563,8 @@ export function BankPage() {
   const b = B(), co = CO();
   if (!b || b.cid !== co.id) { loadBank(co.id); return <Loading what="bank statements" page="table" />; }
   if (b.loading) return <Loading what="bank statements" page="table" />;
+  // (the statement open is one of this page's: a card's in Purchase › Credit cards, another's on the Bank page)
+  if (typeof cardScope === "function") cardScope(b);
   healRows(b);
   // lines posted to Tally from a statement since deleted (parts/bank/goneSent.js): marked as they come in, said once
   const gm = markGone(b);
@@ -562,7 +575,7 @@ export function BankPage() {
   // next-fix-bank-neardup: lines FinCom's copy of Tally has on a day beside the statement's date, warned (src/js/96-bank-neardup.js)
   setTimeout(() => { if (typeof bankNearDup === "function") bankNearDup(co.id).catch(() => {}); }, 0);
   ensureFileInputs();
-  const st = curStmt();
+  const st0 = curStmt(), st = st0 && (typeof cardStmtIs !== "function" || cardStmtIs(co, st0) === !!S.cardTab) ? st0 : null;
   const top = <>
     {(BankDB.mode === "memory only" || BankDB.lost) && <div className="bk-alert bad">This browser is not keeping bank statements{BankDB.lost ? " (storage is full)" : ""}. Create the Tally file before closing, or use Chrome.</div>}
     {/* what FinCom is doing floats in view wherever you are on the page */}
@@ -583,10 +596,11 @@ export function BankPage() {
   if (!st) return <>
     <div className="bk">
       {top}
-      <div className="bk-empty" id="bankDrop" tabIndex={0} role="button" onClick={() => bankAct("bankPick")} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); bankAct("bankPick"); } }}>
+      {S.cardTab ? <CardEmpty /> : <div className="bk-empty" id="bankDrop" tabIndex={0} role="button" onClick={() => bankAct("bankPick")} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); bankAct("bankPick"); } }}>
         <div className="bk-empty-ic">⤒</div><h2>No bank statement yet</h2>
         <p className="note">Drop a statement here, or click to choose one: Excel or CSV from net banking works best, and PDFs and photos are read too.</p>
-      </div>
+      </div>}
+      {S.cardTab && <CardSay b={b} st={null} />}
       {/* clean-up batch 3: one next step (the drop zone); the bank's settings and a restore are under More */}
       <EmptyMore />
     </div>
@@ -598,6 +612,7 @@ export function BankPage() {
   const acc = accountFor(st), accChoice = bankLedgerChoice(CO(), acc), accLedger = accChoice.value, tc = tabCounts(bankRangeRows()), tab = bankTab();
   // the account's Tally ledger, once confirmed, is a few words in the header line (24-Oct-2026: a line of its own)
   const accFull = acc.id ? acc : Object.assign({ id: st.acctId, bank: st.bank }, acc), accSure = !!accLedger && !accChoice.gone && accChoice.state === "confirmed";
+  const card = typeof cardKind === "function" ? cardKind(acc) : "", isCard = card === "card";
   const repaired = b.rows.filter((r) => r.repaired).length, book = b.books[st.acctId];
   const sum = (k) => money(st[k === "debit" ? "totDr" : "totCr"] || b.rows.reduce((a, r) => a + (bankAside(r) ? 0 : num(r[k])), 0));
   // the lines the table lists: the tab, search, column filters and dates (bankVisibleRows, src/js/22), then the quick
@@ -630,12 +645,12 @@ export function BankPage() {
       <div className="bk-head bs-head" data-bank-head="">
         <div className="bk-id">
           <span className="bsp-client" data-bank-client="" title={co.name}>{co.name}</span>
-          {b.stmts.length > 1
+          {pageStmts(b).length > 1
             ? <StmtPick b={b} st={st} />
             : <h2 className="bk-title">{accLedger || st.bank}</h2>}
           {accSure && <BankLedger co={CO()} acc={accFull} compact />}
           <span className="bsp-period" data-bank-period="">{fmtDate(st.from)} – {fmtDate(st.to)}</span>
-          <div className="bk-sub">{st.bank}{st.acct ? " · A/c " + st.acct : ""} · {fmtDate(st.from)} to {fmtDate(st.to)} · {b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
+          <div className="bk-sub">{st.bank}{st.card && st.card.number ? " · Card " + st.card.number : st.acct ? " · A/c " + st.acct : ""} · {fmtDate(st.from)} to {fmtDate(st.to)} · {b.rows.length} entries{goneCount(b) > 0 && <span className="bs-gone-n" data-gone-n=""> · ⚠ {goneCount(b)} posted before</span>}</div>
         </div>
         {/* the running-balance words are in FixBanner (parts/BankChecks.jsx), seen at every width: this row was 0 px wide */}
         <div className="bk-check">
@@ -645,11 +660,11 @@ export function BankPage() {
           {book && <> <span className="muted">· {book.live ? "Checked against Tally " + fmtDateTime(book.importedAt) : "Matched with the Tally bank book"}</span></>}
           <AutoMastersWords cid={co.id} lead=" · " />
         </div>
-        <dl className="bk-figs">
+        {isCard || st.card ? <CardFigures st={st} sum={sum} /> : <dl className="bk-figs">
           <div className="bsp-oc"><dt>Opening</dt><dd>{st.opening !== undefined ? money(st.opening) : "—"}</dd></div>
           <div data-bank-dr=""><dt>Withdrawals (Dr)</dt><dd>{sum("debit")}</dd></div><div data-bank-cr=""><dt>Deposits (Cr)</dt><dd>{sum("credit")}</dd></div>
           <div className="bsp-oc"><dt>Closing</dt><dd>{st.closing !== undefined ? money(st.closing) : "—"}</dd></div>
-        </dl>
+        </dl>}
         <div className="bk-actions">
           {/* the new look (next-fix-nl-suggest, the owner: "too bulky"): Save and Settings under More, no Rules button (the
               Rules tab is above), Post the one button */}
@@ -674,9 +689,10 @@ export function BankPage() {
           page: header, these, the tabs and filters in one row, then the lines) */}
       <div className="bsp-pre">
         <PostAsk where="bank" co={CO()} okText={canPostTally(CO()) ? "Post" : "Create Tally file"} />
-        {accLedger && (Bridge.on() || st.tallyBal) && <BankBalance st={st} />}
+        {accLedger && !isCard && (Bridge.on() || st.tallyBal) && <BankBalance st={st} />}
         <Recon />
-        {!accSure && <BankLedger co={CO()} acc={accFull} />}
+        {card === "card?" ? <CardAsk acc={acc} st={st} /> : !accSure && (isCard ? <CardLedger key={acc.id} co={CO()} acc={accFull} /> : <BankLedger co={CO()} acc={accFull} />)}
+        {isCard && <CardSay b={b} st={st} />}
         {top}
         <OverlapPanel st={st} />
         <ColsLine key={st.id} st={st} />

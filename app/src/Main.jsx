@@ -11,7 +11,7 @@ import SignIn from "./screens/SignIn.jsx";
 import SCREENS from "./screens/index.js";
 import PageSkeleton from "./parts/PageSkeleton.jsx";
 import OpenLoader, { openingAfterSignIn } from "./parts/OpenLoader.jsx";
-import { StatusTabs } from "./TopBar.jsx";
+import { StatusTabs, uploadKind } from "./TopBar.jsx";
 import { UploadLine } from "./parts/StateBar.jsx";
 // the register panel: with the registers' engine, only when a register is read
 const SheetPanel = lazy(() => import("./parts/SheetPanel.jsx"));
@@ -22,6 +22,11 @@ const DailyCheck = lazy(() => import("./screens/daily/DailyCheck.jsx"));
 // the new look's pages (newlook/flag.js): Bank with its Statements tab, the one Tally page, the row of a menu item's pages
 import { newLook } from "./newlook/flag.js";
 const NLBank = lazy(() => import("./newlook/Bank.jsx"));
+// Purchase › Bills · Credit cards (the owner, 17-Dec-2026): the row of Purchase's pages, and Credit cards, the bank
+// statements' page for the client's credit cards (S.cardTab; parts/cards/*.jsx)
+// (the row in the first file: fetched apart, it came after the page and moved it down)
+import PurchaseTabs from "./parts/cards/PurchaseTabs.jsx";
+const CardsPage = lazy(() => import("./parts/cards/Card.jsx"));
 const NLTally = lazy(() => import("./newlook/Tally.jsx"));
 const NLDue = lazy(() => import("./newlook/Due.jsx"));
 const NLTabs = lazy(() => import("./newlook/Shell.jsx").then((m) => ({ default: m.NLTabs })));
@@ -53,7 +58,7 @@ function Screen() {
     if (S.loadingCo) return <PageSkeleton what={co.name + "’s work"} />;
     // the vendor reconciliation's old place: Reconciliations → Vendors now (src/js/42 vrOpen)
     if (S.tab === "invoices") return S.reviewTable && S.filter === "draft" ? <ReviewTable /> : <Invoices />;
-    if (S.tab === "bank") return newLook() ? <NLBank /> : <Bank />;
+    if (S.tab === "bank") return S.cardTab ? <CardsPage /> : newLook() ? <NLBank /> : <Bank />;
     if (S.tab === "sales") return <Sales />;
     if (S.tab === "deductees") return <Parties />;
     return <Export />;
@@ -68,7 +73,7 @@ const nlBankOff = () => S.nlBankTab === "stmts" || S.nlBankTab === "recon" || (t
 // the bar at the foot of a client's bank, sales or bills
 function Bar() {
   if (S.view !== "company") return null;
-  if (S.tab === "bank") return B() && !B().loading && curStmt() && !(newLook() && nlBankOff()) ? <BankBar /> : null;
+  if (S.tab === "bank") return B() && !B().loading && curStmt() && !(newLook() && !S.cardTab && nlBankOff()) ? <BankBar /> : null;
   if (S.tab === "sales") return salesBarOn() ? <SalesBar /> : null;
   return S.tab === "invoices" ? <ActionBar /> : null;
 }
@@ -89,6 +94,7 @@ export default function Main({ v }) {
         client's pages here any more (the sidebar lists them); its Tally chip is on the title line (TopBar.jsx ClientHeader) */}
     {FirmGate.why() && <Suspense fallback={null}><GateBanner /></Suspense>}
     {company && newLook() && <Guard name="the pages of this item" v={v} quiet><Suspense fallback={null}><NLTabs /></Suspense></Guard>}
+    {company && (uploadKind() === "bills" || (S.tab === "bank" && S.cardTab)) && <Guard name="Purchase's pages" v={v} quiet><PurchaseTabs /></Guard>}
     {company && <Guard name="the status tabs" v={v} quiet><StatusTabs /></Guard>}
     {company && <Guard name="the upload line" v={v} quiet><UploadLine /></Guard>}
     {company && <Guard name="the reading cards" v={v} quiet><Working /></Guard>}

@@ -91,7 +91,7 @@ function MainAction() {
   // clean-up batch 2: so is Post to Tally's "Post N to Tally"
   // (ux wave 1: From Tally's own primary is Connect Tally / Update from Tally; the file upload there is the fallback)
   const own = pageOwnsPrimary() || up === "daybook";
-  if (up) { const [label, title, go] = UPLOADS[up]; return <Button className={"btn small" + (own ? "" : " primary")} data-upload={up} title={title} onClick={go}>{label}</Button>; }
+  if (up) { const [label, title, go] = up === "bank" && S.cardTab ? ["Upload card statement", "Upload a credit card statement (PDF, Excel, CSV) for this client", UPLOADS.bank[2]] : UPLOADS[up]; return <Button className={"btn small" + (own ? "" : " primary")} data-upload={up} title={title} onClick={go}>{label}</Button>; }
   if (bt === "letters") return <Button className="btn small" onClick={() => ltrMode("confirm")}>New confirmation</Button>;   // the letters' own Print is the page's primary
   // while the copy of the books is empty, "Read the books from Tally" on the page is its one primary (one primary in every state)
   if (bt === "reports") return <Button className={"btn small" + (S.books && (S.books.vouchers || []).length ? " primary" : "")} onClick={() => doAct("keepNow")}>Refresh books</Button>;
@@ -103,7 +103,7 @@ function ClientHeader() {
   // the new look: each page titled as its menu calls it (Home, Client settings; next-fix-basics-1); the classic look as before
   const nl = newLook();
   const title = S.tab === "dash" ? (nl ? "Home" : "Overview") : S.tab === "clientInbox" ? "Inbox" : S.tab === "txn" ? "Transactions"
-    : S.tab === "books" ? BOOKS_TITLES[booksTab().split("-")[0]] || "From Tally" : setup ? (nl ? "Client settings" : "Client setup") : DOC_NAMES[t];
+    : S.tab === "books" ? BOOKS_TITLES[booksTab().split("-")[0]] || "From Tally" : setup ? (nl ? "Client settings" : "Client setup") : S.tab === "bank" && S.cardTab ? "Purchase" : DOC_NAMES[t];
   // ui-tidy (13-Oct-2026; the owner: "still it is very confusing where is the client"): the breadcrumb is the way about:
   // Clients (the list) › the client (a click: the switcher, to find another by name, GSTIN or PAN) › the page
   const crumbs = <nav className="note crumbs" aria-label="Breadcrumb" data-crumbs="">

@@ -1,0 +1,237 @@
+// node tests/run_card_read.js — credit card statements (src/js/96-bank-card.js), with made-up statements only
+// (tests/card_fixtures.js: HDFC, ICICI and SBI Card style layouts, a savings statement with a linked card box, a sheet).
+// The app's own functions, read by name from the built one-file site (site-test/index.html), run in a Node context with
+// the card file put on them as the React app puts it; the PDF is a list of placed words handed over through a stub of pdf.js.
+//   1. recognition: the three card statements are recognised from their own title marks; the savings statement with a
+//      linked credit card box is not, nor are bank statements; nothing without the card's number
+//   2. reading: each card line with its date, description, amount and side (Dr unmarked, "Cr", "CR", "C"/"D"); no running
+//      balance; the foreign amount kept in words and the rupee amount taken; reward points, serial numbers ignored; the
+//      statement's period, total due, minimum due, due date, credit limit read as its figures, not as lines
+//   3. a bank statement reads exactly as before through readStatement (same lines, dates, amounts, balances, method)
+//   4. direction and vouchers: a charge is the expense Dr and the card (a liability) Cr, a Journal; a refund the card Dr
+//      and the party Cr; the payment from the bank the card Dr and the bank Cr, a Payment, with the bank's allocation on
+//      the bank; a cash withdrawal on the card a Receipt; every voucher adds up; a card kept under Bank OD A/c is posted
+//      as a bank (the bank code's own voucher)
+//   5. fees, GST on fees, finance charges, late fees, EMI, cashback and the payment of the card: each its kind and a
+//      sensible ledger of the client's; a bank line paying the card suggested to the card's ledger
+//   6. fingerprints without a balance: account + date + amount + side + description + occurrence; an overlapping second
+//      statement adds only its new lines; two same lines of one day both kept
+//   7. the payment of the card posted from one side is never posted from the other
+const fs = require("fs"), vm = require("vm"), path = require("path");
+const F = require("./card_fixtures.js");
+const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test", "index.html");
+const s = fs.readFileSync(HTML, "utf8");
+const i0 = s.indexOf('<script id="app-main">') + '<script id="app-main">'.length, JS = s.slice(i0, s.indexOf("</script>", i0));
+const CARD = fs.readFileSync(path.join(__dirname, "..", "src", "js", "96-bank-card.js"), "utf8");
+const NAMES = ["namesDecode", "namesBreaks", "namesClean", "ledNm", "NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "MONTHS", "toDateObj", "fmtDate", "INR", "toIsoDate", "cellText", "bankAmount", "bankDate",
+  "BANK_NAMES", "statementMeta", "rowsFromCells", "MONEY_TOKEN", "DATE_TOKEN", "splitPiece", "joinWrappedDateItems", "mergeWrapped", "TIME_TOKEN", "fixOcrNumber",
+  "PLUS_TOKEN", "plusAmounts", "linesOut", "parseByLines", "checkBalances", "readStatement", "parsePdfStatement", "pdfTextPages", "isPdf", "isImage", "headerBand", "BANK_HDR", "classifyHeader",
+  "assignColumn", "overlapOf", "NUMERIC_COLS", "joinCell", "joinDateYear", "joinWrappedDates", "scoreParse", "bankAmtOkValid", "sheetAsPages", "joinOcrWords", "findHeader",
+  "xesc", "toTallyDate", "fpHash", "bankNewRows", "decodeNarr", "NARR_STRIP", "IFSC_RE", "bankVoucherXml", "OWN_BANK", "BANK_GROUPS", "bankSalaryCc", "bankAccIs"];
+let fails = 0;
+const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
+const decl = []; { const re = /\n(?:async function|function|const|let|var|class) ([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(JS))) decl.push({name: m[1], at: m.index}); }
+// the client: a bank account, cards, the Tally ledgers (made up)
+const LEDGERS = [["Demo Bank A/c", "Bank Accounts"], ["HDFC Credit Card 1234", "Current Liabilities"], ["ICICI Card 5678", "Current Liabilities"], ["SBI Card OD 9012", "Bank OD A/c"], ["Cash", "Cash-in-Hand"],
+  ["Bank Charges", "Indirect Expenses"], ["Credit Card Charges", "Indirect Expenses"], ["Input IGST", "Duties & Taxes"], ["Finance Charges", "Indirect Expenses"], ["Late Payment Fees", "Indirect Expenses"],
+  ["Cashback Received", "Indirect Incomes"], ["Card EMI Loan", "Loans (Liability)"], ["Computer Expenses", "Indirect Expenses"], ["Amazon Pay India", "Sundry Creditors"], ["Staff Welfare", "Indirect Expenses"]].map(([name, group]) => ({name, group}));
+function load(withCard){
+  const box = {pdf: null}, missing = [];
+  const known = new Map(LEDGERS.map(l => [l.name.toLowerCase(), l]));
+  known.norm = new Map(LEDGERS.map(l => [l.name.toLowerCase().replace(/[^a-z0-9]/g, ""), l]));
+  const choices = {};
+  const co = {id: "c1", name: "Sample Traders Pvt Ltd", billwise: false, bankAccounts: [{id: "ba1", bank: "Demo Bank", last4: "4321", acct: "50100123454321", ifsc: "DEMO0001234"}]};
+  const ctx = {console, Intl, Math, JSON, Date, Set, Map, WeakMap, Array, Object, String, Number, RegExp, Promise, Error, isFinite, parseFloat, parseInt, setTimeout, clearTimeout, Uint8Array, ArrayBuffer,
+    window: {addEventListener(){}, pdfjsLib: {}}, toast(){ ctx.__toasts.push(arguments[0]); }, __toasts: [], render(){}, ensurePdfJs: async () => {}, googleAvailable: () => false, claudeReady: () => false, bankErr: e => String(e && e.code || e),
+    bankOv: async () => {}, parseScannedStatement: async () => { throw {code: "ocr_off"}; }, upStep: undefined,
+    openPdfDoc: async () => ({numPages: box.pdf.length, getPage: async n => ({getTextContent: async () => ({items: box.pdf[n - 1].items.map(it => ({str: it.s, transform: [it.h || 8, 0, 0, it.h || 8, it.x, it.y], width: it.w}))})})}),
+    gridsFromSheet: async f => [String(await f.text()).trim().split("\n").map(l => { const out = []; let cur = "", q = false; for (const ch of l){ if (ch === '"') q = !q; else if (ch === "," && !q){ out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; })],
+    S: {coId: "c1", cardTab: false, bank: null}, CO: () => co, Store: {saveCompany(){}}, saveBank(){}, bankFlush(){},
+    knownLedgers: () => known, exactLedger: n => { if (!n) return null; const l = known.get(String(n).trim().toLowerCase()) || known.norm.get(String(n).toLowerCase().replace(/[^a-z0-9]/g, "")); return l ? l.name : null; },
+    ledgerInfo: n => known.get(String(n || "").trim().toLowerCase()) || null, tallyLedgerName: n => n, remoteIdFor: () => "",
+    choiceGet: (c, k) => choices[k] || null, choiceGuess: (c, k, v) => { if (v) choices[k] = {value: v, state: "guessed"}; else delete choices[k]; return true; }, choiceWho: () => "tester",
+    stdLedger: (c, k) => ({charges: "Bank Charges"}[k] || null), bankSalesOf: () => [], bankSalesAlloc: () => [], fmtDateTime: d => String(d)};
+  ctx.globalThis = ctx; vm.createContext(ctx);
+  const parts = NAMES.map(n => { const k = decl.findIndex(d => d.name === n); if (k < 0){ missing.push(n); return ""; } return JS.slice(decl[k].at, k + 1 < decl.length ? decl[k + 1].at : JS.length); });
+  vm.runInContext(parts.join("\n") + "\n;globalThis.__x = {" + NAMES.filter(n => !missing.includes(n)).join(",") + "};", ctx);
+  // the bank engine's statement state for the card code (B(): the client's statements and the one open)
+  ctx.B = () => ctx.__b; ctx.curStmt = () => (ctx.__b.stmts || []).find(x => x.id === ctx.__b.cur) || null; ctx.accountFor = st => co.bankAccounts.find(a => a.id === st.acctId) || {};
+  ctx.__b = {cid: "c1", stmts: [], rows: [], cur: null};
+  // the bank code's own answers the card code wraps
+  // (as src/js/21 vtypeFor: any account's ledger is a bank's, a Contra)
+  ctx.vtypeFor = (row, ledger) => { const k = ctx.ledgerInfo(ledger); return (k && /cash-in-hand|bank accounts|bank od/i.test(k.group)) || co.bankAccounts.some(a => a.ledger && a.ledger === ledger) ? "Contra" : row.debit ? "Payment" : "Receipt"; };
+  ctx.patternFor = () => null; ctx.learnRows = () => ({}); ctx.postBankToTally = () => Promise.resolve("orig"); ctx.bankSendWhy = () => "";
+  const orig = ctx.readStatement;
+  if (withCard) vm.runInContext(CARD, ctx);
+  const read = async (pages, name) => {
+    box.pdf = JSON.parse(JSON.stringify(pages));
+    try {
+      const p = await ctx.readStatement({name: name || "made-up.pdf", size: 1000, type: "application/pdf", arrayBuffer: async () => new ArrayBuffer(8)});
+      const rows = p.rows.map(r => Object.assign({}, r)), meta = JSON.parse(JSON.stringify(p.meta)), chk = ctx.__x.checkBalances(rows, meta);
+      return {rows, meta, method: p.method, chk};
+    } catch (e){ return {error: String(e && (e.code || e.message) || e)}; }
+  };
+  const readCsv = async (text, name) => { const p = await ctx.readStatement({name, size: text.length, type: "text/csv", text: async () => text}); return p; };
+  return {ctx, X: ctx.__x, read, readCsv, co, choices, orig, missing};
+}
+(async () => {
+  const C = load(true), B0 = load(false), X = C.ctx;
+  ok(!C.missing.length, "the app's functions are all there (" + C.missing.join(", ") + ")");
+  const lines = name => X.cardLinesOf(F.items(name)).map(l => l.t);
+
+  console.log("1. recognition");
+  for (const n of ["hdfc", "icici", "sbi"]){ const d = X.cardDecide(lines(n), [], false); ok(d && d.how === "title" && d.last4, n + ": recognised from its title, number and figures (" + (d && d.marks.join(",")) + ", card ··" + (d && d.last4) + ")"); }
+  ok(!X.cardDecide(lines("savings"), [], false), "the savings statement with a linked credit card box (its number, total due, due date, a sentence about the card statement) is not a card statement");
+  ok(!X.cardDecide(lines("savings"), [{last4: "4321", kind: "card"}], true), "not even when its card number is a card of the client, nor uploaded in Purchase › Credit cards: its table has withdrawals, deposits and a balance");
+  const noNum = lines("hdfc").map(t => t.replace(/4567 XXXX XXXX 1234/, ""));
+  ok(!X.cardDecide(noNum, [], true), "a card statement without its card number is not read as one (which card it is cannot be told)");
+  const sentence = lines("hdfc").map(t => /Credit Card Statement/.test(t) ? "Thank you for using your Credit Card Statement facility" : t);
+  ok(!X.cardDecide(sentence, [], false), "a sentence that mentions a credit card statement is not its title");
+  ok(X.cardDecide(sentence, [{last4: "1234", kind: "card"}], false).how === "known", "a statement of a card the client has confirmed is read as the card's, with or without its title");
+  ok(!X.cardDecide(lines("hdfc"), [{last4: "1234", kind: "bank"}], false), "an account a person said is a bank account is never read as a card");
+
+  console.log("2. reading");
+  const h = await C.read(F.items("hdfc"), "hdfc.pdf");
+  ok(h.method === "Card statement reader" && h.rows.length === 10, "HDFC style: 10 lines read by the card reader (" + h.method + ", " + (h.rows || []).length + ")");
+  const by = (r, d) => r.rows.find(x => x.narr.startsWith(d));
+  ok(by(h, "AMAZON PAY INDIA") && by(h, "AMAZON PAY INDIA").debit === 1234.56 && by(h, "AMAZON PAY INDIA").credit === 0 && by(h, "AMAZON PAY INDIA").date === "2026-09-16", "a charge, unmarked, is a debit of the card: 1,234.56 on 16-Sep (reward points left out of the description: " + JSON.stringify(by(h, "AMAZON PAY INDIA").narr) + ")");
+  ok(by(h, "NEFT PAYMENT RECEIVED").credit === 5000 && by(h, "REFUND AMAZON").credit === 300, "Cr lines are credits: the payment 5,000 and the refund 300");
+  const aws = by(h, "AWS SERVICES");
+  ok(aws.debit === 10212.4 && aws.fx === "USD 120.00" && aws.narr === "AWS SERVICES SEATTLE", "a foreign charge: the rupee amount 10,212.40 taken, USD 120.00 kept in words (" + JSON.stringify([aws.narr, aws.fx]) + ")");
+  ok(h.rows.every(r => r.balance === null) && h.chk.bad === 0, "no running balance, and no line held for one");
+  const hc = h.meta.card;
+  ok(hc.due === 14570.4 && hc.min === 730 && hc.dueDate === "2026-11-04" && hc.stDate === "2026-10-15" && hc.limit === 200000 && hc.prev === 5000, "the figures read, not as lines: due 14,570.40, minimum 730, due 04-Nov, statement 15-Oct, limit 2,00,000, previous 5,000 (" + JSON.stringify(hc) + ")");
+  ok(h.meta.from === "2026-09-16" && h.meta.to === "2026-10-15" && hc.sumOk === true && hc.issuer === "HDFC Bank" && h.meta.acct.endsWith("1234"), "the period 16-Sep to 15-Oct; previous + charges − credits = total due; HDFC Bank card ··1234");
+  ok(!h.rows.some(r => /reward|total|minimum|limit|statement/i.test(r.narr)), "no summary or reward points line read as a line");
+  const ic = await C.read(F.items("icici"), "icici.pdf");
+  ok(ic.rows.length === 10 && ic.meta.card.issuer === "ICICI Bank" && ic.meta.acct.endsWith("5678"), "ICICI style: 10 lines, ICICI Bank card ··5678 (" + ic.rows.length + ")");
+  const zoom = by(ic, "ZOOM.US");
+  ok(zoom && zoom.debit === 1365.22 && zoom.fx === "USD 15.99" && zoom.narr === "ZOOM.US SAN JOSE US", "the serial number and reward points left out, the foreign amount column kept apart (" + JSON.stringify(zoom) + ")");
+  ok(by(ic, "BBPS PAYMENT").credit === 10000 && by(ic, "EMI CONVERSION").credit === 24000 && by(ic, "EMI PRINCIPAL").debit === 8000, "CR lines are credits; EMI principal a charge");
+  ok(ic.meta.from === "2026-09-20" && ic.meta.to === "2026-10-19" && ic.meta.card.due === 24013.82 && ic.meta.card.min === 1210 && ic.meta.card.dueDate === "2026-11-08" && ic.meta.card.limit === 300000, "the period written month first, the figures on their labels' lines (" + JSON.stringify([ic.meta.from, ic.meta.to, ic.meta.card]) + ")");
+  ok(ic.rows.filter(r => r.narr === "SAME CAFE PUNE").length === 2, "two same lines of one day are both read");
+  const sb = await C.read(F.items("sbi"), "sbi.pdf");
+  ok(sb.rows.length === 7 && sb.meta.card.issuer === "SBI Card" && sb.meta.acct.endsWith("9012"), "SBI Card style: 7 lines, SBI Card ··9012 (" + sb.rows.length + ")");
+  ok(by(sb, "FLIPKART").debit === 2499 && by(sb, "PAYMENT RECEIVED").credit === 4000 && by(sb, "FUEL SURCHARGE WAIVER").credit === 30 && by(sb, "CASHBACK").credit === 150 && by(sb, "FLIPKART").date === "2026-09-13", "D and C: charges and credits; '13 Sep 26' read as 13-Sep-2026");
+  ok(sb.meta.card.due === 4319 && sb.meta.card.min === 220 && sb.meta.card.dueDate === "2026-11-01" && sb.meta.card.limit === 150000 && sb.meta.to === "2026-10-12", "its figures (" + JSON.stringify(sb.meta.card) + ")");
+  const csv = await C.readCsv(F.CSV.hdfccsv, "card.csv").catch(e => ({method: "the bank readers (" + (e && e.code || e) + ")"}));
+  ok(csv.method !== "Card statement reader", "a card sheet with only its number and total due is not taken as a card on its own (" + csv.method + ")");
+  C.co.bankAccounts.push({id: "bc1", bank: "HDFC Bank", last4: "1234", acct: "XXXXXXXXXXXX1234", kind: "card"});
+  const csv2 = await C.readCsv(F.CSV.hdfccsv, "card.csv");
+  ok(csv2.method === "Card statement reader" && csv2.rows.length === 5 && csv2.rows[2].credit === 14570.4 && csv2.rows[3].debit === 2350, "once the client's card ··1234 is confirmed, its sheet is read by its columns (Dr/Cr): 5 lines (" + csv2.rows.length + ")");
+  ok(csv2.meta.from === "2026-10-16" && csv2.meta.to === "2026-11-15", "its period read");
+
+  console.log("3. bank statements read exactly as before");
+  const sv = await C.read(F.items("savings"), "savings.pdf"), sv0 = await B0.read(F.items("savings"), "savings.pdf");
+  ok(!sv.error && sv.method !== "Card statement reader" && sv.rows.length === 5, "the savings statement is read by the bank readers: " + sv.method + ", " + (sv.rows || []).length + " lines");
+  ok(JSON.stringify(sv) === JSON.stringify(sv0), "exactly as without the card code (lines, dates, amounts, balances, method, checks)");
+  // a made-up corpus of bank statements of another test (the plus-amounts test's style): the same
+  const ids = (st) => JSON.stringify(st);
+  const bankPdf = (rows) => [{w: 595, items: [].concat(...[[40, [[40, "Demo Bank"], [330, "Statement of Account"]]], [58, [[40, "Account No 60200987657788"]]], [90, [[40, "Txn Date"], [110, "Description"], [360, "Debit"], [430, "Credit"], [500, "Balance"]]]].concat(rows.map((r, i) => [110 + i * 14, r])).map(([y, cells]) => cells.map(([x, s]) => ({s, x, y: 842 - y, w: s.length * 4.6, h: 8}))))}];
+  const corpus = [
+    [[[40, "01/04/2026"], [110, "OPENING"], [500, "10,000.00"]], [[40, "02/04/2026"], [110, "UPI/1234/CAFE"], [360, "120.00"], [500, "9,880.00"]], [[40, "03/04/2026"], [110, "NEFT CR SAMPLE CO"], [430, "5,000.00"], [500, "14,880.00"]]],
+    [[[40, "05/05/2026"], [110, "CREDIT CARD PAYMENT 1234"], [360, "2,000.00"], [500, "8,000.00"]], [[40, "06/05/2026"], [110, "TOTAL AMOUNT DUE PAID"], [360, "100.00"], [500, "7,900.00"]]]];
+  for (const c of corpus){ const a = await C.read(bankPdf(c)), b = await B0.read(bankPdf(c)); ok(ids(a) === ids(b), "a bank statement (" + (a.rows || []).length + " lines, " + a.method + ") reads the same with and without the card code"); }
+
+  console.log("4. direction and vouchers");
+  const acc = C.co.bankAccounts.find(a => a.id === "bc1"); acc.ledger = "HDFC Credit Card 1234"; C.choices["bank:bc1"] = {value: acc.ledger, state: "confirmed"};
+  const bank = C.co.bankAccounts[0]; bank.ledger = "Demo Bank A/c"; C.choices["bank:ba1"] = {value: "Demo Bank A/c", state: "confirmed"};
+  X.__b = {cid: "c1", cur: "stc", stmts: [{id: "stc", acctId: "bc1", kind: "card"}, {id: "stb", acctId: "ba1"}], rows: []};
+  const row = (o) => Object.assign({id: "stc-" + Math.random().toString(36).slice(2, 6), date: "2026-09-16", narr: "AMAZON PAY INDIA BANGALORE", debit: 0, credit: 0, dec: {}, fp: "fp" + Math.random(), splits: []}, o);
+  const amt = (x, led) => { const m = x.match(new RegExp("<LEDGERNAME>" + led.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "</LEDGERNAME>\\n<ISDEEMEDPOSITIVE>(Yes|No)</ISDEEMEDPOSITIVE>\\n<AMOUNT>(-?[\\d.]+)</AMOUNT>")); return m ? [m[1], +m[2]] : null; };
+  const vt = x => (x.match(/<VOUCHERTYPENAME>([^<]+)</) || [])[1];
+  const r1 = row({debit: 1234.56, ledger: "Computer Expenses"}); r1.vtype = X.vtypeFor(r1, r1.ledger);
+  let x = X.bankVoucherXml(r1, acc, C.co);
+  ok(vt(x) === "Journal" && r1.vtype === "Journal" && JSON.stringify(amt(x, "Computer Expenses")) === '["Yes",-1234.56]' && JSON.stringify(amt(x, "HDFC Credit Card 1234")) === '["No",1234.56]' && !/BANKALLOCATIONS/.test(x), "a charge: Computer Expenses Dr, the card (Current Liabilities) Cr, a Journal, no bank allocation");
+  const r2_ = row({credit: 300, narr: "REFUND AMAZON PAY INDIA", ledger: "Amazon Pay India"});
+  x = X.bankVoucherXml(r2_, acc, C.co);
+  ok(vt(x) === "Journal" && amt(x, "HDFC Credit Card 1234")[0] === "Yes" && amt(x, "Amazon Pay India")[0] === "No", "a refund: the card Dr, the party Cr, a Journal");
+  const r3 = row({credit: 5000, narr: "NEFT PAYMENT RECEIVED THANK YOU", ledger: "Demo Bank A/c"}); r3.vtype = X.vtypeFor(r3, r3.ledger);
+  x = X.bankVoucherXml(r3, acc, C.co);
+  ok(vt(x) === "Payment" && r3.vtype === "Payment" && amt(x, "HDFC Credit Card 1234")[0] === "Yes" && amt(x, "Demo Bank A/c")[0] === "No" && /<LEDGERNAME>Demo Bank A\/c<\/LEDGERNAME>[\s\S]*<BANKALLOCATIONS.LIST>/.test(x), "the payment from the bank: the card Dr, Demo Bank A/c Cr, a Payment, the bank's allocation on the bank");
+  const r4 = row({debit: 2000, narr: "CASH ADVANCE ATM", ledger: "Cash"});
+  ok(vt(X.bankVoucherXml(r4, acc, C.co)) === "Receipt", "cash drawn on the card: a Receipt (Cash Dr, the card Cr)");
+  const r5 = row({debit: 100, ledger: "Staff Welfare", vtype: "Journal"});
+  ok(vt(X.bankVoucherXml(r5, acc, C.co)) === "Journal", "a person's Journal is kept");
+  let threw = ""; try { X.bankVoucherXml(row({debit: 5, ledger: "HDFC Credit Card 1234"}), acc, C.co); } catch (e){ threw = e.message; }
+  ok(/credit card itself/.test(threw), "a line to the card's own ledger is never posted (" + threw + ")");
+  const sp = row({debit: 1180, ledger: "Credit Card Charges", splits: [{ledger: "Credit Card Charges", amt: 1000}, {ledger: "Input IGST", amt: 180}]});
+  x = X.bankVoucherXml(sp, acc, C.co);
+  ok(amt(x, "Credit Card Charges")[1] === -1000 && amt(x, "Input IGST")[1] === -180 && amt(x, "HDFC Credit Card 1234")[1] === 1180, "a fee split with its GST: both Dr, the card Cr 1,180");
+  // a card kept under Bank OD A/c: the bank code's own voucher
+  const od = {id: "bc3", bank: "SBI Card", last4: "9012", kind: "card", ledger: "SBI Card OD 9012"}; C.co.bankAccounts.push(od); C.choices["bank:bc3"] = {value: od.ledger, state: "confirmed"};
+  X.__b.stmts.push({id: "sto", acctId: "bc3", kind: "card"});
+  const r6 = row({id: "sto-1", debit: 2499, ledger: "Computer Expenses"});
+  x = X.bankVoucherXml(r6, od, C.co);
+  ok(vt(x) === "Payment" && /BANKALLOCATIONS/.test(x) && X.vtypeFor(r6, r6.ledger) === "Payment", "a card kept under Bank OD A/c is posted as a bank is (Payment, bank allocation)");
+  // a bank account's line: the bank code's own voucher, as before
+  const rb = {id: "stb-1", date: "2026-10-09", narr: "CC PAYMENT XXXX1234", debit: 10000, credit: 0, dec: {}, fp: "fb1", ledger: "HDFC Credit Card 1234", splits: []};
+  ok(X.bankVoucherXml(rb, bank, C.co) === B0.X.bankVoucherXml(rb, bank, C.co), "a bank statement's line is the bank code's voucher, unchanged (the card's ledger Dr, the bank Cr)");
+  X.__b.cur = "stb";
+  ok(X.vtypeFor(rb, rb.ledger) === "Payment" && B0.ctx.vtypeFor(rb, rb.ledger) === "Payment" && X.vtypeFor(Object.assign({}, rb, {ledger: "Cash"}), "Cash") === "Contra", "a bank's line paying the card (a liability): a Payment, never a Contra; to cash still a Contra");
+  ok(X.vtypeFor(Object.assign({}, rb, {id: "stb-5"}), "SBI Card OD 9012") === "Contra", "to a card kept under Bank OD A/c: a Contra, as between two banks");
+  X.__b.cur = "stc";
+
+  console.log("5. fees, GST, interest, late fees, EMI, cashback, the payment");
+  const kinds = h.rows.concat(ic.rows, sb.rows).map(r => Object.assign(r, {id: "stc-k" + Math.random()})).map(r => [r.narr, (X.cardKindOf(r) || [""])[0], (X.cardPattern(r, C.co) || {}).ledger || ""]);
+  const k = n => kinds.find(z => z[0].startsWith(n)) || [];
+  ok(k("ANNUAL FEE")[1] === "cardFee" && k("ANNUAL FEE")[2] === "Credit Card Charges", "an annual fee: card fee, to Credit Card Charges");
+  ok(k("IGST @18% ON ANNUAL FEE")[1] === "cardGst" && k("IGST @18% ON ANNUAL FEE")[2] === "Input IGST" && k("IGST DB @ 18.00%")[2] === "Input IGST", "IGST 18% on the fee: to Input IGST");
+  ok(k("FINANCE CHARGES")[2] === "Finance Charges" && k("EMI INTEREST")[2] === "Finance Charges" && k("IGST ON EMI INTEREST")[2] === "Input IGST", "finance charges and EMI interest: Finance Charges; GST on them: Input IGST");
+  ok(k("LATE PAYMENT FEE")[2] === "Late Payment Fees" && k("IGST ON LATE PAYMENT FEE")[2] === "Input IGST", "a late payment fee: Late Payment Fees, its GST: Input IGST");
+  ok(k("EMI PRINCIPAL")[1] === "cardEmi" && k("EMI PRINCIPAL")[2] === "Card EMI Loan" && k("EMI CONVERSION")[2] === "Card EMI Loan", "EMI conversion and principal: to the card's EMI loan ledger");
+  ok(k("CASHBACK")[2] === "Cashback Received" && k("FUEL SURCHARGE WAIVER")[1] === "cardFee", "cashback: Cashback Received; a surcharge waived: a card fee (reversed)");
+  ok(k("NEFT PAYMENT RECEIVED")[1] === "cardPay" && k("NEFT PAYMENT RECEIVED")[2] === "Demo Bank A/c" && k("BBPS PAYMENT")[2] === "Demo Bank A/c", "the payment of the card: from the client's one bank account with a ledger, Demo Bank A/c");
+  ok(k("AMAZON PAY INDIA")[1] === "" && k("FLIPKART")[2] === "", "an ordinary purchase is left to the bank code's own suggestions (rules, history, names)");
+  const pb = X.cardPattern({id: "stb-2", narr: "NEFT DR-HDFC CARD 1234 BILLDESK", debit: 5000, credit: 0}, C.co);
+  ok(pb && pb.ledger === "HDFC Credit Card 1234", "a bank line paying the card (its last 4 digits and 'card'): suggested to the card's ledger (" + JSON.stringify(pb) + ")");
+  ok(!X.cardPattern({id: "stb-3", narr: "UPI/1234/CAFE", debit: 50, credit: 0}, C.co), "a bank line with the same 4 digits but no word of a card: nothing");
+
+  console.log("6. fingerprints without a balance, overlap");
+  const keys = {}, stmts = [{id: "s1"}];
+  const a1 = X.bankNewRows(h.rows.map(r => Object.assign({}, r)), acc, keys, stmts, "s1", "Sample Traders");
+  Object.assign(keys, a1.nk);
+  ok(a1.rows.length === 10 && a1.rows.every(r => r.fp.split("|")[4] === ""), "the first statement: 10 lines, fingerprints without a balance (" + a1.rows[0].fp + ")");
+  stmts.push({id: "s2"});
+  const a2 = X.bankNewRows(csv2.rows.map(r => Object.assign({}, r)), acc, keys, stmts, "s2", "Sample Traders");
+  ok(a2.dupRows === 2 && a2.rows.length === 3 && a2.rows.every(r => r.date >= "2026-10-18"), "the next statement printed the last two lines again: only its 3 new lines are added (" + a2.dupRows + " already here)");
+  const two = ic.rows.filter(r => r.narr === "SAME CAFE PUNE").map(r => Object.assign({}, r)), k2 = {}, n2 = X.bankNewRows(two, acc, k2, [{id: "s3"}], "s3", "x");
+  ok(n2.rows.length === 2 && n2.rows[0].fp !== n2.rows[1].fp && /\|2$/.test(n2.rows[1].fp), "two same lines of one day: both kept, the second with its count");
+  Object.assign(k2, n2.nk); const n3 = X.bankNewRows(two.slice(0, 1).map(r => Object.assign({}, r)), acc, k2, [{id: "s3"}, {id: "s4"}], "s4", "x");
+  ok(n3.rows.length === 0 && n3.dupRows === 1, "matched occurrence by occurrence against a later file");
+  // the account: a card statement is never a bank account's, nor the other way
+  ok(!X.bankAccIs(bank, {acct: "XXXXXXXXXXXX4321", card: {}}, "4321") && X.bankAccIs(acc, {acct: "XXXXXXXXXXXX1234", card: {}}, "1234") && !X.bankAccIs(acc, {acct: "XXXX1234"}, "1234") && X.bankAccIs(bank, {acct: "50100123454321", ifsc: "DEMO0001234"}, "4321"), "a card statement finds only the card; a bank statement only the bank account (the same last 4 digits)");
+
+  console.log("7. the payment of the card, posted once");
+  X.__b = {cid: "c1", cur: "stb", stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows: []};
+  const bl = {id: "stb-9", date: "2026-10-01", narr: "NEFT DR-HDFC CARD 1234 BILLDESK", debit: 10000, credit: 0, fp: "fpb9", ledger: "HDFC Credit Card 1234", state: "ready"};
+  X.learnRows([bl], "sent");
+  ok((C.co.cardPaid || []).length === 1 && C.co.cardPaid[0].a === "ba1" && C.co.cardPaid[0].d === "out", "the bank side posted: recorded as the payment of the card (" + JSON.stringify(C.co.cardPaid) + ")");
+  const cl = {id: "stc-9", date: "2026-10-02", narr: "BBPS PAYMENT RECEIVED", debit: 0, credit: 10000, fp: "fpc9", ledger: "Demo Bank A/c", state: "ready"}, other = {id: "stc-10", date: "2026-10-02", narr: "OFFICE CHAIRS", debit: 10000, credit: 0, fp: "fpc10", ledger: "Computer Expenses", state: "ready"};
+  X.__b = {cid: "c1", cur: "stc", stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows: [cl, other]};
+  X.__toasts = [];
+  const got = await X.postBankToTally();
+  ok(cl.state === "intally" && /posted by FinCom from the statement of Demo Bank ··4321/.test(cl.tallyHow) && other.state === "ready" && got === "orig", "posting the card statement: its payment line is In Tally already, not posted again; the other lines go (" + cl.tallyHow + ")");
+  ok(X.__toasts.some(t => /1 card payment is already in Tally/.test(t)), "and it is said (" + X.__toasts + ")");
+  const cl2 = Object.assign({}, cl, {id: "stc-11", fp: "fpc11", state: "ready"});
+  X.__b.rows = [cl2]; await X.postBankToTally();
+  ok(cl2.state === "ready", "one posting pairs with one line only: a second line of the same amount still goes");
+  // the other way round: the card side first
+  C.co.cardPaid = []; C.co.cardPaidUsed = {};
+  X.__b = {cid: "c1", cur: "stc", stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows: []};
+  X.learnRows([Object.assign({}, cl, {state: "sent"})], "sent");
+  const bl2 = Object.assign({}, bl, {state: "ready", date: "2026-09-30"});
+  X.__b = {cid: "c1", cur: "stb", stmts: [{id: "stb", acctId: "ba1"}, {id: "stc", acctId: "bc1", kind: "card"}], rows: [bl2]};
+  await X.postBankToTally();
+  ok(bl2.state === "intally" && /HDFC Bank ··1234/.test(bl2.tallyHow), "posting the bank statement after the card's: the bank's line to the card is In Tally already (" + bl2.tallyHow + ")");
+  const far = Object.assign({}, bl, {id: "stb-12", fp: "fpb12", state: "ready", date: "2026-11-20"}); X.__b.rows = [far]; await X.postBankToTally();
+  ok(far.state === "ready", "a payment of the same amount weeks apart is not the same payment");
+  // a card statement not yet said to be a card: nothing posted
+  C.co.bankAccounts.push({id: "bc9", bank: "Axis Bank", last4: "7777", kind: "card?"});
+  X.__b = {cid: "c1", cur: "stq", stmts: [{id: "stq", acctId: "bc9", kind: "card"}], rows: [{id: "stq-1", state: "ready", ledger: "Computer Expenses", debit: 5, credit: 0, date: "2026-10-01"}]};
+  X.__toasts = []; const g2 = await X.postBankToTally();
+  ok(g2 === undefined && X.__toasts.some(t => /first say whether Axis Bank ··7777 is a credit card/.test(t)) && X.bankSendWhy(X.__b.rows[0], X.__b) === "card?", "a statement whose account is asked about is not posted until answered (" + X.__toasts + ")");
+
+  console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
+  process.exit(fails ? 1 : 0);
+})();

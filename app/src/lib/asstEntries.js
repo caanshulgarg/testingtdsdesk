@@ -19,6 +19,8 @@
 // Nothing here posts by itself: post() runs only from the person's click on the preview.
 import "../../../src/js/99-screen-parts.js";
 import "../../../src/js/96-bank-sent-heal.js";
+// (a credit card's lines are posted with the card's vouchers: src/js/96-bank-card.js)
+import "./bankCard.js";
 import "../../../src/js/98-link-record.js";
 import "../../../src/js/97-postto-link.js";
 /* global S, INR, tallyPostSign, Cloud, TCloud, CloudTally, CloudJobs, Bridge, xesc, toTallyDate, remoteIdFor, num, r2, ledNm, choiceGet, postToProblem, postReasonFor, tallySign, canPostTally, saveFile, fmtDate */

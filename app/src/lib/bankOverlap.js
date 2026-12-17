@@ -4,4 +4,6 @@
 import "../../../src/js/96-bank-overlap.js";
 // the upload's answers (src/js/96-bank-upload-say.js): every file uploaded ends with one plain answer that stays
 import "../../../src/js/96-bank-upload-say.js";
+// credit cards (src/js/96-bank-card.js): a card statement uploaded from anywhere is read and filed as a card's
+import "./bankCard.js";
 export const BankOverlap = globalThis.BankOverlap;

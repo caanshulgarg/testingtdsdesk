@@ -117,6 +117,7 @@
  "96-bank-neardup.js",
  "96-bank-newled.js",
  "96-not-in-tally.js",
+ "96-bank-card.js",
  "97-postto-link.js",
  "98-link-record.js",
  "98-post-register.js",
