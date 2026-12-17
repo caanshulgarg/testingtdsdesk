@@ -4,7 +4,6 @@ import { useState } from "react";
 import DropZone from "./DropZone.jsx";
 import { ReadingCheck, UploadOptions } from "./Reading.jsx";
 import Button from "./Button.jsx";
-import FormatLink from "./FormatLink.jsx";
 // pasted bills and Unsorted uploads moved to a client (src/js/99, kept out of legacy.js)
 import "../../../src/js/99-bill-suppliers.js";
 
@@ -15,7 +14,6 @@ export default function UploadBlock() {
     <DropZone mode="company" label={"Upload invoices for " + co.name}>
       <strong>Drop {co.name}’s bills here</strong><div className="note">Any number of PDFs, JPGs or photos; or use <b>Upload bills</b> at the top right</div>
     </DropZone>
-    <p className="note" data-fincom-format="purchase" style={{ margin: "6px 0 0" }}>A purchase register in Excel? <FormatLink kind="purchase" /> (Excel): {"filled in and uploaded here, it is read directly, with no columns to match."}</p>
     <ReadingCheck />
     {f && <p className="note" style={{ margin: "6px 0 0" }}>Read free for this client: <b>{f.pct}%</b> of {f.n} bills ({f.google} by Google OCR, {f.claude} by Claude)</p>}
     <UploadOptions />

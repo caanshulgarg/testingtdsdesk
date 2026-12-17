@@ -118,5 +118,24 @@ ok(T.dropExample("payroll", grid, hi, o).dropped === 0, "filled rows are never t
 const ex = PS.check(PS.apply(T.payrollRule(PS.uniqHead(gx[0]).map(String), "", PS), gx, 0, {}).rows);
 ok(ex.ok, "the example row itself adds up");
 
+// ---- 5. review of 43de28ddc
+// a statutory head as an Earning or Deduction column: never read as an ordinary pay head (24Q would miss the income tax)
+for (const bad of ["Deduction: TDS", "Deduction: Income Tax", "Deduction: Professional Tax", "Deduction: PF", "Deduction: ESIC", "Earning: PF (employer)"]) {
+  const hs = head.slice(0, at("Net pay") - 1).concat([bad], head.slice(at("Net pay") - 1)), r = T.recognise("payroll", hs);
+  ok(!r.ok && r.near && /“TDS \(income tax\)”/.test(r.note) && r.note.includes("“" + bad + "”"), "“" + bad + "” is not read as a pay head of FinCom's format: " + r.note);
+}
+// the same pay head twice (uniqHead marks the second "(2)"): not FinCom's format, said
+const tw = PS.uniqHead(head.slice(0, at("Gross pay") - 1).concat(["Earning: Basic Salary"], head.slice(at("Gross pay") - 1))).map(String);
+const rt = T.recognise("payroll", tw);
+ok(!rt.ok && rt.near && /“Earning: Basic Salary” twice/.test(rt.note), "a pay head column twice is not FinCom's format: " + rt.note);
+// a workbook with another sheet of rows besides the format's: the usual "Which worksheet?"
+{ const wb = T.makeBook(ExcelJS, "payroll", o); const ws = wb.addWorksheet("October"); ws.getCell("A1").value = "Name"; ws.getCell("B1").value = "Net"; ws.getCell("A2").value = "X"; ws.getCell("B2").value = 1;
+  const buf = await wb.xlsx.writeBuffer(), b = await PS.readBook({ name: "x.xlsx", arrayBuffer: async () => buf }, XLSX);
+  ok(!b.fincom && b.sheets.map((x) => x.n).includes("October") && !b.sheets.map((x) => x.n).includes("FinCom") && b.sheets.length >= 2, "another sheet with rows: no sheet picked by the marker, the person is asked (" + b.sheets.map((x) => x.n) + ")"); }
+// the Month column left blank: the page's month decides, and a month picked later reads it again
+const gm = grid.map((r, i) => (i ? r.map((c, j) => (j === at("Month") - 1 ? "" : c)) : r));
+ok(T.monthBlank(gm, hi) && !T.monthBlank(grid, hi), "a Month column left blank is told apart from one filled in");
+ok(PS.check(PS.apply(rule, gm, hi, { month: "202611" }).rows).months.join() === "202611", "… and read for the month picked");
+
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

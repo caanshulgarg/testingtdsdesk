@@ -1291,7 +1291,8 @@ function PayrollFor({ co }) {
     // the month on the page kept already: the month picked opened as it is kept, or a fresh start
     if (st && (st.how === "kept" || kept)) { if (k) openKept(m, k.rows); else { setSt(null); setKept(false); setOpen1(false); setOpen2(false); } return; }
     setKept(false);
-    if (st && st.step === "read" && st.rule && st.grid && !(st.rule.map || {}).month && !(st.rule.map || {}).date) { setSt(Object.assign({}, st, PS.apply(st.rule, st.grid, st.hi, { month: m }))); return; }
+    // (FinCom's format with its Month column blank: the month picked reads it again too)
+    if (st && st.step === "read" && st.rule && st.grid && ((!(st.rule.map || {}).month && !(st.rule.map || {}).date) || (st.how === "fincom" && UT.monthBlank(st.grid, st.hi)))) { setSt(Object.assign({}, st, PS.apply(st.rule, st.grid, st.hi, { month: m }))); return; }
     if (k && !st) openKept(m, k.rows);
   };
   const once = month && (co.payrollJournal || {})[month];

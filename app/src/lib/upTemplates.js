@@ -129,13 +129,21 @@ export function recognise(kind, head, marker) {
   const extra = kind === "payroll" ? (x) => /^(earning|deduction):/i.test(x) && cleanHead(x.replace(/^[^:]*:/, "")) : () => false;
   const missing = fixed.filter((f, i) => !names.includes(fixedN[i]));
   const twice = fixed.filter((f, i) => names.filter((n) => n === fixedN[i]).length > 1);
+  // (review of 43de28ddc) a pay head column twice ("Earning: Basic" and, as uniqHead marks it, "Earning: Basic (2)") is
+  // never read as two pay heads; and a statutory head (TDS, PT, PF, ESI) has its own column, never an Earning or Deduction
+  // one (income tax out of the TDS column would be missing from 24Q)
+  const ph = kind === "payroll" ? h.filter((x) => /^(earning|deduction):/i.test(x)) : [];
+  const phKey = (x) => norm(x.replace(/ \(\d+\)$/, ""));
+  ph.forEach((x, i) => { const k = phKey(x); if (ph.findIndex((y) => phKey(y) === k) < i && !twice.includes(x.replace(/ \(\d+\)$/, ""))) twice.push(x.replace(/ \(\d+\)$/, "")); });
+  const stat = ph.filter((x) => STAT.test(x.replace(/^[^:]*:/, "")));
   const other = h.filter((x) => norm(x) && !fixedN.includes(norm(x)) && !extra(x));
   const earn = kind === "payroll" ? h.filter((x) => /^earning:/i.test(x) && extra(x)) : [];
-  if (!missing.length && !twice.length && !other.length && (kind !== "payroll" || earn.length)) return { ok: true, kind };
-  const near = !!(marker && marker.kind === kind) || (fixed.length - missing.length) / fixed.length >= 0.6;
+  if (!missing.length && !twice.length && !other.length && !stat.length && (kind !== "payroll" || earn.length)) return { ok: true, kind };
+  const near = !!(marker && marker.kind === kind) || (fixed.length - missing.length) / fixed.length >= 0.6 || stat.length > 0;
   if (!near) return { ok: false, near: false, note: "" };
   const why = [missing.length ? "no column " + list(missing.map(q)) : "", other.length ? "a column FinCom’s format does not have: " + list(other.map(q)) : "",
-    twice.length ? list(twice.map(q)) + " twice" : "", kind === "payroll" && !earn.length && !missing.length ? "no “Earning: …” column" : ""].filter(Boolean);
+    twice.length ? list(twice.map(q)) + " twice" : "", kind === "payroll" && !earn.length && !missing.length ? "no “Earning: …” column" : "",
+    stat.length ? list(stat.map(q)) + " as a pay head column: TDS, professional tax, PF and ESI each have their own column (“TDS (income tax)”, “Professional tax”, “PF (employee)”, “ESI (employee)”, “PF (employer)”, “ESI (employer)”): use those" : ""].filter(Boolean);
   return { ok: false, near: true, missing, other, note: "This looks like FinCom’s " + NAME[kind] + " format, but it has " + list(why) + ". So it is read by matching its columns, as any other sheet; download FinCom’s format again to have it read directly." };
 }
 
@@ -166,11 +174,22 @@ export function markerOf(sheets) {
   }
   return null;
 }
+// the hidden marker sheet itself: never a sheet to choose
+export const isMarker = (s) => String(s && s.n) === MARK_SHEET && String((((s && s.grid) || [])[0] || [])[0] || "").trim() === MARK;
 // the workbook's sheet to read, by its marker (no "Which worksheet?" for FinCom's own workbook): {n, grid} or null
+// (review of 43de28ddc) only when no other sheet has rows: a sheet added to the workbook ("October") is asked about as before
+const rowsIn = (s) => ((s && s.grid) || []).filter((r) => (r || []).some((c) => String(c == null ? "" : c).trim() !== "")).length;
 export function dataSheet(sheets, kind) {
   const m = markerOf(sheets);
   if (!m || (kind && m.kind !== kind)) return null;
-  return (sheets || []).find((s) => s.n === m.data) || null;
+  const own = (sheets || []).find((s) => s.n === m.data);
+  if (!own || (sheets || []).some((s) => s !== own && s.n !== MARK_SHEET && s.n !== "How to fill" && rowsIn(s) > 1)) return null;
+  return own;
+}
+// the salary format's Month column left blank on every row (the month picked on the page decides, and may be changed)
+export function monthBlank(grid, hi) {
+  const head = ((grid || [])[hi] || []).map(norm), i = head.indexOf("month");
+  return i >= 0 && (grid || []).slice(hi + 1).every((r) => !r || String(r[i] == null ? "" : r[i]).trim() === "");
 }
 // the example row as it came in the download (every figure and word the same): taken out, and said
 // (a figure as a figure, "10,000.00" or 10000 alike; the dates and the month are not compared: they read differently by

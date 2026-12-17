@@ -21,7 +21,7 @@ const lib = (f) => fs.readFileSync(path.join(__dirname, "..", "app", "src", "lib
 vm.runInContext(lib("layoutKeys.js").replace(/^export default .*$/gm, "").replace(/^export /gm, ""), C);
 // FinCom's formats: as the engine finds them in the page (its import), here on globalThis.UpTemplates
 vm.runInContext("var UpTemplates = (function(){ " + lib("upTemplates.js").replace(/^export (const|function|async function) (\w+)/gm, (m, k, n) => k + " " + n).replace(/^export /gm, "") +
-  "\n return {recognise, registerFmt, markerOf, dataSheet, dropExample, makeBook, headsOf, COLS}; })();", C);
+  "\n return {recognise, registerFmt, markerOf, dataSheet, isMarker, dropExample, makeBook, headsOf, COLS}; })();", C);
 vm.runInContext(lib("registers.js").replace(/^import .*$/gm, ""), C);
 const F = C.SheetFmt, T = C.UpTemplates, ExcelJS = require(path.join(__dirname, "..", "assets", "exceljs.min.js"));
 const co = {id: "c1", name: "ZZ Made Up Client", gstin: "27AAFCZ9999K1Z5", sheetFormats: []};
@@ -127,6 +127,19 @@ const SALES = [
   const plain = {name: "other.csv", type: "text/csv", text: async () => "Date,Bill No,Party,GSTIN,Taxable,IGST,Total\n07/10/2026,A1,Someone,,100,18,118\n"};
   u = await run(plain, "purchase");
   ok(u.seen.includes("ai") && !u.st.fincomNote, "any other sheet: the matching as before, no note");
+
+  console.log("5. review of 43de28ddc");
+  // the invoice number column renamed: never read by the generic GST sales register rule (it drops the ledgers and Our
+  // GSTIN); the matching the note promises
+  const renNo = {edit: (ws, H) => { ws.getRow(1).getCell(H.indexOf("Invoice no.") + 1).value = "Invoice number"; }};
+  const rn = await F.read(await upload("sales", SALES, renNo)), rh = rn.grid[F.head(rn.grid)].map(String);
+  ok(!F.builtin(rh, "sales") && !(F.find(rh, "Sales", "c1", "sales") || {fmt: {}}).fmt.builtin, "“Invoice number” for “Invoice no.”: no built-in rule takes it");
+  u = await run(await upload("sales", SALES, renNo), "sales");
+  ok(u.st.how !== "builtin" && u.seen.includes("ai") && /no column “Invoice no.”/.test(u.st.fincomNote || ""), "… it goes to the matching, and the note says so (" + u.st.how + ")");
+  // another sheet of rows besides the format's: the usual "Which worksheet?"
+  const fo = await upload("sales", SALES, {edit: (ws) => { const o2 = ws.workbook.addWorksheet("October"); o2.getCell("A1").value = "Date"; o2.getCell("B1").value = "Invoice"; o2.getCell("A2").value = "x"; o2.getCell("B2").value = "y"; }});
+  const ro = await F.read(fo);
+  ok(!ro.fincom && (ro.sheets || []).some((x) => x.n === "October") && !(ro.sheets || []).some((x) => x.n === "FinCom"), "another sheet with rows: no sheet picked by the marker; the person is asked (" + (ro.sheets || []).map((x) => x.n) + ")");
 
   console.log(fails ? fails + " FAILED" : "all passed");
   process.exit(fails ? 1 : 0);

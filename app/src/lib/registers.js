@@ -143,7 +143,13 @@ const SheetFmt = {
   builtin(head, side){
     // FinCom's own register format, its very headings (upTemplates.js): read by its columns, nothing to match
     const U = upt();
-    if (U && (side === "sales" || side === "purchase") && U.recognise(side, head).ok) return U.registerFmt(side, head);
+    if (U && (side === "sales" || side === "purchase")){
+      const r = U.recognise(side, head);
+      if (r.ok) return U.registerFmt(side, head);
+      // (review of 43de28ddc) one like it, a column renamed or taken out: the matching its note promises, never a rule
+      // that reads a few of its columns ("Invoice number" made it the generic GST sales register, without its ledgers)
+      if (r.near) return null;
+    }
     const kind = MarketRead.detect(head);
     if (kind && side === "sales") return {id: "builtin:" + kind, name: ({amazon: "Amazon tax report", flipkart: "Flipkart sales report", shopify: "Shopify orders", generic: "GST sales register"})[kind], builtin: kind, side: "sales"};
     const h = head.map(x => this.norm(x)), has = n => h.some(x => x === n || x.includes(n));
@@ -718,6 +724,7 @@ const SheetFmt = {
       // FinCom's own register format: its data sheet, by the hidden marker (its How to fill is no sheet to choose)
       const U = upt(), mk = U && U.markerOf(sheets), own = mk && U.dataSheet(sheets);
       if (own) return {kind: "grid", grid: own.grid, sheet: own.n, fincom: mk};
+      if (mk) sheets.splice(sheets.findIndex(x => U.isMarker(x)), 1);
       // a GSTR-2B workbook: its B2B sheet and its B2B-CDNR sheet (credit and debit notes) are both read; its amendment
       // sheets (B2BA, CDNRA) are named, to be looked at by a person, never posted by themselves
       const by = re => sheets.find(x => re.test(String(x.n).trim()) && x.grid.length > 1);

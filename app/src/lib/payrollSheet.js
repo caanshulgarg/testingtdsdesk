@@ -29,7 +29,7 @@
 import { tabKey, tabKeyWas, headSet, overlap, FIRM_NEAR, CLOSEST } from "./layoutKeys.js";
 import { sheetMonth } from "../../../server/_shared/nightchecks.js";
 // FinCom's own salary format's workbook: its salary sheet found by the hidden marker
-import { dataSheet } from "./upTemplates.js";
+import { dataSheet, isMarker } from "./upTemplates.js";
 
 export const FIELDS = [
   ["name", "Employee name"], ["code", "Employee code"], ["pan", "PAN"], ["days", "Days paid"], ["month", "Month"], ["date", "Pay date"],
@@ -271,7 +271,7 @@ export async function readBook(file, xlsx) {
     // FinCom's own salary format (upTemplates.js): its salary sheet, by its hidden marker (How to fill is no sheet to choose)
     const own = dataSheet(every, "payroll");
     if (own) return { sheets: [own], fincom: true };
-    const sheets = every.filter((x) => x.grid.filter((r) => (r || []).some((c) => String(c == null ? "" : c).trim() !== "")).length > 1);
+    const sheets = every.filter((x) => !isMarker(x) && x.grid.filter((r) => (r || []).some((c) => String(c == null ? "" : c).trim() !== "")).length > 1);
     return { sheets: sheets.length ? sheets : [{ n: wb.SheetNames[0], grid: X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }) }] };
   }
   const g = await readGrid(file, xlsx);

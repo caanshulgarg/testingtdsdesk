@@ -40,7 +40,7 @@ def fill(src, dst, rows, drop=None):
     """the downloaded Excel filled in: the example row replaced by rows ({heading: value}); drop: a heading taken out"""
     wb = openpyxl.load_workbook(src); ws = wb.worksheets[0]; H = heads(ws)
     for i, r in enumerate(rows):
-        for j, h in enumerate(H): ws.cell(row=i + 2, column=j + 1, value=r.get(h))
+        for j, h in enumerate(H): ws.cell(row=i + 2, column=j + 1).value = r.get(h)   # (None clears the example's cell)
     if drop: ws.delete_cols(H.index(drop) + 1)
     wb.save(dst); return dst
 def download(pg, sel, name):
@@ -62,9 +62,7 @@ with sync_playwright() as p:
     panel = lambda: pg.inner_text("#app [data-sheet-panel]") if pg.locator("#app [data-sheet-panel]").count() else ""
 
     print("1. Purchase")
-    E("() => { S.step = 'collect'; render(); }"); W(800)
-    ok(pg.locator("#app [data-fincom-format=purchase] [data-fincom-dl=purchase]").count() == 1, "the upload box: Download FinCom's format")
-    shot(pg, "purchase-upload-box", "#app .collect-card")
+    # (the Collect upload box is in the app's first file: the link is on the Purchase page itself, which comes in its own file)
     E("() => goStep('review', 'bills')"); W(900)
     ok(pg.locator("#app button[data-fincom-dl=purchase]").count() >= 1, "the Purchase page: Download FinCom's format")
     shot(pg, "purchase-page")
@@ -139,6 +137,13 @@ process.stdout.write(JSON.stringify(booksOf(gstRows({ ym: "202610", filed: "", e
     ok(pg.locator("[data-step=read][data-how=fincom]").count() == 1 and "Read directly as “FinCom’s salary format” · nothing to match, no AI" in rd and E("window.__pai.length") == 0, "uploaded: read directly, no layout to match, no AI (%s)" % rd.split("\n")[0])
     ok("Oct 2026" in rd and "2 employees" in rd and "₹58,800" in rd and "Adds up" in rd, "Oct 2026, 2 employees, gross ₹58,800, adds up")
     shot(pg, "payroll-read-directly")
+    # (review of 43de28ddc) the Month column left blank: the month picked on the page reads it, and a month picked later again
+    f6 = fill(path, os.path.join(tmp, "salary-nomonth.xlsx"), [dict(emp("E1", "Kiran Rao", "ABCPR1234K", 25000, 10000, 5000, 400, 1500, 200, 1800), Month=None)])
+    pg.set_input_files("[data-step-upload] [data-sheet-in]", f6); pg.wait_for_selector("[data-step=read][data-how=fincom]", timeout=10000); W(500)
+    m1 = pg.inner_text("[data-step=read]")
+    pg.fill("[data-sheet-month] input", "2026-09"); W(600)
+    m2 = pg.inner_text("[data-step=read]")
+    ok("Sep 2026" not in m1 and "Sep 2026" in m2 and "Adds up" in m2, "the Month column blank: read for the month on the page, and again for the month picked (%s → %s)" % (m1.replace("\n", " | ")[:160], m2.replace("\n", " | ")[:160]))
     f5 = fill(path, os.path.join(tmp, "salary-oct-less.xlsx"), [emp("E1", "Kiran Rao", "ABCPR1234K", 25000, 10000, 5000, 400, 1500, 200, 1800)], drop="Days paid")
     pg.set_input_files("[data-step=read] ~ * [data-sheet-in], [data-step-upload] [data-sheet-in]", f5); pg.wait_for_selector("[data-step=map]", timeout=10000); W(600)
     note = pg.inner_text("[data-fincom-note]") if pg.locator("[data-fincom-note]").count() else ""
