@@ -636,6 +636,22 @@ try:
     c, r = as_orig({"kind": "posts_update", "version": "2.5.21", "bridge": OB, "id": "pr1", "status": "taken", "done": 0, "seq": 3, "message": "Waiting for Tally (made up)", "results": [], "items": []})
     tm = row("pr1").get("timing") or {}
     ok(c == 200 and not tm.get("handoverNeed") and not tm.get("handoverOk") and tm.get("pauses") == 1, "the first bridge's report: the owner's ask and word dropped, the rest kept (%s %s; %s)" % (c, r, tm))
+    # (final review, item 1) the same ask still live: its time kept whatever the words became (migration 174's 4a writes
+    # "Still waiting after 6 hours ..." every minute once it waited 6 hours: left as they are, the two never take turns);
+    # other words: the ask's words written back, its time kept; the owner's click for that time still taken
+    c, r = one("pr4"); dorig["info"]["bridges"][ORIG] = {"at": "2026-12-01T00:00:00Z", "version": "2.5.21"}
+    c, r = take()
+    a0 = need("pr4").get("at"); w0 = row("pr4")["message"]
+    ok(a0 and w0.startswith("Waiting: another computer of the firm"), "(item 1) asked (%s; %s)" % (need("pr4"), w0[:80]))
+    SIX = "Still waiting after 6 hours (since 17-Dec-2026 01:00 IST) for the FinCom Bridge that started it, which started it (it is never posted from another computer). Open ZZ HERON CO in Tally there."
+    row("pr4")["message"] = SIX; v0 = row("pr4")["row_version"]
+    time.sleep(1.1); c, r = take(); c, r = take()
+    ok(need("pr4").get("at") == a0 and row("pr4")["message"] == SIX and row("pr4")["row_version"] == v0, "(item 1) the 6-hour words: the ask's time kept, nothing written (%s; v%s/%s)" % (need("pr4"), v0, row("pr4")["row_version"]))
+    row("pr4")["message"] = "Waiting for Tally (made up)"
+    c, r = take()
+    ok(need("pr4").get("at") == a0 and row("pr4")["message"] == w0, "(item 1) other words: the ask's words written back, its time kept (%s; %s)" % (need("pr4"), row("pr4")["message"][:60]))
+    c, r = owner_ok("pr4", at=a0)
+    ok(c == 200 and ((row("pr4").get("timing") or {}).get("handoverOk") or {}).get("needAt") == a0, "(item 1) the owner's click for the ask shown: taken (%s %s)" % (c, r))
     # 2: post_ok refuses the first bridge a posting waiting for it, unchanged 30 minutes: it takes it again first
     for j_ in F.T["tally_post_jobs"]:
         if j_["id"][:2] in ("pb", "pr") and j_["status"] in ("waiting", "taken"): j_["status"] = "done"
@@ -657,6 +673,24 @@ try:
     ok(not r.get("handover") or r["handover"].get("id") != "pr2", "so no take-over is offered for it now (%s)" % r)
     c, r = as_orig({"kind": "posts_take", "version": "2.5.21", "bridge": OB})
     ok(c == 200 and (r.get("job") or {}).get("id") == "pr2" and row("pr2")["status"] == "taken", "and the first bridge takes it again (%s)" % (r.get("job") or {}).get("id"))
+    # (final review, item 4) the same stopped report, late, after the bridge took it again: put back to waiting for that
+    # bridge (not left taken until the 2-hour requeue)
+    c, r = as_orig({"kind": "posts_update", "version": "2.5.21", "bridge": OB, "id": "pr2", "status": "taken", "done": 2, "seq": 4,
+                    "message": "Stopped by FinCom before part 1 of 1 was sent: This posting waited in FinCom's queue for 30 minutes or more, so this FinCom Bridge takes it from the queue again before it sends any more of it; nothing more is sent until then.",
+                    "results": [{"id": "h1", "ok": True, "byReply": True, "state": "posted", "vchId": "101"}, {"id": "h2", "ok": True, "byReply": True, "state": "posted"}],
+                    "items": [{"id": "h1", "state": "posted"}, {"id": "h2", "state": "posted"}, {"id": "h3", "state": "waiting"}]})
+    j_ = row("pr2")
+    ok(c == 200 and j_["status"] == "waiting" and j_["taken_by"] == ORIG and j_["device_id"] == "d-orig" and "takes it from the queue again" in j_["message"],
+       "(item 4) the late retake report on the posting taken again: waiting for the same bridge (%s %s; %s %s)" % (c, r, j_["status"], j_["message"][:80]))
+    c, r = as_orig({"kind": "posts_take", "version": "2.5.21", "bridge": OB})
+    ok(c == 200 and (r.get("job") or {}).get("id") == "pr2" and row("pr2")["status"] == "taken", "(item 4) and taken by it again at once (%s)" % (r.get("job") or {}).get("id"))
+    # another bridge's late report of the kind on a posting taken: not put back
+    row("pr2")["taken_by"] = OTHER
+    c, r = as_orig({"kind": "posts_update", "version": "2.5.21", "bridge": OB, "id": "pr2", "status": "taken", "done": 2, "seq": 4,
+                    "message": "Stopped by FinCom before part 1 of 1 was sent: This posting waited in FinCom's queue for 30 minutes or more, so this FinCom Bridge takes it from the queue again before it sends any more of it; nothing more is sent until then.",
+                    "results": [], "items": []})
+    ok(row("pr2")["status"] == "taken" and row("pr2")["taken_by"] == OTHER, "(item 4) not its bridge: never put back by it (%s %s; %s)" % (c, r, row("pr2")["status"]))
+    row("pr2")["taken_by"] = ORIG
     print("== 11. key_check (2.5.16): read only, before the id is bound")
     call({"kind": "beat", "version": "2.5.15", "bridge": ME, "tally": True, "open": [], "companies": []})   # (an earlier bridge's beat recorded its Windows user)
     c, r = call({"kind": "key_check", "version": "2.5.16", "bridge": ME})

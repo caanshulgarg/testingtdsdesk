@@ -1478,10 +1478,20 @@ async function handoverRefuse(j: any, me: string, why: string, missMs = HANDOVER
 // (re-review 1) an ask made before the posting's last take, or one whose word has run out (2 hours) or was for that ended
 // stall, is asked afresh (a new time: the Post page sends the time it showed, and only the current ask's is taken); the
 // old word is dropped with it
+const HANDOVER_SIX_HOURS = "Still waiting after 6 hours (since ";   // (migration 174's 4a, its words' start)
 async function handoverAskOwner(j: any, me: string, needs: string[]) {
   const t = timingOf(j), n = ownerNeedOf(t), words = HANDOVER_ASK_OWNER(String(j.company || "the company"), needs);
   const live = n && needLive(n, j.taken_at), okOld = !!(t.handoverOk && typeof t.handoverOk === "object") && !ownerOk(t, String(t.handoverOk.bridge || ""), [], Date.now(), j.taken_at);
-  if (live && !okOld && n.bridge === me && n.why.join() === needs.join() && String(j.message || "") === words) return;
+  // (final review, item 1) the same ask still live (this bridge, the same reasons): its time kept (the Post page's click
+  // names it), never asked afresh because the words changed. Migration 174's 4a rewrites a posting's words every minute once
+  // it waited 6 hours ("Still waiting after 6 hours ..."): those are left as they are (the Post page asks from the timing),
+  // so the two never take turns; any other words: the ask's words written back, nothing else
+  if (live && !okOld && n.bridge === me && n.why.join() === needs.join()) {
+    const m = String(j.message || "");
+    if (m === words || m.startsWith(HANDOVER_SIX_HOURS)) return;
+    await handoverWrite(j, { message: words }, "owner's ask (words)");
+    return;
+  }
   if (live && !okOld && n.bridge !== me && Date.now() - (Date.parse(n.at) || 0) < 30 * 60000) return;
   const { handoverOk: _old, ...rest } = t as any;
   await handoverWrite(j, { timing: { ...rest, handoverNeed: { at: new Date().toISOString(), bridge: me, why: needs } }, message: words }, "owner's ask");
@@ -6334,6 +6344,16 @@ Deno.serve(sentry.wrap(async (req) => {
           if (c.status === "waiting" && c.taken_by === meU && !c.stop_reason && st === "taken"
             && /^Stopped by FinCom before part \d+ of \d+ was sent: /.test(msg0) && (msg0.includes("could not confirm in time") || msg0.includes(POST_OK_IDLE_MARK))) {
             b.row.status = "waiting"; b.status = "waiting"; b.row.message = String(c.message);
+            return b;
+          }
+          // (final review, item 4) the same "take it from the queue again" report, late, on the posting this same bridge took
+          // again since (taken, not yet running): put back to waiting for this bridge (taken_by kept), so it is taken at once
+          // and not left taken until the 2-hour requeue; 36b's resend guard refusing it: stored as reported (putBack)
+          if (c.status === "taken" && c.taken_by === meU && /^go-[0-9a-f]{6,32}$/.test(meU) && !c.stop_reason && st === "taken"
+            && /^Stopped by FinCom before part \d+ of \d+ was sent: /.test(msg0) && msg0.includes(POST_OK_IDLE_MARK)) {
+            b.putBack = { status: b.row.status, message: b.row.message, bstatus: b.status };
+            b.row.status = "waiting"; b.status = "waiting";
+            b.row.message = s("Put back for the same FinCom Bridge: it takes it from the queue again before it sends any more of it.", 500);
             return b;
           }
           const stopAt = !c.stop_reason && ["taken", "running"].includes(c.status) && st === "taken" && msg0.includes("could not confirm in time") ? /^Stopped by FinCom before part (\d+) of \d+ was sent: /.exec(msg0) : null;

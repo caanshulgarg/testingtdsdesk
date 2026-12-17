@@ -18,12 +18,16 @@ package main
 // No request added, none of a new kind.
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 )
 
 const handoverMaxDates = 7
+
+// someone is typing or clicking in Tally: the look waits (the typing gate), FinCom told "unable" in plain words
+var errHandoverTyping = errors.New("someone is working in Tally now")
 
 // the look in this Tally for the proof's entries: found [{id, guid, masterId}] (FinCom's mark, not cancelled, not Optional)
 // and the dates looked at; an error: a look that failed (nothing decided)
@@ -45,6 +49,10 @@ func handoverLook(port int, company string, proof M) (found []any, looked []stri
 		}
 		if !isTallyDate(d) || contains(looked, d) {
 			continue
+		}
+		// the typing gate: someone working in Tally now: no more looks (nothing decided, asked again later)
+		if typingInTally() {
+			return found, looked, errHandoverTyping
 		}
 		there, e := resentLook(port, company, d)
 		if e != nil {
@@ -157,7 +165,14 @@ func handoverTry(ask M) M {
 	if companyKey(h.name) != companyKey(company) {
 		return refuse("local", "the company with that GUID is open here under another name ("+h.name+")")
 	}
+	// the typing gate: someone working in Tally now: nothing looked at, asked again later
+	if typingInTally() {
+		return refuse("unable", "someone is working in Tally now; asked again later")
+	}
 	found, looked, err := handoverLook(h.port, h.name, proof)
+	if errors.Is(err, errHandoverTyping) {
+		return refuse("unable", "someone is working in Tally now; asked again later")
+	}
 	if err != nil {
 		return refuse("unable", "Tally could not be looked at ("+tallyTrouble(err.Error())+"); asked again later")
 	}

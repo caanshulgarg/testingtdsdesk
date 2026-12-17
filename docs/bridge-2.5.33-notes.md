@@ -82,6 +82,8 @@ did not answer for every date).
 ## Rules kept
 
 No request added, no request kind new: the looks are the FinComTag already on the allow-list (a posting's read, under the
-2 s stop, one request in flight, postings first); only more of them for a posting taken over. The typing gate stays.
+2 s stop, one request in flight, postings first); only more of them for a posting taken over. The typing gate stays:
+someone typing or clicking in Tally before the look, or between its dates, ends it ("unable", asked again later; nothing
+decided). The proof runs without the lock of the postings already on this computer (their reports go on meanwhile).
 Only this computer's own Tally; never tally.ini. No AI. No migration (the watch is kept with the bridge's entry in
 tally_devices.info, the owner's word and the refusals in tally_post_jobs.timing).

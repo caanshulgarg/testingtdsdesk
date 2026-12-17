@@ -1591,8 +1591,19 @@ func cloudPostTakeJobs() (checks []any) {
 			checks = arr(r.json["checks"])
 		}
 		if r.code == 200 && r.json != nil && obj(r.json["job"]) == nil && obj(r.json["handover"]) != nil {
-			if j := handoverTry(obj(r.json["handover"])); j != nil {
-				takeCloudJob(cp, j)
+			// the proof (Tally looks, up to two calls to FinCom) runs without the postings' lock: the reports of the
+			// postings already here go on meanwhile; the lock taken again to start it, the list read afresh
+			cpMu.Unlock()
+			j := handoverTry(obj(r.json["handover"]))
+			cpMu.Lock()
+			if j != nil {
+				// (re-checked under the lock: a job of it started here meanwhile is never started twice)
+				cp = getCloudPosts()
+				if dir, err := jobDir(str(j["id"])); err == nil && exists(filepath.Join(dir, "progress.json")) {
+					writeLog("Posting " + str(j["id"]) + " taken over: already started on this computer; not started twice")
+				} else {
+					takeCloudJob(cp, j)
+				}
 			}
 			return
 		}
