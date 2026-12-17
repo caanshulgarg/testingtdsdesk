@@ -36,8 +36,9 @@ func r2534Method(tk string) string {
 	return str(obj(readObjFile(vnTypesFile(zz))[vnTypeKey(tk)])["method"])
 }
 
-// 1. the method rule: a number for Manual and Automatic (Manual Override), whatever the letter case; none for Automatic,
-// Multi-user Auto and None (Tally numbers it, or keeps no number); the method seen kept for every entry
+// 1. the method rule: a number for Manual, whatever the letter case; none for Automatic, Automatic (Manual Override) (the
+// review of 3287e9cbf: a number FinCom gives could meet Tally's own counter), Multi-user Auto and None; the method seen kept
+// for every entry
 func TestR2534MethodRule(t *testing.T) {
 	f := newStandTally(t)
 	standBridge(t, f, "")
@@ -49,12 +50,12 @@ func TestR2534MethodRule(t *testing.T) {
 		items = append(items, M{"id": x[0], "xml": vnVoucher(x[1], x[0], "")})
 	}
 	o := vnFill(0, zz, items, 10, true)
-	for id, n := range map[string]string{"p1": "PAY/0099", "r1": "42", "u1": "1"} {
+	for id, n := range map[string]string{"p1": "PAY/0099", "u1": "1"} {
 		if o.given[id].no != n {
 			t.Errorf("%s: %q, want %q (%s)", id, o.given[id].no, n, o.why[id])
 		}
 	}
-	for _, id := range []string{"j1", "c1", "s1", "d1"} {
+	for _, id := range []string{"r1", "j1", "c1", "s1", "d1"} {
 		if o.given[id].no != "" || o.why[id] != "" {
 			t.Errorf("%s: Tally numbers it, yet %q / %q", id, o.given[id].no, o.why[id])
 		}
@@ -77,7 +78,7 @@ func TestR2534UnknownRereadThenWhy(t *testing.T) {
 	standBridge(t, f, "")
 	vnKept(t, "20260401", map[string]string{"Payment": "Manual"})
 	var mu sync.Mutex
-	rows := map[string][2]string{"Payment": {"3", "Manual"}, "Payroll": {"7", "Manual"}, "Odd Type": {"9", "Weird"}}
+	rows := map[string][2]string{"Payment": {"3", "Manual"}, "Payroll": {"7", "Manual"}, "Odd Type": {"9", "Weird"}, "Blank Type": {"11", ""}}
 	r2534Types(f, func() map[string][2]string { mu.Lock(); defer mu.Unlock(); return rows })
 	// Payroll not known here: read again, Manual: numbered
 	o := vnFill(f.port, zz, []M{{"id": "pr1", "xml": vnVoucher("Payroll", "pr1", "")}}, 10, true)
@@ -105,6 +106,10 @@ func TestR2534UnknownRereadThenWhy(t *testing.T) {
 	if o.given["w1"].no != "" || !strings.Contains(o.why["w1"], "Weird") || o.method["w1"] != "Weird" {
 		t.Fatalf("an unknown method: %v %q", o.given, o.why["w1"])
 	}
+	// (the review) a type Tally lists with no numbering method: said so, never "did not list"
+	if o := vnFill(f.port, zz, []M{{"id": "b1", "xml": vnVoucher("Blank Type", "b1", "")}}, 10, true); !strings.Contains(o.why["b1"], "lists that voucher type with no numbering method") || o.hold["b1"] {
+		t.Fatalf("listed with no method: %q", o.why["b1"])
+	}
 	// Tally slow: the read stopped at 2 s, said as not known yet (read at the next Update now)
 	f.mu.Lock()
 	f.slow = func(id, body string) time.Duration {
@@ -116,8 +121,17 @@ func TestR2534UnknownRereadThenWhy(t *testing.T) {
 	f.mu.Unlock()
 	t0 := time.Now()
 	o = vnFill(f.port, zz, []M{{"id": "q1", "xml": vnVoucher("Quick Type", "q1", "")}}, 10, true)
-	if el := time.Since(t0); el > 3500*time.Millisecond || o.given["q1"].no != "" || !strings.Contains(o.why["q1"], "not known on this computer yet") {
+	if el := time.Since(t0); el > 3500*time.Millisecond || o.given["q1"].no != "" || !strings.Contains(o.why["q1"], "not known on this computer yet") || o.hold["q1"] {
 		t.Fatalf("Tally slow: %v, %q", el, o.why["q1"])
+	}
+	// (the review) a read that did not finish is not remembered: asked again at the next posting
+	f.mu.Lock()
+	f.slow = nil
+	f.mu.Unlock()
+	time.Sleep(2500 * time.Millisecond) // the stopped request finished at the stand
+	n = f.n(vchTypesID)
+	if o := vnFill(f.port, zz, []M{{"id": "q2", "xml": vnVoucher("Quick Type", "q2", "")}}, 10, true); f.n(vchTypesID) != n+1 || !strings.Contains(o.why["q2"], "did not list") {
+		t.Fatalf("a failed read remembered: %d then %d, %q", n, f.n(vchTypesID), o.why["q2"])
 	}
 	// no Tally to ask (port 0): as 2.5.31, said
 	if o := vnFill(0, zz, []M{{"id": "z1", "xml": vnVoucher("Other Type", "z1", "")}}, 10, true); !strings.Contains(o.why["z1"], "not known on this computer yet") {
@@ -155,7 +169,7 @@ func TestR2534OutlierSeries(t *testing.T) {
 	o := vnFill(0, zz, []M{{"id": "p4", "xml": vnVoucher("Payroll", "p4", "")}}, 10, true)
 	w := o.why["p4"]
 	if o.given["p4"].no != "" || !strings.HasPrefix(w, "Tally numbers Payroll by hand; FinCom could not work out the next number: ") ||
-		!strings.Contains(w, "Tally's Payroll numbers this year go 1–11 and then 132313") || !strings.Contains(w, "set it in Tally or tell FinCom") || len(w) > 300 {
+		!strings.Contains(w, "Tally's Payroll numbers this year go 1–11 and then 132313") || !strings.Contains(w, "set the next number in Tally") || strings.Contains(w, "tell FinCom") || len(w) > 300 || !o.hold["p4"] {
 		t.Fatalf("the outlier through the fill: %v %q", o.given, w)
 	}
 	for _, s := range []string{"Update now", "nightly read", "change number", "has not read yet", "has changes the copy", "not known on this computer yet"} {
@@ -232,5 +246,62 @@ func TestR2534ResultFieldsUploaded(t *testing.T) {
 	}
 	if e := cloudResultOf(M{"id": "b", "ok": true}); e["numberWhy"] != nil || e["numberMethod"] != nil {
 		t.Fatalf("not sent when there is none: %v", e)
+	}
+}
+
+// 6. (the review of 3287e9cbf) a type Tally numbers by hand that no read of Tally gives a number (the outlier): never sent,
+// so Tally holds no copy; off this computer's record; the rest of the part goes
+func TestR2534HeldNotSent(t *testing.T) {
+	td := today()
+	fs := fyStartOf(td)
+	f := newStandTally(t)
+	standBridge(t, f, "")
+	f.add(fs, "Party Q", "Q-1", "made up, read", "-1.00")
+	vnKeptAt(t, fs, map[string]string{"Journal": "Manual"}, f.alter)
+	days := "<ENVELOPE>"
+	for i := 1; i <= 3; i++ {
+		days += vnHead("Journal", fs, strconv.Itoa(i), i)
+	}
+	vnCopy(t, map[string]string{fs: days + vnHead("Journal", fs, "50000", 4) + "</ENVELOPE>"})
+	strip := func(id string) string {
+		return strings.Replace(finVoucher(id, fgParty, "HN-"+id, td, "3.00"), "<VOUCHERNUMBER>HN-"+id+"</VOUCHERNUMBER>", "", 1)
+	}
+	r := postOne(t, "hn1", strip("hn1"))
+	if r["ok"] == true || r["notSent"] != true || !strings.Contains(str(r["numberWhy"]), "does not guess the next number") || !strings.Contains(str(r["message"]), "Tally holds no copy") ||
+		str(r["numberMethod"]) != "Manual" || f.n("Import") != 0 || acceptedInfo("hn1") != nil {
+		t.Fatalf("held back: %v, %d imports", r, f.n("Import"))
+	}
+	// a part with one held back and one FinCom numbered itself: only that one goes
+	res, err := invokeImport(M{"company": zz, "guid": "co-guid-1", "vouchers": []any{M{"id": "hn2", "xml": strip("hn2")}, M{"id": "hn3", "xml": finVoucher("hn3", fgParty, "HN-3", td, "4.00")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := r15Results(res)
+	b := bodiesSince(f, 0, "Import")
+	if rs["hn2"]["notSent"] != true || rs["hn3"]["ok"] != true || len(b) != 1 || strings.Contains(b[0], "TDSDesk:hn2") || !strings.Contains(b[0], "TDSDesk:hn3") || acceptedInfo("hn2") != nil {
+		t.Fatalf("a mixed part: %v; %d imports", rs, len(b))
+	}
+	// through a job: the held one ends with its own result, the job goes on
+	p := r15Job(t, "job-r2534-held", []any{M{"id": "hn4", "xml": strip("hn4")}, M{"id": "hn5", "xml": finVoucher("hn5", fgParty, "HN-5", td, "5.00")}})
+	jr := r15Results(p)
+	if jr["hn4"]["notSent"] != true || jr["hn5"]["ok"] != true || !strings.Contains(str(jr["hn4"]["numberWhy"]), "does not guess") {
+		t.Fatalf("a job: %v", jr)
+	}
+	for _, x := range bodiesSince(f, 0, "Import") {
+		if strings.Contains(x, "TDSDesk:hn4") {
+			t.Fatal("hn4 went to Tally")
+		}
+	}
+}
+
+// 7. (the review) this computer keeps no copy: numbering is ruled out, so the voucher types are not read again for it
+func TestR2534NoRereadWithoutCopy(t *testing.T) {
+	f := newStandTally(t)
+	standBridge(t, f, "")
+	vnTypesNote(zz, []any{[]any{"g", 1, 1, "Payment", "Payment", "Manual"}})
+	r2534Types(f, func() map[string][2]string { return map[string][2]string{"New Type": {"5", "Manual"}} })
+	o := vnFill(f.port, zz, []M{{"id": "n1", "xml": vnVoucher("New Type", "n1", "")}}, 10, true)
+	if f.n(vchTypesID) != 0 || o.given["n1"].no != "" || o.hold["n1"] || !strings.Contains(o.why["n1"], "not known on this computer yet") {
+		t.Fatalf("no copy: %d asked, %q", f.n(vchTypesID), o.why["n1"])
 	}
 }

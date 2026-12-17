@@ -27,6 +27,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -42,6 +43,7 @@ const (
 	vnRereadEvery   = 10 * time.Minute
 	vnOutlierGap    = 1000
 	vnOutlierLead   = "the numbers this year go "
+	vnNotSentTail   = "FinCom did not send it to Tally, so Tally holds no copy of it."
 )
 
 type vnFillOut struct {
@@ -49,14 +51,25 @@ type vnFillOut struct {
 	given  map[string]vnGiven
 	why    map[string]string
 	method map[string]string // id -> the numbering method seen ("" not known)
+	// (the review of 3287e9cbf) id -> held back, never sent: Tally numbers its type by hand and no read of Tally's books
+	// gives it a number (why[id] says so); Tally would only set aside a copy of it
+	hold map[string]bool
 }
+
+// words a read of Tally's books settles (payrollPost.js SOLVABLE; migration 237 and the bank page the same): FinCom sends
+// such an entry again after the read
+var reVnSolvable = regexp.MustCompile(`(?i)not known on this computer yet|Update now|nightly read|change number|has not read yet|has changes the copy`)
+
+func vnSolvable(w string) bool { return reVnSolvable.MatchString(w) }
 
 // how Tally numbers a voucher type, by the word FinComVoucherTypes gave (exact, any letter case, spaces as one)
 func vnMethodOf(m string) int {
 	switch strings.ToLower(strings.Join(strings.Fields(m), " ")) {
-	case "manual", "automatic (manual override)":
+	case "manual":
 		return vnByHand
-	case "automatic", "multi-user auto", "none":
+	case "automatic", "automatic (manual override)", "multi-user auto", "none":
+		// (the review of 3287e9cbf) Automatic (Manual Override) stays Tally's, as 2.5.31: a number FinCom gives could meet
+		// Tally's own counter
 		return vnByTally
 	}
 	return vnUnknown
@@ -89,7 +102,7 @@ func vnOutlier(ss []vnSerial) string {
 	if u[0].n != sec.n {
 		run = u[0].no + "–" + sec.no
 	}
-	return vnOutlierLead + run + " and then " + top.no + "; FinCom does not guess the next number: set it in Tally or tell FinCom"
+	return vnOutlierLead + run + " and then " + top.no + "; FinCom does not guess the next number, so it did not send this entry: set the next number in Tally"
 }
 
 // --- reading the voucher types again
@@ -98,6 +111,7 @@ type vnReread struct {
 	tried    bool  // asked (now or within vnRereadEvery)
 	answered bool  // Tally answered every request where the type could be
 	err      error // the read did not finish (Tally slow, busy, someone working in it)
+	listed   bool  // Tally listed the type (with no numbering method, when none is known now)
 }
 
 var (
@@ -141,11 +155,13 @@ func vnRereadUnknown(port int, company string, items []M) map[string]vnReread {
 	if len(ask) == 0 {
 		return out
 	}
-	answered, err := vnTypesReread(port, company, ask)
+	answered, found, err := vnTypesReread(port, company, ask)
 	for _, vt := range ask {
-		r := vnReread{tried: true, answered: answered && err == nil, err: err}
+		r := vnReread{tried: true, answered: answered && err == nil, err: err, listed: found[vnTypeKey(vt)]}
 		out[vnTypeKey(vt)] = r
-		vnRereadKeep(company, vnTypeKey(vt), r)
+		if err == nil {
+			vnRereadKeep(company, vnTypeKey(vt), r) // (the review) only a read Tally answered is remembered
+		}
 	}
 	return out
 }
@@ -183,6 +199,8 @@ func vnUnknownWhy(method string, r vnReread) string {
 	switch {
 	case method != "":
 		return "Tally gives its numbering as \"" + cut(method, 60) + "\", which FinCom does not know, so it gives no number"
+	case r.tried && r.listed:
+		return "Tally lists that voucher type with no numbering method, so FinCom gives no number"
 	case r.tried && r.answered:
 		return "Tally did not list a voucher type of that name when FinCom read its voucher types just now"
 	}
@@ -195,9 +213,10 @@ var errVnTyping = errors.New("someone is working in Tally now")
 // computer knows it, else the 2,000-MasterID requests up to the company's highest master (the last one open-ended) until
 // every type named is found, at most vnRereadMaxReqs; one request at a time, each stopped at 2 s, none while someone
 // works in Tally. answered: every request where the types could be was answered whole
-func vnTypesReread(port int, company string, names []string) (bool, error) {
+func vnTypesReread(port int, company string, names []string) (bool, map[string]bool, error) {
+	found := map[string]bool{}
 	if port <= 0 || company == "" || len(names) == 0 {
-		return false, errors.New("no Tally to ask")
+		return false, found, errors.New("no Tally to ask")
 	}
 	want := map[string]bool{}
 	for _, n := range names {
@@ -246,7 +265,7 @@ func vnTypesReread(port int, company string, names []string) (bool, error) {
 	for _, rg := range ranges {
 		if typingInTally() {
 			writeLog("Posting: the voucher types were not read again: someone is working in Tally now")
-			return false, errVnTyping
+			return false, found, errVnTyping
 		}
 		x := vchTypesRequest(company, rg[0], rg[1])
 		tc := *fin
@@ -265,21 +284,22 @@ func vnTypesReread(port int, company string, names []string) (bool, error) {
 				why = "Tally took longer than 2 s"
 			}
 			writeLog("Posting: the voucher types were not read again (" + why + ")")
-			return false, err
+			return false, found, err
 		}
 		rows, _ := vchTypeRowsOf(raw)
 		vnTypesNote(company, rows)
 		for _, r := range rows {
 			if a := arr(r); len(a) > 3 {
 				delete(want, vnTypeKey(str(a[3])))
+				found[vnTypeKey(str(a[3]))] = true
 			}
 		}
 		writeLog(fmt.Sprintf("Posting: the voucher types read again for %s: %d (%.1fs)", strings.Join(names, ", "), len(rows), time.Since(t0).Seconds()))
 		if len(want) == 0 {
-			return true, nil
+			return true, found, nil
 		}
 	}
-	return whole, nil
+	return whole, found, nil
 }
 
 // --- Tally set aside an entry sent with no number
@@ -318,9 +338,11 @@ func vnAfterSetAside(port int, company string, items []M, out []M, given map[str
 		writeLog("Posting: Tally set aside an entry of " + vt + " sent without a voucher number; how Tally numbers " + vt + " is read again now")
 		vnTypeForget(company, vt)
 	}
-	answered, err := vnTypesReread(port, company, names)
+	answered, found, err := vnTypesReread(port, company, names)
 	for _, vt := range names {
-		vnRereadKeep(company, vnTypeKey(vt), vnReread{tried: true, answered: answered && err == nil, err: err})
+		if err == nil { // (the review) only a read Tally answered is remembered
+			vnRereadKeep(company, vnTypeKey(vt), vnReread{tried: true, answered: answered, listed: found[vnTypeKey(vt)]})
+		}
 	}
 	vnMu.Lock()
 	types := readObjFile(vnTypesFile(company))
@@ -344,6 +366,8 @@ func vnAfterSetAside(port int, company string, items []M, out []M, given map[str
 			w = fmt.Sprintf("FinCom sent no voucher number for %s: how Tally numbers it was not known on this computer yet (taken as %s). Tally set the entry aside; read again just now it is %s, so posting it again gives it a number.", o.vt, taken, now)
 		case vnMethodOf(now) == vnByTally:
 			writeLog("Posting: " + o.vt + " read again: Tally numbers it itself (" + now + "); a voucher number is not what it lacked")
+		case err == nil && now == "" && found[o.tk]:
+			w = "FinCom sent no voucher number for " + o.vt + ": Tally set the entry aside, and Tally lists that voucher type with no numbering method."
 		case err == nil && answered && now == "":
 			w = "FinCom sent no voucher number for " + o.vt + ": Tally set the entry aside, and Tally did not list a voucher type of that name when FinCom read its voucher types just now."
 		case now != "":

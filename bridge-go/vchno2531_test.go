@@ -123,14 +123,13 @@ func TestR2531FillVchNumbers(t *testing.T) {
 		{"id": "u1", "xml": vnVoucher("Sales", "u1", "")},
 	}
 	out, given, why := fillVchNumbers(zz, items, 10, true)
-	// 2.5.34: Automatic (Manual Override) is numbered too (c1; vchno2534.go)
-	want := map[string]string{"p1": "PAY/0100", "p2": "PAY/0101", "e1": "PAY/0102", "r1": "1", "pr": "IX2500638", "c1": "1"}
+	want := map[string]string{"p1": "PAY/0100", "p2": "PAY/0101", "e1": "PAY/0102", "r1": "1", "pr": "IX2500638"}
 	for id, n := range want {
 		if given[id].no != n {
 			t.Errorf("%s: %q, want %q (%s)", id, given[id].no, n, why[id])
 		}
 	}
-	for _, id := range []string{"p3", "alt", "j1", "nn", "u1"} {
+	for _, id := range []string{"p3", "alt", "j1", "c1", "nn", "u1"} {
 		if _, ok := given[id]; ok {
 			t.Errorf("%s numbered", id)
 		}

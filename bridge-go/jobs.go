@@ -1119,6 +1119,28 @@ func jobWorker(dir string) {
 			o = sendImport(port, company, jobID, r)
 			gate.Unlock()
 		}
+		// 2.5.34 (the review of 3287e9cbf; vchno2534.go): entries of a type Tally numbers by hand that no read of Tally gives
+		// a number were not sent (Tally would only set a copy aside): their own result now; the rest of the part as sent
+		rAll := r
+		if len(o.unsent) > 0 {
+			r = r.without(o.unsent)
+			var inflight []any
+			for _, it := range r.items {
+				inflight = append(inflight, str(it["id"]))
+			}
+			p["inflight"] = inflight
+			for _, x := range o.unsent {
+				delete(sending, str(x["id"]))
+				results = append(results, x)
+				writeLog("  voucher " + str(x["id"]) + ": NOT SENT: " + str(x["message"]))
+			}
+			if len(r.items) == 0 {
+				pq.done(rAll, 0, nil)
+				p["message"] = sendingLine(minI(len(results)+1, total), total)
+				save()
+				continue
+			}
+		}
 		reached := o.err == nil || tallyNoAnswer(o.err)
 		if !reached {
 			p["inflight"] = []any{}
@@ -1166,7 +1188,7 @@ func jobWorker(dir string) {
 		if offline && (o.err == nil || tallyNoAnswer(o.err)) {
 			p["offlineSends"] = toInt(p["offlineSends"]) + 1 // 2.5.15 item 1: a part that reached Tally without FinCom's answer
 		}
-		pq.done(r, o.seconds, o.err)
+		pq.done(rAll, o.seconds, o.err)
 		if reached && !errors.As(o.err, &pinErr) {
 			held, heldAt = res, linkLook{port, company}
 		} else {

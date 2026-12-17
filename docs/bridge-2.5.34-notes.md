@@ -15,15 +15,18 @@ accepted part 4 in Tally by typing 132313.
 
 ## What changes (vchno2534.go)
 
-1. The method rule. A number is given for Manual and Automatic (Manual Override), whatever the letter case. None for
-   Automatic and Multi-user Auto (Tally numbers it) and None (Tally keeps no number). Anything else, or a type not read
+1. The method rule. A number is given for Manual, whatever the letter case. None for Automatic, Automatic (Manual
+   Override) and Multi-user Auto (Tally numbers it: a number FinCom gave such a type could meet Tally's own counter, the
+   review of 3287e9cbf) and None (Tally keeps no number). Anything else, or a type not read
    yet: not known. A type not known is read again once, before the request goes: the FinComVoucherTypes already on the
    allow-list, exactly as built (that type alone by its MasterID when this computer knows it, else the 2,000-MasterID
    requests up to the company's highest master, at most 4), in the posting's own turn (postings first), one request in
    flight, each stopped at 2 s, none while someone works in Tally (the typing gate). Still not known: numberWhy says so
    ("Tally did not list a voucher type of that name ...", "Tally gives its numbering as "..." which FinCom does not know",
    or "not known on this computer yet ... the next Update now"), never silent. The same type is not asked again for 10
-   minutes.
+   minutes; a read that did not finish (the 2 s stop, someone typing) is not remembered, so the next posting asks again. A
+   type Tally lists with no numbering method is said so. A computer that keeps no copy of the company's entries (no
+   number could be given anyway) does not ask.
 2. The method seen goes with every result that wanted a number (numberMethod: the word Tally gave, or "not known"), and
    numberWhy now goes to FinCom with the result too (cloud.go; tally-ingest keeps numberMethod, cut to 60, only when
    sent, as it keeps numberWhy).
@@ -38,17 +41,27 @@ accepted part 4 in Tally by typing 132313.
    same FinCom entry keeps its number; held after exceptions). Added: when the year's numbers jump, the highest more than
    1,000 above the next one down (1 to 11, then 132313), FinCom does not count on from the outlier, nor guess: no number,
    and numberWhy asks the owner: "Tally numbers Payroll by hand; FinCom could not work out the next number: Tally's
-   Payroll numbers this year go 1–11 and then 132313; FinCom does not guess the next number: set it in Tally or tell
-   FinCom." The entry goes as before without a number (Tally holds it in its Import Exceptions, where the owner types the
-   number and accepts it). A jump of 1,000 or less is counted on as before.
+   Payroll numbers this year go 1–11 and then 132313; FinCom does not guess the next number, so it did not send this
+   entry: set the next number in Tally." A jump of 1,000 or less is counted on as before.
+5. Not sent when no read of Tally helps (the review of 3287e9cbf). A type Tally numbers by hand (Manual) whose number
+   cannot be worked out for a reason no read of Tally's books settles (the outlier; 2.5.31's unsure patterns; a copy that
+   does not cover the year; the number not placed or not kept on this computer) is NOT sent: Tally would only set a copy
+   aside, and a later send a second copy. Its result: ok false, notSent, numberWhy and numberMethod, "FinCom did not send
+   it to Tally, so Tally holds no copy of it"; it is off this computer's record; the rest of the part goes. Reasons a
+   read settles (the copy behind Tally, not read yet: the words payrollPost.js SOLVABLE reads) and a method not known
+   still go as before. Migration 237 (written, NOT run) and the bank page (src/js/96-bank-sent-heal.js, a lazy file, not
+   in legacy.js) send a set-aside entry again only for those settling words (or a bridge older than 2.5.31), as the
+   payroll page already did.
 
 ## What the owner sees
 
 The payroll page already shows a part set aside with the bridge's words (payrollPost.js parkedResendOk): "Tally set part
 4 aside in its Import Exceptions, so it is not in the books: no voucher number can be given for it (Tally numbers Payroll
 by hand; FinCom could not work out the next number: Tally's Payroll numbers this year go 1–11 and then 132313; FinCom
-does not guess the next number: set it in Tally or tell FinCom.). FinCom does not send it again by itself". The words
-avoid the ones the page takes as settled by a books read, so it is not sent again by itself. A part set aside for a
+does not guess the next number, so it did not send this entry: set the next number in Tally." as the part's result, not
+sent, with nothing in Tally's Import Exceptions. The words avoid the ones the pages take as settled by a books read, so
+nothing sends it again by itself; once the owner has numbered the next Payroll entry in Tally (so the series is one
+again), posting it again gives the number. A part set aside for a
 stale method carries "not known on this computer yet", which the page settles by a books read and one fresh send, now
 with a number. No page code changed.
 
@@ -56,6 +69,6 @@ with a number. No page code changed.
 
 No request added, no request kind new: more of the FinComVoucherTypes already on the allow-list, only while posting; the
 table and its hash as 2.5.33's. Each request stopped at 2 s, one request in flight, postings first, the typing gate kept.
-Only this computer's own Tally; never tally.ini. No AI. No migration. Tests written first: r2534_test.go (Manual,
+Only this computer's own Tally; never tally.ini. No AI. Migration 237 written, NOT run (server/tally-cloud/migration-237-parked-resend-solvable.sql, tests/run_migration237.py). Tests written first: r2534_test.go (Manual,
 Automatic (Manual Override), Automatic, Multi-user Auto, None; not known read again then said; the outlier; set aside
 then read again and the next posting numbered; numberWhy and numberMethod sent), tests/run_post_ok_ingest.py section 8c.
