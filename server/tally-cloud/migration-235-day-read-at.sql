@@ -9,9 +9,9 @@
 -- What 235 does (one function; nothing asked of Tally, nothing written):
 --   tally_days_read_at(p_books uuid[], p_days date[]), for a member of the firm: for each of the firm's books asked and each
 --   day (at most 62 days, 8 books), when FinCom's copy of that day was last known to match Tally: the latest of the day's
---   upload (tally_days.at), a whole-day check read that found it the same and needed no upload (tally_check_days: via day or
---   split, done, upload_at empty, same not false: 182's tally_day_read_for rule), and a period count that needed no upload
---   (tally_period_days: done, upload_at empty). -> [{book_id, day, at}]
+--   upload (tally_days.at), a whole-day check read done that needed no upload (tally_check_days: via day or split, done,
+--   upload_at empty: exactly 182's tally_day_read_for rule, whatever else that read brought in), and a period count that
+--   needed no upload (tally_period_days: done, upload_at empty). -> [{book_id, day, at}]
 -- Add-only: one function; nothing dropped, truncated or replaced. One transaction, lock_timeout 10 s; safe to run twice.
 -- SECURITY DEFINER with search_path public, pg_temp; grants explicit (authenticated).
 begin;
@@ -52,7 +52,7 @@ begin
                    greatest((select t.at from tally_days t where t.book_id = b.book_id and t.day = d.day),
                             (select max(k.listed_at) from tally_check_days k
                               where k.book_id = b.book_id and k.day = d.day and k.via in ('day', 'split') and k.done_at is not null
-                                and k.upload_at is null and k.same is not false),
+                                and k.upload_at is null),
                             (select max(x.counted_at) from tally_period_days x
                               where x.book_id = b.book_id and x.day = d.day and x.done_at is not null and x.upload_at is null)) as at
               from tally_books b

@@ -6,7 +6,8 @@ PG235_PORT, its data under /tmp/af235 unless PG235_DIR, removed after; never a r
   0. the file: one transaction, lock_timeout 10 s; no drop/truncate; names no real database; grants explicit; security
      definer, search_path public, pg_temp; runs twice; the name guard
   1. tally_days_read_at: a day uploaded before the send and read whole since, the same (no upload): the read's time; a read
-     that needed an upload, or not by the whole day, or not the same, or not done: the upload's time; a period count with
+     that needed an upload, or not by the whole day, or not done: the upload's time (one not the same, done with no upload,
+     counts as 182's tally_day_read_for counts it); a period count with
      no upload counts; a day never read: nothing; another firm's book: nothing; anon refused
 RED_WITHOUT_235=1: the same checks without the file (they fail)."""
 import os, re, sys, json
@@ -70,7 +71,10 @@ try:
     isread = lambda d: str(got.get(d, "")).startswith("2026-12-17T08:27:44")
     isup = lambda d: str(got.get(d, "")).startswith("2026-12-16T08:31:44")
     ok(isread("2026-11-30"), "30-Nov read whole since, the same as FinCom's copy (no upload): the read's time (%s)" % got.get("2026-11-30"))
-    ok(isup("2026-11-29") and isup("2026-11-28") and isup("2026-11-27") and isup("2026-11-26"), "a read that needed an upload, by a list, not the same, or not done: the upload's time only")
+    ok(isup("2026-11-29") and isup("2026-11-28") and isup("2026-11-26"), "a read that needed an upload, by a list, or not done: the upload's time only")
+    # (review B) 182's tally_day_read_for: a whole-day read done with no upload means FinCom's copy matched Tally then, even
+    # when it brought in other entries (same false): its time counts, as 182 counts it
+    ok(isread("2026-11-27"), "a whole-day read done with no upload that brought in other entries (same false): the read's time, as 182 (%s)" % got.get("2026-11-27"))
     ok(isread("2026-11-25"), "a period count with no upload: its time")
     ok("2026-11-24" not in got, "a day never read: nothing")
     ok(isinstance(r, list) and all(x.get("book_id") == BK for x in r), "another firm's book: nothing of it (%s)" % json.dumps(r)[:200])

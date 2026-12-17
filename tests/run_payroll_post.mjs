@@ -662,5 +662,93 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ok(w.drafts[id(3)].sent.excepted === true, "  part 3's draft now carries the set-aside mark (from Tally's own answer), so it is never counted again as a clean refusal");
 }
 
+{
+  // next-fix-payroll-stuck, review A: a part settled "not in Tally" BEFORE the set-aside marks existed (its result's words
+  // already "not in Tally", no sent.parked/excepted) is known set aside or not only from the cloud's own answer for it.
+  // A cloud that cannot be read just now, or no answer there (posted straight through the Tally computer), is never taken
+  // as "not set aside": FinCom stops with plain words and sends nothing. Made-up ids only
+  const id1 = "dc-tp-202610-c1-p1";
+  const old = (extra) => Object.assign({ id: id1, dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: id1, date: "2026-10-31" }], state: "failed", job: "j-a-0001",
+    sent: { at: "2026-12-15T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31" }, results: { [id1]: { ok: false, state: "failed", msg: "Not in Tally (read from Tally)", said: "not in Tally" } } }, extra || {});
+  const T = { version: "2.5.32", computer: "MADEUP-PC" };
+  const mk = (jobs, draft) => {
+    const w = world({ via: "cloud", through: T, jobs }); const wd = [];
+    w.g.TCloud.rpc = async (fn, a) => { wd.push(fn); return { ok: true }; };
+    w.drafts[id1] = JSON.parse(JSON.stringify(draft || old()));
+    w.env.readMonth = async () => ({ dayAt: { "2026-10-31": "2026-12-17T08:27:44.000Z" }, parts: {} });
+    return { w, wd };
+  };
+  // A1: the cloud cannot be read just now (a brief network error)
+  let { w, wd } = mk([]);
+  w.g.Cloud.api = async (p) => { if (/^night_entries/.test(String(p))) return [JSON.parse(JSON.stringify(E()))]; throw new Error("Failed to fetch"); };
+  let r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && !wd.includes("tally_post_withdraw") && !w.drafts[id1].retiredBy && /could not read/.test(r.why) && /Nothing was sent/.test(r.why) && /Import Exceptions/.test(r.why),
+    "A: an old part settled not in Tally, the cloud not readable just now: nothing sent, said plainly: " + r.why);
+  // A2: no posting of it in the cloud (sent straight through the Tally computer's bridge)
+  ({ w, wd } = mk([]));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && !w.drafts[id1].retiredBy && /cannot tell/.test(r.why) && /Import Exceptions/.test(r.why) && /Nothing was sent/.test(r.why),
+    "A: an old part settled not in Tally, no answer for it in the cloud: nothing sent, said plainly: " + r.why);
+  // A3: a posting in the cloud but no answer from Tally for the part in it: the same
+  ({ w, wd } = mk([{ id: "j-a-0001", status: "failed", company: "ZZ Made Up Traders", results: [], created_at: "2026-12-15T11:28:42Z" }]));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && /cannot tell/.test(r.why), "A: its posting in the cloud holds no answer from Tally for it: nothing sent: " + r.why);
+  // A4: the cloud's answer for it is a plain refusal (no exception): not set aside, posted again under a fresh id as before
+  ({ w, wd } = mk([{ id: "j-a-0001", status: "done", company: "ZZ Made Up Traders", results: [{ id: id1, ok: false, refusedByTally: true, created: 0, altered: 0, errors: 1, exceptions: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!" }], created_at: "2026-12-15T11:28:42Z" }]));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2" && w.drafts[id1].retiredBy, "A: the cloud's answer a plain refusal (nothing set aside): posted under a fresh id as before: " + (r.words || r.why));
+  // A5: a part settled since this fix (its words read when settled: asideFrom) with no posting in the cloud: as before
+  ({ w, wd } = mk([], old({ sent: { at: "2026-12-15T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "said" } })));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2", "A: a part settled since (its own words read then), no posting in the cloud: posted under a fresh id as before: " + (r.words || r.why));
+  // settleParts now keeps that mark: words read ("said"), or none known ("none")
+  const dS = { id: id1, dedupe: "payroll:202610", part: 1, parts: 1, vouchers: [{ id: id1, date: "2026-10-31" }], state: "failed",
+    sent: { at: "2026-12-15T11:28:42.000Z", answered: "refused" }, results: { [id1]: { ok: false, state: "failed", said: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!", at: "2026-12-15T11:28:50.000Z" } } };
+  const A0 = { Drafts: { save: async () => true } };
+  const st = await TPost.settleParts({ id: "c1" }, E(), [dS], {}, A0, { Cloud: { api: async () => [] } }, { readMonth: async () => ({ dayAt: { "2026-10-31": "2026-12-17T08:27:44.000Z" }, parts: {} }), now: Date.parse("2026-12-17T08:30:00Z") });
+  ok(dS.sent.answered === "gone" && dS.sent.asideFrom === "said" && !dS.sent.excepted, "A: settled now, Tally's words read: the draft says so (asideFrom said): " + JSON.stringify(dS.sent) + " " + st.waits.join(" "));
+}
+
+{
+  // next-fix-payroll-stuck, review C: a part set aside before its send's marks were kept (no sentAt, bridgeVer, numberWhy,
+  // otherWords, numberGiven, missingMaster): the marks come from the cloud's own answer for it when there is one; else
+  // FinCom says it cannot tell what Tally said and does not send it again (never "no voucher number was needed", never
+  // "goes again once that computer has 2.5.31")
+  const T31 = { version: "2.5.31" }, T30 = { version: "2.5.30" };
+  const D0 = { id: "dc-tp-202610-c1-p1", part: 1, sent: { answered: "gone", dayGone: "2026-10-31", parked: true, excepted: true } };
+  for (const br of [T31, T30]) {
+    const k = TPost.parkedResendOk(D0, br, { booksRead: true });
+    ok(k.ok === false && /cannot tell what Tally said/.test(k.why) && !/no voucher number was needed|goes again once/.test(k.why) && /do not accept it there by hand/.test(k.why),
+      "C: no marks, no answer in the cloud (bridge " + br.version + "): not sent again, said plainly: " + k.why);
+  }
+  const ans = (x) => Object.assign({ id: D0.id, ok: false, accepted: true, needsReview: true, created: 0, altered: 0, errors: 0, exceptions: 1, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1" }, x);
+  ok(TPost.parkedResendOk(D0, T31, { booksRead: true, said: ans({ bridgeVer: "2.5.30", sentAt: "2026-12-15T10:00:00Z" }) }).ok === true,
+    "C: the cloud's answer: an older bridge, no number given, nothing but the missing number: sent once more (the existing rule)");
+  const kW = TPost.parkedResendOk(D0, T31, { booksRead: true, said: ans({ bridgeVer: "2.5.30", lineError: ["Cost Centre 'Q' is not allowed"] }) });
+  ok(!kW.ok && /Cost Centre 'Q' is not allowed/.test(kW.why), "C: the cloud's answer names other words: never again, Tally's words said: " + kW.why);
+  const kG = TPost.parkedResendOk(D0, T31, { booksRead: true, said: ans({ bridgeVer: "2.5.31", numberGiven: true }) });
+  ok(!kG.ok && /gave it a voucher number/.test(kG.why), "C: the cloud's answer says a number was given: never again: " + kG.why);
+  const kN = TPost.parkedResendOk(D0, T31, { booksRead: true, said: ans({}) });
+  ok(!kN.ok && /cannot tell/.test(kN.why) && !/no voucher number was needed/.test(kN.why), "C: the cloud's answer, but neither the bridge's version nor the send time in it: cannot tell, not sent: " + kN.why);
+  const kO = TPost.parkedResendOk(D0, T30, { booksRead: true, said: ans({ bridgeVer: "2.5.30", sentAt: "2026-12-15T10:00:00Z" }) });
+  ok(!kO.ok && /older than 2\.5\.31/.test(kO.why), "C: marks from the cloud, the bridge now still 2.5.30: waits for 2.5.31 (true then): " + kO.why);
+  // through Approve: the old set-aside part's answer read from the cloud, sent once more when that answer proves it
+  const id1 = D0.id, PARKX = ans({ bridgeVer: "2.5.30", sentAt: "2026-12-15T10:00:00Z" });
+  const mk = (jobs) => {
+    const w = world({ via: "cloud", through: { version: "2.5.32", computer: "MADEUP-PC" }, jobs, answer: (v) => ({ id: v.id, ok: true, created: 1, vchId: "901", vchNumber: "PR-12" }) });
+    w.g.TCloud.rpc = async () => ({ ok: true });
+    w.drafts[id1] = { id: id1, dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: id1, date: "2026-10-31" }], state: "failed", job: "j-c-0001",
+      sent: { at: "2026-12-15T10:00:00.000Z", answered: "gone", dayGone: "2026-10-31", madeNothing: true, parked: true, excepted: true }, results: { [id1]: { ok: false, state: "failed", said: "Tally's reply: created 0 of 1, exceptions 1" } } };
+    w.env.readMonth = async () => ({ dayAt: {}, parts: {} }); w.env.booksRead = true;
+    return w;
+  };
+  let w = mk([{ id: "j-c-0001", status: "done", company: "ZZ Made Up Traders", results: [PARKX], created_at: "2026-12-15T10:00:00Z" }]);
+  let r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2", "C: Approve reads the old part's answer from the cloud; it proves only the number missing: sent once more: " + (r.words || r.why));
+  w = mk([]);
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && /cannot tell what Tally said/.test(r.why), "C: no answer in the cloud for it: not sent again, said plainly: " + r.why);
+}
+
 console.log((fails ? fails + " FAILED" : "all " + n + " passed"));
 process.exit(fails ? 1 : 0);

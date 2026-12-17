@@ -493,6 +493,15 @@ export function madeNothingMarks(x, via) {
   return Object.assign({ bridgeVer: String((x && x.bridgeVer) || (via && via.version) || ""), sentAt: String((x && x.sentAt) || "") },
     ow.length && exceptedOf(x) ? { otherWords: true, words: ow.join("; ").slice(0, 300) } : {}, givenOf(x) ? { numberGiven: true } : {});
 }
+// all the marks a send's answer leaves (postOne), from Tally's answer itself: also those Approve reads again from the cloud's
+// own answer for a part set aside before its draft kept them (review C)
+export function sendMarksOf(x, via) {
+  const nw = numberWhyOf(x || {}), taken = (((replyOf(x || {}) + " " + [].concat((x && x.lineError) || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i)) || [])[1];
+  return Object.assign(madeNothingMarks(x, via), heldKindOf(x) && !givenOf(x) ? { missingMaster: true } : {}, nw ? { numberWhy: nw } : {},
+    String((x && x.vchNumber) || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {}, taken ? { numberTaken: taken } : {});
+}
+// a send set aside before its draft kept the marks of Tally's answer (none of them, not even the send time or version keys)
+export const unmarkedSend = (s) => !!s && !("bridgeVer" in s) && !("sentAt" in s) && !s.numberWhy && !s.otherWords && !s.numberGiven && !s.missingMaster && !String(s.numberTaken || "").trim() && !String(s.vchNumber || "").trim();
 export const parkedOf = (x) => { if (!x || heldKindOf(x)) return false; if (x.parked === true) return true; const m = replyOf(x);
   if (Number(x.errors) > 0 || /errors\s+[1-9]|LINEERROR/i.test(m) || /created\s+\d+\s+of\s+\d+[^:]*:\s*\S/i.test(m)) return false;
   return Number(x.exceptions) > 0 || /exceptions\s+[1-9]/i.test(m); };
@@ -507,10 +516,20 @@ const exceptedOf = (x) => !!x && (Number(x.exceptions) > 0 || /exceptions\s+[1-9
 // aside with a number, never for a reason no read settles. -> {ok} | {ok: false, why, needRead?}
 export const NUMBERS_FROM = "2.5.31";
 const SOLVABLE = /not known on this computer yet|Update now|nightly read|change number|has not read yet|has changes the copy/i;
+// next-fix-payroll-stuck, review C: a send set aside before its draft kept those marks (unmarkedSend) takes them from the
+// cloud's own answer for it (o.said: partJob's answer); with none (o.saidErr: the cloud not readable just now) FinCom says
+// it cannot tell what Tally said, and never sends it again by itself
 export function parkedResendOk(d, br, o = {}) {
-  const s = (d && d.sent) || {}, part = (d && (d.part || partNoOf(d.id))) || 1, ver = String((br && br.version) || "").trim(), w = String(s.numberWhy || "").trim(), cp = o.copies > 1 ? " Tally holds " + o.copies + " set-aside copies of this month there now." : "";
+  let s = (d && d.sent) || {};
+  const part = (d && (d.part || partNoOf(d.id))) || 1, ver = String((br && br.version) || "").trim(), cp = o.copies > 1 ? " Tally holds " + o.copies + " set-aside copies of this month there now." : "";
   const head = "Tally set part " + part + " aside in its Import Exceptions, so it is not in the books", tail = " " + PARKED_WARN + cp;
-  if (o.isResend) return { ok: false, why: head + " again after FinCom sent it once more. FinCom does not send it a third time" + (w ? " (no voucher number could be given: " + w + ")" : "") + "." + tail };
+  if (o.isResend) { const w0 = String(s.numberWhy || "").trim(); return { ok: false, why: head + " again after FinCom sent it once more. FinCom does not send it a third time" + (w0 ? " (no voucher number could be given: " + w0 + ")" : "") + "." + tail }; }
+  if (unmarkedSend(s)) {
+    if (!o.said) return { ok: false, why: head + ". It was sent before FinCom kept Tally’s words for a part set aside, and " + (o.saidErr ? "FinCom could not read Tally’s answer for it from FinCom’s cloud just now" : "FinCom’s cloud holds no answer from Tally for it")
+      + ", so FinCom cannot tell what Tally said about it and does not send it again by itself: it could be set aside again." + tail };
+    s = Object.assign({}, s, sendMarksOf(o.said));
+  }
+  const w = String(s.numberWhy || "").trim();
   if (!ver || vkey(ver) < vkey(NUMBERS_FROM)) return { ok: false, why: head + ": it went with no voucher number. FinCom Bridge " + (ver || "") + " on the Tally computer is older than " + NUMBERS_FROM + ", which gives the number, so FinCom does not send it again yet; it goes again once that computer has FinCom Bridge " + NUMBERS_FROM + " (from the Tally page)." + tail };
   // Tally said the voucher number is taken ("Voucher Number '7' already exists!"): not a reason a books read settles
   if (String(s.numberTaken || "").trim()) return { ok: false, why: head + ": Tally says voucher number " + s.numberTaken + " already exists there. FinCom does not send it again by itself: it would be set aside again." + tail };
@@ -520,6 +539,8 @@ export function parkedResendOk(d, br, o = {}) {
   if (String(s.vchNumber || "").trim()) return { ok: false, why: head + " although it had voucher number " + s.vchNumber + ", so a number is not what Tally lacked. FinCom does not send it again by itself: it would be set aside again." + tail };
   // (third review M1) Tally named something else beside (or instead of) a missing voucher number: never again by itself
   if (s.otherWords) return { ok: false, why: head + ": Tally said " + (s.words ? "“" + s.words + "”" : "something other than a missing voucher number") + ", which a voucher number does not settle. FinCom does not send it again by itself: it would be set aside again." + tail };
+  // a send whose bridge version and time are both unknown: whether a number was tried cannot be told (never "not needed")
+  if (!w && !String(s.bridgeVer || "").trim() && !String(s.sentAt || "").trim()) return { ok: false, why: head + ". FinCom cannot tell from Tally’s answer whether FinCom Bridge tried to give it a voucher number, so it does not send it again by itself: it could be set aside again." + tail };
   if (!w) return olderBridge(s.bridgeVer, s.sentAt) ? { ok: true } : { ok: false, why: head + ", though no voucher number was needed for it. FinCom does not send it again by itself: it would be set aside again." + tail };
   if (SOLVABLE.test(w)) return o.booksRead ? { ok: true } : { ok: false, needRead: true, why: head + ": FinCom Bridge could not give it a voucher number yet (" + w + "). FinCom has Tally’s books read, then sends it again by itself, once." + tail };
   return { ok: false, why: head + ": no voucher number can be given for it (" + w + "). FinCom does not send it again by itself: it would be set aside again." + tail };
@@ -686,9 +707,8 @@ async function postOne(co, company, e, v, A, g, progress, before, pay) {
     // never held for a day read. Set aside in Import Exceptions: Approve sends it again in the same press (once)
     if (!r.ok && !d.sent.free && madeNothing(x)) {
       const park = parkedOf(x), exc = exceptedOf(x), nw = numberWhyOf(x), ym0 = String((e.voucher || {}).period || "");
-      d.sent = Object.assign({}, d.sent, { answered: "gone", dayGone: /^\d{4}-\d{2}-\d{2}/.test(String(v.date || "")) ? String(v.date).slice(0, 10) : lastDay(ym0), goneAt: at(), madeNothing: true }, madeNothingMarks(x, via),
-        park ? { parked: true } : {}, exc ? { excepted: true } : {}, heldKindOf(x) && !givenOf(x) ? { missingMaster: true } : {}, nw ? { numberWhy: nw } : {}, String(x.vchNumber || "").trim() ? { vchNumber: String(x.vchNumber).slice(0, 60) } : {},
-        ((replyOf(x) + " " + [].concat(x.lineError || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i) || [])[1] ? { numberTaken: ((replyOf(x) + " " + [].concat(x.lineError || []).join(" ")).match(/Voucher Number\s*['‘’"]([^'‘’"]{1,60})['‘’"]\s*already exists/i) || [])[1] } : {});
+      d.sent = Object.assign({}, d.sent, { answered: "gone", dayGone: /^\d{4}-\d{2}-\d{2}/.test(String(v.date || "")) ? String(v.date).slice(0, 10) : lastDay(ym0), goneAt: at(), madeNothing: true }, sendMarksOf(x, via),
+        park ? { parked: true } : {}, exc ? { excepted: true } : {});
       delete r.idHeld; r.madeNothing = true;
       if (exc) r.excepted = true;
       if (park) {
@@ -726,8 +746,10 @@ async function withdrawOld(g, cid, d, company) {
 }
 // (seventh review) the cloud's posting that sent a part: its job id on record (the bridge's sentJob, else the draft's),
 // else the newest posting of this client's company holding its FinCom id (tally_post_ids) whose result is not the
-// bridge's "already sent". -> {id, status} | null
-export async function partJob(g, cid, id, company, known) {
+// bridge's "already sent". -> {id, status, excepted, answer} | null (no posting of it in the cloud); with o.strict a failed
+// read is {error} (review A: never taken as "no posting", which a caller could read toward sending). answer: Tally's own
+// answer for the part in that posting (never the owner's or a withdrawal's row), else null
+export async function partJob(g, cid, id, company, known, o = {}) {
   try {
     let ids = known ? [String(known)] : [];
     if (!ids.length) ids = Array.from(new Set(((await g.Cloud.api("tally_post_ids?select=job_id,created_at&client_id=eq." + encodeURIComponent(cid) + "&fincom_id=eq." + encodeURIComponent(id) + "&order=created_at.desc&limit=20")) || []).map((r) => String(r.job_id))));
@@ -736,8 +758,10 @@ export async function partJob(g, cid, id, company, known) {
     const said = (j) => [].concat(j.results || []).find((x) => x && x.id === id) || {};
     js.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
     const j = js.find((x) => !said(x).alreadySent) || js[0];
-    return j ? { id: String(j.id), status: String(j.status || ""), takenBy: String(j.taken_by || ""), answered: !![].concat(j.results || []).find((x) => x && x.id === id && !x.byOwner && !x.withdrawn), excepted: exceptedOf(said(j)) } : null;
-  } catch (x) { return null; }
+    if (!j) return null;
+    const rows = [].concat(j.results || []).filter((x) => x && x.id === id), answer = rows.find((x) => !x.byOwner && !x.withdrawn) || null;
+    return { id: String(j.id), status: String(j.status || ""), takenBy: String(j.taken_by || ""), answered: !!answer, excepted: exceptedOf(said(j)) || rows.some(exceptedOf), answer };
+  } catch (x) { return o.strict ? { error: String(errWords(x) || "no answer").slice(0, 160) } : null; }
 }
 async function holdNext(co, e, v, A, extra) {
   const was = A.Drafts.get(co.id, v.id);
@@ -956,7 +980,8 @@ export async function settleParts(co, e, drafts, built, A, g = G, o = {}) {
     // next-fix-payroll-stuck: a send Tally answered with an exception (set aside in its Import Exceptions) keeps that mark
     // when it is settled as not in Tally, so Approve counts it as a set-aside copy (never sent beyond its one fresh send)
     const exc0 = !!(d.sent && !d.sent.parked && !d.sent.excepted && exceptedOf({ message: r.said }));
-    d.sent = Object.assign({}, d.sent || {}, { answered: "gone", dayGone: day, goneAt: at() }, exc0 ? { excepted: true } : {});
+    // (review A) and says what that rests on: Tally's own words for the send read now ("said"), or none known ("none")
+    d.sent = Object.assign({}, d.sent || {}, { answered: "gone", dayGone: day, goneAt: at(), asideFrom: String(r.said || "").trim() ? "said" : "none" }, exc0 ? { excepted: true } : {});
     d.results = Object.assign({}, d.results, { [d.id]: held ? { ok: false, state: "failed", msg: "FinCom checked Tally’s " + dayWords(day) + ": the earlier send is not there. It goes again as a new entry.", said: "not in Tally", at: at() }
       : { ok: false, state: "failed", msg: "Not in Tally (read from Tally)", said: "not in Tally", at: at() } });
     d.state = "failed";
@@ -1170,13 +1195,24 @@ async function approveTallyPayroll0(e, env = {}) {
   // next-fix-payroll-stuck (staging 17-Dec-2026): a part sent before the set-aside marks existed (no sent.parked nor
   // sent.excepted) and settled as not in Tally counts as set aside when the cloud's own answer for it says exceptions (its
   // posting: the one retiring it withdrew, else the part's own): never a third or fourth copy into Import Exceptions
-  const legacyAside = new Set();
+  // review A: that answer read strictly. Settled before the marks (its words already "not in Tally") and the cloud not
+  // readable just now, or holding no answer from Tally for it (posted straight through the Tally computer): FinCom cannot
+  // tell whether Tally set it aside, so it stops and sends nothing (never guessed toward sending). A part settled since
+  // (asideFrom: its own words read then), or answered with the marks kept (madeNothing with them): its draft says it
+  const legacyAside = new Set(), jobOf = new Map();
+  const partJobOf = async (d, known) => { if (!jobOf.has(d.id)) jobOf.set(d.id, await partJob(g, co.id, d.id, company, known, { strict: true })); return jobOf.get(d.id); };
   for (const d of mine) {
     const r0 = ((d.results || {})[d.id]) || {};
     if (!d.sent || d.sent.parked || d.sent.excepted || r0.ok || !(d.retiredBy || d.sent.answered === "gone")) continue;
     if (exceptedOf({ message: r0.said })) { legacyAside.add(d.id); continue; }
-    const j = await partJob(g, co.id, d.id, company, (d.retiredBy && d.retiredBy.withdrawn) || r0.job || d.job);
-    if (j && j.excepted) legacyAside.add(d.id);
+    if (d.sent.asideFrom === "said" || (d.sent.madeNothing && "bridgeVer" in d.sent)) continue;
+    const j = await partJobOf(d, (d.retiredBy && d.retiredBy.withdrawn) || r0.job || d.job), pn = d.part || partNoOf(d.id);
+    if (j && j.excepted) { legacyAside.add(d.id); continue; }
+    const was = "Part " + pn + " (" + d.id + ") was sent to Tally before FinCom kept whether Tally set a part aside in its Import Exceptions, and ";
+    if (j && j.error && (d.retiredBy || d.sent.dayGone)) return no(was + "FinCom could not read Tally’s answer to it from FinCom’s cloud just now. Nothing was sent: press Post again in a few minutes.", { parkedStop: true });
+    // only a RETIRED part (proven not in Tally: retired, or its day read; its people go again under a fresh id) stops here
+    if (d.sent.asideFrom === "none" || !(d.retiredBy || d.sent.dayGone)) continue;      // settled since with no answer from Tally at all: as before
+    if (!j || !j.answer) return no(was + "FinCom cannot tell what Tally said about it: FinCom’s cloud holds no answer from Tally for it. Nothing was sent: FinCom does not send this month again by itself, so the salary is never booked twice. Check Tally’s Import Exceptions on the Tally computer before anything more is posted.", { parkedStop: true, unknownAside: true });
   }
   const aside = (d) => !!(d && d.sent && (d.sent.parked || d.sent.excepted)) || !!(d && legacyAside.has(d.id));
   const parkedCopies = mine.filter(aside).length, warnTail = parkedCopies ? " " + PARKED_WARN + (parkedCopies > 1 ? " Tally holds " + parkedCopies + " set-aside copies of this month there." : "") : "";
@@ -1184,7 +1220,9 @@ async function approveTallyPayroll0(e, env = {}) {
     const copies = parkedCopies;
     for (const d of retired) {
       if (d.retiredBy || !aside(d)) continue;
-      const k = parkedResendOk(d, br, { booksRead: !!env.booksRead, copies, isResend: mine.some((o) => o !== d && aside(o) && (o.replacedBy || []).includes(d.id)) });
+      // review C: a send set aside before its draft kept Tally's marks: the cloud's own answer for it, read strictly
+      const j = unmarkedSend(d.sent) ? await partJobOf(d, (((d.results || {})[d.id]) || {}).job || d.job) : null;
+      const k = parkedResendOk(d, br, { booksRead: !!env.booksRead, copies, isResend: mine.some((o) => o !== d && aside(o) && (o.replacedBy || []).includes(d.id)), said: (j && !j.error && j.answer) || null, saidErr: (j && j.error) || "" });
       if (!k.ok) return no(k.why, { parkedStop: true, needRead: !!k.needRead, copies });
     }
   }
