@@ -661,7 +661,7 @@ func readBackPart(port int, company, job string, r importReq, out []M, made int,
 	if no := len(old); no > 0 {
 		writeLog(fmt.Sprintf("Posting job %s: read back: %d entr(ies) of the part carry the mark of an older entry in Tally (AlterID not above %d): not counted, they need review", job, no, preAlt))
 	}
-	writeLog(fmt.Sprintf("Posting job %s: read back by FinComTag after a reply Tally made only partly: %d found, %d not found (refused by Tally, may go again), %d still need review", job, nf, nn, len(r.items)-nf-nn))
+	writeLog(fmt.Sprintf("Posting job %s: read back by FinComTag after a reply Tally made only partly: %d found, %d not found and refused by Tally (may go again), %d not settled here (need review, unless parked below)", job, nf, nn, len(r.items)-nf-nn))
 	return forget, whole
 }
 

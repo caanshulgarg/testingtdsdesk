@@ -13,5 +13,9 @@ a step runs (the typing gate still holds postings back while you type). Each req
     Check: create that ledger in ZZ TEST, press Retry on the set-aside line in FinCom. You should see it not sent again
     ("already sent from this computer"); the copy Tally holds in its Import Exceptions is the only one.
     Check Tally's Import Exceptions list, and Day Book shows exactly one voucher per line.
- 3. An exception with no words (Import Exceptions): as 2.5.31.
+ 3. An exception with no words (Import Exceptions): parked as 2.5.31's, but its voucher number is now held, never
+    given back (with exceptions, 2.5.32 never gives a number back; only a gap in numbering can result).
+    Check: with ZZ TEST's Payment type numbered by hand, post a made-up voucher Tally sets aside with no words. You
+    should see it parked (Tally's Import Exceptions list), and the next made-up voucher of that type take the next
+    number, not the parked one's.
  4. Nothing else changes. Post an ordinary made-up voucher. Check: created 1 of 1, under 2 s.
