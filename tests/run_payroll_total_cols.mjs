@@ -11,6 +11,7 @@
 //   6. a proposal (the AI's) never puts a total among the earnings or deductions
 //   7. a heading that only looks near ("Deduction", "Advance /OtherDeduction", "Total Pay Days") is never taken for a total
 import * as PS from "../app/src/lib/payrollSheet.js";
+import * as TW from "../app/src/lib/payrollTwins.js";
 
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
@@ -51,7 +52,7 @@ console.log("2. the same heading, figures not the total of the others: read as s
   ok(r.rows.every((x) => "Total Deduction" in (x.ded || {})), "read as the layout says");
   ok(r.totalCols && r.totalCols.length === 1 && r.totalCols[0].proven === false, "said, not proven: " + JSON.stringify(r.totalCols));
   const words = PS.totalColWords(r.totalCols);
-  ok(/Total Deduction/.test(words) && /never a pay head/.test(words) && !/left out of this reading/.test(words), "the words: " + words);
+  ok(/Total Deduction/.test(words) && /never a pay head/.test(words) && /looks like a total/.test(words) && !/left out of this reading/.test(words), "the words: " + words);
 }
 
 console.log("3. TOTAL saved as an earning beside Basic, Special Allowance and HRA");
@@ -94,6 +95,63 @@ console.log("7. headings that only look near are no totals");
 {
   ["Deduction", "Advance /OtherDeduction", "Total Pay Days", "Other Deductions", "GMC", "Net Arrears"].forEach((h) => ok(!PS.totalHead(h), h + " is no total"));
   ["Total Deduction", "Total Deductions", "TOTAL", "TOTAL (2)", "Gross Salary", "Net Pay", "Total Earnings", "Grand Total", "Deductions Total", "Total Payable Amount", "Net Payable"].forEach((h) => ok(PS.totalHead(h), h + " is a total"));
+}
+
+console.log("8. (review) a sheet whose only deduction column is its total: a deduction like any other");
+{
+  const SH = ["Employee Name", "Gross Salary", "Total Deduction", "Net Pay"], SN = SH.map(PS.norm);
+  const g = [SH, ["Test One", 50000, 2500, 47500], ["Test Two", 40000, 1200, 38800]];
+  const m = { map: { name: "employeename", gross: "grosssalary", net: "netpay" }, earn: [], ded: ["totaldeduction"], earnAs: {} };
+  ok(!PS.mappingProblems(m, { month: "202610", labels: SH }).length, "can be saved: " + PS.mappingProblems(m, { month: "202610", labels: SH }).join(" "));
+  const c = PS.cleanMapping({ map: { name: "Employee Name", gross: "Gross Salary", net: "Net Pay" }, ded: ["Total Deduction"] }, SH);
+  ok(c.ded.includes("totaldeduction"), "the AI's proposal keeps it (" + JSON.stringify(c) + ")");
+  const r = Object.assign({ id: "pfs", name: "Sole", headers: SN, labels: SH }, m), read = PS.apply(r, g, 0, { month: "202610" });
+  ok(PS.check(read.rows).ok && read.rows[0].ded["Total Deduction"] === 2500, "read as a deduction, adds up");
+  ok(!read.totalCols.length && !PS.ruleTotals(r).length, "nothing said of it (" + JSON.stringify(read.totalCols) + ")");
+  const E = { map: { name: "employeename", net: "netpay" }, earn: ["grosssalary"], ded: ["totaldeduction"], earnAs: {} };
+  ok(!PS.mappingProblems(E, { month: "202610", labels: SH }).length, "Gross Salary as the only earning: can be saved");
+  ok(PS.check(PS.apply(Object.assign({ id: "pfe", headers: SN, labels: SH }, E), g, 0, { month: "202610" }).rows).ok, "and read");
+  ok(PS.mappingProblems({ map: { name: "employeename", tds: "tds" }, earn: ["basic"], ded: ["totaldeduction"], earnAs: {} }, { month: "202610", labels: H }).length === 1, "beside TDS (a deduction field): refused");
+  const c2 = PS.cleanMapping({ map: { name: "Employee Name", tds: "TDS" }, earn: ["Basic"], ded: ["GMC", "Total Deduction"] }, H);
+  ok(!c2.ded.includes("totaldeduction") && c2.ded.includes("gmc"), "the AI's: left out beside GMC");
+}
+
+console.log("9. (review) the fix offered only for a proven total, and only when the layout without it reads the sheet");
+{
+  const p1 = PS.dropTotalsPlan(rule(), H, grid(), 0, { month: "202610" });
+  ok(p1.ok && p1.cols.map((t) => t.n).join() === "totaldeduction" && !p1.mapping.ded.includes("totaldeduction"), "proven: offered (" + p1.why + ")");
+  const p2 = PS.dropTotalsPlan(rule(), H, grid({ wrongTotal: true }), 0, { month: "202610" });
+  ok(!p2.ok && !p2.cols.length && /not/.test(p2.why), "not proven: not offered (" + p2.why + ")");
+  // the layout without it would not read the sheet (no name column read): refused
+  const bad = rule({ map: { net: "totalpayableamount", tds: "tds", pfEmp: "pfemployeecont" }, earn: ["basic", "specialallowance", "hra"] });
+  const p3 = PS.dropTotalsPlan(bad, H, grid(), 0, { month: "202610" });
+  ok(!p3.ok && p3.why, "a layout that would not read the sheet: refused (" + p3.why + ")");
+}
+
+console.log("10. (review) one employee: never proven by one coincidence, unless the net read adds up");
+{
+  const one = grid().slice(0, 2);
+  const noNet = rule({ map: { tds: "tds", code: "empcode", name: "employeename", pfEmp: "pfemployeecont", esiEmp: "esicemployeecont" } });
+  const r = PS.apply(noNet, one, 0, { month: "202610" });
+  ok(r.totalCols.length === 1 && r.totalCols[0].proven === false, "net not read, one row: not proven (" + JSON.stringify(r.totalCols) + ")");
+  const r2 = PS.apply(rule(), one, 0, { month: "202610" });
+  ok(r2.totalCols[0].proven === true && PS.check(r2.rows).ok, "net read and adding up without it: proven");
+}
+
+console.log("11. (review) a column also read as a field: said, not dropped silently");
+{
+  const r = PS.apply(rule({ ded: ["gmc", "advanceotherdeduction", "tds"] }), grid(), 0, { month: "202610" });
+  ok(r.readOnce && r.readOnce.length === 1 && r.readOnce[0].label === "TDS" && /TDS/.test(PS.totalColWords(r.totalCols, r.readOnce)), "said: " + PS.totalColWords(r.totalCols, r.readOnce));
+  ok(Array.isArray(PS.apply(rule({ ded: ["gmc"] }), grid(), 0, { month: "202610" }).readOnce), "always given (none: [])");
+}
+
+console.log("12. (review) the twins' fix never saves a proven total back");
+{
+  const TH = ["Employee Name", "Basic", "HRA", "Basic (2)", "HRA (2)", "GMC", "TDS", "Total Deduction", "Net Pay"], TN = TH.map(PS.norm);
+  const g = [TH, ["Test One", 30000, 10000, 30000, 10000, 500, 1000, 1500, 38500], ["Test Two", 30000, 10000, 15000, 5000, 500, 0, 500, 19500]];
+  const r = { id: "pftw", name: "Tw", headers: TN, labels: TH, map: { name: "employeename", tds: "tds", net: "netpay" }, earn: ["basic", "hra"], earnAs: {}, ded: ["gmc", "totaldeduction"] };
+  const t = TW.twinFix(r, g, 0, { month: "202610" });
+  ok(t && !t.mapping.ded.includes("totaldeduction") && t.mapping.ded.includes("gmc"), "the twins' mapping without Total Deduction (" + JSON.stringify(t && t.mapping) + ")");
 }
 
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
