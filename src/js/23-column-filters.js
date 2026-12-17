@@ -538,13 +538,14 @@ async function deleteStatement(sid, quiet){
   const keys = Object.keys(b.keys).filter(k => b.keys[k] === sid);
   await Trash.put(b.cid, "statement", (acc.ledger || st.bank) + " " + fmtDate(st.from) + " to " + fmtDate(st.to) + " (" + st.n + " rows)", {st, keys, rows}, ans.reason);
   keys.forEach(k => { delete b.keys[k]; });
+  if (typeof bankTagBal == "function") bankTagBal(b, rows);          // (its posted lines' tags by date, amounts and balance: src/js/96-bank-decide.js)
   rows.forEach(r => { if (r.state === "sent" && r.fp) (b.hist.gone = b.hist.gone || {})[r.fp] = r.sentAt || "?";
     // (next-fix-posted-marks, M3) a line FinCom knew gone from Tally: uploaded again, the posting register's old record does not mark it (src/js/98)
     if ((r.copyGone || r.goneFromTally) && r.fp) (b.hist.notIn = b.hist.notIn || {})[r.fp] = new Date().toISOString(); });
   b.stmts = b.stmts.filter(x => x.id !== sid);
   if (typeof Cloud === "object") Cloud.delete("bank_stmt", b.cid, b.cid + ":" + sid, ans.reason || "statement deleted");
   b.stmtsTrash = null;
-  saveBank({stmts: true, keys: true, hist: true});
+  saveBank({stmts: true, keys: true, hist: true, posted: true});
   if (b.cur === sid){ clearTimeout(bankSaveTimer); bankSaveTimer = null; b.cur = b.rowsOf = null; b.rows = []; b.sel.clear(); b.sticky.clear(); b.undo = null; }
   if (!quiet) toast("Statement deleted. More \u2192 Restore a deleted statement puts it back.");
   if (!b.cur && b.stmts.length) await openStatement(b.stmts[b.stmts.length - 1].id); else render();

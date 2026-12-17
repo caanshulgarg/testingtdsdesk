@@ -726,7 +726,12 @@ export function BankBar() {
   // next-fix-bank-narration: a page's footer or head that an older reading joined to a narration, cut off once the statement
   // is open, on its lines not yet posted (src/js/96-bank-foot.js bankFootHeal; a line posted or in Tally is never changed)
   const opened = b && !b.loading && b.cur && b.rowsOf === b.cur ? b.cid + ":" + b.cur : "";
-  useEffect(() => { const x = B(); if (opened && x && x.rowsOf === x.cur && typeof bankFootHeal === "function" && bankFootHeal(x.rows)) { saveBank(); render(); } }, [opened]);
+  // (and its posted lines tagged by date, amounts and balance too, src/js/96-bank-decide.js bankTagBal)
+  useEffect(() => {
+    const x = B(); if (!opened || !x || x.rowsOf !== x.cur) return;
+    if (typeof bankTagBal === "function" && bankTagBal(x, x.rows)) saveBank({ posted: true });
+    if (typeof bankFootHeal === "function" && bankFootHeal(x.rows)) { saveBank(); render(); }
+  }, [opened]);
   if (!b || b.loading || !curStmt()) return null;
   bankSelected();
   const tc = tabCounts(bankRangeRows()), nsel = b.sel.size;

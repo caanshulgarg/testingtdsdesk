@@ -13,10 +13,18 @@ export function markGone(b) {
   const g = (b && b.hist && b.hist.gone) || {};
   let n = 0, at = "";
   if (!b || !b.rows || !Object.keys(g).length) return { n, at };
+  // (next-fix-bank-narration) a line read again by a newer reader may have a new fingerprint (its narration read better):
+  // known too by its date, amounts and the balance after it (bankFpBal, src/js/96-bank-decide.js; the same rule here when
+  // that file has not loaded yet)
+  const fb = typeof bankFpBal === "function" ? bankFpBal : (fp) => { const p = String(fp || "").split("|"); return p.length > 5 && p[4] !== "" && (+p[2] || +p[3]) ? p.slice(0, 5).join("|") : ""; };
+  const byBal = {};
+  Object.keys(g).forEach((f) => { const k = fb(f); if (k && !(k in byBal)) byBal[k] = g[f]; });
   b.rows.forEach((r) => {
-    if (!r || !r.fp || r.goneSent || r.copyGone || !(r.fp in g) || r.state === "sent" || r.state === "intally") return;
-    r.goneSent = { at: g[r.fp] }; n++;
-    if (g[r.fp] !== "?" && (!at || g[r.fp] < at)) at = g[r.fp];
+    if (!r || !r.fp || r.goneSent || r.copyGone || r.state === "sent" || r.state === "intally") return;
+    const k = fb(r.fp), w = r.fp in g ? g[r.fp] : k && k in byBal ? byBal[k] : undefined;
+    if (w === undefined) return;
+    r.goneSent = { at: w }; n++;
+    if (w !== "?" && (!at || w < at)) at = w;
   });
   return { n, at };
 }

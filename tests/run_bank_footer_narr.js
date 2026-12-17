@@ -22,7 +22,7 @@ const NAMES = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "n
   "BANK_NAMES", "statementMeta", "rowsFromCells", "MONEY_TOKEN", "DATE_TOKEN", "splitPiece", "joinWrappedDateItems", "mergeWrapped", "TIME_TOKEN", "fixOcrNumber",
   "PLUS_TOKEN", "plusAmounts", "linesOut", "parseByLines", "checkBalances", "readStatement", "parsePdfStatement", "pdfTextPages", "isPdf", "isImage", "headerBand", "BANK_HDR", "classifyHeader",
   "assignColumn", "overlapOf", "NUMERIC_COLS", "joinCell", "joinDateYear", "joinWrappedDates", "scoreParse", "bankAmtOkValid", "sheetAsPages", "joinOcrWords", "findHeader",
-  "BANK_FOOT", "BANK_NAME_LINE", "BANK_HEADS", "BANK_REF", "bankFoot", "bankFootCut", "BANK_FOOT_IN", "bankFootHeal"];
+  "BANK_FOOT", "BANK_NAME_LINE", "BANK_HEADS", "BANK_REF", "bankFoot", "bankFootCut", "BANK_FOOT_IN", "bankFootHeal", "bankJobOf"];
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 function load(JS){
@@ -153,6 +153,17 @@ const want = t => t.n.join(" ").replace(/\s+/g, " ").trim();
     ok(JSON.stringify(w) === JSON.stringify(b) && !w.error && w.rows.every(r => !r.ref), "numbers ending a narration, at no one place: left in the narration");
   }
 
+  console.log("4b. a bank's name or a GSTIN no. ending a narration at a page's foot (review of 61954fea3)");
+  {
+    const ends = [{d: "05/11/26", n: ["NEFT CR-FAKE0000001-ORBIT FAKE HARDW", "ICICI BANK LIMITED"], ref: "0000011120260101", a: 1000, cr: true},
+      {d: "05/11/26", n: ["IB GST PAYMENT CPIN 26110900000001", "GSTIN NO 09ZZZZZ0000Z1Z9", "ORBIT FAKE"], ref: "0000011120260102", a: 2000, cr: false}];
+    for (const k of [0, 1]) for (const foot of [false, true]){
+      const L3 = corpus(5, 13 + k); L3.push(ends[k]);
+      const g = make(L3, {per: 6, noFoot: !foot}), p = NEW.lines(g.pages), last = p.rows[p.rows.length - 1];
+      ok(last && last.narr === want(ends[k]) && last.ref === ends[k].ref, "the page's last line ends \"" + ends[k].n.slice(1).join(" / ") + "\"" + (foot ? ", the footer below" : ", no footer") + ": kept (\"" + (last && last.narr) + "\")");
+    }
+  }
+
   console.log("5. lines kept before the fix");
   {
     const foot = " HDFC BANK LIMITED Contents of this statement will be considered correct if no error is reported within 30 days of receipt of statement.";
@@ -165,11 +176,13 @@ const want = t => t.n.join(" ").replace(/\s+/g, " ").trim();
       {id: 5, state: "ready", narr: "ACH/HDFC BANK LIMITED/FAKE0000000000000001/0000000000001"},
       {id: 6, state: "suggested", narr: "INTEREST DEBITED TILL 30-NOV-2026 Page No .: 23 Statement of account Account Branch : MADEUP NAGAR"},
       {id: 7, state: "ready", narr: "UPI-PEBBLE 0000123456789012 HDFC BANK LIMITED"},
-      {id: 8, state: "ready", narr: "NEFT CR-FAKE0000001-ORBIT-INVENTED BANK LIMITED"}];
+      {id: 8, state: "ready", narr: "NEFT CR-FAKE0000001-ORBIT-INVENTED BANK LIMITED"},
+      {id: 9, state: "ready", postJob: "job-1", narr: "UPI-ORBIT" + foot}, {id: 10, state: "ready", checking: true, narr: "UPI-ORBIT" + foot},
+      {id: 11, state: "ready", goneSent: {at: "?"}, narr: "UPI-ORBIT" + foot}, {id: 12, state: "ready", postError: "already sent from this computer on 01-Dec-2026, job abcdef12-0000", narr: "UPI-ORBIT" + foot}];
     const keep = JSON.parse(JSON.stringify(rows)), n = NEW.X.bankFootHeal(rows);
-    ok(n === 4, "four lines not yet posted cut (" + n + ")");
-    ok(rows[6].narr === "UPI-PEBBLE 0000123456789012", "the bank's name alone after the reference cut off: \"" + rows[6].narr + "\"");
-    ok(rows[7].narr === keep[7].narr, "a narration ending with a bank's name (no reference before it) left as it is");
+    ok(n === 3, "three lines not yet posted cut (" + n + ")");
+    ok(rows[6].narr === keep[6].narr && rows[7].narr === keep[7].narr, "a narration ending with a bank's name, with or without a reference before it: left as it is (review of 61954fea3)");
+    ok([8, 9, 10, 11].every(i => rows[i].narr === keep[i].narr), "a line on its way to Tally (its job, or a job named in its error), being checked there, or posted before from a deleted statement: never changed");
     ok(rows[0].narr === "CASH DEPOSIT BY -NIMBUS MADEUP - ORBIT GAR 0000011120260001 DEN FAKE NAGAR", "a Ready line: the footer and the bank's name before it cut off: \"" + rows[0].narr + "\"");
     ok(rows[1].narr === "NEFT DR-FAKE0000001-ORBIT FAKE HARDWARE", "a line to review: the next page's head cut off: \"" + rows[1].narr + "\"");
     ok(rows[5].narr === "INTEREST DEBITED TILL 30-NOV-2026", "\"Page No .: 23 Statement of account Account Branch\" cut off: \"" + rows[5].narr + "\"");

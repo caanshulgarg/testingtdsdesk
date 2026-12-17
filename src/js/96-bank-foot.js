@@ -15,8 +15,10 @@
 //     page, letters and digits with a digit) is the line's ref, not part of its narration.
 // A statement without these reads as before. Lines already kept (bankFootHeal, from the Bank screen): a line not yet
 // posted whose narration holds a page's footer or head has it cut off; a line posted, or in Tally, is never changed.
-const BANK_FOOT = /contents of this statement|considered correct if|state account branch|gstin? (number|no)\b|registered office|address on this statement|computer generated|require (a )?signature|end of (the )?statement|^\W*page\s*(no)?\s*[.:]*\s*\d+(\s*of\s*\d+)?\b|closing balance includes|abbreviations used/i;
-const BANK_NAME_LINE = /^[a-z.& ]{0,40}\bbank\b[a-z.& ]{0,20}\b(limited|ltd)\.?$/i;
+const BANK_FOOT = /contents of this statement|considered correct if|state account branch|registered office|address on this statement|computer generated|require (a )?signature|end of (the )?statement|^\W*page\s*(no)?\s*[.:]*\s*\d+(\s*of\s*\d+)?\b|closing balance includes|abbreviations used/i;
+// weak markers (a bank's name alone, "GSTIN no"): a wrapped narration may end so; a footer only after a gap below the
+// table's last line, or with another marker below it (review of 61954fea3)
+const BANK_NAME_LINE = /^[a-z.& ]{0,40}\bbank\b[a-z.& ]{0,20}\b(limited|ltd)\.?$|gstin? (number|no)\b/i;
 const BANK_HEADS = /\b(date|narration|description|particulars|remarks|details|chq|cheque|ref|withdrawal|debit|deposit|credit|balance|value|amount)/gi;
 const BANK_REF = /^(?=.*\d)[a-z0-9]{6,}$/i;
 function bankFoot(lines, tx, rows){
@@ -26,10 +28,18 @@ function bankFoot(lines, tx, rows){
   const head = lines.find(l => l.y > top + 2 && !/\d/.test(txt(l)) && new Set((txt(l).match(BANK_HEADS) || []).map(w => w.toLowerCase())).size >= 3);
   if (head) lines.forEach(l => { if (l.y >= head.y - 1) cut(l); });
   // below the table: from its footer down
-  const below = lines.filter(l => l.y < bot - 2 && (!head || l.y < head.y - 1)), f = below.findIndex(l => BANK_FOOT.test(txt(l)) || BANK_NAME_LINE.test(txt(l).trim()));
+  const below = lines.filter(l => l.y < bot - 2 && (!head || l.y < head.y - 1)), S = l => l && BANK_FOOT.test(txt(l)), W = l => l && BANK_NAME_LINE.test(txt(l).trim());
+  const near = (p, l) => p - l.y <= Math.max(l.h, 8) * 1.9;
+  let pv = tx.length ? bot : head ? head.y : below.length ? below[0].y : 0, f = -1;
+  for (let i = 0; i < below.length && f < 0; i++){
+    const l = below[i];
+    const nb = below[i + 1], next = nb && near(l.y, nb) && (S(nb) || W(nb));
+    if (S(l) || W(l) && (!near(pv, l) || next)) f = i;
+    else if (near(pv, l)) pv = l.y;
+  }
   if (f >= 0){
-    let prev = tx.length ? bot : head ? head.y : below[0].y, gone = false;
-    below.forEach((l, i) => { if (!gone && i < f && prev - l.y <= Math.max(l.h, 8) * 1.9) prev = l.y; else { gone = true; cut(l); } });
+    let gone = false; pv = tx.length ? bot : head ? head.y : below[0].y;
+    below.forEach((l, i) => { if (!gone && i < f && near(pv, l)) pv = l.y; else { gone = true; cut(l); } });
   }
   // above the table: a page number and the page's head above it
   if (tx.length){ const up = lines.filter(l => l.y > top + 2 && BANK_FOOT.test(txt(l))).pop(); if (up) lines.forEach(l => { if (l.y >= up.y) cut(l); }); }
@@ -67,7 +77,9 @@ function bankFoot(lines, tx, rows){
 function bankFootCut(items){
   const ys = items.filter(i => bankDate(i.s)).map(i => i.y), last = ys.length ? Math.min(...ys) : Infinity, by = {};
   items.forEach(i => { if (i.y < last - 2){ const k = Math.round(i.y); (by[k] = by[k] || []).push(i); } });
-  const foot = Object.keys(by).map(Number).filter(y => { const t = by[y].sort((a, b) => a.x - b.x).map(i => i.s).join(" "); return BANK_FOOT.test(t) || BANK_NAME_LINE.test(t.trim()); });
+  const t = y => by[y].sort((a, b) => a.x - b.x).map(i => i.s).join(" ").trim(), ks = Object.keys(by).map(Number);
+  // (a weak marker only with another marker below it)
+  const foot = ks.filter(y => BANK_FOOT.test(t(y)) || BANK_NAME_LINE.test(t(y)) && ks.some(z => z < y && (BANK_FOOT.test(t(z)) || BANK_NAME_LINE.test(t(z)))));
   if (!foot.length) return items;
   const f = Math.max(...foot) + 1.5;
   return items.filter(i => i.y > f);
@@ -77,10 +89,10 @@ const BANK_FOOT_IN = /(\s+[a-z]+ bank (limited|ltd)\.?)?\s+(\*?closing balance i
 function bankFootHeal(rows){
   let n = 0;
   (rows || []).forEach(r => {
-    if (!r || r.tally || /^(sent|intally)$/.test(r.state) || typeof r.narr !== "string") return;
-    // (or the bank's name alone after the line's reference: "... 0000123456789012 HDFC BANK LIMITED", the footer's first line)
-    const m = BANK_FOOT_IN.exec(r.narr), t = /\s\d{12,}(\s+[a-z]+ bank (limited|ltd)\.?)$/i.exec(r.narr), at = m ? m.index : t ? r.narr.length - t[1].length : 0;
-    if (at > 0){ r.narr = r.narr.slice(0, at).trim(); n++; }
+    // (never a line on its way to Tally or being checked there, nor one posted before from a deleted statement)
+    if (!r || r.tally || /^(sent|intally)$/.test(r.state) || typeof r.narr !== "string" || r.postJob || r.checking || r.goneSent || typeof bankJobOf === "function" && bankJobOf(r)) return;
+    const m = BANK_FOOT_IN.exec(r.narr);
+    if (m && m.index > 0){ r.narr = r.narr.slice(0, m.index).trim(); n++; }
   });
   return n;
 }

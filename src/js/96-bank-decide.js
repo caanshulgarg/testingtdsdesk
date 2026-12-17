@@ -420,5 +420,30 @@ async function postWaitCancel(cp, again, starts){
   if (!PostRun.busy() && again && (starts == null || PostRun.starts === starts)) again();
   else if (PostRun.busy() && again) toast("That posting has not ended yet." + notSent);
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankStNo, bankKnow, bankEnd4, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankLedWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
+// next-fix-bank-narration (review of 61954fea3): a line's fingerprint (bankNewRows, src/js/22) ends with its narration's
+// first 30 letters, so a statement read again by a newer reader (its narration read better: the footer or the reference
+// out of it) gives some lines a new fingerprint. A line posted, its statement deleted, the statement uploaded again: such
+// a line is still known by its date, amounts and the balance after it (bankFpBal; never a line with no balance or no
+// amount). Guard 1 of a posting (bankGuard1, from postBankRun in src/js/24, which waits for this file) matches on that too,
+// and each line FinCom knows posted gets a tag by it beside its own (bankTagBal: at each posting, as a statement opens,
+// and as one is deleted); the posted-before mark of a deleted statement's lines matches on it too (markGone).
+function bankFpBal(fp){ const p = String(fp || "").split("|"); return p.length > 5 && p[4] !== "" && (+p[2] || +p[3]) ? p.slice(0, 5).join("|") : ""; }
+function bankTagBal(b, rows){
+  const t = b.postedTags = b.postedTags || {};
+  let n = 0;
+  (rows || b.rows || []).forEach(r => { const k = r && bankFpBal(r.fp), v = k && t[fpHash(r.fp || r.id)]; if (v && !t["b:" + fpHash(k)]){ t["b:" + fpHash(k)] = v; n++; } });
+  return n;
+}
+// guard 1: this computer's own record of lines already posted, whatever happened to the statement since (never one
+// posted as an Optional voucher: not in the books, next-posting-followups)
+function bankGuard1(b, ids){
+  bankTagBal(b);
+  const t = b.postedTags;
+  b.rows.forEach(r => {
+    if (r.state !== "ready" || (ids && !ids.includes(r.id))) return;
+    const k = bankFpBal(r.fp), tag = t[fpHash(r.fp || r.id)] || (k && t["b:" + fpHash(k)]);
+    if (tag && !/^optional:/.test(tag)){ r.prevState = r.state; r.state = "intally"; r.matchedAt = new Date().toISOString(); r.tallyHow = "posted by FinCom on " + fmtDate(String(tag).slice(0, 10)); }
+  });
+}
+if (typeof globalThis === "object") Object.assign(globalThis, {bankFpBal, bankTagBal, bankGuard1, bankStNo, bankKnow, bankEnd4, bankAccNo, bankNoCmp, bankForms, bankAccSay, bankNoSay, bankNoLabel, bankWhichSay, bankNoFits, bankNoNot, bankSameBank, bankStmtOk, bankStmtCheck, bankStmtDiffers, bankLedgerDecide, bankStmtWhy, bankLedWhy, bankAnswer, billAnswer, bankLedIs, bankLedsOf, postWaitSay, postWaitCancel});
 /* @react-lazy: end */
