@@ -1,0 +1,32 @@
+FinCom Bridge 2.5.33 - test sheet (made-up data only; for ZZ TEST only)
+
+File: FinComBridge-Setup-2.5.33.exe (sha256 c04069dc2042a347870f770f122e5c96c1482b863b738723eb5c296cb7e0d178)
+      The paper: docs/bridge-2.5.33-notes.md. Branch next-handover.
+
+Two test computers of the firm, A and B, each with FinComBridge-Setup-2.5.33.exe over 2.5.32, both opening the same
+ZZ TEST data (one shared data folder, or Tally's own server). Do not type in Tally while a step runs (the typing gate
+still holds postings back while you type). Each request stays under 2 s.
+
+ 1. A posting stuck on A, taken over by B.
+    Check: on A open ZZ TEST and post five made-up bank lines from FinCom; when two are posted, close Tally on A. Open
+    ZZ TEST on B (the same shared network folder; when the Tally page then shows ZZ TEST "in two places", an owner
+    chooses B's: FinCom must read ZZ TEST from B). You should see, about 30 minutes after A last had ZZ TEST open (A still
+    running, heard from), the posting on the Post page say
+    "Moved to another computer of the firm" and the other three posted; Day Book shows exactly one voucher per line. B's log says "the same books here
+    (2 entries found in Tally as that computer posted them); taken over".
+ 2. A copy is never taken over.
+    Check: copy ZZ TEST's data folder to B's own disk before step 1's posting and open that copy on B. You should see the
+    posting stay on A, and the Post page say "another computer of the firm has ZZ TEST open, but FinCom reads ZZ TEST
+    from another place" (or, with B's copy chosen on the Tally page, ask the owner whether B's Tally has the same books;
+    do not press it for a copy; a copy made before the last posting: "not the same set of books"). Nothing is posted into
+    the copy.
+ 3. Another company with the same name: never.
+    Check: on B open a made-up company also called ZZ TEST (another GUID). You should see nothing taken over.
+ 4. A comes back.
+    Check: after step 1, open Tally on A. You should see A's log say "This posting moved to another computer of the firm;
+    nothing more is sent from this one", and Day Book still shows exactly one voucher per line.
+ 5. A taken-over posting's first computer silent: never by itself.
+    Check: post as in step 1, then pull A's network cable (Tally still open there). You should see the posting stay on A,
+    and the Post page ask the owner: "That computer is no longer used: let another computer of the firm finish this
+    posting". Press it only after closing Tally on A; then B takes it over (each entry looked for in Tally first).
+ 6. Nothing else changes. Post an ordinary made-up voucher. Check: created 1 of 1, under 2 s.

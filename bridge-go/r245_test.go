@@ -651,6 +651,7 @@ func TestR245LedgerCountAndProgress(t *testing.T) {
 	f.mu.Lock()
 	f.reqs = nil
 	f.mu.Unlock()
+	ledProgFlush() // (the first run's progress still on its way to the stand cloud: it would land after prog is cleared)
 	c.mu.Lock()
 	prog = nil
 	c.mu.Unlock()

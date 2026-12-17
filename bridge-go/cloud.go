@@ -1581,7 +1581,8 @@ func cloudPostTakeJobs() (checks []any) {
 	defer cpMu.Unlock()
 	cp := getCloudPosts()
 	for i := 0; i < 5; i++ {
-		r := invokeCloud(M{"kind": "posts_take"}, 30)
+		// 2.5.33 (handover2533.go): asks for a stuck posting of another computer of the firm too, when it has none of its own
+		r := invokeCloud(M{"kind": "posts_take", "handover": true}, 30)
 		if r.code == 403 && r.json != nil && truthy(r.json["notMain"]) {
 			noteNotMain(r.err, false)
 			return
@@ -1589,10 +1590,34 @@ func cloudPostTakeJobs() (checks []any) {
 		if i == 0 && r.code == 200 && r.json != nil {
 			checks = arr(r.json["checks"])
 		}
+		if r.code == 200 && r.json != nil && obj(r.json["job"]) == nil && obj(r.json["handover"]) != nil {
+			// the proof (Tally looks, up to two calls to FinCom) runs without the postings' lock: the reports of the
+			// postings already here go on meanwhile; the lock taken again to start it, the list read afresh
+			cpMu.Unlock()
+			j := handoverTry(obj(r.json["handover"]))
+			cpMu.Lock()
+			if j != nil {
+				// (re-checked under the lock: a job of it started here meanwhile is never started twice)
+				cp = getCloudPosts()
+				if dir, err := jobDir(str(j["id"])); err == nil && exists(filepath.Join(dir, "progress.json")) {
+					writeLog("Posting " + str(j["id"]) + " taken over: already started on this computer; not started twice")
+				} else {
+					takeCloudJob(cp, j)
+				}
+			}
+			return
+		}
 		if r.code != 200 || r.json == nil || obj(r.json["job"]) == nil {
 			return
 		}
-		j := obj(r.json["job"])
+		takeCloudJob(cp, obj(r.json["job"]))
+	}
+	return
+}
+
+// a posting FinCom's queue handed to this bridge, started (its own, or one taken over from another computer: handover)
+func takeCloudJob(cp map[string]string, j M) {
+	{
 		pl := obj(j["payload"])
 		id := str(j["id"])
 		// round 7 (F2): the owner's releases ("Not in Tally — release") for the job's ids come with it
@@ -1607,8 +1632,12 @@ func cloudPostTakeJobs() (checks []any) {
 			cp[id] = ""
 			saveCloudPosts()
 		}
-		v, err := newPostJobFn(M{"jobId": id, "company": str(j["company"]), "guid": str(j["guid"]), "masters": arr(pl["masters"]), "vouchers": arr(pl["vouchers"]), "released": arr(j["released"]), "resendOnly": arr(j["resendOnly"]),
-			"fromCloud": true}) // 2.5.15 item 1: FinCom is asked before each part is sent
+		job := M{"jobId": id, "company": str(j["company"]), "guid": str(j["guid"]), "masters": arr(pl["masters"]), "vouchers": arr(pl["vouchers"]), "released": arr(j["released"]), "resendOnly": arr(j["resendOnly"]),
+			"fromCloud": true} // 2.5.15 item 1: FinCom is asked before each part is sent
+		if ho := obj(j["handover"]); ho != nil {
+			job["handover"] = ho // 2.5.33: taken over from another computer: only what FinCom names is sent, each looked for first
+		}
+		v, err := newPostJobFn(job)
 		if err != nil {
 			// linkguid.go: refused for another GUID than the one it was started for or posted into: what this computer
 			// already sent of it goes with the refusal (never told "nothing reached Tally" for entries that did)
@@ -1628,13 +1657,12 @@ func cloudPostTakeJobs() (checks []any) {
 				delete(cp, id)
 				saveCloudPosts()
 			}
-			continue
+			return
 		}
 		cp[id] = "" // reported afresh, as before
 		saveCloudPosts()
 		writeLog(fmt.Sprintf("Posting from FinCom's queue: %v item(s) for %s (job %s)", v["total"], str(j["company"]), id))
 	}
-	return
 }
 
 // the hand-out of a posting taken (the tests look at what is on the disk when it starts)
