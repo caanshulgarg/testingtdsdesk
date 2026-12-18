@@ -32,10 +32,13 @@ function waitWhy(job, devs, now) {
   if (!job || !["waiting", "taken", "running"].includes(job.status)) return "";
   const b = bridgeOf(job, devs || tallyDevs(), now), co = String(job.company || "the company").trim();
   if (!b) return "";
-  if (!b.online) return "The Tally computer is off. Turn it on, then open Tally and " + co + ".";
-  if (b.tally === "closed") return "Tally is closed. Open Tally and " + co + ".";
+  // next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"): a posting in the queue
+  // is finished by any computer of the firm whose FinCom Bridge has the company open, not only the one that started it
+  const any = job.status === "waiting" ? ", on that computer or any other computer of the firm with FinCom Bridge" : "";
+  if (!b.online) return "The Tally computer is off. Turn it on, then open Tally and " + co + (any ? "; or open them on any other computer of the firm with FinCom Bridge" : "") + ".";
+  if (b.tally === "closed") return "Tally is closed. Open Tally and " + co + any + ".";
   if (b.tally === "busy") return "Tally is busy. Close any report or pop-up in Tally.";
-  if (job.company && !b.open.some((o) => norm(o) === norm(job.company))) return co + " is not open in Tally. Open Tally and " + co + ".";
+  if (job.company && !b.open.some((o) => norm(o) === norm(job.company))) return co + " is not open in Tally. Open Tally and " + co + any + ".";
   return "";
 }
 export function postWaitWhy(job, devs, now = Date.now()) {
@@ -49,7 +52,9 @@ export function postWaitWhy(job, devs, now = Date.now()) {
 // put in plain words with no names, and any other words naming a computer, a Windows user or a computer key's name the
 // app knows (tally_devices) are left out: "" (the page's own words then)
 const NAMED = [
-  [/^Still waiting after 6 hours \(since ([^)]*)\) for .+?, which started it .*?Open (.+) in Tally there\.?$/s, (m) => "Still waiting after 6 hours (since " + m[1] + ") for the Tally computer that started it. Open " + m[2] + " in Tally there"],
+  // (next-any-computer: 174's words, still on a posting until migration 238's cron rewrites them: put as 238 says them)
+  [/^Still waiting after 6 hours \(since ([^)]*)\) for .+?, which started it .*?Open (.+) in Tally there\.?$/s, (m) => "Still waiting after 6 hours (since " + m[1] + "). Open " + m[2] + " in Tally on any computer of the firm with FinCom Bridge 2.5.33 or later: it finishes this posting there, looking in Tally first, so nothing is sent twice"],
+  [/^No word from the FinCom Bridge on this posting for 2 hours, though the bridge is running: put back for the same bridge \(it is never posted from another computer\)\.\s*/s, () => "No word from the FinCom Bridge on this posting for 2 hours: put back in the queue; any computer of the firm with FinCom Bridge and the company open in Tally takes it. If it stays so, restart FinCom Bridge on that computer"],
   [/^Started on .+?, and that FinCom Bridge can no longer post/s, () => "The FinCom Bridge that started it can no longer post. Check in Tally: Mark posted what is there, then post the rest again"],
   [/^Moved to .+? \(the same Windows user, the same computer\)/s, () => "Moved to another FinCom Bridge on the same computer: the bridge it was for can no longer post"],
   [/^Queued: posts by itself when (.+) is opened in Tally on .+? with FinCom Bridge\.?$/s, (m) => "Queued: posts by itself when " + m[1] + " is opened in Tally on a computer with FinCom Bridge"],

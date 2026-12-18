@@ -335,3 +335,140 @@ export const HANDOVER_ASK_OWNER = (co, why) => {
 };
 export const HANDOVER_PLACE = (co) => ("Not posted yet: another computer of the firm has " + co + " open, but FinCom was told that copy of " + co
   + " is not the books, so nothing is posted there. Choose which place is the books on the Tally page, or open " + co + " in Tally on the computer that started this posting.").slice(0, 500);
+
+// --- next-any-computer (the owner, 18-Dec-2026: "There should not be 'waiting for its own computer' to post. Anyone opening
+// Tally and FinCom can post that entry.") -----------------------------------------------------------------------------------
+// A posting once taken moves AT ONCE to any FinCom Bridge (2.5.33 or later: it looks in its Tally before every part) of the
+// firm whose own Tally has the same company open (the linked GUID), with no 30 minutes of watching and no owner's click,
+// unless a separate copy of the company is detected (then the owner's click, as before). What is never sent: anything the
+// first computer's record says is in Tally; anything FinCom's read of the books (tally_vouchers) has by FinCom's mark; an
+// entry sent with no answer that FinCom's read of the books has by date, amount and party ledger (held for a person).
+
+// an entry the first computer sent with no answer from Tally (or was sending): not accepted, not parked, not confirmed
+export const unconfirmedRes = (r) => !!r && typeof r === "object" && !t(r.ok) && !t(r.accepted) && !t(r.parked) && !t(r.held) && !t(r.verified)
+  && !t(r.needsReview) && !t(r.refused) && (t(r.outcomeUnknown) || t(r.sent) || ["sending", "sent", "unknown"].includes(String(r.state || "")));
+const xmlText = (s) => String(s ?? "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_m, d) => String.fromCharCode(+d)).trim();
+const ledKey = (s) => xmlText(s).replace(/\s+/g, " ").toLowerCase();
+// the entry's party line (its date, the party ledger and its amount, as Tally keeps it in tally_lines): the line marked
+// ISPARTYLEDGER Yes, else the line of PARTYLEDGERNAME, else the largest line; null when the XML says none of it
+export function voucherParty(v) {
+  const x = String((v && v.xml) || "");
+  const d = voucherDate(v);
+  if (!d) return null;
+  const lines = [];
+  const re = /<(ALLLEDGERENTRIES|LEDGERENTRIES)\.LIST\b[^>]*>([\s\S]*?)<\/\1\.LIST>/g;
+  let m;
+  while ((m = re.exec(x)) && lines.length < 200) {
+    const b = m[2], n = /<LEDGERNAME>([\s\S]*?)<\/LEDGERNAME>/.exec(b), a = /<AMOUNT>\s*(-?[\d.,]+)\s*<\/AMOUNT>/.exec(b);
+    if (!n || !a) continue;
+    const amt = Number(a[1].replace(/,/g, ""));
+    if (!ledKey(n[1]) || !Number.isFinite(amt)) continue;
+    lines.push({ ledger: ledKey(n[1]), amount: Math.abs(amt), party: /<ISPARTYLEDGER>\s*Yes\s*<\/ISPARTYLEDGER>/i.test(b) });
+  }
+  if (!lines.length) return null;
+  const pn = /<PARTYLEDGERNAME>([\s\S]*?)<\/PARTYLEDGERNAME>/.exec(x);
+  const p = lines.find((l) => l.party) || (pn && lines.find((l) => l.ledger === ledKey(pn[1]))) || lines.slice().sort((a, b) => b.amount - a.amount)[0];
+  return { day: d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6, 8), ledger: p.ledger, amount: Math.round(p.amount * 100) / 100 };
+}
+// the key a party line is matched by in FinCom's read of the books (tally_lines: day, ledger, amount)
+export const partyKey = (day, ledger, amount) => String(day || "").slice(0, 10) + "|" + ledKey(ledger) + "|" + (Math.round(Math.abs(Number(amount) || 0) * 100) / 100).toFixed(2);
+
+// the words of an entry not sent because FinCom's read of the books already has it (a result as the bridge writes one:
+// resentHeld's shape, so the Post page shows it under Needs your attention)
+export const COPY_HELD_MARK = "Not sent: FinCom's read of the books in Tally already has this entry (its FinCom mark). Check it in Tally; if it is there, choose \"It is in Tally: mark posted (Tally id)\".";
+export const COPY_HELD_DAL = "Not sent again: the computer that started this posting sent it and Tally did not answer, and FinCom's read of the books has an entry of the same date, party ledger and amount. Check it in Tally; if it is there, choose \"It is in Tally: mark posted (Tally id)\", else \"Not in Tally - post again\".";
+const heldRes = (id, words) => ({ id: String(id), kind: "voucher", ok: false, notSent: true, needsReview: true, checkFailed: true, state: "failed", message: words });
+
+// handoverSplit for a posting another computer takes at once (next-any-computer): as handoverSplit, and
+//   - an entry the first computer sent with no answer (a result, item or register "sent", never accepted, parked, held,
+//     confirmed or refused) goes too, each looked for in Tally first by the new computer, but only when FinCom's read of
+//     the books (cloud: {fids: Set of FinCom ids live in tally_vouchers, dal: Set of partyKey of tally_lines; unchecked: the
+//     read of the books failed, so none goes}) has neither its
+//     FinCom mark nor an entry of the same date, party ledger and amount; one it has, or one whose party line cannot be
+//     read from its XML: not sent, its result kept (held for a person);
+//   - an entry never sent whose FinCom mark FinCom's read of the books already has: not sent, held for a person.
+// {send, keep, unconfirmed: [ids sent after the check], held: [ids held]}
+export function handoverSplitAny(job, ids, reg, cloud) {
+  const fids = cloud && cloud.fids instanceof Set ? cloud.fids : new Set(), dal = cloud && cloud.dal instanceof Set ? cloud.dal : new Set();
+  const base = handoverSplit(job, ids, reg);
+  if (arr(job && job.resend_only).length) return { ...base, unconfirmed: [], held: [] };
+  const rec = recordOf(job, ids, reg);
+  const fidOf = new Map();
+  for (const i of arr(ids)) if (i && an(i.entry_id) && an(i.fincom_id)) fidOf.set(an(i.entry_id), an(i.fincom_id));
+  const allKeys = (v) => { const ks = keysOf(v), f = fidOf.get(an(v && v.id)); return f ? ks.concat(f) : ks; };
+  const inBook = (v) => allKeys(v).some((k) => fids.has(k));
+  const sendSet = new Set(base.send.map(String)), extraKeep = [], held = [], unconfirmed = [], dropKeep = new Set();
+  for (const v of arr(job && job.payload && job.payload.vouchers)) {
+    const id = String((v && v.id) || ""), ks = allKeys(v);
+    if (!id || !ks.length) continue;
+    if (sendSet.has(id)) {
+      // never sent by the first computer, but FinCom's read of the books has its FinCom mark: in Tally already
+      if (inBook(v)) { sendSet.delete(id); held.push(id); extraKeep.push(heldRes(id, COPY_HELD_MARK)); }
+      continue;
+    }
+    // sent with no answer only: nothing of the record says it is in Tally, refused or for a person
+    if (ks.some((k) => rec.live.has(k) || rec.released.has(k))) continue;
+    if (ks.some((k) => ["in_tally", "needs_review", "refused"].includes(rec.state.get(k) || ""))) continue;
+    const r = ks.map((k) => rec.res.get(k)).find(Boolean), it = ks.map((k) => rec.item.get(k)).find(Boolean);
+    if (r && !unconfirmedRes(r)) continue;
+    const ist = String((it && it.state) || "");
+    if (it && !["", "waiting", "sending", "sent", "unknown"].includes(ist)) continue;
+    const said = !!r || ["sending", "sent", "unknown"].includes(ist) || ks.some((k) => rec.state.get(k) === "sent");
+    if (!said) continue;
+    const p = voucherParty(v);
+    if (inBook(v) || !p || (cloud && cloud.unchecked) || dal.has(partyKey(p.day, p.ledger, p.amount))) {
+      held.push(id);
+      if (!r) extraKeep.push(heldRes(id, inBook(v) ? COPY_HELD_MARK : COPY_HELD_DAL));
+      continue;
+    }
+    sendSet.add(id); unconfirmed.push(id); dropKeep.add(an(id));
+  }
+  const send = base.send.filter((x) => sendSet.has(String(x))).concat(unconfirmed);
+  const keep = base.keep.filter((r) => !dropKeep.has(an(r.id))).concat(extraKeep);
+  return { send, keep, unconfirmed, held };
+}
+// the entries whose party line FinCom's read of the books is asked for: those sent with no answer (as handoverSplitAny
+// takes them), by day and ledger
+export function unconfirmedParties(job, ids, reg) {
+  const rec = recordOf(job, ids, reg), out = [];
+  for (const v of arr(job && job.payload && job.payload.vouchers)) {
+    const ks = keysOf(v);
+    if (!ks.length) continue;
+    const r = ks.map((k) => rec.res.get(k)).find(Boolean), it = ks.map((k) => rec.item.get(k)).find(Boolean);
+    const said = (r && unconfirmedRes(r)) || (!r && ["sending", "sent", "unknown"].includes(String((it && it.state) || ""))) || ks.some((k) => rec.state.get(k) === "sent");
+    if (!said) continue;
+    const p = voucherParty(v);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+// what FinCom can tell of a separate copy of the company (the same GUID: Tally keeps a company's GUID in its copies and
+// restored backups) from where each computer's Tally reads its data (tally.ini's data folder, as each bridge's beat said it
+// or its place was kept; tally_link_places) and the computers' names (each bridge's beat):
+//   notused:  the owner said that place is not the books (tally_link_places not_used);
+//   separate: detected: the same network server with another folder; both on the computers' own system drive (C:), on two
+//             computers known to differ; or on the same computer, two different folders;
+//   same:     the very same network folder (\\server\share\...), or the same folder on the same computer;
+//   unknown:  anything else (a folder not known, a drive letter that may be mapped, two server names that may be one)
+export function copyVerdict(x) {
+  const o = x || {};
+  if (String(o.newState || "") === "not_used") return "notused";
+  const loc = (p) => String(p ?? "").trim().toLowerCase().replace(/\//g, "\\").replace(/\\+$/, "");
+  const a = loc(o.newFolder), b = loc(o.firstFolder);
+  if (!a || !b) return "unknown";
+  const ua = uncNorm(a), ub = uncNorm(b);
+  const host = (u) => u.slice(2).split("\\")[0];
+  if (ua && ub) return ua === ub ? "same" : host(ua) === host(ub) ? "separate" : "unknown";
+  const pa = String(o.newComputer || "").trim().toLowerCase(), pb = String(o.firstComputer || "").trim().toLowerCase();
+  if (ua || ub) return "unknown";   // one on the network, one on a drive letter (maybe the server's own disk): not known
+  if (pa && pb && pa === pb) return a.replace(/\\+/g, "\\") === b.replace(/\\+/g, "\\") ? "same" : "separate";
+  if (pa && pb && pa !== pb && /^c:/.test(a) && /^c:/.test(b)) return "separate";
+  return "unknown";
+}
+// the owner's ask when a separate copy is detected (timing.handoverNeed why ["place"], HandoverAsk.jsx's words)
+export const HANDOVER_COPY = (co) => ("Waiting: another computer of the firm has " + co + " open in Tally, but FinCom found signs that it is a separate copy of " + co
+  + " (its Tally reads the company from another place), not the same books. Only the firm's owner can let it finish this posting (Post page); or open " + co + " on a computer that uses the same books.").slice(0, 500);
+// the posting's words once a computer of the firm took it at once (no proof in Tally to give: the first computer had put
+// nothing into the books with a Tally id FinCom knows)
+export const HANDOVER_TAKEN = (co) => ("Taken by another computer of the firm that has " + co + " open in Tally. It looks in Tally for every entry first and sends only what is not there.").slice(0, 500);

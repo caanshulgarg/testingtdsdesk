@@ -3,7 +3,8 @@
 // (handover.js). Made-up names and ids only.
 import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, voucherTag, HANDOVER_MOVED, HANDOVER_REFUSED,
   bridgeWatch, firstAway, uncNorm, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
-  beatClear, placeCheckRead, needLive, withoutOwnerWord, HANDOVER_OK_MS } from "./handover.js";
+  beatClear, placeCheckRead, needLive, withoutOwnerWord, HANDOVER_OK_MS, handoverSplitAny, unconfirmedParties, voucherParty, partyKey, copyVerdict,
+  unconfirmedRes, HANDOVER_COPY, HANDOVER_TAKEN } from "./handover.js";
 
 function assert(c: unknown, w: string) { if (!c) throw new Error(w); }
 const V = (id: string, date: string, tag = "TDSDesk:" + id) => ({ id, xml: "<VOUCHER><DATE>" + date + "</DATE><NARRATION>" + tag + " | made up</NARRATION></VOUCHER>" });
@@ -235,4 +236,74 @@ Deno.test("re-review 7a: a re-send list never sends an entry the first computer'
     assert(handoverSplit(j2, ids, reg).send.length === 0, "not sent: " + JSON.stringify(r));
   }
   assert(handoverSplit({ ...job(), resend_only: ["k8"], results: job().results.concat([{ id: "k8", ok: false, refused: true, state: "failed" } as any]) }, ids, reg).send.join() === "k8", "a refusal (nothing sent): sent");
+});
+
+// --- next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"). Made-up data only
+const VX = (id: string, date: string, party: string, amt: string) => ({ id, xml: "<VOUCHER><DATE>" + date + "</DATE><PARTYLEDGERNAME>" + party + "</PARTYLEDGERNAME><NARRATION>TDSDesk:" + id + " | made up</NARRATION>"
+  + "<ALLLEDGERENTRIES.LIST><LEDGERNAME>ZZ Rent Paid</LEDGERNAME><AMOUNT>-" + amt + "</AMOUNT></ALLLEDGERENTRIES.LIST>"
+  + "<ALLLEDGERENTRIES.LIST><LEDGERNAME>" + party + "</LEDGERNAME><ISPARTYLEDGER>Yes</ISPARTYLEDGER><AMOUNT>" + amt + "</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>" });
+const anyJob = () => ({
+  id: "job-any", company: "ZZ HERON CO", resend_only: null,
+  payload: { vouchers: [VX("a1", "20261201", "ZZ Kite &amp; Co", "1,000.00"), VX("a2", "20261202", "ZZ Owl Ltd", "250.50"), VX("a3", "20261203", "ZZ Owl Ltd", "99"),
+    VX("a4", "20261204", "ZZ Owl Ltd", "10"), VX("a5", "20261205", "ZZ Owl Ltd", "20"), VX("a6", "20261206", "ZZ Owl Ltd", "30"), VX("a7", "20261207", "ZZ Owl Ltd", "40"),
+    { id: "a8", xml: "<VOUCHER><DATE>20261208</DATE><NARRATION>TDSDesk:a8</NARRATION></VOUCHER>" }] },
+  results: [
+    { id: "a1", ok: true, byReply: true, state: "posted", vchId: "11" },
+    { id: "a2", ok: false, outcomeUnknown: true, state: "unknown" },          // sent, Tally did not answer
+    { id: "a3", ok: false, sent: true, state: "sent" },                       // sent, no answer; FinCom's read has the same party line
+    { id: "a4", ok: false, accepted: true, outcomeUnknown: true },            // accepted: in Tally, never sent again
+    { id: "a8", ok: false, outcomeUnknown: true },                            // sent, no answer, no party line to check by
+  ],
+  items: [{ id: "a1", state: "posted" }, { id: "a2", state: "unknown" }, { id: "a3", state: "sent" }, { id: "a4", state: "unknown" },
+    { id: "a5", state: "waiting" }, { id: "a6", state: "waiting" }, { id: "a7", state: "sending" }, { id: "a8", state: "unknown" }],
+});
+const anyIds = [{ fincom_id: "fa1", entry_id: "a1", accepted_at: "2026-12-01T10:00:00Z" }, { fincom_id: "fa5", entry_id: "a5" }, { fincom_id: "fa6", entry_id: "a6" }];
+Deno.test("next-any-computer voucherParty / partyKey: the party line by date, ledger and amount", () => {
+  const p = voucherParty(VX("x", "20261201", "ZZ Kite &amp; Co", "1,000.00"));
+  assert(p && p.day === "2026-12-01" && p.ledger === "zz kite & co" && p.amount === 1000, "party line " + JSON.stringify(p));
+  assert(partyKey("2026-12-01", " ZZ  Kite & Co ", -1000) === partyKey(p!.day, p!.ledger, p!.amount), "keys match whatever the case, spaces and sign");
+  assert(voucherParty({ id: "y", xml: "<VOUCHER><DATE>20261201</DATE></VOUCHER>" }) === null, "no lines: null");
+  assert(unconfirmedRes({ ok: false, outcomeUnknown: true }) && !unconfirmedRes({ ok: false, accepted: true, outcomeUnknown: true }) && !unconfirmedRes({ ok: true }) && !unconfirmedRes({ ok: false, needsReview: true, sent: true }), "unconfirmed: sent with no answer only");
+});
+Deno.test("next-any-computer handoverSplitAny: sent with no answer goes only when FinCom's read of the books has no trace of it", () => {
+  const a3 = voucherParty(anyJob().payload.vouchers[2])!;
+  const cloud = { fids: new Set(["fa6"]), dal: new Set([partyKey(a3.day, a3.ledger, a3.amount)]), unchecked: false };
+  const s = handoverSplitAny(anyJob(), anyIds, [{ fincom_id: "fa5", entry_id: "a5", state: "queued" }], cloud);
+  // a1 posted, a4 accepted: never; a2 (no answer, no trace): sent, looked for first; a3 (same party line in the books): held;
+  // a5 never sent: sent; a6 never sent but its FinCom mark is in the books: held; a7 sending with no answer, no trace: sent;
+  // a8 no party line to check: held
+  assert(JSON.stringify(s.send.slice().sort()) === JSON.stringify(["a2", "a5", "a7"]), "send " + JSON.stringify(s.send));
+  assert(JSON.stringify(s.unconfirmed.slice().sort()) === JSON.stringify(["a2", "a7"]), "checked " + JSON.stringify(s.unconfirmed));
+  assert(JSON.stringify(s.held.slice().sort()) === JSON.stringify(["a3", "a6", "a8"]), "held " + JSON.stringify(s.held));
+  assert(!s.keep.some((r: any) => r.id === "a2"), "a2's old result dropped: its new one follows");
+  assert(s.keep.some((r: any) => r.id === "a3" && r.sent) && s.keep.some((r: any) => r.id === "a8" && r.outcomeUnknown), "held: the first computer's results kept");
+  assert(s.keep.some((r: any) => r.id === "a6" && r.needsReview && r.notSent), "a6: held for a person, never sent");
+  assert(s.keep.some((r: any) => r.id === "a1" && r.ok) && s.keep.some((r: any) => r.id === "a4" && r.accepted), "posted and accepted kept as they are");
+  // the books not readable: nothing sent with no answer goes
+  const u = handoverSplitAny(anyJob(), anyIds, [], { fids: new Set(), dal: new Set(), unchecked: true });
+  assert(!u.send.includes("a2") && !u.send.includes("a7") && u.send.includes("a5"), "unchecked: only never-sent entries " + JSON.stringify(u.send));
+  // the register says in Tally, or the id live and accepted: never
+  const r = handoverSplitAny(anyJob(), anyIds.concat([{ fincom_id: "fa2", entry_id: "a2", accepted_at: "2026-12-02T10:00:00Z" }] as any), [{ fincom_id: "fa7", entry_id: "a7", state: "in_tally" }], cloud);
+  assert(!r.send.includes("a2") && !r.send.includes("a7"), "accepted / in_tally: never " + JSON.stringify(r.send));
+  // the register's "sent" with no result: checked as one sent with no answer
+  const g = handoverSplitAny({ ...anyJob(), results: [], items: [] }, [], [{ entry_id: "a2", fincom_id: "fa2", state: "sent" }], { fids: new Set(), dal: new Set(), unchecked: false });
+  assert(g.unconfirmed.includes("a2"), "register sent: checked " + JSON.stringify(g));
+  // a re-send list: as handoverSplit, nothing more
+  const rs = handoverSplitAny({ ...anyJob(), resend_only: ["a5"] }, anyIds, [], cloud);
+  assert(JSON.stringify(rs.send) === JSON.stringify(["a5"]), "resend_only " + JSON.stringify(rs.send));
+  assert(unconfirmedParties(anyJob(), anyIds, []).length === 3, "parties asked: a2, a3, a7 " + JSON.stringify(unconfirmedParties(anyJob(), anyIds, [])));
+});
+Deno.test("next-any-computer copyVerdict: what FinCom can tell of a separate copy", () => {
+  assert(copyVerdict({ newState: "not_used", newFolder: "\\\\SRV\\Tally", firstFolder: "\\\\SRV\\Tally" }) === "notused", "not the books: notused");
+  assert(copyVerdict({ newFolder: "\\\\SRV\\TallyData", firstFolder: "//srv/tallydata/" }) === "same", "the same network folder: same");
+  assert(copyVerdict({ newFolder: "\\\\SRV\\TallyData", firstFolder: "\\\\SRV\\Backup2025" }) === "separate", "the same server, another folder: separate");
+  assert(copyVerdict({ newFolder: "\\\\SRV\\TallyData", firstFolder: "\\\\10.0.0.5\\TallyData" }) === "unknown", "two server names that may be one: unknown");
+  assert(copyVerdict({ newFolder: "C:\\Tally\\Data", firstFolder: "C:\\Tally\\Data", newComputer: "PC-A", firstComputer: "PC-B" }) === "separate", "both on their own C: drive: separate");
+  assert(copyVerdict({ newFolder: "C:\\Tally\\Data", firstFolder: "C:\\Tally\\Data", newComputer: "SRV", firstComputer: "srv" }) === "same", "the same computer, the same folder (two Windows users): same");
+  assert(copyVerdict({ newFolder: "C:\\Tally\\Data", firstFolder: "D:\\Old\\Data", newComputer: "SRV", firstComputer: "SRV" }) === "separate", "the same computer, another folder: separate");
+  assert(copyVerdict({ newFolder: "Z:\\Data", firstFolder: "C:\\Tally\\Data", newComputer: "PC-A", firstComputer: "SRV" }) === "unknown", "a mapped drive maybe: unknown");
+  assert(copyVerdict({ newFolder: "\\\\SRV\\TallyData", firstFolder: "C:\\TallyData", newComputer: "PC-A", firstComputer: "SRV" }) === "unknown", "the server's own disk and its share: unknown");
+  assert(copyVerdict({ newFolder: "", firstFolder: "C:\\TallyData" }) === "unknown" && copyVerdict(null) === "unknown", "not known: unknown");
+  assert(copyVerdict({ newFolder: "C:\\A", firstFolder: "C:\\A" }) === "unknown", "computers not known: unknown");
+  for (const w of [HANDOVER_COPY("ZZ HERON CO"), HANDOVER_TAKEN("ZZ HERON CO")]) assert(w.length <= 500 && !/PC-|\\\\/.test(w), "words: no computer named " + w);
 });
