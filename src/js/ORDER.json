@@ -112,6 +112,7 @@
  "95-first-open.js",
  "96-bank-sent-heal.js",
  "96-bank-decide.js",
+ "96-books-blob.js",
  "96-bank-overlap.js",
  "96-bank-upload-say.js",
  "96-bank-foot.js",

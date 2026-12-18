@@ -22,7 +22,10 @@ Checks:
      then 700-800, the drawings of GST › Year after the save; now about 300), GST › Year's months worked out at most twice
      in the run (next-fix-gst-year-save: only the months the new entries are in; it was the year's 12 months, twice);
   3. pushNow after the change: its work before the first item is sent within PUSH_MS (default 200; it was 430, 14,449
-     items hashed; now about 120, 2,497: the ledger map), and what the server holds afterwards (s.base) is, item for item, the hash a full pass gives of the books' work now; a change in place to one item sends that item
+     items hashed; now about 120, 2,497: the ledger map; next-fix-asst-hang: done a slice at a time, so its longest task,
+     about 60-100 ms), and what the server holds afterwards (s.base) is, item for item, what a full pass gives of the
+     books' work now (compared as pushNow compares, BookItems.same: a map item without its worked-out count and guess,
+     next-db-load-2); a change in place to one item sends that item
      alone, a removed item is sent as removed, nothing changed sends nothing;
   4. TDSTally.sync on books with no challan or tag from Tally: within SYNC_MS (default 200; it was 1,700), the same result
      as before (no challan, no tag, no disagreement).
@@ -104,16 +107,19 @@ CLOUD = r"""(NEW) => {
 }"""
 INSTR = """() => { window.__ck = 0; const nm = typeof GSTR.checksMonth === 'function' ? 'checksMonth' : 'checks', f = GSTR[nm]; GSTR[nm] = function(){ window.__ck++; return f.apply(this, arguments); };
   window.__push = []; const p = BookItems.pushNow; BookItems.pushNow = async function(cid){ const t0 = performance.now(); let h = 0; const hh = BookItems.h; BookItems.h = function(){ h++; return hh.apply(this, arguments); };
-    window.__sendAt = 0; try { return await p.apply(this, arguments); } finally { BookItems.h = hh; window.__push.push({ms: Math.round((window.__sendAt || performance.now()) - t0), hashed: h}); } };
-  window.__lf = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (e.duration > 100) window.__lf.push([Math.round(e.duration), ((e.scripts || []).slice().sort((a, c) => c.duration - a.duration)[0] || {}).invoker || '']); })).observe({type: 'long-animation-frame'}); }"""
+    window.__sendAt = 0; try { return await p.apply(this, arguments); } finally { BookItems.h = hh; window.__push.push({ms: Math.round((window.__sendAt || performance.now()) - t0), hashed: h, t0, t1: (window.__sendAt || performance.now())}); } };
+  window.__lf = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (e.duration > 50) window.__lf.push([Math.round(e.duration), ((e.scripts || []).slice().sort((a, c) => c.duration - a.duration)[0] || {}).invoker || '', e.startTime]); })).observe({type: 'long-animation-frame'}); }"""
+# next-fix-asst-hang: a pass's work is done a slice at a time, the browser given its turn between: what it blocks the page for
+# is its longest task (a long animation frame from its start to its first send), not the time to its first send
+top = lambda lf, x: max([f[0] for f in lf if len(f) > 2 and x["t0"] - 5 <= f[2] <= x["t1"]] or [0])
 GRID = "() => Array.from(document.querySelectorAll('#app [data-gst-grid] [data-cell]')).map(c => [c.dataset.cell, (c.querySelector('.rp-s') || {}).innerText || ''])"
 # what the server holds (s.base) against a full pass over the books' work now: every item's hash, and no item missing
 FULL = """() => { const cid = S.books.cid, s = BookItems.st[cid], w = JSON.parse(BookSync.workStr(S.books)), m = BookItems.split(w); let bad = [], n = 0;
-  m.forEach((x, key) => { n++; if (s.base[key] !== BookItems.h(x.d, x.o)) bad.push(key); });
+  m.forEach((x, key) => { n++; if (!BookItems.same(s.base[key], x.k, x.i, x.d, x.o)) bad.push(key); });
   const extra = Object.keys(s.base).filter(k => s.base[k] !== 'gone' && !m.has(k));
   return {n, bad: bad.slice(0, 5), nbad: bad.length, extra: extra.slice(0, 5)}; }"""
 # one push, timed, with what it sent
-PUSH = """async () => { window.__sent = []; window.__push = []; const cid = S.books.cid; await BookItems.push(cid); return {push: window.__push[0] || null, sent: window.__sent.map(x => [x.k, x.i, !!x.del])}; }"""
+PUSH = """async () => { window.__sent = []; window.__push = []; window.__lf = []; const cid = S.books.cid; await BookItems.push(cid); await new Promise((r) => setTimeout(r, 300)); return {push: window.__push[0] || null, sent: window.__sent.map(x => [x.k, x.i, !!x.del]), lf: window.__lf.slice()}; }"""
 
 try:
     with sync_playwright() as p:
@@ -145,13 +151,13 @@ try:
         # (next-fix-gst-year-save: only the months the new entries are in, once; it was the year's 12 months twice)
         ok(longest <= PIPE_MS and m["ck"] <= 2, "2. the longest frame %d ms (at most %d), GST › Year's months worked out %d times (at most 2: the months of the new entries; it was 24, the year twice); frames %s" % (longest, PIPE_MS, m["ck"], m["lf"]))
         pu = [x for x in m["push"] if x["hashed"] or x["ms"] > 20]
-        ok(pu and max(x["ms"] for x in pu) <= PUSH_MS, "3. pushNow after the new entries: %s (at most %d ms)" % (m["push"], PUSH_MS))
+        ok(pu and max(top(m["lf"], x) for x in pu) <= PUSH_MS, "3. pushNow after the new entries: its longest task %d ms (at most %d), %s" % (max([top(m["lf"], x) for x in pu] or [0]), PUSH_MS, [{k: x[k] for k in ("ms", "hashed")} for x in m["push"]]))
         f1 = pg.evaluate(FULL)
         ok(not f1["nbad"] and not f1["extra"], "   and the server holds, item for item, what a full pass gives (%s)" % f1)
         # 3. one item changed in place, one removed, nothing changed
         a = pg.evaluate("""async () => { const b = S.books; const k = Object.keys(b.map).find(x => b.map[x] && typeof b.map[x] === 'object'); b.map[k] = Object.assign({}, b.map[k], {zz: 1}); window.__k = k; return k; }""")
         r = pg.evaluate(PUSH)
-        ok(r["sent"] == [["map", "." + a, False]] and r["push"]["ms"] <= PUSH_MS, "3. one ledger's mapping changed in place: that item alone sent (%s), %d ms" % (r["sent"][:4], r["push"]["ms"]))
+        ok(r["sent"] == [["map", "." + a, False]] and top(r["lf"], r["push"]) <= PUSH_MS, "3. one ledger's mapping changed in place: that item alone sent (%s), its longest task %d ms (%d ms to the send)" % (r["sent"][:4], top(r["lf"], r["push"]), r["push"]["ms"]))
         pg.evaluate("() => { delete S.books.map[window.__k]; }")
         r = pg.evaluate(PUSH)
         ok(r["sent"] == [["map", "." + a, True]], "   then removed: sent as removed (%s)" % r["sent"][:4])
