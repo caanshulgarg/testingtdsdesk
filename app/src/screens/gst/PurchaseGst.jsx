@@ -154,7 +154,7 @@ const orphanWhy = (o) => { const p = o.key.split("|"); return "a decision (" + (
 const lineW = (k) => k.replace(/^4([A-D])(\d?)$/, (q, a, n) => "4(" + a + ")" + (n ? "(" + n + ")" : ""));
 const diffW = (d) => Object.keys(d).map((k) => lineW(k) + " " + money0(d[k])).join(", ");
 const filedWhy = (f) => { const L = f.label || lab(f.ym), d = Object.keys(f.diff || {}).length;
-  return (f.choose ? (f.earlier ? "figures held when " + L + " was earlier marked filed (" + f.choose.map((c) => c.mk ? c.mk.split("|").filter(Boolean).map((x, i) => (i ? "ARN " : "") + x).join(", ") : String(c.at).slice(0, 10)).join("; ") + ") — use them, or hold today's figures; neither is used as filed until you choose"
+  return (f.choose ? (f.earlier ? "figures held when " + L + " was earlier marked filed (" + f.choose.map((c) => { const [d, a] = String(c.mk || "").split("|"), w = [d && d.split("-").reverse().join("-"), a && "ARN " + a].filter(Boolean).join(", "); return w || "held " + String(c.at).slice(0, 10); }).join("; ") + ") — use them, or hold today's figures; neither is used as filed until you choose"
       : "different figures are held for " + L + " as filed (two computers, or held before): neither is used until you choose one")
     : d ? "changed after " + L + " was filed — goes in the next return: " + diffW(f.diff) + " (" + L + " shows " + f.src + ")"
       + (f.lines.length ? "; from " + f.lines.slice(0, 6).map((r) => (r.no || r.bookNo || "") + (r.party ? " of " + r.party : "")).join(", ") + (f.lines.length > 6 ? " and " + (f.lines.length - 6) + " more" : "") : "; from the books (a bill added, removed or changed in Tally)")
@@ -170,7 +170,10 @@ function FiledActs({ reg, f }) {
       {can && <button type="button" className="linkbtn" data-purch-freeze-use={c.pc} onClick={() => ask("Use these figures as filed?", "Use them", "Table 4 of " + L + " as held by " + (c.by || "computer " + c.pc) + " on " + String(c.at).slice(0, 10) + " is used as what was filed. The others are set aside, and this can be undone. It is kept in the audit trail.", () => ITCF.Freeze.use(reg, f.ym, c.key))}>Use these as filed</button>}</span>)}
     {can && (f.first || f.choose || f.chose) && <>{" "}<button type="button" className="linkbtn" data-purch-freeze-again="" onClick={() => ask("Hold today's figures as filed?", "Hold today's figures", "Table 4 of " + L + " as worked out today is held as what was filed, in place of the figures FinCom holds now (they are set aside, and this can be undone). Do this only if today's figures are the return as filed. It is kept in the audit trail.", () => ITCF.Freeze.again(reg, f.ym))}>Hold today's figures as filed</button></>}
     {can && f.chose && <>{" "}<button type="button" className="linkbtn" data-purch-freeze-undo="" onClick={() => ask("Undo the last choice?", "Undo", "The figures held for " + L + " before the last choice are used again. It is kept in the audit trail.", () => ITCF.Freeze.undo(reg, f.ym))}>Undo</button></>}
-    {(f.first || f.choose || f.fetch || f.note) && live && <>{" "}<button type="button" className="linkbtn" data-purch-fetch3b="" onClick={fetch3b}>Fetch the filed 3B from the portal</button></>}
+    {/* the fetch: where FinCom says to fetch again, or to confirm figures held (never on the filing day itself) */}
+    {(f.fetch || ((f.first || f.choose) && !f.note)) && live && <>{" "}<button type="button" className="linkbtn" data-purch-fetch3b="" onClick={fetch3b}>Fetch the filed 3B from the portal</button></>}
+    {f.needDate && <>{" "}<label className="linkbtn" data-purch-filedon="">Filed on <input type="date" aria-label="The date the return was filed" max={new Date(Date.now() + 19800000).toISOString().slice(0, 10)}
+      onChange={(ev) => { const x = ITCF.setFiledOn(reg, f.ym, ev.target.value); if (!x.ok) toast(x.why); render(); }} /></label></>}
   </span>;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

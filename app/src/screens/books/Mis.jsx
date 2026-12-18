@@ -350,7 +350,8 @@ function Regs({ r, p2 }) {
     <Card top title="Sales by month">
       <Table head={<><th>Registration</th><MonthHeads months={months} cols={cols} /></>}>
         {G.map((x, i) => <tr key={x.reg + ":" + i}><td>{x.reg}</td>{cols && months.map((mm) => <td key={mm} className="n">{m((x.m[mm] || {}).s)}</td>)}</tr>)}</Table>
-      <p className="note">A voucher belongs to the registration of its GST ledgers. Expenses without GST are not split by registration; use cost centres for that.</p></Card>
+      <p className="note">A voucher belongs to the registration of its GST ledgers. Expenses without GST are not split by registration; use cost centres for that.</p>
+      {G.some((x) => x.qNotes) && <p className="note" data-mis-qfiled="">{Array.from(new Set(G.flatMap((x) => x.qNotes || []))).join(". ") + "."}</p>}</Card>
   </>;
 }
 
