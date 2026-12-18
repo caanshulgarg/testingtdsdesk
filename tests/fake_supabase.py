@@ -114,6 +114,10 @@ def _term(row, t):   # one term of or=(...): col.op.val, and(...) or or(...)
             return all(r) if g == "and" else any(r)
     col, _, rest = t.partition(".")
     return match(row, {col: [rest]})
+def _contains(a, b):   # jsonb a @> b: every key of an object in a, every element of an array matched by one of a's
+    if isinstance(b, dict): return isinstance(a, dict) and all(k in a and _contains(a[k], v) for k, v in b.items())
+    if isinstance(b, list): return isinstance(a, list) and all(any(_contains(x, y) for x in a) for y in b)
+    return a == b
 def match(row, q):
     for k, vs in q.items():
         if k in ("select", "order", "limit", "offset", "on_conflict", "columns"): continue
@@ -133,9 +137,60 @@ def match(row, q):
         if op == "ilike" and not re.fullmatch(like_re(val), cs, re.I | re.S): return False   # bridge 2.3.1: a name in other capitals
         if op == "like" and not re.fullmatch(like_re(val), cs, re.S): return False
         if op == "not" and val == "is.null" and cell is None: return False   # not.is.null
+        if op == "cs" and not _contains(cell, json.loads(val)): return False   # next-zero-exceptions: jsonb @> (PostgREST's cs.)
     return True
+# migration 228's rule (kept in 242 and 248): a posting once taken goes only to the bridge that took it; a go- bridge is
+# handed one with no taker only when it was never taken (taken_at and first_taken_at empty)
+def _taken_ok(j, bridge):
+    go = bool(re.match(r"^go-[0-9a-f]{6,32}$", str(bridge or "")))
+    return j.get("taken_by") == bridge or (j.get("taken_by") is None and ((j.get("taken_at") is None and j.get("first_taken_at") is None) or not go))
+# migration 248's tally_post_needs_ok: a posting whose entries need a newer bridge only to a bridge of that version (its
+# beat's info.bridges[bridge].version) reading the link's data place (PLACE, tally_links.data_loc). NO_248[0]: a cloud without it
+NO_248 = [False]
+def _ver(v):
+    m = re.match(r"^(\d{1,4})\.(\d{1,4})\.(\d{1,6})$", str(v or ""))
+    return tuple(int(x) for x in m.groups()) if m else None
+def _needs_ok(j, device, bridge):
+    if NO_248[0]: return True
+    vs = (j.get("payload") or {}).get("vouchers") if isinstance(j.get("payload"), dict) else None
+    es = [v for v in (vs if isinstance(vs, list) else []) if isinstance(v, dict) and v.get("needs") is not None]
+    if any(not isinstance(v.get("needs"), str) or not _ver(v.get("needs")) for v in es): return False   # (248: an unreadable need: that posting to none)
+    need = max([_ver(v.get("needs")) for v in es] or [None], key=lambda x: x or (-1,))
+    if need is None: return True
+    d = next((x for x in T["tally_devices"] if x["id"] == device), {})
+    mine = _ver((((d.get("info") or {}).get("bridges") or {}).get(bridge) or {}).get("version"))
+    if not mine or mine < need: return False
+    tc = next((c for c in T.get("tally_companies", []) if c.get("firm_id") == j.get("firm_id") and c.get("company") == j.get("company")), None)
+    lk = next((l for l in T.get("tally_links", []) if tc and l.get("firm_id") == j.get("firm_id") and l.get("book_id") == tc.get("book_id") and l.get("state") == "linked"), None)
+    return _place(j.get("firm_id"), j.get("company"), device, bridge) == "ok"
+# migration 248's tally_post_place: the link's place as a bridge reads it (PLACE[(device, bridge)]: {loc, folder, computer})
+def _fnorm(f):
+    s = str(f or "").strip().replace("/", "\\").lower()
+    if not s: return None
+    unc = s.startswith("\\\\")
+    s = ("\\\\" + re.sub(r"\\+", r"\\", s[2:])) if unc else re.sub(r"\\+", r"\\", s)
+    s = s.rstrip("\\")
+    return s if re.match(r"^([a-z]:\\[^\\]|\\\\[^\\]+\\[^\\]+|\\[^\\])", s) else None
+def _place(firm, company, device, bridge):
+    tc = next((c for c in T.get("tally_companies", []) if c.get("firm_id") == firm and c.get("company") == company), None)
+    lk = next((l for l in T.get("tally_links", []) if tc and l.get("firm_id") == firm and l.get("book_id") == tc.get("book_id") and l.get("state") == "linked"), None)
+    if not (lk and lk.get("data_loc")): return "ok"
+    x = PLACE.get((device, bridge)) or {}
+    if x.get("loc") == lk.get("data_loc"): return "ok"
+    f, lf = _fnorm(x.get("folder")), _fnorm(lk.get("data_folder"))
+    host = lf.lstrip("\\").split("\\")[0] if lf and lf.startswith("\\\\") else ""
+    shared = bool(host) and host not in ("?", ".", "localhost", "::1", "[::1]") and not host.startswith("127.") and host not in (str(x.get("computer") or "").strip().lower(), str(lk.get("computer") or "").strip().lower())
+    if f and f == lf and (shared or lk.get("device_id") == device): return "ok"
+    if f and (lk.get("device_id") == device or str(x.get("computer") or "").strip().lower() == str(lk.get("computer") or "-").strip().lower()): return "copy"
+    return "unconfirmed"
 def rpc(fn, a):
     ARGS.setdefault(fn, []).append(a)
+    if fn == "tally_post_place":
+        if NO_248[0]: raise LookupError("tally_post_place")
+        return _place(a.get("p_firm"), a.get("p_company"), a.get("p_device"), a.get("p_bridge"))
+    if fn == "tally_post_needs_ok":
+        if NO_248[0]: raise LookupError("tally_post_needs_ok")
+        return _needs_ok(next((j for j in T["tally_post_jobs"] if j["id"] == a.get("p_job")), {}), a.get("p_device"), a.get("p_bridge"))
     if fn == "tally_post_id_accept_many":   # migration 199: each entry stamped as by the one-by-one calls (recorded under their own names, a test's hook too)
         me, out = globals()["rpc"], {"ok": True, "n": 0, "stamped": 0, "zero": []}
         for x in a.get("p_list") or []:
@@ -228,8 +283,13 @@ def rpc(fn, a):
         if not any(a["p_bridge"] in ((d.get("info") or {}).get("bridges") or {}) for d in T["tally_devices"] if d["id"] == a["p_device"]): return []
         for j in sorted(T["tally_post_jobs"], key=lambda j: j.get("created_at") or ""):
             if j["id"] in (a.get("p_skip") or []): continue   # migration 242: the postings named in p_skip are left as they are
-            if j["device_id"] == a["p_device"] and j["status"] == "waiting" and (j.get("target_bridge") == a["p_bridge"] or (j.get("target_bridge") is None and a.get("p_main"))):
+            if j["device_id"] == a["p_device"] and j["status"] == "waiting" and (j.get("target_bridge") == a["p_bridge"] or (j.get("target_bridge") is None and a.get("p_main"))) \
+               and _taken_ok(j, a["p_bridge"]) and _needs_ok(j, a["p_device"], a["p_bridge"]):
                 j["status"] = "taken"
+                # (as 228/248's text: a go- bridge that takes it is kept, and when it was first taken)
+                if re.match(r"^go-[0-9a-f]{6,32}$", str(a["p_bridge"] or "")):
+                    j["taken_by"] = a["p_bridge"]; j["taken_at"] = j.get("taken_at") or _dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+                    j["first_taken_at"] = j.get("first_taken_at") or j["taken_at"]
                 if "tally_post_jobs" in BUMP_VERSION:   # (migration 54/203's hand-out: taken now; 174's trigger)
                     j["taken_at"] = _dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
                     if isinstance(j.get("row_version"), int): j["row_version"] += 1

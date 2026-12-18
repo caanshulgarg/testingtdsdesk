@@ -1483,7 +1483,7 @@ table.lt tfoot td.lt-count b{color:var(--ink)}
 
 /* Purchase › Bills · Credit cards (app/src/parts/cards/PurchaseTabs.jsx) */
 .pc-tabs { display: flex; gap: 4px; margin: 0 0 8px; border-bottom: 1px solid var(--rule, #e3e6ea); }
-.pc-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; font: inherit; font-weight: 600; color: var(--muted, #5b6470); cursor: pointer; margin-bottom: -1px; }
+.pc-tab { white-space: nowrap; appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; font: inherit; font-weight: 600; color: var(--muted, #5b6470); cursor: pointer; margin-bottom: -1px; }
 .pc-tab:hover { color: var(--ink, #1b1f24); }
 .pc-tab[aria-current="page"] { color: var(--ink, #1b1f24); border-bottom-color: var(--brand, #2f6fde); }
 .pc-tab:focus-visible { outline: 2px solid var(--brand, #2f6fde); outline-offset: 2px; }

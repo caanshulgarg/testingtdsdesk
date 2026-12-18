@@ -38,17 +38,28 @@ function Chip({ label, x, amt, warn, filt }) {
 
 // the register against 3B table 4: the same, or the gap explained (held back for 2B, reversals under rules 42 and 43)
 function TieOut({ R }) {
-  const hr = { held: 0, rel: 0 };
+  const hr = { held: 0, rel: 0 }, sum4 = (o) => tax4({ igst: num((o || {}).igst), cgst: num((o || {}).cgst), sgst: num((o || {}).sgst), cess: num((o || {}).cess) });
+  // a month shown as filed (its figures as filed, not FinCom's working): how far the working is from them (fd), and the
+  // QRMP quarters filed whose months are FinCom's working (the quarter as filed differs by qd)
+  let fd = 0, qd = 0; const filedM = [], qs = new Set();
   const t3 = R.months.reduce((a, m) => {
-    const t = GSTR.threeBm(m, R.reg);
+    const t = GSTR.threeBm(m, R.reg), p = t.itcNowParts || t, nw = t.itcNow;
     ["igst", "cgst", "sgst", "cess"].forEach((k) => { a[k] = r2(a[k] + num(t.itc[k]) - num(t.reversal[k]) - num((t.reclaim || {})[k])); });
-    hr.held = r2(hr.held + tax4(t.held)); hr.rel = r2(hr.rel + tax4(t.released)); return a;
+    if (nw && t.itcFiled) { filedM.push(m); const A = (o) => ["impGoods", "impServ", "rcmIn", "isd", "other"].reduce((x, k) => x + sum4(o[k]), 0);
+      fd = r2(fd + (A(nw) - A(t)) - (sum4(p.reversal) - sum4(t.reversal)) - (sum4(nw.reclaim) - sum4(t.reclaim))); }
+    if (t.itcQ) qs.add(t.itcQ);
+    hr.held = r2(hr.held + tax4(p.held)); hr.rel = r2(hr.rel + tax4(p.released)); return a;
   }, { igst: 0, cgst: 0, sgst: 0, cess: 0 });
-  const reg = tot(R.rows.filter((r) => r.kindL !== "Not to be taken")), gap = r2(tax4(reg) - tax4(t3));
+  qs.forEach((q) => { const f = (GSTQ.threeBQ(q, R.reg) || {}).itcFiled; if (f && f.diff) qd = r2(qd + Object.entries(f.diff).reduce((x, [k, v]) => x + (/^4A/.test(k) ? 1 : /^4B|^4D1/.test(k) ? -1 : 0) * sum4(v), 0)); });
+  const reg = tot(R.rows.filter((r) => r.kindL !== "Not to be taken")), gap0 = r2(tax4(reg) - tax4(t3)), gap = r2(gap0 - fd);
+  const filedW = (filedM.length && Math.abs(fd) >= 1 ? " " + filedM.map((m) => GSTR.label(m)).join(", ") + (filedM.length === 1 ? " is" : " are") + " shown as filed; FinCom's working differs by " + money(fd) + "." : "")
+    + Array.from(qs).map((q) => (Math.abs(qd) >= 1 ? " " + ITCF.qW(q) + " was filed: the quarter as filed differs from FinCom's working by " + money(qd) + "." : "")).join("");
   let tail;
-  if (Math.abs(gap) < 1) tail = " — they agree.";
-  else if (Math.abs(gap - r2(hr.held - hr.rel)) < 1) tail = " — held for 2B " + money(hr.held) + (hr.rel ? ", taken from earlier " + money(hr.rel) : "") + ".";
-  else tail = <>{" "}<span className="bad">{"Difference " + money(gap) + (hr.held || hr.rel ? ": held back for 2B " + money(hr.held - hr.rel) + ", the rest from reversals under rules 42 and 43." : ", from reversals under rules 42 and 43 taken in 3B.")}</span></>;
+  // a month shown as filed that differs: said so (never put down to reversals); the rest, if any, with what was held for 2B
+  if (filedW) tail = " —" + filedW + (Math.abs(gap) >= 1 ? " Besides, " + money(gap) + (hr.held || hr.rel ? ": held back for 2B " + money(hr.held - hr.rel) + "." : ".") : "");
+  else if (Math.abs(gap) < 1) tail = " — they agree.";
+  else if (Math.abs(gap - r2(hr.held - hr.rel)) < 1) tail = " — held for 2B " + money(hr.held) + (hr.rel ? ", taken from earlier " + money(hr.rel) : "") + "." + filedW;
+  else tail = <>{filedW}{" "}<span className="bad">{"Difference " + money(gap) + (hr.held || hr.rel ? ": held back for 2B " + money(hr.held - hr.rel) + ", the rest from reversals under rules 42 and 43." : ", from reversals under rules 42 and 43 taken in 3B.")}</span></>;
   return (
     <p className="note" style={{ margin: "4px 0 8px" }}>
       {"Register " + money(tax4(reg)) + "; 3B table 4 " + money(tax4(t3))}{tail}
@@ -59,7 +70,17 @@ function TieOut({ R }) {
 }
 
 // the register's columns (spec K6): booked (date), bill no., supplier, value (amount), 2B (status), then the rest
-function inregCols(cess) {
+// Purchase › Purchase register (18-Dec-2026): where the entry came from (FinCom posted it: its narration carries FinCom's
+// TDSDesk tag; else made in Tally) and the purchase or expense ledger it is booked to
+export const srcOf = (r) => (/TDSDesk:/i.test(String(r.narr || "")) ? "FinCom" : "Tally");
+const NOT_PURCH = new Set(["gst", "gst_common", "ineligible", "bank", "tax_other", "tds_clearing", "tds_receivable", "tds_payable", "tcs_receivable", "tcs_payable", "roundoff"]);
+export function purchLedgerOf(b, id) {
+  if (ledMemo.v !== b.vouchers) ledMemo = { v: b.vouchers, m: new Map((b.vouchers || []).map((v) => [v.id, v])) };
+  const v = ledMemo.m.get(id); if (!v) return "";
+  let best = null; (v.ent || []).forEach((e) => { if (e.l === v.party || NOT_PURCH.has(Books.ledgerOf(e.l).kind)) return; if (!best || Math.abs(num(e.a)) > Math.abs(num(best.a))) best = e; });
+  return best ? best.l : "";
+}
+function inregCols(cess, purch) {
   const sg = (r) => sgn(r);
   return [
     { k: "date", role: "date", label: "Booked · voucher", w: 10, v: (r) => String(r.date || ""), cell: (r) => <>{day(r.date)}<div className="nr" title={r.type + " " + (r.voucher || "")}>{r.voucher || ""}</div><SrcTag r={r} /></> },
@@ -75,6 +96,8 @@ function inregCols(cess) {
     { k: "cgst", label: "CGST", cls: "n", w: 7, v: (r) => sg(r) * num(r.cgst), sum: true, fmt: money, cell: (r) => money(sg(r) * r.cgst) },
     { k: "sgst", label: "SGST", cls: "n", w: 7, v: (r) => sg(r) * num(r.sgst), sum: true, fmt: money, cell: (r) => money(sg(r) * r.sgst) },
     cess && { k: "cess", label: "Cess", cls: "n", w: 5, v: (r) => sg(r) * num(r.cess), sum: true, fmt: money, cell: (r) => money(sg(r) * r.cess) },
+    purch && { k: "pled", label: "Ledger", w: 12, v: (r) => r.pled || "", cell: (r) => <span title={r.pled}>{r.pled}</span> },
+    purch && { k: "src", label: "Source", w: 7, v: (r) => srcOf(r), cell: (r) => <span className={"tag " + (srcOf(r) === "FinCom" ? "info" : "no")} data-ir-src={srcOf(r)}>{srcOf(r)}</span> },
     { k: "led", label: "ITC ledger", w: 10, v: (r) => r.led || "", cell: (r) => <span className="nr" title={r.led}>{r.led}</span> },
     { k: "kind", label: "Eligible", w: 10, v: (r) => r.kindL || "", cell: (r) => { const x = r.reg != null ? ITCF.lineOfDoc(r.reg, r.id) : null;
       // next-itc-excel-edit: the same Eligible? as on the 2B reconciliation's line (and the Excel), on the bill the line is decided on
@@ -94,9 +117,9 @@ function ledgersOf(b, id) {
   return Array.from(new Set((v.ent || []).filter((e) => { const m = Books.ledgerOf(e.l); return ((m.kind === "gst" || m.kind === "gst_common") && m.side === "input") || m.kind === "ineligible"; }).map((e) => e.l))).join(", ");
 }
 
-export default function InputRegister({ b }) {
+export default function InputRegister({ b, purch }) {
   const R = inregRows(b), f = S.inregF || "", q = String(S.inregQ || "").toLowerCase();
-  R.rows.forEach((r) => { if (r.led == null) r.led = ledgersOf(b, r.id); r.reg = R.reg; });
+  R.rows.forEach((r) => { if (r.led == null) r.led = ledgersOf(b, r.id); if (purch && r.pled == null) r.pled = purchLedgerOf(b, r.id); r.reg = R.reg; });
   let list = R.rows.filter((r) => !f || r.kindL === f || r.twoB === f || (f === TWICE && r.dupe));
   if (q) list = list.filter((r) => [r.party, r.gstin, r.no, r.voucher, r.hsn, r.type].join(" ").toLowerCase().includes(q));
   const all = tot(R.rows), shown = tot(list);
@@ -107,7 +130,7 @@ export default function InputRegister({ b }) {
   return (
     <section className="dash-card">
       <div className="gf-ctl">
-        <h3>Input register, {R.months.length > 1 ? "the year " + GSTR.label(R.months[0]) + " to " + GSTR.label(R.months[R.months.length - 1]) : GSTR.label(R.months[0] || "")}</h3>
+        <h3>{purch ? "Purchase register" : "Input register"}, {R.months.length > 1 ? "the year " + GSTR.label(R.months[0]) + " to " + GSTR.label(R.months[R.months.length - 1]) : GSTR.label(R.months[0] || "")}</h3>
         <select aria-label="Period" value={S.inregScope || "month"} onChange={(ev) => setAndShow("inregScope", ev.target.value)}><option value="month">This month</option><option value="year">The whole year</option></select>
         <select aria-label="Show" value={f} onChange={(ev) => setAndShow("inregF", ev.target.value)}>
           <option value="">Every document</option>
@@ -117,21 +140,21 @@ export default function InputRegister({ b }) {
         </select>
         <input type="search" aria-label="Find in the register" data-fk="inregq" placeholder="Supplier, GSTIN, bill no." value={S.inregQ || ""} style={{ minWidth: 200 }} onChange={(ev) => setAndShow("inregQ", ev.target.value, true)} />
         {/* next-excel-buttons: Download Excel at the right end of the register's filter row (it was a primary "Excel") */}
-        <ExcelTools down={() => doAct("inregExcel")} downTitle="The input register as shown (period and filter), as an Excel" downProps={{ "data-xl-item": "inregExcel" }} />
+        {!purch && <ExcelTools down={() => doAct("inregExcel")} downTitle="The input register as shown (period and filter), as an Excel" downProps={{ "data-xl-item": "inregExcel" }} />}
       </div>
       <div className="gf-chips">
         {KINDS.map((k) => { const x = kindOf(k); return <Chip key={k} label={k} x={x.n} amt={money(tax4(x))} filt={k} />; })}
         {R.loaded.size > 0 && <>
           {STATUSES.slice(0, 5).map((k) => { const x = statusOf(k); return <Chip key={k} label={k} x={x.n} amt={money(tax4(x))} warn={k !== "In 2B" && k !== "Booked and reversed"} filt={k} />; })}
-          {R.only2b.length > 0 && <a className="gf-chip warn" href="#inreg2b">{"In 2B, not in the books "}<b>{R.only2b.length}</b>{" · ₹" + dirTax(R.only2b)}</a>}
+          {R.only2b.length > 0 && <a className="gf-chip warn" href="#inreg2b">{"In 2B, not in the books "}<b>{R.only2b.length}</b>{" · " + dirTax(R.only2b)}</a>}
         </>}
         <Chip label={TWICE} x={dupes.length} amt={money(dupes.reduce((a, r) => a + r.tax, 0) / 2)} warn filt={TWICE} />
-        {notTaken.length > 0 && <a className="gf-chip warn" href="#inreg2b">{"Credit in 2B not taken "}<b>{notTaken.length}</b>{" · ₹" + dirTax(notTaken)}</a>}
+        {notTaken.length > 0 && <a className="gf-chip warn" href="#inreg2b">{"Credit in 2B not taken "}<b>{notTaken.length}</b>{" · " + dirTax(notTaken)}</a>}
       </div>
       <TieOut R={R} />
-      {/* the one list table (spec K6) */}
-      <ListTable name="inreg" className="bk-table compact fixed" rows={list} rowKey={(r, i) => r.ym + ":" + r.id + ":" + i} unit={["document", "documents"]} of={all.n} limit={gfN(5000)}
-        more={<p className="note">The first 5,000 are shown; the Excel has all {list.length}.</p>} cols={inregCols(cess)}
+      {/* the one list table (spec K6): drawn as it is scrolled (ListTable's rows grow; 5,000 rows drawn at once took 1 s) */}
+      <ListTable name="inreg" className="bk-table compact fixed" rows={list} rowKey={(r, i) => r.ym + ":" + r.id + ":" + i} unit={["document", "documents"]} of={all.n}
+        cols={inregCols(cess, purch)}
         empty="No document here. Choose Every document above, or another month." />
       {R.only2b.length > 0 && (!f || f === "Not in 2B") && <>
         <h3 id="inreg2b" style={{ marginTop: 14 }}>In 2B, not in the books</h3>

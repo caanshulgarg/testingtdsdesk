@@ -90,8 +90,12 @@ decide("B/7", "now", "", "202604");
 decide("O/5", "now", "", "202604");
 ok(near(a5("202604") - base4, 900), "Take now on Omega (only in 2B): April + 900 (" + (a5("202604") - base4) + ")");
 decide("O/5", "book", "", "202604");
-decide("CN/1", "reverse", "", "202604");
-ok(near(a5("202604") - base4, 180), "Reverse / do not take on Sigma's credit note in 2B: it no longer reduces April, + 180 (" + (a5("202604") - base4) + ")");
+// review of 2ba5ac184: a credit note always reduces the credit in the month it is taken: Reverse refused, with the reason
+{ const x = ITCF.decide(reg, [line("CN/1")], "reverse", "", "202604");
+  ok(x.refused.length === 1 && /credit note always reduces/.test(x.why || "") && near(a5("202604") - base4, 0), "Reverse on Sigma's credit note in 2B: refused (" + x.why + "), April as before"); }
+ok(ITCF.setElig(reg, line("CN/1"), "ineligible") === false && near(a5("202604") - base4, 0) && near(tax(T("202604").rev1), 0), "Ineligible on the credit note: refused, nothing in 4(B)(1)");
+decide("CN/1", "later", "202605", "202604");
+ok(near(a5("202604") - base4, 180) && near(a5("202605") - base5, 900 - 180), "the credit note taken in May instead: April + 180, May - 180 (+ 900 Echo) (it reduces the month it is taken)");
 decide("CN/1", "", "", "202604");
 decide("D/9", "booksnow", "", "202604");
 ok(near(a5("202604") - base4, 900), "Delta, Take the books' amount though 2B is lower: + 900, the excess (" + (a5("202604") - base4) + ")");

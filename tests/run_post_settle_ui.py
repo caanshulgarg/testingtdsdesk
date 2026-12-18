@@ -72,7 +72,14 @@ with sync_playwright() as p:
     pg.goto("http://localhost:8279/"); pg.wait_for_timeout(2500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
     E = lambda js, *a: pg.evaluate(js, *a)
     cid = E(SETUP); pg.wait_for_timeout(1200)
-    txt = lambda sel: pg.inner_text(sel).replace("\n", " ").strip() if pg.locator(sel).count() else ""
+    # (next-problem-table) an action may sit in the row's More menu: its words by textContent, the menu opened to press it
+    TX = """(s) => { const e = document.querySelector(s); if (!e) return ''; if (e.closest('details:not([open])')) return e.textContent;
+      if (!e.classList.contains('pt-row')) return e.innerText;
+      const b = e.querySelector('[data-pt-details]'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click();
+      return new Promise((ok) => setTimeout(() => { const d = e.nextElementSibling && e.nextElementSibling.matches('[data-pt-details-row]') ? e.nextElementSibling.innerText : ''; ok(e.innerText + ' ' + d); }, 120)); }"""
+    txt = lambda sel: pg.evaluate(TX, sel).replace("\n", " ").replace("\t", " ").strip() if pg.locator(sel).count() else ""
+    def mclick(sel):
+        pg.evaluate("(s) => { const e = document.querySelector(s); const d = e && e.closest('details'); if (d) d.open = true; }", sel); pg.wait_for_timeout(100); pg.click(sel)
     def tab(name):
         pg.click('#app [data-post-tabs] [data-post-tab="%s"]' % name); pg.wait_for_timeout(300)
     def reload_all():
@@ -87,7 +94,7 @@ with sync_playwright() as p:
     ok(pg.locator(N5 + " .acts button").count() == 0 and "A member of the firm who may post settles this here." in txt(N5), "1. a viewer: the words only (%s)" % txt(N5)[-120:])
     E("() => { S.account = {me: {role: 'staff', user_id: 'u-2', name: 'Ravi'}, firm: {name: 'Firm'}}; render(); }"); pg.wait_for_timeout(400); tab("errors")
     # 2. Mark posted: the Tally id and a reason required
-    pg.click(N5 + " [data-mark-posted]"); pg.wait_for_timeout(400)
+    mclick(N5 + " [data-mark-posted]"); pg.wait_for_timeout(400)
     ok(pg.locator("#confirmBox input#markVch").count() == 1 and pg.locator("#confirmBox input#markNote").count() == 1 and "Reason" in txt("#confirmBox"), "2. Mark posted asks for the Tally id and a reason")
     pg.fill("#confirmBox input#markVch", "26298"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
     ok(pg.locator("#confirmBox .cbx-err").count() == 1 and "where you saw it" in txt("#confirmBox .cbx-err").lower() and not [c for c in E("window.__rpc") if c[0] == "tally_post_job_mark_posted"],
@@ -97,7 +104,7 @@ with sync_playwright() as p:
     ok(calls == [["tally_post_job_mark_posted", {"p_job": "jK", "p_id": "n5", "p_vch": "26298", "p_note": "seen in the Day Book of 01-Jul"}]], "2. tally_post_job_mark_posted(job, id, vch, reason) (%s)" % calls)
     # 3. Not in Tally - post again: a reason required; the check asked, nothing released from the page
     E("() => { window.__rpc = []; }")
-    pg.click(N5 + " [data-repost-check]"); pg.wait_for_timeout(400)
+    mclick(N5 + " [data-repost-check]"); pg.wait_for_timeout(400)
     box = txt("#confirmBox")
     ok(pg.locator("#confirmBox input#releaseWhy").count() == 1 and "looks in GARG SHEKHAR & COMPANY in Tally for this entry" in box and "sent again, once" in box, "3. the box says the bridge looks in Tally first (%s)" % box[:240])
     pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
@@ -119,7 +126,7 @@ with sync_playwright() as p:
     E("() => { window.__checks[0].asked_by = 'u-2'; }"); reload_all(); tab("errors")
     ok(pg.locator(N5 + " [data-withdraw-check]").count() == 1 and txt(N5 + " [data-withdraw-check]") == "Withdraw the check", "final M2. the asker sees 'Withdraw the check' (%s)" % txt(N5)[-200:])
     E("() => { window.__rpc = []; }")
-    pg.click(N5 + " [data-withdraw-check]"); pg.wait_for_timeout(400)
+    mclick(N5 + " [data-withdraw-check]"); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#withdrawWhy", "found it in Tally myself"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(800)
     calls = [c for c in E("window.__rpc") if c[0].startswith("tally_post")]
     ok(calls == [["tally_post_check_withdraw", {"p_check": 41, "p_why": "found it in Tally myself"}]], "final M2. tally_post_check_withdraw(check, why) and nothing else (%s)" % calls)
@@ -141,7 +148,7 @@ with sync_playwright() as p:
        and txt(N5 + " [data-confirm-notseen]") == "I looked in Tally: not there \u2013 post again" and pg.locator(N5 + " [data-mark-posted]").count() == 1 and pg.locator(N5 + " [data-repost-check]").count() == 0,
        "owner's rule. not seen that day: the words; 'I looked in Tally: not there \u2013 post again' and Mark posted offered (%s)" % n5[-360:])
     E("() => { window.__rpc = []; }")
-    pg.click(N5 + " [data-confirm-notseen]"); pg.wait_for_timeout(400)
+    mclick(N5 + " [data-confirm-notseen]"); pg.wait_for_timeout(400)
     pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
     ok(pg.locator("#confirmBox .cbx-err").count() == 1 and not [c for c in E("window.__rpc") if c[0].startswith("tally_post")], "owner's rule. no reason: nothing sent, the box says so")
     pg.fill("#confirmBox input#confirmWhy", "searched TDSDesk:n5 in the Day Book: not there"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(800)

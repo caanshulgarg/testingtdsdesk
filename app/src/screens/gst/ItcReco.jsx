@@ -25,7 +25,7 @@ const next = (M) => later(M)[0] || M;
 
 function DecisionCell({ r, reg, M }) {
   if (r.fixed && !r.allow.length) return <span className="nr">{r.fixed}</span>;
-  const set = (code, ym) => { const x = ITCF.decide(reg, [r], code, ym, M); if (x.lock) toast(x.lock); else if (x.refused.length) toast("Not a choice for this line."); else if (x.ahead) toast(aheadNote(x.ahead)); render(); };
+  const set = (code, ym) => { const x = ITCF.decide(reg, [r], code, ym, M); if (x.lock) toast(x.lock); else if (x.refused.length) toast(x.why ? x.why.charAt(0).toUpperCase() + x.why.slice(1) + "." : "Not a choice for this line."); else if (x.ahead) toast(aheadNote(x.ahead)); render(); };
   const v = r.show.code || "", months = later(M);
   return <div className="ic-dec">
     <select aria-label="Decision" data-ic-dec={r.key} value={v} onChange={(ev) => { const c = ev.target.value; set(c, c === "later" ? r.show.ym && r.show.ym > M ? r.show.ym : next(M) : ""); }}>
@@ -89,7 +89,7 @@ function Letters({ reg, rows, onClose }) {
 // what differs in a matched pair without mattering (the rules' notes: server/_shared/match2b.js m2bNotes)
 const notesOf = (r) => { try { return r.kind === "pair" && r.p && typeof m2bNotes === "function" ? m2bNotes(m2bRow2b(r.p), r.docs.map(m2bRowBk)) : []; } catch (e) { return []; } };
 
-export default function ItcReco({ reg }) {
+export default function ItcReco({ reg, noExcel }) {
   // the automatic matching runs by itself (M2B, src/js/85): its AI pairs come back as GST2B.run's pairs; nothing else shows
   if (typeof M2B === "object") { try { M2B.view(reg); } catch (e) { /* the rules' own matching stands */ } }
   const M = S.gstYm || "", mo = ITCF.month(reg, M), f = S.icF || {}, qq = String(f.q || "").toLowerCase(), sel = S.icSel || {};
@@ -108,7 +108,7 @@ export default function ItcReco({ reg }) {
     if (!bulk.code) { toast("Choose the decision."); return; }
     if (bulk.code === "later" && !bulk.ym) { toast("Pick the month."); return; }
     const x = ITCF.decide(reg, picked, bulk.code, bulk.ym, M);
-    toast(x.ok + " line" + (x.ok === 1 ? "" : "s") + " set to " + ITCF.DEC_LABEL[bulk.code] + (x.refused.length ? "; " + x.refused.length + " left as they were (" + (x.lock || "not a choice for them") + ")" : "") + "." + (x.ahead ? " " + aheadNote(x.ahead) : ""));
+    toast(x.ok + " line" + (x.ok === 1 ? "" : "s") + " set to " + ITCF.DEC_LABEL[bulk.code] + (x.refused.length ? "; " + x.refused.length + " left as they were (" + (x.lock || x.why || "not a choice for them") + ")" : "") + "." + (x.ahead ? " " + aheadNote(x.ahead) : ""));
     S.icSel = {}; setBulk({ code: "", ym: "" }); render();
   };
   const free = mo.rows.length ? ITCF.rows(reg).filter((r) => r.kind === "books").flatMap((r) => r.docs) : [];
@@ -123,7 +123,7 @@ export default function ItcReco({ reg }) {
       <div className="tg-tabside">
         <input type="search" className="rc-find" aria-label="Find a supplier, GSTIN, invoice or voucher" data-fk="icFq" value={f.q || ""} placeholder="Find supplier, invoice" onChange={(ev) => setF("q", ev.target.value, true)} />
         <button type="button" className="btn small" data-ic-letters="" onClick={() => setLetters(true)}>Write to suppliers{nLet ? " (" + nLet + ")" : ""}</button>
-        <ExcelBar reg={reg} M={M} />
+        {!noExcel && <ExcelBar reg={reg} M={M} />}
       </div>
     </div>
     {picked.length > 0 && <div className="ic-bulk" data-ic-bulk="">
@@ -165,10 +165,10 @@ export default function ItcReco({ reg }) {
           <td className={"n" + (Math.abs(diff) > 1 ? " bad" : "")}>{r.kind === "pair" ? money(diff) : ""}</td>
           <td className="n" data-ic-take={r.key}>{take(r) ? <b>{money(take(r))}</b> : <span className="nr">—</span>}{r.e.C && r.e.C !== M && !r.fixed ? <div className="nr">in {GSTR.label(r.e.C)}</div> : null}</td>
           <td className="ac"><DecisionCell r={r} reg={reg} M={M} /><Acts r={r} free={free} reg={reg} /></td>
-          <td><CommitBox aria-label="Note" data-fk={"icnote-" + r.key} value={(r.s && r.s.note) || ""} placeholder="note" style={{ width: "100%", minWidth: 90 }} onCommit={(v) => { ITCDec.note(reg, r.key, v, r.s); render(); }} /></td>
+          <td><CommitBox aria-label="Note" data-fk={"icnote-" + r.key} value={(r.s && r.s.note) || ""} placeholder="note" style={{ width: "100%", minWidth: 90 }} onCommit={(v) => { ITCDec.note(reg, r.key, v, r.s, ITCF.fpOf(r)); render(); }} /></td>
         </tr>; })}
         {rows.length > list.length && <tr className="lt-more"><td colSpan={9} style={{ textAlign: "center" }}><span className="note">{list.length} of {rows.length} lines shown · </span>
-          <button type="button" className="linkbtn" onClick={() => { S.icMore = rows.length; render(); }}>Show all {rows.length}</button></td></tr>}
+          <button type="button" className="linkbtn" data-ic-more="" onClick={() => { S.icMore = Math.min(rows.length, more + 500); render(); }}>{rows.length - more > 500 ? "Show 500 more (" + (rows.length - more) + " left)" : "Show all " + rows.length}</button></td></tr>}
         {!rows.length && <tr><td colSpan={9}><p className="note" data-list-empty="" style={{ textAlign: "center" }}>No line {all.length ? "matches these filters" : "for " + GSTR.label(M)}.{Object.values(f).some(Boolean) && <> <button type="button" className="linkbtn" onClick={() => clearFilter("icF")}>Clear filters</button></>}</p></td></tr>}
       </tbody>
       <tfoot><tr className="tg-tot" data-ic-foot=""><td colSpan={3}><b data-ic-count="">{rows.length} line{rows.length === 1 ? "" : "s"}</b>{rows.length !== all.length && <span className="note"> · of {all.length}</span>}</td>

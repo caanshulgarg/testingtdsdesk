@@ -39,6 +39,9 @@ import "../../../src/js/96-not-in-tally.js";
 import "../../../src/js/98-post-register.js";
 // next-problem-tabs: Didn't go through (n), and the grey line of an invoice that waits for Tally
 import { NotThroughPanel, WaitLine, ntOn } from "../parts/NotThrough.jsx";
+// what FinCom learns of a customer's ledger, and from whom (the ML plan's phase 0: a person's choice or a GSTIN, never
+// Suspense, never its own guess posted untouched): lib/learnLoop.js, in lib/bankCard.js's chunk (parts/postPress.jsx has it)
+import "../lib/bankCard.js";
 const regOf = (v) => (typeof postRegSales === "function" && SL() ? postRegSales(SL().cid, v) : null);
 
 const live = () => Bridge.on() && Bridge.up();
@@ -415,6 +418,7 @@ function SalesAsk({ v, wide }) {
   if (!["review", "ready"].includes(v.status)) return null;
   return <>
     {s.vtAsk && s.vtAsk.length > 1 && !v.x.noteKind && <span data-sales-vt-row={v.id}>{s.vtAsk.map((t) => <button key={t.type} className={cls} data-vt-pick-row={t.type} onClick={() => salesVtAnswer(t.type)}>{t.type}</button>)}</span>}
+    {v.dupNo && v.status === "review" && typeof salesSendAnyway === "function" && <button className={cls} data-sales-anyway={v.id} disabled={!!s.busy || !canPostTally(CO())} title="Tally takes a number twice unless its voucher type prevents duplicates" onClick={() => salesSendAnyway(v.id)}>Send anyway</button>}
     {(v.refused || v.needsCheck) && <button className={cls} data-sales-retry={v.id} disabled={!!s.busy || !canPostTally(CO())} title="Checks Tally for it first, then sends it on its own" onClick={() => salesPostOneByOne([v.id])}>Try again</button>}
   </>;
 }

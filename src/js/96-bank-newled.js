@@ -150,8 +150,11 @@ const NewLed = {
       if (done.has(r.id) || r.state !== "attention" || !blank(r) || (r.splits || []).length || isOwnBank(r, ledger)) return;
       if (own.some(src => this.dir(src) === this.dir(r) && sameParty(src, r))) put(r, "same party as a row you set");
     });
+    // (the ML plan's phase 0) a Suspense ledger is parking, never a party's rule (isSuspense: app/src/lib/learnLoop.js)
+    const susp = globalThis.__learnLoop && globalThis.__learnLoop.isSuspense(ledger);
     own.forEach(src => {
       const dir = this.dir(src);
+      if (susp) return;
       [src.dec && src.dec.key, src.dec ? partyKey(src.dec) : ""].filter(Boolean).forEach(k => {
         if (!b.rules.some(x => x.key === k && (x.dir === dir || x.dir === "any")))
           b.rules.push({key: k, dir, ledger, auto: true, label: src.dec.name || src.dec.upi || k, at: now});

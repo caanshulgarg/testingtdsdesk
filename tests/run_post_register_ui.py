@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
-srv = http.server.ThreadingHTTPServer(("localhost", 8311), functools.partial(Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+srv = http.server.ThreadingHTTPServer(("localhost", int(os.environ.get("STAB_PORT") or 8311)), functools.partial(Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
 fails, errors = [], []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
@@ -82,7 +82,7 @@ SETUP = """async () => {
 }"""
 with sync_playwright() as p:
     br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e)))
-    pg.goto("http://localhost:8311/"); pg.wait_for_timeout(2500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
+    pg.goto("http://localhost:%d/" % int(os.environ.get("STAB_PORT") or 8311)); pg.wait_for_timeout(2500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
     # next-hide-posted-24h: Purchase lists a posting for 24 hours (POSTED_KEEP_MS, src/js/03); these postings, dated
     # Sep-Oct 2026, are what this test looks at, so the window is widened here (run_hide_posted_24h.py tests the 24 hours)
     pg.evaluate("() => { POSTED_KEEP_MS = 1e13; }")
@@ -101,22 +101,24 @@ with sync_playwright() as p:
     ok(E("window.__regAsked.length > 0 && /client_id=eq\\./.test(window.__regAsked[0])") and E("postRegOn(S.coId)"), "the register is read for the client (%s)" % E("window.__regAsked[0] || ''")[:90])
 
     # ---------------------------------------------------------------- 1. tabs and counts from the register
-    errs, posted = rows("errors"), rows("posted")
+    # (next-problem-table) Purchase › Problem lists only Purchase's own entries: the bank line is on the Bank page
+    errs, posted = E("postTabRows(S.coId, 'errors').shown.map(x => x.id).sort()"), rows("posted")
+    bank_any = E("postTabRows.orig ? postTabRows.orig(S.coId, 'errors').shown.map(x => x.id) : []")
     tab("topost"); top = sorted(E("Array.from(document.querySelectorAll('#app [data-post-panel=topost] [data-post-row]')).map(r => r.getAttribute('data-post-row'))"))
     # next-problem-tabs: pa (needs review, Tally holds part of its batch) and pc (refused) are under Didn't go through, not Errors
-    ok(errs == ["bank-17"], "1. Errors: the bank line; the bills Tally did not take are under Didn't go through (%s)" % errs)
+    ok(errs == [] and "bank-17" in bank_any and pg.locator('#app [data-post-tabs] [data-post-tab="errors"]').count() == 0, "1. Purchase › Problem: not the bank line (its own page lists it); the bills Tally did not take are under Didn't go through (%s; all %s)" % (errs, bank_any))
     nt = E("FCNotThrough.ntList('bills').rows.map(x => [x.id, x.p.main]).sort()")
     ok(nt == [["pa", "exception"], ["pc", "exception"]], "1. Didn't go through: pa (the register: needs review, though the bridge said Tally's reply) and pc (refused) (%s)" % nt)
     ok(posted == ["pb"], "1. In Tally: pb (the recorder found it, though the bridge's reply needed review) (%s)" % posted)
     ok(top == ["r1"], "1. Ready to post: r1 alone (%s)" % top)
     c = E("postCounts(S.coId)")
-    ok(badge("errors") == 1 == c["attention"] and badge("topost") == 1 == c["ready"], "1. one count: the tab badges and postCounts agree (errors %d / %s, ready %d)" % (badge("errors"), c, badge("topost")))
+    ok(E("postTabCounts(S.coId).errors") == 0 == c["attention"] and badge("topost") == 1 == c["ready"], "1. one count: the tab badges and postCounts agree (errors %d / %s, ready %d)" % (E("postTabCounts(S.coId).errors"), c, badge("topost")))
     ok(E("postBucket(D().entries.pa, {jobs: postJobStates(S.coId)})") == "review" and E("postBucket(D().entries.pb, {jobs: postJobStates(S.coId)})") == "intally",
        "1. postBucket reads the register (pa review, pb intally)")
-    tab("errors")
-    PA = '#app [data-post-panel="errors"] [data-entry-row][data-row-key$=":pa"]'
+    tab("topost")
     pg.click("#app [data-nt-tab]"); pg.wait_for_timeout(500)
-    t = txt('#app [data-nt-row="pa"]')
+    # (next-problem-table) Tally's words are under the row's Details
+    t = E("""() => { const r = document.querySelector('#app [data-nt-row="pa"]'); if (!r) return ''; const b = r.querySelector('[data-pt-details]'); if (b) b.click(); return new Promise(ok => setTimeout(() => { const d = r.nextElementSibling; ok(r.innerText + ' ' + (d && d.matches('[data-pt-details-row]') ? d.innerText : '')); }, 300)); }""")
     ok("P72 Missing Ledger" in t and "Tally id 777" not in t, "1. pa: Tally's words, the missing ledger named (%s)" % t[:200])
     ok("Rent" in txt('#app [data-nt-row="pc"]'), "1. pc: the ledger Tally named (%s)" % txt('#app [data-nt-row="pc"]')[:160])
     tab("posted")
@@ -124,18 +126,13 @@ with sync_playwright() as p:
     ok(txt(PB).startswith("Posted, matched with Tally") and "Tally id 905" in txt(PB), "1. pb: In Tally, matched by FinCom (Tally id 905) (%s)" % txt(PB)[:200])
 
     # ---------------------------------------------------------------- 2. the bank line and the actions
-    tab("errors")
-    BK = '#app [data-post-panel="errors"] [data-entry-row][data-row-key$=":bank-17"]'
-    t = txt(BK)
-    # (re-review of next-parked-held, 16-Dec-2026) Tally's words count an exception and name a missing ledger: held in its
-    # Import Exceptions, never in the Day Book: no "Not in Tally – post again", only "Deleted in Tally – post again"
-    ok("Import Exceptions" in t and pg.locator(BK + ' [data-reg-action="mark"]').count() == 1 and pg.locator(BK + ' [data-reg-action="release"]').count() == 0 and pg.locator(BK + ' [data-reg-action="release-held"]').count() == 1,
-       "2. the bank line Tally holds: said held, Mark posted and 'Deleted in Tally – post again' only (%s)" % t[:200])
-    pg.click(BK + ' [data-reg-action="mark"]'); pg.wait_for_timeout(400)
+    # (next-problem-table) the bank line is not on Purchase any more: its register actions, by its FinCom id, as before
+    BKX = "postTabRows.orig(S.coId, 'errors').shown.find(x => x.id === 'bank-17')"
+    E("() => { PostReg.markPosted(S.coId, %s); }" % BKX); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#regVch", "2447"); pg.fill("#confirmBox input#regNote", "seen in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     calls = [a for f, a in E("window.__rpc") if f == "tally_post_register_mark_posted"]
     ok(calls == [{"p_fincom_id": "bank-17", "p_vch": "2447", "p_note": "seen in the Day Book"}], "2. Mark posted of the bank line: tally_post_register_mark_posted by its FinCom id (%s)" % calls)
-    pg.click(BK + ' [data-reg-action="release-held"]'); pg.wait_for_timeout(400)
+    E("() => { PostReg.release(S.coId, %s, true); }" % BKX); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#regWhy", "not in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     # (fifth review of next-parked-held) a held line asks a fresh check, never the register's release (which lets it go at
     # once on a check confirmed on an earlier round)

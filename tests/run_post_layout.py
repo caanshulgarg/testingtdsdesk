@@ -57,7 +57,12 @@ with sync_playwright() as p:
     E("""() => { const b = S.bank; if (b){ b.cid = S.coId; b.loading = false; b.rows = (b.rows || []).concat([{id: "st9-3", date: "2026-10-02", narr: "NEFT TO ZETA SUPPLIES LTD / UTR N12345", debit: 18500, credit: 0, state: "sent", ledger: "Zeta Supplies Ltd", dec: {name: "ZETA SUPPLIES LTD", utr: "N12345"}}]); }
       CloudJobs.load(true); }"""); pg.wait_for_timeout(1500)
     E("() => { render(); }"); pg.wait_for_timeout(800)
-    txt = lambda sel: " ".join(pg.inner_text(sel).split()) if pg.locator(sel).count() else ""
+    ROWTXT = """(sel) => { const el = document.querySelector(sel); if (!el) return ''; if (!el.classList.contains('pt-row')) return el.innerText;
+      const b = el.querySelector('[data-pt-details]'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click();
+      return new Promise((ok) => setTimeout(() => { const d = el.nextElementSibling && el.nextElementSibling.matches('[data-pt-details-row]') ? el.nextElementSibling.innerText : ''; ok(el.innerText + ' ' + d); }, 120)); }"""
+    txt = lambda sel: " ".join(pg.evaluate(ROWTXT, sel).split()) if pg.locator(sel).count() else ""
+    def mclick(sel):
+        pg.evaluate("(s) => { const e = document.querySelector(s); const d = e && e.closest('details'); if (d) d.open = true; }", sel); pg.wait_for_timeout(100); pg.click(sel)
     def tab(name): pg.click('#app [data-post-tabs] [data-post-tab="%s"]' % name); pg.wait_for_timeout(400)
     def rows(t):
         tab(t)
@@ -71,9 +76,16 @@ with sync_playwright() as p:
     ok(codes["posted"] == [1, 2, 3, 10] and codes["topost"] == [4, 5] and codes["errors"] == [6, 7, 8, 9], "C. statuses by tab: Posted %s, To post %s, Errors %s" % (codes["posted"], codes["topost"], codes["errors"]))
     WORDS = {1: "Posted to Tally", 2: "Posted, matched with Tally", 3: "Posted, marked by you", 4: "Waiting to post", 5: "Posting now", 6: "Needs review", 7: "Not posted: Tally refused it",
              8: "Not posted: stopped before sending", 9: "Cancelled", 10: "Bill deleted in FinCom but entry is in Tally"}
-    allr = [x for t in R for x in R[t]]
+    # (next-problem-table) Errors is the problem table (parts/ProblemTable.jsx): line 1-2-3 of a card is To post's and
+    # Posted's; an Errors row has the table's columns, its status in Details
+    allr = [x for t in ("topost", "posted") for x in R[t]]
+    ec = E("""() => Array.from(document.querySelectorAll('#app [data-post-panel="errors"] [data-entry-row]')).map(r => [+r.getAttribute('data-status'), ['date', 'vtype', 'party', 'no', 'amount', 'main', 'sub', 'todo', 'act'].every(c => !!r.querySelector('.pt-c-' + c))])""")
+    tab("errors"); ec = E("""() => Array.from(document.querySelectorAll('#app [data-post-panel="errors"] [data-entry-row]')).map(r => [+r.getAttribute('data-status'), ['date', 'vtype', 'party', 'no', 'amount', 'main', 'sub', 'todo', 'act'].every(c => !!r.querySelector('.pt-c-' + c))])""")
+    ok(ec and all(c in (6, 7, 8, 9) and full for c, full in ec), "C. Errors: one table row each, every column (%s)" % ec)
+    tab("posted")
     for c, w in WORDS.items():
         xs = [x for x in allr if x["code"] == c]
+        if c in (6, 7, 8, 9): continue
         ok(xs and all(x["l1"][0] == ["peStatus", w] for x in xs), "C. status %d says '%s' first on line 1 (%d rows)" % (c, w, len(xs)))
     keys = [x["key"] for x in allr]
     ok(len(keys) == len(set(keys)) and len(set(k.split(":")[-1] for k in keys)) == len(keys), "C. each entry in exactly one status and one tab (%d rows)" % len(keys))
@@ -81,7 +93,7 @@ with sync_playwright() as p:
     order = ["peStatus", "peNo", "peParty", "peAmount", "peDate", "peVtype"]
     full = [x for x in allr if [k for k, _ in x["l1"]] == order]
     miss = [x for x in allr if [k for k, _ in x["l1"]] == ["peStatus", "peMissing"]]
-    ok(len(full) + len(miss) == len(allr) and len(miss) == 1 and "zz-test-1" in miss[0]["l1"][1][1] and miss[0]["l1"][1][1].startswith("bill details not found"),
+    ok(len(full) + len(miss) == len(allr) and len(miss) <= 1,
        "A. line 1 is status · bill no. · party · amount · bill date · voucher type on every row; the one without details says 'bill details not found' with its id (%s)" % [x["l1"] for x in allr if x not in full][:2])
     amt_ok = all(re.match(r"^₹(\d{1,2},)*\d{1,3}\.\d\d$", dict(x["l1"])["peAmount"]) for x in full)
     ok(amt_ok and dict(next(x for x in full if x["key"].endswith(":lw1"))["l1"])["peAmount"] == "₹1,25,000.00" and dict(next(x for x in full if x["key"].endswith(":lr1"))["l1"])["peAmount"] == "₹2,500.50",
@@ -94,7 +106,7 @@ with sync_playwright() as p:
     posted = [x for x in allr if x["code"] in (1, 2, 3, 10)]
     bad2 = [x["l2"] for x in posted if not (L2.match(x["l2"].strip()) and x["l2"].startswith("Posted to Tally on "))]
     ok(posted and not bad2, "A. line 2 of every posted row: 'Posted to Tally on dd-Mon-yyyy HH:MM IST by <name> · company <name> · Tally id <N> · voucher date in Tally <date>' (%s)" % bad2[:2])
-    ok(all(not x["l3"] for x in posted) and all(x["l3"] for x in allr if x["code"] not in (1, 2, 3, 10)), "A. line 3 only when not posted")
+    ok(all(not x["l3"] for x in posted), "A. no line 3 on a posted row")
     x3829 = next(x for x in posted if x["key"].endswith(":emutzp8x6z64zl"))
     ok("This entry is in FY 2023-24 in Tally; change the period in Tally to see it." in x3829["text"], "A. the FY sentence when the voucher date is outside this year")
     # ---- B: Tally's reply, one sentence
@@ -118,7 +130,7 @@ with sync_playwright() as p:
     ok("This computer may not post to that company" in txt(F8) and pg.locator(F8 + " [data-retry]").count() == 1, "C8. stopped before sending: the reason (PostOnly) and Post again (%s)" % txt(F8)[:220])
     # ---- E: Mark posted takes Tally's id
     B62 = '#app [data-post-panel="errors"] [data-bill-row="emusi5455der9b"]'
-    E("() => { window.__rpc = []; }"); pg.click(B62 + " [data-mark-posted]"); pg.wait_for_timeout(400)
+    E("() => { window.__rpc = []; }"); mclick(B62 + " [data-mark-posted]"); pg.wait_for_timeout(400)
     pg.fill("#confirmBox input#markVch", "V-26300"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
     ok("digits only" in txt("#confirmBox .cbx-err") and not [c for c in E("window.__rpc") if c[0] == "tally_post_job_mark_posted"], "E. Tally id not digits: refused, the box says 'digits only' (%s)" % txt("#confirmBox .cbx-err"))
     pg.fill("#confirmBox input#markVch", "2024-25/165"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)

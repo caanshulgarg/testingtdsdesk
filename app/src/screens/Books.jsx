@@ -39,6 +39,9 @@ const PayrollPage = lazy(() => import("./payroll/Payroll.jsx"));
 const ITR = lazy(() => import("./itr/ITR.jsx"));
 // FinCom Books (next-books-p1): the client's one set of books (fb_*, migration 220), read-only; a lazy chunk (screens/fbooks)
 const FinComBooks = lazy(() => import("./fbooks/FinComBooks.jsx"));
+// Purchase › Purchase register · GSTR-2B · Reconciliation · Final ITC: their own file (with the GST parts they draw), loaded
+// when one is opened (the third review of ed4a707cc: it had put 10 KB gzip on the Books file every page of the books loads)
+const PurchaseGst = lazy(() => import("./gst/PurchaseGst.jsx"));
 import { AlertLine } from "../parts/Bell.jsx";
 
 // the date of the books' last entry (yyyymmdd), worked out once for each set of entries
@@ -155,6 +158,8 @@ function BooksPage() {
   let body;
   const foOld = fo && (!fo.fy || (tab === "tds" && (S.tdsView === "years" || (S.tdsFy && S.tdsFy !== fo.fy))) || (tab === "gst" && S.gstYm && fyOfYm(S.gstYm) !== fo.fy));
   if (tab === "import") body = <FromTally b={b} />;
+  // Purchase › Purchase register · GSTR-2B · Reconciliation · Final ITC (the owner, 18-Dec-2026): gst/PurchaseGst.jsx
+  else if (/^purch-/.test(tab)) body = <Suspense fallback={<Loading what="Purchase" page="books" />}><PurchaseGst b={b} /></Suspense>;
   else if (foOld && (tab === "tds" || tab === "gst")) body = <>{tab === "tds" ? <ServerTds b={b} /> : <ServerGst b={b} />}<FirstOpenWait fo={fo} what={tab === "tds" ? "The TDS of " + (S.tdsView === "years" ? "every year" : S.tdsFy) : "GST for " + (S.gstYm ? GSTR.label(S.gstYm) : "this month")} /></>;
   else if (fo && tab !== "tds" && tab !== "gst") body = <FirstOpenWait fo={fo} what="This page" />;
   else if (srv && tab === "gst") body = <><ServerGst b={b} />{n ? <Gst /> : null}</>;

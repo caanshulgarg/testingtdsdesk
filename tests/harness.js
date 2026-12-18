@@ -45,6 +45,15 @@ function load(htmlPath, names){
   vm.runInContext(parts.join("\n") + "\n;globalThis.__x = {" + names.filter(n => n[0] !== "+").join(",") + "};", ctx);
   return {ctx, x: ctx.__x};
 }
+// next-zero-exceptions (third review M1): the page's GSTR-3B always carries its table-4 credit (app/src/lib/itcFinal.js, with
+// app/src/lib/itcSync.js and ITCLock, src/js/47-itc-lock.js), and the MIS gives no GST figure without it (MIS.gstOk). A test
+// that works out the MIS's GST loads them here, as the page does (their imports and exports taken off)
+function withItc(ctx){
+  const lib = (f) => fs.readFileSync(require("path").join(__dirname, "..", "app", "src", "lib", f), "utf8").replace(/^import .*$/mg, "").replace(/^export (const|function|async function) /mg, "$1 ");
+  const lock = fs.readFileSync(require("path").join(__dirname, "..", "src", "js", "47-itc-lock.js"), "utf8");
+  vm.runInContext(lock + "\n;globalThis.__sync = (function(){" + lib("itcSync.js") + "\n; return {DECS, DEC_LABEL}; })();\n(function(){ const {DECS, DEC_LABEL} = globalThis.__sync;\n" + lib("itcFinal.js") + "\n})();", ctx);
+  return ctx;
+}
 async function openBlob(p){ return fs.openAsBlob(p); }
 const path = require("path");
 const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test", "index.html");
@@ -67,4 +76,4 @@ const CACHE = process.env.TDSDESK_CACHE || (FIXTURE ? fixtureCache() : path.join
 // next-challan-match: every top-level name of the shared TDS challan matcher (server/_shared/tdsmatch.js), for a test that
 // loads TDSMatch (src/js/86) or a builder that reads its splits
 const TM_NAMES = (() => { try { const t = fs.readFileSync(path.join(__dirname, "..", "server", "_shared", "tdsmatch.js"), "utf8"), out = [], re = /\n(?:function|const) ([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(t))) out.push(m[1]); return out; } catch (e){ return []; } })();
-module.exports = {load, openBlob, HTML, DATA, CACHE, OUT, FIXTURE, FIXTURE_DIR, FIXTURE_CACHE, TM_NAMES};
+module.exports = {load, withItc, openBlob, HTML, DATA, CACHE, OUT, FIXTURE, FIXTURE_DIR, FIXTURE_CACHE, TM_NAMES};

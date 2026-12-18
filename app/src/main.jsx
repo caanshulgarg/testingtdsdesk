@@ -38,14 +38,19 @@ import { guestLink, startGuest, joinHash, memberHere, takeJoin } from "./calls/l
 import "./lib/tdsEdit.js";
 // the decision on each line of 2B reconciliation, one store (ITCDec; the old remarks and follow-up decisions read into it)
 import "./lib/itcSync.js";
-// next-itc-simple: the credit of GSTR-3B table 4 from the decisions in 2B reconciliation and the adjustments (wraps GSTR.threeBm)
-import "./lib/itcFinal.js";
+import { guardGst, gstPaused } from "./lib/gstWait.js";
 // next-gstr1-excel: FinCom's GSTR-1 corrections (an Excel brought back) laid over GSTR.toJson and 3B's 3.1 (wraps them).
 // Its own file (the first file is at its size budget), fetched at once; the GST screen imports it too
+// (next-zero-exceptions, size: next-itc-simple's credit of GSTR-3B table 4, lib/itcFinal.js, wrapping GSTR.threeBm first,
+// comes in the same file, imported by gstr1Fix.js; the page is drawn again once it is in, as the 3B shown elsewhere, MIS
+// say, is worked out on every draw: perRender)
 // (next-speed-worker: the GST engine as the page has it with both wraps on, so a function of it replaced later keeps the
 // engine's work on the page: src/js/06-audit.js Engine.pure)
+// (next-zero-exceptions, third review M1) until it is in, no 3B is worked out at all (lib/gstWait.js); the file failing even
+// after FinCom's one refresh: reported, a banner, GST figures paused
+guardGst(typeof GSTR === "object" ? GSTR : null);
 import("./lib/gstr1Fix.js").then(() => { try { if (typeof Engine === "object" && typeof GSTR === "object") Engine.keep(GSTR, "GSTR"); } catch (e) { /* the worker is not used */ }
-  try { if (typeof S === "object" && S.books && S.books.r1Fix) render(); } catch (e) { /* drawn later */ } }).catch((e) => staleReload(e, true));
+  try { if (typeof S === "object" && S.books) render(); } catch (e) { /* drawn later */ } }).catch((e) => { if (!staleReload(e, true)) gstPaused(e); });
 // next-24q-ready: the payroll read for the 24Q pages and TCloud.load (PayLoad, src/lib/payLoad.js)
 import "./lib/payLoad.js";
 // ux wave 2: the posting bridge off for 3 minutes, said before a posting is queued (Bridge.post asks FCOffAsk)

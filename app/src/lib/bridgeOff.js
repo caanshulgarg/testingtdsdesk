@@ -83,7 +83,9 @@ if (typeof globalThis === "object") Object.assign(globalThis, { FCOffFailed: off
 // next-no-exceptions: every posting's masters checked before it goes (lib/preSendGlue.js, loaded on the first posting);
 // the check not there or failing: the posting goes as it was
 const preSendRun = async (payload, co, refused) => { try { return await (await import("./preSendGlue.js")).run(payload, co, refused); } catch (e) { return payload; } };
-if (typeof globalThis === "object") Object.assign(globalThis, { FCPreSend: preSendRun, FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
+// next-zero-exceptions: then every other reason Tally sets an entry aside (lib/zeroExcGlue.js, loaded on the first posting)
+const zeroRun = async (payload, co, refused, viaCloud) => { try { return await (await import("./zeroExcGlue.js")).run(payload, co, refused, viaCloud); } catch (e) { return payload; } };
+if (typeof globalThis === "object") Object.assign(globalThis, { FCZeroExc: zeroRun, FCPreSend: preSendRun, FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
 
 // ---------- Home: postings waiting for Tally for more than an hour
 export const WAIT_MS = 60 * 60000;

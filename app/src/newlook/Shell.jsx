@@ -65,7 +65,7 @@ function tree() {
   return [[null, [
     { icon: "dash", label: "Home", on: inCo && (S.tab === "dash" || S.tab === "clientInbox"), go: () => goClient("dash"), bar: true, title: "Where this client stands" },
     { icon: "bank", label: "Bank", on: work && mod === "bank" && !S.cardTab, go: () => { S.cardTab = false; goClient("bank"); }, bar: true, count: S.bank && S.bank.cid === open.id && typeof tabCounts === "function" ? tabCounts(S.bank.rows).review : 0 },
-    { icon: "bills", label: "Purchase", on: work && (mod === "bills" || (mod === "bank" && !!S.cardTab)), go: () => { S.cardTab = false; goClient("bills"); }, bar: true, count: st.drafts || 0 },
+    { icon: "bills", label: "Purchase", on: (work && (mod === "bills" || (mod === "bank" && !!S.cardTab))) || /^purch-/.test(b), go: () => { S.cardTab = false; goClient("bills"); }, bar: true, count: st.drafts || 0 },
     { icon: "sales", label: "Sales", on: work && mod === "sales", go: () => goClient("sales") },
     { icon: "payroll", label: "Payroll", on: b === "payroll", go: () => goClient("books:payroll"), title: "Salary: any sheet, or typed in" },
     { icon: "gst", label: "GST · TDS · ITR", on: isReturns(b), go: () => goClient("books:gst"), bar: true, title: "GST, TDS, income tax return and 26AS" },

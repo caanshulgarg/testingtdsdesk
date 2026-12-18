@@ -8,6 +8,7 @@
 // the one filter bar, then the areas as sections, folded but the first; the year said once, not on every area.
 //
 // State: S.rptQ (the search), S.rptFy (the year), S.folds (the areas opened).
+import { gstSay } from "../../lib/gstWait.js";
 import "../../../../src/js/99-screen-parts.js";
 import { useEffect } from "react";
 import Bars from "../../parts/Bars.jsx";
@@ -69,6 +70,7 @@ function AreaDash({ id, d }) {
       <Bars labels={mon} series={[{ name: "Received", cls: "c1", values: d.months.map((x) => d.inM[x]) }, { name: "Paid", cls: "c3", values: d.months.map((x) => d.outM[x]) }]} label="Money in and out by month" /></>;
   }
   if (id === "gst") {
+    if (d.comp.gstWait) return <p className="note" data-gst-wait="">{gstSay()}</p>;   // (next-zero-exceptions: lib/gstWait.js)
     const g = d.comp.gst || [], s = (k) => g.reduce((a, x) => a + num(x[k]), 0), last = g[g.length - 1] || {};
     return <><Tiles><T l="Tax on sales" v={m(s("out"))} sub={yearSub + ", FinCom's working"} rid="gst-r3b" /><T l="Input credit" v={m(s("itc"))} sub={yearSub + ", FinCom's working"} rid="gst-inreg" /><T l="Paid in cash" v={m(s("pay"))} sub="paid from the bank, per the books" rid="gst-r3b" />
       <T l="Worked out to pay" v={m(s("due"))} sub={"after credit, from the books (not the 3B filed)"} rid="gst-r3b" /></Tiles>
@@ -110,7 +112,7 @@ function heads(id, d) {
     const ti = Object.values(d.inM).reduce((s, x) => s + x, 0), to = Object.values(d.outM).reduce((s, x) => s + x, 0);
     return [["Received", m(ti)], ["Paid out", m(to)]];
   }
-  if (id === "gst") { const g = d.comp.gst || [], s = (k) => g.reduce((a, x) => a + num(x[k]), 0); return [["Tax on sales", m(s("out"))], ["Worked out to pay", m(s("due"))]]; }
+  if (id === "gst") { if (d.comp.gstWait) return [["GST", gstSay()]]; const g = d.comp.gst || [], s = (k) => g.reduce((a, x) => a + num(x[k]), 0); return [["Tax on sales", m(s("out"))], ["Worked out to pay", m(s("due"))]]; }
   if (id === "tds") { const t = d.comp.tds || []; return [["Deducted", m(t.reduce((a, x) => a + x.ded, 0))], ["Paid", m(t.reduce((a, x) => a + x.dep, 0))]]; }
   if (id === "audit") {
     if (!d.au || Audit.stale(d.au)) return [];

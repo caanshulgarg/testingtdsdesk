@@ -21,7 +21,7 @@
 // Posting itself stays in the business logic (postAllToTally, postBillsToTally, …).
 import OldPosted from "../parts/OldPosted.jsx";
 import "../../../src/js/99-screen-parts.js";
-import { useState } from "react";
+import { useState, cloneElement } from "react";
 import { notAllowedRest } from "../parts/BankChecks.jsx";
 import HomeLink, { goTallyPage } from "../parts/HomeLink.jsx";
 import AutoRuns from "../parts/AutoPostRuns.jsx";
@@ -48,6 +48,10 @@ import StuckPostAsk from "../parts/StuckPostAsk.jsx";
 // next-problem-tabs: Didn't go through (n) (bills, and the journals and other entries posted from here), and the grey line
 // of a bill that waits for Tally
 import { NotThroughPanel, WaitLine, ntOn } from "../parts/NotThrough.jsx";
+// next-problem-table: Purchase › Problem as the same table
+import { ProblemTable } from "../parts/ProblemTable.jsx";
+import { problem } from "../lib/notThrough.js";
+import { shortFix, subWords } from "../lib/problemTable.js";
 // next-fix-stuck-postings: a posting the cloud failed after 6 hours waiting for a bridge: its words, and Send again
 import { offFailed, offReason } from "../lib/bridgeOff.js";
 offReason();
@@ -409,6 +413,7 @@ function EntryRow({ co, x, tab, canPost, flags, picked, pick, view }) {
   const posted = [1, 2, 3, 10].includes(st.code);
   const acts = view === "removed" || view === "hidden" ? [] : RowActs({ co, x, canPost });
   const block = typeof postRowRemoveBlock === "function" ? postRowRemoveBlock(x) : "";
+  if (flags && !view && block) notes.push(<span key="rmw" className="note" data-remove-why="">{block}</span>);
   const rm = flags && view === "removed" ? PostFlags.removed.get(x.key) : null;
   const released = x.st.released || (x.ids && x.ids.released_at);
   const kind = st.action && st.action.kind === "ledger" ? "ledger" : KIND[st.code];
@@ -517,6 +522,81 @@ function RunFailed({ co }) {
     </li>)}</ul></section>;
 }
 
+// ---- Purchase › Problem (next-problem-table): the entries of Post to Tally that need a person, as one table
+// (parts/ProblemTable.jsx: Date, Voucher type, Party, Bill no., Amount, Problem, Sub problem, What to do, Action; Tally's
+// words, the posting and the computer under Details). Only Purchase's own entries (lib/notThrough.js postTabRows)
+const ERR_MAIN = (x) => {
+  const g = x.reg, p = g ? problem(g, S.coId) : null, t = String((x.st.reason && (x.st.reason.reason || x.st.reason.said)) || x.st.todo || "");
+  if ((g && g.sub_code === "duplicate_guard") || /already sent from this computer|already in Tally \(voucher|Held as duplicate/i.test(t)) return { main: "duplicate", p };
+  if (p && p.main !== "waiting") return { main: p.main, p };
+  if (x.st.code === 7) return { main: "refused", p };
+  if (x.st.code === 6) return { main: /exception|set (it )?aside/i.test(t) ? "exception" : "stuck", p };
+  return { main: "stuck", p };
+};
+const ERR_SUB = { review: "Tally's reply needs a look", held: "Held in Import Exceptions", refused: "Tally did not take it", elsewhere: "Meant for another computer", nolink: "Tally company not linked" };
+const pcLabel = (job) => { const id = job && (job.device_id || job.target_device); try { return id && typeof PcName === "object" && PcName.label ? PcName.label(id) : ""; } catch (e) { return ""; } };
+function errItem(co, x, canPost, flags, view, owner) {
+  const { st, d, e, job } = x, { main, p } = ERR_MAIN(x);
+  const acts = view === "removed" || view === "hidden" ? [] : RowActs({ co, x, canPost });
+  const btns = [], notes = [];
+  acts.forEach((el) => { if (el && el.type === "button") btns.push(el); else if (el) notes.push(el); });
+  const as = (el, cls) => cloneElement(el, { className: cls, key: el.key });
+  const menu = btns.slice(1).map((el) => as(el, "pt-mi"));
+  if (x.kind === "bill" && e) menu.push({ label: "Open the bill", run: () => txnGo("bill", e.id), attr: { "data-open-bill": "" } });
+  if (x.kind === "bill" && e && (e.docPath || e.fileName)) menu.push({ label: "Open the PDF", run: () => txnOpenDoc(e.id, e.docPath, e.fileName), attr: { "data-open-pdf": "" } });
+  const block = typeof postRowRemoveBlock === "function" ? postRowRemoveBlock(x) : "";
+  if (flags && !view) menu.push({ label: "Hide (for you)", run: () => PostFlags.hideRows([x.key], true), attr: { "data-row-hide": "" } });
+  if (flags && !view) menu.push({ label: "Remove from the list", danger: true, disabled: !!block, title: block || undefined, run: () => postRemoveAsk(co, [x]), attr: { "data-row-remove": "" } });
+  if (flags && view === "hidden") menu.push({ label: "Show again", run: () => PostFlags.hideRows([x.key], false), attr: { "data-row-unhide": "" } });
+  if (flags && view === "removed" && PostFlags.mayRestore(x.key)) menu.push({ label: "Restore", run: () => PostFlags.restoreRows([x.key]), attr: { "data-row-restore": "" } });
+  if (flags && !view && block) notes.push(<span key="rmw" className="note" data-remove-why="">{block}</span>);
+  const rm = flags && view === "removed" ? PostFlags.removed.get(x.key) : null;
+  const raw = (typeof postReplyRaw === "function" ? postReplyRaw(x.r, x.it) || (st.reason && st.reason.said) || "" : "");
+  const hideRaw = /^(elsewhere|startedelsewhere|nolink)$/.test((st.reason && st.reason.id) || "");
+  const at = st.posted || (x.r && x.r.sentAt) || (job && (job.updated_at || job.created_at)) || (e && e.exportedAt) || "";
+  const sub = (x.reg && x.reg.sub_code && subWords(x.reg.sub_code)) || (p && subWords(p.sub)) || ERR_SUB[st.reason && st.reason.id] || st.words;
+  const sentence = shortFix(st.todo, 170);
+  const kind = st.action && st.action.kind === "ledger" ? "ledger" : KIND[st.code];
+  return {
+    key: x.key, x, date: d.date ? postIsoOf(d.date) || d.date : "", dateWords: dateOf(d.date), vtype: d.vchType || (x.reg && x.reg.vch_type) || "", party: d.found ? d.party : "bill details not found", narr: d.found ? "" : "FinCom has no copy of this entry's details",
+    no: d.found ? d.no || "" : "", amount: d.amount, dr: null, main, subWords: sub,
+    todo: <>{sentence}{rm ? <span className="pt-note" data-removed-by="">{" Removed by " + (memberName(rm.by) || "a member") + " on " + fmtIST(rm.at) + (rm.why ? ": " + rm.why : "")}</span> : null}{notes.length ? <span className="pt-note"> {notes}</span> : null}</>,
+    search: [st.todo, st.words, d.party, d.no, raw].join(" "),
+    primary: btns[0] ? as(btns[0], "btn small primary pt-primary") : null, menu,
+    tick: flags && view !== "removed",
+    details: [["Status", st.words], ["Tally's answer", typeof postReplySentence === "function" ? postReplySentence(x.r || (e && e.tally && e.tally.reply) || null, at) : ""], ["Tally's reply", raw && !hideRaw ? <pre className="pe-raw" data-reply-raw="">{raw}</pre> : ""], ["What happened", st.todo !== sentence ? st.todo : ""],
+      ["Sent to Tally", [at ? "on " + fmtIST(at) : "", job && job.created_by ? "by " + memberName(job.created_by) : "", pcLabel(job) ? "from " + pcLabel(job) : "", job && job.company ? "company " + job.company : ""].filter(Boolean).join(" · ")],
+      ["Tally id", st.id && st.id.vch ? String(st.id.vch) : st.id && st.id.batchEnd ? "batch ending " + st.id.batchEnd : ""], ["Posting", job ? job.id : ""], ["FinCom id", d.found ? "" : x.id]],
+    detAttrs: raw && !hideRaw ? { "data-show-reply": "" } : undefined,
+    rowAttrs: { "data-entry-row": "", "data-row-key": x.key, "data-status": st.code, "data-job": job ? job.id : undefined, "data-entries": job ? x.id : undefined, "data-reg": x.reg ? x.reg.state : undefined,
+      "data-attn-kind": kind, "data-attn-state": st.reason ? st.reason.id : undefined, "data-bill-row": x.kind === "bill" ? x.id : undefined, "data-post-released": x.st.released || (x.ids && x.ids.released_at) ? "" : undefined },
+    tickAttrs: { "data-row-tick": "" }, todoAttrs: { "data-why": "" }
+  };
+}
+function ErrorsTable({ co, canPost, empty }) {
+  const [view, setView] = useState("");
+  if (typeof postTabRows !== "function") return null;
+  const flags = PostFlags.ok === true, owner = isOwner();
+  const t = postTabRows(co.id, "errors");
+  if (!t.shown.length && !t.hidden.length && !t.removed.length) return empty || null;
+  const list = view === "hidden" ? t.hidden : view === "removed" ? t.removed : t.shown;
+  const items = list.map((x) => errItem(co, x, canPost, flags, view, owner));
+  const keys = (sel) => sel.map((it) => it.x.key);
+  const bulk = !flags ? [] : view === "removed" ? [owner && { any: true, label: () => "Restore all", attr: { "data-restore-all": "" }, run: (sel) => PostFlags.restoreRows(keys(sel)) }]
+    : view ? [] : [{ any: true, label: (n) => (n ? "Hide selected (" + n + ")" : "Hide all"), attr: { "data-hide-all": "" }, run: (sel) => PostFlags.hideRows(keys(sel), true) },
+      owner && { any: true, danger: true, label: (n) => (n ? "Remove selected (" + n + ")" : "Remove all"), attr: { "data-remove-all": "" }, run: (sel) => postRemoveAsk(co, sel.map((it) => it.x)) }];
+  const top = flags && (t.hidden.length > 0 || t.removed.length > 0 || view) ? <p className="note pt-views">
+    {view ? <button className="linkbtn" data-show-hidden={view === "hidden" ? "" : undefined} data-show-removed={view === "removed" ? "" : undefined} onClick={() => setView("")}>Back to the list</button> : <>
+      {t.hidden.length > 0 && <button className="linkbtn" data-show-hidden="" onClick={() => setView("hidden")}>{"Show hidden (" + t.hidden.length + ")"}</button>}
+      {t.hidden.length > 0 && t.removed.length > 0 && " · "}
+      {t.removed.length > 0 && <button className="linkbtn" data-show-removed="" onClick={() => setView("removed")}>{"Removed (" + t.removed.length + ")"}</button>}</>}
+  </p> : null;
+  return <section className="post-sec" data-entry-list="errors" data-entry-view={view || "list"}>
+    <ProblemTable id={"errors" + (view ? "-" + view : "")} key={view || "list"} items={items} tick={flags && view !== "removed"} bulk={bulk} top={top} label="Problem"
+      searchAttrs={{ "data-entry-search": "" }} empty={view === "hidden" ? "Nothing hidden." : view === "removed" ? "Nothing removed." : "Nothing needs your attention."} />
+  </section>;
+}
+
 // Errors: the row of a press of Post that ended in neither a job nor a result, then the entries in statuses 6 to 9
 function Attention({ co, canPost }) {
   const pr = typeof postRefusedFor === "function" ? postRefusedFor(co.id) : null;
@@ -528,7 +608,7 @@ function Attention({ co, canPost }) {
         <span className="why"><b>{"Post did not go through at " + tallyHm(pr.at) + " (" + pr.name + ")"}</b>{" — "}<span data-why="">{pr.why}</span>{" Nothing was sent to Tally. What to do: " + pr.what}</span>
         <span className="acts"><button className="btn small" data-dismiss="" onClick={() => { S.postRefused = null; render(); }}>Dismiss</button></span>
       </li></ul></section>}
-    <div data-post-attention={pr ? undefined : ""}><EntryList co={co} tab="errors" canPost={canPost} empty={pr ? null : none} /></div>
+    <div data-post-attention={pr ? undefined : ""}><ErrorsTable co={co} canPost={canPost} empty={pr ? null : none} /></div>
   </>;
 }
 // Posted: every entry in statuses 1, 2, 3 and 10, newest first

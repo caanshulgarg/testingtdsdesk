@@ -20,6 +20,12 @@ class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
 srv = http.server.ThreadingHTTPServer(("localhost", 8271), functools.partial(Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
 fails, errors = [], []
+
+PG = None
+def mclick(sel):
+    # (next-problem-table) an action in a row's More menu: the menu opened first
+    PG.evaluate("(s) => { const e = document.querySelector(s); const d = e && e.closest('details'); if (d) d.open = true; }", sel); PG.wait_for_timeout(100); PG.click(sel)
+
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
     if not c: fails.append(w)
@@ -89,14 +95,27 @@ SETUP = """async () => {
   return c.id;
 }"""
 with sync_playwright() as p:
-    br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e)))
+    br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e))); PG = pg
     pg.goto("http://localhost:8271/"); pg.wait_for_timeout(2500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
     # next-hide-posted-24h: Purchase lists a posting for 24 hours (POSTED_KEEP_MS, src/js/03); these postings, dated
     # Sep-Oct 2026, are what this test looks at, so the window is widened here (run_hide_posted_24h.py tests the 24 hours)
     pg.evaluate("() => { POSTED_KEEP_MS = 1e13; }")
     E = lambda js, *a: pg.evaluate(js, *a)
     cid = E(SETUP); pg.wait_for_timeout(1200)
-    txt = lambda sel: pg.inner_text(sel).replace("\n", " ").strip() if pg.locator(sel).count() else ""
+    # (next-problem-table) a row of the Errors table: its cells, then its Details (Tally's words, the status) opened
+    ROWTXT = """(sel) => { const el = document.querySelector(sel); if (!el) return ''; if (!el.classList.contains('pt-row')) return el.innerText;
+      const b = el.querySelector('[data-pt-details]'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click();
+      const d = el.nextElementSibling && el.nextElementSibling.matches('[data-pt-details-row]') ? el.nextElementSibling.innerText : '';
+      return el.innerText + ' ' + d; }"""
+    def rawof(sel):
+        # the row's Details (a row of its own, below it): Tally's own words
+        pg.evaluate("(s) => { const b = document.querySelector(s + ' [data-pt-details]'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }", sel); pg.wait_for_timeout(150)
+        return pg.evaluate("(s) => { const r = document.querySelector(s); const d = r && r.nextElementSibling; const x = d && d.matches('[data-pt-details-row]') ? d.querySelector('[data-reply-raw]') : null; return x ? x.innerText : ''; }", sel)
+    def txt(sel):
+        if not pg.locator(sel).count(): return ""
+        t = pg.evaluate(ROWTXT, sel); pg.wait_for_timeout(50)
+        if pg.evaluate("(s) => { const e = document.querySelector(s); return !!e && e.classList.contains('pt-row'); }", sel): t = pg.evaluate(ROWTXT, sel)
+        return t.replace("\n", " ").replace("\t", " ").strip()
     num = lambda t: int((re.findall(r"\d+", t or "") or ["-1"])[0])
     TABS = ("topost", "posted", "errors")
     def tab(name):
@@ -128,12 +147,12 @@ with sync_playwright() as p:
     errs = bills_in("errors")
     ok(errs == ["fa", "u1", "x1"], "Errors: FA/ELEC/013 (needs attention), the unknown one and the refused one (%s)" % errs)
     u1 = txt('#app [data-post-panel="errors"] [data-bill-row="u1"]')
-    ok(u1.startswith("Needs review") and "No answer from Tally" in u1 and "Day Book" in u1 and pg.locator('#app [data-post-panel="errors"] [data-bill-row="u1"]').get_attribute("data-attn-kind") == "review",
+    ok("Needs review" in u1 and "No answer from Tally" in u1 and "Day Book" in u1 and pg.locator('#app [data-post-panel="errors"] [data-bill-row="u1"]').get_attribute("data-attn-kind") == "review",
        "Errors: the entry Tally took but the bridge could not confirm: 'Needs review', 'No answer from Tally', look in the Day Book (%s)" % u1[:160])
     ok(pg.locator('#app [data-post-panel="errors"] [data-bill-row="u1"] button[data-post-again], #app [data-post-panel="errors"] [data-bill-row="u1"] button[data-retry-bill]').count() == 0,
        "Errors: no way to post the unknown one again while it is looked for")
     x1 = txt('#app [data-post-panel="errors"] [data-bill-row="x1"]')
-    ok("outside the financial year or the period allowed in Tally" in x1 and x1.startswith("Not posted: Tally refused it") and pg.locator('#app [data-post-panel="errors"] [data-bill-row="x1"]').get_attribute("data-attn-kind") == "refused",
+    ok("outside the financial year or the period allowed in Tally" in x1 and "Not posted: Tally refused it" in x1 and pg.locator('#app [data-post-panel="errors"] [data-bill-row="x1"]').get_attribute("data-attn-kind") == "refused",
        "Errors: the one Tally refused, with Tally's reason (%s)" % x1[:120])
     ok(pg.locator('#app [data-post-panel="errors"] [data-job="jD"] [data-retry]').count() == 1, "Errors: the posting still failed (jD), with Retry (its id old3 is released in tally_post_ids)")
     ok(pg.locator('#app [data-post-panel="errors"] [data-bill-row="x1"] [data-post-again]').count() == 1, "Errors: the refused one (x1, released) has Post again")
@@ -189,7 +208,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1500)
     errs, tp = bills_in("errors"), bills_in("topost")
     tab("errors"); r2t = txt('#app [data-post-panel="errors"] [data-bill-row="r2"]')
-    ok("r2" in errs and "r2" not in tp and "The ledger “Kashi IT Solutions” is not in Tally" in r2t and pg.locator('#app [data-post-panel="errors"] [data-job="jR"] [data-bill-row="r2"]').count() == 1,
+    ok("r2" in errs and "r2" not in tp and "The ledger “Kashi IT Solutions” is not in Tally" in r2t and pg.locator('#app [data-post-panel="errors"] [data-job="jR"][data-bill-row="r2"]').count() == 1,
        "refused: K/7 is under Errors with Tally's words (inside its failed posting), not under To post (%s | %s | %s)" % (errs, tp, r2t[:100]))
     # item 7: Post again / Retry only once the entry's FinCom id is released (tally_post_ids.live = false or released_at);
     # until the bridge has said so, the words "Waiting for the bridge to confirm it is not in Tally" and no button
@@ -202,7 +221,7 @@ with sync_playwright() as p:
     ok("Waiting for the bridge" not in jr and pg.locator('#app [data-post-panel="errors"] [data-job="jR"] [data-retry]').count() == 1, "7. released by the bridge: Retry is back (%s)" % jr[:120])
     # round 14c (C3): Retry refused (the cloud's answer): the refusal is on the row, not a toast only; Retry stays for another try
     E("""() => { window.__rpc1 = TCloud.rpc; TCloud.rpc = async (fn, a) => { if (fn === "tally_post_enqueue") throw new Error("Only the firm's owner may queue a posting again"); return window.__rpc1(fn, a); }; }""")
-    pg.click('#app [data-post-panel="errors"] [data-job="jR"] [data-retry]'); pg.wait_for_timeout(900)
+    mclick('#app [data-post-panel="errors"] [data-job="jR"] [data-retry]'); pg.wait_for_timeout(900)
     jr = txt('#app [data-post-panel="errors"] [data-job="jR"]')
     ok(pg.locator('#app [data-post-panel="errors"] [data-job="jR"] [data-retry-why]').count() == 1 and "Retry not possible: Only the firm's owner may queue a posting again" in jr and pg.locator('#app [data-post-panel="errors"] [data-job="jR"] [data-retry]').count() == 1,
        "C3. Retry refused: 'Retry not possible: <the cloud's words>' on the row, Retry still there (%s)" % jr[-160:])
@@ -306,7 +325,7 @@ with sync_playwright() as p:
       entry_ids: ["n5"], results: [{id: "n5", ok: false, outcomeUnknown: true, message: "Tally took it; not read back"}], items: [{id: "n5", state: "unknown", reason: "Tally took it; not read back"}]}); CloudJobs.changed(); }""")
     pg.wait_for_timeout(1500); tab("errors")
     k = txt('#app [data-post-panel="errors"] [data-bill-row="n5"]')
-    ok(k.startswith("Needs review") and "Tally's reply was incomplete" in k and ACTS('#app [data-post-panel="errors"] [data-bill-row="n5"]') == 0 and pg.locator('#app [data-post-panel="errors"] [data-bill-row="n5"] [data-post-again]').count() == 0,
+    ok("Needs review" in k and "Tally's reply was incomplete" in k and ACTS('#app [data-post-panel="errors"] [data-bill-row="n5"]') == 0 and pg.locator('#app [data-post-panel="errors"] [data-bill-row="n5"] [data-post-again]').count() == 0,
        "Errors: 'Needs review', Tally's reply was incomplete, no Post again and no button (%s)" % k[:200])
     # ---- round 5 (S3): an owner can settle an entry Tally accepted but nobody confirmed: "Mark posted (voucher no.)" ->
     # tally_post_job_mark_posted(job, id, vch, note), "Not in Tally — release (reason)" -> tally_post_id_release_owner(job, id,
@@ -318,16 +337,16 @@ with sync_playwright() as p:
     E("() => { S.account = {me: {role: 'viewer'}, firm: {name: 'Firm'}}; render(); }"); pg.wait_for_timeout(400); tab("errors")
     ok("Needs review" in txt(N5) and ACTS(N5) == 0 and "A member of the firm who may post settles this here." in txt(N5), "S3. a viewer: the words only, no button")
     E("() => { S.account = {me: {role: 'owner'}, firm: {name: 'Firm'}}; render(); }"); pg.wait_for_timeout(400); tab("errors")
-    ok(pg.locator(N5 + " [data-mark-posted]").count() == 1 and pg.locator(N5 + " [data-release-owner]").count() == 1 and txt(N5 + " [data-mark-posted]") == "It is in Tally: mark posted (Tally id)" and txt(N5 + " [data-release-owner]") == "Not in Tally – post again",
+    ok(pg.locator(N5 + " [data-mark-posted]").count() == 1 and pg.locator(N5 + " [data-release-owner]").count() == 1 and E("(s) => document.querySelector(s).textContent", N5 + " [data-mark-posted]") == "It is in Tally: mark posted (Tally id)" and E("(s) => document.querySelector(s).textContent", N5 + " [data-release-owner]") == "Not in Tally – post again",
        "S3. an owner: 'It is in Tally: mark posted (Tally id)' and 'Not in Tally – post again' (%s)" % txt(N5)[-160:])
     E("() => { window.__rpc = []; window.__toasts = []; }")
-    pg.click(N5 + " [data-mark-posted]"); pg.wait_for_timeout(400)
+    mclick(N5 + " [data-mark-posted]"); pg.wait_for_timeout(400)
     ok(pg.locator("#confirmBox input#markVch").count() == 1, "S3. Mark posted asks for the Tally id first")
     pg.fill("#confirmBox input#markVch", "26298"); pg.fill("#confirmBox input#markNote", "seen in the Day Book")
     pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(800)
     calls = [c for c in E("window.__rpc") if c[0] == "tally_post_job_mark_posted"]
     ok(calls == [["tally_post_job_mark_posted", {"p_job": "jK", "p_id": "n5", "p_vch": "26298", "p_note": "seen in the Day Book"}]], "S3. tally_post_job_mark_posted(job, id, voucher, note) (%s)" % calls)
-    pg.click(N5 + " [data-release-owner]"); pg.wait_for_timeout(400)
+    mclick(N5 + " [data-release-owner]"); pg.wait_for_timeout(400)
     ok(pg.locator("#confirmBox input#releaseWhy").count() == 1, "S3. release asks why first")
     pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
     ok(pg.locator("#confirmBox input#releaseWhy").count() == 1 and pg.locator("#confirmBox .cbx-err").count() == 1 and not [c for c in E("window.__rpc") if c[0] in ("tally_post_id_release_owner", "tally_post_settle_ask")], "S3. no reason: not sent, the box says so")
@@ -335,7 +354,7 @@ with sync_playwright() as p:
     calls = [c for c in E("window.__rpc") if c[0] in ("tally_post_id_release_owner", "tally_post_settle_ask")]
     ok(calls == [["tally_post_settle_ask", {"p_job": "jK", "p_id": "n5", "p_why": "not in Tally on 03-Oct"}]], "S3. decision B: tally_post_settle_ask(job, id, why): the bridge looks in Tally first; nothing released here (%s)" % calls)
     E("() => { window.__rpc0 = TCloud.rpc; TCloud.rpc = async (fn, a) => { if (/tally_post_id_release_owner|tally_post_job_mark_posted|tally_post_settle_ask/.test(fn)) throw new Error('Could not find the function public.' + fn + ' in the schema cache (PGRST202)'); return window.__rpc0(fn, a); }; window.__toasts = []; }")
-    pg.click(N5 + " [data-release-owner]"); pg.wait_for_timeout(300); pg.fill("#confirmBox input#releaseWhy", "x"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(800)
+    mclick(N5 + " [data-release-owner]"); pg.wait_for_timeout(300); pg.fill("#confirmBox input#releaseWhy", "x"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(800)
     ok(any("not ready for this yet (migration 55)" in t for t in E("window.__toasts")), "S3. a cloud without migration 55: 'FinCom's cloud is not ready for this yet (migration 55)' (%s)" % E("window.__toasts")[-2:])
     E("() => { TCloud.rpc = window.__rpc0; }")
     # F11 (round 7): the buttons are for owners alone (the cloud accepts only an active owner), not a superadmin who is not
@@ -343,7 +362,7 @@ with sync_playwright() as p:
     E("() => { S.account = {superadmin: true, me: {}, firm: {name: 'Firm'}}; render(); }"); pg.wait_for_timeout(400); tab("errors")
     ok(pg.locator(N5 + " [data-mark-posted]").count() == 0, "F11. a superadmin who is not a member of the firm who may post: no buttons")
     E("() => { S.account = {me: {role: 'owner'}, firm: {name: 'Firm'}}; window.__rpc = []; render(); }"); pg.wait_for_timeout(400); tab("errors")
-    pg.click(N5 + " [data-mark-posted]"); pg.wait_for_timeout(300); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
+    mclick(N5 + " [data-mark-posted]"); pg.wait_for_timeout(300); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
     ok(pg.locator("#confirmBox input#markVch").count() == 1 and pg.locator("#confirmBox .cbx-err").count() == 1 and not [c for c in E("window.__rpc") if c[0] == "tally_post_job_mark_posted"], "F11. Mark posted without the voucher number: not sent, the box says so")
     pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
     # ---- round 5 (C6): a bill posted, read afresh and not found, whose id FinCom's cloud still holds: it used to say
@@ -360,11 +379,11 @@ with sync_playwright() as p:
     fa = txt(FA)
     # the owner's spec of 04-Oct: posted by the cloud's posting jF, and not shown by FinCom's copy of Tally since: one
     # status, Needs review (never under Posted and Errors both), the posting's line with when, who, company
-    ok(pg.locator(FA).get_attribute("data-attn-state") == "notseen" and fa.startswith("Needs review") and "FinCom's copy of Tally did not show it" in fa and "Sent to Tally on" in fa and "Waiting for the bridge" not in fa and pg.locator(FA + " [data-post-again]").count() == 0,
+    ok(pg.locator(FA).get_attribute("data-attn-state") == "notseen" and "Needs review" in fa and "FinCom's copy of Tally did not show it" in fa and "Sent to Tally on" in fa and "Waiting for the bridge" not in fa and pg.locator(FA + " [data-post-again]").count() == 0,
        "C6. the bill not seen in Tally whose id is still held: 'Needs review', FinCom's copy of Tally did not show it, no Post again (%s)" % fa[-200:])
     ok(pg.locator(FA + " [data-mark-posted]").count() == 1 and pg.locator(FA + " [data-release-owner]").count() == 1, "C6. the owner's two buttons are there too")
     ok("fa" not in entries_posted(), "C6. and it is not under Posted as well (one tab)"); tab("errors")
-    E("() => { window.__rpc = []; }"); pg.click(FA + " [data-release-owner]"); pg.wait_for_timeout(300); pg.fill("#confirmBox input#releaseWhy", "not in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(800)
+    E("() => { window.__rpc = []; }"); mclick(FA + " [data-release-owner]"); pg.wait_for_timeout(300); pg.fill("#confirmBox input#releaseWhy", "not in the Day Book"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(800)
     calls = [c for c in E("window.__rpc") if c[0] in ("tally_post_id_release_owner", "tally_post_settle_ask")]
     ok(calls == [["tally_post_settle_ask", {"p_job": "jF", "p_id": "fa", "p_why": "not in the Day Book"}]], "C6. the check names the posting that holds the id (jF) (%s)" % calls)
     E("""() => { const r = window.__postIds.find(x => x.fincom_id === "fa"); r.live = false; r.released_at = new Date().toISOString(); r.released_by = "owner"; r.released_why = "not in the Day Book"; PostIds.load(S.coId, true); }"""); pg.wait_for_timeout(800)
@@ -391,7 +410,7 @@ with sync_playwright() as p:
     E("() => { S.account = {me: {role: 'owner'}, firm: {name: 'Firm'}}; window.__rpc = []; render(); }"); pg.wait_for_timeout(400); tab("posted")
     ok(pg.locator(JF + " [data-row-more] [data-release-owner]").count() == 1 and pg.locator(JF + " [data-release-owner]").text_content() == "Not in Tally – post again" and pg.locator(JF + " [data-mark-posted]").count() == 0 and pg.locator(JF + " .acts [data-release-owner]").count() == 0,
        "E. an owner: 'Not in Tally – post again' (decision B: the bridge looks first) under the row's More menu, not a button on the row (%s)" % txt(JF)[-160:])
-    pg.click(JF + " [data-row-more] summary"); pg.wait_for_timeout(200); pg.click(JF + " [data-row-more] [data-release-owner]"); pg.wait_for_timeout(400)
+    pg.click(JF + " [data-row-more] summary"); pg.wait_for_timeout(200); mclick(JF + " [data-row-more] [data-release-owner]"); pg.wait_for_timeout(400)
     ok(pg.locator("#confirmBox input#releaseWhy").count() == 1, "P6. it asks why first")
     pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
     ok(pg.locator("#confirmBox input#releaseWhy").count() == 1 and pg.locator("#confirmBox .cbx-err").count() == 1 and not [c for c in E("window.__rpc") if c[0] in ("tally_post_id_release_owner", "tally_post_settle_ask")], "P6. no reason: not sent, the box says so")
@@ -512,8 +531,8 @@ with sync_playwright() as p:
     st5 = E("['pv1', 'pb1', 'pb2', 'pn1', 'pn2'].map(id => id + ':' + D().entries[id].status)")
     ok(all(x.endswith(":approved") for x in st5), "B. the five bills of this round are approved (%s; %s)" % (st5, E("window.__mkSaid")))
     tab("errors"); PA = '#app [data-post-panel="errors"] [data-bill-row="pa1"]'
-    pg.click(PA + " [data-show-reply]"); pg.wait_for_timeout(300)
-    ok(pg.locator(PA).count() == 1 and "This bill is already posted" in txt(PA) and "already sent from this computer" in txt(PA + " [data-reply-raw]") and pg.locator(PA + " [data-post-again], " + PA + " [data-retry-bill]").count() == 0 and pg.locator(PA + " [data-back]").count() == 1,
+    pg.wait_for_timeout(100)
+    ok(pg.locator(PA).count() == 1 and "This bill is already posted" in txt(PA) and "already sent from this computer" in rawof(PA) and pg.locator(PA + " [data-post-again], " + PA + " [data-retry-bill]").count() == 0 and pg.locator(PA + " [data-back]").count() == 1,
        "LOW. a record refusal (alreadySent): 'This bill is already posted', the bridge's words behind Show Tally's reply, no Post again, Back to review stays (%s)" % txt(PA)[-200:])
     tab("posted")
     JV, JB, JN = ['#app [data-post-panel="posted"] [data-job="%s"]' % j for j in ("jPV", "jPB", "jPN")]
@@ -532,8 +551,8 @@ with sync_playwright() as p:
     tab("errors")
     N2 = '#app [data-post-panel="errors"] [data-bill-row="pn2"]'
     n2 = txt(N2)
-    pg.click(N2 + " [data-show-reply]"); pg.wait_for_timeout(300); raw2 = txt(N2 + " [data-reply-raw]")
-    ok(pg.locator(N2).count() == 1 and pg.locator(N2).get_attribute("data-attn-kind") == "review" and n2.startswith("Needs review") and "Tally refused it: Tally found a problem in the entry (an exception)." in n2 and "Tally id 1401" in n2
+    raw2 = rawof(N2)
+    ok(pg.locator(N2).count() == 1 and pg.locator(N2).get_attribute("data-attn-kind") == "review" and "Needs review" in n2 and "Tally refused it: Tally found a problem in the entry (an exception)." in n2 and "Tally id 1401" in n2
        and "Voucher Number 'N/2' already exists!" in raw2 and "CREATED 1" in raw2 and "EXCEPTIONS 1" in raw2,
        "B2. Errors: the needsReview entry, Tally's reply in one sentence, Tally's words and counts behind the link (%s | %s | %s)" % (n2[:260], raw2, E("(() => { const e = D().entries.pn2, js = postJobStates(S.coId); return [e.status, postBucket(e, {jobs: js}), JSON.stringify(js.get('pn2') && {st: js.get('pn2').st, job: js.get('pn2').job.id}), Object.keys(postBills(S.coId))].join(' / '); })()")))
     ok(pg.locator(N2 + " [data-mark-posted]").count() == 1 and pg.locator(N2 + " [data-release-owner]").count() == 1 and pg.locator(N2 + " [data-retry], " + N2 + " [data-post-again], " + N2 + " [data-retry-bill]").count() == 0,

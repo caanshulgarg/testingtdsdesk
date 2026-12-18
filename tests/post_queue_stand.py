@@ -31,7 +31,9 @@ def fbody(t_, name):
     return [l.strip() for l in t_[i:min(ends)].splitlines() if l.strip()]   # compared as text, indentation aside
 iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
 class Stand:
-    def __init__(self, port, extra=()):
+    # computers: the computer names of A's and B's beats (default: both on one shared server, SRV9, as 184's tests need;
+    # migration 248's test puts B on another computer, PC2, so the place a location names is that computer's)
+    def __init__(self, port, extra=(), computers=("SRV9", "SRV9")):
         self.db = db = pg_stand.start(port)
         # (a throwaway server: its WAL kept to 1 GB, so that a run of 50,000 entries does not fill a small disk. Not smaller: at
         # 256 MB a checkpoint came every 17 s at 50,000 entries, and every statement reading the big posting waited on its
@@ -65,10 +67,11 @@ class Stand:
             r = self.psql_text(open(path).read())
             if r.returncode: db.stop(); raise SystemExit("%s does not run on the stand: %s" % (os.path.basename(path), r.stderr[-400:]))
         self.grants()
-        self.setbeat(DA, self.beat("made-up-a", BA, [CO])); self.setbeat(DB, self.beat("made-up-b", BB, [CO]))
+        self.computers = tuple(computers)
+        self.setbeat(DA, self.beat("made-up-a", BA, [CO], computer=self.computers[0])); self.setbeat(DB, self.beat("made-up-b", BB, [CO], computer=self.computers[1]))
         db.one("select tally_bridge_bind(%s::uuid, %s)::text" % (q(DA), q(BA))); db.one("select tally_bridge_bind(%s::uuid, %s)::text" % (q(DB), q(BB)))
         self.loc = json.loads(db.one("select tally_link_loc(%s::uuid, %s, %s)::text" % (q(DA), q(BA), q(CO))))["loc"]
-        db.sql("insert into tally_links (firm_id, book_id, client_id, company_guid, company_name, device_id, computer, posting_allowed, state, data_loc, data_folder, windows_user) values (%s, %s, 'c1', %s, %s, %s, 'SRV9', true, 'linked', %s, %s, 'SRV9\\made-up-a') on conflict (firm_id, book_id) do update set data_loc = excluded.data_loc, device_id = excluded.device_id, company_guid = excluded.company_guid, posting_allowed = true, state = 'linked', client_id = 'c1'"
+        db.sql("insert into tally_links (firm_id, book_id, client_id, company_guid, company_name, device_id, computer, posting_allowed, state, data_loc, data_folder, windows_user) values (%s, %s, 'c1', %s, %s, %s, 'SRV9', true, 'linked', %s, %s, 'SRV9\\made-up-a') on conflict (firm_id, book_id) do update set data_loc = excluded.data_loc, data_folder = excluded.data_folder, computer = excluded.computer, windows_user = excluded.windows_user, device_id = excluded.device_id, company_guid = excluded.company_guid, posting_allowed = true, state = 'linked', client_id = 'c1'"
                % (q(F), q(BK), q(GUID), q(CO), q(DA), q(self.loc), q(FOLDER)))
     def grants(self): self.db.sql("grant all on all tables in schema public to service_role; grant execute on all functions in schema public to service_role;")
     def _cmd(self): return ["runuser", "-u", "postgres", "--", pg_stand.BIN + "/psql", "-h", "127.0.0.1", "-p", str(self.db.port), "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q"]

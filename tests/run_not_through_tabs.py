@@ -4,7 +4,12 @@ Per page (Bank, Purchase › Credit cards, Sales, Purchase bills with a journal,
   - the tab and its count: only records refused, held in Import Exceptions or stuck, never closed, never a wait;
   - those entries are not under Ready to post (and its count), the waits are, each with its grey line (the FinCom label
     of the computer, never a Windows name);
-  - the columns Date | Party / narration | Amount | Problem | Sub-problem | Solution, and the one-press buttons;
+  - the table (next-problem-table): Date | Voucher type | Party / narration | Bill or voucher no. | Amount | Problem | Sub problem |
+    What to do | Action (one button, the rest in a small menu), Tally's words, the posting and the computer under Details;
+    the counts by Problem equal the rows (each a filter), the search, the sort; phone width: no page scroll sideways;
+  - FinCom's own proof (migration 247, tally_post_register_resolve): closures read the register again; a possible duplicate
+    is closed with one press; "Deleted in Tally after posting" offers Post again and is never sent by itself;
+  - Purchase › Problem lists only Purchase's own entries (no bank line, sales invoice or payroll voucher), its count = its rows;
   - closed entries hidden; Closed (n) lists them with Reopen (owner);
   - Delete (one, and Delete selected with Select all): the register's close as superseded with who and when, in batches of
     2,000 ids; the entry leaves the tab for Closed; uploaded again it comes in afresh and goes once (bank: the statement
@@ -18,7 +23,7 @@ os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
-PORT = int(os.environ.get("NTT_PORT") or 8493)
+PORT = int(os.environ.get("NTT_PORT") or os.environ.get("STAB_PORT") or 8493)
 SHOTS = os.environ.get("SHOTS", "")
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -135,7 +140,9 @@ def boot(br, scale=1, role="owner", n=12, extra=0):
 E = None
 def txt(pg, sel): return pg.inner_text(sel).replace("\n", " ").strip() if pg.locator(sel).count() else ""
 def ntrows(pg): return pg.evaluate("Array.from(document.querySelectorAll('#app [data-nt-panel] [data-nt-row]')).map(r => [r.getAttribute('data-nt-row'), r.getAttribute('data-nt-main'), r.getAttribute('data-nt-sub')])")
-def heads(pg): return pg.evaluate("Array.from(document.querySelectorAll('#app [data-nt-table] thead th')).map(t => t.innerText.trim()).filter(Boolean)")
+def heads(pg, sel="[data-nt-panel]"): return pg.evaluate("(s) => Array.from(document.querySelectorAll('#app ' + s + ' [data-pt-table] thead th')).map(t => t.innerText.replace(/[↑↓]/g, '').trim()).filter(Boolean)", sel)
+def jsclick(pg, sel): pg.evaluate("(s) => document.querySelector(s).click()", sel); pg.wait_for_timeout(300)
+def tc(pg, sel): return pg.evaluate("(s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\\s+/g, ' ').trim() : ''; }", sel)
 def count(pg): return int((re.findall(r"\d+", txt(pg, '#app [data-nt-tab] [data-nt-count]')) or ["-1"])[0])
 def open_tab(pg): pg.click("#app [data-nt-tab]"); pg.wait_for_timeout(500)
 def back_ready(pg): pg.click('#app .statebar [data-state="ready"]'); pg.wait_for_timeout(500)
@@ -145,7 +152,7 @@ def confirm(pg, fill=None):
     pg.wait_for_selector("#confirmBox", timeout=3000)
     for k, v in (fill or {}).items(): pg.fill("#confirmBox " + k, v)
     pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
-COLS = ["Date", "Party / narration", "Amount", "Problem", "Sub-problem", "Solution"]
+COLS = ["Date", "Voucher type", "Party / narration", "Bill or voucher no.", "Amount", "Problem", "Sub problem", "What to do", "Action"]
 
 with sync_playwright() as p:
     br = p.chromium.launch()
@@ -174,14 +181,15 @@ with sync_playwright() as p:
     ok(dup["tab"] == "closed" and dup["why"] == "closed" and dup["rel"] == 0, "a re-uploaded copy of a line closed as a duplicate stays held, no bridge release (%s)" % dup)
     open_tab(pg)
     r = ntrows(pg)
-    ok(heads(pg)[-6:] == COLS, "the columns (%s)" % heads(pg))
-    ok(dict((x[0], x[1]) for x in r) == {"s1-0": "refused", "s1-1": "exception", "s1-2": "stuck", "s1-4": "exception", "s1-7": "exception", "s1-8": "exception"}, "the rows and their problems (%s)" % r)
-    ok("Demo Office Rent" in txt(pg, '#app [data-nt-row="s1-1"] [data-nt-act=create_ledger]'), "a missing ledger: Create ledger “Demo Office Rent” (%s)" % txt(pg, '#app [data-nt-row="s1-1"] .nt-acts'))
+    ok(heads(pg)[-9:] == COLS, "the columns (%s)" % heads(pg))
+    ok(dict((x[0], x[1]) for x in r) == {"s1-0": "refused", "s1-1": "exception", "s1-2": "stuck", "s1-4": "duplicate", "s1-7": "exception", "s1-8": "duplicate"}, "the rows and their problems (the two alike in Tally: Duplicate) (%s)" % r)
+    ok("Demo Office Rent" in txt(pg, '#app [data-nt-row="s1-1"] [data-nt-act=create_ledger]'), "a missing ledger: Create ledger “Demo Office Rent” (%s)" % txt(pg, '#app [data-nt-row="s1-1"] .pt-acts'))
     ok(E("!!document.querySelector('#app [data-nt-row=\"s1-0\"] [data-nt-act=edit_entry]')"), "two ledgers alike: Open the entry")
     ok(not E("!!document.querySelector('#app [data-nt-row=\"s1-2\"] [data-nt-act]')"), "stuck with no word: FinCom puts it back by itself (words, no button)")
-    ok("Already in Tally as Receipt 3397" in txt(pg, '#app [data-nt-row="s1-4"] [data-nt-suggest=duplicate]') and E("!!document.querySelector('#app [data-nt-row=\"s1-4\"] [data-nt-sug-close]')"), "suggested: Already in Tally as Receipt 3397, Close as duplicate (%s)" % txt(pg, '#app [data-nt-row="s1-4"] .nt-acts'))
-    ok(txt(pg, '#app [data-nt-row="s1-8"] [data-nt-suggest=many]') == "2 possible matches in Tally; check" and not E("!!document.querySelector('#app [data-nt-row=\"s1-8\"] [data-nt-sug-close]')"), "two vouchers alike: '2 possible matches in Tally; check', no Close button")
-    ok("2.5.30" in txt(pg, '#app [data-nt-row="s1-4"] [data-nt-act=install_bridge]') and not E("!!document.querySelector('#app [data-nt-row=\"s1-8\"] [data-nt-act=install_bridge]')"), "Get FinCom Bridge only where the posting's bridge is known older than 2.5.34")
+    ok("Receipt 3397" in txt(pg, '#app [data-nt-row="s1-4"] [data-nt-fix]') and txt(pg, '#app [data-nt-row="s1-4"] [data-nt-sug-close]') == "Close as duplicate" and "entered by hand" in txt(pg, '#app [data-nt-row="s1-4"] [data-pt-sub]'),
+       "possible duplicate: looks like Receipt 3397 in Tally (entered by hand), Close as duplicate the one button (%s)" % txt(pg, '#app [data-nt-row="s1-4"]'))
+    ok(txt(pg, '#app [data-nt-row="s1-8"] [data-nt-fix]').startswith("2 possible matches in Tally; check") and not E("!!document.querySelector('#app [data-nt-row=\"s1-8\"] [data-nt-sug-close]')"), "two vouchers alike: '2 possible matches in Tally; check…', no one-press Close")
+    ok("2.5.30" in tc(pg, '#app [data-nt-row="s1-4"] [data-nt-act=install_bridge]') and not E("!!document.querySelector('#app [data-nt-row=\"s1-8\"] [data-nt-act=install_bridge]')"), "Get FinCom Bridge only where the posting's bridge is known older than 2.5.34")
     ok(E("!!document.querySelector('#app [data-nt-row=\"s1-7\"] [data-nt-sug-mark]')"), "suggested: Mark posted (Tally made it) for the line the batch reply did not name")
     ok(E("FCNotThrough.nameLike('Demo Customer 4', 'DEMO CUSTOMER 4')") and not E("FCNotThrough.nameLike('Demo Customer 4', 'Demo Customer 5')") and not E("FCNotThrough.nameLike('Sundry Receipts', 'Demo Customer 4')"), "names compared word for word, numbers too")
     ok(E("FCNotThrough.ntList('bank') === FCNotThrough.ntList('bank')"), "the list worked out once for the same data")
@@ -192,9 +200,81 @@ with sync_playwright() as p:
     kinds = E("Object.fromEntries(FCNotThrough.ntList('bank').rows.map(it => [it.id, FCNotThrough.delKind(it)]))")
     ok(kinds == {"s1-0": "safe", "s1-1": "held", "s1-2": "", "s1-4": "safe", "s1-7": "check", "s1-8": "safe"}, "Delete: refused safe, in review held, a batch made in part to be checked first, stuck none (%s)" % kinds)
     shot(pg, "bank-didnt-go-through.png")
+    # (next-problem-table) the counts by Problem equal the rows, each a filter; the search; the sort; Details closed until asked
+    sm = E("""() => { const p = document.querySelector('#app [data-nt-panel]'); const n = (k) => +((p.querySelector('[data-pt-filter=\"' + k + '\"] b') || {}).textContent || -1);
+      return {all: n(''), dup: n('duplicate'), ref: n('refused'), held: n('exception'), stuck: n('stuck'), rows: p.querySelectorAll('[data-nt-row]').length, tab: +p.getAttribute('data-nt-n')}; }""")
+    ok(sm["all"] == sm["rows"] == sm["tab"] == count(pg) == 6 and sm["dup"] + sm["ref"] + sm["held"] + sm["stuck"] == sm["all"] and sm["dup"] == 2, "the counts at the top: %s; the tab's count = the rows shown" % sm)
+    pg.click('#app [data-nt-panel] [data-pt-filter="duplicate"]'); pg.wait_for_timeout(300)
+    ok(sorted(x[0] for x in ntrows(pg)) == ["s1-4", "s1-8"], "the filter Duplicate: its 2 rows (%s)" % ntrows(pg))
+    pg.click('#app [data-nt-panel] [data-pt-filter=""]'); pg.wait_for_timeout(300)
+    pg.fill('#app [data-nt-panel] [data-pt-search]', "somebody else"); pg.wait_for_timeout(300)
+    ok([x[0] for x in ntrows(pg)] == ["s1-7"], "the search (Tally's words too): %s" % ntrows(pg))
+    pg.fill('#app [data-nt-panel] [data-pt-search]', ""); pg.wait_for_timeout(300)
+    pg.click('#app [data-nt-panel] [data-pt-sort="amount"]'); pg.wait_for_timeout(300)
+    am = E("Array.from(document.querySelectorAll('#app [data-nt-panel] [data-nt-row] .pt-c-amount')).map(t => +t.textContent.replace(/[^0-9.]/g, ''))")
+    ok(am == sorted(am) and len(am) == 6, "sorted by amount (%s)" % am)
+    main_txt = E("Array.from(document.querySelectorAll('#app [data-nt-panel] [data-nt-row]')).map(r => r.innerText).join(' | ')")
+    ok(E("document.querySelectorAll('#app [data-pt-details-row]').length") == 0 and not re.search(r"\bjq\b|\bjw\b|already sent|Tally's reply:|SECRET|asha|PC-", main_txt), "the rows: no Tally's raw words, no posting id, no Windows name (%s)" % main_txt[:160])
+    pg.click('#app [data-nt-row="s1-1"] [data-pt-details]'); pg.wait_for_timeout(300)
+    det = txt(pg, '#app [data-pt-details-row="bank:s1-1"]')
+    ok("Tally's reply: created 0 of 1, exceptions 1: Ledger 'Demo Office Rent' does not exist!" in det and "jq" in det and not re.search("SECRET|asha|PC-", det), "Details: Tally's words and the posting, never a Windows name (%s)" % det[:200])
+    shot(pg, "bank-problem-table-details.png")
+    # FinCom's proof (migration 247): one call; what it closed is read again; possible: Close with one press; deleted: Post
+    # again, never sent by itself
+    pf = E("""async () => { const tag = (i) => String(fpHash(S.bank.rows.find(r => r.id === i).fp)), rpc0 = TCloud.rpc, sent = []; window.__res = 0;
+      const pb0 = window.postBankToTally; window.postBankToTally = function () { sent.push([].slice.call(arguments)); return Promise.resolve(); };
+      TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_register_resolve') { window.__res++; const g = window.__reg.find(x => x.entry_id === 's1-2'); return {ok: true, closed: 0, settled: 0,
+          items: [{fincom_id: tag('s1-0'), verdict: 'possible', n: 1, vch_type: 'Receipt', vch_no: '3501', vch_date: '2026-12-05'}, {fincom_id: tag('s1-1'), verdict: 'deleted', deleted_vno: '4201', deleted_at: '2026-12-12T05:54:00Z'},
+          {fincom_id: tag('s1-8'), verdict: 'possible', n: 1, vch_type: 'Receipt', vch_no: '3602', vch_date: '2026-12-09', own_ledger: 'Demo Bank A', twin_ledger: 'Demo Bank B'},
+          {fincom_id: tag('s1-7'), verdict: 'possible', why: 'readdressed', n: 1, vch_type: 'Payment', vch_no: '3702', vch_date: '2026-12-08', own_ledger: 'Demo Bank B', twin_ledger: 'Demo Bank B', first_ledger: 'Demo Bank A'}]}; }
+        if (/^tally_post_(register_(release|claim)|settle_ask|job_retry)|queue/.test(fn)) sent.push(fn); return rpc0(fn, a); };
+      FCNotThrough.proofAgain(); await PostReg.load(S.coId, true); render(); await new Promise(r => setTimeout(r, 900));
+      const row = (i) => document.querySelector('#app [data-nt-row="' + i + '"]');
+      const out = {asked: window.__res, s0: row('s1-0').getAttribute('data-nt-main') + '|' + row('s1-0').querySelector('[data-pt-sub]').textContent + '|' + ((row('s1-0').querySelector('[data-nt-sug-close]') || {}).textContent || ''),
+        s7: row('s1-7').querySelector('[data-pt-sub]').textContent + '|' + row('s1-7').querySelector('[data-nt-fix]').textContent + '|' + ((row('s1-7').querySelector('[data-nt-sug-close]') || {}).textContent || ''),
+        s8: row('s1-8').querySelector('[data-pt-sub]').textContent + '|' + row('s1-8').querySelector('[data-nt-fix]').textContent + '|' + ((row('s1-8').querySelector('[data-nt-sug-close]') || {}).textContent || ''),
+        s1: row('s1-1').querySelector('[data-pt-sub]').textContent + '|' + ((row('s1-1').querySelector('.pt-primary') || {}).textContent || '') + '|' + row('s1-1').querySelector('[data-nt-fix]').textContent, sent: sent.slice()};
+      window.__pf = {rpc0, pb0, sent}; return out; }""")
+    ok(pf["asked"] >= 1 and pf["s0"] == "duplicate|Possible duplicate|Close as duplicate", "FinCom's proof: a possible duplicate, with Close as duplicate (%s)" % pf)
+    ok(pf["s1"].startswith("Deleted in Tally after posting|Post again|Posted as") and "4201" in pf["s1"] and pf["sent"] == [], "deleted in Tally after posting: Post again offered, nothing sent by itself (%s)" % pf)
+    ok(pf["s7"].startswith("Possible duplicate (bank changed)|Possible duplicate — first sent to Demo Bank A, later to Demo Bank B; the copy in Tally is in Demo Bank B") and pf["s7"].endswith("|Close as duplicate"),
+       "(second review) the bank re-addressed: possible, both ledgers named, never closed by FinCom, one press for the owner (%s)" % pf["s7"])
+    ok(pf["s8"].startswith("Possible duplicate (other bank ledger)|Possible duplicate — the same entry is in Tally under Demo Bank B, not Demo Bank A") and pf["s8"].endswith("|Close as duplicate"),
+       "the same entry in Tally under another bank ledger: possible, both ledgers named, Close for the owner (%s)" % pf["s8"])
+    shot(pg, "bank-problem-table-proof.png")
+    # (review M2) Post again on an entry FinCom's cloud closed in the background: the register read afresh, nothing sent
+    E("() => { window.__t = []; window.toast = (m) => window.__t.push(String(m)); const g = window.__reg.find(x => x.fincom_id === String(fpHash(S.bank.rows.find(r => r.id === 's1-1').fp))); g.closed_at = new Date().toISOString(); g.closed_as = 'duplicate'; g.closed_note = 'Duplicate — already in Tally as Receipt 4999 dated 02-Dec-2026. Closed by FinCom'; }")
+    n3 = len(E("window.__rpc"))
+    pg.click('#app [data-nt-row="s1-1"] [data-nt-post-again]'); pg.wait_for_timeout(900)
+    sent3 = [f for f, a in E("window.__rpc")[n3:] if f not in ("tally_post_register_resolve",)]
+    ok(any(t.startswith("Not sent: this entry was just closed as a duplicate") for t in E("window.__t")) and not [f for f in sent3 if re.search("release|settle|enqueue|claim", f)] and E("window.__pf.sent.length") == 0,
+       "(M2) Post again after a close in the background: the register read afresh, said, nothing sent (%s; %s)" % (E("window.__t")[-1:], sent3))
+    E("async () => { const g = window.__reg.find(x => x.closed_note && /Receipt 4999/.test(x.closed_note)); g.closed_at = null; g.closed_as = null; g.closed_note = null; await PostReg.load(S.coId, true); render(); }"); pg.wait_for_timeout(400)
+    n0 = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
+    pg.click('#app [data-nt-row="s1-0"] [data-nt-sug-close]'); pg.wait_for_timeout(800)
+    cl = [a for f, a in E("window.__rpc") if f == "tally_post_register_close"][n0:]
+    ok(len(cl) == 1 and cl[0]["p_as"] == "duplicate" and cl[0]["p_note"].startswith("Already in Tally as Receipt 3501") and "Demo Owner" in cl[0]["p_note"], "Close as duplicate: one press, the note says of what (%s)" % cl)
+    # (review M1) Close selected as duplicates: the one in Tally under another bank ledger named in a confirm; the real count
+    E("() => { window.__t = []; window.toast = (m) => window.__t.push(String(m)); }")
+    n2 = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
+    pg.click('#app [data-nt-tick="s1-8"]'); pg.click('#app [data-nt-tick="s1-4"]'); pg.wait_for_timeout(200)
+    pg.click("#app [data-nt-close-sel]"); pg.wait_for_selector("#confirmBox")
+    led = txt(pg, "#confirmBox [data-nt-ledgers]")
+    ok("in Tally under Demo Bank B, not Demo Bank A" in led and "DEMO CUSTOMER 4" not in led, "(M1) bulk close: the entry under another bank ledger named in a confirm (%s)" % led)
+    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
+    cl2 = [a for f, a in E("window.__rpc") if f == "tally_post_register_close"][n2:]
+    ok(len(cl2) == 2 and E("window.__t.slice(-1)[0]").startswith("2 entries closed as duplicates."), "(M1) one call each, the real count said (%s)" % E("window.__t.slice(-1)[0]"))
+    E("async () => { window.__reg.forEach(g => { if (g.closed_as === 'duplicate' && /Already in Tally as/.test(g.closed_note || '')) { g.closed_at = null; g.closed_as = null; g.closed_note = null; } }); await PostReg.load(S.coId, true); render(); }")
+    E("async () => { const g = window.__reg.find(x => x.closed_as === 'duplicate' && x.entry_id === 's1-0'); if (g) { g.closed_at = null; g.closed_as = null; g.closed_note = null; } TCloud.rpc = window.__pf.rpc0; window.postBankToTally = window.__pf.pb0; FCGone && 0; await PostReg.load(S.coId, true); render(); }")
+    E("() => FCNotThrough.proofOff()"); pg.wait_for_timeout(500)
+    # phone width: no page scroll sideways
+    pg.set_viewport_size({"width": 390, "height": 844}); pg.wait_for_timeout(600)
+    sw = E("() => ({doc: document.documentElement.scrollWidth, win: window.innerWidth, rows: document.querySelectorAll('#app [data-nt-row]').length})")
+    ok(sw["doc"] <= sw["win"] and sw["rows"] >= 5, "phone width (390): no page scroll sideways (%s)" % sw)
+    pg.set_viewport_size({"width": 1440, "height": 950}); pg.wait_for_timeout(400)
     # (review 2) Check Tally first, then Delete
     ok(pg.locator('#app [data-nt-row="s1-7"] [data-nt-del]').count() == 0 and pg.locator('#app [data-nt-row="s1-7"] [data-nt-check]').count() == 1, "s1-7 (may already be in Tally): Check Tally first, no Delete yet")
-    pg.click('#app [data-nt-row="s1-7"] [data-nt-check]'); pg.wait_for_timeout(700)
+    jsclick(pg, '#app [data-nt-row="s1-7"] [data-nt-check]'); pg.wait_for_timeout(700)
     ck = [a for f, a in E("window.__rpc") if f == "tally_post_settle_ask"]
     ok(ck and ck[-1]["p_job"] == "jq", "Check Tally first asks the bridge to look (tally_post_settle_ask), nothing sent (%s)" % ck[-1:])
     E("""() => { PostChecks.by[S.coId] = {at: Date.now(), key: 'k', m: new Map([['jq|s1-7', {job_id: 'jq', entry_id: 's1-7', state: 'notseen'}]]), sig: 'x'}; PostChecks.load = async () => {}; render(); }"""); pg.wait_for_timeout(500)
@@ -209,7 +289,7 @@ with sync_playwright() as p:
     pg.click("#app [data-nt-closed-link]"); pg.wait_for_timeout(400)
     ok(count(pg) == 7, "reopened: back in the tab (%d)" % count(pg))
     # Delete one (refused: safe)
-    pg.click('#app [data-nt-row="s1-0"] [data-nt-del]'); pg.wait_for_timeout(300)
+    jsclick(pg, '#app [data-nt-row="s1-0"] [data-nt-del]')
     body = txt(pg, "#confirmBox")
     ok("The entry may already be in Tally, or a copy may be sitting in Tally's Import Exceptions" in body and "ntSure" not in E("document.getElementById('confirmBox').innerHTML"), "Delete asks once; a refused entry needs no 'I checked Tally'")
     confirm(pg)
@@ -253,6 +333,18 @@ with sync_playwright() as p:
     before = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
     pg.click('#app [data-nt-row="s1-0"] [data-nt-reopen]'); pg.wait_for_timeout(500)
     ok(len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"]) == before and any(t.startswith("Not reopened: the line of ") for t in E("window.__t")), "Reopen refused: the copy uploaded again is live (%s)" % E("window.__t")[-1:])
+    # (review L5) a line FinCom closed as a duplicate from Tally's books, its twin line live beside it: Reopen is the person's word
+    E("""async () => { const b = S.bank, r = b.rows.find(x => x.id === 's1-2'), g = window.__reg.find(x => x.entry_id === 's1-2' || x.fincom_id === String(fpHash(r.fp)));
+      g.closed_at = new Date().toISOString(); g.closed_as = 'duplicate'; g.closed_note = 'Duplicate — already in Tally as Receipt 3403 dated 03-Dec-2026. Closed by FinCom: the same bank line, bank ledger, date and amount';
+      b.rows.push(Object.assign({}, r, {id: 'sT-2', ntDel: undefined})); PostStep.memo = null; await PostReg.load(S.coId, true); render(); }"""); pg.wait_for_timeout(600)
+    n1 = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
+    pg.click('#app [data-nt-row="s1-2"] [data-nt-reopen]'); pg.wait_for_timeout(400)
+    ok(pg.locator("#confirmBox").count() == 1, "(L5) Reopen of FinCom's own close of a bank line, its twin line live: asked, not refused (%s)" % E("window.__t")[-1:])
+    confirm(pg, {"input#ntWhy": "not the same payment"})
+    rp = [a for f, a in E("window.__rpc") if f == "tally_post_register_close"][n1:]
+    ok(len(rp) == 1 and rp[0]["p_reopen"] is True, "(L5) reopened: tally_post_register_close(…, reopen) (%s)" % rp)
+    E("async () => { S.bank.rows = S.bank.rows.filter(x => x.id !== 'sT-2'); PostStep.memo = null; await PostReg.load(S.coId, true); render(); }"); pg.wait_for_timeout(300)
+    if not E("!!(S.notThrough && S.notThrough.closed)"): pg.click("#app [data-nt-closed-link]"); pg.wait_for_timeout(300)
     # (re-review 1, 2) the usual case: the statement uploaded again as SEPARATE statements, opened alone. Line 0 was taken
     # by s2's copy already; s3 brings line 1 (deleted, free) and goes once with the release; s4 (overlapping) brings
     # nothing; a copy forced in s4 is held; the cloud's claim (migration 244) holds a copy in another browser's index too;
@@ -312,7 +404,7 @@ with sync_playwright() as p:
     E("() => { const a = CO().bankAccounts[0]; a.kind = 'card'; S.bank.stmts[0].kind = 'card'; S.bank.stmts[0].card = {number: 'XX4242'}; S.cardTab = true; S.tab = 'bank'; S.bank.filter = 'ready'; render(); }"); pg.wait_for_timeout(1000)
     ok(pg.locator("#app [data-nt-tab]").count() == 1 and count(pg) == 6, "the card's page has the tab, 6 (%s)" % count(pg))
     open_tab(pg)
-    ok(len(ntrows(pg)) == 6 and heads(pg)[-6:] == COLS, "the card's lines under it, the same columns")
+    ok(len(ntrows(pg)) == 6 and heads(pg)[-9:] == COLS, "the card's lines under it, the same columns")
     shot(pg, "cards-didnt-go-through.png")
     ctx.close()
 
@@ -328,7 +420,7 @@ with sync_playwright() as p:
     ok(E("postRegHeld(S.coId, S.sales.list[0])") is True and E("postRegHeld(S.coId, S.sales.list[1])") is False, "Post leaves out the one under the tab, sends the wait")
     open_tab(pg)
     r = dict((x[0], (x[1], x[2])) for x in ntrows(pg))
-    ok(r == {"sv1": ("exception", "gst_details"), "sv3": ("exception", "duplicate_number")} and heads(pg)[-6:] == COLS, "the rows (%s)" % r)
+    ok(r == {"sv1": ("exception", "gst_details"), "sv3": ("exception", "duplicate_number")} and heads(pg)[-9:] == COLS, "the rows (%s)" % r)
     ok(E("!!document.querySelector('#app [data-nt-row=\"sv3\"] [data-nt-act=accept_in_tally]')"), "duplicate number: It is in Tally: mark posted")
     shot(pg, "sales-didnt-go-through.png")
     # (review 6) a sales voucher with no party never matches; one with the party, the number and the date does
@@ -346,7 +438,38 @@ with sync_playwright() as p:
       const a = postRegHeld(S.coId, v); g.closed_at = new Date().toISOString(); g.closed_as = 'superseded'; g.closed_note = 'Deleted from FinCom demo'; await PostReg.load(S.coId, true); PostStep.memo = null;
       const b = postRegHeld(S.coId, v); window.__reg.pop(); await PostReg.load(S.coId, true); return [a, b]; }""")
     ok(nc == [False, True], "an invoice not confirmed: its Try again goes (it looks in Tally first); closed, held (%s)" % nc)
-    pg.click('#app [data-nt-row="sv1"] [data-nt-del]'); confirm(pg)
+    # next-zero-exceptions (second review, 4): an invoice the check before sending holds (no created count: nothing went to
+    # Tally), sent one by one or with Send anyway: the check's own words, never "Not confirmed: check Tally", and not sent
+    gw = E("""async () => { const said = 'Not sent: voucher type \u201cMade Up Sales\u201d is numbered by hand in Tally, but this client is set to let Tally number its entries. Give it a number, then send again.';
+      const b0 = Bridge.post, e0 = window.ensureTallyCompany, c0 = window.salesCheckSafe, sent = [];
+      Bridge.post = async (p) => { sent.push(p.vouchers.map(v => v.id + (v.dupNoOk ? '|' + v.dupNoOk : '')).join()); return {ok: true, results: p.vouchers.map(v => ({id: v.id, ok: false, gate: true, sub: 'voucher_no_missing', message: said}))}; };
+      window.ensureTallyCompany = async () => CO(); window.salesCheckSafe = async () => {};
+      const mk = (id, o) => { const v = Object.assign({}, S.sales.list[3], {id, status: 'review', hash: 'h-' + id, postError: '', x: Object.assign({}, S.sales.list[3].x, {number: 'G-' + id})}, o); delete v.ntDel; S.sales.list.push(v); return v; };
+      const a = mk('svg1', {refused: {single: true, hint: 'demo'}}), b = mk('svg2', {dupNo: {number: 'G-svg2'}});
+      try { await salesPostOneByOne(['svg1']); await salesSendAnyway('svg2'); } finally { Bridge.post = b0; window.ensureTallyCompany = e0; window.salesCheckSafe = c0; }
+      const st = (v) => ({status: v.status, needsCheck: !!v.needsCheck, err: v.postError, posted: !!v.postedAt});
+      return {sent, a: st(a), b: st(b), rows: (S.sales.oneByOne || {}).rows || [], said}; }""")
+    ok(gw["a"]["err"] == gw["said"] and not gw["a"]["needsCheck"] and gw["a"]["status"] != "posted" and not gw["a"]["posted"],
+       "one by one, held by the check before sending: its own words, not \"Not confirmed: check Tally\", and not sent (%s)" % gw["a"])
+    ok(gw["b"]["err"] == gw["said"] and not gw["b"]["needsCheck"] and gw["b"]["status"] != "posted" and gw["sent"] == ["svg1", "svg2|G-svg2"] and gw["rows"] and gw["rows"][-1]["word"].startswith("Not sent: voucher type"),
+       "  Send anyway, held the same way: the check's words, the invoice stays unsent (%s, %s)" % (gw["b"], gw["rows"][-1:] if gw["rows"] else None))
+    # (third review L5) an invoice sent on its own through another computer's bridge: those words alone (no "Queued", no
+    # "update the bridge on this computer"); a wait of the check names the place the invoice is really in
+    l5 = E("""async () => { const routed = 'Sent on its own through FinCom Bridge 2.5.31 or later on Computer B2, which numbers voucher types Tally numbers by hand: it posts there by itself.';
+      const wait = 'Waiting: needs FinCom Bridge 2.5.34 on Computer A1 (it has 2.5.30): voucher type \u201cMade Up Sales\u201d is numbered by hand in Tally. Install it from the Tally page; the entry stays in Ready to post and posts after the update. Nothing was sent, so nothing went to Tally\u2019s Import Exceptions.';
+      const b0 = Bridge.post, e0 = window.ensureTallyCompany, c0 = window.salesCheckSafe;
+      Bridge.post = async (p) => ({ok: true, results: p.vouchers.map(v => v.id === 'svg3' ? {id: v.id, ok: false, held: true, routed: true, job: 'job-made-up-3', message: routed} : {id: v.id, ok: false, gate: true, sub: 'needs_bridge', message: wait})});
+      window.ensureTallyCompany = async () => CO(); window.salesCheckSafe = async () => {};
+      const mk = (id) => { const v = Object.assign({}, S.sales.list[3], {id, status: 'review', hash: 'h-' + id, postError: '', refused: {single: true, hint: 'demo'}, x: Object.assign({}, S.sales.list[3].x, {number: 'G-' + id})}); delete v.ntDel; S.sales.list.push(v); return v; };
+      const a = mk('svg3'), b = mk('svg4');
+      try { await salesPostOneByOne(['svg3']); const r1 = S.sales.oneByOne.rows.slice(-1)[0]; await salesPostOneByOne(['svg4']); const r2 = S.sales.oneByOne.rows.slice(-1)[0];
+        return {routed, w1: r1.word, e1: a.postError, s2: b.status, e2: b.postError, w2: r2.word}; }
+      finally { Bridge.post = b0; window.ensureTallyCompany = e0; window.salesCheckSafe = c0; } }""")
+    ok(l5["w1"] == l5["routed"] and l5["e1"] == l5["routed"], "L5. one by one, routed: only the routed words (%r)" % l5["w1"])
+    place = "To review" if l5["s2"] == "review" else "Ready to post"
+    ok(("stays in %s" % place) in l5["e2"] and ("stays in %s" % ("Ready to post" if place == "To review" else "To review")) not in l5["e2"] and l5["w2"].startswith("Not sent: needs FinCom Bridge"),
+       "L5. a wait of the check names the place the invoice is in (%s): %r" % (l5["s2"], l5["e2"][:160]))
+    jsclick(pg, '#app [data-nt-row="sv1"] [data-nt-del]'); confirm(pg)
     re_up = E("""() => { const v = S.sales.list.find(x => x.id === 'sv1'); return {ntDel: !!v.ntDel, hash: v.hash, st: salesSt(v), same: S.sales.list.some(x => x.hash === 'h-sv1' && !x.ntDel), twin: S.sales.list.some(x => !x.ntDel && x.x.number === 'INV-1')}; }""")
     ok(re_up["ntDel"] and re_up["hash"] == "" and re_up["st"] == "closed" and not re_up["same"] and not re_up["twin"], "sales deleted: the same file and number are not 'already uploaded' (%s)" % re_up)
     nv = E("""() => { const v = {id: 'sv9', status: 'ready', customerLedger: 'Demo Buyer sv1', hash: 'h-sv1', x: Object.assign({}, S.sales.list[0].x)}; S.sales.list.push(v); PostStep.memo = null; return {st: salesSt(v), held: postRegHeld(S.coId, v)}; }""")
@@ -369,15 +492,42 @@ with sync_playwright() as p:
     shot(pg, "purchase-ready-waiting-line.png")
     errs = E("postTabRows(S.coId, 'errors').shown.map(x => x.id)")
     ok("pb1" not in errs and "jv-demo-1" not in errs, "not under Errors too (%s)" % errs)
+    # (next-problem-table) Purchase › Problem: only Purchase's own entries; the bank lines of a statement uploaded twice
+    # (each under two postings) and the register's bank, sales and payroll records are on their own pages
+    E("""async () => { const t = (m) => new Date(Date.now() - m * 60000).toISOString(), c = S.coId;
+      const ids = (p) => Array.from({length: 3}, (_, i) => p + '-' + i);
+      window.__jobs.push({id: "jb1", client_id: c, company: CO().tallyName, status: "done", n: 3, created_at: t(900), updated_at: t(890), entry_ids: ids("stdemofirst1"), results: ids("stdemofirst1").map(id => ({id, ok: false, message: "Voucher No. is missing", vchType: "Receipt"})), items: ids("stdemofirst1").map(id => ({id, state: "failed", reason: "Voucher No. is missing"}))},
+        {id: "jb2", client_id: c, company: CO().tallyName, status: "failed", n: 3, created_at: t(800), updated_at: t(790), entry_ids: ids("stdemosecnd1"), results: ids("stdemosecnd1").map(id => ({id, ok: false, alreadySent: true, message: "already sent from this computer on 11-12-2026 (Tally id 99001), job 00000000-demo"})), items: ids("stdemosecnd1").map(id => ({id, state: "failed"}))},
+        {id: "jf", client_id: c, company: CO().tallyName, status: "failed", n: 1, created_at: t(700), updated_at: t(690), entry_ids: ["pb3"], results: [{id: "pb3", ok: false, message: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Demo Consult' does not exist!", vchType: "Purchase"}], items: [{id: "pb3", state: "failed", reason: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Demo Consult' does not exist!"}]});
+      // the second upload's lines have their register records (the page's own: Bank); the first upload's have none anywhere
+      ids("stdemosecnd1").forEach(id => window.__reg.push({fincom_id: "tag-" + id, entry_id: id, kind: "bank", company: CO().tallyName, state: "needs_review", vch_type: "Receipt", vch_no: "", vch_date: "2026-12-05", amount: 5546,
+        tally_words: "already sent from this computer on 11-12-2026 (Tally id 99001), job demo", job_id: "jb2", source: "reply", changed_at: t(790), sub_code: "duplicate_guard", closed_at: null, closed_as: null, closed_note: null}));
+      await PostReg.load(c, true);
+      CloudJobs.list = null; CloudJobs.at = 0; await CloudJobs.load(true); PostStep.memo = null; render(); }""")
+    pg.wait_for_timeout(800)
+    E("() => { S.notThrough = null; goState('errors', 'bills'); }"); pg.wait_for_timeout(1200)
+    pe = E("""() => { const sh = postTabRows(S.coId, 'errors').shown.map(x => x.id), n = pageStates('bills').find(x => x[0] === 'errors');
+      return {ids: sh, n: n ? n[2] : 0, bar: +((document.querySelector('#app .statebar [data-state="errors"] [data-state-n]') || {}).textContent || -1),
+        rows: Array.from(document.querySelectorAll('#app [data-entry-list=errors] [data-entry-row]')).map(r => r.getAttribute('data-row-key'))}; }""")
+    ok(pe["ids"] and all(not re.match(r"^(s1-|sv|dc-tp|stdemosecnd)", i) for i in pe["ids"]) and "pb3" in pe["ids"], "Purchase › Problem: no bank line with a record (its page lists it), sales invoice or payroll voucher; the bill is there (%s)" % pe["ids"])
+    ok(sorted(i for i in pe["ids"] if i.startswith("stdemofirst1")) == ["stdemofirst1-0", "stdemofirst1-1", "stdemofirst1-2"], "(L4) a failed posting's lines FinCom has no record of: they stay here, never invisible (%s)" % pe["ids"])
+    own = E("""() => ({bank: FCNotThrough.ntList('bank').rows.map(i => i.id), sales: FCNotThrough.ntList('sales').rows.map(i => i.id), pay: FCNotThrough.ntList('payroll').rows.map(i => i.id)})""")
+    ok(all(("stdemosecnd1-%d" % i) in own["bank"] for i in range(3)) and "s1-1" in own["bank"] and "sv1" in own["sales"] and "dc-tp-demo-1" in own["pay"],
+       "(L4) what left Purchase is on its own page: Bank's Didn't go through (the second upload's lines, the statement's), Sales, Payroll (%s)" % own)
+    ok(pe["n"] == len(pe["ids"]) == len(pe["rows"]) and pe["bar"] == pe["n"], "its count = its rows (%s)" % pe)
+    ok(heads(pg, "[data-entry-list=errors]")[-9:] == COLS, "the same table (%s)" % heads(pg, "[data-entry-list=errors]"))
+    ok(pg.locator("#app [data-entry-list=errors] .pe-raw, #app [data-entry-list=errors] .pe-why").count() == 0 and pg.locator("#app [data-entry-list=errors] [data-pt-sum]").count() == 1, "no yellow block of Tally's words; the counts at the top")
+    shot(pg, "purchase-problem-table.png")
+    E("() => { S.notThrough = null; goState('ready', 'bills'); }"); pg.wait_for_timeout(600)
     open_tab(pg)
     r = dict((x[0], x[1]) for x in ntrows(pg))
-    ok(r == {"pb1": "exception", "jv-demo-1": "exception"} and heads(pg)[-6:] == COLS, "the bill and the journal (%s)" % r)
-    ok("journal" in txt(pg, '#app [data-nt-row="jv-demo-1"] .nt-party'), "the journal is marked as one")
+    ok(r == {"pb1": "exception", "jv-demo-1": "exception"} and heads(pg)[-9:] == COLS, "the bill and the journal (%s)" % r)
+    ok("journal" in txt(pg, '#app [data-nt-row="jv-demo-1"] .pt-c-party') and txt(pg, '#app [data-nt-row="jv-demo-1"] .pt-c-no') == "JV-7", "the journal is marked as one, its number in its column")
     shot(pg, "purchase-didnt-go-through.png")
     cb = E("""async () => { const g = window.__reg.find(x => x.fincom_id === 'pb2'); g.closed_at = new Date().toISOString(); g.closed_as = 'duplicate'; g.closed_note = 'demo'; await PostReg.load(S.coId, true);
       const r = {b: postBucket(D().entries.pb2, {jobs: postJobStates(S.coId)}), ready: postBills(S.coId).ready.map(e => e.id)}; g.closed_at = null; await PostReg.load(S.coId, true); return r; }""")
     ok(cb["b"] == "closed" and "pb2" not in cb["ready"], "a closed bill is in no list and never posted (%s)" % cb)
-    pg.click('#app [data-nt-row="pb1"] [data-nt-del]'); confirm(pg)
+    jsclick(pg, '#app [data-nt-row="pb1"] [data-nt-del]'); confirm(pg)
     b = E("() => { const e = D().entries.pb1; return {st: e.status, hash: !!(CO().hashes || {})['fh-pb1'], dup: findDuplicate(Object.assign({}, e, {id: 'pb1-again', status: 'draft'}), S.coId)}; }")
     ok(b["st"] == "deleted" and not b["hash"] and not (b["dup"] and b["dup"].get("strong")), "a bill deleted: deleted in FinCom too, its file and number can come again (no strong duplicate; a note at most) (%s)" % b)
     pg.click("#app [data-nt-closed-link]"); pg.wait_for_timeout(400)
@@ -392,11 +542,11 @@ with sync_playwright() as p:
     ok(pg.locator("#app [data-nt-block=payroll]").count() == 1 and count(pg) == 2, "Payroll: the two tabs, 2 vouchers did not go through (%s)" % count(pg))
     open_tab(pg)
     r = ntrows(pg)
-    ok(sorted(x[0] for x in r) == ["dc-tp-202611-cmx-p1", "dc-tp-demo-1"] and heads(pg)[-6:] == COLS and "Payroll PR-11" in txt(pg, '#app [data-nt-row="dc-tp-demo-1"] .nt-party'), "the payroll vouchers (%s)" % r)
+    ok(sorted(x[0] for x in r) == ["dc-tp-202611-cmx-p1", "dc-tp-demo-1"] and heads(pg)[-9:] == COLS and txt(pg, '#app [data-nt-row="dc-tp-demo-1"] .pt-c-vtype') == "Payroll" and txt(pg, '#app [data-nt-row="dc-tp-demo-1"] .pt-c-no') == "PR-11", "the payroll vouchers (%s)" % r)
     P1 = '#app [data-nt-row="dc-tp-202611-cmx-p1"]'
     ok("This month is already in Tally as Payroll 132313: delete this copy from Tally's Import Exceptions, don't accept it." in txt(pg, P1 + " [data-nt-fix]") and pg.locator(P1 + " [data-nt-sug-stale]").count() == 1,
-       "a stale part of a month in Tally (part 4, 132313): said so, Close this copy as superseded (%s)" % txt(pg, P1 + " .nt-fix"))
-    ok(pg.locator("#app [data-nt-row] [data-nt-act=install_bridge]").count() == 0 and txt(pg, P1 + " [data-nt-del]") == "Close this copy", "payroll: no Get FinCom Bridge; its delete says Close this copy")
+       "a stale part of a month in Tally (part 4, 132313): said so, Close this copy as superseded (%s)" % txt(pg, P1 + " [data-nt-fix]"))
+    ok(pg.locator("#app [data-nt-row] [data-nt-act=install_bridge]").count() == 0 and tc(pg, P1 + " [data-nt-del]") == "Close this copy", "payroll: no Get FinCom Bridge; its delete says Close this copy")
     shot(pg, "payroll-didnt-go-through.png")
     ctx.close()
 

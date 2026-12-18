@@ -27,7 +27,8 @@ const CMP = "09AAACZ1234A1Z5", reg = "09", G = x.GSTR;
 ctx.S.companies = {t: {id: "t", name: "Zeta Traders", gstin: CMP, choices: {}}}; ctx.S.coId = "t"; ctx.CO = () => ctx.S.companies.t;
 const toasts = [], audits = [], asked = []; let answer = {ok: true, data: "a test reason"};
 Object.assign(ctx, {saveBooks: () => {}, render: () => {}, toast: (m) => toasts.push(m), whoAmI: () => "tester@zz.test", Cloud: {st: {email: "tester@zz.test"}, on: () => false},
-  auditEvent: (k, d) => audits.push([k, d]), askConfirm: async (o) => { asked.push(o); return answer; }, Store: {saveCompany: () => {}}, perRender: undefined,
+  // the trail keeps a line of words (app/src/lib/itcFinal.js turns a GST event's details into "reg 09 · ym 202604 · …"): read back
+  auditEvent: (k, d) => audits.push([k, typeof d === "string" ? Object.fromEntries(d.split(" · ").map((x) => { const i = x.indexOf(" "), key = x.slice(0, i), v = x.slice(i + 1); return [key, key === "months" ? v.split(", ") : v]; })) : d]), askConfirm: async (o) => { asked.push(o); return answer; }, Store: {saveCompany: () => {}}, perRender: undefined,
   setTimeout, clearTimeout, Promise, document: {getElementById: () => null}, window: {}});
 ctx.FC = ctx.FC || {d8: (d) => String(d || "").replace(/-/g, "").slice(0, 8), when: (d) => d, monthLabel: (m) => G.label(m)};
 const lastToast = () => toasts[toasts.length - 1] || "";
