@@ -4,29 +4,63 @@
 -- uploads, or two browsers at once) would each carry a release of the FinCom Bridge's own record and post it twice. The
 -- page's own index (the account's fingerprints) stops this in one browser; across browsers only the cloud can: the FIRST
 -- line that posts it claims the record, and every other copy is held.
--- What 244 does (the smallest change): one nullable column on the register (claimed_by: the FinCom id of the line that
--- claimed it, with claimed_at), and one function any member of the firm calls before posting such a line. It claims only
--- a record closed by a Delete and not claimed by another line (compare-and-set, under the row's lock). Nothing else is
--- changed; every writer of the register is untouched. Add-only and idempotent. One transaction, lock_timeout 5 s.
+-- What 244 does (the smallest change; 243's functions and trigger are not replaced):
+--   1. two nullable columns on the register: claimed_by (the FinCom id of the line that claimed it), claimed_at;
+--   2. tally_post_register_claim(fincom id, line, force_if_gone): any member of the firm, before posting such a line.
+--      Claims only a record closed by a Delete, and only when no other line holds it (compare-and-set under the row's
+--      lock). p_force_if_gone: the page says the line that holds it is gone (its statement deleted, or the line deleted
+--      from the list); the cloud checks that against the firm's saved bank statements (records: bank_stmt, bank_rows)
+--      and takes it over only when that line is really not there, or is marked deleted (ntDel);
+--   3. a trigger that clears the claim whenever the record is closed, reopened or unclosed (243's close function, its
+--      reopen, and its unclose trigger on a state change): a stale claim can never hold the entry. It is named so that it
+--      runs after 243's unclose trigger (triggers of one event run in name order).
+-- Every writer of the register is untouched. Add-only and idempotent. One transaction, lock_timeout 5 s. SECURITY DEFINER
+-- with search_path public, pg_temp; grants explicit.
 begin;
 set local lock_timeout = '5s';
 
 do $guard$
+declare bad text[] := '{}';
 begin
-  if to_regclass('public.tally_post_register') is null then raise exception 'migration 244: table public.tally_post_register is missing. Nothing was changed.'; end if;
+  if to_regclass('public.tally_post_register') is null then bad := bad || 'table public.tally_post_register is missing'::text; end if;
+  if to_regclass('public.records') is null then bad := bad || 'table public.records is missing'::text; end if;
+  if to_regprocedure('public.my_firm()') is null then bad := bad || 'function public.my_firm() is missing'::text; end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'tally_post_register' and column_name = 'closed_at') then
-    raise exception 'migration 244: run migration 243 first (closed_at is missing). Nothing was changed.'; end if;
-  if to_regprocedure('public.my_firm()') is null then raise exception 'migration 244: function public.my_firm() is missing. Nothing was changed.'; end if;
+    bad := bad || 'migration 243 is not run (closed_at is missing)'::text; end if;
+  if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_post_register_claim'
+               and pg_get_function_identity_arguments(p.oid) <> 'p_fincom_id text, p_entry_id text, p_force_if_gone boolean') then
+    bad := bad || 'another function named tally_post_register_claim exists'::text; end if;
+  if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_post_register_claim_reset'
+               and pg_get_function_identity_arguments(p.oid) <> '') then
+    bad := bad || 'another function named tally_post_register_claim_reset exists'::text; end if;
+  if array_length(bad, 1) > 0 then raise exception 'migration 244: %. Nothing was changed.', array_to_string(bad, '; '); end if;
 end $guard$;
 
 alter table public.tally_post_register add column if not exists claimed_by text;
 alter table public.tally_post_register add column if not exists claimed_at timestamptz;
 
--- claim a deleted entry for the line that posts it afresh -> {ok, claimed_by}; ok false (with the line that holds it) when
--- another line claimed it first, or the record is not one deleted from the list
-create or replace function public.tally_post_register_claim(p_fincom_id text, p_entry_id text)
+-- the line that claimed a record is gone: its statement is not among the client's saved bank statements, or the line is
+-- not in that statement's saved rows, or it is marked deleted from the list (ntDel). A line id is "<statement id>-<n>";
+-- a saved statement is records(kind 'bank_stmt', id '<…>:<statement id>'), its rows records(kind 'bank_rows',
+-- id '<…>:<statement id>:<part>', data.rows)
+create or replace function public.tally_post_register_line_gone(p_firm uuid, p_client text, p_line text)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $function$
+  with s as (select regexp_replace(coalesce(p_line, ''), '-[0-9]+$', '') as sid)
+  select coalesce(p_line, '') = '' or not exists (
+      select 1 from records st, s where st.firm_id = p_firm and st.client_id = p_client and st.kind = 'bank_stmt' and not coalesce(st.deleted, false)
+        and split_part(st.id, ':', 2) = s.sid)
+    or not exists (
+      select 1 from records x, s, jsonb_array_elements(case when jsonb_typeof(x.data->'rows') = 'array' then x.data->'rows' else '[]'::jsonb end) e
+       where x.firm_id = p_firm and x.client_id = p_client and x.kind = 'bank_rows' and not coalesce(x.deleted, false)
+         and split_part(x.id, ':', 2) = s.sid and e->>'id' = p_line and coalesce(e->>'ntDel', '') = '')
+$function$;
+revoke all on function public.tally_post_register_line_gone(uuid, text, text) from public, anon, authenticated;
+
+-- claim a deleted entry for the line that posts it afresh -> {ok, claimed_by[, taken_over]}; ok false (with the line that
+-- holds it) when another line claimed it first and is still there, or the record is not one deleted from the list
+create or replace function public.tally_post_register_claim(p_fincom_id text, p_entry_id text, p_force_if_gone boolean default false)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $function$
-declare f uuid := my_firm(); g record;
+declare f uuid := my_firm(); g record; took boolean := false;
 begin
   if f is null or not exists (select 1 from members m where m.user_id = auth.uid() and m.firm_id = f and coalesce(m.active, true)) then
     raise exception 'only a member of the firm can post its entries' using errcode = '42501'; end if;
@@ -35,12 +69,31 @@ begin
   if not found then return jsonb_build_object('ok', false, 'error', 'not in this firm''s register'); end if;
   if g.closed_at is null or g.closed_as is distinct from 'superseded' or coalesce(g.closed_note, '') not like 'Deleted from FinCom%' then
     return jsonb_build_object('ok', false, 'error', 'not an entry deleted from FinCom''s list', 'claimed_by', g.claimed_by); end if;
-  if g.claimed_by is not null and g.claimed_by <> p_entry_id then return jsonb_build_object('ok', false, 'claimed_by', g.claimed_by); end if;
-  update tally_post_register set claimed_by = p_entry_id, claimed_at = coalesce(claimed_at, now()) where tally_post_register.id = g.id;
-  return jsonb_build_object('ok', true, 'claimed_by', p_entry_id);
+  if g.claimed_by is not null and g.claimed_by <> p_entry_id then
+    if not (coalesce(p_force_if_gone, false) and tally_post_register_line_gone(f, g.client_id, g.claimed_by)) then
+      return jsonb_build_object('ok', false, 'claimed_by', g.claimed_by); end if;
+    took := true;
+  end if;
+  update tally_post_register set claimed_by = p_entry_id, claimed_at = case when took or claimed_at is null then now() else claimed_at end where tally_post_register.id = g.id;
+  return jsonb_build_object('ok', true, 'claimed_by', p_entry_id) || case when took then jsonb_build_object('taken_over', g.claimed_by) else '{}'::jsonb end;
 end $function$;
-comment on function public.tally_post_register_claim(text, text) is 'tally post register claim (migration 244)';
-revoke all on function public.tally_post_register_claim(text, text) from public, anon;
-grant execute on function public.tally_post_register_claim(text, text) to authenticated;
+comment on function public.tally_post_register_claim(text, text, boolean) is 'tally post register claim (migration 244)';
+revoke all on function public.tally_post_register_claim(text, text, boolean) from public, anon;
+grant execute on function public.tally_post_register_claim(text, text, boolean) to authenticated;
+
+-- a record closed, reopened or unclosed (243): its claim goes with it
+create or replace function public.tally_post_register_claim_reset()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $function$
+begin
+  if (new.closed_at is distinct from old.closed_at or new.closed_as is distinct from old.closed_as or new.closed_note is distinct from old.closed_note)
+     and (new.claimed_by is not null or new.claimed_at is not null) then
+    new.claimed_by := null; new.claimed_at := null;
+  end if;
+  return new;
+end $function$;
+revoke all on function public.tally_post_register_claim_reset() from public, anon, authenticated;
+drop trigger if exists tally_post_register_zclaim_reset on public.tally_post_register;
+create trigger tally_post_register_zclaim_reset before update of closed_at, closed_as, closed_note, state on public.tally_post_register
+  for each row execute function public.tally_post_register_claim_reset();
 
 commit;

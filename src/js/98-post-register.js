@@ -333,8 +333,12 @@ function postRegAfresh(g){ return !!(g && g.closed_at && g.closed_as === "supers
 function postRegSidOf(b, id){ const st = b && (b.stmts || []).find(x => String(id || "").startsWith(x.id + "-")); return st ? st.id : ""; }
 // the line r may post the deleted entry g afresh: g claimed by r (cloud), or not claimed and the account's fingerprint
 // index names r's own statement (the first upload again took it; a later upload finds that copy "already here")
+// the line that claimed a record is gone, as the account's index shows it: its statement is not among the account's, or
+// the line here is deleted from the list (the cloud checks it again: migration 244's p_force_if_gone)
+function postRegHolderGone(b, id){ if (!b || !id) return false; if (!postRegSidOf(b, id)) return true; const h = (b.rows || []).find(x => String(x.id) === String(id)); return !!(h && h.ntDel); }
 function postRegClaims(g, r, b){
-  if (g.claimed_by) return String(g.claimed_by) === String(r.id);
+  if (g.claimed_by && String(g.claimed_by) !== String(r.id) && !postRegHolderGone(b, g.claimed_by)) return false;
+  if (g.claimed_by && String(g.claimed_by) === String(r.id)) return true;
   const k = b && b.keys && r.fp ? b.keys[r.fp] : "";
   return !k || k === postRegSidOf(b, r.id);
 }
@@ -711,5 +715,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh, postRegDelTag, postRegAfreshFor, postRegClaims, postRegSidOf});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh, postRegDelTag, postRegAfreshFor, postRegClaims, postRegSidOf, postRegHolderGone});
 /* @react-lazy: end */

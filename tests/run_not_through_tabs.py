@@ -93,7 +93,7 @@ SETUP = r"""async (o) => {
   TCloud.rpc = async (fn, a) => { window.__rpc.push([fn, JSON.parse(JSON.stringify(a || {}))]);
     if (fn === "tally_status") return TCloud.st[a.p_client] ? TCloud.st[a.p_client].books : [];
     if (fn === "tally_post_register_claim"){ const g = window.__reg.find(x => x.fincom_id === a.p_fincom_id); if (!g) return {ok: false, error: "not in this firm's register"};
-      if (g.claimed_by && g.claimed_by !== a.p_entry_id) return {ok: false, claimed_by: g.claimed_by}; g.claimed_by = a.p_entry_id; return {ok: true, claimed_by: a.p_entry_id}; }
+      if (g.claimed_by && g.claimed_by !== a.p_entry_id && !a.p_force_if_gone) return {ok: false, claimed_by: g.claimed_by}; g.claimed_by = a.p_entry_id; return {ok: true, claimed_by: a.p_entry_id}; }
     if (fn === "tally_post_register_close"){ let n = 0; const sk = []; a.p_fincom_ids.forEach(id => { const g = window.__reg.find(x => x.fincom_id === id); if (!g){ sk.push({id, why: "not in this firm's register"}); return; }
         if (a.p_reopen){ g.closed_at = null; g.closed_as = null; g.closed_note = null; } else { g.closed_at = new Date().toISOString(); g.closed_as = a.p_as; g.closed_note = a.p_note; } n++; });
       return {ok: true, closed: a.p_reopen ? 0 : n, reopened: a.p_reopen ? n : 0, skipped: sk}; }
@@ -276,6 +276,14 @@ with sync_playwright() as p:
       const lost = await FCGone.claimAll(b, [n1]); out.claim = window.__rpc.filter(x => x[0] === 'tally_post_register_claim').map(x => x[1].p_entry_id);
       b.keys[x2.fp] = 's4'; PostStep.memo = null;   // (another browser's index names its own copy)
       out.other = {tab: bankTabOf(x2), rel: postReleased([x2]).length, n1: bankTabOf(n1), lost};
+      // (migration 244's takeover) the holder's line live: a copy in s5 is held, no claim asked; its statement deleted: the
+      // copy claims with p_force_if_gone (the cloud checks it), and only then
+      const n0 = window.__rpc.length, x6 = Object.assign({}, n1, {id: 's5-0'}); b.rows.push(x6); b.stmts.push({id: 's5', acctId: 'a1', bank: 'Demo Bank', acct: '0001', from: '2026-12-01', to: '2026-12-31'});
+      out.live5 = {afresh: !!postRegAfreshFor(x6), lost: await FCGone.claimAll(b, [x6]), asked: window.__rpc.length - n0};
+      b.stmts = b.stmts.filter(x => x.id !== 's3'); b.rows = b.rows.filter(r => !/^s3-/.test(r.id)); b.keys[x6.fp] = 's5'; PostStep.memo = null;
+      const n2 = window.__rpc.length; out.gone5 = {afresh: !!postRegAfreshFor(x6), lost: await FCGone.claimAll(b, [x6])};
+      out.gone5.args = window.__rpc.slice(n2).filter(x => x[0] === 'tally_post_register_claim').map(x => x[1]);
+      out.first = window.__rpc.filter(x => x[0] === 'tally_post_register_claim')[0][1];
       const x5 = s1.find(r => r.id === 's1-5'), keep = b.rows; b.rows = []; out.live = FCNotThrough.liveCopy({kind: 'bank', id: 's1-5', x: x5, p: {reg: PostReg.by[S.coId].m.get(String(postRegTag(x5)))}}); b.rows = keep;
       return out; }""")
     ok(str(sep.get("live", "")).startswith("the same line uploaded again in the statement of Demo Bank"), "Reopen's guard finds the copy in another statement (not open), by the account's index (%s)" % sep.get("live"))
@@ -285,6 +293,9 @@ with sync_playwright() as p:
        "uploaded a third time (overlapping): nothing comes in; a copy forced in is held, no release (%s)" % sep)
     ok(sep["claim"] == ["s3-0"] and sep["other"] == {"tab": "closed", "rel": 0, "n1": "ready", "lost": []},
        "the cloud's claim (migration 244): s3's line holds it; another browser's copy is held (%s)" % sep)
+    ok(sep["live5"] == {"afresh": False, "lost": [], "asked": 0} and sep["gone5"]["afresh"] and sep["gone5"]["lost"] == []
+       and [a.get("p_force_if_gone") for a in sep["gone5"]["args"]] == [True] and "p_force_if_gone" not in sep["first"],
+       "a claim is taken over (p_force_if_gone) only when the holder's statement is gone by the account's index; never while it is there; a first claim never forces (%s)" % {k: sep[k] for k in ("live5", "gone5", "first")})
     ok(sep["dupTab"] == "closed" and not sep["dupSends"], "a line closed as a duplicate, in the separate statement: held, never sent (%s)" % sep)
     ctx.close()
 
