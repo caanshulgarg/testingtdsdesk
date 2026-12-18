@@ -40,32 +40,8 @@ Object.assign(GST2B, {
       s.pbk.map((d, i) => (i + 1) + ". Invoice " + d.no + " dated " + GSTAmend.dmy(d.date) + ", taxable " + INR.format(d.taxable) + ", tax " + INR.format(r2(d.igst + d.cgst + d.sgst + d.cess))).join("\n") +
       "\n\nRegards";
   },
-  async toExcel(sc, label){
-    await ensureXlsx();
-    const d = s => String(s).length === 8 ? String(s).slice(6, 8) + "-" + String(s).slice(4, 6) + "-" + String(s).slice(0, 4) : s;
-    const rate = x => x.taxable ? Math.round((num(x.igst) + num(x.cgst) + num(x.sgst)) / num(x.taxable) * 100) : "";
-    const head = ["AS PER GST-2B", "", "", "", "", "", "", "", "", "", "AS PER TALLY", "", "", "", "", "", "DIFFERENCE", "", "", "", "", ""];
-    const cols = ["GSTIN NO.", "PARTY NAME", "INV. NO.", "INV DATE", "INV VALUE", "RATE", "TAXABLE", "IGST", "CGST", "SGST", "INV. NO.", "INV DATE", "TAXABLE", "IGST", "CGST", "SGST",
-      "TAXABLE", "IGST", "CGST", "SGST", "Remarks", "2B month / Tally month"];
-    const remark = x => x.status === "matched" ? (x.timing ? "Matched, different month" : "Matched") : x.status === "probable" ? "To confirm: " + x.issues.join("; ") : "Difference: " + x.issues.join("; ");
-    const line = x => [x.p.gstin, x.p.party, x.p.no, d(x.p.date), x.p.val, rate(x.p), x.p.taxable, x.p.igst, x.p.cgst, x.p.sgst,
-      x.books.map(b => b.no).join(", "), d(x.books[0].date), x.sum.taxable, x.sum.igst, x.sum.cgst, x.sum.sgst, x.diff.taxable, x.diff.igst, x.diff.cgst, x.diff.sgst, remark(x),
-      GSTR.label(x.p.ym) + " / " + Array.from(new Set(x.books.map(b => GSTR.label(b.ym)))).join(", ")];
-    const wb = XLSX.utils.book_new();
-    const sheet = (name, rows) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name.slice(0, 31));
-    const st = this.state(), noY = new Set(sc.noYear || []);
-    sheet("B2B", [head, cols].concat(sc.pairs.filter(x => x.p.dir === 1 && !/^cdnr/.test(x.p.sec)).map(line)));
-    sheet("CDNR", [head, cols].concat(sc.pairs.filter(x => /^cdnr/.test(x.p.sec)).map(line)));
-    sheet("ITC Taken But Not Shown In 2B", [["GSTIN NO.", "PARTY NAME", "INV. NO.", "INV DATE", "VCH NO.", "VCH TYPE", "RATE", "TAXABLE", "IGST", "CGST", "SGST", "Remarks", "Note"]]
-      .concat((sc.unmatched || sc.onlyBooks).map(x => [x.gstin || "not in Tally", x.party, x.no, d(x.date), x.voucher, x.type, rate(x), x.taxable, x.igst, x.cgst, x.sgst, noY.has(x) ? "2B NOT BROUGHT IN" : x.gstin ? "ITC BOOKED IN TALLY" : "ITC BOOKED, NO GSTIN IN TALLY", ((st.tag[x.id] || {}).tag || "")])));
-    sheet("In 2B Not In Books", [["GSTIN NO.", "PARTY NAME", "INV. NO.", "INV DATE", "INV VALUE", "RATE", "TAXABLE", "IGST", "CGST", "SGST", "2B month", "Section", "ITC available", "Reason", "IMS", "Supplier filed", "Remarks"]]
-      .concat(sc.only2b.map(x => [x.gstin, x.party, x.no, d(x.date), x.val, rate(x), x.taxable, x.igst, x.cgst, x.sgst, GSTR.label(x.ym), x.sec, x.itcavl, this.RSN[x.rsn] || x.rsn, this.IMS[x.ims] || x.ims, x.filedOn,
-        ((st.tag[x.key] || {}).tag || "ITC NOT TAKEN")])));
-    sheet("Suppliers", [["GSTIN", "Supplier", "Tax in 2B", "Tax in Tally", "Gap", "Matched", "Differences", "To confirm", "In 2B only", "In Tally only"]]
-      .concat(this.suppliers(sc).map(s => [s.gstin || "", s.party, s.t2b, s.tbk, s.gap, s.matched, s.diff, s.probable, s.only2b, s.onlyBooks])));
-    const out = XLSX.write(wb, {bookType: "xlsx", type: "array"});
-    saveFile(CO().name.replace(/[^A-Za-z0-9]+/g, "-") + "-2B-reco-" + String(label || "").replace(/[^A-Za-z0-9]+/g, "-") + ".xlsx", new Blob([out], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
-  }
+  // next-size-room: the Excel in src/js/22-rare-parts.js (put in this place when it comes), loaded first
+  async toExcel(sc, label){ await needRare(); return this.toExcel(sc, label); },
 });
 
 

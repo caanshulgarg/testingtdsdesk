@@ -7,6 +7,8 @@
 // State: S.sup (tab, list, filter, q, gq: guide search, art: the article open, open/detail: a ticket, newOpen, draft,
 // files, rtext, rfiles, rint, dstat, dpri, dfirm, dq, busy).
 import "../../../src/js/99-screen-parts.js";
+// next-size-room: the guide's words (Help.T, GUIDE.A), out of legacy.js: in before this screen is drawn
+import "../../../src/js/34-help-texts.js";
 import Loading from "../parts/Loading.jsx";
 import ListTable from "../parts/ListTable.jsx";
 import { Calls } from "../calls/launch.js";

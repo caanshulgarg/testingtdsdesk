@@ -272,6 +272,15 @@ function* needPart(k, has, busy){
   if (has()) return true;
   toast("FinCom could not load a part of the page. Check the internet connection and press Post again."); render(); return false;
 }
+// next-size-room: the parts of the program seldom used (src/js/22-rare-parts.js: the built-in OCR's engine, a ledger list's and
+// a Tally bank book's file, the bills' zip and register, the Excel of 2B reconciliation and of 24Q), out of legacy.js: loaded
+// the first time one is used (window.loadRare, app/src/lib/rareParts.js); rejected with plain words when it cannot come,
+// which each caller says on the page (the next use asks again)
+function needRare(){
+  if (typeof rarePartsIn === "function") return Promise.resolve();
+  if (typeof window !== "object" || typeof window.loadRare !== "function") return Promise.reject(new Error("FinCom could not load a part of the page"));
+  return window.loadRare().then(() => { if (typeof rarePartsIn !== "function") throw new Error("FinCom could not load a part of the page"); });
+}
 function D(cid){ return S.data[cid || (PostRun.cur && PostRun.cur.cid) || S.coId] || {parties:{}, entries:{}, loaded:false}; }
 function CO(cid){ return S.companies[cid || (PostRun.cur && PostRun.cur.cid) || S.coId]; }
 

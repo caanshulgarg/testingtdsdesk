@@ -646,87 +646,14 @@ function bankErr(err){
 }
 /* ---------- Tally: ledger list and bank book ---------- */
 async function importLedgerList(file){
-  const b = B(); if (!b) return;
-  let list = [];
-  try {
-    if (/\.xml$/i.test(file.name) || /^\s*<\??(xml|envelope)/i.test(await file.slice(0, 200).text())){
-      let text = await file.text();
-      text = text.replace(/&#([0-9]+);/g, (m, n) => { const c = +n; return c < 32 && c !== 9 && c !== 10 && c !== 13 ? "" : m; });
-      const doc = new DOMParser().parseFromString(text, "text/xml");
-      doc.querySelectorAll("LEDGER").forEach(l => {
-        const name = l.getAttribute("NAME") || (l.querySelector("NAME.LIST > NAME, NAME") || {}).textContent || "";
-        const q = sel => { const n = l.querySelector(sel); return n ? n.textContent.trim() : ""; };
-        if (name.trim()) list.push({name: name.trim(), group: q("PARENT"), pan: q("INCOMETAXNUMBER"), gstin: q("PARTYGSTIN") || q("GSTREGISTRATIONNUMBER")});
-      });
-      // a group already listed in other capitals takes Tally's own spelling ("Cash-in-hand" for "Cash-in-Hand")
-      doc.querySelectorAll("GROUP").forEach(g => { const n = g.getAttribute("NAME"); if (!n) return; const k = TALLY_GROUPS.findIndex(x => x.toLowerCase() === n.toLowerCase()); if (k < 0) TALLY_GROUPS.push(n); else TALLY_GROUPS[k] = n; });
-    } else {
-      const grids = await gridsFromSheet(file);
-      grids.forEach(grid => {
-        let hi = -1, cName = 0, cGroup = -1, cPan = -1, cGst = -1, cAc = -1;
-        for (let i = 0; i < Math.min(grid.length, 30); i++){
-          const r = grid[i].map(cellText);
-          const n = r.findIndex(x => /^(ledger\s*name|name(\s*of\s*(the\s*)?(ledger|account))?|account\s*name|particulars|ledger)$/i.test(x));
-          if (n >= 0){ hi = i; cName = n; cGroup = r.findIndex(x => /^(under|group|parent|group\s*name)$/i.test(x)); cPan = r.findIndex(x => /pan|income\s*tax/i.test(x)); cGst = r.findIndex(x => /gstin|gst\s*(no|number|registration)/i.test(x)); cAc = r.findIndex(x => /a\/?c\s*no|account\s*(no|number)/i.test(x)); break; }
-        }
-        // a sheet with no "Ledger name" / "Particulars" heading is not a ledger list (a title, an address, a notes sheet):
-        // left out, never read from its first row (next-fix-audit-imports)
-        if (hi < 0) return;
-        grid.slice(hi + 1).forEach(r => {
-          const name = cellText(r[cName]);
-          if (!name || /^(total|grand total|list of (ledgers|accounts))/i.test(name)) return;
-          list.push({name, group: cGroup >= 0 ? cellText(r[cGroup]) : "", pan: cPan >= 0 ? cellText(r[cPan]) : "", gstin: cGst >= 0 ? cellText(r[cGst]) : "", acNo: cAc >= 0 ? cellText(r[cAc]) : ""});
-        });
-      });
-    }
-  } catch (e){ toast("Could not read the ledger list: " + ((e && e.message) || "unknown format")); return; }
-  const seen = new Set();
-  list = list.filter(l => { const k = l.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
-  if (!list.length){ toast("No ledger names found in " + file.name + " (a column headed Ledger name or Particulars)."); return; }
-  const groupSet = new Set(list.map(l => l.group).filter(Boolean));
-  const now = new Date().toISOString();
-  Ledgers.take(b.cid, {list, parents: {}, at: now, srcAt: now, src: "file", file: file.name});
-  b.ledgers = Object.assign(b.ledgers || {}, {groups: Array.from(new Set((b.ledgers.groups || []).concat(Array.from(groupSet)))).sort()});
-  // pending ledgers that now exist in Tally are no longer pending
-  b.newLed = b.newLed.filter(n => !seen.has(n.name.toLowerCase()));
-  saveBank({ledgers: true, newLed: true});
-  // choices that no longer match a Tally ledger go back to review
-  b.rows.forEach(r => { if (["ready", "suggested"].includes(r.state) && r.ledger && !exactLedger(r.ledger)){ r.userSet = false; r.state = "attention"; } });
-  suggestAll(b.rows, true); saveBank({rows: true});
-  const mapped = autoMapCompanyLedgers(CO(b.cid));
-  toast(list.length + " ledgers imported from Tally" + (mapped.length ? "; " + mapped.length + " default ledger names matched" : "") + ".");
-  render();
+  // next-size-room: the reading (ledgerListRead) in src/js/22-rare-parts.js, loaded first
+  try { await needRare(); } catch (e){ toast(((e && e.message) || "FinCom could not load a part of the page") + ". Check the internet connection and choose the file again."); return; }
+  return ledgerListRead(file);
 }
 async function importTallyBook(file){
-  const b = B(), st = curStmt();
-  if (!b || !st){ toast("Open a statement first."); return; }
-  try {
-    const grids = await gridsFromSheet(file);
-    const entries = [];
-    grids.forEach(grid => {
-      let hi = -1, c = {};
-      for (let i = 0; i < Math.min(grid.length, 40); i++){
-        const r = grid[i].map(cellText);
-        const di = r.findIndex(x => /^date$/i.test(x)), dr = r.findIndex(x => /^debit/i.test(x)), cr = r.findIndex(x => /^credit/i.test(x));
-        if (di >= 0 && dr >= 0 && cr >= 0){ hi = i; c = {date: di, debit: dr, credit: cr, part: r.findIndex(x => /particulars/i.test(x)), vt: r.findIndex(x => /vch\s*type|voucher\s*type/i.test(x)), vn: r.findIndex(x => /vch\s*no|voucher\s*no/i.test(x))}; break; }
-      }
-      if (hi < 0) return;
-      grid.slice(hi + 1).forEach(r => {
-        const date = bankDate(r[c.date]); if (!date) return;
-        const dr = bankAmount(r[c.debit]) || 0, cr = bankAmount(r[c.credit]) || 0;
-        if (!dr && !cr) return;
-        entries.push({date, debit: Math.abs(dr), credit: Math.abs(cr), party: c.part >= 0 ? cellText(r[c.part]) : "", vt: c.vt >= 0 ? cellText(r[c.vt]) : "", vn: c.vn >= 0 ? cellText(r[c.vn]) : ""});
-      });
-    });
-    if (!entries.length){ toast("No vouchers found. In Tally open the bank ledger (Display > Account Books > Ledger), export it to Excel, and upload that file."); return; }
-    b.books[st.acctId] = {entries, file: file.name, importedAt: new Date().toISOString()};
-    saveBank({books: true});
-    const acc = (CO(b.cid).bankAccounts || []).find(a => a.id === st.acctId);
-    const n = matchTallyBook(acc, b.rows, true);
-    saveBank({rows: true});
-    toast(entries.length + " Tally vouchers read; " + n + " statement rows are already in Tally.");
-    render();
-  } catch (e){ toast("Could not read the Tally bank book: " + ((e && e.message) || "unknown format")); }
+  // next-size-room: the reading (tallyBookRead) in src/js/22-rare-parts.js, loaded first
+  try { await needRare(); } catch (e){ toast(((e && e.message) || "FinCom could not load a part of the page") + ". Check the internet connection and choose the file again."); return; }
+  return tallyBookRead(file);
 }
 // a Tally entry of the bank book, as a line remembers it (its GUID, else date, voucher and amounts)
 // a Tally entry's keys: its GUID (a read through the bridge) and date|voucher|amounts (a file has no GUID)
