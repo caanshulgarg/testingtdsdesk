@@ -2,9 +2,10 @@
 posting through Bridge.post (src/js/24) for a made-up client whose copy of Tally's ledgers is held, sent to a stand-in for
 FinCom's cloud queue (CloudPost.run, captured), every name invented:
   1. a ledger written differently (Pvt Ltd, case, spaces, M/s) goes with Tally's exact name; nothing created for it;
-  2. a ledger truly missing goes first in the same posting, as a LEDGER master under its group (Sundry Creditors for a
-     purchase's party), with no "Create and post" question (the owner, 18-Dec-2026); one of no known kind goes under
-     Indirect Expenses and the entry and the page say "FinCom made ledger X under Indirect Expenses; move it if needed";
+  2. a ledger truly missing goes first in the same posting with no question when its group is certain (a purchase's
+     party: Sundry Creditors; an expense-named ledger: Indirect Expenses, the entry and the page say "FinCom made ledger X
+     under Indirect Expenses; move it if needed"); one of no certain group is asked once, a group preselected; Cancel
+     holds its entries; PostGate's approval for another company is never carried over;
   3. two of Tally's ledgers alike: that entry is answered "Not sent: ..." with both names, the others go;
   4. legacy.js loads the check from its own file (preSendGlue) only on the first posting.
 Run on the React build (app/dist-test, or TDSDESK_SITE). PRESEND_PORT (8633)."""
@@ -48,28 +49,48 @@ with sync_playwright() as p:
     cid = E(SETUP)
     ok(not loaded, "the check's file is not fetched before a posting")
     vs = [{"id": "e1", "xml": VCH("e1", "M/s ALPHA TRADERS PVT. LTD.")}, {"id": "e2", "xml": VCH("e2", "New Made-up Supplier")}, {"id": "e3", "xml": VCH("e3", "KAPPA PRIVATE LIMITED")},
-          {"id": "e4", "xml": VCH("e4", "Alpha Traders Private Limited").replace("<LEDGERNAME>purchase  18%</LEDGERNAME>", "<LEDGERNAME>Zeta Made Up Widgets</LEDGERNAME>")}]
+          {"id": "e4", "xml": VCH("e4", "Alpha Traders Private Limited").replace("<LEDGERNAME>purchase  18%</LEDGERNAME>", "<LEDGERNAME>Zeta Made Up Widgets</LEDGERNAME>")},
+          {"id": "e5", "xml": VCH("e5", "Alpha Traders Private Limited").replace("<LEDGERNAME>purchase  18%</LEDGERNAME>", "<LEDGERNAME>Office Rent Made Up</LEDGERNAME>")}]
     E("() => { window.__toasts = []; const t = window.toast; window.toast = (m) => { window.__toasts.push(String(m)); return t && t(m); }; return true; }")
+    # an approval PostGate holds for ANOTHER company is not carried over
+    E("() => { PostGate.approve(['Other Company Ledger'], 'Some Other Company'); return true; }")
     E("""([vs]) => { window.__po = null; Bridge.post({company: 'Made Up Widgets', client: CO().id, masters: [], vouchers: vs}).then((x) => { window.__po = x; }, (e) => { window.__po = {err: e && (e.message || e.code)}; }); return true; }""", [vs])
-    pg.wait_for_timeout(300)
-    ok(pg.locator("#confirmBox [data-create-masters]").count() == 0, "no “Create and post” question for a ledger the check found missing (the owner's rule)")
+    try: pg.wait_for_selector("#confirmBox [data-ask-ledgers]", timeout=10000)
+    except Exception: print("   (Bridge.post said: %s)" % str(E("() => JSON.stringify(window.__po)"))[:400]); raise
+    box = re.sub(r"\s+", " ", pg.inner_text("#confirmBox"))
+    pre = E("() => document.querySelector('#confirmBox [data-ask-group=\"0\"]').value")
+    ok("Zeta Made Up Widgets" in box and pre == "Indirect Expenses" and "New Made-up Supplier" not in box and "Office Rent" not in box,
+       "one question, only for the ledger of no certain group (Indirect Expenses preselected); none for the purchase's party or the expense-named ledger (%s)" % box[:160])
+    ok(pg.locator("#confirmBox [data-create-masters]").count() == 0, "no “Create and post” question for the ledgers made without one")
+    pg.select_option("#confirmBox [data-ask-group=\"0\"]", "Direct Expenses")
+    pg.locator("#confirmBox button").filter(has_text=re.compile("Create and post")).first.click()
     pg.wait_for_function("() => window.__po", timeout=10000)
     sent = E("() => window.__sent"); po = E("() => window.__po")
     ok(len(sent) == 1, "one posting queued")
     if sent:
         s = sent[0]; ms = [m["id"] for m in s["masters"]]; ids = [v["id"] for v in s["vouchers"]]
-        ok(ms[:1] == ["led:New Made-up Supplier"] and "<PARENT>Sundry Creditors</PARENT>" in s["masters"][0]["xml"], "the missing ledger first, in the same posting, under Sundry Creditors: %s" % ms)
-        ok("led:Zeta Made Up Widgets" in ms and "<PARENT>Indirect Expenses</PARENT>" in s["masters"][ms.index("led:Zeta Made Up Widgets")]["xml"], "a ledger of no known kind: Indirect Expenses, as a last resort")
-        ok(ids == ["e1", "e2", "e4"], "the ambiguous entry not sent; the others go: %s" % ids)
-        n4 = [v for v in s["vouchers"] if v["id"] == "e4"]
-        ok(n4 and n4[0].get("note") == "FinCom made ledger Zeta Made Up Widgets under Indirect Expenses; move it if needed.", "the entry carries the note: %s" % (n4 and n4[0].get("note")))
+        par = lambda n: (re.search(r"<PARENT>([^<]*)</PARENT>", s["masters"][ms.index("led:" + n)]["xml"]) or [None, None])[1] if ("led:" + n) in ms else None
+        ok(par("New Made-up Supplier") == "Sundry Creditors" and par("Office Rent Made Up") == "Indirect Expenses" and par("Zeta Made Up Widgets") == "Direct Expenses",
+           "made first in the same posting: the purchase's party under Sundry Creditors, the rent under Indirect Expenses, Zeta under the group chosen (%s)" % ms)
+        ok(ids == ["e1", "e2", "e4", "e5"], "the ambiguous entry not sent; the others go: %s" % ids)
+        n5 = [v for v in s["vouchers"] if v["id"] == "e5"]
+        ok(n5 and n5[0].get("note") == "FinCom made ledger Office Rent Made Up under Indirect Expenses; move it if needed.", "the entry carries the note: %s" % (n5 and n5[0].get("note")))
         x1 = s["vouchers"][0]["xml"]
         ok("<PARTYLEDGERNAME>Alpha Traders Private Limited</PARTYLEDGERNAME>" in x1 and "<LEDGERNAME>Purchase 18%</LEDGERNAME>" in x1 and "<LEDGERNAME>Input IGST</LEDGERNAME>" in x1,
            "Tally's exact names: Alpha Traders Private Limited, Purchase 18%, Input IGST")
     ts = E("() => window.__toasts")
-    ok(any("FinCom made ledger Zeta Made Up Widgets under Indirect Expenses; move it if needed." in t for t in ts), "said on the page: %s" % ts[-1:])
+    ok(any("FinCom made ledger Office Rent Made Up under Indirect Expenses; move it if needed." in t for t in ts), "said on the page: %s" % ts[-1:])
+    ok(E("() => !PostGate.ok.names.has(ledCmp('Other Company Ledger'))"), "PostGate's approval for another company was not carried into this one")
     r3 = [r for r in (po or {}).get("results", []) if r.get("id") == "e3"]
     ok(r3 and not r3[0].get("ok") and "Kappa Pvt Ltd" in r3[0].get("message", "") and "K.A.P.P.A. Private Limited" in r3[0].get("message", ""), "e3 answered: %s" % (r3[0].get("message", "")[:140] if r3 else po))
+    # Cancel on the question: the entries naming that ledger are held back, said; the others go
+    E("() => { window.__sent = []; return true; }")
+    E("""([vs]) => { window.__po = null; Bridge.post({company: 'Made Up Widgets', client: CO().id, masters: [], vouchers: [vs[0], Object.assign({}, vs[3], {xml: vs[3].xml.replace(/Zeta Made Up Widgets/g, 'Zeta Two Made Up')})]}).then((x) => { window.__po = x; }, (e) => { window.__po = {err: e && (e.message || e.code)}; }); return true; }""", [vs])
+    pg.wait_for_selector("#confirmBox [data-ask-ledgers]", timeout=10000)
+    pg.locator("#confirmBox button").filter(has_text=re.compile("^Cancel$")).first.click(); pg.wait_for_function("() => window.__po", timeout=8000)
+    po = E("() => window.__po"); sent = E("() => window.__sent")
+    r4 = [r for r in (po or {}).get("results", []) if r.get("id") == "e4"]
+    ok(sent and [v["id"] for v in sent[0]["vouchers"]] == ["e1"] and r4 and "was not created" in r4[0].get("message", ""), "Cancel: that entry held back and said (%s); the other sent" % (r4 and r4[0].get("message", "")[:100]))
     # a master the page itself adds (not found missing by the check) is still asked about
     E("""() => { window.__po = null; PostGate.ok = null; Bridge.post({company: 'Made Up Widgets', client: CO().id, masters: [{id: 'led:Page Made Ledger', xml: '<LEDGER NAME="Page Made Ledger" ACTION="Create">\\n<NAME.LIST>\\n<NAME>Page Made Ledger</NAME>\\n</NAME.LIST>\\n<PARENT>Sundry Debtors</PARENT>\\n</LEDGER>\\n'}], vouchers: []}).then((x) => { window.__po = x; }, (e) => { window.__po = {err: e && (e.message || e.code)}; }); return true; }""")
     try:

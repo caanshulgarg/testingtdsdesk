@@ -188,7 +188,7 @@ const Ledgers = {
   // (a 42703 from the first read: read again without them, as TallyProof.hasDel does)
   hasConfirm: null,
   async readCloud(cid, bk){
-    const q = sel => "tally_ledgers?select=" + sel + "&merged_into=is.null&book_id=eq." + encodeURIComponent(bk.book) + "&order=name.asc";
+    const q = sel => "tally_ledgers?select=" + sel + "&merged_into=is.null&deleted_at=is.null&book_id=eq." + encodeURIComponent(bk.book) + "&order=name.asc";
     let rows = null, last = null;
     // needs_confirm and before_clean from migration-39 on; gstin and pan from migration-27 on; chain and primary_group from migration-6 on
     const sels = (this.hasConfirm === false ? [] : ["name,parent,chain,gstin,pan,needs_confirm,before_clean"]).concat(["name,parent,chain,gstin,pan", "name,parent,chain", "name,parent"]);

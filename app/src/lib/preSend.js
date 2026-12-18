@@ -1,167 +1,228 @@
 // The check before anything goes to Tally (next-no-exceptions, 18-Dec-2026; the owner: "There should not be any exception
 // entries. We take ledgers automatically from Tally and can create ledgers too, so there should never be a 'ledger does
-// not exist' problem.. speed must not suffer while posting").
+// not exist' problem.. speed must not suffer while posting"; the review of d022969f8: "no ledger-does-not-exist problem,
+// not wrong ledger: a wrong group is worse than one question").
 //
 // Every posting passes through Bridge.post (src/js/24-tally-bridge.js), for every area: Bank, Sales, Purchase, Journal,
 // Payroll and Credit card. Right there, before the posting is sent, each ledger (LEDGERNAME, PARTYLEDGERNAME) and each
-// payroll employee (EMPLOYEENAME, Tally's cost centre for payroll) an entry names is looked up in FinCom's copy of the
-// client's Tally masters, in memory (one index a list, Map lookups: O(n) in the posting's XML):
-//   - the same name: sent as it is;
-//   - the same name but for case, spaces, punctuation, "&"/"and", "M/s", "Pvt Ltd"/"Private Limited", a renamed or merged
-//     ledger's old name: the entry is sent with Tally's exact name (never a second, near-same ledger);
-//   - two of Tally's ledgers that both match: nothing guessed, the entry is held back with both names (said, not sent);
-//   - not in Tally at all: the ledger is created first, in the same posting (masters ahead of the vouchers: the LEDGER
-//     master FinCom already sends, ledgerMasterXml), under a group chosen by its name and its place in the entry:
-//     Suspense A/c for a suspense ledger, the group its name tells (tallyLacks groupGuess), Sundry Debtors / Creditors
-//     for the party of a sale / purchase (receipt / payment), and only as a last resort Indirect Expenses, said so;
-//   - a payroll employee written differently from Tally's (case, spaces, punctuation): sent with Tally's exact name. One
-//     Tally's payroll lacks is the payroll page's own check (Create employees, before Approve).
-// When something is missing, FinCom's copy is read again first (ctx.refresh: the cloud's ledger list, only when it
-// changed) and looked at once more: a ledger made in Tally since the last read is used, not created again. Nothing is
-// asked of Tally when every master is there: no extra request, no wait.
+// payroll employee (EMPLOYEENAME) an entry names is looked up in FinCom's copy of the client's Tally masters, in memory
+// (one index a list, kept by the list's content: Map lookups, O(n) in the posting's XML):
+//   - a ledger the same posting creates (its masters): that name wins, never moved to a look-alike Tally already has;
+//   - the same name, or only the case differs, or a renamed ledger's old name: Tally's exact name;
+//   - the same name written differently (spaces, punctuation, accents, "&"/"and", "M/s", "Pvt"/"Private", "Ltd"/"Limited",
+//     "(P)", "Co"/"Company"; a separator between digits is kept: "GST 1.5%" is not "GST 15%"): Tally's exact name, only
+//     when that ledger is of the kind the line needs (a bank or cash ledger only on the bank side or in a Contra, a party
+//     of a sale or purchase only a Sundry Debtor / Creditor, never a bank ledger as a party); two that fit: held back;
+//   - a suspense name written short ("SUSPENS", "Suspence"): the one ledger under Suspense A/c, whatever its name; none,
+//     or two: held back, said. A ledger named SUSPENS is never made;
+//   - not in Tally: FinCom's copy read again once (ctx.refresh, the cloud's list, only when it changed). Still not there:
+//       created first in the same posting, with no question, only when its group is certain: the party of a sale or a
+//       receipt (by the voucher type's base kind) under Sundry Debtors, of a purchase or a payment under Sundry
+//       Creditors, with the GSTIN and state the entry carries; a ledger whose name plainly says an expense under Indirect
+//       Expenses (said so on the entry). Anything else (a name of a bank, cash, loan, capital, receivable, advance,
+//       deposit, refund, interest, income, sales, purchase or tax ledger; a voucher whose kind is not known; a Contra or
+//       a Journal's line) is asked once at the press, FinCom's suggested group preselected (ask: [{name, group, why}]);
+//       never sent for Tally to set aside;
+//   - a payroll voucher's ledgers are its pay heads: never created as plain ledgers (the payroll page checks them);
+//   - a payroll employee written differently from Tally's: Tally's exact name. One Tally lacks is the payroll page's check.
 //
-// preSend(payload, ctx) -> {payload, results, mapped: [{from, to}], created: [{name, group, lastResort}], ms}
-//   results: [{id, ok: false, message, held: true}] for the entries held back (answered here, never sent)
-//   ctx: {ledgers: [{name, group?, was?}], employees?: [names] | null, refresh?: async () => [{name...}] | null,
-//         masterXml?: ({name, group}) => xml, groupGuess?: name => group}
+// preSend(payload, ctx) -> {payload, results, mapped, created: [{name, group, note?}], ask: [{name, group, why, ids, gstin, state}], ms}
+//   results: [{id, ok: false, held: true, message, sub}] for the entries held back (answered here, never sent)
+//   ctx: {ledgers: [{name, group?, chain?, was?}], employees?, refresh?, masterXml?, groupGuess?, baseOf?(type) -> base kind}
 
 const S = (v) => (v == null ? "" : String(v));
 const ENT = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" };
 export const unxml = (s) => S(s).replace(/&(?:amp|lt|gt|quot|apos);|&#(\d+);|&#x([0-9a-f]+);/gi, (m, d, h) => (d ? String.fromCodePoint(Number(d)) : h ? String.fromCodePoint(parseInt(h, 16)) : ENT[m.toLowerCase()]));
 // as xesc (src/js/01) writes a name into Tally's XML: the five, and anything past ASCII as a character reference
 export const toxml = (s) => S(s).replace(/[&<>"']|[^\x00-\x7e]/gu, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;" }[c] || "&#" + c.codePointAt(0) + ";"));
+const low = (s) => S(s).normalize("NFC").toLowerCase().trim();
 
-// the safe key of a name: two names with the same key are the same ledger written differently. Case, spaces,
-// punctuation, "&"/"and", a leading "M/s" or "Messrs", "Pvt"/"Private", "Ltd"/"Limited", "Co."/"Company" (at the end),
-// "(P)"/"Private". Nothing else: "Sales 5%" and "Sales 12%" stay two names
+// the key of a name written differently: accents folded, case, spaces and punctuation, "&"/"and", a leading "M/s" or
+// "Messrs", "Pvt"/"(P)"/"Private", "Ltd"/"Limited", "Co"/"Company" at the end. A separator between two digits is kept
+// ("1.5" and "15", "1-2" and "12" stay apart); "%" is kept
 export function nameKey(s) {
-  let t = S(s).normalize("NFC").toLowerCase().trim();
+  let t = S(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
   t = t.replace(/^(?:m\s*\/\s*s\.?|messrs\.?)\s+/, "").replace(/&/g, " and ");
   t = t.replace(/\(\s*p\s*\)/g, " private ").replace(/\bpvt\b\.?/g, " private ").replace(/\bltd\b\.?/g, " limited ").replace(/\bco\b\.?\s*$/g, " company ");
-  t = t.replace(/\bprivate\s+limited\b/g, "privatelimited");
-  return t.replace(/[^\p{L}\p{N}%]+/gu, "");
+  t = t.replace(/(\d)\s*[^\p{L}\p{N}%]+\s*(?=\d)/gu, "$1_");
+  return t.replace(/[^\p{L}\p{N}%_]+/gu, "");
 }
 
-const IDX = new WeakMap();
-// one index a list (kept while the list is the same array): exact, any case, key (null when two of Tally's names share it), old names
+// the kind of a Tally ledger, by its group and the groups above it
+const KIND = [["bank", /^(bank accounts|bank od a\/c|bank occ a\/c|cash-in-hand)$/i], ["party", /^sundry (debtors|creditors)$/i], ["tax", /^duties & taxes$/i],
+  ["sales", /^sales accounts$/i], ["purchase", /^purchase accounts$/i], ["suspense", /^suspense a\/c$/i]];
+export function kindOf(l) {
+  const ch = [].concat(Array.isArray(l && l.chain) ? l.chain : [], l && l.group ? [l.group] : []).map(S);
+  for (const [k, re] of KIND) if (ch.some((g) => re.test(g.trim()))) return k;
+  return "other";
+}
+
+// one index a list, kept by its content (names, groups, old names): the same list read again is not indexed again
+const IDX = new Map();
+function hashOf(a) { let h = 2166136261 >>> 0; for (const l of a) { const s = S(l && l.name != null ? l.name : l) + "\u0001" + S(l && l.group) + "\u0001" + (l && Array.isArray(l.was) ? l.was.join("\u0002") : "") + "\u0003"; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; } return a.length + ":" + h; }
 export function masterIndex(list) {
-  const a = Array.isArray(list) ? list : [];
-  const hit = IDX.get(a);
-  if (hit && hit.n === a.length) return hit;
-  const exact = new Set(), lower = new Map(), key = new Map(), was = new Map();
-  for (const l of a) {
-    const n = S(l && (l.name != null ? l.name : l)); if (!n) continue;
-    exact.add(n);
-    const lo = n.normalize("NFC").toLowerCase(); lower.set(lo, lower.has(lo) && lower.get(lo) !== n ? null : n);
-    const k = nameKey(n); if (k) key.set(k, key.has(k) && key.get(k) !== n ? null : n);
+  const a = (Array.isArray(list) ? list : []).filter((l) => l && !l.deleted && !l.gone);
+  const hk = hashOf(a), hit = IDX.get(hk);
+  if (hit) return hit;
+  const exact = new Map(), lower = new Map(), key = new Map(), was = new Map();
+  const all = a.map((l0) => (typeof l0 === "object" ? l0 : { name: S(l0) }));
+  for (const l of all) {
+    const n = S(l.name); if (!n) continue;
+    exact.set(n, l);
+    const lo = low(n); lower.set(lo, lower.has(lo) && lower.get(lo) !== l ? null : l);
+    const k = nameKey(n); if (k) (key.get(k) || key.set(k, []).get(k)).push(l);
   }
-  for (const l of a) for (const o of (l && Array.isArray(l.was) ? l.was : [])) { const lo = S(o).normalize("NFC").toLowerCase(); if (lo && !lower.has(lo)) was.set(lo, was.has(lo) && was.get(lo) !== l.name ? null : l.name); }
-  const out = { n: a.length, exact, lower, key, was, size: exact.size };
-  IDX.set(a, out);
+  for (const l of all) for (const o of (Array.isArray(l.was) ? l.was : [])) { const lo = low(o); if (lo && !lower.has(lo)) was.set(lo, was.has(lo) && was.get(lo) !== l ? null : l); }
+  const out = { exact, lower, key, was, susp: all.filter((l) => kindOf(l) === "suspense"), size: exact.size };
+  if (IDX.size > 8) IDX.delete(IDX.keys().next().value);
+  IDX.set(hk, out);
   return out;
 }
-// -> {name, how: "exact" | "case" | "renamed" | "alike"} | {ambiguous: true} | null (not in the list)
-export function resolveName(ix, name) {
-  const n = S(name);
+
+// a line's place in its entry: {party, bank (the bank side), base: "sale" | "purchase" | "receipt" | "payment" | "contra" | "journal" | "payroll" | ""}
+const SUSP = /^\s*suspen[cs]e?\s*(?:a\/?c|account)?\s*$/i;
+function fits(l, role) {
+  const k = kindOf(l);
+  if (role.bank || role.base === "contra") return k === "bank";
+  if (k === "bank") return false;
+  if (role.party && (role.base === "sale" || role.base === "purchase")) return k === "party";
+  return true;
+}
+// -> {name, how: "exact" | "case" | "renamed" | "alike" | "own" | "suspense"} | {ambiguous: [names]} | {hold: words} | null
+export function resolveName(ix, name, role = {}, own) {
+  const n = S(name), lo = low(n);
+  if (own && own.lower.has(lo)) return { name: own.lower.get(lo), how: "own" };
   if (ix.exact.has(n)) return { name: n, how: "exact" };
-  const lo = n.normalize("NFC").toLowerCase().trim(), t = ix.lower.get(lo);
-  if (t) return { name: t, how: "case" };
-  if (t === null) return { ambiguous: true };
+  const t = ix.lower.get(lo);
+  if (t) return { name: t.name, how: t.name === n ? "exact" : "case" };
+  if (t === null) return { ambiguous: [n] };
   const w = ix.was.get(lo);
-  if (w) return { name: w, how: "renamed" };
+  if (w) return { name: w.name, how: "renamed" };
   const k = nameKey(n);
-  if (k && ix.key.has(k)) { const m = ix.key.get(k); return m ? { name: m, how: "alike" } : { ambiguous: true }; }
+  if (own && k && own.key.has(k)) return { name: own.key.get(k), how: "own" };
+  if (SUSP.test(n)) {
+    if (ix.susp.length === 1) return { name: ix.susp[0].name, how: "suspense" };
+    return { hold: ix.susp.length ? "Tally has " + ix.susp.length + " ledgers under Suspense A/c (" + ix.susp.map((l) => l.name).join(", ") + "), so FinCom did not choose for “" + n + "”. Choose one in FinCom, then send again."
+      : "“" + n + "” is a suspense ledger, and Tally has no ledger under Suspense A/c. Create one in Tally (or choose the ledger in FinCom), then send again." };
+  }
+  const c = k ? (ix.key.get(k) || []).filter((l) => fits(l, role)) : [];
+  if (c.length === 1) return { name: c[0].name, how: "alike" };
+  if (c.length > 1) return { ambiguous: c.map((l) => l.name) };
   return null;
 }
-// a suspense ledger written short ("SUSPENS", "Suspence"): Tally's one suspense ledger, never a second one
-const SUSP = /^\s*suspen[cs]e?\s*(?:a\/?c|account)?\s*$/i, SUSP_T = /^\s*suspense(?:\s*(?:a\/?c|account))?\s*$/i;
-function suspenseOf(ix) { if (ix.susp !== undefined) return ix.susp; let one = null, n = 0; for (const x of ix.exact) if (SUSP_T.test(x)) { one = x; n++; } return (ix.susp = n === 1 ? one : null); }
-export function resolveMaster(ix, name) { const r = resolveName(ix, name); if (r || !SUSP.test(S(name))) return r; const s = suspenseOf(ix); return s ? { name: s, how: "alike" } : null; }
-const alikeOf = (ix, name) => { const k = nameKey(name), out = []; if (!k) return out; for (const n of ix.exact) { if (nameKey(n) === k) out.push(n); if (out.length > 2) break; } return out; };
 
-const SALE = /^(sales?|credit\s*note|receipt)\b/i, BUY = /^(purchase|debit\s*note|payment)\b/i;
-// the group a new ledger goes under: {group, lastResort}
-export function groupFor(name, role, guess) {
-  const n = S(name);
-  if (SUSP.test(n)) return { group: "Suspense A/c", lastResort: false };
-  const g = typeof guess === "function" ? guess(n) : "";
-  if (g) return { group: g, lastResort: false };
-  if (role.party && SALE.test(role.type)) return { group: "Sundry Debtors", lastResort: false };
-  if (role.party && BUY.test(role.type)) return { group: "Sundry Creditors", lastResort: false };
-  return { group: "Indirect Expenses", lastResort: true };
+// the base kind of a voucher type: FinCom's own word for it (ctx.baseOf: the client's sales, purchase, note and bank
+// types), else Tally's standard names, else what the entry itself shows (a bank allocation: receipt or payment by the
+// bank's side; a sales or purchase ledger). FinCom's cloud keeps no copy of the voucher types' parents (the bridge reads
+// them for numbering only), so a type of no known kind is "" and nothing is created for it without a question
+const STD = { sales: "sale", sale: "sale", "credit note": "sale", purchase: "purchase", "debit note": "purchase", receipt: "receipt", payment: "payment", contra: "contra", journal: "journal", payroll: "payroll" };
+function baseOf(type, x, ix, ctx) {
+  const b = typeof ctx.baseOf === "function" ? ctx.baseOf(type) : "";
+  if (b) return b;
+  const s = STD[low(type)];
+  if (s) return s;
+  if (x.includes("<EMPLOYEEENTRIES.LIST>")) return "payroll";
+  const bankDr = /<(?:ALL)?LEDGERENTRIES\.LIST>(?:(?!<\/(?:ALL)?LEDGERENTRIES\.LIST>)[\s\S])*?<ISDEEMEDPOSITIVE>(Yes|No)<\/ISDEEMEDPOSITIVE>(?:(?!<\/(?:ALL)?LEDGERENTRIES\.LIST>)[\s\S])*?<BANKALLOCATIONS\.LIST>/.exec(x);
+  if (bankDr) return bankDr[1] === "Yes" ? "receipt" : "payment";
+  const kinds = Array.from(x.matchAll(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/g)).map((m) => { const l = ix.lower.get(low(unxml(m[1]))); return l ? kindOf(l) : ""; });
+  if (kinds.includes("sales")) return "sale";
+  if (kinds.includes("purchase")) return "purchase";
+  return "";
+}
+// each ledger line of an entry: {name, bank}; and the party
+function linesOf(x) {
+  const out = [], party = (x.match(/<PARTYLEDGERNAME>([^<]*)<\/PARTYLEDGERNAME>/) || [])[1];
+  for (const m of x.matchAll(/<((?:ALL)?LEDGERENTRIES\.LIST)>([\s\S]*?)<\/\1>/g)) {
+    const n = (m[2].match(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/) || [])[1];
+    if (n != null) out.push({ name: unxml(n).trim(), bank: m[2].includes("<BANKALLOCATIONS.LIST>") });
+  }
+  return { lines: out, party: party == null ? "" : unxml(party).trim() };
 }
 
-const RE_LED = /<(LEDGERNAME|PARTYLEDGERNAME)>([^<]*)<\/\1>/g, RE_EMP = /<EMPLOYEENAME>([^<]*)<\/EMPLOYEENAME>/g;
-const typeOf = (x) => (S(x).match(/^\s*<VOUCHER\b[^>]*\bVCHTYPE="([^"]*)"/) || S(x).match(/<VOUCHERTYPENAME>([^<]*)</) || [])[1] || "";
+// the group a missing ledger goes under: {group, sure, why}. sure: created with no question
+const RISKY = /\b(bank|cash|loan|capital|drawings?|suspense|receivables?|received|advances?|prepaid|deposits?|claims?|refund|interest|income|sales?|purchases?|gst|cgst|sgst|igst|utgst|cess|tds|tcs|duty|duties|tax|taxes|od|cc)\b/i;
+export function groupFor(name, role, guess) {
+  const n = S(name), g = typeof guess === "function" ? guess(n) : "";
+  if (RISKY.test(n)) return { group: g || (role.party && (role.base === "sale" || role.base === "receipt") ? "Sundry Debtors" : role.party && (role.base === "purchase" || role.base === "payment") ? "Sundry Creditors" : "Suspense A/c"), sure: false,
+    why: "its name reads like a bank, cash, loan, tax, income or similar ledger" };
+  if (role.party && (role.base === "sale" || role.base === "receipt")) return { group: "Sundry Debtors", sure: true };
+  if (role.party && (role.base === "purchase" || role.base === "payment")) return { group: "Sundry Creditors", sure: true };
+  if (g === "Indirect Expenses") return { group: g, sure: true, expense: true };
+  return { group: g || "Indirect Expenses", sure: false, why: role.base ? "FinCom cannot tell its group from the entry" : "the voucher type's kind is not known to FinCom" };
+}
+const tagOf = (x, t) => unxml((S(x).match(new RegExp("<" + t + ">([^<]*)</" + t + ">")) || [])[1] || "").trim();
+const typeOf = (x) => unxml((S(x).match(/^\s*<VOUCHER\b[^>]*\bVCHTYPE="([^"]*)"/) || S(x).match(/<VOUCHERTYPENAME>([^<]*)</) || [])[1] || "");
 const nameOfMaster = (x) => unxml((S(x).match(/^\s*<(?:LEDGER|COSTCENTRE)\b[^>]*\bNAME="([^"]*)"/) || [])[1] || "");
+const RE_LED = /<(LEDGERNAME|PARTYLEDGERNAME)>([^<]*)<\/\1>/g, RE_EMP = /<EMPLOYEENAME>([^<]*)<\/EMPLOYEENAME>/g;
+export const indirectWord = (n) => "FinCom made ledger " + n + " under Indirect Expenses; move it if needed.";
 
-// one pass over the vouchers: what each names, and what is missing
-function look(vouchers, ix, emp) {
-  const missing = new Map(), empMiss = new Map(), amb = new Map();
+// one pass: each entry's names resolved by their place in it; what is missing, held
+function look(vouchers, ix, own, ctx, bankLedger) {
+  const plan = new Map(), missing = new Map(), held = new Map();
   for (const v of vouchers) {
-    const x = S(v.xml), type = unxml(typeOf(x)), pay = x.includes("<EMPLOYEEENTRIES.LIST>");
-    let m; RE_LED.lastIndex = 0;
-    while ((m = RE_LED.exec(x))) {
-      const n = unxml(m[2]).trim(); if (!n) continue;
-      const r = resolveMaster(ix, n);
-      if (r && r.ambiguous) { const a = amb.get(v.id) || amb.set(v.id, []).get(v.id); if (!a.includes(n)) a.push(n); continue; }
-      // (a payroll voucher's ledgers are its pay heads: never created as plain ledgers here; the payroll page checks them)
-      if (!r && pay) continue;
-      if (!r && !missing.has(n)) missing.set(n, { party: m[1] === "PARTYLEDGERNAME", type, id: v.id });
-      else if (!r && m[1] === "PARTYLEDGERNAME") missing.get(n).party = true;
+    const x = S(v.xml), { lines, party } = linesOf(x), base = baseOf(typeOf(x), x, ix, ctx), pay = base === "payroll", per = new Map();
+    const roleOf = (n) => ({ base, party: !!party && low(n) === low(party), bank: lines.some((l) => l.bank && low(l.name) === low(n)) || (!!bankLedger && low(n) === low(bankLedger)) });
+    const names = new Set(lines.map((l) => l.name).concat(party ? [party] : []).filter(Boolean));
+    for (const n of names) {
+      const role = roleOf(n), r = resolveName(ix, n, role, own);
+      if (r && r.hold) { (held.get(v.id) || held.set(v.id, []).get(v.id)).push(r.hold); continue; }
+      if (r && r.ambiguous) { (held.get(v.id) || held.set(v.id, []).get(v.id)).push("Tally has more than one ledger matching “" + n + "” (" + r.ambiguous.join(", ") + "). Choose the right one in FinCom, then send again."); continue; }
+      if (r) { per.set(n, r); continue; }
+      if (pay) continue;      // a pay head: the payroll page's check
+      const m = missing.get(n) || { name: n, role, ids: [], gstin: "", state: "" };
+      if (role.party) { m.role = role; m.gstin = m.gstin || tagOf(x, "PARTYGSTIN"); m.state = m.state || tagOf(x, "STATENAME") || tagOf(x, "PLACEOFSUPPLY"); }
+      m.ids.push(v.id); missing.set(n, m);
     }
-    if (emp) { RE_EMP.lastIndex = 0; while ((m = RE_EMP.exec(x))) { const n = unxml(m[1]).trim(), r = n && resolveName(emp, n); if (n && (!r || r.ambiguous)) (empMiss.get(v.id) || empMiss.set(v.id, []).get(v.id)).push(n); } }
+    plan.set(v.id, per);
   }
-  return { missing, empMiss, amb };
+  return { plan, missing, held };
 }
 
 export async function preSend(payload, ctx = {}) {
   const t0 = typeof performance === "object" ? performance.now() : Date.now();
   const vouchers = [].concat(payload.vouchers || []), masters = [].concat(payload.masters || []);
-  const done = (p, extra) => Object.assign({ payload: p, results: [], mapped: [], created: [], ms: Math.round(((typeof performance === "object" ? performance.now() : Date.now()) - t0) * 100) / 100 }, extra || {});
+  const done = (p, extra) => Object.assign({ payload: p, results: [], mapped: [], created: [], ask: [], ms: Math.round(((typeof performance === "object" ? performance.now() : Date.now()) - t0) * 100) / 100 }, extra || {});
   if (!vouchers.length || !Array.isArray(ctx.ledgers) || !ctx.ledgers.length) return done(payload);      // the copy empty or unknown: Tally decides, as before
   let ix = masterIndex(ctx.ledgers);
   const emp = Array.isArray(ctx.employees) && ctx.employees.length ? masterIndex(ctx.employees) : null;
-  // masters the posting itself creates count as there
-  const own = new Set(masters.map((m) => nameOfMaster(m.xml).normalize("NFC").toLowerCase()).filter(Boolean));
-  let seen = look(vouchers, ix, emp);
-  for (const n of Array.from(seen.missing.keys())) if (own.has(n.normalize("NFC").toLowerCase())) seen.missing.delete(n);
+  // the masters this posting itself creates: their names win
+  const own = { lower: new Map(), key: new Map() };
+  masters.forEach((m) => { const n = nameOfMaster(m.xml); if (n) { own.lower.set(low(n), n); const k = nameKey(n); if (k && !own.key.has(k)) own.key.set(k, n); } });
+  let seen = look(vouchers, ix, own, ctx, payload.ledger);
   // something missing: FinCom's copy read again once (only when it changed), then looked at again
   if (seen.missing.size && typeof ctx.refresh === "function") {
     let fresh = null; try { fresh = await ctx.refresh(); } catch (e) { fresh = null; }
-    if (Array.isArray(fresh) && fresh.length && fresh !== ctx.ledgers) { ix = masterIndex(fresh); seen = look(vouchers, ix, emp); for (const n of Array.from(seen.missing.keys())) if (own.has(n.normalize("NFC").toLowerCase())) seen.missing.delete(n); }
+    if (Array.isArray(fresh) && fresh.length) { const ix2 = masterIndex(fresh); if (ix2 !== ix) { ix = ix2; seen = look(vouchers, ix, own, ctx, payload.ledger); } }
   }
-  const results = [], mapped = [], created = [], mappedSet = new Set();
-  // held back: two ledgers of Tally alike (never guessed), or an employee Tally's payroll lacks
-  const held = new Set();
-  seen.amb.forEach((ns, id) => { held.add(id); results.push({ id, ok: false, held: true, sub: "ambiguous_ledger", message: "Not sent: Tally has more than one ledger matching " + ns.map((n) => "“" + n + "” (" + alikeOf(ix, n).join(", ") + ")").join(", ") + ". Choose the right one in FinCom, then send again." }); });
-  // (an employee FinCom's copy lacks is not held here: the payroll page checks its employees with Tally itself before
-  // Approve, and offers Create employees; this copy of the employees may be older than Tally's)
-  // the masters to create, first in the same posting
+  const results = [], mapped = [], created = [], ask = [], mappedSet = new Set(), held = new Set();
+  seen.held.forEach((ws, id) => { held.add(id); results.push({ id, ok: false, held: true, sub: /Suspense A\/c|suspense ledger/.test(ws.join(" ")) ? "suspense_unclear" : "ambiguous_ledger", message: "Not sent: " + Array.from(new Set(ws)).join(" ") }); });
+  // the masters to create first in the same posting (sure), or to ask about once at the press
   const mk = typeof ctx.masterXml === "function" ? ctx.masterXml : null, add = [];
-  seen.missing.forEach((role, n) => {
+  const xmlOf = (m, group) => { let xml = mk({ name: m.name, group, gstin: m.gstin }); if (m.state && !/<LEDSTATENAME>/.test(xml)) xml = xml.replace(/<\/LEDGER>\s*$/, "<LEDSTATENAME>" + toxml(m.state) + "</LEDSTATENAME>\n</LEDGER>\n"); return xml; };
+  seen.missing.forEach((m) => {
     if (!mk) return;
-    const g = groupFor(n, role, ctx.groupGuess);
-    add.push({ id: "led:" + n, xml: mk({ name: n, group: g.group }), auto: true });
-    created.push({ name: n, group: g.group, lastResort: g.lastResort });
+    const g = groupFor(m.name, m.role, ctx.groupGuess);
+    if (g.sure) { add.push({ id: "led:" + m.name, xml: xmlOf(m, g.group), auto: true }); created.push(Object.assign({ name: m.name, group: g.group }, g.expense ? { note: indirectWord(m.name) } : {})); }
+    else ask.push({ name: m.name, group: g.group, why: g.why, ids: m.ids.slice(), gstin: m.gstin, state: m.state, xml: (group) => xmlOf(m, group) });
   });
-  // each entry with Tally's exact names
+  // each entry with Tally's exact names (one waiting for an answer about a ledger is held by the caller until then)
   const out = [];
   for (const v of vouchers) {
     if (held.has(v.id)) continue;
-    const x = S(v.xml);
+    const per = seen.plan.get(v.id) || new Map(), x = S(v.xml);
     const y = x.replace(RE_LED, (all, tag, raw) => {
-      const n = unxml(raw).trim(), r = n && resolveMaster(ix, n);
-      if (!r || r.ambiguous || r.how === "exact" || r.name === raw) return all;
+      const n = unxml(raw).trim(), r = per.get(n);
+      if (!r || r.how === "exact" || r.name === n) return all;
       const k = n + "\u0000" + r.name; if (!mappedSet.has(k)) { mappedSet.add(k); mapped.push({ from: n, to: r.name, how: r.how }); }
       return "<" + tag + ">" + toxml(r.name) + "</" + tag + ">";
-    }).replace(RE_EMP, (all, raw) => { const n = unxml(raw).trim(), r = emp && n && resolveName(emp, n); return r && !r.ambiguous && r.how !== "exact" ? "<EMPLOYEENAME>" + toxml(r.name) + "</EMPLOYEENAME>" : all; });
-    out.push(y === x ? v : Object.assign({}, v, { xml: y }));
+    }).replace(RE_EMP, (all, raw) => { const n = unxml(raw).trim(), r = emp && n && resolveName(emp, n); return r && r.name && r.how !== "exact" ? "<EMPLOYEENAME>" + toxml(r.name) + "</EMPLOYEENAME>" : all; });
+    const notes = created.filter((c) => c.note && x.includes(">" + toxml(c.name) + "<")).map((c) => c.note);
+    out.push(y === x && !notes.length ? v : Object.assign({}, v, { xml: y }, notes.length ? { note: notes.join(" ") } : {}));
   }
-  return done(Object.assign({}, payload, { masters: masters.concat(add), vouchers: out }), { results, mapped, created });
+  return done(Object.assign({}, payload, { masters: masters.concat(add), vouchers: out }), { results, mapped, created, ask });
 }
-// the words for a posting's note: "Ledgers created in Tally first: X (Sundry Creditors); Y under Indirect Expenses (check its group)"
+// the words for a posting's note: "Created in Tally first: X (Sundry Creditors)."
 export function createdWords(created) {
   if (!created || !created.length) return "";
-  return "Created in Tally first: " + created.map((c) => c.name + " (" + c.group + (c.lastResort ? ": check its group in Tally" : "") + ")").join("; ") + ".";
+  return "Created in Tally first: " + created.map((c) => c.name + " (" + c.group + ")").join("; ") + ".";
 }

@@ -1,106 +1,114 @@
-// node run_presend.mjs - the check before anything goes to Tally (app/src/lib/preSend.js, next-no-exceptions), made-up
-// names only:
-//   1. a name written differently (case, spaces, punctuation, &/and, M/s, Pvt Ltd/Private Limited, a renamed ledger's old
-//      name, a short "SUSPENS") goes with Tally's exact name, and NEVER creates a near-same ledger;
-//   2. two of Tally's ledgers alike: held back with both names, nothing guessed, nothing sent for it;
-//   3. a ledger truly missing is created first in the same posting: Suspense A/c, the group its name tells, Sundry
-//      Debtors / Creditors by the party's role, Indirect Expenses only as a last resort (said so); a master the posting
-//      already carries is not added twice;
-//   4. FinCom's copy read again only when something is missing; a ledger the fresh copy has is not created;
-//   5. XML escaping kept (&amp;, character references); payroll employees mapped to Tally's spelling;
-//   6. speed: 1,000 entries against 5,000 ledgers, measured (no check vs the check), and no refresh when all exist.
-import { preSend, nameKey, masterIndex, resolveName, groupFor, toxml } from "../app/src/lib/preSend.js";
+// node run_presend.mjs - the check before anything goes to Tally (app/src/lib/preSend.js, next-no-exceptions; the review
+// of d022969f8), made-up names only:
+//   1. a name written differently goes with Tally's exact name only when that ledger is of the kind the line needs;
+//      never a near-duplicate; digits keep their separators; accents folded; two that fit: held;
+//   2. a ledger the same posting creates wins over a look-alike Tally has;
+//   3. SUSPENS: the one ledger under Suspense A/c whatever its name; none or two: held; never created;
+//   4. a missing ledger created with no question only when its group is certain (a party of a sale/receipt: Sundry
+//      Debtors, with its GSTIN and state; of a purchase/payment: Sundry Creditors; an expense-named ledger: Indirect
+//      Expenses, noted); anything else (bank, tax, income, a Contra, a type of no known kind) asked, a group preselected;
+//   5. the copy read again only when something is missing; deleted ledgers' old names never used; the index kept by content;
+//   6. payroll pay heads never created; employees to Tally's spelling;
+//   7. speed: 1,000 entries against 5,001 ledgers, O(n).
+import { preSend, nameKey, masterIndex, toxml } from "../app/src/lib/preSend.js";
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
-const mx = ({ name, group }) => '<LEDGER NAME="' + toxml(name) + '" ACTION="Create">\n<NAME.LIST>\n<NAME>' + toxml(name) + "</NAME>\n</NAME.LIST>\n<PARENT>" + toxml(group) + "</PARENT>\n</LEDGER>\n";
-const guess = (n) => (/\brent\b/i.test(n) ? "Indirect Expenses" : /\btds\b/i.test(n) ? "Duties & Taxes" : "");
-const vch = (id, type, party, others) => ({ id, xml: '<VOUCHER VCHTYPE="' + type + '" ACTION="Create">\n<DATE>20261101</DATE>\n<VOUCHERTYPENAME>' + type + "</VOUCHERTYPENAME>\n<PARTYLEDGERNAME>" + toxml(party) + "</PARTYLEDGERNAME>\n" +
-  [party].concat(others).map((n, i) => "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>" + toxml(n) + "</LEDGERNAME>\n<AMOUNT>" + (i ? "100.00" : "-100.00") + "</AMOUNT>\n</ALLLEDGERENTRIES.LIST>\n").join("") + "</VOUCHER>\n" });
-const LEDGERS = [{ name: "Alpha Traders Private Limited", group: "Sundry Creditors" }, { name: "Beta & Sons", group: "Sundry Debtors" }, { name: "Gamma Co.", group: "Sundry Debtors" },
-  { name: "HDFC Sample Bank", group: "Bank Accounts" }, { name: "Suspense", group: "Suspense A/c" }, { name: "Délta Décor", group: "Sundry Creditors" }, { name: "Omega Supplies", group: "Sundry Creditors", was: ["Omega Supply Co"] },
-  { name: "Kappa Pvt Ltd", group: "Sundry Debtors" }, { name: "K.A.P.P.A. Private Limited", group: "Sundry Debtors" }, { name: "Sales 5%", group: "Sales Accounts" }, { name: "Sales 12%", group: "Sales Accounts" }];
-const ledgersOf = (xml) => Array.from(xml.matchAll(/<(?:PARTY)?LEDGERNAME>([^<]*)</g)).map((m) => m[1]);
+const mx = ({ name, group, gstin }) => '<LEDGER NAME="' + toxml(name) + '" ACTION="Create">\n<NAME.LIST>\n<NAME>' + toxml(name) + "</NAME>\n</NAME.LIST>\n<PARENT>" + toxml(group) + "</PARENT>\n" + (gstin ? "<PARTYGSTIN>" + gstin + "</PARTYGSTIN>\n" : "") + "</LEDGER>\n";
+const guess = (n) => (/\b(rent|electricity)\b/i.test(n) ? "Indirect Expenses" : /\b(tds|gst|igst)\b/i.test(n) ? "Duties & Taxes" : "");
+// a voucher: its party (the party tag and a line), other lines; o.bank: the line with a bank allocation
+const vch = (id, type, party, others, o = {}) => ({ id, xml: '<VOUCHER VCHTYPE="' + type + '" ACTION="Create">\n<DATE>20261101</DATE>\n<VOUCHERTYPENAME>' + type + "</VOUCHERTYPENAME>\n" +
+  (o.gstin ? "<PARTYGSTIN>" + o.gstin + "</PARTYGSTIN>\n<STATENAME>" + o.state + "</STATENAME>\n" : "") + (party ? "<PARTYLEDGERNAME>" + toxml(party) + "</PARTYLEDGERNAME>\n" : "") +
+  [party].concat(others).filter(Boolean).map((n, i) => "<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>" + toxml(n) + "</LEDGERNAME>\n<ISDEEMEDPOSITIVE>" + (i ? "No" : "Yes") + "</ISDEEMEDPOSITIVE>\n<AMOUNT>" + (i ? "100.00" : "-100.00") + "</AMOUNT>\n" + (o.bank === n ? "<BANKALLOCATIONS.LIST>\n<AMOUNT>100.00</AMOUNT>\n</BANKALLOCATIONS.LIST>\n" : "") + "</ALLLEDGERENTRIES.LIST>\n").join("") + "</VOUCHER>\n" });
+const L = [{ name: "Alpha Traders Private Limited", group: "Sundry Creditors" }, { name: "Beta & Sons", group: "Sundry Debtors" }, { name: "Gamma Co.", group: "Sundry Debtors" },
+  { name: "HDFC Sample Bank", group: "Bank Accounts" }, { name: "Axis Sample Bank Limited", group: "Bank Accounts" }, { name: "Odd Suspense Head", group: "Suspense A/c" },
+  { name: "cafe d souza", group: "Sundry Debtors" }, { name: "Omega Supplies", group: "Sundry Creditors", was: ["Omega Supply Co"] }, { name: "Gone Ledger", group: "Sundry Creditors", was: ["Old Gone Name"], deleted: true },
+  { name: "Kappa Pvt Ltd", group: "Sundry Debtors" }, { name: "K.A.P.P.A. Private Limited", group: "Sundry Debtors" }, { name: "Sales 5%", group: "Sales Accounts" }, { name: "GST 15%", group: "Duties & Taxes" },
+  { name: "A.B.C. Traders", group: "Sundry Creditors" }, { name: "Unit 12", group: "Indirect Expenses" }];
+const names = (xml) => Array.from(xml.matchAll(/<(?:PARTY)?LEDGERNAME>([^<]*)</g)).map((m) => m[1]);
+const run = (vs, extra = {}) => preSend({ masters: extra.masters || [], vouchers: vs, ledger: extra.ledger }, Object.assign({ ledgers: L, masterXml: mx, groupGuess: guess }, extra.ctx || {}));
 
-// 1. normalised matches go with Tally's exact name; nothing created
+// 1. names written differently, by the line's kind
 {
-  const p = { company: "Sample Co", masters: [], vouchers: [
-    vch("v1", "Payment", "ALPHA TRADERS PVT. LTD.", ["HDFC Sample Bank"]), vch("v2", "Receipt", "M/s Beta and Sons", ["hdfc  sample bank"]),
-    vch("v3", "Sales", "GAMMA CO", ["Sales 5%"]), vch("v4", "Payment", "SUSPENS", ["HDFC Sample Bank"]), vch("v5", "Payment", "Delta Decor".replace("e", "é").replace("Decor", "Décor"), ["HDFC Sample Bank"]),
-    vch("v6", "Payment", "Omega Supply Co", ["HDFC Sample Bank"]), vch("v7", "Sales", "Gamma Co.", ["Sales 12%"])] };
-  const r = await preSend(p, { ledgers: LEDGERS, masterXml: mx, groupGuess: guess });
-  const L = r.payload.vouchers.map((v) => ledgersOf(v.xml));
-  ok(r.created.length === 0 && r.payload.masters.length === 0, "nothing created for names Tally has, written differently (created " + JSON.stringify(r.created) + ")");
-  ok(L[0][0] === "Alpha Traders Private Limited" && L[0][2] === "HDFC Sample Bank", "Pvt. Ltd. -> Tally's Private Limited: " + L[0][0]);
-  ok(L[1][0] === "Beta &amp; Sons" && L[1][2] === "HDFC Sample Bank", "M/s, 'and' for '&', case and spaces -> Beta &amp; Sons, HDFC Sample Bank: " + L[1].join(" | "));
-  ok(L[2][0] === "Gamma Co." && L[2][2] === "Sales 5%", "a missing dot -> Gamma Co.; Sales 5% untouched: " + L[2].join(" | "));
-  ok(L[3][0] === "Suspense", "SUSPENS -> Tally's one suspense ledger (no second suspense ledger): " + L[3][0]);
-  ok(L[4][0] === toxml("Délta Décor"), "accents kept as character references: " + L[4][0]);
-  ok(L[5][0] === "Omega Supplies", "a renamed ledger's old name -> its name now: " + L[5][0]);
-  ok(r.payload.vouchers[6] === p.vouchers[6], "an entry with Tally's exact names is sent untouched (the same object)");
-  ok(r.mapped.length >= 6 && r.results.length === 0, "the mapping is said (" + r.mapped.length + " names), nothing held");
+  const r = await run([vch("v1", "Payment", "ALPHA TRADERS PVT. LTD.", ["hdfc  sample bank"], { bank: "hdfc  sample bank" }), vch("v2", "Receipt", "M/s Beta and Sons", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }),
+    vch("v3", "Sales", "GAMMA CO", ["Sales 5%"]), vch("v4", "Sales", "Café D'Souza", ["Sales 5%"]), vch("v5", "Payment", "Omega Supply Co", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })]);
+  const N = r.payload.vouchers.map((v) => names(v.xml));
+  ok(N[0][0] === "Alpha Traders Private Limited" && N[0][2] === "HDFC Sample Bank", "Pvt. Ltd. -> Private Limited; the bank side's spacing -> the bank ledger: " + N[0].join(" | "));
+  ok(N[1][0] === "Beta &amp; Sons" && N[2][0] === "Gamma Co." && N[4][0] === "Omega Supplies", "M/s, and/&, a dot, a renamed ledger's old name: " + [N[1][0], N[2][0], N[4][0]].join(" | "));
+  ok(N[3][0] === "cafe d souza", "accents folded: Café D'Souza -> cafe d souza (" + N[3][0] + ")");
+  ok(!r.created.length && !r.ask.length && !r.results.length, "nothing created, asked or held");
+  ok(nameKey("GST 1.5%") !== nameKey("GST 15%") && nameKey("Unit 1-2") !== nameKey("Unit 12"), "digits keep their separators: GST 1.5% / 15%, Unit 1-2 / 12");
+  const g = await run([vch("g1", "Journal", "", ["GST 1.5%", "Unit 1-2"])]);
+  ok(!g.mapped.length && g.ask.map((a) => a.name).join() === "GST 1.5%,Unit 1-2", "GST 1.5% and Unit 1-2 are not moved to GST 15% / Unit 12 (asked instead): " + g.ask.map((a) => a.name).join());
+  const a = await run([vch("a1", "Sales", "AXIS SAMPLE BANK LTD", ["Sales 5%"])]);
+  ok(!a.mapped.length && a.ask.length === 1 && a.ask[0].name === "AXIS SAMPLE BANK LTD", "a party “Axis Sample Bank Ltd” is never moved to the bank ledger Axis Sample Bank Limited (asked)");
+  const k = await run([vch("k1", "Sales", "KAPPA PRIVATE LIMITED", ["Sales 5%"]), vch("k2", "Sales", "Gamma Co.", ["Sales 5%"])]);
+  ok(k.payload.vouchers.map((v) => v.id).join() === "k2" && k.results.length === 1 && /Kappa Pvt Ltd/.test(k.results[0].message) && /K\.A\.P\.P\.A\. Private Limited/.test(k.results[0].message), "two that fit: held, both named: " + (k.results[0] || {}).message);
 }
-// 1b. never a near-duplicate: names that only look alike stay two (Sales 5% vs Sales 12%), a name whose key differs is created, not mapped
+// 2. the posting's own new ledger wins over a look-alike Tally has (in another group)
 {
-  ok(nameKey("Sales 5%") !== nameKey("Sales 12%") && nameKey("Alpha Traders Pvt Ltd") === nameKey("ALPHA TRADERS PRIVATE LIMITED") && nameKey("M/s. Beta & Sons") === nameKey("beta and sons"), "the key: only case, spaces, punctuation, &/and, M/s, Pvt/Ltd");
-  const ix = masterIndex(LEDGERS);
-  ok(resolveName(ix, "Kappa Private Limited").ambiguous === true, "two of Tally's ledgers alike (Kappa Pvt Ltd, K.A.P.P.A. Private Limited): ambiguous, never guessed");
-  const r = await preSend({ masters: [], vouchers: [vch("a1", "Sales", "KAPPA PVT LTD.", ["Sales 5%"]), vch("a2", "Sales", "Gamma Co.", ["Sales 5%"])] }, { ledgers: LEDGERS, masterXml: mx });
-  ok(r.payload.vouchers.length === 1 && r.payload.vouchers[0].id === "a2" && r.results.length === 1 && r.results[0].id === "a1" && /Kappa Pvt Ltd/.test(r.results[0].message) && /K\.A\.P\.P\.A\. Private Limited/.test(r.results[0].message) && r.created.length === 0,
-    "the ambiguous entry held back with both of Tally's names, the other sent: " + (r.results[0] || {}).message);
+  const r = await run([vch("o1", "Sales", "ABC Traders", ["Sales 5%"])], { masters: [{ id: "led:ABC Traders", xml: mx({ name: "ABC Traders", group: "Sundry Debtors" }) }] });
+  ok(names(r.payload.vouchers[0].xml)[0] === "ABC Traders" && !r.mapped.length && !r.created.length, "a new “ABC Traders” (Debtors) is not moved to Tally's “A.B.C. Traders” (Creditors)");
 }
-// 3. a truly missing ledger: created first, its group by name and role
+// 3. SUSPENS
 {
-  const p = { masters: [{ id: "led:Already Coming", xml: mx({ name: "Already Coming", group: "Sundry Creditors" }) }], vouchers: [
-    vch("m1", "Sales", "New Customer One", ["Sales 5%"]), vch("m2", "Purchase", "New Supplier One", ["Sales 5%"]), vch("m3", "Payment", "New Vendor Two", ["HDFC Sample Bank"]),
-    vch("m4", "Journal", "Office Rent Delhi", ["Zeta Widgets"]), vch("m5", "Payment", "Already Coming", ["HDFC Sample Bank"]), vch("m6", "Payment", "TDS on Contract 194C", ["HDFC Sample Bank"])] };
-  const r = await preSend(p, { ledgers: LEDGERS.filter((l) => l.name !== "Suspense"), masterXml: mx, groupGuess: guess });
-  const g = Object.fromEntries(r.created.map((c) => [c.name, c.group + (c.lastResort ? "!" : "")]));
-  ok(g["New Customer One"] === "Sundry Debtors" && g["New Supplier One"] === "Sundry Creditors" && g["New Vendor Two"] === "Sundry Creditors", "parties: Sundry Debtors (sale), Sundry Creditors (purchase, payment): " + JSON.stringify(g));
-  ok(g["Office Rent Delhi"] === "Indirect Expenses" && g["TDS on Contract 194C"] === "Duties & Taxes", "the group its name tells (groupGuess)");
-  ok(g["Zeta Widgets"] === "Indirect Expenses!", "Indirect Expenses only as a last resort, marked so");
-  ok(!("Already Coming" in g) && r.payload.masters.filter((m) => /Already Coming/.test(m.xml)).length === 1, "a master the posting already carries is not added twice");
-  ok(r.payload.masters.length === 1 + r.created.length && r.payload.masters.slice(1).every((m) => /^<LEDGER NAME=/.test(m.xml) && /^led:/.test(m.id)), "the new ledgers go as LEDGER masters in the same posting, ahead of the vouchers");
-  const s = await preSend({ masters: [], vouchers: [vch("s1", "Payment", "SUSPENS", ["HDFC Sample Bank"])] }, { ledgers: LEDGERS.filter((l) => l.name !== "Suspense"), masterXml: mx });
-  ok(s.created.length === 1 && s.created[0].group === "Suspense A/c", "no suspense ledger in Tally: SUSPENS created under Suspense A/c");
+  const r = await run([vch("s1", "Payment", "SUSPENS", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })]);
+  ok(names(r.payload.vouchers[0].xml)[0] === "Odd Suspense Head" && !r.created.length, "SUSPENS -> the one ledger under Suspense A/c, whatever its name");
+  const none = await run([vch("s2", "Payment", "SUSPENS", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })], { ctx: { ledgers: L.filter((l) => l.group !== "Suspense A/c") } });
+  ok(!none.payload.vouchers.length && !none.created.length && !none.ask.length && /no ledger under Suspense A\/c/.test(none.results[0].message), "no ledger under Suspense A/c: held, said, nothing created: " + none.results[0].message);
+  const two = await run([vch("s3", "Payment", "Suspence", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })], { ctx: { ledgers: L.concat([{ name: "Suspense", group: "Suspense A/c" }]) } });
+  ok(!two.payload.vouchers.length && /2 ledgers under Suspense A\/c/.test(two.results[0].message), "two under Suspense A/c: held: " + two.results[0].message);
 }
-// 4. the copy read again only when something is missing
+// 4. a missing ledger: created only when its group is certain; else asked once, a group preselected
+{
+  const r = await run([vch("c1", "Sales", "New Customer One", ["Sales 5%"], { gstin: "07AAAAA0000A1Z5", state: "Delhi" }), vch("c2", "Purchase", "New Supplier One", ["Sales 5%"]),
+    vch("c3", "Payment", "New Vendor Two", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }), vch("c4", "Receipt", "New Payer Three", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }),
+    vch("c5", "Journal", "", ["Office Rent Delhi", "Zeta Widgets"]), vch("c6", "Payment", "Output IGST 18", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }),
+    vch("c7", "Contra", "New Cash Box", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }), vch("c8", "Misc Made Up", "Someone Made Up", ["Unit 12"]),
+    vch("c9", "Sales UP", "Up Customer", ["Sales 5%"])], { ctx: { baseOf: (t) => (t === "Sales UP" ? "sale" : "") } });
+  const g = Object.fromEntries(r.created.map((c) => [c.name, c.group])), q = Object.fromEntries(r.ask.map((c) => [c.name, c.group]));
+  ok(g["New Customer One"] === "Sundry Debtors" && g["Up Customer"] === "Sundry Debtors" && g["New Payer Three"] === "Sundry Debtors", "a party of a sale / a receipt (by the type's base kind, Sales UP too): Sundry Debtors, no question: " + JSON.stringify(g));
+  ok(g["New Supplier One"] === "Sundry Creditors" && g["New Vendor Two"] === "Sundry Creditors", "a party of a purchase / a payment: Sundry Creditors, no question");
+  const cx = (r.payload.masters.find((m) => /New Customer One/.test(m.xml)) || {}).xml || "";
+  ok(/<PARTYGSTIN>07AAAAA0000A1Z5<\/PARTYGSTIN>/.test(cx) && /<LEDSTATENAME>Delhi<\/LEDSTATENAME>/.test(cx), "the party's GSTIN and state from the entry");
+  ok(g["Office Rent Delhi"] === "Indirect Expenses" && (r.payload.vouchers.find((v) => v.id === "c5") || {}).note === "FinCom made ledger Office Rent Delhi under Indirect Expenses; move it if needed.", "an expense-named ledger: Indirect Expenses, the entry noted");
+  ok(q["Zeta Widgets"] === "Indirect Expenses" && q["Output IGST 18"] === "Duties & Taxes" && "New Cash Box" in q && "Someone Made Up" in q && !("Zeta Widgets" in g),
+    "asked (a group preselected): a ledger of no known kind, a tax ledger (never made silently), a Contra's ledger, a voucher type of no known kind: " + JSON.stringify(q));
+  ok(r.ask.every((a) => a.ids.length && typeof a.xml === "function" && /<PARENT>Sundry Creditors<\/PARENT>/.test(a.xml("Sundry Creditors"))), "each question carries its entries and makes its LEDGER master with the group chosen");
+}
+// 5. refresh; deleted ledgers; the index kept by content
 {
   let calls = 0;
-  const fresh = LEDGERS.concat([{ name: "Made In Tally Today", group: "Sundry Creditors" }]);
-  const r = await preSend({ masters: [], vouchers: [vch("f1", "Payment", "MADE IN TALLY TODAY", ["HDFC Sample Bank"])] }, { ledgers: LEDGERS, masterXml: mx, refresh: async () => { calls++; return fresh; } });
-  ok(calls === 1 && r.created.length === 0 && ledgersOf(r.payload.vouchers[0].xml)[0] === "Made In Tally Today", "missing in the copy, there after reading it again: used, not created (refresh " + calls + ")");
-  calls = 0;
-  await preSend({ masters: [], vouchers: [vch("f2", "Payment", "Gamma Co.", ["HDFC Sample Bank"])] }, { ledgers: LEDGERS, masterXml: mx, refresh: async () => { calls++; return fresh; } });
-  ok(calls === 0, "everything there: no refresh, nothing asked of anyone");
-  const e = await preSend({ masters: [], vouchers: [vch("f3", "Payment", "Anything", ["X"])] }, { ledgers: [], masterXml: mx });
-  ok(e.payload.vouchers[0].xml === vch("f3", "Payment", "Anything", ["X"]).xml && !e.created.length, "the copy empty or unknown: sent as it was (Tally decides)");
+  const fresh = L.concat([{ name: "Made In Tally Today", group: "Sundry Creditors" }]);
+  const r = await run([vch("f1", "Payment", "MADE IN TALLY TODAY", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })], { ctx: { refresh: async () => { calls++; return fresh; } } });
+  ok(calls === 1 && !r.created.length && names(r.payload.vouchers[0].xml)[0] === "Made In Tally Today", "missing in the copy, there after reading it again: used, not created");
+  calls = 0; await run([vch("f2", "Payment", "Gamma Co.", ["HDFC Sample Bank"])], { ctx: { refresh: async () => { calls++; return fresh; } } });
+  ok(calls === 0, "everything there: no re-read");
+  const d = await run([vch("f3", "Payment", "Old Gone Name", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })]);
+  ok(names(d.payload.vouchers[0].xml)[0] === "Old Gone Name" && d.created.some((c) => c.name === "Old Gone Name"), "a deleted ledger's old name is never used");
+  ok(masterIndex(L.slice()) === masterIndex(L.slice()) && masterIndex(L) !== masterIndex(L.concat([{ name: "One More", group: "Sundry Debtors" }])), "the index kept by the list's content, not the array");
+  const same = L.map((l) => Object.assign({}, l)); same[0] = Object.assign({}, same[0], { group: "Sundry Debtors" });
+  ok(masterIndex(same) !== masterIndex(L), "a group changed (same names, same length): indexed again");
 }
-// 5. payroll employees to Tally's spelling
+// 6. payroll
 {
-  const x = '<VOUCHER VCHTYPE="Payroll" ACTION="Create">\n<CATEGORYENTRY.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<EMPLOYEEENTRIES.LIST>\n<EMPLOYEENAME>demo  person</EMPLOYEENAME>\n</EMPLOYEEENTRIES.LIST>\n<EMPLOYEEENTRIES.LIST>\n<EMPLOYEENAME>New Joiner</EMPLOYEENAME>\n</EMPLOYEEENTRIES.LIST>\n</CATEGORYENTRY.LIST>\n<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>HDFC Sample Bank</LEDGERNAME>\n</ALLLEDGERENTRIES.LIST>\n</VOUCHER>\n';
-  const r = await preSend({ masters: [], vouchers: [{ id: "p1", xml: x }] }, { ledgers: LEDGERS, employees: [{ name: "Demo Person" }], masterXml: mx });
-  const r2 = await preSend({ masters: [], vouchers: [{ id: "p2", xml: x.replace("HDFC Sample Bank", "Basic Pay Made Up") }] }, { ledgers: LEDGERS, employees: [{ name: "Demo Person" }], masterXml: mx });
-  ok(!r2.created.length && !r2.payload.masters.length, "a payroll voucher's pay head missing from the copy: never created as a plain ledger");
-  ok(/<EMPLOYEENAME>Demo Person<\/EMPLOYEENAME>/.test(r.payload.vouchers[0].xml) && /<EMPLOYEENAME>New Joiner</.test(r.payload.vouchers[0].xml) && !r.results.length, "an employee written differently -> Tally's spelling; one the copy lacks is the payroll page's own check (not held here)");
+  const x = '<VOUCHER VCHTYPE="Payroll" ACTION="Create">\n<CATEGORYENTRY.LIST>\n<CATEGORY>Primary Cost Category</CATEGORY>\n<EMPLOYEEENTRIES.LIST>\n<EMPLOYEENAME>demo  person</EMPLOYEENAME>\n</EMPLOYEEENTRIES.LIST>\n</CATEGORYENTRY.LIST>\n<ALLLEDGERENTRIES.LIST>\n<LEDGERNAME>Basic Pay Made Up</LEDGERNAME>\n</ALLLEDGERENTRIES.LIST>\n</VOUCHER>\n';
+  const r = await preSend({ masters: [], vouchers: [{ id: "p1", xml: x }] }, { ledgers: L, employees: [{ name: "Demo Person" }], masterXml: mx });
+  ok(!r.created.length && !r.ask.length && /<EMPLOYEENAME>Demo Person</.test(r.payload.vouchers[0].xml), "a pay head missing: never made a plain ledger; the employee to Tally's spelling");
 }
-// 6. speed: 1,000 entries, 5,000 ledgers
+// 7. speed
 {
   const big = []; for (let i = 0; i < 5000; i++) big.push({ name: "Sample Party " + i + " Private Limited", group: "Sundry Creditors" });
   big.push({ name: "HDFC Sample Bank", group: "Bank Accounts" });
-  const vs = []; for (let i = 0; i < 1000; i++) vs.push(vch("b" + i, i % 2 ? "Payment" : "Receipt", i % 10 === 0 ? "SAMPLE PARTY " + i + " PVT LTD" : "Sample Party " + i + " Private Limited", ["HDFC Sample Bank"]));
+  const vs = []; for (let i = 0; i < 1000; i++) vs.push(vch("b" + i, i % 2 ? "Payment" : "Receipt", i % 10 === 0 ? "SAMPLE PARTY " + i + " PVT LTD" : "Sample Party " + i + " Private Limited", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }));
   const now = () => performance.now();
-  // before: the posting as it went (the payload copied as Bridge.post does), no check
-  let t = now(); for (let k = 0; k < 5; k++) Object.assign({}, { masters: [], vouchers: vs.map((v) => v) }); const before = (now() - t) / 5;
-  let calls = 0; masterIndex(big);    // the index is built once per list (kept while the list is the same)
-  t = now(); let r; for (let k = 0; k < 5; k++) r = await preSend({ masters: [], vouchers: vs }, { ledgers: big, masterXml: mx, refresh: async () => { calls++; return big; } }); const after = (now() - t) / 5;
-  const big2 = big.slice(); t = now(); await preSend({ masters: [], vouchers: vs }, { ledgers: big2, masterXml: mx }); const cold = now() - t;
-  console.log("  speed: 1,000 entries, 5,001 ledgers: before (no check) " + before.toFixed(2) + " ms, after " + after.toFixed(2) + " ms a posting (index kept), " + cold.toFixed(2) + " ms with the index built");
-  ok(r.mapped.length === 100 && !r.created.length && calls === 0, "100 names mapped, none created, no refresh");
-  ok(after < 150 && cold < 300, "the check stays small: " + after.toFixed(1) + " ms (index kept), " + cold.toFixed(1) + " ms (index built)");
-  // linear: twice the entries, about twice the time (not the square)
+  masterIndex(big);
+  let t = now(), r; for (let k = 0; k < 5; k++) r = await preSend({ masters: [], vouchers: vs }, { ledgers: big, masterXml: mx }); const after = (now() - t) / 5;
+  const big2 = big.concat([{ name: "X Made Up", group: "Y" }]); t = now(); await preSend({ masters: [], vouchers: vs }, { ledgers: big2, masterXml: mx }); const cold = now() - t;
+  console.log("  speed: 1,000 entries, 5,001 ledgers: " + after.toFixed(2) + " ms (index kept), " + cold.toFixed(2) + " ms (index built)");
+  ok(r.mapped.length === 100 && !r.created.length && !r.ask.length, "100 names mapped, none created or asked (" + r.mapped.length + ")");
+  ok(after < 30 && cold < 60, "under 30 ms a 1,000-entry posting (" + after.toFixed(1) + " ms)");
   const vs2 = vs.concat(vs.map((v) => Object.assign({}, v, { id: v.id + "x" }))); t = now(); for (let k = 0; k < 5; k++) await preSend({ masters: [], vouchers: vs2 }, { ledgers: big, masterXml: mx }); const after2 = (now() - t) / 5;
-  ok(after2 < after * 3.5 + 5, "2,000 entries take about twice 1,000 (" + after2.toFixed(1) + " vs " + after.toFixed(1) + " ms): O(n)");
+  ok(after2 < after * 3.5 + 5, "2,000 entries about twice 1,000 (" + after2.toFixed(1) + " vs " + after.toFixed(1) + " ms): O(n)");
 }
-ok(groupFor("Suspence", { party: true, type: "Payment" }).group === "Suspense A/c", "groupFor: a suspense name -> Suspense A/c");
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);

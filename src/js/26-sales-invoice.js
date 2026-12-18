@@ -142,8 +142,9 @@ const salesCheckSafe = PostRun.keep(function* (list){
   // (the same entry FinCom posted itself, salesDupOf: In Tally quietly, never posted twice; it needs no copy)
   list.forEach(v => { const o = v.status !== "intally" && salesDupOf(v); if (!o) return;
     v.status = "intally"; v.matchedAt = new Date().toISOString(); v.postNote = "Already in Tally"; v.postError = ""; v.tallyMatch = {key: "fincom:" + o.id, date: String(o.date || "").replace(/-/g, ""), number: o.number, type: o.type, party: o.party, amount: o.amount}; });
+  SL().copySeen = null;   // (the review of d022969f8: only this run's read of the copy holds an invoice by its number)
   try { yield salesCheckTally(list, dupCopy); }
-  catch (e){ list.forEach(v => { v.copyCheck = {note: DUP_NOT_CHECKED, off: true}; }); return; }
+  catch (e){ SL().copySeen = null; list.forEach(v => { v.copyCheck = {note: DUP_NOT_CHECKED, off: true}; }); return; }
   salesNumberTaken(list);
   const at = salesCopyAt(co.id);
   if (at && Date.now() - Date.parse(at) <= SALES_COPY_OLD) return;
@@ -152,20 +153,25 @@ const salesCheckSafe = PostRun.keep(function* (list){
 });
 // next-no-exceptions (staging, 7-Dec-2026: 19 invoices numbered INV/2026-27/0439 to 0459 sent while Tally already had
 // those numbers on other invoices of FinCom's earlier posting; 13-Nov-2026: 16 invoices sent again dated a day later,
-// Tally holding them by number): an invoice whose number Tally already has on ANOTHER entry of the same voucher type
-// (FinCom's copy read just before, salesCheckTally's vouchers: the same entry is In Tally there, quietly) is never sent for
-// Tally to set aside as a duplicate number. Held in review with what Tally has; nothing is read again for it
+// Tally holding them by number): an invoice whose number Tally already has on ANOTHER entry of the same voucher type is
+// held before sending, so Tally does not set it aside. Only by this run's read of FinCom's copy (salesCheckTally's
+// vouchers; none read: nothing held), never an entry a person said is not this invoice's (salesNotOf), the numbers
+// compared as Tally compares them (the whole number, its zeros and separators kept; letter case aside). FinCom does not
+// know whether the type prevents duplicates, so the words say "held so it is not set aside"; Send anyway (v.dupNoOk set
+// to the number) sends it as it is
 function salesNumberTaken(list){
   const seen = (SL() && SL().copySeen) || [], lc = s => String(s || "").toLowerCase().trim();
   if (!seen.length) return 0;
-  const by = new Map(); seen.forEach(x => { const k = normInvNo(x.number); if (k) (by.get(k) || by.set(k, []).get(k)).push(x); });
+  const by = new Map(); seen.forEach(x => { const k = lc(x.number); if (k) (by.get(k) || by.set(k, []).get(k)).push(x); });
   let n = 0;
-  list.forEach(v => { if (v.status !== "ready") return;
-    const x = (by.get(normInvNo(v.x.number)) || []).find(t => !t.type || lc(t.type) === lc(salesVt(v.x)));
+  list.forEach(v => { if (v.status !== "ready" || (v.dupNoOk && v.dupNoOk === v.x.number)) return;
+    const not = salesNotOf(v), no = lc(v.x.number);
+    if (not.includes("num:" + normInvNo(v.x.number))) return;
+    const x = (by.get(no) || []).find(t => (!t.type || lc(t.type) === lc(salesVt(v.x))) && !not.includes(salesTallyKey(t)));
     if (!x) return;
     v.status = "review"; v.dupNo = {number: String(x.number || ""), date: String(x.date || ""), party: String(x.party || ""), type: String(x.type || "")};
-    v.postError = "Not sent: Tally already has " + (x.type || "an entry") + " no. " + (x.number || v.x.number) + (x.party ? " for " + x.party : "") + (x.date ? " dated " + fmtDate(String(x.date).replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3")) : "") +
-      ", a different entry. Give this invoice its own number (Tally refuses a second voucher with the same number), or mark it In Tally if it is that entry.";
+    v.postError = "Not sent: Tally already has an entry numbered " + (x.number || v.x.number) + (x.type ? " (" + x.type + (x.party ? ", " + x.party : "") + (x.date ? ", " + fmtDate(String(x.date).replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3")) : "") + ")" : "") +
+      "; FinCom held this one so it isn't set aside \u2014 renumber, or press Send anyway.";
     mapInvoice(v); n++; });
   return n;
 }
