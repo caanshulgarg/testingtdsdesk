@@ -94,6 +94,9 @@ window.loadPart = (k, q) => (k === "gst9" ? import("./screens/gst/Annual.jsx") :
 setTimeout(() => { try { window.loadPart("bankdecide", true).catch(() => {}); } catch (e) { /* asked for again when needed */ } }, 0);
 // next-fix-auto-masters: the client's ledger list asked of the bridge again by itself (lib/autoMasters.js), once the page is up
 setTimeout(() => { import("./lib/autoMasters.js").catch(() => {}); }, 0);
+// next-fix-asst-hang: the books read as text a slice at a time for the pass that sends a client's changes (lib/jsonSlices.js:
+// its BookSync.openWorkParts in place of src/js/41's), out of legacy.js; once the page is up
+setTimeout(() => { import("./lib/jsonSlices.js").catch(() => {}); }, 0);
 window.loadRegisters = () => import("./lib/registers.js").catch((e) => { staleReload(e, true); throw e; });
 // "Show FinCom the columns" (lib/bankLayout.js): loaded when a PDF statement is uploaded (readStatement, src/js/21)
 window.loadBankLayout = () => import("./lib/bankLayout.js").then((m) => m.BankLayout).catch((e) => { staleReload(e, true); throw e; });

@@ -30,7 +30,8 @@ const BookSync = {
   work(b, keys){ return JSON.parse(this.workStr(b, keys)); },
   workStr(b, keys){ const w = {}; (keys || this.keys()).forEach(k => { if (b && b[k] !== undefined) w[k] = b[k]; }); return JSON.stringify(w); },
   // the open client's work part as text, part by part ({key: its JSON}; the plain data localWork hands out is JSON.parse
-  // of each), else null; next-fix-hang-books: so a pass can tell which parts changed (BookItems.pushNow)
+  // of each), else null; next-fix-hang-books: so a pass can tell which parts changed (BookItems.pushNow). next-fix-asst-hang:
+  // app/src/lib/jsonSlices.js, fetched once the page is up, puts its own in place: the same text, a slice at a time
   workParts(b, keys){ const o = {}; (keys || this.keys()).forEach(k => { if (b && b[k] !== undefined){ const t = JSON.stringify(b[k]); if (t !== undefined) o[k] = t; } }); return o; },
   openWorkParts(cid){ return S.books && S.books.cid === cid && (!S.books.loading || S.books.cached) ? this.workParts(S.books) : null; },
   same(a, b){ return stableStr(a === undefined ? null : a) === stableStr(b === undefined ? null : b); },
