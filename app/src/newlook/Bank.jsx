@@ -12,7 +12,7 @@
 //   - Rules: today's rules (b.filter "rules"); Reconciliation: the reconciliation with Tally (BankChecks Recon).
 import { BankPage, EmptyMore, hasTrash } from "../screens/Bank.jsx";
 import UploadSay from "../parts/bank/UploadSay.jsx";
-import { BankSettings, RulesPanel } from "../parts/BankSettings.jsx";
+import { BankSettings, RulesPanel, rulesCount } from "../parts/BankSettings.jsx";
 import { Recon } from "../parts/BankChecks.jsx";
 import ListTable from "../parts/ListTable.jsx";
 import { NLSkel, Pill } from "./parts.jsx";
@@ -147,7 +147,7 @@ export default function NLBank() {
     render();
   };
   const tc = curStmt() && typeof tabCounts === "function" ? tabCounts(b.rows) : null;
-  const n = { stmts: (b.stmts || []).length, lines: tc ? tc.review : null, rules: (b.rules || []).length + (b.wrules || []).length };
+  const n = { stmts: (b.stmts || []).length, lines: tc ? tc.review : null, rules: rulesCount(b) };
   // (no box of its own: the bank page's layout, parts/bank/spacious.css, lays out the page's own boxes in #app's row)
   return <>
     <nav className="nl-tabs nl-banktabs" aria-label="Bank" data-nl-bank={tab}>

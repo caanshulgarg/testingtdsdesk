@@ -488,7 +488,10 @@ const TCloud = {
       // many at once over one connection)
       const days = {}, want = [].concat(...todo.map(ym => byMonth[ym])), text = {}, seen = {};
       let got = 0, next = 0;
-      const one = async () => { while (next < want.length){ await g(); const x = want[next++]; text[x.day] = await this.day(bk.book, x.day, x.at, seen); days[x.day] = x.at; got++;
+      // next-fix-cloudcopy (staging 18-Dec-2026, Safari: "Could not bring in the cloud copy" on every load since 10-Dec): each
+      // worker takes its day BEFORE it waits. Taken after the wait, two workers that both saw one day left took it and the one
+      // after it (undefined: "x.day"), whenever the days came from this browser's copy all at once
+      const one = async () => { while (next < want.length){ const x = want[next++]; await g(); text[x.day] = await this.day(bk.book, x.day, x.at, seen); days[x.day] = x.at; got++;
         if (got % 10 === 0 || got === want.length) say("Bringing in the books from FinCom's cloud: " + got + " of " + want.length + " days…"); } };
       const pre = fo && await fo.run({b, bk, byMonth, todo, from, to, say, p, co});
       if (pre){ want.forEach(x => { days[x.day] = x.at; }); copy = pre.copy; }
@@ -550,7 +553,7 @@ const TCloud = {
         else if (p){ meta.pre = meta.at; changed = true; await g(); await saveBooks({fromCloud: true}, b); }
         else { TallyRead.after(b, "after changes came from the cloud copy"); LK.cache = {}; changed = true; await saveBooks(); }
       }
-    } catch (e){ if (p) throw e; this.loadErr = e; toast("Could not bring in the cloud copy: " + ((e && e.message) || e)); }
+    } catch (e){ if (p) throw e; this.loadErr = e; try { console.error("[FinCom] cloud copy:", e); if (window.__fincomReport) window.__fincomReport(e, "CloudCopy"); } catch (x){} toast("Could not bring in the cloud copy: " + ((e && e.message) || e)); }
     b.catchUp = "";
     if (!quiet || changed){ f.busy = b.busy = ""; draw(); }
     if (kept && !p && window.PayLoad) await PayLoad.ensure(b, bk.book);
