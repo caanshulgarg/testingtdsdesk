@@ -28,6 +28,8 @@
 // ADJUSTMENTS: S.books.itcAdj[id] = {reg, ym, line (4A1 4A2 4A3 4A5 4B1 4B2 4D2), head, amt (+ or -), reason, by, at,
 // log, deleted?: {by, at, reason}} (one of BOOKS_KEYS; taken out = kept, marked deleted, like TDS's added deductions).
 import { ITCDec, DECS, DEC_LABEL } from "./itcSync.js";
+// ITCLock (Take now's month, the filed months' check): its own src/js file, out of legacy.js (next-zero-exceptions, size)
+import "../../../src/js/47-itc-lock.js";
 
 const H = ["igst", "cgst", "sgst", "cess"];
 export const HEADS = [["igst", "IGST"], ["cgst", "CGST"], ["sgst", "SGST"], ["cess", "Cess"]];
