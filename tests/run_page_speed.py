@@ -21,6 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 PORT = int(os.environ.get("PS_PORT") or 8615)
 ONLY = os.environ.get("PS_ONLY", "")
+# a long list's first part drawn (app/src/parts/ListTable.jsx FIRST, since 8603644f9)
+FIRST = 100
 fails, errors = [], []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
@@ -151,9 +153,11 @@ def part_c(br):
     n0 = pg.evaluate(TROWS); foot = pg.evaluate(TFOOT)
     want = pg.evaluate("() => { const r = txnFiltered(txnRowsBank()); return [r.length, money(r2(r.reduce((a, x) => a + num(x.total), 0)))]; }")
     ok(lt[0] < 1500, "20,000 lines: Transactions opened with %d ms of long tasks, the longest %d ms (within 1,500; was 1 s, 2 s a key)" % (lt[0], lt[1]))
-    ok(n0 == 300 and ("%d lines" % want[0]) in foot.replace(",", ""), "300 rows drawn, the foot counts all %d lines (%s)" % (want[0], foot[:80]))
+    # (next-size-room: the first part drawn is FIRST = 100 rows since 8603644f9 "Speed part 2" (app/src/parts/ListTable.jsx), then
+    # GROW = 300 more each time; these three expectations still said 300 for the first part)
+    ok(n0 == FIRST and ("%d lines" % want[0]) in foot.replace(",", ""), "%d rows drawn, the foot counts all %d lines (%s)" % (FIRST, want[0], foot[:80]))
     ok(want[1] in foot, "the foot's total is of every line (%s)" % want[1])
-    h = pg.evaluate("() => { const g = document.querySelector('#app [data-lt-grow]'); const f = g && g.parentElement.firstElementChild; return g ? [Math.round(g.getBoundingClientRect().height), Math.round((g.getBoundingClientRect().top - f.getBoundingClientRect().top) / 300 * (20000 - 300))] : null; }")
+    h = pg.evaluate("() => { const g = document.querySelector('#app [data-lt-grow]'); const f = g && g.parentElement.firstElementChild; return g ? [Math.round(g.getBoundingClientRect().height), Math.round((g.getBoundingClientRect().top - f.getBoundingClientRect().top) / %d * (20000 - %d))] : null; }" % (FIRST, FIRST))
     ok(h and abs(h[0] - h[1]) <= h[1] * 0.01, "the rows not drawn yet stood for by one row as tall as they are (%r)" % (h,))
     # the search: typed with every key drawn quickly, the same lines found
     box = pg.locator('#app input[aria-label="Find a transaction"]'); box.click(); t0 = pg.evaluate("() => performance.now()")
@@ -161,7 +165,7 @@ def part_c(br):
     pg.wait_for_timeout(1500); lt = pg.evaluate(LTS, t0)
     want = pg.evaluate("() => txnFiltered(txnRowsBank()).length")
     ok(lt[1] < 400, "typing in the search: the longest task %d ms (within 400; was 2 s a key), %d ms in all" % (lt[1], lt[0]))
-    ok(("%d lines" % want) in pg.evaluate(TFOOT).replace(",", "") and pg.evaluate(TROWS) == min(300, want), "the search finds the same %d lines, the foot counts them" % want)
+    ok(("%d lines" % want) in pg.evaluate(TFOOT).replace(",", "") and pg.evaluate(TROWS) == min(FIRST, want), "the search finds the same %d lines, the foot counts them" % want)
     pg.evaluate("() => { S.txnQ = ''; render(); }"); pg.wait_for_timeout(1500)
     # scrolled to: more rows come; to the end: every one, the last line last
     pg.evaluate("() => { const g = document.querySelector('#app [data-lt-grow]'); if (g) g.scrollIntoView(); }"); pg.wait_for_timeout(1200)

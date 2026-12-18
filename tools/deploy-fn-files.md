@@ -55,6 +55,7 @@ With the Supabase CLI the same files can be deployed from a checkout of that com
 | mis-run | server/mis-run/index.ts | mis-run/{handler,data,pdf}.ts, _shared/{cors.ts,misdef.js,misledger.js,misageing.js}, app/src/lib/{misCustom,misXlsx}.js |
 | zoho-books | server/zoho-books/index.ts | zoho-books/map.js, _shared/{cors.ts,names.js} |
 | gst-taxpro | server/gst-taxpro/index.ts | gst-taxpro/{automatch,filing}.ts, _shared/cors.ts |
+| gst-run | server/gst-run/index.ts | gst-run/{handler.ts,engine.js,data.ts}, _shared/{gst3b.js,gst3bprint.js,names.js,cors.ts,firmgate.ts} |
 | signup | server/signup/index.ts (deployed as index.ts + handler.ts) | handler.ts; Deno tests: `deno test server/signup/handler_test.ts` |
 
 `node tools/fn-files.js list <fn>` gives the exact list. It is the authority; this table is a guide.

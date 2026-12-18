@@ -19,6 +19,10 @@ its own file too, the first one fetched once the first page is drawn: none of it
 Purchase is opened, and Purchase then draws from it; on an ordinary line it is in before Purchase is opened (drawn at
 once, never the page's shape); offline it opens from the file the service worker kept. (Purchase puts nothing on
 globalThis: no action of the program calls into it before it is drawn.)
+next-size-room: the words of every guide (src/js/34-help-texts.js: Help.T, GUIDE.A), the seldom-used parts (src/js/22-rare-
+parts.js: the built-in OCR's engine, a ledger list's file, the bills' zip and register, the 2B and 24Q Excel) and Motion's
+drag and layout (app/src/arc/lib/calm-motion-max.js) are files of their own kept by the service worker: none in legacy.js;
+not in the page before they are needed (a line that saves data), then brought by what needs them; offline, there too.
 Run on the React build (app/dist-test, or TDSDESK_SITE)."""
 import os, sys, re, json, gzip, glob, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -37,6 +41,9 @@ PARTS = {"GST9": "gst", "GST9C": "gst", "gst9PackHtml": "gst", "gst9Excel": "gst
          "misPackHtml": "mis", "misExcel": "mis", "TDS24Q_FILE": "tds", "payFvuDownload": "tds", "invoiceHtml": "sales", "rereadSales": "sales", "salesWhy": "sales", "salesSetKind": "sales", "salesPostOneByOne": "sales", "salesLinePick": "sales", "salesBulkLine": "sales", "PostOwner": "post",
          # next-room-2: Filed vs books' import, Returns filed's taking in of PDFs, AI help's buttons (with the GST screens)
          "gstxImport": "gst", "gstvTake": "gst", "aihAct": "gst"}
+# next-size-room: names put on globalThis by src/js/22-rare-parts.js (Object.assign(globalThis, ...)), and its files
+RARE = ["rarePartsIn", "ocrInWorker", "ocrBuiltInLoad", "ocrFreeTest", "zipOne", "registerCsv", "ledgerListRead", "tallyBookRead"]
+RARE_FILES = {"22-rare-parts": "TST-4821", "34-help-texts": "Your outward supplies for the month", "calm-motion-max": None}
 # next-room-2: the parts of GSTX, GSTV, AIH (src/js/56, 38, 50) and TDSEdit (app/src/lib) only their own pages call, put on
 # the same objects by those pages' files; and what the rest of the program calls, which stays in the page from the start
 LATER = ["GSTX.cross", "GSTX.r1Match", "GSTX.corrections", "GSTV.detect", "GSTV.addRecord", "AIH.reviewLedgers", "AIH.readNotice", "TDSEdit.read", "TDSEdit.applyAll"]
@@ -81,6 +88,17 @@ for n in PARTS:
     ok(len(at) == 1 and at[0] in kept, "%s: in %s, kept by the service worker" % (n, at[0] if at else "no file"))
 
 purchase = [f for f, t in files.items() if os.path.basename(f).startswith("Purchase-") and "Reconcile a vendor ledger" in t]
+# next-size-room: the seldom-used parts, the guide's words and Motion's drag and layout: each a file the service worker keeps,
+# none of it in legacy.js or the first file
+inleg = [n for n in RARE if re.search(r"(?:^|[^\w$.])function\s+" + n + r"\s*\(", leg)]
+ok(not inleg, "none of the seldom-used parts defined in legacy.js (%s)" % ", ".join(inleg))
+rare = {}
+for k, w in RARE_FILES.items():
+    at = [f for f in files if os.path.basename(f).startswith(k + "-") and (w is None or w in files[f])]
+    rare[k] = at[0] if len(at) == 1 else None
+    ok(len(at) == 1 and at[0] in kept, "%s: in %s, kept by the service worker" % (k, at[0] if at else "no file"))
+    if w: ok(w not in leg and w not in main_txt, "%s: its words (%s) are not in legacy.js nor the first file" % (k, w))
+ok(not re.search(r"[\w$]+\.ocrFreeTest\b|function ocrFreeTest", main_txt), "nor the OCR test in the first file")
 ok(len(purchase) == 1 and purchase[0] in kept, "Purchase: in %s, kept by the service worker" % (purchase[0] if purchase else "no file"))
 
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -138,6 +156,14 @@ try:
         ok(all(v == "undefined" for v in k0.values()), "on the Overview none of them is in the page yet (%s)" % ", ".join(n for n, v in k0.items() if v != "undefined"))
         # next-first-file-room: Purchase's file not fetched until Purchase is opened (a line that saves data), then drawn from it
         ok(pg.evaluate(GOT_PURCHASE) == 0 and pg.locator("#app .desk").count() == 0, "Purchase's file is not fetched before Purchase is opened (a line that saves data)")
+        # next-size-room: neither the seldom-used parts nor the guide's words before they are needed; then brought by it
+        r0 = pg.evaluate("(ns) => [ns.map((n) => typeof globalThis[n]), Object.keys(Help.T).length, Object.keys(GUIDE.A).length]", RARE)
+        ok(all(v == "undefined" for v in r0[0]) and r0[1] == 0 and r0[2] == 0, "on the Overview neither the seldom-used parts nor the guide's words are in the page (%r)" % r0)
+        ok(pg.evaluate("() => needRare().then(() => typeof rarePartsIn + typeof ledgerListRead)") == "functionfunction", "the first use (needRare) brings the seldom-used parts")
+        pg.evaluate("() => navHome('help')")
+        try: pg.wait_for_function("() => Object.keys(Help.T).length > 0 && /Getting started/.test(document.getElementById('app').innerText)", timeout=15000)
+        except Exception: pass
+        ok(pg.evaluate("[Object.keys(Help.T).length, Object.keys(GUIDE.A).length]") == [31, 18] and "Getting started" in pg.inner_text("#app"), "the Help screen brings the guide's words (31 tabs, 18 articles)")
         open_purchase(pg)
         ok(pg.evaluate(GOT_PURCHASE) == 1, "opening Purchase fetches its file")
         ok(pg.locator(PURCHASE_DRAWN).count() == 1 and "Made Up Supplier" in pg.inner_text("#app .desk .queue") and pg.locator("#app .desk .detail").count() > 0 and pg.locator("#app [data-lazy-failed]").count() == 0, "Purchase is drawn from it: the list and the bill chosen")
@@ -216,7 +242,7 @@ try:
         pg.reload(); pg.wait_for_timeout(2500)
         # the rest of the build's files, kept once the first page is up and the computer idle (or asked for here)
         pg.evaluate("() => navigator.serviceWorker.ready.then((r) => r.active.postMessage('fincom:keep-rest'))")
-        need = sorted(set(f for n in PARTS for f, t in files.items() if "globalThis." + n + "=" in t.replace(" ", "")) | set(purchase))
+        need = sorted(set(f for n in PARTS for f, t in files.items() if "globalThis." + n + "=" in t.replace(" ", "")) | set(purchase) | set(f for f in rare.values() if f))
         try: pg.wait_for_function("(need) => caches.keys().then((ks) => Promise.all(ks.map((k) => caches.open(k).then((c) => c.keys())))).then((a) => { const u = a.flat().map((r) => r.url); return need.every((f) => u.some((x) => x.split('?')[0].endsWith('/' + f))); })", arg=need, timeout=30000)
         except Exception: pass
         got = pg.evaluate("() => caches.keys().then((ks) => Promise.all(ks.map((k) => caches.open(k).then((c) => c.keys())))).then((a) => a.flat().map((r) => r.url.split('?')[0]))")
@@ -237,6 +263,11 @@ try:
         try: pg.wait_for_selector("#app [data-in-tally]", timeout=15000)
         except Exception: pass
         ok(pg.locator("#app [data-in-tally]").count() == 1 and pg.locator("#app [data-lazy-failed]").count() == 0, "offline, the In Tally page of other documents opens")
+        ok(pg.evaluate("() => needRare().then(() => typeof ocrBuiltInLoad, (e) => 'refused: ' + e.message)") == "function", "offline, the seldom-used parts come (needRare)")
+        pg.evaluate("() => { S.view = 'company'; S.tab = 'books'; S.booksTab = 'gst'; S.gstPart = 'r1'; S.helpOpen = true; render(); Help.after(); }")
+        try: pg.wait_for_function("() => /What it is for/i.test((document.getElementById('helpPanel') || {}).innerText || '')", timeout=15000)
+        except Exception: pass
+        ok("GSTR-1" in (pg.evaluate("(document.getElementById('helpPanel') || {}).innerText || ''")), "offline, How this tab works shows its guide")
         ctx.set_offline(False); ctx.close()
         br.close()
 finally:

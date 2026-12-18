@@ -9,6 +9,7 @@
 // settings, the Excel) is under More. The classic look is unchanged (Gst.jsx).
 // Nothing here works out a figure: the statuses are gstStatus.js's (the year grid's), the due dates GSTF.due, GSTR-1's
 // figures GSTR.one and 3B's GSTR.threeBShown, as the return pages show them.
+import "./threeBShown.js";
 import { useEffect } from "react";
 import { autoAccept } from "../../lib/ledAuto.js";
 import More from "../../parts/More.jsx";

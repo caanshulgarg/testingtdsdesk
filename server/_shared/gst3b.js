@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s08bd45407c694c40";
+const GST3B_SRC = "sa19554459a374bd6";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -332,14 +332,16 @@ const Books = {
       if (keep && keep.byHand){ map[name] = Object.assign({n}, keep); return; }
       // next-gst-b2cs-summary: the party ledger's "Consolidated B2C" switch (FinCom's own, b2cSum) is kept with the guess;
       // next-gst-isd: so is the ledger's "ISD (Input Service Distributor)" switch (isd, GSTR.isISD)
-      map[name] = Object.assign({n}, this.guess(name), keep && keep.byHand ? keep : {}, keep && keep.b2cSum ? {b2cSum: keep.b2cSum} : {}, keep && keep.isd ? {isd: keep.isd} : {});
+      // next-gst-fixhere: and the ledger's HSN/SAC typed on GST › What to fix (hsnFix, Books.hsnFix)
+      const x = map[name] = Object.assign({n}, this.guess(name));
+      if (keep) ["b2cSum", "isd", "hsnFix"].forEach(k => { if (keep[k]) x[k] = keep[k]; });
     });
     // FinCom 2.4.1 (Cause A, 01-Oct-2026: 17 confirms wiped on one refresh): a ledger a person confirmed or set by hand
     // that no entry uses (yet) is kept, with n:0. It was dropped here, LedMaster.refresh put it back as a guess, and the
     // save wiped the confirm. No figure moves: no entry uses it
     Object.keys(saved || {}).forEach(name => {
       const keep = saved[name];
-      if (!seen.has(name) && keep && (keep.byHand || keep.ok || keep.b2cSum || keep.isd)) map[name] = Object.assign({}, keep, {n: 0});
+      if (!seen.has(name) && keep && (keep.byHand || keep.ok || keep.b2cSum || keep.isd || keep.hsnFix)) map[name] = Object.assign({}, keep, {n: 0});
     });
     return map;
   },
@@ -406,6 +408,18 @@ const Books = {
   // a party's line by its place: its ledger under Sundry Debtors or Sundry Creditors, or a bill-wise allocation on it
   // (partyEnts; TDS.led, src/js/09)
   sundry(e){ return (e.b && e.b.length) || ledGroupPath(S.books || {}, e.l).some(g => /^\s*sundry\s+(debtors|creditors)\s*$/i.test(g)); },
+  // GST › What to fix › Missing HSN (next-gst-fixhere, the owner, 18-Dec-2026: "option to put hsn here only for single as
+  // well as multiple invoices"): FinCom's own HSN/SAC for a value line of a sale or sales note Tally gives no HSN at all
+  // (never a line of an entry where Tally has an HSN on another line). Its ledger's code (b.map[ledger].hsnFix, kept by
+  // mapLedgers) first; the entry's own (b.gstPosFix[id].hsn) only on a line whose ledger has none, or over the ledger's
+  // when it was given so (over: "replaces the ledger code on this invoice"). Never on a line whose kind is known and is
+  // the other one (a goods HSN on a Services line, a SAC 99xxxx on a Goods line): that line stays on Missing HSN. Both
+  // are with the client's books (synced, and in the gst-run function's ctx: its GSTR-1 shares carry table 12); Tally's
+  // own HSN, when the books read again carry one, always wins. A ledger with Goods and Services lines may carry both: its
+  // code (an HSN) for the Goods lines and sac for the Services lines. Nothing is written to Tally
+  hsnFix(v, e){ const a = ((S.books.gstPosFix || {})[v.id] || {}).hsn, c = this.ledgerOf(e.l).hsnFix, f = c && !(a && a.over) ? c : a, t = e.sp || v.supply,
+      k = f && (/serv/i.test(t) && f.sac || f.code);
+    return k && !(v.hsn || []).length && this.isSale(v) && (!t || /serv/i.test(t) === /^99/.test(k)) ? k : ""; },
   linesNow(v){
     const out = {taxable: 0, tax: {CGST: 0, SGST: 0, IGST: 0, CESS: 0}, tds: [], tdsPaid: [], tcs: [], tcsPaid: [], party: 0, rates: {}, roundoff: 0}, vals = [];
     const pe = new Set(this.partyEnts(v));
@@ -449,7 +463,7 @@ const Books = {
       if (m.kind === "bank" || m.kind === "tds_receivable") return;
       out.taxable = r2(out.taxable + amt);
       if (e.r){ const key = String(r2(e.r * 2)); out.rates[key] = r2((out.rates[key] || 0) + amt); }
-      vals.push({amt, h: e.h || "", gr: e.gr, sp: e.sp || "", hd: e.hd || "", q: num(e.q), u: e.u || ""});
+      vals.push({amt, h: e.h || this.hsnFix(v, e), gr: e.gr, sp: e.sp || "", hd: e.hd || "", q: num(e.q), u: e.u || ""});
     });
     out.total = r2(out.taxable + out.tax.CGST + out.tax.SGST + out.tax.IGST + out.tax.CESS + out.roundoff);
     out.parts = this.parts(vals, out, v);
@@ -466,6 +480,9 @@ const Books = {
     vals.forEach(x => { const k = (x.gr == null ? "?" : x.gr) + "|" + x.h; const q = g[k] = g[k] || {gr: x.gr, hsn: x.h, supply: x.sp, desc: x.hd, qty: 0, unit: x.u, taxable: 0};
       q.taxable = r2(q.taxable + x.amt); q.qty = r2(q.qty + x.q); if (!q.supply) q.supply = x.sp; if (!q.desc) q.desc = x.hd; if (!q.unit) q.unit = x.u; });
     let list = Object.values(g);
+    // (known, before next-gst-fixhere, not changed by it: a line of no HSN takes the entry's first HSN from Tally whatever
+    // its kind, e.g. a Services line beside a goods item; changing it moves GSTR-1 figures already filed, so it waits for
+    // a change of its own with the filed-month question)
     const vh = (v && v.hsn || [])[0] || "", vs = (v && v.supply) || "";
     if (!list.length) list = [{gr: null, hsn: vh, supply: vs, taxable: 0}];
     list.forEach(q => { if (!q.hsn) q.hsn = vh; if (!q.supply) q.supply = vs; });

@@ -781,8 +781,9 @@ Object.assign(LedPage, {
     Drafts.direct(() => {
       const items = (b.ledCheck || {}).items || {};
       list.forEach(([n, prev]) => {
-        const used = ((b.map || {})[n] || {}).n || 0;
-        if (prev) b.map[n] = Object.assign(JSON.parse(JSON.stringify(prev)), {n: used}); else delete b.map[n];
+        // (next-gst-fixhere: the HSN/SAC typed on GST › What to fix is not part of the ledger's Undo: the one now is kept)
+        const cur = (b.map || {})[n] || {}, used = cur.n || 0, hf = cur.hsnFix ? {hsnFix: cur.hsnFix} : {};
+        if (prev){ const o = b.map[n] = Object.assign(JSON.parse(JSON.stringify(prev)), {n: used}); delete o.hsnFix; Object.assign(o, hf); } else if (hf.hsnFix) b.map[n] = Object.assign({n: used}, hf); else delete b.map[n];
         if (items[n]) items[n].state = prev && prev.ok ? "confirmed" : "pending";
       });
       this.dirty(b); saveBooks();
