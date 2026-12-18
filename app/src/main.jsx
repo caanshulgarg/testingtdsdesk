@@ -72,6 +72,8 @@ window.usageSoon = async (b) => {
 // ux wave 3, speed: a client's books read from this browser's store in parts by a small worker (lib/booksRead.js)
 import { installBooksRead } from "./lib/booksRead.js";
 try { installBooksRead(); } catch (e) { /* read here as before */ }
+// next-size-room: the parts of the program seldom used, each fetched the first time it is needed (lib/rareParts.js)
+import "./lib/rareParts.js";
 // next-split-years: a client's earlier-years company joined into its books (TCloud.load, src/js/49), only for such a client
 window.loadSplit = () => import("./lib/splitBooks.js");
 // next-bank-overlap: an upload's overlap with the statements already here (src/js/96, with the Bank screen too)

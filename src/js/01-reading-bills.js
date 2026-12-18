@@ -1067,7 +1067,7 @@ async function extract(file, careful, page, cidHint, force){
       }
       freeWhy = fp.why.join(", ") + (googleWhy ? "; " + googleWhy : "");
     } else {
-      freeWhy = S.ocrState === "unavailable" && kind !== "pdf_text" ? "free OCR is not available here (" + (S.ocrError || "blocked") + ")" : "no readable text was found";
+      freeWhy = S.ocrState === "unavailable" && kind !== "pdf_text" ? "free OCR is not available here (" + ((/^part_/.test(S.ocrError) && OCR_PROBLEMS[S.ocrError]) || S.ocrError || "blocked") + ")" : "no readable text was found";
       if (googleWhy && freeWhy.indexOf(googleWhy) < 0) freeWhy += "; " + googleWhy;
     }
   } else if (careful) step("Free reading", false, "skipped: careful re-read asked for");
